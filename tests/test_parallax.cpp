@@ -366,7 +366,7 @@ TEST_CASE("where an eye's globe is and shows: the eye model, the head's pose and
       const auto settings = t.settings().snapshot();
       for (int e = 0; e < kEyeCount; ++e) {
         GlobeInView g;
-        REQUIRE(globe_in_view(*sample, *settings, t.models(), e, nullptr, {}, g));
+        REQUIRE(globe_in_view(*sample, *settings, t.models().get(out::ModelEye::kId).get(), e, nullptr, {}, g));
         CHECK_FALSE(g.calibrated);
         REQUIRE(g.in_3d);
         EyeView view;
@@ -431,7 +431,7 @@ TEST_CASE("where an eye's globe is and shows: the eye model, the head's pose and
       const int e = index(eye);
       const RenderedEyeTruth truth = rendered_eye_truth(now, e, eye, rendered_eye_looking(eye, 0, 0, 0, now));
       GlobeInView g;
-      REQUIRE(globe_in_view(*sample, *settings, t.models(), e, desk ? &head : nullptr, slip, g));
+      REQUIRE(globe_in_view(*sample, *settings, t.models().get(out::ModelEye::kId).get(), e, desk ? &head : nullptr, slip, g));
       CHECK(g.calibrated);
       INFO(to_string(eye) << " eye at " << g.image.x << ", " << g.image.y << "; truth " << truth.center_x << ", "
                           << truth.center_y);
@@ -444,12 +444,12 @@ TEST_CASE("where an eye's globe is and shows: the eye model, the head's pose and
       const HeadPose moved = head_slipped(before, left, up, roll);
       const CameraSlip slipped = cameras_slipped(before, left, up, roll);
       GlobeInView from_slip;
-      REQUIRE(globe_in_view(*sample, *settings, t.models(), e, desk ? &moved : nullptr, desk ? CameraSlip{} : slipped,
+      REQUIRE(globe_in_view(*sample, *settings, t.models().get(out::ModelEye::kId).get(), e, desk ? &moved : nullptr, desk ? CameraSlip{} : slipped,
                             from_slip));
       worst = std::max(worst, std::hypot(from_slip.image.x - truth.center_x, from_slip.image.y - truth.center_y));
       // Neither the head nor the slip given: where the calibration found it.
       GlobeInView as_found;
-      REQUIRE(globe_in_view(*sample, *settings, t.models(), e, nullptr, {}, as_found));
+      REQUIRE(globe_in_view(*sample, *settings, t.models().get(out::ModelEye::kId).get(), e, nullptr, {}, as_found));
       CHECK_THAT(as_found.image.x, WithinAbs(placed_px[static_cast<std::size_t>(e)].x, 1e-6));
       CHECK_THAT(as_found.image.y, WithinAbs(placed_px[static_cast<std::size_t>(e)].y, 1e-6));
     }

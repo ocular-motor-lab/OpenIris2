@@ -1026,7 +1026,7 @@ class PupilCentroidStage : public Stage {
                "threshold reads the image smoothed (for grainy images); the band and the glints read it as it is.");
     declare_pupil_settings(d.settings(), h_);
     d.uses("image", "The eye's image.");
-    d.uses("oi/model/eye", "The pixel size a calibration measured on the iris: how wide the largest pupil is.", false);
+    eye_model_ = d.can_use<out::ModelEye>("The pixel size a calibration measured on the iris: how wide the largest pupil is.");
     approx_ = d.can_use<out::PupilApproxCenter>("Where to start looking; without it, the stage makes its own first pass.");
     approx_size_ = d.can_use<out::PupilApproxSize>("How far from it to look first.");
     center_ = d.provide<out::PupilCenter>("Area centroid.");
@@ -1067,13 +1067,12 @@ class PupilCentroidStage : public Stage {
   /// when the settings, the eye model or the camera change. Unknown (no iris width or no pixel size):
   /// as far as the eye's region reaches.
   double largest(const ViewContext& v) {
-    auto model = v.models ? v.models->get("oi/model/eye") : nullptr;
+    auto model = v.models.get(eye_model_);
     if (&v.settings != settings_ || model != model_ || v.info.camera != camera_) {
       settings_ = &v.settings;
       model_ = std::move(model);
       camera_ = v.info.camera;
-      static const ModelStore kNoModels;
-      iris_px_ = iris_radius_px(v.sample, v.settings, v.models ? *v.models : kNoModels, index(v.eye()), camera_);
+      iris_px_ = iris_radius_px(v.sample, v.settings, v.models, model_.get(), index(v.eye()), camera_);
     }
     if (iris_px_ > 0) return iris_px_;
     const Rect r = eye_region(v.image);
@@ -1087,6 +1086,7 @@ class PupilCentroidStage : public Stage {
   Out<out::PupilSize> size_;
   Out<out::PupilEllipse> ellipse_;
   Out<out::PupilContour> contour_;
+  ModelIn eye_model_;
   const SettingsSnapshot* settings_ = nullptr;
   std::shared_ptr<const Model> model_;
   int camera_ = -2;

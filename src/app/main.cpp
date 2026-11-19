@@ -7309,6 +7309,16 @@ class App {
         nodes.push_back(std::move(top));
         continue;
       }
+      // The models its procedures fit are the fit box's outputs; the step applies them every frame.
+      for (auto it = top.outputs.begin(); it != top.outputs.end();) {
+        if (!is_model(it->id)) {
+          ++it;
+          continue;
+        }
+        top.inputs.push_back({it->id, true});
+        top.model_state[it->id] = state_of(it->id);
+        it = top.outputs.erase(it);
+      }
       FlowNode fit;
       fit.id = c.id + "#fit";
       fit.kind = FlowKind::Calibrated;
@@ -7372,11 +7382,12 @@ class App {
     for (const auto& o : from.outputs) out = out || o.id == id;
     for (const auto& i : to.inputs) in = in || i.id == id;
     if (!out || !in) return false;
-    // A step's input comes from the step it's connected to (PLUGINS-SPEC 18.3); what the core or
-    // the source hands on (the image, the views) and models follow their IDs.
+    // A step's input comes from the step it's connected to (PLUGINS-SPEC 18.3), a model from the
+    // fit box of the step that fits it ("<step>#fit"); what the core or the source hands on (the
+    // image, the views) follows its ID.
     if (to.steps && from.kind != FlowKind::Camera) {
       const auto it = to.from.find(id);
-      if (it != to.from.end()) return it->second == from.id;
+      if (it != to.from.end()) return it->second == from.id.substr(0, from.id.find('#'));
     }
     return true;
   }

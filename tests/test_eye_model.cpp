@@ -99,7 +99,7 @@ struct Bench {
   }
 
   FitResult fit(const std::string& procedure, const std::vector<TaggedSample>& samples) {
-    auto r = plugin->fit(procedure, samples, models, *settings.snapshot());
+    auto r = plugin->fit(procedure, samples, Models(&models), *settings.snapshot());
     if (r.ok) {
       for (auto& m : r.models) models.set(m);
     }
@@ -108,7 +108,7 @@ struct Bench {
 
   /// Gaze for a sample, per eye.
   std::array<Output<out::GazeAngles>, 2> gaze(SampleBlock& s) {
-    plugin->apply(s, models, *settings.snapshot());
+    plugin->apply(s, Models(&models), *settings.snapshot());
     return {s.read<out::GazeAngles>(Eye::Left), s.read<out::GazeAngles>(Eye::Right)};
   }
 };
@@ -290,7 +290,7 @@ TEST_CASE("the iris's width: each model records the one it was made with, and a 
   CHECK(iris_lock_reason(locks[0]) ==
         "Locked: the eye model was made with it. Clear the calibration, or reset that model, to change it.");
   REQUIRE(bench.settings.set("subject.iris_mm", 13.0).empty());  // both eyes (the plugin alone: no lock here)
-  CHECK(iris_width(*bench.settings.snapshot(), bench.models, 0) == 12.0);
+  CHECK(iris_width(*bench.settings.snapshot(), Models(&bench.models), 0) == 12.0);
   REQUIRE(bench.fit("grid", typical.look_at(bench, grid_targets(3, 10))).ok);
   m = bench.models.get("oi/model/eye");
   CHECK(model_iris_mm(*m, 0) == 12.0);
@@ -298,7 +298,7 @@ TEST_CASE("the iris's width: each model records the one it was made with, and a 
   // Forgotten: the setting again.
   bench.models.clear_all();
   CHECK_FALSE(iris_locks(bench.models)[0].locked());
-  CHECK(iris_width(*bench.settings.snapshot(), bench.models, 0) == 13.0);
+  CHECK(iris_width(*bench.settings.snapshot(), Models(&bench.models), 0) == 13.0);
   // An eye model without the width it was made with isn't an eye model (no old forms).
   EyeGeometry g;
   double mm_per_px = 0;
@@ -611,7 +611,7 @@ struct HandBench {
   }
 
   FitResult place(const Json& placed, const std::shared_ptr<SampleBlock>& frame) {
-    auto r = model->fit("by_hand", {TaggedSample{0, Target{}, frame, placed}}, models, *settings.snapshot());
+    auto r = model->fit("by_hand", {TaggedSample{0, Target{}, frame, placed}}, Models(&models), *settings.snapshot());
     if (r.ok) {
       for (auto& m : r.models) models.set(m);
       for (const auto& id : r.cleared) models.clear(id);
@@ -621,7 +621,7 @@ struct HandBench {
 
   /// Gaze for a sample, per eye, from the model in effect.
   std::array<Output<out::GazeAngles>, 2> gaze(SampleBlock& s) {
-    model->apply(s, models, *settings.snapshot());
+    model->apply(s, Models(&models), *settings.snapshot());
     return {s.read<out::GazeAngles>(Eye::Left), s.read<out::GazeAngles>(Eye::Right)};
   }
 };
@@ -708,7 +708,7 @@ TEST_CASE("the eye model placed by hand: where placing starts") {
   };
   const auto snap = bench.settings.snapshot();
   // Nothing in effect, no glints: typical values, as if the eye looked straight ahead.
-  Json w = bench.model->placing("by_hand", frame_at(0, 0, false), bench.models, *snap);
+  Json w = bench.model->placing("by_hand", frame_at(0, 0, false), Models(&bench.models), *snap);
   REQUIRE(w["eyes"].contains("left"));
   CHECK(w["eyes"]["left"]["from"] == "typical values, the eye looking straight ahead");
   CHECK_THAT(w["eyes"]["left"]["start"]["center"][0].get<double>(), WithinAbs(150, 1e-6));
@@ -716,7 +716,7 @@ TEST_CASE("the eye model placed by hand: where placing starts") {
   CHECK(w["eyes"]["left"]["pupil"].is_array());
   // With glints: the cornea's center at them, the globe at the typical ratio beyond: exact for a
   // typical eye, wherever it looks.
-  w = bench.model->placing("by_hand", frame_at(14, -9, true), bench.models, *snap);
+  w = bench.model->placing("by_hand", frame_at(14, -9, true), Models(&bench.models), *snap);
   CHECK(w["eyes"]["right"]["from"] == "the glints (a light at the camera taken: the rig has none)");
   CHECK_THAT(w["eyes"]["right"]["start"]["center"][0].get<double>(), WithinAbs(170, 1e-6));
   CHECK_THAT(w["eyes"]["right"]["start"]["center"][1].get<double>(), WithinAbs(110, 1e-6));
@@ -725,7 +725,7 @@ TEST_CASE("the eye model placed by hand: where placing starts") {
   Json placed = placement_of(eyes);
   placed["left"]["center"] = {140, 100};
   REQUIRE(bench.place(placed, bench.sample(pupils_of(eyes, 0, 0))).ok);
-  w = bench.model->placing("by_hand", frame_at(5, 5, true), bench.models, *snap);
+  w = bench.model->placing("by_hand", frame_at(5, 5, true), Models(&bench.models), *snap);
   CHECK(w["eyes"]["left"]["from"] == "the placement in effect");
   CHECK_THAT(w["eyes"]["left"]["start"]["center"][0].get<double>(), WithinAbs(140, 1e-9));
 }
@@ -802,7 +802,7 @@ TEST_CASE("one target after a placement by hand moves the globe and says how far
     look.push_back({0, Target{0, 0}, bench.sample(pupils_of(eyes, 0, 0))});
     look.back().eyes = {Target{0, 0}, Target{0, 0}};  // each eye straight ahead (far away)
   }
-  auto r = bench.model->fit("one_point", look, bench.models, *bench.settings.snapshot());
+  auto r = bench.model->fit("one_point", look, Models(&bench.models), *bench.settings.snapshot());
   INFO(r.message);
   REQUIRE(r.ok);
   for (auto& m : r.models) bench.models.set(m);

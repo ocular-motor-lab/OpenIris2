@@ -107,9 +107,9 @@ TEST_CASE("calibration plugins describe their procedures in the catalog") {
   CHECK(gaze[0]["kind"] == "calibration");
   REQUIRE(gaze[0].contains("procedures"));
   CHECK(gaze[0]["procedures"][0]["outputs"][0]["id"] == "oi/model/gaze_pupil");
-  bool reads_its_model = false;
-  for (const auto& i : gaze[0]["inputs"]) reads_its_model = reads_its_model || i["id"] == "oi/model/gaze_pupil";
-  CHECK(reads_its_model);
+  bool fits_its_model = false;  // an output of the step (PLUGINS-SPEC 3.3)
+  for (const auto& o : gaze[0]["outputs"]) fits_its_model = fits_its_model || o["id"] == "oi/model/gaze_pupil";
+  CHECK(fits_its_model);
 }
 
 TEST_CASE("a procedure needs tracking, and a plugin in use") {
@@ -316,7 +316,7 @@ struct HeadBench {
   }
   void run(FrameSetStage& stage, SampleBlock& b) {
     const auto snap = settings.snapshot();
-    FrameSetContext c{.set = set, .settings = *snap, .sample = b, .models = &models};
+    FrameSetContext c{.set = set, .settings = *snap, .sample = b, .models = Models(&models)};
     stage.process(c);
   }
 };
@@ -333,10 +333,10 @@ TEST_CASE("the head from a tracker: its reference set by a gaze calibration's on
   std::vector<TaggedSample> samples(20);
   // No tracker: nothing to set, and the run stays the gaze calibration's alone.
   for (auto& t : samples) t.sample = bench.blank();
-  CHECK_FALSE(reference.fit("one_point", samples, bench.models, *bench.settings.snapshot()).ok);
+  CHECK_FALSE(reference.fit("one_point", samples, Models(&bench.models), *bench.settings.snapshot()).ok);
   // At rest: turned 40° right, 5° chin down, right ear 2° down, somewhere in the tracker's space.
   for (auto& t : samples) t.sample = bench.with_tracker(40, -5, 2, {.x = 100, .y = 50, .z = 20});
-  auto r = reference.fit("one_point", samples, bench.models, *bench.settings.snapshot());
+  auto r = reference.fit("one_point", samples, Models(&bench.models), *bench.settings.snapshot());
   REQUIRE(r.ok);
   REQUIRE(r.models.size() == 1);
   CHECK(r.models[0].id == "oi/model/head");
@@ -403,7 +403,7 @@ TEST_CASE("the head fixed: where the rig puts it, as the eye model's calibration
   const auto layout = SampleLayout::build({f.take()}, {Eye::Left, Eye::Right});
   auto s = SampleBlock::make(layout);
   const auto snap = own.snapshot();
-  FrameSetContext c{.set = bench.set, .settings = *snap, .sample = *s, .models = &bench.models};
+  FrameSetContext c{.set = bench.set, .settings = *snap, .sample = *s, .models = Models(&bench.models)};
   bench.fixed->process(c);
   // No calibration yet: where the rig expects the head, level.
   auto o = s->read<out::HeadOrientation>();
@@ -418,7 +418,7 @@ TEST_CASE("the head fixed: where the rig puts it, as the eye model's calibration
   eye.values = {{"head", {{"left_mm", 2.0}, {"up_mm", -1.0}, {"roll_deg", 3.0}, {"eye_distance_mm", 62.0}}}};
   bench.models.set(eye);
   s = SampleBlock::make(layout);
-  FrameSetContext again{.set = bench.set, .settings = *snap, .sample = *s, .models = &bench.models};
+  FrameSetContext again{.set = bench.set, .settings = *snap, .sample = *s, .models = Models(&bench.models)};
   bench.fixed->process(again);
   o = s->read<out::HeadOrientation>();
   p = s->read<out::HeadPosition>();
@@ -508,10 +508,10 @@ class JointGazeForTest : public CalibrationPlugin {
     out_ = d.provide<out::GazeConjugateAngles>();
   }
   [[nodiscard]] std::vector<ProcedureInfo> procedures(const SettingsSnapshot&) const override { return {}; }
-  FitResult fit(const std::string&, const std::vector<TaggedSample>&, const ModelStore&, const SettingsSnapshot&) override {
+  FitResult fit(const std::string&, const std::vector<TaggedSample>&, const Models&, const SettingsSnapshot&) override {
     return {};
   }
-  void apply(SampleBlock& s, const ModelStore&, const SettingsSnapshot&) override {
+  void apply(SampleBlock& s, const Models&, const SettingsSnapshot&) override {
     auto& g = s.write(out_, 0, Status::Good);
     g.h = 3;
     g.v = -2;

@@ -50,7 +50,7 @@ class EyeCenterStage : public Stage {
         false);
     pupil_ = d.require<out::PupilCenter>("The pupil's center.");
     glints_ = d.require<out::Glints>("The first glint.");
-    d.uses("oi/model/eye", "This eye's k (center_k), when the 3D eye model's grid fitted it.", false);
+    eye_model_ = d.can_use<out::ModelEye>("This eye's k (center_k), when the 3D eye model's grid fitted it.");
     d.reads_past_setting(window, "This eye's centers over the window, for the steady one.");
     d.uses("samples", "Every frame: the pupil and the first glint.");
     center_ = d.provide<out::EyeCenter>("The eye's center of rotation in the image, px, this frame's and steady.");
@@ -100,7 +100,7 @@ class EyeCenterStage : public Stage {
   /// The rig's geometry for this eye, and its k: the eye model's when its grid fitted one. Worked
   /// out again only when the settings or the model change (a pointer compare otherwise).
   const SlipGeometry& geometry_of(ViewContext& v) {
-    const auto model = v.models ? v.models->get("oi/model/eye") : nullptr;
+    const auto model = v.models.get(eye_model_);
     if (&v.settings == decoded_settings_ && model.get() == decoded_model_.get() && v.info.camera == decoded_camera_) {
       return geometry_;
     }
@@ -128,6 +128,7 @@ class EyeCenterStage : public Stage {
   In<out::PupilCenter> pupil_;
   In<out::Glints> glints_;
   Out<out::EyeCenter> center_;
+  ModelIn eye_model_;
   const SettingsSnapshot* decoded_settings_ = nullptr;
   std::shared_ptr<const Model> decoded_model_;
   int decoded_camera_ = -2;

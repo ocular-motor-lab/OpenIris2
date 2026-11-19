@@ -138,9 +138,9 @@ TEST_CASE("overlays: torsion draws only its spoke, and says nothing when it isn'
   CHECK(found);
 }
 
-TEST_CASE("models: a step reads a model as any input, needed or only if there") {
-  // The PI, 2026-11-18: "why is model special? model should be an output of another step too".
-  // A step that works without a model says so, and nothing shows it as missing (PLUGINS-SPEC 5).
+TEST_CASE("models: a step fits a model as an output and reads one as an input, needed or only if there") {
+  // The PI, 2026-11-18: "why is model special? model should be an output of another step too";
+  // "it should be only inputs and outputs!" (PLUGINS-SPEC 3.3, 5).
   Tracker t;
   auto required = [](const std::string& step, const std::string& model) -> std::optional<bool> {
     for (const auto& p : describe_plugins()) {
@@ -151,11 +151,36 @@ TEST_CASE("models: a step reads a model as any input, needed or only if there") 
     }
     return std::nullopt;
   };
+  auto fits = [](const std::string& step, const std::string& model) {
+    for (const auto& p : describe_plugins()) {
+      if (p.value("id", "") != step) continue;
+      for (const auto& o : p.value("outputs", oi::Json::array())) {
+        if (o.value("id", "") == model) return true;
+      }
+    }
+    return false;
+  };
   CHECK(required("pupil.centroid", "oi/model/eye") == false);  // else the settings' pixel size
   CHECK(required("head.sensor", "oi/model/head") == false);    // else the tracker as it reads
   CHECK(required("gaze.pupil", "oi/model/eye") == false);      // else the rig's usual eye places
-  CHECK(required("gaze.pupil", "oi/model/gaze_pupil") == true);  // its own: no gaze without it
-  CHECK(required("head.slip", "oi/model/eye") == true);  // where the calibration found the eyes
+  CHECK(required("head.fixed", "oi/model/eye") == false);      // else level at the origin
+  CHECK(required("head.slip", "oi/model/eye") == true);        // where the calibration found the eyes
+  CHECK(required("torsion.iris", "oi/model/torsion_reference") == false);  // else not measured
+  // What a step fits is its output, not an input of its own.
+  CHECK(fits("gaze.pupil", "oi/model/gaze_pupil"));
+  CHECK_FALSE(required("gaze.pupil", "oi/model/gaze_pupil").has_value());
+  CHECK(fits("gaze.eye_model", "oi/model/eye"));
+  CHECK(fits("gaze.eye_model", "oi/model/gaze_correction"));
+  CHECK(fits("head.reference", "oi/model/head"));
+  CHECK(fits("torsion.reference", "oi/model/torsion_reference"));
+}
+
+TEST_CASE("models: a step that reads one is connected to the step that fits it, which runs later") {
+  Tracker t;
+  REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
+  const Json steps = t.pipeline_list()["steps"];
+  CHECK(steps["pupil.centroid"]["inputs"]["oi/model/eye"]["from"] == "gaze.eye_model");
+  CHECK(steps["torsion.iris"]["inputs"]["oi/model/torsion_reference"]["from"] == "torsion.reference");
 }
 
 TEST_CASE("overlays: each mark draws a field of an output its step gives, of a type it can draw") {

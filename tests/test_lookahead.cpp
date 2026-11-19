@@ -381,7 +381,7 @@ TEST_CASE("lookahead: each step runs at its delay, and each consumer gets the sa
     b.info.views[0].tracked = true;
     ViewInfo info = b.info.views[0];
     const EyeImage image{nullptr, Eye::Left, {}, {}};
-    ViewContext v{image, 0, *snap, b, info, nullptr};
+    ViewContext v{image, 0, *snap, b, info, Models()};
     frame.process(v);  // the live path
     ahead.push(r, *snap, nullptr);
     // Sample i - 10 has test.ahead's outputs, i - 15 test.ahead2's: each delay behind the newest.

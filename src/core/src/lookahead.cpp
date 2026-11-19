@@ -139,7 +139,7 @@ void Lookaheads::run(AheadStep& step, std::size_t place, bool ended, const Setti
     if (!info.tracked) continue;
     // No image: the frames are gone (a step that reads ahead works on the samples).
     const EyeImage image{nullptr, layout.view_eye(v), info.region, info.corners};
-    ViewContext context{image, v, settings, b, info, models};
+    ViewContext context{image, v, settings, b, info, Models(models)};
     context.past_samples = &ring_;
     context.now = now;
     context.period = period_;

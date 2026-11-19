@@ -15,6 +15,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -145,6 +146,66 @@ class In {
   int input_ = -1;
 };
 
+/// A model a step fits (PLUGINS-SPEC 3.3): what provide() gives for a model's type. The step's
+/// procedures return it (its id()), and the step reads or completes it through Models.
+class ModelOut {
+ public:
+  ModelOut() = default;
+  [[nodiscard]] bool declared() const { return def_ != nullptr; }
+  [[nodiscard]] const OutputDef* def() const { return def_; }
+  [[nodiscard]] const std::string& id() const;
+
+ private:
+  friend class Declarations;
+  explicit ModelOut(const OutputDef* def) : def_(def) {}
+  const OutputDef* def_ = nullptr;
+};
+
+/// A model a step reads (PLUGINS-SPEC 3.3): what require() or can_use() gives for a model's type,
+/// connected to the step that fits it as any input is (18.3). Read through Models: the last one in
+/// effect, fitted on frames before, so it may come from a step that runs later.
+class ModelIn {
+ public:
+  ModelIn() = default;
+  [[nodiscard]] bool declared() const { return def_ != nullptr; }
+  [[nodiscard]] bool required() const { return required_; }
+  [[nodiscard]] const OutputDef* def() const { return def_; }
+
+ private:
+  friend class Declarations;
+  ModelIn(const OutputDef* def, bool required) : def_(def), required_(required) {}
+  const OutputDef* def_ = nullptr;
+  bool required_ = false;
+};
+
+class ModelStore;
+struct Model;
+class SettingsSnapshot;
+class Models;
+double iris_width(const SettingsSnapshot& s, const Models& models, int eye);
+
+/// The models a step reads and fits (PLUGINS-SPEC 3.3), as the core hands them over: through the
+/// step's handles only, each the last one in effect. Copying it copies a pointer; get() too.
+class Models {
+ public:
+  Models() = default;
+  explicit Models(ModelStore* store) : store_(store) {}
+  /// A model it reads, or nullptr (none fitted yet, or nothing in the profile fits it).
+  [[nodiscard]] std::shared_ptr<const Model> get(const ModelIn& in) const;
+  /// A model it fits, as in effect, or nullptr.
+  [[nodiscard]] std::shared_ptr<const Model> get(const ModelOut& out) const;
+  /// Changes a model it fits in place (ModelStore::update): rarely, never every frame.
+  void update(const ModelOut& out, const std::function<void(Model&)>& change) const;
+  /// Completes a model it reads, in place: torsion.iris adds the iris pattern to the reference that
+  /// torsion.reference fits, since only the stage sees the images. The one model with two writers.
+  void complete(const ModelIn& in, const std::function<void(Model&)>& change) const;
+
+ private:
+  /// The subject's iris width in effect (PLUGINS-SPEC 8.13) is the core's: any model made with one.
+  friend double iris_width(const SettingsSnapshot& s, const Models& models, int eye);
+  ModelStore* store_ = nullptr;
+};
+
 /// One output a plugin provides or reads, with why (for the help).
 struct DeclaredOutput {
   const OutputDef* def = nullptr;
@@ -158,6 +219,9 @@ struct DeclaredInput {
   /// this one in a frame, and doesn't order them (PLUGINS-SPEC 8.12 part 4: the slip's step, before
   /// the eyes, reads the eyes' centers of the frames before).
   bool past = false;
+  /// Made before this frame: an output of earlier frames, or a model (fitted on frames before). It
+  /// may come from a step that runs later, and doesn't order the steps.
+  [[nodiscard]] bool from_before() const { return past || (def != nullptr && def->model); }
 };
 /// Something named by ID that isn't in the sample: what the core and the source hand on (`image`,
 /// `frame/face`, `views`), models, events.
@@ -226,8 +290,7 @@ struct PluginDeclaration {
   std::string developer;  ///< For developers: how it works, assumptions.
   std::vector<DeclaredOutput> provides;
   std::vector<DeclaredInput> inputs;
-  /// Read from the core or the source: `image`, `frame/face`, `views`, and models (`oi/model/eye`).
-  std::vector<DeclaredItem> uses;
+  std::vector<DeclaredItem> uses;   ///< Read from the core or the source: `image`, `frame/face`, `views`.
   std::vector<DeclaredItem> gives;  ///< Handed on outside the sample: `views` (a face stage's eye regions).
   std::vector<DeclaredItem> events;
   std::vector<DeclaredProcedure> procedures;
@@ -266,27 +329,50 @@ class Declarations {
   /// The plugin's place in the order plugins run (the layout's producer index).
   [[nodiscard]] int producer() const { return producer_; }
 
+  /// An output it gives: a measure, in the sample (Out<T>), or a model it fits (ModelOut). Which
+  /// one is the definition's kind, not the step's choice (PLUGINS-SPEC 3).
   template <OutputType T>
-  Out<T> provide(std::string note = {}) {
+  auto provide(std::string note = {}) {
     declaration_.provides.push_back({&T::def(), std::move(note)});
-    return Out<T>(producer_, static_cast<int>(declaration_.provides.size()) - 1);
+    if constexpr (T::kModel) {
+      return ModelOut(&T::def());
+    } else {
+      return Out<T>(producer_, static_cast<int>(declaration_.provides.size()) - 1);
+    }
   }
   /// An output known only at run time, by its definition: a recording giving back what its source
   /// gave (PLUGINS-SPEC 9.1). Written through the field table (write_number), not a typed handle.
   void provide(const OutputDef& def, std::string note = {}) { declaration_.provides.push_back({&def, std::move(note)}); }
-  template <OutputType T>
-  In<T> require(std::string note = {}) {
-    declaration_.inputs.push_back({&T::def(), true, std::move(note)});
-    return In<T>(producer_, static_cast<int>(declaration_.inputs.size()) - 1, true);
+  /// A model it fits, by its definition: for code shared by steps that fit different models (one
+  /// regression, gaze.pupil's or gaze.embedding's). Typed code calls provide<T>().
+  ModelOut provide_model(const OutputDef& def, std::string note = {}) {
+    declaration_.provides.push_back({&def, std::move(note)});
+    return ModelOut(&def);
   }
+  /// An input it can't work without: a measure (In<T>) or a model (ModelIn), by the definition's kind.
   template <OutputType T>
-  In<T> can_use(std::string note = {}) {
+  auto require(std::string note = {}) {
+    declaration_.inputs.push_back({&T::def(), true, std::move(note)});
+    if constexpr (T::kModel) {
+      return ModelIn(&T::def(), true);
+    } else {
+      return In<T>(producer_, static_cast<int>(declaration_.inputs.size()) - 1, true);
+    }
+  }
+  /// An input it uses when something provides it.
+  template <OutputType T>
+  auto can_use(std::string note = {}) {
     declaration_.inputs.push_back({&T::def(), false, std::move(note)});
-    return In<T>(producer_, static_cast<int>(declaration_.inputs.size()) - 1, false);
+    if constexpr (T::kModel) {
+      return ModelIn(&T::def(), false);
+    } else {
+      return In<T>(producer_, static_cast<int>(declaration_.inputs.size()) - 1, false);
+    }
   }
   /// An output read from earlier frames only (DeclaredInput::past), through the samples of the
   /// window the step declared (reads_past): `past.at(1)->get(handle, view)`. Used when there.
   template <OutputType T>
+    requires(!T::kModel)
   In<T> reads_from_past(std::string note = {}) {
     declaration_.inputs.push_back({&T::def(), false, std::move(note), true});
     return In<T>(producer_, static_cast<int>(declaration_.inputs.size()) - 1, false);
@@ -301,9 +387,8 @@ class Declarations {
   }
   /// A mark of its overlay: what it draws on the eye all the time, from one of its outputs.
   void overlay(OverlayMark mark) { declaration_.overlay.push_back(std::move(mark)); }
-  /// What it reads from outside the sample: an image the core or the source hands on, or a model
-  /// (read the last one in effect, as ViewContext::models has it). `required` false: it works without
-  /// it (the eye model a pupil step takes its pixel size from, else the settings').
+  /// What it reads from outside the sample that no step gives yet: an image the core or the source
+  /// hands on. `required` false: it works without it.
   void uses(std::string id, std::string note = {}, bool required = true) {
     declaration_.uses.push_back({std::move(id), std::move(note), required});
   }

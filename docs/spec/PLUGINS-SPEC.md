@@ -139,13 +139,26 @@ measures, images and models, which other plugins can read, and events, which onl
   change is logged.
 - **Any plugin can read the current model,** including plugins that come before its producer in
   the frame. This is how feedback works without loops.
+- **A model is an output and an input, as a measure is** (the PI, 2026-11-18: *"it should be only
+  inputs and outputs"*). The step that fits it provides it, and the steps that read it require it
+  or can use it, with the same calls as for a measure (`provide`, `require`, `can_use`); the
+  definition's `kind` says where it lives, not the step. A reader is connected to the step that
+  fits it as any input is ([18.3](#183-connections)), from a step that runs later too: a model is
+  fitted on frames before, as an input from earlier frames is. **One step in a profile fits each
+  model**: two would replace each other's, so the load refuses it. A step reads and writes models
+  only through its handles (`Models`); what it fits isn't also an input of its own. The one
+  exception: `torsion.iris` completes the reference `torsion.reference` fits, adding the iris
+  pattern, since only the stage sees the images ([8.5.1](#851-torsion-from-the-iris-pattern)).
 - Models are **saved with the session** (and can be saved in a profile), so a session can be
   re-processed or re-calibrated offline with the same or a new model.
 - **As built:** models have no versions, and samples don't say which models they used. A session
   keeps the models in effect when it started (the sidecar's `models`), each change as a `model`
   event, and every calibration run in its `calibrations/` ([8.7](#87-calibration-files)). Profiles
-  hold no models (loading one starts uncalibrated). Plugins read models by ID from the live store,
-  not a snapshot taken at the frame's start; frame-set stages and analysis plugins get none.
+  hold no models (loading one starts uncalibrated). A step reads the live store's latest, not a
+  snapshot taken at the frame's start; analysis plugins get none. A model isn't in the sample (no
+  slot, no column). The core keeps the store by ID, so a model nothing in the profile fits still
+  reaches a step that reads it while it's in effect (one fitted before the step was removed); the
+  subject's iris width in effect is the core's, from every model made with one ([8.13](#813-the-iriss-true-width-set-by-hand-draft)).
 
 ### 3.4 IDs and names
 
@@ -632,23 +645,22 @@ views of an eye*, and so a joint step such as `pupil.multiview`, isn't built
 - Each plugin declares the outputs it **requires** (and optionally the ones it **can use** if
   present), the models it reads, and the source **capabilities** it needs
   ([SPEC 12.2](SPEC.md#122-capabilities)).
-- A model is read as any input from outside the sample (`uses`, like the eye's image): needed, or
-  only if there (`false`) when the step works without it (`pupil.centroid` takes the largest
-  pupil from the eye model's pixel size, else from the settings'). What makes a model different
-  is how the core keeps it (fitted rarely, saved with when and how, the last one read), not how a
-  step reads it.
+- A model is read as any input ([3.3](#33-models)): required, or used when there when the step
+  works without it (`pupil.centroid` takes the largest pupil from the eye model's pixel size, else
+  from the settings'; torsion without its reference says it isn't measured). What makes a model
+  different is how the core keeps it (fitted rarely, saved with when and how, the last one read),
+  not how a step reads it.
 - Requirements name outputs, models and capabilities, **never another plugin**.
 - When a profile loads or the pipeline changes, OpenIris 2 checks that every required input is
   connected to a step that produces it and runs **earlier** (a frame-set step before an eye step,
   a step the order puts before it), and that no connections make a loop
   ([18.9](#189-the-check)), with a clear message, for example: *"torsion.iris_pattern needs
-  oi/iris/ellipse: no plugin in the profile provides it"*. A model requirement is met if some
-  plugin in the profile produces that model, or the profile or session provides one.
+  oi/iris/ellipse: no plugin in the profile provides it"*. A model requirement is met if a step in
+  the profile fits that model; two steps fitting one model are refused.
 - The interface offers only the plugins whose requirements are met, and shows why the others
   aren't. The remote API applies the same check.
-- **As built:** the outputs are checked, with the messages above. *Not built:* a plugin can't
-  require a source capability, and the models it reads are listed (in the help, needed or not)
-  but not checked; the Data pipeline marks a needed one nothing in the profile makes.
+- **As built:** the outputs and the models are checked, with the messages above. *Not built:* a
+  plugin can't require a source capability.
 
 ## 6. Stages
 
@@ -2741,7 +2753,7 @@ slip predicted for this frame (decision 14).
    app's gaze dots, the eye model following the head) reads the slip. A face's pose is the nose
    tip's, so it needs the offset to the point between the eyes.
 4. **The pipeline's structure:** frame-set steps get the past window and the models (`reads_past`,
-   `uses`), as eye steps do: the slip's step reads the past frames' eyes.
+   model inputs), as eye steps do: the slip's step reads the past frames' eyes.
 5. **The simulated sources** aim each eye at a target from the default 63 mm apart, not from their
    own subject's eyes as the rig says (`rig.eye_distance`): a separate fix.
 
@@ -3517,7 +3529,7 @@ measured (*Torsion not measured* was said until 2026-11-17: the PI didn't need i
   per number field with its definition's units ([UI-SPEC 6.1](UI-SPEC.md#61-trace-panels)); only
   a source kind adds commands (`source.<name>`, and `<name>.list` for one that lists its devices).
   `declare()` also gives what this list leaves out: the events a plugin emits (`emits`), its
-  procedures, the images and models it uses (`uses`), and the images it gives (`gives`). A source
+  procedures, and the images it uses and gives (`uses`, `gives`). A source
   declares its settings in `declare_settings()`.
 
 ## 11. Defining and documenting
@@ -3761,7 +3773,8 @@ in parentheses (2026-11-15).
 | 2026-11-17 | **Torsion draws only its spoke**, without the number (the PI: "just the horizontal line is fine", "I don't want the torsion number"), and says nothing on the eye when it isn't measured (the PI: "I don't need the torsion not measured pill in the eye view"); the ring of iris and the wedges with their weights stay in its output, not drawn, for debug images ([10](#10-what-every-plugin-can-declare)). |
 | 2026-11-17 | **The globes in 3D, rigid with the head** ([8.12](#812-the-eyes-places-parallax-and-the-head-draft) part 4, draft; decisions 13 to 15): one owner per transform (the rig, `head.pose`, the eye model's calibration); the rig's usual eye never read while tracking, only as a default eye model, which is never the gaze estimate; placing by hand lifts its globes to 3D as the fits do; one accessor for where an eye's globe is and shows; steps before `head.pose` take the previous frame's head; the slip's data structures now (the head's pose with cameras on the world, a shift of the camera's pose with cameras on the head), its measurement later. Not built. |
 | 2026-11-17 | **The head is fixed or measured, never calibrated; only the slip is predicted** ([8.12](#812-the-eyes-places-parallax-and-the-head-draft) part 4, decisions 14 revised and 16): the head's pose belongs to its frame, from the setup's one head step (decision 17: `head.fixed` back, for a head-fixed setup, the rig's where the calibration found the head; a sensor's in a head-free one), at most with a reference (`head.reference`), never a fit; what the eyes see moving (a head in a chin rest, goggles on the head) is the slip, slow, estimated from the past frames' eyes by a step before the eyes and given to each frame as a prediction, for the search aids and the calibrated data alike. `head.pose` as a calibration and `oi/head/moved` go; frame-set steps get the past and the models. Not built. |
-| 2026-11-18 | **A model is read as any input** ([5](#5-requirements-and-checks)): `reads_model` goes, a step reads a model with `uses`, needed or only if there (the PI: "why is model special? model should be an output of another step too"). Every model read was taken as needed, so four profiles looked as if they couldn't run: Webcam (SaccadeJS) and Webcam (MediaPipe) for the eye model their regressions read, Webcam (MediaPipe) and Video of the face (SAM) for the head model `head.sensor` reads, Latency test for the eye model `pupil.centroid` reads; each works without. Connecting a reader to the step that makes its model, as outputs are, is not done. |
+| 2026-11-18 | **A model is read as any input** ([5](#5-requirements-and-checks)): `reads_model` goes, a step reads a model with `uses`, needed or only if there (the PI: "why is model special? model should be an output of another step too"). Every model read was taken as needed, so four profiles looked as if they couldn't run: Webcam (SaccadeJS) and Webcam (MediaPipe) for the eye model their regressions read, Webcam (MediaPipe) and Video of the face (SAM) for the head model `head.sensor` reads, Latency test for the eye model `pupil.centroid` reads; each works without. Revised the same day, below. |
+| 2026-11-18 | **A model is an output and an input, as a measure is** ([3.3](#33-models)): the step that fits it provides it, readers require it or can use it with the same calls, connected to it as any input (from a step that runs later too); one step in a profile fits each model, and a required one nothing fits is refused at load. Steps reach models only through their handles (`Models`), not by ID; the eye-model helpers take the model, not the store. Models get generated types (`out::ModelEye`), so the SAM plugin's registers. The PI: "that find by name seems wrong. It should be only inputs and outputs!" `torsion.iris` still completes `torsion.reference`'s model (an open question to the PI); the rig (`oi/model/camera`), images and views are still read by name (`uses`): next. |
 
 ## 15. Open questions
 
@@ -4183,7 +4196,8 @@ panel (18.5) and saved in the profile. Nothing is matched behind the scenes.
 - **Connections match by ID.** An input is fed by an output **with the same ID**: pupil center
   from a pupil center, P1 from P1, glints from glints. What a connection chooses is only **which
   step** it comes from, among the steps that produce that ID, run before this one (18.4), and
-  don't themselves read from it, directly or not.
+  don't themselves read from it, directly or not. A model, or an output read from earlier frames,
+  may come from a step that runs after it, and doesn't order them ([3.3](#33-models)).
 - **An ID has one type.** Two plugins can never mean different things by one ID: definitions
   load with their modules, and a module that defines an ID differently from one already loaded is
   refused (18.10).

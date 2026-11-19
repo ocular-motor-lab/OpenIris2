@@ -435,8 +435,8 @@ class EyeModelCalibration : public CalibrationPlugin {
         "By hand: where to start the eye's corners, for the lids on the eye model (PLUGINS-SPEC 24.10): where the "
         "eyelid step has them.");
     d.uses("oi/model/camera", "The rig: where each camera is and its lens, to start from (PLUGINS-SPEC 8.9).");
-    d.uses("oi/model/eye", "The eye's geometry, as the camera sees it.");
-    d.uses("oi/model/gaze_correction", "What the model leaves, from a grid calibration.", false);
+    eye_model_ = d.provide<out::ModelEye>("The eye's geometry, as the camera sees it.");
+    correction_model_ = d.provide<out::ModelGazeCorrection>("What the model leaves, from a grid calibration.");
     follow_head_ = Param<bool>{s.declare_bool(
         d.prefix() + "follow_head", true,
         "Follow the head: when it moves against the cameras (in a chin rest, or goggles or a headset slipping), each "
@@ -525,9 +525,9 @@ class EyeModelCalibration : public CalibrationPlugin {
     return {one, grid, hand};
   }
 
-  FitResult fit(const std::string& procedure, const std::vector<TaggedSample>& samples, const ModelStore& models,
+  FitResult fit(const std::string& procedure, const std::vector<TaggedSample>& samples, const Models& models,
                 const SettingsSnapshot& s) override {
-    const auto current = models.get("oi/model/eye");
+    const auto current = models.get(eye_model_);
     if (procedure == "by_hand") {
       return in_head(current, [&](const HeadPose& head) { return fit_by_hand(samples, models, s, head); });
     }
@@ -543,12 +543,12 @@ class EyeModelCalibration : public CalibrationPlugin {
   /// calibration found (else where the rig expects it), then again in the head this one found when
   /// that's elsewhere (twice at most: the places barely move with the head's frame).
   template <class Fit>
-  static FitResult in_head(const std::shared_ptr<const Model>& current, Fit fit) {
+  FitResult in_head(const std::shared_ptr<const Model>& current, Fit fit) const {
     HeadPose head = current ? calibrated_head(current->values) : HeadPose{};
     FitResult result = fit(head);
     for (int again = 0; again < 2 && result.ok; ++again) {
       const auto eye = std::find_if(result.models.begin(), result.models.end(),
-                                    [](const Model& m) { return m.id == "oi/model/eye"; });
+                                    [&](const Model& m) { return m.id == eye_model_.id(); });
       if (eye == result.models.end() || !eye->values.contains("head")) break;
       const HeadPose found = calibrated_head(eye->values);
       const double moved = std::hypot(found.position.x - head.position.x, found.position.y - head.position.y,
@@ -563,12 +563,12 @@ class EyeModelCalibration : public CalibrationPlugin {
   }
 
   /// Calibrate by hand (PLUGINS-SPEC 8.8.1): what the frame held shows, and where placing starts.
-  [[nodiscard]] Json placing(const std::string&, const TaggedSample& frame, const ModelStore& models,
+  [[nodiscard]] Json placing(const std::string&, const TaggedSample& frame, const Models& models,
                              const SettingsSnapshot& s) const override {
     Json eyes = Json::object();
     if (!frame.sample) return {{"eyes", eyes}};
     const SampleBlock& sample = *frame.sample;
-    const auto current = models.get("oi/model/eye");
+    const auto current = models.get(eye_model_);
     for (int e = 0; e < kEyeCount; ++e) {
       EyeView view;
       if (!eye_view_of(sample, s, e, view)) continue;
@@ -668,9 +668,9 @@ class EyeModelCalibration : public CalibrationPlugin {
   }
 
 
-  void apply(SampleBlock& s, const ModelStore& models, const SettingsSnapshot& settings) override {
-    const auto eye = models.get("oi/model/eye");
-    const auto correction = models.get("oi/model/gaze_correction");
+  void apply(SampleBlock& s, const Models& models, const SettingsSnapshot& settings) override {
+    const auto eye = models.get(eye_model_);
+    const auto correction = models.get(correction_model_);
     if (eye.get() != decoded_eye_.get() || correction.get() != decoded_correction_.get()) decode(eye, correction);
     place_eyes(s, settings, models);
     std::array<BothEyesGaze::EyeGaze, kEyeCount> both{};
@@ -793,20 +793,20 @@ class EyeModelCalibration : public CalibrationPlugin {
   /// center in the image, and the camera turned as seen from it. As calibrated when not following
   /// the head (follow_head off), and where nothing places the globe. `shift`: how far its center
   /// moved, for a signal's own zero.
-  void place_eyes(const SampleBlock& s, const SettingsSnapshot& settings, const ModelStore& models) {
+  void place_eyes(const SampleBlock& s, const SettingsSnapshot& settings, const Models& models) {
     for (int e = 0; e < kEyeCount; ++e) {
       now_[static_cast<std::size_t>(e)] = eyes_[static_cast<std::size_t>(e)].geometry;
       shift_[static_cast<std::size_t>(e)] = {0.0, 0.0};
     }
     if (!settings.get(follow_head_)) return;
-    const GlobeInputs in{position_, head_, slip_};
+    const GlobeInputs in{position_, head_, slip_, {}};  // its own eye model, given below
     for (int e = 0; e < kEyeCount; ++e) {
       const auto i = static_cast<std::size_t>(e);
       const Decoded& m = eyes_[i];
       const int view = s.layout().view_of(static_cast<Eye>(e));
       if (!m.valid || view < 0) continue;
       GlobeOf& globe = globes_[i];
-      (void)globe(s, settings, &models, e, s.info.views[static_cast<std::size_t>(view)].camera, in);
+      (void)globe(s, settings, models.get(eye_model_), e, s.info.views[static_cast<std::size_t>(view)].camera, in);
       EyeGeometry g;
       double mm_per_px = 0.0;
       if (!globe.geometry(m.geometry, m.mm_per_px, m.glints, g, mm_per_px)) continue;
@@ -1083,14 +1083,14 @@ class EyeModelCalibration : public CalibrationPlugin {
     }
   }
 
-  FitResult fit_one_point(const std::vector<TaggedSample>& samples, const ModelStore& models, const SettingsSnapshot& s,
+  FitResult fit_one_point(const std::vector<TaggedSample>& samples, const Models& models, const SettingsSnapshot& s,
                           const HeadPose& head) {
     FitResult result;
     const bool glints = s.get(use_glints_);
-    const auto current = models.get("oi/model/eye");
-    const auto correction = models.get("oi/model/gaze_correction");
+    const auto current = models.get(eye_model_);
+    const auto correction = models.get(correction_model_);
     Model m;
-    m.id = "oi/model/eye";
+    m.id = eye_model_.id();
     m.source = "fitted";
     m.by = name_ + ": Calibrate, 1 target";
     m.values = Json::object();
@@ -1239,18 +1239,18 @@ class EyeModelCalibration : public CalibrationPlugin {
     return result;
   }
 
-  FitResult fit_grid(const std::vector<TaggedSample>& samples, const ModelStore& models, const SettingsSnapshot& s,
+  FitResult fit_grid(const std::vector<TaggedSample>& samples, const Models& models, const SettingsSnapshot& s,
                      const HeadPose& head) {
     FitResult result;
-    const auto current = models.get("oi/model/eye");  // where it last found the eyes
+    const auto current = models.get(eye_model_);  // where it last found the eyes
     const bool glints = s.get(use_glints_);
     Model eye;
-    eye.id = "oi/model/eye";
+    eye.id = eye_model_.id();
     eye.source = "fitted";
     eye.by = name_ + ": Calibrate, grid";
     eye.values = Json::object();
     Model correction;
-    correction.id = "oi/model/gaze_correction";
+    correction.id = correction_model_.id();
     correction.source = "fitted";
     correction.by = eye.by;
     correction.values = Json::object();
@@ -1547,6 +1547,7 @@ class EyeModelCalibration : public CalibrationPlugin {
   Param<bool> follow_head_;
   In<out::HeadSlip> slip_;
   In<out::HeadPosition> position_;
+  ModelOut eye_model_, correction_model_;           // what it fits
   std::array<GlobeOf, kEyeCount> globes_;           // each eye's globe this frame (place_eyes)
   std::array<EyeGeometry, kEyeCount> now_{};        // each eye's model there
   std::array<Point, kEyeCount> shift_{};            // how far its center moved
@@ -1555,7 +1556,7 @@ class EyeModelCalibration : public CalibrationPlugin {
   mutable std::vector<double> signal_buf_;
 
   /// Calibrate by hand (PLUGINS-SPEC 8.8.1): the eye model as placed on the frame held.
-  FitResult fit_by_hand(const std::vector<TaggedSample>& samples, const ModelStore& models, const SettingsSnapshot& s,
+  FitResult fit_by_hand(const std::vector<TaggedSample>& samples, const Models& models, const SettingsSnapshot& s,
                         const HeadPose& head) {
     FitResult result;
     if (samples.empty() || !samples.front().sample) {
@@ -1570,7 +1571,7 @@ class EyeModelCalibration : public CalibrationPlugin {
     }
     const bool zero = placed.value("zero", false);
     Model m;
-    m.id = "oi/model/eye";
+    m.id = eye_model_.id();
     m.source = "by hand";
     m.by = name_ + ": Calibrate by hand";
     m.values = {{"drift", Json::array()}};
@@ -1707,7 +1708,7 @@ class EyeModelCalibration : public CalibrationPlugin {
     result.message = "placed by hand" + (summary.empty() ? std::string() : "; " + summary);
     result.models.push_back(std::move(m));
     // An alternative to a grid: its correction was fitted on the grid's model.
-    if (models.get("oi/model/gaze_correction")) result.cleared.push_back("oi/model/gaze_correction");
+    if (models.get(correction_model_)) result.cleared.push_back(correction_model_.id());
     return result;
   }
 };
@@ -1764,21 +1765,23 @@ std::array<IrisLock, kEyeCount> iris_locks(const ModelStore& models) {
   return out;
 }
 
-double iris_width(const SettingsSnapshot& s, const ModelStore& models, int eye) {
-  const IrisLock lock = iris_locks(models)[static_cast<std::size_t>(eye)];
+double iris_width(const SettingsSnapshot& s, const Models& models, int eye) {
+  if (models.store_ == nullptr) return subject_iris_mm(s, eye);
+  const IrisLock lock = iris_locks(*models.store_)[static_cast<std::size_t>(eye)];
   return lock.locked() ? lock.mm : subject_iris_mm(s, eye);
 }
 
-double iris_radius_px(const SampleBlock& sample, const SettingsSnapshot& s, const ModelStore& models, int eye, int camera) {
+double iris_radius_px(const SampleBlock& sample, const SettingsSnapshot& s, const Models& models, const Model* eye_model,
+                      int eye, int camera) {
   const double iris_mm = iris_width(s, models, eye);
   if (!(iris_mm > 0)) return kNaN;
   double mm_per_px = kNaN;
   EyeView first;
   if (eye_view_of(sample, s, eye, first) && first.camera == camera) {
-    if (const auto model = models.get("oi/model/eye"); model && model->values.contains(eye_key(eye))) {
+    if (eye_model != nullptr && eye_model->values.contains(eye_key(eye))) {
       EyeGeometry g;
       bool glints = false;
-      if (!eye_geometry_from_model(model->values[eye_key(eye)], g, mm_per_px, glints)) mm_per_px = kNaN;
+      if (!eye_geometry_from_model(eye_model->values[eye_key(eye)], g, mm_per_px, glints)) mm_per_px = kNaN;
     }
   }
   if (!(mm_per_px > 0)) mm_per_px = eye_view_in(sample, s, eye, camera).mm_per_px;  // the rig's, where eyes usually are
@@ -2069,8 +2072,8 @@ CameraSlip cameras_slipped(const HeadPose& found, double left_mm, double up_mm, 
   return s;
 }
 
-bool globe_setup(const SampleBlock& sample, const SettingsSnapshot& settings, const ModelStore& models, int eye,
-                 int camera, GlobeSetup& out) {
+bool globe_setup(const SampleBlock& sample, const SettingsSnapshot& settings, const Model* model, int eye, int camera,
+                 GlobeSetup& out) {
   out = GlobeSetup{};
   if (camera < 0) return false;
   // This camera's view of the eye, and whether it's the camera the eye model was made with: the
@@ -2080,7 +2083,6 @@ bool globe_setup(const SampleBlock& sample, const SettingsSnapshot& settings, co
   out.model_camera = eye_view_of(sample, settings, eye, first) && first.camera == camera;
   out.rig = camera_rig(settings, camera);
   // The eye model in effect, when a calibration found this eye.
-  const auto model = models.get("oi/model/eye");
   const char* key = eye == 0 ? "left" : "right";
   EyeGeometry g;
   bool glints = false;
@@ -2178,18 +2180,19 @@ bool globe_now(const GlobeSetup& setup, const HeadPose* head, const CameraSlip& 
   return true;
 }
 
-bool globe_in_view(const SampleBlock& sample, const SettingsSnapshot& settings, const ModelStore& models, int eye,
+bool globe_in_view(const SampleBlock& sample, const SettingsSnapshot& settings, const Model* model, int eye,
                    const HeadPose* head, const CameraSlip& slip, GlobeInView& out) {
   GlobeSetup setup;
   EyeView first;
-  if (!eye_view_of(sample, settings, eye, first) || !globe_setup(sample, settings, models, eye, first.camera, setup)) {
+  if (!eye_view_of(sample, settings, eye, first) || !globe_setup(sample, settings, model, eye, first.camera, setup)) {
     out = GlobeInView{};
     return false;
   }
   return globe_now(setup, head, slip, out);
 }
 
-void GlobeInputs::declare(Declarations& d) {
+void GlobeInputs::declare(Declarations& d, std::string eye_model_note) {
+  eye_model = d.can_use<out::ModelEye>(std::move(eye_model_note));
   position = d.can_use<out::HeadPosition>("The head this frame (head.fixed, head.sensor): where the globe is now.");
   orientation = d.can_use<out::HeadOrientation>("The head's orientation this frame.");
   slip = d.can_use<out::HeadSlip>("The slip predicted for this frame (head.slip): the head moved against its cameras "
@@ -2197,18 +2200,16 @@ void GlobeInputs::declare(Declarations& d) {
 }
 
 const GlobeInView& GlobeOf::operator()(const ViewContext& v, const GlobeInputs& in) {
-  return (*this)(v.sample, v.settings, v.models, index(v.eye()), v.info.camera, in);
+  return (*this)(v.sample, v.settings, v.models.get(in.eye_model), index(v.eye()), v.info.camera, in);
 }
 
 const GlobeInView& GlobeOf::operator()(const SampleBlock& sample, const SettingsSnapshot& settings,
-                                       const ModelStore* models, int eye, int camera, const GlobeInputs& in) {
-  auto model = models ? models->get("oi/model/eye") : nullptr;
+                                       std::shared_ptr<const Model> model, int eye, int camera, const GlobeInputs& in) {
   if (&settings != settings_ || model != model_ || camera != camera_) {
     settings_ = &settings;
     model_ = std::move(model);
     camera_ = camera;
-    static const ModelStore kNoModels;
-    if (!globe_setup(sample, settings, models ? *models : kNoModels, eye, camera_, setup_)) setup_ = {};
+    if (!globe_setup(sample, settings, model_.get(), eye, camera_, setup_)) setup_ = {};
     if (!globe_now(setup_, nullptr, CameraSlip{}, found_)) found_.known = false;
   }
   // The head this frame (none: where the calibration found it), moved by the slip for cameras on the

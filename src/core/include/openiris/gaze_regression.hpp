@@ -33,7 +33,7 @@ struct GazeRegressionSetup {
     bool optional = false;         ///< Fallback fits are made without it; read when it's there.
     bool position = false;         ///< x, y in the eye image: shifts with the image (the shift rule).
   };
-  std::string model_id;            ///< "oi/model/gaze_pupil"
+  const OutputDef* model = nullptr;  ///< The model it fits: &out::ModelGazePupil::def()
   std::vector<Input> inputs;       ///< In the order read() numbers them.
   bool binocular = false;          ///< One fit for both eyes (frame-scope inputs), else one per eye.
   RegressionOptions options;       ///< What's tried; the settings narrow it.
@@ -65,9 +65,9 @@ class GazeRegression : public CalibrationPlugin {
 
   void declare(Declarations& d) final;
   [[nodiscard]] std::vector<ProcedureInfo> procedures(const SettingsSnapshot& s) const final;
-  FitResult fit(const std::string& procedure, const std::vector<TaggedSample>& samples, const ModelStore& models,
+  FitResult fit(const std::string& procedure, const std::vector<TaggedSample>& samples, const Models& models,
                 const SettingsSnapshot& s) final;
-  void apply(SampleBlock& s, const ModelStore& models, const SettingsSnapshot& settings) final;
+  void apply(SampleBlock& s, const Models& models, const SettingsSnapshot& settings) final;
 
  protected:
   /// describe(), and the inputs in setup's order: require<…>() or can_use<…>() (optional ones).
@@ -115,8 +115,8 @@ class GazeRegression : public CalibrationPlugin {
              Label basis = kNoLabel);
   /// One target: the drift after a grid (re-zeroes the fitted map, and records how far off it was),
   /// or an average eye's map (average_map()) before one.
-  FitResult one_target(const std::vector<TaggedSample>& samples, const ModelStore& models, const SettingsSnapshot& s);
-  FitResult average_map(const std::vector<TaggedSample>& samples, const ModelStore& models, const SettingsSnapshot& s);
+  FitResult one_target(const std::vector<TaggedSample>& samples, const Models& models, const SettingsSnapshot& s);
+  FitResult average_map(const std::vector<TaggedSample>& samples, const Models& models, const SettingsSnapshot& s);
   /// Taught by the reference tracker (OMLAB-SPEC 5.1): every frame collected, its target the
   /// reference's gaze, frames with the head turned away or the reference's eyes moving left out;
   /// the left-out error by fifths of the file, frame by frame.
@@ -133,6 +133,8 @@ class GazeRegression : public CalibrationPlugin {
   EyePlaces places_{};  // this frame's eyes' places, for their points on the screen (PLUGINS-SPEC 8.12)
   // What places them this frame (PLUGINS-SPEC 8.12 part 4): the head and the slip; which eyes'
   // cameras are on the world, worked out again when the settings or the views change.
+  ModelOut model_;     // what it fits (setup_.model)
+  ModelIn eye_model_;  // where the eyes are, when the 3D eye model found them
   In<out::HeadPosition> head_position_;
   In<out::HeadOrientation> head_orientation_;
   In<out::HeadSlip> slip_;
@@ -140,7 +142,7 @@ class GazeRegression : public CalibrationPlugin {
   const void* on_world_layout_ = nullptr;
   std::array<bool, kEyeCount> on_world_{};
   /// Where the eyes are against the screen this frame, into places_.
-  void place_eyes(const SampleBlock& s, const ModelStore& models, const SettingsSnapshot& settings);
+  void place_eyes(const SampleBlock& s, const Models& models, const SettingsSnapshot& settings);
   std::string amplitude_path_;
   In<out::IrisSize> iris_;
   Out<out::GazeAngles> angles_;

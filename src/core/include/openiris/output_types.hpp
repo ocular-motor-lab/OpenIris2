@@ -148,6 +148,10 @@ struct OutputDef {
   /// or a remote engine, with no C++ type: its fields are then set to NaN, counts to 0.
   void (*init)(void* where) = nullptr;
   std::string json;  ///< The definition file, as written.
+  /// A model (kind "model", PLUGINS-SPEC 3.3): fitted now and then, kept by the core and saved with
+  /// calibrations, never in the sample. Declared and connected as any output; read and written
+  /// through Models.
+  bool model = false;
 };
 
 }  // namespace oi

@@ -52,7 +52,6 @@ struct EyeImage {
 
 /// What a stage gets for one view on one frame: the view's pixels, the settings, and the frame's
 /// sample, read and written through the stage's handles.
-class ModelStore;
 
 struct ViewContext {
   const EyeImage& image;
@@ -60,10 +59,9 @@ struct ViewContext {
   const SettingsSnapshot& settings;
   SampleBlock& sample;
   ViewInfo& info;  ///< The core's record of the view (a stage may say what size it shows it at).
-  /// The models in effect (PLUGINS-SPEC 3.3): a stage reads those it declared (`uses`);
-  /// get() only copies a pointer. A stage that completes a model it reads (torsion's reference)
-  /// changes its part with update(), rarely, never every frame. Null where there are none (tests).
-  ModelStore* models = nullptr;
+  /// The models in effect (PLUGINS-SPEC 3.3), through the stage's handles: get() only copies a
+  /// pointer. None where there are none (tests).
+  Models models{};
   /// The samples before this one, back as far as the step declared (Declarations::reads_past,
   /// PLUGINS-SPEC 23.3): set by the pipeline before each step runs. Empty for a step of one frame.
   Past past{};
@@ -182,9 +180,9 @@ struct FrameSetContext {
   FrameSet& set;
   const SettingsSnapshot& settings;
   SampleBlock& sample;
-  /// The models in effect (PLUGINS-SPEC 3.3): a step reads those it declared (`uses`). Null
-  /// where there are none (tests).
-  ModelStore* models = nullptr;
+  /// The models in effect (PLUGINS-SPEC 3.3), through the step's handles. None where there are
+  /// none (tests).
+  Models models{};
   /// The samples before this one, back as far as the step declared (Declarations::reads_past,
   /// PLUGINS-SPEC 23.3). Empty for a step of one frame.
   Past past{};

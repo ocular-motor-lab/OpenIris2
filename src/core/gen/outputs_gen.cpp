@@ -4,10 +4,12 @@
 //   openiris_outputs_gen <header.hpp> <source.cpp> <header as included> <list function> [--plugin]
 //                        <definitions folder>...
 //
-// Every definition of kind "measure" becomes a struct in namespace oi::out (oi::out::<library>
-// for libraries other than oi/): oi/pupil/center → oi::out::PupilCenter, with its fields, its ID,
-// scope and hash, and def(), its description at run time, registered with the core's catalog the
-// first time it's used (PLUGINS-SPEC 18.10). The list function returns every definition of the
+// Every definition of kind "measure" or "model" becomes a struct in namespace oi::out
+// (oi::out::<library> for libraries other than oi/): oi/pupil/center → oi::out::PupilCenter, with
+// its fields, its ID, scope and hash, and def(), its description at run time, registered with the
+// core's catalog the first time it's used (PLUGINS-SPEC 18.10). A model's (oi/model/eye →
+// oi::out::ModelEye, kModel) has no members: the core keeps it as JSON, never in the sample, and its
+// fields only describe that JSON (PLUGINS-SPEC 3.3). The list function returns every definition of the
 // files, for the core's catalog (the core's) or a module's registration when it loads (a
 // plugin's: --plugin, which may not define oi/ outputs). The files are written only when their
 // content changes, so a rebuild doesn't recompile what includes them for nothing.
@@ -39,6 +41,7 @@ struct Definition {
   std::string type_name;  // "PupilCenter"
   std::string ns;         // "oi::out" or "oi::out::dpi"
   std::uint64_t hash = 0;
+  bool model = false;     // kind "model": no members, not in the sample
 };
 
 [[noreturn]] void fail(const Definition& d, const std::string& message) {
@@ -237,16 +240,19 @@ int main(int argc, char** argv) {
         text << in.rdbuf();
         d.text = text.str();
         d.json = Json::parse(d.text);
-        if (d.json.value("kind", "") != "measure") continue;
+        const std::string kind = d.json.value("kind", "");
+        if (kind != "measure" && kind != "model") continue;
+        d.model = kind == "model";
         const std::string id = d.json.at("id");
         const auto slash = id.find('/');
-        if (slash == std::string::npos) fail(d, "a measure's id is library/family/facet, or library/family");
+        if (slash == std::string::npos) fail(d, "an output's id is library/family/facet, or library/family");
         if (!ids.insert(id).second) fail(d, "another file already defines " + id);
         d.library = id.substr(0, slash);
         if (plugin && d.library == "oi") fail(d, "oi/ outputs are the core's (docs/outputs/oi): a plugin defines its own library");
         d.type_name = camel(id.substr(slash + 1));
         d.ns = d.library == "oi" ? "oi::out" : "oi::out::" + d.library;
-        const std::string scope = d.json.value("scope", "");
+        // A model has no scope of its own: one per profile, its values per eye when they differ.
+        const std::string scope = d.model ? "frame" : d.json.value("scope", "");
         if (scope != "view" && scope != "eye" && scope != "frame") fail(d, "\"scope\" must be view, eye or frame");
         d.hash = fnv1a(Json{{"fields", d.json.at("fields")}, {"scope", scope}}.dump());
         if (d.text.find(")oijson\"") != std::string::npos) fail(d, "contains the text )oijson\"");
@@ -279,10 +285,10 @@ int main(int argc, char** argv) {
         c << "\nnamespace " << d.ns << " {\n";
         open_ns = d.ns;
       }
-      const std::string scope = d.json.at("scope");
+      const std::string scope = d.model ? "frame" : d.json.at("scope").get<std::string>();
       std::string nested;
       std::ostringstream members;
-      for (const auto& f : d.json.at("fields")) {
+      for (const auto& f : d.model ? Json::array() : d.json.at("fields")) {
         const std::string t = cpp_type(d, f, nested, "  ");
         members << "  " << t << " " << member(d, f.at("id"))
                 << (f.value("type", "") == "number" ? " = kNaN" : f.value("type", "") == "label" ? " = kNoLabel" : "") << ";";
@@ -295,6 +301,8 @@ int main(int argc, char** argv) {
       h << "struct " << d.type_name << " {\n";
       h << "  static constexpr const char* kId = " << quoted(id) << ";\n";
       h << "  static constexpr Scope kScope = Scope::" << (scope == "view" ? "View" : scope == "eye" ? "Eye" : "Frame") << ";\n";
+      h << "  /// A model (PLUGINS-SPEC 3.3): kept by the core, never in the sample.\n";
+      h << "  static constexpr bool kModel = " << (d.model ? "true" : "false") << ";\n";
       char hash[32];
       std::snprintf(hash, sizeof hash, "0x%016llxull", static_cast<unsigned long long>(d.hash));
       h << "  static constexpr std::uint64_t kHash = " << hash << ";\n";
@@ -318,8 +326,9 @@ int main(int argc, char** argv) {
         << ");\n    o.hash = kHash;\n";
       c << "    o.init = [](void* p) { ::new (p) " << d.type_name << "{}; };\n";
       c << "    o.json = R\"oijson(" << d.text << ")oijson\";\n";
+      if (d.model) c << "    o.model = true;\n";
       int k = 0;
-      for (const auto& f : d.json.at("fields")) {
+      for (const auto& f : d.model ? Json::array() : d.json.at("fields")) {
         const std::string var = "f" + std::to_string(k++);
         c << "    {\n";
         describe_field(d, f, d.type_name, var, "      ", c);

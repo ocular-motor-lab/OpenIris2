@@ -142,6 +142,22 @@ std::shared_ptr<const Model> ModelStore::get(const std::string& id) const {
   return it == models_.end() ? nullptr : it->second;
 }
 
+std::shared_ptr<const Model> Models::get(const ModelIn& in) const {
+  return store_ != nullptr && in.declared() ? store_->get(in.def()->id) : nullptr;
+}
+
+std::shared_ptr<const Model> Models::get(const ModelOut& out) const {
+  return store_ != nullptr && out.declared() ? store_->get(out.def()->id) : nullptr;
+}
+
+void Models::update(const ModelOut& out, const std::function<void(Model&)>& change) const {
+  if (store_ != nullptr && out.declared()) store_->update(out.def()->id, change);
+}
+
+void Models::complete(const ModelIn& in, const std::function<void(Model&)>& change) const {
+  if (store_ != nullptr && in.declared()) store_->update(in.def()->id, change);
+}
+
 std::vector<std::shared_ptr<const Model>> ModelStore::all() const {
   std::lock_guard lock(mutex_);
   std::vector<std::shared_ptr<const Model>> out;

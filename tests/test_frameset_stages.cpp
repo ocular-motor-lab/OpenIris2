@@ -126,17 +126,20 @@ class ReadsPastStage : public FrameSetStage {
   void declare(Declarations& d) override {
     d.describe("Reads the past (tests)", "For tests", "Reads the sample before this one.", "For tests.");
     d.reads_past(100, "The sample before this one.");
-    d.uses("oi/model/eye", "None needed: for the test, that the models are handed over.");
+    eye_model_ = d.can_use<out::ModelEye>("For the test: that the models are handed over.");
   }
   void process(FrameSetContext& c) override {
     ++frames;
-    if (c.models) ++with_models;
+    if (c.models.get(eye_model_)) ++with_models;
     if (const SampleBlock* before = c.past.at(1)) {
       ++with_past;
       if (before->info.frame_number < c.sample.info.frame_number) ++earlier;
     }
   }
   static inline int frames = 0, with_models = 0, with_past = 0, earlier = 0;
+
+ private:
+  ModelIn eye_model_;
 };
 
 }  // namespace
@@ -146,6 +149,10 @@ TEST_CASE("a frame-set stage reads the past and the models, as an eye stage does
   Tracker t;
   t.commands().invoke("pipeline.set", {{"frameset", {"test.reads_past"}}});
   t.settings().set("source.synthetic.frame_rate", 200.0);
+  Model eye;  // an eye model in effect, handed over through the step's input
+  eye.id = out::ModelEye::kId;
+  eye.values = nlohmann::json::object();
+  t.models().set(eye);
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 30; }, 10));
   t.commands().invoke("tracking.stop");

@@ -7,8 +7,9 @@
 //   - apply(), on every sample, on the live thread: measures plus the models in effect give
 //     calibrated data (gaze in degrees, the head relative to its reference).
 // Models are small, named and separate (oi/model/gaze_pupil, oi/model/head), each with where
-// it came from (default, fitted, loaded) and how good the fit was. Anything may read a model; it
-// always reads the last one fitted, so a model never makes a loop.
+// it came from (default, fitted, loaded) and how good the fit was. A model is an output of the step
+// that fits it (one per profile) and an input of the steps that read it, connected as any input
+// (PLUGINS-SPEC 3.3); a step reads the last one fitted, so a model never makes a loop.
 //
 // A procedure runs alongside Tracking or Recording (a calibration is usually recorded), so it
 // isn't a tracker state of its own.
@@ -251,23 +252,23 @@ class CalibrationPlugin {
   virtual ~CalibrationPlugin() = default;
   [[nodiscard]] virtual std::string name() const = 0;
   /// Describes the plugin, declares its settings (under d.prefix()), what apply() reads and
-  /// provides, the models it reads, and its procedures (for the help).
+  /// provides, the models it fits and reads, and its procedures (for the help).
   virtual void declare(Declarations& d) = 0;
   /// The procedures it offers (their targets may depend on its settings).
   [[nodiscard]] virtual std::vector<ProcedureInfo> procedures(const SettingsSnapshot& settings) const = 0;
   /// Fits models from the samples a procedure collected (read through the plugin's handles). Off
-  /// the live thread.
+  /// the live thread. The models it returns are ones it provides (ModelOut::id()).
   virtual FitResult fit(const std::string& procedure, const std::vector<TaggedSample>& samples,
-                        const ModelStore& models, const SettingsSnapshot& settings) = 0;
+                        const Models& models, const SettingsSnapshot& settings) = 0;
   /// A procedure placed by hand (ProcedureInfo::by_hand): what to draw on the frame held for it, and
   /// where to start placing, for whoever places (the app, a remote client). Off the live thread.
   [[nodiscard]] virtual nlohmann::json placing(const std::string& procedure, const TaggedSample& frame,
-                                               const ModelStore& models, const SettingsSnapshot& settings) const {
+                                               const Models& models, const SettingsSnapshot& settings) const {
     return nlohmann::json::object();
   }
   /// Every sample, on the live thread, after the stages: calibrated data from the measures and the
   /// models in effect. Must be fast and must not allocate.
-  virtual void apply(SampleBlock& s, const ModelStore& models, const SettingsSnapshot& settings) {}
+  virtual void apply(SampleBlock& s, const Models& models, const SettingsSnapshot& settings) {}
   /// Takes part in another plugin's procedure (a blended calibration, PLUGINS-SPEC 8.1): when a run of
   /// `procedure` by `plugin` ends well, this plugin's fit() runs on the same frames, and the models it
   /// gives join that run's. The head pose's zero, with a gaze calibration's one target (8.11,

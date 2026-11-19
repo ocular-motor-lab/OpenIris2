@@ -13,15 +13,17 @@
 namespace oi {
 
 struct Model;
-class ModelStore;
 
-/// What places the globe this frame, as the step that wants it reads them: the head (head.fixed,
-/// head.sensor) and the slip predicted for it (head.slip), each when the profile has its step.
+/// What places the globe this frame, as the step that wants it reads them: the eye model (where the
+/// calibration found the eye), the head (head.fixed, head.sensor) and the slip predicted for it
+/// (head.slip), each when the profile has its step.
 struct GlobeInputs {
   In<out::HeadPosition> position;
   In<out::HeadOrientation> orientation;
   In<out::HeadSlip> slip;
-  void declare(Declarations& d);
+  ModelIn eye_model;
+  /// All four, each used when there; `eye_model_note`: what the step takes from the eye model.
+  void declare(Declarations& d, std::string eye_model_note);
 };
 
 /// One view's globe, every frame: the eye model's when a calibration found the eye, else the default
@@ -33,9 +35,10 @@ class GlobeOf {
  public:
   /// Where the globe is and shows this frame (`known` false when nothing places it).
   const GlobeInView& operator()(const ViewContext& v, const GlobeInputs& in);
-  /// The same for eye `eye` seen by camera `camera` of `sample` (a calibration's apply).
-  const GlobeInView& operator()(const SampleBlock& sample, const SettingsSnapshot& settings, const ModelStore* models,
-                                int eye, int camera, const GlobeInputs& in);
+  /// The same for eye `eye` seen by camera `camera` of `sample`, with the eye model `model` (the
+  /// eye model's own calibration's apply, which fits it).
+  const GlobeInView& operator()(const SampleBlock& sample, const SettingsSnapshot& settings,
+                                std::shared_ptr<const Model> model, int eye, int camera, const GlobeInputs& in);
   /// Where it showed with the head as the calibration found it and no slip, as of the last call.
   [[nodiscard]] const GlobeInView& found() const { return found_; }
   [[nodiscard]] const GlobeSetup& setup() const { return setup_; }

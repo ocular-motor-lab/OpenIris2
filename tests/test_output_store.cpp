@@ -82,7 +82,7 @@ struct Pipeline {
     });
     profile.add("gaze.pupil", [&](Declarations& d) {
       center_in = d.require<out::PupilCenter>();
-      d.uses("oi/model/gaze_pupil");
+      (void)d.can_use<out::ModelGazePupil>();
       gaze = d.provide<out::GazeAngles>();
     });
     layout = SampleLayout::build(profile.plugins, {Eye::Left, Eye::Right});
@@ -305,6 +305,23 @@ TEST_CASE("the load check names every problem in the profile") {
     });
     REQUIRE(problems_of(p) == std::vector<std::string>{"x provides oi/pupil/center twice", "x reads oi/pupil/center, which it provides itself"});
   }
+  SECTION("a model: from the step that fits it, one that runs later too; one step fits each (PLUGINS-SPEC 3.3)") {
+    TestProfile p;
+    p.add("pupil.centroid", [](Declarations& d) { (void)d.can_use<out::ModelEye>(); });
+    p.add("gaze.eye_model", [](Declarations& d) { (void)d.provide<out::ModelEye>(); });
+    REQUIRE(problems_of(p).empty());
+    // Not in the sample: no slot, no column.
+    const auto layout = SampleLayout::build(p.plugins, {Eye::Left, Eye::Right});
+    for (const auto& e : layout->entries()) CHECK_FALSE(e.def->model);
+    p.add("gaze.dpi", [](Declarations& d) { (void)d.provide<out::ModelEye>(); });
+    REQUIRE(problems_of(p) ==
+            std::vector<std::string>{"gaze.eye_model and gaze.dpi both fit Eye model (oi/model/eye): one step in a profile fits a model"});
+  }
+  SECTION("a model a step needs that nothing fits") {
+    TestProfile p;
+    p.add("head.slip", [](Declarations& d) { (void)d.require<out::ModelEye>(); });
+    REQUIRE(problems_of(p) == std::vector<std::string>{"head.slip needs oi/model/eye: no plugin in the profile provides it"});
+  }
   SECTION("the message lists them all") {
     TestProfile p;
     p.add("a", [](Declarations& d) { d.require<out::IrisCenter>(); });
@@ -481,5 +498,5 @@ TEST_CASE("declarations keep what the help shows") {
   REQUIRE_FALSE(glints.inputs[0].required);
   REQUIRE(glints.inputs[0].note == "Where to search.");
   REQUIRE(glints.provides.at(0).def == &out::Glints::def());
-  REQUIRE(p.profile.plugins.at(4).uses.at(0).id == "oi/model/gaze_pupil");
+  REQUIRE(p.profile.plugins.at(4).inputs.at(1).def == &out::ModelGazePupil::def());
 }

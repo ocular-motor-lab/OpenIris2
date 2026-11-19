@@ -102,13 +102,14 @@ void GazeRegression::declare(Declarations& d) {
                                              "From the subject's eyes to the screen.")};
   // Where each eye is, for its point on the screen (PLUGINS-SPEC 8.12).
   eye_distance_ = Param<double>{declare_rig_eye_distance(s)};
-  d.uses("oi/model/eye", "Where each eye is, when the 3D eye model found it (PLUGINS-SPEC 8.12): for its point on the screen.", false);
+  eye_model_ = d.can_use<out::ModelEye>(
+      "Where each eye is, when the 3D eye model found it (PLUGINS-SPEC 8.12): for its point on the screen.");
   head_position_ = d.can_use<out::HeadPosition>(
       "The head this frame (head.sensor): with the eyes' cameras on the world, the eyes move with it against the "
       "screen, for their points on it (PLUGINS-SPEC 8.12 part 4).");
   head_orientation_ = d.can_use<out::HeadOrientation>("The head's orientation this frame.");
   slip_ = d.can_use<out::HeadSlip>("The slip predicted for this frame (head.slip): the eyes moved against the screen.");
-  d.uses(setup_.model_id, "The maps, their inputs, and the drift found by one target.");
+  model_ = d.provide_model(*setup_.model, "The maps, their inputs, and the drift found by one target.");
   // The rig gives an average eye's map before a grid, and the shift rule's range in pixels.
   if (setup_.average_radius_mm > 0 || setup_.invariance_mm > 0) {
     d.uses("oi/model/camera", "The rig: the pixel size at the eye and where the camera is (PLUGINS-SPEC 8.9).");
@@ -131,9 +132,9 @@ void GazeRegression::declare(Declarations& d) {
                    ? "One target at the center. Before a grid: an average eye's map, placed on it. After one: re-zeroes "
                      "the map and records how far off it was (the drift)."
                    : "One target at the center, after a grid: re-zeroes the map and records how far off it was (the drift).",
-               one, {{setup_.model_id, "The map placed, or re-zeroed with the drift."}}});
+               one, {{setup_.model->id, "The map placed, or re-zeroed with the drift."}}});
   d.procedure({"grid", "Calibrate, a grid of targets", "Targets on a grid; the subject looks at each until it moves.", reads,
-               {{setup_.model_id, "The maps, and their errors on left-out targets."}}});
+               {{setup_.model->id, "The maps, and their errors on left-out targets."}}});
   if (setup_.teachable) {
     std::vector<DeclaredItem> taught;
     for (const auto& in : setup_.inputs) taught.push_back({in.def->id, "Every frame.", !in.optional});
@@ -142,7 +143,7 @@ void GazeRegression::declare(Declarations& d) {
     d.procedure({"reference", "Calibrate on the reference tracker",
                  "On a recording that gives another tracker's gaze with each frame (OMLab Mobile's: ARKit's): the whole "
                  "file, as fast as possible; every frame's target is that gaze. As right as that tracker on average.",
-                 taught, {{setup_.model_id, "The map, taught; its agreement with the reference on left-out stretches."}}});
+                 taught, {{setup_.model->id, "The map, taught; its agreement with the reference on left-out stretches."}}});
   }
 }
 
@@ -171,7 +172,7 @@ std::vector<ProcedureInfo> GazeRegression::procedures(const SettingsSnapshot& s)
   one.collect_seconds = std::max(0.5, s.get(collect_));
   if (setup_.average_radius_mm <= 0) {
     // No average eye for a network's numbers: one target re-zeroes a grid's map.
-    one.needs_model = setup_.model_id;
+    one.needs_model = setup_.model->id;
     one.needs = "Calibrate with " + std::to_string(grid.targets.size()) + " targets first: there's no average map to start from.";
   }
   if (!setup_.teachable) return {one, grid};
@@ -324,7 +325,7 @@ RegressionFit fit_from_json(const Json& j) {
 }  // namespace
 
 FitResult GazeRegression::fit(const std::string& procedure, const std::vector<TaggedSample>& samples,
-                              const ModelStore& models, const SettingsSnapshot& s) {
+                              const Models& models, const SettingsSnapshot& s) {
   if (procedure == "one_point") return one_target(samples, models, s);
   if (procedure == "reference") return teach(samples, s);
   FitResult result;
@@ -354,7 +355,7 @@ FitResult GazeRegression::fit(const std::string& procedure, const std::vector<Ta
   const RegressionOptions opts = options(s);
 
   Model m;
-  m.id = setup_.model_id;
+  m.id = setup_.model->id;
   m.source = "fitted";
   m.by = name();
   m.values = {{"inputs", inputs_json(layout, all)},
@@ -508,8 +509,8 @@ void GazeRegression::decode(const std::shared_ptr<const Model>& model) {
   for (const auto& d : decoded_groups_) valid_ = valid_ || !d.variants.empty();
 }
 
-void GazeRegression::apply(SampleBlock& s, const ModelStore& models, const SettingsSnapshot& settings) {
-  const auto model = models.get(setup_.model_id);
+void GazeRegression::apply(SampleBlock& s, const Models& models, const SettingsSnapshot& settings) {
+  const auto model = models.get(model_);
   if (model.get() != decoded_.get()) decode(model);
   if (!valid_) return;
   const double distance = settings.get(distance_);
@@ -561,11 +562,11 @@ void GazeRegression::apply(SampleBlock& s, const ModelStore& models, const Setti
   if (!setup_.binocular) both_eyes_.write(s, eyes_now_);
 }
 
-void GazeRegression::place_eyes(const SampleBlock& s, const ModelStore& models, const SettingsSnapshot& settings) {
+void GazeRegression::place_eyes(const SampleBlock& s, const Models& models, const SettingsSnapshot& settings) {
   // Where the 3D eye model found the eyes (PLUGINS-SPEC 8.12), else where the rig says they usually are.
   places_ = usual_eye_places(settings.get(eye_distance_));
   HeadPose found;
-  if (const auto eye = models.get("oi/model/eye")) {
+  if (const auto eye = models.get(eye_model_)) {
     for (int e = 0; e < kEyeCount; ++e) (void)model_eye_place(eye->values, e, places_[static_cast<std::size_t>(e)]);
     found = calibrated_head(eye->values);
   }
@@ -620,10 +621,10 @@ void GazeRegression::write(SampleBlock& s, int g, Status status, double h, doubl
 
 /// One target at the center (PLUGINS-SPEC 8.8): after a grid, the offset that puts the fitted map's
 /// mean on it, and how far off it was (the drift); before one, an average eye's map placed on it.
-FitResult GazeRegression::one_target(const std::vector<TaggedSample>& samples, const ModelStore& models,
+FitResult GazeRegression::one_target(const std::vector<TaggedSample>& samples, const Models& models,
                                      const SettingsSnapshot& s) {
   FitResult result;
-  const auto current = models.get(setup_.model_id);
+  const auto current = models.get(model_);
   const bool after_grid = current && !current->values.value("default", false);
   if (!after_grid) {
     if (setup_.average_radius_mm > 0) return average_map(samples, models, s);
@@ -706,7 +707,7 @@ double median_of(std::vector<double> v) {
 /// camera's place), centered on the inputs at the target, of the point the setup's weights make from
 /// them (input 0 alone; DPI's P4 − P1). It's an ordinary linear fit in the model, so apply() and one
 /// target after it need nothing else; `default` marks it.
-FitResult GazeRegression::average_map(const std::vector<TaggedSample>& samples, const ModelStore& models,
+FitResult GazeRegression::average_map(const std::vector<TaggedSample>& samples, const Models& models,
                                       const SettingsSnapshot& s) {
   FitResult result;
   if (samples.empty()) {
@@ -722,7 +723,7 @@ FitResult GazeRegression::average_map(const std::vector<TaggedSample>& samples, 
     weights.push_back(setup_.average_weights[k]);
   }
   Model m;
-  m.id = setup_.model_id;
+  m.id = setup_.model->id;
   m.source = "fitted";
   m.by = name() + ": Calibrate, 1 target";
   m.wall_time = wall_time_now();
@@ -839,7 +840,7 @@ FitResult GazeRegression::teach(const std::vector<TaggedSample>& samples, const 
   const std::size_t n = samples.size();
 
   Model m;
-  m.id = setup_.model_id;
+  m.id = setup_.model->id;
   m.source = "fitted";
   m.by = name();
   m.values = {{"inputs", inputs_json(layout, all)}, {"groups", Json::object()}, {"drift", Json::array()}};
@@ -952,7 +953,7 @@ namespace {
 
 GazeRegressionSetup pupil_setup() {
   GazeRegressionSetup s;
-  s.model_id = "oi/model/gaze_pupil";
+  s.model = &out::ModelGazePupil::def();
   s.inputs = {{"pupil", &out::PupilCenter::def(), false, true}, {"glint", &out::Glints::def(), true, true}};
   s.invariance_mm = 3;  // a camera or goggle slip of up to 3 mm isn't gaze (with a glint)
   s.average_radius_mm = EyePopulation::pupil_distance_mm;  // the entrance pupil turns on this sphere

@@ -269,7 +269,7 @@ TEST_CASE("gaze.embedding learns a map from embeddings to the screen, checked on
     }
   }
   ModelStore models;
-  const FitResult r = plugin->fit("grid", collected, models, *snap);
+  const FitResult r = plugin->fit("grid", collected, Models(&models), *snap);
   INFO(r.message);
   REQUIRE(r.ok);
   REQUIRE(r.models.size() == 1);
@@ -282,7 +282,7 @@ TEST_CASE("gaze.embedding learns a map from embeddings to the screen, checked on
   // Applied: a new look lands where it should.
   auto s = SampleBlock::make(layout);
   embed(40, -25, *s, 0.9);
-  plugin->apply(*s, models, *snap);
+  plugin->apply(*s, Models(&models), *snap);
   const auto g = s->read<out::GazeConjugateScreenPoint>();
   REQUIRE(g.good());
   REQUIRE(g->point.x == Approx(40).margin(8));

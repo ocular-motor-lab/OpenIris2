@@ -596,7 +596,7 @@ namespace {
 /// and P4 as two points, the shift rule, 9 targets at ±8°; kept here to compare with.
 GazeRegressionSetup dpi_regression_setup() {
   GazeRegressionSetup s;
-  s.model_id = "dpi/model/gaze_regression";
+  s.model = &out::ModelGazePupil::def();  // the profile has no gaze.pupil to fit it too
   s.inputs = {{"p1", &out::dpi::P1::def(), false, true}, {"p4", &out::dpi::P4::def(), false, true}};
   s.amplitude = 8;
   s.invariance_mm = 3;

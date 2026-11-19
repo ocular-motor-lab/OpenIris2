@@ -117,7 +117,7 @@ shows calibration targets. The diagram in Settings · Data pipeline draws them l
 |---|---|
 | `id` | Unique and stable: `library/family/facet` (`oi/pupil/center`), or `library/family` for a family with one output (`oi/glints`). Changing the fields means a new ID. |
 | `name` | Display name, for people; can be reworded freely. |
-| `kind` | `measure` (numbers, kept every sample), `model` (fitted now and then by a procedure, PLUGINS-SPEC 8.2), `image`, `region`, `timing`, `stimulus` (what sources and the core hand on; no fields yet). |
+| `kind` | `measure` (numbers, kept every sample), `model` (fitted now and then by a procedure, PLUGINS-SPEC 3.3; kept by the core, not in the sample: its fields describe its values), `image`, `region`, `timing`, `stimulus` (what sources and the core hand on; no fields yet). Measures and models become C++ types (`oi::out::PupilCenter`, `oi::out::ModelEye`). |
 | `quality` | Optional: what the output's quality (0 to 1) means, when its producers give one; the recording then has a quality column for it. |
 | `scope` | Measures: where the output lives, so how many there are in each sample (PLUGINS-SPEC 3.10). `view`: one per view, in that camera's image coordinates (pupil, glints, iris, eyelids, raw torsion). `eye`: one per eye (gaze). `frame`: one per frame set (head). |
 | `status` | `draft` (still being designed), `proposed` (ready for review), `stable` (in use; fields frozen). |

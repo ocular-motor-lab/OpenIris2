@@ -31,7 +31,6 @@ namespace oi {
 namespace {
 
 constexpr double kPi = 3.14159265358979323846;
-constexpr const char* kReferenceId = "oi/model/torsion_reference";
 constexpr int kKept = 160;          // patterns kept for a reference: 3.2 s at one per 20 ms
 constexpr double kKeepEvery = 0.02;  // s between kept patterns
 constexpr double kInner = 1.25;      // the rings start this many pupil radii out
@@ -128,9 +127,11 @@ class TorsionIrisStage : public Stage {
     size_ = d.can_use<out::PupilSize>("Where the iris starts.");
     iris_ = d.can_use<out::IrisEllipse>("Where the iris ends, without the eye model.");
     glints_ = d.can_use<out::Glints>("The reflections on the iris, and their halos, left out.");
-    d.uses("oi/model/eye", "To undo the iris image's distortion by the eye's rotation and the camera.", false);
-    head_.declare(d);  // the eye model where the globe is now (PLUGINS-SPEC 8.12 part 4)
-    d.uses(kReferenceId, "The iris pattern at zero torsion (completed here from the frames its procedure collected).");
+    // The eye model where the globe is now (PLUGINS-SPEC 8.12 part 4).
+    head_.declare(d, "To undo the iris image's distortion by the eye's rotation and the camera.");
+    reference_model_ = d.can_use<out::ModelTorsionReference>(
+        "The iris pattern at zero torsion (torsion.reference's, completed here from the frames its procedure collected); "
+        "without one, torsion isn't measured.");
     torsion_ = d.provide<out::TorsionAngle>("Torsion relative to the reference, clockwise as displayed.");
     // What it draws on the eye all the time (PLUGINS-SPEC 10): a spoke across the iris turned by
     // the torsion, without the number (the Monitor has it). The ring of iris it reads (inner,
@@ -263,8 +264,7 @@ class TorsionIrisStage : public Stage {
 
   /// The eye model and the reference, decoded when they change (a pointer compare otherwise).
   void read_models(ViewContext& v, Eye eye) {
-    if (!v.models) return;
-    const auto model = v.models->get("oi/model/eye");
+    const auto model = v.models.get(head_.eye_model);
     if (model.get() != decoded_eye_.get()) {
       decoded_eye_ = model;
       model_ok_ = false;
@@ -275,7 +275,7 @@ class TorsionIrisStage : public Stage {
         iris_radius_mm_ = model_iris_mm(*model, eye == Eye::Left ? 0 : 1) / 2;
       }
     }
-    const auto ref = v.models->get(kReferenceId);
+    const auto ref = v.models.get(reference_model_);
     if (ref.get() == decoded_reference_.get()) return;
     decoded_reference_ = ref;
     has_reference_ = false;
@@ -635,7 +635,7 @@ class TorsionIrisStage : public Stage {
   /// A reference collected by its procedure: the mean of the kept patterns of its frames, once the
   /// frames are all here; written into the model (rarely: when a reference is set).
   void complete_reference(ViewContext& v, Eye eye) {
-    if (!pending_ || !v.models || !(last_kept_ >= pending_to_)) return;
+    if (!pending_ || !(last_kept_ >= pending_to_)) return;
     pending_ = false;
     int frames = 0;
     Sampling frame = Sampling::Image;
@@ -661,7 +661,7 @@ class TorsionIrisStage : public Stage {
                                    {"from", pending_from_}, {"to", pending_to_}, {"frames", frames},
                                    {"pattern", std::move(pattern)}};
     const char* key = eye_key(eye);
-    v.models->update(kReferenceId, [&](Model& m) {
+    v.models.complete(reference_model_, [&](Model& m) {
       m.values[key] = values;
       m.source = "fitted";
       if (m.by.empty()) m.by = "torsion.reference: Set torsion reference";
@@ -685,6 +685,7 @@ class TorsionIrisStage : public Stage {
   In<out::IrisEllipse> iris_;
   In<out::Glints> glints_;
   Out<out::TorsionAngle> torsion_;
+  ModelIn reference_model_;  // torsion.reference's, completed here
   /// The frame last sampled in (sample_pattern), for ring_point: the ring and the spoke drawn.
   struct Ring {
     Sampling frame = Sampling::Image;
@@ -742,11 +743,14 @@ class TorsionReference : public CalibrationPlugin {
     collect_ = Param<double>{s.declare_double(d.prefix() + "collect", 1.0, 0.1, 10, "s",
                                               "Collected: the reference is the mean of these frames' patterns.")};
     center_ = d.require<out::PupilCenter>("Which eyes were tracked while collecting.");
+    reference_ = d.provide<out::ModelTorsionReference>(
+        "The frames to take the iris pattern from, per eye; the torsion step adds the pattern.");
     d.procedure({"reference",
                  "Set torsion reference",
                  "One look at the center target.",
                  {{"oi/pupil/center", "At the target."}, {"oi/model/camera", "The rig: the screen the center target is on."}},
-                 {{kReferenceId, "The frames to take the iris pattern from, per eye; the torsion step adds the pattern."}}});
+                 {{out::ModelTorsionReference::kId, "The frames to take the iris pattern from, per eye; the torsion step adds "
+                                                    "the pattern."}}});
   }
 
   [[nodiscard]] std::vector<ProcedureInfo> procedures(const SettingsSnapshot& s) const override {
@@ -760,11 +764,11 @@ class TorsionReference : public CalibrationPlugin {
     return {p};
   }
 
-  FitResult fit(const std::string&, const std::vector<TaggedSample>& samples, const ModelStore&,
+  FitResult fit(const std::string&, const std::vector<TaggedSample>& samples, const Models&,
                 const SettingsSnapshot&) override {
     FitResult r;
     Model m;
-    m.id = kReferenceId;
+    m.id = reference_.id();
     m.source = "fitted";
     m.by = "torsion.reference: Set torsion reference";
     m.fitted_at = now();
@@ -800,6 +804,7 @@ class TorsionReference : public CalibrationPlugin {
  private:
   Param<double> settle_, collect_;
   In<out::PupilCenter> center_;
+  ModelOut reference_;
 };
 
 }  // namespace

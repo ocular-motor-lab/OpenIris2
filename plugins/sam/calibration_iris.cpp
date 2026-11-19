@@ -27,7 +27,6 @@ using sam::to_reference;
 
 namespace {
 
-constexpr const char* kModel = "sam/model/gaze_iris";
 
 // Each eye's corners in the face mesh's numbering (oi/face/landmarks, MediaPipe's), the one on the
 // image's left first: the left eye's inner (362) and outer (263), the right eye's outer (33) and
@@ -106,20 +105,20 @@ class IrisCalibration : public CalibrationPlugin {
     skin_ = d.can_use<out::sam::Skin>("Per eye: the skin around it, where the head is with no face (head = head).");
     landmarks_ = d.can_use<out::FaceLandmarks>("The eye's corners: where the head is, if no step gives the skin.");
     d.uses("oi/model/camera", "The rig: the camera's direction, and whether it sees the eye through a mirror.");
-    d.uses(kModel, "The reference and the scale.");
+    model_ = d.provide<out::sam::ModelGazeIris>("The reference and the scale.");
     angles_ = d.provide<out::GazeAngles>("Fick angles, deg, relative to the reference.");
     both_.declare(d, false);
     d.procedure({"straight_ahead",
                  "Straight ahead, now",
                  "The subject looks straight ahead (at the center target); on a video, the next frame.",
                  {{"oi/iris/center", "Looking straight ahead."}, {"oi/iris/size", "The scale.", false}},
-                 {{kModel, "Straight ahead and the scale, per eye."}}});
+                 {{out::sam::ModelGazeIris::kId, "Straight ahead and the scale, per eye."}}});
     d.procedure({"whole_file",
                  "Straight ahead, the middle of the file",
                  "Every frame of the video: straight ahead is the median iris position, the scale the median iris "
                  "width.",
                  {{"oi/iris/center", "Every frame."}, {"oi/iris/size", "The scale.", false}},
-                 {{kModel, "Straight ahead and the scale, per eye."}}});
+                 {{out::sam::ModelGazeIris::kId, "Straight ahead and the scale, per eye."}}});
   }
 
   [[nodiscard]] std::vector<ProcedureInfo> procedures(const SettingsSnapshot&) const override {
@@ -136,11 +135,11 @@ class IrisCalibration : public CalibrationPlugin {
     return {now, file};
   }
 
-  FitResult fit(const std::string& procedure, const std::vector<TaggedSample>& samples, const ModelStore& models,
+  FitResult fit(const std::string& procedure, const std::vector<TaggedSample>& samples, const Models& models,
                 const SettingsSnapshot& s) override {
     FitResult result;
     Model m;
-    m.id = kModel;
+    m.id = model_.id();
     m.source = "fitted";
     m.by = std::string("gaze.iris: ") + (procedure == "whole_file" ? "the whole file" : "straight ahead");
     std::string message;
@@ -243,8 +242,8 @@ class IrisCalibration : public CalibrationPlugin {
     return result;
   }
 
-  void apply(SampleBlock& s, const ModelStore& models, const SettingsSnapshot&) override {
-    const auto model = models.get(kModel);
+  void apply(SampleBlock& s, const Models& models, const SettingsSnapshot&) override {
+    const auto model = models.get(model_);
     if (model.get() != decoded_.get()) decode(model);
     std::array<BothEyesGaze::EyeGaze, kEyeCount> both{};
     for (int e = 0; e < kEyeCount; ++e) {
@@ -370,6 +369,7 @@ class IrisCalibration : public CalibrationPlugin {
   In<out::FaceLandmarks> landmarks_;
   In<out::IrisCenter> center_;
   In<out::IrisSize> size_;
+  ModelOut model_;
   In<out::IrisEllipse> ellipse_;
   Out<out::GazeAngles> angles_;
   BothEyesGaze both_;

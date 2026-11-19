@@ -68,13 +68,13 @@ class HeadFixedStage : public FrameSetStage {
                "PLUGINS-SPEC 8.12 part 4, decisions 12, 16 and 17. oi/model/eye's head (left_mm, up_mm, "
                "roll_deg: where the calibration found the head, from both eyes' places); without it, where the rig "
                "expects the head (the origin, level). Forward, yaw and pitch 0 (decision 11).");
-    d.uses("oi/model/eye", "Where the calibration found the head (its head).");
+    eye_model_ = d.can_use<out::ModelEye>("Where the calibration found the head (its head); without it, level at the origin.");
     orientation_ = d.provide<out::HeadOrientation>("The head's orientation in the world.");
     position_ = d.provide<out::HeadPosition>("The point between the eyes in the world, mm.");
   }
 
   void process(FrameSetContext& c) override {
-    const auto eye = c.models ? c.models->get("oi/model/eye") : nullptr;
+    const auto eye = c.models.get(eye_model_);
     if (eye != decoded_) {
       decoded_ = eye;
       q_ = {.w = 1, .x = 0, .y = 0, .z = 0};
@@ -91,6 +91,7 @@ class HeadFixedStage : public FrameSetStage {
  private:
   Out<out::HeadOrientation> orientation_;
   Out<out::HeadPosition> position_;
+  ModelIn eye_model_;
   std::shared_ptr<const Model> decoded_;
   Quaternion q_{.w = 1, .x = 0, .y = 0, .z = 0};
   Vec3 p_{.x = 0, .y = 0, .z = 0};
@@ -116,7 +117,7 @@ class HeadSensorStage : public FrameSetStage {
                "either.");
     tracker_ = d.can_use<out::HeadTrackerPose>("A head tracker's pose (a headset's): its heading zeroed at rest.");
     camera_ = d.can_use<out::HeadCameraPose>("The face's pose from a camera (a webcam): through the camera's place.");
-    d.uses("oi/model/head", "A tracker's heading and position at rest (head.reference).", false);
+    rest_model_ = d.can_use<out::ModelHead>("A tracker's heading and position at rest (head.reference).");
     d.uses("oi/model/camera", "The rig: where the camera that sees the face is (PLUGINS-SPEC 8.9).");
     orientation_ = d.provide<out::HeadOrientation>("The head's orientation in the world.");
     position_ = d.provide<out::HeadPosition>("The point between the eyes in the world, mm.");
@@ -124,7 +125,7 @@ class HeadSensorStage : public FrameSetStage {
 
   void process(FrameSetContext& c) override {
     SampleBlock& s = c.sample;
-    const auto zero = c.models ? c.models->get("oi/model/head") : nullptr;
+    const auto zero = c.models.get(rest_model_);
     if (zero != decoded_) decode(zero);
     Quaternion q;
     Vec3 p;
@@ -174,6 +175,7 @@ class HeadSensorStage : public FrameSetStage {
   In<out::HeadCameraPose> camera_;
   Out<out::HeadOrientation> orientation_;
   Out<out::HeadPosition> position_;
+  ModelIn rest_model_;
   std::shared_ptr<const Model> decoded_;
   Quaternion heading_zero_{.w = 1, .x = 0, .y = 0, .z = 0};
   Vec3 rest_{.x = 0, .y = 0, .z = 0};
@@ -206,7 +208,7 @@ class HeadSlipStage : public FrameSetStage {
     d.reads_past(500, "The frames before: each eye's center, as the Eye's center step last found it.");
     center_ = d.reads_from_past<out::EyeCenter>(
         "Each eye's center (steady) in the frames before, against where it was while the calibration collected.");
-    d.uses("oi/model/eye", "Where the calibration found each eye (place_mm) and its center (center_seen_px).");
+    eye_model_ = d.require<out::ModelEye>("Where the calibration found each eye (place_mm) and its center (center_seen_px).");
     d.uses("oi/model/camera", "The rig: each camera's pose, for the eyes' places (PLUGINS-SPEC 8.9).");
     slip_ = d.provide<out::HeadSlip>("How far the head has moved against its cameras since calibration, for this frame.");
   }
@@ -219,7 +221,7 @@ class HeadSlipStage : public FrameSetStage {
   }
 
   void process(FrameSetContext& c) override {
-    auto model = c.models ? c.models->get("oi/model/eye") : nullptr;
+    auto model = c.models.get(eye_model_);
     if (model != model_) {  // a new calibration: the head is where it was then
       have_ = false;
       held_roll_ = 0.0;
@@ -315,6 +317,7 @@ class HeadSlipStage : public FrameSetStage {
   Param<double> range_;
   In<out::EyeCenter> center_;
   Out<out::HeadSlip> slip_;
+  ModelIn eye_model_;
   std::shared_ptr<const Model> model_;
   const SettingsSnapshot* settings_ = nullptr;
   bool on_ = false;               // some eye can be followed
@@ -343,7 +346,7 @@ class HeadReferenceCalibration : public CalibrationPlugin {
                "PLUGINS-SPEC 8.11, 8.12 part 4, decision 16. The median heading and position of the tracker's pose "
                "over the run (joins any one_point procedure): oi/model/head, which head.sensor reads.");
     tracker_ = d.can_use<out::HeadTrackerPose>("A head tracker's pose (a headset's), at rest.");
-    d.gives("oi/model/head", "The head at rest: a tracker's heading and position, which head.sensor reads.");
+    rest_model_ = d.provide<out::ModelHead>("The head at rest: a tracker's heading and position, which head.sensor reads.");
   }
 
   [[nodiscard]] std::vector<ProcedureInfo> procedures(const SettingsSnapshot&) const override { return {}; }
@@ -353,7 +356,7 @@ class HeadReferenceCalibration : public CalibrationPlugin {
   }
 
   /// The tracker's heading and position at rest, over the run's frames.
-  FitResult fit(const std::string&, const std::vector<TaggedSample>& samples, const ModelStore&,
+  FitResult fit(const std::string&, const std::vector<TaggedSample>& samples, const Models&,
                 const SettingsSnapshot&) override {
     FitResult result;
     std::vector<double> heading, x, y, z;
@@ -373,7 +376,7 @@ class HeadReferenceCalibration : public CalibrationPlugin {
     double spread = 0;
     for (const double v : heading) spread = std::max(spread, std::abs(wrap180(v - h)));
     Model m;
-    m.id = "oi/model/head";
+    m.id = rest_model_.id();
     m.source = "reference";
     m.by = "head.reference";
     m.values = {{"yaw_deg", h}, {"position_mm", {median_of(x), median_of(y), median_of(z)}}};
@@ -386,10 +389,11 @@ class HeadReferenceCalibration : public CalibrationPlugin {
     return result;
   }
 
-  void apply(SampleBlock&, const ModelStore&, const SettingsSnapshot&) override {}
+  void apply(SampleBlock&, const Models&, const SettingsSnapshot&) override {}
 
  private:
   In<out::HeadTrackerPose> tracker_;
+  ModelOut rest_model_;
 };
 
 }  // namespace

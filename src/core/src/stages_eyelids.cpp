@@ -291,10 +291,10 @@ class EyelidsEdgesStage : public Stage {
     outline_ = d.provide<out::EyelidsOutline>("Both lids between the corners, each the parabola through them and its extreme.");
     d.reads_past(kPastMs, "The last reliable pupil (a blink loses it), the pupil's usual size over 2 s, and last "
                           "frame's lids.");
-    d.uses("oi/model/eye", "With an eye model a calibration fitted or a person placed: each lid on a sphere around "
-                           "the eye, through the eye's corners (placed with the model, else found), one number a "
-                           "frame, and in degrees (PLUGINS-SPEC 24.10).", false);
-    head_.declare(d);  // the eye model where the globe is now (PLUGINS-SPEC 8.12 part 4)
+    // The eye model where the globe is now (PLUGINS-SPEC 8.12 part 4).
+    head_.declare(d, "With an eye model a calibration fitted or a person placed: each lid on a sphere around the eye, "
+                     "through the eye's corners (placed with the model, else found), one number a frame, and in degrees "
+                     "(PLUGINS-SPEC 24.10).");
     d.overlay({.kind = OverlayMark::Kind::Outline, .output = "oi/eyelids/outline", .field = "outline", .color = 0xF5A524FFu});
     d.overlay({.kind = OverlayMark::Kind::Cross, .output = "oi/eyelids/landmarks", .field = "inner_corner", .color = 0xF5A524FFu});
     d.overlay({.kind = OverlayMark::Kind::Cross, .output = "oi/eyelids/landmarks", .field = "outer_corner", .color = 0xF5A524FFu});
@@ -885,7 +885,7 @@ class EyelidsEdgesStage : public Stage {
   /// center isn't the eye's in the image. The corners come with it when a person placed them
   /// (decision 7); each lid's form is found over the first seconds either way.
   void read_model(const ViewContext& v) {
-    std::shared_ptr<const Model> m = v.models ? v.models->get("oi/model/eye") : nullptr;
+    std::shared_ptr<const Model> m = v.models.get(head_.eye_model);
     if (m.get() == model_.get()) return;
     model_ = m;
     model_read_ = model_ok_ = shape_ok_ = false;

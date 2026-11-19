@@ -1342,7 +1342,9 @@ std::vector<std::string> Tracker::produced_outputs() const {
     if (std::find(out.begin(), out.end(), id) == out.end()) out.push_back(id);
   };
   for (const auto& d : declarations_) {
-    for (const auto& o : d.provides) add(o.def->id);
+    for (const auto& o : d.provides) {
+      if (!o.def->model) add(o.def->id);  // a model isn't in the sample (PLUGINS-SPEC 3.3)
+    }
     for (const auto& g : d.gives) add(g.id);
   }
   return out;
@@ -1663,7 +1665,9 @@ Json Tracker::placing() const {
     if (c->name() == plugin) found = c.get();
   }
   if (!found) throw CommandError("the calibration plugin \"" + plugin + "\" is gone");
-  Json what = found->placing(procedure, TaggedSample{0, Target{}, held, Json()}, models_, *settings_.snapshot());
+  // placing() only reads the models: the store is the tracker's, not changed here.
+  const Models models(const_cast<ModelStore*>(&models_));
+  Json what = found->placing(procedure, TaggedSample{0, Target{}, held, Json()}, models, *settings_.snapshot());
   Json imgs = Json::array();
   for (const auto& im : *images) {
     std::string pixels;
@@ -1706,7 +1710,7 @@ Json Tracker::place(const Json& placed) {
   }
   if (!plugin) throw CommandError("the calibration plugin is gone");
   // A placement that doesn't fit is refused, and the frame kept, so it can be corrected.
-  const FitResult dry = plugin->fit(procedure, {TaggedSample{0, Target{}, held, placed}}, models_, *settings_.snapshot());
+  const FitResult dry = plugin->fit(procedure, {TaggedSample{0, Target{}, held, placed}}, Models(&models_), *settings_.snapshot());
   if (!dry.ok) throw CommandError(dry.message);
   std::optional<CollectedRun> collected;
   std::uint64_t frame_number = 0;
@@ -1957,13 +1961,39 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
   std::vector<Json> fitted;  // logged as events: a recording knows every model it used (SPEC 16.2)
   const auto snapshot = settings_.snapshot();
   place_eye_targets(c.samples, *snapshot, models_);  // each eye's own direction to each target (PLUGINS-SPEC 8.12)
-  if (c.plugin) r = c.plugin->fit(c.procedure, c.samples, models_, *snapshot);
-  else r.message = "the plugin is gone";
+  // A fit gives only the models its step fits (PLUGINS-SPEC 3.3: one step fits each model): any
+  // other is dropped, and said.
+  const std::vector<PluginDeclaration> declared = declarations();
+  auto own_models_only = [&](const CalibrationPlugin* plugin, FitResult& fit) {
+    std::string step;
+    for (std::size_t i = 0; i < calibrations_.size() && i < calibration_steps_.size(); ++i) {
+      if (calibrations_[i].get() == plugin) step = calibration_steps_[i].id;
+    }
+    std::vector<std::string> own;
+    for (const auto& d : declared) {
+      if (d.plugin != step) continue;
+      for (const auto& o : d.provides) {
+        if (o.def->model) own.push_back(o.def->id);
+      }
+    }
+    std::erase_if(fit.models, [&](const Model& m) {
+      if (std::find(own.begin(), own.end(), m.id) != own.end()) return false;
+      fit.message += (fit.message.empty() ? "" : "; ") + step + " gave " + m.id + ", which it doesn't fit: dropped";
+      return true;
+    });
+  };
+  if (c.plugin) {
+    r = c.plugin->fit(c.procedure, c.samples, Models(&models_), *snapshot);
+    own_models_only(c.plugin, r);
+  } else {
+    r.message = "the plugin is gone";
+  }
   // The plugins that take part in it (PLUGINS-SPEC 8.1): their fits on the same frames join the run.
   if (c.plugin && r.ok) {
     for (const auto& other : calibrations_) {
       if (!other || other.get() == c.plugin || !other->joins(c.plugin->name(), c.procedure)) continue;
-      FitResult joined = other->fit(c.procedure, c.samples, models_, *snapshot);
+      FitResult joined = other->fit(c.procedure, c.samples, Models(&models_), *snapshot);
+      own_models_only(other.get(), joined);
       if (!joined.ok) continue;
       for (auto& m : joined.models) r.models.push_back(std::move(m));
       if (!joined.message.empty()) r.message += "; " + joined.message;
@@ -4028,7 +4058,7 @@ void Tracker::process_eye(const FrameSet& set, Eye eye, const SettingsSnapshot& 
     info.region = reg.region.empty() ? f->info().roi : reg.region;
     info.corners = reg.corners;
     EyeImage image{f.get(), eye, reg.region, reg.corners};
-    ViewContext context{image, view, s, sample, info, &models_};
+    ViewContext context{image, view, s, sample, info, Models(&models_)};
     if (past_.capacity() > 0) {
       context.past_samples = &past_;
       context.now = sample_time(sample.info);
@@ -4123,7 +4153,7 @@ void Tracker::live_loop() {
       // frame-set stages (face detection): they may move the eyes and measure some things.
       if (source_writes_.load(std::memory_order_relaxed)) source_->write(*set, b);
       for (std::size_t i = 0; i < frameset_stages_.size(); ++i) {
-        FrameSetContext context{.set = *set, .settings = *settings, .sample = b, .models = &models_};
+        FrameSetContext context{.set = *set, .settings = *settings, .sample = b, .models = Models(&models_)};
         if (i < frameset_windows_.size() && frameset_windows_[i] > 0 && past_.capacity() > 0) {
           context.past = Past(&past_, frameset_windows_[i], sample_time(b.info), past_period_);
         }
@@ -4165,7 +4195,8 @@ void Tracker::live_loop() {
         process_eye(*set, Eye::Right, *settings, b);
       }
       // Calibrated data from the models in effect (PLUGINS-SPEC 8).
-      for (auto& c : calibrations_) c->apply(b, models_, *settings);
+      const Models models(&models_);
+      for (auto& c : calibrations_) c->apply(b, models, *settings);
       b.info.times.process_end = now();
       // It joins the window of the past, for the next frames' steps (between frames: no step reads
       // it now).
