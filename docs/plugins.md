@@ -214,7 +214,7 @@ reflections in the pupil or on its edge don't move it.
 (soft, threshold ± softness) within its size, a bit more; rays from there at N angles to where each
 crosses the threshold, out to the iris's radius at most. The largest pupil is the iris: the
 subject's iris width (`subject.iris_mm`, set in Calibrate) over the pixel size, the eye model's
-after a calibration, else the rig's where eyes usually are. A ray passes a glint (pixels brighter
+after a calibration, else the rig's at a typical head's eye. A ray passes a glint (pixels brighter
 than `glint_level`, or its halo) when the pupil comes back within 32 px after it; a glint on the edge
 leaves that edge unseen. A ray is also unseen where it leaves the image, where it's far from the
 others, or where it stops more than 1 px (3 % of the radius) inside the convex hull of the others'
@@ -399,7 +399,7 @@ for a file, its first frame when processed from the start, as both passes of `op
 | | |
 |---|---|
 | **From** | the core |
-| **Reads** | `oi/pupil/center` · `oi/glints`: the first · `oi/model/eye`: this eye's k, when fitted · this eye's centers over the window (the past) |
+| **Reads** | `oi/pupil/center` · `oi/glints`: the first · `oi/model/eye`: this eye's k, when fitted · `oi/model/head`: where the calibration found this eye · this eye's centers over the window (the past) |
 | **Produces** | `oi/eye/center`: the eye's center of rotation in the image, px, this frame's and steady |
 
 | Setting | Default | Range | What it does |
@@ -415,7 +415,7 @@ for a file, its first frame when processed from the start, as both passes of `op
 | | |
 |---|---|
 | **From** | the core |
-| **Reads** | `image`: the eye's image: the iris pattern · `oi/pupil/center`: the center the iris is unwrapped around · `oi/pupil/size` (if there): where the iris starts · `oi/iris/ellipse` (if there): where the iris ends, without the eye model · `oi/model/eye`: to undo the iris image's distortion by the eye's rotation and the camera, placed where the globe is now (the head and the slip, if there: `oi/head/position`, `oi/head/orientation`, `oi/head/slip`) · `oi/model/torsion_reference`: the iris pattern at zero torsion |
+| **Reads** | `image`: the eye's image: the iris pattern · `oi/pupil/center`: the center the iris is unwrapped around · `oi/pupil/size` (if there): where the iris starts · `oi/iris/ellipse` (if there): where the iris ends, without the eye model · `oi/model/eye` and `oi/model/head`: to undo the iris image's distortion by the eye's rotation and the camera, placed where the globe is now (the head and the slip, if there: `oi/head/position`, `oi/head/orientation`, `oi/head/slip`) · `oi/model/torsion_reference`: the iris pattern at zero torsion |
 | **Produces** | `oi/torsion/angle`: torsion relative to the reference, clockwise as displayed |
 
 | Setting | Default | Range | What it does |
@@ -438,7 +438,7 @@ for a file, its first frame when processed from the start, as both passes of `op
 | | |
 |---|---|
 | **From** | the core |
-| **Reads** | `image`: the eye's image: the lids' edges · `oi/pupil/center`: where the bands are placed · `oi/pupil/size`: the iris's size without an iris step; a pupil much smaller than usual isn't trusted · `oi/glints` (if there): masked in the bands · `oi/iris/ellipse` (if there): the iris's size · `oi/model/eye` (if fitted or placed): the lids on the globe, through the corners · 2 s of the past |
+| **Reads** | `image`: the eye's image: the lids' edges · `oi/pupil/center`: where the bands are placed · `oi/pupil/size`: the iris's size without an iris step; a pupil much smaller than usual isn't trusted · `oi/glints` (if there): masked in the bands · `oi/iris/ellipse` (if there): the iris's size · `oi/model/eye` and `oi/model/head` (if fitted or placed): the lids on the globe, through the corners · 2 s of the past |
 | **Produces** | `oi/eyelids/opening`: the lids at the pupil's column and the opening, in degrees too on an eye model · `oi/eyelids/landmarks`: the corners and the lids' highest and lowest points · `oi/eyelids/outline`: both lids between the corners |
 
 No settings.
@@ -622,8 +622,7 @@ copy. Per camera, `rig.camera<N>.`:
 | `principal_x`, `principal_y` | 0 px |  | Where the lens's axis meets the sensor, from its center. |
 | `k1`, `k2`, `k3`, `p1`, `p2` | 0 |  | The lens's distortion, as OpenCV's (room for it: nothing reads it yet). |
 
-And what the cameras share: `rig.eye_distance` (63 mm), between the eyes' centers, for a camera
-that sees both; `rig.lights`, the LEDs, each in mm from the point between the eyes, forward, to the
+And what the cameras share: `rig.lights`, the LEDs, each in mm from the point between the eyes, forward, to the
 subject's left and up ("40 -14 -24; 40 46 -24"); `rig.lights_fixed_to` (head or world). The size
 of a pixel at the eye is `pixel_size × (distance − 10.4 mm) / focal_length`: a pinhole's, at the
 pupil, 10.4 mm in front of the eye's center. `rig.reset {"camera": N}` forgets what's kept for a
@@ -681,8 +680,8 @@ size 10 % off within 1.7° over ±15°.
 | | |
 |---|---|
 | **From** | the core |
-| **Reads** | `oi/pupil/center`: per eye · `oi/glints` (if there): with use_glints: the pupil-to-glint vector; by hand, where the cornea starts · `oi/torsion/angle` (if there): the third angle of the eye's orientation, when measured · `oi/iris/size` (if there): the iris's width in the image: the pixel size at the eye, for the eye's size · `oi/eyelids/landmarks` (if there): by hand, where the eye's corners start · `oi/model/camera`: the rig, the camera's direction from each eye and its lights · `oi/model/eye`: the eye's geometry, as the camera sees it; a placement by hand in effect is where the next one starts · `oi/model/gaze_correction`: what the model leaves, from a grid calibration · `oi/eye/center` (if there): following the head, where each eye's center is now (steady) |
-| **Produces** | `oi/gaze/angles`: fick angles of the line of sight, per eye, deg · `oi/gaze/direction`: the line of sight, a unit vector in the head frame · `oi/gaze/eye_orientation`: the eye's orientation in the head frame · `oi/gaze/world`: each eye's line of sight in the world, with the cameras on the head and the head measured (`head.sensor`) · `oi/gaze/conjugate_angles`, `oi/gaze/vergence` (torsional when torsion is measured) · `oi/head/moved`: how far the head has moved against the cameras since calibration |
+| **Reads** | `oi/pupil/center`: per eye · `oi/glints` (if there): with use_glints: the pupil-to-glint vector; by hand, where the cornea starts · `oi/torsion/angle` (if there): the third angle of the eye's orientation, when measured · `oi/iris/size` (if there): the iris's width in the image: the pixel size at the eye, for the eye's size · `oi/eyelids/landmarks` (if there): by hand, where the eye's corners start · `oi/model/camera`: the rig, the camera's direction from each eye and its lights · `oi/eye/center` (if there): following the head, where each eye's center is now (steady) |
+| **Produces** | `oi/gaze/angles`: fick angles of the line of sight, per eye, deg · `oi/gaze/direction`: the line of sight, a unit vector in the head frame · `oi/gaze/eye_orientation`: the eye's orientation in the head frame · `oi/gaze/world`: each eye's line of sight in the world, with the cameras on the head and the head measured (`head.sensor`) · `oi/gaze/conjugate_angles`, `oi/gaze/vergence` (torsional when torsion is measured) · `oi/model/eye`: the eye's geometry, as the camera sees it · `oi/model/gaze_correction`: what the model leaves, from a grid · `oi/model/head`: where each eye is in the head, and where the head was |
 | **Procedures** | Calibrate, 1 target (`one_point`): one look at the center target; after a grid or a placement by hand, it records the drift · Calibrate (`grid`): targets on a grid (9 by default); the subject looks at each until it moves · Calibrate by hand (`by_hand`): the eye model placed by hand on the frame shown, no targets |
 
 Its camera's place and the pixel size at the eye start from the rig ([*The rig*](#the-rig)); the subject's iris width (`subject.iris_mm`, [above](#the-rig)) sets the drawn globe's and iris's size when placing by hand, typed in under each eye's numbers; on the realistic synthetic eyes a grid with the true width (11.7 mm) gives the true pupil distance (10.44 and 10.50 mm for 10.4), and one 10 % wider a pupil distance 10 % larger with the same gaze (within 0.22° and 0.11° of the truth).
@@ -748,8 +747,8 @@ The settings of the three, each under its own name (`calibration.gaze.dpi.*`,
 | | |
 |---|---|
 | **From** | the `dpi` plugin |
-| **Reads** | `oi/pupil/center` (required: the globe) · `dpi/p1`, `dpi/p4` (per eye) · the head and the slip (if there) · `oi/model/eye`, `oi/model/camera`, `oi/model/gaze_correction` |
-| **Produces** | `oi/gaze/angles`, `oi/gaze/direction`, `oi/gaze/eye_orientation`, `oi/gaze/world` · `oi/gaze/conjugate_angles`, `oi/gaze/vergence` · `oi/model/eye` (with each eye's `signal`: zero, R, w), `oi/model/gaze_correction` |
+| **Reads** | `oi/pupil/center` (required: the globe) · `dpi/p1`, `dpi/p4` (per eye) · the head and the slip (if there) · `oi/model/camera` |
+| **Produces** | `oi/gaze/angles`, `oi/gaze/direction`, `oi/gaze/eye_orientation`, `oi/gaze/world` · `oi/gaze/conjugate_angles`, `oi/gaze/vergence` · `oi/model/eye` (with each eye's `signal`: zero, R, w), `oi/model/gaze_correction`, `oi/model/head` |
 | **Procedures** | Calibrate by hand (`by_hand`) · Calibrate, 1 target (`one_point`): an average eye before a grid, the drift after one · Calibrate (`grid`) |
 
 ### gaze.embedding
@@ -834,12 +833,12 @@ reference tracker), on `oi/iris/center`.
 
 **For users:** The head of a head-fixed setup (a chin rest, a bite bar): where the rig puts it, as the 3D eye model's calibration found it (sideways, up, and the roll of the line between the eyes), the same every frame until a calibration changes it. Its turn, tilt up and distance are the rig's. What the eyes see moving (the head shifting in the chin rest) is the slip, added to it. The head is never fitted.
 
-**For developers:** PLUGINS-SPEC 8.12 part 4, decisions 12, 16 and 17. `oi/model/eye`'s `head` (`left_mm`, `up_mm`, `roll_deg`); without it, where the rig expects the head (the origin, level). One head step per setup: a head-fixed profile has this one.
+**For developers:** PLUGINS-SPEC 8.12 part 4, decisions 12, 16 and 17. `oi/model/head`'s `head` (`left_mm`, `up_mm`, `roll_deg`); without it, where the rig expects the head (the origin, level). One head step per setup: a head-fixed profile has this one.
 
 | | |
 |---|---|
 | **From** | the core |
-| **Reads** | `oi/model/eye`: where the calibration found the head |
+| **Reads** | `oi/model/head` (if there): where the calibration found the head |
 | **Produces** | `oi/head/orientation`: the head's orientation in the world · `oi/head/position`: the point between the eyes in the world, mm |
 
 ### head.sensor
@@ -851,7 +850,7 @@ reference tracker), on `oi/iris/center`.
 | | |
 |---|---|
 | **From** | the core |
-| **Reads** | `oi/head/tracker_pose` (if there): a head tracker's pose · `oi/head/camera_pose` (if there): the face's pose from a camera · `oi/model/head`: a tracker's heading and position at rest · the rig |
+| **Reads** | `oi/head/tracker_pose` (if there): a head tracker's pose · `oi/head/camera_pose` (if there): the face's pose from a camera · `oi/model/head_reference` (if there): a tracker's heading and position at rest · the rig |
 | **Produces** | `oi/head/orientation`: the head's orientation in the world · `oi/head/position`: the point between the eyes in the world, mm |
 
 ### head.slip
@@ -863,7 +862,7 @@ reference tracker), on `oi/iris/center`.
 | | |
 |---|---|
 | **From** | the core |
-| **Reads** | `oi/eye/center` of the frames before: each eye's center, steady · `oi/model/eye`: where the calibration found each eye and its center · the rig |
+| **Reads** | `oi/eye/center` of the frames before: each eye's center, steady · `oi/model/head`: where the calibration found each eye · `oi/model/eye`: each eye's center then · the rig |
 | **Produces** | `oi/head/slip`: how far the head has moved against its cameras since calibration (left, up, roll; the farthest eye; what moved; within or beyond the range) |
 | **Settings** | `pipeline.head.slip.range` (3 mm, 0.1–20): how far an eye may move before it's flagged, beyond: gaze still follows, but calibrating again is better |
 
@@ -871,13 +870,13 @@ reference tracker), on `oi/iris/center`.
 
 **For users:** Sets where a head tracker's head is at rest (its heading and position), so the head in the world is zero facing straight ahead: when the subject looks at the center target with the head at rest, a gaze calibration's *Calibrate, 1 target* sets it too, nothing else to run. Nothing about the head is fitted.
 
-**For developers:** PLUGINS-SPEC 8.11, 8.12 part 4, decision 16. The median heading and position of the tracker's pose over the run, `oi/model/head`: it joins any `one_point` procedure (`CalibrationPlugin::joins`), so one collection gives both models (8.11, decision 4). [`head.sensor`](#headsensor) reads it.
+**For developers:** PLUGINS-SPEC 8.11, 8.12 part 4, decision 16. The median heading and position of the tracker's pose over the run, `oi/model/head_reference`: it joins any `one_point` procedure (`CalibrationPlugin::joins`), so one collection gives both models (8.11, decision 4). [`head.sensor`](#headsensor) reads it.
 
 | | |
 |---|---|
 | **From** | the core |
 | **Reads** | `oi/head/tracker_pose`: a head tracker's pose, at rest |
-| **Produces** | `oi/model/head`: the heading and position at rest |
+| **Produces** | `oi/model/head_reference`: the heading and position at rest |
 | **Procedures** | none of its own: it joins a gaze calibration's *Calibrate, 1 target* |
 
 ## Sources

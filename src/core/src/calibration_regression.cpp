@@ -100,10 +100,8 @@ void GazeRegression::declare(Declarations& d) {
                                                    "Weight each frame by its inputs' quality, or count every frame the same.")};
   distance_ = Param<double>{s.declare_double("calibration.display.distance", 600, 100, 5000, "mm",
                                              "From the subject's eyes to the screen.")};
-  // Where each eye is, for its point on the screen (PLUGINS-SPEC 8.12).
-  eye_distance_ = Param<double>{declare_rig_eye_distance(s)};
-  eye_model_ = d.can_use<out::ModelEye>(
-      "Where each eye is, when the 3D eye model found it (PLUGINS-SPEC 8.12): for its point on the screen.");
+  head_model_ = d.can_use<out::ModelHead>(
+      "Where each eye is in the head (PLUGINS-SPEC 8.12, 8.14): for its point on the screen; else a typical head's.");
   head_position_ = d.can_use<out::HeadPosition>(
       "The head this frame (head.sensor): with the eyes' cameras on the world, the eyes move with it against the "
       "screen, for their points on it (PLUGINS-SPEC 8.12 part 4).");
@@ -563,12 +561,12 @@ void GazeRegression::apply(SampleBlock& s, const Models& models, const SettingsS
 }
 
 void GazeRegression::place_eyes(const SampleBlock& s, const Models& models, const SettingsSnapshot& settings) {
-  // Where the 3D eye model found the eyes (PLUGINS-SPEC 8.12), else where the rig says they usually are.
-  places_ = usual_eye_places(settings.get(eye_distance_));
+  // Where the head model has the eyes (PLUGINS-SPEC 8.14), else a typical head's.
+  places_ = usual_eye_places();
   HeadPose found;
-  if (const auto eye = models.get(eye_model_)) {
-    for (int e = 0; e < kEyeCount; ++e) (void)model_eye_place(eye->values, e, places_[static_cast<std::size_t>(e)]);
-    found = calibrated_head(eye->values);
+  if (const auto head = models.get(head_model_)) {
+    for (int e = 0; e < kEyeCount; ++e) (void)model_eye_place(head->values, e, places_[static_cast<std::size_t>(e)]);
+    found = calibrated_head(head->values);
   }
   // With the head this frame: the eyes whose camera is on the world move with it.
   if (&settings != on_world_settings_ || s.layout_ptr().get() != on_world_layout_) {

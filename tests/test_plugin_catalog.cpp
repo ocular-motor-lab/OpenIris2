@@ -161,17 +161,20 @@ TEST_CASE("models: a step fits a model as an output and reads one as an input, n
     return false;
   };
   CHECK(required("pupil.centroid", "oi/model/eye") == false);  // else the settings' pixel size
-  CHECK(required("head.sensor", "oi/model/head") == false);    // else the tracker as it reads
-  CHECK(required("gaze.pupil", "oi/model/eye") == false);      // else the rig's usual eye places
-  CHECK(required("head.fixed", "oi/model/eye") == false);      // else level at the origin
-  CHECK(required("head.slip", "oi/model/eye") == true);        // where the calibration found the eyes
+  CHECK(required("head.sensor", "oi/model/head_reference") == false);  // else the tracker as it reads
+  CHECK_FALSE(required("gaze.pupil", "oi/model/eye").has_value());  // the head model has the places
+  CHECK(required("head.fixed", "oi/model/head") == false);     // else level at the origin
+  CHECK(required("head.slip", "oi/model/head") == true);       // where the calibration found the eyes
+  CHECK(required("head.slip", "oi/model/eye") == true);        // where each eye's center was then
+  CHECK(required("gaze.pupil", "oi/model/head") == false);     // else a typical head's places
   CHECK(required("torsion.iris", "oi/model/torsion_reference") == false);  // else not measured
   // What a step fits is its output, not an input of its own.
   CHECK(fits("gaze.pupil", "oi/model/gaze_pupil"));
   CHECK_FALSE(required("gaze.pupil", "oi/model/gaze_pupil").has_value());
   CHECK(fits("gaze.eye_model", "oi/model/eye"));
   CHECK(fits("gaze.eye_model", "oi/model/gaze_correction"));
-  CHECK(fits("head.reference", "oi/model/head"));
+  CHECK(fits("head.reference", "oi/model/head_reference"));
+  CHECK(fits("gaze.eye_model", "oi/model/head"));
   CHECK(fits("torsion.reference", "oi/model/torsion_reference"));
 }
 

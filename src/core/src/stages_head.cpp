@@ -68,19 +68,19 @@ class HeadFixedStage : public FrameSetStage {
                "PLUGINS-SPEC 8.12 part 4, decisions 12, 16 and 17. oi/model/eye's head (left_mm, up_mm, "
                "roll_deg: where the calibration found the head, from both eyes' places); without it, where the rig "
                "expects the head (the origin, level). Forward, yaw and pitch 0 (decision 11).");
-    eye_model_ = d.can_use<out::ModelEye>("Where the calibration found the head (its head); without it, level at the origin.");
+    head_model_ = d.can_use<out::ModelHead>("Where the calibration found the head (its head); without it, level at the origin.");
     orientation_ = d.provide<out::HeadOrientation>("The head's orientation in the world.");
     position_ = d.provide<out::HeadPosition>("The point between the eyes in the world, mm.");
   }
 
   void process(FrameSetContext& c) override {
-    const auto eye = c.models.get(eye_model_);
-    if (eye != decoded_) {
-      decoded_ = eye;
+    const auto head = c.models.get(head_model_);
+    if (head != decoded_) {
+      decoded_ = head;
       q_ = {.w = 1, .x = 0, .y = 0, .z = 0};
       p_ = {.x = 0, .y = 0, .z = 0};
-      if (eye && eye->values.contains("head") && eye->values["head"].is_object()) {
-        const Json& h = eye->values["head"];
+      if (head && head->values.contains("head") && head->values["head"].is_object()) {
+        const Json& h = head->values["head"];
         q_ = quaternion_from_euler_zyx({.z = 0, .y = 0, .x = h.value("roll_deg", 0.0)});
         p_ = {.x = 0, .y = h.value("left_mm", 0.0), .z = h.value("up_mm", 0.0)};
       }
@@ -91,7 +91,7 @@ class HeadFixedStage : public FrameSetStage {
  private:
   Out<out::HeadOrientation> orientation_;
   Out<out::HeadPosition> position_;
-  ModelIn eye_model_;
+  ModelIn head_model_;
   std::shared_ptr<const Model> decoded_;
   Quaternion q_{.w = 1, .x = 0, .y = 0, .z = 0};
   Vec3 p_{.x = 0, .y = 0, .z = 0};
@@ -117,7 +117,7 @@ class HeadSensorStage : public FrameSetStage {
                "either.");
     tracker_ = d.can_use<out::HeadTrackerPose>("A head tracker's pose (a headset's): its heading zeroed at rest.");
     camera_ = d.can_use<out::HeadCameraPose>("The face's pose from a camera (a webcam): through the camera's place.");
-    rest_model_ = d.can_use<out::ModelHead>("A tracker's heading and position at rest (head.reference).");
+    rest_model_ = d.can_use<out::ModelHeadReference>("A tracker's heading and position at rest (head.reference).");
     d.uses("oi/model/camera", "The rig: where the camera that sees the face is (PLUGINS-SPEC 8.9).");
     orientation_ = d.provide<out::HeadOrientation>("The head's orientation in the world.");
     position_ = d.provide<out::HeadPosition>("The point between the eyes in the world, mm.");
@@ -208,7 +208,8 @@ class HeadSlipStage : public FrameSetStage {
     d.reads_past(500, "The frames before: each eye's center, as the Eye's center step last found it.");
     center_ = d.reads_from_past<out::EyeCenter>(
         "Each eye's center (steady) in the frames before, against where it was while the calibration collected.");
-    eye_model_ = d.require<out::ModelEye>("Where the calibration found each eye (place_mm) and its center (center_seen_px).");
+    eye_model_ = d.require<out::ModelEye>("Where each eye's center was while the calibration collected (center_seen_px).");
+    head_model_ = d.require<out::ModelHead>("Where the calibration found each eye (place_mm).");
     d.uses("oi/model/camera", "The rig: each camera's pose, for the eyes' places (PLUGINS-SPEC 8.9).");
     slip_ = d.provide<out::HeadSlip>("How far the head has moved against its cameras since calibration, for this frame.");
   }
@@ -217,12 +218,14 @@ class HeadSlipStage : public FrameSetStage {
     have_ = false;
     held_roll_ = 0.0;
     model_ = nullptr;
+    head_model_now_ = nullptr;
     settings_ = nullptr;
   }
 
   void process(FrameSetContext& c) override {
     auto model = c.models.get(eye_model_);
-    if (model != model_) {  // a new calibration: the head is where it was then
+    auto head = c.models.get(head_model_);
+    if (model != model_ || head != head_model_now_) {  // a new calibration: the head is where it was then
       have_ = false;
       held_roll_ = 0.0;
     }
@@ -230,7 +233,7 @@ class HeadSlipStage : public FrameSetStage {
     double quality = 1.0;
     for (int k = 1; k <= c.past.count(); ++k) {
       const SampleBlock& before = *c.past.at(k);
-      if (model != model_ || &c.settings != settings_) decode(before, c.settings, model);
+      if (model != model_ || head != head_model_now_ || &c.settings != settings_) decode(before, c.settings, model, head);
       if (!on_) break;
       bool all = true;
       for (int e = 0; e < kEyeCount; ++e) {
@@ -280,24 +283,26 @@ class HeadSlipStage : public FrameSetStage {
 
   /// Where the calibration found each eye, and where its center seen then puts it, through each
   /// camera's pose: worked out again when the settings or the eye model change.
-  void decode(const SampleBlock& s, const SettingsSnapshot& settings, const std::shared_ptr<const Model>& model) {
+  void decode(const SampleBlock& s, const SettingsSnapshot& settings, const std::shared_ptr<const Model>& model,
+              const std::shared_ptr<const Model>& head) {
     model_ = model;
+    head_model_now_ = head;
     settings_ = &settings;
     on_ = false;
     cameras_on_head_ = false;
     seen_ = {};
-    places_ = usual_eye_places(rig_eye_distance(settings));
-    if (!model) return;
+    places_ = usual_eye_places();
+    if (!model || !head) return;
     for (int e = 0; e < kEyeCount; ++e) {
       const auto i = static_cast<std::size_t>(e);
-      (void)model_eye_place(model->values, e, places_[i]);
+      const bool placed = model_eye_place(head->values, e, places_[i]);
       const char* key = e == 0 ? "left" : "right";
       const Json& ev = model->values.contains(key) ? model->values[key] : Json::object();
       EyeGeometry g;
       double mm = 0;
       bool glints = false;
       EyeView view;
-      if (!eye_geometry_from_model(ev, g, mm, glints) || !ev.contains("place_mm") || !ev.contains("center_seen_px") ||
+      if (!eye_geometry_from_model(ev, g, mm, glints) || !placed || !ev.contains("center_seen_px") ||
           !eye_view_of(s, settings, e, view) || !view.pose.known) {
         continue;
       }
@@ -317,8 +322,8 @@ class HeadSlipStage : public FrameSetStage {
   Param<double> range_;
   In<out::EyeCenter> center_;
   Out<out::HeadSlip> slip_;
-  ModelIn eye_model_;
-  std::shared_ptr<const Model> model_;
+  ModelIn eye_model_, head_model_;
+  std::shared_ptr<const Model> model_, head_model_now_;
   const SettingsSnapshot* settings_ = nullptr;
   bool on_ = false;               // some eye can be followed
   bool cameras_on_head_ = false;  // the followed eyes' cameras are fixed to the head
@@ -346,7 +351,7 @@ class HeadReferenceCalibration : public CalibrationPlugin {
                "PLUGINS-SPEC 8.11, 8.12 part 4, decision 16. The median heading and position of the tracker's pose "
                "over the run (joins any one_point procedure): oi/model/head, which head.sensor reads.");
     tracker_ = d.can_use<out::HeadTrackerPose>("A head tracker's pose (a headset's), at rest.");
-    rest_model_ = d.provide<out::ModelHead>("The head at rest: a tracker's heading and position, which head.sensor reads.");
+    rest_model_ = d.provide<out::ModelHeadReference>("The head at rest: a tracker's heading and position, which head.sensor reads.");
   }
 
   [[nodiscard]] std::vector<ProcedureInfo> procedures(const SettingsSnapshot&) const override { return {}; }

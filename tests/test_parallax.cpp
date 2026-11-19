@@ -51,7 +51,7 @@ void run(Tracker& t, const std::string& plugin, const std::string& procedure) {
 }  // namespace
 
 TEST_CASE("parallax: each eye's own direction to a target, and where its line of sight meets the screen") {
-  const EyePlaces eyes = usual_eye_places(63.0);
+  const EyePlaces eyes = usual_eye_places();
   CHECK(eyes[0].y == 31.5);  // the left eye to the subject's left
   CHECK(eyes[1].y == -31.5);
   // The center target at 600 mm: each eye turns inward (nasal), the left eye to the subject's right.
@@ -104,7 +104,7 @@ TEST_CASE("parallax: the pupil regression on synthetic eyes, each eye's gaze and
   REQUIRE(s);
   double tx = 0, ty = 0;
   REQUIRE(fick_to_screen(at.h, at.v, 600, tx, ty));
-  const EyePlaces eyes = usual_eye_places(63.0);
+  const EyePlaces eyes = usual_eye_places();
   for (int e = 0; e < kEyeCount; ++e) {
     const Eye eye = kEyes[static_cast<std::size_t>(e)];
     INFO(to_string(eye) << " eye");
@@ -201,7 +201,7 @@ TEST_CASE("the head in the rig: each eye's place, the head's roll and the eyes' 
   const double true_roll = 3.0, true_apart = 60.0;
 
   auto check_places = [&](const char* after, double tolerance_mm) {
-    const auto model = t.models().get("oi/model/eye");
+    const auto model = t.models().get(out::ModelHead::kId);  // where the eyes are: the head model's (8.14)
     REQUIRE(model);
     for (int e = 0; e < kEyeCount; ++e) {
       Vec3 found;
@@ -306,7 +306,7 @@ TEST_CASE("the head in the rig from the eye models placed by hand: each globe li
   REQUIRE(st["result"]["ok"] == true);
   t.commands().invoke("tracking.stop");
 
-  const auto model = t.models().get("oi/model/eye");
+  const auto model = t.models().get(out::ModelHead::kId);  // where the eyes are: the head model's (8.14)
   REQUIRE(model);
   INFO(model->values.dump());
   double worst = 0;
@@ -366,7 +366,7 @@ TEST_CASE("where an eye's globe is and shows: the eye model, the head's pose and
       const auto settings = t.settings().snapshot();
       for (int e = 0; e < kEyeCount; ++e) {
         GlobeInView g;
-        REQUIRE(globe_in_view(*sample, *settings, t.models().get(out::ModelEye::kId).get(), e, nullptr, {}, g));
+        REQUIRE(globe_in_view(*sample, *settings, t.models().get(out::ModelEye::kId).get(), t.models().get(out::ModelHead::kId).get(), e, nullptr, {}, g));
         CHECK_FALSE(g.calibrated);
         REQUIRE(g.in_3d);
         EyeView view;
@@ -431,7 +431,7 @@ TEST_CASE("where an eye's globe is and shows: the eye model, the head's pose and
       const int e = index(eye);
       const RenderedEyeTruth truth = rendered_eye_truth(now, e, eye, rendered_eye_looking(eye, 0, 0, 0, now));
       GlobeInView g;
-      REQUIRE(globe_in_view(*sample, *settings, t.models().get(out::ModelEye::kId).get(), e, desk ? &head : nullptr, slip, g));
+      REQUIRE(globe_in_view(*sample, *settings, t.models().get(out::ModelEye::kId).get(), t.models().get(out::ModelHead::kId).get(), e, desk ? &head : nullptr, slip, g));
       CHECK(g.calibrated);
       INFO(to_string(eye) << " eye at " << g.image.x << ", " << g.image.y << "; truth " << truth.center_x << ", "
                           << truth.center_y);
@@ -444,12 +444,12 @@ TEST_CASE("where an eye's globe is and shows: the eye model, the head's pose and
       const HeadPose moved = head_slipped(before, left, up, roll);
       const CameraSlip slipped = cameras_slipped(before, left, up, roll);
       GlobeInView from_slip;
-      REQUIRE(globe_in_view(*sample, *settings, t.models().get(out::ModelEye::kId).get(), e, desk ? &moved : nullptr, desk ? CameraSlip{} : slipped,
+      REQUIRE(globe_in_view(*sample, *settings, t.models().get(out::ModelEye::kId).get(), t.models().get(out::ModelHead::kId).get(), e, desk ? &moved : nullptr, desk ? CameraSlip{} : slipped,
                             from_slip));
       worst = std::max(worst, std::hypot(from_slip.image.x - truth.center_x, from_slip.image.y - truth.center_y));
       // Neither the head nor the slip given: where the calibration found it.
       GlobeInView as_found;
-      REQUIRE(globe_in_view(*sample, *settings, t.models().get(out::ModelEye::kId).get(), e, nullptr, {}, as_found));
+      REQUIRE(globe_in_view(*sample, *settings, t.models().get(out::ModelEye::kId).get(), t.models().get(out::ModelHead::kId).get(), e, nullptr, {}, as_found));
       CHECK_THAT(as_found.image.x, WithinAbs(placed_px[static_cast<std::size_t>(e)].x, 1e-6));
       CHECK_THAT(as_found.image.y, WithinAbs(placed_px[static_cast<std::size_t>(e)].y, 1e-6));
     }

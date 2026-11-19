@@ -76,8 +76,8 @@ TEST_CASE("rig: a camera that sees both eyes is seen by each from its own side a
   r.elevation = -15;
   r.focal_length = 30;
   r.pixel_size = 5.5;
-  const EyeView left = eye_view(r, 0, true, 63);
-  const EyeView right = eye_view(r, 1, true, 63);
+  const EyeView left = eye_view(r, 0, true);
+  const EyeView right = eye_view(r, 1, true);
   // From the left eye (to the head's left), the camera is to the subject's right; from the right eye, left.
   CHECK(left.camera_place.azimuth > 3);
   CHECK_THAT(right.camera_place.azimuth, WithinAbs(-left.camera_place.azimuth, 1e-9));
@@ -85,7 +85,7 @@ TEST_CASE("rig: a camera that sees both eyes is seen by each from its own side a
   CHECK_THAT(left.camera_place.elevation, WithinAbs(-14.97, 0.05));
   CHECK_THAT(left.mm_per_px, WithinAbs(0.0055 * (left.distance - 10.4) / 30, 1e-12));
   // A camera on one eye is placed from that eye.
-  const EyeView one = eye_view(r, 0, false, 63);
+  const EyeView one = eye_view(r, 0, false);
   CHECK(one.distance == 550);
   CHECK(one.camera_place.azimuth == 0);
 }

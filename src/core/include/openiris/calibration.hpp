@@ -51,19 +51,18 @@ bool fick_to_screen(double h_deg, double v_deg, double distance, double& x, doub
 void screen_to_fick(double x, double y, double distance, double& h_deg, double& v_deg);
 
 /// Where each eye is (PLUGINS-SPEC 8.12): its center of rotation, mm, in the head's axes (x forward,
-/// y to the subject's left, z up), from the point midway between where the rig says the eyes
-/// usually are. The screen is square to x, at its distance from that point.
+/// y to the subject's left, z up), from the point between where a typical head's eyes are. The
+/// screen is square to x, at its distance from that point.
 using EyePlaces = std::array<Vec3, kEyeCount>;
-/// Where the rig says the eyes usually are: half of `eye_distance_mm` to each side. Approximate:
-/// no subject's eyes sit exactly there.
-[[nodiscard]] EyePlaces usual_eye_places(double eye_distance_mm);
-class ModelStore;
-/// An eye's place from the 3D eye model's values (`oi/model/eye`, each eye's `place_mm`), if it has
+/// Where a typical head's eyes are (PLUGINS-SPEC 8.14): half of EyePopulation::eye_distance_mm to
+/// each side. Approximate: no subject's eyes sit exactly there.
+[[nodiscard]] EyePlaces usual_eye_places();
+struct Model;
+/// An eye's place from the head model's values (`oi/model/head`, each eye's `place_mm`), if it has
 /// one: where its last calibration found the eye.
-bool model_eye_place(const nlohmann::json& eye_model_values, int eye, Vec3& place);
-/// The eyes' places: where the 3D eye model found them (PLUGINS-SPEC 8.12), else where the rig says
-/// they usually are (rig.eye_distance).
-[[nodiscard]] EyePlaces eye_places(const SettingsSnapshot& settings, const ModelStore& models);
+bool model_eye_place(const nlohmann::json& head_model_values, int eye, Vec3& place);
+/// The eyes' places: where the head model has them (PLUGINS-SPEC 8.14), else a typical head's.
+[[nodiscard]] EyePlaces eye_places(const Model* head_model);
 /// How the head has moved against the cameras since a calibration found the eyes (PLUGINS-SPEC 8.12,
 /// parts 2b and 4, the slip, `oi/head/slip`): the point midway between the eyes, left and up (mm), and the line
 /// between them turned about it, around the head's forward axis (deg, right ear down +). Forward
@@ -176,10 +175,11 @@ struct TaggedSample {
   std::array<Target, kEyeCount> eyes{};
 };
 
-/// Sets each sample's eyes' directions to its target, from the eyes' places (eye_places()) and the
+/// Sets each sample's eyes' directions to its target, from the eyes' places (eye_places(), the head
+/// model in effect) and the
 /// targets' distance in `settings`. The core calls it before every fit, live and when fitting again
 /// from a file (with the models in effect when it ran).
-void place_eye_targets(std::vector<TaggedSample>& samples, const SettingsSnapshot& settings, const ModelStore& models);
+void place_eye_targets(std::vector<TaggedSample>& samples, const SettingsSnapshot& settings, const Model* head_model);
 
 struct FitResult {
   bool ok = false;

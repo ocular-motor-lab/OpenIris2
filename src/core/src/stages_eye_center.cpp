@@ -51,6 +51,7 @@ class EyeCenterStage : public Stage {
     pupil_ = d.require<out::PupilCenter>("The pupil's center.");
     glints_ = d.require<out::Glints>("The first glint.");
     eye_model_ = d.can_use<out::ModelEye>("This eye's k (center_k), when the 3D eye model's grid fitted it.");
+    head_model_ = d.can_use<out::ModelHead>("Where the calibration found the eye (place_mm), else a typical head's.");
     d.reads_past_setting(window, "This eye's centers over the window, for the steady one.");
     d.uses("samples", "Every frame: the pupil and the first glint.");
     center_ = d.provide<out::EyeCenter>("The eye's center of rotation in the image, px, this frame's and steady.");
@@ -101,11 +102,14 @@ class EyeCenterStage : public Stage {
   /// out again only when the settings or the model change (a pointer compare otherwise).
   const SlipGeometry& geometry_of(ViewContext& v) {
     const auto model = v.models.get(eye_model_);
-    if (&v.settings == decoded_settings_ && model.get() == decoded_model_.get() && v.info.camera == decoded_camera_) {
+    const auto head = v.models.get(head_model_);
+    if (&v.settings == decoded_settings_ && model.get() == decoded_model_.get() && head.get() == decoded_head_.get() &&
+        v.info.camera == decoded_camera_) {
       return geometry_;
     }
     decoded_settings_ = &v.settings;
     decoded_model_ = model;
+    decoded_head_ = head;
     decoded_camera_ = v.info.camera;
     double fitted = kNaN;
     const char* key = v.eye() == Eye::Left ? "left" : "right";
@@ -114,10 +118,10 @@ class EyeCenterStage : public Stage {
     }
     geometry_ = {};
     if (v.info.camera >= 0) {
-      // This view's camera; the eye where the calibration found it, else where the rig says eyes
-      // usually are (as head.slip and the eye model take it, PLUGINS-SPEC 8.12 part 4).
+      // This view's camera; the eye where the calibration found it, else where a typical head's is
+      // (as head.slip and the eye model take it, PLUGINS-SPEC 8.12 part 4, 8.14).
       EyeView view = eye_view_in(v.sample, v.settings, index(v.eye()), v.info.camera);
-      if (model) (void)model_eye_place(model->values, index(v.eye()), view.usual);
+      if (head) (void)model_eye_place(head->values, index(v.eye()), view.usual);
       geometry_ = slip_geometry(view, rig_shared(v.settings).lights, fitted);
     } else {
       geometry_.k = std::isfinite(fitted) && fitted > 0 ? fitted : kTypicalK;
@@ -128,9 +132,9 @@ class EyeCenterStage : public Stage {
   In<out::PupilCenter> pupil_;
   In<out::Glints> glints_;
   Out<out::EyeCenter> center_;
-  ModelIn eye_model_;
+  ModelIn eye_model_, head_model_;
   const SettingsSnapshot* decoded_settings_ = nullptr;
-  std::shared_ptr<const Model> decoded_model_;
+  std::shared_ptr<const Model> decoded_model_, decoded_head_;
   int decoded_camera_ = -2;
   SlipGeometry geometry_;
   std::vector<double> xs_, ys_;

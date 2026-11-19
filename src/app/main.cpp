@@ -909,13 +909,13 @@ class App {
   [[nodiscard]] oi::Json analysis_config() { return client_->query("analysis.list")->at("running"); }
   [[nodiscard]] oi::Json calibration_config() { return client_->query("calibration.list")->at("in_use"); }
   [[nodiscard]] oi::Json calibration_list() { return *client_->query("calibration.list"); }
-  /// Where each eye is (PLUGINS-SPEC 8.12): where the 3D eye model found it (`list`: calibration.list),
-  /// else where the rig says eyes usually are. `found`: which the eye model found.
+  /// Where each eye is (PLUGINS-SPEC 8.12, 8.14): where the head model has it (`list`: calibration.list),
+  /// else where a typical head's is. `found`: which the head model has.
   [[nodiscard]] oi::EyePlaces eye_places_now(const oi::Json& list, std::array<bool, oi::kEyeCount>* found = nullptr) {
-    oi::EyePlaces places = oi::usual_eye_places(number("rig.eye_distance"));
+    oi::EyePlaces places = oi::usual_eye_places();
     if (found) *found = {false, false};
     for (const auto& m : list.value("models", oi::Json::array())) {
-      if (m.value("id", "") != "oi/model/eye" || !m.contains("values")) continue;
+      if (m.value("id", "") != oi::out::ModelHead::kId || !m.contains("values")) continue;
       for (int e = 0; e < oi::kEyeCount; ++e) {
         const bool f = oi::model_eye_place(m["values"], e, places[static_cast<std::size_t>(e)]);
         if (found) (*found)[static_cast<std::size_t>(e)] = f;
@@ -937,7 +937,7 @@ class App {
     if (position.good() && orientation.good()) {
       oi::HeadPose as_found;
       for (const auto& m : list.value("models", oi::Json::array())) {
-        if (m.value("id", "") == "oi/model/eye" && m.contains("values")) as_found = oi::calibrated_head(m["values"]);
+        if (m.value("id", "") == oi::out::ModelHead::kId && m.contains("values")) as_found = oi::calibrated_head(m["values"]);
       }
       const auto snap = client_->settings()->snapshot();
       const auto mapping = eye_mapping();
@@ -2405,7 +2405,7 @@ class App {
       const double r = 3.14159265358979 / 180.0;
       return P3{std::cos(el * r) * std::cos(az * r), -std::cos(el * r) * std::sin(az * r), std::sin(el * r)};
     };
-    const double half = shared.eye_distance * 0.5;
+    const double half = oi::EyePopulation::eye_distance_mm * 0.5;  // a typical head's (PLUGINS-SPEC 8.14)
     const P3 left_eye{0, half, 0}, right_eye{0, -half, 0}, middle{0, 0, 0};
     auto origin_of = [&](const RigCamera& c) {
       if (c.sees == "left eye") return left_eye;
@@ -2614,7 +2614,7 @@ class App {
     for (int e = 0; e < oi::kEyeCount; ++e) {
       const bool both = c.sees == "both eyes";
       if (!both && c.sees != (e == 0 ? "left eye" : "right eye")) continue;
-      const oi::EyeView v = oi::eye_view(c.rig, e, both, shared.eye_distance);
+      const oi::EyeView v = oi::eye_view(c.rig, e, both);
       char buf[160];
       std::snprintf(buf, sizeof buf, "%s%s eye: %.0f mm away, a pixel is %.4f mm", out.empty() ? "" : "; ",
                     e == 0 ? "left" : "right", v.distance, v.mm_per_px);
@@ -2831,9 +2831,9 @@ class App {
     if (cams.empty()) ui::caption("%s", "No camera.");
     ui::begin_card("rigshared");
     ImGui::PushFont(ui::fonts().title);
-    ImGui::TextUnformatted("Eyes and lights");
+    ImGui::TextUnformatted("Lights");
     ImGui::PopFont();
-    rows("##shared", {oi::kRigEyeDistance, oi::kRigLights, oi::kRigLightsFixedTo}, 4);
+    rows("##shared", {oi::kRigLights, oi::kRigLightsFixedTo}, 4);
     ui::end_card();
     ImGui::Spacing();
     ui::begin_card("rigscreen");

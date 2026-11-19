@@ -1,10 +1,10 @@
 // The rig (PLUGINS-SPEC 8.9): what the calibrations know about the setup, apart from the subject.
 // Each camera's lens, whether it sees the eye through a mirror, where it is relative to where an eye
 // usually is, and what it's fixed to (the head or the world); and what the cameras share: the
-// lights, and where the eyes usually are. The eye model fits where this subject's eye is, starting
-// from there.
+// lights. Where the eyes are is the head model's (PLUGINS-SPEC 8.14), a typical head's until a
+// calibration finds this subject's.
 //
-// Settings rig.camera<N>.*, declared with the source's cameras, and rig.eye_distance, rig.lights and
+// Settings rig.camera<N>.*, declared with the source's cameras, and rig.lights and
 // rig.lights_fixed_to. They belong to the setup, not to a profile: kept on this computer (rigs.json:
 // each camera by the source's camera_key(), the rest by its rig_key()), started from what the source
 // knows of its geometry (the rendered eyes, a headset), and copied into every recording and
@@ -35,7 +35,6 @@ struct RigLight {
 
 /// What the rig's cameras share: where the eyes usually are, and the lights.
 struct RigShared {
-  double eye_distance = 63.0;  ///< mm between the eyes' centers of rotation.
   bool lights_head_fixed = true;  ///< The lights move with the head (goggles), or stay with the world (a desk).
   std::vector<RigLight> lights;
   friend bool operator==(const RigShared&, const RigShared&) = default;
@@ -74,18 +73,14 @@ struct CameraRig {
 
 /// "rig.camera0.": the settings of camera `camera`.
 [[nodiscard]] std::string camera_rig_prefix(int camera);
-/// The distance between the eyes' centers (mm): where the eyes usually are, for a camera that sees both.
-inline constexpr const char* kRigEyeDistance = "rig.eye_distance";
 /// The rig's lights, as text (lights_text()), and what they're fixed to ("head" or "world").
 inline constexpr const char* kRigLights = "rig.lights";
 inline constexpr const char* kRigLightsFixedTo = "rig.lights_fixed_to";
 
 /// Declares camera `camera`'s settings (rig.camera<N>.*, again: the same), and the shared ones.
 void declare_camera_rig(Settings& settings, int camera);
-/// Declares the shared settings: rig.eye_distance, rig.lights, rig.lights_fixed_to.
+/// Declares the shared settings: rig.lights, rig.lights_fixed_to.
 void declare_rig_shared(Settings& settings);
-/// Declares rig.eye_distance (again: the same) and returns its index, for a step that reads it.
-[[nodiscard]] int declare_rig_eye_distance(Settings& settings);
 void set_rig_shared(Settings& settings, const RigShared& shared, ChangeOrigin origin);
 /// Those settings' values for `shared`, {path: value}.
 [[nodiscard]] nlohmann::json rig_shared_values(const RigShared& shared);
@@ -97,8 +92,6 @@ void set_camera_rig(Settings& settings, int camera, const CameraRig& rig, Change
 [[nodiscard]] nlohmann::json camera_rig_values(int camera, const CameraRig& rig);
 /// Camera `camera`'s rig as the settings say; the defaults where they aren't declared.
 [[nodiscard]] CameraRig camera_rig(const SettingsSnapshot& settings, int camera);
-/// rig.eye_distance, or 63 mm.
-[[nodiscard]] double rig_eye_distance(const SettingsSnapshot& settings);
 
 /// The lights as a setting's text, "x y z; x y z" (mm, the head's frame from the point between the
 /// eyes), and back (false if it doesn't read).
@@ -123,7 +116,7 @@ void save_camera_rig(const std::string& key, const CameraRig* rig);
 bool saved_rig_shared(const std::string& key, RigShared& shared);
 void save_rig_shared(const std::string& key, const RigShared* shared);
 
-/// The whole rig, as `oi/model/camera` keeps it: {"eye_distance": mm, "lights": [...],
+/// The whole rig, as `oi/model/camera` keeps it: {"lights": [...],
 /// "lights_fixed_to", "cameras": [each camera's, in order]}.
 [[nodiscard]] nlohmann::json rig_json(const SettingsSnapshot& settings);
 

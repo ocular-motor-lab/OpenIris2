@@ -529,9 +529,10 @@ population defaults and are replaced only when a fit estimates them.
 
 | Model | Contents | From |
 |---|---|---|
-| `oi/model/eye` | per eye: the eye's place in the image and the rig, the pupil's distance from the center of rotation, the camera seen from the eye, kappa, the iris width it was made with; the head where the eyes were found | `gaze.eye_model`, `gaze.dpi` |
+| `oi/model/eye` | per eye: the eye's place in the image, the pupil's distance from the center of rotation, the camera seen from the eye, kappa, the iris width it was made with | `gaze.eye_model`, `gaze.dpi` |
+| `oi/model/head` | the head model: per eye its center of rotation in the rig as found, and the head those give (8.14) | `gaze.eye_model`, `gaze.dpi` |
 | `oi/model/gaze_correction` | per eye: a polynomial on what the eye model leaves | the eye model's grid |
-| `oi/model/head` | a head tracker's heading and position at rest | `head.reference` |
+| `oi/model/head_reference` | a head tracker's heading and position at rest | `head.reference` |
 | `oi/model/torsion_reference` | per eye: the iris pattern at zero torsion | `torsion.reference` and `torsion.iris` (8.5.1) |
 | `oi/model/gaze_pupil`, `oi/model/gaze_embedding` | a regression's maps (8.6) | `gaze.pupil`, `gaze.embedding` |
 | `sam/model/gaze_iris` | per eye: the iris straight ahead, the pixel size | `gaze.iris` |
@@ -597,7 +598,7 @@ the head and in what the subject looks at, and share the eye model:
 **The head** comes from the setup's one head step, before the eyes
 ([8.12](#812-the-eyes-places-parallax-and-the-head) part 4, decision 17): `head.fixed` (a chin
 rest or bite bar: where the rig puts the head, as the eye model's calibration found it) or
-`head.sensor` (a tracker's pose through its rest, `oi/model/head`; or the face's through the rig's
+`head.sensor` (a tracker's pose through its rest, `oi/model/head_reference`; or the face's through the rig's
 camera). Nothing about the head is fitted.
 
 **The eye model** (`gaze.eye_model`, `eye_model.hpp`): per eye, the pupil turns on a sphere around
@@ -1057,10 +1058,10 @@ starting from where the rig says an eye usually is. The iris's true width is the
 center of rotation along the light's path, through a mirror to the camera's image in it; `azimuth`,
 `elevation`; `roll`, the image's turn), its lens (`focal_length`, `pixel_size`, `principal_x`,
 `principal_y`, `k1`, `k2`, `k3`, `p1`, `p2`, as OpenCV's) and the sensor's whole size
-(`sensor_width`, `sensor_height`, [8.12](#812-the-eyes-places-parallax-and-the-head)); shared,
-`rig.eye_distance` (63 mm; to be replaced by a head model,
-[8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft)) and the lights
-(8.9.1).
+(`sensor_width`, `sensor_height`, [8.12](#812-the-eyes-places-parallax-and-the-head)); shared, the
+lights (8.9.1). Where the eyes are is the head model's
+([8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft)): a typical head's,
+63 mm apart, until a calibration finds this subject's.
 
 A camera that sees one eye is placed from that eye; one that sees both, from the point between them,
 each eye seeing it from its own side and distance. It points at the pupil of an eye where the rig
@@ -1262,7 +1263,7 @@ rest posture pitched or rolled (VARJO-SPEC question 9).
    head at rest, one run places the eyes (8.8) and, when a tracker measures the head, takes its
    heading (decision 2); on a desk there's nothing to take. A blended calibration (8.1):
    `head.reference` has no procedure of its own and joins any `one_point`
-   (`CalibrationPlugin::joins`), keeping the tracker's median heading and position, `oi/model/head`,
+   (`CalibrationPlugin::joins`), keeping the tracker's median heading and position, `oi/model/head_reference`,
    for `head.sensor`. The device's own pose is `oi/head/tracker_pose`, the zeroed one
    `oi/head/orientation` and `oi/head/position`.
 
@@ -1290,7 +1291,7 @@ the code cites (parts 1, 1b, 2a, 2b, 3, 4a to 4e, 5); the decisions are at the e
 |---|---|---|
 | camera → world (a camera on the world) or camera → head (on the head) | the camera's pose and lens (`RigCameraPose`) | the rig (decision 10): `rig.camera<N>.*`, typed in or calibrated ([8.9](#89-the-camera-calibration)); a camera on the head moved by the slip (`CameraSlip`) |
 | head → world | the head's pose, `oi/head/position` and `oi/head/orientation` (`HeadPose`) | the setup's one head step (decision 17), never fitted (decision 16); with cameras on the world, moved by the slip (`head_slipped`) |
-| globe → head | each eye's center of rotation in the head's frame | the 3D eye model's calibration, every procedure: `oi/model/eye`'s `place_mm` through its `head` |
+| globe → head | each eye's center of rotation in the head's frame | the 3D eye model's calibration, every procedure: the head model's (`oi/model/head`) `place_mm` through its `head` |
 | screen → world | the display | the rig |
 
 The world is SPEC 9.2's: the head's axes at its reference (x forward, y left, z up), the origin
@@ -1327,7 +1328,7 @@ the image (part 5).
 - **Simulated eyes converge:** `FrameSource::show_target` takes the targets' distance (`kFarAway`:
   both eyes along one line), and the source turns each eye to the target from its own place: the
   rendered eyes from their subject's eyes, the synthetic eyes and the simulated Varjo headset from
-  where the rig says eyes usually are.
+  a typical head's.
 - *Not built:* the presenters' messages carrying points (a place on a screen; a direction and a
   distance in a headset), so a program that leads with its own targets gives each eye's direction
   too (roadmap, Next 1); a headset's targets at 1 m
@@ -1347,9 +1348,10 @@ the image (part 5).
   direction to each target and the camera seen from there, until the place moves less than 0.02 mm
   (up to 4 passes). Placing by hand lifts the placed globe the same way, and takes the camera's
   direction from there unless the zero aims it.
-- **Kept in `oi/model/eye`:** each eye's `place_mm` (in the rig's frame, as at calibration) and,
-  from both, the head (`head`: `left_mm`, `up_mm`, `roll_deg`, `eye_distance_mm`), which the
-  calibration's message states.
+- **Kept in the head model, `oi/model/head`** (8.14), fitted beside the eye model: each eye's
+  `place_mm` (in the rig's frame, as at calibration) and, from both, the head (`head`: `left_mm`,
+  `up_mm`, `roll_deg`, `eye_distance_mm`), which the calibration's message states. A fit that places
+  no eye takes the head model in effect out.
 - **The camera's direction isn't fitted** (decision 12): a grid fits the eye's place in the image,
   the pupil's distance and kappa; the camera's direction and roll are the rig's camera seen from the
   globe (`camera_from_globe`, part 5). So the rig must be right: on a bench, a rig 9° off in
@@ -1358,12 +1360,11 @@ the image (part 5).
   0.3°). *Up and down:* the head's roll (5° moves the eyes 2.7 mm apart vertically: an apparent
   vertical vergence of about 0.5° if left out). *Depth:* little for the targets, the most for the
   pixel size at the eye (10 mm nearer a camera at 50 mm is 20 %); it's the rig's (decision 11).
-- **The Rig tab** draws where the rig says eyes usually are, dashed (decision 5), and this
-  subject's eyes solid, where the eye model found them, moved with the head (part 4e). The rendered
-  eyes' subject can sit off from where the rig expects it (RENDERED-EYE-SPEC 6).
-- Where eyes usually are is the rig's: half of `rig.eye_distance` (63 mm) to each side
-  (`usual_eye_places()`). [8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft)
-  (draft) replaces it with a head model and the cameras' models.
+- **The Rig tab** draws a typical head's eyes, dashed (decision 5), and this subject's eyes solid,
+  where the head model has them, moved with the head (part 4e). The rendered eyes' subject can sit
+  off from where the rig expects it (RENDERED-EYE-SPEC 6).
+- Where eyes usually are is a typical head's: 63 mm apart (`EyePopulation::eye_distance_mm`), half
+  to each side (`usual_eye_places()`); no setting (8.14, decision 4).
 - *Not built:* the eye's depth fitted, and the head's distance, yaw and pitch typed in (decision 11);
   a source's own measure as the default (a headset's IPD: Varjo reports the one it's set to); the
   real sources' sensor sizes (the Varjo headset's, the webcam's, the Teledyne cameras'), typed in
@@ -1383,7 +1384,7 @@ the calibration should take head into account to adjust the centers".
   `steady` is the median over `pipeline.eye.center.window` (2000 ms): one frame's center wobbles a
   little as the eye turns.
 - **k and the map from the rig** (`slip_geometry`, `eye_model.hpp`): a typical eye where the
-  calibration found this eye (else where eyes usually are), moved through its camera's pinhole, with
+  head model has this eye (else a typical head's), moved through its camera's pinhole, with
   the nearest light's reflection. The 3D eye model's grid fits each eye's k (`center_k`), the one
   that keeps the center still across its targets; later one-target runs keep it.
 - **Which glint is the cornea's** (the PI: P1 is much brighter): `glints.blob`'s first glint is the
@@ -1400,7 +1401,7 @@ the calibration should take head into account to adjust the centers".
   seen: its move, with the roll held from when both were; none in the window: the last slip, held;
   a new calibration starts from no slip. Fields: `left`, `up`, `roll`, `moved` (how far the eye
   that moved most has moved), `what` and `range` (beyond `pipeline.head.slip.range`, 3 mm: the
-  warning). Not measured without an eye model with `place_mm` and `center_seen_px`.
+  warning). Not measured without the head model's `place_mm` and the eye model's `center_seen_px`.
 - **What moved, from the rig** (`what`, from the eyes' cameras' `fixed_to`): cameras on the world (a
   desk, a chin rest), the head moved, and the eyes with it against a screen; cameras on the head
   (goggles, a headset), the cameras slipped on it.
@@ -1434,7 +1435,7 @@ around."
 - **`head.reference`** sets a tracker's reference (decision 16): a calibration plugin with no
   procedure of its own that joins any `one_point` (`CalibrationPlugin::joins`, a blended
   calibration, 8.1). When the gaze calibration's one target ends well, the core runs its fit on the
-  same frames: the median heading and position over the run, `oi/model/head` (`yaw_deg`,
+  same frames: the median heading and position over the run, `oi/model/head_reference` (`yaw_deg`,
   `position_mm`; the heading's spread as its quality), said in the run's message. No tracker:
   nothing set.
 - **Gaze in the world, `oi/gaze/world`** (per eye: a unit vector and its Fick angles; 8.11,
@@ -1456,15 +1457,16 @@ And then the one you actually get during calibration. Do not confuse those. We s
 the pipeline the eye center from the rig." And: "we do need to be able to map the eye globe in
 image coordinates to a 3D position of the globe."
 
-- **Two eye centers, never mixed.** The rig's usual eye (`usual_eye_places()`), an average
+- **Two eye centers, never mixed.** A typical head's eye (`usual_eye_places()`), an average
   person's, places the cameras and lights and draws the rig; in the pipeline it is only the
   **default eye model** (decision 13), in effect until a calibration finds the eye and marked so
   (`calibrated` false): a starting point (where DPI looks for P1 and P4, `eye.center`'s geometry),
   never a measure; torsion and the eyelids don't use it. The **globe** is this subject's eye, as a
   calibration found it.
 - **The globes, set in the image and lifted to 3D** by every procedure (by hand, one target, a
-  grid; part 1b). What's kept is what the calibration measured: each globe in the rig's frame as it
-  was then (`place_mm`), and the head those give when both eyes are placed (`head`). The globe in
+  grid; part 1b). What's kept is what the calibration measured, in the head model: each globe in
+  the rig's frame as it was then (`place_mm`), and the head those give when both eyes are placed
+  (`head`). The globe in
   the head's frame is `head`⁻¹ × `place_mm`; the distance between the eyes is the distance between
   the globes. **Rigid with the head:** a globe in the world is the head's pose times its place, in a
   camera through that camera's pose; when cameras on the head slip, the globes move in their images.
@@ -1761,8 +1763,8 @@ center and changes size, no torsion from the pupil moving.
 
 ### 8.14 The cameras' models and the head model, in place of the rig (draft)
 
-**Status:** discussed with the PI 2026-11-18 (decisions 1 to 8, below); not built. Revises 8.9.1
-(the lights are the rig's) and 8.12's rig's usual eye.
+**Status:** discussed with the PI 2026-11-18 (decisions 1 to 8, below); (a) built 2026-11-18, the
+rest not. Revises 8.9.1 (the lights are the rig's) and 8.12's rig's usual eye.
 
 **Why.** The rig mixes the setup with the subject. Each camera is placed from the eye it sees, so
 putting the two eyes, and their cameras, in one frame takes `rig.eye_distance`: a person's, 63 mm,
@@ -1829,6 +1831,19 @@ reads of the rig's settings move to the model, each decoded once when it changes
 
 **Later:** the screen as the target display's model; the eye's regions (the PI: *"Eye regions is a
 mess"*, without copies), 3.2.
+
+**As built (2026-11-18): (a), the head model.** `oi/model/head` is the head model: per eye its
+`place_mm` and the head found (`head`: `left_mm`, `up_mm`, `roll_deg`, `eye_distance_mm`), moved out
+of `oi/model/eye`. `gaze.eye_model` (and `gaze.dpi`) fits it beside the eye model: every procedure's
+fit writes them as before and they're split out after it; a fit that places no eye takes the head
+model in effect out. A typical head (`EyePopulation::eye_distance_mm`, 63 mm) stands in until then:
+`usual_eye_places()`, `eye_view()`. Readers: `head.fixed` (the head found), `head.slip` (each eye's
+place, with the eye model's `center_seen_px`), `eye.center`, the regressions (which no longer read
+the eye model), the globe's accessor (`GlobeInputs`, `globe_setup`), the core aiming each fit's
+targets (`place_eye_targets`), the app's gaze dots. `head.reference`'s model, the tracker's zero, is
+`oi/model/head_reference`. `rig.eye_distance` is gone (the Rig tab's card is *Lights*); the rendered
+eyes keep their own `ipd`, which their rig's cameras are placed from until (b): changed from 63 mm,
+it disagrees with the typical head the core places those cameras' eyes at.
 
 ## 9. Frame sources
 

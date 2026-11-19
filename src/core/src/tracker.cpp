@@ -225,7 +225,7 @@ Tracker::Tracker() {
       bool shared = false;
       for (const auto& [path, value] : c.values) {
         constexpr std::string_view kCam = "rig.camera";
-        if (path == kRigEyeDistance || path == kRigLights || path == kRigLightsFixedTo) shared = true;
+        if (path == kRigLights || path == kRigLightsFixedTo) shared = true;
         if (path.rfind(kCam, 0) != 0) continue;
         const int cam = std::atoi(path.c_str() + kCam.size());
         if (std::find(cameras.begin(), cameras.end(), cam) == cameras.end()) cameras.push_back(cam);
@@ -1960,7 +1960,8 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
   FitResult r;
   std::vector<Json> fitted;  // logged as events: a recording knows every model it used (SPEC 16.2)
   const auto snapshot = settings_.snapshot();
-  place_eye_targets(c.samples, *snapshot, models_);  // each eye's own direction to each target (PLUGINS-SPEC 8.12)
+  // Each eye's own direction to each target, from the head model in effect (PLUGINS-SPEC 8.12, 8.14).
+  place_eye_targets(c.samples, *snapshot, models_.get(out::ModelHead::kId).get());
   // A fit gives only the models its step fits (PLUGINS-SPEC 3.3: one step fits each model): any
   // other is dropped, and said.
   const std::vector<PluginDeclaration> declared = declarations();

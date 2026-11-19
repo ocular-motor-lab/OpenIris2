@@ -1,6 +1,7 @@
 // Rendered eyes (docs/spec/RENDERED-EYE-SPEC.md): Le Grand's eye, a procedural iris, eyelids and
 // lashes, seen by a pinhole camera under infrared LEDs, ray traced on the CPU.
 #include "openiris/rendered_eye.hpp"
+#include "openiris/eye_model.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -1472,7 +1473,7 @@ RigPreviewImage rendered_rig_preview(const RigPreviewRequest& q) {
   p.motion = 0;
   p.blinks = 0;
   p.samples = 2;
-  p.ipd = q.shared.eye_distance;
+  p.ipd = EyePopulation::eye_distance_mm;  // the preview's eyes: a typical head's (PLUGINS-SPEC 8.14)
   const bool both = q.left && q.right;
   if (both) {
     p.rig = RenderedCameraRig::BothEyes;
@@ -1525,7 +1526,6 @@ RigPreviewImage rendered_rig_preview(const RigPreviewRequest& q) {
 std::optional<RigShared> RenderedEyeSource::rig_shared() const {
   const RenderedEyeParams p = params();
   RigShared shared;
-  shared.eye_distance = p.ipd;
   shared.lights_head_fixed = !on_world(p);
   constexpr double kRad = 3.14159265358979323846 / 180.0;
   for (int c = 0; c < rendered_camera_count(p); ++c) {

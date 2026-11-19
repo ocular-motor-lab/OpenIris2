@@ -1,22 +1,23 @@
 {
   "id": "oi/model/head",
-  "name": "Head zero",
+  "name": "Head model",
   "kind": "model",
   "status": "draft",
-  "user": "Where a head tracker's head was at rest, looking at the center target: the heading the head's yaw starts from, and where its position starts from. Taken by a gaze calibration's one target.",
-  "developer": "PLUGINS-SPEC 8.11 decision 4, 8.12 part 3. The median over that run's frames of the tracker's heading (yaw_deg: where its forward axis points about gravity's up, right-hand: + to the left) and position (position_mm, the tracker's space). Only the heading is zeroed: pitch and roll stay relative to gravity (8.11 decision 2). Quality: how far the heading moved while collecting (spread_deg).",
+  "user": "Where this subject's eyes are in the head, as a calibration found them, and where the head was then. Before a calibration finds them, a typical head's: the eyes 63 mm apart, level, either side of the point between them.",
+  "developer": "PLUGINS-SPEC 8.14 (decisions 4 and 5), 8.12. Fitted by the 3D eye model's calibration (gaze.eye_model, gaze.dpi) beside the eye model, by every procedure that finds where an eye is. Per eye (left, right): place_mm, the eye's center of rotation, [x, y, z] mm in the head's axes (x forward, y left, z up) from the point between where a typical head's eyes are, as found through its camera when the rig says where the camera points; absent otherwise. head (with both eyes placed): how far the head was to the left and up of there (left_mm, up_mm), its roll (roll_deg, right ear down +), and the eyes' distance (eye_distance_mm). An eye in the head's frame is head⁻¹ × place_mm. No model: a typical head (EyePopulation::eye_distance_mm). Read by head.fixed (the head found), head.slip (each eye's place), eye.center, the regressions (each eye's point on the screen), and every step that asks where an eye's globe is.",
   "fields": [
     {
-      "id": "yaw_deg",
-      "name": "Heading at rest",
-      "type": "number",
-      "units": "deg"
+      "id": "place_mm",
+      "name": "Where each eye is",
+      "type": "object",
+      "units": "mm",
+      "help": "Per eye (left, right): its center of rotation, [x, y, z] in the head's axes from the point between where a typical head's eyes are (PLUGINS-SPEC 8.12)."
     },
     {
-      "id": "position_mm",
-      "name": "Position at rest",
-      "type": "vector3",
-      "units": "mm"
+      "id": "head",
+      "name": "Where the head was",
+      "type": "object",
+      "help": "From both eyes' places (PLUGINS-SPEC 8.12): left_mm and up_mm of where a typical head is, roll_deg (right ear down +), eye_distance_mm."
     }
   ]
 }

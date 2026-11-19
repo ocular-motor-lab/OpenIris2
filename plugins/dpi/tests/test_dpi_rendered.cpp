@@ -90,7 +90,7 @@ RigView rig_view(const RenderedEyeParams& p, int camera, Eye eye) {
   r.sensor_width = p.width;
   r.sensor_height = p.height;
   RigView v;
-  v.view = eye_view(r, index(eye), false, p.ipd);
+  v.view = eye_view(r, index(eye), false);
   constexpr double kRad = 3.14159265358979323846 / 180.0;
   for (int k = 0; k < g.leds; ++k) {
     const auto& l = g.led[static_cast<std::size_t>(k)];

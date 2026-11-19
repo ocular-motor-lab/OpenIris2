@@ -1,0 +1,22 @@
+{
+  "id": "oi/model/head_reference",
+  "name": "Head reference",
+  "kind": "model",
+  "status": "draft",
+  "user": "Where a head tracker's head was at rest, looking at the center target: the heading the head's yaw starts from, and where its position starts from. Taken by a gaze calibration's one target.",
+  "developer": "PLUGINS-SPEC 8.11 decision 4, 8.12 part 3; fitted by head.reference, read by head.sensor. The median over that run's frames of the tracker's heading (yaw_deg: where its forward axis points about gravity's up, right-hand: + to the left) and position (position_mm, the tracker's space). Only the heading is zeroed: pitch and roll stay relative to gravity (8.11 decision 2). Quality: how far the heading moved while collecting (spread_deg).",
+  "fields": [
+    {
+      "id": "yaw_deg",
+      "name": "Heading at rest",
+      "type": "number",
+      "units": "deg"
+    },
+    {
+      "id": "position_mm",
+      "name": "Position at rest",
+      "type": "vector3",
+      "units": "mm"
+    }
+  ]
+}

@@ -138,7 +138,7 @@ SyntheticTruth SyntheticEyeSource::truth(Eye eye, double t, const SyntheticParam
 }
 
 void SyntheticEyeSource::show_target(bool visible, double h_deg, double v_deg, double distance_mm) {
-  const EyePlaces places = usual_eye_places(RigShared{}.eye_distance);
+  const EyePlaces places = usual_eye_places();
   for (std::size_t e = 0; e < places.size(); ++e) {
     const Target t = eye_target({h_deg, v_deg}, places[e], distance_mm);
     target_h_[e] = t.h;

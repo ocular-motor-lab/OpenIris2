@@ -117,7 +117,8 @@ TEST_CASE("calibration files: written by every run, loaded, fitted again, and up
   // The rig it used, and which camera each view is (PLUGINS-SPEC 8.9).
   CHECK(saved["settings"].contains("rig.camera0.distance"));
   CHECK(saved["settings"].contains("rig.camera1.focal_length"));
-  CHECK(saved["settings"].contains("rig.eye_distance"));
+  CHECK(saved["settings"].contains("rig.lights_fixed_to"));
+  CHECK_FALSE(saved["settings"].contains("rig.eye_distance"));  // the head model's, not the rig's (8.14)
   CHECK(saved["frames"]["cameras"] == Json::array({0, 1}));
   CHECK_FALSE(saved["build"].get<std::string>().empty());
   REQUIRE(saved["models"].size() == 1);

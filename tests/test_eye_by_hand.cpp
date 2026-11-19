@@ -42,7 +42,7 @@ EyeView rendered_view(const RenderedEyeParams& p, int camera, Eye eye) {
   r.roll = g.roll;
   r.focal_length = g.focal_length;
   r.pixel_size = g.pixel_size;
-  return eye_view(r, index(eye), false, p.ipd);
+  return eye_view(r, index(eye), false);
 }
 
 /// The model a hand would place on the frame where the eye looks straight ahead, if it put the
@@ -178,7 +178,7 @@ TEST_CASE("rendered eyes: where the lights put P1, against the truth (glints_of_
       r.pixel_size = g.pixel_size;
       r.sensor_width = p.width;
       r.sensor_height = p.height;
-      view = eye_view(r, 0, false, p.ipd);
+      view = eye_view(r, 0, false);
     }
     REQUIRE(view.pose.known);
     Point usual;

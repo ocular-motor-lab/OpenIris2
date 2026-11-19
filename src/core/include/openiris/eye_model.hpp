@@ -34,6 +34,9 @@ struct EyePopulation {
   static constexpr double cornea_offset_mm = 5.7;  ///< Cornea's center in front of the center of rotation.
   static constexpr double cornea_radius_mm = 7.8;
   static constexpr double kappa_nasal_deg = 5.0;  ///< The line of sight is nasal to the pupil's axis.
+  /// A typical head's eyes apart (centers of rotation): the head model before a calibration finds
+  /// this subject's (PLUGINS-SPEC 8.14), never a setting.
+  static constexpr double eye_distance_mm = 63.0;
 };
 
 /// Where the eye's camera is, as seen from the eye.
@@ -184,7 +187,7 @@ struct EyeView {
 /// Eye `eye` (0 left, 1 right) seen by a camera of the rig. A camera that sees both eyes is placed
 /// from the point between them: each eye, half of `eye_distance_mm` to its side, sees it from its
 /// own direction and distance.
-[[nodiscard]] EyeView eye_view(const CameraRig& rig, int eye, bool sees_both, double eye_distance_mm);
+[[nodiscard]] EyeView eye_view(const CameraRig& rig, int eye, bool sees_both);
 /// Eye `eye` as this sample's views show it: the camera of its first view, with its rig from the
 /// settings (a camera that also shows the other eye sees both). False if the eye has no view.
 bool eye_view_of(const SampleBlock& sample, const SettingsSnapshot& settings, int eye, EyeView& out);
@@ -261,8 +264,8 @@ struct GlobeSetup {
 /// Eye `eye`'s globe as camera `camera` sees it: the eye model's place, projected through this camera
 /// (the model's own pixel size in its own camera, the rig's elsewhere); calibrated without the
 /// camera's pose, only in its own camera. False when nothing places it there.
-bool globe_setup(const SampleBlock& sample, const SettingsSnapshot& settings, const Model* model, int eye, int camera,
-                 GlobeSetup& out);
+bool globe_setup(const SampleBlock& sample, const SettingsSnapshot& settings, const Model* model, const Model* head_model,
+                 int eye, int camera, GlobeSetup& out);
 /// Where the globe of `setup` shows now, with the head's pose (cameras on the world; none: where the
 /// calibration found the head) and the slip (cameras on the head). Reuses `out`'s room for the
 /// lights (nothing allocated once warmed up).
@@ -276,8 +279,8 @@ bool globe_now(const GlobeSetup& setup, const HeadPose* head, const CameraSlip& 
 /// camera on the head, through its rig pose as seen from the head the calibration found, slipped by
 /// `slip`. Lights on the head move with the head (and slip when its cameras are on it too); lights
 /// on the world don't. False when nothing places it (no view, or no calibration and no camera pose).
-bool globe_in_view(const SampleBlock& sample, const SettingsSnapshot& settings, const Model* model, int eye,
-                   const HeadPose* head, const CameraSlip& slip, GlobeInView& out);
+bool globe_in_view(const SampleBlock& sample, const SettingsSnapshot& settings, const Model* model,
+                   const Model* head_model, int eye, const HeadPose* head, const CameraSlip& slip, GlobeInView& out);
 /// The same from the first of `samples` that shows the eye; false if none does.
 bool eye_view_of(const std::vector<TaggedSample>& samples, const SettingsSnapshot& settings, int eye, EyeView& out);
 

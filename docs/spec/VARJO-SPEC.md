@@ -110,7 +110,7 @@ reference". Since 2026-11-17 it's the core's head step, `head.sensor`, with the 
 
 - **The gaze calibration's one target takes the head's zero too** (Calibrate, *Calibrate, 1
   target*): looking at the center target with the head at rest, the median heading and position
-  over that run become the zero (`oi/model/head`), beside the eye model. No separate step.
+  over that run become the zero (`oi/model/head_reference`), beside the eye model. No separate step.
 - Then every frame, `oi/head/orientation` and `oi/head/position`: the head in the world, its turn
   from the heading at rest; its pitch and roll stay relative to gravity, as the headset's tracking
   gives them (question 9). Exact for any rest posture (applied by quaternions).

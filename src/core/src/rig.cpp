@@ -120,15 +120,7 @@ void declare_camera_rig(Settings& s, int camera) {
   declare_rig_shared(s);
 }
 
-int declare_rig_eye_distance(Settings& s) {
-  return s.declare_double(kRigEyeDistance, 63.0, 40, 80, "mm",
-                          "Between the eyes' centers of rotation: where the eyes usually are (no subject's sit exactly "
-                          "there), for the targets' directions from each eye and a camera that sees both.",
-                          false);
-}
-
 void declare_rig_shared(Settings& s) {
-  (void)declare_rig_eye_distance(s);
   {
     // A list of points: a row of boxes per light in an interface (UI-SPEC 13.3).
     ParamDesc lights;
@@ -147,8 +139,7 @@ void declare_rig_shared(Settings& s) {
 }
 
 Json rig_shared_values(const RigShared& shared) {
-  return Json{{kRigEyeDistance, shared.eye_distance},
-              {kRigLights, lights_text(shared.lights)},
+  return Json{{kRigLights, lights_text(shared.lights)},
               {kRigLightsFixedTo, shared.lights_head_fixed ? "head" : "world"}};
 }
 
@@ -158,7 +149,6 @@ void set_rig_shared(Settings& s, const RigShared& shared, ChangeOrigin origin) {
 
 RigShared rig_shared(const SettingsSnapshot& s) {
   RigShared r;
-  r.eye_distance = number(s, kRigEyeDistance, r.eye_distance);
   if (const int i = s.index_of(kRigLights); i >= 0) {
     if (const auto* t = std::get_if<std::string>(&s.value(i))) (void)parse_lights(*t, r.lights);
   }
@@ -221,7 +211,6 @@ CameraRig camera_rig(const SettingsSnapshot& s, int camera) {
   return r;
 }
 
-double rig_eye_distance(const SettingsSnapshot& s) { return number(s, kRigEyeDistance, 63.0); }
 
 std::string lights_text(const std::vector<RigLight>& lights) {
   std::ostringstream out;
@@ -296,13 +285,12 @@ bool from_json(const Json& j, CameraRig& r) {
 Json to_json(const RigShared& r) {
   Json lights = Json::array();
   for (const auto& l : r.lights) lights.push_back({l.x, l.y, l.z});
-  return {{"eye_distance", r.eye_distance}, {"lights", lights}, {"lights_fixed_to", r.lights_head_fixed ? "head" : "world"}};
+  return {{"lights", lights}, {"lights_fixed_to", r.lights_head_fixed ? "head" : "world"}};
 }
 
 bool from_json(const Json& j, RigShared& r) {
   if (!j.is_object()) return false;
   RigShared out = r;
-  out.eye_distance = j.value("eye_distance", out.eye_distance);
   if (j.contains("lights_fixed_to")) out.lights_head_fixed = j.value("lights_fixed_to", "head") != "world";
   if (const auto it = j.find("lights"); it != j.end() && it->is_array()) {
     out.lights.clear();

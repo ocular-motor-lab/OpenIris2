@@ -4,7 +4,7 @@
   "kind": "model",
   "status": "draft",
   "user": "The eye's geometry, per eye, as its camera sees it: where the eye is in the image, how far the pupil is from the eye's center of rotation, where the camera is, and how far the line of sight is from the pupil's axis. Starts from typical values and is fitted to the subject by a calibration with several targets, or placed by hand on a frame of each eye.",
-  "developer": "Per eye (PLUGINS-SPEC 8.5, openiris/eye_model.hpp): the pupil turns on a sphere around the center of rotation (radius pupil_distance_mm; population 10.4 mm, the entrance pupil); the cornea is a second sphere, its center cornea_offset_mm in front of the center of rotation (5.7 mm), radius cornea_radius_mm (7.8 mm), so the pupil-to-glint vector turns on a sphere of radius pupil_distance_mm - cornea_offset_mm. The camera sees the eye orthographically from a direction (camera: azimuth, elevation, roll in deg; direct_view false = through a mirror) at mm_per_px. iris_mm is the iris's true width the model was made with (the subject's, subject.iris_mm, PLUGINS-SPEC 8.13): the pixel size came from it when a step gave the iris's width in the image, Calibrate by hand drew the globe from it, and torsion's limbus is half of it; an eye without it isn't an eye model. While the model is in effect the setting is locked to it. center_px is where the pupil (or the pupil-to-glint vector, input \"pupil-glint\") is when the pupil's axis points at the camera. kappa_deg (h, v) is the line of sight minus the pupil's axis, in Fick angles (population 5 deg nasal). fitted lists what a calibration set: \"center\" from one target; also \"pupil_distance\" and \"kappa\" from a grid, and \"place\" when it found where the eye is in the rig. The camera's direction isn't fitted (PLUGINS-SPEC 8.12): it's the rig's camera seen from where the eye is. place_mm: where the eye's center of rotation is in the rig, [x, y, z] mm in the head's axes from the point midway between where the rig says the eyes usually are, found from where the eye shows in its image when the rig says where the camera points (its sensor's size); absent otherwise. head (beside the eyes): from the two eyes' places, how far the head is to the left and up of where the rig says (left_mm, up_mm), its roll (roll_deg, right ear down +) and the eyes' distance (eye_distance_mm). placed lists what a person set by hand (PLUGINS-SPEC 8.8.1, gaze.eye_model's Calibrate by hand): \"center\", \"scale\", \"pupil_distance\", \"kappa\", and \"zero\" when the frame was the subject looking at zero, which set the camera's direction; absent otherwise. Read by gaze.eye_model's apply step, and by torsion methods to undo the iris image's distortion. lids and corners_px: the eye's corners when a person placed them, for the eyelid step (PLUGINS-SPEC 24.10).",
+  "developer": "Per eye (PLUGINS-SPEC 8.5, openiris/eye_model.hpp): the pupil turns on a sphere around the center of rotation (radius pupil_distance_mm; population 10.4 mm, the entrance pupil); the cornea is a second sphere, its center cornea_offset_mm in front of the center of rotation (5.7 mm), radius cornea_radius_mm (7.8 mm), so the pupil-to-glint vector turns on a sphere of radius pupil_distance_mm - cornea_offset_mm. The camera sees the eye orthographically from a direction (camera: azimuth, elevation, roll in deg; direct_view false = through a mirror) at mm_per_px. iris_mm is the iris's true width the model was made with (the subject's, subject.iris_mm, PLUGINS-SPEC 8.13): the pixel size came from it when a step gave the iris's width in the image, Calibrate by hand drew the globe from it, and torsion's limbus is half of it; an eye without it isn't an eye model. While the model is in effect the setting is locked to it. center_px is where the pupil (or the pupil-to-glint vector, input \"pupil-glint\") is when the pupil's axis points at the camera. kappa_deg (h, v) is the line of sight minus the pupil's axis, in Fick angles (population 5 deg nasal). fitted lists what a calibration set: \"center\" from one target; also \"pupil_distance\" and \"kappa\" from a grid, and \"place\" when it found where the eye is in the rig. The camera's direction isn't fitted (PLUGINS-SPEC 8.12): it's the rig's camera seen from where the eye is. Where each eye is in the head, and where the head was, are the head model's (oi/model/head), fitted beside it. placed lists what a person set by hand (PLUGINS-SPEC 8.8.1, gaze.eye_model's Calibrate by hand): \"center\", \"scale\", \"pupil_distance\", \"kappa\", and \"zero\" when the frame was the subject looking at zero, which set the camera's direction; absent otherwise. Read by gaze.eye_model's apply step, and by torsion methods to undo the iris image's distortion. lids and corners_px: the eye's corners when a person placed them, for the eyelid step (PLUGINS-SPEC 24.10).",
   "fields": [
     {
       "id": "input",
@@ -78,19 +78,6 @@
       "name": "The eye's corners as placed",
       "type": "object",
       "help": "Where the corners were placed on the frame (inner, outer: x, y px), to start the next placement from."
-    },
-    {
-      "id": "place_mm",
-      "name": "Where the eye is in the rig",
-      "type": "object",
-      "units": "mm",
-      "help": "The eye's center of rotation, [x, y, z] in the head's axes (x forward, y left, z up) from the point midway between where the rig says the eyes usually are (PLUGINS-SPEC 8.12)."
-    },
-    {
-      "id": "head",
-      "name": "The head in the rig",
-      "type": "object",
-      "help": "From both eyes' places (PLUGINS-SPEC 8.12): left_mm and up_mm of where the rig says, roll_deg (right ear down +), eye_distance_mm."
     },
     {
       "id": "center_k",

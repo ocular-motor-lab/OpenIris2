@@ -1292,9 +1292,8 @@ ANALYSIS STEPS
   sees (`eyes.<eye>.*`), and the source's settings for that camera (`source.<name>.camera<N>.*`,
   the naming every camera source uses, [5.2](#52-cameras-view)). Last in the block, **Place and
   lens:** the camera's rig numbers (`rig.camera<N>.*`: what it's fixed to, the mirror, its place,
-  the lens), as in its card in Rig (the PI). Then **Eyes and lights** (the distance between the
-  eyes, `rig.eye_distance`; the lights and what they're fixed to, `rig.lights`,
-  `rig.lights_fixed_to`) and the **Screen** the calibration targets are shown on
+  the lens), as in its card in Rig (the PI). Then **Lights** (the lights and what they're fixed
+  to, `rig.lights`, `rig.lights_fixed_to`; where the eyes are is the head model's, PLUGINS-SPEC 8.14) and the **Screen** the calibration targets are shown on
   (`calibration.display.*`).
 - **Calibration:** each calibration step in use, with its short line
   ([13.4](#134-adding-to-the-data-pipeline)).

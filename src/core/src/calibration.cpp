@@ -7,6 +7,7 @@
 #include <stdexcept>
 
 #include "openiris/clock.hpp"
+#include "openiris/eye_model.hpp"
 #include "openiris/head_angles.hpp"
 #include "openiris/plugin_loader.hpp"
 #include "openiris/rig.hpp"
@@ -204,8 +205,8 @@ void screen_to_fick(double x, double y, double distance, double& h_deg, double& 
   v_deg = std::atan2(y, std::hypot(distance, x)) * kDeg;
 }
 
-EyePlaces usual_eye_places(double eye_distance_mm) {
-  const double half = eye_distance_mm / 2;
+EyePlaces usual_eye_places() {
+  const double half = EyePopulation::eye_distance_mm / 2;
   return {Vec3{.x = 0, .y = half, .z = 0}, Vec3{.x = 0, .y = -half, .z = 0}};  // the left eye to the subject's left, +y
 }
 
@@ -220,10 +221,10 @@ bool model_eye_place(const nlohmann::json& values, int eye, Vec3& place) {
   return true;
 }
 
-EyePlaces eye_places(const SettingsSnapshot& settings, const ModelStore& models) {
-  EyePlaces places = usual_eye_places(rig_eye_distance(settings));
-  if (const auto eye = models.get("oi/model/eye")) {
-    for (int e = 0; e < kEyeCount; ++e) (void)model_eye_place(eye->values, e, places[static_cast<std::size_t>(e)]);
+EyePlaces eye_places(const Model* head_model) {
+  EyePlaces places = usual_eye_places();
+  if (head_model != nullptr) {
+    for (int e = 0; e < kEyeCount; ++e) (void)model_eye_place(head_model->values, e, places[static_cast<std::size_t>(e)]);
   }
   return places;
 }
@@ -294,8 +295,8 @@ bool eye_to_screen(double h_deg, double v_deg, const Vec3& place, double distanc
   return true;
 }
 
-void place_eye_targets(std::vector<TaggedSample>& samples, const SettingsSnapshot& settings, const ModelStore& models) {
-  const EyePlaces places = eye_places(settings, models);
+void place_eye_targets(std::vector<TaggedSample>& samples, const SettingsSnapshot& settings, const Model* head_model) {
+  const EyePlaces places = eye_places(head_model);
   const double distance = target_distance(settings);
   for (auto& t : samples) {
     for (std::size_t e = 0; e < places.size(); ++e) t.eyes[e] = eye_target(t.at, places[e], distance);

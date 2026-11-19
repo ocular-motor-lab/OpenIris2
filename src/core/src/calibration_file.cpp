@@ -511,7 +511,8 @@ Refit refit_calibration(const Json& file, const Json& overrides) {
   for (const auto& m : file.value("models_before", Json::array())) models.set(Model::from_json(m));
   const std::string procedure = file.value("procedure", "");
   const auto snapshot = settings.snapshot();
-  place_eye_targets(out.samples, *snapshot, models);  // from the file's settings, with any changed (PLUGINS-SPEC 8.12)
+  // From the file's settings, with any changed, and its head model (PLUGINS-SPEC 8.12, 8.14).
+  place_eye_targets(out.samples, *snapshot, models.get(out::ModelHead::kId).get());
   out.result = plugin->fit(procedure, out.samples, Models(&models), *snapshot);
 
   CalibrationRunInfo& run = out.run;

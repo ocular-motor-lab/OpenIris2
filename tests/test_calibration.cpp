@@ -339,7 +339,7 @@ TEST_CASE("the head from a tracker: its reference set by a gaze calibration's on
   auto r = reference.fit("one_point", samples, Models(&bench.models), *bench.settings.snapshot());
   REQUIRE(r.ok);
   REQUIRE(r.models.size() == 1);
-  CHECK(r.models[0].id == "oi/model/head");
+  CHECK(r.models[0].id == "oi/model/head_reference");
   CHECK_THAT(r.models[0].values["yaw_deg"].get<double>(), Catch::Matchers::WithinAbs(-40, 1e-9));  // right-hand: + left
   for (auto& m : r.models) bench.models.set(m);
   // Then turned 50° right, 10 mm along the tracker's x: in the world, 10° right of the heading at
@@ -413,10 +413,10 @@ TEST_CASE("the head fixed: where the rig puts it, as the eye model's calibration
   CHECK_THAT(p->position.y, Catch::Matchers::WithinAbs(0, 1e-12));
   CHECK_THAT(o->euler.x, Catch::Matchers::WithinAbs(0, 1e-12));
   // Where the calibration found it: 2 mm left, 1 mm down, rolled 3° (right ear down).
-  Model eye;
-  eye.id = "oi/model/eye";
-  eye.values = {{"head", {{"left_mm", 2.0}, {"up_mm", -1.0}, {"roll_deg", 3.0}, {"eye_distance_mm", 62.0}}}};
-  bench.models.set(eye);
+  Model head;
+  head.id = out::ModelHead::kId;
+  head.values = {{"head", {{"left_mm", 2.0}, {"up_mm", -1.0}, {"roll_deg", 3.0}, {"eye_distance_mm", 62.0}}}};
+  bench.models.set(head);
   s = SampleBlock::make(layout);
   FrameSetContext again{.set = bench.set, .settings = *snap, .sample = *s, .models = Models(&bench.models)};
   bench.fixed->process(again);
