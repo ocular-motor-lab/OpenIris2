@@ -115,7 +115,7 @@ TEST_CASE("calibration files: written by every run, loaded, fitted again, and up
   CHECK(saved["settings"]["calibration.gaze.pupil.collect"] == 0.25);
   CHECK(saved["settings"].contains("calibration.display.distance"));
   // The rig it used, and which camera each view is (PLUGINS-SPEC 8.9).
-  CHECK(saved["settings"].contains("rig.camera0.distance"));
+  CHECK(saved["settings"].contains("rig.camera0.x"));
   CHECK(saved["settings"].contains("rig.camera1.focal_length"));
   CHECK(saved["settings"].contains("rig.lights_fixed_to"));
   CHECK_FALSE(saved["settings"].contains("rig.eye_distance"));  // the head model's, not the rig's (8.14)
@@ -286,7 +286,7 @@ TEST_CASE("calibration files: every model in effect saved, the steps it was made
   CHECK(content["models"].size() == 2);
   CHECK(content["pipeline"]["eye"].size() == 3);
   CHECK(content["calibration"].size() == 2);
-  CHECK(content["settings"].contains("rig.camera0.distance"));
+  CHECK(content["settings"].contains("rig.camera0.x"));
   CHECK_FALSE(content.contains("frames"));
   CHECK(t.commands().invoke("calibration.check", {{"file", file.string()}})["differences"].empty());
   // Or where it's named, as a .json.

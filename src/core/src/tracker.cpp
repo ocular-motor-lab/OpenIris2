@@ -2416,7 +2416,7 @@ void Tracker::sync_rig(const FrameSource& source, bool reset) {
       save_camera_rig(key, &rig);
     } else {
       const auto given = source.camera_rig(c);
-      rig = given.value_or(CameraRig{});
+      rig = given.value_or(default_camera_rig(source.eye_seen_by(c)));
       set_camera_rig(settings_, c, rig, ChangeOrigin::Code);
       from_source = true;
       origin = given ? RigOrigin::Source : RigOrigin::Defaults;
@@ -5572,7 +5572,9 @@ Json Tracker::source_rig_values() const {
   if (!source_) return out;
   out.update(rig_shared_values(source_->rig_shared().value_or(RigShared{})));
   const int n = static_cast<int>(source_->cameras().size());
-  for (int c = 0; c < n; ++c) out.update(camera_rig_values(c, source_->camera_rig(c).value_or(CameraRig{})));
+  for (int c = 0; c < n; ++c) {
+    out.update(camera_rig_values(c, source_->camera_rig(c).value_or(default_camera_rig(source_->eye_seen_by(c)))));
+  }
   return out;
 }
 

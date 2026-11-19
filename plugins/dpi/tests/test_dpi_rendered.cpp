@@ -78,19 +78,9 @@ struct RigView {
 };
 
 RigView rig_view(const RenderedEyeParams& p, int camera, Eye eye) {
-  const RenderedRig g = rendered_rig(p, camera);
-  CameraRig r;
-  r.mirror = g.mirror;
-  r.distance = g.distance;
-  r.azimuth = g.azimuth;
-  r.elevation = g.elevation;
-  r.roll = g.roll;
-  r.focal_length = g.focal_length;
-  r.pixel_size = g.pixel_size;
-  r.sensor_width = p.width;
-  r.sensor_height = p.height;
+  const RenderedRig g = rendered_rig(p, camera);  // its lights
   RigView v;
-  v.view = eye_view(r, index(eye), false);
+  v.view = eye_view(rendered_camera_rig(p, camera), index(eye));
   constexpr double kRad = 3.14159265358979323846 / 180.0;
   for (int k = 0; k < g.leds; ++k) {
     const auto& l = g.led[static_cast<std::size_t>(k)];

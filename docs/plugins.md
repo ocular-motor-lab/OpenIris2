@@ -614,9 +614,9 @@ copy. Per camera, `rig.camera<N>.`:
 |---|---|---|---|
 | `fixed_to` | head | head, world | What the camera is fixed to: the head (goggles, a headset) or the world (a desk tracker, a webcam). |
 | `mirror` | on |  | It sees the eye through a mirror (a hot mirror): the image is mirrored. |
-| `distance` | 50 mm | 5–3000 | From the eye's center of rotation to the camera, along the light's path (through a mirror, to the camera's image in it); for a camera that sees both eyes, from the point between them. |
-| `azimuth`, `elevation` | 0 deg | -90–90 | Where the camera is, seen from the eye: positive to the subject's right, and above. |
-| `roll` | 0 deg | -180–180 | The image turned clockwise, as displayed. |
+| `x`, `y`, `z` | 50, 0, 0 mm | -3000–3000 | Where the camera is: forward of, to the subject's left of, and above the point between the eyes, the head at rest (through a mirror, the camera's image in it). Without the source's geometry or a kept rig, 50 mm in front of the eye it sees. |
+| `yaw`, `pitch` | 180, 0 deg | -180–180, -90–90 | Where the camera's axis points: positive to the subject's right, and up; 180 faces the subject. |
+| `roll` | 0 deg | -180–180 | Turned about its axis: positive clockwise as the camera sees (its image turns the other way). |
 | `focal_length` | 8 mm | 0.5–500 | The lens's focal length. |
 | `pixel_size` | 3.45 µm | 0.5–50 | The sensor's pixel pitch (with binning, the binned pixel's). |
 | `principal_x`, `principal_y` | 0 px |  | Where the lens's axis meets the sensor, from its center. |

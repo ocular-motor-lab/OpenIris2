@@ -135,16 +135,14 @@ TEST_CASE("parallax: the pupil regression on synthetic eyes, each eye's gaze and
 
 TEST_CASE("the rig's camera: where an eye shows in its image, and back to where the eye is") {
   // A goggles' camera: 10° below, 70 mm, through a mirror, an 8 mm lens on 6 µm pixels.
-  CameraRig rig;
-  rig.elevation = -10;
-  rig.distance = 70;
+  const Vec3 usual{.x = 0, .y = 31.5, .z = 0};
+  CameraRig rig = camera_facing(CameraRig{}, usual, 70, 0, -10);
   rig.focal_length = 8;
   rig.pixel_size = 6;
-  const Vec3 usual{.x = 0, .y = 31.5, .z = 0};
-  CHECK_FALSE(rig_camera_pose(rig, usual).known);  // no sensor size: where it points isn't known
+  CHECK_FALSE(rig_camera_pose(rig).known);  // no sensor size: where it points isn't known
   rig.sensor_width = 640;
   rig.sensor_height = 480;
-  const RigCameraPose pose = rig_camera_pose(rig, usual);
+  const RigCameraPose pose = rig_camera_pose(rig);
   REQUIRE(pose.known);
   // It points at the pupil of an eye there looking straight ahead: that shows at the lens's center.
   auto image_of = [&](const Vec3& q, double& x, double& y) {

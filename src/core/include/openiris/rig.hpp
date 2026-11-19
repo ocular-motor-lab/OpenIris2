@@ -18,6 +18,8 @@
 
 #include <nlohmann/json_fwd.hpp>
 
+#include "openiris/output_types.hpp"  // Vec3
+
 namespace oi {
 
 class Settings;
@@ -40,17 +42,21 @@ struct RigShared {
   friend bool operator==(const RigShared&, const RigShared&) = default;
 };
 
-/// One camera of the rig. The defaults: a camera facing the eye at 50 mm through a mirror, an 8 mm
-/// lens on 3.45 µm pixels (as the old OpenIris took an unknown camera).
+/// One camera of the rig (PLUGINS-SPEC 8.14): its pose in the rig's frame and its lens. The
+/// defaults: a camera 50 mm in front of the point between the eyes facing it, through a mirror, an
+/// 8 mm lens on 3.45 µm pixels (as the old OpenIris took an unknown camera); camera_facing() puts it
+/// in front of an eye.
 struct CameraRig {
   bool head_fixed = true;  ///< Fixed to the head (goggles, a headset); false: to the world (a desk tracker, a webcam).
   bool mirror = true;      ///< Sees the eye through a mirror (a hot mirror), so the image is mirrored.
-  /// mm from the eye's center of rotation to the camera, along the light's path (through a mirror:
-  /// to the camera's image in it); for a camera that sees both eyes, from the point between them.
-  double distance = 50.0;
-  double azimuth = 0.0;     ///< deg: where the camera is, seen from the eye (through a mirror, its image); + to the subject's right.
-  double elevation = 0.0;   ///< deg: + above (a camera below the eye, looking up, is negative).
-  double roll = 0.0;        ///< deg: the image turned clockwise as displayed.
+  /// Where it is (mm) in the rig's frame, the head's at rest (SPEC 9.2: x forward, y to the subject's
+  /// left, z up), from the point between the eyes; through a mirror, the camera's image in it.
+  double x = 50.0, y = 0.0, z = 0.0;
+  /// Its orientation (deg): Fick angles with the subject's signs (SPEC 9.3), as the camera's own:
+  /// where its axis points, yaw + to the subject's right and pitch + up (180, 0: facing the
+  /// subject), then roll about its axis, + clockwise as the camera sees (its image turns the other
+  /// way). Through a mirror, its image in the mirror's: the image is then mirrored too.
+  double yaw = 180.0, pitch = 0.0, roll = 0.0;
   double focal_length = 8.0;  ///< mm.
   double pixel_size = 3.45;   ///< µm: the sensor's pixel pitch (binned: the binned pixel's).
   double principal_x = 0.0;   ///< px: the principal point, from the sensor's center.
@@ -61,15 +67,31 @@ struct CameraRig {
   int sensor_height = 0;
   double k1 = 0.0, k2 = 0.0, p1 = 0.0, p2 = 0.0, k3 = 0.0;  ///< The lens's distortion, as OpenCV's.
 
-  /// The size of a pixel at the pupil (mm), the pupil 10.4 mm in front of the eye's center of
-  /// rotation: what a pinhole of this focal length gives at the distance.
-  [[nodiscard]] double mm_per_px() const;
-  /// The focal length that gives `mm_per_px` at the pupil, the rest as it is (a source that knows
-  /// its images' scale, not its lens).
-  [[nodiscard]] double focal_length_for(double mm_per_px) const;
+  /// The size of a pixel at the pupil (mm) of an eye whose center of rotation is `distance` mm from
+  /// the camera, the pupil 10.4 mm in front of it: what a pinhole of this focal length gives there.
+  [[nodiscard]] double mm_per_px(double distance) const;
+  /// The focal length that gives `mm_per_px` at the pupil of an eye `distance` mm away, the rest as
+  /// it is (a source that knows its images' scale, not its lens).
+  [[nodiscard]] double focal_length_for(double mm_per_px, double distance) const;
 
   friend bool operator==(const CameraRig&, const CameraRig&) = default;
 };
+
+/// The camera body's axes in the rig's frame, from its yaw, pitch and roll: its axis (forward), its
+/// image's right before any mirror, and its image's down. Unit vectors.
+void camera_body_axes(const CameraRig& rig, Vec3& forward, Vec3& right, Vec3& down);
+/// The yaw, pitch and roll that give these axes (forward, and the image's right before any mirror).
+void set_camera_orientation(CameraRig& rig, const Vec3& forward, const Vec3& right);
+/// `rig` placed `distance` mm from an eye's center of rotation at `eye` (the rig's frame), in the
+/// direction (`azimuth`, `elevation`) seen from it (Fick, deg, + to the subject's right and up),
+/// its axis on that eye's pupil looking straight ahead, 10.4 mm in front of its center, its roll
+/// kept: a camera facing an eye. A camera that sees both eyes faces the point between them (`eye`
+/// 0, 0, 0).
+[[nodiscard]] CameraRig camera_facing(CameraRig rig, const Vec3& eye, double distance, double azimuth = 0.0,
+                                      double elevation = 0.0);
+/// The rig's defaults for a camera that sees eye `eye` (0 left, 1 right; −1: both, or neither): facing
+/// where a typical head's eye is (or the point between them), 50 mm away.
+[[nodiscard]] CameraRig default_camera_rig(int eye);
 
 /// "rig.camera0.": the settings of camera `camera`.
 [[nodiscard]] std::string camera_rig_prefix(int camera);

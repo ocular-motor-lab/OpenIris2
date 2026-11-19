@@ -605,8 +605,8 @@ camera). Nothing about the head is fitted.
 the center of rotation (10.4 mm, the entrance pupil), the cornea is a second sphere (center 5.7 mm
 along the axis, radius 7.8 mm), and kappa, between the pupil's axis and the line of sight, is an
 offset of the Fick angles (5° nasal). The camera sees it close to orthographically from its
-direction (azimuth, elevation, image roll, mirror): the rig's ([8.9](#89-the-camera-calibration)),
-seen from where the eye is (8.12). With `use_glints` it reads the pupil-to-glint vector, which
+direction (azimuth, elevation, image roll, mirror): the rig's camera ([8.9](#89-the-camera-calibration))
+seen from where the eye is (8.12), its direction worked out from its pose, its roll as typed. With `use_glints` it reads the pupil-to-glint vector, which
 follows the camera moving on the head. Every frame it gives the eye's orientation in the head frame
 (`oi/gaze/eye_orientation`, `oi/gaze/direction`, `oi/gaze/angles`; measured torsion is its third
 angle) and, with the cameras on a measured head, gaze in the world (`oi/gaze/world`); with
@@ -1054,20 +1054,24 @@ starting from where the rig says an eye usually is. The iris's true width is the
 (`subject.iris_mm`, [8.13](#813-the-iriss-true-width-set-by-hand)).
 
 **The settings** (`rig.hpp`), declared with the source's cameras: for each camera, `rig.camera<N>.*`,
-`fixed_to` (`head` or `world`), `mirror`, its place seen from the eye (`distance` from the eye's
-center of rotation along the light's path, through a mirror to the camera's image in it; `azimuth`,
-`elevation`; `roll`, the image's turn), its lens (`focal_length`, `pixel_size`, `principal_x`,
+`fixed_to` (`head` or `world`), `mirror`, its pose in the rig's frame (`x`, `y`, `z`: mm forward, to
+the subject's left and up from the point between the eyes, the head at rest; through a mirror, the
+camera's image in it; `yaw`, `pitch`: where its axis points, Fick angles with the subject's signs,
+SPEC 9.3, yaw 180 facing the subject; `roll`, the image's turn,
+[8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft)), its lens (`focal_length`, `pixel_size`, `principal_x`,
 `principal_y`, `k1`, `k2`, `k3`, `p1`, `p2`, as OpenCV's) and the sensor's whole size
 (`sensor_width`, `sensor_height`, [8.12](#812-the-eyes-places-parallax-and-the-head)); shared, the
 lights (8.9.1). Where the eyes are is the head model's
 ([8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft)): a typical head's,
 63 mm apart, until a calibration finds this subject's.
 
-A camera that sees one eye is placed from that eye; one that sees both, from the point between them,
-each eye seeing it from its own side and distance. It points at the pupil of an eye where the rig
-says one usually is, looking straight ahead. Defaults: facing the eye at 50 mm through a mirror, an
-8 mm lens on 3.45 µm pixels. **The pixel size at the eye** is a pinhole's at the pupil,
-`pixel_size × (distance − 10.4 mm) / focal_length` (the rendered eyes' exactly). The globes placed
+Each eye sees a camera from its own side and distance, worked out from the camera's pose and where
+the eye is (a typical head's, else the head model's): nothing typed is from an eye. A source that
+knows its geometry places its cameras facing the eye they see, aimed at its pupil looking straight
+ahead (`camera_facing()`); with nothing kept or given, a camera faces the eye it sees (a typical
+head's) at 50 mm through a mirror, an 8 mm lens on 3.45 µm pixels (`default_camera_rig()`). **The
+pixel size at the eye** is a pinhole's at the pupil, `pixel_size × (distance − 10.4 mm) /
+focal_length`, `distance` from the camera to that eye's center (the rendered eyes' exactly). The globes placed
 in 3D (8.12) use the pinhole (focal length, pixel size, principal point, sensor size); the eye model's
 own gaze is orthographic about the globe. *Not used yet:* the distortion (8.10, decision 11).
 
@@ -1763,8 +1767,8 @@ center and changes size, no torsion from the pupil moving.
 
 ### 8.14 The cameras' models and the head model, in place of the rig (draft)
 
-**Status:** discussed with the PI 2026-11-18 (decisions 1 to 8, below); (a) built 2026-11-18, the
-rest not. Revises 8.9.1 (the lights are the rig's) and 8.12's rig's usual eye.
+**Status:** discussed with the PI 2026-11-18 and 19 (decisions 1 to 8, below); (a) built 2026-11-18,
+(b) 2026-11-19, the rest not. Revises 8.12's rig's usual eye.
 
 **Why.** The rig mixes the setup with the subject. Each camera is placed from the eye it sees, so
 putting the two eyes, and their cameras, in one frame takes `rig.eye_distance`: a person's, 63 mm,
@@ -1778,7 +1782,7 @@ the actual eyes will depend on the head model that includes the distance between
 
 | What | It places | From | Whose | Kept in |
 |---|---|---|---|---|
-| **The cameras' model** | each camera: its lens (focal length, pixel size, principal point, sensor size, distortion), its pose, whether it sees through a mirror, what it's fixed to, and its lights | the point between the eyes with the head at rest: the rig's frame | the setup: typed in (`rig.camera<N>.*`), or the source's own (a rendered rig) | a model with a part per camera (as `oi/model/eye` has one per eye), given by the cameras' source |
+| **The cameras' model** | each camera: its lens (focal length, pixel size, principal point, sensor size, distortion), its pose, whether it sees through a mirror, what it's fixed to, and the rig's lights (copied in) | the point between the eyes with the head at rest: the rig's frame | the setup: typed in (`rig.camera<N>.*`), or the source's own (a rendered rig) | a model with a part per camera (as `oi/model/eye` has one per eye), given by the cameras' source |
 | **The head model** | each eye's center of rotation, and where the head was when the calibration found the eyes | the point between the eyes: the head's frame | the subject: a typical head (eyes 63 mm apart, level) until a calibration finds this one | a model fitted by the 3D eye model's calibration |
 | **The head's pose** | the head's frame in the rig's, each frame | — | the setup's head step | `head.fixed` or `head.sensor`, and the slip (8.12) |
 
@@ -1800,13 +1804,24 @@ ruler (8.13).
 
 1. **No rig-wide settings:** each camera's part holds all the rig says about it (*"So we don't
    need the rig at all"*). The screen is the target display's, later.
-2. **Each camera lists its lights:** those whose reflections it sees, placed as the camera is, a
-   light two cameras see listed by both, fixed to what its camera is fixed to (*"maybe it is ok to
-   replicate each light in each camera, that may be cleaner"*). Revises 8.9.1 (2026-11-11: the
-   lights are the rig's, not each camera's) and `rig.lights_fixed_to`.
-3. **Cameras placed from the point between the eyes, the shift included:** *"it's ok to include
-   the shift in the camera coordinates"*: a goggle's camera has its 31.5 mm or so to the side in
-   its place. A camera that sees both eyes is placed so already.
+2. **The lights stay typed once, copied into each camera's part:** `rig.lights` and
+   `rig.lights_fixed_to` as now (8.9.1: the lights are the rig's), each light already from the
+   point between the eyes; the cameras' source puts them all in each camera's part of the model, so
+   a step reads its camera's lights from there (*"the lights are still defined in the rig the same
+   way they are now, they will just be copied into the sources in the pipeline"*, revising the same
+   day's *"maybe it is ok to replicate each light in each camera"*). Which lights make glints in
+   which camera isn't said: every camera has every light.
+3. **Each camera's full pose, from the point between the eyes, the shift included:** *"it's ok to
+   include the shift in the camera coordinates"*: a goggle's camera has its 31.5 mm or so to the
+   side in its place. 2026-11-19, the PI chose a full pose over a camera placed around an aim point
+   (*"Full pose instead"*), its direction by angles rather than a point it aims at (*"Angles"*):
+   `x`, `y`, `z` (mm, the rig's frame) and its orientation, Fick angles with the subject's signs
+   as the camera's own (SPEC 9.3): `yaw` and `pitch` of its axis (yaw + to the subject's right,
+   pitch + up; 180 faces the subject), then `roll` about it, + clockwise as the camera sees. Roll is
+   part of the orientation like the other two (*"I don't understand why roll is so special. Roll is
+   just part of the 3D orientation of the camera"*); through a mirror the image is then mirrored.
+   `distance`, `azimuth` and `elevation` go, without converting kept rigs (*"ok to reset rigs"*): an
+   eye's distance, direction and image turn from its camera are worked out from the pose.
 4. **No eye distance setting:** *"rig should definitely not have that in there"*. `rig.eye_distance`
    goes: before a calibration the typical head's, after it the head model's. The rendered eyes'
    subject keeps its own (a setting of that source: the simulated truth).
@@ -1824,9 +1839,9 @@ ruler (8.13).
    that is for display only"*). Said so beside it; never kept, never read by a step.
 
 **Built in this order:** (a) the head model (decisions 4 and 5); (b) the cameras placed from the
-point between the eyes, each with its lights (decisions 2 and 3), the settings changed without
-aliases and the sources giving theirs so; (c) the cameras' model (decisions 1 and 6): about 60
-reads of the rig's settings move to the model, each decoded once when it changes; (d) Settings · Rig
+point between the eyes (decision 3), the settings changed without aliases and the sources giving
+theirs so; (c) the cameras' model, the lights copied into each camera's part (decisions 1, 2 and 6):
+about 60 reads of the rig's settings move to the model, each decoded once when it changes; (d) Settings · Rig
 (decisions 7 and 8).
 
 **Later:** the screen as the target display's model; the eye's regions (the PI: *"Eye regions is a
@@ -1844,6 +1859,26 @@ targets (`place_eye_targets`), the app's gaze dots. `head.reference`'s model, th
 `oi/model/head_reference`. `rig.eye_distance` is gone (the Rig tab's card is *Lights*); the rendered
 eyes keep their own `ipd`, which their rig's cameras are placed from until (b): changed from 63 mm,
 it disagrees with the typical head the core places those cameras' eyes at.
+
+**As built (2026-11-19): (b), each camera's pose.** `CameraRig` holds `x`, `y`, `z`, `yaw`, `pitch`
+and `roll` (`rig.camera<N>.*`, kept so in `rigs.json`: `position`, `yaw`, `pitch`, `roll`).
+`camera_body_axes()` turns the angles into the camera body's axes (its axis, its image's right and
+down before any mirror) and `set_camera_orientation()` back; `rig_camera_pose()` adds the mirror.
+`eye_view()` works out everything an eye sees of its camera from the pose and where a typical head's
+eye is (`camera_from_globe()`: its direction, distance and image turn, and the pixel size there,
+`CameraRig::mm_per_px(distance)`), so a camera reads the same with or without the sensor's size.
+`camera_facing()` places a camera at a distance and direction from an eye, aimed at its pupil;
+`camera_seen_as()` places it so an eye sees it as a given `EyeCamera`. The sources: the rendered eyes
+give their cameras' own axes (`rendered_camera_rig()`, from their own `ipd`, so they agree with
+their subject whatever it is; the tests read it too), the synthetic eyes, the sample videos and the
+simulated headset 50 mm in front of the eye each camera sees (`FrameSource::eye_seen_by()`), a webcam
+600 mm in front of the point between the eyes; with nothing kept or given, `default_camera_rig()`,
+50 mm in front of the eye it sees. Settings · Rig draws the rig's frame at the point between the
+eyes (+x forward, +y left, +z up, as arrows), each camera at its pose with a line where it points
+and a tick for its image's up, and says what the angles' signs mean; its preview renders the camera
+where its pose puts it, aimed where it points (*"the rig preview should not assume camera aims at the
+pupil"*: the eye may not be centered; `RenderedCameraParams::posed`). Rigs kept on this computer in
+the old form go back to the source's or the defaults, with no conversion (*"ok to reset rigs"*).
 
 ## 9. Frame sources
 
@@ -2218,6 +2253,8 @@ Decisions taken while a section was drafted are listed in that section too, with
 | 2026-11-18 | **A model is an output and an input, as a measure is** ([3.3](#33-models)): the step that fits it provides it, readers require it or can use it with the same calls, connected to it as any input (from a step that runs later too); one step in a profile fits each model, and a required one nothing fits is refused at load. Steps reach models only through their handles (`Models`), not by ID; models get generated types (`out::ModelEye`). The PI: "why is model special? model should be an output of another step too", "that find by name seems wrong. It should be only inputs and outputs!" |
 | 2026-11-18 | **The cameras' models and the head model, in place of the rig** ([8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft), draft): each camera's lens, pose and lights in a model the cameras' source gives, placed from the point between the eyes (the shift included); the eyes' places in a head model the 3D eye model's calibration fits (a typical head before); no eye distance setting; Settings · Rig draws the head and has an eye-distance slider for display only. Revises [8.9](#89-the-camera-calibration)'s lights. |
 | 2026-11-18 | **Images between steps** ([3.2](#32-images), draft): an image is an input and output like any other; the cameras' source gives the cameras'; no copies; `uses` and `samples` go; the eye's regions stay as they are. The torsion reference from one pattern, not an average, and other ways to get it: later (the PI). |
+| 2026-11-19 | **Each camera's full pose** ([8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft) decision 3): `x`, `y`, `z` from the point between the eyes and its orientation, `yaw`, `pitch` and `roll`, Fick with the subject's signs as the camera's own, roll part of it like the others, in place of its distance and direction from an eye (the PI: "Full pose instead", "Angles", "Roll is just part of the 3D orientation of the camera"). The rig's preview from the pose; the rig's frame drawn in Settings · Rig. Built (b). |
+| 2026-11-19 | **The lights stay the rig's** ([8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft) decision 2, revised): typed once as now, copied into each camera's part of the cameras' model (the PI: "the lights are still defined in the rig the same way they are now, they will just be copied into the sources in the pipeline"). |
 
 ## 15. Open questions
 

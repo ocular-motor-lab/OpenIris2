@@ -1,5 +1,6 @@
 #include "openiris/rig.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <mutex>
@@ -32,16 +33,81 @@ double number(const SettingsSnapshot& s, const std::string& path, double def) {
 
 }  // namespace
 
-double CameraRig::mm_per_px() const {
+double CameraRig::mm_per_px(double distance) const {
   const double depth = distance - pupil_depth_mm();
   if (!(focal_length > 0) || !(pixel_size > 0) || !(depth > 0)) return 0.0;
   return pixel_size / 1000.0 * depth / focal_length;
 }
 
-double CameraRig::focal_length_for(double mm) const {
+double CameraRig::focal_length_for(double mm, double distance) const {
   const double depth = distance - pupil_depth_mm();
   if (!(mm > 0) || !(depth > 0)) return focal_length;
   return pixel_size / 1000.0 * depth / mm;
+}
+
+namespace {
+constexpr double kRigRad = 3.14159265358979323846 / 180.0;
+/// The level right (horizontal, its axis × up) and down of a camera looking along `f`.
+void level_axes(const Vec3& f, Vec3& right0, Vec3& down0) {
+  double rx = f.y, ry = -f.x;  // f × up
+  const double rn = std::sqrt(rx * rx + ry * ry);
+  if (rn < 1e-9) {  // straight up or down: the subject's left as its right
+    rx = 0.0;
+    ry = 1.0;
+  } else {
+    rx /= rn;
+    ry /= rn;
+  }
+  right0 = {.x = rx, .y = ry, .z = 0.0};
+  down0 = {.x = f.y * 0.0 - f.z * ry, .y = f.z * rx - f.x * 0.0, .z = f.x * ry - f.y * rx};  // f × right0
+}
+}  // namespace
+
+void camera_body_axes(const CameraRig& rig, Vec3& forward, Vec3& right, Vec3& down) {
+  const double cy = std::cos(rig.yaw * kRigRad), sy = std::sin(rig.yaw * kRigRad);
+  const double cp = std::cos(rig.pitch * kRigRad), sp = std::sin(rig.pitch * kRigRad);
+  forward = {.x = cp * cy, .y = -cp * sy, .z = sp};  // the subject's right is −y
+  Vec3 r0, d0;
+  level_axes(forward, r0, d0);
+  // Roll, clockwise as the camera sees: its right turns toward its down.
+  const double cr = std::cos(rig.roll * kRigRad), sr = std::sin(rig.roll * kRigRad);
+  right = {.x = cr * r0.x + sr * d0.x, .y = cr * r0.y + sr * d0.y, .z = cr * r0.z + sr * d0.z};
+  down = {.x = -sr * r0.x + cr * d0.x, .y = -sr * r0.y + cr * d0.y, .z = -sr * r0.z + cr * d0.z};
+}
+
+void set_camera_orientation(CameraRig& rig, const Vec3& forward, const Vec3& right) {
+  const double n = std::sqrt(forward.x * forward.x + forward.y * forward.y + forward.z * forward.z);
+  if (!(n > 0)) return;
+  const Vec3 f{.x = forward.x / n, .y = forward.y / n, .z = forward.z / n};
+  rig.pitch = std::asin(std::clamp(f.z, -1.0, 1.0)) / kRigRad;
+  rig.yaw = std::atan2(-f.y, f.x) / kRigRad;
+  Vec3 r0, d0;
+  level_axes(f, r0, d0);
+  const double along = right.x * r0.x + right.y * r0.y + right.z * r0.z;
+  const double down = right.x * d0.x + right.y * d0.y + right.z * d0.z;
+  rig.roll = std::atan2(down, along) / kRigRad;
+}
+
+CameraRig camera_facing(CameraRig rig, const Vec3& eye, double distance, double azimuth, double elevation) {
+  constexpr double kRad = 3.14159265358979323846 / 180.0;
+  // Seen from the eye, toward the camera: Fick, the subject's right is −y.
+  const double ca = std::cos(azimuth * kRad), sa = std::sin(azimuth * kRad);
+  const double ce = std::cos(elevation * kRad), se = std::sin(elevation * kRad);
+  rig.x = eye.x + distance * ce * ca;
+  rig.y = eye.y - distance * ce * sa;
+  rig.z = eye.z + distance * se;
+  // Its axis on that eye's pupil, looking straight ahead.
+  const double fx = eye.x + pupil_depth_mm() - rig.x, fy = eye.y - rig.y, fz = eye.z - rig.z;
+  const double n = std::sqrt(fx * fx + fy * fy + fz * fz);
+  if (!(n > 0)) return rig;
+  rig.pitch = std::asin(std::clamp(fz / n, -1.0, 1.0)) / kRad;
+  rig.yaw = std::atan2(-fy, fx) / kRad;
+  return rig;
+}
+
+CameraRig default_camera_rig(int eye) {
+  const double side = eye == 0 ? 0.5 : eye == 1 ? -0.5 : 0.0;  // the left eye to +y
+  return camera_facing(CameraRig{}, Vec3{.x = 0.0, .y = side * EyePopulation::eye_distance_mm, .z = 0.0}, 50.0);
 }
 
 std::string camera_rig_prefix(int camera) { return "rig.camera" + std::to_string(camera) + "."; }
@@ -58,20 +124,22 @@ void declare_camera_rig(Settings& s, int camera) {
                  "The camera sees the eye through a mirror (a hot mirror), so its image is mirrored: the pupil moves "
                  "right in the image when the eye turns to the subject's right.",
                  false);
-  s.declare_double(p + "distance", d.distance, 5, 3000, "mm",
-                   "From the eye's center of rotation to the camera, along the light's path (through a mirror, to "
-                   "the camera's image in it); for a camera that sees both eyes, from the point between them. Where "
-                   "an eye usually is: the eye model fits this subject's.",
+  s.declare_double(p + "x", d.x, -3000, 3000, "mm",
+                   "Where the camera is: forward of the point between the eyes, the head at rest (through a mirror, "
+                   "the camera's image in it). Where an eye is is the head model's: a typical head's (63 mm apart) "
+                   "until a calibration finds this subject's.",
                    false);
-  s.declare_double(p + "azimuth", d.azimuth, -90, 90, "deg",
-                   "Where the camera is, seen from the eye (through a mirror, its image): positive to the subject's "
-                   "right.",
+  s.declare_double(p + "y", d.y, -3000, 3000, "mm", "Where the camera is: to the subject's left of the point between the eyes.",
                    false);
-  s.declare_double(p + "elevation", d.elevation, -90, 90, "deg",
-                   "Where the camera is, seen from the eye: positive above (a camera below the eye, looking up, is "
-                   "negative).",
+  s.declare_double(p + "z", d.z, -3000, 3000, "mm", "Where the camera is: above the point between the eyes.", false);
+  s.declare_double(p + "yaw", d.yaw, -180, 180, "deg",
+                   "Where the camera's axis points: positive to the subject's right; 180 faces the subject.", false);
+  s.declare_double(p + "pitch", d.pitch, -90, 90, "deg",
+                   "Where the camera's axis points: positive up (a camera below the eye, looking up at it, is "
+                   "positive).",
                    false);
-  s.declare_double(p + "roll", d.roll, -180, 180, "deg", "The image turned clockwise, as displayed.", false);
+  s.declare_double(p + "roll", d.roll, -180, 180, "deg",
+                   "Turned about its axis: positive clockwise as the camera sees (its image turns the other way).", false);
   s.declare_double(p + "focal_length", d.focal_length, 0.5, 500, "mm", "The lens's focal length.", false);
   s.declare_double(p + "pixel_size", d.pixel_size, 0.5, 50, "µm",
                    "The sensor's pixel pitch (with binning, the binned pixel's). With the focal length and the "
@@ -98,9 +166,11 @@ void declare_camera_rig(Settings& s, int camera) {
   GroupDesc place;
   place.path = p + "place";
   place.kind = GroupKind::Place;
-  place.label = "Place";
-  place.help = "Where the camera is, seen from the eye (through a mirror, its image), and its image's turn.";
-  place.parts = {{"azimuth", p + "azimuth"}, {"elevation", p + "elevation"}, {"distance", p + "distance"}, {"roll", p + "roll"}};
+  place.label = "Pose";
+  place.help = "Where the camera is from the point between the eyes (through a mirror, its image), where its axis "
+               "points, and its image's turn.";
+  place.parts = {{"x", p + "x"},     {"y", p + "y"},         {"z", p + "z"},
+                 {"yaw", p + "yaw"}, {"pitch", p + "pitch"}, {"roll", p + "roll"}};
   place.camera = camera;
   s.declare_group(std::move(place));
   GroupDesc center;
@@ -166,9 +236,11 @@ Json camera_rig_values(int camera, const CameraRig& rig) {
   const std::string p = camera_rig_prefix(camera);
   return {{p + "fixed_to", rig.head_fixed ? "head" : "world"},
             {p + "mirror", rig.mirror},
-            {p + "distance", rig.distance},
-            {p + "azimuth", rig.azimuth},
-            {p + "elevation", rig.elevation},
+            {p + "x", rig.x},
+            {p + "y", rig.y},
+            {p + "z", rig.z},
+            {p + "yaw", rig.yaw},
+            {p + "pitch", rig.pitch},
             {p + "roll", rig.roll},
             {p + "focal_length", rig.focal_length},
             {p + "pixel_size", rig.pixel_size},
@@ -193,9 +265,11 @@ CameraRig camera_rig(const SettingsSnapshot& s, int camera) {
   if (const int i = s.index_of(p + "mirror"); i >= 0) {
     if (const auto* b = std::get_if<bool>(&s.value(i))) r.mirror = *b;
   }
-  r.distance = number(s, p + "distance", r.distance);
-  r.azimuth = number(s, p + "azimuth", r.azimuth);
-  r.elevation = number(s, p + "elevation", r.elevation);
+  r.x = number(s, p + "x", r.x);
+  r.y = number(s, p + "y", r.y);
+  r.z = number(s, p + "z", r.z);
+  r.yaw = number(s, p + "yaw", r.yaw);
+  r.pitch = number(s, p + "pitch", r.pitch);
   r.roll = number(s, p + "roll", r.roll);
   r.focal_length = number(s, p + "focal_length", r.focal_length);
   r.pixel_size = number(s, p + "pixel_size", r.pixel_size);
@@ -240,16 +314,15 @@ bool parse_lights(const std::string& text, std::vector<RigLight>& lights) {
 Json to_json(const CameraRig& r) {
   return {{"fixed_to", r.head_fixed ? "head" : "world"},
           {"mirror", r.mirror},
-          {"distance", r.distance},
-          {"azimuth", r.azimuth},
-          {"elevation", r.elevation},
+          {"position", {r.x, r.y, r.z}},
+          {"yaw", r.yaw},
+          {"pitch", r.pitch},
           {"roll", r.roll},
           {"focal_length", r.focal_length},
           {"pixel_size", r.pixel_size},
           {"principal_point", {r.principal_x, r.principal_y}},
           {"sensor", {r.sensor_width, r.sensor_height}},
-          {"distortion", {r.k1, r.k2, r.p1, r.p2, r.k3}},
-          {"mm_per_px", r.mm_per_px()}};
+          {"distortion", {r.k1, r.k2, r.p1, r.p2, r.k3}}};
 }
 
 bool from_json(const Json& j, CameraRig& r) {
@@ -257,9 +330,13 @@ bool from_json(const Json& j, CameraRig& r) {
   CameraRig out = r;
   if (j.contains("fixed_to")) out.head_fixed = j.value("fixed_to", "head") != "world";
   out.mirror = j.value("mirror", out.mirror);
-  out.distance = j.value("distance", out.distance);
-  out.azimuth = j.value("azimuth", out.azimuth);
-  out.elevation = j.value("elevation", out.elevation);
+  if (const auto it = j.find("position"); it != j.end() && it->is_array() && it->size() == 3) {
+    out.x = (*it)[0].get<double>();
+    out.y = (*it)[1].get<double>();
+    out.z = (*it)[2].get<double>();
+  }
+  out.yaw = j.value("yaw", out.yaw);
+  out.pitch = j.value("pitch", out.pitch);
   out.roll = j.value("roll", out.roll);
   out.focal_length = j.value("focal_length", out.focal_length);
   out.pixel_size = j.value("pixel_size", out.pixel_size);

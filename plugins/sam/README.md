@@ -44,7 +44,8 @@ each eye for the head. Set each rectangle around the eye, the eye in its middle 
 around it (lids, brow, cheek), and inside the picture: the middle 80% × 56% is left out as the
 eye's opening (`pipeline.head.skin.opening_width`, `opening_height`), and black bands or captions
 in a clip don't move with the head. The rig: a phone films the eyes directly (`rig.camera0.mirror` false) from about
-30–40 cm (`rig.camera0.distance`); the rig belongs to the computer, not the profile, so set it in
+30–40 cm in front of the point between the eyes (`rig.camera0.x`, facing the subject: `rig.camera0.yaw` 180);
+the rig belongs to the computer, not the profile, so set it in
 Settings or in the file passed with `--settings`.
 
 ```bash
@@ -59,7 +60,7 @@ with `regions.json` such as
   "eyes.right.x": 100, "eyes.right.y": 250, "eyes.right.width": 440, "eyes.right.height": 270,
   "eyes.left.x": 790, "eyes.left.y": 250, "eyes.left.width": 460, "eyes.left.height": 270,
   "rig.camera0.mirror": false,
-  "rig.camera0.distance": 350
+  "rig.camera0.x": 350
 }
 ```
 

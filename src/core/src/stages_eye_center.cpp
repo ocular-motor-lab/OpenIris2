@@ -120,7 +120,7 @@ class EyeCenterStage : public Stage {
     if (v.info.camera >= 0) {
       // This view's camera; the eye where the calibration found it, else where a typical head's is
       // (as head.slip and the eye model take it, PLUGINS-SPEC 8.12 part 4, 8.14).
-      EyeView view = eye_view_in(v.sample, v.settings, index(v.eye()), v.info.camera);
+      EyeView view = eye_view_in(v.settings, index(v.eye()), v.info.camera);
       if (head) (void)model_eye_place(head->values, index(v.eye()), view.usual);
       geometry_ = slip_geometry(view, rig_shared(v.settings).lights, fitted);
     } else {

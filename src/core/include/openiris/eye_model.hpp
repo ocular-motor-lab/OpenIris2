@@ -76,6 +76,10 @@ struct EyeCameraAxes {
   Vec3 right, down, toward;
 };
 [[nodiscard]] EyeCameraAxes eye_camera_axes(const EyeCamera& c);
+/// `rig` placed so that an eye at `eye` (the rig's frame) sees it as `seen`: `distance` mm away in that
+/// direction, looking at the eye's center, its image turned as `seen` says (a mirror's included).
+/// What camera_from_globe gives back from its pose.
+[[nodiscard]] CameraRig camera_seen_as(CameraRig rig, const Vec3& eye, double distance, const EyeCamera& seen);
 
 /// The iris's true width, the subject's (PLUGINS-SPEC 8.13): one setting, the core's, per eye
 /// (`subject.iris_mm.left`, `.right`; the base path sets both), set by hand in Calibrate. The ruler
@@ -126,9 +130,9 @@ struct RigCameraPose {
   Vec3 forward, right, down;    ///< Unit axes: along its axis, and its image's right and down.
   double f_px = 0, cx = 0, cy = 0;  ///< Focal length (px) and the lens's center (full-sensor px).
 };
-/// The pose of camera `rig`, placed from `origin`: where the eye it sees usually is, or for a camera
-/// that sees both eyes, the point midway between them.
-[[nodiscard]] RigCameraPose rig_camera_pose(const CameraRig& rig, const Vec3& origin);
+/// The pose of camera `rig` in the rig's frame (PLUGINS-SPEC 8.14): where it is and where its axis
+/// points, as its settings say.
+[[nodiscard]] RigCameraPose rig_camera_pose(const CameraRig& rig);
 /// Where a point (head frame, mm) shows in the camera's image (full-sensor px). False when the pose
 /// isn't known or the point is behind the camera.
 bool rig_project(const RigCameraPose& pose, const Vec3& point, double& x, double& y);
@@ -184,16 +188,15 @@ struct EyeView {
   Vec3 usual;
   RigCameraPose pose;
 };
-/// Eye `eye` (0 left, 1 right) seen by a camera of the rig. A camera that sees both eyes is placed
-/// from the point between them: each eye, half of `eye_distance_mm` to its side, sees it from its
-/// own direction and distance.
-[[nodiscard]] EyeView eye_view(const CameraRig& rig, int eye, bool sees_both);
+/// Eye `eye` (0 left, 1 right) seen by a camera of the rig: where a typical head's eye is, and the
+/// camera seen from there (its direction, distance and pixel size, from its pose), whether it sees
+/// one eye or both.
+[[nodiscard]] EyeView eye_view(const CameraRig& rig, int eye);
 /// Eye `eye` as this sample's views show it: the camera of its first view, with its rig from the
 /// settings (a camera that also shows the other eye sees both). False if the eye has no view.
 bool eye_view_of(const SampleBlock& sample, const SettingsSnapshot& settings, int eye, EyeView& out);
-/// Eye `eye` as camera `camera` sees it, one of its views' (a camera that also shows the other eye
-/// sees both, from the point between them).
-[[nodiscard]] EyeView eye_view_in(const SampleBlock& sample, const SettingsSnapshot& settings, int eye, int camera);
+/// Eye `eye` as camera `camera` sees it, one of its views'.
+[[nodiscard]] EyeView eye_view_in(const SettingsSnapshot& settings, int eye, int camera);
 
 class ModelStore;
 /// The head's pose (PLUGINS-SPEC 8.12 part 4, head → world): where the point between the eyes is and

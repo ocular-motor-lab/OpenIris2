@@ -33,16 +33,9 @@ bool wait_until(const std::function<bool()>& done, double seconds) {
 
 /// Where the rendered camera `camera` is, as the calibrations read the rig.
 EyeView rendered_view(const RenderedEyeParams& p, int camera, Eye eye) {
-  const RenderedRig g = rendered_rig(p, camera);
-  CameraRig r;
-  r.mirror = g.mirror;
-  r.distance = g.distance;
-  r.azimuth = g.azimuth;
-  r.elevation = g.elevation;
-  r.roll = g.roll;
-  r.focal_length = g.focal_length;
-  r.pixel_size = g.pixel_size;
-  return eye_view(r, index(eye), false);
+  CameraRig r = rendered_camera_rig(p, camera);
+  r.sensor_width = r.sensor_height = 0;  // as the rig reads without the sensor's size
+  return eye_view(r, index(eye));
 }
 
 /// The model a hand would place on the frame where the eye looks straight ahead, if it put the
@@ -167,18 +160,7 @@ TEST_CASE("rendered eyes: where the lights put P1, against the truth (glints_of_
     const RenderedRig rig = rendered_rig(p, 0);
     EyeView view = rendered_view(p, 0, Eye::Left);
     {  // with the sensor's size, the rig gives the camera's pose
-      const RenderedRig g = rendered_rig(p, 0);
-      CameraRig r;
-      r.mirror = g.mirror;
-      r.distance = g.distance;
-      r.azimuth = g.azimuth;
-      r.elevation = g.elevation;
-      r.roll = g.roll;
-      r.focal_length = g.focal_length;
-      r.pixel_size = g.pixel_size;
-      r.sensor_width = p.width;
-      r.sensor_height = p.height;
-      view = eye_view(r, 0, false);
+      view = eye_view(rendered_camera_rig(p, 0), 0);
     }
     REQUIRE(view.pose.known);
     Point usual;

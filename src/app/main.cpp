@@ -2401,20 +2401,12 @@ class App {
       const double z2 = p.z * std::cos(pitch) - x1 * std::sin(pitch);
       return ImVec2(static_cast<float>(y1), static_cast<float>(-z2));
     };
-    auto fick = [](double az, double el) {
-      const double r = 3.14159265358979 / 180.0;
-      return P3{std::cos(el * r) * std::cos(az * r), -std::cos(el * r) * std::sin(az * r), std::sin(el * r)};
-    };
     const double half = oi::EyePopulation::eye_distance_mm * 0.5;  // a typical head's (PLUGINS-SPEC 8.14)
     const P3 left_eye{0, half, 0}, right_eye{0, -half, 0}, middle{0, 0, 0};
     auto origin_of = [&](const RigCamera& c) {
       if (c.sees == "left eye") return left_eye;
       if (c.sees == "right eye") return right_eye;
       return middle;  // both eyes, the face, a scene
-    };
-    auto place = [&](P3 from, double az, double el, double dist) {
-      const P3 d = fick(az, el);
-      return P3{from.x + d.x * dist, from.y + d.y * dist, from.z + d.z * dist};
     };
     // The screen straight ahead, at its distance, as big as Calibrate's Targets are shown on says.
     const TargetScreen scr = target_screen();
@@ -2426,7 +2418,7 @@ class App {
     // Fit everything drawn; then the zoom and the pan.
     std::vector<P3> pts = {left_eye, right_eye, {-160, 0, 0}, {0, 0, 85}, {0, 0, -85}};
     for (const auto& q : screen) pts.push_back(q);
-    for (const auto& c : cams) pts.push_back(place(origin_of(c), c.rig.azimuth, c.rig.elevation, c.rig.distance));
+    for (const auto& c : cams) pts.push_back(P3{c.rig.x, c.rig.y, c.rig.z});
     for (const auto& l : shared.lights) pts.push_back({l.x, l.y, l.z});
     float minx = 1e9f, maxx = -1e9f, miny = 1e9f, maxy = -1e9f;
     for (const auto& q : pts) {
@@ -2462,6 +2454,27 @@ class App {
     label(to_screen(screen_center), col::kTextDim, "its center");
     // The head and the eyes.
     dl->AddCircle(to_screen({-75, 0, 0}), 85.0f * scale, col::kBorder, 48, 1.5f);
+    // The rig's frame (SPEC 9.2, PLUGINS-SPEC 8.14): from the point between the eyes, the head at
+    // rest, each axis toward its positive side; the cameras' x, y and z are in it.
+    {
+      const ImVec2 o = to_screen(middle);
+      auto axis = [&](P3 tip, ImU32 color, const char* text) {
+        const ImVec2 b = to_screen(tip);
+        dl->AddLine(o, b, color, 2.0f);
+        const float dx = b.x - o.x, dy = b.y - o.y, n = std::sqrt(dx * dx + dy * dy);
+        if (n > 1.0f) {  // its arrowhead, unless it points at the viewer
+          const float ux = dx / n, uy = dy / n, h = 7.0f;
+          dl->AddTriangleFilled(b, ImVec2(b.x - h * ux - 0.5f * h * uy, b.y - h * uy + 0.5f * h * ux),
+                                ImVec2(b.x - h * ux + 0.5f * h * uy, b.y - h * uy - 0.5f * h * ux), color);
+        }
+        label(b, color, text);
+      };
+      constexpr double kLen = 30.0;  // mm
+      axis({kLen, 0, 0}, IM_COL32(229, 83, 75, 255), "+x forward");
+      axis({0, kLen, 0}, IM_COL32(76, 175, 80, 255), "+y left");
+      axis({0, 0, kLen}, IM_COL32(66, 133, 244, 255), "+z up");
+      dl->AddCircleFilled(o, 3.0f, col::kText);
+    }
     // The eyes where they usually are, dashed: no subject's sit exactly there (PLUGINS-SPEC 8.12).
     for (const P3 e : {left_eye, right_eye}) {
       std::vector<ImVec2> outline;
@@ -2489,7 +2502,7 @@ class App {
     for (const auto& c : cams) {
       const ImU32 color = c.rig.head_fixed ? col::kAccent : col::kWarn;
       const P3 from = origin_of(c);
-      const ImVec2 a = to_screen(from), b = to_screen(place(from, c.rig.azimuth, c.rig.elevation, c.rig.distance));
+      const ImVec2 a = to_screen(from), b = to_screen(P3{c.rig.x, c.rig.y, c.rig.z});  // its pose (PLUGINS-SPEC 8.14)
       if (c.rig.mirror) {
         dashed_line(dl, a, b, color, 1.2f);
       } else {
@@ -2500,6 +2513,16 @@ class App {
         dashed_rect(dl, ImVec2(b.x - r, b.y - r), ImVec2(b.x + r, b.y + r), color);
       } else {
         dl->AddRectFilled(ImVec2(b.x - r, b.y - r), ImVec2(b.x + r, b.y + r), col::alpha(color, 160), 2);
+      }
+      // Where it points (its axis, 25 mm) and its image's up (a tick, 8 mm): its yaw, pitch and roll.
+      {
+        const oi::RigCameraPose pose = oi::rig_camera_pose(c.rig);
+        const P3 at{c.rig.x, c.rig.y, c.rig.z};
+        const P3 ahead{at.x + 25 * pose.forward.x, at.y + 25 * pose.forward.y, at.z + 25 * pose.forward.z};
+        const P3 up{at.x - 8 * pose.down.x, at.y - 8 * pose.down.y, at.z - 8 * pose.down.z};
+        dl->AddLine(b, to_screen(ahead), color, 2.0f);
+        dl->AddCircleFilled(to_screen(ahead), 2.5f, color);
+        dl->AddLine(b, to_screen(up), color, 1.0f);
       }
       char text[96];
       std::snprintf(text, sizeof text, "camera %d%s", c.n, c.rig.mirror ? " (its image in the mirror)" : "");
@@ -2526,6 +2549,10 @@ class App {
     key(col::kAccent, false, "fixed to the head");
     key(col::kWarn, false, "to the world");
     key(col::kCalibration, true, "lights");
+    // What the cameras' angles mean (SPEC 9.3: Fick, the subject's signs, as the camera's own).
+    dl->AddText(small, small_px, ImVec2(p0.x + 8, ly - small_px - 4), col::kTextDim,
+                "A camera: yaw + toward the subject's right, pitch + up (yaw 180 faces the subject), roll + clockwise as it "
+                "sees; a line shows where it points, a tick its image's up.");
     key(col::kLeft, false, "lines of sight");
   }
 
@@ -2614,7 +2641,7 @@ class App {
     for (int e = 0; e < oi::kEyeCount; ++e) {
       const bool both = c.sees == "both eyes";
       if (!both && c.sees != (e == 0 ? "left eye" : "right eye")) continue;
-      const oi::EyeView v = oi::eye_view(c.rig, e, both);
+      const oi::EyeView v = oi::eye_view(c.rig, e);
       char buf[160];
       std::snprintf(buf, sizeof buf, "%s%s eye: %.0f mm away, a pixel is %.4f mm", out.empty() ? "" : "; ",
                     e == 0 ? "left" : "right", v.distance, v.mm_per_px);

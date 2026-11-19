@@ -66,6 +66,12 @@ struct RenderedCameraParams {
   double roll = 0.0;           ///< deg, the image turned clockwise as displayed.
   double focal_length = 8.0;   ///< mm
   double pixel_size = 6.0;     ///< µm
+  /// Set: the camera's pose in the rig's frame (PLUGINS-SPEC 8.14) in place of distance, azimuth,
+  /// elevation and roll: where it is from the point between the eyes (the eyes `ipd` apart), and its
+  /// image's axes, a mirror's included. The rig's previews: the camera where its pose puts it, aimed
+  /// where its pose points, the eye centered or not.
+  bool posed = false;
+  Vec3 position, forward, right, down;
   // The lights when the lights are Custom (defaults: the One preset for this eye).
   int leds = 1;
   std::array<RenderedLed, 4> led{};
@@ -124,10 +130,16 @@ struct RenderedRig {
   int leds = 1;
   std::array<RenderedLed, 4> led{};
   double led_radius = 1.5;
+  bool posed = false;  ///< As RenderedCameraParams::posed: the pose below in place of the place above.
+  Vec3 position, forward, right, down;
 };
 /// Where camera `camera` is. A camera that sees both eyes is placed from the point midway between
 /// their centers of rotation; the others from the center of rotation of the eye they see.
 RenderedRig rendered_rig(const RenderedEyeParams& p, int camera);
+/// Camera `camera` as the rig says it (PLUGINS-SPEC 8.14): its pose from the point between the eyes
+/// (the eye it sees `ipd` / 2 to its side), its lens and sensor, what it's fixed to. What the source
+/// gives as its cameras' rig (FrameSource::camera_rig).
+CameraRig rendered_camera_rig(const RenderedEyeParams& p, int camera);
 
 /// An eye a camera sees, and the sensor's columns it fills: [x0, x1).
 struct RenderedEyeView {

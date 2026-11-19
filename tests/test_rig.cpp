@@ -53,12 +53,12 @@ TEST_CASE("rig: the pixel size at the eye comes from the lens, the pixel and the
   CameraRig r;
   r.focal_length = 8;
   r.pixel_size = 6;  // µm
-  r.distance = 70;   // to the eye's center: the pupil is 10.4 mm nearer
-  CHECK_THAT(r.mm_per_px(), WithinAbs(0.006 * (70 - 10.4) / 8, 1e-12));
+  // 70 mm to the eye's center: the pupil is 10.4 mm nearer.
+  CHECK_THAT(r.mm_per_px(70), WithinAbs(0.006 * (70 - 10.4) / 8, 1e-12));
   // A source that knows its images' scale, not its lens.
   CameraRig s;
-  s.focal_length = s.focal_length_for(0.0693);
-  CHECK_THAT(s.mm_per_px(), WithinAbs(0.0693, 1e-12));
+  s.focal_length = s.focal_length_for(0.0693, 50);
+  CHECK_THAT(s.mm_per_px(50), WithinAbs(0.0693, 1e-12));
   // The rig's lights read back as written: mm from the point between the eyes.
   std::vector<RigLight> lights;
   REQUIRE(parse_lights("40 -14 -24; 40 46 -24", lights));
@@ -68,26 +68,31 @@ TEST_CASE("rig: the pixel size at the eye comes from the lens, the pixel and the
   CHECK_FALSE(parse_lights("1 2", lights));
 }
 
-TEST_CASE("rig: a camera that sees both eyes is seen by each from its own side and distance") {
-  // On the midline, 550 mm from the point between the eyes, 15° below: as the rendered eyes' camera
-  // for both eyes, a 30 mm lens on 5.5 µm pixels.
-  CameraRig r;
-  r.distance = 550;
-  r.elevation = -15;
+TEST_CASE("rig: a camera's pose, seen from each eye: its own side and distance (PLUGINS-SPEC 8.14)") {
+  // On the midline, 550 mm from the point between the eyes, 15° below, facing it: as the rendered
+  // eyes' camera for both eyes, a 30 mm lens on 5.5 µm pixels.
+  CameraRig r = camera_facing(CameraRig{}, Vec3{.x = 0, .y = 0, .z = 0}, 550, 0, -15);
   r.focal_length = 30;
   r.pixel_size = 5.5;
-  const EyeView left = eye_view(r, 0, true);
-  const EyeView right = eye_view(r, 1, true);
+  CHECK_THAT(r.x, WithinAbs(550 * std::cos(15 * 3.14159265358979323846 / 180), 1e-9));
+  CHECK_THAT(r.z, WithinAbs(-550 * std::sin(15 * 3.14159265358979323846 / 180), 1e-9));
+  CHECK_THAT(std::abs(r.yaw), WithinAbs(180, 1e-9));  // facing the subject
+  CHECK(r.pitch > 0);  // looking up at the eyes
+  const EyeView left = eye_view(r, 0);
+  const EyeView right = eye_view(r, 1);
   // From the left eye (to the head's left), the camera is to the subject's right; from the right eye, left.
   CHECK(left.camera_place.azimuth > 3);
   CHECK_THAT(right.camera_place.azimuth, WithinAbs(-left.camera_place.azimuth, 1e-9));
   CHECK_THAT(left.distance, WithinAbs(std::sqrt(550.0 * 550.0 + 31.5 * 31.5), 1e-6));
   CHECK_THAT(left.camera_place.elevation, WithinAbs(-14.97, 0.05));
   CHECK_THAT(left.mm_per_px, WithinAbs(0.0055 * (left.distance - 10.4) / 30, 1e-12));
-  // A camera on one eye is placed from that eye.
-  const EyeView one = eye_view(r, 0, false);
-  CHECK(one.distance == 550);
-  CHECK(one.camera_place.azimuth == 0);
+  // A camera facing the left eye, 550 mm in front of it: the shift in its pose.
+  const CameraRig on_left = camera_facing(r, Vec3{.x = 0, .y = 31.5, .z = 0}, 550, 0, -15);
+  CHECK_THAT(on_left.y, WithinAbs(31.5, 1e-9));
+  const EyeView one = eye_view(on_left, 0);
+  CHECK_THAT(one.distance, WithinAbs(550, 1e-9));
+  CHECK_THAT(one.camera_place.azimuth, WithinAbs(0, 1e-9));
+  CHECK_THAT(one.camera_place.elevation, WithinAbs(-15, 1e-9));
 }
 
 TEST_CASE("rig: sources that know their geometry give it") {
@@ -96,14 +101,14 @@ TEST_CASE("rig: sources that know their geometry give it") {
   const CameraRig synthetic = camera_rig(*t.settings().snapshot(), 0);
   CHECK(synthetic.mirror);
   CHECK(synthetic.head_fixed);
-  CHECK_THAT(synthetic.mm_per_px(), WithinAbs(10.4 / 150, 1e-9));
+  CHECK_THAT(eye_view(synthetic, 0).mm_per_px, WithinAbs(10.4 / 150, 1e-9));  // 50 mm in front of the left eye
   // The rendered goggles: through a hot mirror, 70 mm, 10° below, an 8 mm lens on 6 µm pixels.
   t.load_profile("Realistic synthetic eyes, one camera per eye");
   const CameraRig goggles = camera_rig(*t.settings().snapshot(), 0);
   CHECK(goggles.mirror);
   CHECK(goggles.head_fixed);
-  CHECK(goggles.elevation == -10);
-  CHECK_THAT(goggles.mm_per_px(), WithinAbs(0.0447, 0.0005));
+  CHECK_THAT(eye_view(goggles, 0).camera_place.elevation, WithinAbs(-10, 1e-9));
+  CHECK_THAT(eye_view(goggles, 0).mm_per_px, WithinAbs(0.0447, 0.0005));
   // Its lights are the rig's: one LED by each eye's camera, head-fixed, in front of the eyes.
   const RigShared lights = rig_shared(*t.settings().snapshot());
   REQUIRE(lights.lights.size() == 2);
@@ -117,7 +122,9 @@ TEST_CASE("rig: sources that know their geometry give it") {
   const CameraRig dpi = camera_rig(*t.settings().snapshot(), 0);
   CHECK_FALSE(dpi.mirror);
   CHECK_FALSE(dpi.head_fixed);
-  CHECK_THAT(dpi.mm_per_px(), WithinAbs(0.0255, 0.0005));
+  // At the eye it faces (the nearer).
+  const EyeView l = eye_view(dpi, 0), r = eye_view(dpi, 1);
+  CHECK_THAT((l.distance < r.distance ? l : r).mm_per_px, WithinAbs(0.0255, 0.0005));
   CHECK_FALSE(rig_shared(*t.settings().snapshot()).lights_head_fixed);
 }
 
@@ -157,11 +164,11 @@ TEST_CASE("rig: kept for each camera on this computer; profiles neither save nor
     Tracker t;
     t.settings().set("profiles.folder", dir.string());
     // An edit by a person (a command: a remote's or an interface's) is kept for that camera.
-    t.commands().invoke("settings.set", {{"path", "rig.camera0.distance"}, {"value", 62.0}});
+    t.commands().invoke("settings.set", {{"path", "rig.camera0.x"}, {"value", 62.0}});
     REQUIRE(fs::exists(rigs_file()));
     std::ifstream in(rigs_file());
     const Json kept = Json::parse(in);
-    CHECK(kept["cameras"]["synthetic/0"]["distance"] == 62.0);
+    CHECK(kept["cameras"]["synthetic/0"]["position"][0] == 62.0);
     CHECK_FALSE(kept["cameras"].contains("synthetic/1"));
     CHECK(t.unsaved_changes().empty());  // not the profile's
     t.save_profile("Mine", "");
@@ -170,7 +177,7 @@ TEST_CASE("rig: kept for each camera on this computer; profiles neither save nor
   }
   {
     Tracker t;  // another program, the same computer
-    CHECK(number(t, "rig.camera0.distance") == 62.0);
+    CHECK(number(t, "rig.camera0.x") == 62.0);
     // Listed for the interfaces apart from the models in the store: typed in, here.
     const Json listed = t.calibration_list();
     REQUIRE(listed["given"].size() == 1);
@@ -178,19 +185,19 @@ TEST_CASE("rig: kept for each camera on this computer; profiles neither save nor
     CHECK(listed["given"][0]["source"] == "typed in");
     CHECK(listed["given"][0]["settings"] == "rig.");
     for (const auto& m : listed["models"]) CHECK(m["id"] != "oi/model/camera");
-    CHECK(number(t, "rig.camera1.distance") == 50.0);  // the synthetic eyes' own
+    CHECK(number(t, "rig.camera1.x") == 50.0);  // the synthetic eyes' own
     t.load_profile("Basic synthetic eyes, 250 Hz, noisy");
-    CHECK(number(t, "rig.camera0.distance") == 62.0);
+    CHECK(number(t, "rig.camera0.x") == 62.0);
     // A rig number resets to the source's, not the built-in default (UI-SPEC 4, Rig): it's what
     // settings.describe and profile.status give as what reset goes back to.
-    CHECK(t.profile_value("rig.camera0.distance") == 50.0);
-    CHECK(t.profile_values()["rig.camera0.distance"] == 50.0);
-    t.commands().invoke("settings.reset", {{"path", "rig.camera0.distance"}});
-    CHECK(number(t, "rig.camera0.distance") == 50.0);
-    t.commands().invoke("settings.set", {{"path", "rig.camera0.distance"}, {"value", 62.0}});
+    CHECK(t.profile_value("rig.camera0.x") == 50.0);
+    CHECK(t.profile_values()["rig.camera0.x"] == 50.0);
+    t.commands().invoke("settings.reset", {{"path", "rig.camera0.x"}});
+    CHECK(number(t, "rig.camera0.x") == 50.0);
+    t.commands().invoke("settings.set", {{"path", "rig.camera0.x"}, {"value", 62.0}});
     // Forgotten: the source's again.
     t.commands().invoke("rig.reset", {{"camera", 0}});
-    CHECK(number(t, "rig.camera0.distance") == 50.0);
+    CHECK(number(t, "rig.camera0.x") == 50.0);
     CHECK(t.calibration_list()["given"][0]["source"] == "the source's");
     std::ifstream in(rigs_file());
     CHECK_FALSE(Json::parse(in)["cameras"].contains("synthetic/0"));
@@ -206,18 +213,18 @@ TEST_CASE("rig: a recording plays with the rig it was recorded with, and the cam
     Tracker t;
     t.settings().set("source.synthetic.frame_rate", 250.0);
     t.settings().set("recording.folder", data.string());
-    t.settings().set("rig.camera0.distance", 58.0);  // for this run only (not kept)
+    t.settings().set("rig.camera0.x", 58.0);  // for this run only (not kept)
     t.commands().invoke("tracking.start");
     folder = t.commands().invoke("recording.start", {{"name", "r"}}).at("folder").get<std::string>();
     REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > 30; }, 5.0));
     t.commands().invoke("tracking.stop");
   }
   Tracker t;
-  CHECK(number(t, "rig.camera0.distance") == 50.0);
+  CHECK(number(t, "rig.camera0.x") == 50.0);
   t.commands().invoke("playback.open", {{"path", folder}});
-  CHECK(number(t, "rig.camera0.distance") == 58.0);
+  CHECK(number(t, "rig.camera0.x") == 58.0);
   t.close_playback();
-  CHECK(number(t, "rig.camera0.distance") == 50.0);
+  CHECK(number(t, "rig.camera0.x") == 50.0);
   std::error_code ec;
   fs::remove_all(data, ec);
 }

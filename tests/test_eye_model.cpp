@@ -74,8 +74,8 @@ struct Bench {
     // A camera on each eye (0 left, 1 right): the rig's defaults, at 0.07 mm per pixel.
     for (int c = 0; c < kEyeCount; ++c) {
       declare_camera_rig(settings, c);
-      CameraRig rig;
-      rig.focal_length = rig.focal_length_for(0.07);
+      CameraRig rig = default_camera_rig(c);  // 50 mm in front of its eye, facing it
+      rig.focal_length = rig.focal_length_for(0.07, 50.0);
       set_camera_rig(settings, c, rig, ChangeOrigin::Code);
     }
   }
@@ -317,10 +317,12 @@ TEST_CASE("a grid fits the eye, the camera where the rig says, corrects what's l
     // Not a typical eye, a camera below and to the side, and a pixel size the settings don't know. The
     // cameras are where the rig says: the grid takes their direction from it (PLUGINS-SPEC 8.12).
     for (const auto& [c, az, el, roll] : {std::tuple{0, 9.0, -21.0, 4.0}, std::tuple{1, -7.0, -19.0, -3.0}}) {
-      const std::string p = camera_rig_prefix(c);
-      bench.settings.set(p + "azimuth", az);
-      bench.settings.set(p + "elevation", el);
-      bench.settings.set(p + "roll", roll);
+      // 50 mm from where a typical head's eye is, seen from it as the subject's camera is
+      // (PLUGINS-SPEC 8.14): its direction and its image's turn.
+      CameraRig rig = camera_rig(*bench.settings.snapshot(), c);
+      rig = camera_seen_as(rig, Vec3{.x = 0, .y = c == 0 ? 31.5 : -31.5, .z = 0}, 50,
+                           EyeCamera{.azimuth = az, .elevation = el, .roll = roll});
+      set_camera_rig(bench.settings, c, rig, ChangeOrigin::Code);
     }
     Subject subject;
     subject.glints = glints;
@@ -381,7 +383,7 @@ TEST_CASE("the eye model on synthetic eyes: one target, then a grid") {
   Tracker t;
   t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.eye_model"})}});
   // The synthetic eyes' rig gives the pixel size: 150 px per unit sine of a typical eye.
-  CHECK_THAT(camera_rig(*t.settings().snapshot(), 0).mm_per_px(), WithinAbs(10.4 / 150, 1e-9));
+  CHECK_THAT(camera_rig(*t.settings().snapshot(), 0).mm_per_px(50.0), WithinAbs(10.4 / 150, 1e-9));
   t.commands().invoke("settings.set", {{"path", "calibration.gaze.eye_model.settle"}, {"value", 0.3}});
   t.commands().invoke("settings.set", {{"path", "calibration.gaze.eye_model.collect"}, {"value", 0.25}});
   t.commands().invoke("tracking.start");
@@ -586,8 +588,8 @@ struct HandBench {
     // mirror), at 0.07 mm per pixel.
     for (int c = 0; c < kEyeCount; ++c) {
       declare_camera_rig(settings, c);
-      CameraRig rig;
-      rig.focal_length = rig.focal_length_for(0.07);
+      CameraRig rig = default_camera_rig(c);  // 50 mm in front of its eye, facing it
+      rig.focal_length = rig.focal_length_for(0.07, 50.0);
       set_camera_rig(settings, c, rig, ChangeOrigin::Code);
     }
   }

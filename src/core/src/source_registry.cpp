@@ -18,6 +18,16 @@ std::vector<EyeRegion> FrameSource::views() const {
   return out;
 }
 
+int FrameSource::eye_seen_by(int camera) const {
+  int eye = -1, seen = 0;
+  for (const EyeRegion& r : views()) {
+    if (r.camera != camera || r.both) continue;
+    if (seen == 0 || index(r.eye) != eye) ++seen;
+    eye = index(r.eye);
+  }
+  return seen == 1 ? eye : -1;
+}
+
 SourceRegistry& SourceRegistry::instance() {
   static SourceRegistry registry;
   return registry;

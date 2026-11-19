@@ -41,11 +41,10 @@ class VarjoSource : public FrameSource {
 
   /// The simulated headset draws the synthetic eyes (0.0693 mm per pixel, through a mirror); a real
   /// headset's cameras aren't known yet (VARJO-SPEC question 6): the rig's defaults.
-  [[nodiscard]] std::optional<CameraRig> camera_rig(int) const override {
+  [[nodiscard]] std::optional<CameraRig> camera_rig(int camera) const override {
     if (!simulated()) return std::nullopt;
-    CameraRig r;
-    r.distance = 50.0;
-    r.focal_length = r.focal_length_for(EyePopulation::pupil_distance_mm / 150.0);
+    CameraRig r = default_camera_rig(eye_seen_by(camera));  // 50 mm in front of its eye, facing it
+    r.focal_length = r.focal_length_for(EyePopulation::pupil_distance_mm / 150.0, 50.0);
     r.sensor_width = kWidth;  // the synthetic eyes, drawn at the image's center
     r.sensor_height = kHeight;
     return r;

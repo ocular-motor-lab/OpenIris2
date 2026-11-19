@@ -367,11 +367,10 @@ TEST_CASE("the head from a tracker: its reference set by a gaze calibration's on
 
 TEST_CASE("the head from a webcam's view of the face, through where the rig says the camera is") {
   HeadBench bench(false);
-  CameraRig webcam;  // in front of the subject, 600 mm away, 15° below, facing the face
+  // In front of the subject, 600 mm away, 15° below, facing the face.
+  CameraRig webcam = camera_facing(CameraRig{}, Vec3{.x = 0, .y = 0, .z = 0}, 600, 0, -15);
   webcam.head_fixed = false;
   webcam.mirror = false;
-  webcam.distance = 600;
-  webcam.elevation = -15;
   set_camera_rig(bench.settings, 0, webcam, ChangeOrigin::Code);
   auto s = bench.blank();
   auto& c = s->write(bench.camera, 0, Status::Good);

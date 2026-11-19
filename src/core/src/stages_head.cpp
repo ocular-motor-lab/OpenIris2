@@ -158,7 +158,7 @@ class HeadSensorStage : public FrameSetStage {
   static bool from_camera(const SettingsSnapshot& settings, const out::HeadCameraPose& c, Quaternion& q, Vec3& p) {
     const int cam = static_cast<int>(c.camera);
     if (!std::isfinite(c.camera) || cam < 0) return false;
-    const RigCameraPose pose = rig_camera_pose(camera_rig(settings, cam), {.x = 0, .y = 0, .z = 0});
+    const RigCameraPose pose = rig_camera_pose(camera_rig(settings, cam));
     // The face's frame: x from the head toward the camera, z the image's up, y = z × x.
     const Vec3 x = {.x = -pose.forward.x, .y = -pose.forward.y, .z = -pose.forward.z};
     const Vec3 z = {.x = -pose.down.x, .y = -pose.down.y, .z = -pose.down.z};

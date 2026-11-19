@@ -80,6 +80,8 @@ class FrameSource {
   /// Every view (PLUGINS-SPEC 19.4): each eye as each camera sees it, with its region, the left
   /// eye's first. Default: the eyes eye_mapping() gives, one view each.
   [[nodiscard]] virtual std::vector<EyeRegion> views() const;
+  /// The eye camera `camera` sees (0 left, 1 right), as its views say; −1 when it sees both, or none.
+  [[nodiscard]] int eye_seen_by(int camera) const;
 
   /// Declares the source's own settings (under "source.<name>.").
   virtual void declare_settings(Settings& settings) {}

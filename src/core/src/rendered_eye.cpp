@@ -974,16 +974,25 @@ Scene make_scene(const RenderedEyeParams& p, int camera, Eye eye, const Rendered
 
   // The camera.
   Camera& c = sc.cam;
-  c.pos = origin + rig.distance * fick_dir(rig.azimuth, rig.elevation);
-  c.fwd = normalize(origin + V3{kEntrancePupilX, 0, 0} - c.pos);  // aimed where an eye usually is
-  c.pos = c.pos - off;
-  V3 right0 = normalize(cross(c.fwd, V3{0, 0, 1}));
-  if (norm(cross(c.fwd, V3{0, 0, 1})) < 1e-9) right0 = V3{0, 1, 0};
-  const V3 down0 = cross(c.fwd, right0);
-  const double cr = std::cos(rig.roll * kDeg), sr = std::sin(rig.roll * kDeg);
-  c.right = cr * right0 - sr * down0;
-  c.down = sr * right0 + cr * down0;
-  if (rig.mirror) c.right = -c.right;
+  if (rig.posed) {
+    // Where its pose puts it in the rig's frame, this eye `ipd` / 2 to its side of the point between
+    // the eyes, and aimed where its pose points (PLUGINS-SPEC 8.14).
+    c.pos = V3{rig.position.x, rig.position.y - sc.nasal_sign * 0.5 * p.ipd, rig.position.z} - off;
+    c.fwd = normalize(V3{rig.forward.x, rig.forward.y, rig.forward.z});
+    c.right = V3{rig.right.x, rig.right.y, rig.right.z};
+    c.down = V3{rig.down.x, rig.down.y, rig.down.z};
+  } else {
+    c.pos = origin + rig.distance * fick_dir(rig.azimuth, rig.elevation);
+    c.fwd = normalize(origin + V3{kEntrancePupilX, 0, 0} - c.pos);  // aimed where an eye usually is
+    c.pos = c.pos - off;
+    V3 right0 = normalize(cross(c.fwd, V3{0, 0, 1}));
+    if (norm(cross(c.fwd, V3{0, 0, 1})) < 1e-9) right0 = V3{0, 1, 0};
+    const V3 down0 = cross(c.fwd, right0);
+    const double cr = std::cos(rig.roll * kDeg), sr = std::sin(rig.roll * kDeg);
+    c.right = cr * right0 - sr * down0;
+    c.down = sr * right0 + cr * down0;
+    if (rig.mirror) c.right = -c.right;
+  }
   // The head rolled (right ear down +) against the rig, rigidly: in the head's frame, which the
   // scene is in, the rig turns the other way about the head's forward axis (its place came with the
   // eye's, rendered_subject_eye), so the eye, its lids and the skin roll against the camera.
@@ -1444,16 +1453,24 @@ RenderedEyeParams::RenderedEyeParams() {
 std::optional<CameraRig> RenderedEyeSource::camera_rig(int camera) const {
   const RenderedEyeParams p = params();
   if (camera < 0 || camera >= rendered_camera_count(p)) return std::nullopt;
+  return rendered_camera_rig(p, camera);
+}
+
+CameraRig rendered_camera_rig(const RenderedEyeParams& p, int camera) {
   const RenderedRig g = rendered_rig(p, camera);
   CameraRig r;
   // A desk, DPI's bench, the five cameras' bar, one camera for both eyes: on the world; goggles and
   // a headset: the head.
   r.head_fixed = !(on_world(p) || rendered_eyes_of(p, camera).size() > 1);
   r.mirror = g.mirror;
-  r.distance = g.distance;
-  r.azimuth = g.azimuth;
-  r.elevation = g.elevation;
-  r.roll = g.roll;
+  // Its roll about its axis, clockwise as it sees: the rendered rig's image turned clockwise as
+  // displayed is the camera turned the other way.
+  r.roll = -g.roll;
+  // Placed from the eye it sees, as the rendered rig is (its own ipd), or the point between them, and
+  // aimed at that eye's pupil (PLUGINS-SPEC 8.14).
+  const auto eyes = rendered_eyes_of(p, camera);
+  const double side = eyes.size() == 1 ? (eyes[0].eye == Eye::Left ? 0.5 : -0.5) * p.ipd : 0.0;
+  r = camera_facing(r, Vec3{.x = 0.0, .y = side, .z = 0.0}, g.distance, g.azimuth, g.elevation);
   r.focal_length = g.focal_length;
   r.pixel_size = g.pixel_size;
   r.sensor_width = p.width;  // the lens's axis at its center, as make_scene draws
@@ -1482,17 +1499,24 @@ RigPreviewImage rendered_rig_preview(const RigPreviewRequest& q) {
     p.rig_eye = q.left ? Eye::Left : Eye::Right;
   }
   auto& cam = p.cameras[0];
+  constexpr double kDeg = 180.0 / 3.14159265358979323846;
+  const double side = both ? 0.0 : (q.left ? 0.5 : -0.5) * p.ipd;
+  // The camera where its pose puts it, aimed where its pose points (PLUGINS-SPEC 8.14): the eye in
+  // its image wherever that puts it.
+  {
+    const RigCameraPose pose = rig_camera_pose(q.camera);
+    cam.posed = true;
+    cam.position = pose.position;
+    cam.forward = pose.forward;
+    cam.right = pose.right;
+    cam.down = pose.down;
+    cam.distance = std::sqrt(q.camera.x * q.camera.x + (q.camera.y - side) * (q.camera.y - side) + q.camera.z * q.camera.z);
+  }
   cam.mirror = q.camera.mirror;
-  cam.distance = q.camera.distance;
-  cam.azimuth = q.camera.azimuth;
-  cam.elevation = q.camera.elevation;
-  cam.roll = q.camera.roll;
   cam.focal_length = q.camera.focal_length;
   cam.pixel_size = q.camera.pixel_size;
   cam.roi = {};
   // The rig's lights, seen from the eye this camera sees (or the point between the eyes), at most 4.
-  constexpr double kDeg = 180.0 / 3.14159265358979323846;
-  const double side = both ? 0.0 : (q.left ? 0.5 : -0.5) * p.ipd;
   cam.leds = 0;
   for (const auto& l : q.shared.lights) {
     if (cam.leds >= 4) break;
@@ -1590,6 +1614,11 @@ RenderedRig rendered_rig(const RenderedEyeParams& p, int camera) {
     case RenderedSetup::Custom:
       r = {cam.mirror, cam.distance, cam.azimuth, cam.elevation, cam.roll, cam.focal_length, cam.pixel_size};
       r.led_radius = p.led_radius;
+      r.posed = cam.posed;
+      r.position = cam.position;
+      r.forward = cam.forward;
+      r.right = cam.right;
+      r.down = cam.down;
       light_distance = 0.6 * cam.distance;
       break;
   }

@@ -196,13 +196,17 @@ on it. Settings that are one thing (a rectangle, a range) are one row
 - **Rig** ([PLUGINS-SPEC 8.9](PLUGINS-SPEC.md#89-the-camera-calibration), built 2026-11-11):
   the rig drawn in 3D on the left (the head and the eyes, dashed, where eyes
   usually are, no subject's exactly, and this subject's, solid, where the 3D eye model found them,
-  PLUGINS-SPEC 8.12; each camera with its line to the eye it
-  sees, dashed through a mirror, where its image in the mirror is; the lights; the screen straight
+  PLUGINS-SPEC 8.12; the rig's frame at the point between the eyes, an arrow for each axis toward
+  its positive side, +x forward, +y left, +z up (the PI, 2026-11-19: "so we know what's what and what
+  is positive"); each camera at its pose with its line to the eye it sees, dashed through a mirror,
+  where its image in the mirror is, a line where it points and a tick for its image's up, and a line
+  under the drawing saying what its yaw, pitch and roll's signs mean (PLUGINS-SPEC 8.14); the lights; the screen straight
   ahead with each eye's line of sight to its center; head-fixed parts in the accent color,
   world-fixed in amber), turned by dragging, zoomed by scrolling, moved by right-dragging,
   double-click to see it all. Under it, **what every camera would see**, all together (the PI,
   2026-11-14; it was in each camera's card): a typical subject's eyes looking at the screen's center,
-  drawn with the rig as it is by a plugin that simulates eyes, again whenever the rig changes; as if
+  drawn with the rig as it is by a plugin that simulates eyes, each camera where its pose puts it and
+  aimed where it points, the eye centered or not, again whenever the rig changes; as if
   facing the subject, the right eye's cameras on the left, each framed in its eye's color and
   labelled ("Camera 3 · right eye"); in one row when they fit, else a row per eye. Clicking one
   scrolls to its camera's card and marks it. On the right a card per camera: the distance and the
@@ -1414,7 +1418,7 @@ Settings view follows.
 | `source.rendered` | `width`, `height` (the sensor) | size |
 | `pipeline.head.skin` | `opening_width`, `opening_height` | size |
 | `rig.camera<N>` | `principal_x`, `principal_y` | point |
-| `rig.camera<N>` | `azimuth`, `elevation`, `distance`, `roll` | place |
+| `rig.camera<N>` | `x`, `y`, `z`, `yaw`, `pitch`, `roll` | place (the pose) |
 | `source.rendered.camera<N>`, and its `led<K>` | `azimuth`, `elevation`, `distance` (the camera's also `roll`) | place |
 | `source.varjo.simulated` | `rest_yaw`, `rest_pitch`, `rest_roll` | angles |
 | `pipeline.glints.blob` | `min_area`, `max_area` | range |

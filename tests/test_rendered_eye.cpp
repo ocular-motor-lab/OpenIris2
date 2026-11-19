@@ -755,9 +755,8 @@ TEST_CASE("rendered eyes: the five cameras stand on a bar below the eyes and sha
     CHECK_FALSE(rig->head_fixed);
     CHECK_FALSE(rig->mirror);
     // On the bar, seen from the eye (or the point between the eyes).
-    const double el = rig->elevation * kPi / 180, az = rig->azimuth * kPi / 180;
-    CHECK(std::abs(rig->distance * std::cos(el) * std::cos(az) - forward) < 1e-9);
-    CHECK(std::abs(rig->distance * std::sin(el) + below) < 1e-9);
+    CHECK(std::abs(rig->x - forward) < 1e-9);
+    CHECK(std::abs(rig->z + below) < 1e-9);
   }
   // Six views: the middle camera gives each eye a half; the others one eye each.
   const auto views = source.views();

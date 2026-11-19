@@ -272,9 +272,9 @@ class SampleLoopSource : public FrameSource {
 
   [[nodiscard]] std::string name() const override { return "samples"; }
   /// The old OpenIris's sample videos: an eye seen through a mirror at about 0.07 mm per pixel.
-  [[nodiscard]] std::optional<CameraRig> camera_rig(int) const override {
-    CameraRig r;
-    r.focal_length = r.focal_length_for(0.07);
+  [[nodiscard]] std::optional<CameraRig> camera_rig(int camera) const override {
+    CameraRig r = default_camera_rig(eye_seen_by(camera));  // 50 mm in front of its eye, facing it
+    r.focal_length = r.focal_length_for(0.07, 50.0);
     return r;
   }
 
@@ -482,10 +482,9 @@ class WebcamSource : public FrameSource {
   [[nodiscard]] std::string name() const override { return "webcam"; }
   /// A webcam: on the world (the screen), facing the subject directly, about 60 cm away.
   [[nodiscard]] std::optional<CameraRig> camera_rig(int) const override {
-    CameraRig r;
+    CameraRig r = camera_facing(CameraRig{}, Vec3{.x = 0, .y = 0, .z = 0}, 600.0);  // facing the point between the eyes
     r.head_fixed = false;
     r.mirror = false;
-    r.distance = 600.0;
     r.focal_length = 4.0;
     r.pixel_size = 2.0;
     return r;

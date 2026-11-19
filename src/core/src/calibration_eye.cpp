@@ -1828,7 +1828,7 @@ double iris_radius_px(const SampleBlock& sample, const SettingsSnapshot& s, cons
       if (!eye_geometry_from_model(eye_model->values[eye_key(eye)], g, mm_per_px, glints)) mm_per_px = kNaN;
     }
   }
-  if (!(mm_per_px > 0)) mm_per_px = eye_view_in(sample, s, eye, camera).mm_per_px;  // the rig's, where eyes usually are
+  if (!(mm_per_px > 0)) mm_per_px = eye_view_in(s, eye, camera).mm_per_px;  // the rig's, where eyes usually are
   return mm_per_px > 0 ? 0.5 * iris_mm / mm_per_px : kNaN;
 }
 
@@ -1841,27 +1841,12 @@ std::string iris_lock_reason(const IrisLock& lock) {
   return "Locked: " + what + " was made with it. Clear the calibration, or reset that model, to change it.";
 }
 
-RigCameraPose rig_camera_pose(const CameraRig& rig, const Vec3& origin) {
+RigCameraPose rig_camera_pose(const CameraRig& rig) {
   RigCameraPose p;
-  const V3 at = fick(rig.azimuth, rig.elevation);
-  p.position = {.x = origin.x + at.x * rig.distance, .y = origin.y + at.y * rig.distance, .z = origin.z + at.z * rig.distance};
-  // It points at the pupil of an eye there looking straight ahead (as the rendered eyes' cameras).
-  V3 f = {origin.x + EyePopulation::pupil_distance_mm - p.position.x, origin.y - p.position.y, origin.z - p.position.z};
-  const double fn = std::sqrt(dot(f, f));
-  if (!(fn > 0)) return p;
-  f = {f.x / fn, f.y / fn, f.z / fn};
-  // Its image's right and down: level, then turned by its roll; through a mirror, right is flipped.
-  V3 right0 = {f.y, -f.x, 0.0};  // f × up
-  const double rn = std::sqrt(dot(right0, right0));
-  right0 = rn < 1e-9 ? V3{0, 1, 0} : V3{right0.x / rn, right0.y / rn, 0.0};
-  const V3 down0 = {f.y * right0.z - f.z * right0.y, f.z * right0.x - f.x * right0.z, f.x * right0.y - f.y * right0.x};
-  const double cr = std::cos(rig.roll * kRad), sr = std::sin(rig.roll * kRad);
-  V3 right = {cr * right0.x - sr * down0.x, cr * right0.y - sr * down0.y, cr * right0.z - sr * down0.z};
-  const V3 down = {sr * right0.x + cr * down0.x, sr * right0.y + cr * down0.y, sr * right0.z + cr * down0.z};
-  if (rig.mirror) right = {-right.x, -right.y, -right.z};
-  p.forward = {.x = f.x, .y = f.y, .z = f.z};
-  p.right = {.x = right.x, .y = right.y, .z = right.z};
-  p.down = {.x = down.x, .y = down.y, .z = down.z};
+  p.position = {.x = rig.x, .y = rig.y, .z = rig.z};
+  // Its body's axes from its yaw, pitch and roll; through a mirror, its image's right is flipped.
+  camera_body_axes(rig, p.forward, p.right, p.down);
+  if (rig.mirror) p.right = {.x = -p.right.x, .y = -p.right.y, .z = -p.right.z};
   if (!(rig.pixel_size > 0) || !(rig.focal_length > 0)) return p;
   p.f_px = rig.focal_length / (rig.pixel_size * 1e-3);
   if (rig.sensor_width > 0 && rig.sensor_height > 0) {
@@ -1978,33 +1963,18 @@ void camera_seen_from(const RigCameraPose& pose, const Vec3& center, double& azi
   azimuth = std::atan2(-rel.y, rel.x) / kRad;  // to the subject's right is -y
 }
 
-EyeView eye_view(const CameraRig& rig, int eye, bool sees_both) {
+EyeView eye_view(const CameraRig& rig, int eye) {
   // Where a typical head's eye is (PLUGINS-SPEC 8.14): the head model before a calibration.
   const double eye_distance_mm = EyePopulation::eye_distance_mm;
   EyeView v;
   v.usual = {.x = 0.0, .y = (eye == 0 ? 0.5 : -0.5) * eye_distance_mm, .z = 0.0};  // the left eye to +y
-  v.pose = rig_camera_pose(rig, sees_both ? Vec3{} : v.usual);
-  v.camera_place.roll = rig.roll;
+  v.pose = rig_camera_pose(rig);
+  // The camera seen from this eye (PLUGINS-SPEC 8.14): its direction, distance and image's turn from
+  // where the eye usually is, all worked out from the camera's pose, never typed.
   v.camera_place.direct_view = !rig.mirror;
-  v.camera_place.azimuth = rig.azimuth;
-  v.camera_place.elevation = rig.elevation;
-  v.distance = rig.distance;
-  if (sees_both) {
-    // The camera's place from the point between the eyes, then seen from this eye's center (the
-    // left eye is to +y, the head's left).
-    const V3 at = fick(rig.azimuth, rig.elevation);
-    const double side = (eye == 0 ? 0.5 : -0.5) * eye_distance_mm;
-    const V3 rel = {at.x * rig.distance, at.y * rig.distance - side, at.z * rig.distance};
-    const double d = std::sqrt(rel.x * rel.x + rel.y * rel.y + rel.z * rel.z);
-    if (d > 0) {
-      v.distance = d;
-      v.camera_place.elevation = std::asin(std::clamp(rel.z / d, -1.0, 1.0)) / kRad;
-      v.camera_place.azimuth = std::atan2(-rel.y, rel.x) / kRad;  // to the subject's right is -y
-    }
-  }
-  CameraRig at_eye = rig;
-  at_eye.distance = v.distance;
-  v.mm_per_px = at_eye.mm_per_px();
+  double d = 0.0;
+  if (camera_from_globe(v.pose, v.usual, !rig.mirror, v.camera_place, d)) v.distance = d;
+  v.mm_per_px = rig.mm_per_px(v.distance);
   return v;
 }
 
@@ -2012,20 +1982,13 @@ bool eye_view_of(const SampleBlock& sample, const SettingsSnapshot& s, int eye, 
   const int view = sample.layout().view_of(static_cast<Eye>(eye));
   if (view < 0) return false;
   const int camera = sample.info.views[static_cast<std::size_t>(view)].camera;
-  const int other = sample.layout().view_of(static_cast<Eye>(1 - eye));
-  const bool both = camera >= 0 && other >= 0 && sample.info.views[static_cast<std::size_t>(other)].camera == camera;
-  out = eye_view(camera_rig(s, camera), eye, both);
+  out = eye_view(camera_rig(s, camera), eye);
   out.camera = camera;
   return true;
 }
 
-EyeView eye_view_in(const SampleBlock& sample, const SettingsSnapshot& s, int eye, int camera) {
-  const SampleLayout& layout = sample.layout();
-  bool both = false;
-  for (int v = 0; v < layout.view_count() && v < static_cast<int>(sample.info.views.size()); ++v) {
-    both = both || (index(layout.view_eye(v)) != eye && sample.info.views[static_cast<std::size_t>(v)].camera == camera);
-  }
-  EyeView out = eye_view(camera_rig(s, camera), eye, both);
+EyeView eye_view_in(const SettingsSnapshot& s, int eye, int camera) {
+  EyeView out = eye_view(camera_rig(s, camera), eye);
   out.camera = camera;
   return out;
 }
@@ -2124,7 +2087,7 @@ bool globe_setup(const SampleBlock& sample, const SettingsSnapshot& settings, co
   if (camera < 0) return false;
   // This camera's view of the eye, and whether it's the camera the eye model was made with: the
   // eye's first view's.
-  const EyeView view = eye_view_in(sample, settings, eye, camera);
+  const EyeView view = eye_view_in(settings, eye, camera);
   EyeView first;
   out.model_camera = eye_view_of(sample, settings, eye, first) && first.camera == camera;
   out.rig = camera_rig(settings, camera);
@@ -2196,9 +2159,7 @@ bool globe_now(const GlobeSetup& setup, const HeadPose* head, const CameraSlip& 
   if (setup.model_mm_per_px > 0) {
     out.mm_per_px = setup.model_mm_per_px;  // the calibration's, measured on the iris
   } else {
-    CameraRig at = setup.rig;
-    at.distance = d;
-    out.mm_per_px = at.mm_per_px();
+    out.mm_per_px = setup.rig.mm_per_px(d);
   }
   // The lights, from the globe: on the head, as the calibration found the head (slipped with cameras
   // on the head); on the world, through the head's pose now.
@@ -2329,6 +2290,19 @@ bool average_eye_map(const EyeCamera& camera, double radius_mm, double mm_per_px
 EyeCameraAxes eye_camera_axes(const EyeCamera& c) {
   const CameraAxes a = camera_axes(c);
   return {{a.right.x, a.right.y, a.right.z}, {a.down.x, a.down.y, a.down.z}, {a.toward.x, a.toward.y, a.toward.z}};
+}
+
+CameraRig camera_seen_as(CameraRig rig, const Vec3& eye, double distance, const EyeCamera& seen) {
+  const CameraAxes a = camera_axes(seen);
+  rig.x = eye.x + distance * a.toward.x;
+  rig.y = eye.y + distance * a.toward.y;
+  rig.z = eye.z + distance * a.toward.z;
+  rig.mirror = !seen.direct_view;
+  // Looking at the eye's center; its body's right is its image's, unmirrored.
+  const double m = seen.direct_view ? 1.0 : -1.0;
+  set_camera_orientation(rig, Vec3{.x = -a.toward.x, .y = -a.toward.y, .z = -a.toward.z},
+                         Vec3{.x = m * a.right.x, .y = m * a.right.y, .z = m * a.right.z});
+  return rig;
 }
 
 bool eye_geometry_from_model(const nlohmann::json& eye_values, EyeGeometry& g, double& mm_per_px, bool& glints) {
