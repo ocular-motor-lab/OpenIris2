@@ -96,7 +96,7 @@ left out, or one that left this repository), so it can't load in place of the on
 ### A plugin built outside OpenIris 2
 
 Every build writes a **plugin kit** in its folder (`build/OpenIris2Config.cmake`,
-[PLUGINS-SPEC 22](spec/PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2-draft)): a project in
+[PLUGINS-SPEC 22](spec/PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2)): a project in
 another repository builds a plugin for that build with
 
 ```cmake

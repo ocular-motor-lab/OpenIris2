@@ -57,7 +57,7 @@ P4 (a stray reflection, iris peeking in at the edge, P1's halo) is taken for P4.
 
 Ryan's plugin is one function. Here it becomes four steps of the profile's eye pipeline, two the
 plugin's (P1 and P4) and two the core's (the rough center and the pupil)
-([PLUGINS-SPEC 18](PLUGINS-SPEC.md#18-steps-and-connections-not-slots)), each connected to the
+([PLUGINS-SPEC 18](PLUGINS-SPEC.md#18-steps-and-connections)), each connected to the
 others by what it reads, and each replaceable on its own
 ([PLUGINS-SPEC 2](PLUGINS-SPEC.md#2-one-rule-inputs-and-outputs)). P1's and P4's are the `dpi`
 plugin ([plugins/dpi](../../plugins/dpi/README.md)), a module loaded at start-up like the others

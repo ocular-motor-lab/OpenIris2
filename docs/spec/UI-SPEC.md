@@ -441,7 +441,7 @@ current pupil and glint stages:
 | Glint threshold | `pipeline.glints.threshold` | Corneal reflections vary with tears, glasses, contact lenses |
 
 The iris's true width (`subject.iris_mm`) is the subject's too, but it's set in Calibrate, not
-here ([12](#12-calibrate); [PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand-draft),
+here ([12](#12-calibrate); [PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand),
 decision 1); the iris's diameter in pixels typed in here (`iris.manual`) went (decision 4).
 
 Each step declares its labels too ("Pupil threshold"); the interface doesn't make them from the
@@ -523,7 +523,7 @@ like any measure, whether following is on or not.
   vector from the pupil to the glints: `center = glints + k × (glints − pupil)`, with
   `k = 5.7 / (10.4 − 5.7) ≈ 1.2`. A calibration that produces an eye model fits k for the subject
   (the value that keeps the center still across its targets; with no target, a placement by hand,
-  [PLUGINS-SPEC 8.8.1](PLUGINS-SPEC.md#881-the-eye-model-placed-by-hand-draft)) and keeps it with the calibration;
+  [PLUGINS-SPEC 8.8.1](PLUGINS-SPEC.md#881-the-eye-model-placed-by-hand)) and keeps it with the calibration;
   until one has run, and with other calibrations, k is the typical 1.2 (decision 8). The glints are their mean, when all the eye's usual
   glints are found (as many as its lights); a sample with one missing has no center, since the mean
   would jump. A small step after the pupil and glint steps, nearly free.
@@ -532,7 +532,7 @@ like any measure, whether following is on or not.
 - **From the pupil alone:** no center. Sample by sample, the pupil alone can't tell the head moving
   from the eye turning; following then uses a slow average of the pupil instead (below). Later, the
   eye model could refit the center slowly from the pupil's shape over the last seconds
-  ([PLUGINS-SPEC 8](PLUGINS-SPEC.md#8-calibration-draft)).
+  ([PLUGINS-SPEC 8](PLUGINS-SPEC.md#8-calibration)).
 
 **Following:**
 
@@ -740,7 +740,7 @@ For running the experiment. The traces are large; the cameras are small.
   bullseye with rings at 10°, 20° and 30° (chin up is up; right ear down is to our left, as the
   head beside it tips; past 30° a hollow dot on the edge); under them, yaw, pitch and roll, and
   above, which step measures it. **Relative to what:** the head in the world (since 2026-11-17,
-  [PLUGINS-SPEC 8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head-draft), part 3): a
+  [PLUGINS-SPEC 8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head), part 3): a
   headset's turn from its heading at rest with its tracking's pitch and roll (gravity's, as the PI
   chose them over a gravity output); with a face camera or a chin rest, facing the screen squarely
   is zero; its tooltip says so.
@@ -797,7 +797,7 @@ For running the experiment. The traces are large; the cameras are small.
   address, or in red *Connection lost: host, reconnecting*. Remote clients show only while
   JSON-RPC is open. With the slip step measuring it, *Head moved N mm* (*Cameras slipped N mm* with the eyes'
   cameras fixed to the head): how far the eye that moved
-  most has moved since calibration (`oi/head/slip`, [PLUGINS-SPEC 8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head-draft),
+  most has moved since calibration (`oi/head/slip`, [PLUGINS-SPEC 8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head),
   parts 2b and 4), the move and the roll on hover; amber, *calibrate again*, beyond the slip step's
   `range`.
 - **Notices** appear briefly in a corner; errors stay longer. No dialogs block the screen while
@@ -875,7 +875,7 @@ preview, so a remote client can draw it too, on the eye images it can ask for (`
 
 Shorthands name the common ones: *threshold-below*, *threshold-above*, *edge-band* (around the
 sibling `threshold`). (*iris-diameter*, a circle to match to the iris's edge, went with the
-typed-in iris size: [PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand-draft), decision 4; *size-min* and
+typed-in iris size: [PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand), decision 4; *size-min* and
 *size-max*, the pupil's size range, went with its largest radius: the largest pupil is the iris.)
 
 Previews are drawn from settings, and only while one is in use; overlays are drawn from outputs, all
@@ -1011,7 +1011,7 @@ What the current interface already does, kept as rules:
 | 2026-11-09 | Trace panels plot the output they name, not a fixed set of measures: the engine's trace history keeps the panels' columns, so any output can be traced, and a remote interface gets the same traces (ENGINE-SPEC 5.10). *+ Add panel* also offers every other measure being produced. |
 | 2026-11-09 | Calibration targets are shown on the tracking computer, on a remote interface's computer, or by a separate program ([12](#12-calibrate), ENGINE-SPEC 5.11). |
 | 2026-11-09 | Videos and recordings play **in place of the cameras**, not as a source of the profile: the source's card opens them (one video per camera; a recording with this profile's steps or its own, *As recorded*), and Setup and the card say what plays, with **Reprocess** and **Back to the cameras**. While reprocessing, the playback bar is a progress bar; on a file, Calibrate's procedures don't run; a remote window can't open or control files ([SPEC 16](SPEC.md#16-offline-processing)). (On a file, *Calibrate, 1 target* and *on the reference tracker* run: 12.) |
-| 2026-11-10 | The Data pipeline shows **steps and connections** ([PLUGINS-SPEC 18](PLUGINS-SPEC.md#18-steps-and-connections-not-slots)): boxes are steps, in the order they run, and lines are the connections. A step's card has its **Plugin** (another of the same kind that produces some of the same outputs can take its place), its **Inputs** with the step each comes from (a menu when several could, *None* for an optional one), **Read by** and **Remove this step**. **Add a step** lists every plugin not in use: P1 couldn't be added while the blob finder held the glints slot. Slots and their titles are gone. (*Add a step* became the Add card by kind, 2026-11-14: 13.4.) |
+| 2026-11-10 | The Data pipeline shows **steps and connections** ([PLUGINS-SPEC 18](PLUGINS-SPEC.md#18-steps-and-connections)): boxes are steps, in the order they run, and lines are the connections. A step's card has its **Plugin** (another of the same kind that produces some of the same outputs can take its place), its **Inputs** with the step each comes from (a menu when several could, *None* for an optional one), **Read by** and **Remove this step**. **Add a step** lists every plugin not in use: P1 couldn't be added while the blob finder held the glints slot. Slots and their titles are gone. (*Add a step* became the Add card by kind, 2026-11-14: 13.4.) |
 | 2026-11-10 | **Calibration gets a band of its own** in the Data pipeline, between *every frame* and *after each sample*, in its own color: its every-frame step and its procedures together. **Boxes say what they run on**: the source its cameras, an eye step how many images, a calibration which eyes. |
 | 2026-11-11 | **A Rig tab in Settings, before Data pipeline** (the PI): the rig drawn in 3D (cameras, eyes, head, lights, screen) with its measurements, a card to edit each part's numbers, and *Calibrate the cameras…*, where the camera calibration tool opens (not Tools). Not built. (*Built* 2026-11-11, but *Calibrate the cameras…*: the tool is the ☰ menu's greyed *Camera calibration*, later.) |
 | 2026-11-11 | **One box per calibration in the Data pipeline** (the PI): its procedures (*1 target*, *grid*) are named inside it, not boxes of their own; they read the same signals and write the same model, so separate boxes only drew the same lines twice. Calibrate keeps a Run for each. Revised the same day (the PI): the procedures together, but apart from what gives calibrated data, which runs every frame: **two boxes per calibration**, the every-frame step and, dashed under it, one box that fits its model (its procedures named in it, the models it makes among its outputs with their state, the targets from *Target display*). |
@@ -1037,8 +1037,8 @@ What the current interface already does, kept as rules:
 | 2026-11-17 | **Playing several cameras' files, they seek together** (the PI: "the images of the two eyes are out of sync" when scrolling, in every view): a seek is applied by every camera at the same frame. The Monitor keeps 40 s of the file either side of the frame shown; its thumbnails say which eye. |
 | 2026-11-17 | **The head under the Monitor's eye images** (the PI; first a slice in the Eyes tab, then "better in the monitor"): when a step gives the head's pose, the head in 3D and its pitch and roll in a bullseye, small. The angles are the pose's own (the PI's choice): a gravity output (`oi/head/gravity`, from a headset, a phone or an IMU) was the other way, not built. The Monitor, scrolling: frames more than two apart are never joined (a lone one a dot), where a spacing rule joined sparse frames. |
 | 2026-11-17 | **A panel's y axis: Range and Zero** (the PI): small toggles by its arrows; a fixed range follows the data's median unless Zero is fixed too, with − and + to zoom; saved with the profile. |
-| 2026-11-17 | **The subject's iris width in Calibrate** ([PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand-draft), the PI: "I thought we had agreed to have it there to edit it by hand"): the first row of *Models in effect*, and a row under each eye's numbers in *Calibrate by hand*, locked while a model made with it is in effect; *Clear the calibration* beside *Save* and *Load*. The Eyes tab's *Iris diameter* (`iris.manual`) went. |
-| 2026-11-17 | **The largest pupil is the iris** (the PI: "lets not make the max pupil size editable. It should just be iris size"): *Pupil size*, a range, is *Smallest pupil radius* alone; the pupil step looks as far as the iris's radius, the subject's iris width (set in Calibrate) over the pixel size ([PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand-draft)). The *Add a tracking step* button reads *Add a step*. |
+| 2026-11-17 | **The subject's iris width in Calibrate** ([PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand), the PI: "I thought we had agreed to have it there to edit it by hand"): the first row of *Models in effect*, and a row under each eye's numbers in *Calibrate by hand*, locked while a model made with it is in effect; *Clear the calibration* beside *Save* and *Load*. The Eyes tab's *Iris diameter* (`iris.manual`) went. |
+| 2026-11-17 | **The largest pupil is the iris** (the PI: "lets not make the max pupil size editable. It should just be iris size"): *Pupil size*, a range, is *Smallest pupil radius* alone; the pupil step looks as far as the iris's radius, the subject's iris width (set in Calibrate) over the pixel size ([PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand)). The *Add a tracking step* button reads *Add a step*. |
 
 ## 11. Open questions
 
@@ -1056,7 +1056,7 @@ What the current interface already does, kept as rules:
 ## 12. Calibrate
 
 A tab of the main window while tracking, between Eyes and Monitor. Calibration plugins
-([PLUGINS-SPEC 8](PLUGINS-SPEC.md#8-calibration-draft)) are chosen in Settings · Tracking like any
+([PLUGINS-SPEC 8](PLUGINS-SPEC.md#8-calibration)) are chosen in Settings · Tracking like any
 other step; this tab runs them. (*As built,* they're added in Settings · Data pipeline, its
 *Calibration* button, since *Tracking* became the settings list, 2026-11-14; their settings are
 in Tracking.)
@@ -1086,7 +1086,7 @@ in Tracking.)
   bar shows the target and the phase (settling, collecting), with **Stop**; the result (error,
   or why it wasn't fitted) stays below it.
 - **Models in effect:** first, **Iris width** (built 2026-11-17,
-  [PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand-draft)): the subject's
+  [PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand)): the subject's
   iris, white to white, left and right, typed in (`subject.iris_mm`, 11.7 mm, 8 to 16), the ruler
   every calibration reads. While a model made with it is in effect it's greyed, with a lock at the
   row's end whose tooltip says why: "Locked: the eye model was made with it. Clear the calibration,
@@ -1112,7 +1112,7 @@ in Tracking.)
   targets* ([PLUGINS-SPEC 8.8](PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start)). A
   procedure that needs another first (the webcam network's one target needs a grid) greys *Run*
   and says why.
-- **By hand** ([PLUGINS-SPEC 8.8.1](PLUGINS-SPEC.md#881-the-eye-model-placed-by-hand-draft), built
+- **By hand** ([PLUGINS-SPEC 8.8.1](PLUGINS-SPEC.md#881-the-eye-model-placed-by-hand), built
   2026-11-15): *Calibrate by hand*, the third procedure of the *3D eye model* (`gaze.eye_model`,
   beside *Calibrate, 1 target* and *Calibrate, N targets*; a plugin of its own until 2026-11-16), an
   alternative to the 9 targets, has no target. Its *Run* holds the frame

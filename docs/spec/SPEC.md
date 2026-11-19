@@ -145,7 +145,7 @@ These settle most design arguments.
 | **Analysis developer** | Write event detection or derived signals that run live or offline |
 | **Hardware integrator** | Add a camera, illuminator, head sensor or trigger I/O |
 | **Video analyst** | Track eyes in videos made elsewhere (a phone, OMLab Mobile, clinical clips), offline, and calibrate them as well as the video allows |
-| **Another lab's developer** | Build a plugin in its own repository, with the plugin kit, and add it to a copy of OpenIris 2 without rebuilding that ([PLUGINS-SPEC 22](PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2-draft)) |
+| **Another lab's developer** | Build a plugin in its own repository, with the plugin kit, and add it to a copy of OpenIris 2 without rebuilding that ([PLUGINS-SPEC 22](PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2)) |
 
 ## 4. Scope
 
@@ -384,7 +384,7 @@ any ─► Stopping ─► Idle            any ─► Error ─► Idle
 - Each command declares in which states it's allowed (see [14](#14-commands-and-remote-control));
   one that declares nothing is allowed in all.
 - **Calibration isn't a state of its own:** its procedures run while tracking or recording, on the
-  analysis thread, so a calibration can be recorded ([PLUGINS-SPEC 8](PLUGINS-SPEC.md#8-calibration-draft)).
+  analysis thread, so a calibration can be recorded ([PLUGINS-SPEC 8](PLUGINS-SPEC.md#8-calibration)).
   The code's list of states still has a `Calibrating` that nothing enters.
 - Video playback uses the same states, plus play, pause and seek controls (see
   [16](#16-offline-processing)).
@@ -500,7 +500,7 @@ research (Haslwanter 1995), shared with robotics (ROS).
 | **Camera** | OpenCV: x right, y down, z forward (out of the lens) | mm | Only in calibration files (intrinsics, extrinsics) |
 | **Head** | x forward, y left, z up. Origin between the eyes. | mm | All calibrated eye data, **including gaze vectors** |
 | **World/rig** | Same axes as the head at its reference position | mm | Head position and orientation |
-| **Screen** | Origin at screen center, x right, y up | mm, and pixels (origin top-left) | Gaze on the screen. No degrees: the head frame's angles are the degrees ([PLUGINS-SPEC 8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head-draft)). |
+| **Screen** | Origin at screen center, x right, y up | mm, and pixels (origin top-left) | Gaze on the screen. No degrees: the head frame's angles are the degrees ([PLUGINS-SPEC 8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head)). |
 
 ### 9.3 Rotations
 
@@ -629,7 +629,7 @@ Ellipse axes are **full lengths**, not half-axes, stated explicitly since librar
 
 **As built:** no infrared iris step yet. The iris's ellipse comes from the webcam's iris step
 (`iris.mediapipe`) and from SAM in videos (`iris.sam`). (Its size typed in for each eye, `iris.manual`,
-went in [PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand-draft), decision 4: the
+went in [PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand), decision 4: the
 subject's iris width in mm, set in Calibrate, is the ruler.)
 
 ### 10.5 Eyelids
@@ -647,7 +647,7 @@ subject's iris width in mm, set in Calibrate, is the ruler.)
 the outline; and, for infrared cameras, `eyelids.edges` (2026-11-15): the opening, the landmarks
 (the eye's corners and the lids' extremes) and the outline, through lashes and blinks, 0.17 ms a frame
 and eye, the first step to read its past through the core's window
-([PLUGINS-SPEC 24](PLUGINS-SPEC.md#24-infrared-eyelids-the-first-step-that-reads-over-time-draft), 24.9).
+([PLUGINS-SPEC 24](PLUGINS-SPEC.md#24-infrared-eyelids-the-first-step-that-reads-over-time), 24.9).
 
 **[open]** Which optional eyelid representation, if any, becomes standard.
 
@@ -679,7 +679,7 @@ and eye, the first step to read its past through the core's window
 ### 11.1 Steps
 
 A profile's pipeline is **steps**: each a plugin in use, with its own ID
-([PLUGINS-SPEC 18](PLUGINS-SPEC.md#18-steps-and-connections-not-slots)).
+([PLUGINS-SPEC 18](PLUGINS-SPEC.md#18-steps-and-connections)).
 
 ```
 source → frame-set steps → eye steps, for each view → calibrations → analysis
@@ -815,7 +815,7 @@ targets go through presenters instead ([PLUGINS-SPEC 8.3](PLUGINS-SPEC.md#83-tar
   learned models (`models/<plugin>/`).
 - **Built outside OpenIris 2:** a lab's own plugin is built in its own repository with the plugin
   kit (`find_package(OpenIris2)`) and added to the user's plugins folder
-  ([PLUGINS-SPEC 22](PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2-draft)).
+  ([PLUGINS-SPEC 22](PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2)).
 - **Design, not built:** a plugin declaring commands of its own (today the core makes the commands
   of a plugin's source) and one optional panel of its own in the interface
   ([PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-plugin-can-declare)).
@@ -1664,15 +1664,15 @@ Each list is the source; this is an index, as of 2026-11-15.
     binocular gaze on the screen; an eye model backtracked from a regression's fit.
   - [8.5.1](PLUGINS-SPEC.md#851-torsion-from-the-iris-pattern): the torsion reference in
     calibration files, the wedges' jitter on soft irises, torsion's subject parameters per eye.
-  - [8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head-draft), question 5: the head's
+  - [8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head), question 5: the head's
     roll and the head's frame.
   - [9.2](PLUGINS-SPEC.md#92-sensors-are-sources-draft), questions 1 and 3: devices and sources (a
     profile with a sensor and no camera); a sensor's values in the samples file.
   - [10](PLUGINS-SPEC.md#10-what-every-plugin-can-declare): a step that keeps state in pixels when
     its view's scale changes.
-  - [16.6](PLUGINS-SPEC.md#166-a-segmentation-network-for-videos-draft): SAM's lid clicks in
+  - [16.6](PLUGINS-SPEC.md#166-a-segmentation-network-for-videos): SAM's lid clicks in
     color, strong side gaze, CoreML processes stopping each other, how its model files ship.
-  - [18.12](PLUGINS-SPEC.md#1812-not-in-this-change-open): a step that needs both eyes' results,
+  - [18.12](PLUGINS-SPEC.md#1812-not-built-yet-open): a step that needs both eyes' results,
     a second copy with its own subject parameters, consumers choosing a step.
   - [19.7](PLUGINS-SPEC.md#197-not-in-this-draft-open): more than two processing threads, the rig's
     geometry as a model for a 3D pupil, a joint step on two views' images, the eye regions step's
