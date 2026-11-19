@@ -3,14 +3,14 @@
 //
 //   #include "openiris/plugin.hpp"
 //
-//   OI_PLUGIN(saccadejs, "1.0.0", "Webcam gaze with SaccadeJS's eye network") {
+//   OI_PLUGIN(webcam, OI_PLUGIN_VERSION, OI_PLUGIN_DESCRIPTION) {
 //     FrameSetStageRegistry::instance().add({"eyes.saccadejs", …});
 //   }
 //
 // Built as a module (the default), that's the module's two exported C functions,
 // oi_plugin_info() and oi_plugin_register(); built in (OPENIRIS_BUILTIN_PLUGINS, which defines
-// OI_PLUGIN_BUILTIN), the same code becomes oi_plugin_info_saccadejs() and
-// oi_plugin_register_saccadejs(), listed in the core's built-in plugins. Either way the core runs
+// OI_PLUGIN_BUILTIN), the same code becomes oi_plugin_info_webcam() and
+// oi_plugin_register_webcam(), listed in the core's built-in plugins. Either way the core runs
 // the body once, before the first profile is applied (load_plugins(), plugin_loader.hpp); what it
 // registers is stamped with the plugin's name. Throwing from the body, or setting plugin.error,
 // says it failed.

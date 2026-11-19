@@ -1,6 +1,6 @@
-// gaze.dpi on the synthetic eyes that show P4 (DPI-SPEC 8, PLUGINS-SPEC 8.6): calibrated in the
-// tracker with the plugin's profile "Synthetic DPI rig (basic)". The other regression calibrations' tests
-// are in tests/test_gaze_regression.cpp.
+// gaze.dpi, the 3D eye model with P1 and P4, on the synthetic eyes that show P4 (DPI-SPEC 9,
+// PLUGINS-SPEC 8.8.2): calibrated in the tracker with the plugin's profile "Synthetic DPI rig
+// (basic)". The eye model's own tests are in tests/test_eye_model.cpp.
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 

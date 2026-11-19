@@ -106,7 +106,7 @@ The PI asked (2026-11-10) that head calibration work with the headset: "mostly s
 reference". Since 2026-11-17 it's the core's head step, `head.sensor`, with the head at rest set by
 `head.reference`, in both Varjo profiles
 ([PLUGINS-SPEC 8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head), parts 3 and
-4; first `head.pose`, a calibration plugin):
+4):
 
 - **The gaze calibration's one target takes the head's zero too** (Calibrate, *Calibrate, 1
   target*): looking at the center target with the head at rest, the median heading and position
@@ -205,8 +205,8 @@ itself (designed, never built: [PLUGINS-SPEC 17.9](PLUGINS-SPEC.md#179-untested)
    eye camera stream. To check on the lab's headset.
 9. *Answered (2026-11-11, [PLUGINS-SPEC 8.11](PLUGINS-SPEC.md#811-frames-and-references),
    decisions 2 and 4):* the headset's world keeps gravity's up and zeroes only the heading at rest,
-   taken by the eye's one target, applied by quaternions (exact for any rest posture);
-   `head.reference` goes. Built 2026-11-17 (`head.pose`, section 5). To check on the headset: that
+   taken by the eye's one target (`head.reference`), applied by quaternions (exact for any rest
+   posture). Built 2026-11-17 (`head.sensor`, section 5). To check on the headset: that
    Varjo's tracking space has gravity's up.
 10. *Answered (2026-11-11, PLUGINS-SPEC 8.11, decision 3):* gaze in the world is a core output,
     per eye and both together, whenever the head's pose is known. Built per eye 2026-11-17

@@ -4,8 +4,8 @@
   "kind": "measure",
   "scope": "eye",
   "status": "draft",
-  "user": "Where the eye points in the world (the room, or a headset's virtual space): the head's orientation combined with the eye's in the head. Given when the eyes' cameras move with the head (a headset, goggles) and a tracker measures the head (the 3D eye model gives it).",
-  "developer": "PLUGINS-SPEC 8.11 decision 3, 8.12 parts 3 and 4. From the 3D eye model (gaze.eye_model): oi/head/orientation times the eye's line of sight in the head (oi/gaze/direction), a unit vector in the world frame of SPEC 9.2, and its Fick angles (the subject's signs, as oi/gaze/angles), when the eye's camera is on the head and the head is measured this frame. Not with cameras fixed to the world (a desk), where gaze relative to the head is already in the rig's frame (8.12, question 5).",
+  "user": "Where the eye points in the world (the room, or a headset's virtual space): the head's orientation combined with the eye's in the head. Given when the eyes' cameras move with the head (a headset, goggles) and the head step gives the head this frame (the 3D eye model gives it).",
+  "developer": "PLUGINS-SPEC 8.11 decision 3, 8.12 parts 3 and 4. From the 3D eye model (gaze.eye_model, and gaze.dpi, the same model with P1 and P4): oi/head/orientation times the eye's line of sight in the head (oi/gaze/direction), a unit vector in the world frame of SPEC 9.2, and its Fick angles (the subject's signs, as oi/gaze/angles), when the eye's camera is on the head and the head is measured this frame. Not with the cameras on the world: in a chin rest it would equal gaze in the head, and with a measured head (a webcam) it isn't built (8.11).",
   "fields": [
     {
       "id": "direction",

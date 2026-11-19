@@ -8,8 +8,9 @@ Eye tracking in a Varjo headset from its own eye cameras, with the head's moveme
   right), 8-bit images at the stream's size and rate (640 × 480 expected), paired by Varjo's frame
   numbers. Settings `source.varjo.*`; the headset opens when tracking starts.
 - **What the source gives with each frame** (its own outputs, the step *Source*: VARJO-SPEC 10):
-  `oi/head/orientation` and `oi/head/position` from the pose that comes with the frame, so the head
-  and the eyes are always the same moment; and Varjo's own gaze and pupil size per eye
+  `oi/head/tracker_pose`, the headset's orientation and position in Varjo's tracking space from the
+  pose that comes with the frame, so the head and the eyes are always the same moment (the head step
+  `head.sensor` gives the head in the world from it); and Varjo's own gaze and pupil size per eye
   (`varjo/gaze`, `varjo/pupil`, this plugin's outputs, in `outputs/`), beside OpenIris's, to
   compare (off with `source.varjo.gaze`). A recording gives them back when it plays.
 - **A simulated headset** (`source.varjo.input` = `simulated`): synthetic eyes, a moving head and

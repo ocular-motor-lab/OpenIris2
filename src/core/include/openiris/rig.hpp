@@ -33,7 +33,7 @@ struct RigLight {
   friend bool operator==(const RigLight&, const RigLight&) = default;
 };
 
-/// What the rig's cameras share: where the eyes usually are, and the lights.
+/// What the rig's cameras share: the lights.
 struct RigShared {
   bool lights_head_fixed = true;  ///< The lights move with the head (goggles), or stay with the world (a desk).
   std::vector<RigLight> lights;

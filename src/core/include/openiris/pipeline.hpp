@@ -1,5 +1,5 @@
 // Pipelines (PLUGINS-SPEC 18): each eye's steps, any number of them, in the order their
-// connections give (steps.hpp). No slots: a stage is placed by what it reads and produces.
+// connections give (steps.hpp): a stage is placed by what it reads and produces.
 //
 // Stages are registered by name and created from profiles. Each declares what it reads and
 // provides (declare(), PLUGINS-SPEC 3.10) and works through handles on the frame's sample; the
@@ -124,7 +124,8 @@ class StageRegistry : public Registry<StageInfo> {
 /// Registers the built-in stages (called once by the engine).
 void register_builtin_stages();
 void register_glint_stages();
-/// The torsion stages: "torsion.iris", a wrapper that measures nothing yet (PLUGINS-SPEC 8.5).
+/// Torsion: the stage "torsion.iris", from the iris pattern, and the calibration "torsion.reference",
+/// which sets its reference (PLUGINS-SPEC 8.5, 8.5.1).
 void register_torsion_stages();
 /// The eyelids for infrared cameras: "eyelids.edges" (PLUGINS-SPEC 24).
 void register_eyelid_stages();
@@ -221,8 +222,10 @@ class FrameSetStageRegistry : public Registry<FrameSetStageInfo> {
 
 /// Registers "eye.center": where the eye's center is in the image, the slip (PLUGINS-SPEC 8.12).
 void register_eye_center_stages();
-/// The head's frame-set steps (PLUGINS-SPEC 8.12 part 4): "head.fixed" (a head-fixed setup's head)
-/// and "head.sensor" (a head-free setup's, from a tracker or the face), in stages_head.cpp.
+/// The head's frame-set steps (PLUGINS-SPEC 8.12 part 4): "head.fixed" (a head-fixed setup's head),
+/// "head.sensor" (a head-free setup's, from a tracker or the face) and "head.slip" (how far the head
+/// moved against its cameras, from the frames before); and the calibration "head.reference" (a
+/// tracker's rest), in stages_head.cpp.
 void register_head_stages();
 
 }  // namespace oi

@@ -69,7 +69,7 @@ For video files, install OpenCV (for example with vcpkg) and pass `-DOpenCV_DIR=
 
 Everything beyond the core is a plugin in `plugins/`, built as a module that every program loads
 when it starts ([PLUGINS-SPEC 17](spec/PLUGINS-SPEC.md#17-loading-plugins)): `build/bin/plugins/`
-holds `openiris-mediapipe`, `openiris-saccadejs`, `openiris-spinnaker`, `openiris-varjo` and the others (`.dylib`, `.dll` or
+holds `openiris-webcam`, `openiris-spinnaker`, `openiris-varjo` and the others (`.dylib`, `.dll` or
 `.so`), and the core is a shared library the programs and the plugins share. The log says which
 plugins were found, which loaded, and why one didn't; so does `openiris2 --describe` (on macOS,
 `build/bin/OpenIris2.app/Contents/MacOS/OpenIris2 --describe`).
@@ -164,8 +164,8 @@ cmake --build build --target package    # the same, zipped: build/OpenIris2-<ver
 (`--component OpenIris2` leaves out the headers and static libraries that the downloaded
 dependencies would install too. The rules are in `cmake/Package.cmake`.)
 
-The copy has the app, its plugin modules (`openiris-mediapipe`, `openiris-saccadejs`,
-`openiris-spinnaker`: [Plugins](#plugins)), the libraries they use (the core, OpenCV, ONNX Runtime,
+The copy has the app, its plugin modules (`openiris-webcam`, `openiris-spinnaker` and the others:
+[Plugins](#plugins)), the libraries they use (the core, OpenCV, ONNX Runtime,
 and the libraries those use), the learned models (`models/`) and the third-party licenses. It runs
 from any folder: the app looks for its plugins and models next to itself before anywhere else
 (`$OPENIRIS_PLUGINS` and `$OPENIRIS_MODELS` still come first). The command-line tools

@@ -36,7 +36,7 @@ RenderedEyeParams dpi_setup() {
 }
 
 /// The truth of a frame the tracker's rendered source made, from its view: the eye at the time it
-/// was rendered (as plugins/rendered/tests does it).
+/// was rendered (as tests/test_rendered_eye.cpp does it).
 RenderedEyeTruth truth_of(const ViewInfo& vi, const RenderedEyeParams& p) {
   const Eye eye = vi.camera == 0 ? Eye::Left : Eye::Right;
   return rendered_eye_truth(p, vi.camera, rendered_eye_state(eye, vi.hw_timestamp, p));

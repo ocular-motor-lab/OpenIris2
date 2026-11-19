@@ -442,7 +442,7 @@ current pupil and glint stages:
 
 The iris's true width (`subject.iris_mm`) is the subject's too, but it's set in Calibrate, not
 here ([12](#12-calibrate); [PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand),
-decision 1); the iris's diameter in pixels typed in here (`iris.manual`) went (decision 4).
+decision 1).
 
 Each step declares its labels too ("Pupil threshold"); the interface doesn't make them from the
 paths.

@@ -167,7 +167,7 @@ struct ParamDesc {
   std::function<std::string(const Value&)> check;
   /// What the UI draws on the eye image while the value changes (UI-SPEC 8.2): a Preview, or one
   /// of its shorthands ("threshold-below"…). A setting with one is a subject parameter: it's
-  /// adjusted watching the eye, in the Adjust tab (UI-SPEC 5.3).
+  /// adjusted watching the eye, in the Eyes tab (UI-SPEC 5.3).
   Preview preview;
   /// Per-eye settings (UI-SPEC 8.1): declared once as `base`, stored as base + ".left" and
   /// base + ".right". `eye` is 0 (left) or 1 (right); -1 for ordinary settings.

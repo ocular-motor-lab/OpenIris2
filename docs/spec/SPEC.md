@@ -551,11 +551,12 @@ their own (`oi/pupil/center`), so a step reads exactly what it uses
 | `oi/pupil_approx` | `center`, `size`: a quick first pass, for the steps after it | — |
 | `oi/pupil` | `center` (area centroid), `size` (area, equivalent diameter), `contour` (radial shape), `ellipse` ([10.2](#102-pupil)) | — |
 | `oi/glints` | A list: position, size, labels ([10.3](#103-glints)) | — |
-| `oi/iris` | `center`, `size`, `ellipse`, `contour` ([10.4](#104-iris)) | Radius in mm |
+| `oi/iris` | `center`, `size`, `ellipse`, `contour` ([10.4](#104-iris)) | — (the true width is set by hand, [10.4](#104-iris)) |
 | `oi/eyelids` | `opening`, `outline`, `profile`, `landmarks` ([10.5](#105-eyelids)) | — |
 | `oi/torsion` | `angle`: raw, in the image ([10.6](#106-torsion)) | Reference pattern |
-| `oi/head` | `orientation`, `position`, `relative` | Head reference |
-| `oi/gaze` | Each eye's `angles`, `direction`, `eye_orientation`, `screen_point`; both eyes' `conjugate_angles`, `conjugate_screen_point`, `vergence`; `reference` (another tracker's gaze) | Eye model, gaze maps |
+| `oi/eye` | `center`: where the eye's center of rotation is in the image | — |
+| `oi/head` | `orientation`, `position` (the head in the world), `slip` (moved against its cameras), `tracker_pose`, `camera_pose` (as a tracker or a camera gives it) | Head model (each eye's place), head reference (a tracker's rest) |
+| `oi/gaze` | Each eye's `angles`, `direction`, `eye_orientation`, `screen_point`, `world`; both eyes' `conjugate_angles`, `conjugate_screen_point`, `vergence`; `reference` (another tracker's gaze) | Eye model, gaze maps |
 | `oi/face` | `detection`, `landmarks` (webcams) | — |
 | `oi/eyes` | `embedding`: a network's numbers for both eyes | — |
 | `oi/target` | Where a file says the subject's target was | — |
@@ -621,16 +622,16 @@ at an angle, its image really is an ellipse, so an ellipse is the right model he
 
 - **Per frame:** the center, and the ellipse's axes and angle as seen in the image (they change with
   gaze direction).
-- **Fixed:** the true radius in mm, in the eye model, estimated during calibration.
+- **Fixed:** the true width in mm (white to white, about 11.7 mm): the subject's, set by hand in
+  Calibrate (`subject.iris_mm`), never fitted; each model records the width it was made with
+  ([PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand)).
 - Hidden parts: the fit uses only the visible part of the edge, and the quality says how much of it
   was visible.
 
 Ellipse axes are **full lengths**, not half-axes, stated explicitly since libraries disagree.
 
 **As built:** no infrared iris step yet. The iris's ellipse comes from the webcam's iris step
-(`iris.mediapipe`) and from SAM in videos (`iris.sam`). (Its size typed in for each eye, `iris.manual`,
-went in [PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand), decision 4: the
-subject's iris width in mm, set in Calibrate, is the ruler.)
+(`iris.mediapipe`) and from SAM in videos (`iris.sam`).
 
 ### 10.5 Eyelids
 
