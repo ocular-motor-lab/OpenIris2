@@ -658,10 +658,11 @@ default), is a turn fixed in the eye: the eye is turned as Listing's law says fo
 then by its own torsion about it, and kappa takes its line of sight to its pupil's axis in every
 position (`eye_orientation()`, `kappa_turn()`; back from the pupil's axis, `line_of_sight()`, exactly
 in a few iterations). Kappa as an offset of the Fick angles, as it was until 2026-11-19, put gaze up
-to 0.8° off at 30° up and torsion 0.4° (the PI: *"Yes, start with kappa"*, *"Listing's law"*). The camera sees it close to orthographically from its
-direction (azimuth, elevation, image roll, mirror): the rig's camera ([8.9](#89-the-camera-calibration))
-seen from where the eye is (8.12), its direction worked out from its pose, its roll as typed. With `use_glints` it reads the pupil-to-glint vector, which
-follows the camera moving on the head. Every frame it gives the eye's orientation in the head frame
+to 0.8° off at 30° up and torsion 0.4° (the PI: *"Yes, start with kappa"*, *"Listing's law"*). The eye is
+in 3D, fixed in the head, seen through the rig's camera exactly ([8.5.3](#853-the-eye-model-in-3d-through-the-cameras-lens-draft-building)):
+its pupil through the camera's pinhole, the camera moving around it as the head and the slip move
+it. With `use_glints` it reads the pupil-to-glint vector, the glint the nearest light's reflection
+on the cornea, which follows the camera moving on the head. Every frame it gives the eye's orientation in the head frame
 (`oi/gaze/eye_orientation`, `oi/gaze/direction`, `oi/gaze/angles`): one orientation, built from the
 pupil's axis and the measured torsion in the camera's frame and turned into the head's (8.5.1),
 gaze and the Fick torsion read from it; without torsion, Listing's law's in the head's frame.
@@ -669,19 +670,15 @@ With the cameras on a measured head it gives gaze in the world (`oi/gaze/world`)
 `follow_head` (on by default) each model moves with its globe as the head step and the slip say.
 Its procedures:
 
-- **One target** (`one_point`, the default): typical values give roughly right gaze from the start;
-  one look at the center places each eye in the image, keeping what a grid fitted (so it re-zeroes
-  after the camera moved). Enough for many tasks, and the only calibration some setups can do.
-- **A grid** (`grid`, 3 × 3 by default, at least 5 targets seen): Levenberg-Marquardt on where the
-  eye is, the pupil's distance and kappa, typical values as priors (the camera's direction stays the
-  rig's); the cornea's center from eye.center's k when the glints show it (`fitted` lists
-  `cornea`; one that gives no eye's shape, the pupil outside the cornea's sphere, is left in
-  proportion); then a polynomial on what the model leaves (`oi/model/gaze_correction`), in gaze angles:
-  second order from 9 targets, else linear (`correction`: or linear always). On synthetic eyes,
-  within 0.1° on a ±10° grid; with the correction, 0.06°.
+- **One target** (`one_point`, the default): the default eye gives roughly right gaze from the
+  start; one look at the center places each eye's center (its depth with its prior, moved by the
+  iris's width when that clearly disagrees), keeping what a grid fitted (so it re-zeroes after the
+  camera moved). Enough for many tasks, and the only calibration some setups can do.
+- **A grid** (`grid`, 3 × 3 by default, at least 5 targets seen): the eye's center, its size, kappa
+  and, with glints, the cornea, each with its prior (8.5.3; the camera's pose stays the rig's); then a
+  polynomial on what the model leaves (`oi/model/gaze_correction`), in gaze angles: second order from
+  9 targets, else linear (`correction`: or linear always).
 - **By hand**, with no target ([8.8.1](#881-the-eye-model-placed-by-hand)).
-
-*Not built:* gaze from the glints with the lights' geometry; perspective.
 
 **Targets are angles,** in the head frame, from the point between the eyes; each eye's fit uses its
 own direction to them at `calibration.display.distance` (parallax, 8.12). *Not built:* targets
@@ -939,8 +936,24 @@ by hand (the globe's edge in the image sets the eye's depth). A plugin's own sig
 the eye seen orthographically about where it is, which is what its signal's model needs.
 
 **Building, in steps:** (1) the eye through the lens and the fit with priors, tested against the
-rendered eyes; (2) the fits and gaze on the pupil; (3) the pupil-to-glint vector; (4) the readers;
-each leaves every test passing.
+rendered eyes; (2) the fits and gaze on the pupil; (3) the pupil-to-glint vector; (4) the readers
+(torsion, the eyelids, DPI, the drawing for placing by hand), through the eye seen orthographically
+about where it is until then; each leaves every test passing.
+
+**Steps 2 and 3, built** (2026-11-20, `gaze.eye_model`): the fits and gaze through the lens, on the
+pupil and on the pupil-to-glint vector (gaze from the vector solved each frame, Newton's method from
+the pupil's own axis). The glints count on the vector, and in a grid for the cornea; when the rig
+doesn't give its lights, a light at the camera is taken and the glints' offset from it fitted
+(`glint_offset_px`), so only how they move counts. When the rig doesn't give the camera (its sensor's
+size, as for videos of unknown setups), its lens is the model's own: its focal length fitted with the
+depth where the rig's distances put it, its center in a grid. Each prior is a normal near its mean
+with Student's t's tail (4 degrees of freedom): the typed distance holds unless the data clearly
+disagree (an iris 40 % larger in the image than the rig's distance allows moves the eye there).
+Placed by hand, the eye is on the camera's ray through the center placed, where the globe's size and
+the rig's distance agree; the zero turns the camera's direction as seen from the eye, its roll kept.
+On the bench's eyes in 3D, by hand and one target after it exact to 1e-3°; a grid with glints
+gives the cornea's share of the eye's size to 0.5 %, and the size and the depth as the priors
+split them 50 mm from the camera. The globe moved with the head and the slip, exact to 1e-12 px.
 
 **Step 1, built** (`Eye3D`, `eye_project`, `eye_pupil_axis`, `eye_model.hpp`; `fit_with_priors`,
 `prior_fit.hpp`): through the pinhole and back exactly (1e-9°). Against the rendered eyes (the
@@ -2475,6 +2488,7 @@ Decisions taken while a section was drafted are listed in that section too, with
 | 2026-11-20 | **The eye model owns its shape; the glints measure the cornea; the pixel size follows the depth** ([8.5](#85-the-basic-sets), [8.8.1](#881-the-eye-model-placed-by-hand), [8.12](#812-the-eyes-places-parallax-and-the-head)): the PI: *"everything should come from the eye model. And it is the model itself that should have default values"*. `EyeShape` (the pupil's distance, the cornea's center and radius) is each eye's, its defaults the model's, Le Grand's, defined once; what isn't measured follows the eye's size; every reader (the eye model's fits and apply, eye.center, head.slip, torsion, the eyelids' sphere from the cornea's apex, DPI's P4 and center, the glints' and the drawing's helpers) takes it from the model. eye.center's k, fitted on the glints, measures the cornea's center (on the pupil-to-glint vector, the pupil's distance too), so `center_k` goes; by hand the cornea slider sets the cornea's center and the typed pupil's distance scales the shape. The pixel size where the globe is goes with the pupil's depth as the camera comes nearer or goes; `CameraRig::mm_per_px` takes a depth, the eye's pupil distance the caller's. A typical head's 63 mm is the head model's (`kTypicalEyeDistanceMm`). |
 | 2026-11-20 | **The model's camera follows the head as one rotation** ([8.12](#812-the-eyes-places-parallax-and-the-head) part 5): `camera_turned` turns the model's camera seen from the globe by the rotation the poses gave it, in place of adding the angles' differences, which went 4.7° wrong for a 25°, 15° and 20° head turn before a camera 30° below. Next (the PI: *"wouldn't it be better to just use intrinsic and extrinsic matrices?"*): one pose type and one camera intrinsics for every frame, angles only where a person types or reads them, then the eye model's camera as a pose and the eye projected through the camera's lens, each parameter with a prior from flat to fixed. |
 | 2026-11-20 | **One pose type, one camera, one vector** ([8.12](#812-the-eyes-places-parallax-and-the-head) part 5): `geometry.hpp`'s `Pose`, `Camera` (pose and `Intrinsics`) and `Vec3` arithmetic in place of `HeadPose`, `CameraSlip`, `RigCameraPose`, the axes triples and the private vector types; the mirror is the lens's. Same numbers. |
+| 2026-11-20 | **The eye model in 3D, through the camera's lens** ([8.5.3](#853-the-eye-model-in-3d-through-the-cameras-lens-draft-building), steps 1 to 3): `oi/model/eye` holds the eye's center, shape and kappa and the camera as the model has it (pose and lens) in the head's frame, the lights and, on the vector, the glints' offset; the center in the image, the pixel size and the camera's angles from the eye go. One fit with priors (`fit_with_priors`; settings `prior.*`) for the grid, one target and by hand; `fitted` lists what the data gave more than half of, `priors` each parameter's report. Gaze from the pupil's ray against its sphere, or the vector solved each frame; the camera moves around the eye as the head and the slip say. `center_k` and the k-based cornea measurement go: the glints' reflections measure the cornea directly. Readers not yet through the lens see the eye orthographically about where it is. |
 
 ## 15. Open questions
 

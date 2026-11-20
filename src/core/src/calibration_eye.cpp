@@ -13,6 +13,7 @@
 #include "openiris/calibration.hpp"
 #include "openiris/eye_model_signal.hpp"
 #include "openiris/head_angles.hpp"
+#include "openiris/prior_fit.hpp"
 #include "openiris/rig.hpp"
 
 namespace oi {
@@ -31,19 +32,10 @@ struct EyeImagePoints {
 };
 bool eye_image_points(const Camera& camera, const EyeShape& shape, const Vec3& light, const Vec3& center,
                       EyeImagePoints& out, const Vec3& axis = {.x = 1.0, .y = 0.0, .z = 0.0}) {
-  const Vec3 lens = camera.position();
-  const Vec3 cornea = center + shape.cornea_offset_mm * axis;
-  const double r = shape.cornea_radius_mm;
-  // The law of reflection: the cornea's normal at the glint halves the directions to the light and to
-  // the camera, from the glint. From the cornea's center first, then from where that puts the glint.
-  Vec3 n = unit(unit(light - cornea) + unit(lens - cornea));
-  Vec3 glint = cornea + r * n;
-  for (int i = 0; i < 5; ++i) {
-    n = unit(unit(light - glint) + unit(lens - glint));
-    glint = cornea + r * n;
-  }
+  const Eye3D eye{.center = center, .shape = shape, .camera = camera};
   return camera.project(center, out.cx, out.cy) &&
-         camera.project(center + shape.pupil_distance_mm * axis, out.px, out.py) && camera.project(glint, out.gx, out.gy);
+         camera.project(center + shape.pupil_distance_mm * axis, out.px, out.py) &&
+         eye_glint(eye, axis, light, out.gx, out.gy);
 }
 
 }  // namespace
@@ -180,11 +172,13 @@ bool least_squares(const std::vector<std::array<double, 6>>& rows, const std::ve
 
 // ---- The plugin ----
 
-/// One target's median input for one eye.
+/// One target's medians for one eye: the pupil, the first glint, and this eye's line of sight to it.
 struct Observation {
-  double h = 0, v = 0;  // the target, as this eye sees it
-  double x = 0, y = 0;  // the pupil (or pupil-to-glint vector), px
-  Target at;            // the target as shown, from the point between the eyes
+  double h = 0, v = 0;          // the target as this eye sees it: Fick, deg, in the head's axes
+  double x = kNaN, y = kNaN;    // the pupil, px
+  double gx = kNaN, gy = kNaN;  // the first glint, px; NaN: none
+  Target at;                    // the target as shown, from the point between the eyes
+  [[nodiscard]] bool glint() const { return std::isfinite(gx) && std::isfinite(gy); }
 };
 
 /// Each observation's target as the core worked it out for this eye (the rig's frame), in the axes
@@ -207,163 +201,199 @@ void aim(std::vector<Observation>& obs, const Vec3& place, double distance, cons
   }
 }
 
-/// The parameters a fit with several targets adjusts, with what they start from.
-struct Parameters {
-  double cx = 0, cy = 0;
-  double pupil_distance = EyeShape{}.pupil_distance_mm;  ///< The eye's size.
-  double azimuth = 0, elevation = 0, roll = 0, kappa_h = 0, kappa_v = 0;
-  static constexpr int kCount = 8;
-  double& operator[](int i) {
-    double* p[kCount] = {&cx, &cy, &pupil_distance, &azimuth, &elevation, &roll, &kappa_h, &kappa_v};
-    return *p[i];
-  }
-  /// The eye's shape at any size (scaled to the pupil's distance): the default's, or with the cornea
-  /// a calibration measured.
-  EyeShape proportions;
-  /// How far the first glint moves against the cornea's center, as the rig's light and camera show
-  /// this eye (slip_geometry): what the pupil-to-glint vector shows of the eye's size is
-  /// pupil distance − glint_shift × cornea offset.
-  double glint_shift = 1.0;
-  [[nodiscard]] EyeShape shape() const { return proportions.scaled_to(pupil_distance); }
-};
-
-/// The glint shift `p`'s eye has as `view` shows it with the rig's `lights`.
-void seen_by(Parameters& p, const EyeView& view, const std::vector<RigLight>& lights) {
-  p.glint_shift = slip_geometry(view, lights, p.shape()).glint_shift;
-}
-
-/// The default eye model, and where the rig says the camera is.
-Parameters start(int e, const EyeView& view, const std::vector<RigLight>& lights) {
-  Parameters p;
-  p.azimuth = view.camera_place.azimuth;
-  p.elevation = view.camera_place.elevation;
-  p.roll = view.camera_place.roll;
-  // Nasal: to the subject's right for the left eye.
-  p.kappa_h = e == 0 ? kTypicalKappaNasalDeg : -kTypicalKappaNasalDeg;
-  seen_by(p, view, lights);
-  return p;
-}
-
-EyeGeometry geometry(const Parameters& p, double mm_per_px, bool glints, bool direct) {
-  const EyeShape shape = p.shape();
-  EyeGeometry g;
-  g.center_x = p.cx;
-  g.center_y = p.cy;
-  g.gain = (shape.pupil_distance_mm - (glints ? p.glint_shift * shape.cornea_offset_mm : 0.0)) / mm_per_px;
-  g.camera = {p.azimuth, p.elevation, p.roll, direct};
-  g.kappa_h = p.kappa_h;
-  g.kappa_v = p.kappa_v;
-  return g;
-}
-
-/// Puts the eye in the image so that the line of sight at (h, v) shows the pupil at (x, y).
-bool place(Parameters& p, double mm_per_px, bool glints, bool direct, const Observation& o) {
-  p.cx = p.cy = 0.0;
-  double x = 0, y = 0;
-  if (!eye_project(geometry(p, mm_per_px, glints, direct), o.h, o.v, x, y)) return false;
-  p.cx = o.x - x;
-  p.cy = o.y - y;
-  return true;
-}
-
-/// One eye's values; `iris_mm`: the iris's true width it was made with (PLUGINS-SPEC 8.13), beside
-/// the pixel size.
-Json encode(const Parameters& p, double mm_per_px, double iris_mm, bool glints, bool direct, const Json& fitted) {
-  Json v = {{"input", glints ? "pupil-glint" : "pupil"},
-            {"center_px", {{"x", p.cx}, {"y", p.cy}}},
-            {"mm_per_px", mm_per_px},
-            {"iris_mm", iris_mm},
-            {"camera", {{"azimuth", p.azimuth}, {"elevation", p.elevation}, {"roll", p.roll}, {"direct_view", direct}}},
-            {"kappa_deg", {{"h", p.kappa_h}, {"v", p.kappa_v}}},
-            {"fitted", fitted}};
-  v.update(eye_shape_json(p.shape()));
+/// The eye's values in the eye model (PLUGINS-SPEC 8.5.3): the eye and the camera as the model has
+/// it, in the head's frame as its calibration found it.
+Json eye_3d_json(const Eye3D& eye) {
+  const Camera& c = eye.camera;
+  const Vec3 at = c.position();
+  const Quaternion& q = c.frame_from_camera.rotation;
+  Json v = {{"center_mm", {eye.center.x, eye.center.y, eye.center.z}},
+            {"kappa_deg", {{"h", eye.kappa_h}, {"v", eye.kappa_v}}},
+            {"camera",
+             {{"position_mm", {at.x, at.y, at.z}},
+              {"rotation", {q.w, q.x, q.y, q.z}},
+              {"focal_px", c.lens.f},
+              {"center_px", {c.lens.cx, c.lens.cy}},
+              {"mirrored", c.lens.mirrored}}}};
+  v.update(eye_shape_json(eye.shape));
   return v;
-}
-
-/// False when `v` isn't an eye: its center, its shape, its pixel size and the width it was made with
-/// are needed. The glint shift isn't the model's: the rig's (seen_by), where the vector is read.
-bool decode_eye(const Json& v, Parameters& p, double& mm_per_px, double& iris_mm, bool& glints, bool& direct) {
-  if (!v.is_object() || !v.contains("center_px")) return false;
-  iris_mm = v.value("iris_mm", 0.0);
-  if (!(iris_mm > 0) || !eye_shape_from_json(v, p.proportions)) return false;
-  glints = v.value("input", "pupil") == "pupil-glint";
-  p.cx = v["center_px"].value("x", 0.0);
-  p.cy = v["center_px"].value("y", 0.0);
-  p.pupil_distance = p.proportions.pupil_distance_mm;
-  mm_per_px = v.value("mm_per_px", 0.07);
-  const Json& c = v.contains("camera") ? v["camera"] : Json::object();
-  p.azimuth = c.value("azimuth", 0.0);
-  p.elevation = c.value("elevation", 0.0);
-  p.roll = c.value("roll", 0.0);
-  direct = c.value("direct_view", false);
-  const Json& k = v.contains("kappa_deg") ? v["kappa_deg"] : Json::object();
-  p.kappa_h = k.value("h", 0.0);
-  p.kappa_v = k.value("v", 0.0);
-  return mm_per_px > 0;
 }
 
 /// A model placed by hand (PLUGINS-SPEC 8.8.1): it lists what the person set.
 bool placed_by_hand(const Json& eye_values) { return eye_values.is_object() && eye_values.contains("placed"); }
 
-/// The pupil, or the pupil-to-glint vector, of an eye on a sample. False if unusable; `tracked`
-/// says whether the eye's view had a frame.
-bool eye_input(const SampleBlock& s, const In<out::PupilCenter>& center, const In<out::Glints>& glints_in, int eye,
-               bool glints, double& x, double& y, bool& tracked) {
-  const int view = s.layout().view_of(static_cast<Eye>(eye));
-  tracked = view >= 0 && s.info.views[static_cast<std::size_t>(view)].tracked;
-  if (!tracked) return false;
-  const auto c = s.get(center, view);
-  if (!c.good()) return false;
-  x = c->center.x;
-  y = c->center.y;
-  if (glints) {
-    const auto g = s.get(glints_in, view);
-    if (!g || g->glints.count < 1) return false;
-    x -= g->glints.items[0].position.x;
-    y -= g->glints.items[0].position.y;
-  }
-  return !std::isnan(x) && !std::isnan(y);
+/// The model's eye was fitted by a grid (its size or kappa the data's), not placed by one target or
+/// by hand alone.
+bool grid_fitted(const Json& eye_values) {
+  const Json f = eye_values.value("fitted", Json::array());
+  return std::find(f.begin(), f.end(), Json("pupil_distance")) != f.end() ||
+         std::find(f.begin(), f.end(), Json("kappa")) != f.end();
 }
 
-// ---- The eye model placed by hand (PLUGINS-SPEC 8.8.1) ----
-
-/// Turns the camera's direction (azimuth and elevation; the roll and the mirror stay) so that the
-/// line of sight straight ahead shows the pupil at (x, y): the frame placed on is the subject looking
-/// at zero. Newton's method from the rig's direction. False if no direction does.
-bool aim_camera(Parameters& p, double mm_per_px, bool direct, double x, double y) {
-  constexpr double kStep = 1e-3;  // deg, for the derivatives
-  for (int iteration = 0; iteration < 60; ++iteration) {
-    double px = 0, py = 0;
-    if (!eye_project(geometry(p, mm_per_px, false, direct), 0, 0, px, py)) return false;
-    const double rx = px - x, ry = py - y;
-    if (std::hypot(rx, ry) < 1e-7) return true;
-    double j[4];  // dx/daz, dx/del, dy/daz, dy/del
-    for (int k = 0; k < 2; ++k) {
-      Parameters plus = p, minus = p;
-      (k == 0 ? plus.azimuth : plus.elevation) += kStep;
-      (k == 0 ? minus.azimuth : minus.elevation) -= kStep;
-      double ax = 0, ay = 0, bx = 0, by = 0;
-      if (!eye_project(geometry(plus, mm_per_px, false, direct), 0, 0, ax, ay) ||
-          !eye_project(geometry(minus, mm_per_px, false, direct), 0, 0, bx, by)) {
-        return false;
-      }
-      j[k] = (ax - bx) / (2 * kStep);
-      j[2 + k] = (ay - by) / (2 * kStep);
-    }
-    const double det = j[0] * j[3] - j[1] * j[2];
-    if (std::abs(det) < 1e-12) return false;
-    double da = -(j[3] * rx - j[1] * ry) / det;
-    double de = -(-j[2] * rx + j[0] * ry) / det;
-    const double most = std::max(std::abs(da), std::abs(de));
-    if (most > 10) {  // at most 10° a step
-      da *= 10 / most;
-      de *= 10 / most;
-    }
-    p.azimuth = std::clamp(p.azimuth + da, -85.0, 85.0);
-    p.elevation = std::clamp(p.elevation + de, -85.0, 85.0);
+/// The pupil and the first glint of an eye on a sample, px; the glint NaN when there's none. False
+/// without a pupil; `tracked` says whether the eye's view had a frame.
+bool pupil_and_glint(const SampleBlock& s, const In<out::PupilCenter>& center, const In<out::Glints>& glints_in, int eye,
+                     double& px, double& py, double& gx, double& gy, bool& tracked) {
+  const int view = s.layout().view_of(static_cast<Eye>(eye));
+  tracked = view >= 0 && s.info.views[static_cast<std::size_t>(view)].tracked;
+  gx = gy = kNaN;
+  if (!tracked) return false;
+  const auto c = s.get(center, view);
+  if (!c.good() || std::isnan(c->center.x) || std::isnan(c->center.y)) return false;
+  px = c->center.x;
+  py = c->center.y;
+  if (const auto g = s.get(glints_in, view); g && g->glints.count >= 1) {
+    gx = g->glints.items[0].position.x;
+    gy = g->glints.items[0].position.y;
   }
-  double px = 0, py = 0;
-  return eye_project(geometry(p, mm_per_px, false, direct), 0, 0, px, py) && std::hypot(px - x, py - y) < 1e-3;
+  return true;
+}
+
+/// The lights the glints are from, in the eye's frame: the rig's; none, a light at the camera.
+std::vector<Vec3> lights_or_camera(std::vector<Vec3> lights, const Camera& camera) {
+  if (lights.empty()) lights.push_back(camera.position());
+  return lights;
+}
+
+/// The first glint as the eye shows it with the pupil's axis `axis` (head frame): of the lights'
+/// reflections, the nearest to (gx, gy), the glint seen. False when none reaches the camera.
+bool nearest_glint(const Eye3D& eye, const Vec3& axis, const std::vector<Vec3>& lights, double gx, double gy, double& x,
+                   double& y) {
+  double best = std::numeric_limits<double>::infinity();
+  for (const Vec3& l : lights) {
+    double u = 0, v = 0;
+    if (!eye_glint(eye, axis, l, u, v)) continue;
+    if (const double d = std::hypot(u - gx, v - gy); d < best) {
+      best = d;
+      x = u;
+      y = v;
+    }
+  }
+  return std::isfinite(best);
+}
+
+/// The pupil's axis (head frame, unit) whose pupil and first glint show the pupil-to-glint vector
+/// seen (the pupil at (px, py), the glint at (gx, gy)): Newton's method from the pupil's own axis, the
+/// light the glint's the one nearest it there. False when it doesn't settle.
+bool pupil_axis_from_vector(const Eye3D& eye, const std::vector<Vec3>& lights, double px, double py, double gx,
+                            double gy, Vec3& axis) {
+  if (!eye_pupil_axis(eye, px, py, axis)) axis = unit(eye.camera.position() - eye.center);
+  // The axis as two angles (Fick, rad), turned until the vector is the one seen.
+  double a = std::atan2(-axis.y, axis.x), b = std::asin(std::clamp(axis.z, -1.0, 1.0));
+  auto axis_of = [](double h, double v) {
+    return Vec3{.x = std::cos(v) * std::cos(h), .y = -std::cos(v) * std::sin(h), .z = std::sin(v)};
+  };
+  // Which light: the one whose glint is nearest the glint seen, from where it starts.
+  std::vector<Vec3> light;
+  {
+    double best = std::numeric_limits<double>::infinity();
+    for (const Vec3& l : lights) {
+      double u = 0, v = 0;
+      if (eye_glint(eye, axis, l, u, v) && std::hypot(u - gx, v - gy) < best) {
+        best = std::hypot(u - gx, v - gy);
+        light = {l};
+      }
+    }
+    if (light.empty()) return false;
+  }
+  auto vector_at = [&](double h, double v, double& vx, double& vy) {
+    const Vec3 d = axis_of(h, v);
+    double ux = 0, uy = 0, lx = 0, ly = 0;
+    if (!eye.camera.project(eye.center + eye.shape.pupil_distance_mm * d, ux, uy) || !eye_glint(eye, d, light[0], lx, ly)) {
+      return false;
+    }
+    vx = ux - lx;
+    vy = uy - ly;
+    return true;
+  };
+  const double wx = px - gx, wy = py - gy;
+  constexpr double kStep = 1e-5;  // rad
+  for (int iteration = 0; iteration < 20; ++iteration) {
+    double vx = 0, vy = 0, ax = 0, ay = 0, bx = 0, by = 0;
+    if (!vector_at(a, b, vx, vy) || !vector_at(a + kStep, b, ax, ay) || !vector_at(a, b + kStep, bx, by)) return false;
+    const double j00 = (ax - vx) / kStep, j01 = (bx - vx) / kStep, j10 = (ay - vy) / kStep, j11 = (by - vy) / kStep;
+    const double det = j00 * j11 - j01 * j10;
+    if (!(std::abs(det) > 1e-12)) return false;
+    const double rx = wx - vx, ry = wy - vy;
+    const double da = (j11 * rx - j01 * ry) / det, db = (-j10 * rx + j00 * ry) / det;
+    a += da;
+    b += db;
+    if (std::hypot(da, db) < 1e-10) break;
+  }
+  axis = axis_of(a, b);
+  return true;
+}
+
+/// The eye's orientation (head frame) from its pupil's axis (head frame): kappa fixed in it,
+/// Listing's law's about the line of sight, and the torsion measured, when it is, in the camera's
+/// frame (the head's as it stood against the camera at the calibration, `turn` from there to now;
+/// PLUGINS-SPEC 8.5.1) turned into the head's.
+Quaternion orientation_from_axis(const Vec3& axis, const Eye3D& eye, double torsion, const Quaternion& turn) {
+  if (!std::isfinite(torsion)) return eye_orientation(line_of_sight(axis, eye.kappa_h, eye.kappa_v, 0.0), 0.0);
+  const Vec3 in_camera = rotate(quaternion_inverse(turn), axis);
+  return quaternion_product(turn,
+                            eye_orientation(line_of_sight(in_camera, eye.kappa_h, eye.kappa_v, torsion), torsion));
+}
+
+/// The eye's priors (PLUGINS-SPEC 8.5.3): each parameter's width, as the settings say.
+struct Priors {
+  double depth = 2.0, across = 10.0, size = 1.0, cornea = 1.0, kappa = 2.0;  // mm, mm, mm, mm, deg
+  double iris = 0.4;  // mm: the spread of the subject's iris width, against what the image shows of it
+};
+
+/// Turns the camera about the eye's center so that the line of sight straight ahead shows the pupil
+/// at (x, y): a placement's zero (PLUGINS-SPEC 8.8.1). The camera's direction as seen from the eye
+/// (azimuth, elevation) is what turns, its roll as seen from there kept; the eye's center stays where
+/// it shows. Newton's method; false if no direction does.
+bool aim_at_zero(Eye3D& eye, double x, double y) {
+  const Eye3D start = eye;
+  const bool direct = !start.camera.lens.mirrored;
+  EyeCamera seen0;
+  double distance = 0;
+  if (!camera_from_globe(start.camera, start.center, direct, seen0, distance)) return false;
+  const EyeCameraAxes from = eye_camera_axes(seen0);
+  auto turned = [&](double azimuth, double elevation) {
+    // The rotation that takes the camera as seen from the eye to that direction: to · fromᵀ.
+    const EyeCameraAxes to = eye_camera_axes(EyeCamera{azimuth, elevation, seen0.roll, direct});
+    const Quaternion q = quaternion_from_axes(turned_as(from, to, {.x = 1.0, .y = 0.0, .z = 0.0}),
+                                              turned_as(from, to, {.x = 0.0, .y = 1.0, .z = 0.0}),
+                                              turned_as(from, to, {.x = 0.0, .y = 0.0, .z = 1.0}));
+    Eye3D m = start;
+    m.camera.frame_from_camera = Pose{.rotation = kNoTurn, .translation = start.center} * Pose{.rotation = q} *
+                                 Pose{.rotation = kNoTurn, .translation = -start.center} * start.camera.frame_from_camera;
+    return m;
+  };
+  const Vec3 ahead{.x = 1.0, .y = 0.0, .z = 0.0};
+  double a = seen0.azimuth, b = seen0.elevation;
+  constexpr double kStep = 1e-4;  // deg
+  for (int iteration = 0; iteration < 60; ++iteration) {
+    double px = 0, py = 0, ax = 0, ay = 0, bx = 0, by = 0;
+    if (!eye_project(turned(a, b), ahead, 0.0, px, py) || !eye_project(turned(a + kStep, b), ahead, 0.0, ax, ay) ||
+        !eye_project(turned(a, b + kStep), ahead, 0.0, bx, by)) {
+      return false;
+    }
+    const double rx = x - px, ry = y - py;
+    if (std::hypot(rx, ry) < 1e-9) {
+      eye = turned(a, b);
+      return true;
+    }
+    const double j00 = (ax - px) / kStep, j01 = (bx - px) / kStep, j10 = (ay - py) / kStep, j11 = (by - py) / kStep;
+    const double det = j00 * j11 - j01 * j10;
+    if (!(std::abs(det) > 1e-12)) return false;
+    a += (j11 * rx - j01 * ry) / det;
+    b += (-j10 * rx + j00 * ry) / det;
+  }
+  return false;
+}
+
+/// The center of the eye's image to start from when the lens's center isn't the rig's: where the
+/// pupil showed at the target nearest straight ahead (the camera aimed at the eye, as a camera with
+/// no pose given is taken to be).
+Point lens_center_start(const std::vector<Observation>& obs) {
+  const auto nearest = std::min_element(obs.begin(), obs.end(), [](const Observation& a, const Observation& b) {
+    return std::hypot(a.h, a.v) < std::hypot(b.h, b.v);
+  });
+  return nearest == obs.end() ? Point{} : Point{nearest->x, nearest->y};
 }
 
 class EyeModelCalibration : public CalibrationPlugin {
@@ -376,36 +406,39 @@ class EyeModelCalibration : public CalibrationPlugin {
   [[nodiscard]] std::string name() const override { return name_; }
 
   void declare(Declarations& d) override {
-    d.describe("3D eye model", "Gaze from a model of each eye: targets, or placed by hand",
-               "Where each eye looks, from a model of the eye: the pupil turning on a sphere around the eye's center, "
-               "seen by the camera, and the angle between the pupil's axis and the line of sight. Starts from typical "
-               "values: one look at a target is enough for roughly right gaze, and a grid of targets fits the model "
-               "to the subject and corrects what's left. After a grid, one target places it again and says how far "
-               "off it was (the drift). Or Calibrate by hand, with no targets to look at (videos with no calibration, "
-               "eyes that can't look at targets): it holds the frame shown and draws the eye model on each eye, to drag "
-               "until the drawn iris matches the iris (the globe's center and size, the cornea along the pupil's axis, "
-               "kappa typed), and the eye's corners for the eyelids; if the subject looks at the zero position on that "
-               "frame, say so. 1 px of the globe's center is about 0.25° at 0.045 mm per pixel.",
-               "PLUGINS-SPEC 8.5. Per eye: the pupil (or the pupil-to-glint vector, whose sphere's radius is the "
-               "pupil's distance minus the cornea's offset) on a sphere around the center of rotation, seen "
-               "orthographically from the camera's direction (azimuth, elevation, image roll, mirror), the eye turned as "
-               "Listing's law says for its line of sight (and its measured torsion about it), kappa a turn fixed in the "
-               "eye from the line of sight to the pupil's axis. One target: population values (pupil 10.4 mm from the center of rotation, "
-               "kappa 5° nasal), the camera settings and the pixel size (the subject's iris width, subject.iris_mm, "
-               "over the iris's width in the image when a step gives it, oi/iris/size, else the rig's), and the target "
-               "places the eye in the image. Each eye records the width it was made with (iris_mm), and a model in "
-               "effect's width is used over the setting (PLUGINS-SPEC 8.13). A grid: "
-               "Levenberg-Marquardt on the pupil's distance, the camera's direction and kappa, with typical values "
-               "as priors, then a polynomial correction (linear from 5 targets, second order from 9 unless "
-               "correction is linear) on the "
-               "remaining errors, in gaze angles. Torsion from a torsion stage, when there is one, is the third "
-               "angle of the eye's orientation (0, Fick, otherwise). By hand (PLUGINS-SPEC 8.8.1): calibration.place "
-               "gives, for the frame calibration.start held, per eye the globe's center and the pixel size (the "
-               "globe's size, from the iris's width: 12.3 mm for an 11.7 mm iris), the pupil's distance and kappa, and the eye's corners "
-               "(PLUGINS-SPEC 24.10); the camera's direction the rig's, or with the zero the one that shows the pupil "
-               "for straight ahead. The model lists what the hand set (placed); gaze from it is labelled \"by hand\"; "
-               "it replaces a grid's model, whose correction goes. Placing starts from the last placement by hand, "
-               "else from the glints and the rig's lights, else typical values.");
+    d.describe("3D eye model", "Gaze from each eye in 3D: targets, or placed by hand",
+               "Where each eye looks, from a model of the eye in 3D: its center in the head, the pupil turning on a "
+               "sphere around it, the cornea in front, and the angle between the pupil's axis and the line of sight, "
+               "seen through the camera's lens where the rig puts the camera. Starts from a typical eye where the rig "
+               "says eyes are: one look at a target places it, and a grid of targets fits it to the subject and "
+               "corrects what's left. Each of its numbers has a prior (Calibration's eye priors): the eye's depth "
+               "follows the rig's typed distances unless the data clearly say otherwise. After a grid, one target "
+               "places it again and says how far off it was (the drift). Or Calibrate by hand, with no targets to "
+               "look at: it holds the frame shown and draws the eye model on each eye, to drag until the drawn iris "
+               "matches the iris (the globe's center and size, the cornea along the pupil's axis, kappa typed), and "
+               "the eye's corners for the eyelids; if the subject looks at the zero position on that frame, say so.",
+               "PLUGINS-SPEC 8.5.3. Per eye, in the head's frame as the calibration found it: the center of rotation, "
+               "the shape (EyeShape: the pupil's distance, the cornea's center and radius), kappa (a turn fixed in "
+               "the eye; the eye turned as Listing's law says, and by its measured torsion), and the camera as the "
+               "model has it (the rig's pose and lens, a by-hand zero's turn, the lens's center when the rig doesn't "
+               "give the sensor's size); the lights. The pupil through the camera's pinhole, exactly; back, the "
+               "camera's ray meets the pupil's sphere. With use_glints the pupil-to-glint vector: the first glint is "
+               "the nearest light's reflection on the cornea, and gaze is solved each frame (Newton's method). Each "
+               "frame the camera where the head step and the slip put it (GlobeOf), the eye where it was. Fits: "
+               "maximum a posteriori (fit_with_priors) on the pupil at each target, the first glint where it shows "
+               "and the iris's width against the subject's (PLUGINS-SPEC 8.13), each parameter with a prior "
+               "(prior.*: the eye's depth and place across, its size, the cornea, kappa); fitted lists what the data "
+               "gave more than half of, priors each parameter's value, prior, spread and the data's share. One "
+               "target: the eye's center, the rest the model in effect's or the default's. A grid: the center, the "
+               "size, kappa and, with glints, the cornea; then a polynomial correction (linear from 5 targets, second "
+               "order from 9 unless correction is linear) on the remaining errors, in gaze angles. By hand "
+               "(PLUGINS-SPEC 8.8.1): calibration.place gives, for the frame calibration.start held, per eye the "
+               "globe's center and the pixel size at the pupil (the globe's size, from the iris's width), the "
+               "shape and kappa, and the eye's corners (PLUGINS-SPEC 24.10): the eye on the camera's ray through "
+               "the center that far; with the zero, the camera turned about it so the pupil shows straight ahead. "
+               "The model lists what the hand set (placed); gaze from it is labelled \"by hand\"; it replaces a "
+               "grid's model, whose correction goes. Placing starts from the last placement by hand, else from the "
+               "glints and the rig's lights, else the default eye looking straight ahead.");
     Settings& s = d.settings();
     use_glints_ = Param<bool>{s.declare_bool(d.prefix() + "use_glints", false,
                                              "Use the pupil-to-glint vector instead of the pupil: follows the camera "
@@ -437,13 +470,34 @@ class EyeModelCalibration : public CalibrationPlugin {
     head_model_ = d.provide<out::ModelHead>(
         "Where each eye is in the head, and where the head was, when a procedure finds where the eyes are "
         "(PLUGINS-SPEC 8.14).");
+    // Each parameter's prior (PLUGINS-SPEC 8.5.3): its width; 0 holds it.
+    prior_depth_ = Param<double>{s.declare_double(
+        d.prefix() + "prior.depth", 2.0, 0.0, 50.0, "mm",
+        "How sure the eye's depth is where the rig's typed distances put it: the data move it only as far as they're "
+        "sure of beyond this. 0: held there.")};
+    prior_across_ = Param<double>{s.declare_double(
+        d.prefix() + "prior.across", 10.0, 0.0, 100.0, "mm",
+        "How sure the eye's place across (left, up) is where the head model, or a typical head, has it.")};
+    prior_size_ = Param<double>{s.declare_double(
+        d.prefix() + "prior.size", 1.0, 0.0, 10.0, "mm",
+        "How sure the eye's size (the pupil's distance from its center, 10.4 mm typical) is: with a far camera the "
+        "size and the depth trade off, and this splits them.")};
+    prior_cornea_ = Param<double>{s.declare_double(
+        d.prefix() + "prior.cornea", 1.0, 0.0, 10.0, "mm",
+        "How sure the cornea's center is where the eye's size puts it in proportion; the glints measure it.")};
+    prior_kappa_ = Param<double>{s.declare_double(
+        d.prefix() + "prior.kappa", 2.0, 0.0, 20.0, "deg",
+        "How sure kappa, the line of sight against the pupil's axis, is at 5° nasal.")};
+    prior_iris_ = Param<double>{s.declare_double(
+        d.prefix() + "prior.iris", 0.4, 0.05, 5.0, "mm",
+        "How far the subject's iris width may be off what's set (Iris width): its width in the image tells the "
+        "eye's distance that well.")};
     follow_head_ = Param<bool>{s.declare_bool(
         d.prefix() + "follow_head", true,
         "Follow the head: when it moves against the cameras (in a chin rest, or goggles or a headset slipping), each "
         "eye's model moves with its globe, so gaze stays right: where the head step puts the head and the slip "
         "predicted for the frame (the Slip step, which needs the Eye's center step, glints and the rig's sensor sizes) "
-        "move the globe, and the model's center and its camera, as seen from the globe, with it. Off: the model as "
-        "calibrated; the slip is still measured and warned about.")};
+        "move the camera against the eye. Off: the model as calibrated; the slip is still measured and warned about.")};
     slip_ = d.can_use<out::HeadSlip>(
         "Following the head: how far it has moved against the cameras since calibration (head.slip), for this frame.");
     position_ = d.can_use<out::HeadPosition>(
@@ -590,7 +644,8 @@ class EyeModelCalibration : public CalibrationPlugin {
       // What was found on the frame.
       double px = kNaN, py = kNaN;
       bool tracked = false;
-      const bool pupil = eye_input(sample, center_, glints_, e, false, px, py, tracked);
+      double first_gx = 0, first_gy = 0;
+      const bool pupil = pupil_and_glint(sample, center_, glints_, e, px, py, first_gx, first_gy, tracked);
       if (pupil) eye["pupil"] = {px, py};
       Json glints = Json::array();
       std::vector<Point> found;
@@ -621,56 +676,61 @@ class EyeModelCalibration : public CalibrationPlugin {
         mm_per_px = iris_mm / iris->diameter;
         eye["iris_px"] = iris->diameter;
       }
+      // The eye seen orthographically about where it'd be (what the drawing shows): its center, the
+      // pixel size, its shape and kappa.
       const auto& rig_lights = rig->camera(view.camera).lights;
-      Parameters p = start(e, view, rig_lights);
-      const bool direct = view.camera_place.direct_view;
+      EyeShape shape;
+      double kappa_h = e == 0 ? kTypicalKappaNasalDeg : -kTypicalKappaNasalDeg, kappa_v = 0;
+      Point center{kNaN, kNaN};
       std::string from;
-      Parameters q;
-      double scale = 0, held = 0;
-      bool vector = false, d = false;
-      const bool in_effect = current && current->values.contains(eye_key(e)) &&
-                             decode_eye(current->values[eye_key(e)], q, scale, held, vector, d);
-      if (in_effect) {
-        // The eye's shape: the model in effect's.
-        p.proportions = q.proportions;
-        p.pupil_distance = q.pupil_distance;
-      }
-      if (in_effect && placed_by_hand(current->values[eye_key(e)]) && !vector) {
-        p = q;
+      Eye3D in_effect;
+      bool vector = false;
+      const bool has_model = model_in_effect(current, e, in_effect, vector);
+      if (has_model) shape = in_effect.shape;  // the eye's shape: the model in effect's
+      if (has_model && placed_by_hand(current->values[eye_key(e)]) && !vector) {
+        double scale = 0;
+        const EyeGeometry g = orthographic_view(in_effect, scale);
+        center = {g.center_x, g.center_y};
         mm_per_px = scale;
+        kappa_h = in_effect.kappa_h;
+        kappa_v = in_effect.kappa_v;
         from = "the placement in effect";
       } else if (pupil && !found.empty()) {
         // The cornea's center from the glints and the rig's lights, and the globe on the line from the
         // pupil through it, as the eye's shape puts it (UI-SPEC 5.6).
         std::vector<Vec3> lights;
-        for (const auto& l : rig_lights) {
-          lights.push_back({.x = l.x - view.place.x, .y = l.y - view.place.y, .z = l.z - view.place.z});
-        }
+        for (const auto& l : rig_lights) lights.push_back(Vec3{.x = l.x, .y = l.y, .z = l.z} - view.place);
         double cx = 0, cy = 0;
-        if (globe_from_glints(found, px, py, lights, p.shape(), view.camera_place, view.distance, mm_per_px, cx, cy)) {
-          p.cx = cx;
-          p.cy = cy;
-          if (std::hypot(px - p.cx, py - p.cy) < 0.9 * p.pupil_distance / mm_per_px) {
-            from = lights.empty() ? "the glints (a light at the camera taken: the rig has none)" : "the glints and the rig's lights";
-          }
+        if (globe_from_glints(found, px, py, lights, shape, view.camera_place, view.distance, mm_per_px, cx, cy) &&
+            std::hypot(px - cx, py - cy) < 0.9 * shape.pupil_distance_mm / mm_per_px) {
+          center = {cx, cy};
+          from = lights.empty() ? "the glints (a light at the camera taken: the rig has none)" : "the glints and the rig's lights";
         }
         if (from.empty()) eye["glints_unused"] = "the glints found don't match the rig's lights";
       }
-      if (from.empty() && pupil && place(p, mm_per_px, false, direct, Observation{0, 0, px, py})) {
-        from = in_effect ? "the eye model in effect's shape, the eye looking straight ahead"
-                         : "the default eye model, looking straight ahead";
+      if (from.empty() && pupil) {
+        // As if the eye looked straight ahead.
+        EyeGeometry g;
+        g.center_x = g.center_y = 0.0;
+        g.gain = shape.pupil_distance_mm / mm_per_px;
+        g.camera = view.camera_place;
+        g.kappa_h = kappa_h;
+        if (double x = 0, y = 0; eye_project(g, 0, 0, x, y)) {
+          center = {px - x, py - y};
+          from = has_model ? "the eye model in effect's shape, the eye looking straight ahead"
+                           : "the default eye model, looking straight ahead";
+        }
       }
       if (from.empty()) {
         // No pupil: the middle of the eye's view.
         const Rect& r = sample.info.views[static_cast<std::size_t>(v)].region;
-        p.cx = r.x + r.width / 2.0;
-        p.cy = r.y + r.height / 2.0;
+        center = {r.x + r.width / 2.0, r.y + r.height / 2.0};
         from = "the middle of the eye's image";
       }
-      eye["start"] = {{"center", {p.cx, p.cy}},
+      eye["start"] = {{"center", {center.x, center.y}},
                       {"mm_per_px", mm_per_px},
-                      {"shape", eye_shape_json(p.shape())},
-                      {"kappa_deg", {p.kappa_h, p.kappa_v}}};
+                      {"shape", eye_shape_json(shape)},
+                      {"kappa_deg", {kappa_h, kappa_v}}};
       eye["from"] = from;
       eyes[eye_key(e)] = std::move(eye);
     }
@@ -678,15 +738,12 @@ class EyeModelCalibration : public CalibrationPlugin {
   }
 
 
+
   void apply(SampleBlock& s, const Models& models, const SettingsSnapshot& settings) override {
     const auto eye = models.get(eye_model_);
     const auto correction = models.get(correction_model_);
     const auto rig = rig_of(models, cameras_);
-    const auto head_model = models.get(head_model_);
-    if (eye != decoded_eye_ || correction != decoded_correction_ || rig != decoded_rig_ || head_model != decoded_head_ ||
-        s.layout_ptr().get() != decoded_layout_) {
-      decode(eye, correction, rig, head_model, s);
-    }
+    if (eye != decoded_eye_ || correction != decoded_correction_) decode(eye, correction);
     place_eyes(s, settings, models, rig);
     std::array<BothEyesGaze::EyeGaze, kEyeCount> both{};
     for (int e = 0; e < kEyeCount; ++e) {
@@ -700,17 +757,12 @@ class EyeModelCalibration : public CalibrationPlugin {
       // mirror, the other way when the camera faces the eye. NaN: not measured.
       double torsion = kNaN;
       if (const int view = s.layout().view_of(static_cast<Eye>(e)); view >= 0) {
-        if (const auto t = s.get(torsion_, view); t.good()) torsion = m.geometry.camera.direct_view ? -t->angle : t->angle;
+        if (const auto t = s.get(torsion_, view); t.good()) torsion = m.eye.camera.lens.mirrored ? t->angle : -t->angle;
       }
       const bool measured_torsion = std::isfinite(torsion);
-      // The eye's orientation in the camera's frame, from its line of sight (or its pupil's axis,
-      // kappa fixed in the eye) and the torsion, turned into the head's frame by how the camera has
-      // turned in it since the calibration (place_eyes); without torsion, Listing's law's in the
-      // head's frame. Exact: gaze and torsion both read from it.
-      const Quaternion& turn = turn_[i];
-      auto in_head = [&](const Vec3& line_in_camera) {
-        return quaternion_product(turn, eye_orientation(line_in_camera, torsion));
-      };
+      // The eye's orientation in the head's frame: from its pupil's axis there, the camera where the
+      // head and the slip have put it (place_eyes), kappa fixed in the eye, and the torsion.
+      const Eye3D& now = now_[i];
       Quaternion orientation;
       if (signal_) {
         // From the plugin's signal (PLUGINS-SPEC 8.8.2), the same way every frame: none (or a model
@@ -721,31 +773,29 @@ class EyeModelCalibration : public CalibrationPlugin {
           continue;
         }
         double h = 0, v = 0;
-        if (!signal_->gaze(signal_buf_, now_[i], m.mm_per_px, m.signal_values, shift_[i], h, v)) {
+        if (!signal_->gaze(signal_buf_, ortho_now_[i], ortho_mm_[i], m.signal_values, shift_[i], h, v)) {
           b.status = Status::Failed;
           not_measured(s, e, b.status);
           continue;
         }
         const Vec3 line = fick_direction(h, v);
-        orientation = measured_torsion ? in_head(rotate(quaternion_inverse(turn), line)) : eye_orientation(line, 0.0);
+        orientation = measured_torsion ? quaternion_product(turn_[i], eye_orientation(rotate(quaternion_inverse(turn_[i]), line), torsion))
+                                       : eye_orientation(line, 0.0);
       } else {
-        double x = 0, y = 0;
+        double px = 0, py = 0, gx = 0, gy = 0;
         bool tracked = false;
-        if (!input(s, e, m.glints, x, y, tracked)) {
+        if (!pupil_and_glint(s, center_, glints_, e, px, py, gx, gy, tracked) || (m.glints && !std::isfinite(gx))) {
           b.status = tracked ? Status::NoPupil : Status::NotMeasured;
           not_measured(s, e, b.status);
           continue;
         }
-        // The pupil's axis, the eye where the head and the slip have moved it (place_eyes).
         Vec3 axis;
-        if (!eye_pupil_axis(now_[i], x, y, axis)) {
+        if (!gaze_of(now, lights_[i], m.glints, m.glint_offset, px, py, gx, gy, axis)) {
           b.status = Status::Failed;
           not_measured(s, e, b.status);
           continue;
         }
-        const double kh = m.geometry.kappa_h, kv = m.geometry.kappa_v;
-        orientation = measured_torsion ? in_head(line_of_sight(rotate(quaternion_inverse(turn), axis), kh, kv, torsion))
-                                       : eye_orientation(line_of_sight(axis, kh, kv, 0.0), 0.0);
+        orientation = orientation_from_axis(axis, now, torsion, turn_[i]);
       }
       Vec3 line = rotate(orientation, Vec3{.x = 1.0, .y = 0.0, .z = 0.0});
       double h = std::atan2(-line.y, line.x) / kRad, v = std::asin(std::clamp(line.z, -1.0, 1.0)) / kRad;
@@ -782,8 +832,10 @@ class EyeModelCalibration : public CalibrationPlugin {
     bool average = true;  // placed by one target only: no grid fitted it
     bool by_hand = false;  // placed by hand (PLUGINS-SPEC 8.8.1)
     GazeRange range;  // how far the grid's targets went, this eye's own
-    EyeGeometry geometry;
-    double mm_per_px = 0.0;
+    Eye3D eye;        // in the head's frame as the calibration found it, the camera as the model has it
+    Point glint_offset{0.0, 0.0};  // what the glints seen are off where the lights taken put them
+    EyeGeometry ortho;  // seen orthographically about where it is: for a plugin's signal
+    double ortho_mm = 0.0;
     bool signal = false;  // gaze from the plugin's signal (PLUGINS-SPEC 8.8.2), with these values
     Json signal_values;
     int terms = 0;  // of the correction; 0: none
@@ -820,17 +872,23 @@ class EyeModelCalibration : public CalibrationPlugin {
           Status::Good);
   }
 
-  /// Each eye's model where its globe is this frame (PLUGINS-SPEC 8.12 part 5; GlobeOf): the
-  /// head this frame and the slip predicted for it move the globe, and the model moves with it: its
-  /// center in the image, and the camera turned as seen from it. As calibrated when not following
-  /// the head (follow_head off), and where nothing places the globe. `shift`: how far its center
-  /// moved, for a signal's own zero.
+  /// Each eye where its globe is this frame (PLUGINS-SPEC 8.5.3, 8.12 part 5; GlobeOf): the eye
+  /// stays where it is in the head, and the camera (with the lights) moves as far as the head this
+  /// frame and the slip predicted for it have moved it against the head since the calibration. As
+  /// calibrated when not following the head (follow_head off), and where nothing places the globe.
+  /// For a plugin's signal, the eye seen orthographically there (`ortho_now_`, `shift_`: how far its
+  /// center moved).
   void place_eyes(const SampleBlock& s, const SettingsSnapshot& settings, const Models& models,
                   const std::shared_ptr<const Rig>& rig) {
     for (int e = 0; e < kEyeCount; ++e) {
-      now_[static_cast<std::size_t>(e)] = eyes_[static_cast<std::size_t>(e)].geometry;
-      shift_[static_cast<std::size_t>(e)] = {0.0, 0.0};
-      turn_[static_cast<std::size_t>(e)] = {.w = 1.0, .x = 0.0, .y = 0.0, .z = 0.0};
+      const auto i = static_cast<std::size_t>(e);
+      const Decoded& m = eyes_[i];
+      now_[i] = m.eye;
+      ortho_now_[i] = m.ortho;
+      ortho_mm_[i] = m.ortho_mm;
+      shift_[i] = {0.0, 0.0};
+      turn_[i] = kNoTurn;
+      lights_[i] = lights_at_calibration_[i];
     }
     if (!settings.get(follow_head_)) return;
     const GlobeInputs in{position_, head_, slip_, cameras_, {}, {}};  // its own models, given below
@@ -842,89 +900,62 @@ class EyeModelCalibration : public CalibrationPlugin {
       GlobeOf& globe = globes_[i];
       const GlobeInView& where = globe(s, rig, models.get(eye_model_), models.get(head_model_), e,
                                        s.info.views[static_cast<std::size_t>(view)].camera, in);
+      if (!where.known || !where.in_3d) continue;
+      now_[i].camera = m.eye.camera.in(where.camera_moved);
+      turn_[i] = where.camera_moved.rotation;
+      lights_[i].clear();
+      for (const Vec3& l : where.lights) lights_[i].push_back(m.eye.center + l);
+      lights_[i] = lights_or_camera(std::move(lights_[i]), now_[i].camera);
       EyeGeometry g;
       double mm_per_px = 0.0;
-      if (!globe.geometry(m.geometry, m.mm_per_px, m.glints, g, mm_per_px)) continue;
-      shift_[i] = {g.center_x - m.geometry.center_x, g.center_y - m.geometry.center_y};
-      now_[i] = g;
-      turn_[i] = where.camera_turn;
-    }
-  }
-
-  /// The pupil center of an eye, or the pupil-to-glint vector. False if unusable.
-  bool input(const SampleBlock& s, int eye, bool glints, double& x, double& y, bool& tracked) const {
-    return eye_input(s, center_, glints_, eye, glints, x, y, tracked);
-  }
-
-  /// This eye's k for where its center is in the image (eye.center, PLUGINS-SPEC 8.12): the k that
-  /// keeps the first glint plus k times the pupil-to-glint vector still across the targets (the
-  /// eye turned, the head didn't): what measures the cornea (settle_shape). From each target's
-  /// median pupil and glint; false without glints at enough targets, or when the targets barely
-  /// turned the eye.
-  bool center_k(const std::vector<TaggedSample>& samples, int e, double& k) const {
-    std::map<int, std::array<std::vector<double>, 4>> per_target;  // pupil x, y, glint x, y
-    for (const auto& t : samples) {
-      const int view = t.sample->layout().view_of(static_cast<Eye>(e));
-      if (view < 0 || !t.sample->info.views[static_cast<std::size_t>(view)].tracked) continue;
-      const auto c = t.sample->get(center_, view);
-      const auto g = t.sample->get(glints_, view);
-      if (!c.good() || !g || g->glints.count < 1) continue;
-      auto& v = per_target[t.target];
-      v[0].push_back(c->center.x);
-      v[1].push_back(c->center.y);
-      v[2].push_back(g->glints.items[0].position.x);
-      v[3].push_back(g->glints.items[0].position.y);
-    }
-    std::vector<std::array<double, 4>> m;  // each target's medians: glint (x, y), glint minus pupil (x, y)
-    for (auto& [target, v] : per_target) {
-      if (v[0].size() < 3) continue;
-      const double px = median(v[0]), py = median(v[1]), gx = median(v[2]), gy = median(v[3]);
-      m.push_back({gx, gy, gx - px, gy - py});
-    }
-    if (m.size() < 5) return false;
-    std::array<double, 4> mean{};
-    for (const auto& r : m) {
-      for (std::size_t i = 0; i < 4; ++i) mean[i] += r[i] / static_cast<double>(m.size());
-    }
-    // Least squares: Σ |(g − ḡ) + k (d − d̄)|² smallest.
-    double gd = 0, dd = 0;
-    for (const auto& r : m) {
-      const double gx = r[0] - mean[0], gy = r[1] - mean[1], dx = r[2] - mean[2], dy = r[3] - mean[3];
-      gd += gx * dx + gy * dy;
-      dd += dx * dx + dy * dy;
-    }
-    if (!(dd > 1.0)) return false;  // px²: the vector barely changed
-    k = -gd / dd;
-    return std::isfinite(k) && k > 0.0;
-  }
-
-  /// The eye's shape and the glint shift it has with the rig, made one (PLUGINS-SPEC 8.5), what the
-  /// fit holds kept: the pupil's distance, or on the pupil-to-glint vector what the vector shows of
-  /// the eye's size, p − s·c. The glint shows the cornea's center (s·c from the eye's, against the
-  /// pupil's p), so eye.center's k, fitted (`k`, center_k), measures the cornea: s·c / (p − s·c) =
-  /// k, s·c = k / (1 + k) · p; on the vector it gives the pupil's distance too, p = (1 + k)(p − s·c).
-  /// Its radius follows the eye's size. Without k, or when what it gives isn't an eye's, the cornea
-  /// stays in proportion. The glint shift depends on the shape: worked out again until it settles.
-  /// True when the cornea was measured.
-  static bool settle_shape(Parameters& p, bool glints, double k, const EyeView& view, const std::vector<RigLight>& lights) {
-    const EyeShape start = p.shape();
-    const double held = start.pupil_distance_mm - (glints ? p.glint_shift * start.cornea_offset_mm : 0.0);
-    const double share = p.proportions.cornea_offset_mm / p.proportions.pupil_distance_mm;  // in proportion
-    for (const bool measure : {true, false}) {
-      if (measure && !(k > 0)) continue;
-      Parameters q = p;
-      for (int i = 0; i < 6; ++i) {
-        seen_by(q, view, lights);
-        const double seen = measure ? k / (1.0 + k) : q.glint_shift * share;  // s·c over p
-        const double pd = glints ? held / (1.0 - seen) : held;
-        q.pupil_distance = pd;
-        if (measure) q.proportions = {pd, seen * pd / q.glint_shift, p.proportions.scaled_to(pd).cornea_radius_mm};
+      if (globe.geometry(m.ortho, m.ortho_mm, m.glints, g, mm_per_px)) {
+        shift_[i] = {g.center_x - m.ortho.center_x, g.center_y - m.ortho.center_y};
+        ortho_now_[i] = g;
+        ortho_mm_[i] = mm_per_px;
       }
-      if (!q.shape().plausible()) continue;
-      p = q;
-      return measure;
     }
-    return false;
+  }
+
+  // Reads the models once per model (not per sample).
+  void decode(const std::shared_ptr<const Model>& eye, const std::shared_ptr<const Model>& correction) {
+    decoded_eye_ = eye;
+    decoded_correction_ = correction;
+    for (int e = 0; e < kEyeCount; ++e) {
+      Decoded d;
+      lights_at_calibration_[static_cast<std::size_t>(e)].clear();
+      if (eye && eye->values.contains(eye_key(e)) && eye_3d_from_model(eye->values[eye_key(e)], d.eye)) {
+        const Json& ev = eye->values[eye_key(e)];
+        d.valid = true;
+        d.glints = ev.value("input", "pupil") == "pupil-glint";
+        if (d.glints) {
+          const Json g = ev.value("glint_offset_px", Json::array({0.0, 0.0}));
+          d.glint_offset = {g[0].get<double>(), g[1].get<double>()};
+        }
+        d.ortho = orthographic_view(d.eye, d.ortho_mm);
+        if (signal_ && ev.contains("signal")) {
+          d.signal = true;
+          d.signal_values = ev["signal"];
+        }
+        d.average = !grid_fitted(ev);
+        d.by_hand = placed_by_hand(ev);
+        if (ev.contains("range_deg")) d.range = GazeRange::from_json(ev["range_deg"]);
+        if (correction && correction->values.contains(eye_key(e))) {
+          const Json& c = correction->values[eye_key(e)];
+          d.terms = std::clamp(c.value("terms", 0), 0, 6);
+          for (std::size_t k = 0; k < static_cast<std::size_t>(d.terms); ++k) {
+            d.h[k] = c["h"][k].get<double>();
+            d.v[k] = c["v"][k].get<double>();
+          }
+        }
+        // The lights as calibrated (the head's frame): where they are when nothing moves them.
+        std::vector<Vec3> lights;
+        for (const auto& l : ev.value("lights_mm", Json::array())) {
+          if (l.is_array() && l.size() == 3) lights.push_back({.x = l[0].get<double>(), .y = l[1].get<double>(), .z = l[2].get<double>()});
+        }
+        lights_at_calibration_[static_cast<std::size_t>(e)] = lights_or_camera(std::move(lights), d.eye.camera);
+      }
+      eyes_[static_cast<std::size_t>(e)] = d;
+    }
   }
 
   /// Where eye.center puts this eye's center over the samples (their median), for the shape the model
@@ -963,28 +994,6 @@ class EyeModelCalibration : public CalibrationPlugin {
     if (xs.size() < 5) return false;
     out = {median(xs), median(ys)};
     return true;
-  }
-
-  std::vector<Observation> observations(const std::vector<TaggedSample>& samples, int e, bool glints) const {
-    std::map<int, std::pair<std::vector<double>, std::vector<double>>> per_target;
-    std::map<int, const TaggedSample*> where;
-    for (const auto& t : samples) {
-      double x = 0, y = 0;
-      bool tracked = false;
-      if (!input(*t.sample, e, glints, x, y, tracked)) continue;
-      per_target[t.target].first.push_back(x);
-      per_target[t.target].second.push_back(y);
-      where[t.target] = &t;
-    }
-    std::vector<Observation> out;
-    for (auto& [k, xy] : per_target) {
-      if (xy.first.size() < 3) continue;
-      // This eye's own direction to it (PLUGINS-SPEC 8.12), as the core worked it out; the fits aim
-      // again from where they find the eye.
-      const Target own = where[k]->eyes[static_cast<std::size_t>(e)];
-      out.push_back({own.h, own.v, median(xy.first), median(xy.second), where[k]->at});
-    }
-    return out;
   }
 
   /// The signal at each target (PLUGINS-SPEC 8.8.2): each number's median over the target's frames,
@@ -1040,48 +1049,6 @@ class EyeModelCalibration : public CalibrationPlugin {
     return ev.contains("signal") ? ev["signal"] : Json(nullptr);
   }
 
-  /// Where this eye is in the rig (PLUGINS-SPEC 8.12): where the fitted eye puts its center in the
-  /// image, from the pupil's own positions at the targets (each less where the eye puts the pupil from
-  /// its center; their median), on the camera's line of sight at the head's distance as the rig says.
-  /// False when the rig doesn't say where the camera points (its sensor's size).
-  static bool eye_place(const std::vector<Observation>& pupils, const Parameters& p, double mm_per_px, bool direct,
-                        const EyeView& view, Vec3& place) {
-    if (!view.rig_camera.lens.known || pupils.empty()) return false;
-    Parameters at_zero = p;
-    at_zero.cx = at_zero.cy = 0.0;
-    const EyeGeometry g = geometry(at_zero, mm_per_px, false, direct);
-    std::vector<double> xs, ys;
-    for (const auto& o : pupils) {
-      double x = 0, y = 0;
-      if (!eye_project(g, o.h, o.v, x, y)) continue;
-      xs.push_back(o.x - x);
-      ys.push_back(o.y - y);
-    }
-    if (xs.empty()) return false;
-    return eye_center_from_image(view.rig_camera, median(xs), median(ys), view.place.x, place);
-  }
-
-  /// The camera seen from an eye at `place` (the rig's frame), in the frame of the head at `head`:
-  /// the rig's camera from there (PLUGINS-SPEC 8.12, parts 3 and 5; camera_from_globe, as the globe
-  /// each frame has it); where the rig says, seen from where eyes usually are, when it doesn't say
-  /// where the camera points.
-  static void camera_from(Parameters& p, const EyeView& view, const Vec3& place, const Pose& head) {
-    p.roll = view.camera_place.roll;
-    p.azimuth = view.camera_place.azimuth;
-    p.elevation = view.camera_place.elevation;
-    if (!view.rig_camera.lens.known) return;
-    EyeCamera c;
-    double distance = 0;
-    const Pose head_from_rig = inverse(head);
-    if (!camera_from_globe(view.rig_camera.in(head_from_rig), head_from_rig(place), view.camera_place.direct_view, c,
-                           distance)) {
-      return;
-    }
-    p.azimuth = c.azimuth;
-    p.elevation = c.elevation;
-    p.roll = c.roll;
-  }
-
   /// The head model (PLUGINS-SPEC 8.14) from where the fit found each eye in the rig: each eye's place
   /// (`place_mm`), and with both, the head they give (PLUGINS-SPEC 8.12): how far it is to the side and
   /// up from a typical head's, its roll (right ear down +, the eyes' heights), and how far apart the
@@ -1118,10 +1085,192 @@ class EyeModelCalibration : public CalibrationPlugin {
     result.models.push_back(std::move(head));
   }
 
-  /// The pixel size at the eye from the iris's width in the image (median over the samples), or the
-  /// rig's when no step gives it. `from_iris` says which.
-  double pixel_size(const std::vector<TaggedSample>& samples, int e, double iris_mm, const EyeView& view,
-                    bool& from_iris) const {
+  // ---- The fit (PLUGINS-SPEC 8.5.3): the eye in 3D through the camera, each parameter with a prior ----
+
+  /// What a fit starts from and may move, in the head's frame.
+  struct FitStart {
+    Eye3D eye;            // where it starts
+    Vec3 place;           // the center's prior: where the rig, the head model or the model in effect has the eye
+    double kappa_h = 0;   // kappa's prior, horizontal (nasal), deg
+    bool shape = false;   // the size, kappa and, with glints, the cornea move: a grid
+    /// The rig doesn't give the camera (its sensor's size): its lens is the model's own, its focal
+    /// length (the eye's scale in the image) fitted with the depth held where the rig says, and in a
+    /// grid its center too.
+    bool lens = false;
+    bool vector = false;  // gaze from the pupil-to-glint vector
+    std::vector<Vec3> lights;  // where the glints are from
+    /// The rig gives its lights; without them a light at the camera is taken, and where its glint
+    /// shows is off by an amount the fit finds (the glints' offset), so only how they move counts.
+    bool lights_known = false;
+    Point glint_offset{0.0, 0.0};  // px, where it starts
+    double iris_px = kNaN;     // the iris's width seen (median), and the subject's
+    double iris_mm = kNaN;
+  };
+  struct FitEnd {
+    Eye3D eye;
+    Json fitted = Json::array();  // what the data gave more than half of
+    Json priors = Json::object();  // each parameter that moved: its value, its prior, its spread, the data's share
+    Point glint_offset{0.0, 0.0};  // px: what the glints seen are off where the light taken puts them
+  };
+
+  [[nodiscard]] Priors priors(const SettingsSnapshot& s) const {
+    return {.depth = s.get(prior_depth_), .across = s.get(prior_across_), .size = s.get(prior_size_),
+            .cornea = s.get(prior_cornea_), .kappa = s.get(prior_kappa_), .iris = s.get(prior_iris_)};
+  }
+
+  /// The eye that best shows the observations with what's known of it beforehand (maximum a
+  /// posteriori): the pupil at each target, the first glint where it shows, the iris's width. False
+  /// when the observations can't be shown from where it starts.
+  static bool fit_eye(const FitStart& start, const std::vector<Observation>& obs, const Priors& pr, FitEnd& out) {
+    const Eye3D& e0 = start.eye;
+    const double size0 = e0.shape.pupil_distance_mm;
+    const double radius_share = e0.shape.cornea_radius_mm / size0;
+    const EyeShape typical;
+    bool glints = false;
+    for (const auto& o : obs) glints = glints || o.glint();
+    // The glints count on the pupil-to-glint vector, and to measure the cornea in a grid.
+    const bool use_glints = glints && (start.vector || start.shape);
+    const bool cornea = start.shape && glints;
+    const bool offset = use_glints && !start.lights_known;
+    constexpr double kInf = std::numeric_limits<double>::infinity();
+    std::vector<PriorParameter> p = {
+        {.name = "depth", .value = e0.center.x, .mean = start.place.x, .width = start.lens ? 0.0 : pr.depth, .step = 1e-3},
+        {.name = "left", .value = e0.center.y, .mean = start.place.y, .width = pr.across, .step = 1e-3},
+        {.name = "up", .value = e0.center.z, .mean = start.place.z, .width = pr.across, .step = 1e-3},
+        {.name = "pupil_distance", .value = size0, .mean = start.shape ? typical.pupil_distance_mm : size0,
+         .width = start.shape ? pr.size : 0.0, .step = 1e-3, .lo = EyeShape::kMinPupilDistanceMm,
+         .hi = EyeShape::kMaxPupilDistanceMm},
+        {.name = "cornea", .value = e0.shape.cornea_offset_mm / size0,
+         .mean = typical.cornea_offset_mm / typical.pupil_distance_mm,
+         .width = cornea ? pr.cornea / typical.pupil_distance_mm : 0.0, .step = 1e-4},
+        {.name = "kappa_h", .value = e0.kappa_h, .mean = start.kappa_h, .width = start.shape ? pr.kappa : 0.0, .step = 1e-3},
+        {.name = "kappa_v", .value = e0.kappa_v, .mean = 0.0, .width = start.shape ? pr.kappa : 0.0, .step = 1e-3},
+        {.name = "lens_x", .value = e0.camera.lens.cx, .mean = e0.camera.lens.cx, .width = start.lens && start.shape ? kInf : 0.0, .step = 1e-2},
+        {.name = "lens_y", .value = e0.camera.lens.cy, .mean = e0.camera.lens.cy, .width = start.lens && start.shape ? kInf : 0.0, .step = 1e-2},
+        {.name = "glint_x", .value = start.glint_offset.x, .mean = 0.0, .width = offset ? kInf : 0.0, .step = 1e-2},
+        {.name = "glint_y", .value = start.glint_offset.y, .mean = 0.0, .width = offset ? kInf : 0.0, .step = 1e-2},
+        {.name = "focal", .value = e0.camera.lens.f, .mean = e0.camera.lens.f, .width = start.lens ? kInf : 0.0,
+         .step = 1e-4 * e0.camera.lens.f, .lo = 1.0}};
+    auto eye_at = [&](const std::vector<double>& v) {
+      Eye3D m = e0;
+      m.center = {.x = v[0], .y = v[1], .z = v[2]};
+      m.shape = {.pupil_distance_mm = v[3], .cornea_offset_mm = v[4] * v[3], .cornea_radius_mm = radius_share * v[3]};
+      m.kappa_h = v[5];
+      m.kappa_v = v[6];
+      m.camera.lens.cx = v[7];
+      m.camera.lens.cy = v[8];
+      m.camera.lens.f = v[11];
+      return m;
+    };
+    // How well a target's pupil is known: 0.25° of the eye's turn, in px where it starts.
+    const double distance = norm(e0.camera.position() - e0.center);
+    const double gain = size0 * e0.camera.lens.f / std::max(1.0, distance - size0);  // px per rad
+    const double sigma = std::max(0.2, gain * 0.25 * kRad);
+    const bool iris = std::isfinite(start.iris_px) && start.iris_px > 0 && std::isfinite(start.iris_mm);
+    auto residuals = [&](const std::vector<double>& v, std::vector<double>& r) {
+      r.clear();
+      const Eye3D m = eye_at(v);
+      if (!m.shape.plausible()) return false;
+      for (const auto& o : obs) {
+        const Vec3 line = fick_direction(o.h, o.v);
+        double x = 0, y = 0;
+        if (!eye_project(m, line, 0.0, x, y)) return false;
+        r.push_back((x - o.x) / sigma);
+        r.push_back((y - o.y) / sigma);
+        if (use_glints && o.glint()) {
+          double gx = 0, gy = 0;
+          if (!nearest_glint(m, pupil_axis_of(m, line, 0.0), start.lights, o.gx - v[9], o.gy - v[10], gx, gy)) return false;
+          r.push_back((gx + v[9] - o.gx) / sigma);
+          r.push_back((gy + v[10] - o.gy) / sigma);
+        }
+      }
+      if (iris) {
+        // The iris's width seen against the subject's at the limbus, the eye straight ahead.
+        const Vec3 limbus = m.center + Vec3{.x = eye_outline(m.shape, start.iris_mm).limbus_depth_mm, .y = 0.0, .z = 0.0};
+        const double depth = dot(limbus - m.camera.position(), m.camera.forward());
+        if (!(depth > 1.0)) return false;
+        r.push_back((start.iris_mm * m.camera.lens.f / depth - start.iris_px) / (start.iris_px * pr.iris / start.iris_mm));
+      }
+      return true;
+    };
+    if (!fit_with_priors(p, residuals)) return false;
+    std::vector<double> values;
+    for (const auto& q : p) values.push_back(q.value);
+    out.eye = eye_at(values);
+    out.glint_offset = {values[9], values[10]};
+    // What the data gave more than half of, and each moving parameter's report.
+    out.fitted = Json::array();
+    auto from = [&](int i) { return p[static_cast<std::size_t>(i)].from_data; };
+    if ((from(1) + from(2)) / 2 > 0.5) out.fitted.push_back("center");
+    if (from(0) > 0.5) out.fitted.push_back("depth");
+    if (from(3) > 0.5) out.fitted.push_back("pupil_distance");
+    if (from(4) > 0.5) out.fitted.push_back("cornea");
+    if ((from(5) + from(6)) / 2 > 0.5) out.fitted.push_back("kappa");
+    if ((from(7) + from(8)) / 2 > 0.5) out.fitted.push_back("lens_center");
+    if (from(11) > 0.5) out.fitted.push_back("focal_length");
+    out.priors = Json::object();
+    for (const auto& q : p) {
+      if (q.held()) continue;
+      out.priors[q.name] = {{"value", q.value},
+                            {"prior", q.mean},
+                            {"width", std::isfinite(q.width) ? Json(q.width) : Json(nullptr)},
+                            {"spread", std::isfinite(q.spread) ? Json(q.spread) : Json(nullptr)},
+                            {"from_data", q.from_data}};
+    }
+    return true;
+  }
+
+  /// Says how far the iris's width moved the eye from where the rig's distances put it, when it did
+  /// (more than the depth's spread after the fit).
+  template <class Note>
+  static void note_depth(int e, const FitStart& st, const FitEnd& end, Note& note) {
+    if (!std::isfinite(st.iris_px) || !end.priors.contains("depth")) return;
+    const double moved = end.eye.center.x - st.place.x;
+    const Json spread = end.priors["depth"]["spread"];
+    if (!(spread.is_number() && std::abs(moved) > spread.get<double>())) return;
+    char buf[160];
+    std::snprintf(buf, sizeof buf, "%s: %.1f mm %s than the rig says, from the iris (%.1f mm wide)", eye_key(e),
+                  std::abs(moved), moved > 0 ? "nearer the screen" : "farther from the screen", st.iris_mm);
+    note(buf);
+  }
+
+  /// The line of sight (head frame) for an eye's input on a sample, through the eye as `eye` has it
+  /// (the camera where it is now): from the pupil, or with `glints` the pupil-to-glint vector.
+  /// False when there's no input, or no eye shows it; `status` says which.
+  /// `offset`: what the glints seen are off where the light taken puts them (FitEnd).
+  static bool gaze_of(const Eye3D& eye, const std::vector<Vec3>& lights, bool glints, const Point& offset, double px,
+                      double py, double gx, double gy, Vec3& axis) {
+    if (glints) {
+      return std::isfinite(gx) && pupil_axis_from_vector(eye, lights, px, py, gx - offset.x, gy - offset.y, axis);
+    }
+    return eye_pupil_axis(eye, px, py, axis);
+  }
+
+  /// The camera that sees eye `e` as a fit starts from it, in the frame of the head at `head`: the
+  /// rig's; the lens's center where the pupil shows straight ahead when the rig doesn't give it
+  /// (`lens_free` then true).
+  static Camera camera_for(const EyeView& view, const Pose& head, const std::vector<Observation>& obs, bool& lens_free) {
+    Camera c = view.rig_camera.in(inverse(head));
+    lens_free = !c.lens.known;
+    if (lens_free) {
+      const Point at = lens_center_start(obs);
+      c.lens.cx = at.x;
+      c.lens.cy = at.y;
+      c.lens.known = std::isfinite(at.x) && c.lens.f > 0;
+    }
+    return c;
+  }
+
+  /// The lights (the rig's), in the frame of the head at `head`; none: a light at the camera.
+  static std::vector<Vec3> lights_for(const Rig& rig, const EyeView& view, const Pose& head, const Camera& camera) {
+    std::vector<Vec3> lights;
+    const Pose head_from_rig = inverse(head);
+    for (const RigLight& l : rig.camera(view.camera).lights) lights.push_back(head_from_rig(Vec3{.x = l.x, .y = l.y, .z = l.z}));
+    return lights_or_camera(std::move(lights), camera);
+  }
+
+  /// The iris's width in the image (median over the samples, px); NaN when no step gives it.
+  double iris_px(const std::vector<TaggedSample>& samples, int e) const {
     std::vector<double> diameters;
     for (const auto& t : samples) {
       const int v = t.sample->layout().view_of(static_cast<Eye>(e));
@@ -1129,52 +1278,84 @@ class EyeModelCalibration : public CalibrationPlugin {
       const auto iris = t.sample->get(iris_, v);
       if (iris.good() && iris->diameter > 0) diameters.push_back(iris->diameter);
     }
-    from_iris = !diameters.empty();
-    return from_iris ? iris_mm / median(diameters) : view.mm_per_px;
+    return median(diameters);
   }
 
-  // Reads the models once per model, cameras' model and layout (not per sample): on the
-  // pupil-to-glint vector, the glint shift the eye has with the rig where the calibration found it.
-  void decode(const std::shared_ptr<const Model>& eye, const std::shared_ptr<const Model>& correction,
-              const std::shared_ptr<const Rig>& rig, const std::shared_ptr<const Model>& head_model,
-              const SampleBlock& s) {
-    decoded_eye_ = eye;
-    decoded_correction_ = correction;
-    decoded_rig_ = rig;
-    decoded_head_ = head_model;
-    decoded_layout_ = s.layout_ptr().get();
-    for (int e = 0; e < kEyeCount; ++e) {
-      Decoded d;
-      Parameters p;
-      double mm_per_px = 0, iris_mm = 0;
-      bool direct = false;
-      if (eye && eye->values.contains(eye_key(e)) &&
-          decode_eye(eye->values[eye_key(e)], p, mm_per_px, iris_mm, d.glints, direct)) {
-        if (EyeView first; eye_view_of(s, *rig, e, first)) {
-          seen_by(p, eye_view_in(*rig, e, first.camera, head_model.get()), rig->camera(first.camera).lights);
-        }
-        d.valid = true;
-        d.geometry = geometry(p, mm_per_px, d.glints, direct);
-        d.mm_per_px = mm_per_px;
-        const Json& ev = eye->values[eye_key(e)];
-        if (signal_ && ev.contains("signal")) {
-          d.signal = true;
-          d.signal_values = ev["signal"];
-        }
-        d.average = ev.value("fitted", Json::array({"center"})).size() <= 1;
-        d.by_hand = placed_by_hand(ev);
-        if (ev.contains("range_deg")) d.range = GazeRange::from_json(ev["range_deg"]);
-        if (correction && correction->values.contains(eye_key(e))) {
-          const Json& c = correction->values[eye_key(e)];
-          d.terms = std::clamp(c.value("terms", 0), 0, 6);
-          for (std::size_t k = 0; k < static_cast<std::size_t>(d.terms); ++k) {
-            d.h[k] = c["h"][k].get<double>();
-            d.v[k] = c["v"][k].get<double>();
-          }
-        }
+  /// The eye of the model in effect for eye `e` (the head's frame as its calibration found it), if
+  /// it has one on the same input.
+  static bool model_in_effect(const std::shared_ptr<const Model>& current, int e, Eye3D& eye, bool& glints) {
+    if (!current || !current->values.contains(eye_key(e))) return false;
+    const Json& v = current->values[eye_key(e)];
+    glints = v.value("input", "pupil") == "pupil-glint";
+    return eye_3d_from_model(v, eye);
+  }
+
+  /// One eye's values: the eye (head frame), the lights its glints are from (the same frame), its
+  /// input, the iris width it was made with, what was fitted and each prior's report.
+  static Json eye_values(const Eye3D& eye, const std::vector<Vec3>& lights, const Point& glint_offset, bool glints,
+                         double iris_mm, const Json& fitted, const Json& priors) {
+    Json v = eye_3d_json(eye);
+    if (glints) v["glint_offset_px"] = {glint_offset.x, glint_offset.y};
+    Json at = Json::array();
+    for (const Vec3& l : lights) at.push_back({l.x, l.y, l.z});
+    v["lights_mm"] = at;
+    v["input"] = glints ? "pupil-glint" : "pupil";
+    v["iris_mm"] = iris_mm;
+    v["fitted"] = fitted;
+    if (!priors.empty()) v["priors"] = priors;
+    return v;
+  }
+
+  /// Gaze at each observation through `eye` (a fit's): the line of sight's Fick angles, NaN where
+  /// none.
+  static std::vector<std::pair<double, double>> gaze_at(const Eye3D& eye, const std::vector<Vec3>& lights, bool glints,
+                                                        const Point& offset, const std::vector<Observation>& obs) {
+    std::vector<std::pair<double, double>> out;
+    for (const auto& o : obs) {
+      Vec3 axis;
+      if (!gaze_of(eye, lights, glints, offset, o.x, o.y, o.gx, o.gy, axis)) {
+        out.emplace_back(kNaN, kNaN);
+        continue;
       }
-      eyes_[static_cast<std::size_t>(e)] = d;
+      const Target t = fick_of(line_of_sight(axis, eye.kappa_h, eye.kappa_v, 0.0));
+      out.emplace_back(t.h, t.v);
     }
+    return out;
+  }
+
+  std::vector<Observation> observations(const std::vector<TaggedSample>& samples, int e) const {
+    struct Frames {
+      std::vector<double> x, y, gx, gy;
+    };
+    std::map<int, Frames> per_target;
+    std::map<int, const TaggedSample*> where;
+    for (const auto& t : samples) {
+      double x = 0, y = 0, gx = 0, gy = 0;
+      bool tracked = false;
+      if (!pupil_and_glint(*t.sample, center_, glints_, e, x, y, gx, gy, tracked)) continue;
+      auto& f = per_target[t.target];
+      f.x.push_back(x);
+      f.y.push_back(y);
+      if (std::isfinite(gx)) {
+        f.gx.push_back(gx);
+        f.gy.push_back(gy);
+      }
+      where[t.target] = &t;
+    }
+    std::vector<Observation> out;
+    for (auto& [k, f] : per_target) {
+      if (f.x.size() < 3) continue;
+      // This eye's own direction to it (PLUGINS-SPEC 8.12), as the core worked it out; the fits aim
+      // again from where they find the eye.
+      const Target own = where[k]->eyes[static_cast<std::size_t>(e)];
+      Observation o{.h = own.h, .v = own.v, .x = median(f.x), .y = median(f.y), .at = where[k]->at};
+      if (f.gx.size() >= 3 && f.gx.size() * 2 >= f.x.size()) {
+        o.gx = median(f.gx);
+        o.gy = median(f.gy);
+      }
+      out.push_back(o);
+    }
+    return out;
   }
 
   FitResult fit_one_point(const std::vector<TaggedSample>& samples, const Models& models, const SettingsSnapshot& s,
@@ -1195,120 +1376,141 @@ class EyeModelCalibration : public CalibrationPlugin {
     Json kept_correction = correction ? correction->values : Json::object();
     bool correction_changed = false;
     std::string summary;
+    auto note = [&](const std::string& text) { summary += std::string(summary.empty() ? "" : "; ") + text; };
     std::array<std::optional<Vec3>, kEyeCount> found_eyes;  // where each eye is in the rig, when found
     const double distance = target_distance(s);
+    const Priors pr = priors(s);
     for (int e = 0; e < kEyeCount; ++e) {
-      auto obs = observations(samples, e, glints);
+      auto obs = observations(samples, e);
       if (obs.empty()) {
-        summary += std::string(summary.empty() ? "" : "; ") + "no pupil for the " + eye_key(e) + " eye";
+        note(std::string("no pupil for the ") + eye_key(e) + " eye");
         continue;
       }
-      // Keeps what a grid fitted (the subject's eye, the camera); only where the eye is in the image
-      // changes, as when the camera moved. Otherwise typical values and the settings.
+      if (glints && !obs.front().glint()) {
+        note(std::string("no glint for the ") + eye_key(e) + " eye");
+        continue;
+      }
       EyeView view;
       (void)eye_view_of(samples, *rig, e, view);  // the eye has observations, so a view
-      const auto& lights = rig->camera(view.camera).lights;
-      Parameters p = start(e, view, lights);
-      bool from_iris = false;
-      double iris_mm = iris_width(s, models, e);  // the subject's, or the models' in effect (PLUGINS-SPEC 8.13)
-      double mm_per_px = pixel_size(samples, e, iris_mm, view, from_iris);
-      bool direct = view.camera_place.direct_view;
-      bool from_model = false;
-      if (current && current->values.contains(eye_key(e))) {
-        Parameters q;
-        double scale = 0, width = 0;
-        bool g = false, d = false;
-        if (decode_eye(current->values[eye_key(e)], q, scale, width, g, d) && g == glints) {
-          p = q;
-          mm_per_px = scale;
-          iris_mm = width;
-          direct = d;
-          from_model = true;
-          from_iris = false;
-        }
+      // Keeps what a grid fitted, or a hand placed (the subject's eye, the camera); only where the
+      // eye is changes, as when the camera moved. Otherwise the default eye.
+      Eye3D in_effect;
+      bool effect_glints = false;
+      const bool from_model = model_in_effect(current, e, in_effect, effect_glints) && effect_glints == glints;
+      if (from_model) {
+        // The model's eye and camera are in the frame of the head its calibration found (the head
+        // model's): in this fit's head's.
+        const Pose now_from_model = inverse(head) * (placed_at ? calibrated_head(placed_at->values) : Pose{});
+        in_effect.center = now_from_model(in_effect.center);
+        in_effect.camera = in_effect.camera.in(now_from_model);
       }
-      // After a grid: how far the fitted model was off at the target before placing it again (the
-      // drift, PLUGINS-SPEC 8.8). A model placed by one target only has nothing to compare with.
-      // After a placement by hand, the same: how far off the placement was (8.8.1); the target
-      // then sets the center, the rest of what the hand set stays.
-      Json fitted = from_model ? current->values[eye_key(e)].value("fitted", Json::array({"center"}))
-                               : Json::array({"center"});
-      const bool after_grid = from_model && fitted.size() > 1;
-      const bool by_hand = from_model && placed_by_hand(current->values[eye_key(e)]);
-      if (by_hand && std::find(fitted.begin(), fitted.end(), Json("center")) == fitted.end()) fitted.push_back("center");
-      // Where the eye is (PLUGINS-SPEC 8.12): where the last calibration found it, else where the rig
-      // says, as the core aimed this eye's target from; the camera as seen from there (a placement by
-      // hand keeps the camera it set).
-      auto pupils = glints ? observations(samples, e, false) : std::vector<Observation>{};
+      const Json& was = from_model ? current->values[eye_key(e)] : Json::object();
+      const bool by_hand = from_model && placed_by_hand(was);
+      const bool after_grid = from_model && grid_fitted(was);
+      FitStart st;
+      bool lens_free = false;
       Vec3 here = view.place;
       if (from_model && placed_at) (void)model_eye_place(placed_at->values, e, here);
-      seen_by(p, eye_view(rig->camera(view.camera), here), lights);  // the glint where the eye is
-      turn_into_head(obs, head);
-      turn_into_head(pupils, head);
-      if (!by_hand) camera_from(p, view, here, head);
-      double drift = kNaN;
-      const double old_cx = p.cx, old_cy = p.cy;
-      if (after_grid || by_hand) {
-        double h = 0, v = 0;
-        if (eye_unproject(geometry(p, mm_per_px, glints, direct), obs.front().x, obs.front().y, h, v)) {
-          if (correction && correction->values.contains(eye_key(e))) {
-            const Json& c = correction->values[eye_key(e)];
-            const int terms = std::clamp(c.value("terms", 0), 0, 6);
-            double t[6];
-            correction_terms(h, v, terms, t);
-            for (int k = 0; k < terms; ++k) {
-              h += c["h"][static_cast<std::size_t>(k)].get<double>() * t[k];
-              v += c["v"][static_cast<std::size_t>(k)].get<double>() * t[k];
-            }
-          }
-          drift = std::hypot(h - obs.front().h, v - obs.front().v);
+      st.eye.camera = camera_for(view, head, obs, lens_free);
+      if (from_model) {
+        st.eye.shape = in_effect.shape;
+        st.eye.kappa_h = in_effect.kappa_h;
+        st.eye.kappa_v = in_effect.kappa_v;
+        // A placement by hand keeps its camera (its zero); a lens whose center the rig doesn't give,
+        // the model's.
+        if (by_hand) {
+          st.eye.camera = in_effect.camera;
+        } else if (lens_free) {
+          st.eye.camera.lens = in_effect.camera.lens;
         }
+      } else {
+        st.eye.kappa_h = e == 0 ? kTypicalKappaNasalDeg : -kTypicalKappaNasalDeg;
       }
-      if (!place(p, mm_per_px, glints, direct, obs.front())) {
-        summary += std::string(summary.empty() ? "" : "; ") + eye_key(e) + ": the target is out of the model's reach";
+      st.lens = lens_free && !from_model;  // the model in effect's lens kept
+      st.eye.center = inverse(head)(here);
+      st.place = st.eye.center;
+      st.kappa_h = st.eye.kappa_h;
+      st.lights = lights_for(*rig, view, head, st.eye.camera);
+      st.lights_known = !rig->camera(view.camera).lights.empty();
+      st.vector = glints;
+      if (from_model && glints) {
+        const Json g = was.value("glint_offset_px", Json::array({0.0, 0.0}));
+        st.glint_offset = {g[0].get<double>(), g[1].get<double>()};
+      }
+      st.iris_mm = from_model ? was.value("iris_mm", kNaN) : iris_width(s, models, e);
+      st.iris_px = iris_px(samples, e);
+      turn_into_head(obs, head);
+      // After a grid or a placement by hand: how far off its gaze was at the target before placing
+      // it again (the drift, PLUGINS-SPEC 8.8, 8.8.1).
+      double drift = kNaN;
+      if (after_grid || by_hand) {
+        Eye3D before = in_effect;
+        if (!by_hand) before.camera = st.eye.camera;
+        before.center = st.eye.center;
+        const auto g = gaze_at(before, st.lights, glints, st.glint_offset, {obs.front()});
+        double h = g.front().first, v = g.front().second;
+        if (std::isfinite(h) && correction && correction->values.contains(eye_key(e))) {
+          const Json& c = correction->values[eye_key(e)];
+          const int terms = std::clamp(c.value("terms", 0), 0, 6);
+          double t[6];
+          correction_terms(h, v, terms, t);
+          for (int k = 0; k < terms; ++k) {
+            h += c["h"][static_cast<std::size_t>(k)].get<double>() * t[k];
+            v += c["v"][static_cast<std::size_t>(k)].get<double>() * t[k];
+          }
+        }
+        if (std::isfinite(h)) drift = std::hypot(h - obs.front().h, v - obs.front().v);
+      }
+      // Placed: the eye's center from the target, its depth with its prior; aimed again from where
+      // it is until that settles.
+      FitEnd end;
+      bool placed = false;
+      for (int pass = 0; pass < 4; ++pass) {
+        if (pass > 0) aim(obs, here, distance, head);
+        if (!fit_eye(st, obs, pr, end)) break;
+        placed = true;
+        const Vec3 at = head(end.eye.center);
+        const double moved = norm(at - here);
+        here = at;
+        st.eye = end.eye;
+        if (moved < 0.02) break;  // mm: settled
+      }
+      if (!placed) {
+        note(std::string(eye_key(e)) + ": the target is out of the model's reach (check the camera settings)");
         continue;
       }
-      // Where that puts the eye in the rig, when the rig says where the camera points; placed again
-      // from there until it settles.
-      bool in_rig = false;
-      for (int pass = 0; !by_hand && pass < 4; ++pass) {
-        Vec3 at;
-        if (!eye_place(glints ? pupils : obs, p, mm_per_px, direct, view, at)) break;
-        const double moved = std::hypot(at.x - here.x, at.y - here.y, at.z - here.z);
-        here = at;
-        in_rig = true;
-        if (moved < 0.02) break;  // mm: settled
-        aim(obs, here, distance, head);
-        aim(pupils, here, distance, head);
-        camera_from(p, view, here, head);
-        if (!place(p, mm_per_px, glints, direct, obs.front())) break;
-      }
-      if (in_rig) found_eyes[static_cast<std::size_t>(e)] = here;
+      found_eyes[static_cast<std::size_t>(e)] = here;
+      note_depth(e, st, end, note);
       if (!std::isnan(drift)) {
+        const Vec3 moved = end.eye.center - in_effect.center;
         m.values["drift"].push_back({{"time", wall_time_now()}, {"group", eye_key(e)}, {"error_deg", drift},
-                                     {"shift_px", {p.cx - old_cx, p.cy - old_cy}}});
+                                     {"moved_mm", {moved.x, moved.y, moved.z}}});
         m.quality["drift_deg"][eye_key(e)] = drift;
         char buf[96];
         std::snprintf(buf, sizeof buf, "%s was %.2f° off", eye_key(e), drift);
-        summary += std::string(summary.empty() ? "" : "; ") + buf;
+        note(buf);
       }
-      m.values[eye_key(e)] = encode(p, mm_per_px, iris_mm, glints, direct, fitted);
+      Json fitted = from_model ? was.value("fitted", Json::array()) : Json::array();
+      for (const char* k : {"center", "depth"}) {
+        const bool now = std::find(end.fitted.begin(), end.fitted.end(), Json(k)) != end.fitted.end();
+        if (now && std::find(fitted.begin(), fitted.end(), Json(k)) == fitted.end()) fitted.push_back(k);
+      }
+      m.values[eye_key(e)] = eye_values(end.eye, st.lights, end.glint_offset, glints, st.iris_mm, fitted, end.priors);
       if (signal_) {
-        (void)fit_signal("one_point", signal_observations(samples, e, in_rig ? &here : nullptr, distance, head), geometry(p, mm_per_px, glints, direct), mm_per_px,
+        double mm = 0;
+        const EyeGeometry g = orthographic_view(end.eye, mm);
+        (void)fit_signal("one_point", signal_observations(samples, e, &here, distance, head), g, mm,
                          previous_signal(current, e), m.values[eye_key(e)], summary, e);
       }
-      if (Point c; in_rig && center_seen(samples, e, *rig, p.shape(), here, c)) {
+      if (Point c; center_seen(samples, e, *rig, end.eye.shape, here, c)) {
         m.values[eye_key(e)]["center_seen_px"] = {{"x", c.x}, {"y", c.y}};  // where the head was
       }
       // A grid's range stays with what it fitted, and what a hand placed with the placement.
-      if (from_model && current->values[eye_key(e)].contains("range_deg")) {
-        m.values[eye_key(e)]["range_deg"] = current->values[eye_key(e)]["range_deg"];
-      }
-      if (by_hand) m.values[eye_key(e)]["placed"] = current->values[eye_key(e)]["placed"];
-      if (from_iris) {
-        char buf[96];
-        std::snprintf(buf, sizeof buf, "%s: %.4f mm/px from the iris (%.1f mm wide)", eye_key(e), mm_per_px, iris_mm);
-        summary += std::string(summary.empty() ? "" : "; ") + buf;
+      if (from_model && was.contains("range_deg")) m.values[eye_key(e)]["range_deg"] = was["range_deg"];
+      if (by_hand) {
+        for (const char* k : {"placed", "lids", "corners_px"}) {
+          if (was.contains(k)) m.values[eye_key(e)][k] = was[k];
+        }
       }
       if (!from_model && kept_correction.contains(eye_key(e))) {
         kept_correction.erase(eye_key(e));  // fitted for another model
@@ -1354,78 +1556,68 @@ class EyeModelCalibration : public CalibrationPlugin {
     auto note = [&](const std::string& text) { summary += std::string(summary.empty() ? "" : "; ") + text; };
     std::array<std::optional<Vec3>, kEyeCount> found_eyes;  // where each eye is in the rig, when found
     const double distance = target_distance(s);
+    const Priors pr = priors(s);
     for (int e = 0; e < kEyeCount; ++e) {
-      auto obs = observations(samples, e, glints);
+      auto obs = observations(samples, e);
       if (obs.size() < 5) {
         note(std::string(eye_key(e)) + ": too few targets seen (" + std::to_string(obs.size()) + " of at least 5)");
         continue;
       }
-      // The pupil's own positions, for where the eye is in the image (with glints, the fit's inputs
-      // are the pupil-to-glint vectors).
-      auto pupils = glints ? observations(samples, e, false) : std::vector<Observation>{};
+      if (glints && std::count_if(obs.begin(), obs.end(), [](const Observation& o) { return o.glint(); }) < 5) {
+        note(std::string(eye_key(e)) + ": too few targets with a glint");
+        continue;
+      }
       EyeView view;
       (void)eye_view_of(samples, *rig, e, view);
-      bool from_iris = false;
-      const double iris_mm = iris_width(s, models, e);  // the subject's, or the models' in effect (PLUGINS-SPEC 8.13)
-      const double mm_per_px = pixel_size(samples, e, iris_mm, view, from_iris);
-      const bool direct = view.camera_place.direct_view;
-      const auto& lights = rig->camera(view.camera).lights;
-      const Parameters prior = start(e, view, lights);
-      Parameters p = prior;
-      // What measures the cornea: eye.center's k, when the glints show (settle_shape).
-      double glint_k = kNaN;
-      if (double fitted = 0; center_k(samples, e, fitted)) glint_k = fitted;
-      bool cornea = false;
-      // Where the eye is (PLUGINS-SPEC 8.12): first where the last calibration found it, else where the
-      // rig says, as the core aimed this eye's targets from; then, when the rig says where the camera
-      // points, where the fitted eye shows it, and fitted again from there, with this eye's own
-      // direction to each target and the camera as seen from that place.
+      // Where the eye is (PLUGINS-SPEC 8.12): first where the last calibration found it, else where
+      // the rig says, as the core aimed this eye's targets from; then where the fit finds it, and
+      // fitted again with this eye's own direction to each target from there.
       Vec3 here = view.place;
       if (current && current->values.contains(eye_key(e)) && placed_at) (void)model_eye_place(placed_at->values, e, here);
-      bool in_rig = false, reached = true;
+      FitStart st;
+      st.shape = true;
+      st.eye.camera = camera_for(view, head, obs, st.lens);
+      st.eye.center = inverse(head)(here);
+      st.place = st.eye.center;
+      st.kappa_h = e == 0 ? kTypicalKappaNasalDeg : -kTypicalKappaNasalDeg;
+      st.eye.kappa_h = st.kappa_h;
+      st.lights = lights_for(*rig, view, head, st.eye.camera);
+      st.lights_known = !rig->camera(view.camera).lights.empty();
+      st.vector = glints;
+      st.iris_mm = iris_width(s, models, e);  // the subject's, or the models' in effect (PLUGINS-SPEC 8.13)
+      st.iris_px = iris_px(samples, e);
+      FitEnd end;
+      bool fitted_once = false;
       for (int pass = 0; pass < 4; ++pass) {
         if (pass == 0) {
           turn_into_head(obs, head);
-          turn_into_head(pupils, head);
         } else {
           aim(obs, here, distance, head);
-          aim(pupils, here, distance, head);
         }
-        camera_from(p, view, here, head);
-        if (pass == 0) {
-          // Start from the target nearest straight ahead.
-          const auto nearest = std::min_element(obs.begin(), obs.end(), [](const Observation& a, const Observation& b) {
-            return std::hypot(a.h, a.v) < std::hypot(b.h, b.v);
-          });
-          if (!place(p, mm_per_px, glints, direct, *nearest)) {
-            reached = false;
-            break;
-          }
-        }
-        const double gain0 = geometry(p, mm_per_px, glints, direct).gain;
-        fit_parameters(p, prior, obs, mm_per_px, glints, direct, gain0);
-        cornea = settle_shape(p, glints, glint_k, eye_view(rig->camera(view.camera), here), lights);
-        Vec3 at;
-        if (!eye_place(glints ? pupils : obs, p, mm_per_px, direct, view, at)) break;
-        const double moved = std::hypot(at.x - here.x, at.y - here.y, at.z - here.z);
+        if (!fit_eye(st, obs, pr, end)) break;
+        fitted_once = true;
+        const Vec3 at = head(end.eye.center);
+        const double moved = norm(at - here);
         here = at;
-        in_rig = true;
+        st.eye = end.eye;
         if (moved < 0.02) break;  // mm: settled
       }
-      if (!reached) {
+      if (!fitted_once) {
         note(std::string(eye_key(e)) + ": the targets are out of the model's reach (check the camera settings)");
         continue;
       }
-      if (in_rig) found_eyes[static_cast<std::size_t>(e)] = here;
-      const EyeGeometry g = geometry(p, mm_per_px, glints, direct);
-      // With a signal (PLUGINS-SPEC 8.8.2): its part fitted on the pupil's geometry, and the
-      // correction on what it leaves.
+      found_eyes[static_cast<std::size_t>(e)] = here;
+      note_depth(e, st, end, note);
+      // With a signal (PLUGINS-SPEC 8.8.2): its part fitted on the eye seen orthographically where
+      // it is, and the correction on what it leaves.
       Json signal_values;
       std::vector<SignalObservation> signal_obs;
+      double mm = 0;
+      const EyeGeometry ortho = orthographic_view(end.eye, mm);
       if (signal_) {
-        signal_obs = signal_observations(samples, e, in_rig ? &here : nullptr, distance, head);
+        signal_obs = signal_observations(samples, e, &here, distance, head);
         Json fitted_signal = Json::object();
-        if (!fit_signal("grid", signal_obs, g, mm_per_px, nullptr, fitted_signal, summary, e)) continue;
+        if (!fit_signal("grid", signal_obs, ortho, mm, nullptr, fitted_signal, summary, e)) continue;
         signal_values = fitted_signal["signal"];
       }
 
@@ -1444,12 +1636,12 @@ class EyeModelCalibration : public CalibrationPlugin {
       if (signal_) {
         for (const auto& o : signal_obs) {
           double h = 0, v = 0;
-          if (signal_->gaze(o.values, g, mm_per_px, signal_values, Point{0, 0}, h, v)) leave(o.h, o.v, h, v);
+          if (signal_->gaze(o.values, ortho, mm, signal_values, Point{0, 0}, h, v)) leave(o.h, o.v, h, v);
         }
       } else {
-        for (const auto& o : obs) {
-          double h = 0, v = 0;
-          if (eye_unproject(g, o.x, o.y, h, v)) leave(o.h, o.v, h, v);
+        const auto gaze = gaze_at(end.eye, st.lights, glints, end.glint_offset, obs);
+        for (std::size_t k = 0; k < obs.size(); ++k) {
+          if (std::isfinite(gaze[k].first)) leave(obs[k].h, obs[k].v, gaze[k].first, gaze[k].second);
         }
       }
       if (rows.size() < 5) {
@@ -1481,13 +1673,9 @@ class EyeModelCalibration : public CalibrationPlugin {
         worst = std::max(worst, std::hypot(rh, rv));
       }
       const double rms = std::sqrt(sum2 / static_cast<double>(rows.size()));
-      // The camera's direction isn't fitted: the rig's, seen from where the eye is (PLUGINS-SPEC 8.12).
-      Json fitted = Json::array({"center", "pupil_distance", "kappa"});
-      if (cornea) fitted.push_back("cornea");
-      if (in_rig) fitted.push_back("place");
-      eye.values[eye_key(e)] = encode(p, mm_per_px, iris_mm, glints, direct, fitted);
+      eye.values[eye_key(e)] = eye_values(end.eye, st.lights, end.glint_offset, glints, st.iris_mm, end.fitted, end.priors);
       if (signal_) eye.values[eye_key(e)]["signal"] = signal_values;
-      if (Point c; in_rig && center_seen(samples, e, *rig, p.shape(), here, c)) {
+      if (Point c; center_seen(samples, e, *rig, end.eye.shape, here, c)) {
         eye.values[eye_key(e)]["center_seen_px"] = {{"x", c.x}, {"y", c.y}};  // where the head was
       }
       // How far this eye's targets went: beyond them the model extrapolates (the gaze basis, 8.8).
@@ -1522,101 +1710,6 @@ class EyeModelCalibration : public CalibrationPlugin {
     return result;
   }
 
-  /// Levenberg-Marquardt: the parameters that put the pupil where it was at each target, with the
-  /// typical values as priors (the targets alone barely tell kappa from where the eye is). The
-  /// camera's direction and roll aren't fitted (PLUGINS-SPEC 8.12): they're the rig's, seen from
-  /// where the eye is, and stay as `p` has them.
-  static void fit_parameters(Parameters& p, const Parameters& prior, const std::vector<Observation>& obs,
-                             double mm_per_px, bool glints, bool direct, double gain0) {
-    constexpr int n = Parameters::kCount;
-    constexpr double kObservationDeg = 0.25;  // how well a target's pupil is known
-    // Prior widths: pupil distance (mm), kappa (deg). The center is free; 0: not fitted.
-    const double widths[n] = {0, 0, 1.5, 0, 0, 0, 2, 2};
-    const bool free[n] = {true, true, true, false, false, false, true, true};
-    auto residuals = [&](Parameters q, std::vector<double>& r) {
-      r.clear();
-      const EyeGeometry g = geometry(q, mm_per_px, glints, direct);
-      for (const auto& o : obs) {
-        double x = 0, y = 0;
-        if (!eye_project(g, o.h, o.v, x, y) || g.gain <= 0) {
-          r.push_back(1e3);
-          r.push_back(1e3);
-          continue;
-        }
-        r.push_back((x - o.x) / gain0 / kRad / kObservationDeg);
-        r.push_back((y - o.y) / gain0 / kRad / kObservationDeg);
-      }
-      Parameters pr = prior;
-      for (int i = 2; i < n; ++i) {
-        if (free[i] && widths[i] > 0) r.push_back((q[i] - pr[i]) / widths[i]);
-      }
-    };
-    auto cost = [](const std::vector<double>& r) {
-      double c = 0;
-      for (double x : r) c += x * x;
-      return c;
-    };
-    const double steps[n] = {0.05, 0.05, 1e-3, 1e-3, 1e-3, 1e-3, 1e-3, 1e-3};
-    std::vector<double> r, rp, rm;
-    residuals(p, r);
-    double c = cost(r);
-    double lambda = 1e-3;
-    for (int iteration = 0; iteration < 100; ++iteration) {
-      // The Jacobian, by central differences.
-      const std::size_t m = r.size();
-      std::vector<double> jac(m * n);
-      for (int j = 0; j < n; ++j) {
-        if (!free[j]) continue;  // its column stays 0
-        Parameters plus = p, minus = p;
-        plus[j] += steps[j];
-        minus[j] -= steps[j];
-        residuals(plus, rp);
-        residuals(minus, rm);
-        for (std::size_t i = 0; i < m; ++i) jac[i * n + static_cast<std::size_t>(j)] = (rp[i] - rm[i]) / (2 * steps[j]);
-      }
-      std::vector<double> a(n * n, 0.0), b(n, 0.0);
-      for (std::size_t i = 0; i < m; ++i) {
-        for (std::size_t j = 0; j < n; ++j) {
-          b[j] -= jac[i * n + j] * r[i];
-          for (std::size_t k = 0; k < n; ++k) a[j * n + k] += jac[i * n + j] * jac[i * n + k];
-        }
-      }
-      for (int j = 0; j < n; ++j) {
-        if (!free[j]) a[static_cast<std::size_t>(j * n + j)] = 1.0;  // held: its step solves to 0
-      }
-      bool improved = false;
-      double last_step = 0;
-      while (lambda < 1e8) {
-        std::vector<double> damped = a, delta;
-        for (std::size_t j = 0; j < n; ++j) damped[j * n + j] += lambda * std::max(a[j * n + j], 1e-9);
-        if (!solve(damped, b, delta)) {
-          lambda *= 10;
-          continue;
-        }
-        Parameters q = p;
-        for (int j = 0; j < n; ++j) q[j] += delta[static_cast<std::size_t>(j)];
-        q.pupil_distance = std::clamp(q.pupil_distance, EyeShape::kMinPupilDistanceMm, EyeShape::kMaxPupilDistanceMm);
-        for (double* angle : {&q.azimuth, &q.elevation, &q.roll}) *angle = std::clamp(*angle, -80.0, 80.0);
-        residuals(q, rp);
-        const double cq = cost(rp);
-        if (cq < c) {
-          last_step = 0;
-          for (double d : delta) last_step = std::max(last_step, std::abs(d));
-          const double gain = c - cq;
-          p = q;
-          r = rp;
-          c = cq;
-          lambda = std::max(lambda / 3, 1e-9);
-          improved = true;
-          if (gain < 1e-10 * std::max(1.0, c)) last_step = 0;
-          break;
-        }
-        lambda *= 4;
-      }
-      if (!improved || last_step < 1e-7) break;
-    }
-  }
-
   Param<double> amplitude_, settle_, collect_;
   Param<std::string> correction_;
   std::string amplitude_path_;
@@ -1636,9 +1729,7 @@ class EyeModelCalibration : public CalibrationPlugin {
   std::array<bool, kEyeCount> on_head_{};
   BothEyesGaze both_;
   In<out::EyelidsLandmarks> corners_;
-  std::shared_ptr<const Model> decoded_eye_, decoded_correction_, decoded_head_;
-  std::shared_ptr<const Rig> decoded_rig_;
-  const void* decoded_layout_ = nullptr;
+  std::shared_ptr<const Model> decoded_eye_, decoded_correction_;
   std::array<Decoded, kEyeCount> eyes_{};
   // Following the head (PLUGINS-SPEC 8.12, part 2b).
   Param<bool> follow_head_;
@@ -1647,14 +1738,21 @@ class EyeModelCalibration : public CalibrationPlugin {
   ModelIn cameras_;                                   // the cameras' model (PLUGINS-SPEC 8.14)
   ModelOut eye_model_, correction_model_, head_model_;  // what it fits
   std::array<GlobeOf, kEyeCount> globes_;           // each eye's globe this frame (place_eyes)
-  std::array<EyeGeometry, kEyeCount> now_{};        // each eye's model there
-  std::array<Point, kEyeCount> shift_{};            // how far its center moved
+  std::array<Eye3D, kEyeCount> now_{};               // each eye, its camera where it is this frame
+  std::array<std::vector<Vec3>, kEyeCount> lights_;  // the lights there, the eye's frame
+  std::array<std::vector<Vec3>, kEyeCount> lights_at_calibration_;
   std::array<Quaternion, kEyeCount> turn_{};         // how its camera has turned in the head's frame
+  std::array<EyeGeometry, kEyeCount> ortho_now_{};   // seen orthographically there, for a plugin's signal
+  std::array<double, kEyeCount> ortho_mm_{};
+  std::array<Point, kEyeCount> shift_{};             // how far its center moved there
+  Param<double> prior_depth_, prior_across_, prior_size_, prior_cornea_, prior_kappa_, prior_iris_;
   std::string name_ = "gaze.eye_model";
   std::unique_ptr<EyeModelSignal> signal_;  // a plugin's (PLUGINS-SPEC 8.8.2), or none
   mutable std::vector<double> signal_buf_;
 
-  /// Calibrate by hand (PLUGINS-SPEC 8.8.1): the eye model as placed on the frame held.
+  /// Calibrate by hand (PLUGINS-SPEC 8.8.1): the eye model as placed on the frame held. The globe's
+  /// center as placed is on the camera's ray through it, as far as the globe's size in the image
+  /// says (the pixel size at the pupil, the eye looking at the camera).
   FitResult fit_by_hand(const std::vector<TaggedSample>& samples, const Models& models, const SettingsSnapshot& s,
                         const Pose& head) {
     FitResult result;
@@ -1689,19 +1787,19 @@ class EyeModelCalibration : public CalibrationPlugin {
         note(eye + ": no view of it on the frame");
         continue;
       }
-      Parameters p = start(e, view, rig->camera(view.camera).lights);  // the rig's camera, typical kappa
       const Json c = hand.value("center", Json());
       const double mm_per_px = hand.value("mm_per_px", 0.0);
       if (!c.is_array() || c.size() != 2 || !c[0].is_number() || !c[1].is_number() || !(mm_per_px > 0)) {
         note(eye + ": the globe's center and size are needed");
         continue;
       }
-      p.cx = c[0].get<double>();
-      p.cy = c[1].get<double>();
+      const Point at{c[0].get<double>(), c[1].get<double>()};
+      Eye3D placed_eye;
+      placed_eye.kappa_h = e == 0 ? kTypicalKappaNasalDeg : -kTypicalKappaNasalDeg;
       // The eye's shape as the hand set it, its size (the pupil's distance) and its cornea; none
       // set, the default eye's.
       const bool shaped = hand.contains("shape");
-      if (shaped && !eye_shape_from_json(hand["shape"], p.proportions)) {
+      if (shaped && !eye_shape_from_json(hand["shape"], placed_eye.shape)) {
         char buf[160];
         std::snprintf(buf, sizeof buf, "%s: no eye has that shape: the pupil's distance %.0f to %.0f mm, the cornea's "
                       "center between the pupil and the cornea's reach", eye.c_str(), EyeShape::kMinPupilDistanceMm,
@@ -1709,86 +1807,124 @@ class EyeModelCalibration : public CalibrationPlugin {
         note(buf);
         continue;
       }
-      p.pupil_distance = p.proportions.pupil_distance_mm;
       if (const Json k = hand.value("kappa_deg", Json()); k.is_array() && k.size() == 2) {
-        p.kappa_h = k[0].get<double>();
-        p.kappa_v = k[1].get<double>();
+        placed_eye.kappa_h = k[0].get<double>();
+        placed_eye.kappa_v = k[1].get<double>();
       }
-      // The globe in 3D (PLUGINS-SPEC 8.12, part 4), as the fits find it: on the camera's line of sight
-      // through where it was placed, at the head's distance as the rig says; the camera's direction
-      // then seen from there (decision 12), unless the zero aims it below. Needs the camera's pose.
-      Vec3 here;
-      const bool in_rig = eye_center_from_image(view.rig_camera, p.cx, p.cy, view.place.x, here);
-      if (in_rig) camera_from(p, view, here, head);
-      const bool direct = view.camera_place.direct_view;
-      Json what = shaped ? Json::array({"center", "scale", "shape", "kappa"}) : Json::array({"center", "scale", "kappa"});
-      double x = 0, y = 0;
+      // The camera, the rig's in this head's frame. When the rig doesn't give the camera (its
+      // sensor's size), its lens is the placement's: aimed at the globe as placed, its focal length
+      // what makes the globe's size the hand's with the eye where the rig's distances put it.
+      Camera camera = view.rig_camera.in(inverse(head));
+      const bool own_lens = !camera.lens.known;
+      if (own_lens) {
+        camera.lens.cx = at.x;
+        camera.lens.cy = at.y;
+        camera.lens.known = camera.lens.f > 0;
+      }
+      if (!camera.lens.known) {
+        note(eye + ": the rig doesn't give the camera's lens");
+        continue;
+      }
+      placed_eye.camera = camera;
+      // The eye's center on the camera's ray through the center placed, as far as the globe's size
+      // (the pixel size at its pupil, the eye looking at the camera) and the rig's distances (the
+      // depth's prior) agree: the size a measurement as good as the iris's width.
+      const double pupil = placed_eye.shape.pupil_distance_mm;
+      const Vec3 ray = camera.frame_from_camera.turn(camera.lens.ray(at.x, at.y));
+      const Vec3 expected = inverse(head)(view.place);  // where the rig's distances put the eye
+      const double by_size = mm_per_px * camera.lens.f / dot(ray, camera.forward()) + pupil;
+      if (!(std::abs(ray.x) > 1e-3)) {
+        note(eye + ": the camera looks across the head: no depth for the eye from it");
+        continue;
+      }
+      const double by_rig = (expected.x - camera.position().x) / ray.x;  // the point on the ray at the rig's depth
+      const Priors pr = priors(s);
+      std::vector<PriorParameter> along = {
+          {.name = "distance", .value = by_rig, .mean = by_rig, .width = pr.depth / std::max(0.1, std::abs(ray.x)), .step = 1e-3}};
+      if (own_lens) {
+        // The depth the rig's; the scale the lens's.
+        placed_eye.camera.lens.f = (by_rig - pupil) * dot(ray, camera.forward()) / mm_per_px;
+      } else {
+        const double spread = by_size * pr.iris / iris_width(s, models, e);
+        (void)fit_with_priors(along, [&](const std::vector<double>& v, std::vector<double>& r) {
+          r.assign(1, (v[0] - by_size) / spread);
+          return true;
+        });
+      }
+      placed_eye.center = camera.position() + along[0].value * ray;
+      Json what = Json::array({"center", "scale", "kappa"});
+      if (shaped) what.insert(what.begin() + 2, "shape");
+      double x = 0, y = 0, gx = 0, gy = 0;
       bool tracked = false;
-      const bool pupil = eye_input(*frame.sample, center_, glints_, e, false, x, y, tracked);
-      if (pupil && std::hypot(x - p.cx, y - p.cy) >= p.pupil_distance / mm_per_px) {
+      const bool pupil_seen = pupil_and_glint(*frame.sample, center_, glints_, e, x, y, gx, gy, tracked);
+      Vec3 axis;
+      if (pupil_seen && !eye_pupil_axis(placed_eye, x, y, axis)) {
         note(eye + ": the pupil is farther from the globe's center than the eye allows: make the globe bigger, or move it");
         continue;
       }
       char buf[160];
       if (zero) {
-        if (!pupil) {
+        if (!pupil_seen) {
           note(eye + ": no pupil on the frame, so no zero from it");
           continue;
         }
-        if (!aim_camera(p, mm_per_px, direct, x, y)) {
+        if (!aim_at_zero(placed_eye, x, y)) {
           note(eye + ": no camera direction shows this pupil for straight ahead");
           continue;
         }
         what.push_back("zero");
+        double d = 0;
+        EyeCamera seen;
+        (void)camera_from_globe(placed_eye.camera, placed_eye.center, !placed_eye.camera.lens.mirrored, seen, d);
         std::snprintf(buf, sizeof buf, "%s: zero on its frame, the camera %.1f° azimuth, %.1f° elevation from the eye",
-                      eye.c_str(), p.azimuth, p.elevation);
+                      eye.c_str(), seen.azimuth, seen.elevation);
         note(buf);
-      } else if (pupil) {
-        double h = 0, v = 0;
-        if (eye_unproject(geometry(p, mm_per_px, false, direct), x, y, h, v)) {
-          std::snprintf(buf, sizeof buf, "%s looking %.1f° %s, %.1f° %s on its frame", eye.c_str(), std::abs(h),
-                        h >= 0 ? "right" : "left", std::abs(v), v >= 0 ? "up" : "down");
-          note(buf);
-        }
+      } else if (pupil_seen) {
+        const Target t = fick_of(line_of_sight(axis, placed_eye.kappa_h, placed_eye.kappa_v, 0.0));
+        std::snprintf(buf, sizeof buf, "%s looking %.1f° %s, %.1f° %s on its frame", eye.c_str(), std::abs(t.h),
+                      t.h >= 0 ? "right" : "left", std::abs(t.v), t.v >= 0 ? "up" : "down");
+        note(buf);
       }
       // The globe was drawn from the width (PLUGINS-SPEC 8.13): the subject's, or the models' in effect.
-      m.values[eye] = encode(p, mm_per_px, iris_width(s, models, e), false, direct, Json::array());
+      m.values[eye] = eye_values(placed_eye, lights_for(*rig, view, head, placed_eye.camera), Point{0.0, 0.0}, false,
+                                 iris_width(s, models, e), Json::array(), Json::object());
       // With a signal (PLUGINS-SPEC 8.8.2): its part from the frame, gazing where the pupil says.
+      double ortho_mm = 0;
+      const EyeGeometry ortho = orthographic_view(placed_eye, ortho_mm);
       if (signal_) {
-        double h = 0, v = 0;
         std::vector<double> values;
-        if (pupil && eye_unproject(geometry(p, mm_per_px, false, direct), x, y, h, v) &&
-            signal_->read(*frame.sample, e, values)) {
-          (void)fit_signal("by_hand", {SignalObservation{h, v, values}}, geometry(p, mm_per_px, false, direct), mm_per_px,
-                           nullptr, m.values[eye], summary, e);
+        Vec3 now_axis;
+        if (pupil_seen && eye_pupil_axis(placed_eye, x, y, now_axis) && signal_->read(*frame.sample, e, values)) {
+          const Target t = fick_of(line_of_sight(now_axis, placed_eye.kappa_h, placed_eye.kappa_v, 0.0));
+          (void)fit_signal("by_hand", {SignalObservation{t.h, t.v, values}}, ortho, ortho_mm, nullptr, m.values[eye], summary,
+                           e);
         } else {
           note(eye + ": no gaze signal on the frame, so no gaze from it");
         }
       }
-      if (in_rig) found_eyes[static_cast<std::size_t>(e)] = here;
+      found_eyes[static_cast<std::size_t>(e)] = head(placed_eye.center);
       // The eye's corners (PLUGINS-SPEC 24.10), when placed: each one's direction from the eye's center
       // on the lids' sphere, from the cornea's apex, or bigger when a corner shows beyond its outline.
-      // Seen as the model sees the eye: orthographically.
+      // Seen as the drawing shows the eye: orthographically about where it is.
       if (const Json k = hand.value("corners", Json()); k.is_object()) {
-        auto point = [&](const char* name, double& x, double& y) {
+        auto point = [&](const char* name, double& px, double& py) {
           const Json c2 = k.value(name, Json());
           if (!c2.is_array() || c2.size() != 2 || !c2[0].is_number() || !c2[1].is_number()) return false;
-          x = c2[0].get<double>();
-          y = c2[1].get<double>();
-          return std::isfinite(x) && std::isfinite(y);
+          px = c2[0].get<double>();
+          py = c2[1].get<double>();
+          return std::isfinite(px) && std::isfinite(py);
         };
         double ix = 0, iy = 0, ox = 0, oy = 0;
         if (point("inner", ix, iy) && point("outer", ox, oy)) {
-          const EyeCameraAxes ax = eye_camera_axes(EyeCamera{p.azimuth, p.elevation, p.roll, direct});
-          const double ri = std::hypot(ix - p.cx, iy - p.cy) * mm_per_px, ro = std::hypot(ox - p.cx, oy - p.cy) * mm_per_px;
-          const double rho = std::max(p.shape().apex_mm(), std::max(ri, ro) / 0.98);
-          auto direction = [&](double x, double y) {
-            const double a = (x - p.cx) * mm_per_px, b = (y - p.cy) * mm_per_px;
+          const EyeCameraAxes ax = eye_camera_axes(ortho.camera);
+          const double ri = std::hypot(ix - ortho.center_x, iy - ortho.center_y) * ortho_mm;
+          const double ro = std::hypot(ox - ortho.center_x, oy - ortho.center_y) * ortho_mm;
+          const double rho = std::max(placed_eye.shape.apex_mm(), std::max(ri, ro) / 0.98);
+          auto direction = [&](double px, double py) {
+            const double a = (px - ortho.center_x) * ortho_mm, b = (py - ortho.center_y) * ortho_mm;
             const double w = std::sqrt(std::max(0.0, rho * rho - a * a - b * b));
-            const Vec3 d{(a * ax.right.x + b * ax.down.x + w * ax.toward.x) / rho,
-                       (a * ax.right.y + b * ax.down.y + w * ax.toward.y) / rho,
-                       (a * ax.right.z + b * ax.down.z + w * ax.toward.z) / rho};
-            return Json{{"h", std::atan2(-d.y, d.x) / kRad}, {"v", std::asin(std::clamp(d.z, -1.0, 1.0)) / kRad}};
+            const Target t = fick_of((a * ax.right + b * ax.down + w * ax.toward) / rho);
+            return Json{{"h", t.h}, {"v", t.v}};
           };
           m.values[eye]["lids"] = {{"radius_mm", rho}, {"inner", direction(ix, iy)}, {"outer", direction(ox, oy)}};
           m.values[eye]["corners_px"] = {{"inner", {ix, iy}}, {"outer", {ox, oy}}};
@@ -2096,8 +2232,9 @@ bool globe_setup(const SampleBlock& sample, const Rig& rig, const Model* model, 
   if (out.model_camera) out.model_mm_per_px = m.mm_per_px;
   Vec3 place = view.place;  // the default eye model: where a typical head's eye is
   if (out.calibrated) {
-    if (head_model == nullptr || !model_eye_place(head_model->values, eye, place)) {
-      // Calibrated without the camera's pose: where it shows in its own camera, nowhere else.
+    if (head_model == nullptr || !model_eye_place(head_model->values, eye, place) || !view.rig_camera.lens.known) {
+      // Calibrated without the camera's pose (the rig not giving the camera): where it shows in its
+      // own camera, through the model's own lens, nowhere else.
       if (!out.model_camera) return false;
       // Calibrated without the camera's pose: where it shows, not where it is.
       out.known = true;
@@ -2143,9 +2280,9 @@ bool globe_now(const GlobeSetup& setup, const Pose* head, const Pose& slip, Glob
   const Pose head_from_rig = inverse(head ? *head : setup.found), found_head_from_rig = inverse(setup.found);
   const Camera found = setup.camera.in(found_head_from_rig);
   const Camera camera = setup.rig.head_fixed ? found.in(slip) : setup.camera.in(head_from_rig);
-  // How the camera has turned in the head's frame since: now × found⁻¹.
-  out.camera_turn = quaternion_product(camera.frame_from_camera.rotation,
-                                       quaternion_inverse(found.frame_from_camera.rotation));
+  // How the camera has moved in the head's frame since: now × found⁻¹.
+  out.camera_moved = camera.frame_from_camera * inverse(found.frame_from_camera);
+  out.camera_in_head = camera;
   double x = 0.0, y = 0.0;
   if (!camera.project(out.in_head, x, y)) return false;
   out.image = {x, y};
@@ -2310,14 +2447,56 @@ CameraRig camera_seen_as(CameraRig rig, const Vec3& eye, double distance, const 
 }
 
 bool model_eye(const nlohmann::json& eye_values, ModelEye& out) {
-  Parameters p;
-  bool direct = false;
-  double iris_mm = 0, mm_per_px = 0;
-  if (!decode_eye(eye_values, p, mm_per_px, iris_mm, out.glints, direct) || !(mm_per_px > 0)) return false;
-  out.geometry = geometry(p, mm_per_px, false, direct);  // the pupil's sphere
-  out.shape = p.shape();
-  out.mm_per_px = mm_per_px;
+  Eye3D eye;
+  if (!eye_3d_from_model(eye_values, eye)) return false;
+  out.geometry = orthographic_view(eye, out.mm_per_px);
+  out.shape = eye.shape;
+  out.glints = eye_values.value("input", "pupil") == "pupil-glint";
+  return out.mm_per_px > 0;
+}
+
+bool eye_3d_from_model(const nlohmann::json& v, Eye3D& eye) {
+  if (!v.is_object() || !(v.value("iris_mm", 0.0) > 0) || !eye_shape_from_json(v, eye.shape)) return false;
+  auto vec = [](const Json& a, Vec3& out) {
+    if (!a.is_array() || a.size() != 3) return false;
+    for (const auto& x : a) {
+      if (!x.is_number()) return false;
+    }
+    out = {.x = a[0].get<double>(), .y = a[1].get<double>(), .z = a[2].get<double>()};
+    return true;
+  };
+  const Json& c = v.value("camera", Json::object());
+  const Json& q = c.value("rotation", Json());
+  const Json& k = v.value("kappa_deg", Json::object());
+  const Json& center = c.value("center_px", Json());
+  Vec3 at;
+  if (!vec(v.value("center_mm", Json()), eye.center) || !vec(c.value("position_mm", Json()), at) || !q.is_array() ||
+      q.size() != 4 || !center.is_array() || center.size() != 2 || !(c.value("focal_px", 0.0) > 0) ||
+      !k.contains("h") || !k.contains("v")) {
+    return false;
+  }
+  eye.kappa_h = k["h"].get<double>();
+  eye.kappa_v = k["v"].get<double>();
+  eye.camera.frame_from_camera = {
+      .rotation = {.w = q[0].get<double>(), .x = q[1].get<double>(), .y = q[2].get<double>(), .z = q[3].get<double>()},
+      .translation = at};
+  eye.camera.lens = {.known = true, .mirrored = c.value("mirrored", false), .f = c["focal_px"].get<double>(),
+                     .cx = center[0].get<double>(), .cy = center[1].get<double>()};
   return true;
+}
+
+EyeGeometry orthographic_view(const Eye3D& eye, double& mm_per_px) {
+  EyeGeometry g;
+  double distance = 0;
+  (void)camera_from_globe(eye.camera, eye.center, !eye.camera.lens.mirrored, g.camera, distance);
+  // The pixel size at the pupil, the eye looking at the camera: its depth over the focal length.
+  const Vec3 pupil = eye.center + eye.shape.pupil_distance_mm * unit(eye.camera.position() - eye.center);
+  mm_per_px = dot(pupil - eye.camera.position(), eye.camera.forward()) / eye.camera.lens.f;
+  (void)eye.camera.project(eye.center, g.center_x, g.center_y);
+  g.gain = eye.shape.pupil_distance_mm / mm_per_px;
+  g.kappa_h = eye.kappa_h;
+  g.kappa_v = eye.kappa_v;
+  return g;
 }
 
 namespace {
@@ -2620,6 +2799,25 @@ bool eye_pupil_axis(const Eye3D& eye, double x, double y, Vec3& axis) {
   if (!(t > 0)) return false;
   axis = (o + t * d - eye.center) / r;
   return true;
+}
+
+bool eye_glint(const Eye3D& eye, const Vec3& axis, const Vec3& light, double& x, double& y) {
+  // The cornea's cap: out to the limbus (48.6° for an iris 11.7 mm wide in the typical eye), and a
+  // little more.
+  constexpr double kCap = 50.0 * kRad;
+  const Vec3 lens = eye.camera.position();
+  const Vec3 cornea = eye.center + eye.shape.cornea_offset_mm * axis;
+  const double r = eye.shape.cornea_radius_mm;
+  // The law of reflection: the cornea's normal at the glint halves the directions to the light and to
+  // the camera, from the glint. From the cornea's center first, then from where that puts the glint.
+  Vec3 n = unit(unit(light - cornea) + unit(lens - cornea));
+  Vec3 glint = cornea + r * n;
+  for (int i = 0; i < 5; ++i) {
+    n = unit(unit(light - glint) + unit(lens - glint));
+    glint = cornea + r * n;
+  }
+  if (!(dot(n, axis) >= std::cos(kCap))) return false;
+  return eye.camera.project(glint, x, y);
 }
 
 bool eye_project(const EyeGeometry& g, double h_deg, double v_deg, double& x, double& y) {

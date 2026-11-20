@@ -54,11 +54,15 @@ bool fit_with_priors(std::vector<PriorParameter>& params, const Residuals& resid
   const std::size_t m = free.size();
   std::vector<double> values(n);
   for (std::size_t i = 0; i < n; ++i) values[i] = params[i].value;
-  // Every residual, the data's then each prior's, in units of its spread.
+  // Every residual, the data's then each prior's: z² near the mean (a normal of the prior's
+  // width), growing only as ν log(1 + z²/ν) far from it (Student's t's tail), so clear data win.
+  constexpr double kDegrees = 4.0;
   auto all = [&](const std::vector<double>& v, std::vector<double>& r) {
     if (!residuals(v, r)) return false;
     for (std::size_t i : free) {
-      if (std::isfinite(params[i].width)) r.push_back((v[i] - params[i].mean) / params[i].width);
+      if (!std::isfinite(params[i].width)) continue;
+      const double z = (v[i] - params[i].mean) / params[i].width;
+      r.push_back(std::copysign(std::sqrt(kDegrees * std::log1p(z * z / kDegrees)), z));
     }
     return true;
   };

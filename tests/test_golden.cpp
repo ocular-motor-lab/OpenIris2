@@ -24,8 +24,11 @@
 #include <nlohmann/json.hpp>
 
 #include "openiris/analysis.hpp"
+#include "openiris/calibration.hpp"
 #include "openiris/clock.hpp"
+#include "openiris/eye_model.hpp"
 #include "openiris/recording.hpp"
+#include "openiris/rig.hpp"
 #include "openiris/synthetic.hpp"
 #include "openiris/tracker.hpp"
 
@@ -229,20 +232,38 @@ fs::path write_fixed_session(const fs::path& data) {
     w.close();
   }
   // A 3D eye model in effect, as if recorded, so the session has gaze and saccades (they read both
-  // eyes' gaze, PLUGINS-SPEC 7): each eye placed where the synthetic eyes put the pupil looking
-  // straight ahead, an average eye at their scale (150 px per unit sine), no kappa.
+  // eyes' gaze, PLUGINS-SPEC 7): each eye a typical one where a typical head's is, seen as the
+  // synthetic eyes are (50 mm away through a mirror, 150 px per unit sine at the pupil), its lens
+  // centered where they put the pupil looking straight ahead; no kappa.
   Json eye = {{"drift", Json::array()}};
   for (Eye e : kEyes) {
     double x = 0, y = 0;
     synthetic_gaze_position(e, 0, 0, sp, x, y);
+    Eye3D m;
+    m.center = usual_eye_places()[static_cast<std::size_t>(index(e))];
+    CameraRig rig = default_camera_rig(index(e), EyeShape{}.pupil_distance_mm / 150.0);
+    rig.sensor_width = sp.width;
+    rig.sensor_height = sp.height;
+    m.camera = rig_camera(rig);
+    double px = 0, py = 0;
+    REQUIRE(eye_project(m, fick_direction(0, 0), 0.0, px, py));
+    m.camera.lens.cx += x - px;
+    m.camera.lens.cy += y - py;
+    const Vec3 at = m.camera.position();
+    const Quaternion& q = m.camera.frame_from_camera.rotation;
     eye[to_string(e)] = {{"input", "pupil"},
-                         {"center_px", {{"x", x}, {"y", y}}},
+                         {"center_mm", {m.center.x, m.center.y, m.center.z}},
                          {"pupil_distance_mm", 10.4},
                          {"cornea_offset_mm", 5.7},
                          {"cornea_radius_mm", 7.8},
-                         {"mm_per_px", 10.4 / 150.0},
                          {"iris_mm", 11.7},
-                         {"camera", {{"azimuth", 0.0}, {"elevation", 0.0}, {"roll", 0.0}, {"direct_view", false}}},
+                         {"camera",
+                          {{"position_mm", {at.x, at.y, at.z}},
+                           {"rotation", {q.w, q.x, q.y, q.z}},
+                           {"focal_px", m.camera.lens.f},
+                           {"center_px", {m.camera.lens.cx, m.camera.lens.cy}},
+                           {"mirrored", m.camera.lens.mirrored}}},
+                         {"lights_mm", Json::array({{at.x, at.y, at.z}})},
                          {"kappa_deg", {{"h", 0.0}, {"v", 0.0}}},
                          {"fitted", Json::array({"center"})}};
   }

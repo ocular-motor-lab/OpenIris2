@@ -3,8 +3,8 @@
   "name": "Eye model",
   "kind": "model",
   "status": "draft",
-  "user": "The eye's geometry, per eye, as its camera sees it: where the eye is in the image, its shape (how far the pupil and the cornea are from the eye's center of rotation), where the camera is, and how far the line of sight is from the pupil's axis. Starts from a typical eye's and is fitted to the subject by a calibration with several targets, or placed by hand on a frame of each eye.",
-  "developer": "Per eye (PLUGINS-SPEC 8.5, openiris/eye_model.hpp): its shape (EyeShape), mm in front of the center of rotation along the pupil's axis: the pupil turns on a sphere of radius pupil_distance_mm (the entrance pupil: the eye's size); the cornea is a second sphere, its center cornea_offset_mm in front, radius cornea_radius_mm. The defaults are the model's own, a typical adult's (Le Grand's: 10.4, 5.7, 7.8 mm), what every step takes before a calibration; what a calibration doesn't measure follows the eye's size in proportion. The first glint shows the cornea's center, moved glint_shift as far (how near the rig's light and camera are, slip_geometry), so the pupil-to-glint vector turns on a sphere of pupil_distance_mm - glint_shift x cornea_offset_mm; and eye.center's k, fitted by a grid on the glints at the targets, is glint_shift x cornea_offset_mm / (pupil_distance_mm - glint_shift x cornea_offset_mm): the grid measures the cornea's center with it (on the vector, the pupil's distance too). The cornea's radius follows the eye's size. The camera sees the eye orthographically from a direction (camera: azimuth, elevation, roll in deg; direct_view false = through a mirror) at mm_per_px, the pixel size at the pupil when the eye looks at the camera; as the camera comes nearer or goes (the head moving before a camera on the world), the pixel size where the globe is goes with the depth, pinhole-like. iris_mm is the iris's true width the model was made with (the subject's, subject.iris_mm, PLUGINS-SPEC 8.13): the pixel size came from it when a step gave the iris's width in the image, Calibrate by hand drew the globe from it, and torsion's limbus is half of it; an eye without it, or without its shape, isn't an eye model. While the model is in effect the setting is locked to it. center_px is where the pupil (or the pupil-to-glint vector, input \"pupil-glint\") is when the pupil's axis points at the camera. kappa_deg (h, v) is the line of sight minus the pupil's axis, as Fick angles with the eye looking straight ahead (5 deg nasal by default): a turn fixed in the eye, the eye turned as Listing's law says for its line of sight and by its measured torsion. fitted lists what a calibration set: \"center\" from one target; also \"pupil_distance\" and \"kappa\" from a grid, \"cornea\" when the glints measured it, and \"place\" when it found where the eye is in the rig. The camera's direction isn't fitted (PLUGINS-SPEC 8.12): it's the rig's camera seen from where the eye is. Where each eye is in the head, and where the head was, are the head model's (oi/model/head), fitted beside it. placed lists what a person set by hand (PLUGINS-SPEC 8.8.1, gaze.eye_model's Calibrate by hand): \"center\", \"scale\", \"shape\" (the pupil's distance, the eye's size; the cornea's center, slid along the pupil's axis to where the glints show it), \"kappa\", and \"zero\" when the frame was the subject looking at zero, which set the camera's direction; absent otherwise. Read by gaze.eye_model's apply step, by eye.center and dpi.center (the cornea), by the eyelid step (the lids' sphere from the cornea's apex), by dpi.p4 and glints.p1 (where the reflections fall), and by torsion methods to undo the iris image's distortion. lids and corners_px: the eye's corners when a person placed them, for the eyelid step (PLUGINS-SPEC 24.10).",
+  "user": "The eye in 3D, per eye: where it is in the head, its shape (how far the pupil and the cornea are from its center of rotation), how far the line of sight is from the pupil's axis, and the camera that sees it, through its lens. Starts from a typical eye where the rig says eyes are, and is fitted to the subject by a calibration with targets, or placed by hand on a frame of each eye.",
+  "developer": "PLUGINS-SPEC 8.5.3, openiris/eye_model.hpp (Eye3D). Per eye, in the head's frame as its calibration found it (the head model's, oi/model/head): center_mm, the center of rotation; the shape (EyeShape: pupil_distance_mm, the entrance pupil's sphere, the eye's size; cornea_offset_mm and cornea_radius_mm, the cornea's sphere), its defaults the model's own, Le Grand's 10.4, 5.7 and 7.8 mm, what isn't measured in proportion to the size; kappa_deg (h, v), the line of sight minus the pupil's axis looking straight ahead (5 deg nasal by default), a turn fixed in the eye, the eye turned as Listing's law says and by its measured torsion; camera, the camera as the model has it: its pose (position_mm, rotation, a unit quaternion: camera to head, its axes x right, y down, z forward) and its lens (focal_px, center_px, mirrored), the rig's with what the calibration corrected (a by-hand zero's turn about the eye; the lens's center and focal length when the rig doesn't give the camera); lights_mm, where the glints are from (the rig's; none: a light at the camera); glint_offset_px, with the pupil-to-glint vector, how far the glints seen are from where the lights taken put them (fitted when the rig doesn't give its lights). The pupil through the camera's pinhole exactly; back, the camera's ray meets the pupil's sphere. input \"pupil-glint\": gaze from the pupil-to-glint vector, the first glint the nearest light's reflection on the cornea, solved each frame. Each frame the camera moves where the head and the slip put it (GlobeOf), the eye stays. iris_mm is the iris's true width the model was made with (the subject's, subject.iris_mm, PLUGINS-SPEC 8.13): the iris's width in the image against it is one of the fit's data; an eye without it, or without its shape, isn't an eye model. While the model is in effect the setting is locked to it. fitted lists what the data gave more than half of: center (across), depth, pupil_distance, cornea, kappa, lens_center, focal_length; priors, for each parameter the fit moved, its value, its prior (mean and width; null: none), its spread after the fit and how much of it the data gave (from_data). placed lists what a person set by hand (PLUGINS-SPEC 8.8.1): center, scale, shape (when given), kappa, and zero when the frame was the subject looking at zero, which turned the camera's direction as seen from the eye; absent otherwise. Read by gaze.eye_model's apply step, by eye.center and dpi.center (the cornea), by the eyelid step (the lids' sphere from the cornea's apex), by dpi.p4 and glints.p1, and by torsion methods, through the eye seen orthographically about where it is (orthographic_view) for those not yet through the lens. lids and corners_px: the eye's corners when a person placed them, for the eyelid step (PLUGINS-SPEC 24.10).",
   "fields": [
     {
       "id": "input",
@@ -12,9 +12,10 @@
       "type": "label"
     },
     {
-      "id": "center_px",
-      "name": "Eye's center in the image",
-      "type": "object"
+      "id": "center_mm",
+      "name": "The eye's center, in the head",
+      "type": "object",
+      "help": "Its center of rotation, mm, in the head's frame as the calibration found it (x forward, y left, z up)."
     },
     {
       "id": "pupil_distance_mm",
@@ -38,12 +39,6 @@
       "help": "In proportion to the eye's size: nothing measures it yet."
     },
     {
-      "id": "mm_per_px",
-      "name": "Pixel size at the eye",
-      "type": "number",
-      "units": "mm/px"
-    },
-    {
       "id": "iris_mm",
       "name": "The iris's true width it was made with",
       "type": "number",
@@ -52,8 +47,9 @@
     },
     {
       "id": "camera",
-      "name": "Camera's direction from the eye",
-      "type": "object"
+      "name": "The camera, as the model has it",
+      "type": "object",
+      "help": "Its pose in the head's frame (position_mm; rotation, a unit quaternion w, x, y, z) and its lens (focal_px, center_px, mirrored)."
     },
     {
       "id": "kappa_deg",
@@ -61,9 +57,27 @@
       "type": "object"
     },
     {
+      "id": "lights_mm",
+      "name": "The lights",
+      "type": "object",
+      "help": "Where the glints are from, mm, the head's frame: the rig's lights; none given, a light at the camera."
+    },
+    {
+      "id": "glint_offset_px",
+      "name": "The glints' offset",
+      "type": "object",
+      "help": "With the pupil-to-glint vector: how far the glints seen are from where the lights taken put them (x, y px), fitted when the rig doesn't give its lights."
+    },
+    {
       "id": "fitted",
       "name": "What a calibration set",
       "type": "object"
+    },
+    {
+      "id": "priors",
+      "name": "Each parameter's prior and fit",
+      "type": "object",
+      "help": "For each parameter the fit moved: its value, its prior (the mean and the width), its spread after the fit, and how much of it the data gave (from_data, 0 to 1)."
     },
     {
       "id": "placed",

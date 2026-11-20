@@ -1024,7 +1024,9 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
         // of the iris's radius, at the model's scale; seen obliquely it's an ellipse whose longest
         // half-axis is that radius.
         const Json ev = t.models().get("oi/model/eye")->values[to_string(eye)];
-        const double expected = 0.85 * ev["iris_mm"].get<double>() / 2 / ev["mm_per_px"].get<double>();
+        ModelEye read;
+        REQUIRE(model_eye(ev, read));
+        const double expected = 0.85 * ev["iris_mm"].get<double>() / 2 / read.mm_per_px;
         double cx = 0, cy = 0;
         const int n = m->outer.count;
         for (int i = 0; i < n; ++i) {

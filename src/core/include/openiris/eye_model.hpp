@@ -135,6 +135,19 @@ bool eye_project(const Eye3D& eye, const Vec3& line, double torsion_deg, double&
 /// The pupil's axis (unit) for the pupil seen at (x, y): where the camera's ray through it meets
 /// the pupil's sphere, on the side facing the camera. False when the ray misses the sphere.
 bool eye_pupil_axis(const Eye3D& eye, double x, double y, Vec3& axis);
+/// Where the light at `light` (the eye's frame, mm) shows as its reflection on the cornea (a glint,
+/// P1) when the pupil's axis is `axis`: the law of reflection on the cornea's sphere, toward the
+/// camera, through its pinhole. False when the reflection is off the cornea's cap, or doesn't reach
+/// the camera.
+bool eye_glint(const Eye3D& eye, const Vec3& axis, const Vec3& light, double& x, double& y);
+/// One eye of the eye model's values (`oi/model/eye`, PLUGINS-SPEC 8.5.3): the eye, in the head's
+/// frame as its calibration found it, through the camera as the model has it. False if they aren't
+/// an eye's (no old forms).
+bool eye_3d_from_model(const nlohmann::json& eye_values, Eye3D& eye);
+/// The eye seen orthographically about where it is: its center's image, the camera's direction and
+/// roll as seen from it, and the gain at the pupil, the eye looking at the camera; `mm_per_px` the
+/// pixel size there. What a plugin's signal (8.8.2) and the steps not yet through the lens read.
+[[nodiscard]] EyeGeometry orthographic_view(const Eye3D& eye, double& mm_per_px);
 
 /// The camera's image axes in the head frame: image right, image down, and toward the camera.
 struct EyeCameraAxes {
@@ -289,10 +302,12 @@ struct GlobeInView {
   /// The pupil-to-glint vector the eye here shows looking at its camera, with the light nearest
   /// it (px): how the vector moves when the globe does. NaN without the rig's lights.
   Point vector_zero{kNaN, kNaN};
-  /// How the camera has turned in the head's frame since the calibration found the head (the head
-  /// turning before cameras on the world, goggles slipping): what takes the camera's frame (the
+  /// How the camera has moved in the head's frame since the calibration found the head (the head
+  /// moving before cameras on the world, goggles slipping): what takes the camera's frame (the
   /// head's as it stood against the camera then) to the head's now. None when nothing has moved.
-  Quaternion camera_turn = kNoTurn;
+  Pose camera_moved;
+  /// The camera now, in the head's frame (its lens the rig's).
+  Camera camera_in_head;
 };
 /// The head at `at` (rig_from_head) moved by a slip (oi/head/slip, PLUGINS-SPEC 8.12 part 4): the
 /// point between the eyes `left_mm` left and `up_mm` up, and turned `roll_deg` about the head's

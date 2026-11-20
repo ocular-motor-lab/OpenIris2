@@ -312,7 +312,7 @@ class TorsionIrisStage : public Stage {
     geometry_ok_ = globe_.geometry(model_geometry_, model_mm_per_px_, false, geometry_, mm_per_px_);
     if (!geometry_ok_) return;
     const EyeCameraAxes in_head = eye_camera_axes(geometry_.camera);
-    const Quaternion back = quaternion_inverse(now.camera_turn);
+    const Quaternion back = quaternion_inverse(now.camera_moved.rotation);
     axes_ = {rotate(back, in_head.right), rotate(back, in_head.down), rotate(back, in_head.toward)};
   }
 

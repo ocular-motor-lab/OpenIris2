@@ -385,10 +385,17 @@ TEST_CASE("where an eye's globe is and shows: the eye model, the head's pose and
     REQUIRE(t.commands().invoke("calibration.placing")["images"].size() == 2);
     Json placed = Json::object();
     std::array<Point, kEyeCount> placed_px{};
+    const Rig rig_then = rig_from_values(t.models().get(out::ModelCamera::kId)->values);
     for (const Eye eye : kEyes) {
       const RenderedEyeTruth at =
           rendered_eye_truth(placed_at, index(eye), eye, rendered_eye_looking(eye, 0, 0, 0, placed_at));
-      placed[to_string(eye)] = {{"center", {at.center_x, at.center_y}}, {"mm_per_px", at.mm_per_px}};
+      // The globe sized as the drawing shows it: the pixel size at its pupil, the eye looking at the
+      // camera.
+      const Camera camera = rig_camera(rig_then.camera(index(eye)));
+      const Vec3 c = rendered_subject_eye(placed_at, eye);
+      const Vec3 pupil = c + EyeShape{}.pupil_distance_mm * unit(camera.position() - c);
+      const double mm_per_px = dot(pupil - camera.position(), camera.forward()) / camera.lens.f;
+      placed[to_string(eye)] = {{"center", {at.center_x, at.center_y}}, {"mm_per_px", mm_per_px}};
       placed_px[static_cast<std::size_t>(index(eye))] = {at.center_x, at.center_y};
     }
     t.commands().invoke("calibration.place", {{"placed", placed}});

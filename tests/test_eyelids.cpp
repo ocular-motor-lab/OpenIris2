@@ -233,7 +233,7 @@ TEST_CASE("eyelids.edges: the sample videos' eye models, made again", "[.sample-
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
   const Json r = t.commands().invoke("calibration.save", {{"file", kSampleEyeModels}});
   t.stop();
-  CHECK(r["models"] == Json::array({"oi/model/eye"}));
+  CHECK(r["models"] == Json::array({"oi/model/eye", "oi/model/head"}));
   WARN("the sample videos' eye models: " << placed.dump() << " in " << r["file"].get<std::string>());
 }
 

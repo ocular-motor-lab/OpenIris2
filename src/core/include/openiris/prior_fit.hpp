@@ -1,8 +1,11 @@
 // A fit with priors (PLUGINS-SPEC 8.5.3): the values most probable given the data and what's known
 // beforehand about each parameter (maximum a posteriori). Each parameter has a prior, a mean and a
 // width: width 0 holds it where it starts, an infinite width leaves it to the data alone, and in
-// between the data move it as far as they're sure of. After the fit, each parameter says how far
-// it's known (its spread) and how much of that the data gave: what a calibration reports as fitted.
+// between the data move it as far as they're sure of. The prior holds like a normal one near its
+// mean and gives way to clear data far from it, with Student's t's tail (4 degrees of freedom; the
+// PI: "go with the typed in value unless there is clear data contradicting"). After the fit, each parameter says
+// how far it's known (its spread) and how much of that the data gave: what a calibration reports as
+// fitted.
 #pragma once
 
 #include <functional>
