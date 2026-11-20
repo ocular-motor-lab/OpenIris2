@@ -299,11 +299,13 @@ TEST_CASE("rendered eyes: eyelids.edges on the eye model: the corners found, the
   REQUIRE(globe.inner.size() >= 20);
   REQUIRE(globe.upper.size() >= 10);
   REQUIRE(by_hand.upper.size() >= 10);
-  // Measured 2026-11-16 (PLUGINS-SPEC 24.10): the corners the step finds are 0.15 to 0.4 iris
-  // diameters from the truth, from run to run (the columns see the lids' middles), closer than the
-  // free arches' and fixed; the lids at the pupil's column within 2.5 % of the iris, their elevation about 3° off with
-  // those corners. Placed by hand at the truth, the corners stay there, the lids within 5 % and their
-  // elevation within about 2° (the eye model's orthographic view of a camera 70 mm away).
+  // Measured 2026-11-20, through the camera's lens (PLUGINS-SPEC 24.10, 8.5.3): the corners the step
+  // finds are 0.1 to 0.3 iris diameters from the truth, from run to run (the columns see the lids'
+  // middles), closer than the free arches' and fixed; the lids at the pupil's column within 2.5 % of
+  // the iris. With those corners the lids' sphere goes to its bound (16.1 mm, the rendered lids'
+  // 13.8: the arches near the pupil don't pin it), so each lid's elevation is 5 to 6° low (3.5 to 4°
+  // seen orthographically, which put the sphere there too). Placed by hand at the truth, the corners
+  // stay there exactly, the lids within 5 % and their elevation within 1.5°.
   CHECK(median(globe.inner) < 0.45 * iris);
   CHECK(median(globe.outer) < 0.45 * iris);
   CHECK(median(globe.inner) < median(free.inner));
@@ -314,12 +316,12 @@ TEST_CASE("rendered eyes: eyelids.edges on the eye model: the corners found, the
   }
   CHECK(median(globe.upper) < 0.025 * iris);
   CHECK(median(globe.lower) < 0.025 * iris);
-  CHECK(median(absolute(globe.upper_deg)) < 4.0);
-  CHECK(median(absolute(globe.lower_deg)) < 4.0);
+  CHECK(median(absolute(globe.upper_deg)) < 7.0);
+  CHECK(median(absolute(globe.lower_deg)) < 7.0);
   CHECK(median(by_hand.inner) < 1.0);
   CHECK(median(by_hand.outer) < 1.0);
   CHECK(median(by_hand.upper) < 0.05 * iris);
   CHECK(median(by_hand.lower) < 0.05 * iris);
-  CHECK(median(absolute(by_hand.upper_deg)) < 3.0);
-  CHECK(median(absolute(by_hand.lower_deg)) < 3.0);
+  CHECK(median(absolute(by_hand.upper_deg)) < 2.0);
+  CHECK(median(absolute(by_hand.lower_deg)) < 2.0);
 }

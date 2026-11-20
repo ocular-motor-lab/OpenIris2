@@ -146,21 +146,29 @@ void fick_of(const Vec3& d, double& h, double& v) {
   v = std::asin(std::clamp(d.z / norm(d), -1.0, 1.0)) / kDeg;
 }
 
-/// The eye as its model sees it (PLUGINS-SPEC 8.5): head-frame millimeters from the center of
-/// rotation to image pixels, orthographically.
+/// The eye as its model has it (PLUGINS-SPEC 8.5.3): head-frame millimeters from the center of
+/// rotation to image pixels, through the camera's lens.
 struct ModelView {
-  double cx = 0, cy = 0, ppm = 0;  // the center of rotation in the image; px per mm
-  Vec3 right, down, toward;          // the image's axes in the head frame, and toward the camera
-  [[nodiscard]] Point image(const Vec3& p) const { return {cx + ppm * dot(p, right), cy + ppm * dot(p, down)}; }
-  /// The point of a sphere of radius `rho` around the center that shows at (x, y), on the side
-  /// facing the camera. False beyond the sphere's outline.
-  bool onto(double x, double y, double rho, Vec3& p) const {
-    const double a = (x - cx) / ppm, b = (y - cy) / ppm;
-    const double q = rho * rho - a * a - b * b;
-    if (!(q >= 0)) return false;
-    p = a * right + b * down + std::sqrt(q) * toward;
-    return true;
+  Eye3D eye;
+  double cx = 0, cy = 0, ppm = 0;  // where its center shows, and px per mm there (for starts and spans)
+  Vec3 toward;                      // from its center toward the camera
+  static ModelView of(const Eye3D& eye) {
+    ModelView m;
+    m.eye = eye;
+    (void)eye.camera.project(eye.center, m.cx, m.cy);
+    m.ppm = eye.camera.lens.f / std::max(1.0, dot(eye.center - eye.camera.position(), eye.camera.forward()));
+    m.toward = unit(eye.camera.position() - eye.center);
+    return m;
   }
+  /// Where the point `p` (mm from the eye's center, head frame) shows; NaN behind the camera.
+  [[nodiscard]] Point image(const Vec3& p) const {
+    Point q;
+    if (!eye.camera.project(eye.center + p, q.x, q.y)) return {kNaN, kNaN};
+    return q;
+  }
+  /// The point of a sphere of radius `rho` around the center that shows at (x, y), on the side
+  /// facing the camera (eye_sphere_point). False beyond the sphere's outline.
+  bool onto(double x, double y, double rho, Vec3& p) const { return eye_sphere_point(eye, x, y, rho, p); }
 };
 
 /// A lid's shape between the corners: its fullness p (1 a sine; below 1 fuller near the corners:
@@ -484,7 +492,7 @@ class EyelidsEdgesStage : public Stage {
     const bool collecting = model_ok_ && fit_phase_ == FitPhase::Collecting;
     if (model_ok_) {  // each lid's peak over where the eye points: its pupil's axis, horizontally
       Vec3 axis;
-      h_eye_ = eye_pupil_axis(geom_, cx, cy, axis) ? std::atan2(-axis.y, axis.x) * 180.0 / 3.14159265358979323846 : 0.0;
+      h_eye_ = eye_pupil_axis(mv_.eye, cx, cy, axis) ? std::atan2(-axis.y, axis.x) * 180.0 / 3.14159265358979323846 : 0.0;
       for (std::size_t i = 0; i < 2; ++i) {
         form_[i] = LidForm{fullness_[i], shape_.s_at(peak_follow_[i] * h_eye_ + peak_offset_[i])};
       }
@@ -896,16 +904,10 @@ class EyelidsEdgesStage : public Stage {
     const nlohmann::json& e = m->values[key];
     auto listed = [&](const char* k) { return e.contains(k) && e[k].is_array() && !e[k].empty(); };
     if (!listed("fitted") && !listed("placed")) return;  // typical values: centered on a guess
-    ModelEye me;
-    if (!model_eye(e, me) || me.glints) return;
-    const EyeGeometry& g = me.geometry;
-    const double mm_per_px = me.mm_per_px;
-    apex_ = me.shape.apex_mm();
-    const EyeCameraAxes ax = eye_camera_axes(g.camera);
-    mv_ = ModelView{g.center_x, g.center_y, 1.0 / mm_per_px, ax.right, ax.down, ax.toward};
-    geom_ = g;
-    model_geometry_ = g;
-    model_mm_per_px_ = mm_per_px;
+    Eye3D eye;  // as calibrated: to read the corners
+    if (!eye_3d_from_model(e, eye)) return;
+    apex_ = eye.shape.apex_mm();
+    mv_ = ModelView::of(eye);
     model_read_ = true;
     if (!e.contains("lids") || !e["lids"].is_object()) return;
     // Placed by hand: each corner's direction from the eye's center (Fick, deg) and the sphere's
@@ -929,17 +931,15 @@ class EyelidsEdgesStage : public Stage {
     shape_ok_ = true;
   }
 
-  /// The eye model where the globe is this frame (GlobeOf: moved with the head and the slip since
-  /// the calibration, and in this view's camera); not used this frame when the globe isn't the
-  /// calibration's in this camera.
+  /// The eye in 3D seen through this view's camera this frame (GlobeOf: the camera moved with the
+  /// head and the slip since the calibration; PLUGINS-SPEC 8.5.3); not used this frame when the globe
+  /// isn't the calibration's in this camera.
   void place_model(const ViewContext& v) {
     model_ok_ = false;
     if (!model_read_) return;
-    (void)globe_(v, head_);
-    double mm_per_px = 0;
-    if (!globe_.geometry(model_geometry_, model_mm_per_px_, false, geom_, mm_per_px) || !(mm_per_px > 0)) return;
-    const EyeCameraAxes ax = eye_camera_axes(geom_.camera);
-    mv_ = ModelView{geom_.center_x, geom_.center_y, 1.0 / mm_per_px, ax.right, ax.down, ax.toward};
+    Eye3D here;
+    if (!globe_(v, head_).calibrated || !globe_.eye_now(here)) return;
+    mv_ = ModelView::of(here);
     model_ok_ = true;
   }
 
@@ -1306,11 +1306,9 @@ class EyelidsEdgesStage : public Stage {
   // kept and the simplex. Kept through a seek (they're of the head, not of the moment); a new model
   // starts again.
   std::shared_ptr<const Model> model_;
-  bool model_read_ = false;  // the eye model as calibrated, in model_geometry_
+  bool model_read_ = false;  // the eye model as calibrated
   double apex_ = EyeShape{}.apex_mm();  // the eye model's cornea's apex: where the lids' sphere starts
   bool model_ok_ = false, shape_ok_ = false;  // and placed this frame (place_model)
-  EyeGeometry model_geometry_;
-  double model_mm_per_px_ = 0;
   GlobeInputs head_;
   GlobeOf globe_;
   ModelView mv_;
@@ -1319,7 +1317,6 @@ class EyelidsEdgesStage : public Stage {
   // follows the eye, found once; this frame's forms from them, and where the eye points this frame.
   std::array<double, 2> fullness_{kFullness, kFullness}, peak_offset_{0.0, 0.0}, peak_follow_{0.5, 0.5};
   std::array<LidForm, 2> form_{};
-  EyeGeometry geom_;
   double h_eye_ = 0;
   enum class FitPhase : std::uint8_t { Collecting, Starting, Searching, Done, GaveUp };
   FitPhase fit_phase_ = FitPhase::Collecting;

@@ -93,11 +93,11 @@ class TorsionIrisStage : public Stage {
                "and the 3D eye model's calibration gives the eye's torsion in the head; without it, the rotation of the "
                "iris in the image, good near the camera's axis.",
                "PLUGINS-SPEC 8.5.1. The iris sampled on rings around the pupil (from 1.25 pupil radii to 85 % of the "
-               "iris's radius, each ring the mean of circles across its band) every step degrees: on the iris plane "
-               "in the eye's own frame, the eye turned as Listing's law says for its pupil's axis (kappa a turn fixed in it), "
-               "projected through oi/model/eye "
-               "(fitted on the pupil; the iris as wide as the model was made with, its iris_mm, PLUGINS-SPEC 8.13; "
-               "placed where the globe is now, moved with the head and the slip since the calibration, GlobeOf, the "
+               "iris's radius, each ring the mean of circles across its band) every step degrees: on the pupil's plane "
+               "in the eye's own frame (mm), the eye turned as Listing's law says for its pupil's axis (kappa a turn fixed "
+               "in it), through the camera's lens as oi/model/eye has the eye in 3D (PLUGINS-SPEC 8.5.3: the pupil's axis "
+               "where the camera's ray meets its sphere; the iris as wide as the model was made with, its iris_mm, "
+               "PLUGINS-SPEC 8.13; the camera where the head and the slip have moved it since the calibration, GlobeOf; "
                "the frame the camera's, the head's as it stood against the camera at the calibration: the eye's torsion "
                "about its line of sight from Listing's law there, which gaze.eye_model turns into the head's), "
                "or on circles in the image (the iris's radius from oi/iris/ellipse, else 2.4 pupil radii). Glints, lashes and each ring's outliers (lids) "
@@ -209,9 +209,9 @@ class TorsionIrisStage : public Stage {
       const double half = angle * kPi / 360.0;
       const Quaternion about_axis{.w = std::cos(half), .x = std::sin(half), .y = 0.0, .z = 0.0};
       const Quaternion turned = quaternion_product(quaternion_product(pupil_frame_, about_axis),
-                                                   quaternion_inverse(kappa_turn(geometry_.kappa_h, geometry_.kappa_v)));
+                                                   quaternion_inverse(kappa_turn(eye_.kappa_h, eye_.kappa_v)));
       angle = listing_torsion(turned);
-      if (geometry_.camera.direct_view) angle = -angle;
+      if (!eye_.camera.lens.mirrored) angle = -angle;  // seen directly, not through a mirror
     }
     out::TorsionAngle t{.angle = angle};
     // The ring read, and the spoke turned by the shift in the frame it was read in, so it turns with
@@ -272,15 +272,8 @@ class TorsionIrisStage : public Stage {
     const auto model = v.models.get(head_.eye_model);
     if (model.get() != decoded_eye_.get()) {
       decoded_eye_ = model;
-      model_ok_ = false;
-      if (model && model->values.contains(eye_key(eye))) {
-        ModelEye m;
-        model_ok_ = model_eye(model->values[eye_key(eye)], m) && !m.glints;
-        model_geometry_ = m.geometry;
-        model_mm_per_px_ = m.mm_per_px;
-        // The limbus from the width the model was made with, not the setting: its scale's (PLUGINS-SPEC 8.13).
-        iris_radius_mm_ = model_iris_mm(*model, eye == Eye::Left ? 0 : 1) / 2;
-      }
+      // The limbus from the width the model was made with, not the setting: its scale's (PLUGINS-SPEC 8.13).
+      if (model && model->values.contains(eye_key(eye))) iris_radius_mm_ = model_iris_mm(*model, eye == Eye::Left ? 0 : 1) / 2;
     }
     const auto ref = v.models.get(reference_model_);
     if (ref.get() == decoded_reference_.get()) return;
@@ -298,22 +291,24 @@ class TorsionIrisStage : public Stage {
     }
   }
 
-  /// The eye model where the globe is this frame (GlobeOf: moved with the head and the slip since
-  /// the calibration, and in this view's camera), to undo the iris image's distortion (the PI,
-  /// 2026-11-19: the eye model "for distortion purposes, not for 3d pose"). Its axes in the camera's
-  /// frame, the head's as it stood against the camera at the calibration: where the image is sampled
-  /// doesn't change, only the frame the eye's orientation is read in, so torsion is the camera's; the
-  /// calibration turns it into the head's (gaze.eye_model, PLUGINS-SPEC 8.5.1). Not usable here when
-  /// the globe isn't the calibration's in this camera.
+  /// The eye in 3D seen through this view's camera this frame (GlobeOf: moved with the head and the
+  /// slip since the calibration; PLUGINS-SPEC 8.5.3), to undo the iris image's distortion (the PI,
+  /// 2026-11-19: the eye model "for distortion purposes, not for 3d pose"). In the camera's frame,
+  /// the head's as it stood against the camera at the calibration: the camera back where it was, the
+  /// eye moved the other way. Where the image is sampled doesn't change, only the frame the eye's
+  /// orientation is read in, so torsion is the camera's; the calibration turns it into the head's
+  /// (gaze.eye_model, PLUGINS-SPEC 8.5.1). Not usable here when the globe isn't the calibration's in
+  /// this camera.
   void place_model(const ViewContext& v) {
     geometry_ok_ = false;
-    if (!model_ok_) return;
     const GlobeInView& now = globe_(v, head_);
-    geometry_ok_ = globe_.geometry(model_geometry_, model_mm_per_px_, false, geometry_, mm_per_px_);
-    if (!geometry_ok_) return;
-    const EyeCameraAxes in_head = eye_camera_axes(geometry_.camera);
-    const Quaternion back = quaternion_inverse(now.camera_moved.rotation);
-    axes_ = {rotate(back, in_head.right), rotate(back, in_head.down), rotate(back, in_head.toward)};
+    Eye3D here;
+    if (!now.calibrated || !globe_.eye_now(here)) return;
+    const Pose back = inverse(now.camera_moved);
+    eye_ = here;
+    eye_.center = back(here.center);
+    eye_.camera = here.camera.in(back);
+    geometry_ok_ = true;
   }
 
   /// This frame's glints, as discs to leave out: each one's radius plus its halo.
@@ -342,23 +337,24 @@ class TorsionIrisStage : public Stage {
     // Each sample's position in the image.
     double inner = 0, outer = 0;  // ring radii: sphere units (eye model) or px (image)
     Vec3 d{}, u{}, w{};
+    double px_per_mm = 1.0;  // at the ring, in the eye model's frame
     if (frame == Sampling::EyeModel) {
-      const double g = geometry_.gain;
-      const double a = (px - geometry_.center_x) / g, b = (py - geometry_.center_y) / g;
-      const double q = 1.0 - a * a - b * b;
-      if (!(q > 0)) return false;
-      const double c = std::sqrt(q);
-      d = {a * axes_.right.x + b * axes_.down.x + c * axes_.toward.x, a * axes_.right.y + b * axes_.down.y + c * axes_.toward.y,
-           a * axes_.right.z + b * axes_.down.z + c * axes_.toward.z};
+      // The pupil's axis: where the camera's ray through the pupil seen meets its sphere.
+      Vec3 axis;
+      if (!eye_pupil_axis(eye_, px, py, axis)) return false;
       // The eye turned as Listing's law says for this pupil's axis, kappa a turn fixed in it
-      // (PLUGINS-SPEC 8.5): the pupil's own frame, its axis d, its left u and up w, exactly square.
+      // (PLUGINS-SPEC 8.5): the pupil's own frame, its axis, its left u and up w, exactly square.
       // The shift found is then a turn about the pupil's axis from Listing's law's orientation.
-      const double kh = geometry_.kappa_h, kv = geometry_.kappa_v;
-      pupil_frame_ = quaternion_product(eye_orientation(line_of_sight(d, kh, kv, 0.0), 0.0), kappa_turn(kh, kv));
+      const double kh = eye_.kappa_h, kv = eye_.kappa_v;
+      pupil_frame_ = quaternion_product(eye_orientation(line_of_sight(axis, kh, kv, 0.0), 0.0), kappa_turn(kh, kv));
       u = rotate(pupil_frame_, Vec3{0, 1, 0});
       w = rotate(pupil_frame_, Vec3{0, 0, 1});
-      outer = kOuter * iris_radius_mm_ / mm_per_px_ / g;
-      inner = std::isfinite(pupil_r) ? kInner * pupil_r / g : 0.35 * outer;
+      // The rings on the pupil's plane (the entrance pupil's, as the camera sees the iris through
+      // the cornea), mm; the pupil's radius seen, at the pupil's depth.
+      d = eye_.center + eye_.shape.pupil_distance_mm * axis;
+      px_per_mm = eye_.camera.lens.f / std::max(1.0, dot(d - eye_.camera.position(), eye_.camera.forward()));
+      outer = kOuter * iris_radius_mm_;
+      inner = std::isfinite(pupil_r) ? kInner * pupil_r / px_per_mm : 0.35 * outer;
     } else {
       if (!std::isfinite(iris_px)) return false;
       outer = kOuter * iris_px;
@@ -370,7 +366,7 @@ class TorsionIrisStage : public Stage {
     ring_outer_ = outer;
     // Each ring is the mean of circles across its band, about one a pixel apart, so every pixel of
     // the iris counts (a single circle per ring reads a fraction of them, and their noise).
-    const double band_px = (outer - inner) / rings_n_ * (frame == Sampling::EyeModel ? geometry_.gain : 1.0);
+    const double band_px = (outer - inner) / rings_n_ * px_per_mm;
     const int circles = std::clamp(static_cast<int>(std::lround(band_px)), 1, kMaxCircles);
     for (int r = 0; r < rings_n_; ++r) {
       std::fill(sum_.begin(), sum_.end(), 0.0f);
@@ -395,14 +391,12 @@ class TorsionIrisStage : public Stage {
   [[nodiscard]] Point ring_point(double rho, double a) const { return ring_point(rho, std::cos(a), std::sin(a)); }
   [[nodiscard]] Point ring_point(double rho, double cp, double sp) const {
     if (ring_.frame == Sampling::EyeModel) {
-      // On the iris plane, one sphere unit in front of the center, in the eye's frame: the angle
-      // from its left toward its up, which a torsion clockwise for the subject increases.
-      const Vec3& d = ring_.d;
-      const Vec3& u = ring_.u;
-      const Vec3& w = ring_.w;
-      const Vec3 p{d.x + rho * (cp * u.x + sp * w.x), d.y + rho * (cp * u.y + sp * w.y), d.z + rho * (cp * u.z + sp * w.z)};
-      return {geometry_.center_x + geometry_.gain * (p.x * axes_.right.x + p.y * axes_.right.y + p.z * axes_.right.z),
-              geometry_.center_y + geometry_.gain * (p.x * axes_.down.x + p.y * axes_.down.y + p.z * axes_.down.z)};
+      // On the pupil's plane around the pupil (mm), in the eye's frame: the angle from its left
+      // toward its up, which a torsion clockwise for the subject increases; through the camera's
+      // pinhole.
+      Point q;
+      if (!eye_.camera.project(ring_.d + rho * (cp * ring_.u + sp * ring_.w), q.x, q.y)) return {kNaN, kNaN};
+      return q;
     }
     // In the image: from the right toward down, clockwise as displayed.
     return {ring_.px + rho * cp, ring_.py + rho * sp};
@@ -629,7 +623,8 @@ class TorsionIrisStage : public Stage {
   Out<out::TorsionAngle> torsion_;
   ImageOut pattern_out_;
   ModelIn reference_model_;  // torsion.reference's
-  /// The frame last sampled in (sample_pattern), for ring_point: the ring and the spoke drawn.
+  /// The frame last sampled in (sample_pattern), for ring_point: the ring and the spoke drawn. In the
+  /// eye model's frame, `d` the pupil (mm, the camera's frame) and radii in mm; in the image's, px.
   struct Ring {
     Sampling frame = Sampling::Image;
     double px = 0, py = 0;
@@ -650,16 +645,11 @@ class TorsionIrisStage : public Stage {
   std::array<double, 2 * kMaxShift + 1> ncc_{};  // the whole iris's correlation at each shift
 
   std::shared_ptr<const Model> decoded_eye_, decoded_reference_;
-  bool model_ok_ = false;  // the eye model as calibrated
-  EyeGeometry model_geometry_;
-  double model_mm_per_px_ = 0;
   GlobeInputs head_;
   GlobeOf globe_;
   bool geometry_ok_ = false;  // and where the globe is this frame
-  EyeGeometry geometry_;
-  EyeCameraAxes axes_{};
+  Eye3D eye_;                 // there, in the camera's frame (place_model)
   Quaternion pupil_frame_{.w = 1.0, .x = 0.0, .y = 0.0, .z = 0.0};  // this frame's, as sampled (sample_pattern)
-  double mm_per_px_ = 0;
   double iris_radius_mm_ = 0;  // half the width the eye model was made with
   bool has_reference_ = false;
   Sampling reference_frame_ = Sampling::Image;

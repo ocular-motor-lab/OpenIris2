@@ -202,12 +202,13 @@ Changed, on purpose:
 - **P1 is searched where the rig's light puts it** (`pipeline.glints.p1.rough` = `lights`, the
   default; 2026-11-17), not around the pupil. When the rig gives the lights (the rendered eyes'
   source does; a real rig once they're entered in Rig), the light nearest the eye (P1 is its
-  reflection; the eye's center step takes the same one) puts P1 on a typical eye whose pupil is at
-  the rough pupil center (`glints_of_lights`, PLUGINS-SPEC 8.8.1). Its globe, the camera seen from
-  it and the light's direction are where the eye's globe is (`globe_in_view`, PLUGINS-SPEC 8.12
-  part 4): the eye model's when a calibration found the eye, by hand included; before one, the
-  default eye model (a typical eye where the rig says eyes usually are), never the rig's eye on its
-  own; without the camera's pose, no place (as `largest`). The globe is where the head is this frame
+  reflection; the eye's center step takes the same one) puts P1 where its reflection on the cornea
+  shows, by the law of reflection, on the eye in 3D whose pupil shows at the rough pupil center
+  (`eye_glint`, PLUGINS-SPEC 8.5.3; 2026-11-20). The eye, its camera and the light are where the
+  eye's globe is (`GlobeOf::eye_now`, PLUGINS-SPEC 8.12 part 4): the eye model's when a calibration
+  found the eye, by hand included; before one, the default eye model (a typical eye where the rig
+  says eyes usually are), never the rig's eye on its own; without the camera's pose, no place (as
+  `largest`); a rough center beyond the eye's pupil sphere, none either. The globe is where the head is this frame
   (the setup's head step, `head.fixed` or `head.sensor`) moved by the slip predicted for it
   (`head.slip`), when the profile has those steps; else where the calibration found the head. The
   search circle is `pipeline.glints.p1.search_radius` (100 px) around that place, and P1 is the

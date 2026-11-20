@@ -511,10 +511,11 @@ class GlintP1Stage : public Stage {
                            "block apart (a lash doesn't cut the lit skin into pieces); groups reaching into the search "
                            "circle and no wider than max_diameter (the lid's skin and the sclera are wider). rough = "
                            "lights: the circle is search_radius around where the rig's light nearest the eye puts P1 "
-                           "(dpi/p1_predicted: a typical eye whose pupil is at the rough center and whose globe is "
-                           "where the eye model has it, or the default eye model's before a calibration, "
-                           "globe_in_view and glints_of_lights), and P1 is the group nearest it of those with a "
-                           "quarter of the most light there; as largest when the rig has no lights or no camera pose. "
+                           "(dpi/p1_predicted: the light's reflection on the cornea, by the law of reflection, of the "
+                           "eye in 3D whose pupil shows at the rough center: the eye model's, or before a calibration "
+                           "the default eye's, where the head and the slip have put it, GlobeOf and eye_glint), and P1 "
+                           "is the group nearest it of those with a quarter of the most light there; as largest when "
+                           "the rig has no lights or no camera pose. "
                            "Otherwise the circle is pipeline.dpi.search_radius around the rough pupil center "
                            "(anywhere in the eye's region without one); rough = largest: the group with the most "
                            "light above the threshold; rough = all: the centroid of all of them (Ryan's rule). Then, "
@@ -574,24 +575,25 @@ class GlintP1Stage : public Stage {
     p.predicted_radius = v.settings.get(predicted_radius_[e]);
     Point around;  // NaN: anywhere
     if (const auto a = v.get(approx_); a.good()) around = a->center;
-    // Where the light puts P1 (one light: the nearest the globe); NaN, and P1 searched as largest,
-    // when the rig has no lights or no camera pose, or the light doesn't face the cornea.
+    // Where the light puts P1 (one light: the nearest the globe), on the eye in 3D whose pupil shows
+    // at the rough center: its reflection on the cornea (eye_glint). NaN, and P1 searched as largest,
+    // when the rig has no lights or no camera pose; failed when the pupil there is beyond the eye or
+    // the light's reflection doesn't reach the camera.
     Point predicted;
     Status predicted_status = Status::NotMeasured;
+    Eye3D eye;
     if (p.rough == dpi::P1Params::Rough::Lights && dpi::finite(around)) {
       const GlobeInView& globe = globe_of_(v, head_);
-      double nearest = std::numeric_limits<double>::infinity();
+      const Vec3* light = nullptr;
       for (const Vec3& l : globe.lights) {
-        if (const double d = std::hypot(l.x, l.y, l.z); d < nearest) {
-          nearest = d;
-          light_.assign(1, l);
-        }
+        if (!light || dot(l, l) < dot(*light, *light)) light = &l;
       }
-      if (globe.in_3d && !globe.lights.empty() &&
-          glints_of_lights(globe.image, around, light_, globe_of_.setup().shape, globe.camera, globe.camera_distance_mm,
-                           globe.mm_per_px, from_light_)) {
-        predicted = from_light_[0];
-        predicted_status = dpi::finite(predicted) ? Status::Good : Status::Failed;
+      if (globe.in_3d && light && globe_of_.eye_now(eye)) {
+        Vec3 axis;
+        predicted_status = eye_pupil_axis(eye, around.x, around.y, axis) &&
+                                   eye_glint(eye, axis, eye.center + *light, predicted.x, predicted.y)
+                               ? Status::Good
+                               : Status::Failed;
       }
     }
     if (predicted_status == Status::Good) {
@@ -631,8 +633,6 @@ class GlintP1Stage : public Stage {
   dpi::Workspace work_;
   GlobeInputs head_;
   GlobeOf globe_of_;
-  std::vector<Vec3> light_;        ///< the light nearest the globe
-  std::vector<Point> from_light_;  ///< glints_of_lights's, one light's
 };
 
 // ---- Extras: P4, and the DPI signal ----
@@ -715,7 +715,7 @@ class DpiP4Stage : public Stage {
     Point predicted;
     const GlobeInView& globe = globe_of_(v, head_);
     if (p1.good() && center.good() && globe.known) {
-      predicted = dpi::p4_predicted(p1->p1, center->center, globe.image, globe_of_.setup().shape);
+      predicted = dpi::p4_predicted(p1->p1, center->center, globe.image, globe_of_.setup().eye.shape);
       v.set(predicted_, {.position = predicted}, Status::Good);
     } else {
       v.write(predicted_, Status::NotMeasured);
@@ -812,7 +812,7 @@ class DpiCenterStage : public Stage {
       decoded_model_ = model;
       shape_ = EyeShape{};
       const char* key = v.eye() == Eye::Left ? "left" : "right";
-      if (ModelEye m; model && model->values.contains(key) && model_eye(model->values[key], m)) shape_ = m.shape;
+      if (ModelEye m; model && model->values.contains(key) && model_eye(model->values[key], m)) shape_ = m.eye.shape;
     }
     const Point center = dpi::eye_center_from_p1_p4(p1->p1, p4->p4, shape_);
     xs_.clear();

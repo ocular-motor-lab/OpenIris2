@@ -62,6 +62,11 @@ bool eye_shape_from_json(const nlohmann::json& values, EyeShape& shape);
 /// The eye model's kappa until a calibration fits it (PLUGINS-SPEC 8.5): the line of sight this
 /// far nasal to the pupil's axis, a typical adult's.
 inline constexpr double kTypicalKappaNasalDeg = 5.0;
+/// Eye `eye`'s typical kappa (deg, h): nasal, the left eye's to the right (+ in Fick's h), the right
+/// eye's to the left.
+[[nodiscard]] inline constexpr double typical_kappa_h_deg(int eye) {
+  return eye == 0 ? kTypicalKappaNasalDeg : -kTypicalKappaNasalDeg;
+}
 
 /// Where the eye's camera is, as seen from the eye.
 struct EyeCamera {
@@ -132,8 +137,16 @@ struct Eye3D {
 /// law says and `torsion_deg` about the line: the pupil on its sphere through the camera's pinhole.
 /// False when it faces away from the camera or the camera's lens isn't known.
 bool eye_project(const Eye3D& eye, const Vec3& line, double torsion_deg, double& x, double& y);
-/// The pupil's axis (unit) for the pupil seen at (x, y): where the camera's ray through it meets
-/// the pupil's sphere, on the side facing the camera. False when the ray misses the sphere.
+/// The point `p` (mm from the eye's center) of the sphere of radius `radius_mm` about the eye's
+/// center that shows at (x, y): where the camera's ray through it meets the sphere first, on the
+/// side facing the camera. False when the ray misses it (beyond its outline) or the lens isn't
+/// known.
+bool eye_sphere_point(const Eye3D& eye, double x, double y, double radius_mm, Vec3& p);
+/// How near the camera's ray through (x, y) passes the eye's center (mm): the smallest sphere about
+/// it that shows there. NaN when the lens isn't known.
+[[nodiscard]] double eye_ray_distance(const Eye3D& eye, double x, double y);
+/// The pupil's axis (unit) for the pupil seen at (x, y): its point on the pupil's sphere
+/// (eye_sphere_point). False when the ray misses the sphere.
 bool eye_pupil_axis(const Eye3D& eye, double x, double y, Vec3& axis);
 /// Where the light at `light` (the eye's frame, mm) shows as its reflection on the cornea (a glint,
 /// P1) when the pupil's axis is `axis`: the law of reflection on the cornea's sphere, toward the
@@ -341,7 +354,10 @@ struct GlobeSetup {
   Pose found;                ///< The head the calibration found, rig_from_head (the default: the rig's).
   Camera camera;             ///< The rig's camera, in the rig's frame.
   CameraRig rig;
-  EyeShape shape;            ///< The eye model's, or the default's.
+  /// The eye in 3D: the eye model's (the head's frame as its calibration found it, its camera the
+  /// model's); else the default eye's (a typical eye at `in_head`, the rig's camera). Its shape the
+  /// model's, or the default's, also without the camera's pose.
+  Eye3D eye;
   double model_mm_per_px = kNaN;  ///< The calibration's, in its own camera; NaN elsewhere.
   std::vector<Vec3> lights;  ///< The rig's, in its frame.
   bool lights_head_fixed = true;
@@ -377,8 +393,8 @@ bool average_eye_map(const EyeCamera& camera, double radius_mm, double mm_per_px
 
 /// One eye of the eye model (`oi/model/eye`), as a step reads it.
 struct ModelEye {
+  Eye3D eye;             ///< In the head's frame as its calibration found it, its camera the model's.
   EyeGeometry geometry;  ///< For the pupil itself (not the pupil-to-glint vector).
-  EyeShape shape;
   double mm_per_px = kNaN;  ///< At the pupil, as its calibration measured it in its camera.
   bool glints = false;      ///< Fitted on the pupil-to-glint vector, whose center isn't the pupil's.
 };
@@ -398,15 +414,6 @@ bool model_eye(const nlohmann::json& eye_values, ModelEye& out);
 bool globe_from_glints(const std::vector<Point>& glints, double pupil_x, double pupil_y, const std::vector<Vec3>& lights,
                        const EyeShape& shape, const EyeCamera& camera, double camera_distance_mm, double mm_per_px,
                        double& x, double& y);
-
-/// The other way (PLUGINS-SPEC 8.8.1): where the lights' reflections on the cornea (the glints, P1)
-/// show, for an eye of shape `shape` whose center of rotation shows at `center` and its pupil at
-/// `pupil` (px). The eye's axis from the two, its cornea's center along it, and each light's
-/// reflection where the cornea faces halfway between the light and the camera. `lights`: each from
-/// the eye's center of rotation, mm, head frame; `glints` gets one point per light, NaN where the
-/// light doesn't face the cornea. False when no eye puts the pupil there (too far from the center).
-bool glints_of_lights(const Point& center, const Point& pupil, const std::vector<Vec3>& lights, const EyeShape& shape,
-                      const EyeCamera& camera, double camera_distance_mm, double mm_per_px, std::vector<Point>& glints);
 
 /// The outline of an eye of shape `shape` whose iris is `iris_mm` wide: the limbus's plane in front
 /// of the center of rotation, where the cornea's sphere is as wide as the iris, and the globe's

@@ -126,7 +126,7 @@ struct Subject {
     for (int e = 0; e < 2; ++e) {
       Eye3D& eye = s.eyes[static_cast<std::size_t>(e)];
       eye.center = usual_eye_places()[static_cast<std::size_t>(e)];
-      eye.kappa_h = e == 0 ? kTypicalKappaNasalDeg : -kTypicalKappaNasalDeg;
+      eye.kappa_h = typical_kappa_h_deg(e);
       eye.camera = rig_camera(camera_rig(*bench.settings.snapshot(), e));
     }
     return s;
@@ -338,7 +338,7 @@ TEST_CASE("a grid measures the cornea from the glints, on the pupil and on the v
       Eye3D& eye = eyes[static_cast<std::size_t>(e)];
       eye.center = usual_eye_places()[static_cast<std::size_t>(e)];
       eye.shape = truth;
-      eye.kappa_h = e == 0 ? kTypicalKappaNasalDeg : -kTypicalKappaNasalDeg;
+      eye.kappa_h = typical_kappa_h_deg(e);
       eye.camera = rig_camera(rig);
     }
     const double distance = target_distance(*bench.settings.snapshot());
@@ -383,9 +383,9 @@ TEST_CASE("a grid measures the cornea from the glints, on the pupil and on the v
       // 0.15 mm. Gaze is right whatever the split.
       CHECK(m->values[key]["priors"]["cornea"]["from_data"].get<double>() > 0.95);
       CHECK(m->values[key]["priors"]["depth"]["from_data"].get<double>() < 0.5);
-      CHECK_THAT(read.shape.cornea_offset_mm / read.shape.pupil_distance_mm,
+      CHECK_THAT(read.eye.shape.cornea_offset_mm / read.eye.shape.pupil_distance_mm,
                  WithinAbs(truth.cornea_offset_mm / truth.pupil_distance_mm, 0.005));
-      CHECK_THAT(read.shape.pupil_distance_mm, WithinAbs(truth.pupil_distance_mm, 0.15));
+      CHECK_THAT(read.eye.shape.pupil_distance_mm, WithinAbs(truth.pupil_distance_mm, 0.15));
       CHECK(m->quality["model_error_deg"][key].get<double>() < 0.02);
     }
   }
@@ -441,7 +441,7 @@ TEST_CASE("one target with the iris's width: the eye's depth from the iris") {
       const double nearer = (1.0 - 0.05 / 0.07) * (norm(eye.camera.position() - usual_eye_places()[static_cast<std::size_t>(e)]) -
                                                    EyeShape{}.pupil_distance_mm);
       eye.center = usual_eye_places()[static_cast<std::size_t>(e)] + Vec3{.x = nearer, .y = 0.0, .z = 0.0};
-      eye.kappa_h = e == 0 ? kTypicalKappaNasalDeg : -kTypicalKappaNasalDeg;
+      eye.kappa_h = typical_kappa_h_deg(e);
     }
     double mm = 0;
     (void)orthographic_view(eyes[0], mm);
@@ -865,7 +865,7 @@ std::array<Eye3D, 2> typical_eyes(const HandBench& bench, const std::optional<Ey
   for (int e = 0; e < 2; ++e) {
     Eye3D& eye = eyes[static_cast<std::size_t>(e)];
     eye.center = usual_eye_places()[static_cast<std::size_t>(e)];
-    eye.kappa_h = e == 0 ? kTypicalKappaNasalDeg : -kTypicalKappaNasalDeg;
+    eye.kappa_h = typical_kappa_h_deg(e);
     CameraRig rig = camera_rig(*snap, e);
     if (seen) rig = camera_seen_as(rig, eye.center, norm(Vec3{.x = rig.x, .y = rig.y, .z = rig.z} - eye.center), *seen);
     eye.camera = rig_camera(rig);
@@ -947,7 +947,7 @@ TEST_CASE("the eye model placed by hand: exact when the globe is put where it is
   CHECK_FALSE(read.glints);
   CHECK_THAT(read.geometry.center_x, WithinAbs(center_px(eyes[0]).x, 1e-9));
   CHECK_THAT(read.mm_per_px, WithinAbs(pupil_mm_per_px(eyes[0]), 1e-12));
-  CHECK_THAT(read.shape.cornea_offset_mm, WithinAbs(EyeShape{}.cornea_offset_mm, 1e-12));
+  CHECK_THAT(read.eye.shape.cornea_offset_mm, WithinAbs(EyeShape{}.cornea_offset_mm, 1e-12));
 }
 
 TEST_CASE("the eye model placed by hand: where placing starts") {

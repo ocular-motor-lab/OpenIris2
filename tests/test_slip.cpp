@@ -399,8 +399,8 @@ TEST_CASE("tracking the slip: the eye model's grid measures each eye's cornea, n
     CHECK(std::find(fitted.begin(), fitted.end(), Json("cornea")) != fitted.end());
     ModelEye m;
     REQUIRE(model_eye(model->values[key], m));
-    WARN(key << " eye: the cornea's center " << m.shape.cornea_offset_mm << " mm, the pupil " << m.shape.pupil_distance_mm
+    WARN(key << " eye: the cornea's center " << m.eye.shape.cornea_offset_mm << " mm, the pupil " << m.eye.shape.pupil_distance_mm
               << " mm");
-    CHECK_THAT(m.shape.cornea_offset_mm, Catch::Matchers::WithinAbs(5.7, 0.4));
+    CHECK_THAT(m.eye.shape.cornea_offset_mm, Catch::Matchers::WithinAbs(5.7, 0.4));
   }
 }

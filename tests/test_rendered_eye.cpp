@@ -1022,7 +1022,8 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
       if (eye_model && !ring_checked[static_cast<std::size_t>(eye)]) {
         // The ring's outer edge from the width the eye model was made with (PLUGINS-SPEC 8.13): 85 %
         // of the iris's radius, at the model's scale; seen obliquely it's an ellipse whose longest
-        // half-axis is that radius.
+        // half-axis is that radius, at the ring's own depth through the lens: within 3 % of the scale
+        // at the pupil looking at the camera.
         const Json ev = t.models().get("oi/model/eye")->values[to_string(eye)];
         ModelEye read;
         REQUIRE(model_eye(ev, read));
@@ -1039,7 +1040,7 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
           longest = std::max(longest, std::hypot(q.x - cx, q.y - cy));
         }
         INFO(to_string(eye) << " eye: the ring's outer edge " << longest << " px, the model's " << expected << " px");
-        CHECK_THAT(longest, Catch::Matchers::WithinRel(expected, 0.02));
+        CHECK_THAT(longest, Catch::Matchers::WithinRel(expected, 0.03));
         ring_checked[static_cast<std::size_t>(eye)] = true;
       }
       if (c.slip && c.camera_errors) {
@@ -1110,10 +1111,11 @@ TEST_CASE("rendered eyes: torsion when the goggles roll far, the eyes away from 
   // The goggles slip and roll 8°, the eyes moving twice as far (up to 40° off center). The torsion
   // step's is the camera's (the roll in it), and the eye orientation's the head's: the eye's
   // orientation turned in 3D by how the camera has turned in the head since the calibration
-  // (PLUGINS-SPEC 8.5.1). Measured 2026-11-19: the camera's within 0.07° of the truth in the camera's
-  // frame (median; 0.48° at the 95th percentile; without a slip 0.05° and 0.12°); the head's within
-  // 0.33° (0.71°), what head.slip makes of the roll (about 7.65° of 8°) being most of it. The turn
-  // itself is exact (the test of torsion_in_head).
+  // (PLUGINS-SPEC 8.5.1). Measured 2026-11-20, the iris sampled through the lens (8.5.3): the
+  // camera's within 0.06° of the truth in the camera's frame (median; 0.14° at the 95th percentile;
+  // without a slip 0.02° and 0.07°); the head's within 0.27° (0.49°), what head.slip makes of the roll
+  // (about 7.65° of 8°) being most of it. Orthographic until then: 0.07° (0.48°), 0.05° (0.12°) and
+  // 0.33° (0.71°).
   std::vector<double> camera;
   const auto head = error_summary(torsion_against_truth({.eye_model = true, .motion = 2.0, .amplitude = 3.0,
                                                          .per_frame_limit = kNaN, .slip = true, .follow = true,

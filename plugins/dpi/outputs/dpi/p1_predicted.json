@@ -4,8 +4,8 @@
   "kind": "measure",
   "scope": "view",
   "status": "draft",
-  "user": "Where the light should show on the cornea, from the rig's light and camera and a typical eye: P1 is looked for around it.",
-  "developer": "Where the rig's light nearest the eye's globe puts P1 on a typical eye whose pupil is at the rough pupil center (glints_of_lights, DPI-SPEC 7). The globe, the camera seen from it and the light's direction from globe_in_view (PLUGINS-SPEC 8.12 part 4): the eye model's when a calibration found the eye, else the default eye model; the head where the calibration found it. glints.p1 searches within its search_radius of it (rough = lights). Status not_measured when the rig has no lights or no camera pose, there's no rough pupil center, or P1 isn't looked for there (rough = largest or all); failed when the light doesn't face the cornea.",
+  "user": "Where the light should show on the cornea, from the rig's light and camera and the eye model (a typical eye before a calibration): P1 is looked for around it.",
+  "developer": "Where the rig's light nearest the eye's globe puts P1: its reflection on the cornea by the law of reflection (eye_glint, PLUGINS-SPEC 8.5.3), on the eye in 3D whose pupil shows at the rough pupil center. The eye, the camera and the light from GlobeOf (PLUGINS-SPEC 8.12 part 4): the eye model's when a calibration found the eye, else the default eye model's, moved with the head and the slip this frame. glints.p1 searches within its search_radius of it (rough = lights). Status not_measured when the rig has no lights or no camera pose, there's no rough pupil center, or P1 isn't looked for there (rough = largest or all); failed when the rough center is beyond the eye's pupil sphere or the light's reflection doesn't reach the camera.",
   "fields": [
     {
       "id": "position",

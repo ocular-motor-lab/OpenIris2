@@ -48,7 +48,7 @@ EyeGeometry placed_from_truth(const RenderedEyeTruth& straight, const EyeView& v
   g.center_y = straight.center_y;
   g.gain = EyeShape{}.pupil_distance_mm / (straight.mm_per_px * size);
   g.camera = view.camera_place;
-  g.kappa_h = eye == Eye::Left ? kTypicalKappaNasalDeg : -kTypicalKappaNasalDeg;
+  g.kappa_h = typical_kappa_h_deg(index(eye));
   return g;
 }
 
@@ -147,24 +147,23 @@ TEST_CASE("rendered eyes: where placing starts from the glints, against the glob
   }
 }
 
-TEST_CASE("rendered eyes: where the lights put P1, against the truth (glints_of_lights)", "[rendered]") {
-  // The forward model of globe_from_glints: a typical eye whose pupil and center show where they
-  // do, its cornea, and each light's reflection where it faces halfway between the light and the
-  // camera. From the true center, and from where the rig says the eye usually is (the camera's
-  // pose: the eyes still where the rig puts them); the goggles' one light and a light at the camera.
+TEST_CASE("rendered eyes: where the lights put P1, against the truth (eye_glint)", "[rendered]") {
+  // Where glints.p1 looks for P1 (PLUGINS-SPEC 8.5.3): the eye in 3D whose pupil shows where it
+  // does, and each light's reflection on its cornea by the law of reflection. The eye where the
+  // truth puts it, and where the rig says eyes usually are (the subject's head 2 mm off it); the
+  // goggles' one light and a light at the camera.
   for (const RenderedLights lights : {RenderedLights::One, RenderedLights::Coaxial}) {
     RenderedEyeParams p;
     p.motion = 0;
     p.torsion = 0;
     p.lights = lights;
+    p.head_y = 2.0;
     const RenderedRig rig = rendered_rig(p, 0);
-    EyeView view = rendered_view(p, 0, Eye::Left);
-    {  // with the sensor's size, the rig gives the camera's pose
-      view = eye_view(rendered_camera_rig(p, 0), 0);
-    }
+    const EyeView view = eye_view(rendered_camera_rig(p, 0), 0);  // with the sensor's size: the camera's pose
     REQUIRE(view.rig_camera.lens.known);
-    Point usual;
-    REQUIRE(view.rig_camera.project(view.place, usual.x, usual.y));
+    const Eye3D on_rig{.center = view.place, .shape = {}, .kappa_h = 0.0, .kappa_v = 0.0, .camera = view.rig_camera};
+    Eye3D truth = on_rig;
+    truth.center = rendered_subject_eye(p, Eye::Left);
     std::vector<Vec3> from_eye;
     for (int k = 0; k < rig.leds; ++k) {
       const auto& l = rig.led[static_cast<std::size_t>(k)];
@@ -172,42 +171,49 @@ TEST_CASE("rendered eyes: where the lights put P1, against the truth (glints_of_
       const double cv = std::cos(l.elevation * kPi / 180), sv = std::sin(l.elevation * kPi / 180);
       from_eye.push_back({.x = l.distance * cv * ch, .y = -l.distance * cv * sh, .z = l.distance * sv});
     }
-    double worst_true = 0, worst_rig = 0, mm = 0, center_off = 0;
-    int n = 0;
+    // P1 of light `k` on `eye`, its pupil at (px, py); NaN where it doesn't show.
+    auto p1_of = [&](const Eye3D& eye, double px, double py, int k) {
+      Vec3 axis;
+      Point g;
+      if (!eye_pupil_axis(eye, px, py, axis) || !eye_glint(eye, axis, eye.center + from_eye[static_cast<std::size_t>(k)], g.x, g.y)) {
+        return Point{};
+      }
+      return g;
+    };
+    double worst_true = 0, worst_rig = 0, mm = 0;
+    int n = 0, beyond = 0;  // beyond: the pupil beyond the rig's eye, which then predicts nothing
     for (double h = -20; h <= 20; h += 10) {
       for (double v = -15; v <= 15; v += 15) {
         const RenderedEyeTruth t = rendered_eye_truth(p, 0, Eye::Left, rendered_eye_looking(Eye::Left, 0, h, v, p));
         if (!std::isfinite(t.pupil_x)) continue;
-        const Point pupil{t.pupil_x, t.pupil_y};
-        std::vector<Point> from_true, from_rig;
-        REQUIRE(glints_of_lights({t.center_x, t.center_y}, pupil, from_eye, EyeShape{}, view.camera_place, view.distance,
-                                 t.mm_per_px, from_true));
-        REQUIRE(glints_of_lights(usual, pupil, from_eye, EyeShape{}, view.camera_place, view.distance, view.mm_per_px,
-                                 from_rig));
-        REQUIRE(from_true.size() == static_cast<std::size_t>(rig.leds));
-        center_off = std::max(center_off, std::hypot(usual.x - t.center_x, usual.y - t.center_y) * t.mm_per_px);
         for (int j = 0; j < rig.leds; ++j) {
           const PurkinjeImage& p1 = t.purkinje[static_cast<std::size_t>(j)][0];
           if (!p1.visible) continue;
-          const Point& a = from_true[static_cast<std::size_t>(j)];
-          const Point& b = from_rig[static_cast<std::size_t>(j)];
+          const Point a = p1_of(truth, t.pupil_x, t.pupil_y, j), b = p1_of(on_rig, t.pupil_x, t.pupil_y, j);
           INFO("looking at " << h << ", " << v << ": light " << j);
           REQUIRE(std::isfinite(a.x));
-          REQUIRE(std::isfinite(b.x));
           worst_true = std::max(worst_true, std::hypot(a.x - p1.x, a.y - p1.y));
-          worst_rig = std::max(worst_rig, std::hypot(b.x - p1.x, b.y - p1.y));
+          if (std::isfinite(b.x)) {
+            worst_rig = std::max(worst_rig, std::hypot(b.x - p1.x, b.y - p1.y));
+          } else {
+            ++beyond;
+          }
           ++n;
         }
         mm = t.mm_per_px;
       }
     }
-    WARN("lights " << to_string(lights) << ": P1 where the lights put it within " << worst_true * mm
-                   << " mm of the truth from the true center, " << worst_rig * mm
-                   << " mm from the rig's (itself within " << center_off << " mm), over ±20° × ±15° (" << n
-                   << " reflections)");
+    WARN("lights " << to_string(lights) << ": P1 by reflection within " << worst_true * mm
+                   << " mm of the truth on the true eye, " << worst_rig * mm << " mm on the rig's, "
+                   << norm(truth.center - on_rig.center) << " mm off it (" << beyond
+                   << " beyond it), over ±20° × ±15° (" << n << " reflections)");
     REQUIRE(n >= 10);
+    CHECK(beyond <= n / 10);
+    // On the true eye, within the pupil's refraction (the pupil seen through the cornea, read as on
+    // its sphere); on the rig's, a reflection moves less than the cornea that makes it: within half
+    // the eye's misplacement.
     CHECK(worst_true * mm < 0.5);
-    CHECK(worst_rig * mm < 0.8);
+    CHECK(worst_rig * mm < 0.5 * norm(truth.center - on_rig.center));
   }
 }
 

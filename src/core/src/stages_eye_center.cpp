@@ -110,7 +110,7 @@ class EyeCenterStage : public Stage {
     decoded_camera_ = v.info.camera;
     EyeShape shape;
     const char* key = v.eye() == Eye::Left ? "left" : "right";
-    if (ModelEye m; model && model->values.contains(key) && model_eye(model->values[key], m)) shape = m.shape;
+    if (ModelEye m; model && model->values.contains(key) && model_eye(model->values[key], m)) shape = m.eye.shape;
     geometry_ = {};
     if (v.info.camera >= 0) {
       // This view's camera; the eye where the calibration found it, else where a typical head's is

@@ -307,7 +307,7 @@ class HeadSlipStage : public FrameSetStage {
       // As the eye model follows it: the eye where the calibration found it, through the rig's pinhole.
       EyeView view = eye_view(rig->camera(first.camera), places_[i]);
       view.camera = first.camera;
-      if (!slip_geometry(view, rig->camera(view.camera).lights, m.shape).exact) continue;
+      if (!slip_geometry(view, rig->camera(view.camera).lights, m.eye.shape).exact) continue;
       const Json& seen = ev["center_seen_px"];
       if (!eye_center_from_image(view.rig_camera, seen.value("x", kNaN), seen.value("y", kNaN), places_[i].x, then_[i])) {
         continue;

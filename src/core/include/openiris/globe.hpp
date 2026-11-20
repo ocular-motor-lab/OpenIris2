@@ -57,6 +57,13 @@ class GlobeOf {
   /// the globe isn't the calibration's (none found the eye, or nothing places it in this camera).
   bool geometry(const EyeGeometry& model, double model_mm_per_px, bool glints, EyeGeometry& out,
                 double& mm_per_px) const;
+  /// The eye in 3D in this view's camera now, as of the last call (PLUGINS-SPEC 8.5.3), the head's
+  /// frame: the eye model's (its center, shape and kappa, as its calibration found them), in the
+  /// model's own camera that camera moved as the head and the slip have moved it since, in another
+  /// camera of the same eye that camera where it is now, its lens the rig's. Before a calibration
+  /// (`calibrated` false) the default eye's, a typical eye where the rig says eyes usually are: for
+  /// where to look, never for a measure. False when nothing places it in this camera.
+  bool eye_now(Eye3D& out) const;
 
  private:
   std::shared_ptr<const Rig> rig_;

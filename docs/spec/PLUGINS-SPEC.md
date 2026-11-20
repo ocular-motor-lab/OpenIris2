@@ -933,12 +933,28 @@ those the data gave more than half of.
 **Readers** take the eye through the camera: torsion samples the iris on its plane, the eyelids
 place the lids on their sphere, DPI predicts P1 and P4, the slip's geometry, the drawing for placing
 by hand (the globe's edge in the image sets the eye's depth). A plugin's own signal (8.8.2) gets
-the eye seen orthographically about where it is, which is what its signal's model needs.
+the eye seen orthographically about where it is, which is what its signal's model needs. Each takes
+the eye from `GlobeOf::eye_now` (8.12 part 4): the eye model's, its camera moved as the head and
+the slip have moved it; before a calibration the default eye's, for where to look only.
 
 **Building, in steps:** (1) the eye through the lens and the fit with priors, tested against the
 rendered eyes; (2) the fits and gaze on the pupil; (3) the pupil-to-glint vector; (4) the readers
 (torsion, the eyelids, DPI, the drawing for placing by hand), through the eye seen orthographically
 about where it is until then; each leaves every test passing.
+
+**Step 4, built for torsion, the eyelids and P1** (2026-11-20): `GlobeOf::eye_now` gives the eye in
+3D in the view's camera this frame (the eye model's, kept with the globe's setup; in another camera
+of the same eye, that camera where it is now; before a calibration, the default eye: a typical eye
+where the rig says eyes usually are, its kappa nasal). Torsion samples the iris through the lens,
+in the camera's frame (the camera put back where it was at the calibration, the eye moved the other
+way); the eyelids place the lids on their sphere through the lens (`eye_sphere_point`: where the
+camera's ray meets a sphere about the eye's center), and corners placed by hand are turned into
+directions the same way, so they're drawn back exactly where placed (1e-11 px, from 10 px seen
+orthographically); DPI's predicted P1 is the nearest light's reflection on the cornea (`eye_glint`)
+of the eye whose pupil shows at the rough center, within 0.3 mm of the rendered truth on the true
+eye and half the misplacement on the rig's (`glints_of_lights` goes). Still orthographic: DPI's P4
+rule (P1, the pupil and the globe's center in the image), the drawing for placing by hand and its
+start from the glints (`globe_from_glints`), and a plugin's signal.
 
 **Steps 2 and 3, built** (2026-11-20, `gaze.eye_model`): the fits and gaze through the lens, on the
 pupil and on the pupil-to-glint vector (gaze from the vector solved each frame, Newton's method from
@@ -1152,7 +1168,6 @@ model. The person moves it until it matches (decisions 1, 3, 4):
   vector times the cornea's offset over what separates it from the pupil, 1.2 typical; within 0.78 mm of the truth over ±20° × ±15° on the rendered goggles); else typical
   values placed as if the subject looked straight ahead. The eye's shape is the model in effect's
   (a grid's measured cornea included), else the default's; nothing else from a grid's model.
-  (`glints_of_lights`, the same model the other way, is where the DPI plugin looks for P1, DPI-SPEC 7.)
 - **The reference** (decision 8): *The subject looks at the zero position on this frame* sets the
   camera's azimuth and elevation seen from the eye so the frame reads straight ahead, the globe
   staying where placed: gaze is right at zero whatever the center. The calibration then keeps each
@@ -1294,7 +1309,7 @@ The lights are the rig's, not each camera's (the PI, 2026-11-11): `rig.lights`, 
 the point between the eyes (x forward, y left, z up), all fixed to what `rig.lights_fixed_to`
 says, the head or the world. The 3D eye model reads them: to place the globe by hand from the
 glints ([8.8.1](#881-the-eye-model-placed-by-hand)), for the cornea's center the slip
-follows (8.12), and for where DPI looks for P1 (`glints_of_lights`, [DPI-SPEC 7](DPI-SPEC.md)).
+follows (8.12), and for where DPI looks for P1 (`eye_glint`, [DPI-SPEC 7](DPI-SPEC.md)).
 To change: each camera will list the lights it sees
 ([8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft), decision 2).
 
@@ -1689,10 +1704,12 @@ in its own camera only.
 frame, the slip and the eye model, each a can-use input) and `GlobeOf` (the view's globe, set up
 again when the settings, the eye model or the camera change, placed every frame). The readers:
 
-- the DPI stages' predictions of P1 and P4 (DPI-SPEC 7) take the globe;
-- `gaze.eye_model`, torsion and the eyelids take the eye model where the globe is
-  (`GlobeOf::geometry`, part 5); torsion and the eyelids only when it's the calibration's in that
-  camera (otherwise torsion samples the image and the eyelids work without the model);
+- DPI's prediction of P1 (DPI-SPEC 7) takes the eye in 3D (`GlobeOf::eye_now`, 8.5.3), the
+  default eye's before a calibration; its P4 rule takes the globe's center in the image;
+- torsion and the eyelids take the eye in 3D (`GlobeOf::eye_now`), only when it's the calibration's
+  in that camera (otherwise torsion samples the image and the eyelids work without the model);
+  `gaze.eye_model` moves its own eye's camera the same way, and gives a plugin's signal the eye
+  seen orthographically where the globe is (`GlobeOf::geometry`, part 5);
 - `eye.center` builds its geometry about the eye where the calibration found it;
 - the eyes against the screen (the regressions' screen points, the Rig tab's solid eyes,
   Calibrate's and the screen's gaze dots): where the eye model found them, moved with the head's
@@ -2489,6 +2506,7 @@ Decisions taken while a section was drafted are listed in that section too, with
 | 2026-11-20 | **The model's camera follows the head as one rotation** ([8.12](#812-the-eyes-places-parallax-and-the-head) part 5): `camera_turned` turns the model's camera seen from the globe by the rotation the poses gave it, in place of adding the angles' differences, which went 4.7° wrong for a 25°, 15° and 20° head turn before a camera 30° below. Next (the PI: *"wouldn't it be better to just use intrinsic and extrinsic matrices?"*): one pose type and one camera intrinsics for every frame, angles only where a person types or reads them, then the eye model's camera as a pose and the eye projected through the camera's lens, each parameter with a prior from flat to fixed. |
 | 2026-11-20 | **One pose type, one camera, one vector** ([8.12](#812-the-eyes-places-parallax-and-the-head) part 5): `geometry.hpp`'s `Pose`, `Camera` (pose and `Intrinsics`) and `Vec3` arithmetic in place of `HeadPose`, `CameraSlip`, `RigCameraPose`, the axes triples and the private vector types; the mirror is the lens's. Same numbers. |
 | 2026-11-20 | **The eye model in 3D, through the camera's lens** ([8.5.3](#853-the-eye-model-in-3d-through-the-cameras-lens-draft-building), steps 1 to 3): `oi/model/eye` holds the eye's center, shape and kappa and the camera as the model has it (pose and lens) in the head's frame, the lights and, on the vector, the glints' offset; the center in the image, the pixel size and the camera's angles from the eye go. One fit with priors (`fit_with_priors`; settings `prior.*`) for the grid, one target and by hand; `fitted` lists what the data gave more than half of, `priors` each parameter's report. Gaze from the pupil's ray against its sphere, or the vector solved each frame; the camera moves around the eye as the head and the slip say. `center_k` and the k-based cornea measurement go: the glints' reflections measure the cornea directly. Readers not yet through the lens see the eye orthographically about where it is. |
+| 2026-11-20 | **The readers through the eye in 3D** ([8.5.3](#853-the-eye-model-in-3d-through-the-cameras-lens-draft-building), step 4): `GlobeOf::eye_now` gives every eye step the eye in 3D in its camera this frame, the eye model's or before a calibration the default eye's (`GlobeSetup::eye`; `ModelEye` and `GlobeSetup` lose their separate shape). Torsion samples the iris through the lens; the eyelids project the lids through it and read models on the vector too, and corners placed by hand become directions through it (`eye_sphere_point`, `eye_ray_distance`), drawn back where placed; DPI's predicted P1 is the light's reflection (`eye_glint`), and `glints_of_lights` goes. With corners found, the lids' elevation is 5 to 6° low on the rendered eyes (the lid sphere at its bound, as before). |
 
 ## 15. Open questions
 
@@ -3743,11 +3761,13 @@ sphere makes". On an eye model each lid is held to a sphere around the eye and t
 number a frame, so a lash line or the iris's edge can win only if it fits them.
 
 **When** (decision 3): only with an eye model a calibration fitted or a person placed
-([8.8.1](#881-the-eye-model-placed-by-hand)), not one on the pupil-to-glint vector (its
-center isn't the eye's in the image); else the free arches. The step reads the model where the
+([8.8.1](#881-the-eye-model-placed-by-hand)), on the pupil or on the pupil-to-glint vector (in 3D
+its center is the eye's either way); else the free arches. The step reads the model where the
 globe is this frame, moved with the head and the slip
-([8.12](#812-the-eyes-places-parallax-and-the-head) part 4), seen orthographically
-([8.5](#85-the-basic-sets)).
+([8.12](#812-the-eyes-places-parallax-and-the-head) part 4), through the camera's lens
+([8.5.3](#853-the-eye-model-in-3d-through-the-cameras-lens-draft-building), `GlobeOf::eye_now`):
+a point on the lid sphere shows where the camera's pinhole puts it, and a point in the image is
+where the camera's ray through it meets the sphere first (`eye_sphere_point`).
 
 **The geometry.** The lids' margins lie on a **lid sphere** around the center of rotation, a little
 bigger than the globe (decision 2): from the cornea's apex (the eye model's shape, 13.5 mm typical),
@@ -3773,8 +3793,9 @@ through a seek; a new eye model starts again.
 ([UI-SPEC 12](UI-SPEC.md#12-calibrate)), two squares per eye to drag, beyond the image too
 (`calibration.placing` offers them where the step has them, `calibration.place` takes them), kept
 with the eye model (`oi/model/eye`'s `lids`: each corner's Fick angles and the sphere's radius; and
-`corners_px`). Unplaced, the step finds them over the first seconds, with the sphere's radius (12 to
-16 mm), as what best explains many frames' free arches: approximate, 0.15 to 0.4 iris diameters
+`corners_px`; each corner's direction where the camera's ray through it meets the sphere, as the
+lids are drawn back). Unplaced, the step finds them over the first seconds, with the sphere's radius
+(12 to 16 mm), as what best explains many frames' free arches: approximate, 0.1 to 0.3 iris diameters
 from the truth on the rendered eyes.
 
 **On the rendered eyes** (the model placed where the truth puts the globe, an iris 260 px across,
@@ -3782,13 +3803,17 @@ medians; their lids aren't exactly this shape):
 
 | | Free arches | On the model, corners found | Corners placed at the truth |
 |---|---|---|---|
-| Inner corner, from the truth | 107 px, wandering | 78 px, fixed | 0 |
-| Outer corner | 70 px, wandering | 41 px, fixed | 0 |
-| Upper lid at the pupil's column | 1.6 px | 1.7 px | 2.0 px |
-| Lower lid | 4.6 px | 2.6 px | 3.4 px |
-| Each lid's elevation (upper, lower) | | −3.1°, +0.3° | +2.1°, −1.8° |
+| Inner corner, from the truth | 118 px, wandering | 52 to 70 px, fixed | 0 |
+| Outer corner | 83 px, wandering | 30 to 55 px, fixed | 0 |
+| Upper lid at the pupil's column | 1.5 px | 1.9 px | 2.4 px |
+| Lower lid | 4.8 px | 3.2 px | 3.9 px |
+| Each lid's elevation (upper, lower) | | −5.1°, +1.8° | +1.4°, −1.0° |
 
-With the corners at the truth, what's left is mostly the orthographic view of a camera 70 mm away.
+Through the camera's lens (2026-11-20). Seen orthographically before, the corners placed at the
+truth gave +2.1° and −1.8°, and the corners found, 95 to 103 and 50 to 61 px off, gave −3.5° and
++0.6°. With the corners found the lid sphere goes to its bound (16.1 mm; the rendered lids' is 13.8)
+either way, and the free arches near the pupil don't pin it: through the lens that costs more of the
+upper lid's elevation, though the arches fit better (4.1 to 4.4 px against 5.0 to 5.4).
 
 **On the sample videos,** with eye models placed by Claude (decision 5: the globe from the glints,
 as *Calibrate by hand* starts; the corners by eye), in `tests/data/sample-videos-eye-models.json`
