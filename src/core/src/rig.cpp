@@ -61,16 +61,16 @@ void level_axes(const Vec3& f, Vec3& right0, Vec3& down0) {
 }
 }  // namespace
 
-void camera_body_axes(const CameraRig& rig, Vec3& forward, Vec3& right, Vec3& down) {
+Pose rig_from_camera(const CameraRig& rig) {
   const double cy = std::cos(rig.yaw * kRigRad), sy = std::sin(rig.yaw * kRigRad);
   const double cp = std::cos(rig.pitch * kRigRad), sp = std::sin(rig.pitch * kRigRad);
-  forward = {.x = cp * cy, .y = -cp * sy, .z = sp};  // the subject's right is −y
+  const Vec3 forward = {.x = cp * cy, .y = -cp * sy, .z = sp};  // the subject's right is −y
   Vec3 r0, d0;
   level_axes(forward, r0, d0);
   // Roll, clockwise as the camera sees: its right turns toward its down.
   const double cr = std::cos(rig.roll * kRigRad), sr = std::sin(rig.roll * kRigRad);
-  right = {.x = cr * r0.x + sr * d0.x, .y = cr * r0.y + sr * d0.y, .z = cr * r0.z + sr * d0.z};
-  down = {.x = -sr * r0.x + cr * d0.x, .y = -sr * r0.y + cr * d0.y, .z = -sr * r0.z + cr * d0.z};
+  const Vec3 right = cr * r0 + sr * d0, down = cr * d0 - sr * r0;
+  return {.rotation = quaternion_from_axes(right, down, forward), .translation = {.x = rig.x, .y = rig.y, .z = rig.z}};
 }
 
 void set_camera_orientation(CameraRig& rig, const Vec3& forward, const Vec3& right) {

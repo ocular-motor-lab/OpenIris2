@@ -113,7 +113,7 @@ class HeadSensorStage : public FrameSetStage {
                "PLUGINS-SPEC 8.11, 8.12 parts 3 and 4, decisions 16 and 17. A tracker: Rz(-heading at rest) times "
                "its pose, its position less the one at rest turned the same way (oi/model/head_reference, set by "
                "head.reference); pitch and roll stay relative to gravity. A camera: the face's pose (yaw 0 facing the "
-               "camera) turned and moved by the camera's place in the rig (rig_camera_pose). Not measured without "
+               "camera) turned and moved by the camera's place in the rig (rig_camera). Not measured without "
                "either.");
     tracker_ = d.can_use<out::HeadTrackerPose>("A head tracker's pose (a headset's): its heading zeroed at rest.");
     camera_ = d.can_use<out::HeadCameraPose>("The face's pose from a camera (a webcam): through the camera's place.");
@@ -158,16 +158,15 @@ class HeadSensorStage : public FrameSetStage {
   static bool from_camera(const Rig& rig, const out::HeadCameraPose& c, Quaternion& q, Vec3& p) {
     const int cam = static_cast<int>(c.camera);
     if (!std::isfinite(c.camera) || cam < 0) return false;
-    const RigCameraPose pose = rig_camera_pose(rig.camera(cam));
-    // The face's frame: x from the head toward the camera, z the image's up, y = z × x.
-    const Vec3 x = {.x = -pose.forward.x, .y = -pose.forward.y, .z = -pose.forward.z};
-    const Vec3 z = {.x = -pose.down.x, .y = -pose.down.y, .z = -pose.down.z};
-    const Vec3 y = {.x = z.y * x.z - z.z * x.y, .y = z.z * x.x - z.x * x.z, .z = z.x * x.y - z.y * x.x};
+    const Camera camera = rig_camera(rig.camera(cam));
+    // The face's frame: x from the head toward the camera, z the image's up, y = z × x; the face's
+    // pose in it, then the camera's in the rig.
+    const Vec3 x = -camera.forward(), z = -camera.down();
     if (!std::isfinite(x.x) || !std::isfinite(z.x)) return false;
-    const Quaternion face_to_world = quaternion_from_axes(x, y, z);
-    q = quaternion_product(face_to_world, c.quaternion);
-    const Vec3 r = rotate(face_to_world, c.position);
-    p = {.x = pose.position.x + r.x, .y = pose.position.y + r.y, .z = pose.position.z + r.z};
+    const Pose rig_from_face{.rotation = quaternion_from_axes(x, cross(z, x), z), .translation = camera.position()};
+    const Pose head = rig_from_face * Pose{.rotation = c.quaternion, .translation = c.position};
+    q = head.rotation;
+    p = head.translation;
     return true;
   }
 
@@ -243,7 +242,7 @@ class HeadSlipStage : public FrameSetStage {
         const int view = before.layout().view_of(static_cast<Eye>(e));
         const auto center = view >= 0 ? before.get(center_, view) : Output<out::EyeCenter>{};
         Vec3 now;
-        if (!center.good() || !eye_center_from_image(pose_[i], center->steady.x, center->steady.y, places_[i].x, now)) {
+        if (!center.good() || !eye_center_from_image(eye_camera_[i], center->steady.x, center->steady.y, places_[i].x, now)) {
           all = false;
           continue;
         }
@@ -302,7 +301,7 @@ class HeadSlipStage : public FrameSetStage {
       ModelEye m;
       EyeView first;
       if (!model_eye(ev, m) || !placed || !ev.contains("center_seen_px") || !eye_view_of(s, *rig, e, first) ||
-          !first.pose.known) {
+          !first.rig_camera.lens.known) {
         continue;
       }
       // As the eye model follows it: the eye where the calibration found it, through the rig's pinhole.
@@ -310,8 +309,10 @@ class HeadSlipStage : public FrameSetStage {
       view.camera = first.camera;
       if (!slip_geometry(view, rig->camera(view.camera).lights, m.shape).exact) continue;
       const Json& seen = ev["center_seen_px"];
-      if (!eye_center_from_image(view.pose, seen.value("x", kNaN), seen.value("y", kNaN), places_[i].x, then_[i])) continue;
-      pose_[i] = view.pose;
+      if (!eye_center_from_image(view.rig_camera, seen.value("x", kNaN), seen.value("y", kNaN), places_[i].x, then_[i])) {
+        continue;
+      }
+      eye_camera_[i] = view.rig_camera;
       // Every followed eye's camera on the head: they slipped; any on the world: the head moved.
       cameras_on_head_ = (!on_ || cameras_on_head_) && rig->camera(view.camera).head_fixed;
       seen_[i] = true;
@@ -330,7 +331,7 @@ class HeadSlipStage : public FrameSetStage {
   EyePlaces places_{};            // where the calibration found the eyes (else the rig's)
   std::array<bool, kEyeCount> seen_{};
   std::array<Vec3, kEyeCount> then_{};  // where each eye's center seen puts it
-  std::array<RigCameraPose, kEyeCount> pose_{};
+  std::array<Camera, kEyeCount> eye_camera_{};  // each followed eye's, the rig's
   HeadMove last_;                 // the last slip measured: held through frames with no eye's center
   bool have_ = false;
   double held_roll_ = 0.0;        // the roll when both eyes were last seen

@@ -139,17 +139,9 @@ constexpr double kPeakOffsetMax = 15.0;  // deg: a lid's peak from where the eye
 constexpr double kPeakFollowMax = 1.0;   // how far a lid's peak follows the eye sideways, at most (1: all the way)
 constexpr double kFullnessMin = 0.3, kFullnessMax = 1.2;
 
-struct V3 {
-  double x = 0, y = 0, z = 0;
-};
-V3 operator+(const V3& a, const V3& b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
-V3 operator*(double s, const V3& a) { return {s * a.x, s * a.y, s * a.z}; }
-double dot(const V3& a, const V3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
-double norm(const V3& a) { return std::sqrt(dot(a, a)); }
-V3 v3(const Vec3& a) { return {a.x, a.y, a.z}; }
 /// A direction's Fick angles (deg; h to the subject's right, v up), head frame (x forward, y left,
 /// z up).
-void fick_of(const V3& d, double& h, double& v) {
+void fick_of(const Vec3& d, double& h, double& v) {
   h = std::atan2(-d.y, d.x) / kDeg;
   v = std::asin(std::clamp(d.z / norm(d), -1.0, 1.0)) / kDeg;
 }
@@ -158,11 +150,11 @@ void fick_of(const V3& d, double& h, double& v) {
 /// rotation to image pixels, orthographically.
 struct ModelView {
   double cx = 0, cy = 0, ppm = 0;  // the center of rotation in the image; px per mm
-  V3 right, down, toward;          // the image's axes in the head frame, and toward the camera
-  [[nodiscard]] Point image(const V3& p) const { return {cx + ppm * dot(p, right), cy + ppm * dot(p, down)}; }
+  Vec3 right, down, toward;          // the image's axes in the head frame, and toward the camera
+  [[nodiscard]] Point image(const Vec3& p) const { return {cx + ppm * dot(p, right), cy + ppm * dot(p, down)}; }
   /// The point of a sphere of radius `rho` around the center that shows at (x, y), on the side
   /// facing the camera. False beyond the sphere's outline.
-  bool onto(double x, double y, double rho, V3& p) const {
+  bool onto(double x, double y, double rho, Vec3& p) const {
     const double a = (x - cx) / ppm, b = (y - cy) / ppm;
     const double q = rho * rho - a * a - b * b;
     if (!(q >= 0)) return false;
@@ -194,9 +186,9 @@ struct LidShape {
     const double u = s <= f.s0 ? s / f.s0 : (1.0 - s) / (1.0 - f.s0);
     return std::pow(std::max(0.0, std::sin(0.5 * 3.14159265358979323846 * std::clamp(u, 0.0, 1.0))), f.p);
   }
-  [[nodiscard]] V3 point(double s, double m, const LidForm& f) const {
+  [[nodiscard]] Vec3 point(double s, double m, const LidForm& f) const {
     const double b = base(s);
-    return rho * v3(fick_direction(ha + (hb - ha) * s, b + (m - b) * weight(s, f)));
+    return rho * fick_direction(ha + (hb - ha) * s, b + (m - b) * weight(s, f));
   }
   /// Where along the lid azimuth h is (deg), within the peak's bounds.
   [[nodiscard]] double s_at(double h) const {
@@ -206,7 +198,7 @@ struct LidShape {
   /// moves in the image per degree of m (`sens`; with `exact` false, as if the image showed the
   /// sphere's elevation without foreshortening). False off the sphere, or too near a corner.
   bool through(const ModelView& mv, double x, double y, const LidForm& f, double& m, double& sens, bool exact) const {
-    V3 q;
+    Vec3 q;
     if (!mv.onto(x, y, rho, q) || !(std::abs(hb - ha) > 1e-6)) return false;
     double h = 0, v = 0;
     fick_of(q, h, v);
@@ -215,7 +207,7 @@ struct LidShape {
     const double w = weight(s, f), b = base(s);
     m = b + (v - b) / w;
     if (exact) {
-      const Point i1 = mv.image(q), i2 = mv.image(rho * v3(fick_direction(h, v + 0.05)));
+      const Point i1 = mv.image(q), i2 = mv.image(rho * fick_direction(h, v + 0.05));
       sens = std::hypot(i2.x - i1.x, i2.y - i1.y) / 0.05 * w;
     } else {
       sens = rho * mv.ppm * kDeg * w;
@@ -910,7 +902,7 @@ class EyelidsEdgesStage : public Stage {
     const double mm_per_px = me.mm_per_px;
     apex_ = me.shape.apex_mm();
     const EyeCameraAxes ax = eye_camera_axes(g.camera);
-    mv_ = ModelView{g.center_x, g.center_y, 1.0 / mm_per_px, v3(ax.right), v3(ax.down), v3(ax.toward)};
+    mv_ = ModelView{g.center_x, g.center_y, 1.0 / mm_per_px, ax.right, ax.down, ax.toward};
     geom_ = g;
     model_geometry_ = g;
     model_mm_per_px_ = mm_per_px;
@@ -947,7 +939,7 @@ class EyelidsEdgesStage : public Stage {
     double mm_per_px = 0;
     if (!globe_.geometry(model_geometry_, model_mm_per_px_, false, geom_, mm_per_px) || !(mm_per_px > 0)) return;
     const EyeCameraAxes ax = eye_camera_axes(geom_.camera);
-    mv_ = ModelView{geom_.center_x, geom_.center_y, 1.0 / mm_per_px, v3(ax.right), v3(ax.down), v3(ax.toward)};
+    mv_ = ModelView{geom_.center_x, geom_.center_y, 1.0 / mm_per_px, ax.right, ax.down, ax.toward};
     model_ok_ = true;
   }
 
@@ -1105,7 +1097,7 @@ class EyelidsEdgesStage : public Stage {
     } else {
       // The start: the held corners taken onto the sphere (inside its outline), or typical corners.
       auto direction = [&](const Point& c, double side, double& h, double& vv) {
-        V3 p;
+        Vec3 p;
         if (std::isfinite(c.x) && std::isfinite(c.y)) {
           const double a = (c.x - mv_.cx) / mv_.ppm, b = (c.y - mv_.cy) / mv_.ppm;
           const double r = std::hypot(a, b), lim = 0.97 * apex_;
@@ -1116,7 +1108,7 @@ class EyelidsEdgesStage : public Stage {
           }
         }
         // 55° to whichever side shows on this side of the image.
-        const bool shows_left = mv_.image(v3(fick_direction(55, 0))).x < mv_.image(v3(fick_direction(-55, 0))).x;
+        const bool shows_left = mv_.image(fick_direction(55, 0)).x < mv_.image(fick_direction(-55, 0)).x;
         h = (side < 0) == shows_left ? 55 : -55;
         vv = 0;
       };
@@ -1192,7 +1184,7 @@ class EyelidsEdgesStage : public Stage {
     const double rho = q[4];
     if (!(rho >= kLidSphereLow * apex_ && rho <= kLidSphereHigh * apex_)) return 1e30;
     const LidShape sh{q[0], q[1], q[2], q[3], rho};
-    const V3 a = sh.point(0, 0, LidForm{}), b = sh.point(1, 0, LidForm{});
+    const Vec3 a = sh.point(0, 0, LidForm{}), b = sh.point(1, 0, LidForm{});
     // The left corner shows left of the right one, and both on the side facing the camera.
     if (!(mv_.image(a).x < mv_.image(b).x) || dot(a, mv_.toward) < 0 || dot(b, mv_.toward) < 0) return 1e30;
     const double dr = rho - apex_;

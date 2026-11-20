@@ -88,7 +88,7 @@ RigView rig_view(const RenderedEyeParams& p, int camera, Eye eye) {
                         .y = -l.distance * std::cos(l.elevation * kRad) * std::sin(l.azimuth * kRad),
                         .z = l.distance * std::sin(l.elevation * kRad)});
   }
-  REQUIRE(rig_project(v.view.pose, v.view.place, v.center.x, v.center.y));
+  REQUIRE(v.view.rig_camera.project(v.view.place, v.center.x, v.center.y));
   return v;
 }
 

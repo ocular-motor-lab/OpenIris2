@@ -20,6 +20,7 @@
 
 #include <nlohmann/json_fwd.hpp>
 
+#include "openiris/geometry.hpp"
 #include "openiris/output_types.hpp"  // Vec3
 
 namespace oi {
@@ -87,9 +88,9 @@ struct CameraRig {
   friend bool operator==(const CameraRig&, const CameraRig&) = default;
 };
 
-/// The camera body's axes in the rig's frame, from its yaw, pitch and roll: its axis (forward), its
-/// image's right before any mirror, and its image's down. Unit vectors.
-void camera_body_axes(const CameraRig& rig, Vec3& forward, Vec3& right, Vec3& down);
+/// The camera body's pose in the rig's frame (rig_from_camera, the camera's frame x right, y down,
+/// z forward): where it is, and how its yaw, pitch and roll turn it; its right before any mirror.
+[[nodiscard]] Pose rig_from_camera(const CameraRig& rig);
 /// The yaw, pitch and roll that give these axes (forward, and the image's right before any mirror).
 void set_camera_orientation(CameraRig& rig, const Vec3& forward, const Vec3& right);
 /// `rig` placed `distance` mm from an eye's center of rotation at `eye` (the rig's frame), in the

@@ -80,7 +80,7 @@ Offsets offsets(Tracker& t, RenderedEyeSource& source, int frames) {
       }
       // The true center: where the rig's camera shows the subject's eye's center of rotation.
       const EyeView ev = eye_view(camera_rig(*snap, vi.camera), index(eye));
-      REQUIRE(rig_project(ev.pose, rendered_subject_eye(p, eye), tx[e], ty[e]));
+      REQUIRE(ev.rig_camera.project(rendered_subject_eye(p, eye), tx[e], ty[e]));
       mx[e] = c->center.x;
       my[e] = c->center.y;
     }

@@ -564,7 +564,7 @@ void GazeRegression::apply(SampleBlock& s, const Models& models, const SettingsS
 void GazeRegression::place_eyes(const SampleBlock& s, const Models& models) {
   // Where the head model has the eyes (PLUGINS-SPEC 8.14), else a typical head's.
   places_ = usual_eye_places();
-  HeadPose found;
+  Pose found;
   if (const auto head = models.get(head_model_)) {
     for (int e = 0; e < kEyeCount; ++e) (void)model_eye_place(head->values, e, places_[static_cast<std::size_t>(e)]);
     found = calibrated_head(head->values);
@@ -583,7 +583,7 @@ void GazeRegression::place_eyes(const SampleBlock& s, const Models& models) {
   const auto position = s.get(head_position_, 0);
   const auto orientation = s.get(head_orientation_, 0);
   if (position.good() && orientation.good()) {
-    places_ = eyes_with_head_pose(places_, found, {.position = position->position, .orientation = orientation->quaternion},
+    places_ = eyes_with_head_pose(places_, found, {.rotation = orientation->quaternion, .translation = position->position},
                                   on_world_);
   }
   // Then the slip: moved with the head when the cameras are on the world; where they were, on the head.

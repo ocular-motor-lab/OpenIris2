@@ -162,9 +162,9 @@ TEST_CASE("rendered eyes: where the lights put P1, against the truth (glints_of_
     {  // with the sensor's size, the rig gives the camera's pose
       view = eye_view(rendered_camera_rig(p, 0), 0);
     }
-    REQUIRE(view.pose.known);
+    REQUIRE(view.rig_camera.lens.known);
     Point usual;
-    REQUIRE(rig_project(view.pose, view.place, usual.x, usual.y));
+    REQUIRE(view.rig_camera.project(view.place, usual.x, usual.y));
     std::vector<Vec3> from_eye;
     for (int k = 0; k < rig.leds; ++k) {
       const auto& l = rig.led[static_cast<std::size_t>(k)];

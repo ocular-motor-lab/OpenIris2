@@ -139,18 +139,13 @@ TEST_CASE("the rig's camera: where an eye shows in its image, and back to where 
   CameraRig rig = camera_facing(CameraRig{}, usual, 70, 0, -10);
   rig.focal_length = 8;
   rig.pixel_size = 6;
-  CHECK_FALSE(rig_camera_pose(rig).known);  // no sensor size: where it points isn't known
+  CHECK_FALSE(rig_camera(rig).lens.known);  // no sensor size: where it points isn't known
   rig.sensor_width = 640;
   rig.sensor_height = 480;
-  const RigCameraPose pose = rig_camera_pose(rig);
-  REQUIRE(pose.known);
+  const Camera camera = rig_camera(rig);
+  REQUIRE(camera.lens.known);
   // It points at the pupil of an eye there looking straight ahead: that shows at the lens's center.
-  auto image_of = [&](const Vec3& q, double& x, double& y) {
-    const Vec3 r{.x = q.x - pose.position.x, .y = q.y - pose.position.y, .z = q.z - pose.position.z};
-    const double z = r.x * pose.forward.x + r.y * pose.forward.y + r.z * pose.forward.z;
-    x = pose.cx + pose.f_px * (r.x * pose.right.x + r.y * pose.right.y + r.z * pose.right.z) / z;
-    y = pose.cy + pose.f_px * (r.x * pose.down.x + r.y * pose.down.y + r.z * pose.down.z) / z;
-  };
+  auto image_of = [&](const Vec3& q, double& x, double& y) { REQUIRE(camera.project(q, x, y)); };
   double x = 0, y = 0;
   image_of({.x = EyeShape{}.pupil_distance_mm, .y = 31.5, .z = 0}, x, y);
   CHECK_THAT(x, WithinAbs(319.5, 1e-9));
@@ -159,13 +154,13 @@ TEST_CASE("the rig's camera: where an eye shows in its image, and back to where 
   const Vec3 eye{.x = 0, .y = 33.5, .z = -1.5};
   image_of(eye, x, y);
   Vec3 found;
-  REQUIRE(eye_center_from_image(pose, x, y, 0.0, found));
+  REQUIRE(eye_center_from_image(camera, x, y, 0.0, found));
   CHECK_THAT(found.y, WithinAbs(33.5, 1e-9));
   CHECK_THAT(found.z, WithinAbs(-1.5, 1e-9));
   // The camera seen from there: to the right (the eye moved left), and less far below (the eye moved
   // down toward it): atan(2 / 70) and atan(1.5 / 70), about.
   double az = 0, el = 0, d = 0;
-  camera_seen_from(pose, found, az, el, d);
+  camera_seen_from(camera, found, az, el, d);
   CHECK_THAT(az, WithinAbs(1.6, 0.1));
   CHECK_THAT(el, WithinAbs(-8.8, 0.1));
 }
@@ -328,11 +323,8 @@ TEST_CASE("where an eye's globe is and shows: the eye model, the head's pose and
   // and the roll of the line through them (right-hand about forward: right ear down +).
   auto head_of = [](const RenderedEyeParams& p) {
     const Vec3 l = rendered_subject_eye(p, Eye::Left), r = rendered_subject_eye(p, Eye::Right);
-    HeadPose h;
-    h.position = {.x = (l.x + r.x) / 2, .y = (l.y + r.y) / 2, .z = (l.z + r.z) / 2};
-    const double half = std::atan2(l.z - r.z, l.y - r.y) / 2;
-    h.orientation = {.w = std::cos(half), .x = std::sin(half), .y = 0.0, .z = 0.0};
-    return h;
+    return Pose{.rotation = quaternion_about({.x = 1, .y = 0, .z = 0}, std::atan2(l.z - r.z, l.y - r.y)),
+                .translation = 0.5 * (l + r)};
   };
   for (const char* setup : {"goggles", "desk"}) {
     INFO(setup);
@@ -370,7 +362,7 @@ TEST_CASE("where an eye's globe is and shows: the eye model, the head's pose and
         EyeView view;
         REQUIRE(eye_view_of(*sample, rig, e, view));
         double x = 0, y = 0;
-        REQUIRE(rig_project(view.pose, view.place, x, y));
+        REQUIRE(view.rig_camera.project(view.place, x, y));
         CHECK_THAT(g.image.x, WithinAbs(x, 1e-9));
         CHECK_THAT(g.image.y, WithinAbs(y, 1e-9));
         CHECK_THAT(g.camera.azimuth, WithinAbs(view.camera_place.azimuth, 1e-6));
@@ -409,18 +401,13 @@ TEST_CASE("where an eye's globe is and shows: the eye model, the head's pose and
     set(t, "source.rendered.head_roll", 5.0);
     settle();
     const RenderedEyeParams now = source->params();
-    const HeadPose before = head_of(placed_at), after = head_of(now);
-    HeadPose head;
-    CameraSlip slip;
+    const Pose before = head_of(placed_at), after = head_of(now);
+    Pose head, slip;
     const bool desk = std::string(setup) == "desk";
     if (desk) {
       head = after;
     } else {  // what's on the head, from the head as it was to the head as it is
-      const Quaternion back = quaternion_inverse(after.orientation);
-      slip.rotation = quaternion_product(back, before.orientation);
-      slip.translation = rotate(back, Vec3{.x = before.position.x - after.position.x,
-                                           .y = before.position.y - after.position.y,
-                                           .z = before.position.z - after.position.z});
+      slip = inverse(after) * before;
     }
     const auto sample = t.latest_sample();
     const Rig rig = rig_from_values(t.models().get(out::ModelCamera::kId)->values);
@@ -436,13 +423,13 @@ TEST_CASE("where an eye's globe is and shows: the eye model, the head's pose and
       worst = std::max(worst, std::hypot(g.image.x - truth.center_x, g.image.y - truth.center_y));
       // The same from the slip's three numbers (oi/head/slip: the head moved left, up and rolled),
       // as the readers give them.
-      const double left = after.position.y - before.position.y, up = after.position.z - before.position.z;
-      const double roll = 2 * (std::atan2(after.orientation.x, after.orientation.w) -
-                               std::atan2(before.orientation.x, before.orientation.w)) * 180 / 3.14159265358979323846;
-      const HeadPose moved = head_slipped(before, left, up, roll);
-      const CameraSlip slipped = cameras_slipped(before, left, up, roll);
+      const double left = after.translation.y - before.translation.y, up = after.translation.z - before.translation.z;
+      const double roll = 2 * (std::atan2(after.rotation.x, after.rotation.w) -
+                               std::atan2(before.rotation.x, before.rotation.w)) * 180 / 3.14159265358979323846;
+      const Pose moved = head_slipped(before, left, up, roll);
+      const Pose slipped = cameras_slipped(before, left, up, roll);
       GlobeInView from_slip;
-      REQUIRE(globe_in_view(*sample, rig, t.models().get(out::ModelEye::kId).get(), t.models().get(out::ModelHead::kId).get(), e, desk ? &moved : nullptr, desk ? CameraSlip{} : slipped,
+      REQUIRE(globe_in_view(*sample, rig, t.models().get(out::ModelEye::kId).get(), t.models().get(out::ModelHead::kId).get(), e, desk ? &moved : nullptr, desk ? Pose{} : slipped,
                             from_slip));
       worst = std::max(worst, std::hypot(from_slip.image.x - truth.center_x, from_slip.image.y - truth.center_y));
       // Neither the head nor the slip given: where the calibration found it.

@@ -1490,12 +1490,12 @@ RigPreviewImage rendered_rig_preview(const RigPreviewRequest& q) {
   // The camera where its pose puts it, aimed where its pose points (PLUGINS-SPEC 8.14): the eye in
   // its image wherever that puts it.
   {
-    const RigCameraPose pose = rig_camera_pose(q.camera);
+    const oi::Camera c = rig_camera(q.camera);
     cam.posed = true;
-    cam.position = pose.position;
-    cam.forward = pose.forward;
-    cam.right = pose.right;
-    cam.down = pose.down;
+    cam.position = c.position();
+    cam.forward = c.forward();
+    cam.right = c.image_right();
+    cam.down = c.down();
     cam.distance = std::sqrt(q.camera.x * q.camera.x + (q.camera.y - side) * (q.camera.y - side) + q.camera.z * q.camera.z);
   }
   cam.mirror = q.camera.mirror;

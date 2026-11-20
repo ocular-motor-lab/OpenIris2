@@ -1623,8 +1623,21 @@ again when the settings, the eye model or the camera change, placed every frame)
 
 **Part 5: the eye model in one chain of poses**
 
-The PI: "It should just be a pose and position of a camera, head, or eye, all related by matrices."
+The PI: "It should just be a pose and position of a camera, head, or eye, all related by matrices";
+and, of what had grown since, *"wouldn't it be better to just use intrinsic and extrinsic
+matrices?"*, *"do we have a consistent representation of poses?"*
 
+- **One representation** (`geometry.hpp`, 2026-11-20): every rigid transform is a `Pose`, a
+  rotation (a unit quaternion) and a translation, named by the frames it joins (`a_from_b`), composed
+  by product and inverted, nothing else turning or moving a point; each camera is a `Camera`, its
+  pose and its `Intrinsics` (a pinhole with square pixels: the focal length in px, the lens's center,
+  and whether the image is mirrored); one vector type, `Vec3`, with its arithmetic. The head's pose,
+  the slip of what's on the head, the rig's cameras (`rig_camera`, `rig_from_camera`) and the head
+  from a face's pose are all of them; the private vector and axes types went. Angles are only where
+  a person types them (the rig's yaw, pitch and roll) or reads them (Fick gaze, torsion, the slip's
+  left, up and roll). The rendered eyes keep their own vector math: the truth the tests measure against
+  doesn't compute with what it tests (it reads the rig's cameras, as the rig gives them). *Next:* the eye model's camera seen from the eye
+  (`EyeCamera`'s azimuth, elevation and roll) as a pose, then the eye projected through the lens.
 - **The frames** are the table's at the top of this section: world ← head from the head step each
   frame (at calibration, the head the two eyes' places say); world ← camera or head ← camera from
   the rig, moved by the slip; head ← globe where the calibration put it.
@@ -2393,6 +2406,7 @@ Decisions taken while a section was drafted are listed in that section too, with
 | 2026-11-19 | **The lights stay the rig's** ([8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft) decision 2, revised): typed once as now, copied into each camera's part of the cameras' model (the PI: "the lights are still defined in the rig the same way they are now, they will just be copied into the sources in the pipeline"). |
 | 2026-11-20 | **The eye model owns its shape; the glints measure the cornea; the pixel size follows the depth** ([8.5](#85-the-basic-sets), [8.8.1](#881-the-eye-model-placed-by-hand), [8.12](#812-the-eyes-places-parallax-and-the-head)): the PI: *"everything should come from the eye model. And it is the model itself that should have default values"*. `EyeShape` (the pupil's distance, the cornea's center and radius) is each eye's, its defaults the model's, Le Grand's, defined once; what isn't measured follows the eye's size; every reader (the eye model's fits and apply, eye.center, head.slip, torsion, the eyelids' sphere from the cornea's apex, DPI's P4 and center, the glints' and the drawing's helpers) takes it from the model. eye.center's k, fitted on the glints, measures the cornea's center (on the pupil-to-glint vector, the pupil's distance too), so `center_k` goes; by hand the cornea slider sets the cornea's center and the typed pupil's distance scales the shape. The pixel size where the globe is goes with the pupil's depth as the camera comes nearer or goes; `CameraRig::mm_per_px` takes a depth, the eye's pupil distance the caller's. A typical head's 63 mm is the head model's (`kTypicalEyeDistanceMm`). |
 | 2026-11-20 | **The model's camera follows the head as one rotation** ([8.12](#812-the-eyes-places-parallax-and-the-head) part 5): `camera_turned` turns the model's camera seen from the globe by the rotation the poses gave it, in place of adding the angles' differences, which went 4.7° wrong for a 25°, 15° and 20° head turn before a camera 30° below. Next (the PI: *"wouldn't it be better to just use intrinsic and extrinsic matrices?"*): one pose type and one camera intrinsics for every frame, angles only where a person types or reads them, then the eye model's camera as a pose and the eye projected through the camera's lens, each parameter with a prior from flat to fixed. |
+| 2026-11-20 | **One pose type, one camera, one vector** ([8.12](#812-the-eyes-places-parallax-and-the-head) part 5): `geometry.hpp`'s `Pose`, `Camera` (pose and `Intrinsics`) and `Vec3` arithmetic in place of `HeadPose`, `CameraSlip`, `RigCameraPose`, the axes triples and the private vector types; the mirror is the lens's. Same numbers. |
 
 ## 15. Open questions
 

@@ -935,7 +935,7 @@ class App {
     const auto position = sample->read<oi::out::HeadPosition>();
     const auto orientation = sample->read<oi::out::HeadOrientation>();
     if (position.good() && orientation.good()) {
-      oi::HeadPose as_found;
+      oi::Pose as_found;
       for (const auto& m : list.value("models", oi::Json::array())) {
         if (m.value("id", "") == oi::out::ModelHead::kId && m.contains("values")) as_found = oi::calibrated_head(m["values"]);
       }
@@ -947,7 +947,7 @@ class App {
         on_world[e] = camera >= 0 && !oi::camera_rig(*snap, camera).head_fixed;
       }
       places = oi::eyes_with_head_pose(places, as_found,
-                                       {.position = position->position, .orientation = orientation->quaternion}, on_world);
+                                       {.rotation = orientation->quaternion, .translation = position->position}, on_world);
     }
     const auto m = sample->read<oi::out::HeadSlip>();
     if (!m.good()) return places;
@@ -2523,10 +2523,9 @@ class App {
       }
       // Where it points (its axis, 25 mm) and its image's up (a tick, 8 mm): its yaw, pitch and roll.
       {
-        const oi::RigCameraPose pose = oi::rig_camera_pose(c.rig);
-        const P3 at{c.rig.x, c.rig.y, c.rig.z};
-        const P3 ahead{at.x + 25 * pose.forward.x, at.y + 25 * pose.forward.y, at.z + 25 * pose.forward.z};
-        const P3 up{at.x - 8 * pose.down.x, at.y - 8 * pose.down.y, at.z - 8 * pose.down.z};
+        const oi::Pose pose = oi::rig_from_camera(c.rig);
+        const oi::Vec3 tip = pose({.x = 0, .y = 0, .z = 25}), tick = pose({.x = 0, .y = -8, .z = 0});
+        const P3 ahead{tip.x, tip.y, tip.z}, up{tick.x, tick.y, tick.z};
         dl->AddLine(b, to_screen(ahead), color, 2.0f);
         dl->AddCircleFilled(to_screen(ahead), 2.5f, color);
         dl->AddLine(b, to_screen(up), color, 1.0f);

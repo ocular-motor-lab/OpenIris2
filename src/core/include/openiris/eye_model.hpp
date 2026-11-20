@@ -17,6 +17,7 @@
 #include <array>
 #include <vector>
 
+#include "openiris/geometry.hpp"
 #include "openiris/output_types.hpp"
 #include "openiris/rig.hpp"
 #include "openiris/settings.hpp"
@@ -171,29 +172,19 @@ struct IrisLock {
 /// Why the width can't change while `lock` holds it, as the interface says it.
 [[nodiscard]] std::string iris_lock_reason(const IrisLock& lock);
 
-/// A camera of the rig in the head's frame (PLUGINS-SPEC 8.12): where it is and how it's turned. It
-/// points at the pupil of an eye where eyes usually are, looking straight ahead (a camera that sees
-/// both eyes: midway between them), as the rendered eyes' cameras do; through a mirror, this is its
-/// image in it. Not `known` when the rig doesn't give its sensor's size.
-struct RigCameraPose {
-  bool known = false;
-  Vec3 position;                ///< mm, head frame (x forward, y left, z up), from the point between the eyes.
-  Vec3 forward, right, down;    ///< Unit axes: along its axis, and its image's right and down.
-  double f_px = 0, cx = 0, cy = 0;  ///< Focal length (px) and the lens's center (full-sensor px).
-};
-/// The pose of camera `rig` in the rig's frame (PLUGINS-SPEC 8.14): where it is and where its axis
-/// points, as its settings say.
-[[nodiscard]] RigCameraPose rig_camera_pose(const CameraRig& rig);
-/// Where a point (head frame, mm) shows in the camera's image (full-sensor px). False when the pose
-/// isn't known or the point is behind the camera.
-bool rig_project(const RigCameraPose& pose, const Vec3& point, double& x, double& y);
-/// Where an eye's center of rotation is in the head's frame, from where it shows in the camera's
-/// image (full-sensor px): on that line of sight, as far forward as `forward_x` (the head's distance,
-/// as the rig says). False when the pose isn't known or the line runs along that plane.
-bool eye_center_from_image(const RigCameraPose& pose, double x, double y, double forward_x, Vec3& center);
+/// Camera `rig` as its settings say (PLUGINS-SPEC 8.14): where it is and how it's turned in the
+/// rig's frame (x forward, y left, z up, from the point between the eyes; through a mirror, its
+/// image in it), and its lens, flipped left to right through a mirror; the lens not `known` when the
+/// rig doesn't give the sensor's size.
+[[nodiscard]] Camera rig_camera(const CameraRig& rig);
+/// Where an eye's center of rotation is, in the frame `camera` is in, from where it shows in the
+/// camera's image (full-sensor px): on that line of sight, as far forward as `forward_x` (the
+/// head's distance, as the rig says). False when the lens isn't known or the line runs along that
+/// plane.
+bool eye_center_from_image(const Camera& camera, double x, double y, double forward_x, Vec3& center);
 /// The camera seen from an eye whose center is at `center`: its direction (Fick, deg, + to the
 /// subject's right and up) and distance (mm).
-void camera_seen_from(const RigCameraPose& pose, const Vec3& center, double& azimuth, double& elevation, double& distance);
+void camera_seen_from(const Camera& camera, const Vec3& center, double& azimuth, double& elevation, double& distance);
 
 struct EyeView;
 /// How the pupil and the first glint move, for the eye's center (eye.center, PLUGINS-SPEC 8.12): an
@@ -237,10 +228,10 @@ struct EyeView {
   double mm_per_px = 0.0;
   double distance = 0.0;  ///< mm, from the eye's center of rotation.
   /// Where this eye is (head frame, from the point between the eyes): where eyes usually are, or
-  /// where a calibration found it; and its camera's pose: what turns where the eye is in the image
-  /// into where it is in the rig (PLUGINS-SPEC 8.12).
+  /// where a calibration found it; and its camera, the rig's: what turns where the eye is in the
+  /// image into where it is in the rig (PLUGINS-SPEC 8.12).
   Vec3 place;
-  RigCameraPose pose;
+  Camera rig_camera;
 };
 /// A camera of the rig as an eye at `place` (the rig's frame) sees it: its direction, distance and
 /// pixel size, from its pose.
@@ -256,20 +247,11 @@ bool eye_view_of(const SampleBlock& sample, const Rig& rig, int eye, EyeView& ou
 [[nodiscard]] EyeView eye_view_in(const Rig& rig, int eye, int camera, const Model* head_model = nullptr);
 
 class ModelStore;
-/// The head's pose (PLUGINS-SPEC 8.12 part 4, head → world): where the point between the eyes is and
-/// how the head is turned, in the rig's frame, as the setup's head step gives them (head.fixed,
-/// head.sensor: oi/head/position, oi/head/orientation).
-struct HeadPose {
-  Vec3 position{.x = 0.0, .y = 0.0, .z = 0.0};             ///< mm
-  Quaternion orientation{.w = 1.0, .x = 0.0, .y = 0.0, .z = 0.0};  ///< head → world
-};
-/// What's on the head slipping on it (PLUGINS-SPEC 8.12 part 4, decision 15): the cameras and lights
-/// fixed to the head, moved as one against it, in the head's frame: turned about the point between
-/// the eyes, then moved. None by default; nothing measures it yet.
-struct CameraSlip {
-  Vec3 translation{.x = 0.0, .y = 0.0, .z = 0.0};          ///< mm
-  Quaternion rotation{.w = 1.0, .x = 0.0, .y = 0.0, .z = 0.0};
-};
+// The head's pose (PLUGINS-SPEC 8.12 part 4) is rig_from_head: where the point between the eyes is
+// and how the head is turned, in the rig's frame, as the setup's head step gives them (head.fixed,
+// head.sensor: oi/head/position, oi/head/orientation). The slip of what's on the head (decision
+// 15), the cameras and lights fixed to it moved as one against it, is a pose in the head's frame,
+// from where they were to where they are: turned about the point between the eyes, then moved.
 /// Where an eye's globe (its center of rotation) is and shows in one view (PLUGINS-SPEC 8.12 part
 /// 4): the one way the pipeline finds the eye's center.
 struct GlobeInView {
@@ -290,25 +272,26 @@ struct GlobeInView {
   /// How the camera has turned in the head's frame since the calibration found the head (the head
   /// turning before cameras on the world, goggles slipping): what takes the camera's frame (the
   /// head's as it stood against the camera then) to the head's now. None when nothing has moved.
-  Quaternion camera_turn{.w = 1.0, .x = 0.0, .y = 0.0, .z = 0.0};
+  Quaternion camera_turn = kNoTurn;
 };
-/// The head at `at` moved by a slip (oi/head/slip, PLUGINS-SPEC 8.12 part 4): the point between the
-/// eyes `left_mm` left and `up_mm` up, and turned `roll_deg` about the head's forward axis (right ear
-/// down +), in the rig's frame. For cameras on the world: the head moved against them.
-[[nodiscard]] HeadPose head_slipped(const HeadPose& at, double left_mm, double up_mm, double roll_deg);
+/// The head at `at` (rig_from_head) moved by a slip (oi/head/slip, PLUGINS-SPEC 8.12 part 4): the
+/// point between the eyes `left_mm` left and `up_mm` up, and turned `roll_deg` about the head's
+/// forward axis (right ear down +), in the rig's frame. For cameras on the world: the head moved
+/// against them.
+[[nodiscard]] Pose head_slipped(const Pose& at, double left_mm, double up_mm, double roll_deg);
 /// The same slip as what's on the head moving against the head the calibration found (`found`), the
-/// other way: for cameras on the head.
-[[nodiscard]] CameraSlip cameras_slipped(const HeadPose& found, double left_mm, double up_mm, double roll_deg);
+/// other way, in the head's frame: for cameras on the head.
+[[nodiscard]] Pose cameras_slipped(const Pose& found, double left_mm, double up_mm, double roll_deg);
 
 /// The head the eye model's calibration found (its `head`: sideways, up, roll, in its values), in the
 /// rig's frame; where the rig expects the head when it has none (one eye placed).
-[[nodiscard]] HeadPose calibrated_head(const nlohmann::json& eye_model_values);
+[[nodiscard]] Pose calibrated_head(const nlohmann::json& eye_model_values);
 /// The eyes' places (eye_places: the rig's frame, the head as the calibration found it, `found`) with
 /// the head now at `head`, the head step's pose this frame (PLUGINS-SPEC 8.12 part 4): moved with
 /// it, each eye whose camera is on the world (`on_world`); as found, each whose camera is on the head,
 /// which carries it as a headset carries its display. The slip comes after (eyes_in_world).
 [[nodiscard]] std::array<Vec3, kEyeCount> eyes_with_head_pose(const std::array<Vec3, kEyeCount>& places,
-                                                              const HeadPose& found, const HeadPose& head,
+                                                              const Pose& found, const Pose& head,
                                                               const std::array<bool, kEyeCount>& on_world);
 
 /// What globe_in_view works out once per view, settings and eye model (globe_setup), so where the
@@ -320,8 +303,8 @@ struct GlobeSetup {
   bool model_camera = false;  ///< The camera the eye model was made with (the eye's first view's).
   GlobeInView flat;          ///< Calibrated without the camera's pose: where it shows, not where it is.
   Vec3 in_head;              ///< The globe in the head's frame.
-  HeadPose found;            ///< The head the calibration found, in the rig's frame (the default: the rig's).
-  RigCameraPose pose;        ///< The rig's camera.
+  Pose found;                ///< The head the calibration found, rig_from_head (the default: the rig's).
+  Camera camera;             ///< The rig's camera, in the rig's frame.
   CameraRig rig;
   EyeShape shape;            ///< The eye model's, or the default's.
   double model_mm_per_px = kNaN;  ///< The calibration's, in its own camera; NaN elsewhere.
@@ -336,7 +319,7 @@ bool globe_setup(const SampleBlock& sample, const Rig& rig, const Model* model, 
 /// Where the globe of `setup` shows now, with the head's pose (cameras on the world; none: where the
 /// calibration found the head) and the slip (cameras on the head). Reuses `out`'s room for the
 /// lights (nothing allocated once warmed up).
-bool globe_now(const GlobeSetup& setup, const HeadPose* head, const CameraSlip& slip, GlobeInView& out);
+bool globe_now(const GlobeSetup& setup, const Pose* head, const Pose& slip, GlobeInView& out);
 
 /// Where eye `eye`'s globe is and shows in its first view of `sample`. From the eye model in effect
 /// when a calibration found this eye (its place in the rig, `place_mm`, taken back into the head's
@@ -347,7 +330,7 @@ bool globe_now(const GlobeSetup& setup, const HeadPose* head, const CameraSlip& 
 /// `slip`. Lights on the head move with the head (and slip when its cameras are on it too); lights
 /// on the world don't. False when nothing places it (no view, or no calibration and no camera pose).
 bool globe_in_view(const SampleBlock& sample, const Rig& rig, const Model* model, const Model* head_model, int eye,
-                   const HeadPose* head, const CameraSlip& slip, GlobeInView& out);
+                   const Pose* head, const Pose& slip, GlobeInView& out);
 /// The same from the first of `samples` that shows the eye; false if none does.
 bool eye_view_of(const std::vector<TaggedSample>& samples, const Rig& rig, int eye, EyeView& out);
 
