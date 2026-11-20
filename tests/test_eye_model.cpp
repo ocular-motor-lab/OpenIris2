@@ -189,6 +189,56 @@ TEST_CASE("the eye model's geometry: a line of sight to the image and back") {
   CHECK_THAT(turned.z, WithinAbs(d.z, 1e-12));
 }
 
+TEST_CASE("the model's camera follows the camera seen from the globe as one rotation, whatever the angles") {
+  // The camera's axes and back, through a mirror and seen directly.
+  std::mt19937 rng(11);
+  std::uniform_real_distribution<double> u(-1, 1);
+  for (int i = 0; i < 200; ++i) {
+    const EyeCamera c{.azimuth = 80 * u(rng), .elevation = 70 * u(rng), .roll = 170 * u(rng), .direct_view = i % 2 == 0};
+    const EyeCamera back = eye_camera_of_axes(eye_camera_axes(c), c.direct_view);
+    CHECK_THAT(back.azimuth, WithinAbs(c.azimuth, 1e-9));
+    CHECK_THAT(back.elevation, WithinAbs(c.elevation, 1e-9));
+    CHECK_THAT(back.roll, WithinAbs(c.roll, 1e-9));
+  }
+  // The camera seen from the globe at the calibration, 30° below and to the side; the model's camera
+  // off it by a turn of its own (a placement's zero). Then the head turns 25° to the side, 15° up and
+  // 20° about its forward axis before a camera on the world: the model's camera turns as one with it.
+  for (const bool direct : {false, true}) {
+    INFO((direct ? "seen directly" : "through a mirror"));
+    const EyeCamera from{.azimuth = 25, .elevation = -30, .roll = 4, .direct_view = direct};
+    const EyeCamera model{.azimuth = 33, .elevation = -22, .roll = -6, .direct_view = direct};
+    const Quaternion turn = fick_quaternion(25, 15, 20);
+    auto turned = [&](const EyeCameraAxes& a) {
+      return EyeCameraAxes{rotate(turn, a.right), rotate(turn, a.down), rotate(turn, a.toward)};
+    };
+    const EyeCamera to = eye_camera_of_axes(turned(eye_camera_axes(from)), direct);
+    const EyeCameraAxes want = turned(eye_camera_axes(model)), got = eye_camera_axes(camera_turned(model, from, to));
+    for (const auto& [w, g] : {std::pair{want.right, got.right}, std::pair{want.down, got.down}, std::pair{want.toward, got.toward}}) {
+      CHECK_THAT(g.x, WithinAbs(w.x, 1e-9));
+      CHECK_THAT(g.y, WithinAbs(w.y, 1e-9));
+      CHECK_THAT(g.z, WithinAbs(w.z, 1e-9));
+    }
+    // Adding the angles' differences, as the model followed the head until 2026-11-20, is off.
+    const EyeCamera summed{.azimuth = model.azimuth + to.azimuth - from.azimuth,
+                           .elevation = model.elevation + to.elevation - from.elevation,
+                           .roll = model.roll + to.roll - from.roll, .direct_view = direct};
+    const Vec3 s = eye_camera_axes(summed).toward;
+    const double off = std::acos(std::clamp(s.x * want.toward.x + s.y * want.toward.y + s.z * want.toward.z, -1.0, 1.0)) * 180 /
+                       3.14159265358979323846;
+    WARN("the angles summed put the camera " << off << "° off");
+    CHECK(off > 0.5);
+    // Nothing turned: the model's camera; the model the poses' camera: where the poses put it now.
+    const EyeCamera same = camera_turned(model, from, from);
+    CHECK_THAT(same.azimuth, WithinAbs(model.azimuth, 1e-9));
+    CHECK_THAT(same.elevation, WithinAbs(model.elevation, 1e-9));
+    CHECK_THAT(same.roll, WithinAbs(model.roll, 1e-9));
+    const EyeCamera poses = camera_turned(from, from, to);
+    CHECK_THAT(poses.azimuth, WithinAbs(to.azimuth, 1e-9));
+    CHECK_THAT(poses.elevation, WithinAbs(to.elevation, 1e-9));
+    CHECK_THAT(poses.roll, WithinAbs(to.roll, 1e-9));
+  }
+}
+
 TEST_CASE("the eye's orientation: Listing's law, kappa a turn fixed in the eye, and back exactly") {
   // PLUGINS-SPEC 8.5: the eye turned as Listing's law says for its line of sight, then its own
   // torsion about the line of sight, kappa fixed in it from the line of sight to the pupil's axis.

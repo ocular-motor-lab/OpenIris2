@@ -1485,7 +1485,7 @@ RigPreviewImage rendered_rig_preview(const RigPreviewRequest& q) {
     p.rig_eye = q.left ? Eye::Left : Eye::Right;
   }
   auto& cam = p.cameras[0];
-  constexpr double kDeg = 180.0 / 3.14159265358979323846;
+  constexpr double kDegPerRad = 180.0 / kPi;
   const double side = both ? 0.0 : (q.left ? 0.5 : -0.5) * p.ipd;
   // The camera where its pose puts it, aimed where its pose points (PLUGINS-SPEC 8.14): the eye in
   // its image wherever that puts it.
@@ -1509,13 +1509,13 @@ RigPreviewImage rendered_rig_preview(const RigPreviewRequest& q) {
     const double x = l.x, y = l.y - side, z = l.z;
     const double d = std::sqrt(x * x + y * y + z * z);
     if (!(d > 1)) continue;
-    cam.led[static_cast<std::size_t>(cam.leds++)] = {std::atan2(-y, x) * kDeg, std::asin(std::clamp(z / d, -1.0, 1.0)) * kDeg, d};
+    cam.led[static_cast<std::size_t>(cam.leds++)] = {std::atan2(-y, x) * kDegPerRad, std::asin(std::clamp(z / d, -1.0, 1.0)) * kDegPerRad, d};
   }
   // Each eye looks at the display's center, straight ahead from the point between the eyes.
   std::array<RenderedEyeState, kEyeCount> states{};
   for (Eye e : kEyes) {
     const double y = (e == Eye::Left ? 0.5 : -0.5) * p.ipd;
-    const double h = std::atan2(y, std::max(1.0, q.display_distance)) * kDeg;  // to the subject's right: toward the middle for the left eye
+    const double h = std::atan2(y, std::max(1.0, q.display_distance)) * kDegPerRad;  // to the subject's right: toward the middle for the left eye
     states[static_cast<std::size_t>(index(e))] = rendered_eye_looking(e, 0.0, h, 0.0, p);
   }
   FramePool pool(1, p.width, p.height);

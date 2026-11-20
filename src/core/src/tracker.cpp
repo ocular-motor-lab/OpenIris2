@@ -2515,7 +2515,7 @@ void Tracker::save_rig_edits(const std::vector<int>& cameras, bool shared) {
   if (shared) {
     const RigShared values = rig_shared(*snap);
     save_rig_shared(source_->rig_key(), &values);
-    std::lock_guard lock(rig_mutex_);
+    std::lock_guard rl(rig_mutex_);
     rig_shared_kept_ = true;
   }
   const int n = static_cast<int>(source_->cameras().size());

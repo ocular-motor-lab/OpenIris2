@@ -92,6 +92,28 @@ CameraAxes camera_axes(const EyeCamera& c) {
           toward};
 }
 
+/// The camera seen from the eye along `toward` (unit, from the eye to the camera), its image's
+/// right along `right` (any part along `toward` doesn't count), through a mirror unless `direct`:
+/// what camera_axes gives back.
+EyeCamera camera_seen_along(const V3& toward, const V3& right, bool direct) {
+  EyeCamera c;
+  c.direct_view = direct;
+  c.elevation = std::asin(std::clamp(toward.z, -1.0, 1.0)) / kRad;
+  c.azimuth = std::atan2(-toward.y, toward.x) / kRad;  // to the subject's right is -y
+  // Its image's right against a level camera's there, both square to `toward`.
+  const CameraAxes level = camera_axes(EyeCamera{c.azimuth, c.elevation, 0.0, direct});
+  c.roll = std::atan2(-dot(right, level.down), dot(right, level.right)) / kRad;
+  return c;
+}
+
+/// `v` turned as the axes `from` turned into `to` (each the camera's toward, right and down, one
+/// handedness): to · fromᵀ · v, a proper rotation.
+V3 turned_as(const CameraAxes& from, const CameraAxes& to, const V3& v) {
+  const double a = dot(from.toward, v), b = dot(from.right, v), c = dot(from.down, v);
+  return {a * to.toward.x + b * to.right.x + c * to.down.x, a * to.toward.y + b * to.right.y + c * to.down.y,
+          a * to.toward.z + b * to.right.z + c * to.down.z};
+}
+
 Vec3 into_head(const HeadPose& h, const Vec3& p);
 RigCameraPose pose_in_head(const RigCameraPose& p, const HeadPose& h);
 
@@ -105,15 +127,7 @@ bool camera_from_globe(const RigCameraPose& camera, const Vec3& globe, bool dire
   const double d = std::sqrt(dot(rel, rel));
   if (!(d > 0)) return false;
   distance = d;
-  out.direct_view = direct;
-  out.elevation = std::asin(std::clamp(rel.z / d, -1.0, 1.0)) / kRad;
-  out.azimuth = std::atan2(-rel.y, rel.x) / kRad;  // to the subject's right is -y
-  const CameraAxes level = camera_axes(EyeCamera{out.azimuth, out.elevation, 0.0, direct});
-  const V3 toward{rel.x / d, rel.y / d, rel.z / d};
-  const V3 right{camera.right.x, camera.right.y, camera.right.z};
-  const double along = dot(right, toward);
-  const V3 square{right.x - along * toward.x, right.y - along * toward.y, right.z - along * toward.z};
-  out.roll = std::atan2(-dot(square, level.down), dot(square, level.right)) / kRad;
+  out = camera_seen_along({rel.x / d, rel.y / d, rel.z / d}, {camera.right.x, camera.right.y, camera.right.z}, direct);
   return true;
 }
 
@@ -1141,9 +1155,9 @@ class EyeModelCalibration : public CalibrationPlugin {
                     bool& from_iris) const {
     std::vector<double> diameters;
     for (const auto& t : samples) {
-      const int view = t.sample->layout().view_of(static_cast<Eye>(e));
-      if (view < 0) continue;
-      const auto iris = t.sample->get(iris_, view);
+      const int v = t.sample->layout().view_of(static_cast<Eye>(e));
+      if (v < 0) continue;
+      const auto iris = t.sample->get(iris_, v);
       if (iris.good() && iris->diameter > 0) diameters.push_back(iris->diameter);
     }
     from_iris = !diameters.empty();
@@ -1390,8 +1404,8 @@ class EyeModelCalibration : public CalibrationPlugin {
       const Parameters prior = start(e, view, lights);
       Parameters p = prior;
       // What measures the cornea: eye.center's k, when the glints show (settle_shape).
-      double k = kNaN;
-      if (double fitted = 0; center_k(samples, e, fitted)) k = fitted;
+      double glint_k = kNaN;
+      if (double fitted = 0; center_k(samples, e, fitted)) glint_k = fitted;
       bool cornea = false;
       // Where the eye is (PLUGINS-SPEC 8.12): first where the last calibration found it, else where the
       // rig says, as the core aimed this eye's targets from; then, when the rig says where the camera
@@ -1421,7 +1435,7 @@ class EyeModelCalibration : public CalibrationPlugin {
         }
         const double gain0 = geometry(p, mm_per_px, glints, direct).gain;
         fit_parameters(p, prior, obs, mm_per_px, glints, direct, gain0);
-        cornea = settle_shape(p, glints, k, eye_view(rig->camera(view.camera), here), lights);
+        cornea = settle_shape(p, glints, glint_k, eye_view(rig->camera(view.camera), here), lights);
         Vec3 at;
         if (!eye_place(glints ? pupils : obs, p, mm_per_px, direct, view, at)) break;
         const double moved = std::hypot(at.x - here.x, at.y - here.y, at.z - here.z);
@@ -2354,9 +2368,9 @@ bool GlobeOf::geometry(const EyeGeometry& model, double model_mm_per_px, bool gl
     if (!std::isfinite(now.x) || !std::isfinite(then.x)) return false;
     out.center_x += now.x - then.x;
     out.center_y += now.y - then.y;
-    out.camera.azimuth += std::remainder(globe_.camera.azimuth - found_.camera.azimuth, 360.0);
-    out.camera.elevation += globe_.camera.elevation - found_.camera.elevation;
-    out.camera.roll += std::remainder(globe_.camera.roll - found_.camera.roll, 360.0);
+    // The model's camera turned as the poses turned the camera seen from the globe (the camera as
+    // calibrated may differ from the poses', a placement's zero).
+    out.camera = camera_turned(model.camera, found_.camera, globe_.camera);
   } else {
     if (glints) return false;  // the vector's: its own camera's
     out.center_x = globe_.image.x;
@@ -2389,6 +2403,15 @@ bool average_eye_map(const EyeCamera& camera, double radius_mm, double mm_per_px
 EyeCameraAxes eye_camera_axes(const EyeCamera& c) {
   const CameraAxes a = camera_axes(c);
   return {{a.right.x, a.right.y, a.right.z}, {a.down.x, a.down.y, a.down.z}, {a.toward.x, a.toward.y, a.toward.z}};
+}
+
+EyeCamera eye_camera_of_axes(const EyeCameraAxes& a, bool direct) {
+  return camera_seen_along({a.toward.x, a.toward.y, a.toward.z}, {a.right.x, a.right.y, a.right.z}, direct);
+}
+
+EyeCamera camera_turned(const EyeCamera& model, const EyeCamera& from, const EyeCamera& to) {
+  const CameraAxes f = camera_axes(from), t = camera_axes(to), m = camera_axes(model);
+  return camera_seen_along(turned_as(f, t, m.toward), turned_as(f, t, m.right), model.direct_view);
 }
 
 CameraRig camera_seen_as(CameraRig rig, const Vec3& eye, double distance, const EyeCamera& seen) {

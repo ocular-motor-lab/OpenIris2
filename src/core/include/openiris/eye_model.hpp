@@ -120,6 +120,13 @@ struct EyeCameraAxes {
   Vec3 right, down, toward;
 };
 [[nodiscard]] EyeCameraAxes eye_camera_axes(const EyeCamera& c);
+/// The camera whose axes are `axes` (`toward` unit; any part of `right` along it doesn't count),
+/// through a mirror unless `direct`: eye_camera_axes the other way.
+[[nodiscard]] EyeCamera eye_camera_of_axes(const EyeCameraAxes& axes, bool direct);
+/// The camera `model` turned as the camera seen from the eye turned from `from` to `to` (one
+/// mirror): its axes turned by the one rotation that takes `from`'s to `to`'s, whatever the angles
+/// (PLUGINS-SPEC 8.12 part 5). `to` when `model` is `from`; `model` when `from` is `to`.
+[[nodiscard]] EyeCamera camera_turned(const EyeCamera& model, const EyeCamera& from, const EyeCamera& to);
 /// `rig` placed so that an eye at `eye` (the rig's frame) sees it as `seen`: `distance` mm away in that
 /// direction, looking at the eye's center, its image turned as `seen` says (a mirror's included).
 /// What camera_from_globe gives back from its pose.
