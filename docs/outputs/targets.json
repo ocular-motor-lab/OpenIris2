@@ -1,9 +1,0 @@
-{
-  "id": "targets",
-  "name": "Target positions",
-  "kind": "stimulus",
-  "status": "proposed",
-  "user": "Where each calibration target was, and when.",
-  "developer": "Shown by the core while a procedure runs (Calibrate tab): degrees from straight ahead (h positive to the subject's right, v up), tagged on the samples collected.",
-  "fields": []
-}

@@ -957,7 +957,7 @@ GazeRegressionSetup pupil_setup() {
   s.model = &out::ModelGazePupil::def();
   s.inputs = {{"pupil", &out::PupilCenter::def(), false, true}, {"glint", &out::Glints::def(), true, true}};
   s.invariance_mm = 3;  // a camera or goggle slip of up to 3 mm isn't gaze (with a glint)
-  s.average_radius_mm = EyePopulation::pupil_distance_mm;  // the entrance pupil turns on this sphere
+  s.average_radius_mm = EyeShape{}.pupil_distance_mm;  // the default eye's: its entrance pupil turns on this sphere
   return s;
 }
 

@@ -115,6 +115,15 @@ std::vector<std::string> camera_views();
 void register_camera_view(const std::string& name);
 /// What a source's camera sees by default: as the source maps the eyes, else its frame role.
 std::string camera_view_of(const FrameSource& source, int camera);
+/// An image the source's cameras give (PLUGINS-SPEC 3.2), and which cameras give it, for people.
+struct CameraImage {
+  std::string id;    ///< "image", "frame/face", "color"
+  std::string note;  ///< "Camera 0: left eye; Camera 1: right eye"
+};
+/// The images a source's cameras give, as each camera sees now (`settings`' cameras.<N>.sees, else
+/// as the source maps it): `image` from a camera on an eye, `frame/<what it sees>` from one that
+/// sees more (a face, a scene), `color` beside them from one that gives it. Each ID once.
+std::vector<CameraImage> camera_images(const FrameSource& source, const SettingsSnapshot& settings);
 
 /// The newest published sample and the frames it was measured on, one per camera (empty where a
 /// camera had none), so an overlay drawn from the sample sits on its own frame (ENGINE-SPEC 5.8).
@@ -532,6 +541,12 @@ class Tracker {
   /// On the analysis thread, for each sample while a procedure runs: moves through its targets
   /// and collects; at the end, fits.
   void advance_procedure(const SampleBlock& s);
+  /// The images a procedure's plugin reads (PLUGINS-SPEC 3.2): from now on, each frame's are
+  /// handed to the procedure (begin), until it has collected (end).
+  void begin_run_images(const std::string& plugin);
+  void end_run_images();
+  /// On the live thread, after the eyes: this frame's images that the procedure reads, by reference.
+  void hand_images_to_procedure(const SampleBlock& s);
   /// What a procedure collected, taken for its fit (procedure_mutex_ held): the run stays active,
   /// fitting, until the result is stored.
   struct CollectedRun {
@@ -659,6 +674,17 @@ class Tracker {
   ProcedureRun run_;
   Json last_result_;  // the last procedure's outcome
   std::atomic<bool> procedure_active_{false};
+  // The images the running procedure's plugin reads (PLUGINS-SPEC 3.2), handed over by the live
+  // thread with each frame, held (not copied) until the analysis thread sees whether the procedure
+  // collected that frame: then kept with it, or let go.
+  struct FrameImage {
+    std::uint64_t frame = 0;
+    TaggedImage image;
+  };
+  std::mutex run_images_mutex_;
+  std::vector<const OutputDef*> run_image_defs_;  // under run_images_mutex_
+  std::vector<FrameImage> run_images_;            // under run_images_mutex_
+  std::atomic<bool> run_reads_images_{false};
   std::string current_profile_;
   std::vector<std::string> monitor_panels_{"horizontal", "vertical"};
   Json monitor_axes_ = Json::object();  // {panel: {span, center}}: those not listed fit their data

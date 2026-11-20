@@ -1,0 +1,9 @@
+{
+  "id": "oi/torsion/iris_pattern",
+  "name": "Iris pattern",
+  "kind": "image",
+  "status": "draft",
+  "user": "The iris unwrapped around the pupil, from the pupil's edge to the limbus: what the torsion step compares with its reference, and what a reference is made of. Lids, lashes and reflections are left out.",
+  "developer": "PLUGINS-SPEC 8.5.1, 3.2. One per view, for one frame (a StepImage): width = samples around each ring (360 / torsion.iris's step), height = rings, row by row from the innermost; each ring's fine structure in units of its spread, clipped at ±1.5, NaN where nothing usable was seen. flags: 1 when sampled on the iris plane in the eye's own frame through the eye model, 0 on circles in the image. Read by torsion.reference's procedure, which keeps one frame's as the reference.",
+  "fields": []
+}

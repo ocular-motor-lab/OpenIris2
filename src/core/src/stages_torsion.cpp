@@ -10,12 +10,16 @@
 // the iris fitted out. The method grew from OpenIris's (Otero-Millan et al., 2015), written fresh
 // from its description in the spec.
 //
+// It gives the pattern it sampled as an image (oi/torsion/iris_pattern, PLUGINS-SPEC 3.2): the
+// numbers it compares, written once into the room the view keeps for it.
+//
 // "torsion.reference" (a calibration plugin) is the procedure that sets the reference: one target
-// at the center; its model records which frames each eye was collected over, and the torsion step,
-// which keeps its last few seconds of patterns, averages those into the reference.
+// at the center; of the frames it collects, it takes for each eye the one with the most iris seen
+// and the pupil roundest (the eye looking nearest the camera), its pattern the reference.
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <ctime>
 #include <limits>
 #include <vector>
@@ -24,6 +28,7 @@
 #include "openiris/clock.hpp"
 #include "openiris/eye_model.hpp"
 #include "openiris/globe.hpp"
+#include "openiris/head_angles.hpp"
 #include "openiris/pipeline.hpp"
 
 namespace oi {
@@ -31,8 +36,6 @@ namespace oi {
 namespace {
 
 constexpr double kPi = 3.14159265358979323846;
-constexpr int kKept = 160;          // patterns kept for a reference: 3.2 s at one per 20 ms
-constexpr double kKeepEvery = 0.02;  // s between kept patterns
 constexpr double kInner = 1.25;      // the rings start this many pupil radii out
 constexpr double kOuter = 0.85;      // and end at this fraction of the iris's radius
 constexpr int kMaxCircles = 8;       // circles averaged across a ring's band, about one a pixel
@@ -48,19 +51,9 @@ constexpr float kNoValue = std::numeric_limits<float>::quiet_NaN();
 
 const char* eye_key(Eye e) { return e == Eye::Left ? "left" : "right"; }
 
-/// Right-hand turns about the head frame's z (up) and y (left) axes, by `a` radians.
-Vec3 rotate_z(Vec3 e, double a) {
-  const double c = std::cos(a), s = std::sin(a);
-  return {c * e.x - s * e.y, s * e.x + c * e.y, e.z};
-}
-Vec3 rotate_y(Vec3 e, double a) {
-  const double c = std::cos(a), s = std::sin(a);
-  return {c * e.x + s * e.z, e.y, -s * e.x + c * e.z};
-}
 
 /// Where the pattern is sampled: the eye's own frame (through the eye model), or the image.
 enum class Sampling : std::uint8_t { EyeModel, Image };
-const char* sampling_name(Sampling f) { return f == Sampling::EyeModel ? "eye" : "image"; }
 
 /// Bilinear gray level at full-sensor (x, y); NaN outside what the frame holds.
 float sample_at(const EyeImage& image, double x, double y) {
@@ -95,14 +88,18 @@ class TorsionIrisStage : public Stage {
   void declare(Declarations& d) override {
     d.describe("Torsion (iris pattern)", "Eye rotation about the line of sight, from the iris",
                "How much each eye rotates about its line of sight, from the pattern of the iris. Needs a reference: "
-               "the procedure Set torsion reference (Calibrate tab), looking at the center target. With the eye "
-               "model, it's the torsion of the eye's orientation (Fick); without it, the rotation of the iris in the "
-               "image, good near the camera's axis.",
+               "the procedure Set torsion reference (Calibrate tab), looking at the center target. Torsion as the "
+               "camera sees it: with the eye model, the iris's distortion undone (good far from the camera's axis), "
+               "and the 3D eye model's calibration gives the eye's torsion in the head; without it, the rotation of the "
+               "iris in the image, good near the camera's axis.",
                "PLUGINS-SPEC 8.5.1. The iris sampled on rings around the pupil (from 1.25 pupil radii to 85 % of the "
                "iris's radius, each ring the mean of circles across its band) every step degrees: on the iris plane "
-               "in the eye's own frame, turned by the pupil axis's Fick angles and projected through oi/model/eye "
+               "in the eye's own frame, the eye turned as Listing's law says for its pupil's axis (kappa a turn fixed in it), "
+               "projected through oi/model/eye "
                "(fitted on the pupil; the iris as wide as the model was made with, its iris_mm, PLUGINS-SPEC 8.13; "
-               "placed where the globe is now, moved with the head and the slip since the calibration, GlobeOf), "
+               "placed where the globe is now, moved with the head and the slip since the calibration, GlobeOf, the "
+               "the frame the camera's, the head's as it stood against the camera at the calibration: the eye's torsion "
+               "about its line of sight from Listing's law there, which gaze.eye_model turns into the head's), "
                "or on circles in the image (the iris's radius from oi/iris/ellipse, else 2.4 pupil radii). Glints, lashes and each ring's outliers (lids) "
                "masked; each ring minus its moving average over 30 degrees, in units of its spread, clipped at 1.5. "
                "The shift within max_torsion that best matches the reference by normalized cross-correlation over "
@@ -119,10 +116,13 @@ class TorsionIrisStage : public Stage {
     step_ = Param<double>{s.declare_double(p + "step", 1.0, 0.25, 5, "deg",
                                            "Angle between samples around each ring. Changing it needs a new reference.",
                                            false)};
-    max_ = Param<double>{s.declare_double(p + "max_torsion", 15, 1, 45, "deg", "The largest torsion looked for.")};
+    max_ = Param<double>{s.declare_double(
+        p + "max_torsion", 25, 1, 45, "deg",
+        "The largest torsion looked for, either way: the camera's, so the eye's plus how far the head has rolled before "
+        "a camera on the world, or goggles have slipped. Wider costs more, and lets a poor frame match farther off.")};
     min_quality_ = Param<double>{s.declare_double(p + "min_quality", 0.3, 0, 1, "",
                                                   "The least correlation with the reference that counts as measured.")};
-    d.uses("image", "The eye's image: the iris pattern.");
+    (void)d.require<out::Image>("The eye's image: the iris pattern.");
     pupil_ = d.require<out::PupilCenter>("The center the iris is unwrapped around.");
     size_ = d.can_use<out::PupilSize>("Where the iris starts.");
     iris_ = d.can_use<out::IrisEllipse>("Where the iris ends, without the eye model.");
@@ -130,9 +130,10 @@ class TorsionIrisStage : public Stage {
     // The eye model where the globe is now (PLUGINS-SPEC 8.12 part 4).
     head_.declare(d, "To undo the iris image's distortion by the eye's rotation and the camera.");
     reference_model_ = d.can_use<out::ModelTorsionReference>(
-        "The iris pattern at zero torsion (torsion.reference's, completed here from the frames its procedure collected); "
-        "without one, torsion isn't measured.");
+        "The iris pattern at zero torsion (torsion.reference's: one frame's pattern); without one, torsion isn't "
+        "measured.");
     torsion_ = d.provide<out::TorsionAngle>("Torsion relative to the reference, clockwise as displayed.");
+    pattern_out_ = d.provide<out::TorsionIrisPattern>("This frame's iris pattern, as compared: what a reference is made of.");
     // What it draws on the eye all the time (PLUGINS-SPEC 10): a spoke across the iris turned by
     // the torsion, without the number (the Monitor has it). The ring of iris it reads (inner,
     // outer) and its wedges with their weights stay in its output, not drawn (the PI, 2026-11-17:
@@ -140,12 +141,6 @@ class TorsionIrisStage : public Stage {
     // PI, 2026-11-17: no "Torsion not measured" there; the Monitor shows the gap).
     d.overlay({.kind = OverlayMark::Kind::Line, .output = "oi/torsion/angle", .field = "spoke",
                .color = 0xE53935FFu});  // the logo's red, as the pupil's center (the PI)
-  }
-
-  void reset() override {
-    kept_count_ = 0;
-    kept_next_ = 0;
-    last_kept_ = -1e300;
   }
 
   void process(ViewContext& v) override {
@@ -179,12 +174,17 @@ class TorsionIrisStage : public Stage {
       return std::isfinite(pupil_r) ? 2.4 * pupil_r : kNaN;
     }();
     read_glints(v);
+    // The pattern is sampled straight into the image it gives (PLUGINS-SPEC 3.2): angles across,
+    // rings down.
+    StepImage& image = v.write(pattern_out_);
+    image.resize(angles_n_, rings_n_);
+    image.flags = want == Sampling::EyeModel ? 1 : 0;
+    pattern_ = image.pixels.data();
     if (!sample_pattern(v, want, px, py, pupil_r, iris_px)) {
       v.write(torsion_, Status::Failed);
       return;
     }
-    keep(v.info.hw_timestamp, want);
-    complete_reference(v, eye);
+    image.status = Status::Good;
 
     if (!has_reference_) {
       v.write(torsion_, Status::NotMeasured);
@@ -195,15 +195,24 @@ class TorsionIrisStage : public Stage {
     const int valid = correlate(max_shift, step, shift, peak);
     // Not measured: too little iris in common with the reference, too weak a match, or the best
     // match at the end of the range searched (the torsion is beyond it, or nothing matches).
-    if (valid < 0.3 * static_cast<double>(pattern_.size()) || !(peak >= v.settings.get(min_quality_)) ||
+    if (valid < 0.3 * static_cast<double>(rings_n_) * angles_n_ || !(peak >= v.settings.get(min_quality_)) ||
         !(std::abs(shift) < max_shift)) {
       v.write(torsion_, Status::Failed, std::clamp(peak, 0.0, 1.0));
       return;
     }
-    // The shift is the torsion in the pattern's frame: clockwise for the subject in the eye's frame,
-    // clockwise as displayed in the image's. The output is in the image's sense (SPEC 10.6).
+    // The shift is the torsion in the pattern's frame: clockwise as displayed in the image's; in the
+    // eye's, clockwise for the subject about the pupil's axis from Listing's law's orientation, which
+    // makes the eye's torsion about its line of sight from Listing's law's there (the camera's frame,
+    // PLUGINS-SPEC 8.5.1). The output is in the image's sense (SPEC 10.6).
     double angle = shift * (360.0 / angles_n_);
-    if (want == Sampling::EyeModel && geometry_.camera.direct_view) angle = -angle;
+    if (want == Sampling::EyeModel) {
+      const double half = angle * kPi / 360.0;
+      const Quaternion about_axis{.w = std::cos(half), .x = std::sin(half), .y = 0.0, .z = 0.0};
+      const Quaternion turned = quaternion_product(quaternion_product(pupil_frame_, about_axis),
+                                                   quaternion_inverse(kappa_turn(geometry_.kappa_h, geometry_.kappa_v)));
+      angle = listing_torsion(turned);
+      if (geometry_.camera.direct_view) angle = -angle;
+    }
     out::TorsionAngle t{.angle = angle};
     // The ring read, and the spoke turned by the shift in the frame it was read in, so it turns with
     // the iris on the screen whatever the frame's sense.
@@ -243,7 +252,6 @@ class TorsionIrisStage : public Stage {
     angles_n_ = angles;
     const auto n = static_cast<std::size_t>(rings) * static_cast<std::size_t>(angles);
     const auto a = static_cast<std::size_t>(angles);
-    pattern_.assign(n, kNoValue);
     reference_.assign(n, kNoValue);
     raw_.assign(a, kNoValue);
     scratch_.assign(a, 0.0f);
@@ -255,9 +263,6 @@ class TorsionIrisStage : public Stage {
       cos_[i] = std::cos(2 * kPi * static_cast<double>(i) / angles);
       sin_[i] = std::sin(2 * kPi * static_cast<double>(i) / angles);
     }
-    kept_.assign(kKept, Kept{});
-    for (auto& k : kept_) k.pattern.assign(n, kNoValue);
-    reset();
     has_reference_ = false;
     decoded_reference_.reset();  // decoded again for the new size
   }
@@ -269,8 +274,10 @@ class TorsionIrisStage : public Stage {
       decoded_eye_ = model;
       model_ok_ = false;
       if (model && model->values.contains(eye_key(eye))) {
-        bool glints = false;
-        model_ok_ = eye_geometry_from_model(model->values[eye_key(eye)], model_geometry_, model_mm_per_px_, glints) && !glints;
+        ModelEye m;
+        model_ok_ = model_eye(model->values[eye_key(eye)], m) && !m.glints;
+        model_geometry_ = m.geometry;
+        model_mm_per_px_ = m.mm_per_px;
         // The limbus from the width the model was made with, not the setting: its scale's (PLUGINS-SPEC 8.13).
         iris_radius_mm_ = model_iris_mm(*model, eye == Eye::Left ? 0 : 1) / 2;
       }
@@ -279,7 +286,6 @@ class TorsionIrisStage : public Stage {
     if (ref.get() == decoded_reference_.get()) return;
     decoded_reference_ = ref;
     has_reference_ = false;
-    pending_ = false;
     if (!ref || !ref->values.contains(eye_key(eye))) return;
     const nlohmann::json& r = ref->values[eye_key(eye)];
     if (r.contains("pattern") && r.value("rings", 0) == rings_n_ && r.value("angles", 0) == angles_n_ &&
@@ -289,22 +295,25 @@ class TorsionIrisStage : public Stage {
       }
       reference_frame_ = r.value("frame", "image") == "eye" ? Sampling::EyeModel : Sampling::Image;
       has_reference_ = true;
-    } else if (r.contains("from") && r.contains("to")) {
-      pending_ = true;  // collected by the procedure: the patterns are in kept_
-      pending_from_ = r.value("from", kNaN);
-      pending_to_ = r.value("to", kNaN);
     }
   }
 
   /// The eye model where the globe is this frame (GlobeOf: moved with the head and the slip since
-  /// the calibration, and in this view's camera); not usable here when the globe isn't the
-  /// calibration's in this camera.
+  /// the calibration, and in this view's camera), to undo the iris image's distortion (the PI,
+  /// 2026-11-19: the eye model "for distortion purposes, not for 3d pose"). Its axes in the camera's
+  /// frame, the head's as it stood against the camera at the calibration: where the image is sampled
+  /// doesn't change, only the frame the eye's orientation is read in, so torsion is the camera's; the
+  /// calibration turns it into the head's (gaze.eye_model, PLUGINS-SPEC 8.5.1). Not usable here when
+  /// the globe isn't the calibration's in this camera.
   void place_model(const ViewContext& v) {
     geometry_ok_ = false;
     if (!model_ok_) return;
-    (void)globe_(v, head_);
+    const GlobeInView& now = globe_(v, head_);
     geometry_ok_ = globe_.geometry(model_geometry_, model_mm_per_px_, false, geometry_, mm_per_px_);
-    if (geometry_ok_) axes_ = eye_camera_axes(geometry_.camera);
+    if (!geometry_ok_) return;
+    const EyeCameraAxes in_head = eye_camera_axes(geometry_.camera);
+    const Quaternion back = quaternion_inverse(now.camera_turn);
+    axes_ = {rotate(back, in_head.right), rotate(back, in_head.down), rotate(back, in_head.toward)};
   }
 
   /// This frame's glints, as discs to leave out: each one's radius plus its halo.
@@ -327,7 +336,8 @@ class TorsionIrisStage : public Stage {
     return false;
   }
 
-  /// The iris pattern of this frame into pattern_ (rings × angles, NaN where not usable).
+  /// The iris pattern of this frame into pattern_ (rings × angles, NaN where not usable): the image
+  /// it gives.
   bool sample_pattern(const ViewContext& v, Sampling frame, double px, double py, double pupil_r, double iris_px) {
     // Each sample's position in the image.
     double inner = 0, outer = 0;  // ring radii: sphere units (eye model) or px (image)
@@ -340,27 +350,13 @@ class TorsionIrisStage : public Stage {
       const double c = std::sqrt(q);
       d = {a * axes_.right.x + b * axes_.down.x + c * axes_.toward.x, a * axes_.right.y + b * axes_.down.y + c * axes_.toward.y,
            a * axes_.right.z + b * axes_.down.z + c * axes_.toward.z};
-      // The eye's own left and up at zero torsion, turned as the eye is: the line of sight's Fick
-      // rotation (the pupil axis's angles plus kappa, as the model reads gaze), then kappa's turn
-      // from the line of sight to the pupil's axis. So the torsion found is about the line of sight,
-      // as the eye's orientation has it; turning by the pupil axis's angles alone would leave about
-      // kappa times the vertical angle in it.
-      const double h = std::atan2(-d.y, d.x) + geometry_.kappa_h * kPi / 180;
-      const double vv = std::asin(std::clamp(d.z, -1.0, 1.0)) + geometry_.kappa_v * kPi / 180;
-      const auto turn = [&](Vec3 e) {
-        e = rotate_y(e, geometry_.kappa_v * kPi / 180);
-        e = rotate_z(e, geometry_.kappa_h * kPi / 180);
-        e = rotate_y(e, -vv);
-        return rotate_z(e, -h);
-      };
-      const Vec3 w0 = turn({0, 0, 1});
-      // Made square to the pupil's measured axis (the model's kappa is an offset, nearly a turn).
-      const double k = w0.x * d.x + w0.y * d.y + w0.z * d.z;
-      w = {w0.x - k * d.x, w0.y - k * d.y, w0.z - k * d.z};
-      const double wn = std::sqrt(w.x * w.x + w.y * w.y + w.z * w.z);
-      if (!(wn > 0)) return false;
-      w = {w.x / wn, w.y / wn, w.z / wn};
-      u = {w.y * d.z - w.z * d.y, w.z * d.x - w.x * d.z, w.x * d.y - w.y * d.x};  // w × d: left, as y = z × x
+      // The eye turned as Listing's law says for this pupil's axis, kappa a turn fixed in it
+      // (PLUGINS-SPEC 8.5): the pupil's own frame, its axis d, its left u and up w, exactly square.
+      // The shift found is then a turn about the pupil's axis from Listing's law's orientation.
+      const double kh = geometry_.kappa_h, kv = geometry_.kappa_v;
+      pupil_frame_ = quaternion_product(eye_orientation(line_of_sight(d, kh, kv, 0.0), 0.0), kappa_turn(kh, kv));
+      u = rotate(pupil_frame_, Vec3{0, 1, 0});
+      w = rotate(pupil_frame_, Vec3{0, 0, 1});
       outer = kOuter * iris_radius_mm_ / mm_per_px_ / g;
       inner = std::isfinite(pupil_r) ? kInner * pupil_r / g : 0.35 * outer;
     } else {
@@ -620,60 +616,6 @@ class TorsionIrisStage : public Stage {
     return tau;
   }
 
-  /// Keeps this frame's pattern (at most one per kKeepEvery s), for a reference.
-  void keep(double t, Sampling frame) {
-    if (!std::isfinite(t) || (kept_count_ > 0 && t - last_kept_ < kKeepEvery && t >= last_kept_)) return;
-    Kept& k = kept_[static_cast<std::size_t>(kept_next_)];
-    k.t = t;
-    k.frame = frame;
-    std::copy(pattern_.begin(), pattern_.end(), k.pattern.begin());
-    kept_next_ = (kept_next_ + 1) % kKept;
-    kept_count_ = std::min(kept_count_ + 1, kKept);
-    last_kept_ = t;
-  }
-
-  /// A reference collected by its procedure: the mean of the kept patterns of its frames, once the
-  /// frames are all here; written into the model (rarely: when a reference is set).
-  void complete_reference(ViewContext& v, Eye eye) {
-    if (!pending_ || !(last_kept_ >= pending_to_)) return;
-    pending_ = false;
-    int frames = 0;
-    Sampling frame = Sampling::Image;
-    std::vector<double> sum(pattern_.size(), 0.0);
-    std::vector<int> count(pattern_.size(), 0);
-    for (int k = 0; k < kept_count_; ++k) {
-      const Kept& kp = kept_[static_cast<std::size_t>(k)];
-      if (kp.t < pending_from_ || kp.t > pending_to_) continue;
-      if (frames == 0) frame = kp.frame;
-      if (kp.frame != frame) continue;
-      ++frames;
-      for (std::size_t i = 0; i < sum.size(); ++i) {
-        if (std::isfinite(kp.pattern[i])) sum[i] += kp.pattern[i], ++count[i];
-      }
-    }
-    if (frames < 3) return;  // the frames are gone (too long ago): the procedure must run again
-    nlohmann::json pattern = nlohmann::json::array();
-    for (std::size_t i = 0; i < sum.size(); ++i) {
-      if (count[i] * 2 >= frames) pattern.push_back(sum[i] / count[i]);
-      else pattern.push_back(nullptr);
-    }
-    const nlohmann::json values = {{"rings", rings_n_}, {"angles", angles_n_}, {"frame", sampling_name(frame)},
-                                   {"from", pending_from_}, {"to", pending_to_}, {"frames", frames},
-                                   {"pattern", std::move(pattern)}};
-    const char* key = eye_key(eye);
-    v.models.complete(reference_model_, [&](Model& m) {
-      m.values[key] = values;
-      m.source = "fitted";
-      if (m.by.empty()) m.by = "torsion.reference: Set torsion reference";
-      if (!std::isfinite(m.fitted_at)) m.fitted_at = now();
-    });
-  }
-
-  struct Kept {
-    double t = kNaN;
-    Sampling frame = Sampling::Image;
-    std::vector<float> pattern;
-  };
   struct Glint {
     double x = 0, y = 0, r2 = 0;
   };
@@ -685,7 +627,8 @@ class TorsionIrisStage : public Stage {
   In<out::IrisEllipse> iris_;
   In<out::Glints> glints_;
   Out<out::TorsionAngle> torsion_;
-  ModelIn reference_model_;  // torsion.reference's, completed here
+  ImageOut pattern_out_;
+  ModelIn reference_model_;  // torsion.reference's
   /// The frame last sampled in (sample_pattern), for ring_point: the ring and the spoke drawn.
   struct Ring {
     Sampling frame = Sampling::Image;
@@ -698,15 +641,13 @@ class TorsionIrisStage : public Stage {
   int glint_count_ = 0;
 
   int rings_n_ = 0, angles_n_ = 0;
-  std::vector<float> pattern_, reference_, raw_, scratch_, sum_;
+  float* pattern_ = nullptr;  // this frame's, in the image it gives: rings × angles
+  std::vector<float> reference_, raw_, scratch_, sum_;
   std::vector<int> count_;
   std::vector<double> cos_, sin_;  // around the ring, at every sample
   std::vector<Sums> wsums_;        // per wedge and shift
   std::array<double, kWedges> wedge_weight_{};  // each wedge's in the fit (0: it didn't count)
   std::array<double, 2 * kMaxShift + 1> ncc_{};  // the whole iris's correlation at each shift
-  std::vector<Kept> kept_;
-  int kept_count_ = 0, kept_next_ = 0;
-  double last_kept_ = -1e300;
 
   std::shared_ptr<const Model> decoded_eye_, decoded_reference_;
   bool model_ok_ = false;  // the eye model as calibrated
@@ -717,40 +658,45 @@ class TorsionIrisStage : public Stage {
   bool geometry_ok_ = false;  // and where the globe is this frame
   EyeGeometry geometry_;
   EyeCameraAxes axes_{};
+  Quaternion pupil_frame_{.w = 1.0, .x = 0.0, .y = 0.0, .z = 0.0};  // this frame's, as sampled (sample_pattern)
   double mm_per_px_ = 0;
   double iris_radius_mm_ = 0;  // half the width the eye model was made with
   bool has_reference_ = false;
   Sampling reference_frame_ = Sampling::Image;
-  bool pending_ = false;
-  double pending_from_ = kNaN, pending_to_ = kNaN;
 };
 
-/// Set torsion reference (PLUGINS-SPEC 8.5.1): one target at the center; the model it fits says
-/// which frames each eye was collected over, and the torsion step completes it with the pattern.
+/// Set torsion reference (PLUGINS-SPEC 8.5.1): one target at the center; of the frames collected,
+/// each eye's with the most iris seen and the roundest pupil (the eye looking nearest the camera),
+/// its iris pattern the reference.
 class TorsionReference : public CalibrationPlugin {
  public:
   [[nodiscard]] std::string name() const override { return "torsion.reference"; }
 
   void declare(Declarations& d) override {
     d.describe("Torsion reference", "Sets zero torsion, from one look at the center",
-               "Sets what zero torsion is: the subject looks at the center target, and the torsion step keeps the "
-               "iris pattern it sees then as the reference. Use it with Torsion (iris pattern).",
-               "PLUGINS-SPEC 8.5.1. One target at the center; the model oi/model/torsion_reference first holds the "
-               "time span each eye was collected over; the torsion step averages its patterns of those frames into it.");
+               "Sets what zero torsion is: the subject looks at the center target, and the iris pattern of the best "
+               "frame of each eye becomes the reference: the most iris seen, the eye looking nearest the camera. Use "
+               "it with Torsion (iris pattern).",
+               "PLUGINS-SPEC 8.5.1. One target at the center. Torsion (iris pattern) gives each frame's pattern "
+               "(oi/torsion/iris_pattern); of the frames collected, each eye's with the highest share of the pattern "
+               "seen times the pupil's roundness (minor over major axis of oi/pupil/ellipse, 1 without it) is the "
+               "reference, its pattern kept in oi/model/torsion_reference.");
     Settings& s = d.settings();
     settle_ = Param<double>{s.declare_double(d.prefix() + "settle", 0.6, 0.05, 5, "s",
                                              "After the target appears, time for the eye to get there before collecting.")};
     collect_ = Param<double>{s.declare_double(d.prefix() + "collect", 1.0, 0.1, 10, "s",
-                                              "Collected: the reference is the mean of these frames' patterns.")};
+                                              "Collected: the reference is the best of these frames.")};
     center_ = d.require<out::PupilCenter>("Which eyes were tracked while collecting.");
-    reference_ = d.provide<out::ModelTorsionReference>(
-        "The frames to take the iris pattern from, per eye; the torsion step adds the pattern.");
+    ellipse_ = d.can_use<out::PupilEllipse>("How round the pupil is: the eye looking nearest the camera.");
+    pattern_ = d.require<out::TorsionIrisPattern>("Each eye's iris pattern on the frames collected.");
+    reference_ = d.provide<out::ModelTorsionReference>("Each eye's iris pattern at zero torsion: one frame's.");
     d.procedure({"reference",
                  "Set torsion reference",
                  "One look at the center target.",
-                 {{"oi/pupil/center", "At the target."}},
-                 {{out::ModelTorsionReference::kId, "The frames to take the iris pattern from, per eye; the torsion step adds "
-                                                    "the pattern."}}});
+                 {{"oi/pupil/center", "At the target."},
+                  {"oi/torsion/iris_pattern", "On each frame collected."},
+                  {"oi/pupil/ellipse", "How round the pupil is.", false}},
+                 {{out::ModelTorsionReference::kId, "Each eye's iris pattern at zero torsion: one frame's."}}});
   }
 
   [[nodiscard]] std::vector<ProcedureInfo> procedures(const SettingsSnapshot& s) const override {
@@ -775,24 +721,46 @@ class TorsionReference : public CalibrationPlugin {
     m.values = nlohmann::json::object();
     std::string summary;
     for (Eye e : kEyes) {
-      double from = kNaN, to = kNaN;
-      int n = 0;
+      const StepImage* best = nullptr;
+      double best_score = 0, best_seen = 0, best_round = 0;
+      std::uint64_t best_frame = 0;
+      int frames = 0;
       for (const auto& t : samples) {
         const SampleBlock& b = *t.sample;
         const int view = b.layout().view_of(e);
         if (view < 0 || !b.get(center_, view).good()) continue;
-        const double ts = b.info.views[static_cast<std::size_t>(view)].hw_timestamp;
-        if (!std::isfinite(ts)) continue;
-        from = std::isfinite(from) ? std::min(from, ts) : ts;
-        to = std::isfinite(to) ? std::max(to, ts) : ts;
-        ++n;
+        const StepImage* image = t.image(pattern_, view);
+        if (!image || image->status != Status::Good || image->pixels.empty()) continue;
+        ++frames;
+        const auto seen_n = std::count_if(image->pixels.begin(), image->pixels.end(), [](float x) { return std::isfinite(x); });
+        const double seen = static_cast<double>(seen_n) / static_cast<double>(image->pixels.size());
+        double round = 1.0;
+        if (const auto el = b.get(ellipse_, view); el.good() && el->ellipse.major > 0 && el->ellipse.minor > 0) {
+          round = std::min(1.0, el->ellipse.minor / el->ellipse.major);
+        }
+        if (seen * round > best_score) {
+          best = image;
+          best_score = seen * round;
+          best_seen = seen;
+          best_round = round;
+          best_frame = b.info.views[static_cast<std::size_t>(view)].frame_number;
+        }
       }
-      if (n < 3) continue;
-      m.values[eye_key(e)] = {{"from", from}, {"to", to}, {"collected", n}};
-      summary += std::string(summary.empty() ? "" : ", ") + eye_key(e) + " eye (" + std::to_string(n) + " frames)";
+      if (!best) continue;
+      nlohmann::json pattern = nlohmann::json::array();
+      for (const float x : best->pixels) {
+        if (std::isfinite(x)) pattern.push_back(x);
+        else pattern.push_back(nullptr);
+      }
+      m.values[eye_key(e)] = {{"rings", best->height},  {"angles", best->width},   {"frame", best->flags == 1 ? "eye" : "image"},
+                              {"camera_frame", best_frame}, {"seen", best_seen}, {"roundness", best_round},
+                              {"frames", frames},       {"pattern", std::move(pattern)}};
+      char buf[96];
+      std::snprintf(buf, sizeof buf, "%s eye (the best of %d frames: %.0f %% of the iris seen)", eye_key(e), frames, 100 * best_seen);
+      summary += std::string(summary.empty() ? "" : ", ") + buf;
     }
     if (summary.empty()) {
-      r.message = "no eye was tracked at the target";
+      r.message = "no iris pattern on the frames collected: is Torsion (iris pattern) in the profile, and the eye tracked?";
       return r;
     }
     r.ok = true;
@@ -804,6 +772,8 @@ class TorsionReference : public CalibrationPlugin {
  private:
   Param<double> settle_, collect_;
   In<out::PupilCenter> center_;
+  In<out::PupilEllipse> ellipse_;
+  ImageIn pattern_;
   ModelOut reference_;
 };
 

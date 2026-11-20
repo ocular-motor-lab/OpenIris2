@@ -9,8 +9,8 @@ each sample, from these files ([PLUGINS-SPEC 3.10](../spec/PLUGINS-SPEC.md#310-a
 recordings take their column descriptions from them. The outputs marked `draft` may still change
 with the calibration design.
 
-**Where they are:** the core's library (`oi/`) and what the core and the sources hand on (`frame/`,
-`image`, `color`, `samples`, `targets`, `views`) are here, compiled into the core. A plugin's own outputs,
+**Where they are:** the core's library (`oi/`) and the images and regions the sources and the face
+steps hand on (`frame/`, `image`, `color`, `views`) are here, compiled into the core. A plugin's own outputs,
 in a library of its own that no other plugin shares, go in its folder,
 `plugins/<name>/outputs/<library>/…`: the build generates their C++ types with the plugin
 (`<name>/outputs.hpp`), and the module registers them when it loads. A module whose definition
@@ -47,6 +47,7 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 | [`oi/face/landmarks`](oi/face/landmarks.json) | Face landmarks | points (polygon, up to 478, MediaPipe's numbering) *(draft)* |
 | [`oi/eyes/embedding`](oi/eyes/embedding.json) | Eye embedding | values (vector, up to 256): a network's feature vector, both eyes; quality = the frame's usability *(draft)* |
 | [`oi/gaze/conjugate_angles`](oi/gaze/conjugate_angles.json) | Gaze (both eyes) | h, v (deg), from gaze.embedding *(draft)* |
+| [`oi/torsion/iris_pattern`](oi/torsion/iris_pattern.json) | Iris pattern | an image (one frame, never in the sample): the iris unwrapped around the pupil, as torsion compares it; what a torsion reference is made of *(draft)* |
 | [`oi/model/camera`](oi/model/camera.json) | Cameras | each camera's lens, mirror, pose from the point between the eyes, the lights, and what it's fixed to: the source's output, made by the core from the settings `rig.*` (kept per camera on the computer) *(draft)* |
 | [`oi/model/gaze_pupil`](oi/model/gaze_pupil.json) | Gaze from the pupil (model) | gaze.pupil's inputs, fits per eye (with the glint and without), drift checks *(draft)* |
 | [`oi/model/gaze_embedding`](oi/model/gaze_embedding.json) | Gaze from the eye embedding (model) | gaze.embedding's fit for both eyes, the network it belongs to, drift checks *(draft)* |
@@ -89,10 +90,8 @@ shows calibration targets. The diagram in Settings · Data pipeline draws them l
 | [`image`](image.json) | Eye image | a camera that sees an eye; or the core, from eye regions |
 | [`frame/face`](frame/face.json) | Whole frame (face) | a camera that sees the face |
 | [`frame/scene`](frame/scene.json), [`frame/retina`](frame/retina.json) | Whole frame | a camera that sees the scene, the retina |
-| [`color`](color.json) | Color | a camera that gives color (video files, webcams), when a step uses it |
-| [`samples`](samples.json) | Timestamps | every camera |
+| [`color`](color.json) | Color | a camera that gives color (video files, webcams), kept when a step reads it |
 | [`views`](views.json) | Eye regions | a face stage |
-| [`targets`](targets.json) | Target positions | the core, during a calibration procedure |
 
 ## File format
 
@@ -115,7 +114,7 @@ shows calibration targets. The diagram in Settings · Data pipeline draws them l
 |---|---|
 | `id` | Unique and stable: `library/family/facet` (`oi/pupil/center`), or `library/family` for a family with one output (`oi/glints`). Changing the fields means a new ID. |
 | `name` | Display name, for people; can be reworded freely. |
-| `kind` | `measure` (numbers, kept every sample), `model` (fitted now and then by a procedure, PLUGINS-SPEC 3.3; kept by the core, not in the sample: its fields describe its values), `image`, `region`, `timing`, `stimulus` (what sources and the core hand on; no fields yet). Measures and models become C++ types (`oi::out::PupilCenter`, `oi::out::ModelEye`). |
+| `kind` | `measure` (numbers, kept every sample), `model` (fitted now and then by a procedure, PLUGINS-SPEC 3.3; kept by the core, not in the sample: its fields describe its values), `image` (pixels for one frame, never in the sample: a camera's frame, an eye's image, its colors), `region` (where each eye's image is in a whole frame, for one frame). Every kind becomes a C++ type, declared, provided and connected alike (`oi::out::PupilCenter`, `oi::out::ModelEye`, `oi::out::Image`, `oi::out::FrameFace`); only measures have fields and a scope. |
 | `quality` | Optional: what the output's quality (0 to 1) means, when its producers give one; the recording then has a quality column for it. |
 | `scope` | Measures: where the output lives, so how many there are in each sample (PLUGINS-SPEC 3.10). `view`: one per view, in that camera's image coordinates (pupil, glints, iris, eyelids, raw torsion). `eye`: one per eye (gaze). `frame`: one per frame set (head). |
 | `status` | `draft` (still being designed), `proposed` (ready for review), `stable` (in use; fields frozen). |

@@ -248,7 +248,7 @@ class ImageAhead : public Stage {
   [[nodiscard]] std::string name() const override { return "test.image_ahead"; }
   void declare(Declarations& d) override {
     d.describe("Image ahead (tests)", "For tests", "Reads ahead and the image.", "For tests.");
-    d.uses("image", "The eye's image.");
+    (void)d.require<out::Image>("The eye's image.");
     out_ = d.provide<out::IrisCenter>("Nothing.");
     d.reads_ahead(5, "The frames after.");
   }

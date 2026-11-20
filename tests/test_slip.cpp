@@ -376,7 +376,9 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
   }
 }
 
-TEST_CASE("tracking the slip: the eye model's grid fits each eye's k, near what the rig's geometry gives", "[rendered]") {
+TEST_CASE("tracking the slip: the eye model's grid measures each eye's cornea, near the rendered eye's", "[rendered]") {
+  // eye.center's k, fitted on the glints at the targets, gives where the cornea's center is: the
+  // rendered eyes are Le Grand's, the cornea's center 5.7 mm in front of the center of rotation.
   Tracker t;
   REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
   (void)t.add_step("eye.center");
@@ -389,19 +391,16 @@ TEST_CASE("tracking the slip: the eye model's grid fits each eye's k, near what 
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
   const auto model = t.models().get("oi/model/eye");
   REQUIRE(model);
-  const auto s = t.latest_sample();
-  REQUIRE(s);
   t.commands().invoke("tracking.stop");
   for (const Eye eye : kEyes) {
     const char* key = eye == Eye::Left ? "left" : "right";
     INFO(key << ": " << model->values[key].dump());
-    REQUIRE(model->values[key].contains("center_k"));
-    EyeView view;
-    const Rig rig = rig_from_values(t.models().get(out::ModelCamera::kId)->values);
-    REQUIRE(eye_view_of(*s, rig, index(eye), view));
-    const double rig_k = slip_geometry(view, rig.camera(view.camera).lights, kNaN).k;
-    const double fitted = model->values[key]["center_k"].get<double>();
-    WARN(key << " eye: k fitted " << fitted << ", from the rig's geometry " << rig_k);
-    CHECK_THAT(fitted, Catch::Matchers::WithinAbs(rig_k, 0.1));
+    const Json& fitted = model->values[key]["fitted"];
+    CHECK(std::find(fitted.begin(), fitted.end(), Json("cornea")) != fitted.end());
+    ModelEye m;
+    REQUIRE(model_eye(model->values[key], m));
+    WARN(key << " eye: the cornea's center " << m.shape.cornea_offset_mm << " mm, the pupil " << m.shape.pupil_distance_mm
+              << " mm");
+    CHECK_THAT(m.shape.cornea_offset_mm, Catch::Matchers::WithinAbs(5.7, 0.4));
   }
 }

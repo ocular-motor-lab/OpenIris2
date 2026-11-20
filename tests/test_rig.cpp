@@ -53,12 +53,14 @@ TEST_CASE("rig: the pixel size at the eye comes from the lens, the pixel and the
   CameraRig r;
   r.focal_length = 8;
   r.pixel_size = 6;  // µm
-  // 70 mm to the eye's center: the pupil is 10.4 mm nearer.
-  CHECK_THAT(r.mm_per_px(70), WithinAbs(0.006 * (70 - 10.4) / 8, 1e-12));
+  // 70 mm to the eye's center, the pupil nearer by the eye's pupil distance: a pinhole's scale there.
+  CHECK_THAT(r.mm_per_px(70 - 10.4), WithinAbs(0.006 * (70 - 10.4) / 8, 1e-12));
+  CHECK_THAT(eye_view(r, Vec3{.x = 0, .y = 0, .z = 0}).mm_per_px, WithinAbs(r.mm_per_px(50 - EyeShape{}.pupil_distance_mm), 1e-12));
   // A source that knows its images' scale, not its lens.
   CameraRig s;
-  s.focal_length = s.focal_length_for(0.0693, 50);
-  CHECK_THAT(s.mm_per_px(50), WithinAbs(0.0693, 1e-12));
+  s.focal_length = s.focal_length_for(0.0693, 40);
+  CHECK_THAT(s.mm_per_px(40), WithinAbs(0.0693, 1e-12));
+  CHECK_THAT(eye_view(default_camera_rig(0, 0.07), 0).mm_per_px, WithinAbs(0.07, 1e-12));
   // The rig's lights read back as written: mm from the point between the eyes.
   std::vector<RigLight> lights;
   REQUIRE(parse_lights("40 -14 -24; 40 46 -24", lights));

@@ -74,7 +74,7 @@ class GlintBlobStage : public Stage {
                                           "How many glints to keep (the first, then the closest to the pupil).")};
     search_ = Param<double>{s.declare_double(d.prefix() + "search_radius", 1.5, 0.5, 10, "pupil radii",
                                              "Search within this many pupil radii of the pupil.")};
-    d.uses("image", "The eye's image.");
+    (void)d.require<out::Image>("The eye's image.");
     approx_ = d.can_use<out::PupilApproxCenter>("Limits the search to around the pupil; the whole image otherwise.");
     approx_size_ = d.can_use<out::PupilApproxSize>("How far around the pupil to search.");
     glints_ = d.provide<out::Glints>("Position and size of each glint.");

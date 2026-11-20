@@ -456,9 +456,9 @@ the common case, stay monochrome and pay nothing for this.
 - **The interface** shows color frames in color.
 
 **As built (2026-11-12):** frames are `gray8` or `yuv420` (`Frame::format()`), and `data()`,
-`row()` and `at()` give the luminance in either. A step says it uses color with
-`d.uses("color", note, required)`: [`color`](../outputs/color.json) is one of the things sources
-hand on, like `image`. When a step of the profile uses it, the engine tells the source at Start
+`row()` and `at()` give the luminance in either. A step says it reads color as any input
+(`can_use<out::Color>()`, or `require`): [`color`](../outputs/color.json) is one of the images
+sources give, like `image` (PLUGINS-SPEC 3.2). When a step of the profile uses it, the engine tells the source at Start
 (`FrameSource::set_color`), and the cameras that give color (`CameraInfo::color`: video files and
 webcams so far) fill yuv420 frames, converted once from what OpenCV decodes, with U and V from
 each 2 × 2 block's mean color (full-range BT.601) and the luminance exactly the gray conversion's;

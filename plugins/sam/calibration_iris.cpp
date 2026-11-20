@@ -215,7 +215,7 @@ class IrisCalibration : public CalibrationPlugin {
                        {"mm_per_px", mm_per_px},
                        {"iris_mm", iris_mm},
                        {"iris_px", diameter},
-                       {"radius_mm", EyePopulation::pupil_distance_mm},
+                       {"radius_mm", EyeShape{}.pupil_distance_mm},  // the default eye's: the pupil's sphere
                        {"camera",
                         {{"azimuth", view.camera_place.azimuth},
                          {"elevation", view.camera_place.elevation},
@@ -341,9 +341,9 @@ class IrisCalibration : public CalibrationPlugin {
       geo.camera.elevation = cam.value("elevation", 0.0);
       geo.camera.roll = cam.value("roll", 0.0);
       geo.camera.direct_view = cam.value("direct_view", false);
-      const double mm_per_px = j.value("mm_per_px", 0.0);
-      if (!(mm_per_px > 0)) continue;
-      geo.gain = j.value("radius_mm", EyePopulation::pupil_distance_mm) / mm_per_px;
+      const double mm_per_px = j.value("mm_per_px", 0.0), radius_mm = j.value("radius_mm", 0.0);
+      if (!(mm_per_px > 0) || !(radius_mm > 0)) continue;
+      geo.gain = radius_mm / mm_per_px;
       geo.kappa_h = geo.kappa_v = 0.0;
       // Placed so the reference is straight ahead: where (0, 0) lands with the center at zero.
       double px = 0, py = 0;

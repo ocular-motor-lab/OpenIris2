@@ -558,7 +558,7 @@ class FaceMediaPipeStage : public FrameSetStage {
     fov_ = Param<double>{s.declare_double(prefix + "field_of_view", 65, 10, 170, "deg",
                                           "The camera's horizontal field of view, for the head position. From the "
                                           "camera's specifications; it changes the distances, little else.")};
-    d.uses("frame/face", "The whole frame of the camera that sees the face.");
+    (void)d.require<out::FrameFace>("The whole frame of the camera that sees the face.");
     pose_ = d.provide<out::HeadCameraPose>(
         "The head relative to the camera: yaw, pitch, roll, the same as a quaternion, and the position from the "
         "face's size and the field of view. The head step (head.sensor) gives the head in the world from it.");
@@ -658,8 +658,8 @@ class EyeRegionsMediaPipeStage : public FrameSetStage {
                                                     "Smooth where the eye regions are, so the eye images stay still. "
                                                     "Doesn't smooth the measures.")};
     landmarks_ = d.require<out::FaceLandmarks>("Where each eye's corners are.");
-    d.gives("views", "Each eye's region, as four corners in the camera image.");
-    d.gives("image", "Each eye's image, cut out of the frame along its region (by the core).");
+    (void)d.provide<out::Views>("Each eye's region, as four corners in the camera image.");
+    (void)d.provide<out::Image>("Each eye's image, cut out of the frame along its region (by the core).");
   }
 
   void reset() override { fresh_ = true; }
@@ -736,7 +736,7 @@ class IrisMediaPipeStage : public Stage {
     eye_pixels_ = Param<int>{s.declare_int(prefix + "eye_image_size", 128, 32, 512, "px",
                                            "Size of the eye images shown. Only for display: the iris network always "
                                            "works on 64 x 64.")};
-    d.uses("views", "The eye's region as four corners, from Eye regions (MediaPipe).");
+    (void)d.require<out::Views>("The eye's region as four corners, from Eye regions (MediaPipe).");
     face_ = d.can_use<out::FaceDetection>("Whether a face was found: without one, this stage's outputs say so.");
     center_ = d.provide<out::IrisCenter>("Iris center.");
     ellipse_ = d.provide<out::IrisEllipse>("A circle: the iris radius from its four edge points.");

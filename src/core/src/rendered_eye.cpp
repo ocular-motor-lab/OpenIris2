@@ -211,7 +211,7 @@ constexpr double kLimbusR = 5.85;  // the cornea's edge: an iris 11.7 mm wide
 const double kLimbusX = kC1 + std::sqrt(kR1 * kR1 - kLimbusR * kLimbusR);
 const double kScleraR = std::sqrt(kLimbusX * kLimbusX + kLimbusR * kLimbusR);
 constexpr double kIrisR = 5.5;           // the iris's root, where its plane meets the posterior cornea
-constexpr double kEntrancePupilX = 10.4;  // where the camera aims (EyePopulation::pupil_distance_mm)
+constexpr double kEntrancePupilX = 10.4;  // Le Grand's entrance pupil, where a camera facing the eye aims
 constexpr double kLidR = 13.8;           // the eyelids' sphere, head-fixed, just outside the corneal apex
 constexpr double kFaceX = 6.0;           // the face around the eye, a plane
 
@@ -1476,7 +1476,7 @@ RigPreviewImage rendered_rig_preview(const RigPreviewRequest& q) {
   p.motion = 0;
   p.blinks = 0;
   p.samples = 2;
-  p.ipd = EyePopulation::eye_distance_mm;  // the preview's eyes: a typical head's (PLUGINS-SPEC 8.14)
+  p.ipd = kTypicalEyeDistanceMm;  // the preview's eyes: a typical head's (PLUGINS-SPEC 8.14)
   const bool both = q.left && q.right;
   if (both) {
     p.rig = RenderedCameraRig::BothEyes;

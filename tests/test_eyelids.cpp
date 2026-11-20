@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "openiris/clock.hpp"
+#include "openiris/eye_model.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/video_source.hpp"
 
@@ -222,7 +223,7 @@ TEST_CASE("eyelids.edges: the sample videos' eye models, made again", "[.sample-
     REQUIRE(cx[static_cast<std::size_t>(e)].size() > 1000);
     placed[e == 0 ? "left" : "right"] = {{"center", {med(cx[static_cast<std::size_t>(e)]), med(cy[static_cast<std::size_t>(e)])}},
                                          {"mm_per_px", 11.7 / 144.0},
-                                         {"pupil_distance_mm", 10.4},
+                                         {"shape", eye_shape_json(EyeShape{})},
                                          {"kappa_deg", {e == 0 ? 5.0 : -5.0, 0.0}}};
     placed[e == 0 ? "left" : "right"]["corners"] = e == 0 ? Json{{"inner", {390.0, 140.0}}, {"outer", {14.0, 132.0}}}
                                                           : Json{{"inner", {-85.0, 125.0}}, {"outer", {285.0, 114.0}}};

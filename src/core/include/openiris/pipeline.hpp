@@ -21,6 +21,7 @@
 #include "openiris/registry.hpp"
 #include "openiris/sample.hpp"
 #include "openiris/settings.hpp"
+#include "openiris/step_image.hpp"
 
 namespace oi {
 
@@ -73,6 +74,8 @@ struct ViewContext {
   const PastSamples* past_samples = nullptr;
   double now = kNaN;
   double period = 0.0;
+  /// The images this view's steps give this frame (PLUGINS-SPEC 3.2): set by the pipeline.
+  StepImages* images = nullptr;
 
   [[nodiscard]] Eye eye() const { return image.eye; }
   /// The instance of an output of this scope that this view is about (PLUGINS-SPEC 3.10): the view's
@@ -92,6 +95,12 @@ struct ViewContext {
   void set(Out<T> out, const T& value, Status status, double quality = kNaN) {
     sample.set(out, instance(T::kScope), value, status, quality);
   }
+  /// This frame's buffer for an image the step gives (PLUGINS-SPEC 3.2): its room kept from frame
+  /// to frame. The step sizes it, fills it and says Good once made.
+  StepImage& write(const ImageOut& out) const;
+  /// An image a step of this view gave this frame (an earlier step's), or nullptr. The view's own
+  /// camera image is `image`.
+  [[nodiscard]] const StepImage* get(const ImageIn& in) const;
 };
 
 class Stage {
@@ -156,9 +165,12 @@ class Pipeline {
   void reset_all();
   /// The live path's stages, in order.
   void process(ViewContext& v);
+  /// The images its steps gave on the last frame processed (PLUGINS-SPEC 3.2).
+  [[nodiscard]] const StepImages& images() const { return images_; }
 
  private:
   Eye eye_;
+  StepImages images_;
   std::vector<StagePtr> stages_;
   std::vector<double> windows_;
   std::size_t ahead_from_ = static_cast<std::size_t>(-1);

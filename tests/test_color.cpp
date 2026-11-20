@@ -57,8 +57,9 @@ class ColorProbe : public Stage {
   }
   void declare(Declarations& d) override {
     d.describe("Color probe (tests)", "For tests", "Reads the colors of four regions.", "For tests.");
-    d.uses("image", "The eye's image.");
-    if (color_) d.uses("color", "The colors of four regions.", needs_);
+    (void)d.require<out::Image>("The eye's image.");
+    if (color_ && needs_) (void)d.require<out::Color>("The colors of four regions.");
+    if (color_ && !needs_) (void)d.can_use<out::Color>("The colors of four regions.");
   }
   void process(ViewContext& v) override {
     std::array<std::uint8_t, 20 * 20 * 3> px{};

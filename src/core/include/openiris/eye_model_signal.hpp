@@ -48,11 +48,13 @@ class EyeModelSignal {
   /// has moved the globe in the image (px). False: not measured.
   virtual bool gaze(const std::vector<double>& signal, const EyeGeometry& eye, double mm_per_px,
                     const nlohmann::json& values, Point shift, double& h, double& v) const = 0;
-  /// Where its numbers put the eye's center in the image, as the plugin's own eye-center step gives
-  /// oi/eye/center: what a fit keeps as where it saw the center (center_seen_px), so the slip
-  /// compares like with like. False: the eye model's own (the pupil and the first glint, eye.center).
-  virtual bool center(const std::vector<double>& signal, Point& c) const {
+  /// Where its numbers put the eye's center in the image, for an eye of shape `shape` (the one the
+  /// fit gives), as the plugin's own eye-center step gives oi/eye/center: what a fit keeps as where
+  /// it saw the center (center_seen_px), so the slip compares like with like. False: the eye model's
+  /// own (the pupil and the first glint, eye.center).
+  virtual bool center(const std::vector<double>& signal, const EyeShape& shape, Point& c) const {
     (void)signal;
+    (void)shape;
     (void)c;
     return false;
   }

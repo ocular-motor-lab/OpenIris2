@@ -45,7 +45,6 @@ class SaccadeDetector : public AnalysisPlugin {
     window_ = Param<double>{s.declare_double(d.prefix() + "window", 0.003, 0.0005, 0.05, "s",
                                              "Time over which speed is measured.")};
     gaze_ = d.require<out::GazeConjugateAngles>("Both eyes together, from the gaze calibration.");
-    d.uses("samples", "Hardware timestamps.");
     d.emits("event/saccade_start", "Live.");
     d.emits("event/saccade_end", "With amplitude and peak speed.");
   }

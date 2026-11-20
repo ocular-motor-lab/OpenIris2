@@ -307,8 +307,8 @@ class SaccadeJsStage : public FrameSetStage {
                                                     "The network's file (empty: the SaccadeJS 1.0.0 file shipped with "
                                                     "OpenIris 2). Another file must take the same input.",
                                                     false)};
-    d.uses("frame/face", "The whole frame of the camera that sees the face.");
-    d.gives("views", "One image of both eyes: the strip the network sees, in the camera image.");
+    (void)d.require<out::FrameFace>("The whole frame of the camera that sees the face.");
+    (void)d.provide<out::Views>("One image of both eyes: the strip the network sees, in the camera image.");
     landmarks_ = d.require<out::FaceLandmarks>("Where to cut the strip: mesh points around the eyes.");
     embedding_ = d.provide<out::EyesEmbedding>("128 numbers per frame, and the frame's usability (0 to 1) as quality.");
   }

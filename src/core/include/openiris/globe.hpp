@@ -50,11 +50,11 @@ class GlobeOf {
   /// The eye model's geometry `model` (made with `model_mm_per_px`, on the pupil or with `glints` on
   /// the pupil-to-glint vector) where the globe is now, as of the last call, and its pixel size
   /// there. In the model's own camera: the model as calibrated, its center moved in the image (the
-  /// globe's, or the vector's, vector_zero) and the camera turned as seen from the globe by as much
-  /// as the poses have moved them since the calibration found the head (nothing moved: the model
-  /// exactly). In another camera of the same eye, on the pupil: the model's eye where the globe
-  /// shows there. False when the globe isn't the calibration's (none found the eye, or nothing
-  /// places it in this camera).
+  /// globe's, or the vector's, vector_zero), the camera turned as seen from the globe, and its size
+  /// as the camera's distance changes the pixel size at the pupil, by as much as the poses have
+  /// moved them since the calibration found the head (nothing moved: the model exactly). In another
+  /// camera of the same eye, on the pupil: the model's eye where the globe shows there. False when
+  /// the globe isn't the calibration's (none found the eye, or nothing places it in this camera).
   bool geometry(const EyeGeometry& model, double model_mm_per_px, bool glints, EyeGeometry& out,
                 double& mm_per_px) const;
 

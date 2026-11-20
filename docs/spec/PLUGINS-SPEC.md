@@ -104,14 +104,16 @@ measures, images and models, which other plugins can read, and events, which onl
 
 ### 3.2 Images
 
-- **The cameras' images,** from the source: `image` from a camera on an eye, `frame/face`
-  (`frame/scene`, `frame/retina`) from one that sees more, and `color` beside them from a camera
-  that gives it, kept only while a step uses it ([SPEC 8.1](SPEC.md#81-pixels-and-color)). A step
-  declares which it reads (`uses("image", …)`; `uses("color", …, false)` when it works without
-  color) and gets them from its context: an eye step its view's `EyeImage`, a region of the frame
-  (no copy, [4.1](#41-views)), a frame-set step the frame set. They live **for one frame**, never in
-  the sample. The load check refuses a step that needs color on cameras that give only gray, or that
-  reads ahead and uses an image ([23.3](#233-the-direction)).
+- **The cameras' images,** the source's step's outputs: `image` from a camera on an eye,
+  `frame/face` (`frame/scene`, `frame/retina`) from one that sees more, and `color` beside them
+  from a camera that gives it, kept only while a step reads it ([SPEC 8.1](SPEC.md#81-pixels-and-color)).
+  A face step gives the eye regions (`views`) and the eye images cut along them (`image`). A step
+  requires or can use them as any input (`require<out::Image>()`, `can_use<out::Color>()`),
+  connected to what provides them (18.3), and gets them from its context: an eye step its view's
+  `EyeImage`, a region of the frame (no copy, [4.1](#41-views)), a frame-set step the frame set.
+  They live **for one frame**, never in the sample. A step that needs color, on cameras that give
+  only gray, has an input nothing provides; one that reads ahead can't read an image
+  ([23.3](#233-the-direction)).
 - *Not built:* images a step gives later steps (a mask, edges), computed once and shared; showing
   them live in a Debug tab ([15](#15-open-questions), question 7); debug-only images, computed
   only while someone watches, at **no cost when nobody looks**.
@@ -128,6 +130,34 @@ measures, images and models, which other plugins can read, and events, which onl
   internal to its computation now, for its reference later (8.5.1). The eye's regions stay as they
   are for now (the PI: *"Eye regions is a mess … I don't want just create something that would
   create extra copies just to be consistent"*; [8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft)).
+- **As built (2026-11-19): (b).** An image a step gives is a `StepImage` (width × height numbers,
+  NaN where nothing was seen, `flags`, a status): `v.write(ImageOut)` hands the step this frame's
+  buffer, which each view keeps from frame to frame (`StepImages`), and `v.get(ImageIn)` an earlier
+  step's. A procedure whose plugin reads an image gets each frame's with the frame, by reference: the
+  live thread hands the frame's images to it, the analysis thread keeps those of the frames it
+  collects (`TaggedSample::images`, read with `image(in, view)`) and lets the others go. A view
+  whose last image is still held takes another from its pool (`StepImagePool`), so nothing is copied
+  and nothing allocated once the pool holds what a procedure keeps (the PI: *"Pooled, held"*). Only
+  procedures with targets get images (not a whole file's teaching). `torsion.iris` samples its
+  pattern straight into `oi/torsion/iris_pattern`; its kept patterns and `Models::complete` go.
+- **Built in three parts** (2026-11-19, the PI: *"Go for part 3"*): (a) the images and regions
+  declared and connected as outputs, `uses`, `gives` and `samples` gone; (b) an image a step gives,
+  `torsion.iris`'s iris pattern, which `torsion.reference` reads, so the `Models::complete`
+  exception goes; (c) the sinks connected as steps' inputs are (3.8).
+- **As built (2026-11-19): (a).** The definitions' kinds `image` and `region` are types like the
+  others (`out::Image`, `out::Color`, `out::FrameFace`, `out::Views`; `OutputKind`, no fields, never
+  in the sample): `provide` gives an `ImageOut`, `require` and `can_use` an `ImageIn`. The core
+  declares the cameras' images as the source's step's outputs (`camera_images()`: as each camera
+  sees, `cameras.<N>.sees`), beside the cameras' model, so every source is a step; `source.describe`
+  gives them as the cameras see now, before tracking starts declares them again. `eyes.mediapipe`
+  provides `views` and `image`, `eyes.saccadejs` `views`; `face.mediapipe` and `eyes.saccadejs`
+  require `frame/face`, `iris.mediapipe` `views`, the eye steps `image`, `iris.sam` can use `color`.
+  `Declarations::uses` and `gives` go, with `samples` and `targets` (no definition: every sample
+  has its times; the procedures' targets are their own). The checks read the inputs: the source
+  keeps color when a step reads it, and a step that reads ahead can't read an image or a region.
+  The Data pipeline's lines from the cameras' box follow the connections too (an eye image a face
+  step cuts isn't the camera's). Eye steps still read their view's image from the context
+  (`ViewContext::image`); reading an image through its handle comes with (b).
 
 ### 3.3 Models
 
@@ -142,9 +172,7 @@ measures, images and models, which other plugins can read, and events, which onl
   fitted on frames before. This is how feedback works without loops.
 - **One step in a profile fits each model:** two would replace each other's, so the load refuses
   it; and what a step fits isn't also an input of its own. Steps reach models only through their
-  handles (`Models`). The one exception: `torsion.iris` completes the reference `torsion.reference`
-  fits with the iris pattern, since only the stage sees the images
-  ([8.5.1](#851-torsion-from-the-iris-pattern)).
+  handles (`Models`), and write only those they fit.
 - **Kept by the core, not in the sample:** the last of each, by ID. A new model applies from the
   next frame on, as a settings change does ([SPEC 13.4](SPEC.md#134-applying-and-logging-changes)),
   and is logged. A step reads the one in effect when it runs, even if nothing in the profile fits
@@ -408,8 +436,8 @@ after the steps it reads, otherwise in the profile's order ([18.4](#184-the-orde
   them, measures and models alike ([3.3](#33-models)): `pupil.centroid` bounds the largest pupil by
   the iris's size from the eye model when there is one; torsion without its reference says it
   isn't measured. What makes a model different is how the core keeps it, not how a step reads it.
-- It declares with `uses` what it reads from outside the sample (the source's images, `views`,
-  `samples`); of these the check reads only color. *Not built:*
+- Images and regions are inputs and outputs like the rest ([3.2](#32-images)); a step that needs
+  color, on cameras that give only gray, has an input nothing provides. *Not built:*
   requiring a source **capability** ([SPEC 12.2](SPEC.md#122-capabilities)).
 - Requirements name outputs and models, **never another plugin**.
 - When a profile loads or the pipeline changes, OpenIris 2 checks that every input is connected to
@@ -446,8 +474,8 @@ after the steps it reads, otherwise in the profile's order ([18.4](#184-the-orde
 | Settings | threshold, softness, blur, smallest radius (per eye)… | the minimum score, the field of view |
 | Overlay marks | the pupil contour, the center | the face's outline and score, where the mesh searched |
 
-A step that works better in color declares `uses("color", …, false)` (`iris.sam`); `true` when it
-can't work without. *Not built:* traces declared by a step.
+A step that works better in color can use `color` (`iris.sam`: `can_use<out::Color>()`); one that
+can't work without requires it. *Not built:* traces declared by a step.
 
 ### 6.3 Rates are internal
 
@@ -540,11 +568,11 @@ population defaults and are replaced only when a fit estimates them.
 
 | Model | Contents | From |
 |---|---|---|
-| `oi/model/eye` | per eye: the eye's place in the image, the pupil's distance from the center of rotation, the camera seen from the eye, kappa, the iris width it was made with | `gaze.eye_model`, `gaze.dpi` |
+| `oi/model/eye` | per eye: the eye's place in the image, its shape (the pupil's distance from the center of rotation, the cornea's center and radius), the camera seen from the eye, kappa, the iris width it was made with | `gaze.eye_model`, `gaze.dpi` |
 | `oi/model/head` | the head model: per eye its center of rotation in the rig as found, and the head those give (8.14) | `gaze.eye_model`, `gaze.dpi` |
 | `oi/model/gaze_correction` | per eye: a polynomial on what the eye model leaves | the eye model's grid |
 | `oi/model/head_reference` | a head tracker's heading and position at rest | `head.reference` |
-| `oi/model/torsion_reference` | per eye: the iris pattern at zero torsion | `torsion.reference` and `torsion.iris` (8.5.1) |
+| `oi/model/torsion_reference` | per eye: the iris pattern at zero torsion, one frame's | `torsion.reference` (8.5.1) |
 | `oi/model/gaze_pupil`, `oi/model/gaze_embedding` | a regression's maps (8.6) | `gaze.pupil`, `gaze.embedding` |
 | `sam/model/gaze_iris` | per eye: the iris straight ahead, the pixel size | `gaze.iris` |
 | `oi/model/camera` | each camera: its lens, pose and the lights ([8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft)) | the source's step: made by the core from the rig's settings; given, not fitted |
@@ -612,15 +640,32 @@ rest or bite bar: where the rig puts the head, as the eye model's calibration fo
 `head.sensor` (a tracker's pose through its rest, `oi/model/head_reference`; or the face's through the rig's
 camera). Nothing about the head is fitted.
 
-**The eye model** (`gaze.eye_model`, `eye_model.hpp`): per eye, the pupil turns on a sphere around
-the center of rotation (10.4 mm, the entrance pupil), the cornea is a second sphere (center 5.7 mm
-along the axis, radius 7.8 mm), and kappa, between the pupil's axis and the line of sight, is an
-offset of the Fick angles (5° nasal). The camera sees it close to orthographically from its
+**The eye model** (`gaze.eye_model`, `eye_model.hpp`): per eye, its shape (`EyeShape`): the pupil
+turns on a sphere around the center of rotation (the entrance pupil's distance, the eye's size),
+the cornea is a second sphere along the axis (its center's offset and its radius). The model holds
+its own defaults, Le Grand's 10.4, 5.7 and 7.8 mm, in one place: every step reads the shape from
+the model, the default's before a calibration, and what a calibration doesn't measure follows the
+eye's size in proportion (`scaled_to`; the cornea's apex, offset plus radius, is where the lids'
+sphere starts). The PI: *"everything should come from the eye model. And it is the model itself
+that should have default values, not everywhere in the code"*; and of the cornea, *"isn't that
+fitted too? when p1 is available?"*: the first glint (P1) shows the cornea's center, so eye.center's
+k, which a grid fits on the glints at its targets, measures it: k = s·c / (p − s·c), the glint
+moving s (`glint_shift`: how near the rig's light and camera are, `slip_geometry`) as far as the
+cornea's center c; on the pupil-to-glint vector, whose sphere is p − s·c, it gives the pupil's
+distance p too (`settle_shape`). The cornea's radius follows the size: two lights' glints would
+measure it (*not built*). Kappa, between the pupil's axis and the line of sight (5° nasal by
+default), is a turn fixed in the eye: the eye is turned as Listing's law says for its line of sight,
+then by its own torsion about it, and kappa takes its line of sight to its pupil's axis in every
+position (`eye_orientation()`, `kappa_turn()`; back from the pupil's axis, `line_of_sight()`, exactly
+in a few iterations). Kappa as an offset of the Fick angles, as it was until 2026-11-19, put gaze up
+to 0.8° off at 30° up and torsion 0.4° (the PI: *"Yes, start with kappa"*, *"Listing's law"*). The camera sees it close to orthographically from its
 direction (azimuth, elevation, image roll, mirror): the rig's camera ([8.9](#89-the-camera-calibration))
 seen from where the eye is (8.12), its direction worked out from its pose, its roll as typed. With `use_glints` it reads the pupil-to-glint vector, which
 follows the camera moving on the head. Every frame it gives the eye's orientation in the head frame
-(`oi/gaze/eye_orientation`, `oi/gaze/direction`, `oi/gaze/angles`; measured torsion is its third
-angle) and, with the cameras on a measured head, gaze in the world (`oi/gaze/world`); with
+(`oi/gaze/eye_orientation`, `oi/gaze/direction`, `oi/gaze/angles`): one orientation, built from the
+pupil's axis and the measured torsion in the camera's frame and turned into the head's (8.5.1),
+gaze and the Fick torsion read from it; without torsion, Listing's law's in the head's frame.
+With the cameras on a measured head it gives gaze in the world (`oi/gaze/world`); with
 `follow_head` (on by default) each model moves with its globe as the head step and the slip say.
 Its procedures:
 
@@ -629,7 +674,9 @@ Its procedures:
   after the camera moved). Enough for many tasks, and the only calibration some setups can do.
 - **A grid** (`grid`, 3 × 3 by default, at least 5 targets seen): Levenberg-Marquardt on where the
   eye is, the pupil's distance and kappa, typical values as priors (the camera's direction stays the
-  rig's); then a polynomial on what the model leaves (`oi/model/gaze_correction`), in gaze angles:
+  rig's); the cornea's center from eye.center's k when the glints show it (`fitted` lists
+  `cornea`; one that gives no eye's shape, the pupil outside the cornea's sphere, is left in
+  proportion); then a polynomial on what the model leaves (`oi/model/gaze_correction`), in gaze angles:
   second order from 9 targets, else linear (`correction`: or linear always). On synthetic eyes,
   within 0.1° on a ±10° grid; with the correction, 0.06°.
 - **By hand**, with no target ([8.8.1](#881-the-eye-model-placed-by-hand)).
@@ -668,15 +715,31 @@ ported: the old code is AGPL, Johns Hopkins' and UC Berkeley's, and OpenIris 2's
 open ([SPEC 21](SPEC.md#21-compatibility-and-code)). On the ray-traced eyes, a median error of 0.02°
 (95 % within 0.04°) with the eyes moving ±15°; 0.05° (0.21°) up to 30° off the camera's axis; 0.07°
 (0.22°) with the lids over the iris. On the demo videos (a head roll, cameras still) the two eyes
-agree within 0.53° (robust SD), both measured in 83 % of the frames.
+agree within 0.59° (robust SD), both measured in 87 % of the frames.
 
 - **The pattern, every frame:** the iris on rings around the pupil (`rings`, 8) every degree
   (`step`), from 1.25 pupil radii to 85 % of the iris's radius, each ring the mean of circles across
   its band (up to 8), so every pixel of the iris counts. **With the eye model** (fitted on the pupil,
-  where the globe is now) the samples lie on the iris plane in the eye's own frame, turned by the
-  pupil axis's Fick angles and kappa and projected through the model, so the eye's rotation and the
-  oblique view are undone: the torsion is the Fick torsion, written in the image's sense as
-  `oi/torsion/angle` is defined, the iris as wide as the model was made with (8.13). **Without it**
+  where the globe is now) the samples lie on the iris plane in the eye's own frame, the eye turned
+  as Listing's law says for its pupil's axis (kappa fixed in it) and projected through the model,
+  so the eye's rotation and the oblique view are undone: the torsion is the eye's own, its
+  deviation from Listing's law about the line of sight (the turn found about the pupil's axis,
+  carried to the line of sight exactly), written in the image's sense as `oi/torsion/angle` is
+  defined, the iris as wide as the model was made with (8.13). **It is the
+  camera's:** the model is there to undo the distortion, not for the eye's pose (the PI,
+  2026-11-19: *"for distortion purposes, not for 3d pose determination"*). The model is placed
+  where the eye is now (the head, the slip), so the image is sampled where the iris is, but the
+  Fick angles are read in the camera's frame: the head's as it stood against the camera at the
+  calibration (the eye's axes turned back by `GlobeInView::camera_turn`, how the camera has turned
+  in the head's frame since). The eye's torsion in the head is `oi/gaze/eye_orientation`'s third
+  angle: `gaze.eye_model`'s every-frame step builds the eye's orientation in the camera's frame
+  (its line of sight turned back there, and the torsion), turns it by the same rotation into the
+  head's, and reads the Fick angles there (`torsion_in_head()`): exact for any gaze and any turn
+  (the PI: *"Yes, make it exact"*), where subtracting the camera's roll is off by up to a degree or
+  more for a large roll and the eye far from the axis it turned about. On the rendered goggles
+  slipped 2 mm and rolled 2°: a median error of 0.17° (95 % within 0.24°); rolled 8°, the eyes up
+  to 40° off center: the camera's 0.07° (0.48°), the head's 0.33° (0.71°), most of it what
+  `head.slip` makes of the roll (about 7.65° of 8°). **Without it**
   (or with a pupil–glint model): circles in the image, the iris's radius from `oi/iris/ellipse`, else
   2.4 pupil radii; good near the camera's axis. A reference taken through the model isn't matched
   without one.
@@ -685,25 +748,33 @@ agree within 0.53° (robust SD), both measured in 83 % of the frames.
   over 30°, divided by its spread (median absolute value) and clipped at 1.5: without the clip a few
   strong edges (a lid, a lash, a reflection) outvote the faint texture (on the demo videos the frames
   failed went from 44 % to 12 %).
-- **Torsion:** first the whole iris, the shift within `max_torsion` (±15°) that best matches the
+- **Torsion:** first the whole iris, the shift within `max_torsion` (±25°, the PI 2026-11-19: *"It is
+  possible to have more torsion"*; it was 15°; the camera's torsion, so it covers the head's roll
+  before a camera on the world too) that best matches the
   reference by normalized cross-correlation; quality, its peak (0 to 1); `failed` below
   `min_quality` (0.3), under 30 % of the samples valid, or the peak at an end of the range;
   `not_measured` without a reference. Then 12 wedges of 30°, each one's peak within 6° of the whole
-  iris's. A wedge's shift is the torsion plus a distortion smooth around the iris (once around from
+  iris's: a window, not a limit on torsion. A wedge is a twelfth of the pattern, so its own
+  correlation has spurious peaks far off; near the whole iris's peak is where its share of the
+  distortion (a degree or two) can put it. A wedge's shift is the torsion plus a distortion smooth around the iris (once around from
   the pupil off the iris's center, twice from the oblique view and the cornea) plus its own errors. A
   robust fit of s(θ) = τ + a₁ cos θ + b₁ sin θ + a₂ cos 2θ + b₂ sin 2θ gives τ: each wedge weighed by
   its peak's height times sharpness, the harmonics held near zero (a ridge, 0.1) where the wedges
   can't tell them from τ, wedges beyond 1.5° weighed down (Huber); repeated once with each peak
   sought near the fit. Too few wedges: the whole iris's shift. The overlay draws a spoke turned by
   the torsion; the ring and the wedges' weights are in the output ([10](#10-what-every-plugin-can-declare)).
-- **The reference** (`oi/model/torsion_reference`, per eye): *Set torsion reference*
-  (`torsion.reference`, the center target, 1 s) records the frames each eye was collected over; the
-  torsion step, keeping 3.2 s of patterns, averages those into the model. A model holding a pattern
-  (a recording's, a saved calibration's) is used as it is. The *Demo video* profile loads one
+- **The reference** (`oi/model/torsion_reference`, per eye): one frame's iris pattern. The torsion
+  step gives each frame's (`oi/torsion/iris_pattern`, an image, [3.2](#32-images)); *Set torsion
+  reference* (`torsion.reference`, the center target, 1 s) reads it on the frames it collects and
+  keeps, for each eye, the one with the most iris seen and the eye looking nearest the camera: the
+  highest share of the pattern seen times the pupil's roundness (minor over major axis), the PI's
+  choice 2026-11-19 (*"should just get one"*, *"most seen and least distorted … looking as close as
+  possible to the camera"*). A saved calibration holds the pattern; refitting one from its file
+  can't (the file keeps no images). The *Demo video* profile loads one
   (`JorgeCalibration.json`, made by the test tagged `[.demo-calibration]`), so torsion is measured
   from the first frame.
-- **Cost:** up to 8 × 360 × 8 samples and 31 shifts a frame and view; about 0.15 ms on the demo
-  videos.
+- **Cost:** up to 8 × 360 × 8 samples and 51 shifts a frame and view (±25° at 1°); about 0.15 ms on
+  the demo videos measured with 31 (±15°): the correlation's share grows by about two thirds.
 
 **Compression costs torsion:** each eye's frame-to-frame noise is 0.15° on uncompressed
 recordings, 0.19° at CRF 12, 0.27° at CRF 18 (OpenIris 2's MP4 default,
@@ -726,8 +797,10 @@ center. But the actual torsion in the 3d pose will have to take into account the
 angle, etc..."
 
 **What's there now (8.5.1).** `torsion.iris` does both jobs at once. With the eye model it samples
-the iris in the eye's own frame, turned by the pupil axis's Fick angles and kappa, so the angle it
-finds is already the Fick torsion about the line of sight. Without the model it samples circles in
+the iris in the eye's own frame, the eye turned as Listing's law says for its pupil's axis (kappa
+fixed in it), so the angle it finds is already the eye's torsion about the line of sight, as a
+deviation from Listing's law in the camera's frame; the eye model's every-frame step builds the
+eye's orientation from it (2026-11-19). Without the model it samples circles in
 the image around the pupil, and the angle is the image's. So `oi/torsion/angle` means one thing or
 the other depending on whether a model is in effect, and a reference taken in the eye's frame stops
 measuring when the model is reset. The output's definition already says the angle is raw, in the
@@ -983,17 +1056,21 @@ model. The person moves it until it matches (decisions 1, 3, 4):
   pupil is when its axis points at the camera); its size sets the pixel size at the eye
   (`mm_per_px`). Drawn from it and the frame's pupil: the pupil's axis, the **limbus** as the
   ellipse that eye shows (the sharpest thing to match, though near the camera's axis it's barely
-  oval, so the center is placed roughly there), and the **cornea**, 5.7 mm along the axis, dashed;
-  sliding it sets the pupil's distance (`pupil_distance_mm`, 10.4), and so the gain.
+  oval, so the center is placed roughly there), and the **cornea**, along the axis, dashed;
+  sliding it to where the glints show it sets the cornea's center (`cornea_offset_mm`: its share of
+  the pupil's distance), between where the pupil stays inside the cornea's sphere and the pupil
+  itself. The pupil's distance, the eye's size (the gain), is typed; the cornea follows it in
+  proportion.
 - **Kappa** typed in (5° nasal); **the eye's corners**, for the lids
   ([24.10](#2410-the-eyelids-on-the-eye-model-each-lid-on-the-globe-through-the-corners)); the
   camera's direction, the rig's seen from the globe. Every number can be typed with − and +
   ([UI-SPEC 13.3](UI-SPEC.md#133-setting-controls)); the arrow keys nudge the globe; the image zooms.
 - **It starts from** the placement in effect if it was by hand; else from the glints
   (`globe_from_glints`: each of the rig's lights shows where the cornea faces halfway between it and
-  the camera, which gives the cornea's center, and the globe lies 1.2 times the pupil-to-cornea
-  vector beyond; within 0.78 mm of the truth over ±20° × ±15° on the rendered goggles); else typical
-  values placed as if the subject looked straight ahead. Never from a grid's model.
+  the camera, which gives the cornea's center, and the globe lies beyond it by the pupil-to-cornea
+  vector times the cornea's offset over what separates it from the pupil, 1.2 typical; within 0.78 mm of the truth over ±20° × ±15° on the rendered goggles); else typical
+  values placed as if the subject looked straight ahead. The eye's shape is the model in effect's
+  (a grid's measured cornea included), else the default's; nothing else from a grid's model.
   (`glints_of_lights`, the same model the other way, is where the DPI plugin looks for P1, DPI-SPEC 7.)
 - **The reference** (decision 8): *The subject looks at the zero position on this frame* sets the
   camera's azimuth and elevation seen from the eye so the frame reads straight ahead, the globe
@@ -1006,11 +1083,12 @@ model. The person moves it until it matches (decisions 1, 3, 4):
 `placing`); `calibration.placing` gives each camera's image (gray, base64) and per eye the pupil,
 glints, iris size, the rig's camera and where to start; `calibration.place {placed}` fits it (one
 that doesn't fit is refused and the frame kept); `calibration.stop` cancels. `placed`, the frame's
-tag (`TaggedSample::placed`), is `{"left": {"center": [x, y], "mm_per_px", "pupil_distance_mm",
-"kappa_deg": [h, v], "corners"}, "right": {…}, "zero": bool}`.
+tag (`TaggedSample::placed`), is `{"left": {"center": [x, y], "mm_per_px", "shape": {"pupil_distance_mm",
+"cornea_offset_mm", "cornea_radius_mm"}, "kappa_deg": [h, v], "corners"}, "right": {…}, "zero": bool}`;
+a shape no eye has (`EyeShape::plausible`) is refused; none given, the default eye's.
 
 **The model** is `oi/model/eye` with the grid's fields, so whatever reads it works as it is.
-`source` `by hand`, `fitted` empty, `placed` per eye (`center`, `scale`, `pupil_distance`,
+`source` `by hand`, `fitted` empty, `placed` per eye (`center`, `scale`, `shape`,
 `kappa`, `zero`, `corners`); a grid's correction is taken out of effect (`FitResult::cleared`); its
 gaze's `basis` is `by hand`. Its file holds `placed`, and fitting again rebuilds the model from it.
 One target afterwards (decision 5) moves the globe, keeps the rest, and records the drift: how good
@@ -1084,8 +1162,10 @@ the eye is (a typical head's, else the head model's): nothing typed is from an e
 knows its geometry places its cameras facing the eye they see, aimed at its pupil looking straight
 ahead (`camera_facing()`); with nothing kept or given, a camera faces the eye it sees (a typical
 head's) at 50 mm through a mirror, an 8 mm lens on 3.45 µm pixels (`default_camera_rig()`). **The
-pixel size at the eye** is a pinhole's at the pupil, `pixel_size × (distance − 10.4 mm) /
-focal_length`, `distance` from the camera to that eye's center (the rendered eyes' exactly). The globes placed
+pixel size at the eye** is a pinhole's at the pupil, `pixel_size × (distance − pupil distance) /
+focal_length` (`CameraRig::mm_per_px(depth)`), `distance` from the camera to that eye's center
+and the pupil's distance the eye's (the eye model's; the default eye's, 10.4 mm, where eyes usually
+are), the rendered eyes' exactly. The globes placed
 in 3D (8.12) use the pinhole (focal length, pixel size, principal point, sensor size); the eye model's
 own gaze is orthographic about the globe. *Not used yet:* the distortion (8.10, decision 11).
 
@@ -1377,12 +1457,13 @@ the image (part 5).
 - **What matters most** (decision 9). *Sideways:* each eye's direction to a target (3 mm at 60 cm:
   0.3°). *Up and down:* the head's roll (5° moves the eyes 2.7 mm apart vertically: an apparent
   vertical vergence of about 0.5° if left out). *Depth:* little for the targets, the most for the
-  pixel size at the eye (10 mm nearer a camera at 50 mm is 20 %); it's the rig's (decision 11).
+  pixel size at the eye (10 mm nearer a camera at 50 mm is 20 %): the calibration's, as far as the
+  camera has come nearer or gone since, the pupil's depth the eye's own (part 5).
 - **The Rig tab** draws a typical head's eyes, dashed (decision 5), and this subject's eyes solid,
   where the head model has them, moved with the head (part 4e). The rendered eyes' subject can sit
   off from where the rig expects it (RENDERED-EYE-SPEC 6).
-- Where eyes usually are is a typical head's: 63 mm apart (`EyePopulation::eye_distance_mm`), half
-  to each side (`usual_eye_places()`); no setting (8.14, decision 4).
+- Where eyes usually are is a typical head's: 63 mm apart (`kTypicalEyeDistanceMm`, the head
+  model's default), half to each side (`usual_eye_places()`); no setting (8.14, decision 4).
 - *Not built:* the eye's depth fitted, and the head's distance, yaw and pitch typed in (decision 11);
   a source's own measure as the default (a headset's IPD: Varjo reports the one it's set to); the
   real sources' sensor sizes (the Varjo headset's, the webcam's, the Teledyne cameras'), typed in
@@ -1401,15 +1482,18 @@ the calibration should take head into account to adjust the centers".
   (`SlipGeometry::to_center`; a single scale when the rig doesn't give its sensor's size).
   `steady` is the median over `pipeline.eye.center.window` (2000 ms): one frame's center wobbles a
   little as the eye turns.
-- **k and the map from the rig** (`slip_geometry`, `eye_model.hpp`): a typical eye where the
-  head model has this eye (else a typical head's), moved through its camera's pinhole, with
-  the nearest light's reflection. The 3D eye model's grid fits each eye's k (`center_k`), the one
-  that keeps the center still across its targets; later one-target runs keep it.
+- **k and the map from the rig** (`slip_geometry`, `eye_model.hpp`): the eye's shape (the eye
+  model's, else the default's) where the head model has this eye (else a typical head's), moved
+  through its camera's pinhole, with the nearest light's reflection. The 3D eye model's grid fits
+  each eye's k, the one that keeps the center still across its targets, and keeps it as the
+  cornea's center it measures (8.5); k comes back from the shape, the same, and later one-target
+  runs keep the shape.
 - **Which glint is the cornea's** (the PI: P1 is much brighter): `glints.blob`'s first glint is the
   nearest to the pupil of the spots with at least a quarter of the brightest's light; the others
   follow, nearest first. Telling the glints apart is open (the roadmap's *Which glint is which*).
 - **Where the head was:** each fit, a grid or one target, keeps per eye where `eye.center` put the
-  eye's center while it collected (`center_seen_px`, the median, with the k the model will have).
+  eye's center while it collected (`center_seen_px`, the median, with the shape the model will have
+  where the fit found the eye).
 - **`head.slip`** (part 4c), a frame-set step before the eyes, gives `oi/head/slip` for this frame,
   predicted from the frames before (decision 14). From the newest earlier frame with each eye's
   center (`oi/eye/center`'s `steady`, read from the past), each eye's place moved along its
@@ -1555,9 +1639,11 @@ The PI: "It should just be a pose and position of a camera, head, or eye, all re
   worked it out, turned into the head's axes.
 - **Every reader, every frame, the model where the globe is** (`GlobeOf::geometry`): the model as
   calibrated, moved as far as the poses have moved the globe since: its center in the image (the
-  globe's; for the pupil-to-glint vector, `vector_zero`, the vector a typical eye there shows
-  looking at its camera, with the light nearest it), and the camera's direction and roll as seen
-  from the globe. Nothing moved: the model exactly. In another camera of the same eye, on the
+  globe's; for the pupil-to-glint vector, `vector_zero`, the vector the eye's shape there shows
+  looking at its camera, with the light nearest it), the camera's direction and roll as seen from
+  the globe, and its size in the image: the pixel size at the pupil goes with the pupil's depth,
+  (d − p) / (d₀ − p), d the camera's distance from the globe now, d₀ at the calibration, p the eye's
+  pupil distance. Nothing moved: the model exactly. In another camera of the same eye, on the
   pupil: the model's eye where the globe shows there. `gaze.eye_model` (`place_eyes`), torsion and
   the eyelids take it.
 - *Not built:* the pupil projected through the camera's lens (the model stays orthographic about
@@ -1782,7 +1868,7 @@ center and changes size, no torsion from the pupil moving.
 ### 8.14 The cameras' models and the head model, in place of the rig (draft)
 
 **Status:** discussed with the PI 2026-11-18 and 19 (decisions 1 to 8, below); (a) built 2026-11-18,
-(b) and (c) 2026-11-19, (d) not. Revises 8.12's rig's usual eye.
+(b) and (c) 2026-11-19; decision 7 dropped, 8 not built. Revises 8.12's rig's usual eye.
 
 **Why.** The rig mixes the setup with the subject. Each camera is placed from the eye it sees, so
 putting the two eyes, and their cameras, in one frame takes `rig.eye_distance`: a person's, 63 mm,
@@ -1846,8 +1932,9 @@ ruler (8.13).
    settings `rig.camera<N>.*` (still where the rig is typed, Settings · Rig): a step that needs a
    camera's geometry reads it as an input (3.3), not the settings. The rig's box in the Data
    pipeline becomes the cameras' output.
-7. **Settings · Rig draws the head,** a sphere as the Monitor's head view draws it, with the eyes in
-   it from the head model (the typical head until a calibration finds this subject's).
+7. ~~**Settings · Rig draws the head,** a sphere as the Monitor's head view draws it.~~ Dropped
+   2026-11-19: the rig's frame drawn at the point between the eyes does it (the PI: *"no need for
+   head, coordinate system does that role well now"*).
 8. **An eye-distance slider in Settings · Rig, for display only:** to see where the cameras and the
    lights fall against eyes further apart or closer (*"may become handy. It just needs to be clear
    that is for display only"*). Said so beside it; never kept, never read by a step.
@@ -1856,7 +1943,7 @@ ruler (8.13).
 point between the eyes (decision 3), the settings changed without aliases and the sources giving
 theirs so; (c) the cameras' model, the lights copied into each camera's part (decisions 1, 2 and 6):
 about 60 reads of the rig's settings move to the model, each decoded once when it changes; (d) Settings · Rig
-(decisions 7 and 8).
+(decision 8; 7 dropped).
 
 **Later:** the screen as the target display's model; the eye's regions (the PI: *"Eye regions is a
 mess"*, without copies), 3.2.
@@ -1865,7 +1952,7 @@ mess"*, without copies), 3.2.
 `place_mm` and the head found (`head`: `left_mm`, `up_mm`, `roll_deg`, `eye_distance_mm`), moved out
 of `oi/model/eye`. `gaze.eye_model` (and `gaze.dpi`) fits it beside the eye model: each procedure's
 fit gives the eye model, then the head model from where it found each eye; a fit that places no eye
-takes the head model in effect out. A typical head (`EyePopulation::eye_distance_mm`, 63 mm) stands in until then:
+takes the head model in effect out. A typical head (`kTypicalEyeDistanceMm`, 63 mm) stands in until then:
 `usual_eye_places()`, `eye_view()`. Readers: `head.fixed` (the head found), `head.slip` (each eye's
 place, with the eye model's `center_seen_px`), `eye.center`, the regressions (which no longer read
 the eye model), the globe's accessor (`GlobeInputs`, `globe_setup`), the core aiming each fit's
@@ -2104,8 +2191,7 @@ the same `declare()` ([3.10](#310-at-run-time-the-sample)):
   commands (`source.<name>`, and `<name>.list` for one that lists its devices).
 
 `declare()` also gives its descriptions (`describe`, 11.2), the events it emits (`emits`), its
-procedures (`procedure`), what it reads from the core or the source and hands on outside the
-sample (`uses`, `gives`), and how far back or ahead it reads the samples (`reads_past`,
+procedures (`procedure`), and how far back or ahead it reads the samples (`reads_past`,
 `reads_ahead`, [23](#23-time-streams-and-steps-that-read-over-time-draft)). A source declares its
 settings in `declare_settings()`.
 
@@ -2297,8 +2383,13 @@ Decisions taken while a section was drafted are listed in that section too, with
 | 2026-11-19 | **A calibration file's steps: only those that feed what it read count** ([8.7](#87-calibration-files)): a step it never read from makes no difference, so *Demo video* runs `eyelids.edges` with its calibration file. |
 | 2026-11-19 | **The iris steps always give the pupil's center, the iris's; `iris_as_pupil` and the pupil size they gave go** (the PI: "it can be internal to the step and just have both outputs, don't care how it is calculated inside"): `iris.mediapipe` and `iris.sam` give `oi/pupil/center` as their own, how they work it out being theirs; the iris's diameter given as a pupil size, which nothing read, goes. |
 | 2026-11-19 | **Sinks connect as steps do; the Data pipeline still draws them apart, with no lines** ([3.8](#38-consumers-recording-streams-remote-clients), draft). |
+| 2026-11-19 | **Kappa a turn fixed in the eye; Listing's law** ([8.5](#85-the-basic-sets), [8.5.1](#851-torsion-from-the-iris-pattern)): the eye turned as Listing's law says for its line of sight, then its torsion about it, kappa from the line of sight to the pupil's axis in every position; back from the pupil's axis exactly; torsion the deviation from Listing's law; gaze and torsion read from one orientation, the measured torsion in it (the PI: "Yes, start with kappa", "Listing's law"). It was an offset of the Fick angles: gaze up to 0.8° off at 30° up. Built. |
+| 2026-11-19 | **Torsion is the camera's; the calibration gives the head's** ([8.5.1](#851-torsion-from-the-iris-pattern)): the torsion step uses the eye model to undo the distortion and reads the Fick angles in the camera's frame; `gaze.eye_model` turns the eye's orientation into the head's in 3D, exactly (the PI: "for distortion purposes, not for 3d pose determination", "Yes, make it exact"). No eye-model-in-the-image step: the steps that place the eye keep their inputs (the PI: "it just trades between more steps or more inputs moving around"). Built. |
+| 2026-11-19 | **An image a step gives; the torsion reference one frame's** ([3.2](#32-images) (b), [8.5.1](#851-torsion-from-the-iris-pattern)): `torsion.iris` gives its iris pattern (`oi/torsion/iris_pattern`); a procedure that reads an image holds each collected frame's, pooled, not copied (the PI: "Pooled, held"); *Set torsion reference* keeps the frame with the most iris seen and the roundest pupil (the PI: "most seen and least distorted … looking as close as possible to the camera"). `Models::complete` goes. Built. |
+| 2026-11-19 | **Images and regions are inputs and outputs** ([3.2](#32-images) (a)): the cameras' images the source's step's outputs, the eye regions and the eye images a face step's; steps require or can use them; `uses`, `gives`, `samples` and `targets` go. The Rig view's head (8.14 decision 7) dropped (the PI: "no need for head, coordinate system does that role well now"). Built. |
 | 2026-11-19 | **The cameras' model, the source's output** ([8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft) (c), decisions 1, 2 and 6): `oi/model/camera` made by the core from the rig's settings, the lights copied into each camera's part, given (not fitted); every step that read the rig's settings reads it as an input. The Data pipeline's Rig box goes: the source's box gives it, its card opens the rig. Built. |
 | 2026-11-19 | **The lights stay the rig's** ([8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft) decision 2, revised): typed once as now, copied into each camera's part of the cameras' model (the PI: "the lights are still defined in the rig the same way they are now, they will just be copied into the sources in the pipeline"). |
+| 2026-11-20 | **The eye model owns its shape; the glints measure the cornea; the pixel size follows the depth** ([8.5](#85-the-basic-sets), [8.8.1](#881-the-eye-model-placed-by-hand), [8.12](#812-the-eyes-places-parallax-and-the-head)): the PI: *"everything should come from the eye model. And it is the model itself that should have default values"*. `EyeShape` (the pupil's distance, the cornea's center and radius) is each eye's, its defaults the model's, Le Grand's, defined once; what isn't measured follows the eye's size; every reader (the eye model's fits and apply, eye.center, head.slip, torsion, the eyelids' sphere from the cornea's apex, DPI's P4 and center, the glints' and the drawing's helpers) takes it from the model. eye.center's k, fitted on the glints, measures the cornea's center (on the pupil-to-glint vector, the pupil's distance too), so `center_k` goes; by hand the cornea slider sets the cornea's center and the typed pupil's distance scales the shape. The pixel size where the globe is goes with the pupil's depth as the camera comes nearer or goes; `CameraRig::mm_per_px` takes a depth, the eye's pupil distance the caller's. A typical head's 63 mm is the head model's (`kTypicalEyeDistanceMm`). |
 
 ## 15. Open questions
 
@@ -3560,7 +3651,8 @@ globe is this frame, moved with the head and the slip
 ([8.5](#85-the-basic-sets)).
 
 **The geometry.** The lids' margins lie on a **lid sphere** around the center of rotation, a little
-bigger than the globe (decision 2): 13.5 mm (the cornea's apex), or as far out as placed corners.
+bigger than the globe (decision 2): from the cornea's apex (the eye model's shape, 13.5 mm typical),
+or as far out as placed corners.
 The eye's **corners** are two points on it, fixed on the head. Along a lid (decision 8) the azimuth
 goes evenly from corner to corner, and the elevation rises from the corners' line toward its
 **peak's**, m, as a quarter sine to a power, the lid's **fullness** (1 a sine, below 1 fuller near

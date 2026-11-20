@@ -55,12 +55,11 @@ Json item_json(const DeclaredItem& i, bool with_required) {
   return j;
 }
 
-/// A plugin as it declares itself: descriptions, what it reads (from the sample, the core, models)
-/// and what it produces (outputs, what it hands on, events), its procedures and its settings.
+/// A plugin as it declares itself: descriptions, what it reads and produces (measures, models,
+/// images, regions) and its events, its procedures and its settings.
 Json declaration_json(const std::string& id, const std::string& kind, const std::string& description,
                       const PluginDeclaration& d, const Settings& settings) {
   Json in = Json::array();
-  for (const auto& u : d.uses) in.push_back(item_json(u, true));
   for (const auto& i : d.inputs) {
     Json item = {{"id", i.def->id}, {"required", i.required}, {"note", i.note}};
     if (i.past) item["past"] = true;  // read from earlier frames
@@ -68,7 +67,6 @@ Json declaration_json(const std::string& id, const std::string& kind, const std:
   }
   Json out = Json::array();
   for (const auto& o : d.provides) out.push_back({{"id", o.def->id}, {"note", o.note}});
-  for (const auto& g : d.gives) out.push_back(item_json(g, false));
   for (const auto& e : d.events) out.push_back(item_json(e, false));
   Json j = {{"id", id},
             {"kind", kind},

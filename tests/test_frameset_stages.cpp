@@ -182,7 +182,12 @@ TEST_CASE("a camera that sees the face gives the views its frame-set steps give"
     explicit Gives(ViewsGiven g) : given(g) {}
     [[nodiscard]] std::string name() const override { return given == ViewsGiven::EachEye ? "test.each_eye" : "test.both_eyes"; }
     [[nodiscard]] ViewsGiven views_given() const override { return given; }
-    void declare(Declarations& d) override { d.describe("Gives views", "For tests", "For a test.", ""); }
+    void declare(Declarations& d) override {
+      d.describe("Gives views", "For tests", "For a test.", "");
+      (void)d.require<out::FrameFace>();
+      (void)d.provide<out::Views>();
+      if (given == ViewsGiven::EachEye) (void)d.provide<out::Image>();  // each eye's, cut out along its region
+    }
     void process(FrameSetContext&) override {}
   };
   static const bool registered = [] {
@@ -201,7 +206,11 @@ TEST_CASE("a camera that sees the face gives the views its frame-set steps give"
   REQUIRE((v[0].camera == 0 && v[0].eye == Eye::Left && !v[0].both));
   REQUIRE((v[1].camera == 0 && v[1].eye == Eye::Right && !v[1].both));
   REQUIRE(v[0].region.empty());  // the step finds the eyes in every frame
-  t.commands().invoke("pipeline.set", {{"frameset", {"test.both_eyes"}}});
+  // One image of both eyes: no eye image, so no eye steps, nor what reads theirs (as the SaccadeJS
+  // profile has none).
+  t.commands().invoke("pipeline.set", {{"frameset", {"test.both_eyes"}}, {"eye", nlohmann::json::array()}});
+  t.commands().invoke("calibration.set", {{"plugins", nlohmann::json::array()}});
+  t.set_analysis(nlohmann::json::array());
   v = t.views();
   REQUIRE(v.size() == 1);
   REQUIRE((v[0].camera == 0 && v[0].both));

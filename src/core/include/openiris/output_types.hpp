@@ -101,6 +101,15 @@ struct List {
 enum class Scope : std::uint8_t { View, Eye, Frame };
 const char* to_string(Scope scope);
 
+/// What an output is: its definition's `kind` (PLUGINS-SPEC 3), so where it lives and how it's read.
+/// Declared, provided and connected alike.
+enum class OutputKind : std::uint8_t {
+  Measure,  ///< In the sample, every frame (Out<T>, In<T>).
+  Model,    ///< Kept by the core, fitted now and then (3.3: ModelOut, ModelIn, through Models).
+  Image,    ///< Pixels for one frame, never in the sample (3.2): a camera's whole frame, an eye's, its colors.
+  Region,   ///< Where each eye's image is in a whole frame, for one frame (the eye regions, 4.1).
+};
+
 /// The field types of the definition files (docs/outputs/README.md).
 enum class FieldType : std::uint8_t { Number, Label, Point, Vector3, Quaternion, Euler, Ellipse, Radial, Vector, Polygon, List };
 const char* to_string(FieldType type);
@@ -141,10 +150,9 @@ struct OutputDef {
   /// or a remote engine, with no C++ type: its fields are then set to NaN, counts to 0.
   void (*init)(void* where) = nullptr;
   std::string json;  ///< The definition file, as written.
-  /// A model (kind "model", PLUGINS-SPEC 3.3): fitted now and then, kept by the core and saved with
-  /// calibrations, never in the sample. Declared and connected as any output; read and written
-  /// through Models.
-  bool model = false;
+  OutputKind kind = OutputKind::Measure;
+  /// In the sample (a measure): what has a slot, a column, a value per frame.
+  [[nodiscard]] bool in_sample() const { return kind == OutputKind::Measure; }
 };
 
 }  // namespace oi

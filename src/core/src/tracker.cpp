@@ -722,6 +722,10 @@ void Tracker::declare_plugins() {
     Declarations d(settings_, "source." + source_->name() + ".", kSourceStep, k);
     source_->declare(d);
     source_writes = !d.declaration().provides.empty();
+    // The cameras' images (PLUGINS-SPEC 3.2), as each camera sees: what eye and frame-set steps read.
+    for (const auto& image : camera_images(*source_, *settings_.snapshot())) {
+      if (const OutputDef* def = OutputCatalog::instance().find(image.id)) d.provide(*def, image.note);
+    }
     (void)d.provide<out::ModelCamera>(
         "Each camera: its lens, its pose from the point between the eyes, whether it sees through a mirror, what "
         "it's fixed to, and the lights; typed in (Settings, Rig) or the source's.");
@@ -910,27 +914,18 @@ void Tracker::declare_plugins() {
       problems.push_back(d.plugin + " reads ahead, which only eye steps can, for now");
       continue;
     }
-    for (const auto& u : d.uses) {
-      if (u.id == "image" || u.id == "color") {
-        problems.push_back(d.plugin + " reads ahead, so it runs after its frame's images are gone: it can't use the " + u.id);
+    for (const auto& in : d.inputs) {
+      if (in.def->kind == OutputKind::Image || in.def->kind == OutputKind::Region) {
+        problems.push_back(d.plugin + " reads ahead, so it runs after its frame's images are gone: it can't use the " +
+                           in.def->id);
       }
     }
   }
-  // Color (SPEC 8.1): the source keeps it only when a step uses it. A step that needs it can't run
-  // on cameras that give only luminance.
+  // Color (SPEC 8.1): the source keeps it only when a step reads it. One that needs it, on cameras
+  // that give only luminance, is a step whose input nothing provides (the layout says so).
   bool color = false;
-  {
-    bool cameras_give_color = false;
-    if (source_) {
-      for (const auto& c : source_->cameras()) cameras_give_color = cameras_give_color || c.color;
-    }
-    for (const auto& d : decls) {
-      for (const auto& u : d.uses) {
-        if (u.id != "color") continue;
-        color = true;
-        if (u.required && !cameras_give_color) problems.push_back(d.plugin + " needs color, and the source's cameras give only gray");
-      }
-    }
+  for (const auto& d : decls) {
+    for (const auto& in : d.inputs) color = color || in.def->id == "color";
   }
   color_wanted_.store(color, std::memory_order_relaxed);
   try {
@@ -1098,7 +1093,7 @@ std::vector<Column> Tracker::record_columns() const {
   if (!layout_) return {};
   bool views = false;
   for (const auto& d : declarations_) {
-    for (const auto& g : d.gives) views = views || g.id == "views";
+    for (const auto& o : d.provides) views = views || o.def->id == "views";
   }
   return SampleTable(*layout_, list, settings, views).columns();
 }
@@ -1226,27 +1221,21 @@ std::array<EyeRegion, kEyeCount> Tracker::eye_mapping() const {
 std::string Tracker::default_camera_view(int camera) const { return camera_view_of(*source_, camera); }
 
 Json Tracker::source_contract() const {
-  // Its own outputs (PLUGINS-SPEC 9.1), as it declared them: the step "source". Read first, so the
-  // profile's lock is never taken under the source's.
+  // What the source's step gives (PLUGINS-SPEC 9.1): its own outputs and the cameras' model, as
+  // declared. Read first, so the profile's lock is never taken under the source's.
   std::vector<std::pair<std::string, std::string>> own;
   for (const auto& d : declarations()) {
     if (d.plugin != kSourceStep) continue;
-    for (const auto& o : d.provides) own.emplace_back(o.def->id, o.note.empty() ? o.def->name : o.note);
+    for (const auto& o : d.provides) {
+      if (o.def->kind == OutputKind::Image) continue;  // the cameras' images: below, as they see now
+      own.emplace_back(o.def->id, o.note.empty() ? o.def->name : o.note);
+    }
   }
   std::shared_lock lock(source_mutex_);
   Json out = {{"id", source_ ? source_->name() : std::string()}, {"outputs", Json::array()}, {"cameras", Json::array()}};
   if (!source_) return out;
   const auto snap = settings_.snapshot();
   const auto cams = source_->cameras();
-  auto add = [&](const std::string& id, const std::string& note) {
-    for (auto& o : out["outputs"]) {
-      if (o["id"] == id) {
-        o["note"] = o["note"].get<std::string>() + "; " + note;
-        return;
-      }
-    }
-    out["outputs"].push_back({{"id", id}, {"note", note}});
-  };
   for (int c = 0; c < static_cast<int>(cams.size()); ++c) {
     std::string view = camera_view_of(*source_, c);
     const int i = settings_.index_of("cameras." + std::to_string(c) + ".sees");
@@ -1254,27 +1243,50 @@ Json Tracker::source_contract() const {
       if (const auto* v = std::get_if<std::string>(&snap->value(i))) view = *v;
     }
     const CameraInfo& cam = cams[static_cast<std::size_t>(c)];
-    const std::string& name = cam.name;
     // What an interface needs to draw it (ENGINE-SPEC 5.7): its sensor's size, its rate, its role.
-    out["cameras"].push_back({{"name", name},
+    out["cameras"].push_back({{"name", cam.name},
                               {"sees", view},
                               {"role", to_string(cam.role)},
                               {"width", cam.width},
                               {"height", cam.height},
                               {"frame_rate", cam.frame_rate},
                               {"color", cam.color}});
-    if (view == "nothing") continue;
-    if (view.find("eye") != std::string::npos) add("image", name + ": " + view);
-    else add("frame/" + view, name);
-    if (cam.color) add("color", name);
   }
-  if (!cams.empty()) add("samples", "Each frame's time stamp and number");
-  for (const auto& [id, note] : own) add(id, note);
+  // The cameras' images as each camera sees now (a camera's view changed while idle shows at once;
+  // the step declares them again when tracking starts), then the rest.
+  for (const auto& image : camera_images(*source_, *snap)) out["outputs"].push_back({{"id", image.id}, {"note", image.note}});
+  for (const auto& [id, note] : own) out["outputs"].push_back({{"id", id}, {"note", note}});
   const Capabilities caps = source_->capabilities();
   out["capabilities"] = {{"seekable", caps.seekable},
                          {"movable_roi", caps.movable_roi},
                          {"exposure_control", caps.exposure_control},
                          {"hardware_timestamps", caps.hardware_timestamps}};
+  return out;
+}
+
+std::vector<CameraImage> camera_images(const FrameSource& source, const SettingsSnapshot& settings) {
+  std::vector<CameraImage> out;
+  auto add = [&](const std::string& id, const std::string& note) {
+    for (auto& o : out) {
+      if (o.id == id) {
+        o.note += "; " + note;
+        return;
+      }
+    }
+    out.push_back({id, note});
+  };
+  const auto cams = source.cameras();
+  for (int c = 0; c < static_cast<int>(cams.size()); ++c) {
+    std::string view = camera_view_of(source, c);
+    if (const int i = settings.index_of("cameras." + std::to_string(c) + ".sees"); i >= 0) {
+      if (const auto* v = std::get_if<std::string>(&settings.value(i))) view = *v;
+    }
+    if (view == "nothing") continue;
+    const CameraInfo& cam = cams[static_cast<std::size_t>(c)];
+    if (view.find("eye") != std::string::npos) add("image", cam.name + ": " + view);
+    else add("frame/" + view, cam.name);
+    if (cam.color) add("color", cam.name);
+  }
   return out;
 }
 
@@ -1354,9 +1366,8 @@ std::vector<std::string> Tracker::produced_outputs() const {
   };
   for (const auto& d : declarations_) {
     for (const auto& o : d.provides) {
-      if (!o.def->model) add(o.def->id);  // a model isn't in the sample (PLUGINS-SPEC 3.3)
+      if (o.def->kind != OutputKind::Model) add(o.def->id);  // a model is kept once (PLUGINS-SPEC 3.3)
     }
-    for (const auto& g : d.gives) add(g.id);
   }
   return out;
 }
@@ -1596,6 +1607,7 @@ void Tracker::start_procedure(const std::string& plugin, const std::string& proc
                                                                          static_cast<double>(info->targets.size()))));
     last_result_ = Json();
   }
+  begin_run_images(plugin);
   procedure_active_ = true;
   add_event("calibration", "started: " + plugin + " " + info->name + " (" + std::to_string(info->targets.size()) +
                                (info->targets.size() == 1 ? " target)" : " targets)"));
@@ -1814,6 +1826,7 @@ void Tracker::stop_procedure() {
     }
   }
   procedure_active_ = false;
+  end_run_images();
   if (!was) return;
   {
     std::shared_lock lock(source_mutex_);
@@ -1868,7 +1881,56 @@ Json Tracker::calibration_status() const {
   return j;
 }
 
+void Tracker::begin_run_images(const std::string& plugin) {
+  std::string step;
+  for (std::size_t i = 0; i < calibrations_.size() && i < calibration_steps_.size(); ++i) {
+    if (calibrations_[i] && calibrations_[i]->name() == plugin) step = calibration_steps_[i].id;
+  }
+  std::vector<const OutputDef*> defs;
+  for (const auto& d : declarations()) {
+    if (d.plugin != step) continue;
+    for (const auto& in : d.inputs) {
+      if (in.def->kind == OutputKind::Image) defs.push_back(in.def);
+    }
+  }
+  std::lock_guard lock(run_images_mutex_);
+  run_image_defs_ = std::move(defs);
+  run_images_.clear();
+  run_images_.reserve(256);  // what the analysis thread lags behind by: allocated here, not per frame
+  run_reads_images_.store(!run_image_defs_.empty(), std::memory_order_relaxed);
+}
+
+void Tracker::end_run_images() {
+  run_reads_images_.store(false, std::memory_order_relaxed);
+  std::lock_guard lock(run_images_mutex_);
+  run_image_defs_.clear();
+  run_images_.clear();  // let go: back to the views' pools
+}
+
+void Tracker::hand_images_to_procedure(const SampleBlock& s) {
+  std::lock_guard lock(run_images_mutex_);
+  for (const OutputDef* def : run_image_defs_) {
+    for (std::size_t v = 0; v < pipelines_.size() && v < s.info.views.size(); ++v) {
+      if (!s.info.views[v].tracked) continue;  // not processed this frame: its images are older
+      if (auto image = pipelines_[v]->images().get(def)) {
+        run_images_.push_back({s.info.frame_number, {static_cast<int>(v), def, std::move(image)}});
+      }
+    }
+  }
+}
+
 void Tracker::advance_procedure(const SampleBlock& s) {
+  // This frame's images the procedure reads, handed over by the live thread; any of earlier frames
+  // left (not collected) let go.
+  std::vector<TaggedImage> images;
+  if (run_reads_images_.load(std::memory_order_relaxed)) {
+    std::lock_guard lock(run_images_mutex_);
+    std::erase_if(run_images_, [&](FrameImage& f) {
+      if (f.frame > s.info.frame_number) return false;
+      if (f.frame == s.info.frame_number) images.push_back(std::move(f.image));
+      return true;
+    });
+  }
   // Changes to show, and what to fit, decided under the lock; done after it (events and fitting
   // must not hold it: the UI reads the status every frame).
   int show = -1;
@@ -1895,6 +1957,7 @@ void Tracker::advance_procedure(const SampleBlock& s) {
       // three times, so the fit is that frame's.
       std::shared_ptr<const SampleBlock> frame = SampleBlock::copy_of(s);
       for (int k = 0; k < 3; ++k) run_.samples.push_back({0, run_.targets.front(), frame});
+      for (int k = 0; k < 3; ++k) run_.samples[run_.samples.size() - 1 - static_cast<std::size_t>(k)].images = images;
       collected = take_collected_locked();
     } else if (std::isnan(run_.phase_start)) {
       run_.phase_start = t;
@@ -1908,6 +1971,7 @@ void Tracker::advance_procedure(const SampleBlock& s) {
     } else if (t - run_.phase_start < run_.collect) {
       if (run_.samples.size() < run_.samples.capacity()) {
         run_.samples.push_back({run_.target, run_.targets[static_cast<std::size_t>(run_.target)], SampleBlock::copy_of(s)});
+        run_.samples.back().images = std::move(images);
       }
     } else if (++run_.target < n) {
       run_.collecting = false;
@@ -1965,6 +2029,7 @@ void Tracker::finish_teaching(std::uint64_t frame_number) {
 
 void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
   procedure_active_ = false;
+  end_run_images();
   {
     std::shared_lock lock(source_mutex_);
     if (source_) source_->show_target(false, 0, 0, kFarAway);
@@ -1986,7 +2051,7 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
     for (const auto& d : declared) {
       if (d.plugin != step) continue;
       for (const auto& o : d.provides) {
-        if (o.def->model) own.push_back(o.def->id);
+        if (o.def->kind == OutputKind::Model) own.push_back(o.def->id);
       }
     }
     std::erase_if(fit.models, [&](const Model& m) {
@@ -3458,7 +3523,7 @@ std::string Tracker::create_recorder(const std::string& name_arg) {
     std::lock_guard lock(profile_mutex_);
     cfg.layout = layout_;
     for (const auto& d : declarations_) {
-      for (const auto& g : d.gives) cfg.view_corners = cfg.view_corners || g.id == "views";
+      for (const auto& o : d.provides) cfg.view_corners = cfg.view_corners || o.def->id == "views";
     }
   }
   // Offline, the recorder may be slower than processing: wait for it rather than lose rows.
@@ -4210,6 +4275,8 @@ void Tracker::live_loop() {
         process_eye(*set, Eye::Left, *settings, b);
         process_eye(*set, Eye::Right, *settings, b);
       }
+      // The images a procedure reads, handed to it with this frame (PLUGINS-SPEC 3.2).
+      if (run_reads_images_.load(std::memory_order_relaxed)) hand_images_to_procedure(b);
       // Calibrated data from the models in effect (PLUGINS-SPEC 8).
       const Models models(&models_);
       for (auto& c : calibrations_) c->apply(b, models, *settings);

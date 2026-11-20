@@ -56,7 +56,7 @@ class HeadSkinStage : public Stage {
     min_match_ = Param<double>{s.declare_double(p + "min_match", 0.5, 0.0, 1.0, "",
                                                 "How alike the skin must be to the first frame's, once aligned (the "
                                                 "correlation of their pixels), to count as found.")};
-    d.uses("image", "The eye's image: its region (a rectangle, or the four corners a face stage gives) and the "
+    (void)d.require<out::Image>("The eye's image: its region (a rectangle, or the four corners a face stage gives) and the "
                     "frame around it.");
     skin_ = d.provide<out::sam::Skin>("Where the skin around the eye went since the first frame: shift, roll, scale.");
   }

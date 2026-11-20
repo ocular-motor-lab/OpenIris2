@@ -3,6 +3,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -17,6 +18,7 @@
 #include "openiris/calibration_file.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/eye_model.hpp"
+#include "openiris/head_angles.hpp"
 #include "openiris/rig.hpp"
 #include "openiris/sample_codec.hpp"
 #include "openiris/pipeline.hpp"
@@ -38,14 +40,6 @@ bool wait_for(const std::function<bool()>& done, double seconds) {
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
   return done();
-}
-
-/// A vector turned by a quaternion.
-Vec3 rotate(const Quaternion& q, const Vec3& v) {
-  // v' = v + 2w (u × v) + 2 u × (u × v), u = (x, y, z)
-  const double cx = q.y * v.z - q.z * v.y, cy = q.z * v.x - q.x * v.z, cz = q.x * v.y - q.y * v.x;
-  const double dx = q.y * cz - q.z * cy, dy = q.z * cx - q.x * cz, dz = q.x * cy - q.y * cx;
-  return {.x = v.x + 2 * (q.w * cx + dx), .y = v.y + 2 * (q.w * cy + dy), .z = v.z + 2 * (q.w * cz + dz)};
 }
 
 /// The eye model on its own: a pupil (and glints) before it, two eyes.
@@ -77,8 +71,7 @@ struct Bench {
     // A camera on each eye (0 left, 1 right): the rig's defaults, at 0.07 mm per pixel.
     for (int c = 0; c < kEyeCount; ++c) {
       declare_camera_rig(settings, c);
-      CameraRig rig = default_camera_rig(c);  // 50 mm in front of its eye, facing it
-      rig.focal_length = rig.focal_length_for(0.07, 50.0);
+      CameraRig rig = default_camera_rig(c, 0.07);  // 50 mm in front of its eye, facing it
       set_camera_rig(settings, c, rig, ChangeOrigin::Code);
     }
   }
@@ -196,6 +189,118 @@ TEST_CASE("the eye model's geometry: a line of sight to the image and back") {
   CHECK_THAT(turned.z, WithinAbs(d.z, 1e-12));
 }
 
+TEST_CASE("the eye's orientation: Listing's law, kappa a turn fixed in the eye, and back exactly") {
+  // PLUGINS-SPEC 8.5: the eye turned as Listing's law says for its line of sight, then its own
+  // torsion about the line of sight, kappa fixed in it from the line of sight to the pupil's axis.
+  // From the pupil's axis (and the torsion) back to the line of sight, exactly, for any gaze.
+  auto angle_between = [](const Vec3& a, const Vec3& b) {
+    const Vec3 c{.x = a.y * b.z - a.z * b.y, .y = a.z * b.x - a.x * b.z, .z = a.x * b.y - a.y * b.x};
+    return std::atan2(std::sqrt(c.x * c.x + c.y * c.y + c.z * c.z), a.x * b.x + a.y * b.y + a.z * b.z) * 180 /
+           3.14159265358979323846;
+  };
+  const Vec3 ahead{.x = 1, .y = 0, .z = 0};
+  double worst_added = 0;
+  for (const auto& [kh, kv] : {std::pair{5.0, 0.0}, std::pair{-5.0, 2.0}, std::pair{8.0, -3.0}}) {
+    for (const double h : {-35.0, -20.0, 0.0, 15.0, 30.0}) {
+      for (const double v : {-30.0, -10.0, 0.0, 20.0, 35.0}) {
+        for (const double t : {-6.0, 0.0, 4.0}) {
+          INFO("kappa " << kh << ", " << kv << "; gaze " << h << ", " << v << "; torsion " << t);
+          const Vec3 line = fick_direction(h, v);
+          const Quaternion eye = eye_orientation(line, t);
+          CHECK(angle_between(rotate(eye, ahead), line) < 1e-9);
+          CHECK_THAT(listing_torsion(eye), WithinAbs(t, 1e-9));
+          // Listing's law: with no torsion of its own, turned about an axis in the frontal plane.
+          if (t == 0.0) CHECK_THAT(eye_orientation(line, 0.0).x, WithinAbs(0.0, 1e-12));
+          const Vec3 axis = rotate(quaternion_product(eye, kappa_turn(kh, kv)), ahead);
+          CHECK(angle_between(line_of_sight(axis, kh, kv, t), line) < 1e-9);
+          // Kappa added to the axis's angles instead, the eye obeying Listing's law: off.
+          if (t == 0.0) {
+            const double ah = std::atan2(-axis.y, axis.x) * 180 / 3.14159265358979323846 + kh;
+            const double av = std::asin(axis.z) * 180 / 3.14159265358979323846 + kv;
+            worst_added = std::max(worst_added, angle_between(fick_direction(ah, av), line));
+          }
+        }
+      }
+    }
+  }
+  CHECK(worst_added > 0.5);
+  // Straight ahead with no torsion: the pupil's axis kappa away, as its Fick angles say.
+  const Vec3 axis = rotate(kappa_turn(5.0, 2.0), ahead);
+  CHECK_THAT(std::atan2(-axis.y, axis.x) * 180 / 3.14159265358979323846, WithinAbs(-5.0, 1e-12));
+  CHECK_THAT(std::asin(axis.z) * 180 / 3.14159265358979323846, WithinAbs(-2.0, 1e-12));
+  // Through the image and back.
+  EyeGeometry g;
+  g.center_x = 320;
+  g.center_y = 240;
+  g.gain = 160;
+  g.camera = {.azimuth = 8, .elevation = -25, .roll = 3, .direct_view = false};
+  g.kappa_h = 5;
+  g.kappa_v = 1;
+  for (const auto& [h, v] : {std::pair{0.0, 0.0}, std::pair{20.0, 15.0}, std::pair{-25.0, -20.0}}) {
+    double x = 0, y = 0, h2 = 0, v2 = 0;
+    REQUIRE(eye_project(g, h, v, x, y));
+    REQUIRE(eye_unproject(g, x, y, h2, v2));
+    CHECK_THAT(h2, WithinAbs(h, 1e-9));
+    CHECK_THAT(v2, WithinAbs(v, 1e-9));
+  }
+}
+
+TEST_CASE("a grid measures the cornea from the glints: eye.center's k, on the pupil and on the vector (PLUGINS-SPEC 8.5)") {
+  // An eye bigger than the default and its cornea's center nearer the center of rotation than in
+  // proportion: its glint moves glint_shift times as far as the cornea's center, which is
+  // cornea offset / pupil distance as far as the pupil. The grid's k gives the cornea back.
+  const EyeShape truth{.pupil_distance_mm = 11.0, .cornea_offset_mm = 5.0, .cornea_radius_mm = 7.8 * 11.0 / 10.4};
+  for (const bool vector : {false, true}) {
+    INFO((vector ? "pupil-to-glint vector" : "pupil"));
+    Bench bench;
+    bench.settings.set("calibration.gaze.eye_model.use_glints", vector);
+    std::array<EyeGeometry, 2> eyes{};
+    std::array<double, 2> share{};
+    for (std::size_t e = 0; e < 2; ++e) {
+      eyes[e] = {.center_x = 150 + 20.0 * static_cast<double>(e), .center_y = 110, .gain = truth.pupil_distance_mm / 0.07};
+      eyes[e].kappa_h = e == 0 ? kTypicalKappaNasalDeg : -kTypicalKappaNasalDeg;
+      const EyeView view = eye_view(camera_rig(*bench.settings.snapshot(), static_cast<int>(e)), static_cast<int>(e));
+      share[e] = slip_geometry(view, {}, truth).glint_shift * truth.cornea_offset_mm / truth.pupil_distance_mm;
+    }
+    std::vector<TaggedSample> samples;
+    const auto targets = grid_targets(3, 15);
+    for (std::size_t k = 0; k < targets.size(); ++k) {
+      std::shared_ptr<SampleBlock> b = SampleBlock::make(bench.layout);
+      for (int e = 0; e < kEyeCount; ++e) {
+        const auto i = static_cast<std::size_t>(e);
+        double px = 0, py = 0;
+        REQUIRE(eye_project(eyes[i], targets[k].h, targets[k].v, px, py));
+        const int view = bench.layout->view_of(static_cast<Eye>(e));
+        b->info.views[static_cast<std::size_t>(view)].tracked = true;
+        b->info.views[static_cast<std::size_t>(view)].camera = e;
+        b->write(bench.center, view, Status::Good).center = {px, py};
+        auto& g = b->write(bench.glints, view, Status::Good);
+        g.glints.count = 1;  // the light's offset from the cornea's center: constant, here 4 px right, 3 up
+        g.glints.items[0].position = {eyes[i].center_x + share[i] * (px - eyes[i].center_x) + 4,
+                                      eyes[i].center_y + share[i] * (py - eyes[i].center_y) - 3};
+      }
+      for (int r = 0; r < 5; ++r) {
+        samples.push_back({static_cast<int>(k), targets[k], b});
+        samples.back().eyes = {targets[k], targets[k]};
+      }
+    }
+    const auto r = bench.fit("grid", samples);
+    INFO(r.message);
+    REQUIRE(r.ok);
+    const auto m = bench.models.get("oi/model/eye");
+    for (const char* key : {"left", "right"}) {
+      INFO(key);
+      const Json& fitted = m->values[key]["fitted"];
+      CHECK(std::find(fitted.begin(), fitted.end(), Json("cornea")) != fitted.end());
+      ModelEye read;
+      REQUIRE(model_eye(m->values[key], read));
+      CHECK_THAT(read.shape.cornea_offset_mm, WithinAbs(truth.cornea_offset_mm, 0.02));
+      CHECK_THAT(read.shape.pupil_distance_mm, WithinAbs(truth.pupil_distance_mm, 0.05));
+      CHECK_THAT(read.shape.cornea_radius_mm, WithinAbs(truth.cornea_radius_mm, 0.01));  // in proportion
+    }
+  }
+}
+
 TEST_CASE("one target places a typical eye: exact when the eye is typical") {
   Bench bench;
   // The settings' starting values: 0.07 mm per pixel, the camera straight ahead, through a mirror.
@@ -203,8 +308,8 @@ TEST_CASE("one target places a typical eye: exact when the eye is typical") {
   for (std::size_t e = 0; e < 2; ++e) {
     typical.eyes[e].center_x = 150 + 20.0 * static_cast<double>(e);
     typical.eyes[e].center_y = 110;
-    typical.eyes[e].gain = EyePopulation::pupil_distance_mm / 0.07;
-    typical.eyes[e].kappa_h = e == 0 ? EyePopulation::kappa_nasal_deg : -EyePopulation::kappa_nasal_deg;
+    typical.eyes[e].gain = EyeShape{}.pupil_distance_mm / 0.07;
+    typical.eyes[e].kappa_h = e == 0 ? kTypicalKappaNasalDeg : -kTypicalKappaNasalDeg;
   }
   // No model: no gaze.
   auto s = bench.sample(typical.pupils(0, 0));
@@ -228,7 +333,10 @@ TEST_CASE("one target places a typical eye: exact when the eye is typical") {
   const Vec3 turned = rotate(ori->quaternion, {.x = 1, .y = 0, .z = 0});
   CHECK_THAT(turned.y, WithinAbs(dir->direction.y, 1e-9));
   CHECK_THAT(ori->euler.z, WithinAbs(12, 1e-6));
-  CHECK_THAT(ori->euler.x, WithinAbs(0, 1e-12));
+  // No torsion measured: the eye as Listing's law turns it (PLUGINS-SPEC 8.5), whose Fick torsion
+  // at an oblique gaze isn't zero.
+  CHECK_THAT(listing_torsion(ori->quaternion), WithinAbs(0, 1e-9));
+  CHECK_THAT(ori->euler.x, WithinAbs(euler_zyx_from_quaternion(eye_orientation(fick_direction(12, -7), 0.0)).x, 1e-6));
 }
 
 TEST_CASE("one target with the iris's width: the eye's size in the image from the iris") {
@@ -237,8 +345,8 @@ TEST_CASE("one target with the iris's width: the eye's size in the image from th
   for (std::size_t e = 0; e < 2; ++e) {
     typical.eyes[e].center_x = 160;
     typical.eyes[e].center_y = 120;
-    typical.eyes[e].gain = EyePopulation::pupil_distance_mm / 0.05;
-    typical.eyes[e].kappa_h = e == 0 ? EyePopulation::kappa_nasal_deg : -EyePopulation::kappa_nasal_deg;
+    typical.eyes[e].gain = EyeShape{}.pupil_distance_mm / 0.05;
+    typical.eyes[e].kappa_h = e == 0 ? kTypicalKappaNasalDeg : -kTypicalKappaNasalDeg;
   }
   for (const bool iris : {false, true}) {
     INFO((iris ? "with" : "without") << " the iris's width");
@@ -269,8 +377,8 @@ TEST_CASE("the iris's width: each model records the one it was made with, and a 
   for (std::size_t e = 0; e < 2; ++e) {
     typical.eyes[e].center_x = 160;
     typical.eyes[e].center_y = 120;
-    typical.eyes[e].gain = EyePopulation::pupil_distance_mm / 0.05;
-    typical.eyes[e].kappa_h = e == 0 ? EyePopulation::kappa_nasal_deg : -EyePopulation::kappa_nasal_deg;
+    typical.eyes[e].gain = EyeShape{}.pupil_distance_mm / 0.05;
+    typical.eyes[e].kappa_h = e == 0 ? kTypicalKappaNasalDeg : -kTypicalKappaNasalDeg;
   }
   Bench bench;
   bench.iris_px = 11.7 / 0.05;
@@ -303,13 +411,15 @@ TEST_CASE("the iris's width: each model records the one it was made with, and a 
   CHECK_FALSE(iris_locks(bench.models)[0].locked());
   CHECK(iris_width(*bench.settings.snapshot(), Models(&bench.models), 0) == 13.0);
   // An eye model without the width it was made with isn't an eye model (no old forms).
-  EyeGeometry g;
-  double mm_per_px = 0;
-  bool glints = false;
+  ModelEye read;
   Json eye = m->values["left"];
-  CHECK(eye_geometry_from_model(eye, g, mm_per_px, glints));
+  CHECK(model_eye(eye, read));
   eye.erase("iris_mm");
-  CHECK_FALSE(eye_geometry_from_model(eye, g, mm_per_px, glints));
+  CHECK_FALSE(model_eye(eye, read));
+  // Nor one without its shape: its cornea, as well as its size.
+  eye = m->values["left"];
+  eye.erase("cornea_offset_mm");
+  CHECK_FALSE(model_eye(eye, read));
 }
 
 TEST_CASE("a grid fits the eye, the camera where the rig says, corrects what's left, and one target re-places it") {
@@ -330,7 +440,7 @@ TEST_CASE("a grid fits the eye, the camera where the rig says, corrects what's l
     Subject subject;
     subject.glints = glints;
     const double mm_per_px = 0.062;
-    const double radius = (11.3 - (glints ? EyePopulation::cornea_offset_mm : 0.0));
+    const double radius = (11.3 - (glints ? EyeShape{}.cornea_offset_mm : 0.0));
     subject.eyes[0] = {.center_x = 140, .center_y = 130, .gain = radius / mm_per_px,
                        .camera = {.azimuth = 9, .elevation = -21, .roll = 4}, .kappa_h = 4.1, .kappa_v = 1.2};
     subject.eyes[1] = {.center_x = 175, .center_y = 125, .gain = radius / mm_per_px,
@@ -386,7 +496,7 @@ TEST_CASE("the eye model on synthetic eyes: one target, then a grid") {
   Tracker t;
   t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.eye_model"})}});
   // The synthetic eyes' rig gives the pixel size: 150 px per unit sine of a typical eye.
-  CHECK_THAT(camera_rig(*t.settings().snapshot(), 0).mm_per_px(50.0), WithinAbs(10.4 / 150, 1e-9));
+  CHECK_THAT(eye_view(camera_rig(*t.settings().snapshot(), 0), 0).mm_per_px, WithinAbs(10.4 / 150, 1e-9));
   t.commands().invoke("settings.set", {{"path", "calibration.gaze.eye_model.settle"}, {"value", 0.3}});
   t.commands().invoke("settings.set", {{"path", "calibration.gaze.eye_model.collect"}, {"value", 0.25}});
   t.commands().invoke("tracking.start");
@@ -594,8 +704,7 @@ struct HandBench {
     // mirror), at 0.07 mm per pixel.
     for (int c = 0; c < kEyeCount; ++c) {
       declare_camera_rig(settings, c);
-      CameraRig rig = default_camera_rig(c);  // 50 mm in front of its eye, facing it
-      rig.focal_length = rig.focal_length_for(0.07, 50.0);
+      CameraRig rig = default_camera_rig(c, 0.07);  // 50 mm in front of its eye, facing it
       set_camera_rig(settings, c, rig, ChangeOrigin::Code);
     }
   }
@@ -640,9 +749,9 @@ std::array<EyeGeometry, 2> typical_eyes(EyeCamera camera = {}) {
   for (std::size_t e = 0; e < 2; ++e) {
     eyes[e].center_x = 150 + 20.0 * static_cast<double>(e);
     eyes[e].center_y = 110;
-    eyes[e].gain = EyePopulation::pupil_distance_mm / 0.07;
+    eyes[e].gain = EyeShape{}.pupil_distance_mm / 0.07;
     eyes[e].camera = camera;
-    eyes[e].kappa_h = e == 0 ? EyePopulation::kappa_nasal_deg : -EyePopulation::kappa_nasal_deg;
+    eyes[e].kappa_h = e == 0 ? kTypicalKappaNasalDeg : -kTypicalKappaNasalDeg;
   }
   return eyes;
 }
@@ -658,8 +767,8 @@ Json placement_of(const std::array<EyeGeometry, 2>& eyes, bool zero = false) {
   Json placed = {{"zero", zero}};
   for (std::size_t e = 0; e < 2; ++e) {
     placed[e == 0 ? "left" : "right"] = {{"center", {eyes[e].center_x, eyes[e].center_y}},
-                                         {"mm_per_px", EyePopulation::pupil_distance_mm / eyes[e].gain},
-                                         {"pupil_distance_mm", EyePopulation::pupil_distance_mm},
+                                         {"mm_per_px", EyeShape{}.pupil_distance_mm / eyes[e].gain},
+                                         {"shape", eye_shape_json(EyeShape{})},
                                          {"kappa_deg", {eyes[e].kappa_h, eyes[e].kappa_v}}};
   }
   return placed;
@@ -678,7 +787,7 @@ TEST_CASE("the eye model placed by hand: exact when the globe is put where it is
   const auto m = bench.models.get("oi/model/eye");
   REQUIRE(m);
   CHECK(m->source == "by hand");
-  CHECK(m->values["left"]["placed"] == Json::array({"center", "scale", "pupil_distance", "kappa"}));
+  CHECK(m->values["left"]["placed"] == Json::array({"center", "scale", "shape", "kappa"}));
   CHECK(m->values["left"]["fitted"].empty());
   auto s = bench.sample(pupils_of(eyes, 12, -7));
   const auto gaze = bench.gaze(*s);
@@ -688,14 +797,13 @@ TEST_CASE("the eye model placed by hand: exact when the globe is put where it is
     CHECK_THAT(g->v, WithinAbs(-7, 1e-6));
     CHECK(g->basis == gaze_basis::kByHand);  // no grid has checked it
   }
-  // Torsion reads the same model (eye_geometry_from_model).
-  EyeGeometry g;
-  double mm = 0;
-  bool vector = true;
-  REQUIRE(eye_geometry_from_model(m->values["left"], g, mm, vector));
-  CHECK_FALSE(vector);
-  CHECK_THAT(g.center_x, WithinAbs(150, 1e-12));
-  CHECK_THAT(mm, WithinAbs(0.07, 1e-12));
+  // Torsion reads the same model (model_eye).
+  ModelEye read;
+  REQUIRE(model_eye(m->values["left"], read));
+  CHECK_FALSE(read.glints);
+  CHECK_THAT(read.geometry.center_x, WithinAbs(150, 1e-12));
+  CHECK_THAT(read.mm_per_px, WithinAbs(0.07, 1e-12));
+  CHECK_THAT(read.shape.cornea_offset_mm, WithinAbs(EyeShape{}.cornea_offset_mm, 1e-12));
 }
 
 TEST_CASE("the eye model placed by hand: where placing starts") {
@@ -708,7 +816,7 @@ TEST_CASE("the eye model placed by hand: where placing starts") {
       // A light at the camera: its glint is where the cornea's center is in the image, 5.7 mm
       // along the pupil's axis.
       for (std::size_t e = 0; e < 2; ++e) {
-        const double k = EyePopulation::cornea_offset_mm / EyePopulation::pupil_distance_mm;
+        const double k = EyeShape{}.cornea_offset_mm / EyeShape{}.pupil_distance_mm;
         g[e] = {eyes[e].center_x + k * (p[e][0] - eyes[e].center_x), eyes[e].center_y + k * (p[e][1] - eyes[e].center_y)};
       }
     }
@@ -718,7 +826,7 @@ TEST_CASE("the eye model placed by hand: where placing starts") {
   // Nothing in effect, no glints: typical values, as if the eye looked straight ahead.
   Json w = bench.model->placing("by_hand", frame_at(0, 0, false), Models(&bench.models), *snap);
   REQUIRE(w["eyes"].contains("left"));
-  CHECK(w["eyes"]["left"]["from"] == "typical values, the eye looking straight ahead");
+  CHECK(w["eyes"]["left"]["from"] == "the default eye model, looking straight ahead");
   CHECK_THAT(w["eyes"]["left"]["start"]["center"][0].get<double>(), WithinAbs(150, 1e-6));
   CHECK_THAT(w["eyes"]["left"]["start"]["mm_per_px"].get<double>(), WithinAbs(0.07, 1e-9));
   CHECK(w["eyes"]["left"]["pupil"].is_array());
@@ -782,7 +890,13 @@ TEST_CASE("the eye model placed by hand: what doesn't fit is refused, and a grid
   }
   SECTION("a pupil's distance no eye has") {
     Json placed = placement_of(eyes);
-    placed["left"]["pupil_distance_mm"] = 3.0;
+    placed["left"]["shape"]["pupil_distance_mm"] = 3.0;
+    placed.erase("right");
+    CHECK_FALSE(bench.place(placed, frame).ok);
+  }
+  SECTION("a cornea no eye has: its center in front of the pupil") {
+    Json placed = placement_of(eyes);
+    placed["left"]["shape"]["cornea_offset_mm"] = 11.0;
     placed.erase("right");
     CHECK_FALSE(bench.place(placed, frame).ok);
   }
@@ -831,11 +945,11 @@ TEST_CASE("one target after a placement by hand moves the globe and says how far
 TEST_CASE("the eye model drawn for placing it: the iris's ellipse and the globe") {
   // Le Grand's eye with an 11.7 mm iris, the rendered eyes': the limbus 10.86 mm in front of the
   // center of rotation, the sclera 12.34 mm around it.
-  const EyeOutline o = eye_outline(11.7);
+  const EyeOutline o = eye_outline(EyeShape{}, 11.7);
   CHECK_THAT(o.limbus_depth_mm, WithinAbs(10.859, 1e-3));
   CHECK_THAT(o.globe_radius_mm, WithinAbs(12.335, 1e-3));
   // Looking at the camera: the pupil on the center, the iris a circle.
-  EyeDrawing d = eye_drawing(100, 80, 0.05, 10.4, 100, 80, 11.7);
+  EyeDrawing d = eye_drawing(100, 80, 0.05, EyeShape{}, 100, 80, 11.7);
   REQUIRE(d.valid);
   CHECK_THAT(d.limbus_major, WithinAbs(5.85 / 0.05, 1e-9));
   CHECK_THAT(d.limbus_minor, WithinAbs(d.limbus_major, 1e-9));
@@ -843,7 +957,7 @@ TEST_CASE("the eye model drawn for placing it: the iris's ellipse and the globe"
   // Turned 30° to the image's right: narrower along the turn by cos 30°, the cornea and the limbus
   // on the axis.
   const double off = 10.4 * 0.5 / 0.05;
-  d = eye_drawing(100, 80, 0.05, 10.4, 100 + off, 80, 11.7);
+  d = eye_drawing(100, 80, 0.05, EyeShape{}, 100 + off, 80, 11.7);
   REQUIRE(d.valid);
   CHECK_THAT(d.turned_deg, WithinAbs(30, 1e-9));
   CHECK_THAT(d.limbus_minor / d.limbus_major, WithinAbs(std::cos(30 * 3.14159265358979 / 180), 1e-9));
@@ -851,7 +965,7 @@ TEST_CASE("the eye model drawn for placing it: the iris's ellipse and the globe"
   CHECK_THAT(d.cornea_x, WithinAbs(100 + off * 5.7 / 10.4, 1e-9));
   CHECK_THAT(std::cos(d.limbus_angle), WithinAbs(0, 1e-9));  // the major axis up and down
   // The pupil beyond the pupil's sphere: no eye puts it there.
-  CHECK_FALSE(eye_drawing(100, 80, 0.05, 10.4, 100 + 300, 80, 11.7).valid);
+  CHECK_FALSE(eye_drawing(100, 80, 0.05, EyeShape{}, 100 + 300, 80, 11.7).valid);
 }
 
 TEST_CASE("the eye model placed by hand through the commands, on synthetic eyes") {
@@ -974,7 +1088,6 @@ class TruthIrisStage : public Stage {
   [[nodiscard]] std::string name() const override { return "test.iris_truth"; }
   void declare(Declarations& d) override {
     d.describe("Iris (the truth's)", "The rendered eyes' iris width", "For tests.", "oi/iris/size from the truth.");
-    d.uses("samples", "Every frame.");
     size_ = d.provide<out::IrisSize>("The truth's width, per eye.");
   }
   void process(ViewContext& v) override {
@@ -1064,7 +1177,7 @@ TEST_CASE("the iris's width on rendered eyes: a grid with the true width gives t
     pd[static_cast<std::size_t>(e)] = pupil_distance(first, e);
     INFO("eye " << e);
     CHECK(first["values"][e == 0 ? "left" : "right"]["iris_mm"] == 11.7);
-    CHECK_THAT(pd[static_cast<std::size_t>(e)], WithinAbs(EyePopulation::pupil_distance_mm, 0.3));
+    CHECK_THAT(pd[static_cast<std::size_t>(e)], WithinAbs(10.4, 0.3));  // Le Grand's entrance pupil, the rendered eyes'
   }
   double worst = 0;
   for (const Target at : {Target{6, -4}, Target{-8, 5}}) worst = std::max(worst, gaze_error(t, *source, at));

@@ -2401,8 +2401,8 @@ class App {
       const double z2 = p.z * std::cos(pitch) - x1 * std::sin(pitch);
       return ImVec2(static_cast<float>(y1), static_cast<float>(-z2));
     };
-    const double half = oi::EyePopulation::eye_distance_mm * 0.5;  // a typical head's (PLUGINS-SPEC 8.14)
-    const P3 left_eye{0, half, 0}, right_eye{0, -half, 0}, middle{0, 0, 0};
+    const oi::EyePlaces usual = oi::usual_eye_places();  // a typical head's (PLUGINS-SPEC 8.14)
+    const P3 left_eye{usual[0].x, usual[0].y, usual[0].z}, right_eye{usual[1].x, usual[1].y, usual[1].z}, middle{0, 0, 0};
     auto origin_of = [&](const RigCamera& c) {
       if (c.sees == "left eye") return left_eye;
       if (c.sees == "right eye") return right_eye;
@@ -2475,18 +2475,25 @@ class App {
       axis({0, 0, kLen}, IM_COL32(66, 133, 244, 255), "+z up");
       dl->AddCircleFilled(o, 3.0f, col::kText);
     }
+    // Each eye's globe as large as the default eye model makes it for the subject's iris.
+    auto globe_px = [&](int eye) {
+      const double iris = subject_iris(eye);
+      return std::isfinite(iris) ? static_cast<float>(oi::eye_outline(oi::EyeShape{}, iris).globe_radius_mm) * scale : 0.0f;
+    };
     // The eyes where they usually are, dashed: no subject's sit exactly there (PLUGINS-SPEC 8.12).
-    for (const P3 e : {left_eye, right_eye}) {
+    for (int eye = 0; eye < oi::kEyeCount; ++eye) {
+      const P3 e = eye == 0 ? left_eye : right_eye;
       std::vector<ImVec2> outline;
       const ImVec2 c = to_screen(e);
+      const float r = globe_px(eye);
       for (int k = 0; k <= 32; ++k) {
         const float a = 6.2831853f * static_cast<float>(k) / 32.0f;
-        outline.emplace_back(c.x + 12.0f * scale * std::cos(a), c.y + 12.0f * scale * std::sin(a));
+        outline.emplace_back(c.x + r * std::cos(a), c.y + r * std::sin(a));
       }
-      dashed_polyline(dl, outline, e.y > 0 ? col::kLeft : col::kRight, 1.5f);
+      if (r > 0) dashed_polyline(dl, outline, eye == 0 ? col::kLeft : col::kRight, 1.5f);
     }
-    dl->AddText(small, small_px, to_screen({0, half, -16}), col::kLeftLight, "left eye");
-    dl->AddText(small, small_px, to_screen({0, -half, -16}), col::kRightLight, "right eye");
+    dl->AddText(small, small_px, to_screen({left_eye.x, left_eye.y, left_eye.z - 16}), col::kLeftLight, "left eye");
+    dl->AddText(small, small_px, to_screen({right_eye.x, right_eye.y, right_eye.z - 16}), col::kRightLight, "right eye");
     // This subject's eyes, solid, where the 3D eye model found them, moved with the head as the
     // sample shown says (PLUGINS-SPEC 8.12 part 4).
     {
@@ -2495,7 +2502,7 @@ class App {
       for (int e = 0; e < oi::kEyeCount; ++e) {
         if (!found[static_cast<std::size_t>(e)]) continue;
         const oi::Vec3& q = subject[static_cast<std::size_t>(e)];
-        dl->AddCircle(to_screen({q.x, q.y, q.z}), 12.0f * scale, e == 0 ? col::kLeft : col::kRight, 32, 2.0f);
+        if (const float r = globe_px(e); r > 0) dl->AddCircle(to_screen({q.x, q.y, q.z}), r, e == 0 ? col::kLeft : col::kRight, 32, 2.0f);
       }
     }
     // The cameras.
@@ -5236,8 +5243,9 @@ class App {
     std::vector<ImVec2> glints;
     double iris_mm = NAN;  // the subject's iris width (calibration.placing gives it), mm
     oi::EyeCamera rig;  // the camera seen from the eye, the rig's
-    // What's placed: the globe's center (px), the pixel size at the eye, the pupil's distance, kappa.
-    double cx = 0, cy = 0, mm_per_px = 0.07, pupil_distance = 10.4, kappa_h = 0, kappa_v = 0;
+    // What's placed: the globe's center (px), the pixel size at the eye, the eye's shape, kappa.
+    double cx = 0, cy = 0, mm_per_px = 0.07, kappa_h = 0, kappa_v = 0;
+    oi::EyeShape shape;
     oi::Json start = oi::Json::object();  // where placing started, and why
     std::string from;
     // The eye's corners, for the lids on the eye model (PLUGINS-SPEC 24.10): where the eyelid step
@@ -5259,7 +5267,6 @@ class App {
     std::string plugin, procedure, error;
     std::map<int, PlacingImage> images;  // by camera
     std::vector<PlacingEye> eyes;
-    double cornea_offset = 5.7, cornea_radius = 7.8, pd_min = 6.2, pd_max = 16;
     bool zero = false, follow = false;
   };
 
@@ -5296,12 +5303,6 @@ class App {
       pi.texture.upload(width, height);
     }
     const oi::Json what = w.value("placing", oi::Json::object());
-    placing_.cornea_offset = what.value("cornea_offset_mm", 5.7);
-    placing_.cornea_radius = what.value("cornea_radius_mm", 7.8);
-    if (const oi::Json r = what.value("pupil_distance_mm", oi::Json()); r.is_array() && r.size() == 2) {
-      placing_.pd_min = r[0].get<double>();
-      placing_.pd_max = r[1].get<double>();
-    }
     const oi::Json eyes = what.value("eyes", oi::Json::object());
     for (const auto& v : w.value("views", oi::Json::array())) {
       const std::string key = v.value("eye", std::string());
@@ -5345,7 +5346,8 @@ class App {
       e.cy = c[1].get<double>();
     }
     e.mm_per_px = s.value("mm_per_px", 0.07);
-    e.pupil_distance = s.value("pupil_distance_mm", oi::EyePopulation::pupil_distance_mm);
+    e.shape = oi::EyeShape{};
+    (void)oi::eye_shape_from_json(s.value("shape", oi::Json()), e.shape);  // the model in effect's, or the default's
     if (const oi::Json k = s.value("kappa_deg", oi::Json()); k.is_array() && k.size() == 2) {
       e.kappa_h = k[0].get<double>();
       e.kappa_v = k[1].get<double>();
@@ -5375,9 +5377,9 @@ class App {
   }
 
   /// The eye's corners where none were offered: either side of the globe, at its center's height,
-  /// at the lids' sphere (13.5 mm), the inner one toward the nose (the rig says which side).
+  /// at the lids' sphere (the cornea's apex), the inner one toward the nose (the rig says which side).
   void placing_corners_here(PlacingEye& e) const {
-    const double r = 13.5 / e.mm_per_px * 0.95;
+    const double r = e.shape.apex_mm() / e.mm_per_px * 0.95;
     // The nasal side in the image: the subject's right for the left eye, seen directly or through a mirror.
     const oi::EyeCameraAxes ax = oi::eye_camera_axes(e.rig);
     const double nasal_x = (e.key == "left" ? -1.0 : 1.0) * ax.right.y;  // the subject's right is head -y
@@ -5395,7 +5397,7 @@ class App {
     for (const auto& e : placing_.eyes) {
       placed[e.key] = {{"center", {e.cx, e.cy}},
                        {"mm_per_px", e.mm_per_px},
-                       {"pupil_distance_mm", e.pupil_distance},
+                       {"shape", oi::eye_shape_json(e.shape)},
                        {"kappa_deg", {e.kappa_h, e.kappa_v}}};
       if (e.corners) placed[e.key]["corners"] = {{"inner", {e.inner_x, e.inner_y}}, {"outer", {e.outer_x, e.outer_y}}};
     }
@@ -5534,7 +5536,7 @@ class App {
     dl->PopClipRect();
     // The iris and the globe follow the subject's iris width, set here or in Models in effect (PLUGINS-SPEC 8.13).
     if (const double now = subject_iris(e.key == "left" ? 0 : 1); now > 0) e.iris_mm = now;
-    const oi::EyeDrawing d = oi::eye_drawing(e.cx, e.cy, e.mm_per_px, e.pupil_distance, px, py, e.iris_mm);
+    const oi::EyeDrawing d = oi::eye_drawing(e.cx, e.cy, e.mm_per_px, e.shape, px, py, e.iris_mm);
     const bool has_pupil = !std::isnan(px) && !std::isnan(py);
     const ImVec2 c = to_screen(e.cx, e.cy);
     const ImVec2 k = to_screen(d.cornea_x, d.cornea_y);
@@ -5562,14 +5564,16 @@ class App {
         e.cy += io.MouseDelta.y / scale;
       } else if (e.drag == 2) {
         const double r = std::hypot(mx - e.cx, my - e.cy);
-        if (r > 2) e.mm_per_px = std::clamp(oi::eye_outline(e.iris_mm).globe_radius_mm / r, 1e-4, 2.0);
+        if (r > 2) e.mm_per_px = std::clamp(oi::eye_outline(e.shape, e.iris_mm).globe_radius_mm / r, 1e-4, 2.0);
       } else if (e.drag == 4 || e.drag == 5) {
         (e.drag == 4 ? e.inner_x : e.outer_x) = mx;
         (e.drag == 4 ? e.inner_y : e.outer_y) = my;
       } else if (e.drag == 3 && has_pupil) {
         const double ax = px - e.cx, ay = py - e.cy;
         const double t = ((mx - e.cx) * ax + (my - e.cy) * ay) / std::max(1e-9, ax * ax + ay * ay);
-        if (t > 0.05) e.pupil_distance = std::clamp(placing_.cornea_offset / t, placing_.pd_min, placing_.pd_max);
+        // The cornea's center that far along the pupil's axis: its share of the pupil's distance.
+        e.shape.cornea_offset_mm = std::clamp(t * e.shape.pupil_distance_mm, e.shape.min_cornea_offset_mm(),
+                                              e.shape.max_cornea_offset_mm());
       }
     }
     if (!active) e.drag = 0;
@@ -5638,7 +5642,7 @@ class App {
       e.cx = xy[0];
       e.cy = xy[1];
     }
-    const double globe_mm = oi::eye_outline(e.iris_mm).globe_radius_mm;
+    const double globe_mm = oi::eye_outline(e.shape, e.iris_mm).globe_radius_mm;
     double diameter = 2 * globe_mm / e.mm_per_px;
     const double dmin = 2.0, dmax = 20000.0;
     if (ImGui::DragScalar("Globe's diameter, px", ImGuiDataType_Double, &diameter, 0.5f, &dmin, &dmax, "%.1f")) {
@@ -5648,8 +5652,26 @@ class App {
       ui::tooltip("The globe, %.1f mm across for an iris %.1f mm wide (Iris width, the subject's): a pixel at the eye is %.4f mm.",
                   2 * globe_mm, e.iris_mm, e.mm_per_px);
     }
-    ImGui::DragScalar("Pupil's distance, mm", ImGuiDataType_Double, &e.pupil_distance, 0.02f, &placing_.pd_min, &placing_.pd_max, "%.2f");
-    if (ImGui::IsItemHovered()) ui::tooltip("From the center of rotation to the pupil seen through the cornea: 10.4 mm in a typical eye.");
+    double pupil_mm = e.shape.pupil_distance_mm;
+    if (ImGui::DragScalar("Pupil's distance, mm", ImGuiDataType_Double, &pupil_mm, 0.02f, &oi::EyeShape::kMinPupilDistanceMm,
+                          &oi::EyeShape::kMaxPupilDistanceMm, "%.2f")) {
+      e.shape = e.shape.scaled_to(pupil_mm);  // the eye's size: the cornea follows
+    }
+    if (ImGui::IsItemHovered()) {
+      ui::tooltip("From the center of rotation to the pupil seen through the cornea: the eye's size, %.1f mm in a typical "
+                  "eye. The cornea follows in proportion.",
+                  oi::EyeShape{}.pupil_distance_mm);
+    }
+    double cornea = e.shape.cornea_offset_mm;
+    const double cornea_min = e.shape.min_cornea_offset_mm(), cornea_max = e.shape.max_cornea_offset_mm();
+    if (ImGui::DragScalar("Cornea's center, mm", ImGuiDataType_Double, &cornea, 0.02f, &cornea_min, &cornea_max, "%.2f")) {
+      e.shape.cornea_offset_mm = std::clamp(cornea, cornea_min, cornea_max);
+    }
+    if (ImGui::IsItemHovered()) {
+      ui::tooltip("From the center of rotation to the cornea's center (o), where the glints show it: %.1f mm in a typical "
+                  "eye of this size. Its sphere is %.2f mm in radius.",
+                  oi::EyeShape{}.scaled_to(e.shape.pupil_distance_mm).cornea_offset_mm, e.shape.cornea_radius_mm);
+    }
     double kappa[2] = {e.kappa_h, e.kappa_v};
     if (ImGui::DragScalarN("Kappa, deg", ImGuiDataType_Double, kappa, 2, 0.05f, nullptr, nullptr, "%.1f")) {
       e.kappa_h = kappa[0];
@@ -5689,7 +5711,7 @@ class App {
       oi::EyeGeometry g;
       g.center_x = e.cx;
       g.center_y = e.cy;
-      g.gain = e.pupil_distance / e.mm_per_px;
+      g.gain = e.shape.pupil_distance_mm / e.mm_per_px;
       g.camera = e.rig;
       g.kappa_h = e.kappa_h;
       g.kappa_v = e.kappa_v;
@@ -7236,7 +7258,9 @@ class App {
     /// Boxes that aren't steps (procedures, the display) have none: lines then follow the IDs.
     bool steps = false;
     std::map<std::string, std::string> from;
-    int number = 0;  // a step's place in the order steps run, as its card says (0: not a step)
+    /// An eye step: how many eye images it runs on each frame ("× 2, one per eye"), said on its
+    /// image input.
+    std::string images;
     // 0: every frame; 3: calibration, every frame (after the eyes); 1: during calibration (the
     // target display); 2: after each sample (a step that reads ahead, analysis). Calibration's
     // lanes share a band.
@@ -7410,12 +7434,12 @@ class App {
     for (const auto& o : from.outputs) out = out || o.id == id;
     for (const auto& i : to.inputs) in = in || i.id == id;
     if (!out || !in) return false;
-    // A step's input comes from the step it's connected to (PLUGINS-SPEC 18.3), a model from the
-    // fit box of the step that fits it ("<step>#fit"); what the core or the source hands on (the
-    // image, the views) follows its ID.
-    if (to.steps && from.kind != FlowKind::Camera) {
+    // A step's input comes from the step it's connected to (PLUGINS-SPEC 18.3): the cameras' box is
+    // the step "source", a model's from the fit box of the step that fits it ("<step>#fit").
+    if (to.steps) {
       const auto it = to.from.find(id);
-      if (it != to.from.end()) return it->second == from.id.substr(0, from.id.find('#'));
+      const std::string step = from.kind == FlowKind::Camera ? std::string(oi::kSourceStep) : from.id.substr(0, from.id.find('#'));
+      if (it != to.from.end()) return it->second == step;
     }
     return true;
   }
@@ -7458,13 +7482,6 @@ class App {
     {
       int position = 0;
       for (const auto& a : steps_in("analysis")) nodes.push_back(step_node(a, position++));
-    }
-    // Each step's number, as its card has it: its place in the order steps run.
-    {
-      int number = 0;
-      for (auto& n : nodes) {
-        if (n.steps && n.lane != 1 && n.kind != FlowKind::Camera) n.number = ++number;
-      }
     }
     add_notes(nodes, source);
     for (auto& n : nodes) {
@@ -7558,15 +7575,16 @@ class App {
       if (eye != "both") ++views[eye == "right" ? 1 : 0];  // an image of both eyes has no eye steps
     }
     const int all = views[0] + views[1];
+    // How many eye images an eye step runs on each frame: said on its image input.
     std::string images;
     if (all == 0) {
-      images = "no eye images";
+      images = "× 0";
     } else if (views[0] == 0 || views[1] == 0) {
-      images = "× " + std::to_string(all) + (all == 1 ? " image" : " images") + ", " + (views[0] ? "left" : "right") + " eye only";
+      images = "× " + std::to_string(all) + ", " + (views[0] ? "left" : "right") + " only";
     } else if (views[0] == views[1]) {
-      images = "× " + std::to_string(all) + " images, " + (views[0] == 1 ? std::string("one") : std::to_string(views[0])) + " per eye";
+      images = "× " + std::to_string(all) + (views[0] == 1 ? std::string() : ", " + std::to_string(views[0]) + " per eye");
     } else {
-      images = "× " + std::to_string(all) + " images: " + std::to_string(views[0]) + " left, " + std::to_string(views[1]) + " right";
+      images = "× " + std::to_string(all) + ": " + std::to_string(views[0]) + " left, " + std::to_string(views[1]) + " right";
     }
     // A calibration: each eye's (its outputs are per eye) or both together, from each eye's first image.
     auto eyes_of = [&](const FlowNode& n) {
@@ -7589,7 +7607,7 @@ class App {
     };
     for (auto& n : nodes) {
       if (n.kind == FlowKind::Camera) n.note = cams;
-      else if (n.kind == FlowKind::Eye && n.lane == 0) n.note = images;
+      else if (n.kind == FlowKind::Eye && n.lane == 0) n.images = images;
       else if (n.lane == 3) n.note = eyes_of(n);
       if (n.lane == 1 && !n.procedures.empty()) n.note = n.procedures;
       if (n.reads_ahead) n.note = behind_note(n);
@@ -7726,8 +7744,8 @@ class App {
     const int all_cols = columns + 1;
     const float width = std::clamp((avail - gap_x * (all_cols - 1) - 2) / all_cols, 120.0f, 210.0f);
     const float lane_label = calibration || analysis ? small_px + 8 : 0;
-    // A step's title starts with its number, as on its card; what it runs on under it.
-    auto title = [](const FlowNode& n) { return n.number > 0 ? std::to_string(n.number) + "  " + n.name : n.name; };
+    // A step's title, and what it runs on under it.
+    auto title = [](const FlowNode& n) { return n.name; };
     auto note_h = [&](const FlowNode& n) {
       return n.note.empty() ? 0.0f : small->CalcTextSizeA(small_px, FLT_MAX, width - 2 * pad, n.note.c_str()).y + 2;
     };
@@ -7869,7 +7887,7 @@ class App {
             continue;
           }
           const bool lit = hovered == static_cast<int>(k) || hovered == static_cast<int>(j);
-          const ImU32 c = lit ? col::kAccent : col::rgb(0x8B94A3, 110);
+          const ImU32 c = lit ? col::kAccent : is_model(id) ? col::alpha(col::kModel, 150) : col::rgb(0x8B94A3, 110);
           const float th = lit ? 2.0f : 1.3f;
           const bool back = backward(from, to, id);
           std::size_t o = 0;
@@ -7923,7 +7941,8 @@ class App {
         const std::string& id = n.inputs[i].id;
         const bool lacking = !produced_before(nodes, id, n.order, n.lane);
         std::string label = output_name(id);
-        ImU32 c = lacking && n.inputs[i].required ? col::kWarn : lacking ? col::kTextFaint : col::kTextDim;
+        if (id == "image" && !n.images.empty()) label += " " + n.images;  // how many, each frame
+        ImU32 c = lacking && n.inputs[i].required ? col::kWarn : lacking ? col::kTextFaint : is_model(id) ? col::kModel : col::kTextDim;
         if (lacking) {
           label += n.inputs[i].required ? " (missing)" : " (optional)";
         } else if (auto s = n.model_state.find(id); s != n.model_state.end()) {
@@ -7946,11 +7965,11 @@ class App {
           std::snprintf(late, sizeof late, " · +%g ms", n.delay_ms);
           label += late;
         }
-        ImU32 label_col = used ? col::kTextDim : col::kTextFaint;
+        ImU32 label_col = !used ? col::kTextFaint : is_model(id) ? col::kModel : col::kTextDim;
         if (auto st = n.model_state.find(id); st != n.model_state.end()) {
           // A model its procedures make: where it stands.
           label += " · " + st->second;
-          label_col = st->second.rfind("none", 0) == 0 ? col::kWarn : col::kTextDim;
+          label_col = st->second.rfind("none", 0) == 0 ? col::kWarn : col::kModel;
         }
         const float w = small->CalcTextSizeA(small_px, FLT_MAX, 0, label.c_str()).x;
         // A dot for each sink that takes it, in the sink's color. Recording's can be clicked: a
@@ -7992,9 +8011,11 @@ class App {
       for (std::size_t i = 0; i < n.inputs.size(); ++i) {
         const bool lacking = n.inputs[i].required &&
                              !produced_before(nodes, n.inputs[i].id, n.order, n.lane);
-        dl->AddCircleFilled(input_at(n, i), 3.5f, lacking ? col::kWarn : col::kTextDim);
+        dl->AddCircleFilled(input_at(n, i), 3.5f, lacking ? col::kWarn : is_model(n.inputs[i].id) ? col::kModel : col::kTextDim);
       }
-      for (std::size_t o = 0; o < n.outputs.size(); ++o) dl->AddCircleFilled(output_at(n, o), 3.5f, col::kTextDim);
+      for (std::size_t o = 0; o < n.outputs.size(); ++o) {
+        dl->AddCircleFilled(output_at(n, o), 3.5f, is_model(n.outputs[o].id) ? col::kModel : col::kTextDim);
+      }
     }
     // Sinks: what each takes, listed; no lines (one per output would be too many).
     for (const auto& b : sink_boxes) {
@@ -8117,8 +8138,6 @@ class App {
       return w;
     };
 
-    int number = 0;
-    auto circled = [](int n) { return std::to_string(n); };
     // The steps in use, in the order they run, and which card shows each shared setting: the
     // last step that declares it (the pupil threshold, with the refined pupil).
     const std::vector<StepView> steps = steps_in_use();
@@ -8132,9 +8151,8 @@ class App {
       }
     }
     auto card = [&](const StepView& st) {
-      ++number;
       if (!want(st.id)) return;
-      draw_step_card(st, circled(number).c_str(), steps, nodes, owners, can_change);
+      draw_step_card(st, steps, nodes, owners, can_change);
     };
 
     // The source: which one, its own settings, what each camera sees and the camera controls.
@@ -8238,8 +8256,8 @@ class App {
       selected_step_.clear();
       ui::begin_card("hint");
       ImGui::PushTextWrapPos(0);
-      ui::card_title(number == 0 ? "No steps yet" : "Each box is a step");
-      ui::caption("%s", number == 0 ? "The pipeline is empty: add a step." :
+      ui::card_title(steps.empty() ? "No steps yet" : "Each box is a step");
+      ui::caption("%s", steps.empty() ? "The pipeline is empty: add a step." :
                   "Click one to see what it does, choose the plugin doing it, and change its settings here. "
                   "The buttons under the diagram add a source, a step, a calibration…: what can be added, and what each "
                   "needs first.");
@@ -8684,7 +8702,7 @@ class App {
   /// A step's card (UI-SPEC 4, PLUGINS-SPEC 18): what it does, its plugin (another that produces
   /// the same can take its place), where each input comes from, what reads its outputs, its
   /// settings.
-  void draw_step_card(const StepView& step, const char* number, const std::vector<StepView>& steps,
+  void draw_step_card(const StepView& step, const std::vector<StepView>& steps,
                       const std::vector<FlowNode>& nodes, const std::map<std::string, std::string>& owners, bool can_change) {
     const oi::Json* entry = catalog_entry(step.plugin);
     const std::string plugin_name = entry ? entry->value("name", step.plugin) : step.plugin;
@@ -8701,7 +8719,7 @@ class App {
     ImGui::PushID(step.id.c_str());
     ui::begin_card("step");
     ImGui::PushFont(ui::fonts().title);
-    ImGui::Text("%s  %s", number, step_name(step.id).c_str());
+    ImGui::TextUnformatted(step_name(step.id).c_str());
     ImGui::PopFont();
     if (step.missing) {
       draw_missing_step(step, can_change);

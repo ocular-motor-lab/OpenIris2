@@ -155,12 +155,14 @@ TEST_CASE("eyes.saccadejs turns a face photo into 128 numbers and a usability ra
   auto eyes = FrameSetStageRegistry::instance().create("eyes.saccadejs");
   REQUIRE(face);
   REQUIRE(eyes);
-  Declarations fd(settings, "pipeline.face.mediapipe.", "face.mediapipe", 0);
+  Declarations source(settings, "source.test.", "source", 0);  // the camera that sees the face
+  (void)source.provide<out::FrameFace>();
+  Declarations fd(settings, "pipeline.face.mediapipe.", "face.mediapipe", 1);
   face->declare(fd);
-  Declarations ed(settings, "pipeline.eyes.saccadejs.", "eyes.saccadejs", 1);
+  Declarations ed(settings, "pipeline.eyes.saccadejs.", "eyes.saccadejs", 2);
   eyes->declare(ed);
   REQUIRE(eyes->views_given() == ViewsGiven::BothEyes);
-  const auto layout = SampleLayout::build({fd.take(), ed.take()}, {});
+  const auto layout = SampleLayout::build({source.take(), fd.take(), ed.take()}, {});
   const auto snap = settings.snapshot();
   auto sample = SampleBlock::make(layout);
   {

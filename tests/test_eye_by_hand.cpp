@@ -46,9 +46,9 @@ EyeGeometry placed_from_truth(const RenderedEyeTruth& straight, const EyeView& v
   EyeGeometry g;
   g.center_x = straight.center_x + dx;
   g.center_y = straight.center_y;
-  g.gain = EyePopulation::pupil_distance_mm / (straight.mm_per_px * size);
+  g.gain = EyeShape{}.pupil_distance_mm / (straight.mm_per_px * size);
   g.camera = view.camera_place;
-  g.kappa_h = eye == Eye::Left ? EyePopulation::kappa_nasal_deg : -EyePopulation::kappa_nasal_deg;
+  g.kappa_h = eye == Eye::Left ? kTypicalKappaNasalDeg : -kTypicalKappaNasalDeg;
   return g;
 }
 
@@ -72,8 +72,7 @@ TEST_CASE("rendered eyes: the eye drawn for placing it by hand, and its gaze, ag
         const RenderedEyeTruth t = rendered_eye_truth(p, camera, eye, rendered_eye_looking(eye, 0, h, v, p));
         if (!std::isfinite(t.pupil_x) || !std::isfinite(t.iris_x)) continue;
         // The drawn iris, from the globe where it is and the pupil found, against the rendered limbus.
-        const EyeDrawing d = eye_drawing(g.center_x, g.center_y, straight.mm_per_px, EyePopulation::pupil_distance_mm,
-                                         t.pupil_x, t.pupil_y, 11.7);
+        const EyeDrawing d = eye_drawing(g.center_x, g.center_y, straight.mm_per_px, EyeShape{}, t.pupil_x, t.pupil_y, 11.7);
         REQUIRE(d.valid);
         const double width = std::abs(2 * std::sqrt(d.limbus_major * d.limbus_minor) - t.iris_diameter) / t.iris_diameter;
         worst_iris = std::max(worst_iris, std::hypot(d.limbus_x - t.iris_x, d.limbus_y - t.iris_y));
@@ -130,7 +129,8 @@ TEST_CASE("rendered eyes: where placing starts from the glints, against the glob
         }
         if (glints.empty() || !std::isfinite(t.pupil_x)) continue;
         double cx = 0, cy = 0;
-        REQUIRE(globe_from_glints(glints, t.pupil_x, t.pupil_y, from_eye, view.camera_place, view.distance, t.mm_per_px, cx, cy));
+        REQUIRE(globe_from_glints(glints, t.pupil_x, t.pupil_y, from_eye, EyeShape{}, view.camera_place, view.distance,
+                                  t.mm_per_px, cx, cy));
         const double off = std::hypot(cx - t.center_x, cy - t.center_y);
         worst = std::max(worst, off);
         if (h == 0 && v == 0) straight = off;
@@ -164,7 +164,7 @@ TEST_CASE("rendered eyes: where the lights put P1, against the truth (glints_of_
     }
     REQUIRE(view.pose.known);
     Point usual;
-    REQUIRE(rig_project(view.pose, view.usual, usual.x, usual.y));
+    REQUIRE(rig_project(view.pose, view.place, usual.x, usual.y));
     std::vector<Vec3> from_eye;
     for (int k = 0; k < rig.leds; ++k) {
       const auto& l = rig.led[static_cast<std::size_t>(k)];
@@ -180,9 +180,10 @@ TEST_CASE("rendered eyes: where the lights put P1, against the truth (glints_of_
         if (!std::isfinite(t.pupil_x)) continue;
         const Point pupil{t.pupil_x, t.pupil_y};
         std::vector<Point> from_true, from_rig;
-        REQUIRE(glints_of_lights({t.center_x, t.center_y}, pupil, from_eye, view.camera_place, view.distance,
+        REQUIRE(glints_of_lights({t.center_x, t.center_y}, pupil, from_eye, EyeShape{}, view.camera_place, view.distance,
                                  t.mm_per_px, from_true));
-        REQUIRE(glints_of_lights(usual, pupil, from_eye, view.camera_place, view.distance, view.mm_per_px, from_rig));
+        REQUIRE(glints_of_lights(usual, pupil, from_eye, EyeShape{}, view.camera_place, view.distance, view.mm_per_px,
+                                 from_rig));
         REQUIRE(from_true.size() == static_cast<std::size_t>(rig.leds));
         center_off = std::max(center_off, std::hypot(usual.x - t.center_x, usual.y - t.center_y) * t.mm_per_px);
         for (int j = 0; j < rig.leds; ++j) {
@@ -254,7 +255,7 @@ TEST_CASE("rendered eyes: the eye model placed by hand, through the commands, ag
       const RenderedEyeTruth straight = rendered_eye_truth(p, index(eye), eye, rendered_eye_looking(eye, 0, 0, 0, p));
       placed[to_string(eye)] = {{"center", {straight.center_x + dx, straight.center_y}},
                                 {"mm_per_px", straight.mm_per_px * size},
-                                {"pupil_distance_mm", EyePopulation::pupil_distance_mm},
+                                {"shape", eye_shape_json(EyeShape{})},
                                 {"kappa_deg", {eye == Eye::Left ? 5.0 : -5.0, 0.0}}};
     }
     t.commands().invoke("calibration.place", {{"placed", placed}});

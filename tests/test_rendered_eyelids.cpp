@@ -226,7 +226,7 @@ TEST_CASE("rendered eyes: eyelids.edges on the eye model: the corners found, the
     const RenderedEyeTruth c = rendered_eye_truth(p, index(eye), eye, rendered_eye_looking(eye, 0, 0, 0, p));
     placed[to_string(eye)] = {{"center", {c.center_x, c.center_y}},
                               {"mm_per_px", c.mm_per_px},
-                              {"pupil_distance_mm", EyePopulation::pupil_distance_mm},
+                              {"shape", eye_shape_json(EyeShape{})},
                               {"kappa_deg", {eye == Eye::Left ? 5.0 : -5.0, 0.0}}};
   }
   t.commands().invoke("calibration.place", {{"placed", placed}});

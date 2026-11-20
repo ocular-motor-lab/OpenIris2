@@ -6,12 +6,17 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <functional>
+#include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "openiris/tracker.hpp"
@@ -25,15 +30,31 @@ namespace {
 /// The demo videos' calibration, beside them: the Demo video profile loads it (profiles.cpp).
 constexpr const char* kDemoCalibration = "JorgeCalibration.json";
 
-/// The reference request Set torsion reference would make: the steadiest look, the head still
-/// (frames 190 to 240), for both eyes; the torsion step completes it with their patterns.
-void request_steady_reference(Tracker& t) {
-  const double rate = t.source()->cameras()[0].frame_rate;
-  Model m;
-  m.id = "oi/model/torsion_reference";
-  m.source = "typed";
-  m.values = {{"left", {{"from", 190 / rate}, {"to", 240 / rate}}}, {"right", {{"from", 190 / rate}, {"to", 240 / rate}}}};
-  t.models().set(m);
+/// Set torsion reference on the steadiest look, the head still (frame 215, in the middle of frames
+/// 190 to 240): the videos paused just before it, the procedure takes the next frame (one target on
+/// a file, SPEC 16.9). A frame with some head roll in it costs every frame after it.
+void set_steady_reference(Tracker& t) {
+  auto position = std::make_shared<std::atomic<std::int64_t>>(-1);
+  const int listener = t.on_sample([position](const SampleRef& s) { *position = s->info.source_position; });
+  auto wait = [](const std::function<bool()>& done, double seconds) {
+    const auto end = std::chrono::steady_clock::now() + std::chrono::duration<double>(seconds);
+    while (!done() && std::chrono::steady_clock::now() < end) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    return done();
+  };
+  t.commands().invoke("tracking.start");
+  t.commands().invoke("playback.pause");
+  t.commands().invoke("playback.seek", {{"position", 214}});
+  REQUIRE(wait([&] { return *position == 214; }, 30.0));
+  t.commands().invoke("calibration.start", {{"plugin", "torsion.reference"}, {"procedure", "reference"}});
+  t.commands().invoke("playback.step", {{"frames", 1}});
+  REQUIRE(wait([&] { return t.calibration_status()["active"] == false; }, 30.0));
+  INFO(t.calibration_status().dump());
+  REQUIRE(t.calibration_status()["result"]["ok"] == true);
+  t.remove_sample_listener(listener);
+  // Back to the start, playing, for the run that measures.
+  t.commands().invoke("playback.seek", {{"position", 0}});
+  t.commands().invoke("playback.play");
+  t.commands().invoke("tracking.stop");
 }
 
 /// The median absolute deviation, as a standard deviation.
@@ -56,10 +77,7 @@ TEST_CASE("torsion on the demo videos: the two eyes agree") {
   t.set_analysis(Json::array({"blinks.status"}));
   t.commands().invoke("playback.videos", {{"files", files}, {"loop", false}});
   REQUIRE(t.plugin_problems().empty());
-  // The reference: the steadiest look, the head still (frames 190 to 240), as Set torsion reference
-  // would take it. A window with some head roll in it blurs the reference and costs every frame
-  // after it.
-  request_steady_reference(t);
+  set_steady_reference(t);
   struct Row {
     std::int64_t frame = 0;
     std::array<Status, 2> status{};
@@ -128,8 +146,10 @@ TEST_CASE("torsion on the demo videos: the two eyes agree") {
   const double sd = robust_sd(diff);
   const double far = static_cast<double>(std::count_if(diff.begin(), diff.end(), [&](double d) { return std::abs(d - median) > 2; })) /
                      static_cast<double>(diff.size());
-  // Today: both measured in 83 % of the frames, 0.53 deg apart (robust SD), more than 2 deg apart in
-  // 0.2 %, about 11 of the 12 wedges counted. On the earlier, more compressed demo videos (until
+  // Today, the reference one frame's pattern (frame 215, PLUGINS-SPEC 3.2 (b)) and torsion looked for
+  // within 25 deg: both measured in 87 % of the frames, 0.59 deg apart (robust SD), more than 2 deg
+  // apart in 0.19 %, about 11 of the 12 wedges counted (within 15 deg: 83 %, 0.57 deg, 0.16 %). With the mean of frames 190 to 240 as the reference (until 2026-11-19): 83 %,
+  // 0.53 deg and 0.2 %. On the earlier, more compressed demo videos (until
   // 2026-11-16): 86 %, 0.68 deg and 1.4 %; before the wedges and the clip (then with the reference
   // at 660 to 760 and the frames from 800): 55 %, 1.4 deg and 15 %.
   CHECK(both > 0.75);
@@ -205,7 +225,7 @@ TEST_CASE("torsion on the demo videos: their calibration, made again", "[.demo-c
   Tracker t;
   (void)t.load_profile("Demo video");  // its calibration may be missing: it's being made
   t.commands().invoke("playback.videos", {{"files", files}, {"loop", false}});
-  request_steady_reference(t);
+  set_steady_reference(t);
   t.start(Pacing::AsFastAsPossible);
   REQUIRE(t.wait_until_finished(300.0));
   t.stop();

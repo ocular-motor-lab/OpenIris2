@@ -173,11 +173,10 @@ class IrisSamStage : public Stage {
     max_rms_ = Param<double>{s.declare_double(p + "max_rms", 0.05, 0.005, 0.2, "radii",
                                               "The most the iris's edge may stray from its circle (root mean "
                                               "square, as a fraction of its radius) for the circle to count.")};
-    d.uses("image", "The eye's image: its region, or the four corners a face stage gives.");
-    d.uses("color",
-           "The eye's colors, when the camera gives them (video files, webcams): SAM tells a dark iris from the "
-           "lashes far better in color.",
-           false);
+    (void)d.require<out::Image>("The eye's image: its region, or the four corners a face stage gives.");
+    (void)d.can_use<out::Color>(
+        "The eye's colors, when the camera gives them (video files, webcams): SAM tells a dark iris from the lashes far "
+        "better in color.");
     face_ = d.can_use<out::FaceDetection>("Whether a face was found: without one, this stage's outputs say so.");
     center_ = d.provide<out::IrisCenter>("The center of the circle through the iris's edge.");
     ellipse_ = d.provide<out::IrisEllipse>("That circle (major = minor = its diameter).");

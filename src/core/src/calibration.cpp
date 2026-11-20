@@ -142,6 +142,13 @@ std::shared_ptr<const Model> ModelStore::get(const std::string& id) const {
   return it == given_.end() ? nullptr : it->second;
 }
 
+const StepImage* TaggedSample::image(const ImageIn& in, int view) const {
+  for (const auto& i : images) {
+    if (i.view == view && i.def == in.def()) return i.image.get();
+  }
+  return nullptr;
+}
+
 std::shared_ptr<const Model> Models::get(const ModelIn& in) const {
   return store_ != nullptr && in.declared() ? store_->get(in.def()->id) : nullptr;
 }
@@ -152,10 +159,6 @@ std::shared_ptr<const Model> Models::get(const ModelOut& out) const {
 
 void Models::update(const ModelOut& out, const std::function<void(Model&)>& change) const {
   if (store_ != nullptr && out.declared()) store_->update(out.def()->id, change);
-}
-
-void Models::complete(const ModelIn& in, const std::function<void(Model&)>& change) const {
-  if (store_ != nullptr && in.declared()) store_->update(in.def()->id, change);
 }
 
 std::vector<std::shared_ptr<const Model>> ModelStore::all() const {
@@ -217,7 +220,7 @@ void screen_to_fick(double x, double y, double distance, double& h_deg, double& 
 }
 
 EyePlaces usual_eye_places() {
-  const double half = EyePopulation::eye_distance_mm / 2;
+  const double half = kTypicalEyeDistanceMm / 2;
   return {Vec3{.x = 0, .y = half, .z = 0}, Vec3{.x = 0, .y = -half, .z = 0}};  // the left eye to the subject's left, +y
 }
 
@@ -340,22 +343,10 @@ std::string wall_time_now() {
   return buf;
 }
 
-namespace {
-
-double median(std::vector<double> v) {
-  if (v.empty()) return kNaN;
-  const auto mid = v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2);
-  std::nth_element(v.begin(), mid, v.end());
-  return *mid;
-}
-
-}  // namespace
-
 void register_builtin_calibrations() {
   static bool done = false;
   if (done) return;
   done = true;
-  auto& r = CalibrationRegistry::instance();
   register_head_reference_calibration();
   register_eye_model_calibration();
   register_regression_calibrations();

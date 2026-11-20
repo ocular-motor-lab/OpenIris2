@@ -77,12 +77,12 @@ struct CameraRig {
   std::vector<RigLight> lights;
   bool lights_head_fixed = true;  ///< They move with the head (goggles), or stay with the world (a desk).
 
-  /// The size of a pixel at the pupil (mm) of an eye whose center of rotation is `distance` mm from
-  /// the camera, the pupil 10.4 mm in front of it: what a pinhole of this focal length gives there.
-  [[nodiscard]] double mm_per_px(double distance) const;
-  /// The focal length that gives `mm_per_px` at the pupil of an eye `distance` mm away, the rest as
-  /// it is (a source that knows its images' scale, not its lens).
-  [[nodiscard]] double focal_length_for(double mm_per_px, double distance) const;
+  /// The size of a pixel (mm) at `depth` mm in front of the camera: what a pinhole of this focal
+  /// length gives there. At an eye's pupil: the eye's center's distance less its pupil's (EyeShape).
+  [[nodiscard]] double mm_per_px(double depth) const;
+  /// The focal length that gives `mm_per_px` at `depth` mm in front of the camera, the rest as it is
+  /// (a source that knows its images' scale, not its lens).
+  [[nodiscard]] double focal_length_for(double mm_per_px, double depth) const;
 
   friend bool operator==(const CameraRig&, const CameraRig&) = default;
 };
@@ -94,7 +94,7 @@ void camera_body_axes(const CameraRig& rig, Vec3& forward, Vec3& right, Vec3& do
 void set_camera_orientation(CameraRig& rig, const Vec3& forward, const Vec3& right);
 /// `rig` placed `distance` mm from an eye's center of rotation at `eye` (the rig's frame), in the
 /// direction (`azimuth`, `elevation`) seen from it (Fick, deg, + to the subject's right and up),
-/// its axis on that eye's pupil looking straight ahead, 10.4 mm in front of its center, its roll
+/// its axis on that eye's pupil looking straight ahead (the default eye model's, EyeShape), its roll
 /// kept: a camera facing an eye. A camera that sees both eyes faces the point between them (`eye`
 /// 0, 0, 0).
 [[nodiscard]] CameraRig camera_facing(CameraRig rig, const Vec3& eye, double distance, double azimuth = 0.0,
@@ -102,6 +102,9 @@ void set_camera_orientation(CameraRig& rig, const Vec3& forward, const Vec3& rig
 /// The rig's defaults for a camera that sees eye `eye` (0 left, 1 right; −1: both, or neither): facing
 /// where a typical head's eye is (or the point between them), 50 mm away.
 [[nodiscard]] CameraRig default_camera_rig(int eye);
+/// The same with the lens that makes a pixel `mm_per_px` at its eye's pupil (the default eye
+/// model's): a source that knows its images' scale, not its lens.
+[[nodiscard]] CameraRig default_camera_rig(int eye, double mm_per_px);
 
 /// "rig.camera0.": the settings of camera `camera`.
 [[nodiscard]] std::string camera_rig_prefix(int camera);

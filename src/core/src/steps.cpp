@@ -153,7 +153,7 @@ StepPlan plan_steps(const std::vector<StepNode>& nodes) {
             plan.problems.push_back(me.id + " reads " + id + " from itself");
           } else if (!provides(static_cast<std::size_t>(j), in.def)) {
             plan.problems.push_back(me.id + " reads " + id + " from " + name + ", which doesn't produce it");
-          } else if (!in.def->model && reads_ahead(nodes[static_cast<std::size_t>(j)]) && live_path(nodes[i])) {
+          } else if (in.def->in_sample() && reads_ahead(nodes[static_cast<std::size_t>(j)]) && live_path(nodes[i])) {
             // A delay goes along connections (PLUGINS-SPEC 23.4): refused, not the live path delayed.
             plan.problems.push_back(refused(me.id, id, name));
             from = StepPlan::kRefused;

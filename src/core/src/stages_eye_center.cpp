@@ -16,11 +16,6 @@ namespace oi {
 
 namespace {
 
-/// A typical eye's k: the cornea's center 5.7 mm and the pupil 10.4 mm in front of the center of
-/// rotation, so the center is the glint plus 5.7 / (10.4 − 5.7) times the pupil-to-glint vector.
-constexpr double kTypicalK =
-    EyePopulation::cornea_offset_mm / (EyePopulation::pupil_distance_mm - EyePopulation::cornea_offset_mm);
-
 class EyeCenterStage : public Stage {
  public:
   [[nodiscard]] std::string name() const override { return "eye.center"; }
@@ -35,13 +30,13 @@ class EyeCenterStage : public Stage {
                "vector uses): when the eye turns, the pupil moves more than the glint, and k cancels the turn. Then "
                "scaled about the lens's center so it moves as the center's image does when the eye moves against "
                "the camera: a sphere's reflection moves less than the sphere when the light is near, and the center "
-               "is 10.4 mm deeper than the pupil. Both from the rig (the camera's and the nearest light's distances) "
-               "and a typical eye where the calibration found this eye, else where the rig says eyes usually are, in this "
-               "view's camera (slip_geometry, eye_model.hpp); k is this eye's from the 3D eye model's grid "
-               "(center_k) when it fitted one. Where it is is the center's image up to a constant (the lights' "
-               "geometry); how it moves is the slip. Steady: the median of the centers over the window, what "
-               "the 3D eye model follows the head with (PLUGINS-SPEC 8.12, part 2b). Not measured without a "
-               "pupil or a glint; quality, the pupil's.");
+               "is deeper than the pupil by the pupil's distance. Both from the rig (the camera's and the nearest "
+               "light's distances) and the eye's shape (the 3D eye model's, whose grid measures the cornea with this "
+               "very k; else the default eye's) where the calibration found this eye, else where the rig says eyes "
+               "usually are, in this view's camera (slip_geometry, eye_model.hpp). Where it is is the center's image "
+               "up to a constant (the lights' geometry); how it moves is the slip. Steady: the median of the "
+               "centers over the window, what the 3D eye model follows the head with (PLUGINS-SPEC 8.12, part 2b). "
+               "Not measured without a pupil or a glint; quality, the pupil's.");
     const std::string window = d.prefix() + "window";
     (void)d.settings().declare_double(
         window, 2000.0, 0.0, 30000.0, "ms",
@@ -50,11 +45,10 @@ class EyeCenterStage : public Stage {
         false);
     pupil_ = d.require<out::PupilCenter>("The pupil's center.");
     glints_ = d.require<out::Glints>("The first glint.");
-    eye_model_ = d.can_use<out::ModelEye>("This eye's k (center_k), when the 3D eye model's grid fitted it.");
+    eye_model_ = d.can_use<out::ModelEye>("The eye's shape: its pupil's distance and its cornea (k from them).");
     head_model_ = d.can_use<out::ModelHead>("Where the calibration found the eye (place_mm), else a typical head's.");
     cameras_ = d.require<out::ModelCamera>("The eye's camera and the lights: the rig's geometry for this eye (PLUGINS-SPEC 8.14).");
     d.reads_past_setting(window, "This eye's centers over the window, for the steady one.");
-    d.uses("samples", "Every frame: the pupil and the first glint.");
     center_ = d.provide<out::EyeCenter>("The eye's center of rotation in the image, px, this frame's and steady.");
     d.overlay({.kind = OverlayMark::Kind::Cross, .output = "oi/eye/center", .field = "center", .color = 0xF472B6FFu,
                .label = "center"});
@@ -99,8 +93,9 @@ class EyeCenterStage : public Stage {
     return *mid;
   }
 
-  /// The rig's geometry for this eye, and its k: the eye model's when its grid fitted one. Worked
-  /// out again only when the cameras' model or the models change (a pointer compare otherwise).
+  /// The rig's geometry for this eye, and its k from the eye's shape: the eye model's, else the
+  /// default's. Worked out again only when the cameras' model or the models change (a pointer
+  /// compare otherwise).
   const SlipGeometry& geometry_of(ViewContext& v) {
     auto rig = rig_of(v.models, cameras_);
     const auto model = v.models.get(eye_model_);
@@ -113,20 +108,17 @@ class EyeCenterStage : public Stage {
     decoded_model_ = model;
     decoded_head_ = head;
     decoded_camera_ = v.info.camera;
-    double fitted = kNaN;
+    EyeShape shape;
     const char* key = v.eye() == Eye::Left ? "left" : "right";
-    if (model && model->values.contains(key) && model->values[key].contains("center_k")) {
-      fitted = model->values[key]["center_k"].get<double>();
-    }
+    if (ModelEye m; model && model->values.contains(key) && model_eye(model->values[key], m)) shape = m.shape;
     geometry_ = {};
     if (v.info.camera >= 0) {
       // This view's camera; the eye where the calibration found it, else where a typical head's is
       // (as head.slip and the eye model take it, PLUGINS-SPEC 8.12 part 4, 8.14).
-      EyeView view = eye_view_in(*decoded_rig_, index(v.eye()), v.info.camera);
-      if (head) (void)model_eye_place(head->values, index(v.eye()), view.usual);
-      geometry_ = slip_geometry(view, decoded_rig_->camera(v.info.camera).lights, fitted);
+      geometry_ = slip_geometry(eye_view_in(*decoded_rig_, index(v.eye()), v.info.camera, head.get()),
+                                decoded_rig_->camera(v.info.camera).lights, shape);
     } else {
-      geometry_.k = std::isfinite(fitted) && fitted > 0 ? fitted : kTypicalK;
+      geometry_.k = shape.cornea_offset_mm / (shape.pupil_distance_mm - shape.cornea_offset_mm);  // a far light
     }
     return geometry_;
   }

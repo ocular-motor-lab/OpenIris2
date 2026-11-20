@@ -22,9 +22,6 @@ using Json = nlohmann::json;
 
 namespace {
 
-/// The pupil's depth in front of the eye's center of rotation, where the pixel size is taken.
-double pupil_depth_mm() { return EyePopulation::pupil_distance_mm; }
-
 double number(const SettingsSnapshot& s, const std::string& path, double def) {
   const int i = s.index_of(path);
   if (i < 0) return def;
@@ -36,14 +33,12 @@ double number(const SettingsSnapshot& s, const std::string& path, double def) {
 
 }  // namespace
 
-double CameraRig::mm_per_px(double distance) const {
-  const double depth = distance - pupil_depth_mm();
+double CameraRig::mm_per_px(double depth) const {
   if (!(focal_length > 0) || !(pixel_size > 0) || !(depth > 0)) return 0.0;
   return pixel_size / 1000.0 * depth / focal_length;
 }
 
-double CameraRig::focal_length_for(double mm, double distance) const {
-  const double depth = distance - pupil_depth_mm();
+double CameraRig::focal_length_for(double mm, double depth) const {
   if (!(mm > 0) || !(depth > 0)) return focal_length;
   return pixel_size / 1000.0 * depth / mm;
 }
@@ -100,7 +95,7 @@ CameraRig camera_facing(CameraRig rig, const Vec3& eye, double distance, double 
   rig.y = eye.y - distance * ce * sa;
   rig.z = eye.z + distance * se;
   // Its axis on that eye's pupil, looking straight ahead.
-  const double fx = eye.x + pupil_depth_mm() - rig.x, fy = eye.y - rig.y, fz = eye.z - rig.z;
+  const double fx = eye.x + EyeShape{}.pupil_distance_mm - rig.x, fy = eye.y - rig.y, fz = eye.z - rig.z;
   const double n = std::sqrt(fx * fx + fy * fy + fz * fz);
   if (!(n > 0)) return rig;
   rig.pitch = std::asin(std::clamp(fz / n, -1.0, 1.0)) / kRad;
@@ -108,9 +103,19 @@ CameraRig camera_facing(CameraRig rig, const Vec3& eye, double distance, double 
   return rig;
 }
 
+namespace {
+constexpr double kDefaultDistanceMm = 50.0;  // a default camera from its eye's center
+}  // namespace
+
 CameraRig default_camera_rig(int eye) {
   const double side = eye == 0 ? 0.5 : eye == 1 ? -0.5 : 0.0;  // the left eye to +y
-  return camera_facing(CameraRig{}, Vec3{.x = 0.0, .y = side * EyePopulation::eye_distance_mm, .z = 0.0}, 50.0);
+  return camera_facing(CameraRig{}, Vec3{.x = 0.0, .y = side * kTypicalEyeDistanceMm, .z = 0.0}, kDefaultDistanceMm);
+}
+
+CameraRig default_camera_rig(int eye, double mm_per_px) {
+  CameraRig r = default_camera_rig(eye);
+  r.focal_length = r.focal_length_for(mm_per_px, kDefaultDistanceMm - EyeShape{}.pupil_distance_mm);
+  return r;
 }
 
 std::string camera_rig_prefix(int camera) { return "rig.camera" + std::to_string(camera) + "."; }

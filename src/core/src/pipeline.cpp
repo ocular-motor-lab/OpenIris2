@@ -69,7 +69,19 @@ void Pipeline::reset_all() {
   for (auto& s : stages_) s->reset();
 }
 
+StepImage& ViewContext::write(const ImageOut& out) const {
+  // A step run alone (tests): room of its own on this thread.
+  thread_local StepImages alone;
+  return (images ? *images : alone).write(out.def());
+}
+
+const StepImage* ViewContext::get(const ImageIn& in) const {
+  return images ? images->get(in.def()).get() : nullptr;
+}
+
 void Pipeline::process(ViewContext& v) {
+  v.images = &images_;
+  images_.begin_frame();
   const std::size_t live = ahead_from();  // those that read ahead run later, off the live path
   for (std::size_t i = 0; i < live; ++i) {
     // Each step sees the past only as far back as it declared.

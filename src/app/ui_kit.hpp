@@ -48,6 +48,9 @@ inline constexpr ImU32 kBoth = rgb(0xF2F2F2);
 inline constexpr ImU32 kLines[] = {rgb(0x2DD4BF), rgb(0xF472B6), rgb(0xA78BFA)};  // teal, pink, violet
 // Calibration's steps and procedures in the Data pipeline (UI-SPEC 4).
 inline constexpr ImU32 kCalibration = rgb(0xA78BFA);  // violet: the accent is the logo's lime
+// Models in the Data pipeline (the PI, 2026-11-19: "a slightly different color"): their ports,
+// names and lines, a gray leaning to calibration's violet.
+inline constexpr ImU32 kModel = rgb(0xB3A8D9);
 /// A color with another alpha.
 inline constexpr ImU32 alpha(ImU32 c, unsigned a) { return (c & ~IM_COL32_A_MASK) | (a << IM_COL32_A_SHIFT); }
 }  // namespace color

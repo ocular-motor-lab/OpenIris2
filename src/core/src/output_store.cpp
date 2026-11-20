@@ -246,7 +246,7 @@ std::shared_ptr<const SampleLayout> SampleLayout::build(const std::vector<Plugin
     std::unordered_map<int, std::size_t> fitter;
     for (std::size_t k = 0; k < plugins.size(); ++k) {
       for (const auto& o : plugins[k].provides) {
-        if (!o.def->model) continue;
+        if (o.def->kind != OutputKind::Model) continue;
         const auto [it, first] = fitter.emplace(o.def->index, k);
         if (!first && it->second != k) {
           problems.push_back(plugins[it->second].plugin + " and " + plugins[k].plugin + " both fit " + o.def->name + " (" +
@@ -306,7 +306,7 @@ std::shared_ptr<const SampleLayout> SampleLayout::build(const std::vector<Plugin
       }
       // A delay goes along connections (PLUGINS-SPEC 23.4): a step of the live path can't read
       // what a step that reads ahead gives later.
-      if (c >= 0 && !in.def->model && layout->ahead_[static_cast<std::size_t>(c)] >= 0 && layout->ahead_[k] < 0 &&
+      if (c >= 0 && in.def->in_sample() && layout->ahead_[static_cast<std::size_t>(c)] >= 0 && layout->ahead_[k] < 0 &&
           !p.analysis) {
         problems.push_back(p.plugin + " reads " + in.def->id + " from " + plugins[static_cast<std::size_t>(c)].plugin +
                            ", which reads ahead: its outputs come later, and a step of the live path can't wait for them");
@@ -327,7 +327,7 @@ std::shared_ptr<const SampleLayout> SampleLayout::build(const std::vector<Plugin
   for (std::size_t k = 0; k < plugins.size(); ++k) {
     layout->output_base_.push_back(static_cast<int>(layout->outputs_.size()));
     for (const auto& o : plugins[k].provides) {
-      if (o.def->model) {  // kept by the core (ModelStore), not in the sample: no slot
+      if (!o.def->in_sample()) {  // a model (ModelStore), an image or a region: never in the sample, no slot
         layout->outputs_.push_back(-1);
         entry_of[k].push_back(-1);
         continue;

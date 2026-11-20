@@ -178,6 +178,38 @@ class ModelIn {
   bool required_ = false;
 };
 
+/// An image or region a step hands on (PLUGINS-SPEC 3.2): what provide() gives for an image's or a
+/// region's type. Never in the sample: the core hands it on for one frame.
+class ImageOut {
+ public:
+  ImageOut() = default;
+  [[nodiscard]] bool declared() const { return def_ != nullptr; }
+  [[nodiscard]] const OutputDef* def() const { return def_; }
+
+ private:
+  friend class Declarations;
+  explicit ImageOut(const OutputDef* def) : def_(def) {}
+  const OutputDef* def_ = nullptr;
+};
+
+/// An image or region a step reads (PLUGINS-SPEC 3.2): what require() or can_use() gives for an
+/// image's or a region's type, connected to the step that provides it as any input is (18.3). An
+/// eye step's `image` is its view's (ViewContext::image), a frame-set step's whole frames the frame
+/// set's: the camera's pixels, never copied.
+class ImageIn {
+ public:
+  ImageIn() = default;
+  [[nodiscard]] bool declared() const { return def_ != nullptr; }
+  [[nodiscard]] bool required() const { return required_; }
+  [[nodiscard]] const OutputDef* def() const { return def_; }
+
+ private:
+  friend class Declarations;
+  ImageIn(const OutputDef* def, bool required) : def_(def), required_(required) {}
+  const OutputDef* def_ = nullptr;
+  bool required_ = false;
+};
+
 class ModelStore;
 struct Model;
 class SettingsSnapshot;
@@ -197,9 +229,6 @@ class Models {
   [[nodiscard]] std::shared_ptr<const Model> get(const ModelOut& out) const;
   /// Changes a model it fits in place (ModelStore::update): rarely, never every frame.
   void update(const ModelOut& out, const std::function<void(Model&)>& change) const;
-  /// Completes a model it reads, in place: torsion.iris adds the iris pattern to the reference that
-  /// torsion.reference fits, since only the stage sees the images. The one model with two writers.
-  void complete(const ModelIn& in, const std::function<void(Model&)>& change) const;
 
  private:
   /// The subject's iris width in effect (PLUGINS-SPEC 8.13) is the core's: any model made with one.
@@ -222,10 +251,9 @@ struct DeclaredInput {
   bool past = false;
   /// Made before this frame: an output of earlier frames, or a model (fitted on frames before). It
   /// may come from a step that runs later, and doesn't order the steps.
-  [[nodiscard]] bool from_before() const { return past || (def != nullptr && def->model); }
+  [[nodiscard]] bool from_before() const { return past || (def != nullptr && def->kind == OutputKind::Model); }
 };
-/// Something named by ID that isn't in the sample: what the core and the source hand on (`image`,
-/// `frame/face`, `views`), models, events.
+/// Something named by ID, for the help: a procedure's inputs and outputs, an event.
 struct DeclaredItem {
   std::string id;
   std::string note;
@@ -291,8 +319,6 @@ struct PluginDeclaration {
   std::string developer;  ///< For developers: how it works, assumptions.
   std::vector<DeclaredOutput> provides;
   std::vector<DeclaredInput> inputs;
-  std::vector<DeclaredItem> uses;   ///< Read from the core or the source: `image`, `frame/face`, `views`.
-  std::vector<DeclaredItem> gives;  ///< Handed on outside the sample: `views` (a face stage's eye regions).
   std::vector<DeclaredItem> events;
   std::vector<DeclaredProcedure> procedures;
   /// What it draws on the eye's image all the time (OverlayMark); empty: nothing.
@@ -330,13 +356,16 @@ class Declarations {
   /// The plugin's place in the order plugins run (the layout's producer index).
   [[nodiscard]] int producer() const { return producer_; }
 
-  /// An output it gives: a measure, in the sample (Out<T>), or a model it fits (ModelOut). Which
-  /// one is the definition's kind, not the step's choice (PLUGINS-SPEC 3).
+  /// An output it gives: a measure, in the sample (Out<T>), a model it fits (ModelOut), or an image
+  /// or a region it hands on for one frame (ImageOut). Which one is the definition's kind, not the
+  /// step's choice (PLUGINS-SPEC 3).
   template <OutputType T>
   auto provide(std::string note = {}) {
     declaration_.provides.push_back({&T::def(), std::move(note)});
-    if constexpr (T::kModel) {
+    if constexpr (T::kKind == OutputKind::Model) {
       return ModelOut(&T::def());
+    } else if constexpr (T::kKind == OutputKind::Image || T::kKind == OutputKind::Region) {
+      return ImageOut(&T::def());
     } else {
       return Out<T>(producer_, static_cast<int>(declaration_.provides.size()) - 1);
     }
@@ -350,30 +379,21 @@ class Declarations {
     declaration_.provides.push_back({&def, std::move(note)});
     return ModelOut(&def);
   }
-  /// An input it can't work without: a measure (In<T>) or a model (ModelIn), by the definition's kind.
+  /// An input it can't work without: a measure (In<T>), a model (ModelIn), or an image or a region
+  /// (ImageIn), by the definition's kind.
   template <OutputType T>
   auto require(std::string note = {}) {
-    declaration_.inputs.push_back({&T::def(), true, std::move(note)});
-    if constexpr (T::kModel) {
-      return ModelIn(&T::def(), true);
-    } else {
-      return In<T>(producer_, static_cast<int>(declaration_.inputs.size()) - 1, true);
-    }
+    return input<T>(true, std::move(note));
   }
   /// An input it uses when something provides it.
   template <OutputType T>
   auto can_use(std::string note = {}) {
-    declaration_.inputs.push_back({&T::def(), false, std::move(note)});
-    if constexpr (T::kModel) {
-      return ModelIn(&T::def(), false);
-    } else {
-      return In<T>(producer_, static_cast<int>(declaration_.inputs.size()) - 1, false);
-    }
+    return input<T>(false, std::move(note));
   }
   /// An output read from earlier frames only (DeclaredInput::past), through the samples of the
   /// window the step declared (reads_past): `past.at(1)->get(handle, view)`. Used when there.
   template <OutputType T>
-    requires(!T::kModel)
+    requires(T::kKind == OutputKind::Measure)
   In<T> reads_from_past(std::string note = {}) {
     declaration_.inputs.push_back({&T::def(), false, std::move(note), true});
     return In<T>(producer_, static_cast<int>(declaration_.inputs.size()) - 1, false);
@@ -388,12 +408,6 @@ class Declarations {
   }
   /// A mark of its overlay: what it draws on the eye all the time, from one of its outputs.
   void overlay(OverlayMark mark) { declaration_.overlay.push_back(std::move(mark)); }
-  /// What it reads from outside the sample that no step gives yet: an image the core or the source
-  /// hands on. `required` false: it works without it.
-  void uses(std::string id, std::string note = {}, bool required = true) {
-    declaration_.uses.push_back({std::move(id), std::move(note), required});
-  }
-  void gives(std::string id, std::string note = {}) { declaration_.gives.push_back({std::move(id), std::move(note)}); }
   void emits(std::string id, std::string note = {}) { declaration_.events.push_back({std::move(id), std::move(note)}); }
   void procedure(DeclaredProcedure p) { declaration_.procedures.push_back(std::move(p)); }
   /// Reads the samples of the last `ms` milliseconds (PLUGINS-SPEC 23.3): the core keeps them and
@@ -444,6 +458,18 @@ class Declarations {
   [[nodiscard]] PluginDeclaration take() { return std::move(declaration_); }
 
  private:
+  template <OutputType T>
+  auto input(bool required, std::string note) {
+    declaration_.inputs.push_back({&T::def(), required, std::move(note)});
+    if constexpr (T::kKind == OutputKind::Model) {
+      return ModelIn(&T::def(), required);
+    } else if constexpr (T::kKind == OutputKind::Image || T::kKind == OutputKind::Region) {
+      return ImageIn(&T::def(), required);
+    } else {
+      return In<T>(producer_, static_cast<int>(declaration_.inputs.size()) - 1, required);
+    }
+  }
+
   Settings& settings_;
   std::string prefix_;
   int producer_;

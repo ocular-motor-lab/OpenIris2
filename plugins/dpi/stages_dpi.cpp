@@ -263,12 +263,12 @@ Spot find_p1(const EyeImage& image, Point around, const P1Params& p, Workspace& 
   return spot;
 }
 
-Point p4_predicted(Point p1, Point pupil, Point center) {
+Point p4_predicted(Point p1, Point pupil, Point center, const EyeShape& shape) {
   // The pupil's and the cornea's center's offsets from the center of rotation, as the image shows
-  // them (the eye's axis times their distances, EyePopulation), and P1's from the cornea's center
-  // (the light's direction, halfway to the camera's).
-  const double turn = kP4P1AverageRadiusMm / EyePopulation::pupil_distance_mm;
-  const double cornea = EyePopulation::cornea_offset_mm / EyePopulation::pupil_distance_mm;
+  // them (the eye's axis times their distances), and P1's from the cornea's center (the light's
+  // direction, halfway to the camera's).
+  const double turn = p4_p1_radius_mm(shape) / shape.pupil_distance_mm;
+  const double cornea = shape.cornea_offset_mm / shape.pupil_distance_mm;
   const double ax = pupil.x - center.x, ay = pupil.y - center.y;
   const double ox = p1.x - (center.x + cornea * ax), oy = p1.y - (center.y + cornea * ay);
   return {p1.x + turn * ax - kP4AgainstP1Offset * ox, p1.y + turn * ay - kP4AgainstP1Offset * oy};
@@ -545,7 +545,7 @@ class GlintP1Stage : public Stage {
                                        "it: larger for an eye far from typical, or a head far from where the rig puts "
                                        "it.",
                                        "dpi/p1_predicted");
-    d.uses("image", "The eye's image.");
+    (void)d.require<out::Image>("The eye's image.");
     approx_ = d.can_use<out::PupilApproxCenter>("Where the pupil is roughly: the eye a light's P1 is predicted on, or "
                                                 "where to search; without it, anywhere in the eye's region.");
     head_.declare(d, "Where the eye's globe is, for where the light puts P1 (PLUGINS-SPEC 8.12 part 4).");
@@ -588,8 +588,8 @@ class GlintP1Stage : public Stage {
         }
       }
       if (globe.in_3d && !globe.lights.empty() &&
-          glints_of_lights(globe.image, around, light_, globe.camera, globe.camera_distance_mm, globe.mm_per_px,
-                           from_light_)) {
+          glints_of_lights(globe.image, around, light_, globe_of_.setup().shape, globe.camera, globe.camera_distance_mm,
+                           globe.mm_per_px, from_light_)) {
         predicted = from_light_[0];
         predicted_status = dpi::finite(predicted) ? Status::Good : Status::Failed;
       }
@@ -647,8 +647,9 @@ class DpiP4Stage : public Stage {
                "dual Purkinje (DPI) signal, which follows the eye's rotation and ignores small shifts. Ryan "
                "Ressmeyer's method (OpenIrisDPI).",
                std::string("Where P4 should be (dpi/p4_predicted): from P1, the pupil's center and where the eye's "
-                           "globe shows, in a typical eye (dpi::p4_predicted); the globe where the eye model has it, "
-                           "or the default eye model's before a calibration (globe_in_view). Inside the pupil (its "
+                           "globe shows, in an eye of the eye model's shape (dpi::p4_predicted); the globe where the "
+                           "eye model has it, or the default eye model's before a calibration (globe_in_view). Inside "
+                           "the pupil (its "
                            "ellipse, or a circle of its diameter) shrunk by edge_margin, leaving out p1_exclusion "
                            "around P1, and within search_radius of where it should be (0: anywhere in the pupil): the "
                            "brightest smoothed pixel, then the centroid and second moments of the brightness above "
@@ -680,7 +681,7 @@ class DpiP4Stage : public Stage {
                              "P4 is searched this close to where it should be, from P1 and the pupil in a typical eye: "
                              "larger for an eye far from typical. 0: anywhere in the pupil.",
                              "dpi/p4_predicted");
-    d.uses("image", "The eye's image.");
+    (void)d.require<out::Image>("The eye's image.");
     p1_ = d.require<out::dpi::P1>("What to leave out; without P1, no P4.");
     center_ = d.require<out::PupilCenter>("Where P4 can be: inside the pupil.");
     size_ = d.require<out::PupilSize>("The pupil's extent, when there's no ellipse.");
@@ -714,7 +715,7 @@ class DpiP4Stage : public Stage {
     Point predicted;
     const GlobeInView& globe = globe_of_(v, head_);
     if (p1.good() && center.good() && globe.known) {
-      predicted = dpi::p4_predicted(p1->p1, center->center, globe.image);
+      predicted = dpi::p4_predicted(p1->p1, center->center, globe.image, globe_of_.setup().shape);
       v.set(predicted_, {.position = predicted}, Status::Good);
     } else {
       v.write(predicted_, Status::NotMeasured);
@@ -778,10 +779,12 @@ class DpiCenterStage : public Stage {
                "eye moves against the camera (the head in a chin rest drifting), not when the eye turns. For the slip "
                "with a DPI rig, in place of the Eye's center step: P1 and P4 are sharp, where the pupil's center "
                "drifts slowly with its size.",
-               "DPI-SPEC 9. P1 − k (P4 − P1), k = 5.7 / 6.5 (dpi::eye_center_from_p1_p4): in a typical eye P1 moves "
-               "5.7 mm × sin θ as the eye turns and P4 12.2 mm, so this mix doesn't move. The center's image up to a "
-               "constant (the light's geometry), as gaze.dpi keeps where it saw it (center_seen_px). Steady: the "
-               "median over the window. Not measured without P1 or P4.");
+               "DPI-SPEC 9. P1 − k (P4 − P1) (dpi::eye_center_from_p1_p4), k the cornea's center's distance from "
+               "the center of rotation against P4 − P1's sphere, the eye model's shape (the default eye's before a "
+               "calibration): in a typical eye P1 moves 5.7 mm × sin θ as the eye turns and P4 12.2 mm, k = 5.7 / "
+               "6.5, so this mix doesn't move. The center's image up to a constant (the light's geometry), as "
+               "gaze.dpi keeps where it saw it (center_seen_px). Steady: the median over the window. Not measured "
+               "without P1 or P4.");
     const std::string window = d.prefix() + "window";
     (void)d.settings().declare_double(
         window, 2000.0, 0.0, 30000.0, "ms",
@@ -790,6 +793,7 @@ class DpiCenterStage : public Stage {
         false);
     p1_ = d.require<out::dpi::P1>("P1.");
     p4_ = d.require<out::dpi::P4>("P4.");
+    eye_model_ = d.can_use<out::ModelEye>("The eye's shape: its cornea, and P4 − P1's sphere in proportion to its size.");
     d.reads_past_setting(window, "This eye's centers over the window, for the steady one.");
     center_ = d.provide<out::EyeCenter>("The eye's center of rotation in the image, px, this frame's and steady.");
     d.overlay({.kind = OverlayMark::Kind::Cross, .output = "oi/eye/center", .field = "center", .color = 0xF472B6FFu,
@@ -803,7 +807,14 @@ class DpiCenterStage : public Stage {
       v.write(center_, !p1.good() ? (p1 ? p1.status() : Status::NotMeasured) : p4.status());
       return;
     }
-    const Point center = dpi::eye_center_from_p1_p4(p1->p1, p4->p4);
+    const auto model = v.models.get(eye_model_);
+    if (model != decoded_model_) {
+      decoded_model_ = model;
+      shape_ = EyeShape{};
+      const char* key = v.eye() == Eye::Left ? "left" : "right";
+      if (ModelEye m; model && model->values.contains(key) && model_eye(model->values[key], m)) shape_ = m.shape;
+    }
+    const Point center = dpi::eye_center_from_p1_p4(p1->p1, p4->p4, shape_);
     xs_.clear();
     ys_.clear();
     xs_.push_back(center.x);
@@ -832,7 +843,10 @@ class DpiCenterStage : public Stage {
 
   In<out::dpi::P1> p1_;
   In<out::dpi::P4> p4_;
+  ModelIn eye_model_;
   Out<out::EyeCenter> center_;
+  std::shared_ptr<const Model> decoded_model_;
+  EyeShape shape_;  // the eye model's, or the default's
   std::vector<double> xs_, ys_;
 };
 

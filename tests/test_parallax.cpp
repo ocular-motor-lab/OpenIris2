@@ -152,7 +152,7 @@ TEST_CASE("the rig's camera: where an eye shows in its image, and back to where 
     y = pose.cy + pose.f_px * (r.x * pose.down.x + r.y * pose.down.y + r.z * pose.down.z) / z;
   };
   double x = 0, y = 0;
-  image_of({.x = EyePopulation::pupil_distance_mm, .y = 31.5, .z = 0}, x, y);
+  image_of({.x = EyeShape{}.pupil_distance_mm, .y = 31.5, .z = 0}, x, y);
   CHECK_THAT(x, WithinAbs(319.5, 1e-9));
   CHECK_THAT(y, WithinAbs(239.5, 1e-9));
   // An eye 2 mm to the left and 1.5 mm down: from its image, back to it.
@@ -370,7 +370,7 @@ TEST_CASE("where an eye's globe is and shows: the eye model, the head's pose and
         EyeView view;
         REQUIRE(eye_view_of(*sample, rig, e, view));
         double x = 0, y = 0;
-        REQUIRE(rig_project(view.pose, view.usual, x, y));
+        REQUIRE(rig_project(view.pose, view.place, x, y));
         CHECK_THAT(g.image.x, WithinAbs(x, 1e-9));
         CHECK_THAT(g.image.y, WithinAbs(y, 1e-9));
         CHECK_THAT(g.camera.azimuth, WithinAbs(view.camera_place.azimuth, 1e-6));

@@ -299,17 +299,16 @@ class HeadSlipStage : public FrameSetStage {
       const bool placed = model_eye_place(head->values, e, places_[i]);
       const char* key = e == 0 ? "left" : "right";
       const Json& ev = model->values.contains(key) ? model->values[key] : Json::object();
-      EyeGeometry g;
-      double mm = 0;
-      bool glints = false;
-      EyeView view;
-      if (!eye_geometry_from_model(ev, g, mm, glints) || !placed || !ev.contains("center_seen_px") ||
-          !eye_view_of(s, *rig, e, view) || !view.pose.known) {
+      ModelEye m;
+      EyeView first;
+      if (!model_eye(ev, m) || !placed || !ev.contains("center_seen_px") || !eye_view_of(s, *rig, e, first) ||
+          !first.pose.known) {
         continue;
       }
       // As the eye model follows it: the eye where the calibration found it, through the rig's pinhole.
-      view.usual = places_[i];
-      if (!slip_geometry(view, rig->camera(view.camera).lights, kNaN).exact) continue;
+      EyeView view = eye_view(rig->camera(first.camera), places_[i]);
+      view.camera = first.camera;
+      if (!slip_geometry(view, rig->camera(view.camera).lights, m.shape).exact) continue;
       const Json& seen = ev["center_seen_px"];
       if (!eye_center_from_image(view.pose, seen.value("x", kNaN), seen.value("y", kNaN), places_[i].x, then_[i])) continue;
       pose_[i] = view.pose;

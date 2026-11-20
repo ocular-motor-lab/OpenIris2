@@ -88,7 +88,7 @@ RigView rig_view(const RenderedEyeParams& p, int camera, Eye eye) {
                         .y = -l.distance * std::cos(l.elevation * kRad) * std::sin(l.azimuth * kRad),
                         .z = l.distance * std::sin(l.elevation * kRad)});
   }
-  REQUIRE(rig_project(v.view.pose, v.view.usual, v.center.x, v.center.y));
+  REQUIRE(rig_project(v.view.pose, v.view.place, v.center.x, v.center.y));
   return v;
 }
 
@@ -316,7 +316,7 @@ TEST_CASE("dpi on the goggles' rendered eyes: P1 isn't the lit skin, P4 isn't P1
     const RigView rig = rig_view(p, camera, eye);
     mm_per_px = rig.view.mm_per_px;
     std::vector<Point> from_light;
-    REQUIRE(glints_of_lights(rig.center, around, rig.lights, rig.view.camera_place, rig.view.distance, mm_per_px,
+    REQUIRE(glints_of_lights(rig.center, around, rig.lights, EyeShape{}, rig.view.camera_place, rig.view.distance, mm_per_px,
                              from_light));
     const Point predicted = from_light[0];
     worst_prediction = std::max(worst_prediction, std::hypot(predicted.x - t1.x, predicted.y - t1.y) * mm_per_px);
@@ -351,7 +351,7 @@ TEST_CASE("dpi on the goggles' rendered eyes: P1 isn't the lit skin, P4 isn't P1
       ++p4_near_edge;
     }
     // Searched where P1 and the pupil put it (the default search radius, 40 px): the same.
-    const Point p4_where = dpi::p4_predicted({p1.x, p1.y}, pupil.center, rig.center);
+    const Point p4_where = dpi::p4_predicted({p1.x, p1.y}, pupil.center, rig.center, EyeShape{});
     worst_p4_prediction = std::max(worst_p4_prediction, std::hypot(p4_where.x - t4.x, p4_where.y - t4.y) * mm_per_px);
     const dpi::Spot p4_near = dpi::find_p4(image, pupil, {p1.x, p1.y}, p4p, w, p4_where);
     INFO("P4 predicted at " << p4_where.x << ", " << p4_where.y);
@@ -416,7 +416,7 @@ TEST_CASE("dpi: where P1 and the pupil put P4 (p4_predicted), against the render
             if (!t1.visible || !t4.visible) continue;
             INFO(to_string(setup) << ", lights " << to_string(lights) << ", camera " << camera << ", looking at " << h
                                   << ", " << v << ": light " << j);
-            const Point q = dpi::p4_predicted({t1.x, t1.y}, pupil, {t.center_x, t.center_y});
+            const Point q = dpi::p4_predicted({t1.x, t1.y}, pupil, {t.center_x, t.center_y}, EyeShape{});
             worst = std::max(worst, std::hypot(q.x - t4.x, q.y - t4.y) * t.mm_per_px);
             ++n;
           }
@@ -446,6 +446,8 @@ TEST_CASE("dpi on the goggles' rendered eyes, tracked: P1 and P4 found where the
     REQUIRE(t.settings().set(cam + "height", 480).empty());
   }
   t.set_pipeline(Json{{"eye", Json::array({"pupil.centroid.approx", "glints.p1", "pupil.centroid", "dpi.p4"})}});
+  // No torsion step, so no Set torsion reference (it reads the step's iris pattern).
+  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.eye_model"})}});
   INFO(Json(t.plugin_problems()).dump());
   REQUIRE(t.plugin_problems().empty());
   t.commands().invoke("tracking.start");

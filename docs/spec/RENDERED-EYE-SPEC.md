@@ -67,7 +67,7 @@ the synthetic source), and each eye is rendered in its own frame:
 
 ## 2. The eye
 
-**Le Grand's full theoretical eye** (relaxed), the schematic eye behind `EyePopulation` in
+**Le Grand's full theoretical eye** (relaxed), the schematic eye behind `EyeShape`'s defaults in
 `eye_model.hpp` (cornea 7.8 mm, its center 5.7 mm in front of the center of rotation, the entrance
 pupil 10.4 mm in front of it). The **center of rotation is 13.5 mm behind the corneal apex**. In the
 optical frame (x along the optical axis, origin at the center of rotation):
@@ -298,7 +298,7 @@ Per eye, a function of time only (deterministic):
 - **Torsion:** Listing's law by default (`listing`): the orientation is the rotation from straight
   ahead about an axis in the frontal plane, which has Fick torsion at oblique positions. On top,
   torsion about the line of sight: a 2° sine at 0.23 Hz (`torsion`, the amplitude).
-- **Kappa:** the line of sight is 5° nasal of the optical axis (`kappa`; `EyePopulation`), so the
+- **Kappa:** the line of sight is 5° nasal of the optical axis (`kappa`; `kTypicalKappaNasalDeg`), so the
   pupil's center isn't on the line of sight, as in a real eye.
 - **Pupil:** `pupil_diameter` (4 mm) with a slow 10 % oscillation (`pupil_variation`, hippus).
 - **Lids** follow the vertical gaze ([4](#4-eyelids-and-eyelashes)); optional blinks.

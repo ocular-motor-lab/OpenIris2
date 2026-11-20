@@ -123,9 +123,11 @@ int choose(const std::vector<H>& hyps, double prev, double stay_px, double slack
 // ---- The lids on the eye model (PLUGINS-SPEC 24.10) ----
 
 constexpr double kDeg = 3.14159265358979323846 / 180.0;
-constexpr double kLidSphere = 13.5;  // mm: the lids' sphere starts at the cornea's apex
-constexpr double kLidSphereMin = 12.0, kLidSphereMax = 16.0;
-constexpr double kLidSphereWeight = 0.05;  // the radius's pull toward kLidSphere: px² per point and mm²
+// The lids' sphere starts at the cornea's apex (EyeShape::apex_mm, the eye model's): found between
+// these shares of it (12 and 16 mm in the typical eye), pulled toward it this much (px² per point and
+// mm²).
+constexpr double kLidSphereLow = 0.89, kLidSphereHigh = 1.19;
+constexpr double kLidSphereWeight = 0.05;
 constexpr int kFitFrames = 40;       // frames whose free arches the corners are found from
 constexpr int kFitPoints = 8;        // points per lid and frame
 constexpr double kFitGap = 0.05;     // s between the frames kept: 2 s of them at least
@@ -278,7 +280,7 @@ class EyelidsEdgesStage : public Stage {
                "held as the median of where the lids met over 2 s; each lid then the parabola through the corners and "
                "its extreme. Sizes scale with the iris (oi/iris/ellipse, else "
                "2.4 pupil radii).");
-    d.uses("image", "The eye's image: the lids' edges.");
+    (void)d.require<out::Image>("The eye's image: the lids' edges.");
     pupil_ = d.require<out::PupilCenter>("Where the bands are placed: on the pupil's column.");
     size_ = d.require<out::PupilSize>("The iris's size, 2.4 pupil radii, without an iris step; a pupil much smaller "
                                       "than usual isn't trusted (a lid over it).");
@@ -489,8 +491,8 @@ class EyelidsEdgesStage : public Stage {
     const bool globe = model_ok_ && shape_ok_;
     const bool collecting = model_ok_ && fit_phase_ == FitPhase::Collecting;
     if (model_ok_) {  // each lid's peak over where the eye points: its pupil's axis, horizontally
-      double h = 0, vv = 0;
-      h_eye_ = eye_unproject(geom_, cx, cy, h, vv) ? h - geom_.kappa_h : 0.0;
+      Vec3 axis;
+      h_eye_ = eye_pupil_axis(geom_, cx, cy, axis) ? std::atan2(-axis.y, axis.x) * 180.0 / 3.14159265358979323846 : 0.0;
       for (std::size_t i = 0; i < 2; ++i) {
         form_[i] = LidForm{fullness_[i], shape_.s_at(peak_follow_[i] * h_eye_ + peak_offset_[i])};
       }
@@ -889,6 +891,7 @@ class EyelidsEdgesStage : public Stage {
     if (m.get() == model_.get()) return;
     model_ = m;
     model_read_ = model_ok_ = shape_ok_ = false;
+    apex_ = EyeShape{}.apex_mm();
     fullness_ = {kFullness, kFullness};
     peak_offset_ = {0.0, 0.0};
     peak_follow_ = {0.5, 0.5};
@@ -901,10 +904,11 @@ class EyelidsEdgesStage : public Stage {
     const nlohmann::json& e = m->values[key];
     auto listed = [&](const char* k) { return e.contains(k) && e[k].is_array() && !e[k].empty(); };
     if (!listed("fitted") && !listed("placed")) return;  // typical values: centered on a guess
-    EyeGeometry g;
-    double mm_per_px = 0;
-    bool glints = false;
-    if (!eye_geometry_from_model(e, g, mm_per_px, glints) || glints || !(mm_per_px > 0)) return;
+    ModelEye me;
+    if (!model_eye(e, me) || me.glints) return;
+    const EyeGeometry& g = me.geometry;
+    const double mm_per_px = me.mm_per_px;
+    apex_ = me.shape.apex_mm();
     const EyeCameraAxes ax = eye_camera_axes(g.camera);
     mv_ = ModelView{g.center_x, g.center_y, 1.0 / mm_per_px, v3(ax.right), v3(ax.down), v3(ax.toward)};
     geom_ = g;
@@ -915,7 +919,7 @@ class EyelidsEdgesStage : public Stage {
     // Placed by hand: each corner's direction from the eye's center (Fick, deg) and the sphere's
     // radius, as far out as the corners are.
     const nlohmann::json& l = e["lids"];
-    const double rho = l.value("radius_mm", kLidSphere);
+    const double rho = l.value("radius_mm", kNaN);
     auto corner = [&](const char* k, double& h, double& vv) {
       if (!l.contains(k) || !l[k].is_object()) return false;
       h = l[k].value("h", kNaN);
@@ -923,7 +927,10 @@ class EyelidsEdgesStage : public Stage {
       return std::isfinite(h) && std::isfinite(vv);
     };
     double hi = 0, vi = 0, ho = 0, vo = 0;
-    if (!(rho >= kLidSphereMin && rho <= 3 * kLidSphereMax) || !corner("inner", hi, vi) || !corner("outer", ho, vo)) return;
+    if (!(rho >= kLidSphereLow * apex_ && rho <= 3 * kLidSphereHigh * apex_) || !corner("inner", hi, vi) ||
+        !corner("outer", ho, vo)) {
+      return;
+    }
     LidShape sh{hi, vi, ho, vo, rho};
     if (mv_.image(sh.point(0, 0, LidForm{})).x > mv_.image(sh.point(1, 0, LidForm{})).x) sh = LidShape{ho, vo, hi, vi, rho};
     shape_ = sh;
@@ -1101,9 +1108,9 @@ class EyelidsEdgesStage : public Stage {
         V3 p;
         if (std::isfinite(c.x) && std::isfinite(c.y)) {
           const double a = (c.x - mv_.cx) / mv_.ppm, b = (c.y - mv_.cy) / mv_.ppm;
-          const double r = std::hypot(a, b), lim = 0.97 * kLidSphere;
+          const double r = std::hypot(a, b), lim = 0.97 * apex_;
           const double f = r > lim ? lim / r : 1.0;
-          if (mv_.onto(mv_.cx + f * a * mv_.ppm, mv_.cy + f * b * mv_.ppm, kLidSphere, p)) {
+          if (mv_.onto(mv_.cx + f * a * mv_.ppm, mv_.cy + f * b * mv_.ppm, apex_, p)) {
             fick_of(p, h, vv);
             return;
           }
@@ -1117,7 +1124,7 @@ class EyelidsEdgesStage : public Stage {
       q0.assign(5, 0.0);
       direction(left, -1, q0[0], q0[1]);
       direction(right, +1, q0[2], q0[3]);
-      q0[4] = kLidSphere;
+      q0[4] = apex_;
       step = {4, 4, 4, 4, 1};
       fit_scale_ = {0.05, 0.05, 0.05, 0.05, 0.01};
     }
@@ -1183,12 +1190,12 @@ class EyelidsEdgesStage : public Stage {
       return lid_cost(shape_, 0, q[0], q[2], q[4]) + lid_cost(shape_, 1, q[1], q[3], q[5]);
     }
     const double rho = q[4];
-    if (!(rho >= kLidSphereMin && rho <= kLidSphereMax)) return 1e30;
+    if (!(rho >= kLidSphereLow * apex_ && rho <= kLidSphereHigh * apex_)) return 1e30;
     const LidShape sh{q[0], q[1], q[2], q[3], rho};
     const V3 a = sh.point(0, 0, LidForm{}), b = sh.point(1, 0, LidForm{});
     // The left corner shows left of the right one, and both on the side facing the camera.
     if (!(mv_.image(a).x < mv_.image(b).x) || dot(a, mv_.toward) < 0 || dot(b, mv_.toward) < 0) return 1e30;
-    const double dr = rho - kLidSphere;
+    const double dr = rho - apex_;
     return lid_cost(sh, 0, kFullness, 0.0, 0.0) + lid_cost(sh, 1, kFullness, 0.0, 0.0) + kLidSphereWeight * fit_points_ * dr * dr;
   }
 
@@ -1308,6 +1315,7 @@ class EyelidsEdgesStage : public Stage {
   // starts again.
   std::shared_ptr<const Model> model_;
   bool model_read_ = false;  // the eye model as calibrated, in model_geometry_
+  double apex_ = EyeShape{}.apex_mm();  // the eye model's cornea's apex: where the lids' sphere starts
   bool model_ok_ = false, shape_ok_ = false;  // and placed this frame (place_model)
   EyeGeometry model_geometry_;
   double model_mm_per_px_ = 0;

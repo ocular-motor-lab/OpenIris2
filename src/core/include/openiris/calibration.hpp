@@ -33,6 +33,7 @@
 #include "openiris/registry.hpp"
 #include "openiris/sample.hpp"
 #include "openiris/settings.hpp"
+#include "openiris/step_image.hpp"
 
 namespace oi {
 
@@ -54,8 +55,11 @@ void screen_to_fick(double x, double y, double distance, double& h_deg, double& 
 /// y to the subject's left, z up), from the point between where a typical head's eyes are. The
 /// screen is square to x, at its distance from that point.
 using EyePlaces = std::array<Vec3, kEyeCount>;
-/// Where a typical head's eyes are (PLUGINS-SPEC 8.14): half of EyePopulation::eye_distance_mm to
-/// each side. Approximate: no subject's eyes sit exactly there.
+/// A typical head's eyes apart (centers of rotation): the head model's until a calibration finds
+/// this subject's (PLUGINS-SPEC 8.14), never a setting.
+inline constexpr double kTypicalEyeDistanceMm = 63.0;
+/// Where a typical head's eyes are (PLUGINS-SPEC 8.14): the head model's default, half of
+/// kTypicalEyeDistanceMm to each side. Approximate: no subject's eyes sit exactly there.
 [[nodiscard]] EyePlaces usual_eye_places();
 struct Model;
 /// An eye's place from the head model's values (`oi/model/head`, each eye's `place_mm`), if it has
@@ -166,6 +170,14 @@ struct ProcedureInfo {
   bool by_hand = false;
 };
 
+/// An image a step gave on a collected frame (PLUGINS-SPEC 3.2), held for the fit, not copied: a
+/// procedure whose plugin reads it gets it with each frame it collects.
+struct TaggedImage {
+  int view = -1;
+  const OutputDef* def = nullptr;
+  std::shared_ptr<const StepImage> image;
+};
+
 /// One sample collected during a procedure, with the target shown: a copy, kept until the fit.
 struct TaggedSample {
   int target = -1;
@@ -178,6 +190,10 @@ struct TaggedSample {
   /// Each eye's own direction to the target, from its place (PLUGINS-SPEC 8.12): what a fit of one
   /// eye uses. Set by place_eye_targets() before the fit.
   std::array<Target, kEyeCount> eyes{};
+  /// The images the plugin reads, as steps gave them on this frame (none in a calibration file).
+  std::vector<TaggedImage> images;
+  /// Image `in` of view `view` on this frame, or nullptr.
+  [[nodiscard]] const StepImage* image(const ImageIn& in, int view) const;
 };
 
 /// Sets each sample's eyes' directions to its target, from the eyes' places (eye_places(), the head

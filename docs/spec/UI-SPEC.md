@@ -234,7 +234,7 @@ on it. Settings that are one thing (a rectangle, a range) are one row
     before it produces is amber, and so is its box; outputs nothing uses are dim. Hovering a box
     lights its lines. Everything drawn comes from declared contracts: the source's box shows what it
     produces from what each camera sees (`source.describe`: eye cameras give *Eye image*, a camera
-    that sees the face gives *Whole frame (face)*, every camera *Timestamps*), never what the steps
+    that sees the face gives *Whole frame (face)*, every source *Cameras*), never what the steps
     happen to read; names come from the output definitions. The only thing the core produces
     outside a box is the calibration targets.
   - **What can change while tracking:** settings apply live, except those read when tracking
@@ -303,10 +303,13 @@ on it. Settings that are one thing (a rectangle, a range) are one row
     that reads its model (the eye model to torsion).
   - **What each box runs on**, under its title (2026-11-10, PLUGINS-SPEC 19.4): the source, its
     cameras and what they see ("6 cameras, 3 per eye", "1 camera: right eye", "1 camera: face");
-    an eye step, how many images it runs on each frame ("× 2 images, one per eye", "× 6 images, 3
-    per eye", "× 1 image, right eye only"); a calibration, which eyes it works for ("each eye",
-    "right eye", "both eyes together", "…, from its first image" when an eye has several). A
-    frame-set step runs once per frame and says nothing.
+    a calibration, which eyes it works for ("each eye", "right eye", "both eyes together", "…, from
+    its first image" when an eye has several). An eye step says how many images it runs on each
+    frame on its image input, where it belongs (the PI, 2026-11-19): *Eye image × 2*, "× 6, 3 per
+    eye", "× 1, right only". A frame-set step runs once per frame and says nothing. Boxes and cards
+    carry no step numbers (the PI, 2026-11-19: "don't know when I would use that").
+  - **Models in their own color** (the PI, 2026-11-19): their ports, names and lines a gray leaning
+    to calibration's violet; a model missing is amber.
   - **The cameras' model comes out of the source's box** (2026-11-19, PLUGINS-SPEC 8.14 decision
     6): `oi/model/camera`, each camera's lens and pose and the lights, with a line to every step
     that reads it, the procedures that fit a model included. The source's card says so and opens
@@ -524,12 +527,13 @@ not when the eye turns: a head estimate in camera coordinates, in every sample, 
 like any measure, whether following is on or not.
 
 - **From the pupil and the glints:** when the head moves, the pupil and the glints move alike; when
-  the eye turns, the glints move only about half as much as the pupil. In the eye model's typical
+  the eye turns, the glints move only about half as much as the pupil. In the eye model's default
   eye ([PLUGINS-SPEC 8.5](PLUGINS-SPEC.md#85-the-basic-sets)) the cornea's center is 5.7 mm in front
   of the center of rotation and the pupil 10.4 mm, so the center is the glints plus 1.2 times the
   vector from the pupil to the glints: `center = glints + k × (glints − pupil)`, with
-  `k = 5.7 / (10.4 − 5.7) ≈ 1.2`. A calibration that produces an eye model fits k for the subject
-  (the value that keeps the center still across its targets; with no target, a placement by hand,
+  `k = 5.7 / (10.4 − 5.7) ≈ 1.2` (the rig's light and camera move it a little). A calibration that
+  produces an eye model fits k for the subject, which measures the subject's cornea, kept in the
+  eye model's shape (the value that keeps the center still across its targets; with no target, a placement by hand,
   [PLUGINS-SPEC 8.8.1](PLUGINS-SPEC.md#881-the-eye-model-placed-by-hand)) and keeps it with the calibration;
   until one has run, and with other calibrations, k is the typical 1.2 (decision 8). The glints are their mean, when all the eye's usual
   glints are found (as many as its lights); a sample with one missing has no center, since the mean
@@ -1129,7 +1133,8 @@ in Tracking.)
   cornea dashed with an o to slide it along the pupil's axis, the iris as the ellipse that eye
   shows, the pupil, the glints. Dragging the + (or anywhere) moves the globe, its edge sizes it;
   the wheel zooms, the arrow keys move it a pixel (with Shift, a fifth). Under each image its
-  numbers, typed in too (the globe's center and diameter, the pupil's distance, kappa, and at the
+  numbers, typed in too (the globe's center and diameter, the pupil's distance (the eye's size: the
+  cornea follows it), the cornea's center (where the o is), kappa, and at the
   end the subject's **Iris width** for that eye, locked as in *Models in effect*; the drawn iris
   and globe follow it, PLUGINS-SPEC 8.13), where the
   eye looks on that frame with the rig's camera, where placing started, and *Start again*. The eye's

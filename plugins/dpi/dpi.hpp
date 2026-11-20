@@ -32,12 +32,17 @@ inline constexpr double kP4P1AverageRadiusMm = 6.5;
 /// the cornea's center shows, the other way (p4_predicted). Fitted on the rendered eyes, which
 /// trace Le Grand's eye: every light layout, gaze over ±20° × ±15°.
 inline constexpr double kP4AgainstP1Offset = 1.73;
-/// The eye's center from P1 and P4 (DPI-SPEC 9, the slip): P1 − k (P4 − P1) doesn't move when the eye
-/// turns, k the cornea's center's distance from the center of rotation against P4 − P1's sphere
-/// (5.7 / 6.5: P1 turns with the cornea's center, P4 − P1 on its sphere).
-inline constexpr double kCenterFromP4 = EyePopulation::cornea_offset_mm / kP4P1AverageRadiusMm;
-[[nodiscard]] inline Point eye_center_from_p1_p4(Point p1, Point p4) {
-  return {p1.x - kCenterFromP4 * (p4.x - p1.x), p1.y - kCenterFromP4 * (p4.y - p1.y)};
+/// P4 − P1's sphere in an eye of shape `shape`: Le Grand's, in proportion to the eye's size.
+[[nodiscard]] inline double p4_p1_radius_mm(const EyeShape& shape) {
+  return kP4P1AverageRadiusMm * shape.pupil_distance_mm / EyeShape{}.pupil_distance_mm;
+}
+/// The eye's center from P1 and P4 (DPI-SPEC 9, the slip), in an eye of shape `shape` (the eye
+/// model's, or the default's): P1 − k (P4 − P1) doesn't move when the eye turns, k the cornea's
+/// center's distance from the center of rotation against P4 − P1's sphere (5.7 / 6.5 typical: P1
+/// turns with the cornea's center, P4 − P1 on its sphere).
+[[nodiscard]] inline Point eye_center_from_p1_p4(Point p1, Point p4, const EyeShape& shape) {
+  const double k = shape.cornea_offset_mm / p4_p1_radius_mm(shape);
+  return {p1.x - k * (p4.x - p1.x), p1.y - k * (p4.y - p1.y)};
 }
 
 /// A reflection measured by its brightness above a background level (DPI-SPEC 4).
@@ -118,12 +123,11 @@ struct Workspace {
 Spot find_p1(const EyeImage& image, Point around, const P1Params& p, Workspace& w, Point predicted = {});
 
 /// Where P4 shows (DPI-SPEC 7), px, from P1, the pupil and where the eye's center of rotation
-/// shows (each px): in a typical eye (Le Grand's), P4 − P1 turns on a sphere of
-/// kP4P1AverageRadiusMm as the pupil turns on its own (EyePopulation::pupil_distance_mm), and moves
-/// kP4AgainstP1Offset times P1's offset from where the cornea's center shows, the other way. P1
-/// says where the light is: no rig needed but the center, and an error there moves P4 only about
-/// 0.16 times as much.
-[[nodiscard]] Point p4_predicted(Point p1, Point pupil, Point center);
+/// shows (each px), in an eye of shape `shape`: P4 − P1 turns on its sphere (p4_p1_radius_mm) as
+/// the pupil turns on its own, and moves kP4AgainstP1Offset times P1's offset from where the
+/// cornea's center shows, the other way. P1 says where the light is: no rig needed but the center,
+/// and an error there moves P4 only about 0.16 times as much.
+[[nodiscard]] Point p4_predicted(Point p1, Point pupil, Point center, const EyeShape& shape);
 
 /// P4 (DPI-SPEC 2, step 5): the brightest smoothed pixel inside `pupil` shrunk by the edge margin,
 /// away from `p1` (ignored when NaN) and within search_radius of `predicted` (anywhere when NaN or

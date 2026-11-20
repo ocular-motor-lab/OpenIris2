@@ -54,6 +54,7 @@ add_library(openiris_core ${OI_CORE_LIBRARY_TYPE}
   src/model_files.cpp
   src/past.cpp
   src/pipeline.cpp
+  src/step_image.cpp
   src/playback.cpp
   src/plugin_catalog.cpp
   src/plugin_loader.cpp

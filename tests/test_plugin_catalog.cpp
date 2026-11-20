@@ -79,14 +79,14 @@ TEST_CASE("a source describes what it produces, from what each camera sees") {
   REQUIRE(c["cameras"].size() == 2);
   std::vector<std::string> ids;
   for (const auto& o : c["outputs"]) ids.push_back(o["id"]);
-  CHECK(ids == std::vector<std::string>{"image", "samples", "oi/model/camera"});  // and the cameras' model
+  CHECK(ids == std::vector<std::string>{"image", "oi/model/camera"});  // and the cameras' model
   // A camera set to see the face gives its whole frame; one that sees nothing gives nothing.
   t.commands().invoke("settings.set", {{"path", "cameras.0.sees"}, {"value", "face"}});
   t.commands().invoke("settings.set", {{"path", "cameras.1.sees"}, {"value", "nothing"}});
   c = t.source_contract();
   ids.clear();
   for (const auto& o : c["outputs"]) ids.push_back(o["id"]);
-  CHECK(ids == std::vector<std::string>{"frame/face", "samples", "oi/model/camera"});
+  CHECK(ids == std::vector<std::string>{"frame/face", "oi/model/camera"});
 }
 
 TEST_CASE("settings that are one thing are declared as groups; numbers that name something are typed (UI-SPEC 13.3)") {

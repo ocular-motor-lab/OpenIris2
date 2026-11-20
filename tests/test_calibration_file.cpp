@@ -381,6 +381,8 @@ TEST_CASE("calibration files: a recording's calibration loads like a file, as it
   const fs::path data = temp_folder("calrec");
   Tracker t;
   set(t, "recording.folder", data.string());
+  // The torsion step too: Set torsion reference reads its iris pattern.
+  t.commands().invoke("pipeline.set", {{"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid", "torsion.iris"}}});
   t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.pupil", "torsion.reference"})}});
   Model gaze;
   gaze.id = "oi/model/gaze_pupil";

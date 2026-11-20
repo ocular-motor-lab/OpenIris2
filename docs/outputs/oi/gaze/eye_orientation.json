@@ -5,7 +5,7 @@
   "scope": "eye",
   "status": "draft",
   "user": "Where the eye points, as angles.",
-  "developer": "Calibrated eye orientation in the head frame (SPEC 9.2, 9.3), as a unit quaternion (w, x, y, z) and as Euler angles. Euler angles default to Fick (sequence ZYX: horizontal, then vertical, then torsion); a profile can choose Helmholtz (YZX) or another. Signs as seen by the subject: positive = rightward, upward, clockwise (SPEC 9.3). DRAFT: depends on the calibration design.",
+  "developer": "Calibrated eye orientation in the head frame (SPEC 9.2, 9.3), as a unit quaternion (w, x, y, z) and as Euler angles. Euler angles default to Fick (sequence ZYX: horizontal, then vertical, then torsion); a profile can choose Helmholtz (YZX) or another. Signs as seen by the subject: positive = rightward, upward, clockwise (SPEC 9.3). From the eye model: the eye turned as Listing's law says for its line of sight and by its measured torsion (oi/torsion/angle); without it, Listing's law's alone (PLUGINS-SPEC 8.5). DRAFT: depends on the calibration design.",
   "fields": [
     {
       "id": "quaternion",

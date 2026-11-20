@@ -238,6 +238,8 @@ fs::path write_fixed_session(const fs::path& data) {
     eye[to_string(e)] = {{"input", "pupil"},
                          {"center_px", {{"x", x}, {"y", y}}},
                          {"pupil_distance_mm", 10.4},
+                         {"cornea_offset_mm", 5.7},
+                         {"cornea_radius_mm", 7.8},
                          {"mm_per_px", 10.4 / 150.0},
                          {"iris_mm", 11.7},
                          {"camera", {{"azimuth", 0.0}, {"elevation", 0.0}, {"roll", 0.0}, {"direct_view", false}}},

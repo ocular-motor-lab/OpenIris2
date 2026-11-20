@@ -156,8 +156,9 @@ struct Pipeline1 {
     std::vector<PluginDeclaration> declared;
     int k = 0;
     {
-      // The source: the cameras' model (PLUGINS-SPEC 8.14).
+      // The source: the eye's image and the cameras' model (PLUGINS-SPEC 3.2, 8.14).
       Declarations source(settings, "source.test.", "source", k++);
+      (void)source.provide<out::Image>();
       (void)source.provide<out::ModelCamera>();
       declared.push_back(source.take());
     }

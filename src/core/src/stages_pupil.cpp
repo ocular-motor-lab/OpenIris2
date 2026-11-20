@@ -981,7 +981,7 @@ class PupilApproxStage : public Stage {
     blur_ = declare_pupil_blur(d.settings());
     step_ = Param<int>{d.settings().declare_int(d.prefix() + "step", 4, 1, 16, "px",
                                                 "Grid step of the quick first search.")};
-    d.uses("image", "The eye's image.");
+    (void)d.require<out::Image>("The eye's image.");
     center_ = d.provide<out::PupilApproxCenter>("Rough center, for the stages after it.");
     size_ = d.provide<out::PupilApproxSize>("Rough size, for the glints' search radius.");
   }
@@ -1026,7 +1026,7 @@ class PupilCentroidStage : public Stage {
                "With too little of the edge seen, the dark pixels' centroid. With pipeline.pupil.blur, the "
                "threshold reads the image smoothed (for grainy images); the band and the glints read it as it is.");
     declare_pupil_settings(d.settings(), h_);
-    d.uses("image", "The eye's image.");
+    (void)d.require<out::Image>("The eye's image.");
     eye_model_ = d.can_use<out::ModelEye>("The pixel size a calibration measured on the iris: how wide the largest pupil is.");
     cameras_ = d.require<out::ModelCamera>("The pixel size at the eye before a calibration: how wide the largest pupil is.");
     approx_ = d.can_use<out::PupilApproxCenter>("Where to start looking; without it, the stage makes its own first pass.");
