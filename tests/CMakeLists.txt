@@ -6,6 +6,7 @@ add_executable(openiris_tests
   test_client.cpp
   test_color.cpp
   test_engine.cpp
+  test_eye_3d.cpp
   test_eye_model.cpp
   test_eyelids.cpp
   test_frame.cpp

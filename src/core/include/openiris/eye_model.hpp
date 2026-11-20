@@ -116,6 +116,26 @@ bool eye_pupil_axis(const EyeGeometry& g, double x, double y, Vec3& axis);
 /// no eye position puts it there.
 bool eye_unproject(const EyeGeometry& g, double x, double y, double& h_deg, double& v_deg);
 
+/// One eye as the 3D eye model has it (PLUGINS-SPEC 8.5.3): in the head's frame (x forward, y
+/// left, z up, mm), seen through its camera exactly.
+struct Eye3D {
+  Vec3 center{.x = 0.0, .y = 0.0, .z = 0.0};  ///< Its center of rotation.
+  EyeShape shape;
+  /// deg: the line of sight minus the pupil's axis, a turn fixed in the eye (kappa_turn).
+  double kappa_h = 0.0, kappa_v = 0.0;
+  Camera camera;  ///< The camera that sees it, in the same frame.
+};
+/// The pupil's axis (unit, the eye's frame) for the line of sight `line` (unit), the eye turned as
+/// Listing's law says for it and `torsion_deg` about it.
+[[nodiscard]] Vec3 pupil_axis_of(const Eye3D& eye, const Vec3& line, double torsion_deg);
+/// Where the pupil shows (px) when the line of sight is `line` (unit), the eye turned as Listing's
+/// law says and `torsion_deg` about the line: the pupil on its sphere through the camera's pinhole.
+/// False when it faces away from the camera or the camera's lens isn't known.
+bool eye_project(const Eye3D& eye, const Vec3& line, double torsion_deg, double& x, double& y);
+/// The pupil's axis (unit) for the pupil seen at (x, y): where the camera's ray through it meets
+/// the pupil's sphere, on the side facing the camera. False when the ray misses the sphere.
+bool eye_pupil_axis(const Eye3D& eye, double x, double y, Vec3& axis);
+
 /// The camera's image axes in the head frame: image right, image down, and toward the camera.
 struct EyeCameraAxes {
   Vec3 right, down, toward;

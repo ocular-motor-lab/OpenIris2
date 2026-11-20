@@ -2597,6 +2597,31 @@ Vec3 line_of_sight(const Vec3& pupil_axis, double kappa_h, double kappa_v, doubl
   return line;
 }
 
+Vec3 pupil_axis_of(const Eye3D& eye, const Vec3& line, double torsion_deg) {
+  return rotate(quaternion_product(eye_orientation(line, torsion_deg), kappa_turn(eye.kappa_h, eye.kappa_v)), kAhead);
+}
+
+bool eye_project(const Eye3D& eye, const Vec3& line, double torsion_deg, double& x, double& y) {
+  const Vec3 axis = pupil_axis_of(eye, line, torsion_deg);
+  const Vec3 pupil = eye.center + eye.shape.pupil_distance_mm * axis;
+  // The pupil faces the camera: it's on the sphere's side toward it.
+  if (!(dot(axis, eye.camera.position() - pupil) > 0)) return false;
+  return eye.camera.project(pupil, x, y);
+}
+
+bool eye_pupil_axis(const Eye3D& eye, double x, double y, Vec3& axis) {
+  if (!eye.camera.lens.known) return false;
+  // The ray o + t d meets |p − c| = r at t² + 2 t d·(o − c) + |o − c|² − r² = 0: the nearer root.
+  const Vec3 o = eye.camera.position(), d = eye.camera.frame_from_camera.turn(eye.camera.lens.ray(x, y));
+  const Vec3 oc = o - eye.center;
+  const double r = eye.shape.pupil_distance_mm, b = dot(d, oc), q = b * b - (dot(oc, oc) - r * r);
+  if (!(q >= 0)) return false;
+  const double t = -b - std::sqrt(q);
+  if (!(t > 0)) return false;
+  axis = (o + t * d - eye.center) / r;
+  return true;
+}
+
 bool eye_project(const EyeGeometry& g, double h_deg, double v_deg, double& x, double& y) {
   // The pupil's axis: the eye turned as Listing's law says for this line of sight, kappa fixed in it.
   const Vec3 axis = rotate(quaternion_product(eye_orientation(fick_direction(h_deg, v_deg), 0.0), kappa_turn(g.kappa_h, g.kappa_v)), kAhead);

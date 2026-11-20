@@ -882,6 +882,74 @@ frame's projection); the model adds a few turns per eye and frame: microseconds.
    ahead, and the torsion in 3D is measured from that. The PI: "Ideally we should try to get a
    reference near primary position, but we may not and if thats the case we discount it."
 
+#### 8.5.3 The eye model in 3D, through the camera's lens (draft, building)
+
+The PI, 2026-11-20: *"wouldn't it be better to just use intrinsic and extrinsic matrices?"*; on the
+fits, *"I worry some parameters are not identifiable but maybe a way to deal with that is with
+strong regularizations that may be tunable. Distance to the eyes should go with the typed in value
+unless there is clear data contradicting"*, and *"for some parameters we have a very strong prior,
+for others we have a flat prior"*. It replaces the eye model seen orthographically in the image (a
+center in px, a gain, the camera's azimuth, elevation and roll as seen from the eye, a pixel size),
+which moved in the image as the head moved: its center shifted, its camera's angles turned, its gain
+scaled with the distance.
+
+**The model, per eye** (`oi/model/eye`): the eye fixed in the head, the camera moving around it.
+- **The eye:** its center of rotation (mm, the rig's frame, the head as the calibration found it);
+  its shape (8.5: the pupil's distance, the cornea's center and radius); kappa (a turn fixed in the
+  eye); turned as Listing's law says about the head's forward axis (primary position).
+- **The camera, as the model has it:** the rig's camera (its pose and its lens, `Camera`,
+  `geometry.hpp`) in the head's frame as the calibration found it, with what the calibration
+  corrected: a by-hand zero's turn of its axis; the lens's center when the rig doesn't give the
+  sensor's size.
+- **Through it, exactly:** a line of sight gives the eye's orientation, its pupil's axis (kappa), the
+  pupil (the entrance pupil, on its sphere) and where the camera's pinhole shows it; back, the
+  camera's ray through the pupil seen meets the pupil's sphere, which gives the pupil's axis and the
+  line of sight. The pupil seen through the cornea away from the axis isn't modelled: the correction
+  polynomial's.
+- **Every frame:** the camera where the head step and the slip put it in the head's frame (what
+  `GlobeOf` already works out), the eye where it was: no adjustments in the image.
+- **Glints** (with `use_glints`): the first glint is the nearest light's reflection on the cornea by
+  the law of reflection (the rig's lights; none: a light at the camera), and gaze is the eye's
+  orientation whose pupil and glint show the vector seen, solved each frame.
+
+**The fit: each parameter with a prior** (maximum a posteriori): a mean and a width; width 0 holds
+it, no width leaves it to the data alone. The widths are settings
+(`calibration.gaze.eye_model.prior.<name>`), so a setup can trust what it knows.
+
+| Parameter | Prior | Width (default) |
+|---|---|---|
+| The eye's depth (forward) | where the rig says (its cameras' typed distances) | 2 mm: held unless the data clearly say otherwise |
+| The eye's place across (left, up) | where the head model or a typical head has it | 10 mm |
+| The eye's size (pupil distance) | 10.4 mm | 1 mm |
+| The cornea's center | in proportion to the size | from eye.center's k when the glints show it (8.5) |
+| Kappa | 5° nasal, 0 vertical | 2° |
+| The camera's pose and lens | the rig's | held; a by-hand zero turns its axis; its center free when the rig doesn't give the sensor's size |
+
+The data: the pupil at each target (0.25° each, in px at the eye's gain), and the iris's width in
+the image when a step gives it, against the subject's iris width (8.13; its spread, 0.4 mm). **The
+size and the depth trade off** wherever the camera is far: the image shows their ratio; the
+perspective (the eye's depth against the camera's distance) and the iris's width tell them apart,
+the more the nearer the camera. Each parameter's report: its value, its prior, its spread after the
+fit, and how much of it the data gave (1 − the spread after over the spread before); `fitted` lists
+those the data gave more than half of.
+
+**Readers** take the eye through the camera: torsion samples the iris on its plane, the eyelids
+place the lids on their sphere, DPI predicts P1 and P4, the slip's geometry, the drawing for placing
+by hand (the globe's edge in the image sets the eye's depth). A plugin's own signal (8.8.2) gets
+the eye seen orthographically about where it is, which is what its signal's model needs.
+
+**Building, in steps:** (1) the eye through the lens and the fit with priors, tested against the
+rendered eyes; (2) the fits and gaze on the pupil; (3) the pupil-to-glint vector; (4) the readers;
+each leaves every test passing.
+
+**Step 1, built** (`Eye3D`, `eye_project`, `eye_pupil_axis`, `eye_model.hpp`; `fit_with_priors`,
+`prior_fit.hpp`): through the pinhole and back exactly (1e-9°). Against the rendered eyes (the
+goggles, 70 mm, the pupil refracted by the cornea), Le Grand's numbers as they are put the pupil
+within 2.9 px and its axis within 0.97°; fitted to a 5 × 5 grid of where the pupil shows (the center
+with its priors, the size, kappa), gaze within 0.16° over ±20° × ±15°, with no correction, against
+0.74° for the orthographic model placed at the truth. The depth stayed with its prior (9 % the
+data's), the size was the data's (91 %): the camera is far enough that the two trade off.
+
 ### 8.6 One regression for gaze
 
 Every gaze calibration that isn't a physical model is a regression: measured signals in (the
