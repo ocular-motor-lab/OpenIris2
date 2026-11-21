@@ -121,7 +121,8 @@ void synthetic_gaze_position(Eye eye, double h_deg, double v_deg, const Syntheti
 
 SyntheticTruth SyntheticEyeSource::truth(Eye eye, double t, const SyntheticParams& p) const {
   SyntheticTruth s = synthetic_truth(eye, t, p);
-  if (!target_visible_.load(std::memory_order_relaxed) || now() - target_since_.load() < 0.15) return s;
+  // The eyes reach a target 150 ms after it shows, in the frames' time (what a calibration counts).
+  if (!target_visible_.load(std::memory_order_relaxed) || t - target_since_.load() < 0.15) return s;
   double x = 0, y = 0;
   const auto e = static_cast<std::size_t>(index(eye));
   synthetic_gaze_position(eye, target_h_[e].load(), target_v_[e].load(), p, x, y);
@@ -144,7 +145,7 @@ void SyntheticEyeSource::show_target(bool visible, double h_deg, double v_deg, d
     target_h_[e] = t.h;
     target_v_[e] = t.v;
   }
-  target_since_ = now();
+  target_since_ = latest_t_.load();
   target_visible_ = visible;
 }
 
@@ -424,6 +425,7 @@ void SyntheticEyeSource::start(Pacing pacing) {
   anchor_k_ = {0, 0};
   period_ = {0, 0};
   t0_ = now() + 0.01;
+  latest_t_ = 0.0;  // the frames' times start again
 }
 
 bool SyntheticEyeSource::grab(int camera, Frame& frame) {
@@ -466,6 +468,7 @@ bool SyntheticEyeSource::grab(int camera, Frame& frame) {
   }
   const std::uint64_t n = k++;
   const double t = frame_time(n);
+  latest_t_ = std::max(latest_t_.load(), t);
   // The hardware ROI: the frame is only that part of the sensor, and says where it is.
   const Rect roi = synthetic_roi(p, camera);
   const auto& cam = p.cameras[static_cast<std::size_t>(camera)];

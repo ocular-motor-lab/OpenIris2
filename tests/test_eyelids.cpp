@@ -296,7 +296,7 @@ TEST_CASE("eyelids.edges on the sample videos, on their eye models: the lids thr
   }
   std::vector<Row> plain(rows.begin(), rows.end());
   for (int e = 0; e < 2; ++e) {
-    // From the first frame on the model (its corners found): how the lids did, and the corners held.
+    // From the first frame on the model: how the lids did, and the corners held.
     std::size_t first = rows.size();
     for (std::size_t i = 0; i < rows.size(); ++i) {
       if (std::isfinite(rows[i].upper_deg[e])) {
@@ -314,7 +314,7 @@ TEST_CASE("eyelids.edges on the sample videos, on their eye models: the lids thr
                                                          rows[i].inner[e].y - rows[i - 1].inner[e].y));
       }
     }
-    WARN((e == 0 ? "left" : "right") << " eye on its eye model, from frame " << rows[first].frame << " (corners found): upper lid found "
+    WARN((e == 0 ? "left" : "right") << " eye on its eye model, from frame " << rows[first].frame << ": upper lid found "
                                      << n.upper_found * 100 << " %, lower " << n.lower_found * 100
                                      << " %, median change " << n.jitter << " px, moves over 10 px " << n.jumps
                                      << "; the corners at (" << rows[first].inner[e].x << ", " << rows[first].inner[e].y

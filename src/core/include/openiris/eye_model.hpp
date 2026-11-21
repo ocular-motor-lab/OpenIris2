@@ -68,6 +68,27 @@ inline constexpr double kTypicalKappaNasalDeg = 5.0;
   return eye == 0 ? kTypicalKappaNasalDeg : -kTypicalKappaNasalDeg;
 }
 
+/// The eye's corners, where the lids meet (PLUGINS-SPEC 24.10): two points on the lids' sphere
+/// about the eye's center, fixed in the head, each one's direction from the center (Fick, deg: h to
+/// the subject's right, v up). Part of the eye model: the typical ones until a person moves them.
+struct EyeCorners {
+  double radius_mm = 0.0;  ///< The lids' sphere: from the cornea's apex out.
+  double inner_h = 0.0, inner_v = 0.0;  ///< Toward the nose.
+  double outer_h = 0.0, outer_v = 0.0;
+  /// On a sphere outside the cornea of `shape` (to 3 times its apex), apart, and within reach.
+  [[nodiscard]] bool plausible(const EyeShape& shape) const;
+};
+/// The corners every eye has until a person moves them: 55° either side of straight ahead, the
+/// inner one 2° below and the outer one 3° above, on the sphere through the cornea's apex. The
+/// rendered eyes' (rendered_eye.cpp's Lids), which are typical: real eyes vary, and the corners are
+/// moved by hand (Calibrate by hand).
+[[nodiscard]] EyeCorners typical_corners(int eye, const EyeShape& shape);
+/// The corners as the eye model holds them, in each eye's `lids`: radius_mm, inner and outer {h, v}.
+[[nodiscard]] nlohmann::json eye_corners_json(const EyeCorners& corners);
+/// The corners from an eye's `lids`. False when they aren't all there, or aren't plausible for
+/// `shape`.
+bool eye_corners_from_json(const nlohmann::json& lids, const EyeShape& shape, EyeCorners& corners);
+
 /// Where the eye's camera is, as seen from the eye.
 struct EyeCamera {
   double azimuth = 0.0;    ///< deg, + to the subject's right.

@@ -5247,8 +5247,9 @@ class App {
     oi::EyeShape shape;
     oi::Json start = oi::Json::object();  // where placing started, and why
     std::string from;
-    // The eye's corners, for the lids on the eye model (PLUGINS-SPEC 24.10): where the eyelid step
-    // has them, or the placement in effect; sent when there are some (offered or placed here).
+    // The eye's corners, for the lids on the eye model (PLUGINS-SPEC 24.10): the eye model in
+    // effect's, else the typical ones, where they show; they move with the globe, and are sent when
+    // there are some.
     bool corners = false;
     double inner_x = NAN, inner_y = NAN, outer_x = NAN, outer_y = NAN;
     oi::Json start_corners = oi::Json();
@@ -5375,19 +5376,26 @@ class App {
     }
   }
 
-  /// The eye's corners where none were offered: either side of the globe, at its center's height,
-  /// at the lids' sphere (the cornea's apex), the inner one toward the nose (the rig says which side).
-  void placing_corners_here(PlacingEye& e) const {
-    const double r = e.shape.apex_mm() / e.mm_per_px * 0.95;
-    // The nasal side in the image: the subject's right for the left eye, seen directly or through a mirror.
-    const oi::EyeCameraAxes ax = oi::eye_camera_axes(e.rig);
-    const double nasal_x = (e.key == "left" ? -1.0 : 1.0) * ax.right.y;  // the subject's right is head -y
-    const double s = nasal_x >= 0 ? 1.0 : -1.0;
-    e.inner_x = e.cx + s * r;
-    e.outer_x = e.cx - s * r;
-    e.inner_y = e.outer_y = e.cy;
-    e.corners = true;
-    e.corners_from = "either side of the globe";
+  /// The globe moved by (dx, dy) px, its corners with it.
+  static void placing_move(PlacingEye& e, double dx, double dy) {
+    e.cx += dx;
+    e.cy += dy;
+    if (!e.corners) return;
+    e.inner_x += dx;
+    e.inner_y += dy;
+    e.outer_x += dx;
+    e.outer_y += dy;
+  }
+  /// The globe made the size the pixel size `mm_per_px` gives it, its corners as far from its center
+  /// in proportion.
+  static void placing_resize(PlacingEye& e, double mm_per_px) {
+    const double f = e.mm_per_px / mm_per_px;
+    e.mm_per_px = mm_per_px;
+    if (!e.corners) return;
+    e.inner_x = e.cx + f * (e.inner_x - e.cx);
+    e.inner_y = e.cy + f * (e.inner_y - e.cy);
+    e.outer_x = e.cx + f * (e.outer_x - e.cx);
+    e.outer_y = e.cy + f * (e.outer_y - e.cy);
   }
 
   /// What's placed, as calibration.place takes it.
@@ -5414,9 +5422,10 @@ class App {
     ui::caption("Frame %llu, held. Drag the globe's center (+) and its edge until the drawn iris matches the iris: its size "
                 "gives the eye's size in the image, its roundness and tilt where the globe's center is (an eye turned "
                 "away from the camera shows it best). Slide the cornea (o) along the pupil's axis when the glints show "
-                "where it is. Drag the eye's corners (the squares) to where the lids meet, beyond the image's edge "
-                "when they're out of it (zoom out to reach them): the lids are then drawn through them on the "
-                "eye model. Scroll to zoom; the arrow keys move the globe a pixel.",
+                "where it is. The eye's corners (the squares) move with the globe, where every eye has them until "
+                "they're moved: drag them to where the lids meet, beyond the image's edge when they're out of it "
+                "(zoom out to reach them), and the lids are drawn through them on the eye model. Scroll to zoom; the "
+                "arrow keys move the globe a pixel.",
                 static_cast<unsigned long long>(placing_.frame));
     if (!placing_.error.empty()) ImGui::TextColored(col::vec(col::kWarn), "%s", placing_.error.c_str());
     if (placing_.eyes.empty() && placing_.error.empty()) ui::caption("No eye to place on this frame.");
@@ -5559,11 +5568,10 @@ class App {
       double mx = 0, my = 0;
       to_sensor(io.MousePos, mx, my);
       if (e.drag == 1) {
-        e.cx += io.MouseDelta.x / scale;
-        e.cy += io.MouseDelta.y / scale;
+        placing_move(e, io.MouseDelta.x / scale, io.MouseDelta.y / scale);
       } else if (e.drag == 2) {
         const double r = std::hypot(mx - e.cx, my - e.cy);
-        if (r > 2) e.mm_per_px = std::clamp(oi::eye_outline(e.shape, e.iris_mm).globe_radius_mm / r, 1e-4, 2.0);
+        if (r > 2) placing_resize(e, std::clamp(oi::eye_outline(e.shape, e.iris_mm).globe_radius_mm / r, 1e-4, 2.0));
       } else if (e.drag == 4 || e.drag == 5) {
         (e.drag == 4 ? e.inner_x : e.outer_x) = mx;
         (e.drag == 4 ? e.inner_y : e.outer_y) = my;
@@ -5583,10 +5591,10 @@ class App {
     }
     if (hovered && !io.WantTextInput) {
       const double step = io.KeyShift ? 0.2 : 1.0;
-      if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) e.cx -= step;
-      if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) e.cx += step;
-      if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) e.cy -= step;
-      if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) e.cy += step;
+      if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) placing_move(e, -step, 0);
+      if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) placing_move(e, step, 0);
+      if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) placing_move(e, 0, -step);
+      if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) placing_move(e, 0, step);
     }
     // The model, drawn: the globe, the pupil's axis, the cornea, the iris, the pupil and glints.
     dl->PushClipRect(p0, ImVec2(p0.x + size.x, p0.y + size.y), true);
@@ -5724,11 +5732,9 @@ class App {
     if (e.corners) {
       ui::caption("The corners from %s.", e.corners_from.c_str());
     } else {
-      ui::caption("No corners: the eyelid step finds them itself over the first seconds, when it's in the steps.");
+      ui::caption("The corners can't be shown here: the eye model keeps its own, or the typical ones.");
     }
     ImGui::PopTextWrapPos();
-    if (!e.corners && ui::icon_button("corners", Icon::None, "Place the corners", Tone::Ghost)) placing_corners_here(e);
-    if (!e.corners) ImGui::SameLine();
     if (ui::icon_button("start", Icon::Reset, "Start again", Tone::Ghost)) placing_start_again(e);
   }
 

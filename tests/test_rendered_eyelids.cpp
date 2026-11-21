@@ -131,7 +131,7 @@ TEST_CASE("rendered eyes: eyelids.edges finds the lids against the truth, with l
   }
 }
 
-TEST_CASE("rendered eyes: eyelids.edges on the eye model: the corners found, the lids through them, in degrees",
+TEST_CASE("rendered eyes: eyelids.edges on the eye model: the typical corners, the lids through them, in degrees",
           "[rendered]") {
   Tracker t;
   REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
@@ -233,8 +233,8 @@ TEST_CASE("rendered eyes: eyelids.edges on the eye model: the corners found, the
   INFO(t.calibration_status().dump());
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
 
-  // The corners found over the first seconds: then each lid comes in degrees. How long, in the frames'
-  // own time.
+  // Placed without its corners: the typical ones, and each lid in degrees from the first frame on the
+  // model. How long, in the frames' own time.
   auto frame_time = [&] {
     const auto s = t.latest_sample();
     return s ? s->info.views[0].hw_timestamp : kNaN;
@@ -283,7 +283,7 @@ TEST_CASE("rendered eyes: eyelids.edges on the eye model: the corners found, the
   const double iris = globe.iris;
   WARN("the corners from the truth (median, and their IQR over 20 samples), the iris "
        << iris << " px across: free arches, inner " << median(free.inner) << " px (" << spread(free.inner) << "), outer "
-       << median(free.outer) << " px (" << spread(free.outer) << "); on the eye model (found " << found_after
+       << median(free.outer) << " px (" << spread(free.outer) << "); on the eye model, typical (in degrees " << found_after
        << " s of frames after placing), inner " << median(globe.inner) << " px (" << spread(globe.inner) << "), outer "
        << median(globe.outer) << " px (" << spread(globe.outer) << ")");
   WARN("at the pupil's column: free arches, upper lid " << median(free.upper) << " px, lower " << median(free.lower)
@@ -299,15 +299,14 @@ TEST_CASE("rendered eyes: eyelids.edges on the eye model: the corners found, the
   REQUIRE(globe.inner.size() >= 20);
   REQUIRE(globe.upper.size() >= 10);
   REQUIRE(by_hand.upper.size() >= 10);
-  // Measured 2026-11-20, through the camera's lens (PLUGINS-SPEC 24.10, 8.5.3): the corners the step
-  // finds are 0.1 to 0.3 iris diameters from the truth, from run to run (the columns see the lids'
-  // middles), closer than the free arches' and fixed; the lids at the pupil's column within 2.5 % of
-  // the iris. With those corners the lids' sphere goes to its bound (16.1 mm, the rendered lids'
-  // 13.8: the arches near the pupil don't pin it), so each lid's elevation is 5 to 6° low (3.5 to 4°
-  // seen orthographically, which put the sphere there too). Placed by hand at the truth, the corners
-  // stay there exactly, the lids within 5 % and their elevation within 1.5°.
-  CHECK(median(globe.inner) < 0.45 * iris);
-  CHECK(median(globe.outer) < 0.45 * iris);
+  // Measured 2026-11-20, through the camera's lens (PLUGINS-SPEC 24.10, 8.5.3). The typical corners
+  // are the rendered eyes' directions (typical_corners: the renderer's are typical), on the sphere
+  // through the cornea's apex (13.5 mm; the rendered lids' is 13.8): 6 px from the truth, fixed; the
+  // lids at the pupil's column within 2 % of the iris, their elevation within 1.5°. Placed by hand at
+  // the truth, the corners stay there exactly, the lids within 2 % and their elevation within 1.5°.
+  // Real eyes' corners differ from the typical ones more: they're moved by hand.
+  CHECK(median(globe.inner) < 0.05 * iris);
+  CHECK(median(globe.outer) < 0.05 * iris);
   CHECK(median(globe.inner) < median(free.inner));
   CHECK(median(globe.outer) < median(free.outer));
   for (const auto& xs : globe.inner_x) {  // fixed on the head: the same in every sample
@@ -316,12 +315,12 @@ TEST_CASE("rendered eyes: eyelids.edges on the eye model: the corners found, the
   }
   CHECK(median(globe.upper) < 0.025 * iris);
   CHECK(median(globe.lower) < 0.025 * iris);
-  CHECK(median(absolute(globe.upper_deg)) < 7.0);
-  CHECK(median(absolute(globe.lower_deg)) < 7.0);
+  CHECK(median(absolute(globe.upper_deg)) < 2.0);
+  CHECK(median(absolute(globe.lower_deg)) < 2.0);
   CHECK(median(by_hand.inner) < 1.0);
   CHECK(median(by_hand.outer) < 1.0);
-  CHECK(median(by_hand.upper) < 0.05 * iris);
-  CHECK(median(by_hand.lower) < 0.05 * iris);
+  CHECK(median(by_hand.upper) < 0.025 * iris);
+  CHECK(median(by_hand.lower) < 0.025 * iris);
   CHECK(median(absolute(by_hand.upper_deg)) < 2.0);
   CHECK(median(absolute(by_hand.lower_deg)) < 2.0);
 }

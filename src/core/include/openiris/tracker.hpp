@@ -655,7 +655,8 @@ class Tracker {
     int target = 0;
     bool collecting = false;
     bool fitting = false;  // collected: the plugin is fitting; still active until the result is stored
-    double phase_start = kNaN;  // host time the current phase began (NaN: not begun)
+    double phase_start = kNaN;  // the sample time the current phase began (NaN: not begun)
+    double latest = kNaN;       // the latest sample's time
     // Taught by the reference (OMLAB-SPEC 5.1): no targets, the file's frames from first to last.
     bool teaching = false;
     std::int64_t total = 0, stride = 1, position = -1;

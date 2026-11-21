@@ -56,13 +56,15 @@ void set(Tracker& t, const std::string& path, const Json& value) {
 }
 
 /// Shows the eyes a target, then waits until the latest sample is from a frame taken once they had
-/// looked at it for 0.3 s (30 frames at 100 Hz). The rendered eyes turn to a target 0.15 s after
-/// it appears, and a frame's time (hw_timestamp) counts from when the source started, no earlier
-/// than `started` (now() before tracking.start). A wait on the frames, not on the clock: a busy
-/// computer renders and tracks them late.
-bool look_at(Tracker& t, double started, double h, double v) {
+/// looked at it for 0.3 s. The rendered eyes turn to a target 0.15 s after it appears, in the
+/// frames' own time (hw_timestamp), from the source's newest frame: at most 0.1 s past the latest
+/// sample's. A wait on the frames, not on the clock: as fast as they render, or late on a busy
+/// computer.
+bool look_at(Tracker& t, double h, double v) {
+  const auto s0 = t.latest_sample();
+  if (!s0) return false;
   t.source()->show_target(true, h, v, kFarAway);
-  const double from = now() - started + 0.15 + 0.3;
+  const double from = s0->info.hw_timestamp + 0.1 + 0.15 + 0.3;
   return wait_for([&] {
     const auto s = t.latest_sample();
     return s && s->info.hw_timestamp >= from;
@@ -171,7 +173,6 @@ TEST_CASE("dpi on rendered eyes: gaze.dpi calibrates from P1 and P4 with the pro
   REQUIRE(t.plugin_problems().empty());
   set(t, "calibration.gaze.dpi.settle", 0.3);
   set(t, "calibration.gaze.dpi.collect", 0.3);
-  const double started = now();
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 60.0));
   t.commands().invoke("calibration.start", {{"plugin", "gaze.dpi"}, {"procedure", "grid"}});
@@ -186,7 +187,7 @@ TEST_CASE("dpi on rendered eyes: gaze.dpi calibrates from P1 and P4 with the pro
     INFO(eye << " eye: " << correction->quality.dump());
     CHECK(correction->quality["error_deg"][eye].get<double>() < 0.3);  // at the targets, after the correction
   }
-  REQUIRE(look_at(t, started, 4.0, -3.0));
+  REQUIRE(look_at(t, 4.0, -3.0));
   const auto s = t.latest_sample();
   REQUIRE(s);
   for (const Eye eye : kEyes) {
@@ -234,7 +235,6 @@ TEST_CASE("dpi on rendered eyes: before a grid, one target and an average eye (P
   set(t, "calibration.gaze.dpi.settle", 0.3);
   // Collected for the default 0.8 s, not 0.3 s as in the grid: one target needs 3 frames, and a
   // busy computer tracks only a few a second.
-  const double started = now();
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 60.0));
   t.commands().invoke("calibration.start", {{"plugin", "gaze.dpi"}, {"procedure", "one_point"}});
@@ -251,7 +251,7 @@ TEST_CASE("dpi on rendered eyes: before a grid, one target and an average eye (P
     CHECK(model->values[eye]["signal"]["p1_weight"].get<double>() == 1.0);
   }
   for (const auto& [h, v] : std::vector<std::pair<double, double>>{{4.0, -3.0}, {-5.0, 4.0}}) {
-    REQUIRE(look_at(t, started, h, v));
+    REQUIRE(look_at(t, h, v));
     const auto s = t.latest_sample();
     REQUIRE(s);
     for (const Eye eye : kEyes) {
@@ -524,7 +524,6 @@ TEST_CASE("dpi on rendered eyes: P1 and P4 looked for where the eye model, the h
   set(t, "source.rendered.motion", 0.0);  // still, looking where it's shown
   set(t, "calibration.gaze.dpi.settle", 0.4);
   set(t, "calibration.gaze.dpi.collect", 0.3);
-  const double started = now();
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 30; }, 60.0));
   t.commands().invoke("calibration.start", {{"plugin", "gaze.dpi"}, {"procedure", "one_point"}});
@@ -533,7 +532,7 @@ TEST_CASE("dpi on rendered eyes: P1 and P4 looked for where the eye model, the h
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
   set(t, "source.rendered.head_y", 1.5);
   set(t, "source.rendered.head_z", -1.0);
-  REQUIRE(look_at(t, started, 3, -2));
+  REQUIRE(look_at(t, 3, -2));
   sleep_until(now() + 2.5);  // the eye's center's steady window
   auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
   REQUIRE(source);
@@ -660,12 +659,13 @@ TEST_CASE("dpi on rendered eyes: the eye model with P1 and P4 against the regres
     REQUIRE(t.plugin_problems().empty());
     set(t, "calibration." + plugin + ".settle", 0.3);
     set(t, "calibration." + plugin + ".collect", 0.3);
+    set(t, "source.rendered.frame_rate", 30.0);  // half the profile's: half the rendering, 9 frames a target
     if (plugin == "gaze.dpi") {
       set(t, "calibration.gaze.dpi.amplitude", 8.0);  // as the regression's
       set(t, "calibration.gaze.dpi.correction", std::string("linear"));
     }
-    const double started = now();
-    t.commands().invoke("tracking.start");
+    // As fast as the frames render, in their own time: the calibration's targets and the eyes count it.
+    t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
     REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 60.0));
     t.commands().invoke("calibration.start", {{"plugin", plugin}, {"procedure", "grid"}});
     REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 120.0));
@@ -675,7 +675,7 @@ TEST_CASE("dpi on rendered eyes: the eye model with P1 and P4 against the regres
     out.message = result["message"].get<std::string>();
     for (const auto* points : {&inside, &beyond}) {
       for (const auto& [h, v] : *points) {
-        REQUIRE(look_at(t, started, h, v));
+        REQUIRE(look_at(t, h, v));
         const auto s = t.latest_sample();
         REQUIRE(s);
         for (const Eye eye : kEyes) {

@@ -1867,7 +1867,7 @@ Json Tracker::calibration_status() const {
   }
   const int n = static_cast<int>(run_.targets.size());
   const int k = std::min(run_.target, n - 1);
-  const double elapsed = std::isnan(run_.phase_start) ? 0.0 : now() - run_.phase_start;
+  const double elapsed = std::isnan(run_.phase_start) ? 0.0 : std::max(0.0, run_.latest - run_.phase_start);
   const double per = run_.settle + run_.collect;
   const double within = run_.collecting ? run_.settle + std::min(elapsed, run_.collect) : std::min(elapsed, run_.settle);
   j["plugin"] = run_.plugin;
@@ -1940,7 +1940,10 @@ void Tracker::advance_procedure(const SampleBlock& s) {
   {
     std::lock_guard lock(procedure_mutex_);
     if (!run_.active || run_.fitting) return;
-    const double t = s.info.times.arrival;
+    // The targets' timing in the samples' own time (a camera's clock; the host's without one): the
+    // subject's, whatever the pace the frames are processed at.
+    const double t = sample_time(s.info);
+    run_.latest = t;
     const int n = static_cast<int>(run_.targets.size());
     if (run_.teaching) {
       // Taught by the reference (OMLAB-SPEC 5.1): every frame of the file (every stride-th of a long

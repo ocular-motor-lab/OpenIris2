@@ -26,6 +26,7 @@
 #include "openiris/plugin_catalog.hpp"
 #include "openiris/rendered_eye.hpp"
 #include "openiris/tracker.hpp"
+#include "rendered_support.hpp"
 
 using namespace oi;
 using Catch::Matchers::WithinAbs;
@@ -1268,11 +1269,9 @@ void register_truth_iris() {
 /// Each eye's gaze at a target, against the truth: the worst error, deg.
 double gaze_error(Tracker& t, RenderedEyeSource& source, const Target& at) {
   source.show_target(true, at.h, at.v, 600.0);
-  const double shown = now();
-  REQUIRE(wait_for([&] {
-    const auto s = t.latest_sample();
-    return s && now() - shown > 0.5 && s->info.times.arrival > shown + 0.3;
-  }, 30.0));
+  // A frame taken once the eyes were on it 0.3 s: they turn 0.15 s after it appears, in the frames'
+  // time, from the source's newest frame (at most 0.1 s past the latest sample's).
+  REQUIRE(oi::test::wait_frame_time(t, 0.1 + 0.15 + 0.3));
   const auto s = t.latest_sample();
   double worst = 0;
   for (const Eye eye : kEyes) {
@@ -1305,6 +1304,7 @@ TEST_CASE("the iris's width on rendered eyes: a grid with the true width gives t
   set("calibration.gaze.eye_model.settle", 0.4);
   set("calibration.gaze.eye_model.collect", 0.3);
   set("calibration.display.distance", 600.0);
+  set("source.rendered.frame_rate", 30.0);  // half the profile's: half the rendering, 9 frames a target
   (void)t.add_step("test.iris_truth");
   INFO(Json(t.plugin_problems()).dump());
   REQUIRE(t.plugin_problems().empty());
@@ -1315,7 +1315,7 @@ TEST_CASE("the iris's width on rendered eyes: a grid with the true width gives t
     const RenderedEyeTruth straight = rendered_eye_truth(p, index(eye), eye, rendered_eye_looking(eye, 0, 0, 0, p));
     g_truth_iris_px[static_cast<std::size_t>(index(eye))] = 11.7 / straight.mm_per_px;
   }
-  t.commands().invoke("tracking.start");
+  t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});  // in the frames' own time
   REQUIRE(wait_for([&] { return t.stats().live_processed > 30; }, 60.0));
   auto grid = [&] {
     t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "grid"}});

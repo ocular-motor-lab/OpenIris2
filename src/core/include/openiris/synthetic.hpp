@@ -143,7 +143,8 @@ class SyntheticEyeSource : public FrameSource {
   std::atomic<bool> target_visible_{false};
   std::array<std::atomic<double>, 2> target_h_{};
   std::array<std::atomic<double>, 2> target_v_{};
-  std::atomic<double> target_since_{0.0};  // host time it appeared
+  std::atomic<double> target_since_{0.0};  // the frames' time when it appeared
+  std::atomic<double> latest_t_{0.0};      // the latest frame's time, since the start
   /// The truth at time t, looking at the target if one is shown.
   [[nodiscard]] SyntheticTruth truth(Eye eye, double t, const SyntheticParams& p) const;
 };

@@ -88,13 +88,7 @@
       "id": "lids",
       "name": "The eye's corners, for the lids",
       "type": "object",
-      "help": "Placed by hand (PLUGINS-SPEC 24.10): each corner's direction from the eye's center, Fick angles in deg (inner, outer: h, v), and the lids' sphere's radius (radius_mm). The eyelid step draws the lids through them."
-    },
-    {
-      "id": "corners_px",
-      "name": "The eye's corners as placed",
-      "type": "object",
-      "help": "Where the corners were placed on the frame (inner, outer: x, y px), to start the next placement from."
+      "help": "PLUGINS-SPEC 24.10: each corner's direction from the eye's center, Fick angles in deg (inner, outer: h, v), and the lids' sphere's radius (radius_mm): the typical ones (typical_corners: 55° either side, the inner 2° below, the outer 3° above, on the sphere through the cornea's apex) until a person moves them by hand; every fit keeps the model in effect's. The eyelid step draws the lids through them."
     },
     {
       "id": "center_seen_px",

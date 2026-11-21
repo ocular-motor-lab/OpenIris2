@@ -2813,6 +2813,7 @@ void RenderedEyeSource::start(Pacing pacing) {
     period_ = 0.0;
   }
   t0_ = now() + 0.01;
+  latest_t_ = 0.0;  // the frames' times start again
 }
 
 void RenderedEyeSource::stop() {
@@ -2825,12 +2826,13 @@ void RenderedEyeSource::show_target(bool visible, double h_deg, double v_deg, do
   target_h_ = h_deg;
   target_v_ = v_deg;
   target_distance_ = distance_mm;
-  target_since_ = now();
+  target_since_ = latest_t_.load();
   target_visible_ = visible;
 }
 
 RenderedEyeState RenderedEyeSource::state_at(Eye eye, double t, const RenderedEyeParams& p) const {
-  if (!target_visible_.load(std::memory_order_relaxed) || now() - target_since_.load() < 0.15) {
+  // The eyes reach a target 150 ms after it shows, in the frames' time (what a calibration counts).
+  if (!target_visible_.load(std::memory_order_relaxed) || t - target_since_.load() < 0.15) {
     return rendered_eye_state(eye, t, p);
   }
   // At the target, each eye from its own place (PLUGINS-SPEC 8.12), with a tiny fixational tremor;
@@ -3039,6 +3041,8 @@ bool RenderedEyeSource::grab(int camera, Frame& frame) {
   info.frame_number = f->number;
   info.hw_timestamp = f->time;
   info.host_timestamp = now();
+  for (double was = latest_t_.load(); f->time > was && !latest_t_.compare_exchange_weak(was, f->time);) {
+  }
   info.roi = roi;
   info.source_position = -1;
   return true;

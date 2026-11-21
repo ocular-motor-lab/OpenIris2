@@ -1140,7 +1140,7 @@ in Tracking.)
   eye looks on that frame with the rig's camera, where placing started, and *Start again*. The eye's
   corners, for the lids on the eye model ([PLUGINS-SPEC 24.10](PLUGINS-SPEC.md#2410-the-eyelids-on-the-eye-model-each-lid-on-the-globe-through-the-corners)),
   are two squares labelled *inner* and *outer* to drag to where the lids meet, starting where the
-  eyelid step has them (else *Place the corners* puts them either side of the globe), typed in too;
+  eye model in effect has them, else where the typical eye's are, and moving with the globe, typed in too;
   when they're beyond the image the view opens zoomed out to show them, the image dark around it,
   and the wheel zooms out to half the image's size. Under
   them: *The subject looks at the zero position on this frame*, *Follow the video* (the same model

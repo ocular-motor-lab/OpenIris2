@@ -302,7 +302,8 @@ Per eye, a function of time only (deterministic):
   pupil's center isn't on the line of sight, as in a real eye.
 - **Pupil:** `pupil_diameter` (4 mm) with a slow 10 % oscillation (`pupil_variation`, hippus).
 - **Lids** follow the vertical gaze ([4](#4-eyelids-and-eyelashes)); optional blinks.
-- **Calibration targets:** like the synthetic eyes, 0.15 s after a target appears each eye's line
+- **Calibration targets:** like the synthetic eyes, 0.15 s after a target appears (in the frames'
+  time, from the source's newest frame: the same at any pace) each eye's line
   of sight points at it from that eye's place (half of `ipd` to its side, or where the subject's head
   puts it), and stays (with a tiny
   tremor): a target on a screen at 60 cm turns each eye about 3° inward ([PLUGINS-SPEC

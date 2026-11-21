@@ -460,9 +460,6 @@ class EyeModelCalibration : public CalibrationPlugin {
     torsion_ = d.can_use<out::TorsionAngle>(
         "The third angle of the eye's orientation, when measured: the camera's, turned into the head's here.");
     iris_ = d.can_use<out::IrisSize>("The iris's width in the image: the pixel size at the eye, for the eye's size.");
-    corners_ = d.can_use<out::EyelidsLandmarks>(
-        "By hand: where to start the eye's corners, for the lids on the eye model (PLUGINS-SPEC 24.10): where the "
-        "eyelid step has them.");
     cameras_ = d.require<out::ModelCamera>(
         "Each eye's camera, its lens and pose, and the lights: where to start from (PLUGINS-SPEC 8.14).");
     eye_model_ = d.provide<out::ModelEye>("The eye's geometry, as the camera sees it.");
@@ -658,18 +655,6 @@ class EyeModelCalibration : public CalibrationPlugin {
         }
       }
       eye["glints"] = glints;
-      // The eye's corners, for the lids on the eye model (PLUGINS-SPEC 24.10): the placement in effect's,
-      // else where the eyelid step has them on the frame.
-      if (current && current->values.contains(eye_key(e)) && current->values[eye_key(e)].contains("lids") &&
-          current->values[eye_key(e)].contains("corners_px")) {
-        eye["corners"] = current->values[eye_key(e)]["corners_px"];
-        eye["corners"]["from"] = "the placement in effect";
-      } else if (const auto lm = sample.get(corners_, v); lm.good() && std::isfinite(lm->inner_corner.x) &&
-                                                          std::isfinite(lm->outer_corner.x)) {
-        eye["corners"] = {{"inner", {lm->inner_corner.x, lm->inner_corner.y}},
-                          {"outer", {lm->outer_corner.x, lm->outer_corner.y}},
-                          {"from", "the eyelid step"}};
-      }
       // Where to start: the pixel size from the iris when a step gives its width, else the rig's.
       double mm_per_px = view.mm_per_px;
       if (const auto iris = sample.get(iris_, v); iris.good() && iris->diameter > 0) {
@@ -732,6 +717,31 @@ class EyeModelCalibration : public CalibrationPlugin {
                       {"shape", eye_shape_json(shape)},
                       {"kappa_deg", {kappa_h, kappa_v}}};
       eye["from"] = from;
+      // The eye's corners, for the lids on the eye model (PLUGINS-SPEC 24.10), where they show: the
+      // eye model in effect's through its eye; else the typical ones on the eye as the start places it.
+      Eye3D through = in_effect;
+      EyeCorners corners;
+      std::string corners_from;
+      if (has_model) {
+        corners = corners_in_effect(current, e, in_effect.shape);
+        corners_from = "the eye model in effect";
+      } else {
+        through = Eye3D{.center = {}, .shape = shape, .kappa_h = kappa_h, .kappa_v = kappa_v, .camera = {}};
+        const auto head_model = models.get(head_model_);
+        if (std::string why; place_eye(view, head_model ? calibrated_head(head_model->values) : Pose{}, center, mm_per_px,
+                                       iris_mm, priors(s), through, why)) {
+          corners = typical_corners(e, shape);
+          corners_from = "the typical eye";
+        }
+      }
+      Point inner, outer;
+      if (!corners_from.empty() &&
+          through.camera.project(through.center + corners.radius_mm * fick_direction(corners.inner_h, corners.inner_v),
+                                 inner.x, inner.y) &&
+          through.camera.project(through.center + corners.radius_mm * fick_direction(corners.outer_h, corners.outer_v),
+                                 outer.x, outer.y)) {
+        eye["corners"] = {{"inner", {inner.x, inner.y}}, {"outer", {outer.x, outer.y}}, {"from", corners_from}};
+      }
       eyes[eye_key(e)] = std::move(eye);
     }
     return {{"eyes", eyes}};
@@ -1293,8 +1303,9 @@ class EyeModelCalibration : public CalibrationPlugin {
   /// One eye's values: the eye (head frame), the lights its glints are from (the same frame), its
   /// input, the iris width it was made with, what was fitted and each prior's report.
   static Json eye_values(const Eye3D& eye, const std::vector<Vec3>& lights, const Point& glint_offset, bool glints,
-                         double iris_mm, const Json& fitted, const Json& priors) {
+                         double iris_mm, const Json& fitted, const Json& priors, const EyeCorners& corners) {
     Json v = eye_3d_json(eye);
+    v["lids"] = eye_corners_json(corners);
     if (glints) v["glint_offset_px"] = {glint_offset.x, glint_offset.y};
     Json at = Json::array();
     for (const Vec3& l : lights) at.push_back({l.x, l.y, l.z});
@@ -1495,7 +1506,8 @@ class EyeModelCalibration : public CalibrationPlugin {
         const bool now = std::find(end.fitted.begin(), end.fitted.end(), Json(k)) != end.fitted.end();
         if (now && std::find(fitted.begin(), fitted.end(), Json(k)) == fitted.end()) fitted.push_back(k);
       }
-      m.values[eye_key(e)] = eye_values(end.eye, st.lights, end.glint_offset, glints, st.iris_mm, fitted, end.priors);
+      m.values[eye_key(e)] = eye_values(end.eye, st.lights, end.glint_offset, glints, st.iris_mm, fitted, end.priors,
+                                        corners_in_effect(current, e, end.eye.shape));
       if (signal_) {
         double mm = 0;
         const EyeGeometry g = orthographic_view(end.eye, mm);
@@ -1508,9 +1520,7 @@ class EyeModelCalibration : public CalibrationPlugin {
       // A grid's range stays with what it fitted, and what a hand placed with the placement.
       if (from_model && was.contains("range_deg")) m.values[eye_key(e)]["range_deg"] = was["range_deg"];
       if (by_hand) {
-        for (const char* k : {"placed", "lids", "corners_px"}) {
-          if (was.contains(k)) m.values[eye_key(e)][k] = was[k];
-        }
+        if (was.contains("placed")) m.values[eye_key(e)]["placed"] = was["placed"];
       }
       if (!from_model && kept_correction.contains(eye_key(e))) {
         kept_correction.erase(eye_key(e));  // fitted for another model
@@ -1673,7 +1683,8 @@ class EyeModelCalibration : public CalibrationPlugin {
         worst = std::max(worst, std::hypot(rh, rv));
       }
       const double rms = std::sqrt(sum2 / static_cast<double>(rows.size()));
-      eye.values[eye_key(e)] = eye_values(end.eye, st.lights, end.glint_offset, glints, st.iris_mm, end.fitted, end.priors);
+      eye.values[eye_key(e)] = eye_values(end.eye, st.lights, end.glint_offset, glints, st.iris_mm, end.fitted, end.priors,
+                                          corners_in_effect(current, e, end.eye.shape));
       if (signal_) eye.values[eye_key(e)]["signal"] = signal_values;
       if (Point c; center_seen(samples, e, *rig, end.eye.shape, here, c)) {
         eye.values[eye_key(e)]["center_seen_px"] = {{"x", c.x}, {"y", c.y}};  // where the head was
@@ -1728,7 +1739,6 @@ class EyeModelCalibration : public CalibrationPlugin {
   const void* world_layout_ = nullptr;
   std::array<bool, kEyeCount> on_head_{};
   BothEyesGaze both_;
-  In<out::EyelidsLandmarks> corners_;
   std::shared_ptr<const Model> decoded_eye_, decoded_correction_;
   std::array<Decoded, kEyeCount> eyes_{};
   // Following the head (PLUGINS-SPEC 8.12, part 2b).
@@ -1749,6 +1759,66 @@ class EyeModelCalibration : public CalibrationPlugin {
   std::string name_ = "gaze.eye_model";
   std::unique_ptr<EyeModelSignal> signal_;  // a plugin's (PLUGINS-SPEC 8.8.2), or none
   mutable std::vector<double> signal_buf_;
+
+  /// The eye a hand places (PLUGINS-SPEC 8.8.1), its shape and kappa as `eye` brings them: the
+  /// camera the rig's in the head's frame (`head`), the eye's center on its ray through `at`, as far
+  /// as the globe's size (`mm_per_px`, the pixel size at its pupil, the eye looking at the camera)
+  /// and the rig's distances (the depth's prior) agree, the size a measurement as good as the iris's
+  /// width (`iris_mm`). When the rig doesn't give the camera (its sensor's size), its lens is the
+  /// placement's: aimed at the globe as placed, its focal length what makes the globe's size the
+  /// hand's with the eye where the rig's distances put it. False, with why, when no eye is placed.
+  static bool place_eye(const EyeView& view, const Pose& head, const Point& at, double mm_per_px, double iris_mm,
+                        const Priors& pr, Eye3D& eye, std::string& why) {
+    Camera camera = view.rig_camera.in(inverse(head));
+    const bool own_lens = !camera.lens.known;
+    if (own_lens) {
+      camera.lens.cx = at.x;
+      camera.lens.cy = at.y;
+      camera.lens.known = camera.lens.f > 0;
+    }
+    if (!camera.lens.known) {
+      why = "the rig doesn't give the camera's lens";
+      return false;
+    }
+    eye.camera = camera;
+    const double pupil = eye.shape.pupil_distance_mm;
+    const Vec3 ray = camera.frame_from_camera.turn(camera.lens.ray(at.x, at.y));
+    const Vec3 expected = inverse(head)(view.place);  // where the rig's distances put the eye
+    const double by_size = mm_per_px * camera.lens.f / dot(ray, camera.forward()) + pupil;
+    if (!(std::abs(ray.x) > 1e-3)) {
+      why = "the camera looks across the head: no depth for the eye from it";
+      return false;
+    }
+    const double by_rig = (expected.x - camera.position().x) / ray.x;  // the point on the ray at the rig's depth
+    std::vector<PriorParameter> along = {
+        {.name = "distance", .value = by_rig, .mean = by_rig, .width = pr.depth / std::max(0.1, std::abs(ray.x)), .step = 1e-3}};
+    if (own_lens) {
+      // The depth the rig's; the scale the lens's.
+      eye.camera.lens.f = (by_rig - pupil) * dot(ray, camera.forward()) / mm_per_px;
+    } else {
+      const double spread = by_size * pr.iris / iris_mm;
+      (void)fit_with_priors(along, [&](const std::vector<double>& v, std::vector<double>& r) {
+        r.assign(1, (v[0] - by_size) / spread);
+        return true;
+      });
+    }
+    eye.center = camera.position() + along[0].value * ray;
+    return true;
+  }
+
+  /// The corners a model fitted now keeps (PLUGINS-SPEC 24.10): the model in effect's, their sphere
+  /// outside this eye's cornea (`shape`); else the typical ones.
+  static EyeCorners corners_in_effect(const std::shared_ptr<const Model>& current, int e, const EyeShape& shape) {
+    if (current && current->values.contains(eye_key(e))) {
+      const Json& was = current->values[eye_key(e)];
+      EyeShape was_shape;
+      if (EyeCorners c; eye_shape_from_json(was, was_shape) && eye_corners_from_json(was.value("lids", Json()), was_shape, c)) {
+        c.radius_mm = std::clamp(c.radius_mm, shape.apex_mm(), 3 * shape.apex_mm());
+        return c;
+      }
+    }
+    return typical_corners(e, shape);
+  }
 
   /// Calibrate by hand (PLUGINS-SPEC 8.8.1): the eye model as placed on the frame held. The globe's
   /// center as placed is on the camera's ray through it, as far as the globe's size in the image
@@ -1811,47 +1881,10 @@ class EyeModelCalibration : public CalibrationPlugin {
         placed_eye.kappa_h = k[0].get<double>();
         placed_eye.kappa_v = k[1].get<double>();
       }
-      // The camera, the rig's in this head's frame. When the rig doesn't give the camera (its
-      // sensor's size), its lens is the placement's: aimed at the globe as placed, its focal length
-      // what makes the globe's size the hand's with the eye where the rig's distances put it.
-      Camera camera = view.rig_camera.in(inverse(head));
-      const bool own_lens = !camera.lens.known;
-      if (own_lens) {
-        camera.lens.cx = at.x;
-        camera.lens.cy = at.y;
-        camera.lens.known = camera.lens.f > 0;
-      }
-      if (!camera.lens.known) {
-        note(eye + ": the rig doesn't give the camera's lens");
+      if (std::string why; !place_eye(view, head, at, mm_per_px, iris_width(s, models, e), priors(s), placed_eye, why)) {
+        note(eye + ": " + why);
         continue;
       }
-      placed_eye.camera = camera;
-      // The eye's center on the camera's ray through the center placed, as far as the globe's size
-      // (the pixel size at its pupil, the eye looking at the camera) and the rig's distances (the
-      // depth's prior) agree: the size a measurement as good as the iris's width.
-      const double pupil = placed_eye.shape.pupil_distance_mm;
-      const Vec3 ray = camera.frame_from_camera.turn(camera.lens.ray(at.x, at.y));
-      const Vec3 expected = inverse(head)(view.place);  // where the rig's distances put the eye
-      const double by_size = mm_per_px * camera.lens.f / dot(ray, camera.forward()) + pupil;
-      if (!(std::abs(ray.x) > 1e-3)) {
-        note(eye + ": the camera looks across the head: no depth for the eye from it");
-        continue;
-      }
-      const double by_rig = (expected.x - camera.position().x) / ray.x;  // the point on the ray at the rig's depth
-      const Priors pr = priors(s);
-      std::vector<PriorParameter> along = {
-          {.name = "distance", .value = by_rig, .mean = by_rig, .width = pr.depth / std::max(0.1, std::abs(ray.x)), .step = 1e-3}};
-      if (own_lens) {
-        // The depth the rig's; the scale the lens's.
-        placed_eye.camera.lens.f = (by_rig - pupil) * dot(ray, camera.forward()) / mm_per_px;
-      } else {
-        const double spread = by_size * pr.iris / iris_width(s, models, e);
-        (void)fit_with_priors(along, [&](const std::vector<double>& v, std::vector<double>& r) {
-          r.assign(1, (v[0] - by_size) / spread);
-          return true;
-        });
-      }
-      placed_eye.center = camera.position() + along[0].value * ray;
       Json what = Json::array({"center", "scale", "kappa"});
       if (shaped) what.insert(what.begin() + 2, "shape");
       double x = 0, y = 0, gx = 0, gy = 0;
@@ -1885,9 +1918,36 @@ class EyeModelCalibration : public CalibrationPlugin {
                       t.h >= 0 ? "right" : "left", std::abs(t.v), t.v >= 0 ? "up" : "down");
         note(buf);
       }
+      // The eye's corners (PLUGINS-SPEC 24.10): where the hand put them, each one's direction from the
+      // eye's center on the lids' sphere (from the cornea's apex, or bigger when a corner shows beyond
+      // its outline), through the camera's lens as the lids are drawn back; none put, the model in
+      // effect's, else the typical ones.
+      EyeCorners corners = corners_in_effect(models.get(eye_model_), e, placed_eye.shape);
+      if (const Json k = hand.value("corners", Json()); k.is_object()) {
+        auto point = [&](const char* name, double& px, double& py) {
+          const Json c2 = k.value(name, Json());
+          if (!c2.is_array() || c2.size() != 2 || !c2[0].is_number() || !c2[1].is_number()) return false;
+          px = c2[0].get<double>();
+          py = c2[1].get<double>();
+          return std::isfinite(px) && std::isfinite(py);
+        };
+        double ix = 0, iy = 0, ox = 0, oy = 0;
+        Vec3 pi, po;
+        const double rho = point("inner", ix, iy) && point("outer", ox, oy)
+                               ? std::max(placed_eye.shape.apex_mm(),
+                                          std::max(eye_ray_distance(placed_eye, ix, iy), eye_ray_distance(placed_eye, ox, oy)) / 0.98)
+                               : kNaN;
+        if (std::isfinite(rho) && eye_sphere_point(placed_eye, ix, iy, rho, pi) && eye_sphere_point(placed_eye, ox, oy, rho, po)) {
+          const Target ti = fick_of(pi / rho), to = fick_of(po / rho);
+          corners = {.radius_mm = rho, .inner_h = ti.h, .inner_v = ti.v, .outer_h = to.h, .outer_v = to.v};
+          what.push_back("corners");
+        } else {
+          note(eye + ": the corners need both, inner and outer");
+        }
+      }
       // The globe was drawn from the width (PLUGINS-SPEC 8.13): the subject's, or the models' in effect.
       m.values[eye] = eye_values(placed_eye, lights_for(*rig, view, head, placed_eye.camera), Point{0.0, 0.0}, false,
-                                 iris_width(s, models, e), Json::array(), Json::object());
+                                 iris_width(s, models, e), Json::array(), Json::object(), corners);
       // With a signal (PLUGINS-SPEC 8.8.2): its part from the frame, gazing where the pupil says.
       if (signal_) {
         double ortho_mm = 0;
@@ -1903,35 +1963,6 @@ class EyeModelCalibration : public CalibrationPlugin {
         }
       }
       found_eyes[static_cast<std::size_t>(e)] = head(placed_eye.center);
-      // The eye's corners (PLUGINS-SPEC 24.10), when placed: each one's direction from the eye's center
-      // on the lids' sphere, from the cornea's apex, or bigger when a corner shows beyond its outline;
-      // through the camera's lens, as the lids are drawn back.
-      if (const Json k = hand.value("corners", Json()); k.is_object()) {
-        auto point = [&](const char* name, double& px, double& py) {
-          const Json c2 = k.value(name, Json());
-          if (!c2.is_array() || c2.size() != 2 || !c2[0].is_number() || !c2[1].is_number()) return false;
-          px = c2[0].get<double>();
-          py = c2[1].get<double>();
-          return std::isfinite(px) && std::isfinite(py);
-        };
-        double ix = 0, iy = 0, ox = 0, oy = 0;
-        if (point("inner", ix, iy) && point("outer", ox, oy)) {
-          const double rho = std::max(placed_eye.shape.apex_mm(), std::max(eye_ray_distance(placed_eye, ix, iy),
-                                                                            eye_ray_distance(placed_eye, ox, oy)) /
-                                                                       0.98);
-          auto direction = [&](double px, double py) {
-            Vec3 p;
-            if (!eye_sphere_point(placed_eye, px, py, rho, p)) return Json();
-            const Target t = fick_of(p / rho);
-            return Json{{"h", t.h}, {"v", t.v}};
-          };
-          m.values[eye]["lids"] = {{"radius_mm", rho}, {"inner", direction(ix, iy)}, {"outer", direction(ox, oy)}};
-          m.values[eye]["corners_px"] = {{"inner", {ix, iy}}, {"outer", {ox, oy}}};
-          what.push_back("corners");
-        } else {
-          note(eye + ": the corners need both, inner and outer");
-        }
-      }
       m.values[eye]["placed"] = what;
       ++done;
     }
@@ -2711,6 +2742,48 @@ bool eye_shape_from_json(const Json& values, EyeShape& shape) {
                       .cornea_radius_mm = values["cornea_radius_mm"].get<double>()};
   if (!read.plausible()) return false;
   shape = read;
+  return true;
+}
+
+bool EyeCorners::plausible(const EyeShape& shape) const {
+  const double apex = shape.apex_mm();
+  const bool apart = std::abs(inner_h - outer_h) > 1e-6 || std::abs(inner_v - outer_v) > 1e-6;
+  return radius_mm >= apex - 1e-9 && radius_mm <= 3 * apex && apart && std::abs(inner_h) < 180 &&
+         std::abs(outer_h) < 180 && std::abs(inner_v) < 90 && std::abs(outer_v) < 90;
+}
+
+EyeCorners typical_corners(int eye, const EyeShape& shape) {
+  constexpr double kAzimuth = 55.0, kInnerV = -2.0, kOuterV = 3.0;
+  const double nasal = eye == 0 ? 1.0 : -1.0;  // the left eye's nose is to its right
+  return {.radius_mm = shape.apex_mm(),
+          .inner_h = nasal * kAzimuth,
+          .inner_v = kInnerV,
+          .outer_h = -nasal * kAzimuth,
+          .outer_v = kOuterV};
+}
+
+Json eye_corners_json(const EyeCorners& c) {
+  return {{"radius_mm", c.radius_mm},
+          {"inner", {{"h", c.inner_h}, {"v", c.inner_v}}},
+          {"outer", {{"h", c.outer_h}, {"v", c.outer_v}}}};
+}
+
+bool eye_corners_from_json(const Json& lids, const EyeShape& shape, EyeCorners& corners) {
+  if (!lids.is_object() || !lids.contains("radius_mm") || !lids["radius_mm"].is_number()) return false;
+  auto point = [&](const char* k, double& h, double& v) {
+    const Json& p = lids.value(k, Json());
+    if (!p.is_object() || !p.contains("h") || !p.contains("v") || !p["h"].is_number() || !p["v"].is_number()) {
+      return false;
+    }
+    h = p["h"].get<double>();
+    v = p["v"].get<double>();
+    return true;
+  };
+  EyeCorners read{.radius_mm = lids["radius_mm"].get<double>()};
+  if (!point("inner", read.inner_h, read.inner_v) || !point("outer", read.outer_h, read.outer_v) || !read.plausible(shape)) {
+    return false;
+  }
+  corners = read;
   return true;
 }
 

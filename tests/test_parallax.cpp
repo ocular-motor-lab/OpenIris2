@@ -20,6 +20,7 @@
 #include "openiris/rig.hpp"
 #include "openiris/source.hpp"
 #include "openiris/tracker.hpp"
+#include "rendered_support.hpp"
 
 using namespace oi;
 using Catch::Matchers::WithinAbs;
@@ -457,7 +458,8 @@ TEST_CASE("parallax: the 3D eye model on rendered eyes, each eye against its tru
   set(t, "calibration.gaze.eye_model.settle", 0.4);
   set(t, "calibration.gaze.eye_model.collect", 0.3);
   set(t, "calibration.display.distance", 600.0);
-  t.commands().invoke("tracking.start");
+  set(t, "source.rendered.frame_rate", 30.0);  // half the profile's: half the rendering, 9 frames a target
+  t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});  // in the frames' own time
   REQUIRE(wait_for([&] { return t.stats().live_processed > 30; }, 60.0));
   run(t, "gaze.eye_model", "grid");
   auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
@@ -468,12 +470,9 @@ TEST_CASE("parallax: the 3D eye model on rendered eyes, each eye against its tru
   for (const double distance : {600.0, 400.0}) {
     for (const Target at : {Target{0, 0}, Target{6, -4}, Target{-8, 5}}) {
       source->show_target(true, at.h, at.v, distance);
-      const double shown = now();
-      // A frame taken once the eyes were on it (they turn 0.15 s after it appears).
-      REQUIRE(wait_for([&] {
-        const auto s = t.latest_sample();
-        return s && now() - shown > 0.5 && s->info.times.arrival > shown + 0.3;
-      }, 30.0));
+      // A frame taken once the eyes were on it 0.3 s: they turn 0.15 s after it appears, in the
+      // frames' time, from the source's newest frame (at most 0.1 s past the latest sample's).
+      REQUIRE(oi::test::wait_frame_time(t, 0.1 + 0.15 + 0.3));
       const auto s = t.latest_sample();
       std::array<double, kEyeCount> truth_h{};
       bool both = true;

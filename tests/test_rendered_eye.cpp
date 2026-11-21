@@ -27,6 +27,7 @@
 #include "openiris/settings.hpp"
 #include "openiris/source.hpp"
 #include "openiris/tracker.hpp"
+#include "rendered_support.hpp"
 
 using namespace oi;
 
@@ -921,6 +922,8 @@ struct TorsionCase {
   bool slip = false;
   bool follow = true;
   double roll = 2.0;  ///< deg: how far the goggles roll when they slip
+  /// The whole sensor rather than a window about each eye: when the eyes move far in the image.
+  bool whole_sensor = false;
   /// After a slip: where the torsion step's own errors go, against the truth in the camera's frame.
   std::vector<double>* camera_errors = nullptr;
 };
@@ -939,17 +942,25 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
   REQUIRE(set.set("source.rendered.upper_lid", c.upper_lid).empty());
   REQUIRE(set.set("source.rendered.lower_lid", c.lower_lid).empty());
   t.commands().invoke("pipeline.set", {{"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid", "torsion.iris"}}});
+  // Half the profile's frame rate: half the rendering; errors are taken 50 ms apart either way.
+  REQUIRE(set.set("source.rendered.frame_rate", 30.0).empty());
   if (c.slip) {
-    const RenderedEyeParams sensor;
-    for (const int cam : {0, 1}) {  // the whole sensor: the eyes move in the images when the goggles slip
-      const std::string roi = "source.rendered.camera" + std::to_string(cam) + ".roi.";
-      REQUIRE(set.set(roi + "x", std::int64_t{0}).empty());
-      REQUIRE(set.set(roi + "y", std::int64_t{0}).empty());
-      REQUIRE(set.set(roi + "width", static_cast<std::int64_t>(sensor.width)).empty());
-      REQUIRE(set.set(roi + "height", static_cast<std::int64_t>(sensor.height)).empty());
+    // The eyes move in the images when the goggles slip: a window about each.
+    for (const int cam : {0, 1}) {
+      if (c.whole_sensor) {
+        const RenderedEyeParams sensor;
+        const std::string roi = "source.rendered.camera" + std::to_string(cam) + ".roi.";
+        REQUIRE(set.set(roi + "x", std::int64_t{0}).empty());
+        REQUIRE(set.set(roi + "y", std::int64_t{0}).empty());
+        REQUIRE(set.set(roi + "width", static_cast<std::int64_t>(sensor.width)).empty());
+        REQUIRE(set.set(roi + "height", static_cast<std::int64_t>(sensor.height)).empty());
+      } else {
+        REQUIRE(oi::test::window_about_eye(t, RenderedEyeParams{}, cam));
+      }
     }
     if (c.follow) {
       (void)t.add_step("eye.center");
+      REQUIRE(set.set("pipeline.eye.center.window", 1000.0).empty());  // the steady center over 1 s: waited for below
       (void)t.add_step("head.slip");  // the slip, before the eyes, from the frames before (PLUGINS-SPEC 8.12 part 4)
     }
   }
@@ -958,7 +969,8 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
   if (!eye_model) t.set_analysis(Json::array({"blinks.status"}));  // no gaze, so no saccades (PLUGINS-SPEC 7)
   INFO(Json(t.plugin_problems()).dump());
   REQUIRE(t.plugin_problems().empty());
-  t.commands().invoke("tracking.start");
+  // As fast as the frames render, in their own time (tests/rendered_support.hpp).
+  t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
   REQUIRE(wait_until([&] { return t.stats().live_processed > 30; }, 20.0));
   auto run = [&](const char* plugin, const char* procedure) {
     t.commands().invoke("calibration.start", {{"plugin", plugin}, {"procedure", procedure}});
@@ -976,12 +988,12 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
   }, 10.0));
   REQUIRE(t.models().get("oi/model/torsion_reference")->values["left"]["frame"] == (eye_model ? "eye" : "image"));
   if (c.slip) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(2500));  // the eye's steady center, where it was calibrated
+    REQUIRE(oi::test::wait_frame_time(t, 1.3));  // the eye's steady center, where it was calibrated
     REQUIRE(set.set("source.rendered.head_y", 2.0).empty());
     REQUIRE(set.set("source.rendered.head_z", -1.5).empty());
     REQUIRE(set.set("source.rendered.head_roll", c.roll).empty());
     if (c.follow) REQUIRE(set.set("pipeline.head.slip.range", 5.0).empty());
-    std::this_thread::sleep_for(std::chrono::milliseconds(2500));  // and where it has moved
+    REQUIRE(oi::test::wait_frame_time(t, 1.3));  // and where it has moved
   }
   REQUIRE(set.set("source.rendered.motion", c.motion).empty());
   REQUIRE(set.set("source.rendered.torsion", c.amplitude).empty());
@@ -1007,9 +1019,9 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
   std::vector<double> errors;
   std::array<bool, kEyeCount> ring_checked{};
   int vergence_seen = 0;
-  const double end = now() + std::max(8.0, c.frames / 30.0);
+  const double end = now() + 60.0;
   while (now() < end && static_cast<int>(errors.size()) < c.frames) {
-    sleep_until(now() + 0.05);
+    if (!oi::test::wait_frame_time(t, 0.05)) break;  // 50 ms of the eyes' movements apart
     const auto s = t.latest_sample();
     if (!s) continue;
     for (const Eye eye : kEyes) {
@@ -1117,9 +1129,10 @@ TEST_CASE("rendered eyes: torsion when the goggles roll far, the eyes away from 
   // (about 7.65° of 8°) being most of it. Orthographic until then: 0.07° (0.48°), 0.05° (0.12°) and
   // 0.33° (0.71°).
   std::vector<double> camera;
+  // The eyes off the cameras' axis move far in the images when the goggles roll 8°: the whole sensor.
   const auto head = error_summary(torsion_against_truth({.eye_model = true, .motion = 2.0, .amplitude = 3.0,
                                                          .per_frame_limit = kNaN, .slip = true, .follow = true,
-                                                         .roll = 8.0, .camera_errors = &camera}));
+                                                         .roll = 8.0, .whole_sensor = true, .camera_errors = &camera}));
   const auto still = error_summary(torsion_against_truth(
       {.eye_model = true, .motion = 2.0, .amplitude = 3.0, .per_frame_limit = kNaN, .slip = false}));
   REQUIRE(camera.size() >= 40);

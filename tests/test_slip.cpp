@@ -20,6 +20,7 @@
 #include "openiris/rendered_eye.hpp"
 #include "openiris/rig.hpp"
 #include "openiris/tracker.hpp"
+#include "rendered_support.hpp"
 
 using namespace oi;
 
@@ -105,14 +106,9 @@ TEST_CASE("tracking the slip: the eye's center holds while the eye turns and fol
     REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
     set(t, "source.rendered.setup", setup);
     for (const int c : {0, 1}) t.commands().invoke("rig.reset", {{"camera", c}});  // the new setup's cameras
-    const RenderedEyeParams sensor;
-    for (const int c : {0, 1}) {  // the whole sensor: a head that moves moves the eyes in the images
-      const std::string p = "source.rendered.camera" + std::to_string(c) + ".roi.";
-      set(t, p + "x", 0);
-      set(t, p + "y", 0);
-      set(t, p + "width", sensor.width);
-      set(t, p + "height", sensor.height);
-    }
+    RenderedEyeParams where;  // the setup's: where its cameras show the eyes, which move with the head
+    where.setup = std::string(setup) == "desk" ? RenderedSetup::Desk : RenderedSetup::Goggles;
+    for (const int c : {0, 1}) REQUIRE(oi::test::window_about_eye(t, where, c));
     (void)t.add_step("eye.center");
     REQUIRE(t.plugin_problems().empty());
     t.commands().invoke("tracking.start");
@@ -256,14 +252,10 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
     REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
     set(t, "source.rendered.setup", c.setup);
     for (const int cam : {0, 1}) t.commands().invoke("rig.reset", {{"camera", cam}});
-    const RenderedEyeParams sensor;
-    for (const int cam : {0, 1}) {  // the whole sensor: a head that moves moves the eyes in the images
-      const std::string p = "source.rendered.camera" + std::to_string(cam) + ".roi.";
-      set(t, p + "x", 0);
-      set(t, p + "y", 0);
-      set(t, p + "width", sensor.width);
-      set(t, p + "height", sensor.height);
-    }
+    RenderedEyeParams where;  // the setup's: where its cameras show the eyes
+    where.setup = std::string(c.setup) == "desk" ? RenderedSetup::Desk : RenderedSetup::Goggles;
+    for (const int cam : {0, 1}) REQUIRE(oi::test::window_about_eye(t, where, cam));
+    set(t, "source.rendered.frame_rate", 30.0);  // half the profile's: half the rendering, the same checks
     (void)t.add_step("eye.center");
     (void)t.add_step("head.slip");  // the slip, before the eyes, from the frames before (PLUGINS-SPEC 8.12 part 4)
     // The desk is a head-fixed setup: its head step (PLUGINS-SPEC 8.12 part 4, decision 17). The
@@ -273,7 +265,9 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
     set(t, "calibration.gaze.eye_model.use_glints", c.glints);
     set(t, "calibration.gaze.eye_model.settle", 0.4);
     set(t, "calibration.gaze.eye_model.collect", 0.3);
-    t.commands().invoke("tracking.start");
+    set(t, "pipeline.eye.center.window", 1000.0);  // the steady center over 1 s (2 by default): waited for below
+    // As fast as the frames render, in their own time (tests/rendered_support.hpp).
+    t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
     REQUIRE(wait_for([&] { return t.stats().live_processed > 30; }, 60.0));
     auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
     REQUIRE(source);
@@ -287,7 +281,7 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
     REQUIRE(model->values["right"].contains("center_seen_px"));
 
     // The head where it was calibrated, the eyes moving on their own (±12°).
-    std::this_thread::sleep_for(std::chrono::milliseconds(2500));  // the steady center's window
+    REQUIRE(oi::test::wait_frame_time(t, 1.3));  // the steady center's window
     const GazeAfter still = gaze_after(t, *source, 40);
     // Then 2 mm to the left, 1.5 mm down and rolled 2° (right ear down): a head drifting in a chin
     // rest, goggles slipping.
@@ -297,7 +291,7 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
     set(t, "source.rendered.head_roll", 2.0);
     const RenderedEyeParams after = source->params();
     set(t, "pipeline.head.slip.range", 5.0);  // within 5 mm
-    std::this_thread::sleep_for(std::chrono::milliseconds(2500));
+    REQUIRE(oi::test::wait_frame_time(t, 1.3));
     const GazeAfter followed = gaze_after(t, *source, 40);
     const auto head_sample = t.latest_sample();
     REQUIRE(head_sample);

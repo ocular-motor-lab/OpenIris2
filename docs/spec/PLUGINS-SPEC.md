@@ -522,9 +522,11 @@ model never makes a loop.
 A calibration plugin (`CalibrationPlugin`, `calibration.hpp`) has procedures, a fit, and an
 `apply()` that runs on every sample, on the live thread, after the eye pipelines. A procedure runs
 alongside Tracking or Recording (a calibration is usually recorded), not as a state of its own: the
-core moves through its targets (settle, then collect) on the analysis thread, tells the source
-(`show_target`: synthetic and rendered eyes look at it), and emits an event per target, so a
-stimulus program can follow. Calibrated gaze goes to `oi/gaze/angles` and both eyes' outputs
+core moves through its targets (settle, then collect) on the analysis thread, in the samples' own
+time (`sample_time`: a camera's clock; the host's without one), so the subject's seconds count
+however fast the frames are processed; tells the source (`show_target`: synthetic and rendered eyes
+look at it, from their newest frame's time on), and emits an event per target, so a stimulus
+program can follow. Calibrated gaze goes to `oi/gaze/angles` and both eyes' outputs
 ([20](#20-gaze-each-eye-both-together-and-vergence)). The commands:
 `calibration.list/set/start/stop/status/placing/place/files/load/check/save/refit`,
 `models.list/reset`.
@@ -1159,7 +1161,8 @@ model. The person moves it until it matches (decisions 1, 3, 4):
   itself. The pupil's distance, the eye's size (the gain), is typed; the cornea follows it in
   proportion.
 - **Kappa** typed in (5° nasal); **the eye's corners**, for the lids
-  ([24.10](#2410-the-eyelids-on-the-eye-model-each-lid-on-the-globe-through-the-corners)); the
+  ([24.10](#2410-the-eyelids-on-the-eye-model-each-lid-on-the-globe-through-the-corners): the model
+  in effect's, else the typical ones, moving with the globe until dragged); the
   camera's direction, the rig's seen from the globe. Every number can be typed with − and +
   ([UI-SPEC 13.3](UI-SPEC.md#133-setting-controls)); the arrow keys nudge the globe; the image zooms.
 - **It starts from** the placement in effect if it was by hand; else from the glints
@@ -2507,6 +2510,8 @@ Decisions taken while a section was drafted are listed in that section too, with
 | 2026-11-20 | **One pose type, one camera, one vector** ([8.12](#812-the-eyes-places-parallax-and-the-head) part 5): `geometry.hpp`'s `Pose`, `Camera` (pose and `Intrinsics`) and `Vec3` arithmetic in place of `HeadPose`, `CameraSlip`, `RigCameraPose`, the axes triples and the private vector types; the mirror is the lens's. Same numbers. |
 | 2026-11-20 | **The eye model in 3D, through the camera's lens** ([8.5.3](#853-the-eye-model-in-3d-through-the-cameras-lens-draft-building), steps 1 to 3): `oi/model/eye` holds the eye's center, shape and kappa and the camera as the model has it (pose and lens) in the head's frame, the lights and, on the vector, the glints' offset; the center in the image, the pixel size and the camera's angles from the eye go. One fit with priors (`fit_with_priors`; settings `prior.*`) for the grid, one target and by hand; `fitted` lists what the data gave more than half of, `priors` each parameter's report. Gaze from the pupil's ray against its sphere, or the vector solved each frame; the camera moves around the eye as the head and the slip say. `center_k` and the k-based cornea measurement go: the glints' reflections measure the cornea directly. Readers not yet through the lens see the eye orthographically about where it is. |
 | 2026-11-20 | **The readers through the eye in 3D** ([8.5.3](#853-the-eye-model-in-3d-through-the-cameras-lens-draft-building), step 4): `GlobeOf::eye_now` gives every eye step the eye in 3D in its camera this frame, the eye model's or before a calibration the default eye's (`GlobeSetup::eye`; `ModelEye` and `GlobeSetup` lose their separate shape). Torsion samples the iris through the lens; the eyelids project the lids through it and read models on the vector too, and corners placed by hand become directions through it (`eye_sphere_point`, `eye_ray_distance`), drawn back where placed; DPI's predicted P1 is the light's reflection (`eye_glint`), and `glints_of_lights` goes. With corners found, the lids' elevation is 5 to 6° low on the rendered eyes (the lid sphere at its bound, as before). |
+| 2026-11-20 | **The eye's corners are typical until moved** ([24.10](#2410-the-eyelids-on-the-eye-model-each-lid-on-the-globe-through-the-corners), decision 9): every eye model has its corners (`lids`; `typical_corners`: 55° either side, the inner 2° below, the outer 3° above, on the sphere through the cornea's apex), kept by every fit; *Calibrate by hand* offers them where they show and moves them with the globe. The eyelid step's search for the corners and the sphere goes; `corners_px` goes. |
+| 2026-11-20 | **A calibration's targets in the samples' own time** ([8](#8-calibration)): settle and collect count `sample_time` (a camera's clock), not the host's arrival, and the synthetic and rendered eyes turn to a target 0.15 s after it shows in their frames' time; live it's the same, and tests on the rendered eyes run as fast as their frames render (`tests/rendered_support.hpp`). |
 
 ## 15. Open questions
 
@@ -3770,8 +3775,8 @@ a point on the lid sphere shows where the camera's pinhole puts it, and a point 
 where the camera's ray through it meets the sphere first (`eye_sphere_point`).
 
 **The geometry.** The lids' margins lie on a **lid sphere** around the center of rotation, a little
-bigger than the globe (decision 2): from the cornea's apex (the eye model's shape, 13.5 mm typical),
-or as far out as placed corners.
+bigger than the globe (decision 2): through the cornea's apex (the eye model's shape, 13.5 mm
+typical), or as far out as placed corners.
 The eye's **corners** are two points on it, fixed on the head. Along a lid (decision 8) the azimuth
 goes evenly from corner to corner, and the elevation rises from the corners' line toward its
 **peak's**, m, as a quarter sine to a power, the lid's **fullness** (1 a sine, below 1 fuller near
@@ -3789,31 +3794,33 @@ follows the eye (0 to 1) and the peak's offset (within 15°), from 40 frames' fr
 apart, by Nelder and Mead's simplex, one step a frame; 0.7, half-following, until then. Kept
 through a seek; a new eye model starts again.
 
-**The corners** (decisions 1 and 7): placed in *Calibrate by hand*
-([UI-SPEC 12](UI-SPEC.md#12-calibrate)), two squares per eye to drag, beyond the image too
-(`calibration.placing` offers them where the step has them, `calibration.place` takes them), kept
-with the eye model (`oi/model/eye`'s `lids`: each corner's Fick angles and the sphere's radius; and
-`corners_px`; each corner's direction where the camera's ray through it meets the sphere, as the
-lids are drawn back). Unplaced, the step finds them over the first seconds, with the sphere's radius
-(12 to 16 mm), as what best explains many frames' free arches: approximate, 0.1 to 0.3 iris diameters
-from the truth on the rendered eyes.
+**The corners** (decisions 7 and 9): part of the eye model (`oi/model/eye`'s `lids`: each
+corner's Fick angles and the sphere's radius). Every eye has the **typical corners** until a person
+moves them (`typical_corners`): 55° either side of straight ahead, the inner one 2° below and the
+outer one 3° above, on the sphere through the cornea's apex; the rendered eyes' directions, which are
+typical (real eyes vary, more than the step can tell). Every fit keeps the model in effect's (their
+sphere outside the eye's cornea). Moved in *Calibrate by hand* ([UI-SPEC 12](UI-SPEC.md#12-calibrate)):
+two squares per eye that move with the globe, to drag where the lids meet, beyond the image too
+(`calibration.placing` offers them where the model in effect, else the typical eye placed as the start
+says, shows them; `calibration.place` takes them); each corner's direction where the camera's ray
+through it meets the sphere, as the lids are drawn back. The step doesn't look for them.
 
 **On the rendered eyes** (the model placed where the truth puts the globe, an iris 260 px across,
 medians; their lids aren't exactly this shape):
 
-| | Free arches | On the model, corners found | Corners placed at the truth |
+| | Free arches | On the model, the typical corners | Corners placed at the truth |
 |---|---|---|---|
-| Inner corner, from the truth | 118 px, wandering | 52 to 70 px, fixed | 0 |
-| Outer corner | 83 px, wandering | 30 to 55 px, fixed | 0 |
-| Upper lid at the pupil's column | 1.5 px | 1.9 px | 2.4 px |
-| Lower lid | 4.8 px | 3.2 px | 3.9 px |
-| Each lid's elevation (upper, lower) | | −5.1°, +1.8° | +1.4°, −1.0° |
+| Inner corner, from the truth | 112 px, wandering | 6 px, fixed | 0 |
+| Outer corner | 83 px, wandering | 6 px, fixed | 0 |
+| Upper lid at the pupil's column | 1.6 px | 2.1 px | 2.4 px |
+| Lower lid | 4.6 px | 3.8 px | 3.5 px |
+| Each lid's elevation (upper, lower) | | +1.2°, −1.0° | +1.1°, −0.7° |
 
-Through the camera's lens (2026-11-20). Seen orthographically before, the corners placed at the
-truth gave +2.1° and −1.8°, and the corners found, 95 to 103 and 50 to 61 px off, gave −3.5° and
-+0.6°. With the corners found the lid sphere goes to its bound (16.1 mm; the rendered lids' is 13.8)
-either way, and the free arches near the pupil don't pin it: through the lens that costs more of the
-upper lid's elevation, though the arches fit better (4.1 to 4.4 px against 5.0 to 5.4).
+Through the camera's lens (2026-11-20). The typical corners are the rendered eyes' own directions,
+so on them they're off only by the sphere (13.5 mm, the rendered lids' 13.8): this says the lids are
+right through the corners, not how far a real eye's corners are from the typical ones. The corners
+the step used to find itself were 0.1 to 0.3 iris diameters off, and with them the lid sphere went to
+its bound (16 mm) and each lid's elevation 5 to 6° low.
 
 **On the sample videos,** with eye models placed by Claude (decision 5: the globe from the glints,
 as *Calibrate by hand* starts; the corners by eye), in `tests/data/sample-videos-eye-models.json`
@@ -3823,12 +3830,13 @@ over 10 px (the free arches: 24.9). The lower lids are straighter than they are 
 far aside (about 10 px off).
 
 **Open:** the lower lid hugs the cornea's bulge under the pupil, which one arch between far corners
-can't follow; a close camera's perspective (the eye model is orthographic); the corners the step
-finds itself are approximate (placing them is the remedy); the lookahead (24.8, decision 5).
+can't follow; how far real eyes' corners are from the typical ones (moved by hand); the lookahead
+(24.8, decision 5).
 
 **Decisions** (the PI, 2026-11-16):
 
-1. **The corners:** both: found by the step, moved by hand if wrong (the PI: "Yes, both").
+1. **The corners:** both: found by the step, moved by hand if wrong (the PI: "Yes, both"); the
+   search went with decision 9.
 2. **The lid's surface:** one sphere a little bigger than the globe (the PI: "Yes, one sphere"), not
    the globe and the cornea's bulge (about 5 px on the sample videos, over the iris only).
 3. **When:** only with an eye model that was fitted or placed, the free arches otherwise (the PI:
@@ -3849,3 +3857,11 @@ Then, from building it (2026-11-16):
    couldn't follow it (the iris's top edge won for stretches of frames). Then, from the PI's look at
    the app ("something is wrong with the curvature" on the right eye): each lid's peak over where
    the eye points, as a lid drapes over the cornea, by an amount found once.
+
+Then (the PI, 2026-11-20):
+
+9. **The corners, typical until moved:** "Automatic placement of the corners was terrible the last
+   time I tried. I think they should just go to a fixed place in the sphere for everyone. Then they
+   can be adjusted. Part of the default eye model." The step's search for them goes (decision 1's
+   "found by the step" with it); every eye model has them, the typical ones until a person moves
+   them.

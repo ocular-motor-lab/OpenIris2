@@ -335,7 +335,8 @@ class RenderedEyeSource : public FrameSource {
   std::atomic<double> target_h_{0.0};  // from the point between the eyes
   std::atomic<double> target_v_{0.0};
   std::atomic<double> target_distance_{kFarAway};
-  std::atomic<double> target_since_{0.0};
+  std::atomic<double> target_since_{0.0};  // the frames' time when it showed
+  std::atomic<double> latest_t_{0.0};      // the latest frame's time, since t0
   // Recent frames' states, for the truth.
   struct Kept {
     std::uint64_t frame_number;
