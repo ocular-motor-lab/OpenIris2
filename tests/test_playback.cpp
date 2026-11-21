@@ -1,5 +1,6 @@
 // Playback and reprocessing (SPEC 16): videos replacing the cameras, a recording replayed with its
 // own setup or reprocessed with other stages, local only.
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -23,6 +24,7 @@
 #include "openiris/app_folders.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/outputs.hpp"
+#include "openiris/play_together.hpp"
 #include "openiris/playback.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/video_source.hpp"
@@ -541,17 +543,14 @@ TEST_CASE("a file's traces around the frame shown: in the file's order, the newe
   CHECK(std::isnan(now));
 }
 
-TEST_CASE("two cameras played from files stay in step through seeks, playing and paused", "[realtime]") {
-  // Many seeks (scrolling), playing then paused: every frame set holds the same position of the
-  // file from each camera (the PI, 2026-11-17: "the images of the two eyes are out of sync").
+TEST_CASE("two cameras played from files stay in step through seeks, pauses and starts", "[realtime]") {
+  // Many seeks (scrolling), playing then paused; paused and played in turn; stopped and started
+  // again: every frame set holds the same position of the file from each camera (the PI,
+  // 2026-11-17: "the images of the two eyes are out of sync"). Each split a pair when it came
+  // between the two cameras' reads of a frame (SPEC 16.4).
   auto scroll = [](Tracker& t, std::int64_t last) {
-    t.commands().invoke("tracking.start");
-    std::mt19937 rng(3);
-    std::uniform_int_distribution<std::int64_t> anywhere(0, last);
     int sets = 0, apart = 0;
-    for (int k = 0; k < 60; ++k) {
-      if (k == 30) t.commands().invoke("playback.pause");
-      t.commands().invoke("playback.seek", {{"position", anywhere(rng)}});
+    auto look = [&] {
       for (int w = 0; w < 6; ++w) {
         std::this_thread::sleep_for(std::chrono::milliseconds(3));
         const auto frames = t.latest_frames();
@@ -559,9 +558,36 @@ TEST_CASE("two cameras played from files stay in step through seeks, playing and
         ++sets;
         if (frames[0]->info().source_position != frames[1]->info().source_position) ++apart;
       }
+    };
+    // Looking once frame sets come: a video's first read after a seek can take a second or two
+    // (the system's decoder, on a busy computer).
+    auto start = [&] {
+      t.commands().invoke("tracking.start");
+      REQUIRE(wait_for([&] {
+        const auto frames = t.latest_frames();
+        return frames.size() >= 2 && frames[0] && frames[1];
+      }, 10.0 * time_scale()));
+    };
+    start();
+    std::mt19937 rng(3);
+    std::uniform_int_distribution<std::int64_t> anywhere(0, last);
+    for (int k = 0; k < 60; ++k) {
+      if (k == 30) t.commands().invoke("playback.pause");
+      t.commands().invoke("playback.seek", {{"position", anywhere(rng)}});
+      look();
+    }
+    for (int k = 0; k < 20; ++k) {
+      t.commands().invoke(k % 2 == 0 ? "playback.play" : "playback.pause");
+      look();
+    }
+    t.commands().invoke("playback.play");
+    for (int k = 0; k < 3; ++k) {
+      t.commands().invoke("tracking.stop");
+      start();
+      look();
     }
     t.commands().invoke("tracking.stop");
-    CHECK(sets > 100);
+    CHECK(sets > 400);
     CHECK(apart == 0);
   };
   SECTION("two videos") {
@@ -582,6 +608,79 @@ TEST_CASE("two cameras played from files stay in step through seeks, playing and
     }
     remove_folder(data);
   }
+}
+
+TEST_CASE("a file's cameras take a seek, a pause and a start at the same frame, whichever reads first") {
+  // Each camera is read on its own thread; what its n-th frame shows is decided by n alone.
+  PlayTogether play(2, 100.0);
+  CHECK(play.next(0).number == 0);
+  CHECK(play.next(1).number == 0);
+  // A pause between the two cameras' reads of frame 1: frame 1 plays for both, frame 2 holds for
+  // both (decided by each camera as it read, camera 0 read on and camera 1 held, a step apart).
+  CHECK_FALSE(play.next(0).hold);
+  play.set_paused(true);
+  CHECK(play.paused());
+  CHECK_FALSE(play.next(1).hold);
+  CHECK(play.next(0).hold);
+  CHECK(play.next(1).hold);
+  // A seek, camera 1 a frame behind: camera 1's frame 3 doesn't take it, both cameras' frame 4 does.
+  const auto three = play.next(0);
+  play.seek(40);
+  CHECK_FALSE(three.seek);
+  CHECK_FALSE(play.next(1).seek);
+  CHECK(play.next(1).seek == 40);
+  const auto four = play.next(0);
+  CHECK(four.number == 4);
+  CHECK(four.seek == 40);
+  CHECK(four.hold);
+  // Playing again, asked while camera 0 is a frame ahead: camera 1's frame 5 still holds.
+  CHECK(play.next(0).hold);
+  play.set_paused(false);
+  CHECK(play.next(1).hold);
+  CHECK_FALSE(play.next(0).hold);
+  // Stopped with camera 0 a frame ahead: they start again together, from where the source says.
+  play.restart(41, true);
+  for (int c : {1, 0}) {
+    const auto first = play.next(c);
+    CHECK(first.number == 0);
+    CHECK(first.seek == 41);
+    CHECK_FALSE(first.hold);
+  }
+  // A seek asked for while stopped, taken by neither: it wins over where the source would go on.
+  play.seek(7);
+  play.restart(2, true);
+  CHECK(play.next(0).seek == 7);
+  CHECK(play.next(1).seek == 7);
+}
+
+TEST_CASE("a file's cameras: the n-th frame due at the same time for all, a camera behind catching up") {
+  // Camera 0 asks first and sets the times, a frame apart at the file's rate; camera 1, held up
+  // (here, asking later), gets the same ones, already past: it catches up rather than starting its
+  // clock afresh a step behind, which past 64 frames left no frame set made again.
+  PlayTogether play(2, 100.0);
+  play.restart(0, true);
+  std::vector<double> due;
+  for (int n = 0; n < 5; ++n) {
+    due.push_back(play.due(0));
+    (void)play.next(0);
+  }
+  for (int n = 1; n < 5; ++n) CHECK(due[n] - due[n - 1] == Catch::Approx(0.01));
+  for (int n = 0; n < 5; ++n) {
+    CHECK(play.due(1) == due[static_cast<std::size_t>(n)]);
+    (void)play.next(1);
+  }
+  // Paused from frame 5: the gap after a held frame is a 30th of a second, for both cameras.
+  play.set_paused(true);
+  for (int c : {0, 1}) {
+    for (int n = 5; n < 7; ++n) {
+      (void)play.due(c);
+      CHECK(play.next(c).hold);
+    }
+  }
+  CHECK(play.due(1) - play.due(0) == 0.0);
+  const double after_held = play.due(0);
+  (void)play.next(0);
+  CHECK(play.due(0) - after_held == Catch::Approx(1.0 / 30.0));
 }
 
 TEST_CASE("videos replace the cameras: one per camera, and the profile stays") {
