@@ -721,7 +721,7 @@ TEST_CASE("the iris's true width: one setting, the core's, whatever the profile 
   CHECK_FALSE(iris["left"].contains("locked"));
 }
 
-TEST_CASE("the iris's width locked while calibrated, cleared, saved and loaded back with the calibration (PLUGINS-SPEC 8.13)") {
+TEST_CASE("the iris's width locked while calibrated, cleared, and loaded back with the calibration (PLUGINS-SPEC 8.13)") {
   const fs::path data = fs::temp_directory_path() / ("openiris2-test-iris-lock-" + std::to_string(std::random_device{}()));
   Tracker t;
   t.commands().invoke("settings.set", {{"path", "recording.folder"}, {"value", data.string()}});
@@ -762,16 +762,15 @@ TEST_CASE("the iris's width locked while calibrated, cleared, saved and loaded b
   CHECK(subject_iris_mm(*t.settings().snapshot(), 0) == 12.4);
   // The same width is no change.
   t.commands().invoke("settings.set", {{"path", "subject.iris_mm.left"}, {"value", 12.4}});
-  // Saved, then cleared: unlocked, and it can change.
-  const std::string saved = t.commands().invoke("calibration.save", Json::object()).at("file").get<std::string>();
+  // Cleared: unlocked, and it can change.
   t.commands().invoke("models.reset", Json::object());  // Clear the calibration
   CHECK(t.models().all().empty());
   list = t.calibration_list();
   CHECK_FALSE(list["subject"]["iris_mm"]["left"].contains("locked"));
   t.commands().invoke("settings.set", {{"path", "subject.iris_mm"}, {"value", 11.2}});
   CHECK(subject_iris_mm(*t.settings().snapshot(), 0) == 11.2);
-  // Loading the calibration brings back its width, locked.
-  t.commands().invoke("calibration.load", {{"file", saved}});
+  // Loading its run brings back its width, locked.
+  t.commands().invoke("calibration.load", {{"file", run}});
   CHECK(subject_iris_mm(*t.settings().snapshot(), 0) == 12.4);
   CHECK(subject_iris_mm(*t.settings().snapshot(), 1) == 11.7);
   CHECK(t.calibration_list()["subject"]["iris_mm"]["right"].contains("locked"));

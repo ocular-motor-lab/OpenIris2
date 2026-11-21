@@ -1,11 +1,12 @@
-// Calibration files (PLUGINS-SPEC 8.7, docs/file-formats.md): every procedure run is saved, recording
-// or not, failed or not: the plugin, procedure, targets and settings, the models fitted with their
-// quality, the build and the model files, and every frame collected (its inputs' numbers, statuses
-// and quality, the target showing). A file can be loaded to put its models back in effect, fitted
-// again from its frames with other settings, and a drift check of a loaded calibration names it.
-// A saved calibration (calibration.save) is the other kind: every model in effect, no frames, as a
-// recording's sidecar keeps them. Both say the steps they were made with, which loading compares
-// with the ones in use; a recording can be loaded too (recording_calibration(), playback.hpp).
+// Calibration files (PLUGINS-SPEC 8.7, docs/file-formats.md): one kind, a procedure's run, saved
+// whenever one runs, recording or not, failed or not: the plugin, procedure, targets and settings,
+// the models fitted with their quality, the build and the model files, the steps it was made with,
+// and every frame collected (its inputs' numbers, statuses and quality, the target showing): the
+// models and the data they were fitted on, together. A file can be loaded to put its models back in
+// effect (its steps compared with the ones in use first), fitted again from its frames with other
+// settings, and a drift check of a loaded calibration names it. A recording keeps a copy of each run
+// behind its models (PLUGINS-SPEC 8.7); what happens to models besides (loaded, reset) is in the
+// events, not in other files.
 #pragma once
 
 #include <cstdint>
@@ -30,6 +31,9 @@ struct CalibrationRunInfo {
   std::string participant;
   std::string from;       ///< The file it came from: a refit, or a drift check of a loaded calibration.
   std::string recording;  ///< The session folder, when it ran during a recording.
+  /// On a file's fixations (PLUGINS-SPEC 8.8.3): where they were found and how, and each cluster with
+  /// the target typed in for it; null otherwise.
+  nlohmann::json fixations;
   /// Images kept beside the file (PLUGINS-SPEC 8.8.1: the frame placed by hand, when it's the zero):
   /// each {"file", "camera", "roi": [x, y, width, height]}, the file's name in the same folder.
   nlohmann::json images = nlohmann::json::array();
@@ -52,23 +56,15 @@ struct HeldImage {
 /// library is needed). Throws std::runtime_error if it can't.
 void write_gray_png(const std::filesystem::path& path, int width, int height, const std::uint8_t* pixels);
 
-/// The file's content ("format": "openiris2-calibration", version 2, "kind": "run"). `inputs` are
-/// the outputs the plugin reads: their numbers in every collected frame make the frames table.
+/// The file's content ("format": "openiris2-calibration", version 3). `inputs` are the outputs the
+/// plugin reads: their numbers in every collected frame make the frames table.
 nlohmann::json calibration_file_json(const CalibrationRunInfo& run, const FitResult& result,
                                      const std::vector<TaggedSample>& samples,
                                      const std::vector<const OutputDef*>& inputs);
 
-/// A saved calibration's content ("kind": "saved"): `in_effect` as a recording's sidecar holds it
-/// ({"pipeline", "calibration", "models"}: Tracker::calibration_in_effect()), and the rig's
-/// settings (`settings`, rig.* only).
-nlohmann::json saved_calibration_json(const nlohmann::json& in_effect, const std::string& participant,
-                                      const nlohmann::json& settings);
-
 /// participant_date-time_plugin_procedure.json (date-time first without a participant).
 std::string calibration_file_name(const std::string& participant, const std::string& plugin,
                                   const std::string& procedure);
-/// participant_date-time_saved.json, for a saved calibration.
-std::string saved_calibration_file_name(const std::string& participant);
 
 /// Writes it into `folder` (made if needed), never over another file (_2, _3… then); its path.
 std::filesystem::path write_calibration_file(const nlohmann::json& content, const std::filesystem::path& folder,
@@ -77,11 +73,10 @@ std::filesystem::path write_calibration_file(const nlohmann::json& content, cons
 /// named after it, before it's written.
 std::filesystem::path free_calibration_path(const std::filesystem::path& folder, const std::string& name);
 
-/// Writes it at `path` exactly (its folder made if needed), over a file there: a save the person
-/// named. Throws std::runtime_error if it can't.
-void write_calibration_file_at(const nlohmann::json& content, const std::filesystem::path& path);
-
-/// Reads one (version 2, either kind); throws std::runtime_error naming the problem.
+/// Whether `path` is a calibration file this build reads (its format and version, from its first
+/// lines: cheap, for listing them).
+bool is_calibration_file(const std::filesystem::path& path);
+/// Reads one (version 3); throws std::runtime_error naming the problem.
 nlohmann::json read_calibration_file(const std::filesystem::path& path);
 
 /// How a file's steps differ from the ones in use, a sentence each; none when they match. Of the

@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <filesystem>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -231,10 +232,12 @@ TEST_CASE("eyelids.edges: the sample videos' eye models, made again", "[.sample-
   t.commands().invoke("calibration.place", {{"placed", placed}});
   INFO(t.calibration_status().dump());
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
-  const Json r = t.commands().invoke("calibration.save", {{"file", kSampleEyeModels}});
+  // The run's file (the one kind of calibration file: its models and its frame), kept with the tests.
+  const std::filesystem::path run = t.calibration_status()["result"]["file"].get<std::string>();
   t.stop();
-  CHECK(r["models"] == Json::array({"oi/model/eye", "oi/model/head"}));
-  WARN("the sample videos' eye models: " << placed.dump() << " in " << r["file"].get<std::string>());
+  CHECK(read_calibration_file(run)["models"].size() == 2);  // the eye model and the head model
+  std::filesystem::copy_file(run, kSampleEyeModels, std::filesystem::copy_options::overwrite_existing);
+  WARN("the sample videos' eye models: " << placed.dump() << " in " << kSampleEyeModels);
 }
 
 TEST_CASE("eyelids.edges on the sample videos, on their eye models: the lids through the corners, in degrees") {

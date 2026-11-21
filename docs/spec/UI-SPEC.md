@@ -1050,6 +1050,8 @@ What the current interface already does, kept as rules:
 | 2026-11-17 | **A panel's y axis: Range and Zero** (the PI): small toggles by its arrows; a fixed range follows the data's median unless Zero is fixed too, with − and + to zoom; saved with the profile. |
 | 2026-11-17 | **The subject's iris width in Calibrate** ([PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand), the PI: "I thought we had agreed to have it there to edit it by hand"): the first row of *Models in effect*, and a row under each eye's numbers in *Calibrate by hand*, locked while a model made with it is in effect; *Clear the calibration* beside *Save* and *Load*. The Eyes tab's *Iris diameter* (`iris.manual`) went. |
 | 2026-11-17 | **The largest pupil is the iris** (the PI: "lets not make the max pupil size editable. It should just be iris size"): *Pupil size*, a range, is *Smallest pupil radius* alone; the pupil step looks as far as the iris's radius, the subject's iris width (set in Calibrate) over the pixel size ([PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand)). The *Add a tracking step* button reads *Add a step*. |
+| 2026-11-21 | **No *Save the calibration…*** ([12](#12-calibrate), [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-calibration-files)): a run's file, its models and its frames, is the one kind of calibration file (the PI); *Load a calibration…* loads runs, a recording's from its `calibrations/`. |
+| 2026-11-19 | **N targets on a file's fixations** ([12](#12-calibrate), [PLUGINS-SPEC 8.8.3](PLUGINS-SPEC.md#883-n-targets-on-a-files-fixations)): on a file, *Calibrate, N targets* runs on the subject's fixations (*Run on fixations*), not a procedure of its own (the PI's choice). In place of the gaze field: the stretch and how fixations are found, the gaze over time with the clusters, the clusters where they were, and a table to keep or discard each and type in its target. |
 | 2026-11-19 | **A calibration's every-frame step is in the top row** of the Data pipeline, after the eyes, in calibration's color; the calibration row keeps what fits the models and the models the core gives; analysis keeps the third (the PI: "the part of the calibration that calculates the calibrated gaze should move to the top row of the pipeline. It happens every frame"). Settings · Rig draws the rig's frame at the point between the eyes, each axis toward its positive side (the PI: "so we know what's what and what is positive"). |
 
 ## 11. Open questions
@@ -1110,13 +1112,12 @@ in Tracking.)
   (the error on left-out targets, the drift one target found after a grid, or "an average eye,
   placed by one target"); the reset arrow forgets it (its calibrated data stops). Loading a profile
   starts uncalibrated, unless the profile names a calibration. **As built:** every run is saved
-  with its frames (the result says so); *Save the calibration…* writes every model in effect to a
-  file (the system's dialog on this computer; the engine's calibrations folder when it runs
-  elsewhere); *Load a calibration…* puts one back, from the newest runs, a path, or the system's
-  dialog: a run's file, a saved calibration, or a recording's folder or `_samples.json`. One made
-  with other steps opens *Other steps*: what differs, with *Use its steps* (only while stopped),
-  *Load anyway* and *Cancel* (`calibration.files`, `calibration.check`, `calibration.load`,
-  `calibration.save`; [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-calibration-files)). **Clear the
+  with its frames (the result says so), the one kind of calibration file (the PI, 2026-11-21: no
+  file of models alone); *Load a calibration…* puts one back, from the newest runs, a path, or the
+  system's dialog (a recording's runs are in its `calibrations/`). One made with other steps opens
+  *Other steps*: what differs, with *Use its steps* (only while stopped), *Load anyway* and
+  *Cancel* (`calibration.files`, `calibration.check`, `calibration.load`;
+  [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-calibration-files)). **Clear the
   calibration** (beside them, built 2026-11-17, PLUGINS-SPEC 8.13) forgets every model in effect at
   once, as each one's reset arrow does for one (`models.reset {}`): the iris width unlocks, and
   *Load a calibration…* can put any run back, its iris width with it, locked.
@@ -1146,9 +1147,11 @@ in Tracking.)
   them: *The subject looks at the zero position on this frame*, *Follow the video* (the same model
   on the frames coming in, turned by each frame's pupil), and *Apply*, *Another frame*, *Cancel*.
   Live and on a file alike; no target window opens.
-- **On a file** (videos or a recording in place of the cameras): procedures with more than one
-  target don't run (a recorded subject can't look at targets); the tab says so in amber and greys
-  their **Run**. A recording's models
+- **On a file** (videos or a recording in place of the cameras): no target is shown, and the tab
+  says how each procedure runs: one target takes the next frame; more run on the subject's fixations
+  (below), their **Run** reading *Run on fixations*. One target over a stretch of the file (SPEC
+  16.9) runs through the commands; its row and the playback bar show how far, and a notice the
+  result. A recording's models
   are in effect as recorded, changing at the frames they changed (SPEC 16.2). **Draft
   ([SPEC 16.9](SPEC.md#169-reprocessing-what-plays-from-the-playback-bar)):** *N targets* on
   a file that gives its targets, while it plays. **Built:** *Calibrate, 1 target* runs any time on a
@@ -1158,6 +1161,24 @@ in Tracking.)
   tracker's gaze ([OMLAB-SPEC 5.1](OMLAB-SPEC.md#51-arkit-as-the-teacher)): its progress is "Through
   the file", the playback bar says "Calibrating on the reference tracker: 208 of 613 frames", and a
   notice gives the result when it ends, with "Reprocess to apply it to every frame".
+- **On the subject's fixations** ([PLUGINS-SPEC 8.8.3](PLUGINS-SPEC.md#883-n-targets-on-a-files-fixations),
+  built 2026-11-19): *Calibrate, N targets* on a file. *Run on fixations* runs a stretch of the file
+  from the frame shown (pause where the calibration starts), a minute at most, as fast as possible:
+  the playback bar says "Finding the subject's fixations: frame N of A to B". Then the file plays
+  again, paused where the stretch starts, Calibrate opens, and the procedure's row says "11
+  clusters: type in their targets". In place of the gaze field, *Calibrate, 9 targets, on the
+  subject's fixations*: what was found (the frames, how many fixations and clusters, and what they
+  were found in: the calibration's gaze, or the pupil through an average eye); **Frames** *from* *to*
+  with **Find again** (in what was run through) or **Run again on these frames** (beyond it), and
+  *A fixation within* and *one target within*, in degrees; the gaze over time, horizontal and
+  vertical, each cluster's fixations shaded in its color with its number; the clusters where the
+  rough gaze was, each a numbered disk (larger, held longer) with the target typed in under it, the
+  frames faint around them; and a table, a row per cluster: **Keep** (a glance shorter than 0.3 s
+  starts unticked), its number, where the gaze was, how long it was held, and **Target h°**, **v°**
+  typed in, starting from the grid's. Pointing at a cluster anywhere lights it everywhere. Under them:
+  **Fit** (greyed while a kept cluster has no target, which it names), **Suggest from the grid** at
+  the grid's amplitude (its setting, editable there), and **Cancel**; a fit that's refused says why
+  and keeps everything. When the clusters spread far more or less than the grid, it says so.
 - **Targets that don't fit:** the tab says how far the target screen reaches at the viewing
   distance (a laptop at 60 cm: about ±14° × ±9°). A procedure whose targets go beyond it says so,
   and the gaze grid offers **Fit to the screen**; the gaze field outlines the screen. Targets are

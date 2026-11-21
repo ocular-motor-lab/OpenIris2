@@ -55,6 +55,22 @@ void set(Tracker& t, const std::string& path, const Json& value) {
   t.commands().invoke("settings.set", {{"path", path}, {"value", value}});
 }
 
+/// A run's file as a procedure would write it (the only kind of calibration file): its models and
+/// the steps in use, with no frames (the tests that read them run a procedure).
+fs::path write_run(Tracker& t, const fs::path& folder, const std::string& plugin, const std::string& procedure,
+                   const std::vector<Model>& models) {
+  CalibrationRunInfo info;
+  info.plugin = plugin;
+  info.procedure = procedure;
+  info.name = procedure;
+  info.pipeline = t.pipeline_config();
+  info.calibration = t.calibration_config();
+  FitResult fit;
+  fit.ok = true;
+  fit.models = models;
+  return write_calibration_file(calibration_file_json(info, fit, {}, {}), folder, calibration_file_name("", plugin, procedure));
+}
+
 Json run_procedure(Tracker& t, const std::string& plugin, const std::string& procedure) {
   t.commands().invoke("calibration.start", {{"plugin", plugin}, {"procedure", procedure}});
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 40.0));
@@ -101,8 +117,8 @@ TEST_CASE("calibration files: written by every run, loaded, fitted again, and up
   CHECK(file.parent_path() == data / "calibrations");
   CHECK(file.filename().string().rfind("P01_", 0) == 0);
   const Json saved = read_calibration_file(file);
-  CHECK(saved["version"] == 2);
-  CHECK(saved["kind"] == "run");
+  CHECK(saved["version"] == 3);
+  CHECK_FALSE(saved.contains("kind"));  // one kind of calibration file
   CHECK(saved["plugin"] == "gaze.pupil");
   CHECK(saved["procedure"] == "grid");
   // The steps it ran with: the pipeline and the calibration.
@@ -255,13 +271,14 @@ TEST_CASE("calibration files: a failed run is saved too, and a recording keeps a
   fs::remove_all(data, ec);
 }
 
-TEST_CASE("calibration files: every model in effect saved, the steps it was made with, and a profile's own") {
+TEST_CASE("calibration files: one kind, a run's; the steps it was made with, and a profile's own") {
   const fs::path data = temp_folder("calsave");
   Tracker t;
   set(t, "recording.folder", data.string());
   set(t, "profiles.folder", (data / "profiles").string());
   t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.pupil", "torsion.reference"})}});
-  CHECK_THROWS_AS(t.commands().invoke("calibration.save", Json::object()), CommandError);  // nothing calibrated
+  // Nothing saves the models in effect alone: no command for it (PLUGINS-SPEC 8.7).
+  CHECK_THROWS(t.commands().invoke("calibration.save", Json::object()));
   Model gaze;
   gaze.id = "oi/model/gaze_pupil";
   gaze.source = "fitted";
@@ -272,38 +289,31 @@ TEST_CASE("calibration files: every model in effect saved, the steps it was made
   torsion.source = "fitted";
   torsion.by = "torsion.reference: Set torsion reference";
   torsion.values = {{"left", {{"rings", 1}, {"angles", 2}, {"pattern", {0.5, -0.5}}}}};
-  t.models().set(gaze);
-  t.models().set(torsion);
-
-  // Saved: every model, with the steps in use and no frames, in the calibrations folder.
-  const Json saved = t.commands().invoke("calibration.save", Json::object());
-  const fs::path file = saved["file"].get<std::string>();
-  CHECK(file.parent_path() == data / "calibrations");
-  CHECK(file.filename().string().find("_saved") != std::string::npos);
-  CHECK(saved["models"] == Json::array({"oi/model/gaze_pupil", "oi/model/torsion_reference"}));
+  const fs::path file = write_run(t, data / "calibrations", "torsion.reference", "reference", {gaze, torsion});
   const Json content = read_calibration_file(file);
-  CHECK(content["kind"] == "saved");
   CHECK(content["models"].size() == 2);
   CHECK(content["pipeline"]["eye"].size() == 3);
   CHECK(content["calibration"].size() == 2);
-  CHECK(content["settings"].contains("rig.camera0.x"));
-  CHECK_FALSE(content.contains("frames"));
+  CHECK(content.contains("frames"));
   CHECK(t.commands().invoke("calibration.check", {{"file", file.string()}})["differences"].empty());
-  // Or where it's named, as a .json.
-  const Json named = t.commands().invoke("calibration.save", {{"file", (data / "mine").string()}});
-  CHECK(named["file"] == (data / "mine.json").string());
-  CHECK(fs::exists(data / "mine.json"));
+  // Listed, newest first: only the files this build reads.
+  {
+    std::ofstream other(data / "calibrations" / "notes.json");
+    other << Json{{"format", "openiris2-calibration"}, {"version", 2}, {"kind", "saved"}}.dump(2);
+  }
+  const Json files = t.commands().invoke("calibration.files", {{"limit", 10}})["files"];
+  REQUIRE(files.size() == 1);
+  CHECK(files[0]["file"] == file.string());
 
-  // Loaded: all of them back. A saved calibration has no frames to fit again.
-  t.models().clear_all();
+  // Loaded: its models back.
   const Json loaded = t.commands().invoke("calibration.load", {{"file", file.string()}});
-  CHECK(loaded["kind"] == "saved");
+  CHECK(loaded["plugin"] == "torsion.reference");
   CHECK_FALSE(loaded.contains("warning"));
   REQUIRE(t.models().get("oi/model/gaze_pupil"));
   CHECK(t.models().get("oi/model/gaze_pupil")->source == "loaded");
+  CHECK(t.models().get("oi/model/gaze_pupil")->file == file.string());  // the run, with its frames
   REQUIRE(t.models().get("oi/model/torsion_reference"));
   CHECK(t.models().get("oi/model/torsion_reference")->values == torsion.values);
-  CHECK_THROWS_AS(t.commands().invoke("calibration.refit", {{"file", file.string()}}), CommandError);
 
   // A step that feeds nothing it read (the lids: no gaze calibration reads them) makes no
   // difference (PLUGINS-SPEC 8.7, the PI 2026-11-19).
@@ -334,12 +344,20 @@ TEST_CASE("calibration files: every model in effect saved, the steps it was made
   CHECK(t.commands().invoke("calibration.check", {{"file", file.string()}})["differences"].empty());
   CHECK_THROWS_AS(t.commands().invoke("calibration.load", {{"file", file.string()}, {"pipeline", "other"}}), CommandError);
 
-  // A file from before files said their steps is refused.
+  // A file of another version, or models alone (no frames), is refused.
   {
     std::ofstream old(data / "old.json");
-    old << Json{{"format", "openiris2-calibration"}, {"version", 1}, {"plugin", "gaze.pupil"}, {"models", Json::array({gaze.to_json()})}}.dump();
+    old << Json{{"format", "openiris2-calibration"}, {"version", 2}, {"kind", "saved"}, {"pipeline", content["pipeline"]},
+                {"calibration", content["calibration"]}, {"models", Json::array({gaze.to_json()})}}.dump();
   }
   CHECK_THROWS_AS(t.commands().invoke("calibration.load", {{"file", (data / "old.json").string()}}), CommandError);
+  {
+    Json alone = content;
+    alone.erase("frames");
+    std::ofstream out(data / "alone.json");
+    out << alone.dump();
+  }
+  CHECK_THROWS_AS(t.commands().invoke("calibration.load", {{"file", (data / "alone.json").string()}}), CommandError);
 
   // A profile naming a calibration file loads it, after the models are cleared: a relative path is
   // beside the profile's file.
@@ -377,67 +395,44 @@ TEST_CASE("calibration files: every model in effect saved, the steps it was made
   fs::remove_all(data, ec);
 }
 
-TEST_CASE("calibration files: a recording's calibration loads like a file, as it was at its end") {
+TEST_CASE("calibration files: a recording keeps the runs behind its models, frames and all") {
   const fs::path data = temp_folder("calrec");
   Tracker t;
   set(t, "recording.folder", data.string());
-  // The torsion step too: Set torsion reference reads its iris pattern.
-  t.commands().invoke("pipeline.set", {{"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid", "torsion.iris"}}});
-  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.pupil", "torsion.reference"})}});
-  Model gaze;
-  gaze.id = "oi/model/gaze_pupil";
-  gaze.source = "fitted";
-  gaze.by = "gaze.pupil: grid";
-  gaze.values = {{"k", 1}};
-  Model torsion;
-  torsion.id = "oi/model/torsion_reference";
-  torsion.source = "fitted";
-  torsion.by = "torsion.reference: Set torsion reference";
-  torsion.values = {{"left", {{"rings", 1}, {"angles", 2}, {"pattern", {0.5, -0.5}}}}};
-  t.models().set(gaze);
-  t.models().set(torsion);
-  const fs::path file = t.commands().invoke("calibration.save", Json::object())["file"].get<std::string>();
-  t.commands().invoke("models.reset", {{"id", torsion.id}});
-
-  // Recorded: the gaze model at its start; during it, both loaded, then the gaze model reset.
+  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.pupil"})}});
+  set(t, "calibration.gaze.pupil.settle", 0.1);
+  set(t, "calibration.gaze.pupil.collect", 0.15);
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 5.0));
+  // Calibrated, then recorded: the run behind the model is copied in as the recording starts.
+  const Json before = run_procedure(t, "gaze.pupil", "grid");
+  REQUIRE(before["ok"] == true);
+  const fs::path run = before["file"].get<std::string>();
   const fs::path session = t.commands().invoke("recording.start", {{"name", "cal"}}).at("folder").get<std::string>();
-  REQUIRE(wait_for([&] { return t.stats().live_processed > 60; }, 5.0));
-  t.commands().invoke("calibration.load", {{"file", file.string()}});
-  t.commands().invoke("models.reset", {{"id", gaze.id}});
-  REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
+  CHECK(fs::exists(session / "calibrations" / run.filename()));
+  // A run during it is written there too, as it ends.
+  const Json during = run_procedure(t, "gaze.pupil", "one_point");
+  REQUIRE(during["ok"] == true);
+  const fs::path drift = during["file"].get<std::string>();
+  CHECK(fs::exists(session / "calibrations" / drift.filename()));
+  t.commands().invoke("recording.stop");
+  // The next recording keeps the model's run (the one target), and the grid it moved (its `from`).
+  const fs::path next = t.commands().invoke("recording.start", {{"name", "next"}}).at("folder").get<std::string>();
   t.commands().invoke("recording.stop");
   t.commands().invoke("tracking.stop");
+  CHECK(read_calibration_file(drift)["from"] == run.string());
+  CHECK(fs::exists(next / "calibrations" / drift.filename()));
+  CHECK(fs::exists(next / "calibrations" / run.filename()));
 
-  // The sidecar keeps the calibration in effect at the start, as a saved calibration holds it.
-  std::string name;
-  for (const auto& e : fs::directory_iterator(session)) {
-    const std::string f = e.path().filename().string();
-    if (f.size() > 13 && f.compare(f.size() - 13, 13, "_samples.json") == 0) name = f;
-  }
-  REQUIRE_FALSE(name.empty());
-  Json sidecar;
-  {
-    std::ifstream in(session / name);
-    sidecar = Json::parse(in);
-  }
-  REQUIRE(sidecar["models"].size() == 1);
-  CHECK(sidecar["models"][0]["id"] == gaze.id);
-  CHECK(sidecar["pipeline"] == read_calibration_file(file)["pipeline"]);
-
-  // Loaded from the folder, or its sidecar: the models in effect at its end.
+  // A recording's copy loads as any run's file: its models and their frames.
   t.models().clear_all();
-  const Json check = t.commands().invoke("calibration.check", {{"file", session.string()}});
-  CHECK(check["kind"] == "recording");
-  CHECK(check["models"] == Json::array({torsion.id}));
-  CHECK(check["differences"].empty());
-  const Json loaded = t.commands().invoke("calibration.load", {{"file", (session / name).string()}});
-  CHECK(loaded["kind"] == "recording");
-  CHECK_FALSE(t.models().get(gaze.id));
-  REQUIRE(t.models().get(torsion.id));
-  CHECK(t.models().get(torsion.id)->values == torsion.values);
-  CHECK(t.models().get(torsion.id)->source == "loaded");
+  const fs::path copy = session / "calibrations" / run.filename();
+  const Json loaded = t.commands().invoke("calibration.load", {{"file", copy.string()}});
+  REQUIRE(t.models().get("oi/model/gaze_pupil"));
+  CHECK(t.models().get("oi/model/gaze_pupil")->file == copy.string());
+  CHECK_FALSE(read_calibration_file(copy)["frames"]["rows"].empty());
+  // A recording itself isn't a calibration file.
+  CHECK_THROWS_AS(t.commands().invoke("calibration.load", {{"file", session.string()}}), CommandError);
 
   std::error_code ec;
   fs::remove_all(data, ec);
