@@ -289,7 +289,12 @@ double target_distance(const SettingsSnapshot& settings) {
   if (const int i = settings.index_of("calibration.display.distance"); i >= 0) {
     if (const auto* d = std::get_if<double>(&settings.value(i))) return *d;
   }
-  return 600.0;
+  return kDefaultDisplayDistanceMm;
+}
+
+Param<double> declare_display_distance(Settings& settings) {
+  return Param<double>{settings.declare_double("calibration.display.distance", kDefaultDisplayDistanceMm, 100, 5000, "mm",
+                                               "From the subject's eyes to the screen.")};
 }
 
 Target eye_target(const Target& at, const Vec3& place, double distance) {

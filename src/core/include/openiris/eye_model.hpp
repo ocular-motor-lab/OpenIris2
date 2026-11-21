@@ -113,6 +113,10 @@ struct EyeGeometry {
 
 /// The unit vector of a Fick direction (deg), in the head frame.
 [[nodiscard]] Vec3 fick_direction(double h_deg, double v_deg);
+/// The angle between two lines of sight given by their Fick angles (deg): how far apart they are,
+/// not the hypotenuse of the angles' differences (which a horizontal difference above or below the
+/// horizon overstates, by 1 / cos v).
+[[nodiscard]] double fick_angle_between(double h1_deg, double v1_deg, double h2_deg, double v2_deg);
 /// The eye's orientation for Fick angles (deg; torsion clockwise as seen by the subject), as a
 /// quaternion in the head frame.
 [[nodiscard]] Quaternion fick_quaternion(double h_deg, double v_deg, double torsion_deg);

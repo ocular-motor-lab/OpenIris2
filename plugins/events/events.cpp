@@ -8,6 +8,7 @@
 #include <deque>
 
 #include "openiris/analysis.hpp"
+#include "openiris/eye_model.hpp"
 
 namespace oi {
 
@@ -76,7 +77,7 @@ class SaccadeDetector : public AnalysisPlugin {
     const auto& a = st_.history.front();
     const double dt = t - a.t;
     if (dt <= 0) return;
-    const double speed = std::hypot(h - a.h, v - a.v) / dt;
+    const double speed = fick_angle_between(h, v, a.h, a.v) / dt;  // how fast the line of sight turns
     st_.speeds.push_back({t, speed, h, v});
     while (st_.speeds.size() > 2 && st_.speeds.front().t < t - 0.1) st_.speeds.pop_front();
     const double threshold = set.get(threshold_);
@@ -107,7 +108,7 @@ class SaccadeDetector : public AnalysisPlugin {
           out.push_back({arrival - window_back, s.info.frame_number, "saccade_end",
                          {{"eye", "both"},
                           {"duration_s", duration},
-                          {"amplitude_deg", std::hypot(h - st_.start_h, v - st_.start_v)},
+                          {"amplitude_deg", fick_angle_between(h, v, st_.start_h, st_.start_v)},
                           {"peak_speed_deg_s", st_.peak}}});
         }
       }

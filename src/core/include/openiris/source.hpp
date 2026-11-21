@@ -167,7 +167,7 @@ struct RigPreviewRequest {
   CameraRig camera;  ///< Its lens, mirror and place (pixel_size: an image pixel's, once scaled).
   RigShared shared;  ///< The lights, where the eyes are.
   bool left = false, right = false;  ///< The eyes it sees.
-  double display_distance = 600.0;   ///< mm: where the eyes look, straight ahead.
+  double display_distance = kDefaultDisplayDistanceMm;  ///< mm: where the eyes look, straight ahead.
   int width = 320, height = 240;     ///< The image: the camera's sensor, scaled.
 };
 struct RigPreviewImage {

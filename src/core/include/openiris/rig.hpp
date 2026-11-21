@@ -109,6 +109,8 @@ void set_camera_orientation(CameraRig& rig, const Vec3& forward, const Vec3& rig
 
 /// "rig.camera0.": the settings of camera `camera`.
 [[nodiscard]] std::string camera_rig_prefix(int camera);
+/// The screen's distance from the subject's eyes until one is set (calibration.display.distance), mm.
+inline constexpr double kDefaultDisplayDistanceMm = 600.0;
 /// The rig's lights, as text (lights_text()), and what they're fixed to ("head" or "world").
 inline constexpr const char* kRigLights = "rig.lights";
 inline constexpr const char* kRigLightsFixedTo = "rig.lights_fixed_to";

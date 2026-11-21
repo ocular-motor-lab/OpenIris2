@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "openiris/eye_model.hpp"
 #include "openiris/log.hpp"
 #include "openiris/model_files.hpp"
 #include "openiris/outputs.hpp"
@@ -98,8 +99,7 @@ void GazeRegression::declare(Declarations& d) {
   }
   weighting_ = Param<std::string>{s.declare_choice(p + "weighting", "quality", {"quality", "uniform"},
                                                    "Weight each frame by its inputs' quality, or count every frame the same.")};
-  distance_ = Param<double>{s.declare_double("calibration.display.distance", 600, 100, 5000, "mm",
-                                             "From the subject's eyes to the screen.")};
+  distance_ = declare_display_distance(s);
   head_model_ = d.can_use<out::ModelHead>(
       "Where each eye is in the head (PLUGINS-SPEC 8.12, 8.14): for its point on the screen; else a typical head's.");
   head_position_ = d.can_use<out::HeadPosition>(
@@ -671,7 +671,7 @@ FitResult GazeRegression::one_target(const std::vector<TaggedSample>& samples, c
       continue;
     }
     const double mh = sh / n, mv = sv / n;
-    const double error = std::hypot(mh + dg.offset[0] - target_h, mv + dg.offset[1] - target_v);
+    const double error = fick_angle_between(mh + dg.offset[0], mv + dg.offset[1], target_h, target_v);
     dg.offset = {target_h - mh, target_v - mv};
     m.values["groups"][group_key(g)]["offset"] = {dg.offset[0], dg.offset[1]};
     m.values["drift"].push_back({{"time", m.wall_time}, {"group", group_key(g)}, {"error_deg", error},

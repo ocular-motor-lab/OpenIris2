@@ -6,6 +6,8 @@
 #include <limits>
 #include <tuple>
 
+#include "openiris/eye_model.hpp"
+
 namespace oi {
 
 namespace {
@@ -57,7 +59,7 @@ std::vector<Fixation> find_fixations(const std::vector<GazePoint>& points, const
     double count = 1;
     std::size_t last_in = i, first_out = kNone;
     for (std::size_t k = i + 1; k < n && follows(k); ++k) {
-      if (std::hypot(points[k].h - h, points[k].v - v) <= spread) {
+      if (fick_angle_between(points[k].h, points[k].v, h, v) <= spread) {
         count += 1;
         h += (points[k].h - h) / count;
         v += (points[k].v - v) / count;
@@ -105,7 +107,7 @@ std::vector<FixationCluster> cluster_fixations(const std::vector<Fixation>& fixa
     std::size_t a = 0, b = 0;
     for (std::size_t i = 0; i < clusters.size(); ++i) {
       for (std::size_t j = i + 1; j < clusters.size(); ++j) {
-        const double d = std::hypot(clusters[i].h - clusters[j].h, clusters[i].v - clusters[j].v);
+        const double d = fick_angle_between(clusters[i].h, clusters[i].v, clusters[j].h, clusters[j].v);
         if (d < best) {
           best = d;
           a = i;
@@ -142,7 +144,7 @@ TargetMatch match_targets(const std::vector<FixationCluster>& clusters, const st
   double closest = std::numeric_limits<double>::infinity();
   for (std::size_t i = 0; i < targets.size(); ++i) {
     for (std::size_t j = i + 1; j < targets.size(); ++j) {
-      const double d = std::hypot(targets[i].h - targets[j].h, targets[i].v - targets[j].v);
+      const double d = fick_angle_between(targets[i].h, targets[i].v, targets[j].h, targets[j].v);
       if (d > 1e-9) closest = std::min(closest, d);
     }
   }
@@ -160,7 +162,7 @@ TargetMatch match_targets(const std::vector<FixationCluster>& clusters, const st
       const FixationCluster& c = clusters[kept[k]];
       const double h = tr.scale * c.h + tr.h, v = tr.scale * c.v + tr.v;
       for (std::size_t j = 0; j < targets.size(); ++j) {
-        const double d = std::hypot(h - targets[j].h, v - targets[j].v);
+        const double d = fick_angle_between(h, v, targets[j].h, targets[j].v);
         if (d <= reach) pairs.emplace_back(d, k, j);
       }
     }

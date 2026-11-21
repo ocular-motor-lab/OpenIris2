@@ -190,7 +190,7 @@ Tracker::Tracker() {
     monitor.named = {{std::int64_t{0}, "A second screen if there is one"}};
     settings_.declare(std::move(monitor));
   }
-  settings_.declare_double("calibration.display.distance", 600, 100, 5000, "mm", "From the subject's eyes to the screen.");
+  (void)declare_display_distance(settings_);
   settings_.declare_double("calibration.display.width", 0, 0, 5000, "mm",
                            "The screen's visible width (0: as the screen reports it).");
   settings_.declare_bool("recording.raw_video", true, "Record the raw frames of every camera.");

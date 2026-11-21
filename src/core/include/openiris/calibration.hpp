@@ -100,6 +100,9 @@ bool head_move_from_eyes(const EyePlaces& places, const std::array<std::optional
 bool eye_to_screen(double h_deg, double v_deg, const Vec3& place, double distance, double& x, double& y);
 /// The distance from the eyes to where the targets are (calibration.display.distance), mm.
 [[nodiscard]] double target_distance(const SettingsSnapshot& settings);
+/// Declares calibration.display.distance, the screen's distance from the subject's eyes: once, for
+/// the tracker and every calibration that reads it (a later declaration gets the same setting).
+Param<double> declare_display_distance(Settings& settings);
 
 /// A model (PLUGINS-SPEC 8.2): parameters that change only when something fits them.
 struct Model {

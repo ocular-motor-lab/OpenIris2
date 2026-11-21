@@ -1471,7 +1471,7 @@ class EyeModelCalibration : public CalibrationPlugin {
             v += c["v"][static_cast<std::size_t>(k)].get<double>() * t[k];
           }
         }
-        if (std::isfinite(h)) drift = std::hypot(h - obs.front().h, v - obs.front().v);
+        if (std::isfinite(h)) drift = fick_angle_between(h, v, obs.front().h, obs.front().v);
       }
       // Placed: the eye's center from the target, its depth with its prior; aimed again from where
       // it is until that settles.
@@ -1632,9 +1632,10 @@ class EyeModelCalibration : public CalibrationPlugin {
         signal_values = fitted_signal["signal"];
       }
 
-      // What the model leaves, in gaze angles, and a polynomial on it.
+      // What the model leaves, in gaze angles, and a polynomial on it; how far off, as angles.
       std::vector<std::array<double, 6>> rows;
       std::vector<double> dh, dv;
+      std::vector<std::pair<double, double>> targets;
       double model2 = 0;
       auto leave = [&](double target_h, double target_v, double h, double v) {
         std::array<double, 6> t{};
@@ -1642,7 +1643,9 @@ class EyeModelCalibration : public CalibrationPlugin {
         rows.push_back(t);
         dh.push_back(target_h - h);
         dv.push_back(target_v - v);
-        model2 += (target_h - h) * (target_h - h) + (target_v - v) * (target_v - v);
+        const double off = fick_angle_between(target_h, target_v, h, v);
+        model2 += off * off;
+        targets.emplace_back(target_h, target_v);
       };
       if (signal_) {
         for (const auto& o : signal_obs) {
@@ -1680,8 +1683,11 @@ class EyeModelCalibration : public CalibrationPlugin {
           rh -= ch[k] * rows[i][k];
           rv -= cv[k] * rows[i][k];
         }
-        sum2 += rh * rh + rv * rv;
-        worst = std::max(worst, std::hypot(rh, rv));
+        // How far the corrected gaze (the target less what's left) is from the target.
+        const auto [th, tv] = targets[i];
+        const double off = fick_angle_between(th, tv, th - rh, tv - rv);
+        sum2 += off * off;
+        worst = std::max(worst, off);
       }
       const double rms = std::sqrt(sum2 / static_cast<double>(rows.size()));
       eye.values[eye_key(e)] = eye_values(end.eye, st.lights, end.glint_offset, glints, st.iris_mm, end.fitted, end.priors,
@@ -2773,6 +2779,11 @@ Vec3 fick_direction(double h_deg, double v_deg) {
   const double ch = std::cos(h_deg * kRad), sh = std::sin(h_deg * kRad);
   const double cv = std::cos(v_deg * kRad), sv = std::sin(v_deg * kRad);
   return {.x = cv * ch, .y = -cv * sh, .z = sv};  // h to the subject's right is -y
+}
+
+double fick_angle_between(double h1_deg, double v1_deg, double h2_deg, double v2_deg) {
+  const Vec3 a = fick_direction(h1_deg, v1_deg), b = fick_direction(h2_deg, v2_deg);
+  return std::atan2(norm(cross(a, b)), dot(a, b)) / kRad;
 }
 
 Quaternion fick_quaternion(double h_deg, double v_deg, double torsion_deg) {
