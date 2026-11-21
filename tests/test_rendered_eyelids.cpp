@@ -48,14 +48,8 @@ TEST_CASE("rendered eyes: eyelids.edges finds the lids against the truth, with l
     Tracker t;
     REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
     t.settings().set("source.rendered.mascara", mascara);
-    // The whole sensor: the profile's window cuts the upper lid off.
-    for (int c = 0; c < 2; ++c) {
-      const std::string roi = "source.rendered.camera" + std::to_string(c) + ".roi.";
-      t.settings().set(roi + "x", std::int64_t{0});
-      t.settings().set(roi + "y", std::int64_t{0});
-      t.settings().set(roi + "width", std::int64_t{0});
-      t.settings().set(roi + "height", std::int64_t{0});
-    }
+    // The profile's own window: it shows both lids wherever the eyes look (the upper between y 106
+    // and 159, the lower between 336 and 357).
     t.add_step("eyelids.edges");
     REQUIRE(t.plugin_problems().empty());
     // As fast as possible, not in real time: every frame is rendered and tracked, so the step sees
@@ -187,7 +181,7 @@ TEST_CASE("rendered eyes: eyelids.edges on the eye model: the typical corners, t
         const ViewInfo& vi = s->info.views[static_cast<std::size_t>(view)];
         const RenderedEyeTruth truth = rendered_eye_truth(p, vi.camera, eye, rendered_eye_state(eye, vi.hw_timestamp, p));
         e.iris = truth.iris_diameter;
-        if (const auto lm = s->read<out::EyelidsLandmarks>(eye); lm) {
+        if (const auto lm = s->read<out::EyelidsLandmarks>(eye); lm.good()) {  // the corners the step gives
           e.inner_x[static_cast<std::size_t>(index(eye))].push_back(lm->inner_corner.x);
           e.inner.push_back(std::hypot(lm->inner_corner.x - truth.corner_nasal_x, lm->inner_corner.y - truth.corner_nasal_y));
           e.outer.push_back(

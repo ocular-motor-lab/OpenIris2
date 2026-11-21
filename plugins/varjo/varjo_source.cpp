@@ -221,6 +221,7 @@ class VarjoSource : public FrameSource {
     }
     next_ = {0, 0};
     t0_ = now() + 0.01;
+    latest_t_ = 0.0;  // the frames' times start again
   }
 
   void stop() override {
@@ -242,7 +243,7 @@ class VarjoSource : public FrameSource {
     return grab_simulated(camera, frame);
   }
 
-  void show_target(bool visible, double h_deg, double v_deg, double distance_mm) override {
+  double show_target(bool visible, double h_deg, double v_deg, double distance_mm) override {
     // Each eye from its place, the rig's usual one (PLUGINS-SPEC 8.12).
     const EyePlaces places = usual_eye_places();
     for (std::size_t e = 0; e < places.size(); ++e) {
@@ -250,8 +251,11 @@ class VarjoSource : public FrameSource {
       target_h_[e] = t.h;
       target_v_[e] = t.v;
     }
-    target_since_ = now();
+    // In the frames' time, from the newest: what a calibration counts (Source::show_target).
+    const double since = latest_t_.load();
+    target_since_ = since;
     target_visible_ = visible;
+    return since;
   }
 
  private:
@@ -298,8 +302,10 @@ class VarjoSource : public FrameSource {
     }
     const std::uint64_t n = k++;
     const double t = static_cast<double>(n) * period;
+    for (double was = latest_t_.load(); t > was && !latest_t_.compare_exchange_weak(was, t);) {
+    }
     Look look;
-    if (target_visible_.load() && now() - target_since_.load() >= 0.15) {
+    if (target_visible_.load() && t - target_since_.load() >= 0.15) {
       look = {true, {target_h_[0].load(), target_h_[1].load()}, {target_v_[0].load(), target_v_[1].load()}};
     }
     const SimulatedTruth truth = simulated_truth(t, p, look);
@@ -376,7 +382,8 @@ class VarjoSource : public FrameSource {
   std::array<std::uint64_t, kCameras> next_{0, 0};
   std::atomic<bool> target_visible_{false};
   std::array<std::atomic<double>, 2> target_h_{}, target_v_{};  // each eye's direction to the target
-  std::atomic<double> target_since_{0.0};
+  std::atomic<double> target_since_{0.0};  // the frames' time when it showed
+  std::atomic<double> latest_t_{0.0};      // the newest frame's time, since t0
 };
 
 }  // namespace

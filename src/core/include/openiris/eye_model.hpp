@@ -423,18 +423,17 @@ struct ModelEye {
 /// eye's.
 bool model_eye(const nlohmann::json& eye_values, ModelEye& out);
 
-/// Where the globe's center is in the image, from the pupil and the glints found, for an eye of
-/// shape `shape` (PLUGINS-SPEC 8.8.1): a light shows where the cornea faces halfway between it and
-/// the camera, so the cornea's center is the glints less the offsets the lights predict (none for a
-/// light at the camera), and the globe is on the line from the pupil through it, beyond it by the
-/// pupil-to-cornea vector times the cornea's offset over what separates it from the pupil (1.2
-/// typical). The eye's axis, which places the cornea's center, is found with it. `lights`: each
-/// light from the eye's center of rotation, mm, head frame (x forward, y left, z up); the ones
-/// facing the cornea are taken to be the glints found. None known: a light at the camera. False
-/// when the glints found don't match the lights that should show.
-bool globe_from_glints(const std::vector<Point>& glints, double pupil_x, double pupil_y, const std::vector<Vec3>& lights,
-                       const EyeShape& shape, const EyeCamera& camera, double camera_distance_mm, double mm_per_px,
-                       double& x, double& y);
+/// Where the globe's center is in the image, from the pupil and the first glint, for an eye of
+/// shape `shape` (PLUGINS-SPEC 8.8.1): the first glint is the nearest light's reflection (as
+/// everywhere in the eye model: glints.blob's nearest the pupil of the bright ones), which shows
+/// where the cornea faces halfway between the light and the camera, so the cornea's center is the
+/// glint less the offset the light predicts, and the globe is on the line from the pupil through it,
+/// beyond it by the pupil-to-cornea vector times the cornea's offset over what separates it from the
+/// pupil (1.2 typical). The eye's axis, which places the cornea's center, is found with it.
+/// `light`: from the eye's center of rotation, mm, head frame (x forward, y left, z up); none, a
+/// light at the camera. False when the light doesn't face the cornea.
+bool globe_from_glint(const Point& glint, double pupil_x, double pupil_y, const Vec3* light, const EyeShape& shape,
+                      const EyeCamera& camera, double camera_distance_mm, double mm_per_px, double& x, double& y);
 
 /// The outline of an eye of shape `shape` whose iris is `iris_mm` wide: the limbus's plane in front
 /// of the center of rotation, where the cornea's sphere is as wide as the iris, and the globe's

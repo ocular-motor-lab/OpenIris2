@@ -103,13 +103,20 @@ TEST_CASE("rendered eyes: where placing starts from the glints, against the glob
   // The cornea's center from the glint (P1) and where the light is, the globe 1.2 times the
   // pupil-to-glint vector beyond it (UI-SPEC 5.6's ratio): how far that start is from the true
   // center, for the goggles' one light (off the camera's axis) and a light at the camera.
-  for (const RenderedLights lights : {RenderedLights::One, RenderedLights::Coaxial}) {
+  for (const RenderedLights lights : {RenderedLights::One, RenderedLights::Coaxial, RenderedLights::Custom}) {
+   for (const Eye eye : kEyes) {
+    const int camera = index(eye);  // one camera per eye
+    INFO(to_string(eye) << " eye, lights " << to_string(lights));
     RenderedEyeParams p;
     p.motion = 0;
     p.torsion = 0;
     p.lights = lights;
-    const RenderedRig rig = rendered_rig(p, 0);
-    const EyeView view = rendered_view(p, 0, Eye::Left);
+    if (lights == RenderedLights::Custom) {  // one light far to the side and below, seen through the mirror
+      p.cameras[static_cast<std::size_t>(camera)].leds = 1;
+      p.cameras[static_cast<std::size_t>(camera)].led[0] = {.azimuth = 40.0, .elevation = -20.0, .distance = 60.0};
+    }
+    const RenderedRig rig = rendered_rig(p, camera);
+    const EyeView view = rendered_view(p, camera, eye);
     // Each light from the eye's center, as the rig keeps them (the rendered source's rig_shared()).
     std::vector<Vec3> from_eye;
     for (int k = 0; k < rig.leds; ++k) {
@@ -119,18 +126,20 @@ TEST_CASE("rendered eyes: where placing starts from the glints, against the glob
       from_eye.push_back({.x = l.distance * cv * ch, .y = -l.distance * cv * sh, .z = l.distance * sv});
     }
     double worst = 0, straight = 0, mm = 0;
+    int refused = 0, tried = 0;  // a start the glint's model can't give: placing starts straight ahead
     for (double h = -20; h <= 20; h += 10) {
       for (double v = -15; v <= 15; v += 15) {
-        const RenderedEyeTruth t = rendered_eye_truth(p, 0, Eye::Left, rendered_eye_looking(Eye::Left, 0, h, v, p));
-        std::vector<Point> glints;
-        for (int j = 0; j < rig.leds; ++j) {
-          const PurkinjeImage& p1 = t.purkinje[static_cast<std::size_t>(j)][0];
-          if (p1.visible) glints.push_back({.x = p1.x, .y = p1.y});  // what a tracker finds
-        }
-        if (glints.empty() || !std::isfinite(t.pupil_x)) continue;
+        const RenderedEyeTruth t = rendered_eye_truth(p, camera, eye, rendered_eye_looking(eye, 0, h, v, p));
+        // The first glint: the nearest light's reflection (P1), what a tracker finds first.
+        const PurkinjeImage& p1 = t.purkinje[0][0];
+        if (!p1.visible || !std::isfinite(t.pupil_x)) continue;
         double cx = 0, cy = 0;
-        REQUIRE(globe_from_glints(glints, t.pupil_x, t.pupil_y, from_eye, EyeShape{}, view.camera_place, view.distance,
-                                  t.mm_per_px, cx, cy));
+        ++tried;
+        if (!globe_from_glint({p1.x, p1.y}, t.pupil_x, t.pupil_y, &from_eye.front(), EyeShape{}, view.camera_place,
+                              view.distance, t.mm_per_px, cx, cy)) {
+          ++refused;
+          continue;
+        }
         const double off = std::hypot(cx - t.center_x, cy - t.center_y);
         worst = std::max(worst, off);
         if (h == 0 && v == 0) straight = off;
@@ -139,11 +148,21 @@ TEST_CASE("rendered eyes: where placing starts from the glints, against the glob
     }
     // Measured 2026-11-15: the goggles' one light 0.35 mm looking straight ahead and 0.78 mm over
     // ±20° × ±15°, a light at the camera 0.20 and 0.58 mm (the ratio is a typical eye's; the camera,
-    // a pinhole 10° below, seen orthographically past the cornea).
-    WARN("lights " << to_string(lights) << ": the globe from the glints within " << straight * mm << " mm of its true center "
-                   << "looking straight ahead, " << worst * mm << " mm over ±20° × ±15°");
+    // a pinhole 10° below, seen orthographically past the cornea), each eye. A light far aside (40°
+    // right, 20° down): straight ahead within 0.2 mm too; looking far from it the model gives no
+    // start on some frames (placing then starts straight ahead).
+    WARN(to_string(eye) << " eye, lights " << to_string(lights) << ": the globe from the first glint within "
+                        << straight * mm << " mm of its true center looking straight ahead, " << worst * mm
+                        << " mm over ±20° × ±15°, no start on " << refused << " of " << tried << " frames");
     CHECK(straight * mm < 0.5);
-    CHECK(worst * mm < 1.0);
+    if (lights == RenderedLights::Custom) {
+      CHECK(refused <= tried / 3);
+      CHECK(worst * mm < 1.5);
+    } else {
+      CHECK(refused == 0);
+      CHECK(worst * mm < 1.0);
+    }
+   }
   }
 }
 
@@ -296,4 +315,35 @@ TEST_CASE("rendered eyes: the eye model placed by hand, through the commands, ag
   CHECK(careless_size > exact);
   std::error_code ec;
   std::filesystem::remove_all(data, ec);
+}
+
+TEST_CASE("rendered eyes: Calibrate by hand starts at the globe in the realistic profile, from what it finds", "[rendered]") {
+  // As the app runs it: the profile's rig (its lights both goggles' LEDs, each eye seeing only its
+  // own), and the glints the tracker finds (P1 first, other reflections after it). The start, from
+  // the first glint and the nearest light, is where the globe is, for both eyes.
+  Tracker t;
+  REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
+  t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
+  REQUIRE(wait_until([&] { return t.stats().live_processed > 60; }, 30.0));  // the steps settled
+  t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "by_hand"}});
+  const Json w = t.commands().invoke("calibration.placing");
+  auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
+  REQUIRE(source);
+  const RenderedEyeParams p = source->params();
+  const auto frame = w["frame"].get<std::uint64_t>();
+  for (const Eye eye : kEyes) {
+    INFO(to_string(eye) << " eye: " << w["placing"]["eyes"][to_string(eye)].dump());
+    const Json& e = w["placing"]["eyes"][to_string(eye)];
+    const auto state = source->state(index(eye), eye, frame);
+    REQUIRE(state);
+    const RenderedEyeTruth truth = rendered_eye_truth(p, index(eye), eye, *state);
+    CHECK(e["from"] == "the first glint and the rig's nearest light");
+    const double off = std::hypot(e["start"]["center"][0].get<double>() - truth.center_x,
+                                  e["start"]["center"][1].get<double>() - truth.center_y);
+    WARN(to_string(eye) << " eye: Calibrate by hand starts " << off * truth.mm_per_px << " mm from the globe's center ("
+                        << e["glints"].size() << " glints found)");
+    CHECK(off * truth.mm_per_px < 1.0);  // within the glints' model's reach over ±20° (0.8 mm)
+  }
+  t.commands().invoke("calibration.stop");
+  t.commands().invoke("tracking.stop");
 }

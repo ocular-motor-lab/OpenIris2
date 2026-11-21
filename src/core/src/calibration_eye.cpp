@@ -438,7 +438,7 @@ class EyeModelCalibration : public CalibrationPlugin {
                "the center that far; with the zero, the camera turned about it so the pupil shows straight ahead. "
                "The model lists what the hand set (placed); gaze from it is labelled \"by hand\"; it replaces a "
                "grid's model, whose correction goes. Placing starts from the last placement by hand, else from the "
-               "glints and the rig's lights, else the default eye looking straight ahead.");
+               "first glint and the rig's nearest light, else the default eye looking straight ahead.");
     Settings& s = d.settings();
     use_glints_ = Param<bool>{s.declare_bool(d.prefix() + "use_glints", false,
                                              "Use the pupil-to-glint vector instead of the pupil: follows the camera "
@@ -645,13 +645,10 @@ class EyeModelCalibration : public CalibrationPlugin {
       const bool pupil = pupil_and_glint(sample, center_, glints_, e, px, py, first_gx, first_gy, tracked);
       if (pupil) eye["pupil"] = {px, py};
       Json glints = Json::array();
-      std::vector<Point> found;
       if (const auto g = sample.get(glints_, v)) {
         for (int k = 0; k < g->glints.count; ++k) {
           const auto& at = g->glints.items[static_cast<std::size_t>(k)].position;
-          if (std::isnan(at.x) || std::isnan(at.y)) continue;
-          glints.push_back({at.x, at.y});
-          found.push_back(at);
+          if (!std::isnan(at.x) && !std::isnan(at.y)) glints.push_back({at.x, at.y});
         }
       }
       eye["glints"] = glints;
@@ -680,18 +677,22 @@ class EyeModelCalibration : public CalibrationPlugin {
         kappa_h = in_effect.kappa_h;
         kappa_v = in_effect.kappa_v;
         from = "the placement in effect";
-      } else if (pupil && !found.empty()) {
-        // The cornea's center from the glints and the rig's lights, and the globe on the line from the
-        // pupil through it, as the eye's shape puts it (UI-SPEC 5.6).
-        std::vector<Vec3> lights;
-        for (const auto& l : rig_lights) lights.push_back(Vec3{.x = l.x, .y = l.y, .z = l.z} - view.place);
+      } else if (pupil && std::isfinite(first_gx) && std::isfinite(first_gy)) {
+        // The cornea's center from the first glint, the nearest light's reflection, and the globe on
+        // the line from the pupil through it, as the eye's shape puts it (UI-SPEC 5.6).
+        std::optional<Vec3> nearest;
+        for (const auto& l : rig_lights) {
+          const Vec3 from_eye = Vec3{.x = l.x, .y = l.y, .z = l.z} - view.place;
+          if (!nearest || dot(from_eye, from_eye) < dot(*nearest, *nearest)) nearest = from_eye;
+        }
         double cx = 0, cy = 0;
-        if (globe_from_glints(found, px, py, lights, shape, view.camera_place, view.distance, mm_per_px, cx, cy) &&
+        if (globe_from_glint({first_gx, first_gy}, px, py, nearest ? &*nearest : nullptr, shape, view.camera_place,
+                             view.distance, mm_per_px, cx, cy) &&
             std::hypot(px - cx, py - cy) < 0.9 * shape.pupil_distance_mm / mm_per_px) {
           center = {cx, cy};
-          from = lights.empty() ? "the glints (a light at the camera taken: the rig has none)" : "the glints and the rig's lights";
+          from = nearest ? "the first glint and the rig's nearest light" : "the first glint (a light at the camera taken: the rig has none)";
         }
-        if (from.empty()) eye["glints_unused"] = "the glints found don't match the rig's lights";
+        if (from.empty()) eye["glints_unused"] = "the first glint doesn't fit the rig's nearest light";
       }
       if (from.empty() && pupil) {
         // As if the eye looked straight ahead.
@@ -2550,7 +2551,7 @@ EyeGeometry orthographic_view(const Eye3D& eye, double& mm_per_px) {
 
 namespace {
 
-/// The camera as globe_from_glints sees an eye of shape `shape` (PLUGINS-SPEC
+/// The camera as globe_from_glint sees an eye of shape `shape` (PLUGINS-SPEC
 /// 8.8.1): a pinhole at its distance from the eye's center of rotation, its scale the one at the
 /// pupil; and where on the cornea a light shows, where the cornea faces halfway between it and the
 /// camera.
@@ -2623,49 +2624,30 @@ struct CorneaCamera {
 
 }  // namespace
 
-bool globe_from_glints(const std::vector<Point>& glints, double pupil_x, double pupil_y, const std::vector<Vec3>& lights,
-                       const EyeShape& shape, const EyeCamera& camera, double camera_distance_mm, double mm_per_px,
-                       double& x, double& y) {
-  if (glints.empty() || !(mm_per_px > 0) || std::isnan(pupil_x) || std::isnan(pupil_y)) return false;
-  double gx = 0, gy = 0;
-  for (const Point& g : glints) {
-    gx += g.x;
-    gy += g.y;
+bool globe_from_glint(const Point& glint, double pupil_x, double pupil_y, const Vec3* light, const EyeShape& shape,
+                      const EyeCamera& camera, double camera_distance_mm, double mm_per_px, double& x, double& y) {
+  if (!std::isfinite(glint.x) || !std::isfinite(glint.y) || !(mm_per_px > 0) || std::isnan(pupil_x) || std::isnan(pupil_y)) {
+    return false;
   }
-  gx /= static_cast<double>(glints.size());
-  gy /= static_cast<double>(glints.size());
   const CorneaCamera cc(shape, camera, camera_distance_mm, mm_per_px);
   // Beyond the cornea's center from the pupil: the center's offset over what separates them.
   const double ratio = shape.cornea_offset_mm / (shape.pupil_distance_mm - shape.cornea_offset_mm);
-  // Which lights the glints are: those facing the cornea's cap, the eye taken to face the camera.
-  std::vector<Vec3> facing;
-  {
-    const Vec3 axis = cc.axes.toward;
-    const Vec3 k3 = cc.cornea_center(axis);
-    for (const Vec3& l : lights) {
-      double u = 0, v = 0;
-      if (cc.glint_offset(l, k3, axis, u, v)) facing.push_back(l);
-    }
-  }
-  if (facing.empty() && !lights.empty()) return false;  // lights known, none facing the cornea: these glints are something else
-  if (!facing.empty() && facing.size() != glints.size()) return false;
   // The cornea's center, from where the eye's axis puts it; the axis from the globe that gives; again.
   Vec3 axis = cc.axes.toward;
   for (int iteration = 0; iteration < 8; ++iteration) {
     const Vec3 k3 = cc.cornea_center(axis);
-    double ox = 0, oy = 0;
-    for (const Vec3& l : facing) {
+    double ox = 0, oy = 0;  // the glint from the cornea's center, in the image (none for a light at the camera)
+    if (light) {
       Vec3 half{};
-      if (!cc.half_way(l, k3, half)) return false;
+      if (!cc.half_way(*light, k3, half)) return false;
       double ku = 0, kv = 0, u = 0, v = 0;
       cc.image(k3, ku, kv);
       const double r = shape.cornea_radius_mm;
       cc.image({k3.x + r * half.x, k3.y + r * half.y, k3.z + r * half.z}, u, v);
-      ox += u - ku;
-      oy += v - kv;
+      ox = u - ku;
+      oy = v - kv;
     }
-    const double n = facing.empty() ? 1.0 : static_cast<double>(facing.size());
-    const double kx = gx - ox / n, ky = gy - oy / n;
+    const double kx = glint.x - ox, ky = glint.y - oy;
     x = kx + ratio * (kx - pupil_x);
     y = ky + ratio * (ky - pupil_y);
     const double gain = cc.gain(mm_per_px);

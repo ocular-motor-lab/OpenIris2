@@ -697,7 +697,7 @@ and eyes that can't look at targets (infants, low vision, nystagmus, an eye that
 animals). It holds the frame shown and draws the eye model on each eye, and the eye's corners, for
 the lids on the eye model. Drag the globe's center and its edge until the drawn iris matches the
 iris: its size gives the eye's size in the image, its roundness and tilt where the globe's center
-is (an eye turned away from the camera shows it best). With glints and the rig's lights, placing
+is (an eye turned away from the camera shows it best). With a glint and the rig's lights, placing
 starts close (within about 0.4 mm of the globe's center looking straight ahead, on the realistic
 synthetic eyes). Slide the cornea along the pupil's axis if the glints say so; type kappa. If the
 subject looks at the zero position on that frame, say so: the zero is then right, and the frame's

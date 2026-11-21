@@ -138,15 +138,17 @@ SyntheticTruth SyntheticEyeSource::truth(Eye eye, double t, const SyntheticParam
   return s;
 }
 
-void SyntheticEyeSource::show_target(bool visible, double h_deg, double v_deg, double distance_mm) {
+double SyntheticEyeSource::show_target(bool visible, double h_deg, double v_deg, double distance_mm) {
   const EyePlaces places = usual_eye_places();
   for (std::size_t e = 0; e < places.size(); ++e) {
     const Target t = eye_target({h_deg, v_deg}, places[e], distance_mm);
     target_h_[e] = t.h;
     target_v_[e] = t.v;
   }
-  target_since_ = latest_t_.load();
+  const double since = latest_t_.load();
+  target_since_ = since;
   target_visible_ = visible;
+  return since;
 }
 
 void render_synthetic_eye(Frame& frame, const SyntheticTruth& s, double noise, std::uint64_t noise_seed) {
@@ -468,7 +470,8 @@ bool SyntheticEyeSource::grab(int camera, Frame& frame) {
   }
   const std::uint64_t n = k++;
   const double t = frame_time(n);
-  latest_t_ = std::max(latest_t_.load(), t);
+  for (double was = latest_t_.load(); t > was && !latest_t_.compare_exchange_weak(was, t);) {
+  }
   // The hardware ROI: the frame is only that part of the sensor, and says where it is.
   const Rect roi = synthetic_roi(p, camera);
   const auto& cam = p.cameras[static_cast<std::size_t>(camera)];

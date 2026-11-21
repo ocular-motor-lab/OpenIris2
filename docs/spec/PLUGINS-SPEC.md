@@ -957,9 +957,7 @@ camera's ray meets a sphere about the eye's center), and corners placed by hand 
 directions the same way, so they're drawn back exactly where placed (1e-11 px, from 10 px seen
 orthographically); DPI's predicted P1 is the nearest light's reflection on the cornea (`eye_glint`)
 of the eye whose pupil shows at the rough center, within 0.3 mm of the rendered truth on the true
-eye and half the misplacement on the rig's (`glints_of_lights` goes). Still orthographic: DPI's P4
-rule (P1, the pupil and the globe's center in the image), the drawing for placing by hand and its
-start from the glints (`globe_from_glints`), and a plugin's signal.
+eye and half the misplacement on the rig's (`glints_of_lights` goes).
 
 **Steps 2 and 3, built** (2026-11-20, `gaze.eye_model`): the fits and gaze through the lens, on the
 pupil and on the pupil-to-glint vector (gaze from the vector solved each frame, Newton's method from
@@ -1188,10 +1186,13 @@ model. The person moves it until it matches (decisions 1, 3, 4):
   in effect's, else the typical ones, moving with the globe until dragged); the
   camera's direction, the rig's seen from the globe. Every number can be typed with − and +
   ([UI-SPEC 13.3](UI-SPEC.md#133-setting-controls)); the arrow keys nudge the globe; the image zooms.
-- **It starts from** the placement in effect if it was by hand; else from the glints
-  (`globe_from_glints`: each of the rig's lights shows where the cornea faces halfway between it and
-  the camera, which gives the cornea's center, and the globe lies beyond it by the pupil-to-cornea
-  vector times the cornea's offset over what separates it from the pupil, 1.2 typical; within 0.78 mm of the truth over ±20° × ±15° on the rendered goggles); else typical
+- **It starts from** the placement in effect if it was by hand; else from the first glint
+  (`globe_from_glint`: the nearest light's reflection, as everywhere in the eye model, shows where
+  the cornea faces halfway between that light and the camera, which gives the cornea's center, and
+  the globe lies beyond it by the pupil-to-cornea vector times the cornea's offset over what
+  separates it from the pupil, 1.2 typical; within 0.79 mm of the truth over ±20° × ±15° on the
+  rendered goggles, and 0.4 mm in the realistic profile as the app finds the glints, where matching
+  every spot found to every light of the rig had put it 3 to 7 mm off, 2026-11-21); else typical
   values placed as if the subject looked straight ahead. The eye's shape is the model in effect's
   (a grid's measured cornea included), else the default's; nothing else from a grid's model.
 - **The reference** (decision 8): *The subject looks at the zero position on this frame* sets the
@@ -3788,7 +3789,15 @@ Only rows the camera sends count.
    iris's level plus 0.3 of the way to the skin's (a **fall** where the skin is darker than the
    iris); and a **dark valley** darker than the iris, since in infrared the upper margin is a thin
    dark line along the top of the iris, the lashes above it (the rise to the skin lands on the
-   lashes' top, 24.6). The iris's and skin's levels are running means over about a second.
+   lashes' top, 24.6). The iris's and skin's levels are running means over about a second; the
+   skin's is learned only from a band that shows skin: its brightest standing out beyond the iris's
+   own brightest (the 95th percentile beside the pupil) at least as far as that stands above the
+   iris, or its outer part (beyond 1.2 iris radii) darker than the iris. A band with little skin (a
+   lid near the window's edge) otherwise lowered it toward the iris's texture (2026-11-21, the
+   realistic profile's window: the upper lid found in 87.5 % of open eyes, 8 px off, against 100 %
+   and 2.3 px). The lids must be in the picture (24.10's Open); the realistic profile's window shows
+   both (320 × 300 from y 90; at 240 tall from y 150 it left the upper lid out, and the step
+   reported one in 110 to 120 of 120 frames).
 3. **What most columns agree on.** Triplets of candidates across the columns (enumerated, at most
    6000, so live and reprocessed agree) each propose a parabola, kept if it's an arch no tighter
    than a circle of 1.4 iris radii (the iris's edge is tighter). The count of columns with a
@@ -3935,7 +3944,11 @@ frames, the lower in 100 and 99.8 %; median frame-to-frame change 0.21 and 0.30 
 over 10 px (the free arches: 24.9). The lower lids are straighter than they are when the eye looks
 far aside (about 10 px off).
 
-**Open:** the lower lid hugs the cornea's bulge under the pupil, which one arch between far corners
+**Open:** a lid out of the picture (a window cut inside the iris) can be put on the iris's texture or
+the pupil's edge: until skin has shown it isn't looked for, but once it has (the lid seen before,
+or a reflection passing for skin), its level stands; telling a band that shows no skin from one
+that does, frame by frame, wasn't robust (2026-11-21: three tries each lost real lids or let a
+reflection through); the lower lid hugs the cornea's bulge under the pupil, which one arch between far corners
 can't follow; how far real eyes' corners are from the typical ones (moved by hand); the lookahead
 (24.8, decision 5).
 

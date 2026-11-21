@@ -2494,9 +2494,16 @@ void Tracker::advance_procedure(const SampleBlock& s) {
     return;
   }
   if (show >= 0) {
+    double since = kNaN;  // when the target shows in the frames' time, if the source knows it
     {
       std::shared_lock lock(source_mutex_);
-      if (source_) source_->show_target(true, at.h, at.v, target_distance(*settings_.snapshot()));
+      if (source_) since = source_->show_target(true, at.h, at.v, target_distance(*settings_.snapshot()));
+    }
+    if (std::isfinite(since)) {
+      // A simulated subject sees it from the source's newest frame, ahead of this sample: the settle
+      // counts from there, not from the samples still on their way.
+      std::lock_guard lock(procedure_mutex_);
+      if (run_.active && run_.target == show && !run_.collecting) run_.phase_start = std::max(run_.phase_start, since);
     }
     char buf[96];
     std::snprintf(buf, sizeof buf, "target %d at (%.1f, %.1f) deg", show + 1, at.h, at.v);

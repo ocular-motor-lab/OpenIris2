@@ -978,7 +978,7 @@ TEST_CASE("the eye model placed by hand: where placing starts") {
   // orthographically: within 0.8 mm for a typical eye looking 14° and 9° away (as on the rendered
   // goggles).
   w = bench.model->placing("by_hand", frame_at(14, -9, true), Models(&bench.models), *snap);
-  CHECK(w["eyes"]["right"]["from"] == "the glints (a light at the camera taken: the rig has none)");
+  CHECK(w["eyes"]["right"]["from"] == "the first glint (a light at the camera taken: the rig has none)");
   CHECK(std::hypot(w["eyes"]["right"]["start"]["center"][0].get<double>() - center_px(eyes[1]).x,
                    w["eyes"]["right"]["start"]["center"][1].get<double>() - center_px(eyes[1]).y) < 0.8 / 0.07);
   CHECK(w["eyes"]["right"]["glints"].size() == 1);

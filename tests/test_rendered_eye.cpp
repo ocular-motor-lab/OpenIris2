@@ -1176,16 +1176,17 @@ TEST_CASE("rendered eyes: torsion with the lids over the iris, the eyes far from
   // turns; the eyes up to about 25 deg away, where the cornea bends the iris's image most. The
   // reference is taken at the center target 60 cm away, each eye turned 3 deg inward toward it
   // (PLUGINS-SPEC 8.12). Over 8 s of the eyes' movements (about 220 errors: 80, about 2 s, gave a
-  // 95th percentile from 0.26 to 0.48 from run to run): a median of 0.07 to 0.08 deg and a 95th
-  // percentile of 0.24 to 0.26 (2026-11-17, six runs); the worst, a few frames with the lids over
-  // most of the iris, 0.7 to 1.5.
+  // 95th percentile from 0.26 to 0.48 from run to run): a median of 0.09 to 0.10 deg and a 95th
+  // percentile of 0.40 to 0.43 (2026-11-21, four runs), now that the profile's window shows the
+  // upper lid and its lashes over the iris's top (it cut them off, with the iris's top, at 0.07 to
+  // 0.08 and 0.24 to 0.26); the worst, a few frames with the lids over most of the iris, 1.5 to 1.6.
   const auto e = torsion_against_truth(
       {.eye_model = true, .motion = 2.0, .amplitude = 8.0, .upper_lid = 9, .lower_lid = -15, .per_frame_limit = kNaN,
        .frames = 320});
   REQUIRE(e.size() >= 160);
   const auto s = error_summary(e);
   CHECK(s[0] < 0.12);
-  CHECK(s[1] < 0.4);
+  CHECK(s[1] < 0.5);
   WARN("torsion, lids over the iris, eyes far off axis: median " << s[0] << ", 95th percentile " << s[1] << ", worst "
                                                                  << s[2] << " deg from the truth (" << e.size() << " frames)");
 }

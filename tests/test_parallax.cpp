@@ -169,24 +169,23 @@ TEST_CASE("the rig's camera: where an eye shows in its image, and back to where 
 TEST_CASE("the head in the rig: each eye's place, the head's roll and the eyes' distance, from the eye models", "[rendered]") {
   Tracker t;
   REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
-  const RenderedEyeParams sensor;
-  for (const int c : {0, 1}) {  // the whole sensor: a head that sits off moves the eyes in the images
-    const std::string p = "source.rendered.camera" + std::to_string(c) + ".roi.";
-    set(t, p + "x", 0);
-    set(t, p + "y", 0);
-    set(t, p + "width", sensor.width);
-    set(t, p + "height", sensor.height);
-  }
   // The subject's head 2 mm to the left and 1.5 mm low of where the rig expects it, rolled 3° (right
   // ear down), the eyes 3 mm closer together than the rig says.
   set(t, "source.rendered.head_y", 2.0);
   set(t, "source.rendered.head_z", -1.5);
   set(t, "source.rendered.head_roll", 3.0);
   set(t, "source.rendered.eyes_wider", -3.0);
+  RenderedEyeParams where;  // a window about each eye, where this head puts it (tests/rendered_support.hpp)
+  where.head_y = 2.0;
+  where.head_z = -1.5;
+  where.head_roll = 3.0;
+  where.eyes_wider = -3.0;
+  for (const int c : {0, 1}) REQUIRE(oi::test::window_about_eye(t, where, c));
+  set(t, "source.rendered.frame_rate", 30.0);  // half the profile's: half the rendering, 9 frames a target
   set(t, "calibration.gaze.eye_model.settle", 0.4);
   set(t, "calibration.gaze.eye_model.collect", 0.3);
   set(t, "calibration.display.distance", 600.0);
-  t.commands().invoke("tracking.start");
+  t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});  // in the frames' own time
   REQUIRE(wait_for([&] { return t.stats().live_processed > 30; }, 60.0));
   auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
   REQUIRE(source);
@@ -223,11 +222,9 @@ TEST_CASE("the head in the rig: each eye's place, the head's roll and the eyes' 
   double worst = 0, worst_vergence = 0;
   for (const Target at : {Target{0, 0}, Target{6, -4}, Target{-8, 5}}) {
     source->show_target(true, at.h, at.v, 600);
-    const double shown = now();
-    REQUIRE(wait_for([&] {
-      const auto s = t.latest_sample();
-      return s && now() - shown > 0.5 && s->info.times.arrival > shown + 0.3;
-    }, 30.0));
+    // A frame taken once the eyes were on it 0.3 s: they turn 0.15 s after it appears, in the frames'
+    // time, from the source's newest frame (at most 0.1 s past the latest sample's).
+    REQUIRE(oi::test::wait_frame_time(t, 0.1 + 0.15 + 0.3));
     const auto s = t.latest_sample();
     std::array<double, kEyeCount> truth_h{}, truth_v{};
     bool both = true;

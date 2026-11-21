@@ -2822,12 +2822,14 @@ void RenderedEyeSource::stop() {
   rig_changed_.notify_all();
 }
 
-void RenderedEyeSource::show_target(bool visible, double h_deg, double v_deg, double distance_mm) {
+double RenderedEyeSource::show_target(bool visible, double h_deg, double v_deg, double distance_mm) {
   target_h_ = h_deg;
   target_v_ = v_deg;
   target_distance_ = distance_mm;
-  target_since_ = latest_t_.load();
+  const double since = latest_t_.load();
+  target_since_ = since;
   target_visible_ = visible;
+  return since;
 }
 
 RenderedEyeState RenderedEyeSource::state_at(Eye eye, double t, const RenderedEyeParams& p) const {

@@ -281,7 +281,7 @@ class RenderedEyeSource : public FrameSource {
   bool grab_full_frame(int camera, Frame& frame) override;
   /// The subject looks at the target 0.15 s after it appears, and holds still on it, each eye from
   /// its own place (the eyes `ipd` apart).
-  void show_target(bool visible, double h_deg, double v_deg, double distance_mm) override;
+  double show_target(bool visible, double h_deg, double v_deg, double distance_mm) override;
 
   /// The parameters, as the settings are now.
   [[nodiscard]] RenderedEyeParams params() const;

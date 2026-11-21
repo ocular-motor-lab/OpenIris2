@@ -49,6 +49,7 @@ constexpr double kSpanModel = 0.9;  // while each lid's form is found: ±0.9 iri
 constexpr double kReach = 1.7;     // each band reaches 1.7 iris radii outward
 constexpr double kStart = 0.5;     // from half an iris radius on the far side of the pupil's center
 constexpr double kRise = 0.3;      // a rise passes the iris's level plus 0.3 of the way to the skin's
+constexpr double kMinContrast = 4.0;  // gray levels between the skin and the iris, at least
 constexpr int kMinAgree = 6;       // columns that must agree on a lid
 constexpr double kKeep = 0.75;     // curves within this fraction of the best count compete on place
 constexpr int kMaxHypotheses = 6000;
@@ -297,7 +298,7 @@ class EyelidsEdgesStage : public Stage {
   }
 
   void reset() override {
-    iris_level_ = kNaN;
+    iris_level_ = iris_bright_ = kNaN;
     skin_level_ = {kNaN, kNaN};
     last_time_ = kNaN;
     corner_next_ = corner_count_ = 0;
@@ -392,6 +393,10 @@ class EyelidsEdgesStage : public Stage {
       if (!row.empty()) {
         const double m = median_of(row);
         iris_level_ = std::isfinite(iris_level_) ? iris_level_ + alpha * (m - iris_level_) : m;
+        // And its brightest texture (its 95th percentile): what's brighter than that isn't iris.
+        const auto at95 = row.begin() + static_cast<std::ptrdiff_t>(0.95 * static_cast<double>(row.size() - 1));
+        std::nth_element(row.begin(), at95, row.end());
+        iris_bright_ = std::isfinite(iris_bright_) ? iris_bright_ + alpha * (*at95 - iris_bright_) : *at95;
       }
     }
 
@@ -520,13 +525,18 @@ class EyelidsEdgesStage : public Stage {
         }
       }
       // The skin's level: in infrared the lid's skin is usually brighter than the iris (high in the
-      // band); where it's darker, the lid is found as a fall instead of a rise.
+      // band); where it's darker, the lid is found as a fall instead of a rise. Learned from a band
+      // that shows skin: its outer part (beyond 1.2 iris radii, lid) darker than the iris, or its
+      // brightest standing out beyond the iris's own brightest (a band the window cuts inside the
+      // iris shows none: its brightest is the iris's texture). None seen yet, this lid isn't looked
+      // for, so a lid out of the picture isn't put on the iris or the pupil.
       if (reliable_now && !vals.empty()) {
         const auto at95 = vals.begin() + static_cast<std::ptrdiff_t>(0.95 * static_cast<double>(vals.size() - 1));
         std::nth_element(vals.begin(), at95, vals.end());
         double sk = *at95;
-        // The band's outer part (beyond 1.2 iris radii) is lid: when it's darker than the iris, the
-        // skin is dark.
+        // Skin stands out from the iris at least twice as far as the iris's own brightest texture.
+        bool skin = std::isfinite(iris_level_) && std::isfinite(iris_bright_) &&
+                    sk >= iris_bright_ + std::max(kMinContrast, iris_bright_ - iris_level_);
         std::vector<double>& outer = scratch2_;
         outer.clear();
         for (int s = std::max(s_lo, off0 + static_cast<int>(1.2 * ri)); s <= s_hi; ++s) {
@@ -534,16 +544,21 @@ class EyelidsEdgesStage : public Stage {
         }
         if (!outer.empty() && std::isfinite(iris_level_)) {
           const double om = median_of(outer);
-          if (om < iris_level_) sk = om;
+          if (om < iris_level_) {
+            sk = om;
+            skin = true;
+          }
         }
-        skin_level_[static_cast<std::size_t>(li)] =
-            std::isfinite(skin_level_[static_cast<std::size_t>(li)])
-                ? skin_level_[static_cast<std::size_t>(li)] + alpha * (sk - skin_level_[static_cast<std::size_t>(li)])
-                : sk;
+        if (skin) {
+          skin_level_[static_cast<std::size_t>(li)] =
+              std::isfinite(skin_level_[static_cast<std::size_t>(li)])
+                  ? skin_level_[static_cast<std::size_t>(li)] + alpha * (sk - skin_level_[static_cast<std::size_t>(li)])
+                  : sk;
+        }
       }
       const double iris_l = iris_level_;
       const double skin_l = skin_level_[static_cast<std::size_t>(li)];
-      if (!std::isfinite(iris_l) || !std::isfinite(skin_l) || std::abs(skin_l - iris_l) < 4.0 || s_hi < s_lo) continue;
+      if (!std::isfinite(iris_l) || !std::isfinite(skin_l) || std::abs(skin_l - iris_l) < kMinContrast || s_hi < s_lo) continue;
       const double dir = skin_l > iris_l ? 1.0 : -1.0;  // toward the skin: brighter (a rise) or darker
       const double span = std::abs(skin_l - iris_l);
       const double level = iris_l + dir * kRise * span;
@@ -1205,7 +1220,7 @@ class EyelidsEdgesStage : public Stage {
   std::size_t corner_next_ = 0, corner_count_ = 0;
   double frames_seen_ = 0;
   std::vector<double> rx_, ry_;
-  double iris_level_ = kNaN;
+  double iris_level_ = kNaN, iris_bright_ = kNaN;  // the iris beside the pupil: its median, its 95th percentile
   std::array<double, 2> skin_level_{kNaN, kNaN};
   double last_time_ = kNaN;
   // Scratch, reused frame to frame (no allocation once sized).

@@ -19,14 +19,14 @@
     "torsion.reference"
   ],
   "settings": {
-    "source.rendered.camera0.roi.height": 240,
+    "source.rendered.camera0.roi.height": 300,
     "source.rendered.camera0.roi.width": 320,
     "source.rendered.camera0.roi.x": 140,
-    "source.rendered.camera0.roi.y": 150,
-    "source.rendered.camera1.roi.height": 240,
+    "source.rendered.camera0.roi.y": 90,
+    "source.rendered.camera1.roi.height": 300,
     "source.rendered.camera1.roi.width": 320,
     "source.rendered.camera1.roi.x": 180,
-    "source.rendered.camera1.roi.y": 150,
+    "source.rendered.camera1.roi.y": 90,
     "source.rendered.frame_rate": 60.0,
     "source.rendered.rig": "one per eye"
   }
