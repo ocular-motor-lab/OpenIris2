@@ -296,7 +296,7 @@ in the sample, `right_pupil_center_x`), else on the image's center.
 
 ```bash
 python clients/python/show_preview.py                          # right eye: threshold and size range
-python clients/python/show_preview.py --eye left pipeline.pupil.softness --save left.png
+python clients/python/show_preview.py --eye left pipeline.pupil.blur --save left.png
 ```
 
 The Python client asks for `delta-zstd` when it can read zstd (Python 3.14, or

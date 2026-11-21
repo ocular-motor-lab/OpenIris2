@@ -8,7 +8,6 @@ namespace oi {
 
 struct PupilParams {
   double threshold = 60;  ///< Gray level; darker is pupil.
-  double softness = 8;    ///< Half-width of the soft threshold.
   double min_radius = 4;  ///< px: the smallest pupil accepted
   double max_radius = 80; ///< px: how far the rays look (the pupil step: the iris's radius, iris_radius_px)
   int angles = 32;        ///< Radial shape angles.
@@ -24,11 +23,10 @@ struct PupilParams {
 struct PupilHandles {
   // Subject parameters, one value per eye (UI-SPEC 5.3).
   EyeParam<double> threshold;
-  EyeParam<double> softness;
   EyeParam<double> min_radius;
+  EyeParam<int> blur;
   Param<int> angles;
   Param<double> glint_level;
-  Param<int> blur;
   [[nodiscard]] PupilParams read(const SettingsSnapshot& s, Eye eye) const;
 };
 
@@ -37,8 +35,9 @@ struct PupilHandles {
 /// per eye.
 EyeParam<double> declare_pupil_threshold(Settings& s);
 EyeParam<double> declare_glint_threshold(Settings& s);
-/// The smoothing before the pupil threshold (pipeline.pupil.blur), for every step that reads it.
-Param<int> declare_pupil_blur(Settings& s);
+/// The smoothing before the pupil threshold (pipeline.pupil.blur), per eye, for every step that
+/// reads it: a subject parameter, whose preview is the threshold's tint on the image smoothed.
+EyeParam<int> declare_pupil_blur(Settings& s);
 
 /// The region of a frame an eye image covers (its region clipped to the frame's ROI).
 Rect eye_region(const EyeImage& image);
@@ -48,11 +47,15 @@ Rect eye_region(const EyeImage& image);
 /// holds the widest dark disc.
 PupilMeasure approximate_pupil(const EyeImage& image, const PupilParams& p);
 
-/// The pupil from the first pass's center: rays out to where each crosses the threshold (unseen where
-/// a glint hides the edge, where the ray leaves the image, or where it stops inside the convex shape
-/// of the others: the pupil is convex, so something over it stopped that ray), then the area inside
-/// that edge with each pixel of a thin band around it weighted by how much of it is pupil; twice, the
-/// second time from the first's centroid. Its centroid, area, second moments and the radial shape.
+/// The pupil from the first pass's center: rays out to where each leaves the pupil (where the levels
+/// cross the threshold), each edge then placed halfway between the pupil's level and the iris's past
+/// it on that ray. Unseen where a glint hides the edge, where the ray leaves the image, where it's
+/// far from the others, or where it stops inside the convex shape of the others (the pupil is
+/// convex, so something over it stopped that ray); an unseen ray gets a second look near where its
+/// neighbors put the edge. Then the area inside that edge with each pixel of a thin band around it
+/// weighted by how much of it is pupil, between the pupil's level and the iris's on its ray; twice,
+/// the second time from the first's centroid. Its centroid, area, second moments and the radial
+/// shape.
 PupilMeasure refine_pupil(const EyeImage& image, const PupilMeasure& approx, const PupilParams& p);
 
 /// The ellipse with central second moments mu20, mu02, mu11 (per unit area, px²): axes 4√λ of the

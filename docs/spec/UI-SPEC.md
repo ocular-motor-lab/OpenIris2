@@ -357,7 +357,7 @@ For checking the rig and fitting the subject: the first two tabs.
 │                              │                              │
 ├──────────────────────────────┼──────────────────────────────┤
 │  Pupil threshold   [====|  ] │  Pupil threshold   [===|   ] │
-│  Pupil softness    [==|    ] │  Pupil softness    [==|    ] │
+│  Pupil smoothing   [|      ] │  Pupil smoothing   [|      ] │
 │  Smallest pupil    [=|     ] │  Smallest pupil    [=|     ] │
 │  Glint threshold   [=====| ] │  Glint threshold   [=====| ] │
 │  [Copy to left eye]          │  [Copy to right eye]         │
@@ -446,7 +446,7 @@ current pupil and glint stages:
 | Parameter | Setting | Why it changes per subject |
 |---|---|---|
 | Pupil threshold | `pipeline.pupil.threshold` | Iris color, illumination, eyelashes, mascara |
-| Pupil softness | `pipeline.pupil.softness` | Focus, blur, how sharp the pupil edge looks |
+| Pupil smoothing | `pipeline.pupil.blur` | How grainy the eye's image is: the light on it, the camera's gain, how dark the pupil is against the iris |
 | Smallest pupil | `pipeline.pupil.min_radius` (the largest is the iris: the iris width over the pixel size, PLUGINS-SPEC 8.13) | Pupil size and camera distance |
 | Glint threshold | `pipeline.glints.threshold` | Corneal reflections vary with tears, glasses, contact lenses |
 
@@ -472,7 +472,7 @@ registration settings for retinal imaging ([SPEC 22.4](SPEC.md#224-retinal-image
   eye* button copies all of this eye's subject parameters when they should match.
 - **Each control shows its effect while you use it:**
   - thresholds tint the pixels they select (pupil: darker than the threshold; glints: brighter);
-  - softness shows the edge band it allows;
+  - smoothing shows what the pupil threshold selects on the image smoothed that much;
   - size limits draw the smallest and largest accepted pupil as circles.
 - **Reset** each parameter to the profile's value with the small circular arrow at the end of its
   row (shown only when it differs), or right-click; a dot marks values that differ.
@@ -868,10 +868,11 @@ without knowing the stage:
 
 - **Tint** the pixels a gray level selects: *below* it, *above* it (at least as bright), or in a
   *band* of some half-width around it. The level and the width are each this setting or another
-  one: the pupil's softness tints the band of its width around `pipeline.pupil.threshold`. A
+  one: the pupil's smoothing tints what `pipeline.pupil.threshold` selects. A
   tint can also name a smoothing setting (a binomial kernel's radius) when its step smooths the
   image before the threshold: the interface smooths the image the same way first, so the tint
-  shows what the step sees (the pupil's threshold and softness: `pipeline.pupil.blur`).
+  shows what the step sees (the pupil's threshold and smoothing: `pipeline.pupil.blur`, per eye
+  and read for the eye shown).
 - **Circle:** the setting as a circle's radius, diameter or area.
 - **Range:** the smallest and largest circles of a range set by two settings, each a radius,
   diameter or area. The end being changed is bold, the other faint.
@@ -879,7 +880,7 @@ without knowing the stage:
 Circles are centered on a point output the preview names (`oi/pupil/center`), and not drawn while
 it isn't measured (a circle around a place means nothing elsewhere); one that names none is
 centered on the image. Other settings are named by their full path, or a sibling by its last part (`threshold`,
-from `pipeline.pupil.softness`); a per-eye one by its base path, read for the eye shown. Each
+from `pipeline.pupil.blur`); a per-eye one by its base path, read for the eye shown. Each
 preview has a color. The plugin catalog (`plugins.describe`, the Help) lists every setting's
 preview, so a remote client can draw it too, on the eye images it can ask for (`remote.subscribe`
 `images`, [remote.md](../remote.md#eye-images)) with the sample of the same frame.
@@ -1053,6 +1054,7 @@ What the current interface already does, kept as rules:
 | 2026-11-21 | **No *Save the calibration…*** ([12](#12-calibrate), [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-calibration-files)): a run's file, its models and its frames, is the one kind of calibration file (the PI); *Load a calibration…* loads runs, a recording's from its `calibrations/`. |
 | 2026-11-19 | **N targets on a file's fixations** ([12](#12-calibrate), [PLUGINS-SPEC 8.8.3](PLUGINS-SPEC.md#883-n-targets-on-a-files-fixations)): on a file, *Calibrate, N targets* runs on the subject's fixations (*Run on fixations*), not a procedure of its own (the PI's choice). In place of the gaze field: the stretch and how fixations are found, the gaze over time with the clusters, the clusters where they were, and a table to keep or discard each and type in its target. |
 | 2026-11-19 | **A calibration's every-frame step is in the top row** of the Data pipeline, after the eyes, in calibration's color; the calibration row keeps what fits the models and the models the core gives; analysis keeps the third (the PI: "the part of the calibration that calculates the calibrated gaze should move to the top row of the pipeline. It happens every frame"). Settings · Rig draws the rig's frame at the point between the eyes, each axis toward its positive side (the PI: "so we know what's what and what is positive"). |
+| 2026-11-21 | **Pupil smoothing is a subject parameter; pupil softness is gone** (the PI: "I dont know what the pupil softness setting does at all"; "the smoothing should become a subject setting"): softness only moved where the pupil step's rays start, so it changed the pupil in about 1 % of frames (blinks), and its band around the threshold looked like the edge it didn't set. The edge is now halfway between the pupil's level and the iris's on each ray ([plugins](../plugins.md#pupilcentroid)), and the threshold only says what's pupil. The smoothing (`pipeline.pupil.blur`) is per eye, under each eye, its preview the threshold's tint on the image smoothed. |
 
 ## 11. Open questions
 
@@ -1272,7 +1274,7 @@ pipeline is built. Each setting appears in one place only.
 
 THIS SUBJECT                  Right eye                  Left eye
   Pupil threshold             − ━━━●━━━━ +  58           − ━━━●━━━━ +  60        ↺
-  Pupil softness              − ━●━━━━━━ +  8            − ━●━━━━━━ +  8
+  Pupil smoothing             − ●━━━━━━━ +  0 px         − ●━━━━━━━ +  0 px
   Smallest pupil radius       − ━●━━━━━━ +  4 px         − ━●━━━━━━ +  4 px
   Glint threshold             − ━━━━●━━━ +               − ━━━━●━━━ +
   [Copy right to left]

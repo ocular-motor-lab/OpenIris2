@@ -471,7 +471,7 @@ after the steps it reads, otherwise in the profile's order ([18.4](#184-the-orde
 | Uses | `image` (luminance, any camera) | `frame/face` |
 | Requires / can use | can use `oi/pupil_approx/center` and `size` (else its own first pass), `oi/model/eye` | — |
 | Provides | `oi/pupil/center`, `size`, `ellipse`, `contour` | `oi/face/detection`, `oi/face/landmarks`, `oi/head/camera_pose` |
-| Settings | threshold, softness, blur, smallest radius (per eye)… | the minimum score, the field of view |
+| Settings | threshold, smoothing (blur), smallest radius (per eye)… | the minimum score, the field of view |
 | Overlay marks | the pupil contour, the center | the face's outline and score, where the mesh searched |
 
 A step that works better in color can use `color` (`iris.sam`: `can_use<out::Color>()`); one that
@@ -2973,7 +2973,7 @@ calibration or analysis plugin once in its list, and one step fits each model.
   steps (`pipeline.glints.blob.max_area`, `pipeline.glints.blob-2.max_area`), `calibration.<step
   ID>.` and `analysis.<step ID>.` for the others (`calibration.gaze.eye_model.grid`).
 - **Shared settings keep the name of what they describe:** `pipeline.pupil.*` (threshold,
-  softness, min_radius, angles, glint_level, blur), `pipeline.glints.threshold`,
+  min_radius, blur, angles, glint_level), `pipeline.glints.threshold`,
   `pipeline.dpi.blur`, `pipeline.dpi.search_radius`: the subject's parameters, per eye, set once in
   the Eyes tab and kept when the pupil plugin changes, declared through a shared declaration
   (`declare_pupil_threshold`).

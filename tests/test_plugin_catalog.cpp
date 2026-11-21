@@ -294,10 +294,14 @@ TEST_CASE("plugins list their settings, per-eye ones once") {
       REQUIRE(s["preview"] ==
               nlohmann::json{{"tint", "below"}, {"blur", "pipeline.pupil.blur"}, {"color", "#4C8DFF82"}});
     }
-    // Previews name the settings they read by their full path (UI-SPEC 8.2).
-    if (s["path"] == "pipeline.pupil.softness") {
-      REQUIRE(s["preview"]["level"] == "pipeline.pupil.threshold");
-      REQUIRE(s["preview"]["blur"] == "pipeline.pupil.blur");
+    // Previews name the settings they read by their full path (UI-SPEC 8.2): the smoothing, a
+    // subject parameter too, shows what the threshold selects on the image it smooths.
+    if (s["path"] == "pipeline.pupil.blur") {
+      REQUIRE(s["per_eye"] == true);
+      REQUIRE(s["preview"] == nlohmann::json{{"tint", "below"},
+                                             {"level", "pipeline.pupil.threshold"},
+                                             {"blur", "pipeline.pupil.blur"},
+                                             {"color", "#4C8DFF82"}});
     }
     if (s["path"] == "pipeline.pupil.min_radius") {
       REQUIRE(s["preview"]["circle"]["size"] == "radius");

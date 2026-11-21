@@ -167,7 +167,6 @@ module and are listed with the built-in profiles while it's on
 - **Calibration:** `gaze.dpi`: the 3D eye model with P1 and P4 (9), 9 targets at ±8°, a linear
   correction.
 - **Monitor:** P4 − P1 (`dpi/p4_p1`) and the pupil.
-- **Eyes** hides the pupil stage's softness and maximum radius, which no DPI stage uses.
 
 **"Synthetic DPI rig (basic)"**, to try the pipeline without a rig: the synthetic eyes with P4 turned on
 (`source.synthetic.p4`), at 500 Hz. The synthetic eye's glint is P1; P4 is a dim spot near the

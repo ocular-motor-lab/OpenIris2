@@ -41,8 +41,11 @@ with OpenIris("127.0.0.1", port) as oi:
         oi.call("settings.set", path="pipeline.pupil.threshold.right", value=55)
         tint = previews.shape("pipeline.pupil.threshold", right, frame.sample)
         assert tint == {"tint": "below", "level": 55.0, "width": 0.0, "blur": 0.0, "color": "#4C8DFF82"}, tint
-        band = previews.shape("pipeline.pupil.softness.right", right, frame.sample)
-        assert band["tint"] == "band" and band["level"] == 55.0 and band["width"] == 8.0, band
+        oi.call("settings.set", path="pipeline.pupil.blur.right", value=2)
+        smoothed = previews.shape("pipeline.pupil.blur.right", right, frame.sample)
+        assert smoothed == {"tint": "below", "level": 55.0, "width": 0.0, "blur": 2.0, "color": "#4C8DFF82"}, smoothed
+        assert previews.shape("pipeline.pupil.threshold", right, frame.sample)["blur"] == 2.0
+        oi.call("settings.set", path="pipeline.pupil.blur.right", value=0)  # as it was: the test runs twice
         size = previews.shape("pipeline.pupil.min_radius", right, frame.sample)
         assert size["center"] == center, size
         assert size["circles"] == [(4.0, True)], size  # the smallest pupil; the largest is the iris

@@ -95,19 +95,19 @@ TEST_CASE("previews: primitives, shorthands, siblings made full paths, as JSON")
   using Size = Preview::Size;
   Settings s;
   ParamDesc d;
-  d.path = "p.softness";
+  d.path = "p.width";
   d.type = ParamType::Double;
   d.default_value = 8.0;
   d.min = 0;
   d.max = 50;
   d.preview = "edge-band";  // a shorthand: the band of this value around the sibling threshold
-  const auto soft = s.declare_per_eye(d);
-  const Preview band = s.descriptors()[static_cast<std::size_t>(soft[1])].preview;
+  const auto width = s.declare_per_eye(d);
+  const Preview band = s.descriptors()[static_cast<std::size_t>(width[1])].preview;
   REQUIRE(band.kind == Preview::Kind::Tint);
   REQUIRE(band.test == Preview::Test::Band);
   REQUIRE(band.level == "p.threshold");  // a full path, by its base (both eyes)
   REQUIRE(band.width.empty());           // this setting
-  REQUIRE(band == Preview::tint_band("threshold").resolved("p.softness"));
+  REQUIRE(band == Preview::tint_band("threshold").resolved("p.width"));
   REQUIRE(to_json(band) == nlohmann::json{{"tint", "band"}, {"level", "p.threshold"}, {"color", "#34D3EB96"}});
 
   ParamDesc r;

@@ -1,7 +1,7 @@
 """Shows an eye's image from a running OpenIris 2, with what settings' previews draw on it.
 
     python show_preview.py                                   # the right eye: pupil threshold and smallest size
-    python show_preview.py --eye left pipeline.pupil.softness
+    python show_preview.py --eye left pipeline.pupil.blur
     python show_preview.py --save right.png                  # to a file instead of a window
 
 OpenIris 2 must be tracking (the app, or openiris2-serve and tracking.start). Needs matplotlib.

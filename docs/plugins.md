@@ -211,19 +211,40 @@ an eyelid or a reflection hides it. For every infrared tracker, dual Purkinje (D
 reflections in the pupil or on its edge don't move it.
 
 **For developers:** from the first pass, the centroid of the pixels darker than the threshold
-(soft, threshold ± softness) within its size, a bit more; rays from there at N angles to where each
-crosses the threshold, out to the iris's radius at most. The largest pupil is the iris: the
-subject's iris width (`subject.iris_mm`, set in Calibrate) over the pixel size, the eye model's
-after a calibration, else the rig's at a typical head's eye. A ray passes a glint (pixels brighter
-than `glint_level`, or its halo) when the pupil comes back within 32 px after it; a glint on the edge
-leaves that edge unseen. A ray is also unseen where it leaves the image, where it's far from the
-others, or where it stops more than 1 px (3 % of the radius) inside the convex hull of the others'
-ends: the pupil is convex, so something over it stopped that ray (P4, a faint reflection; the
-convex hull is Ryan Ressmeyer's idea, from OpenIrisDPI). Then the area inside that edge, every pixel
-well inside counted fully (under a glint too), each pixel of a thin band at the edge weighted by its
-gray level between the pupil's and the iris's around it: its centroid, area and second moments,
-which give the ellipse. Twice, the second time from the first's centroid; the radial shape from the
-last. With too little of the edge seen, the dark pixels' centroid.
+within its size, a bit more; rays from there at N angles to where each leaves the pupil (crosses
+the threshold), out to the iris's radius at most. The largest pupil is the iris: the subject's iris
+width (`subject.iris_mm`, set in Calibrate) over the pixel size, the eye model's after a
+calibration, else the rig's at a typical head's eye. A ray passes a glint (pixels brighter than
+`glint_level`, or its halo) when the pupil comes back within 32 px after it; a glint on the edge
+leaves that edge unseen.
+
+**The edge is halfway, on each ray** (2026-11-21): where the ray's levels cross halfway between the
+pupil's level and the iris's just past it (2.5 to 4.5 px), on that ray, from where it crossed the
+threshold. The iris is often darker on one side than on another (its color, the lid's shade, the
+lights): a single threshold crosses the edge late or never where it's darker, early where it's
+brighter. Halfway, the edge is where it looks, wherever the threshold is between the pupil and the
+iris: the threshold only says what's pupil.
+
+A ray is unseen where it leaves the image, where it's far from the others, or where it stops more
+than 1 px (3 % of the radius) inside the convex hull of the others' ends: the pupil is convex, so
+something over it stopped that ray (P4, a faint reflection; the convex hull is Ryan Ressmeyer's
+idea, from OpenIrisDPI). **An unseen ray gets a second look** where its neighbors put the edge
+(within what "far from the others" allows): the steepest rise there that leaves the pupil (darker
+than the threshold just inside it) for a level at least halfway from the pupil's to the threshold,
+at its halfway level, unless a glint or its halo is there. That sees the edge of a ray stopped on a
+spot inside the pupil too dim to be a glint, of one stopped by noise just short of the edge, and of
+one into an iris darker than the threshold. Then the area inside that edge, every pixel well inside
+counted fully (under a glint too), each pixel of a thin band at the edge weighted by its gray level
+between the pupil's and the iris's on its ray: its centroid, area and second moments, which give
+the ellipse. Twice, the second time from the first's centroid; the radial shape from the last. With
+too little of the edge seen, the dark pixels' centroid.
+
+Against the truth (the tests' rendered eyes, ray traced through the cornea), the worst pupil center
+went from 0.42 to 0.09 px off, and from 0.27 to 0.08 px through the cornea with P1 on the edge.
+On the sample videos (`JorgeLeft.mp4`, `JorgeRight.mp4`) a threshold of 50, 60 or 75 moves the area
+by 0.4 % and the center by 0.02 px in the median (3.5 % and 0.11 to 0.15 px before), and the unseen
+rays went from 4.3 % to 3.0–3.2 % at the default threshold (7–12 % to under 4 % at 50); most of
+those left are under a glint. It costs about 0.02 ms more per frame (M2 Pro).
 
 On the rendered eyes (goggles, desk, headset and DPI setups, gaze over ±15° × ±10°, pupils 2.5 to
 6.5 mm, 2026-11-17), the center is within 1 % of the pupil's radius in 95 % of the frames with the
@@ -235,7 +256,8 @@ method finds what's seen of it: 0.1 to 0.35 radii off in the median.
 **Grainy images** (`pipeline.pupil.blur`): the threshold can read the image smoothed by a binomial
 kernel, the one `pipeline.dpi.blur` uses. Smoothing steadies the threshold's decisions: which
 cells of the first pass are dark, where each ray crosses the edge, so that noise no longer stops
-rays inside the pupil or speckles the iris. The second pass, a weighted sum of pixels that
+rays inside the pupil or speckles the iris; the rays' halfway levels read it smoothed too. The
+second pass, a weighted sum of pixels that
 averages the noise by itself, reads the image as it is, whose edge stays sharp inside its band;
 glints are also found on the image as it is (smoothing dims them below `glint_level`). It widens
 the thresholds that work: on synthetic eyes of 6-bit levels with a pupil 14 levels darker than
@@ -255,11 +277,10 @@ about 0.05 ms in the first pass and 0.1 ms in the refined pupil for a 400 × 310
 | Setting | Default | Range | What it does |
 |---|---|---|---|
 | `pipeline.pupil.threshold` (**per eye**) | 60 gray level | 0–255 | Pixels darker than this are pupil. |
-| `pipeline.pupil.softness` (**per eye**) | 8 gray levels | 0–50 | Width of the soft edge around the threshold, for sub-pixel accuracy. |
 | `pipeline.pupil.min_radius` (**per eye**) | 4 px | 1–400 | Smallest pupil radius accepted. The largest is the iris's (above). |
 | `pipeline.pupil.angles` | 32 | 4–max | Number of angles of the radial shape. |
 | `pipeline.pupil.glint_level` | 230 gray level | 0–256 | Pixels this bright are glints: the pupil edge behind them is unseen. |
-| `pipeline.pupil.blur` | 0 px (profile *Varjo headset*: 4) | 0–10 | Smoothing before the threshold, for grainy images: the radius of a binomial kernel (about a Gaussian of σ = √(radius / 2) px). 0: none. Glints are still found on the image as it is. |
+| `pipeline.pupil.blur` (**per eye**) | 0 px (profile *Varjo headset*: 4) | 0–10 | Smoothing before the pupil threshold, for grainy images: the radius of a binomial kernel (about a Gaussian of σ = √(radius / 2) px). 0: none. Glints are still found on the image as it is. A subject parameter: while it changes, the eye shows what the threshold selects on the image smoothed. |
 
 > **Could use the glints:** it runs after `glints.blob` but finds glint pixels with its own
 > brightness level instead of reading `oi/glints`.
