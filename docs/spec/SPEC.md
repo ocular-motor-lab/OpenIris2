@@ -1202,12 +1202,20 @@ blinks) aren't: the processing profile's analysis plugins find them again.
   apart. The sidecar says what was played (`derived_from`).
 - Frame numbers during playback count the frames delivered (they must keep going up for the frame
   sets to be matched); the position in the file links each sample to the recorded frame.
-- **Several cameras seek together** (the PI, 2026-11-17: "when scrolling the images of the two
+- **Several cameras play together** (the PI, 2026-11-17: "when scrolling the images of the two
   eyes are out of sync"): each camera's file is read on its own thread and the frame sets pair
-  the cameras' n-th frames, so a seek is applied by every camera at the same frame, the next one
-  none has delivered (`SeekTogether`). Applied by each at its next read, a seek landing between
-  two cameras' reads paired, from then on, frames a step or more apart in the file. A video's seek
-  lands on the frame itself (checked on the sample videos), not a key frame near it.
+  the cameras' n-th frames, so what the n-th frame shows is decided by n, the same for every
+  camera (`PlayTogether`): a seek, a pause or a resume applies from the next frame none has
+  delivered, tracking starting again starts every camera from the same frame, and the n-th frame
+  is due at the same time for all. Decided by each camera as it read, each of these split the pair
+  when it came between two cameras' reads of a frame, and every set paired frames a step or more
+  apart in the file until the next seek: a seek (fixed 2026-11-17), a pause or resume (2026-11-21:
+  one camera read on, the other held), a stop with one camera a frame ahead (2026-11-21). Paced on
+  its own, a camera held up for more than half a second (a video's first read after a seek can
+  take that long on a busy computer) started its clock afresh and stayed behind: past 64 frames,
+  the most a frame waits for its partner, no frame set was made again, and the picture froze
+  (2026-11-21). Now a camera behind catches up. A video's seek lands on the frame itself (checked
+  on the sample videos), not a key frame near it.
 
 ### 16.5 Reprocessing
 
