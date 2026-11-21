@@ -87,8 +87,8 @@ To run it on another computer without building it there, make a self-contained c
 
 The window opens on **Setup**: choose a profile and a source (synthetic eyes, **Sample videos**
 for real eyes, video files or a recording; you can also drop them on the window), then press
-**Start**. The sample videos come from the [OpenIris](https://github.com/ocular-motor-lab/OpenIris)
-repository, found next to this one or through `OPENIRIS_SAMPLE_VIDEOS`.
+**Start**. The sample videos are in [`sample-videos`](sample-videos) (the same as the
+[OpenIris](https://github.com/ocular-motor-lab/OpenIris) repository's), with their calibration.
 
 While tracking there are four tabs, in the order a session goes ([UI-SPEC](docs/spec/UI-SPEC.md)):
 **Cameras** shows the whole frames, where you drag each eye's region; **Eyes**, where each eye has

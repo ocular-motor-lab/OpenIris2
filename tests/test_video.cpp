@@ -1,5 +1,4 @@
-// Video files as a source (needs OpenCV and the sample videos from the OpenIris repository; set
-// OI_SAMPLE_VIDEOS to their folder, or they're looked for next to this repository).
+// Video files as a source (needs OpenCV and the sample videos, in this repository's sample-videos).
 #include <catch2/catch_test_macros.hpp>
 
 #include <atomic>
@@ -17,8 +16,8 @@ namespace fs = std::filesystem;
 
 namespace {
 
-// The sample videos, where the app finds them (find_sample_videos(): the OpenIris checkout beside
-// this one, or OPENIRIS_SAMPLE_VIDEOS).
+// The sample videos, where the app finds them (find_sample_videos(): this repository's
+// sample-videos, or OPENIRIS_SAMPLE_VIDEOS).
 bool have_videos() { return video_files_supported() && find_sample_videos().size() == 2; }
 
 std::vector<std::string> files() { return find_sample_videos(); }
