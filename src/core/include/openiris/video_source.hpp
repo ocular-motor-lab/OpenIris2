@@ -44,10 +44,9 @@ FrameSourcePtr make_video_source(const std::vector<std::string>& files, bool loo
 /// play only their first part. Its setting: source.samples.frame_rate.
 FrameSourcePtr make_sample_loop_source(const std::vector<std::string>& files, double frame_rate = 0);
 
-/// Where the sample videos are: $OPENIRIS_SAMPLE_VIDEOS, then a "sample-videos" folder in the
-/// working directory or in an OpenIris checkout beside it, then in an OpenIris checkout beside the
-/// source tree this was built from (wherever the app is started from), then ~/OpenIris.
-/// Returns the left and right files, or nothing if they aren't found.
+/// Where the sample videos are: $OPENIRIS_SAMPLE_VIDEOS, then the source tree's "sample-videos"
+/// (this repository's, on the computer it was built on, wherever the app is started from), then one
+/// in the working directory. Returns the left and right files, or nothing if they aren't found.
 std::vector<std::string> find_sample_videos();
 
 /// A webcam, asked for this size and rate (it gives the nearest it has): 1280 × 720, the common HD

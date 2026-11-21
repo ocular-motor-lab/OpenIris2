@@ -667,24 +667,15 @@ void bgr_to_yuv420(const std::uint8_t* src, int width, int height, std::size_t s
 
 std::vector<std::string> find_sample_videos() {
   namespace fs = std::filesystem;
+  // Where OPENIRIS_SAMPLE_VIDEOS says; this repository's sample-videos, on the computer it was built
+  // on; or one in the folder it runs from.
   std::vector<fs::path> folders;
-  for (const char* name : {"OPENIRIS_SAMPLE_VIDEOS", "OI_SAMPLE_VIDEOS"}) {
-    if (const char* env = std::getenv(name); env && *env) folders.emplace_back(env);
-  }
-  std::error_code ec;
-  const fs::path cwd = fs::current_path(ec);
-  if (!ec) {
-    folders.push_back(cwd / "sample-videos");
-    folders.push_back(cwd.parent_path() / "OpenIris" / "sample-videos");
-    folders.push_back(cwd.parent_path().parent_path() / "OpenIris" / "sample-videos");
-  }
+  if (const char* env = std::getenv("OPENIRIS_SAMPLE_VIDEOS"); env && *env) folders.emplace_back(env);
 #if defined(OPENIRIS_SOURCE_DIR)
-  // The two repositories cloned side by side, on the computer this was built on.
-  folders.push_back(fs::path(OPENIRIS_SOURCE_DIR).parent_path() / "OpenIris" / "sample-videos");
+  folders.push_back(fs::path(OPENIRIS_SOURCE_DIR) / "sample-videos");
 #endif
-  const char* home = std::getenv("HOME");
-  if (!home) home = std::getenv("USERPROFILE");
-  if (home) folders.push_back(fs::path(home) / "OpenIris" / "sample-videos");
+  std::error_code ec;
+  if (const fs::path cwd = fs::current_path(ec); !ec) folders.push_back(cwd / "sample-videos");
   for (const auto& f : folders) {
     const fs::path left = f / "JorgeLeft.mp4";
     const fs::path right = f / "JorgeRight.mp4";

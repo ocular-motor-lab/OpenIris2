@@ -142,7 +142,7 @@ endif()
 # its last resort is the source tree's models folder, only on the computer it was built on.
 set_property(SOURCE src/app_folders.cpp APPEND PROPERTY COMPILE_DEFINITIONS
   OPENIRIS_MODELS_DIR="${PROJECT_SOURCE_DIR}/models")
-# Likewise the sample videos: in an OpenIris checkout beside the source tree, on that computer.
+# Likewise the sample videos: the source tree's sample-videos, on that computer.
 set_property(SOURCE src/video_source.cpp APPEND PROPERTY COMPILE_DEFINITIONS
   OPENIRIS_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 
