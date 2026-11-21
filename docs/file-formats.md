@@ -42,7 +42,7 @@ All binary values are little-endian (every supported platform is).
 | `record`, `outputs` | The record list (`record.outputs`) and the definition of every output recorded |
 | `pacing`, `profile` | `real_time` or `as_fast_as_possible`; the profile in use |
 | `pipeline`, `calibration`, `analysis` | The profile's steps |
-| `models` | The calibration models in effect when recording started (with `pipeline` and `calibration`, what a saved calibration holds: a recording loads as a calibration, its models as at its end, [PLUGINS-SPEC 8.7](spec/PLUGINS-SPEC.md#87-calibration-files)) |
+| `models` | The calibration models in effect when recording started, each naming its run's file (`file`); the session's `calibrations/` has a copy of each, frames and all ([PLUGINS-SPEC 8.7](spec/PLUGINS-SPEC.md#87-calibration-files)) |
 | `derived_from` | Only for a session made while a file played: what it came from |
 | `lookaheads` | Only when a step reads ahead ([PLUGINS-SPEC 23.3](spec/PLUGINS-SPEC.md#233-the-direction)): for each such step, its `outputs`, the window they were made with (`past_ms`, `lookahead_ms`), how late they were (`delay_ms`: its lookahead, plus those of the steps it reads that read ahead), and `window`: `live`, or `reprocessing` when it used the longer lookahead it declared for reprocessing (23.7, decision 3) |
 | `summary` | Written at the end: frame sets recorded, frames lost and why (`frames_lost`), samples, events, bytes, the recording queue's peak, and `video_errors` when there were any |
@@ -332,7 +332,7 @@ It's one JSON object, a key per line, the frames a row per line:
 
 | Key | |
 |---|---|
-| `format`, `version`, `kind` | `"openiris2-calibration"`, 2, `"run"` (a saved calibration: `"saved"`, below) |
+| `format`, `version` | `"openiris2-calibration"`, 3: the one kind of calibration file, a procedure's run (its models and the frames they were fitted on) |
 | `plugin`, `procedure`, `name` | `gaze.pupil`, `grid`, `Calibrate, 9 targets` |
 | `time`, `participant` | local time it was written (`2026-11-10T14:22:33`), `recording.participant` |
 | `ok`, `message` | whether it fitted, and its summary (the left-out errors, or why not) |
@@ -341,6 +341,7 @@ It's one JSON object, a key per line, the frames a row per line:
 | `targets`, `settle`, `collect` | `[[h, v], …]` in degrees (Fick angles from the point between the eyes), and the seconds per target |
 | `eye_targets` | each eye's own direction to each target, as the fit used it ([PLUGINS-SPEC 8.12](spec/PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head)): `[[left h, left v, right h, right v], …]` in degrees, in the order of `targets`, from where the eyes are (the head model's, else a typical head's: [PLUGINS-SPEC 8.14](spec/PLUGINS-SPEC.md#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft)) and the targets' distance (`calibration.display.distance`); `null` for a target no frame was collected at. A refit works them out again from its settings |
 | `placed` | placed by hand ([PLUGINS-SPEC 8.8.1](spec/PLUGINS-SPEC.md#881-the-eye-model-placed-by-hand)): what the person placed on the frame, per eye `center` ([x, y] px), `mm_per_px`, `pupil_distance_mm`, `kappa_deg` ([h, v]), and `zero` (the subject looked at zero); `null` otherwise |
+| `fixations` | on a file's fixations ([PLUGINS-SPEC 8.8.3](spec/PLUGINS-SPEC.md#883-n-targets-on-a-files-fixations)): `window` (the file's frames, first and last), `gaze_from` (`calibration`: the calibration's gaze; `pupil`: each eye's pupil through an average eye), `spread_deg`, `radius_deg` and `min_seconds` (how fixations were found and grouped), and `clusters`: each `found` (where the rough gaze was, [h, v] in degrees), `seconds` (held), and `target` (its index in `targets`, `null`: discarded). `null` otherwise |
 | `images` | the frame's images kept beside the file, when a frame placed by hand was the zero: each `file` (`<this file>_camera<N>.png`, 8-bit gray), `camera`, and `roi` ([x, y, width, height] on the sensor); `[]` otherwise |
 | `pipeline`, `calibration` | the steps in use: the pipeline (`{"frameset": [...], "eye": [...]}`) and the calibration plugins, as `pipeline.set` and `calibration.set` take them and the sidecar keeps them. Loading compares them with the steps in use |
 | `settings` | `{path: value}`: the plugin's settings (`calibration.<plugin>.*`), the display's, and the rig it used (`rig.*`: each camera's lens and place, [PLUGINS-SPEC 8.9](spec/PLUGINS-SPEC.md#89-the-camera-calibration)) |
@@ -358,11 +359,10 @@ frame), then one per field of each input: `<output>[<instance>].<path>`, the ins
 output's; arrays hold their values in use (`[…]`), and a list's items have a column per field
 (`oi/glints[0].glints[0].position.x`). `null` is a value not measured.
 
-**A saved calibration** (`calibration.save`, `<participant>_<date-time>_saved.json` unless named)
-has `format`, `version`, `kind` (`"saved"`), `time`, `participant`, `pipeline`, `calibration`,
-`models` (every model in effect: the same three keys, written by the same function, as a
-recording's sidecar), `settings` (the rig: `rig.*`), `build` and `model_files`; no frames.
-A recording's sidecar loads as one too ([PLUGINS-SPEC 8.7](spec/PLUGINS-SPEC.md#87-calibration-files)).
+A recording keeps a copy of the runs behind the models in effect when it started, and of each run
+during it, in its `calibrations/` ([PLUGINS-SPEC 8.7](spec/PLUGINS-SPEC.md#87-calibration-files)).
+There is no other kind of calibration file: what happens to models besides (loaded, reset) is in
+the events.
 
 ```python
 import json, pandas as pd

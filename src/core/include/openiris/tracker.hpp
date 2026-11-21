@@ -31,6 +31,7 @@
 #include "openiris/analysis.hpp"
 #include "openiris/calibration.hpp"
 #include "openiris/calibration_file.hpp"
+#include "openiris/fixations.hpp"
 #include "openiris/commands.hpp"
 #include "openiris/frame.hpp"
 #include "openiris/lookahead.hpp"
@@ -352,8 +353,11 @@ class Tracker {
   /// The calibration plugins in use, each with its procedures (targets included), and the models.
   [[nodiscard]] Json calibration_list() const;
   /// Starts a procedure (while tracking or recording): its targets are shown one after another,
-  /// the samples collected, and its plugin fits models at the end.
-  void start_procedure(const std::string& plugin, const std::string& procedure);
+  /// the samples collected, and its plugin fits models at the end. On a file, one with more than one
+  /// target runs on the file's fixations (PLUGINS-SPEC 8.8.3), tracking or not: `options`
+  /// {"window": [first, last]}, the file's frames to find them in (default: from the frame shown, a
+  /// minute's worth at most).
+  void start_procedure(const std::string& plugin, const std::string& procedure, const Json& options = Json::object());
   /// Stops the procedure running, without fitting.
   void stop_procedure();
   /// A procedure placed by hand (PLUGINS-SPEC 8.8.1): the frame held for it, each camera's image
@@ -361,27 +365,33 @@ class Tracker {
   /// and where to start placing.
   [[nodiscard]] Json placing() const;
   /// What the person placed on the held frame (calibration.place): its plugin fits it, and the run
-  /// ends as any procedure's. A placement that doesn't fit is refused, the frame kept.
+  /// ends as any procedure's. A placement that doesn't fit is refused, the frame kept. On a file's
+  /// fixations (PLUGINS-SPEC 8.8.3): {"targets": [[h, v] or null, …] per cluster, "version": n},
+  /// each cluster's target typed in (null: discarded); the grid's fit, as live, refused (the
+  /// fixations kept) when it doesn't fit.
   Json place(const Json& placed);
+  /// N targets on a file's fixations (PLUGINS-SPEC 8.8.3): what was found in the window, its
+  /// clusters (each with the target suggested from the grid), and the window's gaze over time.
+  /// `params` finds them again in what was collected: "window" [first, last] (file positions),
+  /// "spread" (deg: how far a fixation's frames are from its center), "radius" (deg: fixations this
+  /// close are one target).
+  Json fixations(const Json& params = Json::object());
   /// The procedure running (target, phase, progress) and the last one's result (with its file).
   [[nodiscard]] Json calibration_status() const;
   /// Calibration files (PLUGINS-SPEC 8.7): every procedure run writes one, in
   /// <recording.folder>/calibrations (and in the session folder while recording).
-  /// The calibration in effect: {"pipeline", "calibration", "models"} (every model in the store).
-  /// A recording's sidecar keeps it, and a saved calibration file holds it.
+  /// The calibration in effect: {"pipeline", "calibration", "models"} (every model in the store),
+  /// as a recording's sidecar keeps it to replay the session.
   [[nodiscard]] Json calibration_in_effect() const;
-  /// Puts a calibration's models back in effect: a calibration file's, or a recording's (its folder
-  /// or sidecar: the models in effect at its end). The log and a recording note it. Not while a
-  /// procedure runs. One made with other steps (calibration_pipeline_differences) needs `pipeline`:
+  /// Puts a calibration file's models back in effect (a run's, the only kind: PLUGINS-SPEC 8.7). The
+  /// log and a recording note it. Not while a procedure runs. One made with other steps
+  /// (calibration_pipeline_differences) needs `pipeline`:
   /// "use" sets its pipeline and calibration first (not while tracking), "keep" loads it with the
   /// steps in use.
   Json load_calibration(const std::string& file, const std::string& pipeline = "");
-  /// What loading one would do: its kind (run, saved, recording), models and steps, and how they
-  /// differ from the steps in use (none: it loads as it is).
+  /// What loading one would do: its plugin and procedure, models and steps, and how they differ from
+  /// the steps in use (none: it loads as it is).
   [[nodiscard]] Json check_calibration(const std::string& file) const;
-  /// Writes calibration_in_effect() to `file` (over a file there), or with none to
-  /// <recording.folder>/calibrations/<participant>_<date-time>_saved.json. Its path.
-  Json save_calibration(const std::string& file);
   /// Fits a file's frames again with its settings and `settings` ({path: value}) changed, and writes
   /// the result to a new file naming the first. The models in effect don't change (load it for that).
   Json refit_calibration(const std::string& file, const Json& settings);
@@ -528,6 +538,11 @@ class Tracker {
   void apply_webcam_params(const Json& p);
   [[nodiscard]] FrameSourcePtr make_source(const Json& spec) const;
   std::string create_recorder(const std::string& name);
+  /// Copies into a recording's calibrations/ the runs behind the models in effect as it starts (each
+  /// model's file, the runs those came from, and the images kept beside them): the session holds the
+  /// models it was calibrated with and the frames they were fitted on (PLUGINS-SPEC 8.7). Runs made
+  /// during it are written there as they end.
+  void keep_calibration_runs(const std::filesystem::path& session);
   void build_pipelines();
   void build_analysis();
   void build_calibrations();
@@ -556,6 +571,8 @@ class Tracker {
     CalibrationRunInfo info;
     /// Kept beside the file: a frame placed by hand that is the zero (PLUGINS-SPEC 8.8.1).
     std::shared_ptr<const std::vector<HeldImage>> images;
+    /// One target over a stretch of a file (SPEC 16.9): its first and last frames, for the result.
+    Json window;
   };
   CollectedRun take_collected_locked();
   /// Fits what was collected, keeps the models and the result, saves its file (analysis thread).
@@ -566,8 +583,29 @@ class Tracker {
   /// A procedure placed by hand (PLUGINS-SPEC 8.8.1): holds the frame shown, with its images, until
   /// calibration.place or stop.
   void hold_for_placing(const std::string& plugin, const ProcedureInfo& info);
-  /// The file ended before its last frame reached the procedure: fit what was collected.
-  void finish_teaching(std::uint64_t frame_number);
+  /// A stretch of a file run through, from first to last, as fast as possible, nothing recorded: N
+  /// targets on the subject's fixations (`fixations`, PLUGINS-SPEC 8.8.3: then the fixations found are
+  /// held, tracking or not, until the targets are typed in, calibration.place, or it's stopped), or
+  /// one target over it (SPEC 16.9: each frame the subject looking at it, then fitted).
+  void run_through(const std::string& plugin, const ProcedureInfo& info, const Json& window, bool fixations);
+  /// Finds the fixations in what was collected from `from` to `to` (file positions), with `settings`
+  /// (procedure_mutex_ held): the run's found_.
+  void find_fixations_locked(std::int64_t from, std::int64_t to, const FixationSettings& settings);
+  /// fixations(), under the procedure's lock; `again`: found again.
+  Json fixations_locked(const Json& params, bool& again);
+  /// What the person typed in for the fixations found (calibration.place {targets}): the grid's fit.
+  Json place_on_fixations(const Json& placed);
+  /// The window's frames are in and the fixations found (analysis thread): the window's run ends.
+  void fixations_found(std::uint64_t frame_number);
+  /// The gaze `plugin`'s step gives on a sample (its oi/gaze/conjugate_angles), NaN without, at the
+  /// sample's time in the file.
+  [[nodiscard]] GazePoint calibration_gaze(const SampleBlock& s, const std::string& plugin) const;
+  /// Each collected frame's rough gaze (procedure_mutex_ held): the calibration's, when it gives it on
+  /// most frames; else each eye's pupil through an average eye (PLUGINS-SPEC 8.8).
+  void rough_gaze_locked();
+  /// The file ended before its last frame reached the procedure: fit what was collected (the
+  /// reference tracker), or find the fixations in it.
+  void finish_file_run(std::uint64_t frame_number);
   /// Writes a procedure run's file (and its copy in the session folder); its path, or "" (logged).
   std::string save_calibration_run(CalibrationRunInfo info, const FitResult& result,
                                    const std::vector<TaggedSample>& samples, const std::vector<HeldImage>* images = nullptr);
@@ -668,11 +706,33 @@ class Tracker {
     bool by_hand = false;
     std::shared_ptr<const SampleBlock> held;
     std::shared_ptr<const std::vector<HeldImage>> held_images;
+    // N targets on a file's fixations (PLUGINS-SPEC 8.8.3): the file's frames first to last (with
+    // total, stride and position above), each collected one's rough gaze beside it in samples; then
+    // what was found, held until the targets are typed in. Its targets are the grid's: suggestions.
+    bool fixations = false;
+    // One target over a stretch of a file (SPEC 16.9): the same frames, each tagged with the target
+    // and kept with its images, fitted when the stretch ends.
+    bool stretch = false;
+    std::int64_t first = 0, last = 0;
+    std::vector<GazePoint> gaze;
+    std::string gaze_from;  // "calibration" (its gaze) or "pupil" (through an average eye)
+    bool found = false;
+    struct Found {
+      std::int64_t from = 0, to = 0;   // the window they were found in (file positions)
+      std::size_t begin = 0, end = 0;  // its collected frames: samples[begin, end)
+      FixationSettings settings;
+      double spread = kNaN;             // the spread used (fixation_spread())
+      std::vector<Fixation> fixations;  // their points counted from begin
+      std::vector<FixationCluster> clusters;
+      TargetMatch match;
+      int version = 0;                  // what calibration.place answers to
+    } fixes;
     std::vector<TaggedSample> samples;
     std::vector<Model> models_before;  // in effect when it started: the file records them
   };
   mutable std::mutex procedure_mutex_;
   ProcedureRun run_;
+  int fixation_finds_ = 0;  // under procedure_mutex_: each finding of fixations its own version
   Json last_result_;  // the last procedure's outcome
   std::atomic<bool> procedure_active_{false};
   // The images the running procedure's plugin reads (PLUGINS-SPEC 3.2), handed over by the live

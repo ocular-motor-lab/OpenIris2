@@ -528,7 +528,7 @@ however fast the frames are processed; tells the source (`show_target`: syntheti
 look at it, from their newest frame's time on), and emits an event per target, so a stimulus
 program can follow. Calibrated gaze goes to `oi/gaze/angles` and both eyes' outputs
 ([20](#20-gaze-each-eye-both-together-and-vergence)). The commands:
-`calibration.list/set/start/stop/status/placing/place/files/load/check/save/refit`,
+`calibration.list/set/start/stop/status/placing/place/fixations/files/load/check/refit`,
 `models.list/reset`.
 
 The calibrations: in the core `gaze.eye_model` (the 3D eye model), `gaze.pupil`, `head.reference`
@@ -544,7 +544,8 @@ A calibration is a procedure that runs now and then, not on every frame:
 
 1. **Collect.** For a period, samples are **tagged** with what is known about them: "looking at
    the target at (+10°, 0°)", "straight ahead", or, placed by hand, what was placed
-   ([8.8.1](#881-the-eye-model-placed-by-hand)). They're saved with the calibration,
+   ([8.8.1](#881-the-eye-model-placed-by-hand)); on a file whose targets aren't known, each
+   fixation's target typed in afterwards ([8.8.3](#883-n-targets-on-a-files-fixations)). They're saved with the calibration,
    recording or not, so it can be fitted again offline ([8.7](#87-calibration-files)).
 2. **Fit.** Off the live thread, **fit steps** turn tagged samples into models: a **reference**
    (zero), averaging a stretch where the truth is zero (the head at rest, the torsion reference
@@ -768,10 +769,12 @@ agree within 0.59° (robust SD), both measured in 87 % of the frames.
   keeps, for each eye, the one with the most iris seen and the eye looking nearest the camera: the
   highest share of the pattern seen times the pupil's roundness (minor over major axis), the PI's
   choice 2026-11-19 (*"should just get one"*, *"most seen and least distorted … looking as close as
-  possible to the camera"*). A saved calibration holds the pattern; refitting one from its file
-  can't (the file keeps no images). The *Demo video* profile loads one
-  (`JorgeCalibration.json`, made by the test tagged `[.demo-calibration]`), so torsion is measured
-  from the first frame.
+  possible to the camera"*). Its run's file holds the pattern, in the model; fitting it again can't
+  (the file keeps no images, 8.7). The *Demo video* profile loads one
+  (`JorgeCalibration.json`, made by the test tagged `[.demo-calibration]`): the best of frames 190 to
+  240, the steadiest look, the subject looking at the center throughout (one target over a stretch
+  of a file, [SPEC 16.9](SPEC.md#169-reprocessing-what-plays-from-the-playback-bar)), so torsion is
+  measured from the first frame.
 - **Cost:** up to 8 × 360 × 8 samples and 51 shifts a frame and view (±25° at 1°); about 0.15 ms on
   the demo videos measured with 31 (±15°): the correlation's share grows by about two thirds.
 
@@ -1044,7 +1047,9 @@ A run's result gives each eye's left-out error with the terms and λ.
 Every procedure run is kept, so a calibration can be looked at, put back, fitted again or corrected
 later, without the subject (`calibration_file.hpp`). The PI (2026-11-16): save and load a
 calibration from a file, the same thing a recording keeps, matched to the pipeline with a choice
-when it isn't.
+when it isn't. And (2026-11-21): "make sure there is only one type of calibration recording
+including models and data. Then there can be things added to the log. But not other types of
+files." So a run's file is the only kind (decision 1, below).
 
 - **Every run writes a file**, recording or not, fitted or not:
   `<data folder>/calibrations/<participant>_<date-time>_<plugin>_<procedure>.json`, with a copy in a
@@ -1053,13 +1058,18 @@ when it isn't.
   fitted with their quality, and those in effect when it started; the build and the model files'
   fingerprints; and **every collected frame** (number, time, target, views, each input's numbers,
   status and quality). The layout is in [file-formats.md](../file-formats.md#calibration-files-calibrationsjson).
-- **Saving** (`calibration.save {file}`) writes every model in effect with the steps in use and the
-  rig: what a recording's sidecar keeps (`Tracker::calibration_in_effect()`). No frames: it can't be
-  fitted again.
-- **A model knows its file** (`file`, so a recording's sidecar and events name it).
-- **Loading** (`calibration.load {file}`; *Load a calibration…* lists the newest runs) puts the
-  models back in effect, as `loaded`, from a run's file, a saved calibration, or a **recording** (its
-  models at its end), noted in the log and a recording.
+- **No other kind:** nothing saves the models in effect without their frames, and a recording
+  isn't loaded as a calibration. What happens to models besides their runs (loaded, reset, made
+  with another width) is in the events, which a recording keeps, and the log.
+- **A recording keeps the runs behind its models:** as it starts, the files of the models in effect
+  (and the runs those came from, a drift check's `from`, and the images kept beside them) are
+  copied into its `calibrations/`; each run during it is written there as it ends. Its sidecar keeps
+  the models in effect too, to replay the session (SPEC 16.2).
+- **A model knows its file** (`file`: the run it was fitted in, or the run's file it was loaded
+  from, frames and all), so a recording's sidecar and events name it.
+- **Loading** (`calibration.load {file}`; *Load a calibration…* lists the newest runs this build
+  reads) puts a run's models back in effect, as `loaded`, noted in the log and a recording; a
+  recording's runs are in its `calibrations/`.
 - **The steps must match** (the PI): each file says the steps it was made with, and
   `calibration.check {file}` says how they differ from those in use (the pipeline's two lists, the
   calibration plugin of each model). Of the pipeline's lists, only the steps that feed what the
@@ -1069,14 +1079,26 @@ when it isn't.
   changes to its steps first (not while tracking), `"keep"` keeps the steps in use (its models do
   nothing where their plugin isn't there); the app asks *Use its steps*, *Load anyway* or *Cancel*.
   A file of another format version doesn't load.
-- **A profile can name one** (`"calibration_file"`, SPEC 13.1), loaded after its steps, beside the
-  profile's file (a built-in profile: beside its source's videos). Missing, or made with other
-  steps: the profile loads, says so, and keeps its steps.
+- **A profile can name one** (`"calibration_file"`, a run's file, SPEC 13.1), loaded after its
+  steps, beside the profile's file (a built-in profile: beside its source's videos). Missing, or made
+  with other steps: the profile loads, says so, and keeps its steps.
 - **Fitting again** (`calibration.refit {file, settings}`) fits the file's frames with a new
   instance of the plugin, its settings and those given (terms, λ, invariance…), and writes a new
   file whose `from` names the first; the same settings give the same model. Load it to use it.
 - **Updating offsets:** one target on a calibration loaded from a file re-zeroes it from new frames,
   its file's `from` naming the one loaded.
+
+*Not kept:* the images a step gave on the collected frames (the frames table holds numbers): a
+torsion reference's file holds the pattern it chose, in its model, not the patterns of the frames it
+chose from, so it can't be fitted again.
+
+**Decisions**
+
+1. **One kind of calibration file, a run's: its models and the data they were fitted on** (the PI,
+   2026-11-21). The saved calibration (models alone, `calibration.save`, *Save the calibration…*)
+   and a recording loaded as a calibration went; a recording keeps the runs behind its models
+   instead. Format version 3: no `kind`; files of version 2 don't load, and the newest-files list
+   leaves them out.
 
 ### 8.8 One target, and a model from the start
 
@@ -1093,7 +1115,8 @@ target shifts it; one target and the drift check are the same thing.
   ahead (the 3D eye model: where each eye is in the image, keeping what a grid fitted; a regression:
   an offset in gaze angles, per eye); *Calibrate, N targets* (`grid`) fits it. A regression a
   reference tracker can teach adds `reference` ([OMLAB-SPEC 5.1](OMLAB-SPEC.md#51-arkit-as-the-teacher)),
-  the 3D eye model `by_hand` (8.8.1).
+  the 3D eye model `by_hand` (8.8.1). On a file, *Calibrate, N targets* runs on the subject's
+  fixations, the targets typed in (8.8.3).
 - **A procedure that needs a model in effect says so** (`needs_model`, `needs`, `ready` in
   `calibration.list`); `calibration.start` refuses it, and Calibrate greys its *Run* with the
   reason. Only the webcam network's one target has one.
@@ -1232,6 +1255,86 @@ default, or `linear`), the globe, the head and the slip. The calibration is the 
 own name and settings, and gives `oi/model/eye` (the signal's values under each eye's `signal`).
 The DPI plugin's `gaze.dpi` is the first ([DPI-SPEC 9](DPI-SPEC.md)): P4 = zero + R × (the eye's
 turn as the camera sees it) + w × P1, R from Le Grand's 6.5 mm, w from 1.
+
+#### 8.8.3 N targets on a file's fixations
+
+The PI (2026-11-19): "a second kind of manual calibration. This would use data that was recorded
+during a calibration type of paradigm but we don't have the timeline of the targets. Instead the
+calibration procedure would get all the data from that recording (max 1 min or so) then try to
+cluster it into several fixation and then give some UI to enter the position in deg of those
+fixations. Then it would fit it normally. It should allow to edit the time window and maybe discard
+clusters." For recordings and videos of a calibration paradigm whose targets the file doesn't say:
+a clinic's nine positions of gaze, a grid another program showed.
+
+**On a file, *Calibrate, N targets* runs on the subject's fixations** (decision 1), in every gaze
+calibration with a grid; live, nothing changes. (*N targets* on a file that gives its targets stays
+SPEC 16.9's draft.)
+
+1. **A stretch of the file** (`calibration.start {plugin, procedure, "window": [first, last]}`, the
+   file's frames; by default from the frame shown, a minute's worth): run through as fast as
+   possible, nothing recorded, as the reference tracker's run is (OMLAB-SPEC 5.1); a minute of the
+   file at most, and 12,000 frames (every stride-th of more). Tracking or not; refused while
+   recording. With its last frame in, the run through ends (the source stops: tracking says
+   finished; the app stops it, plays the file again paused where the stretch starts, and opens
+   Calibrate), and what was found waits for its targets, tracking or not (phase `typing`), until
+   they're typed in, the procedure is stopped, or the file closes.
+2. **The rough gaze** (decision 2): the calibration's own (`oi/gaze/conjugate_angles`, from its
+   model in effect) when it's there wherever the pupil is; else each eye's pupil through an average
+   eye (8.8: the degrees per pixel the rig's camera gives for a point 10.4 mm from the eye's
+   center), about where it was most of the stretch (its median), the eyes averaged. Rough, its zero
+   unknown: enough to find fixations and tell the targets apart. A calibration that gives no gaze
+   in degrees can't run on fixations.
+3. **Fixations** (`fixations.hpp`): from a frame, each next frame within 1° (`spread`) of the center
+   so far joins; a frame beyond it is passed over, and the gaze staying beyond for 20 ms (two frames
+   at least) ends the fixation, as do a frame without gaze and a gap of more than 0.1 s; 0.15 s at
+   least. The 1° widens to 3.5 times the gaze's noise (from the median step between frames): 0.5°
+   of noise makes it 1.75°. (A dispersion window, I-DT, broke long fixations apart at high rates:
+   its range grows with the frames.)
+4. **Clusters:** fixations whose centers are within 2° (`radius`) are on one target (the closest
+   two merged while closer, centers weighted by how long each lasted), numbered in the order first
+   looked at. One held less than 0.3 s altogether is offered discarded: a glance.
+5. **Suggestions** (decision 3): the kept clusters matched to the grid's targets (the procedure's,
+   its amplitude as set now), moved and scaled (0.5 to 2 times) together onto them, one cluster per
+   target, none further than half the closest two targets' distance; the matching that places the
+   most fixation time wins, then the closest, the scale nearest 1, the smallest shift. How far the
+   clusters spread against the targets (`scale`) says when the grid isn't what was shown.
+6. **The targets** (`calibration.place {"placed": {"targets": [[h, v] or null, …], "version": n}}`,
+   one per cluster, null: discarded): each kept cluster's fixations' frames tagged with its target,
+   and the plugin's grid fit, as live. Targets that don't fit are refused and what was found kept,
+   to correct; so is an answer to an older finding (`version`).
+
+**Through commands** (8.4): `calibration.fixations` gives what was found: the stretch (`window`;
+`collected`, what was run through; `asked`), its frames and those with gaze, `gaze_from`
+(`calibration` or `pupil`), the spread used, each cluster (where the rough gaze was, `seconds`,
+`frames`, `keep`, the `target` suggested, its fixations' times), the grid's `targets`, `scale`, and
+the gaze over time (`trace`, about 3,000 points at most, each frame's cluster with it). With
+`window` (within what was run through), `spread` or `radius`, it finds them again: a new `version`,
+the grid as it is now.
+
+**The run's file** (8.7) is a grid's (`procedure` `grid`): its frames are the kept clusters', each
+tagged with the target typed in, and `fixations` says how: the stretch, `gaze_from`, the spread,
+radius and shortest fixation, and each cluster (where it was, how long, its target's index, null when
+discarded). Fitting it again works as for any grid. The models' `by` ends with "on fixations".
+
+**Against the truth:** synthetic eyes at 250 Hz looking at a ±10° grid's targets, 0.7 s each, in
+another order, nothing calibrated (`test_playback.cpp`): found through an average eye, nine clusters
+in the order shown (scale 0.99), each suggested its right target; fitted, 0.06° per eye on left-out
+targets, as live. Noisy video (`test_fixations.cpp`: 30 frames a second, 0.5° of noise, ±20°, the
+gain 0.9 and the zero 6° off): the nine, and their targets.
+
+*Not built:* targets suggested from a file that gives them (`oi/target`); a cluster split, or two
+merged, by hand; targets typed in kept when found again; fixations found in each eye apart (an eye
+that deviates); a stretch longer than a minute; live, on the last minute's frames.
+
+**Decisions (2026-11-19)**
+
+1. ***N targets* on a file, not a procedure of its own** (the PI, asked how it shows, chose "N
+   targets, on a file" over a fourth procedure, *Calibrate from fixations*): the fit is the grid's,
+   so every gaze calibration with a grid has it, and fitting again from its file works as it is.
+2. **In the calibration's gaze, else the pupil through an average eye** (not asked): it runs on a
+   file before anything is calibrated; the 3D eye model gives no gaze until something places it.
+3. **Suggested from the grid** (not asked): what's typed in starts from the grid's targets, for the
+   person to check.
 
 ### 8.9 The camera calibration
 
@@ -1908,8 +2011,8 @@ with `model` and `reason`. Nothing is spent per frame.
    the eye model was made with it. Clear the calibration, or reset that model, to change it." (the
    other model's name when it's the one); the tracker sets the setting to the models' width
    whenever a command changes them (a fit, a calibration loaded, a recording opened or closed, a
-   profile or settings loaded). **Clear the calibration,** beside *Save the calibration…* and
-   *Load a calibration…*, is `models.reset {}`: every model in effect forgotten at once. **Loading
+   profile or settings loaded). **Clear the calibration,** beside *Load a calibration…*, is
+   `models.reset {}`: every model in effect forgotten at once. **Loading
    a calibration brings back its width,** locked; a model still in effect made with another width
    is forgotten, with an event.
 3. **Torsion has no iris radius of its own:** with the eye model its rings go to 85 % of half the
@@ -2411,7 +2514,7 @@ The PI's decisions, in order. A later row can revise an earlier one; the earlier
 Decisions taken while a section was drafted are listed in that section too, with their numbers:
 [8.5.2](#852-raw-torsion-in-the-image-torsion-in-3d-from-the-eye-model-draft),
 [8.8](#88-one-target-and-a-model-from-the-start), [8.8.1](#881-the-eye-model-placed-by-hand),
-[8.10](#810-what-a-calibration-reads), [8.11](#811-frames-and-references),
+[8.8.3](#883-n-targets-on-a-files-fixations), [8.10](#810-what-a-calibration-reads), [8.11](#811-frames-and-references),
 [8.12](#812-the-eyes-places-parallax-and-the-head), [8.13](#813-the-iriss-true-width-set-by-hand),
 [8.13.1](#8131-the-iriss-outline-from-the-eye-model-draft),
 [8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft),
@@ -2498,6 +2601,9 @@ Decisions taken while a section was drafted are listed in that section too, with
 | 2026-11-19 | **Eyelids in the realistic goggles' profile; two unused definitions and a field type go** (the PI chose which steps no profile used to keep): `eyelids.edges` joins *Realistic synthetic eyes, one camera per eye* (not *Demo video*, whose calibration file names its steps, 8.7); the slip chain stays out of the profiles; `gaze.smooth` stays, the one step that reads ahead (23.3); `oi/eyelids/profile` and `oi/iris/contour`, which no step made or read, go, and with them the `profile` field type, which nothing else used. |
 | 2026-11-19 | **A calibration file's steps: only those that feed what it read count** ([8.7](#87-calibration-files)): a step it never read from makes no difference, so *Demo video* runs `eyelids.edges` with its calibration file. |
 | 2026-11-19 | **The iris steps always give the pupil's center, the iris's; `iris_as_pupil` and the pupil size they gave go** (the PI: "it can be internal to the step and just have both outputs, don't care how it is calculated inside"): `iris.mediapipe` and `iris.sam` give `oi/pupil/center` as their own, how they work it out being theirs; the iris's diameter given as a pupil size, which nothing read, goes. |
+| 2026-11-21 | **The demo videos' torsion reference, the best of frames 190 to 240** ([8.5.1](#851-torsion-from-the-iris-pattern); the PI's choice): one target over a stretch of a file ([SPEC 16.9](SPEC.md#169-reprocessing-what-plays-from-the-playback-bar)), every frame of the steadiest look collected and the fit's rule (the most iris seen, the least distorted) choosing among them, in place of the one frame after a pause. Both eyes measured in 81 % of frames 0 to 190 (one frame: 79 %). |
+| 2026-11-21 | **One kind of calibration file, a run's: its models and the data they were fitted on** ([8.7](#87-calibration-files), decision 1; the PI: "make sure there is only one type of calibration recording including models and data. Then there can be things added to the log. But not other types of files."): saving the models in effect alone and loading a recording as a calibration went; a recording copies in the runs behind the models in effect as it starts. Format version 3, without `kind`. |
+| 2026-11-19 | **N targets on a file's fixations** ([8.8.3](#883-n-targets-on-a-files-fixations); the PI: "a second kind of manual calibration … cluster it into several fixation and then give some UI to enter the position in deg"): on a file, *Calibrate, N targets* runs a stretch of it (a minute at most), finds the subject's fixations in the calibration's gaze (else the pupil through an average eye), groups them by target, suggests each target from the grid; the person types in or corrects the targets, discards clusters, changes the stretch, and the grid's fit runs as live. Built. |
 | 2026-11-19 | **Sinks connect as steps do; the Data pipeline still draws them apart, with no lines** ([3.8](#38-consumers-recording-streams-remote-clients), draft). |
 | 2026-11-19 | **Kappa a turn fixed in the eye; Listing's law** ([8.5](#85-the-basic-sets), [8.5.1](#851-torsion-from-the-iris-pattern)): the eye turned as Listing's law says for its line of sight, then its torsion about it, kappa from the line of sight to the pupil's axis in every position; back from the pupil's axis exactly; torsion the deviation from Listing's law; gaze and torsion read from one orientation, the measured torsion in it (the PI: "Yes, start with kappa", "Listing's law"). It was an offset of the Fick angles: gaze up to 0.8° off at 30° up. Built. |
 | 2026-11-19 | **Torsion is the camera's; the calibration gives the head's** ([8.5.1](#851-torsion-from-the-iris-pattern)): the torsion step uses the eye model to undo the distortion and reads the Fick angles in the camera's frame; `gaze.eye_model` turns the eye's orientation into the head's in 3D, exactly (the PI: "for distortion purposes, not for 3d pose determination", "Yes, make it exact"). No eye-model-in-the-image step: the steps that place the eye keep their inputs (the PI: "it just trades between more steps or more inputs moving around"). Built. |

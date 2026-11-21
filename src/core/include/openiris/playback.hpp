@@ -80,12 +80,6 @@ bool parse_event_line(const std::string& line, Event& e);
 /// every model reset (`id` empty). False for another event, or one without what it needs.
 bool model_change_of(const Event& e, ModelChange& c);
 
-/// A recording's calibration (SPEC 16.2, PLUGINS-SPEC 8.7): its steps, from the sidecar, and the
-/// models in effect at its end (the sidecar's, then each change its events log), with the keys of
-/// a calibration file ("kind": "recording"). `path` is the session folder or its sidecar. Needs no
-/// video. Throws std::runtime_error with a message for people.
-nlohmann::json recording_calibration(const std::filesystem::path& path);
-
 /// True for a folder holding an OpenIris 2 session (its `<name>_samples.json`).
 [[nodiscard]] bool is_recorded_session(const std::filesystem::path& folder);
 

@@ -30,31 +30,26 @@ namespace {
 /// The demo videos' calibration, beside them: the Demo video profile loads it (profiles.cpp).
 constexpr const char* kDemoCalibration = "JorgeCalibration.json";
 
-/// Set torsion reference on the steadiest look, the head still (frame 215, in the middle of frames
-/// 190 to 240): the videos paused just before it, the procedure takes the next frame (one target on
-/// a file, SPEC 16.9). A frame with some head roll in it costs every frame after it.
-void set_steady_reference(Tracker& t) {
-  auto position = std::make_shared<std::atomic<std::int64_t>>(-1);
-  const int listener = t.on_sample([position](const SampleRef& s) { *position = s->info.source_position; });
+/// Set torsion reference on the steadiest look, the head still: frames 190 to 240, the subject
+/// looking at the center throughout (one target over a stretch of a file, SPEC 16.9), the reference
+/// the best of them (the most iris seen, the least distorted). A frame with some head roll in it
+/// costs every frame after it. Leaves tracking stopped, the file back at its start.
+Json set_steady_reference(Tracker& t) {
   auto wait = [](const std::function<bool()>& done, double seconds) {
     const auto end = std::chrono::steady_clock::now() + std::chrono::duration<double>(seconds);
     while (!done() && std::chrono::steady_clock::now() < end) std::this_thread::sleep_for(std::chrono::milliseconds(5));
     return done();
   };
-  t.commands().invoke("tracking.start");
-  t.commands().invoke("playback.pause");
-  t.commands().invoke("playback.seek", {{"position", 214}});
-  REQUIRE(wait([&] { return *position == 214; }, 30.0));
-  t.commands().invoke("calibration.start", {{"plugin", "torsion.reference"}, {"procedure", "reference"}});
-  t.commands().invoke("playback.step", {{"frames", 1}});
-  REQUIRE(wait([&] { return t.calibration_status()["active"] == false; }, 30.0));
-  INFO(t.calibration_status().dump());
-  REQUIRE(t.calibration_status()["result"]["ok"] == true);
-  t.remove_sample_listener(listener);
-  // Back to the start, playing, for the run that measures.
-  t.commands().invoke("playback.seek", {{"position", 0}});
-  t.commands().invoke("playback.play");
-  t.commands().invoke("tracking.stop");
+  t.commands().invoke("calibration.start",
+                      {{"plugin", "torsion.reference"}, {"procedure", "reference"}, {"window", Json::array({190, 240})}});
+  REQUIRE(wait([&] { return t.calibration_status()["active"] == false; }, 60.0));
+  const Json result = t.calibration_status()["result"];
+  INFO(result.dump());
+  REQUIRE(result["ok"] == true);
+  CHECK(result["window"] == Json::array({190, 240}));
+  CHECK(result["samples"] == 51);
+  t.commands().invoke("tracking.stop");  // the run through the stretch ends: the file plays again
+  return result;
 }
 
 /// The median absolute deviation, as a standard deviation.
@@ -225,16 +220,15 @@ TEST_CASE("torsion on the demo videos: their calibration, made again", "[.demo-c
   Tracker t;
   (void)t.load_profile("Demo video");  // its calibration may be missing: it's being made
   t.commands().invoke("playback.videos", {{"files", files}, {"loop", false}});
-  set_steady_reference(t);
-  t.start(Pacing::AsFastAsPossible);
-  REQUIRE(t.wait_until_finished(300.0));
-  t.stop();
+  const Json result = set_steady_reference(t);
   const auto ref = t.models().get("oi/model/torsion_reference");
   REQUIRE(ref);
   REQUIRE(ref->values["left"].contains("pattern"));
   REQUIRE(ref->values["right"].contains("pattern"));
+  // The run's file (the one kind of calibration file: its model and its frames), beside the videos.
+  const fs::path run = result["file"].get<std::string>();
+  CHECK(read_calibration_file(run)["models"].size() == 1);
   const fs::path out = fs::path(files[0]).parent_path() / kDemoCalibration;
-  const Json r = t.commands().invoke("calibration.save", {{"file", out.string()}});
-  CHECK(r["models"] == Json::array({"oi/model/torsion_reference"}));
-  WARN("the demo videos' calibration: " << r["file"].get<std::string>());
+  fs::copy_file(run, out, fs::copy_options::overwrite_existing);
+  WARN("the demo videos' calibration: " << out.string());
 }

@@ -866,9 +866,8 @@ analysis plugins and all their settings.
   by plugin ([UI-SPEC 4](UI-SPEC.md#4-setup)).
 - **User profiles** start as a copy of another profile, saved whole under a new name. Updates
   improve the built-in profiles without changing anyone's copy.
-- **A profile can load a calibration** with it (`"calibration_file"`: a calibration file, a saved
-  calibration or a recording, [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-calibration-files); built
-  2026-11-16). Otherwise loading a profile starts uncalibrated. The *Demo video* profile loads the
+- **A profile can load a calibration** with it (`"calibration_file"`: a calibration file, a run's,
+  [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-calibration-files); built 2026-11-16). Otherwise loading a profile starts uncalibrated. The *Demo video* profile loads the
   demo videos' torsion reference. Saving a profile doesn't write one: models belong to the subject.
 - A frame source can name its default profile. *Not built.*
 - Profiles are checked when they load (see [12.3](#123-rules)).
@@ -986,8 +985,9 @@ subject01_20261115-104207/
   subject01_shapes.bin      contours and outlines, when recording.shapes is on (the default)
   subject01_cam0.oivid      raw frames, one file per camera (or .mkv or .mp4, 15.4)
   subject01_cam1.oivid
-  calibrations/             every calibration procedure run during the recording: a copy of its
-                            file, with the frames it used (PLUGINS-SPEC 8.7)
+  calibrations/             the runs behind the models in effect when it started, and every
+                            procedure run during it: a copy of each run's file, with the frames
+                            its models were fitted on (PLUGINS-SPEC 8.7)
 ```
 
 Each file's layout is in [docs/file-formats.md](../file-formats.md). *Not built:* a file for each
@@ -1138,10 +1138,11 @@ computer ([16.6](#166-local-only)).
 2026-11-09: the recording may not hold the targets needed to fit again).
 
 - The models in effect when recording started, then each fit made during the session, from the
-  frame after the one it was fitted on. The sidecar keeps them as a saved calibration does
-  (`pipeline`, `calibration`, `models`), so a recording's calibration loads like a calibration
-  file, as it was at its end ([PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-calibration-files)). A recording logs each model fitted or reset as an event
-  (type `model`, the model in its data), so it knows every model it used.
+  frame after the one it was fitted on. The sidecar keeps them (`pipeline`, `calibration`,
+  `models`), and its `calibrations/` the runs they were fitted in, frames and all: any of them loads
+  as a calibration file ([PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-calibration-files)). A recording logs
+  each model fitted or reset as an event (type `model`, the model in its data), so it knows every
+  model it used.
 - **Compatibility, by output IDs** like the plugin check (PLUGINS-SPEC 5): the calibrated data
   the recording's calibration made must come from that calibration. A calibration plugin of the
   processing profile that wasn't in the recording, and makes an output that one of the recording's
@@ -1157,8 +1158,10 @@ computer ([16.6](#166-local-only)).
 - No calibration procedures while a file plays: a recorded subject can't look at targets.
   **[open]** Fitting again from a recorded procedure, where the recording holds its targets and
   timing. **Built ([16.9](#169-reprocessing-what-plays-from-the-playback-bar)):** one target
-  any time, on the next frame; the reference tracker over the whole file. **Draft:** N targets on a
-  file that gives its targets.
+  any time, on the next frame; the reference tracker over the whole file; N targets on the subject's
+  fixations in a stretch of the file, the targets typed in
+  ([PLUGINS-SPEC 8.8.3](PLUGINS-SPEC.md#883-n-targets-on-a-files-fixations)). **Draft:** N targets
+  on a file that gives its targets.
 
 **Outputs.** The new session has the columns of what the processing profile makes and records,
 nothing else. Outputs the recording had that the new stages don't make aren't copied (they're
@@ -1324,8 +1327,7 @@ from one button, there.
   - *Calibrate, N targets* runs only on a file that gives its targets (`oi/target`: OMLab Mobile's
     demos): no target is shown; it collects while the file plays, at each target the file had,
     from when it appeared plus the settle time, and fits when the targets end or it's stopped.
-    Elsewhere it's greyed: "This file has no targets: pause on a frame where the subject looks at
-    the center, and calibrate on one target."
+    Elsewhere it runs on the subject's fixations (built 2026-11-19, below).
   - A calibration taught by another tracker (`oi/gaze/reference`: ARKit's gaze in OMLab Mobile's
     recordings) runs through the whole file, as fast as possible, writing nothing
     ([OMLAB-SPEC 5.1](OMLAB-SPEC.md#51-arkit-as-the-teacher)).
@@ -1350,8 +1352,22 @@ from one button, there.
 - **One target on a file runs any time, playing or paused; no target is shown;** the next frame
   processed is the subject looking at the center (the PI). The fits take at least three frames
   against noise live: the one chosen counts three times, so the fit is that frame's; the result
-  says one frame. Procedures with more targets are refused on a file. The app never opens the
-  target window over a file, and Calibrate says so in amber.
+  says one frame. The app never opens the target window over a file, and Calibrate says so.
+- **One target over a stretch of the file** (2026-11-21): `calibration.start {plugin, procedure,
+  "window": [first, last]}` with a procedure of one target runs those frames through as fast as
+  possible (ten seconds of the file at most, 500 frames), each the subject looking at the target,
+  every one kept with the images its plugin reads; the plugin fits them as live, the result says
+  the window, and the file plays again paused where it starts. The torsion reference then takes the
+  best of them (PLUGINS-SPEC 8.5.1): the *Demo video* profile's, of frames 190 to 240, the
+  steadiest look (the PI's choice over the one frame after a pause). Without a window, the next
+  frame, as before. *Not built:* choosing the stretch in the app (its progress shows there).
+- **N targets on the subject's fixations** (2026-11-19, [PLUGINS-SPEC 8.8.3](PLUGINS-SPEC.md#883-n-targets-on-a-files-fixations)):
+  on any file, *Calibrate, N targets* runs a stretch of it (from the frame shown, a minute at most)
+  as fast as possible, finds where the subject held their gaze, and groups the fixations by target;
+  the person types in each target's angles (the grid's suggested), discards what isn't a target,
+  and the grid's fit runs. The playback bar says "Finding the subject's fixations"; then the file
+  plays again, paused where the stretch starts. Once fitted, its models hold for every frame, as
+  one target's.
 - **The calibration for the whole file** (question 1, the draft's answer): once a model is fitted on
   the file (one target, or the reference tracker, [OMLAB-SPEC 5.1](OMLAB-SPEC.md#51-arkit-as-the-teacher)),
   a recording's own models stop being replayed, at jumps and when reprocessing, until another file

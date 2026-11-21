@@ -432,12 +432,6 @@ TEST_CASE("a calibration plugin that can't use the recording's calibration doesn
   t.set_analysis(Json::array({"blinks.status"}));
   CHECK(t.plugin_problems().empty());
   t.set_analysis(Json::array({"saccades.velocity", "blinks.status"}));
-  // And procedures with targets don't run on a file (one target does: SPEC 16.9).
-  t.set_calibration(Json::array({"gaze.eye_model"}));
-  t.commands().invoke("tracking.start");
-  REQUIRE_THROWS_AS(t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "grid"}}),
-                    CommandError);
-  t.commands().invoke("tracking.stop");
   remove_folder(data);
 }
 
@@ -869,9 +863,6 @@ TEST_CASE("one target on a recording, playing or paused, held for every frame, t
   t.settings().set("calibration.gaze.eye_model.collect", 0.2);
   t.commands().invoke("playback.open", {{"path", folder}});
   t.commands().invoke("tracking.start");
-  // A grid: refused (a recorded subject can't look at targets).
-  CHECK_THROWS_AS(t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "grid"}}),
-                  CommandError);
   // One target while it plays: the next frame, no target shown.
   t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "one_point"}});
   REQUIRE(wait_for([&] { return !t.calibration_status().value("active", true); }, 10.0));
@@ -920,5 +911,123 @@ TEST_CASE("one target on a recording, playing or paused, held for every frame, t
   std::ifstream events(fs::path(out) / "again_events.tsv");
   const std::string all((std::istreambuf_iterator<char>(events)), std::istreambuf_iterator<char>());
   CHECK(all.find("model fitted") == std::string::npos);  // the recording's model, fitted later, wasn't applied
+  remove_folder(data);
+}
+
+TEST_CASE("N targets on a recording's fixations: each target typed in where the subject looked, fitted as the grid",
+          "[realtime]") {
+  // PLUGINS-SPEC 8.8.3: a recording of the subject looking at a grid's targets one after another,
+  // with nothing in it saying which or when, and no calibration in effect.
+  const fs::path data = temp_folder("pb-fixations");
+  const std::vector<Target> grid = grid_targets(3, 10.0);
+  const std::vector<std::size_t> order = {0, 1, 3, 5, 7, 2, 4, 6, 8};
+  std::string folder;
+  {
+    Tracker t;
+    t.settings().set("source.synthetic.frame_rate", 250.0);
+    t.settings().set("recording.folder", data.string());
+    const double distance = target_distance(*t.settings().snapshot());
+    t.commands().invoke("tracking.start");
+    t.source()->show_target(true, 0, 0, distance);
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    folder = t.commands().invoke("recording.start", {{"name", "grid"}}).at("folder").get<std::string>();
+    for (const std::size_t k : order) {
+      t.source()->show_target(true, grid[k].h, grid[k].v, distance);
+      std::this_thread::sleep_for(std::chrono::milliseconds(700));
+    }
+    t.commands().invoke("tracking.stop");
+  }
+  REQUIRE(read_recorded_session(folder).initial_models.empty());
+
+  Tracker t;
+  t.settings().set("recording.folder", data.string());
+  t.commands().invoke("playback.open", {{"path", folder}});
+  t.commands().invoke("tracking.start");
+  t.commands().invoke("playback.pause");
+  t.commands().invoke("playback.seek", {{"position", 0}});
+  REQUIRE(wait_for([&] {
+    auto s = t.latest_sample();
+    return s && s->info.source_position == 0;
+  }, 5.0));
+  // The grid on a file: its frames from the one shown run through, and the fixations found in them.
+  const Json started = t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "grid"}});
+  CHECK(started["fixations"] == true);
+  REQUIRE(wait_for([&] { return t.calibration_status().value("phase", "") == "typing"; }, 60.0 * time_scale()));
+  REQUIRE(t.wait_until_finished(10.0 * time_scale()));  // the window's run ends by itself
+  t.commands().invoke("tracking.stop");                  // as the app does: what was found waits
+  REQUIRE(t.calibration_status()["active"] == true);
+  const Json f = t.commands().invoke("calibration.fixations");
+  INFO(f.dump().substr(0, 2000));
+  // No model in effect: found in the pupil, through an average eye.
+  CHECK(f["gaze_from"] == "pupil");
+  CHECK(f["window"][0] == 0);
+  // Each target a cluster, in the order shown, the grid's target suggested for it.
+  Json typed = Json::array();
+  std::vector<std::size_t> found;
+  for (const auto& c : f["clusters"]) {
+    const bool take = c["keep"].get<bool>() && c["target"].is_array();
+    typed.push_back(take ? c["target"] : Json());
+    if (!take) continue;
+    for (std::size_t k = 0; k < grid.size(); ++k) {
+      if (c["target"][0] == grid[k].h && c["target"][1] == grid[k].v) found.push_back(k);
+    }
+  }
+  CHECK(found == order);
+  CHECK(f["scale"].get<double>() > 0.7);
+  CHECK(f["scale"].get<double>() < 1.4);
+  // A stale answer is refused, and nothing is lost.
+  CHECK_THROWS_AS(t.commands().invoke("calibration.place", {{"placed", {{"targets", typed}, {"version", -1}}}}), CommandError);
+  // Fitted as the grid is, tracking or not.
+  t.commands().invoke("calibration.place", {{"placed", {{"targets", typed}, {"version", f["version"]}}}});
+  const Json st = t.calibration_status();
+  INFO(st.dump());
+  CHECK(st["active"] == false);
+  REQUIRE(st["result"]["ok"] == true);
+  const auto correction = t.models().get("oi/model/gaze_correction");
+  REQUIRE(correction);
+  for (const char* eye : {"left", "right"}) {
+    INFO(eye);
+    CHECK(correction->quality["error_deg"][eye].get<double>() < 0.3);
+  }
+  const auto eye = t.models().get("oi/model/eye");
+  REQUIRE(eye);
+  CHECK(eye->by.find("on fixations") != std::string::npos);
+  // Its file: a grid's, its frames tagged by the targets typed in, and how they were found.
+  const Json file = read_json(st["result"]["file"].get<std::string>());
+  CHECK(file["procedure"] == "grid");
+  CHECK(file["targets"].size() == 9);
+  CHECK(file["fixations"]["gaze_from"] == "pupil");
+  CHECK(file["fixations"]["clusters"].size() == f["clusters"].size());
+  // Fitted again from its file, the same.
+  const Json refit = t.refit_calibration(st["result"]["file"].get<std::string>(), Json::object());
+  CHECK(refit["ok"] == true);
+  remove_folder(data);
+}
+
+TEST_CASE("one target over a stretch of a recording: every frame of it, the subject looking at the target", "[realtime]") {
+  // SPEC 16.9: calibration.start with a window runs those frames through and fits them, tracking or not.
+  const fs::path data = temp_folder("pb-stretch");
+  const std::string folder = record_session(data);
+  Tracker t;
+  t.settings().set("recording.folder", data.string());
+  t.commands().invoke("playback.open", {{"path", folder}});
+  const Json started = t.commands().invoke(
+      "calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "one_point"}, {"window", Json::array({20, 59})}});
+  CHECK(started["stretch"] == true);
+  REQUIRE(wait_for([&] { return !t.calibration_status().value("active", true); }, 30.0 * time_scale()));
+  const Json result = t.calibration_status()["result"];
+  INFO(result.dump());
+  REQUIRE(result["ok"] == true);
+  CHECK(result["window"] == Json::array({20, 59}));
+  CHECK(result["samples"] == 40);
+  REQUIRE(t.wait_until_finished(10.0 * time_scale()));  // the run through the stretch ends by itself
+  t.commands().invoke("tracking.stop");
+  const Json file = read_json(result["file"].get<std::string>());
+  CHECK(file["frames"]["rows"].size() == 40);
+  for (const auto& row : file["frames"]["rows"]) CHECK(row[2] == 0);  // each the one target
+  // Without a window, one target still takes the next frame; a window needs both ends.
+  CHECK_THROWS_AS(t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "one_point"},
+                                                           {"window", Json::array({20})}}),
+                  CommandError);
   remove_folder(data);
 }

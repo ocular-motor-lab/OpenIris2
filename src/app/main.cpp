@@ -326,36 +326,6 @@ std::string choose_path(bool folder, const std::string& current, const std::vect
 #endif
 }
 
-/// Opens the system's dialog to save a file named `name` (one of `types`, extensions without the
-/// dot) in `folder`. Waits for the person: empty when they cancel, or on a build without the dialog.
-std::string choose_save_path(const std::string& folder, const std::string& name, const std::vector<std::string>& types = {}) {
-#if defined(OPENIRIS_HAVE_FILE_DIALOG)
-  static const bool ready = NFD_Init() == NFD_OKAY;  // once, on the interface's thread
-  if (!ready) return {};
-  std::error_code ec;
-  const bool exists = !folder.empty() && fs::is_directory(folder, ec);
-  std::string spec;
-  for (const auto& t : types) spec += (spec.empty() ? "" : ",") + t;
-  const nfdu8filteritem_t filter{"Files", spec.c_str()};
-  nfdu8char_t* out = nullptr;
-  const nfdresult_t result = NFD_SaveDialogU8(&out, types.empty() ? nullptr : &filter, types.empty() ? 0 : 1,
-                                              exists ? folder.c_str() : nullptr, name.c_str());
-  std::string chosen;
-  if (result == NFD_OKAY && out != nullptr) {
-    chosen = out;
-    NFD_FreePathU8(out);
-  } else if (result == NFD_ERROR) {
-    oi::log_warning("app", std::string("the dialog to save a file failed: ") + NFD_GetError());
-  }
-  return chosen;
-#else
-  (void)folder;
-  (void)name;
-  (void)types;
-  return {};
-#endif
-}
-
 const char* eye_name(oi::Eye e) { return e == oi::Eye::Left ? "Left eye" : "Right eye"; }
 const char* eye_suffix(oi::Eye e) { return e == oi::Eye::Left ? ".left" : ".right"; }
 ImU32 eye_color(oi::Eye e) { return e == oi::Eye::Left ? col::kLeft : col::kRight; }
@@ -540,15 +510,41 @@ class App {
       const std::string folder = stats_.recording_folder;
       const bool taught = stats_.teaching;
       run("tracking.stop");
+      oi::Json cal;
       if (taught) {
-        // Calibrated on the reference tracker (OMLAB-SPEC 5.1): what it found.
-        const auto st = client_->query("calibration.status");
-        const oi::Json result = st && st->contains("result") ? (*st)["result"] : oi::Json();
+        try {
+          cal = client_->call("calibration.status");
+        } catch (const std::exception&) {
+        }
+      }
+      if (taught && cal.value("fixations", false) && cal.value("active", false)) {
+        // The fixations found in a stretch of the file (PLUGINS-SPEC 8.8.3): the file again, paused
+        // where the stretch starts, and Calibrate to type in each target.
+        const std::int64_t at = cal["window"][0].get<std::int64_t>();
+        if (run("tracking.start")) {
+          run("playback.pause");
+          run("playback.seek", {{"position", at}});
+        }
+        view_request_ = static_cast<int>(View::Calibrate);
+      } else if (taught) {
+        // Calibrated on the reference tracker (OMLAB-SPEC 5.1), or on one target over a stretch of
+        // the file (SPEC 16.9): what it found; after a stretch, the file again, paused where it starts.
+        const oi::Json result = cal.value("result", oi::Json());
         const bool ok = result.is_object() && result.value("ok", false);
-        notify(std::string(ok ? "Calibrated on the reference tracker: " : "Not calibrated: ") +
+        const bool stretch = result.is_object() && result.contains("window");
+        std::string on = "the reference tracker";
+        if (stretch) {
+          on = "frames " + std::to_string(result["window"][0].get<std::int64_t>()) + " to " +
+               std::to_string(result["window"][1].get<std::int64_t>());
+        }
+        notify(std::string(ok ? "Calibrated on " + on + ": " : "Not calibrated: ") +
                    (result.is_object() ? result.value("message", std::string()) : std::string()) +
                    (ok ? ". Reprocess to apply it to every frame." : ""),
                !ok);
+        if (stretch && run("tracking.start")) {
+          run("playback.pause");
+          run("playback.seek", {{"position", result["window"][0].get<std::int64_t>()}});
+        }
       } else {
         notify(folder.empty() ? "Finished: every frame processed." : "Reprocessed. The new session is in " + folder);
         if (resume_at_ >= 0) {
@@ -1253,21 +1249,6 @@ class App {
     return std::holds_alternative<std::string>(v) ? (fs::path(std::get<std::string>(v)) / "calibrations").string() : std::string();
   }
 
-  /// calibration.save: where the person chooses on this computer, or in the engine's calibrations
-  /// folder when it runs elsewhere.
-  void save_calibration() {
-    std::string file;
-    if (paths_here()) {
-      file = choose_save_path(calibrations_folder(), "calibration.json", {"json"});
-      if (file.empty()) return;
-    }
-    try {
-      const oi::Json r = client_->call("calibration.save", file.empty() ? oi::Json::object() : oi::Json{{"file", file}});
-      notify("Saved the calibration: " + r.value("file", ""));
-    } catch (const std::exception& e) {
-      notify(e.what(), true);
-    }
-  }
   bool can_start() { return can("tracking.start") && !busy_ && missing_steps().empty(); }
   /// Why Start is off when a step's plugin isn't here: "eye_model.manual isn't available…".
   std::string missing_steps_text() {
@@ -4874,9 +4855,9 @@ class App {
     const bool on_file = !stats_.playback.empty();
     if (on_file) {
       ImGui::PushTextWrapPos(0);
-      ImGui::TextColored(col::vec(col::kWarn), "On a video or recording, one target takes the next frame as the subject "
-                                               "looking at the center (no target is shown); procedures with more targets don't "
-                                               "run (a recorded subject can't look at them).");
+      ui::caption("On a video or recording no target is shown: one target takes the next frame as the subject looking at "
+                  "the center; procedures with more targets run on the subject's fixations, in a stretch of the file from "
+                  "the frame shown, each target's angles typed in.");
       bool taught = false;
       for (const auto& p : list["plugins"]) {
         for (const auto& proc : p["procedures"]) taught = taught || proc.contains("reference");
@@ -4911,8 +4892,14 @@ class App {
         ui::caption("%s", entry ? entry->value("name", pname).c_str() : pname.c_str());
         ImGui::PushTextWrapPos(0);
         const std::size_t n = proc["targets"].size();
-        ui::caption("%s %s", proc.value("description", "").c_str(),
-                    n > 1 ? (std::to_string(n) + " targets.").c_str() : "");
+        // On a file, targets aren't shown: more than one, the subject's fixations (PLUGINS-SPEC 8.8.3).
+        const bool on_fixations = on_file && n > 1 && !proc.value("by_hand", false) && !proc.contains("reference");
+        if (on_fixations) {
+          ui::caption("On this file: the subject's fixations in a stretch of it, grouped by target, each target's angles "
+                      "typed in (the %zu targets' suggested), then fitted as live.", n);
+        } else {
+          ui::caption("%s %s", proc.value("description", "").c_str(), n > 1 ? (std::to_string(n) + " targets.").c_str() : "");
+        }
         // What it makes, and what it needs that nothing tracks.
         std::vector<std::string> missing;
         std::string makes;
@@ -4927,11 +4914,12 @@ class App {
           }
         }
         if (!makes.empty()) ui::caption("Makes: %s.", makes.c_str());
-        // Targets the screen can't show (a laptop at 60 cm shows about ±9° vertically).
+        // Targets the screen can't show (a laptop at 60 cm shows about ±9° vertically); none is
+        // shown on a file.
         double reach_h = 0, reach_v = 0;
         const TargetScreen scr = target_screen();
         bool off_screen = false;
-        for (const auto& t : proc["targets"]) {
+        for (const auto& t : on_file ? oi::Json::array() : proc["targets"]) {
           reach_h = std::max(reach_h, std::abs(t[0].get<double>()));
           reach_v = std::max(reach_v, std::abs(t[1].get<double>()));
           if (scr.index >= 0 && !scr.shows(t[0].get<double>(), t[1].get<double>())) off_screen = true;
@@ -4979,6 +4967,17 @@ class App {
           if (by_hand) {
             std::snprintf(label, sizeof label, "Placing by hand on frame %llu",
                           static_cast<unsigned long long>(status.value("frame", std::uint64_t{0})));
+          } else if (status.contains("window")) {
+            // Through a stretch of the file: on fixations (PLUGINS-SPEC 8.8.3), or one target (SPEC 16.9).
+            const std::string phase = status.value("phase", "");
+            if (phase == "typing") {
+              std::snprintf(label, sizeof label, "%d clusters: type in their targets", status.value("targets", 0));
+            } else {
+              std::snprintf(label, sizeof label, "%s, frames %lld to %lld · %s",
+                            status.value("fixations", false) ? "Fixations" : "Looking at it",
+                            static_cast<long long>(status["window"][0].get<std::int64_t>()),
+                            static_cast<long long>(status["window"][1].get<std::int64_t>()), phase.c_str());
+            }
           } else if (taught) {
             std::snprintf(label, sizeof label, "Through the file · %s", status.value("phase", "").c_str());
           } else {
@@ -4992,15 +4991,20 @@ class App {
           if (ui::icon_button("stop", Icon::Stop, "Stop", Tone::Danger, true, 0, 82)) run("calibration.stop");
         } else {
           const bool ready = proc.value("ready", true);
-          // On a file: the reference tracker, or one target, taking the next frame (SPEC 16.9).
-          const bool one = proc["targets"].size() == 1;
-          const bool can = !active && missing.empty() && (taught || by_hand || !on_file || one) && ready;
-          if (ui::icon_button("run", Icon::Play, "Run", can ? Tone::Primary : Tone::Neutral, can, 0, 90)) {
+          // On a file every procedure runs: the reference tracker; one target, taking the next frame
+          // (SPEC 16.9); more, on the subject's fixations (PLUGINS-SPEC 8.8.3).
+          const bool can = !active && missing.empty() && ready;
+          if (ui::icon_button("run", Icon::Play, on_fixations ? "Run on fixations" : "Run", can ? Tone::Primary : Tone::Neutral,
+                              can, 0, 90)) {
             run("calibration.start", {{"plugin", pname}, {"procedure", pid}});
           }
           if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-            ui::tooltip("%s", on_file && !taught && !one ? "Not on a video or recording: a recorded subject can't look at targets."
-                              : active         ? "Another procedure is running."
+            ui::tooltip("%s", active             ? "Another procedure is running."
+                              : on_fixations && missing.empty() && ready
+                                  ? "From the frame shown, a minute of the file at most (pause where the calibration starts): "
+                                    "it runs through as fast as possible, finds where the subject held their gaze, and groups "
+                                    "those fixations by target. Then type in where each target was (the grid's are "
+                                    "suggested), discard what isn't one, and fit. Then Reprocess on the playback bar uses it."
                               : !missing.empty() ? "Something it needs isn't tracked."
                               : !ready         ? proc.value("needs", std::string("Needs another procedure first.")).c_str()
                               : by_hand        ? "Holds the frame shown and draws the eye model on each eye, to place it by "
@@ -5086,19 +5090,9 @@ class App {
       }
       ImGui::PopID();
     }
-    // Every procedure run is saved with its frames (PLUGINS-SPEC 8.7): one can be put back; and
-    // every model in effect can be saved in one file.
+    // Every procedure run is saved, its models with the frames they were fitted on (PLUGINS-SPEC
+    // 8.7), the one kind of calibration file: one can be put back.
     ImGui::Spacing();
-    if (ui::icon_button("savecal", Icon::None, "Save the calibration…", Tone::Neutral,
-                        can("calibration.save") && !list["models"].empty() && !active)) {
-      save_calibration();
-    }
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-      ui::tooltip(list["models"].empty() ? "Nothing is calibrated yet."
-                                         : "Every model in effect, in one file, with the steps in use: loading it puts "
-                                           "them all back.");
-    }
-    ImGui::SameLine();
     if (ui::icon_button("loadcal", Icon::None, "Load a calibration…", Tone::Neutral, can("calibration.load") && !active)) {
       try {
         calibration_files_ = client_->call("calibration.files", {{"limit", 12}}).value("files", oi::Json::array());
@@ -5108,9 +5102,9 @@ class App {
       ImGui::OpenPopup("##load_calibration");
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-      ui::tooltip("Puts a calibration's models back in effect: a procedure run (each is saved, with the frames it used, "
-                  "in the data folder's calibrations folder), a calibration saved, or a recording's (its folder or its "
-                  "_samples.json: the models in effect at its end). Its iris width comes back with it, locked.");
+      ui::tooltip("Puts a calibration's models back in effect: a procedure run, saved with the frames it was fitted on in "
+                  "the data folder's calibrations folder, or in a recording's (each recording keeps the runs behind its "
+                  "models). Its iris width comes back with it, locked.");
     }
     ImGui::SameLine();
     if (ui::icon_button("clearcal", Icon::None, "Clear the calibration", Tone::Neutral,
@@ -5137,8 +5131,8 @@ class App {
       ImGui::Separator();
       ImGui::SetNextItemWidth(ImGui::GetFontSize() * 28 - browse_width());
       ImGui::InputTextWithHint("##calfile",
-                               paths_here() ? "or a calibration file, or a recording's folder"
-                                            : "or a calibration file or recording on the engine's computer",
+                               paths_here() ? "or a calibration file (a recording's are in its calibrations folder)"
+                                            : "or a calibration file on the engine's computer",
                                calibration_path_, sizeof calibration_path_);
       // The dialog starts in the calibrations folder, or near the path typed.
       const std::string near = calibration_path_[0] != 0 ? std::string(calibration_path_)
@@ -5222,12 +5216,478 @@ class App {
     ImGui::BeginChild("##calright", ImVec2(std::max(100.0f, avail.x - left_w - thumbs_w - 2 * gap), 0));
     if (active && status.value("by_hand", false)) {
       draw_placing(status, frames, sample);  // placed by hand: the eyes, large, in place of the gaze
+    } else if (active && status.value("fixations", false) && status.value("phase", "") == "typing") {
+      draw_fixations(status);  // on a file's fixations: what was found, and the targets to type in
     } else {
       draw_gaze_field(list, status);
     }
     ImGui::EndChild();
     ImGui::SameLine(0, gap);
     draw_camera_thumbs(frames, sample);
+  }
+
+  // ---- N targets on a file's fixations (PLUGINS-SPEC 8.8.3, UI-SPEC 12) ----
+
+  // What was found in a stretch of the file (calibration.fixations), and what's typed in for each
+  // cluster: its target, or discarded.
+  struct FixationEdit {
+    char h[16] = "";
+    char v[16] = "";
+    bool keep = true;
+    /// The target typed in, when both numbers read.
+    [[nodiscard]] bool target(double& th, double& tv) const {
+      char* end = nullptr;
+      th = std::strtod(h, &end);
+      if (end == h) return false;
+      tv = std::strtod(v, &end);
+      return end != v && std::isfinite(th) && std::isfinite(tv);
+    }
+  };
+  struct FixationsUi {
+    int version = -1;
+    oi::Json found;                   // calibration.fixations
+    std::vector<FixationEdit> edits;  // one per cluster
+    std::int64_t from = 0, to = 0;    // the stretch being edited
+    float spread = 1.0f, radius = 2.0f;
+    std::string error;
+    int lit = -1;      // the cluster pointed at last frame: drawn lit
+    int hovered = -1;  // ... this frame, in the table, the field or the trace
+    int resuggest_at = -1;  // the frame to suggest again at (the grid's amplitude changed: once it's set)
+  };
+
+  /// A cluster's color, the golden angle from the one before; a discarded one's is faint.
+  static ImU32 cluster_color(int k, bool keep) {
+    if (!keep) return col::kTextFaint;
+    float r = 0, g = 0, b = 0;
+    ImGui::ColorConvertHSVtoRGB(std::fmod(0.13f + 0.618034f * static_cast<float>(k), 1.0f), 0.55f, 0.95f, r, g, b);
+    return ImGui::ColorConvertFloat4ToU32(ImVec4(r, g, b, 1.0f));
+  }
+
+  /// What calibration.fixations gave: the edits start from the targets suggested.
+  void take_fixations(oi::Json found) {
+    FixationsUi& fx = fixations_;
+    fx.found = std::move(found);
+    const oi::Json& f = fx.found;
+    fx.version = f.value("version", -1);
+    fx.edits.clear();
+    for (const auto& c : f.value("clusters", oi::Json::array())) {
+      FixationEdit e;
+      if (c["target"].is_array()) {
+        std::snprintf(e.h, sizeof e.h, "%g", c["target"][0].get<double>());
+        std::snprintf(e.v, sizeof e.v, "%g", c["target"][1].get<double>());
+      }
+      e.keep = c.value("keep", true);
+      fx.edits.push_back(e);
+    }
+    fx.from = f["window"][0].get<std::int64_t>();
+    fx.to = f["window"][1].get<std::int64_t>();
+    fx.spread = f["settings"].value("spread", 1.0f);
+    fx.radius = f["settings"].value("radius", 2.0f);
+    fx.hovered = fx.lit = -1;
+  }
+
+  /// Fetches what was found, once each time it's found (again).
+  void fetch_fixations(const oi::Json& status) {
+    const int version = status.value("version", -1);
+    if (version == fixations_.version) return;
+    try {
+      take_fixations(client_->call("calibration.fixations"));
+      fixations_.error.clear();
+    } catch (const std::exception& e) {
+      fixations_.found = oi::Json();
+      fixations_.version = version;  // not again every frame
+      fixations_.error = e.what();
+    }
+  }
+
+  /// Finds them again, in what was collected, with the stretch and settings edited (and the grid as
+  /// it is now, for the suggestions).
+  void find_fixations_again() {
+    FixationsUi& fx = fixations_;
+    try {
+      take_fixations(client_->call("calibration.fixations", {{"window", {fx.from, fx.to}},
+                                                              {"spread", fx.spread},
+                                                              {"radius", fx.radius}}));
+      fx.error.clear();
+    } catch (const std::exception& e) {
+      fx.error = e.what();
+    }
+  }
+
+  void draw_fixations(const oi::Json& status) {
+    fetch_fixations(status);
+    FixationsUi& fx = fixations_;
+    fx.lit = fx.hovered;
+    fx.hovered = -1;
+    if (fx.resuggest_at >= 0 && ImGui::GetFrameCount() >= fx.resuggest_at) {
+      fx.resuggest_at = -1;
+      find_fixations_again();
+    }
+    ui::begin_card("fixations", ImGui::GetContentRegionAvail().y);
+    ui::card_title((status.value("name", std::string("Calibrate")) + ", on the subject's fixations").c_str());
+    ImGui::PushTextWrapPos(0);
+    if (!fx.error.empty()) ImGui::TextColored(col::vec(col::kWarn), "%s", fx.error.c_str());
+    const oi::Json& f = fx.found;
+    if (!f.is_object()) {
+      ImGui::PopTextWrapPos();
+      if (ui::icon_button("cancel", Icon::None, "Cancel", Tone::Neutral, true, 0, 90)) run("calibration.stop");
+      ui::end_card();
+      return;
+    }
+    const oi::Json clusters = f.value("clusters", oi::Json::array());
+    const std::size_t frames = f.value("frames", std::size_t{0}), with = f.value("gaze_frames", std::size_t{0});
+    const bool from_pupil = f.value("gaze_from", "") == "pupil";
+    const double seconds = f["seconds"].is_number() ? f["seconds"].get<double>() : 0.0;
+    ui::caption("Frames %lld to %lld of the file (%.1f s): %zu fixations, in %zu clusters, one per target in the order "
+                "first looked at. Found in %s.",
+                static_cast<long long>(f["window"][0].get<std::int64_t>()), static_cast<long long>(f["window"][1].get<std::int64_t>()),
+                seconds, f.value("fixations", std::size_t{0}), clusters.size(),
+                from_pupil ? "each eye's pupil through an average eye (nothing is calibrated yet): rough degrees, their zero "
+                             "where the eyes were most of the stretch"
+                           : "the calibration's gaze");
+    if (frames > 0 && with * 2 < frames) {
+      ImGui::TextColored(col::vec(col::kWarn), "Gaze on %zu of %zu frames only: the eyes weren't found on the others.", with, frames);
+    }
+    if (clusters.empty()) {
+      ImGui::TextColored(col::vec(col::kWarn), "No fixations here: choose frames where the subject looks at the targets, or "
+                                               "let a fixation's frames stray further.");
+    }
+    ImGui::PopTextWrapPos();
+
+    // The stretch, and how fixations are found: found again in what was run through, or run again.
+    {
+      const std::int64_t lo = 0, hi = std::max<std::int64_t>(0, stats_.frame_count - 1);
+      const float w = ImGui::GetFontSize() * 4.6f;
+      const oi::Json& asked = f["asked"];
+      const oi::Json& collected = f["collected"];
+      const oi::Json& st = f["settings"];
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextUnformatted("Frames");
+      ImGui::SameLine();
+      ImGui::SetNextItemWidth(w);
+      ImGui::DragScalar("##from", ImGuiDataType_S64, &fx.from, 1.0f, &lo, &hi, "%lld", ImGuiSliderFlags_AlwaysClamp);
+      ImGui::SameLine();
+      ImGui::TextUnformatted("to");
+      ImGui::SameLine();
+      ImGui::SetNextItemWidth(w);
+      ImGui::DragScalar("##to", ImGuiDataType_S64, &fx.to, 1.0f, &fx.from, &hi, "%lld", ImGuiSliderFlags_AlwaysClamp);
+      const bool inside = fx.from >= asked[0].get<std::int64_t>() &&
+                          fx.to <= std::max(asked[1].get<std::int64_t>(), collected[1].get<std::int64_t>());
+      const bool edited = fx.from != f["window"][0].get<std::int64_t>() || fx.to != f["window"][1].get<std::int64_t>() ||
+                          std::abs(fx.spread - st.value("spread", 1.0f)) > 1e-3f || std::abs(fx.radius - st.value("radius", 2.0f)) > 1e-3f;
+      ImGui::SameLine(0, 12);
+      if (inside) {
+        if (ui::icon_button("refind", Icon::None, "Find again", edited ? Tone::Primary : Tone::Neutral, edited)) find_fixations_again();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+          ui::tooltip("In these frames, as they were run through, with the settings below: the targets typed in start "
+                      "again from the suggestions.");
+        }
+      } else {
+        if (ui::icon_button("rerun", Icon::None, "Run again on these frames", Tone::Primary, true)) {
+          const oi::Json again = {{"plugin", status.value("plugin", "")}, {"procedure", status.value("procedure", "")},
+                                  {"window", {fx.from, fx.to}}};
+          if (run("calibration.stop")) run("calibration.start", again);
+        }
+        if (ImGui::IsItemHovered()) {
+          ui::tooltip("These frames weren't run through (frames %lld to %lld were): runs them as fast as possible, a "
+                      "minute's worth at most.",
+                      static_cast<long long>(collected[0].get<std::int64_t>()), static_cast<long long>(collected[1].get<std::int64_t>()));
+        }
+      }
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextUnformatted("A fixation within");
+      ImGui::SameLine();
+      ImGui::SetNextItemWidth(w * 0.8f);
+      ImGui::DragFloat("##spread", &fx.spread, 0.02f, 0.2f, 5.0f, "%.1f°", ImGuiSliderFlags_AlwaysClamp);
+      if (ImGui::IsItemHovered()) {
+        ui::tooltip("How far a fixation's frames may be from its center: more than this, the gaze has moved on. Widened to "
+                    "the gaze's noise when it's noisier: %.1f° here.",
+                    f["spread"].is_number() ? f["spread"].get<double>() : 0.0);
+      }
+      ImGui::SameLine(0, 12);
+      ImGui::TextUnformatted("one target within");
+      ImGui::SameLine();
+      ImGui::SetNextItemWidth(w * 0.8f);
+      ImGui::DragFloat("##radius", &fx.radius, 0.05f, 0.3f, 15.0f, "%.1f°", ImGuiSliderFlags_AlwaysClamp);
+      if (ImGui::IsItemHovered()) ui::tooltip("Fixations whose centers are this close are on one target.");
+    }
+    ImGui::Spacing();
+    draw_fixation_trace(f, std::clamp(ImGui::GetContentRegionAvail().y * 0.28f, 110.0f, 190.0f));
+    ImGui::Spacing();
+
+    // The clusters where the gaze was, and the table to type each one's target in.
+    const float buttons_h = ImGui::GetFrameHeightWithSpacing() * 2.6f;
+    const ImVec2 avail = ImGui::GetContentRegionAvail();
+    const float body_h = std::max(120.0f, avail.y - buttons_h);
+    const float field_w = std::min(avail.x * 0.37f, body_h);
+    ImGui::BeginChild("##fixfield", ImVec2(field_w, body_h));
+    draw_fixation_field(f, field_w);
+    ImGui::EndChild();
+    ImGui::SameLine(0, 12);
+    ImGui::BeginChild("##fixtable", ImVec2(0, body_h));
+    draw_fixation_table(f);
+    ImGui::EndChild();
+
+    // Suggest, fit, cancel.
+    std::vector<int> untyped;
+    int kept = 0;
+    for (std::size_t k = 0; k < fx.edits.size(); ++k) {
+      double h = 0, v = 0;
+      if (!fx.edits[k].keep) continue;
+      ++kept;
+      if (!fx.edits[k].target(h, v)) untyped.push_back(static_cast<int>(k) + 1);
+    }
+    double amplitude = 0;
+    for (const auto& t : f.value("targets", oi::Json::array())) {
+      amplitude = std::max({amplitude, std::abs(t[0].get<double>()), std::abs(t[1].get<double>())});
+    }
+    ImGui::PushTextWrapPos(0);
+    const double scale = f["scale"].is_number() ? f["scale"].get<double>() : 1.0;
+    if (scale < 0.75 || scale > 1.33) {
+      ImGui::TextColored(col::vec(col::kWarn),
+                         "The fixations spread %.1f times as far as the grid's targets (±%.0f°): were the targets elsewhere? "
+                         "Type them in, or set the grid's amplitude and suggest again.%s",
+                         scale, amplitude, from_pupil ? " (An average eye's gain is rough too.)" : "");
+    }
+    if (!untyped.empty()) {
+      std::string list;
+      for (int k : untyped) list += (list.empty() ? "" : ", ") + std::to_string(k);
+      ImGui::TextColored(col::vec(col::kWarn), "Type in the target of %s %s, or discard %s.",
+                         untyped.size() == 1 ? "cluster" : "clusters", list.c_str(), untyped.size() == 1 ? "it" : "them");
+    }
+    ImGui::PopTextWrapPos();
+    const bool can_fit = kept > 0 && untyped.empty();
+    if (ui::icon_button("fit", Icon::None, "Fit", Tone::Primary, can_fit, 0, 90)) {
+      oi::Json targets = oi::Json::array();
+      for (const auto& e : fx.edits) {
+        double h = 0, v = 0;
+        targets.push_back(e.keep && e.target(h, v) ? oi::Json::array({h, v}) : oi::Json());
+      }
+      try {
+        client_->call("calibration.place", {{"placed", {{"targets", targets}, {"version", fx.version}}}});
+        fx.error.clear();
+      } catch (const std::exception& e) {
+        fx.error = e.what();  // refused: the fixations are kept, to correct
+      }
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ui::tooltip("Fits as the grid does live, each kept cluster's frames at the target typed in for it.");
+    }
+    ImGui::SameLine();
+    // The grid's amplitude, when the procedure has one (what the suggestions are).
+    std::string amplitude_path;
+    const oi::Json list = calibration_list();
+    for (const auto& p : list["plugins"]) {
+      if (p.value("name", "") != status.value("plugin", "")) continue;
+      for (const auto& proc : p["procedures"]) {
+        if (proc.value("id", "") == status.value("procedure", "")) amplitude_path = proc.value("amplitude_setting", "");
+      }
+    }
+    char suggest[64];
+    std::snprintf(suggest, sizeof suggest, amplitude_path.empty() ? "Suggest from the grid (±%.0f°)" : "Suggest from the grid", amplitude);
+    if (ui::icon_button("suggest", Icon::None, suggest, Tone::Neutral, !f.value("targets", oi::Json::array()).empty())) {
+      find_fixations_again();
+    }
+    if (ImGui::IsItemHovered()) {
+      ui::tooltip("Each cluster's target from the grid's (the procedure's targets), the clusters moved and scaled together "
+                  "onto them: undoes what's typed. Set the grid's amplitude first when the subject's targets were further "
+                  "out or nearer.");
+    }
+    if (!amplitude_path.empty()) {
+      float a = static_cast<float>(number(amplitude_path));
+      ImGui::SameLine(0, 6);
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextUnformatted("at");
+      ImGui::SameLine(0, 6);
+      ImGui::SetNextItemWidth(ImGui::GetFontSize() * 4.0f);
+      if (ImGui::DragFloat("##amplitude", &a, 0.1f, 1.0f, 45.0f, "±%.0f°", ImGuiSliderFlags_AlwaysClamp)) {
+        set_setting(amplitude_path, static_cast<double>(a));
+      }
+      if (ImGui::IsItemDeactivatedAfterEdit()) fx.resuggest_at = ImGui::GetFrameCount() + 3;
+      if (ImGui::IsItemHovered()) ui::tooltip("The grid's amplitude (its setting): the suggestions follow it.");
+    }
+    ImGui::SameLine();
+    if (ui::icon_button("cancel", Icon::None, "Cancel", Tone::Neutral, true, 0, 90)) run("calibration.stop");
+    ui::end_card();
+  }
+
+  /// The stretch's gaze over time, horizontal and vertical, each cluster's fixations shaded in its
+  /// color with its number.
+  void draw_fixation_trace(const oi::Json& f, float height) {
+    FixationsUi& fx = fixations_;
+    const oi::Json& tr = f["trace"];
+    auto column = [](const oi::Json& a) {
+      std::vector<double> out;
+      out.reserve(a.size());
+      for (const auto& x : a) out.push_back(x.is_number() ? x.get<double>() : NAN);
+      return out;
+    };
+    const std::vector<double> t = column(tr["t"]), h = column(tr["h"]), v = column(tr["v"]);
+    const int n = static_cast<int>(std::min({t.size(), h.size(), v.size()}));
+    if (!ImPlot::BeginPlot("##fixtrace", ImVec2(-1, height), ImPlotFlags_NoMenus | ImPlotFlags_NoBoxSelect)) return;
+    ImPlot::SetupAxes("seconds", "deg", ImPlotAxisFlags_AutoFit, ImPlotAxisFlags_AutoFit);
+    ImPlot::SetupLegend(ImPlotLocation_North, ImPlotLegendFlags_Horizontal | ImPlotLegendFlags_Outside);
+    const oi::Json clusters = f.value("clusters", oi::Json::array());
+    ImDrawList* dl = ImPlot::GetPlotDrawList();
+    const ImVec2 pp = ImPlot::GetPlotPos();
+    const ImVec2 ps = ImPlot::GetPlotSize();
+    const ImVec2 mouse = ImGui::GetMousePos();
+    const bool inside = ImPlot::IsPlotHovered();
+    ImPlot::PushPlotClipRect();
+    for (std::size_t k = 0; k < clusters.size(); ++k) {
+      const bool keep = k < fx.edits.size() ? fx.edits[k].keep : true;
+      const ImU32 c = cluster_color(static_cast<int>(k), keep);
+      const bool lit = fx.lit == static_cast<int>(k);
+      for (const auto& span : clusters[k]["fixations"]) {
+        if (!span[0].is_number() || !span[1].is_number()) continue;
+        const float x0 = ImPlot::PlotToPixels(span[0].get<double>(), 0).x;
+        const float x1 = std::max(x0 + 1.0f, ImPlot::PlotToPixels(span[1].get<double>(), 0).x);
+        dl->AddRectFilled(ImVec2(x0, pp.y), ImVec2(x1, pp.y + ps.y), col::alpha(c, lit ? 90 : 45));
+        const std::string label = std::to_string(k + 1);
+        dl->AddText(ImVec2(x0 + 3, pp.y + 2), c, label.c_str());
+        if (inside && mouse.x >= x0 && mouse.x <= x1) fx.hovered = static_cast<int>(k);
+      }
+    }
+    ImPlot::PopPlotClipRect();
+    ImPlot::SetNextLineStyle(col::vec(col::kBoth));
+    ImPlot::PlotLine("horizontal", t.data(), h.data(), n);
+    ImPlot::SetNextLineStyle(col::vec(col::kTextDim));
+    ImPlot::PlotLine("vertical", t.data(), v.data(), n);
+    ImPlot::EndPlot();
+  }
+
+  /// Where the gaze was: each frame faint in its cluster's color, each cluster a disk (larger, held
+  /// longer) with its number and the target typed in for it.
+  void draw_fixation_field(const oi::Json& f, float side) {
+    FixationsUi& fx = fixations_;
+    const oi::Json clusters = f.value("clusters", oi::Json::array());
+    const oi::Json& tr = f["trace"];
+    double extent = 5;
+    for (const auto& c : clusters) {
+      if (c["h"].is_number()) extent = std::max({extent, std::abs(c["h"].get<double>()), std::abs(c["v"].get<double>())});
+    }
+    extent *= 1.3;
+    const ImVec2 p0 = ImGui::GetCursorScreenPos();
+    const ImVec2 c0(p0.x + side * 0.5f, p0.y + side * 0.5f);
+    const float scale = side * 0.5f / static_cast<float>(extent);
+    auto at = [&](double h, double v) { return ImVec2(c0.x + static_cast<float>(h) * scale, c0.y - static_cast<float>(v) * scale); };
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(p0, ImVec2(p0.x + side, p0.y + side), col::kField, 6);
+    dl->PushClipRect(p0, ImVec2(p0.x + side, p0.y + side), true);
+    for (double g = -std::floor(extent / 5) * 5; g <= extent; g += 5) {
+      const ImU32 gc = g == 0 ? col::kTextFaint : col::kBorder;
+      dl->AddLine(at(g, -extent), at(g, extent), gc);
+      dl->AddLine(at(-extent, g), at(extent, g), gc);
+    }
+    const oi::Json& th = tr["h"];
+    const oi::Json& tv = tr["v"];
+    const oi::Json& tc = tr["cluster"];
+    for (std::size_t i = 0; i < th.size() && i < tv.size() && i < tc.size(); ++i) {
+      if (!th[i].is_number() || !tv[i].is_number()) continue;
+      const int k = tc[i].get<int>();
+      const bool keep = k >= 0 && static_cast<std::size_t>(k) < fx.edits.size() ? fx.edits[static_cast<std::size_t>(k)].keep : false;
+      dl->AddCircleFilled(at(th[i].get<double>(), tv[i].get<double>()), 1.5f, col::alpha(k < 0 ? col::kTextFaint : cluster_color(k, keep), 90));
+    }
+    const ImVec2 mouse = ImGui::GetMousePos();
+    const bool over = ImGui::IsWindowHovered();
+    for (std::size_t k = 0; k < clusters.size(); ++k) {
+      const auto& c = clusters[k];
+      if (!c["h"].is_number()) continue;
+      const bool keep = k < fx.edits.size() ? fx.edits[k].keep : true;
+      const ImU32 color = cluster_color(static_cast<int>(k), keep);
+      const ImVec2 q = at(c["h"].get<double>(), c["v"].get<double>());
+      const float r = 7.0f + 3.0f * static_cast<float>(std::sqrt(std::max(0.0, c.value("seconds", 0.0))));
+      if (over && std::hypot(mouse.x - q.x, mouse.y - q.y) <= r) fx.hovered = static_cast<int>(k);
+      dl->AddCircleFilled(q, r, col::alpha(color, keep ? 200 : 90));
+      if (fx.lit == static_cast<int>(k)) dl->AddCircle(q, r + 4, col::kText, 0, 1.5f);
+      const std::string num = std::to_string(k + 1);
+      const ImVec2 ts = ImGui::CalcTextSize(num.c_str());
+      dl->AddText(ImVec2(q.x - ts.x * 0.5f, q.y - ts.y * 0.5f), col::kOnAccent, num.c_str());
+      // The target typed in for it, under it.
+      char lab[48];
+      double h = 0, v = 0;
+      if (!keep) {
+        std::snprintf(lab, sizeof lab, "discarded");
+      } else if (k < fx.edits.size() && fx.edits[k].target(h, v)) {
+        std::snprintf(lab, sizeof lab, "%+g, %+g", h, v);
+      } else {
+        std::snprintf(lab, sizeof lab, "?");
+      }
+      const ImVec2 ls = ImGui::CalcTextSize(lab);
+      dl->AddText(ui::fonts().small, ui::fonts().small->FontSize * ImGui::GetIO().FontGlobalScale,
+                  ImVec2(q.x - ls.x * 0.4f, q.y + r + 2), keep ? col::kText : col::kTextFaint, lab);
+    }
+    dl->PopClipRect();
+    ImGui::Dummy(ImVec2(side, side));
+  }
+
+  /// Each cluster: kept or not, where the gaze was, how long, and the target typed in.
+  void draw_fixation_table(const oi::Json& f) {
+    FixationsUi& fx = fixations_;
+    const oi::Json clusters = f.value("clusters", oi::Json::array());
+    const ImGuiTableFlags flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit |
+                                  ImGuiTableFlags_BordersInnerH;
+    if (!ImGui::BeginTable("##fixclusters", 6, flags, ImVec2(0, 0))) return;
+    ImGui::TableSetupScrollFreeze(0, 1);
+    const float number_w = ImGui::GetFontSize() * 3.4f;
+    ImGui::TableSetupColumn("Keep");
+    ImGui::TableSetupColumn("#");
+    ImGui::TableSetupColumn("Gaze was°", ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableSetupColumn("Held");
+    ImGui::TableSetupColumn("Target h°", ImGuiTableColumnFlags_WidthFixed, number_w);
+    ImGui::TableSetupColumn("v°", ImGuiTableColumnFlags_WidthFixed, number_w);
+    ImGui::TableHeadersRow();
+    int hovered = -1;
+    for (std::size_t k = 0; k < clusters.size() && k < fx.edits.size(); ++k) {
+      const auto& c = clusters[k];
+      FixationEdit& e = fx.edits[k];
+      ImGui::PushID(static_cast<int>(k));
+      ImGui::TableNextRow();
+      if (fx.lit == static_cast<int>(k)) ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, col::alpha(col::kAccent, 40));
+      ImGui::TableNextColumn();
+      ImGui::Checkbox("##keep", &e.keep);
+      if (ImGui::IsItemHovered()) {
+        hovered = static_cast<int>(k);
+        ui::tooltip(e.keep ? "Kept: fitted at its target. Untick to discard it (not a target: a glance, a blink)."
+                           : "Discarded: not fitted.");
+      }
+      ImGui::TableNextColumn();
+      ui::dot_text(cluster_color(static_cast<int>(k), e.keep), "%zu", k + 1);
+      if (ImGui::IsItemHovered()) hovered = static_cast<int>(k);
+      ImGui::TableNextColumn();
+      if (c["h"].is_number()) {
+        // Rounded, and never "-0.0".
+        auto tenth = [](double x) { return std::round(x * 10) / 10 + 0.0; };
+        ImGui::Text("%+.1f, %+.1f", tenth(c["h"].get<double>()), tenth(c["v"].get<double>()));
+      } else {
+        ImGui::TextUnformatted("—");
+      }
+      if (ImGui::IsItemHovered()) {
+        hovered = static_cast<int>(k);
+        ui::tooltip("Where the rough gaze was (its zero isn't known): for telling the clusters apart, not the target.");
+      }
+      ImGui::TableNextColumn();
+      ImGui::Text("%.1f s", c.value("seconds", 0.0));
+      if (ImGui::IsItemHovered()) {
+        hovered = static_cast<int>(k);
+        ui::tooltip("%zu fixation%s, %zu frames; first at %.1f s.", c["fixations"].size(), c["fixations"].size() == 1 ? "" : "s",
+                    c.value("frames", std::size_t{0}), c["start"].is_number() ? c["start"].get<double>() : 0.0);
+      }
+      ImGui::BeginDisabled(!e.keep);
+      ImGui::TableNextColumn();
+      ImGui::SetNextItemWidth(-FLT_MIN);
+      ImGui::InputTextWithHint("##h", "h", e.h, sizeof e.h, ImGuiInputTextFlags_CharsScientific);
+      if (ImGui::IsItemHovered()) hovered = static_cast<int>(k);
+      ImGui::TableNextColumn();
+      ImGui::SetNextItemWidth(-FLT_MIN);
+      ImGui::InputTextWithHint("##v", "v", e.v, sizeof e.v, ImGuiInputTextFlags_CharsScientific);
+      if (ImGui::IsItemHovered()) hovered = static_cast<int>(k);
+      ImGui::EndDisabled();
+      ImGui::PopID();
+    }
+    ImGui::EndTable();
+    if (hovered >= 0) fx.hovered = hovered;
+    ui::caption("Targets in degrees from straight ahead: h right, v up (Fick angles, as gaze).");
   }
 
   // ---- Placing the eye model by hand (PLUGINS-SPEC 8.8.1, UI-SPEC 12) ----
@@ -10869,12 +11329,24 @@ class App {
       // Reprocessing runs from start to end, and a remote window doesn't control playback
       // (SPEC 16.5, 16.6): how far it is, no controls.
       char label[128];
-      std::snprintf(label, sizeof label, "%s %lld of %lld frames",
-                    stats_.teaching       ? "Calibrating on the reference tracker:"
-                    : stats_.reprocessing ? "Reprocessing:"
-                                          : "Playing on the engine's computer:",
-                    static_cast<long long>(stats_.position + 1), static_cast<long long>(last + 1));
-      const float progress = last > 0 ? static_cast<float>(stats_.position) / static_cast<float>(last) : 0.0f;
+      float progress = last > 0 ? static_cast<float>(stats_.position) / static_cast<float>(last) : 0.0f;
+      const oi::Json cal = stats_.teaching ? calibration_status() : oi::Json();
+      if (cal.contains("window")) {
+        // Through a stretch of the file, for its fixations (PLUGINS-SPEC 8.8.3) or one target
+        // (SPEC 16.9): how far through it.
+        const auto& w = cal["window"];
+        std::snprintf(label, sizeof label, "%s: frame %lld of %lld to %lld",
+                      cal.value("fixations", false) ? "Finding the subject's fixations" : "Calibrating on a stretch",
+                      static_cast<long long>(stats_.position + 1), static_cast<long long>(w[0].get<std::int64_t>() + 1),
+                      static_cast<long long>(w[1].get<std::int64_t>() + 1));
+        progress = cal.value("progress", 0.0f);
+      } else {
+        std::snprintf(label, sizeof label, "%s %lld of %lld frames",
+                      stats_.teaching       ? "Calibrating on the reference tracker:"
+                      : stats_.reprocessing ? "Reprocessing:"
+                                            : "Playing on the engine's computer:",
+                      static_cast<long long>(stats_.position + 1), static_cast<long long>(last + 1));
+      }
       ImGui::PushStyleColor(ImGuiCol_PlotHistogram, col::vec(col::kAccent));
       ImGui::ProgressBar(progress, ImVec2(-FLT_MIN, fh), label);
       ImGui::PopStyleColor();
@@ -11484,6 +11956,7 @@ class App {
   oi::Json calibration_check_;           // a file made with other steps: calibration.check's answer
   bool open_calibration_steps_ = false;  // the Other steps dialog opens next frame
   Placing placing_;  // a procedure placed by hand: the frame held, and what's placed (PLUGINS-SPEC 8.8.1)
+  FixationsUi fixations_;  // on a file's fixations: what was found, and the targets typed in (PLUGINS-SPEC 8.8.3)
   char session_[128] = {};
   char profile_name_[128] = "My profile";
   char settings_filter_[128] = {};
