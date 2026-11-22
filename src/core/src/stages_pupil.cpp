@@ -11,6 +11,7 @@
 
 #include "openiris/calibration.hpp"
 #include "openiris/eye_model.hpp"
+#include "openiris/globe.hpp"
 #include "openiris/rig.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/pupil.hpp"
@@ -1236,20 +1237,10 @@ class PupilCentroidStage : public Stage {
   }
 
  private:
-  /// The largest pupil this view can show (px): the iris's radius (iris_radius_px), worked out again
-  /// when the settings, the eye model, the cameras' model or the camera change. Unknown (no iris width
-  /// or no pixel size): as far as the eye's region reaches.
+  /// The largest pupil this view can show (px): the iris's radius (IrisRadiusOf). Unknown (no iris
+  /// width or no pixel size): as far as the eye's region reaches.
   double largest(const ViewContext& v) {
-    auto model = v.models.get(eye_model_);
-    auto rig = rig_of(v.models, cameras_);
-    if (&v.settings != settings_ || model != model_ || rig != rig_ || v.info.camera != camera_) {
-      settings_ = &v.settings;
-      model_ = std::move(model);
-      rig_ = std::move(rig);
-      camera_ = v.info.camera;
-      iris_px_ = iris_radius_px(v.sample, v.settings, v.models, model_.get(), *rig_, index(v.eye()), camera_);
-    }
-    if (iris_px_ > 0) return iris_px_;
+    if (const double r = iris_px_(v, eye_model_, cameras_); r > 0) return r;
     const Rect r = eye_region(v.image);
     return std::hypot(r.width, r.height);
   }
@@ -1263,11 +1254,7 @@ class PupilCentroidStage : public Stage {
   Out<out::PupilContour> contour_;
   ModelIn eye_model_;
   ModelIn cameras_;
-  std::shared_ptr<const Rig> rig_;
-  const SettingsSnapshot* settings_ = nullptr;
-  std::shared_ptr<const Model> model_;
-  int camera_ = -2;
-  double iris_px_ = kNaN;
+  IrisRadiusOf iris_px_;
 };
 
 }  // namespace

@@ -578,8 +578,6 @@ TEST_CASE("the gaze basis: how each sample's gaze was made, its values as the de
   CHECK(of(false, false, 40, 40, none) == kFitted);  // no range recorded: never outside
   CHECK(of(false, false, 5, 5, grid, true) == kTaught);  // fitted to another tracker's gaze
   CHECK(of(false, false, 12, 0, grid, true) == kTaughtOutside);
-  CHECK(of(false, false, 5, 5, grid, false, true) == kCorrected);  // the correction chosen after a grid
-  CHECK(of(false, false, 12, 0, grid, false, true) == kCorrectedOutside);
   // An eye's own targets are lopsided (PLUGINS-SPEC 8.12): the left eye's on a ±10° grid at 600 mm
   // go from about −7° to +13°: outside at −8.5° already, not at +13.5°.
   GazeRange left;
@@ -595,7 +593,7 @@ TEST_CASE("the gaze basis: how each sample's gaze was made, its values as the de
       if (f.id == "basis") basis = &f;
     }
     REQUIRE(basis);
-    REQUIRE(basis->values.size() == 10);
+    REQUIRE(basis->values.size() == 8);
     CHECK(basis->values[kFitted] == "fitted");
     CHECK(basis->values[kFittedOutside] == "fitted, outside");
     CHECK(basis->values[kFallback] == "fallback");
@@ -604,7 +602,5 @@ TEST_CASE("the gaze basis: how each sample's gaze was made, its values as the de
     CHECK(basis->values[kTaughtOutside] == "taught, outside");
     CHECK(basis->values[kAverage] == "average");
     CHECK(basis->values[kByHand] == "by hand");
-    CHECK(basis->values[kCorrected] == "corrected");
-    CHECK(basis->values[kCorrectedOutside] == "corrected, outside");
   }
 }

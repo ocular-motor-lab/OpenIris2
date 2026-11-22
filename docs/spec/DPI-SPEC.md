@@ -410,8 +410,8 @@ inputs always, in case our fit ends up giving them different weights, or a nonli
 - **Later, the PI's:** a calibration of the dynamics that estimates what isn't seen on a frame.
 
 **As built (2026-11-17).** The eye model's hook (`EyeModelSignal`: declare, read, fit, gaze, and
-center for `center_seen_px`), `gaze.dpi` on it, `dpi.center`, the profiles, and a setting for the
-eye model's correction (`correction`; since 2026-11-21 `none` by default, the DPI profiles' too).
+center for `center_seen_px`), `gaze.dpi` on it, `dpi.center` and the profiles (the eye model's
+correction, which the profiles chose linear, deleted 2026-11-21).
 On the rendered DPI eyes:
 - **The grid** fits P4's sphere at 6.1 mm (Le Grand's 6.5) and P1's weight at 1.07 to 1.08: the
   data does weigh P1 a little apart from P4. 0.13° from the model alone at the targets, 0.06° to

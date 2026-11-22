@@ -45,13 +45,11 @@ GazeRange GazeRange::from_json(const nlohmann::json& j) {
   return r;
 }
 
-Label gaze_basis::of(bool average, bool fallback, double h, double v, const GazeRange& range, bool taught,
-                     bool corrected) {
+Label gaze_basis::of(bool average, bool fallback, double h, double v, const GazeRange& range, bool taught) {
   if (average) return kAverage;
   const bool outside = !range.empty() && (h < range.h_min - kOutsideDeg || h > range.h_max + kOutsideDeg ||
                                           v < range.v_min - kOutsideDeg || v > range.v_max + kOutsideDeg);
   if (taught) return outside ? kTaughtOutside : kTaught;
-  if (corrected) return outside ? kCorrectedOutside : kCorrected;
   if (fallback) return outside ? kFallbackOutside : kFallback;
   return outside ? kFittedOutside : kFitted;
 }

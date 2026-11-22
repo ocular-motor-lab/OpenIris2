@@ -1,6 +1,6 @@
 // A signal the 3D eye model computes gaze from (PLUGINS-SPEC 8.8.2): a plugin adds its inputs, its
-// fit and gaze from it; the eye model does the rest with it (placing by hand, one target, the grid
-// and its correction, the globe, the head and the slip), the pupil placing the globe as always.
+// fit and gaze from it; the eye model does the rest with it (placing by hand, one target, the grid,
+// the globe, the head and the slip), the pupil placing the globe as always.
 //
 //   class DpiSignal : public EyeModelSignal { ... };              // the plugin's
 //   CalibrationRegistry::instance().add({"gaze.dpi", "...",

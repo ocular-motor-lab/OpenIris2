@@ -90,6 +90,21 @@ class GlobeOf {
   GlobeInView found_;
 };
 
+/// The iris's radius in a view's image (px, iris_radius_px) for a step: the width a calibration uses
+/// (the subject's, or the models' in effect) over the pixel size at the pupil. Worked out again only
+/// when the settings, the eye model, the cameras' model or the camera change. NaN when unknown.
+class IrisRadiusOf {
+ public:
+  double operator()(const ViewContext& v, const ModelIn& eye_model, const ModelIn& cameras);
+
+ private:
+  const SettingsSnapshot* settings_ = nullptr;
+  std::shared_ptr<const Model> model_;
+  std::shared_ptr<const Rig> rig_;
+  int camera_ = -2;
+  double px_ = kNaN;
+};
+
 /// The eye model on a view's image as its step has it this frame, for an interface's eye mark
 /// (PLUGINS-SPEC 10), from what the sample and the models already hold, nothing of it in the sample:
 /// the eye model's eye (`eye_model`'s) on the view its gaze is from, its camera moved as the head

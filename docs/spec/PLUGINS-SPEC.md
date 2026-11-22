@@ -574,7 +574,6 @@ population defaults and are replaced only when a fit estimates them.
 |---|---|---|
 | `oi/model/eye` | per eye: the eye's place in the image, its shape (the pupil's distance from the center of rotation, the cornea's center and radius), the camera seen from the eye, kappa, the iris width it was made with | `gaze.eye_model`, `gaze.dpi` |
 | `oi/model/head` | the head model: per eye its center of rotation in the rig as found, and the head those give (8.14) | `gaze.eye_model`, `gaze.dpi` |
-| `oi/model/gaze_correction` | per eye: a polynomial on what the eye model leaves, only when chosen (`correction`) | the eye model's grid |
 | `oi/model/head_reference` | a head tracker's heading and position at rest | `head.reference` |
 | `oi/model/torsion_reference` | per eye: the iris pattern at zero torsion, one frame's, read through the eye model | `torsion.reference` (8.5.1) |
 | `oi/model/gaze_pupil`, `oi/model/gaze_embedding` | a regression's maps (8.6) | `gaze.pupil`, `gaze.embedding` |
@@ -678,15 +677,12 @@ Its procedures:
   camera moved). Enough for many tasks, and the only calibration some setups can do.
 - **A grid** (`grid`, 3 × 3 by default, at least 5 targets seen): the eye's center, its size, kappa
   and, with glints, the cornea, each with its prior (8.5.3; the camera's pose stays the rig's). Its
-  error at the targets is the model's own, reported as such. **The correction, only when chosen**
-  (`correction`: `none` by default, `linear`, or `quadratic` from 9 targets, else linear and said
-  so): a polynomial on what the model leaves at the targets, in gaze angles
-  (`oi/model/gaze_correction`), added to its gaze, which then reads `corrected`; the result gives
-  the model's error and the corrected one side by side. It hides what the model doesn't include
-  there, and generalizes only as far as the targets went: on the rendered eyes (a ±10° grid,
-  2026-11-21) it took the error at the targets from 0.13° to 0.11° (linear) and 0.08°
-  (quadratic), and made it worse everywhere else, between the targets 0.21° → 0.25° and 0.31°,
-  beyond them to 20° 0.23° → 0.31° and 0.44°.
+  error at the targets is the model's own, and what the model leaves stays its error: no
+  polynomial on it (the PI, 2026-11-21: deleted; on the rendered eyes, a ±10° grid, it had taken
+  the error at the targets from 0.13° to 0.11° linear and 0.08° quadratic, and made it worse
+  everywhere else: between the targets 0.21° → 0.25° and 0.31°, beyond them to 20° 0.23° → 0.31°
+  and 0.44°). An empirical stage with a physical reason (the pupil's size, say) would be a step of
+  its own, chosen and labelled.
 - **By hand**, with no target ([8.8.1](#881-the-eye-model-placed-by-hand)).
 
 **Targets are angles,** in the head frame, from the point between the eyes; each eye's fit uses its
@@ -913,9 +909,7 @@ scaled with the distance.
   the frame, from what's already there (`EyeModelOnImage`), the eye model in effect, placed as the
   head and the slip put it when the step follows them (`follow_head`: `GlobeOf` with the head and
   the slip read by name, `head_now`, as the step's own `place_eyes`), turned as
-  `oi/gaze/eye_orientation` says (the gaze given: a grid's correction, when chosen, and the
-  measured torsion included, so where the drawn eye sits off the eye shows what the correction
-  moves), on the view its gaze is from (`eye_in_image`). It reads as the model's parts in 3D (the
+  `oi/gaze/eye_orientation` says (the gaze given, the measured torsion included), on the view its gaze is from (`eye_in_image`). It reads as the model's parts in 3D (the
   PI: *"the cornea spheres, the iris plane, and the globe sphere … not too crowded, but with some
   3D feeling"*; *"thinner lines without outlines and maybe more lines"*; *"just the part of the
   cornea that is outside of the sphere of the globe"*; *"we do need to display the iris ring, the
@@ -1231,7 +1225,6 @@ target shifts it; one target and the drift check are the same thing.
 from an average eye or beyond the fitted range; one label, not a label and a number). `basis`, a
 field of `oi/gaze/angles` and `oi/gaze/conjugate_angles` (a column next to h and v), from best to
 worst: `fitted` (a grid's model); `fitted, outside` (more than 1° beyond its targets: extrapolating);
-`corrected`, `corrected, outside` (a grid's eye model with the correction chosen on what it leaves);
 `fallback`, `fallback, outside` (the reduced model, an optional input missing); `taught`,
 `taught, outside` (fitted to another tracker's gaze, OMLAB-SPEC 5.1); `average` (an average eye
 placed by one target); `by hand` (8.8.1). Both eyes together take the worse; empty without gaze.
@@ -1351,8 +1344,7 @@ The eye model computes gaze from the pupil, or the pupil-to-glint vector. A comp
 another signal (`EyeModelSignal`, `eye_model_signal.hpp`; `make_eye_model_calibration`): its
 inputs, its fit on top of the pupil's (the globe and kappa still from the pupil), gaze from it, and
 where it puts the eye's center (`center_seen_px`). The eye model does the rest: placing by hand, one
-target, the grid (and the correction when chosen, on the signal's residuals; `correction`: `none` by
-default, `linear` or `quadratic`), the globe, the head and the slip. The calibration is the component's, with its
+target, the grid, the globe, the head and the slip. The calibration is the component's, with its
 own name and settings, and gives `oi/model/eye` (the signal's values under each eye's `signal`).
 The DPI plugin's `gaze.dpi` is the first ([DPI-SPEC 9](DPI-SPEC.md)): P4 = zero + R × (the eye's
 turn as the camera sees it) + w × P1, R from Le Grand's 6.5 mm, w from 1.
@@ -2300,8 +2292,9 @@ with `model` and `reason`. Nothing is spent per frame.
 3. **Torsion has no iris radius of its own:** its rings go to 85 % of half the model's `iris_mm`
    (since 2026-11-21 torsion needs the eye model). The iris's outline, where no step measures it on
    a frame, comes from its true width through the eye model (the PI, 2026-11-21): `iris.sam` gives
-   its ellipse only on frames it measured. *Not yet:* the eyelid step still scales by 2.4 pupil
-   radii without an iris step (its search's constants were tuned on that scale).
+   its ellipse only on frames it measured; the eyelid step scales by the same width over the pixel
+   size at the pupil (`IrisRadiusOf`, the pupil step's largest pupil too), its search's constants
+   re-expressed in true iris radii (24.3).
 4. **No iris size typed in by hand** in the Eyes tab: the pixel size at the eye comes from the rig,
    a step that finds the iris, or Calibrate by hand. What's lost: a one-target regression's average
    eye takes the rig's pixel size rather than one set per subject. The PI agreed ("ok"), unsure.
@@ -2942,6 +2935,8 @@ Decisions taken while a section was drafted are listed in that section too, with
 | 2026-11-21 | **Torsion's rings on the iris's tissue** ([8.5.1](#851-torsion-from-the-iris-pattern); the PI: the whole iris and its stretch with the pupil, "yes, you should do both"): from 15 % to 70 % of the way from the pupil's edge (`oi/pupil/ellipse`'s longest half-axis, now needed) to the iris's root, Daugman's sheet, in place of 1.25 pupil radii to 85 % of the iris's radius; the distortion terms kept and reported (`IrisPattern::distortion()`), what the eye model leaves (the left demo eye's steady once-around term, the reference frame's own pupil center). Ray-traced eyes: 0.020° against 0.029°, and 0.020 to 0.026° against 0.046° with the pupil more than 1 mm off the reference's; demo: 0.29° against 0.27°, its pupil barely changing. The demo's eye models fitted again on these rings (the PI: *"refit the model and save it with the demo images"*, 8.8.4), the iris fit's reference one frame for the whole fit (the PI: *"keep one ref frame for the entire process"*; chosen again for each globe tried, the loss jumped between frames): 0.29°, both eyes measured in 97 %; the globes known to 2 to 3 px, the reference frame's own error. |
 | 2026-11-21 | **Debug images and debug mode** ([10](#10-what-every-component-can-declare), [UI-SPEC 14](UI-SPEC.md#14-debug); the PI: *"a debug image to see the undistorted iris over time"*, *"Those images should not take any cpu and only be active in debug mode, a main system setting. And they are only available locally I think."*): a step declares debug images as data (`d.debug_image`), and in `process()` gets a buffer only while debug mode (`debug.mode`, this computer's) is on and an interface on this computer looked at that image within the last second; otherwise one atomic read. Never in the sample, a recording, a stream or the remote API. The first, `torsion.iris`'s iris now (gray, as compared) and its reference ([8.5.1](#851-torsion-from-the-iris-pattern)). |
 | 2026-11-21 | **The eye model's overlay is the model, not data** ([8.5.3](#853-the-eye-model-in-3d-through-the-cameras-lens), [10](#10-what-every-component-can-declare); the PI: *"why is the overlay data at all? the overlay should just be whatever the gaze eye model stage draws, it is never data"*, *"a special new type of overlay that is a 3D model with pose … It is important enough"*, *"then it does not need new data. We just need a new type of thing to draw"*): `oi/gaze/eye_model`, the definitions' `recorded` key, the **sphere** mark and the marks' arcs, `width` and `shadow` are gone; a new **eye** mark names the eye's orientation, the eye model and the step's `follow_head`, and the interface works out the drawing where it draws (`EyeModelOnImage`: the model and the cameras' model from `calibration.list`, which now gives the cameras' model's values and changes with the rig, and the head and slip read by name, `head_now`, placed as the step places it). It draws the gaze given (a grid's correction included), no center (*"not useful"*), clipped to the image in the eye views; Calibrate by hand draws it from `calibration.preview`'s placed eye and turn, unclipped. **The iris ring's coming and going was a bug** (the PI: *"some portions of the iris ring, appear and disappear depending on the gaze direction, it's weird. why?"*): the search for where the cornea shows a point stopped when a step went past the cap's edge, so points near the limbus looked hidden; it now runs on the whole sphere, checks the cap where it settles, and halves a step that would miss the sphere (torsion's iris grid reads through it too). What's hidden is dotted, not dropped, and the arcs seen may be two (the far side past the cornea's outline, 40° off the camera). Glints and P1 drawn violet (*"that yellow does not pop enough"*). The pupil's axis drawn from the pupil to the cornea's apex (*"the center of the pupil is always aligned with the tip of the cornea right? I wonder if it would look good to connect them"*: in 3D, on the image only when the eye faces the camera); torsion's spoke, its output's `spoke` and the **line** mark, its only use, gone (*"the red torsion line can go. The cornea and sclera already shows the torsion quite well"*). |
+| 2026-11-21 | **A grid's correction deleted** ([8.5](#85-the-basic-sets), revising the row above): the PI, after the measurement that it improved only the targets it was fitted on. No `correction` setting, no `oi/model/gaze_correction`, no `corrected` basis; a grid's error is the model's own. |
+| 2026-11-22 | **The eyelids' scale from the iris's true size, and which corners** ([24.3](#243-how-per-frame-and-view), [24.10](#2410-the-eyelids-on-the-eye-model-each-lid-on-the-globe-through-the-corners); the PI: "yes to all six as long as they don't add much code"): without an iris step the eyelid step scales by the iris's width (the subject's, or the eye model's) over the pixel size at the pupil, the pupil step's own (`IrisRadiusOf`), not 2.4 pupil radii; its sizes re-expressed in true iris radii (×0.9, the ratio they were tuned at). The corners carry `placed`, and `oi/eyelids/opening` says whether its degrees rest on typical or placed ones. The webcam's field of view left as a setting of its own: the rig's lens can't describe a webcam that scales its sensor. |
 
 ## 15. Open questions
 
@@ -4117,15 +4112,21 @@ Per view:
 
 Status: good when both lids are found, failed otherwise (the one found still given); quality, the
 lesser of the lids' agreement (the lower lid, in shadow, fails more often). It requires the pupil
-(`oi/pupil/center`, `oi/pupil/size`) and can use the iris's size (`oi/iris/ellipse`; else 2.4 pupil
-radii, as torsion, 8.5.1) and the glints (masked).
+(`oi/pupil/center`, `oi/pupil/size`) and can use the iris's outline (`oi/iris/ellipse`; else the
+iris's width, the subject's or the eye model's, over the pixel size at the pupil: `IrisRadiusOf`)
+and the glints (masked).
 
 ### 24.3 How, per frame and view
 
-Sizes in px are for an iris radius of 72 px and scale with the iris. For each lid a **band** of 16
-columns, 5 px wide, across ±0.45 iris radii around the pupil's column (the last reliable pupil's, in
-a blink), from half an iris radius on the far side of the pupil's center to 1.7 iris radii outward.
-Only rows the camera sends count.
+Sizes in px are for an iris radius of 80 px and scale with the iris. For each lid a **band** of 16
+columns, 5 px wide, across ±0.405 iris radii around the pupil's column (the last reliable pupil's,
+in a blink), from 0.45 iris radii on the far side of the pupil's center to 1.53 iris radii outward.
+Only rows the camera sends count. The sizes were tuned on the sample videos with the iris's radius
+taken as 2.4 pupil radii (72 px), 0.9 of its true radius there (80 px), and re-expressed in true
+radii when the step took the iris's true size (2026-11-22, the PI: "yes"): the sample videos'
+lids found as before (upper 100 and 98.2 %, lower 99.9 and 99.7 %); the rendered eyes' within
+their run-to-run spread (upper 97.5 to 100 %, lower 92.5 to 100 %, against 100 % and 97.5 to
+100 %). In true radii without re-expressing them, the rendered eyes' upper lid fell to 85 %.
 
 1. **Lashes out first.** Lashes run roughly up and down, the margin side to side: a closing along
    each row (a maximum, then a minimum, 9 px, wider than a lash) keeps the margin; then the band is
@@ -4137,7 +4138,7 @@ Only rows the camera sends count.
    lashes' top, 24.6). The iris's and skin's levels are running means over about a second; the
    skin's is learned only from a band that shows skin: its brightest standing out beyond the iris's
    own brightest (the 95th percentile beside the pupil) at least as far as that stands above the
-   iris, or its outer part (beyond 1.2 iris radii) darker than the iris. A band with little skin (a
+   iris, or its outer part (beyond 1.08 iris radii) darker than the iris. A band with little skin (a
    lid near the window's edge) otherwise lowered it toward the iris's texture (2026-11-21, the
    realistic profile's window: the upper lid found in 87.5 % of open eyes, 8 px off, against 100 %
    and 2.3 px). The lids must be in the picture (24.10's Open); the realistic profile's window shows
@@ -4145,7 +4146,7 @@ Only rows the camera sends count.
    reported one in 110 to 120 of 120 frames).
 3. **What most columns agree on.** Triplets of candidates across the columns (enumerated, at most
    6000, so live and reprocessed agree) each propose a parabola, kept if it's an arch no tighter
-   than a circle of 1.4 iris radii (the iris's edge is tighter). The count of columns with a
+   than a circle of 1.26 iris radii (the iris's edge is tighter). The count of columns with a
    candidate within 3 px decides, at least 6 of 16. Among the curves with 75 % of the best count,
    the **innermost** wins, since what lies outward of the margin is lid and lashes; last frame's lid
    breaks near-ties (4 px). Then least squares on the agreeing columns.
@@ -4255,7 +4256,9 @@ apart, by Nelder and Mead's simplex, one step a frame; 0.7, half-following, unti
 through a seek; a new eye model starts again.
 
 **The corners** (decisions 7 and 9): part of the eye model (`oi/model/eye`'s `lids`: each
-corner's Fick angles and the sphere's radius). Every eye has the **typical corners** until a person
+corner's Fick angles, the sphere's radius, and `placed`, whether a person put them; every fit keeps
+it with them). The degrees rest on them, so `oi/eyelids/opening` says which they are, *typical* or
+*placed* (2026-11-22, the PI: "yes"). Every eye has the **typical corners** until a person
 moves them (`typical_corners`): 55° either side of straight ahead, the inner one 2° below and the
 outer one 3° above, on the sphere through the cornea's apex; the rendered eyes' directions, which are
 typical (real eyes vary, more than the step can tell). Every fit keeps the model in effect's (their

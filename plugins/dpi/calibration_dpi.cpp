@@ -1,6 +1,6 @@
 // gaze.dpi (DPI-SPEC 9, PLUGINS-SPEC 8.8.2): gaze from P1 and P4 with the core's 3D eye model. The
-// eye model does everything it does for the pupil (placing by hand, one target, the grid and its
-// correction, the globe, the head, the slip); this adds its signal: P1 and P4, two inputs, and
+// eye model does everything it does for the pupil (placing by hand, one target, the grid, the globe,
+// the head, the slip); this adds its signal: P1 and P4, two inputs, and
 //
 //   P4 = zero + R × u(gaze) + w × P1     per eye, in the image
 //
@@ -73,7 +73,7 @@ class DpiSignal : public EyeModelSignal {
                "turn in the image per mm on the sphere (eye_project with the pupil fit's camera, kappa and pixel "
                "size). One target and by hand: the zero, R and w kept (Le Grand's 6.5 mm and 1 before a grid). A "
                "grid: zero, R and w by linear least squares, w held at 1 within ±0.02 against 0.1 px per target "
-               "(P1 and P4 moving together isn't gaze); the eye model's correction on what it leaves only when chosen. Under "
+               "(P1 and P4 moving together isn't gaze). Under "
                "the slip, the zero moves by (1 − w) times the globe's shift.");
     p1_ = d.require<out::dpi::P1>("Per eye: P1, one of the two inputs.");
     p4_ = d.require<out::dpi::P4>("Per eye: P4, the other.");

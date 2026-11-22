@@ -48,6 +48,16 @@
       "type": "number",
       "units": "deg",
       "help": "upper_deg − lower_deg: on an eye model only."
+    },
+    {
+      "id": "corners",
+      "name": "Eye corners",
+      "type": "label",
+      "help": "The eye's corners the degrees rest on (PLUGINS-SPEC 24.10): the typical ones (typical_corners) or placed by a person (Calibrate by hand). Empty without an eye model.",
+      "values": [
+        "typical",
+        "placed"
+      ]
     }
   ]
 }

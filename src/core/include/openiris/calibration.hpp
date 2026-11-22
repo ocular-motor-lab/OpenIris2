@@ -209,7 +209,7 @@ struct FitResult {
   bool ok = false;
   std::string message;  ///< "gaze error 0.4° (left), 0.5° (right)" or why it failed
   std::vector<Model> models;
-  /// Models the fit takes out of effect (a placement by hand drops a grid's correction).
+  /// Models the fit takes out of effect.
   std::vector<std::string> cleared;
 };
 
@@ -236,15 +236,12 @@ inline constexpr Label kTaught = 4;            ///< Fitted to another tracker's 
 inline constexpr Label kTaughtOutside = 5;     ///< Beyond the range that tracker's gaze covered.
 inline constexpr Label kAverage = 6;           ///< An average eye placed by one target, no grid yet.
 inline constexpr Label kByHand = 7;            ///< An eye model placed by hand (PLUGINS-SPEC 8.8.1).
-inline constexpr Label kCorrected = 8;         ///< A grid's model with the correction chosen on what it leaves.
-inline constexpr Label kCorrectedOutside = 9;
 /// Beyond the outermost targets of a grid by more than this (deg, h or v): outside.
 inline constexpr double kOutsideDeg = 1.0;
 /// The label for gaze (h, v): from an average eye, or a grid's model (its reduced one when
-/// `fallback`; `corrected`, with the correction chosen) fitted on targets over `range`, or a model
-/// `taught` by another tracker over that range; an empty range is never outside.
-[[nodiscard]] Label of(bool average, bool fallback, double h, double v, const GazeRange& range, bool taught = false,
-                       bool corrected = false);
+/// `fallback`) fitted on targets over `range`, or a model `taught` by another tracker over that
+/// range; an empty range is never outside.
+[[nodiscard]] Label of(bool average, bool fallback, double h, double v, const GazeRange& range, bool taught = false);
 }  // namespace gaze_basis
 
 /// What a calibration gives for both eyes from its per-eye gaze (PLUGINS-SPEC 20): the conjugate

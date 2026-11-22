@@ -634,9 +634,7 @@ class DpiRegression : public GazeRegression {
 TEST_CASE("dpi on rendered eyes: the eye model with P1 and P4 against the regression it replaced (DPI-SPEC 9)",
           "[rendered]") {
   // The same grid (9 targets at ±8°) for each, then where the eyes look between the targets and
-  // beyond them: each one's error against where the rendered eyes look. The eye model alone, then
-  // with the linear correction chosen on what it leaves at the targets: what the correction buys
-  // within the grid, and what it costs beyond it.
+  // beyond them: each one's error against where the rendered eyes look.
   static const bool registered = [] {
     CalibrationRegistry::instance().add(
         {"test.dpi_regression", "For tests.", [] { return std::make_unique<DpiRegression>(); }});
@@ -650,7 +648,7 @@ TEST_CASE("dpi on rendered eyes: the eye model with P1 and P4 against the regres
     std::vector<double> inside, beyond;
     std::string message;
   };
-  auto errors_of = [&](const std::string& plugin, const std::string& correction = "none") {
+  auto errors_of = [&](const std::string& plugin) {
     Errors out;
     Tracker t;
     REQUIRE(t.load_profile("Synthetic DPI rig (realistic)").empty());
@@ -662,7 +660,6 @@ TEST_CASE("dpi on rendered eyes: the eye model with P1 and P4 against the regres
     set(t, "source.rendered.frame_rate", 30.0);  // half the profile's: half the rendering, 9 frames a target
     if (plugin == "gaze.dpi") {
       set(t, "calibration.gaze.dpi.amplitude", 8.0);  // as the regression's
-      set(t, "calibration.gaze.dpi.correction", correction);
     }
     // As fast as the frames render, in their own time: the calibration's targets and the eyes count it.
     t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
@@ -695,18 +692,11 @@ TEST_CASE("dpi on rendered eyes: the eye model with P1 and P4 against the regres
     return v[v.size() / 2];
   };
   const Errors model = errors_of("gaze.dpi");
-  const Errors corrected = errors_of("gaze.dpi", "linear");
   const Errors regression = errors_of("test.dpi_regression");
-  WARN("medians between the targets: the eye model " << middle(model.inside) << "°, corrected linearly "
-                                                      << middle(corrected.inside) << "°, the regression "
+  WARN("medians between the targets: the eye model " << middle(model.inside) << "°, the regression "
                                                       << middle(regression.inside) << "°; beyond: "
-                                                      << middle(model.beyond) << "°, " << middle(corrected.beyond)
-                                                      << "° and " << middle(regression.beyond) << "°");
-  WARN("worst between the targets: the eye model " << worst(model.inside) << "°, corrected linearly "
-                                                    << worst(corrected.inside) << "°, the regression "
-                                                    << worst(regression.inside) << "°; beyond: " << worst(model.beyond)
-                                                    << "°, " << worst(corrected.beyond) << "° and "
-                                                    << worst(regression.beyond) << "°. Corrected: " << corrected.message);
+                                                      << middle(model.beyond) << "° and " << middle(regression.beyond)
+                                                      << "°");
   WARN("between the targets (within ±8°): the eye model within " << worst(model.inside) << "° on "
                                                                  << model.inside.size() << ", the regression within "
                                                                  << worst(regression.inside) << "° on "
@@ -718,8 +708,8 @@ TEST_CASE("dpi on rendered eyes: the eye model with P1 and P4 against the regres
                                                                  << regression.message);
   REQUIRE(model.inside.size() == 2 * inside.size());
   REQUIRE(regression.inside.size() == 2 * inside.size());
-  // As good within the grid (measured 2026-11-17: 0.21° and 0.21° at worst, 0.12° and 0.11° medians);
-  // beyond it, the sphere extrapolates (0.22° against 0.25°).
+  // As good within the grid (measured 2026-11-21, the model alone: 0.22° against 0.23° at worst);
+  // beyond it, the sphere extrapolates better (0.21° against 0.26°).
   CHECK(worst(model.inside) < worst(regression.inside) + 0.05);
   CHECK(worst(model.inside) < 0.3);
 }

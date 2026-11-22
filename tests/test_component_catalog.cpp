@@ -167,7 +167,6 @@ TEST_CASE("models: a step fits a model as an output and reads one as an input, n
   CHECK(fits("gaze.pupil", "oi/model/gaze_pupil"));
   CHECK_FALSE(required("gaze.pupil", "oi/model/gaze_pupil").has_value());
   CHECK(fits("gaze.eye_model", "oi/model/eye"));
-  CHECK(fits("gaze.eye_model", "oi/model/gaze_correction"));
   CHECK(fits("head.reference", "oi/model/head_reference"));
   CHECK(fits("gaze.eye_model", "oi/model/head"));
   CHECK(fits("torsion.reference", "oi/model/torsion_reference"));

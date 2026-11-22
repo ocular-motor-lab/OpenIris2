@@ -4,7 +4,7 @@
 // The pupil turns on a sphere around the eye's center of rotation; the cornea, a second sphere in
 // front of it, makes the glints (EyeShape). The camera sees the eye from a direction (azimuth,
 // elevation, and a roll of its image), close to orthographically: an eye camera is far compared with
-// how much the pupil moves in depth, and what that leaves is the polynomial correction's job. Kappa,
+// how much the pupil moves in depth, and what that leaves is the model's own error. Kappa,
 // the angle between the pupil's (optical) axis and the line of sight, is a turn fixed in the eye,
 // which turns as Listing's law says.
 //
@@ -79,6 +79,7 @@ struct EyeCorners {
   double radius_mm = 0.0;  ///< The lids' sphere: from the cornea's apex out.
   double inner_h = 0.0, inner_v = 0.0;  ///< Toward the nose.
   double outer_h = 0.0, outer_v = 0.0;
+  bool placed = false;  ///< A person put them (Calibrate by hand); false: the typical ones.
   /// On a sphere outside the cornea of `shape` (to 3 times its apex), apart, and within reach.
   [[nodiscard]] bool plausible(const EyeShape& shape) const;
 };
@@ -87,7 +88,8 @@ struct EyeCorners {
 /// rendered eyes' (rendered_eye.cpp's Lids), which are typical: real eyes vary, and the corners are
 /// moved by hand (Calibrate by hand).
 [[nodiscard]] EyeCorners typical_corners(int eye, const EyeShape& shape);
-/// The corners as the eye model holds them, in each eye's `lids`: radius_mm, inner and outer {h, v}.
+/// The corners as the eye model holds them, in each eye's `lids`: radius_mm, inner and outer {h, v},
+/// placed.
 [[nodiscard]] nlohmann::json eye_corners_json(const EyeCorners& corners);
 /// The corners from an eye's `lids`. False when they aren't all there, or aren't plausible for
 /// `shape`.

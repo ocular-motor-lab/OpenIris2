@@ -533,13 +533,11 @@ TEST_CASE("the iris's width: each model records the one it was made with, and a 
   CHECK_FALSE(model_eye(eye, read));
 }
 
-TEST_CASE("a grid fits the eye, the camera where the rig says, corrects what's left, and one target re-places it") {
+TEST_CASE("a grid fits the eye, the camera where the rig says, and one target re-places it") {
   for (const bool glints : {false, true}) {
     INFO((glints ? "pupil-to-glint vector" : "pupil"));
     Bench bench;
     bench.settings.set("calibration.gaze.eye_model.use_glints", glints);
-    // The correction chosen (none by default): gaze then reads corrected, the model's own error kept.
-    REQUIRE(bench.settings.set("calibration.gaze.eye_model.correction", std::string("quadratic")).empty());
     // Each camera below and to the side, rolled, where the rig says: the grid takes it from there
     // (PLUGINS-SPEC 8.12).
     for (const auto& [c, az, el, roll] : {std::tuple{0, 9.0, -21.0, 4.0}, std::tuple{1, -7.0, -19.0, -3.0}}) {
@@ -567,15 +565,11 @@ TEST_CASE("a grid fits the eye, the camera where the rig says, corrects what's l
     const auto r = bench.fit("grid", subject.look_at(bench, grid_targets(3, 15)));
     INFO(r.message);
     REQUIRE(r.ok);
-    const auto correction = bench.models.get("oi/model/gaze_correction");
-    REQUIRE(correction);
     const auto model = bench.models.get("oi/model/eye");
     REQUIRE(model);
     for (const char* eye : {"left", "right"}) {
       INFO(eye);
-      CHECK(model->quality["error_deg"][eye].get<double>() < 0.1);
-      CHECK(correction->quality["model_error_deg"][eye] == model->quality["error_deg"][eye]);
-      CHECK(correction->quality["error_deg"][eye].get<double>() < 0.05);
+      CHECK(model->quality["error_deg"][eye].get<double>() < 0.1);  // the model's own, at the targets
     }
     auto check = [&](const Subject& now, double within) {
       double worst = 0;
@@ -584,14 +578,14 @@ TEST_CASE("a grid fits the eye, the camera where the rig says, corrects what's l
         auto s = now.sample(bench, h, v);
         for (const auto& g : bench.gaze(*s)) {
           REQUIRE(g.good());
-          CHECK(g->basis == gaze_basis::kCorrected);
+          CHECK(g->basis == gaze_basis::kFitted);
           worst = std::max(worst, std::hypot(g->h - h, g->v - v));
         }
       }
       CHECK(worst < within);
       return worst;
     };
-    (void)check(subject, 0.1);
+    (void)check(subject, 0.15);  // the model's own: up to 0.10° on the vector (2026-11-21, no correction)
 
     // The cameras move against the head (a headset slipping), 1 mm across and 0.6 mm up, and nothing
     // measures it here.
@@ -610,7 +604,6 @@ TEST_CASE("a grid fits the eye, the camera where the rig says, corrects what's l
       // depth as the priors split them, so seen from 1° further round, a little off).
       const auto again = bench.fit("one_point", slipped.look_at(bench, {{0, 0}}));
       REQUIRE(again.ok);
-      CHECK(bench.models.get("oi/model/gaze_correction") == correction);
       (void)check(slipped, 0.3);
     }
   }
@@ -654,8 +647,7 @@ TEST_CASE("the eye model on synthetic eyes: one target, then a grid") {
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 20.0));
   INFO(t.calibration_status().dump());
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
-  // The model alone (no correction unless chosen): its own error at the targets.
-  CHECK_FALSE(t.models().get("oi/model/gaze_correction"));
+  // The model's own error at the targets.
   const auto grid = t.models().get("oi/model/eye");
   REQUIRE(grid);
   for (const char* eye : {"left", "right"}) {
@@ -1038,7 +1030,7 @@ TEST_CASE("the eye model placed by hand with the zero: the camera's direction fr
   }
 }
 
-TEST_CASE("the eye model placed by hand: what doesn't fit is refused, and a grid's correction goes") {
+TEST_CASE("the eye model placed by hand: what doesn't fit is refused") {
   HandBench bench;
   const auto eyes = typical_eyes(bench);
   auto frame = bench.sample(pupils_of(eyes, 10, 0));
@@ -1062,16 +1054,6 @@ TEST_CASE("the eye model placed by hand: what doesn't fit is refused, and a grid
     placed["left"]["shape"]["cornea_offset_mm"] = 11.0;
     placed.erase("right");
     CHECK_FALSE(bench.place(placed, frame).ok);
-  }
-  SECTION("a grid's correction goes: by hand is an alternative to the grid") {
-    Model correction;
-    correction.id = "oi/model/gaze_correction";
-    correction.values = {{"left", {{"terms", 3}}}};
-    bench.models.set(correction);
-    const auto r = bench.place(placement_of(eyes), frame);
-    REQUIRE(r.ok);
-    CHECK(r.cleared == std::vector<std::string>{"oi/model/gaze_correction"});
-    CHECK_FALSE(bench.models.get("oi/model/gaze_correction"));
   }
 }
 
@@ -1692,69 +1674,3 @@ TEST_CASE("the iris's width on rendered eyes: a grid with the true width gives t
   std::error_code ec;
   fs::remove_all(data, ec);
 }
-
-TEST_CASE("rendered eyes: the grid's correction, chosen, against the model alone, between the targets and beyond them",
-          "[rendered]") {
-  // What a correction on the model's errors at a grid's targets buys and costs: a ±10° grid on the
-  // realistic rendered eyes (the pupil seen through the cornea, which the model doesn't include),
-  // with no correction, linear and quadratic; then gaze between the targets and beyond them, to 20°.
-  register_truth_iris();
-  Tracker t;
-  REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
-  auto set = [&](const std::string& path, const Json& value) {
-    t.commands().invoke("settings.set", {{"path", path}, {"value", value}});
-  };
-  set("calibration.gaze.eye_model.settle", 0.4);
-  set("calibration.gaze.eye_model.collect", 0.3);
-  set("calibration.gaze.eye_model.amplitude", 10.0);
-  set("calibration.display.distance", 600.0);
-  set("source.rendered.frame_rate", 30.0);  // half the profile's: half the rendering, 9 frames a target
-  (void)t.add_step("test.iris_truth");
-  REQUIRE(t.plugin_problems().empty());
-  auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
-  REQUIRE(source);
-  const RenderedEyeParams p = source->params();
-  for (const Eye eye : kEyes) {
-    const RenderedEyeTruth straight = rendered_eye_truth(p, index(eye), eye, rendered_eye_looking(eye, 0, 0, 0, p));
-    g_truth_iris_px[static_cast<std::size_t>(index(eye))] = 11.7 / straight.mm_per_px;
-  }
-  t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});  // in the frames' own time
-  REQUIRE(wait_for([&] { return t.stats().live_processed > 30; }, 60.0));
-  const std::vector<Target> between{{5, 5}, {-5, 5}, {5, -5}, {-5, -5}, {0, 7}, {7, 0}, {0, -7}, {-7, 0}};
-  const std::vector<Target> beyond{{15, 0}, {-15, 0}, {20, 0}, {-20, 0}, {0, 15}, {0, -15}, {15, 12}, {-15, -12}};
-  struct Errors {
-    double targets = 0;  // at the targets, the worse eye: the model's own, or with the correction
-    double between = 0, beyond = 0;
-  };
-  auto measure = [&](const std::string& correction) {
-    t.commands().invoke("models.reset", Json::object());
-    set("calibration.gaze.eye_model.correction", correction);
-    t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "grid"}});
-    REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 120.0));
-    INFO(t.calibration_status().dump());
-    REQUIRE(t.calibration_status()["result"]["ok"] == true);
-    const auto fitted = t.models().get(correction == "none" ? "oi/model/eye" : "oi/model/gaze_correction");
-    REQUIRE(fitted);
-    Errors out;
-    for (const char* eye : {"left", "right"}) out.targets = std::max(out.targets, fitted->quality["error_deg"][eye].get<double>());
-    for (const Target& at : between) out.between = std::max(out.between, gaze_error(t, *source, at));
-    for (const Target& at : beyond) out.beyond = std::max(out.beyond, gaze_error(t, *source, at));
-    return out;
-  };
-  const Errors model = measure("none");
-  const Errors linear = measure("linear");
-  const Errors quadratic = measure("quadratic");
-  WARN("a ±10° grid on the rendered eyes, the worse eye's h or v error: at the targets (RMS) the model alone "
-       << model.targets << "°, linear " << linear.targets << "°, quadratic " << quadratic.targets
-       << "°; between them (worst) " << model.between << "°, " << linear.between << "°, " << quadratic.between
-       << "°; beyond, to 20° (worst) " << model.beyond << "°, " << linear.beyond << "°, " << quadratic.beyond << "°");
-  // Measured 2026-11-21, the worse eye: at the targets 0.134° (the model), 0.115° (linear), 0.077°
-  // (quadratic); between them 0.21°, 0.25°, 0.31°; beyond, to 20°, 0.23°, 0.31°, 0.44°. The
-  // correction looks better where it was fitted and is worse everywhere else: on these eyes the
-  // model's errors are small and the correction fits the targets' noise. On real eyes, whose errors
-  // the model may miss more, it can do better; the model's own error is always reported beside it.
-  CHECK(model.between < 0.5);
-  CHECK(model.beyond < 1.5);
-  t.commands().invoke("tracking.stop");
-}
-

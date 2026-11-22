@@ -44,10 +44,13 @@ namespace {
 
 constexpr int kColumns = 16;
 constexpr int kMaxCandidates = 6;
-constexpr double kSpan = 0.45;     // columns across ±0.45 iris radii around the pupil's column
-constexpr double kSpanModel = 0.9;  // while each lid's form is found: ±0.9 iris radii, more of each lid
-constexpr double kReach = 1.7;     // each band reaches 1.7 iris radii outward
-constexpr double kStart = 0.5;     // from half an iris radius on the far side of the pupil's center
+constexpr Label kCornersTypical = 0, kCornersPlaced = 1;  // oi/eyelids/opening's corners
+// Sizes in iris radii, tuned on the sample videos when the iris's radius was taken as 2.4 pupil
+// radii (72 px), 0.9 of its true radius there (80 px): re-expressed in true radii (2026-11-22).
+constexpr double kSpan = 0.405;    // columns across ±0.405 iris radii around the pupil's column
+constexpr double kSpanModel = 0.81;  // while each lid's form is found: ±0.81 iris radii, more of each lid
+constexpr double kReach = 1.53;    // each band reaches 1.53 iris radii outward
+constexpr double kStart = 0.45;    // from 0.45 iris radii on the far side of the pupil's center
 constexpr double kRise = 0.3;      // a rise passes the iris's level plus 0.3 of the way to the skin's
 constexpr double kMinContrast = 4.0;  // gray levels between the skin and the iris, at least
 constexpr int kMinAgree = 6;       // columns that must agree on a lid
@@ -55,8 +58,8 @@ constexpr double kKeep = 0.75;     // curves within this fraction of the best co
 constexpr int kMaxHypotheses = 6000;
 constexpr double kPastMs = 2000;   // the window of the past: the eye's corners over the last 2 s
 constexpr int kMedianSamples = 200;  // the past's medians use at most this many samples
-// Sizes tuned on the sample videos (an iris radius of about 72 px), scaled with the iris.
-constexpr double kRefIris = 72.0;
+// Sizes in pixels tuned on the sample videos (an iris radius of about 80 px), scaled with the iris.
+constexpr double kRefIris = 80.0;
 
 double median_of(std::vector<double>& v) {
   if (v.empty()) return kNaN;
@@ -266,18 +269,17 @@ class EyelidsEdgesStage : public Stage {
                "Where the upper and lower lids are, how open the eye is, and the eye's corners, on infrared eye "
                "cameras, through lashes and blinks, fast enough for every frame at 1000 Hz. The lids must be in the "
                "picture: a window cropped around the pupil leaves them out.",
-               "PLUGINS-SPEC 24. Bands of 16 columns across ±0.45 iris radii around the pupil's column; a closing "
+               "PLUGINS-SPEC 24. Bands of 16 columns across ±0.405 iris radii around the pupil's column; a closing "
                "along each row (wider than a lash) and sideways smoothing; per column the candidates (a rise to the "
                "skin, a dark valley darker than the iris); the arch most columns agree on, within a lid's curvature, "
                "the innermost of the strong ones; leaving last frame's lid needs as much support as staying. Reads "
                "2 s of the past: the last reliable pupil, the pupil's usual size, last frame's lids. The eye's corners "
                "held as the median of where the lids met over 2 s; each lid then the parabola through the corners and "
-               "its extreme. Sizes scale with the iris (oi/iris/ellipse, else "
-               "2.4 pupil radii).");
+               "its extreme. Sizes scale with the iris: its outline (oi/iris/ellipse), else its width (the subject's, "
+               "or the eye model's) over the pixel size at the pupil.");
     (void)d.require<out::Image>("The eye's image: the lids' edges.");
     pupil_ = d.require<out::PupilCenter>("Where the bands are placed: on the pupil's column.");
-    size_ = d.require<out::PupilSize>("The iris's size, 2.4 pupil radii, without an iris step; a pupil much smaller "
-                                      "than usual isn't trusted (a lid over it).");
+    size_ = d.require<out::PupilSize>("A pupil much smaller than usual isn't trusted (a lid over it).");
     glints_ = d.can_use<out::Glints>("Glints in the bands are masked.");
     iris_ = d.can_use<out::IrisEllipse>("The iris's size, when a step gives it.");
     opening_ = d.provide<out::EyelidsOpening>("The lids at the pupil's column, and the opening.");
@@ -349,7 +351,10 @@ class EyelidsEdgesStage : public Stage {
       v.write(opening_, Status::NoPupil);
       return;
     }
-    double ri = 2.4 * usual_d / 2.0;
+    // The iris's radius (px), what every size of the search scales with: the outline a step measured
+    // this frame, else the iris's width over the pixel size at the pupil (the PI, 2026-11-21: the
+    // iris's size where no step measures it, not the pupil's).
+    double ri = iris_px_(v, head_.eye_model, head_.cameras);
     if (const auto iris = v.get(iris_); iris.good() && std::isfinite(iris->ellipse.major) && iris->ellipse.major > 0) {
       ri = iris->ellipse.major / 2.0;  // full lengths (SPEC 10.4)
     }
@@ -386,8 +391,8 @@ class EyelidsEdgesStage : public Stage {
       std::vector<double>& row = scratch_;
       row.clear();
       for (int y = static_cast<int>(cy) - 3; y <= static_cast<int>(cy) + 3; ++y) {
-        for (int x = static_cast<int>(cx - 0.8 * ri); x < static_cast<int>(cx - rp - 6); ++x) row.push_back(px(x, y));
-        for (int x = static_cast<int>(cx + rp + 6); x < static_cast<int>(cx + 0.8 * ri); ++x) row.push_back(px(x, y));
+        for (int x = static_cast<int>(cx - 0.72 * ri); x < static_cast<int>(cx - rp - 6); ++x) row.push_back(px(x, y));
+        for (int x = static_cast<int>(cx + rp + 6); x < static_cast<int>(cx + 0.72 * ri); ++x) row.push_back(px(x, y));
       }
       if (!row.empty()) {
         const double m = median_of(row);
@@ -399,7 +404,7 @@ class EyelidsEdgesStage : public Stage {
       }
     }
 
-    // One band for both lids: rows from 1.7 iris radii above the pupil to 1.7 below, columns across it.
+    // One band for both lids: rows from 1.53 iris radii above the pupil to 1.53 below, columns across it.
     std::array<double, kColumns> u{};
     std::array<int, kColumns> xc{};
     for (int k = 0; k < kColumns; ++k) {
@@ -525,7 +530,7 @@ class EyelidsEdgesStage : public Stage {
       }
       // The skin's level: in infrared the lid's skin is usually brighter than the iris (high in the
       // band); where it's darker, the lid is found as a fall instead of a rise. Learned from a band
-      // that shows skin: its outer part (beyond 1.2 iris radii, lid) darker than the iris, or its
+      // that shows skin: its outer part (beyond 1.08 iris radii, lid) darker than the iris, or its
       // brightest standing out beyond the iris's own brightest (a band the window cuts inside the
       // iris shows none: its brightest is the iris's texture). None seen yet, this lid isn't looked
       // for, so a lid out of the picture isn't put on the iris or the pupil.
@@ -538,7 +543,7 @@ class EyelidsEdgesStage : public Stage {
                     sk >= iris_bright_ + std::max(kMinContrast, iris_bright_ - iris_level_);
         std::vector<double>& outer = scratch2_;
         outer.clear();
-        for (int s = std::max(s_lo, off0 + static_cast<int>(1.2 * ri)); s <= s_hi; ++s) {
+        for (int s = std::max(s_lo, off0 + static_cast<int>(1.08 * ri)); s <= s_hi; ++s) {
           for (int k = 0; k < kColumns; ++k) outer.push_back(prof_[static_cast<std::size_t>(k * len + s)]);
         }
         if (!outer.empty() && std::isfinite(iris_level_)) {
@@ -654,6 +659,7 @@ class EyelidsEdgesStage : public Stage {
       o.lower = lo.found() ? y_lower(0) : kNaN;
       o.opening = up.found() && lo.found() ? o.lower - o.upper : kNaN;
       o.upper_deg = o.lower_deg = o.opening_deg = kNaN;  // on the eye model only
+      o.corners = kNoLabel;
     }
     if (!up.found() || !lo.found()) {
       v.write(outline_, Status::Failed);
@@ -671,7 +677,7 @@ class EyelidsEdgesStage : public Stage {
         ur = std::max(r1, r2);
       }
     }
-    const bool corners_now = std::isfinite(ul) && ul < -1.0 * ri && ul > -4.0 * ri && ur > 1.0 * ri && ur < 4.0 * ri;
+    const bool corners_now = std::isfinite(ul) && ul < -0.9 * ri && ul > -3.6 * ri && ur > 0.9 * ri && ur < 3.6 * ri;
 
     // The corners, held: the median of where the lids met over the last 2 s (they're fixed on the
     // head; one frame's estimate wanders). Where they met isn't a measure, so the step keeps those
@@ -769,8 +775,8 @@ class EyelidsEdgesStage : public Stage {
                         std::array<double, kColumns>& ss, int& n_agree) {
     agree_frac = 0;
     n_agree = 0;
-    const double c_max = 0.02 / ri;                 // an arch (the outward offset largest in the middle)
-    const double c_min = -1.0 / (2 * 1.4 * ri);     // no tighter than a circle of 1.4 iris radii
+    const double c_max = 0.022 / ri;                // an arch (the outward offset largest in the middle)
+    const double c_min = -1.0 / (2 * 1.26 * ri);    // no tighter than a circle of 1.26 iris radii
     // Every triplet of candidates from three columns spread across the band, in a fixed order (so
     // live and reprocessed agree), at most kMaxHypotheses of them, evenly. Counted by columns: the
     // candidates themselves are listed only for the triplets evaluated.
@@ -918,6 +924,7 @@ class EyelidsEdgesStage : public Stage {
       sh = LidShape{k.outer_h, k.outer_v, k.inner_h, k.inner_v, k.radius_mm};
     }
     shape_ = sh;
+    corners_placed_ = k.placed;
     model_read_ = true;
   }
 
@@ -1019,6 +1026,7 @@ class EyelidsEdgesStage : public Stage {
       o.upper_deg = up ? m[0] : kNaN;
       o.lower_deg = lo ? m[1] : kNaN;
       o.opening_deg = up && lo ? m[0] - m[1] : kNaN;
+      o.corners = corners_placed_ ? kCornersPlaced : kCornersTypical;
     }
     if (!up || !lo) {
       v.write(outline_, Status::Failed);
@@ -1237,9 +1245,11 @@ class EyelidsEdgesStage : public Stage {
   // starts again.
   std::shared_ptr<const Model> model_;
   bool model_read_ = false;  // the eye model as calibrated, with its corners
+  bool corners_placed_ = false;  // and whether a person put them (else the typical ones)
   bool model_ok_ = false;    // and placed this frame (place_model)
   GlobeInputs head_;
   GlobeOf globe_;
+  IrisRadiusOf iris_px_;
   ModelView mv_;
   LidShape shape_;
   // Each lid's fullness, its peak's offset from where the eye points (deg) and how far its peak
