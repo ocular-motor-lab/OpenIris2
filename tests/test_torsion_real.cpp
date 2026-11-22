@@ -148,8 +148,12 @@ TEST_CASE("torsion on the demo videos: the two eyes agree") {
   const double far = static_cast<double>(std::count_if(diff.begin(), diff.end(), [&](double d) { return std::abs(d - median) > 2; })) /
                      static_cast<double>(diff.size());
   // Measured 2026-11-21, the iris read through the cornea of the demo's eye models, their globes
-  // fitted by the iris (tests/test_iris_fit.cpp): both measured in 95 % of the frames, 0.27 deg apart
-  // (robust SD), more than 2 deg apart in 0.06 %, about 11 of the 12 wedges counted. With the globes
+  // fitted by the iris (tests/test_iris_fit.cpp), on the iris's tissue (PLUGINS-SPEC 8.5.1): both
+  // measured in 96 % of the frames, 0.29 deg apart (robust SD), never more than 2 deg apart, about
+  // 11 of the 12 wedges counted (with the pupil's size from its area, not its ellipse's longest
+  // axis: 95 %, 0.31 deg, 0.03 %). On rings at a fixed share of the iris's radius (until the
+  // same day): 0.27 deg and 0.06 %; the demo's pupil barely changes size (0.92 to 1.06 of the
+  // reference's), so it can't show what the tissue's rings are for. With the globes
   // placed from the glints (a light assumed at the camera), 25 px off horizontally, it was 62 %;
   // read in the image (until torsion needed an eye model), 87 %, 0.59 deg and 0.19 %.
   CHECK(both > 0.9);

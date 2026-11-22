@@ -720,19 +720,36 @@ ported: the old code is AGPL, Johns Hopkins' and UC Berkeley's, and OpenIris 2's
 open ([SPEC 21](SPEC.md#21-compatibility-and-code)). On the ray-traced eyes, a median error of 0.02°
 (95 % within 0.04°) with the eyes moving ±15°; 0.05° (0.21°) up to 30° off the camera's axis; 0.07°
 (0.22°) with the lids over the iris; read through the cornea (2026-11-21), 0.05° (0.35°) with the
-lids, the goggles slipped 2 mm and rolled 2° 0.07° (0.16°), rolled 8° the camera's 0.05° (0.14°).
+lids, the goggles slipped 2 mm and rolled 2° 0.07° (0.16°), rolled 8° the camera's 0.05° (0.14°);
+on the iris's tissue (below, the same day), 0.05° (0.29°) with the lids, the rest the same.
 On the demo videos (a head roll, cameras still), through their eye models fitted by the iris
-(8.8.4), the two eyes agree within 0.27° (robust SD), both measured in 95 % of the frames (with the
-globes placed from the glints, a light assumed at the camera, 62 %; read in the image, until
-2026-11-21, 0.59° and 87 %).
+(8.8.4), the two eyes agree within 0.29° (robust SD), both measured in 96 % of the frames (on rings
+at a fixed share of the iris's radius, 0.27° and 95 %; with the globes placed from the glints, a
+light assumed at the camera, 62 %; read in the image, until 2026-11-21, 0.59° and 87 %).
 **Only with an eye model** (the PI, 2026-11-21): torsion is the eye's rotation about its line of
 sight, which only an eye model says where it is; read in the image, the angle also holds Listing's
 law's own torsion and the camera's view. Without one, `oi/torsion/angle` isn't measured and *Set
 torsion reference* doesn't start (`needs_model`); a reference stays through a new eye model.
 
 - **The pattern, every frame:** the iris on rings around the pupil (`rings`, 8) every degree
-  (`step`), from 1.25 pupil radii to 85 % of the iris's radius, each ring the mean of circles across
-  its band (up to 8), so every pixel of the iris counts (`IrisPattern`). Through the eye model
+  (`step`), each ring the mean of circles across its band (up to 8), so every pixel of the band
+  counts (`IrisPattern`). **On the iris's tissue** (2026-11-21; the PI: the whole iris, the pupil's
+  edge to the limbus, and how it stretches with the pupil): from 15 % to 70 % of the way from the
+  pupil's edge to the iris's root, Daugman's rubber sheet (1993), so a ring stays on the same tissue
+  whatever the pupil's size. The pupil's edge is `oi/pupil/ellipse`'s longest half-axis, which the
+  oblique view doesn't shorten (from its area, the band slid along the tissue as the eye turned: the
+  lids' 95th percentile 0.39°, the demo's 0.31°); without it, no torsion. Both ends on the real
+  iris's plane: the pupil's half-axis through the model's magnification, the root half the model's
+  iris width there (8.13). Compared with the pupil's size from its area: on the ray-traced eyes,
+  whose pupils change size, a median of 0.020°
+  against 0.029° on rings at a fixed share of the iris's radius (from 1.25 pupil radii to 85 % of its
+  radius), and with the pupil more than 1 mm off the reference's 0.020 to 0.026° against 0.046°. On
+  the demo videos, whose pupils barely change (0.92 to 1.06 of the reference's), a peak correlation
+  of 0.63 either way, and the eyes agree within 0.29° against 0.27°. Reaching nearer both edges
+  (2 % to 98 %) matched worse (0.57): the pupil's edge moves with every error in its size, and the
+  limbus, the lids and lashes cover the outer iris. The sheet is linear: the iris stretches more near
+  the pupil than near its root, which neither the demo (its pupil barely changes) nor the ray-traced
+  eyes (drawn with the linear sheet) can test. Through the eye model
   (fitted on the pupil, where the globe is now), the samples lie on the real iris's plane in the
   eye's own frame, the eye turned as Listing's law says for its pupil's axis (kappa fixed in it),
   seen through its cornea (2026-11-21; `eye_optics.cpp`): one refracting surface, the cornea's
@@ -777,7 +794,18 @@ torsion reference* doesn't start (`needs_model`); a reference stays through a ne
   robust fit of s(θ) = τ + a₁ cos θ + b₁ sin θ + a₂ cos 2θ + b₂ sin 2θ gives τ: each wedge weighed by
   its peak's height times sharpness, the harmonics held near zero (a ridge, 0.1) where the wedges
   can't tell them from τ, wedges beyond 1.5° weighed down (Huber); repeated once with each peak
-  sought near the fit. Too few wedges: the whole iris's shift. The overlay draws a spoke turned by
+  sought near the fit. Too few wedges: the whole iris's shift. **The distortion terms stay,
+  reported** (`IrisPattern::distortion()`, deg): with the cornea modeled, they are what the eye model
+  doesn't account for, not a correction in its place. On the ray-traced eyes about 0.05°, and fitting
+  them or not changes nothing; on the demo videos, a median of 0.56° once around and 0.40° twice
+  around, and dropping them makes the eyes agree worse. Once around is this frame's rings' center
+  against the reference's, relative to the iris (a pupil off the iris's center alike in every frame
+  doesn't show: the reference has it too). The left demo eye's, steady near 0.75°, is the reference
+  frame's own: against references from frames 190 to 200 it is about −0.5° (horizontal), from 230 to
+  240 or from anywhere else in the recording it falls to the frames' own noise, a median size of
+  0.35° in both eyes (about 0.3° each way). About 0.02 mm on the iris, a fraction of a pixel: a
+  reference from one frame carries its pupil center's error into every frame's once-around term,
+  fitted out of the torsion but not out of the whole iris's correlation. The overlay draws a spoke turned by
   the torsion; the ring and the wedges' weights are in the output ([10](#10-what-every-plugin-can-declare)).
 - **The reference** (`oi/model/torsion_reference`, per eye): one frame's iris pattern. The torsion
   step gives each frame's (`oi/torsion/iris_pattern`, an image, [3.2](#32-images)); *Set torsion
@@ -802,9 +830,9 @@ recordings, 0.19° at CRF 12, 0.27° at CRF 18 (OpenIris 2's MP4 default,
 OpenIris 1's method on the same recordings it jitters half as much while fixating, and its eyes
 agree twice as well.
 
-**Open questions:** where the band starts and ends (the PI: "all the iris" should count); the range
-(OpenIris 1 searched ±25°); the iris's deformation with the pupil; the wedges' jitter on a soft
-iris; torsion from a pupil–glint model; the lids from the eyelids step
+**Open questions:** the iris's stretch with the pupil beyond the linear sheet, on recordings whose
+pupil changes size; a reference from more than one frame, so that no one frame's pupil center is in
+every frame's once-around term; the wedges' jitter on a soft iris; torsion from a pupil–glint model; the lids from the eyelids step
 ([24](#24-infrared-eyelids-the-first-step-that-reads-over-time)).
 
 #### 8.5.2 Raw torsion and torsion in 3D
@@ -1344,9 +1372,10 @@ targets"*.
   frame give the loss's gradient on that frame, the globe nudged as the video plays (*not built*).
 
 **Against the truth** (the realistic rendered eyes, their cornea ray-traced; 160 frames looking at
-random places within ±20° × ±15°, from a start 20 and 15 px off and 12 % too big): the globe within
-(−2.1, −3.2) px, 0.15 mm, and 3 % of its size; read straight, without the cornea, (−3.8, −9.9) px,
-the loss's best point moved to make up for the refraction.
+random places within ±20° × ±15°, from what a setup knows: the median pupil, 21 and 35 px off the
+globe, and the rig's pixel size): the globe within (−1.3, −1.7) px and 0.4 % of its size; read
+straight, without the cornea (from a start nearer the truth, until 2026-11-21), (−3.8, −9.9) px, the
+loss's best point moved to make up for the refraction.
 
 **On the demo videos** (torsion over the recording from frame 250, the reference the steady look's):
 
@@ -1387,15 +1416,25 @@ eye model's priors (kappa 2°, the rig's turns 10°), by `fit_with_priors`.
   each globe is its own eye's, by its iris, and only the three determined numbers are fitted.
 - **Each globe by its iris** carries an uncertainty from the frames' own spread (the M-estimator's
   sandwich over blocks of about a second): ±0.1 to 0.4 px and ±0.02 to 0.1 mm. It measures the noise,
-  not the model's mismatch: on the rendered eyes rolled and converging the globes came out 1.4 to 7.7
-  px and 2.3 to 6.4 mm deep off (the size 3 to 9 %), more than the sandwich says.
+  not the model's mismatch: on the rendered eyes rolled and converging, each from its median pupil
+  at the rig's distance, the left globe came out (−0.3, −0.1) px and 0.3 mm off, the right (+2.9,
+  −5.1) px and 3.7 mm deep, more than the sandwich says. **What moves it** (a diagnostic, the
+  assumptions taken away one at a time): not the search, kappa or the rig. With the truth's kappa
+  and the cameras as they are the right globe is still (+1.6, −4.0) px and 2.4 mm off, and the loss
+  is higher there than at the truth (0.9534 against 0.9519): the loss itself is biased. It follows
+  the iris: the left eye drawn with the right's iris is (−1.8, −2.9) px and 2.2 mm off, and the
+  right with a third iris (+1.4, −3.6) px and 2.0 mm; the same way in both eyes (deeper, lower,
+  mirrored across). So it is the model against the eye drawn (one refracting surface against Le
+  Grand's two, the iris's plane and root), by an amount the iris's texture sets: 0 to 5 px and 0 to
+  4 mm on these eyes. The globes' uncertainty is that, not the sandwich's.
 
 **Against the truth** (two rendered eyes, 160 frames fixating points 40 to 100 cm away within ±15° ×
 ±12°, both rolled together up to ±10°; kappa 7.5° nasal, the 5° prior's mean away; the fit given a
-rig with the cameras turned wrong, the relative roll −3°, pitch −1.5°): the nasal kappa 8.5° ±
-0.26, the relative roll −2.9° ± 0.3, the relative pitch −0.7° (each globe as its iris placed it,
-biased: the vertical alignment takes the right globe's 7.7 px); with the globes and everything free,
-7.9°, −2.6° and −1.5°, but that freedom isn't safe on real frames (the demo's 20 mm globes).
+rig with the cameras turned wrong, the relative roll −3°, pitch −1.5°; each globe by its iris from
+its median pupil at the rig's distance): the nasal kappa 8.1° ± 0.26, the relative roll −3.0° ±
+0.3, the relative pitch −0.5° ± 0.05 (each globe as its iris placed it, biased: the vertical
+alignment takes the right globe's 5.1 px); with the globes and everything free, 7.7°, −2.8° and
+−1.5°, but that freedom isn't safe on real frames (the demo's 20 mm globes).
 
 **On the demo videos** (the rig's cameras 50 mm in front of each eye through a mirror, a guess for
 these goggles; the lens's center taken at the image's, which a turn of the camera absorbs):
@@ -2753,6 +2792,7 @@ Decisions taken while a section was drafted are listed in that section too, with
 | 2026-11-21 | **A grid's correction only when chosen** ([8.5](#85-the-basic-sets), [8.8](#88-one-target-and-a-model-from-the-start)): the PI, on finding the polynomial on the eye model's residuals on by default: *"Just you hiding errors and limitations"*, *"it is not a crazy idea. But it should be explicit"*. `correction` is `none` by default (`linear`, `quadratic`); the eye model's quality is its own error at the targets (`error_deg`, `max_error_deg`, shown on its row), the correction's beside it when chosen; gaze with it reads `corrected` (two new basis values); a grid without it clears one in effect; the DPI profiles no longer choose `linear`. On the rendered eyes it made gaze worse everywhere but at the targets (0.21° → 0.31° between them, 0.23° → 0.44° beyond, quadratic); on the DPI eyes, linear, 0.21° → 0.23° just beyond. |
 | 2026-11-21 | **Torsion only with an eye model** ([8.5.1](#851-torsion-from-the-iris-pattern), [8.5.2](#852-raw-torsion-and-torsion-in-3d), [8.7](#87-calibration-files)): the PI, after finding a reference read in the image counted Listing's law's torsion twice in the eye's orientation: *"how about just not allowing to get a torsion reference if there is no eye model?"*. `torsion.iris` reads the iris only through the eye model (the image's circles, `oi/iris/ellipse` as their radius, the reference's `frame` and the pattern's `flags` gone); *Set torsion reference* needs `oi/model/eye` in effect. A profile names its calibration files in order (`calibration_files`): the *Demo video* profile loads the videos' eye models, then the reference read through them (`JorgeEyeModels.json`, `JorgeTorsionReference.json`). On the demo videos the eyes agree better (0.29° against 0.59°) but both are measured less (62 % against 87 %), the globes placed roughly. |
 | 2026-11-21 | **Torsion through the cornea; the eye model fitted by the iris, as an experiment** ([8.5.1](#851-torsion-from-the-iris-pattern), [8.8.4](#884-the-eye-model-fitted-from-eye-movements-by-the-iris-an-experiment)): the iris is read through the model's cornea (one refracting surface, the keratometric index; the real iris's plane and the magnification from the shape, no new number), by `IrisPattern`, the torsion step's reading moved out so a fit can share it; on the rendered eyes torsion is as good or better (with the lids 0.05° against 0.09°). The PI's loss, the iris matching itself across frames, fits each globe's place and size from free eye movements: within 0.15 mm and 3 % on the rendered eyes; on the demo videos both eyes' torsion in 96 % of the frames (88 % from where placing starts), the two eyes' gaze 6° apart instead of 23°. The demo videos' eye models are made that way; the glint-ratio placement and its generator go. |
+| 2026-11-21 | **Torsion's rings on the iris's tissue** ([8.5.1](#851-torsion-from-the-iris-pattern); the PI: the whole iris and its stretch with the pupil, "yes, you should do both"): from 15 % to 70 % of the way from the pupil's edge (`oi/pupil/ellipse`'s longest half-axis, now needed) to the iris's root, Daugman's sheet, in place of 1.25 pupil radii to 85 % of the iris's radius; the distortion terms kept and reported (`IrisPattern::distortion()`), what the eye model leaves (the left demo eye's steady once-around term, the reference frame's own pupil center). Ray-traced eyes: 0.020° against 0.029°, and 0.020 to 0.026° against 0.046° with the pupil more than 1 mm off the reference's; demo: 0.29° against 0.27°, its pupil barely changing. |
 
 ## 15. Open questions
 

@@ -1026,10 +1026,12 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
       const auto m = s->read<out::TorsionAngle>(view);
       if (truth.pupil_edge_visible < 1.0 || !m.good()) continue;
       if (!ring_checked[static_cast<std::size_t>(eye)]) {
-        // The ring's outer edge from the width the eye model was made with (PLUGINS-SPEC 8.13): 85 %
-        // of the iris's radius, on the real iris's plane (smaller by the cornea's magnification
-        // looking straight on), where the model's cornea shows it with the eye looking at the camera;
-        // seen obliquely it's an ellipse whose longest half-axis is about that: within 3 %.
+        // The ring's outer edge (PLUGINS-SPEC 8.5.1): on the iris's tissue, 70 % of the way from the
+        // pupil's edge (the real pupil, the truth's) to the iris's root (the width the eye model was
+        // made with, PLUGINS-SPEC 8.13), on the real iris's plane (smaller by the cornea's
+        // magnification looking straight on), where the model's cornea shows it with the eye looking
+        // at the camera; seen obliquely it's an ellipse whose longest half-axis is about that: within
+        // 3 % (the step's own pupil size, measured, moves it by 0.3 of its error).
         const Json ev = t.models().get("oi/model/eye")->values[to_string(eye)];
         ModelEye read;
         REQUIRE(model_eye(ev, read));
@@ -1037,7 +1039,9 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
         const Vec3 facing = unit(me.camera.position() - me.center);
         const Vec3 across = unit(cross(facing, Vec3{.x = 0.0, .y = 0.0, .z = 1.0}));
         const Vec3 plane = me.center + real_pupil_distance_mm(me.shape) * facing;
-        const double rho = 0.85 * me.iris_mm / 2 / cornea_magnification(me.shape);
+        const double root = me.iris_mm / 2 / cornea_magnification(me.shape);
+        const double pupil = truth.pupil_diameter_mm / 2;
+        const double rho = pupil + 0.7 * (root - pupil);
         double x0 = 0, y0 = 0, x1 = 0, y1 = 0;
         REQUIRE(me.camera.project(plane, x0, y0));
         REQUIRE(me.camera.project(plane + rho * across, x1, y1));
@@ -1131,6 +1135,7 @@ TEST_CASE("rendered eyes: torsion when the goggles roll far, the eyes away from 
   // without a slip 0.02° and 0.07°); the head's within 0.27° (0.49°), what head.slip makes of the roll
   // (about 7.65° of 8°) being most of it. Orthographic until then: 0.07° (0.48°), 0.05° (0.12°) and
   // 0.33° (0.71°). Read through the cornea (2026-11-21): 0.05° (0.14°), 0.02° (0.05°) and 0.24°
+  // (0.53°); on the iris's tissue (8.5.1, the same day): 0.05° (0.13°), 0.02° (0.05°) and 0.24°
   // (0.53°).
   std::vector<double> camera;
   // The eyes off the cameras' axis move far in the images when the goggles roll 8°: the whole sensor.
@@ -1162,7 +1167,7 @@ TEST_CASE("rendered eyes: torsion when the goggles slip, the eye model placed wh
   // 2026-11-19, the head's torsion from the calibration (the eye's orientation turned in 3D):
   // followed, a median of 0.17° and a 95th percentile of 0.24°; not followed, 3.7° and 6.0°. With
   // the iris read through the cornea (2026-11-21): followed 0.07° and 0.16°, not followed 3.8° and
-  // 6.3°.
+  // 6.3°; on the iris's tissue (the same day), the same.
   const auto followed = error_summary(torsion_against_truth(
       {.motion = 1.0, .amplitude = 3.0, .per_frame_limit = kNaN, .slip = true, .follow = true}));
   const auto not_followed = error_summary(torsion_against_truth(
@@ -1186,7 +1191,9 @@ TEST_CASE("rendered eyes: torsion with the lids over the iris, the eyes far from
   // percentile of 0.40 to 0.43 (2026-11-21, four runs), now that the profile's window shows the
   // upper lid and its lashes over the iris's top (it cut them off, with the iris's top, at 0.07 to
   // 0.08 and 0.24 to 0.26); the worst, a few frames with the lids over most of the iris, 1.5 to 1.6.
-  // Read through the cornea (2026-11-21): a median of 0.05 and a 95th percentile of 0.35.
+  // Read through the cornea (2026-11-21): a median of 0.05 and a 95th percentile of 0.35; on the
+  // iris's tissue (the same day, one run each), 0.05 and 0.39 with the pupil's size from its area,
+  // 0.05 and 0.29 from its ellipse's longest axis, which the oblique view doesn't shorten.
   const auto e = torsion_against_truth(
       {.motion = 2.0, .amplitude = 8.0, .upper_lid = 9, .lower_lid = -15, .per_frame_limit = kNaN,
        .frames = 320});

@@ -14,12 +14,15 @@ namespace oi {
 
 namespace {
 
-constexpr double kInner = 1.25;        // the rings start this many pupil radii out
-constexpr double kOuter = 0.85;        // and end at this fraction of the iris's radius
+// The rings on the iris's tissue, from this far to this far of the way from the pupil's edge to the
+// iris's root: the band the pupil's own edge and the limbus, the lids and lashes leave clearest
+// (reaching to 2 % and 98 %, the demo videos' irises matched 0.57 against 0.63).
+constexpr double kFrom = 0.15;
+constexpr double kTo = 0.7;
+constexpr int kHarmonics = 2;          // the distortion around the iris: once around and twice
 constexpr int kMaxCircles = 8;         // circles averaged across a ring's band, about one a pixel
 constexpr double kHighPassDeg = 30;    // each ring minus its moving average over this many degrees
 constexpr float kClip = 1.5f;          // each ring's samples clipped at this many of its spreads
-constexpr int kHarmonics = 2;          // the distortion around the iris: once around and twice
 constexpr double kWedgeWindowDeg = 6;  // a wedge's own peak, this near the whole iris's
 constexpr double kRidge = 0.1;         // the harmonics held near zero, relative to the wedges' weight
 constexpr double kHuberDeg = 1.5;      // a wedge this far off the fit counts less (Huber)
@@ -80,9 +83,11 @@ bool IrisPattern::read(const Eye3D& eye, const GrayView& image, const Point& pup
   const double px_per_mm = eye.camera.lens.f / std::max(1.0, dot(entrance - eye.camera.position(), eye.camera.forward()));
   const double scale = 1.0 / cornea_magnification(eye.shape);
   d_ = eye.center + real_pupil_distance_mm(eye.shape) * axis;
-  outer_ = kOuter * eye.iris_mm / 2 * scale;
-  inner_ = std::isfinite(pupil_r) ? kInner * pupil_r / px_per_mm * scale : 0.35 * outer_;
-  if (!(outer_ > inner_)) return false;
+  const double root = eye.iris_mm / 2 * scale;  // the iris's root: its visible edge, seen through the cornea
+  const double pupil_mm = pupil_r / px_per_mm * scale;
+  if (!(pupil_mm > 0 && pupil_mm < root)) return false;
+  inner_ = pupil_mm + kFrom * (root - pupil_mm);
+  outer_ = pupil_mm + kTo * (root - pupil_mm);
   // Where the rings show, on a grid of radii and angles: each from where it would show straight
   // (the cornea looking straight on, on the entrance pupil's plane).
   grid_.assign(static_cast<std::size_t>(kGridRadii * (kGridAngles + 1)), Point{kNaN, kNaN});
@@ -254,14 +259,16 @@ int IrisPattern::correlate(const float* pattern, const float* reference, int max
 /// and wedges far off the fit weighed down (Huber: the lasso's robust form). NaN when too few wedges
 /// have a peak of their own.
 double IrisPattern::fit_wedges(int max_shift, int center, double step) {
-  constexpr int k = 1 + 2 * kHarmonics;
+  constexpr std::size_t k = 1 + 2 * kHarmonics;  // τ, a1, b1, a2, b2
+  static_assert(kHarmonics == 2, "distortion() reports once and twice around");
   const double full = static_cast<double>(rings_) * angles_ / kWedges;
   const int window = std::max(2, static_cast<int>(std::lround(kWedgeWindowDeg / step)));
   const double huber = kHuberDeg / step;
   std::array<double, kWedges> theta{}, own{}, weight{};
-  std::array<double, k> p{};  // τ, a1, b1, a2, b2
+  std::array<double, k> p{};
   p[0] = center;
   std::array<std::array<double, k>, kWedges> x{};
+  distortion_ = {kNaN, kNaN, kNaN, kNaN};
   for (int w = 0; w < kWedges; ++w) {
     const auto wi = static_cast<std::size_t>(w);
     theta[wi] = kTwoPi * (w + 0.5) / kWedges;
@@ -302,7 +309,7 @@ double IrisPattern::fit_wedges(int max_shift, int center, double step) {
       total += weight[wi];
       ++rows;
     }
-    if (rows < k + 2) return tau;
+    if (rows < static_cast<int>(k) + 2) return tau;
     std::array<double, kWedges> robust{};
     robust.fill(1.0);
     for (int it = 0; it < 6; ++it) {
@@ -338,6 +345,7 @@ double IrisPattern::fit_wedges(int max_shift, int center, double step) {
     }
     tau = p[0];
     for (std::size_t w = 0; w < kWedges; ++w) wedge_weight_[w] = weight[w] * robust[w];
+    distortion_ = {p[1] * step, p[2] * step, p[3] * step, p[4] * step};
   }
   return tau;
 }

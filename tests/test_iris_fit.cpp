@@ -14,9 +14,11 @@
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
+#include <iomanip>
 #include <limits>
 #include <map>
 #include <mutex>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -69,7 +71,7 @@ class IrisFrames : public Stage {
     d.describe("Iris frames (test)", "Stores eye images", "For tests.", "Eye images, pupils and glints; or torsion.");
     (void)d.require<out::Image>("The eye's image.");
     pupil_ = d.require<out::PupilCenter>("The pupil.");
-    size_ = d.can_use<out::PupilSize>("The pupil's size.");
+    edge_ = d.can_use<out::PupilEllipse>("The pupil's edge: its longest axis, as the torsion step reads it.");
     glints_ = d.can_use<out::Glints>("The glints, left out.");
   }
   void process(ViewContext& v) override {
@@ -77,7 +79,7 @@ class IrisFrames : public Stage {
     const auto p = v.get(pupil_);
     if (!p.good() || !v.image.frame) return;
     double pupil_r = kNaN;
-    if (const auto ps = v.get(size_); ps.good() && ps->diameter > 0) pupil_r = ps->diameter / 2;
+    if (const auto el = v.get(edge_); el.good() && el->ellipse.major > 0) pupil_r = el->ellipse.major / 2;
     std::vector<IrisMask> masks;
     if (const auto g = v.get(glints_); g.good()) {
       for (std::int32_t i = 0; i < g->glints.count; ++i) {
@@ -148,7 +150,7 @@ class IrisFrames : public Stage {
 
  private:
   In<out::PupilCenter> pupil_;
-  In<out::PupilSize> size_;
+  In<out::PupilEllipse> edge_;
   In<out::Glints> glints_;
   IrisPattern iris_;
   std::vector<float> pattern_;
@@ -870,6 +872,7 @@ JointFit joint_fit(const JointInput& in, const std::array<double, 4>& kappa_star
   return out;
 }
 
+
 }  // namespace
 
 // The demo videos' eye models: each eye's globe fitted by the iris, from where Calibrate by hand
@@ -919,8 +922,10 @@ TEST_CASE("the eye model fitted by the iris on the demo videos: torsion and the 
 TEST_CASE("the eye model fitted by the iris on the rendered eyes, against the truth", "[.iris-fit]") {
   // Frames of the realistic rendered eyes (a ray-traced cornea), the eye looking at random places
   // within ±20° × ±15°, the pupil and the glints from the truth; the globe fitted from a wrong
-  // start, against where it truly is and how big. Measured 2026-11-21: within (−2.1, −3.2) px
-  // (0.15 mm) and 3 % of the truth through the cornea; read straight, without it, (−3.8, −9.9) px.
+  // start, against where it truly is and how big. Measured 2026-11-21 from a start 20 and 15 px off
+  // the truth: within (−2.1, −3.2) px (0.15 mm) and 3 % through the cornea; read straight, without it,
+  // (−3.8, −9.9) px. From what a setup knows (the median pupil, 21 and 35 px off; the rig's pixel
+  // size), the same day: within (−1.3, −1.7) px and 0.4 %.
   RenderedEyeParams p;
   p.motion = 0;
   p.torsion = 0;
@@ -980,8 +985,13 @@ TEST_CASE("the eye model fitted by the iris on the rendered eyes, against the tr
   const Globe truth{straight_ahead.center_x, straight_ahead.center_y,
                     (true_distance - base.shape.pupil_distance_mm) * dot(true_ray, cam.forward()) / cam.lens.f};
   auto score = [&](const Globe& g) { return mean_correlation(frames, with_globe(g)); };
-  const Globe start{truth.cx + 20, truth.cy - 15, truth.f * 1.12};
-  const Globe fitted = fit_globe(start, score, 30, 4);
+  // From what a setup knows, not the truth: the globe behind the median pupil, the rig's pixel size.
+  std::vector<double> px, py;
+  for (const Stored& st : frames) px.push_back(st.pupil.x), py.push_back(st.pupil.y);
+  std::sort(px.begin(), px.end());
+  std::sort(py.begin(), py.end());
+  const Globe start{px[px.size() / 2], py[py.size() / 2], view.mm_per_px};
+  const Globe fitted = fit_globe(start, score, 45, 4);
   auto describe = [&](const Globe& g) {
     char b[160];
     std::snprintf(b, sizeof b, "off by (%+.1f, %+.1f) px, size %+.1f %%", g.cx - truth.cx, g.cy - truth.cy, 100 * (g.f / truth.f - 1));
@@ -994,19 +1004,30 @@ TEST_CASE("the eye model fitted by the iris on the rendered eyes, against the tr
   CHECK(std::abs(fitted.f / truth.f - 1) < 0.06);
 }
 
-TEST_CASE("the eye model fitted jointly, both eyes rigid in 3D, on the rendered eyes against the truth", "[.iris-fit]") {
-  // Two rendered eyes (the realistic goggles, a camera on each), fixating points 40 to 100 cm away
-  // within ±15° × ±12°, both rolled together up to ±10° (cycloversion, as a head roll gives); kappa
-  // 7.5° nasal (away from the 5° prior), none vertical. The fit is given the rig wrong: the left
-  // camera turned 2° in roll, 1.5° in pitch and 1° in yaw, the right −1° in roll and 0.5° in yaw.
-  // Each globe by its iris from a start 15 and 10 px off and 10 % too far, then the joint fit.
+/// Two rendered eyes (the realistic goggles, a camera on each) fixating points 40 to 100 cm away
+/// within ±15° × ±12°, both rolled together up to ±10° (cycloversion, as a head roll gives); the
+/// first frame far straight ahead, not rolled (the reference). Each frame's pupil and its size are the
+/// truth's (its center as seen through the cornea; its size the area's equivalent radius, where the
+/// torsion step reads its ellipse's longest half-axis: larger off axis by up to 1/√cos of the angle,
+/// 3 % at 15°), the glints masked.
+struct TwoEyes {
   RenderedEyeParams p;
-  p.motion = 0;
-  p.torsion = 0;
-  p.kappa = 7.5;
-  const std::array<Vec3, 2> rig_error{Vec3{.x = 2.0, .y = 1.5, .z = 1.0}, Vec3{.x = -1.0, .y = 0.0, .z = 0.5}};
   std::array<Camera, 2> cam;
   std::array<Vec3, 2> place;
+  std::array<std::vector<Stored>, 2> frames;
+  std::array<std::vector<double>, 2> true_torsion;
+};
+TwoEyes two_rendered_eyes(double kappa, int iris_seed = 1) {
+  TwoEyes out;
+  RenderedEyeParams& p = out.p;
+  p.motion = 0;
+  p.torsion = 0;
+  p.kappa = kappa;
+  p.iris_seed = iris_seed;
+  auto& cam = out.cam;
+  auto& place = out.place;
+  auto& frames = out.frames;
+  auto& true_torsion = out.true_torsion;
   std::array<Rect, 2> roi;
   std::array<std::unique_ptr<FramePool>, 2> pool;
   for (const Eye eye : kEyes) {
@@ -1019,8 +1040,6 @@ TEST_CASE("the eye model fitted jointly, both eyes rigid in 3D, on the rendered 
     roi[e] = {static_cast<int>(t.pupil_x) - 200, static_cast<int>(t.pupil_y) - 160, 400, 320};
     pool[e] = std::make_unique<FramePool>(1, 400, 320);
   }
-  std::array<std::vector<Stored>, 2> frames;
-  std::array<std::vector<double>, 2> true_torsion;
   std::uint64_t seed = 11;
   auto uniform = [&] {
     seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
@@ -1068,6 +1087,21 @@ TEST_CASE("the eye model fitted jointly, both eyes rigid in 3D, on the rendered 
   for (auto& eye : frames) {
     for (auto& s : eye) s.view.data = s.pixels.data();
   }
+  return out;
+}
+
+TEST_CASE("the eye model fitted jointly, both eyes rigid in 3D, on the rendered eyes against the truth", "[.iris-fit]") {
+  // Two rendered eyes (two_rendered_eyes), kappa 7.5° nasal (away from the 5° prior), none
+  // vertical. The fit is given the rig wrong: the left
+  // camera turned 2° in roll, 1.5° in pitch and 1° in yaw, the right −1° in roll and 0.5° in yaw.
+  // Each globe by its iris from the median pupil at the rig's distance, then the joint fit.
+  const TwoEyes two = two_rendered_eyes(7.5);
+  const RenderedEyeParams& p = two.p;
+  const auto& cam = two.cam;
+  const auto& place = two.place;
+  const auto& frames = two.frames;
+  const auto& true_torsion = two.true_torsion;
+  const std::array<Vec3, 2> rig_error{Vec3{.x = 2.0, .y = 1.5, .z = 1.0}, Vec3{.x = -1.0, .y = 0.0, .z = 0.5}};
   REQUIRE(frames[0].size() > 100);
   JointInput in;
   std::string truth_report;
@@ -1081,7 +1115,12 @@ TEST_CASE("the eye model fitted jointly, both eyes rigid in 3D, on the rendered 
     double u = 0, v = 0;
     REQUIRE(cam[e].project(place[e], u, v));
     const EyeInCamera truth{u, v, in.rig_z[e]};
-    in.iris[e] = iris_fit(frames[e], eye_of, {u + 15, v - 10, in.rig_z[e] * 1.1}, 30);
+    // From what a setup knows, not the truth: the globe behind the median pupil, at the rig's distance.
+    std::vector<double> px, py;
+    for (const Stored& st : frames[e]) px.push_back(st.pupil.x), py.push_back(st.pupil.y);
+    std::sort(px.begin(), px.end());
+    std::sort(py.begin(), py.end());
+    in.iris[e] = iris_fit(frames[e], eye_of, {px[px.size() / 2], py[py.size() / 2], in.rig_z[e]}, 45);
     in.torsion[e] = torsions(frames[e], eye_of(in.iris[e].at));
     std::vector<double> err;
     for (std::size_t i = 0; i < frames[e].size(); ++i) {
@@ -1165,4 +1204,109 @@ TEST_CASE("the eye model fitted jointly, both eyes rigid in 3D, on the demo vide
        << "  each globe by its iris, kappa typical, the rig's cameras: " << before.mean_quality << ", " << 100 * before.both << " %, " << before.sd << "°\n"
        << "  the joint fit:                                           " << after.mean_quality << ", " << 100 * after.both << " %, " << after.sd << "°");
   CHECK(std::isfinite(fit.disparity_sd));
+}
+
+TEST_CASE("the distortion around the iris on the demo videos, against references from different frames", "[.iris-fit]") {
+  // A diagnostic (PLUGINS-SPEC 8.5.1's open question): the left eye's distortion once around is
+  // steady (about 0.75°), the right eye's isn't. Once around is the rings' center off from where it
+  // was in the reference, relative to the iris. If the reference frame's own pupil center is off,
+  // every frame shows the same once-around term against it and another reference changes it; a
+  // pupil off the iris's center alike in every frame doesn't show at all (the reference has it too).
+  // Each eye through the Demo video's eye models; references: every stored frame of the steady look
+  // (190 to 240) and eight spread over the recording; for each, the median of the terms over every
+  // tenth frame from 250.
+  const auto files = find_sample_videos();
+  if (!video_files_supported() || files.size() != 2) SKIP("needs OpenCV and the sample videos");
+  const auto frames = demo_frames(files);
+  Tracker t;
+  (void)t.load_profile("Demo video");
+  const Json models = t.models().get("oi/model/eye")->values;
+  std::ostringstream report;
+  report << std::fixed << std::setprecision(2);
+  for (std::size_t e = 0; e < kEyeCount; ++e) {
+    const char* key = e == 0 ? "left" : "right";
+    Eye3D eye;
+    REQUIRE(eye_3d_from_model(models[key], eye));
+    const auto& mine = frames[e];
+    std::vector<std::size_t> refs;
+    for (std::size_t i = 0; i < mine.size(); ++i) {
+      if (mine[i].frame >= 190 && mine[i].frame <= 240 && mine[i].frame % 5 == 0) refs.push_back(i);
+    }
+    for (int k = 1; k <= 8; ++k) refs.push_back(mine.size() * static_cast<std::size_t>(k) / 9);
+    IrisPattern iris;
+    iris.resize(8, 360);
+    std::vector<float> ref(iris.size(), kNaN), p(iris.size(), kNaN);
+    report << key << " eye: reference frame: once around (cos, sin) | its size, 25-75 % | twice around's size | torsion | frames\n";
+    for (const std::size_t r : refs) {
+      const Stored& rs = mine[r];
+      if (!iris.read(eye, rs.view, rs.pupil, rs.pupil_r, rs.masks, ref.data())) continue;
+      std::vector<double> c1, s1, m1, m2, tau;
+      for (const Stored& s : mine) {
+        if (s.frame < 250 || s.frame % 10 != 0 || !iris.read(eye, s.view, s.pupil, s.pupil_r, s.masks, p.data())) continue;
+        double shift = 0, peak = 0;
+        const int valid = iris.correlate(p.data(), ref.data(), 25, 1.0, shift, peak);
+        const auto& d = iris.distortion();
+        if (!(valid >= 0.3 * 8 * 360 && peak >= 0.3 && std::isfinite(d[0]))) continue;
+        c1.push_back(d[0]), s1.push_back(d[1]), m1.push_back(std::hypot(d[0], d[1])), m2.push_back(std::hypot(d[2], d[3]));
+        tau.push_back(shift);
+      }
+      if (c1.size() < 20) continue;
+      auto q = [](std::vector<double> v, double f) {
+        std::sort(v.begin(), v.end());
+        return v[static_cast<std::size_t>(f * static_cast<double>(v.size() - 1))];
+      };
+      report << "  " << rs.frame << ": (" << q(c1, 0.5) << ", " << q(s1, 0.5) << ") | " << q(m1, 0.5) << ", " << q(m1, 0.25) << "-"
+             << q(m1, 0.75) << " | " << q(m2, 0.5) << " | " << q(tau, 0.5) << " | " << c1.size() << "\n";
+    }
+  }
+  WARN(report.str());
+}
+
+TEST_CASE("the eye model fitted by the iris on the rendered eyes: what moves the globe off", "[.iris-fit]") {
+  // A diagnostic for the joint fit's stage one: on two_rendered_eyes (kappa 7.5° nasal), each
+  // globe by its iris from the median pupil at the rig's distance, as the joint fit does, with what
+  // the fit assumes wrong taken away one at a time: kappa the typical 5° or the truth's 7.5°, the
+  // cameras turned in the head as the rig wrongly says (the joint test's errors) or as they are. And
+  // the mean correlation at the fit and at the truth, through the same eye: the fit's higher than the
+  // truth's means the loss itself is biased (the model differs from the eyes drawn), the truth's
+  // higher means the search stopped short. Then the irises swapped (the left eye drawn with the
+  // right's, iris_seed 1001), kappa and the cameras true: whether what's left follows the iris.
+  const std::array<Vec3, 2> rig_error{Vec3{.x = 2.0, .y = 1.5, .z = 1.0}, Vec3{.x = -1.0, .y = 0.0, .z = 0.5}};
+  std::ostringstream report;
+  report << std::fixed << std::setprecision(2);
+  for (const int seed : {1, 1001}) {
+    const TwoEyes two = two_rendered_eyes(7.5, seed);
+    report << "iris_seed " << seed << " (the left eye's iris; the right's is " << seed + 1000 << "):\n";
+    for (std::size_t e = 0; e < 2; ++e) {
+      const auto& frames = two.frames[e];
+      REQUIRE(frames.size() > 100);
+      const Camera& cam = two.cam[e];
+      const double rig_z = dot(two.place[e] - cam.position(), cam.forward());
+      double u = 0, v = 0;
+      REQUIRE(cam.project(two.place[e], u, v));
+      const EyeInCamera truth{u, v, rig_z};
+      std::vector<double> px, py;
+      for (const Stored& st : frames) px.push_back(st.pupil.x), py.push_back(st.pupil.y);
+      std::sort(px.begin(), px.end());
+      std::sort(py.begin(), py.end());
+      const EyeInCamera start{px[px.size() / 2], py[py.size() / 2], rig_z};
+      report << (e == 0 ? "left" : "right") << " eye (the start " << start.u - truth.u << ", " << start.v - truth.v
+             << " px off): kappa, cameras: off by (u, v) px, z mm | mean correlation at the fit, at the truth\n";
+      for (const bool true_kappa : {false, true}) {
+        for (const bool true_rig : {false, true}) {
+          if (seed != 1 && !(true_kappa && true_rig)) continue;
+          const Quaternion rotation = true_rig ? cam.frame_from_camera.rotation
+                                               : quaternion_product(turn_by(rig_error[e]), cam.frame_from_camera.rotation);
+          const double kappa = true_kappa ? (e == 0 ? 7.5 : -7.5) : typical_kappa_h_deg(static_cast<int>(e));
+          auto eye_of = [&](const EyeInCamera& g) { return eye_at(two.place[e], rotation, cam.lens, g, kappa, 0.0, kTypicalIrisMm); };
+          const IrisFit fit = iris_fit(frames, eye_of, start, 45);
+          report << "  " << (true_kappa ? "7.5" : "5.0") << ", " << (true_rig ? "as they are" : "the rig's errors") << ": ("
+                 << fit.at.u - truth.u << ", " << fit.at.v - truth.v << "), " << fit.at.z - truth.z << " | " << std::setprecision(4)
+                 << mean_correlation(frames, eye_of(fit.at)) << ", " << mean_correlation(frames, eye_of(truth)) << std::setprecision(2)
+                 << "\n";
+        }
+      }
+    }
+  }
+  WARN(report.str());
 }

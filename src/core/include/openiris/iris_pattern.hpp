@@ -46,9 +46,12 @@ class IrisPattern {
 
   /// Reads the iris of `eye` (its camera in the frame `eye` is given in) on `image` into `out`
   /// (rings × angles, innermost ring first, NaN where it isn't seen): around the pupil seen at
-  /// `pupil`, from 1.25 pupil radii (`pupil_r`, px; NaN: 35 % of the way out) to 85 % of the iris's
-  /// radius, on the real iris's plane, the eye turned as Listing's law says for its pupil's axis
-  /// (kappa fixed in it), the pupil's axis and the rings seen through the cornea. Each ring's fine
+  /// `pupil` (its radius `pupil_r`, px: its ellipse's longest half-axis, which the oblique view
+  /// doesn't shorten), on the iris's tissue, from 15 % to 70 % of the way from the
+  /// pupil's edge to the iris's root (Daugman's sheet: each ring on the same tissue whatever the
+  /// pupil's size), on the real iris's plane, the eye turned as Listing's law says for its pupil's
+  /// axis (kappa fixed in it), the pupil's axis and the rings seen through the cornea. False when
+  /// the pupil's size isn't known. Each ring's fine
   /// structure: minus its moving average over 30°, in units of its spread, clipped at 1.5. False
   /// when the pupil's axis or the rings can't be placed.
   bool read(const Eye3D& eye, const GrayView& image, const Point& pupil, double pupil_r, const std::vector<IrisMask>& masks,
@@ -69,6 +72,12 @@ class IrisPattern {
   int correlate(const float* pattern, const float* reference, int max_shift, double step, double& shift, double& peak);
   /// Each wedge's weight in the last fit (0: it didn't count).
   [[nodiscard]] const std::array<double, kWedges>& wedge_weights() const { return wedge_weight_; }
+  /// The distortion around the iris the last fit let free, deg: once around (cos, sin) and twice
+  /// around (cos, sin), the angle from the pupil's left toward its up; NaN when the wedges gave no
+  /// fit. What the eye model doesn't account for: once around, the rings' center against the
+  /// reference's, relative to the iris (either frame's pupil center measured off), twice around, the
+  /// view's foreshortening or a cornea that isn't a sphere.
+  [[nodiscard]] const std::array<double, 4>& distortion() const { return distortion_; }
 
  private:
   struct Sums {
@@ -88,6 +97,7 @@ class IrisPattern {
   std::vector<int> count_;
   std::vector<Sums> wsums_;
   std::array<double, kWedges> wedge_weight_{};
+  std::array<double, 4> distortion_{};
   std::array<double, 2 * kMaxShift + 1> ncc_{};
   // The plane last read: its center `d` (mm), its left `u` and up `w`, the eye and camera.
   Eye3D eye_;

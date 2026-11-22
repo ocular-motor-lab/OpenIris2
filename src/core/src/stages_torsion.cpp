@@ -54,10 +54,11 @@ class TorsionIrisStage : public Stage {
                "axis). Needs an eye model and a reference: the procedure Set torsion reference (Calibrate tab), "
                "looking at the center target. In the camera's frame (raw torsion); the 3D eye model's calibration "
                "gives the eye's torsion in the head.",
-               "PLUGINS-SPEC 8.5.1. The iris sampled on rings around the pupil (from 1.25 pupil radii to 85 % of the "
-               "iris's radius, each ring the mean of circles across its band) every step degrees: on the pupil's plane "
-               "in the eye's own frame (mm), the eye turned as Listing's law says for its pupil's axis (kappa a turn fixed "
-               "in it), through the camera's lens as oi/model/eye has the eye in 3D (PLUGINS-SPEC 8.5.3: the pupil's axis "
+               "PLUGINS-SPEC 8.5.1. The iris sampled on rings around the pupil, on its tissue (from 15 % to 70 % of the "
+               "way from the pupil's edge, oi/pupil/ellipse's longest half-axis, to the iris's root, Daugman's sheet; "
+               "each ring the mean of circles across its band) every step degrees: on the real iris's plane in the "
+               "eye's own frame (mm), seen through the cornea, the eye turned as Listing's law says for its pupil's "
+               "axis (kappa a turn fixed in it), through the camera's lens as oi/model/eye has the eye in 3D (PLUGINS-SPEC 8.5.3: the pupil's axis "
                "where the camera's ray meets its sphere; the iris as wide as the model was made with, its iris_mm, "
                "PLUGINS-SPEC 8.13; the camera where the head and the slip have moved it since the calibration, GlobeOf; "
                "the frame the camera's, the head's as it stood against the camera at the calibration: the eye's torsion "
@@ -85,7 +86,9 @@ class TorsionIrisStage : public Stage {
                                                   "The least correlation with the reference that counts as measured.")};
     (void)d.require<out::Image>("The eye's image: the iris pattern.");
     pupil_ = d.require<out::PupilCenter>("The center the iris is unwrapped around.");
-    size_ = d.can_use<out::PupilSize>("Where the iris starts.");
+    edge_ = d.can_use<out::PupilEllipse>(
+        "The pupil's edge, where the iris's tissue starts: its longest axis, which the oblique view doesn't shorten; "
+        "without it, no torsion.");
     glints_ = d.can_use<out::Glints>("The reflections on the iris, and their halos, left out.");
     // The eye model where the globe is now (PLUGINS-SPEC 8.12 part 4).
     head_.declare(d, "The iris read on the eye, its distortion by the eye's rotation and the camera undone; without "
@@ -118,7 +121,7 @@ class TorsionIrisStage : public Stage {
     }
     const double px = pupil->center.x, py = pupil->center.y;
     double pupil_r = kNaN;
-    if (const auto ps = v.get(size_); ps.good() && ps->diameter > 0) pupil_r = ps->diameter / 2;
+    if (const auto el = v.get(edge_); el.good() && el->ellipse.major > 0) pupil_r = el->ellipse.major / 2;
 
     read_models(v, eye);
     place_model(v);
@@ -259,7 +262,7 @@ class TorsionIrisStage : public Stage {
   Param<int> rings_;
   Param<double> step_, max_, min_quality_;
   In<out::PupilCenter> pupil_;
-  In<out::PupilSize> size_;
+  In<out::PupilEllipse> edge_;
   In<out::Glints> glints_;
   Out<out::TorsionAngle> torsion_;
   ImageOut pattern_out_;
