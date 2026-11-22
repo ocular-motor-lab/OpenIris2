@@ -1360,8 +1360,111 @@ horizontally is about the vergence of a look 60 to 70 cm away with the typical k
 placed earlier the same day from the glints (a typical eye's ratio) were 27° apart, with 63 % of the
 frames measured; fitted without the cornea, 83 %.
 
+**Both eyes together** (2026-11-21, the PI: *"Use binocular data and assumption that most times gaze
+vectors should converge at one point or close to one point to estimate kappa"*, *"with enough
+torsion like here you should be able to get all the actual values … Due to the non-commutativity
+of 3D rotations"*; and, of the first try, *"Are you fitting a true 3D rigid model?"*). One rigid
+model of the two eyes: the head's frame the eyes' own (the point between them, y toward the left
+eye), each camera placed against its eye where its globe shows and how far (the iris's fit, above),
+and turned in the head; each line of sight from the pupil seen through the cornea, the eye turned as
+Listing's law says and by its torsion as measured, kappa fixed in it. Two lines of sight that meet
+lie in one plane with the line between the eyes' centers: their elevations about it are equal,
+whatever the distance. The disparity between them on every frame both eyes have (soft L1), with the
+eye model's priors (kappa 2°, the rig's turns 10°), by `fit_with_priors`.
+
+- **What the data determine** (how much of each parameter's spread the data give, against its
+  prior): the **nasal kappa** (left and right opposite), because both eyes rolling the same way (a
+  head roll) turns it into opposite vertical offsets; the **cameras' relative roll**, which tilts
+  one eye's lines against the other's more the further the eye looks aside; and one **vertical
+  alignment** between the eyes, a relative pitch of the cameras or a difference of vertical kappas:
+  the data can't tell those two apart (correlated 0.98), so the fit keeps one, the relative pitch.
+- **What they don't, held:** what the two eyes share, the cameras' shared turn (the head's reference
+  direction: a target's) and a kappa both eyes share, which turn both lines of sight alike; the
+  cameras' relative yaw, which only the distance looked at sets; the eyes' distance (the meeting
+  doesn't depend on it); and the globes. Left free, each takes up other errors: the shared kappa
+  went to 15° and the cameras' shared yaw to 7° on the rendered eyes, and on the demo videos the
+  globes moved to 20 mm from the camera, where the eyes barely turn and any lines of sight meet. So
+  each globe is its own eye's, by its iris, and only the three determined numbers are fitted.
+- **Each globe by its iris** carries an uncertainty from the frames' own spread (the M-estimator's
+  sandwich over blocks of about a second): ±0.1 to 0.4 px and ±0.02 to 0.1 mm. It measures the noise,
+  not the model's mismatch: on the rendered eyes rolled and converging the globes came out 1.4 to 7.7
+  px and 2.3 to 6.4 mm deep off (the size 3 to 9 %), more than the sandwich says.
+
+**Against the truth** (two rendered eyes, 160 frames fixating points 40 to 100 cm away within ±15° ×
+±12°, both rolled together up to ±10°; kappa 7.5° nasal, the 5° prior's mean away; the fit given a
+rig with the cameras turned wrong, the relative roll −3°, pitch −1.5°): the nasal kappa 8.5° ±
+0.26, the relative roll −2.9° ± 0.3, the relative pitch −0.7° (each globe as its iris placed it,
+biased: the vertical alignment takes the right globe's 7.7 px); with the globes and everything free,
+7.9°, −2.6° and −1.5°, but that freedom isn't safe on real frames (the demo's 20 mm globes).
+
+**On the demo videos** (the rig's cameras 50 mm in front of each eye through a mirror, a guess for
+these goggles; the lens's center taken at the image's, which a turn of the camera absorbs):
+
+| | the vertical disparity, median (robust SD) | torsion left − right (robust SD) | both eyes measured |
+|---|---|---|---|
+| each globe by its iris, kappa typical, the rig's cameras | +4.1° (0.87°) | 0.71° | 97 % |
+| the joint fit: nasal kappa 7.6° ± 0.1, relative roll −2.0° ± 0.1, relative pitch +4.2° | +0.02° (0.52°) | 0.57° | 97 % |
+
+The two eyes then move together vertically through the whole recording; horizontally they converge
+8° to 10°, a look 35 to 40 cm away with that kappa (the typical 5°: about 60 cm). The gaze spans
+about ±50°, wider than eyes usually turn: the eyes' size, the iris's to fit, is the weakest part
+(its depth kept within 30 % of the rig's, a plain bound).
+
 *Not built:* the procedure (the 3D eye model's, from a file or live, no targets); the iris of eyes
-whose iris shows little texture; the pupil's own refraction for gaze (8.5.2).
+whose iris shows little texture; the pupil's own refraction for gaze (8.5.2); the binocular fit as
+part of the eye model.
+
+#### 8.8.5 One fit, several kinds of evidence (draft)
+
+**Status:** drafted 2026-11-21 from the PI's decisions; not built. The PI: *"I am thinking also how
+this should be part of the normal calibration too, the n points. Do we gain anything from doing the
+iris fit on top of just the targets? should we combine the two? with some weights depending on how
+sure they are? … So there could be a separate procedure to calibrate with random movements."*
+
+**One eye model, one fit:** each procedure gives the fit its evidence; the fit is the same. Each kind
+determines some of the model better than the others:
+
+| | targets (N points) | the iris over many frames | the two lines of sight meeting |
+|---|---|---|---|
+| where each globe is | yes, traded against kappa and the camera's direction | best | no |
+| the eye's size | best, from the targets' spread | weak | no (degenerate left free, 8.8.4) |
+| kappa, the nasal part | yes | no | yes, with torsion (a head roll) |
+| the vertical alignment between the eyes, the cameras' relative roll | yes | no | yes |
+| the direction both eyes share (straight ahead) | only targets | no | no |
+
+**Each term weighed by its own spread:** the targets' gaze errors, the disparity's measured spread,
+and each globe's iris fit by its sandwich (8.8.4) plus a floor for the model's mismatch (the
+sandwich measures the frames' noise: ±0.3 px against 1 to 8 px off on the rendered eyes), the floor
+a setting like the eye model's priors (`prior.*`).
+
+**Each procedure updates what its evidence determines, the model in effect the prior for the rest**
+(the PI: *"1 point could override grid to do some drift correction after an experiment"*); no order
+of authority:
+- **From eye movements** (new; a stretch of a file, or live a few tens of seconds looking around,
+  ideally with some head roll; no targets): the globes from the iris; with two eyes, the nasal kappa,
+  the cameras' relative roll and the vertical alignment. When nothing in effect gives the direction
+  both eyes share, **straight ahead is their median gaze, along the rig's forward axis** (the PI:
+  *"the only fallback is the average, I think. Assume the average is along the axis expressed in
+  the rig"*; as `gaze.iris`'s whole file), set as the cameras' shared turn; gaze then reads its own
+  basis, *movements*, until a target gives the direction. It fails where the task biases the gaze
+  (a screen below the eyes, a monitor aside): a target corrects it.
+- **One target:** after a grid or movements, the drift: it **shifts the globes** for the head
+  having moved against the cameras (the PI: *"one target will mostly shift the eye globes to account
+  for a head movement I believe"*), keeping size and kappa, and records how far off the model was. At
+  one gaze position a globe that moved and a camera that turned look alike; the head moving is far
+  likelier, so the globes move (an assumption, said so). Before anything else, it places an average
+  eye, as now.
+- **A grid:** what targets determine (size, kappa with its shared part, the globes), with the iris
+  and, for two eyes, the lines of sight meeting, from its own frames, as an option (on when the iris
+  is read; off to compare).
+
+**The pupil's size, later** (the PI: *"the pupil thing comes as a variable kappa angle or
+equivalently a center of the pupil that moves in the model"*): each eye's kappa at a reference pupil
+size plus a slope with size, fitted when the pupil's size varies enough in the frames a fit uses,
+held at zero otherwise.
+
+*Open:* the iris's floor measured per setup, or a typed setting; the movements' stretch live (how
+long, what to ask the subject).
 
 ### 8.9 The camera calibration
 
