@@ -73,7 +73,7 @@ the steps of [9](#9-steps) set out from, kept as it was.
 test (`run_latency_simulation`, left for later, [5.10](#510-history-and-the-rest)); everything
 else goes through its client. It still calls the core without the tracker in four places: to draw
 the steps' marks (`OutputCatalog`, `read_point_of_view`, `read_output_of_view`, on the sample the
-client gives), `record_list_has`, and `describe_plugins` and `plugin_kinds` for `--describe`, which
+client gives), `record_list_has`, and `describe_components` and `component_kinds` for `--describe`, which
 runs without an engine. The engine object, not the app, creates the channels and declares the
 remote settings, for the app and `openiris2-serve` alike ([7.1](#71-the-engine-object)).
 
@@ -88,7 +88,7 @@ eye images (`remote.subscribe`).
 
 | Need | Calls | Remote today |
 |---|---|---|
-| Settings schema and values | `settings()` 40: `descriptors`, `snapshot`, `index_of` | `settings.get` (values only); `plugins.describe` lists plugins' settings without type or label, and no core settings (`recording.*`, `cameras.*`, `eyes.*`, `remote.*`, `ui.*`) |
+| Settings schema and values | `settings()` 40: `descriptors`, `snapshot`, `index_of` | `settings.get` (values only); `components.describe` lists components' settings without type or label, and no core settings (`recording.*`, `cameras.*`, `eyes.*`, `remote.*`, `ui.*`) |
 | Edits | `set(…, ChangeOrigin::Ui)`, `begin_edit`, `end_edit`, `profile_value` (reset) | `settings.set` always counts as a remote change; no edit start and end, no reset target, no notification of changes |
 | Plugins in use | `pipeline_config` 10, `analysis_config` 6, `calibration_config` 6, `calibration_list` 2 | `pipeline.list`, `analysis.list`, `calibration.list` |
 | Calibration | `calibration_status` 4 | `calibration.status` |
@@ -104,7 +104,7 @@ eye images (`remote.subscribe`).
 **What the app knows from its own build.** 24 more calls go to the core without the Tracker, and
 would answer for the wrong computer or build when the engine is elsewhere: the plugin registries
 (`StageRegistry`, `FrameSetStageRegistry`, `CalibrationRegistry`, `AnalysisRegistry`: 9 calls),
-`describe_plugins` and `plugin_kinds`, `OutputCatalog` and the output definitions compiled into the
+`describe_components` and `component_kinds`, `OutputCatalog` and the output definitions compiled into the
 app, `camera_views`, `video_files_supported`, `face_tracking_supported`, `find_sample_videos`,
 `read_point`, `record_list_has`, and the latency test, `run_latency_simulation(Tracker&)`.
 
@@ -166,24 +166,24 @@ Three ways to run:
 `remote.subscribe {"changes": true}` sends `changed` notifications:
 
 ```
-← {"jsonrpc": "2.0", "method": "changed", "params": {"topics": ["profile", "plugins"]}}
+← {"jsonrpc": "2.0", "method": "changed", "params": {"topics": ["profile", "steps"]}}
 ```
 
 | Topic | Changes when | The client fetches again |
 |---|---|---|
 | `settings.schema` | Settings are declared (a plugin or the source changes, an interface declares one) | `settings.describe` |
-| `profile` | A profile is loaded, saved, renamed or deleted; the plugins in use, the subject parameters or the Monitor panels change; any setting changes (the unsaved changes may have) | `profile.status`, `profile.list`, `monitor.panels` |
-| `plugins` | The source, the pipeline, the analysis or calibration plugins in use change | `pipeline.list`, `analysis.list`, `calibration.list`, `outputs.produced`, `recording.columns`, `source.describe`, `profile.status`, `monitor.panels`, `samples.layout`, `plugins.list` |
-| `plugins.on` | A plugin is turned on or off ([PLUGINS-SPEC 21](PLUGINS-SPEC.md#21-turning-plugins-on-and-off)) | `plugins.list`, `plugins.describe`, `profile.list`, `engine.describe`, `pipeline.list`, `analysis.list`, `calibration.list` |
+| `profile` | A profile is loaded, saved, renamed or deleted; the steps in use, the subject parameters or the Monitor panels change; any setting changes (the unsaved changes may have) | `profile.status`, `profile.list`, `monitor.panels` |
+| `steps` | The source, the pipeline, the analysis or calibration steps in use change | `pipeline.list`, `analysis.list`, `calibration.list`, `outputs.produced`, `recording.columns`, `source.describe`, `profile.status`, `monitor.panels`, `samples.layout`, `plugins.list` |
+| `plugins.on` | A plugin is turned on or off ([PLUGINS-SPEC 21](PLUGINS-SPEC.md#21-turning-plugins-on-and-off)) | `plugins.list`, `components.describe`, `profile.list`, `engine.describe`, `pipeline.list`, `analysis.list`, `calibration.list` |
 | `source` | The source changes, or a setting under `source.`, `cameras.`, `eyes.` or `rig.` | `source.describe`, `recording.columns`, `profile.status` |
 | `recording` | What recordings keep changes, or a setting under `recording.` | `recording.outputs`, `recording.columns` |
-| `calibration` | A procedure starts, starts collecting, moves to the next target, ends; a model is fitted or reset; the plugins in use change; a setting under `calibration.` (the targets) | `calibration.status`, `calibration.list`, `models.list` |
+| `calibration` | A procedure starts, starts collecting, moves to the next target, ends; a model is fitted or reset; the steps in use change; a setting under `calibration.` (the targets) | `calibration.status`, `calibration.list`, `models.list` |
 | `engine` | The engine's channels open or close; `recording.folder` or `profiles.folder` changes | `engine.describe` |
 | `latency` | The latency test starts or ends. *Not built:* comes with `latency.simulate` ([5.10](#510-history-and-the-rest)) | `latency.status` |
 
 Notices are merged: a server sends one `changed` for what changed within 20 ms, naming each topic
 once. `status` and `calibration.status` change all the time (rates, a procedure's progress): a
-client fetches them again whenever it shows them; `plugins.describe` changes only when a plugin is
+client fetches them again whenever it shows them; `components.describe` changes only when a plugin is
 turned on or off (`plugins.on`). **Built** (step 5): `Tracker::on_change` is what clients and the
 server listen to; the map from topics to queries is `queries_for_topic` in the client library.
 **As built,** `outputs.describe` isn't constant, as this section first said: a plugin turned on
@@ -310,18 +310,19 @@ again. A rejected value is an error reply, shown as a notice, as now.
 
 The interface lists what the **engine's** build has, never its own:
 
-- **Plugins:** `plugins.describe` (exists) replaces `describe_plugins`, `plugin_kinds` and the four
-  registries; `pipeline.list` (exists) gives every stage with its scope, and the steps in use
-  with their connections ([PLUGINS-SPEC 18.8](PLUGINS-SPEC.md#188-files-names-and-commands)).
-  Each plugin says which module registered it (`plugin`: `core` or a module's name), its short
-  line (`summary`) and, when it draws on the eye, its `overlay` (marks from its outputs,
-  [PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-plugin-can-declare)), and `modules`
-  lists the plugin modules found, loaded or not and why
+- **Components and plugins:** `components.describe` replaces `describe_components`,
+  `component_kinds` and the four registries; `pipeline.list` (exists) gives every stage with its
+  scope, and the steps in use with their connections
+  ([PLUGINS-SPEC 18.8](PLUGINS-SPEC.md#188-files-names-and-commands)). Each component says which
+  plugin gives it (`plugin`: `core` or a plugin's name, [PLUGINS-SPEC 18.1](PLUGINS-SPEC.md#181-the-words)),
+  its short line (`summary`) and, when it draws on the eye, its `overlay` (marks from its outputs,
+  [PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-component-can-declare)); `plugins.list` lists
+  the plugins found, on or off, loaded or not and why
   ([PLUGINS-SPEC 17](PLUGINS-SPEC.md#17-loading-plugins)).
 - **Outputs:** `outputs.describe {ids}` returns the output definitions the engine has (the
   definition files, with their hashes, and each one's `source`: the core or a module), in place of
   the copy compiled into the app (*as built,* it takes no `ids` and returns them all);
-  `outputs.produced` the outputs the plugins in use produce; `recording.columns` the columns the
+  `outputs.produced` the outputs the steps in use produce; `recording.columns` the columns the
   next recording's samples file will have.
 - **Source and cameras:** `source.describe` grows to what the Cameras view needs. Each camera:
   name, role, sensor width and height, frame rate, whether it gives color, what it sees, its
@@ -362,8 +363,8 @@ The interface draws overlays itself, from the geometry in the sample: pupil cont
 ellipse, eyelid outline, face outline and squares, the views' corners
 ([PLUGINS-SPEC 14](PLUGINS-SPEC.md#14-decisions): each geometry type has a built-in drawing). The
 app reads them with `SampleBlock::read<…>()`. Since 2026-11-14 which outputs to draw, and how, is
-what each step declares (its overlay, [PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-plugin-can-declare),
-in `plugins.describe`), not a list the app keeps. For that code to work unchanged on a remote sample,
+what each step declares (its overlay, [PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-component-can-declare),
+in `components.describe`), not a list the app keeps. For that code to work unchanged on a remote sample,
 the remote client rebuilds the same sample:
 
 - **`samples.layout`** returns how samples are laid out: the outputs in the order the layout holds
@@ -382,7 +383,7 @@ the remote client rebuilds the same sample:
 - A sample block is about 2 kB; a full sample at 15 Hz is a few tens of kB/s.
 - **Built** (step 7): `sample_codec.hpp` in the core (`describe_layout`, `layout_from_description`,
   `full_sample_json`, `sample_from_json`); a full sample also says its layout's generation
-  (`"layout"`), so a client knows when to fetch `samples.layout` again (also on the `plugins`
+  (`"layout"`), so a client knows when to fetch `samples.layout` again (also on the `steps`
   notice). An output with another hash is left out and named; the Help doesn't name them yet.
 
 ### 5.10 History and the rest
@@ -464,7 +465,7 @@ Targets need a screen the subject faces. They go through a **presenter**
 | | `settings.set`, `settings.get` | exist (origin from the connection) |
 | Profile | `profile.status`, `monitor.panels` | built |
 | | `profile.list`, `.load`, `.save`, `.rename`, `.delete` | exist |
-| Plugins | `plugins.describe`, `pipeline.list`, `analysis.list`, `calibration.list` | exist |
+| Components | `components.describe`, `pipeline.list`, `analysis.list`, `calibration.list` | exist |
 | | `plugins.list`, `plugins.set` ([PLUGINS-SPEC 21](PLUGINS-SPEC.md#21-turning-plugins-on-and-off)) | built |
 | Rig | `rig.reset`, `rig.preview` ([PLUGINS-SPEC 8.9](PLUGINS-SPEC.md#89-the-camera-calibration)); the rig itself is settings (`rig.*`) | built |
 | Outputs | `outputs.describe`, `outputs.produced`, `recording.columns`, `samples.layout` | built |
@@ -513,6 +514,10 @@ class Client {
   // What is drawn.
   virtual void want(const DisplayRequest& request) = 0;  // eyes, cameras, rate, step
   [[nodiscard]] virtual Display display() const = 0;     // frames and the sample of those frames
+  // A step's debug image, newest, and that it's looked at (PLUGINS-SPEC 10): local only, a remote
+  // client has none.
+  [[nodiscard]] virtual std::shared_ptr<const DebugImage> debug_image(int view, const std::string& step,
+                                                                      const std::string& id) = 0;
   [[nodiscard]] virtual Traces trace_since(double since, std::size_t max_points) const = 0;  // the panels' columns
   [[nodiscard]] virtual std::vector<Event> recent_events() const = 0;
   [[nodiscard]] virtual double now() const = 0;  // the engine's clock (7.2)
@@ -529,7 +534,7 @@ class Client {
 - The mirrored state is the replies of the **queries**, the commands that take no parameters and
   change nothing (`status`, `pipeline.list`, `analysis.list`, `calibration.list`,
   `calibration.status`, `models.list`, `profile.list`, `recording.outputs`, `source.describe`,
-  `plugins.describe`), as they came (JSON). The registry marks them (`CommandDesc::query`;
+  `components.describe`), as they came (JSON). The registry marks them (`CommandDesc::query`;
   `remote.commands` says which), and a query asked without parameters isn't logged as an event:
   asked every frame, it would fill the event log and a recording's events file. The app reads
   `pipeline_config()` and its kin from them, through small helpers. Typed views can come where they help. The local client keeps each reply until a change notice

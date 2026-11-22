@@ -26,6 +26,7 @@ and the few changes the core needs to support it.
 11. [Open questions](#11-open-questions)
 12. [Calibrate](#12-calibrate)
 13. [Settings for anyone](#13-settings-for-anyone)
+14. [Debug](#14-debug)
 
 ---
 
@@ -70,6 +71,8 @@ A typical session has three moments, with different needs:
   the middle of a session (the subject moved, the lighting changed) is common enough that it must
   not mean going back through a guided flow. (Before 2026-11-15: *Adjust*, with Eyes and Cameras
   as two views inside it, then Monitor and Calibrate.)
+- In **debug mode** (a system setting) a fifth tab, **Debug**, comes after Monitor
+  ([14](#14-debug)).
 - Starting tracking opens the first tab, **Cameras**. Starting or stopping a recording **does not
   switch tabs**.
 - Tabs and views switch by clicking; there are no keyboard shortcuts for them.
@@ -85,11 +88,11 @@ Shown only while idle. **Only the profile**: the start screen has the profiles w
 (the PI, 2026-11-16: New and Edit "next to the drop down… instead of the settings at the
 bottom").
 
-**A profile with a step whose plugin isn't here** ([PLUGINS-SPEC 21.4](PLUGINS-SPEC.md#214-where-an-off-plugin-goes))
+**A profile with a step whose component isn't here** ([PLUGINS-SPEC 21.4](PLUGINS-SPEC.md#214-where-an-off-plugin-goes))
 loads all the same, so it can be changed: a red line under the source says it can't start and
 why ("eye_model.manual isn't available"), Start is off (its tooltip says the same), loading says
 so, and Edit opens the Data pipeline on that step. There it's a box with a red border, *Not
-available*, in its list's place; its card says why, offers **Replace with** (any plugin of its
+available*, in its list's place; its card says why, offers **Replace with** (any component of its
 list) and **Remove this step**, and that its settings are kept and saved with the profile.
 
 **The profiles: one list** (the PI, 2026-11-15: "suggest the frequently used ones and hide all
@@ -152,10 +155,10 @@ tracking). (*As built:* the tabs are Profile · Plugins · System, 13.1; it open
 at Profile's Settings view, and from the start screen's **Edit** and **New**; there's no Tools
 menu. The recording settings, in System and in the Recording box, end with **Open recordings
 folder**, then the warning when a cloud service syncs it or it's on a USB drive.) It can be moved out of the main window. Each step's card holds its
-plugin and its settings: its own, named after the step, and a shared one (the pupil threshold) in
+component and its settings: its own, named after the step, and a shared one (the pupil threshold) in
 the card of the last step that uses it. Steps change only while idle. Only the settings of what's
-in use appear: a plugin that no step uses (another source, a pupil finder not chosen, an analysis
-plugin that's off) keeps its values but isn't shown. The tabs (2026-11-16,
+in use appear: a component that no step uses (another source, a pupil finder not chosen), or one of
+a plugin that's off, keeps its values but isn't shown. The tabs (2026-11-16,
 [13.1](#131-the-tabs)): **Profile · Plugins · System**. *Profile* is the profile in use and three
 views of it: **Settings**, every setting of what's in use, for anyone, with a search
 ([13.2](#132-the-settings-view)), then the graphical **Rig** and **Data pipeline**; Settings opens
@@ -207,7 +210,7 @@ on it. Settings that are one thing (a rectangle, a range) are one row
   scrolling (the PI, 2026-11-19: "keep it larger, ok if we have to scroll to see the eye
   previews"). Under it, scrolled to, **what every camera would see**, all together (the PI,
   2026-11-14; it was in each camera's card): a typical subject's eyes looking at the screen's center,
-  drawn with the rig as it is by a plugin that simulates eyes, each camera where its pose puts it and
+  drawn with the rig as it is by a component that simulates eyes, each camera where its pose puts it and
   aimed where it points, the eye centered or not, again whenever the rig changes; as if
   facing the subject, the right eye's cameras on the left, each framed in its eye's color and
   labelled ("Camera 3 · right eye"); in one row when they fit, else a row per eye. Clicking one
@@ -275,15 +278,15 @@ on it. Settings that are one thing (a rectangle, a range) are one row
       after the file ("Recording demo", "Videos").
     - Dropped videos fill the paths in name order, one per camera; a dropped folder fills the
       recording's. A remote window greys both options: files play only on the engine's computer.
-  - **A step's card** (2026-11-10): its name (the plugin's, followed by the step's ID when they
-    differ, as for a second copy: *(glints.blob-2)*) and what it does; **Plugin**, a menu when another plugin of the same
+  - **A step's card** (2026-11-10): its name (the component's, followed by the step's ID when they
+    differ, as for a second copy: *(glints.blob-2)*) and what it does; **Component**, a menu when another component of the same
     kind produces some of the same outputs: choosing one puts it in the step's place, and what read
-    those outputs keeps reading them (`pipeline.replace`; plugin IDs only on hover); **Inputs**,
+    those outputs keeps reading them (`pipeline.replace`; component IDs only on hover); **Inputs**,
     each with the step it comes from, a menu when more than one step could feed it, and *None* for
     an optional one (`pipeline.connect`); **Read by**, the steps that read its outputs; then its
     settings. Per-eye subject parameters are only named there ("Per eye, in the Eyes tab"). A step
     whose input is missing says so. Below, **About this step**, collapsed at first: open, a box that
-    scrolls past a height, with the plugin's kind (and *What's this?*, its page in Plugins help),
+    scrolls past a height, with the component's kind (and *What's this?*, its page in Plugins help),
     what it reads and produces (an output opens its definition) and how it works (2026-11-09). Last,
     under a rule, **Remove this step**, a button that looks like one (`pipeline.remove`: what it fed
     connects to another step that produces it, if any). It used to sit between the inputs and the
@@ -318,15 +321,15 @@ on it. Settings that are one thing (a rectangle, a range) are one row
     targets are on isn't in it (`calibration.display.*`, in Calibrate; the target display's, later).
     A model the band reads that no box makes (one loaded with a calibration file whose step isn't in
     the profile) still gets a box of its own, titled by its definition.
-  - **Calibration and analysis plugins are steps like any other**: they get cards and are added
+  - **Calibration and analysis components are steps like any other**: they get cards and are added
     like them.
   - **Add** (in the side column, 2026-11-14, [13.4](#134-adding-to-the-data-pipeline)): one kind
     at a time (*Sources*, *Tracking*, *Calibration*, *Analysis*, *Sinks*), opened by the add
-    buttons under the diagram, with a search across the kinds and one line per plugin: its name,
+    buttons under the diagram, with a search across the kinds and one line per component: its name,
     its short line, **Add**; what can't be added yet says what it needs first, and opened, which
     step to add. Adding puts the step where what it reads places it (`pipeline.add`) and never
-    replaces one: P1 can be added next to the blob finder. Another plugin in a step's place is
-    chosen in its "Plugin". (*Sources* and *Sinks* list no plugins yet: a second source and other
+    replaces one: P1 can be added next to the blob finder. Another component in a step's place is
+    chosen in its "Component". (*Sources* and *Sinks* list no components yet: a second source and other
     sinks come later, 13.4.)
 - **Plugins** ([PLUGINS-SPEC 21.5](PLUGINS-SPEC.md#215-the-plugins-tab)): every plugin found, under
   *Shipped with OpenIris 2* and *Added on this computer*, one line each: a switch, its title and
@@ -400,7 +403,7 @@ where the camera's region of interest (ROI) is on the sensor; the rest of the se
 Used for:
 
 - **What each camera sees:** under each camera, a **Sees** dropdown: left eye, right eye, both
-  eyes, face, scene, retina, nothing, or a view a plugin adds (setting `cameras.<N>.sees`; it starts as
+  eyes, face, scene, retina, nothing, or a view a component adds (setting `cameras.<N>.sees`; it starts as
   the source says, and follows it when the source's cameras change, unless you chose otherwise).
   Which camera tracks which eye follows from it. Each eye's region is a rectangle drawn on its
   camera that you drag and resize; with no region set it's what the source says, all the camera
@@ -687,18 +690,18 @@ For running the experiment. The traces are large; the cameras are small.
   | Horizontal position | pupil x, or gaze azimuth once calibrated | pupil stage |
   | Vertical position | pupil y, or gaze elevation | pupil stage |
   | Pupil size | pupil diameter (or area) | pupil stage |
-  | Velocity | eye speed, with the saccade threshold drawn | saccade plugin |
+  | Velocity | eye speed, with the saccade threshold drawn | saccade component |
   | Torsion | ocular torsion in the head; *Raw torsion*, as the iris turned in the image | the 3D eye model; the torsion stage |
   | Head | head rotation: yaw, pitch, roll (one line each) | a webcam's face stage; later an IMU or head tracker |
   | Glints | number found, positions | glint stage |
   | Vergence | difference between the eyes | calibration |
   | Retinal motion | retinal displacement, registration quality | retinal stages ([SPEC 22.4](SPEC.md#224-retinal-images)) |
-  | Any measure | any output being produced, by its ID: one line per number it has | any stage or plugin |
+  | Any measure | any output being produced, by its ID: one line per number it has | any stage or component |
 
   **As built:** the panel kinds are Horizontal and Vertical (the pupil's center in pixels,
   calibrated or not), Pupil size, Velocity (pixels per second from the pupil, no threshold drawn),
-  Gaze horizontal and Gaze vertical (degrees, each eye and *Both eyes*: their mean, or the one eye
-  measured, PLUGINS-SPEC 20.3), Torsion (degrees, each eye: the 3D eye model's orientation's
+  Gaze horizontal and Gaze vertical (degrees, each eye and *Both eyes*: their mean when both are
+  measured, a gap when one is lost, the eye's when only one is calibrated, PLUGINS-SPEC 20.3), Torsion (degrees, each eye: the 3D eye model's orientation's
   third angle, `oi/gaze/eye_orientation`, Listing's law and the torsion measured together, as the
   subject sees it) and Head; the torsion measured, *Raw torsion* (`oi/torsion/angle`, the iris
   turned in the image against the reference), vergence and anything else are *Any measure*
@@ -737,8 +740,8 @@ For running the experiment. The traces are large; the cameras are small.
 
 ### 6.2 Events and cameras
 
-- **Events on every panel:** saccades and blinks from the analysis plugins
-  ([SPEC 12.5](SPEC.md#125-analysis-plugins)) as shaded spans; events sent by other programs (for
+- **Events on every panel:** saccades and blinks from the analysis components
+  ([SPEC 12.5](SPEC.md#125-analysis-components)) as shaded spans; events sent by other programs (for
   example the stimulus program, through the remote API) as ticks with their text.
 - **Camera thumbnails** with their overlays, to glance at, on the left of the traces (the eyes
   first, as in reading), each labelled with what its camera sees (*Left eye*, *Right eye*), in two
@@ -786,19 +789,25 @@ For running the experiment. The traces are large; the cameras are small.
   and crash reports red. A filter box, *Warnings and errors only*, **Copy all** (the lines shown)
   and **Open log folder** (reveals the file in Finder or Explorer). It reads `recent_log_lines`
   four times a second while open, once a second otherwise (for the badge).
-- **Plugins help** (in the ☰ menu): every plugin in this build (*as built,* every plugin that's
-  on), grouped by kind in the order frames go
-  through them, the ones in use marked. It opens at **About plugin types**: the order a frame goes
-  through the kinds (source, whole-frame stages, eye stages, calibration, analysis, then the
-  recording, remote clients and the screen), what each kind is, and where sources come from (they
-  aren't listed yet). A kind's header opens its page: what it is, its plugins, and for developers
-  the interface. The descriptions are `plugin_kinds()` (also in `plugins.describe`). For the
-  selected plugin: its kind (*What's this?* opens the kind's page), what it does (for users), what it
-  **reads** (required or used when present) and **produces**, its settings (default, units, per
+- **Plugins help** (in the ☰ menu): the core and every plugin found, on or off, each with its
+  components ([PLUGINS-SPEC 18.1](PLUGINS-SPEC.md#181-the-words)): the core first, then the
+  plugins by name; under each, its components by kind in the order frames go through them, the
+  kind faint at the right, the ones in use marked; an off plugin's aren't loaded, so it says
+  *Off on this computer*, and what the catalog doesn't describe yet (sources, file readers) is
+  named by ID. It opens at **About plugins and components**: what a plugin and a component are,
+  the order a frame goes through the kinds (source, whole-frame stages, eye stages, calibration,
+  analysis, then the recording, remote clients and the screen), and what each kind is. A
+  plugin's header opens its page: its title, ID, on or off, shipped or added, version and line,
+  and its components by kind (an off one's, by ID, with where to turn it on). A kind's page (from
+  the overview or *What's this?*): what it is, its components that are on with their plugins, and
+  for developers the interface. The descriptions are `component_kinds()` (also in `components.describe`).
+  For the selected component: its kind (*What's this?* opens the kind's page), the plugin it's
+  from (opens its page), what it does (for users), what it **reads** (required or used when
+  present) and **produces**, its settings (default, units, per
   eye, in Eyes, idle only), and, collapsed, how it works (for developers), the two levels of
   PLUGINS-SPEC 10.2. Clicking an output shows its definition (from `docs/outputs/`, compiled into the
   app; *as built,* the engine's, `outputs.describe`, [ENGINE-SPEC 5.7](ENGINE-SPEC.md#57-plugins-outputs-source-and-cameras)).
-  The data is `describe_plugins()`, also the remote command `plugins.describe` (*as built,* the
+  The data is `describe_components()`, also the remote command `components.describe` (*as built,* the
   app reads the command).
 - **Status bar:** latency (99.9th percentile), dropped frames, processing time, remote clients,
   each with a colored dot; *Details* opens the engine statistics and the event log. When an error
@@ -855,10 +864,21 @@ brings its own subject parameters, and their previews, without any change to the
 **Only while adjusting** (the PI, 2026-11-14): a preview is drawn only while its setting is in use.
 What's drawn all the time is the tracking itself, not a setting: what the steps found. Each step
 declares its own **overlay**, marks made from its outputs (a spot, a cross, a contour, an ellipse,
-an outline, a square), drawn in the order the steps run, one over the other; a step may have none
-([PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-plugin-can-declare), built 2026-11-14): the pupil's
+an outline, a square, the 3D eye model), drawn in the order the steps run, one over the other; a step may have none
+([PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-component-can-declare), built 2026-11-14): the pupil's
 outline and center, the glints, DPI's P1 and P4, labelled; a webcam's iris and eyelids, and its
-face; torsion's spoke. The marks go wherever an eye's image is drawn: an eye's crop, a Monitor thumbnail, the eye image a
+face; the 3D eye model where it has the eye on each frame, as its parts in 3D (the
+PI, 2026-11-21: "the cornea spheres, the iris plane, and the globe sphere … not too crowded, but
+with some 3D feeling"; "thinner lines without outlines and maybe more lines"), a mark of its own,
+the model with its pose, worked out where it's drawn and never data (the PI: "it is never data"),
+in fine lines with no shadow: the globe's outline and a grid fixed in the eye on the white of the
+eye, every 15°, which bends as the eye turns and turns with its torsion; the cornea's cap, the same
+grid twice as sparse, in dots, each of its lines going on from one of the globe's; the iris's edge
+on its own plane behind the limbus, as the cornea shows it, in faint dots where it's hidden; the
+pupil's axis from the pupil to the cornea's apex, longer the more the eye turns from the camera; no
+center ("not useful"). The glints and P1 in violet ("that yellow does not pop enough"). In the eye
+views the marks stay on the image ("in the eyes view let's not draw outside the frame of the
+image"). The marks go wherever an eye's image is drawn: an eye's crop, a Monitor thumbnail, the eye image a
 step resampled from a tilted square (the marks follow the square); not the Cameras view, which
 shows the frames as the cameras give them, with only the eye regions (the PI, 2026-11-17: "the
 cameras view should not have overlays"). What a step didn't find is said by its marks too ("Pupil not found", "Iris not found", "No
@@ -883,7 +903,7 @@ Circles are centered on a point output the preview names (`oi/pupil/center`), an
 it isn't measured (a circle around a place means nothing elsewhere); one that names none is
 centered on the image. Other settings are named by their full path, or a sibling by its last part (`threshold`,
 from `pipeline.pupil.blur`); a per-eye one by its base path, read for the eye shown. Each
-preview has a color. The plugin catalog (`plugins.describe`, the Help) lists every setting's
+preview has a color. The component catalog (`components.describe`, the Help) lists every setting's
 preview, so a remote client can draw it too, on the eye images it can ask for (`remote.subscribe`
 `images`, [remote.md](../remote.md#eye-images)) with the sample of the same frame.
 
@@ -893,7 +913,7 @@ typed-in iris size: [PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iriss-true-width
 *size-max*, the pupil's size range, went with its largest radius: the largest pupil is the iris.)
 
 Previews are drawn from settings, and only while one is in use; overlays are drawn from outputs, all
-the time ([PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-plugin-can-declare)). They are the same
+the time ([PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-component-can-declare)). They are the same
 kind of drawing, and should share their primitives. (*Not yet:* the app draws them apart.)
 
 ### 8.3 Profiles choose the Monitor panels
@@ -931,7 +951,7 @@ What the current interface already does, kept as rules:
   The eyes keep their own colors (left blue, right orange), and the head's angles theirs.
 - Embedded fonts, sharp on high-DPI screens; numbers in a monospace font (*as built,* in tables,
   the event log and the frame counter; slider values are in Roboto).
-- **Group headers in lists** ("Built in", "Yours", "Can be added", the plugin kinds) look the same
+- **Group headers in lists** ("Built in", "Yours", "Can be added", the kinds of components) look the same
   everywhere: flush left (never indented like an item), small spaced capitals in full-strength
   text, a rule across the rest of the row, space above. Never dim text that reads like an item.
   (*As built,* the Settings view's groups are bars that open and close, 13.2.)
@@ -1058,6 +1078,10 @@ What the current interface already does, kept as rules:
 | 2026-11-19 | **A calibration's every-frame step is in the top row** of the Data pipeline, after the eyes, in calibration's color; the calibration row keeps what fits the models and the models the core gives; analysis keeps the third (the PI: "the part of the calibration that calculates the calibrated gaze should move to the top row of the pipeline. It happens every frame"). Settings · Rig draws the rig's frame at the point between the eyes, each axis toward its positive side (the PI: "so we know what's what and what is positive"). |
 | 2026-11-21 | **Pupil smoothing is a subject parameter; pupil softness is gone** (the PI: "I dont know what the pupil softness setting does at all"; "the smoothing should become a subject setting"): softness only moved where the pupil step's rays start, so it changed the pupil in about 1 % of frames (blinks), and its band around the threshold looked like the edge it didn't set. The edge is now halfway between the pupil's level and the iris's on each ray ([plugins](../plugins.md#pupilcentroid)), and the threshold only says what's pupil. The smoothing (`pipeline.pupil.blur`) is per eye, under each eye, its preview the threshold's tint on the image smoothed. |
 | 2026-11-21 | **A Torsion panel from the 3D eye; the measured one is *Raw torsion*** ([6.1](#61-trace-panels), the PI: "The monitor is missing a torsion from the 3D gaze. The other maybe should be labeled raw torsion"): the panel kind *Torsion* plots each eye's torsion in the head, the third angle of the eye model's orientation (`oi/gaze/eye_orientation`: Listing's law and the torsion measured together, as the subject sees it); `oi/torsion/angle`, the iris turned in the image against the reference, is named *Raw torsion*. |
+| 2026-11-21 | **The 3D eye model on the eye** ([8.2](#82-subject-parameters), the PI: "Can the eye model gaze step add an overlay of the model on top of the eye image? That would be nice."): the eye model's step declares an overlay like any step, from its output `oi/gaze/eye_model`: where it has the eye on each frame, through its camera, in blue. First the globe's outline, the iris and the center; the PI: "that overlay is too simple … something that does give some sense of 3d", "the cornea spheres, the iris plane, and the globe sphere … not too crowded", "thinner lines without outlines and maybe more lines", "just the part of the cornea that is outside of the sphere of the globe", "all the cornea lines will be continuation of the globe lines", "we do need to display the iris ring, the intersection of the two spheres does not need a ring". So, in fine lines with no shadow: the globe's sphere faint, its outline and a grid fixed in the eye every 15° from the limbus back (bending as the eye turns, turned by its torsion); the cornea's cap, the same grid every 30°, so each of its lines goes on from one of the globe's, in dots (seen live beside lines: "dots for cornea for sure"); the iris's edge on its own plane, as the cornea shows it, only where the limbus doesn't hide it; the center of rotation, a cross without a label (a label sat on the pupil's outline). The interface draws the marks, a new one among them: a **sphere**, its grid drawn from its pose and the camera's lens. Checked in the app on the *Demo video* profile: the videos' eye models put the drawn iris on each iris, the grids tilt with the eyes' torsion. |
+| 2026-11-21 | **Calibrate by hand draws the eye as the overlay does; the eyes beside the gaze** ([12](#12-calibrate), the PI: "in the calibrate by hand, let's just use the same display with maybe the addition of the corners for the eyelids. Looking at it I am not sure what the big circle is, is the actual globe or the eyelid sphere? It should be the globe!"; "the live view of the eyes that shows on the right should not show all the time, it should just be part of the live view that shows the targets and the eye position over it in 2d"): the placing view draws the model placed in 3D as Apply would place it (`calibration.preview`), with the component's own overlay marks, and the corners; the big circle was the globe drawn orthographically, sized by the pixel size at the pupil, about 18 % bigger than through the camera. The globe's outline is the edge to drag; the size typed is the pixel size at the pupil. In the Calibrate tab the eyes are in the Gaze card beside the field, not a column of their own. |
+| 2026-11-21 | **The eye model drawn, not data; the iris ring whole; violet glints; marks on the image** ([8.2](#82-subject-parameters), [12](#12-calibrate)): the PI: "why is the overlay data at all? … it is never data", "a special new type of overlay that is a 3D model with pose … It is important enough", "then it does not need new data. We just need a new type of thing to draw": the eye model is a mark of its own, which the interface works out where it draws from the eye model in effect and the gaze given (PLUGINS-SPEC 10). "some portions of the iris ring, appear and disappear depending on the gaze direction, it's weird. why?": mostly a bug in finding where the cornea shows a point near the limbus (PLUGINS-SPEC 8.5.3); the ring is now whole, its hidden part in faint dots. "let's not draw the cross for the center, not useful": gone (Calibrate by hand keeps its + to drag). "in the eyes view let's not draw outside the frame of the image": the eye views clip the marks to the image; "in calibrate keep everything! we need to see the corners": Calibrate by hand doesn't. "that yellow does not pop enough": the glints and P1 violet. "the center of the pupil is always aligned with the tip of the cornea right? I wonder if it would look good to connect them": a line from the model's pupil to the cornea's apex, the pupil's axis, a point when the eye faces the camera. "the red torsion line can go. The cornea and sclera already shows the torsion quite well": torsion draws nothing on the eye. |
+| 2026-11-21 | **Debug mode and the Debug tab** ([14](#14-debug); the PI: *"a debug image to see the undistorted iris over time"*, *"Those images should not take any cpu and only be active in debug mode, a main system setting. And they are only available locally I think."*): debug mode is a system setting, first in System; while it's on, a fifth tab, Debug, shows the steps' debug images by eye, each closed at first and made only while open; only on the computer that tracks. The first, torsion's iris: now in gray, as compared, and the reference. |
 
 ## 11. Open questions
 
@@ -1074,32 +1098,38 @@ What the current interface already does, kept as rules:
 
 ## 12. Calibrate
 
-A tab of the main window while tracking, between Eyes and Monitor. Calibration plugins
+A tab of the main window while tracking, between Eyes and Monitor. Calibrations
 ([PLUGINS-SPEC 8](PLUGINS-SPEC.md#8-calibration)) are chosen in Settings · Tracking like any
 other step; this tab runs them. (*As built,* they're added in Settings · Data pipeline, its
 *Calibration* button, since *Tracking* became the settings list, 2026-11-14; their settings are
 in Tracking.)
 
 ```
-┌─ Procedures ───────────────────┐ ┌─ Gaze  ● left ● right ● both ───┐ ┌──────┐
-│ Calibrate, 9 targets 3D eye m… │ │    ○          ○          ◉      │ │  ◐   │
-│ Look at each target… 9 targets │ │                                 │ │      │
-│ Makes: Eye model, correction.  │ │    ○          ○ ·~~●     ○      │ └──────┘
-│ [▶ Run]  Done 10:42: error 0.2°│ │                                 │ ┌──────┐
-│ Set head reference …           │ │    ○          ○          ○      │ │  ◐   │
-├─ Models in effect ─────────────┤ │                                 │ │      │
-│ Iris width ● left  [ 11.7 mm ] │ │                                 │ └──────┘
-│           ● right [ 11.7 mm ] 🔒│ │                                 │  (eyes)
-│ ● Eye model              ↺     │ │                                 │
-│ fitted 10:42 · error 0.2° …    │ │                                 │
-│ [Save…] [Load…] [Clear the c…] │ │                                 │
-├─ Targets are shown on ─────────┤ │                                 │
-│ Screen 2 · 1920 × 1080 · 527 mm│ │                                 │
-│ Monitor · Distance · Width     │ │                                 │
-└────────────────────────────────┘ └─────────────────────────────────┘
+┌─ Procedures ───────────────────┐ ┌─ Gaze  ● left ● right ● both ──────────────┐
+│ Calibrate, 9 targets 3D eye m… │ │    ○          ○          ◉      ┌──────┐   │
+│ Look at each target… 9 targets │ │                                 │  ◐   │   │
+│ Makes: Eye model, correction.  │ │    ○          ○ ·~~●     ○      └──────┘   │
+│ [▶ Run]  Done 10:42: error 0.2°│ │                                 ┌──────┐   │
+│ Set head reference …           │ │    ○          ○          ○      │  ◐   │   │
+├─ Models in effect ─────────────┤ │                                 └──────┘   │
+│ Iris width ● left  [ 11.7 mm ] │ │                                  (eyes)    │
+│           ● right [ 11.7 mm ] 🔒│ │                                            │
+│ ● Eye model              ↺     │ │                                            │
+│ fitted 10:42 · error 0.2° …    │ │                                            │
+│ [Save…] [Load…] [Clear the c…] │ │                                            │
+├─ Targets are shown on ─────────┤ │                                            │
+│ Screen 2 · 1920 × 1080 · 527 mm│ │                                            │
+│ Monitor · Distance · Width     │ │                                            │
+└────────────────────────────────┘ └────────────────────────────────────────────┘
 ```
 
-- **Procedures:** every procedure of the calibration plugins in use, each with what it makes and
+The eyes, small as Monitor's camera thumbnails with their marks, are part of the Gaze card, beside
+the field (the PI, 2026-11-21: the live view of the eyes "should not show all the time, it should
+just be part of the live view that shows the targets and the eye position over it in 2d"): what
+replaces the field (placing by hand, typing a file's fixations' targets) has no column of eyes
+beside it.
+
+- **Procedures:** every procedure of the calibrations in use, each with what it makes and
   what it needs. One whose inputs nothing tracks says so ("Needs Head orientation, which nothing in
   this profile tracks. Add Face (MediaPipe) first.") and can't run. **Run** starts it; a progress
   bar shows the target and the phase (settling, collecting), with **Stop**; the result (error,
@@ -1132,14 +1162,17 @@ in Tracking.)
   and says why.
 - **By hand** ([PLUGINS-SPEC 8.8.1](PLUGINS-SPEC.md#881-the-eye-model-placed-by-hand), built
   2026-11-15): *Calibrate by hand*, the third procedure of the *3D eye model* (`gaze.eye_model`,
-  beside *Calibrate, 1 target* and *Calibrate, N targets*; a plugin of its own until 2026-11-16), an
+  beside *Calibrate, 1 target* and *Calibrate, N targets*; a component of its own until 2026-11-16), an
   alternative to the 9 targets, has no target. Its *Run* holds the frame
   shown (its row says "Placing by hand on frame N") and shows each eye's image large in place of the
-  gaze field, the eye model drawn on it in the eye's color: the globe with a + at its center, the
-  cornea dashed with an o to slide it along the pupil's axis, the iris as the ellipse that eye
-  shows, the pupil, the glints. Dragging the + (or anywhere) moves the globe, its edge sizes it;
-  the wheel zooms, the arrow keys move it a pixel (with Shift, a fifth). Under each image its
-  numbers, typed in too (the globe's center and diameter, the pupil's distance (the eye's size: the
+  gaze field, the eye model drawn on it as the live overlay draws it (the PI, 2026-11-21: "just use
+  the same display with maybe the addition of the corners for the eyelids"; the engine's
+  `calibration.preview`, drawn with the component's own marks): the globe's outline and grid, the
+  cornea's cap in dots, the iris on its own plane, its center a +; with an o at the cornea's center
+  to slide it along the pupil's axis, the pupil, the glints. Dragging the + (or anywhere) moves the
+  globe, its outline sizes it (white while held; the drawn globe follows only partway, its depth also
+  the rig's); the wheel zooms, the arrow keys move it a pixel (with Shift, a fifth). Under each image its
+  numbers, typed in too (the globe's center and the pixel size at the pupil with the drawn globe's width beside it, the pupil's distance (the eye's size: the
   cornea follows it), the cornea's center (where the o is), kappa, and at the
   end the subject's **Iris width** for that eye, locked as in *Models in effect*; the drawn iris
   and globe follow it, PLUGINS-SPEC 8.13), where the
@@ -1253,7 +1286,8 @@ in the other two.
   and **Data pipeline** (the graphical tools, mostly for experts: how things fit together, where
   steps are added and removed and the rig is drawn). Every setting is in the Settings view, so
   nobody needs the graphical ones to change a value.
-- **Plugins** and **System:** this computer's.
+- **Plugins** and **System:** this computer's. System starts with **Debug** (debug mode,
+  [14](#14-debug)).
 
 (Before 2026-11-16: Profiles · Plugins · System · Tracking · Rig · Data pipeline, with every
 profile listed in Profiles with its description; the list on top replaces it.)
@@ -1386,7 +1420,7 @@ Settings view follows.
   number next to one isn't "a bit more" of it. These are declared as typed (`ParamDesc::typed`) and
   shown as a box to type in, with − and + at its ends as a slider has them (the PI; built). Found: `remote.port` (until then a slider from 1 to 65,535),
   `source.webcam.camera`, `calibration.display.monitor`, the rendered eyes' `iris_seed`; a
-  plugin's own are declared the same way as they come. A number without a range is a box
+  component's own are declared the same way as they come. A number without a range is a box
   already.
 - **Named values:** a setting can name a value that means something special, shown as words in
   place of the number (`ParamDesc::named`): the rendered eyes' `threads` 0 is *All cores* (built;
@@ -1484,9 +1518,9 @@ Teledyne source's *Look for devices*), since a camera is only taken at Start ([4
 ### 13.4 Adding to the Data pipeline
 
 Before 2026-11-14 one card, *Add a step*, started with Sources and Sinks (mostly text, their buttons greyed:
-not built yet), then every plugin not in use with its whole description, five or six lines each:
+not built yet), then every component not in use with its whole description, five or six lines each:
 finding one means scrolling. This takes in the backlog's *one add button per kind* (the PI,
-2026-11-11), with a search and one line per plugin.
+2026-11-11), with a search and one line per component.
 
 ```
 ADD    [ Sources | Tracking | Calibration | Analysis | Sinks ]
@@ -1496,7 +1530,7 @@ WHOLE FRAME ──────────────────────�
 Face (MediaPipe)        The face, its landmarks and the head's…[+ Add]
 EYE IMAGE ───────────────────────────────────────────────────────
 Iris size (typed in)    Pixel size from the iris's width         [+ Add]
-‹plugin›                Needs ‹input› first: add ‹step›          [+ Add]  (greyed)
+‹component›                Needs ‹input› first: add ‹step›          [+ Add]  (greyed)
 ▸ In use: add another
 ```
 
@@ -1508,25 +1542,25 @@ Iris size (typed in)    Pixel size from the iris's width         [+ Add]
   each lists only plugins that are on.
 - **Sources** and **Sinks:** what's there now and where to change it (the source from its box), and
   one line each saying that adding another comes later (the PI: segments now).
-- **Search** across every kind: every word, in the plugin's name, its short line, its description,
+- **Search** across every kind: every word, in the component's name, its short line, its description,
   and the names of what it reads and produces ("torsion" finds the torsion step and the torsion
   reference). While searching, the results of every kind, each with its kind.
-- **One line per plugin:** its name, its short line, and **Add**. Clicking the row opens its whole
+- **One line per component:** its name, its short line, and **Add**. Clicking the row opens its whole
   description under it, one at a time, with what it reads and produces; hovering shows the
   description too. Tracking is split as the diagram is: whole frame, eye image.
 - **Needs something first:** within its kind, after those that can be added, greyed, the short
   line replaced by what it needs, in amber ("Needs Face landmarks first"); opened, the row says
   which step to add first.
 - **In use,** folded at the end of its kind: *Another* adds a second copy of a stage, with its own
-  settings; a calibration or analysis plugin runs once and says *In use*.
-- The note that a step's plugin is swapped in its card (*Plugin*) stays, one line at the end.
+  settings; a calibration or analysis component runs once and says *In use*.
+- The note that a step's component is swapped in its card (*Component*) stays, one line at the end.
 
 **The short line:** a third description next to the two of
-[PLUGINS-SPEC 11.2](PLUGINS-SPEC.md#112-two-levels-of-description): what the plugin gives, in at
+[PLUGINS-SPEC 11.2](PLUGINS-SPEC.md#112-two-levels-of-description): what the component gives, in at
 most 60 characters ("Pixel size from the iris's width"), declared with the others
-(`describe(name, summary, user, developer)`) and in `plugins.describe` as `summary`. Not the first
+(`describe(name, summary, user, developer)`) and in `components.describe` as `summary`. Not the first
 sentence of the user description, cut: those run long. Used here
-and in the Settings view's step rows; a line that doesn't fit its row ends in "…". Every plugin has one.
+and in the Settings view's step rows; a line that doesn't fit its row ends in "…". Every component has one.
 
 ### 13.5 What the core needs
 
@@ -1544,7 +1578,7 @@ and in the Settings view's step rows; a line that doesn't fit its row ends in "�
   take a group's path, for a drag that moves all its parts.
 - **Typed numbers and named values** in the declaration and in `settings.describe` (`"typed":
   true`, `"named": [{"value": 0, "words": "All cores"}]`).
-- **The short line** in the plugin's declaration and in `plugins.describe`.
+- **The short line** in the component's declaration and in `components.describe`.
 
 ENGINE-SPEC 5.5, PLUGINS-SPEC 10 and 11.2 and [remote.md](../remote.md) describe them.
 
@@ -1554,8 +1588,8 @@ ENGINE-SPEC 5.5, PLUGINS-SPEC 10 and 11.2 and [remote.md](../remote.md) describe
   bad value, a range with its min above its max, or a group's own check refuses the whole change;
   a group's path edits and resets all its parts; groups, typed numbers and named values go to JSON
   and back; `settings.set {values}` and `settings.reset` of a group through the commands.
-- **The declarations** (`test_plugin_catalog`): the eye regions, the pupil's size, the synthetic
-  cameras' ROIs and the target screen's typed number are declared as 13.3 says, and every plugin
+- **The declarations** (`test_component_catalog`): the eye regions, the pupil's size, the synthetic
+  cameras' ROIs and the target screen's typed number are declared as 13.3 says, and every component
   has a short line of at most 60 characters.
 - **In the app,** with screenshots (`--settings`, `--search`): the Settings view on synthetic eyes,
   rendered eyes and a webcam profile; a search that finds a setting in a step closed by hand, and one in
@@ -1578,3 +1612,35 @@ The PI, 2026-11-14:
    nearly every webcam offers, and only what's asked for: the camera gives its nearest (13.3). The
    default becomes 1280 × 720 and 0 goes, unless the PI says otherwise.
 8. **The tab's name:** *Tracking* (it was *All settings*).
+
+## 14. Debug
+
+**Status:** built 2026-11-21 (the PI: *"a debug image to see the undistorted iris over time"*;
+*"Those images should not take any cpu and only be active in debug mode, a main system setting.
+And they are only available locally I think."*).
+
+- **Debug mode** (`debug.mode`, off) is a system setting, first in Settings · System, in its own
+  group, *Debug*. It's this computer's, like the folders ([SPEC 13.2](SPEC.md#132-layers)):
+  profiles neither keep nor reset it, and the app remembers it for its own engine.
+- While it's on, the tracking screen has a fifth tab, **Debug**, after Monitor
+  ([3](#3-screens)). Turned off, the tab goes (the Monitor shows if it was open).
+- The tab shows the **debug images** the steps in use declare
+  ([PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-component-can-declare)): each eye in a column as in
+  the Eyes tab (the right eye on the left, unless `ui.eye_order` says by name), its first view, with
+  the newest frame an image was made on beside its name; under each step's name, a header per
+  image, its title, its help on hover. **Each closed at first:** an image is made only while its
+  header is open (the app asks for it every frame it draws it); closed, it stops within a second.
+- An image is drawn across the column, each row as tall as the step says (the iris unwrapped in
+  its true proportions), its values from the declared black to white in gray, or from its own
+  darkest to its brightest when the step asks (`stretch`), NaN (not seen) in a dull red.
+  Hovering one shows its column, row and value, and a line at the same place across the step's
+  images of that eye, to compare them column by column.
+- **Only on the computer that tracks:** connected to an engine elsewhere, the tab says so.
+- The first: *Torsion (iris pattern)*'s three ([PLUGINS-SPEC 8.5.1](PLUGINS-SPEC.md#851-torsion-from-the-iris-pattern)):
+  the iris now in gray, the iris now as compared, and the reference as compared.
+- *Not built:* the images steps give each other ([PLUGINS-SPEC 3.2](PLUGINS-SPEC.md#32-images))
+  and plugins' own panels in this tab; frame-set, calibration and analysis steps' debug images.
+- **Checked in the app** (`--view 4 --debug-open`, with `debug.mode` set): the *Demo video*
+  profile, both eyes, the three images, the left eye's lid and a glint in dull red; the rendered
+  eyes (their eye model and reference from a run of `test_debug_images`), the iris's radial
+  fibres straight down every image, a glint in dull red.

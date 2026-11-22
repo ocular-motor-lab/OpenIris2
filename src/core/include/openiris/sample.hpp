@@ -22,17 +22,17 @@ struct StageTimes {
 };
 
 /// Something that happened (PLUGINS-SPEC 3.9): a message (a command, a settings edit, a remote
-/// client's mark), or an event a plugin detected (a saccade started), with its fields.
+/// client's mark), or an event a component detected (a saccade started), with its fields.
 struct Event {
   double time = kNaN;  ///< When it was logged, or decided, host clock (s).
   /// When it happened, host clock: earlier than `time` for an event found after the fact (a
   /// saccade's onset, dated back once the detector was sure). The same as `time` for messages.
   double happened = kNaN;
   std::uint64_t frame_number = 0;  ///< The sample it was found on; the latest frame for messages.
-  std::string source;              ///< "ui", "remote", "settings", "core", a plugin name…
-  std::string type;                ///< A plugin's event type ("saccade_start"); empty for messages.
+  std::string source;              ///< "ui", "remote", "settings", "core", a component name…
+  std::string type;                ///< A component's event type ("saccade_start"); empty for messages.
   std::string message;             ///< Text, for people: the message, or the type.
-  nlohmann::json data;             ///< A plugin's event fields ({"eye": "left", …}); null for messages.
+  nlohmann::json data;             ///< A component's event fields ({"eye": "left", …}); null for messages.
 };
 
 /// An event as remote clients get it (event notifications, events.recent).

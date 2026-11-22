@@ -4,7 +4,7 @@
 //
 // Turning plugins on and off (PLUGINS-SPEC 21): which are on is per computer, in plugins_file(). An
 // off plugin's module isn't opened when the program starts; turning one off while running takes its
-// pieces out of every registry (registry.hpp), turning it on loads it or puts them back.
+// components out of every registry (registry.hpp), turning it on loads it or puts them back.
 #pragma once
 
 #include <filesystem>
@@ -30,7 +30,7 @@ struct PluginModule {
   std::string core_build;  ///< The core's build it was built with.
   /// Shipped with OpenIris 2: built from plugins/ with this core. Otherwise added (PLUGINS-SPEC 21.1).
   bool shipped = false;
-  bool on = true;  ///< On on this computer: its pieces are in the registries (when it loaded).
+  bool on = true;  ///< On on this computer: its components are in the registries (when it loaded).
 };
 
 /// Registers the core's own stages and calibrations, then the built-in plugins,
@@ -46,7 +46,7 @@ PluginModule load_plugin_module(const std::filesystem::path& file);
 /// What load_plugins() and load_plugin_module() found, in order.
 [[nodiscard]] std::vector<PluginModule> plugin_modules();
 
-/// The same as JSON, for plugins.describe and engine.describe: for each, its name, title, version,
+/// The same as JSON, for plugins.list and engine.describe: for each, its name, title, version,
 /// description, file, status, reason, the core build it was built with, whether it's `on` and
 /// `shipped`, and what it gives (`provides`: stage, source, calibration and analysis names; for one
 /// not loaded, what it says it gives).
@@ -67,7 +67,7 @@ PluginModule load_plugin_module(const std::filesystem::path& file);
 void set_plugins_all_on();
 
 /// Turns a plugin on or off on this computer, at once (PLUGINS-SPEC 21.3). On: its module is
-/// loaded if it wasn't, or its pieces put back. Off: its pieces are taken out of every registry,
+/// loaded if it wasn't, or its components put back. Off: its components are taken out of every registry,
 /// and its module isn't opened at the next start (it stays in memory until then). Saved in
 /// plugins_file(). Whether it may change now (not while tracking, not one the profile uses) is the
 /// caller's to check. Returns the plugin as it is then. Throws std::invalid_argument for the core

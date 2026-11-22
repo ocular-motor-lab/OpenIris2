@@ -1,7 +1,7 @@
 // A plugin for the loader's tests (test_plugins.cpp), built four times: as it should be
 // (test_good), for another core (test_wrongcore), for another plugin API (test_wrongapi), and with
 // an output whose ID test_good defines differently (test_clash). It registers a stage, a source
-// and an analysis plugin, to check that each works from a module; test_good's stage writes its own
+// and an analysis component, to check that each works from a module; test_good's stage writes its own
 // output, test/score.
 #include <nlohmann/json.hpp>
 
@@ -40,7 +40,7 @@ class ExtraStage : public oi::Stage {
 };
 
 // Says "tick" for every sample: run by the core's analysis, on code from the module.
-class TickAnalysis : public oi::AnalysisPlugin {
+class TickAnalysis : public oi::Analysis {
  public:
   [[nodiscard]] std::string name() const override { return "test.module_analysis"; }
   void declare(oi::Declarations& d) override { d.emits("tick", "Every sample (tests)."); }

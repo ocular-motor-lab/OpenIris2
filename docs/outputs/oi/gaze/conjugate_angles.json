@@ -5,8 +5,8 @@
   "scope": "frame",
   "status": "draft",
   "quality": "1 when every input was there; less when a fallback model without a missing optional input was used (its left-out error relative to the full model's).",
-  "user": "Where the subject looks, both eyes together, in degrees from straight ahead: horizontal (right positive) and vertical (up positive). Almost always there when gaze is calibrated: the mean of the two eyes' gaze, the one eye's when only one is measured, or fitted directly from a picture of both eyes (a webcam network).",
-  "developer": "PLUGINS-SPEC 20. Fick angles H and V, as oi/gaze/angles. From the calibration that gives each eye's gaze: the mean of the eyes measured this frame (a calibration's model may give a better one), the one eye's when the other isn't measured (a blink, a monocular rig). gaze.embedding fits it directly from oi/eyes/embedding, with no per-eye gaze. Quality: the lowest of the eyes used.",
+  "user": "Where the subject looks, both eyes together, in degrees from straight ahead: horizontal (right positive) and vertical (up positive). The mean of the two eyes' gaze when both are measured (none on a frame that lost one: a blink in one eye, its pupil not found), the eye's when only one is calibrated, or fitted directly from a picture of both eyes (a webcam network).",
+  "developer": "PLUGINS-SPEC 20. Fick angles H and V, as oi/gaze/angles. From the calibration that gives each eye's gaze: the mean of the eyes it gives gaze for (a model of the eye, a view of it), on a frame that has them all; not measured, with the lost eye's status, when one of two is missing (the other alone would jump by half the vergence); the one eye's with a monocular rig or one eye calibrated. gaze.embedding fits it directly from oi/eyes/embedding, with no per-eye gaze. Quality: the lowest of the eyes used.",
   "fields": [
     {
       "id": "h",

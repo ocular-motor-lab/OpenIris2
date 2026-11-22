@@ -850,6 +850,8 @@ void RemoteClient::end_edit(const std::string& path) { impl_->edit(path, false);
 void RemoteClient::reset(const std::string& path, Done done) { impl_->reset(path, std::move(done)); }
 void RemoteClient::declare(const ParamDesc& setting) { impl_->declare(setting); }
 Display RemoteClient::display() { return impl_->display(); }
+// Debug images stay on the computer that tracks (PLUGINS-SPEC 10).
+std::shared_ptr<const DebugImage> RemoteClient::debug_image(int, const std::string&, const std::string&) { return nullptr; }
 Traces RemoteClient::trace_since(double since, std::size_t max_points) { return impl_->trace_since(since, max_points); }
 Traces RemoteClient::trace_of_file(double before, double after, std::size_t max_points) {
   return impl_->trace_of_file(before, after, max_points);

@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "openiris/debug_image.hpp"
 #include "openiris/measures.hpp"
 #include "openiris/output_store.hpp"
 #include "openiris/past.hpp"
@@ -76,6 +77,11 @@ struct ViewContext {
   double period = 0.0;
   /// The images this view's steps give this frame (PLUGINS-SPEC 3.2): set by the pipeline.
   StepImages* images = nullptr;
+  /// The debug images of the step running (PLUGINS-SPEC 10): where they go, and its own slots there
+  /// by its handles' index. Set by the pipeline; none in tests that run a step alone.
+  DebugImages* debug_images = nullptr;
+  const int* debug_slots = nullptr;
+  int debug_count = 0;
 
   [[nodiscard]] Eye eye() const { return image.eye; }
   /// The instance of an output of this scope that this view is about (PLUGINS-SPEC 3.10): the view's
@@ -101,6 +107,10 @@ struct ViewContext {
   /// An image a step of this view gave this frame (an earlier step's), or nullptr. The view's own
   /// camera image is `image`.
   [[nodiscard]] const StepImage* get(const ImageIn& in) const;
+  /// A debug image the step declared, to fill this frame and mark made, or nullptr: only while
+  /// debug mode is on and someone on this computer looks at it (PLUGINS-SPEC 10). Costs one atomic
+  /// read when nobody looks.
+  [[nodiscard]] DebugImage* debug(const DebugImageOut& out) const;
 };
 
 class Stage {
@@ -167,10 +177,15 @@ class Pipeline {
   void process(ViewContext& v);
   /// The images its steps gave on the last frame processed (PLUGINS-SPEC 3.2).
   [[nodiscard]] const StepImages& images() const { return images_; }
+  /// Where its steps' debug images go (PLUGINS-SPEC 10): each live step's slots in `board`, in
+  /// the order the steps run. Set once they're declared; a reorder drops them.
+  void set_debug(std::shared_ptr<DebugImages> board, std::vector<std::vector<int>> slots);
 
  private:
   Eye eye_;
   StepImages images_;
+  std::shared_ptr<DebugImages> debug_;
+  std::vector<std::vector<int>> debug_slots_;
   std::vector<StagePtr> stages_;
   std::vector<double> windows_;
   std::size_t ahead_from_ = static_cast<std::size_t>(-1);

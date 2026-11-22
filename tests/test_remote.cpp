@@ -621,7 +621,7 @@ TEST_CASE("remote: change notices and the status, pushed") {
   auto n = next_of(c, "changed", 2.0 * time_scale());
   REQUIRE(n);
   const Json topics = (*n)["params"]["topics"];
-  CHECK(std::find(topics.begin(), topics.end(), "plugins") != topics.end());
+  CHECK(std::find(topics.begin(), topics.end(), "steps") != topics.end());
   CHECK(std::find(topics.begin(), topics.end(), "profile") != topics.end());
 
   // A state change sends the status at once, whatever the rate.

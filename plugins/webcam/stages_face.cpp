@@ -30,14 +30,16 @@ namespace fs = std::filesystem;
 namespace {
 
 // The generic face for the head pose, mm, in the order of PosePoints. x toward the subject's left
-// (right in the image when facing the camera), y up, z toward the camera; the nose tip at 0.
+// (right in the image when facing the camera), y up, z toward the camera; at 0 the point between the
+// eyes, as the head's position is (oi/head/position): midway between the outer eye corners, where the
+// eyes' centers of rotation about are (until 2026-11-21 the nose tip, 43 mm from it).
 constexpr std::array<std::array<double, 3>, 6> kFaceModel{{
-    {0, 0, 0},       // nose tip
-    {0, -66, -13},   // chin
-    {-45, 34, -27},  // outer corner of the right eye
-    {45, 34, -27},   // outer corner of the left eye
-    {-30, -30, -25}, // right mouth corner
-    {30, -30, -25},  // left mouth corner
+    {0, -34, 27},    // nose tip
+    {0, -100, 14},   // chin
+    {-45, 0, 0},     // outer corner of the right eye
+    {45, 0, 0},      // outer corner of the left eye
+    {-30, -64, 2},   // right mouth corner
+    {30, -64, 2},    // left mouth corner
 }};
 
 double clamp1(double x) { return std::max(-1.0, std::min(1.0, x)); }
@@ -558,8 +560,9 @@ class FaceMediaPipeStage : public FrameSetStage {
                                           "camera's specifications; it changes the distances, little else.")};
     (void)d.require<out::FrameFace>("The whole frame of the camera that sees the face.");
     pose_ = d.provide<out::HeadCameraPose>(
-        "The head relative to the camera: yaw, pitch, roll, the same as a quaternion, and the position from the "
-        "face's size and the field of view. The head step (head.sensor) gives the head in the world from it.");
+        "The head relative to the camera: yaw, pitch, roll, the same as a quaternion, and the position of the point "
+        "between the eyes from the face's size and the field of view. The head step (head.sensor) gives the head in "
+        "the world from it.");
     face_ = d.provide<out::FaceDetection>("Detection score, outline, and where the face was searched.");
     // On the camera that sees it (its "camera" field): its outline with the score, and the square
     // the mesh searched in.

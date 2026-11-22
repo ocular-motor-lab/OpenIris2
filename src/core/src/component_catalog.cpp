@@ -1,4 +1,4 @@
-#include "openiris/plugin_catalog.hpp"
+#include "openiris/component_catalog.hpp"
 
 #include <set>
 
@@ -19,7 +19,7 @@ Json value_json(const Value& v) {
   return std::visit([](const auto& x) { return Json(x); }, v);
 }
 
-/// The settings a plugin declares, read from a scratch Settings object. Per-eye settings appear
+/// The settings a component declares, read from a scratch Settings object. Per-eye settings appear
 /// once, under their base path.
 Json settings_json(const Settings& s) {
   Json out = Json::array();
@@ -55,10 +55,10 @@ Json item_json(const DeclaredItem& i, bool with_required) {
   return j;
 }
 
-/// A plugin as it declares itself: descriptions, what it reads and produces (measures, models,
+/// A component as it declares itself: descriptions, what it reads and produces (measures, models,
 /// images, regions) and its events, its procedures and its settings.
 Json declaration_json(const std::string& id, const std::string& kind, const std::string& description,
-                      const PluginDeclaration& d, const Settings& settings) {
+                      const ComponentDeclaration& d, const Settings& settings) {
   Json in = Json::array();
   for (const auto& i : d.inputs) {
     Json item = {{"id", i.def->id}, {"required", i.required}, {"note", i.note}};
@@ -106,6 +106,14 @@ Json declaration_json(const std::string& id, const std::string& kind, const std:
     for (const auto& m : d.overlay) marks.push_back(to_json(m));
     j["overlay"] = marks;
   }
+  if (!d.debug_images.empty()) {
+    Json images = Json::array();
+    for (const auto& i : d.debug_images) {
+      images.push_back(
+          {{"id", i.id}, {"title", i.title}, {"help", i.help}, {"black", i.black}, {"white", i.white}, {"stretch", i.stretch}});
+    }
+    j["debug_images"] = images;
+  }
   if (!d.procedures.empty()) {
     Json procs = Json::array();
     for (const auto& p : d.procedures) {
@@ -122,7 +130,7 @@ Json declaration_json(const std::string& id, const std::string& kind, const std:
 
 }  // namespace
 
-Json plugin_kinds() {
+Json component_kinds() {
   return Json::array({
       {{"kind", "frame_set_stage"},
        {"name", "Whole-frame stages"},
@@ -152,32 +160,32 @@ Json plugin_kinds() {
         "so it may keep state across frames; reset() when tracking starts and when the samples jump."}},
       {{"kind", "calibration"},
        {"name", "Calibration"},
-       {"one", "Calibration plugin"},
+       {"one", "Calibration"},
        {"short", "Measures to degrees"},
        {"user",
         "Turn what the stages measure into calibrated data (where each eye looks, in degrees; the head relative "
         "to looking straight ahead) with models fitted by a procedure you run from the Calibrate tab (look at "
         "targets, look straight ahead). Once fitted, applied to every sample as it's tracked."},
        {"developer",
-        "CalibrationPlugin (PLUGINS-SPEC 8): its procedures show targets while the core collects tagged samples; "
+        "Calibration (PLUGINS-SPEC 8): its procedures show targets while the core collects tagged samples; "
         "fit() makes models (oi/model/…), kept in the model store; apply() runs on every sample on the live "
         "thread, after the eye stages, reading the models in effect and writing calibrated outputs."}},
       {{"kind", "analysis"},
        {"name", "Analysis"},
-       {"one", "Analysis plugin"},
+       {"one", "Analysis"},
        {"short", "Samples over time"},
        {"user",
         "Look at the samples over time, both eyes together, and report events: a saccade started, a blink "
         "ended. Live, so a stimulus program can react, and in the recording's events file. They never delay "
         "tracking: they run on a thread of their own."},
        {"developer",
-        "AnalysisPlugin (PLUGINS-SPEC 7): process(const SampleBlock&) for every sample, on the analysis thread; "
+        "Analysis (PLUGINS-SPEC 7): process(const SampleBlock&) for every sample, on the analysis thread; "
         "events with their type, fields and when they happened (PLUGINS-SPEC 3.9); close_spans() ends what's "
         "going on, so every start gets an end. Causal ones run live; the others only offline."}},
   });
 }
 
-Json describe_plugins(const std::string& id) {
+Json describe_components(const std::string& id) {
   load_plugins();
   Json all = Json::array();
 
@@ -197,7 +205,7 @@ Json describe_plugins(const std::string& id) {
     auto stage = info.create();
     if (!stage) continue;
     Settings scratch;
-    // As the tracker gives it to a step of the plugin's own ID (PLUGINS-SPEC 18.7).
+    // As the tracker gives it to a step of the component's own ID (PLUGINS-SPEC 18.7).
     Declarations d(scratch, "pipeline." + info.name + ".", info.name, 0);
     stage->declare(d);
     all.push_back(declaration_json(info.name, "eye_stage", info.description, d.declaration(), scratch));
@@ -205,27 +213,27 @@ Json describe_plugins(const std::string& id) {
 
   for (const auto& info : CalibrationRegistry::instance().all()) {
     if (!id.empty() && info.name != id) continue;
-    auto plugin = info.create();
-    if (!plugin) continue;
+    auto calibration = info.create();
+    if (!calibration) continue;
     Settings scratch;
     Declarations d(scratch, "calibration." + info.name + ".", info.name, 0);
-    plugin->declare(d);
+    calibration->declare(d);
     all.push_back(declaration_json(info.name, "calibration", info.description, d.declaration(), scratch));
   }
 
   for (const auto& info : AnalysisRegistry::instance().all()) {
     if (!id.empty() && info.name != id) continue;
-    auto plugin = info.create();
-    if (!plugin) continue;
+    auto analysis = info.create();
+    if (!analysis) continue;
     Settings scratch;
     Declarations d(scratch, "analysis." + info.name + ".", info.name, 0, true);
-    plugin->declare(d);
+    analysis->declare(d);
     Json j = declaration_json(info.name, "analysis", info.description, d.declaration(), scratch);
-    j["causal"] = plugin->causal();
+    j["causal"] = analysis->causal();
     all.push_back(std::move(j));
   }
 
-  // Which plugin registered each: "core", or a module's name (PLUGINS-SPEC 17).
+  // Which plugin gives each: "core", or a plugin's name (PLUGINS-SPEC 17, 18.1).
   for (auto& j : all) j["plugin"] = registered_by(j.value("kind", ""), j.value("id", ""));
   return all;
 }

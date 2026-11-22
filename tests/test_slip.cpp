@@ -271,7 +271,7 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
     REQUIRE(wait_for([&] { return t.stats().live_processed > 30; }, 60.0));
     auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
     REQUIRE(source);
-    t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "grid"}});
+    t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "grid"}});
     REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 120.0));
     REQUIRE(t.calibration_status()["result"]["ok"] == true);
     const auto model = t.models().get("oi/model/eye");
@@ -380,7 +380,7 @@ TEST_CASE("tracking the slip: the eye model's grid measures each eye's cornea, n
   set(t, "calibration.gaze.eye_model.collect", 0.3);
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 30; }, 60.0));
-  t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "grid"}});
+  t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "grid"}});
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 120.0));
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
   const auto model = t.models().get("oi/model/eye");

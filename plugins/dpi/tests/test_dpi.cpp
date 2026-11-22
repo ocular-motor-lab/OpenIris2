@@ -153,7 +153,7 @@ struct Pipeline1 {
 
   explicit Pipeline1(const std::vector<std::string>& names) {
     load_plugins();  // the DPI stages come from the dpi plugin's module
-    std::vector<PluginDeclaration> declared;
+    std::vector<ComponentDeclaration> declared;
     int k = 0;
     {
       // The source: the eye's image and the cameras' model (PLUGINS-SPEC 3.2, 8.14).
@@ -660,14 +660,14 @@ TEST_CASE("P4 needs P1 and a pupil before it: the layout check says so") {
   }
 }
 
-TEST_CASE("the DPI stages are in plugins.describe, with their outputs and settings") {
+TEST_CASE("the DPI stages are in components.describe, with their outputs and settings") {
   Tracker t;
-  const Json all = t.commands().invoke("plugins.describe")["plugins"];
+  const Json all = t.commands().invoke("components.describe")["components"];
   auto find = [&](const std::string& id) {
     for (const auto& p : all) {
       if (p["id"] == id) return p;
     }
-    FAIL("no plugin " << id);
+    FAIL("no component " << id);
     return Json();
   };
   auto ids = [](const Json& ports) {

@@ -98,7 +98,7 @@ TEST_CASE("plugins: a module built for this core loads; one built for another co
     Settings s;
     Declarations d(s, "pipeline.test.module_stage.", "test.module_stage", 0);
     stage->declare(d);
-    const PluginDeclaration decl = d.take();
+    const ComponentDeclaration decl = d.take();
     REQUIRE(decl.provides.size() == 1);
     REQUIRE(decl.provides[0].def == score);
     const auto layout = SampleLayout::build({decl}, {Eye::Left, Eye::Right});
@@ -140,17 +140,17 @@ TEST_CASE("plugins: a module built for this core loads; one built for another co
 
   // What the module registered works like the core's own.
   Tracker t;
-  const Json described = t.commands().invoke("plugins.describe");
+  const Json described = t.commands().invoke("components.describe");
   bool listed = false;
-  for (const auto& m : described.at("modules")) {
+  for (const auto& m : t.commands().invoke("plugins.list")) {
     if (m.at("name") == "test_good" && m.at("status") == "loaded") {
       listed = true;
-      REQUIRE(m.at("provides").size() == 3);
+      REQUIRE(m.at("components").size() == 3);
     }
   }
   REQUIRE(listed);
   bool stage_listed = false;
-  for (const auto& p : described.at("plugins")) {
+  for (const auto& p : described.at("components")) {
     if (p.at("id") == "test.module_stage") stage_listed = p.at("plugin") == "test_good";
   }
   REQUIRE(stage_listed);
@@ -158,8 +158,8 @@ TEST_CASE("plugins: a module built for this core loads; one built for another co
   REQUIRE(t.commands().invoke("source.test_source").at("source") == "test_source");
   REQUIRE(t.source() != nullptr);
 
-  // An analysis plugin from a module, run by the core.
-  std::vector<AnalysisPluginPtr> analysis;
+  // An analysis from a module, run by the core.
+  std::vector<AnalysisPtr> analysis;
   analysis.push_back(AnalysisRegistry::instance().create("test.module_analysis"));
   REQUIRE(analysis.back());
   Settings settings;
@@ -178,7 +178,7 @@ TEST_CASE("plugins: a module built for this core loads; one built for another co
 
   // A profile naming a stage no plugin provides fails, naming the plugins that didn't load.
   try {
-    t.commands().invoke("pipeline.add", {{"plugin", "iris.nowhere"}});
+    t.commands().invoke("pipeline.add", {{"component", "iris.nowhere"}});
     FAIL("an unknown stage was accepted");
   } catch (const std::exception& e) {
     const std::string what = e.what();

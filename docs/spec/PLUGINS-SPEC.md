@@ -19,10 +19,10 @@ The interface parts (settings in the Eyes tab, Monitor panels, the Debug tab) co
 4. [Views and scopes](#4-views-and-scopes)
 5. [Requirements and checks](#5-requirements-and-checks)
 6. [Stages](#6-stages)
-7. [Analysis plugins](#7-analysis-plugins)
+7. [Analysis plugins](#7-analysis-components)
 8. [Calibration](#8-calibration)
 9. [Frame sources](#9-frame-sources)
-10. [What every plugin can declare](#10-what-every-plugin-can-declare)
+10. [What every plugin can declare](#10-what-every-component-can-declare)
 11. [Defining and documenting](#11-defining-and-documenting)
 12. [Prior art](#12-prior-art)
 13. [Changes to the main specification](#13-changes-to-the-main-specification)
@@ -47,7 +47,7 @@ The interface parts (settings in the Eyes tab, Monitor panels, the Debug tab) co
   several cameras per eye) add pieces; they don't make the simple pieces harder.
 - **Extending OpenIris 2 shouldn't mean editing the core.** A new stage (iris, torsion, DPI, an ML
   pupil detector, face detection) brings its own outputs, settings and overlay.
-- **Plugins depend on what, not on who.** Torsion needs the pupil's center, from whichever step
+- **Components depend on what, not on who.** Torsion needs the pupil's center, from whichever step
   provides it.
 - **No work done twice, and nothing paid for that isn't used.** Images computed once are shared;
   debug images and overlays cost nothing unless someone looks at them.
@@ -56,22 +56,22 @@ The interface parts (settings in the Eyes tab, Monitor panels, the Debug tab) co
 
 ## 2. One rule: inputs and outputs
 
-**Every plugin declares its inputs and its outputs.** That is the whole contract between plugins;
+**Every component declares its inputs and its outputs.** That is the whole contract between components;
 the types below differ only in what they typically take and give.
 
 | Type | Typical inputs | Typical outputs |
 |---|---|---|
 | **Frame source** | cameras, files | images ([3.2](#32-images)), **views** ([4](#4-views-and-scopes)), capabilities; measures for smart cameras ([9.1](#91-a-sources-own-outputs)) |
 | **Stage** | a view, all views of an eye, or the frame set ([4](#4-views-and-scopes)) | measures, views |
-| **Analysis** | samples (both eyes) | events, measures ([7](#7-analysis-plugins)) |
+| **Analysis** | samples (both eyes) | events, measures ([7](#7-analysis-components)) |
 | **Calibration** | measures, over a procedure | **models** (a calibration, the eye model), and from them calibrated measures (gaze) |
 | **Auxiliary sensor** | its own device | timestamped streams (head orientation, triggers): drafted as sources ([9.2](#92-sensors-are-sources-draft)), not built |
 
 The command `source.describe` lists a source's outputs, which follow from what each camera sees
 (`cameras.N.sees`); the definitions are in [docs/outputs/](../outputs/README.md). **Fixed values
-are plugins too:** what a setup doesn't measure is given by a step that declares the same outputs
+are components too:** what a setup doesn't measure is given by a step that declares the same outputs
 as one that measures it (`head.fixed`, a head-fixed setup's head, in place of `head.sensor`,
-[8.12](#812-the-eyes-places-parallax-and-the-head)). Every plugin registers itself with one
+[8.12](#812-the-eyes-places-parallax-and-the-head)). Every plugin registers its components with one
 `OI_PLUGIN`, built as a module that every program loads when it starts or compiled into the core
 with `OPENIRIS_BUILTIN_PLUGINS` ([17](#17-loading-plugins), [SPEC 12.4](SPEC.md#124-building-and-loading)).
 
@@ -84,17 +84,17 @@ frames before it; it never waits for itself.
 
 ## 3. Outputs: measures, images, models, events
 
-Everything a plugin produces is an **output**, declared once with a name. There are four kinds:
-measures, images and models, which other plugins can read, and events, which only consumers
+Everything a component produces is an **output**, declared once with a name. There are four kinds:
+measures, images and models, which other components can read, and events, which only consumers
 (recording, remote clients) receive ([3.9](#39-events)).
 
 ### 3.1 Measures
 
-- **Numbers that are kept:** recorded, sent to remote clients, plotted, read by other plugins. A
+- **Numbers that are kept:** recorded, sent to remote clients, plotted, read by other components. A
   measure is a **named list of fields**, each with a name, a type and units (`dpi/p4`: `p4`, a
   point in px, and its `size`); each becomes a column of the recording, or goes to its shapes file
   ([SPEC 15.3](SPEC.md#153-data-files)). Each has a **status** (`good`, `no_pupil`, `blink`,
-  `held`… [SPEC 10.7](SPEC.md#107-status-and-quality)) and, when the plugin can tell, a
+  `held`… [SPEC 10.7](SPEC.md#107-status-and-quality)) and, when the component can tell, a
   **quality** (0–1).
 - **Every measure is available on every frame.** A stage that doesn't update a measure on some
   frames ([6.3](#63-rates-are-internal)) repeats its last value marked **`held`**, with the frame
@@ -115,8 +115,9 @@ measures, images and models, which other plugins can read, and events, which onl
   only gray, has an input nothing provides; one that reads ahead can't read an image
   ([23.3](#233-the-direction)).
 - *Not built:* images a step gives later steps (a mask, edges), computed once and shared; showing
-  them live in a Debug tab ([15](#15-open-questions), question 7); debug-only images, computed
-  only while someone watches, at **no cost when nobody looks**.
+  them live in a Debug tab ([15](#15-open-questions), question 7). Debug-only images, computed
+  only while someone watches, at **no cost when nobody looks**, are built (2026-11-21,
+  [10](#10-what-every-component-can-declare)).
 - **Draft (2026-11-18, the PI: *"We need to add image as a possible input output between steps,
   not just sources"*):** an image is an input and an output like any other (3.3's rule for models):
   a step provides one (its definition's kind `image`, with its pixel type and size), and later
@@ -133,7 +134,7 @@ measures, images and models, which other plugins can read, and events, which onl
 - **As built (2026-11-19): (b).** An image a step gives is a `StepImage` (width × height numbers,
   NaN where nothing was seen, `flags`, a status): `v.write(ImageOut)` hands the step this frame's
   buffer, which each view keeps from frame to frame (`StepImages`), and `v.get(ImageIn)` an earlier
-  step's. A procedure whose plugin reads an image gets each frame's with the frame, by reference: the
+  step's. A procedure whose component reads an image gets each frame's with the frame, by reference: the
   live thread hands the frame's images to it, the analysis thread keeps those of the frames it
   collects (`TaggedSample::images`, read with `image(in, view)`) and lets the others go. A view
   whose last image is still held takes another from its pool (`StepImagePool`), so nothing is copied
@@ -177,7 +178,7 @@ measures, images and models, which other plugins can read, and events, which onl
   next frame on, as a settings change does ([SPEC 13.4](SPEC.md#134-applying-and-logging-changes)),
   and is logged. A step reads the one in effect when it runs, even if nothing in the profile fits
   it now. The subject's iris width in effect is the core's, from every model made with one
-  ([8.13](#813-the-iriss-true-width-set-by-hand)). Analysis plugins get no models.
+  ([8.13](#813-the-iriss-true-width-set-by-hand)). Analysis components get no models.
 - **One model is given, not fitted:** the cameras' model, `oi/model/camera`, the source's output,
   which the core makes from the rig's settings and makes again when they change
   ([8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft)). Read like any
@@ -193,11 +194,11 @@ measures, images and models, which other plugins can read, and events, which onl
 
 - **Every output has a unique ID and a display name.** The **ID** is what code, profiles,
   recordings and the remote API use; it never changes. The **display name** is what people see; it
-  can be reworded freely. The same holds for fields, settings and plugins.
+  can be reworded freely. The same holds for fields, settings and components.
 - **IDs are namespaced by library,** as in ROS (`geometry_msgs/msg/Pose`): `oi/pupil/center` ships
   with OpenIris 2, `dpi/p4` with the DPI plugin. The prefix names **where the definition lives, not
   who produces it**; only the core defines `oi/` outputs. **IDs describe the output, not the
-  plugin:** two stages that provide `oi/pupil/center` are interchangeable, and each input is
+  component:** two stages that provide `oi/pupil/center` are interchangeable, and each input is
   connected to one of them ([18](#18-steps-and-connections)).
 - **An ID means one fixed list of fields:** changed fields, new ID. A **hash** of the fields
   catches a definition changed without one: the same ID with another hash refuses the module that
@@ -223,7 +224,7 @@ measures, images and models, which other plugins can read, and events, which onl
 
 Some outputs are **core**: defined by OpenIris 2 in the `oi/` library, one file per facet in
 [docs/outputs/oi/](../outputs/README.md). Calibration and analysis can rely on them; other outputs
-(`dpi/p4`…) are read only by plugins that require them. Otherwise they're like any output: recorded
+(`dpi/p4`…) are read only by components that require them. Otherwise they're like any output: recorded
 when a step makes them and the record list names them
 ([3.8](#38-consumers-recording-streams-remote-clients)), drawn through the marks steps declare.
 Whether core outputs should always be columns, `NaN` when nothing produces them, is **[open]**
@@ -245,7 +246,7 @@ OpenIris's data to them.
 
 Fields can have a **geometry type**. Each has a fixed recorded form, so the recorder stores any
 output made of them without code from the step, and the overlay marks a step declares
-([10](#10-what-every-plugin-can-declare)) draw them.
+([10](#10-what-every-component-can-declare)) draw them.
 
 | Type | Examples | Recorded as | Drawn by the mark |
 |---|---|---|---|
@@ -262,10 +263,10 @@ and `vector` (up to N numbers, in the shapes file: a network's embedding,
 
 ### 3.8 Consumers: recording, streams, remote clients
 
-Anything that takes outputs without producing outputs for other plugins is a **consumer**: the
+Anything that takes outputs without producing outputs for other components is a **consumer**: the
 recording, remote clients' sample streams, shared memory and the Lab Streaming Layer (LSL) bridge,
 the Monitor. **Consumers choose what they take from the same catalog of outputs, by the same
-IDs**, the way a plugin declares its inputs.
+IDs**, the way a component declares its inputs.
 
 **The recording** takes the profile's `record` list of output IDs, with wildcards
 (`"record": {"outputs": ["oi/pupil/*", "oi/glints"]}`; `["*"]` when it says nothing); the command
@@ -305,29 +306,29 @@ appeared. Unlike measures, they're **sparse**, and they have **two times,** both
 when it happened (a saccade's onset, dated back by how long before the deciding sample it was on
 the camera's clock) and when it was decided, once the detector was sure. The difference is the
 detection latency, which matters for gaze-contingent experiments. Its frame number is the sample
-that decided it. A plugin declares its events by name (`emits("event/saccade_start")`); their
+that decided it. A component declares its events by name (`emits("event/saccade_start")`); their
 fields are free JSON (`data`), kept all the way. *Not built:* event definitions in
 [docs/outputs](../outputs/README.md), and spans as a start and an end sharing an ID.
 
 **Events are not inputs.** They go only to consumers: the events file (`happened_time`, `type`,
 `data`), remote clients (pushed live, for saccade-contingent stimuli), LSL markers (stamped when it
 happened) and the Monitor's traces, with the core's (commands, settings and state changes), the
-calibration procedures' and remote clients'. Anything another plugin needs on every sample (for
+calibration procedures' and remote clients'. Anything another component needs on every sample (for
 example "in a saccade") is a measure.
 
 **Every start gets an end.** A span cut short (the pupil lost during a saccade, a blink longer than
 its maximum, tracking stopped or the samples jumped) still ends, with `ended` saying why (`lost`,
-`too_long`, `interrupted`); an analysis plugin's `close_spans()` ends what's going on.
+`too_long`, `interrupted`); an analysis component's `close_spans()` ends what's going on.
 
 ### 3.10 At run time: the sample
 
 While tracking, outputs are held in the **sample**: one frame's record of every output, laid out
-when the profile loads from the definitions and the plugins' declarations (`output_store.hpp`).
+when the profile loads from the definitions and the steps' declarations (`output_store.hpp`).
 
-**One declaration.** Each plugin's `declare()` lists everything: its descriptions and settings
-([10](#10-what-every-plugin-can-declare)), the outputs it provides, the inputs it requires or can
+**One declaration.** Each component's `declare()` lists everything: its descriptions and settings
+([10](#10-what-every-component-can-declare)), the outputs it provides, the inputs it requires or can
 use (measures and models alike), what it uses from outside the sample, its events, procedures and
-overlay marks. That list **is** its contract: the load check, the help and `plugins.describe` read
+overlay marks. That list **is** its contract: the load check, the help and `components.describe` read
 it. Sources, stages, calibration and analysis declare the same way.
 
 **Generated types.** The build turns each definition file ([11.1](#111-output-definitions)) into a
@@ -346,14 +347,14 @@ v.set(center_, {.center = {x, y}}, status, quality);
 **The layout,** made when the profile loads and passes the check ([5](#5-requirements-and-checks)),
 gives each output instance of each step that provides it a **slot** in one block of memory per
 frame. How many instances follows from the definition's `scope`: per **view** (raw
-measures in a camera's image), per **eye** (gaze) or per **frame** set (head); a plugin writes the
+measures in a camera's image), per **eye** (gaze) or per **frame** set (head); a component writes the
 instances it's responsible for, whatever its own scope ([4.2](#42-scopes)). A slot holds a status,
 `held`, its producer, a quality and the frame it was measured on, then the fields; lists and
 shapes take the room their definition gives (a `capacity`, the size in use set by a setting such as
 the glints' `max_count`). Each frame starts empty: every slot `not_measured`, its fields NaN.
 
 **Handles.** Each declared input and output is a typed **handle**, a position in the block: per
-frame there are no names to look up, no locks and no allocation. **A plugin can write only the
+frame there are no names to look up, no locks and no allocation. **A component can write only the
 outputs it provides** (no handle, no write). A "can use" input reads as empty when nothing
 provides it. Blocks come from a preallocated pool, like frames ([SPEC 7.2](SPEC.md#72-frame-pool));
 once published, a sample is read-only and **shared by reference** (`SampleRef`) by shared memory,
@@ -367,7 +368,7 @@ queue can't take is dropped and counted (`ahead_dropped`). **Each consumer gets 
 earliest moment when every output it chose is there:** the recording, the Monitor, the analysis
 and a listener that names outputs (`Tracker::on_sample`) wait for those they take; the others get
 it when it's published. Nobody waits for what it didn't ask for, and nobody joins two streams.
-*Not built:* the sample **complete** with the analysis plugins' outputs ([7](#7-analysis-plugins));
+*Not built:* the sample **complete** with the analysis components' outputs ([7](#7-analysis-components));
 a sample their full queue can't take is dropped from analysis and counted, not completed with
 those outputs `skipped`.
 
@@ -432,21 +433,21 @@ after the steps it reads, otherwise in the profile's order ([18.4](#184-the-orde
 
 ## 5. Requirements and checks
 
-- Each plugin declares the inputs it **requires** and those it **can use** when something provides
+- Each component declares the inputs it **requires** and those it **can use** when something provides
   them, measures and models alike ([3.3](#33-models)): `pupil.centroid` bounds the largest pupil by
   the iris's size from the eye model when there is one; torsion without its reference says it
   isn't measured. What makes a model different is how the core keeps it, not how a step reads it.
 - Images and regions are inputs and outputs like the rest ([3.2](#32-images)); a step that needs
   color, on cameras that give only gray, has an input nothing provides. *Not built:*
   requiring a source **capability** ([SPEC 12.2](SPEC.md#122-capabilities)).
-- Requirements name outputs and models, **never another plugin**.
+- Requirements name outputs and models, **never another component**.
 - When a profile loads or the pipeline changes, OpenIris 2 checks that every input is connected to
   a step that produces it and runs **earlier** (a model, or an output read from earlier frames,
   from any step), that no step reads what it provides itself, that one step fits each model, and
   that no connections make a loop ([18.9](#189-the-check)), each problem with a clear message:
-  *"torsion.iris needs oi/pupil/center: no plugin in the profile provides it"*. The profile loads
+  *"torsion.iris needs oi/pupil/center: no step in the profile provides it"*. The profile loads
   with its problems listed (an event each); tracking doesn't start until they're fixed. The
-  interface says what a plugin it can't add yet needs.
+  interface says what a component it can't add yet needs.
 
 ## 6. Stages
 
@@ -461,7 +462,7 @@ after the steps it reads, otherwise in the profile's order ([18.4](#184-the-orde
 - **`reset()`** forgets any state, when tracking starts and when the samples jump: a seek, a step
   anywhere but the next frame, a position or frame number going back (a file looping, a camera
   numbering again), not frames the live path skipped. The sample says so
-  (`SampleInfo::discontinuity`), and the analysis plugins end their spans and reset.
+  (`SampleInfo::discontinuity`), and the analysis components end their spans and reset.
 
 ### 6.2 A stage declares
 
@@ -485,19 +486,19 @@ other frames repeats its measures as `held` ([3.1](#31-measures)); offline it ca
 frame. *Not built:* every stage runs on every frame; a slow step makes the live path skip frame
 sets, counted ([16.1](#161-running-networks)).
 
-## 7. Analysis plugins
+## 7. Analysis components
 
 - Work on **samples** (both eyes, all measures), never on images, through handles. Run on their
   own thread, after the sample is published, so a slow one never delays a frame.
 - Produce **events** (saccade start and end, blinks…) and **measures** (velocity, filtered
   position…), which join **the same sample** a moment later, then **complete**
-  ([3.10](#310-at-run-time-the-sample)). Later plugins read measures, not events.
+  ([3.10](#310-at-run-time-the-sample)). Later components read measures, not events.
 - Declare whether they're **causal** (`causal()`: only past samples, so they can run live) or need
-  future samples (offline only, [SPEC 12.5](SPEC.md#125-analysis-plugins)).
+  future samples (offline only, [SPEC 12.5](SPEC.md#125-analysis-components)).
 - One can require another's outputs (a saccade detector a velocity); they run as every list does
   ([18.4](#184-the-order-steps-run-in)). `reset()` as for stages, and `close_spans()`; re-runnable
   offline on any recording with different settings.
-- *Not built:* analysis measures, so the complete sample: a plugin gets the sample read-only and
+- *Not built:* analysis measures, so the complete sample: a component gets the sample read-only and
   gives events only. One that isn't causal is refused, live and when reprocessing alike.
 
 **Saccades read gaze** (decided 2026-11-11, the PI): `saccades.velocity` (the `events` plugin)
@@ -514,12 +515,12 @@ tests set 100°/s.
 
 ## 8. Calibration
 
-Calibration follows the rule of every other plugin: it declares inputs and outputs, and the
+Calibration follows the rule of every other component: it declares inputs and outputs, and the
 interface is optional. Its inputs are measures; its outputs are **models** ([3.3](#33-models)). A
 step that reads a model requires it or can use it as any input, and reads the last one fitted, so a
 model never makes a loop.
 
-A calibration plugin (`CalibrationPlugin`, `calibration.hpp`) has procedures, a fit, and an
+A calibration (`Calibration`, `calibration.hpp`) has procedures, a fit, and an
 `apply()` that runs on every sample, on the live thread, after the eye pipelines. A procedure runs
 alongside Tracking or Recording (a calibration is usually recorded), not as a state of its own: the
 core moves through its targets (settle, then collect) on the analysis thread, in the samples' own
@@ -535,7 +536,7 @@ The calibrations: in the core `gaze.eye_model` (the 3D eye model), `gaze.pupil`,
 and `torsion.reference`; `gaze.dpi` (the `dpi` plugin), `gaze.embedding` (`webcam`) and `gaze.iris`
 (`sam`, [16.6](#166-a-segmentation-network-for-videos)). *Not built:* presenters other than
 the app's window (8.3), validation ([UI-SPEC 11](UI-SPEC.md#11-open-questions)), fit steps shared
-between plugins (8.1), `oi/model/viewing` and the screen projection (8.5). Details are still open
+between components (8.1), `oi/model/viewing` and the screen projection (8.5). Details are still open
 ([15](#15-open-questions)).
 
 ### 8.1 Collect, fit, apply
@@ -553,12 +554,12 @@ A calibration is a procedure that runs now and then, not on every frame:
 3. **Apply.** At the end of the pipeline, every frame, cheap: raw measures plus the models in
    effect give calibrated measures (`oi/gaze/*`).
 
-**Blended** calibrations are several fit steps run on one collection. A calibration plugin may
-join another's procedure (`CalibrationPlugin::joins`): when the run ends well, the core runs its fit
+**Blended** calibrations are several fit steps run on one collection. A calibration may
+join another's procedure (`Calibration::joins`): when the run ends well, the core runs its fit
 on the same frames and adds its models to the run's. `head.reference` joins any `one_point`, so a
 gaze calibration's one target also sets a head tracker's rest ([8.11](#811-frames-and-references),
 decision 4). *Not built:* fit steps building on each other's models (eye model → kappa → gaze) in
-dependency order, and fit steps shared between plugins; a grid's center target doesn't set a
+dependency order, and fit steps shared between components; a grid's center target doesn't set a
 separate zero.
 
 ### 8.2 Models are small and separate
@@ -611,7 +612,7 @@ and 600 mm). The regressions' screen point and the gaze shown on the calibration
 same. The PI chose Fick over angles symmetric in horizontal and vertical: "sometimes there is no
 screen … I think fick is easier to document".
 
-### 8.4 Plugin roles
+### 8.4 Component roles
 
 | Role | Inputs | Outputs |
 |---|---|---|
@@ -620,11 +621,11 @@ screen … I think fick is easier to document".
 | **Apply stage** | measures, models | calibrated measures |
 
 All of it runs through commands, so the Calibrate tab, a remote stimulus program and offline
-re-fitting are equal clients. One calibration plugin has all three roles (8.1).
+re-fitting are equal clients. One calibration has all three roles (8.1).
 
 ### 8.5 The basic sets
 
-Three sets of plugins cover most labs (agreed 2026-11-09). They differ in how they find the eye and
+Three sets of components cover most labs (agreed 2026-11-09). They differ in how they find the eye and
 the head and in what the subject looks at, and share the eye model:
 
 | Step | Infrared, head fixed | Webcam (MediaPipe) | Head-mounted and VR |
@@ -723,9 +724,11 @@ open ([SPEC 21](SPEC.md#21-compatibility-and-code)). On the ray-traced eyes, a m
 lids, the goggles slipped 2 mm and rolled 2° 0.07° (0.16°), rolled 8° the camera's 0.05° (0.14°);
 on the iris's tissue (below, the same day), 0.05° (0.29°) with the lids, the rest the same.
 On the demo videos (a head roll, cameras still), through their eye models fitted by the iris
-(8.8.4), the two eyes agree within 0.29° (robust SD), both measured in 96 % of the frames (on rings
-at a fixed share of the iris's radius, 0.27° and 95 %; with the globes placed from the glints, a
-light assumed at the camera, 62 %; read in the image, until 2026-11-21, 0.59° and 87 %).
+(8.8.4) on the iris's tissue, the two eyes agree within 0.29° (robust SD), both measured in 97 % of
+the frames (on the full-quality recordings, 0.25°; through the eye models fitted on the earlier
+rings, 0.29° and 96 %; on rings at a fixed
+share of the iris's radius, 0.27° and 95 %; with the globes placed from the glints, a light assumed
+at the camera, 62 %; read in the image, until 2026-11-21, 0.59° and 87 %).
 **Only with an eye model** (the PI, 2026-11-21): torsion is the eye's rotation about its line of
 sight, which only an eye model says where it is; read in the image, the angle also holds Listing's
 law's own torsion and the camera's view. Without one, `oi/torsion/angle` isn't measured and *Set
@@ -797,16 +800,26 @@ torsion reference* doesn't start (`needs_model`); a reference stays through a ne
   sought near the fit. Too few wedges: the whole iris's shift. **The distortion terms stay,
   reported** (`IrisPattern::distortion()`, deg): with the cornea modeled, they are what the eye model
   doesn't account for, not a correction in its place. On the ray-traced eyes about 0.05°, and fitting
-  them or not changes nothing; on the demo videos, a median of 0.56° once around and 0.40° twice
-  around, and dropping them makes the eyes agree worse. Once around is this frame's rings' center
-  against the reference's, relative to the iris (a pupil off the iris's center alike in every frame
-  doesn't show: the reference has it too). The left demo eye's, steady near 0.75°, is the reference
-  frame's own: against references from frames 190 to 200 it is about −0.5° (horizontal), from 230 to
-  240 or from anywhere else in the recording it falls to the frames' own noise, a median size of
-  0.35° in both eyes (about 0.3° each way). About 0.02 mm on the iris, a fraction of a pixel: a
+  them or not changes nothing; on the demo videos, through their eye models fitted on these rings
+  (8.8.4) and against their reference's frames, a median size of 0.61° once around and 0.40° twice
+  around in the left eye, 0.38° and 0.32° in the right (through the eye models fitted on the earlier
+  rings, 0.56° and 0.40°), and dropping them makes the eyes agree worse. Once around is this frame's
+  rings' center against the reference's, relative to the iris (a pupil off the iris's center alike in
+  every frame doesn't show: the reference has it too). The left demo eye's is steady, and it is the
+  reference frame's own: against references from frames 190 to 200 it is about −0.5° (horizontal),
+  shrinking through the steady look (about −0.2° from 230 to 240), and from anywhere else in the
+  recording it falls to the frames' own noise, a median size of about 0.3 to 0.4°. About 0.02 mm on the iris, a fraction of a pixel: a
   reference from one frame carries its pupil center's error into every frame's once-around term,
-  fitted out of the torsion but not out of the whole iris's correlation. The overlay draws a spoke turned by
-  the torsion; the ring and the wedges' weights are in the output ([10](#10-what-every-plugin-can-declare)).
+  fitted out of the torsion but not out of the whole iris's correlation. It draws nothing on the eye:
+  the eye model's grids turn with the torsion (the PI, 2026-11-21: *"the red torsion line can go. The
+  cornea and sclera already shows the torsion quite well"*); the ring and the wedges' weights are in
+  the output ([10](#10-what-every-component-can-declare)).
+  Its **debug images** (10, in debug mode, the PI: *"a debug image to see the undistorted iris"*):
+  the iris now in gray (each ring's gray levels as read, before filtering: `IrisPattern::read`'s
+  `gray`, drawn from its darkest to its brightest), the iris now as compared (the filtered
+  pattern) and the reference's pattern, rings × angles in the iris's true proportions at the
+  band's middle, so torsion is a sideways shift between the last two and what the eye model
+  misses is features that don't line up the same way all around.
 - **The reference** (`oi/model/torsion_reference`, per eye): one frame's iris pattern. The torsion
   step gives each frame's (`oi/torsion/iris_pattern`, an image, [3.2](#32-images)); *Set torsion
   reference* (`torsion.reference`, the center target, 1 s) reads it on the frames it collects and
@@ -893,6 +906,68 @@ scaled with the distance.
   model's error (about 0.1° to 0.2° on the rendered eyes within ±10°, 0.23° to 20°).
 - **Every frame:** the camera where the head step and the slip put it in the head's frame (what
   `GlobeOf` already works out), the eye where it was: no adjustments in the image.
+- **On the image** (the PI, 2026-11-21: *"Can the eye model gaze step add an overlay of the model on
+  top of the eye image?"*): its overlay is the model itself, an **eye** mark ([10](#10-what-every-component-can-declare);
+  the PI: *"a special new type of overlay that is a 3D model with pose … It is important enough"*;
+  *"it is never data"*). Nothing of it is in the sample: the interface works it out where it draws
+  the frame, from what's already there (`EyeModelOnImage`), the eye model in effect, placed as the
+  head and the slip put it when the step follows them (`follow_head`: `GlobeOf` with the head and
+  the slip read by name, `head_now`, as the step's own `place_eyes`), turned as
+  `oi/gaze/eye_orientation` says (the gaze given: a grid's correction, when chosen, and the
+  measured torsion included, so where the drawn eye sits off the eye shows what the correction
+  moves), on the view its gaze is from (`eye_in_image`). It reads as the model's parts in 3D (the
+  PI: *"the cornea spheres, the iris plane, and the globe sphere … not too crowded, but with some
+  3D feeling"*; *"thinner lines without outlines and maybe more lines"*; *"just the part of the
+  cornea that is outside of the sphere of the globe"*; *"we do need to display the iris ring, the
+  intersection of the two spheres does not need a ring"*), in fine lines with no shadow, clipped to
+  the image in the eye views (the PI: *"in the eyes view let's not draw outside the frame of the
+  image"*):
+  - the globe's sphere: its outline (where the camera's rays graze the sclera's sphere) and a
+    grid fixed in the eye, meridians and parallels every 15° about the pupil's axis from the
+    limbus back, where they face the camera, so it bends as the eye turns and turns with its
+    torsion (`sphere_grid`);
+  - the cornea: the same grid on its cap, its sphere's part outside the globe's, from its apex to
+    the limbus, twice as sparse so each of its meridians goes on from every other one of the
+    globe's, in dots (*"dots for cornea for sure"*); the limbus, where the two spheres meet, has
+    no ring of its own;
+  - the iris: its edge on its own plane, the real iris's behind the entrance pupil (about 1 mm
+    behind the limbus for the default eye), the limbus's width over the cornea's magnification,
+    as torsion reads it, each point where the cornea shows it (`eye_show_through_cornea`); the
+    arcs seen in a line, the rest in faint dots, as a pupil's unseen angles: the part whose ray
+    would enter the cornea past its cap (behind the limbus, on the near side), and far turned the
+    part whose ray would pass the cornea's outline (the far side). The typical eye turned 12° and
+    −7° shows all of it; 30° off its camera (turned 35°, less kappa) about a tenth hides behind the
+    limbus, and 40° off nearly half, in two places. Refraction makes it only nearly an ellipse: the one through 16 points of it
+    (`ellipse_through`, the hidden ones placed through the cornea's whole sphere, as if the sclera
+    were clear) is within 0.1 px of every point turned 12°, 0.6 px at 40° next to the outline; the
+    arcs' ends are found by halving, within about 0.5° (up to 4° short next to the cornea's
+    outline, 40° off, where the search can miss a point that shows). Its search runs on the
+    cornea's whole sphere, the cap checked where it settles, a step that would miss the sphere
+    halved (before, a step past the cap's edge on the way stopped it, and points near the limbus
+    looked hidden that weren't: what made parts of the ring come and go as the eye turned, the PI:
+    *"some portions of the iris ring, appear and disappear depending on the gaze direction, it's
+    weird. why?"*; torsion's iris grid reads through the same search). **[open]** That edge, where
+    torsion reads it (`IrisPattern`: the limbus's radius over the magnification near the cornea's
+    axis, 1.134), shows at 0.93 of the limbus's width refracted exactly (the edge that shows as
+    wide as the limbus is at 0.965 of its radius, the cornea magnifying less 5 mm off its axis);
+    on the rendered eyes, 0.935 of the limbus's. So the drawn iris is about 7 % narrower than the
+    iris when the model is right, and placing by hand to it would make the globe that much too
+    big. What a photo shows as the iris's edge is always the limbus, the iris going on under it,
+    so no ring on the iris's plane matches it at every angle (the PI: *"there is no perfect clean
+    solution"*).
+
+  - the pupil's axis, a line from the pupil (the model's entrance pupil) to the cornea's apex, both
+    on it in 3D (the PI: *"the center of the pupil is always aligned with the tip of the cornea
+    right? I wonder if it would look good to connect them"*): a point when the eye faces the
+    camera, longer the more it turns away (the apex 3.1 mm in front of the pupil in the default
+    eye).
+
+  No center (the PI: *"let's not draw the cross for the center, not useful"*). Through a pinhole a
+  circle in 3D shows exactly as an ellipse (`circle_in_image`), and a sphere's outline is such a
+  circle (`sphere_in_image`). The iris costs about 20 µs per eye each time it's drawn (its
+  refraction), only where an interface shows the eye. Where the drawn iris sits off the iris, the
+  model is off: its place, its size, or the subject's iris width. Only on that view: another camera
+  of the same eye shows none.
 - **Glints** (with `use_glints`): the first glint is the nearest light's reflection on the cornea by
   the law of reflection (the rig's lights; none: a light at the camera), and gaze is the eye's
   orientation whose pupil and glint show the vector seen, solved each frame. The cornea is its
@@ -946,7 +1021,7 @@ depth of the eye and the size. Maybe when there are multiple cameras seeing the 
 something we can do about it. But not yet."*): placing by hand is a drawing on the image (the
 globe's center and size, the corners) and its start from the first glint; the eye in 3D is put on
 the camera's ray through the center placed, at the depth the typed or default distance gives,
-moved only when the drawn size clearly disagrees (8.8.1). A plugin's own signal (8.8.2) gets the eye
+moved only when the drawn size clearly disagrees (8.8.1). A component's own signal (8.8.2) gets the eye
 seen orthographically about where it is, which is what its signal's model needs, and DPI's P4 rule
 works in the image (P1, the pupil and the globe's center). With one camera the eye's depth and size
 trade off; more cameras of one eye could tell them apart, later.
@@ -996,13 +1071,13 @@ Every gaze calibration that isn't a physical model is a regression: measured sig
 pupil, the pupil and a glint, a network's embedding), gaze out. They share **one implementation**:
 the regression library (`regression.hpp`) and a base class, `GazeRegression`
 (`gaze_regression.hpp`), which does the targets, the fit, the shift rule, the fallbacks, one target
-and `apply()`. Each kind of input is a **thin plugin**, a subclass whose inputs are fixed and typed
-in its `declare()`, as in every other plugin: **required** (`require<…>()`: no gaze without it) or
+and `apply()`. Each kind of input is a **thin component**, a subclass whose inputs are fixed and typed
+in its `declare()`, as in every other component: **required** (`require<…>()`: no gaze without it) or
 **optional** (`can_use<…>()`, [5](#5-requirements-and-checks)), given raw (with the pupil and a
 glint the model learns p − P1 itself). A new combination of inputs is a new subclass of a few dozen
 lines (`GazePupil`, `calibration_regression.cpp`).
 
-| Plugin | Inputs | Model | Targets |
+| Component | Inputs | Model | Targets |
 |---|---|---|---|
 | `gaze.pupil` (core) | `oi/pupil/center`; can use: the first glint of `oi/glints` | linear unless more terms are asked, λ chosen; with a glint, the shift rule over 3 mm | 9 at ±10° |
 | `gaze.embedding` (`webcam`) | `oi/eyes/embedding` (both eyes) | SaccadeJS's: linear, λ 3, no intercept, raw numbers, frames weighted by the network's rating | 13 at ±10° |
@@ -1058,9 +1133,9 @@ including models and data. Then there can be things added to the log. But not ot
 files." So a run's file is the only kind (decision 1, below).
 
 - **Every run writes a file**, recording or not, fitted or not:
-  `<data folder>/calibrations/<participant>_<date-time>_<plugin>_<procedure>.json`, with a copy in a
-  recording's `calibrations/` (SPEC 15.1). It holds the plugin, procedure, targets, timing and
-  settings (the plugin's, the display's, the rig's, the subject's); the steps in use; the models
+  `<data folder>/calibrations/<participant>_<date-time>_<component>_<procedure>.json`, with a copy in a
+  recording's `calibrations/` (SPEC 15.1). It holds the component, procedure, targets, timing and
+  settings (the component's, the display's, the rig's, the subject's); the steps in use; the models
   fitted with their quality, and those in effect when it started; the build and the model files'
   fingerprints; and **every collected frame** (number, time, target, views, each input's numbers,
   status and quality). The layout is in [file-formats.md](../file-formats.md#calibration-files-calibrationsjson).
@@ -1078,19 +1153,19 @@ files." So a run's file is the only kind (decision 1, below).
   recording's runs are in its `calibrations/`.
 - **The steps must match** (the PI): each file says the steps it was made with, and
   `calibration.check {file}` says how they differ from those in use (the pipeline's two lists, the
-  calibration plugin of each model). Of the pipeline's lists, only the steps that feed what the
-  calibration read count: a step that makes one of its models' plugins' inputs (or one a run lists
-  as read), or feeds a step that does; a step whose plugin isn't here counts. A step it never read
+  calibration of each model). Of the pipeline's lists, only the steps that feed what the
+  calibration read count: a step that makes one of its models' components' inputs (or one a run lists
+  as read), or feeds a step that does; a step whose component isn't here counts. A step it never read
   from, such as the lids for a gaze calibration, makes no difference (the PI, 2026-11-19). When they differ, loading needs a choice: `"pipeline": "use"`
   changes to its steps first (not while tracking), `"keep"` keeps the steps in use (its models do
-  nothing where their plugin isn't there); the app asks *Use its steps*, *Load anyway* or *Cancel*.
+  nothing where their component isn't there); the app asks *Use its steps*, *Load anyway* or *Cancel*.
   A file of another format version doesn't load.
 - **A profile can name some** (`"calibration_files"`, runs' files in order, SPEC 13.1: an eye model
   before a torsion reference read through it), loaded after its steps, beside the profile's file (a
   built-in profile: beside its source's videos). Missing, or made with other steps: the profile
   loads, says so, and keeps its steps.
 - **Fitting again** (`calibration.refit {file, settings}`) fits the file's frames with a new
-  instance of the plugin, its settings and those given (terms, λ, invariance…), and writes a new
+  instance of the component, its settings and those given (terms, λ, invariance…), and writes a new
   file whose `from` names the first; the same settings give the same model. Load it to use it.
 - **Updating offsets:** one target on a calibration loaded from a file re-zeroes it from new frames,
   its file's `from` naming the one loaded.
@@ -1105,7 +1180,8 @@ chose from, so it can't be fitted again.
    2026-11-21). The saved calibration (models alone, `calibration.save`, *Save the calibration…*)
    and a recording loaded as a calibration went; a recording keeps the runs behind its models
    instead. Format version 3: no `kind`; files of version 2 don't load, and the newest-files list
-   leaves them out.
+   leaves them out. Version 4 (2026-11-21, [18.1](#181-the-words)): the calibration is named by
+   `component`, not `plugin`; files of version 3 don't load.
 
 ### 8.8 One target, and a model from the start
 
@@ -1178,19 +1254,28 @@ velocities and torsion; where the eye points needs a zero: a reference frame, or
 `"by_hand": true` in `calibration.list`, no targets), in `gaze.eye_model` and `gaze.dpi` alike, an
 alternative to the grid (decision 6). It holds one frame (decision 2: live, the one at *Run*; on a
 file, the frame shown, [UI-SPEC 12](UI-SPEC.md#12-calibrate)), and the eye model is drawn on each
-eye's image from the camera the model reads (`eye_drawing`, `eye_model.hpp`), orthographic as the
-model. The person moves it until it matches (decisions 1, 3, 4):
+eye's image as the live overlay draws it (the PI, 2026-11-21: *"in the calibrate by hand, let's just
+use the same display with maybe the addition of the corners for the eyelids"*,
+[8.5.3](#853-the-eye-model-in-3d-through-the-cameras-lens)): placed in 3D as Apply would place it
+and turned by the frame's pupil (`calibration.preview`), drawn as the component's eye mark draws
+it: its globe's outline and grid, its cornea's cap, the iris on its own plane through the cornea;
+and the handles: the globe's center, a cross (the live overlay has none), the cornea's o, the
+corners. Nothing is clipped to the image there (the PI: *"in calibrate keep everything! we need to
+see the corners"*).
+(Until then it was drawn orthographically, `eye_drawing`, its globe sized by the pixel size at the
+pupil: about 18 % bigger than the globe's outline through the camera, which made it look like the
+lids' sphere; gone.) The person moves it until it matches (decisions 1, 3, 4):
 
-- **The globe:** a circle at the sclera's radius (12.34 mm for an 11.7 mm iris, the subject's width,
-  [8.13](#813-the-iriss-true-width-set-by-hand)) and a cross at its center (`center`: where the
-  pupil is when its axis points at the camera); its size sets the pixel size at the eye
-  (`mm_per_px`). Drawn from it and the frame's pupil: the pupil's axis, the **limbus** as the
-  ellipse that eye shows (the sharpest thing to match, though near the camera's axis it's barely
-  oval, so the center is placed roughly there), and the **cornea**, along the axis, dashed;
-  sliding it to where the glints show it sets the cornea's center (`cornea_offset_mm`: its share of
-  the pupil's distance), between where the pupil stays inside the cornea's sphere and the pupil
-  itself. The pupil's distance, the eye's size (the gain), is typed; the cornea follows it in
-  proportion.
+- **The globe:** its center (`center`: where the pupil is when its axis points at the camera), a
+  cross to drag, and its outline, the edge to drag: its size sets the pixel size at the eye
+  (`mm_per_px`), typed too. The eye goes where that size and the rig's distances agree (its depth's
+  prior, 8.5.3), so the drawn globe follows the edge only partway. Drawn from it and the frame's
+  pupil: the **iris** (the sharpest thing to match, though near the camera's axis it's barely oval,
+  so the center is placed roughly there), and the **cornea**, its cap, with an o at its sphere's
+  center through the lens; sliding the o along the pupil's axis to where the glints show it sets
+  the cornea's center (`cornea_offset_mm`: its share of the pupil's distance), between where the
+  pupil stays inside the cornea's sphere and the pupil itself. The pupil's distance, the eye's size
+  (the gain), is typed; the cornea follows it in proportion.
 - **Kappa** typed in (5° nasal); **the eye's corners**, for the lids
   ([24.10](#2410-the-eyelids-on-the-eye-model-each-lid-on-the-globe-through-the-corners): the model
   in effect's, else the typical ones, moving with the globe until dragged); the
@@ -1212,10 +1297,15 @@ model. The person moves it until it matches (decisions 1, 3, 4):
   looked at without the video, which a clinic may not keep.
 - *Follow the video* draws the model on the frames as they come, changing nothing.
 
-**Through commands** ([8.4](#84-plugin-roles)): `calibration.start` holds the frame (phase
+**Through commands** ([8.4](#84-component-roles)): `calibration.start` holds the frame (phase
 `placing`); `calibration.placing` gives each camera's image (gray, base64) and per eye the pupil,
-glints, iris size, the rig's camera and where to start; `calibration.place {placed}` fits it (one
-that doesn't fit is refused and the frame kept); `calibration.stop` cancels. `placed`, the frame's
+glints, iris size, the rig's camera and where to start; `calibration.preview {placed}` how a
+placement shows before it's applied (per eye `"eye"`, the eye as Apply would place it, the eye
+model's values for one eye, and `"orientation"`, its turn by the pupil, w, x, y, z, absent without
+one, which the interface draws as the eye mark does; or `"why"` it isn't placed; an eye's
+`"pupil": [x, y]` in place of the frame's when following the video: `Calibration::placing` given
+the placement in `TaggedSample::placed`); `calibration.place {placed}` fits it (one that doesn't fit is refused and
+the frame kept); `calibration.stop` cancels. `placed`, the frame's
 tag (`TaggedSample::placed`), is `{"left": {"center": [x, y], "mm_per_px", "shape": {"pupil_distance_mm",
 "cornea_offset_mm", "cornea_radius_mm"}, "kappa_deg": [h, v], "corners"}, "right": {…}, "zero": bool}`;
 a shape no eye has (`EyeShape::plausible`) is refused; none given, the default eye's.
@@ -1257,12 +1347,12 @@ placement measured against the truth; the globe found from ellipses over many fr
 
 #### 8.8.2 A signal the eye model computes gaze from
 
-The eye model computes gaze from the pupil, or the pupil-to-glint vector. A plugin can give it
+The eye model computes gaze from the pupil, or the pupil-to-glint vector. A component can give it
 another signal (`EyeModelSignal`, `eye_model_signal.hpp`; `make_eye_model_calibration`): its
 inputs, its fit on top of the pupil's (the globe and kappa still from the pupil), gaze from it, and
 where it puts the eye's center (`center_seen_px`). The eye model does the rest: placing by hand, one
 target, the grid (and the correction when chosen, on the signal's residuals; `correction`: `none` by
-default, `linear` or `quadratic`), the globe, the head and the slip. The calibration is the plugin's, with its
+default, `linear` or `quadratic`), the globe, the head and the slip. The calibration is the component's, with its
 own name and settings, and gives `oi/model/eye` (the signal's values under each eye's `signal`).
 The DPI plugin's `gaze.dpi` is the first ([DPI-SPEC 9](DPI-SPEC.md)): P4 = zero + R × (the eye's
 turn as the camera sees it) + w × P1, R from Le Grand's 6.5 mm, w from 1.
@@ -1281,7 +1371,7 @@ a clinic's nine positions of gaze, a grid another program showed.
 calibration with a grid; live, nothing changes. (*N targets* on a file that gives its targets stays
 SPEC 16.9's draft.)
 
-1. **A stretch of the file** (`calibration.start {plugin, procedure, "window": [first, last]}`, the
+1. **A stretch of the file** (`calibration.start {component, procedure, "window": [first, last]}`, the
    file's frames; by default from the frame shown, a minute's worth): run through as fast as
    possible, nothing recorded, as the reference tracker's run is (OMLAB-SPEC 5.1); a minute of the
    file at most, and 12,000 frames (every stride-th of more). Tracking or not; refused while
@@ -1311,7 +1401,7 @@ SPEC 16.9's draft.)
    clusters spread against the targets (`scale`) says when the grid isn't what was shown.
 6. **The targets** (`calibration.place {"placed": {"targets": [[h, v] or null, …], "version": n}}`,
    one per cluster, null: discarded): each kept cluster's fixations' frames tagged with its target,
-   and the plugin's grid fit, as live. Targets that don't fit are refused and what was found kept,
+   and the component's grid fit, as live. Targets that don't fit are refused and what was found kept,
    to correct; so is an answer to an older finding (`version`).
 
 **Through commands** (8.4): `calibration.fixations` gives what was found: the stretch (`window`;
@@ -1357,10 +1447,14 @@ it can't give, *"of course it cannot fit kappa or a reference position since it 
 targets"*.
 
 - **The loss:** each frame's iris read through the eye model and its cornea (`IrisPattern`, 8.5.1),
-  against the steady look's best frame read the same way; the mean peak correlation over the frames
+  against one frame of the steady look read the same way; the mean peak correlation over the frames
   (a frame not read counts 0). If the globe is where it is and the size it is, the iris unwraps the
   same on every frame but for its torsion; wrong, each frame unwraps as if the eye were turned
-  otherwise.
+  otherwise. **One reference frame for the whole fit** (2026-11-21, the PI: *"keep one ref frame for
+  the entire process"*): the one with the most iris seen through the eye where the fit starts, read
+  through each globe tried, and kept for what's measured after. Chosen again for each globe, the
+  winner switched among near-ties (six times between two globes 10 px apart), each with its own
+  pupil center and glints, and the loss jumped with it: the fit settled where a switch scored high.
 - **The parameters:** each eye's globe, where it shows in the image and its size (its pixel size at
   the pupil); kappa, the reference direction and the camera stay the model's. The size kept within
   30 % of where it starts, a plain bound: the iris alone would let it grow until the eye barely
@@ -1381,13 +1475,30 @@ loss's best point moved to make up for the refraction.
 
 | The eye models | mean correlation | both eyes measured | left − right | the two eyes' gaze, left − right |
 |---|---|---|---|---|
-| where Calibrate by hand starts | 0.56 | 88 % | 0.27° | +23.3° horizontally, −0.4° vertically |
-| fitted by the iris | 0.64 | 95.7 % | 0.27° | +5.9° (+4.5 to +8.1), +3.1° |
+| where Calibrate by hand starts | 0.58 | 91 % | 0.27° | +23.3° horizontally, −0.4° vertically |
+| fitted by the iris | 0.65 | 97.4 % | 0.27° | +6.5° (+5.3 to +9.3), +3.4° |
 
 The fit never sees the other eye or a target, yet the eyes' gaze comes together: what's left
-horizontally is about the vergence of a look 60 to 70 cm away with the typical kappa. The globes as
-placed earlier the same day from the glints (a typical eye's ratio) were 27° apart, with 63 % of the
-frames measured; fitted without the cornea, 83 %.
+horizontally is about the vergence of a look 55 cm away with the typical kappa, and vertically
+mostly the cameras' relative pitch the joint fit finds (+4.2°, below). The globes as placed earlier the same
+day from the glints (a typical eye's ratio) were 27° apart, with 63 % of the frames measured; fitted
+without the cornea, 83 %. The table is on the iris's tissue (8.5.1); on the earlier rings the fit
+gave 0.64, 95.7 %, 0.27°, and +5.9°, +3.1°.
+
+**The demo's eye models** (`sample-videos/JorgeEyeModels.json`, the PI: *"refit the model and save it
+with the demo images"*) are this fit's, on the iris's tissue, one reference frame for the whole fit
+(frames 191 and 200): the left globe at (172.6, 115.2) px, 0.0736 mm a pixel, the right at (119.3,
+94.3) px, 0.0763 mm a pixel (on the earlier rings (171.4, 110.6) px, 0.0796, and (117.0, 91.7) px,
+0.0781; with the reference chosen again for each globe tried, (173.2, 120.6) and (121.0, 96.0) px,
+each where a switch of frame scored high). With one frame the loss is smooth: along the line from the
+earlier globes to the per-globe fit's, one broad peak. **How well the globe is known:** the same fit
+on the full-quality recordings (the same frames, lossless), whose reference frames came out 193 and
+199, lands at (170.5, 112.3) and (119.3, 96.1) px, 0.0756 and 0.0742: 2 to 3 px and 3 % from these,
+which is what the reference frame's own errors (its pupil's center, its glints) leave; the joint
+fit's own iris fit (below, the globe moved in 3D, the lens fixed) puts the globes at (170.6, 112.7)
+and (121.5, 94.6) px. Beyond the sandwich's ±0.1 to 0.4 px, so a reference from several frames
+(8.5.1's open question) would help here too. Torsion through these models, 97 % and 0.29° (8.5.1);
+the two eyes' gaze as close as through the earlier rings' models (above).
 
 **Both eyes together** (2026-11-21, the PI: *"Use binocular data and assumption that most times gaze
 vectors should converge at one point or close to one point to estimate kappa"*, *"with enough
@@ -1441,13 +1552,15 @@ these goggles; the lens's center taken at the image's, which a turn of the camer
 
 | | the vertical disparity, median (robust SD) | torsion left − right (robust SD) | both eyes measured |
 |---|---|---|---|
-| each globe by its iris, kappa typical, the rig's cameras | +4.1° (0.87°) | 0.71° | 97 % |
-| the joint fit: nasal kappa 7.6° ± 0.1, relative roll −2.0° ± 0.1, relative pitch +4.2° | +0.02° (0.52°) | 0.57° | 97 % |
+| each globe by its iris, kappa typical, the rig's cameras | +4.1° (0.77°) | 0.76° | 97.5 % |
+| the joint fit: nasal kappa 7.5° ± 0.1, relative roll −2.1° ± 0.1, relative pitch +4.2° | −0.01° (0.45°) | 0.51° | 97.5 % |
 
 The two eyes then move together vertically through the whole recording; horizontally they converge
-8° to 10°, a look 35 to 40 cm away with that kappa (the typical 5°: about 60 cm). The gaze spans
-about ±50°, wider than eyes usually turn: the eyes' size, the iris's to fit, is the weakest part
-(its depth kept within 30 % of the rig's, a plain bound).
+7° to 11° (5 to 95 %), a look 35 to 50 cm away with that kappa. The gaze spans about ±40° (1 to
+99 %), wider than eyes usually turn: the eyes' size, the iris's to fit, is the weakest part (its
+depth kept within 30 % of the rig's, a plain bound). On the iris's tissue (8.5.1), one reference
+frame for each iris fit; on the earlier rings, +4.1° (0.87°), 0.71°; the joint fit 7.6°, −2.0°,
++4.2°, +0.02° (0.52°), 0.57°; the gaze ±50°.
 
 *Not built:* the procedure (the 3D eye model's, from a file or live, no targets); the iris of eyes
 whose iris shows little texture; the pupil's own refraction for gaze (8.5.2); the binocular fit as
@@ -1608,7 +1721,7 @@ there; nothing to configure. The roles are the plan (decision 6); the last colum
 | Eye corners (webcam) | where the eye is in the head | no |
 | Torsion | the third angle of the eye's orientation | yes |
 
-A plugin can give the eye model a signal of its own
+A component can give the eye model a signal of its own
 ([8.8.2](#882-a-signal-the-eye-model-computes-gaze-from)): `gaze.dpi`'s P1 and P4.
 
 **A regression stacks all its inputs** in one vector (each point's x and y, a vector's numbers) and
@@ -1637,7 +1750,7 @@ which the eye model follows (8.12).
 6. **The eye model's roles are the plan, not the next step** (the PI: "too complicated for now").
 7. **No common mode:** a regression's inputs go in as they are, their average not subtracted.
 8. **A regression's terms:** linear by default; quadratic, cubic and interaction terms are options,
-   off by default (`RegressionTerms`; `calibration.<plugin>.quadratic`, `.cubic`, `.interactions`,
+   off by default (`RegressionTerms`; `calibration.<component>.quadratic`, `.cubic`, `.interactions`,
    not in `gaze.embedding`), on the standardized inputs, linear only past 12 inputs; λ chosen by
    left-out targets. Cubic terms need more than 9 targets.
 9. **Each part of the rig is fixed to the world or to the head** (the PI): every camera, with its
@@ -1732,7 +1845,7 @@ rest posture pitched or rolled (VARJO-SPEC question 9).
    head at rest, one run places the eyes (8.8) and, when a tracker measures the head, takes its
    heading (decision 2); on a desk there's nothing to take. A blended calibration (8.1):
    `head.reference` has no procedure of its own and joins any `one_point`
-   (`CalibrationPlugin::joins`), keeping the tracker's median heading and position, `oi/model/head_reference`,
+   (`Calibration::joins`), keeping the tracker's median heading and position, `oi/model/head_reference`,
    for `head.sensor`. The device's own pose is `oi/head/tracker_pose`, the zeroed one
    `oi/head/orientation` and `oi/head/position`.
 
@@ -1903,10 +2016,11 @@ around."
     the world is the tracker's space;
   - a camera's view of the face: the face's pose turned and moved by the camera's place in the rig
     (`rig_camera_pose`: x from the head toward the camera, z the image's up). The position is the
-    nose tip's, as the face step measures it, not the point between the eyes;
+    point between the eyes: the face step's generic face has it at its origin, midway between its
+    outer eye corners (2026-11-21; it was the nose tip, 43 mm off);
   - neither: not measured.
-- **`head.reference`** sets a tracker's reference (decision 16): a calibration plugin with no
-  procedure of its own that joins any `one_point` (`CalibrationPlugin::joins`, a blended
+- **`head.reference`** sets a tracker's reference (decision 16): a calibration with no
+  procedure of its own that joins any `one_point` (`Calibration::joins`, a blended
   calibration, 8.1). When the gaze calibration's one target ends well, the core runs its fit on the
   same frames: the median heading and position over the run, `oi/model/head_reference` (`yaw_deg`,
   `position_mm`; the heading's spread as its quality), said in the run's message. No tracker:
@@ -1917,7 +2031,7 @@ around."
 - **Profiles:** both Varjo profiles have `head.sensor` and `head.reference`; the webcam's (MediaPipe)
   and the face video's (SAM) `head.sensor` after the face step; the DPI rigs' `head.fixed`. The
   Monitor's head panel shows the head in the world (UI-SPEC 6.2).
-- *Not built:* the face's offset from the nose tip to the point between the eyes; gaze in the world
+- *Not built:* gaze in the world
   with cameras on the world (a webcam with a measured head: the eye in the head is the head's pose
   undone from the eye in the world, 8.11); both eyes' gaze in the world; an IMU (sensors as
   sources, 9.2); a tracker's reference without a gaze calibration; fitting a calibration file again
@@ -1983,7 +2097,7 @@ again when the settings, the eye model or the camera change, placed every frame)
   default eye's before a calibration; its P4 rule takes the globe's center in the image;
 - torsion and the eyelids take the eye in 3D (`GlobeOf::eye_now`), only when it's the calibration's
   in that camera (otherwise torsion samples the image and the eyelids work without the model);
-  `gaze.eye_model` moves its own eye's camera the same way, and gives a plugin's signal the eye
+  `gaze.eye_model` moves its own eye's camera the same way, and gives a component's signal the eye
   seen orthographically where the globe is (`GlobeOf::geometry`, part 5);
 - `eye.center` builds its geometry about the eye where the calibration found it;
 - the eyes against the screen (the regressions' screen points, the Rig tab's solid eyes,
@@ -2143,7 +2257,7 @@ the size itself in mm is a constant in the calibration").
 
 **The setting:** `subject.iris_mm`, per eye, 11.7 mm (8 to 16), declared once by the core
 (`declare_subject`, `eye_model.hpp`) in the tracker, whatever the profile, and when a saved run is
-fitted again; read by path (`subject_iris_mm`), so no plugin declares it and it shows in no step's
+fitted again; read by path (`subject_iris_mm`), so no component declares it and it shows in no step's
 card. Like the participant, it's the subject's: in the profile's settings, but changing it isn't a
 change to the profile. The Settings view shows it in *This subject*.
 
@@ -2183,9 +2297,11 @@ with `model` and `reason`. Nothing is spent per frame.
    `models.reset {}`: every model in effect forgotten at once. **Loading
    a calibration brings back its width,** locked; a model still in effect made with another width
    is forgotten, with an event.
-3. **Torsion has no iris radius of its own:** with the eye model its rings go to 85 % of half the
-   model's `iris_mm`; without it, to the iris's outline from a step that finds the iris
-   (`oi/iris/ellipse`), else 2.4 pupil radii.
+3. **Torsion has no iris radius of its own:** its rings go to 85 % of half the model's `iris_mm`
+   (since 2026-11-21 torsion needs the eye model). The iris's outline, where no step measures it on
+   a frame, comes from its true width through the eye model (the PI, 2026-11-21): `iris.sam` gives
+   its ellipse only on frames it measured. *Not yet:* the eyelid step still scales by 2.4 pupil
+   radii without an iris step (its search's constants were tuned on that scale).
 4. **No iris size typed in by hand** in the Eyes tab: the pixel size at the eye comes from the rig,
    a step that finds the iris, or Calibrate by hand. What's lost: a one-target regression's average
    eye takes the rig's pixel size rather than one set per subject. The PI agreed ("ok"), unsure.
@@ -2220,8 +2336,8 @@ The plan was always that torsion reads `oi/iris/ellipse`, whatever step gives it
 view, after the pupil:
 
 1. **It gives the iris's outline,** `oi/iris/ellipse`, every frame: the limbus as the eye model in
-   effect shows that eye, from the frame's pupil and the model's width, as Calibrate by hand draws
-   it (`eye_drawing`). Without an eye model, not measured.
+   effect shows that eye, from the frame's pupil and the model's width, as the eye model's overlay
+   draws it (`eye_in_image`). Without an eye model, not measured.
 2. **Not centered on the pupil.** The limbus is 10.86 mm from the center of rotation, the pupil
    10.4 mm, so as the eye turns the iris's center moves off the pupil's (0.23 mm at 30°, about 5 px
    at 0.045 mm per pixel), an ellipse narrower the more the eye is turned. A subject's pupil off the
@@ -2450,13 +2566,13 @@ off with `source.varjo.gaze`). Nothing reads a sensor at its own rate.
 **Devices and sources** (proposed, question 1; the PI: "it could be that the rig or rig controller
 or something is running and splits the data into frames for the camera source and sensor stuff"):
 
-- **A device** is what a plugin opens once and runs (a headset, the cameras on one bus, an IMU, a
+- **A device** is what a component opens once and runs (a headset, the cameras on one bus, an IMU, a
   DAQ, a recording being played); it splits what comes in into sources. The rig
   ([8.9](#89-the-camera-calibration)) stays a description with no code; the device is what runs.
 - **A source is one stream a device gives:** **cameras** (frames, views, and outputs with each
   frame, 9.1: `FrameSource`) or **a sensor** (outputs at its own rate, each value with its time). A
   Varjo headset is one device with three sources: eye cameras, head pose, gaze. A sensor is not a
-  plugin type of its own (SPEC 12.1; SPEC 8's *aux sample*).
+  component type of its own (SPEC 12.1; SPEC 8's *aux sample*).
 - **The profile lists sources,** `"sources": [{"type": "varjo.cameras"}, {"type": "varjo.head"},
   {"type": "varjo.gaze"}]`, in place of `source`; leaving one out is how a profile does without it,
   with no setting for it. The camera source makes the frame sets, which pace the samples (one per
@@ -2472,7 +2588,7 @@ or something is running and splits the data into frames for the camera source an
 waiting; a value an earlier frame set had is *held*; none within two of the sensor's periods, *not
 measured*. Reprocessing uses the same rule (decision 1); interpolating waits for
 [23](#23-time-streams-and-steps-that-read-over-time-draft). A step that needs a sensor's whole
-stream (a VOR gain from a 1 kHz gyroscope) is an analysis plugin (question 5).
+stream (a VOR gain from a 1 kHz gyroscope) is an analysis component (question 5).
 
 **Recorded at its own rate:** a file per sensor in the session folder (`<session>_<source>.tsv`,
 [SPEC 15.1](SPEC.md#151-session-folder)): its time, then its outputs' columns, named as the samples
@@ -2499,7 +2615,7 @@ simulated headset (its truth tests the rest), then the headset (decision 3), `he
 2. *Answered (decision 1).*
 3. *Answered ([23.7](#237-questions-all-decided), question 5):* both files.
 4. *Answered (decision 2).*
-5. *Streams at a sensor's own rate,* for analysis plugins and remote clients: taken up in
+5. *Streams at a sensor's own rate,* for analysis components and remote clients: taken up in
    [23](#23-time-streams-and-steps-that-read-over-time-draft), decided in 23.7 (a remote client
    subscribes to a stream by name, at its own rate).
 6. *Answered (decision 3).*
@@ -2513,9 +2629,9 @@ simulated headset (its truth tests the rest), then the headset (decision 3), `he
 2. **Varjo's head pose is a source of its own,** even if rather artificially.
 3. **The first real sensor is the Varjo headset.**
 
-## 10. What every plugin can declare
+## 10. What every component can declare
 
-Besides its inputs and outputs (models among them, [3.3](#33-models)), each plugin can declare, in
+Besides its inputs and outputs (models among them, [3.3](#33-models)), each component can declare, in
 the same `declare()` ([3.10](#310-at-run-time-the-sample)):
 
 - **Settings,** each with type, default, range, units and help
@@ -2527,7 +2643,7 @@ the same `declare()` ([3.10](#310-at-run-time-the-sample)):
     selects (below, above, or a band around it, optionally on the image smoothed as the step does),
     a **circle** (the setting as radius, diameter or area), or a **range**'s two circles. Values
     come from the setting or other settings by path; circles are centered on a point output
-    (`oi/pupil/center`) or the image's center. It's data the plugin catalog carries, so the Help and
+    (`oi/pupil/center`) or the image's center. It's data the component catalog carries, so the Help and
     remote clients see it, and a new stage brings its previews with no change to the interface;
   - a **typed** number (a port, a camera's index: a box, never a slider), **named values** shown
     as words ("All cores" for 0 threads), a **path** to a folder or file (an interface offers its
@@ -2557,17 +2673,45 @@ the same `declare()` ([3.10](#310-at-run-time-the-sample)):
   **spot** (a point, optionally a ring its diameter field gives; each item of a list, or each point
   of a polygon with its diameter from a vector field), **cross** (a center), **contour** (a radial
   field, gaps and faint dots where unseen), **ellipse** (full axes, angle in degrees), **outline**
-  (a closed polygon), **line** (an open polygon, its label at its end), **square** (a center, its
-  side and turn from number fields: where a step searched). Each has an output, a field by name and
-  a color (`#RRGGBBAA`); optionally a **label** and a number field after it (`value`: "Face
-  0.93"), the words said when the output isn't measured (`missing`: "Pupil not found"), and for a
-  frame's output the field naming its camera (`camera`). `plugins.describe` gives each plugin's
+  (a closed polygon), **square** (a center, its
+  side and turn from number fields: where a step searched), and **eye**, the 3D eye model with its
+  pose (the PI: *"a special new type of overlay that is a 3D model with pose or something like
+  that. It is important enough"*; *"then it does not need new data. We just need a new type of
+  thing to draw"*): its field a quaternion, the eye's orientation (`oi/gaze/eye_orientation`'s),
+  `model` the eye model it draws (`oi/model/eye`), `follow` the step's setting that says whether
+  it follows the head and the slip (`…follow_head`), `step` its grid's spacing; the interface works
+  out the rest where it draws, nothing of it in the sample (`EyeModelOnImage` for any interface in
+  C++: the models in effect and the cameras' model from `calibration.list`, the head and the slip
+  read by name), and draws it in the kind's own look, fine lines with no shadow
+  ([8.5.3](#853-the-eye-model-in-3d-through-the-cameras-lens)). Each has an output, a field by
+  name and a color (`#RRGGBBAA`); optionally a **label** and a number field after it (`value`:
+  "Face 0.93"), the words said when the output isn't measured (`missing`: "Pupil not found"), and
+  for a frame's output the field naming its camera (`camera`). In the eye views the marks are
+  clipped to the image. `components.describe` gives each component's
   `overlay`; the interface reads fields by name (`read_output_of_view`, `find_field`) and draws
   nothing of its own about what was found. The pupil, glint, P1 and P4, eye-center, eyelid, face
-  and iris steps declare theirs; `torsion.iris` a spoke turned by the torsion, no number, no words
-  when not measured (the PI: "just the horizontal line is fine"), the ring and wedges it fits kept
-  in its output for debug images. A setting's **preview** is the other drawing: from settings,
+  and iris steps declare theirs; `torsion.iris` none (its spoke went once the eye model's grids
+  turned with the torsion), the ring and wedges it fits kept in its output for debug images. A calibration's every-frame step declares one the same way: the
+  3D eye model (`gaze.eye_model`, `gaze.dpi`) its eye mark. A setting's **preview** is the other drawing: from settings,
   while they change.
+- **Debug images** (2026-11-21, the PI: *"a debug image to see the undistorted iris over time"*,
+  *"Those images should not take any cpu and only be active in debug mode, a main system setting.
+  And they are only available locally"*): pictures a step makes of its own workings, for people
+  (`d.debug_image(DebugImageDef)`: an id, a title, help, the values drawn black and white, or
+  `stretch` from the image's own darkest to its brightest), data the catalog carries
+  (`debug_images`), so an interface lists them with no code about the step. In `process()`,
+  `v.debug(handle)` gives this frame's buffer (`DebugImage`: width × height numbers, NaN where
+  nothing was seen, how tall a row is drawn against a column's width) **only while debug mode is
+  on (`debug.mode`, [SPEC 13.2](SPEC.md#132-layers)) and an interface on this computer looked at
+  that image within the last second**; otherwise null, for one atomic read and no clock. The step
+  fills it and marks it made; the core publishes it once the step ran (`DebugImages`,
+  `debug_image.hpp`), and a buffer the interface still holds isn't written over. Asking for the
+  newest (`Tracker::debug_image`, `Client::debug_image`) is what says it's looked at: there's no
+  start or stop, so a closed image or a gone interface stops it within a second, and debug mode
+  turned off stops them all from the next frame. **Local only:** never in the sample, a
+  recording, a stream or the remote API; a remote client has none. Eye steps on the live path
+  only, for now. `torsion.iris` declares three ([8.5.1](#851-torsion-from-the-iris-pattern)).
+  The Debug tab shows them ([UI-SPEC 14](UI-SPEC.md#14-debug)).
 - **Traces** (which measures make Monitor panels, with units and a suggested scale,
   [UI-SPEC 6.1](UI-SPEC.md#61-trace-panels)), **commands** for the remote API
   ([SPEC 14](SPEC.md#14-commands-and-remote-control)), and **one optional panel** with its own draw
@@ -2585,14 +2729,14 @@ settings in `declare_settings()`.
 
 ### 11.1 Output definitions
 
-- **Each output is defined once, in its own small JSON file,** independent of any plugin
+- **Each output is defined once, in its own small JSON file,** independent of any component
   (`docs/outputs/oi/pupil/center.json`): ID, display name, kind, status, descriptions, what its
   quality means, fields with units, array sizes. Producers and consumers both refer to it, as with
   ROS's message files ([12](#12-prior-art)). The core's library is `docs/outputs/`; a plugin's own
   is its `outputs/` folder ([18.10](#1810-output-definitions-load-with-their-module)). JSON, like
   profiles and sidecars, read by C++, Python and MATLAB.
 - **The build generates the C++ types** from them (`openiris_outputs_gen`, run by CMake), measures
-  and models alike (`oi::out::PupilCenter`, `oi::out::ModelEye`), so a plugin can't write a field
+  and models alike (`oi::out::PupilCenter`, `oi::out::ModelEye`), so a component can't write a field
   that isn't defined; recording sidecars take their column descriptions from the same files
   ([3.10](#310-at-run-time-the-sample)).
 - **A measure's `scope`** (`view`, `eye` or `frame`) decides how many of it each sample holds.
@@ -2611,26 +2755,26 @@ settings in `declare_settings()`.
 
 ### 11.2 Two levels of description
 
-Every plugin and output (models included) has two descriptions; a setting has one, its `help`:
+Every component and output (models included) has two descriptions; a setting has one, its `help`:
 
 - **For users:** what it does and when to use it, in plain words ("Finds the pupil. Works for
   most desktop eye trackers with infrared light.").
 - **For developers:** the contract and how it works: inputs, outputs, models, the algorithm,
   assumptions, references.
 
-A plugin also has a **short line,** at most 60 characters, for lists ("Head pose typed in, for a
-chin rest or bite bar"): `describe(name, summary, user, developer)`, given by `plugins.describe` as
+A component also has a **short line,** at most 60 characters, for lists ("Head pose typed in, for a
+chin rest or bite bar"): `describe(name, summary, user, developer)`, given by `components.describe` as
 `summary` and shown by the Add card and the Settings view
-([UI-SPEC 13.4](UI-SPEC.md#134-adding-to-the-data-pipeline)). A test checks every plugin has one.
+([UI-SPEC 13.4](UI-SPEC.md#134-adding-to-the-data-pipeline)). A test checks every component has one.
 
 ### 11.3 Where the documentation appears
 
 Everything shown is generated from the declarations and definition files, so it can't drift from
-the code. `openiris2 --describe [plugin]` prints `plugins.describe`'s JSON (with `kinds` and
+the code. `openiris2 --describe [component]` prints `components.describe`'s JSON (with `kinds` and
 `modules`): descriptions, inputs, outputs, settings, procedures, overlay, as GStreamer's
-`gst-inspect` does ([12](#12-prior-art)); remotely, `plugins.describe` and `outputs.describe`; the
+`gst-inspect` does ([12](#12-prior-art)); remotely, `components.describe` and `outputs.describe`; the
 app's Plugins help reads the same, and its Add card says what a step needs that nothing gives yet.
-*Not built:* readable text from `--describe`, and reference pages generated per plugin and per
+*Not built:* readable text from `--describe`, and reference pages generated per component and per
 output (`docs/outputs/README.md` is written by hand).
 
 ## 12. Prior art
@@ -2702,7 +2846,7 @@ Decisions taken while a section was drafted are listed in that section too, with
 | 2026-11-08 | Orientations are a quaternion plus an `euler` field: three angles named by the axis they rotate about (z, y, x), in a sequence written in the standard notation (Fick `ZYX` by default, Helmholtz `YZX`…), chosen by the profile and stated in the sidecar. |
 | 2026-11-08 | Outputs are defined once in their own JSON files, independent of plugins (as in ROS). A small C++ tool run by CMake generates the C++ types and column descriptions from them; libraries of definitions outside OpenIris 2 do the same. |
 | 2026-11-08 | Each plugin declares everything (settings, inputs, outputs, models, events) in one `declare()`; that is its contract, with no separate registration. Plugins are declarative, with one optional panel of their own. |
-| 2026-11-08 | Each plugin provides an overlay as drawing commands, made only when the interface draws. (Revised 2026-11-14: marks declared from its outputs, [10](#10-what-every-plugin-can-declare).) |
+| 2026-11-08 | Each plugin provides an overlay as drawing commands, made only when the interface draws. (Revised 2026-11-14: marks declared from its outputs, [10](#10-what-every-component-can-declare).) |
 | 2026-11-08 | Two levels of description, for users and for developers, shown by a describe command, generated reference pages and the app. |
 | 2026-11-08 | Follow the dataflow-graph pattern and borrow its vocabulary, but keep OpenIris 2's own small engine, for latency and simplicity. |
 | 2026-11-08 | Analysis plugins run in profile order, checked when the profile loads. (Revised 2026-11-10: in the order of their connections, [18.4](#184-the-order-steps-run-in).) |
@@ -2758,7 +2902,7 @@ Decisions taken while a section was drafted are listed in that section too, with
 | 2026-11-15 | **Torsion reworked after its first run on real irises** ([8.5.1](#851-torsion-from-the-iris-pattern)): each ring the mean of circles across its band; each ring's pattern in units of its spread, clipped; the torsion from 12 wedges' own shifts, fitted robustly with a distortion once and twice around the iris (the PI's idea: wedges, and something like a lasso to drop those that disagree; dropping them outright was tried and was worse off the camera's axis); a peak at the end of the range searched is `failed`; glints masked with their halos from `oi/glints`. The demo videos' left–right agreement and the ray-traced eyes with the lids over the iris are tests. |
 | 2026-11-16 | **The iris's true width is set by hand** ([8.13](#813-the-iriss-true-width-set-by-hand)): the PI: "it should be set by hand separate from the model. Because there will be cases where we do iris by hand but rest of the model by fitting". One subject setting per eye, `subject.iris_mm`, that every procedure reads and none fits, locked while a model made with it is in effect. |
 | 2026-11-17 | **A profile with a step whose plugin isn't here loads** ([21.4](#214-where-an-off-plugin-goes)), the step kept in place with its settings and connections, not run; tracking doesn't start until it's removed or replaced (the PI: a profile using a step since removed couldn't even be opened to fix it). |
-| 2026-11-17 | **Torsion draws only its spoke**, without the number (the PI: "just the horizontal line is fine", "I don't want the torsion number"), and says nothing on the eye when it isn't measured (the PI: "I don't need the torsion not measured pill in the eye view"); the ring of iris and the wedges with their weights stay in its output, not drawn, for debug images ([10](#10-what-every-plugin-can-declare)). |
+| 2026-11-17 | **Torsion draws only its spoke**, without the number (the PI: "just the horizontal line is fine", "I don't want the torsion number"), and says nothing on the eye when it isn't measured (the PI: "I don't need the torsion not measured pill in the eye view"); the ring of iris and the wedges with their weights stay in its output, not drawn, for debug images ([10](#10-what-every-component-can-declare)). |
 | 2026-11-17 | **The globes in 3D, rigid with the head** ([8.12](#812-the-eyes-places-parallax-and-the-head) part 4, decisions 13 to 15): one owner per transform (the rig, the head step, the eye model's calibration); the rig's usual eye never read while tracking, only as a default eye model, which is never the gaze estimate; placing by hand lifts its globes to 3D as the fits do; one accessor for where an eye's globe is and shows; the slip's data structures (the head's pose with cameras on the world, a shift of the camera's pose with cameras on the head). |
 | 2026-11-17 | **The head is fixed or measured, never calibrated; only the slip is predicted** ([8.12](#812-the-eyes-places-parallax-and-the-head) part 4, decisions 16 and 17): the head's pose belongs to its frame, from the setup's one head step (`head.fixed` for a head-fixed setup, the rig's where the calibration found the head; a sensor's in a head-free one), at most with a reference (`head.reference`), never a fit; what the eyes see moving (a head in a chin rest, goggles on the head) is the slip, slow, estimated from the past frames' eyes by a step before the eyes and given to each frame as a prediction, for the search aids and the calibrated data alike. Frame-set steps get the past and the models. |
 | 2026-11-18 | **A model is an output and an input, as a measure is** ([3.3](#33-models)): the step that fits it provides it, readers require it or can use it with the same calls, connected to it as any input (from a step that runs later too); one step in a profile fits each model, and a required one nothing fits is refused at load. Steps reach models only through their handles (`Models`), not by ID; models get generated types (`out::ModelEye`). The PI: "why is model special? model should be an output of another step too", "that find by name seems wrong. It should be only inputs and outputs!" |
@@ -2792,7 +2936,12 @@ Decisions taken while a section was drafted are listed in that section too, with
 | 2026-11-21 | **A grid's correction only when chosen** ([8.5](#85-the-basic-sets), [8.8](#88-one-target-and-a-model-from-the-start)): the PI, on finding the polynomial on the eye model's residuals on by default: *"Just you hiding errors and limitations"*, *"it is not a crazy idea. But it should be explicit"*. `correction` is `none` by default (`linear`, `quadratic`); the eye model's quality is its own error at the targets (`error_deg`, `max_error_deg`, shown on its row), the correction's beside it when chosen; gaze with it reads `corrected` (two new basis values); a grid without it clears one in effect; the DPI profiles no longer choose `linear`. On the rendered eyes it made gaze worse everywhere but at the targets (0.21° → 0.31° between them, 0.23° → 0.44° beyond, quadratic); on the DPI eyes, linear, 0.21° → 0.23° just beyond. |
 | 2026-11-21 | **Torsion only with an eye model** ([8.5.1](#851-torsion-from-the-iris-pattern), [8.5.2](#852-raw-torsion-and-torsion-in-3d), [8.7](#87-calibration-files)): the PI, after finding a reference read in the image counted Listing's law's torsion twice in the eye's orientation: *"how about just not allowing to get a torsion reference if there is no eye model?"*. `torsion.iris` reads the iris only through the eye model (the image's circles, `oi/iris/ellipse` as their radius, the reference's `frame` and the pattern's `flags` gone); *Set torsion reference* needs `oi/model/eye` in effect. A profile names its calibration files in order (`calibration_files`): the *Demo video* profile loads the videos' eye models, then the reference read through them (`JorgeEyeModels.json`, `JorgeTorsionReference.json`). On the demo videos the eyes agree better (0.29° against 0.59°) but both are measured less (62 % against 87 %), the globes placed roughly. |
 | 2026-11-21 | **Torsion through the cornea; the eye model fitted by the iris, as an experiment** ([8.5.1](#851-torsion-from-the-iris-pattern), [8.8.4](#884-the-eye-model-fitted-from-eye-movements-by-the-iris-an-experiment)): the iris is read through the model's cornea (one refracting surface, the keratometric index; the real iris's plane and the magnification from the shape, no new number), by `IrisPattern`, the torsion step's reading moved out so a fit can share it; on the rendered eyes torsion is as good or better (with the lids 0.05° against 0.09°). The PI's loss, the iris matching itself across frames, fits each globe's place and size from free eye movements: within 0.15 mm and 3 % on the rendered eyes; on the demo videos both eyes' torsion in 96 % of the frames (88 % from where placing starts), the two eyes' gaze 6° apart instead of 23°. The demo videos' eye models are made that way; the glint-ratio placement and its generator go. |
-| 2026-11-21 | **Torsion's rings on the iris's tissue** ([8.5.1](#851-torsion-from-the-iris-pattern); the PI: the whole iris and its stretch with the pupil, "yes, you should do both"): from 15 % to 70 % of the way from the pupil's edge (`oi/pupil/ellipse`'s longest half-axis, now needed) to the iris's root, Daugman's sheet, in place of 1.25 pupil radii to 85 % of the iris's radius; the distortion terms kept and reported (`IrisPattern::distortion()`), what the eye model leaves (the left demo eye's steady once-around term, the reference frame's own pupil center). Ray-traced eyes: 0.020° against 0.029°, and 0.020 to 0.026° against 0.046° with the pupil more than 1 mm off the reference's; demo: 0.29° against 0.27°, its pupil barely changing. |
+| 2026-11-21 | **The eye model on the image** ([8.5.3](#853-the-eye-model-in-3d-through-the-cameras-lens), [10](#10-what-every-component-can-declare)): the PI asked for an overlay of the model on the eye, then for "the cornea spheres, the iris plane, and the globe sphere … not too crowded, but with some 3D feeling", "thinner lines without outlines and maybe more lines", the cornea's part outside the globe, its lines continuing the globe's, and "the iris ring" in place of one where the spheres meet. `gaze.eye_model` (and `gaze.dpi`) gives `oi/gaze/eye_model` each frame with gaze, on the view its gaze is from: the center of rotation; the globe's outline (`sphere_in_image`, exact); the iris's edge on its own plane as the cornea shows it, refracted point by point and the ellipse through them (`ellipse_through`, within 0.1 px), only the arc the limbus doesn't hide; and the globe's and the cornea's poses in the camera's frame with the lens, from which the interface draws grids fixed in the eye (`sphere_grid`, a new **sphere** mark): the globe's every 15° from the limbus back in lines, the cornea's cap every 30° in dots. About 250 bytes a view: a first try with the grid as points in the sample cost about 26 MB for 64 points a view, every sample of the pool having room for it. Not recorded (a definition's new `recorded: false`): playing a file makes it again. Marks may now have a `width` and drop their shadow; an ellipse may be an arc (`from`, `to`). Tested: a circle's points land on its ellipse and the camera's rays through the ellipse meet the circle (1e-9); on a typical eye placed by one target, the globe's outline rays graze its sphere, the poses reproject, the iris's refracted points lie on its ellipse and arc, the cornea's meridians end on the limbus where every other globe meridian starts; the grid straight with the eye facing the camera, turned 20° by 20° of torsion, bent when the eye turns. Checked in the app on the *Demo video* profile, lines and dots side by side, live. |
+| 2026-11-21 | **Both eyes together need every eye calibrated** ([20.3](#203-who-gives-what), decision 4 revised): conjugate gaze is the mean of the eyes the calibration gives gaze for, on a frame that has them all; none when one of two is lost (the other alone jumped by half the vergence, a spurious saccade for `saccades.velocity`); with one eye calibrated, that eye's. |
+| 2026-11-21 | **Plugins and their components** ([18.1](#181-the-words), [21.1](#211-what-a-plugin-is)): the PI: "A plugin contains a set of … not all are steps. there are also profiles". A **plugin** (`dpi`, `webcam`) is what's turned on or off; it gives **components** (sources, file readers, stages, calibrations, analysis, profiles), each with a kind; a **step** is a component in use in a profile; the core isn't a plugin but is listed first. Lists of components (docs/plugins.md, Plugins help) are grouped by plugin, the core first. The code, its commands and its files say the same (18.1): `components.describe`, `component` in profiles and calibration files (version 4, so version 3 doesn't load), `calibration.set {"steps"}`, the notice `steps`. |
+| 2026-11-21 | **Torsion's rings on the iris's tissue** ([8.5.1](#851-torsion-from-the-iris-pattern); the PI: the whole iris and its stretch with the pupil, "yes, you should do both"): from 15 % to 70 % of the way from the pupil's edge (`oi/pupil/ellipse`'s longest half-axis, now needed) to the iris's root, Daugman's sheet, in place of 1.25 pupil radii to 85 % of the iris's radius; the distortion terms kept and reported (`IrisPattern::distortion()`), what the eye model leaves (the left demo eye's steady once-around term, the reference frame's own pupil center). Ray-traced eyes: 0.020° against 0.029°, and 0.020 to 0.026° against 0.046° with the pupil more than 1 mm off the reference's; demo: 0.29° against 0.27°, its pupil barely changing. The demo's eye models fitted again on these rings (the PI: *"refit the model and save it with the demo images"*, 8.8.4), the iris fit's reference one frame for the whole fit (the PI: *"keep one ref frame for the entire process"*; chosen again for each globe tried, the loss jumped between frames): 0.29°, both eyes measured in 97 %; the globes known to 2 to 3 px, the reference frame's own error. |
+| 2026-11-21 | **Debug images and debug mode** ([10](#10-what-every-component-can-declare), [UI-SPEC 14](UI-SPEC.md#14-debug); the PI: *"a debug image to see the undistorted iris over time"*, *"Those images should not take any cpu and only be active in debug mode, a main system setting. And they are only available locally I think."*): a step declares debug images as data (`d.debug_image`), and in `process()` gets a buffer only while debug mode (`debug.mode`, this computer's) is on and an interface on this computer looked at that image within the last second; otherwise one atomic read. Never in the sample, a recording, a stream or the remote API. The first, `torsion.iris`'s iris now (gray, as compared) and its reference ([8.5.1](#851-torsion-from-the-iris-pattern)). |
+| 2026-11-21 | **The eye model's overlay is the model, not data** ([8.5.3](#853-the-eye-model-in-3d-through-the-cameras-lens), [10](#10-what-every-component-can-declare); the PI: *"why is the overlay data at all? the overlay should just be whatever the gaze eye model stage draws, it is never data"*, *"a special new type of overlay that is a 3D model with pose … It is important enough"*, *"then it does not need new data. We just need a new type of thing to draw"*): `oi/gaze/eye_model`, the definitions' `recorded` key, the **sphere** mark and the marks' arcs, `width` and `shadow` are gone; a new **eye** mark names the eye's orientation, the eye model and the step's `follow_head`, and the interface works out the drawing where it draws (`EyeModelOnImage`: the model and the cameras' model from `calibration.list`, which now gives the cameras' model's values and changes with the rig, and the head and slip read by name, `head_now`, placed as the step places it). It draws the gaze given (a grid's correction included), no center (*"not useful"*), clipped to the image in the eye views; Calibrate by hand draws it from `calibration.preview`'s placed eye and turn, unclipped. **The iris ring's coming and going was a bug** (the PI: *"some portions of the iris ring, appear and disappear depending on the gaze direction, it's weird. why?"*): the search for where the cornea shows a point stopped when a step went past the cap's edge, so points near the limbus looked hidden; it now runs on the whole sphere, checks the cap where it settles, and halves a step that would miss the sphere (torsion's iris grid reads through it too). What's hidden is dotted, not dropped, and the arcs seen may be two (the far side past the cornea's outline, 40° off the camera). Glints and P1 drawn violet (*"that yellow does not pop enough"*). The pupil's axis drawn from the pupil to the cornea's apex (*"the center of the pupil is always aligned with the tip of the cornea right? I wonder if it would look good to connect them"*: in 3D, on the image only when the eye faces the camera); torsion's spoke, its output's `spoke` and the **line** mark, its only use, gone (*"the red torsion line can go. The cornea and sclera already shows the torsion quite well"*). |
 
 ## 15. Open questions
 
@@ -2807,7 +2956,7 @@ Numbered as other documents cite them; a settled one says where.
 3. *Settled* ([19.4](#194-cameras-and-views)): an eye's second view is numbered after the eye
    (`left_2_pupil_center_x`), the sidecar giving each view's camera.
 4. **Auxiliary sensors** (IMU, DAQ): streams at their own rates, and how steps and analysis
-   plugins use them. Drafted in [9.2](#92-sensors-are-sources-draft) (sensors are sources) and
+   components use them. Drafted in [9.2](#92-sensors-are-sources-draft) (sensors are sources) and
    [23](#23-time-streams-and-steps-that-read-over-time-draft) (streams).
 5. **The core facets** in [docs/outputs/oi/](../outputs/README.md): a review of each, and whether
    the face's box and landmarks become core.
@@ -2815,10 +2964,12 @@ Numbered as other documents cite them; a settled one says where.
    columns up to a declared maximum. Is that enough for every case (a list of blobs from an ML
    detector)?
 7. **The Debug tab** in [UI-SPEC](UI-SPEC.md): image outputs, debug images and plugin panels.
+   Debug images settled ([10](#10-what-every-component-can-declare), [UI-SPEC 14](UI-SPEC.md#14-debug));
+   image outputs and plugin panels in it still open.
 8. **Both eyes' point on the screen** near the screen: the mean of the two eyes' (now) or where
    their lines of sight cross ([20.6](#206-decisions-2026-11-10), decision 3).
 9. **An eye model from a regression's fit:** whether an eye model can be backtracked from a
-   regression's map ([16.4](#164-calibration-by-regression-on-features)); and which plugins the
+   regression's map ([16.4](#164-calibration-by-regression-on-features)); and which calibrations the
    fixate-and-move block is on for by default ([8.6](#86-one-regression-for-gaze)).
 
 ## 16. Learned models
@@ -2844,7 +2995,7 @@ Runtime SaccadeJS's eye network: `eyes.saccadejs`, `gaze.embedding`) and `sam` (
 
 ### 16.2 Model files are data
 
-The weights decide the numbers as much as the code does. Every plugin that loads a model file
+The weights decide the numbers as much as the code does. Every component that loads a model file
 notes it (`openiris/model_files.hpp`): what it is, its **SHA-256**, the published release it
 matches (from a list shipped with it, as SaccadeJS's `releases.json`), its path and what runs it
 ("ONNX Runtime 1.31.1, CPU, 4 threads"). The log gets a line; recordings and calibration files
@@ -2984,14 +3135,14 @@ own output definitions (`outputs/`, [18.10](#1810-output-definitions-load-with-t
   `SourceRegistry`, `FileReaderRegistry`), then its profiles; non-zero with a message, or an
   exception, says it failed.
 
-Everything a module registers is stamped with its name, which `plugins.describe` shows. Modules
+Everything a module registers is stamped with its name, which `components.describe` shows (`plugin`). Modules
 are never unloaded.
 
 ### 17.4 Built for this core, or refused
 
 A plugin uses the core's classes directly, so it works only with the core it was built against,
 **with the same compiler** (and standard library, and on Windows runtime). The loader checks, in
-order, and refuses a module with the reason in the log and `plugins.describe`:
+order, and refuses a module with the reason in the log and `plugins.list`:
 
 1. **The plugin API version** (`OI_PLUGIN_API_VERSION`, 2, raised when the entry points or
    `OiPluginInfo` change).
@@ -3037,7 +3188,7 @@ added plugin brings its models; `./models`; and last the source tree's `models`.
 A plugin can be missing: not built (no SDK), refused (17.4), off, or removed. Then:
 
 - **The program runs** with what's there. The log lists the folders searched and each module,
-  loaded or not and why; so do `plugins.describe` (`modules`) and `engine.describe` (`plugins`).
+  loaded or not and why; so do `plugins.list` and `engine.describe` (`plugins`).
 - **A profile** with a step whose plugin isn't there loads, the step kept in place with its
   settings and connections, not run, and tracking doesn't start until it's removed or replaced
   ([21.4](#214-where-an-off-plugin-goes)): *"eyes.saccadejs isn't available (plugins that didn't
@@ -3066,28 +3217,39 @@ indirection to calls from the programs into it, not inside it, where the live pa
 
 ## 18. Steps and connections
 
-A profile's plugins in use are **steps**, each with its own ID, and every input of every step is
-**connected** to one step that produces it (`openiris/steps.hpp`).
+The components a profile uses are **steps**, each with its own ID, and every input of every step
+is **connected** to one step that produces it (`openiris/steps.hpp`).
 
 ### 18.1 The words
 
 | Word | Means | Example |
 |---|---|---|
-| **Plugin** | One component: an ID, its inputs, its outputs, its settings | `glints.p1`, `pupil.centroid`, `gaze.dpi` |
-| **Kind** | A **source** (makes frames), a **stage** (every frame: one view, an eye, or the frame set, [4.2](#42-scopes)), a **calibration** (fits models), an **analysis** (works on samples), a **consumer** (records or sends data; *not a plugin kind yet*) | `glints.p1` is a stage |
-| **Step** | A plugin in use in a profile: one block in the Data pipeline, with its own ID | `glints.p1`; a second copy is `glints.p1-2` |
+| **Plugin** | What's turned on or off on a computer, as a whole ([21](#21-turning-plugins-on-and-off)): a set of components, shipped with OpenIris 2 or added by a lab | `dpi`, `webcam`, `sam` |
+| **The core** | What's always there: the engine and the components every build has ([21.2](#212-what-stays-in-the-core)). Not a plugin, but listed first beside them | `pupil.centroid`, `gaze.eye_model` |
+| **Component** | One thing a plugin or the core gives, with an ID and a kind: what it reads, what it produces, its settings | `glints.p1`, `gaze.dpi`, the profile *DPI binocular rig* |
+| **Kind** | What sort of component: a **source** (makes frames), a **file reader** (plays a recording made elsewhere), a **stage** (every frame: one view, an eye, or the frame set, [4.2](#42-scopes)), a **calibration** (fits models), an **analysis** (works on samples), a **profile** (steps, their connections and settings); a **consumer** (records or sends data) *isn't a kind yet* | `glints.p1` is a stage |
+| **Step** | A component in use in a profile (its source, stages, calibrations, analysis): one block in the Data pipeline, with its own ID | `glints.p1`; a second copy is `glints.p1-2` |
 | **Connection** | Which step feeds one input: always an output with the input's own ID | P4's "P1" input ← `glints.p1` |
-| **Module** | A file that brings one or more plugins ([17](#17-loading-plugins)) | `openiris-dpi` |
+| **Module** | The file a plugin is built as ([17](#17-loading-plugins)), unless it's built in | `openiris-dpi.dylib` |
 
-There's no limit on the number of steps, nor on how many produce the same output (a model excepted:
-one step fits each, [3.3](#33-models)). **"Stage"** is the developer's word, and the code's (`Stage`,
-`FrameSetStage`, `StageRegistry`); people see plugins, steps and connections.
+A plugin also brings the definitions of its own outputs ([18.10](#1810-output-definitions-load-with-their-module));
+they aren't components. Lists of components (the app's Plugins help, [docs/plugins.md](../plugins.md))
+are grouped by plugin, the core first. There's no limit on the number of steps, nor on how many
+produce the same output (a model excepted: one step fits each, [3.3](#33-models)). **"Stage"** is
+the developer's word, and the code's (`Stage`, `FrameSetStage`, `StageRegistry`); people see
+plugins, components, steps and connections.
+
+The code and its files use the same words (decision 2026-11-21): `components.describe` lists the
+components and `plugins.list` the plugins; a profile's step, a calibration file (version 4), a
+calibration's result and the learned model files name a component `component`; a declaration and
+the samples file's producers name the step that made them `step`; the interfaces are `Stage`,
+`FrameSetStage`, `Calibration` and `Analysis`; the change notice for the steps in use is `steps`.
 
 ### 18.2 Why steps and connections
 
-Every plugin declares its inputs and outputs ([2](#2-one-rule-inputs-and-outputs)), so where a step
-runs follows from what it reads, and nothing else places it. So a plugin is placed by what it
-produces (P1 and the blob finder both give glints), any number of measures can be added, a plugin
+Every component declares its inputs and outputs ([2](#2-one-rule-inputs-and-outputs)), so where a step
+runs follows from what it reads, and nothing else places it. So a component is placed by what it
+produces (P1 and the blob finder both give glints), any number of measures can be added, a component
 that does several things is one step (the webcam iris stage: the iris, the pupil, the eyelids), and
 a new kind of image needs no list of its own ([SPEC 22.4](SPEC.md#224-retinal-images)). Several
 producers of one output allow the blob finder's glints for the eye model next to P1 for DPI, or two
@@ -3107,7 +3269,7 @@ and saved in the profile. Nothing is matched behind the scenes.
   ID, in its list or one before; so does one connected to a step that isn't there, or to the
   source for what this source doesn't give ([9.1](#91-a-sources-own-outputs)). An optional
   input can be set to none. Adding or removing a step reconnects by this rule; changing a step's
-  plugin (`pipeline.replace`) keeps the connections from the outputs the new plugin also produces.
+  component (`pipeline.replace`) keeps the connections from the outputs the new component also produces.
 - **Consumers** ([3.8](#38-consumers-recording-streams-remote-clients)) have no connections: the
   recording, remote samples and Monitor panels take an output from every step that produces it
   (18.8); the app's overlays and readouts read the first in the order they run (18.12).
@@ -3120,7 +3282,7 @@ decide); the profile is written back in that order. Each frame: the source's own
 `source`, [9.1](#91-a-sources-own-outputs)), the frame-set steps, each eye's steps (both eyes at
 once), the calibrations' every-frame part, the eye steps that read ahead (behind the live path, so
 they may read gaze, [23.3](#233-the-direction)), then analysis on its own thread
-([7](#7-analysis-plugins)) and the consumers. So a frame-set stage can't read an eye stage's
+([7](#7-analysis-components)) and the consumers. So a frame-set stage can't read an eye stage's
 output, and a stage reads a calibration only through its model, fitted on frames before.
 
 ### 18.5 The block's panel (the app)
@@ -3128,19 +3290,19 @@ output, and a stage reads a calibration only through its model, fitted on frames
 A block's card shows its **inputs**, each with the step it comes from (a menu where several could
 feed it, *None* for an optional one; a required input nothing produces says what to add: *"Needs P1,
 which no step produces. Add Glints (P1) first."*); **Read by**, the steps reading its outputs; its
-**Plugin**, a menu of those of its kind that produce one of the same outputs; its settings (a shared
+**Component**, a menu of those of its kind that produce one of the same outputs; its settings (a shared
 one, 18.7, in the last card that uses it); and **Remove this step**. The diagram's lines are the
 connections. The **Add** card ([UI-SPEC 13.4](UI-SPEC.md#134-adding-to-the-data-pipeline)) lists
-one kind's plugins, with a search, each with what it needs first if anything; a stage in use can
+one kind's components, with a search, each with what it needs first if anything; a stage in use can
 be added again. Adding never replaces anything.
 
 ### 18.6 Several steps producing the same output
 
 Allowed: the blob finder's glints for the eye model and P1 for P4; two pupil finders, the
-calibration reading the one its input is connected to; the same plugin twice with other settings
+calibration reading the one its input is connected to; the same component twice with other settings
 (`glints.blob-2`); a filtered eye image next to the camera's (*not built:* images aren't step
-outputs yet, [3.2](#32-images)). A frame-set or eye plugin can be used any number of times, a
-calibration or analysis plugin once in its list, and one step fits each model.
+outputs yet, [3.2](#32-images)). A frame-set or eye component can be used any number of times, a
+calibration or analysis component once in its list, and one step fits each model.
 
 ### 18.7 Settings
 
@@ -3150,7 +3312,7 @@ calibration or analysis plugin once in its list, and one step fits each model.
 - **Shared settings keep the name of what they describe:** `pipeline.pupil.*` (threshold,
   min_radius, blur, angles, glint_level), `pipeline.glints.threshold`,
   `pipeline.dpi.blur`, `pipeline.dpi.search_radius`: the subject's parameters, per eye, set once in
-  the Eyes tab and kept when the pupil plugin changes, declared through a shared declaration
+  the Eyes tab and kept when the pupil component changes, declared through a shared declaration
   (`declare_pupil_threshold`).
 
 ### 18.8 Files, names and commands
@@ -3169,8 +3331,8 @@ calibration or analysis plugin once in its list, and one step fits each model.
   "calibration": [{"step": "gaze.dpi", "inputs": {"dpi/p1": "glints.p1", "dpi/p4": "dpi.p4"}}]
   ```
 
-  `plugin` is added when it differs from `step` (`{"step": "glints.blob-2", "plugin":
-  "glints.blob"}`); a step can be just its plugin's ID, as the built-in profiles are written;
+  `component` is added when it differs from `step` (`{"step": "glints.blob-2", "component":
+  "glints.blob"}`); a step can be just its component's ID, as the built-in profiles are written;
   `"inputs": {ID: null}` leaves an optional input unconnected. The engine writes every connection
   back (the example shows two). `pipeline` holds `frameset` and `eye` only.
 - **Columns** keep their plain names when one step produces an output. When several do, the first
@@ -3180,7 +3342,7 @@ calibration or analysis plugin once in its list, and one step fits each model.
 - **Recordings:** the sidecar's `pipeline`, `calibration` and `analysis` hold the steps with every
   connection, so a session can be reprocessed exactly.
 - **Commands** ([remote API](../remote.md)): `pipeline.set`, `pipeline.add`, `pipeline.remove`,
-  `pipeline.connect` (`"from": null` for none), `pipeline.replace` (another plugin of the same kind
+  `pipeline.connect` (`"from": null` for none), `pipeline.replace` (another component of the same kind
   in a step's place), `pipeline.list` (the steps, their order, each input's connection and
   `candidates`, the `missing` steps); `calibration.set` and `analysis.set` take the same steps.
 
@@ -3189,7 +3351,7 @@ calibration or analysis plugin once in its list, and one step fits each model.
 When the pipeline changes and when a profile loads, the core checks that every required input is
 connected to a step that produces its ID and runs before it (unless made before this frame), that
 there's no loop, that one step fits each model, and that no step of the live path reads one that
-reads ahead ([23.4](#234-what-follows)): *"dpi.p4 needs dpi/p1: no plugin in the profile provides
+reads ahead ([23.4](#234-what-follows)): *"dpi.p4 needs dpi/p1: no component in the profile provides
 it"*, *"dpi.p4 reads dpi/p1 from pupil.centroid, which doesn't produce it"*, *"these steps read each
 other's outputs in a loop: …"*. Problems are listed ([3.10](#310-at-run-time-the-sample)) and
 tracking doesn't start until they're fixed; `pipeline.connect` refuses a connection that makes one.
@@ -3271,7 +3433,7 @@ both eyes' results): the calibration gives them ([20](#20-gaze-each-eye-both-tog
 
 - **Every output is about one thing** (its scope): the pupil center a view, a calibrated gaze an
   eye, a both-eyes gaze the frame set, a face mesh a camera.
-- **Every step is about one kind of thing** (its plugin says which) and **runs once for each**:
+- **Every step is about one kind of thing** (its component says which) and **runs once for each**:
   the pupil step per view, a 3D pupil per eye, SaccadeJS per frame set. *Now,* the profile's
   list says which.
 - **A step reads what's about its own thing, what contains it and what it contains,** never a
@@ -3285,7 +3447,7 @@ frame-set or camera step that eye steps read (the face mesh, the eye regions); *
 ("join"), a frame-set step reading eye outputs (*not built;* both eyes' gaze and vergence are the
 calibration's, [20.6](#206-decisions-2026-11-10), decision 6); **combining an eye's cameras,** an
 eye step reading its views (*not built*). Models carry one frame to the next ([3.3](#33-models));
-analysis runs on samples, on its own thread ([7](#7-analysis-plugins)).
+analysis runs on samples, on its own thread ([7](#7-analysis-components)).
 
 ### 19.3 The two kinds of "both"
 
@@ -3334,9 +3496,9 @@ Each view of an eye has its own instances of the eye steps, run in turn on its e
 **In the core:** frame sets hold views ({eye, camera, region or corners}), from what each camera
 sees and the views steps declare, and profiles let several cameras see an eye (built). *Not
 built:*
-1. **Scopes:** frame set, camera, eye, view, each plugin declaring its own; each step runs once per
+1. **Scopes:** frame set, camera, eye, view, each component declaring its own; each step runs once per
    thing of that kind.
-2. **One list of steps,** `steps`, as what each step is about comes from its plugin; `analysis`
+2. **One list of steps,** `steps`, as what each step is about comes from its component; `analysis`
    stays its own, and a calibration's every-frame part is placed like any step.
 3. **The schedule,** from the connections and the things, when the pipeline changes.
 
@@ -3390,14 +3552,20 @@ on the screen, the best that what's measured allows.
 | Calibration | Each eye | Both together | Vergence |
 |---|---|---|---|
 | Per eye, both eyes calibrated | yes | from the two eyes | yes |
-| Per eye, one eye only (a monocular rig, or the other eye lost) | that eye | that eye's | no |
+| Per eye, one eye only (a monocular rig, or one eye not calibrated) | that eye | that eye's | no |
+| Per eye, both calibrated, one lost this frame (a blink, its pupil not found) | the other | none | no |
 | Joint (`gaze.embedding`) | no | fitted directly | no |
 
 The core's `BothEyesGaze` (`calibration.hpp`) does it for every calibration, declared with its
 outputs and filled from its per-eye gaze at the end of `apply()`: both together is the mean of the
-eyes measured this frame (angles and screen points), or the one; the vergence is left minus right,
-none when an eye isn't measured (a blink); the quality is the lower eye's. *Not built:* a model
-that knows better (the eye model, from where the lines of sight cross) giving its own.
+eyes the calibration gives gaze for (a model of the eye, a view of it: `EyeGaze::calibrated`), on a
+frame that has them all (angles and screen points); with one, that eye's. With two, none on a frame
+that lost one: the other alone would jump by half the vergence (about 3° at 60 cm, and a saccade
+detector reading it would see a saccade), and anything standing in for the lost eye would be a
+guess. The vergence is left minus right, none when an eye isn't measured; the quality is the lower
+eye's. *Not built:* a model that knows better (the eye model, from where the lines of sight cross)
+giving its own; later (the PI, 2026-11-21), a filter giving a running prediction of binocular gaze
+in 3D, as its own step and output.
 
 ### 20.4 Which eye saw the target
 
@@ -3427,7 +3595,9 @@ that knows better (the eye model, from where the lines of sight cross) giving it
    the two eyes'. **[open]** Whether the mean or the crossing point is the better default for
    near targets (now, the mean).
 4. **One eye calibrated, or one lost this frame:** both together is that eye's gaze. It should
-   almost always be there, in angles or on the screen.
+   almost always be there, in angles or on the screen. *Revised 2026-11-21 (the PI, after the
+   audit):* with one eye calibrated, that eye's; with both, none on a frame that lost one, not the
+   other alone (it jumps by half the vergence, which reads as a saccade).
 5. **Torsional vergence:** inside `vergence` (t), in the same angles as h and v: Fick by default,
    as eye orientation (*now,* Fick only: no profile chooses the angles).
 6. **All outputs of the same calibration,** not a separate step.
@@ -3444,8 +3614,9 @@ and blinks, where it may want its own) doesn't belong in the core, where it can'
 
 ### 21.1 What a plugin is
 
-- **Everything that's a choice is a plugin:** a step, a calibration, an analysis, a source. The
-  core is the engine, the files it plays, the synthetic eyes and one infrared path (21.2).
+- **Everything that's a choice comes from a plugin,** as its components ([18.1](#181-the-words)):
+  sources, file readers, stages, calibrations, analysis and profiles. The core is the engine, the
+  files it plays, the synthetic eyes and one infrared path (21.2).
 - **Shipped or added:** *shipped* plugins are built from `plugins/` and installed with the program
   ([17.2](#172-built-as-modules-or-built-in)); *added* ones are a lab's own, in the user's plugins
   folder ([17.5](#175-where-plugins-are-looked-for)).
@@ -3786,7 +3957,7 @@ mini version of that."
   it declared (23.3). State that isn't a window stays inside steps
   ([SPEC 11.3](SPEC.md#113-rates-and-state)): torsion's last 3 s of patterns (8.5.1), the eyelids'
   corners (24.4).
-- **Analysis plugins** ([7](#7-analysis-plugins)) see every sample in order on their own thread;
+- **Analysis components** ([7](#7-analysis-components)) see every sample in order on their own thread;
   one that needs future samples (`causal()` false) is refused (none needs them yet). Their events
   have two times, when it happened and when it was decided ([3.9](#39-events)).
 - **Data at other rates has no place yet:** sensors (9.2), Varjo's gaze (one value per frame,
@@ -3816,7 +3987,7 @@ much time they read.**
    in ms; a step of one frame has both at zero. The step's declaration sets it (23.7, decision 4):
    `Declarations::reads_past(ms, note)` and `reads_ahead(ms, note)`, or `reads_past_setting(path,
    note)` and `reads_ahead_setting(path, note)` for one of its own settings, read at Start.
-   `plugins.describe` gives each step's `past` and `ahead`.
+   `components.describe` gives each step's `past` and `ahead`.
    - **The past is handed over.** Eye steps and frame-set steps may declare one. When tracking
      starts the core sizes a ring of the last samples for the longest window of the live path, at
      the cameras' rate (a quarter more, within 60 s), with room in the sample pool; the live thread
@@ -3885,7 +4056,7 @@ set would go. **The future only when reprocessing:** live and reprocessed would 
 
 ### 23.7 Questions (all decided)
 
-1. **Analysis plugins:** a kind of their own, not steps with windows (the PI, 2026-11-16: "Keep
+1. **Analysis components:** a kind of their own, not steps with windows (the PI, 2026-11-16: "Keep
    them apart"): apart, a slow one never delays a frame, drops samples rather than stalling
    tracking, and they run again from a recording's samples alone.
 2. **Lookaheads live:** as a declared delay (the PI, 2026-11-16: "Yes, as a delay").
@@ -3913,7 +4084,7 @@ set would go. **The future only when reprocessing:** live and reprocessed would 
    each eye's gaze averaged over ±`window` ms (20), zero phase, as `smoothing/gaze`; cut short,
    both sides to the shorter one. *Not built:* interpolating sensors (it waits for step 1). Tests:
    `test_lookahead.cpp`, `plugins/smoothing/tests/test_smoothing.cpp`.
-4. Analysis plugins as steps: not done; they stay a kind of their own (23.7, question 1).
+4. Analysis components as steps: not done; they stay a kind of their own (23.7, question 1).
 5. *Not built:* steps that write streams, with the first retinal step.
 
 ## 24. Infrared eyelids: the first step that reads over time

@@ -339,7 +339,7 @@ class HeadSlipStage : public FrameSetStage {
 
 // ---- head.reference ----
 
-class HeadReferenceCalibration : public CalibrationPlugin {
+class HeadReferenceCalibration : public Calibration {
  public:
   [[nodiscard]] std::string name() const override { return "head.reference"; }
 

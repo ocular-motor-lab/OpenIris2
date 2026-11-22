@@ -59,7 +59,7 @@ struct GazeRegressionSetup {
   bool teachable = false;
 };
 
-class GazeRegression : public CalibrationPlugin {
+class GazeRegression : public Calibration {
  public:
   explicit GazeRegression(GazeRegressionSetup setup);
 

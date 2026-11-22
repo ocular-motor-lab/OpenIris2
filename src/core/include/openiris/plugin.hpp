@@ -1,4 +1,4 @@
-// Plugins as modules (PLUGINS-SPEC 17): what a plugin writes to register its pieces, and the entry
+// Plugins as modules (PLUGINS-SPEC 17): what a plugin writes to register its components, and the entry
 // points the build makes from it. In one source file of the plugin:
 //
 //   #include "openiris/plugin.hpp"

@@ -11,9 +11,10 @@
 // from its description in the spec.
 //
 // It gives the pattern it sampled as an image (oi/torsion/iris_pattern, PLUGINS-SPEC 3.2): the
-// numbers it compares, written once into the room the view keeps for it.
+// numbers it compares, written once into the room the view keeps for it. In debug mode it draws the
+// iris as it reads it (debug images, PLUGINS-SPEC 10), only while someone looks.
 //
-// "torsion.reference" (a calibration plugin) is the procedure that sets the reference, with an eye
+// "torsion.reference" (a calibration) is the procedure that sets the reference, with an eye
 // model in effect: one target at the center; of the frames it collects, it takes for each eye the
 // one with the most iris seen and the pupil roundest (the eye looking nearest the camera), its
 // pattern the reference.
@@ -98,13 +99,39 @@ class TorsionIrisStage : public Stage {
         "measured.");
     torsion_ = d.provide<out::TorsionAngle>("Torsion relative to the reference, clockwise as displayed.");
     pattern_out_ = d.provide<out::TorsionIrisPattern>("This frame's iris pattern, as compared: what a reference is made of.");
-    // What it draws on the eye all the time (PLUGINS-SPEC 10): a spoke across the iris turned by
-    // the torsion, without the number (the Monitor has it). The ring of iris it reads (inner,
-    // outer) and its wedges with their weights stay in its output, not drawn (the PI, 2026-11-17:
-    // just the line), for debug images later. Nothing said on the eye when it isn't measured (the
-    // PI, 2026-11-17: no "Torsion not measured" there; the Monitor shows the gap).
-    d.overlay({.kind = OverlayMark::Kind::Line, .output = "oi/torsion/angle", .field = "spoke",
-               .color = 0xE53935FFu});  // the logo's red, as the pupil's center (the PI)
+    // Nothing drawn on the eye (PLUGINS-SPEC 10): the eye model's grids on the sclera and the cornea
+    // turn with the torsion (the PI, 2026-11-21: "the red torsion line can go. The cornea and sclera
+    // already shows the torsion quite well"); the Monitor has the number. The ring of iris it reads
+    // (inner, outer) and its wedges with their weights stay in its output, for debug images.
+    // Debug images (PLUGINS-SPEC 10): the iris as it reads it, made only while debug mode is on and
+    // one is open in the Debug tab (the PI, 2026-11-21: "a debug image to see the undistorted iris").
+    constexpr const char* kAcross =
+        "Across, the angle around the pupil, from its left (0°) toward its up (90°), its right (180°) and its down "
+        "(270°); down, the rings from the pupil's side to the iris's root. On the real iris's plane, the cornea's "
+        "bending and the eye's rotation undone (the 3D eye model), in its true proportions at the middle of the band.";
+    gray_image_ = d.debug_image({.id = "gray",
+                                 .title = "The iris now, gray",
+                                 .help = std::string("The iris unwrapped as torsion reads it on this frame: each ring's gray "
+                                                     "levels, before filtering, from the darkest to the brightest; not "
+                                                     "seen (lids, lashes, glints, beyond the image) in color. ") + kAcross,
+                                 .black = 0.0f,
+                                 .white = 255.0f,
+                                 .stretch = true});
+    pattern_image_ = d.debug_image({.id = "pattern",
+                                    .title = "The iris now, as compared",
+                                    .help = std::string("The same, as the correlation compares it: each ring minus its "
+                                                        "moving average over 30°, in units of its spread, clipped (black "
+                                                        "and white); a ring's outliers left out. ") + kAcross,
+                                    .black = -IrisPattern::kClip,
+                                    .white = IrisPattern::kClip});
+    reference_image_ = d.debug_image({.id = "reference",
+                                      .title = "The reference, as compared",
+                                      .help = "The reference's pattern (Set torsion reference, from the frame it was "
+                                              "taken on), drawn as the pattern now: torsion moves the pattern now "
+                                              "sideways against it, a column for each step of angle. What the eye model "
+                                              "misses shows as features that don't line up the same way all around.",
+                                      .black = -IrisPattern::kClip,
+                                      .white = IrisPattern::kClip});
   }
 
   void process(ViewContext& v) override {
@@ -135,11 +162,14 @@ class TorsionIrisStage : public Stage {
     StepImage& image = v.write(pattern_out_);
     image.resize(angles_n_, rings_n_);
     pattern_ = image.pixels.data();
-    if (!iris_.read(eye_, GrayView::of(*v.image.frame), {px, py}, pupil_r, masks_, pattern_)) {
+    DebugImage* gray = v.debug(gray_image_);  // only while someone looks (PLUGINS-SPEC 10)
+    if (gray) gray->resize(angles_n_, rings_n_);
+    if (!iris_.read(eye_, GrayView::of(*v.image.frame), {px, py}, pupil_r, masks_, pattern_, gray ? gray->pixels.data() : nullptr)) {
       v.write(torsion_, Status::Failed);
       return;
     }
     image.status = Status::Good;
+    show_debug(v, gray);
 
     if (!has_reference_) {
       v.write(torsion_, Status::NotMeasured);
@@ -165,8 +195,7 @@ class TorsionIrisStage : public Stage {
                                                  quaternion_inverse(kappa_turn(eye_.kappa_h, eye_.kappa_v)));
     const double angle = eye_.camera.lens.mirrored ? listing_torsion(turned) : -listing_torsion(turned);
     out::TorsionAngle t{.angle = angle};
-    // The ring read, and the spoke turned by the shift on the eye, so it turns with the iris on the
-    // screen.
+    // The ring read.
     auto edge = [&](auto& polygon, double rho) {
       polygon.count = static_cast<std::int32_t>(polygon.points.size());
       for (std::size_t i = 0; i < polygon.points.size(); ++i) {
@@ -175,10 +204,6 @@ class TorsionIrisStage : public Stage {
     };
     edge(t.inner, iris_.inner());
     edge(t.outer, iris_.outer());
-    const double turn = shift * kTwoPi / angles_n_;
-    t.spoke.count = 2;
-    t.spoke.points[0] = iris_.ring_point(iris_.outer(), turn + kPi);
-    t.spoke.points[1] = iris_.ring_point(iris_.outer(), turn);
     // Each wedge at its middle, a dot whose area is its weight in the fit (relative to the most):
     // where the iris told the torsion, and where a lid, lashes or a reflection kept it from it.
     const auto& weight = iris_.wedge_weights();
@@ -245,6 +270,24 @@ class TorsionIrisStage : public Stage {
     geometry_ok_ = true;
   }
 
+  /// The debug images that are looked at (PLUGINS-SPEC 10), once the iris is read: the gray (read
+  /// with it), the pattern and the reference, each row as tall as a ring's band is wide on the iris
+  /// against a column's width at the band's middle.
+  void show_debug(const ViewContext& v, DebugImage* gray) {
+    const double mid = (iris_.inner() + iris_.outer()) / 2;
+    const auto row_height = static_cast<float>(((iris_.outer() - iris_.inner()) / rings_n_) / (kTwoPi * mid / angles_n_));
+    auto show = [&](DebugImage* d, const float* from) {
+      if (!d) return;
+      d->resize(angles_n_, rings_n_);
+      if (from) std::copy(from, from + iris_.size(), d->pixels.begin());
+      d->row_height = row_height;
+      d->made = true;
+    };
+    show(gray, nullptr);  // read with the pattern
+    show(v.debug(pattern_image_), pattern_);
+    if (has_reference_) show(v.debug(reference_image_), reference_.data());
+  }
+
   /// This frame's glints, as discs to leave out: each one's radius plus its halo.
   void read_glints(const ViewContext& v) {
     masks_.clear();  // keeps its room: no allocation once it has held this many
@@ -266,6 +309,7 @@ class TorsionIrisStage : public Stage {
   In<out::Glints> glints_;
   Out<out::TorsionAngle> torsion_;
   ImageOut pattern_out_;
+  DebugImageOut gray_image_, pattern_image_, reference_image_;
   ModelIn reference_model_;  // torsion.reference's
   IrisPattern iris_;
   std::vector<IrisMask> masks_;  // this frame's glints
@@ -285,7 +329,7 @@ class TorsionIrisStage : public Stage {
 /// Set torsion reference (PLUGINS-SPEC 8.5.1): one target at the center; of the frames collected,
 /// each eye's with the most iris seen and the roundest pupil (the eye looking nearest the camera),
 /// its iris pattern the reference.
-class TorsionReference : public CalibrationPlugin {
+class TorsionReference : public Calibration {
  public:
   [[nodiscard]] std::string name() const override { return "torsion.reference"; }
 

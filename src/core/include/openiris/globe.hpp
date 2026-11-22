@@ -29,6 +29,18 @@ struct GlobeInputs {
   void declare(Declarations& d, std::string eye_model_note);
 };
 
+/// The head and the slip this frame, as they place the globe: read through a step's inputs, or by
+/// their outputs' names from a sample (head_now, for an interface drawing the eye model).
+struct HeadNow {
+  bool head = false;  ///< oi/head/position and orientation both measured: `pose`.
+  Pose pose;
+  bool slip = false;  ///< oi/head/slip measured: left and up (mm), roll (deg).
+  double left = 0.0, up = 0.0, roll = 0.0;
+};
+/// The head and the slip in `sample`, read by name (oi/head/position, oi/head/orientation,
+/// oi/head/slip): what the eye model's step reads through its inputs.
+[[nodiscard]] HeadNow head_now(const SampleBlock& sample);
+
 /// One view's globe, every frame: the eye model's when a calibration found the eye, else the default
 /// eye model (a typical eye where the rig says eyes usually are; never for a measure, only for where
 /// to look), in this view's own camera. Set up again only when the cameras' model, the eye model or
@@ -44,6 +56,10 @@ class GlobeOf {
   const GlobeInView& operator()(const SampleBlock& sample, std::shared_ptr<const Rig> rig,
                                 std::shared_ptr<const Model> model, std::shared_ptr<const Model> head_model, int eye,
                                 int camera, const GlobeInputs& in);
+  /// The same with the head and the slip given (an interface's, read by name: head_now).
+  const GlobeInView& operator()(const SampleBlock& sample, std::shared_ptr<const Rig> rig,
+                                std::shared_ptr<const Model> model, std::shared_ptr<const Model> head_model, int eye,
+                                int camera, const HeadNow& now);
   /// Where it showed with the head as the calibration found it and no slip, as of the last call.
   [[nodiscard]] const GlobeInView& found() const { return found_; }
   [[nodiscard]] const GlobeSetup& setup() const { return setup_; }
@@ -72,6 +88,26 @@ class GlobeOf {
   GlobeSetup setup_;
   GlobeInView globe_;
   GlobeInView found_;
+};
+
+/// The eye model on a view's image as its step has it this frame, for an interface's eye mark
+/// (PLUGINS-SPEC 10), from what the sample and the models already hold, nothing of it in the sample:
+/// the eye model's eye (`eye_model`'s) on the view its gaze is from, its camera moved as the head
+/// and the slip have moved it when `follow` (as the step's place_eyes: GlobeOf, with head_now), turned
+/// to `orientation` (oi/gaze/eye_orientation's), through eye_in_image. One per view drawn: it keeps
+/// the globe's setup between frames (pointer compares on the rig and the models).
+class EyeModelOnImage {
+ public:
+  bool operator()(const SampleBlock& sample, int view, const Quaternion& orientation, std::shared_ptr<const Rig> rig,
+                  std::shared_ptr<const Model> eye_model, std::shared_ptr<const Model> head_model, bool follow,
+                  EyeInImage& out);
+
+ private:
+  GlobeOf globe_;
+  std::shared_ptr<const Model> decoded_;
+  int eye_ = -1;
+  bool valid_ = false;
+  Eye3D eye3d_;
 };
 
 }  // namespace oi

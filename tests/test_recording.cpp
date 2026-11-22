@@ -94,11 +94,11 @@ TEST_CASE("a frame file cut short by a crash still reads up to the last complete
 
 namespace {
 
-// A layout with every output type of the build, each from one plugin ("test.all", settings under
+// A layout with every output type of the build, each from one step ("test.all", settings under
 // "test."), for two views.
 SampleLayoutPtr every_output() {
-  PluginDeclaration all;
-  all.plugin = "test.all";
+  ComponentDeclaration all;
+  all.step = "test.all";
   all.prefix = "test.";
   for (const OutputDef* d : OutputCatalog::instance().all()) all.provides.push_back({d, ""});
   return SampleLayout::build({all}, {Eye::Left, Eye::Right});

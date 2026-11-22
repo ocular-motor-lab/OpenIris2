@@ -6,7 +6,7 @@
 
 OpenIris 2 must be tracking (the app, or openiris2-serve and tracking.start). Needs matplotlib.
 The previews are drawn as the app draws them while a setting changes (UI-SPEC 8.2), from what the
-settings declare (plugins.describe) and their values (settings.get): nothing here knows the pupil.
+settings declare (components.describe) and their values (settings.get): nothing here knows the pupil.
 """
 import argparse
 

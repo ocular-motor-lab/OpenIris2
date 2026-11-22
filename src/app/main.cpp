@@ -54,13 +54,14 @@
 #include "openiris/clock.hpp"
 #include "openiris/engine.hpp"
 #include "openiris/eye_model.hpp"
+#include "openiris/globe.hpp"
 #include "openiris/head_angles.hpp"
 #include "openiris/rotated_square.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/latency.hpp"
 #include "openiris/local_client.hpp"
 #include "openiris/remote_client.hpp"
-#include "openiris/plugin_catalog.hpp"
+#include "openiris/component_catalog.hpp"
 #include "openiris/plugin_loader.hpp"
 #include "openiris/rig.hpp"
 #include "openiris/sample_codec.hpp"
@@ -146,7 +147,7 @@ std::string humanize(std::string s) {
   return s;
 }
 
-/// A setting's preview, as the plugin catalog gives it (UI-SPEC 8.2), in words for the help.
+/// A setting's preview, as the component catalog gives it (UI-SPEC 8.2), in words for the help.
 /// `definitions`: the engine's output definitions (outputs.describe), for the center's name.
 std::string preview_words(const nlohmann::json& p, const nlohmann::json& definitions) {
   // A setting it names, or this one.
@@ -196,10 +197,10 @@ struct Section {
   std::string prefix;
   std::string title;
   std::string description;
-  bool plugin;  // a plugin's settings: labeled with the plugin
+  bool component;  // a component's settings: labeled with its steps
   Tab tab;
 };
-/// The core's sections. A plugin's settings are shown with its step (its card) or, for a source,
+/// The core's sections. A component's settings are shown with its step (its card) or, for a source,
 /// in a section titled as the source describes itself (App::section_of): the app names no plugin.
 const std::vector<Section>& core_sections() {
   static const std::vector<Section> list = {
@@ -216,6 +217,9 @@ const std::vector<Section>& core_sections() {
       {"source.samples.", "Demo video", "Recorded eyes played as live cameras.", true, Tab::Acquiring},
       {"source.webcam.", "Webcam", "Which camera, and what to ask it for. Read when the camera opens (Start).", true, Tab::Acquiring},
       {"source.", "Source", "", true, Tab::Acquiring},
+      // First in System (the PI, 2026-11-21): debug mode, a main system setting (PLUGINS-SPEC 10).
+      {"debug.", "Debug", "Pictures the steps make of their own workings, in the Debug tab. This computer's: "
+                "profiles don't keep it.", false, Tab::System},
       {"recording.", "Recording", "What a recording saves, and where.", false, Tab::Recording},
       {"engine.", "Engine", "Memory and timing of the processing threads.", false, Tab::System},
       {"profiles.", "Profiles", "Where your own profiles are saved.", false, Tab::System},
@@ -359,7 +363,7 @@ struct Tick {
 // ---- The app ----
 
 enum class SourceKind { Synthetic, Samples, Video, Recording, Webcam, Plugin };
-enum class View { Eyes, Cameras, Monitor, Calibrate };
+enum class View { Eyes, Cameras, Monitor, Calibrate, Debug };
 
 class App {
  public:
@@ -442,7 +446,9 @@ class App {
     // This computer's folders first: the last profile may be in the profiles folder chosen.
     if (prefs.contains("machine") && prefs["machine"].is_object()) {
       for (const auto& [path, value] : prefs["machine"].items()) {
-        if (is_machine_setting(path) && value.is_string()) set_setting(path, value.get<std::string>());
+        if (!is_machine_setting(path)) continue;
+        if (value.is_string()) set_setting(path, value.get<std::string>());
+        if (value.is_boolean()) set_setting(path, value.get<bool>());
       }
     }
     const std::string name = prefs.value("last_profile", std::string());
@@ -772,10 +778,10 @@ class App {
   void command(const std::string& name, const oi::Json& params = oi::Json::object()) { run(name, params); }
   /// --calibrate: the grid of the first calibration in use that has one.
   void start_grid() {
-    for (const auto& p : client_->query("calibration.list")->value("plugins", oi::Json::array())) {
+    for (const auto& p : client_->query("calibration.list")->value("calibrations", oi::Json::array())) {
       for (const auto& proc : p.value("procedures", oi::Json::array())) {
         if (proc.value("id", "") == "grid") {
-          run("calibration.start", {{"plugin", p.value("name", "")}, {"procedure", "grid"}});
+          run("calibration.start", {{"component", p.value("name", "")}, {"procedure", "grid"}});
           return;
         }
       }
@@ -800,6 +806,8 @@ class App {
   void force_preview(const std::string& which) { forced_preview_ = which; }
   /// The Eyes tab with Show all settings on (--adjust-all, for screenshots).
   void show_adjust_all() { adjust_all_ = true; }
+  /// The Debug tab with every image open (--debug-open, for screenshots).
+  void open_debug_images() { debug_open_all_ = true; }
   void target_window(bool on) { target_window_ = on; }
   void gaze_overlay(bool on) { gaze_overlay_ = on; }
   void show_advanced() { open_settings(static_cast<int>(Tab::Acquiring)); }
@@ -1060,14 +1068,14 @@ class App {
     return PanelInfo{id, d->value("name", id), "", d->value("description", std::string()), id, false};
   }
 
-  /// A plugin the engine has: its name and what it does.
-  struct PluginChoice {
+  /// A component the engine has: its name and what it does.
+  struct ComponentChoice {
     std::string name;
     std::string description;
   };
   /// The stages there are for a list of steps ("frameset" or "eye"), from the engine.
-  [[nodiscard]] std::vector<PluginChoice> stages_for(const std::string& list) {
-    std::vector<PluginChoice> out;
+  [[nodiscard]] std::vector<ComponentChoice> stages_for(const std::string& list) {
+    std::vector<ComponentChoice> out;
     const auto listing = client_->query("pipeline.list");
     for (const auto& st : listing->value("available", oi::Json::array())) {
       if (st.value("scope", "") == list) out.push_back({st.value("name", std::string()), st.value("description", std::string())});
@@ -1083,13 +1091,13 @@ class App {
     std::vector<std::string> candidates;  // the steps that could feed it
   };
   struct StepView {
-    std::string id, plugin, list;  // list: frameset, eye, calibration, analysis
+    std::string id, component, list;  // list: frameset, eye, calibration, analysis
     std::vector<StepInput> inputs;
     /// It reads ahead (PLUGINS-SPEC 23.3): it runs beside the live path, its outputs this late.
     bool reads_ahead = false;
     double lookahead_ms = 0.0, delay_ms = 0.0, past_ms = 0.0;
     double reprocessing_ms = 0.0;  ///< A longer lookahead used only when reprocessing; 0: none.
-    /// Its plugin isn't here (not in this build, or off): kept in its list, not run, and tracking
+    /// Its component isn't here (not in this build, or off): kept in its list, not run, and tracking
     /// doesn't start until it's removed or replaced. `why` says so.
     bool missing = false;
     std::string why;
@@ -1104,7 +1112,7 @@ class App {
       const std::string id = o.get<std::string>();
       if (!steps.contains(id)) continue;
       const oi::Json& s = steps.at(id);
-      StepView v{id, s.value("plugin", id), s.value("list", std::string()), {}};
+      StepView v{id, s.value("component", id), s.value("list", std::string()), {}};
       if (const auto a = s.find("reads_ahead"); a != s.end() && a->is_object()) {
         v.reads_ahead = true;
         v.lookahead_ms = a->value("lookahead_ms", 0.0);
@@ -1124,16 +1132,16 @@ class App {
       }
       out.push_back(std::move(v));
     }
-    // The steps whose plugins aren't here, after the others of their list.
+    // The steps whose components aren't here, after the others of their list.
     for (const auto& m : listing->value("missing", oi::Json::array())) {
-      StepView v{m.value("step", std::string()), m.value("plugin", std::string()), m.value("list", std::string()), {}};
+      StepView v{m.value("step", std::string()), m.value("component", std::string()), m.value("list", std::string()), {}};
       v.missing = true;
       v.why = m.value("why", std::string());
       out.push_back(std::move(v));
     }
     return out;
   }
-  /// The steps of the profile whose plugins aren't here: tracking can't start until each is
+  /// The steps of the profile whose components aren't here: tracking can't start until each is
   /// removed or replaced.
   [[nodiscard]] std::vector<StepView> missing_steps() {
     std::vector<StepView> out;
@@ -1154,16 +1162,16 @@ class App {
   }
   /// Where a step's own settings are: pipeline.<step ID>. (calibration., analysis.).
   static std::string step_prefix(const StepView& s) { return list_prefix(s.list) + s.id + "."; }
-  /// A setting as a step has it: the catalog names a plugin's own settings for a step of the
-  /// plugin's own ID (a second copy, glints.blob-2, has its own).
+  /// A setting as a step has it: the catalog names a component's own settings for a step of the
+  /// component's own ID (a second copy, glints.blob-2, has its own).
   static std::string step_path(const StepView& s, const std::string& path) {
-    const std::string mine = list_prefix(s.list) + s.plugin + ".";
+    const std::string mine = list_prefix(s.list) + s.component + ".";
     return path.rfind(mine, 0) == 0 ? step_prefix(s) + path.substr(mine.size()) : path;
   }
-  /// Whether a setting is a step's: its own, or a shared one its plugin declares.
+  /// Whether a setting is a step's: its own, or a shared one its component declares.
   bool step_has_setting(const StepView& s, const std::string& path) {
     if (path.rfind(step_prefix(s), 0) == 0) return true;
-    const oi::Json* e = catalog_entry(s.plugin);
+    const oi::Json* e = catalog_entry(s.component);
     if (!e || !e->contains("settings")) return false;
     for (const auto& st : (*e)["settings"]) {
       const std::string p = step_path(s, st.value("path", ""));
@@ -1177,9 +1185,9 @@ class App {
     }
     return false;
   }
-  /// The plugins of a kind in the engine's build ("calibration", "analysis"…).
-  [[nodiscard]] std::vector<PluginChoice> plugins_of_kind(const std::string& kind) {
-    std::vector<PluginChoice> out;
+  /// The components of a kind that are on ("calibration", "analysis"…).
+  [[nodiscard]] std::vector<ComponentChoice> components_of_kind(const std::string& kind) {
+    std::vector<ComponentChoice> out;
     for (const auto& p : catalog()) {
       if (p.value("kind", "") == kind) out.push_back({p.value("id", std::string()), p.value("description", std::string())});
     }
@@ -1250,7 +1258,7 @@ class App {
   }
 
   bool can_start() { return can("tracking.start") && !busy_ && missing_steps().empty(); }
-  /// Why Start is off when a step's plugin isn't here: "eye_model.manual isn't available…".
+  /// Why Start is off when a step's component isn't here: "eye_model.manual isn't available…".
   std::string missing_steps_text() {
     const auto missing = missing_steps();
     if (missing.empty()) return {};
@@ -1283,13 +1291,17 @@ class App {
   /// Where things are on this computer (recording.folder, profiles.folder): profiles don't keep
   /// them, so the app does, in its preferences, for its own engine (not one it connects to, nor in
   /// smoke runs). Restored at start, before the last profile.
-  static bool is_machine_setting(const std::string& path) { return path == "recording.folder" || path == "profiles.folder"; }
+  static bool is_machine_setting(const std::string& path) {
+    return path == "recording.folder" || path == "profiles.folder" || path == oi::kDebugMode;
+  }
   void remember_machine_setting(const std::string& path, const oi::Value* v) {
     if (!remember_profile_ || !local() || !is_machine_setting(path)) return;
     oi::Json prefs = read_preferences();
     if (!prefs.contains("machine") || !prefs["machine"].is_object()) prefs["machine"] = oi::Json::object();
     if (v && std::holds_alternative<std::string>(*v)) {
       prefs["machine"][path] = std::get<std::string>(*v);
+    } else if (v && std::holds_alternative<bool>(*v)) {
+      prefs["machine"][path] = std::get<bool>(*v);
     } else {
       prefs["machine"].erase(path);  // back to the default
     }
@@ -2080,7 +2092,7 @@ class App {
     // Edit opens Settings on the profile (the PI, 2026-11-16); closing it asks to save what changed,
     // as a new profile when it's built in (watch_settings_closing).
     if (ui::icon_button("editprofile", Icon::None, "Edit", Tone::Neutral, true, 0, edit_w)) {
-      // A step whose plugin isn't here: straight to it, in the Data pipeline.
+      // A step whose component isn't here: straight to it, in the Data pipeline.
       const auto missing = missing_steps();
       if (!missing.empty()) selected_step_ = missing.front().id;
       open_settings(static_cast<int>(missing.empty() ? Tab::All : Tab::Processing));
@@ -2173,14 +2185,14 @@ class App {
     return text.substr(0, lo) + dots;
   }
 
-  /// A plugin whose title, name, description or pieces have every word typed.
+  /// A plugin whose title, name, description or components have every word typed.
   static bool plugin_matches(const oi::Json& m, const std::string& query) {
     auto lower = [](std::string t) {
       for (char& ch : t) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
       return t;
     };
     std::string text = lower(m.value("title", "") + "\n" + m.value("name", "") + "\n" + m.value("description", ""));
-    for (const auto& id : m.value("provides", oi::Json::array())) text += "\n" + lower(id.get<std::string>());
+    for (const auto& id : m.value("components", oi::Json::array())) text += "\n" + lower(id.get<std::string>());
     std::stringstream words(lower(query));
     for (std::string w; words >> w;) {
       if (text.find(w) == std::string::npos) return false;
@@ -2281,9 +2293,9 @@ class App {
       ImGui::Indent(line * 1.9f + 12);
       ImGui::PushTextWrapPos(0);
       if (!text.empty() && fitted != text) ui::caption("%s", text.c_str());
-      // What it gives, by name where it's on (its pieces declare their names).
+      // What it gives, by name where it's on (its components declare their names).
       std::string gives;
-      for (const auto& id_json : m.value("provides", oi::Json::array())) {
+      for (const auto& id_json : m.value("components", oi::Json::array())) {
         const std::string id = id_json.get<std::string>();
         std::string label = id;
         if (const oi::Json* p = catalog_entry(id); p != nullptr && p->value("name", id) != id) {
@@ -3299,7 +3311,7 @@ class App {
       if (ImGui::IsItemHovered()) ui::tooltip("%s", recordings_folder().c_str());
       ImGui::Separator();
       if (ImGui::MenuItem("Plugins help…", nullptr, show_help_)) show_help_ = true;
-      if (ImGui::IsItemHovered()) ui::tooltip("Every plugin: what it does, what it reads and produces, its settings.");
+      if (ImGui::IsItemHovered()) ui::tooltip("Every plugin and its components: what each does, what it reads and produces, its settings.");
       if (ImGui::MenuItem("Log…", log_has_new_error() ? "error" : nullptr, show_log_)) show_log_ = true;
       if (ImGui::IsItemHovered()) ui::tooltip("What happened in this run: state changes, commands, settings, warnings and errors.");
       if (ImGui::MenuItem("Latency test…", nullptr, show_latency_)) show_latency_ = true;
@@ -3351,11 +3363,11 @@ class App {
     for (const auto& [key, label] : kParts) {
       if (what == key) return label;
     }
-    // A step's own setting: named after its plugin, as the plugin describes itself.
+    // A step's own setting: named after its component, as the component describes itself.
     for (const auto& st : steps_in_use()) {
       const std::string own = step_prefix(st);
       if (what.rfind(own, 0) != 0) continue;
-      const oi::Json* p = catalog_entry(st.plugin);
+      const oi::Json* p = catalog_entry(st.component);
       return (p != nullptr ? p->value("name", st.id) : st.id) + " · " + humanize(what.substr(own.size()));
     }
     const Section sec = section_of(what);
@@ -3835,7 +3847,7 @@ class App {
 
   /// Whether a setting belongs to something in use. Settings stay declared after their source or
   /// stage is replaced (they keep their values), but the interface shows only those in use: the
-  /// current source's cameras and settings, the stages in the pipeline, the analysis plugins that
+  /// current source's cameras and settings, the stages in the pipeline, the analysis steps that
   /// run.
   bool in_use(const std::string& path) {
     auto starts = [&](const std::string& p) { return path.rfind(p, 0) == 0; };
@@ -3854,7 +3866,7 @@ class App {
       // Each eye's region, set by hand: only when no step in use finds the regions every frame
       // (a face stage's "views" replace them).
       for (const auto& st : steps_in("frameset")) {
-        const oi::Json* e = catalog_entry(st.plugin);
+        const oi::Json* e = catalog_entry(st.component);
         if (!e) continue;
         for (const auto& o : (*e)["outputs"]) {
           if (o.value("id", "") == "views") return false;
@@ -3867,7 +3879,7 @@ class App {
       if (!starts(own)) return false;
       return camera_ok(path.substr(own.size()));
     }
-    // A step in use has it: its own (named after the step), or one its plugin shares (the pupil
+    // A step in use has it: its own (named after the step), or one its component shares (the pupil
     // threshold) (PLUGINS-SPEC 18.7).
     if (starts("pipeline.")) return any_step_has_setting("frameset", path) || any_step_has_setting("eye", path);
     if (starts("calibration.display.")) return true;
@@ -3930,25 +3942,25 @@ class App {
       const auto& key = *list[k].first;
       const auto& items = *list[k].second;
       const Section& s = sections.at(key.second);
-      // A plugin's section says which plugin it belongs to.
+      // A component's section says which steps it belongs to.
       std::string title = s.title;
-      if (s.plugin) {
+      if (s.component) {
         const std::string prefix = s.prefix;
-        std::string plugin;
+        std::string whose;
         if (prefix.rfind("pipeline.", 0) == 0) {
           // The steps in use whose settings are in this section.
           for (const auto& st : steps_in_use()) {
             if (st.list != "frameset" && st.list != "eye") continue;
             const std::string own = step_prefix(st);
-            if (own.rfind(prefix, 0) == 0 || prefix.rfind(own, 0) == 0) plugin += (plugin.empty() ? "" : ", ") + st.id;
+            if (own.rfind(prefix, 0) == 0 || prefix.rfind(own, 0) == 0) whose += (whose.empty() ? "" : ", ") + st.id;
           }
         } else if (prefix.rfind("analysis.", 0) == 0 || prefix.rfind("calibration.", 0) == 0) {
-          // Named after the plugin: analysis.saccades.velocity., calibration.gaze.eye_model.
-          plugin = prefix.substr(prefix.find('.') + 1, prefix.size() - prefix.find('.') - 2);
+          // Named after the component: analysis.saccades.velocity., calibration.gaze.eye_model.
+          whose = prefix.substr(prefix.find('.') + 1, prefix.size() - prefix.find('.') - 2);
         } else if (prefix.rfind("source.", 0) == 0 && prefix.size() > 7) {
-          plugin = "source." + prefix.substr(7, prefix.size() - 8);
+          whose = "source." + prefix.substr(7, prefix.size() - 8);
         }
-        if (!plugin.empty()) title += "  ·  " + plugin;
+        if (!whose.empty()) title += "  ·  " + whose;
       }
       // Always open (the PI, 2026-11-14): a group's header, not a section to open.
       ui::group_header(title.c_str(), k == 0 || (columns && k == split));
@@ -4784,7 +4796,7 @@ class App {
   }
 
   // ---- Calibrate (UI-SPEC 5.4) ----
-  // The procedures of the calibration plugins in use, the models in effect, and where the eyes
+  // The procedures of the calibrations in use, the models in effect, and where the eyes
   // look on the targets. Targets are shown full screen (draw_target_window), on a second screen
   // when there is one; a stimulus program can show them instead (calibration.status, events).
 
@@ -4843,7 +4855,6 @@ class App {
     const bool active = status.value("active", false);
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const float left_w = std::clamp(avail.x * 0.36f, 340.0f, 470.0f);
-    const float thumbs_w = thumbs_width(avail.x);
     const float gap = 16;
     std::vector<FlowNode> nodes = flow_nodes();
 
@@ -4859,7 +4870,7 @@ class App {
                   "the center; procedures with more targets run on the subject's fixations, in a stretch of the file from "
                   "the frame shown, each target's angles typed in.");
       bool taught = false;
-      for (const auto& p : list["plugins"]) {
+      for (const auto& p : list["calibrations"]) {
         for (const auto& proc : p["procedures"]) taught = taught || proc.contains("reference");
       }
       if (taught) {
@@ -4867,7 +4878,7 @@ class App {
                     "reference tracker's gaze (an OMLab Mobile recording's ARKit) as every frame's target.");
       }
       bool placed = false;
-      for (const auto& p : list["plugins"]) {
+      for (const auto& p : list["calibrations"]) {
         for (const auto& proc : p["procedures"]) placed = placed || proc.value("by_hand", false);
       }
       if (placed) ui::caption("Calibrate by hand runs on it too: on the frame shown, with no targets.");
@@ -4875,13 +4886,13 @@ class App {
       ImGui::PopTextWrapPos();
       ImGui::Spacing();
     }
-    if (list["plugins"].empty()) {
+    if (list["calibrations"].empty()) {
       ImGui::PushTextWrapPos(0);
-      ui::caption("No calibration plugins in this profile: add one in Settings · Processing.");
+      ui::caption("No calibrations in this profile: add one in Settings · Processing.");
       ImGui::PopTextWrapPos();
     }
     const oi::Json result = status.value("result", oi::Json());
-    for (const auto& p : list["plugins"]) {
+    for (const auto& p : list["calibrations"]) {
       const std::string pname = p["name"];
       const oi::Json* entry = catalog_entry(pname);
       for (const auto& proc : p["procedures"]) {
@@ -4959,7 +4970,7 @@ class App {
           ui::caption("%s", proc["needs"].get<std::string>().c_str());
         }
         ImGui::PopTextWrapPos();
-        const bool mine = active && status.value("plugin", "") == pname && status.value("procedure", "") == pid;
+        const bool mine = active && status.value("component", "") == pname && status.value("procedure", "") == pid;
         const bool taught = proc.contains("reference");  // no targets: the file, start to end (OMLAB-SPEC 5.1)
         const bool by_hand = proc.value("by_hand", false);  // no targets: placed on a frame (PLUGINS-SPEC 8.8.1)
         if (mine) {
@@ -4996,7 +5007,7 @@ class App {
           const bool can = !active && missing.empty() && ready;
           if (ui::icon_button("run", Icon::Play, on_fixations ? "Run on fixations" : "Run", can ? Tone::Primary : Tone::Neutral,
                               can, 0, 90)) {
-            run("calibration.start", {{"plugin", pname}, {"procedure", pid}});
+            run("calibration.start", {{"component", pname}, {"procedure", pid}});
           }
           if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
             ui::tooltip("%s", active             ? "Another procedure is running."
@@ -5017,7 +5028,7 @@ class App {
                                                  : "Shows the targets and fits when done. Esc stops.");
           }
         }
-        if (result.is_object() && result.value("plugin", "") == pname && result.value("procedure", "") == pid) {
+        if (result.is_object() && result.value("component", "") == pname && result.value("procedure", "") == pid) {
           const bool ok = result.value("ok", false);
           ImGui::PushTextWrapPos(0);
           ImGui::TextColored(col::vec(ok ? col::kGood : col::kWarn), "%s%s: %s", ok ? "Done" : "Not fitted",
@@ -5173,7 +5184,7 @@ class App {
         load_calibration_file(file, "keep");
         ImGui::CloseCurrentPopup();
       }
-      if (ImGui::IsItemHovered()) ui::tooltip("Keep the steps in use: models whose plugin isn't in the calibration do nothing until it is.");
+      if (ImGui::IsItemHovered()) ui::tooltip("Keep the steps in use: models whose calibration isn't in use do nothing until it is.");
       ImGui::SameLine();
       if (ui::icon_button("cancel", Icon::None, "Cancel", Tone::Neutral, true)) ImGui::CloseCurrentPopup();
       ImGui::EndPopup();
@@ -5210,20 +5221,19 @@ class App {
     ui::end_card();
     ImGui::EndChild();
 
-    // The gaze field in the middle; the eyes, small as in Monitor, on the right: to see the pupil
-    // is found while the subject looks at the targets.
+    // The gaze field on the right, the eyes beside it in its card (the PI: the live view of the eyes
+    // "should just be part of the live view that shows the targets and the eye position over it in
+    // 2d"), or what replaces it: placing by hand, typing a file's fixations' targets.
     ImGui::SameLine(0, gap);
-    ImGui::BeginChild("##calright", ImVec2(std::max(100.0f, avail.x - left_w - thumbs_w - 2 * gap), 0));
+    ImGui::BeginChild("##calright", ImVec2(std::max(100.0f, avail.x - left_w - gap), 0));
     if (active && status.value("by_hand", false)) {
       draw_placing(status, frames, sample);  // placed by hand: the eyes, large, in place of the gaze
     } else if (active && status.value("fixations", false) && status.value("phase", "") == "typing") {
       draw_fixations(status);  // on a file's fixations: what was found, and the targets to type in
     } else {
-      draw_gaze_field(list, status);
+      draw_gaze_field(list, status, frames, sample);
     }
     ImGui::EndChild();
-    ImGui::SameLine(0, gap);
-    draw_camera_thumbs(frames, sample);
   }
 
   // ---- N targets on a file's fixations (PLUGINS-SPEC 8.8.3, UI-SPEC 12) ----
@@ -5384,7 +5394,7 @@ class App {
         }
       } else {
         if (ui::icon_button("rerun", Icon::None, "Run again on these frames", Tone::Primary, true)) {
-          const oi::Json again = {{"plugin", status.value("plugin", "")}, {"procedure", status.value("procedure", "")},
+          const oi::Json again = {{"component", status.value("component", "")}, {"procedure", status.value("procedure", "")},
                                   {"window", {fx.from, fx.to}}};
           if (run("calibration.stop")) run("calibration.start", again);
         }
@@ -5477,8 +5487,8 @@ class App {
     // The grid's amplitude, when the procedure has one (what the suggestions are).
     std::string amplitude_path;
     const oi::Json list = calibration_list();
-    for (const auto& p : list["plugins"]) {
-      if (p.value("name", "") != status.value("plugin", "")) continue;
+    for (const auto& p : list["calibrations"]) {
+      if (p.value("name", "") != status.value("component", "")) continue;
       for (const auto& proc : p["procedures"]) {
         if (proc.value("id", "") == status.value("procedure", "")) amplitude_path = proc.value("amplitude_setting", "");
       }
@@ -5717,6 +5727,13 @@ class App {
     float zoom = 1.0f;
     double view_x = 0, view_y = 0;  // the middle of what's shown when zoomed
     int drag = 0;  // what the mouse holds: 1 the globe, 2 its edge, 3 the cornea, 4 the inner corner, 5 the outer
+    double press_mm = 0, press_r = 0, press_cx = 0, press_cy = 0;  // the edge taken: the pixel size, where
+    // How what's placed shows (calibration.preview): the eye as Apply would place it, turned by the
+    // pupil (`turned`; none: the globe's outline alone), drawn as the eye mark draws it; or why it
+    // isn't placed.
+    bool shown = false, turned = false;
+    oi::EyeInImage drawn;
+    std::string why;
   };
   struct PlacingImage {
     Texture texture;
@@ -5724,10 +5741,12 @@ class App {
   };
   struct Placing {
     std::uint64_t frame = ~0ull;  // the frame held
-    std::string plugin, procedure, error;
+    std::string component, procedure, error;
     std::map<int, PlacingImage> images;  // by camera
     std::vector<PlacingEye> eyes;
     bool zero = false, follow = false;
+    std::string previewed;  // the placement the drawings are for, or asked for
+    bool previewing = false;  // asked, no reply yet
   };
 
 
@@ -5735,11 +5754,11 @@ class App {
   /// and for each eye what was found on it and where placing starts.
   void fetch_placing(const oi::Json& status) {
     const std::uint64_t frame = status.value("frame", std::uint64_t{0});
-    if (placing_.frame == frame && placing_.plugin == status.value("plugin", std::string())) return;
+    if (placing_.frame == frame && placing_.component == status.value("component", std::string())) return;
     for (auto& [c, im] : placing_.images) im.texture.release();
     placing_ = Placing{};
     placing_.frame = frame;
-    placing_.plugin = status.value("plugin", std::string());
+    placing_.component = status.value("component", std::string());
     placing_.procedure = status.value("procedure", std::string());
     oi::Json w;
     try {
@@ -5871,10 +5890,61 @@ class App {
     return placed;
   }
 
+  /// The pupil of the frames coming in, for an eye placed by hand (following the video).
+  static bool live_pupil(const PlacingEye& e, const oi::SampleRef& sample, double& px, double& py) {
+    if (!sample) return false;
+    const int view = sample->layout().view_of(e.key == "left" ? oi::Eye::Left : oi::Eye::Right);
+    if (view < 0) return false;
+    const auto pc = sample->read<oi::out::PupilCenter>(view);
+    if (!pc.good()) return false;
+    px = pc->center.x;
+    py = pc->center.y;
+    return true;
+  }
+
+  /// Asks how what's placed shows (calibration.preview) when it changes, one request at a time: each
+  /// eye as Apply would place it and its turn by the pupil, drawn here as the eye mark draws it.
+  void preview_placing(const oi::SampleRef& sample) {
+    if (placing_.previewing || placing_.eyes.empty()) return;
+    oi::Json placed = placed_json();
+    if (placing_.follow) {  // turned by the pupil of the frames coming in
+      for (const auto& e : placing_.eyes) {
+        double px = NAN, py = NAN;
+        if (live_pupil(e, sample, px, py)) placed[e.key]["pupil"] = {px, py};
+      }
+    }
+    std::string ask = placed.dump();
+    if (ask == placing_.previewed) return;
+    placing_.previewed = std::move(ask);
+    placing_.previewing = true;
+    const std::uint64_t frame = placing_.frame;
+    client_->run("calibration.preview", {{"placed", placed}}, [this, frame](const oi::Client::Reply& r) {
+      if (placing_.frame != frame) return;  // another frame held since
+      placing_.previewing = false;
+      for (auto& e : placing_.eyes) {
+        e.shown = e.turned = false;
+        e.why = r.ok ? "" : r.error;
+        if (!r.ok) continue;
+        const oi::Json shown = r.result.value("eyes", oi::Json::object()).value(e.key, oi::Json::object());
+        e.why = shown.value("why", std::string());
+        oi::Eye3D eye;
+        if (!shown.contains("eye") || !oi::eye_3d_from_model(shown["eye"], eye)) continue;
+        oi::Quaternion q = oi::kNoTurn;
+        if (const oi::Json o = shown.value("orientation", oi::Json()); o.is_array() && o.size() == 4) {
+          q = {.w = o[0].get<double>(), .x = o[1].get<double>(), .y = o[2].get<double>(), .z = o[3].get<double>()};
+          e.turned = true;
+        }
+        e.shown = oi::eye_in_image(eye, q, e.drawn);
+        if (!e.shown && e.why.empty()) e.why = "it doesn't show through the camera";
+      }
+    });
+  }
+
   /// The view that replaces the gaze field while a procedure is placed by hand: each eye's image of
   /// the frame held, large, with the eye model drawn on it to drag into place.
   void draw_placing(const oi::Json& status, const std::vector<oi::FrameRef>& frames, const oi::SampleRef& sample) {
     fetch_placing(status);
+    preview_placing(sample);
     ImGui::PushFont(ui::fonts().title);
     ImGui::Text("Calibrate by hand");
     ImGui::PopFont();
@@ -5930,7 +6000,7 @@ class App {
     if (ImGui::IsItemHovered()) ui::tooltip("Makes the eye model from what's placed. A placement that doesn't fit is refused, the frame kept.");
     ImGui::SameLine();
     if (ui::icon_button("again", Icon::None, "Another frame", Tone::Neutral, true, 0, 130)) {
-      if (run("calibration.stop")) run("calibration.start", {{"plugin", placing_.plugin}, {"procedure", placing_.procedure}});
+      if (run("calibration.stop")) run("calibration.start", {{"component", placing_.component}, {"procedure", placing_.procedure}});
     }
     if (ImGui::IsItemHovered()) ui::tooltip("Holds the frame shown now instead (pause a file where you want it first).");
     ImGui::SameLine();
@@ -6004,20 +6074,44 @@ class App {
     dl->PopClipRect();
     // The iris and the globe follow the subject's iris width, set here or in Models in effect (PLUGINS-SPEC 8.13).
     if (const double now = subject_iris(e.key == "left" ? 0 : 1); now > 0) e.iris_mm = now;
-    const oi::EyeDrawing d = oi::eye_drawing(e.cx, e.cy, e.mm_per_px, e.shape, px, py, e.iris_mm);
     const bool has_pupil = !std::isnan(px) && !std::isnan(py);
     const ImVec2 c = to_screen(e.cx, e.cy);
-    const ImVec2 k = to_screen(d.cornea_x, d.cornea_y);
-    const bool cornea_handle = has_pupil && std::hypot(k.x - c.x, k.y - c.y) > 12;
+    // The model as the eye mark draws it live, placed as Apply would place it (calibration.preview;
+    // the PI: "just use the same display"): the globe's outline is the edge to drag, the cornea's
+    // center (through the lens) the o.
+    const oi::Ellipse globe = e.shown ? e.drawn.globe : oi::Ellipse{};
+    const bool has_globe = !std::isnan(globe.center.x) && globe.major > 0 && globe.minor > 0;
+    ImVec2 k(NAN, NAN);
+    if (const oi::Vec3& v = e.drawn.cornea_center; e.shown && e.turned && has_pupil && v.z > 0) {
+      k = to_screen(e.drawn.lens.cx + e.drawn.lens.fx * v.x / v.z, e.drawn.lens.cy + e.drawn.lens.fy * v.y / v.z);
+    }
+    // How far (x, y) is from the globe's outline's center, and the outline from it that way (px).
+    auto from_globe = [&](double x, double y, double& r_point, double& r_edge) {
+      const double a = (std::isnan(globe.angle) ? 0.0 : globe.angle) * oi::kRadPerDeg;
+      const double dx = x - globe.center.x, dy = y - globe.center.y;
+      const double u = dx * std::cos(a) + dy * std::sin(a), v = -dx * std::sin(a) + dy * std::cos(a);
+      const double t = std::atan2(v / (0.5 * globe.minor), u / (0.5 * globe.major));
+      r_point = std::hypot(u, v);
+      r_edge = std::hypot(0.5 * globe.major * std::cos(t), 0.5 * globe.minor * std::sin(t));
+    };
     // What the mouse takes when pressed: the center, the cornea, the globe's edge; anywhere else
     // moves the globe too.
     const ImGuiIO& io = ImGui::GetIO();
     if (ImGui::IsItemActivated()) {
       const ImVec2 m = io.MousePos;
+      double mx = 0, my = 0, r_point = 0, r_edge = 0;
+      to_sensor(m, mx, my);
+      if (has_globe) from_globe(mx, my, r_point, r_edge);
       const float to_c = std::hypot(m.x - c.x, m.y - c.y);
-      const float to_k = std::hypot(m.x - k.x, m.y - k.y);
-      const float to_edge = std::abs(to_c - static_cast<float>(d.globe_r) * scale);
-      e.drag = to_c < 10 ? 1 : cornea_handle && to_k < 9 ? 3 : to_edge < 8 ? 2 : 1;
+      const float to_k = std::isnan(k.x) ? 1e9f : std::hypot(m.x - k.x, m.y - k.y);
+      const float to_edge = has_globe ? static_cast<float>(std::abs(r_point - r_edge)) * scale : 1e9f;
+      e.drag = to_c < 10 ? 1 : to_k < 9 ? 3 : to_edge < 8 ? 2 : 1;
+      if (e.drag == 2) {
+        e.press_mm = e.mm_per_px;
+        e.press_r = r_point;
+        e.press_cx = globe.center.x;
+        e.press_cy = globe.center.y;
+      }
       if (e.corners) {
         const ImVec2 ci = to_screen(e.inner_x, e.inner_y), co = to_screen(e.outer_x, e.outer_y);
         if (std::hypot(m.x - ci.x, m.y - ci.y) < 9) e.drag = 4;
@@ -6030,8 +6124,10 @@ class App {
       if (e.drag == 1) {
         placing_move(e, io.MouseDelta.x / scale, io.MouseDelta.y / scale);
       } else if (e.drag == 2) {
-        const double r = std::hypot(mx - e.cx, my - e.cy);
-        if (r > 2) placing_resize(e, std::clamp(oi::eye_outline(e.shape, e.iris_mm).globe_radius_mm / r, 1e-4, 2.0));
+        // The size, in proportion to how far the mouse is from where the outline's center was when
+        // taken: the outline follows only partway, the eye's depth also held by the rig's distances.
+        const double r = std::hypot(mx - e.press_cx, my - e.press_cy);
+        if (r > 2 && e.press_r > 0) placing_resize(e, std::clamp(e.press_mm * e.press_r / r, 1e-4, 2.0));
       } else if (e.drag == 4 || e.drag == 5) {
         (e.drag == 4 ? e.inner_x : e.outer_x) = mx;
         (e.drag == 4 ? e.inner_y : e.outer_y) = my;
@@ -6056,32 +6152,43 @@ class App {
       if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) placing_move(e, 0, -step);
       if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) placing_move(e, 0, step);
     }
-    // The model, drawn: the globe, the pupil's axis, the cornea, the iris, the pupil and glints.
+    // The model, as the component's eye mark draws it (its color and grid); then what the hand
+    // holds: the center, the edge while taken, the cornea's o; the pupil and the glints found; the
+    // corners. Everything, past the image too (the PI: "in calibrate keep everything! we need to see
+    // the corners").
     dl->PushClipRect(p0, ImVec2(p0.x + size.x, p0.y + size.y), true);
-    const ImU32 line = e.color, faint = col::alpha(e.color, 150);
-    dl->AddCircle(c, static_cast<float>(d.globe_r) * scale, e.drag == 2 ? col::kText : line, 96, e.drag == 2 ? 2.5f : 1.5f);
-    dl->AddLine(ImVec2(c.x - 8, c.y), ImVec2(c.x + 8, c.y), e.drag == 1 ? col::kText : line, 2);
-    dl->AddLine(ImVec2(c.x, c.y - 8), ImVec2(c.x, c.y + 8), e.drag == 1 ? col::kText : line, 2);
+    if (e.shown) {
+      ImageMap map;
+      map.to_screen = to_screen;
+      map.scale = scale;
+      map.corner = p0;
+      map.notes = false;
+      if (const oi::Json* entry = catalog_entry(placing_.component); entry && entry->contains("overlay")) {
+        for (const auto& m : (*entry)["overlay"]) {
+          if (m.value("mark", "") == "eye") draw_eye_model(dl, map, e.drawn, e.turned, mark_color(m), m.value("step", 15.0));
+        }
+      }
+    }
+    const ImU32 line = e.color;
+    // The globe's center, the + to drag (the live overlay has no center: the PI, "not useful").
+    dl->AddLine(ImVec2(c.x - 7, c.y), ImVec2(c.x + 7, c.y), e.drag == 1 ? col::kText : line, 1.5f);
+    dl->AddLine(ImVec2(c.x, c.y - 7), ImVec2(c.x, c.y + 7), e.drag == 1 ? col::kText : line, 1.5f);
+    if (e.drag == 1) dl->AddCircle(c, 9, col::kText, 16, 1.5f);
+    if (e.drag == 2 && has_globe) {
+      dl->AddEllipse(to_screen(globe.center.x, globe.center.y),
+                     ImVec2(static_cast<float>(globe.major * 0.5) * scale, static_cast<float>(globe.minor * 0.5) * scale), col::kText,
+                     static_cast<float>(globe.angle * oi::kRadPerDeg), 96, 2.0f);
+    }
+    if (!std::isnan(k.x)) dl->AddCircle(k, 5, e.drag == 3 ? col::kText : line, 16, 2);
     if (has_pupil) {
       const ImVec2 p = to_screen(px, py);
-      dl->AddLine(c, p, faint, 1);
-      const float cr = static_cast<float>(d.cornea_r) * scale;
-      for (int i = 0; i < 48; i += 2) {  // dashed: the cornea's sphere is seen only where it reflects
-        const float a0 = 6.2831853f * static_cast<float>(i) / 48, a1 = 6.2831853f * static_cast<float>(i + 1) / 48;
-        dl->AddLine(ImVec2(k.x + cr * std::cos(a0), k.y + cr * std::sin(a0)), ImVec2(k.x + cr * std::cos(a1), k.y + cr * std::sin(a1)),
-                    faint, 1);
-      }
-      if (cornea_handle) dl->AddCircle(k, 5, e.drag == 3 ? col::kText : line, 16, 2);
-      const ImVec2 l = to_screen(d.limbus_x, d.limbus_y);
-      dl->AddEllipse(l, ImVec2(static_cast<float>(d.limbus_major) * scale, static_cast<float>(d.limbus_minor) * scale), line,
-                     static_cast<float>(d.limbus_angle), 96, 2);
       dl->AddLine(ImVec2(p.x - 4, p.y), ImVec2(p.x + 4, p.y), col::kText, 1.5f);
       dl->AddLine(ImVec2(p.x, p.y - 4), ImVec2(p.x, p.y + 4), col::kText, 1.5f);
     }
     if (!live) {
       for (const ImVec2& g : e.glints) dl->AddCircle(to_screen(g.x, g.y), 4, col::kWarn, 12, 1.5f);
     }
-    if (e.corners) {  // the eye's corners: squares, joined by a faint line
+    if (e.corners) {  // the eye's corners, for the eyelids: squares, joined by a faint line
       const ImVec2 ci = to_screen(e.inner_x, e.inner_y), co = to_screen(e.outer_x, e.outer_y);
       dl->AddLine(ci, co, col::alpha(e.color, 90), 1);
       for (const auto& [q, which, name] : {std::tuple{ci, 4, "inner"}, std::tuple{co, 5, "outer"}}) {
@@ -6093,9 +6200,7 @@ class App {
     char label[64];
     std::snprintf(label, sizeof label, "%s eye%s", e.key == "left" ? "Left" : "Right", live ? " · following the video" : "");
     dl->AddText(ImVec2(p0.x + 8, p0.y + 6), col::kText, label);
-    if (has_pupil && !d.valid) {
-      dl->AddText(ImVec2(p0.x + 8, p0.y + 24), col::kWarn, "The pupil is beyond the globe: make it bigger, or move it.");
-    }
+    if (!e.why.empty()) dl->AddText(ImVec2(p0.x + 8, p0.y + 24), col::kWarn, e.why.c_str());
     dl->PopClipRect();
     if (hovered && e.drag == 0) {
       ui::tooltip("Drag the + to move the globe, its edge to size it, the o to slide the cornea, the squares to the eye's "
@@ -6110,14 +6215,20 @@ class App {
       e.cy = xy[1];
     }
     const double globe_mm = oi::eye_outline(e.shape, e.iris_mm).globe_radius_mm;
-    double diameter = 2 * globe_mm / e.mm_per_px;
-    const double dmin = 2.0, dmax = 20000.0;
-    if (ImGui::DragScalar("Globe's diameter, px", ImGuiDataType_Double, &diameter, 0.5f, &dmin, &dmax, "%.1f")) {
-      e.mm_per_px = 2 * globe_mm / diameter;
+    double mm = e.mm_per_px;
+    const double mm_min = 1e-4, mm_max = 2.0;
+    if (ImGui::DragScalar("Pixel size at the pupil, mm", ImGuiDataType_Double, &mm, 0.0001f, &mm_min, &mm_max, "%.4f")) {
+      placing_resize(e, mm);
     }
     if (ImGui::IsItemHovered()) {
-      ui::tooltip("The globe, %.1f mm across for an iris %.1f mm wide (Iris width, the subject's): a pixel at the eye is %.4f mm.",
-                  2 * globe_mm, e.iris_mm, e.mm_per_px);
+      ui::tooltip("What the globe's size as placed says (its edge dragged): how big a pixel is at the eye's pupil. The eye "
+                  "goes where this and the rig's distances agree, so the globe drawn follows it only partway. The globe is "
+                  "%.1f mm across for an iris %.1f mm wide (Iris width, the subject's)%s.",
+                  2 * globe_mm, e.iris_mm, has_globe ? "" : "; not drawn yet");
+    }
+    if (has_globe) {
+      ImGui::SameLine();
+      ui::caption("drawn %.0f px across", globe.major);
     }
     double pupil_mm = e.shape.pupil_distance_mm;
     if (ImGui::DragScalar("Pupil's distance, mm", ImGuiDataType_Double, &pupil_mm, 0.02f, &oi::EyeShape::kMinPupilDistanceMm,
@@ -6200,12 +6311,15 @@ class App {
 
   /// Where the eyes look, in degrees, over the targets of the gaze procedure: the targets as
   /// rings (the one shown filled), each eye's gaze with a short trail.
-  void draw_gaze_field(const oi::Json& list, const oi::Json& status) {
+  /// The gaze field: the targets and each eye's gaze on them, live, with the eyes' images beside it,
+  /// small as in Monitor, to see the pupil is found while the subject looks at the targets.
+  void draw_gaze_field(const oi::Json& list, const oi::Json& status, const std::vector<oi::FrameRef>& frames,
+                       const oi::SampleRef& sample) {
     // The targets: the procedure running, or the first with several targets.
     std::vector<std::pair<double, double>> targets;
-    for (const auto& p : list["plugins"]) {
+    for (const auto& p : list["calibrations"]) {
       for (const auto& proc : p["procedures"]) {
-        const bool running = status.value("active", false) && status.value("plugin", "") == p.value("name", "") &&
+        const bool running = status.value("active", false) && status.value("component", "") == p.value("name", "") &&
                              status.value("procedure", "") == proc.value("id", "");
         if (proc["targets"].size() > 1 && (targets.empty() || running)) {
           targets.clear();
@@ -6269,8 +6383,10 @@ class App {
                   "shown on; clicks go through it. Hidden while a procedure shows its targets.");
     }
     const ImVec2 avail = ImGui::GetContentRegionAvail();
-    const float side = std::max(100.0f, std::min(avail.x, avail.y) - 8);
-    const ImVec2 p0(ImGui::GetCursorScreenPos().x + (avail.x - side) * 0.5f, ImGui::GetCursorScreenPos().y);
+    const float eyes_w = thumbs_width(avail.x), eyes_gap = 16;  // the eyes, on the right
+    const float side = std::max(100.0f, std::min(avail.x - eyes_w - eyes_gap, avail.y) - 8);
+    const ImVec2 top = ImGui::GetCursorScreenPos();
+    const ImVec2 p0(top.x + (avail.x - eyes_w - eyes_gap - side) * 0.5f, top.y);
     const ImVec2 c(p0.x + side * 0.5f, p0.y + side * 0.5f);
     const float scale = side * 0.5f / static_cast<float>(extent);
     auto at = [&](double h, double v) { return ImVec2(c.x + static_cast<float>(h) * scale, c.y - static_cast<float>(v) * scale); };
@@ -6351,7 +6467,9 @@ class App {
       const ImVec2 ts = ImGui::CalcTextSize(msg);
       dl->AddText(ImVec2(c.x - ts.x * 0.5f, c.y + side * 0.25f), col::kTextDim, msg);
     }
-    ImGui::Dummy(ImVec2(avail.x, side));
+    ImGui::Dummy(ImVec2(avail.x - eyes_w - eyes_gap, side));
+    ImGui::SetCursorScreenPos(ImVec2(top.x + avail.x - eyes_w, top.y));
+    draw_camera_thumbs(frames, sample, eyes_w, side);
     ui::end_card();
   }
 
@@ -6544,17 +6662,24 @@ class App {
   void draw_tracking() {
     // In the order a session goes (the PI, 2026-11-15): the cameras, the tracking on each eye, the
     // calibration, then watching.
-    const char* tabs[] = {"Cameras", "Eyes", "Calibrate", "Monitor"};
-    static constexpr View kTabViews[] = {View::Cameras, View::Eyes, View::Calibrate, View::Monitor};
+    // Debug last, only in debug mode (UI-SPEC 14).
+    const char* tabs[] = {"Cameras", "Eyes", "Calibrate", "Monitor", "Debug"};
+    static constexpr View kTabViews[] = {View::Cameras, View::Eyes, View::Calibrate, View::Monitor, View::Debug};
+    const int count = debug_mode() ? 5 : 4;
+    if (count == 4 && view_ == View::Debug) view_ = View::Monitor;
     int tab = 0;
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < count; ++i) {
       if (kTabViews[i] == view_) tab = i;
     }
     ImGui::PushFont(ui::fonts().body);
-    if (ui::segmented("tabs", tabs, 4, &tab, 34)) view_ = kTabViews[tab];
+    if (ui::segmented("tabs", tabs, count, &tab, 34)) view_ = kTabViews[tab];
     ImGui::PopFont();
     if (view_ == View::Calibrate) {
       draw_calibrate_header();
+    } else if (view_ == View::Debug) {
+      ImGui::SameLine(0, 24);
+      ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 8);
+      ui::caption("Each image is made only while it's open, on this computer only.");
     } else if (view_ != View::Monitor) {
       if (stats_.recording) {
         ImGui::SameLine(0, 24);
@@ -6569,7 +6694,8 @@ class App {
     const bool playback = stats_.seekable && running();
     const float playback_h = playback ? ImGui::GetFrameHeight() + 26 : 0;
     const float body_h = ImGui::GetContentRegionAvail().y - (playback ? playback_h + ImGui::GetStyle().ItemSpacing.y : 0);
-    ImGui::BeginChild("##view", ImVec2(0, body_h), ImGuiChildFlags_None, view_ == View::Eyes ? 0 : ImGuiWindowFlags_NoScrollbar);
+    ImGui::BeginChild("##view", ImVec2(0, body_h), ImGuiChildFlags_None,
+                      view_ == View::Eyes || view_ == View::Debug ? 0 : ImGuiWindowFlags_NoScrollbar);
     // The newest sample and the frames it was measured on: overlays sit on their own frame.
     const oi::Display display = client_->display();
     const std::vector<oi::FrameRef>& frames = display.frames;
@@ -6583,6 +6709,8 @@ class App {
       draw_cameras_view(frames, display.sample);
     } else if (view_ == View::Calibrate) {
       draw_calibrate(frames, display.sample);
+    } else if (view_ == View::Debug) {
+      draw_debug(display.sample);
     } else {
       draw_monitor(frames, display.sample);
     }
@@ -6607,6 +6735,170 @@ class App {
     ImGui::SetCursorPos(ImVec2((avail.x - ts.x) * 0.5f, avail.y * 0.45f));
     ImGui::TextColored(col::vec(col::kTextDim), "%s", title);
     ImGui::PopFont();
+  }
+
+  // ---- The Debug tab (UI-SPEC 14) ----
+
+  /// Debug mode, the system setting (PLUGINS-SPEC 10): the Debug tab is there only while it's on.
+  bool debug_mode() {
+    const oi::Value v = value_of(oi::kDebugMode);
+    return std::holds_alternative<bool>(v) && std::get<bool>(v);
+  }
+
+  /// A debug image as drawn: its texture, made again when a newer image comes.
+  struct DebugTexture : Texture {
+    std::uint64_t serial = 0;  // the image it was made from (DebugImage::serial)
+  };
+  std::map<std::string, DebugTexture> debug_textures_;
+  /// Where the mouse is across a step's images, for each eye and step (0–1 of the width; negative:
+  /// not over them): a line at the same angle on each, to compare them column by column.
+  std::map<std::string, float> debug_hover_;
+  /// The newest frame an image was made on, for each eye's column (shown once, at its top).
+  std::array<std::uint64_t, 2> debug_frame_{};
+
+  /// The steps' debug images (PLUGINS-SPEC 10), each eye in a column as in the Eyes tab: every eye
+  /// step in use that declares some, its images closed at first. An open one is asked for every
+  /// frame, which is what makes the step make it; a closed one costs nothing.
+  void draw_debug(const oi::SampleRef& sample) {
+    if (!local()) {
+      empty_state("Debug images are shown only on the computer that tracks");
+      return;
+    }
+    struct Step {
+      std::string id, name;
+      const oi::Json* images;
+    };
+    std::vector<Step> steps;
+    for (const auto& st : steps_in_use()) {
+      if (st.list != "eye") continue;  // eye steps only, for now
+      const oi::Json* e = catalog_entry(st.component);
+      if (!e || !e->contains("debug_images")) continue;
+      steps.push_back({st.id, e->value("name", st.component), &(*e)["debug_images"]});
+    }
+    if (steps.empty()) {
+      empty_state("No step in use draws debug images");
+      return;
+    }
+    const bool facing = std::get<std::string>(value_of("ui.eye_order")) != "by name";
+    std::vector<oi::Eye> shown;
+    for (oi::Eye eye : {facing ? oi::Eye::Right : oi::Eye::Left, facing ? oi::Eye::Left : oi::Eye::Right}) {
+      if (sample && sample->layout().view_of(eye) >= 0) shown.push_back(eye);
+    }
+    if (shown.empty()) {
+      empty_state("No eye is tracked");
+      return;
+    }
+    const float gap = 16;
+    const auto columns = static_cast<float>(shown.size());
+    const float col_w = (ImGui::GetContentRegionAvail().x - gap * (columns - 1)) / columns;
+    for (std::size_t k = 0; k < shown.size(); ++k) {
+      const oi::Eye eye = shown[k];
+      const int view = sample->layout().view_of(eye);  // its first view
+      if (k > 0) ImGui::SameLine(0, gap);
+      ImGui::PushID(oi::index(eye));
+      ImGui::PushStyleColor(ImGuiCol_ChildBg, col::kPanel);
+      ImGui::BeginChild("##debug", ImVec2(col_w, 0), ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_AutoResizeY);
+      ImGui::PopStyleColor();
+      ImGui::TextColored(col::vec(eye_color(eye)), "%s", eye_name(eye));
+      std::uint64_t& newest = debug_frame_[static_cast<std::size_t>(oi::index(eye))];
+      if (newest > 0) {
+        ImGui::SameLine(0, 12);
+        ui::caption("frame %llu", static_cast<unsigned long long>(newest));
+      }
+      for (const Step& st : steps) {
+        ui::group_header(st.name.c_str());
+        const std::string step_key = std::to_string(view) + "/" + st.id;
+        const float hover = debug_hover_.contains(step_key) ? debug_hover_[step_key] : -1.0f;
+        float hover_next = -1.0f;
+        for (const auto& def : *st.images) {
+          const std::string id = def.value("id", "");
+          const std::string key = step_key + "/" + id;
+          if (debug_open_all_) ImGui::SetNextItemOpen(true, ImGuiCond_Once);
+          const bool open = ImGui::CollapsingHeader((def.value("title", id) + "###" + key).c_str());
+          if (ImGui::IsItemHovered() && !def.value("help", "").empty()) ui::tooltip("%s", def.value("help", "").c_str());
+          if (!open) {
+            if (const auto it = debug_textures_.find(key); it != debug_textures_.end()) {
+              it->second.release();
+              debug_textures_.erase(it);
+            }
+            continue;
+          }
+          const auto image = client_->debug_image(view, st.id, id);
+          if (!image || image->width <= 0 || image->height <= 0) {
+            ui::caption("Not made yet: the step makes it on the frames it measures.");
+            continue;
+          }
+          newest = std::max(newest, image->frame_number);
+          const float x = draw_debug_image(key, *image, def.value("black", 0.0f), def.value("white", 1.0f),
+                                           def.value("stretch", false), hover);
+          if (x >= 0) hover_next = x;
+        }
+        debug_hover_[step_key] = hover_next;
+      }
+      ImGui::EndChild();
+      ImGui::PopID();
+    }
+  }
+
+  /// One debug image across the column's width, each row `row_height` columns tall: values from
+  /// `black` to `white` in gray (`stretch`: from its own darkest to its brightest, the 1 % beyond
+  /// each clipped), NaN (not seen) in a color. A line where the mouse is on this step's images
+  /// (`hover`, 0–1 across); returns where it is on this one, or -1.
+  float draw_debug_image(const std::string& key, const oi::DebugImage& image, float black, float white, bool stretch,
+                         float hover) {
+    DebugTexture& t = debug_textures_[key];
+    if (!t.id || t.serial != image.serial) {
+      t.serial = image.serial;
+      if (stretch) {
+        std::vector<float> seen;
+        for (const float x : image.pixels) {
+          if (std::isfinite(x)) seen.push_back(x);
+        }
+        if (!seen.empty()) {
+          const auto at = [&](double q) {
+            auto it = seen.begin() + static_cast<std::ptrdiff_t>(q * static_cast<double>(seen.size() - 1));
+            std::nth_element(seen.begin(), it, seen.end());
+            return *it;
+          };
+          black = at(0.01);
+          white = at(0.99);
+        }
+      }
+      t.rgba.resize(static_cast<std::size_t>(image.width) * static_cast<std::size_t>(image.height) * 4);
+      const float span = white != black ? white - black : 1.0f;
+      for (std::size_t i = 0; i < image.pixels.size(); ++i) {
+        const float x = image.pixels[i];
+        std::uint8_t* p = &t.rgba[i * 4];
+        if (std::isfinite(x)) {
+          const auto g = static_cast<std::uint8_t>(std::lround(255.0f * std::clamp((x - black) / span, 0.0f, 1.0f)));
+          p[0] = p[1] = p[2] = g;
+        } else {
+          p[0] = 0x6A, p[1] = 0x2A, p[2] = 0x3A;  // not seen: a dull red, apart from every gray
+        }
+        p[3] = 255;
+      }
+      t.upload(image.width, image.height);
+    }
+    const float w = ImGui::GetContentRegionAvail().x;
+    const float h = std::max(8.0f, w * static_cast<float>(image.height) * image.row_height / static_cast<float>(image.width));
+    const ImVec2 p0 = ImGui::GetCursorScreenPos();
+    ImGui::Image(t.im(), ImVec2(w, h));
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    float at = -1.0f;
+    if (ImGui::IsItemHovered()) {
+      at = std::clamp((ImGui::GetIO().MousePos.x - p0.x) / w, 0.0f, 0.999f);
+      const int cx = static_cast<int>(at * static_cast<float>(image.width));
+      const int cy = std::clamp(static_cast<int>((ImGui::GetIO().MousePos.y - p0.y) / h * static_cast<float>(image.height)), 0, image.height - 1);
+      const float v = image.pixels[static_cast<std::size_t>(cy) * static_cast<std::size_t>(image.width) + static_cast<std::size_t>(cx)];
+      if (std::isfinite(v)) ui::tooltip("Column %d, row %d: %.2f", cx, cy, static_cast<double>(v));
+      else ui::tooltip("Column %d, row %d: not seen", cx, cy);
+    }
+    if (hover >= 0) {
+      const float lx = p0.x + hover * w;
+      dl->AddLine(ImVec2(lx, p0.y), ImVec2(lx, p0.y + h), col::alpha(col::kAccent, 200), 1.0f);
+    }
+    ImGui::Spacing();
+    return at;
   }
 
   // ---- The Eyes tab (UI-SPEC 5.1) ----
@@ -6654,8 +6946,11 @@ class App {
         draw_preview(dl, *f, r, p0, scale, eye, view, rank, sample, preview_.path);
       }
       if (er.tracked && sample) {
+        // On the image only (the PI: "in the eyes view let's not draw outside the frame of the image").
         ImageMap map = crop_map(p0, scale, r);
+        dl->PushClipRect(p0, p1, true);
         draw_step_overlays(dl, map, *sample, view);
+        dl->PopClipRect();
       }
       chip(ImVec2(p0.x + 10, p0.y + 10), label.c_str(), eye_color(eye));
     } else {
@@ -7074,7 +7369,7 @@ class App {
     const std::vector<StepView> steps = steps_in_use();
     std::map<std::string, std::string> owners;  // a shared setting: the last step that has it
     for (const auto& st : steps) {
-      const oi::Json* e = catalog_entry(st.plugin);
+      const oi::Json* e = catalog_entry(st.component);
       if (!e || !e->contains("settings")) continue;
       for (const auto& set : (*e)["settings"]) {
         const std::string path = step_path(st, set.value("path", ""));
@@ -7082,9 +7377,9 @@ class App {
       }
     }
     auto step_block = [&](const StepView& st) {
-      const oi::Json* e = catalog_entry(st.plugin);
-      std::string name = e ? e->value("name", st.plugin) : st.plugin;
-      if (st.id != st.plugin) name += " (" + st.id + ")";
+      const oi::Json* e = catalog_entry(st.component);
+      std::string name = e ? e->value("name", st.component) : st.component;
+      if (st.id != st.component) name += " (" + st.id + ")";
       AllBlock b{name, e ? e->value("summary", std::string()) : std::string(), 1, st.id, false, {}, ""};
       if (!e || !e->contains("settings")) return b;
       for (const auto& set : (*e)["settings"]) {
@@ -7460,7 +7755,7 @@ class App {
 
   /// Advanced settings (UI-SPEC 5.5): a window of its own, so the eyes stay in view.
   /// Settings (UI-SPEC 4, 5.5): one window, three tabs. Profile: load, save, rename, delete.
-  /// OpenIris: which plugins are in use (source, pipeline, analysis) and OpenIris's own settings.
+  /// OpenIris: which components are in use (source, pipeline, analysis) and OpenIris's own settings.
   /// Plugins: each plugin's settings. It can be moved out of the main window.
   void draw_settings_window() {
     const ImGuiViewport* vp = ImGui::GetMainViewport();
@@ -7547,7 +7842,7 @@ class App {
   }
 
   /// The plugins found, on or off (plugins.list, cheap), once a frame; when which are on changes,
-  /// here or from another interface, what they declare is read again (plugins.describe), so every
+  /// here or from another interface, what they declare is read again (components.describe), so every
   /// list of choices follows at once (PLUGINS-SPEC 21.3).
   void refresh_plugins() {
     const auto list = client_->query("plugins.list");
@@ -7555,29 +7850,29 @@ class App {
     plugin_modules_ = *list;
     std::string on;
     for (const auto& m : plugin_modules_) on += m.value("name", "") + (m.value("on", true) ? "+" : "-") + m.value("status", "") + ";";
-    if (plugins_described_ != nullptr && on == plugins_on_) return;
-    const auto d = client_->query("plugins.describe");
-    if (!d || !d->is_object() || !d->contains("plugins")) return;
-    const bool again = plugins_described_ != nullptr;
-    plugins_described_ = d;
+    if (components_described_ != nullptr && on == plugins_on_) return;
+    const auto d = client_->query("components.describe");
+    if (!d || !d->is_object() || !d->contains("components")) return;
+    const bool again = components_described_ != nullptr;
+    components_described_ = d;
     plugins_on_ = on;
-    plugin_catalog_ = d->at("plugins");
-    plugin_kinds_ = d->value("kinds", oi::Json::array());
+    component_catalog_ = d->at("components");
+    component_kinds_ = d->value("kinds", oi::Json::array());
     if (again) read_capabilities();  // the sources plugins give
   }
-  /// Every plugin that's on: what it reads and produces, its settings (plugins.describe).
+  /// Every component that's on: what it reads and produces, its settings (components.describe).
   const oi::Json& catalog() {
-    if (plugins_described_ == nullptr) refresh_plugins();
-    return plugin_catalog_;
+    if (components_described_ == nullptr) refresh_plugins();
+    return component_catalog_;
   }
-  /// The kinds of plugins, in the order frames go through them, with what each means.
+  /// The kinds of components, in the order frames go through them, with what each means.
   const oi::Json& kinds() {
-    if (plugins_described_ == nullptr) refresh_plugins();
-    return plugin_kinds_;
+    if (components_described_ == nullptr) refresh_plugins();
+    return component_kinds_;
   }
-  /// The plugins found, on or off (plugins.describe's modules).
+  /// The plugins found, on or off (plugins.list).
   const oi::Json& plugin_modules() {
-    if (plugins_described_ == nullptr) refresh_plugins();
+    if (components_described_ == nullptr) refresh_plugins();
     return plugin_modules_;
   }
   /// A plugin's title, for people ("DPI").
@@ -7609,8 +7904,8 @@ class App {
   }
 
   // ---- The pipeline as a data flow (UI-SPEC 4) ----
-  // Plugins declare what they read and produce by ID (PLUGINS-SPEC 2), so the connections follow
-  // from which plugins are in use: nobody draws them by hand.
+  // Components declare what they read and produce by ID (PLUGINS-SPEC 2), so the connections follow
+  // from which components are in use: nobody draws them by hand.
 
   /// The outputs a recording can keep or leave out (PLUGINS-SPEC 3.8): every measure (columns, and
   /// geometry in the shapes file), and the views' corners. Events and models are always kept.
@@ -7626,7 +7921,7 @@ class App {
     return recordable(id) && oi::record_list_has(record_outputs(), id);
   }
   /// Records an output or stops recording it (from the next recording). A list that was
-  /// everything ("*") becomes the explicit list of what the plugins in use produce, less this one.
+  /// everything ("*") becomes the explicit list of what the components in use produce, less this one.
   void set_recorded(const std::string& id, bool on) {
     std::vector<std::string> list;
     std::set<std::string> all;
@@ -7714,7 +8009,7 @@ class App {
   enum class FlowKind { Camera, FrameSet, Eye, Calibrated, Analysis };
   struct FlowNode {
     std::string id;      // the step's ID (PLUGINS-SPEC 18); "camera" for the cameras
-    std::string plugin;  // its plugin's ID: the catalog's entry
+    std::string component;  // its component's ID: the catalog's entry
     std::string name;
     FlowKind kind = FlowKind::Eye;
     int order = 0;     // when it runs: cameras, frame-set steps, eye steps, calibrated data, analysis
@@ -7734,22 +8029,22 @@ class App {
     double lookahead_ms = 0.0, delay_ms = 0.0, reprocessing_ms = 0.0;
     std::string note;  // under the title: what it runs on ("× 6 images, 3 per eye")
     std::string procedures;  // a fit box's procedures, under its title ("1 target · a grid of targets")
-    bool unavailable = false;  // a step whose plugin isn't here: kept, not run
+    bool unavailable = false;  // a step whose component isn't here: kept, not run
     std::vector<FlowPort> inputs, outputs;
     std::map<std::string, std::string> model_state;  // model input or output → "fitted 10:42", "default", "none yet"
     int column = 0;
     ImVec2 pos, size;
   };
 
-  FlowNode flow_node(const std::string& id, FlowKind kind, int order, const std::string& plugin = "") {
+  FlowNode flow_node(const std::string& id, FlowKind kind, int order, const std::string& component = "") {
     FlowNode n;
     n.id = id;
-    n.plugin = plugin.empty() ? id : plugin;
+    n.component = component.empty() ? id : component;
     n.kind = kind;
     n.order = order;
-    const oi::Json* e = catalog_entry(n.plugin);
-    n.name = e ? e->value("name", n.plugin) : n.plugin;
-    if (n.id != n.plugin) n.name += " (" + n.id + ")";
+    const oi::Json* e = catalog_entry(n.component);
+    n.name = e ? e->value("name", n.component) : n.component;
+    if (n.id != n.component) n.name += " (" + n.id + ")";
     if (e) {
       for (const auto& i : e->value("inputs", oi::Json::array())) n.inputs.push_back({i.value("id", ""), i.value("required", true)});
       for (const auto& o : e->value("outputs", oi::Json::array())) n.outputs.push_back({o.value("id", ""), true});
@@ -7777,7 +8072,7 @@ class App {
                                                     : FlowKind::Analysis;
     // A step that reads ahead runs after the calibrations (it may read gaze), on its own thread,
     // behind the live path: in the band after each sample, before the analysis.
-    FlowNode n = flow_node(s.id, kind, (s.reads_ahead ? kAheadOrder : list_base(s.list)) + position, s.plugin);
+    FlowNode n = flow_node(s.id, kind, (s.reads_ahead ? kAheadOrder : list_base(s.list)) + position, s.component);
     n.steps = true;
     if (s.list == "analysis") n.lane = 2;  // its own band: its own thread, after each sample
     if (s.reads_ahead) {
@@ -7792,7 +8087,7 @@ class App {
     return n;
   }
 
-  /// The calibration plugins in use, two boxes each (UI-SPEC 4): on top, its every-frame part, the
+  /// The calibrations in use, two boxes each (UI-SPEC 4): on top, its every-frame part, the
   /// measures to calibrated data with the model in effect; under it, dashed, what fits that model,
   /// its procedures together in one box (1 target, a grid of targets), run from the Calibrate tab,
   /// reading what they declare. The models the procedures make are the fit box's outputs; the
@@ -7820,7 +8115,7 @@ class App {
       for (const auto& in : top.inputs) {
         if (is_model(in.id)) top.model_state[in.id] = state_of(in.id);
       }
-      const oi::Json* e = catalog_entry(c.plugin);
+      const oi::Json* e = catalog_entry(c.component);
       const oi::Json procs = e != nullptr ? e->value("procedures", oi::Json::array()) : oi::Json::array();
       if (procs.empty()) {
         nodes.push_back(std::move(top));
@@ -7916,7 +8211,7 @@ class App {
   /// The boxes that run on every frame as tracking goes: the steps, calibrations' included.
   static bool every_frame(const FlowNode& n) { return n.lane == 0 || n.lane == 3; }
 
-  /// The plugins in use, in the order they run, with the cameras first, placed in columns.
+  /// The components in use, in the order they run, with the cameras first, placed in columns.
   std::vector<FlowNode> flow_nodes() {
     std::vector<FlowNode> nodes;
     FlowNode cam;
@@ -7953,9 +8248,9 @@ class App {
     }
 
     // Columns: one after the furthest box each reads from. Backward lines (from a step that runs
-    // later) don't count; a model from a procedure does, so the procedure sits before the plugin
+    // later) don't count; a model from a procedure does, so the procedure sits before the component
     // that uses its model and its line from the bottom lane goes up and to the right. Unless the
-    // procedure reads, through the boxes before it, what that plugin gives (gaze.dpi's procedures
+    // procedure reads, through the boxes before it, what that component gives (gaze.dpi's procedures
     // read P1 and P4, whose steps read the eye model): then the model's line goes back, as one
     // from a step that runs later, and the boxes don't push each other right without end.
     const std::size_t count = nodes.size();
@@ -8093,7 +8388,7 @@ class App {
   }
 
   /// Whether something produces `id` for a box that runs at `order` in `lane`: a step before it,
-  /// any step for a procedure (it collects what's tracked), any plugin for a model.
+  /// any step for a procedure (it collects what's tracked), any component for a model.
   bool produced_before(const std::vector<FlowNode>& nodes, const std::string& id, int order, int lane = 0) {
     for (const auto& n : nodes) {
       if (!(n.kind == FlowKind::Camera || n.order < order || lane == 1 || is_model(id))) continue;
@@ -8179,7 +8474,7 @@ class App {
     dashed_line(dl, ImVec2(p0.x, p1.y), p0, col, 1.2f);
   }
 
-  /// The diagram: each plugin a box, a line from each output to whatever reads it. Three bands:
+  /// The diagram: each component a box, a line from each output to whatever reads it. Three bands:
   /// every frame on top, a calibration's every-frame step included (after the eyes); calibration
   /// under it: what fits each calibration's model (its procedures, dashed) and the models the core
   /// gives; after each sample at the bottom: the steps that read ahead, behind the live path, and
@@ -8313,7 +8608,7 @@ class App {
       ImGui::SetCursorScreenPos(ImVec2(origin.x + nodes[k].pos.x, origin.y + nodes[k].pos.y));
       ImGui::PushID(static_cast<int>(k));
       if (ImGui::InvisibleButton("##node", nodes[k].size)) {
-        // Select it: its card shows in the column at the side (a procedure: its plugin's card).
+        // Select it: its card shows in the column at the side (a procedure: its component's card).
         const std::string id = nodes[k].id.substr(0, nodes[k].id.find('#'));
         selected_step_ = selected_step_ == id ? std::string() : id;
       }
@@ -8555,7 +8850,7 @@ class App {
   }
 
   /// The Data pipeline view (UI-SPEC 4): the data flow on the left; at the side, the card of the box
-  /// selected (what it does, the plugin doing it, its settings), or Add a step. The diagram never
+  /// selected (what it does, the component doing it, its settings), or Add a step. The diagram never
   /// moves when a box is clicked.
   void draw_tracking_steps(bool can_change) {
     std::vector<FlowNode> nodes = flow_nodes();
@@ -8607,7 +8902,7 @@ class App {
     const std::vector<StepView> steps = steps_in_use();
     std::map<std::string, std::string> owners;
     for (const auto& st : steps) {
-      const oi::Json* e = catalog_entry(st.plugin);
+      const oi::Json* e = catalog_entry(st.component);
       if (!e || !e->contains("settings")) continue;
       for (const auto& set : (*e)["settings"]) {
         const std::string path = step_path(st, set.value("path", ""));
@@ -8634,7 +8929,7 @@ class App {
     }
     // Calibrations (their every-frame part gives calibrated data; their procedures run in the
     // Calibrate tab), then the eye steps that read ahead (after the calibrations, behind the live
-    // path), then the steps on the samples (analysis plugins): the order they run in.
+    // path), then the steps on the samples (analysis steps): the order they run in.
     for (const auto& st : steps) {
       if (st.list == "calibration" || st.list == "analysis" || st.reads_ahead) card(st);
     }
@@ -8722,7 +9017,7 @@ class App {
       ImGui::PushTextWrapPos(0);
       ui::card_title(steps.empty() ? "No steps yet" : "Each box is a step");
       ui::caption("%s", steps.empty() ? "The pipeline is empty: add a step." :
-                  "Click one to see what it does, choose the plugin doing it, and change its settings here. "
+                  "Click one to see what it does, choose the component doing it, and change its settings here. "
                   "The buttons under the diagram add a source, a step, a calibration…: what can be added, and what each "
                   "needs first.");
       ImGui::PopTextWrapPos();
@@ -8737,7 +9032,7 @@ class App {
     ImGui::EndChild();
   }
 
-  /// "Add Face (MediaPipe) first.": the plugins that could run before `order` and produce `id`.
+  /// "Add Face (MediaPipe) first.": the components that could run before `order` and produce `id`.
   std::string producer_hint(const std::string& id, int order) {
     std::string names;
     for (const auto& c : add_candidates()) {
@@ -8757,13 +9052,13 @@ class App {
     ImGui::PopTextWrapPos();
   }
 
-  /// Every plugin that could be added (PLUGINS-SPEC 18.5): the stages, calibrations and analysis
-  /// plugins not in use. Each is placed by what it reads, so it may read any step of its own list
+  /// Every component that could be added (PLUGINS-SPEC 18.5): the stages, calibrations and analysis
+  /// components not in use. Each is placed by what it reads, so it may read any step of its own list
   /// or one before: its order is the start of the next list.
   std::vector<FlowNode> add_candidates(bool with_used = false) {
     std::set<std::string> used;
     if (!with_used) {
-      for (const auto& s : steps_in_use()) used.insert(s.plugin);
+      for (const auto& s : steps_in_use()) used.insert(s.component);
     }
     std::vector<FlowNode> out;
     for (const auto& st : stages_for("frameset")) {
@@ -8772,7 +9067,7 @@ class App {
     for (const auto& st : stages_for("eye")) {
       if (!used.count(st.name)) out.push_back(flow_node(st.name, FlowKind::Eye, list_base("calibration")));
     }
-    for (const auto& c : plugins_of_kind("calibration")) {
+    for (const auto& c : components_of_kind("calibration")) {
       if (used.count(c.name)) continue;
       FlowNode n = flow_node(c.name, FlowKind::Calibrated, list_base("analysis"));
       // Its own procedures make its models: they aren't something to add first.
@@ -8783,20 +9078,20 @@ class App {
       n.inputs = inputs;
       out.push_back(std::move(n));
     }
-    for (const auto& a : plugins_of_kind("analysis")) {
+    for (const auto& a : components_of_kind("analysis")) {
       if (!used.count(a.name)) out.push_back(flow_node(a.name, FlowKind::Analysis, 1000));
     }
     return out;
   }
 
   /// Adding to the pipeline (UI-SPEC 13.4): one kind at a time (sources, tracking steps,
-  /// calibrations, analysis steps, sinks), a search across them, and one line per plugin: its name,
+  /// calibrations, analysis steps, sinks), a search across them, and one line per component: its name,
   /// its short line, Add. A row opens to its whole description; what can't be added yet says what it
-  /// needs; plugins in use are folded at the end of their kind.
+  /// needs; components in use are folded at the end of their kind.
   void draw_add_step(const std::vector<FlowNode>& nodes, bool can_change) {
     const std::vector<FlowNode> all = add_candidates(true);
     std::set<std::string> used;
-    for (const auto& s : steps_in_use()) used.insert(s.plugin);
+    for (const auto& s : steps_in_use()) used.insert(s.component);
     ui::begin_card("addstep");
     ui::card_title("Add");
     static const char* const kKinds[] = {"Sources", "Tracking", "Calibration", "Analysis", "Sinks"};
@@ -8860,7 +9155,7 @@ class App {
     };
     auto add = [&](const FlowNode& c) {
       try {
-        const oi::Json r = client_->call("pipeline.add", {{"plugin", c.plugin}});
+        const oi::Json r = client_->call("pipeline.add", {{"component", c.component}});
         if (r.contains("step")) selected_step_ = r.at("step").get<std::string>();
       } catch (const std::exception& e) {
         notify(e.what(), true);
@@ -8907,7 +9202,7 @@ class App {
         }
         ImGui::EndDisabled();
         if (again && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-          ui::tooltip("A second step of this plugin, with its own settings (for example to compare two settings).");
+          ui::tooltip("A second step of this component, with its own settings (for example to compare two settings).");
         }
       }
       if (open) {
@@ -8938,7 +9233,7 @@ class App {
       std::vector<const FlowNode*> ready, blocked, in_use;
       for (const auto& c : all) {
         if (!g.in(c) || !matches(c)) continue;
-        if (used.count(c.plugin)) in_use.push_back(&c);
+        if (used.count(c.component)) in_use.push_back(&c);
         else if (missing_inputs(nodes, c.inputs, c.order).empty()) ready.push_back(&c);
         else blocked.push_back(&c);
       }
@@ -8960,12 +9255,12 @@ class App {
     }
     if (shown == 0) ui::caption(searching ? "Nothing matches \"%s\"." : "Nothing of this kind in this build.%s", searching ? add_filter_ : "");
     ImGui::Spacing();
-    ui::caption("To swap a step's plugin for another that produces the same: its card's \"Plugin\".");
+    ui::caption("To swap a step's component for another that produces the same: its card's \"Component\".");
     ui::end_card();
   }
 
   /// About a step, at the bottom of its card (Settings · Data pipeline): collapsed at first; open,
-  /// a box that scrolls past a height, with what kind of plugin it is, what it reads and produces
+  /// a box that scrolls past a height, with what kind of component it is, what it reads and produces
   /// (outputs open their definitions), and how it works. The rest is in Plugins help.
   void draw_step_help(const oi::Json* entry) {
     if (!entry) return;
@@ -8992,7 +9287,7 @@ class App {
       if (ImGui::IsItemHovered()) ui::tooltip("%s: %s. Opens Plugins help.", k->value("name", kind).c_str(), k->value("short", "").c_str());
     }
     std::string& open_output = step_help_output_[id];
-    draw_plugin_io(*entry, open_output);
+    draw_component_io(*entry, open_output);
     const std::string dev = entry->value("developer", "");
     if (!dev.empty()) {
       ImGui::Spacing();
@@ -9101,15 +9396,15 @@ class App {
     ImGui::PopTextWrapPos();
   }
 
-  /// The plugins that could take a step's place: of the same kind, producing something it does.
+  /// The components that could take a step's place: of the same kind, producing something it does.
   std::vector<std::string> alternatives(const StepView& step) {
     std::vector<std::string> out;
-    const oi::Json* mine = catalog_entry(step.plugin);
+    const oi::Json* mine = catalog_entry(step.component);
     if (!mine) return out;
     std::set<std::string> produces;
     for (const auto& o : mine->value("outputs", oi::Json::array())) produces.insert(o.value("id", ""));
     for (const auto& p : catalog()) {
-      if (p.value("kind", "") != mine->value("kind", "") || p.value("id", "") == step.plugin) continue;
+      if (p.value("kind", "") != mine->value("kind", "") || p.value("id", "") == step.component) continue;
       bool overlaps = false;
       for (const auto& o : p.value("outputs", oi::Json::array())) overlaps = overlaps || produces.count(o.value("id", "")) > 0;
       if (overlaps) out.push_back(p.value("id", ""));
@@ -9117,8 +9412,8 @@ class App {
     return out;
   }
 
-  /// The card of a step whose plugin isn't here (PLUGINS-SPEC 21.4): why, and the ways on: another
-  /// plugin of its list in its place, or out.
+  /// The card of a step whose component isn't here (PLUGINS-SPEC 21.4): why, and the ways on: another
+  /// component of its list in its place, or out.
   void draw_missing_step(const StepView& step, bool can_change) {
     ImGui::PushTextWrapPos(0);
     ImGui::TextColored(col::vec(col::kBad), "Not available. %s", step.why.c_str());
@@ -9126,20 +9421,20 @@ class App {
                 "and connections are kept as the profile has them, and saved with it.");
     ImGui::PopTextWrapPos();
     ImGui::Spacing();
-    // The plugins that could take its place: those of its list (its outputs aren't known).
+    // The components that could take its place: those of its list (its outputs aren't known).
     const std::string kind = step.list == "frameset" ? "frame_set_stage" : step.list == "eye" ? "eye_stage" : step.list;
     ImGui::AlignTextToFramePadding();
     ImGui::TextColored(col::vec(col::kTextDim), "Replace with");
     ImGui::SameLine(0, 12);
     ImGui::SetNextItemWidth(260);
     ImGui::BeginDisabled(!can_change);
-    if (ImGui::BeginCombo("##replace", "Choose a plugin")) {
+    if (ImGui::BeginCombo("##replace", "Choose a component")) {
       for (const auto& p : catalog()) {
         if (p.value("kind", "") != kind) continue;
         const std::string id = p.value("id", "");
         if (ImGui::Selectable(p.value("name", id).c_str(), false)) {
           try {
-            const oi::Json r = client_->call("pipeline.replace", {{"step", step.id}, {"plugin", id}});
+            const oi::Json r = client_->call("pipeline.replace", {{"step", step.id}, {"component", id}});
             if (r.contains("step")) selected_step_ = r.at("step").get<std::string>();
           } catch (const std::exception& e) {
             notify(e.what(), true);
@@ -9163,20 +9458,20 @@ class App {
     }
   }
 
-  /// A step's card (UI-SPEC 4, PLUGINS-SPEC 18): what it does, its plugin (another that produces
+  /// A step's card (UI-SPEC 4, PLUGINS-SPEC 18): what it does, its component (another that produces
   /// the same can take its place), where each input comes from, what reads its outputs, its
   /// settings.
   void draw_step_card(const StepView& step, const std::vector<StepView>& steps,
                       const std::vector<FlowNode>& nodes, const std::map<std::string, std::string>& owners, bool can_change) {
-    const oi::Json* entry = catalog_entry(step.plugin);
-    const std::string plugin_name = entry ? entry->value("name", step.plugin) : step.plugin;
+    const oi::Json* entry = catalog_entry(step.component);
+    const std::string plugin_name = entry ? entry->value("name", step.component) : step.component;
     auto step_name = [&](const std::string& id) {
       if (id == "source") return std::string("Source");  // the source's own outputs (PLUGINS-SPEC 9.1)
       for (const auto& s : steps) {
         if (s.id != id) continue;
-        const oi::Json* e = catalog_entry(s.plugin);
-        const std::string n = e ? e->value("name", s.plugin) : s.plugin;
-        return s.id == s.plugin ? n : n + " (" + s.id + ")";
+        const oi::Json* e = catalog_entry(s.component);
+        const std::string n = e ? e->value("name", s.component) : s.component;
+        return s.id == s.component ? n : n + " (" + s.id + ")";
       }
       return id;
     };
@@ -9220,10 +9515,10 @@ class App {
     }
     ImGui::Spacing();
 
-    // Which plugin does it: another that produces the same can take its place.
+    // Which component does it: another that produces the same can take its place.
     const auto others = alternatives(step);
     ImGui::AlignTextToFramePadding();
-    ImGui::TextColored(col::vec(col::kTextDim), "Plugin");
+    ImGui::TextColored(col::vec(col::kTextDim), "Component");
     ImGui::SameLine(0, 12);
     if (!others.empty()) {
       ImGui::SetNextItemWidth(260);
@@ -9234,7 +9529,7 @@ class App {
           const oi::Json* e = catalog_entry(o);
           if (ImGui::Selectable(e ? e->value("name", o).c_str() : o.c_str(), false)) {
             try {
-              const oi::Json r = client_->call("pipeline.replace", {{"step", step.id}, {"plugin", o}});
+              const oi::Json r = client_->call("pipeline.replace", {{"step", step.id}, {"component", o}});
               if (r.contains("step")) selected_step_ = r.at("step").get<std::string>();
             } catch (const std::exception& e) {
               notify(e.what(), true);
@@ -9249,7 +9544,7 @@ class App {
       ImGui::TextUnformatted(plugin_name.c_str());
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && entry) {
-      ui::tooltip("%s\n%s", entry->value("user", "").c_str(), step.plugin.c_str());
+      ui::tooltip("%s\n%s", entry->value("user", "").c_str(), step.component.c_str());
     }
 
     // Where each input comes from (PLUGINS-SPEC 18.3): a choice when more than one step could
@@ -9331,9 +9626,10 @@ class App {
     ImGui::Spacing();
   }
 
-  /// Help (Tools → Plugins help…): every plugin in this build, what it does, what it reads and
-  /// produces, and its settings (PLUGINS-SPEC 10); what each kind of plugin is, and how they fit
-  /// together. Outputs open their definition. help_selected_: a plugin ID, "kind:<kind>", or
+  /// Help (Tools → Plugins help…): every plugin found and the core, each with its components (PLUGINS-SPEC
+  /// 18.1): what each does, what it reads and produces, and its settings (PLUGINS-SPEC 10); what each
+  /// kind of component is, and how they fit together. Outputs open their definition. help_selected_:
+  /// a component's ID, "plugin:<name>" (a plugin's page, or "plugin:core"), "kind:<kind>", or
   /// "about" (the overview).
   void draw_help_window() {
     if (help_selected_.empty()) help_selected_ = "about";
@@ -9345,34 +9641,42 @@ class App {
     ImGui::PushStyleColor(ImGuiCol_WindowBg, col::kCard);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
     if (ImGui::Begin("Plugins help", &show_help_, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
-      // Left: the overview, then the plugins, grouped by kind in the order frames go through them.
-      // A kind's header opens what that kind is.
-      ImGui::BeginChild("##list", ImVec2(250, 0), ImGuiChildFlags_FrameStyle);
-      if (ImGui::Selectable("About plugin types", help_selected_ == "about")) select_help("about");
-      for (const auto& k : kinds()) {
-        const std::string kind = k.value("kind", "");
-        if (ui::group_header_button(k.value("name", kind).c_str(), false, help_selected_ == "kind:" + kind)) {
-          select_help("kind:" + kind);
+      // Left: the overview, then the core and each plugin with its components, by kind in the order
+      // frames go through them. A plugin's header opens its page; an off plugin's components aren't
+      // loaded, so they aren't listed.
+      ImGui::BeginChild("##list", ImVec2(280, 0), ImGuiChildFlags_FrameStyle);
+      if (ImGui::Selectable("About plugins and components", help_selected_ == "about")) select_help("about");
+      for (const auto& g : help_groups()) {
+        const oi::Json* m = plugin_module(g);
+        if (ui::group_header_button(group_title(g).c_str(), false, help_selected_ == "plugin:" + g)) {
+          select_help("plugin:" + g);
         }
-        if (ImGui::IsItemHovered()) ui::tooltip("%s. Click: what these are.", k.value("short", "").c_str());
-        for (const auto& p : plugin_catalog_) {
-          if (p.value("kind", "") == kind) help_list_item(p);
+        if (ImGui::IsItemHovered()) {
+          ui::tooltip("%s. Click: its page.", m != nullptr ? m->value("description", g).c_str() : kCoreLine);
         }
+        if (m != nullptr && !m->value("on", true)) {
+          ui::caption("%s", "Off on this computer");
+          continue;
+        }
+        for (const oi::Json* p : components_of(g)) help_list_item(*p, true);
+        if (const std::string more = undescribed(m); !more.empty()) ui::caption("Not described here yet: %s", more.c_str());
       }
       ImGui::Spacing();
       ui::dot_text(col::kGood, "%s", "in use");
       ImGui::EndChild();
       ImGui::SameLine(0, 16);
 
-      // Right: the overview, a kind, or the selected plugin.
+      // Right: the overview, a plugin, a kind, or the selected component.
       ImGui::BeginChild("##detail", ImVec2(0, 0));
       if (help_selected_ == "about") {
         draw_help_overview();
+      } else if (help_selected_.rfind("plugin:", 0) == 0) {
+        draw_group_help(help_selected_.substr(7));
       } else if (help_selected_.rfind("kind:", 0) == 0) {
         if (const oi::Json* k = kind_entry(help_selected_.substr(5))) draw_kind_help(*k);
       } else {
-        for (const auto& p : plugin_catalog_) {
-          if (p.value("id", "") == help_selected_) draw_plugin_help(p);
+        for (const auto& p : component_catalog_) {
+          if (p.value("id", "") == help_selected_) draw_component_help(p);
         }
       }
       ImGui::EndChild();
@@ -9387,32 +9691,168 @@ class App {
     help_output_.clear();
   }
 
-  /// A plugin in a help list: its name, a dot when it's in use; click to open it.
-  void help_list_item(const oi::Json& p) {
-    const std::string id = p.value("id", "");
-    const bool used = plugin_in_use(id, p);
-    ImGui::PushID(id.c_str());
-    if (ImGui::Selectable(p.value("name", id).c_str(), id == help_selected_)) select_help(id);
-    if (used) {
-      const ImVec2 b = ImGui::GetItemRectMax();
-      const ImVec2 a = ImGui::GetItemRectMin();
-      ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(b.x - 10, (a.y + b.y) * 0.5f), 3.5f, col::kGood);
+  /// What the core is, in a line (Plugins help: the core's page and its header's tooltip).
+  static constexpr const char* kCoreLine =
+      "Always there: the engine, the files it plays, the synthetic eyes, and one infrared path that tracks, "
+      "calibrates and measures torsion";
+
+  /// The groups Plugins help lists components by (PLUGINS-SPEC 18.1): the core first, then every
+  /// plugin found, on or off, by name; a component from anything else under its own name.
+  std::vector<std::string> help_groups() {
+    std::vector<std::string> names;
+    for (const auto& m : plugin_modules()) {
+      if (m.value("status", "") != "skipped") names.push_back(m.value("name", ""));
     }
-    if (ImGui::IsItemHovered()) ui::tooltip(used ? "%s (in use)" : "%s", id.c_str());
+    for (const auto& p : catalog()) {
+      const std::string g = p.value("plugin", "core");
+      if (g != "core" && std::find(names.begin(), names.end(), g) == names.end()) names.push_back(g);
+    }
+    std::sort(names.begin(), names.end());
+    names.insert(names.begin(), "core");
+    return names;
+  }
+  /// A plugin found, as plugins.list gives it; nullptr for the core.
+  const oi::Json* plugin_module(const std::string& name) {
+    for (const auto& m : plugin_modules()) {
+      if (m.value("name", "") == name && m.value("status", "") != "skipped") return &m;
+    }
+    return nullptr;
+  }
+  std::string group_title(const std::string& name) { return name == "core" ? "Core" : plugin_title(name); }
+  /// What a plugin that's on gives that the catalog doesn't describe yet (its sources and file
+  /// readers), by ID; empty for the core or an off plugin.
+  std::string undescribed(const oi::Json* m) {
+    std::string more;
+    if (m == nullptr || !m->value("on", true)) return more;
+    for (const auto& id : m->value("components", std::vector<std::string>{})) {
+      if (catalog_entry(id) == nullptr) more += (more.empty() ? "" : ", ") + id;
+    }
+    return more;
+  }
+  /// A plugin's components in the catalog (the core's for "core"), by kind in the order frames go
+  /// through them, each kind in the catalog's order; one of a kind not listed comes last.
+  std::vector<const oi::Json*> components_of(const std::string& group) {
+    std::vector<const oi::Json*> out;
+    auto known = [&](const std::string& kind) { return kind_entry(kind) != nullptr; };
+    for (const auto& k : kinds()) {
+      for (const auto& p : catalog()) {
+        if (p.value("plugin", "core") == group && p.value("kind", "") == k.value("kind", "")) out.push_back(&p);
+      }
+    }
+    for (const auto& p : catalog()) {
+      if (p.value("plugin", "core") == group && !known(p.value("kind", ""))) out.push_back(&p);
+    }
+    return out;
+  }
+
+  /// A component in a help list: its name, a dot when it's in use, and with `with_kind` its kind,
+  /// faint at the right where the name leaves room; click to open it.
+  void help_list_item(const oi::Json& p, bool with_kind = false) {
+    const std::string id = p.value("id", "");
+    const std::string name = p.value("name", id);
+    const bool used = component_in_use(id, p);
+    const oi::Json* k = kind_entry(p.value("kind", ""));
+    const std::string kind = k != nullptr ? k->value("one", "") : p.value("kind", "");
+    ImGui::PushID(id.c_str());
+    if (ImGui::Selectable(name.c_str(), id == help_selected_)) select_help(id);
+    const ImVec2 b = ImGui::GetItemRectMax();
+    const ImVec2 a = ImGui::GetItemRectMin();
+    float right = b.x - 4;
+    if (used) {
+      ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(right - 6, (a.y + b.y) * 0.5f), 3.5f, col::kGood);
+      right -= 16;
+    }
+    if (with_kind && !kind.empty()) {
+      ImFont* small = ui::fonts().small;
+      const float px = small->FontSize * ImGui::GetIO().FontGlobalScale;
+      const float w = small->CalcTextSizeA(px, FLT_MAX, 0, kind.c_str()).x;
+      if (a.x + ImGui::CalcTextSize(name.c_str()).x + 12 + w < right) {
+        ImGui::GetWindowDrawList()->AddText(small, px, ImVec2(right - w, (a.y + b.y - px) * 0.5f), col::kTextFaint,
+                                            kind.c_str());
+      }
+    }
+    if (ImGui::IsItemHovered()) ui::tooltip("%s · %s%s", id.c_str(), kind.c_str(), used ? " (in use)" : "");
     ImGui::PopID();
   }
 
-  /// The overview: the order frames go through the plugins, and what each kind is.
+  /// A plugin's page, or the core's: what it is, whether it's on, and its components by kind.
+  void draw_group_help(const std::string& g) {
+    const oi::Json* m = plugin_module(g);
+    ImGui::PushFont(ui::fonts().large);
+    ImGui::TextUnformatted(group_title(g).c_str());
+    ImGui::PopFont();
+    if (m != nullptr) {
+      ImGui::PushFont(ui::fonts().mono);
+      ImGui::TextColored(col::vec(col::kTextDim), "%s", g.c_str());
+      ImGui::PopFont();
+      ImGui::SameLine(0, 12);
+      const std::string version = m->value("version", "");
+      ImGui::TextColored(col::vec(col::kTextDim), "%s  ·  %s%s", m->value("on", true) ? "on" : "off",
+                         m->value("shipped", false) ? "shipped with OpenIris 2" : "added on this computer",
+                         version.empty() ? "" : ("  ·  version " + version).c_str());
+    } else {
+      ImGui::TextColored(col::vec(col::kTextDim), "%s", "always on");
+    }
+    ImGui::Spacing();
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextUnformatted(m != nullptr ? m->value("description", "").c_str() : (std::string(kCoreLine) + ".").c_str());
+    const std::string status = m != nullptr ? m->value("status", "") : "";
+    if (m != nullptr && m->value("on", true) && (status == "refused" || status == "failed")) {
+      ImGui::TextColored(col::vec(col::kWarn), "Can't load: %s", m->value("reason", "").c_str());
+    }
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    ui::card_title("Components");
+    if (m != nullptr && !m->value("on", true)) {
+      ImGui::PushTextWrapPos(0);
+      ui::caption("%s", "Off on this computer: it isn't loaded, so its components aren't described or offered. Turn it "
+                        "on in Settings, Plugins.");
+      std::string gives;
+      for (const auto& id : m->value("components", std::vector<std::string>{})) gives += (gives.empty() ? "" : ", ") + id;
+      if (!gives.empty()) ImGui::TextColored(col::vec(col::kTextDim), "It gives %s.", gives.c_str());
+      ImGui::PopTextWrapPos();
+      return;
+    }
+    const auto components = components_of(g);
+    std::string last_kind = "-";
+    for (const oi::Json* p : components) {
+      const std::string kind = p->value("kind", "");
+      if (kind != last_kind) {
+        const oi::Json* k = kind_entry(kind);
+        ImGui::Spacing();
+        ui::caption("%s", k != nullptr ? k->value("name", kind).c_str() : kind.c_str());
+        last_kind = kind;
+      }
+      help_list_item(*p);
+      ImGui::SameLine(0, 12);
+      ImGui::PushTextWrapPos(0);
+      ImGui::TextColored(col::vec(col::kTextDim), "%s", p->value("description", "").c_str());
+      ImGui::PopTextWrapPos();
+    }
+    if (const std::string more = undescribed(m); !more.empty()) {
+      ImGui::Spacing();
+      ImGui::PushTextWrapPos(0);
+      ui::caption("Sources and file readers, not described here yet: %s.", more.c_str());
+      ImGui::PopTextWrapPos();
+    } else if (components.empty()) {
+      ui::caption("%s", "None described here.");
+    }
+  }
+
+  /// The overview: plugins and components, the order frames go through the kinds of components,
+  /// and what each kind is.
   void draw_help_overview() {
     ImGui::PushFont(ui::fonts().large);
-    ImGui::TextUnformatted("Plugins");
+    ImGui::TextUnformatted("Plugins and components");
     ImGui::PopFont();
     ImGui::Spacing();
     ImGui::PushTextWrapPos(0);
     ImGui::TextUnformatted(
-        "Everything OpenIris 2 measures is done by plugins. A frame goes through them in this order, and each "
-        "plugin says what it reads and what it produces, by name (oi/pupil/center: the pupil's center). A "
-        "profile's plugins have to fit together: what one reads, a plugin before it must produce.");
+        "Everything OpenIris 2 measures is done by components: each says what it reads and what it produces, by "
+        "name (oi/pupil/center: the pupil's center). The core's are always there; the others come from plugins, "
+        "each turned on or off as a whole in Settings, Plugins. A profile uses components as its steps, and they "
+        "have to fit together: what one reads, a step before it must produce. A frame goes through the kinds of "
+        "components in this order:");
     ImGui::PopTextWrapPos();
     ImGui::Spacing();
     // The order, as a line of steps (on two lines when the window is narrow).
@@ -9454,15 +9894,15 @@ class App {
     ImGui::PushTextWrapPos(0);
     ImGui::TextUnformatted(
         "The frames come from a source: cameras, a webcam, video files, a recorded session, or synthetic eyes. "
-        "You choose it in Setup; what each camera sees decides which eye it tracks. Sources aren't listed here "
-        "yet.");
+        "You choose it in Setup; what each camera sees decides which eye it tracks. Sources aren't described "
+        "here yet: each plugin's page names its own.");
     ImGui::PopTextWrapPos();
     ImGui::Spacing();
-    ui::caption("A plugin's page lists what it reads and produces; click an output for its definition. A green dot: "
-                "in use in this profile.");
+    ui::caption("A component's page lists what it reads and produces; click an output for its definition. A green "
+                "dot: in use in this profile.");
   }
 
-  /// What a kind of plugin is, and the plugins of that kind in this build.
+  /// What a kind of component is, and the components of that kind that are on, each with its plugin.
   void draw_kind_help(const oi::Json& k) {
     const std::string kind = k.value("kind", "");
     ImGui::PushFont(ui::fonts().large);
@@ -9474,15 +9914,16 @@ class App {
     ImGui::TextUnformatted(k.value("user", "").c_str());
     ImGui::PopTextWrapPos();
     ImGui::Spacing();
-    ui::card_title("In this build");
+    ui::card_title("On this computer");
     int n = 0;
-    for (const auto& p : plugin_catalog_) {
+    for (const auto& p : component_catalog_) {
       if (p.value("kind", "") != kind) continue;
       ++n;
       help_list_item(p);
       ImGui::SameLine(0, 12);
       ImGui::PushTextWrapPos(0);
-      ImGui::TextColored(col::vec(col::kTextDim), "%s", p.value("description", "").c_str());
+      ImGui::TextColored(col::vec(col::kTextDim), "%s · %s", group_title(p.value("plugin", "core")).c_str(),
+                         p.value("description", "").c_str());
       ImGui::PopTextWrapPos();
     }
     if (n == 0) ui::caption("None.");
@@ -9497,9 +9938,9 @@ class App {
     }
   }
 
-  bool plugin_in_use(const std::string& id, const oi::Json& /*p*/) {
+  bool component_in_use(const std::string& id, const oi::Json& /*p*/) {
     for (const auto& s : steps_in_use()) {
-      if (s.plugin == id) return true;
+      if (s.component == id) return true;
     }
     return false;
   }
@@ -9511,9 +9952,9 @@ class App {
     return nullptr;
   }
 
-  /// What a plugin reads and produces (PLUGINS-SPEC 2); clicking an output shows its definition
+  /// What a component reads and produces (PLUGINS-SPEC 2); clicking an output shows its definition
   /// below (`open_output`: the one shown).
-  void draw_plugin_io(const oi::Json& p, std::string& open_output) {
+  void draw_component_io(const oi::Json& p, std::string& open_output) {
     // What it reads and produces; an output opens its definition.
     auto io_table = [&](const char* title, const oi::Json& items, bool inputs) {
       ImGui::Spacing();
@@ -9597,7 +10038,7 @@ class App {
 
   }
 
-  void draw_plugin_help(const oi::Json& p) {
+  void draw_component_help(const oi::Json& p) {
     const std::string id = p.value("id", "");
     ImGui::PushFont(ui::fonts().large);
     ImGui::TextUnformatted(p.value("name", id).c_str());
@@ -9610,9 +10051,9 @@ class App {
     ImGui::TextColored(col::vec(col::kTextDim), "%s", id.c_str());
     ImGui::PopFont();
     ImGui::SameLine(0, 12);
-    ImGui::TextColored(col::vec(col::kTextDim), "%s%s", where.c_str(), plugin_in_use(id, p) ? "  ·  in use" : "");
+    ImGui::TextColored(col::vec(col::kTextDim), "%s%s", where.c_str(), component_in_use(id, p) ? "  ·  in use" : "");
     if (k) {
-      // What this kind of plugin is: its own page.
+      // What this kind of component is: its own page.
       ImGui::SameLine(0, 12);
       const std::string link = "What's this?";
       ImGui::PushStyleColor(ImGuiCol_Text, col::kAccent);
@@ -9620,12 +10061,24 @@ class App {
       ImGui::PopStyleColor();
       if (ImGui::IsItemHovered()) ui::tooltip("%s: %s.", k->value("name", kind).c_str(), k->value("short", "").c_str());
     }
+    {
+      // The plugin that gives it (or the core): its page.
+      const std::string g = p.value("plugin", "core");
+      ImGui::SameLine(0, 12);
+      ImGui::TextColored(col::vec(col::kTextDim), "%s", "from");
+      ImGui::SameLine(0, 4);
+      const std::string link = group_title(g);
+      ImGui::PushStyleColor(ImGuiCol_Text, col::kAccent);
+      if (ImGui::Selectable(link.c_str(), false, 0, ImVec2(ImGui::CalcTextSize(link.c_str()).x, 0))) select_help("plugin:" + g);
+      ImGui::PopStyleColor();
+      if (ImGui::IsItemHovered()) ui::tooltip("%s", g == "core" ? "The core: always there. Click: its page." : "The plugin that gives it. Click: its page.");
+    }
     ImGui::Spacing();
     ImGui::PushTextWrapPos(0);
     ImGui::TextUnformatted(p.value("user", "").c_str());
     ImGui::PopTextWrapPos();
 
-    draw_plugin_io(p, help_output_);
+    draw_component_io(p, help_output_);
 
     // Settings.
     ImGui::Spacing();
@@ -9689,9 +10142,9 @@ class App {
     if (ImGui::IsItemHovered()) ui::tooltip("Stages that work on whole frames before the eye stages (set by the profile).");
   }
 
-  /// Which analysis plugins run (only while idle).
+  /// Which analysis steps run (only while idle).
   /// What the interface draws for an eye, read from the frame's sample through the core outputs'
-  /// types (PLUGINS-SPEC 3.10): each output is empty when no plugin in use provides it. Points into
+  /// types (PLUGINS-SPEC 3.10): each output is empty when no component in use provides it. Points into
   /// the sample: keep its SampleRef while using this.
   struct EyeOutputs {
     bool tracked = false;
@@ -9768,7 +10221,9 @@ class App {
     map.scale = static_cast<float>(side / sq.size);
     map.rotation = static_cast<float>(-sq.angle);  // the square is drawn upright
     map.corner = q0;
+    dl->PushClipRect(q0, ImVec2(q0.x + side, q0.y + side), true);  // on the image only
     draw_step_overlays(dl, map, sample, view);
+    dl->PopClipRect();
   }
 
   void copy_subject_parameters(oi::Eye from, oi::Eye to) {
@@ -10327,7 +10782,7 @@ class App {
       }
       // Events from other programs (event.add): ticks. Not the engine's own bookkeeping.
       if (ev.source == "state" || ev.source == "settings" || ev.source == "command" || ev.source == "core") continue;
-      if (ev.source.find('.') != std::string::npos) continue;  // analysis plugins
+      if (ev.source.find('.') != std::string::npos) continue;  // analysis steps
       ticks.push_back({when, ev.message});
     }
     // Still going: up to now. A start whose end never came (the pupil was lost, the video looped)
@@ -10771,12 +11226,12 @@ class App {
         if (step == "source") {
           from = humanize(source_line());
         } else {
-          std::string plugin = step;
+          std::string component = step;
           for (const auto& st : steps_in_use()) {
-            if (st.id == step) plugin = st.plugin;
+            if (st.id == step) component = st.component;
           }
-          const oi::Json* entry = catalog_entry(plugin);
-          from = entry ? entry->value("name", plugin) : plugin;
+          const oi::Json* entry = catalog_entry(component);
+          from = entry ? entry->value("name", component) : component;
         }
       }
     }
@@ -11103,7 +11558,7 @@ class App {
   /// from the sample by their outputs' and fields' names: the app names no output.
   void draw_step_overlays(ImDrawList* dl, ImageMap& map, const oi::SampleBlock& sample, int view) {
     for (const auto& st : steps_in_use()) {
-      const oi::Json* e = catalog_entry(st.plugin);
+      const oi::Json* e = catalog_entry(st.component);
       if (!e || !e->contains("overlay")) continue;
       for (const auto& m : (*e)["overlay"]) draw_mark(dl, map, sample, view, -1, m);
     }
@@ -11111,7 +11566,7 @@ class App {
   /// The same for the whole frame's outputs on camera `camera`'s image (a face).
   void draw_frame_overlays(ImDrawList* dl, ImageMap& map, const oi::SampleBlock& sample, int camera) {
     for (const auto& st : steps_in_use()) {
-      const oi::Json* e = catalog_entry(st.plugin);
+      const oi::Json* e = catalog_entry(st.component);
       if (!e || !e->contains("overlay")) continue;
       for (const auto& m : (*e)["overlay"]) draw_mark(dl, map, sample, -1, camera, m);
     }
@@ -11141,6 +11596,10 @@ class App {
         chip(ImVec2(map.corner.x + 10, map.corner.y + map.note_y), missing.c_str(), col::kWarn);
         map.note_y += 30;
       }
+      return;
+    }
+    if (m.value("mark", "") == "eye") {
+      draw_eye_mark(dl, map, sample, view, *def, value->data, m);
       return;
     }
     const oi::FieldDef* list = nullptr;
@@ -11290,21 +11749,6 @@ class App {
         if (!std::isnan(q.x) && !std::isnan(q.y)) pts.push_back(map.to_screen(q.x, q.y));
       }
       closed(pts);
-    } else if (kind == "line" && f->type == oi::FieldType::Polygon) {
-      // Open, its label at its last point (a torsion spoke and its angle).
-      std::int32_t n = 0;
-      std::memcpy(&n, value->data + f->offset + f->count_offset, sizeof n);
-      n = std::clamp<std::int32_t>(n, 0, f->capacity);
-      std::vector<oi::Point> points(static_cast<std::size_t>(n));
-      std::memcpy(points.data(), value->data + f->offset + f->data_offset, sizeof(oi::Point) * points.size());
-      std::vector<ImVec2> pts;
-      for (const auto& q : points) {
-        if (!std::isnan(q.x) && !std::isnan(q.y)) pts.push_back(map.to_screen(q.x, q.y));
-      }
-      if (pts.size() < 2) return;
-      dl->AddPolyline(pts.data(), static_cast<int>(pts.size()), shadow, 0, 3.5f);
-      dl->AddPolyline(pts.data(), static_cast<int>(pts.size()), color, 0, 2.0f);
-      text_beside(ImVec2(pts.back().x + 6, pts.back().y));
     } else if (kind == "square" && f->type == oi::FieldType::Point) {
       const oi::Point c = point_at(value->data, *f);
       const double side = number_of(m.value("size", ""));
@@ -11319,6 +11763,130 @@ class App {
       dl->AddPolyline(pts.data(), 4, color, ImDrawFlags_Closed, 1.0f);
     }
   }
+  /// A mark's color, "#RRGGBBAA".
+  static ImU32 mark_color(const oi::Json& m) {
+    if (const std::string c = m.value("color", ""); c.size() == 9 && c[0] == '#') {
+      const auto v = static_cast<std::uint32_t>(std::stoul(c.substr(1), nullptr, 16));
+      return IM_COL32((v >> 24) & 0xFF, (v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF);
+    }
+    return IM_COL32_WHITE;
+  }
+
+  /// The models in effect and the cameras' model, as calibration.list gives them, for the eye mark:
+  /// made again only when they change, so their pointers stay the same from frame to frame (what
+  /// oi::EyeModelOnImage compares to keep its setup).
+  struct MirroredModels {
+    std::shared_ptr<const oi::Json> list;  // the reply they were read from
+    oi::Json values;                       // its models and given, compared when the reply changes
+    std::map<std::string, std::shared_ptr<const oi::Model>> models;
+    std::shared_ptr<const oi::Rig> rig = std::make_shared<const oi::Rig>();
+    [[nodiscard]] std::shared_ptr<const oi::Model> get(const std::string& id) const {
+      const auto it = models.find(id);
+      return it == models.end() ? nullptr : it->second;
+    }
+  };
+  const MirroredModels& mirrored_models() {
+    const auto list = client_->query("calibration.list");
+    if (!list || list == mirrored_.list) return mirrored_;
+    mirrored_.list = list;
+    oi::Json values = {list->value("models", oi::Json::array()), list->value("given", oi::Json::array())};
+    if (values == mirrored_.values) return mirrored_;
+    mirrored_.values = std::move(values);
+    mirrored_.models.clear();
+    mirrored_.rig = std::make_shared<const oi::Rig>();
+    for (const auto& group : mirrored_.values) {
+      for (const auto& j : group) {
+        auto m = std::make_shared<const oi::Model>(oi::Model::from_json(j));
+        if (m->id == oi::out::ModelCamera::kId) mirrored_.rig = std::make_shared<const oi::Rig>(oi::rig_from_values(m->values));
+        mirrored_.models[m->id] = std::move(m);
+      }
+    }
+    return mirrored_;
+  }
+
+  /// The eye mark (PLUGINS-SPEC 10): the 3D eye model on the view its gaze is from, worked out here,
+  /// where it's drawn, from the models in effect and the gaze given (oi::EyeModelOnImage): nothing
+  /// of it is in the sample.
+  void draw_eye_mark(ImDrawList* dl, ImageMap& map, const oi::SampleBlock& sample, int view, const oi::OutputDef& def,
+                     const std::byte* data, const oi::Json& m) {
+    const oi::FieldDef* f = oi::find_field(def, m.value("field", ""));
+    if (!f || f->type != oi::FieldType::Quaternion || view < 0) return;
+    oi::Quaternion q;
+    std::memcpy(&q, data + f->offset, sizeof q);
+    if (std::isnan(q.w)) return;
+    const MirroredModels& models = mirrored_models();
+    const auto eye_model = models.get(m.value("model", ""));
+    if (!eye_model) return;
+    const oi::Value follow = value_of(m.value("follow", ""));
+    const bool following = std::holds_alternative<bool>(follow) && std::get<bool>(follow);
+    oi::EyeInImage drawn;
+    if (!eyes_on_image_[view](sample, view, q, models.rig, eye_model, models.get(oi::out::ModelHead::kId), following, drawn)) {
+      return;
+    }
+    draw_eye_model(dl, map, drawn, true, mark_color(m), m.value("step", 15.0));
+  }
+
+  /// The 3D eye model as the eye mark draws it (and Calibrate by hand, the same), in one color, fine
+  /// lines with no shadow (the PI: "thinner lines without outlines and maybe more lines"); the
+  /// kind's own look, the same for every step that declares it: the globe's outline; a grid fixed in
+  /// the globe every `step` degrees from the limbus back, bending as the eye turns (oi::sphere_grid);
+  /// the cornea's cap, its sphere's part outside the globe's, every 2 `step` in dots, each line going
+  /// on from every other one of the globe's; the iris's edge, the arc the limbus hides in faint dots,
+  /// as a pupil's unseen angles are. `turned` false (Calibrate by hand without a pupil): the outline
+  /// alone.
+  static void draw_eye_model(ImDrawList* dl, const ImageMap& map, const oi::EyeInImage& n, bool turned, ImU32 color,
+                             double step) {
+    const auto faded = [color](float share) {
+      return (color & ~IM_COL32_A_MASK) |
+             (static_cast<ImU32>(static_cast<float>((color >> IM_COL32_A_SHIFT) & 0xFF) * share) << IM_COL32_A_SHIFT);
+    };
+    auto ellipse_point = [&](const oi::Ellipse& el, double t_deg) {
+      const double a = (std::isnan(el.angle) ? 0.0 : el.angle) * oi::kRadPerDeg, t = t_deg * oi::kRadPerDeg;
+      const double u = 0.5 * el.major * std::cos(t), v = 0.5 * el.minor * std::sin(t);
+      return map.to_screen(el.center.x + u * std::cos(a) - v * std::sin(a), el.center.y + u * std::sin(a) + v * std::cos(a));
+    };
+    auto ellipse_arc = [&](const oi::Ellipse& el, double from, double to, ImU32 c, float width) {
+      const int k = std::max(2, static_cast<int>(std::ceil(96 * (to - from) / 360.0)));
+      std::vector<ImVec2> pts;
+      for (int i = 0; i <= k; ++i) pts.push_back(ellipse_point(el, from + (to - from) * i / k));
+      dl->AddPolyline(pts.data(), static_cast<int>(pts.size()), c, 0, width);
+    };
+    if (!std::isnan(n.globe.center.x) && n.globe.major > 0) ellipse_arc(n.globe, 0.0, 360.0, faded(0.6f), 1.0f);
+    if (!turned) return;
+    for (const auto& line : oi::sphere_grid(n.globe_center, n.turn, n.globe_radius, n.limbus_deg, 180.0, step, 3.0, n.lens)) {
+      std::vector<ImVec2> pts;
+      for (const oi::Point& q : line) pts.push_back(map.to_screen(q.x, q.y));
+      if (pts.size() >= 2) dl->AddPolyline(pts.data(), static_cast<int>(pts.size()), faded(0.4f), 0, 1.0f);
+    }
+    for (const auto& line : oi::sphere_grid(n.cornea_center, n.turn, n.cornea_radius, 0.0, n.cornea_cap_deg, 2.0 * step, 3.0,
+                                            n.lens)) {
+      for (const oi::Point& q : line) dl->AddCircleFilled(map.to_screen(q.x, q.y), 1.1f, faded(0.67f), 8);
+    }
+    // The pupil's axis from the pupil to the cornea's apex (the PI: "the center of the pupil is
+    // always aligned with the tip of the cornea right? I wonder if it would look good to connect
+    // them"): a point when the eye faces the camera, longer the more it turns away.
+    if (!std::isnan(n.pupil.x) && !std::isnan(n.apex.x)) {
+      dl->AddLine(map.to_screen(n.pupil.x, n.pupil.y), map.to_screen(n.apex.x, n.apex.y), color, 1.5f);
+    }
+    if (std::isnan(n.iris.center.x) || !(n.iris.major > 0)) return;
+    auto in_seen = [&](double t) {
+      for (int a = 0; a < n.iris_arcs; ++a) {
+        const auto& arc = n.iris_seen[static_cast<std::size_t>(a)];
+        if (std::fmod(std::fmod(t - arc.from, 360.0) + 360.0, 360.0) <= arc.to - arc.from) return true;
+      }
+      return false;
+    };
+    for (int a = 0; a < n.iris_arcs; ++a) {
+      const auto& arc = n.iris_seen[static_cast<std::size_t>(a)];
+      ellipse_arc(n.iris, arc.from, arc.to, color, 1.5f);
+    }
+    // The rest, hidden (behind the limbus, or past the cornea's outline): a faint dot every 6°.
+    for (double t = 3.0; t < 360.0; t += 6.0) {
+      if (!in_seen(t)) dl->AddCircleFilled(ellipse_point(n.iris, t), 1.2f, faded(0.6f), 8);
+    }
+  }
+
+
 
   void draw_playback() {
     const float fh = ImGui::GetFrameHeight();
@@ -11872,15 +12440,15 @@ class App {
   bool show_settings_ = false;
   bool show_help_ = false;
   bool show_about_ = false;
-  std::shared_ptr<const oi::Json> plugins_described_;  // plugins.describe, as last read
+  std::shared_ptr<const oi::Json> components_described_;  // components.describe, as last read
   std::string plugins_on_;       // which plugins were on and loaded then
-  oi::Json plugin_catalog_;      // its plugins: every one that's on
+  oi::Json component_catalog_;      // its components: every one that's on
   oi::Json plugin_modules_;      // plugins.list: the plugins found, on or off
   char plugins_search_[128] = {};
   std::string profile_needing_;  // a profile chosen whose plugins are off: the question to turn them on
   bool ask_profile_needs_ = false;
   bool video_files_ = false;     // the engine can play video files (engine.describe)
-  oi::Json plugin_kinds_;        // plugin_kinds()
+  oi::Json component_kinds_;        // component_kinds()
   oi::Json output_definitions_;  // docs/outputs/**/*.json, compiled in
   std::string help_selected_;
   std::string help_output_;      // the output whose definition is shown
@@ -11955,17 +12523,20 @@ class App {
   oi::Json calibration_check_;           // a file made with other steps: calibration.check's answer
   bool open_calibration_steps_ = false;  // the Other steps dialog opens next frame
   Placing placing_;  // a procedure placed by hand: the frame held, and what's placed (PLUGINS-SPEC 8.8.1)
+  MirroredModels mirrored_;  // the models in effect and the rig, for the eye mark
+  std::map<int, oi::EyeModelOnImage> eyes_on_image_;  // by view: the eye mark's globe setup, kept
   FixationsUi fixations_;  // on a file's fixations: what was found, and the targets typed in (PLUGINS-SPEC 8.8.3)
   char session_[128] = {};
   char profile_name_[128] = "My profile";
   char settings_filter_[128] = {};
   char all_filter_[128] = {};  // the Settings view's search
   int add_kind_ = 1;           // the Add card's kind: 0 sources, 1 tracking, 2 calibration, 3 analysis, 4 sinks
-  std::string add_open_;       // the plugin whose whole description is open in it
+  std::string add_open_;       // the component whose whole description is open in it
   char add_filter_[128] = {};  // its search
   bool all_focus_ = false;     // the Settings view just opened: its search takes the keys
   bool all_changed_only_ = false;
   bool adjust_all_ = false;  // the Eyes tab: every setting of the tracking steps, not just the subject's
+  bool debug_open_all_ = false;  // the Debug tab: every image open (screenshots)
 };
 
 App* g_app = nullptr;
@@ -11997,7 +12568,8 @@ void save_screenshot(const std::string& path, int w, int h) {
 //   --videos      with --smoke: use the demo video (looping) instead of synthetic eyes
 //   --profile     load this profile first
 //   --idle        with --smoke: don't start tracking (to see Setup)
-//   --view N      while tracking: 0 Eyes, 1 Cameras, 2 Monitor, 3 Calibrate
+//   --view N      while tracking: 0 Eyes, 1 Cameras, 2 Monitor, 3 Calibrate, 4 Debug (in debug mode)
+//   --debug-open  in Debug, every image open
 //   --adjust-all  in Eyes, Show all settings on
 //   --preview K   in Eyes, show a parameter's preview on the right eye: a setting's path, or a preview
 //                 shorthand (threshold-below…) for the first subject setting that declares it
@@ -12005,7 +12577,7 @@ void save_screenshot(const std::string& path, int w, int h) {
 //   --profiles    open Settings at the Profile tab
 //   --help-window open the Plugins help window
 //   --about       open About OpenIris 2 (the version and build)
-//   --help-page P open it at a page: a plugin ID, "kind:eye_stage"…, or "about"
+//   --help-page P open it at a page: a component ID, "plugin:dpi" ("plugin:core"), "kind:eye_stage"…, or "about"
 //   --settings N  open Settings at tab N (0 Profiles, 1 the source in Data pipeline, 2 Data pipeline,
 //                 3 Plugins, 4 and 5 System, 6 Rig, 7 Tracking)
 //   --step ID     with --settings: select that box in the Data pipeline (a stage ID, or "#add", or
@@ -12050,9 +12622,10 @@ int main(int argc, char** argv) {
   bool target_window = false;
   bool gaze_overlay = false;
   bool adjust_all = false;  // --adjust-all
+  bool debug_open = false;  // --debug-open
   bool help_window = false;
   bool step_help = false;  // --step-help
-  std::string help_page;  // --help-page: a plugin ID, "kind:<kind>" or "about"
+  std::string help_page;  // --help-page: a component ID, "kind:<kind>" or "about"
   bool log_window = false;
   bool about_window = false;
   for (int i = 1; i < argc; ++i) {
@@ -12095,13 +12668,14 @@ int main(int argc, char** argv) {
     else if (a == "--target-window") target_window = true;
     else if (a == "--gaze-overlay") gaze_overlay = true;
     else if (a == "--adjust-all") adjust_all = true;
+    else if (a == "--debug-open") debug_open = true;
     else if (a == "--screenshot" && i + 1 < argc) screenshot = argv[++i];
     else if (a == "--describe") {
-      // The plugins as they declare themselves, and the modules found (PLUGINS-SPEC 11.3, 17):
-      // `openiris2 --describe [plugin]` prints plugins.describe's JSON and quits, without a window.
+      // The components as they declare themselves, and the modules found (PLUGINS-SPEC 11.3, 17):
+      // `openiris2 --describe [component]` prints components.describe's JSON and quits, without a window.
       const std::string id = i + 1 < argc && argv[i + 1][0] != '-' ? argv[++i] : "";
       oi::load_plugins();
-      const nlohmann::json out = {{"plugins", oi::describe_plugins(id)}, {"kinds", oi::plugin_kinds()},
+      const nlohmann::json out = {{"components", oi::describe_components(id)}, {"kinds", oi::component_kinds()},
                                   {"modules", oi::plugin_modules_json()}};
       std::printf("%s\n", out.dump(2).c_str());
       return 0;
@@ -12195,6 +12769,7 @@ int main(int argc, char** argv) {
     if (smoke <= 0 && profile.empty() && app.local()) app.restore_last_profile();
     if (!preview.empty()) app.force_preview(preview);
     if (adjust_all) app.show_adjust_all();
+    if (debug_open) app.open_debug_images();
     if (smoke > 0) app.target_window(target_window);
     if (gaze_overlay) app.gaze_overlay(true);
     if (advanced) app.show_advanced();

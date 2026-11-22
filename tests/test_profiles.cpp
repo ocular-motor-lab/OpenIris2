@@ -254,7 +254,7 @@ TEST_CASE("a profile's source is checked for its shape, not its name (PLUGINS-SP
   REQUIRE(check(R"({"type":"video","files":["a.avi"]})").empty());
 }
 
-TEST_CASE("a profile with steps whose plugins aren't here loads, keeps them, and doesn't start until they're gone") {
+TEST_CASE("a profile with steps whose components aren't here loads, keeps them, and doesn't start until they're gone") {
   const fs::path dir = temp_folder("missing-steps");
   {
     Tracker t;
@@ -425,8 +425,8 @@ TEST_CASE("a profile keeps the FLIR cameras: listed, and loaded back with their 
   remove_folder(dir);
 }
 
-TEST_CASE("settings are named after their plugin, with no old names") {
-  // A calibration's and an analysis plugin's settings are named after the plugin (PLUGINS-SPEC 18.7).
+TEST_CASE("settings are named after their component, with no old names") {
+  // A calibration's and an analysis component's settings are named after the plugin (PLUGINS-SPEC 18.7).
   const fs::path dir = temp_folder("renamed");
   {
     Tracker t;

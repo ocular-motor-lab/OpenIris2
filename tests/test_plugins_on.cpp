@@ -24,7 +24,7 @@
 #include "openiris/pipeline.hpp"
 #include "openiris/playback.hpp"
 #include "openiris/plugin.hpp"
-#include "openiris/plugin_catalog.hpp"
+#include "openiris/component_catalog.hpp"
 #include "openiris/plugin_loader.hpp"
 #include "openiris/profiles.hpp"
 #include "openiris/source.hpp"
@@ -50,7 +50,7 @@ const PluginModule* module_named(const std::vector<PluginModule>& list, const st
 }
 
 bool described(const std::string& id) {
-  const Json all = describe_plugins();
+  const Json all = describe_components();
   return std::any_of(all.begin(), all.end(), [&](const Json& p) { return p.value("id", "") == id; });
 }
 
@@ -116,7 +116,7 @@ TEST_CASE("plugins: every shipped plugin gives what it says it gives") {
     const Json modules = plugin_modules_json();
     const auto m = std::find_if(modules.begin(), modules.end(), [&](const Json& j) { return j.value("name", "") == name; });
     if (m == modules.end() || (m->value("status", "") != "loaded" && m->value("status", "") != "built in")) continue;
-    std::vector<std::string> gives = m->at("provides").get<std::vector<std::string>>();
+    std::vector<std::string> gives = m->at("components").get<std::vector<std::string>>();
     std::vector<std::string> said;
     std::istringstream in(shipped[i].gives);
     for (std::string id; in >> id;) said.push_back(id);
@@ -128,10 +128,10 @@ TEST_CASE("plugins: every shipped plugin gives what it says it gives") {
   }
 }
 
-TEST_CASE("plugins: turned off, a plugin's pieces leave every list at once; turned on, they're back") {
+TEST_CASE("plugins: turned off, a plugin's components leave every list at once; turned on, they're back") {
   load_plugins();
   REQUIRE(plugins_all_on());  // the tests never read this computer's choices
-  // Saccades and blinks (events): two analysis plugins, which no profile names (they're the
+  // Saccades and blinks (events): two analysis components, which no profile names (they're the
   // default analysis), and Varjo headsets: a source. Nothing else needs either here.
   REQUIRE(AnalysisRegistry::instance().find("saccades.velocity").has_value());
   REQUIRE(described("saccades.velocity"));
@@ -155,7 +155,7 @@ TEST_CASE("plugins: turned off, a plugin's pieces leave every list at once; turn
   const auto m = std::find_if(modules.begin(), modules.end(), [](const Json& j) { return j["name"] == "events"; });
   REQUIRE(m != modules.end());
   REQUIRE_FALSE((*m)["on"].get<bool>());
-  REQUIRE((*m)["provides"].size() == 2);
+  REQUIRE((*m)["components"].size() == 2);
 
   set_plugin_on("events", true);
   set_plugin_on("varjo", true);
@@ -178,7 +178,7 @@ TEST_CASE("plugins: the profile's plugins can't be turned off; an off plugin's s
     REQUIRE(std::string(e.what()).find("the profile uses it (the source (varjo))") != std::string::npos);
   }
   REQUIRE(plugin_on("varjo"));
-  const Json modules = t.commands().invoke("plugins.describe")["modules"];
+  const Json modules = t.commands().invoke("plugins.list");
   for (const auto& m : modules) {
     if (m["name"] == "varjo") REQUIRE(m["in_use"] == Json::array({"the source (varjo)"}));
   }
@@ -279,7 +279,7 @@ TEST_CASE("plugins: with every shipped plugin off, the core alone tracks and cal
   REQUIRE(t.plugin_problems().empty());
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
-  t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "one_point"}});
+  t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "one_point"}});
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 10.0));
   INFO(t.calibration_status().dump());
   REQUIRE(t.calibration_status()["result"]["ok"] == true);

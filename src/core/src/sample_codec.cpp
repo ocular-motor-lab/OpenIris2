@@ -62,7 +62,7 @@ Json describe_layout(const SampleLayout& layout) {
   }
   Json producers = Json::array();
   for (std::size_t k = 0; k < layout.producers().size(); ++k) {
-    producers.push_back({{"plugin", layout.producers()[k]},
+    producers.push_back({{"step", layout.producers()[k]},
                          {"prefix", k < layout.producer_prefixes().size() ? layout.producer_prefixes()[k] : std::string()},
                          {"analysis", static_cast<bool>(analysis[k])}});
   }
@@ -97,13 +97,13 @@ SampleLayoutPtr layout_from_description(const Json& d, std::vector<std::string>*
   }
   std::vector<Eye> eyes;
   for (const auto& v : d["views"]) eyes.push_back(v == "right" ? Eye::Right : Eye::Left);
-  std::vector<PluginDeclaration> plugins;
+  std::vector<ComponentDeclaration> steps;
   for (const auto& p : d["producers"]) {
-    PluginDeclaration decl;
-    decl.plugin = p.value("plugin", std::string());
+    ComponentDeclaration decl;
+    decl.step = p.value("step", std::string());
     decl.prefix = p.value("prefix", std::string());
     decl.analysis = p.value("analysis", false);
-    plugins.push_back(std::move(decl));
+    steps.push_back(std::move(decl));
   }
   for (const auto& e : d["entries"]) {
     const std::string id = e.value("id", std::string());
@@ -111,13 +111,13 @@ SampleLayoutPtr layout_from_description(const Json& d, std::vector<std::string>*
     const OutputDef* def = OutputCatalog::instance().find(id);
     // The same ID with other fields isn't the same output: leave it out rather than misread it.
     if (!def || hex64(def->hash) != e.value("hash", std::string()) || producer < 0 ||
-        producer >= static_cast<int>(plugins.size())) {
+        producer >= static_cast<int>(steps.size())) {
       if (unknown) unknown->push_back(id);
       continue;
     }
-    plugins[static_cast<std::size_t>(producer)].provides.push_back({def, {}});
+    steps[static_cast<std::size_t>(producer)].provides.push_back({def, {}});
   }
-  return SampleLayout::build(plugins, std::move(eyes));
+  return SampleLayout::build(steps, std::move(eyes));
 }
 
 Json sample_info_json(const SampleInfo& info, int views) {

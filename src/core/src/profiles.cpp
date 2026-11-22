@@ -23,7 +23,7 @@ std::vector<std::string> plugins_used(const nlohmann::json& profile) {
   if (profile.contains("source") && profile["source"].is_object()) use(profile["source"].value("type", ""));
   auto steps = [&](const nlohmann::json& list, const char* what) {
     try {
-      for (const auto& s : steps_from_json(list, what)) use(s.plugin);
+      for (const auto& s : steps_from_json(list, what)) use(s.component);
     } catch (const std::invalid_argument&) {
       // A list that isn't one: validate_profile() and loading say so.
     }
@@ -131,14 +131,14 @@ std::vector<std::string> validate_profile(const nlohmann::json& p) {
     if (!pl.is_object()) {
       problems.emplace_back("\"pipeline\" must be an object");
     } else {
-      // Two lists of steps (PLUGINS-SPEC 18): each a step object or a plugin's ID.
+      // Two lists of steps (PLUGINS-SPEC 18): each a step object or a component's ID.
       for (const auto& [key, list] : pl.items()) {
         if (key != "frameset" && key != "eye") {
           problems.push_back("\"pipeline\": \"" + key + "\" isn't a list of steps (they're frameset and eye)");
           continue;
         }
         const bool ok = list.is_array() && std::all_of(list.begin(), list.end(), [](const auto& x) {
-                          return x.is_string() || (x.is_object() && (x.contains("step") || x.contains("plugin")));
+                          return x.is_string() || (x.is_object() && (x.contains("step") || x.contains("component")));
                         });
         if (!ok) problems.push_back("\"pipeline\": \"" + key + "\" must be a list of steps");
       }

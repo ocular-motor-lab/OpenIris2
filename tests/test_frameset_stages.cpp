@@ -209,7 +209,7 @@ TEST_CASE("a camera that sees the face gives the views its frame-set steps give"
   // One image of both eyes: no eye image, so no eye steps, nor what reads theirs (as the SaccadeJS
   // profile has none).
   t.commands().invoke("pipeline.set", {{"frameset", {"test.both_eyes"}}, {"eye", nlohmann::json::array()}});
-  t.commands().invoke("calibration.set", {{"plugins", nlohmann::json::array()}});
+  t.commands().invoke("calibration.set", {{"steps", nlohmann::json::array()}});
   t.set_analysis(nlohmann::json::array());
   v = t.views();
   REQUIRE(v.size() == 1);

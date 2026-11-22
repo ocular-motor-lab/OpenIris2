@@ -68,7 +68,7 @@ double median(std::vector<double> v) {
 
 }  // namespace
 
-class IrisCalibration : public CalibrationPlugin {
+class IrisCalibration : public Calibration {
  public:
   [[nodiscard]] std::string name() const override { return "gaze.iris"; }
 
@@ -252,6 +252,7 @@ class IrisCalibration : public CalibrationPlugin {
       if (!g.valid) continue;
       auto& b = both[static_cast<std::size_t>(e)];
       const int view = s.layout().view_of(static_cast<Eye>(e));
+      b.calibrated = view >= 0;
       if (view < 0) {
         b.status = Status::NotMeasured;
         s.write(angles_, e, b.status);
@@ -282,7 +283,7 @@ class IrisCalibration : public CalibrationPlugin {
         continue;
       }
       s.set(angles_, e, {.h = h, .v = v, .basis = gaze_basis::kAverage}, Status::Good);
-      b = {.status = Status::Good, .h = h, .v = v, .basis = gaze_basis::kAverage};
+      b = {.status = Status::Good, .h = h, .v = v, .basis = gaze_basis::kAverage, .calibrated = true};
     }
     both_.write(s, both);
   }

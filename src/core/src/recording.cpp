@@ -41,7 +41,7 @@ namespace {
 nlohmann::json model_files_json() {
   nlohmann::json out = nlohmann::json::array();
   for (const auto& f : model_files()) {
-    out.push_back({{"plugin", f.plugin}, {"name", f.name}, {"version", f.version}, {"sha256", f.sha256},
+    out.push_back({{"component", f.component}, {"name", f.name}, {"version", f.version}, {"sha256", f.sha256},
                    {"file", f.file}, {"runtime", f.runtime}});
   }
   return out;

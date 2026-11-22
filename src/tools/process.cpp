@@ -71,19 +71,19 @@ int main(int argc, char** argv) {
     tracker.settings().set("recording.folder", output.empty() ? input.parent_path().string() : output);
     if (reference) {
       // The profile's calibration that learns from the whole file, over the whole file first.
-      std::string plugin, procedure;
+      std::string calibration, procedure;
       const auto listed = tracker.commands().invoke("calibration.list");
-      for (const auto& c : listed.at("plugins")) {
+      for (const auto& c : listed.at("calibrations")) {
         for (const auto& p : c.at("procedures")) {
-          if (p.contains("reference") && plugin.empty()) {
-            plugin = c.at("name").get<std::string>();
+          if (p.contains("reference") && calibration.empty()) {
+            calibration = c.at("name").get<std::string>();
             procedure = p.at("id").get<std::string>();
           }
         }
       }
-      if (plugin.empty()) throw std::runtime_error("--reference: no calibration in this profile learns from a whole file");
-      std::printf("calibrating %s on the whole file\n", plugin.c_str());
-      tracker.commands().invoke("calibration.start", {{"plugin", plugin}, {"procedure", procedure}});
+      if (calibration.empty()) throw std::runtime_error("--reference: no calibration in this profile learns from a whole file");
+      std::printf("calibrating %s on the whole file\n", calibration.c_str());
+      tracker.commands().invoke("calibration.start", {{"component", calibration}, {"procedure", procedure}});
       while (!tracker.wait_until_finished(1.0)) {
         if (tracker.stats().state == oi::State::Error) throw std::runtime_error(tracker.stats().error);
       }

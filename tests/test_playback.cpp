@@ -106,7 +106,7 @@ std::string record_session(const fs::path& data) {
   const std::string folder = t.commands().invoke("recording.start", {{"name", "orig"}}).at("folder").get<std::string>();
   REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > 60; }, 5.0));
   t.commands().invoke("event.add", {{"message", "stimulus on"}});
-  t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "one_point"}});
+  t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "one_point"}});
   REQUIRE(wait_for([&] { return t.models().get("oi/model/eye") != nullptr; }, 10.0));
   const auto fitted_at = t.stats().recorder.framesets_written;
   REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > fitted_at + 60; }, 5.0));
@@ -416,7 +416,7 @@ TEST_CASE("replaying a recording as recorded gives its own stages and settings b
   remove_folder(data);
 }
 
-TEST_CASE("a calibration plugin that can't use the recording's calibration doesn't run", "[realtime]") {
+TEST_CASE("a calibration that can't use the recording's calibration doesn't run", "[realtime]") {
   const fs::path data = temp_folder("pb-compat");
   const std::string folder = record_session(data);  // calibrated with gaze.eye_model
   Tracker t;
@@ -963,7 +963,7 @@ TEST_CASE("one target on a recording, playing or paused, held for every frame, t
   t.commands().invoke("playback.open", {{"path", folder}});
   t.commands().invoke("tracking.start");
   // One target while it plays: the next frame, no target shown.
-  t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "one_point"}});
+  t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "one_point"}});
   REQUIRE(wait_for([&] { return !t.calibration_status().value("active", true); }, 10.0));
   CHECK(t.calibration_status()["result"]["samples"] == 1);
   t.commands().invoke("playback.pause");
@@ -976,7 +976,7 @@ TEST_CASE("one target on a recording, playing or paused, held for every frame, t
   t.commands().invoke("models.reset", {{"id", "oi/model/eye"}});
   REQUIRE_FALSE(t.models().get("oi/model/eye"));
   // Paused: the frame on screen.
-  t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "one_point"}});
+  t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "one_point"}});
   REQUIRE(wait_for([&] { return !t.calibration_status().value("active", true); }, 10.0));
   INFO(t.calibration_status().dump());
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
@@ -1049,7 +1049,7 @@ TEST_CASE("N targets on a recording's fixations: each target typed in where the 
     return s && s->info.source_position == 0;
   }, 5.0));
   // The grid on a file: its frames from the one shown run through, and the fixations found in them.
-  const Json started = t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "grid"}});
+  const Json started = t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "grid"}});
   CHECK(started["fixations"] == true);
   REQUIRE(wait_for([&] { return t.calibration_status().value("phase", "") == "typing"; }, 60.0 * time_scale()));
   REQUIRE(t.wait_until_finished(10.0 * time_scale()));  // the window's run ends by itself
@@ -1110,7 +1110,7 @@ TEST_CASE("one target over a stretch of a recording: every frame of it, the subj
   t.settings().set("recording.folder", data.string());
   t.commands().invoke("playback.open", {{"path", folder}});
   const Json started = t.commands().invoke(
-      "calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "one_point"}, {"window", Json::array({20, 59})}});
+      "calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "one_point"}, {"window", Json::array({20, 59})}});
   CHECK(started["stretch"] == true);
   REQUIRE(wait_for([&] { return !t.calibration_status().value("active", true); }, 30.0 * time_scale()));
   const Json result = t.calibration_status()["result"];
@@ -1124,7 +1124,7 @@ TEST_CASE("one target over a stretch of a recording: every frame of it, the subj
   CHECK(file["frames"]["rows"].size() == 40);
   for (const auto& row : file["frames"]["rows"]) CHECK(row[2] == 0);  // each the one target
   // Without a window, one target still takes the next frame; a window needs both ends.
-  CHECK_THROWS_AS(t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "one_point"},
+  CHECK_THROWS_AS(t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "one_point"},
                                                            {"window", Json::array({20})}}),
                   CommandError);
   remove_folder(data);

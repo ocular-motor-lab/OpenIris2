@@ -56,8 +56,9 @@ add_library(openiris_core ${OI_CORE_LIBRARY_TYPE}
   src/pipeline.cpp
   src/prior_fit.cpp
   src/step_image.cpp
+  src/debug_image.cpp
   src/playback.cpp
-  src/plugin_catalog.cpp
+  src/component_catalog.cpp
   src/plugin_loader.cpp
   src/profiles.cpp
   src/regression.cpp

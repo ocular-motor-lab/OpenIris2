@@ -1,10 +1,10 @@
 // The output store (PLUGINS-SPEC 3.10): how outputs are held while tracking.
 //
-//   declare      each plugin lists what it provides and reads (Declarations), getting handles
+//   declare      each step lists what it provides and reads (Declarations), getting handles
 //   load         SampleLayout::build checks the declarations (every input connected to a step that
 //                runs before it and produces its ID, PLUGINS-SPEC 18.9) and gives each output
 //                instance of each producer a slot in a block of memory
-//   every frame  a SampleBlock from the SamplePool, cleared; plugins write and read through their
+//   every frame  a SampleBlock from the SamplePool, cleared; steps write and read through their
 //                handles (no names, no locks, no allocation); then it's shared by reference
 //   consumers    read any output by type, or every field through the layout's field table
 //
@@ -27,6 +27,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "openiris/debug_image.hpp"
 #include "openiris/frameset.hpp"
 #include "openiris/outputs.hpp"  // generated from docs/outputs/oi
 #include "openiris/sample.hpp"   // StageTimes
@@ -101,16 +102,16 @@ concept OutputType = requires {
 struct SlotHeader {
   Status status = Status::NotMeasured;
   bool held = false;           ///< Repeated from an earlier frame (PLUGINS-SPEC 3.1).
-  std::uint16_t producer = kNoProducer;  ///< The plugin that wrote it (its place in the layout).
-  float quality = std::numeric_limits<float>::quiet_NaN();  ///< 0 to 1, when the plugin can tell.
+  std::uint16_t producer = kNoProducer;  ///< The step that wrote it (its place in the layout).
+  float quality = std::numeric_limits<float>::quiet_NaN();  ///< 0 to 1, when the step can tell.
   std::uint64_t source_frame = 0;  ///< The frame the value was measured on (an earlier one when held).
 
   static constexpr std::uint16_t kNoProducer = 0xFFFF;
 };
 static_assert(sizeof(SlotHeader) == 16, "the slot header is 16 bytes");
 
-/// A plugin's right to write an output: given only by Declarations::provide(). Its producer
-/// (the plugin's place in the order plugins run) and which of its outputs it is.
+/// A step's right to write an output: given only by Declarations::provide(). Its producer
+/// (the step's place in the order steps run) and which of its outputs it is.
 template <OutputType T>
 class Out {
  public:
@@ -126,7 +127,7 @@ class Out {
   int output_ = -1;
 };
 
-/// A plugin's input: given by Declarations::require() or can_use(). Which of the plugin's inputs
+/// A step's input: given by Declarations::require() or can_use(). Which of the step's inputs
 /// it is: the layout says which step's output it's connected to (PLUGINS-SPEC 18.3).
 template <OutputType T>
 class In {
@@ -236,7 +237,7 @@ class Models {
   ModelStore* store_ = nullptr;
 };
 
-/// One output a plugin provides or reads, with why (for the help).
+/// One output a step provides or reads, with why (for the help).
 struct DeclaredOutput {
   const OutputDef* def = nullptr;
   std::string note;
@@ -267,10 +268,12 @@ struct OverlayMark {
   /// spot: a point with its size (a reflection), or each point of a polygon with its size from the
   /// same place of a vector field (torsion's wedges); cross: a point (a center); contour: a radial
   /// field's outline, with dots where it's unseen; ellipse: an ellipse field; outline: a polygon
-  /// field, closed (eyelids, a face); line: a polygon field, open, its label at its last point (a
-  /// torsion spoke); square: a rotated square, its center a point field, its side and angle number
-  /// fields (where a face was searched).
-  enum class Kind : std::uint8_t { Spot, Cross, Contour, Ellipse, Outline, Line, Square };
+  /// field, closed (eyelids, a face); square: a rotated square, its center a point field, its side and angle number
+  /// fields (where a face was searched); eye: the 3D eye model (`model`, PLUGINS-SPEC 8.5.3) on the
+  /// view its gaze is from, turned as a quaternion field says (oi/gaze/eye_orientation's), placed
+  /// as the head and the slip put it when the bool setting `follow` is on: nothing of it is in the
+  /// sample, the interface works it out where it draws (EyeModelOnImage).
+  enum class Kind : std::uint8_t { Spot, Cross, Contour, Ellipse, Outline, Square, Eye };
   Kind kind = Kind::Spot;
   std::string output;  ///< "dpi/p4"
   /// The field drawn, by name: "p4"; in a list, "glints.position" (each item).
@@ -290,13 +293,19 @@ struct OverlayMark {
   std::string camera;
   /// Words shown on the image when the output isn't measured on a frame ("No face"); empty: none.
   std::string missing;
+  /// Eye: the model drawn ("oi/model/eye"), the setting that says whether it follows the head and
+  /// the slip ("calibration.gaze.eye_model.follow_head"), and its grid's spacing (deg): the globe's
+  /// lines every `step`, the cornea's dots every 2 `step`, so each goes on from one of the globe's.
+  std::string model;
+  std::string follow;
+  double step = 0.0;
 };
-/// "spot", "cross", "contour", "ellipse", "outline", "line", "square".
+/// "spot", "cross", "contour", "ellipse", "outline", "square", "eye".
 const char* to_string(OverlayMark::Kind kind);
 /// {"mark": "spot", "output": "dpi/p4", "field": "p4", "size": "size", "color": "#RRGGBBAA", "label": "P4"}.
 nlohmann::json to_json(const OverlayMark& mark);
 
-/// A procedure a plugin offers (PLUGINS-SPEC 8), for the help: what it reads while it runs and the
+/// A procedure a step offers (PLUGINS-SPEC 8), for the help: what it reads while it runs and the
 /// models it fits.
 struct DeclaredProcedure {
   std::string id;    ///< "grid"
@@ -306,9 +315,9 @@ struct DeclaredProcedure {
   std::vector<DeclaredItem> outputs;
 };
 
-/// Everything one plugin declared: its contract (PLUGINS-SPEC 2, 3.10).
-struct PluginDeclaration {
-  std::string plugin;     ///< "pupil.centroid"
+/// Everything one step declared: its contract (PLUGINS-SPEC 2, 3.10).
+struct ComponentDeclaration {
+  std::string step;       ///< Its step's ID, "glints.blob-2" (in the catalog, the component's own: "glints.blob")
   std::string prefix;     ///< Where its settings are: "pipeline.pupil."
   bool analysis = false;  ///< Runs after the sample is published; its outputs complete it.
   std::string name;       ///< Display name: "Pupil (centroid)"
@@ -323,6 +332,9 @@ struct PluginDeclaration {
   std::vector<DeclaredProcedure> procedures;
   /// What it draws on the eye's image all the time (OverlayMark); empty: nothing.
   std::vector<OverlayMark> overlay;
+  /// What it can draw of its own workings, only while debug mode is on and someone looks
+  /// (PLUGINS-SPEC 10, debug_image.hpp); empty: nothing.
+  std::vector<DebugImageDef> debug_images;
   /// How far back it reads the samples (PLUGINS-SPEC 23.3), in ms: the core keeps that much of the
   /// past for it (past.hpp). 0: none, a step of one frame. Or, when `past_setting` is set, the value
   /// of that setting of its own (ms), read when tracking starts.
@@ -344,16 +356,16 @@ struct PluginDeclaration {
   std::string ahead_reprocessing_setting;
 };
 
-/// What a plugin's declare() is given: settings, as before, and the outputs it provides and reads.
-/// `producer` is the plugin's place in the order plugins run (the layout's producer index).
+/// What a step's declare() is given: settings, as before, and the outputs it provides and reads.
+/// `producer` is the step's place in the order steps run (the layout's producer index).
 class Declarations {
  public:
-  Declarations(Settings& settings, std::string prefix, std::string plugin, int producer, bool analysis = false);
+  Declarations(Settings& settings, std::string prefix, std::string step, int producer, bool analysis = false);
 
   [[nodiscard]] Settings& settings() { return settings_; }
-  /// Where this plugin's own settings go: "pipeline.<step ID>." (PLUGINS-SPEC 18.7).
+  /// Where this step's own settings go: "pipeline.<step ID>." (PLUGINS-SPEC 18.7).
   [[nodiscard]] const std::string& prefix() const { return prefix_; }
-  /// The plugin's place in the order plugins run (the layout's producer index).
+  /// The step's place in the order steps run (the layout's producer index).
   [[nodiscard]] int producer() const { return producer_; }
 
   /// An output it gives: a measure, in the sample (Out<T>), a model it fits (ModelOut), or an image
@@ -408,6 +420,13 @@ class Declarations {
   }
   /// A mark of its overlay: what it draws on the eye all the time, from one of its outputs.
   void overlay(OverlayMark mark) { declaration_.overlay.push_back(std::move(mark)); }
+  /// A debug image: what it can draw of its own workings, made only while debug mode is on and
+  /// someone on this computer looks at it (ViewContext::debug, PLUGINS-SPEC 10). Eye steps only, for
+  /// now.
+  DebugImageOut debug_image(DebugImageDef def) {
+    declaration_.debug_images.push_back(std::move(def));
+    return DebugImageOut(static_cast<int>(declaration_.debug_images.size()) - 1);
+  }
   void emits(std::string id, std::string note = {}) { declaration_.events.push_back({std::move(id), std::move(note)}); }
   void procedure(DeclaredProcedure p) { declaration_.procedures.push_back(std::move(p)); }
   /// Reads the samples of the last `ms` milliseconds (PLUGINS-SPEC 23.3): the core keeps them and
@@ -454,8 +473,8 @@ class Declarations {
     declaration_.ahead_reprocessing_setting = std::move(path);
   }
 
-  [[nodiscard]] const PluginDeclaration& declaration() const { return declaration_; }
-  [[nodiscard]] PluginDeclaration take() { return std::move(declaration_); }
+  [[nodiscard]] const ComponentDeclaration& declaration() const { return declaration_; }
+  [[nodiscard]] ComponentDeclaration take() { return std::move(declaration_); }
 
  private:
   template <OutputType T>
@@ -473,7 +492,7 @@ class Declarations {
   Settings& settings_;
   std::string prefix_;
   int producer_;
-  PluginDeclaration declaration_;
+  ComponentDeclaration declaration_;
 };
 
 /// A profile whose declarations don't fit together: every problem found, one per line.
@@ -493,11 +512,11 @@ enum class ScalarType : std::uint8_t { Float64, Float32, Int32, Status, Bool };
 /// One field of one output instance, down to its numbers: a row of the layout's field table.
 struct FieldColumn {
   const OutputDef* output = nullptr;
-  int producer = -1;  ///< The plugin that writes it (several may write one output, PLUGINS-SPEC 18.6).
+  int producer = -1;  ///< The step that writes it (several may write one output, PLUGINS-SPEC 18.6).
   const FieldDef* field = nullptr;  ///< The field (or list item field) it belongs to; nullptr for the header's.
   int instance = 0;   ///< Which view, eye (0 left, 1 right), or 0 for the frame set.
   int eye = -1;       ///< The eye it's about; -1 for frame-set outputs.
-  bool analysis = false;  ///< Written by an analysis plugin: there when the sample is complete.
+  bool analysis = false;  ///< Written by an analysis: there when the sample is complete.
   /// Written by a step that reads ahead (PLUGINS-SPEC 23.3): its place among them, the sample's
   /// bit that says it's there (SampleBlock::ahead_done). -1: the live path's.
   int ahead = -1;
@@ -534,9 +553,9 @@ class SampleLayout {
     int count = 0;           ///< Instances: views, eyes, or 1.
   };
 
-  /// For build(): what each input of each plugin is connected to (PLUGINS-SPEC 18.3), per plugin
+  /// For build(): what each input of each step is connected to (PLUGINS-SPEC 18.3), per step
   /// and per input in the order it declared them: a producer's index, kUnconnected, or kAny
-  /// (the first plugin before it that provides the input's ID).
+  /// (the first step before it that provides the input's ID).
   using Connections = std::vector<std::vector<int>>;
   static constexpr int kUnconnected = -1;
   static constexpr int kAny = -2;
@@ -545,16 +564,16 @@ class SampleLayout {
   /// At most this many steps that read ahead (a bit each in a sample's ahead_done).
   static constexpr int kMaxAhead = 64;
 
-  /// Checks the declarations of a profile's plugins, given in the order they run (frame-set
+  /// Checks the declarations of a profile's steps, given in the order they run (frame-set
   /// stages, eye stages, calibration, analysis), with what each input is connected to (none
   /// given: kAny for every input), and lays out what they provide for `view_eyes.size()` views
   /// (each view's eye). Throws LayoutError with every problem found.
-  static std::shared_ptr<const SampleLayout> build(const std::vector<PluginDeclaration>& plugins,
+  static std::shared_ptr<const SampleLayout> build(const std::vector<ComponentDeclaration>& steps,
                                                    std::vector<Eye> view_eyes, const Connections& connections = {});
 
   [[nodiscard]] std::size_t size() const { return size_; }  ///< Bytes per block.
   [[nodiscard]] const std::vector<Entry>& entries() const { return entries_; }
-  /// The entry of an output type: the first plugin that provides it, in the order they run, or
+  /// The entry of an output type: the first step that provides it, in the order they run, or
   /// nullptr if none does. For readers that want "the" output (several may provide it).
   [[nodiscard]] const Entry* entry(int output_index) const {
     if (output_index < 0 || output_index >= static_cast<int>(by_index_.size())) return nullptr;
@@ -567,7 +586,7 @@ class SampleLayout {
   [[nodiscard]] const Entry* input_entry(int producer, int k) const { return lookup(input_base_, inputs_, producer, k); }
   /// What a producer reads for an output ID (its first input of that ID), or nullptr.
   [[nodiscard]] const Entry* entry_read_by(int producer, const OutputDef* def) const;
-  /// How many plugins provide an output (columns then say which, PLUGINS-SPEC 18.8).
+  /// How many steps provide an output (columns then say which, PLUGINS-SPEC 18.8).
   [[nodiscard]] int producers_of(const OutputDef* def) const;
   [[nodiscard]] const std::vector<std::string>& producers() const { return producers_; }
   /// Each producer's place among the steps that read ahead (PLUGINS-SPEC 23.3), -1 for the others.
@@ -626,7 +645,7 @@ class SampleLayout {
 using SampleLayoutPtr = std::shared_ptr<const SampleLayout>;
 
 /// What a slot holds, read through an input handle: its value and its header. Empty (false) when
-/// the profile has no plugin that provides the output (a "can use" input).
+/// the profile has no step that provides the output (a "can use" input).
 template <OutputType T>
 struct Output {
   const T* value = nullptr;
@@ -688,7 +707,7 @@ class SampleBlock {
   [[nodiscard]] Output<T> get(In<T> in, int instance = 0) const {
     return at<T>(layout_->input_entry(in.producer(), in.input()), instance);
   }
-  /// Reads what a plugin wrote through its own handle: on an earlier sample, its own past
+  /// Reads what a step wrote through its own handle: on an earlier sample, its own past
   /// (PLUGINS-SPEC 23.3). Empty when the handle isn't this layout's.
   template <OutputType T>
   [[nodiscard]] Output<T> get(Out<T> out, int instance = 0) const {
@@ -729,7 +748,7 @@ class SampleBlock {
   }
 
   /// Marks an output instance as measured on this frame (status, quality, producer) and returns
-  /// its value to fill. Only the plugin that provides it can: a handle from another plugin, or
+  /// its value to fill. Only the step that provides it can: a handle from another step, or
   /// one for an output the layout doesn't have, throws std::logic_error.
   template <OutputType T>
   T& write(Out<T> out, int instance, Status status, double quality = kNaN) {
@@ -857,7 +876,7 @@ void write_number(SampleBlock& block, const FieldColumn& column, int i, double v
 
 /// A point output for an eye, by ID ("oi/pupil/center"): its first point field, or its first
 /// ellipse's center. For readers that know only the ID, such as a setting's preview (UI-SPEC 8.2).
-/// Empty when no plugin of the profile provides it, or it isn't measured (status not good).
+/// Empty when no step of the profile provides it, or it isn't measured (status not good).
 std::optional<Point> read_point(const SampleBlock& block, std::string_view id, Eye eye);
 /// The same for one view (an eye's output for the view's eye).
 std::optional<Point> read_point_of_view(const SampleBlock& block, std::string_view id, int view);

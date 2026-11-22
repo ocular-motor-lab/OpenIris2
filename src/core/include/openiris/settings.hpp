@@ -28,7 +28,7 @@ enum class ParamType : std::uint8_t { Bool, Int, Double, Choice, Text };
 using Value = std::variant<bool, std::int64_t, double, std::string>;
 
 /// What the interface draws on an eye's image while a setting is hovered or changed (UI-SPEC 8.2,
-/// PLUGINS-SPEC 10): one of a few primitives with parameters, so a plugin describes its own
+/// PLUGINS-SPEC 10): one of a few primitives with parameters, so a component describes its own
 /// preview and any interface (the app, a remote client, the help) draws or shows it the same way.
 ///
 /// - Tint: the pixels a gray level selects: darker than it, at least as bright, or within a band
@@ -100,7 +100,7 @@ struct Preview {
 
 const char* to_string(Preview::Test test);
 const char* to_string(Preview::Size size);
-/// As JSON for the plugin catalog, settings named by path, this setting's omitted: {"tint":
+/// As JSON for the component catalog, settings named by path, this setting's omitted: {"tint":
 /// "below", "blur": "pipeline.pupil.blur"}, {"tint": "band", "level": "pipeline.pupil.threshold"}, {"circle": {"size":
 /// "diameter"}, "center": "oi/pupil/center"}, {"range": {"min": {…}, "max": {…}}}; "color" as
 /// "#RRGGBBAA". Null when empty.

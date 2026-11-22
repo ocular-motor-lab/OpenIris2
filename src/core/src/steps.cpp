@@ -27,14 +27,14 @@ std::vector<StepSpec> steps_from_json(const Json& list, const std::string& what)
   for (const auto& item : list) {
     StepSpec s;
     if (item.is_string()) {
-      s.id = s.plugin = item.get<std::string>();
+      s.id = s.component = item.get<std::string>();
     } else if (item.is_object()) {
       const Json step = item.value("step", Json());
-      const Json plugin = item.value("plugin", Json());
+      const Json component = item.value("component", Json());
       if (!step.is_null() && !step.is_string()) throw std::invalid_argument(what + ": a step's \"step\" is its ID");
-      if (!plugin.is_null() && !plugin.is_string()) throw std::invalid_argument(what + ": a step's \"plugin\" is a plugin's ID");
-      s.id = step.is_string() ? step.get<std::string>() : plugin.is_string() ? plugin.get<std::string>() : std::string();
-      s.plugin = plugin.is_string() ? plugin.get<std::string>() : s.id;
+      if (!component.is_null() && !component.is_string()) throw std::invalid_argument(what + ": a step's \"component\" is a component's ID");
+      s.id = step.is_string() ? step.get<std::string>() : component.is_string() ? component.get<std::string>() : std::string();
+      s.component = component.is_string() ? component.get<std::string>() : s.id;
       const Json inputs = item.value("inputs", Json::object());
       if (!inputs.is_object()) throw std::invalid_argument(what + ": " + s.id + "'s inputs must be {output ID: step ID or null}");
       for (const auto& [id, from] : inputs.items()) {
@@ -44,9 +44,9 @@ std::vector<StepSpec> steps_from_json(const Json& list, const std::string& what)
       }
       s.inputs = inputs;
     } else {
-      throw std::invalid_argument(what + ": each step is {\"step\": ID, …} or a plugin's ID, not " + item.dump());
+      throw std::invalid_argument(what + ": each step is {\"step\": ID, …} or a component's ID, not " + item.dump());
     }
-    if (s.id.empty() || s.plugin.empty()) throw std::invalid_argument(what + ": a step needs its ID or its plugin");
+    if (s.id.empty() || s.component.empty()) throw std::invalid_argument(what + ": a step needs its ID or its component");
     if (!ids.insert(s.id).second) throw std::invalid_argument(what + ": two steps are called " + s.id);
     out.push_back(std::move(s));
   }
@@ -55,7 +55,7 @@ std::vector<StepSpec> steps_from_json(const Json& list, const std::string& what)
 
 Json step_json(const StepSpec& step) {
   Json j = {{"step", step.id}};
-  if (step.plugin != step.id) j["plugin"] = step.plugin;
+  if (step.component != step.id) j["component"] = step.component;
   if (step.inputs.is_object() && !step.inputs.empty()) j["inputs"] = step.inputs;
   return j;
 }
@@ -66,11 +66,11 @@ Json steps_json(const std::vector<StepSpec>& steps) {
   return out;
 }
 
-std::string new_step_id(const std::string& plugin, const std::vector<std::string>& taken) {
+std::string new_step_id(const std::string& component, const std::vector<std::string>& taken) {
   auto used = [&](const std::string& id) { return std::find(taken.begin(), taken.end(), id) != taken.end(); };
-  if (!used(plugin)) return plugin;
+  if (!used(component)) return component;
   for (int n = 2;; ++n) {
-    const std::string id = plugin + "-" + std::to_string(n);
+    const std::string id = component + "-" + std::to_string(n);
     if (!used(id)) return id;
   }
 }

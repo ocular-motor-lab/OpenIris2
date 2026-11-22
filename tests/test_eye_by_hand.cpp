@@ -1,5 +1,5 @@
 // The eye model placed by hand (PLUGINS-SPEC 8.8.1) against the rendered eyes' truth: what is drawn
-// for placing it against the iris the ray tracer draws, and the gaze a placement gives against the
+// for placing it (the live overlay's drawing) against the iris the ray tracer draws, and the gaze a placement gives against the
 // line of sight, placed where the truth says the globe is and placed carelessly.
 #include <catch2/catch_test_macros.hpp>
 
@@ -65,36 +65,55 @@ TEST_CASE("rendered eyes: the eye drawn for placing it by hand, and its gaze, ag
     REQUIRE(std::isfinite(straight.center_x));
     REQUIRE(std::isfinite(straight.cornea_x));
     const EyeGeometry g = placed_from_truth(straight, view, eye);
+    // What placing by hand draws, the eye model through the camera as the live overlay has it
+    // (eye_in_image), placed where the truth says the globe is: the default eye at the rendered eye's
+    // center, through the rendered camera.
+    Eye3D model;
+    model.center = rendered_subject_eye(p, eye);
+    model.camera = rig_camera(rendered_camera_rig(p, camera));
+    model.kappa_h = typical_kappa_h_deg(index(eye));
     double worst_gaze = 0, worst_iris = 0, worst_width = 0, straight_width = 0;
+    int drawn = 0, hidden = 0;  // with an iris drawn; too little of it seen through the cornea
+    double straight_ratio = 0;  // the drawn iris's width over the rendered limbus's, looking straight ahead
     for (double h = -20; h <= 20; h += 10) {
       for (double v = -20; v <= 20; v += 10) {
         const RenderedEyeTruth t = rendered_eye_truth(p, camera, eye, rendered_eye_looking(eye, 0, h, v, p));
         if (!std::isfinite(t.pupil_x) || !std::isfinite(t.iris_x)) continue;
-        // The drawn iris, from the globe where it is and the pupil found, against the rendered limbus.
-        const EyeDrawing d = eye_drawing(g.center_x, g.center_y, straight.mm_per_px, EyeShape{}, t.pupil_x, t.pupil_y, 11.7);
-        REQUIRE(d.valid);
-        const double width = std::abs(2 * std::sqrt(d.limbus_major * d.limbus_minor) - t.iris_diameter) / t.iris_diameter;
-        worst_iris = std::max(worst_iris, std::hypot(d.limbus_x - t.iris_x, d.limbus_y - t.iris_y));
-        worst_width = std::max(worst_width, width);
-        if (h == 0 && v == 0) straight_width = width;
+        // The drawn iris, turned to the rendered eye's optical axis, against the rendered limbus.
+        EyeInImage d;
+        REQUIRE(eye_in_image(model, eye_orientation(line_of_sight(t.optical_axis, model.kappa_h, 0.0, 0.0), 0.0), d));
         // The gaze the placement gives, against the line of sight.
         double gh = 0, gv = 0;
         REQUIRE(eye_unproject(g, t.pupil_x, t.pupil_y, gh, gv));
         worst_gaze = std::max(worst_gaze, std::hypot(gh - t.h, gv - t.v));
+        if (!std::isfinite(d.iris.major)) {
+          ++hidden;
+          continue;
+        }
+        ++drawn;
+        const double width = std::abs(std::sqrt(d.iris.major * d.iris.minor) - t.iris_diameter) / t.iris_diameter;
+        worst_iris = std::max(worst_iris, std::hypot(d.iris.center.x - t.iris_x, d.iris.center.y - t.iris_y));
+        worst_width = std::max(worst_width, width);
+        if (h == 0 && v == 0) straight_width = width, straight_ratio = std::sqrt(d.iris.major * d.iris.minor) / t.iris_diameter;
       }
     }
-    // Measured 2026-11-15 (goggles: 70 mm, 10° below, through a mirror), what an orthographic model
-    // of a pinhole camera gets wrong when nothing is placed wrong: gaze within 0.74°; the drawn iris's
-    // width within 0.4 % looking straight ahead and 8 % at 20° up (30° from the camera's axis), its
-    // middle up to 8 px from the limbus's (it sits on the pupil seen through the cornea: the globe
-    // doesn't move it).
     WARN("placed from the truth, " << to_string(eye) << ": gaze within " << worst_gaze << "° over ±20°; the drawn iris's width "
                                    << 100 * straight_width << " % off looking straight ahead, " << 100 * worst_width
-                                   << " % at worst, its middle within " << worst_iris << " px");
+                                   << " % at worst (straight ahead " << straight_ratio << " of the limbus), its middle within "
+                                   << worst_iris << " px; drawn on " << drawn << " of "
+                                   << drawn + hidden << " gazes (the rest too far from the camera for enough of it to show)");
+    // Measured 2026-11-21 (goggles: 70 mm, 10° below, through a mirror): the iris drawn where torsion
+    // reads it, its edge on the real iris's plane at the limbus's radius over the cornea's magnification
+    // near its axis (1.134), shows at 0.935 of the rendered limbus's width: refracted exactly, 5 mm
+    // off the axis, the cornea magnifies it less (the edge that shows as wide as the limbus is at
+    // 0.965 of its radius). A residual of the model's iris radius, not of the drawing; flagged
+    // (PLUGINS-SPEC 8.5.3). Its middle within 3.9 px of the limbus's (8 px drawn orthographically).
+    CHECK(drawn >= 20);
     CHECK(worst_gaze < 1.0);
-    CHECK(straight_width < 0.01);
-    CHECK(worst_width < 0.10);
-    CHECK(worst_iris < 10.0);
+    CHECK(straight_ratio > 0.92);
+    CHECK(straight_ratio < 0.95);
+    CHECK(worst_width < 0.08);
+    CHECK(worst_iris < 5.0);
   }
 }
 
@@ -252,7 +271,7 @@ TEST_CASE("rendered eyes: the eye model placed by hand, through the commands, ag
   REQUIRE(set.set("source.rendered.motion", 0.0).empty());  // still, looking where it's shown
   REQUIRE(set.set("source.rendered.torsion", 0.0).empty());
   for (int c = 0; c < kEyeCount; ++c) t.commands().invoke("rig.reset", {{"camera", c}});
-  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.eye_model"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model"})}});
   INFO(Json(t.plugin_problems()).dump());
   REQUIRE(t.plugin_problems().empty());
   t.commands().invoke("tracking.start");
@@ -278,7 +297,7 @@ TEST_CASE("rendered eyes: the eye model placed by hand, through the commands, ag
   // then the eyes looking around: the worst error over both eyes.
   auto place_and_look = [&](double dx, double size) {
     look_at(0, 0);
-    t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "by_hand"}});
+    t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "by_hand"}});
     const Json w = t.commands().invoke("calibration.placing");
     REQUIRE(w["images"].size() == 2);
     Json placed = {{"zero", true}};
@@ -331,7 +350,7 @@ TEST_CASE("rendered eyes: Calibrate by hand starts at the globe in the realistic
   REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
   t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
   REQUIRE(wait_until([&] { return t.stats().live_processed > 60; }, 30.0));  // the steps settled
-  t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "by_hand"}});
+  t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "by_hand"}});
   const Json w = t.commands().invoke("calibration.placing");
   auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
   REQUIRE(source);
@@ -349,6 +368,31 @@ TEST_CASE("rendered eyes: Calibrate by hand starts at the globe in the realistic
     WARN(to_string(eye) << " eye: Calibrate by hand starts " << off * truth.mm_per_px << " mm from the globe's center ("
                         << e["glints"].size() << " glints found)");
     CHECK(off * truth.mm_per_px < 1.0);  // within the glints' model's reach over ±20° (0.8 mm)
+  }
+  // How the start shows before it's applied (calibration.preview): per eye the eye as Apply would
+  // place it and its turn by the frame's pupil, which the interface draws as the eye mark does
+  // (eye_in_image): its center where the start put it, the iris drawn.
+  Json placed = Json::object();
+  for (const Eye eye : kEyes) {
+    const Json& start = w["placing"]["eyes"][to_string(eye)]["start"];
+    placed[to_string(eye)] = {{"center", start["center"]}, {"mm_per_px", start["mm_per_px"]}, {"shape", start["shape"]},
+                              {"kappa_deg", start["kappa_deg"]}};
+  }
+  const Json shown = t.commands().invoke("calibration.preview", {{"placed", placed}});
+  for (const Eye eye : kEyes) {
+    const Json& s = shown["eyes"][to_string(eye)];
+    INFO(to_string(eye) << " eye: " << s.dump());
+    Eye3D placed_eye;
+    REQUIRE(s.contains("eye"));
+    REQUIRE(eye_3d_from_model(s["eye"], placed_eye));
+    REQUIRE(s["orientation"].size() == 4);
+    const Quaternion q{.w = s["orientation"][0], .x = s["orientation"][1], .y = s["orientation"][2], .z = s["orientation"][3]};
+    EyeInImage drawn;
+    REQUIRE(eye_in_image(placed_eye, q, drawn));
+    CHECK(std::hypot(drawn.center.x - placed[to_string(eye)]["center"][0].get<double>(),
+                     drawn.center.y - placed[to_string(eye)]["center"][1].get<double>()) < 1e-3);
+    CHECK(drawn.iris_arcs >= 1);
+    CHECK(drawn.iris.major > 0);
   }
   t.commands().invoke("calibration.stop");
   t.commands().invoke("tracking.stop");

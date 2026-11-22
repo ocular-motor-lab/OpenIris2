@@ -158,9 +158,9 @@ void register_plugin_outputs(std::vector<OutputDef> defs, PluginContext& plugin)
 
 // ---- Declarations ----
 
-Declarations::Declarations(Settings& settings, std::string prefix, std::string plugin, int producer, bool analysis)
+Declarations::Declarations(Settings& settings, std::string prefix, std::string step, int producer, bool analysis)
     : settings_(settings), prefix_(std::move(prefix)), producer_(producer) {
-  declaration_.plugin = std::move(plugin);
+  declaration_.step = std::move(step);
   declaration_.prefix = prefix_;
   declaration_.analysis = analysis;
 }
@@ -210,13 +210,13 @@ namespace {
 void init_from_fields(const OutputDef& def, std::byte* value);
 }  // namespace
 
-std::shared_ptr<const SampleLayout> SampleLayout::build(const std::vector<PluginDeclaration>& plugins,
+std::shared_ptr<const SampleLayout> SampleLayout::build(const std::vector<ComponentDeclaration>& steps,
                                                          std::vector<Eye> view_eyes, const Connections& connections) {
   const int catalog_size = OutputCatalog::instance().size();
   std::vector<std::string> problems;
   // provided[p]: the outputs producer p provides, by catalog index.
   auto provides = [&](std::size_t p, const OutputDef* def) {
-    for (const auto& o : plugins[p].provides) {
+    for (const auto& o : steps[p].provides) {
       if (o.def->index == def->index) return true;
     }
     return false;
@@ -226,17 +226,17 @@ std::shared_ptr<const SampleLayout> SampleLayout::build(const std::vector<Plugin
   layout->view_eyes_ = std::move(view_eyes);
   layout->by_index_.assign(static_cast<std::size_t>(catalog_size), -1);
 
-  // Who provides what: several plugins may provide one output (PLUGINS-SPEC 18.6), each once.
-  for (std::size_t k = 0; k < plugins.size(); ++k) {
-    const PluginDeclaration& p = plugins[k];
-    layout->producers_.push_back(p.plugin);
+  // Who provides what: several steps may provide one output (PLUGINS-SPEC 18.6), each once.
+  for (std::size_t k = 0; k < steps.size(); ++k) {
+    const ComponentDeclaration& p = steps[k];
+    layout->producers_.push_back(p.step);
     layout->prefixes_.push_back(p.prefix);
     // A step that reads ahead (PLUGINS-SPEC 23.3): its place among them, a bit in each sample.
     layout->ahead_.push_back(p.reads_ahead && !p.analysis ? layout->ahead_count_++ : -1);
     for (std::size_t a = 0; a < p.provides.size(); ++a) {
       for (std::size_t b = 0; b < a; ++b) {
         if (p.provides[a].def->index == p.provides[b].def->index) {
-          problems.push_back(p.plugin + " provides " + p.provides[a].def->id + " twice");
+          problems.push_back(p.step + " provides " + p.provides[a].def->id + " twice");
         }
       }
     }
@@ -244,21 +244,21 @@ std::shared_ptr<const SampleLayout> SampleLayout::build(const std::vector<Plugin
   // One step in a profile fits each model (PLUGINS-SPEC 3.3): two would replace each other's.
   {
     std::unordered_map<int, std::size_t> fitter;
-    for (std::size_t k = 0; k < plugins.size(); ++k) {
-      for (const auto& o : plugins[k].provides) {
+    for (std::size_t k = 0; k < steps.size(); ++k) {
+      for (const auto& o : steps[k].provides) {
         if (o.def->kind != OutputKind::Model) continue;
         const auto [it, first] = fitter.emplace(o.def->index, k);
         if (!first && it->second != k) {
-          problems.push_back(plugins[it->second].plugin + " and " + plugins[k].plugin + " both fit " + o.def->name + " (" +
+          problems.push_back(steps[it->second].step + " and " + steps[k].step + " both fit " + o.def->name + " (" +
                              o.def->id + "): one step in a profile fits a model");
         }
       }
     }
   }
-  // What each input reads (PLUGINS-SPEC 18.3, 18.9): a plugin before it that provides its ID.
-  std::vector<std::vector<int>> from(plugins.size());
-  for (std::size_t k = 0; k < plugins.size(); ++k) {
-    const PluginDeclaration& p = plugins[k];
+  // What each input reads (PLUGINS-SPEC 18.3, 18.9): a step before it that provides its ID.
+  std::vector<std::vector<int>> from(steps.size());
+  for (std::size_t k = 0; k < steps.size(); ++k) {
+    const ComponentDeclaration& p = steps[k];
     for (std::size_t i = 0; i < p.inputs.size(); ++i) {
       const auto& in = p.inputs[i];
       int c = kAny;
@@ -266,22 +266,22 @@ std::shared_ptr<const SampleLayout> SampleLayout::build(const std::vector<Plugin
       if (c == kAny) {
         c = kUnconnected;
         // From earlier frames (a model, or a sample before): any step that provides it, one after it too.
-        for (std::size_t q = 0; q < (in.from_before() ? plugins.size() : k); ++q) {
+        for (std::size_t q = 0; q < (in.from_before() ? steps.size() : k); ++q) {
           if (q != k && provides(q, in.def)) {
             c = static_cast<int>(q);
             break;
           }
         }
         if (c == kUnconnected && provides(k, in.def)) {
-          problems.push_back(p.plugin + " reads " + in.def->id + ", which it provides itself");
+          problems.push_back(p.step + " reads " + in.def->id + ", which it provides itself");
           c = -3;
         }
         if (c == kUnconnected) {
           // Something after it provides it: say so, rather than that nothing does.
-          for (std::size_t q = k + 1; q < plugins.size(); ++q) {
+          for (std::size_t q = k + 1; q < steps.size(); ++q) {
             if (provides(q, in.def)) {
-              problems.push_back(p.plugin + (in.required ? " needs " : " can use ") + in.def->id + ", but " +
-                                 plugins[q].plugin + ", which provides it, runs after it");
+              problems.push_back(p.step + (in.required ? " needs " : " can use ") + in.def->id + ", but " +
+                                 steps[q].step + ", which provides it, runs after it");
               c = -3;  // reported
               break;
             }
@@ -289,26 +289,26 @@ std::shared_ptr<const SampleLayout> SampleLayout::build(const std::vector<Plugin
         }
       } else if (c >= 0) {
         const auto q = static_cast<std::size_t>(c);
-        if (q >= plugins.size() || !provides(q, in.def)) {
-          problems.push_back(p.plugin + " reads " + in.def->id + " from " +
-                             (q < plugins.size() ? plugins[q].plugin : "step " + std::to_string(c)) + ", which doesn't provide it");
+        if (q >= steps.size() || !provides(q, in.def)) {
+          problems.push_back(p.step + " reads " + in.def->id + " from " +
+                             (q < steps.size() ? steps[q].step : "step " + std::to_string(c)) + ", which doesn't provide it");
           c = -3;
         } else if (q == k) {
-          problems.push_back(p.plugin + " reads " + in.def->id + ", which it provides itself");
+          problems.push_back(p.step + " reads " + in.def->id + ", which it provides itself");
           c = -3;
         } else if (q > k && !in.from_before()) {
-          problems.push_back(p.plugin + " reads " + in.def->id + " from " + plugins[q].plugin + ", which runs after it");
+          problems.push_back(p.step + " reads " + in.def->id + " from " + steps[q].step + ", which runs after it");
           c = -3;
         }
       }
       if (c == kUnconnected && in.required) {
-        problems.push_back(p.plugin + " needs " + in.def->id + ": no plugin in the profile provides it");
+        problems.push_back(p.step + " needs " + in.def->id + ": no step in the profile provides it");
       }
       // A delay goes along connections (PLUGINS-SPEC 23.4): a step of the live path can't read
       // what a step that reads ahead gives later.
       if (c >= 0 && in.def->in_sample() && layout->ahead_[static_cast<std::size_t>(c)] >= 0 && layout->ahead_[k] < 0 &&
           !p.analysis) {
-        problems.push_back(p.plugin + " reads " + in.def->id + " from " + plugins[static_cast<std::size_t>(c)].plugin +
+        problems.push_back(p.step + " reads " + in.def->id + " from " + steps[static_cast<std::size_t>(c)].step +
                            ", which reads ahead: its outputs come later, and a step of the live path can't wait for them");
         c = kRefused;
       }
@@ -320,13 +320,13 @@ std::shared_ptr<const SampleLayout> SampleLayout::build(const std::vector<Plugin
   }
   if (!problems.empty()) throw LayoutError(std::move(problems));
 
-  // Slots in the order plugins run, then the order each declared its outputs. Each instance: a
+  // Slots in the order steps run, then the order each declared its outputs. Each instance: a
   // 16-byte header, then the value (alignment 8 at most), rounded to 16.
   std::size_t offset = 0;
-  std::vector<std::vector<int>> entry_of(plugins.size());  // producer, its k-th output → entry
-  for (std::size_t k = 0; k < plugins.size(); ++k) {
+  std::vector<std::vector<int>> entry_of(steps.size());  // producer, its k-th output → entry
+  for (std::size_t k = 0; k < steps.size(); ++k) {
     layout->output_base_.push_back(static_cast<int>(layout->outputs_.size()));
-    for (const auto& o : plugins[k].provides) {
+    for (const auto& o : steps[k].provides) {
       if (!o.def->in_sample()) {  // a model (ModelStore), an image or a region: never in the sample, no slot
         layout->outputs_.push_back(-1);
         entry_of[k].push_back(-1);
@@ -336,7 +336,7 @@ std::shared_ptr<const SampleLayout> SampleLayout::build(const std::vector<Plugin
       Entry e;
       e.def = o.def;
       e.producer = static_cast<int>(k);
-      e.analysis = plugins[k].analysis;
+      e.analysis = steps[k].analysis;
       e.ahead = layout->ahead_[k];
       e.count = layout->instances(o.def->scope);
       e.stride = round_up(sizeof(SlotHeader) + o.def->size, 16);
@@ -350,15 +350,15 @@ std::shared_ptr<const SampleLayout> SampleLayout::build(const std::vector<Plugin
       layout->entries_.push_back(e);
     }
   }
-  for (std::size_t k = 0; k < plugins.size(); ++k) {
+  for (std::size_t k = 0; k < steps.size(); ++k) {
     layout->input_base_.push_back(static_cast<int>(layout->inputs_.size()));
-    for (std::size_t i = 0; i < plugins[k].inputs.size(); ++i) {
+    for (std::size_t i = 0; i < steps[k].inputs.size(); ++i) {
       const int q = from[k][i];
       int entry = -1;
       if (q >= 0) {
-        const auto& theirs = plugins[static_cast<std::size_t>(q)].provides;
+        const auto& theirs = steps[static_cast<std::size_t>(q)].provides;
         for (std::size_t o = 0; o < theirs.size(); ++o) {
-          if (theirs[o].def->index == plugins[k].inputs[i].def->index) entry = entry_of[static_cast<std::size_t>(q)][o];
+          if (theirs[o].def->index == steps[k].inputs[i].def->index) entry = entry_of[static_cast<std::size_t>(q)][o];
         }
       }
       layout->inputs_.push_back(entry);
@@ -913,8 +913,8 @@ const char* to_string(OverlayMark::Kind kind) {
     case OverlayMark::Kind::Contour: return "contour";
     case OverlayMark::Kind::Ellipse: return "ellipse";
     case OverlayMark::Kind::Outline: return "outline";
-    case OverlayMark::Kind::Line: return "line";
     case OverlayMark::Kind::Square: return "square";
+    case OverlayMark::Kind::Eye: return "eye";
   }
   return "spot";
 }
@@ -929,6 +929,9 @@ nlohmann::json to_json(const OverlayMark& m) {
   if (!m.value.empty()) j["value"] = m.value;
   if (!m.camera.empty()) j["camera"] = m.camera;
   if (!m.missing.empty()) j["missing"] = m.missing;
+  if (!m.model.empty()) j["model"] = m.model;
+  if (!m.follow.empty()) j["follow"] = m.follow;
+  if (m.step > 0) j["step"] = m.step;
   return j;
 }
 

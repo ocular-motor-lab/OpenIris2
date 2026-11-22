@@ -79,7 +79,7 @@ class GlintBlobStage : public Stage {
     approx_size_ = d.can_use<out::PupilApproxSize>("How far around the pupil to search.");
     glints_ = d.provide<out::Glints>("Position and size of each glint.");
     d.overlay({.kind = OverlayMark::Kind::Spot, .output = "oi/glints", .field = "glints.position", .size = "glints.size",
-               .color = 0xFFD60AE6u});
+               .color = 0xA855F7E6u});  // violet: yellow barely showed on a bright glint (the PI)
   }
 
   void process(ViewContext& v) override {

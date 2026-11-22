@@ -35,7 +35,7 @@ void set(Tracker& t, const std::string& path, const Json& value) {
 
 // Runs a procedure to the end and returns its result.
 Json run_procedure(Tracker& t, const std::string& plugin, const std::string& procedure) {
-  t.commands().invoke("calibration.start", {{"plugin", plugin}, {"procedure", procedure}});
+  t.commands().invoke("calibration.start", {{"component", plugin}, {"procedure", procedure}});
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 40.0));
   return t.calibration_status()["result"];
 }
@@ -44,7 +44,7 @@ Json run_procedure(Tracker& t, const std::string& plugin, const std::string& pro
 
 TEST_CASE("gaze.pupil: synthetic eyes calibrated in the tracker, then a drift check") {
   Tracker t;
-  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.pupil"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil"})}});
   set(t, "calibration.gaze.pupil.settle", 0.3);
   set(t, "calibration.gaze.pupil.collect", 0.25);
   t.commands().invoke("tracking.start");

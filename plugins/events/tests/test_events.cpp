@@ -36,7 +36,7 @@ std::pair<double, double> gaze_of(Eye e, double x, double y, const SyntheticPara
 // plugins come after them.
 struct Run {
   Settings settings;
-  std::vector<AnalysisPluginPtr> plugins;
+  std::vector<AnalysisPtr> plugins;
   Out<out::PupilCenter> center;
   Out<out::GazeConjugateAngles> gaze;
   SampleLayoutPtr layout;
@@ -49,7 +49,7 @@ struct Run {
     center = pupil.provide<out::PupilCenter>();
     Declarations calibration(settings, "test.", "test.gaze", 1);
     gaze = calibration.provide<out::GazeConjugateAngles>();
-    std::vector<PluginDeclaration> declarations{pupil.take(), calibration.take()};
+    std::vector<ComponentDeclaration> declarations{pupil.take(), calibration.take()};
     for (auto& d : declare_analysis(plugins, settings, 2)) declarations.push_back(std::move(d));
     layout = SampleLayout::build(declarations, {Eye::Left, Eye::Right});
     // The synthetic eyes' smooth movement reaches about 70°/s, faster than real pursuit: above the
@@ -279,7 +279,7 @@ TEST_CASE("live analysis: the tracker reports saccades as events while tracking,
   std::this_thread::sleep_for(std::chrono::duration<double>(1.3 * slow));
   REQUIRE(saccades() == 0);  // no gaze before a calibration: no saccades
   // One target gives gaze (the 3D eye model from an average eye, PLUGINS-SPEC 8.8).
-  t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "one_point"}});
+  t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "one_point"}});
   const auto until = std::chrono::steady_clock::now() + std::chrono::duration<double>(20.0 * slow);
   while (t.calibration_status()["active"] == true && std::chrono::steady_clock::now() < until) {
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
@@ -292,7 +292,7 @@ TEST_CASE("live analysis: the tracker reports saccades as events while tracking,
   }
   t.stop();
   REQUIRE(saccades() >= 2);
-  REQUIRE_THROWS_AS(t.set_analysis(Json::array({"no.such.plugin"})), CommandError);
+  REQUIRE_THROWS_AS(t.set_analysis(Json::array({"no.such.component"})), CommandError);
   t.set_analysis(Json::array());
   REQUIRE(t.analysis_config().empty());
 }

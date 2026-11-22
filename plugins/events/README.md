@@ -1,6 +1,6 @@
 # events: saccades and blinks
 
-Two analysis steps on the samples ([PLUGINS-SPEC 7](../../docs/spec/PLUGINS-SPEC.md#7-analysis-plugins)),
+Two analysis steps on the samples ([PLUGINS-SPEC 7](../../docs/spec/PLUGINS-SPEC.md#7-analysis-components)),
 live, on their own thread, so they never delay tracking:
 
 - **`saccades.velocity`**: a saccade starts when the speed of both eyes' gaze passes a threshold

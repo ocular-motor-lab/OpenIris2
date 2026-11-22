@@ -1,5 +1,5 @@
-// Analysis plugins (spec 12.5): event detection and derived signals, on samples rather than
-// images. A plugin is causal (uses only past samples, so it can run live) or needs future samples
+// Analysis components (spec 12.5): event detection and derived signals, on samples rather than
+// images. A component is causal (uses only past samples, so it can run live) or needs future samples
 // (offline only). Live events are pushed immediately through the same channels as other events
 // (remote clients, recording), so stimulus programs can react to, say, a saccade's onset.
 //
@@ -30,30 +30,30 @@ struct AnalysisEvent {
   nlohmann::json data;             ///< e.g. {"eye": "both", "amplitude_deg": 4.2}
 };
 
-class AnalysisPlugin {
+class Analysis {
  public:
-  virtual ~AnalysisPlugin() = default;
+  virtual ~Analysis() = default;
   [[nodiscard]] virtual std::string name() const = 0;
   /// True if it only needs past samples (can run live).
   [[nodiscard]] virtual bool causal() const { return true; }
-  /// Describes the plugin, declares its settings (under d.prefix()), what it reads, and its events.
+  /// Describes the component, declares its settings (under d.prefix()), what it reads, and its events.
   virtual void declare(Declarations& d) = 0;
   /// Ends what's going on (tracking stops, or the samples jump: a seek), so that every start it
   /// announced gets an end (PLUGINS-SPEC 3.9), with "ended" saying why. `time`: now, host clock.
   virtual void close_spans(double time, std::uint64_t frame_number, std::vector<AnalysisEvent>& out) {}
   /// Forget everything (a new run, or after a seek).
   virtual void reset() {}
-  /// Called for every sample, in order, read through the plugin's handles. Appends any events
+  /// Called for every sample, in order, read through the component's handles. Appends any events
   /// detected.
   virtual void process(const SampleBlock& s, const SettingsSnapshot& settings, std::vector<AnalysisEvent>& out) = 0;
 };
 
-using AnalysisPluginPtr = std::unique_ptr<AnalysisPlugin>;
+using AnalysisPtr = std::unique_ptr<Analysis>;
 
 struct AnalysisInfo {
   std::string name;
   std::string description;
-  std::function<AnalysisPluginPtr()> create;
+  std::function<AnalysisPtr()> create;
   /// Runs when a profile names no analysis (PLUGINS-SPEC 21.2): the default analysis is every one
   /// that says so, of the plugins that are on.
   bool by_default = false;
@@ -63,21 +63,21 @@ struct AnalysisInfo {
 class AnalysisRegistry : public Registry<AnalysisInfo> {
  public:
   static AnalysisRegistry& instance();
-  [[nodiscard]] AnalysisPluginPtr create(const std::string& name) const;  ///< nullptr if unknown.
+  [[nodiscard]] AnalysisPtr create(const std::string& name) const;  ///< nullptr if unknown.
 };
 
 /// The analysis a profile that names none runs: every registered one that runs by default, in
 /// the order registered.
 nlohmann::json default_analysis();
 
-/// Declares analysis plugins, in order, as producers `first_producer`, `first_producer + 1`… (they
-/// run after every plugin of the live path). Returns their declarations, for the layout.
-std::vector<PluginDeclaration> declare_analysis(std::vector<AnalysisPluginPtr>& plugins, Settings& settings,
+/// Declares analysis components, in order, as producers `first_producer`, `first_producer + 1`… (they
+/// run after every component of the live path). Returns their declarations, for the layout.
+std::vector<ComponentDeclaration> declare_analysis(std::vector<AnalysisPtr>& components, Settings& settings,
                                                 int first_producer);
 
-/// Runs plugins over samples (offline): returns every event, in order. The plugins must have
+/// Runs components over samples (offline): returns every event, in order. The components must have
 /// been declared (declare_analysis) for the samples' layout.
 std::vector<AnalysisEvent> run_analysis(const std::vector<const SampleBlock*>& samples,
-                                        std::vector<AnalysisPluginPtr>& plugins, Settings& settings);
+                                        std::vector<AnalysisPtr>& components, Settings& settings);
 
 }  // namespace oi

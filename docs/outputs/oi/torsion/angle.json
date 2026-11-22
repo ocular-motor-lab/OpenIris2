@@ -5,7 +5,7 @@
   "scope": "view",
   "status": "proposed",
   "user": "How much the eye has twisted about its line of sight beyond what Listing's law gives, against the reference, read on the iris through the 3D eye model, in the camera's frame: the torsion as measured. The Torsion panel's is the eye's in the head. Not measured without an eye model.",
-  "developer": "Rotation of the iris pattern relative to the reference (a model, PLUGINS-SPEC 3.3), in the image's sense: positive = clockwise as displayed. The eye's own torsion, its deviation from Listing's law about the line of sight; the camera's: the iris is read in the eye's own frame through the eye model to undo the image's distortion (the model placed where the eye is now), its Fick angles in the camera's frame, the head's as it stood against the camera at the calibration, so a head turning before a camera on the world, or goggles slipping, shows in it (PLUGINS-SPEC 8.5.1). The eye's torsion in the head, with the calibrated sign, is oi/gaze/eye_orientation's (SPEC 10.6): the calibration's every-frame step turns the eye's orientation into the head's, in 3D. With it, in the shapes file (not the samples file): a spoke across the iris turned by the torsion found, which its overlay draws (PLUGINS-SPEC 10); the ring of iris read, its inner and outer edges every 10° in the image; and the wedges the torsion is fitted from with their weights in the fit (not drawn: for debug images).",
+  "developer": "Rotation of the iris pattern relative to the reference (a model, PLUGINS-SPEC 3.3), in the image's sense: positive = clockwise as displayed. The eye's own torsion, its deviation from Listing's law about the line of sight; the camera's: the iris is read in the eye's own frame through the eye model to undo the image's distortion (the model placed where the eye is now), its Fick angles in the camera's frame, the head's as it stood against the camera at the calibration, so a head turning before a camera on the world, or goggles slipping, shows in it (PLUGINS-SPEC 8.5.1). The eye's torsion in the head, with the calibrated sign, is oi/gaze/eye_orientation's (SPEC 10.6): the calibration's every-frame step turns the eye's orientation into the head's, in 3D. With it, in the shapes file (not the samples file): the ring of iris read, its inner and outer edges every 10° in the image; and the wedges the torsion is fitted from with their weights in the fit (not drawn: for debug images).",
   "fields": [
     {
       "id": "angle",
@@ -29,14 +29,6 @@
       "units": "px",
       "max": 36,
       "help": "Where it ends."
-    },
-    {
-      "id": "spoke",
-      "name": "Torsion spoke",
-      "type": "polygon",
-      "units": "px",
-      "max": 2,
-      "help": "A line across the ring, turned by the torsion found: its two ends."
     },
     {
       "id": "wedges",

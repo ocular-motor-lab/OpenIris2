@@ -136,7 +136,7 @@ TEST_CASE("rendered eyes: eyelids.edges on the eye model: the typical corners, t
     t.commands().invoke("rig.reset", {{"camera", c}});  // the rig the eyes are rendered with
   }
   t.add_step("eyelids.edges");
-  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.eye_model"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model"})}});
   INFO(Json(t.plugin_problems()).dump());
   REQUIRE(t.plugin_problems().empty());
   // As fast as possible: every frame tracked, the frames' own times (see the test above).
@@ -213,7 +213,7 @@ TEST_CASE("rendered eyes: eyelids.edges on the eye model: the typical corners, t
   const Errors free = measure();
 
   // The eye model placed where the truth puts the globe (the rig's camera, typical kappa).
-  t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "by_hand"}});
+  t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "by_hand"}});
   REQUIRE(t.commands().invoke("calibration.placing")["images"].size() == 2);
   Json placed = Json::object();
   for (const Eye eye : kEyes) {
@@ -248,7 +248,7 @@ TEST_CASE("rendered eyes: eyelids.edges on the eye model: the typical corners, t
   const Errors globe = measure();
 
   // Then the corners moved by hand to where the truth puts them (decision 1), with the same globe.
-  t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "by_hand"}});
+  t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "by_hand"}});
   const Json offered = t.commands().invoke("calibration.placing");
   for (const Eye eye : kEyes) {
     INFO(offered.dump());

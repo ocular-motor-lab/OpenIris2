@@ -33,7 +33,7 @@ double cornea_magnification(const EyeShape& s) {
   return kCorneaIndex * e / real_depth(e, s.cornea_radius_mm);
 }
 
-bool eye_ray_into_cornea(const Eye3D& eye, const Vec3& axis, double x, double y, Vec3& at, Vec3& inside) {
+bool eye_ray_into_cornea(const Eye3D& eye, const Vec3& axis, double x, double y, Vec3& at, Vec3& inside, bool whole) {
   if (!eye.camera.lens.known) return false;
   const Vec3 from = eye.camera.position();
   const Vec3 dir = eye.camera.frame_from_camera.turn(eye.camera.lens.ray(x, y));
@@ -44,7 +44,7 @@ bool eye_ray_into_cornea(const Eye3D& eye, const Vec3& axis, double x, double y,
   if (!(disc >= 0)) return false;
   at = from + (-b - std::sqrt(disc)) * dir;
   const Vec3 n = (at - center) / r;  // outward
-  if (!(dot(n, axis) >= std::cos(cornea_cap_rad(eye.shape, eye.iris_mm)))) return false;  // the sclera
+  if (!whole && !(dot(n, axis) >= std::cos(cornea_cap_rad(eye.shape, eye.iris_mm)))) return false;  // the sclera
   // Snell's law, from air into the cornea.
   const double eta = 1.0 / kCorneaIndex, cosi = -dot(n, dir), k = 1.0 - eta * eta * (1.0 - cosi * cosi);
   if (!(k >= 0)) return false;
@@ -86,30 +86,61 @@ bool eye_pupil_axis_through_cornea(const Eye3D& eye, double x, double y, Vec3& a
   return true;
 }
 
-bool eye_show_through_cornea(const Eye3D& eye, const Vec3& axis, const Vec3& p, double& x, double& y) {
+bool eye_show_through_cornea(const Eye3D& eye, const Vec3& axis, const Vec3& p, double& x, double& y, bool whole) {
   // The refracted ray where it crosses the plane through p across the axis, against p: Newton's
-  // method on where the ray starts in the image.
+  // method on where the ray starts in the image, on the cornea's whole sphere; the cap checked only
+  // where it settles (a step past the cap's edge on the way is no reason to stop: it made points
+  // near the limbus look hidden when their ray enters well inside the cap).
   auto meets = [&](double xx, double yy, Vec3& q) {
     Vec3 at, inside;
-    if (!eye_ray_into_cornea(eye, axis, xx, yy, at, inside)) return false;
+    if (!eye_ray_into_cornea(eye, axis, xx, yy, at, inside, true)) return false;
     const double along = dot(inside, axis);
     if (!(std::abs(along) > 1e-9)) return false;
     q = at + (dot(p - at, axis) / along) * inside;
     return true;
   };
   constexpr double kStep = 0.25;  // px
-  for (int it = 0; it < 12; ++it) {
-    Vec3 q, qx, qy;
-    if (!meets(x, y, q)) return false;
+  Vec3 q;
+  if (!meets(x, y, q)) {
+    // A start whose ray misses the sphere (far off the camera's axis, the point seen straight can be
+    // past the cornea's outline): moved toward where the cornea's center shows until it meets it.
+    double cx = 0, cy = 0;
+    if (!eye.camera.project(eye.center + eye.shape.cornea_offset_mm * axis, cx, cy)) return false;
+    for (int k = 0; !meets(x, y, q); ++k) {
+      if (k == 20) return false;
+      x = 0.5 * (x + cx);
+      y = 0.5 * (y + cy);
+    }
+  }
+  for (int it = 0; it < 30; ++it) {
     const Vec3 r = p - q;
-    if (norm(r) < 1e-6) return true;
-    if (!meets(x + kStep, y, qx) || !meets(x, y + kStep, qy)) return false;
-    const Vec3 jx = (qx - q) / kStep, jy = (qy - q) / kStep;
+    const double miss = norm(r);
+    if (miss < 1e-6) {
+      Vec3 at, inside;
+      return whole || eye_ray_into_cornea(eye, axis, x, y, at, inside);
+    }
+    // The slopes by differences, backward where forward misses the sphere (near its outline).
+    Vec3 qx, qy;
+    double hx = kStep, hy = kStep;
+    if (!meets(x + hx, y, qx) && !meets(x + (hx = -kStep), y, qx)) return false;
+    if (!meets(x, y + hy, qy) && !meets(x, y + (hy = -kStep), qy)) return false;
+    const Vec3 jx = (qx - q) / hx, jy = (qy - q) / hy;
     const double a11 = dot(jx, jx), a12 = dot(jx, jy), a22 = dot(jy, jy), b1 = dot(jx, r), b2 = dot(jy, r);
     const double det = a11 * a22 - a12 * a12;
     if (!(std::abs(det) > 1e-18)) return false;
-    x += (a22 * b1 - a12 * b2) / det;
-    y += (a11 * b2 - a12 * b1) / det;
+    double dx = (a22 * b1 - a12 * b2) / det, dy = (a11 * b2 - a12 * b1) / det;
+    // A step to a ray that misses the sphere, or lands no nearer: halved until it doesn't (far off
+    // the camera's axis a whole step can overshoot the sphere's outline). The point it lands on is
+    // the next step's start.
+    Vec3 next;
+    for (int k = 0; !(meets(x + dx, y + dy, next) && norm(p - next) < miss); ++k) {
+      if (k == 20) return false;
+      dx *= 0.5;
+      dy *= 0.5;
+    }
+    x += dx;
+    y += dy;
+    q = next;
   }
   return false;
 }

@@ -138,7 +138,7 @@ TEST_CASE("client: asking a query doesn't log it; changing something does") {
   for (int frame = 0; frame < 20; ++frame) {
     c.poll();
     for (const char* q : {"status", "pipeline.list", "analysis.list", "calibration.list", "calibration.status",
-                          "models.list", "profile.list", "recording.outputs", "source.describe", "plugins.describe"}) {
+                          "models.list", "profile.list", "recording.outputs", "source.describe", "components.describe"}) {
       CHECK(c.query(q));
     }
   }
@@ -295,7 +295,7 @@ TEST_CASE("change notices: each change names what it changed") {
     return true;
   };
   t.commands().invoke("pipeline.remove", {{"step", "glints.blob"}});
-  CHECK(heard_only({"plugins", "profile"}));
+  CHECK(heard_only({"steps", "profile"}));
   t.commands().invoke("settings.set", {{"path", "pipeline.pupil.threshold.left"}, {"value", 50.0}});
   CHECK(heard_only({"profile"}));
   t.commands().invoke("settings.set", {{"path", "cameras.0.sees"}, {"value", "right eye"}});
@@ -309,7 +309,7 @@ TEST_CASE("change notices: each change names what it changed") {
   t.commands().invoke("settings.declare", {{"path", "ui.x"}, {"type", "bool"}});
   CHECK(heard_only({"settings.schema"}));
   t.commands().invoke("profile.load", {{"name", "Basic synthetic eyes, 1000 Hz"}});
-  CHECK(heard_only({"profile", "plugins", "source", "recording", "calibration"}));
+  CHECK(heard_only({"profile", "steps", "source", "recording", "calibration"}));
   t.remove_change_listener(id);
   t.commands().invoke("pipeline.remove", {{"step", "glints.blob"}});
   CHECK(heard.empty());
@@ -372,18 +372,18 @@ TEST_CASE("state commands: the profile, the panels, the outputs, the columns, th
 TEST_CASE("client: replies are kept until a change notice; the status is fresh every poll") {
   Engine e;
   LocalClient c(e);
-  const auto plugins = c.query("plugins.describe");
+  const auto components = c.query("components.describe");
   const auto list = c.query("pipeline.list");
   const auto status = c.query("status");
   c.poll();
-  CHECK(c.query("plugins.describe") == plugins);  // never changes
+  CHECK(c.query("components.describe") == components);  // no plugin turned on or off
   CHECK(c.query("pipeline.list") == list);        // nothing changed
   CHECK(c.query("status") != status);             // fetched again
   e.tracker().remove_step("glints.blob");   // a change from elsewhere
   CHECK(c.query("pipeline.list") == list);        // seen at the next poll
   c.poll();
   CHECK(c.query("pipeline.list") != list);
-  CHECK(c.query("plugins.describe") == plugins);
+  CHECK(c.query("components.describe") == components);
 }
 
 TEST_CASE("traces: the base columns, and the lines of a panel naming any output, each named") {

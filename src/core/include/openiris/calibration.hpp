@@ -1,9 +1,9 @@
-// Calibration (PLUGINS-SPEC 8): plugins that turn measures into calibrated data.
+// Calibration (PLUGINS-SPEC 8): components that turn measures into calibrated data.
 //
-// A calibration plugin has two parts:
+// A calibration component has two parts:
 //   - procedures, started and stopped (a 9-point gaze calibration, "reset head reference"): while
 //     one runs, the core shows its targets one after another, collects the samples tagged with
-//     the target, and at the end hands them to the plugin's fit(), which writes models;
+//     the target, and at the end hands them to the component's fit(), which writes models;
 //   - apply(), on every sample, on the live thread: measures plus the models in effect give
 //     calibrated data (gaze in degrees, the head relative to its reference).
 // Models are small, named and separate (oi/model/gaze_pupil, oi/model/head), each with where
@@ -145,7 +145,7 @@ class ModelStore {
   std::map<std::string, std::shared_ptr<const Model>> given_;
 };
 
-/// A procedure a calibration plugin offers.
+/// A procedure a calibration offers.
 struct ProcedureInfo {
   std::string id;           ///< "9point"
   std::string name;         ///< "Calibrate, 9 targets"
@@ -174,7 +174,7 @@ struct ProcedureInfo {
 };
 
 /// An image a step gave on a collected frame (PLUGINS-SPEC 3.2), held for the fit, not copied: a
-/// procedure whose plugin reads it gets it with each frame it collects.
+/// procedure whose component reads it gets it with each frame it collects.
 struct TaggedImage {
   int view = -1;
   const OutputDef* def = nullptr;
@@ -193,7 +193,7 @@ struct TaggedSample {
   /// Each eye's own direction to the target, from its place (PLUGINS-SPEC 8.12): what a fit of one
   /// eye uses. Set by place_eye_targets() before the fit.
   std::array<Target, kEyeCount> eyes{};
-  /// The images the plugin reads, as steps gave them on this frame (none in a calibration file).
+  /// The images the component reads, as steps gave them on this frame (none in a calibration file).
   std::vector<TaggedImage> images;
   /// Image `in` of view `view` on this frame, or nullptr.
   [[nodiscard]] const StepImage* image(const ImageIn& in, int view) const;
@@ -248,8 +248,8 @@ inline constexpr double kOutsideDeg = 1.0;
 }  // namespace gaze_basis
 
 /// What a calibration gives for both eyes from its per-eye gaze (PLUGINS-SPEC 20): the conjugate
-/// gaze (the mean of the eyes measured this frame, or the one) and the vergence (left minus right
-/// of their Fick angles). A calibration that gives each eye's gaze declares it with its own outputs
+/// gaze (the mean of the eyes it gives gaze for, on a frame that has them all: with two, none when
+/// one is lost) and the vergence (left minus right of their Fick angles). A calibration that gives each eye's gaze declares it with its own outputs
 /// and writes it at the end of apply(), so every calibration gives all of them, the same way.
 class BothEyesGaze {
  public:
@@ -261,6 +261,9 @@ class BothEyesGaze {
     double x = kNaN, y = kNaN;            ///< On the screen, mm (as oi/gaze/screen_point); NaN: not given.
     double quality = 1.0;
     Label basis = kNoLabel;  ///< How it was made (gaze_basis); both eyes take the worse.
+    /// The calibration gives this eye's gaze (a model of it, and the setup a view of it), measured
+    /// on this frame or not: conjugate gaze needs every such eye.
+    bool calibrated = false;
   };
   /// `screen`: the calibration gives each eye's point on the screen, so it gives both eyes' too.
   void declare(Declarations& d, bool screen);
@@ -274,21 +277,23 @@ class BothEyesGaze {
   bool screen_on_ = false;
 };
 
-class CalibrationPlugin {
+class Calibration {
  public:
-  virtual ~CalibrationPlugin() = default;
+  virtual ~Calibration() = default;
   [[nodiscard]] virtual std::string name() const = 0;
-  /// Describes the plugin, declares its settings (under d.prefix()), what apply() reads and
+  /// Describes the component, declares its settings (under d.prefix()), what apply() reads and
   /// provides, the models it fits and reads, and its procedures (for the help).
   virtual void declare(Declarations& d) = 0;
   /// The procedures it offers (their targets may depend on its settings).
   [[nodiscard]] virtual std::vector<ProcedureInfo> procedures(const SettingsSnapshot& settings) const = 0;
-  /// Fits models from the samples a procedure collected (read through the plugin's handles). Off
+  /// Fits models from the samples a procedure collected (read through the component's handles). Off
   /// the live thread. The models it returns are ones it provides (ModelOut::id()).
   virtual FitResult fit(const std::string& procedure, const std::vector<TaggedSample>& samples,
                         const Models& models, const SettingsSnapshot& settings) = 0;
   /// A procedure placed by hand (ProcedureInfo::by_hand): what to draw on the frame held for it, and
-  /// where to start placing, for whoever places (the app, a remote client). Off the live thread.
+  /// where to start placing, for whoever places (the app, a remote client). With a placement in
+  /// `frame.placed` (calibration.preview): how it shows on the frame, before it's applied, for the
+  /// interface to draw as the component's overlay does. Off the live thread.
   [[nodiscard]] virtual nlohmann::json placing(const std::string& procedure, const TaggedSample& frame,
                                                const Models& models, const SettingsSnapshot& settings) const {
     return nlohmann::json::object();
@@ -296,29 +301,29 @@ class CalibrationPlugin {
   /// Every sample, on the live thread, after the stages: calibrated data from the measures and the
   /// models in effect. Must be fast and must not allocate.
   virtual void apply(SampleBlock& s, const Models& models, const SettingsSnapshot& settings) {}
-  /// Takes part in another plugin's procedure (a blended calibration, PLUGINS-SPEC 8.1): when a run of
-  /// `procedure` by `plugin` ends well, this plugin's fit() runs on the same frames, and the models it
+  /// Takes part in another component's procedure (a blended calibration, PLUGINS-SPEC 8.1): when a run of
+  /// `procedure` by `component` ends well, this component's fit() runs on the same frames, and the models it
   /// gives join that run's. The head pose's zero, with a gaze calibration's one target (8.11,
   /// decision 4). A fit that finds nothing to take (not ok) leaves the run as it was.
-  [[nodiscard]] virtual bool joins(const std::string& plugin, const std::string& procedure) const { return false; }
+  [[nodiscard]] virtual bool joins(const std::string& component, const std::string& procedure) const { return false; }
 };
 
-using CalibrationPluginPtr = std::unique_ptr<CalibrationPlugin>;
+using CalibrationPtr = std::unique_ptr<Calibration>;
 
 struct CalibrationInfo {
   std::string name;
   std::string description;
-  std::function<CalibrationPluginPtr()> create;
+  std::function<CalibrationPtr()> create;
 };
 
 /// The calibrations of the plugins that are on (registry.hpp).
 class CalibrationRegistry : public Registry<CalibrationInfo> {
  public:
   static CalibrationRegistry& instance();
-  [[nodiscard]] CalibrationPluginPtr create(const std::string& name) const;  ///< nullptr if unknown.
+  [[nodiscard]] CalibrationPtr create(const std::string& name) const;  ///< nullptr if unknown.
 };
 
-/// Registers the core's calibration plugins: "gaze.eye_model" (gaze from a model of the eye),
+/// Registers the core's calibrations: "gaze.eye_model" (gaze from a model of the eye),
 /// "gaze.pupil" (gaze by a regression fitted on targets) and "head.reference" (a head tracker's
 /// heading and position at rest, with a gaze calibration's one target). "torsion.reference" comes
 /// with the torsion stages.
@@ -329,7 +334,7 @@ void register_head_reference_calibration();
 /// "gaze.eye_model": gaze from a model of the eye (PLUGINS-SPEC 8.5), in calibration_eye.cpp.
 void register_eye_model_calibration();
 /// "gaze.pupil": gaze by regression (PLUGINS-SPEC 8.6), in calibration_regression.cpp; its base,
-/// which plugins' regressions share, is gaze_regression.hpp.
+/// which components' regressions share, is gaze_regression.hpp.
 void register_regression_calibrations();
 
 /// The targets of an n × n grid (n odd) spanning ±amplitude degrees, center first.

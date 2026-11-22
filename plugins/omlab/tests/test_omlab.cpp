@@ -246,7 +246,7 @@ TEST_CASE("omlab: opened in place of the cameras and reprocessed, with the app's
     REQUIRE(t.plugin_problems().empty());
     const Json listing = t.commands().invoke("pipeline.list");
     REQUIRE(listing["order"][0] == "source");
-    CHECK(listing["steps"]["source"]["plugin"] == "omlab");
+    CHECK(listing["steps"]["source"]["component"] == "omlab");
   }
   const std::string out = t.commands().invoke("processing.run", {{"name", "omlab"}}).at("folder").get<std::string>();
   REQUIRE(t.wait_until_finished(30.0));
@@ -322,21 +322,21 @@ TEST_CASE("omlab: calibrated on the reference tracker (ARKit), then reprocessed 
   // The test's reference moves a degree a frame: every frame counts, none left out for its speed.
   REQUIRE(t.settings().set("calibration.gaze.embedding.reference_speed", 0.0).empty());
   // Not before a file that gives a reference tracker's gaze is open.
-  CHECK_THROWS_AS(t.commands().invoke("calibration.start", {{"plugin", "gaze.embedding"}, {"procedure", "reference"}}),
+  CHECK_THROWS_AS(t.commands().invoke("calibration.start", {{"component", "gaze.embedding"}, {"procedure", "reference"}}),
                   CommandError);
   t.commands().invoke("playback.open", {{"path", kFolder.string()}});
   {
     const Json list = t.commands().invoke("calibration.list");
     INFO(list.dump());
-    REQUIRE(list["plugins"][0]["procedures"].size() == 3);
-    const Json& taught = list["plugins"][0]["procedures"][2];
+    REQUIRE(list["calibrations"][0]["procedures"].size() == 3);
+    const Json& taught = list["calibrations"][0]["procedures"][2];
     CHECK(taught["id"] == "reference");
     CHECK(taught["reference"] == "oi/gaze/reference");
     CHECK(taught["ready"] == true);
     CHECK(taught["targets"].empty());
   }
   // Runs the file itself, tracking or not.
-  t.commands().invoke("calibration.start", {{"plugin", "gaze.embedding"}, {"procedure", "reference"}});
+  t.commands().invoke("calibration.start", {{"component", "gaze.embedding"}, {"procedure", "reference"}});
   CHECK(t.stats().teaching);
   REQUIRE(t.wait_until_finished(30.0));
   t.commands().invoke("tracking.stop");

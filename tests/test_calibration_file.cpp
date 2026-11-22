@@ -60,7 +60,7 @@ void set(Tracker& t, const std::string& path, const Json& value) {
 fs::path write_run(Tracker& t, const fs::path& folder, const std::string& plugin, const std::string& procedure,
                    const std::vector<Model>& models) {
   CalibrationRunInfo info;
-  info.plugin = plugin;
+  info.component = plugin;
   info.procedure = procedure;
   info.name = procedure;
   info.pipeline = t.pipeline_config();
@@ -72,7 +72,7 @@ fs::path write_run(Tracker& t, const fs::path& folder, const std::string& plugin
 }
 
 Json run_procedure(Tracker& t, const std::string& plugin, const std::string& procedure) {
-  t.commands().invoke("calibration.start", {{"plugin", plugin}, {"procedure", procedure}});
+  t.commands().invoke("calibration.start", {{"component", plugin}, {"procedure", procedure}});
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 40.0));
   return t.calibration_status()["result"];
 }
@@ -101,7 +101,7 @@ TEST_CASE("calibration files: written by every run, loaded, fitted again, and up
   Tracker t;
   set(t, "recording.folder", data.string());
   set(t, "recording.participant", "P01");
-  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.pupil"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil"})}});
   set(t, "calibration.gaze.pupil.settle", 0.3);
   set(t, "calibration.gaze.pupil.collect", 0.25);
   t.commands().invoke("tracking.start");
@@ -117,9 +117,9 @@ TEST_CASE("calibration files: written by every run, loaded, fitted again, and up
   CHECK(file.parent_path() == data / "calibrations");
   CHECK(file.filename().string().rfind("P01_", 0) == 0);
   const Json saved = read_calibration_file(file);
-  CHECK(saved["version"] == 3);
+  CHECK(saved["version"] == 4);
   CHECK_FALSE(saved.contains("kind"));  // one kind of calibration file
-  CHECK(saved["plugin"] == "gaze.pupil");
+  CHECK(saved["component"] == "gaze.pupil");
   CHECK(saved["procedure"] == "grid");
   // The steps it ran with: the pipeline and the calibration.
   CHECK(saved["pipeline"]["eye"].size() == 3);
@@ -162,7 +162,7 @@ TEST_CASE("calibration files: written by every run, loaded, fitted again, and up
   t.commands().invoke("models.reset", {{"id", "oi/model/gaze_pupil"}});
   CHECK_FALSE(look(t, 6.0, -4.0, keep).good());
   const Json loaded = t.commands().invoke("calibration.load", {{"file", file.string()}});
-  CHECK(loaded["plugin"] == "gaze.pupil");
+  CHECK(loaded["component"] == "gaze.pupil");
   CHECK_FALSE(loaded.contains("warning"));
   const auto back = t.models().get("oi/model/gaze_pupil");
   REQUIRE(back);
@@ -237,7 +237,7 @@ TEST_CASE("calibration files: a failed run is saved too, and a recording keeps a
   const fs::path data = temp_folder("calfail");
   Tracker t;
   set(t, "recording.folder", data.string());
-  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.pupil"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil"})}});
   set(t, "calibration.gaze.pupil.settle", 0.2);
   set(t, "calibration.gaze.pupil.collect", 0.3);
   t.commands().invoke("tracking.start");
@@ -276,7 +276,7 @@ TEST_CASE("calibration files: one kind, a run's; the steps it was made with, and
   Tracker t;
   set(t, "recording.folder", data.string());
   set(t, "profiles.folder", (data / "profiles").string());
-  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.pupil", "torsion.reference"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil", "torsion.reference"})}});
   // Nothing saves the models in effect alone: no command for it (PLUGINS-SPEC 8.7).
   CHECK_THROWS(t.commands().invoke("calibration.save", Json::object()));
   Model gaze;
@@ -307,7 +307,7 @@ TEST_CASE("calibration files: one kind, a run's; the steps it was made with, and
 
   // Loaded: its models back.
   const Json loaded = t.commands().invoke("calibration.load", {{"file", file.string()}});
-  CHECK(loaded["plugin"] == "torsion.reference");
+  CHECK(loaded["component"] == "torsion.reference");
   CHECK_FALSE(loaded.contains("warning"));
   REQUIRE(t.models().get("oi/model/gaze_pupil"));
   CHECK(t.models().get("oi/model/gaze_pupil")->source == "loaded");
@@ -337,7 +337,7 @@ TEST_CASE("calibration files: one kind, a run's; the steps it was made with, and
   CHECK(t.commands().invoke("calibration.check", {{"file", file.string()}})["differences"].size() == 1);
   // Use: its pipeline and its calibration first. The calibration in use lacking its models'
   // plugins is a difference too.
-  t.commands().invoke("calibration.set", {{"plugins", Json::array()}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array()}});
   CHECK(t.commands().invoke("calibration.check", {{"file", file.string()}})["differences"].size() == 2);
   const Json used = t.commands().invoke("calibration.load", {{"file", file.string()}, {"pipeline", "use"}});
   CHECK_FALSE(used.contains("warning"));
@@ -399,7 +399,7 @@ TEST_CASE("calibration files: a recording keeps the runs behind its models, fram
   const fs::path data = temp_folder("calrec");
   Tracker t;
   set(t, "recording.folder", data.string());
-  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.pupil"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil"})}});
   set(t, "calibration.gaze.pupil.settle", 0.1);
   set(t, "calibration.gaze.pupil.collect", 0.15);
   t.commands().invoke("tracking.start");

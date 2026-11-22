@@ -23,7 +23,7 @@
 #include <nlohmann/json.hpp>
 
 #include "openiris/clock.hpp"
-#include "openiris/plugin_catalog.hpp"
+#include "openiris/component_catalog.hpp"
 #include "openiris/latency.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/synthetic.hpp"
@@ -852,10 +852,10 @@ TEST_CASE("pipeline steps are added and removed, only while idle") {
   t.commands().invoke("pipeline.remove", {{"step", "glints.blob"}});
   REQUIRE(t.pipeline_config()["eye"].size() == 2);
   REQUIRE_THROWS_AS(t.commands().invoke("pipeline.remove", {{"step", "glints.blob"}}), CommandError);
-  REQUIRE_THROWS_AS(t.commands().invoke("pipeline.add", {{"plugin", "no.such"}}), CommandError);
+  REQUIRE_THROWS_AS(t.commands().invoke("pipeline.add", {{"component", "no.such"}}), CommandError);
   // A plugin of another kind goes in its own list.
   REQUIRE_THROWS_AS(t.set_pipeline({{"eye", {"gaze.eye_model"}}}), CommandError);
-  REQUIRE(t.commands().invoke("pipeline.add", {{"plugin", "glints.blob"}})["step"] == "glints.blob");
+  REQUIRE(t.commands().invoke("pipeline.add", {{"component", "glints.blob"}})["step"] == "glints.blob");
   // Added at the end, it runs where its connections say: after the first pass it reads. The eye
   // model reads its glints again.
   const Json again = t.commands().invoke("pipeline.list");
@@ -900,9 +900,9 @@ TEST_CASE("pipeline steps are added and removed, only while idle") {
 TEST_CASE("torsion fits in a pipeline: it reads the pupil and the models, and without a reference says torsion isn't measured") {
   Tracker t;
   Watchdog dog(t, 90);
-  t.commands().invoke("pipeline.add", {{"plugin", "torsion.iris"}});
+  t.commands().invoke("pipeline.add", {{"component", "torsion.iris"}});
   REQUIRE(t.plugin_problems().empty());
-  const auto plugin = describe_plugins("torsion.iris");
+  const auto plugin = describe_components("torsion.iris");
   REQUIRE(plugin.size() == 1);
   std::set<std::string> inputs;
   for (const auto& in : plugin[0]["inputs"]) inputs.insert(in["id"].get<std::string>());
@@ -921,18 +921,18 @@ TEST_CASE("torsion fits in a pipeline: it reads the pupil and the models, and wi
   t.commands().invoke("tracking.stop");
 }
 
-TEST_CASE("plugins that don't fit together: tracking doesn't start, and says why (PLUGINS-SPEC 3.10)") {
+TEST_CASE("steps that don't fit together: tracking doesn't start, and says why (PLUGINS-SPEC 3.10)") {
   Tracker t;
   REQUIRE(t.plugin_problems().empty());
   // Two plugins that provide the gaze fit (PLUGINS-SPEC 18.6): each its own.
-  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.pupil", "gaze.eye_model"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil", "gaze.eye_model"})}});
   REQUIRE(t.plugin_problems().empty());
   // A step whose input nothing produces: the problem is noted, and tracking waits for the fix.
-  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.pupil"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil"})}});
   t.remove_step("pupil.centroid");
   REQUIRE(t.plugin_problems() ==
-          std::vector<std::string>{"gaze.pupil needs oi/pupil/center: no plugin in the profile provides it",
-                                   "blinks.status needs oi/pupil/center: no plugin in the profile provides it"});
+          std::vector<std::string>{"gaze.pupil needs oi/pupil/center: no step in the profile provides it",
+                                   "blinks.status needs oi/pupil/center: no step in the profile provides it"});
   try {
     t.commands().invoke("tracking.start");
     FAIL("tracking started");

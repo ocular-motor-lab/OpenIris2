@@ -15,7 +15,7 @@ OpenIris 2 keeps those ideas and changes how they're built.
 
 | | |
 |---|---|
-| [PLUGINS-SPEC](PLUGINS-SPEC.md) | What a plugin declares and can count on: outputs, steps and their connections, sources, calibration, learned models, loading plugins and turning them on and off. Replaces sections 10 to 12 where they differ |
+| [PLUGINS-SPEC](PLUGINS-SPEC.md) | What a component declares and can count on: outputs, steps and their connections, sources, calibration, learned models, loading plugins and turning them on and off. Replaces sections 10 to 12 where they differ |
 | [UI-SPEC](UI-SPEC.md) | The app: Setup, Cameras, Eyes, Calibrate, Monitor and Settings |
 | [ENGINE-SPEC](ENGINE-SPEC.md) | The engine without an interface, and the app as its client, in the same program or on another computer |
 | [DPI-SPEC](DPI-SPEC.md), [VARJO-SPEC](VARJO-SPEC.md), [OMLAB-SPEC](OMLAB-SPEC.md), [RENDERED-EYE-SPEC](RENDERED-EYE-SPEC.md) | Single plugins: dual Purkinje imaging, Varjo headsets, OMLab Mobile's recordings, ray-traced eyes |
@@ -68,8 +68,9 @@ it.
    ([22.2](#222-embedded-linux-boards)), and the performance targets measured on each
    ([6](#6-performance-targets)).
 2. **Extendable and flexible:** from webcams to headsets to high-speed infrared cameras. Cameras,
-   tracking steps, calibrations and analyses are plugins.
-   Every plugin declares what it reads and what it makes, and a profile connects them
+   tracking steps, calibrations and analyses are components that plugins give
+   ([PLUGINS-SPEC 18.1](PLUGINS-SPEC.md#181-the-words)).
+   Every component declares what it reads and what it makes, and a profile connects them
    ([11](#11-pipelines), [12](#12-plugins), [PLUGINS-SPEC](PLUGINS-SPEC.md)); a lab's own plugin
    is built outside OpenIris 2 and added the same way.
 3. **Fast enough for gaze-contingent experiments, and never losing a frame:** live samples go out
@@ -81,7 +82,7 @@ it.
    and the closed-loop latency test built in ([17.2](#172-built-in-latency-test)).
 4. **Standardization:** common terms and data formats across setups, a hard goal still open;
    meanwhile, existing standards wherever there are some.
-   Outputs defined once, with IDs, fields and units, apart from the plugins that make them
+   Outputs defined once, with IDs, fields and units, apart from the components that make them
    ([10](#10-measures), [PLUGINS-SPEC 3](PLUGINS-SPEC.md#3-outputs-measures-images-models-events));
    conventions stated in every recording ([9](#9-coordinate-conventions)); data as text tables with
    a JSON sidecar after BIDS, and videos in standard codecs ([15](#15-recordings)). **[open]**
@@ -113,11 +114,11 @@ These settle most design arguments.
 5. **Live and offline are the same path.** Offline adds seek, pause, re-processing the paused
    frame while tuning, and running a whole file as fast as the machine allows
    ([16](#16-offline-processing)).
-6. **Plugins depend on what, not on who.** Every plugin declares the outputs it reads and makes, by
+6. **Components depend on what, not on who.** Every component declares the outputs it reads and makes, by
    ID: torsion needs an iris, not a particular iris step. Extending OpenIris 2 never means editing
    the core ([12](#12-plugins)).
 7. **The interface follows the declarations.** Settings forms, overlays, the data pipeline and the
-   calibration procedures come from what the core and the plugins declare, through general rules.
+   calibration procedures come from what the core and the components declare, through general rules.
    The app names no plugin ([PLUGINS-SPEC 21](PLUGINS-SPEC.md#21-turning-plugins-on-and-off)).
 8. **Mistakes show up when a profile loads,** with a message that says what would work, never in
    the middle of a recording ([12.3](#123-rules)).
@@ -163,7 +164,7 @@ These settle most design arguments.
   computer, on a remote app's screen or by another program), head and torsion references, with
   quality and accuracy reports.
 - **Analysis:** event detection (saccades, fixations, blinks…) and derived signals, live or
-  offline, as plugins (see [12.5](#125-analysis-plugins)).
+  offline, as components (see [12.5](#125-analysis-components)).
 - **Recording:** raw video, data, events, the calibrations run, sensors, and a full description of
   the session.
 - **Offline:** play, pause, seek, re-process with new settings; recordings made by other programs,
@@ -196,7 +197,7 @@ everything except camera drivers.
 |---|---|---|
 | **Milestone 1** | **No camera hardware.** Frame sources are **synthetic eyes** (known ground truth) and **sample videos played in a loop**. Includes the core (frame pool, live and recording paths, state machine, settings, command registry), a simple pupil pipeline, **recordings**, offline processing, and the **user interface**. Runs on **Windows, Linux and macOS**. | Built on macOS; Windows builds and runs; Linux isn't built yet |
 | **Milestone 2** | **Spinnaker and webcams.** The remote API (JSON-RPC, shared memory, UDP, LSL) with MATLAB and Python clients. The latency test, which needs a real camera. | Built, with a C client, the old OpenIris's text protocol and the app controlling a remote engine. The latency test's analyses run on a simulated loop, not yet on a real camera |
-| **Milestone 3** | Calibration (3D eye model), glints, torsion, DPI, analysis plugins. | Built in a first form and tested on simulated and ray-traced eyes, not yet on real eyes |
+| **Milestone 3** | Calibration (3D eye model), glints, torsion, DPI, analysis components. | Built in a first form and tested on simulated and ray-traced eyes, not yet on real eyes |
 
 Much came on top: webcams with face tracking and gaze from learned models, the rig, ray-traced
 eyes, Varjo headsets, OMLab Mobile's recordings, plugins as modules turned on and off for each
@@ -308,7 +309,7 @@ skip.
 | Sync | Group the frames of all synchronized cameras that belong to the same moment into a FrameSet (by frame number or timestamp) | High |
 | Live processing | Run the pipeline on the newest FrameSet, eyes in parallel (a helper thread takes the second eye), and publish the sample | Highest |
 | Recording | Write raw frames (compressed on a pool of threads), then samples, events and auxiliary data | High for the frames, normal for the data; never blocks the cameras |
-| Analysis | Analysis plugins and calibration procedures, from one queue | High |
+| Analysis | Analysis components and calibration procedures, from one queue | High |
 | Consumers | The UI and traces (reading the latest sample and fixed histories), remote clients (each with its own queue); LSL runs in a program of its own | Normal |
 
 Offline, every thread runs at normal priority.
@@ -344,13 +345,13 @@ Rules:
 - **Nothing slow sits on the live path.** The sample is published first. Recording, the UI and
   calibration read it afterwards. On the live thread after the pipeline there are only the live
   listeners (shared memory, the UDP push: microseconds each, never waiting) and hand-offs: a copy
-  of the sample into the recorder's queue and the analysis plugins' queue, and into fixed-size
-  histories for the UI. Analysis plugins run on their own thread. In real time a full queue drops
+  of the sample into the recorder's queue and the analysis components' queue, and into fixed-size
+  histories for the UI. Analysis components run on their own thread. In real time a full queue drops
   the sample (counted, `analysis_dropped`) instead of making the live thread wait; offline it waits,
   so every sample is analysed.
 - **No allocation while running.** Frames come from the pool; every queue and history (ingest,
   sync, live, recording, analysis, traces, latency windows) is a ring allocated when tracking
-  starts. Plugins that make images (masks, eye crops) allocate their buffers when the pipeline is
+  starts. Components that make images (masks, eye crops) allocate their buffers when the pipeline is
   built.
 - **Parallelize within a frame, not across frames.** The live path makes each frame as fast as
   possible (both eyes in parallel) and doesn't put frames back in order.
@@ -404,7 +405,7 @@ output definitions and camera views), and the log.
 | **Frame** | Pixels (read-only, from the pool) in a **pixel format** ([8.1](#81-pixels-and-color)), camera ID, **role**, frame number, hardware timestamp, host arrival timestamp, ROI, its position in a file that plays, the camera's digital input lines |
 | **FrameSet** | The frames that belong to the same moment (up to 8 cameras), plus their **views**: each eye in each camera that sees it, as four corners in that camera's image (up to 8; [PLUGINS-SPEC 4.1](PLUGINS-SPEC.md#41-views)) |
 | **Sample** | The outputs of the profile's steps ([10](#10-measures)): per view, per eye, for both eyes and per frame set, each with its status; laid out when the profile loads ([PLUGINS-SPEC 3.10](PLUGINS-SPEC.md#310-at-run-time-the-sample)). With its timing (arrival, processing start and end, published) and the settings version. Outputs come from the steps or **directly from the source** (see [22.1](#221-fpgas-and-smart-cameras)). |
-| **Event** | A timestamped message from the stimulus program, the UI, a plugin, an analysis plugin (saccade, blink…) or the core (for example a settings edit) |
+| **Event** | A timestamped message from the stimulus program, the UI, a plugin, an analysis component (saccade, blink…) or the core (for example a settings edit) |
 | **Aux sample** | Data from an auxiliary sensor (IMU, DAQ…) at its own rate, with its own timestamps. *Not built;* drafted as sensors that are sources ([PLUGINS-SPEC 9.2](PLUGINS-SPEC.md#92-sensors-are-sources-draft)) |
 
 **Every frame says what it is.** What each camera sees (`cameras.N.sees`: left eye, right eye,
@@ -533,8 +534,8 @@ no reader libraries ([15.3](#153-data-files)).
 
 ## 10. Measures
 
-Measures are the contract between plugins. Each is an **output** defined once, with an ID, its
-fields and their units, apart from the plugins that make it; a step reads an output by its ID,
+Measures are the contract between components. Each is an **output** defined once, with an ID, its
+fields and their units, apart from the components that make it; a step reads an output by its ID,
 whoever makes it ([PLUGINS-SPEC 3](PLUGINS-SPEC.md#3-outputs-measures-images-models-events)).
 Raw measures are in image coordinates ([9.1](#91-image-coordinates-raw-data)). Calibrated ones are
 in the head frame ([9.2](#92-3d-frames-calibrated-data)).
@@ -567,7 +568,7 @@ outputs too ([PLUGINS-SPEC 3.3](PLUGINS-SPEC.md#33-models)).
 Each output also has a **status**, and a **quality** when its definition says what that means
 ([10.7](#107-status-and-quality)).
 
-**Any plugin can publish outputs, and any step can read them by ID:** the DPI plugin defines
+**Any component can publish outputs, and any step can read them by ID:** the DPI plugin defines
 `dpi/p4`, and its calibration reads it. Core outputs promise more: standard columns in every
 recording, built-in support in the interface, and changes only with a new version
 ([PLUGINS-SPEC 3.6](PLUGINS-SPEC.md#36-core-outputs)). **[open]** The review of the proposed core
@@ -678,8 +679,8 @@ and eye, the first step to read its past through the core's window
 
 ### 11.1 Steps
 
-A profile's pipeline is **steps**: each a plugin in use, with its own ID
-([PLUGINS-SPEC 18](PLUGINS-SPEC.md#18-steps-and-connections)).
+A profile's pipeline is **steps**: each a component in use (a plugin's or the core's), with its
+own ID ([PLUGINS-SPEC 18](PLUGINS-SPEC.md#18-steps-and-connections)).
 
 ```
 source → frame-set steps → eye steps, for each view → calibrations → analysis
@@ -688,19 +689,19 @@ source → frame-set steps → eye steps, for each view → calibrations → ana
 
 - **Lists run in that order every frame,** with any number of steps in each: the source's own
   outputs (the step `source`, [22.1](#221-fpgas-and-smart-cameras)), the frame-set steps, the eye
-  steps for each view, and the calibrations, on the live thread; the analysis plugins after the
+  steps for each view, and the calibrations, on the live thread; the analysis components after the
   sample is published, on their own thread ([7.3](#73-paths-and-threads)).
 - **Each input is connected to one step that produces an output with its ID** (the pupil center
   from a pupil center), saved in the profile; by default the first step that produces it, in the
   same list or an earlier one.
 - **Several steps may produce the same output** (the blob finder's glints for the eye model, P1
-  for DPI), and a frame-set or eye plugin can be used twice (`glints.blob-2`); a calibration or an
-  analysis plugin only once.
+  for DPI), and a frame-set or eye stage can be used twice (`glints.blob-2`); a calibration or an
+  analysis only once.
 - **The order follows from the connections:** in each list a step runs after the steps it reads,
   otherwise in the profile's order. Loops are refused.
 - A refined measure is a different measure from the approximate one (`oi/pupil_approx/center` vs.
   `oi/pupil/center`). Nothing is overwritten.
-- **Draft:** one list of steps, each plugin saying what it runs on (a view, an eye, both eyes, the
+- **Draft:** one list of steps, each component saying what it runs on (a view, an eye, both eyes, the
   frame set), in place of the separate lists
   ([PLUGINS-SPEC 19](PLUGINS-SPEC.md#19-eyes-views-and-where-steps-run-draft)).
 
@@ -709,8 +710,10 @@ source → frame-set steps → eye steps, for each view → calibrations → ana
 - Each measure is computed once per frame and every later step can read it.
 - Intermediate images (thresholded, downsampled, a mask, an eye cut out of a face) are outputs of
   the step that makes them, made every frame or not at all, read by later steps, recordable and
-  shown in a Debug tab ([PLUGINS-SPEC 3.2](PLUGINS-SPEC.md#32-images)). *Not built:* steps can't
-  hand images on yet, and there's no Debug tab.
+  shown in a Debug tab ([PLUGINS-SPEC 3.2](PLUGINS-SPEC.md#32-images)). Debug images, which a
+  step makes only for people, in debug mode and only while someone looks, are shown there
+  ([UI-SPEC 14](UI-SPEC.md#14-debug)). *Not built:* the images steps hand on in the Debug tab,
+  and recording them.
 - Steps read the same read-only frame through their views, without copies: a view that is an
   upright rectangle is read in place; any other is resampled by the step that reads it.
 
@@ -734,7 +737,7 @@ source → frame-set steps → eye steps, for each view → calibrations → ana
 - **Each step declares its overlay** as marks on its outputs (a spot, a cross, a contour, an
   ellipse, an outline, a square), and the interface draws them from the sample, in the order the
   steps run. The app draws nothing of its own about what was found, and a remote interface draws
-  the same ([PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-plugin-can-declare)).
+  the same ([PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-component-can-declare)).
 - The core times every step automatically, and the times are saved with each recording. *As
   built:* the core times the whole frame set (arrival, processing start and end, published), and
   the samples file has its latency; each step's own time isn't measured yet.
@@ -755,7 +758,7 @@ applied from the next one, so outputs only flow forward within a frame.
 | **Frame source** | Cameras, what each sees (its views), **capabilities**, and outputs of its own, measured by its hardware with each frame ([PLUGINS-SPEC 9.1](PLUGINS-SPEC.md#91-a-sources-own-outputs)) | — |
 | **Pipeline stage** | Outputs, as a step of the pipeline: measures, and the views of the eyes it finds (a face stage) | Outputs from the steps its inputs are connected to, sometimes capabilities |
 | **Calibration** | Procedures, the models they fit (eye model, gaze maps, references) and the calibrated outputs (gaze) | Outputs, sometimes capabilities |
-| **Analysis** | Events and derived signals ([12.5](#125-analysis-plugins)) | Samples |
+| **Analysis** | Events and derived signals ([12.5](#125-analysis-components)) | Samples |
 | **File reader** | Another program's recordings, played in place of the cameras ([16.8](#168-files-a-plugin-reads)) | — |
 | **Auxiliary sensor** | Timestamped streams (head orientation, triggers…). *Not built;* drafted as a source of its own ([PLUGINS-SPEC 9.2](PLUGINS-SPEC.md#92-sensors-are-sources-draft)) | — |
 
@@ -779,7 +782,7 @@ targets go through presenters instead ([PLUGINS-SPEC 8.3](PLUGINS-SPEC.md#83-tar
 
 ### 12.3 Rules
 
-- **Requirements name measures or capabilities, never another plugin.** Torsion requires an iris,
+- **Requirements name measures or capabilities, never another component.** Torsion requires an iris,
   not a particular pipeline.
 - Requirements are checked when a profile loads, with a clear message (for example *"Torsion needs
   `iris`: add an iris stage"*).
@@ -818,36 +821,36 @@ targets go through presenters instead ([PLUGINS-SPEC 8.3](PLUGINS-SPEC.md#83-tar
   ([PLUGINS-SPEC 22](PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2)).
 - **Design, not built:** a plugin declaring commands of its own (today the core makes the commands
   of a plugin's source) and one optional panel of its own in the interface
-  ([PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-plugin-can-declare)).
+  ([PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-component-can-declare)).
 
-### 12.5 Analysis plugins
+### 12.5 Analysis components
 
-Analysis plugins work on **samples, not images**. They produce:
+Analysis components work on **samples, not images**. They produce:
 
 - **events:** saccade start and end, fixations, blinks, microsaccades…
 - **derived signals:** velocity, filtered position, vergence…
 
 Rules:
 
-- Each plugin declares whether it's **causal** (uses only past samples, so it can run live) or
+- Each component declares whether it's **causal** (uses only past samples, so it can run live) or
   **needs future samples** (offline only).
-  A plugin that isn't causal is refused live.
+  A component that isn't causal is refused live.
 - **Live events are pushed immediately** to remote clients. Online saccade detection is then
   available to stimulus programs, for saccade-contingent experiments. *As built:* as JSON-RPC
   notifications (and through them to LSL); not yet over UDP or shared memory.
-- Analysis plugins run on their own thread, after the sample is published, so they never delay
+- Analysis components run on their own thread, after the sample is published, so they never delay
   tracking ([7.3](#73-paths-and-threads)).
-- Events go to the events file, derived signals to extension columns. The sidecar names the plugin,
+- Events go to the events file, derived signals to extension columns. The sidecar names the component,
   its version and its settings.
-- Analysis plugins can be **re-run offline** on any recording, with different settings, without
+- Analysis components can be **re-run offline** on any recording, with different settings, without
   re-tracking. *Not built* ([16.5](#165-reprocessing)): today a recording is tracked again to
   find its events again.
-- **Outputs are a special case:** a plugin that consumes samples and sends them somewhere (a custom
-  UDP format, a device) is an analysis plugin that produces no events. None is built: LSL is a
+- **Outputs are a special case:** a component that consumes samples and sends them somewhere (a custom
+  UDP format, a device) is an analysis component that produces no events. None is built: LSL is a
   program of its own ([14.2](#142-protocols)).
 - OpenIris 2 ships simple examples, in the `events` plugin: velocity-threshold saccade detection
   (`saccades.velocity`) and blink detection (`blinks.status`), both causal.
-- **Draft:** analysis plugins as steps that declare how much past and future they read
+- **Draft:** analysis components as steps that declare how much past and future they read
   ([PLUGINS-SPEC 23](PLUGINS-SPEC.md#23-time-streams-and-steps-that-read-over-time-draft)).
 
 ## 13. Profiles and settings
@@ -855,7 +858,7 @@ Rules:
 ### 13.1 Profiles
 
 Profiles are the unit users choose: the frame source, the pipeline's steps, the calibration, the
-analysis plugins and all their settings.
+analysis components and all their settings.
 
 - **Built-in profiles** ship with OpenIris 2, are read-only, and are tested (every one loads, in
   the tests). The core's own use the core alone: the basic synthetic eyes, the demo video, the
@@ -877,7 +880,7 @@ analysis plugins and all their settings.
 
 ```
 defaults (declared) → profile → changes in this session
-the computer's own, beside them: the rig, the folders, the plugins turned on
+the computer's own, beside them: the rig, the folders, the plugins turned on, debug mode
 ```
 
 - **A profile holds every value it sets.** A user profile is a whole copy, not a layer over a
@@ -887,6 +890,10 @@ the computer's own, beside them: the rig, the folders, the plugins turned on
   from the source when it knows its geometry, else defaults
   ([PLUGINS-SPEC 8.9](PLUGINS-SPEC.md#89-the-camera-calibration)). One profile works on every rig
   of the same type. So do the recordings and profiles folders, and which plugins are on.
+- **Debug mode** (`debug.mode`, off), a system setting of this computer's: while it's on, the
+  steps' debug images can be shown, each made only while someone on this computer looks at it,
+  never recorded or sent ([PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-component-can-declare),
+  [UI-SPEC 14](UI-SPEC.md#14-debug)).
 - **Session** changes come from the UI or remote commands while running, and stay unsaved until
   the profile is saved.
 - Each value shows which layer it came from. *As built:* only the rig, which says for each camera
@@ -902,7 +909,7 @@ Each setting is declared once, with:
 - optionally, a **preview** drawn on the eye's image while it changes (a tint, a circle, a range),
   which makes it a subject parameter shown in the Eyes tab; and **groups** of settings that are one
   thing (a rectangle, a size, a point, a place, angles, a range), shown as one row and changed as
-  one change ([PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-plugin-can-declare)).
+  one change ([PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-component-can-declare)).
 
 Each setting has one path (for example `pipeline.pupil.threshold`) used by the UI, profiles, the
 remote API and the logs; a step's own settings are named after the step
@@ -939,8 +946,8 @@ command returns at once and its progress is read from the status (`calibration.s
 `finished` in `status`), not pushed.
 
 Every front end dispatches through the registry: UI buttons, keyboard shortcuts, remote clients.
-Plugins register their own commands (move camera, LED on); *not built:* the core makes the
-commands of a plugin's source (`source.<name>`, [12.4](#124-building-and-loading)). Settings are
+Components register their own commands (move camera, LED on); *not built:* the core makes the
+commands of a component's source (`source.<name>`, [12.4](#124-building-and-loading)). Settings are
 commands too (`settings.get`, `settings.set`). Every command is logged with a timestamp, except
 queries, which change nothing (`pipeline.list`, `status`…), so an interface can ask for them every
 frame ([ENGINE-SPEC 6.1](ENGINE-SPEC.md#61-what-the-app-sees)), and a few that log their own way or
@@ -1125,10 +1132,10 @@ computer ([16.6](#166-local-only)).
 - **From the recording, always:** the raw frames of each camera, with their frame numbers and
   timestamps; what each camera saw; the eye regions; the events; the calibration models in effect
   at each moment; and (later) its other streams, such as auxiliary sensors.
-- **From a profile, chosen:** the stages and their settings, the analysis and calibration plugins,
+- **From a profile, chosen:** the stages and their settings, the analysis and calibrations,
   the record list. By default the **profile in use**; another can be loaded while the recording is
   open. **As recorded** is offered as one more profile while a recording is open: the stages,
-  plugins and settings the session was recorded with, from its sidecar. Replaying a session
+  components and settings the session was recorded with, from its sidecar. Replaying a session
   exactly as it was is choosing it. It has the settings as they were when recording started;
   changes made during the session are in its events, replayed as events but not applied
   **[open]**.
@@ -1144,10 +1151,10 @@ computer ([16.6](#166-local-only)).
   as a calibration file ([PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-calibration-files)). A recording logs
   each model fitted or reset as an event (type `model`, the model in its data), so it knows every
   model it used.
-- **Compatibility, by output IDs** like the plugin check (PLUGINS-SPEC 5): the calibrated data
-  the recording's calibration made must come from that calibration. A calibration plugin of the
+- **Compatibility, by output IDs** like the component check (PLUGINS-SPEC 5): the calibrated data
+  the recording's calibration made must come from that calibration. A calibration of the
   processing profile that wasn't in the recording, and makes an output that one of the recording's
-  calibration plugins (one that fitted models) made, can't run: tracking won't start, and the
+  calibrations (one that fitted models) made, can't run: tracking won't start, and the
   problem names what would work ("gaze.pupil makes oi/gaze/…, which this recording's calibration
   made (oi/model/eye, by gaze.eye_model): use gaze.eye_model, or take gaze.pupil out to reprocess
   without it").
@@ -1174,13 +1181,13 @@ live path skipped while recording has no row, and gives *not measured*.
 
 **Views from a face stage.** A recording keeps what each camera sent, and what each camera saw.
 The eye views of a camera that saw the face come from the processing profile's face stage, run
-again on the recorded frames; a profile without one can't find the eyes, and the plugin check
+again on the recorded frames; a profile without one can't find the eyes, and the component check
 says so.
 
 **Events.** The recording's messages (from the stimulus program, the interface, commands,
 settings edits, calibration) are replayed at their frames: shown as the file plays, and written to
-a new session with their original times and frame numbers. Events plugins found (saccades,
-blinks) aren't: the processing profile's analysis plugins find them again.
+a new session with their original times and frame numbers. Events the analysis found (saccades,
+blinks) aren't: the processing profile's analysis components find them again.
 
 ### 16.3 What any file does
 
@@ -1232,16 +1239,16 @@ blinks) aren't: the processing profile's analysis plugins find them again.
   or the videos), with which profile, and what differs (outputs, stages before the calibration).
 - **A recording's timing is kept:** each sample has the recorded frame number, camera timestamp and
   host time, so the new samples line up with the original events and with other data recorded at
-  the time. Events the analysis plugins find again are dated on that clock too (decided when the
+  the time. Events the analysis components find again are dated on that clock too (decided when the
   sample they were found on arrived); the reprocessing's own messages (started, stopped) are on the
   engine's clock. The live path's latency isn't measured.
 - Every recorded frame set is tracked once, so a reprocessed session is complete even where the
-  live path skipped frames when it was recorded. Analysis plugins see every sample.
+  live path skipped frames when it was recorded. Analysis components see every sample.
 - From the interface, the command `processing.run`, or `openiris2-process` (one session or video
   at a time). When processing fails (a step throws, the engine goes to its error state),
   `openiris2-process` prints the error and exits with status 1; the new session's folder stays,
   its events saying why, with the samples it got (often none).
-- **[later]** Analysis plugins run again on recorded samples without tracking again; batches of
+- **[later]** Analysis components run again on recorded samples without tracking again; batches of
   folders.
 
 ### 16.6 Local only
@@ -1261,7 +1268,7 @@ runs its own engine, so it isn't remote.
 | `playback.close` | Back to the profile's cameras: its camera views, eye regions and models | Idle (or Error) |
 | `playback.play`, `.pause`, `.seek {position}`, `.step {frames}` | Playback controls ([16.4](#164-playback)) | Tracking, Recording; not while reprocessing |
 | `processing.run {path} or {files}, name, profile, as_recorded` | Reprocesses into a new session ([16.5](#165-reprocessing)), with the profile in use or the one named; returns its folder at once, `finished` in the status says when it's done. While a file plays, stops it and reprocesses it with what's in effect ([16.9](#169-reprocessing-what-plays-from-the-playback-bar)) | Idle (or Error), Tracking a file |
-| `profile.load {"name": "As recorded"}` | The recording's own stages, plugins and settings | Idle, a recording open |
+| `profile.load {"name": "As recorded"}` | The recording's own stages, components and settings | Idle, a recording open |
 
 All are local only. The status says what is open: `playback` (`kind` videos, recording or a file
 reader's name such as `omlab`, the files or folder, the session, its `title`, `reprocessing`), with `seekable`, `paused`, `position` and
@@ -1301,7 +1308,7 @@ aside, its models stay. `processing.run {path}` reprocesses with the file's own 
 times (`recorded_timing`); *As recorded* is offered only for OpenIris recordings, and
 `playback.open` with `as_recorded` on another file is refused. The status and `playback` carry the
 reader's `title`; the app names the file by it ("The OMLab Mobile recording … in place of the
-cameras"). `bgr_to_gray` (video_source.hpp) gives plugins the core's gray conversion.
+cameras"). `bgr_to_gray` (video_source.hpp) gives components the core's gray conversion.
 
 ### 16.9 Reprocessing what plays, from the playback bar
 
@@ -1362,10 +1369,10 @@ from one button, there.
   processed is the subject looking at the center (the PI). The fits take at least three frames
   against noise live: the one chosen counts three times, so the fit is that frame's; the result
   says one frame. The app never opens the target window over a file, and Calibrate says so.
-- **One target over a stretch of the file** (2026-11-21): `calibration.start {plugin, procedure,
+- **One target over a stretch of the file** (2026-11-21): `calibration.start {component, procedure,
   "window": [first, last]}` with a procedure of one target runs those frames through as fast as
   possible (ten seconds of the file at most, 500 frames), each the subject looking at the target,
-  every one kept with the images its plugin reads; the plugin fits them as live, the result says
+  every one kept with the images its component reads; the component fits them as live, the result says
   the window, and the file plays again paused where it starts. The torsion reference then takes the
   best of them (PLUGINS-SPEC 8.5.1): the *Demo video* profile's, of frames 190 to 240, the
   steadiest look (the PI's choice over the one frame after a pause). Without a window, the next
@@ -1457,7 +1464,8 @@ Rig and Data pipeline; Plugins; System).
   the recorder's queue in a Details window.
 - **Plugins add their own panels** with a single draw function. *Not built:* everything a plugin
   shows comes from its declarations (settings, previews, overlays, outputs as trace panels).
-- **A Debug tab** shows the steps' images ([11.2](#112-sharing-work)). *Not built.*
+- **A Debug tab,** in debug mode, shows the steps' debug images ([11.2](#112-sharing-work),
+  [UI-SPEC 14](UI-SPEC.md#14-debug)); not yet the images steps hand on.
 - The UI runs every action through the command registry, so everything the UI does can also be done
   remotely, and reads everything it shows from commands and notifications, so everything it sees can
   be seen remotely. *The exception:* the latency test, run directly on the app's own engine.
@@ -1609,7 +1617,7 @@ already say what they are ([8](#8-data-model)), so this needs no special case:
 - They're **processed** only if the profile assigns them something to run. That can be added later
   without changing the core:
   - a calibration type that maps eye orientation to scene-camera coordinates (gaze on the world);
-  - optional scene processing as plugins (markers, objects).
+  - optional scene processing as components (markers, objects).
 - Head-mounted rigs usually carry an IMU, which is already an auxiliary sensor.
 - Scene video is often large and color ([8.1](#81-pixels-and-color)). Its compression is chosen separately from the eye videos
   (for example H.264/HEVC), since lossless isn't usually needed there.
@@ -1685,7 +1693,7 @@ Each list is the source; this is an index, as of 2026-11-15.
 - **Plugins** ([PLUGINS-SPEC](PLUGINS-SPEC.md)):
   - [15](PLUGINS-SPEC.md#15-open-questions): calibration details (how a target is accepted, and
     the error on fresh targets); combining an eye's views when no joint step does; column names
-    with several views of an eye; lists in samples beyond numbered columns; the Debug tab;
+    with several views of an eye; lists in samples beyond numbered columns; image outputs and plugin panels in the Debug tab;
     binocular gaze on the screen; an eye model backtracked from a regression's fit.
   - [8.5.1](PLUGINS-SPEC.md#851-torsion-from-the-iris-pattern): the torsion reference in
     calibration files, the wedges' jitter on soft irises, torsion's subject parameters per eye.
@@ -1693,7 +1701,7 @@ Each list is the source; this is an index, as of 2026-11-15.
     roll and the head's frame.
   - [9.2](PLUGINS-SPEC.md#92-sensors-are-sources-draft), questions 1 and 3: devices and sources (a
     profile with a sensor and no camera); a sensor's values in the samples file.
-  - [10](PLUGINS-SPEC.md#10-what-every-plugin-can-declare): a step that keeps state in pixels when
+  - [10](PLUGINS-SPEC.md#10-what-every-component-can-declare): a step that keeps state in pixels when
     its view's scale changes.
   - [16.6](PLUGINS-SPEC.md#166-a-segmentation-network-for-videos): SAM's lid clicks in
     color, strong side gaze, CoreML processes stopping each other, how its model files ship.

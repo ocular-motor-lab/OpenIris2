@@ -18,11 +18,11 @@ const std::vector<PanelKind>& panel_kinds() {
        {{"{eye}_pupil_center_x"}, {"{eye}_pupil_center_y"}}},
       {"gaze_h", "Gaze horizontal", "deg",
        "Where the eyes look, horizontally (+ to the subject's right), from the gaze calibration: each eye, and both "
-       "together (their mean, or the one eye measured).",
+       "together (their mean when both are measured; the eye's when only one is calibrated).",
        "oi/gaze/angles", {{"{eye}_gaze_angles_h"}, {"gaze_conjugate_angles_h", "Both eyes", "both"}}},
       {"gaze_v", "Gaze vertical", "deg",
-       "Where the eyes look, vertically (+ up), from the gaze calibration: each eye, and both together (their mean, "
-       "or the one eye measured).",
+       "Where the eyes look, vertically (+ up), from the gaze calibration: each eye, and both together (their mean "
+       "when both are measured; the eye's when only one is calibrated).",
        "oi/gaze/angles", {{"{eye}_gaze_angles_v"}, {"gaze_conjugate_angles_v", "Both eyes", "both"}}},
       {"torsion", "Torsion", "deg",
        "How much each eye has turned about its line of sight (+ clockwise as the subject sees it), from the 3D eye "

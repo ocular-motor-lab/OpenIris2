@@ -1,8 +1,8 @@
 // What plugins give, one kind per registry (PLUGINS-SPEC 17): sources, whole-frame stages, eye
-// stages, calibrations, analysis. Each piece has a name and is stamped with who gave it ("core", or
-// a plugin's name). A plugin turned off has its pieces taken out of every registry, and put back
+// stages, calibrations, analysis. Each component has a name and is stamped with who gave it ("core", or
+// a plugin's name). A plugin turned off has its components taken out of every registry, and put back
 // when it's turned on again (PLUGINS-SPEC 21.3), so the lists hold only what's on. Safe to use from
-// any thread: the lists are read off the live path (choosing steps, describing plugins), as copies.
+// any thread: the lists are read off the live path (choosing steps, describing components), as copies.
 #pragma once
 
 #include <map>
@@ -38,7 +38,7 @@ class Registry {
     return std::nullopt;
   }
   /// Who gave it: "core", or a plugin's name; empty if nothing of that name was ever registered.
-  /// Still known for a piece taken out (its plugin turned off).
+  /// Still known for a component taken out (its plugin turned off).
   [[nodiscard]] std::string plugin_of(const std::string& name) const {
     std::lock_guard lock(mutex_);
     const auto it = plugins_.find(name);

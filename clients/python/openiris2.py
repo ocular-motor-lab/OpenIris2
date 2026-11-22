@@ -359,7 +359,7 @@ def point_of(sample, output, eye):
 
 class Previews:
     """What the interface draws on an eye's image while a setting changes (UI-SPEC 8.2), as the
-    settings declare it (plugins.describe), with the values they have now (settings.get).
+    settings declare it (components.describe), with the values they have now (settings.get).
 
         previews = Previews(oi)
         shape = previews.shape("pipeline.pupil.threshold", image, sample)
@@ -371,9 +371,9 @@ class Previews:
 
     def __init__(self, client):
         self._client = client
-        self.settings = {}  # path → the setting as plugins.describe gives it
-        for plugin in client.call("plugins.describe")["plugins"]:
-            for setting in plugin.get("settings", []):
+        self.settings = {}  # path → the setting as components.describe gives it
+        for component in client.call("components.describe")["components"]:
+            for setting in component.get("settings", []):
                 self.settings.setdefault(setting["path"], setting)
 
     def paths(self):

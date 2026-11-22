@@ -179,7 +179,7 @@ class IrisSamStage : public Stage {
         "better in color.");
     face_ = d.can_use<out::FaceDetection>("Whether a face was found: without one, this stage's outputs say so.");
     center_ = d.provide<out::IrisCenter>("The center of the circle through the iris's edge.");
-    ellipse_ = d.provide<out::IrisEllipse>("That circle (major = minor = its diameter).");
+    ellipse_ = d.provide<out::IrisEllipse>("That circle (major = minor = its diameter), when this frame measured it.");
     size_ = d.provide<out::IrisSize>("The circle's diameter: the pixel size at the eye, for calibrations.");
     d.overlay({.kind = OverlayMark::Kind::Ellipse, .output = "oi/iris/ellipse", .field = "ellipse", .color = 0x34D399FFu});
     d.overlay({.kind = OverlayMark::Kind::Cross, .output = "oi/iris/center", .field = "center", .color = 0x34D399FFu,
@@ -351,15 +351,18 @@ class IrisSamStage : public Stage {
     sclera_low_ = sclera_next_;
     has_masks_ = true;
 
-    // The size only when this frame measured it (not when the usual one placed the center).
+    // The outline and its size only when this frame measured them: when the usual size placed the
+    // circle, the center was found but not the outline (where something needs the iris's outline
+    // then, it comes from its true width through the eye model, not from here).
     const double cx = circle.cx, cy = circle.cy, rr = circle.r;
-    const Status size_status = measured_size ? Status::Good : Status::NotMeasured;
     v.set(center_, {.center = {cx, cy}}, Status::Good);
-    v.set(ellipse_, {.ellipse = {.center = {cx, cy}, .major = 2 * rr, .minor = 2 * rr, .angle = 0}}, Status::Good);
-    if (measured_size)
+    if (measured_size) {
+      v.set(ellipse_, {.ellipse = {.center = {cx, cy}, .major = 2 * rr, .minor = 2 * rr, .angle = 0}}, Status::Good);
       v.set(size_, {.diameter = 2 * rr}, Status::Good);
-    else
-      v.write(size_, size_status);
+    } else {
+      v.write(ellipse_, Status::NotMeasured);
+      v.write(size_, Status::NotMeasured);
+    }
     v.set(pupil_center_, {.center = {cx, cy}}, Status::Good);
   }
 

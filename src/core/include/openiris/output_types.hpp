@@ -121,8 +121,8 @@ struct FieldDef {
   FieldType type = FieldType::Number;
   std::size_t offset = 0;        ///< In the output (or in a list's item).
   int capacity = 1;              ///< Radial, profile, polygon, list: room for this many.
-  /// When a setting of the producing plugin says how many are used (the glints' max_count): its
-  /// name, under the plugin's prefix, and its default. Empty: always `capacity`.
+  /// When a setting of the producing component says how many are used (the glints' max_count): its
+  /// name, under the component's prefix, and its default. Empty: always `capacity`.
   std::string size_setting;
   int size_default = 0;
   std::size_t count_offset = 0;  ///< Radial, profile, polygon, list: of the count, within the field.

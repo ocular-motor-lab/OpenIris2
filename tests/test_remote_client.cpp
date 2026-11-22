@@ -82,7 +82,7 @@ TEST_CASE("remote client: connects, and has the state a local client has") {
   REQUIRE(wait_for(remote, [&] { return remote.connection() == Client::Connection::Ready; }));
 
   for (const char* q : {"pipeline.list", "analysis.list", "calibration.list", "source.describe", "outputs.describe",
-                        "outputs.produced", "recording.columns", "monitor.panels", "plugins.describe"}) {
+                        "outputs.produced", "recording.columns", "monitor.panels", "components.describe"}) {
     INFO(q);
     CHECK(*remote.query(q) == *local.query(q));
   }

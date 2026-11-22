@@ -119,11 +119,11 @@ std::string sha256_file(const std::filesystem::path& path) {
 }
 
 void note_model_file(ModelFileInfo info) {
-  log_info(info.plugin, "model file " + info.name + (info.version.empty() ? "" : "@" + info.version) + ", sha256 " +
+  log_info(info.component, "model file " + info.name + (info.version.empty() ? "" : "@" + info.version) + ", sha256 " +
                             info.sha256.substr(0, 12) + ", " + info.runtime + ": " + info.file);
   std::lock_guard lock(g_mutex);
   for (auto& f : g_files) {
-    if (f.plugin == info.plugin && f.name == info.name) {
+    if (f.component == info.component && f.name == info.name) {
       f = std::move(info);
       return;
     }

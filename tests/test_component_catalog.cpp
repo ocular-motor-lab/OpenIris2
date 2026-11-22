@@ -1,4 +1,4 @@
-// The plugin catalog (PLUGINS-SPEC 2, 10): every plugin describes itself, and the outputs it names
+// The component catalog (PLUGINS-SPEC 2, 10, 18.1): every component describes itself, and the outputs it names
 // exist in docs/outputs/.
 #include <catch2/catch_test_macros.hpp>
 
@@ -8,15 +8,15 @@
 #include <set>
 #include <vector>
 
-#include "openiris/plugin_catalog.hpp"
+#include "openiris/component_catalog.hpp"
 #include "openiris/tracker.hpp"
 
 using namespace oi;
 namespace fs = std::filesystem;
 
-TEST_CASE("every plugin in the build describes what it reads and produces") {
-  Tracker t;  // registers the built-in plugins
-  const auto all = describe_plugins();
+TEST_CASE("every component in the build describes what it reads and produces") {
+  Tracker t;  // registers the core's components and the plugins'
+  const auto all = describe_components();
   REQUIRE(all.size() >= 5);
   for (const auto& p : all) {
     INFO(p["id"].get<std::string>());
@@ -30,10 +30,10 @@ TEST_CASE("every plugin in the build describes what it reads and produces") {
   }
 }
 
-TEST_CASE("the core outputs plugins name are defined in docs/outputs/") {
+TEST_CASE("the core outputs components name are defined in docs/outputs/") {
   Tracker t;
   const fs::path outputs = fs::path(OPENIRIS_SOURCE_DIR) / "docs" / "outputs";
-  for (const auto& p : describe_plugins()) {
+  for (const auto& p : describe_components()) {
     for (const char* side : {"inputs", "outputs"}) {
       for (const auto& port : p[side]) {
         const std::string id = port["id"];
@@ -45,7 +45,7 @@ TEST_CASE("the core outputs plugins name are defined in docs/outputs/") {
   }
 }
 
-TEST_CASE("everything plugins read and produce is defined, events aside") {
+TEST_CASE("everything components read and produce is defined, events aside") {
   Tracker t;
   // In the core's library, or in a plugin's own (plugins/<name>/outputs, PLUGINS-SPEC 17).
   std::vector<fs::path> folders = {fs::path(OPENIRIS_SOURCE_DIR) / "docs" / "outputs"};
@@ -63,7 +63,7 @@ TEST_CASE("everything plugins read and produce is defined, events aside") {
       CHECK(defined(id));
     }
   };
-  for (const auto& p : describe_plugins()) {
+  for (const auto& p : describe_components()) {
     check(p["id"], p["inputs"]);
     check(p["id"], p["outputs"]);
     for (const auto& proc : p.value("procedures", Json::array())) {
@@ -119,21 +119,16 @@ TEST_CASE("settings that are one thing are declared as groups; numbers that name
   }
 }
 
-TEST_CASE("overlays: torsion draws only its spoke, and says nothing when it isn't measured") {
-  // The PI, 2026-11-17: "just the horizontal line is fine"; "I don't need the torsion not
-  // measured pill in the eye view" (PLUGINS-SPEC 10).
+TEST_CASE("overlays: torsion draws nothing on the eye, the eye model's grids turning with it") {
+  // The PI, 2026-11-21: "the red torsion line can go. The cornea and sclera already shows the
+  // torsion quite well"; 2026-11-17: "I don't need the torsion not measured pill in the eye view"
+  // (PLUGINS-SPEC 10).
   Tracker t;
   bool found = false;
-  for (const auto& p : describe_plugins()) {
+  for (const auto& p : describe_components()) {
     if (p.value("id", "") != "torsion.iris") continue;
     found = true;
-    REQUIRE(p.contains("overlay"));
-    REQUIRE(p["overlay"].size() == 1);
-    const auto& m = p["overlay"][0];
-    CHECK(m.value("mark", "") == "line");
-    CHECK(m.value("field", "") == "spoke");
-    CHECK_FALSE(m.contains("missing"));
-    CHECK_FALSE(m.contains("value"));
+    CHECK(p.value("overlay", Json::array()).empty());
   }
   CHECK(found);
 }
@@ -143,7 +138,7 @@ TEST_CASE("models: a step fits a model as an output and reads one as an input, n
   // "it should be only inputs and outputs!" (PLUGINS-SPEC 3.3, 5).
   Tracker t;
   auto required = [](const std::string& step, const std::string& model) -> std::optional<bool> {
-    for (const auto& p : describe_plugins()) {
+    for (const auto& p : describe_components()) {
       if (p.value("id", "") != step) continue;
       for (const auto& i : p.value("inputs", oi::Json::array())) {
         if (i.value("id", "") == model) return i.value("required", true);
@@ -152,7 +147,7 @@ TEST_CASE("models: a step fits a model as an output and reads one as an input, n
     return std::nullopt;
   };
   auto fits = [](const std::string& step, const std::string& model) {
-    for (const auto& p : describe_plugins()) {
+    for (const auto& p : describe_components()) {
       if (p.value("id", "") != step) continue;
       for (const auto& o : p.value("outputs", oi::Json::array())) {
         if (o.value("id", "") == model) return true;
@@ -190,7 +185,7 @@ TEST_CASE("overlays: each mark draws a field of an output its step gives, of a t
   Tracker t;
   int marks = 0;
   std::set<std::string> kinds;
-  for (const auto& p : describe_plugins()) {
+  for (const auto& p : describe_components()) {
     if (!p.contains("overlay")) continue;
     std::set<std::string> gives;
     for (const auto& o : p["outputs"]) gives.insert(o.value("id", ""));
@@ -210,8 +205,25 @@ TEST_CASE("overlays: each mark draws a field of an output its step gives, of a t
       if (mark == "cross" || mark == "square") CHECK(f->type == FieldType::Point);
       if (mark == "contour") CHECK(f->type == FieldType::Radial);
       if (mark == "ellipse") CHECK(f->type == FieldType::Ellipse);
-      if (mark == "outline" || mark == "line") CHECK(f->type == FieldType::Polygon);
+      if (mark == "outline") CHECK(f->type == FieldType::Polygon);
       if (mark == "square") CHECK(m.contains("size"));  // its side
+      if (mark == "eye") {
+        // The 3D eye model, worked out where it's drawn: turned by a quaternion field; the model it
+        // draws one its step fits or reads; whether it follows the head, a setting of its step's that's
+        // on or off; its grid's spacing.
+        CHECK(f->type == FieldType::Quaternion);
+        bool has_model = false;
+        for (const char* side : {"inputs", "outputs"}) {
+          for (const auto& o : p[side]) has_model = has_model || o.value("id", "") == m.value("model", "");
+        }
+        CHECK(has_model);
+        bool follows = false;
+        for (const auto& st : p.value("settings", Json::array())) {
+          follows = follows || (st.value("path", "") == m.value("follow", "") && st["default"].is_boolean());
+        }
+        CHECK(follows);
+        CHECK(m.value("step", 0.0) > 0);
+      }
       if (m.contains("size")) {
         const FieldDef* size_list = nullptr;
         const FieldDef* size = find_field(*def, m.value("size", ""), &size_list);
@@ -265,9 +277,9 @@ TEST_CASE("overlays: each mark draws a field of an output its step gives, of a t
                                                            {"missing", "No face"}});
 }
 
-TEST_CASE("every plugin has a short line, for lists (UI-SPEC 13.4)") {
+TEST_CASE("every component has a short line, for lists (UI-SPEC 13.4)") {
   Tracker t;
-  for (const auto& p : describe_plugins()) {
+  for (const auto& p : describe_components()) {
     const std::string summary = p.value("summary", "");
     INFO(p["id"]);
     CHECK_FALSE(summary.empty());
@@ -278,9 +290,9 @@ TEST_CASE("every plugin has a short line, for lists (UI-SPEC 13.4)") {
   }
 }
 
-TEST_CASE("plugins list their settings, per-eye ones once") {
+TEST_CASE("components list their settings, per-eye ones once") {
   Tracker t;
-  const auto pupil = describe_plugins("pupil.centroid");
+  const auto pupil = describe_components("pupil.centroid");
   REQUIRE(pupil.size() == 1);
   REQUIRE(pupil[0]["kind"] == "eye_stage");
   int thresholds = 0;
@@ -310,27 +322,27 @@ TEST_CASE("plugins list their settings, per-eye ones once") {
     if (s["path"] == "pipeline.pupil.angles") REQUIRE_FALSE(s.contains("preview"));
   }
   REQUIRE(thresholds == 1);
-  REQUIRE(describe_plugins("no.such.plugin").empty());
+  REQUIRE(describe_components("no.such.component").empty());
 }
 
-TEST_CASE("plugins.describe works as a command") {
+TEST_CASE("components.describe works as a command") {
   Tracker t;
-  const auto all = t.commands().invoke("plugins.describe");
-  REQUIRE(all["plugins"].size() == describe_plugins().size());
-  const auto one = t.commands().invoke("plugins.describe", {{"id", "saccades.velocity"}});
-  REQUIRE(one["plugins"].size() == 1);
-  REQUIRE(one["plugins"][0]["causal"] == true);
+  const auto all = t.commands().invoke("components.describe");
+  REQUIRE(all["components"].size() == describe_components().size());
+  const auto one = t.commands().invoke("components.describe", {{"id", "saccades.velocity"}});
+  REQUIRE(one["components"].size() == 1);
+  REQUIRE(one["components"][0]["causal"] == true);
 }
 
-TEST_CASE("every kind of plugin is described, for the help") {
+TEST_CASE("every kind of component is described, for the help") {
   Tracker t;
-  const auto kinds = plugin_kinds();
+  const auto kinds = component_kinds();
   std::set<std::string> described;
   for (const auto& k : kinds) {
     INFO(k.dump());
     for (const char* key : {"kind", "name", "one", "short", "user", "developer"}) REQUIRE_FALSE(k.value(key, "").empty());
     described.insert(k["kind"].get<std::string>());
   }
-  for (const auto& p : describe_plugins()) REQUIRE(described.count(p["kind"].get<std::string>()));
-  REQUIRE(t.commands().invoke("plugins.describe")["kinds"] == kinds);
+  for (const auto& p : describe_components()) REQUIRE(described.count(p["kind"].get<std::string>()));
+  REQUIRE(t.commands().invoke("components.describe")["kinds"] == kinds);
 }

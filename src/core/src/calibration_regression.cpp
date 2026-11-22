@@ -1,5 +1,5 @@
 // The gaze calibrations by regression (PLUGINS-SPEC 8.6): the shared base (gaze_regression.hpp),
-// and the core's thin plugin gaze.pupil (the pupil center; a glint when there is one). The others
+// and the core's thin component gaze.pupil (the pupil center; a glint when there is one). The others
 // are their plugins': gaze.dpi in plugins/dpi, gaze.embedding (a webcam network's numbers) in
 // plugins/webcam.
 #include "openiris/gaze_regression.hpp"
@@ -32,7 +32,7 @@ const Target& target_of(const TaggedSample& t, int g) {
   return g >= 0 && g < kEyeCount ? t.eyes[static_cast<std::size_t>(g)] : t.at;
 }
 
-/// Whether a plugin in the profile provides an output.
+/// Whether a component in the profile provides an output.
 bool provided(const SampleLayout& layout, const OutputDef* def) {
   const auto* e = def ? layout.entry(def->index) : nullptr;
   return e && e->producer >= 0;
@@ -427,7 +427,7 @@ FitResult GazeRegression::fit(const std::string& procedure, const std::vector<Ta
 }
 
 /// The inputs used, as the model records them: name, output, its definition's hash, and the model
-/// files (SHA-256) of the plugin that produced it (a network: a new one needs a new calibration).
+/// files (SHA-256) of the component that produced it (a network: a new one needs a new calibration).
 Json GazeRegression::inputs_json(const SampleLayout& layout, const std::vector<int>& used) const {
   Json out = Json::array();
   for (int k : used) {
@@ -438,7 +438,7 @@ Json GazeRegression::inputs_json(const SampleLayout& layout, const std::vector<i
       j["producer"] = producer;
       Json files = Json::array();
       for (const auto& f : model_files()) {
-        if (f.plugin == producer) files.push_back(f.sha256);
+        if (f.component == producer) files.push_back(f.sha256);
       }
       if (!files.empty()) j["model_files"] = files;
     }
@@ -470,7 +470,7 @@ void GazeRegression::decode(const std::shared_ptr<const Model>& model) {
       for (const auto& sha_json : r["model_files"]) {
         const std::string sha = sha_json.get<std::string>();
         bool found = false;
-        for (const auto& f : model_files()) found = found || (f.plugin == producer && f.sha256 == sha);
+        for (const auto& f : model_files()) found = found || (f.component == producer && f.sha256 == sha);
         if (!found) {
           log_warning(name(), "the network behind " + it->def->id + " changed since the calibration: not applied; calibrate again");
           return;
@@ -614,7 +614,7 @@ void GazeRegression::write(SampleBlock& s, int g, Status status, double h, doubl
     p.point = {sx, sy};
     p.point_px = {kNaN, kNaN};
     eyes_now_[static_cast<std::size_t>(g)] = {.status = status, .h = h, .v = v, .x = sx, .y = sy, .quality = quality,
-                                              .basis = basis};
+                                              .basis = basis, .calibrated = s.layout().view_of(static_cast<Eye>(g)) >= 0};
   }
 }
 

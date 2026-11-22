@@ -155,6 +155,9 @@ void LocalClient::declare(const ParamDesc& setting) { call("settings.declare", d
 
 // What is drawn: shared with the engine, nothing copied that the tracker doesn't copy already.
 Display LocalClient::display() { return engine_.tracker().latest_display(); }
+std::shared_ptr<const DebugImage> LocalClient::debug_image(int view, const std::string& step, const std::string& id) {
+  return engine_.tracker().debug_image(view, step, id);
+}
 
 Traces LocalClient::trace_since(double since, std::size_t max_points) { return engine_.tracker().trace_since(since, max_points); }
 Traces LocalClient::trace_of_file(double before, double after, std::size_t max_points) {
@@ -183,7 +186,7 @@ void LocalClient::poll() {
     }
     settings_.reset();  // the edits under way may have changed
     // What reset goes back to: the profile's values and the source's rig numbers.
-    if (dirty.count("profile") != 0 || dirty.count("source") != 0 || dirty.count("plugins") != 0) profile_values_.reset();
+    if (dirty.count("profile") != 0 || dirty.count("source") != 0 || dirty.count("steps") != 0) profile_values_.reset();
   }
   std::deque<std::pair<Done, Reply>> ready;
   {

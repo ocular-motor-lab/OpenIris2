@@ -69,11 +69,11 @@ each field is (`size`, `offset`…), so the files read without the plugin module
 ## Samples: `_samples.tsv`
 
 Tab-separated text with a header row. Missing values are `NaN`. The columns come from the outputs
-the session's plugins produce ([PLUGINS-SPEC 3.10](spec/PLUGINS-SPEC.md#310-at-run-time-the-sample)):
+the session's steps produce ([PLUGINS-SPEC 3.10](spec/PLUGINS-SPEC.md#310-at-run-time-the-sample)):
 their names, units and descriptions are listed in the sidecar (`columns`, each with its `output`,
 `field` and `eye`), made from the same definitions as the file, so they always agree. A profile's
 record list (`record.outputs`, also in the sidecar) can leave outputs out, and then their columns
-are absent; outputs no plugin produces have no columns. Read columns by name, never by position.
+are absent; outputs no step produces have no columns. Read columns by name, never by position.
 
 Each row is a frame set the recording has: its frames are in `_frames.tsv` and the videos, so
 reprocessing makes the row again. A frame set the live path skipped while recording (in real
@@ -146,8 +146,8 @@ T = pd.read_csv('session_samples.tsv', sep='\t')
 `host_time` (when it was logged or decided), `happened_time` (when it happened, host clock: earlier
 for an event found after the fact, a saccade's onset; the same as `host_time` for messages),
 `frame_number` (the sample it was found on; the latest frame for messages), `source` (`ui`,
-`remote`, `settings`, `command`, `core`, a plugin…), `type` (a plugin's event type,
-`saccade_start`; empty for messages), `message`, `data` (a plugin's event fields as JSON:
+`remote`, `settings`, `command`, `core`, a component…), `type` (a component's event type,
+`saccade_start`; empty for messages), `message`, `data` (a component's event fields as JSON:
 `{"eye": "left", "onset_t": 4.5, …}`; empty for messages). Settings changes (spec 13.4) appear as
 `setting <path> = <value> (<origin>)`, or `settings a = 1, b = 2 (<origin>)` for several at once
 (a group's parts); an interactive edit (a dragged slider) as `edit started <path>` and
@@ -325,15 +325,15 @@ end
 
 Every calibration procedure run writes one, recording or not, fitted or not
 ([PLUGINS-SPEC 8.7](spec/PLUGINS-SPEC.md#87-calibration-files)), in `<data folder>/calibrations/`,
-named `<participant>_<date-time>_<plugin>_<procedure>.json` (`P01_20261110-142233_gaze.pupil_grid.json`;
+named `<participant>_<date-time>_<component>_<procedure>.json` (`P01_20261110-142233_gaze.pupil_grid.json`;
 without a participant, the date-time first; `/`, `\`, `:` and spaces become `-`, and a name already
 used gets `_2`, `_3`…). A recording keeps a copy in its own `calibrations/`.
 It's one JSON object, a key per line, the frames a row per line:
 
 | Key | |
 |---|---|
-| `format`, `version` | `"openiris2-calibration"`, 3: the one kind of calibration file, a procedure's run (its models and the frames they were fitted on) |
-| `plugin`, `procedure`, `name` | `gaze.pupil`, `grid`, `Calibrate, 9 targets` |
+| `format`, `version` | `"openiris2-calibration"`, 4: the one kind of calibration file, a procedure's run (its models and the frames they were fitted on) |
+| `component`, `procedure`, `name` | `gaze.pupil`, `grid`, `Calibrate, 9 targets` (the calibration, [PLUGINS-SPEC 18.1](spec/PLUGINS-SPEC.md#181-the-words)) |
 | `time`, `participant` | local time it was written (`2026-11-10T14:22:33`), `recording.participant` |
 | `ok`, `message` | whether it fitted, and its summary (the left-out errors, or why not) |
 | `from` | the file it came from: a refit, or one target on a loaded calibration (`null` otherwise) |
@@ -343,11 +343,11 @@ It's one JSON object, a key per line, the frames a row per line:
 | `placed` | placed by hand ([PLUGINS-SPEC 8.8.1](spec/PLUGINS-SPEC.md#881-the-eye-model-placed-by-hand)): what the person placed on the frame, per eye `center` ([x, y] px), `mm_per_px`, `pupil_distance_mm`, `kappa_deg` ([h, v]), and `zero` (the subject looked at zero); `null` otherwise |
 | `fixations` | on a file's fixations ([PLUGINS-SPEC 8.8.3](spec/PLUGINS-SPEC.md#883-n-targets-on-a-files-fixations)): `window` (the file's frames, first and last), `gaze_from` (`calibration`: the calibration's gaze; `pupil`: each eye's pupil through an average eye), `spread_deg`, `radius_deg` and `min_seconds` (how fixations were found and grouped), and `clusters`: each `found` (where the rough gaze was, [h, v] in degrees), `seconds` (held), and `target` (its index in `targets`, `null`: discarded). `null` otherwise |
 | `images` | the frame's images kept beside the file, when a frame placed by hand was the zero: each `file` (`<this file>_camera<N>.png`, 8-bit gray), `camera`, and `roi` ([x, y, width, height] on the sensor); `[]` otherwise |
-| `pipeline`, `calibration` | the steps in use: the pipeline (`{"frameset": [...], "eye": [...]}`) and the calibration plugins, as `pipeline.set` and `calibration.set` take them and the sidecar keeps them. Loading compares them with the steps in use |
-| `settings` | `{path: value}`: the plugin's settings (`calibration.<plugin>.*`), the display's, and the rig it used (`rig.*`: each camera's lens and place, [PLUGINS-SPEC 8.9](spec/PLUGINS-SPEC.md#89-the-camera-calibration)) |
+| `pipeline`, `calibration` | the steps in use: the pipeline (`{"frameset": [...], "eye": [...]}`) and the calibration steps, as `pipeline.set` and `calibration.set` take them and the sidecar keeps them. Loading compares them with the steps in use |
+| `settings` | `{path: value}`: the calibration's settings (`calibration.<component>.*`), the display's, and the rig it used (`rig.*`: each camera's lens and place, [PLUGINS-SPEC 8.9](spec/PLUGINS-SPEC.md#89-the-camera-calibration)) |
 | `models` | the models fitted, as the sidecar writes models: `id`, `source`, `by`, `fitted_at` (host seconds, `null` if not fitted here), `time`, `values`, `quality`, and `file` for one loaded from a file |
 | `models_before` | the models in effect when it started (one target's base) |
-| `build`, `model_files` | the program's build (`0.1.0+b427aaf`), and the learned models in use: `plugin`, `name`, `version`, `sha256` |
+| `build`, `model_files` | the program's build (`0.1.0+b427aaf`), and the learned models in use: `component`, `name`, `version`, `sha256` |
 | `inputs` | the outputs the frames hold: `id`, `hash` (its definition's; a refit refuses a changed one) and `definition` (the whole definition, so a refit works without the module that made it) |
 | `statuses` | the status codes' names: `{"0": "not_measured", "1": "good", …}` |
 | `frames` | `views` (each view's eye), `cameras` (each view's camera), `columns`, and `rows`: one per collected frame |

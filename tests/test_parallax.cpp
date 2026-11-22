@@ -42,7 +42,7 @@ void set(Tracker& t, const std::string& path, const Json& value) {
 }
 
 void run(Tracker& t, const std::string& plugin, const std::string& procedure) {
-  t.commands().invoke("calibration.start", {{"plugin", plugin}, {"procedure", procedure}});
+  t.commands().invoke("calibration.start", {{"component", plugin}, {"procedure", procedure}});
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 120.0));
   INFO(t.calibration_status().dump());
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
@@ -88,7 +88,7 @@ TEST_CASE("parallax: each eye's own direction to a target, and where its line of
 
 TEST_CASE("parallax: the pupil regression on synthetic eyes, each eye's gaze and its point on the screen") {
   Tracker t;
-  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.pupil"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil"})}});
   set(t, "calibration.gaze.pupil.settle", 0.3);
   set(t, "calibration.gaze.pupil.collect", 0.25);
   set(t, "calibration.display.distance", 600.0);
@@ -284,7 +284,7 @@ TEST_CASE("the head in the rig from the eye models placed by hand: each globe li
   REQUIRE(source);
   const RenderedEyeParams p = source->params();
   source->show_target(true, 0, 0, kFarAway);
-  t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "by_hand"}});
+  t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "by_hand"}});
   REQUIRE(t.commands().invoke("calibration.placing")["images"].size() == 2);
   Json placed = Json::object();
   for (const Eye eye : kEyes) {
@@ -379,7 +379,7 @@ TEST_CASE("where an eye's globe is and shows: the eye model, the head's pose and
     settle();
     const RenderedEyeParams placed_at = source->params();
     source->show_target(true, 0, 0, kFarAway);
-    t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "by_hand"}});
+    t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "by_hand"}});
     REQUIRE(t.commands().invoke("calibration.placing")["images"].size() == 2);
     Json placed = Json::object();
     std::array<Point, kEyeCount> placed_px{};

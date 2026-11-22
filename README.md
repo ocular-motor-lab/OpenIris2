@@ -12,7 +12,7 @@ targets Windows, Linux and macOS.
 
 1. **Multiplatform:** Windows, Linux and macOS.
 2. **Extendable and flexible:** from webcams to headsets to high-speed infrared cameras. Cameras,
-   tracking steps, calibrations and analyses are plugins.
+   tracking steps, calibrations and analyses are components that plugins give.
 3. **Fast enough for gaze-contingent experiments, and never losing a frame:** live samples go out
    at once, with measured latency ([Anderson, Cooper & Otero-Millan, 2026](https://doi.org/10.3758/s13428-025-02864-3)),
    and every frame is recorded.

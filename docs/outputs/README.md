@@ -1,10 +1,10 @@
 # Output definitions
 
-Each file here defines one **output**: a small, named piece of data that plugins produce and use,
+Each file here defines one **output**: a small, named piece of data that components produce and use,
 such as the pupil's center or the glints. Producers and consumers refer to it by its ID, never to
 each other. The rules are in [PLUGINS-SPEC.md](../spec/PLUGINS-SPEC.md) (sections 3 and 10).
 
-**Status: in use.** The build generates the C++ structs plugins write through, and the layout of
+**Status: in use.** The build generates the C++ structs components write through, and the layout of
 each sample, from these files ([PLUGINS-SPEC 3.10](../spec/PLUGINS-SPEC.md#310-at-run-time-the-sample));
 recordings take their column descriptions from them. The outputs marked `draft` may still change
 with the calibration design.
@@ -81,7 +81,7 @@ when its module loads.
 
 ## What sources and the core hand on
 
-Not measures: the images and timing every plugin works from. A source produces them according
+Not measures: the images and timing every component works from. A source produces them according
 to what each camera sees (`cameras.N.sees`); the core makes eye images from eye regions and
 shows calibration targets. The diagram in Settings · Data pipeline draws them like any output.
 

@@ -16,7 +16,7 @@
 #include "openiris/calibration.hpp"
 #include "openiris/head_angles.hpp"
 #include "openiris/clock.hpp"
-#include "openiris/plugin_catalog.hpp"
+#include "openiris/component_catalog.hpp"
 #include "openiris/rig.hpp"
 #include "openiris/synthetic.hpp"
 #include "openiris/tracker.hpp"
@@ -108,9 +108,9 @@ TEST_CASE("the model store replaces and clears the fitted models, and keeps the 
   CHECK(store.get("oi/model/camera"));
 }
 
-TEST_CASE("calibration plugins describe their procedures in the catalog") {
+TEST_CASE("calibrations describe their procedures in the catalog") {
   Tracker t;  // registers the built-in plugins
-  const auto gaze = describe_plugins("gaze.pupil");
+  const auto gaze = describe_components("gaze.pupil");
   REQUIRE(gaze.size() == 1);
   CHECK(gaze[0]["kind"] == "calibration");
   REQUIRE(gaze[0].contains("procedures"));
@@ -120,19 +120,19 @@ TEST_CASE("calibration plugins describe their procedures in the catalog") {
   CHECK(fits_its_model);
 }
 
-TEST_CASE("a procedure needs tracking, and a plugin in use") {
+TEST_CASE("a procedure needs tracking, and its calibration in use") {
   Tracker t;
-  REQUIRE_THROWS_AS(t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}}), CommandError);
-  t.commands().invoke("calibration.set", {{"plugins", Json::array()}});
+  REQUIRE_THROWS_AS(t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}}), CommandError);
+  t.commands().invoke("calibration.set", {{"steps", Json::array()}});
   t.set_analysis(Json::array({"blinks.status"}));  // no gaze calibration: no saccades (PLUGINS-SPEC 7)
   t.commands().invoke("tracking.start");
-  REQUIRE_THROWS_AS(t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}}), CommandError);
+  REQUIRE_THROWS_AS(t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}}), CommandError);
   t.commands().invoke("tracking.stop");
 }
 
 TEST_CASE("a 9-point gaze calibration on synthetic eyes gives gaze in degrees") {
   Tracker t;
-  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.pupil"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil"})}});
   // Short phases, so the test is quick: the synthetic subject gets to a target in 0.15 s.
   t.commands().invoke("settings.set", {{"path", "calibration.gaze.pupil.settle"}, {"value", 0.3}});
   t.commands().invoke("settings.set", {{"path", "calibration.gaze.pupil.collect"}, {"value", 0.25}});
@@ -146,7 +146,7 @@ TEST_CASE("a 9-point gaze calibration on synthetic eyes gives gaze in degrees") 
     CHECK_FALSE(s->read<out::GazeAngles>(Eye::Left).good());
   }
 
-  const Json started = t.commands().invoke("calibration.start", {{"plugin", "gaze.pupil"}, {"procedure", "grid"}});
+  const Json started = t.commands().invoke("calibration.start", {{"component", "gaze.pupil"}, {"procedure", "grid"}});
   CHECK(started["active"] == true);
   CHECK(started["targets"] == 9);
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 20.0));
@@ -207,8 +207,8 @@ TEST_CASE("both eyes together and the vergence, from a calibration's per-eye gaz
     // Converging 4 deg, the left eye 1 deg higher, the tops of the eyes turned 2 deg toward each
     // other (the left eye clockwise, the right counterclockwise, as the subject sees them).
     auto s = SampleBlock::make(layout);
-    both.write(*s, {G{.status = Status::Good, .h = 3, .v = 1.5, .torsion = 1, .x = 30, .y = 10},
-                    G{.status = Status::Good, .h = -1, .v = 0.5, .torsion = -1, .x = -10, .y = 6}});
+    both.write(*s, {G{.status = Status::Good, .h = 3, .v = 1.5, .torsion = 1, .x = 30, .y = 10, .calibrated = true},
+                    G{.status = Status::Good, .h = -1, .v = 0.5, .torsion = -1, .x = -10, .y = 6, .calibrated = true}});
     const auto c = s->read<out::GazeConjugateAngles>();
     REQUIRE(c.good());
     CHECK(c->h == 1.0);
@@ -224,13 +224,24 @@ TEST_CASE("both eyes together and the vergence, from a calibration's per-eye gaz
     CHECK(p->point.y == 8.0);
   }
   {
-    // The left eye lost (a blink): both together is the right eye's, no vergence.
+    // The left eye lost (a blink), both calibrated: no both together (the right eye alone would
+    // jump by half the vergence), with the lost eye's reason; no vergence.
     auto s = SampleBlock::make(layout);
-    both.write(*s, {G{.status = Status::NoPupil}, G{.status = Status::Good, .h = -1, .v = 0.5, .x = -10, .y = 6}});
+    both.write(*s, {G{.status = Status::NoPupil, .calibrated = true},
+                    G{.status = Status::Good, .h = -1, .v = 0.5, .x = -10, .y = 6, .calibrated = true}});
+    CHECK(s->read<out::GazeConjugateAngles>().status() == Status::NoPupil);
+    CHECK(s->read<out::GazeConjugateScreenPoint>().status() == Status::NoPupil);
+    CHECK(s->read<out::GazeVergence>().status() == Status::NoPupil);
+  }
+  {
+    // Only the right eye calibrated (a monocular rig, or the left eye's fit failed): both together
+    // is the right eye's, on every frame.
+    auto s = SampleBlock::make(layout);
+    both.write(*s, {G{}, G{.status = Status::Good, .h = -1, .v = 0.5, .x = -10, .y = 6, .calibrated = true}});
     REQUIRE(s->read<out::GazeConjugateAngles>().good());
     CHECK(s->read<out::GazeConjugateAngles>()->h == -1.0);
     CHECK(s->read<out::GazeConjugateScreenPoint>()->point.x == -10.0);
-    CHECK(s->read<out::GazeVergence>().status() == Status::NoPupil);
+    CHECK(s->read<out::GazeVergence>().status() == Status::NotMeasured);
   }
   {
     // Torsion in one eye only: h and v vergence, no torsional.
@@ -259,7 +270,7 @@ TEST_CASE("a procedure can be stopped, and nothing is fitted") {
   Tracker t;
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 50; }, 5.0));
-  t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "grid"}});
+  t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "grid"}});
   REQUIRE(wait_for([&] { return t.calibration_status().value("phase", "") != "waiting"; }, 5.0));
   const Json stopped = t.commands().invoke("calibration.stop");
   CHECK(stopped["active"] == false);
@@ -277,7 +288,7 @@ Quaternion head_q(double yaw, double pitch, double roll) { return quaternion_fro
 struct HeadBench {
   Settings settings;
   FrameSetStagePtr sensor, fixed;
-  CalibrationPluginPtr reference;
+  CalibrationPtr reference;
   Out<out::HeadTrackerPose> tracker;
   Out<out::HeadCameraPose> camera;
   SampleLayoutPtr layout;
@@ -439,16 +450,16 @@ TEST_CASE("the head fixed: where the rig puts it, as the eye model's calibration
 
 TEST_CASE("gaze.pupil before a grid: one target places an average eye's map (PLUGINS-SPEC 8.8)") {
   Tracker t;
-  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.pupil"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil"})}});
   // The synthetic eyes' rig: 150 px per unit sine of an average eye (10.4 mm): 0.0693 mm per pixel.
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
   // No grid yet: one target is enough.
   const Json list = t.calibration_list();
-  for (const auto& p : list["plugins"]) {
+  for (const auto& p : list["calibrations"]) {
     for (const auto& proc : p["procedures"]) CHECK(proc["ready"] == true);
   }
-  t.commands().invoke("calibration.start", {{"plugin", "gaze.pupil"}, {"procedure", "one_point"}});
+  t.commands().invoke("calibration.start", {{"component", "gaze.pupil"}, {"procedure", "one_point"}});
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 10.0));
   INFO(t.calibration_status().dump());
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
@@ -509,7 +520,7 @@ TEST_CASE("gaze.pupil before a grid: one target places an average eye's map (PLU
 namespace {
 // A calibration that gives one gaze for both eyes, as a webcam network's does (gaze.embedding),
 // fixed: for the traces' test.
-class JointGazeForTest : public CalibrationPlugin {
+class JointGazeForTest : public Calibration {
  public:
   [[nodiscard]] std::string name() const override { return "test.both_eyes"; }
   void declare(Declarations& d) override {

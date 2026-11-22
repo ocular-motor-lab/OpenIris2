@@ -242,7 +242,7 @@ TEST_CASE("shm: the C header reads the same samples") {
   t.stop();
 }
 
-TEST_CASE("shm: when tracking starts with other plugins, the fields change and readers see it") {
+TEST_CASE("shm: when tracking starts with other steps, the fields change and readers see it") {
   Tracker t;
   const std::string name = unique_name("oi2gen");
   ShmWriter writer(t, name, 64, {"*"});

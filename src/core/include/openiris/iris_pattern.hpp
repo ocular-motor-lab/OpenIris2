@@ -37,6 +37,9 @@ class IrisPattern {
  public:
   static constexpr int kWedges = 12;
   static constexpr int kMaxShift = 180;  ///< samples: 45° at 0.25° a sample
+  /// Each ring's samples are clipped at this many of its spreads (read).
+  static constexpr float kClip = 1.5f;
+
 
   /// `rings` × `angles` samples.
   void resize(int rings, int angles);
@@ -53,9 +56,11 @@ class IrisPattern {
   /// axis (kappa fixed in it), the pupil's axis and the rings seen through the cornea. False when
   /// the pupil's size isn't known. Each ring's fine
   /// structure: minus its moving average over 30°, in units of its spread, clipped at 1.5. False
-  /// when the pupil's axis or the rings can't be placed.
+  /// when the pupil's axis or the rings can't be placed. `gray`, when given (a debug image,
+  /// PLUGINS-SPEC 10): each ring's gray levels as read, before its filtering (rings × angles, NaN
+  /// where nothing counted).
   bool read(const Eye3D& eye, const GrayView& image, const Point& pupil, double pupil_r, const std::vector<IrisMask>& masks,
-            float* out);
+            float* out, float* gray = nullptr);
   /// The pupil's frame last read (its axis, left and up): a shift found is a turn about the axis
   /// from it.
   [[nodiscard]] const Quaternion& pupil_frame() const { return pupil_frame_; }

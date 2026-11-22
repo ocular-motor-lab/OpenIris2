@@ -58,6 +58,12 @@ void Pipeline::reorder(const std::vector<int>& order) {
   next.reserve(stages_.size());
   for (int i : order) next.push_back(std::move(stages_.at(static_cast<std::size_t>(i))));
   stages_ = std::move(next);
+  debug_slots_.clear();  // set again once declared in this order
+}
+
+void Pipeline::set_debug(std::shared_ptr<DebugImages> board, std::vector<std::vector<int>> slots) {
+  debug_ = std::move(board);
+  debug_slots_ = std::move(slots);
 }
 
 void Pipeline::reset() {
@@ -79,6 +85,11 @@ const StepImage* ViewContext::get(const ImageIn& in) const {
   return images ? images->get(in.def()).get() : nullptr;
 }
 
+DebugImage* ViewContext::debug(const DebugImageOut& out) const {
+  if (!debug_images || out.index() < 0 || out.index() >= debug_count) return nullptr;
+  return debug_images->take(debug_slots[out.index()]);
+}
+
 void Pipeline::process(ViewContext& v) {
   v.images = &images_;
   images_.begin_frame();
@@ -87,8 +98,19 @@ void Pipeline::process(ViewContext& v) {
     // Each step sees the past only as far back as it declared.
     const double window = i < windows_.size() ? windows_[i] : 0.0;
     v.past = window > 0 && v.past_samples ? Past(v.past_samples, window, v.now, v.period) : Past{};
+    // Its debug images (PLUGINS-SPEC 10): published once it ran, when it made them.
+    const std::vector<int>* debug = debug_ && i < debug_slots_.size() && !debug_slots_[i].empty() ? &debug_slots_[i] : nullptr;
+    v.debug_images = debug ? debug_.get() : nullptr;
+    v.debug_slots = debug ? debug->data() : nullptr;
+    v.debug_count = debug ? static_cast<int>(debug->size()) : 0;
     stages_[i]->process(v);
+    if (debug) {
+      for (const int slot : *debug) debug_->publish(slot, v.info.frame_number);
+    }
   }
+  v.debug_images = nullptr;
+  v.debug_slots = nullptr;
+  v.debug_count = 0;
 }
 
 }  // namespace oi

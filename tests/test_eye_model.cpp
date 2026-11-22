@@ -19,11 +19,12 @@
 #include "openiris/calibration_file.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/eye_model.hpp"
+#include "openiris/globe.hpp"
 #include "openiris/head_angles.hpp"
 #include "openiris/rig.hpp"
 #include "openiris/sample_codec.hpp"
 #include "openiris/pipeline.hpp"
-#include "openiris/plugin_catalog.hpp"
+#include "openiris/component_catalog.hpp"
 #include "openiris/rendered_eye.hpp"
 #include "openiris/tracker.hpp"
 #include "rendered_support.hpp"
@@ -47,7 +48,7 @@ bool wait_for(const std::function<bool()>& done, double seconds) {
 /// The eye model on its own: a pupil (and glints) before it, two eyes.
 struct Bench {
   Settings settings;
-  CalibrationPluginPtr plugin;
+  CalibrationPtr plugin;
   Out<out::PupilCenter> center;
   Out<out::Glints> glints;
   Out<out::IrisSize> iris;
@@ -617,7 +618,7 @@ TEST_CASE("a grid fits the eye, the camera where the rig says, corrects what's l
 
 TEST_CASE("the eye model on synthetic eyes: one target, then a grid") {
   Tracker t;
-  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.eye_model"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model"})}});
   // The synthetic eyes' rig gives the pixel size: 150 px per unit sine of a typical eye.
   CHECK_THAT(eye_view(camera_rig(*t.settings().snapshot(), 0), 0).mm_per_px, WithinAbs(10.4 / 150, 1e-9));
   t.commands().invoke("settings.set", {{"path", "calibration.gaze.eye_model.settle"}, {"value", 0.3}});
@@ -639,7 +640,7 @@ TEST_CASE("the eye model on synthetic eyes: one target, then a grid") {
     }
   };
 
-  t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "one_point"}});
+  t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "one_point"}});
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 10.0));
   INFO(t.calibration_status().dump());
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
@@ -648,7 +649,7 @@ TEST_CASE("the eye model on synthetic eyes: one target, then a grid") {
   look(6, -4, 0.5);
   CHECK(t.latest_sample()->read<out::GazeAngles>(Eye::Left)->basis == gaze_basis::kAverage);
 
-  const Json started = t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "grid"}});
+  const Json started = t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "grid"}});
   CHECK(started["targets"] == 9);
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 20.0));
   INFO(t.calibration_status().dump());
@@ -675,7 +676,7 @@ TEST_CASE("the eye model on synthetic eyes: one target, then a grid") {
 
   // One target after the grid (PLUGINS-SPEC 8.8): the drift, how far the fitted model was off at
   // the target before placing the eye again. Nothing moved, so it's small, and gaze stays right.
-  t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "one_point"}});
+  t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "one_point"}});
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 10.0));
   INFO(t.calibration_status().dump());
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
@@ -691,7 +692,7 @@ TEST_CASE("the eye model on synthetic eyes: one target, then a grid") {
 
 TEST_CASE("the eye model lists its settings, so the interface shows them; the iris's width is the core's") {
   Tracker t;
-  const auto plugin = describe_plugins("gaze.eye_model");
+  const auto plugin = describe_components("gaze.eye_model");
   REQUIRE(plugin.size() == 1);
   std::set<std::string> paths;
   for (const auto& st : plugin[0]["settings"]) paths.insert(st.value("path", ""));
@@ -700,12 +701,12 @@ TEST_CASE("the eye model lists its settings, so the interface shows them; the ir
   CHECK_FALSE(paths.count("subject.iris_mm"));
   CHECK_FALSE(paths.count("view.mm_per_px"));
   // The typed-in iris size went (decision 4).
-  CHECK(describe_plugins("iris.manual").empty());
+  CHECK(describe_components("iris.manual").empty());
 }
 
 TEST_CASE("the iris's true width: one setting, the core's, whatever the profile (PLUGINS-SPEC 8.13)") {
   Tracker t;
-  t.commands().invoke("calibration.set", {{"plugins", Json::array()}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array()}});
   t.set_analysis(Json::array({"blinks.status"}));  // no gaze, so no saccades (PLUGINS-SPEC 7)
   t.commands().invoke("pipeline.set", {{"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid", "torsion.iris"}}});
   INFO(Json(t.plugin_problems()).dump());
@@ -740,13 +741,13 @@ TEST_CASE("the iris's width locked while calibrated, cleared, and loaded back wi
   const fs::path data = fs::temp_directory_path() / ("openiris2-test-iris-lock-" + std::to_string(std::random_device{}()));
   Tracker t;
   t.commands().invoke("settings.set", {{"path", "recording.folder"}, {"value", data.string()}});
-  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.eye_model"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model"})}});
   t.commands().invoke("settings.set", {{"path", "calibration.gaze.eye_model.settle"}, {"value", 0.1}});
   t.commands().invoke("settings.set", {{"path", "calibration.gaze.eye_model.collect"}, {"value", 0.15}});
   t.commands().invoke("settings.set", {{"path", "subject.iris_mm.left"}, {"value", 12.4}});
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 30; }, 5.0));
-  t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "one_point"}});
+  t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "one_point"}});
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 10.0));
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
   const auto eye = t.models().get("oi/model/eye");
@@ -805,7 +806,7 @@ namespace {
 /// before it, two eyes, a camera on each.
 struct HandBench {
   Settings settings;
-  CalibrationPluginPtr model;
+  CalibrationPtr model;
   Out<out::PupilCenter> center;
   Out<out::Glints> glints;
   Out<out::IrisSize> iris;
@@ -1112,30 +1113,331 @@ TEST_CASE("one target after a placement by hand moves the globe and says how far
   CHECK(gaze[0]->basis == gaze_basis::kByHand);
 }
 
-TEST_CASE("the eye model drawn for placing it: the iris's ellipse and the globe") {
+TEST_CASE("the eye's outline: the limbus where the cornea is as wide as the iris, the globe through it") {
   // Le Grand's eye with an 11.7 mm iris, the rendered eyes': the limbus 10.86 mm in front of the
   // center of rotation, the sclera 12.34 mm around it.
   const EyeOutline o = eye_outline(EyeShape{}, 11.7);
   CHECK_THAT(o.limbus_depth_mm, WithinAbs(10.859, 1e-3));
   CHECK_THAT(o.globe_radius_mm, WithinAbs(12.335, 1e-3));
-  // Looking at the camera: the pupil on the center, the iris a circle.
-  EyeDrawing d = eye_drawing(100, 80, 0.05, EyeShape{}, 100, 80, 11.7);
-  REQUIRE(d.valid);
-  CHECK_THAT(d.limbus_major, WithinAbs(5.85 / 0.05, 1e-9));
-  CHECK_THAT(d.limbus_minor, WithinAbs(d.limbus_major, 1e-9));
-  CHECK_THAT(d.globe_r, WithinAbs(12.335 / 0.05, 0.05));
-  // Turned 30° to the image's right: narrower along the turn by cos 30°, the cornea and the limbus
-  // on the axis.
-  const double off = 10.4 * 0.5 / 0.05;
-  d = eye_drawing(100, 80, 0.05, EyeShape{}, 100 + off, 80, 11.7);
-  REQUIRE(d.valid);
-  CHECK_THAT(d.turned_deg, WithinAbs(30, 1e-9));
-  CHECK_THAT(d.limbus_minor / d.limbus_major, WithinAbs(std::cos(30 * kRadPerDeg), 1e-9));
-  CHECK_THAT(d.limbus_x, WithinAbs(100 + off * o.limbus_depth_mm / 10.4, 1e-9));
-  CHECK_THAT(d.cornea_x, WithinAbs(100 + off * 5.7 / 10.4, 1e-9));
-  CHECK_THAT(std::cos(d.limbus_angle), WithinAbs(0, 1e-9));  // the major axis up and down
-  // The pupil beyond the pupil's sphere: no eye puts it there.
-  CHECK_FALSE(eye_drawing(100, 80, 0.05, EyeShape{}, 100 + 300, 80, 11.7).valid);
+  CHECK_THAT(o.limbus_radius_mm, WithinAbs(5.85, 1e-12));
+}
+
+namespace {
+
+/// The point of `el` at parameter t (rad from its major axis).
+Point ellipse_point(const Ellipse& el, double t) {
+  const double a = el.angle * kRadPerDeg, u = 0.5 * el.major * std::cos(t), v = 0.5 * el.minor * std::sin(t);
+  return {el.center.x + u * std::cos(a) - v * std::sin(a), el.center.y + u * std::sin(a) + v * std::cos(a)};
+}
+/// How far (x, y) is from `el`'s outline, in its own terms: 0 on it.
+double off_ellipse(const Ellipse& el, double x, double y) {
+  const double a = el.angle * kRadPerDeg, dx = x - el.center.x, dy = y - el.center.y;
+  const double u = dx * std::cos(a) + dy * std::sin(a), v = -dx * std::sin(a) + dy * std::cos(a);
+  return std::hypot(u / (0.5 * el.major), v / (0.5 * el.minor)) - 1.0;
+}
+/// Where the camera's ray through (x, y) meets the plane through `p` across `normal`.
+Vec3 ray_on_plane(const Camera& camera, double x, double y, const Vec3& p, const Vec3& normal) {
+  const Vec3 o = camera.position(), d = camera.frame_from_camera.turn(camera.lens.ray(x, y));
+  return o + (dot(p - o, normal) / dot(d, normal)) * d;
+}
+
+}  // namespace
+
+TEST_CASE("a circle in 3D through the camera's pinhole: exactly an ellipse") {
+  Camera camera;
+  camera.lens = {.known = true, .mirrored = false, .f = 800.0, .cx = 320.0, .cy = 240.0};
+  // Facing the camera on its axis: a circle f r / z wide about the lens's center.
+  Ellipse el;
+  REQUIRE(circle_in_image(camera, {.x = 0, .y = 0, .z = 50}, {.x = 0, .y = 0, .z = 1}, 5.0, el));
+  CHECK_THAT(el.center.x, WithinAbs(320, 1e-9));
+  CHECK_THAT(el.center.y, WithinAbs(240, 1e-9));
+  CHECK_THAT(el.major, WithinAbs(2 * 800 * 5.0 / 50, 1e-9));
+  CHECK_THAT(el.minor, WithinAbs(el.major, 1e-9));
+  // Tilted and off the axis, the camera turned and moved, direct and through a mirror: the circle's
+  // points show on the ellipse, and the camera's rays through the ellipse meet the circle.
+  for (const bool mirrored : {false, true}) {
+    INFO("mirrored " << mirrored);
+    camera.lens.mirrored = mirrored;
+    camera.frame_from_camera = {.rotation = quaternion_about(unit({.x = 0.3, .y = -1, .z = 0.2}), 0.4),
+                                .translation = {.x = 4, .y = -7, .z = 2}};
+    const Vec3 c = camera.frame_from_camera({.x = 6, .y = -3, .z = 45});
+    const Vec3 n = unit({.x = 0.5, .y = 0.2, .z = -1});
+    const double r = 5.85;
+    REQUIRE(circle_in_image(camera, c, n, r, el));
+    CHECK(el.major > el.minor);
+    CHECK(el.angle >= -90);
+    CHECK(el.angle < 90);
+    const Vec3 e1 = unit(cross(n, {.x = 0, .y = 0, .z = 1})), e2 = cross(n, e1);
+    for (int k = 0; k < 24; ++k) {
+      const double t = 2 * kPi * k / 24;
+      double x = 0, y = 0;
+      REQUIRE(camera.project(c + r * (std::cos(t) * e1 + std::sin(t) * e2), x, y));
+      CHECK_THAT(off_ellipse(el, x, y), WithinAbs(0, 1e-9));
+      const Point q = ellipse_point(el, t);
+      CHECK_THAT(norm(ray_on_plane(camera, q.x, q.y, c, n) - c), WithinAbs(r, 1e-9));
+    }
+  }
+  // Edge on, or partly behind the camera: no ellipse.
+  camera.frame_from_camera = {};
+  CHECK_FALSE(circle_in_image(camera, {.x = 0, .y = 0, .z = 50}, unit({.x = 0, .y = 50, .z = 0}), 5.0, el));
+  CHECK_FALSE(circle_in_image(camera, {.x = 0, .y = 0, .z = 3}, {.x = 1, .y = 0, .z = 0}, 5.0, el));
+  camera.lens.known = false;
+  CHECK_FALSE(circle_in_image(camera, {.x = 0, .y = 0, .z = 50}, {.x = 0, .y = 0, .z = 1}, 5.0, el));
+}
+
+TEST_CASE("the eye model on the image, drawn from the model and the gaze given: its center, its spheres, the iris and "
+          "the meridians where its camera shows them") {
+  Bench bench;
+  const Subject typical = Subject::typical(bench);
+  const auto rig = std::make_shared<const Rig>(rig_from_values(bench.models.get(out::ModelCamera::kId)->values));
+  // What an interface draws the eye mark with (nothing of it in the sample): the model in effect,
+  // the head model, and each frame the eye's orientation.
+  std::array<EyeModelOnImage, kEyeCount> on_image;
+  auto draw = [&](const SampleBlock& sample, int e, const Quaternion& q, EyeInImage& out) {
+    return on_image[static_cast<std::size_t>(e)](sample, sample.layout().view_of(static_cast<Eye>(e)), q, rig,
+                                                  bench.models.get(out::ModelEye::kId),
+                                                  bench.models.get(out::ModelHead::kId), true, out);
+  };
+  // No model, no gaze: nothing to draw.
+  auto s = typical.sample(bench, 0, 0);
+  (void)bench.gaze(*s);
+  EyeInImage none;
+  CHECK_FALSE(s->read<out::GazeEyeOrientation>(Eye::Left).good());
+  CHECK_FALSE(draw(*s, 0, kNoTurn, none));
+  // One target places the typical eye exactly: the model on the image is the eye's, through its
+  // camera (the rig's, through a mirror), the eye turned 12° and −7°.
+  const auto r = bench.fit("one_point", typical.look_at(bench, {{0, 0}}));
+  INFO(r.message);
+  REQUIRE(r.ok);
+  // Turned 12° and −7°, all of the iris shows (each point's ray enters the cornea well inside its
+  // cap); turned 35°, the limbus hides some of it.
+  for (const auto& [h, v] : {std::pair{12.0, -7.0}, std::pair{35.0, 0.0}})
+  for (int e = 0; e < kEyeCount; ++e) {
+    s = typical.sample(bench, h, v);
+    (void)bench.gaze(*s);
+    INFO("eye " << e << ", turned " << h << "° and " << v << "°");
+    const Eye3D& eye = typical.eyes[static_cast<std::size_t>(e)];
+    const auto orientation = s->read<out::GazeEyeOrientation>(static_cast<Eye>(e));
+    REQUIRE(orientation.good());
+    EyeInImage drawn_value;
+    REQUIRE(draw(*s, e, orientation->quaternion, drawn_value));
+    const EyeInImage* drawn = &drawn_value;
+    double x = 0, y = 0;
+    REQUIRE(eye.camera.project(eye.center, x, y));
+    CHECK_THAT(drawn->center.x, WithinAbs(x, 1e-6));
+    CHECK_THAT(drawn->center.y, WithinAbs(y, 1e-6));
+    const EyeOutline o = eye_outline(eye.shape, eye.iris_mm);
+    const Quaternion own = quaternion_product(eye_orientation(fick_direction(h, v), 0.0), kappa_turn(eye.kappa_h, eye.kappa_v));
+    const Vec3 axis = rotate(own, {.x = 1, .y = 0, .z = 0});
+    const Vec3 limbus = eye.center + o.limbus_depth_mm * axis;
+    const Vec3 cornea = eye.center + eye.shape.cornea_offset_mm * axis;
+    for (int k = 0; k < 16; ++k) {
+      const double t = 2 * kPi * k / 16;
+      // The globe's outline: the camera's rays through it graze the sclera's sphere.
+      const Point g = ellipse_point(drawn->globe, t);
+      CHECK_THAT(eye_ray_distance(eye, g.x, g.y), WithinAbs(o.globe_radius_mm, 1e-6));
+    }
+    // The iris: its edge on its own plane, behind the limbus, where the cornea shows it. Points of it
+    // between those the ellipse was fitted through are on it too, within a tenth of a pixel, and on
+    // the arc drawn; turned 14° from the camera, the limbus hides some of it: those, refracted
+    // through the cornea's whole sphere, are on the ellipse too, off the arc.
+    const Vec3 plane = eye.center + real_pupil_distance_mm(eye.shape) * axis;
+    const double root = o.limbus_radius_mm / cornea_magnification(eye.shape);
+    const double ea = drawn->iris.angle * kRadPerDeg;
+    int shown = 0;
+    for (int k = 0; k < 64; ++k) {
+      const double a = 2 * kPi * (k + 0.5) / 64;
+      const Vec3 across = std::cos(a) * rotate(own, {.x = 0, .y = 1, .z = 0}) + std::sin(a) * rotate(own, {.x = 0, .y = 0, .z = 1});
+      double x = 0, y = 0;
+      REQUIRE(eye.camera.project(eye.center + eye.shape.pupil_distance_mm * axis + o.limbus_radius_mm * across, x, y));
+      const double sx = x, sy = y;
+      const bool seen = eye_show_through_cornea(eye, axis, plane + root * across, x, y);
+      if (!seen) {
+        x = sx;
+        y = sy;
+        // Not even through the cornea's whole sphere (turned far): hidden, not on the ring drawn.
+        if (!eye_show_through_cornea(eye, axis, plane + root * across, x, y, true)) continue;
+      }
+      shown += seen ? 1 : 0;
+      // Refraction bends the ring off an ellipse the more the eye turns: within a tenth of a pixel
+      // turned 12°; turned 35° (40° from the right eye's camera, with kappa), next to the part whose
+      // rays would pass the cornea's outline, up to 0.6 px.
+      CHECK(std::abs(off_ellipse(drawn->iris, x, y)) * 0.5 * drawn->iris.minor < (h < 20 ? 0.1 : 0.75));
+      const double dx = x - drawn->iris.center.x, dy = y - drawn->iris.center.y;
+      const double t = std::atan2((-dx * std::sin(ea) + dy * std::cos(ea)) / (0.5 * drawn->iris.minor),
+                                  (dx * std::cos(ea) + dy * std::sin(ea)) / (0.5 * drawn->iris.major)) / kRadPerDeg;
+      // On an arc seen when seen, off them when not: half a degree at their ends; turned 35°, an
+      // arc's end next to the part past the cornea's outline up to 4° short (the search for a point
+      // so near the outline can fail where it does show, and the arc's end is found by halving).
+      double nearest = 360.0;  // how far it is past the nearest arc's end (negative: inside it)
+      for (int k = 0; k < drawn->iris_arcs; ++k) {
+        const auto& arc = drawn->iris_seen[static_cast<std::size_t>(k)];
+        const double ahead = std::fmod(std::fmod(t - arc.from, 360.0) + 360.0, 360.0), length = arc.to - arc.from;
+        nearest = std::min(nearest, ahead <= length ? -std::min(ahead, length - ahead) : std::min(ahead - length, 360.0 - ahead));
+      }
+      const double ends = h < 20 ? 0.5 : 5.0;
+      if (seen) CHECK(nearest <= ends);
+      else CHECK(nearest >= -ends);
+    }
+    double arcs = 0;
+    for (int k = 0; k < drawn->iris_arcs; ++k) arcs += drawn->iris_seen[static_cast<std::size_t>(k)].to - drawn->iris_seen[static_cast<std::size_t>(k)].from;
+    UNSCOPED_INFO("shown " << shown << " of 64, " << drawn->iris_arcs << " arcs, " << arcs << "°");
+    if (h < 20) {
+      CHECK(shown == 64);
+      CHECK(drawn->iris_arcs == 1);
+      CHECK(arcs == 360);
+    } else {
+      CHECK(shown > 16);
+      CHECK(shown < 64);
+      CHECK(arcs < 360);
+      CHECK_THAT(arcs, WithinAbs(360.0 * shown / 64, 360.0 / 16));  // as much of it as the points seen
+    }
+    // The limbus's ring, where the cornea's grid ends (not drawn: the iris is, behind it).
+    Ellipse limbus_ring;
+    REQUIRE(circle_in_image(eye.camera, limbus, axis, o.limbus_radius_mm, limbus_ring));
+    // The pupil inside the iris, the iris inside the globe.
+    const auto pupil = s->read<out::PupilCenter>(static_cast<Eye>(e));
+    CHECK(off_ellipse(drawn->iris, pupil->center.x, pupil->center.y) < -0.5);
+    CHECK(off_ellipse(drawn->globe, drawn->iris.center.x, drawn->iris.center.y) < -0.3);
+    // The pupil's axis, drawn from the pupil to the cornea's apex: the model's pupil where the pupil
+    // is seen (one target placed the eye exactly), the apex on the line from the center through it,
+    // beyond it.
+    CHECK(std::hypot(drawn->pupil.x - pupil->center.x, drawn->pupil.y - pupil->center.y) < 1e-3);
+    const double ax = drawn->pupil.x - drawn->center.x, ay = drawn->pupil.y - drawn->center.y;
+    const double bx = drawn->apex.x - drawn->center.x, by = drawn->apex.y - drawn->center.y;
+    CHECK(std::abs(ax * by - ay * bx) / std::hypot(ax, ay) < 1e-6);
+    CHECK(ax * bx + ay * by > ax * ax + ay * ay);
+    // The globe and the cornea in the camera's frame, for their grids: the globe's center shows at the
+    // center drawn, the turn's x is the pupil's axis, the radii and the limbus the eye's, the lens the
+    // camera's.
+    const Pose to_camera = inverse(eye.camera.frame_from_camera);
+    CHECK(norm(drawn->globe_center - to_camera(eye.center)) < 1e-9);
+    CHECK(norm(drawn->cornea_center - to_camera(cornea)) < 1e-9);
+    CHECK(norm(rotate(eye.camera.frame_from_camera.rotation, rotate(drawn->turn, {.x = 1, .y = 0, .z = 0})) - axis) < 1e-9);
+    CHECK_THAT(drawn->globe_radius, WithinAbs(o.globe_radius_mm, 1e-12));
+    CHECK_THAT(drawn->cornea_radius, WithinAbs(eye.shape.cornea_radius_mm, 1e-12));
+    CHECK_THAT(drawn->limbus_deg, WithinAbs(std::atan2(o.limbus_radius_mm, o.limbus_depth_mm) / kRadPerDeg, 1e-12));
+    CHECK_THAT(drawn->cornea_cap_deg, WithinAbs(cornea_cap_rad(eye.shape, eye.iris_mm) / kRadPerDeg, 1e-12));
+    const GridLens& lens = drawn->lens;
+    CHECK_THAT(lens.fx, WithinAbs(eye.camera.lens.mirrored ? -eye.camera.lens.f : eye.camera.lens.f, 1e-3));
+    CHECK_THAT(lens.cx, WithinAbs(eye.camera.lens.cx, 1e-3));
+    CHECK_THAT(lens.cx + lens.fx * drawn->globe_center.x / drawn->globe_center.z, WithinAbs(drawn->center.x, 1e-3));
+    CHECK_THAT(lens.cy + lens.fy * drawn->globe_center.y / drawn->globe_center.z, WithinAbs(drawn->center.y, 1e-3));
+    // The globe's grid from them: every point inside its outline.
+    const auto grid = sphere_grid(drawn->globe_center, drawn->turn, drawn->globe_radius, drawn->limbus_deg, 180.0, 15.0, 3.0, lens);
+    CHECK(grid.size() > 24);  // every meridian, and parallels
+    for (const auto& line : grid) {
+      for (const Point& q : line) CHECK(off_ellipse(drawn->globe, q.x, q.y) < 1e-5);
+    }
+    // The cornea's over its cap, twice as sparse: each meridian from the apex to the limbus, on the
+    // limbus's ring, where every other meridian of the globe's starts (turned 35°, some turn away
+    // from the camera before the limbus).
+    if (h > 20) continue;
+    const auto cap = sphere_grid(drawn->cornea_center, drawn->turn, drawn->cornea_radius, 0.0, drawn->cornea_cap_deg, 30.0, 3.0, lens);
+    REQUIRE(cap.size() >= 12);
+    for (std::size_t k = 0; k < 12; ++k) {
+      CHECK_THAT(off_ellipse(limbus_ring, cap[k].back().x, cap[k].back().y), WithinAbs(0, 1e-5));
+      CHECK(std::hypot(cap[k].back().x - grid[2 * k].front().x, cap[k].back().y - grid[2 * k].front().y) < 1e-6);
+    }
+  }
+  // No pupil: no gaze, so nothing to turn it by: not drawn.
+  s = bench.sample({{{kNaN, kNaN}, {kNaN, kNaN}}});
+  (void)bench.gaze(*s);
+  CHECK_FALSE(s->read<out::GazeEyeOrientation>(Eye::Left).good());
+}
+
+TEST_CASE("the eye model's grid: straight looking at the camera, turned by torsion, bent when the eye turns") {
+  // The eye at the origin, a camera 50 mm in front of it facing it (its image's right the subject's
+  // left, down down), kappa 0 so the pupil's axis is the line of sight.
+  Eye3D eye;
+  eye.camera.lens = {.known = true, .mirrored = false, .f = 800.0, .cx = 320.0, .cy = 240.0};
+  eye.camera.frame_from_camera = {.rotation = quaternion_from_axes({.x = 0, .y = 1, .z = 0}, {.x = 0, .y = 0, .z = -1},
+                                                                   {.x = -1, .y = 0, .z = 0}),
+                                  .translation = {.x = 50, .y = 0, .z = 0}};
+  // The grid every 90°: four meridians (the eye's left, up, right, down) and no parallel in front.
+  auto arcs_of = [](const EyeInImage& d) {
+    return sphere_grid(d.globe_center, d.turn, d.globe_radius, d.limbus_deg, 180.0, 90.0, 3.0, d.lens);
+  };
+  // How far an arc strays from the line through its ends (px), and its direction from its first
+  // point to its last (deg).
+  auto bend = [](const std::vector<Point>& arc) {
+    const double dx = arc.back().x - arc.front().x, dy = arc.back().y - arc.front().y, len = std::hypot(dx, dy);
+    double most = 0;
+    for (const Point& q : arc) most = std::max(most, std::abs((q.x - arc.front().x) * dy - (q.y - arc.front().y) * dx) / len);
+    return most;
+  };
+  auto direction = [](const std::vector<Point>& arc) {
+    return std::atan2(arc.back().y - arc.front().y, arc.back().x - arc.front().x) / kRadPerDeg;
+  };
+  EyeInImage ahead, rolled, turned;
+  REQUIRE(eye_in_image(eye, eye_orientation(fick_direction(0, 0), 0.0), ahead));
+  REQUIRE(eye_in_image(eye, eye_orientation(fick_direction(0, 0), 20.0), rolled));
+  REQUIRE(eye_in_image(eye, eye_orientation(fick_direction(25, 0), 0.0), turned));
+  const auto a = arcs_of(ahead), r = arcs_of(rolled), t = arcs_of(turned);
+  const EyeOutline o = eye_outline(eye.shape, eye.iris_mm);
+  Ellipse limbus;  // where the globe's meridians start and the cornea's end
+  REQUIRE(circle_in_image(eye.camera, {.x = o.limbus_depth_mm, .y = 0, .z = 0}, {.x = 1, .y = 0, .z = 0}, o.limbus_radius_mm, limbus));
+  REQUIRE(a.size() == 4);
+  REQUIRE(r.size() == 4);
+  REQUIRE(t.size() == 4);
+  // Looking at the camera: straight, from the iris out to the globe's edge, left to the image's right
+  // and up to its top.
+  for (const auto& arc : a) {
+    CHECK(bend(arc) < 1e-9);
+    CHECK_THAT(off_ellipse(limbus, arc.front().x, arc.front().y), WithinAbs(0, 1e-9));
+    CHECK_THAT(off_ellipse(ahead.globe, arc.back().x, arc.back().y), WithinAbs(0, 1e-9));
+    CHECK_THAT(eye_ray_distance(eye, arc.back().x, arc.back().y), WithinAbs(eye_outline(eye.shape, eye.iris_mm).globe_radius_mm, 1e-9));
+  }
+  CHECK_THAT(direction(a[0]), WithinAbs(0, 1e-9));
+  CHECK_THAT(direction(a[1]), WithinAbs(-90, 1e-9));
+  // Torsion turns them about the line of sight, as far.
+  for (int k = 0; k < 4; ++k) {
+    CHECK_THAT(std::abs(std::remainder(direction(r[static_cast<std::size_t>(k)]) - direction(a[static_cast<std::size_t>(k)]), 360.0)),
+               WithinAbs(20, 1e-9));
+  }
+  // Turned 25° to the side: the vertical meridians bend round the globe; the horizontal ones stay in
+  // the plane through the camera, straight.
+  CHECK(bend(t[1]) > 3);
+  CHECK(bend(t[3]) > 3);
+  CHECK(bend(t[0]) < 1e-9);
+  CHECK(bend(t[2]) < 1e-9);
+  // Every 15°: the parallels in front of the outline are whole circles about the pupil's axis, which
+  // faces the camera; the meridians run along their radii.
+  const auto every15 = sphere_grid(ahead.globe_center, ahead.turn, ahead.globe_radius, ahead.limbus_deg, 180.0, 15.0, 3.0, ahead.lens);
+  int circles = 0;
+  for (const auto& line : every15) {
+    const double r0 = std::hypot(line.front().x - 320, line.front().y - 240);
+    double most = 0;
+    for (const Point& q : line) most = std::max(most, std::abs(std::hypot(q.x - 320, q.y - 240) - r0));
+    if (most < 1e-9) ++circles;
+  }
+  CHECK(circles == 3);                     // 15°, 30° and 45° beyond the limbus; the 4th is behind
+  CHECK(every15.size() == 24 + 3);
+  // The cornea over its cap, every 90°: four meridians from its apex, on the axis, to the limbus,
+  // where its sphere meets the globe's, straight while the eye faces the camera.
+  const auto cap = sphere_grid(ahead.cornea_center, ahead.turn, ahead.cornea_radius, 0.0, ahead.cornea_cap_deg, 90.0, 3.0, ahead.lens);
+  REQUIRE(cap.size() == 4);
+  for (const auto& arc : cap) {
+    CHECK(bend(arc) < 1e-9);
+    CHECK(std::hypot(arc.front().x - 320, arc.front().y - 240) < 1e-9);
+    CHECK_THAT(off_ellipse(limbus, arc.back().x, arc.back().y), WithinAbs(0, 1e-9));
+  }
+  // The iris facing the camera: all of it seen, a circle about the lens's center, the ellipse through
+  // it exact to the refraction's own tolerance.
+  CHECK(std::hypot(ahead.iris.center.x - 320, ahead.iris.center.y - 240) < 1e-4);
+  CHECK(std::abs(ahead.iris.major - ahead.iris.minor) < 1e-4);
+  CHECK(ahead.iris_fit_px < 1e-4);
+  // The pupil's axis at the camera: the pupil and the apex one over the other, on the lens's center.
+  CHECK(std::hypot(ahead.pupil.x - 320, ahead.pupil.y - 240) < 1e-9);
+  CHECK(std::hypot(ahead.apex.x - 320, ahead.apex.y - 240) < 1e-9);
+  CHECK(ahead.iris_arcs == 1);
+  CHECK(ahead.iris_seen[0].from == 0.0);
+  CHECK(ahead.iris_seen[0].to == 360.0);
+  // Turned far from the camera, the iris mostly behind the sclera: the rest drawn all the same.
+  EyeInImage far;
+  REQUIRE(eye_in_image(eye, eye_orientation(fick_direction(60, 0), 0.0), far));
+  CHECK((std::isnan(far.iris.major) || far.iris_arcs == 0 || far.iris_seen[0].to - far.iris_seen[0].from < 360));
+  CHECK(sphere_grid(far.globe_center, far.turn, far.globe_radius, far.limbus_deg, 180.0, 15.0, 3.0, far.lens).size() > 0);
 }
 
 TEST_CASE("the eye model placed by hand through the commands, on synthetic eyes") {
@@ -1144,13 +1446,13 @@ TEST_CASE("the eye model placed by hand through the commands, on synthetic eyes"
   t.commands().invoke("settings.set", {{"path", "recording.folder"}, {"value", data.string()}});
   // The synthetic cameras' own rig, whatever an earlier test kept for them on this computer.
   for (int c = 0; c < kEyeCount; ++c) t.commands().invoke("rig.reset", {{"camera", c}});
-  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.eye_model"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model"})}});
   // No glints: the synthetic eyes' glint isn't a cornea's reflection, so placing would start the globe
   // from where it isn't; without them it starts from typical values, as one target places them.
   t.commands().invoke("pipeline.set", {{"eye", {"pupil.centroid.approx", "pupil.centroid"}}});
   const Json list = t.calibration_list();
   bool listed = false;
-  for (const auto& p : list["plugins"]) {
+  for (const auto& p : list["calibrations"]) {
     if (p["name"] != "gaze.eye_model") continue;
     for (const auto& proc : p["procedures"]) {  // the third procedure of the 3D eye model
       if (proc["id"] != "by_hand") continue;
@@ -1167,7 +1469,7 @@ TEST_CASE("the eye model placed by hand through the commands, on synthetic eyes"
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
 
   // Stopped: nothing changes.
-  t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "by_hand"}});
+  t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "by_hand"}});
   t.commands().invoke("calibration.stop");
   CHECK(t.calibration_status()["active"] == false);
   CHECK_FALSE(t.models().get("oi/model/eye"));
@@ -1175,7 +1477,7 @@ TEST_CASE("the eye model placed by hand through the commands, on synthetic eyes"
   t.source()->show_target(true, 0, 0, kFarAway);
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
 
-  const Json st = t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "by_hand"}});
+  const Json st = t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "by_hand"}});
   CHECK(st["active"] == true);
   CHECK(st["by_hand"] == true);
   CHECK(st["phase"] == "placing");
@@ -1332,7 +1634,7 @@ TEST_CASE("the iris's width on rendered eyes: a grid with the true width gives t
   t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});  // in the frames' own time
   REQUIRE(wait_for([&] { return t.stats().live_processed > 30; }, 60.0));
   auto grid = [&] {
-    t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "grid"}});
+    t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "grid"}});
     REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 120.0));
     INFO(t.calibration_status().dump());
     REQUIRE(t.calibration_status()["result"]["ok"] == true);
@@ -1427,7 +1729,7 @@ TEST_CASE("rendered eyes: the grid's correction, chosen, against the model alone
   auto measure = [&](const std::string& correction) {
     t.commands().invoke("models.reset", Json::object());
     set("calibration.gaze.eye_model.correction", correction);
-    t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "grid"}});
+    t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "grid"}});
     REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 120.0));
     INFO(t.calibration_status().dump());
     REQUIRE(t.calibration_status()["result"]["ok"] == true);
@@ -1455,3 +1757,4 @@ TEST_CASE("rendered eyes: the grid's correction, chosen, against the model alone
   CHECK(model.beyond < 1.5);
   t.commands().invoke("tracking.stop");
 }
+

@@ -48,18 +48,18 @@ main ones:
 | `source.synthetic` | synthetic eyes |
 | `source.samples` | the sample videos as live cameras, looping: `files` (optional, found automatically), `frame_rate` (optional) |
 | `source.webcam` | `index`, `width`, `height`, `fps` (all optional; 1280 × 720 at 30 Hz by default) |
-| `pipeline.list` | the steps ([PLUGINS-SPEC 18](spec/PLUGINS-SPEC.md#18-steps-and-connections)): `available` (each frame-set and eye plugin: `name`, `description`, `scope`), `in_use` (`frameset`, `eye`), `calibration`, `analysis`, `order` (every step's ID, in the order they run), `steps` (each step's `plugin`, `list` and `inputs`: per input ID its `name`, `from`, `required` and `candidates`, the steps that could feed it), `missing` (the steps whose plugins aren't here, kept and not run: `step`, `plugin`, `list`, `why`; tracking doesn't start while there are any, [PLUGINS-SPEC 21.4](spec/PLUGINS-SPEC.md#214-where-an-off-plugin-goes)). A source that gives outputs of its own is the step `source`, first, with `list` `"source"` ([PLUGINS-SPEC 9.1](spec/PLUGINS-SPEC.md#91-a-sources-own-outputs)) |
-| `pipeline.set` | `frameset`, `eye` (either): lists of steps as the profile has them, each `{"step": ID, "plugin": ID, "inputs": {output ID: step ID or null}}` or just a plugin's ID (`["face.mediapipe"]` for a webcam), `[]` for none |
-| `pipeline.add` | `plugin`: a step in the list of its kind, its inputs connected to the first steps that produce them; returns its `step` ID (`glints.blob-2` for a second copy) |
+| `pipeline.list` | the steps ([PLUGINS-SPEC 18](spec/PLUGINS-SPEC.md#18-steps-and-connections)): `available` (each frame-set and eye stage: `name`, `description`, `scope`), `in_use` (`frameset`, `eye`), `calibration`, `analysis`, `order` (every step's ID, in the order they run), `steps` (each step's `component`, `list` and `inputs`: per input ID its `name`, `from`, `required` and `candidates`, the steps that could feed it), `missing` (the steps whose components aren't here, kept and not run: `step`, `component`, `list`, `why`; tracking doesn't start while there are any, [PLUGINS-SPEC 21.4](spec/PLUGINS-SPEC.md#214-where-an-off-plugin-goes)). A source that gives outputs of its own is the step `source`, first, with `list` `"source"` ([PLUGINS-SPEC 9.1](spec/PLUGINS-SPEC.md#91-a-sources-own-outputs)) |
+| `pipeline.set` | `frameset`, `eye` (either): lists of steps as the profile has them, each `{"step": ID, "component": ID, "inputs": {output ID: step ID or null}}` or just a component's ID (`["face.mediapipe"]` for a webcam), `[]` for none |
+| `pipeline.add` | `component`: a step of it in the list of its kind, its inputs connected to the first steps that produce them; returns its `step` ID (`glints.blob-2` for a second copy) |
 | `pipeline.remove` | `step`: what it fed connects to another step that produces it, if one does |
 | `pipeline.connect` | `step`, `input` (an output ID), `from` (the step it comes from, or null for none) |
-| `pipeline.replace` | `step`, `plugin`: another plugin of the same kind in the step's place; what read outputs the new plugin also produces keeps reading them. Returns its `step` ID |
-| `calibration.set`, `analysis.set` | `plugins`: that list's steps, as `pipeline.set` takes them; each calibration or analysis plugin once at most |
-| `analysis.list`, `calibration.list` | the analysis plugins available and running; the calibration plugins in use, their procedures (with their targets) and the models |
-| `calibration.start` | `plugin`, `procedure` (`{"plugin": "gaze.eye_model", "procedure": "grid"}`): its targets are shown one after another, then the plugin fits its models. On a file, `window` (`[first, last]`, the file's frames): one target over those frames, or more on the subject's fixations in them |
+| `pipeline.replace` | `step`, `component`: another component of the same kind in the step's place; what read outputs the new component also produces keeps reading them. Returns its `step` ID |
+| `calibration.set`, `analysis.set` | `steps`: that list's steps, as `pipeline.set` takes them; each calibration or analysis once at most |
+| `analysis.list`, `calibration.list` | the analysis components available and running; the calibrations in use (`calibrations`, each with its procedures and their targets; `in_use`, the steps) and the models |
+| `calibration.start` | `component`, `procedure` (`{"component": "gaze.eye_model", "procedure": "grid"}`): its targets are shown one after another, then the calibration fits its models. On a file, `window` (`[first, last]`, the file's frames): one target over those frames, or more on the subject's fixations in them |
 | `calibration.stop`, `calibration.status` | stop the procedure running without fitting; the procedure running (target, phase, progress) and the last result. A target is the Fick angles of the line of sight to it, in degrees (h right, v up): a program drawing it on a flat screen straight ahead at distance d puts it at x = d·tan h, y = d·tan v / cos h ([PLUGINS-SPEC 8.3](spec/PLUGINS-SPEC.md#83-targets-and-presenters)) |
 | `calibration.files`, `calibration.load`, `calibration.refit` | `limit` (20): the newest calibration files; `file` (a calibration file: a run's, its models and its frames), and `pipeline` (`use` or `keep`) when it was made with other steps: put its models back in effect; `file`, `settings` (`{path: value}`): fit a run's frames again with settings changed, into a new file |
-| `calibration.check` | `file`: what loading it would do (its plugin and procedure, models, steps, and `differences` from the steps in use) |
+| `calibration.check` | `file`: what loading it would do (its calibration and procedure, models, steps, and `differences` from the steps in use) |
 | `models.list`, `models.reset` | the models in effect; `id`: forget one, or all without it |
 | `profile.list`, `profile.load`, `profile.save` | `name`, `description` |
 | `profile.rename`, `profile.delete` | `name`, `new_name`; `name` (your profiles only) |
@@ -71,12 +71,12 @@ main ones:
 | `profile.status` | the profile in use: `current`, `built_in`, `unsaved` (what changed since it was loaded or saved), `adjust` (the Eyes tab's subject parameters), `monitor_panels`, `values` (the settings it sets: what reset goes back to) |
 | `monitor.panels` | `panels` (names, or any output's ID) sets the Monitor panels for the session, `axes` (`{panel: {"span": fixed range, "center": fixed middle}}`) their y axes; without them, returns them, with the `kinds` of panels and the `lines` each one plots (`{column, label, eye}`: its trace column, its name in the key, and `left`, `right`, `both` or empty) |
 | `source.describe` | the source: its `outputs` (its images, and any outputs of its own: a headset's head pose); each camera's `name`, `sees`, `role`, sensor `width` and `height`, `frame_rate`, `color` (it gives color when a step uses it); its `capabilities` (`seekable`…); every view (`views`: `eye`, `camera`, `region`, `corners`; the left eye's first, each eye's in camera order, as samples have them); each eye's first view (`eyes`, `camera` -1 when no camera sees it) |
-| `outputs.describe`, `outputs.produced` | the output definitions the engine has, each with its `source` (`core`, or the plugin module that brought it); the outputs the plugins in use produce |
+| `outputs.describe`, `outputs.produced` | the output definitions the engine has, each with its `source` (`core`, or the plugin module that brought it); the outputs the steps in use produce |
 | `recording.columns` | the columns the next recording's samples file will have |
-| `samples.layout` | how samples are laid out, to read full samples (below): `layout`, null while the plugins in use don't fit together, with `views`, `producers`, `entries` (each output's `id`, definition `hash`, `instances`, `numbers`, `producer`), `definitions` (each output's definition: a client without the module that made one registers it from there), `generation` |
+| `samples.layout` | how samples are laid out, to read full samples (below): `layout`, null while the steps in use don't fit together, with `views`, `producers` (each step's ID, `step`), `entries` (each output's `id`, definition `hash`, `instances`, `numbers`, `producer`), `definitions` (each output's definition: a client without the module that made one registers it from there), `generation` |
 | `engine.describe` | what this engine can do: `capabilities` (`video_files`, `plugin_sources` and `plugin_source_info`: the sources of the plugins that are on, which of them list their devices; `sample_videos`), `plugins` (as `plugins.list`), `camera_views`, `folders`, `endpoints` |
-| `plugins.list` | the plugins found, on or off: `name`, `title`, `description`, `status`, `on`, `shipped`, `provides`, `in_use` |
-| `plugins.describe` | every plugin that's on: what it reads and produces, its descriptions, settings and overlay, and the module that registered it; `id` for one. `modules`: the plugins found, loaded or not and why |
+| `plugins.list` | the plugins found, on or off ([PLUGINS-SPEC 21](spec/PLUGINS-SPEC.md#21-turning-plugins-on-and-off)): `name`, `title`, `description`, `status`, `on`, `shipped`, `components` (the IDs of what it gives), `in_use` |
+| `components.describe` | every component of the core and of the plugins that are on ([PLUGINS-SPEC 18.1](spec/PLUGINS-SPEC.md#181-the-words)): what it reads and produces, its descriptions, settings and overlay, and the plugin that gives it (`plugin`: `core` or a plugin's name); `id` for one. `kinds`: what each kind of component is |
 | `source.<name>`, `<name>.list` | a plugin's source (`source.spinnaker`, `source.varjo`…; also the core's `source.rendered`), and the devices of one that lists them (`{"devices": [{"title", "detail", …}]}`) |
 | `plugins.set` | `name`, `on`: turn a plugin on or off on the engine's computer, while idle (not one the profile uses) |
 | `rig.reset` | `camera`: forget what's kept on the engine's computer for a camera's rig (its lens and place, the settings `rig.camera<N>.*`); without it, for what the cameras share (`rig.eye_distance`, `rig.lights`, `rig.lights_fixed_to`): the source's again, or the defaults |
@@ -129,7 +129,7 @@ After `remote.subscribe`:
 ```
 
 Events include commands, settings edits, and state changes (`source: "state"`), and the analysis
-plugins' events with their `type` and fields (`data`). `time` is when an event was decided,
+components' events with their `type` and fields (`data`). `time` is when an event was decided,
 `happened` when it happened (host clock): a saccade's start is dated back to its onset. Every
 start gets an end; an end cut short says why in `data.ended` (`lost`, `too_long`, `interrupted`).
 
@@ -149,15 +149,15 @@ With `changes: true`, what changed besides settings' values, by topic, so a clie
 only what it shows of it (within 20 ms, one notice):
 
 ```
-← {"jsonrpc": "2.0", "method": "changed", "params": {"topics": ["plugins", "profile"]}}
+← {"jsonrpc": "2.0", "method": "changed", "params": {"topics": ["steps", "profile"]}}
 ```
 
 | Topic | Fetch again |
 |---|---|
 | `settings.schema` | `settings.describe` |
 | `profile` | `profile.status`, `profile.list`, `monitor.panels` |
-| `plugins` | `pipeline.list`, `analysis.list`, `calibration.list`, `outputs.produced`, `recording.columns`, `source.describe`, `profile.status`, `monitor.panels`, `samples.layout`, `plugins.list` |
-| `plugins.on` | a plugin was turned on or off: `plugins.list`, `plugins.describe`, `outputs.describe`, `profile.list`, `engine.describe`, `pipeline.list`, `analysis.list`, `calibration.list` |
+| `steps` | `pipeline.list`, `analysis.list`, `calibration.list`, `outputs.produced`, `recording.columns`, `source.describe`, `profile.status`, `monitor.panels`, `samples.layout`, `plugins.list` |
+| `plugins.on` | a plugin was turned on or off: `plugins.list`, `components.describe`, `outputs.describe`, `profile.list`, `engine.describe`, `pipeline.list`, `analysis.list`, `calibration.list` |
 | `source` | `source.describe`, `recording.columns`, `profile.status` |
 | `recording` | `recording.outputs`, `recording.columns` |
 | `calibration` | `calibration.status`, `calibration.list`, `models.list` |
@@ -185,7 +185,7 @@ fields, named from the output's ID. `null` for values not measured.
 **Which outputs:** `outputs` in `remote.subscribe` or `remote.udp`, a list of output IDs or
 prefixes ending in `*` (`["oi/gaze/angles", "oi/pupil/*"]`, `["*"]` for everything; `oi/glints/*` includes `oi/glints` itself). Without it,
 the default: `oi/pupil/center`, `oi/pupil/size`, `oi/gaze/angles`, `oi/head/orientation`, those the
-plugins in use produce. Statuses are `good`, `no_pupil`, `blink`, `no_face`…, `held` (repeated from
+steps in use produce. Statuses are `good`, `no_pupil`, `blink`, `no_face`…, `held` (repeated from
 an earlier frame), `not_tracked` (the eye's camera had no frame), `cut_short` (a step that reads
 over time had less of its window than it declared: a recording's end, a seek). Pupil positions are in
 full-sensor pixels (y down); head angles are right-hand Euler angles about the axes of SPEC 9.2
@@ -282,7 +282,7 @@ from openiris2 import OpenIris, Previews, draw_preview
 with OpenIris() as oi, oi.images(rate=5, eyes=["right"]) as stream:
     frame = stream.next()
     right = frame["right"]                      # an EyeImage: .pixels, .array(), .x, .y, .extent()…
-    previews = Previews(oi)                     # the settings' previews, from plugins.describe
+    previews = Previews(oi)                     # the settings' previews, from components.describe
     shape = previews.shape("pipeline.pupil.threshold", right, frame.sample)  # with settings.get
     # ax.imshow(right.array(), cmap="gray", extent=right.extent()); draw_preview(ax, right, shape)
 ```
@@ -313,7 +313,7 @@ be given others). A status is a number: 0 not measured, 1 good, 2 no pupil, 3 bl
 
 The writer fills record `i % capacity`, then stores `write_count = i + 1`. A reader copies a record
 and checks `write_count` again: if the writer started on that slot meanwhile, it retries. The
-fields depend on the plugins in use: when tracking starts with other ones, `generation` changes,
+fields depend on the steps in use: when tracking starts with other ones, `generation` changes,
 and readers look their fields up again (the C header, Python and the LSL bridge do).
 
 On POSIX a tracker that crashed leaves the object behind; the next tracker replaces it with a new

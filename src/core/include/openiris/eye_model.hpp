@@ -16,6 +16,7 @@
 
 #include <array>
 #include <functional>
+#include <span>
 #include <vector>
 
 #include "openiris/geometry.hpp"
@@ -198,8 +199,9 @@ inline constexpr double kCorneaIndex = 1.3375;
 [[nodiscard]] double cornea_magnification(const EyeShape& shape);
 /// The camera's ray through (x, y) refracted at the cornea of `eye` turned so its pupil's axis is
 /// `axis`: where it enters (`at`) and its direction inside (`inside`, unit). False when it misses
-/// the cornea's cap.
-bool eye_ray_into_cornea(const Eye3D& eye, const Vec3& axis, double x, double y, Vec3& at, Vec3& inside);
+/// the cornea's cap (`whole`: its sphere, past the cap, as if the sclera were clear).
+bool eye_ray_into_cornea(const Eye3D& eye, const Vec3& axis, double x, double y, Vec3& at, Vec3& inside,
+                         bool whole = false);
 /// The pupil's axis (unit) for the pupil seen at (x, y) through the cornea: the real pupil
 /// (real_pupil_distance_mm) on the camera's ray as the cornea of the eye with that axis bends it.
 /// False when no axis puts it there.
@@ -207,8 +209,10 @@ bool eye_pupil_axis_through_cornea(const Eye3D& eye, double x, double y, Vec3& a
 /// Where the point `p` (the eye's frame, behind the cornea) shows when the pupil's axis is `axis`:
 /// the camera's ray whose refraction at the cornea passes through it. `x`, `y` in: where to start
 /// (the point seen straight is near); out: where it shows. False when it doesn't settle, or the ray
-/// misses the cornea's cap.
-bool eye_show_through_cornea(const Eye3D& eye, const Vec3& axis, const Vec3& p, double& x, double& y);
+/// misses the cornea's cap (`whole`: its sphere, past the cap: where a point the limbus hides
+/// would show were the sclera clear).
+bool eye_show_through_cornea(const Eye3D& eye, const Vec3& axis, const Vec3& p, double& x, double& y,
+                             bool whole = false);
 /// One eye of the eye model's values (`oi/model/eye`, PLUGINS-SPEC 8.5.3): the eye, in the head's
 /// frame as its calibration found it, through the camera as the model has it. False if they aren't
 /// an eye's (no old forms).
@@ -484,22 +488,78 @@ struct EyeOutline {
 };
 [[nodiscard]] EyeOutline eye_outline(const EyeShape& shape, double iris_mm);
 
-/// The eye model as drawn on a frame for placing it by hand (PLUGINS-SPEC 8.8.1), in image px,
-/// seen orthographically as the model sees it: the globe around the center of rotation, the cornea
-/// on the pupil's axis, and the limbus as the ellipse that eye shows. The pupil's axis goes from the
-/// globe's center through the pupil found on the frame.
-struct EyeDrawing {
-  bool valid = false;  ///< False when the pupil is beyond the pupil's sphere: no eye puts it there.
-  double globe_x = 0, globe_y = 0, globe_r = 0;
-  double cornea_x = 0, cornea_y = 0, cornea_r = 0;
-  double limbus_x = 0, limbus_y = 0;          ///< The ellipse's center.
-  double limbus_major = 0, limbus_minor = 0;  ///< Half-axes.
-  double limbus_angle = 0;                    ///< rad: the major axis's direction (x right, y down).
-  double turned_deg = 0;                      ///< The pupil's axis from the camera's direction.
+/// The ellipse a circle in 3D makes through `camera`'s pinhole (exactly: a circle's image is a
+/// conic), its center, unit normal and radius in the camera's frame of reference; full axes, the
+/// angle from +x toward +y in degrees. False when the circle isn't wholly in front of the camera,
+/// is seen edge on, or the lens isn't known.
+bool circle_in_image(const Camera& camera, const Vec3& center, const Vec3& normal, double radius, Ellipse& out);
+
+/// The outline of the sphere about `center` of radius `radius` through `camera`'s pinhole: the
+/// circle where its rays graze it, as circle_in_image shows it. False with the camera inside it.
+bool sphere_in_image(const Camera& camera, const Vec3& center, double radius, Ellipse& out);
+
+/// A pinhole as a sphere overlay mark has it: a point (x, y, z) of the camera's frame (x right, y
+/// down, z forward) shows at (cx + fx x/z, cy + fy y/z); fx is negative through a mirror.
+struct GridLens {
+  double fx = 0.0, fy = 0.0, cx = 0.0, cy = 0.0;
 };
-/// The drawing for the globe's center (center_x, center_y), the pixel size at the eye, the eye's
-/// shape and the pupil found at (pupil_x, pupil_y).
-[[nodiscard]] EyeDrawing eye_drawing(double center_x, double center_y, double mm_per_px, const EyeShape& shape,
-                                     double pupil_x, double pupil_y, double iris_mm);
+/// How a sphere overlay mark is drawn (PLUGINS-SPEC 10), for any interface: the sphere about
+/// `center` (the camera's frame, mm) of radius `radius`, its own axes `turn`, through `lens`; a grid
+/// fixed in it between `from_deg` and `to_deg` off its +x axis, its meridians every `step_deg` about
+/// that axis and its parallels every `step_deg` from `from_deg`, where they face the camera.
+/// Polylines in image px, a point every `sample_deg` at most along each one's own arc, its ends
+/// exactly where it passes behind the sphere.
+[[nodiscard]] std::vector<std::vector<Point>> sphere_grid(const Vec3& center, const Quaternion& turn, double radius,
+                                                          double from_deg, double to_deg, double step_deg,
+                                                          double sample_deg, const GridLens& lens);
+
+/// The ellipse nearest `points` (at least 6; least squares on the conic through them), and how far
+/// the farthest is from it (px, along the ray from its center). False when they show no ellipse.
+bool ellipse_through(std::span<const Point> points, Ellipse& out, double& worst_px);
+
+/// The 3D eye model on its camera's image (PLUGINS-SPEC 8.5.3), as an interface draws it (the `eye`
+/// mark, PLUGINS-SPEC 10; nothing of it is in the sample): its center of rotation, the globe's
+/// outline, the iris's edge on its own plane as the cornea shows it, and the globe and the cornea
+/// in the camera's frame for their grids (sphere_grid): the globe's from the limbus back, the
+/// cornea's over its cap, its sphere's part outside the globe's (the two meet at the limbus, which
+/// has no ring of its own).
+struct EyeInImage {
+  /// Points of the iris's edge refracted, for its ellipse.
+  static constexpr int kIrisPoints = 16;
+  Point center;
+  /// The pupil (the entrance pupil, as the model has it seen) and the cornea's apex, on the pupil's
+  /// axis in 3D: on the image one over the other only when the eye faces the camera, the apex
+  /// farther out the more it turns away (3.1 mm in front of the pupil in the default eye).
+  Point pupil, apex;
+  Ellipse globe;
+  /// The iris's edge on the real iris's plane (real_pupil_distance_mm), the limbus's width over the
+  /// cornea's magnification, as torsion reads it, each point where the cornea shows it (through its
+  /// whole sphere where the limbus hides it, as if the sclera were clear): the ellipse through them,
+  /// refraction making it only nearly one.
+  Ellipse iris;
+  double iris_fit_px = 0.0;  ///< How far the farthest refracted point is from that ellipse.
+  /// The arcs of it seen through the cornea's cap, on the ellipse's own parameter from its major
+  /// axis (deg, from < to, to up to from + 360): one, 0 to 360, when all of it shows; none when none
+  /// does. Turned from the camera the limbus hides the near side, and far turned the far side too,
+  /// its rays past the cornea's outline: two arcs.
+  struct Arc {
+    double from = 0.0, to = 360.0;
+  };
+  static constexpr int kMaxArcs = 4;
+  std::array<Arc, kMaxArcs> iris_seen{};
+  int iris_arcs = 1;
+  Quaternion turn;              ///< The eye's own axes, the camera's frame: x its pupil's axis, y its left, z its up.
+  Vec3 globe_center;            ///< The center of rotation, the camera's frame (mm).
+  double globe_radius = 0.0;    ///< mm
+  double limbus_deg = 0.0;      ///< The limbus off the pupil's axis, from the globe's center.
+  Vec3 cornea_center;           ///< The cornea's sphere's center, the camera's frame (mm).
+  double cornea_radius = 0.0;   ///< mm
+  double cornea_cap_deg = 0.0;  ///< The limbus off the pupil's axis, from the cornea's center.
+  GridLens lens;
+};
+/// For the eye turned to `orientation` (the head's frame, as oi/gaze/eye_orientation: its line of
+/// sight and torsion; the pupil's axis kappa from it). False when a part doesn't show (the camera
+/// inside a sphere, a circle not wholly in front of the camera) or the lens isn't known.
+bool eye_in_image(const Eye3D& eye, const Quaternion& orientation, EyeInImage& out);
 
 }  // namespace oi

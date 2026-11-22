@@ -95,7 +95,7 @@ class Client {
   /// The reply of a query, a command that, without parameters, changes nothing (CommandDesc::query;
   /// remote.commands says which): "status", "pipeline.list", "analysis.list", "calibration.list",
   /// "calibration.status", "models.list", "profile.list", "recording.outputs", "source.describe",
-  /// "plugins.describe". As fresh as the last poll() or command; read it as often as needed.
+  /// "components.describe". As fresh as the last poll() or command; read it as often as needed.
   /// Throws std::invalid_argument for any other command.
   [[nodiscard]] virtual std::shared_ptr<const Json> query(const std::string& command) = 0;
   /// The engine's statistics: state, rates, latency, recording, playback.
@@ -124,6 +124,11 @@ class Client {
 
   /// The newest frames and the sample measured on them, shared.
   [[nodiscard]] virtual Display display() = 0;
+  /// The newest of step `step`'s debug image `id` on view `view` (PLUGINS-SPEC 10), and that it's
+  /// looked at: the step makes it while it's asked for, in debug mode. Only on the computer that
+  /// tracks: a remote client has none (nullptr), as before the first one is made.
+  [[nodiscard]] virtual std::shared_ptr<const DebugImage> debug_image(int view, const std::string& step,
+                                                                      const std::string& id) = 0;
   /// The traces after `since` (engine time), at most `max_points`: the columns the Monitor's
   /// panels plot, and the base ones.
   [[nodiscard]] virtual Traces trace_since(double since, std::size_t max_points) = 0;
@@ -144,7 +149,7 @@ class Client {
 /// profile.list… A client fetches them again after the notice.
 const std::vector<std::string>& queries_for_topic(const std::string& topic);
 /// Queries that change all the time (the status; a calibration's progress): fetched again at every
-/// poll(). Queries in no topic and not volatile (plugins.describe, outputs.describe) don't change
+/// poll(). Queries in no topic and not volatile (outputs.describe) don't change
 /// while the engine runs.
 bool is_volatile_query(const std::string& query);
 

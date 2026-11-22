@@ -34,7 +34,7 @@ void set(Tracker& t, const std::string& path, const Json& value) {
 
 // Runs a procedure to the end and returns its result.
 Json run_procedure(Tracker& t, const std::string& plugin, const std::string& procedure) {
-  t.commands().invoke("calibration.start", {{"plugin", plugin}, {"procedure", procedure}});
+  t.commands().invoke("calibration.start", {{"component", plugin}, {"procedure", procedure}});
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 40.0));
   return t.calibration_status()["result"];
 }

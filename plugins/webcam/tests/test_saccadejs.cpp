@@ -195,7 +195,7 @@ TEST_CASE("eyes.saccadejs turns a face photo into 128 numbers and a usability ra
   // The network's file is noted, matched to its published release.
   bool noted = false;
   for (const auto& m : model_files()) {
-    if (m.plugin == "eyes.saccadejs") {
+    if (m.component == "eyes.saccadejs") {
       noted = true;
       REQUIRE(m.version == "1.0.0");
       REQUIRE(m.sha256.rfind("5a1a111e", 0) == 0);
@@ -294,10 +294,10 @@ TEST_CASE("gaze.embedding learns a map from embeddings to the screen, checked on
 
 TEST_CASE("gaze.embedding: one target needs a grid first (PLUGINS-SPEC 8.8)") {
   Tracker t;
-  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.embedding"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.embedding"})}});
   const Json list = t.calibration_list();
   bool seen = false;
-  for (const auto& p : list["plugins"]) {
+  for (const auto& p : list["calibrations"]) {
     for (const auto& proc : p["procedures"]) {
       if (proc["id"] != "one_point") continue;
       seen = true;

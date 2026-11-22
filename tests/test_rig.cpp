@@ -17,7 +17,7 @@
 
 #include "openiris/eye_model.hpp"
 #include "openiris/playback.hpp"
-#include "openiris/plugin_catalog.hpp"
+#include "openiris/component_catalog.hpp"
 #include "openiris/rig.hpp"
 #include "openiris/sample_codec.hpp"
 #include "openiris/tracker.hpp"
@@ -301,7 +301,7 @@ TEST_CASE("rig: the cameras' model is the source's output, made again from the r
 TEST_CASE("rig: the procedures that show targets declare that they read the cameras' model") {
   Tracker t;
   for (const char* id : {"gaze.eye_model", "gaze.pupil"}) {
-    const Json p = describe_plugins(id);
+    const Json p = describe_components(id);
     REQUIRE(p.size() == 1);
     for (const auto& proc : p[0]["procedures"]) {
       INFO(id << " " << proc["id"]);

@@ -28,7 +28,7 @@ const ViewInfo* view_of(const SampleBlock& s, int eye, int& view) {
 // shorter than the minimum duration, it's discarded (noise). The start event is sent at once (for
 // saccade-contingent experiments), the end event with amplitude, duration and peak speed. Until a
 // calibration gives gaze, there are no saccades.
-class SaccadeDetector : public AnalysisPlugin {
+class SaccadeDetector : public Analysis {
  public:
   [[nodiscard]] std::string name() const override { return "saccades.velocity"; }
   void declare(Declarations& d) override {
@@ -172,7 +172,7 @@ class SaccadeDetector : public AnalysisPlugin {
 
 // Blink detection from the pupil's status, per eye, causal: the pupil lost for at least a minimum
 // time is a blink (shorter losses are noise).
-class BlinkDetector : public AnalysisPlugin {
+class BlinkDetector : public Analysis {
  public:
   [[nodiscard]] std::string name() const override { return "blinks.status"; }
   void declare(Declarations& d) override {

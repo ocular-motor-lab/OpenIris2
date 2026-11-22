@@ -174,7 +174,7 @@ TEST_CASE("dpi on rendered eyes: gaze.dpi calibrates from P1 and P4 with the pro
   set(t, "calibration.gaze.dpi.collect", 0.3);
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 60.0));
-  t.commands().invoke("calibration.start", {{"plugin", "gaze.dpi"}, {"procedure", "grid"}});
+  t.commands().invoke("calibration.start", {{"component", "gaze.dpi"}, {"procedure", "grid"}});
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 120.0));
   const Json result = t.calibration_status()["result"];
   INFO(result.dump());
@@ -235,7 +235,7 @@ TEST_CASE("dpi on rendered eyes: before a grid, one target and an average eye (P
   // busy computer tracks only a few a second.
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 60.0));
-  t.commands().invoke("calibration.start", {{"plugin", "gaze.dpi"}, {"procedure", "one_point"}});
+  t.commands().invoke("calibration.start", {{"component", "gaze.dpi"}, {"procedure", "one_point"}});
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 60.0));
   const Json result = t.calibration_status()["result"];
   INFO(result.dump());
@@ -447,7 +447,7 @@ TEST_CASE("dpi on the goggles' rendered eyes, tracked: P1 and P4 found where the
   }
   t.set_pipeline(Json{{"eye", Json::array({"pupil.centroid.approx", "glints.p1", "pupil.centroid", "dpi.p4"})}});
   // No torsion step, so no Set torsion reference (it reads the step's iris pattern).
-  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.eye_model"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model"})}});
   INFO(Json(t.plugin_problems()).dump());
   REQUIRE(t.plugin_problems().empty());
   t.commands().invoke("tracking.start");
@@ -524,7 +524,7 @@ TEST_CASE("dpi on rendered eyes: P1 and P4 looked for where the eye model, the h
   set(t, "calibration.gaze.dpi.collect", 0.3);
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 30; }, 60.0));
-  t.commands().invoke("calibration.start", {{"plugin", "gaze.dpi"}, {"procedure", "one_point"}});
+  t.commands().invoke("calibration.start", {{"component", "gaze.dpi"}, {"procedure", "one_point"}});
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 60.0));
   INFO(t.calibration_status().dump());
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
@@ -654,7 +654,7 @@ TEST_CASE("dpi on rendered eyes: the eye model with P1 and P4 against the regres
     Errors out;
     Tracker t;
     REQUIRE(t.load_profile("Synthetic DPI rig (realistic)").empty());
-    if (plugin != "gaze.dpi") t.commands().invoke("calibration.set", {{"plugins", Json::array({plugin})}});
+    if (plugin != "gaze.dpi") t.commands().invoke("calibration.set", {{"steps", Json::array({plugin})}});
     INFO(Json(t.plugin_problems()).dump());
     REQUIRE(t.plugin_problems().empty());
     set(t, "calibration." + plugin + ".settle", 0.3);
@@ -667,7 +667,7 @@ TEST_CASE("dpi on rendered eyes: the eye model with P1 and P4 against the regres
     // As fast as the frames render, in their own time: the calibration's targets and the eyes count it.
     t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
     REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 60.0));
-    t.commands().invoke("calibration.start", {{"plugin", plugin}, {"procedure", "grid"}});
+    t.commands().invoke("calibration.start", {{"component", plugin}, {"procedure", "grid"}});
     REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 120.0));
     const Json result = t.calibration_status()["result"];
     INFO(result.dump());

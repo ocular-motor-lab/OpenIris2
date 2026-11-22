@@ -1,4 +1,4 @@
-// The analysis thread (PLUGINS-SPEC 7): an analysis plugin never delays the live path. The
+// The analysis thread (PLUGINS-SPEC 7): an analysis component never delays the live path. The
 // analysis shipped with OpenIris 2 (saccades and blinks) is tested with its plugin
 // (plugins/events/tests).
 #include <catch2/catch_test_macros.hpp>
@@ -16,7 +16,7 @@ namespace {
 // Takes 20 ms per sample while `slow_plugin_on`: far too slow for 500 Hz.
 std::atomic<bool> slow_plugin_on{true};
 std::atomic<int> slow_plugin_calls{0};
-class SlowPlugin : public AnalysisPlugin {
+class SlowPlugin : public Analysis {
  public:
   [[nodiscard]] std::string name() const override { return "test.slow"; }
   void declare(Declarations& d) override { d.describe("Slow (tests)", "For tests", "Sleeps.", "Sleeps 20 ms per sample."); }
@@ -27,7 +27,7 @@ class SlowPlugin : public AnalysisPlugin {
 };
 }  // namespace
 
-TEST_CASE("a slow analysis plugin never delays the live path: it runs on its own thread and misses samples instead") {
+TEST_CASE("a slow analysis never delays the live path: it runs on its own thread and misses samples instead") {
   static const bool added = [] {
     AnalysisRegistry::instance().add({"test.slow", "Sleeps 5 ms per sample (tests).", [] { return std::make_unique<SlowPlugin>(); }});
     return true;

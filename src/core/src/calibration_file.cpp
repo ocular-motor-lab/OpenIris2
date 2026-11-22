@@ -17,7 +17,7 @@
 #include "openiris/measures.hpp"
 #include "openiris/model_files.hpp"
 #include "openiris/outputs.hpp"
-#include "openiris/plugin_catalog.hpp"
+#include "openiris/component_catalog.hpp"
 #include "openiris/version.hpp"
 
 namespace oi {
@@ -30,7 +30,7 @@ namespace {
 constexpr const char* kFormat = "openiris2-calibration";
 // 2: the steps it was made with. 3: one kind, a run (its models and the frames they were fitted on;
 // no saved calibration of models alone), and the targets typed in on fixations.
-constexpr int kVersion = 3;
+constexpr int kVersion = 4;
 
 std::string local_time(const char* format) {
   const auto t = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
@@ -111,7 +111,7 @@ Json frames_json(const std::vector<TaggedSample>& samples, const std::vector<con
 /// The file as text: a key per line, and the frames table a row per line (readable, and a diff of
 /// two files shows what changed).
 std::string file_text(const Json& j) {
-  static const char* kOrder[] = {"format",      "version",  "plugin",        "procedure", "name",
+  static const char* kOrder[] = {"format",      "version",  "component",        "procedure", "name",
                                  "time",        "participant", "ok", "message",       "from",      "recording",
                                  "targets",     "eye_targets", "settle", "collect",   "placed",    "fixations", "images",
                                  "pipeline",    "calibration", "settings", "models",  "models_before", "build",
@@ -172,7 +172,7 @@ Json calibration_file_json(const CalibrationRunInfo& run, const FitResult& resul
   for (const auto& m : result.models) models.push_back(m.to_json());
   for (const auto& m : run.models_before) before.push_back(m.to_json());
   for (const auto& f : model_files()) {
-    files.push_back({{"plugin", f.plugin}, {"name", f.name}, {"version", f.version}, {"sha256", f.sha256}});
+    files.push_back({{"component", f.component}, {"name", f.name}, {"version", f.version}, {"sha256", f.sha256}});
   }
   // Each with its definition, so the file reads without the module that made it (PLUGINS-SPEC 18.10).
   for (const OutputDef* d : used) ins.push_back({{"id", d->id}, {"hash", d->hash}, {"definition", output_def_json(*d)}});
@@ -180,7 +180,7 @@ Json calibration_file_json(const CalibrationRunInfo& run, const FitResult& resul
   for (int s = 0; s <= static_cast<int>(Status::CutShort); ++s) statuses[std::to_string(s)] = to_string(static_cast<Status>(s));
   return {{"format", kFormat},
           {"version", kVersion},
-          {"plugin", run.plugin},
+          {"component", run.component},
           {"procedure", run.procedure},
           {"name", run.name},
           {"time", local_time("%Y-%m-%dT%H:%M:%S")},
@@ -212,8 +212,8 @@ Json calibration_file_json(const CalibrationRunInfo& run, const FitResult& resul
           {"frames", frames_json(samples, used)}};
 }
 
-std::string calibration_file_name(const std::string& participant, const std::string& plugin, const std::string& procedure) {
-  std::string name = (participant.empty() ? "" : participant + "_") + local_time("%Y%m%d-%H%M%S") + "_" + plugin + "_" + procedure;
+std::string calibration_file_name(const std::string& participant, const std::string& component, const std::string& procedure) {
+  std::string name = (participant.empty() ? "" : participant + "_") + local_time("%Y%m%d-%H%M%S") + "_" + component + "_" + procedure;
   for (char& c : name) {
     if (c == '/' || c == '\\' || c == ':' || c == ' ') c = '-';
   }
@@ -267,23 +267,23 @@ Json read_calibration_file(const fs::path& path) {
                              std::to_string(j.value("version", 0)) + "; this OpenIris 2 reads version " +
                              std::to_string(kVersion) + " (a run: its models and the frames they were fitted on)");
   }
-  if (!j.contains("plugin") || !j.contains("procedure") || !j.contains("models") || !j.contains("frames") ||
+  if (!j.contains("component") || !j.contains("procedure") || !j.contains("models") || !j.contains("frames") ||
       !j.contains("pipeline") || !j["pipeline"].is_object() || !j.contains("calibration") || !j["calibration"].is_array()) {
     throw std::runtime_error(path.filename().string() +
-                             " isn't a complete calibration file (plugin, procedure, models, frames, pipeline, calibration)");
+                             " isn't a complete calibration file (component, procedure, models, frames, pipeline, calibration)");
   }
   return j;
 }
 
 namespace {
 
-/// The plugins a list of steps names, in order: a step is a plugin's ID or {"step", "plugin", ...}.
+/// The components a list of steps names, in order: a step is a component's ID or {"step", "component", ...}.
 std::vector<std::string> step_plugins(const Json& list) {
   std::vector<std::string> out;
   if (!list.is_array()) return out;
   for (const auto& s : list) {
     if (s.is_string()) out.push_back(s.get<std::string>());
-    else if (s.is_object()) out.push_back(s.value("plugin", s.value("step", "")));
+    else if (s.is_object()) out.push_back(s.value("component", s.value("step", "")));
   }
   return out;
 }
@@ -299,21 +299,21 @@ std::string joined(const std::vector<std::string>& v) {
 
 std::vector<std::string> calibration_pipeline_differences(const Json& file, const Json& pipeline, const Json& calibration) {
   std::vector<std::string> out;
-  // The calibration plugins its models come from (a run's own, and each model's "by").
+  // The calibrations its models come from (a run's own, and each model's "by").
   std::vector<std::string> need;
   auto add = [&](const std::string& p) {
     if (!p.empty() && std::find(need.begin(), need.end(), p) == need.end()) need.push_back(p);
   };
-  add(file.value("plugin", ""));
+  add(file.value("component", ""));
   for (const auto& m : file.value("models", Json::array())) {
     const std::string by = m.value("by", "");
     add(by.substr(0, by.find(':')));
   }
-  // What it read (PLUGINS-SPEC 8.7): those plugins' inputs, as they declare them, and a run's own
+  // What it read (PLUGINS-SPEC 8.7): those components' inputs, as they declare them, and a run's own
   // list. Only the steps that make it, or feed a step that does, count: a step it never read from
   // (the lids, for a gaze calibration) makes no difference.
-  std::map<std::string, std::pair<std::vector<std::string>, std::vector<std::string>>> declared;  // plugin → in, out
-  for (const auto& d : describe_plugins()) {
+  std::map<std::string, std::pair<std::vector<std::string>, std::vector<std::string>>> declared;  // component → in, out
+  for (const auto& d : describe_components()) {
     auto& [ins, outs] = declared[d.value("id", "")];
     for (const auto& i : d.value("inputs", Json::array())) ins.push_back(i.value("id", ""));
     for (const auto& o : d.value("outputs", Json::array())) outs.push_back(o.value("id", ""));
@@ -325,7 +325,7 @@ std::vector<std::string> calibration_pipeline_differences(const Json& file, cons
   for (const auto& in : file.value("inputs", Json::array())) read.push_back(in.value("id", ""));
   auto has = [](const std::vector<std::string>& v, const std::string& x) { return std::find(v.begin(), v.end(), x) != v.end(); };
   // The steps of a list that feed what it read: a step that makes it, then whatever feeds that
-  // step, until nothing more is added. A step whose plugin isn't here counts (it may).
+  // step, until nothing more is added. A step whose component isn't here counts (it may).
   auto feeding = [&](const std::vector<std::string>& steps) {
     std::vector<std::string> wanted = read;
     std::vector<bool> in(steps.size(), false);
@@ -443,16 +443,16 @@ void write_gray_png(const fs::path& path, int width, int height, const std::uint
 
 Refit refit_calibration(const Json& file, const Json& overrides) {
   Refit out;
-  const std::string name = file.value("plugin", "");
-  auto plugin = CalibrationRegistry::instance().create(name);
-  if (!plugin) throw std::runtime_error("the calibration plugin \"" + name + "\" isn't loaded");
-  // The plugin, alone, with the file's settings and the changes asked for.
+  const std::string name = file.value("component", "");
+  auto calibration = CalibrationRegistry::instance().create(name);
+  if (!calibration) throw std::runtime_error("the calibration \"" + name + "\" isn't loaded");
+  // The calibration, alone, with the file's settings and the changes asked for.
   Settings settings;
   declare_subject(settings);  // the subject's iris width, the core's: the run's (PLUGINS-SPEC 8.13)
   const std::string prefix = "calibration." + name + ".";
   Declarations d(settings, prefix, name, 1);
-  plugin->declare(d);
-  PluginDeclaration declared = d.take();
+  calibration->declare(d);
+  ComponentDeclaration declared = d.take();
   // The rig it used, for the cameras the file names (PLUGINS-SPEC 8.9).
   const Json file_settings = file.value("settings", Json::object());
   for (const auto& [path, value] : file_settings.items()) {
@@ -467,8 +467,8 @@ Refit refit_calibration(const Json& file, const Json& overrides) {
     }
   }
   // Its inputs, from a stand-in that provides what the file has, in the same views.
-  PluginDeclaration standin;
-  standin.plugin = "calibration file";
+  ComponentDeclaration standin;
+  standin.step = "calibration file";
   for (const auto& in : file.value("inputs", Json::array())) {
     const std::string id = in.value("id", "");
     const OutputDef* def = output_def(id);
@@ -546,10 +546,10 @@ Refit refit_calibration(const Json& file, const Json& overrides) {
   models.give(camera_model(*snapshot, "the file's"));  // its rig (PLUGINS-SPEC 8.14)
   // From the file's settings, with any changed, and its head model (PLUGINS-SPEC 8.12, 8.14).
   place_eye_targets(out.samples, *snapshot, models.get(out::ModelHead::kId).get());
-  out.result = plugin->fit(procedure, out.samples, Models(&models), *snapshot);
+  out.result = calibration->fit(procedure, out.samples, Models(&models), *snapshot);
 
   CalibrationRunInfo& run = out.run;
-  run.plugin = name;
+  run.component = name;
   run.procedure = procedure;
   run.name = file.value("name", "");
   for (const auto& t : file.value("targets", Json::array())) run.targets.push_back({t[0].get<double>(), t[1].get<double>()});

@@ -553,10 +553,10 @@ class GlintP1Stage : public Stage {
     p1_ = d.provide<out::dpi::P1>("Position and size of P1.");
     predicted_ = d.provide<out::dpi::P1Predicted>("Where the rig's light puts P1: where it's searched (rough = lights).");
     glints_ = d.provide<out::Glints>("P1 as the eye's one glint, labeled P1.");
-    d.overlay({.kind = OverlayMark::Kind::Spot, .output = "dpi/p1", .field = "p1", .size = "size", .color = 0xFFD60AE6u,
+    d.overlay({.kind = OverlayMark::Kind::Spot, .output = "dpi/p1", .field = "p1", .size = "size", .color = 0xA855F7E6u,
                .label = "P1", .missing = "P1 not found"});
     d.overlay({.kind = OverlayMark::Kind::Cross, .output = "dpi/p1_predicted", .field = "position",
-               .color = 0xFFD60A99u});
+               .color = 0xA855F799u});
   }
 
   void process(ViewContext& v) override {

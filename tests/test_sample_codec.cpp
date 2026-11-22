@@ -120,8 +120,8 @@ TEST_CASE("sample codec: base64 both ways") {
 TEST_CASE("sample codec: an output this process has no definition of is read from the description") {
   // As a remote interface sees an engine's module output it doesn't have (PLUGINS-SPEC 18.10):
   // here a core output renamed into a library nothing here defines.
-  PluginDeclaration p;
-  p.plugin = "a module's stage";
+  ComponentDeclaration p;
+  p.step = "a module's stage";
   p.provides.push_back({&out::PupilCenter::def(), ""});
   const auto layout = SampleLayout::build({p}, {Eye::Left, Eye::Right});
   Json desc = describe_layout(*layout);

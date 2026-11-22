@@ -62,6 +62,6 @@ class EyeModelSignal {
 
 /// The 3D eye model computing gaze from `signal`, as a calibration named `name` (its settings under
 /// calibration.<name>.), giving oi/model/eye.
-[[nodiscard]] CalibrationPluginPtr make_eye_model_calibration(std::string name, std::unique_ptr<EyeModelSignal> signal);
+[[nodiscard]] CalibrationPtr make_eye_model_calibration(std::string name, std::unique_ptr<EyeModelSignal> signal);
 
 }  // namespace oi

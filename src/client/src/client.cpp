@@ -58,11 +58,11 @@ const std::vector<std::string>& queries_for_topic(const std::string& topic) {
   static const std::map<std::string, std::vector<std::string>> kTopics = {
       {"settings.schema", {"settings.describe"}},
       {"profile", {"profile.status", "profile.list", "monitor.panels"}},
-      {"plugins",
+      {"steps",
        {"pipeline.list", "analysis.list", "calibration.list", "outputs.produced", "recording.columns", "source.describe",
         "profile.status", "monitor.panels", "samples.layout", "plugins.list"}},
       {"plugins.on",
-       {"plugins.list", "plugins.describe", "profile.list", "engine.describe", "pipeline.list", "analysis.list",
+       {"plugins.list", "components.describe", "profile.list", "engine.describe", "pipeline.list", "analysis.list",
         "calibration.list"}},
       {"source", {"source.describe", "recording.columns", "profile.status"}},
       {"recording", {"recording.outputs", "recording.columns"}},

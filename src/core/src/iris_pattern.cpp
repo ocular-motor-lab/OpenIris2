@@ -22,7 +22,6 @@ constexpr double kTo = 0.7;
 constexpr int kHarmonics = 2;          // the distortion around the iris: once around and twice
 constexpr int kMaxCircles = 8;         // circles averaged across a ring's band, about one a pixel
 constexpr double kHighPassDeg = 30;    // each ring minus its moving average over this many degrees
-constexpr float kClip = 1.5f;          // each ring's samples clipped at this many of its spreads
 constexpr double kWedgeWindowDeg = 6;  // a wedge's own peak, this near the whole iris's
 constexpr double kRidge = 0.1;         // the harmonics held near zero, relative to the wedges' weight
 constexpr double kHuberDeg = 1.5;      // a wedge this far off the fit counts less (Huber)
@@ -66,7 +65,7 @@ void IrisPattern::resize(int rings, int angles) {
 }
 
 bool IrisPattern::read(const Eye3D& eye, const GrayView& image, const Point& pupil, double pupil_r,
-                       const std::vector<IrisMask>& masks, float* out) {
+                       const std::vector<IrisMask>& masks, float* out, float* gray) {
   // The pupil's axis: the real pupil on the camera's ray through the pupil seen, bent by the cornea.
   Vec3 axis;
   if (!eye_pupil_axis_through_cornea(eye, pupil.x, pupil.y, axis)) return false;
@@ -125,6 +124,7 @@ bool IrisPattern::read(const Eye3D& eye, const GrayView& image, const Point& pup
     for (std::size_t k = 0; k < raw_.size(); ++k) {
       raw_[k] = count_[k] * 2 > circles ? sum_[k] / static_cast<float>(count_[k]) : kNoValue;
     }
+    if (gray) std::copy(raw_.begin(), raw_.end(), gray + static_cast<std::ptrdiff_t>(r) * angles_);
     filter_ring(&out[static_cast<std::size_t>(r) * static_cast<std::size_t>(angles_)]);
   }
   return true;

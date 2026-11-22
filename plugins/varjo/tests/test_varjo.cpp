@@ -313,7 +313,7 @@ TEST_CASE("varjo: the plugin gives the source, which gives the head and Varjo's 
     const Json listing = t.commands().invoke("pipeline.list");
     REQUIRE(listing["order"][0] == "source");  // the first producer (PLUGINS-SPEC 9.1)
     CHECK(listing["steps"]["source"]["list"] == "source");
-    CHECK(listing["steps"]["source"]["plugin"] == "varjo");
+    CHECK(listing["steps"]["source"]["component"] == "varjo");
   }
   // Varjo's gaze off: the source doesn't give it (at the next build of the pipeline: Start).
   REQUIRE(t.settings().set("source.varjo.gaze", false).empty());
@@ -433,7 +433,7 @@ TEST_CASE("varjo: the calibration's one target takes the head's zero; the head i
   Collector c(t);
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 50; }, 10.0));
-  t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "one_point"}});
+  t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "one_point"}});
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 20.0));
   INFO(t.calibration_status().dump());
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
@@ -486,7 +486,7 @@ TEST_CASE("varjo: gaze stays relative to the head while the head moves", "[realt
   Collector c(t);
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 10.0));
-  t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "grid"}});
+  t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "grid"}});
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 30.0));
   INFO(t.calibration_status().dump());
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
@@ -560,7 +560,7 @@ TEST_CASE("varjo: a recording gives the head and Varjo's gaze back, frame by fra
     REQUIRE(t.plugin_problems().empty());
     const Json listing = t.commands().invoke("pipeline.list");
     REQUIRE(listing["order"][0] == "source");
-    CHECK(listing["steps"]["source"]["plugin"] == "recording");
+    CHECK(listing["steps"]["source"]["component"] == "recording");
     CHECK(listing["steps"]["head.sensor"]["inputs"]["oi/head/tracker_pose"]["from"] == "source");
   }
   const std::string out = t.commands().invoke("processing.run", Json::object()).at("folder").get<std::string>();

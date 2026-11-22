@@ -4,7 +4,7 @@
 //   one per camera   grab frames into the pool                       highest priority
 //   sync             group all cameras' frames by frame number        high
 //   live             run both eyes' pipelines (in parallel), publish  highest
-//   analysis         analysis plugins, on a copy of every sample     high
+//   analysis         analysis steps, on a copy of every sample     high
 //   recorder         write frames and data (see recording.hpp)        high / normal
 //
 // The live path takes the newest FrameSet (a stale one is skipped and counted); the recording
@@ -73,7 +73,7 @@ struct TrackerStats {
   std::uint64_t unpaired = 0;              ///< Frames dropped for want of a partner: another camera had none of that number.
   std::uint64_t live_processed = 0;
   std::uint64_t live_skipped = 0;          ///< Replaced before the live path got to them.
-  std::uint64_t analysis_dropped = 0;      ///< Samples the analysis plugins missed (their queue was full).
+  std::uint64_t analysis_dropped = 0;      ///< Samples the analysis steps missed (their queue was full).
   /// Samples the steps that read ahead missed (their queue was full): those samples never got their
   /// outputs, nor reached the consumers waiting for them (PLUGINS-SPEC 23.3).
   std::uint64_t ahead_dropped = 0;
@@ -227,9 +227,9 @@ class Tracker {
   [[nodiscard]] Json recording_check();
 
   void add_event(const std::string& source, const std::string& message);
-  /// The same, for an event about a given frame (analysis plugins: the frame of the sample).
+  /// The same, for an event about a given frame (analysis steps: the frame of the sample).
   void add_event(const std::string& source, const std::string& message, std::uint64_t frame_number);
-  /// Any event, as made (a plugin's, with its type, fields and when it happened); `time` is set
+  /// Any event, as made (a component's, with its type, fields and when it happened); `time` is set
   /// to now if it's NaN, `happened` to `time`.
   void add_event(Event e);
 
@@ -283,37 +283,37 @@ class Tracker {
   Json center_roi(int camera);
   /// What a camera sees when the settings don't say otherwise: as the source maps the eyes.
   [[nodiscard]] std::string default_camera_view(int camera) const;
-  /// What the source produces, like a plugin's contract (PLUGINS-SPEC 2): from its cameras and
+  /// What the source produces, like a component's contract (PLUGINS-SPEC 2): from its cameras and
   /// what each sees (cameras.N.sees). A camera that sees an eye gives "image" (the eye's image); one
   /// that sees the face, the scene or anything else gives "frame/<view>" (the whole frame); every
   /// camera gives "samples" (time stamps). {"id", "outputs": [{"id", "note"}], "cameras": [{"name",
   /// "sees"}]}. Also the command source.describe.
   [[nodiscard]] Json source_contract() const;
-  // Steps and connections (PLUGINS-SPEC 18). Each list holds steps ({"step": ID, "plugin": ID,
-  // "inputs": {output ID: step ID or null}}, or a plugin's ID), kept with every connection and in
+  // Steps and connections (PLUGINS-SPEC 18). Each list holds steps ({"step": ID, "component": ID,
+  // "inputs": {output ID: step ID or null}}, or a component's ID), kept with every connection and in
   // the order the steps run. Changes only while idle; a change that doesn't fit is refused whole.
   /// The frame-set and eye steps: {"frameset": [...], "eye": [...]}.
   [[nodiscard]] Json pipeline_config() const;
   /// All four lists: {"frameset", "eye", "calibration", "analysis"}.
   [[nodiscard]] Json step_lists() const;
-  /// Sets any of the four lists. A step whose plugin isn't here is refused, unless it's already in
+  /// Sets any of the four lists. A step whose component isn't here is refused, unless it's already in
   /// the profile as a missing step, or `keep_missing` (a profile loading): then it's kept, not
   /// run, and tracking doesn't start until it's removed or replaced.
   void set_steps(const Json& lists, bool keep_missing = false);
-  /// The steps of the profile whose plugins aren't here, in their lists' order.
+  /// The steps of the profile whose components aren't here, in their lists' order.
   [[nodiscard]] std::vector<MissingStep> missing_steps() const;
   /// Sets the frame-set and eye steps ({"frameset", "eye"}, either).
   void set_pipeline(const Json& lists);
-  /// Adds a step of a plugin to the list of its kind, its inputs connected by the rule; its ID.
-  std::string add_step(const std::string& plugin);
+  /// Adds a step of a component to the list of its kind, its inputs connected by the rule; its ID.
+  std::string add_step(const std::string& component);
   /// Removes a step: the inputs it fed connect to another step that produces them, if any.
   void remove_step(const std::string& step);
   /// Connects a step's input (an output ID) to the step it comes from, or none (null).
   void connect_step(const std::string& step, const std::string& input, const Json& from);
-  /// Changes a step's plugin, in its place; returns its ID (the new plugin's, if free).
-  std::string replace_step(const std::string& step, const std::string& plugin);
+  /// Changes a step's component, in its place; returns its ID (the new component's, if free).
+  std::string replace_step(const std::string& step, const std::string& component);
   /// Turns a plugin on or off on this computer (PLUGINS-SPEC 21.3): only while not tracking, and
-  /// not off while the profile uses it. Returns it as plugins.describe's modules list it.
+  /// not off while the profile uses it. Returns it as plugins.list lists it.
   Json set_plugin(const std::string& name, bool on);
   /// What of a plugin the profile uses: its steps' IDs, and "the source (type)".
   [[nodiscard]] std::vector<std::string> plugin_uses(const std::string& plugin) const;
@@ -334,15 +334,15 @@ class Tracker {
   /// prefixes ending in "*". Default ["*"]: everything. Applies from the next recording.
   [[nodiscard]] std::vector<std::string> record_outputs() const;
   void set_record_outputs(std::vector<std::string> outputs);
-  /// The outputs the plugins in use produce (from their declarations), for the recorder: it
+  /// The outputs the steps in use produce (from their declarations), for the recorder: it
   /// writes columns only for those.
   [[nodiscard]] std::vector<std::string> produced_outputs() const;
-  /// The columns the next recording's samples file will have: from the plugins in use, the record
-  /// list and the settings (PLUGINS-SPEC 3.8, 3.10). Empty while the plugins don't fit together.
+  /// The columns the next recording's samples file will have: from the steps in use, the record
+  /// list and the settings (PLUGINS-SPEC 3.8, 3.10). Empty while the steps don't fit together.
   [[nodiscard]] std::vector<Column> record_columns() const;
-  /// What the plugins in use declared, in the order they run (PLUGINS-SPEC 3.10).
-  [[nodiscard]] std::vector<PluginDeclaration> declarations() const;
-  /// Why the plugins in use don't fit together (the load check, PLUGINS-SPEC 5): empty if they do.
+  /// What the steps in use declared, in the order they run (PLUGINS-SPEC 3.10).
+  [[nodiscard]] std::vector<ComponentDeclaration> declarations() const;
+  /// Why the steps in use don't fit together (the load check, PLUGINS-SPEC 5): empty if they do.
   /// Tracking can't start until they do.
   [[nodiscard]] std::vector<std::string> plugin_problems() const;
 
@@ -350,21 +350,25 @@ class Tracker {
   /// The calibration steps, as set_steps keeps them.
   [[nodiscard]] Json calibration_config() const;
   void set_calibration(const Json& steps);  ///< Only while idle.
-  /// The calibration plugins in use, each with its procedures (targets included), and the models.
+  /// The calibrations in use, each with its procedures (targets included), and the models.
   [[nodiscard]] Json calibration_list() const;
   /// Starts a procedure (while tracking or recording): its targets are shown one after another,
-  /// the samples collected, and its plugin fits models at the end. On a file, one with more than one
+  /// the samples collected, and the calibration fits models at the end. On a file, one with more than one
   /// target runs on the file's fixations (PLUGINS-SPEC 8.8.3), tracking or not: `options`
   /// {"window": [first, last]}, the file's frames to find them in (default: from the frame shown, a
   /// minute's worth at most).
-  void start_procedure(const std::string& plugin, const std::string& procedure, const Json& options = Json::object());
+  void start_procedure(const std::string& component, const std::string& procedure, const Json& options = Json::object());
   /// Stops the procedure running, without fitting.
   void stop_procedure();
   /// A procedure placed by hand (PLUGINS-SPEC 8.8.1): the frame held for it, each camera's image
-  /// (gray, base64) with where it sits on the sensor, the views, and what its plugin says to draw
+  /// (gray, base64) with where it sits on the sensor, the views, and what the calibration says to draw
   /// and where to start placing.
   [[nodiscard]] Json placing() const;
-  /// What the person placed on the held frame (calibration.place): its plugin fits it, and the run
+  /// How a placement shows on the held frame before it's applied (calibration.preview): what the
+  /// calibration's placing gives for it, per eye what's placed and how it's turned (the eye model's:
+  /// "eye", "orientation"), or why it isn't placed.
+  [[nodiscard]] Json preview(const Json& placed) const;
+  /// What the person placed on the held frame (calibration.place): the calibration fits it, and the run
   /// ends as any procedure's. A placement that doesn't fit is refused, the frame kept. On a file's
   /// fixations (PLUGINS-SPEC 8.8.3): {"targets": [[h, v] or null, …] per cluster, "version": n},
   /// each cluster's target typed in (null: discarded); the grid's fit, as live, refused (the
@@ -389,7 +393,7 @@ class Tracker {
   /// "use" sets its pipeline and calibration first (not while tracking), "keep" loads it with the
   /// steps in use.
   Json load_calibration(const std::string& file, const std::string& pipeline = "");
-  /// What loading one would do: its plugin and procedure, models and steps, and how they differ from
+  /// What loading one would do: its calibration and procedure, models and steps, and how they differ from
   /// the steps in use (none: it loads as it is).
   [[nodiscard]] Json check_calibration(const std::string& file) const;
   /// Fits a file's frames again with its settings and `settings` ({path: value}) changed, and writes
@@ -425,6 +429,10 @@ class Tracker {
   /// Empty before the first sample. Holding it keeps the sample and its frames out of their pools,
   /// so let go of it when done.
   [[nodiscard]] Display latest_display() const;
+  /// The newest of step `step`'s debug image `id` on view `view` (PLUGINS-SPEC 10), and from now on
+  /// it's looked at, so the step makes it for about a second more. Only in debug mode (debug.mode):
+  /// otherwise nullptr, and nothing is made. Local only: no command gives it.
+  [[nodiscard]] std::shared_ptr<const DebugImage> debug_image(int view, const std::string& step, const std::string& id);
   [[nodiscard]] std::vector<Event> recent_events() const;
   [[nodiscard]] TrackerStats stats() const;
   [[nodiscard]] Json stats_json() const;
@@ -432,7 +440,7 @@ class Tracker {
   /// Called on the live thread for every published sample, before anything else reads it: this
   /// is the low-latency path (shared memory, remote push channels, tests). Keep it fast,
   /// non-blocking and free of allocation: it delays the next frame. Slow work belongs on a
-  /// thread of its own (as the analysis plugins and the recorder do). The sample is shared
+  /// thread of its own (as the analysis steps and the recorder do). The sample is shared
   /// (PLUGINS-SPEC 3.10): a listener can keep the reference (it then holds a block of the pool
   /// until it lets go) and read it on another thread.
   /// Returns an id for remove_sample_listener.
@@ -463,7 +471,7 @@ class Tracker {
   int on_event(std::function<void(const Event&)> callback);
   void remove_event_listener(int id);
   /// Called when part of what an interface shows changes (ENGINE-SPEC 5.2), with its topics:
-  /// "settings.schema", "profile" (current, unsaved changes, Adjust list, panels), "plugins" (in
+  /// "settings.schema", "profile" (current, unsaved changes, Adjust list, panels), "steps" (in
   /// use, their outputs), "source" (cameras, eyes), "recording" (record list, columns), "plugins.on" (a plugin turned on or off: every list of choices),
   /// "calibration" (procedures, models), "engine" (its channels and folders). On the thread that
   /// made the change, sometimes with the
@@ -546,26 +554,26 @@ class Tracker {
   void build_pipelines();
   void build_analysis();
   void build_calibrations();
-  // Make the stages or plugins of a list from its configuration (no declaring).
+  // Make the stages, calibrations or analyses of a list from its configuration (no declaring).
   void make_pipelines();
   void make_calibrations();
   void make_analysis();
-  /// Declares every plugin in use, in the order they run, and lays out the samples from their
+  /// Declares every component in use, in the order they run, and lays out the samples from their
   /// declarations (or records why it can't). Called after any of the build_* above.
   void declare_plugins();
   /// On the analysis thread, for each sample while a procedure runs: moves through its targets
   /// and collects; at the end, fits.
   void advance_procedure(const SampleBlock& s);
-  /// The images a procedure's plugin reads (PLUGINS-SPEC 3.2): from now on, each frame's are
+  /// The images a procedure's component reads (PLUGINS-SPEC 3.2): from now on, each frame's are
   /// handed to the procedure (begin), until it has collected (end).
-  void begin_run_images(const std::string& plugin);
+  void begin_run_images(const std::string& component);
   void end_run_images();
   /// On the live thread, after the eyes: this frame's images that the procedure reads, by reference.
   void hand_images_to_procedure(const SampleBlock& s);
   /// What a procedure collected, taken for its fit (procedure_mutex_ held): the run stays active,
   /// fitting, until the result is stored.
   struct CollectedRun {
-    CalibrationPlugin* plugin = nullptr;
+    Calibration* calibration = nullptr;
     std::string procedure, name;
     std::vector<TaggedSample> samples;
     CalibrationRunInfo info;
@@ -579,15 +587,15 @@ class Tracker {
   void fit_collected(CollectedRun c, std::uint64_t frame_number);
   /// Calibrating on the reference tracker (OMLAB-SPEC 5.1): the file open, from its first frame to
   /// its last, as fast as possible, nothing recorded; the procedure collects every frame.
-  void teach(const std::string& plugin, const ProcedureInfo& info);
+  void teach(const std::string& component, const ProcedureInfo& info);
   /// A procedure placed by hand (PLUGINS-SPEC 8.8.1): holds the frame shown, with its images, until
   /// calibration.place or stop.
-  void hold_for_placing(const std::string& plugin, const ProcedureInfo& info);
+  void hold_for_placing(const std::string& component, const ProcedureInfo& info);
   /// A stretch of a file run through, from first to last, as fast as possible, nothing recorded: N
   /// targets on the subject's fixations (`fixations`, PLUGINS-SPEC 8.8.3: then the fixations found are
   /// held, tracking or not, until the targets are typed in, calibration.place, or it's stopped), or
   /// one target over it (SPEC 16.9: each frame the subject looking at it, then fitted).
-  void run_through(const std::string& plugin, const ProcedureInfo& info, const Json& window, bool fixations);
+  void run_through(const std::string& component, const ProcedureInfo& info, const Json& window, bool fixations);
   /// Finds the fixations in what was collected from `from` to `to` (file positions), with `settings`
   /// (procedure_mutex_ held): the run's found_.
   void find_fixations_locked(std::int64_t from, std::int64_t to, const FixationSettings& settings);
@@ -597,9 +605,9 @@ class Tracker {
   Json place_on_fixations(const Json& placed);
   /// The window's frames are in and the fixations found (analysis thread): the window's run ends.
   void fixations_found(std::uint64_t frame_number);
-  /// The gaze `plugin`'s step gives on a sample (its oi/gaze/conjugate_angles), NaN without, at the
+  /// The gaze `component`'s step gives on a sample (its oi/gaze/conjugate_angles), NaN without, at the
   /// sample's time in the file.
-  [[nodiscard]] GazePoint calibration_gaze(const SampleBlock& s, const std::string& plugin) const;
+  [[nodiscard]] GazePoint calibration_gaze(const SampleBlock& s, const std::string& component) const;
   /// Each collected frame's rough gaze (procedure_mutex_ held): the calibration's, when it gives it on
   /// most frames; else each eye's pupil through an average eye (PLUGINS-SPEC 8.8).
   void rough_gaze_locked();
@@ -667,8 +675,8 @@ class Tracker {
   // Each list's steps, parallel to what runs them (frameset_stages_, pipelines_, calibrations_,
   // analysis_): set by make_*, put in run order by declare_plugins.
   std::vector<StepSpec> frameset_steps_, eye_steps_, calibration_steps_, analysis_steps_;
-  // The steps whose plugins aren't here (set by make_*), and the settings the profile gives them:
-  // kept as they are, for saving, and applied if their plugin comes. Under profile_mutex_.
+  // The steps whose components aren't here (set by make_*), and the settings the profile gives them:
+  // kept as they are, for saving, and applied if their component comes. Under profile_mutex_.
   std::vector<MissingStep> missing_steps_;
   Json missing_values_ = Json::object();
   void set_missing(std::initializer_list<StepGroup> groups, std::vector<MissingStep> found);
@@ -678,21 +686,21 @@ class Tracker {
   std::atomic<bool> source_writes_{false};
   bool made_pipelines_ = false, made_calibrations_ = false, made_analysis_ = false;
   Json analysis_config_ = Json::array();  // default_analysis(), once the plugins are loaded
-  std::vector<AnalysisPluginPtr> analysis_;  // run on the analysis thread, never the live thread
+  std::vector<AnalysisPtr> analysis_;  // run on the analysis thread, never the live thread
   std::vector<AnalysisEvent> analysis_events_;  // reused: no allocation per sample
   Json calibration_config_ = Json::array({"gaze.eye_model"});
   std::vector<std::string> record_outputs_{"*"};  // guarded by profile_mutex_
   // apply() on the live thread, fit() on the analysis thread; replaced only while idle.
-  std::vector<CalibrationPluginPtr> calibrations_;
+  std::vector<CalibrationPtr> calibrations_;
   ModelStore models_;
   struct ProcedureRun {
     bool active = false;
-    std::string plugin, procedure, name;
+    std::string component, procedure, name;
     std::vector<Target> targets;
     double settle = 0, collect = 0;
     int target = 0;
     bool collecting = false;
-    bool fitting = false;  // collected: the plugin is fitting; still active until the result is stored
+    bool fitting = false;  // collected: the calibration is fitting; still active until the result is stored
     double phase_start = kNaN;  // the sample time the current phase began (NaN: not begun)
     double latest = kNaN;       // the latest sample's time
     // Taught by the reference (OMLAB-SPEC 5.1): no targets, the file's frames from first to last.
@@ -735,7 +743,7 @@ class Tracker {
   int fixation_finds_ = 0;  // under procedure_mutex_: each finding of fixations its own version
   Json last_result_;  // the last procedure's outcome
   std::atomic<bool> procedure_active_{false};
-  // The images the running procedure's plugin reads (PLUGINS-SPEC 3.2), handed over by the live
+  // The images the running procedure's component reads (PLUGINS-SPEC 3.2), handed over by the live
   // thread with each frame, held (not copied) until the analysis thread sees whether the procedure
   // collected that frame: then kept with it, or let go.
   struct FrameImage {
@@ -781,11 +789,15 @@ class Tracker {
   std::vector<bool> rig_from_source_;     // each camera's rig is the source's or the defaults, not kept
   std::vector<std::string> camera_view_defaults_;     // what the source said each camera sees, when last set from it
   std::vector<FrameSetStagePtr> frameset_stages_;  // run on the live thread, before the eyes
-  // The plugins' declarations and the samples' layout (PLUGINS-SPEC 3.10); guarded by
+  // The steps' declarations and the samples' layout (PLUGINS-SPEC 3.10); guarded by
   // profile_mutex_, replaced only while idle.
-  std::vector<PluginDeclaration> declarations_;
+  std::vector<ComponentDeclaration> declarations_;
+  // The eye steps' debug images (PLUGINS-SPEC 10): made again with the steps' declarations; the
+  // interface reads it under debug_mutex_.
+  std::shared_ptr<DebugImages> debug_images_;
+  mutable std::mutex debug_mutex_;
   // Each eye step's window of the past, in the order they run: ms, or the setting that says
-  // (PluginDeclaration::past_ms, past_setting).
+  // (ComponentDeclaration::past_ms, past_setting).
   std::vector<std::pair<double, std::string>> eye_step_past_;
   // The same for each frame-set step, and their windows in seconds while tracking (set at the start,
   // read by the live thread).

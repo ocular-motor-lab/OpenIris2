@@ -142,7 +142,7 @@ void save_choice(const std::string& name, bool on) {
   if (ec) log_warning("plugins", "couldn't write " + file.string() + ": " + ec.message());
 }
 
-/// A plugin's pieces while it's off (taken out of the registries), by plugin.
+/// A plugin's components while it's off (taken out of the registries), by plugin.
 struct Parked {
   std::vector<SourceInfo> sources;
   std::vector<FrameSetStageInfo> frame_set_stages;
@@ -453,7 +453,7 @@ void load_plugins() {
       describe(m);
       m.on = chosen_on(m.name);
       run_registration(m, builtin[i].register_plugin);
-      // Built in, it's always registered: off only takes its pieces out of the lists.
+      // Built in, it's always registered: off only takes its components out of the lists.
       if (!m.on) park(m.name);
       modules().push_back(m);
       log_module(m);
@@ -580,7 +580,7 @@ nlohmann::json plugin_modules_json() {
     } else if (const ShippedPlugin* s = shipped(m.name)) {
       provides = gives_of(*s);
     }
-    j["provides"] = provides;
+    j["components"] = provides;
     out.push_back(std::move(j));
   }
   return out;

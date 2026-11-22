@@ -42,7 +42,7 @@ const fs::path kGolden = fs::path(OPENIRIS_SOURCE_DIR) / "tests" / "data" / "gol
 // Columns that depend on the machine and the moment, not on the frames.
 const std::vector<std::string> kVarying = {"host_time", "latency"};
 
-// The analysis plugins' events: their messages are data. (Core events name folders and times.)
+// The analysis components' events: their messages are data. (Core events name folders and times.)
 const std::vector<std::string> kAnalysisSources = {"saccades.velocity", "blinks.status"};
 
 double time_scale() {
@@ -326,7 +326,7 @@ namespace {
 // Counts its resets and the samples marked as a jump (tests).
 std::atomic<int> resets{0};
 std::atomic<int> jumps_seen{0};
-class CountResets : public AnalysisPlugin {
+class CountResets : public Analysis {
  public:
   [[nodiscard]] std::string name() const override { return "test.count_resets"; }
   void declare(Declarations& d) override { d.describe("Count resets (tests)", "For tests", "Counts.", "Counts resets and jumps."); }
@@ -337,7 +337,7 @@ class CountResets : public AnalysisPlugin {
 };
 }  // namespace
 
-TEST_CASE("a seek is a jump in the samples: the sample says so, and plugins start afresh") {
+TEST_CASE("a seek is a jump in the samples: the sample says so, and steps start afresh") {
   static const bool added = [] {
     AnalysisRegistry::instance().add({"test.count_resets", "Counts resets (tests).", [] { return std::make_unique<CountResets>(); }});
     return true;
@@ -362,7 +362,7 @@ TEST_CASE("a seek is a jump in the samples: the sample says so, and plugins star
       return done();
     };
     REQUIRE(resets == 1);  // when tracking started
-    // A seek is a jump: the analysis plugins are reset when its sample reaches them.
+    // A seek is a jump: the analysis components are reset when its sample reaches them.
     t.commands().invoke("playback.seek", {{"position", 150}});  // far from where it paused
     REQUIRE(wait([&] { return position == 150 && jumps_seen >= 1; }));
     const int jumps = jumps_seen;

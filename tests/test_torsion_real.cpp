@@ -44,7 +44,7 @@ Json set_steady_reference(Tracker& t) {
     return done();
   };
   t.commands().invoke("calibration.start",
-                      {{"plugin", "torsion.reference"}, {"procedure", "reference"}, {"window", Json::array({190, 240})}});
+                      {{"component", "torsion.reference"}, {"procedure", "reference"}, {"window", Json::array({190, 240})}});
   REQUIRE(wait([&] { return t.calibration_status()["active"] == false; }, 60.0));
   const Json result = t.calibration_status()["result"];
   INFO(result.dump());
@@ -71,7 +71,7 @@ TEST_CASE("torsion on the demo videos: the two eyes agree") {
   if (!video_files_supported() || files.size() != 2) SKIP("needs OpenCV and the sample videos");
   Tracker t;
   t.commands().invoke("pipeline.set", {{"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid", "torsion.iris"}}});
-  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.eye_model", "torsion.reference"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model", "torsion.reference"})}});
   t.commands().invoke("playback.videos", {{"files", files}, {"loop", false}});
   REQUIRE(t.plugin_problems().empty());
   // The eye models first: the iris is read through them.
@@ -148,12 +148,15 @@ TEST_CASE("torsion on the demo videos: the two eyes agree") {
   const double far = static_cast<double>(std::count_if(diff.begin(), diff.end(), [&](double d) { return std::abs(d - median) > 2; })) /
                      static_cast<double>(diff.size());
   // Measured 2026-11-21, the iris read through the cornea of the demo's eye models, their globes
-  // fitted by the iris (tests/test_iris_fit.cpp), on the iris's tissue (PLUGINS-SPEC 8.5.1): both
-  // measured in 96 % of the frames, 0.29 deg apart (robust SD), never more than 2 deg apart, about
-  // 11 of the 12 wedges counted (with the pupil's size from its area, not its ellipse's longest
-  // axis: 95 %, 0.31 deg, 0.03 %). On rings at a fixed share of the iris's radius (until the
-  // same day): 0.27 deg and 0.06 %; the demo's pupil barely changes size (0.92 to 1.06 of the
-  // reference's), so it can't show what the tissue's rings are for. With the globes
+  // fitted by the iris (tests/test_iris_fit.cpp), on the iris's tissue (PLUGINS-SPEC 8.5.1), the
+  // eye models fitted again on those rings (one reference frame for the whole fit) and the reference
+  // retaken: both measured in 97 % of the frames, 0.29 deg apart (robust SD), never more than 2 deg
+  // apart, about 11.5 of the 12 wedges counted; on the full-quality recordings made lossless (the same
+  // frames), 0.25 deg. On the eye models fitted on the earlier rings: 96 %, 0.29 deg (with the pupil's size
+  // from its area, not its ellipse's longest axis: 95 %, 0.31 deg, 0.03 % beyond 2 deg); on rings
+  // at a fixed share of the iris's radius (until the same day): 0.27 deg and 0.06 %; the demo's
+  // pupil barely changes size (0.92 to 1.06 of the reference's), so it can't show what the tissue's
+  // rings are for. With the globes
   // placed from the glints (a light assumed at the camera), 25 px off horizontally, it was 62 %;
   // read in the image (until torsion needed an eye model), 87 %, 0.59 deg and 0.19 %.
   CHECK(both > 0.9);

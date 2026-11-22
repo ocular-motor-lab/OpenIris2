@@ -1,5 +1,5 @@
 // gaze.embedding (PLUGINS-SPEC 8.6, 16.4): gaze on the screen from the eye network's numbers for
-// both eyes, SaccadeJS's method. A thin plugin over the core's GazeRegression (gaze_regression.hpp),
+// both eyes, SaccadeJS's method. A thin calibration over the core's GazeRegression (gaze_regression.hpp),
 // which does the fit, one target and apply(). Only this plugin's numbers use it, so it's here.
 #include "openiris/calibration.hpp"
 #include "openiris/gaze_regression.hpp"

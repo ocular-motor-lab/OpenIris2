@@ -160,24 +160,40 @@ class IrisFrames : public Stage {
   static inline std::vector<Row> rows_;
 };
 
-/// The steady look's best frame read through `eye` (the most iris seen): the reference.
-std::vector<float> reference_of(const std::vector<Stored>& frames, const Eye3D& eye) {
+/// The reference's frame: of the steady look's (190 to 240), the one with the most iris seen through
+/// `eye`; frames.size() when none is read. Chosen once, where a fit starts, and kept for the whole fit
+/// and what's measured after it (the PI: "keep one ref frame for the entire process"): chosen again
+/// for each globe tried, the loss jumped wherever another frame won, each with its own pupil center.
+std::size_t reference_frame(const std::vector<Stored>& frames, const Eye3D& eye) {
   IrisPattern iris;
   iris.resize(8, 360);
-  std::vector<float> p(iris.size(), kNaN), best;
+  std::vector<float> p(iris.size(), kNaN);
+  std::size_t best = frames.size();
   double best_seen = 0;
-  for (const Stored& s : frames) {
+  for (std::size_t i = 0; i < frames.size(); ++i) {
+    const Stored& s = frames[i];
     if (s.frame < 190 || s.frame > 240 || !iris.read(eye, s.view, s.pupil, s.pupil_r, s.masks, p.data())) continue;
     const double seen = static_cast<double>(std::count_if(p.begin(), p.end(), [](float x) { return std::isfinite(x); })) / p.size();
-    if (seen > best_seen) best_seen = seen, best = p;
+    if (seen > best_seen) best_seen = seen, best = i;
   }
   return best;
 }
 
-/// The loss: the iris read through the eye on every frame stored, against the reference; the mean
-/// peak correlation (a frame not read counts 0).
-double mean_correlation(const std::vector<Stored>& frames, const Eye3D& eye) {
-  const std::vector<float> reference = reference_of(frames, eye);
+/// The reference: frame `ref` read through `eye` (empty when it can't be).
+std::vector<float> reference_of(const std::vector<Stored>& frames, std::size_t ref, const Eye3D& eye) {
+  if (ref >= frames.size()) return {};
+  IrisPattern iris;
+  iris.resize(8, 360);
+  std::vector<float> p(iris.size(), kNaN);
+  const Stored& s = frames[ref];
+  if (!iris.read(eye, s.view, s.pupil, s.pupil_r, s.masks, p.data())) return {};
+  return p;
+}
+
+/// The loss: the iris read through the eye on every frame stored, against the reference (frame `ref`
+/// read through the same eye); the mean peak correlation (a frame not read counts 0).
+double mean_correlation(const std::vector<Stored>& frames, std::size_t ref, const Eye3D& eye) {
+  const std::vector<float> reference = reference_of(frames, ref, eye);
   if (reference.empty()) return 0;
   IrisPattern iris;
   iris.resize(8, 360);
@@ -274,7 +290,7 @@ std::array<std::vector<Stored>, kEyeCount> demo_frames(const std::vector<std::st
   IrisFrames::measure(nullptr);
   Tracker t;
   (void)t.load_profile("Demo video");
-  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.eye_model"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model"})}});
   t.commands().invoke("pipeline.set", {{"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid", "test.iris_frames"}}});
   t.commands().invoke("playback.videos", {{"files", files}, {"loop", false}});
   t.start(Pacing::AsFastAsPossible);
@@ -291,12 +307,12 @@ Json place_by_hand(Json placed) {
   Tracker t;
   (void)t.load_profile("Demo video");
   t.commands().invoke("models.reset", Json::object());
-  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.eye_model"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model"})}});
   t.start(Pacing::RealTime);  // the profile's own source: the videos, looping, with their rig (0.07 mm a pixel)
   const double until = now() + 30;
   while (t.stats().live_processed < 10 && now() < until) sleep_until(now() + 0.01);
   REQUIRE(t.stats().live_processed >= 10);
-  t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "by_hand"}});
+  t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "by_hand"}});
   if (placed.is_null()) {
     const Json placing = t.commands().invoke("calibration.placing");
     INFO(placing["placing"].dump());
@@ -329,6 +345,7 @@ struct Fitted {
   std::array<Eye3D, kEyeCount> before;  // the eyes where Calibrate by hand starts them
   std::array<Eye3D, kEyeCount> after;   // the eyes fitted
   std::array<double, kEyeCount> score_before{}, score_after{};
+  std::array<std::size_t, kEyeCount> ref{};  // each eye's reference frame, the whole fit's
   Json placed;                          // what a hand would place for the eyes fitted
 };
 
@@ -345,9 +362,12 @@ Fitted fit_demo(const std::vector<std::string>& files, const std::array<std::vec
     const auto& mine = frames[ei];
     REQUIRE(mine.size() > 300);
     const Globe from{base.camera.lens.cx, base.camera.lens.cy, base.camera.lens.f};
+    const std::size_t ref = reference_frame(mine, base);
+    REQUIRE(ref < mine.size());
+    out.ref[ei] = ref;
     // The globe's size kept within 30 % of where it starts (a plain bound: the iris alone would let it
     // grow until the eye barely turns, a weak optimum).
-    auto score = [&](const Globe& g) { return std::abs(std::log(g.f / from.f)) < std::log(1.3) ? mean_correlation(mine, with_lens(base, g)) : 0.0; };
+    auto score = [&](const Globe& g) { return std::abs(std::log(g.f / from.f)) < std::log(1.3) ? mean_correlation(mine, ref, with_lens(base, g)) : 0.0; };
     const Globe fitted = fit_globe(from, score, 45, 5);
     out.after[ei] = with_lens(base, fitted);
     out.score_before[ei] = score(from);
@@ -369,17 +389,17 @@ struct Metrics {
 /// read through them: from frame 250, the mean correlation over the frames with a pupil (none read:
 /// 0), both eyes measured, and left minus right (robust SD).
 Metrics torsion_with(const std::vector<std::string>& files, const std::array<std::vector<Stored>, kEyeCount>& frames,
-                     const std::array<Eye3D, kEyeCount>& eyes, const char* label) {
+                     const std::array<Eye3D, kEyeCount>& eyes, const std::array<std::size_t, kEyeCount>& refs, const char* label) {
   Measure m{.eye = eyes, .reference = {}};
   for (std::size_t e = 0; e < kEyeCount; ++e) {
-    m.reference[e] = reference_of(frames[e], eyes[e]);
+    m.reference[e] = reference_of(frames[e], refs[e], eyes[e]);
     REQUIRE(!m.reference[e].empty());
   }
   IrisFrames::measure(&m);
   {
     Tracker t;
     (void)t.load_profile("Demo video");
-    t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.eye_model"})}});
+    t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model"})}});
     t.commands().invoke("pipeline.set", {{"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid", "test.iris_frames"}}});
     t.commands().invoke("playback.videos", {{"files", files}, {"loop", false}});
     t.start(Pacing::AsFastAsPossible);
@@ -510,11 +530,11 @@ bool invert3(const M3& a, M3& out) {
   return true;
 }
 
-/// Each stored frame's peak correlation with the steady look's best frame read through `eye` (a
-/// frame not read: 0), in the frames' order.
-std::vector<double> per_frame(const std::vector<Stored>& frames, const Eye3D& eye) {
+/// Each stored frame's peak correlation with the reference (frame `ref` read through `eye`; a frame
+/// not read: 0), in the frames' order.
+std::vector<double> per_frame(const std::vector<Stored>& frames, std::size_t ref, const Eye3D& eye) {
   std::vector<double> out(frames.size(), 0.0);
-  const std::vector<float> reference = reference_of(frames, eye);
+  const std::vector<float> reference = reference_of(frames, ref, eye);
   if (reference.empty()) return out;
   IrisPattern iris;
   iris.resize(8, 360);
@@ -529,11 +549,11 @@ std::vector<double> per_frame(const std::vector<Stored>& frames, const Eye3D& ey
   return out;
 }
 
-/// Each stored frame's torsion read through `eye` against the steady look's best frame (deg, the
-/// eye's from Listing's law, + clockwise as the subject sees); NaN where not measured.
-std::vector<double> torsions(const std::vector<Stored>& frames, const Eye3D& eye) {
+/// Each stored frame's torsion read through `eye` against the reference (frame `ref` read through it;
+/// deg, the eye's from Listing's law, + clockwise as the subject sees); NaN where not measured.
+std::vector<double> torsions(const std::vector<Stored>& frames, std::size_t ref, const Eye3D& eye) {
   std::vector<double> out(frames.size(), kNaN);
-  const std::vector<float> reference = reference_of(frames, eye);
+  const std::vector<float> reference = reference_of(frames, ref, eye);
   if (reference.empty()) return out;
   IrisPattern iris;
   iris.resize(8, 360);
@@ -560,19 +580,22 @@ struct IrisFit {
   M3 cov{};
   double score = 0;
   bool known = false;  // the sandwich worked out (the best isn't at the bound)
+  std::size_t ref = 0;  // the reference's frame, chosen where the fit starts
 };
 IrisFit iris_fit(const std::vector<Stored>& frames, const std::function<Eye3D(const EyeInCamera&)>& eye_of, const EyeInCamera& start,
                  double reach_px) {
   IrisFit out;
+  out.ref = reference_frame(frames, eye_of(start));
+  REQUIRE(out.ref < frames.size());
   auto score = [&](const Globe& g) {
-    return std::abs(std::log(g.f / start.z)) < std::log(1.3) ? mean_correlation(frames, eye_of({g.cx, g.cy, g.f})) : 0.0;
+    return std::abs(std::log(g.f / start.z)) < std::log(1.3) ? mean_correlation(frames, out.ref, eye_of({g.cx, g.cy, g.f})) : 0.0;
   };
   const Globe best = fit_globe({start.u, start.v, start.z}, score, reach_px, 5);
   out.at = {best.cx, best.cy, best.f};
   out.score = score(best);
   // The sandwich.
   const std::array<double, 3> step{1.0, 1.0, 0.5};
-  auto at = [&](std::array<double, 3> d) { return per_frame(frames, eye_of({out.at.u + d[0], out.at.v + d[1], out.at.z + d[2]})); };
+  auto at = [&](std::array<double, 3> d) { return per_frame(frames, out.ref, eye_of({out.at.u + d[0], out.at.v + d[1], out.at.z + d[2]})); };
   const std::size_t n = frames.size();
   const auto c0 = at({0, 0, 0});
   std::array<std::vector<double>, 3> cp, cm;
@@ -894,8 +917,8 @@ TEST_CASE("the demo videos' eye models, fitted by the iris, made again", "[.samp
   const std::filesystem::path out = std::filesystem::path(files[0]).parent_path() / "JorgeEyeModels.json";
   std::filesystem::copy_file(run, out, std::filesystem::copy_options::overwrite_existing);
   WARN("the demo videos' eye models, fitted by the iris (mean correlation " << f.score_before[0] << " and " << f.score_before[1]
-       << " where placing starts, " << f.score_after[0] << " and " << f.score_after[1] << " fitted): " << f.placed.dump()
-       << " in " << out.string());
+       << " where placing starts, " << f.score_after[0] << " and " << f.score_after[1] << " fitted; the reference frames "
+       << frames[0][f.ref[0]].frame << " and " << frames[1][f.ref[1]].frame << "): " << f.placed.dump() << " in " << out.string());
 }
 
 TEST_CASE("the eye model fitted by the iris on the demo videos: torsion and the two eyes' gaze", "[.iris-fit]") {
@@ -907,8 +930,8 @@ TEST_CASE("the eye model fitted by the iris on the demo videos: torsion and the 
   if (!video_files_supported() || files.size() != 2) SKIP("needs OpenCV and the sample videos");
   const auto frames = demo_frames(files);
   const Fitted f = fit_demo(files, frames);
-  const Metrics before = torsion_with(files, frames, f.before, "start");
-  const Metrics after = torsion_with(files, frames, f.after, "fitted");
+  const Metrics before = torsion_with(files, frames, f.before, f.ref, "start");
+  const Metrics after = torsion_with(files, frames, f.after, f.ref, "fitted");
   WARN("fitted by the iris: mean correlation on the frames stored " << f.score_before[0] << " and " << f.score_before[1]
        << " where placing starts, " << f.score_after[0] << " and " << f.score_after[1] << " fitted\n"
        << "torsion over the recording (frames from 250): mean correlation, both eyes measured, left minus right (robust SD):\n"
@@ -984,13 +1007,15 @@ TEST_CASE("the eye model fitted by the iris on the rendered eyes, against the tr
   const double true_distance = dot(view.place - cam.position(), cam.forward()) / dot(true_ray, cam.forward());
   const Globe truth{straight_ahead.center_x, straight_ahead.center_y,
                     (true_distance - base.shape.pupil_distance_mm) * dot(true_ray, cam.forward()) / cam.lens.f};
-  auto score = [&](const Globe& g) { return mean_correlation(frames, with_globe(g)); };
   // From what a setup knows, not the truth: the globe behind the median pupil, the rig's pixel size.
   std::vector<double> px, py;
   for (const Stored& st : frames) px.push_back(st.pupil.x), py.push_back(st.pupil.y);
   std::sort(px.begin(), px.end());
   std::sort(py.begin(), py.end());
   const Globe start{px[px.size() / 2], py[py.size() / 2], view.mm_per_px};
+  const std::size_t ref = reference_frame(frames, with_globe(start));
+  REQUIRE(ref < frames.size());
+  auto score = [&](const Globe& g) { return mean_correlation(frames, ref, with_globe(g)); };
   const Globe fitted = fit_globe(start, score, 45, 4);
   auto describe = [&](const Globe& g) {
     char b[160];
@@ -1121,7 +1146,7 @@ TEST_CASE("the eye model fitted jointly, both eyes rigid in 3D, on the rendered 
     std::sort(px.begin(), px.end());
     std::sort(py.begin(), py.end());
     in.iris[e] = iris_fit(frames[e], eye_of, {px[px.size() / 2], py[py.size() / 2], in.rig_z[e]}, 45);
-    in.torsion[e] = torsions(frames[e], eye_of(in.iris[e].at));
+    in.torsion[e] = torsions(frames[e], in.iris[e].ref, eye_of(in.iris[e].at));
     std::vector<double> err;
     for (std::size_t i = 0; i < frames[e].size(); ++i) {
       if (std::isfinite(in.torsion[e][i])) err.push_back(std::abs(in.torsion[e][i] - true_torsion[e][i]));
@@ -1186,7 +1211,7 @@ TEST_CASE("the eye model fitted jointly, both eyes rigid in 3D, on the demo vide
     std::sort(y.begin(), y.end());
     in.iris[e] = iris_fit(frames[e], eye_of, {x[x.size() / 2], y[y.size() / 2], in.rig_z[e]}, 45);
     by_iris[e] = eye_at({0.0, e == 0 ? in.ipd / 2 : -in.ipd / 2, 0.0}, in.rig_rotation[e], in.lens[e], in.iris[e].at, typical_kappa_h_deg(static_cast<int>(e)), 0.0, kTypicalIrisMm);
-    in.torsion[e] = torsions(frames[e], by_iris[e]);
+    in.torsion[e] = torsions(frames[e], in.iris[e].ref, by_iris[e]);
     const auto measured = std::count_if(in.torsion[e].begin(), in.torsion[e].end(), [](double v) { return std::isfinite(v); });
     char b[320];
     std::snprintf(b, sizeof b, "  %s globe by the iris: at (%.1f, %.1f) px, %.1f mm in front of the camera (the rig: %.1f), ± (%.2f, %.2f, %.2f) by its sandwich%s; mean correlation %.3f; torsion on %td of %zu frames\n",
@@ -1196,8 +1221,9 @@ TEST_CASE("the eye model fitted jointly, both eyes rigid in 3D, on the demo vide
     report += b;
   }
   const JointFit fit = joint_fit(in, {typical_kappa_h_deg(0), 0.0, typical_kappa_h_deg(1), 0.0});
-  const Metrics before = torsion_with(files, frames, by_iris, "iris");
-  const Metrics after = torsion_with(files, frames, fit.eye, "joint");
+  const std::array<std::size_t, kEyeCount> refs{in.iris[0].ref, in.iris[1].ref};
+  const Metrics before = torsion_with(files, frames, by_iris, refs, "iris");
+  const Metrics after = torsion_with(files, frames, fit.eye, refs, "joint");
   WARN("the demo videos, " << frames[0].size() << " frames stored an eye:\n" << report
        << "the joint fit (the globes the iris's; free: the nasal kappa, the cameras' relative roll and pitch):\n" << fit.report
        << "torsion over the recording (frames from 250): mean correlation, both eyes measured, left minus right (robust SD):\n"
@@ -1208,7 +1234,8 @@ TEST_CASE("the eye model fitted jointly, both eyes rigid in 3D, on the demo vide
 
 TEST_CASE("the distortion around the iris on the demo videos, against references from different frames", "[.iris-fit]") {
   // A diagnostic (PLUGINS-SPEC 8.5.1's open question): the left eye's distortion once around is
-  // steady (about 0.75°), the right eye's isn't. Once around is the rings' center off from where it
+  // steady (about 0.6°; 0.75° through the eye models fitted on the earlier rings), the right eye's
+  // isn't. Once around is the rings' center off from where it
   // was in the reference, relative to the iris. If the reference frame's own pupil center is off,
   // every frame shows the same once-around term against it and another reference changes it; a
   // pupil off the iris's center alike in every frame doesn't show at all (the reference has it too).
@@ -1302,7 +1329,7 @@ TEST_CASE("the eye model fitted by the iris on the rendered eyes: what moves the
           const IrisFit fit = iris_fit(frames, eye_of, start, 45);
           report << "  " << (true_kappa ? "7.5" : "5.0") << ", " << (true_rig ? "as they are" : "the rig's errors") << ": ("
                  << fit.at.u - truth.u << ", " << fit.at.v - truth.v << "), " << fit.at.z - truth.z << " | " << std::setprecision(4)
-                 << mean_correlation(frames, eye_of(fit.at)) << ", " << mean_correlation(frames, eye_of(truth)) << std::setprecision(2)
+                 << mean_correlation(frames, fit.ref, eye_of(fit.at)) << ", " << mean_correlation(frames, fit.ref, eye_of(truth)) << std::setprecision(2)
                  << "\n";
         }
       }

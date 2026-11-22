@@ -1,6 +1,6 @@
 # Plugins
 
-Everything OpenIris 2 can do beyond its core is a plugin: one folder here each, with its code, its
+Everything OpenIris 2 can do beyond its core comes in a plugin: one folder here each, with its code, its
 tests and a README. Each is built as a module (`openiris-<name>.dylib`, `.dll` or `.so`, in
 `build/bin/plugins`) that every OpenIris 2 program loads when it starts, if it's on, so the core
 stays small and a missing dependency (a camera's SDK, ONNX Runtime) leaves out only the plugin that
@@ -53,7 +53,7 @@ oi_add_plugin(myplugin
 
 The title, line, what it gives and whether it's on at first are known to the core without opening
 the module, so a plugin that's off is listed but never loaded; its module's file is named after
-it. Then one registration, in `plugin.cpp`, which registers its pieces exactly as the core does:
+it. Then one registration, in `plugin.cpp`, which registers its components exactly as the core does:
 
 ```cpp
 #include "openiris/plugin.hpp"
@@ -66,11 +66,11 @@ OI_PLUGIN(myplugin, OI_CORE_VERSION, OI_PLUGIN_DESCRIPTION) {  // the DESCRIPTIO
 ```
 
 A plugin can register sources (`SourceRegistry`), frame-set and eye stages (`FrameSetStageRegistry`,
-`StageRegistry`), calibrations (`CalibrationRegistry`) and analysis plugins (`AnalysisRegistry`);
+`StageRegistry`), calibrations (`CalibrationRegistry`) and analysis (`AnalysisRegistry`);
 each declares its settings, inputs and outputs in `declare()` ([PLUGINS-SPEC 3.10](../docs/spec/PLUGINS-SPEC.md#310-at-run-time-the-sample)).
 Its outputs must be defined in the core's library (`docs/outputs`) or in its own `outputs` folder:
 `oi_add_plugin` generates their C++ types with the plugin (`#include "myplugin/outputs.hpp"`), and
-`OI_PLUGIN` registers them when the module loads, before its pieces; a definition that clashes
+`OI_PLUGIN` registers them when the module loads, before its components; a definition that clashes
 with one already registered refuses the module
 ([PLUGINS-SPEC 18.10](../docs/spec/PLUGINS-SPEC.md#1810-output-definitions-load-with-their-module)).
 A stage names no slot: a profile uses it as a step, connected by what it reads and produces
@@ -79,5 +79,5 @@ settings are named after the step (`d.prefix()`: `pipeline.pupil.mine.`). Its mo
 `models/<plugin>/`, found with `model_folders()`. Its log lines use its stage's or source's ID as
 their source.
 
-Tests: the plugin's code is linked into `openiris_tests`, so its tests can call its pieces; the
+Tests: the plugin's code is linked into `openiris_tests`, so its tests can call its code; the
 stages and sources themselves come from the loaded module (`load_plugins()`), as in the programs.

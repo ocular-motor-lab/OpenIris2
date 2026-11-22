@@ -62,7 +62,7 @@ double number(const std::string& s) {
   return end == s.c_str() ? kNaN : v;
 }
 
-// The plugin a model's `by` names: "gaze.eye_model: Calibrate, grid" → "gaze.eye_model".
+// The component a model's `by` names: "gaze.eye_model: Calibrate, grid" → "gaze.eye_model".
 std::string fitter_of(const Model& m) { return m.by.substr(0, m.by.find(':')); }
 
 }  // namespace
@@ -169,7 +169,7 @@ RecordedSession read_recorded_session(const fs::path& folder) {
       if (model_change_of(e, c)) s.model_changes.push_back(std::move(c));
       continue;
     }
-    // Events a plugin found are found again by the processing profile's plugins (SPEC 16.2).
+    // Events a component found are found again by the processing profile's components (SPEC 16.2).
     if (!e.type.empty()) continue;
     s.events.push_back({pos, std::move(e)});
   }

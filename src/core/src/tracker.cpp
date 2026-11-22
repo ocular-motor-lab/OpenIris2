@@ -1,7 +1,7 @@
 #include "openiris/head_angles.hpp"
 #include "openiris/monitor.hpp"
 #include "openiris/sample_codec.hpp"
-#include "openiris/plugin_catalog.hpp"
+#include "openiris/component_catalog.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/log.hpp"
 #include "openiris/app_folders.hpp"
@@ -141,6 +141,18 @@ Tracker::Tracker() {
   settings_.declare_double("engine.pool_seconds", 1.0, 0.1, 10.0, "s",
                            "Frames kept in memory, in seconds of all cameras: absorbs disk hiccups while recording.",
                            false);
+  // Debug mode (PLUGINS-SPEC 10): the steps' debug images, drawn only while it's on and someone on
+  // this computer looks at one. This computer's, not a profile's.
+  {
+    ParamDesc debug;
+    debug.path = std::string(kDebugMode);
+    debug.label = "Debug mode";
+    debug.type = ParamType::Bool;
+    debug.default_value = false;
+    debug.help = "Shows the Debug tab: pictures the steps make of their own workings (the iris as torsion reads it), each "
+                 "made only while it's open there. Only on this computer: never recorded or sent.";
+    settings_.declare(std::move(debug));
+  }
   settings_.declare_double("engine.live_spin", 2.0, 0.0, 20.0, "ms",
                            "How long the live threads spin before sleeping while waiting for a frame. Spinning keeps a core busy "
                            "but avoids wake-up delays of up to milliseconds (0 saves power).",
@@ -239,6 +251,11 @@ Tracker::Tracker() {
     for (const auto& [path, value] : c.values) rig = rig || path.rfind("rig.", 0) == 0;
     if (rig) update_camera_model();
     for (const auto& [path, value] : c.values) {
+      // Debug mode off: no debug image is made from the next frame (PLUGINS-SPEC 10).
+      if (path == kDebugMode && std::holds_alternative<bool>(value) && !std::get<bool>(value)) {
+        std::lock_guard lock(debug_mutex_);
+        if (debug_images_) debug_images_->forget();
+      }
       if (path == "recording.folder" && std::holds_alternative<std::string>(value)) warn_if_synced(std::get<std::string>(value));
       add("profile");
       if (path.rfind("cameras.", 0) == 0 || path.rfind("eyes.", 0) == 0 || path.rfind("source.", 0) == 0 ||
@@ -247,7 +264,9 @@ Tracker::Tracker() {
       }
       if (path.rfind("recording.", 0) == 0) add("recording");
       if (path == "recording.folder" || path == "profiles.folder") add("engine");
-      if (path.rfind("calibration.", 0) == 0) add("calibration");  // procedures' targets
+      // Procedures' targets; the rig's, the cameras' model calibration.list gives (an interface draws the eye
+      // model through it).
+      if (path.rfind("calibration.", 0) == 0 || path.rfind("rig.", 0) == 0) add("calibration");
     }
     if (!topics.empty()) changed(topics);
   });
@@ -295,7 +314,7 @@ Tracker::~Tracker() {
 }
 
 namespace {
-// For an error about `id`, which no plugin on provides: the plugin that gives it, if off; or
+// For an error about `id`, which nothing that's on provides: the plugin that gives it, if off; or
 // which plugins didn't load, and why.
 std::string not_loaded_hint(const std::string& id) { return plugins_not_loaded_note(id); }
 
@@ -307,12 +326,12 @@ bool registered(const List& list, const std::string& name) {
   return false;
 }
 
-/// Which list a plugin's steps go in, by its kind; nullopt if no plugin has that ID.
-std::optional<StepGroup> group_of_plugin(const std::string& plugin) {
-  if (registered(FrameSetStageRegistry::instance().all(), plugin)) return StepGroup::FrameSet;
-  if (registered(StageRegistry::instance().all(), plugin)) return StepGroup::Eye;
-  if (registered(CalibrationRegistry::instance().all(), plugin)) return StepGroup::Calibration;
-  if (registered(AnalysisRegistry::instance().all(), plugin)) return StepGroup::Analysis;
+/// Which list a component's steps go in, by its kind; nullopt if no component has that ID.
+std::optional<StepGroup> group_of_component(const std::string& component) {
+  if (registered(FrameSetStageRegistry::instance().all(), component)) return StepGroup::FrameSet;
+  if (registered(StageRegistry::instance().all(), component)) return StepGroup::Eye;
+  if (registered(CalibrationRegistry::instance().all(), component)) return StepGroup::Calibration;
+  if (registered(AnalysisRegistry::instance().all(), component)) return StepGroup::Analysis;
   return std::nullopt;
 }
 
@@ -321,10 +340,10 @@ const char* group_noun(StepGroup g) {
     case StepGroup::Source: return "a source";
     case StepGroup::FrameSet: return "a whole-frame stage";
     case StepGroup::Eye: return "an eye stage";
-    case StepGroup::Calibration: return "a calibration plugin";
-    case StepGroup::Analysis: return "an analysis plugin";
+    case StepGroup::Calibration: return "a calibration";
+    case StepGroup::Analysis: return "an analysis";
   }
-  return "a plugin";
+  return "a component";
 }
 
 /// Where a step's settings are: "pipeline.<id>.", "calibration.<id>.", "analysis.<id>.".
@@ -333,9 +352,9 @@ std::string step_prefix(StepGroup g, const std::string& id) {
   return list + id + ".";
 }
 
-/// A profile's or a command's list of steps, checked: each a plugin of the list's kind; a
-/// calibration or analysis plugin at most once (they're named by their plugin's ID). With
-/// `missing`, a step whose plugin isn't here goes there instead of being refused (not returned).
+/// A profile's or a command's list of steps, checked: each a component of the list's kind; a
+/// calibration or an analysis at most once (they're named by their component's ID). With
+/// `missing`, a step whose component isn't here goes there instead of being refused (not returned).
 std::vector<StepSpec> parse_steps(const Json& list, StepGroup g, std::vector<MissingStep>* missing = nullptr) {
   std::vector<StepSpec> steps;
   try {
@@ -343,22 +362,22 @@ std::vector<StepSpec> parse_steps(const Json& list, StepGroup g, std::vector<Mis
   } catch (const std::invalid_argument& e) {
     throw CommandError(e.what());
   }
-  std::set<std::string> plugins;
+  std::set<std::string> once;
   std::vector<StepSpec> here;
   for (std::size_t i = 0; i < steps.size(); ++i) {
     const StepSpec& s = steps[i];
-    const auto kind = group_of_plugin(s.plugin);
+    const auto kind = group_of_component(s.component);
     if (!kind && missing) {
-      missing->push_back({g, s, i, "Its plugin, " + s.plugin + ", isn't available" + not_loaded_hint(s.plugin) + "."});
+      missing->push_back({g, s, i, "Its component, " + s.component + ", isn't available" + not_loaded_hint(s.component) + "."});
       continue;
     }
-    if (!kind) throw CommandError("no plugin \"" + s.plugin + "\" for the " + to_string(g) + " list" + not_loaded_hint(s.plugin));
+    if (!kind) throw CommandError("no component \"" + s.component + "\" for the " + to_string(g) + " list" + not_loaded_hint(s.component));
     if (*kind != g) {
-      throw CommandError(s.plugin + " is " + group_noun(*kind) + ": it goes in the " + to_string(*kind) + " list, not " +
+      throw CommandError(s.component + " is " + group_noun(*kind) + ": it goes in the " + to_string(*kind) + " list, not " +
                          to_string(g));
     }
-    if ((g == StepGroup::Calibration || g == StepGroup::Analysis) && !plugins.insert(s.plugin).second) {
-      throw CommandError(s.plugin + " is in the " + std::string(to_string(g)) + " list twice: " + group_noun(g) +
+    if ((g == StepGroup::Calibration || g == StepGroup::Analysis) && !once.insert(s.component).second) {
+      throw CommandError(s.component + " is in the " + std::string(to_string(g)) + " list twice: " + group_noun(g) +
                          " is used once");
     }
     here.push_back(s);
@@ -398,17 +417,17 @@ void Tracker::set_steps(const Json& lists, bool keep_missing) {
     else if (key == "analysis") parse_steps(list, StepGroup::Analysis, &missing);
     else throw CommandError("\"" + key + "\" isn't a list of steps: frameset, eye, calibration or analysis (PLUGINS-SPEC 18)");
   }
-  // A step whose plugin isn't here: kept while loading a profile, or when the profile has it
+  // A step whose component isn't here: kept while loading a profile, or when the profile has it
   // already (its other steps changing); a new one is a mistake, refused.
   if (!keep_missing) {
     const auto had = missing_steps();
     for (const auto& m : missing) {
       const bool kept = std::any_of(had.begin(), had.end(), [&](const MissingStep& h) {
-        return h.group == m.group && h.spec.id == m.spec.id && h.spec.plugin == m.spec.plugin;
+        return h.group == m.group && h.spec.id == m.spec.id && h.spec.component == m.spec.component;
       });
       if (!kept) {
-        throw CommandError("no plugin \"" + m.spec.plugin + "\" for the " + to_string(m.group) + " list" +
-                           not_loaded_hint(m.spec.plugin));
+        throw CommandError("no component \"" + m.spec.component + "\" for the " + to_string(m.group) + " list" +
+                           not_loaded_hint(m.spec.component));
       }
     }
   }
@@ -445,7 +464,7 @@ void Tracker::set_steps(const Json& lists, bool keep_missing) {
     throw;
   }
   add_event("core", "pipeline: " + step_lists().dump());
-  changed(calibration ? std::vector<std::string>{"plugins", "profile", "calibration"} : std::vector<std::string>{"plugins", "profile"});
+  changed(calibration ? std::vector<std::string>{"steps", "profile", "calibration"} : std::vector<std::string>{"steps", "profile"});
 }
 
 void Tracker::set_pipeline(const Json& lists) {
@@ -459,9 +478,9 @@ void Tracker::set_pipeline(const Json& lists) {
   set_steps(lists);
 }
 
-std::string Tracker::add_step(const std::string& plugin) {
-  const auto group = group_of_plugin(plugin);
-  if (!group) throw CommandError("no plugin \"" + plugin + "\"" + not_loaded_hint(plugin));
+std::string Tracker::add_step(const std::string& component) {
+  const auto group = group_of_component(component);
+  if (!group) throw CommandError("no component \"" + component + "\"" + not_loaded_hint(component));
   Json lists = step_lists();
   std::vector<std::string> taken;
   for (const auto& [key, list] : lists.items()) {
@@ -469,8 +488,8 @@ std::string Tracker::add_step(const std::string& plugin) {
   }
   const std::string key = to_string(*group);
   StepSpec step;
-  step.plugin = plugin;
-  step.id = new_step_id(plugin, taken);
+  step.component = component;
+  step.id = new_step_id(component, taken);
   lists[key].push_back(step_json(step));
   set_steps({{key, lists[key]}});
   return step.id;
@@ -495,7 +514,7 @@ std::pair<std::string, std::size_t> find_step(const Json& lists, const std::stri
   for (const auto& [key, list] : lists.items()) {
     for (std::size_t i = 0; i < list.size(); ++i) {
       const Json& s = list[i];
-      const std::string id = s.is_string() ? s.get<std::string>() : s.value("step", s.value("plugin", std::string()));
+      const std::string id = s.is_string() ? s.get<std::string>() : s.value("step", s.value("component", std::string()));
       if (id == step) return {key, i};
     }
   }
@@ -519,10 +538,10 @@ void Tracker::connect_step(const std::string& step, const std::string& input, co
   // What it reads, and what the step it's connected to produces, as declared now.
   bool reads = false, produces = from.is_null();
   for (const auto& d : declarations()) {
-    if (d.plugin == step) {
+    if (d.step == step) {
       for (const auto& in : d.inputs) reads = reads || in.def->id == input;
     }
-    if (from.is_string() && d.plugin == from.get<std::string>()) {
+    if (from.is_string() && d.step == from.get<std::string>()) {
       for (const auto& o : d.provides) produces = produces || o.def->id == input;
     }
   }
@@ -543,26 +562,26 @@ void Tracker::connect_step(const std::string& step, const std::string& input, co
   }
 }
 
-std::string Tracker::replace_step(const std::string& step, const std::string& plugin) {
-  const auto group = group_of_plugin(plugin);
-  if (!group) throw CommandError("no plugin \"" + plugin + "\"" + not_loaded_hint(plugin));
+std::string Tracker::replace_step(const std::string& step, const std::string& component) {
+  const auto group = group_of_component(component);
+  if (!group) throw CommandError("no component \"" + component + "\"" + not_loaded_hint(component));
   Json lists = step_lists();
   const auto [key, at] = find_step(lists, step);
   if (key.empty()) throw CommandError("no step \"" + step + "\" in the profile");
   if (key != to_string(*group)) {
-    throw CommandError(plugin + " is " + group_noun(*group) + ": it can't take the place of " + step + ", in the " + key + " list");
+    throw CommandError(component + " is " + group_noun(*group) + ": it can't take the place of " + step + ", in the " + key + " list");
   }
-  // Its new ID: the new plugin's, unless another step has it.
+  // Its new ID: the new component's, unless another step has it.
   std::vector<std::string> taken;
   for (const auto& [k, list] : lists.items()) {
     for (const auto& s : steps_of(list, StepGroup::Eye)) {
       if (s.id != step) taken.push_back(s.id);
     }
   }
-  const std::string id = new_step_id(plugin, taken);
-  // What the new plugin produces: the steps reading those keep reading this step (PLUGINS-SPEC 18.3).
+  const std::string id = new_step_id(component, taken);
+  // What the new component produces: the steps reading those keep reading this step (PLUGINS-SPEC 18.3).
   std::set<std::string> kept;
-  const Json described = describe_plugins(plugin);
+  const Json described = describe_components(component);
   if (described.is_array() && !described.empty()) {
     for (const auto& o : described[0].value("outputs", Json::array())) kept.insert(o.value("id", std::string()));
   }
@@ -579,8 +598,8 @@ std::string Tracker::replace_step(const std::string& step, const std::string& pl
   Json inputs = s.is_object() ? s.value("inputs", Json::object()) : Json::object();
   StepSpec next;
   next.id = id;
-  next.plugin = plugin;
-  next.inputs = inputs;  // those the new plugin doesn't read are dropped when it's declared
+  next.component = component;
+  next.inputs = inputs;  // those the new component doesn't read are dropped when it's declared
   s = step_json(next);
   set_steps(lists);
   return id;
@@ -598,8 +617,8 @@ void Tracker::make_pipelines() {
   std::vector<FrameSetStagePtr> set_stages;
   int given = 0;
   for (const auto& s : frameset) {
-    auto stage = FrameSetStageRegistry::instance().create(s.plugin);
-    if (!stage) throw CommandError("unknown frame-set stage \"" + s.plugin + "\"" + not_loaded_hint(s.plugin));
+    auto stage = FrameSetStageRegistry::instance().create(s.component);
+    if (!stage) throw CommandError("unknown frame-set stage \"" + s.component + "\"" + not_loaded_hint(s.component));
     // The views it gives on a face camera (PLUGINS-SPEC 19.4): they're known before it's declared.
     if (stage->views_given() == ViewsGiven::EachEye) given |= 1;
     if (stage->views_given() == ViewsGiven::BothEyes) given |= 2;
@@ -620,8 +639,8 @@ void Tracker::make_pipelines() {
   for (std::size_t v = 0; v < std::max<std::size_t>(eye_views, 1); ++v) {
     auto p = std::make_unique<Pipeline>(v < eye_views ? views[v].eye : Eye::Left);
     for (const auto& s : eye) {
-      auto stage = StageRegistry::instance().create(s.plugin);
-      if (!stage) throw CommandError("unknown eye stage \"" + s.plugin + "\"" + not_loaded_hint(s.plugin));
+      auto stage = StageRegistry::instance().create(s.component);
+      if (!stage) throw CommandError("unknown eye stage \"" + s.component + "\"" + not_loaded_hint(s.component));
       p->add(std::move(stage));
     }
     pipelines.push_back(std::move(p));
@@ -657,13 +676,13 @@ void Tracker::make_calibrations() {
   }
   std::vector<MissingStep> missing;
   const auto steps = parse_steps(config, StepGroup::Calibration, &missing);
-  std::vector<CalibrationPluginPtr> plugins;
+  std::vector<CalibrationPtr> made;
   for (const auto& s : steps) {
-    auto p = CalibrationRegistry::instance().create(s.plugin);
-    if (!p) throw CommandError("unknown calibration plugin \"" + s.plugin + "\"" + not_loaded_hint(s.plugin));
-    plugins.push_back(std::move(p));
+    auto p = CalibrationRegistry::instance().create(s.component);
+    if (!p) throw CommandError("unknown calibration \"" + s.component + "\"" + not_loaded_hint(s.component));
+    made.push_back(std::move(p));
   }
-  calibrations_ = std::move(plugins);
+  calibrations_ = std::move(made);
   calibration_steps_ = steps;
   made_calibrations_ = true;
   set_missing({StepGroup::Calibration}, std::move(missing));
@@ -677,14 +696,14 @@ void Tracker::make_analysis() {
   }
   std::vector<MissingStep> missing;
   const auto steps = parse_steps(config, StepGroup::Analysis, &missing);
-  std::vector<AnalysisPluginPtr> plugins;
+  std::vector<AnalysisPtr> made;
   for (const auto& s : steps) {
-    auto p = AnalysisRegistry::instance().create(s.plugin);
-    if (!p) throw CommandError("unknown analysis plugin \"" + s.plugin + "\"" + not_loaded_hint(s.plugin));
+    auto p = AnalysisRegistry::instance().create(s.component);
+    if (!p) throw CommandError("unknown analysis \"" + s.component + "\"" + not_loaded_hint(s.component));
     if (!p->causal()) throw CommandError("\"" + p->name() + "\" needs future samples: it can only run offline");
-    plugins.push_back(std::move(p));
+    made.push_back(std::move(p));
   }
-  analysis_ = std::move(plugins);
+  analysis_ = std::move(made);
   analysis_steps_ = steps;
   made_analysis_ = true;
   set_missing({StepGroup::Analysis}, std::move(missing));
@@ -712,12 +731,12 @@ void Tracker::declare_plugins() {
     int index;  // in its list
   };
   std::vector<Ref> refs;
-  std::vector<PluginDeclaration> first;
+  std::vector<ComponentDeclaration> first;
   // The source's outputs come first (PLUGINS-SPEC 9.1): producer 0. Its own, when it gives any,
   // and the cameras' model, every source's, which the core makes from the rig's settings
   // (PLUGINS-SPEC 8.14, update_camera_model()).
   bool source_writes = false;
-  auto declare_source = [&](int k) -> std::optional<PluginDeclaration> {
+  auto declare_source = [&](int k) -> std::optional<ComponentDeclaration> {
     if (!source_) return std::nullopt;
     Declarations d(settings_, "source." + source_->name() + ".", kSourceStep, k);
     source_->declare(d);
@@ -780,7 +799,7 @@ void Tracker::declare_plugins() {
     nodes.push_back({spec, r.group, &first[n]});
   }
 
-  // 2. The connections, and the order they give. A connection to a step whose plugin isn't here
+  // 2. The connections, and the order they give. A connection to a step whose component isn't here
   // stays in the profile as it was (meanwhile the input connects by the rule, or to nothing).
   const auto missing = missing_steps();
   std::vector<Json> to_missing(refs.size(), Json::object());
@@ -835,7 +854,7 @@ void Tracker::declare_plugins() {
   }
 
   // 4. Declared again in that order, each producer at its place (its handles say where it is).
-  std::vector<PluginDeclaration> decls;
+  std::vector<ComponentDeclaration> decls;
   std::vector<std::pair<double, std::string>> eye_past;  // each eye step's window of the past
   std::vector<std::pair<double, std::string>> frameset_past;  // each frame-set step's
   int k = 0;
@@ -851,12 +870,14 @@ void Tracker::declare_plugins() {
   }
   // One instance per view, one declaration: the instances share their producer index.
   const auto model = pipelines_.empty() ? std::vector<Stage*>{} : pipelines_[0]->stages();
+  std::vector<std::vector<DebugImageDef>> eye_debug;  // each eye step's debug images, in the order they run
   auto declare_eye_steps = [&](std::size_t from, std::size_t to) {
     for (std::size_t i = from; i < to && i < model.size(); ++i) {
       const std::string prefix = "pipeline." + eye_steps_[i].id + ".";
       Declarations d(settings_, prefix, eye_steps_[i].id, k);
       model[i]->declare(d);
       eye_past.emplace_back(d.declaration().past_ms, d.declaration().past_setting);
+      eye_debug.push_back(d.declaration().debug_images);
       decls.push_back(d.take());
       for (std::size_t v = 1; v < pipelines_.size(); ++v) {
         const auto others = pipelines_[v]->stages();
@@ -880,6 +901,20 @@ void Tracker::declare_plugins() {
   }
   // Those that read ahead run after the calibrations (they may read gaze), beside the live path.
   declare_eye_steps(live_eye_steps_, model.size());
+  // The live eye steps' debug images (PLUGINS-SPEC 10): a slot for each on each view. Those that
+  // read ahead have none (they run off the live path, on samples).
+  {
+    auto board = std::make_shared<DebugImages>(&oi::now);
+    for (std::size_t v = 0; v < pipelines_.size(); ++v) {
+      std::vector<std::vector<int>> slots(std::min(live_eye_steps_, eye_debug.size()));
+      for (std::size_t i = 0; i < slots.size(); ++i) {
+        for (const auto& def : eye_debug[i]) slots[i].push_back(board->add(static_cast<int>(v), eye_steps_[i].id, def));
+      }
+      pipelines_[v]->set_debug(board, std::move(slots));
+    }
+    std::lock_guard lock(debug_mutex_);
+    debug_images_ = std::move(board);
+  }
   for (std::size_t i = 0; i < analysis_.size(); ++i) {
     Declarations d(settings_, "analysis." + analysis_steps_[i].id + ".", analysis_steps_[i].id, k++, true);
     analysis_[i]->declare(d);
@@ -898,25 +933,25 @@ void Tracker::declare_plugins() {
   }
 
   SampleLayoutPtr layout;
-  // A step whose plugin isn't here first: the profile can't run until it's removed or replaced.
+  // A step whose component isn't here first: the profile can't run until it's removed or replaced.
   std::vector<std::string> problems;
   for (const auto& m : missing) {
-    problems.push_back((m.spec.id == m.spec.plugin ? m.spec.id : m.spec.id + " (" + m.spec.plugin + ")") +
-                       " isn't available" + not_loaded_hint(m.spec.plugin) + ": remove it, or replace it with another plugin");
+    problems.push_back((m.spec.id == m.spec.component ? m.spec.id : m.spec.id + " (" + m.spec.component + ")") +
+                       " isn't available" + not_loaded_hint(m.spec.component) + ": remove it, or replace it with another component");
   }
   problems.insert(problems.end(), plan.problems.begin(), plan.problems.end());
   // Steps that read ahead (PLUGINS-SPEC 23.3): eye steps, for now, that work on the samples; the
   // frames are gone by the time they run.
   for (std::size_t n = 0; n < refs.size(); ++n) {
-    const PluginDeclaration& d = first[n];
+    const ComponentDeclaration& d = first[n];
     if (!d.reads_ahead) continue;
     if (refs[n].group != StepGroup::Eye) {
-      problems.push_back(d.plugin + " reads ahead, which only eye steps can, for now");
+      problems.push_back(d.step + " reads ahead, which only eye steps can, for now");
       continue;
     }
     for (const auto& in : d.inputs) {
       if (in.def->kind == OutputKind::Image || in.def->kind == OutputKind::Region) {
-        problems.push_back(d.plugin + " reads ahead, so it runs after its frame's images are gone: it can't use the " +
+        problems.push_back(d.step + " reads ahead, so it runs after its frame's images are gone: it can't use the " +
                            in.def->id);
       }
     }
@@ -948,7 +983,7 @@ void Tracker::declare_plugins() {
     plugin_problems_ = problems;
     // The profile with every connection and in the order the steps run (PLUGINS-SPEC 18.4):
     // the lists made from it (not yet, while the tracker is being built).
-    // The steps whose plugins aren't here, back in their places.
+    // The steps whose components aren't here, back in their places.
     auto with_missing = [&](Json list, StepGroup g) {
       for (const auto& m : missing_steps_) {
         if (m.group != g) continue;
@@ -964,7 +999,7 @@ void Tracker::declare_plugins() {
     if (made_calibrations_) calibration_config_ = with_missing(steps_json(calibration_steps_), StepGroup::Calibration);
     if (made_analysis_) analysis_config_ = with_missing(steps_json(analysis_steps_), StepGroup::Analysis);
   }
-  // The settings kept for a step whose plugin wasn't here: applied once it is (turned on), and
+  // The settings kept for a step whose component wasn't here: applied once it is (turned on), and
   // dropped with the step when it's removed.
   {
     Json arrived = Json::object();
@@ -984,7 +1019,7 @@ void Tracker::declare_plugins() {
     }
     if (!arrived.empty()) settings_.load_json(arrived, ChangeOrigin::Profile);  // a removed step's: declared by none
   }
-  for (const auto& p : problems) add_event("core", "the plugins don't fit together: " + p);
+  for (const auto& p : problems) add_event("core", "the steps don't fit together: " + p);
   plan_traces();  // the samples' layout changed: where each trace column is
 }
 
@@ -1098,7 +1133,7 @@ std::vector<Column> Tracker::record_columns() const {
   return SampleTable(*layout_, list, settings, views).columns();
 }
 
-std::vector<PluginDeclaration> Tracker::declarations() const {
+std::vector<ComponentDeclaration> Tracker::declarations() const {
   std::lock_guard lock(profile_mutex_);
   return declarations_;
 }
@@ -1225,7 +1260,7 @@ Json Tracker::source_contract() const {
   // declared. Read first, so the profile's lock is never taken under the source's.
   std::vector<std::pair<std::string, std::string>> own;
   for (const auto& d : declarations()) {
-    if (d.plugin != kSourceStep) continue;
+    if (d.step != kSourceStep) continue;
     for (const auto& o : d.provides) {
       if (o.def->kind == OutputKind::Image) continue;  // the cameras' images: below, as they see now
       own.emplace_back(o.def->id, o.note.empty() ? o.def->name : o.note);
@@ -1398,25 +1433,25 @@ Json Tracker::pipeline_list() const {
     available.push_back({{"name", s.name}, {"description", s.description}, {"scope", "eye"}});
   }
   const Json lists = step_lists();
-  const std::vector<PluginDeclaration> decls = declarations();
+  const std::vector<ComponentDeclaration> decls = declarations();
   struct Info {
     int list = 0;  // 0 frameset, 1 eye, 2 calibration, 3 analysis: the order they run in
-    std::string key, plugin;
+    std::string key, component;
     Json inputs;
     int rank = 0;  // where it runs (run_rank): an eye step that reads ahead after the calibrations
   };
   std::map<std::string, Info> info;
   int rank = 0;
   for (const char* key : {"frameset", "eye", "calibration", "analysis"}) {
-    for (const auto& s : steps_of(lists.value(key, Json::array()), StepGroup::Eye)) info[s.id] = {rank, key, s.plugin, s.inputs};
+    for (const auto& s : steps_of(lists.value(key, Json::array()), StepGroup::Eye)) info[s.id] = {rank, key, s.component, s.inputs};
     ++rank;
   }
   // The source's own outputs (PLUGINS-SPEC 9.1): the step "source", before every list.
   for (const auto& d : decls) {
-    if (d.plugin == kSourceStep) info[kSourceStep] = {-1, "source", source_step_.plugin, Json::object()};
+    if (d.step == kSourceStep) info[kSourceStep] = {-1, "source", source_step_.component, Json::object()};
   }
   for (const auto& d : decls) {
-    if (const auto it = info.find(d.plugin); it != info.end()) {
+    if (const auto it = info.find(d.step); it != info.end()) {
       static constexpr StepGroup kGroups[] = {StepGroup::FrameSet, StepGroup::Eye, StepGroup::Calibration, StepGroup::Analysis};
       it->second.rank = it->second.list < 0 ? run_rank(StepGroup::Source, false)
                                             : run_rank(kGroups[it->second.list], d.reads_ahead);
@@ -1447,37 +1482,37 @@ Json Tracker::pipeline_list() const {
   Json order = Json::array();
   Json steps = Json::object();
   for (const auto& d : decls) {
-    order.push_back(d.plugin);
-    const auto me = info.find(d.plugin);
+    order.push_back(d.step);
+    const auto me = info.find(d.step);
     if (me == info.end()) continue;
     Json inputs = Json::object();
     for (const auto& in : d.inputs) {
       Json candidates = Json::array();
       for (const auto& other : decls) {
-        const auto them = info.find(other.plugin);
-        if (other.plugin == d.plugin || them == info.end() || them->second.rank > me->second.rank) continue;
+        const auto them = info.find(other.step);
+        if (other.step == d.step || them == info.end() || them->second.rank > me->second.rank) continue;
         bool provides = false;
         for (const auto& o : other.provides) provides = provides || o.def->id == in.def->id;
         if (!provides) continue;
-        if (them->second.rank == me->second.rank && reads(other.plugin, d.plugin)) continue;
-        candidates.push_back(other.plugin);
+        if (them->second.rank == me->second.rank && reads(other.step, d.step)) continue;
+        candidates.push_back(other.step);
       }
       Json from = nullptr;
       if (me->second.inputs.is_object() && me->second.inputs.contains(in.def->id)) from = me->second.inputs[in.def->id];
       inputs[in.def->id] = {{"name", in.def->name}, {"from", from}, {"required", in.required}, {"candidates", candidates}};
     }
-    steps[d.plugin] = {{"plugin", me->second.plugin}, {"list", me->second.key}, {"inputs", inputs}};
-    if (const auto w = windows.find(d.plugin); w != windows.end()) {
+    steps[d.step] = {{"component", me->second.component}, {"list", me->second.key}, {"inputs", inputs}};
+    if (const auto w = windows.find(d.step); w != windows.end()) {
       Json ahead = {{"past_ms", w->second.past_ms}, {"lookahead_ms", w->second.lookahead_ms}, {"delay_ms", w->second.delay_ms}};
       const double longer = window_ms(d.ahead_reprocessing_ms, d.ahead_reprocessing_setting, *settings_.snapshot());
       if (longer > w->second.lookahead_ms) ahead["reprocessing_lookahead_ms"] = longer;
-      steps[d.plugin]["reads_ahead"] = std::move(ahead);
+      steps[d.step]["reads_ahead"] = std::move(ahead);
     }
   }
-  // The steps whose plugins aren't here: in their lists, not run (PLUGINS-SPEC 21.4).
+  // The steps whose components aren't here: in their lists, not run (PLUGINS-SPEC 21.4).
   Json missing = Json::array();
   for (const auto& m : missing_steps()) {
-    missing.push_back({{"step", m.spec.id}, {"plugin", m.spec.plugin}, {"list", to_string(m.group)}, {"why", m.why}});
+    missing.push_back({{"step", m.spec.id}, {"component", m.spec.component}, {"list", to_string(m.group)}, {"why", m.why}});
   }
   return {{"available", available},
           {"in_use", pipeline_config()},
@@ -1503,7 +1538,7 @@ Json Tracker::calibration_list() const {
     on_file = playback_.has_value();
   }
   const auto produced = produced_outputs();
-  Json plugins = Json::array();
+  Json calibrations = Json::array();
   for (const auto& c : calibrations_) {
     Json procs = Json::array();
     for (const auto& p : c->procedures(*snap)) {
@@ -1532,14 +1567,14 @@ Json Tracker::calibration_list() const {
       if (p.by_hand) proc["by_hand"] = true;  // no targets: placed on a frame (PLUGINS-SPEC 8.8.1)
       procs.push_back(std::move(proc));
     }
-    plugins.push_back({{"name", c->name()}, {"procedures", procs}});
+    calibrations.push_back({{"name", c->name()}, {"procedures", procs}});
   }
   Json models = Json::array();
   for (const auto& m : models_.all()) models.push_back(m->to_json());
   // What the core gives that steps read like models, not fitted: the cameras' model (PLUGINS-SPEC
-  // 8.14), with where the rig came from.
+  // 8.14), with where the rig came from and its values (an interface draws the eye model through it).
   Json given = Json::array();
-  for (const auto& m : models_.given()) given.push_back({{"id", m->id}, {"source", m->source}});
+  for (const auto& m : models_.given()) given.push_back(m->to_json());
   // The subject's iris width, per eye, and what holds it: a model in effect made with it (PLUGINS-SPEC 8.13).
   Json iris = Json::object();
   const auto locks = iris_locks(models_);
@@ -1549,21 +1584,21 @@ Json Tracker::calibration_list() const {
     if (l.locked()) eye["locked"] = {{"model", l.model}, {"reason", iris_lock_reason(l)}};
     iris[e == 0 ? "left" : "right"] = std::move(eye);
   }
-  return {{"plugins", plugins}, {"models", models}, {"given", given}, {"subject", {{"iris_mm", iris}}}};
+  return {{"calibrations", calibrations}, {"models", models}, {"given", given}, {"subject", {{"iris_mm", iris}}}};
 }
 
-void Tracker::start_procedure(const std::string& plugin, const std::string& procedure, const Json& options) {
+void Tracker::start_procedure(const std::string& component, const std::string& procedure, const Json& options) {
   const State st = states_.state();
   bool on_file = false;
   {
     std::lock_guard lock(profile_mutex_);
     on_file = playback_.has_value();
   }
-  CalibrationPlugin* found = nullptr;
+  Calibration* found = nullptr;
   for (const auto& c : calibrations_) {
-    if (c->name() == plugin) found = c.get();
+    if (c->name() == component) found = c.get();
   }
-  if (!found) throw CommandError("calibration plugin \"" + plugin + "\" isn't in use");
+  if (!found) throw CommandError("the calibration \"" + component + "\" isn't in use");
   const auto snap = settings_.snapshot();
   std::optional<ProcedureInfo> info;
   for (auto& p : found->procedures(*snap)) {
@@ -1572,27 +1607,27 @@ void Tracker::start_procedure(const std::string& plugin, const std::string& proc
       break;
     }
   }
-  if (!info) throw CommandError("\"" + plugin + "\" has no procedure \"" + procedure + "\"");
+  if (!info) throw CommandError("\"" + component + "\" has no procedure \"" + procedure + "\"");
   if (!info->reference.empty()) {
-    teach(plugin, *info);  // runs the file itself: tracking or not
+    teach(component, *info);  // runs the file itself: tracking or not
     return;
   }
   if (!info->needs_model.empty() && !models_.get(info->needs_model)) throw CommandError(info->needs);
   if (on_file && info->targets.size() > 1 && !info->by_hand) {
     // A recorded subject looked at targets whose timing the file doesn't have: the targets are
     // typed in on the subject's fixations (PLUGINS-SPEC 8.8.3). Runs the file itself: tracking or not.
-    run_through(plugin, *info, options.value("window", Json()), true);
+    run_through(component, *info, options.value("window", Json()), true);
     return;
   }
   if (on_file && !info->by_hand && options.contains("window")) {
     // One target over a stretch of the file: the subject looks at it throughout (SPEC 16.9).
     if (info->targets.empty()) info->targets.push_back({0.0, 0.0});
-    run_through(plugin, *info, options["window"], false);
+    run_through(component, *info, options["window"], false);
     return;
   }
   if (st != State::Tracking && st != State::Recording) throw CommandError("start tracking before calibrating");
   if (info->by_hand) {
-    hold_for_placing(plugin, *info);
+    hold_for_placing(component, *info);
     return;
   }
   if (info->targets.empty()) info->targets.push_back({0.0, 0.0});
@@ -1601,7 +1636,7 @@ void Tracker::start_procedure(const std::string& plugin, const std::string& proc
     if (run_.active) throw CommandError("a calibration is already running: stop it first");
     run_ = ProcedureRun{};
     run_.active = true;
-    run_.plugin = plugin;
+    run_.component = component;
     run_.procedure = info->id;
     run_.name = info->name;
     run_.targets = info->targets;
@@ -1614,14 +1649,14 @@ void Tracker::start_procedure(const std::string& plugin, const std::string& proc
                                                                          static_cast<double>(info->targets.size()))));
     last_result_ = Json();
   }
-  begin_run_images(plugin);
+  begin_run_images(component);
   procedure_active_ = true;
-  add_event("calibration", "started: " + plugin + " " + info->name + " (" + std::to_string(info->targets.size()) +
+  add_event("calibration", "started: " + component + " " + info->name + " (" + std::to_string(info->targets.size()) +
                                (info->targets.size() == 1 ? " target)" : " targets)"));
   changed({"calibration"});
 }
 
-void Tracker::hold_for_placing(const std::string& plugin, const ProcedureInfo& info) {
+void Tracker::hold_for_placing(const std::string& component, const ProcedureInfo& info) {
   // The frame shown now: the latest sample and the frames it was measured on, which publish()
   // keeps together. Copied here, off the live thread; the frames go back to their pool at once.
   SampleRef latest;
@@ -1664,7 +1699,7 @@ void Tracker::hold_for_placing(const std::string& plugin, const ProcedureInfo& i
     if (run_.active) throw CommandError("a calibration is already running: stop it first");
     run_ = ProcedureRun{};
     run_.active = true;
-    run_.plugin = plugin;
+    run_.component = component;
     run_.procedure = info.id;
     run_.name = info.name;
     run_.by_hand = true;
@@ -1674,7 +1709,7 @@ void Tracker::hold_for_placing(const std::string& plugin, const ProcedureInfo& i
     last_result_ = Json();
   }
   // Nothing to do per frame until it's placed: procedure_active_ stays off.
-  add_event("calibration", "started: " + plugin + " " + info.name + " (placed by hand on frame " +
+  add_event("calibration", "started: " + component + " " + info.name + " (placed by hand on frame " +
                                std::to_string(frame_number) + ")", frame_number);
   changed({"calibration"});
 }
@@ -1682,20 +1717,20 @@ void Tracker::hold_for_placing(const std::string& plugin, const ProcedureInfo& i
 Json Tracker::placing() const {
   std::shared_ptr<const SampleBlock> held;
   std::shared_ptr<const std::vector<HeldImage>> images;
-  std::string plugin, procedure;
+  std::string component, procedure;
   {
     std::lock_guard lock(procedure_mutex_);
     if (!run_.active || !run_.by_hand) throw CommandError("no calibration is being placed by hand: start one first");
     held = run_.held;
     images = run_.held_images;
-    plugin = run_.plugin;
+    component = run_.component;
     procedure = run_.procedure;
   }
-  const CalibrationPlugin* found = nullptr;
+  const Calibration* found = nullptr;
   for (const auto& c : calibrations_) {
-    if (c->name() == plugin) found = c.get();
+    if (c->name() == component) found = c.get();
   }
-  if (!found) throw CommandError("the calibration plugin \"" + plugin + "\" is gone");
+  if (!found) throw CommandError("the calibration \"" + component + "\" is gone");
   // placing() only reads the models: the store is the tracker's, not changed here.
   const Models models(const_cast<ModelStore*>(&models_));
   Json what = found->placing(procedure, TaggedSample{0, Target{}, held, Json()}, models, *settings_.snapshot());
@@ -1718,8 +1753,28 @@ Json Tracker::placing() const {
                      {"tracked", vi.tracked},
                      {"region", {vi.region.x, vi.region.y, vi.region.width, vi.region.height}}});
   }
-  return {{"plugin", plugin}, {"procedure", procedure}, {"frame", held->info.frame_number},
+  return {{"component", component}, {"procedure", procedure}, {"frame", held->info.frame_number},
           {"images", std::move(imgs)}, {"views", std::move(views)}, {"placing", std::move(what)}};
+}
+
+Json Tracker::preview(const Json& placed) const {
+  if (!placed.is_object()) throw CommandError("placed: as calibration.place takes it");
+  std::shared_ptr<const SampleBlock> held;
+  std::string component, procedure;
+  {
+    std::lock_guard lock(procedure_mutex_);
+    if (!run_.active || !run_.by_hand) throw CommandError("no calibration is being placed by hand: start one first");
+    held = run_.held;
+    component = run_.component;
+    procedure = run_.procedure;
+  }
+  const Calibration* found = nullptr;
+  for (const auto& c : calibrations_) {
+    if (c->name() == component) found = c.get();
+  }
+  if (!found) throw CommandError("the calibration \"" + component + "\" is gone");
+  const Models models(const_cast<ModelStore*>(&models_));  // read only, as placing()
+  return found->placing(procedure, TaggedSample{0, Target{}, held, placed}, models, *settings_.snapshot());
 }
 
 Json Tracker::place(const Json& placed) {
@@ -1734,7 +1789,7 @@ Json Tracker::place(const Json& placed) {
                        "\"kappa_deg\": [h, v]}, \"right\": {...}, \"zero\": false}");
   }
   std::shared_ptr<const SampleBlock> held;
-  CalibrationPlugin* plugin = nullptr;
+  Calibration* calibration = nullptr;
   std::string procedure;
   {
     std::lock_guard lock(procedure_mutex_);
@@ -1742,12 +1797,12 @@ Json Tracker::place(const Json& placed) {
     held = run_.held;
     procedure = run_.procedure;
     for (const auto& c : calibrations_) {
-      if (c->name() == run_.plugin) plugin = c.get();
+      if (c->name() == run_.component) calibration = c.get();
     }
   }
-  if (!plugin) throw CommandError("the calibration plugin is gone");
+  if (!calibration) throw CommandError("the calibration is gone");
   // A placement that doesn't fit is refused, and the frame kept, so it can be corrected.
-  const FitResult dry = plugin->fit(procedure, {TaggedSample{0, Target{}, held, placed}}, Models(&models_), *settings_.snapshot());
+  const FitResult dry = calibration->fit(procedure, {TaggedSample{0, Target{}, held, placed}}, Models(&models_), *settings_.snapshot());
   if (!dry.ok) throw CommandError(dry.message);
   std::optional<CollectedRun> collected;
   std::uint64_t frame_number = 0;
@@ -1765,7 +1820,7 @@ Json Tracker::place(const Json& placed) {
   return calibration_status();
 }
 
-void Tracker::teach(const std::string& plugin, const ProcedureInfo& info) {
+void Tracker::teach(const std::string& component, const ProcedureInfo& info) {
   std::optional<PlaybackState> pb;
   {
     std::lock_guard lock(profile_mutex_);
@@ -1801,7 +1856,7 @@ void Tracker::teach(const std::string& plugin, const ProcedureInfo& info) {
     std::lock_guard lock(procedure_mutex_);
     run_ = ProcedureRun{};
     run_.active = true;
-    run_.plugin = plugin;
+    run_.component = component;
     run_.procedure = info.id;
     run_.name = info.name;
     run_.teaching = true;
@@ -1824,7 +1879,7 @@ void Tracker::teach(const std::string& plugin, const ProcedureInfo& info) {
     install_source(playback_source(*pb, false), true);
     throw;
   }
-  add_event("calibration", "started: " + plugin + " " + info.name + " (the whole file, " + std::to_string(total) + " frames)");
+  add_event("calibration", "started: " + component + " " + info.name + " (the whole file, " + std::to_string(total) + " frames)");
   changed({"calibration"});
 }
 
@@ -1835,13 +1890,13 @@ namespace {
 constexpr double kFixationSeconds = 60.0;
 constexpr std::int64_t kFixationFrames = 12000;
 /// One target over a stretch of a file (SPEC 16.9): a look at one target, ten seconds of the file at
-/// most, every frame up to this many (each kept with the images its plugin reads, until the fit).
+/// most, every frame up to this many (each kept with the images its component reads, until the fit).
 constexpr double kStretchSeconds = 10.0;
 constexpr std::int64_t kStretchFrames = 500;
 
 }  // namespace
 
-void Tracker::run_through(const std::string& plugin, const ProcedureInfo& info, const Json& window, bool fixations) {
+void Tracker::run_through(const std::string& component, const ProcedureInfo& info, const Json& window, bool fixations) {
   std::optional<PlaybackState> pb;
   {
     std::lock_guard lock(profile_mutex_);
@@ -1858,14 +1913,14 @@ void Tracker::run_through(const std::string& plugin, const ProcedureInfo& info, 
     // The fixations are found in the calibration's own gaze, from its model in effect or its default.
     std::string step;
     for (std::size_t i = 0; i < calibrations_.size() && i < calibration_steps_.size(); ++i) {
-      if (calibrations_[i] && calibrations_[i]->name() == plugin) step = calibration_steps_[i].id;
+      if (calibrations_[i] && calibrations_[i]->name() == component) step = calibration_steps_[i].id;
     }
     bool gives_gaze = false;
     for (const auto& d : declarations()) {
-      if (d.plugin != step) continue;
+      if (d.step != step) continue;
       for (const auto& o : d.provides) gives_gaze = gives_gaze || o.def->id == out::GazeConjugateAngles::kId;
     }
-    if (!gives_gaze) throw CommandError(plugin + " gives no gaze in degrees to find the subject's fixations in");
+    if (!gives_gaze) throw CommandError(component + " gives no gaze in degrees to find the subject's fixations in");
   }
   const double most_seconds = fixations ? kFixationSeconds : kStretchSeconds;
   const std::int64_t most_frames = fixations ? kFixationFrames : kStretchFrames;
@@ -1907,7 +1962,7 @@ void Tracker::run_through(const std::string& plugin, const ProcedureInfo& info, 
     std::lock_guard lock(procedure_mutex_);
     run_ = ProcedureRun{};
     run_.active = true;
-    run_.plugin = plugin;
+    run_.component = component;
     run_.procedure = info.id;
     run_.name = info.name;
     // On fixations, the grid's: what the clusters are matched to, as suggestions; else the one target.
@@ -1927,8 +1982,8 @@ void Tracker::run_through(const std::string& plugin, const ProcedureInfo& info, 
     run_.gaze.reserve(fixations ? most : 0);
     last_result_ = Json();
   }
-  // One target: its plugin's images with each frame (a torsion reference reads the iris's pattern).
-  if (!fixations) begin_run_images(plugin);
+  // One target: its component's images with each frame (a torsion reference reads the iris's pattern).
+  if (!fixations) begin_run_images(component);
   procedure_active_ = true;
   try {
     start(Pacing::AsFastAsPossible);
@@ -1942,19 +1997,19 @@ void Tracker::run_through(const std::string& plugin, const ProcedureInfo& info, 
     install_source(playback_source(*pb, false), true);
     throw;
   }
-  add_event("calibration", "started: " + plugin + " " + info.name + (fixations ? " (on the subject's fixations, frames " : " (frames ") +
+  add_event("calibration", "started: " + component + " " + info.name + (fixations ? " (on the subject's fixations, frames " : " (frames ") +
                                std::to_string(first) + " to " + std::to_string(last) + ")");
   changed({"calibration"});
 }
 
-GazePoint Tracker::calibration_gaze(const SampleBlock& s, const std::string& plugin) const {
+GazePoint Tracker::calibration_gaze(const SampleBlock& s, const std::string& component) const {
   // The samples' own time (a camera's clock; the host's without one), as the procedures' targets.
   GazePoint p;
   p.t = sample_time(s.info);
   // Its step's gaze: several calibrations may give it (PLUGINS-SPEC 18.6).
   std::string step;
   for (std::size_t i = 0; i < calibrations_.size() && i < calibration_steps_.size(); ++i) {
-    if (calibrations_[i] && calibrations_[i]->name() == plugin) step = calibration_steps_[i].id;
+    if (calibrations_[i] && calibrations_[i]->name() == component) step = calibration_steps_[i].id;
   }
   const SampleLayout& layout = s.layout();
   const int index = out::GazeConjugateAngles::def().index;
@@ -1976,7 +2031,7 @@ void Tracker::rough_gaze_locked() {
   own.reserve(run_.samples.size());
   std::size_t with = 0;
   for (const auto& t : run_.samples) {
-    own.push_back(calibration_gaze(*t.sample, run_.plugin));
+    own.push_back(calibration_gaze(*t.sample, run_.component));
     with += std::isfinite(own.back().h) ? 1 : 0;
   }
   // Each eye's pupil through an average eye (PLUGINS-SPEC 8.8), the degrees per pixel the rig's
@@ -2116,7 +2171,7 @@ Json Tracker::fixations_locked(const Json& params, bool& again) {
     // Matched to the grid as it is now (its amplitude may have changed since).
     const auto snapshot = settings_.snapshot();
     for (const auto& c : calibrations_) {
-      if (!c || c->name() != run_.plugin) continue;
+      if (!c || c->name() != run_.component) continue;
       for (const auto& p : c->procedures(*snapshot)) {
         if (p.id == run_.procedure) run_.targets = p.targets;
       }
@@ -2166,7 +2221,7 @@ Json Tracker::fixations_locked(const Json& params, bool& again) {
   Json targets = Json::array();
   for (const auto& t : run_.targets) targets.push_back({t.h, t.v});
   const double seconds = n > 1 ? run_.gaze[f.end - 1].t - t0 : 0.0;
-  return {{"plugin", run_.plugin},
+  return {{"component", run_.component},
           {"procedure", run_.procedure},
           {"name", run_.name},
           {"version", f.version},
@@ -2194,7 +2249,7 @@ Json Tracker::place_on_fixations(const Json& placed) {
                        "\"version\": n}");
   }
   const Json& typed = placed["targets"];
-  CalibrationPlugin* plugin = nullptr;
+  Calibration* calibration = nullptr;
   std::vector<TaggedSample> tagged;
   std::vector<Target> targets;
   Json record;
@@ -2211,7 +2266,7 @@ Json Tracker::place_on_fixations(const Json& placed) {
       throw CommandError(std::to_string(f.clusters.size()) + " clusters, " + std::to_string(typed.size()) + " targets given");
     }
     for (const auto& c : calibrations_) {
-      if (c->name() == run_.plugin) plugin = c.get();
+      if (c->name() == run_.component) calibration = c.get();
     }
     procedure = run_.procedure;
     // Each kept cluster a target, in its order; its frames, those of its fixations.
@@ -2243,14 +2298,14 @@ Json Tracker::place_on_fixations(const Json& placed) {
               {"min_seconds", f.settings.min_seconds},
               {"clusters", std::move(clusters)}};
   }
-  if (!plugin) throw CommandError("the calibration plugin is gone");
+  if (!calibration) throw CommandError("the calibration is gone");
   if (targets.empty()) throw CommandError("no target typed in: every cluster is discarded");
   // Targets that don't fit are refused, and the fixations kept, so they can be corrected.
   const auto snapshot = settings_.snapshot();
   {
     std::vector<TaggedSample> dry = tagged;
     place_eye_targets(dry, *snapshot, models_.get(out::ModelHead::kId).get());
-    const FitResult r = plugin->fit(procedure, dry, Models(&models_), *snapshot);
+    const FitResult r = calibration->fit(procedure, dry, Models(&models_), *snapshot);
     if (!r.ok) throw CommandError(r.message);
   }
   std::optional<CollectedRun> collected;
@@ -2274,7 +2329,7 @@ void Tracker::stop_procedure() {
     std::lock_guard lock(procedure_mutex_);
     was = run_.active;
     if (was) {
-      last_result_ = {{"ok", false}, {"plugin", run_.plugin}, {"procedure", run_.procedure}, {"message", "stopped"}};
+      last_result_ = {{"ok", false}, {"component", run_.component}, {"procedure", run_.procedure}, {"message", "stopped"}};
       run_ = ProcedureRun{};
     }
   }
@@ -2295,7 +2350,7 @@ Json Tracker::calibration_status() const {
   if (!run_.active) return j;
   if (run_.by_hand) {
     // No targets: the frame held, waiting for what's placed on it (PLUGINS-SPEC 8.8.1).
-    j["plugin"] = run_.plugin;
+    j["component"] = run_.component;
     j["procedure"] = run_.procedure;
     j["name"] = run_.name;
     j["by_hand"] = true;
@@ -2309,7 +2364,7 @@ Json Tracker::calibration_status() const {
   if (run_.fixations || run_.stretch) {
     // Through a stretch of a file: on the subject's fixations (PLUGINS-SPEC 8.8.3), then waiting for
     // the targets typed in; or one target over it (SPEC 16.9). How far through the window.
-    j["plugin"] = run_.plugin;
+    j["component"] = run_.component;
     j["procedure"] = run_.procedure;
     j["name"] = run_.name;
     j[run_.fixations ? "fixations" : "stretch"] = true;
@@ -2325,7 +2380,7 @@ Json Tracker::calibration_status() const {
   }
   if (run_.teaching) {
     // No targets: how far through the file (OMLAB-SPEC 5.1).
-    j["plugin"] = run_.plugin;
+    j["component"] = run_.component;
     j["procedure"] = run_.procedure;
     j["name"] = run_.name;
     j["target"] = 0;
@@ -2340,7 +2395,7 @@ Json Tracker::calibration_status() const {
   const double elapsed = std::isnan(run_.phase_start) ? 0.0 : std::max(0.0, run_.latest - run_.phase_start);
   const double per = run_.settle + run_.collect;
   const double within = run_.collecting ? run_.settle + std::min(elapsed, run_.collect) : std::min(elapsed, run_.settle);
-  j["plugin"] = run_.plugin;
+  j["component"] = run_.component;
   j["procedure"] = run_.procedure;
   j["name"] = run_.name;
   j["target"] = k;
@@ -2351,14 +2406,14 @@ Json Tracker::calibration_status() const {
   return j;
 }
 
-void Tracker::begin_run_images(const std::string& plugin) {
+void Tracker::begin_run_images(const std::string& component) {
   std::string step;
   for (std::size_t i = 0; i < calibrations_.size() && i < calibration_steps_.size(); ++i) {
-    if (calibrations_[i] && calibrations_[i]->name() == plugin) step = calibration_steps_[i].id;
+    if (calibrations_[i] && calibrations_[i]->name() == component) step = calibration_steps_[i].id;
   }
   std::vector<const OutputDef*> defs;
   for (const auto& d : declarations()) {
-    if (d.plugin != step) continue;
+    if (d.step != step) continue;
     for (const auto& in : d.inputs) {
       if (in.def->kind == OutputKind::Image) defs.push_back(in.def);
     }
@@ -2525,12 +2580,12 @@ void Tracker::advance_procedure(const SampleBlock& s) {
 Tracker::CollectedRun Tracker::take_collected_locked() {
   CollectedRun c;
   for (const auto& cal : calibrations_) {
-    if (cal->name() == run_.plugin) c.plugin = cal.get();
+    if (cal->name() == run_.component) c.calibration = cal.get();
   }
   c.procedure = run_.procedure;
-  c.name = run_.plugin + " " + run_.name;
+  c.name = run_.component + " " + run_.name;
   c.samples = std::move(run_.samples);
-  c.info.plugin = run_.plugin;
+  c.info.component = run_.component;
   c.info.procedure = run_.procedure;
   c.info.name = run_.name;
   c.info.targets = run_.targets;
@@ -2605,15 +2660,15 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
   place_eye_targets(c.samples, *snapshot, models_.get(out::ModelHead::kId).get());
   // A fit gives only the models its step fits (PLUGINS-SPEC 3.3: one step fits each model): any
   // other is dropped, and said.
-  const std::vector<PluginDeclaration> declared = declarations();
-  auto own_models_only = [&](const CalibrationPlugin* plugin, FitResult& fit) {
+  const std::vector<ComponentDeclaration> declared = declarations();
+  auto own_models_only = [&](const Calibration* calibration, FitResult& fit) {
     std::string step;
     for (std::size_t i = 0; i < calibrations_.size() && i < calibration_steps_.size(); ++i) {
-      if (calibrations_[i].get() == plugin) step = calibration_steps_[i].id;
+      if (calibrations_[i].get() == calibration) step = calibration_steps_[i].id;
     }
     std::vector<std::string> own;
     for (const auto& d : declared) {
-      if (d.plugin != step) continue;
+      if (d.step != step) continue;
       for (const auto& o : d.provides) {
         if (o.def->kind == OutputKind::Model) own.push_back(o.def->id);
       }
@@ -2624,16 +2679,16 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
       return true;
     });
   };
-  if (c.plugin) {
-    r = c.plugin->fit(c.procedure, c.samples, Models(&models_), *snapshot);
-    own_models_only(c.plugin, r);
+  if (c.calibration) {
+    r = c.calibration->fit(c.procedure, c.samples, Models(&models_), *snapshot);
+    own_models_only(c.calibration, r);
   } else {
-    r.message = "the plugin is gone";
+    r.message = "the component is gone";
   }
-  // The plugins that take part in it (PLUGINS-SPEC 8.1): their fits on the same frames join the run.
-  if (c.plugin && r.ok) {
+  // The calibrations that take part in it (PLUGINS-SPEC 8.1): their fits on the same frames join the run.
+  if (c.calibration && r.ok) {
     for (const auto& other : calibrations_) {
-      if (!other || other.get() == c.plugin || !other->joins(c.plugin->name(), c.procedure)) continue;
+      if (!other || other.get() == c.calibration || !other->joins(c.calibration->name(), c.procedure)) continue;
       FitResult joined = other->fit(c.procedure, c.samples, Models(&models_), *snapshot);
       own_models_only(other.get(), joined);
       if (!joined.ok) continue;
@@ -2673,7 +2728,7 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
       models_.set(std::move(m));
     }
     for (const auto& id : r.cleared) models_.clear(id);
-    last_result_ = {{"ok", r.ok}, {"plugin", c.plugin ? c.plugin->name() : ""}, {"procedure", c.procedure},
+    last_result_ = {{"ok", r.ok}, {"component", c.calibration ? c.calibration->name() : ""}, {"procedure", c.procedure},
                     {"message", r.message}, {"time", wall}, {"samples", count},
                     {"file", file.empty() ? Json() : Json(file)}};
     if (!c.window.is_null()) last_result_["window"] = c.window;  // over a stretch of a file
@@ -2719,11 +2774,11 @@ std::string Tracker::save_calibration_run(CalibrationRunInfo info, const FitResu
     {
       std::lock_guard lock(profile_mutex_);
       for (const auto& d : declarations_) {
-        if (d.plugin != info.plugin) continue;
+        if (d.step != info.component) continue;
         for (const auto& in : d.inputs) inputs.push_back(in.def);
       }
     }
-    const std::string prefix = "calibration." + info.plugin + ".";
+    const std::string prefix = "calibration." + info.component + ".";
     const Json all = settings_.to_json();  // kept: items() refers to it
     for (const auto& [path, value] : all.items()) {
       // Its own, the display's, the rig it used (PLUGINS-SPEC 8.9) and the subject's iris width (8.13).
@@ -2742,7 +2797,7 @@ std::string Tracker::save_calibration_run(CalibrationRunInfo info, const FitResu
       if (recorder_) info.recording = recorder_->folder().string();
     }
     const fs::path folder = fs::path(text("recording.folder")) / "calibrations";
-    const std::string name = calibration_file_name(info.participant, info.plugin, info.procedure);
+    const std::string name = calibration_file_name(info.participant, info.component, info.procedure);
     // Images kept with it are named after it: <file>_camera<N>.png, beside it (PLUGINS-SPEC 8.8.1).
     const std::string stem = free_calibration_path(folder, name).stem().string();
     if (images) {
@@ -2802,7 +2857,7 @@ Json Tracker::check_calibration(const std::string& file) const {
   Json differences = Json::array();
   for (auto& d : calibration_pipeline_differences(content, pipeline_config(), calibration_config())) differences.push_back(d);
   return {{"file", file},
-          {"plugin", content.value("plugin", "")},
+          {"component", content.value("component", "")},
           {"procedure", content.value("procedure", "")},
           {"name", content.value("name", "")},
           {"time", content.value("time", "")},
@@ -2821,7 +2876,7 @@ Json Tracker::load_calibration(const std::string& file, const std::string& pipel
     throw CommandError("pipeline is \"use\" (its steps) or \"keep\" (the steps in use), not \"" + pipeline + "\"");
   }
   const Json content = read_calibration(file);
-  const std::string plugin = content.value("plugin", "");
+  const std::string component = content.value("component", "");
   const Json models = content.value("models", Json::array());
   if (models.empty()) throw CommandError("this calibration fitted nothing (" + content.value("message", "") + "): nothing to load");
   // Made with other steps: the person chooses (PLUGINS-SPEC 8.7).
@@ -2881,10 +2936,10 @@ Json Tracker::load_calibration(const std::string& file, const std::string& pipel
     }
   }
   follow_iris_locks();
-  add_event("calibration", "loaded: " + file + " (" + plugin + " " + content.value("name", "") + ", " + content.value("time", "") + ")" +
+  add_event("calibration", "loaded: " + file + " (" + component + " " + content.value("name", "") + ", " + content.value("time", "") + ")" +
                                (differences.empty() ? "" : pipeline == "use" ? "; its steps now in use" : "; other steps: " + why));
   changed({"calibration"});
-  Json out = {{"file", file}, {"plugin", plugin}, {"procedure", content.value("procedure", "")}, {"models", loaded}};
+  Json out = {{"file", file}, {"component", component}, {"procedure", content.value("procedure", "")}, {"models", loaded}};
   if (!differences.empty() && pipeline == "keep") out["warning"] = "made with other steps: " + why;
   if (!differences.empty() && pipeline == "use") out["pipeline"] = pipeline_config();
   return out;
@@ -2915,7 +2970,7 @@ Json Tracker::refit_calibration(const std::string& file, const Json& settings) {
     const auto snap = settings_.snapshot();
     const std::string folder = std::get<std::string>(snap->value(settings_.index_of("recording.folder")));
     path = write_calibration_file(out_content, fs::path(folder) / "calibrations",
-                                  calibration_file_name(refit.run.participant, refit.run.plugin, refit.run.procedure));
+                                  calibration_file_name(refit.run.participant, refit.run.component, refit.run.procedure));
   } catch (const std::exception& e) {
     throw CommandError(std::string("couldn't save the refit: ") + e.what());
   }
@@ -3189,7 +3244,7 @@ void Tracker::install_source(FrameSourcePtr source, bool keep_camera_views) {
   // The views follow the source's cameras: the steps get one instance per view again.
   make_pipelines();
   declare_plugins();
-  changed({"source", "plugins", "profile"});
+  changed({"source", "steps", "profile"});
 }
 
 // ---- Playback and reprocessing (SPEC 16) ----
@@ -3486,31 +3541,31 @@ std::string Tracker::reprocess(const Json& p) {
 std::vector<std::string> Tracker::playback_problems() const {
   std::shared_ptr<const RecordedSession> session;
   Json calibration;
-  std::map<std::string, std::vector<std::string>> provides;  // calibration plugins in use → their outputs
+  std::map<std::string, std::vector<std::string>> provides;  // calibrations in use → their outputs
   {
     std::lock_guard lock(profile_mutex_);
     if (!playback_ || !playback_->session) return {};
     session = playback_->session;
     calibration = calibration_config_;
     for (const auto& d : declarations_) {
-      for (const auto& o : d.provides) provides[d.plugin].push_back(o.def->id);
+      for (const auto& o : d.provides) provides[d.step].push_back(o.def->id);
     }
   }
-  // The calibration the recording made, and its plugins (those that fitted models).
+  // The calibration the recording made, and its calibrations (those that fitted models).
   std::set<std::string> recorded;
   if (session->sidecar.contains("calibration") && session->sidecar["calibration"].is_array()) {
-    for (const auto& s : steps_of(session->sidecar["calibration"], StepGroup::Calibration)) recorded.insert(s.plugin);
+    for (const auto& s : steps_of(session->sidecar["calibration"], StepGroup::Calibration)) recorded.insert(s.component);
   }
   const auto fitters = session->model_fitters();
   std::vector<std::string> problems;
   if (!calibration.is_array()) return problems;
   for (const auto& step : steps_of(calibration, StepGroup::Calibration)) {
-    const std::string plugin = step.plugin;
-    if (recorded.count(plugin) || std::find(fitters.begin(), fitters.end(), plugin) != fitters.end()) continue;
+    const std::string component = step.component;
+    if (recorded.count(component) || std::find(fitters.begin(), fitters.end(), component) != fitters.end()) continue;
     const auto& mine = provides[step.id];
     for (const auto& fitter : fitters) {
-      // What the recording's calibration plugin makes, from this build's catalog.
-      const Json described = describe_plugins(fitter);
+      // What the recording's calibration makes, from this build's catalog.
+      const Json described = describe_components(fitter);
       if (!described.is_array() || described.empty()) continue;
       std::string shared;
       for (const auto& o : described[0].value("outputs", Json::array())) {
@@ -3520,8 +3575,8 @@ std::vector<std::string> Tracker::playback_problems() const {
       if (shared.empty()) continue;
       std::string models;
       for (const auto& id : session->model_ids()) models += (models.empty() ? "" : ", ") + id;
-      problems.push_back(plugin + " makes " + shared + ", which this recording's calibration made (" + models + ", by " +
-                         fitter + "): use " + fitter + ", or take " + plugin + " out to reprocess without it");
+      problems.push_back(component + " makes " + shared + ", which this recording's calibration made (" + models + ", by " +
+                         fitter + "): use " + fitter + ", or take " + component + " out to reprocess without it");
     }
   }
   return problems;
@@ -3650,15 +3705,15 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
     pacing_ = pacing;
     // The cameras the source has now (a rig's settings may have changed them), and what each sees.
     sync_camera_views(false);
-    // Fresh stage state for this run; the plugins declared and the samples laid out. A profile
-    // whose plugins don't fit together doesn't start (PLUGINS-SPEC 5), before any hardware opens.
+    // Fresh stage state for this run; the steps declared and the samples laid out. A profile
+    // whose steps don't fit together doesn't start (PLUGINS-SPEC 5), before any hardware opens.
     build_pipelines();
     for (auto& stage : frameset_stages_) stage->reset();
     for (auto& p : pipelines_) {
       if (p) p->reset_all();
     }
     if (const auto problems = plugin_problems(); !problems.empty()) {
-      std::string message = missing_steps().empty() ? "the profile's plugins don't fit together:" : "the profile can't run:";
+      std::string message = missing_steps().empty() ? "the profile's steps don't fit together:" : "the profile can't run:";
       for (const auto& p : problems) message += " " + p + ";";
       message.pop_back();
       throw std::runtime_error(message);
@@ -3754,7 +3809,7 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
       ingest_ = std::make_unique<BoundedQueue<FrameRef>>(count);
       live_mailbox_ = std::make_unique<Mailbox<FrameSet>>();
       live_queue_ = std::make_unique<BoundedQueue<FrameSet>>(8);
-      // Samples for the analysis plugins and calibration procedures: 1 s at 1000 Hz. The queue holds
+      // Samples for the analysis steps and calibration procedures: 1 s at 1000 Hz. The queue holds
       // the live path's samples themselves (shared): the pool has room for a full queue and the
       // ones in flight, allocated here, once. The old queue goes first: its samples are the old pool's.
       constexpr std::size_t kAnalysisQueue = 1024;
@@ -3928,7 +3983,7 @@ std::size_t Tracker::past_capacity(const SettingsSnapshot& settings, const std::
 }
 
 std::vector<Tracker::AheadWindow> Tracker::ahead_windows(const SettingsSnapshot& settings, bool reprocessing) const {
-  std::vector<PluginDeclaration> decls;
+  std::vector<ComponentDeclaration> decls;
   SampleLayoutPtr layout;
   {
     std::lock_guard lock(profile_mutex_);
@@ -3942,9 +3997,9 @@ std::vector<Tracker::AheadWindow> Tracker::ahead_windows(const SettingsSnapshot&
   for (std::size_t p = 0; p < decls.size() && p < ahead.size(); ++p) {
     const int a = ahead[p];
     if (a < 0) continue;
-    const PluginDeclaration& d = decls[p];
+    const ComponentDeclaration& d = decls[p];
     AheadWindow w;
-    w.step = d.plugin;
+    w.step = d.step;
     w.ahead = a;
     w.past_ms = window_ms(d.past_ms, d.past_setting, settings);
     w.lookahead_ms = window_ms(d.ahead_ms, d.ahead_setting, settings);
@@ -4779,8 +4834,8 @@ void Tracker::live_loop() {
         b.info.source_position = set->frames[0]->info().source_position;
       }
       // A jump (a seek, a file looping, a camera numbering its frames again; not frames the live
-      // path skipped): the plugins that keep state forget it (PLUGINS-SPEC 6.1), and the sample
-      // says so, for the analysis plugins.
+      // path skipped): the steps that keep state forget it (PLUGINS-SPEC 6.1), and the sample
+      // says so, for the analysis steps.
       const std::uint64_t seeks = seeks_.load(std::memory_order_relaxed);
       const bool backwards = b.info.source_position >= 0 ? b.info.source_position < last_position
                                                           : b.info.frame_number < last_frame;
@@ -4898,7 +4953,7 @@ void Tracker::ahead_loop() {
 }
 
 void Tracker::analysis_loop() {
-  // Analysis plugins (spec 12.5) run here, never on the live thread: a slow plugin only makes
+  // Analysis steps (spec 12.5) run here, never on the live thread: a slow one only makes
   // this queue longer (and, in real time, drops samples, counted), never delays a frame.
   configure_current_thread("oi-analysis", realtime_priority(ThreadPriority::High));
   constexpr int kSlot = kMaxCameras + 3;
@@ -4906,11 +4961,11 @@ void Tracker::analysis_loop() {
     Tracker* t;
     ~Exit() { t->set_phase(kMaxCameras + 3, Phase::Exited); }
   } exit_marker{this};
-  // A plugin's events, as they are: type, fields, and when they happened (PLUGINS-SPEC 3.9).
+  // A component's events, as they are: type, fields, and when they happened (PLUGINS-SPEC 3.9).
   // Reprocessing a recording, everything is on the recording's clock (SPEC 16.5): an event was
   // decided when the sample it was found on arrived, not now.
   double decided = kNaN;
-  auto emit = [&](const AnalysisPlugin& a) {
+  auto emit = [&](const Analysis& a) {
     for (auto& ae : analysis_events_) {
       Event e;
       e.time = decided;
@@ -5026,7 +5081,7 @@ void Tracker::publish(SampleRef block, const FrameSet& set) {
       published_frames_[static_cast<std::size_t>(c)] = c < set.camera_count ? set.frames[static_cast<std::size_t>(c)] : FrameRef();
     }
   }
-  // Analysis plugins get it on their own thread. In real time the live thread never waits for
+  // Analysis steps get it on their own thread. In real time the live thread never waits for
   // them (a full queue drops the sample, counted); offline it waits, so they see every sample.
   // When they read outputs of steps that read ahead, those steps hand it on instead.
   if (!analysis_late_.load(std::memory_order_relaxed) &&
@@ -5166,6 +5221,18 @@ std::vector<FrameRef> Tracker::latest_frames() const {
   return latest_frames_;
 }
 
+std::shared_ptr<const DebugImage> Tracker::debug_image(int view, const std::string& step, const std::string& id) {
+  const auto snap = settings_.snapshot();
+  const int at = settings_.index_of(std::string(kDebugMode));
+  if (at < 0 || !std::get<bool>(snap->value(at))) return nullptr;  // debug mode is off: nothing is made
+  std::shared_ptr<DebugImages> board;
+  {
+    std::lock_guard lock(debug_mutex_);
+    board = debug_images_;
+  }
+  return board ? board->look(view, step, id) : nullptr;
+}
+
 Display Tracker::latest_display() const {
   std::lock_guard lock(data_mutex_);
   Display d;
@@ -5220,7 +5287,7 @@ void Tracker::plan_ahead_consumers() {
   analysis_consumer_ = trace_consumer_ = 0;
   analysis_late_ = false;
   if (ahead) {
-    // The analysis plugins: the steps whose outputs any of them reads.
+    // The analysis steps: the steps whose outputs any of them reads.
     std::uint64_t mask = 0;
     {
       std::lock_guard lock(profile_mutex_);
@@ -5629,7 +5696,7 @@ FrameSourcePtr Tracker::make_source(const Json& spec) const {
     return make_webcam_source(0);  // which camera, and its size: the source's settings
   }
   // A plugin's (PLUGINS-SPEC 17): Spinnaker cameras, for example.
-  if (const auto plugin = SourceRegistry::instance().find(type)) return plugin->create(spec);
+  if (const auto component = SourceRegistry::instance().find(type)) return component->create(spec);
   throw CommandError("unknown source type \"" + type + "\"" + not_loaded_hint(type));
 }
 
@@ -5668,7 +5735,7 @@ std::vector<std::string> Tracker::plugin_uses(const std::string& plugin) const {
   const Json lists = step_lists();
   for (const auto& [key, list] : lists.items()) {
     for (const auto& step : steps_of(list, StepGroup::Eye)) {
-      if (plugin_giving(step.plugin) == plugin) out.push_back(step.id);
+      if (plugin_giving(step.component) == plugin) out.push_back(step.id);
     }
   }
   return out;
@@ -5727,7 +5794,7 @@ namespace {
 // Machine settings: where things are on this computer. Profiles neither set nor reset them.
 // The rig belongs to the cameras, kept for each on this computer (PLUGINS-SPEC 8.9).
 bool is_machine_setting(const std::string& path) {
-  return path == "recording.folder" || path == "profiles.folder" || path.rfind("rig.", 0) == 0;
+  return path == "recording.folder" || path == "profiles.folder" || path == kDebugMode || path.rfind("rig.", 0) == 0;
 }
 }  // namespace
 
@@ -5814,9 +5881,9 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
   }
   Json steps = {{"frameset", pipeline.value("frameset", Json::array())}, {"eye", pipeline.value("eye", Json::array())}};
   if (profile.contains("calibration")) steps["calibration"] = profile["calibration"];
-  // A profile that names no analysis runs the default: what the plugins that are on run by default.
+  // A profile that names no analysis runs the default: the analysis that says it runs by default, of the plugins that are on.
   steps["analysis"] = profile.contains("analysis") ? profile["analysis"] : default_analysis();
-  // A step whose plugin isn't here loads, kept in its place, and the profile doesn't start until
+  // A step whose component isn't here loads, kept in its place, and the profile doesn't start until
   // it's removed or replaced (the PI, 2026-11-17: open it, to change it).
   {
     std::lock_guard lock(profile_mutex_);
@@ -5854,8 +5921,8 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
     if (is_machine_setting(it.key())) it = values.erase(it);
     else ++it;
   }
-  // The settings of steps whose plugins aren't here: nothing declares them, so they're kept as the
-  // profile has them, saved with it, and applied if the plugin comes.
+  // The settings of steps whose components aren't here: nothing declares them, so they're kept as the
+  // profile has them, saved with it, and applied if the component comes.
   {
     const auto missing = missing_steps();
     Json kept = Json::object();
@@ -5953,7 +6020,7 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
       }
     }
   }
-  changed({"profile", "plugins", "source", "recording", "calibration"});
+  changed({"profile", "steps", "source", "recording", "calibration"});
   return problems;
 }
 
@@ -6355,17 +6422,13 @@ void Tracker::register_commands() {
                    return Json{{"source", "webcam"}};
                  }});
   add_source_commands();
-  commands_.add({"plugins.describe",
-                 "Every plugin that's on: what it reads and produces, its descriptions and settings, and which "
-                 "module registered it; {\"id\": plugin} for one. `modules`: the plugins found, on or off, loaded "
-                 "or not and why, and `in_use`: what of each the profile uses.",
+  commands_.add({"components.describe",
+                 "Every component of the core and of the plugins that are on (PLUGINS-SPEC 18.1): what it reads "
+                 "and produces, its descriptions and settings, and the plugin that gives it (`plugin`: \"core\" or "
+                 "a plugin's name); {\"id\": component} for one. `kinds`: what each kind of component is. The "
+                 "plugins themselves, on or off: plugins.list.",
                  StateSet::all(), [this](const Json& p) {
-                   // `modules`: the plugins found, loaded or not and why (PLUGINS-SPEC 17.7, 21).
-                   Json modules = plugin_modules_json();
-                   for (auto& m : modules) m["in_use"] = plugin_uses(m.value("name", ""));
-                   return Json{{"plugins", describe_plugins(p.value("id", ""))},
-                               {"kinds", plugin_kinds()},
-                               {"modules", std::move(modules)}};
+                   return Json{{"components", describe_components(p.value("id", ""))}, {"kinds", component_kinds()}};
                  }});
   commands_.add({"rig.reset",
                  "Forget what's kept on this computer for the rig (PLUGINS-SPEC 8.9): {\"camera\": N} for a camera's, "
@@ -6383,9 +6446,8 @@ void Tracker::register_commands() {
                    return rig_preview(p.at("camera").get<int>(), p.value("width", 320));
                  }});
   commands_.add({"plugins.list",
-                 "The plugins found, on or off (plugins.describe's modules, without the plugins' declarations): "
-                 "each with its name, title, description, status, on, shipped, provides, and in_use (what of it "
-                 "the profile uses).",
+                 "The plugins found, on or off (PLUGINS-SPEC 21): each with its name, title, description, status, "
+                 "on, shipped, components (the IDs of what it gives), and in_use (what of it the profile uses).",
                  StateSet::all(), [this](const Json&) {
                    Json modules = plugin_modules_json();
                    for (auto& m : modules) m["in_use"] = plugin_uses(m.value("name", ""));
@@ -6394,34 +6456,34 @@ void Tracker::register_commands() {
   commands_.add({"plugins.set",
                  "Turn a plugin on or off on this computer, at once (PLUGINS-SPEC 21.3): {\"name\": \"dpi\", \"on\": "
                  "true}. Off takes all it gives out of every list; not while tracking, nor one the profile uses. "
-                 "Returns the plugin, as in plugins.describe's modules.",
+                 "Returns the plugin, as plugins.list lists it.",
                  idle, [this](const Json& p) { return set_plugin(p.at("name").get<std::string>(), p.at("on").get<bool>()); }});
-  commands_.add({"analysis.list", "Analysis plugins available, and the ones running.", StateSet::all(), [this](const Json&) {
+  commands_.add({"analysis.list", "The analysis components available, and the ones running.", StateSet::all(), [this](const Json&) {
                    Json available = Json::array();
                    for (const auto& a : AnalysisRegistry::instance().all()) {
                      available.push_back({{"name", a.name}, {"description", a.description}});
                    }
                    return Json{{"available", available}, {"running", analysis_config()}};
                  }});
-  commands_.add({"analysis.set", "Choose the analysis plugins: {\"plugins\": [names]}.", idle, [this](const Json& p) {
-                   set_analysis(p.at("plugins"));
+  commands_.add({"analysis.set", "Choose the analysis steps: {\"steps\": [IDs]}.", idle, [this](const Json& p) {
+                   set_analysis(p.at("steps"));
                    return Json{{"running", analysis_config()}};
                  }});
   commands_.add({"calibration.list",
-                 "The calibration plugins in use (in_use, as calibration.set takes them), their procedures (with "
-                 "targets), and the models.",
+                 "The calibrations in use (`calibrations`, each with its procedures and their targets; `in_use`, "
+                 "the steps as calibration.set takes them), and the models.",
                  StateSet::all(), [this](const Json&) {
                    Json list = calibration_list();
                    list["in_use"] = calibration_config();
                    return list;
                  }});
-  commands_.add({"calibration.set", "Choose the calibration plugins: {\"plugins\": [names]}.", idle, [this](const Json& p) {
-                   set_calibration(p.at("plugins"));
+  commands_.add({"calibration.set", "Choose the calibration steps: {\"steps\": [IDs]}.", idle, [this](const Json& p) {
+                   set_calibration(p.at("steps"));
                    return Json{{"in_use", calibration_config()}};
                  }});
   commands_.add({"calibration.start",
-                 "Start a procedure: {\"plugin\": \"gaze.eye_model\", \"procedure\": \"grid\"}. Its targets are shown one "
-                 "after another (events \"calibration target k at (h, v) deg\"); at the end the plugin fits its models. One "
+                 "Start a procedure: {\"component\": \"gaze.eye_model\", \"procedure\": \"grid\"}. Its targets are shown one "
+                 "after another (events \"calibration target k at (h, v) deg\"); at the end the component fits its models. One "
                  "taught by a reference tracker (\"reference\" in calibration.list) runs the file open from start to "
                  "end instead, tracking or not (OMLAB-SPEC 5.1). On a file, one with more targets runs on the subject's "
                  "fixations (PLUGINS-SPEC 8.8.3): {\"window\": [first, last]} the file's frames (default: from the "
@@ -6429,7 +6491,7 @@ void Tracker::register_commands() {
                  "calibration.place {targets}. One target on a file takes the next frame, or with {\"window\": "
                  "[first, last]} those frames (ten seconds at most), the subject looking at it throughout (SPEC 16.9).",
                  StateSet{State::Idle, State::Tracking, State::Recording}, [this](const Json& p) {
-                   start_procedure(p.at("plugin").get<std::string>(), p.value("procedure", std::string()), p);
+                   start_procedure(p.at("component").get<std::string>(), p.value("procedure", std::string()), p);
                    return calibration_status();
                  }});
   commands_.add({"calibration.stop", "Stop the procedure running, without fitting.", StateSet::all(), [this](const Json&) {
@@ -6438,13 +6500,19 @@ void Tracker::register_commands() {
                  }});
   commands_.add({"calibration.placing",
                  "A procedure placed by hand (PLUGINS-SPEC 8.8.1): the frame held for it, each camera's image (gray, "
-                 "base64, with its roi on the sensor), the views, and what its plugin says to draw and where to start "
+                 "base64, with its roi on the sensor), the views, and what its component says to draw and where to start "
                  "(placing).",
                  StateSet::all(), [this](const Json&) { return placing(); }});
+  commands_.add({"calibration.preview",
+                 "How a placement by hand shows on the held frame, before it's applied: {\"placed\": as calibration.place "
+                 "takes it, an eye's \"pupil\": [x, y] in place of the frame's (following the video)}; per eye what's placed and how it's "
+                 "turned, to draw as the overlay does (the eye model: \"eye\", its values, and \"orientation\", w, x, y, z), "
+                 "or why it isn't placed.",
+                 StateSet::all(), [this](const Json& p) { return preview(p.value("placed", Json())); }});
   commands_.add({"calibration.place",
                  "What was placed by hand on the frame held: {\"placed\": {\"left\": {\"center\": [x, y], "
                  "\"mm_per_px\": s, \"pupil_distance_mm\": d, \"kappa_deg\": [h, v]}, \"right\": {...}, "
-                 "\"zero\": false}}; zero: the subject looks at the zero position on that frame. Its plugin fits it "
+                 "\"zero\": false}}; zero: the subject looks at the zero position on that frame. Its component fits it "
                  "and the run ends; a placement that doesn't fit is refused and the frame kept. On a file's fixations "
                  "(PLUGINS-SPEC 8.8.3): {\"placed\": {\"targets\": [[h, v] or null, …], \"version\": n}}, each "
                  "cluster's target in degrees (null: discarded), fitted as the grid is.",
@@ -6511,20 +6579,20 @@ void Tracker::register_commands() {
                  }});
   commands_.add({"pipeline.list",
                  "The steps (PLUGINS-SPEC 18): `available`, every stage there is (scope frameset or eye); `in_use`, "
-                 "the frame-set and eye steps; `order`, every step in the order they run; `steps`, each step's plugin, "
+                 "the frame-set and eye steps; `order`, every step in the order they run; `steps`, each step's component, "
                  "list and inputs: where each comes from, whether it's required, and the steps that could feed it.",
                  StateSet::all(), [this](const Json&) { return pipeline_list(); }});
   commands_.add({"pipeline.set",
                  "Set the steps: {\"frameset\": [steps], \"eye\": [steps]} (either), each step {\"step\": ID, "
-                 "\"plugin\": ID, \"inputs\": {output: step}} or a plugin's ID.",
+                 "\"component\": ID, \"inputs\": {output: step}} or a component's ID.",
                  idle, [this](const Json& p) {
                    set_pipeline(p);
                    return Json{{"in_use", pipeline_config()}};
                  }});
   commands_.add({"pipeline.add",
-                 "Add a step: {\"plugin\": ID}, in the list of its kind, its inputs connected to the first steps that "
-                 "produce them. Returns its ID (the plugin's, or with -2… for a second one).",
-                 idle, [this](const Json& p) { return Json{{"step", add_step(p.at("plugin").get<std::string>())}}; }});
+                 "Add a step: {\"component\": ID}, in the list of its kind, its inputs connected to the first steps that "
+                 "produce them. Returns its ID (the component's, or with -2… for a second one).",
+                 idle, [this](const Json& p) { return Json{{"step", add_step(p.at("component").get<std::string>())}}; }});
   commands_.add({"pipeline.remove", "Remove a step: {\"step\": ID}. The inputs it fed connect to another step, if one produces them.",
                  idle, [this](const Json& p) {
                    remove_step(p.at("step").get<std::string>());
@@ -6538,10 +6606,10 @@ void Tracker::register_commands() {
                    return pipeline_list();
                  }});
   commands_.add({"pipeline.replace",
-                 "Change a step's plugin, in its place: {\"step\": ID, \"plugin\": ID}. The steps reading what the "
-                 "new plugin also produces keep reading it. Returns the step's ID.",
+                 "Change a step's component, in its place: {\"step\": ID, \"component\": ID}. The steps reading what the "
+                 "new component also produces keep reading it. Returns the step's ID.",
                  idle, [this](const Json& p) {
-                   return Json{{"step", replace_step(p.at("step").get<std::string>(), p.at("plugin").get<std::string>())}};
+                   return Json{{"step", replace_step(p.at("step").get<std::string>(), p.at("component").get<std::string>())}};
                  }});
   commands_.add({"profile.list",
                  "Built-in and user profiles: {name, description, built_in, needs: the plugins it uses that are "
@@ -6617,7 +6685,7 @@ void Tracker::register_commands() {
                    return Json::object();
                  }});
   // A seek or step anywhere but the next frame is a jump in the samples: the live path resets the
-  // plugins that keep state, and marks the sample (SampleInfo::discontinuity).
+  // steps that keep state, and marks the sample (SampleInfo::discontinuity).
   commands_.add({"playback.seek", "Seek: {\"position\": frame}.", running, [this, seekable](const Json& p) {
                    auto& s = seekable();
                    const auto to = p.at("position").get<std::int64_t>();
@@ -6824,7 +6892,7 @@ void Tracker::register_commands() {
                  }});
   commands_.add({"outputs.describe", "The output definitions of this build, as written (PLUGINS-SPEC 11.1).",
                  StateSet::all(), [](const Json&) { return Json{{"definitions", output_definitions()}}; }});
-  commands_.add({"outputs.produced", "The outputs the plugins in use produce.", StateSet::all(),
+  commands_.add({"outputs.produced", "The outputs the steps in use produce.", StateSet::all(),
                  [this](const Json&) { return Json{{"outputs", produced_outputs()}}; }});
   commands_.add({"recording.columns", "The columns the next recording's samples file will have.", StateSet::all(),
                  [this](const Json&) {
@@ -6834,7 +6902,7 @@ void Tracker::register_commands() {
                  }});
   commands_.add({"samples.layout",
                  "How samples are laid out (ENGINE-SPEC 5.9): {\"layout\": {views, producers, entries, generation}}, "
-                 "null while the plugins don't fit together. A client lays its samples out the same way to read full "
+                 "null while the steps don't fit together. A client lays its samples out the same way to read full "
                  "samples (remote.subscribe images with sample: full).",
                  StateSet::all(), [this](const Json&) {
                    SampleLayoutPtr layout;
@@ -6888,8 +6956,8 @@ void Tracker::register_commands() {
   // as events, and an interface can ask for them every frame.
   commands_.set_queries({"pipeline.list", "analysis.list", "calibration.list", "calibration.status", "calibration.files",
                          "calibration.check",
-                         "calibration.placing", "calibration.fixations", "models.list",
-                         "profile.list", "recording.outputs", "source.describe", "plugins.describe", "plugins.list",
+                         "calibration.placing", "calibration.preview", "calibration.fixations", "models.list",
+                         "profile.list", "recording.outputs", "source.describe", "components.describe", "plugins.list",
                          "settings.describe", "profile.status", "monitor.panels", "outputs.describe",
                          "outputs.produced", "recording.columns", "samples.layout"});
   // Playback and reprocessing run only on the engine's computer (SPEC 16.6, ENGINE-SPEC 7.3).

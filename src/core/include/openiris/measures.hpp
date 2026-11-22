@@ -1,5 +1,5 @@
-// Statuses, and what the built-in algorithms return inside their plugins (the pupil, glints, iris,
-// eyelids and head pose finders). These aren't how plugins share data: plugins write and read the
+// Statuses, and what the built-in algorithms return inside their components (the pupil, glints, iris,
+// eyelids and head pose finders). These aren't how components share data: components write and read the
 // outputs defined in docs/outputs through the sample (PLUGINS-SPEC 3.10). Measures are in
 // full-sensor image coordinates (spec 9.1): pixels, origin top-left, x right, y down, pixel
 // centers at integers.

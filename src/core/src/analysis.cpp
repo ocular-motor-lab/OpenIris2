@@ -9,7 +9,7 @@ AnalysisRegistry& AnalysisRegistry::instance() {
   return r;
 }
 
-AnalysisPluginPtr AnalysisRegistry::create(const std::string& name) const {
+AnalysisPtr AnalysisRegistry::create(const std::string& name) const {
   const auto p = find(name);
   return p ? p->create() : nullptr;
 }
@@ -22,10 +22,10 @@ nlohmann::json default_analysis() {
   return out;
 }
 
-std::vector<PluginDeclaration> declare_analysis(std::vector<AnalysisPluginPtr>& plugins, Settings& settings,
+std::vector<ComponentDeclaration> declare_analysis(std::vector<AnalysisPtr>& components, Settings& settings,
                                                 int first_producer) {
-  std::vector<PluginDeclaration> out;
-  for (auto& p : plugins) {
+  std::vector<ComponentDeclaration> out;
+  for (auto& p : components) {
     Declarations d(settings, "analysis." + p->name() + ".", p->name(), first_producer + static_cast<int>(out.size()), true);
     p->declare(d);
     out.push_back(d.take());
@@ -34,12 +34,12 @@ std::vector<PluginDeclaration> declare_analysis(std::vector<AnalysisPluginPtr>& 
 }
 
 std::vector<AnalysisEvent> run_analysis(const std::vector<const SampleBlock*>& samples,
-                                        std::vector<AnalysisPluginPtr>& plugins, Settings& settings) {
-  for (auto& p : plugins) p->reset();
+                                        std::vector<AnalysisPtr>& components, Settings& settings) {
+  for (auto& p : components) p->reset();
   const auto snap = settings.snapshot();
   std::vector<AnalysisEvent> out;
   for (const SampleBlock* s : samples) {
-    for (auto& p : plugins) p->process(*s, *snap, out);
+    for (auto& p : components) p->process(*s, *snap, out);
   }
   return out;
 }

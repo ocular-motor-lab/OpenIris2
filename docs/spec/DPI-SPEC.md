@@ -437,7 +437,7 @@ On the rendered DPI eyes:
 2. Whether a DPI rig wants a monocular profile (one camera, one eye).
 3. The interface: drawing P4 and its search regions (see the hand-over notes for the UI session).
    *Partly answered* (2026-11-14, steps declare their overlays,
-   [PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-plugin-can-declare)): the pupil step draws its
+   [PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-component-can-declare)): the pupil step draws its
    outline and center, `glints.p1` and `dpi.p4` their spots, labelled P1 and P4, in every view.
    **[open]** Drawing the search regions (P1's square, P4's area inside the pupil): they aren't
    outputs, and a step's marks come only from its outputs.

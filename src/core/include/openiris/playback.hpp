@@ -23,7 +23,7 @@
 
 namespace oi {
 
-/// The profile offered while a recording is open: its own stages, plugins and settings (SPEC 16.2).
+/// The profile offered while a recording is open: its own stages, components and settings (SPEC 16.2).
 inline constexpr const char* kAsRecordedProfile = "As recorded";
 
 /// Settings that describe the source rather than the processing: what each camera sees and the eye
@@ -48,16 +48,16 @@ struct ReplayedEvent {
 struct RecordedSession {
   std::filesystem::path folder;
   std::string name;               ///< The files' prefix.
-  /// Its calibration models are replayed (an OpenIris recording). A file a plugin reads has none:
+  /// Its calibration models are replayed (an OpenIris recording). A file a component reads has none:
   /// the profile's models stay in effect, as with videos (SPEC 16.8).
   bool replays_models = true;
   nlohmann::json sidecar;         ///< <name>_samples.json
   std::int64_t frame_count = 0;   ///< Camera 0's frames.
   std::vector<Model> initial_models;     ///< In effect when recording started.
   std::vector<ModelChange> model_changes;  ///< In the order they happened.
-  std::vector<ReplayedEvent> events;      ///< Messages, in order; not plugin events, not models.
+  std::vector<ReplayedEvent> events;      ///< Messages, in order; not component events, not models.
 
-  /// The plugins whose models the recording has (from each model's `by`).
+  /// The components whose models the recording has (from each model's `by`).
   [[nodiscard]] std::vector<std::string> model_fitters() const;
   /// The ids of the calibration models the recording has, initial or fitted during the session.
   [[nodiscard]] std::vector<std::string> model_ids() const;
@@ -66,7 +66,7 @@ struct RecordedSession {
 /// Reads a session folder for replay. Throws std::runtime_error with a message for people.
 RecordedSession read_recorded_session(const std::filesystem::path& folder);
 
-/// The profile "As recorded": the session's stages, analysis and calibration plugins, record list
+/// The profile "As recorded": the session's stages, analysis and calibrations, record list
 /// and settings, without the settings that describe the source or belong to the machine, the
 /// interface or the session (`cameras.`, `eyes.`, `source.`, `recording.`, `remote.`, `ui.`,
 /// `engine.`, `profiles.`, `log.`). `source` is the source spec to keep (the profile's cameras).
@@ -83,7 +83,7 @@ bool model_change_of(const Event& e, ModelChange& c);
 /// True for a folder holding an OpenIris 2 session (its `<name>_samples.json`).
 [[nodiscard]] bool is_recorded_session(const std::filesystem::path& folder);
 
-/// A kind of file a plugin reads in place of the cameras (SPEC 16.8): another program's recording,
+/// A kind of file a component reads in place of the cameras (SPEC 16.8): another program's recording,
 /// played, scrolled and reprocessed as an OpenIris recording is. It describes the source (its
 /// cameras, what each saw, its own outputs and messages); the profile in use processes it, with
 /// the profile's calibration models.

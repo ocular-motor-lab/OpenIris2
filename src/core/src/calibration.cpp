@@ -57,7 +57,7 @@ Label gaze_basis::of(bool average, bool fallback, double h, double v, const Gaze
 }
 
 void BothEyesGaze::declare(Declarations& d, bool screen) {
-  angles_ = d.provide<out::GazeConjugateAngles>("Both eyes together: the mean of the eyes measured, or the one.");
+  angles_ = d.provide<out::GazeConjugateAngles>("Both eyes together: the mean of the eyes it gives gaze for, when all are measured.");
   vergence_ = d.provide<out::GazeVergence>("Left minus right, when both eyes are measured.");
   screen_on_ = screen;
   if (screen) screen_ = d.provide<out::GazeConjugateScreenPoint>("Both eyes together, on the screen.");
@@ -67,17 +67,21 @@ void BothEyesGaze::write(SampleBlock& s, const std::array<EyeGaze, kEyeCount>& e
   const EyeGaze& l = eyes[0];
   const EyeGaze& r = eyes[1];
   const bool lg = l.status == Status::Good, rg = r.status == Status::Good;
-  // Why it's missing: the first eye's reason that isn't "good".
-  const Status missing = !lg ? l.status : r.status;
-  // Both together: the mean, or the one eye measured (PLUGINS-SPEC 20.3).
-  if (lg && rg) {
+  // Why it's missing: the first eye's reason that isn't "good" (of those it gives gaze for).
+  const Status missing = l.calibrated && !lg ? l.status : r.calibrated && !rg ? r.status : !lg ? l.status : r.status;
+  // Both together (PLUGINS-SPEC 20.3): the mean of the eyes the calibration gives gaze for, on a
+  // frame that has them all. With two, none when one is lost: the other alone would jump by half
+  // the vergence (and a saccade detector reading it would see a saccade), and anything standing in
+  // for the lost eye would be a guess.
+  const bool all = (l.calibrated || r.calibrated) && (!l.calibrated || lg) && (!r.calibrated || rg);
+  if (all && l.calibrated && r.calibrated) {
     s.set(angles_, 0, {.h = (l.h + r.h) / 2, .v = (l.v + r.v) / 2, .basis = std::max(l.basis, r.basis)}, Status::Good,
           std::min(l.quality, r.quality));
-  } else if (lg || rg) {
-    const EyeGaze& e = lg ? l : r;
+  } else if (all) {
+    const EyeGaze& e = l.calibrated ? l : r;
     s.set(angles_, 0, {.h = e.h, .v = e.v, .basis = e.basis}, Status::Good, e.quality);
   } else {
-    s.write(angles_, 0, missing);
+    s.write(angles_, 0, missing == Status::Good ? Status::NotMeasured : missing);
   }
   // Left minus right: h > 0 converging, v > 0 left eye higher, t > 0 incyclovergence.
   if (lg && rg) {
@@ -87,11 +91,13 @@ void BothEyesGaze::write(SampleBlock& s, const std::array<EyeGaze, kEyeCount>& e
     s.write(vergence_, 0, missing == Status::Good ? Status::NotMeasured : missing);
   }
   if (!screen_on_) return;
+  // On the screen, the same way.
   const bool ls = lg && std::isfinite(l.x) && std::isfinite(l.y), rs = rg && std::isfinite(r.x) && std::isfinite(r.y);
-  if (ls || rs) {
-    const double x = ls && rs ? (l.x + r.x) / 2 : ls ? l.x : r.x;
-    const double y = ls && rs ? (l.y + r.y) / 2 : ls ? l.y : r.y;
-    const double q = ls && rs ? std::min(l.quality, r.quality) : ls ? l.quality : r.quality;
+  if (all && (!l.calibrated || ls) && (!r.calibrated || rs)) {
+    const bool both = l.calibrated && r.calibrated;
+    const double x = both ? (l.x + r.x) / 2 : l.calibrated ? l.x : r.x;
+    const double y = both ? (l.y + r.y) / 2 : l.calibrated ? l.y : r.y;
+    const double q = both ? std::min(l.quality, r.quality) : l.calibrated ? l.quality : r.quality;
     s.write(screen_, 0, Status::Good, q).point = {x, y};
   } else {
     s.write(screen_, 0, missing == Status::Good ? Status::NotMeasured : missing);
@@ -198,7 +204,7 @@ CalibrationRegistry& CalibrationRegistry::instance() {
   return r;
 }
 
-CalibrationPluginPtr CalibrationRegistry::create(const std::string& name) const {
+CalibrationPtr CalibrationRegistry::create(const std::string& name) const {
   const auto p = find(name);
   return p ? p->create() : nullptr;
 }

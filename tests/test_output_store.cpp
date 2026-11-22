@@ -25,7 +25,7 @@ namespace {
 // A profile's plugins, declared in the order they run, as the core will declare them.
 struct TestProfile {
   Settings settings;
-  std::vector<PluginDeclaration> plugins;
+  std::vector<ComponentDeclaration> plugins;
 
   void add(const std::string& name, const std::function<void(Declarations&)>& declare, bool analysis = false) {
     Declarations d(settings, "test." + name + ".", name, static_cast<int>(plugins.size()), analysis);
@@ -175,8 +175,8 @@ TEST_CASE("a definition goes to JSON and back, and the one read lays out without
   OutputCatalog::instance().add({back}, "a recording");
   const OutputDef* d = OutputCatalog::instance().find("test_json/glints");
   REQUIRE(d != nullptr);
-  PluginDeclaration p;
-  p.plugin = "standin";
+  ComponentDeclaration p;
+  p.step = "standin";
   p.provides.push_back({d, ""});
   const auto layout = SampleLayout::build({p}, {Eye::Left, Eye::Right});
   const auto block = SampleBlock::make(layout);
@@ -275,7 +275,7 @@ TEST_CASE("the load check names every problem in the profile") {
       d.require<out::PupilApproxCenter>();
       d.can_use<out::Glints>();  // fine: only "can use"
     });
-    REQUIRE(problems_of(p) == std::vector<std::string>{"pupil.centroid needs oi/pupil_approx/center: no plugin in the profile provides it"});
+    REQUIRE(problems_of(p) == std::vector<std::string>{"pupil.centroid needs oi/pupil_approx/center: no step in the profile provides it"});
   }
   SECTION("an input from a plugin that runs after: no loops") {
     TestProfile p;
@@ -320,7 +320,7 @@ TEST_CASE("the load check names every problem in the profile") {
   SECTION("a model a step needs that nothing fits") {
     TestProfile p;
     p.add("head.slip", [](Declarations& d) { (void)d.require<out::ModelEye>(); });
-    REQUIRE(problems_of(p) == std::vector<std::string>{"head.slip needs oi/model/eye: no plugin in the profile provides it"});
+    REQUIRE(problems_of(p) == std::vector<std::string>{"head.slip needs oi/model/eye: no step in the profile provides it"});
   }
   SECTION("the message lists them all") {
     TestProfile p;
@@ -331,12 +331,12 @@ TEST_CASE("the load check names every problem in the profile") {
       FAIL("no error");
     } catch (const LayoutError& e) {
       REQUIRE(std::string(e.what()) ==
-              "a needs oi/iris/center: no plugin in the profile provides it\nb needs oi/iris/ellipse: no plugin in the profile provides it");
+              "a needs oi/iris/center: no step in the profile provides it\nb needs oi/iris/ellipse: no step in the profile provides it");
     }
   }
 }
 
-TEST_CASE("plugins write and read through their handles; a sample starts empty") {
+TEST_CASE("steps write and read through their handles; a sample starts empty") {
   Pipeline p;
   SamplePool pool(p.layout, 2);
   SampleRef ref = pool.acquire();
@@ -492,8 +492,8 @@ TEST_CASE("the field table finds every number of every output") {
 
 TEST_CASE("declarations keep what the help shows") {
   Pipeline p;
-  const PluginDeclaration& glints = p.profile.plugins.at(2);
-  REQUIRE(glints.plugin == "glints.blob");
+  const ComponentDeclaration& glints = p.profile.plugins.at(2);
+  REQUIRE(glints.step == "glints.blob");
   REQUIRE(glints.inputs.size() == 1);
   REQUIRE_FALSE(glints.inputs[0].required);
   REQUIRE(glints.inputs[0].note == "Where to search.");

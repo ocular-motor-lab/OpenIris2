@@ -961,14 +961,14 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
       (void)t.add_step("head.slip");  // the slip, before the eyes, from the frames before (PLUGINS-SPEC 8.12 part 4)
     }
   }
-  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.eye_model", "torsion.reference"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model", "torsion.reference"})}});
   INFO(Json(t.plugin_problems()).dump());
   REQUIRE(t.plugin_problems().empty());
   // As fast as the frames render, in their own time (tests/rendered_support.hpp).
   t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
   REQUIRE(wait_until([&] { return t.stats().live_processed > 30; }, 20.0));
   auto run = [&](const char* plugin, const char* procedure) {
-    t.commands().invoke("calibration.start", {{"plugin", plugin}, {"procedure", procedure}});
+    t.commands().invoke("calibration.start", {{"component", plugin}, {"procedure", procedure}});
     REQUIRE(wait_until([&] { return t.calibration_status()["active"] == false; }, 30.0));
     INFO(t.calibration_status()["result"].dump());
     REQUIRE(t.calibration_status()["result"]["ok"] == true);

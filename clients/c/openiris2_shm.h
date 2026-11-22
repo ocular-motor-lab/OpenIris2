@@ -13,8 +13,8 @@
  * Version 2 (2026-11-09) is self-describing: the header lists the fields, named like the samples
  * file's columns (frame_number, hw_timestamp, host_time, left_pupil_center_x…), and each record
  * is one float64 per field. A status is its code (OI2_STATUS_*), a label its index, NaN when
- * missing. The fields depend on the plugins in use: when oi2_shm_generation() changes (tracking
- * started with other plugins), look your fields up again.
+ * missing. The fields depend on the steps in use: when oi2_shm_generation() changes (tracking
+ * started with other steps), look your fields up again.
  *
  * The layout matches src/remote/include/openiris/shm.hpp. Records are written by one writer; a
  * reader copies a record and checks it wasn't overwritten, nor the fields changed, meanwhile.
