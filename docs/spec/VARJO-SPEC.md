@@ -362,7 +362,7 @@ built.
 
 **What's there now.** A procedure is led by the engine: it picks the targets (angles from straight
 ahead), shows each for a settling time and then collects for a while, and at each target emits an
-event and tells the source (`show_target`: the synthetic eyes look at it). The interface's target
+event and shows it to the source's simulated subject (`subject()`: the simulated headset's eyes look at it). The interface's target
 window draws them on a screen. Nothing draws them in a headset: the subject sees the VR
 application, not OpenIris's window. Presenters, who shows the targets wherever they are, are
 designed ([PLUGINS-SPEC 8.3](PLUGINS-SPEC.md#83-targets-and-presenters),

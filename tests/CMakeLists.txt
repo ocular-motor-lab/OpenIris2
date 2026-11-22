@@ -24,6 +24,7 @@ add_executable(openiris_tests
   test_lookahead.cpp
   test_playback.cpp
   test_sample_codec.cpp
+  test_simulated_subject.cpp
   test_settings.cpp
   test_slip.cpp
   test_shm.cpp

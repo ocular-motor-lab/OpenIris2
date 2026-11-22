@@ -10,13 +10,14 @@
 #include <numbers>
 #include <stdexcept>
 
-#include "openiris/calibration.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/eye_model.hpp"
+#include "openiris/eye_places.hpp"
 #include "openiris/head_angles.hpp"
 #include "openiris/log.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/settings.hpp"
+#include "openiris/simulated_subject.hpp"
 #include "openiris/synthetic.hpp"
 #include "varjo.hpp"
 #include "varjo/outputs.hpp"  // the plugin's own outputs (PLUGINS-SPEC 18.10)
@@ -220,7 +221,7 @@ class VarjoSource : public FrameSource {
     }
     next_ = {0, 0};
     t0_ = now() + 0.01;
-    latest_t_ = 0.0;  // the frames' times start again
+    subject_.restart();  // the frames' times start again
   }
 
   void stop() override {
@@ -242,20 +243,8 @@ class VarjoSource : public FrameSource {
     return grab_simulated(camera, frame);
   }
 
-  double show_target(bool visible, double h_deg, double v_deg, double distance_mm) override {
-    // Each eye from its place, the rig's usual one (PLUGINS-SPEC 8.12).
-    const EyePlaces places = usual_eye_places();
-    for (std::size_t e = 0; e < places.size(); ++e) {
-      const Target t = eye_target({h_deg, v_deg}, places[e], distance_mm);
-      target_h_[e] = t.h;
-      target_v_[e] = t.v;
-    }
-    // In the frames' time, from the newest: what a calibration counts (Source::show_target).
-    const double since = latest_t_.load();
-    target_since_ = since;
-    target_visible_ = visible;
-    return since;
-  }
+  /// The simulated headset's subject: it looks at the targets, each eye from its place, the rig's usual one.
+  SimulatedSubject* subject() override { return &subject_; }
 
  private:
   [[nodiscard]] bool simulated() const {
@@ -301,11 +290,10 @@ class VarjoSource : public FrameSource {
     }
     const std::uint64_t n = k++;
     const double t = static_cast<double>(n) * period;
-    for (double was = latest_t_.load(); t > was && !latest_t_.compare_exchange_weak(was, t);) {
-    }
+    subject_.frame_at(t);
     Look look;
-    if (target_visible_.load() && t - target_since_.load() >= kSimulatedReactionS) {
-      look = {true, {target_h_[0].load(), target_h_[1].load()}, {target_v_[0].load(), target_v_[1].load()}};
+    if (const auto g = subject_.gaze(t, usual_eye_places())) {
+      look = {true, {(*g)[0].h, (*g)[1].h}, {(*g)[0].v, (*g)[1].v}};
     }
     const SimulatedTruth truth = simulated_truth(t, p, look);
     const Eye eye = camera == 0 ? Eye::Left : Eye::Right;
@@ -379,10 +367,7 @@ class VarjoSource : public FrameSource {
   bool running_sim_ = false;
   double t0_ = 0;
   std::array<std::uint64_t, kCameras> next_{0, 0};
-  std::atomic<bool> target_visible_{false};
-  std::array<std::atomic<double>, 2> target_h_{}, target_v_{};  // each eye's direction to the target
-  std::atomic<double> target_since_{0.0};  // the frames' time when it showed
-  std::atomic<double> latest_t_{0.0};      // the newest frame's time, since t0
+  SimulatedSubject subject_;  // who looks at the calibration's targets, on the frames' clock
 };
 
 }  // namespace
@@ -399,11 +384,11 @@ SimulatedTruth simulated_truth(double t, const SimulatedParams& p, const Look& l
   s.position = {.x = 30.0 * sway * std::sin(kTwoPi * 0.13 * t), .y = 20.0 * sway * std::sin(kTwoPi * 0.19 * t + 0.5),
                 .z = 1600.0 + 10.0 * sway * std::sin(kTwoPi * 0.29 * t)};
   // The eyes in the head: on their own schedule, converging a little (each 1° inward); or on the
-  // target, which moves with the head, plus a tiny tremor.
+  // target, which moves with the head (the subject's gaze, tremor and all).
   for (std::size_t e = 0; e < 2; ++e) {
     if (look.on) {
-      s.h[e] = look.h[e] + 0.02 * std::sin(kTwoPi * 31.0 * t);
-      s.v[e] = look.v[e] + 0.02 * std::cos(kTwoPi * 27.0 * t);
+      s.h[e] = look.h[e];
+      s.v[e] = look.v[e];
     } else {
       s.h[e] = p.eyes * std::sin(kTwoPi * 0.37 * t) + (e == 0 ? 1.0 : -1.0);
       s.v[e] = 0.6 * p.eyes * std::sin(kTwoPi * 0.29 * t + 0.7);

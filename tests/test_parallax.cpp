@@ -18,6 +18,7 @@
 #include "openiris/outputs.hpp"
 #include "openiris/rendered_eye.hpp"
 #include "openiris/rig.hpp"
+#include "openiris/simulated_subject.hpp"
 #include "openiris/source.hpp"
 #include "openiris/tracker.hpp"
 #include "rendered_support.hpp"
@@ -98,7 +99,7 @@ TEST_CASE("parallax: the pupil regression on synthetic eyes, each eye's gaze and
 
   // A target on the screen: each eye looks at it from its own place.
   const Target at{6, -4};
-  t.source()->show_target(true, at.h, at.v, 600);
+  t.source()->subject()->look_at(at, 600);
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
   const auto s = t.latest_sample();
   REQUIRE(s);
@@ -220,7 +221,7 @@ TEST_CASE("the head in the rig: each eye's place, the head's roll and the eyes' 
   // Gaze: each eye against its truth, and the vergence, with the eyes where they are.
   double worst = 0, worst_vergence = 0;
   for (const Target at : {Target{0, 0}, Target{6, -4}, Target{-8, 5}}) {
-    source->show_target(true, at.h, at.v, 600);
+    source->subject()->look_at(at, 600);
     // A frame taken once the eyes were on it 0.3 s: they turn 0.15 s after it appears, in the frames'
     // time, from the source's newest frame (at most 0.1 s past the latest sample's).
     REQUIRE(oi::test::wait_frame_time(t, 0.1 + kSimulatedReactionS + 0.3));
@@ -283,7 +284,7 @@ TEST_CASE("the head in the rig from the eye models placed by hand: each globe li
   auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
   REQUIRE(source);
   const RenderedEyeParams p = source->params();
-  source->show_target(true, 0, 0, kFarAway);
+  source->subject()->look_at({0, 0}, kFarAway);
   t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "by_hand"}});
   REQUIRE(t.commands().invoke("calibration.placing")["images"].size() == 2);
   Json placed = Json::object();
@@ -378,7 +379,7 @@ TEST_CASE("where an eye's globe is and shows: the eye model, the head's pose and
     set(t, "source.rendered.eyes_wider", -3.0);
     settle();
     const RenderedEyeParams placed_at = source->params();
-    source->show_target(true, 0, 0, kFarAway);
+    source->subject()->look_at({0, 0}, kFarAway);
     t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "by_hand"}});
     REQUIRE(t.commands().invoke("calibration.placing")["images"].size() == 2);
     Json placed = Json::object();
@@ -466,7 +467,7 @@ TEST_CASE("parallax: the 3D eye model on rendered eyes, each eye against its tru
   double worst = 0, worst_vergence = 0;
   for (const double distance : {600.0, 400.0}) {
     for (const Target at : {Target{0, 0}, Target{6, -4}, Target{-8, 5}}) {
-      source->show_target(true, at.h, at.v, distance);
+      source->subject()->look_at(at, distance);
       // A frame taken once the eyes were on it 0.3 s: they turn 0.15 s after it appears, in the
       // frames' time, from the source's newest frame (at most 0.1 s past the latest sample's).
       REQUIRE(oi::test::wait_frame_time(t, 0.1 + kSimulatedReactionS + 0.3));

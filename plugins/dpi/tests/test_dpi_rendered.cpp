@@ -17,6 +17,7 @@
 #include "openiris/clock.hpp"
 #include "openiris/outputs.hpp"
 #include "dpi/outputs.hpp"  // the plugin's own outputs (PLUGINS-SPEC 18.10)
+#include "openiris/simulated_subject.hpp"
 #include "openiris/source.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/rendered_eye.hpp"
@@ -63,7 +64,7 @@ void set(Tracker& t, const std::string& path, const Json& value) {
 bool look_at(Tracker& t, double h, double v) {
   const auto s0 = t.latest_sample();
   if (!s0) return false;
-  t.source()->show_target(true, h, v, kFarAway);
+  t.source()->subject()->look_at({h, v}, kFarAway);
   const double from = s0->info.hw_timestamp + 0.1 + kSimulatedReactionS + 0.3;
   return wait_for([&] {
     const auto s = t.latest_sample();

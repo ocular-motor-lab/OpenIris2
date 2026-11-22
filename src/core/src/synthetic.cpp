@@ -6,10 +6,12 @@
 #include <numbers>
 #include <random>
 
-#include "openiris/calibration.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/eye_model.hpp"
+#include "openiris/eye_places.hpp"
+#include "openiris/mix.hpp"
 #include "openiris/settings.hpp"
+#include "openiris/simulated_subject.hpp"
 
 namespace oi {
 
@@ -27,31 +29,6 @@ const std::vector<float>& noise_table() {
     return t;
   }();
   return table;
-}
-
-std::uint64_t mix(std::uint64_t x) {
-  x ^= x >> 33;
-  x *= 0xff51afd7ed558ccdULL;
-  x ^= x >> 33;
-  x *= 0xc4ceb9fe1a85ec53ULL;
-  x ^= x >> 33;
-  return x;
-}
-
-// Saccade-like steps: a new target every 0.6 s, reached within about 30 ms.
-double saccade_offset(double t, std::uint64_t salt) {
-  constexpr double kInterval = 0.6;
-  constexpr double kDuration = 0.03;
-  auto k = static_cast<std::int64_t>(std::floor(t / kInterval));
-  auto target = [&](std::int64_t i) {
-    return (static_cast<double>(mix(static_cast<std::uint64_t>(i) * 2654435761ULL + salt) % 1000) / 1000.0 - 0.5) * 0.8;
-  };
-  double since = t - static_cast<double>(k) * kInterval;
-  double from = target(k - 1);
-  double to = target(k);
-  double s = std::clamp(since / kDuration, 0.0, 1.0);
-  s = s * s * (3.0 - 2.0 * s);  // smooth step
-  return from + (to - from) * s;
 }
 
 /// Where the reflections are, from where the pupil is. P1 (the glint) moves about half as much as
@@ -119,14 +96,11 @@ void synthetic_gaze_position(Eye eye, double h_deg, double v_deg, const Syntheti
 
 SyntheticTruth SyntheticEyeSource::truth(Eye eye, double t, const SyntheticParams& p) const {
   SyntheticTruth s = synthetic_truth(eye, t, p);
-  // The eyes reach a target 150 ms after it shows, in the frames' time (what a calibration counts).
-  if (!target_visible_.load(std::memory_order_relaxed) || t - target_since_.load() < kSimulatedReactionS) return s;
+  const auto looking = subject_.gaze(t, usual_eye_places());
+  if (!looking) return s;
   double x = 0, y = 0;
-  const auto e = static_cast<std::size_t>(index(eye));
-  synthetic_gaze_position(eye, target_h_[e].load(), target_v_[e].load(), p, x, y);
-  // A tiny fixational tremor, so the samples at a target aren't all equal.
-  x += 0.15 * std::sin(kTwoPi * 31.0 * t);
-  y += 0.15 * std::cos(kTwoPi * 27.0 * t);
+  const Target& at = (*looking)[static_cast<std::size_t>(index(eye))];
+  synthetic_gaze_position(eye, at.h, at.v, p, x, y);
   const double ox = s.centroid_x - s.cx, oy = s.centroid_y - s.cy;  // the shape's centroid offset
   s.cx = x;
   s.cy = y;
@@ -134,19 +108,6 @@ SyntheticTruth SyntheticEyeSource::truth(Eye eye, double t, const SyntheticParam
   s.centroid_y = y + oy;
   place_reflections(s, p);
   return s;
-}
-
-double SyntheticEyeSource::show_target(bool visible, double h_deg, double v_deg, double distance_mm) {
-  const EyePlaces places = usual_eye_places();
-  for (std::size_t e = 0; e < places.size(); ++e) {
-    const Target t = eye_target({h_deg, v_deg}, places[e], distance_mm);
-    target_h_[e] = t.h;
-    target_v_[e] = t.v;
-  }
-  const double since = latest_t_.load();
-  target_since_ = since;
-  target_visible_ = visible;
-  return since;
 }
 
 void render_synthetic_eye(Frame& frame, const SyntheticTruth& s, double noise, std::uint64_t noise_seed) {
@@ -425,7 +386,7 @@ void SyntheticEyeSource::start(Pacing pacing) {
   anchor_k_ = {0, 0};
   period_ = {0, 0};
   t0_ = now() + 0.01;
-  latest_t_ = 0.0;  // the frames' times start again
+  subject_.restart();  // the frames' times start again
 }
 
 bool SyntheticEyeSource::grab(int camera, Frame& frame) {
@@ -468,8 +429,7 @@ bool SyntheticEyeSource::grab(int camera, Frame& frame) {
   }
   const std::uint64_t n = k++;
   const double t = frame_time(n);
-  for (double was = latest_t_.load(); t > was && !latest_t_.compare_exchange_weak(was, t);) {
-  }
+  subject_.frame_at(t);
   // The hardware ROI: the frame is only that part of the sensor, and says where it is.
   const Rect roi = synthetic_roi(p, camera);
   const auto& cam = p.cameras[static_cast<std::size_t>(camera)];

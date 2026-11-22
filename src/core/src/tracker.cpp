@@ -27,6 +27,7 @@
 
 #include "openiris/clock.hpp"
 #include "openiris/eye_model.hpp"
+#include "openiris/simulated_subject.hpp"
 #include "openiris/synthetic.hpp"
 #include "openiris/pupil.hpp"
 #include "openiris/video_source.hpp"
@@ -2483,7 +2484,7 @@ void Tracker::stop_procedure() {
   if (!was) return;
   {
     std::shared_lock lock(source_mutex_);
-    if (source_) source_->show_target(false, 0, 0, kFarAway);
+    if (source_ && source_->subject()) source_->subject()->look_away();
   }
   add_event("calibration", "stopped");
   changed({"calibration"});
@@ -2711,7 +2712,7 @@ void Tracker::advance_procedure(const SampleBlock& s) {
     double since = kNaN;  // when the target shows in the frames' time, if the source knows it
     {
       std::shared_lock lock(source_mutex_);
-      if (source_) since = source_->show_target(true, at.h, at.v, target_distance(*settings_.snapshot()));
+      if (source_ && source_->subject()) since = source_->subject()->look_at(at, target_distance(*settings_.snapshot()));
     }
     if (std::isfinite(since)) {
       // A simulated subject sees it from the source's newest frame, ahead of this sample: the settle
@@ -2810,7 +2811,7 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
   end_run_images();
   {
     std::shared_lock lock(source_mutex_);
-    if (source_) source_->show_target(false, 0, 0, kFarAway);
+    if (source_ && source_->subject()) source_->subject()->look_away();
   }
   FitResult r;
   std::vector<Json> fitted;  // logged as events: a recording knows every model it used (SPEC 16.2)

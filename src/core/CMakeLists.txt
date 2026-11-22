@@ -75,6 +75,7 @@ add_library(openiris_core ${OI_CORE_LIBRARY_TYPE}
   src/iris_pattern.cpp
   src/iris_fit.cpp
   src/eye_optics.cpp
+  src/eye_places.cpp
   src/calibration_eye.cpp
   src/stages_head.cpp
   src/calibration_regression.cpp
@@ -82,6 +83,7 @@ add_library(openiris_core ${OI_CORE_LIBRARY_TYPE}
   src/fixations.cpp
   src/state.cpp
   src/steps.cpp
+  src/simulated_subject.cpp
   src/source_registry.cpp
   src/synthetic.cpp
   src/thread_util.cpp

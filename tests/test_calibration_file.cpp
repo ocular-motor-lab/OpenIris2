@@ -15,6 +15,7 @@
 #include "openiris/calibration_file.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/outputs.hpp"
+#include "openiris/simulated_subject.hpp"
 #include "openiris/tracker.hpp"
 
 using namespace oi;
@@ -79,7 +80,7 @@ Json run_procedure(Tracker& t, const std::string& plugin, const std::string& pro
 
 /// Gaze of the left eye while the subject looks at (h, v), once the tracker has caught up.
 Output<out::GazeAngles> look(Tracker& t, double h, double v, SampleRef& keep) {
-  t.source()->show_target(true, h, v, kFarAway);
+  t.source()->subject()->look_at({h, v}, kFarAway);
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
   keep = t.latest_sample();
   REQUIRE(keep);

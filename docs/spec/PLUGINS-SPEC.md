@@ -525,8 +525,10 @@ A calibration (`Calibration`, `calibration.hpp`) has procedures, a fit, and an
 alongside Tracking or Recording (a calibration is usually recorded), not as a state of its own: the
 core moves through its targets (settle, then collect) on the analysis thread, in the samples' own
 time (`sample_time`: a camera's clock; the host's without one), so the subject's seconds count
-however fast the frames are processed; tells the source (`show_target`: synthetic and rendered eyes
-look at it, from their newest frame's time on), and emits an event per target, so a stimulus
+however fast the frames are processed; shows the target to the source's simulated subject
+(`FrameSource::subject()`, [8.12](#812-the-eyes-places-parallax-and-the-head): the synthetic and
+rendered eyes and the simulated headset look at it, from their newest frame's time on), and emits an
+event per target, so a stimulus
 program can follow. Calibrated gaze goes to `oi/gaze/angles` and both eyes' outputs
 ([20](#20-gaze-each-eye-both-together-and-vergence)). The commands:
 `calibration.list/set/start/stop/status/placing/place/fixations/files/load/check/refit`,
@@ -1937,7 +1939,7 @@ the image (part 5).
 - A procedure's targets are angles from the point between the eyes (h, v), each a point where
   that direction meets the screen at `calibration.display.distance`. **Each eye is fitted on its
   own direction to it.** `eye_target()`
-  (`calibration.hpp`) gives the Fick angles from an eye's place to a target; `eye_to_screen()` the
+  (`eye_places.hpp`) gives the Fick angles from an eye's place to a target; `eye_to_screen()` the
   way back. On a screen at 60 cm each eye turns about 3° inward to look at its center
   (atan(31.5 / 600)), and the vergence there is about 6° (3.6° at a headset's 1 m).
 - Before every fit, live and when fitting again from a file (from the file's settings, with any
@@ -1957,10 +1959,19 @@ the image (part 5).
   pixels from its top-left, with no degrees (decision 6): the head's angles are the degrees, and
   the converters ([SPEC 9.4](SPEC.md#94-converters)) give a stimulus program's own units from mm.
   The app's gaze dots are drawn the same way.
-- **Simulated eyes converge:** `FrameSource::show_target` takes the targets' distance (`kFarAway`:
-  both eyes along one line), and the source turns each eye to the target from its own place: the
-  rendered eyes from their subject's eyes, the synthetic eyes and the simulated Varjo headset from
-  a typical head's.
+- **Simulated eyes converge, as one subject.** A source that simulates eyes gives its
+  `SimulatedSubject` (`FrameSource::subject()`, `simulated_subject.hpp`; a camera or a recording has
+  none: its subject sees the targets on their own). A target is shown to it with its distance
+  (`look_at`; `kFarAway`: both eyes along one line), and it turns each eye to the target from the
+  places the source gives: the rendered eyes from their subject's eyes, the synthetic eyes and the
+  simulated Varjo headset from a typical head's. The reaction (`kSimulatedReactionS`, 0.15 s of the
+  frames' clock), holding still on the target and its tiny tremor are the subject's, once; what the
+  eyes do while no target is held is the source's own. The subject knows nothing of cameras or
+  images, and is where realistic eye movements (saccades and the rest: the PI's VisiomLab eye
+  movement simulator) would come in, in place of the sources' own free movement. *Not built*, not
+  now. The head's
+  geometry it reads (`eye_target`, `usual_eye_places`, the screen's) is in `eye_places.hpp`, with no
+  calibration in it.
 - *Not built:* the presenters' messages carrying points (a place on a screen; a direction and a
   distance in a headset), so a program that leads with its own targets gives each eye's direction
   too (roadmap, Next 1); a headset's targets at 1 m
@@ -2032,7 +2043,7 @@ the calibration should take head into account to adjust the centers".
   predicted from the frames before (decision 14). From the newest earlier frame with each eye's
   center (`oi/eye/center`'s `steady`, read from the past), each eye's place moved along its
   camera's line of sight at its depth, against where `center_seen_px` puts it: how far that eye
-  moved, left and up. The two make one move (`head_move_from_eyes`, `calibration.hpp`): of the
+  moved, left and up. The two make one move (`head_move_from_eyes`, `eye_places.hpp`): of the
   point midway between the eyes, and the line between them turning (right ear down +). One eye
   seen: its move, with the roll held from when both were; none in the window: the last slip, held;
   a new calibration starts from no slip. Fields: `left`, `up`, `roll`, `moved` (how far the eye
@@ -2996,6 +3007,7 @@ Decisions taken while a section was drafted are listed in that section too, with
 | 2026-11-21 | **A grid's correction deleted** ([8.5](#85-the-basic-sets), revising the row above): the PI, after the measurement that it improved only the targets it was fitted on. No `correction` setting, no `oi/model/gaze_correction`, no `corrected` basis; a grid's error is the model's own. |
 | 2026-11-22 | **The eyelids' scale from the iris's true size, and which corners** ([24.3](#243-how-per-frame-and-view), [24.10](#2410-the-eyelids-on-the-eye-model-each-lid-on-the-globe-through-the-corners); the PI: "yes to all six as long as they don't add much code"): without an iris step the eyelid step scales by the iris's width (the subject's, or the eye model's) over the pixel size at the pupil, the pupil step's own (`IrisRadiusOf`), not 2.4 pupil radii; its sizes re-expressed in true iris radii (×0.9, the ratio they were tuned at). The corners carry `placed`, and `oi/eyelids/opening` says whether its degrees rest on typical or placed ones. The webcam's field of view left as a setting of its own: the rig's lens can't describe a webcam that scales its sensor. |
 | 2026-11-22 | **From eye movements, a procedure** ([8.8.4](#884-the-eye-model-fitted-from-eye-movements-by-the-iris); the PI: *"let's do it"*, *"No! no target presentations for this … No interaction with the subject"*, *"make it work with frames coming as if it was live"*, *"show the globe similar to the manual, but then maybe have a plot of the objective function for each eye over steps"*): the 3D eye model's fourth procedure (`movements`), the first that refines as the frames come (`ProcedureInfo::refines`, `Calibration::refiner`, `Refiner`; the core takes the latest frame about 25 times a second on one thread and has it refine on another; `calibration.refining`, `calibration.finish`). The iris fit moved into the core (`iris_fit.hpp`), the experiment using it. The placement goes to Calibrate by hand's fit; its gaze's basis a label of its own, **by the iris**; the model's quality says how well each globe is known, the fit redone from two other reference moments. |
+| 2026-11-22 | **The simulated subject, once** ([8.12](#812-the-eyes-places-parallax-and-the-head)): the PI, on how far calibration and the simulated eyes sit from each other: "Probably not a clean interface"; and that this is where their VisiomLab eye movement simulator (realistic saccades and such) could come in later, not now. Who looks at a calibration's target was written three times (the rendered, synthetic and Varjo sources, each with its own reaction, tremor and "since when"), reached through a no-op `show_target` on every `FrameSource`. Now `SimulatedSubject` (`simulated_subject.hpp`) holds the target, the 0.15 s, the tremor and the frames' clock once; a source says where its eyes are and draws what it answers; `FrameSource::subject()` replaces `show_target`. The head's geometry (`eye_target`, `usual_eye_places`, `HeadMove`, the screen) leaves `calibration.hpp` for `eye_places.hpp`, so a source no longer includes calibration; `saccade_offset` and `mix` once. One tremor (0.01°) for all three: the synthetic eyes' was 0.15 px (0.06°), Varjo's 0.02°. *Not done:* the eye still jumps to a target in one frame, 0.15 s after it shows, not in a saccade: that needs each source's free gaze in the target's units, and changes what a calibration settles on. |
 
 ## 15. Open questions
 

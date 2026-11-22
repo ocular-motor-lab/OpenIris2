@@ -207,27 +207,6 @@ CalibrationPtr CalibrationRegistry::create(const std::string& name) const {
   return p ? p->create() : nullptr;
 }
 
-bool fick_to_screen(double h_deg, double v_deg, double distance, double& x, double& y) {
-  const double h = h_deg * kRadPerDeg, v = v_deg * kRadPerDeg;
-  // The line of sight (Fick: turned h about the vertical, then v up): forward cos v cos h, right
-  // cos v sin h, up sin v; it meets the screen where forward = distance.
-  const double forward = std::cos(v) * std::cos(h);
-  if (!(forward > 1e-9) || !(distance > 0)) return false;
-  x = distance * std::cos(v) * std::sin(h) / forward;
-  y = distance * std::sin(v) / forward;
-  return true;
-}
-
-void screen_to_fick(double x, double y, double distance, double& h_deg, double& v_deg) {
-  h_deg = std::atan2(x, distance) * kDegPerRad;
-  v_deg = std::atan2(y, std::hypot(distance, x)) * kDegPerRad;
-}
-
-EyePlaces usual_eye_places() {
-  const double half = kTypicalEyeDistanceMm / 2;
-  return {Vec3{.x = 0, .y = half, .z = 0}, Vec3{.x = 0, .y = -half, .z = 0}};  // the left eye to the subject's left, +y
-}
-
 bool model_eye_place(const nlohmann::json& values, int eye, Vec3& place) {
   const char* key = eye == 0 ? "left" : "right";
   if (!values.is_object() || !values.contains(key) || !values[key].is_object() || !values[key].contains("place_mm")) {
@@ -247,46 +226,6 @@ EyePlaces eye_places(const Model* head_model) {
   return places;
 }
 
-EyePlaces moved_places(const EyePlaces& places, const HeadMove& move) {
-  const double cy = (places[0].y + places[1].y) / 2, cz = (places[0].z + places[1].z) / 2;
-  const double c = std::cos(move.roll_deg * kRadPerDeg), s = std::sin(move.roll_deg * kRadPerDeg);
-  EyePlaces out = places;
-  for (auto& p : out) {
-    const double y = p.y - cy, z = p.z - cz;  // about the point midway, around the forward axis
-    p.y = cy + move.left_mm + c * y - s * z;
-    p.z = cz + move.up_mm + s * y + c * z;
-  }
-  return out;
-}
-
-EyePlaces eyes_in_world(const EyePlaces& places, const HeadMove& move) {
-  return move.cameras_on_head ? places : moved_places(places, move);
-}
-
-bool head_move_from_eyes(const EyePlaces& places, const std::array<std::optional<Vec3>, kEyeCount>& moved,
-                         double held_roll_deg, HeadMove& out) {
-  const auto& l = moved[0];
-  const auto& r = moved[1];
-  if (l && r) {
-    // Where each eye is now: the point midway moved, and the line between them turned.
-    const double ly = places[0].y + l->y, lz = places[0].z + l->z, ry = places[1].y + r->y, rz = places[1].z + r->z;
-    out.left_mm = (l->y + r->y) / 2;
-    out.up_mm = (l->z + r->z) / 2;
-    out.roll_deg = (std::atan2(lz - rz, ly - ry) - std::atan2(places[0].z - places[1].z, places[0].y - places[1].y)) * kDegPerRad;
-    return true;
-  }
-  if (!l && !r) return false;
-  // One eye: the head moved so that this eye is where it's seen, with the roll held.
-  const int e = l ? 0 : 1;
-  const Vec3& d = l ? *l : *r;
-  out = {.left_mm = 0, .up_mm = 0, .roll_deg = held_roll_deg};
-  const Vec3 turned = moved_places(places, out)[static_cast<std::size_t>(e)];
-  const Vec3& at = places[static_cast<std::size_t>(e)];
-  out.left_mm = at.y + d.y - turned.y;
-  out.up_mm = at.z + d.z - turned.z;
-  return true;
-}
-
 double target_distance(const SettingsSnapshot& settings) {
   if (const int i = settings.index_of("calibration.display.distance"); i >= 0) {
     if (const auto* d = std::get_if<double>(&settings.value(i))) return *d;
@@ -297,23 +236,6 @@ double target_distance(const SettingsSnapshot& settings) {
 Param<double> declare_display_distance(Settings& settings) {
   return Param<double>{settings.declare_double("calibration.display.distance", kDefaultDisplayDistanceMm, 100, 5000, "mm",
                                                "From the subject's eyes to the screen.")};
-}
-
-Target eye_target(const Target& at, const Vec3& place, double distance) {
-  double x = 0, y = 0;
-  // Far away, or not on the screen: as seen from between the eyes.
-  if (!std::isfinite(distance) || !fick_to_screen(at.h, at.v, distance, x, y)) return at;
-  // The target from the eye: forward, to the subject's right (−y) and up.
-  Target t;
-  screen_to_fick(x + place.y, y - place.z, distance - place.x, t.h, t.v);
-  return t;
-}
-
-bool eye_to_screen(double h_deg, double v_deg, const Vec3& place, double distance, double& x, double& y) {
-  if (!fick_to_screen(h_deg, v_deg, distance - place.x, x, y)) return false;
-  x -= place.y;  // the eye is place.y to the subject's left: −place.y to the right
-  y += place.z;
-  return true;
 }
 
 void place_eye_targets(std::vector<TaggedSample>& samples, const SettingsSnapshot& settings, const Model* head_model) {

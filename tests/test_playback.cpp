@@ -26,6 +26,7 @@
 #include "openiris/outputs.hpp"
 #include "openiris/play_together.hpp"
 #include "openiris/playback.hpp"
+#include "openiris/simulated_subject.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/video_source.hpp"
 
@@ -1027,11 +1028,11 @@ TEST_CASE("N targets on a recording's fixations: each target typed in where the 
     t.settings().set("recording.folder", data.string());
     const double distance = target_distance(*t.settings().snapshot());
     t.commands().invoke("tracking.start");
-    t.source()->show_target(true, 0, 0, distance);
+    t.source()->subject()->look_at({0, 0}, distance);
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
     folder = t.commands().invoke("recording.start", {{"name", "grid"}}).at("folder").get<std::string>();
     for (const std::size_t k : order) {
-      t.source()->show_target(true, grid[k].h, grid[k].v, distance);
+      t.source()->subject()->look_at({grid[k].h, grid[k].v}, distance);
       std::this_thread::sleep_for(std::chrono::milliseconds(700));
     }
     t.commands().invoke("tracking.stop");

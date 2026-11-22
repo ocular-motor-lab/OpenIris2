@@ -302,10 +302,11 @@ Per eye, a function of time only (deterministic):
   pupil's center isn't on the line of sight, as in a real eye.
 - **Pupil:** `pupil_diameter` (4 mm) with a slow 10 % oscillation (`pupil_variation`, hippus).
 - **Lids** follow the vertical gaze ([4](#4-eyelids-and-eyelashes)); optional blinks.
-- **Calibration targets:** like the synthetic eyes, 0.15 s after a target appears (in the frames'
-  time, from the source's newest frame: the same at any pace) each eye's line
-  of sight points at it from that eye's place (half of `ipd` to its side, or where the subject's head
-  puts it), and stays (with a tiny
+- **Calibration targets:** the source's simulated subject ([PLUGINS-SPEC
+  8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head), the same for every simulated
+  source) looks at them: 0.15 s after a target appears (in the frames' time, from the source's
+  newest frame: the same at any pace) each eye's line of sight points at it from that eye's place
+  (half of `ipd` to its side, or where the subject's head puts it), and stays (with a tiny
   tremor): a target on a screen at 60 cm turns each eye about 3° inward ([PLUGINS-SPEC
   8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head)); a target far away, both
   along the same line.
@@ -377,7 +378,7 @@ of a frame it received: `RenderedEyeSource::truth(camera, frame_number)`.
 `RenderedEyeSource`. Two
 cameras, one eye each, unless the rig says otherwise ([6.1](#61-rigs)): its views give a camera
 that sees both eyes a half each. Like the synthetic source: hardware timestamps, a movable ROI, exposure and
-gain, `grab_full_frame()` for centering the ROI, `show_target()` for calibration.
+gain, `grab_full_frame()` for centering the ROI, `subject()` for calibration (the simulated subject the targets are shown to).
 
 | Setting (`source.rendered.`) | Default | |
 |---|---|---|

@@ -16,9 +16,11 @@
 #include <thread>
 #include <vector>
 
-#include "openiris/calibration.hpp"
 #include "openiris/clock.hpp"
+#include "openiris/eye_places.hpp"
+#include "openiris/mix.hpp"
 #include "openiris/settings.hpp"
+#include "openiris/simulated_subject.hpp"
 
 namespace oi {
 
@@ -126,14 +128,6 @@ Quaternion to_quaternion(const M3& r) {
 
 // ---- Deterministic random numbers (the same on every platform and compiler) ----
 
-std::uint64_t mix(std::uint64_t x) {
-  x ^= x >> 33;
-  x *= 0xff51afd7ed558ccdULL;
-  x ^= x >> 33;
-  x *= 0xc4ceb9fe1a85ec53ULL;
-  x ^= x >> 33;
-  return x;
-}
 double unit(std::uint64_t key) { return static_cast<double>(mix(key) >> 11) * 0x1.0p-53; }
 
 struct Rng {
@@ -1280,20 +1274,6 @@ void parallel_rows(int rows, int threads, const std::function<void(int, int)>& f
   constexpr int kBand = 4;
   const int tasks = (rows + kBand - 1) / kBand;
   Workers::instance().run(tasks, threads, [&](int t) { fn(t * kBand, std::min(rows, (t + 1) * kBand)); });
-}
-
-// Saccade-like steps: a new target every 0.6 s, reached within about 30 ms (as the synthetic eyes).
-double saccade_offset(double t, std::uint64_t salt) {
-  constexpr double kInterval = 0.6;
-  constexpr double kDuration = 0.03;
-  const auto k = static_cast<std::int64_t>(std::floor(t / kInterval));
-  auto target = [&](std::int64_t i) {
-    return (static_cast<double>(mix(static_cast<std::uint64_t>(i) * 2654435761ULL + salt) % 1000) / 1000.0 - 0.5) * 0.8;
-  };
-  const double since = t - static_cast<double>(k) * kInterval;
-  double s = std::clamp(since / kDuration, 0.0, 1.0);
-  s = s * s * (3.0 - 2.0 * s);
-  return target(k - 1) + (target(k) - target(k - 1)) * s;
 }
 
 /// How closed the lids are at time t (0 open, 1 closed), with blinks per minute.
@@ -2807,7 +2787,7 @@ void RenderedEyeSource::start(Pacing pacing) {
     period_ = 0.0;
   }
   t0_ = now() + 0.01;
-  latest_t_ = 0.0;  // the frames' times start again
+  subject_.restart();  // the frames' times start again
 }
 
 void RenderedEyeSource::stop() {
@@ -2816,35 +2796,27 @@ void RenderedEyeSource::stop() {
   rig_changed_.notify_all();
 }
 
-double RenderedEyeSource::show_target(bool visible, double h_deg, double v_deg, double distance_mm) {
-  target_h_ = h_deg;
-  target_v_ = v_deg;
-  target_distance_ = distance_mm;
-  const double since = latest_t_.load();
-  target_since_ = since;
-  target_visible_ = visible;
-  return since;
-}
-
-RenderedEyeState RenderedEyeSource::state_at(Eye eye, double t, const RenderedEyeParams& p) const {
-  // The eyes reach a target 150 ms after it shows, in the frames' time (what a calibration counts).
-  if (!target_visible_.load(std::memory_order_relaxed) || t - target_since_.load() < kSimulatedReactionS) {
-    return rendered_eye_state(eye, t, p);
-  }
-  // At the target, each eye from its own place (PLUGINS-SPEC 8.12), with a tiny fixational tremor;
-  // its direction in the head's frame, the head rolled (head_roll) against the rig the target is on.
-  Target at = eye_target({target_h_.load(), target_v_.load()}, rendered_subject_eye(p, eye), target_distance_.load());
-  if (p.head_roll != 0.0) {
-    const V3 h = axis_angle(V3{1, 0, 0}, -p.head_roll * kRadPerDeg) * fick_dir(at.h, at.v);
-    at.h = std::atan2(-h.y, h.x) / kRadPerDeg;
-    at.v = std::asin(std::clamp(h.z, -1.0, 1.0)) / kRadPerDeg;
-  }
-  return rendered_eye_looking(eye, t, at.h + 0.01 * std::sin(kTwoPi * 31.0 * t),
-                              at.v + 0.01 * std::cos(kTwoPi * 27.0 * t), p);
-}
-
 std::array<RenderedEyeState, kEyeCount> RenderedEyeSource::states_at(double t, const RenderedEyeParams& p) const {
-  return {state_at(Eye::Left, t, p), state_at(Eye::Right, t, p)};
+  const std::array<Eye, kEyeCount> eyes{Eye::Left, Eye::Right};
+  const EyePlaces places{rendered_subject_eye(p, eyes[0]), rendered_subject_eye(p, eyes[1])};
+  const auto looking = subject_.gaze(t, places);
+  std::array<RenderedEyeState, kEyeCount> out;
+  for (std::size_t e = 0; e < out.size(); ++e) {
+    if (!looking) {
+      out[e] = rendered_eye_state(eyes[e], t, p);
+      continue;
+    }
+    // At the target, each eye from its own place: its direction in the head's frame, the head
+    // rolled (head_roll) against the rig the target is on.
+    Target at = (*looking)[e];
+    if (p.head_roll != 0.0) {
+      const V3 h = axis_angle(V3{1, 0, 0}, -p.head_roll * kRadPerDeg) * fick_dir(at.h, at.v);
+      at.h = std::atan2(-h.y, h.x) / kRadPerDeg;
+      at.v = std::asin(std::clamp(h.z, -1.0, 1.0)) / kRadPerDeg;
+    }
+    out[e] = rendered_eye_looking(eyes[e], t, at.h, at.v, p);
+  }
+  return out;
 }
 
 namespace {
@@ -3037,8 +3009,7 @@ bool RenderedEyeSource::grab(int camera, Frame& frame) {
   info.frame_number = f->number;
   info.hw_timestamp = f->time;
   info.host_timestamp = now();
-  for (double was = latest_t_.load(); f->time > was && !latest_t_.compare_exchange_weak(was, f->time);) {
-  }
+  subject_.frame_at(f->time);
   info.roi = roi;
   info.source_position = -1;
   return true;

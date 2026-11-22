@@ -13,6 +13,7 @@
 #include "openiris/clock.hpp"
 #include "openiris/eye_model.hpp"
 #include "openiris/rig.hpp"
+#include "openiris/simulated_subject.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/rendered_eye.hpp"
 
@@ -287,7 +288,7 @@ TEST_CASE("rendered eyes: the eye model placed by hand, through the commands, ag
     REQUIRE(before);
     const std::uint64_t from = before->info.frame_number + 30;
     const double since = now();
-    t.source()->show_target(true, h, v, kFarAway);
+    t.source()->subject()->look_at({h, v}, kFarAway);
     REQUIRE(wait_until([&] {
       const auto s = t.latest_sample();
       return s && s->info.frame_number >= from && now() - since >= 0.6;

@@ -27,6 +27,7 @@
 
 #include "openiris/measures.hpp"
 #include "openiris/output_types.hpp"
+#include "openiris/simulated_subject.hpp"
 #include "openiris/source.hpp"
 
 namespace oi {
@@ -279,9 +280,9 @@ class RenderedEyeSource : public FrameSource {
   /// computer can't keep up they lose the same frames, so their frame sets stay complete.
   bool grab(int camera, Frame& frame) override;
   bool grab_full_frame(int camera, Frame& frame) override;
-  /// The subject looks at the target 0.15 s after it appears, and holds still on it, each eye from
-  /// its own place (the eyes `ipd` apart).
-  double show_target(bool visible, double h_deg, double v_deg, double distance_mm) override;
+  /// The subject the targets are shown to: it looks at them, each eye from its own place (the eyes
+  /// `ipd` apart).
+  SimulatedSubject* subject() override { return &subject_; }
 
   /// The parameters, as the settings are now.
   [[nodiscard]] RenderedEyeParams params() const;
@@ -296,7 +297,6 @@ class RenderedEyeSource : public FrameSource {
  private:
   /// Reads the settings into params_ when they changed (params_mutex_ held).
   void refresh_params() const;
-  [[nodiscard]] RenderedEyeState state_at(Eye eye, double t, const RenderedEyeParams& p) const;
   [[nodiscard]] std::array<RenderedEyeState, kEyeCount> states_at(double t, const RenderedEyeParams& p) const;
 
   /// A frame the rig takes, every camera at once: its number and its time since t0.
@@ -331,12 +331,8 @@ class RenderedEyeSource : public FrameSource {
   double anchor_t_ = 0.0;
   double period_ = 0.0;
   std::atomic<bool> stopping_{false};
-  std::atomic<bool> target_visible_{false};
-  std::atomic<double> target_h_{0.0};  // from the point between the eyes
-  std::atomic<double> target_v_{0.0};
-  std::atomic<double> target_distance_{kFarAway};
-  std::atomic<double> target_since_{0.0};  // the frames' time when it showed
-  std::atomic<double> latest_t_{0.0};      // the latest frame's time, since t0
+  /// Who looks at the calibration's targets, and the frames' clock they are shown on.
+  SimulatedSubject subject_;
   // Recent frames' states, for the truth.
   struct Kept {
     std::uint64_t frame_number;

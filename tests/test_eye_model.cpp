@@ -26,6 +26,7 @@
 #include "openiris/pipeline.hpp"
 #include "openiris/component_catalog.hpp"
 #include "openiris/rendered_eye.hpp"
+#include "openiris/simulated_subject.hpp"
 #include "openiris/tracker.hpp"
 #include "rendered_support.hpp"
 
@@ -620,7 +621,7 @@ TEST_CASE("the eye model on synthetic eyes: one target, then a grid") {
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
 
   auto look = [&](double h, double v, double tolerance) {
-    t.source()->show_target(true, h, v, kFarAway);
+    t.source()->subject()->look_at({h, v}, kFarAway);
     std::this_thread::sleep_for(std::chrono::milliseconds(400));
     const auto s = t.latest_sample();
     REQUIRE(s);
@@ -662,7 +663,7 @@ TEST_CASE("the eye model on synthetic eyes: one target, then a grid") {
   look(-8, 7, 0.3);
   // Beyond the grid's targets by more than 1°: the model extrapolates, and the data says so. Each
   // eye's own targets (PLUGINS-SPEC 8.12): at 600 mm the left eye's ±10° grid goes to about +13°.
-  t.source()->show_target(true, 16, 0, kFarAway);
+  t.source()->subject()->look_at({16, 0}, kFarAway);
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
   CHECK(t.latest_sample()->read<out::GazeAngles>(Eye::Left)->basis == gaze_basis::kFittedOutside);
 
@@ -1447,7 +1448,7 @@ TEST_CASE("the eye model placed by hand through the commands, on synthetic eyes"
   CHECK_THROWS(t.commands().invoke("calibration.placing"));  // nothing held
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
-  t.source()->show_target(true, 0, 0, kFarAway);
+  t.source()->subject()->look_at({0, 0}, kFarAway);
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
 
   // Stopped: nothing changes.
@@ -1456,7 +1457,7 @@ TEST_CASE("the eye model placed by hand through the commands, on synthetic eyes"
   CHECK(t.calibration_status()["active"] == false);
   CHECK_FALSE(t.models().get("oi/model/eye"));
   // Stopping hides the target: the subject looks at the center again for the frame placed on.
-  t.source()->show_target(true, 0, 0, kFarAway);
+  t.source()->subject()->look_at({0, 0}, kFarAway);
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
 
   const Json st = t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "by_hand"}});
@@ -1506,7 +1507,7 @@ TEST_CASE("the eye model placed by hand through the commands, on synthetic eyes"
     CHECK(std::string(sig + 1, 3) == "PNG");
   }
   // Gaze as one target would give it: the synthetic eyes aren't quite the model.
-  t.source()->show_target(true, 6.0, -4.0, kFarAway);
+  t.source()->subject()->look_at({6.0, -4.0}, kFarAway);
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
   const auto s = t.latest_sample();
   REQUIRE(s);
@@ -1566,7 +1567,7 @@ void register_truth_iris() {
 
 /// Each eye's gaze at a target, against the truth: the worst error, deg.
 double gaze_error(Tracker& t, RenderedEyeSource& source, const Target& at) {
-  source.show_target(true, at.h, at.v, 600.0);
+  source.subject()->look_at(at, 600.0);
   // A frame taken once the eyes were on it 0.3 s: they turn 0.15 s after it appears, in the frames'
   // time, from the source's newest frame (at most 0.1 s past the latest sample's).
   REQUIRE(oi::test::wait_frame_time(t, 0.1 + kSimulatedReactionS + 0.3));
