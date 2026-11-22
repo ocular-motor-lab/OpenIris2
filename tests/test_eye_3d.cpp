@@ -18,7 +18,6 @@ using namespace oi;
 using Catch::Matchers::WithinAbs;
 
 namespace {
-constexpr double kPi = 3.14159265358979323846;
 double angle_deg(const Vec3& a, const Vec3& b) { return std::atan2(norm(cross(a, b)), dot(a, b)) * 180 / kPi; }
 }  // namespace
 

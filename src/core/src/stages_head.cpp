@@ -31,7 +31,6 @@ using Json = nlohmann::json;
 
 namespace {
 
-constexpr double kDeg = 180.0 / 3.14159265358979323846;
 
 double median_of(std::vector<double> v) {
   if (v.empty()) return kNaN;
@@ -43,7 +42,7 @@ double median_of(std::vector<double> v) {
 /// Where a rotation's forward axis points about up: right-hand, + to the left (deg).
 double heading_of(const Quaternion& q) {
   const Vec3 f = rotate(q, {.x = 1, .y = 0, .z = 0});
-  return std::atan2(f.y, f.x) * kDeg;
+  return std::atan2(f.y, f.x) * kDegPerRad;
 }
 
 double wrap180(double deg) { return std::remainder(deg, 360.0); }

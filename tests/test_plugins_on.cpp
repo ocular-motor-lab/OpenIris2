@@ -32,7 +32,6 @@
 
 using namespace oi;
 namespace fs = std::filesystem;
-using Json = nlohmann::json;
 
 namespace {
 

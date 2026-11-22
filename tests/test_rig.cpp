@@ -76,8 +76,8 @@ TEST_CASE("rig: a camera's pose, seen from each eye: its own side and distance (
   CameraRig r = camera_facing(CameraRig{}, Vec3{.x = 0, .y = 0, .z = 0}, 550, 0, -15);
   r.focal_length = 30;
   r.pixel_size = 5.5;
-  CHECK_THAT(r.x, WithinAbs(550 * std::cos(15 * 3.14159265358979323846 / 180), 1e-9));
-  CHECK_THAT(r.z, WithinAbs(-550 * std::sin(15 * 3.14159265358979323846 / 180), 1e-9));
+  CHECK_THAT(r.x, WithinAbs(550 * std::cos(15 * kRadPerDeg), 1e-9));
+  CHECK_THAT(r.z, WithinAbs(-550 * std::sin(15 * kRadPerDeg), 1e-9));
   CHECK_THAT(std::abs(r.yaw), WithinAbs(180, 1e-9));  // facing the subject
   CHECK(r.pitch > 0);  // looking up at the eyes
   const EyeView left = eye_view(r, 0);

@@ -62,8 +62,8 @@ struct Scene {
 
   /// A point on the pupil's edge, at parametric angle t (deg).
   [[nodiscard]] Point edge(double t_deg) const {
-    const double t = t_deg * std::numbers::pi / 180.0;
-    const double th = pupil_angle * std::numbers::pi / 180.0;
+    const double t = t_deg * kRadPerDeg;
+    const double th = pupil_angle * kRadPerDeg;
     const double u = pupil_a * std::cos(t);
     const double v = pupil_b * std::sin(t);
     return {pupil_x + u * std::cos(th) - v * std::sin(th), pupil_y + u * std::sin(th) + v * std::cos(th)};
@@ -77,7 +77,7 @@ double spot(double x, double y, double cx, double cy, double amplitude, double s
 }
 
 double scene_value(const Scene& s, double x, double y) {
-  const double th = s.pupil_angle * std::numbers::pi / 180.0;
+  const double th = s.pupil_angle * kRadPerDeg;
   const double dx = x - s.pupil_x;
   const double dy = y - s.pupil_y;
   const double u = (dx * std::cos(th) + dy * std::sin(th)) / s.pupil_a;
@@ -244,7 +244,7 @@ TEST_CASE("the pupil step finds the true ellipse, with P1 and P4 in the pupil") 
       // Same axis, modulo 180°.
       const double da = std::remainder(e.angle - angle, 180.0);
       REQUIRE(std::abs(da) < 1.0);
-      REQUIRE(pupil.area == Approx(std::numbers::pi * s.pupil_a * s.pupil_b).epsilon(0.01));
+      REQUIRE(pupil.area == Approx(kPi * s.pupil_a * s.pupil_b).epsilon(0.01));
       // P1 and P4 are inside: every ray passes them to the edge.
       REQUIRE(pupil.quality > 0.99);
     }
@@ -572,7 +572,7 @@ TEST_CASE("the DPI stages run as a pipeline and write their outputs") {
   REQUIRE(distance(center->center.x, center->center.y, s.pupil_x, s.pupil_y) < 0.05);
   REQUIRE(center.header->quality > 0.99);
   REQUIRE(sample->read<out::PupilEllipse>(view)->ellipse.major == Approx(2 * s.pupil_a).margin(1.0));
-  REQUIRE(sample->read<out::PupilSize>(view)->area == Approx(std::numbers::pi * s.pupil_a * s.pupil_b).epsilon(0.01));
+  REQUIRE(sample->read<out::PupilSize>(view)->area == Approx(kPi * s.pupil_a * s.pupil_b).epsilon(0.01));
 
   const auto p1 = sample->read<out::dpi::P1>(view);
   REQUIRE(p1.good());

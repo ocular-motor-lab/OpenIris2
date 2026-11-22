@@ -866,9 +866,10 @@ analysis plugins and all their settings.
   by plugin ([UI-SPEC 4](UI-SPEC.md#4-setup)).
 - **User profiles** start as a copy of another profile, saved whole under a new name. Updates
   improve the built-in profiles without changing anyone's copy.
-- **A profile can load a calibration** with it (`"calibration_file"`: a calibration file, a run's,
-  [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-calibration-files); built 2026-11-16). Otherwise loading a profile starts uncalibrated. The *Demo video* profile loads the
-  demo videos' torsion reference. Saving a profile doesn't write one: models belong to the subject.
+- **A profile can load a calibration** with it (`"calibration_files"`: calibration files, runs',
+  loaded in order, [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-calibration-files); built 2026-11-16, a
+  list since 2026-11-21). Otherwise loading a profile starts uncalibrated. The *Demo video* profile
+  loads the demo videos' eye models, then their torsion reference. Saving a profile doesn't write one: models belong to the subject.
 - A frame source can name its default profile. *Not built.*
 - Profiles are checked when they load (see [12.3](#123-rules)).
 

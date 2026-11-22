@@ -350,7 +350,7 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
       REQUIRE(head_at.good());
       REQUIRE(head_turned.good());
       const Vec3 l = rendered_subject_eye(before, Eye::Left), r = rendered_subject_eye(before, Eye::Right);
-      const double true_roll = std::atan2(l.z - r.z, l.y - r.y) * 180 / 3.14159265358979323846;
+      const double true_roll = std::atan2(l.z - r.z, l.y - r.y) * 180 / kPi;
       WARN(c.setup << ": the head fixed at (" << head_at->position.y << ", " << head_at->position.z << ") mm, rolled "
                    << head_turned->euler.x << "°; where it was calibrated (" << (l.y + r.y) / 2 << ", "
                    << (l.z + r.z) / 2 << "), " << true_roll << "°");

@@ -147,8 +147,11 @@ std::vector<std::string> validate_profile(const nlohmann::json& p) {
   if (p.contains("settings") && !p["settings"].is_object()) problems.emplace_back("\"settings\" must be an object");
   if (p.contains("analysis") && !p["analysis"].is_array()) problems.emplace_back("\"analysis\" must be a list");
   if (p.contains("calibration") && !p["calibration"].is_array()) problems.emplace_back("\"calibration\" must be a list");
-  if (p.contains("calibration_file") && (!p["calibration_file"].is_string() || p["calibration_file"].get<std::string>().empty())) {
-    problems.emplace_back("\"calibration_file\" must be a calibration file's path");
+  if (p.contains("calibration_files")) {
+    const nlohmann::json& f = p["calibration_files"];
+    if (!f.is_array() || std::any_of(f.begin(), f.end(), [](const nlohmann::json& x) { return !x.is_string() || x.get<std::string>().empty(); })) {
+      problems.emplace_back("\"calibration_files\" must be a list of calibration files' paths");
+    }
   }
   if (p.contains("record") && (!p["record"].is_object() || (p["record"].contains("outputs") && !p["record"]["outputs"].is_array()))) {
     problems.emplace_back("\"record\" must be an object with an \"outputs\" list");

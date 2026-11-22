@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <numeric>
 
+#include "openiris/measures.hpp"
 #include "sam.hpp"
 
 namespace oi {
@@ -248,7 +249,7 @@ bool robust_circle(const std::vector<Pt>& p, Circle& out) {
     const double d = std::hypot(p[i].x - cx, p[i].y - cy) - r;
     ss += d * d;
     ++n;
-    double a = std::atan2(p[i].y - cy, p[i].x - cx) * 180.0 / 3.14159265358979323846;
+    double a = std::atan2(p[i].y - cy, p[i].x - cx) * kDegPerRad;
     if (a < 0) a += 360.0;
     bins[static_cast<std::size_t>(std::min(71, static_cast<int>(a / 5.0)))] = true;
   }
@@ -304,7 +305,7 @@ bool robust_center(const std::vector<Pt>& p, double R, Pt start, Circle& out) {
     if (wts[i] <= 0) continue;
     ss += res[i] * res[i];
     ++n;
-    double a = std::atan2(p[i].y - cy, p[i].x - cx) * 180.0 / 3.14159265358979323846;
+    double a = std::atan2(p[i].y - cy, p[i].x - cx) * kDegPerRad;
     if (a < 0) a += 360.0;
     bins[static_cast<std::size_t>(std::min(71, static_cast<int>(a / 5.0)))] = true;
   }

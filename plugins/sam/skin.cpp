@@ -7,6 +7,7 @@
 #include <opencv2/core.hpp>
 #include <opencv2/imgproc.hpp>
 
+#include "openiris/measures.hpp"
 #include "sam.hpp"
 
 namespace oi {
@@ -258,7 +259,7 @@ bool SkinPatch::find(const std::uint8_t* gray, int w, int h, int stride, Similar
         if (!cv::solve(H, g, dp, cv::DECOMP_CHOLESKY)) return false;
         p = compose_inverse(p, {dp[0], dp[1], dp[2], dp[3]});
         if (!std::isfinite(p.a) || !std::isfinite(p.b) || !std::isfinite(p.tx) || !std::isfinite(p.ty)) return false;
-        if (std::abs(p.roll()) > 0.25 * 3.14159265358979323846 || p.scale() < 0.5 || p.scale() > 2.0) return false;
+        if (std::abs(p.roll()) > 0.25 * kPi || p.scale() < 0.5 || p.scale() > 2.0) return false;
         // Done at this scale when the step is a hundredth of its pixel at the patch's edge.
         const double r = 0.5 * std::hypot(box_.x1 - box_.x0, box_.y1 - box_.y0);
         if (std::hypot(dp[2], dp[3]) < 0.01 * lv.step && std::hypot(dp[0], dp[1]) * r < 0.01 * lv.step) break;

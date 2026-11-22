@@ -27,8 +27,7 @@ constexpr double kSyntheticThreshold = 100.0;  // deg/s
 std::pair<double, double> gaze_of(Eye e, double x, double y, const SyntheticParams& p) {
   double x0 = 0, y0 = 0;
   synthetic_gaze_position(e, 0, 0, p, x0, y0);
-  constexpr double kDeg = 180.0 / 3.14159265358979323846;
-  auto angle = [](double d) { return std::asin(std::clamp(d / 150.0, -1.0, 1.0)) * kDeg; };
+  auto angle = [](double d) { return std::asin(std::clamp(d / 150.0, -1.0, 1.0)) * kDegPerRad; };
   return {angle(x - x0), angle(y0 - y)};
 }
 

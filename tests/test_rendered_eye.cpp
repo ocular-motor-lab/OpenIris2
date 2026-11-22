@@ -33,7 +33,6 @@ using namespace oi;
 
 namespace {
 
-constexpr double kPi = std::numbers::pi;
 
 bool wait_until(const std::function<bool()>& done, double seconds) {
   const double end = now() + seconds;
@@ -179,7 +178,7 @@ std::vector<double> iris_profile(const Frame& f, double cx, double cy, double r0
   constexpr int kAngles = 1440;
   std::vector<double> prof(kAngles, 0.0);
   for (int a = 0; a < kAngles; ++a) {
-    const double th = 2 * kPi * a / kAngles;
+    const double th = kTwoPi * a / kAngles;
     double sum = 0;
     for (int k = 0; k < 24; ++k) {
       const double r = r0 + (r1 - r0) * (k + 0.5) / 24;
@@ -743,7 +742,7 @@ TEST_CASE("rendered eyes: the five cameras stand on a bar below the eyes and sha
   const RenderedEyeSource source(p);
   REQUIRE(source.cameras().size() == 5);
   // The bar: 500 mm from the eyes and 15° below them.
-  const double forward = 500 * std::cos(15 * kPi / 180), below = 500 * std::sin(15 * kPi / 180);
+  const double forward = 500 * std::cos(15 * kRadPerDeg), below = 500 * std::sin(15 * kRadPerDeg);
   // Every camera's LED, placed from the eye it sees or the point between the eyes, is one light:
   // on the midline, 50 mm above the bar (in tenths of a mm).
   const auto shared = source.rig_shared();
@@ -908,7 +907,6 @@ namespace {
 /// The lids' margins (deg, RenderedEyeParams), and how far each frame's torsion may be from the
 /// truth (deg); per_frame_limit NaN: checked by the caller on the errors returned.
 struct TorsionCase {
-  bool eye_model = true;
   double motion = 1.0, amplitude = 3.0;
   double upper_lid = RenderedEyeParams{}.upper_lid, lower_lid = RenderedEyeParams{}.lower_lid;
   double per_frame_limit = 0.5;
@@ -933,7 +931,6 @@ struct TorsionCase {
 /// subject sees it), the torsion step's, or after a slip the eye orientation's. Returns the errors of
 /// the frames compared, the pupil's edge all in view.
 std::vector<double> torsion_against_truth(const TorsionCase& c) {
-  const bool eye_model = c.eye_model;
   Tracker t;
   REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
   auto& set = t.settings();
@@ -964,9 +961,7 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
       (void)t.add_step("head.slip");  // the slip, before the eyes, from the frames before (PLUGINS-SPEC 8.12 part 4)
     }
   }
-  t.commands().invoke("calibration.set",
-                      {{"plugins", eye_model ? Json::array({"gaze.eye_model", "torsion.reference"}) : Json::array({"torsion.reference"})}});
-  if (!eye_model) t.set_analysis(Json::array({"blinks.status"}));  // no gaze, so no saccades (PLUGINS-SPEC 7)
+  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.eye_model", "torsion.reference"})}});
   INFO(Json(t.plugin_problems()).dump());
   REQUIRE(t.plugin_problems().empty());
   // As fast as the frames render, in their own time (tests/rendered_support.hpp).
@@ -978,7 +973,7 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
     INFO(t.calibration_status()["result"].dump());
     REQUIRE(t.calibration_status()["result"]["ok"] == true);
   };
-  if (eye_model) run("gaze.eye_model", "one_point");
+  run("gaze.eye_model", "one_point");  // the eye model first: the iris is read through it
   run("torsion.reference", "reference");
   // The torsion step completes the reference with the iris pattern of the frames collected.
   REQUIRE(wait_until([&] {
@@ -986,7 +981,6 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
     return m && m->values.contains("left") && m->values["left"].contains("pattern") && m->values.contains("right") &&
            m->values["right"].contains("pattern");
   }, 10.0));
-  REQUIRE(t.models().get("oi/model/torsion_reference")->values["left"]["frame"] == (eye_model ? "eye" : "image"));
   if (c.slip) {
     REQUIRE(oi::test::wait_frame_time(t, 1.3));  // the eye's steady center, where it was calibrated
     REQUIRE(set.set("source.rendered.head_y", 2.0).empty());
@@ -1031,15 +1025,25 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
       const RenderedEyeTruth truth = rendered_eye_truth(p, vi.camera, eye, rendered_eye_state(eye, vi.hw_timestamp, p));
       const auto m = s->read<out::TorsionAngle>(view);
       if (truth.pupil_edge_visible < 1.0 || !m.good()) continue;
-      if (eye_model && !ring_checked[static_cast<std::size_t>(eye)]) {
+      if (!ring_checked[static_cast<std::size_t>(eye)]) {
         // The ring's outer edge from the width the eye model was made with (PLUGINS-SPEC 8.13): 85 %
-        // of the iris's radius, at the model's scale; seen obliquely it's an ellipse whose longest
-        // half-axis is that radius, at the ring's own depth through the lens: within 3 % of the scale
-        // at the pupil looking at the camera.
+        // of the iris's radius, on the real iris's plane (smaller by the cornea's magnification
+        // looking straight on), where the model's cornea shows it with the eye looking at the camera;
+        // seen obliquely it's an ellipse whose longest half-axis is about that: within 3 %.
         const Json ev = t.models().get("oi/model/eye")->values[to_string(eye)];
         ModelEye read;
         REQUIRE(model_eye(ev, read));
-        const double expected = 0.85 * ev["iris_mm"].get<double>() / 2 / read.mm_per_px;
+        const Eye3D& me = read.eye;
+        const Vec3 facing = unit(me.camera.position() - me.center);
+        const Vec3 across = unit(cross(facing, Vec3{.x = 0.0, .y = 0.0, .z = 1.0}));
+        const Vec3 plane = me.center + real_pupil_distance_mm(me.shape) * facing;
+        const double rho = 0.85 * me.iris_mm / 2 / cornea_magnification(me.shape);
+        double x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+        REQUIRE(me.camera.project(plane, x0, y0));
+        REQUIRE(me.camera.project(plane + rho * across, x1, y1));
+        REQUIRE(eye_show_through_cornea(me, facing, plane, x0, y0));
+        REQUIRE(eye_show_through_cornea(me, facing, plane + rho * across, x1, y1));
+        const double expected = std::hypot(x1 - x0, y1 - y0);
         double cx = 0, cy = 0;
         const int n = m->outer.count;
         for (int i = 0; i < n; ++i) {
@@ -1059,18 +1063,17 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
         // The torsion step's own against the truth in the camera's frame (the head as it stood
         // against the goggles at the calibration, before it rolled: right-hand about forward): the
         // eye's torsion from Listing's law there.
-        const double half = c.roll * 3.14159265358979323846 / 360.0;
+        const double half = c.roll * kPi / 360.0;
         const Quaternion rolled{.w = std::cos(half), .x = std::sin(half), .y = 0.0, .z = 0.0};
         c.camera_errors->push_back(std::abs(m->angle - listing_torsion(quaternion_product(rolled, truth.orientation))));
       }
       // The torsion step's is the camera's (PLUGINS-SPEC 8.5.1): once the goggles have slipped and
       // rolled against the head, the eye's in the head is the eye orientation's (the calibration
       // turns the camera's into the head's), in the same sense through the goggles' mirror.
-      // With the eye model the torsion step's is the eye's torsion from Listing's law (PLUGINS-SPEC
-      // 8.5.1), as the rendered eye's own is; without it, the iris's turn in the image, its Fick
-      // torsion near the camera's axis.
+      // The torsion step's is the eye's torsion from Listing's law (PLUGINS-SPEC 8.5.1), as the
+      // rendered eye's own is.
       double measured = m->angle;
-      double true_torsion = eye_model ? listing_torsion(truth.orientation) : truth.torsion;
+      double true_torsion = listing_torsion(truth.orientation);
       if (c.slip) {
         const auto o = s->read<out::GazeEyeOrientation>(eye);
         if (!o.good()) continue;
@@ -1085,7 +1088,7 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
     }
     // With the eye model, torsion is the third angle of each eye's orientation, and the two eyes'
     // (turning together here) give a torsional vergence near zero.
-    if (eye_model) {
+    {
       const auto o = s->read<out::GazeEyeOrientation>(Eye::Left);
       const auto v = s->read<out::GazeVergence>();
       if (o.good() && v.good() && std::isfinite(v->t)) {
@@ -1095,8 +1098,8 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
     }
   }
   t.commands().invoke("tracking.stop");
-  if (eye_model) CHECK(vergence_seen > 10);
-  if (eye_model) CHECK((ring_checked[0] && ring_checked[1]));
+  CHECK(vergence_seen > 10);
+  CHECK((ring_checked[0] && ring_checked[1]));
   return errors;
 }
 
@@ -1109,14 +1112,14 @@ std::array<double, 3> error_summary(std::vector<double> e) {
 }  // namespace
 
 TEST_CASE("rendered eyes: torsion from the iris, against the truth", "[rendered]") {
-  // Looking straight ahead: the iris's rotation in the image is the torsion.
-  const auto still = error_summary(torsion_against_truth({.eye_model = false, .motion = 0.0, .amplitude = 4.0}));
+  // Looking straight ahead.
+  const auto still = error_summary(torsion_against_truth({.motion = 0.0, .amplitude = 4.0}));
   REQUIRE(std::isfinite(still[2]));
-  WARN("torsion, eyes straight ahead, no eye model: within " << still[2] << " deg of the truth");
-  // Moving, with the eye model undoing the iris's distortion: the Fick torsion (with Listing's law's).
-  const auto moving = error_summary(torsion_against_truth({.eye_model = true, .motion = 1.0, .amplitude = 3.0}));
+  WARN("torsion, eyes straight ahead: within " << still[2] << " deg of the truth");
+  // Moving, the eye model undoing the iris's distortion.
+  const auto moving = error_summary(torsion_against_truth({.motion = 1.0, .amplitude = 3.0}));
   REQUIRE(std::isfinite(moving[2]));
-  WARN("torsion, eyes moving, with the eye model: within " << moving[2] << " deg of the truth");
+  WARN("torsion, eyes moving: within " << moving[2] << " deg of the truth");
 }
 
 TEST_CASE("rendered eyes: torsion when the goggles roll far, the eyes away from the cameras' axis", "[rendered]") {
@@ -1127,14 +1130,15 @@ TEST_CASE("rendered eyes: torsion when the goggles roll far, the eyes away from 
   // camera's within 0.06° of the truth in the camera's frame (median; 0.14° at the 95th percentile;
   // without a slip 0.02° and 0.07°); the head's within 0.27° (0.49°), what head.slip makes of the roll
   // (about 7.65° of 8°) being most of it. Orthographic until then: 0.07° (0.48°), 0.05° (0.12°) and
-  // 0.33° (0.71°).
+  // 0.33° (0.71°). Read through the cornea (2026-11-21): 0.05° (0.14°), 0.02° (0.05°) and 0.24°
+  // (0.53°).
   std::vector<double> camera;
   // The eyes off the cameras' axis move far in the images when the goggles roll 8°: the whole sensor.
-  const auto head = error_summary(torsion_against_truth({.eye_model = true, .motion = 2.0, .amplitude = 3.0,
+  const auto head = error_summary(torsion_against_truth({.motion = 2.0, .amplitude = 3.0,
                                                          .per_frame_limit = kNaN, .slip = true, .follow = true,
                                                          .roll = 8.0, .whole_sensor = true, .camera_errors = &camera}));
   const auto still = error_summary(torsion_against_truth(
-      {.eye_model = true, .motion = 2.0, .amplitude = 3.0, .per_frame_limit = kNaN, .slip = false}));
+      {.motion = 2.0, .amplitude = 3.0, .per_frame_limit = kNaN, .slip = false}));
   REQUIRE(camera.size() >= 40);
   const auto cam = error_summary(camera);
   WARN("torsion after the goggles rolled 8°, the eyes moving twice as far, median / 95th percentile / worst: the "
@@ -1156,11 +1160,13 @@ TEST_CASE("rendered eyes: torsion when the goggles slip, the eye model placed wh
   // in the head (PLUGINS-SPEC 8.5.1). Without, the model stays where it was
   // calibrated: the iris is read on the wrong sphere and the roll as torsion. Measured
   // 2026-11-19, the head's torsion from the calibration (the eye's orientation turned in 3D):
-  // followed, a median of 0.17° and a 95th percentile of 0.24°; not followed, 3.7° and 6.0°.
+  // followed, a median of 0.17° and a 95th percentile of 0.24°; not followed, 3.7° and 6.0°. With
+  // the iris read through the cornea (2026-11-21): followed 0.07° and 0.16°, not followed 3.8° and
+  // 6.3°.
   const auto followed = error_summary(torsion_against_truth(
-      {.eye_model = true, .motion = 1.0, .amplitude = 3.0, .per_frame_limit = kNaN, .slip = true, .follow = true}));
+      {.motion = 1.0, .amplitude = 3.0, .per_frame_limit = kNaN, .slip = true, .follow = true}));
   const auto not_followed = error_summary(torsion_against_truth(
-      {.eye_model = true, .motion = 1.0, .amplitude = 3.0, .per_frame_limit = kNaN, .slip = true, .follow = false}));
+      {.motion = 1.0, .amplitude = 3.0, .per_frame_limit = kNaN, .slip = true, .follow = false}));
   REQUIRE(std::isfinite(followed[0]));
   REQUIRE(std::isfinite(not_followed[0]));
   WARN("torsion after the goggles slipped, median / 95th percentile / worst: followed " << followed[0] << " / "
@@ -1180,8 +1186,9 @@ TEST_CASE("rendered eyes: torsion with the lids over the iris, the eyes far from
   // percentile of 0.40 to 0.43 (2026-11-21, four runs), now that the profile's window shows the
   // upper lid and its lashes over the iris's top (it cut them off, with the iris's top, at 0.07 to
   // 0.08 and 0.24 to 0.26); the worst, a few frames with the lids over most of the iris, 1.5 to 1.6.
+  // Read through the cornea (2026-11-21): a median of 0.05 and a 95th percentile of 0.35.
   const auto e = torsion_against_truth(
-      {.eye_model = true, .motion = 2.0, .amplitude = 8.0, .upper_lid = 9, .lower_lid = -15, .per_frame_limit = kNaN,
+      {.motion = 2.0, .amplitude = 8.0, .upper_lid = 9, .lower_lid = -15, .per_frame_limit = kNaN,
        .frames = 320});
   REQUIRE(e.size() >= 160);
   const auto s = error_summary(e);

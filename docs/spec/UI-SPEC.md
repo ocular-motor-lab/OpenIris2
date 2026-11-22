@@ -688,7 +688,7 @@ For running the experiment. The traces are large; the cameras are small.
   | Vertical position | pupil y, or gaze elevation | pupil stage |
   | Pupil size | pupil diameter (or area) | pupil stage |
   | Velocity | eye speed, with the saccade threshold drawn | saccade plugin |
-  | Torsion | ocular torsion | torsion stage |
+  | Torsion | ocular torsion in the head; *Raw torsion*, as the iris turned in the image | the 3D eye model; the torsion stage |
   | Head | head rotation: yaw, pitch, roll (one line each) | a webcam's face stage; later an IMU or head tracker |
   | Glints | number found, positions | glint stage |
   | Vergence | difference between the eyes | calibration |
@@ -698,9 +698,11 @@ For running the experiment. The traces are large; the cameras are small.
   **As built:** the panel kinds are Horizontal and Vertical (the pupil's center in pixels,
   calibrated or not), Pupil size, Velocity (pixels per second from the pupil, no threshold drawn),
   Gaze horizontal and Gaze vertical (degrees, each eye and *Both eyes*: their mean, or the one eye
-  measured, PLUGINS-SPEC 20.3), and Head; torsion,
-  vergence and anything else are *Any measure* (*Add panel*, *Other outputs*:
-  `oi/torsion/angle`, `oi/gaze/vergence`). There's no Glints or Retinal motion panel.
+  measured, PLUGINS-SPEC 20.3), Torsion (degrees, each eye: the 3D eye model's orientation's
+  third angle, `oi/gaze/eye_orientation`, Listing's law and the torsion measured together, as the
+  subject sees it) and Head; the torsion measured, *Raw torsion* (`oi/torsion/angle`, the iris
+  turned in the image against the reference), vergence and anything else are *Any measure*
+  (*Add panel*, *Other outputs*: `oi/torsion/angle`, `oi/gaze/vergence`). There's no Glints or Retinal motion panel.
 - **Plugins can add their own panels** ([SPEC 18](SPEC.md#18-user-interface)), for things a line
   plot doesn't show well (a gaze map, a torsion polar plot). *Not built* (PLUGINS-SPEC 10).
 - One **time window** for all panels (2, 5, 10, 30 s), with all panels sharing the time axis,
@@ -1055,6 +1057,7 @@ What the current interface already does, kept as rules:
 | 2026-11-19 | **N targets on a file's fixations** ([12](#12-calibrate), [PLUGINS-SPEC 8.8.3](PLUGINS-SPEC.md#883-n-targets-on-a-files-fixations)): on a file, *Calibrate, N targets* runs on the subject's fixations (*Run on fixations*), not a procedure of its own (the PI's choice). In place of the gaze field: the stretch and how fixations are found, the gaze over time with the clusters, the clusters where they were, and a table to keep or discard each and type in its target. |
 | 2026-11-19 | **A calibration's every-frame step is in the top row** of the Data pipeline, after the eyes, in calibration's color; the calibration row keeps what fits the models and the models the core gives; analysis keeps the third (the PI: "the part of the calibration that calculates the calibrated gaze should move to the top row of the pipeline. It happens every frame"). Settings · Rig draws the rig's frame at the point between the eyes, each axis toward its positive side (the PI: "so we know what's what and what is positive"). |
 | 2026-11-21 | **Pupil smoothing is a subject parameter; pupil softness is gone** (the PI: "I dont know what the pupil softness setting does at all"; "the smoothing should become a subject setting"): softness only moved where the pupil step's rays start, so it changed the pupil in about 1 % of frames (blinks), and its band around the threshold looked like the edge it didn't set. The edge is now halfway between the pupil's level and the iris's on each ray ([plugins](../plugins.md#pupilcentroid)), and the threshold only says what's pupil. The smoothing (`pipeline.pupil.blur`) is per eye, under each eye, its preview the threshold's tint on the image smoothed. |
+| 2026-11-21 | **A Torsion panel from the 3D eye; the measured one is *Raw torsion*** ([6.1](#61-trace-panels), the PI: "The monitor is missing a torsion from the 3D gaze. The other maybe should be labeled raw torsion"): the panel kind *Torsion* plots each eye's torsion in the head, the third angle of the eye model's orientation (`oi/gaze/eye_orientation`: Listing's law and the torsion measured together, as the subject sees it); `oi/torsion/angle`, the iris turned in the image against the reference, is named *Raw torsion*. |
 
 ## 11. Open questions
 

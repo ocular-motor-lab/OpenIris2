@@ -23,7 +23,6 @@ using Json = nlohmann::json;
 
 namespace {
 
-constexpr double kDeg = 3.14159265358979323846 / 180.0;
 
 const char* group_key(int g) { return g == 0 ? "left" : g == 1 ? "right" : "both"; }
 
@@ -877,7 +876,7 @@ FitResult GazeRegression::teach(const std::vector<TaggedSample>& samples, const 
         if (hd.good()) {
           const Quaternion& q = hd->quaternion;
           const double r00 = 1 - 2 * (q.y * q.y + q.z * q.z);
-          if (std::acos(std::clamp(r00, -1.0, 1.0)) / kDeg > head_max) {
+          if (std::acos(std::clamp(r00, -1.0, 1.0)) / kRadPerDeg > head_max) {
             ++turned;
             continue;
           }

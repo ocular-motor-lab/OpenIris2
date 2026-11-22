@@ -335,7 +335,7 @@ class IrisSamStage : public Stage {
     if (!plausible) {
       ++lost_;
       // Little or no iris: the lids are closed (or it went out of view).
-      const double expected = 3.14159265358979323846 * (r * r);
+      const double expected = kPi * (r * r);
       write_status(v, fit.area < 0.15 * expected ? Status::Blink : Status::Failed);
       return;
     }
@@ -376,12 +376,11 @@ class IrisSamStage : public Stage {
       return static_cast<double>(input_gray_.at<std::uint8_t>(yi, xi));
     };
     std::vector<double> in, beside;
-    constexpr double kDeg = 3.14159265358979323846 / 180.0;
     for (int a = 0; a < 360; a += 15)
-      in.push_back(at(c.x + 0.5 * r * std::cos(a * kDeg), c.y + 0.5 * r * std::sin(a * kDeg)));
+      in.push_back(at(c.x + 0.5 * r * std::cos(a * kRadPerDeg), c.y + 0.5 * r * std::sin(a * kRadPerDeg)));
     for (int a = -35; a <= 35; a += 5) {
-      beside.push_back(at(c.x + 1.35 * r * std::cos(a * kDeg), c.y + 1.35 * r * std::sin(a * kDeg)));
-      beside.push_back(at(c.x - 1.35 * r * std::cos(a * kDeg), c.y + 1.35 * r * std::sin(a * kDeg)));
+      beside.push_back(at(c.x + 1.35 * r * std::cos(a * kRadPerDeg), c.y + 1.35 * r * std::sin(a * kRadPerDeg)));
+      beside.push_back(at(c.x - 1.35 * r * std::cos(a * kRadPerDeg), c.y + 1.35 * r * std::sin(a * kRadPerDeg)));
     }
     auto median = [](std::vector<double> v) {
       std::nth_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2), v.end());

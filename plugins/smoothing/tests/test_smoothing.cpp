@@ -82,7 +82,7 @@ TEST_CASE("gaze.smooth: a ramp comes through unchanged, no lag; a sine loses its
   for (int i = 0; i < 1000; ++i) {
     const double t = i / 1000.0;
     const double noise = (i % 2 == 0 ? 0.5 : -0.5);
-    run.push(t, 50.0 * t, 5.0 * std::sin(2 * std::numbers::pi * 2 * t) + noise);
+    run.push(t, 50.0 * t, 5.0 * std::sin(kTwoPi * 2 * t) + noise);
   }
   // 20 ms behind: the last 20 samples aren't out yet.
   REQUIRE(run.out.size() == 980);
@@ -98,8 +98,8 @@ TEST_CASE("gaze.smooth: a ramp comes through unchanged, no lag; a sine loses its
     CHECK(s->h == Approx(50.0 * t).margin(1e-9));  // no lag
     // The mean of a sine over ±20 ms is the sine times sinc: in phase, slightly smaller; the
     // alternating noise averages to ±0.5/41.
-    const double sinc = std::sin(2 * std::numbers::pi * 2 * 0.0205) / (2 * std::numbers::pi * 2 * 0.0205);
-    CHECK(s->v == Approx(5.0 * std::sin(2 * std::numbers::pi * 2 * t) * sinc).margin(0.02));
+    const double sinc = std::sin(kTwoPi * 2 * 0.0205) / (kTwoPi * 2 * 0.0205);
+    CHECK(s->v == Approx(5.0 * std::sin(kTwoPi * 2 * t) * sinc).margin(0.02));
     ++checked;
   }
   CHECK(checked == 800);

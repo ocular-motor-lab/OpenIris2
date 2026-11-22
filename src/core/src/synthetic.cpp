@@ -15,7 +15,6 @@ namespace oi {
 
 namespace {
 
-constexpr double kTwoPi = 2.0 * std::numbers::pi;
 
 // A table of standard normal noise, shared by all synthetic cameras.
 constexpr std::size_t kNoiseSize = 1u << 20;
@@ -73,7 +72,7 @@ double SyntheticTruth::radius_at(double theta) const {
 }
 
 double SyntheticTruth::area() const {
-  return std::numbers::pi * radius * radius * (1.0 + (a2 * a2 + a3 * a3) / 2.0);
+  return kPi * radius * radius * (1.0 + (a2 * a2 + a3 * a3) / 2.0);
 }
 
 SyntheticTruth synthetic_truth(Eye eye, double t, const SyntheticParams& p) {
@@ -110,11 +109,10 @@ SyntheticTruth synthetic_truth(Eye eye, double t, const SyntheticParams& p) {
 }
 
 void synthetic_gaze_position(Eye eye, double h_deg, double v_deg, const SyntheticParams& p, double& x, double& y) {
-  constexpr double kDeg = 3.14159265358979323846 / 180.0;
   // A rotating globe seen from the front: the pupil moves with the sine of the angle (radius
   // 150 px of image at the pupil plane), plus a small cross term from the camera's tilt.
   const double vergence = eye == Eye::Left ? 2.0 : -2.0;
-  const double sh = std::sin(h_deg * kDeg), sv = std::sin(v_deg * kDeg);
+  const double sh = std::sin(h_deg * kRadPerDeg), sv = std::sin(v_deg * kRadPerDeg);
   x = p.width / 2.0 + vergence + 150.0 * sh + 8.0 * sh * sv;
   y = p.height / 2.0 - 150.0 * sv + 6.0 * sh * sh;
 }
@@ -122,7 +120,7 @@ void synthetic_gaze_position(Eye eye, double h_deg, double v_deg, const Syntheti
 SyntheticTruth SyntheticEyeSource::truth(Eye eye, double t, const SyntheticParams& p) const {
   SyntheticTruth s = synthetic_truth(eye, t, p);
   // The eyes reach a target 150 ms after it shows, in the frames' time (what a calibration counts).
-  if (!target_visible_.load(std::memory_order_relaxed) || t - target_since_.load() < 0.15) return s;
+  if (!target_visible_.load(std::memory_order_relaxed) || t - target_since_.load() < kSimulatedReactionS) return s;
   double x = 0, y = 0;
   const auto e = static_cast<std::size_t>(index(eye));
   synthetic_gaze_position(eye, target_h_[e].load(), target_v_[e].load(), p, x, y);

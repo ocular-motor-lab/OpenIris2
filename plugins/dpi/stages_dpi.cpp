@@ -282,7 +282,7 @@ Spot find_p4(const EyeImage& image, const Ellipse& pupil, Point p1, const P4Para
   const double a = A - p.edge_margin;  // the searched part's
   const double b = B - p.edge_margin;
   if (!finite(pupil.center) || !(a > 0) || !(b > 0)) return failed;
-  const double theta = std::isfinite(pupil.angle) ? pupil.angle * std::numbers::pi / 180.0 : 0.0;
+  const double theta = std::isfinite(pupil.angle) ? pupil.angle * kRadPerDeg : 0.0;
   const double c = std::cos(theta);
   const double s = std::sin(theta);
   // The pupil's bounding box and a pixel around it: a spot that reaches outside the pupil reaches

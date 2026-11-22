@@ -176,7 +176,7 @@ class GlintBlobStage : public Stage {
         Blob b;
         b.x = sx / sw;
         b.y = sy / sw;
-        b.size = 2.0 * std::sqrt(area / std::numbers::pi);
+        b.size = 2.0 * std::sqrt(area / kPi);
         b.distance = std::hypot(b.x - cx, b.y - cy);
         b.light = sw;
         blobs.push_back(b);

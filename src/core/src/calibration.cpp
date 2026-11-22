@@ -45,11 +45,13 @@ GazeRange GazeRange::from_json(const nlohmann::json& j) {
   return r;
 }
 
-Label gaze_basis::of(bool average, bool fallback, double h, double v, const GazeRange& range, bool taught) {
+Label gaze_basis::of(bool average, bool fallback, double h, double v, const GazeRange& range, bool taught,
+                     bool corrected) {
   if (average) return kAverage;
   const bool outside = !range.empty() && (h < range.h_min - kOutsideDeg || h > range.h_max + kOutsideDeg ||
                                           v < range.v_min - kOutsideDeg || v > range.v_max + kOutsideDeg);
   if (taught) return outside ? kTaughtOutside : kTaught;
+  if (corrected) return outside ? kCorrectedOutside : kCorrected;
   if (fallback) return outside ? kFallbackOutside : kFallback;
   return outside ? kFittedOutside : kFitted;
 }
@@ -202,8 +204,7 @@ CalibrationPluginPtr CalibrationRegistry::create(const std::string& name) const 
 }
 
 bool fick_to_screen(double h_deg, double v_deg, double distance, double& x, double& y) {
-  constexpr double kRad = 3.14159265358979323846 / 180.0;
-  const double h = h_deg * kRad, v = v_deg * kRad;
+  const double h = h_deg * kRadPerDeg, v = v_deg * kRadPerDeg;
   // The line of sight (Fick: turned h about the vertical, then v up): forward cos v cos h, right
   // cos v sin h, up sin v; it meets the screen where forward = distance.
   const double forward = std::cos(v) * std::cos(h);
@@ -214,9 +215,8 @@ bool fick_to_screen(double h_deg, double v_deg, double distance, double& x, doub
 }
 
 void screen_to_fick(double x, double y, double distance, double& h_deg, double& v_deg) {
-  constexpr double kDeg = 180.0 / 3.14159265358979323846;
-  h_deg = std::atan2(x, distance) * kDeg;
-  v_deg = std::atan2(y, std::hypot(distance, x)) * kDeg;
+  h_deg = std::atan2(x, distance) * kDegPerRad;
+  v_deg = std::atan2(y, std::hypot(distance, x)) * kDegPerRad;
 }
 
 EyePlaces usual_eye_places() {
@@ -244,9 +244,8 @@ EyePlaces eye_places(const Model* head_model) {
 }
 
 EyePlaces moved_places(const EyePlaces& places, const HeadMove& move) {
-  constexpr double kRad = 3.14159265358979323846 / 180.0;
   const double cy = (places[0].y + places[1].y) / 2, cz = (places[0].z + places[1].z) / 2;
-  const double c = std::cos(move.roll_deg * kRad), s = std::sin(move.roll_deg * kRad);
+  const double c = std::cos(move.roll_deg * kRadPerDeg), s = std::sin(move.roll_deg * kRadPerDeg);
   EyePlaces out = places;
   for (auto& p : out) {
     const double y = p.y - cy, z = p.z - cz;  // about the point midway, around the forward axis
@@ -262,7 +261,6 @@ EyePlaces eyes_in_world(const EyePlaces& places, const HeadMove& move) {
 
 bool head_move_from_eyes(const EyePlaces& places, const std::array<std::optional<Vec3>, kEyeCount>& moved,
                          double held_roll_deg, HeadMove& out) {
-  constexpr double kDeg = 180.0 / 3.14159265358979323846;
   const auto& l = moved[0];
   const auto& r = moved[1];
   if (l && r) {
@@ -270,7 +268,7 @@ bool head_move_from_eyes(const EyePlaces& places, const std::array<std::optional
     const double ly = places[0].y + l->y, lz = places[0].z + l->z, ry = places[1].y + r->y, rz = places[1].z + r->z;
     out.left_mm = (l->y + r->y) / 2;
     out.up_mm = (l->z + r->z) / 2;
-    out.roll_deg = (std::atan2(lz - rz, ly - ry) - std::atan2(places[0].z - places[1].z, places[0].y - places[1].y)) * kDeg;
+    out.roll_deg = (std::atan2(lz - rz, ly - ry) - std::atan2(places[0].z - places[1].z, places[0].y - places[1].y)) * kDegPerRad;
     return true;
   }
   if (!l && !r) return false;

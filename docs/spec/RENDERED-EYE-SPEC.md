@@ -427,7 +427,9 @@ Changing the setup or the lights is a choice among presets; their geometry is in
 
 **Tool:** `openiris2-render --out DIR [--setup …] [--lights …] [--rig …] [--camera N] [--times 0,0.5] [--gaze h,v]
 [--overlay] [--bench N]` writes frames as PGM (PPM with the truth drawn on them), prints their
-ground truth, and times the renderer.
+ground truth, and times the renderer. `openiris2-render --eye-model-figure FILE` writes the eye
+model's figure ([PLUGINS-SPEC 8.5.3](PLUGINS-SPEC.md#853-the-eye-model-in-3d-through-the-cameras-lens)):
+a rendered eye with the default eye model of the same eye drawn over it, through the same camera.
 
 ### 10.1 Real time: the rig's cameras together
 

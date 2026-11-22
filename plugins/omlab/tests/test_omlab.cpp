@@ -125,7 +125,7 @@ TEST_CASE("omlab: reads the app's folder: rows, messages, targets") {
   // Pursuit: 10° at 1 Hz, from its peak (phase 90°), to the right; the experiment's end ends it.
   REQUIRE(omlab::target_at(r.trials, 1000.099 + 0.25, h, v) == false);
   REQUIRE(omlab::target_at(r.trials, 1000.099 + 0.05, h, v));
-  CHECK_THAT(h, WithinAbs(10.0 * std::cos(2 * 3.141592653589793 * 0.05), 1e-9));
+  CHECK_THAT(h, WithinAbs(10.0 * std::cos(kTwoPi * 0.05), 1e-9));
   CHECK_THAT(v, WithinAbs(0.0, 1e-12));
   CHECK_FALSE(omlab::target_at(r.trials, 1000.175, h, v));
 }

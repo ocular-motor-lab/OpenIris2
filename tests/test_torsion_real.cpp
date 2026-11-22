@@ -27,8 +27,11 @@ namespace fs = std::filesystem;
 
 namespace {
 
-/// The demo videos' calibration, beside them: the Demo video profile loads it (profiles.cpp).
-constexpr const char* kDemoCalibration = "JorgeCalibration.json";
+/// The demo videos' calibration, beside them, which the Demo video profile loads in this order: their
+/// eye models (placed by hand, made by the test tagged [.sample-eye-models]), then the torsion
+/// reference, read on the iris through them.
+constexpr const char* kDemoEyeModels = "JorgeEyeModels.json";
+constexpr const char* kDemoReference = "JorgeTorsionReference.json";
 
 /// Set torsion reference on the steadiest look, the head still: frames 190 to 240, the subject
 /// looking at the center throughout (one target over a stretch of a file, SPEC 16.9), the reference
@@ -68,10 +71,13 @@ TEST_CASE("torsion on the demo videos: the two eyes agree") {
   if (!video_files_supported() || files.size() != 2) SKIP("needs OpenCV and the sample videos");
   Tracker t;
   t.commands().invoke("pipeline.set", {{"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid", "torsion.iris"}}});
-  t.commands().invoke("calibration.set", {{"plugins", Json::array({"torsion.reference"})}});
-  t.set_analysis(Json::array({"blinks.status"}));
+  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.eye_model", "torsion.reference"})}});
   t.commands().invoke("playback.videos", {{"files", files}, {"loop", false}});
   REQUIRE(t.plugin_problems().empty());
+  // The eye models first: the iris is read through them.
+  t.commands().invoke("calibration.load",
+                      {{"file", (fs::path(files[0]).parent_path() / kDemoEyeModels).string()}, {"pipeline", "keep"}});
+  REQUIRE(t.models().get("oi/model/eye"));
   set_steady_reference(t);
   struct Row {
     std::int64_t frame = 0;
@@ -141,14 +147,13 @@ TEST_CASE("torsion on the demo videos: the two eyes agree") {
   const double sd = robust_sd(diff);
   const double far = static_cast<double>(std::count_if(diff.begin(), diff.end(), [&](double d) { return std::abs(d - median) > 2; })) /
                      static_cast<double>(diff.size());
-  // Today, the reference one frame's pattern (frame 215, PLUGINS-SPEC 3.2 (b)) and torsion looked for
-  // within 25 deg: both measured in 87 % of the frames, 0.59 deg apart (robust SD), more than 2 deg
-  // apart in 0.19 %, about 11 of the 12 wedges counted (within 15 deg: 83 %, 0.57 deg, 0.16 %). With the mean of frames 190 to 240 as the reference (until 2026-11-19): 83 %,
-  // 0.53 deg and 0.2 %. On the earlier, more compressed demo videos (until
-  // 2026-11-16): 86 %, 0.68 deg and 1.4 %; before the wedges and the clip (then with the reference
-  // at 660 to 760 and the frames from 800): 55 %, 1.4 deg and 15 %.
-  CHECK(both > 0.75);
-  CHECK(sd < 0.7);
+  // Measured 2026-11-21, the iris read through the cornea of the demo's eye models, their globes
+  // fitted by the iris (tests/test_iris_fit.cpp): both measured in 95 % of the frames, 0.27 deg apart
+  // (robust SD), more than 2 deg apart in 0.06 %, about 11 of the 12 wedges counted. With the globes
+  // placed from the glints (a light assumed at the camera), 25 px off horizontally, it was 62 %;
+  // read in the image (until torsion needed an eye model), 87 %, 0.59 deg and 0.19 %.
+  CHECK(both > 0.9);
+  CHECK(sd < 0.4);
   CHECK(far < 0.01);
   WARN("torsion on the demo videos: both eyes measured in " << 100 * both << " % of the frames; left minus right "
                                                             << sd << " deg (robust SD), beyond 2 deg in " << 100 * far
@@ -160,11 +165,12 @@ TEST_CASE("torsion on the demo videos: the two eyes agree") {
 TEST_CASE("torsion on the demo videos: the Demo video profile loads its reference") {
   const auto files = find_sample_videos();
   if (!video_files_supported() || files.size() != 2) SKIP("needs OpenCV and the sample videos");
-  if (!fs::exists(fs::path(files[0]).parent_path() / kDemoCalibration)) SKIP("needs the demo videos' calibration beside them");
+  if (!fs::exists(fs::path(files[0]).parent_path() / kDemoReference)) SKIP("needs the demo videos' calibration beside them");
   Tracker t;
   const auto problems = t.load_profile("Demo video");
   INFO((problems.empty() ? std::string() : problems[0]));
   CHECK(problems.empty());
+  REQUIRE(t.models().get("oi/model/eye"));
   const auto ref = t.models().get("oi/model/torsion_reference");
   REQUIRE(ref);
   CHECK(ref->source == "loaded");
@@ -211,14 +217,15 @@ TEST_CASE("torsion on the demo videos: the Demo video profile loads its referenc
        "reference's frames the median |torsion| is " << on[0][on[0].size() / 2] << " and " << on[1][on[1].size() / 2] << " deg");
 }
 
-// Makes the demo videos' calibration again, when the videos change: the Demo video profile's
-// steps, the torsion reference from the steadiest look, saved beside the videos. Hidden: run it by
-// its tag, [.demo-calibration].
+// Makes the demo videos' torsion reference again, when the videos or their eye models change: the
+// Demo video profile's steps and eye models, the reference from the steadiest look, saved beside the
+// videos. Hidden: run it by its tag, [.demo-calibration].
 TEST_CASE("torsion on the demo videos: their calibration, made again", "[.demo-calibration]") {
   const auto files = find_sample_videos();
   if (!video_files_supported() || files.size() != 2) SKIP("needs OpenCV and the sample videos");
   Tracker t;
-  (void)t.load_profile("Demo video");  // its calibration may be missing: it's being made
+  (void)t.load_profile("Demo video");  // its reference may be missing: it's being made
+  REQUIRE(t.models().get("oi/model/eye"));
   t.commands().invoke("playback.videos", {{"files", files}, {"loop", false}});
   const Json result = set_steady_reference(t);
   const auto ref = t.models().get("oi/model/torsion_reference");
@@ -228,7 +235,7 @@ TEST_CASE("torsion on the demo videos: their calibration, made again", "[.demo-c
   // The run's file (the one kind of calibration file: its model and its frames), beside the videos.
   const fs::path run = result["file"].get<std::string>();
   CHECK(read_calibration_file(run)["models"].size() == 1);
-  const fs::path out = fs::path(files[0]).parent_path() / kDemoCalibration;
+  const fs::path out = fs::path(files[0]).parent_path() / kDemoReference;
   fs::copy_file(run, out, fs::copy_options::overwrite_existing);
   WARN("the demo videos' calibration: " << out.string());
 }

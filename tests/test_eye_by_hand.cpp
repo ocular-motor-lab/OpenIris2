@@ -20,7 +20,6 @@ using namespace oi;
 
 namespace {
 
-constexpr double kPi = 3.14159265358979323846;
 
 bool wait_until(const std::function<bool()>& done, double seconds) {
   const double end = now() + seconds;
@@ -100,9 +99,10 @@ TEST_CASE("rendered eyes: the eye drawn for placing it by hand, and its gaze, ag
 }
 
 TEST_CASE("rendered eyes: where placing starts from the glints, against the globe's true center", "[rendered]") {
-  // The cornea's center from the glint (P1) and where the light is, the globe 1.2 times the
-  // pupil-to-glint vector beyond it (UI-SPEC 5.6's ratio): how far that start is from the true
-  // center, for the goggles' one light (off the camera's axis) and a light at the camera.
+  // The globe where its eye in 3D (the default shape, on the camera's ray at the rig's depth) shows
+  // the pupil found and the first glint (P1) where they are (globe_from_glint): how far that start
+  // is from the true center, for the goggles' one light (off the camera's axis), a light at the
+  // camera and one far to the side.
   for (const RenderedLights lights : {RenderedLights::One, RenderedLights::Coaxial, RenderedLights::Custom}) {
    for (const Eye eye : kEyes) {
     const int camera = index(eye);  // one camera per eye
@@ -116,13 +116,24 @@ TEST_CASE("rendered eyes: where placing starts from the glints, against the glob
       p.cameras[static_cast<std::size_t>(camera)].led[0] = {.azimuth = 40.0, .elevation = -20.0, .distance = 60.0};
     }
     const RenderedRig rig = rendered_rig(p, camera);
-    const EyeView view = rendered_view(p, camera, eye);
+    // The eye as placing puts it: its center on the camera's ray through a point of the image, at
+    // the depth where the rig puts the eye (the rendered subject's there), seen through the rig's lens.
+    const EyeView view = eye_view(rendered_camera_rig(p, camera), index(eye));
+    REQUIRE(view.rig_camera.lens.known);
+    const Camera& cam = view.rig_camera;
+    const double depth = dot(view.place - cam.position(), cam.forward());
+    auto place = [&](const Point& c, Eye3D& out) {
+      out = Eye3D{.center = {}, .shape = {}, .kappa_h = 0.0, .kappa_v = 0.0, .camera = cam};
+      const Vec3 ray = cam.frame_from_camera.turn(cam.lens.ray(c.x, c.y));
+      out.center = cam.position() + (depth / dot(ray, cam.forward())) * ray;
+      return true;
+    };
     // Each light from the eye's center, as the rig keeps them (the rendered source's rig_shared()).
     std::vector<Vec3> from_eye;
     for (int k = 0; k < rig.leds; ++k) {
       const auto& l = rig.led[static_cast<std::size_t>(k)];
-      const double ch = std::cos(l.azimuth * kPi / 180), sh = std::sin(l.azimuth * kPi / 180);
-      const double cv = std::cos(l.elevation * kPi / 180), sv = std::sin(l.elevation * kPi / 180);
+      const double ch = std::cos(l.azimuth * kRadPerDeg), sh = std::sin(l.azimuth * kRadPerDeg);
+      const double cv = std::cos(l.elevation * kRadPerDeg), sv = std::sin(l.elevation * kRadPerDeg);
       from_eye.push_back({.x = l.distance * cv * ch, .y = -l.distance * cv * sh, .z = l.distance * sv});
     }
     double worst = 0, straight = 0, mm = 0;
@@ -133,35 +144,30 @@ TEST_CASE("rendered eyes: where placing starts from the glints, against the glob
         // The first glint: the nearest light's reflection (P1), what a tracker finds first.
         const PurkinjeImage& p1 = t.purkinje[0][0];
         if (!p1.visible || !std::isfinite(t.pupil_x)) continue;
-        double cx = 0, cy = 0;
+        Point c;
         ++tried;
-        if (!globe_from_glint({p1.x, p1.y}, t.pupil_x, t.pupil_y, &from_eye.front(), EyeShape{}, view.camera_place,
-                              view.distance, t.mm_per_px, cx, cy)) {
+        if (!globe_from_glint({p1.x, p1.y}, {t.pupil_x, t.pupil_y}, &from_eye.front(), place, c)) {
           ++refused;
           continue;
         }
-        const double off = std::hypot(cx - t.center_x, cy - t.center_y);
+        const double off = std::hypot(c.x - t.center_x, c.y - t.center_y);
         worst = std::max(worst, off);
         if (h == 0 && v == 0) straight = off;
         mm = t.mm_per_px;
       }
     }
-    // Measured 2026-11-15: the goggles' one light 0.35 mm looking straight ahead and 0.78 mm over
-    // ±20° × ±15°, a light at the camera 0.20 and 0.58 mm (the ratio is a typical eye's; the camera,
-    // a pinhole 10° below, seen orthographically past the cornea), each eye. A light far aside (40°
-    // right, 20° down): straight ahead within 0.2 mm too; looking far from it the model gives no
-    // start on some frames (placing then starts straight ahead).
+    // Measured 2026-11-21: the goggles' one light 0.013 mm looking straight ahead and 0.12 mm over
+    // ±20° × ±15°, a light at the camera 0.015 and 0.13 mm, a light far aside (40° right, 20° down)
+    // 0.015 and 0.12 mm, each eye (on the eye model through the lens; was 0.35 and 0.78 mm from a
+    // typical eye's ratio seen orthographically). Looking far from the light aside, 65° to 74° off
+    // the eye's axis, its reflection would be off the model's cornea: no start on 3 and 1 of the
+    // 15 frames (placing then starts straight ahead).
     WARN(to_string(eye) << " eye, lights " << to_string(lights) << ": the globe from the first glint within "
                         << straight * mm << " mm of its true center looking straight ahead, " << worst * mm
                         << " mm over ±20° × ±15°, no start on " << refused << " of " << tried << " frames");
-    CHECK(straight * mm < 0.5);
-    if (lights == RenderedLights::Custom) {
-      CHECK(refused <= tried / 3);
-      CHECK(worst * mm < 1.5);
-    } else {
-      CHECK(refused == 0);
-      CHECK(worst * mm < 1.0);
-    }
+    CHECK(straight * mm < 0.05);
+    CHECK(worst * mm < 0.3);
+    CHECK(refused <= (lights == RenderedLights::Custom ? tried / 3 : 0));
    }
   }
 }
@@ -186,8 +192,8 @@ TEST_CASE("rendered eyes: where the lights put P1, against the truth (eye_glint)
     std::vector<Vec3> from_eye;
     for (int k = 0; k < rig.leds; ++k) {
       const auto& l = rig.led[static_cast<std::size_t>(k)];
-      const double ch = std::cos(l.azimuth * kPi / 180), sh = std::sin(l.azimuth * kPi / 180);
-      const double cv = std::cos(l.elevation * kPi / 180), sv = std::sin(l.elevation * kPi / 180);
+      const double ch = std::cos(l.azimuth * kRadPerDeg), sh = std::sin(l.azimuth * kRadPerDeg);
+      const double cv = std::cos(l.elevation * kRadPerDeg), sv = std::sin(l.elevation * kRadPerDeg);
       from_eye.push_back({.x = l.distance * cv * ch, .y = -l.distance * cv * sh, .z = l.distance * sv});
     }
     // P1 of light `k` on `eye`, its pupil at (px, py); NaN where it doesn't show.

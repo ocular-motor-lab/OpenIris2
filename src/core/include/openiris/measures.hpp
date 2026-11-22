@@ -15,6 +15,11 @@
 namespace oi {
 
 inline constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
+/// Angles: π, and the conversions between degrees and radians (one set for every file).
+inline constexpr double kPi = 3.14159265358979323846;
+inline constexpr double kTwoPi = 2.0 * kPi;
+inline constexpr double kRadPerDeg = kPi / 180.0;
+inline constexpr double kDegPerRad = 180.0 / kPi;
 
 /// Status of a measure (spec 10.7).
 /// CutShort: measured, but over a shorter window than the step declared, because the samples stop
@@ -41,7 +46,7 @@ struct PupilMeasure {
 
   [[nodiscard]] bool good() const { return status == Status::Good; }
   /// θ of radius i.
-  [[nodiscard]] double angle(int i) const { return 2.0 * 3.14159265358979323846 * i / angles; }
+  [[nodiscard]] double angle(int i) const { return kTwoPi * i / angles; }
 };
 
 /// A glint (spec 10.3): a bright reflection, with optional labels.

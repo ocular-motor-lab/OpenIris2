@@ -78,7 +78,7 @@ TEST_CASE("gaze.pupil: synthetic eyes calibrated in the tracker, then a drift ch
     REQUIRE(screen.good());
     // The Fick angles' line of sight on the screen at 600 mm (PLUGINS-SPEC 8.3), from the eye's
     // place, 31.5 mm to its side (8.12): the eye to the subject's left sees the screen from there.
-    const double hr = gaze->h * 3.14159265358979 / 180, vr = gaze->v * 3.14159265358979 / 180;
+    const double hr = gaze->h * kRadPerDeg, vr = gaze->v * kRadPerDeg;
     const double side = eye == Eye::Left ? -31.5 : 31.5;  // its x on the screen: right is +x
     CHECK_THAT(screen->point.x, WithinAbs(side + 600 * std::tan(hr), 1e-6));
     CHECK_THAT(screen->point.y, WithinAbs(600 * std::tan(vr) / std::cos(hr), 1e-6));

@@ -11,6 +11,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "openiris/measures.hpp"
 #include "openiris/regression.hpp"
 
 using namespace oi;
@@ -68,7 +69,7 @@ TEST_CASE("regression: a linear map is recovered, linear by default") {
 TEST_CASE("regression: a curved map needs quadratic and interaction terms, which are options") {
   // The pupil's image position flattens toward the edges (as the eye's rotation does).
   auto pupil = [](double h, double v) {
-    const double k = 3.14159265358979 / 180;
+    const double k = kRadPerDeg;
     return std::vector<double>{320 + 600 * std::sin(h * k) + 40 * std::sin(h * k) * std::sin(v * k) * 10,
                                240 - 600 * std::sin(v * k) + 30 * std::pow(std::sin(h * k) * 5, 2)};
   };

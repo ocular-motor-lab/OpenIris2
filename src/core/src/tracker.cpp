@@ -5923,27 +5923,28 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
   }
   plan_traces();  // its panels
   add_event("core", "profile loaded: " + name);
-  // Its calibration (PLUGINS-SPEC 8.7), once the models are cleared and its steps are in: a
-  // relative path is next to the profile's file, or for a built-in profile next to its source's
-  // video files. Missing or made with other steps: the profile loads, and says so.
-  if (profile.contains("calibration_file") && !(playing && playing->kind == "recording")) {
-    fs::path file = profile["calibration_file"].get<std::string>();
-    if (file.is_relative()) {
-      fs::path base;
-      if (!profile_file.empty()) {
-        base = profile_file.parent_path();
-      } else if (spec.value("type", "") == "samples") {
-        const auto videos = find_sample_videos();
-        if (!videos.empty()) base = fs::path(videos.front()).parent_path();
-      } else if (spec.contains("files") && spec["files"].is_array() && !spec["files"].empty()) {
-        base = fs::path(spec["files"][0].get<std::string>()).parent_path();
-      }
-      file = base / file;
+  // Its calibration (PLUGINS-SPEC 8.7), once the models are cleared and its steps are in: its
+  // files in order (an eye model before a torsion reference read through it). A relative path is
+  // next to the profile's file, or for a built-in profile next to its source's video files.
+  // Missing or made with other steps: the profile loads, and says so.
+  if (profile.contains("calibration_files") && !(playing && playing->kind == "recording")) {
+    fs::path base;
+    if (!profile_file.empty()) {
+      base = profile_file.parent_path();
+    } else if (spec.value("type", "") == "samples") {
+      const auto videos = find_sample_videos();
+      if (!videos.empty()) base = fs::path(videos.front()).parent_path();
+    } else if (spec.contains("files") && spec["files"].is_array() && !spec["files"].empty()) {
+      base = fs::path(spec["files"][0].get<std::string>()).parent_path();
     }
-    std::error_code ec;
-    if (!fs::is_regular_file(file, ec)) {
-      problems.push_back("its calibration file isn't there: " + file.string());
-    } else {
+    for (const auto& name : profile["calibration_files"]) {
+      fs::path file = name.get<std::string>();
+      if (file.is_relative()) file = base / file;
+      std::error_code ec;
+      if (!fs::is_regular_file(file, ec)) {
+        problems.push_back("its calibration file isn't there: " + file.string());
+        continue;
+      }
       try {
         const Json r = load_calibration(file.string(), "keep");
         if (r.contains("warning")) problems.push_back("its calibration " + r.value("warning", ""));

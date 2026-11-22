@@ -123,7 +123,6 @@ int choose(const std::vector<H>& hyps, double prev, double stay_px, double slack
 
 // ---- The lids on the eye model (PLUGINS-SPEC 24.10) ----
 
-constexpr double kDeg = 3.14159265358979323846 / 180.0;
 constexpr int kFitFrames = 40;       // frames whose free arches each lid's form is found from
 constexpr int kFitPoints = 8;        // points per lid and frame
 constexpr double kFitGap = 0.05;     // s between the frames kept: 2 s of them at least
@@ -137,8 +136,8 @@ constexpr double kFullnessMin = 0.3, kFullnessMax = 1.2;
 /// A direction's Fick angles (deg; h to the subject's right, v up), head frame (x forward, y left,
 /// z up).
 void fick_of(const Vec3& d, double& h, double& v) {
-  h = std::atan2(-d.y, d.x) / kDeg;
-  v = std::asin(std::clamp(d.z / norm(d), -1.0, 1.0)) / kDeg;
+  h = std::atan2(-d.y, d.x) / kRadPerDeg;
+  v = std::asin(std::clamp(d.z / norm(d), -1.0, 1.0)) / kRadPerDeg;
 }
 
 /// The eye as its model has it (PLUGINS-SPEC 8.5.3): head-frame millimeters from the center of
@@ -187,7 +186,7 @@ struct LidShape {
   /// How far toward the peak the lid has risen at s: 0 exactly at both corners, 1 at the peak.
   [[nodiscard]] static double weight(double s, const LidForm& f) {
     const double u = s <= f.s0 ? s / f.s0 : (1.0 - s) / (1.0 - f.s0);
-    return std::pow(std::max(0.0, std::sin(0.5 * 3.14159265358979323846 * std::clamp(u, 0.0, 1.0))), f.p);
+    return std::pow(std::max(0.0, std::sin(0.5 * kPi * std::clamp(u, 0.0, 1.0))), f.p);
   }
   [[nodiscard]] Vec3 point(double s, double m, const LidForm& f) const {
     const double b = base(s);
@@ -213,7 +212,7 @@ struct LidShape {
       const Point i1 = mv.image(q), i2 = mv.image(rho * fick_direction(h, v + 0.05));
       sens = std::hypot(i2.x - i1.x, i2.y - i1.y) / 0.05 * w;
     } else {
-      sens = rho * mv.ppm * kDeg * w;
+      sens = rho * mv.ppm * kRadPerDeg * w;
     }
     return std::isfinite(m) && sens > 0;
   }
@@ -238,7 +237,7 @@ struct LidShape {
   /// corners, where a full lid turns most.
   void arc(const ModelView& mv, double m, const LidForm& f, int n, Point* out) const {
     for (int i = 0; i <= n; ++i) {
-      out[i] = mv.image(point(0.5 - 0.5 * std::cos(3.14159265358979323846 * i / n), m, f));
+      out[i] = mv.image(point(0.5 - 0.5 * std::cos(kPi * i / n), m, f));
     }
   }
 };
@@ -491,7 +490,7 @@ class EyelidsEdgesStage : public Stage {
     const bool collecting = model_ok_ && fit_phase_ == FitPhase::Collecting;
     if (model_ok_) {  // each lid's peak over where the eye points: its pupil's axis, horizontally
       Vec3 axis;
-      h_eye_ = eye_pupil_axis(mv_.eye, cx, cy, axis) ? std::atan2(-axis.y, axis.x) * 180.0 / 3.14159265358979323846 : 0.0;
+      h_eye_ = eye_pupil_axis(mv_.eye, cx, cy, axis) ? std::atan2(-axis.y, axis.x) * kDegPerRad : 0.0;
       for (std::size_t i = 0; i < 2; ++i) {
         form_[i] = LidForm{fullness_[i], shape_.s_at(peak_follow_[i] * h_eye_ + peak_offset_[i])};
       }

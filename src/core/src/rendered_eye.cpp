@@ -24,9 +24,6 @@ namespace oi {
 
 namespace {
 
-constexpr double kPi = std::numbers::pi;
-constexpr double kTwoPi = 2.0 * kPi;
-constexpr double kDeg = kPi / 180.0;
 constexpr double kInf = std::numeric_limits<double>::infinity();
 
 // ---- Vectors and rotations ----
@@ -97,13 +94,13 @@ M3 axis_angle(V3 n, double a) {
 
 /// The unit vector of a Fick direction (deg, h + to the subject's right, v up), head frame.
 V3 fick_dir(double h_deg, double v_deg) {
-  const double ch = std::cos(h_deg * kDeg), sh = std::sin(h_deg * kDeg);
-  const double cv = std::cos(v_deg * kDeg), sv = std::sin(v_deg * kDeg);
+  const double ch = std::cos(h_deg * kRadPerDeg), sh = std::sin(h_deg * kRadPerDeg);
+  const double cv = std::cos(v_deg * kRadPerDeg), sv = std::sin(v_deg * kRadPerDeg);
   return {cv * ch, -cv * sh, sv};
 }
 /// Fick angles (deg) → rotation: Rz(−h) Ry(−v) Rx(t), as fick_quaternion() in eye_model.hpp.
 M3 fick_matrix(double h_deg, double v_deg, double t_deg) {
-  return rot_z(-h_deg * kDeg) * rot_y(-v_deg * kDeg) * rot_x(t_deg * kDeg);
+  return rot_z(-h_deg * kRadPerDeg) * rot_y(-v_deg * kRadPerDeg) * rot_x(t_deg * kRadPerDeg);
 }
 
 Quaternion to_quaternion(const M3& r) {
@@ -338,8 +335,8 @@ IrisTexture make_iris(std::uint64_t seed) {
   for (int k = 0; k < 300; ++k) {
     const double th0 = rng.range(0, kTwoPi);
     const double amp = rng.range(-0.06, 0.09);
-    const double sigma = rng.range(0.6, 1.4) * kDeg;
-    const double wig = rng.range(0, 2.5) * kDeg, freq = rng.range(0.5, 2.0), ph = rng.range(0, kTwoPi);
+    const double sigma = rng.range(0.6, 1.4) * kRadPerDeg;
+    const double wig = rng.range(0, 2.5) * kRadPerDeg, freq = rng.range(0.5, 2.0), ph = rng.range(0, kTwoPi);
     const double r0 = rng.range(0.0, 0.4), r1 = rng.range(0.6, 1.0);
     const int span = static_cast<int>(std::ceil(3 * sigma / dA));
     for (int r = static_cast<int>(r0 * (NR - 1)); r <= static_cast<int>(r1 * (NR - 1)); ++r) {
@@ -359,12 +356,12 @@ IrisTexture make_iris(std::uint64_t seed) {
     // A crypt is two or three overlapping pits: irregular, radially elongated.
     static thread_local double th_prev = 0, rho_prev = 0;
     const bool part = k > 0 && rng.next() < 0.55;
-    const double th0 = part ? th_prev + rng.range(-1.5, 1.5) * kDeg : rng.range(0, kTwoPi);
+    const double th0 = part ? th_prev + rng.range(-1.5, 1.5) * kRadPerDeg : rng.range(0, kTwoPi);
     const double rho0 = part ? rho_prev + rng.range(-0.03, 0.03)
                              : (rng.next() < 0.7 ? collarette_at(th0) + rng.range(0.0, 0.12) : rng.range(0.45, 0.85));
     th_prev = th0;
     rho_prev = rho0;
-    const double st = rng.range(0.6, 2.2) * kDeg, sr = rng.range(0.015, 0.05);
+    const double st = rng.range(0.6, 2.2) * kRadPerDeg, sr = rng.range(0.015, 0.05);
     const double amp = rng.range(0.07, 0.18);
     const int ar = static_cast<int>(std::ceil(2.5 * st / dA));
     const int rr = static_cast<int>(std::ceil(2.5 * sr * (NR - 1)));
@@ -583,8 +580,8 @@ LidHit trace_lids(const Scene& sc, V3 o, V3 d) {
     return h;
   }
   h.p = o + tl * d;
-  const double alpha = sc.nasal_sign * std::atan2(-h.p.y, h.p.x) / kDeg;
-  h.eps = std::asin(std::clamp(h.p.z / kLidR, -1.0, 1.0)) / kDeg;
+  const double alpha = sc.nasal_sign * std::atan2(-h.p.y, h.p.x) / kRadPerDeg;
+  h.eps = std::asin(std::clamp(h.p.z / kLidR, -1.0, 1.0)) / kRadPerDeg;
   h.s = Lids::s_of(alpha);
   const bool open = h.s > 0 && h.s < 1 && h.eps < sc.lids.upper(h.s) && h.eps > sc.lids.lower(h.s);
   h.kind = open ? LidKind::Open : LidKind::Skin;
@@ -885,8 +882,8 @@ void add_lashes(Scene& sc, std::uint64_t seed, bool mascara) {
         curl = rng.range(-15.0, 15.0);
         r0 = 0.03 * rng.range(0.7, 1.3);
       }
-      const double splay = ((s - 0.5) * (upper ? 80.0 : 60.0) * rng.range(0.5, 1.0) + clump_splay + rng.range(-8.0, 8.0)) * kDeg;
-      const double bend = (clump_bend + rng.range(-12.0, 12.0)) * kDeg;
+      const double splay = ((s - 0.5) * (upper ? 80.0 : 60.0) * rng.range(0.5, 1.0) + clump_splay + rng.range(-8.0, 8.0)) * kRadPerDeg;
+      const double bend = (clump_bend + rng.range(-12.0, 12.0)) * kRadPerDeg;
       const double shade = rng.range(0.6, 1.4) * darker;  // some lashes are darker than others
       const V3 out = normalize(std::cos(splay) * fwd + std::sin(splay) * side);
       constexpr int kSegments = 12;
@@ -898,7 +895,7 @@ void add_lashes(Scene& sc, std::uint64_t seed, bool mascara) {
       radii[0] = r0;
       for (int k = 0; k < kSegments; ++k) {
         const double tau = (k + 0.5) / kSegments;
-        const double beta = (beta0 + curl * std::pow(tau, 1.5)) * kDeg;
+        const double beta = (beta0 + curl * std::pow(tau, 1.5)) * kRadPerDeg;
         const double gamma = bend * tau * tau;
         const V3 dir = normalize(std::cos(beta) * normalize(std::cos(gamma) * out + std::sin(gamma) * side) + std::sin(beta) * up);
         pts[static_cast<std::size_t>(k) + 1] = pts[static_cast<std::size_t>(k)] + (length / kSegments) * dir;
@@ -951,7 +948,7 @@ bool sees_both(const RenderedEyeParams& p, int camera) { return rendered_eyes_of
 
 Vec3 rendered_subject_eye(const RenderedEyeParams& p, Eye eye) {
   const double side = (eye == Eye::Left ? 0.5 : -0.5) * (p.ipd + p.eyes_wider);
-  const double r = p.head_roll * kDeg;  // right ear down: the left eye (+y) goes up
+  const double r = p.head_roll * kRadPerDeg;  // right ear down: the left eye (+y) goes up
   return {.x = p.head_x, .y = side * std::cos(r) + p.head_y, .z = side * std::sin(r) + p.head_z};
 }
 
@@ -983,7 +980,7 @@ Scene make_scene(const RenderedEyeParams& p, int camera, Eye eye, const Rendered
   // The head rolled (right ear down +) against the rig, rigidly: in the head's frame, which the
   // scene is in, the rig turns the other way about the head's forward axis (its place came with the
   // eye's, rendered_subject_eye), so the eye, its lids and the skin roll against the camera.
-  const M3 unroll = axis_angle(V3{1, 0, 0}, -p.head_roll * kDeg);
+  const M3 unroll = axis_angle(V3{1, 0, 0}, -p.head_roll * kRadPerDeg);
   c.pos = unroll * c.pos;
   c.fwd = unroll * c.fwd;
   c.right = unroll * c.right;
@@ -998,12 +995,12 @@ Scene make_scene(const RenderedEyeParams& p, int camera, Eye eye, const Rendered
     const V3 axis = cross(V3{1, 0, 0}, g);
     const double sn = norm(axis);
     const M3 listing = sn > 1e-12 ? axis_angle((1.0 / sn) * axis, std::atan2(sn, g.x)) : axis_angle(V3{0, 0, 1}, 0.0);
-    sc.R_he = axis_angle(g, s.torsion * kDeg) * listing;
+    sc.R_he = axis_angle(g, s.torsion * kRadPerDeg) * listing;
   } else {
     sc.R_he = fick_matrix(s.h, s.v, s.torsion);
   }
   const double kappa_h = sc.nasal_sign * p.kappa;  // line of sight minus optical axis, Fick
-  sc.R_ho = sc.R_he * (rot_z(kappa_h * kDeg));
+  sc.R_ho = sc.R_he * (rot_z(kappa_h * kRadPerDeg));
   sc.R_oh = sc.R_ho.t();
   sc.cam_o = sc.R_oh * c.pos;
   sc.pupil_r = std::max(0.2, s.pupil_diameter / 2.0);
@@ -1034,7 +1031,7 @@ Scene make_scene(const RenderedEyeParams& p, int camera, Eye eye, const Rendered
       const V3 dl = sc.leds[static_cast<std::size_t>(j)].h - pc;
       const double e = sc.leds[static_cast<std::size_t>(j)].intensity / dot(dl, dl);
       const double gamma = std::acos(std::clamp(dot(normalize(dl), to_cam), -1.0, 1.0));
-      fundus += e * (0.07 + 1.1 * std::exp(-sq(gamma / (2.5 * kDeg))));
+      fundus += e * (0.07 + 1.1 * std::exp(-sq(gamma / (2.5 * kRadPerDeg))));
       open += e;
     }
     sc.fundus = fundus;
@@ -1407,11 +1404,10 @@ struct BarPlace {
   double azimuth, elevation, distance;
 };
 BarPlace bar_place(double across, double up) {
-  constexpr double kRad = 3.14159265358979323846 / 180.0;
-  const double forward = kBarDistance * std::cos(kBarBelow * kRad);
-  const double height = -kBarDistance * std::sin(kBarBelow * kRad) + up;
+  const double forward = kBarDistance * std::cos(kBarBelow * kRadPerDeg);
+  const double height = -kBarDistance * std::sin(kBarBelow * kRadPerDeg) + up;
   const double level = std::hypot(forward, across);
-  return {std::atan2(across, forward) / kRad, std::atan2(height, level) / kRad, std::hypot(level, height)};
+  return {std::atan2(across, forward) / kRadPerDeg, std::atan2(height, level) / kRadPerDeg, std::hypot(level, height)};
 }
 
 /// Whether the rig places its cameras itself, on the five cameras' bar (not a custom setup).
@@ -1485,7 +1481,6 @@ RigPreviewImage rendered_rig_preview(const RigPreviewRequest& q) {
     p.rig_eye = q.left ? Eye::Left : Eye::Right;
   }
   auto& cam = p.cameras[0];
-  constexpr double kDegPerRad = 180.0 / kPi;
   const double side = both ? 0.0 : (q.left ? 0.5 : -0.5) * p.ipd;
   // The camera where its pose puts it, aimed where its pose points (PLUGINS-SPEC 8.14): the eye in
   // its image wherever that puts it.
@@ -1537,7 +1532,6 @@ std::optional<RigShared> RenderedEyeSource::rig_shared() const {
   const RenderedEyeParams p = params();
   RigShared shared;
   shared.lights_head_fixed = !on_world(p);
-  constexpr double kRad = 3.14159265358979323846 / 180.0;
   for (int c = 0; c < rendered_camera_count(p); ++c) {
     const RenderedRig g = rendered_rig(p, c);
     const auto eyes = rendered_eyes_of(p, c);
@@ -1545,8 +1539,8 @@ std::optional<RigShared> RenderedEyeSource::rig_shared() const {
     const double side = eyes.size() == 1 ? (eyes[0].eye == Eye::Left ? 0.5 : -0.5) * p.ipd : 0.0;
     for (int k = 0; k < g.leds; ++k) {
       const auto& l = g.led[static_cast<std::size_t>(k)];
-      const double ch = std::cos(l.azimuth * kRad), sh = std::sin(l.azimuth * kRad);
-      const double cv = std::cos(l.elevation * kRad), sv = std::sin(l.elevation * kRad);
+      const double ch = std::cos(l.azimuth * kRadPerDeg), sh = std::sin(l.azimuth * kRadPerDeg);
+      const double cv = std::cos(l.elevation * kRadPerDeg), sv = std::sin(l.elevation * kRadPerDeg);
       // Rounded to a tenth of a mm: the same LED seen by two cameras is one light.
       auto r1 = [](double v) { return std::round(v * 10.0) / 10.0; };
       const RigLight light{r1(l.distance * cv * ch), r1(side - l.distance * cv * sh), r1(l.distance * sv)};
@@ -1621,8 +1615,8 @@ RenderedRig rendered_rig(const RenderedEyeParams& p, int camera) {
     // Five cameras on a bar 15° below the eyes (RENDERED-EYE-SPEC 6.1): the middle one, on the
     // midline, sees both eyes; one in front of each eye zooms in on its pupil; one 10° temporal of
     // each eye, with a lens in between, sees the whole eye.
-    const double forward = kBarDistance * std::cos(kBarBelow * kDeg);
-    const BarPlace at = bar_place(camera <= 2 ? 0.0 : temporal * forward * std::tan(kBarSideAngle * kDeg), 0.0);
+    const double forward = kBarDistance * std::cos(kBarBelow * kRadPerDeg);
+    const BarPlace at = bar_place(camera <= 2 ? 0.0 : temporal * forward * std::tan(kBarSideAngle * kRadPerDeg), 0.0);
     const double lens = camera == 0 ? 12.5 : camera <= 2 ? 125 : 45;
     r = {false, at.distance, at.azimuth, at.elevation, 0, lens, kBarPixel};
   }
@@ -1680,7 +1674,7 @@ RenderedRig rendered_rig(const RenderedEyeParams& p, int camera) {
     V3 right0 = V3{0, 1, 0};
     if (norm(cross(fwd, V3{0, 0, 1})) >= 1e-9) right0 = normalize(cross(fwd, V3{0, 0, 1}));
     const V3 down0 = cross(fwd, right0);
-    const double cr = std::cos(r.roll * kDeg), sr = std::sin(r.roll * kDeg);
+    const double cr = std::cos(r.roll * kRadPerDeg), sr = std::sin(r.roll * kRadPerDeg);
     V3 right = cr * right0 - sr * down0;
     const V3 down = sr * right0 + cr * down0;
     if (r.mirror) right = -right;
@@ -1729,9 +1723,9 @@ RenderedEyeTruth rendered_eye_truth(const RenderedEyeParams& p, int camera, Eye 
   // Gaze.
   {
     const auto& m = sc.R_he.m;
-    t.h = std::atan2(-m[1][0], m[0][0]) / kDeg;
-    t.v = std::asin(std::clamp(m[2][0], -1.0, 1.0)) / kDeg;
-    t.torsion = std::atan2(m[2][1], m[2][2]) / kDeg;
+    t.h = std::atan2(-m[1][0], m[0][0]) / kRadPerDeg;
+    t.v = std::asin(std::clamp(m[2][0], -1.0, 1.0)) / kRadPerDeg;
+    t.torsion = std::atan2(m[2][1], m[2][2]) / kRadPerDeg;
     const V3 g = sc.R_he * V3{1, 0, 0}, a = sc.R_ho * V3{1, 0, 0};
     t.gaze = {g.x, g.y, g.z};
     t.optical_axis = {a.x, a.y, a.z};
@@ -2014,7 +2008,7 @@ Levels levels_of(const Scene& sc) {
   }
   for (int i = 0; i < 4; ++i) {  // the sclera around the limbus, 45° from the optical axis
     const double phi = kTwoPi * i / 4;
-    const V3 n{std::cos(45 * kDeg), std::sin(45 * kDeg) * std::cos(phi), std::sin(45 * kDeg) * std::sin(phi)};
+    const V3 n{std::cos(45 * kRadPerDeg), std::sin(45 * kRadPerDeg) * std::cos(phi), std::sin(45 * kRadPerDeg) * std::sin(phi)};
     l.sclera += 0.25 * kAlbedoSclera * sc.irradiance(kScleraR * n, n, true);
   }
   double albedo = 0, lit = 0;
@@ -2834,16 +2828,16 @@ double RenderedEyeSource::show_target(bool visible, double h_deg, double v_deg, 
 
 RenderedEyeState RenderedEyeSource::state_at(Eye eye, double t, const RenderedEyeParams& p) const {
   // The eyes reach a target 150 ms after it shows, in the frames' time (what a calibration counts).
-  if (!target_visible_.load(std::memory_order_relaxed) || t - target_since_.load() < 0.15) {
+  if (!target_visible_.load(std::memory_order_relaxed) || t - target_since_.load() < kSimulatedReactionS) {
     return rendered_eye_state(eye, t, p);
   }
   // At the target, each eye from its own place (PLUGINS-SPEC 8.12), with a tiny fixational tremor;
   // its direction in the head's frame, the head rolled (head_roll) against the rig the target is on.
   Target at = eye_target({target_h_.load(), target_v_.load()}, rendered_subject_eye(p, eye), target_distance_.load());
   if (p.head_roll != 0.0) {
-    const V3 h = axis_angle(V3{1, 0, 0}, -p.head_roll * kDeg) * fick_dir(at.h, at.v);
-    at.h = std::atan2(-h.y, h.x) / kDeg;
-    at.v = std::asin(std::clamp(h.z, -1.0, 1.0)) / kDeg;
+    const V3 h = axis_angle(V3{1, 0, 0}, -p.head_roll * kRadPerDeg) * fick_dir(at.h, at.v);
+    at.h = std::atan2(-h.y, h.x) / kRadPerDeg;
+    at.v = std::asin(std::clamp(h.z, -1.0, 1.0)) / kRadPerDeg;
   }
   return rendered_eye_looking(eye, t, at.h + 0.01 * std::sin(kTwoPi * 31.0 * t),
                               at.v + 0.01 * std::cos(kTwoPi * 27.0 * t), p);

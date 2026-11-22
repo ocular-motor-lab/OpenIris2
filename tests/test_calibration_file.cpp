@@ -368,7 +368,7 @@ TEST_CASE("calibration files: one kind, a run's; the steps it was made with, and
                   {"source", {{"type", "synthetic"}}},
                   {"pipeline", content["pipeline"]},
                   {"calibration", Json::array({"gaze.pupil", "torsion.reference"})},
-                  {"calibration_file", "cal.json"}};
+                  {"calibration_files", Json::array({"cal.json"})}};
   {
     std::ofstream out(data / "profiles" / "With its calibration.json");
     out << profile.dump();
@@ -381,7 +381,7 @@ TEST_CASE("calibration files: one kind, a run's; the steps it was made with, and
   CHECK(t.models().get("oi/model/torsion_reference")->file == (data / "profiles" / "cal.json").string());
   // Missing: the profile loads, and says so.
   profile["name"] = "Its calibration missing";
-  profile["calibration_file"] = "missing.json";
+  profile["calibration_files"] = Json::array({"missing.json"});
   {
     std::ofstream out(data / "profiles" / "Its calibration missing.json");
     out << profile.dump();

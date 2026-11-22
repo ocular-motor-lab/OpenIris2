@@ -37,7 +37,6 @@ using Catch::Matchers::WithinAbs;
 
 namespace {
 
-constexpr double kRad = std::numbers::pi / 180.0;
 
 double time_scale() {
   const char* s = std::getenv("OI_TEST_TIME_SCALE");
@@ -56,7 +55,7 @@ bool wait_for(const std::function<bool()>& done, double seconds) {
 /// A Varjo matrix (column-major) of a rotation about one of Varjo's axes (0 x right, 1 y up, 2 z
 /// back), right-handed, with a translation in meters.
 void varjo_rotation(int axis, double deg, const std::array<double, 3>& t, double (&m)[16]) {
-  const double c = std::cos(deg * kRad), s = std::sin(deg * kRad);
+  const double c = std::cos(deg * kRadPerDeg), s = std::sin(deg * kRadPerDeg);
   double r[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
   const int a = (axis + 1) % 3, b = (axis + 2) % 3;
   r[a][a] = c;
@@ -244,10 +243,10 @@ TEST_CASE("varjo: Varjo's axes become OpenIris's") {
   varjo::fick_angles(varjo::head_direction_from_varjo_gaze(ahead), h, v);
   CHECK_THAT(h, WithinAbs(0, 1e-12));
   CHECK_THAT(v, WithinAbs(0, 1e-12));
-  const double right[3] = {std::sin(10 * kRad), 0, std::cos(10 * kRad)};
+  const double right[3] = {std::sin(10 * kRadPerDeg), 0, std::cos(10 * kRadPerDeg)};
   varjo::fick_angles(varjo::head_direction_from_varjo_gaze(right), h, v);
   CHECK_THAT(h, WithinAbs(10, 1e-9));
-  const double up[3] = {0, 2 * std::sin(5 * kRad), 2 * std::cos(5 * kRad)};  // not normalized
+  const double up[3] = {0, 2 * std::sin(5 * kRadPerDeg), 2 * std::cos(5 * kRadPerDeg)};  // not normalized
   varjo::fick_angles(varjo::head_direction_from_varjo_gaze(up), h, v);
   CHECK_THAT(v, WithinAbs(5, 1e-9));
   // The same Fick angles as the core's.
@@ -511,7 +510,7 @@ TEST_CASE("varjo: gaze stays relative to the head while the head moves", "[realt
       ++compared;
       REQUIRE(r.world[e]);
       const Vec3 d = rotate(head, fick_direction(truth.h[e], truth.v[e]));
-      const double wh = std::atan2(-d.y, d.x) * 180 / std::numbers::pi, wv = std::asin(d.z) * 180 / std::numbers::pi;
+      const double wh = std::atan2(-d.y, d.x) * 180 / kPi, wv = std::asin(d.z) * 180 / kPi;
       worst_world = std::max({worst_world, std::abs(r.world_h[e] - wh), std::abs(r.world_v[e] - wv)});
     }
   }

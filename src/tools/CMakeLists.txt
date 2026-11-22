@@ -7,8 +7,9 @@ target_link_libraries(openiris2-process PRIVATE openiris::core openiris_warnings
 add_executable(openiris2-serve serve.cpp)
 target_link_libraries(openiris2-serve PRIVATE openiris::core openiris::remote openiris_warnings)
 
-# Frames of the rendered eyes as image files, with their ground truth, and the renderer's speed.
-add_executable(openiris2-render render.cpp)
+# Frames of the rendered eyes as image files, with their ground truth, and the renderer's speed; and
+# the eye model's figure for the documentation (--eye-model-figure).
+add_executable(openiris2-render render.cpp eye_figure.cpp)
 target_link_libraries(openiris2-render PRIVATE openiris::core openiris_warnings)
 
 add_executable(openiris2-convert convert.cpp)

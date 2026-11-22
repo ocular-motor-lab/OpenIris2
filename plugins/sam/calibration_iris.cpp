@@ -51,7 +51,7 @@ bool corners_of(const Output<out::FaceLandmarks>& lm, int eye, HeadPlace& c) {
 /// first frame, its roll and its scale.
 bool skin_of(const Output<out::sam::Skin>& sk, HeadPlace& c) {
   if (!sk.good() || !std::isfinite(sk->center.x) || !(sk->scale > 0)) return false;
-  c = {sk->center.x, sk->center.y, sk->roll * 3.14159265358979323846 / 180.0, sk->scale};
+  c = {sk->center.x, sk->center.y, sk->roll * kRadPerDeg, sk->scale};
   return true;
 }
 

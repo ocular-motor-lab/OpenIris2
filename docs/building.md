@@ -122,6 +122,7 @@ build/bin/openiris2-process SESSION_DIR   # track a recording again, as fast as 
 build/bin/openiris2-process left.mp4 right.mp4 --output DIR
 build/bin/openiris2-convert SESSION_DIR   # camera videos as standard .mkv (FFV1) and .mp4 (H.264)
 build/bin/openiris2-render --out DIR --overlay   # frames of the rendered eyes, with their ground truth (--model simple)
+build/bin/openiris2-render --eye-model-figure docs/images/eye-model.svg   # the eye model's figure, from the code's numbers
 ctest --test-dir build --output-on-failure      # the tests
 python3 scripts/check-links.py                  # the links in the documentation
 ```

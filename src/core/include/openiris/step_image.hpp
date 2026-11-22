@@ -19,9 +19,6 @@ namespace oi {
 struct StepImage {
   int width = 0;
   int height = 0;
-  /// What the definition says it holds besides the numbers (the iris pattern: 1 when sampled in the
-  /// eye's own frame through the eye model, 0 in the image's).
-  int flags = 0;
   /// Good when the step made it this frame; otherwise there's nothing to read.
   Status status = Status::NotMeasured;
   std::vector<float> pixels;

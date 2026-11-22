@@ -44,7 +44,6 @@ double CameraRig::focal_length_for(double mm, double depth) const {
 }
 
 namespace {
-constexpr double kRigRad = 3.14159265358979323846 / 180.0;
 /// The level right (horizontal, its axis × up) and down of a camera looking along `f`.
 void level_axes(const Vec3& f, Vec3& right0, Vec3& down0) {
   double rx = f.y, ry = -f.x;  // f × up
@@ -62,13 +61,13 @@ void level_axes(const Vec3& f, Vec3& right0, Vec3& down0) {
 }  // namespace
 
 Pose rig_from_camera(const CameraRig& rig) {
-  const double cy = std::cos(rig.yaw * kRigRad), sy = std::sin(rig.yaw * kRigRad);
-  const double cp = std::cos(rig.pitch * kRigRad), sp = std::sin(rig.pitch * kRigRad);
+  const double cy = std::cos(rig.yaw * kRadPerDeg), sy = std::sin(rig.yaw * kRadPerDeg);
+  const double cp = std::cos(rig.pitch * kRadPerDeg), sp = std::sin(rig.pitch * kRadPerDeg);
   const Vec3 forward = {.x = cp * cy, .y = -cp * sy, .z = sp};  // the subject's right is −y
   Vec3 r0, d0;
   level_axes(forward, r0, d0);
   // Roll, clockwise as the camera sees: its right turns toward its down.
-  const double cr = std::cos(rig.roll * kRigRad), sr = std::sin(rig.roll * kRigRad);
+  const double cr = std::cos(rig.roll * kRadPerDeg), sr = std::sin(rig.roll * kRadPerDeg);
   const Vec3 right = cr * r0 + sr * d0, down = cr * d0 - sr * r0;
   return {.rotation = quaternion_from_axes(right, down, forward), .translation = {.x = rig.x, .y = rig.y, .z = rig.z}};
 }
@@ -77,20 +76,19 @@ void set_camera_orientation(CameraRig& rig, const Vec3& forward, const Vec3& rig
   const double n = std::sqrt(forward.x * forward.x + forward.y * forward.y + forward.z * forward.z);
   if (!(n > 0)) return;
   const Vec3 f{.x = forward.x / n, .y = forward.y / n, .z = forward.z / n};
-  rig.pitch = std::asin(std::clamp(f.z, -1.0, 1.0)) / kRigRad;
-  rig.yaw = std::atan2(-f.y, f.x) / kRigRad;
+  rig.pitch = std::asin(std::clamp(f.z, -1.0, 1.0)) / kRadPerDeg;
+  rig.yaw = std::atan2(-f.y, f.x) / kRadPerDeg;
   Vec3 r0, d0;
   level_axes(f, r0, d0);
   const double along = right.x * r0.x + right.y * r0.y + right.z * r0.z;
   const double down = right.x * d0.x + right.y * d0.y + right.z * d0.z;
-  rig.roll = std::atan2(down, along) / kRigRad;
+  rig.roll = std::atan2(down, along) / kRadPerDeg;
 }
 
 CameraRig camera_facing(CameraRig rig, const Vec3& eye, double distance, double azimuth, double elevation) {
-  constexpr double kRad = 3.14159265358979323846 / 180.0;
   // Seen from the eye, toward the camera: Fick, the subject's right is −y.
-  const double ca = std::cos(azimuth * kRad), sa = std::sin(azimuth * kRad);
-  const double ce = std::cos(elevation * kRad), se = std::sin(elevation * kRad);
+  const double ca = std::cos(azimuth * kRadPerDeg), sa = std::sin(azimuth * kRadPerDeg);
+  const double ce = std::cos(elevation * kRadPerDeg), se = std::sin(elevation * kRadPerDeg);
   rig.x = eye.x + distance * ce * ca;
   rig.y = eye.y - distance * ce * sa;
   rig.z = eye.z + distance * se;
@@ -98,8 +96,8 @@ CameraRig camera_facing(CameraRig rig, const Vec3& eye, double distance, double 
   const double fx = eye.x + EyeShape{}.pupil_distance_mm - rig.x, fy = eye.y - rig.y, fz = eye.z - rig.z;
   const double n = std::sqrt(fx * fx + fy * fy + fz * fz);
   if (!(n > 0)) return rig;
-  rig.pitch = std::asin(std::clamp(fz / n, -1.0, 1.0)) / kRad;
-  rig.yaw = std::atan2(-fy, fx) / kRad;
+  rig.pitch = std::asin(std::clamp(fz / n, -1.0, 1.0)) / kRadPerDeg;
+  rig.yaw = std::atan2(-fy, fx) / kRadPerDeg;
   return rig;
 }
 

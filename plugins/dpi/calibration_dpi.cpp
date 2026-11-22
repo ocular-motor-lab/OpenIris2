@@ -65,7 +65,7 @@ class DpiSignal : public EyeModelSignal {
                "Where each eye looks, from P1 and P4 (dual Purkinje imaging), with the 3D eye model: the pupil places "
                "the eye's globe as in every eye model, and P4 turns about it on its own sphere as the eye turns, P1 "
                "moving with the head. One look at a target is enough for roughly right gaze (an average eye, Le "
-               "Grand's); a grid of targets fits P4's sphere to the subject and corrects what's left. Or Calibrate "
+               "Grand's); a grid of targets fits P4's sphere to the subject. Or Calibrate "
                "by hand, with no targets. Gaze is from P1 and P4 on every frame: where P4 isn't seen (beyond about "
                "±10°, behind the iris), there's no gaze.",
                "DPI-SPEC 9, PLUGINS-SPEC 8.8.2: the core's 3D eye model (gaze.eye_model's procedures, the globe from "
@@ -73,7 +73,7 @@ class DpiSignal : public EyeModelSignal {
                "turn in the image per mm on the sphere (eye_project with the pupil fit's camera, kappa and pixel "
                "size). One target and by hand: the zero, R and w kept (Le Grand's 6.5 mm and 1 before a grid). A "
                "grid: zero, R and w by linear least squares, w held at 1 within ±0.02 against 0.1 px per target "
-               "(P1 and P4 moving together isn't gaze), then the eye model's correction on what it leaves. Under "
+               "(P1 and P4 moving together isn't gaze); the eye model's correction on what it leaves only when chosen. Under "
                "the slip, the zero moves by (1 − w) times the globe's shift.");
     p1_ = d.require<out::dpi::P1>("Per eye: P1, one of the two inputs.");
     p4_ = d.require<out::dpi::P4>("Per eye: P4, the other.");

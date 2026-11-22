@@ -4,7 +4,7 @@
   "kind": "model",
   "status": "draft",
   "user": "What the iris looks like at zero torsion, per eye: torsion is measured against it.",
-  "developer": "Per eye: the iris pattern unwrapped into polar coordinates around the pupil (rings by angles), in the image or, with an eye model in effect, in the eye's own frame through it (frame: image or eye): one frame's oi/torsion/iris_pattern. Set torsion reference (torsion.reference, PLUGINS-SPEC 8.5.1) collects frames while the subject looks at the center target and keeps, for each eye, the one with the highest share of the pattern seen times the pupil's roundness (seen, roundness; camera_frame its camera frame number, frames how many it chose from). The torsion step (torsion.iris) measures torsion against it.",
+  "developer": "Per eye: the iris pattern unwrapped into polar coordinates around the pupil (rings by angles), on the iris plane in the eye's own frame through the eye model: one frame's oi/torsion/iris_pattern. Set torsion reference (torsion.reference, PLUGINS-SPEC 8.5.1) needs the eye model in effect, and collects frames while the subject looks at the center target and keeps, for each eye, the one with the highest share of the pattern seen times the pupil's roundness (seen, roundness; camera_frame its camera frame number, frames how many it chose from). The torsion step (torsion.iris) measures torsion against it.",
   "fields": [
     {
       "id": "pattern",

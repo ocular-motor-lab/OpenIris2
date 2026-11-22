@@ -2372,7 +2372,7 @@ class App {
       ui::tooltip("%s", "Drag to turn it, scroll to zoom, right-drag to move it, double-click to see it all.\nHead-fixed "
                         "parts move with the head; world-fixed ones stay.");
     }
-    const double yaw = rig_yaw_ * 3.14159265358979 / 180.0, pitch = rig_pitch_ * 3.14159265358979 / 180.0;
+    const double yaw = rig_yaw_ * oi::kRadPerDeg, pitch = rig_pitch_ * oi::kRadPerDeg;
     struct P3 {
       double x, y, z;
     };
@@ -6411,11 +6411,10 @@ class App {
     // The angles the screen covers at the viewing distance, less the target's radius (25 points).
     t.distance_mm = std::max(1.0, number("calibration.display.distance"));
     const double mm_per_pt = t.width_mm / t.size.x;
-    constexpr double kRad = 180.0 / 3.14159265358979323846;
     t.half_w_mm = std::max(0.0, (t.size.x * 0.5 - 25) * mm_per_pt);
     t.half_h_mm = std::max(0.0, (t.size.y * 0.5 - 25) * mm_per_pt);
-    t.half_h_deg = std::atan(t.half_w_mm / t.distance_mm) * kRad;
-    t.half_v_deg = std::atan(t.half_h_mm / t.distance_mm) * kRad;
+    t.half_h_deg = std::atan(t.half_w_mm / t.distance_mm) * oi::kDegPerRad;
+    t.half_v_deg = std::atan(t.half_h_mm / t.distance_mm) * oi::kDegPerRad;
     return t;
   }
 
@@ -9891,7 +9890,7 @@ class App {
     }
     auto circle = [&](const oi::Preview::Circle& k, ImU32 col, float thickness) {
       const double v = value(k.setting);
-      const double radius = k.size == oi::Preview::Size::Area       ? std::sqrt(v / 3.14159265)
+      const double radius = k.size == oi::Preview::Size::Area       ? std::sqrt(v / oi::kPi)
                             : k.size == oi::Preview::Size::Diameter ? v * 0.5
                                                                     : v;
       if (radius > 0) dl->AddCircle(c, static_cast<float>(radius * scale), col, 0, thickness);
@@ -10824,7 +10823,7 @@ class App {
         ImVec2 at;
         double depth;  // toward us: in front of the head's center when > 0
       };
-      constexpr double kAz = 30.0 * 3.14159265358979323846 / 180.0, kEl = 10.0 * 3.14159265358979323846 / 180.0;
+      constexpr double kAz = 30.0 * oi::kRadPerDeg, kEl = 10.0 * oi::kRadPerDeg;
       auto view = [&](const std::array<double, 3>& v) {
         const double x1 = v[0] * std::cos(kAz) - v[1] * std::sin(kAz), y1 = v[0] * std::sin(kAz) + v[1] * std::cos(kAz);
         const double depth = x1 * std::cos(kEl) + v[2] * std::sin(kEl), up = v[2] * std::cos(kEl) - x1 * std::sin(kEl);
@@ -10833,7 +10832,7 @@ class App {
       };
       auto project = [&](double x, double y, double z) { return view(turn(x, y, z)); };
       constexpr int kN = 40;
-      constexpr double kTau = 2 * 3.14159265358979323846;
+      constexpr double kTau = oi::kTwoPi;
       // A collar under it, which doesn't turn: what the head turns from.
       for (int i = 0; i < kN; ++i) {
         const double t0 = kTau * i / kN, t1 = kTau * (i + 1) / kN;
@@ -11245,7 +11244,7 @@ class App {
       if (n <= 0) return;
       std::vector<float> radii(static_cast<std::size_t>(n));
       std::memcpy(radii.data(), value->data + f->offset + f->data_offset, sizeof(float) * radii.size());
-      auto angle = [n](int i) { return 2.0 * 3.14159265358979323846 * i / n; };
+      auto angle = [n](int i) { return oi::kTwoPi * i / n; };
       double sum = 0;
       int seen = 0;
       for (int pass = 0; pass < 2; ++pass) {
@@ -11274,7 +11273,7 @@ class App {
       oi::Ellipse el;
       std::memcpy(&el, value->data + f->offset, sizeof el);
       if (std::isnan(el.center.x) || std::isnan(el.major) || std::isnan(el.minor)) return;
-      const float rot = static_cast<float>((std::isnan(el.angle) ? 0.0 : el.angle) * 3.14159265358979323846 / 180.0) + map.rotation;
+      const float rot = static_cast<float>((std::isnan(el.angle) ? 0.0 : el.angle) * oi::kRadPerDeg) + map.rotation;
       const ImVec2 radius(static_cast<float>(el.major * 0.5 * map.scale), static_cast<float>(el.minor * 0.5 * map.scale));
       const ImVec2 c = map.to_screen(el.center.x, el.center.y);
       dl->AddEllipse(c, radius, shadow, rot, 0, 4.0f);

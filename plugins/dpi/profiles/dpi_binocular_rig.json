@@ -21,7 +21,6 @@
   ],
   "settings": {
     "calibration.gaze.dpi.amplitude": 8.0,
-    "calibration.gaze.dpi.correction": "linear",
     "pipeline.glints.threshold": 245.0,
     "pipeline.pupil.threshold": 30.0,
     "source.spinnaker.frame_rate": 500.0

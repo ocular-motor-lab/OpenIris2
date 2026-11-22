@@ -28,8 +28,6 @@ namespace oi {
 namespace fs = std::filesystem;
 
 namespace {
-constexpr double kPi = 3.14159265358979323846;
-constexpr double kDeg = 180.0 / kPi;
 
 // The generic face for the head pose, mm, in the order of PosePoints. x toward the subject's left
 // (right in the image when facing the camera), y up, z toward the camera; the nose tip at 0.
@@ -58,7 +56,7 @@ double OneEuroFilter::filter(double value, double t, double unit) {
   if (dt <= 0 || dt > 1) dt = 1 / 30.0;
   last_t_ = t;
   auto alpha = [dt](double cutoff) {
-    const double tau = 1 / (2 * kPi * cutoff);
+    const double tau = 1 / (kTwoPi * cutoff);
     return 1 / (1 + tau / dt);
   };
   constexpr double kDerivativeCutoff = 1.0;
@@ -71,9 +69,9 @@ double OneEuroFilter::filter(double value, double t, double unit) {
 PosePoints project_head(const HeadMeasure& pose, int width, int height, double fov_deg) {
   // The head's orientation, as head_pose() reads it back: yaw about the vertical, then pitch, then
   // roll (with roll's sine scaled so that head_pose()'s roll comes out exactly).
-  const double y = -pose.yaw / kDeg;
-  const double p = -pose.pitch / kDeg;
-  const double r = std::asin(clamp1(std::sin(pose.roll / kDeg) / std::cos(pose.pitch / kDeg)));
+  const double y = -pose.yaw / kDegPerRad;
+  const double p = -pose.pitch / kDegPerRad;
+  const double r = std::asin(clamp1(std::sin(pose.roll / kDegPerRad) / std::cos(pose.pitch / kDegPerRad)));
   using M = std::array<std::array<double, 3>, 3>;
   auto mul = [](const M& a, const M& b) {
     M c{};
@@ -86,7 +84,7 @@ PosePoints project_head(const HeadMeasure& pose, int width, int height, double f
   const M rx{{{1, 0, 0}, {0, std::cos(p), -std::sin(p)}, {0, std::sin(p), std::cos(p)}}};
   const M rz{{{std::cos(r), -std::sin(r), 0}, {std::sin(r), std::cos(r), 0}, {0, 0, 1}}};
   const M head = mul(mul(ry, rx), rz);
-  const double f = width / 2.0 / std::tan(fov_deg / kDeg / 2);
+  const double f = width / 2.0 / std::tan(fov_deg / kDegPerRad / 2);
   PosePoints out{};
   for (std::size_t i = 0; i < kFaceModel.size(); ++i) {
     std::array<double, 3> v{};
@@ -113,7 +111,7 @@ HeadMeasure head_pose(const PosePoints& points, int width, int height, double fo
     model.emplace_back(kFaceModel[i][0], kFaceModel[i][1], kFaceModel[i][2]);
     image.emplace_back(points[i].x, points[i].y);
   }
-  const double f = width / 2.0 / std::tan(fov_deg / kDeg / 2);
+  const double f = width / 2.0 / std::tan(fov_deg / kDegPerRad / 2);
   const cv::Matx33d camera(f, 0, width / 2.0, 0, f, height / 2.0, 0, 0, 1);
   cv::Mat rvec, tvec;
   try {
@@ -131,9 +129,9 @@ HeadMeasure head_pose(const PosePoints& points, int width, int height, double fo
   }
   // Fick angles from where the face points (its z axis) and where its left (x axis) points.
   const double fx = r(0, 2), fy = r(1, 2), fz = r(2, 2);
-  h.yaw = std::atan2(-fx, fz) * kDeg;
-  h.pitch = std::asin(clamp1(fy)) * kDeg;
-  h.roll = std::asin(clamp1(r(1, 0))) * kDeg;
+  h.yaw = std::atan2(-fx, fz) * kDegPerRad;
+  h.pitch = std::asin(clamp1(fy)) * kDegPerRad;
+  h.roll = std::asin(clamp1(r(1, 0))) * kDegPerRad;
   const auto t = tvec.ptr<double>();
   h.x = -t[0];
   h.y = -t[1];

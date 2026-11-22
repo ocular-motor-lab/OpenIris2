@@ -150,6 +150,11 @@ TEST_CASE("column names follow the output IDs") {
   CHECK(column_name(EyelidsOpening::def(), 0, "upper") == "left_eyelids_opening_upper");
   CHECK(column_name(GazeAngles::def(), 1, "h") == "right_gaze_angles_h");
   CHECK(column_name(HeadOrientation::def(), -1, "euler.z") == "head_orientation_euler_z");
+  // The Torsion panel: the 3D eye model's orientation's third angle, each eye.
+  const auto torsion = panel_lines("torsion", nullptr, nlohmann::json::object());
+  REQUIRE(torsion.size() == 2);
+  CHECK(torsion[0].column == column_name(GazeEyeOrientation::def(), 0, "euler.x"));
+  CHECK(torsion[1].column == column_name(GazeEyeOrientation::def(), 1, "euler.x"));
   CHECK(column_name(HeadPosition::def(), -1, "position.x") == "head_position_x");
   CHECK(column_name(HeadTrackerPose::def(), -1, "position.x") == "head_tracker_pose_position_x");
   CHECK(column_name(PupilCenter::def(), 0, "center.x", 1) == "left_2_pupil_center_x");  // a second view of the eye

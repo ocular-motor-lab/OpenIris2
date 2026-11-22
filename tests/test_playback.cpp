@@ -1082,14 +1082,13 @@ TEST_CASE("N targets on a recording's fixations: each target typed in where the 
   INFO(st.dump());
   CHECK(st["active"] == false);
   REQUIRE(st["result"]["ok"] == true);
-  const auto correction = t.models().get("oi/model/gaze_correction");
-  REQUIRE(correction);
-  for (const char* eye : {"left", "right"}) {
-    INFO(eye);
-    CHECK(correction->quality["error_deg"][eye].get<double>() < 0.3);
-  }
   const auto eye = t.models().get("oi/model/eye");
   REQUIRE(eye);
+  for (const char* e : {"left", "right"}) {
+    INFO(e);
+    WARN("on fixations, " << e << ": the model's error at the targets " << eye->quality["error_deg"][e].get<double>() << "°");
+    CHECK(eye->quality["error_deg"][e].get<double>() < 0.3);  // the model's own (no correction unless chosen)
+  }
   CHECK(eye->by.find("on fixations") != std::string::npos);
   // Its file: a grid's, its frames tagged by the targets typed in, and how they were found.
   const Json file = read_json(st["result"]["file"].get<std::string>());

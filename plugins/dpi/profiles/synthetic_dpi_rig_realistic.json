@@ -21,7 +21,6 @@
   ],
   "settings": {
     "calibration.gaze.dpi.amplitude": 8.0,
-    "calibration.gaze.dpi.correction": "linear",
     "pipeline.dpi.blur": 1,
     "pipeline.dpi.p4.max_diameter": 7.0,
     "pipeline.dpi.p4.p1_exclusion": 20.0,

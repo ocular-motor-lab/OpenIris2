@@ -27,7 +27,6 @@ using Catch::Matchers::WithinAbs;
 
 namespace {
 
-constexpr double kDeg = 180.0 / 3.14159265358979323846;
 
 bool wait_for(const std::function<bool()>& done, double seconds) {
   const double end = now() + seconds;
@@ -56,7 +55,7 @@ TEST_CASE("parallax: each eye's own direction to a target, and where its line of
   CHECK(eyes[0].y == 31.5);  // the left eye to the subject's left
   CHECK(eyes[1].y == -31.5);
   // The center target at 600 mm: each eye turns inward (nasal), the left eye to the subject's right.
-  const double inward = std::atan2(31.5, 600.0) * kDeg;
+  const double inward = std::atan2(31.5, 600.0) * kDegPerRad;
   CHECK_THAT(eye_target({0, 0}, eyes[0], 600).h, WithinAbs(inward, 1e-12));
   CHECK_THAT(eye_target({0, 0}, eyes[1], 600).h, WithinAbs(-inward, 1e-12));
   CHECK_THAT(inward, WithinAbs(3.0, 0.01));
@@ -80,10 +79,10 @@ TEST_CASE("parallax: each eye's own direction to a target, and where its line of
   }
   // The head rolled 5° (right ear down): the left eye 2.75 mm up, the right one down. Each eye sees
   // the center target a little below or above: 0.26° apart, opposite ways.
-  const double up = 31.5 * std::sin(5.0 / kDeg);
+  const double up = 31.5 * std::sin(5.0 / kDegPerRad);
   const Target left = eye_target({0, 0}, {0, 31.5, up}, 600);
   const Target right = eye_target({0, 0}, {0, -31.5, -up}, 600);
-  CHECK_THAT(left.v, WithinAbs(-std::atan2(up, std::hypot(600.0, 31.5)) * kDeg, 1e-9));
+  CHECK_THAT(left.v, WithinAbs(-std::atan2(up, std::hypot(600.0, 31.5)) * kDegPerRad, 1e-9));
   CHECK_THAT(left.v - right.v, WithinAbs(-0.52, 0.01));
 }
 
@@ -209,7 +208,7 @@ TEST_CASE("the head in the rig: each eye's place, the head's roll and the eyes' 
     REQUIRE(model->values.contains("head"));
     const Json& head = model->values["head"];
     WARN(after << ": " << head.dump());
-    CHECK_THAT(head["roll_deg"].get<double>(), WithinAbs(true_roll, 2 * tolerance_mm / 60.0 / (3.14159265 / 180)));
+    CHECK_THAT(head["roll_deg"].get<double>(), WithinAbs(true_roll, 2 * tolerance_mm / 60.0 / kRadPerDeg));
     CHECK_THAT(head["eye_distance_mm"].get<double>(), WithinAbs(true_apart, 2 * tolerance_mm));
   };
 
@@ -224,7 +223,7 @@ TEST_CASE("the head in the rig: each eye's place, the head's roll and the eyes' 
     source->show_target(true, at.h, at.v, 600);
     // A frame taken once the eyes were on it 0.3 s: they turn 0.15 s after it appears, in the frames'
     // time, from the source's newest frame (at most 0.1 s past the latest sample's).
-    REQUIRE(oi::test::wait_frame_time(t, 0.1 + 0.15 + 0.3));
+    REQUIRE(oi::test::wait_frame_time(t, 0.1 + kSimulatedReactionS + 0.3));
     const auto s = t.latest_sample();
     std::array<double, kEyeCount> truth_h{}, truth_v{};
     bool both = true;
@@ -247,10 +246,11 @@ TEST_CASE("the head in the rig: each eye's place, the head's roll and the eyes' 
     if (!both) continue;
     const auto vergence = s->read<out::GazeVergence>();
     REQUIRE(vergence.good());
-    // Horizontal: within 0.004° (2026-11-17). Vertical: each eye's own vertical error (up to about
-    // 0.17° here, either way) adds up, measured −0.24° to +0.29°.
+    // Horizontal: within 0.004° (2026-11-17). Vertical: each eye's own vertical error, the model's
+    // alone (up to 0.22° here, either way), adds up: 0.41° off at worst (2026-11-21; 0.29° when a
+    // grid's correction was on by default).
     CHECK_THAT(vergence->h, WithinAbs(truth_h[0] - truth_h[1], 0.1));
-    CHECK_THAT(vergence->v, WithinAbs(truth_v[0] - truth_v[1], 0.4));
+    CHECK_THAT(vergence->v, WithinAbs(truth_v[0] - truth_v[1], 0.5));
     worst_vergence = std::max({worst_vergence, std::abs(vergence->h - (truth_h[0] - truth_h[1])),
                                std::abs(vergence->v - (truth_v[0] - truth_v[1]))});
   }
@@ -430,7 +430,7 @@ TEST_CASE("where an eye's globe is and shows: the eye model, the head's pose and
       // as the readers give them.
       const double left = after.translation.y - before.translation.y, up = after.translation.z - before.translation.z;
       const double roll = 2 * (std::atan2(after.rotation.x, after.rotation.w) -
-                               std::atan2(before.rotation.x, before.rotation.w)) * 180 / 3.14159265358979323846;
+                               std::atan2(before.rotation.x, before.rotation.w)) * kDegPerRad;
       const Pose moved = head_slipped(before, left, up, roll);
       const Pose slipped = cameras_slipped(before, left, up, roll);
       GlobeInView from_slip;
@@ -469,7 +469,7 @@ TEST_CASE("parallax: the 3D eye model on rendered eyes, each eye against its tru
       source->show_target(true, at.h, at.v, distance);
       // A frame taken once the eyes were on it 0.3 s: they turn 0.15 s after it appears, in the
       // frames' time, from the source's newest frame (at most 0.1 s past the latest sample's).
-      REQUIRE(oi::test::wait_frame_time(t, 0.1 + 0.15 + 0.3));
+      REQUIRE(oi::test::wait_frame_time(t, 0.1 + kSimulatedReactionS + 0.3));
       const auto s = t.latest_sample();
       std::array<double, kEyeCount> truth_h{};
       bool both = true;

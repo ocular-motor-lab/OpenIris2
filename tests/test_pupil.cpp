@@ -102,8 +102,8 @@ TEST_CASE("radii hidden by a glint are NaN, and quality drops") {
   render(r, p, 0.0);
   SyntheticTruth t = r.truth;
   const double edge = t.radius_at(std::atan2(1.0, 1.0));
-  t.glint_x = t.cx + edge * std::cos(std::numbers::pi / 4);
-  t.glint_y = t.cy + edge * std::sin(std::numbers::pi / 4);
+  t.glint_x = t.cx + edge * std::cos(kPi / 4);
+  t.glint_y = t.cy + edge * std::sin(kPi / 4);
   render_synthetic_eye(*r.frame.writable(), t, 0, 1);
   PupilParams pp;
   pp.angles = 32;
@@ -453,8 +453,8 @@ TEST_CASE("smoothing leaves glints to the image as it is") {
   render(r, p, 0.0);
   SyntheticTruth t = r.truth;
   const double edge = t.radius_at(std::atan2(1.0, 1.0));
-  t.glint_x = t.cx + edge * std::cos(std::numbers::pi / 4);
-  t.glint_y = t.cy + edge * std::sin(std::numbers::pi / 4);
+  t.glint_x = t.cx + edge * std::cos(kPi / 4);
+  t.glint_y = t.cy + edge * std::sin(kPi / 4);
   render_synthetic_eye(*r.frame.writable(), t, 0, 1);
   PupilParams pp;
   pp.angles = 32;

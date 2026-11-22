@@ -83,7 +83,7 @@ double fast_atan2(double y, double x) {
   const double s = a * a;
   double r = ((-0.0464964749 * s + 0.15931422) * s - 0.327622764) * s * a + a;
   if (ay > ax) r = 1.57079632679489661923 - r;
-  if (x < 0) r = 3.14159265358979323846 - r;
+  if (x < 0) r = kPi - r;
   if (y < 0) r = -r;
   return r;
 }
@@ -111,7 +111,7 @@ void radial_shape(const Levels& g, double cx, double cy, const PupilParams& p, i
   double center_v = 0;
   const bool center_ok = sample_level(g, cx, cy, center_v);
   for (int i = 0; i < n; ++i) {
-    const double theta = 2.0 * std::numbers::pi * i / n;
+    const double theta = kTwoPi * i / n;
     const double dx = std::cos(theta);
     const double dy = std::sin(theta);
     float radius = std::numeric_limits<float>::quiet_NaN();
@@ -310,7 +310,7 @@ bool edge_weighted_centroid(const Levels& g, const PupilMeasure& m, const PupilP
 
   // The edge's radius, and the iris's level, at an angle.
   auto at = [&](double theta, const std::array<double, kMaxRadialAngles>& of) {
-    double fi = theta / (2.0 * std::numbers::pi) * n;
+    double fi = theta / (kTwoPi) * n;
     if (fi < 0) fi += n;
     const int i0 = static_cast<int>(fi) % n;
     const int i1 = (i0 + 1) % n;
@@ -421,7 +421,7 @@ void reject_dents(double cx, double cy, float* radii, int n) {
   int k = 0;
   for (int i = 0; i < n; ++i) {
     if (std::isnan(radii[i])) continue;
-    const double t = 2.0 * std::numbers::pi * i / n;
+    const double t = kTwoPi * i / n;
     pts[static_cast<std::size_t>(k++)] = {radii[i] * std::cos(t), radii[i] * std::sin(t)};  // from the center
   }
   if (k < 3) return;
@@ -451,7 +451,7 @@ void reject_dents(double cx, double cy, float* radii, int n) {
   int from = 0;  // the hull's edge the last ray crossed: the rays go around as the hull does
   for (int i = 0; i < n; ++i) {
     if (std::isnan(radii[i])) continue;
-    const double t = 2.0 * std::numbers::pi * i / n;
+    const double t = kTwoPi * i / n;
     const double ux = std::cos(t), uy = std::sin(t);
     // Where the ray meets the hull: the edge it crosses going out, looked for from the last one's.
     double reach = radii[i];
@@ -539,7 +539,7 @@ double pupil_level(const Levels& g, double cx, double cy, const float* radii, in
   int count = 0;
   for (int i = 0; i < n; ++i) {
     if (std::isnan(radii[i])) continue;
-    const double t = 2.0 * std::numbers::pi * i / n;
+    const double t = kTwoPi * i / n;
     const Ray ray{g, p, cx, cy, std::cos(t), std::sin(t)};
     for (double r = 0.2 * radii[i]; r < 0.7 * radii[i]; r += 2.0) {
       double v = 0;
@@ -556,7 +556,7 @@ double pupil_level(const Levels& g, double cx, double cy, const float* radii, in
 void half_level_edges(const Levels& g, double cx, double cy, float* radii, int n, double pupil, const PupilParams& p) {
   for (int i = 0; i < n; ++i) {
     if (std::isnan(radii[i])) continue;
-    const double t = 2.0 * std::numbers::pi * i / n;
+    const double t = kTwoPi * i / n;
     const Ray ray{g, p, cx, cy, std::cos(t), std::sin(t)};
     const double r = radii[i];
     const double iris = ray.iris_past(r);
@@ -581,7 +581,7 @@ bool second_look(const Levels& g, double cx, double cy, float* radii, int n, dou
   bool found = false;
   for (int i = 0; i < n; ++i) {
     if (!std::isnan(radii[i])) continue;
-    const double t = 2.0 * std::numbers::pi * i / n;
+    const double t = kTwoPi * i / n;
     const Ray ray{g, p, cx, cy, std::cos(t), std::sin(t)};
     const double re = expected[static_cast<std::size_t>(i)];
     const double tol = neighbor_tolerance(re);
@@ -925,7 +925,7 @@ PupilMeasure approximate_pupil(const EyeImage& image, const PupilParams& p) {
   m.cx = region.x + (sx / n - 1) * step;
   m.cy = region.y + (sy / n - 1) * step;
   m.area = area;
-  m.diameter = 2.0 * std::sqrt(area / std::numbers::pi);
+  m.diameter = 2.0 * std::sqrt(area / kPi);
   m.status = Status::Good;
   m.quality = 1.0;
   return m;
@@ -1022,7 +1022,7 @@ PupilMeasure refine_pupil(const EyeImage& image, const PupilMeasure& approx, con
     m.mu20 = next.mu20;
     m.mu02 = next.mu02;
     m.mu11 = next.mu11;
-    m.diameter = 2.0 * std::sqrt(m.area / std::numbers::pi);
+    m.diameter = 2.0 * std::sqrt(m.area / kPi);
     found = true;
   }
   if (!found || !(m.area >= p.min_area())) {
@@ -1034,8 +1034,8 @@ PupilMeasure refine_pupil(const EyeImage& image, const PupilMeasure& approx, con
     m.cx = dark.cx;
     m.cy = dark.cy;
     m.area = dark.area;
-    m.diameter = 2.0 * std::sqrt(m.area / std::numbers::pi);
-    m.mu20 = m.mu02 = m.area / (4.0 * std::numbers::pi);  // a disc as large
+    m.diameter = 2.0 * std::sqrt(m.area / kPi);
+    m.mu20 = m.mu02 = m.area / (4.0 * kPi);  // a disc as large
     m.mu11 = 0.0;
   }
   // The radial shape's origin is the final centroid (spec 10.2).
@@ -1054,7 +1054,7 @@ Ellipse moment_ellipse(double cx, double cy, double mu20, double mu02, double mu
   e.center = {cx, cy};
   e.major = 4.0 * std::sqrt(std::max(0.0, mean + spread));
   e.minor = 4.0 * std::sqrt(std::max(0.0, mean - spread));
-  e.angle = 0.5 * std::atan2(2.0 * mu11, mu20 - mu02) * 180.0 / std::numbers::pi;
+  e.angle = 0.5 * std::atan2(2.0 * mu11, mu20 - mu02) * kDegPerRad;
   return e;
 }
 

@@ -9,6 +9,7 @@
 #include <functional>
 #include <vector>
 
+#include "openiris/measures.hpp"
 #include "sam.hpp"
 
 using Catch::Approx;
@@ -39,7 +40,7 @@ TEST_CASE("sam: a mask's edge is where its logits cross zero, to a fraction of a
   for (const Pt& p : edge) CHECK(std::hypot(p.x - 60.3, p.y - 47.8) == Approx(30.0).margin(0.05));
   CHECK(c.x == Approx(60.3).margin(0.1));
   CHECK(c.y == Approx(47.8).margin(0.1));
-  CHECK(area == Approx(3.14159 * 900).epsilon(0.02));
+  CHECK(area == Approx(oi::kPi * 900).epsilon(0.02));
 }
 
 TEST_CASE("sam: only the largest part of a mask counts", "[sam]") {
@@ -70,7 +71,7 @@ TEST_CASE("sam: a mask's outline leaves out the edges of holes in it", "[sam]") 
 TEST_CASE("sam: a robust circle ignores the points that aren't on it", "[sam]") {
   std::vector<Pt> p;
   for (int i = 0; i < 120; ++i) {
-    const double a = i * 3.0 * 3.14159265358979323846 / 180.0;
+    const double a = i * 3.0 * oi::kRadPerDeg;
     p.push_back({100 + 40 * std::cos(a), 80 + 40 * std::sin(a)});
   }
   for (int i = 0; i < 30; ++i) p.push_back({80.0 + i, 60.0});  // a lid's straight edge, inside the circle
@@ -149,7 +150,7 @@ TEST_CASE("sam: the head's movement comes out with the eye's corners", "[sam]") 
   // the right of it and 3 px up. Then the head shifts, rolls 10° and comes closer (1.25 times
   // bigger) with the eye still: the iris moves with the corners, and comes back to the same place.
   const oi::sam::HeadPlace ref{300.0, 200.0, 0.0, 60.0};
-  const double roll = 10.0 * 3.14159265358979323846 / 180.0, grow = 1.25;
+  const double roll = 10.0 * oi::kRadPerDeg, grow = 1.25;
   const oi::sam::HeadPlace now{340.0, 180.0, roll, 60.0 * grow};
   const double ix = 8.0, iy = -3.0;  // in the reference's frame
   double x = now.x + grow * (std::cos(roll) * ix - std::sin(roll) * iy);
@@ -230,7 +231,7 @@ TEST_CASE("sam: the skin around the eye is found again shifted, turned and neare
   // At the reference the eye looks to the right; then the head moves (23.4 px right, 17.8 px up,
   // 3° clockwise, 4% nearer) while the eye turns left in it, 40 px from where the head carried it.
   const auto ref = draw(skin, w, h, c, {}, eye_at(c, {c.x + 20, c.y}));
-  const double roll = 3.0 * 3.14159265358979323846 / 180.0, grow = 1.04;
+  const double roll = 3.0 * oi::kRadPerDeg, grow = 1.04;
   const oi::sam::Similarity moved{grow * std::cos(roll) - 1, grow * std::sin(roll), 23.4, -17.8};
   const Pt eye_now{c.x + moved.tx, c.y + moved.ty};
   const auto now = draw(skin, w, h, c, moved, eye_at(eye_now, {eye_now.x - 20, eye_now.y}));
@@ -251,7 +252,7 @@ TEST_CASE("sam: the skin around the eye is found again shifted, turned and neare
   REQUIRE(patch.find(now.data(), w, h, w, s, match));
   CHECK(s.tx == Approx(moved.tx).margin(0.05));
   CHECK(s.ty == Approx(moved.ty).margin(0.05));
-  CHECK(s.roll() * 180 / 3.14159265358979323846 == Approx(3.0).margin(0.02));
+  CHECK(s.roll() * oi::kDegPerRad == Approx(3.0).margin(0.02));
   CHECK(s.scale() == Approx(grow).margin(0.0005));
   CHECK(match > 0.99);
 

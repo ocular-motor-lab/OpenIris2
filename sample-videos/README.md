@@ -13,10 +13,12 @@ ffmpeg -i JorgeLeft.avi -vf "format=gray,tpad=start=1:start_mode=clone" -frames:
   -c:v libx264 -preset slow -crf 12 -bf 0 -pix_fmt yuv420p -color_range tv -movflags +faststart JorgeLeft.mp4
 ```
 
-`JorgeCalibration.json` is their calibration, which *Demo video* loads: the torsion reference, the
-best of frames 190 to 240, the steadiest look, as a calibration run's file (its model and the
-frames it chose from, [PLUGINS-SPEC 8.7](../docs/spec/PLUGINS-SPEC.md#87-calibration-files)). When
-the videos change, make it again with the tests: `openiris_tests "[.demo-calibration]"`.
+Their calibration, which *Demo video* loads in this order, each a calibration run's file (its models
+and the frames they were fitted on, [PLUGINS-SPEC 8.7](../docs/spec/PLUGINS-SPEC.md#87-calibration-files)):
+`JorgeEyeModels.json`, the eye models, each globe fitted by the iris from the eyes' own movements and
+placed by hand there (PLUGINS-SPEC 8.8.4), and `JorgeTorsionReference.json`, the torsion reference
+read on the iris through them and their cornea, the best of frames 190 to 240, the steadiest look. When the videos change, make them again with the tests, in this order:
+`openiris_tests "[.sample-eye-models]"`, then `openiris_tests "[.demo-calibration]"`.
 
 OpenIris 2 finds this folder in its source tree (on the computer it was built on), in the folder it
 runs from, or where `OPENIRIS_SAMPLE_VIDEOS` says.

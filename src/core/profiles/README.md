@@ -9,9 +9,9 @@ are:
 
 - **Basic synthetic eyes:** the rig is the synthetic eyes' own (PLUGINS-SPEC 8.9). The noisy one
   is a harder case: a lower rate, strong sensor noise, large eye movements.
-- **Demo video:** `calibration_file` is relative, and a built-in profile's relative path is its
-  source's files' folder: beside the sample videos, made from them by the test tagged
-  `[.demo-calibration]`.
+- **Demo video:** its `calibration_files` are relative, and a built-in profile's relative path is
+  its source's files' folder: beside the sample videos, the eye models first (made by the test
+  tagged `[.sample-eye-models]`), then the torsion reference read through them (`[.demo-calibration]`).
 - **Latency test:** pupil only, and no analysis: there's no gaze, so there would be no saccades
   (they read it), and nothing beside the pupil, for the latency.
 

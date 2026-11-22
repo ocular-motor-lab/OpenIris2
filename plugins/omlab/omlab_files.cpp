@@ -266,10 +266,10 @@ bool target_at(const std::vector<Trial>& trials, double t, double& h, double& v)
   if (tr.pursuit) {
     // As the app moves it (ExperimentTasks.swift, pursuitTrial).
     const double t1 = std::max(0.0, t - tr.start - tr.init_duration);
-    const double f = tr.amplitude_deg == 0 ? 0 : tr.peak_velocity / tr.amplitude_deg / 2 / std::numbers::pi;
-    const double s = std::sin(2 * std::numbers::pi * f * t1 + tr.phase_deg * std::numbers::pi / 180) * tr.amplitude_deg;
-    x += std::cos(tr.direction_deg * std::numbers::pi / 180) * s;
-    y += std::sin(tr.direction_deg * std::numbers::pi / 180) * s;
+    const double f = tr.amplitude_deg == 0 ? 0 : tr.peak_velocity / tr.amplitude_deg / 2 / kPi;
+    const double s = std::sin(kTwoPi * f * t1 + tr.phase_deg * kRadPerDeg) * tr.amplitude_deg;
+    x += std::cos(tr.direction_deg * kRadPerDeg) * s;
+    y += std::sin(tr.direction_deg * kRadPerDeg) * s;
   }
   h = x;
   v = -y;  // the app's y is down
@@ -349,7 +349,7 @@ VideoTrack read_video_track(const fs::path& file) {
       const std::uint64_t o = tkhd->start + 4 + (d[tkhd->start] == 1 ? 32 : 20) + 16;
       if (o + 44 <= tkhd->end) {
         const auto a = static_cast<std::int32_t>(be32(&d[o])), b = static_cast<std::int32_t>(be32(&d[o + 4]));
-        const double deg = std::atan2(static_cast<double>(b), static_cast<double>(a)) * 180 / std::numbers::pi;
+        const double deg = std::atan2(static_cast<double>(b), static_cast<double>(a)) * kDegPerRad;
         v.rotation = ((static_cast<int>(std::lround(deg / 90)) % 4) + 4) % 4 * 90;
         v.width = static_cast<int>(be32(&d[o + 36]) >> 16);
         v.height = static_cast<int>(be32(&d[o + 40]) >> 16);

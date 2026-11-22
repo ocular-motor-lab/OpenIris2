@@ -4,6 +4,10 @@
 //   openiris2-render --out DIR [--model "ray traced"|simple] [--setup goggles|headset|desk|dpi] [--lights one|two|ring|coaxial]
 //                    [--rig "one per eye"|"one eye"|"both eyes"|"three per eye"|"five cameras"] [--camera N] [--times 0,0.5,1.2] [--gaze h,v] [--width 640] [--height 480] [--overlay]
 //                    [--noise 2] [--samples 4] [--threads 0] [--led-power 1] [--exposure MS] [--bench N]
+//   openiris2-render --eye-model-figure FILE
+//
+// --eye-model-figure writes the eye model's figure for the documentation (docs/images/eye-model.svg,
+// PLUGINS-SPEC 8.5.3) from the code's own numbers (eye_figure.cpp), and nothing else.
 //
 // Images are PGM (gray), or PPM with --overlay (the truth drawn on them: pupil center blue, as
 // seen without the cornea cyan, P1 red, P2 orange, P3 magenta, P4 green, lid margins yellow).
@@ -18,6 +22,7 @@
 #include <string>
 #include <vector>
 
+#include "eye_figure.hpp"
 #include "openiris/frame.hpp"
 #include "openiris/rendered_eye.hpp"
 
@@ -33,7 +38,8 @@ void usage() {
   std::fprintf(stderr,
                "usage: openiris2-render --out DIR [--model \"ray traced\"|simple] [--setup goggles|headset|desk|dpi] [--lights one|two|ring|coaxial]\n"
                "       [--rig \"one per eye\"|\"one eye\"|\"both eyes\"|\"three per eye\"|\"five cameras\"] [--camera N] [--times 0,0.5] [--gaze h,v] [--width 640] [--height 480] [--overlay] [--noise 2]\n"
-               "       [--samples 4] [--threads 0] [--led-power 1] [--exposure MS] [--bench N]\n");
+               "       [--samples 4] [--threads 0] [--led-power 1] [--exposure MS] [--bench N]\n"
+               "       openiris2-render --eye-model-figure FILE   (the eye model's figure, docs/images/eye-model.svg)\n");
 }
 
 void mark(std::vector<Rgb>& img, int w, int h, double x, double y, Rgb c, int size) {
@@ -68,6 +74,8 @@ int main(int argc, char** argv) {
     };
     if (a == "--out") {
       out = next();
+    } else if (a == "--eye-model-figure") {
+      return write_eye_model_figure(next());
     } else if (a == "--setup") {
       const std::string s = next();
       bool ok = false;

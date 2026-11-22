@@ -164,8 +164,8 @@ module and are listed with the built-in profiles while it's on
 - **Pipeline:** `head.fixed` before the eyes; `pupil.centroid.approx` → `glints.p1` → `pupil.centroid` →
   `dpi.p4`. The slip's steps (`dpi.center`, `head.slip`) are there to add, off by default.
 - **Settings:** Ryan's defaults (pupil threshold 30, P1 threshold 245, the rest as in 5).
-- **Calibration:** `gaze.dpi`: the 3D eye model with P1 and P4 (9), 9 targets at ±8°, a linear
-  correction.
+- **Calibration:** `gaze.dpi`: the 3D eye model with P1 and P4 (9), 9 targets at ±8°; no correction
+  unless chosen (PLUGINS-SPEC 8.5).
 - **Monitor:** P4 − P1 (`dpi/p4_p1`) and the pupil.
 
 **"Synthetic DPI rig (basic)"**, to try the pipeline without a rig: the synthetic eyes with P4 turned on
@@ -395,8 +395,8 @@ inputs always, in case our fit ends up giving them different weights, or a nonli
   regression's rule says); with one target or by hand, the zero alone. A different weight, or a
   nonlinear function later, changes the fit, not the inputs.
 - **Gaze, the same way every frame:** from P1 and P4 when the pipeline has them (a choice made when
-  the pipeline is set up, not per frame); no P4 on a frame, no gaze. After a grid, the eye model's
-  correction (a polynomial on what the model leaves) on the signal's residuals: within the grid it
+  the pipeline is set up, not per frame); no P4 on a frame, no gaze. After a grid, the model alone
+  (the eye model's correction on the signal's residuals only when chosen): within the grid it
   matches the regression; beyond it, the sphere extrapolates.
 - **The slip from P1 and P4,** not the glint and the pupil (whose center drifts with its size): a dpi
   step gives the eye's center (`oi/eye/center`) from 1.88 P1 − 0.88 P4 (P1 − (5.7 / 6.5)(P4 − P1): in
@@ -411,7 +411,7 @@ inputs always, in case our fit ends up giving them different weights, or a nonli
 
 **As built (2026-11-17).** The eye model's hook (`EyeModelSignal`: declare, read, fit, gaze, and
 center for `center_seen_px`), `gaze.dpi` on it, `dpi.center`, the profiles, and a setting for the
-eye model's correction (`correction`: quadratic, the default, or linear, the DPI profiles' choice).
+eye model's correction (`correction`; since 2026-11-21 `none` by default, the DPI profiles' too).
 On the rendered DPI eyes:
 - **The grid** fits P4's sphere at 6.1 mm (Le Grand's 6.5) and P1's weight at 1.07 to 1.08: the
   data does weigh P1 a little apart from P4. 0.13° from the model alone at the targets, 0.06° to
@@ -419,7 +419,10 @@ On the rendered DPI eyes:
 - **Against the regression it replaced,** the same grid, then where the eyes look: between the
   targets (within ±8°) 0.22° at worst for both, 0.12° and 0.11° medians; beyond them (±9°) 0.21°
   against 0.24°. With a quadratic correction the model was 0.27° at worst between the targets and
-  0.14° beyond: the linear one matches the regression inside, as the PI asked.
+  0.14° beyond: the linear one matches the regression inside, as the PI asked. Measured again
+  2026-11-21: the model alone 0.22° at worst between the targets and 0.21° beyond, with the linear
+  correction 0.21° and 0.23°, the regression 0.23° and 0.26°: the model alone matches the
+  regression inside and does best beyond, so no correction by default.
 - **The head drifting** 1.5 mm left and 1 mm down after one target, with the slip's steps added: the
   slip (from `dpi.center`) within 0.01 mm, P1's predicted place within 0.02 mm, P4's within 0.07 mm,
   gaze within 0.5° (one target, an average eye).

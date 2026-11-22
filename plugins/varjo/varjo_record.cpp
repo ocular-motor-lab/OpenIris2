@@ -10,7 +10,6 @@ namespace oi::varjo {
 
 namespace {
 
-constexpr double kDeg = 180.0 / std::numbers::pi;
 
 using M3 = std::array<std::array<double, 3>, 3>;  // [row][column]
 
@@ -69,9 +68,9 @@ Quaternion quaternion_of(const M3& r) {
 
 // Right-hand angles about z, then y, then x (R = Rz Ry Rx: quaternion_from_euler_zyx's), deg.
 Euler euler_zyx_of(const M3& r) {
-  return {.z = std::atan2(r[1][0], r[0][0]) * kDeg,
-          .y = std::asin(std::clamp(-r[2][0], -1.0, 1.0)) * kDeg,
-          .x = std::atan2(r[2][1], r[2][2]) * kDeg};
+  return {.z = std::atan2(r[1][0], r[0][0]) * kDegPerRad,
+          .y = std::asin(std::clamp(-r[2][0], -1.0, 1.0)) * kDegPerRad,
+          .x = std::atan2(r[2][1], r[2][2]) * kDegPerRad};
 }
 
 }  // namespace
@@ -114,8 +113,8 @@ void varjo_gaze_from_head_direction(const Vec3& d, double (&f)[3]) {
 }
 
 void fick_angles(const Vec3& d, double& h_deg, double& v_deg) {
-  h_deg = std::atan2(-d.y, d.x) * kDeg;
-  v_deg = std::atan2(d.z, std::hypot(d.x, d.y)) * kDeg;
+  h_deg = std::atan2(-d.y, d.x) * kDegPerRad;
+  v_deg = std::atan2(d.z, std::hypot(d.x, d.y)) * kDegPerRad;
 }
 
 // ---------------------------------------------------------------------------------------------

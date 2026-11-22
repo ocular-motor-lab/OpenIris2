@@ -30,13 +30,13 @@ TEST_CASE("a rotated square maps its resampled pixels onto the image") {
   REQUIRE(level.bounding_box() == Rect{68, 18, 64, 64});
 
   // Turned a quarter: +u in the resampled image goes down (+y) in the image.
-  const RotatedSquare turned{100, 50, 64, 3.14159265358979 / 2};
+  const RotatedSquare turned{100, 50, 64, kPi / 2};
   auto a = turned.to_image({31.5, 31.5}, 64);
   auto b = turned.to_image({41.5, 31.5}, 64);
   REQUIRE(b.x - a.x == Approx(0).margin(1e-9));
   REQUIRE(b.y - a.y == Approx(10));
   // At 45 degrees the bounding box is √2 times larger.
-  const Rect box = RotatedSquare{0, 0, 100, 3.14159265358979 / 4}.bounding_box();
+  const Rect box = RotatedSquare{0, 0, 100, kPi / 4}.bounding_box();
   REQUIRE(box.width == 142);
 }
 

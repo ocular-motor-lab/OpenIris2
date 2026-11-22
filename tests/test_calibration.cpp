@@ -55,24 +55,24 @@ TEST_CASE("grid targets: center first, then rows from the top, spanning the ampl
 
 TEST_CASE("targets are Fick angles: drawn where that line of sight meets the screen, and back (PLUGINS-SPEC 8.3)") {
   using Catch::Matchers::WithinAbs;
-  constexpr double kPi = 3.14159265358979323846, d = 600;
+  constexpr double d = 600;
   double x = 0, y = 0;
   // Straight across and straight up: the plain tangents.
   REQUIRE(fick_to_screen(15, 0, d, x, y));
-  CHECK_THAT(x, WithinAbs(d * std::tan(15 * kPi / 180), 1e-9));
+  CHECK_THAT(x, WithinAbs(d * std::tan(15 * kRadPerDeg), 1e-9));
   CHECK_THAT(y, WithinAbs(0, 1e-9));
   REQUIRE(fick_to_screen(0, 15, d, x, y));
   CHECK_THAT(x, WithinAbs(0, 1e-9));
-  CHECK_THAT(y, WithinAbs(d * std::tan(15 * kPi / 180), 1e-9));
+  CHECK_THAT(y, WithinAbs(d * std::tan(15 * kRadPerDeg), 1e-9));
   // A corner: the vertical is the Fick elevation, so the target sits higher than straight up's,
   // by 1 / cos h (3.5 % at 15°: 5.7 mm at 600 mm).
   REQUIRE(fick_to_screen(15, 15, d, x, y));
-  CHECK_THAT(x, WithinAbs(d * std::tan(15 * kPi / 180), 1e-9));
-  CHECK_THAT(y, WithinAbs(d * std::tan(15 * kPi / 180) / std::cos(15 * kPi / 180), 1e-9));
+  CHECK_THAT(x, WithinAbs(d * std::tan(15 * kRadPerDeg), 1e-9));
+  CHECK_THAT(y, WithinAbs(d * std::tan(15 * kRadPerDeg) / std::cos(15 * kRadPerDeg), 1e-9));
   // That point's line of sight is 15° up from the horizontal plane: the Fick elevation, asin of
   // the direction's up component.
   const double up = y / std::sqrt(x * x + y * y + d * d);
-  CHECK_THAT(std::asin(up) * 180 / kPi, WithinAbs(15, 1e-9));
+  CHECK_THAT(std::asin(up) * kDegPerRad, WithinAbs(15, 1e-9));
   // And back, everywhere a target goes.
   for (double h : {-30.0, -12.5, 0.0, 7.0, 25.0}) {
     for (double v : {-20.0, -3.0, 0.0, 9.5, 20.0}) {
@@ -366,9 +366,8 @@ TEST_CASE("the head from a tracker: its reference set by a gaze calibration's on
   CHECK_THAT(yaw, Catch::Matchers::WithinAbs(10, 1e-9));
   CHECK_THAT(pitch, Catch::Matchers::WithinAbs(-5, 1e-9));
   CHECK_THAT(roll, Catch::Matchers::WithinAbs(2, 1e-9));
-  constexpr double kRad = 3.14159265358979323846 / 180;
-  CHECK_THAT(p->position.x, Catch::Matchers::WithinAbs(10 * std::cos(40 * kRad), 1e-9));
-  CHECK_THAT(p->position.y, Catch::Matchers::WithinAbs(10 * std::sin(40 * kRad), 1e-9));
+  CHECK_THAT(p->position.x, Catch::Matchers::WithinAbs(10 * std::cos(40 * kRadPerDeg), 1e-9));
+  CHECK_THAT(p->position.y, Catch::Matchers::WithinAbs(10 * std::sin(40 * kRadPerDeg), 1e-9));
   CHECK_THAT(p->position.z, Catch::Matchers::WithinAbs(0, 1e-9));
   // No tracker and no face: the head isn't measured.
   s = bench.blank();
@@ -568,6 +567,8 @@ TEST_CASE("the gaze basis: how each sample's gaze was made, its values as the de
   CHECK(of(false, false, 40, 40, none) == kFitted);  // no range recorded: never outside
   CHECK(of(false, false, 5, 5, grid, true) == kTaught);  // fitted to another tracker's gaze
   CHECK(of(false, false, 12, 0, grid, true) == kTaughtOutside);
+  CHECK(of(false, false, 5, 5, grid, false, true) == kCorrected);  // the correction chosen after a grid
+  CHECK(of(false, false, 12, 0, grid, false, true) == kCorrectedOutside);
   // An eye's own targets are lopsided (PLUGINS-SPEC 8.12): the left eye's on a ±10° grid at 600 mm
   // go from about −7° to +13°: outside at −8.5° already, not at +13.5°.
   GazeRange left;
@@ -583,7 +584,7 @@ TEST_CASE("the gaze basis: how each sample's gaze was made, its values as the de
       if (f.id == "basis") basis = &f;
     }
     REQUIRE(basis);
-    REQUIRE(basis->values.size() == 8);
+    REQUIRE(basis->values.size() == 10);
     CHECK(basis->values[kFitted] == "fitted");
     CHECK(basis->values[kFittedOutside] == "fitted, outside");
     CHECK(basis->values[kFallback] == "fallback");
@@ -592,5 +593,7 @@ TEST_CASE("the gaze basis: how each sample's gaze was made, its values as the de
     CHECK(basis->values[kTaughtOutside] == "taught, outside");
     CHECK(basis->values[kAverage] == "average");
     CHECK(basis->values[kByHand] == "by hand");
+    CHECK(basis->values[kCorrected] == "corrected");
+    CHECK(basis->values[kCorrectedOutside] == "corrected, outside");
   }
 }

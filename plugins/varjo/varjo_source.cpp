@@ -26,7 +26,6 @@ namespace oi::varjo {
 
 namespace {
 
-constexpr double kTwoPi = 2.0 * std::numbers::pi;
 constexpr int kCameras = 2;
 constexpr int kWidth = 640;  // Varjo's eye camera images, until the headset says (VARJO-SPEC 1)
 constexpr int kHeight = 480;
@@ -305,7 +304,7 @@ class VarjoSource : public FrameSource {
     for (double was = latest_t_.load(); t > was && !latest_t_.compare_exchange_weak(was, t);) {
     }
     Look look;
-    if (target_visible_.load() && t - target_since_.load() >= 0.15) {
+    if (target_visible_.load() && t - target_since_.load() >= kSimulatedReactionS) {
       look = {true, {target_h_[0].load(), target_h_[1].load()}, {target_v_[0].load(), target_v_[1].load()}};
     }
     const SimulatedTruth truth = simulated_truth(t, p, look);

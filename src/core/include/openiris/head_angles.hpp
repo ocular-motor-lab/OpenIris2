@@ -33,7 +33,7 @@ inline void ypr_from_head_euler(const Euler& e, double& yaw, double& pitch, doub
 /// The rotation of right-hand Euler angles (degrees) applied about z, then y, then x (intrinsic
 /// ZYX), as a unit quaternion.
 [[nodiscard]] inline Quaternion quaternion_from_euler_zyx(const Euler& deg) {
-  constexpr double kHalfRad = 3.14159265358979323846 / 360.0;
+  constexpr double kHalfRad = kPi / 360.0;
   const double cz = std::cos(deg.z * kHalfRad), sz = std::sin(deg.z * kHalfRad);
   const double cy = std::cos(deg.y * kHalfRad), sy = std::sin(deg.y * kHalfRad);
   const double cx = std::cos(deg.x * kHalfRad), sx = std::sin(deg.x * kHalfRad);
@@ -45,17 +45,16 @@ inline void ypr_from_head_euler(const Euler& e, double& yaw, double& pitch, doub
 
 /// A turn of `deg` about z (up), right-hand: + to the subject's left.
 [[nodiscard]] inline Quaternion quaternion_about_z(double deg) {
-  constexpr double kHalfRad = 3.14159265358979323846 / 360.0;
+  constexpr double kHalfRad = kPi / 360.0;
   return Quaternion{.w = std::cos(deg * kHalfRad), .x = 0, .y = 0, .z = std::sin(deg * kHalfRad)};
 }
 /// The right-hand Euler angles (degrees, about z, then y, then x) of a unit quaternion: the inverse
 /// of quaternion_from_euler_zyx.
 [[nodiscard]] inline Euler euler_zyx_from_quaternion(const Quaternion& q) {
-  constexpr double kDeg = 180.0 / 3.14159265358979323846;
   const double s = std::clamp(2 * (q.w * q.y - q.z * q.x), -1.0, 1.0);
-  return Euler{.z = std::atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z)) * kDeg,
-               .y = std::asin(s) * kDeg,
-               .x = std::atan2(2 * (q.w * q.x + q.y * q.z), 1 - 2 * (q.x * q.x + q.y * q.y)) * kDeg};
+  return Euler{.z = std::atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z)) * kDegPerRad,
+               .y = std::asin(s) * kDegPerRad,
+               .x = std::atan2(2 * (q.w * q.x + q.y * q.z), 1 - 2 * (q.x * q.x + q.y * q.y)) * kDegPerRad};
 }
 [[nodiscard]] inline Vec3 head_position_from_camera(double right, double up, double distance) {
   return Vec3{.x = -distance, .y = -right, .z = up};

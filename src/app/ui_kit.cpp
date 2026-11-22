@@ -10,6 +10,8 @@
 
 #include <implot.h>
 
+#include "openiris/measures.hpp"
+
 #include "cousine_regular.h"
 #include "roboto_medium.h"
 
@@ -362,7 +364,7 @@ void draw_icon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col) {
     case Icon::Lock: {
       // A padlock: the shackle's arch over a body.
       const float bw = h * 0.75f, top = c.y - h * 0.05f;
-      dl->PathArcTo(ImVec2(c.x, top - h * 0.05f), h * 0.45f, 3.14159265f, 2 * 3.14159265f, 12);
+      dl->PathArcTo(ImVec2(c.x, top - h * 0.05f), h * 0.45f, static_cast<float>(oi::kPi), static_cast<float>(oi::kTwoPi), 12);
       dl->PathStroke(col, 0, 1.6f);
       dl->AddLine(ImVec2(c.x - h * 0.45f, top - h * 0.05f), ImVec2(c.x - h * 0.45f, top), col, 1.6f);
       dl->AddLine(ImVec2(c.x + h * 0.45f, top - h * 0.05f), ImVec2(c.x + h * 0.45f, top), col, 1.6f);
@@ -390,7 +392,7 @@ void draw_icon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col) {
       for (int i = 0; i < n; ++i) {
         const float t = static_cast<float>(i) / static_cast<float>(n - 1);
         const float x = c.x - h + t * s;
-        const float y = h * 0.6f * std::sin(t * 3.14159f);
+        const float y = h * 0.6f * std::sin(t * static_cast<float>(oi::kPi));
         pts[i] = ImVec2(x, c.y - y);
         pts[2 * n - 1 - i] = ImVec2(x, c.y + y);
       }

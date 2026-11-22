@@ -97,7 +97,7 @@ class HeadSkinStage : public Stage {
     const sam::Pt c = patch_.center();
     v.set(skin_,
           {.center = {c.x + s.tx + roi.x, c.y + s.ty + roi.y},
-           .roll = s.roll() * 180.0 / 3.14159265358979323846,
+           .roll = s.roll() * kDegPerRad,
            .scale = s.scale()},
           Status::Good, match);
   }

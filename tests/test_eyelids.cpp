@@ -171,85 +171,18 @@ TEST_CASE("eyelids.edges: what it costs per frame and view, on the sample videos
 }
 
 
-// The sample videos' eye models (PLUGINS-SPEC 24.10, decision 5): placed from their frames as the hand
-// placement starts (8.8.1), not by a calibration. The eye's center from the glints: on the line from
-// the pupil through the glint, 1.2 times beyond it (a light at the camera), the median over every
-// frame; the pixel size from the iris, 144 px across for 11.7 mm. No zero: the camera where the
-// profile's rig puts it. The eye's corners (decision 7, by hand): the outer ones where the lids meet
-// in the pictures; the inner ones, beyond them, where the margins converge toward (read by eye).
-const std::string kSampleEyeModels = std::string(OPENIRIS_SOURCE_DIR) + "/tests/data/sample-videos-eye-models.json";
-
-// Makes them again, when the videos change. Hidden: run it by its tag, [.sample-eye-models].
-TEST_CASE("eyelids.edges: the sample videos' eye models, made again", "[.sample-eye-models]") {
-  const auto files = find_sample_videos();
-  if (!video_files_supported() || files.size() < 2) SKIP("needs OpenCV and the sample videos");
-  std::array<std::vector<double>, 2> cx, cy;
-  {
-    Tracker t;
-    REQUIRE(t.load_profile("Demo video").empty());
-    t.use_source(make_video_source(files, false));
-    std::mutex m;
-    t.on_sample([&](const SampleRef& s) {
-      for (int e = 0; e < 2; ++e) {
-        const Eye eye = e == 0 ? Eye::Left : Eye::Right;
-        const auto p = s->read<out::PupilCenter>(eye);
-        const auto g = s->read<out::Glints>(eye);
-        if (!p.good() || !g || g->glints.count < 1) continue;
-        const Point& gl = g->glints.items[0].position;
-        std::lock_guard lock(m);
-        cx[static_cast<std::size_t>(e)].push_back(gl.x + 1.2 * (gl.x - p->center.x));
-        cy[static_cast<std::size_t>(e)].push_back(gl.y + 1.2 * (gl.y - p->center.y));
-      }
-    });
-    t.start(Pacing::AsFastAsPossible);
-    REQUIRE(t.wait_until_finished(120.0));
-    t.stop();
-  }
-  auto med = [](std::vector<double> v) {
-    std::nth_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2), v.end());
-    return v[v.size() / 2];
-  };
-  Tracker t;
-  REQUIRE(t.load_profile("Demo video").empty());
-  t.commands().invoke("models.reset", {{"id", "oi/model/torsion_reference"}});  // the eye model alone
-  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.eye_model"})}});
-  t.use_source(make_video_source(files, true));
-  t.start(Pacing::RealTime);
-  const double until = now() + 30;
-  while (t.stats().live_processed < 10 && now() < until) sleep_until(now() + 0.01);
-  REQUIRE(t.stats().live_processed >= 10);
-  t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "by_hand"}});
-  Json placed = Json::object();
-  for (int e = 0; e < 2; ++e) {
-    REQUIRE(cx[static_cast<std::size_t>(e)].size() > 1000);
-    placed[e == 0 ? "left" : "right"] = {{"center", {med(cx[static_cast<std::size_t>(e)]), med(cy[static_cast<std::size_t>(e)])}},
-                                         {"mm_per_px", 11.7 / 144.0},
-                                         {"shape", eye_shape_json(EyeShape{})},
-                                         {"kappa_deg", {e == 0 ? 5.0 : -5.0, 0.0}}};
-    placed[e == 0 ? "left" : "right"]["corners"] = e == 0 ? Json{{"inner", {390.0, 140.0}}, {"outer", {14.0, 132.0}}}
-                                                          : Json{{"inner", {-85.0, 125.0}}, {"outer", {285.0, 114.0}}};
-  }
-  t.commands().invoke("calibration.place", {{"placed", placed}});
-  INFO(t.calibration_status().dump());
-  REQUIRE(t.calibration_status()["result"]["ok"] == true);
-  // The run's file (the one kind of calibration file: its models and its frame), kept with the tests.
-  const std::filesystem::path run = t.calibration_status()["result"]["file"].get<std::string>();
-  t.stop();
-  CHECK(read_calibration_file(run)["models"].size() == 2);  // the eye model and the head model
-  std::filesystem::copy_file(run, kSampleEyeModels, std::filesystem::copy_options::overwrite_existing);
-  WARN("the sample videos' eye models: " << placed.dump() << " in " << kSampleEyeModels);
-}
+// The sample videos' eye models (PLUGINS-SPEC 24.10, decision 5): the Demo video profile loads
+// them, fitted by the iris from the eyes' own movements (tests/test_iris_fit.cpp, [.sample-eye-models]).
 
 TEST_CASE("eyelids.edges on the sample videos, on their eye models: the lids through the corners, in degrees") {
   const auto files = find_sample_videos();
   if (!video_files_supported() || files.size() < 2) SKIP("needs OpenCV and the sample videos");
   Tracker t;
-  REQUIRE(t.load_profile("Demo video").empty());
+  REQUIRE(t.load_profile("Demo video").empty());  // with the eye models
+  REQUIRE(t.models().get("oi/model/eye"));
   t.use_source(make_video_source(files, false));  // played once, every frame
   t.add_step("eyelids.edges");
   REQUIRE(t.plugin_problems().empty());
-  const Json loaded = t.commands().invoke("calibration.load", {{"file", kSampleEyeModels}, {"pipeline", "keep"}});
-  INFO(loaded.dump());
   struct Globe : Row {
     double upper_deg[2] = {kNaN, kNaN};
     Point inner[2], outer[2];
@@ -344,7 +277,7 @@ TEST_CASE("eyelids.edges: what it costs per frame and view on the eye model, on 
   t.use_source(make_video_source(files, false));
   t.add_step("test.timed_eyelids");
   REQUIRE(t.plugin_problems().empty());
-  t.commands().invoke("calibration.load", {{"file", kSampleEyeModels}, {"pipeline", "keep"}});
+  REQUIRE(t.models().get("oi/model/eye"));  // the profile's
   t.start(Pacing::AsFastAsPossible);
   REQUIRE(t.wait_until_finished(120.0));
   t.stop();

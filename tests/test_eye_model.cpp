@@ -175,7 +175,7 @@ TEST_CASE("the eye model's geometry: a line of sight to the image and back") {
   g.center_y = 120;
   double x = 0, y = 0;
   REQUIRE(eye_project(g, 10, 0, x, y));
-  CHECK_THAT(x, WithinAbs(160 + 150 * std::sin(10 * 3.14159265358979323846 / 180), 1e-9));
+  CHECK_THAT(x, WithinAbs(160 + 150 * std::sin(10 * kRadPerDeg), 1e-9));
   CHECK_THAT(y, WithinAbs(120, 1e-9));
   REQUIRE(eye_project(g, 0, 10, x, y));
   CHECK(y < 120);
@@ -249,7 +249,7 @@ TEST_CASE("the model's camera follows the camera seen from the globe as one rota
                            .roll = model.roll + to.roll - from.roll, .direct_view = direct};
     const Vec3 s = eye_camera_axes(summed).toward;
     const double off = std::acos(std::clamp(s.x * want.toward.x + s.y * want.toward.y + s.z * want.toward.z, -1.0, 1.0)) * 180 /
-                       3.14159265358979323846;
+                       kPi;
     WARN("the angles summed put the camera " << off << "° off");
     CHECK(off > 0.5);
     // Nothing turned: the model's camera; the model the poses' camera: where the poses put it now.
@@ -271,7 +271,7 @@ TEST_CASE("the eye's orientation: Listing's law, kappa a turn fixed in the eye, 
   auto angle_between = [](const Vec3& a, const Vec3& b) {
     const Vec3 c{.x = a.y * b.z - a.z * b.y, .y = a.z * b.x - a.x * b.z, .z = a.x * b.y - a.y * b.x};
     return std::atan2(std::sqrt(c.x * c.x + c.y * c.y + c.z * c.z), a.x * b.x + a.y * b.y + a.z * b.z) * 180 /
-           3.14159265358979323846;
+           kPi;
   };
   const Vec3 ahead{.x = 1, .y = 0, .z = 0};
   double worst_added = 0;
@@ -290,8 +290,8 @@ TEST_CASE("the eye's orientation: Listing's law, kappa a turn fixed in the eye, 
           CHECK(angle_between(line_of_sight(axis, kh, kv, t), line) < 1e-9);
           // Kappa added to the axis's angles instead, the eye obeying Listing's law: off.
           if (t == 0.0) {
-            const double ah = std::atan2(-axis.y, axis.x) * 180 / 3.14159265358979323846 + kh;
-            const double av = std::asin(axis.z) * 180 / 3.14159265358979323846 + kv;
+            const double ah = std::atan2(-axis.y, axis.x) * kDegPerRad + kh;
+            const double av = std::asin(axis.z) * kDegPerRad + kv;
             worst_added = std::max(worst_added, angle_between(fick_direction(ah, av), line));
           }
         }
@@ -301,8 +301,8 @@ TEST_CASE("the eye's orientation: Listing's law, kappa a turn fixed in the eye, 
   CHECK(worst_added > 0.5);
   // Straight ahead with no torsion: the pupil's axis kappa away, as its Fick angles say.
   const Vec3 axis = rotate(kappa_turn(5.0, 2.0), ahead);
-  CHECK_THAT(std::atan2(-axis.y, axis.x) * 180 / 3.14159265358979323846, WithinAbs(-5.0, 1e-12));
-  CHECK_THAT(std::asin(axis.z) * 180 / 3.14159265358979323846, WithinAbs(-2.0, 1e-12));
+  CHECK_THAT(std::atan2(-axis.y, axis.x) * kDegPerRad, WithinAbs(-5.0, 1e-12));
+  CHECK_THAT(std::asin(axis.z) * kDegPerRad, WithinAbs(-2.0, 1e-12));
   // Through the image and back.
   EyeGeometry g;
   g.center_x = 320;
@@ -387,7 +387,7 @@ TEST_CASE("a grid measures the cornea from the glints, on the pupil and on the v
       CHECK_THAT(read.eye.shape.cornea_offset_mm / read.eye.shape.pupil_distance_mm,
                  WithinAbs(truth.cornea_offset_mm / truth.pupil_distance_mm, 0.005));
       CHECK_THAT(read.eye.shape.pupil_distance_mm, WithinAbs(truth.pupil_distance_mm, 0.15));
-      CHECK(m->quality["model_error_deg"][key].get<double>() < 0.02);
+      CHECK(m->quality["error_deg"][key].get<double>() < 0.02);
     }
   }
 }
@@ -537,6 +537,8 @@ TEST_CASE("a grid fits the eye, the camera where the rig says, corrects what's l
     INFO((glints ? "pupil-to-glint vector" : "pupil"));
     Bench bench;
     bench.settings.set("calibration.gaze.eye_model.use_glints", glints);
+    // The correction chosen (none by default): gaze then reads corrected, the model's own error kept.
+    REQUIRE(bench.settings.set("calibration.gaze.eye_model.correction", std::string("quadratic")).empty());
     // Each camera below and to the side, rolled, where the rig says: the grid takes it from there
     // (PLUGINS-SPEC 8.12).
     for (const auto& [c, az, el, roll] : {std::tuple{0, 9.0, -21.0, 4.0}, std::tuple{1, -7.0, -19.0, -3.0}}) {
@@ -547,11 +549,15 @@ TEST_CASE("a grid fits the eye, the camera where the rig says, corrects what's l
                            EyeCamera{.azimuth = az, .elevation = el, .roll = roll});
       set_camera_rig(bench.settings, c, rig, ChangeOrigin::Code);
     }
-    // Not a typical eye (bigger, its kappa its own), its cameras where the rig says.
+    // Not a typical eye (bigger, its iris too, as the subject's width says; its kappa its own), its
+    // cameras where the rig says.
     Subject subject = Subject::typical(bench);
     subject.glints = glints;
-    subject.eyes[0].shape = EyeShape{}.scaled_to(11.3);
-    subject.eyes[1].shape = EyeShape{}.scaled_to(11.3);
+    for (Eye3D& eye : subject.eyes) {
+      eye.shape = EyeShape{}.scaled_to(11.3);
+      eye.iris_mm = kTypicalIrisMm * 11.3 / EyeShape{}.pupil_distance_mm;
+    }
+    REQUIRE(bench.settings.set("subject.iris_mm", subject.eyes[0].iris_mm).empty());
     subject.eyes[0].kappa_h = 4.1;
     subject.eyes[0].kappa_v = 1.2;
     subject.eyes[1].kappa_h = -5.6;
@@ -562,9 +568,12 @@ TEST_CASE("a grid fits the eye, the camera where the rig says, corrects what's l
     REQUIRE(r.ok);
     const auto correction = bench.models.get("oi/model/gaze_correction");
     REQUIRE(correction);
+    const auto model = bench.models.get("oi/model/eye");
+    REQUIRE(model);
     for (const char* eye : {"left", "right"}) {
       INFO(eye);
-      CHECK(correction->quality["model_error_deg"][eye].get<double>() < 0.1);
+      CHECK(model->quality["error_deg"][eye].get<double>() < 0.1);
+      CHECK(correction->quality["model_error_deg"][eye] == model->quality["error_deg"][eye]);
       CHECK(correction->quality["error_deg"][eye].get<double>() < 0.05);
     }
     auto check = [&](const Subject& now, double within) {
@@ -574,6 +583,7 @@ TEST_CASE("a grid fits the eye, the camera where the rig says, corrects what's l
         auto s = now.sample(bench, h, v);
         for (const auto& g : bench.gaze(*s)) {
           REQUIRE(g.good());
+          CHECK(g->basis == gaze_basis::kCorrected);
           worst = std::max(worst, std::hypot(g->h - h, g->v - v));
         }
       }
@@ -643,11 +653,16 @@ TEST_CASE("the eye model on synthetic eyes: one target, then a grid") {
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 20.0));
   INFO(t.calibration_status().dump());
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
-  const auto correction = t.models().get("oi/model/gaze_correction");
-  REQUIRE(correction);
+  // The model alone (no correction unless chosen): its own error at the targets.
+  CHECK_FALSE(t.models().get("oi/model/gaze_correction"));
+  const auto grid = t.models().get("oi/model/eye");
+  REQUIRE(grid);
   for (const char* eye : {"left", "right"}) {
     INFO(eye);
-    CHECK(correction->quality["error_deg"][eye].get<double>() < 0.3);
+    WARN("synthetic eyes, " << eye << ": the model's error at the grid's targets "
+                            << grid->quality["error_deg"][eye].get<double>() << "°, at most "
+                            << grid->quality["max_error_deg"][eye].get<double>() << "°");
+    CHECK(grid->quality["error_deg"][eye].get<double>() < 0.3);
   }
   look(6, -4, 0.3);
   CHECK(t.latest_sample()->read<out::GazeAngles>(Eye::Left)->basis == gaze_basis::kFitted);
@@ -1088,7 +1103,7 @@ TEST_CASE("one target after a placement by hand moves the globe and says how far
   REQUIRE(m->values["drift"].size() == 2);
   // 10 px is 0.7 mm at the pupil, 0.9 mm at the globe's center 50 mm away: the pupil's axis turned
   // about asin(0.9 / 10.4).
-  CHECK_THAT(m->quality["drift_deg"]["left"].get<double>(), WithinAbs(std::asin(0.88 / 10.4) * 180 / 3.14159265358979, 0.3));
+  CHECK_THAT(m->quality["drift_deg"]["left"].get<double>(), WithinAbs(std::asin(0.88 / 10.4) * kDegPerRad, 0.3));
   CHECK(m->quality["drift_deg"]["right"].get<double>() < 1e-6);
   auto s = bench.sample(pupils_of(eyes, -9, 6));
   const auto gaze = bench.gaze(*s);
@@ -1115,7 +1130,7 @@ TEST_CASE("the eye model drawn for placing it: the iris's ellipse and the globe"
   d = eye_drawing(100, 80, 0.05, EyeShape{}, 100 + off, 80, 11.7);
   REQUIRE(d.valid);
   CHECK_THAT(d.turned_deg, WithinAbs(30, 1e-9));
-  CHECK_THAT(d.limbus_minor / d.limbus_major, WithinAbs(std::cos(30 * 3.14159265358979 / 180), 1e-9));
+  CHECK_THAT(d.limbus_minor / d.limbus_major, WithinAbs(std::cos(30 * kRadPerDeg), 1e-9));
   CHECK_THAT(d.limbus_x, WithinAbs(100 + off * o.limbus_depth_mm / 10.4, 1e-9));
   CHECK_THAT(d.cornea_x, WithinAbs(100 + off * 5.7 / 10.4, 1e-9));
   CHECK_THAT(std::cos(d.limbus_angle), WithinAbs(0, 1e-9));  // the major axis up and down
@@ -1270,7 +1285,7 @@ double gaze_error(Tracker& t, RenderedEyeSource& source, const Target& at) {
   source.show_target(true, at.h, at.v, 600.0);
   // A frame taken once the eyes were on it 0.3 s: they turn 0.15 s after it appears, in the frames'
   // time, from the source's newest frame (at most 0.1 s past the latest sample's).
-  REQUIRE(oi::test::wait_frame_time(t, 0.1 + 0.15 + 0.3));
+  REQUIRE(oi::test::wait_frame_time(t, 0.1 + kSimulatedReactionS + 0.3));
   const auto s = t.latest_sample();
   double worst = 0;
   for (const Eye eye : kEyes) {
@@ -1374,4 +1389,69 @@ TEST_CASE("the iris's width on rendered eyes: a grid with the true width gives t
   t.commands().invoke("tracking.stop");
   std::error_code ec;
   fs::remove_all(data, ec);
+}
+
+TEST_CASE("rendered eyes: the grid's correction, chosen, against the model alone, between the targets and beyond them",
+          "[rendered]") {
+  // What a correction on the model's errors at a grid's targets buys and costs: a ±10° grid on the
+  // realistic rendered eyes (the pupil seen through the cornea, which the model doesn't include),
+  // with no correction, linear and quadratic; then gaze between the targets and beyond them, to 20°.
+  register_truth_iris();
+  Tracker t;
+  REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
+  auto set = [&](const std::string& path, const Json& value) {
+    t.commands().invoke("settings.set", {{"path", path}, {"value", value}});
+  };
+  set("calibration.gaze.eye_model.settle", 0.4);
+  set("calibration.gaze.eye_model.collect", 0.3);
+  set("calibration.gaze.eye_model.amplitude", 10.0);
+  set("calibration.display.distance", 600.0);
+  set("source.rendered.frame_rate", 30.0);  // half the profile's: half the rendering, 9 frames a target
+  (void)t.add_step("test.iris_truth");
+  REQUIRE(t.plugin_problems().empty());
+  auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
+  REQUIRE(source);
+  const RenderedEyeParams p = source->params();
+  for (const Eye eye : kEyes) {
+    const RenderedEyeTruth straight = rendered_eye_truth(p, index(eye), eye, rendered_eye_looking(eye, 0, 0, 0, p));
+    g_truth_iris_px[static_cast<std::size_t>(index(eye))] = 11.7 / straight.mm_per_px;
+  }
+  t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});  // in the frames' own time
+  REQUIRE(wait_for([&] { return t.stats().live_processed > 30; }, 60.0));
+  const std::vector<Target> between{{5, 5}, {-5, 5}, {5, -5}, {-5, -5}, {0, 7}, {7, 0}, {0, -7}, {-7, 0}};
+  const std::vector<Target> beyond{{15, 0}, {-15, 0}, {20, 0}, {-20, 0}, {0, 15}, {0, -15}, {15, 12}, {-15, -12}};
+  struct Errors {
+    double targets = 0;  // at the targets, the worse eye: the model's own, or with the correction
+    double between = 0, beyond = 0;
+  };
+  auto measure = [&](const std::string& correction) {
+    t.commands().invoke("models.reset", Json::object());
+    set("calibration.gaze.eye_model.correction", correction);
+    t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "grid"}});
+    REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 120.0));
+    INFO(t.calibration_status().dump());
+    REQUIRE(t.calibration_status()["result"]["ok"] == true);
+    const auto fitted = t.models().get(correction == "none" ? "oi/model/eye" : "oi/model/gaze_correction");
+    REQUIRE(fitted);
+    Errors out;
+    for (const char* eye : {"left", "right"}) out.targets = std::max(out.targets, fitted->quality["error_deg"][eye].get<double>());
+    for (const Target& at : between) out.between = std::max(out.between, gaze_error(t, *source, at));
+    for (const Target& at : beyond) out.beyond = std::max(out.beyond, gaze_error(t, *source, at));
+    return out;
+  };
+  const Errors model = measure("none");
+  const Errors linear = measure("linear");
+  const Errors quadratic = measure("quadratic");
+  WARN("a ±10° grid on the rendered eyes, the worse eye's h or v error: at the targets (RMS) the model alone "
+       << model.targets << "°, linear " << linear.targets << "°, quadratic " << quadratic.targets
+       << "°; between them (worst) " << model.between << "°, " << linear.between << "°, " << quadratic.between
+       << "°; beyond, to 20° (worst) " << model.beyond << "°, " << linear.beyond << "°, " << quadratic.beyond << "°");
+  // Measured 2026-11-21, the worse eye: at the targets 0.134° (the model), 0.115° (linear), 0.077°
+  // (quadratic); between them 0.21°, 0.25°, 0.31°; beyond, to 20°, 0.23°, 0.31°, 0.44°. The
+  // correction looks better where it was fitted and is worse everywhere else: on these eyes the
+  // model's errors are small and the correction fits the targets' noise. On real eyes, whose errors
+  // the model may miss more, it can do better; the model's own error is always reported beside it.
+  CHECK(model.between < 0.5);
+  CHECK(model.beyond < 1.5);
+  t.commands().invoke("tracking.stop");
 }

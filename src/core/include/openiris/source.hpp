@@ -37,6 +37,8 @@ class Settings;
 
 /// A target's distance so far that both eyes look along the same line (FrameSource::show_target).
 inline constexpr double kFarAway = std::numeric_limits<double>::infinity();
+/// How long a simulated subject takes to look at a target once it shows (Source::show_target), s.
+inline constexpr double kSimulatedReactionS = 0.15;
 
 /// The step ID of a source's own outputs (PLUGINS-SPEC 9.1), whatever the source: connections to
 /// it hold when a recording takes the place of the source that made it.
@@ -149,8 +151,8 @@ class FrameSource {
   /// A calibration target is shown (or hidden): the Fick angles of the line of sight to it from the
   /// point between the eyes (h right, v up), on a screen square to straight ahead at `distance_mm`
   /// from that point; kFarAway: so far that both eyes look along that line. Real sources ignore it;
-  /// a simulated subject looks at it, each eye from its own place (PLUGINS-SPEC 8.12), 0.15 s after
-  /// it shows in its frames' time. Returns that time, the frames' (their hw_timestamp) from which the
+  /// a simulated subject looks at it, each eye from its own place (PLUGINS-SPEC 8.12),
+  /// kSimulatedReactionS after it shows in its frames' time. Returns that time, the frames' (their hw_timestamp) from which the
   /// target shows: its newest frame's, ahead of the samples still on their way; NaN, unknown (a real
   /// subject sees it now).
   virtual double show_target(bool visible, double h_deg, double v_deg, double distance_mm) { return kNaN; }

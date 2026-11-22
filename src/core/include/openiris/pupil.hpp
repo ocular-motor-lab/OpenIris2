@@ -17,7 +17,7 @@ struct PupilParams {
   /// threshold reads the smoothed image, glints are found on the image as it is.
   int blur = 0;
   /// The smallest area accepted, px²: a circle of min_radius.
-  [[nodiscard]] double min_area() const { return 3.14159265358979323846 * min_radius * min_radius; }
+  [[nodiscard]] double min_area() const { return kPi * min_radius * min_radius; }
 };
 
 struct PupilHandles {
