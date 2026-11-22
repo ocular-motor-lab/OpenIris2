@@ -73,6 +73,7 @@ add_library(openiris_core ${OI_CORE_LIBRARY_TYPE}
   src/stages_pupil.cpp
   src/stages_torsion.cpp
   src/iris_pattern.cpp
+  src/iris_fit.cpp
   src/eye_optics.cpp
   src/calibration_eye.cpp
   src/stages_head.cpp

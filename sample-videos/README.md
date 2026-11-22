@@ -8,8 +8,8 @@ full quality recordings (`JorgeLeft.avi` and `JorgeRight.avi`, about 335 MB each
 git), compressed lightly enough to keep the fine texture of the iris that torsion is measured from
 (about 14 MB each). Checked 2026-11-21 against the full-quality recordings made lossless with the
 same frames: about 2 gray levels apart (RMS; PSNR 42 dB). Torsion: both eyes measured in 97 % of
-the frames on either, 0.25° apart (robust SD) on the recordings against 0.29° on these, as much a
-matter of the eye models and the reference frame as of the compression; the eye models' iris fit
+the frames on either, 0.25 to 0.29° apart (robust SD), as much a matter of the eye models and the
+reference frame as of the compression; the eye models' iris fit
 as good, the globes 2 to 3 px apart (PLUGINS-SPEC 8.8.4). Their first frame is repeated, so frame numbers match the OpenIris recordings:
 
 ```

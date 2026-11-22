@@ -374,6 +374,12 @@ class Tracker {
   /// each cluster's target typed in (null: discarded); the grid's fit, as live, refused (the
   /// fixations kept) when it doesn't fit.
   Json place(const Json& placed);
+  /// A procedure that refines as frames come (PLUGINS-SPEC 8.8.4): how it stands, as its refiner
+  /// says (calibration.refining), with the component and the procedure.
+  [[nodiscard]] Json refining() const;
+  /// Ends a procedure that refines with what it has found so far (calibration.finish): its fit runs
+  /// and the run ends as any procedure's.
+  void finish_refining();
   /// N targets on a file's fixations (PLUGINS-SPEC 8.8.3): what was found in the window, its
   /// clusters (each with the target suggested from the grid), and the window's gaze over time.
   /// `params` finds them again in what was collected: "window" [first, last] (file positions),
@@ -591,6 +597,14 @@ class Tracker {
   /// A procedure placed by hand (PLUGINS-SPEC 8.8.1): holds the frame shown, with its images, until
   /// calibration.place or stop.
   void hold_for_placing(const std::string& component, const ProcedureInfo& info);
+  /// A procedure that refines as frames come (PLUGINS-SPEC 8.8.4): its refiner takes the frames as
+  /// they come on one thread (refine_intake) and refines on another (refine_work) until it's done,
+  /// finished (calibration.finish) or stopped.
+  void start_refining(const std::string& component, const ProcedureInfo& info, Calibration& calibration);
+  void refine_intake(std::shared_ptr<Refiner> refiner);
+  void refine_work(std::shared_ptr<Refiner> refiner);
+  /// The refining threads joined (after they were told to stop, or ended).
+  void join_refining();
   /// A stretch of a file run through, from first to last, as fast as possible, nothing recorded: N
   /// targets on the subject's fixations (`fixations`, PLUGINS-SPEC 8.8.3: then the fixations found are
   /// held, tracking or not, until the targets are typed in, calibration.place, or it's stopped), or
@@ -737,6 +751,9 @@ class Tracker {
     } fixes;
     std::vector<TaggedSample> samples;
     std::vector<Model> models_before;  // in effect when it started: the file records them
+    // Refined as frames come (PLUGINS-SPEC 8.8.4): how it stands, as its refiner last said.
+    bool refining = false;
+    Json progress;
   };
   mutable std::mutex procedure_mutex_;
   ProcedureRun run_;
@@ -956,6 +973,10 @@ class Tracker {
   double speed_ = kNaN;       // its bytes per second
   bool speed_running_ = false;
   std::thread speed_thread_;
+  // A procedure that refines as frames come: its two threads, and what tells them to end.
+  std::thread refine_intake_thread_, refine_work_thread_;
+  std::atomic<bool> refine_stop_{false};    // stopped: nothing fitted
+  std::atomic<bool> refine_finish_{false};  // finished: fitted with what it has
 };
 
 }  // namespace oi

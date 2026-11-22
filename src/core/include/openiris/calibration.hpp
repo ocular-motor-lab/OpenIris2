@@ -171,6 +171,12 @@ struct ProcedureInfo {
   /// is held, with its images (calibration.placing); the person places the model on it, and what
   /// they placed (calibration.place) is the frame's tag, `TaggedSample::placed`, for the fit.
   bool by_hand = false;
+  /// Refined as frames come (PLUGINS-SPEC 8.8.4): no targets, nothing asked of the subject, live or
+  /// on a file playing. The core hands each frame it samples to the calibration's refiner(), which
+  /// refines between them on a thread of its own until it says it's done or the person says to use
+  /// what it has (calibration.finish); what it found is its frame's tag for the fit, as a placement
+  /// by hand is.
+  bool refines = false;
 };
 
 /// An image a step gave on a collected frame (PLUGINS-SPEC 3.2), held for the fit, not copied: a
@@ -205,6 +211,26 @@ struct TaggedSample {
 /// from a file (with the models in effect when it ran).
 void place_eye_targets(std::vector<TaggedSample>& samples, const SettingsSnapshot& settings, const Model* head_model);
 
+struct HeldImage;  // calibration_file.hpp
+
+/// A procedure that refines as frames come (ProcedureInfo::refines). The core calls take() with each
+/// frame it samples (on one thread) and refine() again and again (on another), until refine() says
+/// it's done or the person says to use what it has; then result() goes to the calibration's fit.
+class Refiner {
+ public:
+  virtual ~Refiner() = default;
+  /// A frame as it came: its sample and each camera's gray image, copies, the refiner's to keep. May
+  /// be called while refine() runs.
+  virtual void take(std::shared_ptr<const SampleBlock> sample, std::vector<HeldImage> images) = 0;
+  /// One round of refining on what it has (a fraction of a second or so): how it stands, for the
+  /// interface (calibration.refining), at least {"done": bool, "message": "…"}; done when what it
+  /// found is ready.
+  virtual nlohmann::json refine() = 0;
+  /// What it found, for the calibration's fit: a frame and its tag (TaggedSample::placed). Ready once
+  /// refine() has run; also when the person says to use what it has before it's done.
+  [[nodiscard]] virtual TaggedSample result() = 0;
+};
+
 struct FitResult {
   bool ok = false;
   std::string message;  ///< "gaze error 0.4° (left), 0.5° (right)" or why it failed
@@ -236,6 +262,7 @@ inline constexpr Label kTaught = 4;            ///< Fitted to another tracker's 
 inline constexpr Label kTaughtOutside = 5;     ///< Beyond the range that tracker's gaze covered.
 inline constexpr Label kAverage = 6;           ///< An average eye placed by one target, no grid yet.
 inline constexpr Label kByHand = 7;            ///< An eye model placed by hand (PLUGINS-SPEC 8.8.1).
+inline constexpr Label kByIris = 8;            ///< An eye model placed by the iris, from eye movements (PLUGINS-SPEC 8.8.4).
 /// Beyond the outermost targets of a grid by more than this (deg, h or v): outside.
 inline constexpr double kOutsideDeg = 1.0;
 /// The label for gaze (h, v): from an average eye, or a grid's model (its reduced one when
@@ -294,6 +321,13 @@ class Calibration {
   [[nodiscard]] virtual nlohmann::json placing(const std::string& procedure, const TaggedSample& frame,
                                                const Models& models, const SettingsSnapshot& settings) const {
     return nlohmann::json::object();
+  }
+  /// A procedure that refines as frames come (ProcedureInfo::refines): its refiner, from the models
+  /// in effect and the settings when it starts. nullptr: it can't start (the refiner says why by
+  /// throwing std::runtime_error).
+  [[nodiscard]] virtual std::unique_ptr<Refiner> refiner(const std::string& procedure, const Models& models,
+                                                         SettingsSnapshotPtr settings) {
+    return nullptr;
   }
   /// Every sample, on the live thread, after the stages: calibrated data from the measures and the
   /// models in effect. Must be fast and must not allocate.

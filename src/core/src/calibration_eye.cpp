@@ -7,15 +7,21 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <future>
 #include <map>
+#include <mutex>
 #include <span>
 #include <vector>
 
 #include "openiris/calibration.hpp"
+#include "openiris/calibration_file.hpp"
+#include "openiris/clock.hpp"
 #include "openiris/eye_model_signal.hpp"
 #include "openiris/head_angles.hpp"
+#include "openiris/iris_fit.hpp"
 #include "openiris/prior_fit.hpp"
 #include "openiris/rig.hpp"
+#include "openiris/sample_codec.hpp"
 
 namespace oi {
 
@@ -415,6 +421,8 @@ class EyeModelCalibration : public Calibration {
     torsion_ = d.can_use<out::TorsionAngle>(
         "The third angle of the eye's orientation, when measured: the camera's, turned into the head's here.");
     iris_ = d.can_use<out::IrisSize>("The iris's width in the image: the pixel size at the eye, for the eye's size.");
+    ellipse_ = d.can_use<out::PupilEllipse>(
+        "From eye movements: the pupil's edge, where the iris starts, and how round it is (the reference moment).");
     cameras_ = d.require<out::ModelCamera>(
         "Each eye's camera, its lens and pose, and the lights: where to start from (PLUGINS-SPEC 8.14).");
     eye_model_ = d.provide<out::ModelEye>("The eye's geometry, as the camera sees it.");
@@ -501,6 +509,16 @@ class EyeModelCalibration : public Calibration {
                   {"oi/model/camera", "The eye's camera: its direction from the eye, and the lights."}},
                  {{"oi/model/eye", "The eye model, as placed."},
                   {"oi/model/head", "Where each eye is in the head, and where the head was."}}});
+    procedures.push_back({"movements",
+                 "From eye movements",
+                 "The eye model fitted from the eyes' own movements, by the iris: no targets, nothing asked of the subject.",
+                 {{"oi/pupil/center", "On every frame."},
+                  {"oi/pupil/ellipse", "The pupil's edge, where the iris starts, and how round it is."},
+                  {"oi/glints", "Left out of the iris; where it starts.", false},
+                  {"oi/eyelids/landmarks", "Where the eye's corners start.", false},
+                  {"oi/model/camera", "The eye's camera: its direction from the eye, and the lights."}},
+                 {{"oi/model/eye", "Each globe where its iris unwraps the same on every frame, as placed by hand otherwise."},
+                  {"oi/model/head", "Where each eye is in the head, and where the head was."}}});
     // The signal's description, in place of the above, and its inputs: every procedure fits from
     // them too.
     const std::size_t before = d.declaration().inputs.size();
@@ -538,15 +556,23 @@ class EyeModelCalibration : public Calibration {
     hand.settle_seconds = 0;
     hand.collect_seconds = 0;
     hand.by_hand = true;
-    return {one, grid, hand};
+    ProcedureInfo moves;
+    moves.id = "movements";
+    moves.name = "From eye movements";
+    moves.description = "Fits the eye model from the eyes' own movements as the frames come: no targets.";
+    moves.settle_seconds = 0;
+    moves.collect_seconds = 0;
+    moves.refines = true;
+    return {one, grid, hand, moves};
   }
 
   FitResult fit(const std::string& procedure, const std::vector<TaggedSample>& samples, const Models& models,
                 const SettingsSnapshot& s) override {
     const auto placed = models.get(head_model_);
     FitResult result;
-    if (procedure == "by_hand") {
-      result = in_head(placed, [&](const Pose& head) { return fit_by_hand(samples, models, s, head); });
+    if (procedure == "by_hand" || procedure == "movements") {
+      const bool by_iris = procedure == "movements";
+      result = in_head(placed, [&](const Pose& head) { return fit_by_hand(samples, models, s, head, by_iris); });
     } else if (procedure == "one_point") {
       result = in_head(placed, [&](const Pose& head) { return fit_one_point(samples, models, s, head); });
     } else {
@@ -712,6 +738,13 @@ class EyeModelCalibration : public Calibration {
 
 
 
+  /// From eye movements (PLUGINS-SPEC 8.8.4): refined as the frames come (IrisRefiner).
+  [[nodiscard]] std::unique_ptr<Refiner> refiner(const std::string& procedure, const Models& models,
+                                                 SettingsSnapshotPtr settings) override {
+    if (procedure != "movements") return nullptr;
+    return std::make_unique<IrisRefiner>(*this, models, std::move(settings));
+  }
+
   void apply(SampleBlock& s, const Models& models, const SettingsSnapshot& settings) override {
     const auto eye = models.get(eye_model_);
     const auto rig = rig_of(models, cameras_);
@@ -773,7 +806,9 @@ class EyeModelCalibration : public Calibration {
       const Vec3 line = rotate(orientation, Vec3{.x = 1.0, .y = 0.0, .z = 0.0});
       const double h = std::atan2(-line.y, line.x) / kRadPerDeg, v = std::asin(std::clamp(line.z, -1.0, 1.0)) / kRadPerDeg;
       const double fick_torsion = euler_zyx_from_quaternion(orientation).x;
-      const Label basis = m.by_hand ? gaze_basis::kByHand : gaze_basis::of(m.average, false, h, v, m.range);
+      const Label basis = m.by_iris   ? gaze_basis::kByIris
+                          : m.by_hand ? gaze_basis::kByHand
+                                      : gaze_basis::of(m.average, false, h, v, m.range);
       s.set(angles_, e, {.h = h, .v = v, .basis = basis}, Status::Good);
       s.set(direction_, e, {.direction = line}, Status::Good);
       gaze_in_world(s, rig, e, line);
@@ -789,6 +824,7 @@ class EyeModelCalibration : public Calibration {
     bool glints = false;
     bool average = true;  // placed by one target only: no grid fitted it
     bool by_hand = false;  // placed by hand (PLUGINS-SPEC 8.8.1)
+    bool by_iris = false;  // placed by the iris, from eye movements (PLUGINS-SPEC 8.8.4)
     GazeRange range;  // how far the grid's targets went, this eye's own
     Eye3D eye;        // in the head's frame as the calibration found it, the camera as the model has it
     Point glint_offset{0.0, 0.0};  // what the glints seen are off where the lights taken put them
@@ -893,6 +929,7 @@ class EyeModelCalibration : public Calibration {
         }
         d.average = !grid_fitted(ev);
         d.by_hand = placed_by_hand(ev);
+        d.by_iris = d.by_hand && ev.value("placed_by", "") == "iris";
         if (ev.contains("range_deg")) d.range = GazeRange::from_json(ev["range_deg"]);
         // The lights as calibrated (the head's frame): where they are when nothing moves them.
         std::vector<Vec3> lights;
@@ -1612,6 +1649,7 @@ class EyeModelCalibration : public Calibration {
   In<out::Glints> glints_;
   In<out::TorsionAngle> torsion_;
   In<out::IrisSize> iris_;
+  In<out::PupilEllipse> ellipse_;
   Out<out::GazeAngles> angles_;
   Out<out::GazeDirection> direction_;
   Out<out::GazeEyeOrientation> orientation_;
@@ -1641,6 +1679,510 @@ class EyeModelCalibration : public Calibration {
   std::string name_ = "gaze.eye_model";
   std::unique_ptr<EyeModelSignal> signal_;  // a plugin's (PLUGINS-SPEC 8.8.2), or none
   mutable std::vector<double> signal_buf_;
+
+  /// From eye movements (PLUGINS-SPEC 8.8.4): each globe placed where its iris unwraps the same on
+  /// every frame but for torsion (iris_fit.hpp), refined as the frames come; no targets, nothing asked
+  /// of the subject. The frames kept for the eye positions they add (up to kMostFrames); after the
+  /// first kCollectSeconds, one reference moment for both eyes, chosen from the frames alone and
+  /// kept; from where Calibrate by hand starts, a coarse look, then rounds of Nelder–Mead on the frames
+  /// so far, until the eyes have turned kCoverageDeg each way across and each globe has stayed within
+  /// kSettledPx and kSettledSize for kSettleSeconds. Then the same fit from two other reference
+  /// moments: their spread is how well each globe is known (the reference frame moves it most). The
+  /// placement goes to fit_by_hand, as a hand's would.
+  class IrisRefiner : public Refiner {
+   public:
+    IrisRefiner(const EyeModelCalibration& cal, Models models, SettingsSnapshotPtr settings)
+        : cal_(cal), models_(models), settings_(std::move(settings)), rig_(rig_of(models_, cal.cameras_)), started_(now()) {
+      const auto head = models_.get(cal_.head_model_);
+      head_ = head ? calibrated_head(head->values) : Pose{};
+    }
+
+    void take(std::shared_ptr<const SampleBlock> sample, std::vector<HeldImage> images) override {
+      std::lock_guard lock(pending_mutex_);
+      if (pending_.size() >= kMostPending) pending_.erase(pending_.begin());
+      pending_.push_back({std::move(sample), std::make_shared<const std::vector<HeldImage>>(std::move(images))});
+    }
+
+    Json refine() override {
+      absorb();
+      if (phase_ == Phase::Collecting) {
+        begin_fit();
+      } else if (phase_ == Phase::Fitting) {
+        fit_round();
+      } else if (phase_ == Phase::Checking) {
+        check();
+      }
+      return progress();
+    }
+
+    TaggedSample result() override {
+      TaggedSample t;
+      t.sample = reference_ ? reference_ : (shown_.sample ? shown_.sample : nullptr);
+      Json placed = {{"zero", false}};
+      Json quality = Json::object();
+      std::string summary;
+      for (int e = 0; e < kEyeCount; ++e) {
+        const EyeFit& f = eyes_[static_cast<std::size_t>(e)];
+        if (!f.on) continue;
+        placed[eye_key(e)] = hand_at(e, f.globe);
+        quality[eye_key(e)] = eye_quality(e);
+        char b[200];
+        std::snprintf(b, sizeof b, "%s%s globe at (%.1f, %.1f) px, %.4f mm a pixel%s", summary.empty() ? "" : "; ", eye_key(e),
+                      f.globe.cx, f.globe.cy, f.globe.f, std::isfinite(f.spread_px) ? "" : " (how well: not checked)");
+        summary += b;
+        if (std::isfinite(f.spread_px)) {
+          std::snprintf(b, sizeof b, ", within %.1f px and %.1f %% with other reference moments", f.spread_px, 100 * f.spread_size);
+          summary += b;
+        }
+      }
+      placed["quality"] = quality;
+      placed["summary"] = summary;
+      t.placed = std::move(placed);
+      return t;
+    }
+
+   private:
+    static constexpr std::size_t kMostPending = 64;
+    static constexpr std::size_t kMostFrames = 300;  // frame sets kept
+    static constexpr double kCellPx = 10;            // the pupil's place, binned: a frame adds when its bin is short
+    static constexpr int kPerCell = 3;
+    static constexpr std::size_t kLeastFrames = 30;   // before the fit starts
+    static constexpr std::size_t kSettledFrames = 100;
+    static constexpr double kCollectSeconds = 2.0;
+    static constexpr double kSettleSeconds = 3.0, kSettledPx = 0.5, kSettledSize = 0.01;
+    // How far the eyes must have turned across, horizontally and vertically, through the model so far: a
+    // floor (less, the eyes barely moved: the globe is weakly placed); how far they did is reported.
+    static constexpr double kCoverageDeg = 10;
+    static constexpr double kSizeBound = 1.3;   // the globe's size within 30 % of where it starts
+    enum class Phase : std::uint8_t { Collecting, Fitting, Checking, Done };
+    struct Pending {
+      std::shared_ptr<const SampleBlock> sample;
+      std::shared_ptr<const std::vector<HeldImage>> images;
+    };
+    struct EyeFit {
+      bool on = false;     // placing found where to start
+      Json start;          // where Calibrate by hand starts (its center, size, shape, kappa)
+      Json corners;        // the eye's corners there, if any
+      Globe globe;         // now: where it shows (px) and its pixel size (mm a pixel)
+      double start_f = 0;
+      std::size_t ref = 0;  // the reference's frame, in frames
+      std::vector<double> scores;
+      std::vector<std::pair<double, Globe>> history;  // (when, the globe then)
+      double h_min = kNaN, h_max = kNaN, v_min = kNaN, v_max = kNaN;
+      double spread_px = kNaN, spread_size = kNaN;
+      std::map<std::pair<long, long>, int> cells;
+      std::uint64_t last_frame = 0;
+      Point last_pupil{kNaN, kNaN};
+    };
+
+    /// The frames that came since: each eye's iris frame, kept when it adds eye positions.
+    void absorb() {
+      std::vector<Pending> got;
+      {
+        std::lock_guard lock(pending_mutex_);
+        got.swap(pending_);
+      }
+      for (auto& p : got) {
+        if (!p.sample || !p.images) continue;
+        ++seen_;
+        const SampleBlock& s = *p.sample;
+        std::array<IrisFrame, kEyeCount> f{};
+        std::array<bool, kEyeCount> ok{};
+        std::map<int, std::shared_ptr<const std::vector<std::uint8_t>>> shared;  // a camera's pixels, once
+        for (int e = 0; e < kEyeCount; ++e) ok[static_cast<std::size_t>(e)] = frame_of(s, *p.images, e, shared, f[static_cast<std::size_t>(e)]);
+        if (!ok[0] && !ok[1]) continue;
+        ++usable_;
+        for (int e = 0; e < kEyeCount; ++e) {
+          auto& fit = eyes_[static_cast<std::size_t>(e)];
+          auto& fr = f[static_cast<std::size_t>(e)];
+          if (!ok[static_cast<std::size_t>(e)]) continue;
+          if (std::isfinite(fit.last_pupil.x) && fr.frame > fit.last_frame) {
+            fr.speed = std::hypot(fr.pupil.x - fit.last_pupil.x, fr.pupil.y - fit.last_pupil.y) / static_cast<double>(fr.frame - fit.last_frame);
+          }
+          fit.last_frame = fr.frame;
+          fit.last_pupil = fr.pupil;
+        }
+        if (!starts_) find_starts(p.sample);
+        bool adds = false;
+        for (int e = 0; e < kEyeCount; ++e) {
+          if (ok[static_cast<std::size_t>(e)] && eyes_[static_cast<std::size_t>(e)].cells[cell_of(f[static_cast<std::size_t>(e)].pupil)] < kPerCell) adds = true;
+        }
+        shown_ = p;
+        if (!adds || kept_ >= kMostFrames) continue;
+        for (int e = 0; e < kEyeCount; ++e) {
+          if (!ok[static_cast<std::size_t>(e)]) continue;
+          auto& fit = eyes_[static_cast<std::size_t>(e)];
+          ++fit.cells[cell_of(f[static_cast<std::size_t>(e)].pupil)];
+          frames_[static_cast<std::size_t>(e)].push_back(std::move(f[static_cast<std::size_t>(e)]));
+        }
+        samples_[s.info.frame_number] = p.sample;
+        ++kept_;
+      }
+    }
+
+    [[nodiscard]] static std::pair<long, long> cell_of(const Point& p) {
+      return {std::lround(std::floor(p.x / kCellPx)), std::lround(std::floor(p.y / kCellPx))};
+    }
+
+    /// Eye `e`'s iris frame on sample `s`: its camera's pixels (shared between the eyes it sees), the
+    /// pupil, its ellipse and the glints. False without a pupil and its ellipse.
+    bool frame_of(const SampleBlock& s, const std::vector<HeldImage>& images, int e,
+                  std::map<int, std::shared_ptr<const std::vector<std::uint8_t>>>& shared, IrisFrame& out) const {
+      const int v = s.layout().view_of(static_cast<Eye>(e));
+      if (v < 0 || !s.info.views[static_cast<std::size_t>(v)].tracked) return false;
+      const auto pc = s.get(cal_.center_, v);
+      const auto el = s.get(cal_.ellipse_, v);
+      if (!pc.good() || !el.good() || !(el->ellipse.major > 0) || std::isnan(pc->center.x) || std::isnan(pc->center.y)) return false;
+      const int camera = s.info.views[static_cast<std::size_t>(v)].camera;
+      const HeldImage* image = nullptr;
+      for (const auto& im : images) {
+        if (im.camera == camera) image = &im;
+      }
+      if (!image || image->width <= 0 || image->height <= 0) return false;
+      auto& pixels = shared[camera];
+      if (!pixels) pixels = std::make_shared<const std::vector<std::uint8_t>>(image->gray);
+      out.frame = s.info.frame_number;
+      out.pixels = pixels;
+      out.view = GrayView{.data = pixels->data(), .width = image->width, .height = image->height, .stride = image->width,
+                          .x0 = image->roi.x, .y0 = image->roi.y};
+      out.pupil = {pc->center.x, pc->center.y};
+      out.pupil_r = el->ellipse.major / 2;
+      out.roundness = el->ellipse.minor / el->ellipse.major;
+      if (const auto g = s.get(cal_.glints_, v); g.good()) {
+        for (std::int32_t k = 0; k < g->glints.count; ++k) {
+          const auto& it = g->glints.items[static_cast<std::size_t>(k)];
+          if (std::isnan(it.position.x) || std::isnan(it.position.y)) continue;
+          const double r = (std::isfinite(it.size) ? it.size / 2 : 0.0) + 2;  // the torsion step's halo
+          out.masks.push_back({.x = it.position.x, .y = it.position.y, .r2 = r * r});
+        }
+      }
+      return true;
+    }
+
+    /// Where Calibrate by hand starts on this frame (placing): each eye's start and corners.
+    void find_starts(const std::shared_ptr<const SampleBlock>& sample) {
+      const Json p = cal_.placing("by_hand", TaggedSample{0, Target{}, sample, Json(), {}, {}}, models_, *settings_);
+      const Json eyes = p.value("eyes", Json::object());
+      for (int e = 0; e < kEyeCount; ++e) {
+        const Json eye = eyes.value(eye_key(e), Json());
+        if (!eye.is_object() || !eye.contains("start") || !eye.contains("pupil")) continue;
+        auto& fit = eyes_[static_cast<std::size_t>(e)];
+        fit.start = eye["start"];
+        if (eye.contains("corners")) fit.corners = {{"inner", eye["corners"]["inner"]}, {"outer", eye["corners"]["outer"]}};
+        const Json c = fit.start["center"];
+        fit.globe = {c[0].get<double>(), c[1].get<double>(), fit.start.value("mm_per_px", 0.0)};
+        fit.start_f = fit.globe.f;
+        fit.on = fit.start_f > 0;
+        starts_ = starts_ || fit.on;
+      }
+    }
+
+    /// The placement for eye `e` with its globe at `g`: the start's shape and kappa, the corners.
+    [[nodiscard]] Json hand_at(int e, const Globe& g) const {
+      const EyeFit& f = eyes_[static_cast<std::size_t>(e)];
+      Json h = f.start;
+      h["center"] = {g.cx, g.cy};
+      h["mm_per_px"] = g.f;
+      if (f.corners.is_object()) h["corners"] = f.corners;
+      return h;
+    }
+
+    /// The eye as a hand placing it so would place it, on `frame`.
+    bool eye_at(int e, const Globe& g, const SampleBlock& frame, Eye3D& eye) const {
+      EyeView view;
+      bool shaped = false;
+      std::string why;
+      return cal_.eye_as_placed(hand_at(e, g), frame, *rig_, e, head_, models_, *settings_, view, eye, shaped, why);
+    }
+
+    /// The loss for eye `e` with its globe at `g`, the reference frame `ref`: 0 beyond the size's bound.
+    [[nodiscard]] double score(int e, const Globe& g, std::size_t ref) const {
+      const EyeFit& f = eyes_[static_cast<std::size_t>(e)];
+      if (!(g.f > 0) || std::abs(std::log(g.f / f.start_f)) >= std::log(kSizeBound) || !reference_) return 0;
+      Eye3D eye;
+      if (!eye_at(e, g, *reference_, eye)) return 0;
+      return iris_mean_correlation(frames_[static_cast<std::size_t>(e)], ref, eye);
+    }
+
+    /// Each eye that's on, at once.
+    template <class F>
+    void each_eye(F f) {
+      std::array<std::future<void>, kEyeCount> runs;
+      for (int e = 0; e < kEyeCount; ++e) {
+        if (eyes_[static_cast<std::size_t>(e)].on) runs[static_cast<std::size_t>(e)] = std::async(std::launch::async, [&f, e] { f(e); });
+      }
+      for (auto& r : runs) {
+        if (r.valid()) r.get();
+      }
+    }
+
+    /// After the first seconds: the reference moment, then a coarse look around each start.
+    void begin_fit() {
+      if (!starts_ || kept_ < kLeastFrames || now() - started_ < kCollectSeconds) return;
+      const bool both = eyes_[0].on && eyes_[1].on;
+      std::array<std::size_t, kEyeCount> refs{frames_[0].size(), frames_[1].size()};
+      if (both) {
+        refs = iris_reference_frames(frames_);
+      } else {
+        for (int e = 0; e < kEyeCount; ++e) {
+          if (eyes_[static_cast<std::size_t>(e)].on) refs[static_cast<std::size_t>(e)] = iris_reference_frame(frames_[static_cast<std::size_t>(e)]);
+        }
+      }
+      std::uint64_t moment = 0;
+      for (int e = 0; e < kEyeCount; ++e) {
+        auto& f = eyes_[static_cast<std::size_t>(e)];
+        if (!f.on) continue;
+        if (refs[static_cast<std::size_t>(e)] >= frames_[static_cast<std::size_t>(e)].size()) return;  // no steady moment yet
+        f.ref = refs[static_cast<std::size_t>(e)];
+        moment = frames_[static_cast<std::size_t>(e)][f.ref].frame;
+      }
+      reference_ = samples_[moment];
+      reference_frame_ = moment;
+      each_eye([&](int e) {
+        auto& f = eyes_[static_cast<std::size_t>(e)];
+        Globe best = f.globe;
+        double best_score = score(e, best, f.ref);
+        for (double dx = -45; dx <= 45; dx += 15) {
+          for (double dy = -45; dy <= 45; dy += 15) {
+            for (const double sf : {0.85, 1.0, 1.15}) {
+              const Globe g{f.globe.cx + dx, f.globe.cy + dy, f.globe.f * sf};
+              if (const double v = score(e, g, f.ref); v > best_score) best_score = v, best = g;
+            }
+          }
+        }
+        f.globe = best;
+        f.scores.push_back(best_score);
+        f.history.emplace_back(now(), best);
+      });
+      phase_ = Phase::Fitting;
+    }
+
+    /// A round of Nelder–Mead on the frames so far, from where each globe is.
+    void fit_round() {
+      each_eye([&](int e) {
+        auto& f = eyes_[static_cast<std::size_t>(e)];
+        const Globe g = globe_nelder_mead(f.globe, [&](const Globe& t) { return score(e, t, f.ref); }, 2.0, 0.02, 16);
+        f.globe = g;
+        f.scores.push_back(score(e, g, f.ref));
+        f.history.emplace_back(now(), g);
+        coverage(e);
+      });
+      bool settled = kept_ >= kSettledFrames;
+      for (int e = 0; e < kEyeCount; ++e) {
+        if (eyes_[static_cast<std::size_t>(e)].on) settled = settled && covered(e) && steady(e);
+      }
+      if (settled) phase_ = Phase::Checking;
+    }
+
+    /// How far eye `e` turned on the frames kept, through the model so far.
+    void coverage(int e) {
+      auto& f = eyes_[static_cast<std::size_t>(e)];
+      Eye3D eye;
+      if (!reference_ || !eye_at(e, f.globe, *reference_, eye)) return;
+      f.h_min = f.v_min = kNaN;
+      f.h_max = f.v_max = kNaN;
+      for (const IrisFrame& fr : frames_[static_cast<std::size_t>(e)]) {
+        Vec3 axis;
+        if (!eye_pupil_axis(eye, fr.pupil.x, fr.pupil.y, axis)) continue;
+        const Target t = fick_of(line_of_sight(axis, eye.kappa_h, eye.kappa_v, 0.0));
+        f.h_min = std::isnan(f.h_min) ? t.h : std::min(f.h_min, t.h);
+        f.h_max = std::isnan(f.h_max) ? t.h : std::max(f.h_max, t.h);
+        f.v_min = std::isnan(f.v_min) ? t.v : std::min(f.v_min, t.v);
+        f.v_max = std::isnan(f.v_max) ? t.v : std::max(f.v_max, t.v);
+      }
+    }
+    [[nodiscard]] bool covered(int e) const {
+      const EyeFit& f = eyes_[static_cast<std::size_t>(e)];
+      return f.h_max - f.h_min >= kCoverageDeg && f.v_max - f.v_min >= kCoverageDeg;
+    }
+    /// The globe within kSettledPx and kSettledSize of where it is now, over the last kSettleSeconds.
+    [[nodiscard]] bool steady(int e) const {
+      const EyeFit& f = eyes_[static_cast<std::size_t>(e)];
+      if (f.history.empty() || f.history.front().first > now() - kSettleSeconds) return false;
+      const Globe& last = f.history.back().second;
+      for (auto it = f.history.rbegin(); it != f.history.rend() && it->first >= now() - kSettleSeconds; ++it) {
+        if (std::hypot(it->second.cx - last.cx, it->second.cy - last.cy) > kSettledPx ||
+            std::abs(it->second.f / last.f - 1) > kSettledSize) {
+          return false;
+        }
+      }
+      return true;
+    }
+    /// How far the globe moved over the last kSettleSeconds (px), for the interface.
+    [[nodiscard]] double moved(int e) const {
+      const EyeFit& f = eyes_[static_cast<std::size_t>(e)];
+      if (f.history.empty()) return kNaN;
+      const Globe& last = f.history.back().second;
+      double most = 0;
+      for (auto it = f.history.rbegin(); it != f.history.rend() && it->first >= now() - kSettleSeconds; ++it) {
+        most = std::max(most, std::hypot(it->second.cx - last.cx, it->second.cy - last.cy));
+      }
+      return most;
+    }
+
+    /// Settled: the same fit from two other reference moments; their spread from it.
+    void check() {
+      std::vector<std::uint64_t> skip{reference_frame_};
+      for (int k = 0; k < 2; ++k) {
+        const bool both = eyes_[0].on && eyes_[1].on;
+        std::array<std::size_t, kEyeCount> refs{frames_[0].size(), frames_[1].size()};
+        if (both) {
+          refs = iris_reference_frames(frames_, skip);
+        } else {
+          // One eye: its roundest frame not yet used.
+          for (int e = 0; e < kEyeCount; ++e) {
+            if (!eyes_[static_cast<std::size_t>(e)].on) continue;
+            std::vector<IrisFrame> rest;
+            for (const auto& fr : frames_[static_cast<std::size_t>(e)]) {
+              if (std::find(skip.begin(), skip.end(), fr.frame) == skip.end()) rest.push_back(fr);
+            }
+            const std::size_t i = iris_reference_frame(rest);
+            if (i < rest.size()) {
+              for (std::size_t j = 0; j < frames_[static_cast<std::size_t>(e)].size(); ++j) {
+                if (frames_[static_cast<std::size_t>(e)][j].frame == rest[i].frame) refs[static_cast<std::size_t>(e)] = j;
+              }
+            }
+          }
+        }
+        bool found = true;
+        for (int e = 0; e < kEyeCount; ++e) {
+          if (eyes_[static_cast<std::size_t>(e)].on && refs[static_cast<std::size_t>(e)] >= frames_[static_cast<std::size_t>(e)].size()) found = false;
+        }
+        if (!found) break;
+        for (int e = 0; e < kEyeCount; ++e) {
+          if (eyes_[static_cast<std::size_t>(e)].on) skip.push_back(frames_[static_cast<std::size_t>(e)][refs[static_cast<std::size_t>(e)]].frame);
+        }
+        each_eye([&](int e) {
+          auto& f = eyes_[static_cast<std::size_t>(e)];
+          const std::size_t ref = refs[static_cast<std::size_t>(e)];
+          const Globe g = globe_nelder_mead(f.globe, [&](const Globe& t) { return score(e, t, ref); }, 2.0, 0.02, 30);
+          const double px = std::hypot(g.cx - f.globe.cx, g.cy - f.globe.cy), size = std::abs(g.f / f.globe.f - 1);
+          f.spread_px = std::isnan(f.spread_px) ? px : std::max(f.spread_px, px);
+          f.spread_size = std::isnan(f.spread_size) ? size : std::max(f.spread_size, size);
+        });
+      }
+      phase_ = Phase::Done;
+    }
+
+    [[nodiscard]] Json eye_quality(int e) const {
+      const EyeFit& f = eyes_[static_cast<std::size_t>(e)];
+      Json q = {{"frames", frames_[static_cast<std::size_t>(e)].size()},
+                {"reference_frame", reference_frame_},
+                {"score", f.scores.empty() ? Json() : Json(f.scores.back())}};
+      if (std::isfinite(f.h_min)) q["range_deg"] = {{"h", {f.h_min, f.h_max}}, {"v", {f.v_min, f.v_max}}};
+      if (std::isfinite(f.spread_px)) q["spread"] = {{"px", f.spread_px}, {"size", f.spread_size}};
+      return q;
+    }
+
+    /// How it stands, for the interface (calibration.refining): the phase and a message; per eye the
+    /// globe, its score over the rounds, the eye positions so far and, once checked, its spread; and
+    /// the latest frame with each eye as the model so far places it, to draw as placing by hand does.
+    [[nodiscard]] Json progress() const {
+      Json j;
+      const char* phase = phase_ == Phase::Collecting ? "collecting" : phase_ == Phase::Fitting ? "fitting"
+                          : phase_ == Phase::Checking ? "checking" : "done";
+      j["phase"] = phase;
+      j["done"] = phase_ == Phase::Done;
+      j["frames"] = {{"seen", seen_}, {"usable", usable_}, {"kept", kept_}};
+      double fraction = 0;
+      std::string message;
+      if (phase_ == Phase::Collecting) {
+        message = !starts_ && seen_ > 0 && usable_ == 0
+                      ? "no frame has both a pupil and its ellipse yet (the pupil step must give oi/pupil/ellipse)"
+                      : "collecting frames: " + std::to_string(kept_) + " kept so far";
+        fraction = 0.1 * std::min(1.0, static_cast<double>(kept_) / kLeastFrames);
+      } else {
+        double cover = 1;
+        std::string eyes_text;
+        for (int e = 0; e < kEyeCount; ++e) {
+          const EyeFit& f = eyes_[static_cast<std::size_t>(e)];
+          if (!f.on || std::isnan(f.h_min)) continue;
+          cover = std::min({cover, (f.h_max - f.h_min) / kCoverageDeg, (f.v_max - f.v_min) / kCoverageDeg});
+          char b[160];
+          std::snprintf(b, sizeof b, "%s%s %.0f° × %.0f°, moved %.1f px", eyes_text.empty() ? "" : "; ", eye_key(e),
+                        f.h_max - f.h_min, f.v_max - f.v_min, moved(e));
+          eyes_text += b;
+        }
+        fraction = phase_ == Phase::Done ? 1.0 : phase_ == Phase::Checking ? 0.95 : 0.1 + 0.8 * std::clamp(cover, 0.0, 1.0);
+        char b[120];
+        std::snprintf(b, sizeof b, " (the eyes need %.0f° × %.0f° across; settled: within %.1f px over %.0f s)", kCoverageDeg,
+                      kCoverageDeg, kSettledPx, kSettleSeconds);
+        message = phase_ == Phase::Done       ? "done"
+                  : phase_ == Phase::Checking ? "settled: fitting again from other reference moments"
+                                              : eyes_text + b;
+      }
+      j["progress"] = fraction;
+      j["message"] = message;
+      if (reference_) j["reference_frame"] = reference_frame_;
+      Json eyes = Json::object();
+      for (int e = 0; e < kEyeCount; ++e) {
+        const EyeFit& f = eyes_[static_cast<std::size_t>(e)];
+        if (!f.on) continue;
+        Json eye = eye_quality(e);
+        eye["globe"] = {{"center", {f.globe.cx, f.globe.cy}}, {"mm_per_px", f.globe.f}};
+        eye["scores"] = f.scores;
+        eyes[eye_key(e)] = std::move(eye);
+      }
+      // The latest frame, each eye on it as the model so far places it.
+      if (shown_.sample && shown_.images) {
+        const SampleBlock& s = *shown_.sample;
+        Json images = Json::array();
+        for (const auto& im : *shown_.images) {
+          std::string pixels;
+          append_base64(pixels, im.gray.data(), im.gray.size());
+          images.push_back({{"camera", im.camera},
+                            {"roi", {im.roi.x, im.roi.y, im.roi.width, im.roi.height}},
+                            {"width", im.width},
+                            {"height", im.height},
+                            {"pixels", std::move(pixels)}});
+        }
+        Json views = Json::array();
+        const SampleLayout& layout = s.layout();
+        for (int v = 0; v < layout.view_count(); ++v) {
+          const ViewInfo& vi = s.info.views[static_cast<std::size_t>(v)];
+          views.push_back({{"eye", to_string(layout.view_eye(v))},
+                           {"camera", vi.camera},
+                           {"tracked", vi.tracked},
+                           {"region", {vi.region.x, vi.region.y, vi.region.width, vi.region.height}}});
+        }
+        for (int e = 0; e < kEyeCount; ++e) {
+          const EyeFit& f = eyes_[static_cast<std::size_t>(e)];
+          if (!f.on || !eyes.contains(eye_key(e))) continue;
+          Eye3D eye;
+          if (!eye_at(e, f.globe, s, eye)) continue;
+          eyes[eye_key(e)]["eye"] = eye_3d_json(eye);
+          double px = kNaN, py = kNaN, gx = 0, gy = 0;
+          bool tracked = false;
+          Vec3 axis;
+          if (pupil_and_glint(s, cal_.center_, cal_.glints_, e, px, py, gx, gy, tracked) && eye_pupil_axis(eye, px, py, axis)) {
+            const Quaternion q = eye_orientation(line_of_sight(axis, eye.kappa_h, eye.kappa_v, 0.0), 0.0);
+            eyes[eye_key(e)]["orientation"] = {q.w, q.x, q.y, q.z};
+          }
+        }
+        j["frame"] = {{"number", s.info.frame_number}, {"images", std::move(images)}, {"views", std::move(views)}};
+      }
+      j["eyes"] = std::move(eyes);
+      return j;
+    }
+
+    const EyeModelCalibration& cal_;
+    Models models_;
+    SettingsSnapshotPtr settings_;
+    std::shared_ptr<const Rig> rig_;
+    Pose head_;
+    double started_ = 0;
+    std::mutex pending_mutex_;
+    std::vector<Pending> pending_;  // under pending_mutex_
+    Phase phase_ = Phase::Collecting;
+    bool starts_ = false;
+    std::array<EyeFit, kEyeCount> eyes_{};
+    std::array<std::vector<IrisFrame>, kEyeCount> frames_;
+    std::map<std::uint64_t, std::shared_ptr<const SampleBlock>> samples_;  // the frame sets kept, by frame number
+    std::shared_ptr<const SampleBlock> reference_;
+    std::uint64_t reference_frame_ = 0;
+    Pending shown_;
+    std::size_t seen_ = 0, usable_ = 0, kept_ = 0;
+  };
 
   /// The eye a hand places (PLUGINS-SPEC 8.8.1), its shape and kappa as `eye` brings them: the
   /// camera the rig's in the head's frame (`head`), the eye's center on its ray through `at`, as far
@@ -1792,8 +2334,9 @@ class EyeModelCalibration : public Calibration {
   /// Calibrate by hand (PLUGINS-SPEC 8.8.1): the eye model as placed on the frame held. The globe's
   /// center as placed is on the camera's ray through it, as far as the globe's size in the image
   /// says (the pixel size at the pupil, the eye looking at the camera).
+  /// From eye movements (`by_iris`, PLUGINS-SPEC 8.8.4) the same, the placement the iris's.
   FitResult fit_by_hand(const std::vector<TaggedSample>& samples, const Models& models, const SettingsSnapshot& s,
-                        const Pose& head) {
+                        const Pose& head, bool by_iris = false) {
     FitResult result;
     if (samples.empty() || !samples.front().sample) {
       result.message = "no frame to place on";
@@ -1808,10 +2351,11 @@ class EyeModelCalibration : public Calibration {
     const bool zero = placed.value("zero", false);
     Model m;
     m.id = eye_model_.id();
-    m.source = "by hand";
-    m.by = name_ + ": Calibrate by hand";
+    m.source = by_iris ? "by the iris" : "by hand";
+    m.by = name_ + (by_iris ? ": From eye movements" : ": Calibrate by hand");
     m.values = {{"drift", Json::array()}};
-    m.quality = {{"by_hand", true}, {"zero", zero}};
+    m.quality = {{"by_hand", !by_iris}, {"zero", zero}};
+    if (by_iris) m.quality["by_iris"] = placed.value("quality", Json::object());
     const auto rig = rig_of(models, cameras_);
     std::string summary;
     auto note = [&](const std::string& text) { summary += std::string(summary.empty() ? "" : "; ") + text; };
@@ -1906,6 +2450,7 @@ class EyeModelCalibration : public Calibration {
       }
       found_eyes[static_cast<std::size_t>(e)] = head(placed_eye.center);
       m.values[eye]["placed"] = what;
+      if (by_iris) m.values[eye]["placed_by"] = "iris";
       ++done;
     }
     if (done == 0) {
@@ -1915,7 +2460,8 @@ class EyeModelCalibration : public Calibration {
     result.models.push_back(std::move(m));  // the eye model first, then the head model
     add_head_model(result, result.models.back(), found_eyes, summary, models.get(head_model_) != nullptr);
     result.ok = true;
-    result.message = "placed by hand" + (summary.empty() ? std::string() : "; " + summary);
+    result.message = (by_iris ? "placed by the iris: " + placed.value("summary", std::string()) : std::string("placed by hand")) +
+                     (summary.empty() ? std::string() : "; " + summary);
     return result;
   }
 };

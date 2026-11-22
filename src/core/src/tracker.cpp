@@ -293,6 +293,8 @@ Tracker::Tracker() {
 }
 
 Tracker::~Tracker() {
+  refine_stop_ = true;
+  join_refining();
   stop();
   // A recording stopped for want of space finishes closing; a write test finishes.
   {
@@ -722,6 +724,31 @@ void permute(std::vector<T>& v, const std::vector<int>& order) {
   for (int i : order) next.push_back(std::move(v.at(static_cast<std::size_t>(i))));
   v = std::move(next);
 }
+}  // namespace
+
+namespace {
+
+/// Each camera's gray image of a frame set, copied (calibration.placing, a refining procedure's
+/// frames): where it sits on the sensor and its pixels.
+std::vector<HeldImage> held_images_of(const std::array<FrameRef, kMaxCameras>& frames, int count) {
+  std::vector<HeldImage> images;
+  for (int c = 0; c < count; ++c) {
+    const Frame* f = frames[static_cast<std::size_t>(c)].get();
+    if (!f || f->width() <= 0 || f->height() <= 0) continue;
+    HeldImage im;
+    im.camera = c;
+    im.roi = f->info().roi;
+    im.width = f->width();
+    im.height = f->height();
+    im.gray.resize(static_cast<std::size_t>(im.width) * static_cast<std::size_t>(im.height));
+    for (int y = 0; y < im.height; ++y) {
+      std::copy_n(f->row(y), im.width, im.gray.begin() + static_cast<std::ptrdiff_t>(y) * im.width);
+    }
+    images.push_back(std::move(im));
+  }
+  return images;
+}
+
 }  // namespace
 
 void Tracker::declare_plugins() {
@@ -1565,6 +1592,7 @@ Json Tracker::calibration_list() const {
       }
       if (!p.amplitude_setting.empty()) proc["amplitude_setting"] = p.amplitude_setting;
       if (p.by_hand) proc["by_hand"] = true;  // no targets: placed on a frame (PLUGINS-SPEC 8.8.1)
+      if (p.refines) proc["refines"] = true;  // no targets: refined as the frames come (PLUGINS-SPEC 8.8.4)
       procs.push_back(std::move(proc));
     }
     calibrations.push_back({{"name", c->name()}, {"procedures", procs}});
@@ -1613,13 +1641,13 @@ void Tracker::start_procedure(const std::string& component, const std::string& p
     return;
   }
   if (!info->needs_model.empty() && !models_.get(info->needs_model)) throw CommandError(info->needs);
-  if (on_file && info->targets.size() > 1 && !info->by_hand) {
+  if (on_file && info->targets.size() > 1 && !info->by_hand && !info->refines) {
     // A recorded subject looked at targets whose timing the file doesn't have: the targets are
     // typed in on the subject's fixations (PLUGINS-SPEC 8.8.3). Runs the file itself: tracking or not.
     run_through(component, *info, options.value("window", Json()), true);
     return;
   }
-  if (on_file && !info->by_hand && options.contains("window")) {
+  if (on_file && !info->by_hand && !info->refines && options.contains("window")) {
     // One target over a stretch of the file: the subject looks at it throughout (SPEC 16.9).
     if (info->targets.empty()) info->targets.push_back({0.0, 0.0});
     run_through(component, *info, options["window"], false);
@@ -1628,6 +1656,10 @@ void Tracker::start_procedure(const std::string& component, const std::string& p
   if (st != State::Tracking && st != State::Recording) throw CommandError("start tracking before calibrating");
   if (info->by_hand) {
     hold_for_placing(component, *info);
+    return;
+  }
+  if (info->refines) {
+    start_refining(component, *info, *found);
     return;
   }
   if (info->targets.empty()) info->targets.push_back({0.0, 0.0});
@@ -1677,21 +1709,7 @@ void Tracker::hold_for_placing(const std::string& component, const ProcedureInfo
   if (!latest) throw CommandError("no frame yet: wait for the cameras");
   auto held = std::shared_ptr<const SampleBlock>(SampleBlock::copy_of(*latest));
   latest = SampleRef();
-  auto images = std::make_shared<std::vector<HeldImage>>();
-  for (int c = 0; c < count; ++c) {
-    const Frame* f = frames[static_cast<std::size_t>(c)].get();
-    if (!f || f->width() <= 0 || f->height() <= 0) continue;
-    HeldImage im;
-    im.camera = c;
-    im.roi = f->info().roi;
-    im.width = f->width();
-    im.height = f->height();
-    im.gray.resize(static_cast<std::size_t>(im.width) * static_cast<std::size_t>(im.height));
-    for (int y = 0; y < im.height; ++y) {
-      std::copy_n(f->row(y), im.width, im.gray.begin() + static_cast<std::ptrdiff_t>(y) * im.width);
-    }
-    images->push_back(std::move(im));
-  }
+  auto images = std::make_shared<std::vector<HeldImage>>(held_images_of(frames, count));
   frames = {};
   const std::uint64_t frame_number = held->info.frame_number;
   {
@@ -1712,6 +1730,128 @@ void Tracker::hold_for_placing(const std::string& component, const ProcedureInfo
   add_event("calibration", "started: " + component + " " + info.name + " (placed by hand on frame " +
                                std::to_string(frame_number) + ")", frame_number);
   changed({"calibration"});
+}
+
+void Tracker::start_refining(const std::string& component, const ProcedureInfo& info, Calibration& calibration) {
+  join_refining();  // the last run's threads, ended
+  std::shared_ptr<Refiner> refiner;
+  try {
+    refiner = calibration.refiner(info.id, Models(&models_), settings_.snapshot());
+  } catch (const std::exception& e) {
+    throw CommandError(e.what());
+  }
+  if (!refiner) throw CommandError("\"" + component + "\" can't refine \"" + info.id + "\"");
+  {
+    std::lock_guard lock(procedure_mutex_);
+    if (run_.active) throw CommandError("a calibration is already running: stop it first");
+    run_ = ProcedureRun{};
+    run_.active = true;
+    run_.component = component;
+    run_.procedure = info.id;
+    run_.name = info.name;
+    run_.refining = true;
+    run_.progress = {{"phase", "collecting"}, {"progress", 0.0}, {"message", "waiting for frames"}};
+    for (const auto& m : models_.all()) run_.models_before.push_back(*m);
+    last_result_ = Json();
+  }
+  refine_stop_ = false;
+  refine_finish_ = false;
+  refine_intake_thread_ = std::thread([this, refiner] { refine_intake(refiner); });
+  refine_work_thread_ = std::thread([this, refiner] { refine_work(refiner); });
+  add_event("calibration", "started: " + component + " " + info.name + " (refined as the frames come)");
+  changed({"calibration"});
+}
+
+void Tracker::refine_intake(std::shared_ptr<Refiner> refiner) {
+  // Each new frame, as hold_for_placing takes one: the latest sample and the frames it was measured
+  // on, copied here, off the live thread. About 25 a second at most: the refiner keeps those that add.
+  std::uint64_t last = std::numeric_limits<std::uint64_t>::max();
+  while (!refine_stop_.load()) {
+    SampleRef latest;
+    std::array<FrameRef, kMaxCameras> frames{};
+    int count = 0;
+    {
+      std::lock_guard lock(data_mutex_);
+      latest = latest_;
+      count = published_frames_count_;
+      for (int c = 0; c < count; ++c) frames[static_cast<std::size_t>(c)] = published_frames_[static_cast<std::size_t>(c)];
+    }
+    if (latest && latest->info.frame_number != last) {
+      last = latest->info.frame_number;
+      auto sample = std::shared_ptr<const SampleBlock>(SampleBlock::copy_of(*latest));
+      latest = SampleRef();
+      std::vector<HeldImage> images = held_images_of(frames, count);
+      frames = {};
+      refiner->take(std::move(sample), std::move(images));
+    }
+    latest = SampleRef();
+    frames = {};
+    std::this_thread::sleep_for(std::chrono::milliseconds(40));
+  }
+}
+
+void Tracker::refine_work(std::shared_ptr<Refiner> refiner) {
+  while (!refine_stop_.load()) {
+    const double started = now();
+    Json p;
+    try {
+      p = refiner->refine();
+    } catch (const std::exception& e) {
+      p = {{"done", false}, {"failed", true}, {"message", std::string("it failed: ") + e.what()}};
+    }
+    {
+      std::lock_guard lock(procedure_mutex_);
+      if (!run_.active || !run_.refining) return;
+      run_.progress = p;
+      if (p.value("failed", false)) {
+        last_result_ = {{"ok", false}, {"component", run_.component}, {"procedure", run_.procedure}, {"message", p.value("message", "")}};
+        run_ = ProcedureRun{};
+      }
+    }
+    if (p.value("failed", false)) {
+      refine_stop_ = true;
+      add_event("calibration", "failed: " + p.value("message", std::string()));
+      changed({"calibration"});
+      return;
+    }
+    if (p.value("done", false) || refine_finish_.load()) break;
+    if (now() - started < 0.05) std::this_thread::sleep_for(std::chrono::milliseconds(50));  // waiting for frames
+  }
+  if (refine_stop_.load()) return;
+  refine_stop_ = true;  // the intake ends: what it found goes to the fit
+  TaggedSample found = refiner->result();
+  const std::uint64_t frame_number = found.sample ? found.sample->info.frame_number : 0;
+  std::optional<CollectedRun> c;
+  {
+    std::lock_guard lock(procedure_mutex_);
+    if (!run_.active || !run_.refining) return;
+    c = take_collected_locked();
+  }
+  c->samples.push_back(std::move(found));
+  fit_collected(std::move(*c), frame_number);
+}
+
+void Tracker::join_refining() {
+  if (refine_intake_thread_.joinable()) refine_intake_thread_.join();
+  if (refine_work_thread_.joinable()) refine_work_thread_.join();
+}
+
+Json Tracker::refining() const {
+  std::lock_guard lock(procedure_mutex_);
+  if (!run_.active || !run_.refining) throw CommandError("no procedure is refining: start one first");
+  Json j = run_.progress.is_object() ? run_.progress : Json::object();
+  j["component"] = run_.component;
+  j["procedure"] = run_.procedure;
+  j["name"] = run_.name;
+  return j;
+}
+
+void Tracker::finish_refining() {
+  {
+    std::lock_guard lock(procedure_mutex_);
+    if (!run_.active || !run_.refining) throw CommandError("no procedure is refining: start one first");
+  }
+  refine_finish_ = true;
 }
 
 Json Tracker::placing() const {
@@ -2324,14 +2464,19 @@ Json Tracker::place_on_fixations(const Json& placed) {
 }
 
 void Tracker::stop_procedure() {
-  bool was = false;
+  bool was = false, refining = false;
   {
     std::lock_guard lock(procedure_mutex_);
     was = run_.active;
     if (was) {
+      refining = run_.refining;
       last_result_ = {{"ok", false}, {"component", run_.component}, {"procedure", run_.procedure}, {"message", "stopped"}};
       run_ = ProcedureRun{};
     }
+  }
+  if (refining) {
+    refine_stop_ = true;
+    join_refining();
   }
   procedure_active_ = false;
   end_run_images();
@@ -2348,6 +2493,20 @@ Json Tracker::calibration_status() const {
   std::lock_guard lock(procedure_mutex_);
   Json j = {{"active", run_.active}, {"result", last_result_}};
   if (!run_.active) return j;
+  if (run_.refining) {
+    // No targets: refined as the frames come (PLUGINS-SPEC 8.8.4); how it stands, as its refiner says.
+    j["component"] = run_.component;
+    j["procedure"] = run_.procedure;
+    j["name"] = run_.name;
+    j["refines"] = true;
+    j["target"] = 0;
+    j["targets"] = 0;
+    const Json p = run_.progress.is_object() ? run_.progress : Json::object();
+    j["phase"] = run_.fitting ? "fitting" : p.value("phase", "collecting");
+    j["progress"] = run_.fitting ? 1.0 : p.value("progress", 0.0);
+    j["message"] = p.value("message", "");
+    return j;
+  }
   if (run_.by_hand) {
     // No targets: the frame held, waiting for what's placed on it (PLUGINS-SPEC 8.8.1).
     j["component"] = run_.component;
@@ -4048,7 +4207,7 @@ void Tracker::stop() {
   bool keep_run = false;
   {
     std::lock_guard lock(procedure_mutex_);
-    keep_run = run_.active && run_.fixations && run_.found;
+    keep_run = run_.active && ((run_.fixations && run_.found) || run_.refining);
   }
   if (!keep_run) stop_procedure();
   if (s == State::Recording) stop_recording();
@@ -6517,6 +6676,18 @@ void Tracker::register_commands() {
                  "(PLUGINS-SPEC 8.8.3): {\"placed\": {\"targets\": [[h, v] or null, …], \"version\": n}}, each "
                  "cluster's target in degrees (null: discarded), fitted as the grid is.",
                  StateSet::all(), [this](const Json& p) { return place(p.value("placed", Json())); }});
+  commands_.add({"calibration.refining",
+                 "A procedure that refines as frames come (PLUGINS-SPEC 8.8.4): how it stands, as its component says "
+                 "(\"done\", \"phase\", \"progress\", \"message\", and what it gives to draw), with the component and the "
+                 "procedure.",
+                 StateSet::all(), [this](const Json&) { return refining(); }});
+  commands_.add({"calibration.finish",
+                 "Ends a procedure that refines as frames come with what it has found so far: its component fits it and "
+                 "the run ends as any procedure's.",
+                 StateSet::all(), [this](const Json&) {
+                   finish_refining();
+                   return Json::object();
+                 }});
   commands_.add({"calibration.fixations",
                  "N targets on a file's fixations (PLUGINS-SPEC 8.8.3): what was found in the window, each cluster "
                  "(where the rough gaze was, how long, the target suggested from the grid), and the gaze over time. "
@@ -6956,7 +7127,7 @@ void Tracker::register_commands() {
   // as events, and an interface can ask for them every frame.
   commands_.set_queries({"pipeline.list", "analysis.list", "calibration.list", "calibration.status", "calibration.files",
                          "calibration.check",
-                         "calibration.placing", "calibration.preview", "calibration.fixations", "models.list",
+                         "calibration.placing", "calibration.preview", "calibration.refining", "calibration.fixations", "models.list",
                          "profile.list", "recording.outputs", "source.describe", "components.describe", "plugins.list",
                          "settings.describe", "profile.status", "monitor.panels", "outputs.describe",
                          "outputs.produced", "recording.columns", "samples.layout"});

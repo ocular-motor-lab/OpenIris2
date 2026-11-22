@@ -23,7 +23,7 @@
       "id": "basis",
       "name": "Gaze basis",
       "type": "label",
-      "help": "How this gaze was made (PLUGINS-SPEC 8.8): from a grid's model (fitted), more than 1° beyond its targets (outside), from its reduced model when an optional input is missing (fallback), fitted to another tracker's gaze rather than to targets (taught; outside: beyond the range that gaze covered), from an average eye placed by one target (average), or from an eye model placed by hand on a frame, which no grid has checked (by hand, PLUGINS-SPEC 8.8.1). Empty without gaze.",
+      "help": "How this gaze was made (PLUGINS-SPEC 8.8): from a grid's model (fitted), more than 1° beyond its targets (outside), from its reduced model when an optional input is missing (fallback), fitted to another tracker's gaze rather than to targets (taught; outside: beyond the range that gaze covered), from an average eye placed by one target (average), from an eye model placed by hand on a frame, which no grid has checked (by hand, PLUGINS-SPEC 8.8.1), or from one placed by the iris from the eyes' own movements, which no target has checked either (by the iris, PLUGINS-SPEC 8.8.4). Empty without gaze.",
       "values": [
         "fitted",
         "fitted, outside",
@@ -32,7 +32,8 @@
         "taught",
         "taught, outside",
         "average",
-        "by hand"
+        "by hand",
+        "by the iris"
       ]
     }
   ]

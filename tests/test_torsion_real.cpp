@@ -149,10 +149,10 @@ TEST_CASE("torsion on the demo videos: the two eyes agree") {
                      static_cast<double>(diff.size());
   // Measured 2026-11-21, the iris read through the cornea of the demo's eye models, their globes
   // fitted by the iris (tests/test_iris_fit.cpp), on the iris's tissue (PLUGINS-SPEC 8.5.1), the
-  // eye models fitted again on those rings (one reference frame for the whole fit) and the reference
-  // retaken: both measured in 97 % of the frames, 0.29 deg apart (robust SD), never more than 2 deg
-  // apart, about 11.5 of the 12 wedges counted; on the full-quality recordings made lossless (the same
-  // frames), 0.25 deg. On the eye models fitted on the earlier rings: 96 %, 0.29 deg (with the pupil's size
+  // eye models fitted again on those rings (one reference frame for the whole fit, from the frames
+  // alone) and the reference retaken: both measured in 97 % of the frames, 0.27 deg apart (robust SD),
+  // more than 2 deg apart in 0.03 %, about 11.5 of the 12 wedges counted; 0.25 to 0.29 deg with
+  // other reference frames for the fit, or on the full-quality recordings made lossless. On the eye models fitted on the earlier rings: 96 %, 0.29 deg (with the pupil's size
   // from its area, not its ellipse's longest axis: 95 %, 0.31 deg, 0.03 % beyond 2 deg); on rings
   // at a fixed share of the iris's radius (until the same day): 0.27 deg and 0.06 %; the demo's
   // pupil barely changes size (0.92 to 1.06 of the reference's), so it can't show what the tissue's

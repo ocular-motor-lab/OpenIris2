@@ -593,7 +593,7 @@ TEST_CASE("the gaze basis: how each sample's gaze was made, its values as the de
       if (f.id == "basis") basis = &f;
     }
     REQUIRE(basis);
-    REQUIRE(basis->values.size() == 8);
+    REQUIRE(basis->values.size() == 9);
     CHECK(basis->values[kFitted] == "fitted");
     CHECK(basis->values[kFittedOutside] == "fitted, outside");
     CHECK(basis->values[kFallback] == "fallback");
@@ -602,5 +602,6 @@ TEST_CASE("the gaze basis: how each sample's gaze was made, its values as the de
     CHECK(basis->values[kTaughtOutside] == "taught, outside");
     CHECK(basis->values[kAverage] == "average");
     CHECK(basis->values[kByHand] == "by hand");
+    CHECK(basis->values[kByIris] == "by the iris");
   }
 }

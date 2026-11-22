@@ -4828,6 +4828,17 @@ class App {
       }
     }
     if (q.value("default", false)) return "an average eye, placed by one target";
+    if (const oi::Json iris = q.value("by_iris", oi::Json()); iris.is_object()) {
+      // From eye movements (PLUGINS-SPEC 8.8.4): how well each globe is known, from other reference moments.
+      std::string placed = "placed by the iris";
+      for (const auto& [eye, v] : iris.items()) {
+        if (const oi::Json sp = v.value("spread", oi::Json()); sp.is_object()) {
+          std::snprintf(buf, sizeof buf, ", %s within %.1f px", eye.c_str(), sp.value("px", 0.0));
+          placed += buf;
+        }
+      }
+      return drift.empty() ? placed : placed + " · " + drift;
+    }
     if (q.value("by_hand", false)) {
       const std::string placed = q.value("zero", false) ? "placed by hand, its zero on the frame" : "placed by hand";
       return drift.empty() ? placed : placed + " · " + drift;
@@ -4973,9 +4984,12 @@ class App {
         const bool mine = active && status.value("component", "") == pname && status.value("procedure", "") == pid;
         const bool taught = proc.contains("reference");  // no targets: the file, start to end (OMLAB-SPEC 5.1)
         const bool by_hand = proc.value("by_hand", false);  // no targets: placed on a frame (PLUGINS-SPEC 8.8.1)
+        const bool refines = proc.value("refines", false);  // no targets: refined as the frames come (PLUGINS-SPEC 8.8.4)
         if (mine) {
           char label[96];
-          if (by_hand) {
+          if (refines) {
+            std::snprintf(label, sizeof label, "Refining as the frames come · %s", status.value("phase", "").c_str());
+          } else if (by_hand) {
             std::snprintf(label, sizeof label, "Placing by hand on frame %llu",
                           static_cast<unsigned long long>(status.value("frame", std::uint64_t{0})));
           } else if (status.contains("window")) {
@@ -5020,6 +5034,9 @@ class App {
                               : !ready         ? proc.value("needs", std::string("Needs another procedure first.")).c_str()
                               : by_hand        ? "Holds the frame shown and draws the eye model on each eye, to place it by "
                                                  "hand: no targets. On a file, pause where the eyes show best."
+                              : refines        ? "Fits the eye model from the eyes' own movements as the frames come, live or "
+                                                 "a file playing: no targets, nothing asked of the subject. It ends when the "
+                                                 "eyes have turned enough and the globes have settled; Use it now ends it sooner."
                               : taught         ? "Plays the whole file once, as fast as possible, and fits to the reference "
                                                  "tracker's gaze. Then Reprocess uses it."
                               : on_file        ? "Takes the next frame as the subject looking at the center (pause on it, "
@@ -5228,6 +5245,8 @@ class App {
     ImGui::BeginChild("##calright", ImVec2(std::max(100.0f, avail.x - left_w - gap), 0));
     if (active && status.value("by_hand", false)) {
       draw_placing(status, frames, sample);  // placed by hand: the eyes, large, in place of the gaze
+    } else if (active && status.value("refines", false)) {
+      draw_refining(status);  // from eye movements: the eyes as the model so far places them, and how it stands
     } else if (active && status.value("fixations", false) && status.value("phase", "") == "typing") {
       draw_fixations(status);  // on a file's fixations: what was found, and the targets to type in
     } else {
@@ -5698,6 +5717,210 @@ class App {
     ImGui::EndTable();
     if (hovered >= 0) fx.hovered = hovered;
     ui::caption("Targets in degrees from straight ahead: h right, v up (Fick angles, as gaze).");
+  }
+
+  // ---- A procedure that refines as frames come (PLUGINS-SPEC 8.8.4, UI-SPEC 12) ----
+
+  // From eye movements: each eye on the latest frame as the model so far places it, and its score.
+  struct RefiningEye {
+    std::string key;
+    ImU32 color = col::kLeft;
+    int camera = -1;
+    oi::Rect region;  // the eye's view on its camera, full-sensor px
+    bool shown = false, turned = false;
+    oi::EyeInImage drawn;
+    std::vector<double> scores;
+    oi::Json info = oi::Json::object();  // its part of the reply: the globe, the frames, the range, the spread
+  };
+  struct RefiningImage {
+    Texture texture;
+    oi::Rect roi;
+  };
+  struct Refining {
+    std::string component;
+    oi::Json reply = oi::Json::object();
+    std::map<int, RefiningImage> images;  // the latest frame's, by camera
+    std::uint64_t frame = ~0ull;
+    std::vector<RefiningEye> eyes;
+    double asked = 0;
+    bool asking = false;
+    std::string error;
+  };
+
+  /// Asks how the procedure stands (calibration.refining), twice a second, one request at a time.
+  void fetch_refining(const oi::Json& status) {
+    const std::string component = status.value("component", std::string());
+    if (refining_.component != component) {
+      for (auto& [c, im] : refining_.images) im.texture.release();
+      refining_ = Refining{};
+      refining_.component = component;
+    }
+    if (refining_.asking || oi::now() - refining_.asked < 0.5) return;
+    refining_.asking = true;
+    refining_.asked = oi::now();
+    client_->run("calibration.refining", oi::Json::object(), [this, component](const oi::Client::Reply& r) {
+      if (refining_.component != component) return;
+      refining_.asking = false;
+      refining_.error = r.ok ? "" : r.error;
+      if (!r.ok) return;
+      refining_.reply = r.result;
+      const oi::Json frame = r.result.value("frame", oi::Json::object());
+      const std::uint64_t number = frame.value("number", ~0ull);
+      if (number != refining_.frame) {
+        refining_.frame = number;
+        for (const auto& im : frame.value("images", oi::Json::array())) {
+          const auto gray = oi::base64_decode(im.value("pixels", std::string()));
+          const int width = im.value("width", 0), height = im.value("height", 0);
+          if (width <= 0 || height <= 0 || gray.size() != static_cast<std::size_t>(width) * static_cast<std::size_t>(height)) continue;
+          RefiningImage& pi = refining_.images[im.value("camera", -1)];
+          const oi::Json roi = im.value("roi", oi::Json::array({0, 0, width, height}));
+          pi.roi = {roi[0].get<int>(), roi[1].get<int>(), roi[2].get<int>(), roi[3].get<int>()};
+          pi.texture.rgba.resize(gray.size() * 4);
+          for (std::size_t i = 0; i < gray.size(); ++i) {
+            pi.texture.rgba[4 * i] = pi.texture.rgba[4 * i + 1] = pi.texture.rgba[4 * i + 2] = gray[i];
+            pi.texture.rgba[4 * i + 3] = 255;
+          }
+          pi.texture.upload(width, height);
+        }
+      }
+      const oi::Json eyes = r.result.value("eyes", oi::Json::object());
+      std::vector<RefiningEye> got;
+      for (const auto& v : frame.value("views", oi::Json::array())) {
+        const std::string key = v.value("eye", std::string());
+        if (!eyes.contains(key)) continue;
+        bool seen = false;
+        for (const auto& g : got) seen = seen || g.key == key;
+        if (seen) continue;
+        const oi::Json& e = eyes[key];
+        RefiningEye re;
+        re.key = key;
+        re.color = key == "left" ? col::kLeft : col::kRight;
+        re.camera = v.value("camera", -1);
+        const oi::Json region = v.value("region", oi::Json::array({0, 0, 0, 0}));
+        re.region = {region[0].get<int>(), region[1].get<int>(), region[2].get<int>(), region[3].get<int>()};
+        re.info = e;
+        for (const auto& x : e.value("scores", oi::Json::array())) re.scores.push_back(x.is_number() ? x.get<double>() : NAN);
+        oi::Eye3D eye;
+        if (e.contains("eye") && oi::eye_3d_from_model(e["eye"], eye)) {
+          oi::Quaternion q = oi::kNoTurn;
+          if (const oi::Json o = e.value("orientation", oi::Json()); o.is_array() && o.size() == 4) {
+            q = {.w = o[0].get<double>(), .x = o[1].get<double>(), .y = o[2].get<double>(), .z = o[3].get<double>()};
+            re.turned = true;
+          }
+          re.shown = oi::eye_in_image(eye, q, re.drawn);
+        }
+        got.push_back(std::move(re));
+      }
+      refining_.eyes = std::move(got);
+    });
+  }
+
+  /// The view that replaces the gaze field while a procedure refines as frames come: each eye on the
+  /// latest frame as the model so far places it (drawn as the eye mark draws it), its numbers and its
+  /// score round by round, how it stands, and Use it now / Cancel.
+  void draw_refining(const oi::Json& status) {
+    fetch_refining(status);
+    ImGui::PushFont(ui::fonts().title);
+    ImGui::Text("%s", status.value("name", std::string("Refining")).c_str());
+    ImGui::PopFont();
+    ImGui::PushTextWrapPos(0);
+    ui::caption("No targets, nothing asked of the subject: the eyes' own movements, as the frames come. Each globe goes "
+                "where its iris unwraps the same on every frame but for torsion. It ends when the eyes have turned enough "
+                "and the globes have settled, then fits again from two other moments to say how well each globe is known.");
+    if (!refining_.error.empty()) ImGui::TextColored(col::vec(col::kWarn), "%s", refining_.error.c_str());
+    const std::string message = refining_.reply.value("message", status.value("message", std::string()));
+    if (!message.empty()) ImGui::TextUnformatted(message.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::ProgressBar(status.value("progress", 0.0f), ImVec2(-FLT_MIN, ImGui::GetFrameHeight()),
+                       status.value("phase", std::string()).c_str());
+    ImGui::Spacing();
+    const ImVec2 avail = ImGui::GetContentRegionAvail();
+    const float gap = 16;
+    const float line = ImGui::GetFrameHeightWithSpacing();
+    const int n = std::max<int>(1, static_cast<int>(refining_.eyes.size()));
+    const float w = (avail.x - gap * static_cast<float>(n - 1)) / static_cast<float>(n);
+    const float plot_h = 110;
+    const float side = std::max(120.0f, std::min(w, avail.y - plot_h - line * 6.5f));
+    if (refining_.eyes.empty()) ui::caption("No eye yet: waiting for frames with a pupil.");
+    for (std::size_t k = 0; k < refining_.eyes.size(); ++k) {
+      if (k > 0) ImGui::SameLine(0, gap);
+      ImGui::BeginGroup();
+      ImGui::PushID(static_cast<int>(k));
+      draw_refining_eye(refining_.eyes[k], side, w, plot_h);
+      ImGui::PopID();
+      ImGui::EndGroup();
+    }
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
+    if (ui::icon_button("use", Icon::None, "Use it now", Tone::Primary, true, 0, 120)) run("calibration.finish");
+    if (ImGui::IsItemHovered()) ui::tooltip("Makes the eye model from where the globes are now, before it has settled.");
+    ImGui::SameLine();
+    if (ui::icon_button("cancel", Icon::None, "Cancel", Tone::Neutral, true, 0, 110)) run("calibration.stop");
+  }
+
+  /// One eye on the latest frame with the model so far drawn, its numbers, and its score per round.
+  void draw_refining_eye(const RefiningEye& e, float side, float width, float plot_h) {
+    const auto it = refining_.images.find(e.camera);
+    if (it == refining_.images.end()) {
+      ui::caption("No image of the %s eye.", e.key.c_str());
+    } else {
+      const oi::Rect roi = it->second.roi;
+      const oi::Rect region = e.region.empty() ? roi : e.region;
+      const float scale = static_cast<float>(side / std::max(region.width, region.height));
+      const ImVec2 size(static_cast<float>(region.width) * scale, static_cast<float>(region.height) * scale);
+      const ImVec2 p0 = ImGui::GetCursorScreenPos();
+      auto to_screen = [&](double x, double y) {
+        return ImVec2(p0.x + static_cast<float>((x - region.x + 0.5) * scale), p0.y + static_cast<float>((y - region.y + 0.5) * scale));
+      };
+      ImGui::Dummy(size);
+      ImDrawList* dl = ImGui::GetWindowDrawList();
+      dl->PushClipRect(p0, ImVec2(p0.x + size.x, p0.y + size.y), true);
+      dl->AddRectFilled(p0, ImVec2(p0.x + size.x, p0.y + size.y), IM_COL32(20, 20, 24, 255));
+      dl->AddImage(it->second.texture.im(), to_screen(roi.x - 0.5, roi.y - 0.5), to_screen(roi.x + roi.width - 0.5, roi.y + roi.height - 0.5));
+      if (e.shown) {
+        ImageMap map;
+        map.to_screen = to_screen;
+        map.scale = scale;
+        map.corner = p0;
+        map.notes = false;
+        if (const oi::Json* entry = catalog_entry(refining_.component); entry && entry->contains("overlay")) {
+          for (const auto& m : (*entry)["overlay"]) {
+            if (m.value("mark", "") == "eye") draw_eye_model(dl, map, e.drawn, e.turned, mark_color(m), m.value("step", 15.0));
+          }
+        }
+      }
+      dl->PopClipRect();
+    }
+    const oi::Json& i = e.info;
+    const oi::Json globe = i.value("globe", oi::Json::object());
+    const oi::Json c = globe.value("center", oi::Json::array());
+    ImGui::TextColored(col::vec(e.color), "%s eye", e.key == "left" ? "Left" : "Right");
+    if (c.is_array() && c.size() == 2) {
+      ImGui::Text("Globe at (%.1f, %.1f) px, %.4f mm a pixel", c[0].get<double>(), c[1].get<double>(), globe.value("mm_per_px", 0.0));
+    }
+    std::string more = std::to_string(i.value("frames", 0)) + " frames kept";
+    if (const oi::Json r = i.value("range_deg", oi::Json()); r.is_object()) {
+      char b[96];
+      std::snprintf(b, sizeof b, "; the eye turned %.0f° × %.0f°", r["h"][1].get<double>() - r["h"][0].get<double>(),
+                    r["v"][1].get<double>() - r["v"][0].get<double>());
+      more += b;
+    }
+    if (const oi::Json sp = i.value("spread", oi::Json()); sp.is_object()) {
+      char b[96];
+      std::snprintf(b, sizeof b, "; within %.1f px and %.1f %% from other moments", sp.value("px", 0.0), 100 * sp.value("size", 0.0));
+      more += b;
+    }
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
+    ui::caption("%s", more.c_str());
+    ImGui::PopTextWrapPos();
+    // The score round by round: the mean peak correlation of the iris against the reference moment.
+    if (ImPlot::BeginPlot("##score", ImVec2(width, plot_h), ImPlotFlags_NoMenus | ImPlotFlags_NoBoxSelect | ImPlotFlags_NoLegend)) {
+      ImPlot::SetupAxes("round", "score", ImPlotAxisFlags_AutoFit, ImPlotAxisFlags_AutoFit);
+      ImPlot::SetNextLineStyle(col::vec(e.color));
+      if (!e.scores.empty()) ImPlot::PlotLine("score", e.scores.data(), static_cast<int>(e.scores.size()));
+      ImPlot::EndPlot();
+    }
   }
 
   // ---- Placing the eye model by hand (PLUGINS-SPEC 8.8.1, UI-SPEC 12) ----
@@ -12523,6 +12746,7 @@ class App {
   oi::Json calibration_check_;           // a file made with other steps: calibration.check's answer
   bool open_calibration_steps_ = false;  // the Other steps dialog opens next frame
   Placing placing_;  // a procedure placed by hand: the frame held, and what's placed (PLUGINS-SPEC 8.8.1)
+  Refining refining_;  // a procedure that refines as frames come: how it stands (PLUGINS-SPEC 8.8.4)
   MirroredModels mirrored_;  // the models in effect and the rig, for the eye mark
   std::map<int, oi::EyeModelOnImage> eyes_on_image_;  // by view: the eye mark's globe setup, kept
   FixationsUi fixations_;  // on a file's fixations: what was found, and the targets typed in (PLUGINS-SPEC 8.8.3)

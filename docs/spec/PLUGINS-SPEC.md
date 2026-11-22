@@ -720,9 +720,9 @@ open ([SPEC 21](SPEC.md#21-compatibility-and-code)). On the ray-traced eyes, a m
 lids, the goggles slipped 2 mm and rolled 2° 0.07° (0.16°), rolled 8° the camera's 0.05° (0.14°);
 on the iris's tissue (below, the same day), 0.05° (0.29°) with the lids, the rest the same.
 On the demo videos (a head roll, cameras still), through their eye models fitted by the iris
-(8.8.4) on the iris's tissue, the two eyes agree within 0.29° (robust SD), both measured in 97 % of
-the frames (on the full-quality recordings, 0.25°; through the eye models fitted on the earlier
-rings, 0.29° and 96 %; on rings at a fixed
+(8.8.4) on the iris's tissue, the two eyes agree within 0.27° (robust SD), both measured in 97 % of
+the frames (0.25 to 0.29° with other reference frames for the fit, or on the full-quality
+recordings; through the eye models fitted on the earlier rings, 0.29° and 96 %; on rings at a fixed
 share of the iris's radius, 0.27° and 95 %; with the globes placed from the glints, a light assumed
 at the camera, 62 %; read in the image, until 2026-11-21, 0.59° and 87 %).
 **Only with an eye model** (the PI, 2026-11-21): torsion is the eye's rotation about its line of
@@ -1192,8 +1192,8 @@ target shifts it; one target and the drift check are the same thing.
   ahead (the 3D eye model: where each eye is in the image, keeping what a grid fitted; a regression:
   an offset in gaze angles, per eye); *Calibrate, N targets* (`grid`) fits it. A regression a
   reference tracker can teach adds `reference` ([OMLAB-SPEC 5.1](OMLAB-SPEC.md#51-arkit-as-the-teacher)),
-  the 3D eye model `by_hand` (8.8.1). On a file, *Calibrate, N targets* runs on the subject's
-  fixations, the targets typed in (8.8.3).
+  the 3D eye model `by_hand` (8.8.1) and `movements` (8.8.4, refined as the frames come). On a file,
+  *Calibrate, N targets* runs on the subject's fixations, the targets typed in (8.8.3).
 - **A procedure that needs a model in effect says so** (`needs_model`, `needs`, `ready` in
   `calibration.list`); `calibration.start` refuses it, and Calibrate greys its *Run* with the
   reason. Only the webcam network's one target has one.
@@ -1429,68 +1429,122 @@ that deviates); a stretch longer than a minute; live, on the last minute's frame
 3. **Suggested from the grid** (not asked): what's typed in starts from the grid's targets, for the
    person to check.
 
-#### 8.8.4 The eye model fitted from eye movements, by the iris (an experiment)
+#### 8.8.4 The eye model fitted from eye movements, by the iris
 
-**Status:** an experiment, 2026-11-21 (`tests/test_iris_fit.cpp`, hidden: `[.iris-fit]`; it also
-makes the demo videos' eye models, `[.sample-eye-models]`); not a procedure. The PI: *"can we use the
+**Status:** a procedure since 2026-11-22, *From eye movements* (`movements`), the 3D eye model's
+fourth, below; an experiment before (2026-11-21), which still measures it (`tests/test_iris_fit.cpp`,
+hidden: `[.iris-fit]`; it also makes the demo videos' eye models, `[.sample-eye-models]`). The PI: *"can we use the
 iris to fit the model just from random movements like in the demo video?"*, *"using the correlation
 between iris as the loss, and then just do a gradient on the parameters of the model"*; and of what
 it can't give, *"of course it cannot fit kappa or a reference position since it doesn't know about
 targets"*.
 
 - **The loss:** each frame's iris read through the eye model and its cornea (`IrisPattern`, 8.5.1),
-  against one frame of the steady look read the same way; the mean peak correlation over the frames
+  against one reference frame read through the same model; the mean peak correlation over the frames
   (a frame not read counts 0). If the globe is where it is and the size it is, the iris unwraps the
   same on every frame but for its torsion; wrong, each frame unwraps as if the eye were turned
-  otherwise. **One reference frame for the whole fit** (2026-11-21, the PI: *"keep one ref frame for
-  the entire process"*): the one with the most iris seen through the eye where the fit starts, read
-  through each globe tried, and kept for what's measured after. Chosen again for each globe, the
-  winner switched among near-ties (six times between two globes 10 px apart), each with its own
-  pupil center and glints, and the loss jumped with it: the fit settled where a switch scored high.
+  otherwise. The reference is re-read through every model tried, so it carries no model of its own.
+- **The reference, from the frames alone** (2026-11-22; the PI, of the earlier choice: *"smells like
+  cheating"*): no model and nothing known of the recording. Of the frames both eyes have, both pupils
+  no faster than their medians (not in a saccade), the one whose less round pupil is roundest (the
+  pupil ellipse's short axis over its long one: the eyes looking nearest the cameras). One moment for
+  both eyes, so each eye's torsion is zero at the same moment: with each eye its own frame, the
+  difference between the eyes' torsion at those two moments reads as a turn of the cameras. **One
+  reference frame for the whole fit** (the PI: *"keep one ref frame for the entire process"*): chosen
+  again for each globe tried, the winner switched among near-ties (six times between two globes 10 px
+  apart) and the loss jumped with it, the fit settling where a switch scored high.
 - **The parameters:** each eye's globe, where it shows in the image and its size (its pixel size at
-  the pupil); kappa, the reference direction and the camera stay the model's. The size kept within
+  the pupil); kappa, the reference direction and the camera stay the model's (as Calibrate by hand
+  places them, 8.8.1). The size kept within
   30 % of where it starts, a plain bound: the iris alone would let it grow until the eye barely
   turns, a weak optimum.
 - **The fit:** from where Calibrate by hand starts (the first glint and the nearest light, the rig's
   size), a coarse look within ±45 px and ±15 % (the correlation falls off within 20 to 30 px), then
-  Nelder–Mead. On every tenth frame of the demo videos and the steady look's (442 an eye), about a
-  minute. As a procedure it needs no stored frames but the reference's: a few extra iris reads per
-  frame give the loss's gradient on that frame, the globe nudged as the video plays (*not built*).
+  Nelder–Mead. On every tenth frame of the demo videos (about 390 an eye), about a minute
+  (`iris_fit.hpp`: the frames, the reference, the loss and the search, the procedure's and the
+  experiment's).
 
-**Against the truth** (the realistic rendered eyes, their cornea ray-traced; 160 frames looking at
-random places within ±20° × ±15°, from what a setup knows: the median pupil, 21 and 35 px off the
-globe, and the rig's pixel size): the globe within (−1.3, −1.7) px and 0.4 % of its size; read
-straight, without the cornea (from a start nearer the truth, until 2026-11-21), (−3.8, −9.9) px, the
-loss's best point moved to make up for the refraction.
+**The procedure, *From eye movements*** (2026-11-22; the PI: *"let's do it"*; *"No! no target
+presentations for this. This is mostly thought to analyze videos that don't include a calibration
+sequence. So it works with what it has. No interaction with the subject."*; *"make it work with
+frames coming as if it was live … Frames are coming in, you click to start the procedure, then you
+deal with frames"*). A procedure that refines (`ProcedureInfo::refines`, `Calibration::refiner`,
+`Refiner`), the only one:
 
-**On the demo videos** (torsion over the recording from frame 250, the reference the steady look's):
+- **Frames as they come,** live or a file playing; no targets. The core takes the latest frame about
+  25 times a second (its sample and each camera's image, copied as Calibrate by hand holds one) and
+  hands it to the refiner on one thread, and has it refine on another. A frame set is kept when it
+  adds eye positions (the pupils' places in 10 px bins, three a bin, 300 sets at most). Tracking
+  stopping (a file that ended) leaves it to finish on what it has.
+- **After the first 2 s and 30 sets:** the reference moment (above), kept; each globe from where
+  Calibrate by hand starts (the placement in effect, else the first glint and the rig's nearest
+  light, else the eye looking straight ahead), a coarse look, then rounds of Nelder–Mead (16 scores
+  each) on the sets so far, both eyes at once.
+- **It ends** when the eyes have turned at least 10° across horizontally and vertically (through the
+  model so far: a floor, below which the eyes barely moved; how far they did is in the result), 100
+  sets are kept, and each globe has stayed within 0.5 px and 1 % for 3 s; then the same
+  fit from two other reference moments, whose spread is how well each globe is known (the reference
+  frame moves it most, below). *Use it now* (`calibration.finish`) ends it with what it has; *Cancel*
+  (`calibration.stop`) fits nothing. `calibration.refining` says how it stands (`phase`,
+  `progress`, `message`; per eye the globe, its score each round, the sets kept, how far the eye
+  turned, the spread once checked; the latest frame kept and each eye on it as the model so far
+  places it, `"eye"` and `"orientation"`, as `calibration.preview` gives them).
+- **The placement goes to Calibrate by hand's fit** (8.8.1): each globe's center and pixel size,
+  the start's shape, kappa and corners. The model's `source` is "by the iris", each eye's
+  `placed_by` "iris", its quality `by_iris` (per eye the sets, the reference frame, the score, how
+  far the eye turned, the spread); its gaze's basis **by the iris**, a label of its own after *by
+  hand*: no target has checked it.
+- **Measured** (2026-11-22, the hidden tests `[.iris-fit]` and the app): on the demo videos playing,
+  done on its own in 49 s, the left globe at (172.7, 111.7) px, within 3.5 px and 2.4 % with other
+  reference moments, the right at (120.4, 92.9) px, within 2.2 px and 3.2 %; another run in the app,
+  its reference moment another frame, (171.9, 111.5) and (120.7, 98.4) px, within 2.7 and 5.1 px: the
+  runs differ by what each says it's known to. On the rendered eyes as live cameras, done in 30 s,
+  the globes (−2.2, −1.3) and (+3.2, −3.1) px off the truth, the spreads 6.7 and 2.0 px. Until
+  2026-11-22 it asked for 20° across each way; the rendered eyes turn 15° vertically, and it never
+  ended, the globes settled after about 30 s.
+
+**What the earlier numbers had that a setup doesn't** (until 2026-11-22): on the rendered eyes, the
+reference was a frame the test made looking straight ahead (in the two-eye test also far away and not
+rolled), and each frame's pupil and glints were the renderer's truth, not what the steps find; on the
+demo videos, the reference came from frames 190 to 240, where a person had seen the subject look at
+the center. Now the rendered frames go through the app's own steps (`pupil.centroid` and
+`glints.blob`, as the demo's), nothing in them is made special, and the reference is chosen as above.
+
+**Against the truth** (the realistic rendered eyes, their cornea ray-traced, through the app's steps:
+160 frames, the eyes moving as the renderer moves them, about ±21° × ±12°; kappa 7.5° nasal, the fit
+given the typical 5°; from what a setup knows: the median pupil, 30 and 39 px off the globe, and the
+rig's pixel size): the globe within (−1.7, −3.9) px and 5.8 % of its size, the reference the
+roundest pupil (frame 365, 0.994); the loss scores the fit above the truth (0.967 against 0.960),
+the model against the eye drawn (below). With the reference made for it and the truth's pupils,
+(−1.3, −1.7) px and 0.4 %; read straight, without the cornea, (−3.8, −9.9) px.
+
+**On the demo videos** (torsion over the recording from frame 250, the reference the fit's, frame 50
+for both eyes):
 
 | The eye models | mean correlation | both eyes measured | left − right | the two eyes' gaze, left − right |
 |---|---|---|---|---|
-| where Calibrate by hand starts | 0.58 | 91 % | 0.27° | +23.3° horizontally, −0.4° vertically |
-| fitted by the iris | 0.65 | 97.4 % | 0.27° | +6.5° (+5.3 to +9.3), +3.4° |
+| where Calibrate by hand starts | 0.55 | 91 % | 0.29° | +23.6° horizontally, −0.4° vertically |
+| fitted by the iris | 0.63 | 97.3 % | 0.26° | +7.1° (+5.7 to +9.5), +2.0° |
 
 The fit never sees the other eye or a target, yet the eyes' gaze comes together: what's left
-horizontally is about the vergence of a look 55 cm away with the typical kappa, and vertically
-mostly the cameras' relative pitch the joint fit finds (+4.2°, below). The globes as placed earlier the same
-day from the glints (a typical eye's ratio) were 27° apart, with 63 % of the frames measured; fitted
-without the cornea, 83 %. The table is on the iris's tissue (8.5.1); on the earlier rings the fit
-gave 0.64, 95.7 %, 0.27°, and +5.9°, +3.1°.
+horizontally is about the vergence of a look 50 cm away with the typical kappa, and vertically
+about the cameras' relative pitch the joint fit finds (+2.2°, below). The globes as placed from the
+glints (a typical eye's ratio) were 27° apart, with 63 % of the frames measured; fitted without the
+cornea, 83 %. With the steady look's reference (a person's knowledge of the video), 0.65, 97.4 %,
+0.27°, +6.5° and +3.4°; on the earlier rings, 0.64, 95.7 %, 0.27°, +5.9° and +3.1°.
 
 **The demo's eye models** (`sample-videos/JorgeEyeModels.json`, the PI: *"refit the model and save it
-with the demo images"*) are this fit's, on the iris's tissue, one reference frame for the whole fit
-(frames 191 and 200): the left globe at (172.6, 115.2) px, 0.0736 mm a pixel, the right at (119.3,
-94.3) px, 0.0763 mm a pixel (on the earlier rings (171.4, 110.6) px, 0.0796, and (117.0, 91.7) px,
-0.0781; with the reference chosen again for each globe tried, (173.2, 120.6) and (121.0, 96.0) px,
-each where a switch of frame scored high). With one frame the loss is smooth: along the line from the
-earlier globes to the per-globe fit's, one broad peak. **How well the globe is known:** the same fit
-on the full-quality recordings (the same frames, lossless), whose reference frames came out 193 and
-199, lands at (170.5, 112.3) and (119.3, 96.1) px, 0.0756 and 0.0742: 2 to 3 px and 3 % from these,
-which is what the reference frame's own errors (its pupil's center, its glints) leave; the joint
-fit's own iris fit (below, the globe moved in 3D, the lens fixed) puts the globes at (170.6, 112.7)
-and (121.5, 94.6) px. Beyond the sandwich's ±0.1 to 0.4 px, so a reference from several frames
-(8.5.1's open question) would help here too. Torsion through these models, 97 % and 0.29° (8.5.1);
-the two eyes' gaze as close as through the earlier rings' models (above).
+with the demo images"*) are this fit's: the left globe at (172.3, 111.0) px, 0.0719 mm a pixel, the
+right at (119.7, 93.3) px, 0.0738 mm a pixel. Torsion through them 97 % and 0.27° (8.5.1).
+
+**How well the globe is known: to the reference frame.** The sandwich (below) says ±0.1 to 1 px; the
+reference frame moves the globe far more. On the rendered eyes, the left globe lands (−1.7, −3.9) px
+off with its own roundest frame, (−1.5, −3.2) px and 3.2 mm deep with another, and (−7.1, −9.8) px
+and 9 mm deep with the frame both eyes share (below). On the demo videos the left globe lands at
+(172.3, 111.0), (172.6, 115.2) and (170.9, 108.8) px with frames 50, 191 and 720 as references, and
+the fit on the full-quality recordings (the same frames, lossless) 2 to 3 px from the compressed
+ones' with the same rule, its reference frames another. A reference from several frames (8.5.1's
+open question) is what this needs; until then the globe is known to some 5 to 10 px.
 
 **Both eyes together** (2026-11-21, the PI: *"Use binocular data and assumption that most times gaze
 vectors should converge at one point or close to one point to estimate kappa"*, *"with enough
@@ -1518,11 +1572,10 @@ eye model's priors (kappa 2°, the rig's turns 10°), by `fit_with_priors`.
   globes moved to 20 mm from the camera, where the eyes barely turn and any lines of sight meet. So
   each globe is its own eye's, by its iris, and only the three determined numbers are fitted.
 - **Each globe by its iris** carries an uncertainty from the frames' own spread (the M-estimator's
-  sandwich over blocks of about a second): ±0.1 to 0.4 px and ±0.02 to 0.1 mm. It measures the noise,
-  not the model's mismatch: on the rendered eyes rolled and converging, each from its median pupil
-  at the rig's distance, the left globe came out (−0.3, −0.1) px and 0.3 mm off, the right (+2.9,
-  −5.1) px and 3.7 mm deep, more than the sandwich says. **What moves it** (a diagnostic, the
-  assumptions taken away one at a time): not the search, kappa or the rig. With the truth's kappa
+  sandwich over blocks of about a second): ±0.1 to 1 px and ±0.02 to 0.2 mm. It measures the noise,
+  not the reference frame's part (above) nor the model's mismatch. **What moves it** (a diagnostic,
+  the assumptions taken away one at a time; measured with the reference made straight ahead and the
+  truth's pupils, until 2026-11-22, not yet again): not the search, kappa or the rig. With the truth's kappa
   and the cameras as they are the right globe is still (+1.6, −4.0) px and 2.4 mm off, and the loss
   is higher there than at the truth (0.9534 against 0.9519): the loss itself is biased. It follows
   the iris: the left eye drawn with the right's iris is (−1.8, −2.9) px and 2.2 mm off, and the
@@ -1531,32 +1584,37 @@ eye model's priors (kappa 2°, the rig's turns 10°), by `fit_with_priors`.
   Grand's two, the iris's plane and root), by an amount the iris's texture sets: 0 to 5 px and 0 to
   4 mm on these eyes. The globes' uncertainty is that, not the sandwich's.
 
-**Against the truth** (two rendered eyes, 160 frames fixating points 40 to 100 cm away within ±15° ×
-±12°, both rolled together up to ±10°; kappa 7.5° nasal, the 5° prior's mean away; the fit given a
-rig with the cameras turned wrong, the relative roll −3°, pitch −1.5°; each globe by its iris from
-its median pupil at the rig's distance): the nasal kappa 8.1° ± 0.26, the relative roll −3.0° ±
-0.3, the relative pitch −0.5° ± 0.05 (each globe as its iris placed it, biased: the vertical
-alignment takes the right globe's 5.1 px); with the globes and everything free, 7.7°, −2.8° and
-−1.5°, but that freedom isn't safe on real frames (the demo's 20 mm globes).
+**Against the truth** (two rendered eyes through the app's steps, 160 frames, the eyes moving
+together as the renderer moves them and rolled together up to ±10°; kappa 7.5° nasal, the 5° prior's
+mean away; the fit given a rig with the cameras turned wrong, the relative roll −3°, pitch −1.5°;
+each globe by its iris from its median pupil at the rig's distance, the reference frame 760 for both,
+its torsion −5.2°): the globes (−7.1, −9.8) px and 9.0 mm deep, (+3.8, −4.4) px and 4.7 mm; torsion
+within a median of 0.15° and 0.19°; the nasal kappa 8.7° ± 0.1, the relative roll −2.4° ± 0.2, the
+relative pitch −4.2° ± 0.03, the vertical alignment taking the globes' errors. With the globes and
+everything free, 8.1°, −2.2° and −2.6°, but that freedom isn't safe on real frames (the demo's 20 mm
+globes). With each eye its own reference frame, 8.0°, −2.9° and −2.8°; with the reference made
+straight ahead and the truth's pupils (until 2026-11-22), 8.1°, −3.0° and −0.5°.
 
 **On the demo videos** (the rig's cameras 50 mm in front of each eye through a mirror, a guess for
 these goggles; the lens's center taken at the image's, which a turn of the camera absorbs):
 
 | | the vertical disparity, median (robust SD) | torsion left − right (robust SD) | both eyes measured |
 |---|---|---|---|
-| each globe by its iris, kappa typical, the rig's cameras | +4.1° (0.77°) | 0.76° | 97.5 % |
-| the joint fit: nasal kappa 7.5° ± 0.1, relative roll −2.1° ± 0.1, relative pitch +4.2° | −0.01° (0.45°) | 0.51° | 97.5 % |
+| each globe by its iris, kappa typical, the rig's cameras | +2.2° (0.81°) | 0.67° | 97.3 % |
+| the joint fit: nasal kappa 7.5° ± 0.1, relative roll −2.4° ± 0.1, relative pitch +2.2° | −0.02° (0.49°) | 0.60° | 97.3 % |
 
 The two eyes then move together vertically through the whole recording; horizontally they converge
-7° to 11° (5 to 95 %), a look 35 to 50 cm away with that kappa. The gaze spans about ±40° (1 to
-99 %), wider than eyes usually turn: the eyes' size, the iris's to fit, is the weakest part (its
-depth kept within 30 % of the rig's, a plain bound). On the iris's tissue (8.5.1), one reference
-frame for each iris fit; on the earlier rings, +4.1° (0.87°), 0.71°; the joint fit 7.6°, −2.0°,
-+4.2°, +0.02° (0.52°), 0.57°; the gaze ±50°.
+6° to 10.5° (5 to 95 %), a look 35 to 55 cm away with that kappa. The gaze spans about ±40° (1 to
+99 %), wide, but the subject may have looked that far (the PI, the subject: *"i may have looked
+that far out or close"*). The eyes' size is what the iris determines least (the fits put it
+between 0.072 and 0.080 mm a pixel, its depth kept within 30 % of the rig's, a plain bound), and
+it scales every angle by as much: about ±5 %, not the span. The relative pitch follows the reference frame
+through the globes: +4.2° with the steady look's, +0.8° with each eye its own roundest frame (and
+the torsion then agreeing worse after the fit than before, 0.74° against 0.60°: the eyes' zeros at
+two moments); the nasal kappa 7.5° to 7.9° and the relative roll −1.7° to −2.4° throughout.
 
-*Not built:* the procedure (the 3D eye model's, from a file or live, no targets); the iris of eyes
-whose iris shows little texture; the pupil's own refraction for gaze (8.5.2); the binocular fit as
-part of the eye model.
+*Not built:* a reference from several frames; the binocular fit as part of the procedure; the iris
+of eyes whose iris shows little texture; the pupil's own refraction for gaze (8.5.2).
 
 #### 8.8.5 One fit, several kinds of evidence (draft)
 
@@ -2932,11 +2990,12 @@ Decisions taken while a section was drafted are listed in that section too, with
 | 2026-11-21 | **The eye model on the image** ([8.5.3](#853-the-eye-model-in-3d-through-the-cameras-lens), [10](#10-what-every-component-can-declare)): the PI asked for an overlay of the model on the eye, then for "the cornea spheres, the iris plane, and the globe sphere … not too crowded, but with some 3D feeling", "thinner lines without outlines and maybe more lines", the cornea's part outside the globe, its lines continuing the globe's, and "the iris ring" in place of one where the spheres meet. `gaze.eye_model` (and `gaze.dpi`) gives `oi/gaze/eye_model` each frame with gaze, on the view its gaze is from: the center of rotation; the globe's outline (`sphere_in_image`, exact); the iris's edge on its own plane as the cornea shows it, refracted point by point and the ellipse through them (`ellipse_through`, within 0.1 px), only the arc the limbus doesn't hide; and the globe's and the cornea's poses in the camera's frame with the lens, from which the interface draws grids fixed in the eye (`sphere_grid`, a new **sphere** mark): the globe's every 15° from the limbus back in lines, the cornea's cap every 30° in dots. About 250 bytes a view: a first try with the grid as points in the sample cost about 26 MB for 64 points a view, every sample of the pool having room for it. Not recorded (a definition's new `recorded: false`): playing a file makes it again. Marks may now have a `width` and drop their shadow; an ellipse may be an arc (`from`, `to`). Tested: a circle's points land on its ellipse and the camera's rays through the ellipse meet the circle (1e-9); on a typical eye placed by one target, the globe's outline rays graze its sphere, the poses reproject, the iris's refracted points lie on its ellipse and arc, the cornea's meridians end on the limbus where every other globe meridian starts; the grid straight with the eye facing the camera, turned 20° by 20° of torsion, bent when the eye turns. Checked in the app on the *Demo video* profile, lines and dots side by side, live. |
 | 2026-11-21 | **Both eyes together need every eye calibrated** ([20.3](#203-who-gives-what), decision 4 revised): conjugate gaze is the mean of the eyes the calibration gives gaze for, on a frame that has them all; none when one of two is lost (the other alone jumped by half the vergence, a spurious saccade for `saccades.velocity`); with one eye calibrated, that eye's. |
 | 2026-11-21 | **Plugins and their components** ([18.1](#181-the-words), [21.1](#211-what-a-plugin-is)): the PI: "A plugin contains a set of … not all are steps. there are also profiles". A **plugin** (`dpi`, `webcam`) is what's turned on or off; it gives **components** (sources, file readers, stages, calibrations, analysis, profiles), each with a kind; a **step** is a component in use in a profile; the core isn't a plugin but is listed first. Lists of components (docs/plugins.md, Plugins help) are grouped by plugin, the core first. The code, its commands and its files say the same (18.1): `components.describe`, `component` in profiles and calibration files (version 4, so version 3 doesn't load), `calibration.set {"steps"}`, the notice `steps`. |
-| 2026-11-21 | **Torsion's rings on the iris's tissue** ([8.5.1](#851-torsion-from-the-iris-pattern); the PI: the whole iris and its stretch with the pupil, "yes, you should do both"): from 15 % to 70 % of the way from the pupil's edge (`oi/pupil/ellipse`'s longest half-axis, now needed) to the iris's root, Daugman's sheet, in place of 1.25 pupil radii to 85 % of the iris's radius; the distortion terms kept and reported (`IrisPattern::distortion()`), what the eye model leaves (the left demo eye's steady once-around term, the reference frame's own pupil center). Ray-traced eyes: 0.020° against 0.029°, and 0.020 to 0.026° against 0.046° with the pupil more than 1 mm off the reference's; demo: 0.29° against 0.27°, its pupil barely changing. The demo's eye models fitted again on these rings (the PI: *"refit the model and save it with the demo images"*, 8.8.4), the iris fit's reference one frame for the whole fit (the PI: *"keep one ref frame for the entire process"*; chosen again for each globe tried, the loss jumped between frames): 0.29°, both eyes measured in 97 %; the globes known to 2 to 3 px, the reference frame's own error. |
+| 2026-11-21 | **Torsion's rings on the iris's tissue** ([8.5.1](#851-torsion-from-the-iris-pattern); the PI: the whole iris and its stretch with the pupil, "yes, you should do both"): from 15 % to 70 % of the way from the pupil's edge (`oi/pupil/ellipse`'s longest half-axis, now needed) to the iris's root, Daugman's sheet, in place of 1.25 pupil radii to 85 % of the iris's radius; the distortion terms kept and reported (`IrisPattern::distortion()`), what the eye model leaves (the left demo eye's steady once-around term, the reference frame's own pupil center). Ray-traced eyes: 0.020° against 0.029°, and 0.020 to 0.026° against 0.046° with the pupil more than 1 mm off the reference's; demo: 0.29° against 0.27°, its pupil barely changing. The demo's eye models fitted again on these rings (the PI: *"refit the model and save it with the demo images"*, 8.8.4), the iris fit's reference one frame for the whole fit (the PI: *"keep one ref frame for the entire process"*; chosen again for each globe tried, the loss jumped between frames), and from the frames alone (2026-11-22, the PI: *"smells like cheating"*: the rendered tests had handed the fit a frame made straight ahead and the truth's pupils, the demo a stretch a person read off the video; now the rendered frames go through the app's steps and the reference is the roundest pupil, one moment for both eyes): torsion 0.27°, both eyes measured in 97 %. Honestly measured, the globe follows the reference frame: on the rendered eyes 2 to 12 px and up to 9 mm deep off depending on it (it was 1.3 to 1.7 px and 0.4 %), so a reference from several frames is what the fit needs. |
 | 2026-11-21 | **Debug images and debug mode** ([10](#10-what-every-component-can-declare), [UI-SPEC 14](UI-SPEC.md#14-debug); the PI: *"a debug image to see the undistorted iris over time"*, *"Those images should not take any cpu and only be active in debug mode, a main system setting. And they are only available locally I think."*): a step declares debug images as data (`d.debug_image`), and in `process()` gets a buffer only while debug mode (`debug.mode`, this computer's) is on and an interface on this computer looked at that image within the last second; otherwise one atomic read. Never in the sample, a recording, a stream or the remote API. The first, `torsion.iris`'s iris now (gray, as compared) and its reference ([8.5.1](#851-torsion-from-the-iris-pattern)). |
 | 2026-11-21 | **The eye model's overlay is the model, not data** ([8.5.3](#853-the-eye-model-in-3d-through-the-cameras-lens), [10](#10-what-every-component-can-declare); the PI: *"why is the overlay data at all? the overlay should just be whatever the gaze eye model stage draws, it is never data"*, *"a special new type of overlay that is a 3D model with pose … It is important enough"*, *"then it does not need new data. We just need a new type of thing to draw"*): `oi/gaze/eye_model`, the definitions' `recorded` key, the **sphere** mark and the marks' arcs, `width` and `shadow` are gone; a new **eye** mark names the eye's orientation, the eye model and the step's `follow_head`, and the interface works out the drawing where it draws (`EyeModelOnImage`: the model and the cameras' model from `calibration.list`, which now gives the cameras' model's values and changes with the rig, and the head and slip read by name, `head_now`, placed as the step places it). It draws the gaze given (a grid's correction included), no center (*"not useful"*), clipped to the image in the eye views; Calibrate by hand draws it from `calibration.preview`'s placed eye and turn, unclipped. **The iris ring's coming and going was a bug** (the PI: *"some portions of the iris ring, appear and disappear depending on the gaze direction, it's weird. why?"*): the search for where the cornea shows a point stopped when a step went past the cap's edge, so points near the limbus looked hidden; it now runs on the whole sphere, checks the cap where it settles, and halves a step that would miss the sphere (torsion's iris grid reads through it too). What's hidden is dotted, not dropped, and the arcs seen may be two (the far side past the cornea's outline, 40° off the camera). Glints and P1 drawn violet (*"that yellow does not pop enough"*). The pupil's axis drawn from the pupil to the cornea's apex (*"the center of the pupil is always aligned with the tip of the cornea right? I wonder if it would look good to connect them"*: in 3D, on the image only when the eye faces the camera); torsion's spoke, its output's `spoke` and the **line** mark, its only use, gone (*"the red torsion line can go. The cornea and sclera already shows the torsion quite well"*). |
 | 2026-11-21 | **A grid's correction deleted** ([8.5](#85-the-basic-sets), revising the row above): the PI, after the measurement that it improved only the targets it was fitted on. No `correction` setting, no `oi/model/gaze_correction`, no `corrected` basis; a grid's error is the model's own. |
 | 2026-11-22 | **The eyelids' scale from the iris's true size, and which corners** ([24.3](#243-how-per-frame-and-view), [24.10](#2410-the-eyelids-on-the-eye-model-each-lid-on-the-globe-through-the-corners); the PI: "yes to all six as long as they don't add much code"): without an iris step the eyelid step scales by the iris's width (the subject's, or the eye model's) over the pixel size at the pupil, the pupil step's own (`IrisRadiusOf`), not 2.4 pupil radii; its sizes re-expressed in true iris radii (×0.9, the ratio they were tuned at). The corners carry `placed`, and `oi/eyelids/opening` says whether its degrees rest on typical or placed ones. The webcam's field of view left as a setting of its own: the rig's lens can't describe a webcam that scales its sensor. |
+| 2026-11-22 | **From eye movements, a procedure** ([8.8.4](#884-the-eye-model-fitted-from-eye-movements-by-the-iris); the PI: *"let's do it"*, *"No! no target presentations for this … No interaction with the subject"*, *"make it work with frames coming as if it was live"*, *"show the globe similar to the manual, but then maybe have a plot of the objective function for each eye over steps"*): the 3D eye model's fourth procedure (`movements`), the first that refines as the frames come (`ProcedureInfo::refines`, `Calibration::refiner`, `Refiner`; the core takes the latest frame about 25 times a second on one thread and has it refine on another; `calibration.refining`, `calibration.finish`). The iris fit moved into the core (`iris_fit.hpp`), the experiment using it. The placement goes to Calibrate by hand's fit; its gaze's basis a label of its own, **by the iris**; the model's quality says how well each globe is known, the fit redone from two other reference moments. |
 
 ## 15. Open questions
 
