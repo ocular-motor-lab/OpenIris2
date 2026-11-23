@@ -213,6 +213,11 @@ Tracker::Tracker() {
                 "fit of one eye uses only the targets it saw; the covered eye is still measured and recorded.";
     settings_.declare(std::move(eyes));
   }
+  // The first target stays longer (the PI, 2026-11-23: "the first target is too quick"): the
+  // subject is still finding it.
+  settings_.declare_double("calibration.first_settle", 1.0, 0, 10, "s",
+                           "More time to settle on a procedure's first target, before collecting: the subject is still "
+                           "finding it. Added to the procedure's own settle.");
   settings_.declare_bool("recording.raw_video", true, "Record the raw frames of every camera.");
   settings_.declare_choice("recording.video_format", "oivid", {"oivid", "mkv", "mp4"},
                            "The camera videos' format. oivid: lossless and fastest, OpenIris's own. mkv: FFV1, lossless "
@@ -6459,6 +6464,17 @@ void Tracker::register_commands() {
                  StateSet::all(), [this](const Json& p) {
                    if (p.contains("id")) models_.clear(p["id"].get<std::string>());
                    else models_.clear_all();
+                   // On a file playing, as a fit on it: the models are the person's from now on, and the
+                   // recording's no longer come back as it plays or jumps (SPEC 16.9; the PI, 2026-11-23:
+                   // "i reset the eye model … after scrolling it came back again").
+                   bool on_file = false;
+                   {
+                     std::lock_guard lock(profile_mutex_);
+                     on_file = playback_.has_value();
+                   }
+                   if (on_file && !calibrated_on_file_.exchange(true)) {
+                     add_event("calibration", "models set on the file: they hold for every frame (a recording's own set aside)");
+                   }
                    // As an event a replay follows (type "model", SPEC 16.2).
                    Event e;
                    e.source = "calibration";

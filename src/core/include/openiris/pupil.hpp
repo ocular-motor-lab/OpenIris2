@@ -16,6 +16,10 @@ struct PupilParams {
   /// Smoothing before the threshold: a binomial kernel's radius, px (smoothing.hpp); 0: none. The
   /// threshold reads the smoothed image, glints are found on the image as it is.
   int blur = 0;
+  /// How readily an edge point is kept (pipeline.pupil.edge_tolerance): the multiple of the usual
+  /// tolerances within which it counts as the edge, not as something over the pupil, and the
+  /// divisor of how near a glint it's taken for its halo (refine_pupil).
+  double edge_tolerance = 1.0;
   /// The smallest area accepted, px²: a circle of min_radius.
   [[nodiscard]] double min_area() const { return kPi * min_radius * min_radius; }
 };
@@ -25,6 +29,7 @@ struct PupilHandles {
   EyeParam<double> threshold;
   EyeParam<double> min_radius;
   EyeParam<int> blur;
+  EyeParam<double> edge_tolerance;
   Param<int> angles;
   Param<double> glint_level;
   [[nodiscard]] PupilParams read(const SettingsSnapshot& s, Eye eye) const;
@@ -38,6 +43,9 @@ EyeParam<double> declare_glint_threshold(Settings& s);
 /// The smoothing before the pupil threshold (pipeline.pupil.blur), per eye, for every step that
 /// reads it: a subject parameter, whose preview is the threshold's tint on the image smoothed.
 EyeParam<int> declare_pupil_blur(Settings& s);
+/// How rough the pupil's edge may be (pipeline.pupil.edge_tolerance), per eye, for the step that
+/// finds the edge: a subject parameter beside the smoothing, its preview the same.
+EyeParam<double> declare_pupil_edge_tolerance(Settings& s);
 
 /// The region of a frame an eye image covers (its region clipped to the frame's ROI).
 Rect eye_region(const EyeImage& image);

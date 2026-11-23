@@ -43,6 +43,13 @@ std::string eyes_mode(const RunControl& core) {
   return i >= 0 ? std::get<std::string>(snap->value(i)) : std::string("binocular");
 }
 
+/// calibration.first_settle as the run starts: the first target's more time to settle (s).
+double first_settle(const RunControl& core) {
+  const auto snap = core.settings();
+  const int i = snap ? snap->index_of("calibration.first_settle") : -1;
+  return i >= 0 ? std::get<double>(snap->value(i)) : 0.0;
+}
+
 /// The targets as shown in `mode`, into `shown` and each one's eyes into `eyes`: monocular, each place
 /// twice in a row, to the left eye then the right (the PI, 2026-11-20: what slips or drifts over the
 /// run falls on both eyes alike); otherwise once, to both or to the one eye. With more than one
@@ -72,7 +79,8 @@ const char* eye_said(TargetEyes eyes) {
 class TargetsRun : public CalibrationRun {
  public:
   TargetsRun(const ProcedureInfo& info, RunControl& core, bool cameras_at_center)
-      : core_(core), mode_(eyes_mode(core)), settle_(info.settle_seconds), collect_(info.collect_seconds), cameras_(cameras_at_center) {
+      : core_(core), mode_(eyes_mode(core)), settle_(info.settle_seconds), collect_(info.collect_seconds),
+        first_settle_(first_settle(core)), cameras_(cameras_at_center) {
     shown_to_eyes(info.targets.empty() ? std::vector<Target>{{0.0, 0.0}} : info.targets, mode_, targets_, eyes_);
     // About one sample per frame for every target: allocated here, not while collecting.
     samples_.reserve(static_cast<std::size_t>(std::min(200000.0, 1200.0 * collect_ * static_cast<double>(targets_.size()))));
@@ -96,7 +104,7 @@ class TargetsRun : public CalibrationRun {
       } else if (!collecting_) {
         if (!shown) {
           phase_start_ = t;  // not seen yet: the settle starts once it is
-        } else if (t - phase_start_ >= settle_) {
+        } else if (t - phase_start_ >= settle_ + (target_ == 0 ? first_settle_ : 0.0)) {  // the first, longer
           collecting_ = true;
           phase_start_ = t;
           began = true;
@@ -176,6 +184,7 @@ class TargetsRun : public CalibrationRun {
   std::vector<Target> targets_;      // as shown: monocular, each place twice
   std::vector<TargetEyes> eyes_;     // the eyes that see each, beside targets_
   const double settle_, collect_;
+  const double first_settle_;        // calibration.first_settle: the first target's more
   const bool cameras_;
   mutable std::mutex mutex_;
   int target_ = 0;

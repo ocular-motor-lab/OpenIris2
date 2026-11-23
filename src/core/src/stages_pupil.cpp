@@ -91,6 +91,13 @@ double fast_atan2(double y, double x) {
 
 constexpr int kReflection = 32;  // px across: the largest reflection in the pupil counted as pupil
 
+// How far from a glint-bright pixel a crossing counts as its halo, px: `base` and the smoothing's
+// reach, over the edge tolerance (pipeline.pupil.edge_tolerance: the more, the nearer a glint an
+// edge point is kept; a ring of LEDs puts glints all around the pupil's edge, the Varjo's).
+int halo_reach(double base, int blur, const PupilParams& p) {
+  return std::max(1, static_cast<int>(std::lround((base + blur) / std::max(0.01, p.edge_tolerance))));
+}
+
 // A glint-bright pixel within `reach` (a square) of (x, y): a crossing there may be its halo.
 bool glint_near(const Levels& g, double x, double y, int reach, const PupilParams& p) {
   const int px = static_cast<int>(std::lround(x));
@@ -159,7 +166,7 @@ void radial_shape(const Levels& g, double cx, double cy, const PupilParams& p, i
         // few pixels (and the smoothing's reach), this crossing is the glint, and the real edge
         // behind it is unseen.
         bool glint_ahead = false;
-        for (double ahead = r + kStep; ahead <= r + 4.0 + g.blur; ahead += kStep) {
+        for (double ahead = r + kStep; ahead <= r + halo_reach(4.0, g.blur, p); ahead += kStep) {
           double va;
           if (!sample_raw(g, cx + ahead * dx, cy + ahead * dy, va)) break;
           if (va >= p.glint_level) {
@@ -169,7 +176,7 @@ void radial_shape(const Levels& g, double cx, double cy, const PupilParams& p, i
         }
         // A ray passing just beside a glint stops on its halo without touching it: look for glint
         // pixels around the crossing point too.
-        if (!glint_ahead) glint_ahead = glint_near(g, cx + r * dx, cy + r * dy, 3 + g.blur, p);
+        if (!glint_ahead) glint_ahead = glint_near(g, cx + r * dx, cy + r * dy, halo_reach(3.0, g.blur, p), p);
         if (glint_ahead) {
           if (!pass_glint(r, v)) break;  // a glint on the edge: unseen
           prev_r = r;
@@ -187,12 +194,13 @@ void radial_shape(const Levels& g, double cx, double cy, const PupilParams& p, i
   }
 }
 
-// How far a ray's edge may be from its neighbors' (their median), px: real pupil edges are smooth.
-double neighbor_tolerance(double r) { return std::max(2.5, 0.12 * r); }
+// How far a ray's edge may be from its neighbors' (their median), px: real pupil edges are smooth;
+// `tolerance` scales it (pipeline.pupil.edge_tolerance, 1 as usual).
+double neighbor_tolerance(double r, double tolerance) { return tolerance * std::max(2.5, 0.12 * r); }
 
 // Real pupil edges are smooth: a radius far from its neighbors' median was stopped by something
 // else (a glint's halo, an eyelash), so its edge counts as unseen.
-void reject_outlier_radii(float* radii, int n) {
+void reject_outlier_radii(float* radii, int n, double tolerance) {
   if (n < 8) return;
   // Global check: no real edge is far from the typical radius. This also catches short rays that
   // have no valid neighbors to compare with (a glint deep inside the pupil can stop several).
@@ -224,7 +232,7 @@ void reject_outlier_radii(float* radii, int n) {
     std::sort(nb.begin(), nb.begin() + k);
     const float med = (k % 2) ? nb[static_cast<std::size_t>(k / 2)]
                               : 0.5f * (nb[static_cast<std::size_t>(k / 2 - 1)] + nb[static_cast<std::size_t>(k / 2)]);
-    if (std::abs(out[static_cast<std::size_t>(i)] - med) > neighbor_tolerance(med)) {
+    if (std::abs(out[static_cast<std::size_t>(i)] - med) > neighbor_tolerance(med, tolerance)) {
       result[static_cast<std::size_t>(i)] = std::numeric_limits<float>::quiet_NaN();
     }
   }
@@ -417,7 +425,7 @@ constexpr double kDentShare = 0.03;
 
 // Marks unseen (NaN) the radii that dent the convex hull of the seen edge points (kDentPx). Nothing
 // when fewer than three are seen, or when the center isn't inside their hull.
-void reject_dents(double cx, double cy, float* radii, int n) {
+void reject_dents(double cx, double cy, float* radii, int n, double tolerance) {
   std::array<Point, kMaxRadialAngles> pts{};
   int k = 0;
   for (int i = 0; i < n; ++i) {
@@ -471,7 +479,7 @@ void reject_dents(double cx, double cy, float* radii, int n) {
         break;
       }
     }
-    if (reach - radii[i] > std::max(kDentPx, kDentShare * reach)) radii[i] = std::numeric_limits<float>::quiet_NaN();
+    if (reach - radii[i] > tolerance * std::max(kDentPx, kDentShare * reach)) radii[i] = std::numeric_limits<float>::quiet_NaN();
   }
 }
 
@@ -585,7 +593,7 @@ bool second_look(const Levels& g, double cx, double cy, float* radii, int n, dou
     const double t = kTwoPi * i / n;
     const Ray ray{g, p, cx, cy, std::cos(t), std::sin(t)};
     const double re = expected[static_cast<std::size_t>(i)];
-    const double tol = neighbor_tolerance(re);
+    const double tol = neighbor_tolerance(re, p.edge_tolerance);
     const double from = std::max(2.0 + kStep, re - tol), to = re + tol;
     // The levels from 2 px inside the window to the iris past it (for a radius up to about 1000 px).
     std::array<double, 512> lv{};
@@ -608,7 +616,7 @@ bool second_look(const Levels& g, double cx, double cy, float* radii, int n, dou
       const double half = 0.5 * (pupil + iris);
       if (at(r - 2.0) >= p.threshold || iris - pupil < least || at(r - 2.0) >= half) continue;
       const double edge = ray.crossing(r, half, 2.0, 2.5);
-      if (std::isnan(edge) || glint_near(g, cx + edge * ray.ux, cy + edge * ray.uy, 3 + g.blur, p)) continue;
+      if (std::isnan(edge) || glint_near(g, cx + edge * ray.ux, cy + edge * ray.uy, halo_reach(3.0, g.blur, p), p)) continue;
       best = edge;
       steepest = rise;
     }
@@ -630,11 +638,11 @@ void shape(const Levels& g, PupilMeasure& m, const PupilParams& p, double& pupil
   radial_shape(g, m.cx, m.cy, p, n, radii);
   if (std::isnan(pupil)) pupil = pupil_level(g, m.cx, m.cy, radii, n, p);
   if (!std::isnan(pupil)) half_level_edges(g, m.cx, m.cy, radii, n, pupil, p);
-  reject_outlier_radii(radii, n);
-  reject_dents(m.cx, m.cy, radii, n);
+  reject_outlier_radii(radii, n, p.edge_tolerance);
+  reject_dents(m.cx, m.cy, radii, n, p.edge_tolerance);
   if (!std::isnan(pupil) && second_look(g, m.cx, m.cy, radii, n, pupil, p)) {
-    reject_outlier_radii(radii, n);
-    reject_dents(m.cx, m.cy, radii, n);
+    reject_outlier_radii(radii, n, p.edge_tolerance);
+    reject_dents(m.cx, m.cy, radii, n, p.edge_tolerance);
   }
 }
 
@@ -1089,6 +1097,25 @@ EyeParam<int> declare_pupil_blur(Settings& s) {
   return s.declare_per_eye_param<int>(std::move(d));
 }
 
+EyeParam<double> declare_pupil_edge_tolerance(Settings& s) {
+  ParamDesc d;
+  d.path = "pipeline.pupil.edge_tolerance";
+  d.label = "Pupil edge tolerance";
+  d.type = ParamType::Double;
+  d.default_value = 1.0;
+  d.min = 0.25;
+  d.max = 5.0;
+  d.units = "×";
+  d.help = "How readily a point on the pupil's edge is kept rather than discarded (a red dot) as something over "
+           "the pupil: a point inside the outline the others make or far from its neighbors (a lash, a faint "
+           "reflection), or one near a glint, taken for its halo. More keeps more: rough edges, and edges close to "
+           "glints (a headset's ring of LEDs puts them all around the pupil); the zone around a glint shrinks as it "
+           "grows (3 px plus the smoothing at 1, half that at 2). 1: as usual; less to be stricter.";
+  // Adjusted watching the edge found: the threshold's pixels, the contour and its red dots over them.
+  d.preview = Preview::tint_below("pipeline.pupil.threshold").smoothed_by("pipeline.pupil.blur");
+  return s.declare_per_eye_param<double>(std::move(d));
+}
+
 namespace {
 
 /// A per-eye subject parameter of the pupil steps (UI-SPEC 5.3): it has a preview.
@@ -1125,6 +1152,7 @@ void declare_pupil_settings(Settings& s, PupilHandles& h) {
   h.threshold = declare_pupil_threshold(s);
   h.min_radius = declare_pupil_min_radius(s);
   h.blur = declare_pupil_blur(s);
+  h.edge_tolerance = declare_pupil_edge_tolerance(s);
   h.angles = Param<int>{s.declare_int("pipeline.pupil.angles", 32, 4, kMaxRadialAngles, "",
                                       "Number of angles of the radial shape.")};
   h.glint_level = Param<double>{s.declare_double("pipeline.pupil.glint_level", 230, 0, 256, "gray level",
@@ -1265,6 +1293,7 @@ PupilParams PupilHandles::read(const SettingsSnapshot& s, Eye eye) const {
   p.threshold = s.get(threshold[e]);
   p.min_radius = s.get(min_radius[e]);
   p.blur = s.get(blur[e]);
+  p.edge_tolerance = s.get(edge_tolerance[e]);
   p.angles = s.get(angles);
   p.glint_level = s.get(glint_level);
   return p;

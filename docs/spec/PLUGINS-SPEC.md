@@ -3844,7 +3844,9 @@ setup that can show a target to one eye (an occluder, a headset, a haploscope):
 With more than one target, in every mode, the center is shown again last, to the same eyes (the PI,
 2026-11-23: *"fixation number 1 was not collected very good … Add always a repeat of the center
 fixation at the end"*): a target of its own (N + 1 shown, 2N + 2 monocular), both looks fitted
-(`shown_to_eyes`).
+(`shown_to_eyes`). And the first target stays longer (*"the first target is too quick"*):
+`calibration.first_settle` (1 s by default) is added to its settle, under *Start calibration*'s
+*Options*.
 
 - **Each target says which eyes see it** (`TargetEyes`: both, left, right): the library's targets
   run ([8.1.1](#811-calibration-runs), `calibration_runs.cpp`) expands the procedure's targets when

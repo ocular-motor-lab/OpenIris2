@@ -1337,9 +1337,10 @@ from one button, there.
 - **The calibration in effect now, for the whole file** (question 1). Models fitted or shifted
   while the file played apply from the first frame.
   - Videos and files a plugin reads: nothing new, their models are the ones in effect.
-  - A recording: as recorded (16.2), unless a model was fitted or shifted on it during this
+  - A recording: as recorded (16.2), unless a model was fitted, shifted or reset on it during this
     playback; then the models in effect now apply to every frame, the recording's own changes
-    aren't applied, and the new session's sidecar says so.
+    aren't applied (not even when it jumps: a reset model stays reset, the PI 2026-11-23), and the
+    new session's sidecar says so.
 - **Procedures on a file** (this replaces 16.2's "no calibration procedures while a file plays";
   as built, one target runs any time, below):
   - *Drift correction* runs **on a paused frame**: "in this frame the subject looks at the

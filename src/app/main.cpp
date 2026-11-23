@@ -5161,7 +5161,8 @@ class App {
           setting_table("##targets", {{proc.value("amplitude_setting", std::string()), "Farthest target, horizontally"},
                                       {proc.value("aspect_setting", std::string()), "Aspect ratio"},
                                       {proc.value("count_setting", std::string()), "Targets"},
-                                      {"calibration.eyes", "Eyes that see the targets"}});
+                                      {"calibration.eyes", "Eyes that see the targets"},
+                                      {"calibration.first_settle", "First target, more time"}});
           draw_reach();
           draw_target_screen(scr);
           ImGui::TreePop();
@@ -13460,11 +13461,28 @@ class App {
     if (ui::icon_button("fwd", Icon::StepForward, nullptr, Tone::Ghost, true, fh)) run("playback.step", {{"frames", 1}});
     if (ImGui::IsItemHovered()) ui::tooltip("Next frame (Right arrow)");
     ImGui::SameLine(0, 12);
+    // The frame shown, as a frame or a time in the file (the PI, 2026-11-23: click to switch): the
+    // time is the frame over the cameras' rate.
+    const std::int64_t last_frame = std::max<std::int64_t>(0, stats_.frame_count - 1);
+    double rate = 0;
+    if (counter_seconds_) {
+      for (const auto& c : cameras()) rate = std::max(rate, c.frame_rate);
+    }
+    auto clock = [](double s) {
+      const int m = static_cast<int>(s / 60);
+      char b[32];
+      std::snprintf(b, sizeof b, "%d:%05.2f", m, s - 60.0 * m);
+      return std::string(b);
+    };
     char counter[64];
-    std::snprintf(counter, sizeof counter, "%lld / %lld", static_cast<long long>(stats_.position),
-                  static_cast<long long>(std::max<std::int64_t>(0, stats_.frame_count - 1)));
+    if (counter_seconds_ && rate > 0) {
+      std::snprintf(counter, sizeof counter, "%s / %s", clock(static_cast<double>(stats_.position) / rate).c_str(),
+                    clock(static_cast<double>(last_frame) / rate).c_str());
+    } else {
+      std::snprintf(counter, sizeof counter, "%lld / %lld", static_cast<long long>(stats_.position), static_cast<long long>(last_frame));
+    }
     ImGui::PushFont(ui::fonts().mono);
-    const float cw = ImGui::CalcTextSize("000000 / 000000").x;
+    const float cw = std::max(ImGui::CalcTextSize("000000 / 000000").x, ImGui::CalcTextSize("00:00.00 / 00:00.00").x);
     ImGui::PopFont();
     const float rw = ImGui::CalcTextSize("Reprocess").x + fh + 24;
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - cw - 12 - rw - 12);
@@ -13478,6 +13496,12 @@ class App {
     ImGui::PushFont(ui::fonts().mono);
     ImGui::TextColored(col::vec(col::kTextDim), "%s", counter);
     ImGui::PopFont();
+    if (ImGui::IsItemHovered()) {
+      ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+      if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) counter_seconds_ = !counter_seconds_;
+      ui::tooltip("%s", counter_seconds_ ? "The time in the file (the frame over the cameras' rate). Click for frames."
+                                         : "The frame shown, and the last. Click for the time.");
+    }
     // The whole file again, with the settings and calibration in effect now (SPEC 16.9).
     ImGui::SameLine(0, 12);
     if (ui::icon_button("reproc-bar", Icon::StepForward, "Reprocess", Tone::Neutral, !stats_.recording, fh, rw)) {
@@ -14038,6 +14062,7 @@ class App {
   oi::Json gaze_points_ = oi::Json::array();  // the last calibration's frames, at each target (calibration.points)
   std::string gaze_points_time_;              // the result they're from
   std::string pupils_run_;                    // the procedure the raw pupils are drawn for (draw_raw_pupils)
+  bool counter_seconds_ = false;              // the playback bar's position as a time, not a frame
   double pupils_since_ = 0;                   // when it started, the engine's clock
   int target_shown_ = -1;     // the calibration target on screen, and since when
   double target_since_ = 0;  // a step card to scroll to (clicked in the diagram)
