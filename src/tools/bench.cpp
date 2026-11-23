@@ -6,6 +6,7 @@
 // Prints frames, drops, live skips, latency percentiles (arrival → published) and the pupil
 // error against the synthetic ground truth. With --profile, that profile instead of the basic
 // synthetic eyes, as it is (its source, rate and steps; no pupil error).
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -123,6 +124,15 @@ int main(int argc, char** argv) {
   for (auto g : st.camera_gaps) gaps += g;
   std::printf("\nframes grabbed      %llu (all cameras)\n", static_cast<unsigned long long>(grabbed));
   std::printf("camera gaps         %llu\n", static_cast<unsigned long long>(gaps));
+  if (gaps > 0) {
+    std::uint64_t no_frame = 0;
+    for (auto g : st.lost_no_free_frame) no_frame += g;
+    no_frame = std::min(no_frame, gaps);
+    const std::uint64_t behind = std::min(st.lost_recording_behind, no_frame);
+    std::printf("  lost by cameras   %llu\n", static_cast<unsigned long long>(gaps - no_frame));
+    std::printf("  recording behind  %llu\n", static_cast<unsigned long long>(behind));
+    std::printf("  no free frame     %llu\n", static_cast<unsigned long long>(no_frame - behind));
+  }
   std::printf("pool exhausted      %llu\n", static_cast<unsigned long long>(st.pool_exhausted));
   std::printf("frame sets          %llu  (unpaired frames %llu)\n", static_cast<unsigned long long>(st.framesets),
               static_cast<unsigned long long>(st.unpaired));

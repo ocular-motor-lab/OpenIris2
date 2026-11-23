@@ -4339,10 +4339,13 @@ void Tracker::camera_loop(int camera) {
   } exit_marker{this, camera};
   std::uint64_t last_number = 0;
   bool have_last = false;
-  // Since the last frame this camera got: it waited for a free pool frame, and whether the
-  // recording's queue then held most of the pool. Frames the camera delivered meanwhile were lost
-  // for want of memory, not by the camera.
-  bool waited_for_frame = false;
+  // Whether this camera waited for a free pool frame lately, and whether the recording's queue then
+  // held most of the pool. Frames the camera delivered meanwhile were lost for want of memory, not
+  // by the camera. The source buffers frames of its own (Spinnaker 200), so the gap in the frame
+  // numbers shows only once those are taken: a gap within kWaitReach frames of a wait is the wait's.
+  constexpr std::uint64_t kWaitReach = 1024;
+  std::uint64_t since_wait = ~std::uint64_t{0};  // frames grabbed since the last wait
+  bool waiting = false;
   bool recording_held_pool = false;
   const int cameras = static_cast<int>(source_->cameras().size());
   const std::uint64_t lead = offline_lead(pool_->capacity(), cameras);
@@ -4365,15 +4368,18 @@ void Tracker::camera_loop(int camera) {
         set_phase(camera, Phase::PoolWait);
         // No free frame: in real time the camera's frame is lost (counted); offline we wait.
         pool_exhausted_.fetch_add(1, std::memory_order_relaxed);
-        if (!waited_for_frame) {
-          waited_for_frame = true;
+        if (!waiting) {
+          waiting = true;
+          const std::uint64_t since_wait_before = since_wait;
+          since_wait = 0;
           std::shared_ptr<Recorder> rec;
           {
             std::lock_guard lock(recorder_mutex_);
             rec = recorder_;
           }
           // Each queued set holds one frame per camera.
-          recording_held_pool = rec && rec->queue_depth() * static_cast<std::size_t>(cameras) * 2 >= pool_->in_use();
+          const bool held = rec && rec->queue_depth() * static_cast<std::size_t>(cameras) * 2 >= pool_->in_use();
+          recording_held_pool = held || (recording_held_pool && since_wait_before < kWaitReach);
         }
         std::this_thread::sleep_for(std::chrono::microseconds(200));
         if (pacing_ == Pacing::RealTime) {
@@ -4393,12 +4399,13 @@ void Tracker::camera_loop(int camera) {
       if (have_last && n > last_number + 1) {
         const std::uint64_t missing = n - last_number - 1;
         gaps_[static_cast<std::size_t>(camera)].fetch_add(missing);
-        if (waited_for_frame) {
+        if (waiting || since_wait < kWaitReach) {
           lost_no_free_frame_[static_cast<std::size_t>(camera)].fetch_add(missing);
           if (recording_held_pool) lost_recording_behind_.fetch_add(missing);
         }
       }
-      waited_for_frame = recording_held_pool = false;
+      waiting = false;
+      if (since_wait < kWaitReach) ++since_wait;
       if (have_last && n <= last_number) have_last = false;  // seek or loop: numbering restarts
       last_number = n;
       have_last = true;

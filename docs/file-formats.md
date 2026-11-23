@@ -161,8 +161,21 @@ its maximum), `interrupted` (tracking stopped, or the samples jumped: a seek).
 ## Frame timing: `_frames.tsv`
 
 One row per camera per recorded frame: `camera`, `frame_number`, `source_position`,
-`hw_timestamp`, `host_time`, `roi_x`, `roi_y`, `width`, `height`, `lines`. Gaps in `frame_number`
-are frames the camera dropped. `lines` is the state of the camera's digital input lines at the end
+`hw_timestamp`, `host_time`, `roi_x`, `roi_y`, `width`, `height`, `lines`. Row i of a camera is
+frame i of its video.
+
+**Lost frames.** `frame_number` is the camera's own count (with FLIR cameras, the frame ID the
+camera gives each exposure, counted from the first frame the session saw), so every frame the
+camera took and the recording doesn't have is a gap in it, whatever lost it: the camera, cable or
+driver; OpenIris out of memory because the disk fell behind; a frame without its partner from the
+other camera; or a frame set the recording's queue had no room for. Which of these it was is in
+`_events.tsv`: a `frames_dropped` event for each second with losses, its `data` the counts by
+cause (`camera`, `recording_behind`, `no_free_frame`, `unpaired`, `not_recorded`); the sidecar's
+`summary.frames_lost` adds them up. A trigger the camera missed altogether (hardware triggering)
+makes no frame and no number: it shows as a step in `hw_timestamp` of two periods or more with no gap
+in `frame_number`.
+
+`lines` is the state of the camera's digital input lines at the end
 of the exposure, bit i for line i (Teledyne cameras; line 0 is free for a sync signal, see
 [hardware.md](hardware.md)), or -1 if the camera doesn't report them.
 
