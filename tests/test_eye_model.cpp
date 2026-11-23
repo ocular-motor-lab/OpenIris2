@@ -426,9 +426,12 @@ TEST_CASE("one target places a typical eye: exact when the eye is typical") {
   CHECK_THAT(ori->euler.x, WithinAbs(euler_zyx_from_quaternion(eye_orientation(fick_direction(12, -7), 0.0)).x, 1e-6));
 }
 
-TEST_CASE("one target with the iris's width: the eye's depth from the iris") {
+TEST_CASE("one target doesn't read the iris: the eye's depth is the rig's, whatever the iris shows") {
   // A typical eye 11 mm nearer its camera than the rig says, so its pixels are smaller (0.05 mm at
-  // the pupil, not 0.07): the iris's width in the image says so, clearly against the depth's prior.
+  // the pupil, not 0.07). The iris's width in the image would say so, but the fit doesn't read it
+  // (the PI, 2026-11-23: the camera's calibration and the rig give the scale): with it or without
+  // it, the same eye, taken for bigger than it is, as the rig puts it.
+  std::array<double, 2> h_seen{};
   for (const bool iris : {false, true}) {
     INFO((iris ? "with" : "without") << " the iris's width");
     Bench bench;
@@ -464,36 +467,25 @@ TEST_CASE("one target with the iris's width: the eye's depth from the iris") {
     const auto r = bench.fit("one_point", look);
     INFO(r.message);
     REQUIRE(r.ok);
-    CHECK((r.message.find("from the iris") != std::string::npos) == iris);
+    CHECK(r.message.find("iris") == std::string::npos);
     std::array<std::array<double, 2>, 2> later{};
     for (std::size_t e = 0; e < 2; ++e) REQUIRE(eye_project(eyes[e], fick_direction(15, 8), 0.0, later[e][0], later[e][1]));
     auto s = bench.sample(later);
     const auto gaze = bench.gaze(*s);
     REQUIRE(gaze[0].good());
-    if (iris) {
-      // The depth's prior gives way to the iris: about right.
-      CHECK_THAT(gaze[0]->h, WithinAbs(15, 0.3));
-      CHECK_THAT(gaze[0]->v, WithinAbs(8, 0.3));
-    } else {
-      CHECK(std::abs(gaze[0]->h - 15) > 4);  // the eye taken for 40% bigger than it is
-    }
-    // Each eye keeps how the iris looks, its true width what shows it through the eye fitted; with
-    // nothing saying how it looks, the width expected (PLUGINS-SPEC 8.13).
+    h_seen[iris ? 1 : 0] = gaze[0]->h;
+    CHECK(std::abs(gaze[0]->h - 15) > 4);  // the eye taken for 40% bigger than it is: one target can't tell
+    // Each eye keeps the typical width, nothing measured of it (PLUGINS-SPEC 8.13).
     const auto m = bench.models.get("oi/model/eye");
     REQUIRE(m);
     for (int e = 0; e < kEyeCount; ++e) {
       Eye3D fitted;
       REQUIRE(eye_3d_from_model(m->values[e == 0 ? "left" : "right"], fitted));
-      if (iris) {
-        CHECK(fitted.iris_px == bench.iris_px);
-        CHECK_THAT(iris_width_px(fitted), WithinAbs(bench.iris_px, 1e-3));
-        CHECK_THAT(fitted.iris_mm, WithinAbs(11.7, 0.2));  // the eye nearly where it is (its depth's prior holds it back a little)
-      } else {
-        CHECK(std::isnan(fitted.iris_px));
-        CHECK(fitted.iris_mm == 11.7);
-      }
+      CHECK(std::isnan(fitted.iris_px));
+      CHECK(fitted.iris_mm == 11.7);
     }
   }
+  CHECK(h_seen[0] == h_seen[1]);
 }
 
 TEST_CASE("the iris's width: how it looks, through the eye and back (PLUGINS-SPEC 8.13)") {
@@ -533,11 +525,11 @@ TEST_CASE("the iris's width: how it looks, through the eye and back (PLUGINS-SPE
   CHECK(unknown.iris_mm == kTypicalIrisMm);
 }
 
-TEST_CASE("the iris's width: the eye model keeps how it looks, its true width what shows it (PLUGINS-SPEC 8.13)") {
+TEST_CASE("the iris's width: the fits don't read it, the eye model keeps the typical one (PLUGINS-SPEC 8.13)") {
   Bench bench;
   const Subject typical = Subject::typical(bench);
-  // A step's measure: the iris 5 % wider than the typical eye's shows where the rig puts it. The fit
-  // takes the eye for nearer only partway (the eye's depth held by its prior), the rest a wider iris.
+  // A step's measure, the iris 5 % wider than the typical eye's where the rig puts it: not read (the
+  // PI, 2026-11-23), by one target or a grid.
   bench.iris_px = 1.05 * iris_width_px(typical.eyes[0]);
   REQUIRE(bench.fit("one_point", typical.look_at(bench, {{0, 0}})).ok);
   auto m = bench.models.get("oi/model/eye");
@@ -545,24 +537,18 @@ TEST_CASE("the iris's width: the eye model keeps how it looks, its true width wh
   ModelEye left, right;
   REQUIRE(model_eye(m->values["left"], left));
   REQUIRE(model_eye(m->values["right"], right));
-  // Each keeps how the iris looks; its true width is what shows it through its eye, between the width
-  // assumed (11.7) and what the rig's distance alone would say (5 % more), not either.
   for (const ModelEye* e : {&left, &right}) {
-    CHECK(e->eye.iris_px == bench.iris_px);
-    CHECK_THAT(iris_width_px(e->eye), WithinAbs(bench.iris_px, 1e-3));
-    CHECK(e->eye.iris_mm > kTypicalIrisMm);
-    CHECK(e->eye.iris_mm < 1.05 * kTypicalIrisMm);
+    CHECK(std::isnan(e->eye.iris_px));
+    CHECK(e->eye.iris_mm == kTypicalIrisMm);
   }
   // Other calibrations read the eye model's width (one ruler).
   CHECK(iris_width(Models(&bench.models), 0) == left.eye.iris_mm);
-  // A grid on frames that no longer measure the iris: the eye model in effect says how it looks.
-  bench.iris_px = 0;
   REQUIRE(bench.fit("grid", typical.look_at(bench, calibration_targets(9, 10, 1.0))).ok);
   m = bench.models.get("oi/model/eye");
   ModelEye after;
   REQUIRE(model_eye(m->values["left"], after));
-  CHECK(after.eye.iris_px == left.eye.iris_px);
-  CHECK_THAT(iris_width_px(after.eye), WithinAbs(left.eye.iris_px, 1e-3));
+  CHECK(std::isnan(after.eye.iris_px));
+  CHECK(after.eye.iris_mm == kTypicalIrisMm);
   // Forgotten: the width assumed again.
   bench.models.clear_all();
   CHECK(iris_width(Models(&bench.models), 0) == kTypicalIrisMm);
@@ -688,7 +674,7 @@ TEST_CASE("the eye model on synthetic eyes: one target, then a grid") {
   CHECK(t.latest_sample()->read<out::GazeAngles>(Eye::Left)->basis == gaze_basis::kAverage);
 
   const Json started = t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "grid"}});
-  CHECK(started["targets"] == 9);
+  CHECK(started["targets"] == 10);  // the 9, and the center again last
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 20.0));
   INFO(t.calibration_status().dump());
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
@@ -697,7 +683,8 @@ TEST_CASE("the eye model on synthetic eyes: one target, then a grid") {
     // eye's (the gaze field's points, UI-SPEC 12), from the result it says.
     const Json points = t.commands().invoke("calibration.points", Json::object());
     CHECK(points["time"] == t.calibration_status()["result"]["time"]);
-    REQUIRE(points["targets"].size() == 9);
+    REQUIRE(points["targets"].size() == 10);
+    CHECK(points["targets"][9]["at"] == points["targets"][0]["at"]);
     std::size_t frames = 0;
     for (const auto& target : points["targets"]) {
       INFO(target.dump().substr(0, 200));
@@ -788,8 +775,8 @@ TEST_CASE("the eye model's iris width: a run keeps it, and loading the run bring
   t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "one_point"}});
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 10.0));
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
-  // The run finds how the iris looks on its frames (the synthetic eyes draw the typical width at their
-  // rig's pixel size): the eye model takes the width that shows it through the eye fitted.
+  // The eye model keeps the typical width (the fit doesn't read the iris; the synthetic eyes draw the
+  // typical width).
   const auto eye = t.models().get("oi/model/eye");
   REQUIRE(eye);
   INFO(t.calibration_status()["result"]["message"].get<std::string>());
@@ -1514,38 +1501,9 @@ TEST_CASE("the eye model placed by hand through the commands, on synthetic eyes"
   fs::remove_all(data, ec);
 }
 
-// ---- The iris's true width against the truth (PLUGINS-SPEC 8.13) ----
+// ---- A grid on the rendered eyes, against the truth ----
 
 namespace {
-
-/// The rendered eyes' iris as wide in the image as the truth makes it (the limbus, white to white, the
-/// eye looking straight ahead): what a step that finds the iris gives (SAM's), for the eye model.
-std::array<double, kEyeCount> g_truth_iris_px{};
-
-class TruthIrisStage : public Stage {
- public:
-  [[nodiscard]] std::string name() const override { return "test.iris_truth"; }
-  void declare(Declarations& d) override {
-    d.describe("Iris (the truth's)", "The rendered eyes' iris width", "For tests.", "oi/iris/size from the truth.");
-    size_ = d.provide<out::IrisSize>("The truth's width, per eye.");
-  }
-  void process(ViewContext& v) override {
-    const double px = g_truth_iris_px[static_cast<std::size_t>(index(v.eye()))];
-    if (px > 0) v.set(size_, {.diameter = px}, Status::Good);
-    else v.write(size_, Status::NotMeasured);
-  }
-
- private:
-  Out<out::IrisSize> size_;
-};
-
-void register_truth_iris() {
-  static bool done = false;
-  if (done) return;
-  done = true;
-  StageRegistry::instance().add({"test.iris_truth", "The rendered eyes' iris width, from the truth.",
-                                 [] { return std::make_unique<TruthIrisStage>(); }});
-}
 
 /// Each eye's gaze at a target, against the truth: the worst error, deg.
 double gaze_error(Tracker& t, RenderedEyeSource& source, const Target& at) {
@@ -1570,12 +1528,10 @@ double gaze_error(Tracker& t, RenderedEyeSource& source, const Target& at) {
 
 }  // namespace
 
-TEST_CASE("the iris's width on rendered eyes: a grid with the true width expected gives the true pupil distance and "
-          "iris; 10 % wider against the rig's distances, the eye bigger and farther as their priors split it, the same "
-          "gaze; a saved run fitted again uses its own width",
+TEST_CASE("a grid on rendered eyes, the iris not read: the typical eye's size, the truth's gaze; a saved run fitted "
+          "again gives the same model",
           "[rendered]") {
-  register_truth_iris();
-  const fs::path data = fs::temp_directory_path() / ("openiris2-test-iris-truth-" + std::to_string(std::random_device{}()));
+  const fs::path data = fs::temp_directory_path() / ("openiris2-test-grid-truth-" + std::to_string(std::random_device{}()));
   Tracker t;
   REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
   auto set = [&](const std::string& path, const Json& value) {
@@ -1586,43 +1542,28 @@ TEST_CASE("the iris's width on rendered eyes: a grid with the true width expecte
   set("calibration.gaze.eye_model.collect", 0.3);
   set("rig.screen.distance", 600.0);
   set("source.rendered.frame_rate", 30.0);  // half the profile's: half the rendering, 9 frames a target
-  (void)t.add_step("test.iris_truth");
-  INFO(Json(t.plugin_problems()).dump());
-  REQUIRE(t.plugin_problems().empty());
   auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
   REQUIRE(source);
-  const RenderedEyeParams p = source->params();
-  for (const Eye eye : kEyes) {
-    const RenderedEyeTruth straight = rendered_eye_truth(p, index(eye), eye, rendered_eye_looking(eye, 0, 0, 0, p));
-    g_truth_iris_px[static_cast<std::size_t>(index(eye))] = straight.iris_diameter;
-  }
   t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});  // in the frames' own time
   REQUIRE(wait_for([&] { return t.stats().live_processed > 30; }, 60.0));
-  auto grid = [&] {
-    t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "grid"}});
-    REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 120.0));
-    INFO(t.calibration_status().dump());
-    REQUIRE(t.calibration_status()["result"]["ok"] == true);
-    return t.calibration_status()["result"]["file"].get<std::string>();
-  };
+  t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "grid"}});
+  REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 120.0));
+  const Json result = t.calibration_status()["result"];
+  INFO(result.dump());
+  REQUIRE(result["ok"] == true);
+  CHECK(result["message"].get<std::string>().find("iris") == std::string::npos);  // not read (the PI, 2026-11-23)
+  const std::string run = result["file"].get<std::string>();
   auto pupil_distance = [](const Json& eye_model, int e) { return eye_model["values"][e == 0 ? "left" : "right"]["pupil_distance_mm"].get<double>(); };
 
-  // The true width expected (the rendered eyes': 11.7 mm, the setting's default): the truth's pupil
-  // distance, 10.4 mm, the truth's iris (what shows it as it looks through the eye fitted), and the
-  // truth's gaze.
-  const std::string run = grid();
+  // The camera's calibration exact (the rendered eyes'), the eye where the rig puts it: the typical
+  // eye's size, the truth's (Le Grand's entrance pupil, 10.4 mm), its typical iris, the truth's gaze.
   const Json first = t.models().get("oi/model/eye")->to_json();
   std::array<double, kEyeCount> pd{};
   for (int e = 0; e < kEyeCount; ++e) {
-    pd[static_cast<std::size_t>(e)] = pupil_distance(first, e);
     INFO("eye " << e);
-    CHECK(first["values"][e == 0 ? "left" : "right"]["iris_px"] == g_truth_iris_px[static_cast<std::size_t>(e)]);
-    CHECK_THAT(pd[static_cast<std::size_t>(e)], WithinAbs(10.4, 0.3));  // Le Grand's entrance pupil, the rendered eyes'
-    // The iris's true width as far off as the eye's size, the other way (the image fixes their product):
-    // measured 2026-11-22, 11.54 to 11.60 mm with the pupil distance 10.53 to 10.57.
-    const double iris_mm = first["values"][e == 0 ? "left" : "right"]["iris_mm"].get<double>();
-    CHECK_THAT(iris_mm, WithinAbs(11.7, 0.2));
-    CHECK_THAT(iris_mm * pd[static_cast<std::size_t>(e)] / (11.7 * 10.4), WithinAbs(1.0, 0.01));
+    pd[static_cast<std::size_t>(e)] = pupil_distance(first, e);
+    CHECK_THAT(pd[static_cast<std::size_t>(e)], WithinAbs(10.4, 0.3));
+    CHECK(first["values"][e == 0 ? "left" : "right"]["iris_mm"].get<double>() == kTypicalIrisMm);
   }
   double worst = 0;
   for (const Target at : {Target{6, -4}, Target{-8, 5}}) worst = std::max(worst, gaze_error(t, *source, at));
@@ -1633,15 +1574,10 @@ TEST_CASE("the iris's width on rendered eyes: a grid with the true width expecte
   REQUIRE(refit["ok"] == true);
   for (const auto& m : refit["models"]) {
     if (m["id"] != "oi/model/eye") continue;
-    for (int e = 0; e < kEyeCount; ++e) {
-      CHECK_THAT(m["values"][e == 0 ? "left" : "right"]["iris_mm"].get<double>(),
-                 WithinAbs(first["values"][e == 0 ? "left" : "right"]["iris_mm"].get<double>(), 1e-6));
-      CHECK_THAT(pupil_distance(m, e), WithinAbs(pd[static_cast<std::size_t>(e)], 1e-6));
-    }
+    for (int e = 0; e < kEyeCount; ++e) CHECK_THAT(pupil_distance(m, e), WithinAbs(pd[static_cast<std::size_t>(e)], 1e-6));
   }
-  WARN("on rendered eyes, the grid's iris " << first["values"]["left"]["iris_mm"].get<double>() << ", "
-       << first["values"]["right"]["iris_mm"].get<double>() << " mm (truth 11.7), its pupil distance " << pd[0] << ", " << pd[1]
-       << " mm with the true width expected (truth 10.4); gaze within " << worst << "° of the truth");
+  WARN("on rendered eyes, the grid's pupil distance " << pd[0] << ", " << pd[1] << " mm (truth 10.4); gaze within " << worst
+       << "° of the truth");
   t.commands().invoke("tracking.stop");
   std::error_code ec;
   fs::remove_all(data, ec);
@@ -1708,15 +1644,15 @@ struct EyesBench {
 
 TEST_CASE("one eye only (PLUGINS-SPEC 20.4): its model fitted from its targets, the other eye's kept") {
   EyesBench b;
-  const auto [both, both_file] = b.run("binocular", "grid", 9);
-  CHECK(both_file["target_eyes"] == Json(std::vector<std::string>(9, "both")));
+  const auto [both, both_file] = b.run("binocular", "grid", 10);  // the 9, and the center again last
+  CHECK(both_file["target_eyes"] == Json(std::vector<std::string>(10, "both")));
   const auto eye = b.t.models().get("oi/model/eye");
   const auto head = b.t.models().get("oi/model/head");
   REQUIRE((eye && head));
 
   // The left eye only: fitted again; the right eye's models as they were, in the same head.
-  const auto [left, left_file] = b.run("left", "grid", 9);
-  CHECK(left_file["target_eyes"] == Json(std::vector<std::string>(9, "left")));
+  const auto [left, left_file] = b.run("left", "grid", 10);
+  CHECK(left_file["target_eyes"] == Json(std::vector<std::string>(10, "left")));
   CHECK(left["message"].get<std::string>().find("right") == std::string::npos);
   const auto eye_l = b.t.models().get("oi/model/eye");
   const auto head_l = b.t.models().get("oi/model/head");
@@ -1744,20 +1680,21 @@ TEST_CASE(
     "monocular, both eyes (PLUGINS-SPEC 20.4): each target to the left eye then the right, each eye fitted from its "
     "own") {
   EyesBench b;
-  const auto [result, file] = b.run("monocular", "grid", 18);
-  // Each place twice in a row: to the left eye, then to the right.
-  REQUIRE(file["targets"].size() == 18);
-  REQUIRE(file["target_eyes"].size() == 18);
-  for (std::size_t k = 0; k < 18; k += 2) {
+  const auto [result, file] = b.run("monocular", "grid", 20);
+  // Each place twice in a row: to the left eye, then to the right; the center again last.
+  REQUIRE(file["targets"].size() == 20);
+  REQUIRE(file["target_eyes"].size() == 20);
+  for (std::size_t k = 0; k < 20; k += 2) {
     INFO("target " << k);
     CHECK(file["targets"][k] == file["targets"][k + 1]);
     CHECK(file["target_eyes"][k] == "left");
     CHECK(file["target_eyes"][k + 1] == "right");
   }
-  // Both eyes fitted, each on its own 9 targets (all 18, if the other eye's counted).
+  CHECK(file["targets"][18] == file["targets"][0]);
+  // Both eyes fitted, each on its own 10 targets (all 20, if the other eye's counted).
   const auto eye = b.t.models().get("oi/model/eye");
   REQUIRE(eye);
-  CHECK(eye->quality["targets"]["left"] == 9);
-  CHECK(eye->quality["targets"]["right"] == 9);
+  CHECK(eye->quality["targets"]["left"] == 10);
+  CHECK(eye->quality["targets"]["right"] == 10);
   b.look(6, -4, 0.3);
 }

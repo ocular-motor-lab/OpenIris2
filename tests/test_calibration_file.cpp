@@ -129,7 +129,8 @@ TEST_CASE("calibration files: written by every run, loaded, fitted again, and up
   CHECK(saved["calibration"][0]["step"] == "gaze.pupil");
   CHECK(saved["ok"] == true);
   CHECK(saved["participant"] == "P01");
-  CHECK(saved["targets"].size() == 9);
+  REQUIRE(saved["targets"].size() == 10);  // as shown: the 9, and the center again last
+  CHECK(saved["targets"][9] == saved["targets"][0]);
   CHECK(saved["settings"]["calibration.gaze.pupil.collect"] == 0.25);
   CHECK(saved["settings"].contains("rig.screen.distance"));  // the screen: the rig's
   // The rig it used, and which camera each view is (PLUGINS-SPEC 8.9).
@@ -259,7 +260,7 @@ TEST_CASE("calibration files: which eyes saw each target, saved and fitted again
   CHECK(after->values["groups"]["right"] == before->values["groups"]["right"]);
   const Json saved = read_calibration_file(result["file"].get<std::string>());
   CHECK(saved["eyes"] == "left");
-  CHECK(saved["target_eyes"] == Json(std::vector<std::string>(9, "left")));
+  CHECK(saved["target_eyes"] == Json(std::vector<std::string>(10, "left")));  // the 9, and the center again last
 
   // Fitted again: each target's eyes as the file says, the right's map as it was then.
   const Json again = t.commands().invoke("calibration.refit", {{"file", result["file"]}});

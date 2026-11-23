@@ -95,8 +95,11 @@ std::uint8_t srgb(double linear) {
 }  // namespace
 
 struct TargetDisplay::Impl {
-  std::mutex mutex;  // target, thread
+  mutable std::mutex mutex;  // target, asked
   ShownTarget target;
+  std::uint64_t asked = 0;           // show()s so far: the target's number
+  std::atomic<std::uint64_t> drawn{0};  // the number of the target on the last frame submitted
+  std::atomic<bool> broken{false};   // it couldn't open: nothing will be drawn
   std::thread thread;
   std::atomic<bool> run{false};
 
@@ -117,6 +120,7 @@ struct TargetDisplay::Impl {
 
   bool failed(const std::string& what) {
     log_warning("varjo", "calibration targets can't be drawn in the headset: " + what);
+    broken = true;
     return false;
   }
 
@@ -262,11 +266,14 @@ void TargetDisplay::Impl::loop() {
       varjo_WaitSync(session, info);
       const varjo_Matrix head = varjo_FrameGetPose(session, varjo_PoseType_Center);
       ShownTarget s;
+      std::uint64_t number = 0;
       {
         std::lock_guard lock(mutex);
         s = target;
+        number = asked;
       }
       render(*info, head.value, s);
+      drawn = number;  // submitted: on the headset from the next refresh
     }
   }
   discs.clear();
@@ -338,6 +345,7 @@ void TargetDisplay::show(const ShownTarget& target) {
   {
     std::lock_guard lock(d.mutex);
     d.target = target;
+    ++d.asked;
   }
   if (!target.visible) {
     d.run = false;  // it closes after its current frame; nothing here waits for it
@@ -345,8 +353,16 @@ void TargetDisplay::show(const ShownTarget& target) {
   }
   if (d.run.load()) return;  // open: the new target from its next frame
   if (d.thread.joinable()) d.thread.join();  // the last one, if it's still closing
+  d.broken = false;
   d.run = true;
   d.thread = std::thread([&d] { d.loop(); });
+}
+
+bool TargetDisplay::shown() const {
+  const Impl& d = *impl_;
+  std::lock_guard lock(d.mutex);
+  // Hidden, or it can't draw: nothing to wait for.
+  return !d.target.visible || d.broken.load() || d.drawn.load() == d.asked;
 }
 
 }  // namespace oi::varjo

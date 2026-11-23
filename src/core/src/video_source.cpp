@@ -280,11 +280,13 @@ class SampleLoopSource : public FrameSource {
         height = cams_[static_cast<std::size_t>(camera)].height;
       }
     }
+    // In front of the eye, 36.5 mm from its cornea; its focal length from the iris there.
+    const Vec3 center{.x = 0.0, .y = (eye == 0 ? 0.5 : -0.5) * kTypicalEyeDistanceMm, .z = 0.0};
     CameraRig r;
-    if (!camera_by_iris(CameraRig{}, eye, width, height, eye == 0 ? 172.5 : 169.0, kTypicalIrisMm, 36.5, {kNaN, kNaN}, r)) {
+    if (!camera_by_iris(camera_facing(CameraRig{}, center, 36.5 + EyeShape{}.apex_mm()), eye, width, height,
+                        eye == 0 ? 172.5 : 169.0, kTypicalIrisMm, r)) {
       return default_camera_rig(eye);  // its frames not read yet: not calibrated
     }
-    const Vec3 center{.x = 0.0, .y = (eye == 0 ? 0.5 : -0.5) * kTypicalEyeDistanceMm, .z = 0.0};
     (void)aim_camera(r, center, eye == 0 ? Point{172.3, 111.6} : Point{121.6, 95.7});
     return r;
   }

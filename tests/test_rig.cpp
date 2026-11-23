@@ -1,7 +1,7 @@
 // The rig (PLUGINS-SPEC 8.9): each camera's lens, mirror, place and lights, apart from the
 // subject. The pixel size at the eye from the lens; a camera that sees both eyes seen from each; the
-// sources that know their geometry give it; kept for each camera on this computer, not in profiles;
-// a recording keeps its own.
+// sources that know their geometry give it; the profile's, saved and loaded with it; a recording
+// keeps its own.
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
@@ -128,17 +128,19 @@ TEST_CASE("rig: sources that know their geometry give it") {
   CHECK_FALSE(rig_shared(*t.settings().snapshot()).lights_head_fixed);
 }
 
-TEST_CASE("rig: what the cameras share is kept for the rig, and a preview shows what a camera would see") {
+TEST_CASE("rig: what the cameras share is the profile's, and a preview shows what a camera would see") {
   {
     Tracker t;
     t.commands().invoke("settings.set", {{"path", kRigLights}, {"value", "45 30 -20; 45 -30 -20"}});
-    std::ifstream in(rigs_file());
-    CHECK(Json::parse(in)["rigs"]["synthetic"]["lights"].size() == 2);
+    CHECK(rig_shared(*t.settings().snapshot()).lights.size() == 2);
+    const auto changes = t.unsaved_changes();
+    CHECK(std::find(changes.begin(), changes.end(), std::string(kRigLights)) != changes.end());
+    t.commands().invoke("rig.reset");  // as the profile has it: none
+    CHECK(rig_shared(*t.settings().snapshot()).lights.empty());
+    t.commands().invoke("settings.set", {{"path", kRigLights}, {"value", "45 30 -20; 45 -30 -20"}});
   }
   Tracker t;
-  CHECK(rig_shared(*t.settings().snapshot()).lights.size() == 2);
-  t.commands().invoke("rig.reset");
-  CHECK(rig_shared(*t.settings().snapshot()).lights.empty());
+  CHECK(rig_shared(*t.settings().snapshot()).lights.empty());  // nothing kept on this computer
 
   // The rendered goggles' camera on the left eye, drawn with the rig as it is: Le Grand's eye, its
   // dark pupil, the sclera bright.
@@ -158,82 +160,56 @@ TEST_CASE("rig: what the cameras share is kept for the rig, and a preview shows 
   CHECK_THROWS_AS(t.commands().invoke("rig.preview", {{"camera", 0}}), CommandError);
 }
 
-TEST_CASE("rig: kept for each camera on this computer; profiles neither save nor reset it") {
+TEST_CASE("rig: the profile's, saved and loaded with it; where a profile gives none, the source's (PLUGINS-SPEC 8.9)") {
   const fs::path dir = temp_folder("rig-profiles");
   {
     Tracker t;
     t.settings().set("profiles.folder", dir.string());
-    // An edit by a person (a command: a remote's or an interface's) is kept for that camera.
+    // An edit by a person (a command: a remote's or an interface's): an unsaved change of the profile.
     t.commands().invoke("settings.set", {{"path", "rig.camera0.x"}, {"value", 62.0}});
-    REQUIRE(fs::exists(rigs_file()));
-    std::ifstream in(rigs_file());
-    const Json kept = Json::parse(in);
-    CHECK(kept["cameras"]["synthetic/0"]["position"][0] == 62.0);
-    CHECK_FALSE(kept["cameras"].contains("synthetic/1"));
-    CHECK(t.unsaved_changes().empty());  // not the profile's
-    t.save_profile("Mine", "");
-    std::ifstream saved(dir / "Mine.json");
-    for (const auto& [path, value] : Json::parse(saved)["settings"].items()) CHECK(path.rfind("rig.", 0) != 0);
-  }
-  {
-    Tracker t;  // another program, the same computer
-    CHECK(number(t, "rig.camera0.x") == 62.0);
-    // The cameras' model, made from it: listed for the interfaces apart from the fitted models,
-    // typed in here (PLUGINS-SPEC 8.14).
+    const auto changes = t.unsaved_changes();
+    CHECK(std::find(changes.begin(), changes.end(), std::string("rig.camera0.x")) != changes.end());
+    // The cameras' model, made from it: listed for the interfaces apart from the fitted models, the
+    // profile's (PLUGINS-SPEC 8.14).
     const Json listed = t.calibration_list();
     REQUIRE(listed["given"].size() == 1);
     CHECK(listed["given"][0]["id"] == "oi/model/camera");
-    CHECK(listed["given"][0]["source"] == "typed in");
+    CHECK(listed["given"][0]["source"] == "the profile's");
     for (const auto& m : listed["models"]) CHECK(m["id"] != "oi/model/camera");
     const auto model = t.models().get("oi/model/camera");
     REQUIRE(model);
     CHECK(rig_from_values(model->values).camera(0).x == 62.0);
-    CHECK(number(t, "rig.camera1.x") == 50.0);  // the synthetic eyes' own
+    // Saved with the profile.
+    t.save_profile("Mine", "");
+    {
+      std::ifstream saved(dir / "Mine.json");
+      CHECK(Json::parse(saved)["settings"]["rig.camera0.x"] == 62.0);
+    }
+    // A profile with no rig of its own: the source's.
     t.load_profile("Basic synthetic eyes, 250 Hz, noisy");
-    CHECK(number(t, "rig.camera0.x") == 62.0);
-    // A rig number resets to the source's, not the built-in default (UI-SPEC 4, Rig): it's what
-    // settings.describe and profile.status give as what reset goes back to.
-    CHECK(t.profile_value("rig.camera0.x") == 50.0);
-    CHECK(t.profile_values()["rig.camera0.x"] == 50.0);
-    t.commands().invoke("settings.reset", {{"path", "rig.camera0.x"}});
-    CHECK(number(t, "rig.camera0.x") == 50.0);
-    t.commands().invoke("settings.set", {{"path", "rig.camera0.x"}, {"value", 62.0}});
-    // Forgotten: the source's again.
-    t.commands().invoke("rig.reset", {{"camera", 0}});
     CHECK(number(t, "rig.camera0.x") == 50.0);
     CHECK(t.calibration_list()["given"][0]["source"] == "the source's");
-    std::ifstream in(rigs_file());
-    CHECK_FALSE(Json::parse(in)["cameras"].contains("synthetic/0"));
+    // Loaded with it.
+    t.load_profile("Mine");
+    CHECK(number(t, "rig.camera0.x") == 62.0);
+    CHECK(number(t, "rig.camera1.x") == 50.0);  // the synthetic eyes' own, as saved
+    // What reset goes back to is the profile's (UI-SPEC 4, Rig): settings.describe and
+    // profile.status give it.
+    t.commands().invoke("settings.set", {{"path", "rig.camera0.x"}, {"value", 70.0}});
+    CHECK(t.profile_value("rig.camera0.x") == 62.0);
+    CHECK(t.profile_values()["rig.camera0.x"] == 62.0);
+    t.commands().invoke("settings.reset", {{"path", "rig.camera0.x"}});
+    CHECK(number(t, "rig.camera0.x") == 62.0);
+    t.commands().invoke("settings.set", {{"path", "rig.camera0.x"}, {"value", 70.0}});
+    t.commands().invoke("rig.reset", {{"camera", 0}});
+    CHECK(number(t, "rig.camera0.x") == 62.0);
+  }
+  {
+    Tracker t;  // another program, the same computer: nothing kept on it
+    CHECK(number(t, "rig.camera0.x") == 50.0);
   }
   std::error_code ec;
   fs::remove_all(dir, ec);
-}
-
-TEST_CASE("rig: a camera kept before it had a pose is the source's again (PLUGINS-SPEC 8.14)") {
-  CameraRig source;
-  {
-    Tracker t;
-    source = camera_rig(*t.settings().snapshot(), 0);  // the synthetic eyes' own
-  }
-  auto rigs = [] {
-    std::ifstream in(rigs_file());
-    const Json j = in ? Json::parse(in, nullptr, false) : Json::object();
-    return j.is_object() ? j : Json::object();
-  };
-  auto write = [](const Json& j) {
-    fs::create_directories(rigs_file().parent_path());
-    std::ofstream(rigs_file()) << j.dump(2);
-  };
-  Json kept = rigs();
-  kept["cameras"]["synthetic/0"] = {{"fixed_to", "world"}, {"mirror", false}, {"distance", 500.0}, {"focal_length", 15.0}};
-  write(kept);
-  {
-    Tracker t;
-    CHECK(camera_rig(*t.settings().snapshot(), 0) == source);
-  }
-  kept = rigs();
-  kept["cameras"].erase("synthetic/0");
-  write(kept);
 }
 
 TEST_CASE("rig: a recording plays with the rig it was recorded with, and the cameras' comes back") {

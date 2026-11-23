@@ -43,18 +43,30 @@ std::string eyes_mode(const RunControl& core) {
   return i >= 0 ? std::get<std::string>(snap->value(i)) : std::string("binocular");
 }
 
+/// calibration.first_settle as the run starts: the first target's more time to settle (s).
+double first_settle(const RunControl& core) {
+  const auto snap = core.settings();
+  const int i = snap ? snap->index_of("calibration.first_settle") : -1;
+  return i >= 0 ? std::get<double>(snap->value(i)) : 0.0;
+}
+
 /// The targets as shown in `mode`, into `shown` and each one's eyes into `eyes`: monocular, each place
 /// twice in a row, to the left eye then the right (the PI, 2026-11-20: what slips or drifts over the
-/// run falls on both eyes alike); otherwise once, to both or to the one eye.
+/// run falls on both eyes alike); otherwise once, to both or to the one eye. With more than one
+/// target, the center is shown again last (the PI, 2026-11-23: the first look at it is often late,
+/// the subject still finding it): a target of its own, both looks fitted.
 void shown_to_eyes(const std::vector<Target>& targets, const std::string& mode, std::vector<Target>& shown,
                    std::vector<TargetEyes>& eyes) {
-  for (const Target& t : targets) {
+  auto show = [&](const Target& t) {
     shown.push_back(t);
     eyes.push_back(mode == "monocular" ? TargetEyes::Left : target_eyes(mode));
-    if (mode != "monocular") continue;
+    if (mode != "monocular") return;
     shown.push_back(t);
     eyes.push_back(TargetEyes::Right);
-  }
+  };
+  for (const Target& t : targets) show(t);
+  if (targets.size() < 2) return;
+  if (const auto center = std::find_if(targets.begin(), targets.end(), at_center); center != targets.end()) show(*center);
 }
 
 /// " (left eye)", " (right eye)", or nothing for both: a target's event.
@@ -67,7 +79,8 @@ const char* eye_said(TargetEyes eyes) {
 class TargetsRun : public CalibrationRun {
  public:
   TargetsRun(const ProcedureInfo& info, RunControl& core, bool cameras_at_center)
-      : core_(core), mode_(eyes_mode(core)), settle_(info.settle_seconds), collect_(info.collect_seconds), cameras_(cameras_at_center) {
+      : core_(core), mode_(eyes_mode(core)), settle_(info.settle_seconds), collect_(info.collect_seconds),
+        first_settle_(first_settle(core)), cameras_(cameras_at_center) {
     shown_to_eyes(info.targets.empty() ? std::vector<Target>{{0.0, 0.0}} : info.targets, mode_, targets_, eyes_);
     // About one sample per frame for every target: allocated here, not while collecting.
     samples_.reserve(static_cast<std::size_t>(std::min(200000.0, 1200.0 * collect_ * static_cast<double>(targets_.size()))));
@@ -77,6 +90,7 @@ class TargetsRun : public CalibrationRun {
     // The targets' timing in the samples' own time (a camera's clock; the host's without one): the
     // subject's, whatever the pace the frames are processed at.
     const double t = sample_time(f.sample->info);
+    const bool shown = core_.target_shown();  // a headset's display may still be opening
     int show = -1;
     bool began = false, ended_collecting = false;
     {
@@ -88,7 +102,9 @@ class TargetsRun : public CalibrationRun {
         phase_start_ = t;
         show = 0;
       } else if (!collecting_) {
-        if (t - phase_start_ >= settle_) {
+        if (!shown) {
+          phase_start_ = t;  // not seen yet: the settle starts once it is
+        } else if (t - phase_start_ >= settle_ + (target_ == 0 ? first_settle_ : 0.0)) {  // the first, longer
           collecting_ = true;
           phase_start_ = t;
           began = true;
@@ -168,6 +184,7 @@ class TargetsRun : public CalibrationRun {
   std::vector<Target> targets_;      // as shown: monocular, each place twice
   std::vector<TargetEyes> eyes_;     // the eyes that see each, beside targets_
   const double settle_, collect_;
+  const double first_settle_;        // calibration.first_settle: the first target's more
   const bool cameras_;
   mutable std::mutex mutex_;
   int target_ = 0;

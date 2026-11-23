@@ -1381,3 +1381,86 @@ TEST_CASE("the version command and build id say which build this is (SPEC 5.1)")
     REQUIRE(build == version);
   }
 }
+
+namespace {
+// Two live cameras that go quiet on cue (a camera unplugged, a headset taken off) and come back:
+// grab() waits, as a real camera's does, until a frame comes or the run stops.
+class QuietSource : public FrameSource {
+ public:
+  std::atomic<bool> quiet{false};
+  [[nodiscard]] std::string name() const override { return "quiet"; }
+  [[nodiscard]] std::vector<CameraInfo> cameras() const override {
+    return {{"camera 0", FrameRole::Eye, 64, 48, 100.0}, {"camera 1", FrameRole::Eye, 64, 48, 100.0}};
+  }
+  [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override {
+    return {EyeRegion{0, Rect{0, 0, 64, 48}, {}}, EyeRegion{1, Rect{0, 0, 64, 48}, {}}};
+  }
+  [[nodiscard]] std::string when_no_frames() const override { return "the test's cameras are quiet"; }
+  bool grab(int camera, Frame& frame) override {
+    do {
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      if (stopped_) return false;
+    } while (quiet);
+    frame.resize(64, 48);
+    for (int y = 0; y < 48; ++y) std::memset(frame.mutable_row(y), 128, 64);
+    auto& info = frame.mutable_info();
+    info.camera = camera;
+    info.role = FrameRole::Eye;
+    info.frame_number = ++given_[static_cast<std::size_t>(camera)];
+    info.hw_timestamp = static_cast<double>(info.frame_number) / 100.0;
+    info.host_timestamp = now();
+    info.roi = Rect{0, 0, 64, 48};
+    info.source_position = -1;
+    return true;
+  }
+  void start(Pacing p) override {
+    pacing_ = p;
+    stopped_ = false;
+  }
+  void stop() override { stopped_ = true; }
+
+ private:
+  std::atomic<bool> stopped_{false};
+  std::array<std::atomic<std::uint64_t>, 2> given_{};
+};
+
+bool has_event(const Tracker& t, const std::string& type, const std::string& words = {}) {
+  for (const auto& e : t.recent_events()) {
+    if (e.type == type && e.message.find(words) != std::string::npos) return true;
+  }
+  return false;
+}
+}  // namespace
+
+TEST_CASE("live cameras that go quiet are said to, with the source's reason, and so is their coming back (SPEC 15.2)",
+          "[realtime]") {
+  Tracker t;
+  auto source = std::make_unique<QuietSource>();
+  QuietSource* src = source.get();
+  t.use_source(std::move(source));
+  t.start(Pacing::RealTime);
+  std::this_thread::sleep_for(std::chrono::milliseconds(400));
+  auto st = t.stats();
+  REQUIRE(st.no_frames_s.size() == 2);
+  CHECK(st.no_frames_s[0] < 0.5);
+  CHECK(st.no_frames_hint == "the test's cameras are quiet");
+  CHECK_FALSE(has_event(t, "no_frames"));
+  // Quiet: the stats count the seconds at once; past 2 s, an event, with the source's reason.
+  src->quiet = true;
+  std::this_thread::sleep_for(std::chrono::milliseconds(2600));
+  st = t.stats();
+  CHECK(st.no_frames_s[0] > 2.0);
+  CHECK(st.no_frames_s[1] > 2.0);
+  CHECK(has_event(t, "no_frames", "camera 0: no frames for 2 s"));
+  CHECK(has_event(t, "no_frames", "the test's cameras are quiet"));
+  CHECK_FALSE(has_event(t, "frames_again"));
+  // Back: said once, and the count starts again.
+  src->quiet = false;
+  std::this_thread::sleep_for(std::chrono::milliseconds(600));
+  CHECK(has_event(t, "frames_again", "camera 1: frames again, after"));
+  CHECK(t.stats().no_frames_s[0] < 0.5);
+  t.stop();
+  // Stopped: nothing counted.
+  const auto stopped = t.stats().no_frames_s;
+  CHECK((stopped.empty() || stopped[0] == 0.0));
+}

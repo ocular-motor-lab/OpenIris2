@@ -43,6 +43,9 @@ class RunControl {
   /// a subject, and to one that draws a display (a headset, for those eyes only). When the target
   /// shows in the frames' time, if the source knows it; NaN otherwise.
   virtual double show_target(bool visible, const Target& at, TargetEyes eyes) = 0;
+  /// Whether the target last shown is where the subject sees it yet (FrameSource::target_shown): a
+  /// headset's display takes a moment to open; the settle starts once it is.
+  [[nodiscard]] virtual bool target_shown() { return true; }
   /// The file's frames `first` to `last` (positions) played as fast as possible, nothing recorded,
   /// from when the run starts; the file plays again as it was when the run ends. Asked while the run
   /// is made (Calibration::run). Throws CommandError when it can't.

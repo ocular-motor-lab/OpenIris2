@@ -361,7 +361,8 @@ TEST_CASE("groups: a range keeps its smallest at most its largest; per-eye parts
   g.kind = GroupKind::Range;
   g.parts = {{"min", "p.min_radius"}, {"max", "p.max_radius"}};
   s.declare_group(g);
-  const auto& right = s.descriptors()[static_cast<std::size_t>(s.index_of("p.max_radius.right"))];
+  const auto descs = s.descriptors();  // a copy: Settings gives them by value
+  const auto& right = descs[static_cast<std::size_t>(s.index_of("p.max_radius.right"))];
   REQUIRE(right.group);
   CHECK(right.group->path == "p.size.right");
   CHECK(right.group->base == "p.size");
