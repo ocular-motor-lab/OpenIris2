@@ -44,6 +44,8 @@ namespace {
 
 constexpr int kSlots = 16;      // frames waiting per camera: 80 ms at 200 Hz
 constexpr int kGazeBatch = 64;  // gaze samples read at once
+constexpr auto kGazeWait = std::chrono::milliseconds(10);  // the longest a frame waits for its gaze
+constexpr double kSameTime = 1e-4;  // s: a gaze sample this close to a frame's time is that frame's
 constexpr int kPoses = 64;      // the head's poses from Varjo's frame loop kept: 0.85 s at 75 Hz
 constexpr double kPoseReach = 0.02;  // s: a frame beyond the poses kept takes the nearest this close
 
@@ -156,6 +158,10 @@ class VarjoHeadset final : public Headset {
       // After it returns, no more callbacks (the SDK says so).
       varjo_StopDataStream(session_, stream_id_);
     }
+    {
+      std::lock_guard lock(gaze_mutex_);  // a frame waiting for its gaze: no longer
+    }
+    gaze_cv_.notify_all();
     if (gaze_thread_.joinable()) gaze_thread_.join();
     pose_stop_ = true;  // Varjo's frame loop runs on (75 Hz) with or without the headset worn
     if (pose_thread_.joinable()) pose_thread_.join();
@@ -186,10 +192,22 @@ class VarjoHeadset final : public Headset {
     info.host_timestamp = s.arrival;
     info.roi = Rect{0, 0, stream_.width, stream_.height};
     info.source_position = -1;
+    const double time = s.time;
+    lock.unlock();
+    if (gaze_) wait_for_gaze(time);
     return true;
   }
 
  private:
+  // Varjo's gaze sample for a frame has the frame's own time and comes about 2.6 ms after it (at
+  // most 4 seen, VARJO-SPEC 8.1): the frame waits for it, so the source finds it when it writes the
+  // frame set. At most kGazeWait: a sample Varjo skips doesn't hold the frames up.
+  void wait_for_gaze(double time) {
+    GazeSample g;
+    std::unique_lock lock(gaze_mutex_);
+    gaze_cv_.wait_for(lock, kGazeWait, [&] { return !streaming_.load() || record_.gaze_near(time, kSameTime, g); });
+  }
+
   struct Slot {
     std::vector<std::uint8_t> pixels;  // width x height, rows packed
     std::uint64_t frame_number = 0;
@@ -375,7 +393,11 @@ class VarjoHeadset final : public Headset {
         }
         record_.put_gaze(s);
       }
-      if (n < kGazeBatch) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+      if (n > 0) {
+        { std::lock_guard lock(gaze_mutex_); }  // a frame checking for its gaze doesn't miss this
+        gaze_cv_.notify_all();
+      }
+      if (n < kGazeBatch) std::this_thread::sleep_for(std::chrono::milliseconds(1));  // the frames wait for it
     }
   }
 
@@ -387,6 +409,8 @@ class VarjoHeadset final : public Headset {
   StreamInfo stream_;
   std::atomic<bool> streaming_{false};
   std::thread gaze_thread_;
+  std::mutex gaze_mutex_;  // with gaze_cv_: a frame waiting for its gaze (wait_for_gaze)
+  std::condition_variable gaze_cv_;
   std::mutex mutex_;  // the rings, and stopping_
   std::condition_variable cv_;
   bool stopping_ = false;

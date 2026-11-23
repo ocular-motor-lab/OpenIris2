@@ -189,8 +189,10 @@ An XR-4, Varjo Base 4.16, Varjo's SDK 4.14, Windows 11, Visual Studio 2022:
   (`varjo_WaitSync`, `varjo_FrameGetPose`, 75 Hz, worn or not), on a session of its own,
   interpolated to each frame's time (`varjo_headset.cpp`). Head turns of ±60° follow.
 - **Varjo's gaze and the frames (question 4):** a gaze sample has its frame's exact time, and comes
-  2.6 ms (median; at most 4) after the frame: looked up when the frame arrives, it's missing. Not
-  fixed: not needed for now (the PI).
+  2.6 ms (median; at most 4) after the frame: looked up when the frame arrives, it was missing. So
+  each frame now waits for its sample (at most 10 ms; not with `source.varjo.gaze` off), which the
+  PI accepted (2026-11-22): in 10 s, Varjo's gaze on every frame but three blinks (49 of 1995), no
+  frame lost; latency from a frame's arrival 3.1 ms median instead of 0.8 (4.4 at p99.9).
 - **The profile:** the headset's lens housing is black in both lower corners of each image, the
   widest dark blob, so each eye's region leaves it out; a dark iris is under the default pupil
   threshold, so 30 (`plugins/varjo/profiles/README.md`). Pipeline 0.7 ms per frame set.
