@@ -4650,10 +4650,12 @@ class App {
         break;
       }
       case oi::ParamType::Choice: {
+        // Each choice by its words when the setting names it ("Binocular" for binocular).
         const std::string& cur = std::get<std::string>(v);
-        if (ImGui::BeginCombo("##v", cur.c_str())) {
+        if (ImGui::BeginCombo("##v", words ? words->c_str() : cur.c_str())) {
           for (const auto& c : d.choices) {
-            if (ImGui::Selectable(c.c_str(), c == cur)) {
+            const std::string* said = named_words(d.named, oi::Value(c));
+            if (ImGui::Selectable(said ? said->c_str() : c.c_str(), c == cur)) {
               nv = c;
               changed = true;
             }
@@ -4976,8 +4978,11 @@ class App {
           } else if (taught) {
             std::snprintf(label, sizeof label, "Through the file · %s", status.value("phase", "").c_str());
           } else {
-            std::snprintf(label, sizeof label, "Target %d of %d · %s", status.value("target", 0) + 1,
-                          status.value("targets", 0), status.value("phase", "").c_str());
+            // The eye that sees it, when one does (PLUGINS-SPEC 20.4).
+            const std::string seen = status.value("seen_by", "both");
+            std::snprintf(label, sizeof label, "Target %d of %d · %s%s", status.value("target", 0) + 1,
+                          status.value("targets", 0), status.value("phase", "").c_str(),
+                          seen == "left" ? " · left eye" : seen == "right" ? " · right eye" : "");
           }
           ImGui::PushStyleColor(ImGuiCol_PlotHistogram, col::vec(col::kAccent));
           ImGui::ProgressBar(status.value("progress", 0.0f), ImVec2(-90, ImGui::GetFrameHeight()), label);
@@ -5098,10 +5103,12 @@ class App {
         }
         if (n > 1 && !on_file && ImGui::TreeNode("Options")) {
           // The targets, the procedure's own: how far out the farthest is (its eccentricity) and how
-          // many; then the screen they're shown on, the rig's.
+          // many; which eyes see them (the core's, PLUGINS-SPEC 20.4); then the screen they're shown
+          // on, the rig's.
           setting_table("##targets", {{proc.value("amplitude_setting", std::string()), "Farthest target, horizontally"},
                                       {proc.value("aspect_setting", std::string()), "Aspect ratio"},
-                                      {proc.value("count_setting", std::string()), "Targets"}});
+                                      {proc.value("count_setting", std::string()), "Targets"},
+                                      {"calibration.eyes", "Eyes that see the targets"}});
           draw_reach();
           draw_target_screen(scr);
           ImGui::TreePop();

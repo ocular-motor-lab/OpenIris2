@@ -21,6 +21,15 @@
   ],
   "settings": {
     "pipeline.pupil.blur": 4,
+    "pipeline.pupil.threshold": 30.0,
+    "eyes.left.x": 80,
+    "eyes.left.y": 0,
+    "eyes.left.width": 416,
+    "eyes.left.height": 352,
+    "eyes.right.x": 144,
+    "eyes.right.y": 48,
+    "eyes.right.width": 416,
+    "eyes.right.height": 304,
     "source.varjo.input": "headset"
   },
   "monitor": {

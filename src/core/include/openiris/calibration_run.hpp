@@ -39,9 +39,10 @@ struct HeldFrame {
 class RunControl {
  public:
   virtual ~RunControl() = default;
-  /// Shows the target at `at` (or hides it): to a source that simulates a subject, and as an event.
-  /// When the target shows in the frames' time, if the source knows it; NaN otherwise.
-  virtual double show_target(bool visible, const Target& at) = 0;
+  /// Shows the target at `at` (or hides it) to `eyes` (PLUGINS-SPEC 20.4): to a source that simulates
+  /// a subject, and to one that draws a display (a headset, for those eyes only). When the target
+  /// shows in the frames' time, if the source knows it; NaN otherwise.
+  virtual double show_target(bool visible, const Target& at, TargetEyes eyes) = 0;
   /// The file's frames `first` to `last` (positions) played as fast as possible, nothing recorded,
   /// from when the run starts; the file plays again as it was when the run ends. Asked while the run
   /// is made (Calibration::run). Throws CommandError when it can't.
@@ -84,6 +85,10 @@ class RunControl {
 struct RunCollected {
   std::vector<TaggedSample> samples;
   std::vector<Target> targets;  ///< As the file records them (on fixations: those typed in).
+  /// How its targets were shown to the eyes (calibration.eyes, PLUGINS-SPEC 20.4), and each target's
+  /// eyes beside `targets` (empty: both saw every one). Its samples say theirs (TaggedSample::seen_by).
+  std::string eyes = "binocular";
+  std::vector<TargetEyes> target_eyes;
   double settle_seconds = 0, collect_seconds = 0;
   nlohmann::json window;     ///< One target over a stretch of a file: its first and last frames.
   nlohmann::json fixations;  ///< On a file's fixations: where they were found and the targets typed in.
@@ -115,7 +120,9 @@ class CalibrationRun {
 };
 
 /// The library's runs, as ProcedureInfo says, for Calibration::run's default: live, the targets one
-/// after another; on a file, the next frame for one target, a stretch of it with `options`
+/// after another, to the eyes calibration.eyes says (PLUGINS-SPEC 20.4: monocular, both eyes, each
+/// target twice, to the left eye then the right); on a file, the next frame for one target (seen by
+/// the eyes calibration.eyes says; monocular, both eyes, refused), a stretch of it with `options`
 /// {"window": [first, last]}, or the subject's fixations for more targets; the reference tracker
 /// over the whole file (ProcedureInfo::reference). `cameras_at_center`: keep the cameras' images of
 /// the frames collected at a target at the center (about ten a second), for a calibration that keeps

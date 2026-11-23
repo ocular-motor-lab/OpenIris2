@@ -113,8 +113,9 @@ Json frames_json(const std::vector<TaggedSample>& samples, const std::vector<con
 std::string file_text(const Json& j) {
   static const char* kOrder[] = {"format",      "version",  "component",        "procedure", "name",
                                  "time",        "participant", "ok", "message",       "from",      "recording",
-                                 "targets",     "eye_targets", "settle", "collect",   "placed",    "fixations", "images",
-                                 "pipeline",    "calibration", "settings", "models",  "models_before", "build",
+                                 "eyes",        "targets",     "target_eyes", "eye_targets", "settle", "collect", "placed",
+                                 "fixations",   "images",      "pipeline",    "calibration", "settings", "models",
+                                 "models_before", "build",
                                  "model_files", "inputs",   "statuses"};
   std::string out = "{\n";
   bool first = true;
@@ -154,8 +155,11 @@ Json calibration_file_json(const CalibrationRunInfo& run, const FitResult& resul
     const auto* e = samples.front().sample->layout().entry(def->index);
     if (e && e->producer >= 0) used.push_back(def);
   }
-  Json targets = Json::array();
-  for (const auto& t : run.targets) targets.push_back({t.h, t.v});
+  Json targets = Json::array(), target_eyes = Json::array();
+  for (std::size_t k = 0; k < run.targets.size(); ++k) {
+    targets.push_back({run.targets[k].h, run.targets[k].v});
+    target_eyes.push_back(to_string(k < run.target_eyes.size() ? run.target_eyes[k] : TargetEyes::Both));
+  }
   // Each eye's own direction to each target, as the fit used it (PLUGINS-SPEC 8.12): the left eye's
   // h and v, then the right's; null for a target no frame was collected at.
   Json eye_targets = Json::array();
@@ -191,6 +195,9 @@ Json calibration_file_json(const CalibrationRunInfo& run, const FitResult& resul
           {"recording", run.recording.empty() ? Json() : Json(run.recording)},
           {"targets", targets},
           {"eye_targets", eye_targets},
+          // How the targets were shown to the eyes (PLUGINS-SPEC 20.4), and each target's eyes.
+          {"eyes", run.eyes},
+          {"target_eyes", target_eyes},
           {"settle", run.settle_seconds},
           {"collect", run.collect_seconds},
           // Placed by hand (PLUGINS-SPEC 8.8.1): what the person placed on the frame, in place of a
@@ -538,6 +545,14 @@ Refit refit_calibration(const Json& file, const Json& overrides) {
   if (!placed.is_null()) {
     for (auto& t : out.samples) t.placed = placed;
   }
+  // Which eyes saw each target (PLUGINS-SPEC 20.4); a file from before it was said: both, every one.
+  std::vector<TargetEyes> seen;
+  for (const auto& e : file.value("target_eyes", Json::array()))
+    seen.push_back(target_eyes(e.is_string() ? e.get<std::string>() : ""));
+  for (auto& t : out.samples) {
+    const auto k = static_cast<std::size_t>(t.target);
+    t.seen_by = t.target >= 0 && k < seen.size() ? seen[k] : TargetEyes::Both;
+  }
   ModelStore models;
   for (const auto& m : file.value("models_before", Json::array())) models.set(Model::from_json(m));
   const std::string procedure = file.value("procedure", "");
@@ -546,6 +561,7 @@ Refit refit_calibration(const Json& file, const Json& overrides) {
   // From the file's settings, with any changed, and its head model (PLUGINS-SPEC 8.12, 8.14).
   place_eye_targets(out.samples, *snapshot, models.get(out::ModelHead::kId).get());
   out.result = calibration->fit(procedure, out.samples, Models(&models), *snapshot);
+  keep_unseen_eye(out.result, seen_by(out.samples), models);  // one eye's: the other's as they were then
 
   CalibrationRunInfo& run = out.run;
   run.component = name;
@@ -555,6 +571,9 @@ Refit refit_calibration(const Json& file, const Json& overrides) {
   run.settle_seconds = file.value("settle", 0.0);
   run.collect_seconds = file.value("collect", 0.0);
   run.fixations = file.value("fixations", Json());  // the targets were typed in on fixations: still so
+  const Json mode = file.value("eyes", Json());
+  run.eyes = mode.is_string() ? mode.get<std::string>() : "binocular";
+  run.target_eyes = seen;
   const Json used = settings.to_json();  // kept: items() refers to it
   for (const auto& [path, value] : used.items()) {
     if (path.rfind(prefix, 0) == 0 || path.rfind("rig.", 0) == 0) {

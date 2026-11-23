@@ -4,8 +4,9 @@
 only: no headset, and no Windows computer, were at hand. Section 8 lists what that leaves
 untested; section 9 the open questions. **Section 10 (2026-11-11, built):** the head's pose and
 Varjo's gaze given by the source itself, instead of by two steps; sections 3, 4, 6 and 8 describe
-it as built. **Section 11 (2026-11-11, decided, not built):** calibration targets drawn by the VR
-application.
+it as built. **Section 11:** calibration targets in the headset; decided 2026-11-11 (drawn by the
+VR application), changed 2026-11-20 (drawn by OpenIris's plugin itself, built: 11.1). **Run on an
+XR-4 (2026-11-20):** section 8.1.
 
 **Where it comes from.** The lab's plugin for the old OpenIris, `ocular-motor-lab/VarjoOpenIris`
 on GitHub (commit `abef3e2`, August 2025). It's a re-implementation in OpenIris 2's style, from a
@@ -175,6 +176,26 @@ opening the session and the stream; the image's size, rate, row stride and orien
 channel is which eye; whether the pose comes with the eye camera's frames and is that moment's;
 Varjo's gaze, its axes and its timing; dropped frames under load; the Windows build of OpenIris 2
 itself (designed, never built: [PLUGINS-SPEC 17.9](PLUGINS-SPEC.md#179-untested)).
+
+### 8.1 Run on a headset (2026-11-20)
+
+An XR-4, Varjo Base 4.16, Varjo's SDK 4.14, Windows 11, Visual Studio 2022:
+
+- **The stream:** both eye cameras, 640 × 480, 8-bit, 200 Hz, both eyes in each frame; no frame
+  lost in 15 s, live or recorded. Upright (the brow at the top). **Only while the headset is
+  worn:** without anyone in it the stream starts and no frame comes.
+- **The pose with the frames (question 2):** none; every frame's `hmdPose` is the identity, with or
+  without Varjo's frame loop running. The head's pose is now Varjo's from its frame loop
+  (`varjo_WaitSync`, `varjo_FrameGetPose`, 75 Hz, worn or not), on a session of its own,
+  interpolated to each frame's time (`varjo_headset.cpp`). Head turns of ±60° follow.
+- **Varjo's gaze and the frames (question 4):** a gaze sample has its frame's exact time, and comes
+  2.6 ms (median; at most 4) after the frame: looked up when the frame arrives, it was missing. So
+  each frame now waits for its sample (at most 10 ms; not with `source.varjo.gaze` off), which the
+  PI accepted (2026-11-22): in 10 s, Varjo's gaze on every frame but three blinks (49 of 1995), no
+  frame lost; latency from a frame's arrival 3.1 ms median instead of 0.8 (4.4 at p99.9).
+- **The profile:** the headset's lens housing is black in both lower corners of each image, the
+  widest dark blob, so each eye's region leaves it out; a dark iris is under the default pupil
+  threshold, so 30 (`plugins/varjo/profiles/README.md`). Pipeline 0.7 ms per frame set.
 
 ## 9. Open questions
 
@@ -419,3 +440,29 @@ messages aren't (ENGINE-SPEC 13, question 3).
    eye only, or right eye only; the application is told which eye sees each target and draws it for
    that eye alone; each eye's fit uses only the targets it saw, and the covered eye is still
    recorded (PLUGINS-SPEC 20.4).
+
+### 11.1 Decisions (2026-11-20, the PI), built
+
+1. **OpenIris draws the targets itself** (option (b)), replacing decision 1: the `varjo` plugin,
+   with nothing added to the experiment. *Run* in Calibrate works as on a desktop. The presenter
+   path (a) stays possible later.
+2. **On black:** while a procedure runs, the headset shows a black field with the target, over
+   whatever application is running; when it ends or stops, the application again.
+3. **Binocular or monocular** (`calibration.eyes`, PLUGINS-SPEC 20.4): *Binocular*; *Monocular,
+   both eyes*, each target to the left eye and then to the right; *Monocular, left eye only*;
+   *Monocular, right eye only*. The eye not shown a target sees the same black field without it.
+
+**How** (`varjo_display.cpp`): while targets are up, a Varjo session and thread of their own,
+which Varjo's compositor puts above the applications (`varjo_SessionSetPriority`, 100), running
+Varjo's frame loop; closed when the procedure ends or stops. (A session that stays, even submitting
+nothing, leaves the headset black: seen 2026-11-22.) Direct3D 11 on the compositor's graphics card;
+one swap chain with every view side by side at half the headset's resolution; a layer fixed to the
+head (`varjo_SpaceView`), each view's matrix that eye from the head, so a target at its distance
+(`calibration.display.distance`) is where each eye sees it. The target: a white disc 0.4° in
+radius, a black dot 0.1°, copied into each view whose eye sees it.
+
+**Checked on the XR-4 (2026-11-20),** the drawing on its own (a test program around
+`varjo_display.cpp`): four views (two per eye), the black field over the headset's own view, the target
+center and 10° each way at 1 m for both eyes, then the left eye only, then the right only, as
+meant; the headset's own view back after. **Not yet checked:** over another running application,
+and the target's place against Varjo's own gaze.

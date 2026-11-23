@@ -1095,6 +1095,7 @@ What the current interface already does, kept as rules:
 | 2026-11-22 | **Targets counted, Typed in opens the rig** ([12](#12-calibrate)): *Targets* is how many in all, 3 in a row, 5 in a cross, 9 in a 3 × 3 grid or 13 (the 9 and one in the middle of each quadrant), the same layouts for every calibration (`calibration_targets`; the PI: *"the number of targets in calibration should be total, not just the grid"*); a regression offers 9 and 13, fewer can't fit its map. The Cameras card's *Typed in* opens Settings · Rig (the PI: *"typed in camera calibration should just open the rig configuration"*). |
 | 2026-11-22 | **The targets' aspect ratio** ([12](#12-calibrate)): Start calibration's *Options* add *Aspect ratio* (1:1, 5:4, 4:3, 16:10, 16:9; 4:3 by default), beside *Farthest target, horizontally*: the top and bottom targets at that over the ratio (the PI: *"an aspect ratio option that maybe defaults at 4:3 so the vertical excursion is less than the horizontal. Which makes sense for most displays"*). |
 | 2026-11-22 | **The Cameras card's With the printed dot grid** ([12](#12-calibrate), [PLUGINS-SPEC 8.14](PLUGINS-SPEC.md#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft) (d)): the third way, in place of *With a ChArUco board* (shown, not built), is the old OpenIris's camera calibration (the PI: *"it should have the instructions and the link to the pdf to be printed. Just use the same"*): its view beside the card in three steps, what's needed (the old manual's instructions, the printable page's link, the rulers for the printer's scale), the views of the page (the cameras live with the dots found, captures at positions typed) and the results (each camera's lens and pose with their error), *Apply*, then the rig drawn in 3D. Settings · Rig says "Calibrated with the printed dot grid". |
+| 2026-11-23 | **Eyes that see the targets in Options** ([12](#12-calibrate), [PLUGINS-SPEC 20.4](PLUGINS-SPEC.md#204-which-eye-saw-the-target)): the Varjo work's `calibration.eyes`, drawn beside each *Run* there, is under *Start calibration*'s *Options* here, with the targets it shows (the merge: procedures are buttons, no *Run*); the progress bar says the eye that sees the target. |
 
 ## 11. Open questions
 
@@ -1219,7 +1220,9 @@ beside it.
   the targets. Which then is what should have the warning if they fall outside"*): **Farthest target**
   (the procedure's `amplitude_setting`, horizontally), **Aspect ratio** (its `aspect_setting`: the
   top and bottom targets at the farthest over it, 4:3 by default) and **Targets** (its `count_setting`:
-  3 in a row, 5 in a cross, 9 in a 3 × 3 grid, 13 with the quadrants' middles), the off-the-screen
+  3 in a row, 5 in a cross, 9 in a 3 × 3 grid, 13 with the quadrants' middles), **Eyes that see the
+  targets** (`calibration.eyes`, the core's, for every procedure that shows targets: Binocular;
+  Monocular, both eyes; Monocular, left or right eye only; [PLUGINS-SPEC 20.4](PLUGINS-SPEC.md#204-which-eye-saw-the-target)), the off-the-screen
   warning and *Fit to the screen* beside them (the procedure's own line says only "Some targets are
   off the screen: see Options"), and the screen as the rig has it, with *The screen, in Settings ·
   Rig*.

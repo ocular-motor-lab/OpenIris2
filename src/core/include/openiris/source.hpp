@@ -35,6 +35,9 @@ class SampleBlock;
 class Settings;
 class SimulatedSubject;
 
+/// Which eyes see a calibration target (PLUGINS-SPEC 20.4): both, or one while the other is covered.
+enum class TargetEyes { Both, Left, Right };
+
 /// The step ID of a source's own outputs (PLUGINS-SPEC 9.1), whatever the source: connections to
 /// it hold when a recording takes the place of the source that made it.
 inline constexpr const char* kSourceStep = "source";
@@ -147,6 +150,14 @@ class FrameSource {
   /// targets are shown to, which looks at them. nullptr: a real camera or a recording, whose subject
   /// sees the targets on their own.
   virtual SimulatedSubject* subject() { return nullptr; }
+
+  /// A calibration target is shown (or hidden) on a display the source draws (PLUGINS-SPEC 20.4): the
+  /// Fick angles of the line of sight to it from the point between the eyes (h right, v up), on a
+  /// screen square to straight ahead at `distance_mm` from that point; kFarAway: so far that both eyes
+  /// look along that line. `eyes`: the eyes that see it, the run's choice: a headset, which shows each
+  /// eye its own image, draws it for those only; the other eye is still measured. Called beside
+  /// subject()'s look_at, which is for a source that simulates the eyes; cameras ignore it.
+  virtual void show_target(bool visible, double h_deg, double v_deg, double distance_mm, TargetEyes eyes) {}
 
  protected:
   Pacing pacing_ = Pacing::RealTime;

@@ -7,6 +7,8 @@
 #include <cmath>
 #include <cstdio>
 #include <mutex>
+#include <string>
+#include <variant>
 
 #include "openiris/commands.hpp"
 #include "openiris/eye_model.hpp"
@@ -33,16 +35,40 @@ bool at_center(const Target& t) { return std::abs(t.h) < kCenterDeg && std::abs(
 /// How often a run that keeps the cameras' images at a center target takes them (s).
 constexpr double kCenterCamerasSeconds = 0.1;
 
+/// calibration.eyes as the run starts (PLUGINS-SPEC 20.4): binocular, monocular (both eyes, one after
+/// the other), left or right (that eye only).
+std::string eyes_mode(const RunControl& core) {
+  const auto snap = core.settings();
+  const int i = snap ? snap->index_of("calibration.eyes") : -1;
+  return i >= 0 ? std::get<std::string>(snap->value(i)) : std::string("binocular");
+}
+
+/// The targets as shown in `mode`, into `shown` and each one's eyes into `eyes`: monocular, each place
+/// twice in a row, to the left eye then the right (the PI, 2026-11-20: what slips or drifts over the
+/// run falls on both eyes alike); otherwise once, to both or to the one eye.
+void shown_to_eyes(const std::vector<Target>& targets, const std::string& mode, std::vector<Target>& shown,
+                   std::vector<TargetEyes>& eyes) {
+  for (const Target& t : targets) {
+    shown.push_back(t);
+    eyes.push_back(mode == "monocular" ? TargetEyes::Left : target_eyes(mode));
+    if (mode != "monocular") continue;
+    shown.push_back(t);
+    eyes.push_back(TargetEyes::Right);
+  }
+}
+
+/// " (left eye)", " (right eye)", or nothing for both: a target's event.
+const char* eye_said(TargetEyes eyes) {
+  return eyes == TargetEyes::Left ? " (left eye)" : eyes == TargetEyes::Right ? " (right eye)" : "";
+}
+
 // ---- Targets, live: each shown, the eye given time to settle, then collected ----
 
 class TargetsRun : public CalibrationRun {
  public:
   TargetsRun(const ProcedureInfo& info, RunControl& core, bool cameras_at_center)
-      : core_(core),
-        targets_(info.targets.empty() ? std::vector<Target>{{0.0, 0.0}} : info.targets),
-        settle_(info.settle_seconds),
-        collect_(info.collect_seconds),
-        cameras_(cameras_at_center) {
+      : core_(core), mode_(eyes_mode(core)), settle_(info.settle_seconds), collect_(info.collect_seconds), cameras_(cameras_at_center) {
+    shown_to_eyes(info.targets.empty() ? std::vector<Target>{{0.0, 0.0}} : info.targets, mode_, targets_, eyes_);
     // About one sample per frame for every target: allocated here, not while collecting.
     samples_.reserve(static_cast<std::size_t>(std::min(200000.0, 1200.0 * collect_ * static_cast<double>(targets_.size()))));
   }
@@ -69,8 +95,9 @@ class TargetsRun : public CalibrationRun {
         }
       } else if (t - phase_start_ < collect_) {
         if (samples_.size() < samples_.capacity()) {
-          samples_.push_back({target_, targets_[static_cast<std::size_t>(target_)],
-                              std::shared_ptr<const SampleBlock>(SampleBlock::copy_of(*f.sample)), Json(), {}, f.cameras});
+          const auto k = static_cast<std::size_t>(target_);
+          samples_.push_back({target_, targets_[k], std::shared_ptr<const SampleBlock>(SampleBlock::copy_of(*f.sample)),
+                              Json(), {}, f.cameras, eyes_[k]});
           last_frame_ = f.sample->info.frame_number;
         }
       } else if (++target_ < n) {
@@ -90,7 +117,8 @@ class TargetsRun : public CalibrationRun {
     if (ended_collecting && cameras_) core_.cameras_every(-1);
     if (show < 0) return;
     const Target at = targets_[static_cast<std::size_t>(show)];
-    const double since = core_.show_target(true, at);
+    const TargetEyes eyes = eyes_[static_cast<std::size_t>(show)];  // a headset draws it for those only
+    const double since = core_.show_target(true, at, eyes);
     if (std::isfinite(since)) {
       // A simulated subject sees it from the source's newest frame, ahead of this sample: the settle
       // counts from there, not from the samples still on their way.
@@ -98,7 +126,7 @@ class TargetsRun : public CalibrationRun {
       if (target_ == show && !collecting_) phase_start_ = std::max(phase_start_, since);
     }
     char buf[96];
-    std::snprintf(buf, sizeof buf, "target %d at (%.1f, %.1f) deg", show + 1, at.h, at.v);
+    std::snprintf(buf, sizeof buf, "target %d at (%.1f, %.1f) deg%s", show + 1, at.h, at.v, eye_said(eyes));
     core_.event(buf, f.sample->info.frame_number);
     core_.changed();
   }
@@ -113,6 +141,8 @@ class TargetsRun : public CalibrationRun {
     return {{"target", k},
             {"targets", n},
             {"at", {targets_[static_cast<std::size_t>(k)].h, targets_[static_cast<std::size_t>(k)].v}},
+            {"eyes", mode_},  // calibration.eyes as it started (PLUGINS-SPEC 20.4)
+            {"seen_by", to_string(eyes_[static_cast<std::size_t>(k)])},  // the eyes that see this target
             {"phase", std::isnan(phase_start_) ? "waiting" : collecting_ ? "collecting" : "settling"},
             {"progress", per > 0 ? std::clamp((k + within / per) / n, 0.0, 1.0) : 0.0}};
   }
@@ -124,6 +154,8 @@ class TargetsRun : public CalibrationRun {
     RunCollected c;
     c.samples = std::move(samples_);
     c.targets = targets_;
+    c.eyes = mode_;
+    c.target_eyes = eyes_;
     c.settle_seconds = settle_;
     c.collect_seconds = collect_;
     c.frame_number = last_frame_;
@@ -132,7 +164,9 @@ class TargetsRun : public CalibrationRun {
 
  private:
   RunControl& core_;
-  const std::vector<Target> targets_;
+  const std::string mode_;           // calibration.eyes
+  std::vector<Target> targets_;      // as shown: monocular, each place twice
+  std::vector<TargetEyes> eyes_;     // the eyes that see each, beside targets_
   const double settle_, collect_;
   const bool cameras_;
   mutable std::mutex mutex_;
@@ -148,7 +182,13 @@ class TargetsRun : public CalibrationRun {
 class NextFrameRun : public CalibrationRun {
  public:
   NextFrameRun(const ProcedureInfo& info, RunControl& core, bool cameras_at_center)
-      : core_(core), target_(info.targets.empty() ? Target{0.0, 0.0} : info.targets.front()), cameras_(cameras_at_center) {
+      : core_(core),
+        target_(info.targets.empty() ? Target{0.0, 0.0} : info.targets.front()),
+        mode_(eyes_mode(core)),
+        eyes_(target_eyes(mode_)),
+        cameras_(cameras_at_center) {
+    // One frame, one target: seen by both eyes or by one (PLUGINS-SPEC 20.4).
+    if (mode_ == "monocular") throw CommandError("on a video or recording one frame is taken: choose binocular, or one eye only");
     if (cameras_) core_.cameras_every(0);
   }
   void frame(const RunFrame& f) override {
@@ -159,12 +199,13 @@ class NextFrameRun : public CalibrationRun {
     // The fits take at least 3 frames, against noise live: the one chosen counts three times, so the
     // fit is that frame's.
     const auto frame = std::shared_ptr<const SampleBlock>(SampleBlock::copy_of(*f.sample));
-    for (int k = 0; k < 3; ++k) samples_.push_back({0, target_, frame, Json(), {}, f.cameras});
+    for (int k = 0; k < 3; ++k) samples_.push_back({0, target_, frame, Json(), {}, f.cameras, eyes_});
     last_frame_ = f.sample->info.frame_number;
     done_ = true;
   }
   [[nodiscard]] Json status() const override {
-    return {{"target", 0}, {"targets", 1}, {"at", {target_.h, target_.v}}, {"phase", "waiting"}, {"progress", 0.0}};
+    return {{"target", 0},          {"targets", 1},       {"at", {target_.h, target_.v}}, {"eyes", mode_},
+            {"seen_by", to_string(eyes_)}, {"phase", "waiting"}, {"progress", 0.0}};
   }
   [[nodiscard]] std::optional<RunCollected> collected() override {
     std::lock_guard lock(mutex_);
@@ -174,6 +215,8 @@ class NextFrameRun : public CalibrationRun {
     RunCollected c;
     c.samples = std::move(samples_);
     c.targets = {target_};
+    c.eyes = mode_;
+    c.target_eyes = {eyes_};
     c.frame_number = last_frame_;
     return c;
   }
@@ -181,6 +224,8 @@ class NextFrameRun : public CalibrationRun {
  private:
   RunControl& core_;
   const Target target_;
+  const std::string mode_;  // calibration.eyes
+  const TargetEyes eyes_;   // the eyes that saw it
   const bool cameras_;
   mutable std::mutex mutex_;
   bool done_ = false, taken_ = false;

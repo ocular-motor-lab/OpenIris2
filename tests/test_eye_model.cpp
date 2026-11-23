@@ -1646,3 +1646,118 @@ TEST_CASE("the iris's width on rendered eyes: a grid with the true width expecte
   std::error_code ec;
   fs::remove_all(data, ec);
 }
+
+namespace {
+
+/// The eye model on synthetic eyes, its runs' files in a folder of their own, for the eyes that see
+/// the targets (PLUGINS-SPEC 20.4).
+struct EyesBench {
+  fs::path data = fs::temp_directory_path() / ("openiris2-test-eyes-" + std::to_string(std::random_device{}()));
+  Tracker t;
+
+  EyesBench() {
+    set("recording.folder", data.string());
+    t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model"})}});
+    set("calibration.gaze.eye_model.settle", 0.3);
+    set("calibration.gaze.eye_model.collect", 0.25);
+    t.commands().invoke("tracking.start");
+    REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
+  }
+  ~EyesBench() {
+    t.commands().invoke("tracking.stop");
+    std::error_code ec;
+    fs::remove_all(data, ec);
+  }
+  void set(const std::string& path, const Json& value) {
+    t.commands().invoke("settings.set", {{"path", path}, {"value", value}});
+  }
+
+  /// A run with calibration.eyes `eyes`: its result, and its file's content.
+  std::pair<Json, Json> run(const std::string& eyes, const std::string& procedure, int targets) {
+    set("calibration.eyes", eyes);
+    const Json started =
+        t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", procedure}});
+    CHECK(started["eyes"] == eyes);
+    CHECK(started["targets"] == targets);
+    REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 30.0));
+    const Json result = t.calibration_status()["result"];
+    INFO(result.dump());
+    REQUIRE(result["ok"] == true);
+    const Json file = read_calibration_file(result["file"].get<std::string>());
+    CHECK(file["eyes"] == eyes);
+    return {result, file};
+  }
+
+  /// Both eyes' gaze while the subject looks at (h, v).
+  void look(double h, double v, double tolerance) {
+    t.source()->subject()->look_at({h, v}, kFarAway);
+    std::this_thread::sleep_for(std::chrono::milliseconds(400));
+    const auto s = t.latest_sample();
+    REQUIRE(s);
+    for (int e = 0; e < kEyeCount; ++e) {
+      INFO("eye " << e);
+      const auto gaze = s->read<out::GazeAngles>(kEyes[static_cast<std::size_t>(e)]);
+      REQUIRE(gaze.good());
+      CHECK_THAT(gaze->h, WithinAbs(h, tolerance));
+      CHECK_THAT(gaze->v, WithinAbs(v, tolerance));
+    }
+  }
+};
+
+}  // namespace
+
+TEST_CASE("one eye only (PLUGINS-SPEC 20.4): its model fitted from its targets, the other eye's kept") {
+  EyesBench b;
+  const auto [both, both_file] = b.run("binocular", "grid", 9);
+  CHECK(both_file["target_eyes"] == Json(std::vector<std::string>(9, "both")));
+  const auto eye = b.t.models().get("oi/model/eye");
+  const auto head = b.t.models().get("oi/model/head");
+  REQUIRE((eye && head));
+
+  // The left eye only: fitted again; the right eye's models as they were, in the same head.
+  const auto [left, left_file] = b.run("left", "grid", 9);
+  CHECK(left_file["target_eyes"] == Json(std::vector<std::string>(9, "left")));
+  CHECK(left["message"].get<std::string>().find("right") == std::string::npos);
+  const auto eye_l = b.t.models().get("oi/model/eye");
+  const auto head_l = b.t.models().get("oi/model/head");
+  REQUIRE((eye_l && head_l));
+  CHECK(eye_l->fitted_at > eye->fitted_at);
+  CHECK(eye_l->values.contains("left"));
+  CHECK(eye_l->values["right"] == eye->values["right"]);
+  CHECK(head_l->values["right"] == head->values["right"]);
+  CHECK(head_l->values["head"] == head->values["head"]);
+  b.look(6, -4, 0.3);
+
+  // The right eye only, one target: it's placed again, with its drift; the left's as it was.
+  const auto [right, right_file] = b.run("right", "one_point", 1);
+  CHECK(right_file["target_eyes"] == Json::array({"right"}));
+  const auto eye_r = b.t.models().get("oi/model/eye");
+  REQUIRE(eye_r);
+  CHECK(eye_r->values["left"] == eye_l->values["left"]);
+  REQUIRE(eye_r->values["drift"].size() == 1);
+  CHECK(eye_r->values["drift"][0]["group"] == "right");
+  CHECK(b.t.models().get("oi/model/head")->values["left"] == head_l->values["left"]);
+  b.look(-8, 7, 0.3);
+}
+
+TEST_CASE(
+    "monocular, both eyes (PLUGINS-SPEC 20.4): each target to the left eye then the right, each eye fitted from its "
+    "own") {
+  EyesBench b;
+  const auto [result, file] = b.run("monocular", "grid", 18);
+  // Each place twice in a row: to the left eye, then to the right.
+  REQUIRE(file["targets"].size() == 18);
+  REQUIRE(file["target_eyes"].size() == 18);
+  for (std::size_t k = 0; k < 18; k += 2) {
+    INFO("target " << k);
+    CHECK(file["targets"][k] == file["targets"][k + 1]);
+    CHECK(file["target_eyes"][k] == "left");
+    CHECK(file["target_eyes"][k + 1] == "right");
+  }
+  // Both eyes fitted, each on its own 9 targets (all 18, if the other eye's counted).
+  const auto eye = b.t.models().get("oi/model/eye");
+  REQUIRE(eye);
+  CHECK(eye->quality["targets"]["left"] == 9);
+  CHECK(eye->quality["targets"]["right"] == 9);
+  b.look(6, -4, 0.3);
+}

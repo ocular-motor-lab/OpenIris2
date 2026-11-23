@@ -195,6 +195,24 @@ Tracker::Tracker() {
   // What the cameras share, the lights and the screen the targets are shown on (PLUGINS-SPEC 8.2,
   // 8.14): the rig's, whatever the source.
   declare_rig_shared(settings_);
+  // Which eyes see a procedure's targets (PLUGINS-SPEC 20.4): one choice for the whole run.
+  {
+    ParamDesc eyes;
+    eyes.path = "calibration.eyes";
+    eyes.label = "Eyes that see the targets";
+    eyes.type = ParamType::Choice;
+    eyes.default_value = std::string("binocular");
+    eyes.choices = {"binocular", "monocular", "left", "right"};
+    eyes.named = {{std::string("binocular"), "Binocular"},
+                  {std::string("monocular"), "Monocular, both eyes"},
+                  {std::string("left"), "Monocular, left eye only"},
+                  {std::string("right"), "Monocular, right eye only"}};
+    eyes.help = "Which eyes see the calibration targets (PLUGINS-SPEC 20.4), the other covered (an occluder, a "
+                "headset, a haploscope). Binocular: both see every target. Monocular, both eyes: each target twice in "
+                "a row, to the left eye, then the right. One eye only: that eye's model is fitted, the other's kept. A "
+                "fit of one eye uses only the targets it saw; the covered eye is still measured and recorded.";
+    settings_.declare(std::move(eyes));
+  }
   settings_.declare_bool("recording.raw_video", true, "Record the raw frames of every camera.");
   settings_.declare_choice("recording.video_format", "oivid", {"oivid", "mkv", "mp4"},
                            "The camera videos' format. oivid: lossless and fastest, OpenIris's own. mkv: FFV1, lossless "
@@ -1575,6 +1593,8 @@ Json Tracker::calibration_list() const {
   const auto produced = produced_outputs();
   const bool cameras_known = models_.get(out::ModelCamera::kId) != nullptr;
   Json calibrations = Json::array();
+  // Which eyes the next run's targets are for (PLUGINS-SPEC 20.4): calibration.eyes.
+  const std::string eyes = std::get<std::string>(snap->value(settings_.index_of("calibration.eyes")));
   for (std::size_t ci = 0; ci < calibrations_.size(); ++ci) {
     const auto& c = calibrations_[ci];
     // Waiting for the cameras (PLUGINS-SPEC 8.14 (d)): every procedure of one that needs them.
@@ -1635,7 +1655,8 @@ Json Tracker::calibration_list() const {
   return {{"calibrations", calibrations},
           {"models", models},
           {"given", given},
-          {"cameras", cameras_status()}};
+          {"cameras", cameras_status()},
+          {"eyes", eyes}};
 }
 
 HeldFrame Tracker::held_frame() {
@@ -1978,15 +1999,19 @@ class Tracker::RunCore : public RunControl {
  public:
   RunCore(Tracker& t, std::string component) : t_(t), component_(std::move(component)) {}
 
-  double show_target(bool visible, const Target& at) override {
+  double show_target(bool visible, const Target& at, TargetEyes eyes) override {
     std::shared_lock lock(t_.source_mutex_);
-    SimulatedSubject* subject = t_.source_ ? t_.source_->subject() : nullptr;
+    if (!t_.source_) return kNaN;
+    // A display the source draws (a headset): to the eyes that see it (PLUGINS-SPEC 20.4).
+    const double distance = target_distance(*t_.settings_.snapshot());
+    t_.source_->show_target(visible, at.h, at.v, distance, eyes);
+    SimulatedSubject* subject = t_.source_->subject();
     if (subject == nullptr) return kNaN;  // a real subject sees the target now
     if (!visible) {
       subject->look_away();
       return kNaN;
     }
-    return subject->look_at(at, target_distance(*t_.settings_.snapshot()));
+    return subject->look_at(at, distance);
   }
   void play_file(std::int64_t first, std::int64_t last) override {
     if (!on_file()) throw CommandError("it runs on a video or recording");
@@ -2242,6 +2267,7 @@ void Tracker::stop_procedure() {
   {
     std::shared_lock lock(source_mutex_);
     if (source_ && source_->subject()) source_->subject()->look_away();
+    if (source_) source_->show_target(false, 0, 0, kFarAway, TargetEyes::Both);
   }
   add_event("calibration", "stopped");
   changed({"calibration"});
@@ -2375,6 +2401,8 @@ Tracker::CollectedRun Tracker::take_collected_locked(RunCollected collected) {
   c.info.targets = std::move(collected.targets);
   c.info.settle_seconds = collected.settle_seconds;
   c.info.collect_seconds = collected.collect_seconds;
+  c.info.eyes = std::move(collected.eyes);
+  c.info.target_eyes = std::move(collected.target_eyes);
   c.info.models_before = std::move(run_.models_before);
   c.info.fixations = std::move(collected.fixations);
   c.images = std::move(collected.images);
@@ -2403,6 +2431,7 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
   {
     std::shared_lock lock(source_mutex_);
     if (source_ && source_->subject()) source_->subject()->look_away();
+    if (source_) source_->show_target(false, 0, 0, kFarAway, TargetEyes::Both);
   }
   FitResult r;
   std::vector<Json> fitted;  // logged as events: a recording knows every model it used (SPEC 16.2)
@@ -2447,6 +2476,9 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
       if (!joined.message.empty()) r.message += "; " + joined.message;
     }
   }
+  // Targets one eye saw (PLUGINS-SPEC 20.4): the other eye's part of each model as the fit read it.
+  const std::string eyes = c.info.eyes;
+  keep_unseen_eye(r, seen_by(c.samples), models_);
   const double t = now();
   const std::string wall = wall_time_now();
   for (auto& m : r.models) {
@@ -2520,7 +2552,7 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
     }
     for (const auto& id : r.cleared) models_.clear(id);
     last_result_ = {{"ok", r.ok}, {"component", c.calibration ? c.calibration->name() : ""}, {"procedure", c.procedure},
-                    {"message", r.message}, {"time", wall}, {"samples", count},
+                    {"message", r.message}, {"time", wall}, {"samples", count}, {"eyes", eyes},
                     {"file", file.empty() ? Json() : Json(file)}, {"models", made}};
     last_points_ = {{"time", wall}, {"targets", std::move(result_targets)}};
     if (!c.window.is_null()) last_result_["window"] = c.window;  // over a stretch of a file
@@ -2746,7 +2778,7 @@ Json Tracker::refit_calibration(const std::string& file, const Json& settings) {
   add_event("calibration", std::string(refit.result.ok ? "refit: " : "refit failed: ") + file + " -> " + path.string() +
                                ": " + refit.result.message);
   return {{"ok", refit.result.ok}, {"message", refit.result.message}, {"file", path.string()}, {"from", file},
-          {"samples", refit.samples.size()}, {"models", models}};
+          {"samples", refit.samples.size()}, {"eyes", refit.run.eyes}, {"models", models}};
 }
 
 Json Tracker::calibration_files(int limit) const {
@@ -6267,7 +6299,8 @@ void Tracker::register_commands() {
                  }});
   commands_.add({"calibration.list",
                  "The calibrations in use (`calibrations`, each with its procedures and their targets; `in_use`, "
-                 "the steps as calibration.set takes them), and the models.",
+                 "the steps as calibration.set takes them), the models, and eyes: how the next run's targets are shown "
+                 "to the eyes (calibration.eyes: binocular, monocular, left or right, PLUGINS-SPEC 20.4).",
                  StateSet::all(), [this](const Json&) {
                    Json list = calibration_list();
                    list["in_use"] = calibration_config();
@@ -6279,7 +6312,9 @@ void Tracker::register_commands() {
                  }});
   commands_.add({"calibration.start",
                  "Start a procedure: {\"component\": \"gaze.eye_model\", \"procedure\": \"grid\"}. Its targets are shown one "
-                 "after another (events \"calibration target k at (h, v) deg\"); at the end the component fits its models. One "
+                 "after another (events \"calibration target k at (h, v) deg\"), to the eyes calibration.eyes says when "
+                 "it starts (PLUGINS-SPEC 20.4: binocular; monocular, each target to the left eye then the right; or "
+                 "one eye only, keeping the other's model); at the end the component fits its models. One "
                  "taught by a reference tracker (\"reference\" in calibration.list) runs the file open from start to "
                  "end instead, tracking or not (OMLAB-SPEC 5.1). On a file, one with more targets runs on the subject's "
                  "fixations (PLUGINS-SPEC 8.8.3): {\"window\": [first, last]} the file's frames (default: from the "
@@ -6331,7 +6366,9 @@ void Tracker::register_commands() {
                  "{\"window\": [first, last]} (within what was collected), {\"spread\": deg} (how far a fixation's "
                  "frames are from its center), {\"radius\": deg} (fixations this close are one target) find them again.",
                  StateSet::all(), [this](const Json& p) { return fixations(p.is_object() ? p : Json::object()); }});
-  commands_.add({"calibration.status", "The procedure running (target, phase, progress) and the last result.",
+  commands_.add({"calibration.status",
+                 "The procedure running (target, phase, progress; eyes: its mode, calibration.eyes; seen_by: the eyes "
+                 "that see the target shown) and the last result.",
                  StateSet::all(), [this](const Json&) { return calibration_status(); }});
   commands_.add({"calibration.points",
                  "The last result's frames as its fit puts them (UI-SPEC 12): {\"time\"} the result's, and at each "
