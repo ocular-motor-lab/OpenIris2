@@ -1,5 +1,7 @@
 #include "openiris/rig.hpp"
 
+#include <cstdlib>
+#include <string_view>
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -33,15 +35,48 @@ double number(const SettingsSnapshot& s, const std::string& path, double def) {
 
 }  // namespace
 
-double CameraRig::mm_per_px(double depth) const {
-  if (!(focal_length > 0) || !(pixel_size > 0) || !(depth > 0)) return 0.0;
-  return pixel_size / 1000.0 * depth / focal_length;
+const char* to_string(CameraKnown known) {
+  switch (known) {
+    case CameraKnown::Typed: return "typed";
+    case CameraKnown::Iris: return "iris";
+    case CameraKnown::Board: return "board";
+    case CameraKnown::None: break;
+  }
+  return "none";
 }
 
-double CameraRig::focal_length_for(double mm, double depth) const {
-  if (!(mm > 0) || !(depth > 0)) return focal_length;
-  return pixel_size / 1000.0 * depth / mm;
+bool parse_camera_known(const std::string& text, CameraKnown& out) {
+  for (const CameraKnown k : {CameraKnown::None, CameraKnown::Typed, CameraKnown::Iris, CameraKnown::Board}) {
+    if (text == to_string(k)) {
+      out = k;
+      return true;
+    }
+  }
+  return false;
 }
+
+bool camera_measure_path(const std::string& path, int& camera) {
+  constexpr std::string_view kCam = "rig.camera";
+  if (path.rfind(kCam, 0) != 0) return false;
+  const std::size_t dot = path.find('.', kCam.size());
+  if (dot == std::string::npos || dot == kCam.size()) return false;
+  const std::string what = path.substr(dot + 1);
+  for (const char* m : {"x", "y", "z", "yaw", "pitch", "roll", "focal_px", "principal_x", "principal_y", "sensor_width",
+                        "sensor_height", "k1", "k2", "k3", "p1", "p2"}) {
+    if (what == m) {
+      camera = std::atoi(path.c_str() + kCam.size());
+      return true;
+    }
+  }
+  return false;
+}
+
+double CameraRig::mm_per_px(double depth) const {
+  if (!(focal_px > 0) || !(depth > 0)) return 0.0;
+  return depth / focal_px;
+}
+
+double CameraRig::focal_px_for(double mm, double depth) { return mm > 0 && depth > 0 ? depth / mm : 0.0; }
 
 namespace {
 /// The level right (horizontal, its axis × up) and down of a camera looking along `f`.
@@ -112,7 +147,7 @@ CameraRig default_camera_rig(int eye) {
 
 CameraRig default_camera_rig(int eye, double mm_per_px) {
   CameraRig r = default_camera_rig(eye);
-  r.focal_length = r.focal_length_for(mm_per_px, kDefaultDistanceMm - EyeShape{}.pupil_distance_mm);
+  r.focal_px = CameraRig::focal_px_for(mm_per_px, kDefaultDistanceMm - EyeShape{}.pupil_distance_mm);
   return r;
 }
 
@@ -121,45 +156,41 @@ std::string camera_rig_prefix(int camera) { return "rig.camera" + std::to_string
 void declare_camera_rig(Settings& s, int camera) {
   const std::string p = camera_rig_prefix(camera);
   const CameraRig d;
-  // Read when tracking starts and by the calibrations: not live, so a change never lands mid-fit.
+  // Live: the Cameras stage calibrates a camera while tracking (PLUGINS-SPEC 8.14 (d)); the cameras'
+  // model follows at once, as its readers decode it again when it changes.
   s.declare_choice(p + "fixed_to", "head", {"head", "world"},
                    "What the camera is fixed to: the head (goggles, a headset: it sees the eye in the head) or the "
-                   "world (a desk tracker, a webcam: the head's pose takes what it sees to the head).",
-                   false);
+                   "world (a desk tracker, a webcam: the head's pose takes what it sees to the head).");
   s.declare_bool(p + "mirror", d.mirror,
                  "The camera sees the eye through a mirror (a hot mirror), so its image is mirrored: the pupil moves "
-                 "right in the image when the eye turns to the subject's right.",
-                 false);
+                 "right in the image when the eye turns to the subject's right.");
   s.declare_double(p + "x", d.x, -3000, 3000, "mm",
                    "Where the camera is: forward of the point between the eyes, the head at rest (through a mirror, "
                    "the camera's image in it). Where an eye is is the head model's: a typical head's (63 mm apart) "
-                   "until a calibration finds this subject's.",
-                   false);
-  s.declare_double(p + "y", d.y, -3000, 3000, "mm", "Where the camera is: to the subject's left of the point between the eyes.",
-                   false);
-  s.declare_double(p + "z", d.z, -3000, 3000, "mm", "Where the camera is: above the point between the eyes.", false);
+                   "until a calibration finds this subject's.");
+  s.declare_double(p + "y", d.y, -3000, 3000, "mm", "Where the camera is: to the subject's left of the point between the eyes.");
+  s.declare_double(p + "z", d.z, -3000, 3000, "mm", "Where the camera is: above the point between the eyes.");
   s.declare_double(p + "yaw", d.yaw, -180, 180, "deg",
-                   "Where the camera's axis points: positive to the subject's right; 180 faces the subject.", false);
+                   "Where the camera's axis points: positive to the subject's right; 180 faces the subject.");
   s.declare_double(p + "pitch", d.pitch, -90, 90, "deg",
                    "Where the camera's axis points: positive up (a camera below the eye, looking up at it, is "
-                   "positive).",
-                   false);
+                   "positive).");
   s.declare_double(p + "roll", d.roll, -180, 180, "deg",
-                   "Turned about its axis: positive clockwise as the camera sees (its image turns the other way).", false);
-  s.declare_double(p + "focal_length", d.focal_length, 0.5, 500, "mm", "The lens's focal length.", false);
-  s.declare_double(p + "pixel_size", d.pixel_size, 0.5, 50, "µm",
-                   "The sensor's pixel pitch (with binning, the binned pixel's). With the focal length and the "
-                   "distance, the size of a pixel at the eye.",
-                   false);
+                   "Turned about its axis: positive clockwise as the camera sees (its image turns the other way).");
+  s.declare_double(p + "focal_px", d.focal_px, 1, 1e6, "px",
+                   "The lens's focal length in pixels (a focal length in mm over the pixel's pitch in mm). With "
+                   "the distance, the size of a pixel at the eye.");
+  s.declare_choice(p + "calibration", to_string(d.calibration), {"none", "typed", "iris", "board"},
+                   "How this camera's lens and pose are known (PLUGINS-SPEC 8.14 (d)): typed in (or the source's "
+                   "exact numbers), by the iris, with the printed dot grid (board); none: not calibrated, and nothing "
+                   "that needs the cameras can run.");
   s.declare_double(p + "principal_x", d.principal_x, -5000, 5000, "px",
-                   "Where the lens's axis meets the sensor, from its center (0: the center).", false);
-  s.declare_double(p + "principal_y", d.principal_y, -5000, 5000, "px", "As principal_x, down.", false);
+                   "Where the lens's axis meets the sensor, from its center (0: the center).");
+  s.declare_double(p + "principal_y", d.principal_y, -5000, 5000, "px", "As principal_x, down.");
   s.declare_int(p + "sensor_width", d.sensor_width, 0, 20000, "px",
                 "The sensor's whole width (0: not known). With the lens's center, where the camera points in its "
-                "images, so where each eye is in the rig.",
-                false);
-  s.declare_int(p + "sensor_height", d.sensor_height, 0, 20000, "px", "The sensor's whole height (0: not known).",
-                false);
+                "images, so where each eye is in the rig.");
+  s.declare_int(p + "sensor_height", d.sensor_height, 0, 20000, "px", "The sensor's whole height (0: not known).");
   GroupDesc sensor;  // one row (UI-SPEC 13.3)
   sensor.path = p + "sensor";
   sensor.kind = GroupKind::Size;
@@ -188,10 +219,10 @@ void declare_camera_rig(Settings& s, int camera) {
   center.camera = camera;
   s.declare_group(std::move(center));
   for (const char* k : {"k1", "k2", "k3"}) {
-    s.declare_double(p + k, 0.0, -10, 10, "", "Radial distortion, as OpenCV's (0: none).", false);
+    s.declare_double(p + k, 0.0, -10, 10, "", "Radial distortion, as OpenCV's (0: none).");
   }
   for (const char* k : {"p1", "p2"}) {
-    s.declare_double(p + k, 0.0, -10, 10, "", "Tangential distortion, as OpenCV's (0: none).", false);
+    s.declare_double(p + k, 0.0, -10, 10, "", "Tangential distortion, as OpenCV's (0: none).");
   }
   declare_rig_shared(s);
 }
@@ -212,11 +243,37 @@ void declare_rig_shared(Settings& s) {
   }
   s.declare_choice(kRigLightsFixedTo, "head", {"head", "world"},
                    "What the lights are fixed to: the head (goggles, a headset) or the world (a desk).", false);
+  // The screen the targets are shown on (the display model, PLUGINS-SPEC 8.2): the setup's, as the
+  // cameras are (the PI: "the options in the calibration about the monitor. Should really come from
+  // the rig").
+  const RigShared d;
+  {
+    ParamDesc monitor;  // a screen's number names it: typed (UI-SPEC 13.3)
+    monitor.path = kRigScreenMonitor;
+    monitor.type = ParamType::Int;
+    monitor.default_value = std::int64_t{d.screen_monitor};
+    monitor.min = 0;
+    monitor.max = 16;
+    monitor.help = "The screen the calibration's targets are shown on: 0 picks a second screen if there is one; 1, 2… a "
+                   "given screen.";
+    monitor.typed = true;
+    monitor.named = {{std::int64_t{0}, "A second screen if there is one"}};
+    s.declare(std::move(monitor));
+  }
+  s.declare_double(kRigScreenDistance, d.screen_distance_mm, 100, 5000, "mm", "From the subject's eyes to the screen.");
+  s.declare_double(kRigScreenWidth, d.screen_width_mm, 0, 5000, "mm", "The screen's visible width (0: as the screen reports it).");
+}
+
+bool rig_shared_path(const std::string& path) {
+  return path == kRigLights || path == kRigLightsFixedTo || path.rfind("rig.screen.", 0) == 0;
 }
 
 Json rig_shared_values(const RigShared& shared) {
   return Json{{kRigLights, lights_text(shared.lights)},
-              {kRigLightsFixedTo, shared.lights_head_fixed ? "head" : "world"}};
+              {kRigLightsFixedTo, shared.lights_head_fixed ? "head" : "world"},
+              {kRigScreenMonitor, static_cast<std::int64_t>(shared.screen_monitor)},
+              {kRigScreenDistance, shared.screen_distance_mm},
+              {kRigScreenWidth, shared.screen_width_mm}};
 }
 
 void set_rig_shared(Settings& s, const RigShared& shared, ChangeOrigin origin) {
@@ -231,6 +288,9 @@ RigShared rig_shared(const SettingsSnapshot& s) {
   if (const int i = s.index_of(kRigLightsFixedTo); i >= 0) {
     if (const auto* t = std::get_if<std::string>(&s.value(i))) r.lights_head_fixed = *t != "world";
   }
+  r.screen_monitor = static_cast<int>(number(s, kRigScreenMonitor, r.screen_monitor));
+  r.screen_distance_mm = number(s, kRigScreenDistance, r.screen_distance_mm);
+  r.screen_width_mm = number(s, kRigScreenWidth, r.screen_width_mm);
   return r;
 }
 
@@ -248,8 +308,8 @@ Json camera_rig_values(int camera, const CameraRig& rig) {
             {p + "yaw", rig.yaw},
             {p + "pitch", rig.pitch},
             {p + "roll", rig.roll},
-            {p + "focal_length", rig.focal_length},
-            {p + "pixel_size", rig.pixel_size},
+            {p + "focal_px", rig.focal_px},
+            {p + "calibration", std::string(to_string(rig.calibration))},
             {p + "principal_x", rig.principal_x},
             {p + "principal_y", rig.principal_y},
             {p + "sensor_width", static_cast<std::int64_t>(rig.sensor_width)},
@@ -277,8 +337,10 @@ CameraRig camera_rig(const SettingsSnapshot& s, int camera) {
   r.yaw = number(s, p + "yaw", r.yaw);
   r.pitch = number(s, p + "pitch", r.pitch);
   r.roll = number(s, p + "roll", r.roll);
-  r.focal_length = number(s, p + "focal_length", r.focal_length);
-  r.pixel_size = number(s, p + "pixel_size", r.pixel_size);
+  r.focal_px = number(s, p + "focal_px", r.focal_px);
+  if (const int i = s.index_of(p + "calibration"); i >= 0) {
+    if (const auto* t = std::get_if<std::string>(&s.value(i))) (void)parse_camera_known(*t, r.calibration);
+  }
   r.principal_x = number(s, p + "principal_x", r.principal_x);
   r.principal_y = number(s, p + "principal_y", r.principal_y);
   r.sensor_width = static_cast<int>(number(s, p + "sensor_width", 0.0));
@@ -324,8 +386,8 @@ Json to_json(const CameraRig& r) {
           {"yaw", r.yaw},
           {"pitch", r.pitch},
           {"roll", r.roll},
-          {"focal_length", r.focal_length},
-          {"pixel_size", r.pixel_size},
+          {"focal_px", r.focal_px},
+          {"calibration", to_string(r.calibration)},
           {"principal_point", {r.principal_x, r.principal_y}},
           {"sensor", {r.sensor_width, r.sensor_height}},
           {"distortion", {r.k1, r.k2, r.p1, r.p2, r.k3}}};
@@ -344,8 +406,8 @@ bool from_json(const Json& j, CameraRig& r) {
   out.yaw = j.value("yaw", out.yaw);
   out.pitch = j.value("pitch", out.pitch);
   out.roll = j.value("roll", out.roll);
-  out.focal_length = j.value("focal_length", out.focal_length);
-  out.pixel_size = j.value("pixel_size", out.pixel_size);
+  out.focal_px = j.value("focal_px", out.focal_px);
+  if (const auto it = j.find("calibration"); it != j.end() && it->is_string()) (void)parse_camera_known(it->get<std::string>(), out.calibration);
   if (const auto it = j.find("principal_point"); it != j.end() && it->is_array() && it->size() == 2) {
     out.principal_x = (*it)[0].get<double>();
     out.principal_y = (*it)[1].get<double>();
@@ -368,7 +430,9 @@ bool from_json(const Json& j, CameraRig& r) {
 Json to_json(const RigShared& r) {
   Json lights = Json::array();
   for (const auto& l : r.lights) lights.push_back({l.x, l.y, l.z});
-  return {{"lights", lights}, {"lights_fixed_to", r.lights_head_fixed ? "head" : "world"}};
+  return {{"lights", lights},
+          {"lights_fixed_to", r.lights_head_fixed ? "head" : "world"},
+          {"screen", {{"monitor", r.screen_monitor}, {"distance_mm", r.screen_distance_mm}, {"width_mm", r.screen_width_mm}}}};
 }
 
 bool from_json(const Json& j, RigShared& r) {
@@ -380,6 +444,11 @@ bool from_json(const Json& j, RigShared& r) {
     for (const auto& l : *it) {
       if (l.is_array() && l.size() == 3) out.lights.push_back({l[0].get<double>(), l[1].get<double>(), l[2].get<double>()});
     }
+  }
+  if (const auto it = j.find("screen"); it != j.end() && it->is_object()) {
+    out.screen_monitor = it->value("monitor", out.screen_monitor);
+    out.screen_distance_mm = it->value("distance_mm", out.screen_distance_mm);
+    out.screen_width_mm = it->value("width_mm", out.screen_width_mm);
   }
   r = std::move(out);
   return true;
@@ -432,11 +501,12 @@ bool saved_camera_rig(const std::string& key, CameraRig& rig) {
   const Json j = read_rigs_locked();
   const auto cams = j.find("cameras");
   if (cams == j.end() || !cams->is_object() || !cams->contains(key)) return false;
-  // Kept before each camera had its pose (PLUGINS-SPEC 8.14 decision 3): not kept, so the source's
-  // again, with no conversion ("ok to reset rigs").
-  if (!(*cams)[key].contains("position")) return false;
+  // Kept before each camera had its pose (PLUGINS-SPEC 8.14 decision 3), or before the lens in pixels
+  // and how it's known ((d)): not kept, so the source's again, with no conversion ("ok to reset rigs").
+  const Json& kept = (*cams)[key];
+  if (!kept.contains("position") || !kept.contains("focal_px") || !kept.contains("calibration")) return false;
   CameraRig r;
-  if (!from_json((*cams)[key], r)) return false;
+  if (!from_json(kept, r)) return false;
   rig = r;
   return true;
 }

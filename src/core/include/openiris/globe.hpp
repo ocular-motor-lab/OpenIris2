@@ -90,9 +90,10 @@ class GlobeOf {
   GlobeInView found_;
 };
 
-/// The iris's radius in a view's image (px, iris_radius_px) for a step: the width a calibration uses
-/// (the subject's, or the models' in effect) over the pixel size at the pupil. Worked out again only
-/// when the settings, the eye model, the cameras' model or the camera change. NaN when unknown.
+/// The iris's radius in a view's image (px, iris_radius_px) for a step: half how wide the eye model
+/// has the iris look, else the width a calibration uses over the pixel size at the pupil. Worked out
+/// again only when the settings, the eye model, the cameras' model or the camera change. NaN when
+/// unknown.
 class IrisRadiusOf {
  public:
   double operator()(const ViewContext& v, const ModelIn& eye_model, const ModelIn& cameras);

@@ -31,6 +31,10 @@ const std::vector<float>& noise_table() {
   return table;
 }
 
+/// The synthetic eyes' pixel size, mm: the default eye's pupil sphere drawn 150 px in radius (what its
+/// rig says, and how wide it draws the iris: the typical width, 169 px).
+double synthetic_mm_per_px() { return EyeShape{}.pupil_distance_mm / 150.0; }
+
 /// Where the reflections are, from where the pupil is. P1 (the glint) moves about half as much as
 /// the pupil and sits near its lower right; P4 moves almost as much as the pupil and sits near its
 /// center, up and left. So P4 − P1 = 0.4 × (pupil − image center) + a fixed offset: it follows the
@@ -61,7 +65,7 @@ SyntheticTruth synthetic_truth(Eye eye, double t, const SyntheticParams& p) {
          amp * (0.5 * std::sin(kTwoPi * 0.7 * t) + saccade_offset(t, 17));
   s.cy = p.height / 2.0 + amp * (0.4 * std::sin(kTwoPi * 0.45 * t + phase) + 0.5 * saccade_offset(t, 91));
   s.radius = p.pupil_radius * (1.0 + 0.12 * std::sin(kTwoPi * 0.15 * t));
-  s.iris_radius = 2.3 * p.pupil_radius;
+  s.iris_radius = kTypicalIrisMm / 2 / synthetic_mm_per_px();
   s.a2 = 0.08 * p.irregularity;
   s.phi2 = 0.3 + 0.2 * std::sin(kTwoPi * 0.1 * t);
   s.a3 = 0.04 * p.irregularity;
@@ -291,10 +295,11 @@ std::array<EyeRegion, kEyeCount> SyntheticEyeSource::eye_mapping() const {
 std::optional<CameraRig> SyntheticEyeSource::camera_rig(int camera) const {
   // 50 mm in front of its eye, facing it; the synthetic eye draws the default eye's pupil sphere
   // 150 px in radius.
-  CameraRig r = default_camera_rig(eye_seen_by(camera), EyeShape{}.pupil_distance_mm / 150.0);
+  CameraRig r = default_camera_rig(eye_seen_by(camera), synthetic_mm_per_px());
   r.mirror = true;  // the pupil moves right in the image when the eye turns to the subject's right
   r.sensor_width = params_.width;  // an eye where eyes usually are, at the image's center
   r.sensor_height = params_.height;
+  r.calibration = CameraKnown::Typed;  // exact: the camera that draws them (PLUGINS-SPEC 8.14 (d))
   return r;
 }
 

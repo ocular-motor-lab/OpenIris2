@@ -64,7 +64,9 @@ bool eye_shape_from_json(const nlohmann::json& values, EyeShape& shape);
 /// The eye model's kappa until a calibration fits it (PLUGINS-SPEC 8.5): the line of sight this
 /// far nasal to the pupil's axis, a typical adult's.
 inline constexpr double kTypicalKappaNasalDeg = 5.0;
-/// An adult's iris, white to white, until the subject's is set (subject.iris_mm, PLUGINS-SPEC 8.13).
+/// An adult's iris, white to white (PLUGINS-SPEC 8.13): the width assumed wherever nothing measured
+/// it. No setting: nobody knows their own (the PI: "nobody will know their iris size ever"); a
+/// subject's true width is measured, the eye model's, when the cameras' scale comes from elsewhere.
 inline constexpr double kTypicalIrisMm = 11.7;
 /// Eye `eye`'s typical kappa (deg, h): nasal, the left eye's to the right (+ in Fick's h), the right
 /// eye's to the left.
@@ -160,8 +162,14 @@ struct Eye3D {
   /// deg: the line of sight minus the pupil's axis, a turn fixed in the eye (kappa_turn).
   double kappa_h = 0.0, kappa_v = 0.0;
   Camera camera;  ///< The camera that sees it, in the same frame.
-  /// The iris's true width (mm): the limbus, where the cornea's cap ends; the subject's ruler.
+  /// The iris's true width (mm): the limbus, where the cornea's cap ends. With iris_px known, what
+  /// shows that width through this eye (keep_iris); else the subject's, assumed.
   double iris_mm = kTypicalIrisMm;
+  /// How wide the iris looks in the image (px), white to white, the eye looking straight ahead
+  /// (iris_width_px): what a calibration found on its frames (find_limbus), a step measured, or
+  /// Calibrate by hand set (PLUGINS-SPEC 8.13). The truth
+  /// about the iris in the image; NaN when nothing gave it.
+  double iris_px = kNaN;
 };
 /// The pupil's axis (unit, the eye's frame) for the line of sight `line` (unit), the eye turned as
 /// Listing's law says for it and `torsion_deg` about it.
@@ -241,44 +249,24 @@ struct EyeCameraAxes {
 /// What camera_from_globe gives back from its pose.
 [[nodiscard]] CameraRig camera_seen_as(CameraRig rig, const Vec3& eye, double distance, const EyeCamera& seen);
 
-/// The iris's true width, the subject's (PLUGINS-SPEC 8.13): one setting, the core's, per eye
-/// (`subject.iris_mm.left`, `.right`; the base path sets both), set by hand in Calibrate. The ruler
-/// every calibration reads, none fits: the pixel size at the eye is this width over the iris's
-/// width in the image, and Calibrate by hand draws the iris and the globe from it.
-inline constexpr const char* kSubjectIrisMm = "subject.iris_mm";
-/// Declares the subject's settings, once, whatever the profile (the tracker, and a saved run fitted
-/// again).
-void declare_subject(Settings& s);
-/// The width set for eye `eye` (0 left, 1 right), mm; NaN when not declared.
-[[nodiscard]] double subject_iris_mm(const SettingsSnapshot& s, int eye);
 
-class ModelStore;
 class Models;
 struct Model;
 /// The width a model was made with, for eye `eye`: `iris_mm` beside the pixel size it gave, in that
 /// eye's values (the eye model, gaze.iris) or its group's (an average eye's map). NaN when it wasn't
 /// made with one (a regression's grid, an average eye scaled by the rig).
 [[nodiscard]] double model_iris_mm(const Model& m, int eye);
-/// What holds an eye's width (PLUGINS-SPEC 8.13, decision 2): a model in effect made with it. While
-/// one is, the width can't change; clearing the calibration, or resetting that model, unlocks it.
-struct IrisLock {
-  double mm = kNaN;   ///< The width the model was made with; NaN: not locked.
-  std::string model;  ///< Its ID ("oi/model/eye"), the eye model's first.
-  [[nodiscard]] bool locked() const { return !model.empty(); }
-};
-[[nodiscard]] std::array<IrisLock, kEyeCount> iris_locks(const ModelStore& models);
-/// The width a calibration uses for eye `eye`: the one the models in effect were made with, when one
-/// was (a step reading a model takes the model's), else the setting.
-[[nodiscard]] double iris_width(const SettingsSnapshot& s, const Models& models, int eye);
+/// The width a calibration other than the eye model uses for eye `eye` (gaze.iris, an average eye's
+/// map): the eye model's in effect, so the models share one ruler, else the typical width.
+[[nodiscard]] double iris_width(const Models& models, int eye);
 /// The iris's radius in eye `eye`'s image from camera `camera` (px): the largest pupil that image can
-/// show, how far the pupil step looks. The width a calibration uses (iris_width) over the pixel size
-/// at the pupil: the eye model's, when a calibration found this eye in this camera (the eye's first
-/// view's, the one it models: `eye_model`, the one the step reads), else the camera's (the cameras'
-/// model `rig`) where eyes usually are. NaN when neither is known.
+/// show, how far the pupil step looks. Half the eye model's iris_px when a calibration found this eye
+/// in this camera (the eye's first view's, the one it models: `eye_model`, the one the step reads)
+/// and it knows how the iris looks; else the width a calibration uses (iris_width) over the pixel
+/// size at the pupil, the eye model's or the camera's (the cameras' model `rig`) where eyes usually
+/// are. NaN when none is known.
 [[nodiscard]] double iris_radius_px(const SampleBlock& sample, const SettingsSnapshot& s, const Models& models,
                                     const Model* eye_model, const Rig& rig, int eye, int camera);
-/// Why the width can't change while `lock` holds it, as the interface says it.
-[[nodiscard]] std::string iris_lock_reason(const IrisLock& lock);
 
 /// Camera `rig` as its settings say (PLUGINS-SPEC 8.14): where it is and how it's turned in the
 /// rig's frame (x forward, y left, z up, from the point between the eyes; through a mirror, its
@@ -526,7 +514,7 @@ bool ellipse_through(std::span<const Point> points, Ellipse& out, double& worst_
 /// cornea's over its cap, its sphere's part outside the globe's (the two meet at the limbus, which
 /// has no ring of its own).
 struct EyeInImage {
-  /// Points of the iris's edge refracted, for its ellipse.
+  /// Points round the iris's edge, for the arcs of it seen.
   static constexpr int kIrisPoints = 16;
   Point center;
   /// The pupil (the entrance pupil, as the model has it seen) and the cornea's apex, on the pupil's
@@ -534,16 +522,12 @@ struct EyeInImage {
   /// farther out the more it turns away (3.1 mm in front of the pupil in the default eye).
   Point pupil, apex;
   Ellipse globe;
-  /// The iris's edge on the real iris's plane (real_pupil_distance_mm), the limbus's width over the
-  /// cornea's magnification, as torsion reads it, each point where the cornea shows it (through its
-  /// whole sphere where the limbus hides it, as if the sclera were clear): the ellipse through them,
-  /// refraction making it only nearly one.
+  /// The iris's edge as it shows: the limbus, white to white, on the cornea's outer surface, seen
+  /// straight (limbus_in_image): an exact ellipse (PLUGINS-SPEC 8.13).
   Ellipse iris;
-  double iris_fit_px = 0.0;  ///< How far the farthest refracted point is from that ellipse.
-  /// The arcs of it seen through the cornea's cap, on the ellipse's own parameter from its major
-  /// axis (deg, from < to, to up to from + 360): one, 0 to 360, when all of it shows; none when none
-  /// does. Turned from the camera the limbus hides the near side, and far turned the far side too,
-  /// its rays past the cornea's outline: two arcs.
+  /// The arcs of it seen, on the ellipse's own parameter from its major axis (deg, from < to, to up
+  /// to from + 360): one, 0 to 360, when all of it shows; none when none does. Turned far from the
+  /// camera, the globe hides its far side.
   struct Arc {
     double from = 0.0, to = 360.0;
   };
@@ -563,5 +547,21 @@ struct EyeInImage {
 /// sight and torsion; the pupil's axis kappa from it). False when a part doesn't show (the camera
 /// inside a sphere, a circle not wholly in front of the camera) or the lens isn't known.
 bool eye_in_image(const Eye3D& eye, const Quaternion& orientation, EyeInImage& out);
+
+/// The limbus (the iris's visible edge, white to white: where the cornea meets the sclera, on its
+/// outer surface, so seen straight, with no refraction) through the camera, the eye turned to
+/// `orientation`: the circle's ellipse (circle_in_image). False when it doesn't show.
+bool limbus_in_image(const Eye3D& eye, const Quaternion& orientation, Ellipse& out);
+/// How wide the iris looks in the image (px): the limbus's ellipse's major axis, the eye looking
+/// straight ahead (limbus_in_image), the definition of Eye3D::iris_px (PLUGINS-SPEC 8.13). NaN when
+/// it doesn't show.
+[[nodiscard]] double iris_width_px(const Eye3D& eye);
+/// The iris's true width (mm) that looks `iris_px` wide through `eye`, everything else about the eye
+/// as it is (iris_width_px's inverse). NaN when no width from 1 mm to the cornea's reach does.
+[[nodiscard]] double iris_mm_showing(const Eye3D& eye, double iris_px);
+/// With the eye's iris_px known, its iris_mm made what shows it (iris_mm_showing): after anything
+/// that moves or sizes the eye. False when no width shows it (iris_mm left as it was); true with
+/// iris_px unknown (nothing to keep).
+bool keep_iris(Eye3D& eye);
 
 }  // namespace oi

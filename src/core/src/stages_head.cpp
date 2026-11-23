@@ -107,7 +107,7 @@ class HeadSensorStage : public FrameSetStage {
                "For a head-free setup: where the head is and which way it's turned, this frame, in the world: facing "
                "straight ahead (the screen, squarely) is zero. From a headset's (or another tracker's) own tracking, "
                "its heading zeroed when the subject looks at the center target with the head at rest (Head "
-               "reference, with a gaze calibration's Calibrate, 1 target). From a camera that sees the face (a "
+               "reference, with a gaze calibration's Drift correction). From a camera that sees the face (a "
                "webcam), through where the rig says the camera is.",
                "PLUGINS-SPEC 8.11, 8.12 parts 3 and 4, decisions 16 and 17. A tracker: Rz(-heading at rest) times "
                "its pose, its position less the one at rest turned the same way (oi/model/head_reference, set by "
@@ -347,7 +347,7 @@ class HeadReferenceCalibration : public Calibration {
     d.describe("Head reference", "A head tracker's heading and position at rest",
                "Sets where a head tracker's head is at rest (its heading and position), so the head in the world is "
                "zero facing straight ahead: when the subject looks at the center target with the head at rest, with "
-               "a gaze calibration's Calibrate, 1 target. Nothing about the head is fitted.",
+               "a gaze calibration's Drift correction. Nothing about the head is fitted.",
                "PLUGINS-SPEC 8.11, 8.12 part 4, decision 16. The median heading and position of the tracker's pose "
                "over the run (joins any one_point procedure): oi/model/head, which head.sensor reads.");
     tracker_ = d.can_use<out::HeadTrackerPose>("A head tracker's pose (a headset's), at rest.");

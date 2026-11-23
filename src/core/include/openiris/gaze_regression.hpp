@@ -39,7 +39,7 @@ struct GazeRegressionSetup {
   RegressionOptions options;       ///< What's tried; the settings narrow it.
   bool terms_setting = true;       ///< Offer quadratic, cubic and interaction terms (false: options.terms as given).
   double lambda = 0;               ///< The penalty's default (0: chosen by left-out targets).
-  int targets = 9;                 ///< 9 (3 x 3), 13 (3 x 3 and 4 between) or 25 (5 x 5).
+  int targets = 9;                 ///< 9 (3 x 3) or 13 (the 9 and one in the middle of each quadrant).
   double amplitude = 10;           ///< deg, the outer targets.
   double settle = 0.6;             ///< s, before collecting at a target.
   double collect = 0.8;            ///< s, collected per target.
@@ -128,8 +128,9 @@ class GazeRegression : public Calibration {
 
   GazeRegressionSetup setup_;
   Param<bool> quadratic_, cubic_, interactions_;
-  Param<std::string> targets_, weighting_;
-  Param<double> lambda_, amplitude_, settle_, collect_, invariance_, distance_;
+  Param<std::string> targets_, weighting_, aspect_;
+  Param<double> lambda_, amplitude_, settle_, collect_, invariance_;
+  std::string targets_path_;  // the grid's number of targets
   EyePlaces places_{};  // this frame's eyes' places, for their points on the screen (PLUGINS-SPEC 8.12)
   // What places them this frame (PLUGINS-SPEC 8.12 part 4): the head and the slip; which eyes'
   // cameras are on the world, worked out again when the cameras' model or the views change.
@@ -144,7 +145,7 @@ class GazeRegression : public Calibration {
   std::array<bool, kEyeCount> on_world_{};
   /// Where the eyes are against the screen this frame, into places_.
   void place_eyes(const SampleBlock& s, const Models& models);
-  std::string amplitude_path_;
+  std::string amplitude_path_, aspect_path_;
   In<out::IrisSize> iris_;
   Out<out::GazeAngles> angles_;
   Out<out::GazeScreenPoint> screen_;

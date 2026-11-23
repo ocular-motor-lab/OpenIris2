@@ -21,6 +21,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <condition_variable>
 #include <mutex>
 #include <shared_mutex>
 #include <optional>
@@ -32,6 +33,7 @@
 #include "openiris/calibration.hpp"
 #include "openiris/calibration_file.hpp"
 #include "openiris/fixations.hpp"
+#include "openiris/calibration_run.hpp"
 #include "openiris/commands.hpp"
 #include "openiris/frame.hpp"
 #include "openiris/lookahead.hpp"
@@ -352,6 +354,23 @@ class Tracker {
   void set_calibration(const Json& steps);  ///< Only while idle.
   /// The calibrations in use, each with its procedures (targets included), and the models.
   [[nodiscard]] Json calibration_list() const;
+  /// The Cameras stage (PLUGINS-SPEC 8.14 (d)): each camera, the eye it sees and how it's known.
+  [[nodiscard]] Json cameras_status() const;
+  /// By the iris: the frame shown now, each camera's image with each eye's pupil and the iris found
+  /// on it, round (the subject looks into the camera).
+  Json cameras_iris();
+  /// By the iris: {"distance_mm": d, "cameras": [{"camera": N, "iris_px": [w, …], "pupils": [[x, y], …]}]}: each camera made
+  /// from the iris as it looks and the distance to the front of the eye, kept in the rig's settings
+  /// on this computer, and logged.
+  Json cameras_by_iris(const Json& params);
+  /// With the printed dot grid: {"frames": n} of the frames shown averaged, each camera's image and
+  /// the grid found on it, or what keeps it from being a view.
+  Json cameras_target(const Json& params);
+  /// With the printed dot grid: {"views": [{"position_mm": p, "cameras": [{"camera": N, "grid": …}]}],
+  /// "ruler_x_mm", "ruler_y_mm", "eye_behind_mm", "distance_mm", "k1", "apply"}: each camera fitted to
+  /// its views, and how well; with "apply", every camera kept in the rig's settings on this computer
+  /// (calibration board), and logged.
+  Json cameras_by_target(const Json& params);
   /// Starts a procedure (while tracking or recording): its targets are shown one after another,
   /// the samples collected, and the calibration fits models at the end. On a file, one with more than one
   /// target runs on the file's fixations (PLUGINS-SPEC 8.8.3), tracking or not: `options`
@@ -363,20 +382,20 @@ class Tracker {
   /// A procedure placed by hand (PLUGINS-SPEC 8.8.1): the frame held for it, each camera's image
   /// (gray, base64) with where it sits on the sensor, the views, and what the calibration says to draw
   /// and where to start placing.
-  [[nodiscard]] Json placing() const;
+  [[nodiscard]] Json placing();
   /// How a placement shows on the held frame before it's applied (calibration.preview): what the
   /// calibration's placing gives for it, per eye what's placed and how it's turned (the eye model's:
   /// "eye", "orientation"), or why it isn't placed.
-  [[nodiscard]] Json preview(const Json& placed) const;
+  [[nodiscard]] Json preview(const Json& placed);
   /// What the person placed on the held frame (calibration.place): the calibration fits it, and the run
   /// ends as any procedure's. A placement that doesn't fit is refused, the frame kept. On a file's
   /// fixations (PLUGINS-SPEC 8.8.3): {"targets": [[h, v] or null, …] per cluster, "version": n},
   /// each cluster's target typed in (null: discarded); the grid's fit, as live, refused (the
   /// fixations kept) when it doesn't fit.
   Json place(const Json& placed);
-  /// A procedure that refines as frames come (PLUGINS-SPEC 8.8.4): how it stands, as its refiner
-  /// says (calibration.refining), with the component and the procedure.
-  [[nodiscard]] Json refining() const;
+  /// A procedure that refines as frames come (PLUGINS-SPEC 8.8.4): how it stands, as its run says
+  /// (calibration.refining), with the component and the procedure.
+  [[nodiscard]] Json refining();
   /// Ends a procedure that refines with what it has found so far (calibration.finish): its fit runs
   /// and the run ends as any procedure's.
   void finish_refining();
@@ -531,6 +550,8 @@ class Tracker {
   /// The cameras' model (oi/model/camera, PLUGINS-SPEC 8.14) made again from the rig's settings: the
   /// source's step's output, given to the model store.
   void update_camera_model();
+  /// The frame shown now, copied with its cameras' images (a run's held frame, the Cameras stage's).
+  HeldFrame held_frame();
   /// Ends the playback (lifecycle held, idle): the profile's models and eye regions come back, and
   /// its camera views too with `views` (the source installed is the profile's cameras).
   void restore_aside(const PlaybackState& pb, bool views);
@@ -544,9 +565,6 @@ class Tracker {
   [[nodiscard]] Json derived_from() const;
   /// On the live thread: the recording's models and events up to this position (SPEC 16.2).
   void replay_to(std::int64_t position, bool jumped);
-  /// The subject's iris width takes the width the models in effect were made with, per eye, where
-  /// one was (PLUGINS-SPEC 8.13): the width shown is always theirs. After models change.
-  void follow_iris_locks();
   void set_source_spec(Json spec);
   /// Sets the webcam settings from a source spec or command ("index", "width", "height", "fps").
   void apply_webcam_params(const Json& p);
@@ -567,15 +585,17 @@ class Tracker {
   /// Declares every component in use, in the order they run, and lays out the samples from their
   /// declarations (or records why it can't). Called after any of the build_* above.
   void declare_plugins();
-  /// On the analysis thread, for each sample while a procedure runs: moves through its targets
-  /// and collects; at the end, fits.
+  struct LiveRun;  // below
+  /// On the analysis thread, for each sample while a procedure runs: the frame to its run (with the
+  /// cameras' images it asked for); when it has collected, its fit.
   void advance_procedure(const SampleBlock& s);
-  /// The images a procedure's component reads (PLUGINS-SPEC 3.2): from now on, each frame's are
-  /// handed to the procedure (begin), until it has collected (end).
-  void begin_run_images(const std::string& component);
-  void end_run_images();
-  /// On the live thread, after the eyes: this frame's images that the procedure reads, by reference.
-  void hand_images_to_procedure(const SampleBlock& s);
+  /// On the live thread, after the eyes: this frame set's frames held for the run, when it asks.
+  void hold_cameras_for_run(const FrameSet& set, const SampleInfo& info);
+  /// The cameras' images held for frame `frame`, copied (analysis thread); none when not held.
+  std::shared_ptr<const std::vector<HeldImage>> take_cameras_for_run(std::uint64_t frame);
+  void clear_run_cameras();
+  /// When `live`'s run has collected: its fit, its file, the end of the run (any thread but the live one).
+  void finish_if_collected(const std::shared_ptr<LiveRun>& live);
   /// What a procedure collected, taken for its fit (procedure_mutex_ held): the run stays active,
   /// fitting, until the result is stored.
   struct CollectedRun {
@@ -588,45 +608,13 @@ class Tracker {
     /// One target over a stretch of a file (SPEC 16.9): its first and last frames, for the result.
     Json window;
   };
-  CollectedRun take_collected_locked();
+  CollectedRun take_collected_locked(RunCollected collected);
   /// Fits what was collected, keeps the models and the result, saves its file (analysis thread).
   void fit_collected(CollectedRun c, std::uint64_t frame_number);
-  /// Calibrating on the reference tracker (OMLAB-SPEC 5.1): the file open, from its first frame to
-  /// its last, as fast as possible, nothing recorded; the procedure collects every frame.
-  void teach(const std::string& component, const ProcedureInfo& info);
-  /// A procedure placed by hand (PLUGINS-SPEC 8.8.1): holds the frame shown, with its images, until
-  /// calibration.place or stop.
-  void hold_for_placing(const std::string& component, const ProcedureInfo& info);
-  /// A procedure that refines as frames come (PLUGINS-SPEC 8.8.4): its refiner takes the frames as
-  /// they come on one thread (refine_intake) and refines on another (refine_work) until it's done,
-  /// finished (calibration.finish) or stopped.
-  void start_refining(const std::string& component, const ProcedureInfo& info, Calibration& calibration);
-  void refine_intake(std::shared_ptr<Refiner> refiner);
-  void refine_work(std::shared_ptr<Refiner> refiner);
-  /// The refining threads joined (after they were told to stop, or ended).
-  void join_refining();
-  /// A stretch of a file run through, from first to last, as fast as possible, nothing recorded: N
-  /// targets on the subject's fixations (`fixations`, PLUGINS-SPEC 8.8.3: then the fixations found are
-  /// held, tracking or not, until the targets are typed in, calibration.place, or it's stopped), or
-  /// one target over it (SPEC 16.9: each frame the subject looking at it, then fitted).
-  void run_through(const std::string& component, const ProcedureInfo& info, const Json& window, bool fixations);
-  /// Finds the fixations in what was collected from `from` to `to` (file positions), with `settings`
-  /// (procedure_mutex_ held): the run's found_.
-  void find_fixations_locked(std::int64_t from, std::int64_t to, const FixationSettings& settings);
-  /// fixations(), under the procedure's lock; `again`: found again.
-  Json fixations_locked(const Json& params, bool& again);
-  /// What the person typed in for the fixations found (calibration.place {targets}): the grid's fit.
-  Json place_on_fixations(const Json& placed);
-  /// The window's frames are in and the fixations found (analysis thread): the window's run ends.
-  void fixations_found(std::uint64_t frame_number);
-  /// The gaze `component`'s step gives on a sample (its oi/gaze/conjugate_angles), NaN without, at the
-  /// sample's time in the file.
-  [[nodiscard]] GazePoint calibration_gaze(const SampleBlock& s, const std::string& component) const;
-  /// Each collected frame's rough gaze (procedure_mutex_ held): the calibration's, when it gives it on
-  /// most frames; else each eye's pupil through an average eye (PLUGINS-SPEC 8.8).
-  void rough_gaze_locked();
-  /// The file ended before its last frame reached the procedure: fit what was collected (the
-  /// reference tracker), or find the fixations in it.
+  /// A command for the procedure running (calibration.placing, .preview, .place, .fixations,
+  /// .refining, .finish): its run answers; if that ends its collecting, its fit.
+  Json run_command(const std::string& name, const Json& params);
+  /// The file ended before its last frame reached the procedure: it ends with what came.
   void finish_file_run(std::uint64_t frame_number);
   /// Writes a procedure run's file (and its copy in the session folder); its path, or "" (logged).
   std::string save_calibration_run(CalibrationRunInfo info, const FitResult& result,
@@ -706,71 +694,45 @@ class Tracker {
   std::vector<std::string> record_outputs_{"*"};  // guarded by profile_mutex_
   // apply() on the live thread, fit() on the analysis thread; replaced only while idle.
   std::vector<CalibrationPtr> calibrations_;
+  std::vector<bool> calibration_reads_cameras_;  // each needs the cameras' model (PLUGINS-SPEC 8.14 (d))
   ModelStore models_;
-  struct ProcedureRun {
+  // The procedure running (calibration_run.hpp): its run and what it asks of the core (RunCore, which
+  // the run holds by reference: destroyed after it). Shared with the thread feeding it frames.
+  class RunCore;
+  struct LiveRun {
+    std::shared_ptr<RunCore> core;
+    std::unique_ptr<CalibrationRun> run;  // destroyed first
+    ~LiveRun();
+  };
+  struct ActiveRun {
     bool active = false;
     std::string component, procedure, name;
-    std::vector<Target> targets;
-    double settle = 0, collect = 0;
-    int target = 0;
-    bool collecting = false;
     bool fitting = false;  // collected: the calibration is fitting; still active until the result is stored
-    double phase_start = kNaN;  // the sample time the current phase began (NaN: not begun)
-    double latest = kNaN;       // the latest sample's time
-    // Taught by the reference (OMLAB-SPEC 5.1): no targets, the file's frames from first to last.
-    bool teaching = false;
-    std::int64_t total = 0, stride = 1, position = -1;
-    // One target on a file (SPEC 16.9): no target shown; the next frame is the one where the
-    // subject looks at the center.
-    bool next_frame = false;
-    // Placed by hand (PLUGINS-SPEC 8.8.1): the frame shown at the start, held with its images until
-    // calibration.place (or stop); nothing happens per frame meanwhile.
-    bool by_hand = false;
-    std::shared_ptr<const SampleBlock> held;
-    std::shared_ptr<const std::vector<HeldImage>> held_images;
-    // N targets on a file's fixations (PLUGINS-SPEC 8.8.3): the file's frames first to last (with
-    // total, stride and position above), each collected one's rough gaze beside it in samples; then
-    // what was found, held until the targets are typed in. Its targets are the grid's: suggestions.
-    bool fixations = false;
-    // One target over a stretch of a file (SPEC 16.9): the same frames, each tagged with the target
-    // and kept with its images, fitted when the stretch ends.
-    bool stretch = false;
-    std::int64_t first = 0, last = 0;
-    std::vector<GazePoint> gaze;
-    std::string gaze_from;  // "calibration" (its gaze) or "pupil" (through an average eye)
-    bool found = false;
-    struct Found {
-      std::int64_t from = 0, to = 0;   // the window they were found in (file positions)
-      std::size_t begin = 0, end = 0;  // its collected frames: samples[begin, end)
-      FixationSettings settings;
-      double spread = kNaN;             // the spread used (fixation_spread())
-      std::vector<Fixation> fixations;  // their points counted from begin
-      std::vector<FixationCluster> clusters;
-      TargetMatch match;
-      int version = 0;                  // what calibration.place answers to
-    } fixes;
-    std::vector<TaggedSample> samples;
+    bool plays_file = false;  // it plays a stretch of the file, or all of it
+    std::shared_ptr<LiveRun> live;
     std::vector<Model> models_before;  // in effect when it started: the file records them
-    // Refined as frames come (PLUGINS-SPEC 8.8.4): how it stands, as its refiner last said.
-    bool refining = false;
-    Json progress;
   };
   mutable std::mutex procedure_mutex_;
-  ProcedureRun run_;
-  int fixation_finds_ = 0;  // under procedure_mutex_: each finding of fixations its own version
+  // A calibration's apply keeps what it decoded of the models (it isn't reentrant): the live loop and
+  // a result's points (fit_collected) take turns, a frame at a time.
+  std::mutex apply_mutex_;
+  std::condition_variable run_ended_;  // a run fitted or stopped: a command waiting on its fit goes on
+  ActiveRun run_;
   Json last_result_;  // the last procedure's outcome
+  Json last_points_;  // its frames as its fit puts them, at each target (calibration.points)
   std::atomic<bool> procedure_active_{false};
-  // The images the running procedure's component reads (PLUGINS-SPEC 3.2), handed over by the live
-  // thread with each frame, held (not copied) until the analysis thread sees whether the procedure
-  // collected that frame: then kept with it, or let go.
-  struct FrameImage {
+  // The cameras' images a run asks for (RunControl::cameras_every): the live thread holds a frame
+  // set's frames here (no copy) about every that many seconds (negative: none), and the analysis thread
+  // copies them for the run with that frame and lets them go. A few at most: none held when full.
+  std::atomic<double> run_cameras_every_{-1.0};
+  double run_cameras_last_ = kNaN;  // live thread: when it last held a set
+  struct HeldSet {
     std::uint64_t frame = 0;
-    TaggedImage image;
+    int count = 0;
+    std::array<FrameRef, kMaxCameras> frames;
   };
-  std::mutex run_images_mutex_;
-  std::vector<const OutputDef*> run_image_defs_;  // under run_images_mutex_
-  std::vector<FrameImage> run_images_;            // under run_images_mutex_
-  std::atomic<bool> run_reads_images_{false};
+  std::mutex run_cameras_mutex_;
+  std::array<HeldSet, 4> run_cameras_;  // under run_cameras_mutex_; count 0: free
   std::string current_profile_;
   std::vector<std::string> monitor_panels_{"horizontal", "vertical"};
   Json monitor_axes_ = Json::object();  // {panel: {span, center}}: those not listed fit their data
@@ -974,9 +936,7 @@ class Tracker {
   bool speed_running_ = false;
   std::thread speed_thread_;
   // A procedure that refines as frames come: its two threads, and what tells them to end.
-  std::thread refine_intake_thread_, refine_work_thread_;
-  std::atomic<bool> refine_stop_{false};    // stopped: nothing fitted
-  std::atomic<bool> refine_finish_{false};  // finished: fitted with what it has
+
 };
 
 }  // namespace oi

@@ -92,7 +92,7 @@ TEST_CASE("parallax: the pupil regression on synthetic eyes, each eye's gaze and
   t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil"})}});
   set(t, "calibration.gaze.pupil.settle", 0.3);
   set(t, "calibration.gaze.pupil.collect", 0.25);
-  set(t, "calibration.display.distance", 600.0);
+  set(t, "rig.screen.distance", 600.0);
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
   run(t, "gaze.pupil", "grid");
@@ -138,8 +138,7 @@ TEST_CASE("the rig's camera: where an eye shows in its image, and back to where 
   // A goggles' camera: 10° below, 70 mm, through a mirror, an 8 mm lens on 6 µm pixels.
   const Vec3 usual{.x = 0, .y = 31.5, .z = 0};
   CameraRig rig = camera_facing(CameraRig{}, usual, 70, 0, -10);
-  rig.focal_length = 8;
-  rig.pixel_size = 6;
+  rig.focal_px = 8 / 6e-3;
   CHECK_FALSE(rig_camera(rig).lens.known);  // no sensor size: where it points isn't known
   rig.sensor_width = 640;
   rig.sensor_height = 480;
@@ -184,7 +183,7 @@ TEST_CASE("the head in the rig: each eye's place, the head's roll and the eyes' 
   set(t, "source.rendered.frame_rate", 30.0);  // half the profile's: half the rendering, 9 frames a target
   set(t, "calibration.gaze.eye_model.settle", 0.4);
   set(t, "calibration.gaze.eye_model.collect", 0.3);
-  set(t, "calibration.display.distance", 600.0);
+  set(t, "rig.screen.distance", 600.0);
   t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});  // in the frames' own time
   REQUIRE(wait_for([&] { return t.stats().live_processed > 30; }, 60.0));
   auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
@@ -455,7 +454,7 @@ TEST_CASE("parallax: the 3D eye model on rendered eyes, each eye against its tru
   REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
   set(t, "calibration.gaze.eye_model.settle", 0.4);
   set(t, "calibration.gaze.eye_model.collect", 0.3);
-  set(t, "calibration.display.distance", 600.0);
+  set(t, "rig.screen.distance", 600.0);
   set(t, "source.rendered.frame_rate", 30.0);  // half the profile's: half the rendering, 9 frames a target
   t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});  // in the frames' own time
   REQUIRE(wait_for([&] { return t.stats().live_processed > 30; }, 60.0));

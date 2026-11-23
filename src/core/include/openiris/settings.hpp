@@ -348,6 +348,11 @@ class Settings {
 
   void set_event_sink(EventSink sink);
   void set_static_gate(StaticGate gate);
+  /// What a person's change brings with it (from the interface or a remote client: ChangeOrigin::Ui,
+  /// Remote), applied as one change with it: the paths and values to add, given those changed (the
+  /// tracker's: a camera's number typed types the camera in, PLUGINS-SPEC 8.14 (d)). Never for code's.
+  using Brings = std::function<std::vector<std::pair<std::string, Value>>(const std::vector<std::pair<std::string, Value>>&)>;
+  void set_brings(Brings brings);
   /// Log every change, not just remote ones (true while recording).
   void set_logging(bool on);
   /// The paths being edited interactively (begin_edit without end_edit yet).
@@ -385,6 +390,7 @@ class Settings {
   SettingsSnapshotPtr snapshot_;
   EventSink sink_;
   StaticGate static_gate_;
+  Brings brings_;
   bool logging_ = false;
   std::vector<std::string> editing_;  ///< Paths being edited interactively.
   std::uint64_t schema_ = 0;

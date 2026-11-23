@@ -70,8 +70,7 @@ TEST_CASE("the eye in 3D: through the camera's pinhole and back exactly") {
   eye.kappa_h = 4.5;
   eye.kappa_v = 1.0;
   CameraRig rig = camera_facing(CameraRig{}, eye.center, 60, 8, -20);
-  rig.focal_length = 12;
-  rig.pixel_size = 4.8;
+  rig.focal_px = 12 / 4.8e-3;  // a 12 mm lens on 4.8 µm pixels
   rig.sensor_width = 800;
   rig.sensor_height = 600;
   for (const bool mirror : {true, false}) {

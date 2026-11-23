@@ -157,7 +157,7 @@ using FrameSourcePtr = std::unique_ptr<FrameSource>;
 /// What a camera of the rig would see of a typical subject's eyes, both looking at the display's
 /// center (PLUGINS-SPEC 8.9): the previews of Settings, Rig, drawn by a source that simulates eyes.
 struct RigPreviewRequest {
-  CameraRig camera;  ///< Its lens, mirror and place (pixel_size: an image pixel's, once scaled).
+  CameraRig camera;  ///< Its lens, mirror and place (focal_px: in an image pixel's, once scaled).
   RigShared shared;  ///< The lights, where the eyes are.
   bool left = false, right = false;  ///< The eyes it sees.
   double display_distance = kDefaultDisplayDistanceMm;  ///< mm: where the eyes look, straight ahead.

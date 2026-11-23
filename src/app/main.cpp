@@ -52,6 +52,7 @@
 #include "openiris/app_folders.hpp"
 #include "openiris/calibration.hpp"
 #include "openiris/clock.hpp"
+#include "openiris/dot_grid.hpp"
 #include "openiris/engine.hpp"
 #include "openiris/eye_model.hpp"
 #include "openiris/globe.hpp"
@@ -206,9 +207,7 @@ const std::vector<Section>& core_sections() {
   static const std::vector<Section> list = {
       {"pipeline.", "Pipeline", "", true, Tab::Processing},
       {"analysis.", "Analysis", "", true, Tab::Processing},
-      {"calibration.display.", "Target display", "The screen calibration targets are shown on.", false, Tab::Processing},
-      {"subject.", "The subject", "The subject's iris width: set in Calibrate, locked while a model made with it is in effect. Where the cameras are is the rig's (Settings, Profile, Rig).", false, Tab::Processing},
-      {"rig.", "Rig", "Each camera's lens, mirror and place, and the lights (Settings, Profile, Rig).", false, Tab::Rig},
+      {"rig.", "Rig", "Each camera's lens, mirror and place, the lights and the screen the targets are shown on (Settings, Profile, Rig).", false, Tab::Rig},
       {"calibration.", "Calibration", "", true, Tab::Processing},
       {"cameras.", "Cameras", "What each camera sees. Easiest in the Cameras tab.", false, Tab::Acquiring},
       {"eyes.", "Eye regions", "Where each eye is in its camera's image (all 0: automatic). Easiest in the Cameras tab. "
@@ -787,6 +786,12 @@ class App {
       }
     }
   }
+  /// --cameras-grid: the Cameras card's With the printed dot grid open at a step.
+  void open_cameras_grid(int step) {
+    grid_close();
+    grid_cal_.open = true;
+    grid_cal_.step = std::clamp(step, 0, 1);
+  }
   void load_profile(const std::string& name) {
     if (!capabilities_read_) {
       pending_profile_ = name;  // a remote engine not reached yet: once it is
@@ -863,6 +868,7 @@ class App {
     if (latency_thread_.joinable()) latency_thread_.join();
     if (devices_thread_.joinable()) devices_thread_.join();
     if (rig_preview_thread_.joinable()) rig_preview_thread_.join();
+    grid_close();                      // the cameras with the printed dot grid: a hold running, its images
     client_.reset();                   // waits for a command it's running
     if (engine_) engine_->shutdown();  // the channels close, then tracking stops
     for (auto& t : textures_) t.release();
@@ -1727,7 +1733,7 @@ class App {
       case oi::State::Error: dot = col::kBad; label = "Error"; break;
     }
     ui::pill(label, dot, pulsing);
-    const float actions_w = 130 + 10 + 150 + 10 + 120 + 6 + 140 + 90;
+    const float actions_w = 130 + 10 + 150 + 10 + 150 + 10 + 120 + 6 + 140 + 90;
     const float centered_x = (ImGui::GetWindowWidth() - actions_w) * 0.5f;
     // While tracking, the profile and source are shown as plain text, not controls (UI-SPEC 3),
     // shortened with "…" to the room left of the buttons (all of it when hovered).
@@ -1760,6 +1766,9 @@ class App {
         ui::tooltip("%s", why.empty() ? "Start tracking with the current source and settings (Space or Enter)" : why.c_str());
       }
     }
+    ImGui::SameLine(0, 10);
+    ImGui::SetCursorPosY((h - big) * 0.5f);
+    draw_calibrate_button(big);
     ImGui::SameLine(0, 10);
     ImGui::SetCursorPosY((h - big) * 0.5f);
     if (stats_.recording) {
@@ -2468,17 +2477,14 @@ class App {
       axis({0, 0, kLen}, IM_COL32(66, 133, 244, 255), "+z up");
       dl->AddCircleFilled(o, 3.0f, col::kText);
     }
-    // Each eye's globe as large as the default eye model makes it for the subject's iris.
-    auto globe_px = [&](int eye) {
-      const double iris = subject_iris(eye);
-      return std::isfinite(iris) ? static_cast<float>(oi::eye_outline(oi::EyeShape{}, iris).globe_radius_mm) * scale : 0.0f;
-    };
+    // Each eye's globe as large as the default eye model makes it (the typical iris).
+    const float globe_r = static_cast<float>(oi::eye_outline(oi::EyeShape{}, oi::kTypicalIrisMm).globe_radius_mm) * scale;
     // The eyes where they usually are, dashed: no subject's sit exactly there (PLUGINS-SPEC 8.12).
     for (int eye = 0; eye < oi::kEyeCount; ++eye) {
       const P3 e = eye == 0 ? left_eye : right_eye;
       std::vector<ImVec2> outline;
       const ImVec2 c = to_screen(e);
-      const float r = globe_px(eye);
+      const float r = globe_r;
       for (int k = 0; k <= 32; ++k) {
         const float a = 6.2831853f * static_cast<float>(k) / 32.0f;
         outline.emplace_back(c.x + r * std::cos(a), c.y + r * std::sin(a));
@@ -2495,7 +2501,7 @@ class App {
       for (int e = 0; e < oi::kEyeCount; ++e) {
         if (!found[static_cast<std::size_t>(e)]) continue;
         const oi::Vec3& q = subject[static_cast<std::size_t>(e)];
-        if (const float r = globe_px(e); r > 0) dl->AddCircle(to_screen({q.x, q.y, q.z}), r, e == 0 ? col::kLeft : col::kRight, 32, 2.0f);
+        if (const float r = globe_r; r > 0) dl->AddCircle(to_screen({q.x, q.y, q.z}), r, e == 0 ? col::kLeft : col::kRight, 32, 2.0f);
       }
     }
     // The cameras.
@@ -2571,7 +2577,7 @@ class App {
     double display = 600;
     {
       const auto snap = client_->settings()->snapshot();
-      if (const int i = snap->index_of("calibration.display.distance"); i >= 0) {
+      if (const int i = snap->index_of(oi::kRigScreenDistance); i >= 0) {
         if (const auto* d = std::get_if<double>(&snap->value(i))) display = *d;
       }
     }
@@ -2841,7 +2847,31 @@ class App {
       const std::string p = oi::camera_rig_prefix(c.n);
       const size_t cut = p.size();
       rows("##place", {p + "fixed_to", p + "mirror", p + "x", p + "y", p + "z", p + "yaw", p + "pitch", p + "roll"}, cut);
-      rows("##lens", {p + "focal_length", p + "pixel_size", p + "sensor_width", p + "sensor_height"}, cut);
+      // How it's known (PLUGINS-SPEC 8.14 (d)): read here, set by the Cameras procedures, typed in when
+      // a number is typed; forgotten, it isn't calibrated.
+      {
+        const oi::Value known = value_of(p + "calibration");
+        const std::string k = std::holds_alternative<std::string>(known) ? std::get<std::string>(known) : "none";
+        ImGui::AlignTextToFramePadding();
+        if (k == "none") {
+          ImGui::TextColored(col::vec(col::kWarn), "Not calibrated: nothing that needs the cameras can run.");
+        } else {
+          ui::caption("%s.", k == "typed" ? "Calibration typed in"
+                             : k == "iris" ? "Calibration approximated by the iris's size"
+                                           : "Calibrated with the printed dot grid");
+        }
+        if (k != "none") {
+          ImGui::SameLine(0, 10);
+          if (ui::icon_button("forget", Icon::None, "Forget its calibration", Tone::Ghost, can("settings.set"))) {
+            set_setting(p + "calibration", std::string("none"));
+          }
+          if (ImGui::IsItemHovered()) {
+            ui::tooltip("Not calibrated, then: calibrate it again (Calibrate, Cameras). Its numbers stay. Typing one of "
+                        "them makes it typed in.");
+          }
+        }
+      }
+      rows("##lens", {p + "focal_px", p + "sensor_width", p + "sensor_height"}, cut);
       if (ImGui::TreeNode("Lens center and distortion")) {
         rows("##distortion", {p + "principal_x", p + "principal_y", p + "k1", p + "k2", p + "k3", p + "p1", p + "p2"}, cut);
         ImGui::TreePop();
@@ -2862,12 +2892,9 @@ class App {
     ImGui::PushFont(ui::fonts().title);
     ImGui::TextUnformatted("Screen");
     ImGui::PopFont();
-    ui::caption("%s", "Where the targets are shown, as in Calibrate: straight ahead, at this distance.");
-    std::vector<std::string> display;
-    for (const auto& d : descs) {
-      if (d.path.rfind("calibration.display.", 0) == 0) display.push_back(d.path);
-    }
-    rows("##screen", display, 20);
+    ui::caption("%s", "Where the calibration's targets are shown: straight ahead, at this distance. The setup's, kept on this "
+                      "computer with the rig.");
+    rows("##screen", {oi::kRigScreenMonitor, oi::kRigScreenDistance, oi::kRigScreenWidth}, std::string("rig.screen.").size());
     ui::end_card();
     ImGui::EndChild();
   }
@@ -3882,7 +3909,6 @@ class App {
     // A step in use has it: its own (named after the step), or one its component shares (the pupil
     // threshold) (PLUGINS-SPEC 18.7).
     if (starts("pipeline.")) return any_step_has_setting("frameset", path) || any_step_has_setting("eye", path);
-    if (starts("calibration.display.")) return true;
     if (starts("calibration.")) return any_step_has_setting("calibration", path);
     if (starts("analysis.")) return any_step_has_setting("analysis", path);
     return true;
@@ -3996,7 +4022,7 @@ class App {
     if (d.group) return first_meeting(*d.group) && draw_group_row(*d.group);
     ImGui::TableNextRow();
     ImGui::TableNextColumn();
-    const bool locked = (!d.dynamic && !idle()) || !setting_lock(d).empty();
+    const bool locked = !d.dynamic && !idle();
     // "Changed" compares with what reset goes back to: the profile's value, or the default.
     const oi::Value reset = reset_value(d);
     const bool modified = !(v == reset);
@@ -4545,7 +4571,6 @@ class App {
 
   bool draw_setting_control(const oi::ParamDesc& d, const oi::Value& v, bool locked, bool modified, const oi::Value& reset) {
     if (d.group) return draw_group_control(*d.group);
-    locked = locked || !setting_lock(d).empty();  // the iris width, while a model made with it is in effect
     if (d.type == oi::ParamType::Text && !d.points.empty() && std::holds_alternative<std::string>(v)) {
       return draw_points_control(d, std::get<std::string>(v), locked, modified, reset);
     }
@@ -4729,70 +4754,12 @@ class App {
     std::string text = d.help.empty() ? humanize(d.path) : d.help;
     if (!d.units.empty()) text += "\nUnits: " + d.units;
     if (modified) text += "\nProfile value: " + value_text(reset) + " (the arrow at the right, or right-click, resets it)";
-    if (const std::string why = setting_lock(d); !why.empty()) {
-      text += "\n" + why;
-    } else if (locked) {
-      text += "\nRead when tracking starts: stop tracking to change it.";
-    }
+    if (locked) text += "\nRead when tracking starts: stop tracking to change it.";
     if ((d.type == oi::ParamType::Double || d.type == oi::ParamType::Int) && d.min < d.max) {
       text += "\nDouble-click to type a value. Click it, then \xE2\x86\x90 \xE2\x86\x92 to nudge (Shift: ten steps).";
     }
     text += "\n" + d.path;
     ui::tooltip("%s", text.c_str());
-  }
-
-  // ---- The subject's iris width (PLUGINS-SPEC 8.13) ----
-
-  /// The subject's iris width for an eye (0 left, 1 right), mm, as set: the engine keeps it to the
-  /// width of a model in effect made with it. NaN when not declared.
-  [[nodiscard]] double subject_iris(int eye) {
-    const oi::Value v = value_of(std::string(oi::kSubjectIrisMm) + (eye == 0 ? ".left" : ".right"));
-    return std::holds_alternative<double>(v) ? std::get<double>(v) : NAN;
-  }
-  /// Why an eye's iris width can't change now (a model in effect was made with it), as the engine
-  /// says it; empty when it can.
-  [[nodiscard]] std::string iris_lock(int eye) {
-    const auto list = client_->query("calibration.list");
-    if (!list || !list->contains("subject")) return {};
-    const oi::Json& w = (*list)["subject"].value("iris_mm", oi::Json::object());
-    const oi::Json l = w.value(eye == 0 ? "left" : "right", oi::Json::object());
-    return l.contains("locked") ? l["locked"].value("reason", std::string()) : std::string();
-  }
-  /// Why a setting can't change now beyond tracking: the iris width, locked.
-  [[nodiscard]] std::string setting_lock(const oi::ParamDesc& d) {
-    return d.base == oi::kSubjectIrisMm && (d.eye == 0 || d.eye == 1) ? iris_lock(d.eye) : std::string();
-  }
-  /// One eye's iris width, typed in, `width` wide (`label`: ImGui's, "##…" for none); greyed while
-  /// locked, the reason when hovered. True when it changed.
-  bool iris_width_input(int eye, const char* label, float width) {
-    double mm = subject_iris(eye);
-    if (std::isnan(mm)) return false;
-    const std::string why = iris_lock(eye);
-    ImGui::PushID(eye);
-    ImGui::BeginDisabled(!why.empty() || !can("settings.set"));
-    ImGui::SetNextItemWidth(width);
-    ImGui::InputDouble(label, &mm, 0, 0, "%.1f mm");
-    const bool done = ImGui::IsItemDeactivatedAfterEdit();
-    ImGui::EndDisabled();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-      ui::tooltip("%s", why.empty() ? "The iris's true width, white to white, this eye's: about 11.7 mm in adults. The "
-                                      "pixel size at the eye is this width over the iris's width in the image, and "
-                                      "Calibrate by hand draws the iris and the globe from it. The subject's: changing "
-                                      "it isn't a change to the profile."
-                                    : why.c_str());
-    }
-    ImGui::PopID();
-    if (!done) return false;
-    set_setting(std::string(oi::kSubjectIrisMm) + (eye == 0 ? ".left" : ".right"), std::clamp(mm, 8.0, 16.0));
-    return true;
-  }
-  /// The iris width's lock at the end of a row: the first eye's reason (they're made together).
-  void iris_lock_mark() {
-    std::string why = iris_lock(0);
-    if (why.empty()) why = iris_lock(1);
-    if (why.empty()) return;
-    ImGui::SameLine();
-    ui::lock_mark(why.c_str());
   }
 
   // ---- Calibrate (UI-SPEC 5.4) ----
@@ -4860,6 +4827,60 @@ class App {
     return {};
   }
 
+  /// The calibration's own button, between Start and Record (the PI: "the normal calibration probably
+  /// diserve its own button in between start/stop and record"): the first calibration's procedure
+  /// that shows several targets (Start calibration), as Calibrate's own button runs it; Stop while
+  /// a calibration runs.
+  void draw_calibrate_button(float big) {
+    const oi::Json status = calibration_status();
+    if (status.value("active", false)) {
+      if (ui::icon_button("calstop", Icon::Stop, "Stop calibrating", Tone::Neutral, true, big, 150)) run("calibration.stop");
+      if (ImGui::IsItemHovered()) ui::tooltip("Stops the calibration running (Esc).");
+      return;
+    }
+    const oi::Json list = calibration_list();
+    std::string component, procedure, needs, name;
+    bool ready = false;
+    for (const auto& c : list.value("calibrations", oi::Json::array())) {
+      for (const auto& proc : c["procedures"]) {
+        if (proc["targets"].size() > 1) {
+          component = c.value("name", std::string());
+          procedure = proc.value("id", std::string());
+          name = proc.value("name", procedure);
+          ready = proc.value("ready", true);
+          needs = proc.value("needs", std::string());
+          break;
+        }
+      }
+      if (!component.empty()) break;
+    }
+    const bool can = running() && !component.empty() && ready;
+    if (ui::icon_button("calibrate", Icon::Play, "Calibrate", Tone::Neutral, can, big, 150)) {
+      run("calibration.start", {{"component", component}, {"procedure", procedure}});
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      const std::string tip = component.empty() ? "No calibration in this profile shows targets: add one in Settings · Processing."
+                              : !running()       ? "Start tracking first, then calibrate."
+                              : !ready           ? needs
+                                                 : name + " (" + component + "): the targets one after another, then fitted.";
+      ui::tooltip("%s", tip.c_str());
+    }
+  }
+
+  /// Settings by path, each labelled, in a table as Settings draws them; paths not declared left out.
+  void setting_table(const char* id, const std::vector<std::pair<std::string, std::string>>& rows) {
+    const auto descs = client_->settings()->descriptors();
+    const auto snap = client_->settings()->snapshot();
+    if (!ImGui::BeginTable(id, 2, ImGuiTableFlags_SizingStretchProp)) return;
+    ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.45f);
+    ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.55f);
+    for (const auto& [path, label] : rows) {
+      const int i = path.empty() ? -1 : client_->settings()->index_of(path);
+      if (i >= 0 && i < static_cast<int>(descs.size())) draw_setting_row(descs[static_cast<std::size_t>(i)], snap->value(i), label);
+    }
+    ImGui::EndTable();
+  }
+
   void draw_calibrate(const std::vector<oi::FrameRef>& frames, const oi::SampleRef& sample) {
     const oi::Json list = calibration_list();
     const oi::Json status = calibration_status();
@@ -4870,9 +4891,10 @@ class App {
     std::vector<FlowNode> nodes = flow_nodes();
 
     ImGui::BeginChild("##calleft", ImVec2(left_w, 0));
-    // Procedures, in the order their models are needed.
+    // The cameras first (PLUGINS-SPEC 8.14 (d)): a card while one isn't calibrated, else a line.
+    draw_cameras_card(list, active);
+    // The procedures, each its button (no heading: the PI, "remove the procedures heading").
     ui::begin_card("procedures");
-    ui::card_title("Procedures");
     // A file plays in place of the cameras: nobody is there to look at targets (SPEC 16.2).
     const bool on_file = !stats_.playback.empty();
     if (on_file) {
@@ -4903,25 +4925,17 @@ class App {
       ImGui::PopTextWrapPos();
     }
     const oi::Json result = status.value("result", oi::Json());
-    for (const auto& p : list["calibrations"]) {
+    // Each procedure; the ones few people need (Calibrate by hand) under Other ways (UI-SPEC 12).
+    const bool several = list["calibrations"].size() > 1;
+    auto draw_procedure = [&](const oi::Json& p, const oi::Json& proc) {
       const std::string pname = p["name"];
       const oi::Json* entry = catalog_entry(pname);
-      for (const auto& proc : p["procedures"]) {
+      {
         const std::string pid = proc["id"];
         ImGui::PushID((pname + "/" + pid).c_str());
-        ImGui::Text("%s", proc.value("name", pid).c_str());
-        ImGui::SameLine(0, 8);
-        ui::caption("%s", entry ? entry->value("name", pname).c_str() : pname.c_str());
-        ImGui::PushTextWrapPos(0);
         const std::size_t n = proc["targets"].size();
         // On a file, targets aren't shown: more than one, the subject's fixations (PLUGINS-SPEC 8.8.3).
         const bool on_fixations = on_file && n > 1 && !proc.value("by_hand", false) && !proc.contains("reference");
-        if (on_fixations) {
-          ui::caption("On this file: the subject's fixations in a stretch of it, grouped by target, each target's angles "
-                      "typed in (the %zu targets' suggested), then fitted as live.", n);
-        } else {
-          ui::caption("%s %s", proc.value("description", "").c_str(), n > 1 ? (std::to_string(n) + " targets.").c_str() : "");
-        }
         // What it makes, and what it needs that nothing tracks.
         std::vector<std::string> missing;
         std::string makes;
@@ -4935,52 +4949,8 @@ class App {
             }
           }
         }
-        if (!makes.empty()) ui::caption("Makes: %s.", makes.c_str());
-        // Targets the screen can't show (a laptop at 60 cm shows about ±9° vertically); none is
-        // shown on a file.
-        double reach_h = 0, reach_v = 0;
-        const TargetScreen scr = target_screen();
-        bool off_screen = false;
-        for (const auto& t : on_file ? oi::Json::array() : proc["targets"]) {
-          reach_h = std::max(reach_h, std::abs(t[0].get<double>()));
-          reach_v = std::max(reach_v, std::abs(t[1].get<double>()));
-          if (scr.index >= 0 && !scr.shows(t[0].get<double>(), t[1].get<double>())) off_screen = true;
-        }
-        if (off_screen) {
-          // Fick angles: a target toward a corner lands higher or lower than one straight above or
-          // below (y = d·tan v / cos h), so the corners leave the screen first.
-          ImGui::TextColored(col::vec(col::kWarn),
-                             "Some targets are off the screen: they reach ±%.0f° × ±%.0f°; the screen shows ±%.1f° × ±%.1f° "
-                             "across its middle, less toward its corners.",
-                             reach_h, reach_v, scr.half_h_deg, scr.half_v_deg);
-          // A grid's size is its amplitude setting, when the procedure names one: offer the largest
-          // that shows every target, scaled as the grid is (to 95 % of it, and whole degrees).
-          const std::string amplitude = proc.value("amplitude_setting", "");
-          const double reach = std::max(reach_h, reach_v);
-          if (!amplitude.empty() && reach > 0) {
-            const auto all_show = [&](double a) {
-              for (const auto& t : proc["targets"]) {
-                if (!scr.shows(t[0].get<double>() * a / reach, t[1].get<double>() * a / reach)) return false;
-              }
-              return true;
-            };
-            double lo = 0, hi = reach;
-            for (int i = 0; i < 40; ++i) (all_show((lo + hi) / 2) ? lo : hi) = (lo + hi) / 2;
-            const double fit = std::floor(lo * 0.95);
-            char lab[64];
-            std::snprintf(lab, sizeof lab, "Fit to the screen (±%.0f°)", fit);
-            if (ui::icon_button("fit", Icon::None, lab, Tone::Neutral, fit >= 1)) set_setting(amplitude, fit);
-            if (ImGui::IsItemHovered()) ui::tooltip("Sets the targets' amplitude. Or sit farther: set the distance below.");
-          }
-        }
-        for (const auto& m : missing) {
-          ImGui::TextColored(col::vec(col::kWarn), "Needs %s, which nothing in this profile tracks.%s",
-                             output_name(m).c_str(), producer_hint(m, 1000).c_str());
-        }
-        if (!proc.value("ready", true) && proc.contains("needs")) {
-          ui::caption("%s", proc["needs"].get<std::string>().c_str());
-        }
-        ImGui::PopTextWrapPos();
+        // The procedure is its button, named as it is (no header: the PI, "don't need the procedure
+        // headers"); the calibration it belongs to beside it when there are several.
         const bool mine = active && status.value("component", "") == pname && status.value("procedure", "") == pid;
         const bool taught = proc.contains("reference");  // no targets: the file, start to end (OMLAB-SPEC 5.1)
         const bool by_hand = proc.value("by_hand", false);  // no targets: placed on a frame (PLUGINS-SPEC 8.8.1)
@@ -5019,8 +4989,8 @@ class App {
           // On a file every procedure runs: the reference tracker; one target, taking the next frame
           // (SPEC 16.9); more, on the subject's fixations (PLUGINS-SPEC 8.8.3).
           const bool can = !active && missing.empty() && ready;
-          if (ui::icon_button("run", Icon::Play, on_fixations ? "Run on fixations" : "Run", can ? Tone::Primary : Tone::Neutral,
-                              can, 0, 90)) {
+          const std::string label = proc.value("name", pid) + (on_fixations ? ", on fixations" : "");
+          if (ui::icon_button("run", Icon::Play, label.c_str(), can ? Tone::Primary : Tone::Neutral, can, 0, 90)) {
             run("calibration.start", {{"component", pname}, {"procedure", pid}});
           }
           if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
@@ -5032,8 +5002,9 @@ class App {
                                     "suggested), discard what isn't one, and fit. Then Reprocess on the playback bar uses it."
                               : !missing.empty() ? "Something it needs isn't tracked."
                               : !ready         ? proc.value("needs", std::string("Needs another procedure first.")).c_str()
-                              : by_hand        ? "Holds the frame shown and draws the eye model on each eye, to place it by "
-                                                 "hand: no targets. On a file, pause where the eyes show best."
+                              : by_hand        ? (proc.value("description", std::string()) +
+                                                  " Holds the frame shown. On a file, pause where the eyes show best.")
+                                                     .c_str()
                               : refines        ? "Fits the eye model from the eyes' own movements as the frames come, live or "
                                                  "a file playing: no targets, nothing asked of the subject. It ends when the "
                                                  "eyes have turned enough and the globes have settled; Use it now ends it sooner."
@@ -5045,12 +5016,111 @@ class App {
                                                  : "Shows the targets and fits when done. Esc stops.");
           }
         }
+        if (several) {
+          ImGui::SameLine(0, 10);
+          ImGui::AlignTextToFramePadding();
+          ui::caption("%s", entry ? entry->value("name", pname).c_str() : pname.c_str());
+        }
+        ImGui::PushTextWrapPos(0);
+        if (on_fixations) {
+          ui::caption("On this file: the subject's fixations in a stretch of it, grouped by target, each target's angles "
+                      "typed in (the %zu targets' suggested), then fitted as live.", n);
+        } else {
+          ui::caption("%s %s", proc.value("description", "").c_str(), n > 1 ? (std::to_string(n) + " targets.").c_str() : "");
+        }
+        if (!makes.empty()) ui::caption("Makes: %s.", makes.c_str());
+        // Targets the screen can't show (a laptop at 60 cm shows about ±9° vertically); none is
+        // shown on a file.
+        double reach_h = 0, reach_v = 0;
+        const TargetScreen scr = target_screen();
+        bool off_screen = false;
+        for (const auto& t : on_file ? oi::Json::array() : proc["targets"]) {
+          reach_h = std::max(reach_h, std::abs(t[0].get<double>()));
+          reach_v = std::max(reach_v, std::abs(t[1].get<double>()));
+          if (scr.index >= 0 && !scr.shows(t[0].get<double>(), t[1].get<double>())) off_screen = true;
+        }
+        // Off the screen: said here, and at the targets' reach in Options, where it's fixed (the PI: "the max
+        // eccentricity of the targets. Which then is what should have the warning if they fall outside").
+        if (off_screen) ImGui::TextColored(col::vec(col::kWarn), "Some targets are off the screen: see Options.");
+        auto draw_reach = [&] {
+          if (!off_screen) return;
+          // Fick angles: a target toward a corner lands higher or lower than one straight above or
+          // below (y = d·tan v / cos h), so the corners leave the screen first.
+          ImGui::PushTextWrapPos(0);
+          ImGui::TextColored(col::vec(col::kWarn),
+                             "Some targets are off the screen: they reach ±%.0f° × ±%.0f°; the screen shows ±%.1f° × ±%.1f° "
+                             "across its middle, less toward its corners.",
+                             reach_h, reach_v, scr.half_h_deg, scr.half_v_deg);
+          ImGui::PopTextWrapPos();
+          // A grid's size is its amplitude setting, when the procedure names one: offer the largest
+          // that shows every target, scaled as the grid is (to 95 % of it, and whole degrees).
+          const std::string amplitude = proc.value("amplitude_setting", "");
+          const double reach = std::max(reach_h, reach_v);
+          if (!amplitude.empty() && reach > 0) {
+            const auto all_show = [&](double a) {
+              for (const auto& t : proc["targets"]) {
+                if (!scr.shows(t[0].get<double>() * a / reach, t[1].get<double>() * a / reach)) return false;
+              }
+              return true;
+            };
+            double lo = 0, hi = reach;
+            for (int i = 0; i < 40; ++i) (all_show((lo + hi) / 2) ? lo : hi) = (lo + hi) / 2;
+            const double fit = std::floor(lo * 0.95);
+            char lab[64];
+            std::snprintf(lab, sizeof lab, "Fit to the screen (±%.0f°)", fit);
+            if (ui::icon_button("fit", Icon::None, lab, Tone::Neutral, fit >= 1)) set_setting(amplitude, fit);
+            if (ImGui::IsItemHovered()) ui::tooltip("Sets the farthest target. Or sit farther: the screen's distance is the rig's.");
+          }
+        };
+        for (const auto& m : missing) {
+          ImGui::TextColored(col::vec(col::kWarn), "Needs %s, which nothing in this profile tracks.%s",
+                             output_name(m).c_str(), producer_hint(m, 1000).c_str());
+        }
+        if (!proc.value("ready", true) && proc.contains("needs")) {
+          ui::caption("%s", proc["needs"].get<std::string>().c_str());
+        }
+        ImGui::PopTextWrapPos();
+        // The procedure's switch, if it has one: a setting; on whatever it says while the model it
+        // stands in for is missing (forced).
+        if (proc.contains("option")) {
+          const oi::Json& o = proc["option"];
+          bool on = o.value("on", false);
+          const bool forced = o.value("forced", false);
+          ImGui::BeginDisabled(forced || active);
+          if (ImGui::Checkbox(o.value("label", "").c_str(), &on)) set_setting(o.value("setting", ""), on);
+          ImGui::EndDisabled();
+          if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+            const std::string why = forced ? "On: no " + output_name(o.value("model", std::string())) +
+                                                 " is in effect, so this procedure sets one."
+                                           : "Setting " + o.value("setting", std::string()) + ".";
+            ui::tooltip("%s", why.c_str());
+          }
+        }
+        if (n > 1 && !on_file && ImGui::TreeNode("Options")) {
+          // The targets, the procedure's own: how far out the farthest is (its eccentricity) and how
+          // many; then the screen they're shown on, the rig's.
+          setting_table("##targets", {{proc.value("amplitude_setting", std::string()), "Farthest target, horizontally"},
+                                      {proc.value("aspect_setting", std::string()), "Aspect ratio"},
+                                      {proc.value("count_setting", std::string()), "Targets"}});
+          draw_reach();
+          draw_target_screen(scr);
+          ImGui::TreePop();
+        }
         if (result.is_object() && result.value("component", "") == pname && result.value("procedure", "") == pid) {
           const bool ok = result.value("ok", false);
           ImGui::PushTextWrapPos(0);
-          ImGui::TextColored(col::vec(ok ? col::kGood : col::kWarn), "%s%s: %s", ok ? "Done" : "Not fitted",
+          // Its models since replaced: said, and dimmed, so it doesn't stand beside what's in effect.
+          const oi::Json replaced = result.value("replaced", oi::Json());
+          const ImU32 tone = !ok ? col::kWarn : replaced.is_object() ? col::kTextDim : col::kGood;
+          ImGui::TextColored(col::vec(tone), "%s%s: %s", ok ? "Done" : "Not fitted",
                              result.contains("time") ? (" " + result.value("time", "")).c_str() : "",
                              result.value("message", "").c_str());
+          if (replaced.is_object()) {
+            const oi::Json by = replaced.value("by", oi::Json());
+            const std::string what = by.is_string() ? fs::path(by.get<std::string>()).filename().string() : std::string();
+            ImGui::TextColored(col::vec(col::kWarn), "No longer in effect: %s.",
+                               what.empty() ? "its models were cleared" : ("replaced by " + what).c_str());
+          }
           if (result.value("file", oi::Json()).is_string()) {
             const std::string file = result["file"].get<std::string>();
             ui::caption("Saved, with its frames: %s", fs::path(file).filename().string().c_str());
@@ -5063,6 +5133,23 @@ class App {
         ImGui::Separator();
         ImGui::Spacing();
       }
+    };
+    std::vector<std::pair<const oi::Json*, const oi::Json*>> other_ways;
+    for (const auto& p : list["calibrations"]) {
+      for (const auto& proc : p["procedures"]) {
+        if (proc["targets"].empty()) {  // no targets shown to the subject: by hand, from eye movements, a reference tracker
+          other_ways.emplace_back(&p, &proc);
+        } else {
+          draw_procedure(p, proc);
+        }
+      }
+    }
+    if (!other_ways.empty()) {
+      if (active && status.value("targets", 0) == 0) ImGui::SetNextItemOpen(true);  // its Stop in sight
+      if (ImGui::TreeNode("Other ways")) {
+        for (const auto& [p, proc] : other_ways) draw_procedure(*p, *proc);
+        ImGui::TreePop();
+      }
     }
     ui::end_card();
     ImGui::Spacing();
@@ -5070,26 +5157,6 @@ class App {
     // The models in effect.
     ui::begin_card("models");
     ui::card_title("Models in effect");
-    // The subject's iris width first (PLUGINS-SPEC 8.13): the ruler the models are made with, set by
-    // hand, locked while one made with it is in effect.
-    {
-      ImGui::AlignTextToFramePadding();
-      ImGui::TextColored(col::vec(col::kTextDim), "Iris width");
-      if (ImGui::IsItemHovered()) {
-        ui::tooltip("The subject's iris, white to white, per eye: the ruler every calibration reads (the pixel size at "
-                    "the eye is this width over the iris's width in the image). Typed in; locked while a model made with "
-                    "it is in effect.");
-      }
-      const float w = ImGui::GetFontSize() * 4.6f;
-      for (int e = 0; e < oi::kEyeCount; ++e) {
-        ImGui::SameLine(0, e == 0 ? 12.0f : 10.0f);
-        ui::dot_text(e == 0 ? col::kLeft : col::kRight, "%s", e == 0 ? "left" : "right");
-        ImGui::SameLine(0, 6);
-        iris_width_input(e, "##iris_width", w);
-      }
-      iris_lock_mark();
-      ImGui::Spacing();
-    }
     if (list["models"].empty()) {
       ImGui::PushTextWrapPos(0);
       if (stats_.playback == "recording") {
@@ -5209,33 +5276,6 @@ class App {
     ui::end_card();
     ImGui::Spacing();
 
-    // Where the targets are shown.
-    ui::begin_card("display");
-    ui::card_title("Targets are shown on");
-    const TargetScreen screen = target_screen();
-    if (screen.index >= 0) {
-      ui::caption("Screen %d of %d · %.0f × %.0f · %.0f mm wide%s", screen.index + 1, screen.count, screen.size.x, screen.size.y,
-                  screen.width_mm, screen.same_as_window ? " · this window's screen: it covers it while calibrating" : "");
-      ui::caption("At %.0f mm it shows targets up to ±%.1f° horizontally and ±%.1f° vertically, across its middle.", screen.distance_mm,
-                  screen.half_h_deg, screen.half_v_deg);
-    }
-    {
-      const auto descs = client_->settings()->descriptors();
-      const auto snap = client_->settings()->snapshot();
-      if (ImGui::BeginTable("##display", 2, ImGuiTableFlags_SizingStretchProp)) {
-        ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.45f);
-        ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.55f);
-        for (const char* path : {"calibration.display.monitor", "calibration.display.distance", "calibration.display.width"}) {
-          const int i = client_->settings()->index_of(path);
-          if (i >= 0) draw_setting_row(descs[static_cast<std::size_t>(i)], snap->value(i), humanize(std::string(path).substr(20)));
-        }
-        ImGui::EndTable();
-      }
-    }
-    ImGui::PushTextWrapPos(0);
-    ui::caption("A stimulus program can show the targets itself: they're in calibration.status and the events.");
-    ImGui::PopTextWrapPos();
-    ui::end_card();
     ImGui::EndChild();
 
     // The gaze field on the right, the eyes beside it in its card (the PI: the live view of the eyes
@@ -5243,7 +5283,11 @@ class App {
     // 2d"), or what replaces it: placing by hand, typing a file's fixations' targets.
     ImGui::SameLine(0, gap);
     ImGui::BeginChild("##calright", ImVec2(std::max(100.0f, avail.x - left_w - gap), 0));
-    if (active && status.value("by_hand", false)) {
+    if (cams_.open) {
+      draw_cameras_iris();  // the cameras by the iris: their images, the circles, the distance
+    } else if (grid_cal_.open) {
+      draw_cameras_grid();  // the cameras with the printed dot grid: what's needed, the views, the results
+    } else if (active && status.value("by_hand", false)) {
       draw_placing(status, frames, sample);  // placed by hand: the eyes, large, in place of the gaze
     } else if (active && status.value("refines", false)) {
       draw_refining(status);  // from eye movements: the eyes as the model so far places them, and how it stands
@@ -5933,7 +5977,15 @@ class App {
     oi::Rect region;  // the eye's view on its camera, full-sensor px
     double pupil_x = NAN, pupil_y = NAN;
     std::vector<ImVec2> glints;
-    double iris_mm = NAN;  // the subject's iris width (calibration.placing gives it), mm
+    double iris_mm = NAN;  // the iris's true width expected, the subject's (calibration.placing gives it), mm
+    // How wide the iris looks (px, Eye3D::iris_px), the circle about the pupil: where placing starts
+    // (found on the frame, a step's, the eye model in effect's: `iris_from`; the edge found,
+    // `iris_points`), then as the hand sets it (`iris_set`); NaN when nothing says and it isn't set.
+    double iris_px = NAN, start_iris_px = NAN;
+    std::string iris_from;
+    std::vector<ImVec2> iris_points;
+    bool iris_set = false;
+    double shown_iris_mm = NAN;  // the iris's true width as previewed: what shows it through the eye placed
     oi::EyeCamera rig;  // the camera seen from the eye, the rig's
     // What's placed: the globe's center (px), the pixel size at the eye, the eye's shape, kappa.
     double cx = 0, cy = 0, mm_per_px = 0.07, kappa_h = 0, kappa_v = 0;
@@ -5949,8 +6001,8 @@ class App {
     std::string corners_from;
     float zoom = 1.0f;
     double view_x = 0, view_y = 0;  // the middle of what's shown when zoomed
-    int drag = 0;  // what the mouse holds: 1 the globe, 2 its edge, 3 the cornea, 4 the inner corner, 5 the outer
-    double press_mm = 0, press_r = 0, press_cx = 0, press_cy = 0;  // the edge taken: the pixel size, where
+    int drag = 0;  // what the mouse holds: 1 the globe, 2 its edge, 4 the inner corner, 5 the outer, 6 the iris's edge
+    double press_mm = 0, press_r = 0, press_cx = 0, press_cy = 0, press_iris = 0;  // an edge taken: the size, where
     // How what's placed shows (calibration.preview): the eye as Apply would place it, turned by the
     // pupil (`turned`; none: the globe's outline alone), drawn as the eye mark draws it; or why it
     // isn't placed.
@@ -5968,10 +6020,893 @@ class App {
     std::map<int, PlacingImage> images;  // by camera
     std::vector<PlacingEye> eyes;
     bool zero = false, follow = false;
+    bool advanced = false;  // the model's other numbers shown, to type in: not the normal use
     std::string previewed;  // the placement the drawings are for, or asked for
     bool previewing = false;  // asked, no reply yet
   };
+  /// A camera's image held (gray, base64, with its roi on the sensor), as calibration.placing and
+  /// cameras.iris give it; false when it isn't one.
+  static bool held_image(const oi::Json& im, PlacingImage& out) {
+    const auto gray = oi::base64_decode(im.value("pixels", std::string()));
+    const int width = im.value("width", 0), height = im.value("height", 0);
+    if (width <= 0 || height <= 0 || gray.size() != static_cast<std::size_t>(width) * static_cast<std::size_t>(height)) return false;
+    const oi::Json roi = im.value("roi", oi::Json::array({0, 0, width, height}));
+    out.roi = {roi[0].get<int>(), roi[1].get<int>(), roi[2].get<int>(), roi[3].get<int>()};
+    out.texture.rgba.resize(gray.size() * 4);
+    for (std::size_t i = 0; i < gray.size(); ++i) {
+      out.texture.rgba[4 * i] = out.texture.rgba[4 * i + 1] = out.texture.rgba[4 * i + 2] = gray[i];
+      out.texture.rgba[4 * i + 3] = 255;
+    }
+    out.texture.upload(width, height);
+    return true;
+  }
+  // Calibrating the cameras by the iris (PLUGINS-SPEC 8.14 (d), UI-SPEC 12): the frame held, each
+  // camera's image, and each eye's pupil with the iris's circle about it.
+  struct IrisMark {
+    int camera = 0;
+    std::string key;            // the eye: "left", "right"
+    double px = NAN, py = NAN;  // its pupil's center
+    double width = NAN;         // the circle: how wide its iris looks, px
+    bool set = false;           // dragged or typed here, not as found
+    std::vector<ImVec2> points;  // the edge found
+  };
+  struct CamerasByIris {
+    bool open = false;      // its view, in place of the gaze field
+    bool expanded = false;  // the card open again though every camera is calibrated (Recalibrate)
+    std::uint64_t frame = 0;
+    std::map<int, PlacingImage> images;  // by camera
+    std::vector<IrisMark> marks;
+    double distance_mm = 0;
+    int dragging = -1;  // the mark whose circle the mouse holds
+    std::string error;
+  };
+  CamerasByIris cams_;
 
+
+  /// By the iris: holds the frame shown now (cameras.iris): each camera's image, each eye's pupil
+  /// and the iris found about it, and the rig's distance to start from.
+  void cameras_hold() {
+    for (auto& [c, im] : cams_.images) im.texture.release();
+    const bool expanded = cams_.expanded;
+    cams_ = CamerasByIris{};
+    cams_.expanded = expanded;
+    cams_.open = true;
+    oi::Json w;
+    try {
+      w = client_->call("cameras.iris");
+    } catch (const std::exception& e) {
+      cams_.error = e.what();
+      return;
+    }
+    cams_.frame = w.value("frame", std::uint64_t{0});
+    for (const auto& c : w.value("cameras", oi::Json::array())) {
+      const int camera = c.value("camera", -1);
+      PlacingImage pi;
+      if (held_image(c, pi)) cams_.images[camera] = std::move(pi);
+      if (!(cams_.distance_mm > 0)) cams_.distance_mm = std::max(0.0, c.value("distance_mm", 0.0));
+      for (const auto& e : c.value("eyes", oi::Json::array())) {
+        IrisMark m;
+        m.camera = camera;
+        m.key = e.value("eye", std::string());
+        if (e.contains("pupil")) {
+          m.px = e["pupil"][0].get<double>();
+          m.py = e["pupil"][1].get<double>();
+        }
+        if (e.contains("iris_px")) m.width = e["iris_px"].get<double>();
+        for (const auto& q : e.value("points", oi::Json::array())) m.points.emplace_back(q[0].get<float>(), q[1].get<float>());
+        cams_.marks.push_back(std::move(m));
+      }
+    }
+  }
+
+  /// The Cameras card (UI-SPEC 12, PLUGINS-SPEC 8.14 (d)): while a camera isn't calibrated, on top
+  /// with its three procedures; then one line, how the cameras are known, and Recalibrate.
+  void draw_cameras_card(const oi::Json& list, bool active) {
+    const oi::Json cams = list.value("cameras", oi::Json::array());
+    if (cams.empty()) return;
+    // How each camera is known, said plainly (the PI: "something like 'calibration approximated by
+    // iris size'").
+    auto said = [](const std::string& k) {
+      return k == "typed"   ? "calibration typed in"
+             : k == "iris"  ? "calibration approximated by the iris's size"
+             : k == "board" ? "calibrated with the printed dot grid"
+                            : "not calibrated";
+    };
+    bool all = true, same = true;
+    for (const auto& c : cams) {
+      all = all && c.value("calibration", "none") != "none";
+      same = same && c.value("calibration", "none") == cams[0].value("calibration", "none");
+    }
+    std::string how;
+    if (same) {
+      how = std::string(cams.size() > 1 ? "Cameras: " : "Camera: ") + said(cams[0].value("calibration", "none"));
+    } else {
+      for (const auto& c : cams) {
+        const std::string eye = c.value("eye", std::string("both"));
+        std::string who = eye == "both" ? "the camera for both eyes" : "the " + eye + " eye's camera";
+        if (how.empty()) who[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(who[0])));
+        how += (how.empty() ? "" : "; ") + who + ": " + said(c.value("calibration", "none"));
+      }
+    }
+    ui::begin_card("cameras");
+    const bool open = cams_.open || grid_cal_.open;  // a procedure's view beside
+    if (all && !cams_.expanded && !open) {
+      ImGui::AlignTextToFramePadding();
+      ui::caption("%s.", how.c_str());
+      ImGui::SameLine(0, 12);
+      if (ui::icon_button("recalibrate", Icon::None, "Recalibrate", Tone::Ghost, !active)) cams_.expanded = true;
+      if (ImGui::IsItemHovered()) ui::tooltip("How each camera's lens and pose are known: calibrate them again.");
+      ui::end_card();
+      ImGui::Spacing();
+      return;
+    }
+    ui::card_title("Cameras");
+    ImGui::PushTextWrapPos(0);
+    if (all) {
+      ui::caption("%s.", how.c_str());
+    } else {
+      ImGui::TextColored(col::vec(col::kWarn), "The cameras aren't calibrated: nothing that needs them can run.");
+    }
+    ui::caption("How each camera's lens and pose are known, its scale at the eye above all. Most setups know it already.");
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    struct Way {
+      const char* id;
+      const char* name;
+      const char* what;
+    };
+    const Way ways[] = {
+        {"iris", "By the iris",
+         "The subject looks into the camera; each iris is marked (found when it shows), and the distance from the camera to "
+         "the front of the eye typed, roughly. Ballpark, and the setup's: it holds for the next subject."},
+        {"typed", "Typed in",
+         "The lens's focal length, the camera's pose and the lights, from what's known of the setup: typed in Settings, "
+         "Rig (a camera's measured number typed makes it typed in)."},
+        {"board", "With the printed dot grid",
+         "The old OpenIris's page of dot grids, printed and held where the eyes go, facing the cameras, moved in known steps "
+         "toward them: each camera's lens and pose measured, with their error. Needs the page and calipers, and to measure "
+         "the distance, a micrometer stage or spacers."}};
+    for (const Way& w : ways) {
+      ImGui::PushID(w.id);
+      const std::string_view id = w.id;
+      const bool typed = id == "typed";  // the numbers are the rig's: typed where the rig is
+      const bool can = typed || (!active && !open);
+      if (ui::icon_button("run", Icon::Play, w.name, can ? Tone::Primary : Tone::Neutral, can, 0, 90)) {
+        if (typed) {
+          open_settings(static_cast<int>(Tab::Rig));
+        } else if (id == "iris") {
+          cameras_hold();
+        } else {
+          grid_close();
+          grid_cal_.open = true;
+        }
+      }
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ui::tooltip("%s", typed          ? "Opens Settings, Rig."
+                          : active       ? "A calibration is running."
+                          : open         ? "Open beside."
+                          : id == "iris" ? "Holds the frame shown."
+                                         : "Opens its steps beside: what's needed, the views of the page, the results.");
+      }
+      ImGui::PushTextWrapPos(0);
+      ui::caption("%s", w.what);
+      ImGui::PopTextWrapPos();
+      ImGui::PopID();
+      ImGui::Spacing();
+      ImGui::Separator();
+      ImGui::Spacing();
+    }
+    if (all && ui::icon_button("close", Icon::None, "Close", Tone::Ghost, !open)) cams_.expanded = false;
+    ui::end_card();
+    ImGui::Spacing();
+  }
+
+  /// By the iris (UI-SPEC 12): the frame held, each camera's image with a circle about each pupil
+  /// (dragged from the pupil out to the iris's edge, or its width typed), the distance typed, Apply.
+  void draw_cameras_iris() {
+    ui::begin_card("cameras_iris");
+    ui::card_title("Cameras, by the iris");
+    ImGui::PushTextWrapPos(0);
+    ui::caption("Frame %llu, held. The subject looks into the camera, so each iris shows round (hold another frame if it "
+                "doesn't). Each circle about a pupil is how wide its iris looks, white to white: found when its edge shows "
+                "(the dots); drag from the pupil out to the iris's edge, or type its width. With the distance from the camera "
+                "to the front of the eye, roughly, and the subject's typical iris, they make each camera (PLUGINS-SPEC 8.14).",
+                static_cast<unsigned long long>(cams_.frame));
+    if (!cams_.error.empty()) ImGui::TextColored(col::vec(col::kWarn), "%s", cams_.error.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    const ImVec2 avail = ImGui::GetContentRegionAvail();
+    const float gap = 16;
+    const int n = std::max(1, static_cast<int>(cams_.images.size()));
+    const float each = (avail.x - gap * static_cast<float>(n - 1)) / static_cast<float>(n);
+    const float max_h = std::max(120.0f, avail.y - ImGui::GetFrameHeightWithSpacing() * 7);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImGuiIO& io = ImGui::GetIO();
+    int k = 0;
+    for (auto& [camera, im] : cams_.images) {
+      if (k++ > 0) ImGui::SameLine(0, gap);
+      const auto iw = static_cast<float>(im.texture.width), ih = static_cast<float>(im.texture.height);
+      if (!(iw > 0) || !(ih > 0)) continue;
+      const float scale = std::min(each / iw, max_h / ih);
+      const ImVec2 size(iw * scale, ih * scale);
+      ImGui::BeginGroup();
+      const ImVec2 p0 = ImGui::GetCursorScreenPos();
+      ImGui::InvisibleButton(("##iris" + std::to_string(camera)).c_str(), size);
+      // Full-sensor px to the screen and back: pixel i of the image is roi.x + i.
+      auto to_screen = [&](double x, double y) {
+        return ImVec2(p0.x + static_cast<float>((x - im.roi.x + 0.5) * scale), p0.y + static_cast<float>((y - im.roi.y + 0.5) * scale));
+      };
+      const double mx = (io.MousePos.x - p0.x) / scale - 0.5 + im.roi.x, my = (io.MousePos.y - p0.y) / scale - 0.5 + im.roi.y;
+      if (ImGui::IsItemActivated()) {
+        // The circle the mouse takes: the nearest pupil's in this camera.
+        double best = 1e18;
+        for (std::size_t i = 0; i < cams_.marks.size(); ++i) {
+          const IrisMark& m = cams_.marks[i];
+          if (m.camera != camera || std::isnan(m.px)) continue;
+          if (const double d = std::hypot(mx - m.px, my - m.py); d < best) best = d, cams_.dragging = static_cast<int>(i);
+        }
+      }
+      if (ImGui::IsItemActive() && cams_.dragging >= 0) {
+        IrisMark& m = cams_.marks[static_cast<std::size_t>(cams_.dragging)];
+        m.width = std::clamp(2 * std::hypot(mx - m.px, my - m.py), 4.0, 4000.0);
+        m.set = true;
+      }
+      if (!ImGui::IsItemActive()) cams_.dragging = -1;
+      dl->PushClipRect(p0, ImVec2(p0.x + size.x, p0.y + size.y), true);
+      dl->AddImage(im.texture.im(), p0, ImVec2(p0.x + size.x, p0.y + size.y));
+      for (const IrisMark& m : cams_.marks) {
+        if (m.camera != camera || std::isnan(m.px)) continue;
+        const ImU32 color = m.key == "left" ? col::kLeft : col::kRight;
+        const ImVec2 c = to_screen(m.px, m.py);
+        dl->AddLine(ImVec2(c.x - 4, c.y), ImVec2(c.x + 4, c.y), col::kText, 1.5f);
+        dl->AddLine(ImVec2(c.x, c.y - 4), ImVec2(c.x, c.y + 4), col::kText, 1.5f);
+        if (std::isfinite(m.width)) dl->AddCircle(c, static_cast<float>(m.width / 2 * scale), color, 96, 2.0f);
+        if (!m.set) {
+          for (const ImVec2& q : m.points) dl->AddCircleFilled(to_screen(q.x, q.y), 2.0f, col::alpha(color, 200));
+        }
+      }
+      dl->PopClipRect();
+      ImGui::EndGroup();
+    }
+    ImGui::Spacing();
+    ImGui::PushItemWidth(std::min(avail.x, 520.0f) * 0.4f);
+    for (std::size_t i = 0; i < cams_.marks.size(); ++i) {
+      IrisMark& m = cams_.marks[i];
+      ImGui::PushID(static_cast<int>(i));
+      double w = std::isfinite(m.width) ? m.width : 0.0;
+      const double lo = 0.0, hi = 4000.0;
+      char label[96];
+      std::snprintf(label, sizeof label, "%s eye: iris width in the image, px", m.key == "left" ? "Left" : "Right");
+      if (ImGui::DragScalar(label, ImGuiDataType_Double, &w, 0.1f, &lo, &hi, "%.1f") && w > 0) {
+        m.width = w;
+        m.set = true;
+      }
+      ImGui::SameLine();
+      ui::caption("%s", std::isnan(m.px) ? "no pupil on this frame" : m.set ? "set here" : std::isfinite(m.width) ? "found" : "not found: drag or type it");
+      ImGui::PopID();
+    }
+    const double dmin = 1.0, dmax = 3000.0;
+    ImGui::DragScalar("Distance from the camera to the front of the eye, mm", ImGuiDataType_Double, &cams_.distance_mm, 0.5f, &dmin,
+                      &dmax, "%.1f");
+    if (ImGui::IsItemHovered()) {
+      ui::tooltip("Measured roughly, from the camera's lens to the closed eye. It starts at what the rig says now.");
+    }
+    ImGui::PopItemWidth();
+    ImGui::Spacing();
+    bool every = !cams_.images.empty();
+    for (const auto& [camera, im] : cams_.images) {
+      bool one = false;
+      for (const IrisMark& m : cams_.marks) one = one || (m.camera == camera && std::isfinite(m.width) && m.width > 0);
+      every = every && one;
+    }
+    const bool can = every && cams_.distance_mm > 0;
+    if (ui::icon_button("apply", Icon::None, "Apply", Tone::Primary, can, 0, 110)) {
+      oi::Json cameras = oi::Json::array();
+      for (const auto& [camera, im] : cams_.images) {
+        oi::Json widths = oi::Json::array(), pupils = oi::Json::array();
+        for (const IrisMark& m : cams_.marks) {
+          if (m.camera != camera) continue;
+          if (std::isfinite(m.width) && m.width > 0) widths.push_back(m.width);
+          if (std::isfinite(m.px)) pupils.push_back({m.px, m.py});
+        }
+        cameras.push_back({{"camera", camera}, {"iris_px", widths}, {"pupils", pupils}});
+      }
+      try {
+        (void)client_->call("cameras.by_iris", {{"distance_mm", cams_.distance_mm}, {"cameras", cameras}});
+        for (auto& [c, image] : cams_.images) image.texture.release();
+        cams_ = CamerasByIris{};
+      } catch (const std::exception& e) {
+        cams_.error = e.what();
+      }
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ui::tooltip("%s", can ? "Makes each camera from its iris and the distance, kept on this computer, and logged."
+                            : "Every camera needs an iris marked, and the distance.");
+    }
+    if (cams_.open) {
+      ImGui::SameLine();
+      if (ui::icon_button("again", Icon::Reset, "Hold another frame", Tone::Ghost)) cameras_hold();
+      ImGui::SameLine();
+      if (ui::icon_button("cancel", Icon::None, "Cancel", Tone::Ghost)) {
+        for (auto& [c, image] : cams_.images) image.texture.release();
+        const bool expanded = cams_.expanded;
+        cams_ = CamerasByIris{};
+        cams_.expanded = expanded;
+      }
+    }
+    ui::end_card();
+  }
+
+  // ---- The cameras with the printed dot grid (PLUGINS-SPEC 8.14 (d), UI-SPEC 12) ----
+  // The old OpenIris's camera calibration: its page of dot grids held where the eyes go, facing the
+  // cameras, captured at known positions along the head's forward axis; each camera's lens and pose
+  // fitted and shown with their error, applied, and the rig shown. Its view takes the gaze field's
+  // place, as by the iris's does.
+
+  /// Opens a web page in the system's browser, without waiting.
+  static void open_link(const std::string& url) {
+#if defined(__APPLE__)
+    const std::string cmd = "open \"" + url + "\"";
+#elif defined(_WIN32)
+    const std::string cmd = "start \"\" \"" + url + "\"";
+#else
+    const std::string cmd = "xdg-open \"" + url + "\"";
+#endif
+    std::thread([cmd] { [[maybe_unused]] const int r = std::system(cmd.c_str()); }).detach();
+  }
+
+  struct GridCamera {
+    PlacingImage image;
+    std::string eye;      // the eye it sees: "left", "right", "both"
+    oi::Json grid;        // as cameras.target found it; null when none
+    std::string problem;  // what keeps it from being a view; empty when nothing does
+  };
+  struct GridView {
+    double position_mm = 0;
+    int frames = 0;
+    std::map<int, oi::Json> grids;        // by camera: the ones that can be used
+    std::map<int, std::string> problems;  // the others, and why
+  };
+  struct CamerasByGrid {
+    bool open = false;
+    int step = 0;  // 0 what's needed, 1 the views, 2 the results (applied: the rig)
+    double ruler_x = oi::kTargetRulerMm, ruler_y = oi::kTargetRulerMm;
+    double eye_behind = 10, distance = 0, position = 0;
+    int frames = 20;
+    bool k1 = true;
+    std::map<int, GridCamera> cameras;  // as last held
+    int held_frames = 0;
+    std::vector<GridView> views;
+    oi::Json results;  // cameras.by_target's, for the views as they are
+    bool applied = false;
+    std::string error;
+    double next_look = 0;  // when to hold the next frame for the live look
+  };
+  struct GridHold {  // frames held off the UI thread
+    bool capture = false;
+    double position_mm = 0;
+    bool done = false;
+    oi::Json result;
+    std::string error;
+  };
+  CamerasByGrid grid_cal_;
+  std::thread grid_thread_;
+  std::mutex grid_mutex_;                // guards a hold's result while its thread runs
+  std::shared_ptr<GridHold> grid_hold_;  // the hold running, or done and not yet taken (the UI thread's)
+
+  void grid_close() {
+    if (grid_thread_.joinable()) grid_thread_.join();
+    grid_hold_.reset();
+    for (auto& [c, gc] : grid_cal_.cameras) gc.image.texture.release();
+    grid_cal_ = CamerasByGrid{};
+  }
+
+  /// Holds the frames shown (cameras.target) off the UI thread: one for the live look, or the frames
+  /// typed, averaged, for a view at the position typed.
+  void grid_hold(bool capture) {
+    if (grid_hold_) return;  // one at a time
+    if (grid_thread_.joinable()) grid_thread_.join();
+    auto hold = std::make_shared<GridHold>();
+    hold->capture = capture;
+    hold->position_mm = grid_cal_.position;
+    grid_hold_ = hold;
+    const int frames = capture ? grid_cal_.frames : 1;
+    grid_thread_ = std::thread([this, hold, frames] {
+      oi::Json r;
+      std::string error;
+      try {
+        r = client_->call("cameras.target", {{"frames", frames}});
+      } catch (const std::exception& e) {
+        error = e.what();
+      }
+      std::lock_guard lock(grid_mutex_);
+      hold->result = std::move(r);
+      hold->error = std::move(error);
+      hold->done = true;
+    });
+  }
+
+  /// Takes a hold that's done: each camera's image and grid; a capture becomes a view.
+  void grid_take() {
+    if (!grid_hold_) return;
+    {
+      std::lock_guard lock(grid_mutex_);
+      if (!grid_hold_->done) return;
+    }
+    const std::shared_ptr<GridHold> hold = std::move(grid_hold_);
+    grid_hold_.reset();
+    CamerasByGrid& g = grid_cal_;
+    if (!hold->error.empty()) {
+      g.error = hold->error;
+      return;
+    }
+    g.error.clear();
+    g.held_frames = hold->result.value("frames", 0);
+    GridView view;
+    view.position_mm = hold->position_mm;
+    view.frames = g.held_frames;
+    for (const auto& c : hold->result.value("cameras", oi::Json::array())) {
+      const int camera = c.value("camera", -1);
+      GridCamera& gc = g.cameras[camera];
+      (void)held_image(c, gc.image);
+      gc.eye = c.value("eye", std::string("both"));
+      gc.grid = c.value("grid", oi::Json());
+      gc.problem = c.value("problem", std::string());
+      // The distance to start from: the rig's now, from the camera to the page.
+      if (!(g.distance > 0)) g.distance = std::max(1.0, c.value("to_eye_mm", 0.0) - g.eye_behind);
+      if (gc.problem.empty() && gc.grid.is_object()) {
+        view.grids[camera] = gc.grid;
+      } else {
+        view.problems[camera] = gc.problem;
+      }
+    }
+    if (hold->capture) {
+      if (view.grids.empty()) {
+        g.error = "Not captured: no camera sees a grid it can use.";
+      } else {
+        g.views.push_back(std::move(view));
+        g.results = oi::Json();
+      }
+    }
+  }
+
+  /// "the left eye's camera", "the camera for both eyes"; capitalized for a title.
+  /// A step's body: what's left of the card above a row of buttons, scrolling.
+  static void grid_body_begin(const char* id) {
+    const float footer = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y * 4 + 1;
+    ImGui::BeginChild(id, ImVec2(0, std::max(120.0f, ImGui::GetContentRegionAvail().y - footer)));
+  }
+  static void grid_body_end() {
+    ImGui::EndChild();
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
+  }
+
+  static std::string grid_camera_name(const std::string& eye, bool capital = true) {
+    std::string name = eye == "both" ? "the camera for both eyes" : "the " + eye + " eye's camera";
+    if (capital) name[0] = 'T';
+    return name;
+  }
+
+  /// The procedure's view: what's needed, the views of the page, the results.
+  void draw_cameras_grid() {
+    grid_take();
+    CamerasByGrid& g = grid_cal_;
+    ui::begin_card("cameras_grid", ImGui::GetContentRegionAvail().y);  // the column's height: each step scrolls above its buttons
+    ui::card_title("Cameras, with the printed dot grid");
+    const char* steps[] = {"1  What's needed", "2  Views of the page", "3  Results"};
+    for (int i = 0; i < 3; ++i) {
+      if (i > 0) {
+        ImGui::SameLine(0, 8);
+        ImGui::TextColored(col::vec(col::kTextFaint), "›");
+        ImGui::SameLine(0, 8);
+      }
+      ImGui::TextColored(col::vec(i == g.step ? col::kAccent : col::kTextFaint), "%s", steps[i]);
+    }
+    ImGui::Spacing();
+    if (!g.error.empty()) {
+      ImGui::PushTextWrapPos(0);
+      ImGui::TextColored(col::vec(col::kWarn), "%s", g.error.c_str());
+      ImGui::PopTextWrapPos();
+    }
+    if (g.step == 0) {
+      draw_grid_needed();
+    } else if (g.step == 1) {
+      draw_grid_views();
+    } else {
+      draw_grid_results();
+    }
+    ui::end_card();
+  }
+
+  /// What's needed (the old OpenIris's user manual, camera-calibration.md): the page and how to print
+  /// it, the printer's scale, where the page goes, and the steps.
+  void draw_grid_needed() {
+    CamerasByGrid& g = grid_cal_;
+    // The cameras once (again each second until it works): the rig's distance to start from.
+    if (!idle() && !(g.distance > 0) && !grid_hold_ && ImGui::GetTime() >= g.next_look) {
+      grid_hold(false);
+      g.next_look = ImGui::GetTime() + 1.0;
+    }
+    const float field = std::min(ImGui::GetContentRegionAvail().x, 560.0f) * 0.32f;
+    auto paragraph = [](const char* text) {
+      ImGui::PushTextWrapPos(0);
+      ImGui::TextUnformatted(text);
+      ImGui::PopTextWrapPos();
+    };
+    auto heading = [](const char* text) {
+      ImGui::Spacing();
+      ImGui::PushFont(ui::fonts().title);
+      ImGui::TextUnformatted(text);
+      ImGui::PopFont();
+    };
+    grid_body_begin("##needed");
+    ImGui::PushTextWrapPos(0);
+    ui::caption("Eye cameras see 3 to 4 cm with a few mm in focus, so a board tilted about doesn't work: it's mostly out of "
+                "focus, with almost no perspective to measure. Instead a page of flat dot grids sits where the eyes go, facing "
+                "the cameras, and moves in known steps along the head's forward axis, staying in focus. How the dots grow and "
+                "move between steps gives each camera's distance and angles; both cameras at once.");
+    ImGui::PopTextWrapPos();
+    heading("1. The page");
+    paragraph("Print it at 100 % (Actual size, no fit to page) on a laser printer, on matte paper: inkjet ink can be invisible "
+              "in infrared (check that the dots look black in the camera), and glossy paper reflects the lights. Glue it flat "
+              "on something rigid.");
+    if (ui::icon_button("pdf", Icon::None, "Open the printable page (PDF)", Tone::Neutral)) open_link(oi::kTargetPdfUrl);
+    if (ImGui::IsItemHovered()) ui::tooltip("%s", oi::kTargetPdfUrl);
+    heading("2. The printer's scale");
+    paragraph("Measure the print's two 150 mm rulers with calipers or a good ruler: printers scale a little (about 1 mm over "
+              "150 mm is common), and differently across and up and down.");
+    ImGui::PushItemWidth(field);
+    const double rmin = 100, rmax = 200;
+    ImGui::DragScalar("The horizontal ruler measures, mm", ImGuiDataType_Double, &g.ruler_x, 0.01f, &rmin, &rmax, "%.2f");
+    ImGui::DragScalar("The vertical ruler measures, mm", ImGuiDataType_Double, &g.ruler_y, 0.01f, &rmin, &rmax, "%.2f");
+    ImGui::PopItemWidth();
+    {
+      const double sx = 100 * (g.ruler_x / oi::kTargetRulerMm - 1), sy = 100 * (g.ruler_y / oi::kTargetRulerMm - 1);
+      auto way = [](double s) {
+        char b[48];
+        if (std::abs(s) < 0.005) return std::string("as designed");
+        std::snprintf(b, sizeof b, "%.2f %% %s", std::abs(s), s > 0 ? "larger" : "smaller");
+        return std::string(b);
+      };
+      ImGui::PushTextWrapPos(0);
+      ui::caption("The print: %s across, %s up and down. The grids' pitch is taken from these.", way(sx).c_str(), way(sy).c_str());
+      if (std::abs(sx) > 2 || std::abs(sy) > 2) {
+        ImGui::TextColored(col::vec(col::kWarn), "More than 2 %% off: was it printed at 100 %% (Actual size)?");
+      }
+      ImGui::PopTextWrapPos();
+    }
+    heading("3. Where it goes");
+    paragraph("Hold the page where the eyes go: upright in front of the face, facing the cameras, level, the midline on the "
+              "nose. Each eye has its grid, 63 mm apart, the missing dots at its center where the pupil would be; the subject's "
+              "right eye's grid is on the page's left (cut the grids apart for another eye distance). Use one size for both "
+              "eyes: A, or B (bigger dots) if the image is blurry. Something holds it: a plate on the chin rest or bite bar, or "
+              "a 3D printed insert for goggles.");
+    ImGui::PushItemWidth(field);
+    const double emin = 0, emax = 30;
+    ImGui::DragScalar("The eye's center of rotation behind the page, mm", ImGuiDataType_Double, &g.eye_behind, 0.1f, &emin, &emax,
+                      "%.1f");
+    if (ImGui::IsItemHovered()) ui::tooltip("About 10 mm with the page where the pupils are.");
+    ImGui::PopItemWidth();
+    heading("4. The steps");
+    paragraph("To measure the distance and the angles, move the page forward and back in known steps along the head's forward "
+              "axis while it stays in focus: a small micrometer stage (10 to 13 mm of travel, 0.01 mm marks) or spacers of known "
+              "thickness. Any tilt of the stage shows as tilt of the cameras. Without them, the distance is assumed: measure it "
+              "from the page to the lens's center, near its aperture (the iris ring), not its front or the sensor; through a "
+              "mirror, along the light's path. The focal length is only as good as that distance (5 mm off at 60 mm is 8 % "
+              "off); the pixels per mm at the page and the roll don't depend on it.");
+    ImGui::PushItemWidth(field);
+    const double dmin = 1, dmax = 3000;
+    ImGui::DragScalar("From the camera to the page, if one position only, mm", ImGuiDataType_Double, &g.distance, 0.5f, &dmin,
+                      &dmax, g.distance > 0 ? "%.1f" : "as the rig says");
+    ImGui::PopItemWidth();
+    ImGui::Checkbox("Fit the lens's radial distortion (k1)", &g.k1);
+    ImGui::Spacing();
+    if (ui::icon_button("manual", Icon::None, "More in the user manual", Tone::Neutral)) open_link(oi::kTargetManualUrl);
+    if (ImGui::IsItemHovered()) ui::tooltip("%s", oi::kTargetManualUrl);
+    grid_body_end();
+    if (ui::icon_button("next", Icon::StepForward, "Next: the views", Tone::Primary)) {
+      g.step = 1;
+      g.next_look = 0;
+    }
+    ImGui::SameLine();
+    if (ui::icon_button("cancel", Icon::None, "Cancel", Tone::Ghost)) grid_close();
+  }
+
+  /// The cameras' images as last held, side by side: the dots found (green when the camera can use
+  /// them, amber when not) and the grid's center (a red cross), each camera's state under it.
+  void draw_grid_images(float max_h) {
+    CamerasByGrid& g = grid_cal_;
+    const ImVec2 avail = ImGui::GetContentRegionAvail();
+    const float gap = 16;
+    const int n = std::max(1, static_cast<int>(g.cameras.size()));
+    const float each = (avail.x - gap * static_cast<float>(n - 1)) / static_cast<float>(n);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    int k = 0;
+    for (auto& [camera, gc] : g.cameras) {
+      const auto iw = static_cast<float>(gc.image.texture.width), ih = static_cast<float>(gc.image.texture.height);
+      if (!(iw > 0) || !(ih > 0)) continue;
+      if (k++ > 0) ImGui::SameLine(0, gap);
+      const float scale = std::min(each / iw, max_h / ih);
+      const ImVec2 size(iw * scale, ih * scale);
+      ImGui::BeginGroup();
+      const ImVec2 p0 = ImGui::GetCursorScreenPos();
+      ImGui::Dummy(size);
+      auto to_screen = [&](double x, double y) {
+        return ImVec2(p0.x + static_cast<float>((x - gc.image.roi.x + 0.5) * scale), p0.y + static_cast<float>((y - gc.image.roi.y + 0.5) * scale));
+      };
+      dl->PushClipRect(p0, ImVec2(p0.x + size.x, p0.y + size.y), true);
+      dl->AddImage(gc.image.texture.im(), p0, ImVec2(p0.x + size.x, p0.y + size.y));
+      if (gc.grid.is_object()) {
+        const ImU32 color = gc.problem.empty() ? col::kGood : col::kWarn;
+        const float r = std::max(2.0f, static_cast<float>(gc.grid.value("pitch_px", 0.0) * scale / 5));
+        for (const auto& d : gc.grid.value("dots", oi::Json::array())) {
+          dl->AddCircle(to_screen(d[0].get<double>(), d[1].get<double>()), r, color, 12, 1.0f);
+        }
+        if (gc.grid.value("fiducial", false)) {
+          const oi::Json c = gc.grid.value("center", oi::Json::array({0, 0}));
+          const ImVec2 at = to_screen(c[0].get<double>(), c[1].get<double>());
+          const float s = std::max(6.0f, static_cast<float>(gc.grid.value("pitch_px", 0.0) * scale * 1.5));
+          dl->AddLine(ImVec2(at.x - s, at.y), ImVec2(at.x + s, at.y), col::kBad, 2.0f);
+          dl->AddLine(ImVec2(at.x, at.y - s), ImVec2(at.x, at.y + s), col::kBad, 2.0f);
+        }
+      }
+      dl->PopClipRect();
+      ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + size.x);
+      std::string state = grid_camera_name(gc.eye) + ": ";
+      if (gc.grid.is_object()) {
+        char b[160];
+        const oi::Json grid = gc.grid.value("grid", oi::Json()), eye = gc.grid.value("eye", oi::Json());
+        if (grid.is_string() && eye.is_string()) {
+          std::snprintf(b, sizeof b, "grid %s, the %s eye's; ", grid.get<std::string>().c_str(), eye.get<std::string>().c_str());
+          state += b;
+        }
+        std::snprintf(b, sizeof b, "%zu dots, %.1f px apart: ", gc.grid.value("dots", oi::Json::array()).size(), gc.grid.value("pitch_px", 0.0));
+        state += b;
+      }
+      state += gc.problem.empty() ? "ready." : gc.problem + ".";
+      ImGui::TextColored(col::vec(gc.problem.empty() ? col::kText : col::kWarn), "%s", state.c_str());
+      ImGui::PopTextWrapPos();
+      ImGui::EndGroup();
+    }
+  }
+
+  /// The views of the page: the cameras live, each capture at a position typed, then Calculate.
+  void draw_grid_views() {
+    CamerasByGrid& g = grid_cal_;
+    const bool live = !idle();
+    // The live look, a few times a second, while no capture runs.
+    if (live && !grid_hold_ && ImGui::GetTime() >= g.next_look) {
+      grid_hold(false);
+      g.next_look = ImGui::GetTime() + 0.25;
+    }
+    grid_body_begin("##views");
+    ImGui::PushTextWrapPos(0);
+    if (!live) {
+      ImGui::TextColored(col::vec(col::kWarn), "Start tracking to see the cameras.");
+    } else {
+      ui::caption("Focus as for recordings. Found dots are green, and each grid's center a red cross: it must be in view, but "
+                  "the cameras' windows needn't be larger than for tracking. Capture at 0, then move the page forward and back "
+                  "by a known step (for example +1.5 and −1.5 mm), staying in focus, typing each position before capturing. "
+                  "Forward is away from the face, toward the cameras. Both cameras are captured together.");
+    }
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    draw_grid_images(std::max(120.0f, ImGui::GetContentRegionAvail().y * 0.45f));
+    ImGui::Spacing();
+    const bool capturing = grid_hold_ && grid_hold_->capture;
+    bool ready = false;
+    for (const auto& [c, gc] : g.cameras) ready = ready || (gc.problem.empty() && gc.grid.is_object());
+    ImGui::PushItemWidth(std::min(ImGui::GetContentRegionAvail().x, 560.0f) * 0.32f);
+    const double pmin = -50, pmax = 50;
+    ImGui::DragScalar("Page position, forward, mm", ImGuiDataType_Double, &g.position, 0.05f, &pmin, &pmax, "%.2f");
+    const int fmin = 1, fmax = 500;
+    ImGui::DragScalar("Frames to average", ImGuiDataType_S32, &g.frames, 0.2f, &fmin, &fmax);
+    if (ImGui::IsItemHovered()) ui::tooltip("Averaged, each camera's image, to lower the noise.");
+    ImGui::PopItemWidth();
+    if (ui::icon_button("capture", Icon::Plus, capturing ? "Capturing…" : "Capture", Tone::Primary, live && ready && !capturing)) {
+      // The live look running: the capture follows it.
+      if (grid_hold_) {
+        if (grid_thread_.joinable()) grid_thread_.join();
+        grid_take();
+      }
+      grid_hold(true);
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ui::tooltip("%s", !live ? "Start tracking first." : !ready ? "No camera sees a grid it can use." : "Averages the frames and keeps the view.");
+    }
+    // The views so far.
+    if (!g.views.empty() && ImGui::BeginTable("##gridviews", 3, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
+      ImGui::TableSetupColumn("Position", ImGuiTableColumnFlags_WidthFixed, 90);
+      ImGui::TableSetupColumn("Cameras", ImGuiTableColumnFlags_WidthStretch);
+      ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 80);
+      ImGui::TableHeadersRow();
+      int remove = -1;
+      for (std::size_t i = 0; i < g.views.size(); ++i) {
+        const GridView& v = g.views[i];
+        ImGui::PushID(static_cast<int>(i));
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("%+.2f mm", v.position_mm);
+        ImGui::TableNextColumn();
+        std::string what;
+        auto name = [&](int c) {
+          const auto it = g.cameras.find(c);
+          return it == g.cameras.end() ? "camera " + std::to_string(c) : grid_camera_name(it->second.eye, false);
+        };
+        for (const auto& [c, grid] : v.grids) {
+          what += (what.empty() ? "" : "; ") + name(c) + ": " + std::to_string(grid.value("dots", oi::Json::array()).size()) + " dots";
+        }
+        for (const auto& [c, why] : v.problems) what += (what.empty() ? "" : "; ") + name(c) + ": not used (" + why + ")";
+        char frames[40];
+        std::snprintf(frames, sizeof frames, " (%d frames)", v.frames);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted((what + frames).c_str());
+        ImGui::TableNextColumn();
+        if (ui::icon_button("remove", Icon::Close, "Remove", Tone::Ghost)) remove = static_cast<int>(i);
+        ImGui::PopID();
+      }
+      ImGui::EndTable();
+      if (remove >= 0) {
+        g.views.erase(g.views.begin() + remove);
+        g.results = oi::Json();
+      }
+    }
+    grid_body_end();
+    if (ui::icon_button("calculate", Icon::StepForward, "Calculate", Tone::Primary, !g.views.empty() && !capturing)) {
+      oi::Json views = oi::Json::array();
+      for (const GridView& v : g.views) {
+        oi::Json cams = oi::Json::array();
+        for (const auto& [c, grid] : v.grids) cams.push_back({{"camera", c}, {"frames", v.frames}, {"grid", grid}});
+        views.push_back({{"position_mm", v.position_mm}, {"cameras", cams}});
+      }
+      try {
+        g.results = client_->call("cameras.by_target", {{"views", views},
+                                                        {"ruler_x_mm", g.ruler_x},
+                                                        {"ruler_y_mm", g.ruler_y},
+                                                        {"eye_behind_mm", g.eye_behind},
+                                                        {"distance_mm", g.distance},
+                                                        {"k1", g.k1}});
+        g.step = 2;
+        g.error.clear();
+      } catch (const std::exception& e) {
+        g.error = e.what();
+      }
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ui::tooltip("%s", g.views.empty() ? "Capture a view first." : "Fits each camera to its views: nothing is set until Apply.");
+    }
+    ImGui::SameLine();
+    if (ui::icon_button("back", Icon::StepBack, "Back", Tone::Ghost)) g.step = 0;
+    ImGui::SameLine();
+    if (ui::icon_button("cancel", Icon::None, "Cancel", Tone::Ghost)) grid_close();
+  }
+
+  /// The results: each camera's lens and pose with their error; Apply; then the rig.
+  void draw_grid_results() {
+    CamerasByGrid& g = grid_cal_;
+    const oi::Json results = g.results.value("results", oi::Json::array());
+    bool all = !results.empty();
+    for (const auto& r : results) all = all && !r.contains("error");
+    if (g.applied) {
+      ImGui::PushTextWrapPos(0);
+      ImGui::TextColored(col::vec(col::kGood), "Applied: each camera's lens and pose are in the rig, calibrated with the printed dot grid, "
+                                               "kept on this computer and logged.");
+      ui::caption("The rig as it is now: drag to turn it, scroll to zoom.");
+      ImGui::PopTextWrapPos();
+      oi::RigShared shared;
+      const auto cams = rig_cameras(shared);
+      const float footer = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y * 4 + 1;
+      const ImVec2 avail = ImGui::GetContentRegionAvail();
+      ImGui::BeginChild("##gridrig", ImVec2(avail.x, std::max(260.0f, avail.y - footer)), ImGuiChildFlags_FrameStyle,
+                        ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoScrollbar);
+      draw_rig_3d(cams, shared, ImGui::GetContentRegionAvail());
+      ImGui::EndChild();
+      ImGui::Spacing();
+      ImGui::Separator();
+      ImGui::Spacing();
+      if (ui::icon_button("rig", Icon::None, "Open Settings, Rig", Tone::Neutral)) open_settings(static_cast<int>(Tab::Rig));
+      ImGui::SameLine();
+      if (ui::icon_button("done", Icon::None, "Done", Tone::Primary)) grid_close();
+      return;
+    }
+    grid_body_begin("##gridresults");
+    for (const auto& r : results) {
+      const std::string eye = r.value("eye", std::string("both"));
+      ImGui::PushFont(ui::fonts().title);
+      ImGui::TextUnformatted(grid_camera_name(eye).c_str());
+      ImGui::PopFont();
+      ImGui::PushTextWrapPos(0);
+      if (r.contains("error")) {
+        ImGui::TextColored(col::vec(col::kWarn), "Can't be calibrated: %s.", r.value("error", std::string()).c_str());
+        ImGui::PopTextWrapPos();
+        ImGui::Spacing();
+        continue;
+      }
+      const bool measured = r.value("distance_measured", false);
+      ui::caption("Grid %s, the %s eye's: %d views, %d dots.", r.value("grid", std::string()).c_str(),
+                  r.value("grid_eye", std::string()).c_str(), r.value("views", 0), r.value("dots", 0));
+      ImGui::PopTextWrapPos();
+      if (ImGui::BeginTable("##fit", 2, ImGuiTableFlags_SizingStretchProp)) {
+        ImGui::TableSetupColumn("what", ImGuiTableColumnFlags_WidthStretch, 0.42f);
+        ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.58f);
+        auto row = [](const char* what, const std::string& value, const char* help) {
+          ImGui::TableNextRow();
+          ImGui::TableNextColumn();
+          ui::caption("%s", what);
+          if (help != nullptr && ImGui::IsItemHovered()) ui::tooltip("%s", help);
+          ImGui::TableNextColumn();
+          ImGui::TextUnformatted(value.c_str());
+        };
+        auto fmt = [](const char* f, auto... a) {
+          char b[200];
+          std::snprintf(b, sizeof b, f, a...);
+          return std::string(b);
+        };
+        std::string each;
+        for (const auto& e : r.value("view_rms_px", oi::Json::array())) each += (each.empty() ? "" : ", ") + fmt("%.3f", e.get<double>());
+        row("Error of the fit", fmt("%.3f px (%.1f µm at the page); each view %s px", r.value("rms_px", 0.0), r.value("rms_um", 0.0), each.c_str()),
+            "How far the dots are from where the fitted camera puts them, root mean square. A small fraction of a pixel is good.");
+        row("Pixels per mm at the page", fmt("%.3f", r.value("px_per_mm", 0.0)), "At the grid's center at position 0, where the pupil would be.");
+        row("Focal length", measured ? fmt("%.1f ± %.1f px", r.value("focal_px", 0.0), r.value("focal_spread_px", 0.0))
+                                     : fmt("%.1f px, from the distance assumed", r.value("focal_px", 0.0)),
+            nullptr);
+        row("From the eye's center", measured ? fmt("%.2f ± %.2f mm", r.value("distance_mm", 0.0), r.value("distance_spread_mm", 0.0))
+                                              : fmt("%.2f mm, assumed", r.value("distance_mm", 0.0)),
+            "The camera from the eye's center of rotation (through a mirror, its image in the mirror).");
+        const double az = r.value("azimuth_deg", 0.0), el = r.value("elevation_deg", 0.0), up = r.value("head_up_deg", 0.0);
+        row("Seen from the eye",
+            fmt("%.2f ± %.2f° to the subject's %s, %.2f ± %.2f° %s", std::abs(az), r.value("azimuth_spread_deg", 0.0), az >= 0 ? "right" : "left",
+                std::abs(el), r.value("elevation_spread_deg", 0.0), el >= 0 ? "up" : "down"),
+            "The camera's direction from the eye, from straight ahead.");
+        row("Head's up in the image", fmt("%.2f ± %.2f° %s from the image's up", std::abs(up), r.value("roll_spread_deg", 0.0), up >= 0 ? "clockwise" : "counterclockwise"),
+            "The camera's roll.");
+        row("Radial distortion k1", g.k1 ? fmt("%.4f ± %.4f", r.value("k1", 0.0), r.value("k1_spread", 0.0)) : std::string("0, not fitted"),
+            "As OpenCV's. Kept in the rig; the models don't use the lens's distortion yet.");
+        ImGui::EndTable();
+      }
+      ImGui::Spacing();
+    }
+    ImGui::PushTextWrapPos(0);
+    ui::caption("± is a standard error from the fit's residuals, each dot's error taken as independent: a lower bound on how far "
+                "off a number is. Not measured: the lens's center (kept where the rig has it) and the pixels' shape (square): a "
+                "view this narrow can't tell them. Where the eye is comes from the page: its center where the pupil would be, the "
+                "eye's center %.1f mm behind it, the head where a typical head is.", g.eye_behind);
+    ImGui::PopTextWrapPos();
+    grid_body_end();
+    if (ui::icon_button("apply", Icon::None, "Apply", Tone::Primary, all)) {
+      oi::Json views = oi::Json::array();
+      for (const GridView& v : g.views) {
+        oi::Json cams = oi::Json::array();
+        for (const auto& [c, grid] : v.grids) cams.push_back({{"camera", c}, {"frames", v.frames}, {"grid", grid}});
+        views.push_back({{"position_mm", v.position_mm}, {"cameras", cams}});
+      }
+      try {
+        (void)client_->call("cameras.by_target", {{"views", views},
+                                                  {"ruler_x_mm", g.ruler_x},
+                                                  {"ruler_y_mm", g.ruler_y},
+                                                  {"eye_behind_mm", g.eye_behind},
+                                                  {"distance_mm", g.distance},
+                                                  {"k1", g.k1},
+                                                  {"apply", true}});
+        g.applied = true;
+        g.error.clear();
+      } catch (const std::exception& e) {
+        g.error = e.what();
+      }
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ui::tooltip("%s", all ? "Sets each camera's lens and pose in the rig (calibrated with the printed dot grid), kept on this "
+                              "computer, and logged."
+                            : "Every camera must be calibrated: go back to the views.");
+    }
+    ImGui::SameLine();
+    if (ui::icon_button("back", Icon::StepBack, "Back to the views", Tone::Ghost)) g.step = 1;
+    ImGui::SameLine();
+    if (ui::icon_button("cancel", Icon::None, "Cancel", Tone::Ghost)) grid_close();
+  }
 
   /// Fetches the frame held for a procedure placed by hand, once per frame: each camera's image,
   /// and for each eye what was found on it and where placing starts.
@@ -5991,18 +6926,8 @@ class App {
       return;
     }
     for (const auto& im : w.value("images", oi::Json::array())) {
-      const auto gray = oi::base64_decode(im.value("pixels", std::string()));
-      const int width = im.value("width", 0), height = im.value("height", 0);
-      if (width <= 0 || height <= 0 || gray.size() != static_cast<std::size_t>(width) * static_cast<std::size_t>(height)) continue;
-      PlacingImage& pi = placing_.images[im.value("camera", -1)];
-      const oi::Json roi = im.value("roi", oi::Json::array({0, 0, width, height}));
-      pi.roi = {roi[0].get<int>(), roi[1].get<int>(), roi[2].get<int>(), roi[3].get<int>()};
-      pi.texture.rgba.resize(gray.size() * 4);
-      for (std::size_t i = 0; i < gray.size(); ++i) {
-        pi.texture.rgba[4 * i] = pi.texture.rgba[4 * i + 1] = pi.texture.rgba[4 * i + 2] = gray[i];
-        pi.texture.rgba[4 * i + 3] = 255;
-      }
-      pi.texture.upload(width, height);
+      PlacingImage pi;
+      if (held_image(im, pi)) placing_.images[im.value("camera", -1)] = std::move(pi);
     }
     const oi::Json what = w.value("placing", oi::Json::object());
     const oi::Json eyes = what.value("eyes", oi::Json::object());
@@ -6031,6 +6956,11 @@ class App {
         continue;
       }
       pe.iris_mm = e["iris_mm"].get<double>();
+      if (const oi::Json w2 = e.value("iris_px", oi::Json()); w2.is_number()) pe.start_iris_px = w2.get<double>();
+      pe.iris_from = e.value("iris_from", std::string());
+      for (const auto& q : e.value("iris_points", oi::Json::array())) {
+        pe.iris_points.emplace_back(static_cast<float>(q[0].get<double>()), static_cast<float>(q[1].get<double>()));
+      }
       const oi::Json rig = e.value("rig", oi::Json::object());
       pe.rig = {rig.value("azimuth", 0.0), rig.value("elevation", 0.0), rig.value("roll", 0.0), rig.value("direct_view", false)};
       pe.start = e.value("start", oi::Json::object());
@@ -6054,6 +6984,8 @@ class App {
       e.kappa_h = k[0].get<double>();
       e.kappa_v = k[1].get<double>();
     }
+    e.iris_px = e.start_iris_px;
+    e.iris_set = false;
     e.view_x = e.cx;
     e.view_y = e.cy;
     e.corners = false;
@@ -6100,7 +7032,8 @@ class App {
     e.outer_y = e.cy + f * (e.outer_y - e.cy);
   }
 
-  /// What's placed, as calibration.place takes it.
+  /// What's placed, as calibration.place takes it: the eye model as placed, with how wide the iris
+  /// looks when that's known or set.
   [[nodiscard]] oi::Json placed_json() const {
     oi::Json placed = {{"zero", placing_.zero}};
     for (const auto& e : placing_.eyes) {
@@ -6108,6 +7041,7 @@ class App {
                        {"mm_per_px", e.mm_per_px},
                        {"shape", oi::eye_shape_json(e.shape)},
                        {"kappa_deg", {e.kappa_h, e.kappa_v}}};
+      if (std::isfinite(e.iris_px)) placed[e.key]["iris_px"] = e.iris_px;
       if (e.corners) placed[e.key]["corners"] = {{"inner", {e.inner_x, e.inner_y}}, {"outer", {e.outer_x, e.outer_y}}};
     }
     return placed;
@@ -6146,12 +7080,14 @@ class App {
       placing_.previewing = false;
       for (auto& e : placing_.eyes) {
         e.shown = e.turned = false;
+        e.shown_iris_mm = NAN;
         e.why = r.ok ? "" : r.error;
         if (!r.ok) continue;
         const oi::Json shown = r.result.value("eyes", oi::Json::object()).value(e.key, oi::Json::object());
         e.why = shown.value("why", std::string());
         oi::Eye3D eye;
         if (!shown.contains("eye") || !oi::eye_3d_from_model(shown["eye"], eye)) continue;
+        e.shown_iris_mm = eye.iris_mm;
         oi::Quaternion q = oi::kNoTurn;
         if (const oi::Json o = shown.value("orientation", oi::Json()); o.is_array() && o.size() == 4) {
           q = {.w = o[0].get<double>(), .x = o[1].get<double>(), .y = o[2].get<double>(), .z = o[3].get<double>()};
@@ -6172,13 +7108,14 @@ class App {
     ImGui::Text("Calibrate by hand");
     ImGui::PopFont();
     ImGui::PushTextWrapPos(0);
-    ui::caption("Frame %llu, held. Drag the globe's center (+) and its edge until the drawn iris matches the iris: its size "
-                "gives the eye's size in the image, its roundness and tilt where the globe's center is (an eye turned "
-                "away from the camera shows it best). Slide the cornea (o) along the pupil's axis when the glints show "
-                "where it is. The eye's corners (the squares) move with the globe, where every eye has them until "
-                "they're moved: drag them to where the lids meet, beyond the image's edge when they're out of it "
-                "(zoom out to reach them), and the lids are drawn through them on the eye model. Scroll to zoom; the "
-                "arrow keys move the globe a pixel.",
+    ui::caption("Frame %llu, held. Drag the globe's center (+) and its edge until the eye model matches the eye: its "
+                "size, its roundness and tilt where the globe's center is (an eye turned away from the camera shows it "
+                "best). The circle about the pupil is how wide the iris looks, white to white: found on the frame when "
+                "its edge shows (the dots), else drag the circle's edge to the iris; the globe's size then sets the "
+                "iris's true width (PLUGINS-SPEC 8.13). The eye's shape and kappa are the eye model in effect's, else "
+                "the typical eye's: no frame shows them by eye (Advanced shows them, to type in). The eye's corners (the squares) move with the globe, where every eye has them until "
+                "they're moved: drag them to where the lids meet, beyond the image's edge when they're out of it (zoom "
+                "out to reach them). Scroll to zoom; the arrow keys move the globe a pixel.",
                 static_cast<unsigned long long>(placing_.frame));
     if (!placing_.error.empty()) ImGui::TextColored(col::vec(col::kWarn), "%s", placing_.error.c_str());
     if (placing_.eyes.empty() && placing_.error.empty()) ui::caption("No eye to place on this frame.");
@@ -6215,6 +7152,14 @@ class App {
     if (ImGui::IsItemHovered()) {
       ui::tooltip("Draws the same model on the frames coming in, each frame's pupil turning it: a placement that's right "
                   "fits every frame, not only the one held. What's placed doesn't change.");
+    }
+    if (ui::toggle("advanced", placing_.advanced)) placing_.advanced = !placing_.advanced;
+    ImGui::SameLine();
+    ImGui::Text("Advanced: the eye's shape and kappa, typed in");
+    if (ImGui::IsItemHovered()) {
+      ui::tooltip("The model's other numbers, under each eye: the eye's size (the pupil's distance), the cornea's center, kappa. "
+                  "None of them shows on a frame by eye; they're the eye model in effect's, else the typical eye's. For "
+                  "when they're known from elsewhere.");
     }
     ImGui::Spacing();
     if (ui::icon_button("apply", Icon::None, "Apply", Tone::Primary, !placing_.eyes.empty(), 0, 110)) {
@@ -6296,18 +7241,13 @@ class App {
     dl->AddImage(tex, to_screen(roi.x - 0.5, roi.y - 0.5), to_screen(roi.x + roi.width - 0.5, roi.y + roi.height - 0.5));
     dl->PopClipRect();
     // The iris and the globe follow the subject's iris width, set here or in Models in effect (PLUGINS-SPEC 8.13).
-    if (const double now = subject_iris(e.key == "left" ? 0 : 1); now > 0) e.iris_mm = now;
+    e.iris_mm = oi::kTypicalIrisMm;  // the width assumed (PLUGINS-SPEC 8.13)
     const bool has_pupil = !std::isnan(px) && !std::isnan(py);
     const ImVec2 c = to_screen(e.cx, e.cy);
     // The model as the eye mark draws it live, placed as Apply would place it (calibration.preview;
-    // the PI: "just use the same display"): the globe's outline is the edge to drag, the cornea's
-    // center (through the lens) the o.
+    // the PI: "just use the same display"): the globe's outline is the edge to drag.
     const oi::Ellipse globe = e.shown ? e.drawn.globe : oi::Ellipse{};
     const bool has_globe = !std::isnan(globe.center.x) && globe.major > 0 && globe.minor > 0;
-    ImVec2 k(NAN, NAN);
-    if (const oi::Vec3& v = e.drawn.cornea_center; e.shown && e.turned && has_pupil && v.z > 0) {
-      k = to_screen(e.drawn.lens.cx + e.drawn.lens.fx * v.x / v.z, e.drawn.lens.cy + e.drawn.lens.fy * v.y / v.z);
-    }
     // How far (x, y) is from the globe's outline's center, and the outline from it that way (px).
     auto from_globe = [&](double x, double y, double& r_point, double& r_edge) {
       const double a = (std::isnan(globe.angle) ? 0.0 : globe.angle) * oi::kRadPerDeg;
@@ -6317,18 +7257,38 @@ class App {
       r_point = std::hypot(u, v);
       r_edge = std::hypot(0.5 * globe.major * std::cos(t), 0.5 * globe.minor * std::sin(t));
     };
-    // What the mouse takes when pressed: the center, the cornea, the globe's edge; anywhere else
-    // moves the globe too.
+    // How wide the iris looks: a circle about the pupil's center (the PI: "based only pupil center ...
+    // No distortion"), as wide as found or set; not known, as wide as the iris drawn on the eye model,
+    // faint, a hint to drag to the iris. Its edge sizes it, in proportion to how far the mouse is from
+    // the pupil.
+    const double iris_hint = e.shown ? e.drawn.iris.major : NAN;
+    const double iris_w = std::isfinite(e.iris_px) ? e.iris_px : iris_hint;
+    const bool has_iris = has_pupil && std::isfinite(iris_w) && iris_w > 0;
+    // What the mouse takes when pressed: the iris's circle's edge, the center, the globe's
+    // edge; anywhere else moves the globe too.
     const ImGuiIO& io = ImGui::GetIO();
-    if (ImGui::IsItemActivated()) {
+    bool took_iris = false;
+    if (ImGui::IsItemActivated() && has_iris) {
+      double mx = 0, my = 0;
+      to_sensor(io.MousePos, mx, my);
+      const double r = std::hypot(mx - px, my - py);
+      if (std::abs(r - iris_w / 2) * scale < 6) {
+        e.drag = 6;
+        e.press_iris = iris_w;
+        e.press_cx = px;
+        e.press_cy = py;
+        e.press_r = r;
+        took_iris = true;
+      }
+    }
+    if (!took_iris && ImGui::IsItemActivated()) {
       const ImVec2 m = io.MousePos;
       double mx = 0, my = 0, r_point = 0, r_edge = 0;
       to_sensor(m, mx, my);
       if (has_globe) from_globe(mx, my, r_point, r_edge);
       const float to_c = std::hypot(m.x - c.x, m.y - c.y);
-      const float to_k = std::isnan(k.x) ? 1e9f : std::hypot(m.x - k.x, m.y - k.y);
       const float to_edge = has_globe ? static_cast<float>(std::abs(r_point - r_edge)) * scale : 1e9f;
-      e.drag = to_c < 10 ? 1 : to_k < 9 ? 3 : to_edge < 8 ? 2 : 1;
+      e.drag = to_c < 10 ? 1 : to_edge < 8 ? 2 : 1;
       if (e.drag == 2) {
         e.press_mm = e.mm_per_px;
         e.press_r = r_point;
@@ -6344,7 +7304,13 @@ class App {
     if (active && e.drag != 0) {
       double mx = 0, my = 0;
       to_sensor(io.MousePos, mx, my);
-      if (e.drag == 1) {
+      if (e.drag == 6) {
+        const double r = std::hypot(mx - e.press_cx, my - e.press_cy);
+        if (r > 2 && e.press_r > 2) {
+          e.iris_px = std::clamp(e.press_iris * r / e.press_r, 4.0, 4000.0);
+          e.iris_set = true;
+        }
+      } else if (e.drag == 1) {
         placing_move(e, io.MouseDelta.x / scale, io.MouseDelta.y / scale);
       } else if (e.drag == 2) {
         // The size, in proportion to how far the mouse is from where the outline's center was when
@@ -6354,12 +7320,6 @@ class App {
       } else if (e.drag == 4 || e.drag == 5) {
         (e.drag == 4 ? e.inner_x : e.outer_x) = mx;
         (e.drag == 4 ? e.inner_y : e.outer_y) = my;
-      } else if (e.drag == 3 && has_pupil) {
-        const double ax = px - e.cx, ay = py - e.cy;
-        const double t = ((mx - e.cx) * ax + (my - e.cy) * ay) / std::max(1e-9, ax * ax + ay * ay);
-        // The cornea's center that far along the pupil's axis: its share of the pupil's distance.
-        e.shape.cornea_offset_mm = std::clamp(t * e.shape.pupil_distance_mm, e.shape.min_cornea_offset_mm(),
-                                              e.shape.max_cornea_offset_mm());
       }
     }
     if (!active) e.drag = 0;
@@ -6376,7 +7336,7 @@ class App {
       if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) placing_move(e, 0, step);
     }
     // The model, as the component's eye mark draws it (its color and grid); then what the hand
-    // holds: the center, the edge while taken, the cornea's o; the pupil and the glints found; the
+    // holds: the center, the edge while taken; the pupil and the glints found; the
     // corners. Everything, past the image too (the PI: "in calibrate keep everything! we need to see
     // the corners").
     dl->PushClipRect(p0, ImVec2(p0.x + size.x, p0.y + size.y), true);
@@ -6393,6 +7353,14 @@ class App {
       }
     }
     const ImU32 line = e.color;
+    // The iris's edge found (dots), and the circle about the pupil: solid when its width is known or
+    // set, faint while it's only the eye model's hint.
+    for (const ImVec2& q : e.iris_points) dl->AddCircleFilled(to_screen(q.x, q.y), 1.6f, col::alpha(line, 170), 8);
+    if (has_iris) {
+      const bool known = std::isfinite(e.iris_px);
+      dl->AddCircle(to_screen(px, py), static_cast<float>(iris_w * 0.5) * scale,
+                    e.drag == 6 ? col::kText : known ? line : col::alpha(line, 90), 96, known ? 2.0f : 1.0f);
+    }
     // The globe's center, the + to drag (the live overlay has no center: the PI, "not useful").
     dl->AddLine(ImVec2(c.x - 7, c.y), ImVec2(c.x + 7, c.y), e.drag == 1 ? col::kText : line, 1.5f);
     dl->AddLine(ImVec2(c.x, c.y - 7), ImVec2(c.x, c.y + 7), e.drag == 1 ? col::kText : line, 1.5f);
@@ -6402,7 +7370,6 @@ class App {
                      ImVec2(static_cast<float>(globe.major * 0.5) * scale, static_cast<float>(globe.minor * 0.5) * scale), col::kText,
                      static_cast<float>(globe.angle * oi::kRadPerDeg), 96, 2.0f);
     }
-    if (!std::isnan(k.x)) dl->AddCircle(k, 5, e.drag == 3 ? col::kText : line, 16, 2);
     if (has_pupil) {
       const ImVec2 p = to_screen(px, py);
       dl->AddLine(ImVec2(p.x - 4, p.y), ImVec2(p.x + 4, p.y), col::kText, 1.5f);
@@ -6426,8 +7393,9 @@ class App {
     if (!e.why.empty()) dl->AddText(ImVec2(p0.x + 8, p0.y + 24), col::kWarn, e.why.c_str());
     dl->PopClipRect();
     if (hovered && e.drag == 0) {
-      ui::tooltip("Drag the + to move the globe, its edge to size it, the o to slide the cornea, the squares to the eye's "
-                  "corners. Scroll to zoom (out, to reach corners beyond the image).");
+      ui::tooltip("Drag the + to move the globe, its edge to size it, the circle about the pupil to size the iris, the "
+                  "squares to the eye's corners. Scroll to zoom (out, to reach corners beyond the "
+                  "image).");
     }
 
     // Its numbers, typed in too.
@@ -6437,48 +7405,39 @@ class App {
       e.cx = xy[0];
       e.cy = xy[1];
     }
-    const double globe_mm = oi::eye_outline(e.shape, e.iris_mm).globe_radius_mm;
-    double mm = e.mm_per_px;
-    const double mm_min = 1e-4, mm_max = 2.0;
-    if (ImGui::DragScalar("Pixel size at the pupil, mm", ImGuiDataType_Double, &mm, 0.0001f, &mm_min, &mm_max, "%.4f")) {
-      placing_resize(e, mm);
-    }
-    if (ImGui::IsItemHovered()) {
-      ui::tooltip("What the globe's size as placed says (its edge dragged): how big a pixel is at the eye's pupil. The eye "
-                  "goes where this and the rig's distances agree, so the globe drawn follows it only partway. The globe is "
-                  "%.1f mm across for an iris %.1f mm wide (Iris width, the subject's)%s.",
-                  2 * globe_mm, e.iris_mm, has_globe ? "" : "; not drawn yet");
-    }
+    // The globe's size: how wide it's drawn, what its edge drags; typed in, it's sized as dragging its
+    // edge there would.
     if (has_globe) {
-      ImGui::SameLine();
-      ui::caption("drawn %.0f px across", globe.major);
-    }
-    double pupil_mm = e.shape.pupil_distance_mm;
-    if (ImGui::DragScalar("Pupil's distance, mm", ImGuiDataType_Double, &pupil_mm, 0.02f, &oi::EyeShape::kMinPupilDistanceMm,
-                          &oi::EyeShape::kMaxPupilDistanceMm, "%.2f")) {
-      e.shape = e.shape.scaled_to(pupil_mm);  // the eye's size: the cornea follows
-    }
-    if (ImGui::IsItemHovered()) {
-      ui::tooltip("From the center of rotation to the pupil seen through the cornea: the eye's size, %.1f mm in a typical "
-                  "eye. The cornea follows in proportion.",
-                  oi::EyeShape{}.pupil_distance_mm);
-    }
-    double cornea = e.shape.cornea_offset_mm;
-    const double cornea_min = e.shape.min_cornea_offset_mm(), cornea_max = e.shape.max_cornea_offset_mm();
-    if (ImGui::DragScalar("Cornea's center, mm", ImGuiDataType_Double, &cornea, 0.02f, &cornea_min, &cornea_max, "%.2f")) {
-      e.shape.cornea_offset_mm = std::clamp(cornea, cornea_min, cornea_max);
+      double across = globe.major;
+      const double across_min = 4.0, across_max = 1e5;
+      if (ImGui::DragScalar("Globe's width in the image, px", ImGuiDataType_Double, &across, 0.5f, &across_min, &across_max,
+                            "%.1f") &&
+          across > 0) {
+        placing_resize(e, std::clamp(e.mm_per_px * globe.major / across, 1e-4, 2.0));
+      }
+    } else {
+      ui::caption("The globe isn't drawn yet.");
     }
     if (ImGui::IsItemHovered()) {
-      ui::tooltip("From the center of rotation to the cornea's center (o), where the glints show it: %.1f mm in a typical "
-                  "eye of this size. Its sphere is %.2f mm in radius.",
-                  oi::EyeShape{}.scaled_to(e.shape.pupil_distance_mm).cornea_offset_mm, e.shape.cornea_radius_mm);
+      const double iris_mm = std::isfinite(e.shown_iris_mm) ? e.shown_iris_mm : e.iris_mm;
+      ui::tooltip("The globe's size, as its edge drags it: how wide it's drawn, %.4f mm a pixel at the pupil. The eye goes "
+                  "where this and the rig's distances agree, so the globe drawn follows it only partway. The globe is %.1f "
+                  "mm across for an iris %.1f mm wide (%s).",
+                  e.mm_per_px, 2 * oi::eye_outline(e.shape, iris_mm).globe_radius_mm, iris_mm,
+                  std::isfinite(e.iris_px) ? "what shows the iris as it looks" : "the typical width");
     }
-    double kappa[2] = {e.kappa_h, e.kappa_v};
-    if (ImGui::DragScalarN("Kappa, deg", ImGuiDataType_Double, kappa, 2, 0.05f, nullptr, nullptr, "%.1f")) {
-      e.kappa_h = kappa[0];
-      e.kappa_v = kappa[1];
+    // How wide the iris looks, typed in too.
+    double iris = std::isfinite(e.iris_px) ? e.iris_px : (std::isfinite(iris_hint) ? iris_hint : 0.0);
+    const double iris_lo = 4.0, iris_hi = 4000.0;
+    if (ImGui::DragScalar("Iris width in the image, px", ImGuiDataType_Double, &iris, 0.1f, &iris_lo, &iris_hi, "%.1f",
+                          ImGuiSliderFlags_AlwaysClamp)) {
+      e.iris_px = iris;
+      e.iris_set = true;
     }
-    if (ImGui::IsItemHovered()) ui::tooltip("The line of sight minus the pupil's axis, horizontal and vertical: typically 5° toward the nose.");
+    if (ImGui::IsItemHovered()) {
+      ui::tooltip("How wide the iris looks, white to white (the limbus), the circle about the pupil: the truth about the iris "
+                  "in the image, which the fits keep; its true width is what shows it through the globe placed.");
+    }
     if (e.corners) {
       double in[2] = {e.inner_x, e.inner_y}, outc[2] = {e.outer_x, e.outer_y};
       if (ImGui::DragScalarN("Inner corner, px", ImGuiDataType_Double, in, 2, 0.25f, nullptr, nullptr, "%.1f")) {
@@ -6494,18 +7453,53 @@ class App {
                     "(PLUGINS-SPEC 24.10). Beyond the image's edge when they're out of it.");
       }
     }
-    ImGui::PopItemWidth();
-    {
-      // The subject's iris width (PLUGINS-SPEC 8.13): the drawn iris and globe follow it; locked as
-      // in Models in effect.
-      const int eye = e.key == "left" ? 0 : 1;
-      iris_width_input(eye, "Iris width", std::min(width, size.x) * 0.55f);
-      if (const std::string why = iris_lock(eye); !why.empty()) {
-        ImGui::SameLine();
-        ui::lock_mark(why.c_str());
+    // The model's other numbers (the PI: "Maybe an advanced toggle could let you see all the other
+    // parameters of the model in case someone did have the info and wanted to enter it by hand. but it
+    // will not be the normal use"): the eye's shape and kappa, the eye model in effect's, else the
+    // typical eye's; none of them shows on a frame by eye.
+    if (placing_.advanced) {
+      double pupil_mm = e.shape.pupil_distance_mm;
+      if (ImGui::DragScalar("Pupil's distance, mm", ImGuiDataType_Double, &pupil_mm, 0.02f, &oi::EyeShape::kMinPupilDistanceMm,
+                            &oi::EyeShape::kMaxPupilDistanceMm, "%.2f")) {
+        e.shape = e.shape.scaled_to(pupil_mm);  // the eye's size: the cornea follows
+      }
+      if (ImGui::IsItemHovered()) {
+        ui::tooltip("From the center of rotation to the pupil seen through the cornea: the eye's size, %.1f mm in a typical "
+                    "eye. The cornea follows in proportion.",
+                    oi::EyeShape{}.pupil_distance_mm);
+      }
+      double cornea = e.shape.cornea_offset_mm;
+      const double cornea_min = e.shape.min_cornea_offset_mm(), cornea_max = e.shape.max_cornea_offset_mm();
+      if (ImGui::DragScalar("Cornea's center, mm", ImGuiDataType_Double, &cornea, 0.02f, &cornea_min, &cornea_max, "%.2f")) {
+        e.shape.cornea_offset_mm = std::clamp(cornea, cornea_min, cornea_max);
+      }
+      if (ImGui::IsItemHovered()) {
+        ui::tooltip("From the center of rotation to the cornea's sphere's center: %.1f mm in a typical eye of this size. The "
+                    "globe is the sphere through the limbus, which the cornea carries: it grows as the cornea comes forward.",
+                    oi::EyeShape{}.scaled_to(e.shape.pupil_distance_mm).cornea_offset_mm);
+      }
+      double kappa[2] = {e.kappa_h, e.kappa_v};
+      if (ImGui::DragScalarN("Kappa, deg", ImGuiDataType_Double, kappa, 2, 0.05f, nullptr, nullptr, "%.1f")) {
+        e.kappa_h = kappa[0];
+        e.kappa_v = kappa[1];
+      }
+      if (ImGui::IsItemHovered()) {
+        ui::tooltip("The line of sight minus the pupil's axis, horizontal and vertical: typically 5° toward the nose.");
       }
     }
+    ImGui::PopItemWidth();
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + std::min(width, size.x));
+    {
+      const std::string from = e.iris_set ? "set here"
+                               : !e.iris_from.empty() ? e.iris_from
+                                                      : "not known: drag the circle to the iris, or leave it to the typical width";
+      if (std::isfinite(e.iris_px) && std::isfinite(e.shown_iris_mm)) {
+        ui::caption("The iris %.1f px wide (%s): %.2f mm through this globe (%.1f mm expected).", e.iris_px, from.c_str(),
+                    e.shown_iris_mm, e.iris_mm);
+      } else {
+        ui::caption("The iris: %s.", from.c_str());
+      }
+    }
     if (placing_.zero) {
       ui::caption("This frame is the zero: the camera's direction from the eye is set from it.");
     } else if (has_pupil) {
@@ -6605,12 +7599,28 @@ class App {
       ui::tooltip("A dot where each eye looks, in these colors, over everything on the screen the targets are "
                   "shown on; clicks go through it. Hidden while a procedure shows its targets.");
     }
+    // The last calibration's frames, as its fit puts them, with the gaze live (the PI: "I would like
+    // to see all the points that went into the calibration not just the mean ... just one to show
+    // target positions vs eye positions"): fetched once a result, not in the status (fetched every
+    // frame). Hidden while a procedure runs, or once its models are replaced.
+    const oi::Json result = status.value("result", oi::Json());
+    const std::string result_time = result.is_object() ? result.value("time", std::string()) : std::string();
+    if (result_time != gaze_points_time_) {
+      gaze_points_time_ = result_time;
+      gaze_points_ = oi::Json::array();
+      if (!result_time.empty()) {
+        const oi::Json points = client_->call("calibration.points");
+        if (points.value("time", std::string()) == result_time) gaze_points_ = points.value("targets", oi::Json::array());
+      }
+    }
+    const bool show_points = !status.value("active", false) && !gaze_points_.empty() && !result.contains("replaced");
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const float eyes_w = thumbs_width(avail.x), eyes_gap = 16;  // the eyes, on the right
     const float side = std::max(100.0f, std::min(avail.x - eyes_w - eyes_gap, avail.y) - 8);
     const ImVec2 top = ImGui::GetCursorScreenPos();
     const ImVec2 p0(top.x + (avail.x - eyes_w - eyes_gap - side) * 0.5f, top.y);
     const ImVec2 c(p0.x + side * 0.5f, p0.y + side * 0.5f);
+    // Fick angles from the point between the eyes (the targets', PLUGINS-SPEC 8.3) to the field.
     const float scale = side * 0.5f / static_cast<float>(extent);
     auto at = [&](double h, double v) { return ImVec2(c.x + static_cast<float>(h) * scale, c.y - static_cast<float>(v) * scale); };
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -6666,7 +7676,49 @@ class App {
     // from between the eyes as the targets are (PLUGINS-SPEC 8.12): an eye's own angles to a near
     // target differ from the target's (about 3° inward at 60 cm), but looking at it, its dot is on it.
     const oi::EyePlaces places = eyes_now(list);  // where the head is now
-    const double distance = number("calibration.display.distance");
+    const double distance = number(oi::kRigScreenDistance);
+    // An eye's own angles where its line of sight meets the screen, as Fick angles from between the
+    // eyes, the targets' (both eyes' are those already).
+    auto from_between = [&](int e, double& gh, double& gv) {
+      double x = 0, y = 0;
+      if (e < oi::kEyeCount && oi::eye_to_screen(gh, gv, places[static_cast<std::size_t>(e)], distance, x, y)) {
+        oi::screen_to_fick(x, y, distance, gh, gv);
+      }
+    };
+    if (show_points) {
+      // Every frame the last calibration collected, at its target, where its fit puts each eye's gaze;
+      // and how far they are from their targets (each frame's distance, the median), each eye's.
+      static const char* const kKey[] = {"left", "right", "both"};
+      std::vector<double> off[3];
+      dl->PushClipRect(p0, ImVec2(p0.x + side, p0.y + side), true);
+      for (const auto& t : gaze_points_) {
+        const double th = t["at"][0].get<double>(), tv = t["at"][1].get<double>();
+        for (int e = 0; e < 3; ++e) {
+          for (const auto& q : t.value(kKey[e], oi::Json::array())) {
+            double gh = q[0].get<double>(), gv = q[1].get<double>();
+            from_between(e, gh, gv);
+            dl->AddCircleFilled(at(gh, gv), 2.5f, (kColor[e] & 0x00FFFFFF) | (170u << 24));
+            off[e].push_back(oi::fick_angle_between(th, tv, gh, gv));
+          }
+        }
+      }
+      dl->PopClipRect();
+      std::string said;
+      char buf[64];
+      std::size_t frames = 0;
+      for (int e = 0; e < 3; ++e) {
+        if (off[e].empty()) continue;
+        frames = std::max(frames, off[e].size());
+        auto mid = off[e].begin() + static_cast<std::ptrdiff_t>(off[e].size() / 2);
+        std::nth_element(off[e].begin(), mid, off[e].end());
+        std::snprintf(buf, sizeof buf, "%s %.2f°", kKey[e], *mid);
+        said += (said.empty() ? "" : ", ") + std::string(buf);
+      }
+      std::snprintf(buf, sizeof buf, "%zu frames at %zu targets", frames, gaze_points_.size());
+      const std::string head = "Calibrated " + gaze_points_time_ + ", as its fit puts them: " + buf +
+                               (said.empty() ? std::string() : "; from their targets, at the median, " + said);
+      dl->AddText(ImVec2(p0.x + 8, p0.y + 6), col::kTextDim, head.c_str());
+    }
     for (int e = 0; e < 3; ++e) {
       const ImU32 ec = kColor[e];
       ImVec2 prev(NAN, NAN);
@@ -6675,17 +7727,19 @@ class App {
           prev = ImVec2(NAN, NAN);
           continue;
         }
-        double gh = p.gaze_h[e], gv = p.gaze_v[e], x = 0, y = 0;
-        if (e < oi::kEyeCount && oi::eye_to_screen(gh, gv, places[static_cast<std::size_t>(e)], distance, x, y)) {
-          oi::screen_to_fick(x, y, distance, gh, gv);
-        }
+        double gh = p.gaze_h[e], gv = p.gaze_v[e];
+        from_between(e, gh, gv);
         const ImVec2 q = at(std::clamp<double>(gh, -extent, extent), std::clamp<double>(gv, -extent, extent));
+        if (std::isnan(q.x)) {
+          prev = ImVec2(NAN, NAN);
+          continue;
+        }
         if (!std::isnan(prev.x)) dl->AddLine(prev, q, (ec & 0x00FFFFFF) | (110u << 24), 1.5f);
         prev = q;
       }
       if (!std::isnan(prev.x)) dl->AddCircleFilled(prev, 6, ec);
     }
-    if (!calibrated) {
+    if (!calibrated && !show_points) {
       const char* msg = stats_.playback.empty() ? "Not calibrated: run a gaze procedure." : "Not calibrated at this point of the file.";
       const ImVec2 ts = ImGui::CalcTextSize(msg);
       dl->AddText(ImVec2(c.x - ts.x * 0.5f, c.y + side * 0.25f), col::kTextDim, msg);
@@ -6712,6 +7766,26 @@ class App {
     }
     bool same_as_window = false;
   };
+
+  /// The screen the targets are shown on, as the rig has it (UI-SPEC 12): read here, set in Settings,
+  /// Rig (the PI: "the options in the calibration about the monitor. Should really come from the rig").
+  void draw_target_screen(const TargetScreen& screen) {
+    ImGui::PushTextWrapPos(0);
+    if (screen.index >= 0) {
+      ui::caption("Shown on screen %d of %d · %.0f × %.0f · %.0f mm wide, %.0f mm from the eyes%s: targets up to ±%.1f° "
+                  "horizontally and ±%.1f° vertically across its middle.",
+                  screen.index + 1, screen.count, screen.size.x, screen.size.y, screen.width_mm, screen.distance_mm,
+                  screen.same_as_window ? " (this window's screen: it covers it while calibrating)" : "", screen.half_h_deg,
+                  screen.half_v_deg);
+    } else {
+      ui::caption("No screen to show the targets on here: a stimulus program can show them itself, from "
+                  "calibration.status and the events.");
+    }
+    ImGui::PopTextWrapPos();
+    if (ui::icon_button("rigscreen", Icon::None, "The screen, in Settings · Rig", Tone::Ghost)) open_settings(static_cast<int>(Tab::Rig));
+    if (ImGui::IsItemHovered()) ui::tooltip("Which screen, how far from the eyes and how wide: the setup's, kept with the rig.");
+  }
+
   TargetScreen target_screen() {
     TargetScreen t;
     const ImGuiPlatformIO& pio = ImGui::GetPlatformIO();
@@ -6723,7 +7797,7 @@ class App {
       const auto& m = pio.Monitors[i];
       return wc.x >= m.MainPos.x && wc.x < m.MainPos.x + m.MainSize.x && wc.y >= m.MainPos.y && wc.y < m.MainPos.y + m.MainSize.y;
     };
-    const int want = static_cast<int>(number("calibration.display.monitor"));
+    const int want = static_cast<int>(number(oi::kRigScreenMonitor));
     if (want >= 1 && want <= t.count) {
       t.index = want - 1;
     } else {
@@ -6741,7 +7815,7 @@ class App {
     t.size = pio.Monitors[t.index].MainSize;
     // The physical width: the setting, or what the screen reports (GLFW lists screens in the same
     // order as Dear ImGui), or 0.25 mm per point.
-    t.width_mm = number("calibration.display.width");
+    t.width_mm = number(oi::kRigScreenWidth);
     if (t.width_mm <= 0) {
       int n = 0;
       GLFWmonitor** mons = glfwGetMonitors(&n);
@@ -6750,7 +7824,7 @@ class App {
       t.width_mm = wmm > 0 ? wmm : t.size.x * 0.25;
     }
     // The angles the screen covers at the viewing distance, less the target's radius (25 points).
-    t.distance_mm = std::max(1.0, number("calibration.display.distance"));
+    t.distance_mm = std::max(1.0, number(oi::kRigScreenDistance));
     const double mm_per_pt = t.width_mm / t.size.x;
     t.half_w_mm = std::max(0.0, (t.size.x * 0.5 - 25) * mm_per_pt);
     t.half_h_mm = std::max(0.0, (t.size.y * 0.5 - 25) * mm_per_pt);
@@ -6783,7 +7857,7 @@ class App {
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove |
                          ImGuiWindowFlags_NoDocking)) {
       ImDrawList* dl = ImGui::GetWindowDrawList();
-      const double distance = number("calibration.display.distance");
+      const double distance = number(oi::kRigScreenDistance);
       const double px_per_mm = screen.size.x / screen.width_mm;
       // Where the line of sight at the target's Fick angles meets the screen (PLUGINS-SPEC 8.3).
       const double h = st["at"][0].get<double>(), v = st["at"][1].get<double>();
@@ -7502,16 +8576,6 @@ class App {
         take(subject, i, i >= 0 ? subject_label(path) : std::string());
       }
     }
-    {
-      // The subject's iris width (PLUGINS-SPEC 8.13): set in Calibrate, and here, as every setting is.
-      const int a = view->index_of(std::string(oi::kSubjectIrisMm) + eye_suffix(shown[0]));
-      const int b = view->index_of(std::string(oi::kSubjectIrisMm) + eye_suffix(shown[1]));
-      if (a >= 0 && b >= 0 && a < n && b < n && !placed[static_cast<std::size_t>(a)]) {
-        mark(a);
-        mark(b);
-        subject.rows.push_back({row_label(at(a), "Iris width"), {a, b}});
-      }
-    }
     out.push_back(std::move(subject));
 
     // A group: its header, then its blocks, only when one of them has rows.
@@ -7576,12 +8640,14 @@ class App {
     {
       AllBlock shared{"Eyes and lights", "", 1, "", false, {}, ""};
       for (int i = 0; i < n; ++i) {
-        if (starts(at(i).path, "rig.") && !starts(at(i).path, "rig.camera")) take(shared, i, own_label(i));
+        if (starts(at(i).path, "rig.") && !starts(at(i).path, "rig.camera") && !starts(at(i).path, "rig.screen.")) {
+          take(shared, i, own_label(i));
+        }
       }
       rig.push_back(std::move(shared));
       AllBlock screen{"Screen", "where the calibration targets are shown", 1, "", false, {}, ""};
       for (int i = 0; i < n; ++i) {
-        if (starts(at(i).path, "calibration.display.")) take(screen, i, own_label(i));
+        if (starts(at(i).path, "rig.screen.")) take(screen, i, own_label(i));
       }
       rig.push_back(std::move(screen));
     }
@@ -12719,6 +13785,8 @@ class App {
   bool open_step_help_ = false;  // --step-help: "About this step" open at first
   bool target_window_ = true;  // smoke runs: off unless --target-window (it covers a screen)
   bool gaze_overlay_ = false;  // the gaze on the calibration screen, over everything (Calibrate)
+  oi::Json gaze_points_ = oi::Json::array();  // the last calibration's frames, at each target (calibration.points)
+  std::string gaze_points_time_;              // the result they're from
   int target_shown_ = -1;     // the calibration target on screen, and since when
   double target_since_ = 0;  // a step card to scroll to (clicked in the diagram)
   int settings_last_tab_ = -1;
@@ -12817,6 +13885,8 @@ void save_screenshot(const std::string& path, int w, int h) {
 //   --close-settings with --smoke --settings N --set …: close Settings after the changes
 //   --main-menu   with --smoke: open the ☰ menu
 //   --screenshot  with --smoke: save the last frame drawn
+//   --cameras-grid N with --smoke --view 3: the Cameras card's With the printed dot grid open, at step N
+//                 (0 what's needed, 1 the views of the page)
 //   --connect A   control the engine at A (host:port, or host for port 9010) instead of running one
 int main(int argc, char** argv) {
   oi::start_log(oi::default_log_folder(), "openiris2");  // logs/openiris2_<date>_<time>.log
@@ -12842,6 +13912,7 @@ int main(int argc, char** argv) {
   bool close_settings = false;
   bool main_menu = false;
   bool reprocess_dialog = false;
+  int cameras_grid = -1;  // smoke: the printed dot grid's step open
   bool calibrate = false;  // smoke: run the gaze calibration once tracking
   bool target_window = false;
   bool gaze_overlay = false;
@@ -12889,6 +13960,7 @@ int main(int argc, char** argv) {
     else if (a == "--log-window") log_window = true;
     else if (a == "--about") about_window = true;
     else if (a == "--calibrate") calibrate = true;
+    else if (a == "--cameras-grid" && i + 1 < argc) cameras_grid = std::atoi(argv[++i]);
     else if (a == "--target-window") target_window = true;
     else if (a == "--gaze-overlay") gaze_overlay = true;
     else if (a == "--adjust-all") adjust_all = true;
@@ -13023,6 +14095,7 @@ int main(int argc, char** argv) {
             app.command(name, p.is_object() ? p : oi::Json::object());
           }
           if (calibrate) app.start_grid();
+          if (cameras_grid >= 0) app.open_cameras_grid(cameras_grid);
           if (view >= 0) app.select_view(view);
           if (!step.empty()) app.select_step(step);  // again: a step of the profile the runs loaded
           for (const auto& kv : sets) {

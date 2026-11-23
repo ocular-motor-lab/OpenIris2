@@ -232,8 +232,8 @@ class Models {
   void update(const ModelOut& out, const std::function<void(Model&)>& change) const;
 
  private:
-  /// The subject's iris width in effect (PLUGINS-SPEC 8.13) is the core's: any model made with one.
-  friend double iris_width(const SettingsSnapshot& s, const Models& models, int eye);
+  /// The iris width a calibration uses (PLUGINS-SPEC 8.13) is the eye model's in effect, whoever reads it.
+  friend double iris_width(const Models& models, int eye);
   ModelStore* store_ = nullptr;
 };
 

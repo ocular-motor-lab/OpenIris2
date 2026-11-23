@@ -200,6 +200,9 @@ std::array<std::vector<Stored>, kEyeCount> demo_frames(const std::vector<std::st
   IrisFrames::measure(nullptr);
   Tracker t;
   (void)t.load_profile("Demo video");
+  // No calibration in effect: the pupil step reads the eye model's pixel size (the largest pupil), so
+  // the profile's calibration, made from these frames, would shape them.
+  t.commands().invoke("models.reset", Json::object());
   t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model"})}});
   t.commands().invoke("pipeline.set", {{"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid", "test.iris_frames"}}});
   t.commands().invoke("playback.videos", {{"files", files}, {"loop", false}});
@@ -240,15 +243,24 @@ Json place_by_hand(Json placed) {
   return out;
 }
 
-/// The demo's rig gives no lens, so a placement's lens is its own: its center where the globe
-/// shows, its focal length what makes the globe's size at the rig's depth (place_eye). The globe
-/// moves as that lens does.
-Eye3D with_lens(const Eye3D& base, const Globe& g) {
+/// The eye whose globe shows at (g.cx, g.cy) with g.f mm a pixel at its pupil, through the camera
+/// `base` has (the rig's, never fitted: PLUGINS-SPEC 8.14 (d)): on the camera's ray there, as far as
+/// that size says (place_eye's, without the rig's distance weighed in).
+Eye3D with_globe(const Eye3D& base, const Globe& g) {
   Eye3D e = base;
-  e.camera.lens.cx = g.cx;
-  e.camera.lens.cy = g.cy;
-  e.camera.lens.f = g.f;
+  Vec3 ray = base.camera.frame_from_camera.turn(base.camera.lens.ray(g.cx, g.cy));
+  ray = ray / norm(ray);
+  e.center = base.camera.position() + (g.f * base.camera.lens.f / dot(ray, base.camera.forward()) + base.shape.pupil_distance_mm) * ray;
   return e;
+}
+
+/// Where `eye`'s globe shows and its pixel size at its pupil: with_globe's, back.
+Globe globe_of(const Eye3D& eye) {
+  Globe g;
+  const Vec3 to = eye.center - eye.camera.position();
+  if (!eye.camera.project(eye.center, g.cx, g.cy)) return g;
+  g.f = (norm(to) - eye.shape.pupil_distance_mm) * dot(to / norm(to), eye.camera.forward()) / eye.camera.lens.f;
+  return g;
 }
 
 struct Fitted {
@@ -272,22 +284,21 @@ Fitted fit_demo(const std::vector<std::string>& files, const std::array<std::vec
     const Eye3D& base = out.before[ei];
     const auto& mine = frames[ei];
     REQUIRE(mine.size() > 300);
-    const Globe from{base.camera.lens.cx, base.camera.lens.cy, base.camera.lens.f};
+    const Globe from = globe_of(base);
+    REQUIRE(from.f > 0);
     const std::size_t ref = refs[ei];
     REQUIRE(ref < mine.size());
     out.ref[ei] = ref;
     // The globe's size kept within 30 % of where it starts (a plain bound: the iris alone would let it
     // grow until the eye barely turns, a weak optimum).
-    auto score = [&](const Globe& g) { return std::abs(std::log(g.f / from.f)) < std::log(1.3) ? iris_mean_correlation(mine, ref, with_lens(base, g)) : 0.0; };
+    auto score = [&](const Globe& g) { return std::abs(std::log(g.f / from.f)) < std::log(1.3) ? iris_mean_correlation(mine, ref, with_globe(base, g)) : 0.0; };
     const Globe fitted = fit_globe(from, score, 45, 5);
-    out.after[ei] = with_lens(base, fitted);
+    out.after[ei] = with_globe(base, fitted);
     out.score_before[ei] = score(from);
     out.score_after[ei] = score(fitted);
-    // As a hand places it: where the globe shows, and the pixel size at its pupil, its depth the
-    // rig's (the eye on the lens's axis).
-    const double depth = dot(base.center - base.camera.position(), base.camera.forward());
+    // As a hand places it: where the globe shows, and the pixel size at its pupil.
     out.placed[key]["center"] = {fitted.cx, fitted.cy};
-    out.placed[key]["mm_per_px"] = (depth - base.shape.pupil_distance_mm) / fitted.f;
+    out.placed[key]["mm_per_px"] = fitted.f;
   }
   return out;
 }
@@ -795,8 +806,8 @@ JointFit joint_fit(const JointInput& in, const std::array<double, 4>& kappa_star
 // starts it, placed by hand there; the eye's corners (by hand, PLUGINS-SPEC 24.10 decision 7): the
 // outer ones where the lids meet in the pictures, the inner ones beyond them, where the margins
 // converge toward (read by eye). Kappa the typical 5° nasal; no zero: the camera where the profile's
-// rig puts it. Makes them again when the videos change; then the torsion reference, read through
-// them ([.demo-calibration]). Hidden: run it by its tag, [.sample-eye-models].
+// rig puts it. Makes them again when the videos change; then 1 target, which sets gaze's zero and
+// the torsion reference over the steady look ([.demo-calibration]). Hidden: run it by its tag, [.sample-eye-models].
 TEST_CASE("the demo videos' eye models, fitted by the iris, made again", "[.sample-eye-models]") {
   const auto files = find_sample_videos();
   if (!video_files_supported() || files.size() != 2) SKIP("needs OpenCV and the sample videos");
@@ -806,7 +817,9 @@ TEST_CASE("the demo videos' eye models, fitted by the iris, made again", "[.samp
   f.placed["right"]["corners"] = {{"inner", {-85.0, 125.0}}, {"outer", {285.0, 114.0}}};
   const Json result = place_by_hand(f.placed);
   const std::filesystem::path run = result["file"].get<std::string>();
-  CHECK(read_calibration_file(run)["models"].size() == 2);  // the eye model and the head model
+  // The eye model, the head model and the torsion reference (by hand's held frame; the demo's own,
+  // over the steady look, comes after it, from 1 target: [.demo-calibration]).
+  CHECK(read_calibration_file(run)["models"].size() == 3);
   const std::filesystem::path out = std::filesystem::path(files[0]).parent_path() / "JorgeEyeModels.json";
   std::filesystem::copy_file(run, out, std::filesystem::copy_options::overwrite_existing);
   WARN("the demo videos' eye models, fitted by the iris (mean correlation " << f.score_before[0] << " and " << f.score_before[1]

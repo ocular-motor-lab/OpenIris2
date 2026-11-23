@@ -447,7 +447,7 @@ TEST_CASE("dpi on the goggles' rendered eyes, tracked: P1 and P4 found where the
     REQUIRE(t.settings().set(cam + "height", 480).empty());
   }
   t.set_pipeline(Json{{"eye", Json::array({"pupil.centroid.approx", "glints.p1", "pupil.centroid", "dpi.p4"})}});
-  // No torsion step, so no Set torsion reference (it reads the step's iris pattern).
+  // No torsion step: the eye model alone.
   t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model"})}});
   INFO(Json(t.plugin_problems()).dump());
   REQUIRE(t.plugin_problems().empty());

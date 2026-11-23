@@ -18,7 +18,10 @@
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/videoio.hpp>
 
+#include "openiris/cameras.hpp"
 #include "openiris/clock.hpp"
+#include "openiris/eye_model.hpp"
+#include "openiris/eye_places.hpp"
 #include "openiris/play_together.hpp"
 #include "openiris/settings.hpp"
 
@@ -260,7 +263,30 @@ class SampleLoopSource : public FrameSource {
   [[nodiscard]] std::string name() const override { return "samples"; }
   /// The old OpenIris's sample videos: an eye seen through a mirror at about 0.07 mm per pixel.
   [[nodiscard]] std::optional<CameraRig> camera_rig(int camera) const override {
-    return default_camera_rig(eye_seen_by(camera), 0.07);  // 50 mm in front of its eye, facing it
+    // The demo videos' cameras, calibrated by the iris once (PLUGINS-SPEC 8.14 (d)), 2026-11-22: the
+    // iris found 172.5 px wide on the left eye's video and 169.0 px on the right's (the median over
+    // frames 190 to 240, the subject looking at the center), the front of the eye taken 36.5 mm from
+    // the camera (the 50 mm to the eye's center the old rig assumed), through a mirror; each turned
+    // so its eye's center shows where the demo's eye models put it, (172.3, 111.6) and (121.6, 95.7)
+    // px (the subject never looks into these cameras, so no pupil says it). Their files say nothing of
+    // their cameras; this is their setup's calibration, as a source of synthetic eyes gives its exact
+    // one.
+    const int eye = eye_seen_by(camera);
+    int width = 0, height = 0;
+    {
+      std::lock_guard lock(cams_mutex_);
+      if (camera >= 0 && camera < static_cast<int>(cams_.size())) {
+        width = cams_[static_cast<std::size_t>(camera)].width;
+        height = cams_[static_cast<std::size_t>(camera)].height;
+      }
+    }
+    CameraRig r;
+    if (!camera_by_iris(CameraRig{}, eye, width, height, eye == 0 ? 172.5 : 169.0, kTypicalIrisMm, 36.5, {kNaN, kNaN}, r)) {
+      return default_camera_rig(eye);  // its frames not read yet: not calibrated
+    }
+    const Vec3 center{.x = 0.0, .y = (eye == 0 ? 0.5 : -0.5) * kTypicalEyeDistanceMm, .z = 0.0};
+    (void)aim_camera(r, center, eye == 0 ? Point{172.3, 111.6} : Point{121.6, 95.7});
+    return r;
   }
 
   [[nodiscard]] std::vector<CameraInfo> cameras() const override {
@@ -470,8 +496,7 @@ class WebcamSource : public FrameSource {
     CameraRig r = camera_facing(CameraRig{}, Vec3{.x = 0, .y = 0, .z = 0}, 600.0);  // facing the point between the eyes
     r.head_fixed = false;
     r.mirror = false;
-    r.focal_length = 4.0;
-    r.pixel_size = 2.0;
+    r.focal_px = 4.0 / 2.0e-3;  // a 4 mm lens on 2 µm pixels, guessed: not calibrated
     return r;
   }
   /// The webcam by its index: another webcam has its own rig.

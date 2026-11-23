@@ -926,7 +926,7 @@ struct TorsionCase {
   std::vector<double>* camera_errors = nullptr;
 };
 
-/// Rendered eyes tracked with torsion.iris after Set torsion reference, then the eyes moving: each
+/// Rendered eyes tracked with torsion.iris after one target (the eye model and the torsion reference), then the eyes moving: each
 /// frame's torsion against the truth (the goggles see through a mirror: as displayed is as the
 /// subject sees it), the torsion step's, or after a slip the eye orientation's. Returns the errors of
 /// the frames compared, the pupil's edge all in view.
@@ -961,7 +961,7 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
       (void)t.add_step("head.slip");  // the slip, before the eyes, from the frames before (PLUGINS-SPEC 8.12 part 4)
     }
   }
-  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model", "torsion.reference"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model"})}});
   INFO(Json(t.plugin_problems()).dump());
   REQUIRE(t.plugin_problems().empty());
   // As fast as the frames render, in their own time (tests/rendered_support.hpp).
@@ -973,9 +973,7 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
     INFO(t.calibration_status()["result"].dump());
     REQUIRE(t.calibration_status()["result"]["ok"] == true);
   };
-  run("gaze.eye_model", "one_point");  // the eye model first: the iris is read through it
-  run("torsion.reference", "reference");
-  // The torsion step completes the reference with the iris pattern of the frames collected.
+  run("gaze.eye_model", "one_point");  // the eye model, and with it the torsion reference (none yet)
   REQUIRE(wait_until([&] {
     const auto m = t.models().get("oi/model/torsion_reference");
     return m && m->values.contains("left") && m->values["left"].contains("pattern") && m->values.contains("right") &&

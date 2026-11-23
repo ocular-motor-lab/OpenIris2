@@ -1,7 +1,7 @@
 {
   "openiris2_profile": 1,
   "name": "Realistic synthetic eyes, one camera per eye",
-  "description": "A physical eye model (Le Grand's eye, iris, lids, lashes) seen through goggles under an infrared LED, ray traced, with exact ground truth: the pupil through the cornea, P1 to P4, torsion. A camera on each eye, 60 Hz. Torsion from the iris after Set torsion reference (Calibrate), and the lids.",
+  "description": "A physical eye model (Le Grand's eye, iris, lids, lashes) seen through goggles under an infrared LED, ray traced, with exact ground truth: the pupil through the cornea, P1 to P4, torsion. A camera on each eye, 60 Hz. Torsion from the iris once the 3D eye model is calibrated (Calibrate), and the lids.",
   "source": {
     "type": "rendered"
   },
@@ -15,8 +15,7 @@
     ]
   },
   "calibration": [
-    "gaze.eye_model",
-    "torsion.reference"
+    "gaze.eye_model"
   ],
   "settings": {
     "source.rendered.camera0.roi.height": 300,

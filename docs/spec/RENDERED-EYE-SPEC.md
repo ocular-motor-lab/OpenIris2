@@ -81,7 +81,7 @@ optical frame (x along the optical axis, origin at the center of rotation):
 | Posterior lens | 5.90 | −6.0 | 11.90 | 1.336 (vitreous) |
 
 - **Cornea:** the cap of the anterior sphere out to the **limbus**, 5.85 mm from the axis (an iris
-  11.7 mm wide, white to white, the subject's `subject.iris_mm` by default), at x = 10.86 mm.
+  11.7 mm wide, white to white, the typical width by default), at x = 10.86 mm.
 - **Sclera:** a sphere of 12.335 mm around the center of rotation, the one that meets the cornea at
   the limbus. Diffuse and white in infrared, with a faint texture, and wet: it reflects the lights
   too (a scleral glint, not a Purkinje image) when the geometry puts one there.

@@ -47,6 +47,7 @@ class VarjoSource : public FrameSource {
     CameraRig r = default_camera_rig(eye_seen_by(camera), EyeShape{}.pupil_distance_mm / 150.0);
     r.sensor_width = kWidth;  // the synthetic eyes, drawn at the image's center
     r.sensor_height = kHeight;
+    r.calibration = CameraKnown::Typed;  // exact: the camera that draws them (PLUGINS-SPEC 8.14 (d))
     return r;
   }
   /// The simulated headset and a real one each have their own rig.

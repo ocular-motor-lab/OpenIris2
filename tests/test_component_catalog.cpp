@@ -23,7 +23,7 @@ TEST_CASE("every component in the build describes what it reads and produces") {
     REQUIRE_FALSE(p["user"].get<std::string>().empty());
     REQUIRE_FALSE(p["developer"].get<std::string>().empty());
     REQUIRE_FALSE(p["inputs"].empty());
-    // It produces something: outputs, or models its procedures fit (torsion.reference).
+    // It produces something: outputs, or models its procedures fit.
     bool fits = false;
     for (const auto& pr : p.value("procedures", Json::array())) fits = fits || !pr.value("outputs", Json::array()).empty();
     REQUIRE((!p["outputs"].empty() || fits));
@@ -114,7 +114,7 @@ TEST_CASE("settings that are one thing are declared as groups; numbers that name
   CHECK(roi->camera == 1);
   CHECK(roi->kind == GroupKind::Rectangle);
   for (const auto& d : descs) {
-    if (d.path == "calibration.display.monitor") CHECK(d.typed);
+    if (d.path == "rig.screen.monitor") CHECK(d.typed);
     if (d.path == "pipeline.pupil.threshold.left") CHECK_FALSE(d.group);
   }
 }
@@ -169,7 +169,7 @@ TEST_CASE("models: a step fits a model as an output and reads one as an input, n
   CHECK(fits("gaze.eye_model", "oi/model/eye"));
   CHECK(fits("head.reference", "oi/model/head_reference"));
   CHECK(fits("gaze.eye_model", "oi/model/head"));
-  CHECK(fits("torsion.reference", "oi/model/torsion_reference"));
+  CHECK(fits("gaze.eye_model", "oi/model/torsion_reference"));
 }
 
 TEST_CASE("models: a step that reads one is connected to the step that fits it, which runs later") {
@@ -177,7 +177,7 @@ TEST_CASE("models: a step that reads one is connected to the step that fits it, 
   REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
   const Json steps = t.pipeline_list()["steps"];
   CHECK(steps["pupil.centroid"]["inputs"]["oi/model/eye"]["from"] == "gaze.eye_model");
-  CHECK(steps["torsion.iris"]["inputs"]["oi/model/torsion_reference"]["from"] == "torsion.reference");
+  CHECK(steps["torsion.iris"]["inputs"]["oi/model/torsion_reference"]["from"] == "gaze.eye_model");
 }
 
 TEST_CASE("overlays: each mark draws a field of an output its step gives, of a type it can draw") {

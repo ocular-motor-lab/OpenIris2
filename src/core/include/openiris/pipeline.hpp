@@ -143,8 +143,8 @@ class StageRegistry : public Registry<StageInfo> {
 /// Registers the built-in stages (called once by the engine).
 void register_builtin_stages();
 void register_glint_stages();
-/// Torsion: the stage "torsion.iris", from the iris pattern, and the calibration "torsion.reference",
-/// which sets its reference (PLUGINS-SPEC 8.5, 8.5.1).
+/// Torsion: the stage "torsion.iris", from the iris pattern, against the torsion reference the 3D
+/// eye model's procedures set (PLUGINS-SPEC 8.5, 8.5.1).
 void register_torsion_stages();
 /// The eyelids for infrared cameras: "eyelids.edges" (PLUGINS-SPEC 24).
 void register_eyelid_stages();

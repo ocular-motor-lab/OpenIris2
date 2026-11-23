@@ -15,10 +15,9 @@
     ]
   },
   "calibration": [
-    "gaze.eye_model",
-    "torsion.reference"
+    "gaze.eye_model"
   ],
-  "calibration_files": ["JorgeEyeModels.json", "JorgeTorsionReference.json"],
+  "calibration_files": ["JorgeEyeModels.json", "JorgeOneTarget.json"],
   "settings": {},
   "monitor": {
     "panels": [

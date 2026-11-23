@@ -1019,7 +1019,7 @@ TEST_CASE("N targets on a recording's fixations: each target typed in where the 
   // PLUGINS-SPEC 8.8.3: a recording of the subject looking at a grid's targets one after another,
   // with nothing in it saying which or when, and no calibration in effect.
   const fs::path data = temp_folder("pb-fixations");
-  const std::vector<Target> grid = grid_targets(3, 10.0);
+  const std::vector<Target> grid = calibration_targets(9, 10.0, 1.0);
   const std::vector<std::size_t> order = {0, 1, 3, 5, 7, 2, 4, 6, 8};
   std::string folder;
   {

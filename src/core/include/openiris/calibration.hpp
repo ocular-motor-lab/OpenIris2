@@ -44,17 +44,14 @@ struct Model;
 bool model_eye_place(const nlohmann::json& head_model_values, int eye, Vec3& place);
 /// The eyes' places: where the head model has them (PLUGINS-SPEC 8.14), else a typical head's.
 [[nodiscard]] EyePlaces eye_places(const Model* head_model);
-/// The distance from the eyes to where the targets are (calibration.display.distance), mm.
+/// The distance from the eyes to where the targets are: the rig's screen (rig.screen.distance), mm.
 [[nodiscard]] double target_distance(const SettingsSnapshot& settings);
-/// Declares calibration.display.distance, the screen's distance from the subject's eyes: once, for
-/// the tracker and every calibration that reads it (a later declaration gets the same setting).
-Param<double> declare_display_distance(Settings& settings);
 
 /// A model (PLUGINS-SPEC 8.2): parameters that change only when something fits them.
 struct Model {
   std::string id;               ///< "oi/model/gaze_pupil"
   std::string source;           ///< "fitted", "by hand", "reference" (a head tracker's rest), "loaded"
-  std::string by;               ///< "gaze.pupil: Calibrate, 9 targets"
+  std::string by;               ///< "gaze.pupil: Start calibration"
   double fitted_at = kNaN;      ///< Host time (now() clock) when it was fitted.
   std::string wall_time;        ///< Local time of day, "10:42:03", for people.
   nlohmann::json values;        ///< The parameters (per eye when they differ).
@@ -83,6 +80,8 @@ class ModelStore {
   /// PLUGINS-SPEC 8.14): read like the others, replaced whenever what it's made from changes; never
   /// in all(), never cleared, never kept in a calibration file.
   void give(Model model);
+  /// Given no more (the cameras' model while a camera isn't calibrated, PLUGINS-SPEC 8.14 (d)).
+  void withdraw(const std::string& id);
   [[nodiscard]] std::vector<std::shared_ptr<const Model>> given() const;
 
  private:
@@ -94,7 +93,7 @@ class ModelStore {
 /// A procedure a calibration offers.
 struct ProcedureInfo {
   std::string id;           ///< "9point"
-  std::string name;         ///< "Calibrate, 9 targets"
+  std::string name;         ///< "Start calibration"
   std::string description;  ///< For people: what the subject does.
   /// Targets shown one after another; one target at (0, 0) for "look straight ahead".
   std::vector<Target> targets;
@@ -107,6 +106,18 @@ struct ProcedureInfo {
   /// The setting that is its targets' amplitude, in degrees from the center, if one is: what an
   /// interface changes to fit the targets on the screen. Empty: none.
   std::string amplitude_setting;
+  /// The setting that is its number of targets, if one is (a grid's size): shown with it as an option.
+  std::string count_setting;
+  /// The setting that is its targets' aspect ratio, width to height, if one is: shown with it as an option.
+  std::string aspect_setting;
+  /// A switch shown with the procedure, if it has one: a bool setting, its label for people, and a
+  /// model without which the switch is on whatever the setting says (1 target's "Also set the torsion
+  /// reference", on while none is in effect). Empty setting: none.
+  struct Option {
+    std::string setting;
+    std::string label;
+    std::string on_without_model;
+  } option;
   /// Learned from every frame of a file, not from targets: the output it learns from, which the
   /// file or the profile's steps must give (another tracker's gaze, "oi/gaze/reference", OMLAB-SPEC
   /// 5.1; or a measure, as gaze.iris's straight ahead, the median "oi/iris/center"). No targets; on
@@ -118,20 +129,14 @@ struct ProcedureInfo {
   /// they placed (calibration.place) is the frame's tag, `TaggedSample::placed`, for the fit.
   bool by_hand = false;
   /// Refined as frames come (PLUGINS-SPEC 8.8.4): no targets, nothing asked of the subject, live or
-  /// on a file playing. The core hands each frame it samples to the calibration's refiner(), which
-  /// refines between them on a thread of its own until it says it's done or the person says to use
-  /// what it has (calibration.finish); what it found is its frame's tag for the fit, as a placement
-  /// by hand is.
+  /// on a file playing, until it says it's done or the person says to use what it has
+  /// (calibration.finish). Its calibration makes the run (Calibration::run).
   bool refines = false;
 };
 
-/// An image a step gave on a collected frame (PLUGINS-SPEC 3.2), held for the fit, not copied: a
-/// procedure whose component reads it gets it with each frame it collects.
-struct TaggedImage {
-  int view = -1;
-  const OutputDef* def = nullptr;
-  std::shared_ptr<const StepImage> image;
-};
+struct HeldImage;  // calibration_file.hpp
+class CalibrationRun;  // calibration_run.hpp
+class RunControl;
 
 /// One sample collected during a procedure, with the target shown: a copy, kept until the fit.
 struct TaggedSample {
@@ -145,10 +150,9 @@ struct TaggedSample {
   /// Each eye's own direction to the target, from its place (PLUGINS-SPEC 8.12): what a fit of one
   /// eye uses. Set by place_eye_targets() before the fit.
   std::array<Target, kEyeCount> eyes{};
-  /// The images the component reads, as steps gave them on this frame (none in a calibration file).
-  std::vector<TaggedImage> images;
-  /// Image `in` of view `view` on this frame, or nullptr.
-  [[nodiscard]] const StepImage* image(const ImageIn& in, int view) const;
+  /// The cameras' images of this frame, when its run kept them (the 3D eye model's reference frame
+  /// for torsion); none in a calibration file.
+  std::shared_ptr<const std::vector<HeldImage>> cameras;
 };
 
 /// Sets each sample's eyes' directions to its target, from the eyes' places (eye_places(), the head
@@ -156,26 +160,6 @@ struct TaggedSample {
 /// targets' distance in `settings`. The core calls it before every fit, live and when fitting again
 /// from a file (with the models in effect when it ran).
 void place_eye_targets(std::vector<TaggedSample>& samples, const SettingsSnapshot& settings, const Model* head_model);
-
-struct HeldImage;  // calibration_file.hpp
-
-/// A procedure that refines as frames come (ProcedureInfo::refines). The core calls take() with each
-/// frame it samples (on one thread) and refine() again and again (on another), until refine() says
-/// it's done or the person says to use what it has; then result() goes to the calibration's fit.
-class Refiner {
- public:
-  virtual ~Refiner() = default;
-  /// A frame as it came: its sample and each camera's gray image, copies, the refiner's to keep. May
-  /// be called while refine() runs.
-  virtual void take(std::shared_ptr<const SampleBlock> sample, std::vector<HeldImage> images) = 0;
-  /// One round of refining on what it has (a fraction of a second or so): how it stands, for the
-  /// interface (calibration.refining), at least {"done": bool, "message": "…"}; done when what it
-  /// found is ready.
-  virtual nlohmann::json refine() = 0;
-  /// What it found, for the calibration's fit: a frame and its tag (TaggedSample::placed). Ready once
-  /// refine() has run; also when the person says to use what it has before it's done.
-  [[nodiscard]] virtual TaggedSample result() = 0;
-};
 
 struct FitResult {
   bool ok = false;
@@ -268,13 +252,12 @@ class Calibration {
                                                const Models& models, const SettingsSnapshot& settings) const {
     return nlohmann::json::object();
   }
-  /// A procedure that refines as frames come (ProcedureInfo::refines): its refiner, from the models
-  /// in effect and the settings when it starts. nullptr: it can't start (the refiner says why by
-  /// throwing std::runtime_error).
-  [[nodiscard]] virtual std::unique_ptr<Refiner> refiner(const std::string& procedure, const Models& models,
-                                                         SettingsSnapshotPtr settings) {
-    return nullptr;
-  }
+  /// A calibration's run (calibration_run.hpp): made when it starts, fed the frames as they come; what it
+  /// collects goes to fit(). The default is the library's run its ProcedureInfo calls for (targets, a
+  /// stretch or the fixations of a file, the reference tracker over a file); a calibration makes its
+  /// own for a procedure placed by hand or refined. Throws CommandError when it can't start.
+  [[nodiscard]] virtual std::unique_ptr<CalibrationRun> run(const ProcedureInfo& info, const nlohmann::json& options,
+                                                          RunControl& core);
   /// Every sample, on the live thread, after the stages: calibrated data from the measures and the
   /// models in effect. Must be fast and must not allocate.
   virtual void apply(SampleBlock& s, const Models& models, const SettingsSnapshot& settings) {}
@@ -302,8 +285,7 @@ class CalibrationRegistry : public Registry<CalibrationInfo> {
 
 /// Registers the core's calibrations: "gaze.eye_model" (gaze from a model of the eye),
 /// "gaze.pupil" (gaze by a regression fitted on targets) and "head.reference" (a head tracker's
-/// heading and position at rest, with a gaze calibration's one target). "torsion.reference" comes
-/// with the torsion stages.
+/// heading and position at rest, with a gaze calibration's one target).
 void register_builtin_calibrations();
 /// "head.reference": the head at rest, a tracker's reference (PLUGINS-SPEC 8.12 part 4), in
 /// stages_head.cpp.
@@ -314,8 +296,19 @@ void register_eye_model_calibration();
 /// which components' regressions share, is gaze_regression.hpp.
 void register_regression_calibrations();
 
-/// The targets of an n × n grid (n odd) spanning ±amplitude degrees, center first.
-std::vector<Target> grid_targets(int n, double amplitude);
+/// A calibration's targets, by how many (the PI): 3 in a row, 5 in a cross, 9 in a 3 × 3 grid, 13
+/// the 9 and one in the middle of each quadrant; the outer ones `amplitude` degrees from the center
+/// horizontally and amplitude / aspect vertically (aspect: their width to their height, 4:3 on most
+/// screens); the center first, then from the top, left to right (the 13's four last). Any other
+/// count: none.
+std::vector<Target> calibration_targets(int count, double amplitude, double aspect);
+/// The counts calibration_targets lays out, as a choice setting's values: "3", "5", "9", "13".
+const std::vector<std::string>& calibration_target_counts();
+/// The targets' aspect ratios, width to height, as a choice setting's values: "1:1", "5:4", "4:3",
+/// "16:10", "16:9".
+const std::vector<std::string>& calibration_target_aspects();
+/// One of those as a number, width over height ("4:3": 1.33); 1 for a value that isn't "w:h".
+double aspect_ratio(const std::string& choice);
 
 /// The local time of day, "10:42:03".
 std::string wall_time_now();

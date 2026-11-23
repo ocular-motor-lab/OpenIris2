@@ -3,6 +3,7 @@
 #include "openiris/sample_codec.hpp"
 #include "openiris/component_catalog.hpp"
 #include "openiris/tracker.hpp"
+#include "openiris/cameras.hpp"
 #include "openiris/log.hpp"
 #include "openiris/app_folders.hpp"
 #include "openiris/plugin_loader.hpp"
@@ -27,6 +28,7 @@
 
 #include "openiris/clock.hpp"
 #include "openiris/eye_model.hpp"
+#include "openiris/eye_places.hpp"
 #include "openiris/simulated_subject.hpp"
 #include "openiris/synthetic.hpp"
 #include "openiris/pupil.hpp"
@@ -37,6 +39,9 @@ namespace oi {
 namespace fs = std::filesystem;
 
 namespace {
+
+/// Why a calibration that needs the cameras waits (PLUGINS-SPEC 8.14 (d)).
+constexpr const char* kCamerasNotCalibrated = "The cameras aren't calibrated: calibrate them first (Calibrate, Cameras).";
 
 constexpr double kHistorySeconds = 10.0;
 // What a recording writes besides the camera videos (samples, events, frame lists, shapes): a
@@ -187,25 +192,9 @@ Tracker::Tracker() {
   settings_.declare_text("recording.session_name", "", "Name of the next session (a date and time is added); empty: \"session\".");
   settings_.declare_text("recording.participant", "",
                          "Who is recorded (an ID such as P012). Starts the recording's folder name, and is saved with it.");
-  // The subject's iris width (PLUGINS-SPEC 8.13): the core's, whatever the profile.
-  declare_subject(settings_);
-  // Where calibration targets are shown (the display model, PLUGINS-SPEC 8.2): the interface's
-  // target window, or a remote client that shows them itself.
-  {
-    ParamDesc monitor;  // a screen's number names it: typed (UI-SPEC 13.3)
-    monitor.path = "calibration.display.monitor";
-    monitor.type = ParamType::Int;
-    monitor.default_value = std::int64_t{0};
-    monitor.min = 0;
-    monitor.max = 16;
-    monitor.help = "Screen for the targets: 0 picks a second screen if there is one; 1, 2… a given screen.";
-    monitor.typed = true;
-    monitor.named = {{std::int64_t{0}, "A second screen if there is one"}};
-    settings_.declare(std::move(monitor));
-  }
-  (void)declare_display_distance(settings_);
-  settings_.declare_double("calibration.display.width", 0, 0, 5000, "mm",
-                           "The screen's visible width (0: as the screen reports it).");
+  // What the cameras share, the lights and the screen the targets are shown on (PLUGINS-SPEC 8.2,
+  // 8.14): the rig's, whatever the source.
+  declare_rig_shared(settings_);
   settings_.declare_bool("recording.raw_video", true, "Record the raw frames of every camera.");
   settings_.declare_choice("recording.video_format", "oivid", {"oivid", "mkv", "mp4"},
                            "The camera videos' format. oivid: lossless and fastest, OpenIris's own. mkv: FFV1, lossless "
@@ -226,6 +215,20 @@ Tracker::Tracker() {
     return s == State::Idle || s == State::Error;
   });
   settings_.set_event_sink([this](const std::string& m) { add_event("settings", m); });
+  // A camera's measured number a person types (its pose, its lens) types the camera in, as one change,
+  // unless the same change says how it's known (PLUGINS-SPEC 8.14 (d)).
+  settings_.set_brings([](const std::vector<std::pair<std::string, Value>>& changed) {
+    std::vector<std::pair<std::string, Value>> out;
+    for (const auto& [path, v] : changed) {
+      int c = -1;
+      if (!camera_measure_path(path, c)) continue;
+      const std::string known = camera_rig_prefix(c) + "calibration";
+      const bool said = std::any_of(changed.begin(), changed.end(), [&](const auto& pv) { return pv.first == known; }) ||
+                        std::any_of(out.begin(), out.end(), [&](const auto& pv) { return pv.first == known; });
+      if (!said) out.emplace_back(known, std::string(to_string(CameraKnown::Typed)));
+    }
+    return out;
+  });
   // What a settings change changes for an interface (ENGINE-SPEC 5.2): declarations; the profile's
   // unsaved changes; the source's cameras and eyes; the recording's columns.
   settings_.on_change([this](const SettingsChange& c) {
@@ -240,7 +243,7 @@ Tracker::Tracker() {
       bool shared = false;
       for (const auto& [path, value] : c.values) {
         constexpr std::string_view kCam = "rig.camera";
-        if (path == kRigLights || path == kRigLightsFixedTo) shared = true;
+        if (rig_shared_path(path)) shared = true;
         if (path.rfind(kCam, 0) != 0) continue;
         const int cam = std::atoi(path.c_str() + kCam.size());
         if (std::find(cameras.begin(), cameras.end(), cam) == cameras.end()) cameras.push_back(cam);
@@ -294,8 +297,7 @@ Tracker::Tracker() {
 }
 
 Tracker::~Tracker() {
-  refine_stop_ = true;
-  join_refining();
+  stop_procedure();  // a run that outlasts tracking ends too
   stop();
   // A recording stopped for want of space finishes closing; a write test finishes.
   {
@@ -922,10 +924,15 @@ void Tracker::declare_plugins() {
     }
   };
   declare_eye_steps(0, live_eye_steps_);
+  calibration_reads_cameras_.assign(calibrations_.size(), false);
   for (std::size_t i = 0; i < calibrations_.size(); ++i) {
     Declarations d(settings_, "calibration." + calibration_steps_[i].id + ".", calibration_steps_[i].id, k++);
     calibrations_[i]->declare(d);
     decls.push_back(d.take());
+    // Whether it needs the cameras' model (PLUGINS-SPEC 8.14 (d)): then it waits for the cameras.
+    for (const auto& in : decls.back().inputs) {
+      if (in.required && in.def != nullptr && in.def->id == out::ModelCamera::kId) calibration_reads_cameras_[i] = true;
+    }
   }
   // Those that read ahead run after the calibrations (they may read gaze), beside the live path.
   declare_eye_steps(live_eye_steps_, model.size());
@@ -1566,8 +1573,12 @@ Json Tracker::calibration_list() const {
     on_file = playback_.has_value();
   }
   const auto produced = produced_outputs();
+  const bool cameras_known = models_.get(out::ModelCamera::kId) != nullptr;
   Json calibrations = Json::array();
-  for (const auto& c : calibrations_) {
+  for (std::size_t ci = 0; ci < calibrations_.size(); ++ci) {
+    const auto& c = calibrations_[ci];
+    // Waiting for the cameras (PLUGINS-SPEC 8.14 (d)): every procedure of one that needs them.
+    const bool waits = !cameras_known && ci < calibration_reads_cameras_.size() && calibration_reads_cameras_[ci];
     Json procs = Json::array();
     for (const auto& p : c->procedures(*snap)) {
       Json targets = Json::array();
@@ -1592,8 +1603,25 @@ Json Tracker::calibration_list() const {
         if (!on_file || !given) proc["needs"] = learns_from_needs(p.reference);
       }
       if (!p.amplitude_setting.empty()) proc["amplitude_setting"] = p.amplitude_setting;
+      if (!p.count_setting.empty()) proc["count_setting"] = p.count_setting;
+      if (!p.aspect_setting.empty()) proc["aspect_setting"] = p.aspect_setting;
+      if (!p.option.setting.empty()) {
+        // The procedure's switch: on regardless while its model is missing (forced).
+        const bool forced = !p.option.on_without_model.empty() && models_.get(p.option.on_without_model) == nullptr;
+        const int at = snap->index_of(p.option.setting);
+        const bool set = at >= 0 && std::holds_alternative<bool>(snap->value(at)) && std::get<bool>(snap->value(at));
+        proc["option"] = {{"setting", p.option.setting},
+                          {"label", p.option.label},
+                          {"on", forced || set},
+                          {"forced", forced},
+                          {"model", p.option.on_without_model}};
+      }
       if (p.by_hand) proc["by_hand"] = true;  // no targets: placed on a frame (PLUGINS-SPEC 8.8.1)
       if (p.refines) proc["refines"] = true;  // no targets: refined as the frames come (PLUGINS-SPEC 8.8.4)
+      if (waits) {
+        proc["ready"] = false;
+        proc["needs"] = kCamerasNotCalibrated;
+      }
       procs.push_back(std::move(proc));
     }
     calibrations.push_back({{"name", c->name()}, {"procedures", procs}});
@@ -1604,25 +1632,461 @@ Json Tracker::calibration_list() const {
   // 8.14), with where the rig came from and its values (an interface draws the eye model through it).
   Json given = Json::array();
   for (const auto& m : models_.given()) given.push_back(m->to_json());
-  // The subject's iris width, per eye, and what holds it: a model in effect made with it (PLUGINS-SPEC 8.13).
-  Json iris = Json::object();
-  const auto locks = iris_locks(models_);
-  for (int e = 0; e < kEyeCount; ++e) {
-    const IrisLock& l = locks[static_cast<std::size_t>(e)];
-    Json eye = {{"mm", l.locked() ? l.mm : subject_iris_mm(*snap, e)}};
-    if (l.locked()) eye["locked"] = {{"model", l.model}, {"reason", iris_lock_reason(l)}};
-    iris[e == 0 ? "left" : "right"] = std::move(eye);
-  }
-  return {{"calibrations", calibrations}, {"models", models}, {"given", given}, {"subject", {{"iris_mm", iris}}}};
+  return {{"calibrations", calibrations},
+          {"models", models},
+          {"given", given},
+          {"cameras", cameras_status()}};
 }
+
+HeldFrame Tracker::held_frame() {
+  // The frame shown now: the latest sample and the frames it was measured on, which publish()
+  // keeps together. Copied here, off the live thread; the frames go back to their pool at once.
+  SampleRef sample;
+  std::array<FrameRef, kMaxCameras> frames{};
+  int count = 0;
+  const double give_up = now() + 2.0;  // just started: the first frame, if it comes soon
+  while (true) {
+    {
+      std::lock_guard lock(data_mutex_);
+      sample = latest_;
+      count = published_frames_count_;
+      for (int c = 0; c < count; ++c) frames[static_cast<std::size_t>(c)] = published_frames_[static_cast<std::size_t>(c)];
+    }
+    if (sample || now() > give_up) break;
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  if (!sample) throw CommandError("no frame yet: wait for the cameras");
+  HeldFrame held;
+  held.sample = std::shared_ptr<const SampleBlock>(SampleBlock::copy_of(*sample));
+  held.cameras = std::make_shared<const std::vector<HeldImage>>(held_images_of(frames, count));
+  return held;
+}
+
+// ---- The Cameras stage (PLUGINS-SPEC 8.14 (d)) ----
+
+Json Tracker::cameras_status() const {
+  const auto snap = settings_.snapshot();
+  std::size_t n = 0;
+  {
+    std::lock_guard lock(rig_mutex_);
+    n = rig_origins_.size();
+  }
+  std::shared_lock lock(source_mutex_);
+  Json out = Json::array();
+  for (std::size_t c = 0; c < n; ++c) {
+    const CameraRig rig = camera_rig(*snap, static_cast<int>(c));
+    const int eye = source_ ? source_->eye_seen_by(static_cast<int>(c)) : -1;
+    out.push_back({{"camera", c},
+                   {"eye", eye == 0 ? "left" : eye == 1 ? "right" : "both"},
+                   {"calibration", to_string(rig.calibration)},
+                   {"focal_px", rig.focal_px}});
+  }
+  return out;
+}
+
+Json Tracker::cameras_iris() {
+  const HeldFrame held = held_frame();
+  const SampleBlock& s = *held.sample;
+  const SampleLayout& layout = s.layout();
+  const auto snap = settings_.snapshot();
+  Json cameras = Json::array();
+  for (const auto& im : *held.cameras) {
+    // The distance to the front of the eye the rig says now, to start from: a person measures it.
+    const CameraRig rig = camera_rig(*snap, im.camera);
+    int eye_seen = -1;
+    {
+      std::shared_lock lock(source_mutex_);
+      if (source_) eye_seen = source_->eye_seen_by(im.camera);
+    }
+    const double side = eye_seen == 0 ? 0.5 : eye_seen == 1 ? -0.5 : 0.0;
+    const double distance =
+        norm(Vec3{.x = rig.x, .y = rig.y - side * kTypicalEyeDistanceMm, .z = rig.z}) - EyeShape{}.apex_mm();
+    Json eyes = Json::array();
+    for (int v = 0; v < layout.view_count(); ++v) {
+      if (s.info.views[static_cast<std::size_t>(v)].camera != im.camera) continue;
+      Json e = {{"eye", to_string(layout.view_eye(v))}};
+      const auto pc = s.read<out::PupilCenter>(v);
+      const auto el = s.read<out::PupilEllipse>(v);
+      if (pc.good() && el.good() && el->ellipse.major > 0) {
+        e["pupil"] = {pc->center.x, pc->center.y};
+        std::vector<IrisMask> glints;
+        if (const auto g = s.read<out::Glints>(v); g.good()) {
+          for (std::int32_t k = 0; k < g->glints.count; ++k) {
+            const auto& it = g->glints.items[static_cast<std::size_t>(k)];
+            if (std::isnan(it.position.x) || std::isnan(it.position.y)) continue;
+            const double r = (std::isfinite(it.size) ? it.size / 2 : 0.0) + 2;  // the torsion step's halo
+            glints.push_back({.x = it.position.x, .y = it.position.y, .r2 = r * r});
+          }
+        }
+        if (LimbusFound f; iris_on(im, {pc->center.x, pc->center.y}, el->ellipse.major / 2, glints, f)) {
+          e["iris_px"] = f.width_px;
+          Json pts = Json::array();
+          for (const Point& q : f.points) pts.push_back({q.x, q.y});
+          e["points"] = std::move(pts);
+        }
+      }
+      eyes.push_back(std::move(e));
+    }
+    std::string pixels;
+    append_base64(pixels, im.gray.data(), im.gray.size());
+    cameras.push_back({{"camera", im.camera},
+                       {"roi", {im.roi.x, im.roi.y, im.roi.width, im.roi.height}},
+                       {"width", im.width},
+                       {"height", im.height},
+                       {"pixels", std::move(pixels)},
+                       {"eyes", std::move(eyes)},
+                       {"distance_mm", distance}});
+  }
+  return {{"frame", s.info.frame_number}, {"cameras", std::move(cameras)}};
+}
+
+Json Tracker::cameras_by_iris(const Json& p) {
+  const double distance = p.value("distance_mm", 0.0);
+  if (!(distance > 0)) throw CommandError("distance_mm: from the camera to the front of the eye, roughly");
+  if (!p.contains("cameras") || !p["cameras"].is_array() || p["cameras"].empty()) {
+    throw CommandError("cameras: [{\"camera\": N, \"iris_px\": [w, …]}, …], each camera's irises as they look");
+  }
+  const auto snap = settings_.snapshot();
+  std::vector<int> done;
+  std::string said;
+  {
+    std::shared_lock lock(source_mutex_);
+    if (!source_) throw CommandError("no cameras");
+    const auto infos = source_->cameras();
+    for (const auto& one : p["cameras"]) {
+      const int c = one.value("camera", -1);
+      if (c < 0 || c >= static_cast<int>(infos.size())) throw CommandError("no camera " + std::to_string(c));
+      std::vector<double> widths;
+      const Json w = one.value("iris_px", Json());
+      for (const auto& x : w.is_array() ? w : Json::array({w})) {
+        if (x.is_number() && x.get<double>() > 0) widths.push_back(x.get<double>());
+      }
+      if (widths.empty()) throw CommandError("camera " + std::to_string(c) + ": no iris marked");
+      double sum = 0;
+      for (const double x : widths) sum += x;
+      const double iris_px = sum / static_cast<double>(widths.size());  // a camera that sees both eyes: their mean
+      const int eye = source_->eye_seen_by(c);
+      const double iris_mm = kTypicalIrisMm;  // assumed: nobody knows their own (PLUGINS-SPEC 8.13)
+      // Where the pupils showed (the subject looking into the camera): the camera turned to show them
+      // there; for both eyes, their midpoint.
+      Point pupil_at{kNaN, kNaN};
+      if (const Json pupils = one.value("pupils", Json::array()); pupils.is_array() && !pupils.empty()) {
+        double sx = 0, sy = 0;
+        for (const auto& q : pupils) sx += q[0].get<double>(), sy += q[1].get<double>();
+        pupil_at = {sx / static_cast<double>(pupils.size()), sy / static_cast<double>(pupils.size())};
+      }
+      CameraRig rig;
+      const auto& info = infos[static_cast<std::size_t>(c)];
+      if (!camera_by_iris(camera_rig(*snap, c), eye, info.width, info.height, iris_px, iris_mm, distance, pupil_at, rig)) {
+        throw CommandError("camera " + std::to_string(c) + ": its frame's size isn't known yet");
+      }
+      set_camera_rig(settings_, c, rig, ChangeOrigin::Code);
+      done.push_back(c);
+      char buf[200];
+      std::snprintf(buf, sizeof buf, "%scamera %d: the iris %.1f px at %.1f mm, %.1f mm assumed → focal length %.0f px", said.empty() ? "" : "; ",
+                    c, iris_px, distance, iris_mm, rig.focal_px);
+      said += buf;
+    }
+  }
+  save_rig_edits(done, false);  // the setup's: kept on this computer (PLUGINS-SPEC 8.9)
+  update_camera_model();
+  add_event("cameras", "Cameras calibrated by the iris: " + said);
+  return {{"cameras", cameras_status()}, {"message", said}};
+}
+
+Json Tracker::cameras_target(const Json& p) {
+  const int want = std::clamp(p.value("frames", 1), 1, 500);
+  // The frames shown, one after another, each camera's image summed: the noise averages out (the old
+  // OpenIris averaged 20). A camera's window moved: from there again. No new frame within a second
+  // (a paused file): the frames so far.
+  HeldFrame h = held_frame();
+  std::uint64_t last = h.sample->info.frame_number;
+  std::vector<HeldImage> images = *h.cameras;
+  std::vector<std::vector<std::uint32_t>> sums;
+  auto restart = [&] {
+    sums.clear();
+    for (const HeldImage& im : images) sums.emplace_back(im.gray.begin(), im.gray.end());
+  };
+  restart();
+  int frames = 1;
+  double give_up = now() + 1.0;
+  auto newest = [this] {  // the frame shown now, without copying it
+    std::lock_guard lock(data_mutex_);
+    return latest_ ? latest_->info.frame_number : std::uint64_t{0};
+  };
+  while (frames < want && now() < give_up) {
+    if (newest() == last) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+      continue;
+    }
+    h = held_frame();
+    if (h.sample->info.frame_number == last) continue;
+    last = h.sample->info.frame_number;
+    give_up = now() + 1.0;
+    const std::vector<HeldImage>& next = *h.cameras;
+    bool same = next.size() == images.size();
+    for (std::size_t i = 0; same && i < next.size(); ++i) {
+      same = next[i].camera == images[i].camera && next[i].roi == images[i].roi && next[i].gray.size() == images[i].gray.size();
+    }
+    if (!same) {
+      images = next;
+      restart();
+      frames = 1;
+      continue;
+    }
+    for (std::size_t i = 0; i < next.size(); ++i) {
+      for (std::size_t k = 0; k < next[i].gray.size(); ++k) sums[i][k] += next[i].gray[k];
+    }
+    ++frames;
+  }
+  const auto snap = settings_.snapshot();
+  Json cameras = Json::array();
+  for (std::size_t i = 0; i < images.size(); ++i) {
+    HeldImage& im = images[i];
+    for (std::size_t k = 0; k < im.gray.size(); ++k) {
+      im.gray[k] = static_cast<std::uint8_t>((sums[i][k] + static_cast<std::uint32_t>(frames / 2)) / static_cast<std::uint32_t>(frames));
+    }
+    const CameraRig rig = camera_rig(*snap, im.camera);
+    int eye = -1;
+    {
+      std::shared_lock lock(source_mutex_);
+      if (source_) eye = source_->eye_seen_by(im.camera);
+    }
+    // The camera from the eye's center as the rig says now, to start the distance from.
+    const Vec3 eye_center = eye >= 0 ? usual_eye_places()[static_cast<std::size_t>(eye)] : Vec3{.x = 0.0, .y = 0.0, .z = 0.0};
+    Json c = {{"camera", im.camera},
+              {"eye", eye == 0 ? "left" : eye == 1 ? "right" : "both"},
+              {"mirror", rig.mirror},
+              {"to_eye_mm", norm(Vec3{.x = rig.x, .y = rig.y, .z = rig.z} - eye_center)},
+              {"roi", {im.roi.x, im.roi.y, im.roi.width, im.roi.height}},
+              {"width", im.width},
+              {"height", im.height}};
+    DotGridFound g;
+    if (find_dot_grid(im.gray.data(), im.width, im.height, im.width, im.roi.x, im.roi.y, g)) {
+      c["grid"] = to_json(g);
+      c["problem"] = target_problem(g, rig.mirror, eye);
+    } else {
+      c["problem"] = "no grid in view: more light, better focus, or grid B (bigger dots)";
+    }
+    std::string pixels;
+    append_base64(pixels, im.gray.data(), im.gray.size());
+    c["pixels"] = std::move(pixels);
+    cameras.push_back(std::move(c));
+  }
+  return {{"frame", last}, {"frames", frames}, {"cameras", std::move(cameras)}};
+}
+
+Json Tracker::cameras_by_target(const Json& p) {
+  TargetOptions o;
+  o.ruler_x_mm = p.value("ruler_x_mm", kTargetRulerMm);
+  o.ruler_y_mm = p.value("ruler_y_mm", kTargetRulerMm);
+  o.eye_behind_mm = p.value("eye_behind_mm", o.eye_behind_mm);
+  o.distance_mm = p.value("distance_mm", o.distance_mm);
+  o.k1 = p.value("k1", true);
+  const bool apply = p.value("apply", false);
+  if (!p.contains("views") || !p["views"].is_array() || p["views"].empty()) {
+    throw CommandError("views: [{\"position_mm\": p, \"cameras\": [{\"camera\": N, \"frames\": n, \"grid\": the grid "
+                       "cameras.target found}, …]}, …]");
+  }
+  std::map<int, std::vector<TargetView>> by_camera;
+  for (const auto& v : p["views"]) {
+    const double position = v.value("position_mm", kNaN);
+    if (!std::isfinite(position)) throw CommandError("each view needs its position_mm");
+    for (const auto& c : v.value("cameras", Json::array())) {
+      TargetView tv;
+      tv.position_mm = position;
+      tv.frames = c.value("frames", 1);
+      if (!from_json(c.value("grid", Json()), tv.grid)) throw CommandError("a view's grid isn't one cameras.target gives");
+      by_camera[c.value("camera", -1)].push_back(std::move(tv));
+    }
+  }
+  const auto snap = settings_.snapshot();
+  Json results = Json::array();
+  std::vector<std::pair<int, CameraRig>> fitted;
+  std::string said, failed;
+  {
+    std::shared_lock lock(source_mutex_);
+    if (!source_) throw CommandError("no cameras");
+    const auto infos = source_->cameras();
+    for (const auto& [c, views] : by_camera) {
+      if (c < 0 || c >= static_cast<int>(infos.size())) throw CommandError("no camera " + std::to_string(c));
+      const int eye = source_->eye_seen_by(c);
+      const auto& info = infos[static_cast<std::size_t>(c)];
+      TargetFit fit;
+      std::string why;
+      Json r = {{"camera", c}, {"eye", eye == 0 ? "left" : eye == 1 ? "right" : "both"}, {"views", views.size()}};
+      if (!camera_by_target(camera_rig(*snap, c), eye, info.width, info.height, views, o, fit, why)) {
+        r["error"] = why;
+        failed += (failed.empty() ? "" : "; ") + ("camera " + std::to_string(c) + ": " + why);
+        results.push_back(std::move(r));
+        continue;
+      }
+      double lo = views[0].position_mm, hi = lo;
+      for (const TargetView& v : views) lo = std::min(lo, v.position_mm), hi = std::max(hi, v.position_mm);
+      r.update({{"grid", printed_grids()[static_cast<std::size_t>(fit.grid)].name},
+                {"grid_eye", fit.eye == 0 ? "left" : "right"},
+                {"dots", fit.dots},
+                {"distance_measured", fit.distance_measured},
+                {"rms_px", fit.rms_px},
+                {"view_rms_px", fit.view_rms_px},
+                {"rms_um", 1000 * fit.rms_px / fit.px_per_mm},
+                {"px_per_mm", fit.px_per_mm},
+                {"focal_px", fit.rig.focal_px},
+                {"focal_spread_px", fit.focal_spread_px},
+                {"k1", fit.rig.k1},
+                {"k1_spread", fit.k1_spread},
+                {"distance_mm", fit.distance_mm},
+                {"distance_spread_mm", fit.distance_spread_mm},
+                {"azimuth_deg", fit.azimuth_deg},
+                {"azimuth_spread_deg", fit.azimuth_spread_deg},
+                {"elevation_deg", fit.elevation_deg},
+                {"elevation_spread_deg", fit.elevation_spread_deg},
+                {"head_up_deg", fit.head_up_deg},
+                {"roll_spread_deg", fit.roll_spread_deg},
+                {"rig", to_json(fit.rig)}});
+      results.push_back(std::move(r));
+      fitted.emplace_back(c, fit.rig);
+      char buf[320];
+      std::snprintf(buf, sizeof buf,
+                    "%scamera %d: grid %s, %zu views from %.2f to %.2f mm, error %.3f px; focal length %.0f px, %.1f mm from "
+                    "the eye's center%s",
+                    said.empty() ? "" : "; ", c, printed_grids()[static_cast<std::size_t>(fit.grid)].name, views.size(), lo, hi,
+                    fit.rms_px, fit.rig.focal_px, fit.distance_mm,
+                    fit.distance_measured ? "" : " (one position: the distance assumed)");
+      said += buf;
+    }
+  }
+  if (apply) {
+    // All or nothing: a camera that can't be calibrated stops the others too.
+    if (!failed.empty()) throw CommandError(failed);
+    std::vector<int> done;
+    for (const auto& [c, rig] : fitted) {
+      set_camera_rig(settings_, c, rig, ChangeOrigin::Code);
+      done.push_back(c);
+    }
+    save_rig_edits(done, false);  // the setup's: kept on this computer (PLUGINS-SPEC 8.9)
+    update_camera_model();
+    add_event("cameras", "Cameras calibrated with the printed dot grid: " + said);
+  }
+  return {{"results", std::move(results)}, {"cameras", cameras_status()}, {"message", said}};
+}
+
+// ---- The procedure running (calibration_run.hpp, PLUGINS-SPEC 8.4) ----
+
+/// What a run asks of the core, and what it reads from it: the tracker's, for the run's calibration.
+class Tracker::RunCore : public RunControl {
+ public:
+  RunCore(Tracker& t, std::string component) : t_(t), component_(std::move(component)) {}
+
+  double show_target(bool visible, const Target& at) override {
+    std::shared_lock lock(t_.source_mutex_);
+    SimulatedSubject* subject = t_.source_ ? t_.source_->subject() : nullptr;
+    if (subject == nullptr) return kNaN;  // a real subject sees the target now
+    if (!visible) {
+      subject->look_away();
+      return kNaN;
+    }
+    return subject->look_at(at, target_distance(*t_.settings_.snapshot()));
+  }
+  void play_file(std::int64_t first, std::int64_t last) override {
+    if (!on_file()) throw CommandError("it runs on a video or recording");
+    plays = true;
+    first_frame = first;
+    last_frame = last;
+  }
+  void cameras_every(double seconds) override {
+    t_.run_cameras_every_ = seconds;
+    if (seconds < 0) t_.clear_run_cameras();
+  }
+  HeldFrame latest() override { return t_.held_frame(); }
+  void event(const std::string& text, std::uint64_t frame_number) override { t_.add_event("calibration", text, frame_number); }
+  void changed() override { t_.changed({"calibration"}); }
+  [[nodiscard]] SettingsSnapshotPtr settings() const override { return t_.settings_.snapshot(); }
+  [[nodiscard]] Models models() const override { return Models(&t_.models_); }
+  [[nodiscard]] std::shared_ptr<const Model> model(const std::string& id) const override { return t_.models_.get(id); }
+  [[nodiscard]] Rig rig() const override {
+    Rig rig;
+    for (const auto& m : t_.models_.given()) {
+      if (m->id == out::ModelCamera::kId) rig = rig_from_values(m->values);
+    }
+    return rig;
+  }
+  [[nodiscard]] bool on_file() const override {
+    std::lock_guard lock(t_.profile_mutex_);
+    return t_.playback_.has_value();
+  }
+  [[nodiscard]] std::int64_t file_frames() const override {
+    std::shared_lock lock(t_.source_mutex_);
+    return t_.source_ ? t_.source_->frame_count() : 0;
+  }
+  [[nodiscard]] std::int64_t file_position() const override {
+    std::shared_lock lock(t_.source_mutex_);
+    return t_.source_ ? t_.source_->position() : 0;
+  }
+  [[nodiscard]] double file_rate() const override {
+    std::shared_lock lock(t_.source_mutex_);
+    double rate = 0;
+    if (t_.source_) {
+      for (const auto& c : t_.source_->cameras()) rate = std::max(rate, c.frame_rate);
+    }
+    return rate;
+  }
+  void stop_file() override {
+    std::shared_lock lock(t_.source_mutex_);
+    if (t_.source_) t_.source_->stop();
+  }
+  [[nodiscard]] bool produced(const std::string& output) const override {
+    const auto produced = t_.produced_outputs();
+    return std::find(produced.begin(), produced.end(), output) != produced.end();
+  }
+  [[nodiscard]] bool step_gives(const std::string& output) const override {
+    const std::string step = step_of();
+    for (const auto& d : t_.declarations()) {
+      if (d.step != step) continue;
+      for (const auto& o : d.provides) {
+        if (o.def->id == output) return true;
+      }
+    }
+    return false;
+  }
+  [[nodiscard]] GazePoint step_gaze(const SampleBlock& s) const override {
+    // The samples' own time (a camera's clock; the host's without one), as the procedures' targets;
+    // its step's gaze (several calibrations may give it, PLUGINS-SPEC 18.6).
+    GazePoint p;
+    p.t = sample_time(s.info);
+    const std::string step = step_of();
+    const SampleLayout& layout = s.layout();
+    const int index = out::GazeConjugateAngles::def().index;
+    for (const auto& e : layout.entries()) {
+      if (e.def->index != index || e.producer < 0 || layout.producers()[static_cast<std::size_t>(e.producer)] != step) continue;
+      const auto g = s.at<out::GazeConjugateAngles>(&e);
+      if (g.good()) {
+        p.h = g->h;
+        p.v = g->v;
+      }
+      break;
+    }
+    return p;
+  }
+
+  bool plays = false;  // play_file asked: the frames below, played once the run is in place
+  std::int64_t first_frame = 0, last_frame = 0;
+
+ private:
+  [[nodiscard]] std::string step_of() const {
+    for (std::size_t i = 0; i < t_.calibrations_.size() && i < t_.calibration_steps_.size(); ++i) {
+      if (t_.calibrations_[i] && t_.calibrations_[i]->name() == component_) return t_.calibration_steps_[i].id;
+    }
+    return {};
+  }
+  Tracker& t_;
+  std::string component_;
+};
+
+Tracker::LiveRun::~LiveRun() { run.reset(); }  // the run first: it holds its core by reference
 
 void Tracker::start_procedure(const std::string& component, const std::string& procedure, const Json& options) {
   const State st = states_.state();
-  bool on_file = false;
-  {
-    std::lock_guard lock(profile_mutex_);
-    on_file = playback_.has_value();
-  }
   Calibration* found = nullptr;
   for (const auto& c : calibrations_) {
     if (c->name() == component) found = c.get();
@@ -1637,850 +2101,143 @@ void Tracker::start_procedure(const std::string& component, const std::string& p
     }
   }
   if (!info) throw CommandError("\"" + component + "\" has no procedure \"" + procedure + "\"");
-  if (!info->reference.empty()) {
-    teach(component, *info);  // runs the file itself: tracking or not
-    return;
-  }
   if (!info->needs_model.empty() && !models_.get(info->needs_model)) throw CommandError(info->needs);
-  if (on_file && info->targets.size() > 1 && !info->by_hand && !info->refines) {
-    // A recorded subject looked at targets whose timing the file doesn't have: the targets are
-    // typed in on the subject's fixations (PLUGINS-SPEC 8.8.3). Runs the file itself: tracking or not.
-    run_through(component, *info, options.value("window", Json()), true);
-    return;
-  }
-  if (on_file && !info->by_hand && !info->refines && options.contains("window")) {
-    // One target over a stretch of the file: the subject looks at it throughout (SPEC 16.9).
-    if (info->targets.empty()) info->targets.push_back({0.0, 0.0});
-    run_through(component, *info, options["window"], false);
-    return;
-  }
-  if (st != State::Tracking && st != State::Recording) throw CommandError("start tracking before calibrating");
-  if (info->by_hand) {
-    hold_for_placing(component, *info);
-    return;
-  }
-  if (info->refines) {
-    start_refining(component, *info, *found);
-    return;
-  }
-  if (info->targets.empty()) info->targets.push_back({0.0, 0.0});
-  {
-    std::lock_guard lock(procedure_mutex_);
-    if (run_.active) throw CommandError("a calibration is already running: stop it first");
-    run_ = ProcedureRun{};
-    run_.active = true;
-    run_.component = component;
-    run_.procedure = info->id;
-    run_.name = info->name;
-    run_.targets = info->targets;
-    run_.settle = info->settle_seconds;
-    run_.collect = info->collect_seconds;
-    run_.next_frame = on_file;  // no target shown: the next frame is the one
-    for (const auto& m : models_.all()) run_.models_before.push_back(*m);
-    // About one sample per frame for every target: allocated here, not while collecting.
-    run_.samples.reserve(static_cast<std::size_t>(std::min(200000.0, 1200.0 * info->collect_seconds *
-                                                                         static_cast<double>(info->targets.size()))));
-    last_result_ = Json();
-  }
-  begin_run_images(component);
-  procedure_active_ = true;
-  add_event("calibration", "started: " + component + " " + info->name + " (" + std::to_string(info->targets.size()) +
-                               (info->targets.size() == 1 ? " target)" : " targets)"));
-  changed({"calibration"});
-}
-
-void Tracker::hold_for_placing(const std::string& component, const ProcedureInfo& info) {
-  // The frame shown now: the latest sample and the frames it was measured on, which publish()
-  // keeps together. Copied here, off the live thread; the frames go back to their pool at once.
-  SampleRef latest;
-  std::array<FrameRef, kMaxCameras> frames{};
-  int count = 0;
-  // Just started: the first frame, if it comes soon.
-  const double give_up = now() + 2.0;
-  while (true) {
-    {
-      std::lock_guard lock(data_mutex_);
-      latest = latest_;
-      count = published_frames_count_;
-      for (int c = 0; c < count; ++c) frames[static_cast<std::size_t>(c)] = published_frames_[static_cast<std::size_t>(c)];
+  for (std::size_t i = 0; i < calibrations_.size() && i < calibration_reads_cameras_.size(); ++i) {
+    if (calibrations_[i].get() == found && calibration_reads_cameras_[i] && !models_.get(out::ModelCamera::kId)) {
+      throw CommandError(kCamerasNotCalibrated);
     }
-    if (latest || now() > give_up) break;
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
-  if (!latest) throw CommandError("no frame yet: wait for the cameras");
-  auto held = std::shared_ptr<const SampleBlock>(SampleBlock::copy_of(*latest));
-  latest = SampleRef();
-  auto images = std::make_shared<std::vector<HeldImage>>(held_images_of(frames, count));
-  frames = {};
-  const std::uint64_t frame_number = held->info.frame_number;
   {
     std::lock_guard lock(procedure_mutex_);
     if (run_.active) throw CommandError("a calibration is already running: stop it first");
-    run_ = ProcedureRun{};
-    run_.active = true;
-    run_.component = component;
-    run_.procedure = info.id;
-    run_.name = info.name;
-    run_.by_hand = true;
-    run_.held = std::move(held);
-    run_.held_images = std::move(images);
-    for (const auto& m : models_.all()) run_.models_before.push_back(*m);
-    last_result_ = Json();
   }
-  // Nothing to do per frame until it's placed: procedure_active_ stays off.
-  add_event("calibration", "started: " + component + " " + info.name + " (placed by hand on frame " +
-                               std::to_string(frame_number) + ")", frame_number);
-  changed({"calibration"});
-}
-
-void Tracker::start_refining(const std::string& component, const ProcedureInfo& info, Calibration& calibration) {
-  join_refining();  // the last run's threads, ended
-  std::shared_ptr<Refiner> refiner;
+  auto core = std::make_shared<RunCore>(*this, component);
+  const bool tracking = st == State::Tracking || st == State::Recording;
+  if (!core->on_file() && !tracking) throw CommandError("start tracking before calibrating");
+  auto drop_cameras = [&] {
+    run_cameras_every_ = -1.0;
+    clear_run_cameras();
+  };
+  std::unique_ptr<CalibrationRun> run;
   try {
-    refiner = calibration.refiner(info.id, Models(&models_), settings_.snapshot());
+    run = found->run(*info, options, *core);
+  } catch (const CommandError&) {
+    drop_cameras();
+    throw;
   } catch (const std::exception& e) {
+    drop_cameras();
     throw CommandError(e.what());
   }
-  if (!refiner) throw CommandError("\"" + component + "\" can't refine \"" + info.id + "\"");
-  {
-    std::lock_guard lock(procedure_mutex_);
-    if (run_.active) throw CommandError("a calibration is already running: stop it first");
-    run_ = ProcedureRun{};
-    run_.active = true;
-    run_.component = component;
-    run_.procedure = info.id;
-    run_.name = info.name;
-    run_.refining = true;
-    run_.progress = {{"phase", "collecting"}, {"progress", 0.0}, {"message", "waiting for frames"}};
-    for (const auto& m : models_.all()) run_.models_before.push_back(*m);
-    last_result_ = Json();
+  if (!run) {
+    drop_cameras();
+    throw CommandError("\"" + component + "\" gave no run for \"" + info->id + "\"");
   }
-  refine_stop_ = false;
-  refine_finish_ = false;
-  refine_intake_thread_ = std::thread([this, refiner] { refine_intake(refiner); });
-  refine_work_thread_ = std::thread([this, refiner] { refine_work(refiner); });
-  add_event("calibration", "started: " + component + " " + info.name + " (refined as the frames come)");
-  changed({"calibration"});
-}
-
-void Tracker::refine_intake(std::shared_ptr<Refiner> refiner) {
-  // Each new frame, as hold_for_placing takes one: the latest sample and the frames it was measured
-  // on, copied here, off the live thread. About 25 a second at most: the refiner keeps those that add.
-  std::uint64_t last = std::numeric_limits<std::uint64_t>::max();
-  while (!refine_stop_.load()) {
-    SampleRef latest;
-    std::array<FrameRef, kMaxCameras> frames{};
-    int count = 0;
-    {
-      std::lock_guard lock(data_mutex_);
-      latest = latest_;
-      count = published_frames_count_;
-      for (int c = 0; c < count; ++c) frames[static_cast<std::size_t>(c)] = published_frames_[static_cast<std::size_t>(c)];
-    }
-    if (latest && latest->info.frame_number != last) {
-      last = latest->info.frame_number;
-      auto sample = std::shared_ptr<const SampleBlock>(SampleBlock::copy_of(*latest));
-      latest = SampleRef();
-      std::vector<HeldImage> images = held_images_of(frames, count);
-      frames = {};
-      refiner->take(std::move(sample), std::move(images));
-    }
-    latest = SampleRef();
-    frames = {};
-    std::this_thread::sleep_for(std::chrono::milliseconds(40));
-  }
-}
-
-void Tracker::refine_work(std::shared_ptr<Refiner> refiner) {
-  while (!refine_stop_.load()) {
-    const double started = now();
-    Json p;
-    try {
-      p = refiner->refine();
-    } catch (const std::exception& e) {
-      p = {{"done", false}, {"failed", true}, {"message", std::string("it failed: ") + e.what()}};
-    }
-    {
-      std::lock_guard lock(procedure_mutex_);
-      if (!run_.active || !run_.refining) return;
-      run_.progress = p;
-      if (p.value("failed", false)) {
-        last_result_ = {{"ok", false}, {"component", run_.component}, {"procedure", run_.procedure}, {"message", p.value("message", "")}};
-        run_ = ProcedureRun{};
-      }
-    }
-    if (p.value("failed", false)) {
-      refine_stop_ = true;
-      add_event("calibration", "failed: " + p.value("message", std::string()));
-      changed({"calibration"});
-      return;
-    }
-    if (p.value("done", false) || refine_finish_.load()) break;
-    if (now() - started < 0.05) std::this_thread::sleep_for(std::chrono::milliseconds(50));  // waiting for frames
-  }
-  if (refine_stop_.load()) return;
-  refine_stop_ = true;  // the intake ends: what it found goes to the fit
-  TaggedSample found = refiner->result();
-  const std::uint64_t frame_number = found.sample ? found.sample->info.frame_number : 0;
-  std::optional<CollectedRun> c;
-  {
-    std::lock_guard lock(procedure_mutex_);
-    if (!run_.active || !run_.refining) return;
-    c = take_collected_locked();
-  }
-  c->samples.push_back(std::move(found));
-  fit_collected(std::move(*c), frame_number);
-}
-
-void Tracker::join_refining() {
-  if (refine_intake_thread_.joinable()) refine_intake_thread_.join();
-  if (refine_work_thread_.joinable()) refine_work_thread_.join();
-}
-
-Json Tracker::refining() const {
-  std::lock_guard lock(procedure_mutex_);
-  if (!run_.active || !run_.refining) throw CommandError("no procedure is refining: start one first");
-  Json j = run_.progress.is_object() ? run_.progress : Json::object();
-  j["component"] = run_.component;
-  j["procedure"] = run_.procedure;
-  j["name"] = run_.name;
-  return j;
-}
-
-void Tracker::finish_refining() {
-  {
-    std::lock_guard lock(procedure_mutex_);
-    if (!run_.active || !run_.refining) throw CommandError("no procedure is refining: start one first");
-  }
-  refine_finish_ = true;
-}
-
-Json Tracker::placing() const {
-  std::shared_ptr<const SampleBlock> held;
-  std::shared_ptr<const std::vector<HeldImage>> images;
-  std::string component, procedure;
-  {
-    std::lock_guard lock(procedure_mutex_);
-    if (!run_.active || !run_.by_hand) throw CommandError("no calibration is being placed by hand: start one first");
-    held = run_.held;
-    images = run_.held_images;
-    component = run_.component;
-    procedure = run_.procedure;
-  }
-  const Calibration* found = nullptr;
-  for (const auto& c : calibrations_) {
-    if (c->name() == component) found = c.get();
-  }
-  if (!found) throw CommandError("the calibration \"" + component + "\" is gone");
-  // placing() only reads the models: the store is the tracker's, not changed here.
-  const Models models(const_cast<ModelStore*>(&models_));
-  Json what = found->placing(procedure, TaggedSample{0, Target{}, held, Json()}, models, *settings_.snapshot());
-  Json imgs = Json::array();
-  for (const auto& im : *images) {
-    std::string pixels;
-    append_base64(pixels, im.gray.data(), im.gray.size());
-    imgs.push_back({{"camera", im.camera},
-                    {"roi", {im.roi.x, im.roi.y, im.roi.width, im.roi.height}},
-                    {"width", im.width},
-                    {"height", im.height},
-                    {"pixels", std::move(pixels)}});
-  }
-  Json views = Json::array();
-  const SampleLayout& layout = held->layout();
-  for (int v = 0; v < layout.view_count(); ++v) {
-    const ViewInfo& vi = held->info.views[static_cast<std::size_t>(v)];
-    views.push_back({{"eye", to_string(layout.view_eye(v))},
-                     {"camera", vi.camera},
-                     {"tracked", vi.tracked},
-                     {"region", {vi.region.x, vi.region.y, vi.region.width, vi.region.height}}});
-  }
-  return {{"component", component}, {"procedure", procedure}, {"frame", held->info.frame_number},
-          {"images", std::move(imgs)}, {"views", std::move(views)}, {"placing", std::move(what)}};
-}
-
-Json Tracker::preview(const Json& placed) const {
-  if (!placed.is_object()) throw CommandError("placed: as calibration.place takes it");
-  std::shared_ptr<const SampleBlock> held;
-  std::string component, procedure;
-  {
-    std::lock_guard lock(procedure_mutex_);
-    if (!run_.active || !run_.by_hand) throw CommandError("no calibration is being placed by hand: start one first");
-    held = run_.held;
-    component = run_.component;
-    procedure = run_.procedure;
-  }
-  const Calibration* found = nullptr;
-  for (const auto& c : calibrations_) {
-    if (c->name() == component) found = c.get();
-  }
-  if (!found) throw CommandError("the calibration \"" + component + "\" is gone");
-  const Models models(const_cast<ModelStore*>(&models_));  // read only, as placing()
-  return found->placing(procedure, TaggedSample{0, Target{}, held, placed}, models, *settings_.snapshot());
-}
-
-Json Tracker::place(const Json& placed) {
-  bool on_fixations = false;
-  {
-    std::lock_guard lock(procedure_mutex_);
-    on_fixations = run_.active && run_.fixations;
-  }
-  if (on_fixations) return place_on_fixations(placed);
-  if (!placed.is_object()) {
-    throw CommandError("placed: {\"left\": {\"center\": [x, y], \"mm_per_px\": s, \"pupil_distance_mm\": d, "
-                       "\"kappa_deg\": [h, v]}, \"right\": {...}, \"zero\": false}");
-  }
-  std::shared_ptr<const SampleBlock> held;
-  Calibration* calibration = nullptr;
-  std::string procedure;
-  {
-    std::lock_guard lock(procedure_mutex_);
-    if (!run_.active || !run_.by_hand || run_.fitting) throw CommandError("no calibration is being placed by hand");
-    held = run_.held;
-    procedure = run_.procedure;
-    for (const auto& c : calibrations_) {
-      if (c->name() == run_.component) calibration = c.get();
-    }
-  }
-  if (!calibration) throw CommandError("the calibration is gone");
-  // A placement that doesn't fit is refused, and the frame kept, so it can be corrected.
-  const FitResult dry = calibration->fit(procedure, {TaggedSample{0, Target{}, held, placed}}, Models(&models_), *settings_.snapshot());
-  if (!dry.ok) throw CommandError(dry.message);
-  std::optional<CollectedRun> collected;
-  std::uint64_t frame_number = 0;
-  {
-    std::lock_guard lock(procedure_mutex_);
-    if (!run_.active || !run_.by_hand || run_.fitting) throw CommandError("the placing was stopped");
-    run_.samples = {TaggedSample{0, Target{}, run_.held, placed}};
-    frame_number = run_.held->info.frame_number;
-    std::shared_ptr<const std::vector<HeldImage>> images = run_.held_images;
-    collected = take_collected_locked();
-    // The zero's frame is kept with its images: the zero can be looked at again without the video.
-    if (placed.value("zero", false)) collected->images = std::move(images);
-  }
-  fit_collected(std::move(*collected), frame_number);
-  return calibration_status();
-}
-
-void Tracker::teach(const std::string& component, const ProcedureInfo& info) {
   std::optional<PlaybackState> pb;
-  {
-    std::lock_guard lock(profile_mutex_);
-    pb = playback_;
-  }
-  if (!pb) throw CommandError("\"" + info.name + "\": " + learns_from_needs(info.reference));
-  const auto produced = produced_outputs();
-  if (std::find(produced.begin(), produced.end(), info.reference) == produced.end()) {
-    throw CommandError("\"" + info.name + "\": " + learns_from_needs(info.reference));
-  }
-  if (states_.state() == State::Recording) throw CommandError("stop recording first: this runs through the whole file");
-  if (reprocessing_) throw CommandError("the file is being processed from start to end already");
-  std::int64_t total = 0;
-  {
-    std::shared_lock lock(source_mutex_);
-    total = source_ ? source_->frame_count() : 0;
-  }
-  if (total <= 0) throw CommandError("the file has no frames");
-  // The whole file again, from its first frame, as fast as possible, nothing recorded; the file
-  // plays again when tracking stops (stop(), as after reprocessing).
-  stop();
-  {
+  if (core->plays) {
+    {
+      std::lock_guard lock(profile_mutex_);
+      pb = playback_;
+    }
+    if (!pb || st == State::Recording || reprocessing_) {
+      drop_cameras();
+      throw CommandError(!pb                     ? "it runs on a video or recording"
+                         : st == State::Recording ? "stop recording first: this runs through the file"
+                                                  : "the file is being processed from start to end already");
+    }
+    // Those frames again, as fast as possible, nothing recorded; the file plays again when tracking
+    // stops (stop(), as after reprocessing).
+    stop();
     std::lock_guard lifecycle(lifecycle_mutex_);
     install_source(playback_source(*pb, true), true);
-    reprocessing_ = true;
-    teaching_ = true;
-    recorded_timing_ = true;  // the file's own times, as reprocessing: no live latency to measure
-  }
-  // Every frame of a file up to this long, every stride-th of a longer one (the copies are kept
-  // until the fit).
-  constexpr std::int64_t kMostFrames = 12000;
-  {
-    std::lock_guard lock(procedure_mutex_);
-    run_ = ProcedureRun{};
-    run_.active = true;
-    run_.component = component;
-    run_.procedure = info.id;
-    run_.name = info.name;
-    run_.teaching = true;
-    run_.total = total;
-    run_.stride = std::max<std::int64_t>(1, (total + kMostFrames - 1) / kMostFrames);
-    for (const auto& m : models_.all()) run_.models_before.push_back(*m);
-    run_.samples.reserve(static_cast<std::size_t>(total / run_.stride + 1));
-    last_result_ = Json();
-  }
-  procedure_active_ = true;
-  try {
-    start(Pacing::AsFastAsPossible);
-  } catch (...) {
-    stop_procedure();
-    reprocessing_ = false;
-    teaching_ = false;
-    recorded_timing_ = false;
-    std::lock_guard lifecycle(lifecycle_mutex_);
-    if (states_.state() == State::Error) states_.transition(State::Idle);
-    install_source(playback_source(*pb, false), true);
-    throw;
-  }
-  add_event("calibration", "started: " + component + " " + info.name + " (the whole file, " + std::to_string(total) + " frames)");
-  changed({"calibration"});
-}
-
-namespace {
-
-/// N targets on a file's fixations (PLUGINS-SPEC 8.8.3): a minute of the file at most, every frame
-/// of it up to this many (every stride-th beyond: the copies are kept until the fit).
-constexpr double kFixationSeconds = 60.0;
-constexpr std::int64_t kFixationFrames = 12000;
-/// One target over a stretch of a file (SPEC 16.9): a look at one target, ten seconds of the file at
-/// most, every frame up to this many (each kept with the images its component reads, until the fit).
-constexpr double kStretchSeconds = 10.0;
-constexpr std::int64_t kStretchFrames = 500;
-
-}  // namespace
-
-void Tracker::run_through(const std::string& component, const ProcedureInfo& info, const Json& window, bool fixations) {
-  std::optional<PlaybackState> pb;
-  {
-    std::lock_guard lock(profile_mutex_);
-    pb = playback_;
-  }
-  if (!pb) throw CommandError("\"" + info.name + "\" on a stretch of a file runs on a video or recording");
-  if (states_.state() == State::Recording) throw CommandError("stop recording first: this runs through a stretch of the file");
-  if (reprocessing_) throw CommandError("the file is being processed from start to end already");
-  {
-    std::lock_guard lock(procedure_mutex_);
-    if (run_.active) throw CommandError("a calibration is already running: stop it first");
-  }
-  if (fixations) {
-    // The fixations are found in the calibration's own gaze, from its model in effect or its default.
-    std::string step;
-    for (std::size_t i = 0; i < calibrations_.size() && i < calibration_steps_.size(); ++i) {
-      if (calibrations_[i] && calibrations_[i]->name() == component) step = calibration_steps_[i].id;
-    }
-    bool gives_gaze = false;
-    for (const auto& d : declarations()) {
-      if (d.step != step) continue;
-      for (const auto& o : d.provides) gives_gaze = gives_gaze || o.def->id == out::GazeConjugateAngles::kId;
-    }
-    if (!gives_gaze) throw CommandError(component + " gives no gaze in degrees to find the subject's fixations in");
-  }
-  const double most_seconds = fixations ? kFixationSeconds : kStretchSeconds;
-  const std::int64_t most_frames = fixations ? kFixationFrames : kStretchFrames;
-  std::int64_t total = 0, position = 0;
-  double rate = 0;
-  {
-    std::shared_lock lock(source_mutex_);
-    if (source_) {
-      total = source_->frame_count();
-      position = source_->position();
-      for (const auto& c : source_->cameras()) rate = std::max(rate, c.frame_rate);
-    }
-  }
-  if (total <= 0) throw CommandError("the file has no frames");
-  // From the frame shown, or the frames asked for; a minute's worth at most (all of them when the
-  // rate isn't known: the minute is then counted in the file's time as it runs).
-  std::int64_t first = std::clamp<std::int64_t>(position, 0, total - 1), last = total - 1;
-  if (window.is_array() && window.size() == 2 && window[0].is_number() && window[1].is_number()) {
-    first = std::clamp<std::int64_t>(window[0].get<std::int64_t>(), 0, total - 1);
-    last = std::clamp<std::int64_t>(window[1].get<std::int64_t>(), first, total - 1);
-  } else if (!window.is_null() || !fixations) {
-    throw CommandError("window: [first, last], the file's frames to run through");
-  }
-  if (rate > 0) last = std::min(last, first + static_cast<std::int64_t>(std::llround(most_seconds * rate)) - 1);
-  // Those frames again, as fast as possible, nothing recorded; the file plays again when tracking
-  // stops (stop(), as after reprocessing). What was found on fixations waits for the targets; one
-  // target is fitted at once.
-  stop();
-  {
-    std::lock_guard lifecycle(lifecycle_mutex_);
-    install_source(playback_source(*pb, true), true);
-    source_->seek(first);
+    source_->seek(core->first_frame);
     finished_ = false;  // started again where the window starts, not from the file's beginning
     reprocessing_ = true;
     teaching_ = true;
     recorded_timing_ = true;  // the file's own times, as reprocessing: no live latency to measure
+  } else if (!tracking) {
+    drop_cameras();
+    throw CommandError("start tracking before calibrating");
   }
+  auto live = std::make_shared<LiveRun>();
+  live->core = core;
+  live->run = std::move(run);
   {
     std::lock_guard lock(procedure_mutex_);
-    run_ = ProcedureRun{};
+    run_ = ActiveRun{};
     run_.active = true;
     run_.component = component;
-    run_.procedure = info.id;
-    run_.name = info.name;
-    // On fixations, the grid's: what the clusters are matched to, as suggestions; else the one target.
-    run_.targets = info.targets;
-    run_.settle = info.settle_seconds;
-    run_.collect = info.collect_seconds;
-    run_.fixations = fixations;
-    run_.stretch = !fixations;
-    run_.first = first;
-    run_.last = last;
-    run_.total = last - first + 1;
-    run_.stride = std::max<std::int64_t>(1, (run_.total + most_frames - 1) / most_frames);
-    run_.position = first - 1;
+    run_.procedure = info->id;
+    run_.name = info->name;
+    run_.plays_file = core->plays;
+    run_.live = live;
     for (const auto& m : models_.all()) run_.models_before.push_back(*m);
-    const auto most = static_cast<std::size_t>(std::min(run_.total / run_.stride + 1, most_frames + 1));
-    run_.samples.reserve(most);
-    run_.gaze.reserve(fixations ? most : 0);
     last_result_ = Json();
+    last_points_ = Json();
   }
-  // One target: its component's images with each frame (a torsion reference reads the iris's pattern).
-  if (!fixations) begin_run_images(component);
   procedure_active_ = true;
-  try {
-    start(Pacing::AsFastAsPossible);
-  } catch (...) {
-    stop_procedure();
-    reprocessing_ = false;
-    teaching_ = false;
-    recorded_timing_ = false;
-    std::lock_guard lifecycle(lifecycle_mutex_);
-    if (states_.state() == State::Error) states_.transition(State::Idle);
-    install_source(playback_source(*pb, false), true);
-    throw;
+  if (core->plays) {
+    try {
+      start(Pacing::AsFastAsPossible);
+    } catch (...) {
+      stop_procedure();
+      reprocessing_ = false;
+      teaching_ = false;
+      recorded_timing_ = false;
+      std::lock_guard lifecycle(lifecycle_mutex_);
+      if (states_.state() == State::Error) states_.transition(State::Idle);
+      install_source(playback_source(*pb, false), true);
+      throw;
+    }
   }
-  add_event("calibration", "started: " + component + " " + info.name + (fixations ? " (on the subject's fixations, frames " : " (frames ") +
-                               std::to_string(first) + " to " + std::to_string(last) + ")");
+  add_event("calibration", "started: " + component + " " + info->name);
   changed({"calibration"});
 }
 
-GazePoint Tracker::calibration_gaze(const SampleBlock& s, const std::string& component) const {
-  // The samples' own time (a camera's clock; the host's without one), as the procedures' targets.
-  GazePoint p;
-  p.t = sample_time(s.info);
-  // Its step's gaze: several calibrations may give it (PLUGINS-SPEC 18.6).
-  std::string step;
-  for (std::size_t i = 0; i < calibrations_.size() && i < calibration_steps_.size(); ++i) {
-    if (calibrations_[i] && calibrations_[i]->name() == component) step = calibration_steps_[i].id;
+Json Tracker::run_command(const std::string& name, const Json& params) {
+  std::shared_ptr<LiveRun> live;
+  {
+    std::lock_guard lock(procedure_mutex_);
+    if (!run_.active || !run_.live) throw CommandError("no procedure is running: start one first");
+    if (run_.fitting) throw CommandError("fitting what was collected");
+    live = run_.live;
   }
-  const SampleLayout& layout = s.layout();
-  const int index = out::GazeConjugateAngles::def().index;
-  for (const auto& e : layout.entries()) {
-    if (e.def->index != index || e.producer < 0 || layout.producers()[static_cast<std::size_t>(e.producer)] != step) continue;
-    const auto g = s.at<out::GazeConjugateAngles>(&e);
-    if (g.good()) {
-      p.h = g->h;
-      p.v = g->v;
-    }
-    break;
-  }
-  return p;
-}
-
-void Tracker::rough_gaze_locked() {
-  // The calibration's own gaze, from its model in effect.
-  std::vector<GazePoint> own;
-  own.reserve(run_.samples.size());
-  std::size_t with = 0;
-  for (const auto& t : run_.samples) {
-    own.push_back(calibration_gaze(*t.sample, run_.component));
-    with += std::isfinite(own.back().h) ? 1 : 0;
-  }
-  // Each eye's pupil through an average eye (PLUGINS-SPEC 8.8), the degrees per pixel the rig's
-  // camera gives, about where the pupil is most of the window (its median): rough, without a zero,
-  // enough to find fixations and tell them apart. For when the calibration gives no gaze yet
-  // (nothing placed the eye model; a regression before its first target), or not all along (a
-  // recording's model fitted within the window).
-  Rig rig;
-  for (const auto& m : models_.given()) {
-    if (m->id == out::ModelCamera::kId) rig = rig_from_values(m->values);
-  }
-  std::array<std::array<double, 4>, kEyeCount> map{};
-  std::array<bool, kEyeCount> mapped{};
-  std::array<std::vector<double>, kEyeCount> xs, ys;
-  for (int e = 0; e < kEyeCount; ++e) {
-    for (const auto& t : run_.samples) {
-      const auto c = t.sample->read<out::PupilCenter>(static_cast<Eye>(e));
-      const ViewInfo* vi = t.sample->view_info(static_cast<Eye>(e));
-      const bool good = c.good() && vi && vi->tracked;
-      xs[static_cast<std::size_t>(e)].push_back(good ? c->center.x : kNaN);
-      ys[static_cast<std::size_t>(e)].push_back(good ? c->center.y : kNaN);
-      EyeView view;
-      if (!mapped[static_cast<std::size_t>(e)] && good && eye_view_of(*t.sample, rig, e, view)) {
-        mapped[static_cast<std::size_t>(e)] =
-            average_eye_map(view.camera_place, EyeShape{}.pupil_distance_mm, view.mm_per_px, map[static_cast<std::size_t>(e)]);
-      }
-    }
-  }
-  std::array<double, kEyeCount> mx{}, my{};
-  for (int e = 0; e < kEyeCount; ++e) {
-    std::vector<double> x, y;
-    for (std::size_t i = 0; i < xs[static_cast<std::size_t>(e)].size(); ++i) {
-      if (!std::isfinite(xs[static_cast<std::size_t>(e)][i])) continue;
-      x.push_back(xs[static_cast<std::size_t>(e)][i]);
-      y.push_back(ys[static_cast<std::size_t>(e)][i]);
-    }
-    if (x.size() < 3) {
-      mapped[static_cast<std::size_t>(e)] = false;
-      continue;
-    }
-    std::nth_element(x.begin(), x.begin() + static_cast<std::ptrdiff_t>(x.size() / 2), x.end());
-    std::nth_element(y.begin(), y.begin() + static_cast<std::ptrdiff_t>(y.size() / 2), y.end());
-    mx[static_cast<std::size_t>(e)] = x[x.size() / 2];
-    my[static_cast<std::size_t>(e)] = y[y.size() / 2];
-  }
-  std::vector<GazePoint> pupil = own;
-  std::size_t pupil_with = 0;
-  for (std::size_t i = 0; i < run_.samples.size(); ++i) {
-    double h = 0, v = 0;
-    int n = 0;
-    for (int e = 0; e < kEyeCount; ++e) {
-      const auto k = static_cast<std::size_t>(e);
-      if (!mapped[k] || !std::isfinite(xs[k][i])) continue;
-      const double dx = xs[k][i] - mx[k], dy = ys[k][i] - my[k];
-      h += map[k][0] * dx + map[k][1] * dy;
-      v += map[k][2] * dx + map[k][3] * dy;
-      ++n;
-    }
-    pupil[i].h = n > 0 ? h / n : kNaN;
-    pupil[i].v = n > 0 ? v / n : kNaN;
-    pupil_with += n > 0 ? 1 : 0;
-  }
-  // The calibration's when it's there wherever the pupil is (blinks aside), and mapped degrees are
-  // better than an average eye's; else the pupil's.
-  const bool own_all_along = with > 0 && 10 * with >= 9 * pupil_with;
-  run_.gaze = own_all_along || pupil_with == 0 ? std::move(own) : std::move(pupil);
-  run_.gaze_from = own_all_along || pupil_with == 0 ? "calibration" : "pupil";
-}
-
-void Tracker::find_fixations_locked(std::int64_t from, std::int64_t to, const FixationSettings& settings) {
-  ProcedureRun::Found f;
-  f.from = from;
-  f.to = to;
-  f.settings = settings;
-  f.version = ++fixation_finds_;  // never the same twice, run after run: what calibration.place answers to
-  // The collected frames from `from` to `to`: they're in the file's order.
-  f.begin = run_.samples.size();
-  f.end = run_.samples.size();
-  for (std::size_t i = 0; i < run_.samples.size(); ++i) {
-    const std::int64_t pos = run_.samples[i].sample->info.source_position;
-    if (pos >= from && f.begin == run_.samples.size()) f.begin = i;
-    if (pos <= to) f.end = i + 1;
-  }
-  if (f.begin > f.end) f.begin = f.end;
-  const std::vector<GazePoint> points(run_.gaze.begin() + static_cast<std::ptrdiff_t>(f.begin),
-                                      run_.gaze.begin() + static_cast<std::ptrdiff_t>(f.end));
-  f.spread = fixation_spread(points, settings);
-  f.fixations = find_fixations(points, settings);
-  f.clusters = cluster_fixations(f.fixations, settings);
-  f.match = match_targets(f.clusters, run_.targets);
-  run_.fixes = std::move(f);
-}
-
-Json Tracker::fixations(const Json& params) {
-  bool again = false;
-  Json out = fixations_locked(params, again);
-  if (again) changed({"calibration"});  // found again: what each cluster is changed
+  Json out = live->run->command(name, params);
+  finish_if_collected(live);
+  // Collected by this command, but taken on the analysis thread meanwhile: its fit, as though this
+  // command had made it (calibration.place answers with the result).
+  std::unique_lock lock(procedure_mutex_);
+  run_ended_.wait(lock, [&] { return !(run_.fitting && run_.live == live); });
   return out;
 }
 
-Json Tracker::fixations_locked(const Json& params, bool& again) {
-  std::lock_guard lock(procedure_mutex_);
-  if (!run_.active || !run_.fixations) throw CommandError("no calibration on the subject's fixations is running: start one first");
-  if (!run_.found) throw CommandError("still collecting the window's frames");
-  if (run_.fitting) throw CommandError("fitting the targets typed in");
-  if (!params.is_object()) throw CommandError("{\"window\": [first, last], \"spread\": deg, \"radius\": deg}");
-  // Found again, in what was collected, when asked.
-  ProcedureRun::Found& f = run_.fixes;
-  std::int64_t from = f.from, to = f.to;
-  FixationSettings settings = f.settings;
-  const std::int64_t collected_from = run_.samples.empty() ? run_.first : run_.samples.front().sample->info.source_position;
-  const std::int64_t collected_to = run_.samples.empty() ? run_.first : run_.samples.back().sample->info.source_position;
-  if (params.contains("window")) {
-    const Json& w = params["window"];
-    if (!w.is_array() || w.size() != 2 || !w[0].is_number() || !w[1].is_number()) {
-      throw CommandError("window: [first, last], the file's frames");
-    }
-    from = w[0].get<std::int64_t>();
-    to = w[1].get<std::int64_t>();
-    if (from > to) std::swap(from, to);
-    if (from < run_.first || to > std::max(run_.last, collected_to)) {
-      throw CommandError("frames " + std::to_string(from) + " to " + std::to_string(to) + " weren't collected (" +
-                         std::to_string(collected_from) + " to " + std::to_string(collected_to) +
-                         " were): run it again with that window");
-    }
-    again = true;
-  }
-  if (params.contains("spread")) {
-    settings.spread_deg = std::clamp(params["spread"].get<double>(), 0.2, 5.0);
-    again = true;
-  }
-  if (params.contains("radius")) {
-    settings.radius_deg = std::clamp(params["radius"].get<double>(), 0.3, 15.0);
-    again = true;
-  }
-  if (again) {
-    // Matched to the grid as it is now (its amplitude may have changed since).
-    const auto snapshot = settings_.snapshot();
-    for (const auto& c : calibrations_) {
-      if (!c || c->name() != run_.component) continue;
-      for (const auto& p : c->procedures(*snapshot)) {
-        if (p.id == run_.procedure) run_.targets = p.targets;
-      }
-    }
-    find_fixations_locked(from, to, settings);
-  }
-  // For people and the app: the window, each cluster (where the rough gaze was, how long, its
-  // suggested target), and the gaze over time (at most about 3000 points) with each frame's cluster.
-  const double t0 = f.begin < f.end ? run_.gaze[f.begin].t : kNaN;
-  auto rel = [&](double t) { return std::isfinite(t) && std::isfinite(t0) ? Json(t - t0) : Json(); };
-  auto num = [](double x) { return std::isfinite(x) ? Json(x) : Json(); };
-  std::vector<int> of(f.end - f.begin, -1);
-  Json clusters = Json::array();
-  for (std::size_t k = 0; k < f.clusters.size(); ++k) {
-    const FixationCluster& c = f.clusters[k];
-    Json spans = Json::array();
-    std::size_t frames = 0;
-    for (std::size_t i : c.fixations) {
-      const Fixation& x = f.fixations[i];
-      spans.push_back({rel(x.start), rel(x.end)});
-      frames += x.last - x.first + 1;
-      for (std::size_t q = x.first; q <= x.last && q < of.size(); ++q) of[q] = static_cast<int>(k);
-    }
-    const auto& t = f.match.targets[k];
-    clusters.push_back({{"h", num(c.h)},
-                        {"v", num(c.v)},
-                        {"seconds", c.seconds},
-                        {"start", rel(c.start)},
-                        {"frames", frames},
-                        {"keep", c.keep},
-                        {"target", t ? Json::array({t->h, t->v}) : Json()},
-                        {"fixations", std::move(spans)}});
-  }
-  const std::size_t n = f.end - f.begin;
-  const std::size_t step = std::max<std::size_t>(1, (n + 2999) / 3000);
-  Json tt = Json::array(), th = Json::array(), tv = Json::array(), tc = Json::array();
-  std::size_t with_gaze = 0;
-  for (std::size_t i = 0; i < n; ++i) {
-    const GazePoint& g = run_.gaze[f.begin + i];
-    with_gaze += std::isfinite(g.h) && std::isfinite(g.v) ? 1 : 0;
-    if (i % step != 0) continue;
-    tt.push_back(rel(g.t));
-    th.push_back(num(g.h));
-    tv.push_back(num(g.v));
-    tc.push_back(of[i]);
-  }
-  Json targets = Json::array();
-  for (const auto& t : run_.targets) targets.push_back({t.h, t.v});
-  const double seconds = n > 1 ? run_.gaze[f.end - 1].t - t0 : 0.0;
-  return {{"component", run_.component},
-          {"procedure", run_.procedure},
-          {"name", run_.name},
-          {"version", f.version},
-          {"window", {f.from, f.to}},
-          {"collected", {collected_from, collected_to}},
-          {"asked", {run_.first, run_.last}},
-          {"seconds", num(seconds)},
-          {"frames", n},
-          {"gaze_frames", with_gaze},
-          {"gaze_from", run_.gaze_from},
-          {"stride", run_.stride},
-          {"spread", num(f.spread)},
-          {"settings", {{"spread", f.settings.spread_deg}, {"radius", f.settings.radius_deg},
-                        {"min_seconds", f.settings.min_seconds}, {"short_seconds", f.settings.short_seconds}}},
-          {"fixations", f.fixations.size()},
-          {"clusters", std::move(clusters)},
-          {"targets", std::move(targets)},
-          {"scale", num(f.match.scale)},
-          {"trace", {{"t", std::move(tt)}, {"h", std::move(th)}, {"v", std::move(tv)}, {"cluster", std::move(tc)}}}};
-}
-
-Json Tracker::place_on_fixations(const Json& placed) {
-  if (!placed.is_object() || !placed.contains("targets") || !placed["targets"].is_array()) {
-    throw CommandError("{\"targets\": [[h, v] or null, …] one per cluster, in calibration.fixations' order, "
-                       "\"version\": n}");
-  }
-  const Json& typed = placed["targets"];
-  Calibration* calibration = nullptr;
-  std::vector<TaggedSample> tagged;
-  std::vector<Target> targets;
-  Json record;
-  std::string procedure;
-  {
-    std::lock_guard lock(procedure_mutex_);
-    if (!run_.active || !run_.fixations || run_.fitting) throw CommandError("no calibration on fixations is waiting for its targets");
-    if (!run_.found) throw CommandError("still collecting the window's frames");
-    const ProcedureRun::Found& f = run_.fixes;
-    if (placed.contains("version") && placed["version"].get<int>() != f.version) {
-      throw CommandError("the fixations were found again since: ask calibration.fixations, and type the targets for those");
-    }
-    if (typed.size() != f.clusters.size()) {
-      throw CommandError(std::to_string(f.clusters.size()) + " clusters, " + std::to_string(typed.size()) + " targets given");
-    }
-    for (const auto& c : calibrations_) {
-      if (c->name() == run_.component) calibration = c.get();
-    }
-    procedure = run_.procedure;
-    // Each kept cluster a target, in its order; its frames, those of its fixations.
-    Json clusters = Json::array();
-    for (std::size_t k = 0; k < f.clusters.size(); ++k) {
-      const FixationCluster& c = f.clusters[k];
-      const Json& t = typed[k];
-      Json entry = {{"found", {c.h, c.v}}, {"seconds", c.seconds}, {"target", nullptr}};
-      if (t.is_array() && t.size() == 2 && t[0].is_number() && t[1].is_number()) {
-        const Target at{t[0].get<double>(), t[1].get<double>()};
-        const int index = static_cast<int>(targets.size());
-        targets.push_back(at);
-        entry["target"] = index;
-        for (std::size_t i : c.fixations) {
-          const Fixation& x = f.fixations[i];
-          for (std::size_t q = f.begin + x.first; q <= f.begin + x.last && q < f.end; ++q) {
-            tagged.push_back({index, at, run_.samples[q].sample, Json()});
-          }
-        }
-      } else if (!t.is_null()) {
-        throw CommandError("each target: [h, v] in degrees, or null for a cluster discarded");
-      }
-      clusters.push_back(std::move(entry));
-    }
-    record = {{"window", {f.from, f.to}},
-              {"gaze_from", run_.gaze_from},
-              {"spread_deg", f.spread},
-              {"radius_deg", f.settings.radius_deg},
-              {"min_seconds", f.settings.min_seconds},
-              {"clusters", std::move(clusters)}};
-  }
-  if (!calibration) throw CommandError("the calibration is gone");
-  if (targets.empty()) throw CommandError("no target typed in: every cluster is discarded");
-  // Targets that don't fit are refused, and the fixations kept, so they can be corrected.
-  const auto snapshot = settings_.snapshot();
-  {
-    std::vector<TaggedSample> dry = tagged;
-    place_eye_targets(dry, *snapshot, models_.get(out::ModelHead::kId).get());
-    const FitResult r = calibration->fit(procedure, dry, Models(&models_), *snapshot);
-    if (!r.ok) throw CommandError(r.message);
-  }
-  std::optional<CollectedRun> collected;
-  std::uint64_t frame_number = 0;
-  {
-    std::lock_guard lock(procedure_mutex_);
-    if (!run_.active || !run_.fixations || run_.fitting) throw CommandError("the calibration on fixations was stopped");
-    frame_number = tagged.empty() ? 0 : tagged.back().sample->info.frame_number;
-    run_.samples = std::move(tagged);
-    run_.targets = targets;
-    collected = take_collected_locked();
-    collected->info.fixations = std::move(record);
-  }
-  fit_collected(std::move(*collected), frame_number);
+Json Tracker::placing() { return run_command("placing", Json::object()); }
+Json Tracker::preview(const Json& placed) { return run_command("preview", placed); }
+Json Tracker::place(const Json& placed) {
+  (void)run_command("place", placed);
   return calibration_status();
 }
+Json Tracker::fixations(const Json& params) { return run_command("fixations", params); }
+Json Tracker::refining() { return run_command("refining", Json::object()); }
+void Tracker::finish_refining() { (void)run_command("finish", Json::object()); }
 
 void Tracker::stop_procedure() {
-  bool was = false, refining = false;
+  bool was = false;
+  std::shared_ptr<LiveRun> live;
   {
     std::lock_guard lock(procedure_mutex_);
     was = run_.active;
     if (was) {
-      refining = run_.refining;
       last_result_ = {{"ok", false}, {"component", run_.component}, {"procedure", run_.procedure}, {"message", "stopped"}};
-      run_ = ProcedureRun{};
+      last_points_ = Json();
+      live = std::move(run_.live);
+      run_ = ActiveRun{};
     }
   }
-  if (refining) {
-    refine_stop_ = true;
-    join_refining();
-  }
+  run_ended_.notify_all();
   procedure_active_ = false;
-  end_run_images();
+  run_cameras_every_ = -1.0;
+  clear_run_cameras();
+  live.reset();  // the run ends, its threads with it (the thread feeding it may hold it a moment longer)
   if (!was) return;
   {
     std::shared_lock lock(source_mutex_);
@@ -2491,324 +2248,158 @@ void Tracker::stop_procedure() {
 }
 
 Json Tracker::calibration_status() const {
-  std::lock_guard lock(procedure_mutex_);
-  Json j = {{"active", run_.active}, {"result", last_result_}};
-  if (!run_.active) return j;
-  if (run_.refining) {
-    // No targets: refined as the frames come (PLUGINS-SPEC 8.8.4); how it stands, as its refiner says.
+  std::shared_ptr<LiveRun> live;
+  Json j;
+  {
+    std::lock_guard lock(procedure_mutex_);
+    j = {{"active", run_.active}, {"result", last_result_}};
+    // The last result's models no longer in effect (a profile's calibration loaded, a file, a clear,
+    // another run): it says what replaced them, rather than standing beside them.
+    if (last_result_.is_object() && last_result_.value("file", Json()).is_string()) {
+      const std::string file = last_result_["file"].get<std::string>();
+      for (const auto& id : last_result_.value("models", Json::array())) {
+        const auto m = models_.get(id.get<std::string>());
+        if (m && m->file == file) continue;
+        j["result"]["replaced"] = {{"model", id}, {"by", m ? (m->file.empty() ? Json(m->by) : Json(m->file)) : Json()}};
+        break;
+      }
+    }
+    if (!run_.active) return j;
     j["component"] = run_.component;
     j["procedure"] = run_.procedure;
     j["name"] = run_.name;
-    j["refines"] = true;
-    j["target"] = 0;
-    j["targets"] = 0;
-    const Json p = run_.progress.is_object() ? run_.progress : Json::object();
-    j["phase"] = run_.fitting ? "fitting" : p.value("phase", "collecting");
-    j["progress"] = run_.fitting ? 1.0 : p.value("progress", 0.0);
-    j["message"] = p.value("message", "");
-    return j;
+    if (run_.fitting) {
+      j["phase"] = "fitting";
+      j["progress"] = 1.0;
+    }
+    live = run_.live;
   }
-  if (run_.by_hand) {
-    // No targets: the frame held, waiting for what's placed on it (PLUGINS-SPEC 8.8.1).
-    j["component"] = run_.component;
-    j["procedure"] = run_.procedure;
-    j["name"] = run_.name;
-    j["by_hand"] = true;
-    j["frame"] = run_.held ? run_.held->info.frame_number : 0;
-    j["target"] = 0;
-    j["targets"] = 0;
-    j["phase"] = run_.fitting ? "fitting" : "placing";
-    j["progress"] = run_.fitting ? 1.0 : 0.0;
-    return j;
+  // How the run stands, as it says (the phase and progress are the fit's while fitting).
+  if (live) {
+    const Json status = live->run->status();
+    for (const auto& [key, value] : status.items()) {
+      if (!j.contains(key)) j[key] = value;
+    }
   }
-  if (run_.fixations || run_.stretch) {
-    // Through a stretch of a file: on the subject's fixations (PLUGINS-SPEC 8.8.3), then waiting for
-    // the targets typed in; or one target over it (SPEC 16.9). How far through the window.
-    j["component"] = run_.component;
-    j["procedure"] = run_.procedure;
-    j["name"] = run_.name;
-    j[run_.fixations ? "fixations" : "stretch"] = true;
-    j["window"] = {run_.first, run_.last};
-    j["target"] = 0;
-    j["targets"] = run_.found ? static_cast<int>(run_.fixes.clusters.size()) : 0;
-    j["phase"] = run_.fitting ? "fitting" : run_.found ? "typing" : "collecting";
-    j["progress"] = run_.fitting || run_.found ? 1.0
-                    : run_.total <= 0 ? 0.0
-                                      : std::clamp(static_cast<double>(run_.position - run_.first + 1) / static_cast<double>(run_.total), 0.0, 1.0);
-    if (run_.found) j["version"] = run_.fixes.version;
-    return j;
-  }
-  if (run_.teaching) {
-    // No targets: how far through the file (OMLAB-SPEC 5.1).
-    j["component"] = run_.component;
-    j["procedure"] = run_.procedure;
-    j["name"] = run_.name;
-    j["target"] = 0;
-    j["targets"] = 0;
-    j["phase"] = run_.fitting ? "fitting" : "collecting";
-    j["progress"] = run_.fitting || run_.total <= 0 ? (run_.fitting ? 1.0 : 0.0)
-                                                    : std::clamp(static_cast<double>(run_.position + 1) / static_cast<double>(run_.total), 0.0, 1.0);
-    return j;
-  }
-  const int n = static_cast<int>(run_.targets.size());
-  const int k = std::min(run_.target, n - 1);
-  const double elapsed = std::isnan(run_.phase_start) ? 0.0 : std::max(0.0, run_.latest - run_.phase_start);
-  const double per = run_.settle + run_.collect;
-  const double within = run_.collecting ? run_.settle + std::min(elapsed, run_.collect) : std::min(elapsed, run_.settle);
-  j["component"] = run_.component;
-  j["procedure"] = run_.procedure;
-  j["name"] = run_.name;
-  j["target"] = k;
-  j["targets"] = n;
-  j["at"] = {run_.targets[static_cast<std::size_t>(k)].h, run_.targets[static_cast<std::size_t>(k)].v};
-  j["phase"] = run_.fitting ? "fitting" : std::isnan(run_.phase_start) ? "waiting" : run_.collecting ? "collecting" : "settling";
-  j["progress"] = run_.fitting ? 1.0 : per > 0 ? std::clamp((k + within / per) / n, 0.0, 1.0) : 0.0;
   return j;
 }
 
-void Tracker::begin_run_images(const std::string& component) {
-  std::string step;
-  for (std::size_t i = 0; i < calibrations_.size() && i < calibration_steps_.size(); ++i) {
-    if (calibrations_[i] && calibrations_[i]->name() == component) step = calibration_steps_[i].id;
+void Tracker::hold_cameras_for_run(const FrameSet& set, const SampleInfo& info) {
+  const double every = run_cameras_every_.load(std::memory_order_relaxed);
+  if (every < 0) return;
+  const double t = sample_time(info);
+  if (every > 0 && std::isfinite(run_cameras_last_) && t >= run_cameras_last_ && t - run_cameras_last_ < every) return;
+  std::lock_guard lock(run_cameras_mutex_);
+  for (auto& h : run_cameras_) {
+    if (h.count != 0) continue;
+    h.frame = info.frame_number;
+    h.count = set.camera_count;
+    for (int c = 0; c < set.camera_count; ++c) h.frames[static_cast<std::size_t>(c)] = set.frames[static_cast<std::size_t>(c)];
+    run_cameras_last_ = t;
+    return;
   }
-  std::vector<const OutputDef*> defs;
-  for (const auto& d : declarations()) {
-    if (d.step != step) continue;
-    for (const auto& in : d.inputs) {
-      if (in.def->kind == OutputKind::Image) defs.push_back(in.def);
-    }
-  }
-  std::lock_guard lock(run_images_mutex_);
-  run_image_defs_ = std::move(defs);
-  run_images_.clear();
-  run_images_.reserve(256);  // what the analysis thread lags behind by: allocated here, not per frame
-  run_reads_images_.store(!run_image_defs_.empty(), std::memory_order_relaxed);
+  // All held still (the run's thread behind): this frame's go without.
 }
 
-void Tracker::end_run_images() {
-  run_reads_images_.store(false, std::memory_order_relaxed);
-  std::lock_guard lock(run_images_mutex_);
-  run_image_defs_.clear();
-  run_images_.clear();  // let go: back to the views' pools
-}
-
-void Tracker::hand_images_to_procedure(const SampleBlock& s) {
-  std::lock_guard lock(run_images_mutex_);
-  for (const OutputDef* def : run_image_defs_) {
-    for (std::size_t v = 0; v < pipelines_.size() && v < s.info.views.size(); ++v) {
-      if (!s.info.views[v].tracked) continue;  // not processed this frame: its images are older
-      if (auto image = pipelines_[v]->images().get(def)) {
-        run_images_.push_back({s.info.frame_number, {static_cast<int>(v), def, std::move(image)}});
+std::shared_ptr<const std::vector<HeldImage>> Tracker::take_cameras_for_run(std::uint64_t frame) {
+  std::array<FrameRef, kMaxCameras> frames{};
+  int count = 0;
+  {
+    std::lock_guard lock(run_cameras_mutex_);
+    for (auto& h : run_cameras_) {
+      if (h.count == 0 || h.frame > frame) continue;
+      if (h.frame == frame) {
+        frames = h.frames;
+        count = h.count;
       }
+      h.frames = {};  // taken, or older than the frame the run is at: let go
+      h.count = 0;
     }
+  }
+  if (count == 0) return nullptr;
+  return std::make_shared<const std::vector<HeldImage>>(held_images_of(frames, count));
+}
+
+void Tracker::clear_run_cameras() {
+  std::lock_guard lock(run_cameras_mutex_);
+  for (auto& h : run_cameras_) {
+    h.frames = {};
+    h.count = 0;
   }
 }
 
 void Tracker::advance_procedure(const SampleBlock& s) {
-  // This frame's images the procedure reads, handed over by the live thread; any of earlier frames
-  // left (not collected) let go.
-  std::vector<TaggedImage> images;
-  if (run_reads_images_.load(std::memory_order_relaxed)) {
-    std::lock_guard lock(run_images_mutex_);
-    std::erase_if(run_images_, [&](FrameImage& f) {
-      if (f.frame > s.info.frame_number) return false;
-      if (f.frame == s.info.frame_number) images.push_back(std::move(f.image));
-      return true;
-    });
-  }
-  // Changes to show, and what to fit, decided under the lock; done after it (events and fitting
-  // must not hold it: the UI reads the status every frame).
-  int show = -1;
-  Target at;
-  bool collecting = false;  // settling ended: collecting for this target
-  bool found = false;       // on a file's fixations: the window's frames are in, the fixations found
-  Json window;              // one target over a stretch of a file: its frames are in
-  std::optional<CollectedRun> collected;
+  std::shared_ptr<LiveRun> live;
   {
     std::lock_guard lock(procedure_mutex_);
-    if (!run_.active || run_.fitting || run_.found) return;
-    // The targets' timing in the samples' own time (a camera's clock; the host's without one): the
-    // subject's, whatever the pace the frames are processed at.
-    const double t = sample_time(s.info);
-    run_.latest = t;
-    const int n = static_cast<int>(run_.targets.size());
-    if (run_.teaching) {
-      // Taught by the reference (OMLAB-SPEC 5.1): every frame of the file (every stride-th of a long
-      // one), until its last.
-      const std::int64_t pos = s.info.source_position;
-      if (pos >= 0 && pos % run_.stride == 0 && run_.samples.size() < run_.samples.capacity()) {
-        run_.samples.push_back({static_cast<int>(pos), Target{}, SampleBlock::copy_of(s)});
-      }
-      run_.position = pos;
-      if (pos + 1 >= run_.total) collected = take_collected_locked();
-    } else if (run_.fixations || run_.stretch) {
-      // A stretch of a file: its frames (every stride-th of a long one), until its last or its time
-      // is up. On fixations (PLUGINS-SPEC 8.8.3), then found in them; one target (SPEC 16.9), each
-      // frame tagged with it and kept with its images, then fitted.
-      const std::int64_t pos = s.info.source_position;
-      if (pos >= run_.first && pos <= run_.last && pos > run_.position && (pos - run_.first) % run_.stride == 0 &&
-          run_.samples.size() < run_.samples.capacity()) {
-        if (run_.fixations) {
-          run_.samples.push_back({0, Target{}, SampleBlock::copy_of(s), Json()});
-        } else {
-          run_.samples.push_back({0, run_.targets.front(), SampleBlock::copy_of(s), Json()});
-          run_.samples.back().images = std::move(images);
-        }
-      }
-      if (pos > run_.position) run_.position = pos;
-      const double most = run_.fixations ? kFixationSeconds : kStretchSeconds;
-      const bool timed_out = run_.samples.size() > 1 &&
-                             sample_time(run_.samples.back().sample->info) - sample_time(run_.samples.front().sample->info) >= most;
-      const bool full = run_.samples.size() >= run_.samples.capacity();
-      if (pos >= run_.last || timed_out || full) {
-        if (run_.fixations) {
-          rough_gaze_locked();
-          find_fixations_locked(run_.first, run_.samples.empty() ? run_.first : run_.samples.back().sample->info.source_position,
-                                FixationSettings{});
-          run_.found = true;
-          found = true;
-        } else {
-          window = {run_.first, run_.last};
-          collected = take_collected_locked();
-        }
-      }
-    } else if (run_.next_frame) {
-      // One target on a file (SPEC 16.9): this frame, the next processed, is the subject looking at
-      // the center. The fits take at least 3 frames, against noise live: the one chosen counts
-      // three times, so the fit is that frame's.
-      std::shared_ptr<const SampleBlock> frame = SampleBlock::copy_of(s);
-      for (int k = 0; k < 3; ++k) run_.samples.push_back({0, run_.targets.front(), frame});
-      for (int k = 0; k < 3; ++k) run_.samples[run_.samples.size() - 1 - static_cast<std::size_t>(k)].images = images;
-      collected = take_collected_locked();
-    } else if (std::isnan(run_.phase_start)) {
-      run_.phase_start = t;
-      show = 0;
-    } else if (!run_.collecting) {
-      if (t - run_.phase_start >= run_.settle) {
-        run_.collecting = true;
-        run_.phase_start = t;
-        collecting = true;
-      }
-    } else if (t - run_.phase_start < run_.collect) {
-      if (run_.samples.size() < run_.samples.capacity()) {
-        run_.samples.push_back({run_.target, run_.targets[static_cast<std::size_t>(run_.target)], SampleBlock::copy_of(s)});
-        run_.samples.back().images = std::move(images);
-      }
-    } else if (++run_.target < n) {
-      run_.collecting = false;
-      run_.phase_start = t;
-      show = run_.target;
-    } else {
-      collected = take_collected_locked();
-    }
-    if (show >= 0) at = run_.targets[static_cast<std::size_t>(show)];
+    if (!run_.active || run_.fitting) return;
+    live = run_.live;
   }
-  if (collecting) changed({"calibration"});
-  if (found) {
-    fixations_found(s.info.frame_number);
-    return;
-  }
-  if (show >= 0) {
-    double since = kNaN;  // when the target shows in the frames' time, if the source knows it
-    {
-      std::shared_lock lock(source_mutex_);
-      if (source_ && source_->subject()) since = source_->subject()->look_at(at, target_distance(*settings_.snapshot()));
-    }
-    if (std::isfinite(since)) {
-      // A simulated subject sees it from the source's newest frame, ahead of this sample: the settle
-      // counts from there, not from the samples still on their way.
-      std::lock_guard lock(procedure_mutex_);
-      if (run_.active && run_.target == show && !run_.collecting) run_.phase_start = std::max(run_.phase_start, since);
-    }
-    char buf[96];
-    std::snprintf(buf, sizeof buf, "target %d at (%.1f, %.1f) deg", show + 1, at.h, at.v);
-    add_event("calibration", buf, s.info.frame_number);
-    changed({"calibration"});
-    return;
-  }
-  if (collected && !window.is_null()) {
-    // Over a stretch of a file: the run through it ends here (tracking says finished).
-    {
-      std::shared_lock lock(source_mutex_);
-      if (source_) source_->stop();
-    }
-    collected->window = std::move(window);
-  }
-  if (collected) fit_collected(std::move(*collected), s.info.frame_number);
+  if (!live) return;
+  RunFrame f;
+  f.sample = &s;
+  if (run_cameras_every_.load(std::memory_order_relaxed) >= 0) f.cameras = take_cameras_for_run(s.info.frame_number);
+  live->run->frame(f);
+  finish_if_collected(live);
 }
 
-Tracker::CollectedRun Tracker::take_collected_locked() {
+void Tracker::finish_if_collected(const std::shared_ptr<LiveRun>& live) {
+  std::optional<RunCollected> got = live->run->collected();
+  if (!got) return;
+  const std::uint64_t frame_number = got->frame_number;
+  CollectedRun c;
+  {
+    std::lock_guard lock(procedure_mutex_);
+    if (!run_.active || run_.live != live || run_.fitting) return;
+    c = take_collected_locked(std::move(*got));
+  }
+  if (!c.window.is_null()) {
+    // Over a stretch of a file: the run through it ends here (tracking says finished).
+    std::shared_lock lock(source_mutex_);
+    if (source_) source_->stop();
+  }
+  fit_collected(std::move(c), frame_number);
+}
+
+Tracker::CollectedRun Tracker::take_collected_locked(RunCollected collected) {
   CollectedRun c;
   for (const auto& cal : calibrations_) {
     if (cal->name() == run_.component) c.calibration = cal.get();
   }
   c.procedure = run_.procedure;
   c.name = run_.component + " " + run_.name;
-  c.samples = std::move(run_.samples);
+  c.samples = std::move(collected.samples);
   c.info.component = run_.component;
   c.info.procedure = run_.procedure;
   c.info.name = run_.name;
-  c.info.targets = run_.targets;
-  c.info.settle_seconds = run_.settle;
-  c.info.collect_seconds = run_.collect;
+  c.info.targets = std::move(collected.targets);
+  c.info.settle_seconds = collected.settle_seconds;
+  c.info.collect_seconds = collected.collect_seconds;
   c.info.models_before = std::move(run_.models_before);
+  c.info.fixations = std::move(collected.fixations);
+  c.images = std::move(collected.images);
+  c.window = std::move(collected.window);
   // Still active while fitting: the result and "not active" are published together.
   run_.fitting = true;
   return c;
 }
 
-void Tracker::finish_file_run(std::uint64_t frame_number) {
-  std::optional<CollectedRun> collected;
+void Tracker::finish_file_run(std::uint64_t) {
+  std::shared_ptr<LiveRun> live;
   {
     std::lock_guard lock(procedure_mutex_);
     if (!run_.active || run_.fitting) return;
-    if (run_.fixations && !run_.found) {
-      // The file ended inside the window: the fixations in what came.
-      rough_gaze_locked();
-      find_fixations_locked(run_.first, run_.samples.empty() ? run_.first : run_.samples.back().sample->info.source_position,
-                            FixationSettings{});
-      run_.found = true;
-    } else if (run_.teaching || run_.stretch) {
-      const bool stretch = run_.stretch;
-      const Json window = {run_.first, run_.last};
-      collected = take_collected_locked();
-      if (stretch) collected->window = window;
-    } else {
-      return;
-    }
+    live = run_.live;
   }
-  if (collected) {
-    fit_collected(std::move(*collected), frame_number);
-  } else {
-    fixations_found(frame_number);
-  }
-}
-
-void Tracker::fixations_found(std::uint64_t frame_number) {
-  procedure_active_ = false;
-  std::string what;
-  {
-    std::lock_guard lock(procedure_mutex_);
-    const auto& f = run_.fixes;
-    std::size_t gaze = 0;
-    for (std::size_t i = f.begin; i < f.end; ++i) gaze += std::isfinite(run_.gaze[i].h) ? 1 : 0;
-    what = std::to_string(f.fixations.size()) + " fixations in " + std::to_string(f.clusters.size()) + " clusters, frames " +
-           std::to_string(f.from) + " to " + std::to_string(f.to) + " (" + std::to_string(gaze) + " of " +
-           std::to_string(f.end - f.begin) + " collected with gaze)";
-  }
-  // The window's run ends here: the source stops (tracking says finished), and the file plays again
-  // once tracking stops; what was found waits for the targets.
-  {
-    std::shared_lock lock(source_mutex_);
-    if (source_) source_->stop();
-  }
-  add_event("calibration", "fixations found: " + what, frame_number);
-  changed({"calibration"});
+  if (!live) return;
+  live->run->ended();
+  finish_if_collected(live);
 }
 
 void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
   procedure_active_ = false;
-  end_run_images();
+  run_cameras_every_ = -1.0;
+  clear_run_cameras();
   {
     std::shared_lock lock(source_mutex_);
     if (source_ && source_->subject()) source_->subject()->look_away();
@@ -2876,25 +2467,68 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
   for (std::size_t i = 0; i < c.samples.size(); ++i) {
     count += i == 0 || c.samples[i].sample != c.samples[i - 1].sample ? 1 : 0;
   }
+  // Where the models fitted put the gaze of each frame collected at each target, per eye (and both
+  // eyes', when the calibration gives that): the gaze field's points (UI-SPEC 12, calibration.points),
+  // from the frames and the fit alone. Every frame, once (one chosen on a file counts once here).
+  Json result_targets = Json::array();
+  if (c.calibration && r.ok) {
+    ModelStore fitted_store;
+    for (const auto& m : r.models) fitted_store.set(m);
+    if (const auto cameras = models_.get(out::ModelCamera::kId)) fitted_store.give(*cameras);
+    std::map<int, std::vector<const TaggedSample*>> by_target;
+    for (std::size_t i = 0; i < c.samples.size(); ++i) {
+      const auto& t = c.samples[i];
+      if (t.target >= 0 && t.sample && (i == 0 || t.sample != c.samples[i - 1].sample)) by_target[t.target].push_back(&t);
+    }
+    if (by_target.size() > 1) {
+      for (const auto& [target, frames] : by_target) {
+        Json one = {{"at", {frames.front()->at.h, frames.front()->at.v}}};
+        Json points[3] = {Json::array(), Json::array(), Json::array()};
+        for (const TaggedSample* frame : frames) {
+          auto b = SampleBlock::copy_of(*frame->sample);
+          {
+            std::lock_guard lock(apply_mutex_);  // the live loop's turn between frames
+            c.calibration->apply(*b, Models(&fitted_store), *snapshot);
+          }
+          for (const Eye eye : kEyes) {
+            if (b->layout().view_of(eye) < 0) continue;
+            if (const auto g = b->read<out::GazeAngles>(eye); g.good()) points[index(eye)].push_back({g->h, g->v});
+          }
+          if (const auto g = b->read<out::GazeConjugateAngles>(); g.good()) points[2].push_back({g->h, g->v});
+        }
+        static const char* const kKey[] = {"left", "right", "both"};
+        for (int e = 0; e < 3; ++e) {
+          if (!points[e].empty()) one[kKey[e]] = std::move(points[e]);
+        }
+        result_targets.push_back(std::move(one));
+      }
+    }
+  }
   const std::string file = save_calibration_run(std::move(c.info), r, c.samples, c.images.get());
+  std::shared_ptr<LiveRun> ended;
   {
     // The models, the result and the end of the procedure, all at once: whoever reads the status
     // sees either "active" or the result. Stopped while fitting: the fit is dropped.
     std::lock_guard lock(procedure_mutex_);
     if (!run_.active || !run_.fitting) return;
+    Json made = Json::array();  // the models it made, to say when they're replaced
     for (auto& m : r.models) {
       m.file = file;
+      made.push_back(m.id);
       fitted.push_back(m.to_json());
       models_.set(std::move(m));
     }
     for (const auto& id : r.cleared) models_.clear(id);
     last_result_ = {{"ok", r.ok}, {"component", c.calibration ? c.calibration->name() : ""}, {"procedure", c.procedure},
                     {"message", r.message}, {"time", wall}, {"samples", count},
-                    {"file", file.empty() ? Json() : Json(file)}};
+                    {"file", file.empty() ? Json() : Json(file)}, {"models", made}};
+    last_points_ = {{"time", wall}, {"targets", std::move(result_targets)}};
     if (!c.window.is_null()) last_result_["window"] = c.window;  // over a stretch of a file
-    run_ = ProcedureRun{};
+    ended = std::move(run_.live);  // let go after the lock: the run's threads end with it
+    run_ = ActiveRun{};
   }
-  follow_iris_locks();
+  run_ended_.notify_all();
+  ended.reset();
   bool on_file = false;
   {
     std::lock_guard lock(profile_mutex_);
@@ -2942,7 +2576,7 @@ std::string Tracker::save_calibration_run(CalibrationRunInfo info, const FitResu
     const Json all = settings_.to_json();  // kept: items() refers to it
     for (const auto& [path, value] : all.items()) {
       // Its own, the display's, the rig it used (PLUGINS-SPEC 8.9) and the subject's iris width (8.13).
-      if (path.rfind(prefix, 0) == 0 || path.rfind("calibration.display.", 0) == 0 || path.rfind("rig.", 0) == 0 ||
+      if (path.rfind(prefix, 0) == 0 || path.rfind("rig.", 0) == 0 ||
           path.rfind("subject.", 0) == 0) {
         info.settings[path] = value;
       }
@@ -3066,36 +2700,6 @@ Json Tracker::load_calibration(const std::string& file, const std::string& pipel
     models_.set(std::move(m));
     add_event(std::move(e));
   }
-  // Its width comes back with it, locked (PLUGINS-SPEC 8.13): a model still in effect made with another
-  // width for an eye is forgotten, so every model in effect has one ruler.
-  {
-    std::set<std::string> from_file;
-    for (const auto& mj : models) from_file.insert(mj.value("id", ""));
-    std::array<double, kEyeCount> width{kNaN, kNaN};
-    for (const auto& id : from_file) {
-      if (const auto m = models_.get(id)) {
-        for (int e = 0; e < kEyeCount; ++e) {
-          if (const double mm = model_iris_mm(*m, e); mm > 0) width[static_cast<std::size_t>(e)] = mm;
-        }
-      }
-    }
-    for (const auto& m : models_.all()) {
-      if (from_file.count(m->id)) continue;
-      for (int e = 0; e < kEyeCount; ++e) {
-        const double mm = model_iris_mm(*m, e), w = width[static_cast<std::size_t>(e)];
-        if (!(mm > 0) || !(w > 0) || std::abs(mm - w) < 1e-9) continue;
-        models_.clear(m->id);
-        Event ev;
-        ev.source = "calibration";
-        ev.type = "model";
-        ev.message = "model reset: " + m->id + " (made with another iris width than " + fs::path(file).filename().string() + ")";
-        ev.data = {{"id", m->id}, {"model", nullptr}};
-        add_event(std::move(ev));
-        break;
-      }
-    }
-  }
-  follow_iris_locks();
   add_event("calibration", "loaded: " + file + " (" + component + " " + content.value("name", "") + ", " + content.value("time", "") + ")" +
                                (differences.empty() ? "" : pipeline == "use" ? "; its steps now in use" : "; other steps: " + why));
   changed({"calibration"});
@@ -3246,7 +2850,23 @@ void Tracker::sync_rig(const FrameSource& source, bool reset) {
   update_camera_model();
 }
 
-void Tracker::update_camera_model() { models_.give(camera_model(*settings_.snapshot(), rig_origin())); }
+void Tracker::update_camera_model() {
+  // The Cameras stage (PLUGINS-SPEC 8.14 (d)): the rig's settings relayed as the cameras' model only
+  // when every camera says how it's known; else none, and nothing that needs the cameras runs.
+  const auto snap = settings_.snapshot();
+  std::size_t cameras = 0;
+  {
+    std::lock_guard lock(rig_mutex_);
+    cameras = rig_origins_.size();
+  }
+  bool known = cameras > 0;
+  for (std::size_t c = 0; c < cameras; ++c) known = known && camera_rig(*snap, static_cast<int>(c)).calibration != CameraKnown::None;
+  if (!known) {
+    models_.withdraw(out::ModelCamera::kId);
+    return;
+  }
+  models_.give(camera_model(*snap, rig_origin()));
+}
 
 void Tracker::save_rig_edits(const std::vector<int>& cameras, bool shared) {
   const auto snap = settings_.snapshot();
@@ -3302,14 +2922,12 @@ Json Tracker::rig_preview(int camera, int width) const {
   if (!q.left && !q.right) throw CommandError("camera " + std::to_string(camera) + " sees " + (sees.empty() ? "nothing" : sees) + ": no eye to draw");
   q.camera = camera_rig(*snap, camera);
   q.shared = rig_shared(*snap);
-  if (const int i = snap->index_of("calibration.display.distance"); i >= 0) {
-    if (const auto* d = std::get_if<double>(&snap->value(i))) q.display_distance = *d;
-  }
+  q.display_distance = target_distance(*snap);
   // The sensor, scaled to the width asked for: each image pixel is that many sensor pixels.
   const double scale = std::clamp(width, 32, 1024) / static_cast<double>(sensor_w);
   q.width = std::max(16, static_cast<int>(std::lround(sensor_w * scale)));
   q.height = std::max(16, static_cast<int>(std::lround(sensor_h * scale)));
-  q.camera.pixel_size /= scale;
+  q.camera.focal_px *= scale;
   for (const auto& info : SourceRegistry::instance().all()) {
     if (!info.preview) continue;
     const RigPreviewImage image = info.preview(q);
@@ -3428,7 +3046,6 @@ void Tracker::restore_aside(const PlaybackState& pb, bool views) {
   if (pb.kind == "recording") {
     models_.clear_all();
     for (const auto& m : pb.aside_models) models_.set(m);
-    follow_iris_locks();
   }
   // The eye regions as the profile had them (all of them: a recording may have set any).
   const auto snap = settings_.snapshot();
@@ -3533,7 +3150,6 @@ void Tracker::open_recording(const std::string& folder, bool as_recorded, bool l
   // The recording's models, as they were when it started; the live path follows their changes.
   models_.clear_all();
   for (const auto& m : session->initial_models) models_.set(m);
-  follow_iris_locks();
   add_event("core", "recording opened: " + folder);
   changed({"source", "calibration", "profile"});
   if (as_recorded) load_profile(kAsRecordedProfile);
@@ -3800,14 +3416,6 @@ Json Tracker::derived_from() const {
     j["note"] = "the calibration models were fitted on measures from other stages (recorded_pipeline): calibrated data may be biased";
   }
   return j;
-}
-
-void Tracker::follow_iris_locks() {
-  const auto locks = iris_locks(models_);
-  for (int e = 0; e < kEyeCount; ++e) {
-    const IrisLock& l = locks[static_cast<std::size_t>(e)];
-    if (l.locked()) (void)settings_.set(std::string(kSubjectIrisMm) + (e == 0 ? ".left" : ".right"), l.mm, ChangeOrigin::Code);
-  }
 }
 
 void Tracker::replay_to(std::int64_t position, bool jumped) {
@@ -4208,7 +3816,7 @@ void Tracker::stop() {
   bool keep_run = false;
   {
     std::lock_guard lock(procedure_mutex_);
-    keep_run = run_.active && ((run_.fixations && run_.found) || run_.refining);
+    keep_run = run_.active && run_.live && run_.live->run->outlasts_tracking();
   }
   if (!keep_run) stop_procedure();
   if (s == State::Recording) stop_recording();
@@ -5062,11 +4670,14 @@ void Tracker::live_loop() {
         process_eye(*set, Eye::Left, *settings, b);
         process_eye(*set, Eye::Right, *settings, b);
       }
-      // The images a procedure reads, handed to it with this frame (PLUGINS-SPEC 3.2).
-      if (run_reads_images_.load(std::memory_order_relaxed)) hand_images_to_procedure(b);
+      // The cameras' images a calibration's run asks for, held for it with this frame.
+      if (run_cameras_every_.load(std::memory_order_relaxed) >= 0) hold_cameras_for_run(*set, b.info);
       // Calibrated data from the models in effect (PLUGINS-SPEC 8).
       const Models models(&models_);
-      for (auto& c : calibrations_) c->apply(b, models, *settings);
+      {
+        std::lock_guard lock(apply_mutex_);  // a result's points apply them too (fit_collected)
+        for (auto& c : calibrations_) c->apply(b, models, *settings);
+      }
       b.info.times.process_end = now();
       // It joins the window of the past, for the next frames' steps (between frames: no step reads
       // it now).
@@ -6132,7 +5743,6 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
   // cameras, what each sees), each view with its own steps, and the samples laid out for them.
   build_pipelines();
   for (auto& problem : settings_.load_json(views_own, ChangeOrigin::Profile)) problems.push_back(std::move(problem));
-  follow_iris_locks();  // a recording's models stay while it plays, and their width with them (PLUGINS-SPEC 8.13)
   {
     std::lock_guard lock(profile_mutex_);
     current_profile_ = name;
@@ -6590,6 +6200,32 @@ void Tracker::register_commands() {
                  StateSet::all(), [this](const Json& p) {
                    return Json{{"components", describe_components(p.value("id", ""))}, {"kinds", component_kinds()}};
                  }});
+  commands_.add({"cameras.iris",
+                 "Calibrating the cameras by the iris (PLUGINS-SPEC 8.14 (d)): the frame shown now, each camera's image "
+                 "(gray, base64, with its roi on the sensor) and for each eye it sees its pupil's center and the iris "
+                 "found, round (iris_px, the edge's points): the subject looks into the camera.",
+                 StateSet::all(), [this](const Json&) { return cameras_iris(); }});
+  commands_.add({"cameras.by_iris",
+                 "Calibrates cameras by the iris (PLUGINS-SPEC 8.14 (d)): {\"distance_mm\": from the camera to the "
+                 "front of the eye, \"cameras\": [{\"camera\": N, \"iris_px\": [w, …] each eye's iris as it looks, "
+                 "\"pupils\": [[x, y], …] where they showed]}}. "
+                 "Each camera is made from those alone and kept in the rig's settings on this computer; logged.",
+                 StateSet::all(), [this](const Json& p) { return cameras_by_iris(p); }});
+  commands_.add({"cameras.target",
+                 "Calibrating the cameras with the printed dot grid (PLUGINS-SPEC 8.14 (d)): {\"frames\": n} of the frames "
+                 "shown averaged (1 by default), each camera's image (gray, base64, with its roi on the sensor), the grid "
+                 "found on it (its dots, numbered as printed: which grid, whose) and what keeps it from being a view "
+                 "(\"problem\", empty when nothing does).",
+                 StateSet::all(), [this](const Json& p) { return cameras_target(p); }});
+  commands_.add({"cameras.by_target",
+                 "Calibrates cameras with the printed dot grid (PLUGINS-SPEC 8.14 (d)): {\"views\": [{\"position_mm\": the "
+                 "page forward along the head's axis, \"cameras\": [{\"camera\": N, \"frames\": n, \"grid\": as "
+                 "cameras.target found it}]}], \"ruler_x_mm\", \"ruler_y_mm\": what the print's 150 mm rulers measure, "
+                 "\"eye_behind_mm\": the eye's center behind the page (10), \"distance_mm\": the camera to the page, "
+                 "assumed with every view at one position, \"k1\": the distortion fitted (true)}. Each camera's lens and "
+                 "pose and how well they fit (\"results\"); with \"apply\": true, every camera kept in the rig's settings on "
+                 "this computer, calibration board, and logged (none if one can't be fitted).",
+                 StateSet::all(), [this](const Json& p) { return cameras_by_target(p); }});
   commands_.add({"rig.reset",
                  "Forget what's kept on this computer for the rig (PLUGINS-SPEC 8.9): {\"camera\": N} for a camera's, "
                  "{} for what the cameras share (the lights, the eyes' distance). It's the source's again (the "
@@ -6697,6 +6333,15 @@ void Tracker::register_commands() {
                  StateSet::all(), [this](const Json& p) { return fixations(p.is_object() ? p : Json::object()); }});
   commands_.add({"calibration.status", "The procedure running (target, phase, progress) and the last result.",
                  StateSet::all(), [this](const Json&) { return calibration_status(); }});
+  commands_.add({"calibration.points",
+                 "The last result's frames as its fit puts them (UI-SPEC 12): {\"time\"} the result's, and at each "
+                 "target ({\"at\": [h, v]}) every frame's gaze, each eye's (\"left\", \"right\") and both eyes' "
+                 "(\"both\") when the calibration gives that, Fick angles [h, v] in degrees. Empty after a run "
+                 "without targets, stopped, or while one runs.",
+                 StateSet::all(), [this](const Json&) {
+                   std::lock_guard lock(procedure_mutex_);
+                   return last_points_.is_object() ? last_points_ : Json{{"targets", Json::array()}};
+                 }});
   commands_.add({"calibration.load",
                  "Put a calibration's models back in effect: {\"file\": path}, a calibration file or a recording (its "
                  "folder or sidecar: the models in effect at its end). One made with other steps (calibration.check) "
@@ -6883,36 +6528,17 @@ void Tracker::register_commands() {
                  "Change a setting: {\"path\": ..., \"value\": ...}; or several as one change (a group's parts): "
                  "{\"values\": {path: value, ...}}, all applied or none.",
                  StateSet::all(), [this](const Json& p) {
-                   // The subject's iris width doesn't change while a model in effect was made with it
-                   // (PLUGINS-SPEC 8.13, decision 2): clearing the calibration, or resetting that model, unlocks it.
-                   auto check_iris = [this](const std::string& path, const Json& value) {
-                     if (path.rfind(kSubjectIrisMm, 0) != 0) return;
-                     const auto locks = iris_locks(models_);
-                     for (int e = 0; e < kEyeCount; ++e) {
-                       const IrisLock& l = locks[static_cast<std::size_t>(e)];
-                       if (!l.locked() || (path != kSubjectIrisMm && path != std::string(kSubjectIrisMm) + (e == 0 ? ".left" : ".right"))) continue;
-                       if (!(value.is_number() && std::abs(value.get<double>() - l.mm) < 1e-9)) throw CommandError(iris_lock_reason(l));
-                     }
-                   };
-                   std::string err;
-                   if (p.contains("values")) {
-                     const Json& values = p.at("values");
-                     if (!values.is_object()) throw CommandError("values must be an object of paths and values");
-                     for (const auto& [path, v] : values.items()) check_iris(path, v);
-                     std::vector<std::pair<std::string, Value>> list;
-                     for (const auto& [path, v] : values.items()) {
-                       if (v.is_boolean()) list.emplace_back(path, v.get<bool>());
-                       else if (v.is_number_integer()) list.emplace_back(path, v.get<std::int64_t>());
-                       else if (v.is_number()) list.emplace_back(path, v.get<double>());
-                       else if (v.is_string()) list.emplace_back(path, v.get<std::string>());
-                       else throw CommandError(path + ": unsupported value");
-                     }
-                     err = settings_.set(list, CommandRegistry::caller().origin);
-                   } else {
-                     check_iris(p.at("path").get<std::string>(), p.at("value"));
-                     err = settings_.set_json(p.at("path").get<std::string>(), p.at("value"), CommandRegistry::caller().origin);
+                   const Json values = p.contains("values") ? p.at("values") : Json{{p.at("path").get<std::string>(), p.at("value")}};
+                   if (!values.is_object()) throw CommandError("values must be an object of paths and values");
+                   std::vector<std::pair<std::string, Value>> list;
+                   for (const auto& [path, v] : values.items()) {
+                     if (v.is_boolean()) list.emplace_back(path, v.get<bool>());
+                     else if (v.is_number_integer()) list.emplace_back(path, v.get<std::int64_t>());
+                     else if (v.is_number()) list.emplace_back(path, v.get<double>());
+                     else if (v.is_string()) list.emplace_back(path, v.get<std::string>());
+                     else throw CommandError(path + ": unsupported value");
                    }
-                   if (!err.empty()) throw CommandError(err);
+                   if (const std::string err = settings_.set(list, CommandRegistry::caller().origin); !err.empty()) throw CommandError(err);
                    return Json::object();
                  }});
   commands_.add({"settings.describe",
@@ -7011,7 +6637,6 @@ void Tracker::register_commands() {
                    if (!in) throw CommandError("can't read the file");
                    Json j = Json::parse(in);
                    auto problems = settings_.load_json(j.contains("values") ? j["values"] : j, ChangeOrigin::Profile);
-                   follow_iris_locks();  // a width locked by a model in effect stays (PLUGINS-SPEC 8.13)
                    return Json{{"problems", problems}};
                  }});
   commands_.add({"processing.run",

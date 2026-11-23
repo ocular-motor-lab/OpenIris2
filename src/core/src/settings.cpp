@@ -646,7 +646,22 @@ std::vector<std::string> Settings::expand_locked(const std::string& path) const 
   return out;
 }
 
-std::string Settings::set(const std::vector<std::pair<std::string, Value>>& values, ChangeOrigin origin) {
+std::string Settings::set(const std::vector<std::pair<std::string, Value>>& asked, ChangeOrigin origin) {
+  // What a person's change brings with it, in the same change (set_brings).
+  std::vector<std::pair<std::string, Value>> values = asked;
+  if (origin == ChangeOrigin::Ui || origin == ChangeOrigin::Remote) {
+    Brings brings;
+    {
+      std::lock_guard lock(mutex_);
+      brings = brings_;
+    }
+    if (brings) {
+      for (auto& [path, v] : brings(asked)) {
+        const bool said = std::any_of(values.begin(), values.end(), [&](const auto& pv) { return pv.first == path; });
+        if (!said) values.emplace_back(std::move(path), std::move(v));
+      }
+    }
+  }
   std::string message;
   SettingsChange change;
   {
@@ -781,6 +796,15 @@ std::string Settings::set(const std::string& path, const Value& value, ChangeOri
     if (std::string err = set(e, value, origin); !err.empty()) return err;
   }
   if (!eyes.empty()) return {};
+  // A person's change that brings others with it: one change, all of them (set_brings).
+  if (origin == ChangeOrigin::Ui || origin == ChangeOrigin::Remote) {
+    Brings brings;
+    {
+      std::lock_guard lock(mutex_);
+      brings = brings_;
+    }
+    if (brings && !brings({{path, value}}).empty()) return set(std::vector<std::pair<std::string, Value>>{{path, value}}, origin);
+  }
 
   std::string message;
   SettingsChange change;
@@ -880,6 +904,11 @@ void Settings::set_event_sink(EventSink sink) {
 void Settings::set_static_gate(StaticGate gate) {
   std::lock_guard lock(mutex_);
   static_gate_ = std::move(gate);
+}
+
+void Settings::set_brings(Brings brings) {
+  std::lock_guard lock(mutex_);
+  brings_ = std::move(brings);
 }
 
 void Settings::set_logging(bool on) {

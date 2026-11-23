@@ -448,7 +448,6 @@ Refit refit_calibration(const Json& file, const Json& overrides) {
   if (!calibration) throw std::runtime_error("the calibration \"" + name + "\" isn't loaded");
   // The calibration, alone, with the file's settings and the changes asked for.
   Settings settings;
-  declare_subject(settings);  // the subject's iris width, the core's: the run's (PLUGINS-SPEC 8.13)
   const std::string prefix = "calibration." + name + ".";
   Declarations d(settings, prefix, name, 1);
   calibration->declare(d);
@@ -558,8 +557,7 @@ Refit refit_calibration(const Json& file, const Json& overrides) {
   run.fixations = file.value("fixations", Json());  // the targets were typed in on fixations: still so
   const Json used = settings.to_json();  // kept: items() refers to it
   for (const auto& [path, value] : used.items()) {
-    if (path.rfind(prefix, 0) == 0 || path.rfind("calibration.display.", 0) == 0 || path.rfind("rig.", 0) == 0 ||
-        path.rfind("subject.", 0) == 0) {
+    if (path.rfind(prefix, 0) == 0 || path.rfind("rig.", 0) == 0) {
       run.settings[path] = value;
     }
   }

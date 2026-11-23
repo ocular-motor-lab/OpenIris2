@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <ctime>
+#include <sstream>
 #include <stdexcept>
 
 #include "openiris/clock.hpp"
@@ -148,13 +149,6 @@ std::shared_ptr<const Model> ModelStore::get(const std::string& id) const {
   return it == given_.end() ? nullptr : it->second;
 }
 
-const StepImage* TaggedSample::image(const ImageIn& in, int view) const {
-  for (const auto& i : images) {
-    if (i.view == view && i.def == in.def()) return i.image.get();
-  }
-  return nullptr;
-}
-
 std::shared_ptr<const Model> Models::get(const ModelIn& in) const {
   return store_ != nullptr && in.declared() ? store_->get(in.def()->id) : nullptr;
 }
@@ -188,6 +182,11 @@ void ModelStore::give(Model model) {
   auto p = std::make_shared<const Model>(std::move(model));
   std::lock_guard lock(mutex_);
   given_[p->id] = std::move(p);
+}
+
+void ModelStore::withdraw(const std::string& id) {
+  std::lock_guard lock(mutex_);
+  given_.erase(id);
 }
 
 std::vector<std::shared_ptr<const Model>> ModelStore::given() const {
@@ -227,15 +226,10 @@ EyePlaces eye_places(const Model* head_model) {
 }
 
 double target_distance(const SettingsSnapshot& settings) {
-  if (const int i = settings.index_of("calibration.display.distance"); i >= 0) {
+  if (const int i = settings.index_of(kRigScreenDistance); i >= 0) {
     if (const auto* d = std::get_if<double>(&settings.value(i))) return *d;
   }
   return kDefaultDisplayDistanceMm;
-}
-
-Param<double> declare_display_distance(Settings& settings) {
-  return Param<double>{settings.declare_double("calibration.display.distance", kDefaultDisplayDistanceMm, 100, 5000, "mm",
-                                               "From the subject's eyes to the screen.")};
 }
 
 void place_eye_targets(std::vector<TaggedSample>& samples, const SettingsSnapshot& settings, const Model* head_model) {
@@ -246,17 +240,45 @@ void place_eye_targets(std::vector<TaggedSample>& samples, const SettingsSnapsho
   }
 }
 
-std::vector<Target> grid_targets(int n, double amplitude) {
-  n = std::max(1, n | 1);  // odd, so there's a center
-  std::vector<Target> out{{0.0, 0.0}};
-  const int half = n / 2;
-  for (int j = half; j >= -half; --j) {  // top row first, left to right
-    for (int i = -half; i <= half; ++i) {
-      if (i == 0 && j == 0) continue;
-      out.push_back({amplitude * i / std::max(1, half), amplitude * j / std::max(1, half)});
+std::vector<Target> calibration_targets(int count, double amplitude, double aspect) {
+  const double a = amplitude, b = amplitude / aspect;  // horizontally, vertically
+  switch (count) {
+    case 3: return {{0.0, 0.0}, {-a, 0.0}, {a, 0.0}};
+    case 5: return {{0.0, 0.0}, {0.0, b}, {-a, 0.0}, {a, 0.0}, {0.0, -b}};
+    case 9:
+    case 13: {
+      std::vector<Target> out{{0.0, 0.0}};
+      for (const double v : {b, 0.0, -b}) {
+        for (const double h : {-a, 0.0, a}) {
+          if (h != 0 || v != 0) out.push_back({h, v});
+        }
+      }
+      if (count == 13) {
+        for (const double v : {b / 2, -b / 2}) {
+          for (const double h : {-a / 2, a / 2}) out.push_back({h, v});
+        }
+      }
+      return out;
     }
+    default: return {};
   }
-  return out;
+}
+
+const std::vector<std::string>& calibration_target_counts() {
+  static const std::vector<std::string> counts{"3", "5", "9", "13"};
+  return counts;
+}
+
+const std::vector<std::string>& calibration_target_aspects() {
+  static const std::vector<std::string> aspects{"1:1", "5:4", "4:3", "16:10", "16:9"};
+  return aspects;
+}
+
+double aspect_ratio(const std::string& choice) {
+  double w = 0, h = 0;
+  char colon = 0;
+  std::istringstream in(choice);
+  return in >> w >> colon >> h && colon == ':' && w > 0 && h > 0 ? w / h : 1.0;
 }
 
 std::string wall_time_now() {

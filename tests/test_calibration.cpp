@@ -3,6 +3,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -42,16 +43,34 @@ bool wait_for(const std::function<bool()>& done, double seconds) {
 
 }  // namespace
 
-TEST_CASE("grid targets: center first, then rows from the top, spanning the amplitude") {
-  const auto t = grid_targets(3, 10);
-  REQUIRE(t.size() == 9);
-  CHECK(t[0].h == 0);
-  CHECK(t[0].v == 0);
-  CHECK(t[1].h == -10);
-  CHECK(t[1].v == 10);
-  CHECK(t[8].h == 10);
-  CHECK(t[8].v == -10);
-  CHECK(grid_targets(5, 12).size() == 25);
+TEST_CASE("a calibration's targets by how many: 3 in a row, 5 in a cross, 9 in a grid, 13 with the quadrants' middles; "
+          "4:3 puts the top and bottom ones at three quarters of the sides' distance") {
+  auto has = [](const std::vector<Target>& t, double h, double v) {
+    return std::any_of(t.begin(), t.end(), [&](const Target& x) { return x.h == h && x.v == v; });
+  };
+  for (const auto& count : calibration_target_counts()) {
+    const auto t = calibration_targets(std::stoi(count), 10, 1.0);
+    INFO(count);
+    REQUIRE(t.size() == static_cast<std::size_t>(std::stoi(count)));
+    CHECK((t[0].h == 0 && t[0].v == 0));  // the center first
+    CHECK(has(t, -10, 0));
+    CHECK(has(t, 10, 0));
+  }
+  const auto row = calibration_targets(3, 10, 1.0);
+  CHECK(std::all_of(row.begin(), row.end(), [](const Target& x) { return x.v == 0; }));
+  const auto cross = calibration_targets(5, 10, 1.0);
+  CHECK((has(cross, 0, 10) && has(cross, 0, -10) && !has(cross, 10, 10)));
+  const auto grid = calibration_targets(9, 10, 1.0);
+  CHECK((grid[1].h == -10 && grid[1].v == 10));  // then from the top, left to right
+  CHECK((grid[8].h == 10 && grid[8].v == -10));
+  const auto thirteen = calibration_targets(13, 10, 1.0);
+  CHECK((has(thirteen, -5, 5) && has(thirteen, 5, 5) && has(thirteen, -5, -5) && has(thirteen, 5, -5)));
+  CHECK(calibration_targets(25, 10, 1.0).empty());
+  CHECK(aspect_ratio("4:3") == 4.0 / 3.0);
+  CHECK(aspect_ratio("16:9") == 16.0 / 9.0);
+  const auto wide = calibration_targets(13, 12, aspect_ratio("4:3"));
+  CHECK((has(wide, -12, 9) && has(wide, 12, -9) && has(wide, -6, 4.5) && has(wide, 12, 0)));
+  for (const auto& a : calibration_target_aspects()) CHECK(aspect_ratio(a) >= 1.0);  // never taller than wide
 }
 
 TEST_CASE("targets are Fick angles: drawn where that line of sight meets the screen, and back (PLUGINS-SPEC 8.3)") {

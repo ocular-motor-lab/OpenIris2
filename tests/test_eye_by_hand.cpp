@@ -2,6 +2,7 @@
 // for placing it (the live overlay's drawing) against the iris the ray tracer draws, and the gaze a placement gives against the
 // line of sight, placed where the truth says the globe is and placed carelessly.
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -74,7 +75,7 @@ TEST_CASE("rendered eyes: the eye drawn for placing it by hand, and its gaze, ag
     model.camera = rig_camera(rendered_camera_rig(p, camera));
     model.kappa_h = typical_kappa_h_deg(index(eye));
     double worst_gaze = 0, worst_iris = 0, worst_width = 0, straight_width = 0;
-    int drawn = 0, hidden = 0;  // with an iris drawn; too little of it seen through the cornea
+    int drawn = 0, hidden = 0;  // with an iris drawn; none (the eye turned too far)
     double straight_ratio = 0;  // the drawn iris's width over the rendered limbus's, looking straight ahead
     for (double h = -20; h <= 20; h += 10) {
       for (double v = -20; v <= 20; v += 10) {
@@ -102,19 +103,17 @@ TEST_CASE("rendered eyes: the eye drawn for placing it by hand, and its gaze, ag
                                    << 100 * straight_width << " % off looking straight ahead, " << 100 * worst_width
                                    << " % at worst (straight ahead " << straight_ratio << " of the limbus), its middle within "
                                    << worst_iris << " px; drawn on " << drawn << " of "
-                                   << drawn + hidden << " gazes (the rest too far from the camera for enough of it to show)");
-    // Measured 2026-11-21 (goggles: 70 mm, 10° below, through a mirror): the iris drawn where torsion
-    // reads it, its edge on the real iris's plane at the limbus's radius over the cornea's magnification
-    // near its axis (1.134), shows at 0.935 of the rendered limbus's width: refracted exactly, 5 mm
-    // off the axis, the cornea magnifies it less (the edge that shows as wide as the limbus is at
-    // 0.965 of its radius). A residual of the model's iris radius, not of the drawing; flagged
-    // (PLUGINS-SPEC 8.5.3). Its middle within 3.9 px of the limbus's (8 px drawn orthographically).
+                                   << drawn + hidden << " gazes");
+    // The iris drawn is the limbus, white to white, as the rendered eye's truth has it (PLUGINS-SPEC
+    // 8.13): measured 2026-11-22 (goggles: 70 mm, 10° below, through a mirror), its width within
+    // 0.003 % and its middle within 0.001 px of the rendered limbus's at every gaze. Until then the
+    // edge drawn was the one torsion reads to (the limbus over the cornea's magnification, refracted),
+    // at 0.935 of the limbus's width: the edge no image shows went.
     CHECK(drawn >= 20);
     CHECK(worst_gaze < 1.0);
-    CHECK(straight_ratio > 0.92);
-    CHECK(straight_ratio < 0.95);
-    CHECK(worst_width < 0.08);
-    CHECK(worst_iris < 5.0);
+    CHECK_THAT(straight_ratio, Catch::Matchers::WithinAbs(1.0, 1e-3));
+    CHECK(worst_width < 1e-3);
+    CHECK(worst_iris < 0.01);
   }
 }
 
@@ -346,7 +345,8 @@ TEST_CASE("rendered eyes: the eye model placed by hand, through the commands, ag
 TEST_CASE("rendered eyes: Calibrate by hand starts at the globe in the realistic profile, from what it finds", "[rendered]") {
   // As the app runs it: the profile's rig (its lights both goggles' LEDs, each eye seeing only its
   // own), and the glints the tracker finds (P1 first, other reflections after it). The start, from
-  // the first glint and the nearest light, is where the globe is, for both eyes.
+  // the first glint and the nearest light, sized by the iris found on the frame (its shape the
+  // profile's eye model's), is where the globe is, for both eyes.
   Tracker t;
   REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
   t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
@@ -363,7 +363,10 @@ TEST_CASE("rendered eyes: Calibrate by hand starts at the globe in the realistic
     const auto state = source->state(index(eye), eye, frame);
     REQUIRE(state);
     const RenderedEyeTruth truth = rendered_eye_truth(p, index(eye), eye, *state);
-    CHECK(e["from"] == "the first glint and the rig's nearest light");
+    CHECK(e["from"] == "the first glint and the rig's nearest light, sized by the iris");
+    CHECK(e["iris_from"] == "found on this frame");
+    WARN(to_string(eye) << " eye: the iris found " << e["iris_px"].get<double>() << " px wide straight ahead; on this frame "
+                        << truth.iris_diameter << " px (" << e["iris_points"].size() << " steps)");
     const double off = std::hypot(e["start"]["center"][0].get<double>() - truth.center_x,
                                   e["start"]["center"][1].get<double>() - truth.center_y);
     WARN(to_string(eye) << " eye: Calibrate by hand starts " << off * truth.mm_per_px << " mm from the globe's center ("

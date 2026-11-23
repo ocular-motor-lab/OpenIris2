@@ -318,7 +318,7 @@ on it. Settings that are one thing (a rectangle, a range) are one row
     that reads it, the procedures that fit a model included. The source's card says so and opens
     Settings · Rig (*Open the rig*), where it's typed in. It replaces the *Rig* box at the start of
     the calibration band (2026-11-11, itself in place of the *Target display* box): the screen the
-    targets are on isn't in it (`calibration.display.*`, in Calibrate; the target display's, later).
+    targets are on isn't in it (`rig.screen.*`, in Calibrate; the target display's, later).
     A model the band reads that no box makes (one loaded with a calibration file whose step isn't in
     the profile) still gets a box of its own, titled by its definition.
   - **Calibration and analysis components are steps like any other**: they get cards and are added
@@ -453,9 +453,8 @@ current pupil and glint stages:
 | Smallest pupil | `pipeline.pupil.min_radius` (the largest is the iris: the iris width over the pixel size, PLUGINS-SPEC 8.13) | Pupil size and camera distance |
 | Glint threshold | `pipeline.glints.threshold` | Corneal reflections vary with tears, glasses, contact lenses |
 
-The iris's true width (`subject.iris_mm`) is the subject's too, but it's set in Calibrate, not
-here ([12](#12-calibrate); [PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand),
-decision 1).
+How wide the iris looks is the subject's too, but it's found at calibration or set in Calibrate by
+hand, not here; its typical width is a constant, not a setting ([12](#12-calibrate); [PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iris-as-it-looks-found-at-calibration-set-by-hand)).
 
 Each step declares its labels too ("Pupil threshold"); the interface doesn't make them from the
 paths.
@@ -765,8 +764,9 @@ For running the experiment. The traces are large; the cameras are small.
 
 ## 7. Always visible
 
-- **Top bar:** the state (Idle, Tracking, Recording, Error); **Start/Stop**; **Record/Stop
-  recording** with the elapsed time; **participant** and **session** boxes (the recording's folder
+- **Top bar:** the state (Idle, Tracking, Recording, Error); **Start/Stop**; **Calibrate/Stop
+  calibrating** (2026-11-22: the first calibration's procedure that shows several targets, *Start
+  calibration*, greyed with why when it can't run); **Record/Stop recording** with the elapsed time; **participant** and **session** boxes (the recording's folder
   is `participant_session_date-time`, empty parts left out; both are saved with it, setting
   `recording.participant`); the live rate and latency; and a **☰ menu**. While tracking, the
   profile and source are shown as plain text (not controls). **As built:** the state also says
@@ -909,7 +909,7 @@ preview, so a remote client can draw it too, on the eye images it can ask for (`
 
 Shorthands name the common ones: *threshold-below*, *threshold-above*, *edge-band* (around the
 sibling `threshold`). (*iris-diameter*, a circle to match to the iris's edge, went with the
-typed-in iris size: [PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand), decision 4; *size-min* and
+typed-in iris size: [PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iris-as-it-looks-found-at-calibration-set-by-hand), decision 4; *size-min* and
 *size-max*, the pupil's size range, went with its largest radius: the largest pupil is the iris.)
 
 Previews are drawn from settings, and only while one is in use; overlays are drawn from outputs, all
@@ -1071,8 +1071,8 @@ What the current interface already does, kept as rules:
 | 2026-11-17 | **Playing several cameras' files, they seek together** (the PI: "the images of the two eyes are out of sync" when scrolling, in every view): a seek is applied by every camera at the same frame. The Monitor keeps 40 s of the file either side of the frame shown; its thumbnails say which eye. |
 | 2026-11-17 | **The head under the Monitor's eye images** (the PI; first a slice in the Eyes tab, then "better in the monitor"): when a step gives the head's pose, the head in 3D and its pitch and roll in a bullseye, small. The angles are the pose's own (the PI's choice): a gravity output (`oi/head/gravity`, from a headset, a phone or an IMU) was the other way, not built. The Monitor, scrolling: frames more than two apart are never joined (a lone one a dot), where a spacing rule joined sparse frames. |
 | 2026-11-17 | **A panel's y axis: Range and Zero** (the PI): small toggles by its arrows; a fixed range follows the data's median unless Zero is fixed too, with − and + to zoom; saved with the profile. |
-| 2026-11-17 | **The subject's iris width in Calibrate** ([PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand), the PI: "I thought we had agreed to have it there to edit it by hand"): the first row of *Models in effect*, and a row under each eye's numbers in *Calibrate by hand*, locked while a model made with it is in effect; *Clear the calibration* beside *Save* and *Load*. The Eyes tab's *Iris diameter* (`iris.manual`) went. |
-| 2026-11-17 | **The largest pupil is the iris** (the PI: "lets not make the max pupil size editable. It should just be iris size"): *Pupil size*, a range, is *Smallest pupil radius* alone; the pupil step looks as far as the iris's radius, the subject's iris width (set in Calibrate) over the pixel size ([PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand)). The *Add a tracking step* button reads *Add a step*. |
+| 2026-11-17 | **The subject's iris width in Calibrate** ([PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iris-as-it-looks-found-at-calibration-set-by-hand), the PI: "I thought we had agreed to have it there to edit it by hand"): the first row of *Models in effect*, and a row under each eye's numbers in *Calibrate by hand*, locked while a model made with it is in effect; *Clear the calibration* beside *Save* and *Load*. The Eyes tab's *Iris diameter* (`iris.manual`) went. |
+| 2026-11-17 | **The largest pupil is the iris** (the PI: "lets not make the max pupil size editable. It should just be iris size"): *Pupil size*, a range, is *Smallest pupil radius* alone; the pupil step looks as far as the iris's radius, the subject's iris width (set in Calibrate) over the pixel size ([PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iris-as-it-looks-found-at-calibration-set-by-hand)). The *Add a tracking step* button reads *Add a step*. |
 | 2026-11-21 | **No *Save the calibration…*** ([12](#12-calibrate), [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-calibration-files)): a run's file, its models and its frames, is the one kind of calibration file (the PI); *Load a calibration…* loads runs, a recording's from its `calibrations/`. |
 | 2026-11-19 | **N targets on a file's fixations** ([12](#12-calibrate), [PLUGINS-SPEC 8.8.3](PLUGINS-SPEC.md#883-n-targets-on-a-files-fixations)): on a file, *Calibrate, N targets* runs on the subject's fixations (*Run on fixations*), not a procedure of its own (the PI's choice). In place of the gaze field: the stretch and how fixations are found, the gaze over time with the clusters, the clusters where they were, and a table to keep or discard each and type in its target. |
 | 2026-11-19 | **A calibration's every-frame step is in the top row** of the Data pipeline, after the eyes, in calibration's color; the calibration row keeps what fits the models and the models the core gives; analysis keeps the third (the PI: "the part of the calibration that calculates the calibrated gaze should move to the top row of the pipeline. It happens every frame"). Settings · Rig draws the rig's frame at the point between the eyes, each axis toward its positive side (the PI: "so we know what's what and what is positive"). |
@@ -1083,6 +1083,18 @@ What the current interface already does, kept as rules:
 | 2026-11-21 | **The eye model drawn, not data; the iris ring whole; violet glints; marks on the image** ([8.2](#82-subject-parameters), [12](#12-calibrate)): the PI: "why is the overlay data at all? … it is never data", "a special new type of overlay that is a 3D model with pose … It is important enough", "then it does not need new data. We just need a new type of thing to draw": the eye model is a mark of its own, which the interface works out where it draws from the eye model in effect and the gaze given (PLUGINS-SPEC 10). "some portions of the iris ring, appear and disappear depending on the gaze direction, it's weird. why?": mostly a bug in finding where the cornea shows a point near the limbus (PLUGINS-SPEC 8.5.3); the ring is now whole, its hidden part in faint dots. "let's not draw the cross for the center, not useful": gone (Calibrate by hand keeps its + to drag). "in the eyes view let's not draw outside the frame of the image": the eye views clip the marks to the image; "in calibrate keep everything! we need to see the corners": Calibrate by hand doesn't. "that yellow does not pop enough": the glints and P1 violet. "the center of the pupil is always aligned with the tip of the cornea right? I wonder if it would look good to connect them": a line from the model's pupil to the cornea's apex, the pupil's axis, a point when the eye faces the camera. "the red torsion line can go. The cornea and sclera already shows the torsion quite well": torsion draws nothing on the eye. |
 | 2026-11-21 | **Debug mode and the Debug tab** ([14](#14-debug); the PI: *"a debug image to see the undistorted iris over time"*, *"Those images should not take any cpu and only be active in debug mode, a main system setting. And they are only available locally I think."*): debug mode is a system setting, first in System; while it's on, a fifth tab, Debug, shows the steps' debug images by eye, each closed at first and made only while open; only on the computer that tracks. The first, torsion's iris: now in gray, as compared, and the reference. |
 | 2026-11-22 | **From eye movements** ([12](#12-calibrate), [PLUGINS-SPEC 8.8.4](PLUGINS-SPEC.md#884-the-eye-model-fitted-from-eye-movements-by-the-iris); the PI: *"No! no target presentations for this … No interaction with the subject"*, *"make it work with frames coming as if it was live"*, *"show the globe similar to the manual, but then maybe have a plot of the objective function for each eye over steps"*): the procedure's view replaces the gaze field while it refines: each eye on the latest frame with the model so far, its numbers, its score round by round; *Use it now*, *Cancel*. |
+| 2026-11-22 | **A procedure's switch; Set torsion reference gone** ([12](#12-calibrate), [PLUGINS-SPEC 8.1.1](PLUGINS-SPEC.md#811-calibration-runs), [8.5.1](PLUGINS-SPEC.md#851-torsion-from-the-iris-pattern)): the 3D eye model's procedures set the torsion reference; *Calibrate, 1 target* shows **Also set the torsion reference**, checked and greyed while none is in effect. The procedures' views (placing, fixations, refining) are the same, their answers from the run. |
+| 2026-11-22 | **How wide the iris looks in Calibrate by hand; the typical iris unlocked** ([12](#12-calibrate), [PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iris-as-it-looks-found-at-calibration-set-by-hand); the PI: *"what it is set by hand is in pixels, not mm"*, *"Leave an option in the set by hand to also adjust the iris size there"*): a circle about the pupil's center under each eye of Calibrate by hand, as wide as the calibration found the iris on the frame (its edge drawn as dots) or set by dragging it, its width typed in too. An *Iris size* procedure of its own, built first the same day, went. *Models in effect*'s *Iris width* is *Typical iris*, never locked; *Calibrate by hand*'s typed iris width (mm) went. |
+| 2026-11-22 | **The globe's size typed as its width in the image** ([12](#12-calibrate); the PI: *"this pixel size at the pupil is a very weird way to give scale"*, *"what you actually change is the globe size, that's what should be editable"*): Calibrate by hand's *Pixel size at the pupil, mm* gave way to *Globe's width in the image, px*, the width drawn, what the outline drags; a width typed sizes it as dragging the outline there would (the pixel size in proportion), the drawn globe following partway, its depth also the rig's. The pixel size at the pupil is in its tooltip. |
+| 2026-11-22 | **The eye's shape not set by hand** ([12](#12-calibrate); the PI: *"I think corneas center and pupil distance should not be possible to edit by hand. I don't think there is any way to do that"*; *"globe cernter and size, iris size and corners. Maybe an advanced toggle could let you see all the other parameters of the model in case someone did have the info and wanted to enter it by hand. but it will not be the normal use"*): Calibrate by hand shows the globe's center and width, the iris's width and the corners; the cornea's o that slid along the pupil's axis went; *Advanced* (off each time) shows the three a grid fits, the eye's size (the pupil's distance), the cornea's center and kappa, to type in; the cornea's radius, a fixed share of the eye's size that nothing fits, isn't one. The shape and kappa are otherwise the eye model in effect's, else the typical eye's. Asked first why the globe grew with the cornea's center: the globe is the sphere through the limbus, which the cornea's center carries (12.34 to 12.78 mm in radius for the cornea 5.7 to 6.2 mm). |
+| 2026-11-22 | **The Cameras card; Calibrate by hand under Other ways** ([12](#12-calibrate), [PLUGINS-SPEC 8.14](PLUGINS-SPEC.md#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft) (d)): a card on top while a camera isn't calibrated (By the iris; Typed in and With a ChArUco board shown, not built), one line once they are; the procedures that need the cameras wait. Calibrate by hand moves under *Other ways*. |
+| 2026-11-22 | **Start calibration and Drift correction; procedures as buttons** ([12](#12-calibrate); the PI: *"The calibrate 9 targets should just be Start calibration"*, *"The calibrate 1 target should be Drift correction or something like that"*, *"All other options should be folded"*, *"don't need the procedure headers"*, the targets' card *"within the calibrate n targets card maybe folded as options"*): every calibration's grid is *Start calibration* and its one target *Drift correction*; each procedure is its button; those with no targets under *Other ways*; *Targets are shown on* folded as *Options* in the procedure that shows several. The Cameras card's line says how the cameras are known plainly ("calibration approximated by the iris's size"). |
+| 2026-11-22 | **Calibrate in the toolbar** ([7](#7-always-visible), [12](#12-calibrate); the PI: *"the normal calibration probably diserve its own button in between start/stop and record"*): between Start/Stop and Record, *Calibrate* runs the first calibration's procedure that shows several targets (*Start calibration*), greyed with why when it can't (not tracking, the cameras not calibrated); *Stop calibrating* while one runs. |
+| 2026-11-22 | **Options, the screen from the rig, a replaced result, the result view; no Typical iris** ([12](#12-calibrate), [13](#13-settings)): Start calibration's *Options* hold the farthest target and the number of targets with the off-the-screen warning, and the screen as the rig has it (`rig.screen.*`, moved from `calibration.display.*`); a result whose models were replaced says so; the gaze field shows *Live* or *Calibration* (each target's frames as the fit puts them), in *Degrees* or *On the screen*; Models in effect lost *Typical iris* (no setting: a constant); Settings · Rig says how each camera is known, read-only, with *Forget its calibration*. |
+| 2026-11-22 | **The gaze field, one view** ([12](#12-calibrate)): the targets, each eye's gaze now and every frame the last calibration collected as its fit puts them, in degrees; no *Live*/*Calibration* or *Degrees*/*On the screen*, no mean per target (the PI: *"I would like to see all the points that went into the calibration not just the mean"*); the points from `calibration.points`, not the status. |
+| 2026-11-22 | **Targets counted, Typed in opens the rig** ([12](#12-calibrate)): *Targets* is how many in all, 3 in a row, 5 in a cross, 9 in a 3 × 3 grid or 13 (the 9 and one in the middle of each quadrant), the same layouts for every calibration (`calibration_targets`; the PI: *"the number of targets in calibration should be total, not just the grid"*); a regression offers 9 and 13, fewer can't fit its map. The Cameras card's *Typed in* opens Settings · Rig (the PI: *"typed in camera calibration should just open the rig configuration"*). |
+| 2026-11-22 | **The targets' aspect ratio** ([12](#12-calibrate)): Start calibration's *Options* add *Aspect ratio* (1:1, 5:4, 4:3, 16:10, 16:9; 4:3 by default), beside *Farthest target, horizontally*: the top and bottom targets at that over the ratio (the PI: *"an aspect ratio option that maybe defaults at 4:3 so the vertical excursion is less than the horizontal. Which makes sense for most displays"*). |
+| 2026-11-22 | **The Cameras card's With the printed dot grid** ([12](#12-calibrate), [PLUGINS-SPEC 8.14](PLUGINS-SPEC.md#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft) (d)): the third way, in place of *With a ChArUco board* (shown, not built), is the old OpenIris's camera calibration (the PI: *"it should have the instructions and the link to the pdf to be printed. Just use the same"*): its view beside the card in three steps, what's needed (the old manual's instructions, the printable page's link, the rulers for the printer's scale), the views of the page (the cameras live with the dots found, captures at positions typed) and the results (each camera's lens and pose with their error), *Apply*, then the rig drawn in 3D. Settings · Rig says "Calibrated with the printed dot grid". |
 
 ## 11. Open questions
 
@@ -1106,21 +1118,20 @@ other step; this tab runs them. (*As built,* they're added in Settings · Data p
 in Tracking.)
 
 ```
-┌─ Procedures ───────────────────┐ ┌─ Gaze  ● left ● right ● both ──────────────┐
-│ Calibrate, 9 targets 3D eye m… │ │    ○          ○          ◉      ┌──────┐   │
-│ Look at each target… 9 targets │ │                                 │  ◐   │   │
-│ Makes: Eye model, correction.  │ │    ○          ○ ·~~●     ○      └──────┘   │
-│ [▶ Run]  Done 10:42: error 0.2°│ │                                 ┌──────┐   │
-│ Set head reference …           │ │    ○          ○          ○      │  ◐   │   │
-├─ Models in effect ─────────────┤ │                                 └──────┘   │
-│ Iris width ● left  [ 11.7 mm ] │ │                                  (eyes)    │
-│           ● right [ 11.7 mm ] 🔒│ │                                            │
+┌────────────────────────────────┐ ┌─ Gaze  ● left ● right ● both ──────────────┐
+│ Cameras: calibration approxim… │ │    ○          ○          ◉      ┌──────┐   │
+│                  [Recalibrate] │ │                                 │  ◐   │   │
+├────────────────────────────────┤ │    ○          ○ ·~~●     ○      └──────┘   │
+│ [▶ Start calibration]          │ │                                 ┌──────┐   │
+│ Look at each target… 9 targets │ │    ○          ○          ○      │  ◐   │   │
+│ Done 10:42: error 0.2°         │ │                                 └──────┘   │
+│ ▸ Options (where targets show) │ │                                  (eyes)    │
+│ [▶ Drift correction]           │ │                                            │
+│ Look at the center target.     │ │                                            │
+│ ▸ Other ways                   │ │                                            │
+├─ Models in effect ─────────────┤ │                                            │
 │ ● Eye model              ↺     │ │                                            │
-│ fitted 10:42 · error 0.2° …    │ │                                            │
 │ [Save…] [Load…] [Clear the c…] │ │                                            │
-├─ Targets are shown on ─────────┤ │                                            │
-│ Screen 2 · 1920 × 1080 · 527 mm│ │                                            │
-│ Monitor · Distance · Width     │ │                                            │
 └────────────────────────────────┘ └────────────────────────────────────────────┘
 ```
 
@@ -1130,21 +1141,59 @@ just be part of the live view that shows the targets and the eye position over i
 replaces the field (placing by hand, typing a file's fixations' targets) has no column of eyes
 beside it.
 
+- **Cameras** ([PLUGINS-SPEC 8.14](PLUGINS-SPEC.md#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft)
+  (d), 2026-11-22): while a camera isn't calibrated, a card above everything, "The cameras aren't
+  calibrated", with three procedures laid out as the others are: **By the iris**, **Typed in** and
+  **With the printed dot grid**; *Typed in* opens Settings · Rig, where each camera's
+  numbers are typed (a measured number typed makes the camera typed in); every procedure that needs the cameras
+  says so and can't run. *By the iris* holds a frame: each camera's image with a circle about each
+  pupil (the iris found proposes it; its edge dragged, its width typed, *Iris width in the image,
+  px*), *Distance from the camera to the front of the eye, mm*, and *Apply*: the subject looks into
+  the camera. *With the printed dot grid* (the old OpenIris's camera calibration, its page and
+  manual unchanged) opens its view in the gaze field's place, the card's title, *Cameras, with the
+  printed dot grid*, over its three steps (*1 What's needed › 2 Views of the page › 3 Results*,
+  the one open in the accent color), each step's content scrolling above its buttons. *What's
+  needed*: why the page isn't tilted; *1. The page*, how to print it, and **Open the printable page
+  (PDF)** (the old OpenIris's website, in the browser); *2. The printer's scale*, *The horizontal
+  ruler measures, mm* and *The vertical ruler measures, mm* (150 each to start), with what they
+  say ("0.45 % larger across, as designed up and down"; amber past 2 %: "was it printed at 100 %
+  (Actual size)?"); *3. Where it goes*, *The eye's center of rotation behind the page, mm* (10);
+  *4. The steps*, the stage or spacers, and *From the camera to the page, if one position only,
+  mm* (the rig's to start); *Fit the lens's radial distortion (k1)*, on; **More in the user
+  manual**; **Next: the views**, *Cancel*. *Views of the page*: each camera live, a few times a
+  second, side by side, its dots circled (green when it can use them, amber when not) and the
+  grid's center a red cross, a line under each ("The left eye's camera: grid A, the left eye's;
+  412 dots, 21.3 px apart: ready", or why not); *Page position, forward, mm*, *Frames to average*
+  (20), **Capture** (the frames averaged, the view kept; greyed with why while no camera sees a
+  grid it can use or tracking is off); a table of the views (position, each camera's dots or why
+  it wasn't used, *Remove*); **Calculate**, *Back*, *Cancel*. *Results*: per camera its grid and
+  views, then *Error of the fit* (px, µm at the page, each view's), *Pixels per mm at the page*,
+  *Focal length*, *From the eye's center*, *Seen from the eye*, *Head's up in the image* and *Radial
+  distortion k1*, each with ± its standard error ("assumed" when every view was at one position),
+  a note on what ± is and what isn't measured; **Apply** (greyed while a camera can't be
+  calibrated), *Back to the views*, *Cancel*. Applied, it says so, and the rig is drawn in 3D as
+  Settings · Rig draws it, with *Open Settings, Rig* and **Done**. Once every camera is known, the
+  card is one line, how they're known ("Cameras: by the iris", "calibrated with the printed dot
+  grid") and **Recalibrate**, which opens it again. The PI: *"Maybe it should appear as a card on
+  top when there is no calibration available with the 3 options. But 90% of the users would never
+  have to do this so it should not crowd the more normal ui for calibrating. Its similar to the
+  calibrate by hand issue."*
 - **Procedures:** every procedure of the calibrations in use, each with what it makes and
-  what it needs. One whose inputs nothing tracks says so ("Needs Head orientation, which nothing in
+  what it needs; the ones few people need (Calibrate by hand) under **Other ways**, closed. One whose inputs nothing tracks says so ("Needs Head orientation, which nothing in
   this profile tracks. Add Face (MediaPipe) first.") and can't run. **Run** starts it; a progress
   bar shows the target and the phase (settling, collecting), with **Stop**; the result (error,
-  or why it wasn't fitted) stays below it.
-- **Models in effect:** first, **Iris width** (built 2026-11-17,
-  [PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand)): the subject's
-  iris, white to white, left and right, typed in (`subject.iris_mm`, 11.7 mm, 8 to 16), the ruler
-  every calibration reads. While a model made with it is in effect it's greyed, with a lock at the
-  row's end whose tooltip says why: "Locked: the eye model was made with it. Clear the calibration,
-  or reset that model, to change it." (naming the model: the eye model, or another made with it,
-  `gaze.iris`'s or an average eye's scaled by the iris). It belongs to the subject, like the
-  participant: changing it isn't a change to the profile. A row, not a card of its own (the PI,
-  2026-11-16: "That screen is going to get crowded!"); the Settings view has it too, in *This
-  subject*, locked the same way. Then each model, where it came from, when, by which procedure, and how good
+  or why it wasn't fitted) stays below it. A procedure with a switch shows it as a checkbox above
+  **Run** ([PLUGINS-SPEC 8.1.1](PLUGINS-SPEC.md#811-calibration-runs), 2026-11-22): the 3D eye
+  model's *Drift correction* has **Also set the torsion reference**
+  (`calibration.gaze.eye_model.torsion_with_one_target`), checked and greyed while no torsion
+  reference is in effect (its tooltip: "On: no Torsion reference is in effect, so this procedure sets
+  one."), off by default once one is (the PI: *"Checked by default when there is no torsion
+  reference. Unchecked when there is one already"*). *Set torsion reference* is gone: every procedure
+  of the 3D eye model sets it ([PLUGINS-SPEC 8.5.1](PLUGINS-SPEC.md#851-torsion-from-the-iris-pattern)).
+- **Models in effect:** each model, where it came from, when, by which procedure, and how good. (*Typical
+  iris*, the width assumed, went 2026-11-22: a constant of the typical eye, no setting,
+  [PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iris-as-it-looks-found-at-calibration-set-by-hand).) Then, as before,
+  each model, where it came from, when, by which procedure, and how good
   (the error on left-out targets, the drift one target found after a grid, or "an average eye,
   placed by one target"); the reset arrow forgets it (its calibrated data stops). Loading a profile
   starts uncalibrated, unless the profile names a calibration. **As built:** every run is saved
@@ -1155,28 +1204,67 @@ beside it.
   *Cancel* (`calibration.files`, `calibration.check`, `calibration.load`;
   [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-calibration-files)). **Clear the
   calibration** (beside them, built 2026-11-17, PLUGINS-SPEC 8.13) forgets every model in effect at
-  once, as each one's reset arrow does for one (`models.reset {}`): the iris width unlocks, and
-  *Load a calibration…* can put any run back, its iris width with it, locked.
-- **One target and the grid:** every gaze calibration has *Calibrate, 1 target* and *Calibrate, 9
-  targets* ([PLUGINS-SPEC 8.8](PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start)). A
+  once, as each one's reset arrow does for one (`models.reset {}`), and *Load a calibration…* can
+  put any run back, its eye model's iris with it.
+- **One target and the grid:** every gaze calibration has *Start calibration* (the grid) and
+  *Drift correction* (one target) ([PLUGINS-SPEC 8.8](PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start)).
+  Each procedure is its button, named so (no header line, no *Procedures* heading; the calibration
+  it belongs to beside it when there are several), its description under it, *Start calibration*
+  first; the ones with no targets shown (Calibrate by
+  hand, From eye movements, Calibrate on the reference tracker) under **Other ways**, closed. Where
+  the targets are shown (the screen, its distance and width) is under **Options**, closed, in the
+  procedure that shows several (the PI: *"The targets part of the options should be within the
+  calibrate n targets card maybe folded as options"*, *"it does not make sense to be a seprate
+  thing"*). *Options* (2026-11-22, the PI: *"some more options. For example, the max eccentricity of
+  the targets. Which then is what should have the warning if they fall outside"*): **Farthest target**
+  (the procedure's `amplitude_setting`, horizontally), **Aspect ratio** (its `aspect_setting`: the
+  top and bottom targets at the farthest over it, 4:3 by default) and **Targets** (its `count_setting`:
+  3 in a row, 5 in a cross, 9 in a 3 × 3 grid, 13 with the quadrants' middles), the off-the-screen
+  warning and *Fit to the screen* beside them (the procedure's own line says only "Some targets are
+  off the screen: see Options"), and the screen as the rig has it, with *The screen, in Settings ·
+  Rig*.
+- **A result says when its models were replaced:** the last result's line stays only as long as the
+  models it made are in effect; once something replaces them (a profile's calibration, a file
+  loaded, a clear, another run) it's dimmed and says so: "No longer in effect: replaced by
+  JorgeOneTarget.json" (`calibration.status`'s `result.replaced`). (The PI, shown "Done 19:29:55" over
+  the models a profile had loaded since: *"the information in green and whats below with the models
+  seems contradictory"*.)
+- **The gaze field shows the targets and where the eyes are, one view:** each eye's gaze now (a
+  dot with a short trail) and, after a calibration with targets, every frame it collected, at its
+  target, where its fit puts each eye's gaze (small dots in the eye's color; none averaged), with
+  each eye's median distance from their targets ("Calibrated 19:29:55, as its fit puts them: 412
+  frames at 9 targets; from their targets, at the median, left 0.31°, right 0.27°"). In degrees
+  (Fick angles from between the eyes, as the targets are), the screen outlined dashed. Hidden while
+  a procedure runs and once the result's models are replaced. The points come from
+  `calibration.points`, fetched once a result (the status is fetched every poll). The PI: *"I would
+  like to see all the points that went into the calibration not just the mean ... just one to show
+  target positions vs eye positions"* (no *Live*/*Calibration* or *Degrees*/*On the screen*). A
   procedure that needs another first (the webcam network's one target needs a grid) greys *Run*
   and says why.
 - **By hand** ([PLUGINS-SPEC 8.8.1](PLUGINS-SPEC.md#881-the-eye-model-placed-by-hand), built
   2026-11-15): *Calibrate by hand*, the third procedure of the *3D eye model* (`gaze.eye_model`,
-  beside *Calibrate, 1 target* and *Calibrate, N targets*; a component of its own until 2026-11-16), an
+  beside *Drift correction* and *Start calibration*; a component of its own until 2026-11-16), an
   alternative to the 9 targets, has no target. Its *Run* holds the frame
   shown (its row says "Placing by hand on frame N") and shows each eye's image large in place of the
   gaze field, the eye model drawn on it as the live overlay draws it (the PI, 2026-11-21: "just use
   the same display with maybe the addition of the corners for the eyelids"; the engine's
   `calibration.preview`, drawn with the component's own marks): the globe's outline and grid, the
-  cornea's cap in dots, the iris on its own plane, its center a +; with an o at the cornea's center
-  to slide it along the pupil's axis, the pupil, the glints. Dragging the + (or anywhere) moves the
+  cornea's cap in dots, the iris's edge (the limbus), its center a +; with an o at the cornea's center
+  to slide it along the pupil's axis, the pupil, the glints; and a circle about the pupil's center,
+  how wide the iris looks (built 2026-11-22, the PI: *"Leave an option in the set by hand to also
+  adjust the iris size there"*, *"based only pupil center ... No distortion"*, *"keep it fixed"*): as
+  wide as found on the frame, the iris's edge found drawn as dots, or as the eye model in effect has
+  it; not known, faint, as wide as the iris the eye model draws. Its edge drags it (white while held);
+  it stays on the pupil, so with the eye looking away it sits off the iris, a frame where the eye faces
+  the camera best. Dragging the + (or anywhere) moves the
   globe, its outline sizes it (white while held; the drawn globe follows only partway, its depth also
   the rig's); the wheel zooms, the arrow keys move it a pixel (with Shift, a fifth). Under each image its
-  numbers, typed in too (the globe's center and the pixel size at the pupil with the drawn globe's width beside it, the pupil's distance (the eye's size: the
-  cornea follows it), the cornea's center (where the o is), kappa, and at the
-  end the subject's **Iris width** for that eye, locked as in *Models in effect*; the drawn iris
-  and globe follow it, PLUGINS-SPEC 8.13), where the
+  numbers, typed in too (the globe's center, *Globe's width in the image, px* (what its outline drags; typed, it's sized as that drag would, the pixel size at the pupil in its tooltip), *Iris width
+  in the image, px*, the corners; with *Advanced* on, under the eyes, the model's other numbers, not the
+  normal use: the eye's size (the pupil's distance), the cornea's center, kappa (the eye model in effect's,
+  else the typical eye's; no frame shows them by eye)), the iris's width
+  with where it came from ("found on this frame", "the eye model in effect", "a step", "set here") and
+  its true width through the globe placed (the globe's size sets it, PLUGINS-SPEC 8.13), where the
   eye looks on that frame with the rig's camera, where placing started, and *Start again*. The eye's
   corners, for the lids on the eye model ([PLUGINS-SPEC 24.10](PLUGINS-SPEC.md#2410-the-eyelids-on-the-eye-model-each-lid-on-the-globe-through-the-corners)),
   are two squares labelled *inner* and *outer* to drag to where the lids meet, starting where the
@@ -1205,7 +1293,7 @@ beside it.
   result. A recording's models
   are in effect as recorded, changing at the frames they changed (SPEC 16.2). **Draft
   ([SPEC 16.9](SPEC.md#169-reprocessing-what-plays-from-the-playback-bar)):** *N targets* on
-  a file that gives its targets, while it plays. **Built:** *Calibrate, 1 target* runs any time on a
+  a file that gives its targets, while it plays. **Built:** *Drift correction* runs any time on a
   file, playing or paused, and takes the next frame as the subject looking at the center; no target
   window opens over a file.
   **Built (2026-11-11):** *Calibrate on the reference tracker* runs on a file that gives another
@@ -1213,11 +1301,11 @@ beside it.
   the file", the playback bar says "Calibrating on the reference tracker: 208 of 613 frames", and a
   notice gives the result when it ends, with "Reprocess to apply it to every frame".
 - **On the subject's fixations** ([PLUGINS-SPEC 8.8.3](PLUGINS-SPEC.md#883-n-targets-on-a-files-fixations),
-  built 2026-11-19): *Calibrate, N targets* on a file. *Run on fixations* runs a stretch of the file
+  built 2026-11-19): *Start calibration* on a file. *Run on fixations* runs a stretch of the file
   from the frame shown (pause where the calibration starts), a minute at most, as fast as possible:
   the playback bar says "Finding the subject's fixations: frame N of A to B". Then the file plays
   again, paused where the stretch starts, Calibrate opens, and the procedure's row says "11
-  clusters: type in their targets". In place of the gaze field, *Calibrate, 9 targets, on the
+  clusters: type in their targets". In place of the gaze field, *Start calibration, on the
   subject's fixations*: what was found (the frames, how many fixations and clusters, and what they
   were found in: the calibration's gaze, or the pupil through an average eye); **Frames** *from* *to*
   with **Find again** (in what was run through) or **Run again on these frames** (beyond it), and
@@ -1240,7 +1328,7 @@ beside it.
   that's still off the screen is never a silently empty screen: the target window says where it
   would be. While a procedure runs, keys other than Esc do nothing (Space no longer stops
   tracking under the subject).
-- **Targets are shown on:** the screen (0: a second screen if there is one), the viewing
+- **Targets are shown on** (under the calibration's *Options*): the screen (0: a second screen if there is one), the viewing
   distance and the screen width (0: as the screen reports it), to place targets in degrees. A
   stimulus program can show them itself, from `calibration.status` and the events. The screens
   offered are those of every presenter connected: the tracking computer's (the app running
@@ -1380,7 +1468,7 @@ ANALYSIS STEPS
   lens:** the camera's rig numbers (`rig.camera<N>.*`: what it's fixed to, the mirror, its place,
   the lens), as in its card in Rig (the PI). Then **Lights** (the lights and what they're fixed
   to, `rig.lights`, `rig.lights_fixed_to`; where the eyes are is the head model's, PLUGINS-SPEC 8.14) and the **Screen** the calibration targets are shown on
-  (`calibration.display.*`).
+  (`rig.screen.*`).
 - **Calibration:** each calibration step in use, with its short line
   ([13.4](#134-adding-to-the-data-pipeline)).
 - **Tracking steps** and **Analysis steps,** apart (the PI): the steps on the whole frame and on the
@@ -1432,7 +1520,7 @@ Settings view follows.
   webcam (0, 1, 2), which monitor, a random seed. Nobody drags a slider to find port 9010, and the
   number next to one isn't "a bit more" of it. These are declared as typed (`ParamDesc::typed`) and
   shown as a box to type in, with − and + at its ends as a slider has them (the PI; built). Found: `remote.port` (until then a slider from 1 to 65,535),
-  `source.webcam.camera`, `calibration.display.monitor`, the rendered eyes' `iris_seed`; a
+  `source.webcam.camera`, `rig.screen.monitor`, the rendered eyes' `iris_seed`; a
   component's own are declared the same way as they come. A number without a range is a box
   already.
 - **Named values:** a setting can name a value that means something special, shown as words in

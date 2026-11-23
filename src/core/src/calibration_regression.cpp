@@ -66,11 +66,21 @@ void GazeRegression::declare(Declarations& d) {
   }
   lambda_ = Param<double>{s.declare_double(p + "lambda", setup_.lambda, 0, 1e6, "",
                                            "Ridge penalty (0: chosen by left-out targets).")};
-  targets_ = Param<std::string>{s.declare_choice(p + "targets", std::to_string(setup_.targets), {"9", "13", "25"},
-                                                 "How many targets: 3 x 3, 3 x 3 and 4 between, or 5 x 5.")};
+  targets_path_ = p + "targets";
+  // Of calibration_targets' counts, those its map can be fitted on: its terms (a constant, each input
+  // and its square) and the left-out targets that choose the ridge penalty need more than 5.
+  targets_ = Param<std::string>{s.declare_choice(targets_path_, std::to_string(setup_.targets), {"9", "13"},
+                                                 "How many targets: 9 in a 3 x 3 grid, or 13, the 9 and one in the "
+                                                 "middle of each quadrant. Fewer can't fit the map.")};
   amplitude_path_ = p + "amplitude";
   amplitude_ = Param<double>{s.declare_double(amplitude_path_, setup_.amplitude, 1, 40, "deg",
-                                              "How far the outer targets are from the center.")};
+                                              "How far the outer targets are from the center, horizontally "
+                                              "(vertically, that over the aspect ratio).")};
+  aspect_path_ = p + "aspect";
+  aspect_ = Param<std::string>{s.declare_choice(aspect_path_, "4:3", calibration_target_aspects(),
+                                                "The targets' width to their height: 4:3 puts the top and bottom ones "
+                                                "at three quarters of the sides' distance, as most screens are wider "
+                                                "than tall.")};
   settle_ = Param<double>{s.declare_double(p + "settle", setup_.settle, 0.05, 5, "s",
                                            "After a target appears, before collecting.")};
   collect_ = Param<double>{s.declare_double(p + "collect", setup_.collect, 0.05, 10, "s", "Collected per target.")};
@@ -98,7 +108,6 @@ void GazeRegression::declare(Declarations& d) {
   }
   weighting_ = Param<std::string>{s.declare_choice(p + "weighting", "quality", {"quality", "uniform"},
                                                    "Weight each frame by its inputs' quality, or count every frame the same.")};
-  distance_ = declare_display_distance(s);
   head_model_ = d.can_use<out::ModelHead>(
       "Where each eye is in the head (PLUGINS-SPEC 8.12, 8.14): for its point on the screen; else a typical head's.");
   head_position_ = d.can_use<out::HeadPosition>(
@@ -124,13 +133,13 @@ void GazeRegression::declare(Declarations& d) {
   reads.push_back({"oi/model/camera", "Each eye's camera: the pixel size at the eye."});
   std::vector<DeclaredItem> one = reads;
   if (setup_.average_radius_mm > 0) one.push_back({"oi/iris/size", "The pixel size at the eye, for an average eye's map.", false});
-  d.procedure({"one_point", "Calibrate, 1 target",
+  d.procedure({"one_point", "Drift correction",
                setup_.average_radius_mm > 0
                    ? "One target at the center. Before a grid: an average eye's map, placed on it. After one: re-zeroes "
                      "the map and records how far off it was (the drift)."
                    : "One target at the center, after a grid: re-zeroes the map and records how far off it was (the drift).",
                one, {{setup_.model->id, "The map placed, or re-zeroed with the drift."}}});
-  d.procedure({"grid", "Calibrate, a grid of targets", "Targets on a grid; the subject looks at each until it moves.", reads,
+  d.procedure({"grid", "Start calibration", "Targets on a grid; the subject looks at each until it moves.", reads,
                {{setup_.model->id, "The maps, and their errors on left-out targets."}}});
   if (setup_.teachable) {
     std::vector<DeclaredItem> taught;
@@ -149,20 +158,17 @@ std::vector<ProcedureInfo> GazeRegression::procedures(const SettingsSnapshot& s)
   const double a = s.get(amplitude_);
   ProcedureInfo grid;
   grid.id = "grid";
-  grid.targets = grid_targets(targets == 25 ? 5 : 3, a);
-  if (targets == 13) {
-    for (double h : {-a / 2, a / 2}) {
-      for (double v : {a / 2, -a / 2}) grid.targets.push_back({h, v});
-    }
-  }
-  grid.name = "Calibrate, " + std::to_string(grid.targets.size()) + " targets";
+  grid.targets = calibration_targets(targets, a, aspect_ratio(s.get(aspect_)));
+  grid.name = "Start calibration";  // the calibration (UI-SPEC 12): a grid of targets
   grid.description = "Look at each target until it moves.";
   grid.amplitude_setting = amplitude_path_;
+  grid.aspect_setting = aspect_path_;
+  grid.count_setting = targets_path_;
   grid.settle_seconds = s.get(settle_);
   grid.collect_seconds = s.get(collect_);
   ProcedureInfo one;
   one.id = "one_point";
-  one.name = "Calibrate, 1 target";
+  one.name = "Drift correction";  // one target: the map re-zeroed (UI-SPEC 12)
   one.description = "Look at the center target.";
   one.targets = {Target{0, 0}};
   one.settle_seconds = s.get(settle_);
@@ -170,9 +176,9 @@ std::vector<ProcedureInfo> GazeRegression::procedures(const SettingsSnapshot& s)
   if (setup_.average_radius_mm <= 0) {
     // No average eye for a network's numbers: one target re-zeroes a grid's map.
     one.needs_model = setup_.model->id;
-    one.needs = "Calibrate with " + std::to_string(grid.targets.size()) + " targets first: there's no average map to start from.";
+    one.needs = "Start calibration first (" + std::to_string(grid.targets.size()) + " targets): there's no average map to start from.";
   }
-  if (!setup_.teachable) return {one, grid};
+  if (!setup_.teachable) return {grid, one};  // the calibration first, then its drift correction (UI-SPEC 12)
   ProcedureInfo taught;
   taught.id = "reference";
   taught.name = "Calibrate on the reference tracker";
@@ -181,7 +187,7 @@ std::vector<ProcedureInfo> GazeRegression::procedures(const SettingsSnapshot& s)
   taught.reference = out::GazeReference::kId;
   taught.settle_seconds = 0;
   taught.collect_seconds = 0;
-  return {one, grid, taught};
+  return {grid, one, taught};
 }
 
 std::vector<int> GazeRegression::groups() const {
@@ -511,7 +517,7 @@ void GazeRegression::apply(SampleBlock& s, const Models& models, const SettingsS
   const auto model = models.get(model_);
   if (model.get() != decoded_.get()) decode(model);
   if (!valid_) return;
-  const double distance = settings.get(distance_);
+  const double distance = target_distance(settings);
   place_eyes(s, models);
   eyes_now_ = {};
   for (const int g : groups()) {
@@ -685,7 +691,7 @@ FitResult GazeRegression::one_target(const std::vector<TaggedSample>& samples, c
   result.message = summary.empty() ? "nothing to check" : summary + "; re-zeroed";
   if (result.ok) {
     m.source = "fitted";
-    m.by = name() + ": Calibrate, 1 target";
+    m.by = name() + ": Drift correction";
     result.models.push_back(std::move(m));
   }
   return result;
@@ -724,7 +730,7 @@ FitResult GazeRegression::average_map(const std::vector<TaggedSample>& samples, 
   Model m;
   m.id = setup_.model->id;
   m.source = "fitted";
-  m.by = name() + ": Calibrate, 1 target";
+  m.by = name() + ": Drift correction";
   m.wall_time = wall_time_now();
   m.values = {{"default", true},
               {"average_eye", {{"radius_mm", setup_.average_radius_mm}}},
@@ -768,7 +774,7 @@ FitResult GazeRegression::average_map(const std::vector<TaggedSample>& samples, 
     EyeView view;
     (void)eye_view_of(samples, *rig, g, view);  // the defaults if the eye has no view
     // The subject's iris width, or the models' in effect (PLUGINS-SPEC 8.13).
-    const double iris_mm = iris_width(s, models, g);
+    const double iris_mm = iris_width(models, g);
     const double mm_per_px = from_iris ? iris_mm / median_of(iris) : view.mm_per_px;
     std::array<double, 4> a{};
     if (!average_eye_map(view.camera_place, setup_.average_radius_mm, mm_per_px, a)) {

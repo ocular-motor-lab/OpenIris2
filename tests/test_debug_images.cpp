@@ -132,7 +132,7 @@ TEST_CASE("debug images: debug mode is this computer's, not a profile's") {
 TEST_CASE("debug images: torsion's iris on the demo videos") {
   const auto files = find_sample_videos();
   if (!video_files_supported() || files.size() != 2) SKIP("needs OpenCV and the sample videos");
-  if (!fs::exists(fs::path(files[0]).parent_path() / "JorgeTorsionReference.json")) SKIP("needs the demo videos' calibration");
+  if (!fs::exists(fs::path(files[0]).parent_path() / "JorgeOneTarget.json")) SKIP("needs the demo videos' calibration");
   Tracker t;
   REQUIRE(t.load_profile("Demo video").empty());
   t.commands().invoke("playback.videos", {{"files", files}, {"loop", true}});
@@ -190,8 +190,8 @@ TEST_CASE("debug images: torsion's iris on the demo videos") {
   CHECK(t.debug_image(view, "torsion.iris", "gray") == nullptr);
 }
 
-// On the rendered eyes (the realistic synthetic eyes' profile), calibrated as a person would: the eye
-// model from one target, then the torsion reference. The calibrations are saved under a folder of
+// On the rendered eyes (the realistic synthetic eyes' profile), calibrated as a person would: one
+// target, which places the eye model and, there being none, sets the torsion reference. The calibrations are saved under a folder of
 // the system's temporary files (openiris2-debug-images), to load in the app.
 TEST_CASE("debug images: torsion's iris on the rendered eyes", "[rendered]") {
   Tracker t;
@@ -219,8 +219,7 @@ TEST_CASE("debug images: torsion's iris on the rendered eyes", "[rendered]") {
     INFO(t.calibration_status()["result"].dump());
     REQUIRE(t.calibration_status()["result"]["ok"] == true);
   };
-  run("gaze.eye_model", "one_point");  // the eye model first: the iris is read through it
-  run("torsion.reference", "reference");
+  run("gaze.eye_model", "one_point");  // the eye model, and with it the torsion reference (none yet)
   std::shared_ptr<const DebugImage> gray, pattern, reference;
   REQUIRE(wait_for(
       [&] {

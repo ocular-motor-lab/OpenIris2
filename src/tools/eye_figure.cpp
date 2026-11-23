@@ -454,8 +454,8 @@ int write_eye_model_figure(const std::string& path) {
         {format("the cornea's cap: %.1f° from its center, out", cap / kRadPerDeg), "to the limbus (cornea_cap_rad): no glint beyond"},
         kCornea, false);
   label(limbus_t, 560,
-        {format("limbus: the iris %.1f mm wide (iris_mm, the", iris_mm),
-         format("subject's), %.2f mm in front (eye_outline):", outline.limbus_depth_mm), "the ruler for the pixel size"},
+        {format("limbus: the iris %.1f mm wide, white to white", iris_mm),
+         format("(iris_mm), %.2f mm in front (eye_outline):", outline.limbus_depth_mm), "what shows the iris as it looks"},
         kIris, false);
   // Which way is which, and a scale.
   svg.text({24, 628}, {"nasal ↑   temporal ↓   forward →"}, kDim, 13);

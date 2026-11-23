@@ -74,6 +74,10 @@ add_library(openiris_core ${OI_CORE_LIBRARY_TYPE}
   src/stages_torsion.cpp
   src/iris_pattern.cpp
   src/iris_fit.cpp
+  src/iris_limbus.cpp
+  src/cameras.cpp
+  src/dot_grid.cpp
+  src/calibration_runs.cpp
   src/eye_optics.cpp
   src/eye_places.cpp
   src/calibration_eye.cpp

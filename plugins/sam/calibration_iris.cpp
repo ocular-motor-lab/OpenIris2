@@ -81,7 +81,7 @@ class IrisCalibration : public Calibration {
                "where the head is: the skin around the eye (head.skin, for close-ups of the eyes) or the eye's "
                "corners on the face (a face stage); with neither, a head or a camera that moves moves these angles "
                "too. Set the rig for the camera that filmed (no mirror, how far it was).",
-               "Per eye: mm per pixel = the subject's iris width (subject.iris_mm, or the width the models in effect were "
+               "Per eye: mm per pixel = the iris's width (the typical width, or the width the models in effect were "
                "made with, PLUGINS-SPEC 8.13; recorded in the model as iris_mm) over the median iris diameter "
                "(oi/iris/size, else oi/iris/ellipse's major axis) of the samples; straight ahead = the median iris "
                "center (oi/iris/center) of the samples. The core's eye model (PLUGINS-SPEC 8.5): the center on a "
@@ -205,7 +205,7 @@ class IrisCalibration : public Calibration {
       EyeView view;
       if (!eye_view_of(samples, *rig, e, view)) continue;
       const double diameter = median(diameters);
-      const double iris_mm = iris_width(s, models, e);  // the subject's, or the models' in effect (PLUGINS-SPEC 8.13)
+      const double iris_mm = iris_width(models, e);  // the models' in effect, else the typical width (PLUGINS-SPEC 8.13)
       const double mm_per_px = iris_mm / diameter;
       const double x0 = median(xs), y0 = median(ys);
       std::vector<double> dev;

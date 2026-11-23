@@ -55,7 +55,7 @@ struct SyntheticTruth {
   double centroid_x = 0.0;  ///< True area centroid of the pupil: what a tracker should report.
   double centroid_y = 0.0;
   double radius = 0.0;  ///< R
-  double iris_radius = 0.0;  ///< Fixed: the iris doesn't dilate.
+  double iris_radius = 0.0;  ///< Fixed (the iris doesn't dilate): the typical width at the rig's pixel size.
   double a2 = 0.0;
   double phi2 = 0.0;
   double a3 = 0.0;

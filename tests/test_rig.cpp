@@ -49,16 +49,15 @@ double number(Tracker& t, const std::string& path) { return t.settings().to_json
 
 }  // namespace
 
-TEST_CASE("rig: the pixel size at the eye comes from the lens, the pixel and the distance to the pupil") {
+TEST_CASE("rig: the pixel size at the eye comes from the focal length in pixels and the distance to the pupil") {
   CameraRig r;
-  r.focal_length = 8;
-  r.pixel_size = 6;  // µm
+  r.focal_px = 8 / 6e-3;  // an 8 mm lens on 6 µm pixels
   // 70 mm to the eye's center, the pupil nearer by the eye's pupil distance: a pinhole's scale there.
   CHECK_THAT(r.mm_per_px(70 - 10.4), WithinAbs(0.006 * (70 - 10.4) / 8, 1e-12));
   CHECK_THAT(eye_view(r, Vec3{.x = 0, .y = 0, .z = 0}).mm_per_px, WithinAbs(r.mm_per_px(50 - EyeShape{}.pupil_distance_mm), 1e-12));
-  // A source that knows its images' scale, not its lens.
+  // A source that knows its images' scale.
   CameraRig s;
-  s.focal_length = s.focal_length_for(0.0693, 40);
+  s.focal_px = CameraRig::focal_px_for(0.0693, 40);
   CHECK_THAT(s.mm_per_px(40), WithinAbs(0.0693, 1e-12));
   CHECK_THAT(eye_view(default_camera_rig(0, 0.07), 0).mm_per_px, WithinAbs(0.07, 1e-12));
   // The rig's lights read back as written: mm from the point between the eyes.
@@ -74,8 +73,7 @@ TEST_CASE("rig: a camera's pose, seen from each eye: its own side and distance (
   // On the midline, 550 mm from the point between the eyes, 15° below, facing it: as the rendered
   // eyes' camera for both eyes, a 30 mm lens on 5.5 µm pixels.
   CameraRig r = camera_facing(CameraRig{}, Vec3{.x = 0, .y = 0, .z = 0}, 550, 0, -15);
-  r.focal_length = 30;
-  r.pixel_size = 5.5;
+  r.focal_px = 30 / 5.5e-3;
   CHECK_THAT(r.x, WithinAbs(550 * std::cos(15 * kRadPerDeg), 1e-9));
   CHECK_THAT(r.z, WithinAbs(-550 * std::sin(15 * kRadPerDeg), 1e-9));
   CHECK_THAT(std::abs(r.yaw), WithinAbs(180, 1e-9));  // facing the subject

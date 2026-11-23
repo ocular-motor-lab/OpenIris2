@@ -43,7 +43,7 @@ std::vector<GazePoint> paradigm(const std::vector<Target>& order, double hold, d
 }  // namespace
 
 TEST_CASE("A recorded grid: one cluster per target, in order, and the grid's targets found", "[fixations]") {
-  const std::vector<Target> grid = grid_targets(3, 10.0);
+  const std::vector<Target> grid = calibration_targets(9, 10.0, 1.0);
   // Shown in another order than the grid's, the center twice (first and last).
   std::vector<Target> order = {grid[0], grid[3], grid[1], grid[7], grid[5], grid[2], grid[8], grid[4], grid[6], grid[0]};
   const auto points = paradigm(order, 1.0, 250, 1.25, {3.0, -2.0}, 0.15);
@@ -72,7 +72,7 @@ TEST_CASE("A recorded grid: one cluster per target, in order, and the grid's tar
 }
 
 TEST_CASE("Blinks split a fixation, not its cluster; a glance elsewhere is offered discarded", "[fixations]") {
-  const std::vector<Target> grid = grid_targets(3, 10.0);
+  const std::vector<Target> grid = calibration_targets(9, 10.0, 1.0);
   auto points = paradigm({grid[0], grid[1], grid[2]}, 1.2, 500, 1.0, {0, 0}, 0.1);
   // A blink in the middle of the first look: 150 ms without gaze.
   for (auto& p : points) {
@@ -129,7 +129,7 @@ TEST_CASE("Clusters closer than the radius are one target; farther, two", "[fixa
 
 TEST_CASE("Noisy video at 30 frames a second: the spread widens to the noise, one cluster per target", "[fixations]") {
   // The clinic's nine positions at ±20°, held 1.5 s each, filmed at 30 fps; the gaze 0.5° noisy.
-  const std::vector<Target> grid = grid_targets(3, 20.0);
+  const std::vector<Target> grid = calibration_targets(9, 20.0, 1.0);
   std::vector<Target> order = {grid[0], grid[2], grid[3], grid[5], grid[8], grid[7], grid[6], grid[4], grid[1]};
   const auto points = paradigm(order, 1.5, 30, 0.9, {-5.0, 4.0}, 0.5, 7);
   FixationSettings s;

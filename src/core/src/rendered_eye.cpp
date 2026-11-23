@@ -1433,10 +1433,10 @@ CameraRig rendered_camera_rig(const RenderedEyeParams& p, int camera) {
   r.z = g.position.z;
   const double m = g.mirror ? -1.0 : 1.0;
   set_camera_orientation(r, g.forward, Vec3{.x = m * g.right.x, .y = m * g.right.y, .z = m * g.right.z});
-  r.focal_length = g.focal_length;
-  r.pixel_size = g.pixel_size;
+  r.focal_px = g.focal_length / (g.pixel_size * 1e-3);
   r.sensor_width = p.width;  // the lens's axis at its center, as make_scene draws
   r.sensor_height = p.height;
+  r.calibration = CameraKnown::Typed;  // exact: the camera that draws them (PLUGINS-SPEC 8.14 (d))
   return r;
 }
 
@@ -1474,8 +1474,7 @@ RigPreviewImage rendered_rig_preview(const RigPreviewRequest& q) {
     cam.distance = std::sqrt(q.camera.x * q.camera.x + (q.camera.y - side) * (q.camera.y - side) + q.camera.z * q.camera.z);
   }
   cam.mirror = q.camera.mirror;
-  cam.focal_length = q.camera.focal_length;
-  cam.pixel_size = q.camera.pixel_size;
+  cam.focal_length = q.camera.focal_px * cam.pixel_size * 1e-3;  // the rig's, on the rendered camera's pixels
   cam.roi = {};
   // The rig's lights, seen from the eye this camera sees (or the point between the eyes), at most 4.
   cam.leds = 0;

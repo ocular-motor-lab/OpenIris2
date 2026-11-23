@@ -622,9 +622,12 @@ at an angle, its image really is an ellipse, so an ellipse is the right model he
 
 - **Per frame:** the center, and the ellipse's axes and angle as seen in the image (they change with
   gaze direction).
-- **Fixed:** the true width in mm (white to white, about 11.7 mm): the subject's, set by hand in
-  Calibrate (`subject.iris_mm`), never fitted; each model records the width it was made with
-  ([PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand)).
+- **Found at calibration, or set by hand:** how wide the iris looks in the image, white to white, in
+  pixels: each calibration of the 3D eye model looks for the limbus on its frames, and Calibrate by
+  hand's circle about the pupil sets it by eye. Its
+  true width in mm is what shows it through the eye model, never typed; the typical width
+  (11.7 mm, a constant: no setting) is only what's expected
+  ([PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iris-as-it-looks-found-at-calibration-set-by-hand)).
 - Hidden parts: the fit uses only the visible part of the edge, and the quality says how much of it
   was visible.
 
@@ -659,7 +662,8 @@ and eye, the first step to read its past through the core's window
   follow the image.
 - **Calibrated:** part of the eye's orientation (the quaternion) and the Fick T angle, with the
   subject's-view sign (positive = clockwise for the subject).
-- **As built:** `torsion.iris`, against a reference pattern taken by `torsion.reference`: on the
+- **As built:** `torsion.iris`, against a reference pattern every procedure of the 3D eye model takes
+  with the model (1 target when there's none, or by its switch): on the
   ray-traced eyes a median error of 0.02° to 0.07° (95 % within 0.04° to 0.22°, the eyes far off
   the camera's axis or the lids over the iris); on the OpenIris demo videos the two eyes agree
   within 0.7° ([PLUGINS-SPEC 8.5.1](PLUGINS-SPEC.md#851-torsion-from-the-iris-pattern)).
@@ -794,8 +798,8 @@ targets go through presenters instead ([PLUGINS-SPEC 8.3](PLUGINS-SPEC.md#83-tar
 - **A small core, plugins as modules.** The core keeps the engine, the basic sources (synthetic
   eyes, basic and ray traced, the sample videos, video files, webcams, recordings) and one infrared path: its steps
   (`pupil.centroid` and its first pass, `glints.blob`, `torsion.iris`)
-  and calibrations (`gaze.eye_model`, with *Calibrate by hand*, `gaze.pupil`, `head.reference`,
-  `torsion.reference`), and the head's steps (`head.fixed`, `head.sensor`), so the
+  and calibrations (`gaze.eye_model`, with *Calibrate by hand* and *From eye movements*, which also
+  sets torsion's reference, `gaze.pupil`, `head.reference`), and the head's steps (`head.fixed`, `head.sensor`), so the
   core alone tracks and calibrates. Everything else is a plugin in its own folder of `plugins/`,
   built as a module that every program loads when it starts
   ([PLUGINS-SPEC 17](PLUGINS-SPEC.md#17-loading-plugins)). Seven ship with OpenIris 2: `dpi`,
@@ -1335,12 +1339,12 @@ from one button, there.
     aren't applied, and the new session's sidecar says so.
 - **Procedures on a file** (this replaces 16.2's "no calibration procedures while a file plays";
   as built, one target runs any time, below):
-  - *Calibrate, 1 target* runs **on a paused frame**: "in this frame the subject looks at the
+  - *Drift correction* runs **on a paused frame**: "in this frame the subject looks at the
     target". The target is the center, or where the file says its target is (`oi/target`,
     [OMLAB-SPEC 4](OMLAB-SPEC.md#4-the-apps-data-with-each-frame)) (question 2). The paused frame
     is processed again and again, so the procedure collects as it does live. While the file plays
     it's refused: the subject isn't holding still on the target.
-  - *Calibrate, N targets* runs only on a file that gives its targets (`oi/target`: OMLab Mobile's
+  - *Start calibration* runs only on a file that gives its targets (`oi/target`: OMLab Mobile's
     demos): no target is shown; it collects while the file plays, at each target the file had,
     from when it appeared plus the settle time, and fits when the targets end or it's stopped.
     Elsewhere it runs on the subject's fixations (built 2026-11-19, below).
@@ -1378,7 +1382,7 @@ from one button, there.
   steadiest look (the PI's choice over the one frame after a pause). Without a window, the next
   frame, as before. *Not built:* choosing the stretch in the app (its progress shows there).
 - **N targets on the subject's fixations** (2026-11-19, [PLUGINS-SPEC 8.8.3](PLUGINS-SPEC.md#883-n-targets-on-a-files-fixations)):
-  on any file, *Calibrate, N targets* runs a stretch of it (from the frame shown, a minute at most)
+  on any file, *Start calibration* runs a stretch of it (from the frame shown, a minute at most)
   as fast as possible, finds where the subject held their gaze, and groups the fixations by target;
   the person types in each target's angles (the grid's suggested), discards what isn't a target,
   and the grid's fit runs. The playback bar says "Finding the subject's fixations"; then the file

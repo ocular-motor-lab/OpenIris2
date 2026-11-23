@@ -915,7 +915,7 @@ TEST_CASE("torsion fits in a pipeline: it reads the pupil and the models, and wi
   auto s = t.latest_sample();
   REQUIRE(s);
   REQUIRE(s->read<out::PupilCenter>(Eye::Left).good());
-  // Measured against the reference only (Set torsion reference): the rendered eyes' tests measure it.
+  // Measured against the reference only (the 3D eye model's procedures set it): the rendered eyes' tests measure it.
   REQUIRE(s->read<out::TorsionAngle>(Eye::Left).status() == Status::NotMeasured);
   REQUIRE(s->read<out::TorsionAngle>(Eye::Right).status() == Status::NotMeasured);
   t.commands().invoke("tracking.stop");

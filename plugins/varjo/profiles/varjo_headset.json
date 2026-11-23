@@ -1,7 +1,7 @@
 {
   "openiris2_profile": 1,
   "name": "Varjo headset",
-  "description": "A Varjo headset's eye cameras (Windows, Varjo Base running), with the head's pose from the headset's own tracking for every frame, and Varjo's own gaze beside OpenIris's to compare (VARJO-SPEC). Calibrate, 1 target also zeroes the head: its angles then read from its heading at rest, and gaze in the world is given. Not yet checked on a headset.",
+  "description": "A Varjo headset's eye cameras (Windows, Varjo Base running), with the head's pose from the headset's own tracking for every frame, and Varjo's own gaze beside OpenIris's to compare (VARJO-SPEC). Drift correction also zeroes the head: its angles then read from its heading at rest, and gaze in the world is given. Not yet checked on a headset.",
   "source": {
     "type": "varjo"
   },

@@ -82,7 +82,10 @@ bool IrisPattern::read(const Eye3D& eye, const GrayView& image, const Point& pup
   const double px_per_mm = eye.camera.lens.f / std::max(1.0, dot(entrance - eye.camera.position(), eye.camera.forward()));
   const double scale = 1.0 / cornea_magnification(eye.shape);
   d_ = eye.center + real_pupil_distance_mm(eye.shape) * axis;
-  const double root = eye.iris_mm / 2 * scale;  // the iris's root: its visible edge, seen through the cornea
+  // Where the rings run toward: the limbus (half the true width) brought onto the iris's plane by the
+  // cornea's magnification. A fixed place on the tissue, near the iris's root, which no image shows;
+  // the band (kFrom to kTo of the way) was chosen against it (PLUGINS-SPEC 8.5.1).
+  const double root = eye.iris_mm / 2 * scale;
   const double pupil_mm = pupil_r / px_per_mm * scale;
   if (!(pupil_mm > 0 && pupil_mm < root)) return false;
   inner_ = pupil_mm + kFrom * (root - pupil_mm);

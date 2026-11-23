@@ -130,10 +130,11 @@ TEST_CASE("calibration files: written by every run, loaded, fitted again, and up
   CHECK(saved["participant"] == "P01");
   CHECK(saved["targets"].size() == 9);
   CHECK(saved["settings"]["calibration.gaze.pupil.collect"] == 0.25);
-  CHECK(saved["settings"].contains("calibration.display.distance"));
+  CHECK(saved["settings"].contains("rig.screen.distance"));  // the screen: the rig's
   // The rig it used, and which camera each view is (PLUGINS-SPEC 8.9).
   CHECK(saved["settings"].contains("rig.camera0.x"));
-  CHECK(saved["settings"].contains("rig.camera1.focal_length"));
+  CHECK(saved["settings"].contains("rig.camera1.focal_px"));
+  CHECK(saved["settings"].contains("rig.camera1.calibration"));
   CHECK(saved["settings"].contains("rig.lights_fixed_to"));
   CHECK_FALSE(saved["settings"].contains("rig.eye_distance"));  // the head model's, not the rig's (8.14)
   CHECK(saved["frames"]["cameras"] == Json::array({0, 1}));
@@ -277,7 +278,7 @@ TEST_CASE("calibration files: one kind, a run's; the steps it was made with, and
   Tracker t;
   set(t, "recording.folder", data.string());
   set(t, "profiles.folder", (data / "profiles").string());
-  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil", "torsion.reference"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil", "gaze.eye_model"})}});
   // Nothing saves the models in effect alone: no command for it (PLUGINS-SPEC 8.7).
   CHECK_THROWS(t.commands().invoke("calibration.save", Json::object()));
   Model gaze;
@@ -288,9 +289,9 @@ TEST_CASE("calibration files: one kind, a run's; the steps it was made with, and
   Model torsion;
   torsion.id = "oi/model/torsion_reference";
   torsion.source = "fitted";
-  torsion.by = "torsion.reference: Set torsion reference";
+  torsion.by = "gaze.eye_model: Calibrate, 1 target";
   torsion.values = {{"left", {{"rings", 1}, {"angles", 2}, {"pattern", {0.5, -0.5}}}}};
-  const fs::path file = write_run(t, data / "calibrations", "torsion.reference", "reference", {gaze, torsion});
+  const fs::path file = write_run(t, data / "calibrations", "gaze.eye_model", "one_point", {gaze, torsion});
   const Json content = read_calibration_file(file);
   CHECK(content["models"].size() == 2);
   CHECK(content["pipeline"]["eye"].size() == 3);
@@ -308,7 +309,7 @@ TEST_CASE("calibration files: one kind, a run's; the steps it was made with, and
 
   // Loaded: its models back.
   const Json loaded = t.commands().invoke("calibration.load", {{"file", file.string()}});
-  CHECK(loaded["component"] == "torsion.reference");
+  CHECK(loaded["component"] == "gaze.eye_model");
   CHECK_FALSE(loaded.contains("warning"));
   REQUIRE(t.models().get("oi/model/gaze_pupil"));
   CHECK(t.models().get("oi/model/gaze_pupil")->source == "loaded");
@@ -368,7 +369,7 @@ TEST_CASE("calibration files: one kind, a run's; the steps it was made with, and
                   {"name", "With its calibration"},
                   {"source", {{"type", "synthetic"}}},
                   {"pipeline", content["pipeline"]},
-                  {"calibration", Json::array({"gaze.pupil", "torsion.reference"})},
+                  {"calibration", Json::array({"gaze.pupil", "gaze.eye_model"})},
                   {"calibration_files", Json::array({"cal.json"})}};
   {
     std::ofstream out(data / "profiles" / "With its calibration.json");

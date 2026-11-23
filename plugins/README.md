@@ -24,8 +24,8 @@ itself: `openiris2 --describe`.
 
 The core keeps the engine, the sources that play files and test (synthetic eyes, video files,
 recordings) and webcams, and one infrared path that tracks, calibrates and measures torsion: the
-pupil and glint stages, the 3D eye model, the regression on the pupil, the head
-and torsion references ([PLUGINS-SPEC 21.2](../docs/spec/PLUGINS-SPEC.md#212-what-stays-in-the-core)).
+pupil and glint stages, the 3D eye model (which also sets the torsion reference), the regression
+on the pupil, the head reference ([PLUGINS-SPEC 21.2](../docs/spec/PLUGINS-SPEC.md#212-what-stays-in-the-core)).
 
 A plugin can also live in a repository of its own, built against a build of OpenIris 2 with its
 plugin kit and installed in the user's plugins folder
