@@ -98,7 +98,7 @@ TEST_CASE("parallax: the pupil regression on synthetic eyes, each eye's gaze and
 
   // A target on the screen: each eye looks at it from its own place.
   const Target at{6, -4};
-  t.source()->show_target(true, at.h, at.v, 600);
+  t.source()->show_target(true, at.h, at.v, 600, TargetEyes::Both);
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
   const auto s = t.latest_sample();
   REQUIRE(s);
@@ -221,7 +221,7 @@ TEST_CASE("the head in the rig: each eye's place, the head's roll and the eyes' 
   // Gaze: each eye against its truth, and the vergence, with the eyes where they are.
   double worst = 0, worst_vergence = 0;
   for (const Target at : {Target{0, 0}, Target{6, -4}, Target{-8, 5}}) {
-    source->show_target(true, at.h, at.v, 600);
+    source->show_target(true, at.h, at.v, 600, TargetEyes::Both);
     const double shown = now();
     REQUIRE(wait_for([&] {
       const auto s = t.latest_sample();
@@ -285,7 +285,7 @@ TEST_CASE("the head in the rig from the eye models placed by hand: each globe li
   auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
   REQUIRE(source);
   const RenderedEyeParams p = source->params();
-  source->show_target(true, 0, 0, kFarAway);
+  source->show_target(true, 0, 0, kFarAway, TargetEyes::Both);
   t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "by_hand"}});
   REQUIRE(t.commands().invoke("calibration.placing")["images"].size() == 2);
   Json placed = Json::object();
@@ -380,7 +380,7 @@ TEST_CASE("where an eye's globe is and shows: the eye model, the head's pose and
     set(t, "source.rendered.eyes_wider", -3.0);
     settle();
     const RenderedEyeParams placed_at = source->params();
-    source->show_target(true, 0, 0, kFarAway);
+    source->show_target(true, 0, 0, kFarAway, TargetEyes::Both);
     t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "by_hand"}});
     REQUIRE(t.commands().invoke("calibration.placing")["images"].size() == 2);
     Json placed = Json::object();
@@ -467,7 +467,7 @@ TEST_CASE("parallax: the 3D eye model on rendered eyes, each eye against its tru
   double worst = 0, worst_vergence = 0;
   for (const double distance : {600.0, 400.0}) {
     for (const Target at : {Target{0, 0}, Target{6, -4}, Target{-8, 5}}) {
-      source->show_target(true, at.h, at.v, distance);
+      source->show_target(true, at.h, at.v, distance, TargetEyes::Both);
       const double shown = now();
       // A frame taken once the eyes were on it (they turn 0.15 s after it appears).
       REQUIRE(wait_for([&] {

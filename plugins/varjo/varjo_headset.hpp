@@ -5,10 +5,24 @@
 #include <memory>
 
 #include "openiris/frame.hpp"
+#include "openiris/source.hpp"
 
 namespace oi::varjo {
 
 class FrameRecord;
+
+/// A calibration target as the headset draws it (VARJO-SPEC 11), as the engine gives it
+/// (FrameSource::show_target): the Fick angles of the line to it from the point between the eyes
+/// (h right, v up), on a plane square to straight ahead `distance_mm` away (kFarAway: a direction),
+/// seen by `eyes`. While one is visible the headset shows a black field with it over everything;
+/// none: the application shows again.
+struct ShownTarget {
+  bool visible = false;
+  double h_deg = 0;
+  double v_deg = 0;
+  double distance_mm = kFarAway;
+  TargetEyes eyes = TargetEyes::Both;
+};
 
 /// The eye camera stream as the headset gives it.
 struct StreamInfo {
@@ -28,6 +42,9 @@ class Headset {
   virtual void stop() = 0;
   /// The next image of a camera (0: the left eye, 1: the right), waiting for it. False once stopped.
   virtual bool grab(int camera, Frame& frame) = 0;
+  /// Shows a calibration target in the headset, or hides it (VARJO-SPEC 11). Drawn while the stream
+  /// runs; a headset that can't draw ignores it.
+  virtual void show_target(const ShownTarget& /*target*/) {}
 };
 
 /// Opens a session with Varjo Base and finds the eye camera stream; throws with a clear message if

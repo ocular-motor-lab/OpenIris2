@@ -317,6 +317,47 @@ void place_eye_targets(std::vector<TaggedSample>& samples, const SettingsSnapsho
   }
 }
 
+const char* to_string(TargetEyes eyes) {
+  switch (eyes) {
+    case TargetEyes::Left: return "left";
+    case TargetEyes::Right: return "right";
+    case TargetEyes::Both: break;
+  }
+  return "both";
+}
+
+TargetEyes target_eyes(const std::string& name) {
+  if (name == "left") return TargetEyes::Left;
+  if (name == "right") return TargetEyes::Right;
+  return TargetEyes::Both;
+}
+
+TargetEyes seen_by(const std::vector<TaggedSample>& samples) {
+  bool left = false, right = false;
+  for (const auto& t : samples) {
+    left = left || sees(t.seen_by, 0);
+    right = right || sees(t.seen_by, 1);
+  }
+  return left == right ? TargetEyes::Both : left ? TargetEyes::Left : TargetEyes::Right;
+}
+
+void keep_unseen_eye(FitResult& fit, TargetEyes eyes, const ModelStore& before) {
+  if (eyes == TargetEyes::Both) return;
+  const char* other = eyes == TargetEyes::Left ? "right" : "left";
+  // Copied from `from`, or taken out when it has none.
+  auto keep = [&](Json& into, const Json& from) {
+    if (from.is_object() && from.contains(other)) into[other] = from[other];
+    else if (into.is_object()) into.erase(other);
+  };
+  for (Model& m : fit.models) {
+    const auto was = before.get(m.id);
+    const Json values = was ? was->values : Json::object();
+    keep(m.values, values);
+    if (m.values.is_object() && m.values.contains("groups"))
+      keep(m.values["groups"], values.value("groups", Json::object()));
+  }
+}
+
 std::vector<Target> grid_targets(int n, double amplitude) {
   n = std::max(1, n | 1);  // odd, so there's a center
   std::vector<Target> out{{0.0, 0.0}};

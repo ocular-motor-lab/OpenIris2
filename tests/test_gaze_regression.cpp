@@ -63,7 +63,7 @@ TEST_CASE("gaze.pupil: synthetic eyes calibrated in the tracker, then a drift ch
   CHECK(model->values["inputs"][0]["output"] == "oi/pupil/center");
   CHECK(model->values["inputs"][1]["output"] == "oi/glints");
 
-  t.source()->show_target(true, 6.0, -4.0, kFarAway);
+  t.source()->show_target(true, 6.0, -4.0, kFarAway, TargetEyes::Both);
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
   auto s = t.latest_sample();
   REQUIRE(s);

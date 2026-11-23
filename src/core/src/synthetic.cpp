@@ -137,7 +137,7 @@ SyntheticTruth SyntheticEyeSource::truth(Eye eye, double t, const SyntheticParam
   return s;
 }
 
-void SyntheticEyeSource::show_target(bool visible, double h_deg, double v_deg, double distance_mm) {
+void SyntheticEyeSource::show_target(bool visible, double h_deg, double v_deg, double distance_mm, TargetEyes) {
   const EyePlaces places = usual_eye_places();
   for (std::size_t e = 0; e < places.size(); ++e) {
     const Target t = eye_target({h_deg, v_deg}, places[e], distance_mm);

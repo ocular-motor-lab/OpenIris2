@@ -2821,7 +2821,7 @@ void RenderedEyeSource::stop() {
   rig_changed_.notify_all();
 }
 
-void RenderedEyeSource::show_target(bool visible, double h_deg, double v_deg, double distance_mm) {
+void RenderedEyeSource::show_target(bool visible, double h_deg, double v_deg, double distance_mm, TargetEyes) {
   target_h_ = h_deg;
   target_v_ = v_deg;
   target_distance_ = distance_mm;

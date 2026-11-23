@@ -32,6 +32,17 @@ const Target& target_of(const TaggedSample& t, int g) {
   return g >= 0 && g < kEyeCount ? t.eyes[static_cast<std::size_t>(g)] : t.at;
 }
 
+/// Whether group `g` saw the sample's target (PLUGINS-SPEC 20.4): an eye, when it was shown to it;
+/// both eyes together, only when both saw it.
+bool saw(const TaggedSample& t, int g) {
+  return g >= 0 && g < kEyeCount ? sees(t.seen_by, g) : t.seen_by == TargetEyes::Both;
+}
+
+/// Whether group `g` saw any of the targets: none, it's left as it was (the core keeps an eye's).
+bool saw_any(const std::vector<TaggedSample>& samples, int g) {
+  return std::any_of(samples.begin(), samples.end(), [&](const TaggedSample& t) { return saw(t, g); });
+}
+
 /// Whether a plugin in the profile provides an output.
 bool provided(const SampleLayout& layout, const OutputDef* def) {
   const auto* e = def ? layout.entry(def->index) : nullptr;
@@ -196,8 +207,8 @@ RegressionOptions GazeRegression::options(const SettingsSnapshot& s) const {
   return o;
 }
 
-/// The rows of one group for a set of inputs: one per frame with every input of the set good,
-/// frames far from their target's median dropped.
+/// The rows of one group for a set of inputs: one per frame whose target the group saw (PLUGINS-SPEC
+/// 20.4) with every input of the set good, frames far from their target's median dropped.
 std::vector<RegressionRow> GazeRegression::rows_for(const std::vector<TaggedSample>& samples, int group,
                                                     const std::vector<int>& set, bool by_quality,
                                                     std::vector<int>& sizes) const {
@@ -205,6 +216,7 @@ std::vector<RegressionRow> GazeRegression::rows_for(const std::vector<TaggedSamp
   std::vector<double> buf;
   sizes.assign(set.size(), -1);
   for (const auto& t : samples) {
+    if (!saw(t, group)) continue;
     RegressionRow r;
     double q = 1;
     bool ok = true;
@@ -369,6 +381,10 @@ FitResult GazeRegression::fit(const std::string& procedure, const std::vector<Ta
   std::string summary;
   bool any = false;
   for (const int g : groups()) {
+    if (!saw_any(samples, g)) {
+      if (g >= kEyeCount) summary = "both: no target was seen by both eyes";
+      continue;
+    }
     // The fits: every input, then without each optional one, then without them all.
     std::vector<std::vector<int>> sets{all};
     int optionals = 0;
@@ -408,7 +424,9 @@ FitResult GazeRegression::fit(const std::string& procedure, const std::vector<Ta
     const Json& full = variants[0];
     // How far its targets went: beyond them the map extrapolates (the gaze basis, 8.8).
     GazeRange range;
-    for (const auto& t : samples) range.add(target_of(t, g).h, target_of(t, g).v);
+    for (const auto& t : samples) {
+      if (saw(t, g)) range.add(target_of(t, g).h, target_of(t, g).v);
+    }
     m.values["groups"][group_key(g)] = {{"variants", variants},
                                         {"offset", {0.0, 0.0}},
                                         {"invariance_px", r_px_of(g)},
@@ -644,11 +662,13 @@ FitResult GazeRegression::one_target(const std::vector<TaggedSample>& samples, c
   for (const int g : groups()) {
     Decoded& dg = decoded_groups_[static_cast<std::size_t>(g)];
     if (dg.variants.empty()) continue;
+    if (!saw_any(samples, g)) continue;
     const Variant& full = dg.variants.front();
     double sh = 0, sv = 0, target_h = 0, target_v = 0;
     int n = 0;
     std::vector<double> x, buf;
     for (const auto& t : samples) {
+      if (!saw(t, g)) continue;
       x.clear();
       double q = 1;
       bool ok = true;
@@ -739,10 +759,12 @@ FitResult GazeRegression::average_map(const std::vector<TaggedSample>& samples, 
   bool any = false;
   for (const int g : groups()) {
     if (g >= kEyeCount) continue;  // a both-eyes input has no average eye
+    if (!saw_any(samples, g)) continue;
     std::vector<std::vector<double>> columns(2 * used.size());  // each input's x and y
     std::vector<double> iris, buf, row;
     Target at{0, 0};
     for (const auto& t : samples) {
+      if (!saw(t, g)) continue;
       row.clear();
       double q = 1;
       bool ok = true;

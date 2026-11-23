@@ -4,6 +4,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -63,7 +64,7 @@ Json run_procedure(Tracker& t, const std::string& plugin, const std::string& pro
 
 /// Gaze of the left eye while the subject looks at (h, v), once the tracker has caught up.
 Output<out::GazeAngles> look(Tracker& t, double h, double v, SampleRef& keep) {
-  t.source()->show_target(true, h, v, kFarAway);
+  t.source()->show_target(true, h, v, kFarAway, TargetEyes::Both);
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
   keep = t.latest_sample();
   REQUIRE(keep);
@@ -211,6 +212,61 @@ TEST_CASE("calibration files: written by every run, loaded, fitted again, and up
   CHECK(without_offsets(updated->values) == without_offsets(back->values));
   CHECK(updated->values["drift"].size() == 2);  // one check per eye
   CHECK(updated->values["groups"]["left"]["offset"] != back->values["groups"]["left"]["offset"]);
+
+  t.commands().invoke("tracking.stop");
+  std::error_code ec;
+  fs::remove_all(data, ec);
+}
+
+TEST_CASE("calibration files: which eyes saw each target, saved and fitted again so (PLUGINS-SPEC 20.4)") {
+  const fs::path data = temp_folder("caleyes");
+  Tracker t;
+  set(t, "recording.folder", data.string());
+  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.pupil"})}});
+  set(t, "calibration.gaze.pupil.settle", 0.3);
+  set(t, "calibration.gaze.pupil.collect", 0.25);
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
+  REQUIRE(run_procedure(t, "gaze.pupil", "grid")["ok"] == true);
+  const auto before = t.models().get("oi/model/gaze_pupil");
+  REQUIRE(before);
+
+  // The left eye only: its map fitted again, the right's as it was.
+  set(t, "calibration.eyes", "left");
+  const Json result = run_procedure(t, "gaze.pupil", "grid");
+  INFO(result.dump());
+  REQUIRE(result["ok"] == true);
+  CHECK(result["eyes"] == "left");
+  const auto after = t.models().get("oi/model/gaze_pupil");
+  CHECK(after->values["groups"]["right"] == before->values["groups"]["right"]);
+  const Json saved = read_calibration_file(result["file"].get<std::string>());
+  CHECK(saved["eyes"] == "left");
+  CHECK(saved["target_eyes"] == Json(std::vector<std::string>(9, "left")));
+
+  // Fitted again: each target's eyes as the file says, the right's map as it was then.
+  const Json again = t.commands().invoke("calibration.refit", {{"file", result["file"]}});
+  REQUIRE(again["ok"] == true);
+  CHECK(again["eyes"] == "left");
+  const Json& refit = again["models"][0]["values"]["groups"];
+  CHECK(refit["right"] == before->values["groups"]["right"]);
+  const Json& a = after->values["groups"]["left"]["variants"][0];
+  const Json& b = refit["left"]["variants"][0];
+  REQUIRE(a["coef_h"].size() == b["coef_h"].size());
+  for (std::size_t i = 0; i < a["coef_h"].size(); ++i)
+    CHECK_THAT(b["coef_h"][i].get<double>(), WithinAbs(a["coef_h"][i].get<double>(), 1e-9));
+  CHECK(read_calibration_file(again["file"].get<std::string>())["target_eyes"] == saved["target_eyes"]);
+
+  // A file from before the eyes were said: both saw every target.
+  Json old = saved;
+  old.erase("eyes");
+  old.erase("target_eyes");
+  const Refit both = refit_calibration(old, Json::object());
+  CHECK(both.run.eyes == "binocular");
+  CHECK(std::all_of(both.samples.begin(), both.samples.end(),
+                    [](const TaggedSample& s) { return s.seen_by == TargetEyes::Both; }));
+  REQUIRE(both.result.ok);
+  CHECK(both.result.models[0].values["groups"]["right"] !=
+        before->values["groups"]["right"]);  // fitted on these frames
 
   t.commands().invoke("tracking.stop");
   std::error_code ec;

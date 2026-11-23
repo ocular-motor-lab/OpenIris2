@@ -115,8 +115,9 @@ class SyntheticEyeSource : public FrameSource {
   bool grab(int camera, Frame& frame) override;
   bool grab_full_frame(int camera, Frame& frame) override;
   /// The subject looks at the target 0.15 s after it appears, and holds still on it.
-  /// Each eye looks at the target from its place: the rig's usual one (63 mm apart).
-  void show_target(bool visible, double h_deg, double v_deg, double distance_mm) override;
+  /// Each eye looks at the target from its place: the rig's usual one (63 mm apart). Both look at
+  /// it whichever eyes see it (an eye covered still follows the other here).
+  void show_target(bool visible, double h_deg, double v_deg, double distance_mm, TargetEyes eyes) override;
 
   [[nodiscard]] SyntheticParams params() const {
     std::lock_guard lock(params_mutex_);

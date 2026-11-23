@@ -284,7 +284,7 @@ TEST_CASE("plugins: with every shipped plugin off, the core alone tracks and cal
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 10.0));
   INFO(t.calibration_status().dump());
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
-  t.source()->show_target(true, 5.0, -3.0, kFarAway);
+  t.source()->show_target(true, 5.0, -3.0, kFarAway, TargetEyes::Both);
   std::this_thread::sleep_for(std::chrono::milliseconds(300));
   const auto sample = t.latest_sample();
   REQUIRE(sample);

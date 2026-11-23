@@ -165,7 +165,7 @@ TEST_CASE("a 9-point gaze calibration on synthetic eyes gives gaze in degrees") 
   }
 
   // The subject now looks somewhere new: the calibrated gaze says where.
-  t.source()->show_target(true, 6.0, -4.0, kFarAway);
+  t.source()->show_target(true, 6.0, -4.0, kFarAway, TargetEyes::Both);
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
   const auto s = t.latest_sample();
   REQUIRE(s);
@@ -459,7 +459,7 @@ TEST_CASE("gaze.pupil before a grid: one target places an average eye's map (PLU
   CHECK(model->values["drift"].empty());  // nothing to compare with yet
   // The truth: where the synthetic eyes look.
   for (const auto& [h, v] : std::vector<std::pair<double, double>>{{6.0, -4.0}, {-8.0, 5.0}}) {
-    t.source()->show_target(true, h, v, kFarAway);
+    t.source()->show_target(true, h, v, kFarAway, TargetEyes::Both);
     std::this_thread::sleep_for(std::chrono::milliseconds(400));
     const auto s = t.latest_sample();
     REQUIRE(s);

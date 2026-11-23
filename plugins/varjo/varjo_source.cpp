@@ -128,8 +128,9 @@ class VarjoSource : public FrameSource {
                "OpenIris's (source.varjo.gaze). The head's angles are in the headset's tracking space, where straight "
                "ahead is wherever Varjo's origin faces: the head pose step takes the heading at rest with the "
                "calibration's one target, and gives the head from there.",
-               "The pose that came with each frame (varjo_StreamFrame::hmdPose), found by the frame's number and "
-               "checked against its timestamp: no interpolation. Varjo's axes (x right, y up, -z forward, m) become "
+               "The pose that came with each frame (varjo_StreamFrame::hmdPose) if it has one; an XR-4's frames "
+               "don't, and then Varjo's head pose from its frame loop (75 Hz, for each display time), interpolated "
+               "to the frame's timestamp. Found by the frame's number and checked against its timestamp. Varjo's axes (x right, y up, -z forward, m) become "
                "SPEC 9.2's (x forward, y left, z up, mm). Varjo's gaze: the sample nearest the frame's timestamp, "
                "within half a frame period; none, and it's not measured. Gaze rays become head-frame directions and "
                "Fick angles (VARJO-SPEC 3, 9, 10).");
@@ -242,8 +243,14 @@ class VarjoSource : public FrameSource {
     return grab_simulated(camera, frame);
   }
 
-  void show_target(bool visible, double h_deg, double v_deg, double distance_mm) override {
-    // Each eye from its place, the rig's usual one (PLUGINS-SPEC 8.12).
+  void show_target(bool visible, double h_deg, double v_deg, double distance_mm, TargetEyes eyes) override {
+    // The real headset draws it, for the eyes that see it (VARJO-SPEC 11).
+    {
+      std::lock_guard lock(mutex_);
+      if (headset_) headset_->show_target({visible, h_deg, v_deg, distance_mm, eyes});
+    }
+    // The simulated subject looks at it, each eye from its place, the rig's usual one (PLUGINS-SPEC
+    // 8.12); both eyes, as an eye behind a cover keeps following the other.
     const EyePlaces places = usual_eye_places();
     for (std::size_t e = 0; e < places.size(); ++e) {
       const Target t = eye_target({h_deg, v_deg}, places[e], distance_mm);

@@ -426,14 +426,16 @@ TEST_CASE("a profile keeps the FLIR cameras: listed, and loaded back with their 
 }
 
 TEST_CASE("settings are named after their plugin, with no old names") {
-  // A calibration's and an analysis plugin's settings are named after the plugin (PLUGINS-SPEC 18.7).
+  // A calibration's and an analysis plugin's settings are named after the plugin (PLUGINS-SPEC 18.7);
+  // the core's are the display's and which eyes see the targets (calibration.eyes, PLUGINS-SPEC 20.4).
   const fs::path dir = temp_folder("renamed");
   {
     Tracker t;
     t.settings().set("profiles.folder", dir.string());
     for (const auto& d : t.settings().descriptors()) {
       for (const char* kind : {"calibration.", "analysis."}) {
-        if (d.path.rfind(kind, 0) != 0 || d.path.rfind("calibration.display.", 0) == 0) continue;
+        if (d.path.rfind(kind, 0) != 0 || d.path.rfind("calibration.display.", 0) == 0 || d.path == "calibration.eyes")
+          continue;
         INFO(d.path);
         const bool named = d.path.rfind("calibration.gaze.", 0) == 0 || d.path.rfind("calibration.head.reference.", 0) == 0 ||
                            d.path.rfind("analysis.saccades.velocity.", 0) == 0 || d.path.rfind("analysis.blinks.status.", 0) == 0;

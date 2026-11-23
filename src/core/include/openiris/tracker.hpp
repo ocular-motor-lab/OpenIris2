@@ -652,6 +652,10 @@ class Tracker {
     std::string plugin, procedure, name;
     std::vector<Target> targets;
     double settle = 0, collect = 0;
+    /// How its targets are shown to the eyes (PLUGINS-SPEC 20.4): calibration.eyes when it started;
+    /// and each target's eyes, beside `targets` (monocular: each place twice, left then right).
+    std::string eyes = "binocular";
+    std::vector<TargetEyes> target_eyes;
     int target = 0;
     bool collecting = false;
     bool fitting = false;  // collected: the plugin is fitting; still active until the result is stored

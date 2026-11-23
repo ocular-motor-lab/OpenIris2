@@ -3080,8 +3080,8 @@ What a calibration gives for each eye, for both eyes together, and how far apart
 
 Every calibration that gives each eye's gaze (`gaze.eye_model`, `gaze.pupil`, `gaze.dpi`,
 `gaze.iris`) gives both together and the vergence too (20.3); `gaze.embedding`, on a joint input,
-both together only. Missing: which eye saw each target (20.4), both together from where the lines
-of sight cross (20.6, decision 3), a profile's choice of angles (decision 5).
+both together only. Which eye saw each target is built (20.4). Missing: both together from where the
+lines of sight cross (20.6, decision 3), a profile's choice of angles (decision 5).
 
 ### 20.2 The outputs
 
@@ -3115,15 +3115,39 @@ that knows better (the eye model, from where the lines of sight cross) giving it
 
 ### 20.4 Which eye saw the target
 
-*Not built.*
+Built; decided with the PI 2026-11-20. One setting for the whole run, `calibration.eyes`, beside
+each Run in the Calibrate tab, for a setup that can show a target to one eye (an occluder, a
+headset, a haploscope):
 
-- A target says which eyes see it: **both** (the default), **left** or **right**. The Calibrate tab
-  chooses it for a procedure when the setup can show a target to one eye: an occluder, a headset,
-  a haploscope.
-- **A per-eye fit uses only the targets its eye saw.** With an occluder, two procedures, one per
-  eye; each fits its eye and keeps the other's model. A joint fit uses only targets both eyes saw.
+| Value | Shown as | Targets |
+|---|---|---|
+| `binocular` (default) | Binocular | each to both eyes, as before |
+| `monocular` | Monocular, both eyes | each place twice in a row, to the left eye then the right: (t1, L), (t1, R), (t2, L), … (2N targets) |
+| `left`, `right` | Monocular, left (right) eye only | each to that eye |
+
+- **Each target says which eyes see it** (`TargetEyes`: both, left, right): the core expands the
+  procedure's targets when the run starts, tells the source with each (`show_target(..., eyes)`: a
+  headset draws it for those eyes only), and tags each frame collected (`TaggedSample::seen_by`).
+  Settle and collect are per target, as before; progress counts the expanded list.
+- **A per-eye fit uses only the targets its eye saw** (the eye model's and the regressions' per-eye
+  fits read only those frames). A joint fit (the regressions' both-eyes group, `gaze.embedding`)
+  uses only targets both saw: none in a monocular run, so it doesn't fit.
+- **One eye only keeps the other eye's model:** after every fit, live or a refit, the core puts
+  back the other eye's part of each model the fit gives (`values.left` / `values.right`, a
+  regression's `values.groups.*`) as it was in the model in effect, none when there was none
+  (`keep_unseen_eye`). The eye model holds the head where the head model in effect has it: one
+  eye's place doesn't find it, and the other eye's model is in its frame.
+- **The order, monocular:** the same place to the left eye, then the right, so what slips or
+  drifts over the run falls on both eyes alike, and each switch uncovers an eye as an alternate
+  cover test does. A random order, or all of one eye then the other, were considered.
 - The covered eye is still measured and recorded: where it points while the other fixates is the
   deviation behind the cover (a phoria), worth a measure of its own later.
+- **Said everywhere:** the events (`started: … (18 targets, monocular, both eyes)`, `target 3 at
+  (−10.0, 10.0) deg (left eye)`), `calibration.status` (`eyes`: the run's mode; `seen_by`: this
+  target's), `calibration.list` (`eyes`: the next run's), and the run file (`eyes`, `target_eyes`,
+  [file-formats.md](../file-formats.md#calibration-files-calibrationsjson)); a refit reads them, a
+  file without them is binocular. On a file, one frame is taken: monocular with both eyes is
+  refused. Simulated subjects look at every target with both eyes.
 
 ### 20.5 Shown
 

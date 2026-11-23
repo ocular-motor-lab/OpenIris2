@@ -33,6 +33,7 @@
 #include "openiris/registry.hpp"
 #include "openiris/sample.hpp"
 #include "openiris/settings.hpp"
+#include "openiris/source.hpp"
 #include "openiris/step_image.hpp"
 
 namespace oi {
@@ -190,6 +191,9 @@ struct TaggedSample {
   /// Each eye's own direction to the target, from its place (PLUGINS-SPEC 8.12): what a fit of one
   /// eye uses. Set by place_eye_targets() before the fit.
   std::array<Target, kEyeCount> eyes{};
+  /// The eyes that saw the target (PLUGINS-SPEC 20.4), as the run's mode showed it. A fit of one eye
+  /// uses only the frames whose target it saw; a fit of both together, only those both saw.
+  TargetEyes seen_by = TargetEyes::Both;
   /// The images the plugin reads, as steps gave them on this frame (none in a calibration file).
   std::vector<TaggedImage> images;
   /// Image `in` of view `view` on this frame, or nullptr.
@@ -202,6 +206,18 @@ struct TaggedSample {
 /// from a file (with the models in effect when it ran).
 void place_eye_targets(std::vector<TaggedSample>& samples, const SettingsSnapshot& settings, const Model* head_model);
 
+/// Whether eye `eye` (0 left, 1 right) sees a target shown to `eyes` (PLUGINS-SPEC 20.4).
+[[nodiscard]] constexpr bool sees(TargetEyes eyes, int eye) {
+  return eyes == TargetEyes::Both || (eyes == TargetEyes::Left) == (eye == 0);
+}
+/// "both", "left", "right": a target's eyes in a calibration file and calibration.status.
+[[nodiscard]] const char* to_string(TargetEyes eyes);
+/// The eyes a name says: "left", "right"; anything else, both (a file from before it was said).
+[[nodiscard]] TargetEyes target_eyes(const std::string& name);
+/// The eyes that saw the samples' targets: both when they saw them together, or when some were
+/// seen by one and some by the other, or there are none.
+[[nodiscard]] TargetEyes seen_by(const std::vector<TaggedSample>& samples);
+
 struct FitResult {
   bool ok = false;
   std::string message;  ///< "gaze error 0.4° (left), 0.5° (right)" or why it failed
@@ -209,6 +225,12 @@ struct FitResult {
   /// Models the fit takes out of effect (a placement by hand drops a grid's correction).
   std::vector<std::string> cleared;
 };
+
+/// After a run whose targets one eye saw (`eyes`: seen_by() of its samples, PLUGINS-SPEC 20.4): the
+/// other eye's part of every model the fit gives (its values under "left" or "right", a regression's
+/// under "groups") as it was in `before`, the models the fit read; none when it had none. The core
+/// calls it after every fit, live and from a file.
+void keep_unseen_eye(FitResult& fit, TargetEyes eyes, const ModelStore& before);
 
 /// How far the targets a model was fitted on went (PLUGINS-SPEC 8.8): the lowest and the highest h
 /// and v, deg; beyond them the model extrapolates. Each eye's own: with parallax an eye's targets

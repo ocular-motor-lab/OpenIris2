@@ -63,7 +63,7 @@ TEST_CASE("gaze.dpi: P1 and P4 on the DPI synthetic eyes") {
     CHECK(signal["radius_mm"].get<double>() > 0);
     CHECK(std::abs(signal["p1_weight"].get<double>() - 1.0) < 0.1);
   }
-  t.source()->show_target(true, 4.0, -3.0, kFarAway);
+  t.source()->show_target(true, 4.0, -3.0, kFarAway, TargetEyes::Both);
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
   const auto s = t.latest_sample();
   REQUIRE(s);
