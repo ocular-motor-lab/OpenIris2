@@ -4625,10 +4625,12 @@ class App {
         break;
       }
       case oi::ParamType::Choice: {
+        // Each choice by its words when the setting names it ("Binocular" for binocular).
         const std::string& cur = std::get<std::string>(v);
-        if (ImGui::BeginCombo("##v", cur.c_str())) {
+        if (ImGui::BeginCombo("##v", words ? words->c_str() : cur.c_str())) {
           for (const auto& c : d.choices) {
-            if (ImGui::Selectable(c.c_str(), c == cur)) {
+            const std::string* said = named_words(d.named, oi::Value(c));
+            if (ImGui::Selectable(said ? said->c_str() : c.c_str(), c == cur)) {
               nv = c;
               changed = true;
             }
@@ -4903,6 +4905,13 @@ class App {
       ImGui::PopTextWrapPos();
     }
     const oi::Json result = status.value("result", oi::Json());
+    // Which eyes see the targets (calibration.eyes, PLUGINS-SPEC 20.4): one choice, beside each Run.
+    std::optional<oi::ParamDesc> eyes_desc;
+    oi::Value eyes_value;
+    if (const int i = client_->settings()->index_of("calibration.eyes"); i >= 0) {
+      eyes_desc = client_->settings()->descriptors()[static_cast<std::size_t>(i)];
+      eyes_value = client_->settings()->snapshot()->value(i);
+    }
     for (const auto& p : list["calibrations"]) {
       const std::string pname = p["name"];
       const oi::Json* entry = catalog_entry(pname);
@@ -5006,8 +5015,11 @@ class App {
           } else if (taught) {
             std::snprintf(label, sizeof label, "Through the file · %s", status.value("phase", "").c_str());
           } else {
-            std::snprintf(label, sizeof label, "Target %d of %d · %s", status.value("target", 0) + 1,
-                          status.value("targets", 0), status.value("phase", "").c_str());
+            // The eye that sees it, when one does (PLUGINS-SPEC 20.4).
+            const std::string seen = status.value("seen_by", "both");
+            std::snprintf(label, sizeof label, "Target %d of %d · %s%s", status.value("target", 0) + 1,
+                          status.value("targets", 0), status.value("phase", "").c_str(),
+                          seen == "left" ? " · left eye" : seen == "right" ? " · right eye" : "");
           }
           ImGui::PushStyleColor(ImGuiCol_PlotHistogram, col::vec(col::kAccent));
           ImGui::ProgressBar(status.value("progress", 0.0f), ImVec2(-90, ImGui::GetFrameHeight()), label);
@@ -5043,6 +5055,12 @@ class App {
                                                  "or run it at that moment). Then Reprocess on the playback bar uses it for "
                                                  "every frame."
                                                  : "Shows the targets and fits when done. Esc stops.");
+          }
+          if (!taught && !by_hand && eyes_desc) {
+            ImGui::SameLine();
+            // The setting's own control; taken when a run starts, so locked while one runs.
+            draw_setting_control(*eyes_desc, eyes_value, active, !(eyes_value == eyes_desc->default_value),
+                                 eyes_desc->default_value);
           }
         }
         if (result.is_object() && result.value("component", "") == pname && result.value("procedure", "") == pid) {

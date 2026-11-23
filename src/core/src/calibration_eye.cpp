@@ -952,6 +952,7 @@ class EyeModelCalibration : public Calibration {
       std::vector<double> xs, ys, values;
       for (const auto& t : samples) {
         Point c;
+        if (!sees(t.seen_by, e)) continue;  // its target was the other eye's (PLUGINS-SPEC 20.4)
         if (!signal_->read(*t.sample, e, values) || !signal_->center(values, shape, c)) continue;
         xs.push_back(c.x);
         ys.push_back(c.y);
@@ -966,6 +967,7 @@ class EyeModelCalibration : public Calibration {
     const SlipGeometry g = slip_geometry(eye_view(rig.camera(first.camera), place), rig.camera(first.camera).lights, shape);
     std::vector<double> xs, ys;
     for (const auto& t : samples) {
+      if (!sees(t.seen_by, e)) continue;
       const int v = t.sample->layout().view_of(static_cast<Eye>(e));
       if (v < 0 || !t.sample->info.views[static_cast<std::size_t>(v)].tracked) continue;
       const auto c = t.sample->get(center_, v);
@@ -981,14 +983,14 @@ class EyeModelCalibration : public Calibration {
   }
 
   /// The signal at each target (PLUGINS-SPEC 8.8.2): each number's median over the target's frames,
-  /// with this eye's own direction to it.
+  /// with this eye's own direction to it. Only the targets this eye saw (PLUGINS-SPEC 20.4).
   std::vector<SignalObservation> signal_observations(const std::vector<TaggedSample>& samples, int e, const Vec3* place,
                                                      double distance, const Pose& head) const {
     std::map<int, std::vector<std::vector<double>>> per_target;
     std::map<int, const TaggedSample*> where;
     std::vector<double> values;
     for (const auto& t : samples) {
-      if (!signal_->read(*t.sample, e, values)) continue;
+      if (!sees(t.seen_by, e) || !signal_->read(*t.sample, e, values)) continue;
       per_target[t.target].push_back(values);
       where[t.target] = &t;
     }
@@ -1037,9 +1039,11 @@ class EyeModelCalibration : public Calibration {
   /// (`place_mm`), and with both, the head they give (PLUGINS-SPEC 8.12): how far it is to the side and
   /// up from a typical head's, its roll (right ear down +, the eyes' heights), and how far apart the
   /// eyes are, said in `summary`. Fitted with `eye` (its source and time); no eye found: the head
-  /// model in effect, `had_one`, taken out.
+  /// model in effect, `had_one`, taken out. `held`: one eye saw the targets (PLUGINS-SPEC 20.4), whose
+  /// place doesn't find the head: it stays where the head model in effect `held` has it, the frame
+  /// the other eye's model is in (the core keeps that eye's place: keep_unseen_eye).
   void add_head_model(FitResult& result, const Model& eye, const std::array<std::optional<Vec3>, kEyeCount>& eyes,
-                      std::string& summary, bool had_one) const {
+                      std::string& summary, bool had_one, const Model* held = nullptr) const {
     Model head;  // read from `eye` before anything is pushed: it may be one of result's models
     head.id = head_model_.id();
     head.source = eye.source;
@@ -1054,7 +1058,9 @@ class EyeModelCalibration : public Calibration {
       if (had_one) result.cleared.push_back(head_model_.id());
       return;
     }
-    if (eyes[0] && eyes[1]) {
+    if (held) {
+      if (held->values.contains("head")) head.values["head"] = held->values["head"];
+    } else if (eyes[0] && eyes[1]) {
       const Vec3& l = *eyes[0];
       const Vec3& r = *eyes[1];
       const double left = (l.y + r.y) / 2, up = (l.z + r.z) / 2;
@@ -1252,12 +1258,13 @@ class EyeModelCalibration : public Calibration {
     return lights_or_camera(std::move(lights), camera);
   }
 
-  /// The iris's width in the image (median over the samples, px); NaN when no step gives it.
+  /// The iris's width in the image (median over the samples whose target the eye saw, px); NaN when
+  /// no step gives it.
   double iris_px(const std::vector<TaggedSample>& samples, int e) const {
     std::vector<double> diameters;
     for (const auto& t : samples) {
       const int v = t.sample->layout().view_of(static_cast<Eye>(e));
-      if (v < 0) continue;
+      if (v < 0 || !sees(t.seen_by, e)) continue;
       const auto iris = t.sample->get(iris_, v);
       if (iris.good() && iris->diameter > 0) diameters.push_back(iris->diameter);
     }
@@ -1306,6 +1313,8 @@ class EyeModelCalibration : public Calibration {
     return out;
   }
 
+  /// The pupil (and first glint) at each target eye `e` saw (PLUGINS-SPEC 20.4: a target shown to the
+  /// other eye only is left out): medians over its frames, with the eye's own direction to it.
   std::vector<Observation> observations(const std::vector<TaggedSample>& samples, int e) const {
     struct Frames {
       std::vector<double> x, y, gx, gy;
@@ -1315,6 +1324,7 @@ class EyeModelCalibration : public Calibration {
     for (const auto& t : samples) {
       double x = 0, y = 0, gx = 0, gy = 0;
       bool tracked = false;
+      if (!sees(t.seen_by, e)) continue;
       if (!pupil_and_glint(*t.sample, center_, glints_, e, x, y, gx, gy, tracked)) continue;
       auto& f = per_target[t.target];
       f.x.push_back(x);
@@ -1360,7 +1370,9 @@ class EyeModelCalibration : public Calibration {
     std::array<std::optional<Vec3>, kEyeCount> found_eyes;  // where each eye is in the rig, when found
     const double distance = target_distance(s);
     const Priors pr = priors(s);
+    const TargetEyes seen = seen_by(samples);  // one eye only: the other is kept (PLUGINS-SPEC 20.4)
     for (int e = 0; e < kEyeCount; ++e) {
+      if (!sees(seen, e)) continue;
       auto obs = observations(samples, e);
       if (obs.empty()) {
         note(std::string("no pupil for the ") + eye_key(e) + " eye");
@@ -1487,7 +1499,8 @@ class EyeModelCalibration : public Calibration {
       return result;
     }
     result.models.push_back(std::move(m));  // the eye model first, then the head model
-    add_head_model(result, result.models.back(), found_eyes, summary, placed_at != nullptr);
+    add_head_model(result, result.models.back(), found_eyes, summary, placed_at != nullptr,
+                   seen == TargetEyes::Both ? nullptr : placed_at.get());
     result.ok = true;
     result.message = summary.empty() ? "eye model placed" : "eye model placed; " + summary;
     return result;
@@ -1510,7 +1523,9 @@ class EyeModelCalibration : public Calibration {
     std::array<std::optional<Vec3>, kEyeCount> found_eyes;  // where each eye is in the rig, when found
     const double distance = target_distance(s);
     const Priors pr = priors(s);
+    const TargetEyes seen = seen_by(samples);  // one eye only: the other is kept (PLUGINS-SPEC 20.4)
     for (int e = 0; e < kEyeCount; ++e) {
+      if (!sees(seen, e)) continue;
       auto obs = observations(samples, e);
       if (obs.size() < 5) {
         note(std::string(eye_key(e)) + ": too few targets seen (" + std::to_string(obs.size()) + " of at least 5)");
@@ -1634,7 +1649,8 @@ class EyeModelCalibration : public Calibration {
     }
     result.models.push_back(std::move(eye));  // the eye model first, then the head model
     std::string head_said;
-    add_head_model(result, result.models.front(), found_eyes, head_said, placed_at != nullptr);
+    add_head_model(result, result.models.front(), found_eyes, head_said, placed_at != nullptr,
+                   seen == TargetEyes::Both ? nullptr : placed_at.get());
     result.ok = true;
     result.message = "gaze error " + summary;
     if (!head_said.empty()) result.message += "; " + head_said;

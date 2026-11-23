@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -123,11 +124,19 @@ class TimedEyelids : public Stage {
   void declare(Declarations& d) override { inner_->declare(d); }
   void reset() override { inner_->reset(); }
   void process(ViewContext& v) override {
+#if defined(_WIN32)
+    // Windows has no fine per-thread CPU clock (GetThreadTimes counts in scheduler ticks): the wall's,
+    // which is only reported, never checked.
+    const auto a = std::chrono::steady_clock::now();
+    inner_->process(v);
+    const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - a).count();
+#else
     timespec a{}, b{};
     clock_gettime(CLOCK_THREAD_CPUTIME_ID, &a);
     inner_->process(v);
     clock_gettime(CLOCK_THREAD_CPUTIME_ID, &b);
     const double us = static_cast<double>(b.tv_sec - a.tv_sec) * 1e6 + static_cast<double>(b.tv_nsec - a.tv_nsec) / 1e3;
+#endif
     std::lock_guard lock(mutex_);
     times_.push_back(us);
   }

@@ -26,6 +26,10 @@ struct CalibrationRunInfo {
   std::string component, procedure, name;
   std::vector<Target> targets;
   double settle_seconds = 0, collect_seconds = 0;
+  /// How its targets were shown to the eyes (calibration.eyes, PLUGINS-SPEC 20.4), and each target's
+  /// eyes beside `targets` (empty: both saw every one); a file without them, binocular.
+  std::string eyes = "binocular";
+  std::vector<TargetEyes> target_eyes;
   nlohmann::json settings = nlohmann::json::object();  ///< The component's and the display's, as used.
   std::vector<Model> models_before;  ///< In effect when it started: what the fit could read.
   std::string participant;

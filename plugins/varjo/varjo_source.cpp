@@ -93,8 +93,9 @@ class VarjoSource : public FrameSource {
                                   false);
     gaze_ = settings.declare_bool("source.varjo.gaze", true,
                                   "Also give Varjo's own gaze and pupil (varjo/gaze, varjo/pupil), beside OpenIris's: "
-                                  "read from Varjo's gaze API, unfiltered, at its highest rate, the sample nearest each "
-                                  "frame. Off: they aren't in the samples. Applies at Start.",
+                                  "read from Varjo's gaze API, unfiltered, at its highest rate, the sample of each "
+                                  "frame. Varjo gives it about 3 ms after the frame, and each frame waits for it: off, "
+                                  "they aren't in the samples and the frames come that much sooner. Applies at Start.",
                                   false);
     head_ = settings.declare_double("source.varjo.simulated.head", 30, 0, 90, "deg",
                                     "Simulated headset: how far the head turns (yaw; pitch and roll less), as slow sines.");
@@ -128,11 +129,13 @@ class VarjoSource : public FrameSource {
                "OpenIris's (source.varjo.gaze). The head's angles are in the headset's tracking space, where straight "
                "ahead is wherever Varjo's origin faces: the head pose step takes the heading at rest with the "
                "calibration's one target, and gives the head from there.",
-               "The pose that came with each frame (varjo_StreamFrame::hmdPose), found by the frame's number and "
-               "checked against its timestamp: no interpolation. Varjo's axes (x right, y up, -z forward, m) become "
-               "SPEC 9.2's (x forward, y left, z up, mm). Varjo's gaze: the sample nearest the frame's timestamp, "
-               "within half a frame period; none, and it's not measured. Gaze rays become head-frame directions and "
-               "Fick angles (VARJO-SPEC 3, 9, 10).");
+               "The pose that came with each frame (varjo_StreamFrame::hmdPose) if it has one; an XR-4's frames "
+               "don't, and then Varjo's head pose from its frame loop (75 Hz, for each display time), interpolated "
+               "to the frame's timestamp. Found by the frame's number and checked against its timestamp. Varjo's axes (x right, y up, -z forward, m) become "
+               "SPEC 9.2's (x forward, y left, z up, mm). Varjo's gaze: the sample with the frame's timestamp, which "
+               "the headset's frames wait for (it comes about 3 ms after them; at most 10 ms), taken within half a "
+               "frame period; none, and it's not measured. Gaze rays become head-frame directions and Fick angles "
+               "(VARJO-SPEC 3, 9, 10).");
     pose_ = d.provide<out::HeadTrackerPose>(
         "The headset's orientation and position (mm) in Varjo's tracking space, with each frame: the head step "
         "(head.sensor) gives the head in the world from it.");
@@ -243,8 +246,15 @@ class VarjoSource : public FrameSource {
     return grab_simulated(camera, frame);
   }
 
-  /// The simulated headset's subject: it looks at the targets, each eye from its place, the rig's usual one.
+  /// The simulated headset's subject: it looks at the targets, each eye from its place, the rig's usual one;
+  /// both eyes, as an eye behind a cover keeps following the other.
   SimulatedSubject* subject() override { return &subject_; }
+
+  /// The real headset draws it, for the eyes that see it (VARJO-SPEC 11).
+  void show_target(bool visible, double h_deg, double v_deg, double distance_mm, TargetEyes eyes) override {
+    std::lock_guard lock(mutex_);
+    if (headset_) headset_->show_target({visible, h_deg, v_deg, distance_mm, eyes});
+  }
 
  private:
   [[nodiscard]] bool simulated() const {

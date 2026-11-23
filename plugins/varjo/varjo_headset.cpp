@@ -6,10 +6,14 @@
 // - nothing allocated per frame: each image is copied from Varjo's buffer into a ring allocated
 //   when the headset opens, then into the engine's frame;
 // - Varjo's callback returns at once (Varjo drops frames that arrive while it runs).
-// New: the head's pose that comes with each frame, and Varjo's own gaze, into the frame record.
+// New: the head's pose at each frame, and Varjo's own gaze, into the frame record.
 //
-// Written against the SDK 4.5 headers and compile-checked on macOS against them; never run on a
-// headset (VARJO-SPEC 8).
+// The head's pose: an XR-4's eye camera frames come with none (hmdPose is the identity, VARJO-SPEC 9
+// question 2, seen 2026-11-20 with Varjo Base 4.16), so it's Varjo's own head pose from its frame loop
+// (varjo_WaitSync, varjo_FrameGetPose: 75 Hz, each for its display time) on a session of its own,
+// interpolated to each eye camera frame's time. A headset whose frames do carry a pose uses that.
+//
+// Written against the SDK 4.5 headers; run on an XR-4 with SDK 4.14 and Varjo Base 4.16 (2026-11-20).
 #include <Varjo.h>
 #include <Varjo_datastream.h>
 #include <Varjo_types_datastream.h>
@@ -18,6 +22,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstring>
 #include <mutex>
@@ -27,8 +32,10 @@
 #include <vector>
 
 #include "openiris/clock.hpp"
+#include "openiris/head_angles.hpp"
 #include "openiris/log.hpp"
 #include "varjo.hpp"
+#include "varjo_display.hpp"
 #include "varjo_headset.hpp"
 
 namespace oi::varjo {
@@ -37,6 +44,41 @@ namespace {
 
 constexpr int kSlots = 16;      // frames waiting per camera: 80 ms at 200 Hz
 constexpr int kGazeBatch = 64;  // gaze samples read at once
+constexpr auto kGazeWait = std::chrono::milliseconds(10);  // the longest a frame waits for its gaze
+constexpr double kSameTime = 1e-4;  // s: a gaze sample this close to a frame's time is that frame's
+constexpr int kPoses = 64;      // the head's poses from Varjo's frame loop kept: 0.85 s at 75 Hz
+constexpr double kPoseReach = 0.02;  // s: a frame beyond the poses kept takes the nearest this close
+
+// A pose matrix that says nothing: all zeros, or the identity (an XR-4's eye camera frames).
+bool no_pose(const double (&m)[16]) {
+  bool zero = true, identity = true;
+  for (int i = 0; i < 16; ++i) {
+    zero = zero && m[i] == 0.0;
+    identity = identity && m[i] == (i % 5 == 0 ? 1.0 : 0.0);
+  }
+  return zero || identity;
+}
+
+// The head between two of its poses, `f` of the way from `a` to `b`. Within one of Varjo's display
+// frames (13 ms) the head turns a few degrees at most, where a normalized lerp is a slerp.
+HeadPose between(const HeadPose& a, const HeadPose& b, double f) {
+  Quaternion qb = b.orientation;
+  const Quaternion& qa = a.orientation;
+  if (qa.w * qb.w + qa.x * qb.x + qa.y * qb.y + qa.z * qb.z < 0) qb = {.w = -qb.w, .x = -qb.x, .y = -qb.y, .z = -qb.z};
+  Quaternion q{.w = qa.w + f * (qb.w - qa.w),
+               .x = qa.x + f * (qb.x - qa.x),
+               .y = qa.y + f * (qb.y - qa.y),
+               .z = qa.z + f * (qb.z - qa.z)};
+  const double n = std::sqrt(q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z);
+  q = {.w = q.w / n, .x = q.x / n, .y = q.y / n, .z = q.z / n};
+  HeadPose p;
+  p.orientation = q;
+  p.euler = euler_zyx_from_quaternion(q);
+  p.position = {.x = a.position.x + f * (b.position.x - a.position.x),
+                .y = a.position.y + f * (b.position.y - a.position.y),
+                .z = a.position.z + f * (b.position.z - a.position.z)};
+  return p;
+}
 
 std::string varjo_error(varjo_Session* session) {
   const varjo_Error e = varjo_GetError(session);
@@ -68,10 +110,17 @@ class VarjoHeadset final : public Headset {
       varjo_SessionShutDown(session_);
       throw;
     }
+    // The head's pose, from Varjo's frame loop on a session of its own (its varjo_WaitSync blocks).
+    pose_session_ = varjo_SessionInit();
+    if (pose_session_ == nullptr) {
+      log_warning("varjo", "couldn't open a second session with Varjo Base for the head's pose: only a pose that "
+                           "comes with the eye camera frames is given");
+    }
   }
 
   ~VarjoHeadset() override {
     stop();
+    if (pose_session_ != nullptr) varjo_SessionShutDown(pose_session_);
     varjo_SessionShutDown(session_);
   }
 
@@ -83,6 +132,14 @@ class VarjoHeadset final : public Headset {
       stopping_ = false;
       written_ = {0, 0};
       read_ = {0, 0};
+    }
+    if (pose_session_ != nullptr) {
+      {
+        std::lock_guard lock(pose_mutex_);
+        pose_count_ = 0;
+      }
+      pose_stop_ = false;
+      pose_thread_ = std::thread([this] { follow_head(); });  // before the frames, so their poses are there
     }
     varjo_StartDataStream(session_, stream_id_, varjo_ChannelFlag_Left | varjo_ChannelFlag_Right, &VarjoHeadset::on_frame,
                           this);
@@ -101,8 +158,17 @@ class VarjoHeadset final : public Headset {
       // After it returns, no more callbacks (the SDK says so).
       varjo_StopDataStream(session_, stream_id_);
     }
+    {
+      std::lock_guard lock(gaze_mutex_);  // a frame waiting for its gaze: no longer
+    }
+    gaze_cv_.notify_all();
     if (gaze_thread_.joinable()) gaze_thread_.join();
+    pose_stop_ = true;  // Varjo's frame loop runs on (75 Hz) with or without the headset worn
+    if (pose_thread_.joinable()) pose_thread_.join();
+    display_.show({});  // a target left up: the application again
   }
+
+  void show_target(const ShownTarget& target) override { display_.show(target); }
 
   bool grab(int camera, Frame& frame) override {
     const auto c = static_cast<std::size_t>(camera);
@@ -126,10 +192,22 @@ class VarjoHeadset final : public Headset {
     info.host_timestamp = s.arrival;
     info.roi = Rect{0, 0, stream_.width, stream_.height};
     info.source_position = -1;
+    const double time = s.time;
+    lock.unlock();
+    if (gaze_) wait_for_gaze(time);
     return true;
   }
 
  private:
+  // Varjo's gaze sample for a frame has the frame's own time and comes about 2.6 ms after it (at
+  // most 4 seen, VARJO-SPEC 8.1): the frame waits for it, so the source finds it when it writes the
+  // frame set. At most kGazeWait: a sample Varjo skips doesn't hold the frames up.
+  void wait_for_gaze(double time) {
+    GazeSample g;
+    std::unique_lock lock(gaze_mutex_);
+    gaze_cv_.wait_for(lock, kGazeWait, [&] { return !streaming_.load() || record_.gaze_near(time, kSameTime, g); });
+  }
+
   struct Slot {
     std::vector<std::uint8_t> pixels;  // width x height, rows packed
     std::uint64_t frame_number = 0;
@@ -185,15 +263,17 @@ class VarjoHeadset final : public Headset {
     const double arrival = now();
     const auto number = static_cast<std::uint64_t>(frame->frameNumber);
     const double time = static_cast<double>(frame->metadata.eyeCamera.timestamp) * 1e-9;
-    // The pose first: the source looks it up once the frames are delivered (VARJO-SPEC 10). An
-    // all-zero matrix is no pose (VARJO-SPEC 9, question 2).
+    // The pose first: the source looks it up once the frames are delivered (VARJO-SPEC 10). The one
+    // that came with the frame if there is one; otherwise the head's pose from Varjo's frame loop at
+    // the frame's time (an XR-4's frames come with the identity: VARJO-SPEC 9, question 2).
     double m[16];
-    bool pose = false;
-    for (int i = 0; i < 16; ++i) {
-      m[i] = frame->hmdPose.value[i];
-      pose = pose || m[i] != 0.0;
+    for (int i = 0; i < 16; ++i) m[i] = frame->hmdPose.value[i];
+    HeadPose head;
+    if (!no_pose(m)) {
+      record_.put_pose(number, time, head_pose_from_varjo(m));
+    } else if (pose_at(time, head)) {
+      record_.put_pose(number, time, head);
     }
-    if (pose) record_.put_pose(number, time, head_pose_from_varjo(m));
 
     std::array<bool, 2> got{false, false};
     {
@@ -231,6 +311,59 @@ class VarjoHeadset final : public Headset {
     cv_.notify_all();
   }
 
+  // Varjo's frame loop, on its own session: the head's pose for each of Varjo's display frames (75 Hz),
+  // predicted for its display time, which runs about 12 ms ahead of now, so the poses around an eye
+  // camera frame are there by the time it arrives. Nothing is rendered or submitted.
+  void follow_head() {
+    varjo_FrameInfo* info = varjo_CreateFrameInfo(pose_session_);
+    bool told = false;
+    double m[16] = {};
+    while (!pose_stop_.load()) {
+      varjo_WaitSync(pose_session_, info);
+      const varjo_Matrix pose = varjo_FrameGetPose(pose_session_, varjo_PoseType_Center);
+      const std::string e = varjo_error(pose_session_);
+      if (!e.empty()) {
+        if (!told) log_warning("varjo", "the head's pose from Varjo's frame loop: " + e);
+        told = true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        continue;
+      }
+      for (int i = 0; i < 16; ++i) m[i] = pose.value[i];
+      if (no_pose(m)) continue;
+      const double t = static_cast<double>(info->displayTime) * 1e-9;
+      std::lock_guard lock(pose_mutex_);
+      if (pose_count_ > 0 && t <= poses_[(pose_count_ - 1) % kPoses].time) continue;  // the same display frame
+      poses_[pose_count_ % kPoses] = {t, head_pose_from_varjo(m)};
+      ++pose_count_;
+    }
+    varjo_FreeFrameInfo(info);
+  }
+
+  // The head at `time` (s, Varjo's clock): between the two poses around it; the nearest one if it's
+  // beyond them by kPoseReach at most; none otherwise.
+  bool pose_at(double time, HeadPose& out) {
+    std::lock_guard lock(pose_mutex_);
+    const std::uint64_t n = pose_count_;
+    if (n == 0) return false;
+    const std::uint64_t oldest = n > kPoses ? n - kPoses : 0;
+    for (std::uint64_t i = n; i-- > oldest;) {  // from the newest back, to the first at or before `time`
+      const TimedPose& a = poses_[i % kPoses];
+      if (a.time > time) continue;
+      if (i + 1 < n) {
+        const TimedPose& b = poses_[(i + 1) % kPoses];
+        out = between(a.pose, b.pose, (time - a.time) / (b.time - a.time));
+        return true;
+      }
+      if (time - a.time > kPoseReach) return false;  // newer than every pose, by too much
+      out = a.pose;
+      return true;
+    }
+    const TimedPose& first = poses_[oldest % kPoses];  // older than every pose
+    if (first.time - time > kPoseReach) return false;
+    out = first.pose;
+    return true;
+  }
+
   // Varjo's gaze queue, drained every 2 ms into the frame record.
   void poll_gaze() {
     std::array<varjo_Gaze, kGazeBatch> gaze{};
@@ -260,7 +393,11 @@ class VarjoHeadset final : public Headset {
         }
         record_.put_gaze(s);
       }
-      if (n < kGazeBatch) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+      if (n > 0) {
+        { std::lock_guard lock(gaze_mutex_); }  // a frame checking for its gaze doesn't miss this
+        gaze_cv_.notify_all();
+      }
+      if (n < kGazeBatch) std::this_thread::sleep_for(std::chrono::milliseconds(1));  // the frames wait for it
     }
   }
 
@@ -272,12 +409,28 @@ class VarjoHeadset final : public Headset {
   StreamInfo stream_;
   std::atomic<bool> streaming_{false};
   std::thread gaze_thread_;
+  std::mutex gaze_mutex_;  // with gaze_cv_: a frame waiting for its gaze (wait_for_gaze)
+  std::condition_variable gaze_cv_;
   std::mutex mutex_;  // the rings, and stopping_
   std::condition_variable cv_;
   bool stopping_ = false;
   std::array<std::array<Slot, kSlots>, 2> slots_;
   std::array<std::uint64_t, 2> written_{0, 0};
   std::array<std::uint64_t, 2> read_{0, 0};
+
+  // The head's pose from Varjo's frame loop (follow_head), by display time.
+  struct TimedPose {
+    double time = 0;  // s, Varjo's clock
+    HeadPose pose;
+  };
+  varjo_Session* pose_session_ = nullptr;
+  std::thread pose_thread_;
+  std::atomic<bool> pose_stop_{false};
+  std::mutex pose_mutex_;  // poses_, pose_count_
+  std::array<TimedPose, kPoses> poses_{};
+  std::uint64_t pose_count_ = 0;
+
+  TargetDisplay display_;  // the calibration targets, on a session of their own while they're up
 };
 
 }  // namespace
