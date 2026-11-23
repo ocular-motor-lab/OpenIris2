@@ -87,19 +87,19 @@ class FrameSource {
   virtual void declare_settings(Settings& settings) {}
 
   /// What the source knows of camera `camera`'s place and lens (PLUGINS-SPEC 8.9): the rendered
-  /// eyes and the synthetic eyes know theirs exactly, a headset may. The rig starts from it for a
-  /// camera this computer hasn't kept one for; none: the rig's defaults.
+  /// eyes and the synthetic eyes know theirs exactly, a headset may. The rig starts from it where the
+  /// profile gives none; none: the rig's defaults.
   [[nodiscard]] virtual std::optional<CameraRig> camera_rig(int camera) const { return std::nullopt; }
-  /// What names camera `camera` on this computer, to keep its rig (rigs.json): the source and the
-  /// camera ("spinnaker/12345678" by serial, "synthetic/0" by its place); a source whose geometry
-  /// follows its settings says which ("rendered/goggles/one per eye/0"). Empty: not kept (a
-  /// recording playing gives its own rig).
+  /// What names camera `camera`: the source and the camera ("spinnaker/12345678" by serial,
+  /// "synthetic/0" by its place); a source whose geometry follows its settings says which
+  /// ("rendered/goggles/one per eye/0"). Named differently, a camera's rig starts again from the
+  /// source's unless it was set (sync_rig). Empty: a recording playing gives its own rig.
   [[nodiscard]] virtual std::string camera_key(int camera) const { return name() + "/" + std::to_string(camera); }
   /// What the source knows of what its cameras share: the lights, where the eyes are. None: the
   /// defaults (no lights, 63 mm between the eyes).
   [[nodiscard]] virtual std::optional<RigShared> rig_shared() const { return std::nullopt; }
-  /// What names the rig on this computer, to keep what its cameras share ("spinnaker",
-  /// "rendered/goggles/one per eye"). Empty: not kept (a recording playing).
+  /// What names the rig, for what its cameras share ("spinnaker", "rendered/goggles/one per eye"):
+  /// named differently, it starts again from the source's. Empty: a recording playing.
   [[nodiscard]] virtual std::string rig_key() const { return name(); }
 
   /// Optional (PLUGINS-SPEC 9.1): the outputs the source gives besides its images, declared as a
@@ -158,6 +158,19 @@ class FrameSource {
   /// eye its own image, draws it for those only; the other eye is still measured. Called beside
   /// subject()'s look_at, which is for a source that simulates the eyes; cameras ignore it.
   virtual void show_target(bool visible, double h_deg, double v_deg, double distance_mm, TargetEyes eyes) {}
+  /// Whether show_target puts the targets where the subject sees them (a headset's displays): then no
+  /// screen of the app's shows them (calibration.status: drawn_by_source), and its window stays free
+  /// to watch the procedure.
+  [[nodiscard]] virtual bool draws_targets() const { return false; }
+  /// Whether the target show_target last asked for is where the subject sees it yet: a headset's
+  /// display opens with the first target, which takes a moment (a calibration's settle starts once it
+  /// is). True for a source that draws none.
+  [[nodiscard]] virtual bool target_shown() const { return true; }
+
+  /// Why this source may send no frames while it runs, for people (a headset's cameras while it isn't
+  /// worn): said with the tracker's warning that a camera has gone quiet (SPEC 15.2). Empty: nothing
+  /// to add to "unplugged or stopped".
+  [[nodiscard]] virtual std::string when_no_frames() const { return {}; }
 
  protected:
   Pacing pacing_ = Pacing::RealTime;

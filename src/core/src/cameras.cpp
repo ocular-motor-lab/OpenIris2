@@ -110,28 +110,20 @@ bool aim_camera(CameraRig& rig, const Vec3& point, const Point& at) {
 }
 
 bool camera_by_iris(const CameraRig& was, int eye, int sensor_width, int sensor_height, double iris_px, double iris_mm,
-                    double distance_mm, const Point& pupil_at, CameraRig& out) {
-  if (!(iris_px > 0) || !(iris_mm > 0) || !(distance_mm > 0) || sensor_width <= 0 || sensor_height <= 0) return false;
-  const EyeShape shape;  // the default eye's: where the limbus is behind the cornea's front
-  const EyeOutline outline = eye_outline(shape, iris_mm);
-  const double to_center = distance_mm + shape.apex_mm();                 // the camera to the eye's center
-  const double to_limbus = to_center - outline.limbus_depth_mm;           // the camera to the limbus's plane
-  CameraRig fresh;
-  fresh.mirror = was.mirror;
-  fresh.head_fixed = was.head_fixed;
-  const double side = eye == 0 ? 0.5 : eye == 1 ? -0.5 : 0.0;  // the left eye to +y; both: between them
-  out = camera_facing(fresh, Vec3{.x = 0.0, .y = side * kTypicalEyeDistanceMm, .z = 0.0}, to_center);
-  out.focal_px = iris_px * to_limbus / iris_mm;
-  out.principal_x = out.principal_y = 0.0;
+                    CameraRig& out, double* distance_mm) {
+  if (!(iris_px > 0) || !(iris_mm > 0) || sensor_width <= 0 || sensor_height <= 0) return false;
+  // Where the camera is and where it points stay the rig's (the PI, 2026-11-23: "should not change
+  // the position and orientations of cameras, just the focal length"); its lens center and
+  // distortion too.
+  out = was;
   out.sensor_width = sensor_width;
   out.sensor_height = sensor_height;
-  out.k1 = out.k2 = out.p1 = out.p2 = out.k3 = 0.0;
   out.calibration = CameraKnown::Iris;
-  // The default eye (or both), its kappa typical, looking into the camera: where its pupil is, and
-  // how wide its iris shows (the limbus's major axis).
-  auto looking = [&](Vec3& pupil, double& shown) {
-    pupil = {.x = 0.0, .y = 0.0, .z = 0.0};
-    shown = 0;
+  if (!(out.focal_px > 0)) out.focal_px = 600.0;  // where it starts: the image scales with it
+  // The default eye (or both), at its usual place, looking into the camera: how wide its iris shows
+  // (the limbus's major axis), and how far the camera is from the front of its eye.
+  auto looking = [&](double& shown, double& front) {
+    shown = front = 0;
     int n = 0;
     for (const int e : {0, 1}) {
       if (eye >= 0 && e != eye) continue;
@@ -141,31 +133,22 @@ bool camera_by_iris(const CameraRig& was, int eye, int sensor_width, int sensor_
       one.iris_mm = iris_mm;
       one.camera = rig_camera(out);
       Vec3 line = one.camera.position() - one.center;
+      front += norm(line) - one.shape.apex_mm();
       line = line / norm(line);
-      pupil = pupil + one.center + one.shape.pupil_distance_mm * pupil_axis_of(one, line, 0.0);
       Ellipse limbus;
       if (!limbus_in_image(one, eye_orientation(line, 0.0), limbus) || !(limbus.major > 0)) return false;
       shown += limbus.major;
       ++n;
     }
-    pupil = (1.0 / n) * pupil;
     shown /= n;
+    front /= n;
     return true;
   };
-  // Turned so the pupil shows where it was found; off the camera's axis an iris looks a little wider
-  // (perspective), so the focal length that shows it as wide as marked there, and turned again with
-  // it, until both settle.
-  const bool aim = std::isfinite(pupil_at.x) && std::isfinite(pupil_at.y);
-  for (int round = 0; round < 8; ++round) {
-    Vec3 pupil;
-    double shown = 0;
-    if (!looking(pupil, shown)) return false;
-    if (aim && !aim_camera(out, pupil, pupil_at)) return false;
-    if (aim && !looking(pupil, shown)) return false;
-    const double scale = iris_px / shown;
-    out.focal_px *= scale;
-    if (std::abs(scale - 1) < 1e-12) break;
-  }
+  // The image scales with the focal length: the one that shows the iris as wide as marked.
+  double shown = 0, front = 0;
+  if (!looking(shown, front)) return false;
+  out.focal_px *= iris_px / shown;
+  if (distance_mm) *distance_mm = front;
   return true;
 }
 

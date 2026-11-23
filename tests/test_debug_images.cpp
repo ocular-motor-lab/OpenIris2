@@ -118,12 +118,12 @@ TEST_CASE("debug images: debug mode is this computer's, not a profile's") {
   const int at = t.settings().index_of(kDebugMode);
   REQUIRE(at >= 0);
   CHECK(std::get<bool>(t.settings().snapshot()->value(at)) == false);
-  t.load_profile("Demo video");
+  t.load_profile("Realistic synthetic eyes, one camera per eye");
   t.commands().invoke("settings.set", {{"path", kDebugMode}, {"value", true}});
   // Not a change to the profile, and loading one leaves it as it is.
   const auto changes = t.unsaved_changes();
   CHECK(std::find(changes.begin(), changes.end(), std::string(kDebugMode)) == changes.end());
-  t.load_profile("Demo video");
+  t.load_profile("Realistic synthetic eyes, one camera per eye");
   CHECK(std::get<bool>(t.settings().snapshot()->value(at)) == true);
 }
 

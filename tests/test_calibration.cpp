@@ -168,7 +168,7 @@ TEST_CASE("a 9-point gaze calibration on synthetic eyes gives gaze in degrees") 
 
   const Json started = t.commands().invoke("calibration.start", {{"component", "gaze.pupil"}, {"procedure", "grid"}});
   CHECK(started["active"] == true);
-  CHECK(started["targets"] == 9);
+  CHECK(started["targets"] == 10);  // the 9, and the center again last
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 20.0));
   const Json result = t.calibration_status()["result"];
   INFO(result.dump());

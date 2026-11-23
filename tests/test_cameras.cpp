@@ -3,6 +3,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <functional>
@@ -27,65 +28,65 @@ bool wait_for(const std::function<bool()>& done, double seconds) {
 
 }  // namespace
 
-TEST_CASE("by the iris: the camera made shows that iris as wide as it was marked") {
-  // An iris 170 px across, the front of the eye 36.5 mm from the camera: the camera made from them,
-  // and the default eye where a typical head has it, looking into the camera, through it.
-  CameraRig was;
+TEST_CASE("by the iris: only the focal length, the iris shown as wide as it was marked") {
+  // An iris 170 px across: the camera where the rig has it, 36.5 mm from the front of the eye, gets
+  // the focal length that shows the default eye's iris (where a typical head has it, looking into the
+  // camera) that wide; nothing else of it changes (the PI, 2026-11-23).
+  const Vec3 center{.x = 0.0, .y = 0.5 * kTypicalEyeDistanceMm, .z = 0.0};
+  CameraRig was = camera_facing(CameraRig{}, center, 36.5 + EyeShape{}.apex_mm());
   was.mirror = true;
   was.head_fixed = true;
-  was.focal_px = 99;  // what was there before: none of it kept but the mirror and what it's fixed to
-  was.k1 = 0.3;
+  was.focal_px = 99;  // what was there before: replaced
+  was.k1 = 0.3;       // kept, as the lens center
+  was.principal_x = 2.0;
   CameraRig rig;
-  REQUIRE(camera_by_iris(was, 0, 640, 480, 170.0, kTypicalIrisMm, 36.5, {kNaN, kNaN}, rig));
+  double distance = 0;
+  REQUIRE(camera_by_iris(was, 0, 640, 480, 170.0, kTypicalIrisMm, rig, &distance));
   CHECK(rig.calibration == CameraKnown::Iris);
   CHECK(rig.mirror);
-  CHECK(rig.k1 == 0.0);
+  CHECK(rig.k1 == 0.3);
+  CHECK(rig.principal_x == 2.0);
   CHECK(rig.sensor_width == 640);
-  CHECK(rig.principal_x == 0.0);
+  CHECK((rig.x == was.x && rig.y == was.y && rig.z == was.z && rig.yaw == was.yaw && rig.pitch == was.pitch && rig.roll == was.roll));
+  CHECK_THAT(distance, WithinAbs(36.5, 1e-9));
   Eye3D eye;
-  eye.center = {.x = 0.0, .y = 0.5 * kTypicalEyeDistanceMm, .z = 0.0};
+  eye.center = center;
   eye.kappa_h = typical_kappa_h_deg(0);
   eye.camera = rig_camera(rig);
   eye.iris_mm = kTypicalIrisMm;
   REQUIRE(eye.camera.lens.known);
   const Vec3 to_camera = eye.camera.position() - eye.center;
-  CHECK_THAT(norm(to_camera), WithinAbs(36.5 + EyeShape{}.apex_mm(), 1e-9));
   Ellipse limbus;
   REQUIRE(limbus_in_image(eye, eye_orientation(to_camera / norm(to_camera), 0.0), limbus));
   CHECK_THAT(limbus.major, WithinRel(170.0, 1e-9));
-  CHECK_THAT(limbus.minor / limbus.major, WithinAbs(1.0, 0.01));  // round but for kappa (5°: 0.994): looking into it
   // Nothing to make a camera from.
   CameraRig none;
-  CHECK_FALSE(camera_by_iris(was, 0, 640, 480, 0.0, kTypicalIrisMm, 36.5, {kNaN, kNaN}, none));
-  CHECK_FALSE(camera_by_iris(was, 0, 0, 0, 170.0, kTypicalIrisMm, 36.5, {kNaN, kNaN}, none));
+  CHECK_FALSE(camera_by_iris(was, 0, 640, 480, 0.0, kTypicalIrisMm, none));
+  CHECK_FALSE(camera_by_iris(was, 0, 0, 0, 170.0, kTypicalIrisMm, none));
 }
 
-TEST_CASE("by the iris: the camera turned so the pupil shows where it was found") {
-  // The pupil found off the image's center: the camera made turns so the default eye, its kappa
-  // typical, looking into it, shows its pupil there; through a mirror or not, each eye, its iris as
-  // wide as marked.
+TEST_CASE("by the iris: a camera placed below the eye stays there, looking up") {
+  // The rig's camera 20° below each eye (a headset's), through a mirror or not: by the iris it stays
+  // where it is and points where it points; its iris shows as wide as marked from there.
   for (const bool mirror : {true, false}) {
     for (const int e : {0, 1}) {
       INFO((mirror ? "mirrored, " : "") << "eye " << e);
-      CameraRig was;
+      const Vec3 center{.x = 0.0, .y = (e == 0 ? 0.5 : -0.5) * kTypicalEyeDistanceMm, .z = 0.0};
+      CameraRig was = camera_seen_as(default_camera_rig(e), center, 45, EyeCamera{.azimuth = 0.0, .elevation = -20.0, .roll = 0.0});
       was.mirror = mirror;
-      const Point found{392.0, 201.5};
       CameraRig rig;
-      REQUIRE(camera_by_iris(was, e, 640, 480, 170.0, kTypicalIrisMm, 36.5, found, rig));
+      REQUIRE(camera_by_iris(was, e, 640, 480, 170.0, kTypicalIrisMm, rig));
+      CHECK((rig.x == was.x && rig.y == was.y && rig.z == was.z && rig.yaw == was.yaw && rig.pitch == was.pitch && rig.roll == was.roll));
+      CHECK(rig.z < 0);  // still below the eye
       Eye3D eye;
-      eye.center = {.x = 0.0, .y = (e == 0 ? 0.5 : -0.5) * kTypicalEyeDistanceMm, .z = 0.0};
+      eye.center = center;
       eye.kappa_h = typical_kappa_h_deg(e);
       eye.camera = rig_camera(rig);
       eye.iris_mm = kTypicalIrisMm;
       const Vec3 to_camera = eye.camera.position() - eye.center;
-      CHECK_THAT(norm(to_camera), WithinAbs(36.5 + EyeShape{}.apex_mm(), 1e-9));  // still where it was put
-      double x = 0, y = 0;
-      REQUIRE(eye_project(eye, to_camera / norm(to_camera), 0.0, x, y));
-      CHECK_THAT(x, WithinAbs(found.x, 1e-6));
-      CHECK_THAT(y, WithinAbs(found.y, 1e-6));
       Ellipse limbus;
       REQUIRE(limbus_in_image(eye, eye_orientation(to_camera / norm(to_camera), 0.0), limbus));  // looking into it
-      CHECK_THAT(limbus.major, WithinRel(170.0, 1e-9));  // as wide as marked where it was found
+      CHECK_THAT(limbus.major, WithinRel(170.0, 1e-9));
     }
   }
 }
@@ -114,8 +115,7 @@ TEST_CASE("the cameras: nothing that needs them runs until they're calibrated; b
   CHECK(status[1]["calibration"] == "typed");
   CHECK_THROWS(t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "one_point"}}));
   // By the iris, on the frame shown now: the subject looks into the cameras (the synthetic eyes face
-  // them), the iris found on each, the front of the eye 36.5 mm away (the synthetic camera's 50 mm
-  // to the eye's center).
+  // them), the iris found on each; the cameras where the rig has them (50 mm to the eye's center).
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 30; }, 5.0));
   const Json held = t.commands().invoke("cameras.iris");
@@ -127,7 +127,8 @@ TEST_CASE("the cameras: nothing that needs them runs until they're calibrated; b
     REQUIRE(c["eyes"][0].contains("iris_px"));
     marked.push_back({{"camera", c["camera"]}, {"iris_px", Json::array({c["eyes"][0]["iris_px"]})}});
   }
-  const Json done = t.commands().invoke("cameras.by_iris", {{"distance_mm", 36.5}, {"cameras", marked}});
+  const CameraRig placed = camera_rig(*t.settings().snapshot(), 0);
+  const Json done = t.commands().invoke("cameras.by_iris", {{"cameras", marked}});
   INFO(done.dump());
   t.commands().invoke("tracking.stop");
   CHECK(done["cameras"][0]["calibration"] == "iris");
@@ -140,14 +141,26 @@ TEST_CASE("the cameras: nothing that needs them runs until they're calibrated; b
   const double by_iris = camera_rig(*t.settings().snapshot(), 0).focal_px;
   WARN("the synthetic camera's focal length " << exact << " px; by the iris " << by_iris << " px");
   CHECK_THAT(by_iris, WithinRel(exact, 0.03));
-  // Kept on this computer: a tracker started again has it.
+  // Only the focal length: the camera where it was.
+  const CameraRig after = camera_rig(*t.settings().snapshot(), 0);
+  CHECK((after.x == placed.x && after.y == placed.y && after.z == placed.z && after.yaw == placed.yaw &&
+         after.pitch == placed.pitch && after.roll == placed.roll));
+  // The profile's (PLUGINS-SPEC 8.9): an unsaved change, nothing kept on this computer.
+  auto rig_unsaved = [&] {
+    const auto changes = t.unsaved_changes();
+    return std::any_of(changes.begin(), changes.end(), [](const std::string& p) { return p.rfind("rig.", 0) == 0; });
+  };
+  const auto changes = t.unsaved_changes();
+  CHECK(std::find(changes.begin(), changes.end(), std::string("rig.camera0.focal_px")) != changes.end());
   {
     Tracker again;
-    CHECK(camera_rig(*again.settings().snapshot(), 0).calibration == CameraKnown::Iris);
+    CHECK(camera_rig(*again.settings().snapshot(), 0).calibration == CameraKnown::Typed);
   }
+  // Back as the profile has it (the source's: the synthetic eyes').
   t.commands().invoke("rig.reset", {{"camera", 0}});
   t.commands().invoke("rig.reset", {{"camera", 1}});
   CHECK(camera_rig(*t.settings().snapshot(), 0).calibration == CameraKnown::Typed);
+  CHECK_FALSE(rig_unsaved());
 }
 
 TEST_CASE("the cameras: a number a person types types the camera in; forgotten, it isn't calibrated") {

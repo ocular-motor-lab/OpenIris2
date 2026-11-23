@@ -320,7 +320,7 @@ TEST_CASE("the cameras with the printed target: the commands calibrate the camer
     CHECK_THAT(r["focal_px"].get<double>(), WithinRel(exact, 0.03));
   }
   CHECK(camera_rig(*t.settings().snapshot(), 0).calibration == CameraKnown::Typed);
-  // Applied: the rig's settings, how they're known, kept on this computer, and the log says it.
+  // Applied: the rig's settings (the profile's), how they're known, and the log says it.
   const Json applied = t.commands().invoke("cameras.by_target", {{"views", views}, {"apply", true}});
   CHECK(applied["cameras"][0]["calibration"] == "board");
   CHECK(applied["cameras"][1]["calibration"] == "board");

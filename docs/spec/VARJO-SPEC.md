@@ -123,7 +123,11 @@ reference". Since 2026-11-17 it's the core's head step, `head.sensor`, with the 
 
 - **Varjo headset:** the source `varjo` (headset), which gives the head and Varjo's gaze; no
   frame-set step `head.sensor` (reading the head from the source); eye steps `pupil.centroid.approx`,
-  `glints.blob`, `pupil.centroid`; calibrations `gaze.eye_model` and `head.reference`. Monitor: horizontal,
+  `glints.blob`, `pupil.centroid`; calibrations `gaze.eye_model` and `head.reference`. The glints are
+  tracked but not calibrated on (the PI, 2026-11-23): `gaze.eye_model`'s `oi/glints` is left
+  unconnected (`"inputs": {"oi/glints": null}`, [PLUGINS-SPEC 18.3](PLUGINS-SPEC.md#183-connections)),
+  as the headset's ring of LEDs isn't in the rig yet; with it connected, a grid fits the cornea from
+  them (even with `use_glints` off) as if from one light at the camera. Monitor: horizontal,
   vertical, the head. The pupil's threshold reads the image smoothed (`pipeline.pupil.blur` 4):
   recordings of the lab's headset (2026-11-09, 640 × 480 at 100 Hz) use only every 4th gray level
   (6-bit data, levels 4k + 2), with shot noise of about 0.42 √level gray levels, while the pupil is
@@ -458,8 +462,14 @@ Varjo's frame loop; closed when the procedure ends or stops. (A session that sta
 nothing, leaves the headset black: seen 2026-11-22.) Direct3D 11 on the compositor's graphics card;
 one swap chain with every view side by side at half the headset's resolution; a layer fixed to the
 head (`varjo_SpaceView`), each view's matrix that eye from the head, so a target at its distance
-(`calibration.display.distance`) is where each eye sees it. The target: a white disc 0.4° in
-radius, a black dot 0.1°, copied into each view whose eye sees it.
+(`rig.screen.distance`: a flat plane straight ahead that far, the only one of the screen's settings
+the headset uses; Settings · Rig and Calibrate show only it for a source that draws its targets,
+`FrameSource::draws_targets`, and the app shows no target window) is where each eye sees it. The
+target: a white disc 0.4° in radius, a black dot 0.1°, copied into each view whose eye sees it.
+Opening the display takes a moment, so the first target showed late (seen 2026-11-23, its first
+look at the center collected before the subject saw it): each target counts as shown once a frame
+with it is submitted (`TargetDisplay::shown`, `FrameSource::target_shown`), and a run's settle
+starts then.
 
 **Checked on the XR-4 (2026-11-20),** the drawing on its own (a test program around
 `varjo_display.cpp`): four views (two per eye), the black field over the headset's own view, the target

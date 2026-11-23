@@ -1017,7 +1017,10 @@ recover them. *As built,* it follows from the files rather than one table: `fram
 recorded frame of each camera (a gap in its frame numbers is a frame the camera dropped); a frame
 set the live path skipped has no row in the samples; each loss is an event (`frames_dropped`: at
 the camera, the recording behind, no free frame in the pool, unpaired, not recorded), and the
-sidecar's summary counts them.
+sidecar's summary counts them. A live camera that sends nothing at all (unplugged, a headset taken
+off or turned off) loses no frame numbers, so it's watched apart: after 2 s without a frame, a
+`no_frames` event (`camera`, `seconds`; with the source's reason, `FrameSource::when_no_frames`),
+and `frames_again` when it's back; the status bar says it after 1 s (`no_frames_s` in the stats).
 
 ### 15.3 Data files
 
@@ -1334,9 +1337,10 @@ from one button, there.
 - **The calibration in effect now, for the whole file** (question 1). Models fitted or shifted
   while the file played apply from the first frame.
   - Videos and files a plugin reads: nothing new, their models are the ones in effect.
-  - A recording: as recorded (16.2), unless a model was fitted or shifted on it during this
+  - A recording: as recorded (16.2), unless a model was fitted, shifted or reset on it during this
     playback; then the models in effect now apply to every frame, the recording's own changes
-    aren't applied, and the new session's sidecar says so.
+    aren't applied (not even when it jumps: a reset model stays reset, the PI 2026-11-23), and the
+    new session's sidecar says so.
 - **Procedures on a file** (this replaces 16.2's "no calibration procedures while a file plays";
   as built, one target runs any time, below):
   - *Drift correction* runs **on a paused frame**: "in this frame the subject looks at the

@@ -5,9 +5,9 @@
 // subject's.
 //
 // Typed in as settings, rig.camera<N>.*, declared with the source's cameras, and rig.lights and
-// rig.lights_fixed_to. They belong to the setup, not to a profile: kept on this computer (rigs.json:
-// each camera by the source's camera_key(), the lights by its rig_key()), started from what the
-// source knows of its geometry (the rendered eyes, a headset), and copied into every recording and
+// rig.lights_fixed_to. They belong to the setup and are saved with the profile (the PI, 2026-11-23:
+// "calibrate once and keep with the profile"), started from what the source knows of its geometry
+// (the rendered eyes, a headset) where the profile gives none, and copied into every recording and
 // calibration file. Steps never read them: they read the cameras' model (`oi/model/camera`), which
 // the core makes from them, the source's step's output, a part per camera with the lights copied in.
 #pragma once
@@ -45,7 +45,7 @@ struct RigLight {
 inline constexpr double kDefaultDisplayDistanceMm = 600.0;
 
 /// What the cameras share, typed once: the lights (rig.lights, rig.lights_fixed_to) and the screen
-/// the targets are shown on (rig.screen.*): the setup's, kept on this computer (PLUGINS-SPEC 8.14).
+/// the targets are shown on (rig.screen.*): the setup's, with the profile (PLUGINS-SPEC 8.14).
 struct RigShared {
   bool lights_head_fixed = true;  ///< The lights move with the head (goggles), or stay with the world (a desk).
   std::vector<RigLight> lights;
@@ -138,8 +138,7 @@ inline constexpr const char* kRigLightsFixedTo = "rig.lights_fixed_to";
 inline constexpr const char* kRigScreenMonitor = "rig.screen.monitor";
 inline constexpr const char* kRigScreenDistance = "rig.screen.distance";
 inline constexpr const char* kRigScreenWidth = "rig.screen.width";
-/// One of what the cameras share (the lights, the screen): kept on this computer for the rig, as a
-/// camera's are.
+/// One of what the cameras share (the lights, the screen), as a camera's own are its rig.cameraN.*.
 [[nodiscard]] bool rig_shared_path(const std::string& path);
 
 /// Declares camera `camera`'s settings (rig.camera<N>.*, again: the same), and the shared ones.
@@ -168,18 +167,6 @@ nlohmann::json to_json(const CameraRig& rig);
 bool from_json(const nlohmann::json& j, CameraRig& rig);
 nlohmann::json to_json(const RigShared& shared);
 bool from_json(const nlohmann::json& j, RigShared& shared);
-
-/// Where the rig is kept on this computer: rigs.json in preferences_folder(), {"cameras":
-/// {camera_key: its rig}, "rigs": {rig_key: what its cameras share}}. Empty if the system gives no
-/// home folder.
-[[nodiscard]] std::filesystem::path rigs_file();
-/// The rig kept for a camera (by its source's camera_key()); false if none is.
-bool saved_camera_rig(const std::string& key, CameraRig& rig);
-/// Keeps a camera's rig, or forgets it (`rig` null: the source's or the defaults again).
-void save_camera_rig(const std::string& key, const CameraRig* rig);
-/// What a rig's cameras share, kept by the source's rig_key(); false if nothing is.
-bool saved_rig_shared(const std::string& key, RigShared& shared);
-void save_rig_shared(const std::string& key, const RigShared* shared);
 
 /// The cameras' model (`oi/model/camera`, PLUGINS-SPEC 8.14) as a step reads it: each camera's part,
 /// in the source's order, with the rig's lights in each.
