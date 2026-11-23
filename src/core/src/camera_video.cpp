@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <memory>
 #include <random>
@@ -51,6 +52,7 @@ const char* to_string(VideoFormat format) {
     case VideoFormat::Oivid: return "oivid";
     case VideoFormat::Mkv: return "mkv";
     case VideoFormat::Mp4: return "mp4";
+    case VideoFormat::Avi: return "avi";
   }
   return "oivid";
 }
@@ -60,6 +62,7 @@ std::optional<VideoFormat> parse_video_format(std::string_view text) {
   if (text == "oivid") return VideoFormat::Oivid;
   if (text == "mkv" || text == "ffv1") return VideoFormat::Mkv;
   if (text == "mp4" || text == "h264") return VideoFormat::Mp4;
+  if (text == "avi" || text == "uncompressed") return VideoFormat::Avi;
   return std::nullopt;
 }
 
@@ -68,6 +71,7 @@ const char* video_extension(VideoFormat format) {
     case VideoFormat::Oivid: return ".oivid";
     case VideoFormat::Mkv: return ".mkv";
     case VideoFormat::Mp4: return ".mp4";
+    case VideoFormat::Avi: return ".avi";
   }
   return ".oivid";
 }
@@ -82,6 +86,9 @@ const char* video_format_description(VideoFormat format) {
     case VideoFormat::Mp4:
       return "H.264 in MP4 (.mp4): one file per camera, lossy; frame i of a camera's video is that camera's i-th row "
              "in _frames.tsv, see docs/file-formats.md";
+    case VideoFormat::Avi:
+      return "Uncompressed 8-bit gray AVI (.avi, OpenDML): one file per camera, lossless; frame i of a camera's video "
+             "is that camera's i-th row in _frames.tsv, see docs/file-formats.md";
   }
   return "";
 }
@@ -374,10 +381,19 @@ FfmpegReader::FfmpegReader(const fs::path& file, const fs::path& ffmpeg_path) : 
   if (!fs::exists(ffmpeg)) throw std::runtime_error("no ffmpeg at " + ffmpeg.string());
   if (!fs::exists(file)) throw std::runtime_error("no file " + file.string());
   log_ = temp_log();
-  // Decoded to 8-bit gray, one PGM image after another: each says its own size.
+  // Decoded to 8-bit gray, one PGM image after another: each says its own size. An .avi's gray
+  // palette is applied and one channel kept: ffmpeg's palette-to-gray conversion goes through a
+  // luma formula that's off by one for some levels.
+  std::string ext = file.extension().string();
+  std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  if (ext == ".part") {
+    ext = file.stem().extension().string();
+    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  }
+  const std::string filter = ext == ".avi" ? " -vf format=gbrp,extractplanes=r" : "";
   const std::string cmd = quote(ffmpeg.string()) + " -hide_banner -nostats -loglevel error -nostdin -i " +
-                          quote(file.string()) +
-                          " -map 0:v:0 -fps_mode passthrough -pix_fmt gray -f image2pipe -c:v pgm - 2>" + quote(log_.string());
+                          quote(file.string()) + " -map 0:v:0 -fps_mode passthrough" + filter +
+                          " -pix_fmt gray -f image2pipe -c:v pgm - 2>" + quote(log_.string());
   pipe_ = open_pipe(cmd, false);
   if (!pipe_) throw std::runtime_error("can't start ffmpeg (" + ffmpeg.string() + ")");
   std::setvbuf(pipe_, nullptr, _IOFBF, 1 << 20);
@@ -440,17 +456,587 @@ bool FfmpegReader::next() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Uncompressed AVI (OpenDML)
+// ---------------------------------------------------------------------------------------------
+//
+//   RIFF 'AVI '                          the first part
+//     LIST 'hdrl'
+//       avih                             frames in the first part, the size, the rate
+//       LIST 'strl'
+//         strh 'vids'                    every frame (dwLength), the rate
+//         strf                           BITMAPINFOHEADER, 8 bits, BI_RGB, then 256 grays
+//         indx                           the super index: one entry per part's ix00
+//       LIST 'odml' dmlh                 every frame
+//     LIST 'INFO' ISFT INAM ICMT
+//     LIST 'movi'
+//       00db ... 00db                    the frames, rows bottom-up, each row a multiple of 4 bytes
+//       ix00                             this part's index (OpenDML standard index)
+//     idx1                               the first part's AVI 1.0 index, for older readers
+//   RIFF 'AVIX'                          further parts, about 1 GiB each
+//     LIST 'movi' 00db ... ix00
+
+namespace {
+
+constexpr std::size_t kAviIndexEntries = 16384;      // parts the super index has room for: 16 TiB
+constexpr std::uint32_t kAviKeyframe = 0x10;         // AVIIF_KEYFRAME
+
+std::uint32_t fourcc(const char* s) {
+  return static_cast<std::uint32_t>(static_cast<std::uint8_t>(s[0])) |
+         static_cast<std::uint32_t>(static_cast<std::uint8_t>(s[1])) << 8 |
+         static_cast<std::uint32_t>(static_cast<std::uint8_t>(s[2])) << 16 |
+         static_cast<std::uint32_t>(static_cast<std::uint8_t>(s[3])) << 24;
+}
+
+/// Little-endian bytes, appended.
+struct Bytes {
+  std::vector<std::uint8_t> b;
+  void u8(std::uint8_t v) { b.push_back(v); }
+  void u16(std::uint16_t v) {
+    u8(static_cast<std::uint8_t>(v));
+    u8(static_cast<std::uint8_t>(v >> 8));
+  }
+  void u32(std::uint32_t v) {
+    u16(static_cast<std::uint16_t>(v));
+    u16(static_cast<std::uint16_t>(v >> 16));
+  }
+  void u64(std::uint64_t v) {
+    u32(static_cast<std::uint32_t>(v));
+    u32(static_cast<std::uint32_t>(v >> 32));
+  }
+  void cc(const char* s) { u32(fourcc(s)); }
+  void zeros(std::size_t n) { b.insert(b.end(), n, 0); }
+  /// Starts a chunk; returns where its size goes (filled by end()).
+  std::size_t begin(const char* id) {
+    cc(id);
+    u32(0);
+    return b.size() - 4;
+  }
+  std::size_t begin_list(const char* type) {
+    const std::size_t at = begin("LIST");
+    cc(type);
+    return at;
+  }
+  void end(std::size_t at) {
+    if (b.size() % 2) u8(0);  // chunks are word aligned
+    set32(at, static_cast<std::uint32_t>(b.size() - at - 4));
+  }
+  void set32(std::size_t at, std::uint32_t v) {
+    for (int i = 0; i < 4; ++i) b[at + static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(v >> (8 * i));
+  }
+  [[nodiscard]] std::size_t size() const { return b.size(); }
+};
+
+std::uint32_t get32(const std::uint8_t* p) {
+  return static_cast<std::uint32_t>(p[0]) | static_cast<std::uint32_t>(p[1]) << 8 |
+         static_cast<std::uint32_t>(p[2]) << 16 | static_cast<std::uint32_t>(p[3]) << 24;
+}
+std::uint64_t get64(const std::uint8_t* p) { return get32(p) | static_cast<std::uint64_t>(get32(p + 4)) << 32; }
+
+int seek64(std::FILE* f, std::uint64_t pos) {
+#ifdef _WIN32
+  return _fseeki64(f, static_cast<long long>(pos), SEEK_SET);
+#else
+  return fseeko(f, static_cast<off_t>(pos), SEEK_SET);
+#endif
+}
+
+std::FILE* open_for_writing(const fs::path& file) {
+#ifdef _WIN32
+  return _wfopen(file.wstring().c_str(), L"wb");
+#else
+  return std::fopen(file.c_str(), "wb");
+#endif
+}
+
+}  // namespace
+
+AviWriter::AviWriter(const fs::path& file, const Options& o) : file_(file) {
+  if (o.width <= 0 || o.height <= 0) throw std::invalid_argument("AviWriter: the video has no size");
+  width_ = o.width;
+  height_ = o.height;
+  stride_ = (static_cast<std::size_t>(width_) + 3) / 4 * 4;
+  // About 1 GiB a part, as ffmpeg and others write them: what every OpenDML reader takes.
+  part_bytes_ = std::clamp<std::uint64_t>(o.part_bytes, 4096, 1ull << 30);
+  const std::size_t image = stride_ * static_cast<std::size_t>(height_);
+  if (image + 8 > 0x7fffffffu) throw std::invalid_argument("AviWriter: frames this large don't fit in AVI");
+  chunk_.assign(8 + image, 0);
+  std::memcpy(chunk_.data(), "00db", 4);
+  for (int i = 0; i < 4; ++i) chunk_[4 + static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(image >> (8 * i));
+
+  const double rate = o.frame_rate > 0.0 && std::isfinite(o.frame_rate) ? o.frame_rate : 30.0;
+  std::uint32_t scale = 1;
+  auto whole_rate = static_cast<std::uint32_t>(std::llround(rate));
+  if (whole_rate < 1 || std::abs(rate - whole_rate) > 0.01 * rate) {
+    scale = 1000;
+    whole_rate = static_cast<std::uint32_t>(std::llround(rate * 1000.0));
+  }
+  const auto usec = static_cast<std::uint32_t>(std::llround(1e6 * scale / whole_rate));
+  const auto image32 = static_cast<std::uint32_t>(image);
+
+  out_ = open_for_writing(file);
+  if (!out_) throw std::runtime_error("can't create " + file.string());
+  std::setvbuf(out_, nullptr, _IOFBF, 1 << 20);
+
+  Bytes h;
+  h.begin("RIFF");  // its size is filled when the part ends
+  h.cc("AVI ");
+  const std::size_t hdrl = h.begin_list("hdrl");
+  const std::size_t avih = h.begin("avih");
+  h.u32(usec);
+  h.u32(static_cast<std::uint32_t>(std::min<double>(4e9, static_cast<double>(image) * whole_rate / scale)));
+  h.u32(0);
+  h.u32(0x10 | 0x100 | 0x800);  // AVIF_HASINDEX | AVIF_ISINTERLEAVED | AVIF_TRUSTCKTYPE
+  at_avih_frames_ = h.size();
+  h.u32(0);  // frames in the first part
+  h.u32(0);
+  h.u32(1);  // streams
+  h.u32(image32 + 8);
+  h.u32(static_cast<std::uint32_t>(width_));
+  h.u32(static_cast<std::uint32_t>(height_));
+  h.zeros(16);
+  h.end(avih);
+  const std::size_t strl = h.begin_list("strl");
+  const std::size_t strh = h.begin("strh");
+  h.cc("vids");
+  h.u32(0);  // no codec: uncompressed
+  h.u32(0);
+  h.u16(0);
+  h.u16(0);
+  h.u32(0);
+  h.u32(scale);
+  h.u32(whole_rate);
+  h.u32(0);
+  at_strh_length_ = h.size();
+  h.u32(0);  // every frame
+  h.u32(image32 + 8);
+  h.u32(0xffffffffu);
+  h.u32(0);
+  h.u16(0);
+  h.u16(0);
+  h.u16(static_cast<std::uint16_t>(std::min(width_, 0xffff)));
+  h.u16(static_cast<std::uint16_t>(std::min(height_, 0xffff)));
+  h.end(strh);
+  const std::size_t strf = h.begin("strf");
+  h.u32(40);
+  h.u32(static_cast<std::uint32_t>(width_));
+  h.u32(static_cast<std::uint32_t>(height_));  // positive: rows bottom-up, as every reader expects
+  h.u16(1);
+  h.u16(8);
+  h.u32(0);  // BI_RGB
+  h.u32(image32);
+  h.u32(0);
+  h.u32(0);
+  h.u32(256);
+  h.u32(256);
+  for (int g = 0; g < 256; ++g) {
+    h.u8(static_cast<std::uint8_t>(g));
+    h.u8(static_cast<std::uint8_t>(g));
+    h.u8(static_cast<std::uint8_t>(g));
+    h.u8(0);
+  }
+  h.end(strf);
+  const std::size_t indx = h.begin("indx");
+  h.u16(4);  // longs per entry
+  h.u8(0);
+  h.u8(0);  // AVI_INDEX_OF_INDEXES
+  at_indx_ = h.size();
+  h.u32(0);  // entries in use
+  h.cc("00db");
+  h.zeros(12);
+  index_capacity_ = kAviIndexEntries;
+  h.zeros(16 * index_capacity_);
+  h.end(indx);
+  h.end(strl);
+  const std::size_t odml = h.begin_list("odml");
+  const std::size_t dmlh = h.begin("dmlh");
+  at_dmlh_frames_ = h.size();
+  h.u32(0);
+  h.zeros(244);
+  h.end(dmlh);
+  h.end(odml);
+  h.end(hdrl);
+  const std::size_t info = h.begin_list("INFO");
+  auto text = [&](const char* id, const std::string& s) {
+    if (s.empty()) return;
+    const std::size_t at = h.begin(id);
+    h.b.insert(h.b.end(), s.begin(), s.end());
+    h.u8(0);
+    h.end(at);
+  };
+  text("ISFT", "OpenIris 2 (" + build_id() + ")");
+  text("INAM", o.title);
+  text("ICMT", o.comment);
+  h.end(info);
+  riff_start_ = 0;
+  movi_start_ = h.size();
+  h.cc("LIST");
+  h.u32(0);
+  h.cc("movi");
+  put(h.b.data(), h.b.size());
+  open_part_ = true;
+}
+
+AviWriter::~AviWriter() {
+  try {
+    close();
+  } catch (...) {
+  }
+}
+
+void AviWriter::put(const void* data, std::size_t size) {
+  if (size > 0 && std::fwrite(data, 1, size, out_) != size) {
+    throw std::runtime_error("can't write " + file_.filename().string() + " (is the disk full?)");
+  }
+  pos_ += size;
+}
+
+void AviWriter::seek(std::uint64_t pos) {
+  if (std::fflush(out_) != 0 || seek64(out_, pos) != 0) throw std::runtime_error("can't write " + file_.filename().string());
+}
+
+void AviWriter::patch32(std::uint64_t pos, std::uint32_t value) {
+  seek(pos);
+  std::uint8_t b[4];
+  for (int i = 0; i < 4; ++i) b[i] = static_cast<std::uint8_t>(value >> (8 * i));
+  if (std::fwrite(b, 1, 4, out_) != 4) throw std::runtime_error("can't write " + file_.filename().string());
+}
+
+void AviWriter::start_part() {
+  riff_start_ = pos_;
+  Bytes b;
+  b.cc("RIFF");
+  b.u32(0);
+  b.cc("AVIX");
+  b.cc("LIST");
+  b.u32(0);
+  b.cc("movi");
+  put(b.b.data(), b.b.size());
+  movi_start_ = riff_start_ + 12;
+  open_part_ = true;
+}
+
+void AviWriter::finish_part() {
+  if (!open_part_) return;
+  open_part_ = false;
+  const bool first = parts_.empty();
+  if (parts_.size() >= index_capacity_) throw std::runtime_error(file_.filename().string() + " is as long as an AVI can be");
+  // This part's standard index, at the end of its movi list.
+  Bytes ix;
+  ix.cc("ix00");
+  ix.u32(static_cast<std::uint32_t>(24 + 8 * offsets_.size()));
+  ix.u16(2);
+  ix.u8(0);
+  ix.u8(1);  // AVI_INDEX_OF_CHUNKS
+  ix.u32(static_cast<std::uint32_t>(offsets_.size()));
+  ix.cc("00db");
+  ix.u64(riff_start_);
+  ix.u32(0);
+  const auto image = static_cast<std::uint32_t>(chunk_.size() - 8);
+  for (std::uint32_t off : offsets_) {
+    ix.u32(off);
+    ix.u32(image);  // bit 31 clear: a key frame
+  }
+  Part part;
+  part.ix_offset = pos_;
+  part.ix_size = static_cast<std::uint32_t>(ix.size());
+  part.frames = static_cast<std::uint32_t>(offsets_.size());
+  put(ix.b.data(), ix.b.size());
+  const std::uint64_t movi_end = pos_;
+  if (first) {
+    // The AVI 1.0 index, offsets from the movi list's type ('movi').
+    Bytes idx;
+    idx.cc("idx1");
+    idx.u32(static_cast<std::uint32_t>(16 * offsets_.size()));
+    for (std::uint32_t off : offsets_) {
+      idx.cc("00db");
+      idx.u32(kAviKeyframe);
+      idx.u32(static_cast<std::uint32_t>(riff_start_ + off - 8 - (movi_start_ + 8)));
+      idx.u32(image);
+    }
+    put(idx.b.data(), idx.b.size());
+    first_part_frames_ = offsets_.size();
+  }
+  const std::uint64_t riff_end = pos_;
+  parts_.push_back(part);
+  offsets_.clear();
+  patch32(movi_start_ + 4, static_cast<std::uint32_t>(movi_end - movi_start_ - 8));
+  patch32(riff_start_ + 4, static_cast<std::uint32_t>(riff_end - riff_start_ - 8));
+  update_headers();
+  seek(pos_);
+}
+
+void AviWriter::update_headers() {
+  const auto total = static_cast<std::uint32_t>(std::min<std::uint64_t>(frames_.load(), 0xffffffffu));
+  patch32(at_avih_frames_, static_cast<std::uint32_t>(first_part_frames_));
+  patch32(at_strh_length_, total);
+  patch32(at_dmlh_frames_, total);
+  patch32(at_indx_, static_cast<std::uint32_t>(parts_.size()));
+  // Only the newest entry is new.
+  const Part& p = parts_.back();
+  Bytes e;
+  e.u64(p.ix_offset);
+  e.u32(p.ix_size);
+  e.u32(p.frames);
+  seek(at_indx_ + 4 + 4 + 12 + 16 * (parts_.size() - 1));
+  if (std::fwrite(e.b.data(), 1, e.b.size(), out_) != e.b.size()) {
+    throw std::runtime_error("can't write " + file_.filename().string());
+  }
+}
+
+void AviWriter::write(const Frame& frame) { write(frame.data(), frame.width(), frame.height(), frame.stride()); }
+
+void AviWriter::write(const std::uint8_t* pixels, int width, int height, int stride) {
+  if (!out_) throw std::runtime_error(file_.filename().string() + " is closed");
+  try {
+    // The part's indexes (ix00, and idx1 in the first) are written at its end: keep room for them.
+    const std::uint64_t index_bytes = 24 * (offsets_.size() + 1) + 64;
+    if (!offsets_.empty() && pos_ + chunk_.size() + index_bytes - riff_start_ > part_bytes_) {
+      finish_part();
+      start_part();
+    }
+    // Rows bottom-up; a frame of another size at the top left, the rest black.
+    const int w = std::min(width, width_);
+    const int h = std::min(height, height_);
+    std::uint8_t* image = chunk_.data() + 8;
+    for (int y = 0; y < height_; ++y) {
+      std::uint8_t* row = image + static_cast<std::size_t>(height_ - 1 - y) * stride_;
+      if (y < h) {
+        std::memcpy(row, pixels + static_cast<std::ptrdiff_t>(y) * stride, static_cast<std::size_t>(w));
+        if (static_cast<std::size_t>(w) < stride_) std::memset(row + w, 0, stride_ - static_cast<std::size_t>(w));
+      } else {
+        std::memset(row, 0, stride_);
+      }
+    }
+    offsets_.push_back(static_cast<std::uint32_t>(pos_ + 8 - riff_start_));
+    put(chunk_.data(), chunk_.size());
+  } catch (const std::exception& e) {
+    std::lock_guard lock(error_mutex_);
+    if (error_.empty()) error_ = e.what();
+    throw;
+  }
+  frames_.fetch_add(1, std::memory_order_relaxed);
+  raw_bytes_.fetch_add(static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height), std::memory_order_relaxed);
+  stored_bytes_.store(pos_, std::memory_order_relaxed);
+}
+
+void AviWriter::close() {
+  if (!out_) return;
+  std::string why;
+  try {
+    finish_part();
+    if (std::fflush(out_) != 0) throw std::runtime_error("can't write " + file_.filename().string());
+  } catch (const std::exception& e) {
+    why = e.what();
+  }
+  std::fclose(out_);
+  out_ = nullptr;
+  stored_bytes_.store(pos_, std::memory_order_relaxed);
+  if (!why.empty()) {
+    std::lock_guard lock(error_mutex_);
+    if (error_.empty()) error_ = why;
+    log_error("video", why);
+  }
+}
+
+std::string AviWriter::error() const {
+  std::lock_guard lock(error_mutex_);
+  return error_;
+}
+
+AviReader::AviReader(const fs::path& file) : file_(file), in_(file, std::ios::binary) {
+  if (!in_) throw std::runtime_error("can't open " + file.string());
+  in_.seekg(0, std::ios::end);
+  const auto end = static_cast<std::uint64_t>(in_.tellg());
+  auto read_at = [&](std::uint64_t pos, void* out, std::size_t n) {
+    if (pos + n > end) return false;
+    in_.clear();
+    in_.seekg(static_cast<std::streamoff>(pos));
+    return static_cast<bool>(in_.read(static_cast<char*>(out), static_cast<std::streamsize>(n)));
+  };
+  std::uint8_t head[12];
+  if (!read_at(0, head, 12) || get32(head) != fourcc("RIFF") || get32(head + 8) != fourcc("AVI ")) {
+    throw std::runtime_error(file.string() + " isn't an AVI file");
+  }
+
+  // A part's end. Its size may be missing (0) or past the end when the file was cut short: it
+  // then runs to the end of the file.
+  auto part_end = [&](std::uint64_t riff) {
+    std::uint8_t b[8];
+    if (!read_at(riff, b, 8)) return end;
+    const std::uint32_t size = get32(b + 4);
+    const std::uint64_t e = riff + 8 + size;
+    return size == 0 || e > end ? end : e;
+  };
+
+  // The headers: the first video stream's format and super index, the first movi list, idx1.
+  std::uint32_t image = 0;
+  std::uint32_t video_id = fourcc("00db");
+  std::vector<std::pair<std::uint64_t, std::uint32_t>> ix_chunks;  // from the super index
+  std::uint64_t first_movi = 0;
+  std::uint64_t idx1 = 0;
+  int streams = 0;
+  int video_stream = -1;
+  std::function<void(std::uint64_t, std::uint64_t, int)> walk = [&](std::uint64_t pos, std::uint64_t stop, int depth) {
+    while (pos + 8 <= stop) {
+      std::uint8_t c[12];
+      if (!read_at(pos, c, 8)) return;
+      const std::uint32_t id = get32(c);
+      const std::uint32_t size = get32(c + 4);
+      const std::uint64_t data = pos + 8;
+      const std::uint64_t next = data + size + (size & 1);
+      if (id == fourcc("LIST")) {
+        if (!read_at(data, c + 8, 4)) return;
+        const std::uint32_t type = get32(c + 8);
+        if (type == fourcc("movi")) {
+          if (!first_movi) first_movi = pos;
+          if (size == 0 || next > stop) return;  // cut short: the frames run to the end
+        } else if (type == fourcc("strl")) {
+          ++streams;
+          if (depth < 4) walk(data + 4, std::min(data + size, stop), depth + 1);
+        } else if (depth < 4) {
+          walk(data + 4, std::min(data + size, stop), depth + 1);
+        }
+      } else if (id == fourcc("strh") && video_stream < 0) {
+        std::uint8_t s[36];
+        if (size >= 36 && read_at(data, s, 36) && get32(s) == fourcc("vids")) {
+          video_stream = streams - 1;
+          const std::uint32_t scale = get32(s + 20);
+          const std::uint32_t r = get32(s + 24);
+          if (scale > 0) rate_ = static_cast<double>(r) / scale;
+          const char digits[3] = {static_cast<char>('0' + video_stream / 10), static_cast<char>('0' + video_stream % 10), 0};
+          video_id = fourcc((std::string(digits) + "db").c_str());
+        }
+      } else if (id == fourcc("strf") && video_stream == streams - 1 && width_ == 0) {
+        std::uint8_t b[40];
+        if (size < 40 || !read_at(data, b, 40)) throw std::runtime_error(file.string() + ": no video format");
+        width_ = static_cast<int>(get32(b + 4));
+        const auto hgt = static_cast<std::int32_t>(get32(b + 8));
+        height_ = hgt > 0 ? hgt : -hgt;
+        const std::uint32_t bits = static_cast<std::uint32_t>(b[14]) | static_cast<std::uint32_t>(b[15]) << 8;
+        const std::uint32_t compression = get32(b + 16);
+        const bool gray = compression == fourcc("Y800") || compression == fourcc("GREY") || compression == fourcc("Y8  ");
+        if (bits != 8 || (compression != 0 && !gray) || width_ <= 0 || height_ <= 0) {
+          throw std::runtime_error(file.string() + ": not 8-bit uncompressed video (OpenIris reads the AVIs it writes; "
+                                   "openiris2-convert reads others through ffmpeg)");
+        }
+        // DIBs (BI_RGB) are bottom-up unless the height is negative; YUV formats are top-down.
+        bottom_up_ = compression == 0 && hgt > 0;
+        stride_ = compression == 0 ? (static_cast<std::size_t>(width_) + 3) / 4 * 4 : static_cast<std::size_t>(width_);
+        image = static_cast<std::uint32_t>(stride_ * static_cast<std::size_t>(height_));
+      } else if (id == fourcc("indx") && video_stream == streams - 1 && ix_chunks.empty()) {
+        std::uint8_t b[24];
+        if (size >= 24 && read_at(data, b, 24) && b[3] == 0) {  // AVI_INDEX_OF_INDEXES
+          const std::uint32_t n = get32(b + 4);
+          std::vector<std::uint8_t> e(16 * static_cast<std::size_t>(n));
+          if (n > 0 && 24 + e.size() <= size && read_at(data + 24, e.data(), e.size())) {
+            for (std::uint32_t i = 0; i < n; ++i) ix_chunks.emplace_back(get64(&e[16 * i]), get32(&e[16 * i + 8]));
+          }
+        }
+      } else if (id == fourcc("idx1") && depth == 0) {
+        idx1 = pos;
+      }
+      pos = next;
+    }
+  };
+  walk(12, part_end(0), 0);
+  if (video_stream < 0 || width_ == 0) throw std::runtime_error(file.string() + ": no video stream");
+  if (!first_movi) throw std::runtime_error(file.string() + ": no frames");
+  // The stream's frames: "NNdb" (uncompressed) or "NNdc".
+  const std::uint32_t video_dc = (video_id & 0xffffu) | (fourcc("00dc") & 0xffff0000u);
+  auto is_frame = [&](std::uint32_t id) { return id == video_id || id == video_dc; };
+
+  // Walks a movi list's chunks from `pos`: each frame's data, until `stop` or a chunk cut short.
+  auto scan = [&](std::uint64_t pos, std::uint64_t stop) {
+    std::uint8_t c[8];
+    while (pos + 8 <= stop && read_at(pos, c, 8)) {
+      const std::uint32_t id = get32(c);
+      const std::uint32_t size = get32(c + 4);
+      if (pos + 8 + size > end) break;  // the last frame, cut short
+      if (id == fourcc("LIST")) {
+        pos += 12;  // into a 'rec ' list
+        continue;
+      }
+      if (is_frame(id) && size >= image) offsets_.push_back(pos + 8);
+      pos += 8 + size + (size & 1);
+    }
+  };
+
+  // The parts: the first, then each RIFF 'AVIX'. A part's frames from its ix00 when the super index
+  // has it, else from idx1 (AVI 1.0), else by walking its chunks (the last part of a recording cut
+  // short).
+  std::uint64_t riff = 0;
+  std::size_t next_ix = 0;
+  bool first = true;
+  while (riff + 12 <= end) {
+    std::uint8_t b[12];
+    if (!read_at(riff, b, 12) || get32(b) != fourcc("RIFF")) break;
+    const std::uint64_t stop = part_end(riff);
+    bool indexed = false;
+    while (next_ix < ix_chunks.size() && ix_chunks[next_ix].first < riff) ++next_ix;
+    if (next_ix < ix_chunks.size() && ix_chunks[next_ix].first < stop) {
+      const auto [at, chunk_size] = ix_chunks[next_ix++];
+      std::vector<std::uint8_t> ix(std::max<std::uint32_t>(chunk_size, 32));
+      if (read_at(at, ix.data(), ix.size()) && ix[8 + 3] == 1) {  // AVI_INDEX_OF_CHUNKS
+        const std::uint32_t n = get32(&ix[8 + 4]);
+        const std::uint64_t base = get64(&ix[8 + 12]);
+        const std::uint32_t per = static_cast<std::uint32_t>(ix[8]) * 4;  // bytes an entry
+        if (per >= 8 && 32 + static_cast<std::uint64_t>(n) * per <= ix.size()) {
+          for (std::uint32_t i = 0; i < n; ++i) {
+            const std::uint32_t off = get32(&ix[32 + i * per]);
+            const std::uint32_t size = get32(&ix[32 + i * per + 4]) & 0x7fffffffu;
+            if (size >= image && base + off + image <= end) offsets_.push_back(base + off);
+          }
+          indexed = true;
+        }
+      }
+    }
+    if (!indexed && first && idx1 && ix_chunks.empty()) {
+      // AVI 1.0: offsets from the movi list's type, or from the start of the file.
+      std::uint8_t c[8];
+      if (read_at(idx1, c, 8)) {
+        const std::uint32_t n = get32(c + 4) / 16;
+        std::vector<std::uint8_t> e(16 * static_cast<std::size_t>(n));
+        if (read_at(idx1 + 8, e.data(), e.size())) {
+          std::vector<std::uint64_t> found;
+          for (std::uint32_t i = 0; i < n; ++i) {
+            if (is_frame(get32(&e[16 * i])) && get32(&e[16 * i + 12]) >= image) found.push_back(get32(&e[16 * i + 8]));
+          }
+          std::uint64_t base = first_movi + 8;
+          std::uint8_t probe[4];
+          if (!found.empty() && !(read_at(base + found[0], probe, 4) && is_frame(get32(probe)))) base = 0;
+          for (std::uint64_t f : found) offsets_.push_back(base + f + 8);
+          indexed = !found.empty();
+        }
+      }
+    }
+    if (!indexed) scan((first ? first_movi : riff + 12) + 12, stop);
+    first = false;
+    if (stop >= end) break;
+    riff = stop;
+  }
+  row_buffer_.resize(stride_ * static_cast<std::size_t>(height_));
+}
+
+void AviReader::read(std::size_t i, std::uint8_t* out) {
+  in_.clear();
+  in_.seekg(static_cast<std::streamoff>(offsets_.at(i)));
+  if (!in_.read(reinterpret_cast<char*>(row_buffer_.data()), static_cast<std::streamsize>(row_buffer_.size()))) {
+    throw std::runtime_error(file_.filename().string() + ": can't read frame " + std::to_string(i));
+  }
+  const auto w = static_cast<std::size_t>(width_);
+  for (int y = 0; y < height_; ++y) {
+    const int src = bottom_up_ ? height_ - 1 - y : y;
+    std::memcpy(out + static_cast<std::size_t>(y) * w, row_buffer_.data() + static_cast<std::size_t>(src) * stride_, w);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
 // Converting a session
 // ---------------------------------------------------------------------------------------------
 
 namespace {
 
-/// One camera's row of _frames.tsv.
-struct FrameRow {
-  FrameInfo info;
-  int width = 0;
-  int height = 0;
-};
+using FrameRow = RecordedFrameRow;
 
 std::vector<std::string> split_tabs(const std::string& line) {
   std::vector<std::string> out(1);
@@ -464,8 +1050,9 @@ std::vector<std::string> split_tabs(const std::string& line) {
   return out;
 }
 
-/// _frames.tsv's rows, per camera, in order. Columns are read by name.
-std::map<int, std::vector<FrameRow>> read_frames_tsv(const fs::path& file) {
+}  // namespace
+
+std::map<int, std::vector<RecordedFrameRow>> read_frames_tsv(const fs::path& file) {
   std::map<int, std::vector<FrameRow>> out;
   std::ifstream in(file);
   std::string line;
@@ -504,6 +1091,8 @@ std::map<int, std::vector<FrameRow>> read_frames_tsv(const fs::path& file) {
   }
   return out;
 }
+
+namespace {
 
 /// The frame rate from timestamps: the median interval, so dropped frames don't change it.
 double rate_from(const std::vector<double>& t) {
@@ -632,6 +1221,7 @@ const char* format_name(VideoFormat f) {
     case VideoFormat::Oivid: return ".oivid (zstd, lossless)";
     case VideoFormat::Mkv: return ".mkv (FFV1, lossless)";
     case VideoFormat::Mp4: return ".mp4 (H.264, lossy)";
+    case VideoFormat::Avi: return ".avi (uncompressed, lossless)";
   }
   return "";
 }
@@ -668,7 +1258,7 @@ std::vector<ConvertedVideo> convert_session(const fs::path& folder, const Conver
   for (int cam = 0; cam < kMaxCameras; ++cam) {
     const std::string stem = name + "_cam" + std::to_string(cam);
     std::optional<VideoFormat> from;
-    for (VideoFormat f : {VideoFormat::Oivid, VideoFormat::Mkv, VideoFormat::Mp4}) {
+    for (VideoFormat f : {VideoFormat::Oivid, VideoFormat::Avi, VideoFormat::Mkv, VideoFormat::Mp4}) {
       if (fs::exists(folder / (stem + video_extension(f)))) {
         from = f;
         break;
@@ -729,7 +1319,8 @@ std::vector<ConvertedVideo> convert_session(const fs::path& folder, const Conver
     }
 
     auto open = [&](const fs::path& file, VideoFormat f) -> std::unique_ptr<FrameStream> {
-      if (f == VideoFormat::Oivid) return std::make_unique<OividStream>(file);
+      // OividReader reads an .avi too, with each frame's info from _frames.tsv.
+      if (f == VideoFormat::Oivid || f == VideoFormat::Avi) return std::make_unique<OividStream>(file);
       return std::make_unique<FfmpegStream>(file, need_ffmpeg(), rows, cam, role);
     };
 
@@ -769,6 +1360,15 @@ std::vector<ConvertedVideo> convert_session(const fs::path& folder, const Conver
         std::unique_ptr<FrameWriter> out;
         if (to == VideoFormat::Oivid) {
           out = std::make_unique<OividWriter>(part, OividHeader{cam, in->width(), in->height(), role}, 3);
+        } else if (to == VideoFormat::Avi) {
+          AviWriter::Options ao;
+          ao.width = in->width();
+          ao.height = in->height();
+          ao.frame_rate = rate;
+          ao.title = name + " camera " + std::to_string(cam);
+          ao.comment = "OpenIris 2 (" + build_id() + "). Frame i of this video (from 0) is camera " + std::to_string(cam) +
+                       "'s i-th row in " + name + "_frames.tsv, with its frame number and timestamps.";
+          out = std::make_unique<AviWriter>(part, ao);
         } else {
           FfmpegWriterOptions wo;
           wo.format = to;

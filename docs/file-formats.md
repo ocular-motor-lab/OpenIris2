@@ -14,6 +14,7 @@ rewritten with a summary when it stops.
   <name>_shapes.bin      geometry: contours, outlines (optional, recording.shapes)
   <name>_cam0.oivid      raw frames of camera 0 (one file per camera)
   <name>_cam1.oivid
+  <name>_cam0.avi        or uncompressed AVI (recording.video_format avi): opens everywhere
   <name>_cam0.mkv        standard videos of the same frames (optional): FFV1, lossless,
   <name>_cam0.mp4          or H.264, for viewing; made by openiris2-convert or while recording
   calibrations/          a copy of every calibration run during the recording (below)
@@ -245,23 +246,37 @@ def read_oivid(path):
             yield n, hw, img
 ```
 
-## Standard videos: `.mkv` and `.mp4`
+## Standard videos: `.avi`, `.mkv` and `.mp4`
 
 The same frames as standard video files (spec 15.4), one per camera, for programs that can't read
 `.oivid`:
 
 | File | What it is | Opens in |
 |---|---|---|
+| `<name>_cam0.avi` | Uncompressed 8-bit gray AVI: **lossless**, no compression at all, so 2 to 7 times larger than `.oivid` (720×540 at 500 Hz: about 195 MB/s a camera) | Everything: video players (VLC, Windows' Media Player), MATLAB (`VideoReader`), Fiji/ImageJ, Python, ffmpeg. OpenIris plays it back too |
 | `<name>_cam0.mkv` | FFV1 in Matroska: **lossless**, every pixel as recorded, about as small as `.oivid` | Python (OpenCV, PyAV), VLC, ffmpeg. *Not* QuickTime or MATLAB on macOS; MATLAB on Windows only with extra codecs |
 | `<name>_cam0.mp4` | H.264: **lossy** (close to the original, not exact), much smaller | Everything: MATLAB on macOS and Windows, QuickTime, VLC, Python |
 
-Use the `.mkv` (or the `.oivid`) to analyze pixels; the `.mp4` to look at a session, show it, or
+**Recording straight to `.avi`** (`recording.video_format` `avi`) is the way to have videos that
+open anywhere with no conversion afterwards: OpenIris writes them itself (no ffmpeg) and only
+copies each frame, so it keeps up with fast cameras as long as the disk does. The price is disk
+space. OpenIris plays an `.avi` session back and tracks it again like an `.oivid` one, with each
+frame's number and times from `_frames.tsv` (without it: frames numbered from 0 at the nominal
+rate).
+
+The `.avi` is an OpenDML AVI ("AVI 2.0"): a header with a 256-gray palette (`BI_RGB`, 8 bits),
+rows stored bottom-up and padded to a multiple of 4 bytes, as every AVI reader expects; a new RIFF
+part every GiB, each with its own index, so a file can be any length. Each part's index is written
+when the part is full, so a recording cut short by a crash keeps every frame written; OpenIris
+reads the last part by walking its frames, and most players do too.
+
+Use the `.avi`, `.mkv` (or the `.oivid`) to analyze pixels; the `.mp4` to look at a session, show it, or
 read it in MATLAB when an approximate image is enough.
 
 **Making them.** After recording, `openiris2-convert SESSION_DIR` writes both next to the
 `.oivid` files (`--to mkv` or `--to mp4` for one; `--verify` reads each back and compares it with
 the original, every pixel for `.mkv`; videos already there are kept unless `--overwrite`). Or record straight to one of them with the setting
-`recording.video_format` (`oivid`, `mkv`, `mp4`; in the app: the pipeline's Camera videos box): then
+`recording.video_format` (`oivid`, `avi`, `mkv`, `mp4`; in the app: the pipeline's Camera videos box): then
 there's no `.oivid`. Both need the ffmpeg program ([building.md](building.md#running)).
 Writing `.mkv` or `.mp4` takes more processor time than `.oivid`: at high frame rates, record
 `.oivid` and convert afterwards, or check first with `openiris2-bench --record DIR --video-format
@@ -308,14 +323,14 @@ while True:
 Count frames by reading them (or from `_frames.tsv`): OpenCV's `CAP_PROP_FRAME_COUNT` is an
 estimate for `.mkv`. `video.set(cv2.CAP_PROP_POS_FRAMES, i)` goes to frame i.
 
-MATLAB (the `.mp4`; MATLAB counts from 1, so frame k of the video is row k of the camera's rows):
+MATLAB (the `.avi` exactly, or the `.mp4`; MATLAB counts from 1, so frame k of the video is row k of the camera's rows):
 
 ```matlab
 frames = readtable('session_frames.tsv', 'FileType', 'text', 'Delimiter', '\t');
 cam0 = frames(frames.camera == 0, :);           % row k is frame k of the video
 v = VideoReader('session_cam0.mp4');
 for k = 1:v.NumFrames
-    img = read(v, k);                           % three equal channels
+    img = read(v, k);                           % .avi: gray, one channel; .mp4: three equal
     gray = img(1:cam0.height(k), 1:cam0.width(k), 1);
     t = cam0.hw_timestamp(k);
 end

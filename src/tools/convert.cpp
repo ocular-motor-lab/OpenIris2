@@ -21,11 +21,12 @@ void usage(const char* program) {
                "\n"
                "Writes each camera's video in other formats, next to the original:\n"
                "  .mkv    FFV1, lossless: every pixel as recorded (Python, VLC, ffmpeg)\n"
+               "  .avi    uncompressed, lossless: large, opens everywhere (players, MATLAB, Fiji); no ffmpeg needed\n"
                "  .mp4    H.264, lossy: close to the original, opens everywhere (MATLAB, QuickTime)\n"
                "  .oivid  OpenIris's own, lossless: to track a session recorded as .mkv or .mp4 again\n"
                "Frame i of a camera's video (from 0) is that camera's i-th row in _frames.tsv.\n"
                "\n"
-               "  --to LIST       formats to write, from mkv, mp4, oivid (default: mkv,mp4)\n"
+               "  --to LIST       formats to write, from mkv, mp4, avi, oivid (default: mkv,mp4)\n"
                "  --verify        read each new video back and compare it with the original\n"
                "  --overwrite     replace videos that exist (they're kept otherwise)\n"
                "  --crf N         H.264 quality, 0 (best) to 51 (default: 18, which looks like the original)\n"
@@ -50,7 +51,7 @@ int main(int argc, char** argv) {
       while (std::getline(ss, item, ',')) {
         const auto f = oi::parse_video_format(item);
         if (!f) {
-          std::fprintf(stderr, "unknown format %s (mkv, mp4 or oivid)\n", item.c_str());
+          std::fprintf(stderr, "unknown format %s (mkv, mp4, avi or oivid)\n", item.c_str());
           return 2;
         }
         options.to.push_back(*f);

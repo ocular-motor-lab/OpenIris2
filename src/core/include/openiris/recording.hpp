@@ -7,7 +7,7 @@
 //   <name>_events.tsv      messages, commands, settings edits
 //   <name>_frames.tsv      timing of every recorded frame, per camera
 //   <name>_shapes.bin      geometry (contours, outlines), when enabled
-//   <name>_cam<i>.oivid    raw frames, one file per camera (or .mkv, .mp4: recording.video_format)
+//   <name>_cam<i>.oivid    raw frames, one file per camera (or .avi, .mkv, .mp4: recording.video_format)
 //
 // Raw video is by default an OpenIris frame file (.oivid): each frame compressed on its own with zstd
 // (lossless and fast enough to keep up with recording), preceded by a small header with its
@@ -91,6 +91,8 @@ class OividWriter : public FrameWriter {
   std::atomic<std::uint64_t> stored_bytes_{0};
 };
 
+/// Reads a camera's recorded frames: an .oivid, or an uncompressed .avi (AviWriter's), whose
+/// frames' info (frame number, timestamps, size) comes from the session's _frames.tsv.
 class OividReader {
  public:
   /// Opens a file and indexes its frames (a truncated last frame is ignored).
@@ -108,6 +110,7 @@ class OividReader {
   std::vector<OividRecord> records_;
   void* dctx_ = nullptr;
   std::vector<std::uint8_t> buffer_;
+  std::unique_ptr<AviReader> avi_;  // when the file is an .avi
 };
 
 // ---- Columns of the samples file ----
@@ -287,6 +290,7 @@ class Recorder {
   /// recording is what holds the frame pool.
   [[nodiscard]] std::size_t queue_depth() const { return frames_.size(); }
   [[nodiscard]] const std::filesystem::path& folder() const { return config_.folder; }
+  [[nodiscard]] VideoFormat video_format() const { return config_.video_format; }
 
  private:
   void video_loop();

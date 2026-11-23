@@ -1,6 +1,6 @@
 // openiris2-bench: measures the performance targets (spec 6) with synthetic eyes.
 //
-//   openiris2-bench [--seconds 10] [--rate 1000] [--record FOLDER] [--video-format oivid|mkv|mp4]
+//   openiris2-bench [--seconds 10] [--rate 1000] [--record FOLDER] [--video-format oivid|avi|mkv|mp4]
 //                   [--noise 2] [--width 320] [--height 240] [--profile NAME]
 //
 // Prints frames, drops, live skips, latency percentiles (arrival → published) and the pupil
@@ -50,7 +50,7 @@ int main(int argc, char** argv) {
     else {
       std::fprintf(stderr,
                    "usage: %s [--seconds S] [--rate HZ] [--noise SD] [--width W] [--height H] [--record FOLDER] "
-                   "[--video-format oivid|mkv|mp4] [--profile NAME]\n",
+                   "[--video-format oivid|avi|mkv|mp4] [--profile NAME]\n",
                    argv[0]);
       return 2;
     }

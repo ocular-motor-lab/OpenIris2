@@ -167,7 +167,10 @@ TEST_CASE("video formats by name") {
   REQUIRE(parse_video_format(".mp4") == VideoFormat::Mp4);
   REQUIRE(parse_video_format("ffv1") == VideoFormat::Mkv);
   REQUIRE(parse_video_format("oivid") == VideoFormat::Oivid);
-  REQUIRE_FALSE(parse_video_format("avi"));
+  REQUIRE(parse_video_format("avi") == VideoFormat::Avi);
+  REQUIRE(std::string(video_extension(VideoFormat::Avi)) == ".avi");
+  REQUIRE(is_lossless(VideoFormat::Avi));
+  REQUIRE_FALSE(parse_video_format("mov"));
   REQUIRE(std::string(video_extension(VideoFormat::Mkv)) == ".mkv");
   REQUIRE(is_lossless(VideoFormat::Mkv));
   REQUIRE_FALSE(is_lossless(VideoFormat::Mp4));
@@ -278,5 +281,177 @@ TEST_CASE("recording to a standard video without a working ffmpeg fails clearly"
     REQUIRE(frame_rows(folder, 0).size() == static_cast<std::size_t>(kFrames));
   }
 #endif
+  remove_folder(data);
+}
+
+// ---- Uncompressed AVI: written by OpenIris itself, no ffmpeg ----
+
+namespace {
+
+/// Camera `cam`'s frames above, written with AviWriter in parts of about `part_bytes`.
+void write_avi(const fs::path& file, int cam, int frames, std::uint64_t part_bytes) {
+  AviWriter::Options o;
+  o.width = kWidth;
+  o.height = kHeight;
+  o.frame_rate = 500;
+  o.part_bytes = part_bytes;
+  AviWriter w(file, o);
+  FramePool pool(1, kWidth, kHeight);
+  for (int i = 0; i < frames; ++i) {
+    FrameRef f = pool.acquire();
+    render(*f.writable(), cam, i);
+    w.write(*f);
+  }
+  w.close();
+  REQUIRE(w.error().empty());
+  REQUIRE(w.frames() == static_cast<std::uint64_t>(frames));
+}
+
+/// Reads an AVI with AviReader and compares every frame with what was written.
+void check_avi(const fs::path& file, int cam, int frames) {
+  AviReader r(file);
+  REQUIRE(r.size() == static_cast<std::size_t>(frames));
+  REQUIRE(r.width() == kWidth);
+  REQUIRE(r.height() == kHeight);
+  REQUIRE(std::abs(r.frame_rate() - 500.0) < 1e-9);
+  FramePool pool(1, kWidth, kHeight);
+  FrameRef expected = pool.acquire();
+  std::vector<std::uint8_t> got(static_cast<std::size_t>(kWidth) * kHeight);
+  // Backwards, to read out of order.
+  for (int i = frames - 1; i >= 0; --i) {
+    render(*expected.writable(), cam, i);
+    r.read(static_cast<std::size_t>(i), got.data());
+    int differ = 0;
+    for (int y = 0; y < kHeight; ++y) {
+      for (int x = 0; x < kWidth; ++x) {
+        const int g = got[static_cast<std::size_t>(y) * kWidth + static_cast<std::size_t>(x)];
+        const int want = x < width_of(i) && y < height_of(i) ? expected->at(x, y) : 0;
+        differ += g != want ? 1 : 0;
+      }
+    }
+    INFO("frame " << i);
+    REQUIRE(differ == 0);
+  }
+}
+
+}  // namespace
+
+TEST_CASE("uncompressed AVI: every frame back exactly, in OpenDML parts, and after a crash") {
+  const fs::path data = temp_folder("avi");
+  const std::size_t frame_bytes = 8 + 164 * kHeight;  // rows padded to 4 bytes
+  SECTION("one part") {
+    write_avi(data / "one.avi", 0, kFrames, 1ull << 30);
+    check_avi(data / "one.avi", 0, kFrames);
+    REQUIRE(fs::file_size(data / "one.avi") > static_cast<std::uintmax_t>(kFrames) * frame_bytes);
+    if (have_ffmpeg()) REQUIRE(check_video(data / "one.avi", 0, true) == kFrames);
+  }
+  SECTION("many parts") {
+    // About 7 frames a part: 9 parts.
+    write_avi(data / "parts.avi", 1, kFrames, 7 * frame_bytes + 1000);
+    check_avi(data / "parts.avi", 1, kFrames);
+    // Other readers find the frames of every part (they'd stop at the first without OpenDML).
+    if (have_ffmpeg()) REQUIRE(check_video(data / "parts.avi", 1, true) == kFrames);
+  }
+  SECTION("cut short") {
+    // A crash while recording: the file ends in the middle of a frame of the last part, whose index
+    // was never written. The frames before it are all there.
+    write_avi(data / "whole.avi", 0, kFrames, 7 * frame_bytes + 1000);
+    const auto size = fs::file_size(data / "whole.avi");
+    std::vector<char> bytes(static_cast<std::size_t>(size));
+    {
+      std::ifstream in(data / "whole.avi", std::ios::binary);
+      in.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    }
+    // The last part (RIFF 'AVIX'): its frames, then its index (ix00, 32 bytes and 8 a frame).
+    auto u32 = [&](std::size_t at) {
+      return static_cast<std::uint32_t>(static_cast<std::uint8_t>(bytes[at])) |
+             static_cast<std::uint32_t>(static_cast<std::uint8_t>(bytes[at + 1])) << 8 |
+             static_cast<std::uint32_t>(static_cast<std::uint8_t>(bytes[at + 2])) << 16 |
+             static_cast<std::uint32_t>(static_cast<std::uint8_t>(bytes[at + 3])) << 24;
+    };
+    std::size_t riff = 0;
+    int parts = 0;
+    while (riff + 8 + u32(riff + 4) < bytes.size()) {
+      riff += 8 + u32(riff + 4);
+      ++parts;
+    }
+    REQUIRE(parts >= 3);
+    REQUIRE(std::string(bytes.data() + riff, 8).substr(0, 4) == "RIFF");
+    REQUIRE(std::string(bytes.data() + riff + 8, 4) == "AVIX");
+    const std::size_t in_last = (u32(riff + 4) - 4 - 12 - 32) / (frame_bytes + 8);
+    REQUIRE(in_last >= 2);
+    // Cut half way through the last part's second frame; its sizes not written yet (0).
+    const std::size_t keep = riff + 24 + frame_bytes + frame_bytes / 2;
+    for (std::size_t k = 4; k < 8; ++k) bytes[riff + k] = 0;
+    for (std::size_t k = 16; k < 20; ++k) bytes[riff + k] = 0;
+    {
+      std::ofstream out(data / "cut.avi", std::ios::binary);
+      out.write(bytes.data(), static_cast<std::streamsize>(keep));
+    }
+    check_avi(data / "cut.avi", 0, kFrames - static_cast<int>(in_last) + 1);
+  }
+  SECTION("one frame") {
+    write_avi(data / "single.avi", 0, 1, 1ull << 30);
+    check_avi(data / "single.avi", 0, 1);
+  }
+  remove_folder(data);
+}
+
+TEST_CASE("recording to uncompressed AVI: lossless, played back with its timing, converted without ffmpeg") {
+  const fs::path data = temp_folder("record-avi");
+  const fs::path folder = record(data, VideoFormat::Avi);
+  REQUIRE_FALSE(sidecar(folder)["summary"].contains("video_errors"));
+  REQUIRE(sidecar(folder)["files"]["raw_video_format"].get<std::string>().find(".avi") != std::string::npos);
+  FramePool pool(2, kWidth, kHeight);
+  FrameRef expected = pool.acquire();
+  FrameRef got = pool.acquire();
+  for (int cam = 0; cam < 2; ++cam) {
+    const fs::path file = folder / ("test_cam" + std::to_string(cam) + ".avi");
+    REQUIRE(fs::exists(file));
+    // OpenIris reads it as it reads an .oivid: each frame's number, times and size from _frames.tsv.
+    OividReader r(file);
+    REQUIRE(r.size() == static_cast<std::size_t>(kFrames));
+    REQUIRE(r.header().camera == cam);
+    REQUIRE(r.header().max_width == kWidth);
+    for (int i = 0; i < kFrames; ++i) {
+      const auto& rec = r.record(static_cast<std::size_t>(i));
+      REQUIRE(rec.info.frame_number == number_of(i));
+      REQUIRE(std::abs(rec.info.hw_timestamp - hw_time_of(i)) < 1e-6);
+      REQUIRE(rec.width == width_of(i));
+      REQUIRE(rec.height == height_of(i));
+      render(*expected.writable(), cam, i);
+      r.read(static_cast<std::size_t>(i), *got.writable());
+      REQUIRE(got->width() == width_of(i));
+      REQUIRE(got->info().frame_number == number_of(i));
+      int differ = 0;
+      for (int y = 0; y < got->height(); ++y) {
+        for (int x = 0; x < got->width(); ++x) differ += got->at(x, y) != expected->at(x, y) ? 1 : 0;
+      }
+      INFO("camera " << cam << " frame " << i);
+      REQUIRE(differ == 0);
+    }
+    if (have_ffmpeg()) REQUIRE(check_video(file, cam, true) == kFrames);
+  }
+  // The session plays back: a recording source over the AVIs.
+  {
+    auto source = make_recording_source(folder, false, false);
+    REQUIRE(source->cameras().size() == 2);
+  }
+  // To .oivid, and back to .avi, without ffmpeg; every pixel checked.
+  ConvertOptions o;
+  o.to = {VideoFormat::Oivid};
+  o.verify = true;
+  o.ffmpeg = data / "no-ffmpeg-needed";
+  auto done = convert_session(folder, o);
+  REQUIRE(done.size() == 2);
+  REQUIRE(done[0].from == VideoFormat::Avi);
+  REQUIRE(done[0].verified);
+  REQUIRE(done[0].frames == static_cast<std::uint64_t>(kFrames));
+  fs::remove(folder / "test_cam0.avi");
+  fs::remove(folder / "test_cam1.avi");
+  o.to = {VideoFormat::Avi};
+  done = convert_session(folder, o);
+  REQUIRE(done[1].from == VideoFormat::Oivid);
+  REQUIRE(done[1].verified);
   remove_folder(data);
 }

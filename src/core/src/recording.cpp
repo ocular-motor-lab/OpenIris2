@@ -164,9 +164,71 @@ void OividWriter::close() {
   }
 }
 
+namespace {
+
+/// The camera number in a video's name: "<session>_cam<i>.avi" (or .avi.part).
+int camera_of(const fs::path& file) {
+  const std::string name = file.filename().string();
+  const auto at = name.rfind("_cam");
+  if (at == std::string::npos) return 0;
+  return std::atoi(name.c_str() + at + 4);
+}
+
+}  // namespace
+
 OividReader::OividReader(const fs::path& file) : in_(file, std::ios::binary) {
   if (!in_) throw std::runtime_error("can't open " + file.string());
   std::uint8_t h[kHeaderSize];
+  if (in_.read(reinterpret_cast<char*>(h), 4) && std::memcmp(h, "RIFF", 4) == 0) {
+    // An uncompressed AVI: the pixels from the file, the rest from the session's files.
+    in_.close();
+    avi_ = std::make_unique<AviReader>(file);
+    header_.camera = camera_of(file);
+    header_.max_width = avi_->width();
+    header_.max_height = avi_->height();
+    const fs::path folder = file.parent_path();
+    std::vector<RecordedFrameRow> rows;
+    try {
+      const std::string name = session_name(folder);
+      auto all = read_frames_tsv(folder / (name + "_frames.tsv"));
+      rows = std::move(all[header_.camera]);
+      std::ifstream side_in(folder / (name + "_samples.json"));
+      const auto side = nlohmann::json::parse(side_in, nullptr, false);
+      if (side.is_object() && side.contains("source") && side["source"].contains("cameras") &&
+          side["source"]["cameras"].is_array() && static_cast<int>(side["source"]["cameras"].size()) > header_.camera) {
+        const std::string role = side["source"]["cameras"][static_cast<std::size_t>(header_.camera)].value("role", std::string("eye"));
+        for (FrameRole r : {FrameRole::Eye, FrameRole::Scene, FrameRole::Retina, FrameRole::Other, FrameRole::Face}) {
+          if (role == to_string(r)) header_.role = r;
+        }
+      }
+    } catch (const std::exception&) {
+      // Not in a session folder: frames numbered from 0, at the video's own rate.
+    }
+    const double rate = avi_->frame_rate() > 0 ? avi_->frame_rate() : 30.0;
+    records_.reserve(avi_->size());
+    for (std::size_t i = 0; i < avi_->size(); ++i) {
+      OividRecord r;
+      if (i < rows.size()) {
+        r.info = rows[i].info;
+        r.width = rows[i].width > 0 && rows[i].width <= header_.max_width ? rows[i].width : header_.max_width;
+        r.height = rows[i].height > 0 && rows[i].height <= header_.max_height ? rows[i].height : header_.max_height;
+      } else {
+        // A frame _frames.tsv doesn't have (a recording cut short).
+        r.info.frame_number = i == 0 ? 0 : records_.back().info.frame_number + 1;
+        r.info.hw_timestamp = i == 0 ? 0.0 : records_.back().info.hw_timestamp + 1.0 / rate;
+        r.info.host_timestamp = i == 0 ? 0.0 : records_.back().info.host_timestamp + 1.0 / rate;
+        r.width = header_.max_width;
+        r.height = header_.max_height;
+      }
+      r.info.camera = header_.camera;
+      r.info.role = header_.role;
+      records_.push_back(r);
+    }
+    buffer_.resize(static_cast<std::size_t>(header_.max_width) * static_cast<std::size_t>(header_.max_height));
+    return;
+  }
+  in_.clear();
+  in_.seekg(0);
   if (!in_.read(reinterpret_cast<char*>(h), kHeaderSize) || std::memcmp(h, kOividMagic, 8) != 0) {
     throw std::runtime_error(file.string() + " isn't an OpenIris frame file");
   }
@@ -215,6 +277,16 @@ OividReader::~OividReader() { ZSTD_freeDCtx(static_cast<ZSTD_DCtx*>(dctx_)); }
 
 void OividReader::read(std::size_t i, Frame& frame) {
   const OividRecord& r = records_.at(i);
+  if (avi_) {
+    avi_->read(i, buffer_.data());
+    frame.resize(r.width, r.height);
+    const auto w = static_cast<std::size_t>(header_.max_width);
+    for (int y = 0; y < r.height; ++y) {
+      std::memcpy(frame.mutable_row(y), buffer_.data() + static_cast<std::size_t>(y) * w, static_cast<std::size_t>(r.width));
+    }
+    frame.mutable_info() = r.info;
+    return;
+  }
   buffer_.resize(r.compressed);
   in_.seekg(static_cast<std::streamoff>(r.offset));
   if (!in_.read(reinterpret_cast<char*>(buffer_.data()), r.compressed)) throw std::runtime_error("read error");
@@ -838,6 +910,15 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
       h.role = cams[i].role;
       writers_.push_back(std::make_unique<OividWriter>(path("_cam" + std::to_string(i) + ".oivid"), h,
                                                        config_.compression_level));
+    } else if (config_.raw_video && config_.video_format == VideoFormat::Avi) {
+      AviWriter::Options o;
+      o.width = cams[i].width;
+      o.height = cams[i].height;
+      o.frame_rate = cams[i].frame_rate;
+      o.title = config_.name + " camera " + std::to_string(i);
+      o.comment = "OpenIris 2 (" + build_id() + "). Frame i of this video (from 0) is camera " + std::to_string(i) +
+                  "'s i-th row in " + config_.name + "_frames.tsv, with its frame number and timestamps.";
+      writers_.push_back(std::make_unique<AviWriter>(path("_cam" + std::to_string(i) + ".avi"), o));
     } else if (config_.raw_video) {
       FfmpegWriterOptions o;
       o.format = config_.video_format;
@@ -1315,12 +1396,13 @@ class RecordingSource : public FrameSource {
   RecordingSource(const fs::path& folder, bool loop, bool recorded_timing) : loop_(loop), recorded_timing_(recorded_timing) {
     const std::string name = session_name(folder);
     for (int i = 0; i < kMaxCameras; ++i) {
-      const fs::path f = folder / (name + "_cam" + std::to_string(i) + ".oivid");
+      fs::path f = folder / (name + "_cam" + std::to_string(i) + ".oivid");
+      if (!fs::exists(f)) f.replace_extension(".avi");
       if (!fs::exists(f)) break;
       cams_.push_back(std::make_unique<Cam>(f));
     }
     if (cams_.empty()) {
-      throw std::runtime_error("no raw video (.oivid) in " + folder.string() +
+      throw std::runtime_error("no raw video (.oivid or .avi) in " + folder.string() +
                                ": a session recorded as .mkv or .mp4 plays after openiris2-convert --to oivid");
     }
     // Positions follow camera 0's frames; other cameras are matched by frame number.

@@ -214,10 +214,12 @@ Tracker::Tracker() {
     settings_.declare(std::move(eyes));
   }
   settings_.declare_bool("recording.raw_video", true, "Record the raw frames of every camera.");
-  settings_.declare_choice("recording.video_format", "oivid", {"oivid", "mkv", "mp4"},
-                           "The camera videos' format. oivid: lossless and fastest, OpenIris's own. mkv: FFV1, lossless "
-                           "and standard (Python, VLC). mp4: H.264, lossy, opens everywhere (MATLAB, QuickTime). mkv and "
-                           "mp4 need ffmpeg and must keep up with the cameras; openiris2-convert converts afterwards.");
+  settings_.declare_choice("recording.video_format", "oivid", {"oivid", "avi", "mkv", "mp4"},
+                           "The camera videos' format. oivid: lossless and compressed, OpenIris's own. avi: lossless and "
+                           "uncompressed, opens in video players, MATLAB, Fiji and Python; no extra work for the computer, "
+                           "but 2 to 7 times the disk space of oivid. mkv: FFV1, lossless and standard (Python, VLC). mp4: "
+                           "H.264, lossy, opens everywhere (MATLAB, QuickTime). mkv and mp4 need ffmpeg and must keep up "
+                           "with the cameras; openiris2-convert converts afterwards.");
   settings_.declare_bool("recording.shapes", true,
                          "Record the recorded outputs' shapes (contours, outlines, embeddings) in "
                          "their own file.");
@@ -4023,6 +4025,7 @@ void Tracker::stop_recording() {
 }
 
 void Tracker::remember_compression(const Recorder& recorder) {
+  if (recorder.video_format() != VideoFormat::Oivid) return;  // how much zstd shrinks the frames
   const RecorderStats st = recorder.stats();
   if (st.raw_bytes > 0 && st.stored_bytes > 0) {
     last_compression_.store(static_cast<double>(st.raw_bytes) / static_cast<double>(st.stored_bytes));
@@ -4128,7 +4131,11 @@ Json Tracker::recording_check() {
       for (const auto& c : source_->cameras()) raw += static_cast<double>(c.width) * c.height * std::max(0.0, c.frame_rate);
     }
   }
-  const double shrink = format == "mp4" ? 20.0 : format == "mkv" ? 2.0 : last_compression_.load() > 1.0 ? last_compression_.load() : 3.0;
+  const double shrink = format == "mp4"   ? 20.0
+                        : format == "mkv" ? 2.0
+                        : format == "avi" ? 1.0
+                        : last_compression_.load() > 1.0 ? last_compression_.load()
+                                                         : 3.0;
   double rate = (raw_video ? raw / shrink : 0.0) + kRecordingDataRate;
   bool measured = false;
   if (recording && disk_rate_.load() > 0) {
