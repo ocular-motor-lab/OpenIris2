@@ -16,7 +16,7 @@
     ]
   },
   "calibration": [
-    "gaze.eye_model",
+    {"step": "gaze.eye_model", "inputs": {"oi/glints": null}},
     "head.reference"
   ],
   "settings": {

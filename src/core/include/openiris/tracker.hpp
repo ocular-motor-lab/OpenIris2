@@ -282,7 +282,7 @@ class Tracker {
   /// base path), and the source's rig numbers.
   [[nodiscard]] Json profile_values() const;
   /// The source's rig numbers, {path: value}: its cameras' and what they share, or the defaults
-  /// where it says nothing.
+  /// where it says nothing (rig_values_of the source in use).
   [[nodiscard]] Json source_rig_values() const;
 
   /// Moves a camera's hardware ROI so the eye is in its middle (command camera.center_roi).
@@ -372,7 +372,7 @@ class Tracker {
   Json cameras_target(const Json& params);
   /// With the printed dot grid: {"views": [{"position_mm": p, "cameras": [{"camera": N, "grid": …}]}],
   /// "ruler_x_mm", "ruler_y_mm", "eye_behind_mm", "distance_mm", "k1", "apply"}: each camera fitted to
-  /// its views, and how well; with "apply", every camera kept in the rig's settings on this computer
+  /// its views, and how well; with "apply", every camera in the rig's settings, the profile's
   /// (calibration board), and logged.
   Json cameras_by_target(const Json& params);
   /// Starts a procedure (while tracking or recording): its targets are shown one after another,
@@ -537,20 +537,18 @@ class Tracker {
   /// has now (a rig may add cameras), and following what the source says unless someone chose
   /// otherwise. `reset`: everything as the source says.
   void sync_camera_views(bool reset);
-  /// Each camera's rig (PLUGINS-SPEC 8.9): what's kept for it on this computer, else what the
-  /// source knows, else the defaults. `reset`: every camera (a source chosen, a profile loaded);
-  /// else only those named differently now (a serial found, another rendered setup).
+  /// Each camera's rig from the source (PLUGINS-SPEC 8.9): what it knows, else the defaults; the
+  /// profile's rig, loaded after, goes over it. `reset`: every camera (a source chosen); else only
+  /// those the source names differently now (a camera found again by its serial keeps its rig).
   void sync_rig(const FrameSource& source, bool reset);
-  /// Where the rig comes from: "typed in" (any of it kept on this computer), "the source's", or
-  /// "defaults".
+  /// Where the rig comes from: "the profile's" (set by the profile, a person or a calibration),
+  /// "the source's", or "defaults".
   [[nodiscard]] std::string rig_origin() const;
   /// rig.preview: what camera `camera` would see with the rig as it is (a source that simulates eyes draws it).
   [[nodiscard]] Json rig_preview(int camera, int width) const;
-  /// Forgets what's kept for a camera's rig, or for what the cameras share (`camera` -1): the
-  /// source's again, or the defaults (rig.reset).
+  /// A camera's rig, or what the cameras share (`camera` -1), back as the profile has it, the
+  /// source's where it gives none (rig.reset).
   void reset_rig(int camera);
-  /// Keeps the rig of these cameras (by their source's names), and what they share, edited by a person.
-  void save_rig_edits(const std::vector<int>& cameras, bool shared);
   /// The cameras' model (oi/model/camera, PLUGINS-SPEC 8.14) made again from the rig's settings: the
   /// source's step's output, given to the model store.
   void update_camera_model();
@@ -765,14 +763,14 @@ class Tracker {
   std::vector<std::unique_ptr<Pipeline>> pipelines_;  // one per view (PLUGINS-SPEC 19.5); at least one, to declare
   std::vector<EyeRegion> run_views_;                  // the views: fixed while tracking, set by make_pipelines
   std::atomic<int> views_given_{0};                   // the frame-set steps' views on a face camera: 1 each eye, 2 both eyes
-  std::vector<std::string> rig_keys_;     // each camera's name when its rig was last set (camera_key)
-  std::string rig_shared_key_;            // the rig's name when what its cameras share was last set
-  // Where each camera's rig came from, for calibration.list (rig_origin()); read from any thread.
-  enum class RigOrigin : std::uint8_t { Defaults, Source, Kept };
+  std::vector<std::string> rig_keys_;     // each camera's name when its rig was last set from the source (camera_key)
+  std::string rig_shared_key_;            // the rig's name when what its cameras share was last set from it
+  // What the source gave the rig when last set from it (rig_values_of), and whether it said any of it
+  // (else the defaults): rig_origin() compares the rig with it. Read from any thread.
   mutable std::mutex rig_mutex_;
-  std::vector<RigOrigin> rig_origins_;
-  bool rig_shared_kept_ = false;
-  std::vector<bool> rig_from_source_;     // each camera's rig is the source's or the defaults, not kept
+  Json rig_given_ = Json::object();
+  bool rig_given_by_source_ = false;
+  std::atomic<int> rig_cameras_{0};       // the cameras the rig was set for
   std::vector<std::string> camera_view_defaults_;     // what the source said each camera sees, when last set from it
   std::vector<FrameSetStagePtr> frameset_stages_;  // run on the live thread, before the eyes
   // The steps' declarations and the samples' layout (PLUGINS-SPEC 3.10); guarded by

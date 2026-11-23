@@ -14,18 +14,14 @@
 
 namespace oi {
 
-/// A camera calibrated by the iris (PLUGINS-SPEC 8.14 (d)), the setup's, ballpark: the camera that
-/// shows an iris `iris_mm` wide (the subject's typical width) `iris_px` px across, round (the subject
-/// looking into it), with the front of the eye `distance_mm` from it. Nothing else of it is known, so
-/// everything scales with those two: its focal length (to the limbus, behind the cornea's front as
-/// the default eye has it), its axis at the center of its `sensor_width` × `sensor_height` frame, no
-/// distortion, in front of eye `eye` (0 left, 1 right; −1 both: the point between them) at that
-/// distance, where a typical head has it. Turned so the pupil shows where it was found, `pupil_at`
-/// (for both eyes, the pupils' midpoint): the default eye, its kappa typical, looking into it
-/// (aim_camera); NaN: the eye on its axis. Only what no iris shows is `was`'s: the mirror and what
-/// it's fixed to. False when a number isn't one.
+/// A camera calibrated by the iris (PLUGINS-SPEC 8.14 (d)), ballpark: `was` with the focal length
+/// that shows an iris `iris_mm` wide (the subject's typical width) `iris_px` px across, the default
+/// eye of `eye` (0 left, 1 right; −1 both, their mean) at its usual place looking into the camera,
+/// and its `sensor_width` × `sensor_height`. Where the camera is and where it points stay `was`'s,
+/// the rig's (the PI, 2026-11-23), its lens center and distortion too: the distance to the eye is
+/// the rig's, in `distance_mm` (to the cornea's front) when given. False when a number isn't one.
 bool camera_by_iris(const CameraRig& was, int eye, int sensor_width, int sensor_height, double iris_px, double iris_mm,
-                    double distance_mm, const Point& pupil_at, CameraRig& out);
+                    CameraRig& out, double* distance_mm = nullptr);
 
 /// `rig` turned about its own center, its roll as little as that takes, so the point `point` (the
 /// rig's frame, mm) shows at `at` (px). False when its lens isn't known or the point is behind it.

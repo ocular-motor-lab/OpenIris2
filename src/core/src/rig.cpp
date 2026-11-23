@@ -4,16 +4,13 @@
 #include <string_view>
 #include <algorithm>
 #include <cmath>
-#include <fstream>
 #include <mutex>
 #include <sstream>
 
 #include <nlohmann/json.hpp>
 
-#include "openiris/app_folders.hpp"
 #include "openiris/calibration.hpp"
 #include "openiris/eye_model.hpp"
-#include "openiris/log.hpp"
 #include "openiris/output_store.hpp"
 #include "openiris/outputs.hpp"
 #include "openiris/settings.hpp"
@@ -452,101 +449,6 @@ bool from_json(const Json& j, RigShared& r) {
   }
   r = std::move(out);
   return true;
-}
-
-namespace {
-
-std::mutex& rigs_mutex() {
-  static std::mutex m;
-  return m;
-}
-
-Json read_rigs_locked() {
-  const auto file = rigs_file();
-  if (file.empty()) return Json::object();
-  std::ifstream in(file);
-  if (!in) return Json::object();
-  Json j = Json::parse(in, nullptr, false);
-  return j.is_object() ? j : Json::object();
-}
-
-void write_rigs_locked(const Json& j) {
-  const auto file = rigs_file();
-  if (file.empty()) return;
-  std::error_code ec;
-  std::filesystem::create_directories(file.parent_path(), ec);
-  const auto tmp = std::filesystem::path(file).concat(".tmp");
-  {
-    std::ofstream out(tmp, std::ios::trunc);
-    out << j.dump(2) << '\n';
-    if (!out) {
-      log_warning("rig", "couldn't write " + tmp.string());
-      return;
-    }
-  }
-  std::filesystem::rename(tmp, file, ec);
-  if (ec) log_warning("rig", "couldn't write " + file.string() + ": " + ec.message());
-}
-
-}  // namespace
-
-std::filesystem::path rigs_file() {
-  const auto folder = preferences_folder();
-  return folder.empty() ? std::filesystem::path() : folder / "rigs.json";
-}
-
-bool saved_camera_rig(const std::string& key, CameraRig& rig) {
-  if (key.empty()) return false;
-  std::lock_guard lock(rigs_mutex());
-  const Json j = read_rigs_locked();
-  const auto cams = j.find("cameras");
-  if (cams == j.end() || !cams->is_object() || !cams->contains(key)) return false;
-  // Kept before each camera had its pose (PLUGINS-SPEC 8.14 decision 3), or before the lens in pixels
-  // and how it's known ((d)): not kept, so the source's again, with no conversion ("ok to reset rigs").
-  const Json& kept = (*cams)[key];
-  if (!kept.contains("position") || !kept.contains("focal_px") || !kept.contains("calibration")) return false;
-  CameraRig r;
-  if (!from_json(kept, r)) return false;
-  rig = r;
-  return true;
-}
-
-void save_camera_rig(const std::string& key, const CameraRig* rig) {
-  if (key.empty()) return;
-  std::lock_guard lock(rigs_mutex());
-  Json j = read_rigs_locked();
-  if (!j.contains("cameras") || !j["cameras"].is_object()) j["cameras"] = Json::object();
-  if (rig != nullptr) {
-    j["cameras"][key] = to_json(*rig);
-  } else {
-    j["cameras"].erase(key);
-  }
-  write_rigs_locked(j);
-}
-
-bool saved_rig_shared(const std::string& key, RigShared& shared) {
-  if (key.empty()) return false;
-  std::lock_guard lock(rigs_mutex());
-  const Json j = read_rigs_locked();
-  const auto rigs = j.find("rigs");
-  if (rigs == j.end() || !rigs->is_object() || !rigs->contains(key)) return false;
-  RigShared r;
-  if (!from_json((*rigs)[key], r)) return false;
-  shared = r;
-  return true;
-}
-
-void save_rig_shared(const std::string& key, const RigShared* shared) {
-  if (key.empty()) return;
-  std::lock_guard lock(rigs_mutex());
-  Json j = read_rigs_locked();
-  if (!j.contains("rigs") || !j["rigs"].is_object()) j["rigs"] = Json::object();
-  if (shared != nullptr) {
-    j["rigs"][key] = to_json(*shared);
-  } else {
-    j["rigs"].erase(key);
-  }
-  write_rigs_locked(j);
 }
 
 const CameraRig& Rig::camera(int camera) const {

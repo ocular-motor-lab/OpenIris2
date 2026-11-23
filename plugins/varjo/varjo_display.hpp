@@ -21,6 +21,9 @@ class TargetDisplay {
   /// Shows a target (opening the display if it isn't), or hides it (closing the display). Any thread;
   /// doesn't wait for the headset.
   void show(const ShownTarget& target);
+  /// Whether the target last shown is on the headset: a frame with it submitted (opening the display
+  /// takes a moment, VARJO-SPEC 11.1). True when it's hidden, or when the display couldn't open.
+  [[nodiscard]] bool shown() const;
 
  private:
   struct Impl;

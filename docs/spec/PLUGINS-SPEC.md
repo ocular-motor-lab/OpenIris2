@@ -1760,17 +1760,22 @@ own gaze is orthographic about the globe. *Not used yet:* the distortion (8.10, 
 **Steps read the cameras' model, `oi/model/camera`, never these settings**
 ([8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft), (c)): the source's
 output, which the core makes from them. `calibration.list` lists it under `given`, with its `source`
-("typed in", "the source's", "defaults").
+("the profile's", "the source's", "defaults").
 
-**Kept with the cameras** (8.10, decision 4): `rigs.json` in the preferences folder, each camera by
-its source's `camera_key()` (a FLIR camera by serial, which a rig typed in before the serial is known
-follows; a webcam by index), what they share by `rig_key()`; a person's edits are kept at once. With
-nothing kept, the source's geometry (`FrameSource::camera_rig()`, `rig_shared()`: the synthetic and
-rendered eyes, the sample videos, a webcam, a simulated Varjo headset), else the defaults. Machine
-settings: a profile neither saves nor resets them; a rig number resets to the source's;
-`rig.reset {"camera": N}` forgets a camera's, `rig.reset {}` what they share. **Recordings and
-calibration files keep a copy:** a recording's rig is the cameras' while it plays; a calibration
-file has the `rig.*` settings and each view's camera (`frames.cameras`), and a refit uses both.
+**Kept with the profile** (the PI, 2026-11-23, in place of 8.10's decision 4: *"lets put the rig
+settings in the profile … it does not depend on the user so it is calibrate once and keep with the
+profile. Maybe in the future we'll add ways to export just the rig and copy to other profiles"*): the
+`rig.*` settings are the profile's like any other, saved with it, and a change to them (typed, or a
+camera calibration) is an unsaved change; a built-in profile is kept by *Save as…*. Where the profile
+gives none, the source's geometry (`FrameSource::camera_rig()`, `rig_shared()`: the synthetic and
+rendered eyes, the sample videos, a webcam, a simulated Varjo headset), else the defaults: a profile
+loads the rig the source gives (`sync_rig`), then its own over it. A camera the source names
+differently (`camera_key()`: a FLIR camera's serial found) keeps a rig that was set, and takes the
+source's if it was the source's. `rig.reset {"camera": N}` puts a camera's back as the profile has it,
+`rig.reset {}` what they share. Nothing is kept on the computer (`rigs.json` went). **Recordings and
+calibration files keep a copy:** a recording's rig is the cameras' while it plays (the profile's set
+aside); a calibration file has the `rig.*` settings and each view's camera (`frames.cameras`), and a
+refit uses both.
 
 **Who reads it:** the 3D eye model (each camera's place and lens; the lights, for the cornea's center
 from the glints) and every reader of where the globe is (8.12); `head.sensor` and `head.slip`; the
@@ -2367,9 +2372,9 @@ true width, `iris_mm`, is what shows it so through the eye model (`iris_mm_showi
 never typed in, never the other way round. The eye model draws the limbus as the iris's edge too
 (8.5.3).
 
-**Found at calibration** (`find_limbus`, `iris_limbus.hpp`; not a step: nothing per frame). Every
-procedure of the 3D eye model looks for the limbus on the frames it keeps with their images (1 target
-and the grid at the center target, by hand on its frame, From eye movements on its first): on rays
+**Found at calibration** (`find_limbus`, `iris_limbus.hpp`; not a step: nothing per frame). Calibrate
+by hand looks for the limbus on its frame, and From eye movements on its first (1 target and the grid
+don't since 2026-11-23: they don't read the iris, below): on rays
 from the pupil's center in two fans of ±35° about horizontal, where the lids leave it clearest, from
 just past the pupil to six pupil radii (or past the limbus the eye model expects, whichever is
 farther: what's expected can be 2× off with an unknown rig), the strongest few steps from dark to
@@ -2412,11 +2417,12 @@ or set; the eye placed then takes the true width that shows it, the globe's size
 
 **Every procedure keeps it:** how the iris looks is a step's measure on the frames when one gives it
 (SAM's `oi/iris/size`, its median), else what it found on its frames, else the eye model in effect's
-`iris_px`. The fits (1 target, the grid) weigh the iris of the width expected
-(the typical width, or the model in effect's for 1 target, which keeps the rest of it) through the
-eye against how it looks, as far off as the true width may be (`prior.iris`, 0.4 mm); the eye fitted
-keeps `iris_px` and its `iris_mm` is what shows it, the width expected staying fixed across a fit's
-passes. Calibrate by hand starts the globe sized by the iris when it's known. From eye movements tries
+`iris_px`. **The fits (1 target, the grid) don't read the iris** (the PI, 2026-11-23: *"the
+calibration should not use the iris at all"*): the camera's calibration and the rig (the head's pose)
+give the scale, and when they're off, the eye fitted is bigger or farther than it is, its gaze the same
+after a grid (1 target keeps the gain the rig gives). The eye fitted keeps the width it had (the
+typical one, or the model in effect's for 1 target), `iris_px` unset; nor do they look for the
+limbus. The iris is for torsion, and for what's placed by it. Calibrate by hand starts the globe sized by the iris when it's known. From eye movements tries
 every globe with its iris kept, so torsion's rings stay on the tissue the image shows.
 
 **No setting** (the PI, 2026-11-22: *"no, I don't think we need it anywhere"*, *"nobody will know
@@ -2687,21 +2693,15 @@ calibration: the PI, *"maybe the main role of the iris size was camera calibrati
   pix to mm thats the camera. This is something we are doing only to get things ballpark and for
   the next subject it would work"*). The subject looks into the camera, so each iris shows round;
   on that frame each eye's iris is marked as a circle about its pupil (the finder proposes it,
-  8.13), and the distance from the camera to the front of the eye is typed, roughly. The camera is
-  then those two numbers, everything scaled with them (*"by the iris, the rest is not the typed
-  numbers. Things need to scale to make sense"*): in front of its eye at that distance, where a
-  typical head has the eye (a camera that sees both eyes, in front of the point between them, both
-  irises' mean); turned so the pupil shows where it was found, the default eye, its kappa typical,
-  looking into it (the frame says where the eye is: assuming it on the camera's axis put the demo's
-  eyes 58 mm apart and the two eyes' torsion 0.48° apart; aimed, 63 mm and 0.30°, against 0.26°
-  with the lens the eye model made up before); its focal length what
-  shows the iris that wide there (about the iris's width in pixels times the distance to the limbus,
-  2.6 mm behind the cornea's front, over the iris's width, the subject's typical 11.7 mm; off the
-  axis an iris looks a little wider, 1.6 % at 8°); its axis at the image's center (the frame's size
-  its sensor), no distortion; no lights (a light at the camera taken). It keeps only what no iris shows: the mirror and what it's fixed to. Its
-  direction is what one target's zero corrects. The iris the eye model measures afterwards, on its
-  own frames, is the subject's true width against this scale (the same subject: the width assumed,
-  give or take the marking).
+  8.13). **Only the focal length changes** (the PI, 2026-11-23: *"The iris calibration should not
+  change the position and orientations of cameras, just the focal length. and/or the sensor
+  size"*): the camera stays where the rig has it and points where it points, its lens center and
+  distortion as they were; its focal length is what shows the default eye's iris (the subject's
+  typical 11.7 mm, a camera that sees both eyes the irises' mean), at its usual place and looking
+  into the camera, that many pixels wide; its sensor is the frame's size. The distance is the
+  rig's, said, not typed (a typed one that disagreed with the rig made a camera in front of the eye,
+  level, wiping a placement: the XR-4, 2026-11-23). Until then it made the whole camera from the
+  iris and a typed distance, in front of the eye and turned to show the pupil where it was found.
 - **Typed in** opens Settings · Rig, where the numbers are: one of a camera's measured numbers typed
   makes it typed in.
 - **With the printed dot grid** (2026-11-22): the old OpenIris's *Tools > Camera calibration*
@@ -2727,7 +2727,7 @@ calibration: the PI, *"maybe the main role of the iris size was camera calibrati
   the pixels' shape (square), which a view this narrow can't measure, the mirror, what it's fixed
   to and the sensor's size. Shown with their error: the fit's RMS (px, and µm at the page), each
   view's, and each number's standard error from the residuals (each dot's error independent: a lower
-  bound). *Apply* sets every camera, `board`, all or none, kept on this computer and logged, and
+  bound). *Apply* sets every camera, `board`, all or none, in the profile's rig and logged, and
   the rig is drawn as Settings · Rig draws it. No OpenCV: finding the dots (a local threshold,
   round blobs, each center weighted by its darkness, numbered by walking the lattice) and the fit
   are the core's. k1 is kept in the rig; nothing reads the distortion yet. On grids ray-traced
@@ -2735,14 +2735,17 @@ calibration: the PI, *"maybe the main role of the iris size was camera calibrati
   0.01 %, the distance within 0.01 mm, the direction within 0.002°, through a mirror or not. Not yet
   tried on a printed page.
 - **How it's known is read, not typed:** Settings · Rig says it in words ("Calibration typed in",
-  "approximated by the iris's size", "with the printed dot grid", "Not calibrated") with *Forget its
-  calibration*, which makes it `none`. A person typing one of a camera's measured numbers (its pose,
+  "approximated by the iris's size", "with the printed dot grid", "Not calibrated"), for the whole
+  rig, in its *Camera calibration* card, with the two ways to measure every camera at once (*By the
+  iris*, *With the printed dot grid*: each opens its steps in Calibrate, while tracking) and *Forget*,
+  which makes every camera's `none` (the PI, 2026-11-23: *"not per camera, it should be the entire
+  rig"*). A person typing one of a camera's measured numbers (its pose,
   its lens, its distortion; not the mirror or what it's fixed to, stated, never measured) types it
   in: the change brings `rig.camera<N>.calibration` = `typed` with it, as one change (the settings'
   `set_brings`, for changes from the interface or a remote client, never code's).
 - **The screen is the rig's too** (the PI: *"the options in the calibration about the monitor.
   Should really come from the rig, no?"*): `rig.screen.monitor`, `.distance` and `.width`, kept with
-  the lights on this computer (`rigs.json`'s shared part), in place of `calibration.display.*`. Start
+  the lights (the profile's rig, what the cameras share), in place of `calibration.display.*`. Start
   calibration's *Options* shows it as the rig has it, and opens Settings · Rig to change it.
 - **Sources fill a camera's settings only when nothing is kept for it,** as before: the synthetic,
   rendered and Varjo sources their exact cameras (`typed`); a video file its frame's size, `none`;
@@ -3837,6 +3840,11 @@ setup that can show a target to one eye (an occluder, a headset, a haploscope):
 | `binocular` (default) | Binocular | each to both eyes, as before |
 | `monocular` | Monocular, both eyes | each place twice in a row, to the left eye then the right: (t1, L), (t1, R), (t2, L), … (2N targets) |
 | `left`, `right` | Monocular, left (right) eye only | each to that eye |
+
+With more than one target, in every mode, the center is shown again last, to the same eyes (the PI,
+2026-11-23: *"fixation number 1 was not collected very good … Add always a repeat of the center
+fixation at the end"*): a target of its own (N + 1 shown, 2N + 2 monocular), both looks fitted
+(`shown_to_eyes`).
 
 - **Each target says which eyes see it** (`TargetEyes`: both, left, right): the library's targets
   run ([8.1.1](#811-calibration-runs), `calibration_runs.cpp`) expands the procedure's targets when

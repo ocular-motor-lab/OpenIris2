@@ -46,6 +46,8 @@ class Headset {
   /// Shows a calibration target in the headset, or hides it (VARJO-SPEC 11). Drawn while the stream
   /// runs; a headset that can't draw ignores it.
   virtual void show_target(const ShownTarget& /*target*/) {}
+  /// Whether the target last shown is on the headset yet (FrameSource::target_shown).
+  [[nodiscard]] virtual bool target_shown() const { return true; }
 };
 
 /// Opens a session with Varjo Base and finds the eye camera stream; throws with a clear message if

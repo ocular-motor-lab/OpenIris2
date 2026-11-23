@@ -45,16 +45,21 @@ std::string eyes_mode(const RunControl& core) {
 
 /// The targets as shown in `mode`, into `shown` and each one's eyes into `eyes`: monocular, each place
 /// twice in a row, to the left eye then the right (the PI, 2026-11-20: what slips or drifts over the
-/// run falls on both eyes alike); otherwise once, to both or to the one eye.
+/// run falls on both eyes alike); otherwise once, to both or to the one eye. With more than one
+/// target, the center is shown again last (the PI, 2026-11-23: the first look at it is often late,
+/// the subject still finding it): a target of its own, both looks fitted.
 void shown_to_eyes(const std::vector<Target>& targets, const std::string& mode, std::vector<Target>& shown,
                    std::vector<TargetEyes>& eyes) {
-  for (const Target& t : targets) {
+  auto show = [&](const Target& t) {
     shown.push_back(t);
     eyes.push_back(mode == "monocular" ? TargetEyes::Left : target_eyes(mode));
-    if (mode != "monocular") continue;
+    if (mode != "monocular") return;
     shown.push_back(t);
     eyes.push_back(TargetEyes::Right);
-  }
+  };
+  for (const Target& t : targets) show(t);
+  if (targets.size() < 2) return;
+  if (const auto center = std::find_if(targets.begin(), targets.end(), at_center); center != targets.end()) show(*center);
 }
 
 /// " (left eye)", " (right eye)", or nothing for both: a target's event.
@@ -77,6 +82,7 @@ class TargetsRun : public CalibrationRun {
     // The targets' timing in the samples' own time (a camera's clock; the host's without one): the
     // subject's, whatever the pace the frames are processed at.
     const double t = sample_time(f.sample->info);
+    const bool shown = core_.target_shown();  // a headset's display may still be opening
     int show = -1;
     bool began = false, ended_collecting = false;
     {
@@ -88,7 +94,9 @@ class TargetsRun : public CalibrationRun {
         phase_start_ = t;
         show = 0;
       } else if (!collecting_) {
-        if (t - phase_start_ >= settle_) {
+        if (!shown) {
+          phase_start_ = t;  // not seen yet: the settle starts once it is
+        } else if (t - phase_start_ >= settle_) {
           collecting_ = true;
           phase_start_ = t;
           began = true;

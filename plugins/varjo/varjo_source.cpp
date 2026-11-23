@@ -259,6 +259,11 @@ class VarjoSource : public FrameSource {
 
   /// The real headset draws the targets (VARJO-SPEC 11); the simulated one has nobody to show them to.
   [[nodiscard]] bool draws_targets() const override { return !simulated(); }
+  /// Its display opens with the first target, which takes a moment: the run waits for it.
+  [[nodiscard]] bool target_shown() const override {
+    std::lock_guard lock(mutex_);
+    return !headset_ || headset_->target_shown();
+  }
 
   /// The real headset draws it, for the eyes that see it (VARJO-SPEC 11).
   void show_target(bool visible, double h_deg, double v_deg, double distance_mm, TargetEyes eyes) override {
