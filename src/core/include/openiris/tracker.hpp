@@ -65,6 +65,10 @@ struct TrackerStats {
   std::string source;
   std::vector<std::uint64_t> grabbed;      ///< Frames per camera.
   std::vector<std::uint64_t> camera_gaps;  ///< Missing frame numbers per camera: every frame lost before tracking.
+  /// Per camera, seconds since its last frame while tracking live cameras (0 otherwise, and for a
+  /// file): one unplugged, a headset taken off. Past 2 s, a no_frames event (SPEC 15.2).
+  std::vector<double> no_frames_s;
+  std::string no_frames_hint;  ///< Why the source may send none, for people (FrameSource::when_no_frames).
   /// Of the camera gaps, per camera, frames lost because no pool frame was free when the camera
   /// had one; the rest the camera itself (or its cable, driver) lost.
   std::vector<std::uint64_t> lost_no_free_frame;
@@ -620,6 +624,9 @@ class Tracker {
   std::string save_calibration_run(CalibrationRunInfo info, const FitResult& result,
                                    const std::vector<TaggedSample>& samples, const std::vector<HeldImage>* images = nullptr);
   void camera_loop(int camera);
+  /// Live cameras that go quiet: a no_frames event once one has sent nothing for 2 s, and
+  /// frames_again when it's back (SPEC 15.2). Its own thread, as the others wait on the frames.
+  void watch_loop(int cameras, const std::string& hint);
   void sync_loop();
   /// The steps that read ahead (PLUGINS-SPEC 23.3), on a thread of their own, behind the live path.
   void ahead_loop();
@@ -848,6 +855,11 @@ class Tracker {
   // Counters.
   std::array<std::atomic<std::uint64_t>, kMaxCameras> grabbed_{};
   std::array<std::atomic<std::uint64_t>, kMaxCameras> gaps_{};
+  std::array<std::atomic<double>, kMaxCameras> last_frame_at_{};  // now() at each camera's last frame
+  std::thread watch_thread_;  // watch_loop, while tracking live cameras
+  std::mutex watch_mutex_;
+  std::condition_variable watch_cv_;
+  bool watch_quit_ = false;
   std::atomic<std::uint64_t> pool_exhausted_{0};
   std::array<std::atomic<std::uint64_t>, kMaxCameras> lost_no_free_frame_{};
   std::atomic<std::uint64_t> lost_recording_behind_{0};

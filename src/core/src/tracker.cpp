@@ -2300,6 +2300,11 @@ Json Tracker::calibration_status() const {
     }
     live = run_.live;
   }
+  // A headset draws the targets itself (FrameSource::draws_targets): no screen of the app's shows them.
+  {
+    std::shared_lock lock(source_mutex_);
+    j["drawn_by_source"] = source_ && source_->draws_targets();
+  }
   // How the run stands, as it says (the phase and progress are the fit's while fitting).
   if (live) {
     const Json status = live->run->status();
@@ -2501,9 +2506,10 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
   }
   // Where the models fitted put the gaze of each frame collected at each target, per eye (and both
   // eyes', when the calibration gives that): the gaze field's points (UI-SPEC 12, calibration.points),
-  // from the frames and the fit alone. Every frame, once (one chosen on a file counts once here).
+  // from the frames and the fit alone. Every frame, once (one chosen on a file counts once here). And
+  // each frame's pupil in its image, fitted or not: what a run that didn't fit still shows.
   Json result_targets = Json::array();
-  if (c.calibration && r.ok) {
+  if (c.calibration) {
     ModelStore fitted_store;
     for (const auto& m : r.models) fitted_store.set(m);
     if (const auto cameras = models_.get(out::ModelCamera::kId)) fitted_store.give(*cameras);
@@ -2514,9 +2520,16 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
     }
     if (by_target.size() > 1) {
       for (const auto& [target, frames] : by_target) {
-        Json one = {{"at", {frames.front()->at.h, frames.front()->at.v}}};
+        Json one = {{"at", {frames.front()->at.h, frames.front()->at.v}}, {"seen_by", to_string(frames.front()->seen_by)}};
         Json points[3] = {Json::array(), Json::array(), Json::array()};
+        Json pupils[2] = {Json::array(), Json::array()};
         for (const TaggedSample* frame : frames) {
+          for (const Eye eye : kEyes) {
+            const auto p = frame->sample->read<out::PupilCenter>(eye);
+            const ViewInfo* vi = frame->sample->view_info(eye);
+            if (p.good() && vi && vi->tracked) pupils[index(eye)].push_back({p->center.x, p->center.y});
+          }
+          if (!r.ok) continue;
           auto b = SampleBlock::copy_of(*frame->sample);
           {
             std::lock_guard lock(apply_mutex_);  // the live loop's turn between frames
@@ -2532,6 +2545,11 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
         for (int e = 0; e < 3; ++e) {
           if (!points[e].empty()) one[kKey[e]] = std::move(points[e]);
         }
+        Json pupil = Json::object();  // px, the image's: as the cameras saw the eyes at this target
+        for (int e = 0; e < 2; ++e) {
+          if (!pupils[e].empty()) pupil[kKey[e]] = std::move(pupils[e]);
+        }
+        if (!pupil.empty()) one["pupil"] = std::move(pupil);
         result_targets.push_back(std::move(one));
       }
     }
@@ -3689,8 +3707,17 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
     helper_thread_ = std::thread([this] { helper_loop(); });
     live_thread_ = std::thread([this] { live_loop(); });
     sync_thread_ = std::thread([this] { sync_loop(); });
+    const double started = now();
+    for (auto& t : last_frame_at_) t.store(started, std::memory_order_relaxed);
     for (int c = 0; c < static_cast<int>(cams.size()); ++c) {
       camera_threads_.emplace_back([this, c] { camera_loop(c); });
+    }
+    if (!source_->capabilities().seekable) {  // live cameras: a file pauses, and that's no fault
+      {
+        std::lock_guard lock(watch_mutex_);
+        watch_quit_ = false;
+      }
+      watch_thread_ = std::thread([this, n = static_cast<int>(cams.size()), hint = source_->when_no_frames()] { watch_loop(n, hint); });
     }
     states_.transition(State::Tracking);
     add_event("core", "tracking started (" + source_->name() + ")");
@@ -3718,6 +3745,12 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
 }
 
 void Tracker::join_threads() {
+  {
+    std::lock_guard lock(watch_mutex_);
+    watch_quit_ = true;
+  }
+  watch_cv_.notify_all();
+  if (watch_thread_.joinable()) watch_thread_.join();
   running_ = false;
   if (source_) source_->stop();
   if (ingest_) ingest_->close();
@@ -4382,6 +4415,7 @@ void Tracker::camera_loop(int camera) {
         if (running_ && cameras_active_.fetch_sub(1) == 1) ingest_->close();
         return;
       }
+      last_frame_at_[static_cast<std::size_t>(camera)].store(now(), std::memory_order_relaxed);
       const auto n = f->info().frame_number;
       if (have_last && n > last_number + 1) {
         const std::uint64_t missing = n - last_number - 1;
@@ -4401,6 +4435,41 @@ void Tracker::camera_loop(int camera) {
     }
   } catch (const std::exception& e) {
     fail(std::string("camera ") + std::to_string(camera) + ": " + e.what());
+  }
+}
+
+void Tracker::watch_loop(int cameras, const std::string& hint) {
+  configure_current_thread("oi-watch", ThreadPriority::Normal);
+  constexpr double kQuiet = 2.0;  // s without a frame before it's said
+  std::array<double, kMaxCameras> since{};  // when the quiet that was said began; 0: none said
+  auto event = [&](const char* type, int camera, double seconds, const std::string& message, LogLevel level) {
+    Event e;
+    e.time = now();
+    e.frame_number = last_frame_number_.load();
+    e.source = "core";
+    e.type = type;
+    e.data = {{"camera", camera}, {"seconds", seconds}};
+    e.message = message;
+    log(level, "core", e.message);
+    add_event(std::move(e));
+  };
+  std::unique_lock lock(watch_mutex_);
+  while (!watch_cv_.wait_for(lock, std::chrono::milliseconds(250), [&] { return watch_quit_; })) {
+    const double t = now();
+    for (int c = 0; c < cameras; ++c) {
+      const auto i = static_cast<std::size_t>(c);
+      const double last = last_frame_at_[i].load(std::memory_order_relaxed);
+      char text[96];
+      if (since[i] == 0 && t - last >= kQuiet) {
+        since[i] = last;
+        std::snprintf(text, sizeof text, "camera %d: no frames for %.0f s, unplugged or stopped", c, t - last);
+        event("no_frames", c, t - last, text + (hint.empty() ? "" : " (" + hint + ")"), LogLevel::Warning);
+      } else if (since[i] != 0 && last > since[i]) {
+        std::snprintf(text, sizeof text, "camera %d: frames again, after %.1f s without", c, last - since[i]);
+        event("frames_again", c, last - since[i], text, LogLevel::Info);
+        since[i] = 0;
+      }
+    }
   }
 }
 
@@ -5244,9 +5313,13 @@ TrackerStats Tracker::stats() const {
   st.teaching = teaching_.load();
   st.playback_calibrated = calibrated_on_file_.load();
   const int n = source_ ? static_cast<int>(source_->cameras().size()) : 0;
+  const bool live = n > 0 && running_.load() && !source_->capabilities().seekable;  // as watch_loop
+  const double t_now = now();
+  if (live) st.no_frames_hint = source_->when_no_frames();
   for (int c = 0; c < n; ++c) {
     st.grabbed.push_back(grabbed_[static_cast<std::size_t>(c)].load());
     st.camera_gaps.push_back(gaps_[static_cast<std::size_t>(c)].load());
+    st.no_frames_s.push_back(live ? std::max(0.0, t_now - last_frame_at_[static_cast<std::size_t>(c)].load()) : 0.0);
     st.lost_no_free_frame.push_back(lost_no_free_frame_[static_cast<std::size_t>(c)].load());
   }
   st.lost_recording_behind = lost_recording_behind_.load();
@@ -5338,6 +5411,8 @@ TrackerStats stats_from_json(const Json& j) {
   s.source = j.value("source", std::string());
   s.grabbed = j.value("grabbed", std::vector<std::uint64_t>{});
   s.camera_gaps = j.value("camera_gaps", std::vector<std::uint64_t>{});
+  s.no_frames_s = j.value("no_frames_s", std::vector<double>{});
+  s.no_frames_hint = j.value("no_frames_hint", std::string());
   s.lost_no_free_frame = j.value("lost_no_free_frame", std::vector<std::uint64_t>{});
   s.lost_recording_behind = j.value("lost_recording_behind", std::uint64_t{0});
   s.pool_exhausted = j.value("pool_exhausted", std::uint64_t{0});
@@ -5428,6 +5503,8 @@ Json Tracker::stats_json() const {
       {"source", s.source},
       {"grabbed", s.grabbed},
       {"camera_gaps", s.camera_gaps},
+      {"no_frames_s", s.no_frames_s},
+      {"no_frames_hint", s.no_frames_hint},
       {"lost_no_free_frame", s.lost_no_free_frame},
       {"lost_recording_behind", s.lost_recording_behind},
       {"pool_exhausted", s.pool_exhausted},
@@ -6372,9 +6449,10 @@ void Tracker::register_commands() {
                  StateSet::all(), [this](const Json&) { return calibration_status(); }});
   commands_.add({"calibration.points",
                  "The last result's frames as its fit puts them (UI-SPEC 12): {\"time\"} the result's, and at each "
-                 "target ({\"at\": [h, v]}) every frame's gaze, each eye's (\"left\", \"right\") and both eyes' "
-                 "(\"both\") when the calibration gives that, Fick angles [h, v] in degrees. Empty after a run "
-                 "without targets, stopped, or while one runs.",
+                 "target ({\"at\": [h, v]}, \"seen_by\") every frame's gaze, each eye's (\"left\", \"right\") and both "
+                 "eyes' (\"both\") when the calibration gives that, Fick angles [h, v] in degrees (none when it didn't "
+                 "fit); and \"pupil\": each eye's pupil center on every frame, [x, y] in its image's pixels, fitted "
+                 "or not. Empty after a run without targets, stopped, or while one runs.",
                  StateSet::all(), [this](const Json&) {
                    std::lock_guard lock(procedure_mutex_);
                    return last_points_.is_object() ? last_points_ : Json{{"targets", Json::array()}};

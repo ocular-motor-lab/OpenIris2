@@ -251,6 +251,15 @@ class VarjoSource : public FrameSource {
   /// both eyes, as an eye behind a cover keeps following the other.
   SimulatedSubject* subject() override { return &subject_; }
 
+  /// The headset's eye cameras stream only while it's on and worn: its presence sensor sees a head
+  /// (VARJO-SPEC 8.1).
+  [[nodiscard]] std::string when_no_frames() const override {
+    return simulated() ? std::string() : "a Varjo headset's eye cameras send frames only while it's on and worn";
+  }
+
+  /// The real headset draws the targets (VARJO-SPEC 11); the simulated one has nobody to show them to.
+  [[nodiscard]] bool draws_targets() const override { return !simulated(); }
+
   /// The real headset draws it, for the eyes that see it (VARJO-SPEC 11).
   void show_target(bool visible, double h_deg, double v_deg, double distance_mm, TargetEyes eyes) override {
     std::lock_guard lock(mutex_);

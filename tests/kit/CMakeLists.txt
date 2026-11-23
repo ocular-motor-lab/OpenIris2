@@ -21,3 +21,8 @@ add_executable(kit_check kit_check.cpp)
 target_link_libraries(kit_check PRIVATE oi_plugin_kit_example OpenIris2::core)
 target_compile_definitions(kit_check PRIVATE KIT_PLUGINS_DIR="$<TARGET_FILE_DIR:openiris-kit_example>")
 set_target_properties(kit_check PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin$<0:>)  # one folder, any configuration
+if(WIN32)  # no rpath on Windows: the core's DLL beside the check (the app has its own beside it)
+  add_custom_command(TARGET kit_check POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_RUNTIME_DLLS:kit_check> $<TARGET_FILE_DIR:kit_check>
+    COMMAND_EXPAND_LISTS)
+endif()

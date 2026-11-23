@@ -1017,7 +1017,10 @@ recover them. *As built,* it follows from the files rather than one table: `fram
 recorded frame of each camera (a gap in its frame numbers is a frame the camera dropped); a frame
 set the live path skipped has no row in the samples; each loss is an event (`frames_dropped`: at
 the camera, the recording behind, no free frame in the pool, unpaired, not recorded), and the
-sidecar's summary counts them.
+sidecar's summary counts them. A live camera that sends nothing at all (unplugged, a headset taken
+off or turned off) loses no frame numbers, so it's watched apart: after 2 s without a frame, a
+`no_frames` event (`camera`, `seconds`; with the source's reason, `FrameSource::when_no_frames`),
+and `frames_again` when it's back; the status bar says it after 1 s (`no_frames_s` in the stats).
 
 ### 15.3 Data files
 

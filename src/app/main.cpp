@@ -7533,6 +7533,134 @@ class App {
     if (ui::icon_button("start", Icon::Reset, "Start again", Tone::Ghost)) placing_start_again(e);
   }
 
+  /// Each eye's pupil in its camera's image beside the targets' field, image pixels (y down), each eye
+  /// scaled to where its pupil has been, one scale for x and y. While a procedure shows its targets:
+  /// every frame since it started faint, the last 0.3 s as a line, now as a dot. After it, fitted or
+  /// not: the last run's frames (calibration.points), each target's median numbered. Uncalibrated,
+  /// it's what shows the eyes went to the targets, and the targets' grid shows in it as each camera
+  /// sees it: mirrored, rolled, squeezed.
+  void draw_raw_pupils(const oi::Json& status, ImVec2 p0, float side) {
+    const bool live = status.value("active", false);
+    struct Point {
+      double x, y;
+      bool recent;  // live: the last 0.3 s, joined by a line
+    };
+    struct Mark {
+      double x, y;
+      int number;  // the target's, from 1
+    };
+    std::vector<Point> points[2];
+    std::vector<Mark> marks[2];
+    static const char* const kKey[] = {"left", "right"};
+    if (live) {
+      const std::string run = status.value("component", std::string()) + "/" + status.value("procedure", std::string());
+      if (run != pupils_run_) {
+        pupils_run_ = run;
+        pupils_since_ = client_->now();
+      }
+      const oi::Traces traces = client_->trace_since(pupils_since_, 3000);
+      const double recent = client_->now() - 0.3;
+      static const char* const kX[] = {"left_pupil_center_x", "right_pupil_center_x"};
+      static const char* const kY[] = {"left_pupil_center_y", "right_pupil_center_y"};
+      for (int e = 0; e < 2; ++e) {
+        const auto* xs = traces.column(kX[e]);
+        const auto* ys = traces.column(kY[e]);
+        for (std::size_t i = 0; xs && ys && i < xs->size(); ++i) {
+          // A blink's gap breaks the line: NaN kept, as a point that isn't drawn.
+          points[e].push_back({(*xs)[i], (*ys)[i], traces.t[i] >= recent});
+        }
+      }
+    } else {
+      pupils_run_.clear();
+      auto median = [](std::vector<double> v) {
+        auto mid = v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2);
+        std::nth_element(v.begin(), mid, v.end());
+        return *mid;
+      };
+      int number = 0;
+      for (const auto& t : gaze_points_) {
+        ++number;
+        const oi::Json pupil = t.value("pupil", oi::Json::object());
+        for (int e = 0; e < 2; ++e) {
+          std::vector<double> xs, ys;
+          for (const auto& q : pupil.value(kKey[e], oi::Json::array())) {
+            xs.push_back(q[0].get<double>());
+            ys.push_back(q[1].get<double>());
+            points[e].push_back({xs.back(), ys.back(), false});
+          }
+          if (!xs.empty()) marks[e].push_back({median(xs), median(ys), number});
+        }
+      }
+    }
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    static const char* const kName[] = {"Left", "Right"};
+    const ImU32 kColor[] = {col::kLeft, col::kRight};
+    const float gap = 8, box_h = (side - gap) * 0.5f, head_h = 22;
+    for (int e = 0; e < 2; ++e) {
+      const ImVec2 b0(p0.x, p0.y + static_cast<float>(e) * (box_h + gap));
+      const ImVec2 b1(b0.x + side, b0.y + box_h);
+      dl->AddRectFilled(b0, b1, col::kField, 6);
+      double x0 = INFINITY, x1 = -INFINITY, y0 = INFINITY, y1 = -INFINITY;
+      for (const Point& p : points[e]) {
+        if (std::isnan(p.x) || std::isnan(p.y)) continue;
+        x0 = std::min(x0, p.x);
+        x1 = std::max(x1, p.x);
+        y0 = std::min(y0, p.y);
+        y1 = std::max(y1, p.y);
+      }
+      char head[96];
+      if (!(x1 >= x0)) {
+        std::snprintf(head, sizeof head, "%s eye · %s", kName[e], live ? "no pupil yet" : "no pupil in the last run");
+        dl->AddText(ImVec2(b0.x + 8, b0.y + 5), col::kTextDim, head);
+        continue;
+      }
+      // One scale for both axes: where the pupil has been and a margin, at least 20 px across.
+      const double s = std::min(side / (std::max(x1 - x0, 20.0) * 1.2), (box_h - head_h) / (std::max(y1 - y0, 20.0) * 1.2));
+      const double cx = (x0 + x1) * 0.5, cy = (y0 + y1) * 0.5;
+      const ImVec2 c((b0.x + b1.x) * 0.5f, b0.y + head_h + (box_h - head_h) * 0.5f);
+      auto at = [&](double x, double y) {
+        return ImVec2(c.x + static_cast<float>((x - cx) * s), c.y + static_cast<float>((y - cy) * s));
+      };
+      const ImU32 faint = (kColor[e] & 0x00FFFFFF) | (70u << 24), line = (kColor[e] & 0x00FFFFFF) | (210u << 24);
+      dl->PushClipRect(b0, b1, true);
+      ImVec2 prev(NAN, NAN), now(NAN, NAN);
+      for (const Point& p : points[e]) {
+        if (std::isnan(p.x) || std::isnan(p.y)) {
+          prev = ImVec2(NAN, NAN);
+          continue;
+        }
+        const ImVec2 q = at(p.x, p.y);
+        if (p.recent) {
+          if (!std::isnan(prev.x)) dl->AddLine(prev, q, line, 1.5f);
+          prev = q;
+        } else {
+          dl->AddCircleFilled(q, 1.5f, faint);
+        }
+        now = q;
+      }
+      if (live && !std::isnan(now.x)) dl->AddCircleFilled(now, 5, kColor[e]);
+      for (const Mark& m : marks[e]) {
+        const ImVec2 q = at(m.x, m.y);
+        dl->AddCircle(q, 6, kColor[e], 0, 1.5f);
+        char n[8];
+        std::snprintf(n, sizeof n, "%d", m.number);
+        dl->AddText(ImVec2(q.x + 7, q.y - 7), col::kText, n);
+      }
+      dl->PopClipRect();
+      std::snprintf(head, sizeof head, "%s pupil%s · x %.0f–%.0f, y %.0f–%.0f px", kName[e], live ? "" : ", last run", x0, x1, y0,
+                    y1);
+      dl->AddText(ImVec2(b0.x + 8, b0.y + 5), col::kTextDim, head);
+    }
+    if (ImGui::IsMouseHoveringRect(p0, ImVec2(p0.x + side, p0.y + side))) {
+      ui::tooltip("%s", live ? "Each pupil's center in its camera's image (pixels, y down), uncalibrated: every frame since "
+                               "the procedure started, the last 0.3 s as a line. The targets' grid shows here as each camera "
+                               "sees it."
+                             : "Each pupil's center in its camera's image (pixels, y down) on every frame the last run "
+                               "collected, fitted or not; each target's median numbered, in the order shown. The targets' "
+                               "grid as each camera saw it.");
+    }
+  }
+
   /// Where the eyes look, in degrees, over the targets of the gaze procedure: the targets as
   /// rings (the one shown filled), each eye's gaze with a short trail.
   /// The gaze field: the targets and each eye's gaze on them, live, with the eyes' images beside it,
@@ -7621,11 +7749,22 @@ class App {
       }
     }
     const bool show_points = !status.value("active", false) && !gaze_points_.empty() && !result.contains("replaced");
+    // While targets are shown, the pupils in their images beside the field (the PI: "the target in
+    // screen coordinates and the eye position in raw coordinates"): uncalibrated, it's what says the
+    // eyes go to the targets.
+    // And after it, fitted or not, the last run's (the PI: "even if it does not fit it would be nice
+    // to see the last results").
+    bool last_pupils = false;
+    for (const auto& t : gaze_points_) last_pupils = last_pupils || t.contains("pupil");
+    const bool pupils = (status.value("active", false) && status.contains("at") && stats_.playback.empty()) ||
+                        (show_points && last_pupils);
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const float eyes_w = thumbs_width(avail.x), eyes_gap = 16;  // the eyes, on the right
-    const float side = std::max(100.0f, std::min(avail.x - eyes_w - eyes_gap, avail.y) - 8);
+    const float room = avail.x - eyes_w - eyes_gap;
+    const float side = std::max(100.0f, std::min(pupils ? (room - eyes_gap) * 0.5f : room, avail.y) - 8);
     const ImVec2 top = ImGui::GetCursorScreenPos();
-    const ImVec2 p0(top.x + (avail.x - eyes_w - eyes_gap - side) * 0.5f, top.y);
+    const ImVec2 p0(top.x + (pupils ? 0.0f : (room - side) * 0.5f), top.y);
+    if (pupils) draw_raw_pupils(status, ImVec2(p0.x + side + eyes_gap, top.y), side);
     const ImVec2 c(p0.x + side * 0.5f, p0.y + side * 0.5f);
     // Fick angles from the point between the eyes (the targets', PLUGINS-SPEC 8.3) to the field.
     const float scale = side * 0.5f / static_cast<float>(extent);
@@ -7722,9 +7861,13 @@ class App {
         said += (said.empty() ? "" : ", ") + std::string(buf);
       }
       std::snprintf(buf, sizeof buf, "%zu frames at %zu targets", frames, gaze_points_.size());
-      const std::string head = "Calibrated " + gaze_points_time_ + ", as its fit puts them: " + buf +
-                               (said.empty() ? std::string() : "; from their targets, at the median, " + said);
-      dl->AddText(ImVec2(p0.x + 8, p0.y + 6), col::kTextDim, head.c_str());
+      // Not fitted: why, here too (its frames are beside it, in the pupils' images).
+      const bool fitted = result.value("ok", false);
+      const std::string head = fitted ? "Calibrated " + gaze_points_time_ + ", as its fit puts them: " + buf +
+                                            (said.empty() ? std::string() : "; from their targets, at the median, " + said)
+                                      : "Not fitted " + gaze_points_time_ + ": " + result.value("message", std::string());
+      dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(p0.x + 8, p0.y + 6), fitted ? col::kTextDim : col::kWarn,
+                  head.c_str(), nullptr, side - 16);
     }
     for (int e = 0; e < 3; ++e) {
       const ImU32 ec = kColor[e];
@@ -7844,7 +7987,8 @@ class App {
   /// there, then holds while samples are collected. Esc stops.
   void draw_target_window() {
     const oi::Json st = calibration_status();
-    if (!st.value("active", false) || st.value("by_hand", false) || !st.contains("at")) {
+    // A headset draws them itself: this screen stays free to watch the procedure (Calibrate).
+    if (!st.value("active", false) || st.value("by_hand", false) || !st.contains("at") || st.value("drawn_by_source", false)) {
       target_shown_ = -1;
       return;
     }
@@ -13299,6 +13443,18 @@ class App {
     std::snprintf(buf, sizeof buf, "Source: %s", source_line().c_str());
     item(running() ? col::kGood : col::kTextFaint, buf, "Where the images come from. Change it in Setup.");
     if (running()) {
+      // A live camera gone quiet (SPEC 15.2): the tracker waits for its next frame, so say so.
+      double quiet = 0;
+      for (const double q : s.no_frames_s) quiet = std::max(quiet, q);
+      if (quiet >= 1.0) {
+        std::snprintf(buf, sizeof buf, "No frames for %.0f s", quiet);
+        const std::string help = "The cameras have sent nothing for that long: one unplugged, stopped, or its driver" +
+                                 (s.no_frames_hint.empty() ? std::string(".") : "; " + s.no_frames_hint + ".") +
+                                 " Tracking goes on as soon as they send again.";
+        item(col::kBad, buf, help.c_str());
+      }
+    }
+    if (running()) {
       const double p999 = s.latency.p999 * 1e3;
       const ImU32 lat_col = std::isnan(p999) ? col::kTextFaint : p999 < 2 ? col::kGood : p999 < 5 ? col::kWarn : col::kBad;
       std::snprintf(buf, sizeof buf, "Latency 99.9%%: %.2f ms", p999);
@@ -13794,6 +13950,8 @@ class App {
   bool gaze_overlay_ = false;  // the gaze on the calibration screen, over everything (Calibrate)
   oi::Json gaze_points_ = oi::Json::array();  // the last calibration's frames, at each target (calibration.points)
   std::string gaze_points_time_;              // the result they're from
+  std::string pupils_run_;                    // the procedure the raw pupils are drawn for (draw_raw_pupils)
+  double pupils_since_ = 0;                   // when it started, the engine's clock
   int target_shown_ = -1;     // the calibration target on screen, and since when
   double target_since_ = 0;  // a step card to scroll to (clicked in the diagram)
   int settings_last_tab_ = -1;

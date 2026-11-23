@@ -158,6 +158,15 @@ class FrameSource {
   /// eye its own image, draws it for those only; the other eye is still measured. Called beside
   /// subject()'s look_at, which is for a source that simulates the eyes; cameras ignore it.
   virtual void show_target(bool visible, double h_deg, double v_deg, double distance_mm, TargetEyes eyes) {}
+  /// Whether show_target puts the targets where the subject sees them (a headset's displays): then no
+  /// screen of the app's shows them (calibration.status: drawn_by_source), and its window stays free
+  /// to watch the procedure.
+  [[nodiscard]] virtual bool draws_targets() const { return false; }
+
+  /// Why this source may send no frames while it runs, for people (a headset's cameras while it isn't
+  /// worn): said with the tracker's warning that a camera has gone quiet (SPEC 15.2). Empty: nothing
+  /// to add to "unplugged or stopped".
+  [[nodiscard]] virtual std::string when_no_frames() const { return {}; }
 
  protected:
   Pacing pacing_ = Pacing::RealTime;
