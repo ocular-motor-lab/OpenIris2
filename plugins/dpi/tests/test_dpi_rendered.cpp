@@ -315,11 +315,11 @@ TEST_CASE("dpi on the goggles' rendered eyes: P1 isn't the lit skin, P4 isn't P1
     const RigView rig = rig_view(p, camera, eye);
     mm_per_px = rig.view.mm_per_px;
     // The rig's default eye, its pupil at the rough center (glints.p1's dpi/p1_predicted).
-    const Eye3D on_rig{.center = rig.view.place, .shape = {}, .kappa_h = 0.0, .kappa_v = 0.0, .camera = rig.view.rig_camera};
+    const Eye3D on_rig{.rest_center = rig.view.place, .shape = {}, .kappa_h = 0.0, .kappa_v = 0.0, .camera = rig.view.rig_camera};
     Vec3 axis;
     Point predicted;
     REQUIRE(eye_pupil_axis(on_rig, around.x, around.y, axis));
-    REQUIRE(eye_glint(on_rig, axis, on_rig.center + rig.lights[0], predicted.x, predicted.y));
+    REQUIRE(eye_glint(on_rig, axis, on_rig.rest_center + rig.lights[0], predicted.x, predicted.y));
     worst_prediction = std::max(worst_prediction, std::hypot(predicted.x - t1.x, predicted.y - t1.y) * mm_per_px);
     dpi::P1Params lit;  // the defaults: lights, searched within 100 px of where the light puts P1
     lit.threshold = 230;

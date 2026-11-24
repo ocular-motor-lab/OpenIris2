@@ -76,6 +76,26 @@ std::vector<fs::path> model_folders() {
   return out;
 }
 
+std::vector<fs::path> population_folders() {
+  std::vector<fs::path> out;
+  if (const char* env = std::getenv("OPENIRIS_POPULATIONS"); env && *env) out.emplace_back(env);
+  if (const fs::path dir = program_folder(); !dir.empty()) {
+#if defined(__APPLE__)
+    out.push_back(dir.parent_path() / "Resources" / "populations");
+#elif defined(_WIN32)
+    out.push_back(dir / "populations");
+#else
+    out.push_back(dir.parent_path() / "share" / "openiris2" / "populations");
+#endif
+  }
+  for (const fs::path& plugins : plugin_folders()) out.push_back(plugins / "populations");
+  out.emplace_back("populations");
+#if defined(OPENIRIS_POPULATIONS_DIR)
+  out.emplace_back(OPENIRIS_POPULATIONS_DIR);
+#endif
+  return out;
+}
+
 namespace {
 
 void add_unique(std::vector<fs::path>& out, fs::path p) {

@@ -480,6 +480,10 @@ struct Scene {
   Camera cam;
   M3 R_he, R_ho, R_oh;
   V3 cam_o;
+  /// Where the globe's center is in the head's frame at this gaze, from the rest (the eye's two centers, PLUGINS-SPEC
+  /// 8.5.3): 0 for one center of rotation. The head's things (the camera, the lights, the lids) stay; the
+  /// optical frame's origin moves.
+  V3 shift{0, 0, 0};
   int nleds = 0;
   std::array<Light, 4> leds{};
   double pupil_r = 2;
@@ -504,7 +508,7 @@ struct Scene {
       const V3 d = (optical ? l.o : l.h) - p;
       const double d2 = dot(d, d);
       const double c = dot(n, d) / std::sqrt(d2);
-      if (c > 0) e += l.intensity * c / d2 * beam(l, optical ? R_ho * p : p);
+      if (c > 0) e += l.intensity * c / d2 * beam(l, optical ? R_ho * p + shift : p);
     }
     return e;
   }
@@ -996,7 +1000,14 @@ Scene make_scene(const RenderedEyeParams& p, int camera, Eye eye, const Rendered
   const double kappa_h = sc.nasal_sign * p.kappa;  // line of sight minus optical axis, Fick
   sc.R_ho = sc.R_he * (rot_z(kappa_h * kRadPerDeg));
   sc.R_oh = sc.R_ho.t();
-  sc.cam_o = sc.R_oh * c.pos;
+  {
+    // The globe follows the horizontal part of the visual axis: rest + d P_h (v - e_x), d = s (1/rho - 1), v the line
+    // of sight (Eye3D's law, PLUGINS-SPEC 8.5.3).
+    const V3 v = sc.R_he * V3{1, 0, 0};
+    const double d = kEntrancePupilX * (1.0 / std::clamp(p.reach_ratio, 0.3, 3.0) - 1.0);
+    sc.shift = V3{d * (v.x - 1.0), d * v.y, 0};
+  }
+  sc.cam_o = sc.R_oh * (c.pos - sc.shift);
   sc.pupil_r = std::max(0.2, s.pupil_diameter / 2.0);
   sc.lids.upper_mid = std::max(s.upper_lid, s.lower_lid);
   sc.lids.lower_mid = s.lower_lid;
@@ -1009,7 +1020,7 @@ Scene make_scene(const RenderedEyeParams& p, int camera, Eye eye, const Rendered
     Light& l = sc.leds[static_cast<std::size_t>(j)];
     const double dist = std::max(led.distance, kLidR + 1.0);
     l.h = unroll * (origin + dist * fick_dir(led.azimuth, led.elevation) - off);
-    l.o = sc.R_oh * l.h;
+    l.o = sc.R_oh * (l.h - sc.shift);
     l.normal_o = sc.R_oh * normalize(-l.h);
     l.axis_h = normalize(-l.h);
     l.intensity = p.led_power / sc.nleds * kE0 * dist * dist;  // led_power: all the LEDs together
@@ -1018,7 +1029,7 @@ Scene make_scene(const RenderedEyeParams& p, int camera, Eye eye, const Rendered
   }
   // The fundus seen through the pupil: dark, unless a light is near the camera's direction.
   {
-    const V3 pc = sc.R_ho * V3{kIrisX - 1.0, 0, 0};
+    const V3 pc = sc.R_ho * V3{kIrisX - 1.0, 0, 0} + sc.shift;
     const V3 to_cam = normalize(c.pos - pc);
     double fundus = 0.07 * sc.ambient, open = sc.ambient;
     for (int j = 0; j < sc.nleds; ++j) {
@@ -1119,7 +1130,7 @@ bool solve_purkinje(const Scene& sc, int k, int j, double& u, double& v, double 
     start = c - kR4 * normalize(normalize(led - c) + normalize(cam - c));
   }
   double u0, v0;
-  if (sc.cam.project(sc.R_ho * start, u0, v0)) {
+  if (sc.cam.project(sc.R_ho * start + sc.shift, u0, v0)) {
     u = u0;
     v = v0;
     if (solve_pixel(residual, u, v)) return true;
@@ -1127,11 +1138,11 @@ bool solve_purkinje(const Scene& sc, int k, int j, double& u, double& v, double 
   if (!search) return false;
   // Else a search over the pupil's image, then Newton from the best point.
   double pu, pv;
-  if (!sc.cam.project(sc.R_ho * V3{kIrisX, 0, 0}, pu, pv)) return false;
+  if (!sc.cam.project(sc.R_ho * V3{kIrisX, 0, 0} + sc.shift, pu, pv)) return false;
   double pr = 0;
   {
     double eu, ev;
-    if (sc.cam.project(sc.R_ho * V3{kIrisX, sc.pupil_r, 0}, eu, ev)) pr = std::hypot(eu - pu, ev - pv);
+    if (sc.cam.project(sc.R_ho * V3{kIrisX, sc.pupil_r, 0} + sc.shift, eu, ev)) pr = std::hypot(eu - pu, ev - pv);
   }
   pr = std::max(pr * 1.3, 3.0);
   double best = kInf;
@@ -1714,11 +1725,11 @@ RenderedEyeTruth rendered_eye_truth(const RenderedEyeParams& p, int camera, Eye 
   // The globe: the center of rotation (the eye's origin) and the cornea's center, projected straight.
   {
     double u = 0, v = 0;
-    if (sc.cam.project(V3{0, 0, 0}, u, v)) {
+    if (sc.cam.project(sc.shift, u, v)) {
       t.center_x = u;
       t.center_y = v;
     }
-    if (sc.cam.project(sc.R_ho * V3{kC1, 0, 0}, u, v)) {
+    if (sc.cam.project(sc.R_ho * V3{kC1, 0, 0} + sc.shift, u, v)) {
       t.cornea_x = u;
       t.cornea_y = v;
     }
@@ -1732,7 +1743,7 @@ RenderedEyeTruth rendered_eye_truth(const RenderedEyeParams& p, int camera, Eye 
     const double phi = kTwoPi * i / kEdge;
     const V3 m{kIrisX, sc.pupil_r * std::cos(phi), sc.pupil_r * std::sin(phi)};
     double su, sv;
-    if (!sc.cam.project(sc.R_ho * m, su, sv)) continue;
+    if (!sc.cam.project(sc.R_ho * m + sc.shift, su, sv)) continue;
     ux.push_back(su);
     uy.push_back(sv);
     if (simple) {  // drawn projected straight
@@ -1780,7 +1791,7 @@ RenderedEyeTruth rendered_eye_truth(const RenderedEyeParams& p, int camera, Eye 
     for (int i = 0; i < kEdge; ++i) {
       const double phi = kTwoPi * i / kEdge;
       double su, sv;
-      if (sc.cam.project(sc.R_ho * V3{kLimbusX, kLimbusR * std::cos(phi), kLimbusR * std::sin(phi)}, su, sv)) {
+      if (sc.cam.project(sc.R_ho * V3{kLimbusX, kLimbusR * std::cos(phi), kLimbusR * std::sin(phi)} + sc.shift, su, sv)) {
         lx.push_back(su);
         ly.push_back(sv);
       }
@@ -1848,7 +1859,7 @@ RenderedEyeTruth rendered_eye_truth(const RenderedEyeParams& p, int camera, Eye 
   t.upper_lid_deg = sc.lids.upper(0.5);
   t.lower_lid_deg = sc.lids.lower(0.5);
   {
-    const V3 pc = sc.R_ho * V3{kEntrancePupilX, 0, 0};
+    const V3 pc = sc.R_ho * V3{kEntrancePupilX, 0, 0} + sc.shift;
     t.mm_per_px = dot(pc - sc.cam.pos, sc.cam.fwd) / sc.cam.f;
   }
   return t;
@@ -2013,7 +2024,7 @@ struct Spot {
 std::vector<Spot> spots_of(const Scene& sc) {
   std::vector<Spot> out;
   constexpr double kRadius[4] = {kR1, kR2, kR3, kR4};
-  const double depth = dot(sc.R_ho * V3{kC1 + kR1, 0, 0} - sc.cam.pos, sc.cam.fwd);  // the corneal apex's
+  const double depth = dot(sc.R_ho * V3{kC1 + kR1, 0, 0} + sc.shift - sc.cam.pos, sc.cam.fwd);  // the corneal apex's
   for (int j = 0; j < sc.nleds; ++j) {
     const Light& l = sc.leds[static_cast<std::size_t>(j)];
     for (int k = 0; k < 4; ++k) {
@@ -2071,8 +2082,8 @@ void render_simple(Frame& frame, const RenderedEyeParams& p, int camera, const s
     }
     const V3 e1 = sc.R_ho * V3{0, 1, 0}, e2 = sc.R_ho * V3{0, 0, 1};
     d.globe = sphere_image(sc.cam, kScleraR);
-    d.iris = circle_image(sc.cam, sc.R_ho * V3{kLimbusX, 0, 0}, e1, e2, kLimbusR);
-    d.pupil = circle_image(sc.cam, sc.R_ho * V3{kIrisX, 0, 0}, e1, e2, sc.pupil_r);
+    d.iris = circle_image(sc.cam, sc.R_ho * V3{kLimbusX, 0, 0} + sc.shift, e1, e2, kLimbusR);
+    d.pupil = circle_image(sc.cam, sc.R_ho * V3{kIrisX, 0, 0} + sc.shift, e1, e2, sc.pupil_r);
     d.level = levels_of(sc);
     d.spots = spots_of(sc);
     drawn.push_back(std::move(d));
@@ -2585,6 +2596,9 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
   settings.declare_double(p + "pupil_variation", d.pupil_variation, 0, 0.5, "",
                           "Slow changes of the pupil's size, a fraction of its diameter.");
   settings.declare_double(p + "kappa", d.kappa, -10, 10, "deg", "The line of sight is this far nasal of the optical axis.");
+  settings.declare_double(p + "reach_ratio", d.reach_ratio, 0.5, 1.5, "",
+                          "The pupil's reach up and down over its reach aside: 1 is one center of rotation; below 1 the eye "
+                          "turns about two axes, the horizontal one deeper, and the globe moves with the visual axis.");
   settings.declare_double(p + "upper_lid", d.upper_lid, -20, 45, "deg",
                           "Height of the upper lid's margin, straight-ahead gaze, seen from the eye's center.");
   settings.declare_double(p + "lower_lid", d.lower_lid, -45, 10, "deg", "Height of the lower lid's margin.");
@@ -2726,6 +2740,7 @@ void RenderedEyeSource::refresh_params() const {
   get_d(p + "pupil_diameter", params_.pupil_diameter);
   get_d(p + "pupil_variation", params_.pupil_variation);
   get_d(p + "kappa", params_.kappa);
+  get_d(p + "reach_ratio", params_.reach_ratio);
   get_d(p + "upper_lid", params_.upper_lid);
   get_d(p + "lower_lid", params_.lower_lid);
   get_d(p + "lid_follow", params_.lid_follow);

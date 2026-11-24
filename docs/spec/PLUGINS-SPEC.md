@@ -1036,7 +1036,7 @@ the pinhole, so the pupil seen through the cornea off its axis is the gap betwee
 rendered one. Torsion reads the iris through the model's cornea (8.5.1). The corners differ by the lids' spheres: the
 rendered lids' is 13.8 mm, the model's the apex's.*
 
-**The fit: each parameter with a prior** (maximum a posteriori): a mean and a width; width 0 holds
+**The fit: each parameter with a prior** (as built; revised below) (maximum a posteriori): a mean and a width; width 0 holds
 it, no width leaves it to the data alone. The widths are settings
 (`calibration.gaze.eye_model.prior.<name>`), so a setup can trust what it knows.
 
@@ -1056,6 +1056,281 @@ perspective (the eye's depth against the camera's distance) and the iris's width
 the more the nearer the camera. Each parameter's report: its value, its prior, its spread after the
 fit, and how much of it the data gave (1 − the spread after over the spread before); `fitted` lists
 those the data gave more than half of.
+
+**The fit, revised (2026-11-24; built in part: *As built*, below).** The PI, on the six widths above: *"I think this is
+ok to have as a statistical model, we do want prior means and tolerances. With the caveat that they
+covary and not sure how to input that. Maybe everything should be scaled by the globe's size … one
+free parameter of scale. Then a bunch of priors that are how much of a fraction of that scale you
+are"*, then *"I think the ratios is the way to go. That captures the covariance cleanly"* and *"I think
+eyeball radius is the scale. It's easy to understand"*. Two changes, and what they leave out.
+
+**1. The eye as a scale and fractions of it.** Each prior is a mean and a width, as above (a normal near
+its mean, Student's t's tail), but the eye's parts are in units of its radius `R`, so a bigger eye has
+a bigger cornea and the covariance is in `R`, not in six independent widths in mm:
+
+| Parameter (per eye) | Prior mean | Width |
+|---|---|---|
+| The eyeball's radius `R`, the scale (mm) | the population's: 11.8 mm for an adult human, half the axial length of 23.6 mm (not the 13.5 mm from the center of rotation to the apex) | a fraction of its mean |
+| The pupil's distance from the center `B` | a fraction of `R` (0.80 for the human: 9.45 mm, the vertical reach) | a fraction of `R` |
+| The cornea's center from `B` | a fraction of `R` (0.40: 4.7 mm) | a fraction of `R`; it moves only when the glints show it |
+| The cornea's radius | a fraction of `R` (0.65: 7.8 mm) | held, as the cornea's share is now, until the glints measure it |
+| Kappa, horizontal and vertical | 5° nasal, 0 (the population's) | degrees |
+| The vertical-to-horizontal reach ratio `ρ` (below): how much smaller a turn up shows than the same turn aside | the population's (0.82, [docs/eye-population.md](../eye-population.md)) | 0.10, absolute: a ratio, so no fraction of `R` |
+
+The image gives combinations (the pupil's distance from the center sets the gain: its pixels per
+degree), and the fractions' widths split each between `R` and the fraction, so what the data can't
+tell apart is decided by what the population says is likely, in one place. The iris isn't fitted
+(the PI: *"No need to fit the iris yet … a recurrent topic that we may optimize in the future"*).
+
+**The eye's two centers** (the PI: *"to look at targets 20 deg apart vertically the pupil apparent motion
+will be typically less than moving horizontally … how can we have different centers?"*, then *"I
+think we need that parameter, it is among the easiest to fit probably and one that will account for a
+lot of error"*). The model until now is one sphere: the pupil is `center + pupil_distance × axis`,
+so the same excursion in the image for the same angle up as aside (to the camera's perspective).
+An eye turns about two axes, and they needn't meet: Fick's gimbal turns it about a vertical axis
+fixed in the head (through `A`), then about a horizontal axis it carries (through `B`), `B` in front of `A`
+by `d` along the line of sight at the primary position. With `B` the eye's center (what
+`Eye3D::center` is now, the globe's) and `s` the pupil's distance from it:
+- the pupil's position is `B(ψ) + s · axis`, with `B(ψ) = A + d · (cos ψ, sin ψ, 0)`, ψ the azimuth of the
+  pupil's axis: **the whole eye, the globe and the cornea with the pupil, moves `d · sin ψ` sideways**
+  as it turns aside (0.34 mm at 20° for 1 mm), and does not move for a turn up or down;
+- the pupil's reach is `s + d` aside (its circle about `A`) and `s` up and down (its circle about
+  `B`), so the **vertical-to-horizontal ratio** `s / (s + d)`: for `d` = 1 mm and `s` = 10.4 mm, 20° up
+  is 3.56 mm of the pupil's motion and 20° aside 3.90 mm, 0.91 of it (the human's measured centers give about 0.82, 2 mm apart);
+- `ρ` = 1 is today's model. **The parameter is the ratio** (the PI: *"the new parameter should be a ratio as
+  well, how much smaller the ratio of vertical is with respect to horizontal"*), `ρ = s / (s + d)`: with no
+  unit it needs no `R`, its prior is its own, and `d = s (1/ρ − 1)` follows (mm, shown read-only). A
+  horizontal and a vertical gain existed before, typed in px/deg (the *Gaze (fixed gain)* calibration, gone
+  2026-11-11) and as the regression's two maps; the 3D eye model had none.
+
+**The whole body, from the start** (the PI: *"it would be better to think of a nice way to do the whole
+body version first"*; and *"this implies that the center of the eye effectively translates a bit when
+looking in one direction relative to the other"*: yes, the globe's center is a function of where the
+eye looks, here sideways for a turn aside and not at all for a turn up or down).
+
+- **The kinematics in one place.** `Eye3D::center` becomes `rest_center` (where the eye is in the head
+  at the primary position: placement, the head model, the lids, the depth prior), and the eye's parts
+  take their place from the gaze: `center_at(axis)` (the globe's center) and `on_axis(axis, mm)`
+  (`center_at(axis) + mm × axis`: the pupil, the cornea's center and apex, the limbus). Renaming the field
+  makes the compiler list the readers (about 55), each deciding whether its point is **attached to
+  the eye** (it turns with the gaze: the pupil, the cornea, the limbus and the iris's plane, the
+  globe's outline and grids, the glints) or **to the head** (it doesn't: the lids, the eye's place, the
+  head model, the slip's reference). `ρ` = 1 makes the two the same, so every test stays as it is.
+- **The inverse** (the gaze from a pupil seen) is closed-form under the law below: the camera's ray meets
+  the pupil's ellipsoid, and the axis is read from the point. A head-fixed sphere (the lids') takes
+  `rest_center`, as now.
+- **One law for the truth and the model:** the rendered eye (`rendered_eye.cpp`, now about one fixed
+  center) and the synthetic sources move their eye by the same function, so a subject drawn with
+  `ρ` < 1 is the test of the fit's `ρ`, and the glints it renders are the test of the cornea's move.
+- **The slip.** The eye's center seen in the image (`eye.center`, `dpi.center`) is the rest center plus
+  what the gaze moves it: today a turn aside reads as slip, up to `d · sin ψ` (0.34 mm at 20°, about
+  15 px at the default camera); with the law in the model, the slip step takes it out.
+
+**The law: the globe's center follows the horizontal part of the gaze** (the PI: *"I think fick and
+helmholtz are good for descriptive purposes but it is not good to use them for kinematics like
+this"*; *"we just need to figure out the inverse kinematics of how to rotate and translate the globe to
+make the visual axis point at the calibration targets"*). The orientation is Listing's, as now
+(`eye_orientation`: Listing's turn from the primary position, and the torsion about the line of sight);
+the translation is a function of the pupil's axis `g` (a unit vector in the head's axes, `e_x` the
+primary position) and nothing else, no angles in a chain, no order, no history:
+
+`center_at(g) = rest_center + d · P_h (g − e_x)`, `d = s (1/ρ − 1)`, `P_h` the projection on the horizontal plane (x, y).
+
+So the pupil is `rest_center + (s I + d P_h) g − d P_h e_x`: **an ellipsoid** about `rest_center − d e_x` with
+semi-axes (`s / ρ`, `s / ρ`, `s`), the pupil's reach `s / ρ` aside and `s` up and down, and the vertical to
+horizontal ratio `ρ`. `ρ` = 1 is a sphere, today's model. Sideways for a turn aside, `d · g_y`; the
+vertical part of a turn moves the globe's center by nothing but the depth of `d (g_x − 1)`. An oblique
+turn needs no rule: the law is linear in `g`.
+
+*Against the chains it replaces* (a computed check, `d` = 1 mm, `s` = 10.4 mm): the globe's center
+agrees with the Fick chain's within 0.06 mm at 20° aside and 20° up and 0.13 mm at 30° and 30° (identical
+on a turn aside, 0.06 mm of depth on a turn up) and so does the pupil, by the same amounts (it is the
+center plus `s · g` in both), so what the chain would say about oblique turns is within what the data
+can tell. A rule that makes the pivot's depth a function of the
+turn's axis in Listing's plane agrees on a turn aside and up, but is off by 0.25 mm at 20° and 20°, and
+its translation has a cusp at the primary position (the axis is undefined there): not used. The Helmholtz
+chain, equally a description, puts the globe's translation vertically where the Fick puts it sideways; the
+pupil can't tell them apart, and neither is used: **no second parameter** (the PI: *"I don't think we need
+to fit that second parameter. The differences must be tiny"*).
+
+**Inverse kinematics of a target.** The forward law gives the pose (orientation and position) for a gaze;
+what a calibration needs is the gaze that points the visual axis at a target: the direction from the eye to
+the target is the line of sight; Listing's turn and kappa give the pupil's axis `g` (`pupil_axis_of`, as now);
+`center_at(g)` gives where the eye is, hence the direction to the target from there, which moves the line of
+sight by about `d · g_y` over the target's distance (0.03° for 0.34 mm at 600 mm): one more pass of the same
+two steps. The camera's side is the same law the other way: the pupil seen, the ellipsoid's point, `g`.
+
+The data tell `ρ` from the targets' extents, up against aside: independent of the depth and the scale, so it
+is fitted with the depth held. With only a row of targets aside it can't be told, and stays the
+population's (or the model in effect's).
+
+
+*Who absorbs what:* the ratio is a catch-all. It holds what makes a vertical turn show less than a
+horizontal one, whatever it is: two centers a mm or so apart (as the reports of separate horizontal
+and vertical centers have it; **no source checked**), the camera's elevation if the rig has it wrong
+(the foreshortening), a pixel that isn't square, the upper lid pulling the pupil's centroid. It is
+reported as the ratio read from the data, not as anatomy; the rendered eyes (one center) give 1.
+
+**2. Where the eyes are: the head with every dimension, and the eyes' distance.** The two eyes'
+centers are six numbers; the images show four of them, each eye's left and up. Depth trades with
+the size (the image fixes their ratio, as the PI said 2026-11-21), the head turned about the line
+through both eyes (its pitch) moves neither, and its yaw is only the eyes' depths differing.
+
+The head is a pose, **all six dimensions**: its position (x forward, y left, z up, mm) and its
+orientation (yaw, pitch, roll, deg, as a camera's, SPEC 9.3) about the point between the eyes, as a
+**deviation from where the head step puts it** (the rig's head when there is none). Each dimension
+is a parameter with a prior mean 0 and a **width, which says whether it is fitted: width 0 holds it**
+(what `fit_with_priors` already does), so no dimension is special-cased. The PI: *"to be generic maybe
+the head should have all the dimensions, we should just use the width to control which ones are
+pinned. So you have a prior vector [0 0 0], with width [0 a b] for position and similar for
+orientation angles where only roll has non-zero width"*. The defaults are the ones the images can
+tell: position widths **[0, a, b]** (depth held, left and up free) and orientation widths **[0, 0, c]**
+(only the roll free), the PI: *"I would pin the depth, pitch and yaw … Then fit the 2 positions and 1
+head roll as those are the ones that really change the position of the eyeballs in the images"*, and
+*"right now the depth should be pinned and all the variance goes into the size. When we work with
+multiple cameras and/or lights maybe we'll try to fit both"*: that is a width above 0 for the depth
+(and the yaw) of a setup that can tell them. A dimension given a width the data can't use stays at
+the prior mean and the report says so (`from_data` 0: the fit says it is as unknown as before).
+
+The eyes' distance is the eyes' own, not the head's: the distance between the centers of the
+eyeballs (the PI), prior a multiple of `R` from the population (5.34 for the human: 63 mm, ANSUR II's 63.3 ± 3.6). Each
+eye's center is the head's pose applied to (0, ±eyes' distance / 2, 0). Both eyes are fitted together.
+
+**A width is how far the head may be from where the rig puts it, ±** (the prior's standard deviation
+about 0; the fit moves a dimension that far for the data's sake before the prior pushes back, and
+beyond that the t's tail gives way to clear data). **The widths are the setup's, not the subject's** (a chin rest holds the head to a couple of mm, a
+headset to ten, a desk tracker less): six settings in the rig, one row like a camera's pose
+(UI-SPEC 13.3), `rig.head_tolerance.x`, `.y`, `.z` (mm) and `.yaw`, `.pitch`, `.roll` (deg)
+**[open: names]**. Defaults: left and up 10 mm (today's width across), roll 5° **[open]**, the others 0.
+
+*What the held dimensions leave in the answer, said where it's reported (no corrections kept out of
+sight):*
+- **A head turned against the rig is in kappa** while its yaw and pitch widths are 0. They don't
+  move the eyes in the image, but they turn each target's direction in the head: the fit takes them
+  into horizontal and vertical kappa, which then hold them as well.
+- **The rig's depth error is in `R`** while the depth's width is 0. To first order `R` follows the
+  distance (the image fixes the gain), so a 4 % error in the rig's depth is a 4 % error in the
+  radius; gaze angles hold. The fit reports `R` against the population's and says it assumes the
+  rig's depth.
+- **`R` is each eye's own, not shared,** while the depth and the yaw are held: a head yawed 10° puts
+  the eyes about ±5.5 mm in depth apart, which one shared `R` could not fit; the two radii differing
+  says so. With the depth and the yaw fitted (more cameras or lights) `R` can be shared.
+- **One eye seen** (20.4): the eyes' distance with `left`, and `roll` with `up`, can't be told apart
+  from one eye's two numbers; the priors decide, and the unseen eye keeps the head model in effect's,
+  as now.
+
+**Relative angles survive wrong absolutes** (the PI: *"I like those consequences, they are all about who
+absorbs what error when one of the assumptions is wrong. We should make sure we are still able to
+fit and get good relative angles of eye motion even if some of the absolutes are off"*). How far an
+eye turned between two targets comes from the data, the pupil's pixels at the targets (the gain),
+and never from an assumption that can be off; a wrong absolute shows in the millimeters and in
+kappa, said so where reported, not in the angles. In the pinhole model the image of an eye is
+unchanged when the eye, its offset and its distance are scaled together, so **with the depth held, a
+rig depth off by a factor k (or a lens's focal length off by 1/k) is absorbed exactly by scaling `R`,
+the eye's offsets and the eyes' distance by k**: a check on that model (five targets within ±10°,
+the camera 30, 50 and 70 mm away, the depth −10 % to +20 % off) fits the size 9.4 to 12.5 mm for
+10.4 and gets every relative angle within ±25° right to 0.000°. What can spoil it is a prior pulling
+`R` back toward the population's: it has to stay loose against the gain (about 1 % from a grid), and the
+report says how far it moved the fit.
+
+| An assumption off | Who absorbs it | Relative angles |
+|---|---|---|
+| The rig's depth, a lens's focal length | `R`, the eye's offsets and the eyes' distance, scaled together | held: exact in the pinhole model, to the priors' pull |
+| The head's yaw and pitch (held) | kappa, a constant | held: a constant cancels in differences |
+| The eyes' distance, the head's left, up and roll | fitted | held |
+| A population that isn't the subject's (another species') | `R` and the fractions as far as the gain sees them; the rest stays the population's | held while the priors are loose against the gain **[to measure]** |
+| A camera's elevation (pitch), a non-square pixel | the reach ratio `ρ`, in part **[to measure]** | held: the vertical and horizontal gains are each the data's |
+| A camera's yaw or roll in the rig; lens distortion | **[to measure]** | **[to measure]** |
+
+**Tested**, a row each, on the rendered and synthetic eyes with the assumption wrong by a stated
+amount: the relative angles between targets agree with the truth to within 0.05° **[open: the
+bound]**, the millimeters move as the table says, and the report names who absorbed it.
+
+**What goes and what's read.** The six settings `prior.depth`, `across`, `size`, `cornea`, `kappa`
+and `iris` go, without aliases: the means and widths of the eye are the population's (8.5.4), those of
+the head's the rig's (`rig.head_tolerance.*`). **[open]** whether a profile may change a population's width.
+
+**Placing by hand** (8.8.1) stays in each eye's image (the PI: *"I still want to place the center of the
+globe in each eye image, not to edit the IPD and the head parameters. Those should be set
+algebraically … It is much easier to do things by hand in the image"*): the globe's center, two
+numbers in pixels for each eye, four in all, as many as the fit finds of where the eyes are
+(the eyes' distance, the head's left, up and roll). Each center's ray meets the head's depth (the
+rig's: 0 for the fit's default width) and gives the eye's place; the head's left, up and roll and the
+eyes' distance are then **worked out from the two places, exactly** (what `add_head_model` does
+now), never set by hand. The eye's size is drawn in the image too (the globe's edge, or the
+iris's circle) and sets `R` through the pixel size at that depth and the population's iris fraction
+(iris radius over `R`, 0.49): one number per eye, as in the fit. With one eye placed the other keeps the
+head model in effect's (the population's without one), and the roll is held. With a depth width
+above 0 the iris's width may move the eye along its ray, as far as that width allows (today's
+behaviour, with today's 2 mm). **[open]** whether that is the right reading of a hand-drawn iris, as
+the iris isn't fitted.
+
+**What a person sees: millimeters and pixels, never ratios** (the PI: *"the ratios should be displayed
+as mm sliders not as ratios. And displayed as pixels in the overlays"*). The population file holds the
+fractions; the model keeps millimeters, as `oi/model/eye` does (`pupil_distance_mm`, `cornea_offset_mm`,
+`cornea_radius_mm`), and so do the sliders that type them in (Calibrate by hand's advanced numbers) and
+the fit's report (each parameter's value, prior, width and spread, a fraction's width times `R`). The
+overlays are drawn through the camera, so in pixels: the globe's outline, the iris's width.
+
+**Tested** on the bench's eyes and the rendered eyes, each subject drawn from the population's
+distributions with a seed (8.5.4): the fit's reported spreads cover its errors; a rig depth off by
+x % moves `R` by x % and gaze by nothing, and a head yawed or pitched moves kappa by as much, with their widths 0; given a width and a second camera, the depth is found.
+
+**As built (2026-11-24)** (the PI: *"then in this thread, implement all the changes planned"*):
+- **The kinematics, in one place.** `Eye3D::center` is `rest_center` (the head's: placement, the head model, the lids, the
+  slip's reference; a compiler-guided rename of every reader), with `reach_ratio` ρ and `primary_pitch_deg`. What turns with
+  the eye reads `eye_center_at(eye, axis)` and `eye_on_axis(eye, axis, mm)` (free functions, as `eye_project` is). The law is about
+  **the visual axis** (the PI: *"the kinematics should be done with regard to the visual axis"*): the center follows the horizontal
+  part of the line of sight at zero torsion, found from the pupil's axis through kappa (`line_of_sight`, the move kept for the last
+  gaze), so at the primary position the globe is at rest even with kappa, and the pupil and the cornea's apex, on the pupil's axis, are
+  points of the body. The inverse (`eye_pupil_axis`): the ellipsoid in closed form as the first guess, then the ray against the pupil's
+  sphere about the center at that gaze until it settles (a few rounds). Checked: the two ways agree to 1e-9° over 200 random gazes, ρ = 0.8, with
+  kappa, in both mirror modes.
+- **Listing's primary position** is in the same kinematics: `primary_pitch_deg` (locked at 0) pitches the frame Listing's law holds in
+  (`eye_orientation`, `listing_torsion`, `line_of_sight` take it, and the law's reference follows). The readers that have an eye pass
+  its own; the measured-torsion path in the camera's frame (`orientation_from_axis`), the 2D `EyeGeometry` and the readers' default eye
+  (`GlobeOf`) are pitch 0 only. **Not yet:** L2, with vergence.
+- **The rendered eye moves by the same law** (`RenderedEyeParams::reach_ratio`, the source setting `reach_ratio`): the globe's center
+  follows the horizontal part of its visual axis, the camera, the lights and the lids staying in the head. Against it the eye model with the
+  same ratio puts the pupil within 3 px (one center: 21 px, 6.5° off) and its axis back within 0.9°, as with one center.
+- **The fit** has the eye as a scale and fractions: the radius `R`, the pupil's distance, the cornea's center and radius over `R`, the reach
+  ratio, kappa; the priors are the subject's population's (below) and the head's tolerance. The depth is held by default (`rig.head_tolerance.x`
+  0); left and up take the tolerance's widths and, marginally, the eyes' distance's and the roll's (`Priors`, `make_priors`).
+  `fit_with_priors` returns the posterior covariance, so a part in mm (a fraction times `R`) has its spread (`spread_of`): the
+  report (`priors`) gives each part in mm, with the prior's width and the data's share. The six `prior.*` settings are gone (no aliases).
+- **`rig.head_tolerance.{x, y, z, yaw, pitch, roll}`** are the rig's settings (mm and deg; defaults 0, 10, 10, 0, 0, 5), saved with the
+  rig (`rigs.json`: `head_tolerance`); a run records them, so a fit again gives the same model.
+  The Rig tab has a **Head** card for them (2026-11-24, the PI: *"will the tolerances for head position be added to the rig settings?"*): six rows, forward
+  (depth), left, up, yaw, pitch and roll, under *Screen*; they are in *Show all settings* too. Not looked at on screen yet.
+- **Outliers are left out, and said** (2026-11-24; `fit_with_clipping`, `ResidualGroup`, `ClipOptions`). A grid's observation can be wrong where the
+  model is not: the glint stage picked a bright spot that is not the cornea's (a target's glint 35 px from the model's, in one run in three of the
+  head test), and a sum of squares follows it: the head came out 0.4 mm and 0.7° off. The joint fit's data are groups (an observation's pupil, x and
+  y; its glint). After the fit, the worst group is left out and the fit made again, while one is **far from the model** (more than 5 spreads: its two
+  residuals' length) **and far from the others of its kind** (more than 3 times the median of the same eye's pupils or glints, so a model that misses
+  every group alike is not taken for outliers); an eye with fewer than six of a kind leaves none out (one target, a few), and at most a quarter of a
+  kind goes. What went is **reported**: the eye model's `rejected` (the input, the target, how far from the model's and the others' typical, in px) and
+  the calibration's message (*"right: left out the glint at (7.8°, −6.9°), 33 px from the model's (the others 4.0 px)"*); the gaze error the
+  calibration reports is still over every target, the dropped one included. **[open]** the same for the one-target fit (one observation: nothing
+  to compare with) and for pupils on the wrong blob, which the limit would also catch.
+- **Populations.** `EyePopulation`, `EyePopulations` (`eye_population.hpp`): the adult `human` (docs/eye-population.md, default) and the
+  schematic `le-grand` (one center, ρ held at 1: the rendered and synthetic eyes' truth, the tests'); `subject.population` selects one;
+  a source says which it draws (`FrameSource::eye_population()`: the rendered and synthetic eyes' is `le-grand`), and the setting follows
+  it when the source is chosen (a source that draws none, a camera, leaves it as it is: **[open]** a person who chose the demo eyes keeps `le-grand` on a camera until they change it). Fits and placements start from the population's eye (shape, ρ, kappa, iris width).
+- **The head fit, both eyes together** (2026-11-24, the PI: *"ok do the head fit next"*; `fit_eyes`, `fit_jobs`): the head's six dimensions
+  (x, y, z, yaw, pitch, roll) each a deviation from where the rig puts it, with the rig's tolerance for a width (0 holds it), and the eyes' distance,
+  are parameters of one fit over both eyes' pupils (and glints), the eyes' own (the radius, the pupil's distance, the cornea over
+  it, the reach ratio, kappa, the glints' offset) beside them. **The eyes' distance is `ι · R̄`, a multiple `ι` of the eyes' mean radius** (the PI:
+  *"IPD should be also written as a proportional constant to the eyeglobe size … otherwise we could end up with two different sources of scale"*): the
+  eyes' lateral positions scale with `R`, so a wrong distance to the camera, absorbed by `R`, takes the eyes' distance with it and nothing
+  fights it; the rig's typed distances stay the one other scale (the depth, held). Each eye's center is the head's pose applied to its place's
+  depth and height and ±`ι R̄ / 2`. With one eye seen, the eyes' distance and the roll are held (one eye's place has nothing to say of them). The
+  fit reports the head (`head.priors` in the head model: each dimension it moved and the eyes' distance in mm, with the prior's width, the
+  spread after and the data's share) and each eye its own parts in mm. Checked on the rendered eyes with the head 2 mm left and 1.5 mm low,
+  rolled 3° and the eyes 3 mm closer: the eyes' places within 0.15 mm and the roll within 0.04°.
+- **Not built.** The readers' default eye before a calibration (`GlobeOf`), `usual_eye_places` (63 mm) and the cameras' default eye still use the
+  constants (Le Grand's, equal to the `le-grand` entry). The rendered eye's geometry is Le Grand's constants, not drawn from a population (only ρ is
+  a parameter): a population drawing it (the species' plugin) is. A fit's starting eyes' distance is the population's, not the head model in
+  effect's. The Settings tab that selects and edits the eye model (below) is not.
 
 **Readers** take the eye through the camera: torsion samples the iris on its plane, the eyelids
 place the lids on their sphere, DPI predicts P1, the slip's geometry. Each takes the eye from
@@ -1111,6 +1386,92 @@ within 2.9 px and its axis within 0.97°; fitted to a 5 × 5 grid of where the p
 with its priors, the size, kappa), gaze within 0.16° over ±20° × ±15°, with no correction, against
 0.74° for the orthographic model placed at the truth. The depth stayed with its prior (9 % the
 data's), the size was the data's (91 %): the camera is far enough that the two trade off.
+
+#### 8.5.4 The eye population
+
+*(2026-11-24: the core's entries and the setting are built, `human` and `le-grand`; a species' plugin is not, `SPECIES-SPEC.md`.)*
+
+The PI: *"somewhere a database of eye models expressed this way, linked to the synthetic eyes
+sources also. So maybe in the profile you just select the eye model. Not sure if we would further
+allow to edit"*, and for the species: *"different eye model priors for different species"*. (Not
+called an eye model: `oi/model/eye` is what a calibration fits.)
+
+**An eye population** is a named distribution over eyes in the terms of 8.5.3: the radius `R`, the
+parts as fractions of it, kappa, and the eyes' distance. One owner for what is now scattered: the
+default eye's numbers (`EyeShape`: 10.4, 5.7, 7.8 mm), `kTypicalIrisMm`, `typical_kappa_h_deg`,
+`kTypicalEyeDistanceMm`, the typical lids, and the sources' own. It is read by:
+- **the fit** (8.5.3): its means and widths are the priors;
+- **before a calibration:** the default eye and the typical head, where to look and the targets'
+  directions (8.14);
+- **the synthetic and rendered sources:** each subject they draw is the population's mean, or a
+  draw from its widths with a seed, so the truth is in the terms the fit's prior is, and a test can ask
+  whether the fit's reported spread matches its errors;
+- **placing by hand** (8.8.1): the iris fraction.
+
+**A profile selects one by name:** `subject.population` (default `human`) **[open: name]**. Select
+only for now; editing one, or adding one, later **[open]**. The entries are a **database that ships with the
+program**, `populations/eye-models.json` (and any `*.json` there, in the installed copy and in each plugin's `populations/` folder, the first entry
+of a name winning: `population_folders()`, `EyePopulations`), the one owner of the numbers; Settings · Profile · **Eye model** chooses from it.
+**What a profile keeps** (the PI: *"part of the profile … the eye model selector should pull from an eye model database file shipped with openiris"*):
+the name (`subject.population`); and, when a person changed a number there, the whole edited copy (`subject.population_edited`, JSON, `based_on` naming its
+source; `subject.population` is then `edited`), so the profile opens the same wherever it goes and whatever the database says later. A run records both, so a
+fit again gives the same model. **What a person sees** there is millimeters, degrees and the reach ratio, never the fractions: the radius is the one size, and
+changing it moves every part with it (the parts are kept as fractions of it); changing a part changes only its own fraction. A source that draws eyes lists the same
+ones.
+
+**An entry**, the adult human's, from the literature (the numbers, the studies, how far each can be trusted and what
+is not known: [docs/eye-population.md](../eye-population.md), 2026-11-24):
+
+```json
+{
+  "name": "human",
+  "description": "An adult human eye (docs/eye-population.md).",
+  "radius":         {"mean_mm": 11.8, "sd_rel": 0.04},
+  "pupil_distance": {"mean": 0.80, "sd": 0.11},
+  "reach_ratio":    {"mean": 0.82, "sd": 0.10},
+  "cornea_offset":  {"mean": 0.40, "sd": 0.10},
+  "cornea_radius":  {"mean": 0.66, "sd": 0.02},
+  "iris_radius":    {"mean": 0.50},
+  "kappa_deg":      {"h": 5.0, "v": 0.0, "sd": 2.0},
+  "eye_distance":   {"mean": 5.34, "sd": 0.31},
+  "pupil_min":      {"mean": 0.169, "sd": 0.0},
+  "pupil_max":      {"mean": 0.678, "sd": 0.0},
+  "optics": {"lens_depth": {"mean": 0.305, "sd": 0.0}, "lens_thickness": {"mean": 0.305, "sd": 0.0},
+             "lens_front_radius": {"mean": 0.864, "sd": 0.0}, "lens_back_radius": {"mean": 0.508, "sd": 0.0},
+             "lens_index": {"mean": 1.42}, "cortex_index": {"mean": 1.386}}
+}
+```
+
+**`optics`** (2026-11-24, `EyePopulation::Optics`; the species session's schema, for the P4 image of DPI, [SPECIES-SPEC](SPECIES-SPEC.md) 5): the lens, as
+fractions of `R` like every part: how far its front is behind the apex (`lens_depth`), its `lens_thickness`, the radii of its
+two surfaces, and the indices of the lens (`lens_index`) and its cortex (`cortex_index`, P4's brightness). It is **required**: an entry
+without it is refused, and so is one whose radii don't clear half the largest pupil's diameter (the rays through the pupil must meet both
+surfaces); one whose surfaces don't close into a lens is not (a stand-in of a species' may not). From the rest center `B`, with `D` the
+apex's distance (`cornea_offset + cornea_radius`), the cornea's center of curvature is at `D − cornea_radius` and the posterior surface's at
+`D − (lens_depth + lens_thickness − lens_back_radius)`, the two P4 needs. The human and Le Grand entries carry Gullstrand's and Le Grand's lens
+(3.6 mm deep, 3.6 thick, radii 10.2 and 6.0, indices 1.42 and 1.386). **Nothing reads it yet**: the renderer's lens and the DPI plugin's P4
+constants are still Le Grand's, and reading them from the population is a change to put to the PI first.
+
+`pupil_min` and `pupil_max` are the real pupil's smallest and largest diameter over `R` (shown in mm; the PI: *"max and min pupil size
+should be a parameter here too"*, to the species' session): where the rendered pupil is bounded and the pupil step looks for it. Their
+use there is **not built**; the entry carries them. **The sizes an eye has are shares of its radius, not millimeters:** the pupil's
+distance from the center within 0.4 to 1.4 `R` (`EyeShape::kMinPupilShare`, `pupil_in_range`; the fit's pupil fraction is bounded by
+them, a hand's shape and the by-hand slider are checked against the population's `R`), and the cornea's center keeps a twentieth of the pupil's
+distance from the pupil and from its sphere's edge (it was half a millimeter): a mouse's eye, a few mm across, is an eye.
+
+Fractions' `mean` and `sd` are in units of `R`, **measured from the eye's rest center `B`**, the center the vertical
+turns are about; the radius's width is a fraction of its mean, the reach ratio's absolute (it has no unit). The
+radius is half the axial length (23.6 mm), the globe's own: not the 13.5 mm from the center of rotation to the
+apex. The vertical center of rotation is 12.5 mm behind the apex, so the apex is `1.06 R` from `B`, the pupil
+`0.80 R` (the entrance pupil is 3.05 mm behind the apex), and the horizontal axis `s (1/ρ − 1)` further back,
+about 2.1 mm: the numbers the single center had (10.4, 5.7, 7.8 mm from 13.5) are their average. The *iris radius*
+has no width: the iris isn't fitted. The widths are mostly the studies' own spreads, measurement error included, so
+generous: a calibration's data outweigh them wherever they can see a parameter. **Not independent:** the pupil's and
+the cornea's distances share `B`'s depth; the entry keeps each one's own width (a full covariance is possible,
+below). The *reach ratio* is the least certain number: four studies of the centers of rotation (1.4 to 2.8 mm
+apart) give 0.76 to 0.88 **[open]**; the rendered eyes have one center, ρ = 1, and a synthetic subject that draws
+the population's ratio is what tests the fit of it. A rendered source needs more than the fit does (the cornea's and
+the lens's refractive indices): the lens is in the entry's `optics`; **[open]** the cornea's, aqueous's and vitreous's indices and the posterior cornea, and how much of Le Grand's eye the renderer draws from it.
 
 ### 8.6 One regression for gaze
 
@@ -2622,6 +2983,17 @@ ruler (8.13).
    lights fall against eyes further apart or closer (*"may become handy. It just needs to be clear
    that is for display only"*). Said so beside it; never kept, never read by a step.
 
+9. **The head model is fitted as the head's pose and the eyes' distance** (2026-11-24, draft; the PI:
+   *"IPD (which is really the distance between center of eyeballs) and the deviation of the head
+   with respect to the expected position in the rig"*, then *"to be generic maybe the head should have
+   all the dimensions, we should just use the width to control which ones are pinned"*): the head's six
+   dimensions, each a deviation from where the head step puts it with a prior mean 0 and a width (the
+   rig's, `rig.head_tolerance.*`), and the eyes' distance (the eye population's), are what the 3D eye
+   model's fit solves for, both eyes together (8.5.3), in place of each eye's center fitted alone and
+   `left_mm`, `up_mm`, `roll_deg` and `eye_distance_mm` worked out from them. A width of 0 holds a
+   dimension: by default the depth, yaw and pitch, which the images can't tell. `place_mm` per eye is
+   the head's pose applied to the eyes' distance, as the model reports it.
+
 **Built in this order:** (a) the head model (decisions 4 and 5); (b) the cameras placed from the
 point between the eyes (decision 3), the settings changed without aliases and the sources giving
 theirs so; (c) the cameras' model, the lights copied into each camera's part (decisions 1, 2 and 6):
@@ -3239,6 +3611,7 @@ Decisions taken while a section was drafted are listed in that section too, with
 | 2026-11-22 | **With the printed dot grid** ([8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft) (d), [8.9](#89-the-camera-calibration); the PI chose the old OpenIris's dot grid over a ChArUco board, and *"it should have the instructions and the link to the pdf to be printed. Just use the same"*): the Cameras stage's third procedure is the old OpenIris's camera calibration ported, its page and manual unchanged: the page faces the cameras where the eyes go and moves in known steps forward; `cameras.target` holds the frames (averaged) and finds each camera's grid, `cameras.by_target` fits each camera's focal length, k1 and pose from all its views at once in the rig's frame, with the fit's RMS and each number's standard error, and with `apply` sets them (`board`), kept and logged. The core's own dots and fit, no OpenCV; the lens's center and square pixels kept, as the old tool did. |
 | 2026-11-24 | **The calibration record** ([8.7](#87-the-calibration-record) decisions 1 and 2; the PI: *"if we lock then really the store becomes the calibration record. Save, load, attach to recording. All in a single format and place"*, *"I like the second collection of runs in the store"*): the models in effect, the runs behind them (compact rows of only the inputs each declares; a model's `run` names its own) and the steps are one record, the one form for saving, loading and keeping with a recording. A run is kept in memory while a model points to it; nothing writes a file when idle; *Save the calibration…* and `calibration.save` write the record; a recording keeps `<name>_calibration.json`, named in its sidecar with its hash, and no embedded copy. Gone: the run files, `calibrations/` in the data folder and in a recording, `calibration.files`, the models' `file`, the sidecar's `models`, `pipeline` and `calibration`, playback's reading of them. `calibration.refit` takes a run's id (or a record and a run) and answers the fit. Format version 5; version 4 files don't load, and a recording made before it doesn't open. |
 | 2026-11-24 | **The rig on the settings' snapshot; what each camera sees is a rig setting** ([8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft) decision 6, revised; the PI: *"cameras should always be accessed from rig and rig be passed around built from settings"*): `SettingsSnapshot::rig()` is the rig, decoded when a `rig.*` value changes (`make_rig()`, `Rig::known(n)`); steps read it there and declare it with `reads_rig(note, needs_known)`. Gone: the output `oi/model/camera`, `camera_model()`, `rig_of()` and its cache, `update_camera_model()`, `ModelStore::give`/`withdraw`/`given`, the readers' input, its lines in the Data pipeline, `calibration.list`'s `given` (now `rig`: `known`, `origin`). `cameras.<N>.sees` is `rig.camera<N>.sees` (`Live::Tracking`; the profiles' are renamed, no alias). A step that reads the rig reads what the settings say, known or not (an unknown camera was an empty rig, the defaults). |
+| 2026-11-24 | **The eye's priors as ratios; the head-level fit; the eye population** ([8.5.3](#853-the-eye-model-in-3d-through-the-cameras-lens), [8.5.4](#854-the-eye-population), [8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft) decision 9; the PI: *"the ratios is the way to go. That captures the covariance cleanly"*, *"eyeball radius is the scale"*, *"pin the depth, pitch and yaw … fit the 2 positions and 1 head roll"*, *"a database of eye models expressed this way"*; draft, not built): the six `prior.*` widths (mm, independent) give way to a scale (the eyeball's radius, 11.8 mm for the human, half the axial length) and the eye's parts as fractions of it, each with a mean and a width from an **eye population** the profile selects (`subject.population`), which the synthetic sources draw from too; the eyes' places become the eyes' distance (a multiple of `R`) and the head's pose in all six dimensions, each a deviation from where the head step puts it with a prior mean 0 and a width (the rig's, `rig.head_tolerance.*`; the PI: *"we should just use the width to control which ones are pinned"*): by default [0, a, b] for position and [0, 0, c] for orientation, so the depth, yaw and pitch are held and the left, up and roll fitted. Said where reported: while held, a head turned against the rig is in kappa and the rig's depth error in `R`; `R` per eye until depth and yaw are fitted. By hand takes the depth's width. The iris isn't fitted. The eye gets two centers, the parameter the **vertical-to-horizontal reach ratio `ρ`** (1 today; the PI: *"we need that parameter"*, *"it should be a ratio as well"*), fitted with the depth held. The whole body moves with the gaze (`Eye3D::rest_center`, `center_at(axis)`), by one coordinate-free law, the center following the horizontal part of the gaze, `s (1/ρ − 1) P_h (g − e_x)` (the pupil on an ellipsoid; no Fick or Helmholtz chain, no second parameter), the rendered and synthetic sources by the same law, no pupil-only first version. **Built (2026-11-24):** the kinematics about the visual axis with ρ and Listing's primary pitch (locked 0), the rendered eye's, the fit's scale, fractions and ρ with the head's tolerance (`rig.head_tolerance.*`) and the population (`subject.population`: `human`, `le-grand`), the six `prior.*` settings gone, the head fit of both eyes together with the eyes' distance a multiple of the radius; not the readers' default eye, the renderer drawn from a population, the Eye model tab. |
 
 ## 15. Open questions
 

@@ -152,15 +152,15 @@ struct ModelView {
   static ModelView of(const Eye3D& eye) {
     ModelView m;
     m.eye = eye;
-    (void)eye.camera.project(eye.center, m.cx, m.cy);
-    m.ppm = eye.camera.lens.f / std::max(1.0, dot(eye.center - eye.camera.position(), eye.camera.forward()));
-    m.toward = unit(eye.camera.position() - eye.center);
+    (void)eye.camera.project(eye.rest_center, m.cx, m.cy);  // the lids are the head's: the center at rest
+    m.ppm = eye.camera.lens.f / std::max(1.0, dot(eye.rest_center - eye.camera.position(), eye.camera.forward()));
+    m.toward = unit(eye.camera.position() - eye.rest_center);
     return m;
   }
   /// Where the point `p` (mm from the eye's center, head frame) shows; NaN behind the camera.
   [[nodiscard]] Point image(const Vec3& p) const {
     Point q;
-    if (!eye.camera.project(eye.center + p, q.x, q.y)) return {kNaN, kNaN};
+    if (!eye.camera.project(eye.rest_center + p, q.x, q.y)) return {kNaN, kNaN};
     return q;
   }
   /// The point of a sphere of radius `rho` around the center that shows at (x, y), on the side

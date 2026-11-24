@@ -80,6 +80,12 @@ Json declaration_json(const std::string& id, const std::string& kind, const std:
             {"settings", settings_json(settings)}};
   // It reads the rig (PLUGINS-SPEC 8.14): what for, and whether it waits for the cameras to be known.
   if (!d.rig_note.empty()) j["rig"] = {{"note", d.rig_note}, {"needs_known", d.needs_known_rig}};
+  // What its settings in a folder of their own are (an interface gives them a block).
+  if (!d.setting_folders.empty()) {
+    Json folders = Json::object();
+    for (const auto& [folder, note] : d.setting_folders) folders[folder] = note;
+    j["setting_folders"] = std::move(folders);
+  }
   // How far back it reads the samples (PLUGINS-SPEC 23.3).
   if (d.past_ms > 0 || !d.past_setting.empty()) {
     Json past = {{"note", d.past_note}};

@@ -50,12 +50,12 @@ TEST_CASE("by the iris: only the focal length, the iris shown as wide as it was 
   CHECK((rig.x == was.x && rig.y == was.y && rig.z == was.z && rig.yaw == was.yaw && rig.pitch == was.pitch && rig.roll == was.roll));
   CHECK_THAT(distance, WithinAbs(36.5, 1e-9));
   Eye3D eye;
-  eye.center = center;
+  eye.rest_center = center;
   eye.kappa_h = typical_kappa_h_deg(0);
   eye.camera = rig_camera(rig);
   eye.iris_mm = kTypicalIrisMm;
   REQUIRE(eye.camera.lens.known);
-  const Vec3 to_camera = eye.camera.position() - eye.center;
+  const Vec3 to_camera = eye.camera.position() - eye.rest_center;
   Ellipse limbus;
   REQUIRE(limbus_in_image(eye, eye_orientation(to_camera / norm(to_camera), 0.0), limbus));
   CHECK_THAT(limbus.major, WithinRel(170.0, 1e-9));
@@ -79,11 +79,11 @@ TEST_CASE("by the iris: a camera placed below the eye stays there, looking up") 
       CHECK((rig.x == was.x && rig.y == was.y && rig.z == was.z && rig.yaw == was.yaw && rig.pitch == was.pitch && rig.roll == was.roll));
       CHECK(rig.z < 0);  // still below the eye
       Eye3D eye;
-      eye.center = center;
+      eye.rest_center = center;
       eye.kappa_h = typical_kappa_h_deg(e);
       eye.camera = rig_camera(rig);
       eye.iris_mm = kTypicalIrisMm;
-      const Vec3 to_camera = eye.camera.position() - eye.center;
+      const Vec3 to_camera = eye.camera.position() - eye.rest_center;
       Ellipse limbus;
       REQUIRE(limbus_in_image(eye, eye_orientation(to_camera / norm(to_camera), 0.0), limbus));  // looking into it
       CHECK_THAT(limbus.major, WithinRel(170.0, 1e-9));

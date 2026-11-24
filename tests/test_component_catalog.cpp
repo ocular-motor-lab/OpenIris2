@@ -324,6 +324,26 @@ TEST_CASE("components list their settings, per-eye ones once") {
   REQUIRE(describe_components("no.such.component").empty());
 }
 
+TEST_CASE("a component says what its settings in a folder of their own are") {
+  Tracker t;
+  // Every folder a component names holds two or more of its settings (a lone one gets no block).
+  for (const auto& p : describe_components()) {
+    if (!p.contains("setting_folders")) continue;
+    for (const auto& [folder, note] : p["setting_folders"].items()) {
+      const std::string where = p["id"].get<std::string>() + "." + folder + ".";
+      int held = 0;
+      for (const auto& s : p["settings"]) held += s["path"].get<std::string>().find(where) != std::string::npos ? 1 : 0;
+      INFO(p["id"].get<std::string>() << " " << folder);
+      REQUIRE(held >= 2);
+      REQUIRE_FALSE(note.get<std::string>().empty());
+    }
+  }
+  // The eye model's priors are no settings of its own: the subject's population and the rig's head tolerance give them.
+  const auto eye = describe_components("gaze.eye_model");
+  REQUIRE(eye.size() == 1);
+  for (const auto& s : eye[0]["settings"]) REQUIRE(s["path"].get<std::string>().find(".prior.") == std::string::npos);
+}
+
 TEST_CASE("components.describe works as a command") {
   Tracker t;
   const auto all = t.commands().invoke("components.describe");

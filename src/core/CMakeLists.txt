@@ -79,6 +79,7 @@ add_library(openiris_core ${OI_CORE_LIBRARY_TYPE}
   src/dot_grid.cpp
   src/calibration_runs.cpp
   src/eye_optics.cpp
+  src/eye_population.cpp
   src/eye_places.cpp
   src/calibration_eye.cpp
   src/stages_head.cpp
@@ -152,6 +153,9 @@ endif()
 # its last resort is the source tree's models folder, only on the computer it was built on.
 set_property(SOURCE src/app_folders.cpp APPEND PROPERTY COMPILE_DEFINITIONS
   OPENIRIS_MODELS_DIR="${PROJECT_SOURCE_DIR}/models")
+# And the eye model database (populations/, PLUGINS-SPEC 8.5.4): found the same way.
+set_property(SOURCE src/app_folders.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+  OPENIRIS_POPULATIONS_DIR="${PROJECT_SOURCE_DIR}/populations")
 # Likewise the sample videos: the source tree's sample-videos, on that computer.
 set_property(SOURCE src/video_source.cpp APPEND PROPERTY COMPILE_DEFINITIONS
   OPENIRIS_SOURCE_DIR="${PROJECT_SOURCE_DIR}")

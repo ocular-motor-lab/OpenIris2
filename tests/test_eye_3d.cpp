@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "openiris/eye_model.hpp"
+#include "openiris/eye_population.hpp"
 #include "openiris/geometry.hpp"
 #include "openiris/prior_fit.hpp"
 #include "openiris/rendered_eye.hpp"
@@ -63,13 +64,64 @@ TEST_CASE("a fit with priors: held, flat and in between, and how much each owes 
   CHECK(p[1].from_data > 0.9);
 }
 
+TEST_CASE("a fit leaves out an outlier far from the model and from the rest, and says which; not a model that misses everything") {
+  // A point (x, y) at x = 0..9 on y = 2 + 0.5 x, each a group of two residuals (x and y), one of them 40 spread off.
+  std::vector<double> xs, ys;
+  for (int k = 0; k < 10; ++k) {
+    xs.push_back(k);
+    ys.push_back(2.0 + 0.5 * k + (k % 2 ? 0.05 : -0.05));  // noise: the median group is about 0.5 spread
+  }
+  const double off = 4.0;
+  ys[6] += off;
+  std::vector<ResidualGroup> groups(xs.size(), ResidualGroup{.size = 1, .set = 0});
+  auto line = [&](double slope_error) {
+    return [&, slope_error](const std::vector<double>& v, const std::vector<char>& skip, std::vector<double>& r) {
+      r.clear();
+      for (std::size_t k = 0; k < xs.size(); ++k) r.push_back(skip[k] ? 0.0 : (v[0] + (v[1] + slope_error * xs[k]) * xs[k] - ys[k]) / 0.1);
+      return true;
+    };
+  };
+  std::vector<PriorParameter> p = {{.name = "a", .value = 0}, {.name = "b", .value = 0}};
+  std::vector<ClippedGroup> dropped;
+  REQUIRE(fit_with_clipping(p, groups, line(0.0), dropped));
+  REQUIRE(dropped.size() == 1);
+  CHECK(dropped[0].group == 6);
+  CHECK(dropped[0].length > 5.0);
+  CHECK_THAT(p[0].value, WithinAbs(2.0, 0.1));  // the line without it
+  CHECK_THAT(p[1].value, WithinAbs(0.5, 0.02));
+  // Without the outlier nothing is left out, and with fewer than six of a kind there is nothing to tell an outlier from.
+  ys[6] -= off;
+  p = {{.name = "a", .value = 0}, {.name = "b", .value = 0}};
+  REQUIRE(fit_with_clipping(p, groups, line(0.0), dropped));
+  CHECK(dropped.empty());
+  ys[6] += off;
+  groups.resize(5);
+  p = {{.name = "a", .value = 0}, {.name = "b", .value = 0}};
+  auto five = [&](const std::vector<double>& v, const std::vector<char>& skip, std::vector<double>& r) {
+    r.clear();
+    for (std::size_t k = 0; k < 5; ++k) r.push_back(skip[k] ? 0.0 : (v[0] + v[1] * xs[k] - ys[k]) / 0.1);
+    return true;
+  };
+  ys[3] += off;
+  REQUIRE(fit_with_clipping(p, groups, five, dropped));
+  CHECK(dropped.empty());
+  ys[3] -= off;
+  // A model that misses every group alike (a curve fitted by a line) is not a set of outliers: each is far from the model, none from
+  // the rest.
+  groups.assign(xs.size(), ResidualGroup{.size = 1, .set = 0});
+  ys[6] -= off;
+  p = {{.name = "a", .value = 0}, {.name = "b", .value = 0}};
+  REQUIRE(fit_with_clipping(p, groups, line(0.1), dropped));  // data on y = 2 + 0.5 x, the model bent by 0.1 x²: ends 10 spread off
+  CHECK(dropped.empty());
+}
+
 TEST_CASE("the eye in 3D: through the camera's pinhole and back exactly") {
   Eye3D eye;
-  eye.center = {.x = 2, .y = 31, .z = -1};
+  eye.rest_center = {.x = 2, .y = 31, .z = -1};
   eye.shape = EyeShape{}.scaled_to(11.0);
   eye.kappa_h = 4.5;
   eye.kappa_v = 1.0;
-  CameraRig rig = camera_facing(CameraRig{}, eye.center, 60, 8, -20);
+  CameraRig rig = camera_facing(CameraRig{}, eye.rest_center, 60, 8, -20);
   rig.focal_px = 12 / 4.8e-3;  // a 12 mm lens on 4.8 µm pixels
   rig.sensor_width = 800;
   rig.sensor_height = 600;
@@ -92,6 +144,88 @@ TEST_CASE("the eye in 3D: through the camera's pinhole and back exactly") {
   }
 }
 
+TEST_CASE("the eye's two centers: a turn up shows less of the pupil's motion than the same turn aside (PLUGINS-SPEC 8.5.3)") {
+  Eye3D eye;
+  eye.rest_center = {.x = 2, .y = 31, .z = -1};
+  eye.shape = EyeShape{}.scaled_to(11.0);
+  eye.kappa_h = 4.5;
+  eye.kappa_v = 1.0;
+  const double s = eye.shape.pupil_distance_mm;
+
+  // A reach ratio of 1 is the sphere: the pupil's axis is the point on the sphere about the center, as it was.
+  CameraRig rig = camera_facing(CameraRig{}, eye.rest_center, 60, 8, -20);
+  rig.focal_px = 12 / 4.8e-3;
+  rig.sensor_width = 800;
+  rig.sensor_height = 600;
+  eye.camera = rig_camera(rig);
+  {
+    double x = 0, y = 0;
+    Vec3 axis, on_sphere;
+    REQUIRE(eye_project(eye, fick_direction(12, -7), 0.0, x, y));
+    REQUIRE(eye_pupil_axis(eye, x, y, axis));
+    REQUIRE(eye_sphere_point(eye, x, y, s, on_sphere));
+    CHECK(norm(axis - on_sphere / s) < 1e-12);
+  }
+
+  // The law: the globe's center follows the horizontal part of the visual axis; the pupil's reach is s / ρ
+  // aside, s up and down. With no kappa the visual axis is the pupil's.
+  Eye3D plain = eye;
+  plain.kappa_h = plain.kappa_v = 0.0;
+  plain.reach_ratio = 0.8;
+  const double d = axes_offset_mm(plain);
+  CHECK_THAT(d, WithinAbs(s * (1 / 0.8 - 1), 1e-12));
+  const Vec3 ahead{.x = 1, .y = 0, .z = 0};
+  const Vec3 aside = fick_direction(20, 0), up = fick_direction(0, 20);
+  CHECK(norm(eye_center_at(plain, ahead) - plain.rest_center) < 1e-12);
+  CHECK_THAT(eye_center_at(plain, aside).y - plain.rest_center.y, WithinAbs(d * aside.y, 1e-12));  // sideways toward the gaze, d · v_y
+  CHECK_THAT(eye_center_at(plain, up).y - plain.rest_center.y, WithinAbs(0.0, 1e-12));              // not for a turn up
+  CHECK_THAT(eye_center_at(plain, up).z - plain.rest_center.z, WithinAbs(0.0, 1e-12));
+  const double reach_aside = std::abs(eye_on_axis(plain, aside, s).y - plain.rest_center.y);
+  const double reach_up = std::abs(eye_on_axis(plain, up, s).z - plain.rest_center.z);
+  CHECK_THAT(reach_aside, WithinAbs(s / 0.8 * std::sin(20 * kPi / 180), 1e-9));
+  CHECK_THAT(reach_up, WithinAbs(s * std::sin(20 * kPi / 180), 1e-9));
+  CHECK_THAT(reach_up / reach_aside, WithinAbs(0.8, 1e-9));  // the vertical to horizontal ratio is ρ
+
+  // The kinematics is about the visual axis, not the pupil's (the PI: "the kinematics should be done with regard
+  // to the visual axis"): kappa turns the pupil's axis off it, yet looking straight ahead the globe is at rest,
+  // and the translation follows the line of sight, not the pupil's axis.
+  eye.reach_ratio = 0.8;
+  CHECK(norm(eye_center_at(eye, pupil_axis_of(eye, ahead, 0.0)) - eye.rest_center) < 1e-9);
+  const Vec3 line = fick_direction(20, 5);
+  const Vec3 axis_there = pupil_axis_of(eye, line, 0.0);
+  CHECK_THAT(eye_center_at(eye, axis_there).y - eye.rest_center.y, WithinAbs(d * line.y, 1e-9));
+  CHECK(std::abs(axis_there.y - line.y) > 0.05);  // kappa: the two axes are well apart, and the center followed the line of sight
+
+  // Listing's primary position pitched up (locked at 0 in the model for now): the eye at rest looks along it, its
+  // torsion zero there, and the globe's center is at rest there.
+  Eye3D pitched = eye;
+  pitched.primary_pitch_deg = 7.0;
+  const Vec3 primary = fick_direction(0, 7.0);
+  CHECK(norm(eye_center_at(pitched, pupil_axis_of(pitched, primary, 0.0)) - pitched.rest_center) < 1e-9);
+  CHECK_THAT(listing_torsion(eye_orientation(primary, 0.0, 7.0), 7.0), WithinAbs(0.0, 1e-9));
+  const Vec3 elsewhere = fick_direction(-15, 12);
+  CHECK_THAT(listing_torsion(eye_orientation(elsewhere, 3.0, 7.0), 7.0), WithinAbs(3.0, 1e-9));
+  CHECK(angle_deg(line_of_sight(pupil_axis_of(pitched, elsewhere, 2.0), pitched.kappa_h, pitched.kappa_v, 2.0, 7.0), elsewhere) < 1e-9);
+
+  // Through the camera and back, exactly, whatever the gaze: the ellipsoid's inverse.
+  for (const bool mirror : {true, false}) {
+    rig.mirror = mirror;
+    eye.camera = rig_camera(rig);
+    std::mt19937 rng(5);
+    std::uniform_real_distribution<double> u(-25, 25);
+    for (int i = 0; i < 200; ++i) {
+      const Vec3 line = fick_direction(u(rng), u(rng));
+      const double torsion = u(rng) / 5;
+      double x = 0, y = 0;
+      REQUIRE(eye_project(eye, line, torsion, x, y));
+      Vec3 axis;
+      REQUIRE(eye_pupil_axis(eye, x, y, axis));
+      CHECK(angle_deg(axis, pupil_axis_of(eye, line, torsion)) < 1e-9);
+      CHECK(angle_deg(line_of_sight(axis, eye.kappa_h, eye.kappa_v, torsion), line) < 1e-9);
+    }
+  }
+}
+
 TEST_CASE("the eye in 3D against the rendered eyes: the pupil seen through the cornea", "[rendered]") {
   // Le Grand's eye where the rendered eyes put it, the rig's camera as they place it: where the
   // model says the pupil shows, and the pupil's axis back from where it does show.
@@ -102,7 +236,7 @@ TEST_CASE("the eye in 3D against the rendered eyes: the pupil seen through the c
     INFO(to_string(e));
     const int camera = index(e);
     Eye3D eye;
-    eye.center = rendered_subject_eye(p, e);
+    eye.rest_center = rendered_subject_eye(p, e);
     eye.kappa_h = e == Eye::Left ? p.kappa : -p.kappa;  // nasal: to the subject's right for the left eye
     eye.camera = rig_camera(rendered_camera_rig(p, camera));
     REQUIRE(eye.camera.lens.known);
@@ -134,15 +268,15 @@ TEST_CASE("the eye in 3D against the rendered eyes: the pupil seen through the c
       }
     }
     std::vector<PriorParameter> q = {
-        {.name = "x", .value = eye.center.x, .mean = eye.center.x, .width = 2, .step = 1e-3},
-        {.name = "y", .value = eye.center.y, .mean = eye.center.y, .width = 10, .step = 1e-3},
-        {.name = "z", .value = eye.center.z, .mean = eye.center.z, .width = 10, .step = 1e-3},
+        {.name = "x", .value = eye.rest_center.x, .mean = eye.rest_center.x, .width = 2, .step = 1e-3},
+        {.name = "y", .value = eye.rest_center.y, .mean = eye.rest_center.y, .width = 10, .step = 1e-3},
+        {.name = "z", .value = eye.rest_center.z, .mean = eye.rest_center.z, .width = 10, .step = 1e-3},
         {.name = "size", .value = 10.4, .mean = 10.4, .width = 1, .step = 1e-3},
         {.name = "kappa_h", .value = eye.kappa_h, .mean = eye.kappa_h, .width = 2, .step = 1e-3},
         {.name = "kappa_v", .value = 0, .mean = 0, .width = 2, .step = 1e-3}};
     auto with = [&](const std::vector<double>& v) {
       Eye3D m = eye;
-      m.center = {.x = v[0], .y = v[1], .z = v[2]};
+      m.rest_center = {.x = v[0], .y = v[1], .z = v[2]};
       m.shape = EyeShape{}.scaled_to(v[3]);
       m.kappa_h = v[4];
       m.kappa_v = v[5];
@@ -167,9 +301,146 @@ TEST_CASE("the eye in 3D against the rendered eyes: the pupil seen through the c
       REQUIRE(eye_pupil_axis(fitted, t.pupil_x, t.pupil_y, axis));
       gaze_worst = std::max(gaze_worst, angle_deg(line_of_sight(axis, fitted.kappa_h, fitted.kappa_v, listing_torsion(t.orientation)), line));
     }
-    WARN(to_string(e) << " eye fitted: depth " << q[0].value - eye.center.x << " mm (" << q[0].from_data << " the data's), size "
+    WARN(to_string(e) << " eye fitted: depth " << q[0].value - eye.rest_center.x << " mm (" << q[0].from_data << " the data's), size "
                       << q[3].value << " mm (" << q[3].from_data << "), kappa " << q[4].value << ", " << q[5].value
                       << "; gaze within " << gaze_worst << "°");
     CHECK(gaze_worst < 0.5);
+  }
+}
+
+TEST_CASE("the eye in 3D against the rendered eyes with two centers: the same law in the model and the truth", "[rendered]") {
+  // A rendered eye turning about two axes (reach_ratio 0.8: the globe moves with the visual axis, as the eye model says) is
+  // where the eye model with the same ratio puts its pupil, as near as with one center; the model of one center, off by
+  // the pupil's reach.
+  RenderedEyeParams p;
+  p.motion = 0;
+  p.torsion = 0;
+  p.reach_ratio = 0.8;
+  auto worst = [&](double ratio, double& worst_deg) {
+    double worst_px = 0;
+    worst_deg = 0;
+    for (const Eye e : kEyes) {
+      const int camera = index(e);
+      Eye3D eye;
+      eye.rest_center = rendered_subject_eye(p, e);
+      eye.kappa_h = e == Eye::Left ? p.kappa : -p.kappa;
+      eye.reach_ratio = ratio;
+      eye.camera = rig_camera(rendered_camera_rig(p, camera));
+      for (double h = -20; h <= 20; h += 10) {
+        for (double v = -15; v <= 15; v += 15) {
+          const RenderedEyeTruth t = rendered_eye_truth(p, camera, e, rendered_eye_looking(e, 0, h, v, p));
+          if (!std::isfinite(t.pupil_x)) continue;
+          double x = 0, y = 0;
+          REQUIRE(eye_project(eye, t.gaze, listing_torsion(t.orientation), x, y));
+          worst_px = std::max(worst_px, std::hypot(x - t.pupil_x, y - t.pupil_y));
+          Vec3 axis;
+          REQUIRE(eye_pupil_axis(eye, t.pupil_x, t.pupil_y, axis));
+          worst_deg = std::max(worst_deg, angle_deg(axis, t.optical_axis));
+        }
+      }
+    }
+    return worst_px;
+  };
+  double deg_same = 0, deg_one = 0;
+  const double px_same = worst(0.8, deg_same), px_one = worst(1.0, deg_one);
+  WARN("two centers: the pupil within " << px_same << " px, its axis back within " << deg_same << "°; one center: " << px_one
+                                        << " px, " << deg_one << "°");
+  CHECK(deg_same < 2.0);
+  CHECK(px_same < px_one);  // the model with the truth's ratio is nearer than the sphere
+}
+
+TEST_CASE("an eye population: read from its JSON, and the sizes an eye has are shares of its own radius (PLUGINS-SPEC 8.5.4)") {
+  const auto& all = EyePopulations::instance();
+  const EyePopulation* human = all.find("human");
+  const EyePopulation* le_grand = all.find("le-grand");
+  REQUIRE(human);
+  REQUIRE(le_grand);
+  CHECK(all.find("no such population") == nullptr);
+  // An entry as its JSON says it, and back.
+  CHECK(EyePopulation::from_json(human->to_json()).to_json() == human->to_json());
+  CHECK_THROWS(EyePopulation::from_json(nlohmann::json{{"name", "empty"}}));
+  // Le Grand's entry is the constants the model has had: the typical eye, one center, an iris 11.7 mm wide, the eyes 63 mm apart.
+  const EyeShape typical = le_grand->shape();
+  CHECK_THAT(typical.pupil_distance_mm, WithinAbs(10.4, 1e-12));
+  CHECK_THAT(typical.cornea_offset_mm, WithinAbs(5.7, 1e-12));
+  CHECK_THAT(typical.cornea_radius_mm, WithinAbs(7.8, 1e-12));
+  CHECK_THAT(le_grand->iris_mm(), WithinAbs(11.7, 1e-12));
+  CHECK_THAT(le_grand->eye_distance_mm(), WithinAbs(63.0, 1e-12));
+  CHECK(le_grand->reach_ratio.sd == 0.0);  // held: one center
+  // The human's: the radius is half the axial length, the vertical reach below the horizontal.
+  CHECK_THAT(human->radius_mm, WithinAbs(11.8, 1e-12));
+  CHECK(human->reach_ratio.mean < 1.0);
+  CHECK(human->pupil_min.mean < human->pupil_max.mean);
+  // A size an eye has is a share of its radius: a mouse's pupil is 1.3 mm from its center, no human's.
+  CHECK(EyeShape::pupil_in_range(1.29, 1.6));
+  CHECK_FALSE(EyeShape::pupil_in_range(1.29, human->radius_mm));
+  CHECK(EyeShape::pupil_in_range(human->shape().pupil_distance_mm, human->radius_mm));
+  // And its cornea's center can sit where it does on such an eye.
+  EyeShape mouse{.pupil_distance_mm = 1.29, .cornea_offset_mm = 0.7, .cornea_radius_mm = 1.0};
+  CHECK(mouse.plausible());
+}
+
+TEST_CASE("an edited eye population is kept whole in the settings, and the program's come from its database file") {
+  // The database: the file the program ships (populations/eye-models.json), the human first, the default.
+  const auto names = EyePopulations::instance().names();
+  REQUIRE(names.size() >= 2);
+  CHECK(names.front() == "human");
+  CHECK(std::find(names.begin(), names.end(), "le-grand") != names.end());
+
+  Settings settings;
+  declare_subject(settings);
+  // Selecting one by name; the default is the human.
+  CHECK(population_of(*settings.snapshot()).name == "human");
+  REQUIRE(settings.set(kSubjectPopulation, std::string("le-grand")).empty());
+  CHECK(population_of(*settings.snapshot()).name == "le-grand");
+
+  // An edited copy: the radius in mm, every part a fraction of it, so the radius moves the parts with it.
+  EyePopulation copy = edited_copy_of(*EyePopulations::instance().find("human"));
+  CHECK(copy.name == "human (edited)");
+  CHECK(copy.based_on == "human");
+  CHECK(edited_copy_of(copy).based_on == "human");  // an edit of an edit is still of the human
+  const double pupil_mm = copy.mm(copy.pupil_distance);
+  copy.radius_mm *= 1.1;
+  CHECK_THAT(copy.mm(copy.pupil_distance), WithinAbs(1.1 * pupil_mm, 1e-12));
+  copy.set_mm(copy.cornea_radius, 8.0);  // a part: its own fraction only
+  CHECK_THAT(copy.cornea_radius.mean * copy.radius_mm, WithinAbs(8.0, 1e-12));
+  CHECK_THAT(copy.pupil_distance.mean * copy.radius_mm, WithinAbs(1.1 * pupil_mm, 1e-12));
+  REQUIRE(settings.set(kSubjectPopulationEdited, copy.to_json().dump()).empty());
+  REQUIRE(settings.set(kSubjectPopulation, std::string(kEditedPopulation)).empty());
+  const EyePopulation read = population_of(*settings.snapshot());
+  CHECK(read.name == "human (edited)");
+  CHECK_THAT(read.radius_mm, WithinAbs(copy.radius_mm, 1e-12));
+  CHECK_THAT(read.cornea_radius.mean, WithinAbs(copy.cornea_radius.mean, 1e-12));
+  // Text that is no entry: the human, not a crash.
+  REQUIRE(settings.set(kSubjectPopulationEdited, std::string("{\"name\": 3")).empty());
+  CHECK(population_of(*settings.snapshot()).name == "human");
+}
+
+TEST_CASE("an eye population's lens (optics) is required and has to let the rays through the pupil meet both surfaces") {
+  const nlohmann::json human = EyePopulations::instance().find("human")->to_json();
+  REQUIRE(human.contains("optics"));
+  // The lens of Gullstrand and Le Grand, in units of the radius: 3.6 mm thick, its front 3.6 mm behind the apex, radii 10.2 and 6.0 mm.
+  const EyePopulation read = EyePopulation::from_json(human);
+  CHECK_THAT(read.optics.lens_thickness.mean * read.radius_mm, WithinAbs(3.6, 1e-9));
+  CHECK_THAT(read.optics.lens_back_radius.mean * read.radius_mm, WithinAbs(6.0, 1e-9));
+  CHECK_THAT(read.optics.cortex_index.mean, WithinAbs(1.386, 1e-12));
+  // The posterior surface's center, from the rest center: D - (depth + thickness - back radius), D the apex's distance (PLUGINS-SPEC 8.5.4).
+  const double d_apex = (read.cornea_offset.mean + read.cornea_radius.mean) * read.radius_mm;
+  const double c4 = d_apex - (read.optics.lens_depth.mean + read.optics.lens_thickness.mean - read.optics.lens_back_radius.mean) * read.radius_mm;
+  CHECK(c4 > d_apex - read.cornea_radius.mean * read.radius_mm);  // nearer the apex than the cornea's center of curvature (6.6 mm apart for Le Grand's eye)
+  // No optics: refused. A radius at or below the largest pupil's: refused. A lens that doesn't close (the radii allow less than the thickness) is not.
+  auto without = human;
+  without.erase("optics");
+  CHECK_THROWS(EyePopulation::from_json(without));
+  auto narrow = human;
+  narrow["optics"]["lens_back_radius"]["mean"] = 0.5 * human["pupil_max"]["mean"].get<double>() * 0.9;
+  CHECK_THROWS(EyePopulation::from_json(narrow));
+  auto open_lens = human;
+  open_lens["optics"]["lens_thickness"]["mean"] = 2.0;  // twice the radius, far more than the radii allow
+  CHECK_NOTHROW(EyePopulation::from_json(open_lens));
+  // The species file's entries load with theirs.
+  for (const char* name : {"rhesus-macaque", "common-marmoset", "domestic-cat", "mouse"}) {
+    const EyePopulation* species = EyePopulations::instance().find(name);
+    if (species) CHECK(species->optics.lens_thickness.mean > 0);
   }
 }

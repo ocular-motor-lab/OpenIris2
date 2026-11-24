@@ -44,7 +44,18 @@ inline constexpr double kDefaultDisplayDistanceMm = 600.0;
 
 /// What the cameras share, typed once: the lights (rig.lights, rig.lights_fixed_to) and the screen
 /// the targets are shown on (rig.screen.*): the setup's, with the profile (PLUGINS-SPEC 8.14).
+/// How far the head may be from where the rig puts it (PLUGINS-SPEC 8.5.3): the width of the eye model's prior on
+/// each of the head's dimensions, a standard deviation about 0 (a deviation from where the head step puts the head).
+/// A width of 0 holds a dimension: by default the depth, yaw and pitch, which the images can't tell; the head's
+/// left, up and roll are fitted. The setup's: a chin rest holds the head to a couple of mm, a headset to ten.
+struct HeadTolerance {
+  double x = 0.0, y = 10.0, z = 10.0;          ///< mm: forward (the depth), left, up.
+  double yaw = 0.0, pitch = 0.0, roll = 5.0;   ///< deg.
+  friend bool operator==(const HeadTolerance&, const HeadTolerance&) = default;
+};
+
 struct RigShared {
+  HeadTolerance head_tolerance;
   bool lights_head_fixed = true;  ///< The lights move with the head (goggles), or stay with the world (a desk).
   std::vector<RigLight> lights;
   int screen_monitor = 0;              ///< The screen the targets are on: 0 a second screen if there is one; 1, 2… one.
@@ -141,6 +152,7 @@ inline constexpr const char* kRigLightsFixedTo = "rig.lights_fixed_to";
 inline constexpr const char* kRigScreenMonitor = "rig.screen.monitor";
 inline constexpr const char* kRigScreenDistance = "rig.screen.distance";
 inline constexpr const char* kRigScreenWidth = "rig.screen.width";
+inline constexpr const char* kRigHeadTolerance = "rig.head_tolerance.";  // + x, y, z, yaw, pitch, roll
 /// One of what the cameras share (the lights, the screen), as a camera's own are its rig.cameraN.*.
 [[nodiscard]] bool rig_shared_path(const std::string& path);
 

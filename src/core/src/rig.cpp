@@ -270,10 +270,24 @@ void declare_rig_shared(Settings& s) {
   }
   s.declare_double(kRigScreenDistance, d.screen_distance_mm, 100, 5000, "mm", "From the subject's eyes to the screen.", kRigLive);
   s.declare_double(kRigScreenWidth, d.screen_width_mm, 0, 5000, "mm", "The screen's visible width (0: as the screen reports it).", kRigLive);
+  // How far the head may be from where the rig puts it (PLUGINS-SPEC 8.5.3): the eye model's prior on each of its dimensions.
+  const std::string h = kRigHeadTolerance;
+  const HeadTolerance t = d.head_tolerance;
+  s.declare_double(h + "x", t.x, 0, 200, "mm",
+                   "How far the head may be from where the rig puts it, forward (the depth): ±, a standard deviation. 0 holds it, as "
+                   "the images can't tell it from the eye's size.", kRigLive);
+  s.declare_double(h + "y", t.y, 0, 200, "mm", "How far the head may be from where the rig puts it, to the subject's left: ±. 0 holds it.", kRigLive);
+  s.declare_double(h + "z", t.z, 0, 200, "mm", "How far the head may be from where the rig puts it, up: ±. 0 holds it.", kRigLive);
+  s.declare_double(h + "yaw", t.yaw, 0, 90, "deg",
+                   "How far the head may be turned about the vertical from where the rig puts it: ±. 0 holds it (it moves the "
+                   "eyes' depths, not their places in the image; kappa then holds what it turns).", kRigLive);
+  s.declare_double(h + "pitch", t.pitch, 0, 90, "deg",
+                   "How far the head may be tilted up or down from where the rig puts it: ±. 0 holds it (it moves neither eye).", kRigLive);
+  s.declare_double(h + "roll", t.roll, 0, 90, "deg", "How far the head may be rolled, right ear down, from where the rig puts it: ±. 0 holds it.", kRigLive);
 }
 
 bool rig_shared_path(const std::string& path) {
-  return path == kRigLights || path == kRigLightsFixedTo || path.rfind("rig.screen.", 0) == 0;
+  return path == kRigLights || path == kRigLightsFixedTo || path.rfind("rig.screen.", 0) == 0 || path.rfind(kRigHeadTolerance, 0) == 0;
 }
 
 Json rig_shared_values(const RigShared& shared) {
@@ -281,7 +295,13 @@ Json rig_shared_values(const RigShared& shared) {
               {kRigLightsFixedTo, shared.lights_head_fixed ? "head" : "world"},
               {kRigScreenMonitor, static_cast<std::int64_t>(shared.screen_monitor)},
               {kRigScreenDistance, shared.screen_distance_mm},
-              {kRigScreenWidth, shared.screen_width_mm}};
+              {kRigScreenWidth, shared.screen_width_mm},
+              {std::string(kRigHeadTolerance) + "x", shared.head_tolerance.x},
+              {std::string(kRigHeadTolerance) + "y", shared.head_tolerance.y},
+              {std::string(kRigHeadTolerance) + "z", shared.head_tolerance.z},
+              {std::string(kRigHeadTolerance) + "yaw", shared.head_tolerance.yaw},
+              {std::string(kRigHeadTolerance) + "pitch", shared.head_tolerance.pitch},
+              {std::string(kRigHeadTolerance) + "roll", shared.head_tolerance.roll}};
 }
 
 void set_rig_shared(Settings& s, const RigShared& shared, ChangeOrigin origin) {
@@ -299,6 +319,13 @@ RigShared rig_shared(const SettingsSnapshot& s) {
   r.screen_monitor = static_cast<int>(number(s, kRigScreenMonitor, r.screen_monitor));
   r.screen_distance_mm = number(s, kRigScreenDistance, r.screen_distance_mm);
   r.screen_width_mm = number(s, kRigScreenWidth, r.screen_width_mm);
+  const std::string h = kRigHeadTolerance;
+  r.head_tolerance.x = number(s, h + "x", r.head_tolerance.x);
+  r.head_tolerance.y = number(s, h + "y", r.head_tolerance.y);
+  r.head_tolerance.z = number(s, h + "z", r.head_tolerance.z);
+  r.head_tolerance.yaw = number(s, h + "yaw", r.head_tolerance.yaw);
+  r.head_tolerance.pitch = number(s, h + "pitch", r.head_tolerance.pitch);
+  r.head_tolerance.roll = number(s, h + "roll", r.head_tolerance.roll);
   return r;
 }
 
@@ -440,7 +467,9 @@ Json to_json(const RigShared& r) {
   for (const auto& l : r.lights) lights.push_back({l.x, l.y, l.z});
   return {{"lights", lights},
           {"lights_fixed_to", r.lights_head_fixed ? "head" : "world"},
-          {"screen", {{"monitor", r.screen_monitor}, {"distance_mm", r.screen_distance_mm}, {"width_mm", r.screen_width_mm}}}};
+          {"screen", {{"monitor", r.screen_monitor}, {"distance_mm", r.screen_distance_mm}, {"width_mm", r.screen_width_mm}}},
+          {"head_tolerance", {{"x", r.head_tolerance.x}, {"y", r.head_tolerance.y}, {"z", r.head_tolerance.z},
+                              {"yaw", r.head_tolerance.yaw}, {"pitch", r.head_tolerance.pitch}, {"roll", r.head_tolerance.roll}}}};
 }
 
 bool from_json(const Json& j, RigShared& r) {
@@ -457,6 +486,14 @@ bool from_json(const Json& j, RigShared& r) {
     out.screen_monitor = it->value("monitor", out.screen_monitor);
     out.screen_distance_mm = it->value("distance_mm", out.screen_distance_mm);
     out.screen_width_mm = it->value("width_mm", out.screen_width_mm);
+  }
+  if (const auto it = j.find("head_tolerance"); it != j.end() && it->is_object()) {
+    out.head_tolerance.x = it->value("x", out.head_tolerance.x);
+    out.head_tolerance.y = it->value("y", out.head_tolerance.y);
+    out.head_tolerance.z = it->value("z", out.head_tolerance.z);
+    out.head_tolerance.yaw = it->value("yaw", out.head_tolerance.yaw);
+    out.head_tolerance.pitch = it->value("pitch", out.head_tolerance.pitch);
+    out.head_tolerance.roll = it->value("roll", out.head_tolerance.roll);
   }
   r = std::move(out);
   return true;

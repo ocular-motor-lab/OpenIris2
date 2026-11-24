@@ -38,7 +38,7 @@ bool eye_ray_into_cornea(const Eye3D& eye, const Vec3& axis, double x, double y,
   const Vec3 from = eye.camera.position();
   const Vec3 dir = eye.camera.frame_from_camera.turn(eye.camera.lens.ray(x, y));
   const double r = eye.shape.cornea_radius_mm;
-  const Vec3 center = eye.center + eye.shape.cornea_offset_mm * axis;
+  const Vec3 center = eye_on_axis(eye, axis, eye.shape.cornea_offset_mm);
   const Vec3 oc = from - center;
   const double b = dot(oc, dir), c = dot(oc, oc) - r * r, disc = b * b - c;
   if (!(disc >= 0)) return false;
@@ -63,7 +63,7 @@ bool eye_pupil_axis_through_cornea(const Eye3D& eye, double x, double y, Vec3& a
     const Vec3 a = axis_of(hh, vv);
     Vec3 at, inside;
     if (!eye_ray_into_cornea(eye, a, x, y, at, inside)) return false;
-    const Vec3 q = eye.center + real * a - at;
+    const Vec3 q = eye_on_axis(eye, a, real) - at;
     m = q - dot(q, inside) * inside;
     return true;
   };
@@ -105,7 +105,7 @@ bool eye_show_through_cornea(const Eye3D& eye, const Vec3& axis, const Vec3& p, 
     // A start whose ray misses the sphere (far off the camera's axis, the point seen straight can be
     // past the cornea's outline): moved toward where the cornea's center shows until it meets it.
     double cx = 0, cy = 0;
-    if (!eye.camera.project(eye.center + eye.shape.cornea_offset_mm * axis, cx, cy)) return false;
+    if (!eye.camera.project(eye_on_axis(eye, axis, eye.shape.cornea_offset_mm), cx, cy)) return false;
     for (int k = 0; !meets(x, y, q); ++k) {
       if (k == 20) return false;
       x = 0.5 * (x + cx);

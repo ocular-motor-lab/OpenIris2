@@ -35,7 +35,7 @@ TEST_CASE("the limbus found on rendered eyes, against the truth", "[rendered]") 
     // The truth's limbus: the rendered eye as the eye model has it (the default eye at its center,
     // through its camera), which draws it within 0.003 % (test_eye_by_hand).
     Eye3D model;
-    model.center = rendered_subject_eye(p, eye);
+    model.rest_center = rendered_subject_eye(p, eye);
     model.camera = rig_camera(rendered_camera_rig(p, camera));
     model.kappa_h = typical_kappa_h_deg(index(eye));
     std::vector<double> errors;

@@ -71,7 +71,7 @@ TEST_CASE("rendered eyes: the eye drawn for placing it by hand, and its gaze, ag
     // (eye_in_image), placed where the truth says the globe is: the default eye at the rendered eye's
     // center, through the rendered camera.
     Eye3D model;
-    model.center = rendered_subject_eye(p, eye);
+    model.rest_center = rendered_subject_eye(p, eye);
     model.camera = rig_camera(rendered_camera_rig(p, camera));
     model.kappa_h = typical_kappa_h_deg(index(eye));
     double worst_gaze = 0, worst_iris = 0, worst_width = 0, straight_width = 0;
@@ -142,9 +142,9 @@ TEST_CASE("rendered eyes: where placing starts from the glints, against the glob
     const Camera& cam = view.rig_camera;
     const double depth = dot(view.place - cam.position(), cam.forward());
     auto place = [&](const Point& c, Eye3D& out) {
-      out = Eye3D{.center = {}, .shape = {}, .kappa_h = 0.0, .kappa_v = 0.0, .camera = cam};
+      out = Eye3D{.rest_center = {}, .shape = {}, .kappa_h = 0.0, .kappa_v = 0.0, .camera = cam};
       const Vec3 ray = cam.frame_from_camera.turn(cam.lens.ray(c.x, c.y));
-      out.center = cam.position() + (depth / dot(ray, cam.forward())) * ray;
+      out.rest_center = cam.position() + (depth / dot(ray, cam.forward())) * ray;
       return true;
     };
     // Each light from the eye's center, as the rig keeps them (the rendered source's rig_shared()).
@@ -205,9 +205,9 @@ TEST_CASE("rendered eyes: where the lights put P1, against the truth (eye_glint)
     const RenderedRig rig = rendered_rig(p, 0);
     const EyeView view = eye_view(rendered_camera_rig(p, 0), 0);  // with the sensor's size: the camera's pose
     REQUIRE(view.rig_camera.lens.known);
-    const Eye3D on_rig{.center = view.place, .shape = {}, .kappa_h = 0.0, .kappa_v = 0.0, .camera = view.rig_camera};
+    const Eye3D on_rig{.rest_center = view.place, .shape = {}, .kappa_h = 0.0, .kappa_v = 0.0, .camera = view.rig_camera};
     Eye3D truth = on_rig;
-    truth.center = rendered_subject_eye(p, Eye::Left);
+    truth.rest_center = rendered_subject_eye(p, Eye::Left);
     std::vector<Vec3> from_eye;
     for (int k = 0; k < rig.leds; ++k) {
       const auto& l = rig.led[static_cast<std::size_t>(k)];
@@ -219,7 +219,7 @@ TEST_CASE("rendered eyes: where the lights put P1, against the truth (eye_glint)
     auto p1_of = [&](const Eye3D& eye, double px, double py, int k) {
       Vec3 axis;
       Point g;
-      if (!eye_pupil_axis(eye, px, py, axis) || !eye_glint(eye, axis, eye.center + from_eye[static_cast<std::size_t>(k)], g.x, g.y)) {
+      if (!eye_pupil_axis(eye, px, py, axis) || !eye_glint(eye, axis, eye.rest_center + from_eye[static_cast<std::size_t>(k)], g.x, g.y)) {
         return Point{};
       }
       return g;
@@ -249,7 +249,7 @@ TEST_CASE("rendered eyes: where the lights put P1, against the truth (eye_glint)
     }
     WARN("lights " << to_string(lights) << ": P1 by reflection within " << worst_true * mm
                    << " mm of the truth on the true eye, " << worst_rig * mm << " mm on the rig's, "
-                   << norm(truth.center - on_rig.center) << " mm off it (" << beyond
+                   << norm(truth.rest_center - on_rig.rest_center) << " mm off it (" << beyond
                    << " beyond it), over ±20° × ±15° (" << n << " reflections)");
     REQUIRE(n >= 10);
     CHECK(beyond <= n / 10);
@@ -257,7 +257,7 @@ TEST_CASE("rendered eyes: where the lights put P1, against the truth (eye_glint)
     // its sphere); on the rig's, a reflection moves less than the cornea that makes it: within half
     // the eye's misplacement.
     CHECK(worst_true * mm < 0.5);
-    CHECK(worst_rig * mm < 0.5 * norm(truth.center - on_rig.center));
+    CHECK(worst_rig * mm < 0.5 * norm(truth.rest_center - on_rig.rest_center));
   }
 }
 
@@ -337,7 +337,9 @@ TEST_CASE("rendered eyes: the eye model placed by hand, through the commands, ag
                                                                          << careless_size << "°");
   CHECK(exact < 1.0);
   CHECK(careless_center > exact);
-  CHECK(careless_size > exact);
+  // The eye's depth is the rig's, held (rig.head_tolerance.x is 0: PLUGINS-SPEC 8.5.3), so a size drawn wrong no longer moves the eye
+  // along its ray, and gaze, from the pupil through the model's own shape, is as right as with the exact size.
+  CHECK(std::abs(careless_size - exact) < 0.05);
   std::error_code ec;
   std::filesystem::remove_all(data, ec);
 }

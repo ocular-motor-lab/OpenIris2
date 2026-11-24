@@ -139,6 +139,7 @@ nlohmann::json describe(const ParamDesc& d) {
                       {"help", d.help},
                       {"live", to_string(d.live)}};
   if (d.min < d.max) j["range"] = {d.min, d.max};
+  if (d.internal) j["internal"] = true;
   if (!d.choices.empty()) j["choices"] = d.choices;
   if (!d.preview.empty()) j["preview"] = to_json(d.preview);
   if (!d.path_kind.empty()) j["path_kind"] = d.path_kind;
@@ -182,6 +183,7 @@ ParamDesc param_from_json(const nlohmann::json& j) {
   else throw std::invalid_argument("unknown setting type " + type);
   d.units = j.value("units", std::string());
   d.help = j.value("help", std::string());
+  d.internal = j.value("internal", false);
   if (const auto it = j.find("live"); it != j.end()) {
     if (!it->is_string() || !parse_live(it->get<std::string>(), d.live)) throw std::invalid_argument("unknown live " + it->dump());
   }

@@ -14,12 +14,15 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <array>
 #include <functional>
+#include <iterator>
 #include <span>
 #include <vector>
 
 #include "openiris/geometry.hpp"
+#include "openiris/measures.hpp"
 #include "openiris/output_types.hpp"
 #include "openiris/rig.hpp"
 #include "openiris/settings.hpp"
@@ -40,16 +43,22 @@ struct EyeShape {
   double pupil_distance_mm = 10.4;
   double cornea_offset_mm = 5.7;  ///< The center of the cornea's sphere.
   double cornea_radius_mm = 7.8;
-  /// The sizes an eye has: its pupil's distance, short of an eye far smaller or bigger than any.
-  static constexpr double kMinPupilDistanceMm = 5.0, kMaxPupilDistanceMm = 16.0;
+  /// The sizes an eye has, as shares of its eyeball's radius (the population's, PLUGINS-SPEC 8.5.4): its pupil's
+  /// distance from the rest center, short of an eye far smaller or bigger than any of that kind. Not millimeters: a
+  /// marmoset's or a mouse's eye is a few mm across.
+  static constexpr double kMinPupilShare = 0.4, kMaxPupilShare = 1.4;
+  /// Whether a pupil's distance is within those shares of an eyeball of radius `radius_mm`.
+  [[nodiscard]] static bool pupil_in_range(double pupil_distance_mm, double radius_mm) {
+    return pupil_distance_mm >= kMinPupilShare * radius_mm && pupil_distance_mm <= kMaxPupilShare * radius_mm;
+  }
   /// The same shape at the size that puts the pupil `pupil_distance_mm` away: every part in
   /// proportion.
   [[nodiscard]] EyeShape scaled_to(double pupil_distance_mm) const;
   /// Where the cornea's center can be (mm), for this pupil and cornea: the pupil inside the
-  /// cornea's sphere and in front of its center, with half a mm to spare.
-  [[nodiscard]] double min_cornea_offset_mm() const { return pupil_distance_mm - cornea_radius_mm + 0.5; }
-  [[nodiscard]] double max_cornea_offset_mm() const { return pupil_distance_mm - 0.5; }
-  /// An eye's: its size in range, its cornea where it can be.
+  /// cornea's sphere and in front of its center, with a twentieth of its distance to spare.
+  [[nodiscard]] double min_cornea_offset_mm() const { return pupil_distance_mm * 1.05 - cornea_radius_mm; }
+  [[nodiscard]] double max_cornea_offset_mm() const { return pupil_distance_mm * 0.95; }
+  /// An eye's: its cornea where it can be (its size in range is `pupil_in_range`, against a radius).
   [[nodiscard]] bool plausible() const;
   /// The cornea's apex (13.5 mm typical), where the lids' sphere starts.
   [[nodiscard]] double apex_mm() const { return cornea_offset_mm + cornea_radius_mm; }
@@ -131,18 +140,22 @@ struct EyeGeometry {
 /// The eye's orientation (eye → frame, PLUGINS-SPEC 8.5): Listing's law's for its line of sight
 /// `line` (unit: turned from straight ahead about an axis square to it), then turned `torsion_deg`
 /// about the line of sight (+ clockwise as the subject sees: right-hand about it). Listing's law
-/// holds in the frame `line` is in.
-[[nodiscard]] Quaternion eye_orientation(const Vec3& line, double torsion_deg);
+/// holds in the frame `line` is in. `primary_pitch_deg`: Listing's primary position, the line of sight
+/// at which the eye is at rest and its torsion zero, pitched up from straight ahead (PLUGINS-SPEC 8.5.3);
+/// Listing's law holds about it.
+[[nodiscard]] Quaternion eye_orientation(const Vec3& line, double torsion_deg, double primary_pitch_deg = 0.0);
 /// The eye's torsion as a deviation from Listing's law (deg, + clockwise as the subject sees): how
 /// far `orientation` is turned about its line of sight from Listing's law's orientation there.
-[[nodiscard]] double listing_torsion(const Quaternion& orientation);
+[[nodiscard]] double listing_torsion(const Quaternion& orientation, double primary_pitch_deg = 0.0);
 /// Kappa as the turn it is, fixed in the eye: from the line of sight to the pupil's axis (`kappa_h`,
 /// `kappa_v`: the line of sight minus the pupil's axis, Fick, looking straight ahead).
 [[nodiscard]] Quaternion kappa_turn(double kappa_h_deg, double kappa_v_deg);
 /// The line of sight (unit) of the eye whose pupil's axis is `pupil_axis` (unit), its orientation
 /// Listing's law's turned `torsion_deg` and kappa fixed in it: exact (to about 1e-13 rad, a few
 /// iterations: no closed form).
-[[nodiscard]] Vec3 line_of_sight(const Vec3& pupil_axis, double kappa_h_deg, double kappa_v_deg, double torsion_deg);
+/// `tolerance_rad`: how near the pupil's axis must come (the default is the iteration's floor).
+[[nodiscard]] Vec3 line_of_sight(const Vec3& pupil_axis, double kappa_h_deg, double kappa_v_deg, double torsion_deg,
+                                 double primary_pitch_deg = 0.0, double tolerance_rad = 1e-13);
 
 /// Where the pupil appears (px) when the line of sight is at (h, v), the eye turned as Listing's law
 /// says and kappa fixed in it. False if the pupil would face away from the camera.
@@ -157,8 +170,19 @@ bool eye_unproject(const EyeGeometry& g, double x, double y, double& h_deg, doub
 /// One eye as the 3D eye model has it (PLUGINS-SPEC 8.5.3): in the head's frame (x forward, y
 /// left, z up, mm), seen through its camera exactly.
 struct Eye3D {
-  Vec3 center{.x = 0.0, .y = 0.0, .z = 0.0};  ///< Its center of rotation.
+  /// Where the eye is in the head at the primary position: the globe's center there. What is fixed to
+  /// the head (the eye's place, the head model, the lids, the slip's reference) reads this; what turns
+  /// with the eye reads `eye_center_at(eye, axis)` and `eye_on_axis(eye, axis, mm)`.
+  Vec3 rest_center{.x = 0.0, .y = 0.0, .z = 0.0};
   EyeShape shape;
+  /// The pupil's reach up and down over its reach aside (PLUGINS-SPEC 8.5.3, "The eye's two centers"):
+  /// 1 is a sphere about the center, below 1 a turn up shows less of the pupil's motion than the same
+  /// turn aside. The eye's two rotation axes then sit `s (1/ρ − 1)` apart, s the pupil's distance.
+  double reach_ratio = 1.0;
+  /// Listing's primary position (PLUGINS-SPEC 8.5.3): the line of sight, pitched up from straight ahead (deg),
+  /// at which the eye is at rest (its torsion zero, its center `rest_center`). Locked at 0 for now; the same
+  /// kinematics later takes Listing's plane's other parameters (L2, with vergence).
+  double primary_pitch_deg = 0.0;
   /// deg: the line of sight minus the pupil's axis, a turn fixed in the eye (kappa_turn).
   double kappa_h = 0.0, kappa_v = 0.0;
   Camera camera;  ///< The camera that sees it, in the same frame.
@@ -171,6 +195,43 @@ struct Eye3D {
   /// about the iris in the image; NaN when nothing gave it.
   double iris_px = kNaN;
 };
+/// How far the globe's center is from the horizontal rotation's axis along the primary position,
+/// d = s (1/ρ − 1) mm (0 for a sphere).
+[[nodiscard]] inline double axes_offset_mm(const Eye3D& eye) {
+  return eye.shape.pupil_distance_mm * (1.0 / std::clamp(eye.reach_ratio, 0.5, 1.5) - 1.0);
+}
+/// Where the globe's center is when the pupil's axis is `axis` (unit, the head's axes; PLUGINS-SPEC 8.5.3,
+/// the law): the center follows the horizontal part of the **visual axis** `v` (the line of sight, with
+/// the torsion zero), rest + d · P_h (v − e_x), P_h the projection on the horizontal plane, in Listing's
+/// frame (pitched by the primary position). The pupil and the cornea's apex are points of the body on the
+/// pupil's axis; the visual axis, kappa from it, is what the kinematics is about. A function of the gaze only.
+[[nodiscard]] inline Vec3 eye_center_at(const Eye3D& eye, const Vec3& axis) {
+  const double d = axes_offset_mm(eye);
+  if (d == 0.0) return eye.rest_center;
+  // The visual axis from the pupil's takes a few rounds (`line_of_sight`), and what reads the eye's parts asks again and
+  // again for one gaze: the last move is kept (it depends on the gaze and kappa, not on where the eye is).
+  struct Last {
+    double key[7] = {0, 0, 0, 0, 0, 0, 0};
+    Vec3 move{.x = 0.0, .y = 0.0, .z = 0.0};
+    bool set = false;
+  };
+  static thread_local Last last;
+  const double key[7] = {axis.x, axis.y, axis.z, eye.kappa_h, eye.kappa_v, eye.primary_pitch_deg, d};
+  if (!(last.set && std::equal(std::begin(key), std::end(key), std::begin(last.key)))) {
+    const Vec3 v = line_of_sight(axis, eye.kappa_h, eye.kappa_v, 0.0, eye.primary_pitch_deg, 1e-9);  // 1e-9 rad of the globe's 2 mm: 2e-9 mm
+    const double p = eye.primary_pitch_deg * kRadPerDeg, c = std::cos(p), s = std::sin(p);
+    const double along = d * ((c * v.x + s * v.z) - 1.0);  // in Listing's frame, ahead is its x
+    last.move = {.x = c * along, .y = d * v.y, .z = s * along};
+    std::copy(std::begin(key), std::end(key), std::begin(last.key));
+    last.set = true;
+  }
+  return {.x = eye.rest_center.x + last.move.x, .y = eye.rest_center.y + last.move.y, .z = eye.rest_center.z + last.move.z};
+}
+/// The point `mm` along the pupil's axis from the globe's center at that gaze: the pupil (its
+/// distance), the cornea's center and apex, the limbus.
+[[nodiscard]] inline Vec3 eye_on_axis(const Eye3D& eye, const Vec3& axis, double mm) {
+  return eye_center_at(eye, axis) + mm * axis;
+}
 /// The pupil's axis (unit, the eye's frame) for the line of sight `line` (unit), the eye turned as
 /// Listing's law says for it and `torsion_deg` about it.
 [[nodiscard]] Vec3 pupil_axis_of(const Eye3D& eye, const Vec3& line, double torsion_deg);

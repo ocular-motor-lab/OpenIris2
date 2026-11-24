@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 
 namespace oi {
 
@@ -38,6 +39,64 @@ bool solve(std::vector<double> a, std::vector<double> b, std::vector<double>& x)
 
 }  // namespace
 
+bool fit_with_clipping(std::vector<PriorParameter>& params, const std::vector<ResidualGroup>& groups, const GroupedResiduals& residuals,
+                       std::vector<ClippedGroup>& dropped, const ClipOptions& options, int max_iterations,
+                       std::vector<double>* covariance) {
+  dropped.clear();
+  std::vector<char> skip(groups.size(), 0);
+  auto with_skips = [&](const std::vector<double>& values, std::vector<double>& r) { return residuals(values, skip, r); };
+  std::map<int, std::size_t> in_set, out_of_set;
+  for (const ResidualGroup& g : groups) {
+    if (g.set >= 0) ++in_set[g.set];
+  }
+  if (!fit_with_priors(params, with_skips, max_iterations, covariance)) return false;
+  for (;;) {
+    std::vector<double> values(params.size()), r;
+    for (std::size_t i = 0; i < params.size(); ++i) values[i] = params[i].value;
+    if (!residuals(values, skip, r)) break;
+    // Each group's length, and the median of its set's.
+    std::vector<double> length(groups.size(), 0.0);
+    std::map<int, std::vector<double>> of_set;
+    std::size_t at = 0;
+    for (std::size_t g = 0; g < groups.size(); ++g) {
+      double sum = 0.0;
+      for (std::size_t k = 0; k < groups[g].size && at + k < r.size(); ++k) sum += r[at + k] * r[at + k];
+      at += groups[g].size;
+      length[g] = std::sqrt(sum);
+      if (groups[g].set >= 0 && !skip[g]) of_set[groups[g].set].push_back(length[g]);
+    }
+    std::map<int, double> median;
+    for (auto& [set, lengths] : of_set) {
+      std::sort(lengths.begin(), lengths.end());
+      median[set] = lengths[lengths.size() / 2];
+    }
+    // The worst group that is an outlier of a set with room to spare.
+    std::size_t worst = groups.size();
+    for (std::size_t g = 0; g < groups.size(); ++g) {
+      const int set = groups[g].set;
+      if (set < 0 || skip[g] || in_set[set] < options.smallest_set) continue;
+      if (static_cast<double>(out_of_set[set] + 1) > options.largest_share * static_cast<double>(in_set[set])) continue;
+      if (length[g] <= options.limit || length[g] <= options.factor * median[set]) continue;
+      if (worst == groups.size() || length[g] > length[worst]) worst = g;
+    }
+    if (worst == groups.size()) break;
+    skip[worst] = 1;
+    // Again from where it ended; if it can't be made, the fit stays as it was.
+    std::vector<PriorParameter> before = params;
+    std::vector<double> covariance_before;
+    if (covariance) covariance_before = *covariance;
+    if (!fit_with_priors(params, with_skips, max_iterations, covariance)) {
+      skip[worst] = 0;
+      params = std::move(before);
+      if (covariance) *covariance = std::move(covariance_before);
+      break;
+    }
+    ++out_of_set[groups[worst].set];
+    dropped.push_back({.group = worst, .length = length[worst], .median = median[groups[worst].set]});
+  }
+  return true;
+}
+
 int parameter_index(const std::vector<PriorParameter>& params, const std::string& name) {
   for (std::size_t i = 0; i < params.size(); ++i) {
     if (params[i].name == name) return static_cast<int>(i);
@@ -45,7 +104,17 @@ int parameter_index(const std::vector<PriorParameter>& params, const std::string
   return -1;
 }
 
-bool fit_with_priors(std::vector<PriorParameter>& params, const Residuals& residuals, int max_iterations) {
+double spread_of(const std::vector<double>& covariance, const std::vector<double>& gradient) {
+  const std::size_t n = gradient.size();
+  double v = 0;
+  for (std::size_t i = 0; i < n; ++i) {
+    for (std::size_t j = 0; j < n; ++j) v += gradient[i] * covariance[i * n + j] * gradient[j];
+  }
+  return std::sqrt(std::max(v, 0.0));
+}
+
+bool fit_with_priors(std::vector<PriorParameter>& params, const Residuals& residuals, int max_iterations,
+                     std::vector<double>* covariance) {
   const std::size_t n = params.size();
   std::vector<std::size_t> free;
   for (std::size_t i = 0; i < n; ++i) {
@@ -137,6 +206,7 @@ bool fit_with_priors(std::vector<PriorParameter>& params, const Residuals& resid
     params[i].spread = 0.0;
     params[i].from_data = 0.0;
   }
+  if (covariance) covariance->assign(n * n, 0.0);
   if (m == 0) return true;
   jacobian(values, r.size());
   std::vector<double> a(m * m, 0.0);
@@ -156,6 +226,9 @@ bool fit_with_priors(std::vector<PriorParameter>& params, const Residuals& resid
     }
     p.spread = std::sqrt(column[j]);
     p.from_data = std::isfinite(p.width) ? std::clamp(1.0 - (p.spread * p.spread) / (p.width * p.width), 0.0, 1.0) : 1.0;
+    if (covariance) {
+      for (std::size_t k = 0; k < m; ++k) (*covariance)[free[k] * n + free[j]] = column[k];
+    }
   }
   return true;
 }

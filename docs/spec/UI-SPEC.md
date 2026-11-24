@@ -117,7 +117,7 @@ width of the card:
   Settings groups them the same way.
 - **New** beside it: a name, then a copy of the profile in use under it, yours, and Settings opens
   on its Data pipeline to change its source and steps. A name already used is refused. **Edit**
-  opens Settings on the profile in use, on its Settings view, built in or yours (the PI,
+  opens Settings on the profile in use, on its Data pipeline, built in or yours (the PI,
   2026-11-16): a built-in one stays read-only ("changing them should require saving a new one"), so
   what changes is asked about when Settings closes: saved as a new profile, named after it
   ("…, mine") to start with. Settings changed while a built-in profile is loaded (the subject parameters
@@ -152,7 +152,7 @@ notice says so and the default setup is used.
 
 **Settings** is one window whose tabs follow the data from camera to file (also opened while
 tracking). (*As built:* the tabs are Profile · Plugins · System, 13.1; it opens from the ☰ menu,
-at Profile's Settings view, and from the start screen's **Edit** and **New**; there's no Tools
+at Profile's Data pipeline, and from the start screen's **Edit** and **New**; there's no Tools
 menu. The recording settings, in System and in the Recording box, end with **Open recordings
 folder**, then the warning when a cloud service syncs it or it's on a USB drive.) It can be moved out of the main window. Each step's card holds its
 component and its settings: its own, named after the step, and a shared one (the pupil threshold) in
@@ -218,7 +218,10 @@ on it. Settings that are one thing (a rectangle, a range) are one row
   size of a pixel at each eye it sees, then its settings (what it's fixed to, the mirror, its place,
   the lens; the lens's center and distortion folded); then the eyes and the lights (the
   distance between the eyes, the lights and what they're fixed to: the rig's, not a camera's); then
-  the screen (the same numbers as Calibrate's *Targets are shown on*). What's typed here is kept on
+  the screen (the same numbers as Calibrate's *Targets are shown on*); then a **Head** card (2026-11-24, the PI: *"will the tolerances for head
+  position be added to the rig settings?"*): how far a subject's head may be from where the rig puts it, six rows (forward, left, up in mm;
+  yaw, pitch, roll in deg), the width of the eye model's prior on each (`rig.head_tolerance.*`, PLUGINS-SPEC 8.5.3), 0 holding that dimension.
+  What's typed here is kept on
   this computer, for those cameras. **Each number's reset arrow goes back to the source's number**
   (2026-11-14): the rendered and synthetic eyes know where their cameras and lights are; a webcam or
   a FLIR camera says nothing, so the defaults. The engine gives it as what reset goes back to
@@ -288,7 +291,7 @@ on it. Settings that are one thing (a rectangle, a range) are one row
     whose input is missing says so. Below, **About this step**, collapsed at first: open, a box that
     scrolls past a height, with the component's kind (and *What's this?*, its page in Plugins help),
     what it reads and produces (an output opens its definition) and how it works (2026-11-09). Last,
-    under a rule, **Remove this step**, a button that looks like one (`pipeline.remove`: what it fed
+    under a rule, **Remove**, a small button at the card's top right (`pipeline.remove`: what it fed
     connects to another step that produces it, if any). It used to sit between the inputs and the
     settings as plain text, where the PI missed it (2026-11-14).
   - **Three bands, in the order they run** (2026-11-10). *Every frame* on top: the source, the
@@ -772,7 +775,7 @@ For running the experiment. The traces are large; the cameras are small.
   Starting…, Paused, Calibrating and Stopping…; and **Record** carries the disk check
   ([SPEC 15.5](SPEC.md#155-checks-and-warnings), `recording.check`): a red or amber badge with the
   problems on hover, and a chip beside it (*Slow disk*, *N min of disk left*).
-- **☰ menu**, from every screen and tab: **Settings…** (opens at Profile, on its Settings view,
+- **☰ menu**, from every screen and tab: **Settings…** (opens at Profile, on its Data pipeline,
   [13.1](#131-the-tabs)), **Open recordings folder** (in Finder or Explorer, made first if nothing
   was recorded yet; on the engine's computer only; the PI, 2026-11-16: "easier to open the data
   folder directly"), **Plugins help…**, **Log…**, **Latency test…** ([SPEC 17.2](SPEC.md#172-built-in-latency-test)),
@@ -1083,6 +1086,9 @@ What the current interface already does, kept as rules:
 | 2026-11-17 | **The largest pupil is the iris** (the PI: "lets not make the max pupil size editable. It should just be iris size"): *Pupil size*, a range, is *Smallest pupil radius* alone; the pupil step looks as far as the iris's radius, the subject's iris width (set in Calibrate) over the pixel size ([PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iris-as-it-looks-found-at-calibration-set-by-hand)). The *Add a tracking step* button reads *Add a step*. |
 | 2026-11-21 | **No *Save the calibration…*** ([12](#12-calibrate), [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-the-calibration-record)): a run's file, its models and its frames, is the one kind of calibration file (the PI); *Load a calibration…* loads runs, a recording's from its `calibrations/`. |
 | 2026-11-24 | ***Save the calibration…* is back, as the record** ([12](#12-calibrate), [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-the-calibration-record); the PI: *"if we lock then really the store becomes the calibration record. Save, load, attach to recording"*): the models in effect and the runs behind them are one record, kept in memory and written when asked (a path, or the system's dialog), the one thing *Load a calibration…* reads; the list of the newest run files went with the run files. |
+| 2026-11-24 | **The eye model's priors apart** ([13.2](#132-the-settings-view); the PI: *"let's separate those a bit"*, *"they are weird numbers, I don't understand"*): the six `prior.*` settings were rows named *Depth*, *Size*, *Kappa*, *Iris* among the run's settings, read as the eye's own values; they're widths, how far the fit may move each from where it starts (the rig's distances, a typical eye: 10.4 mm, 5° nasal; 0 holds it). A step's settings two or more in a folder of their own are a block under the step's, titled after the folder, saying what they are (`ComponentDeclaration::setting_folders`, the catalog's `setting_folders`, in the Settings view and the step's card); their help says "how far the fit may move…, ±". *(Superseded the same day: the six `prior.*` settings are gone, the population and the rig's head tolerance give the priors, PLUGINS-SPEC 8.5.3; the folder block stays for any step that declares a folder.)* |
+| 2026-11-24 | **Settings · Eye model** ([13](#13-settings), PLUGINS-SPEC 8.5.4; the PI: *"add a new tab to settings that is eye model … select the animal model (or ethnic model, or age model) … everything editable should not show the ratios it should show in mms or deg … transparently save it as ratios, changing the globe size would change all other parameters"*, *"part of the profile … pull from an eye model database file shipped with openiris"*): a view of Settings · Profile beside Rig. The kind of eye, from the database (`populations/eye-models.json`); then its numbers in millimeters, degrees and the reach ratio: the eyeball's radius (the one size, which moves every part with it), the pupil's distance, the cornea's center and radius, the iris, the eyes' distance, the pupil's range, kappa and the reach up and down; and, folded, how far a calibration may move each (±). A change makes "<kind> (edited)", kept whole in the profile (`subject.population_edited`), with *Reset to <kind>*. Not built: *Save as…* a new kind in the user's folder, the lists by species (the selector is flat). |
+| 2026-11-24 | **The Settings view is gone; the Data pipeline is Profile's first view** (the PI: *"the (all) settings can disappear … nothing will be missing"*): every setting is in the pipeline's steps, the Rig, the Eye model or System. In the Data pipeline the **add buttons are above the diagram** and a card's **Remove** is at its top right (both were at the bottom); with **no box clicked the right panel shows every step's settings**, in the order the steps run, and a click on a box shows that step's card alone. (The Eyes tab's *Show all settings* stays.) |
 | 2026-11-19 | **N targets on a file's fixations** ([12](#12-calibrate), [PLUGINS-SPEC 8.8.3](PLUGINS-SPEC.md#883-n-targets-on-a-files-fixations)): on a file, *Calibrate, N targets* runs on the subject's fixations (*Run on fixations*), not a procedure of its own (the PI's choice). In place of the gaze field: the stretch and how fixations are found, the gaze over time with the clusters, the clusters where they were, and a table to keep or discard each and type in its target. |
 | 2026-11-19 | **A calibration's every-frame step is in the top row** of the Data pipeline, after the eyes, in calibration's color; the calibration row keeps what fits the models and the models the core gives; analysis keeps the third (the PI: "the part of the calibration that calculates the calibrated gaze should move to the top row of the pipeline. It happens every frame"). Settings · Rig draws the rig's frame at the point between the eyes, each axis toward its positive side (the PI: "so we know what's what and what is positive"). |
 | 2026-11-21 | **Pupil smoothing is a subject parameter; pupil softness is gone** (the PI: "I dont know what the pupil softness setting does at all"; "the smoothing should become a subject setting"): softness only moved where the pupil step's rays start, so it changed the pupil in about 1 % of frames (blinks), and its band around the threshold looked like the edge it didn't set. The edge is now halfway between the pupil's level and the iris's on each ray ([plugins](../plugins.md#pupilcentroid)), and the threshold only says what's pupil. The smoothing (`pipeline.pupil.blur`) is per eye, under each eye, its preview the threshold's tint on the image smoothed. |
@@ -1406,7 +1412,7 @@ in the other two.
 (Before 2026-11-16: Profiles · Plugins · System · Tracking · Rig · Data pipeline, with every
 profile listed in Profiles with its description; the list on top replaces it.)
 
-**Settings opens at Profile, on its Settings view** (the PI) from the ☰ menu, every time: it no
+**Settings opens at Profile, on its Data pipeline** (the PI) from the ☰ menu, every time: it no
 longer reopens at the tab last used ([7](#7-always-visible), decision of 2026-11-08). What opens
 Settings for a reason still opens its view: *Show in Data pipeline*, the Rig box, the Recording box
 (System), Edit on the start screen (the Settings view), New (the Data pipeline).
@@ -1483,7 +1489,12 @@ ANALYSIS STEPS
   to, `rig.lights`, `rig.lights_fixed_to`; where the eyes are is the head model's, PLUGINS-SPEC 8.14) and the **Screen** the calibration targets are shown on
   (`rig.screen.*`).
 - **Calibration:** each calibration step in use, with its short line
-  ([13.4](#134-adding-to-the-data-pipeline)).
+  ([13.4](#134-adding-to-the-data-pipeline)). A step's settings in a folder of their own, two or
+  more, are a block under the step's, indented like *Place
+  and lens*, titled after the folder (*Prior*) with the phrase the step gives it
+  (`setting_folder(folder, note)`, the catalog's `setting_folders`): how far the fit may move each from
+  where it starts, so the numbers aren't taken for the eye's own. The same in the step's card in Data
+  pipeline. Any step's, by the one rule; a lone setting in a folder stays among the step's.
 - **Tracking steps** and **Analysis steps,** apart (the PI): the steps on the whole frame and on the
   eyes, then those after each sample, each in the order they run: its name as in its box, its short
   line, and **Show in Data pipeline** (that tab, with the box selected); then its settings, the same

@@ -7,6 +7,7 @@
 #include "openiris/log.hpp"
 #include "openiris/app_folders.hpp"
 #include "openiris/plugin_loader.hpp"
+#include "openiris/eye_population.hpp"
 #include "openiris/rig.hpp"
 #include "openiris/version.hpp"
 #include "openiris/steps.hpp"
@@ -196,6 +197,8 @@ Tracker::Tracker() {
   // What the cameras share, the lights and the screen the targets are shown on (PLUGINS-SPEC 8.2,
   // 8.14): the rig's, whatever the source.
   declare_rig_shared(settings_);
+  // The subject's kind of eye (PLUGINS-SPEC 8.5.4): the fit's priors and where it starts.
+  declare_subject(settings_);
   // Which eyes see a procedure's targets (PLUGINS-SPEC 20.4): one choice for the whole run.
   {
     ParamDesc eyes;
@@ -2873,6 +2876,11 @@ void Tracker::sync_rig(const FrameSource& source, bool reset) {
   {
     std::lock_guard lock(rig_mutex_);
     before = rig_given_;
+  }
+  // The eyes a source draws are of a population (PLUGINS-SPEC 8.5.4): the subject's follows it.
+  // A source that draws none leaves the setting as it is (a camera sees whoever it sees: the person's choice holds).
+  if (const std::string population = source.eye_population(); !population.empty()) {
+    settings_.set(kSubjectPopulation, population, ChangeOrigin::Code);
   }
   // What the cameras share: the lights, where the eyes are.
   declare_rig_shared(settings_);

@@ -25,6 +25,11 @@ namespace oi {
 /// The one lookup for every plugin's models.
 [[nodiscard]] std::vector<std::filesystem::path> model_folders();
 
+/// The folders that may hold eye model databases (JSON files of populations, PLUGINS-SPEC 8.5.4), in the order to try: the same
+/// places as the models', under `populations`: $OPENIRIS_POPULATIONS; the installed copy; each plugins folder's; ./populations;
+/// the source tree's, where it was built. Every file found adds its populations; the first of a name wins.
+[[nodiscard]] std::vector<std::filesystem::path> population_folders();
+
 /// The folders plugins are loaded from, in the order to try (PLUGINS-SPEC 17.5); the first copy of
 /// a plugin wins:
 ///   1. $OPENIRIS_PLUGINS, if set: folders separated by ':' (';' on Windows);

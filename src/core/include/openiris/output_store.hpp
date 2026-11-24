@@ -334,6 +334,9 @@ struct ComponentDeclaration {
   /// needs every camera to say how it's known (CameraKnown) to run (a calibration: PLUGINS-SPEC 8.14 (d)).
   std::string rig_note;
   bool needs_known_rig = false;
+  /// What its settings in a folder of their own say they are (`<prefix>prior.*`): folder, then a
+  /// phrase. An interface shows two or more settings sharing a folder as a block under the step's.
+  std::vector<std::pair<std::string, std::string>> setting_folders;
   /// What it draws on the eye's image all the time (OverlayMark); empty: nothing.
   std::vector<OverlayMark> overlay;
   /// What it can draw of its own workings, only while debug mode is on and someone looks
@@ -412,6 +415,11 @@ class Declarations {
   void reads_rig(std::string note, bool needs_known = false) {
     declaration_.rig_note = std::move(note);
     declaration_.needs_known_rig = needs_known;
+  }
+  /// Says what the settings in `folder` of its own prefix are, in a phrase ("how far the fit may move each
+  /// from where it starts"): the block an interface gives them is titled after the folder and says it.
+  void setting_folder(std::string folder, std::string note) {
+    declaration_.setting_folders.emplace_back(std::move(folder), std::move(note));
   }
   /// An output read from earlier frames only (DeclaredInput::past), through the samples of the
   /// window the step declared (reads_past): `past.at(1)->get(handle, view)`. Used when there.

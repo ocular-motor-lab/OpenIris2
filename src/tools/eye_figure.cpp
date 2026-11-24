@@ -494,7 +494,7 @@ int write_eye_model_figure(const std::string& path) {
   // The same eye as the eye model has it: the default eye at the rendered eye's center, through the
   // rendered camera as the rig gives it, its nearest light the rig's.
   Eye3D model;
-  model.center = rendered_subject_eye(p, Eye::Right);
+  model.rest_center = rendered_subject_eye(p, Eye::Right);
   model.shape = shape;
   model.kappa_h = kappa_h;
   model.iris_mm = iris_mm;
@@ -507,7 +507,7 @@ int write_eye_model_figure(const std::string& path) {
     double nearest = 1e300;
     for (const RigLight& l : shared->lights) {
       const Vec3 v{.x = l.x, .y = l.y, .z = l.z};
-      if (norm(v - model.center) < nearest) nearest = norm(v - model.center), light = v;
+      if (norm(v - model.rest_center) < nearest) nearest = norm(v - model.rest_center), light = v;
     }
   }
   const Vec3 line = fick_direction(kGazeH, kGazeV);
@@ -517,7 +517,7 @@ int write_eye_model_figure(const std::string& path) {
   svg.text({24, top + 20}, {"B   Through the camera: a rendered eye with the eye model drawn over it"}, kInk, 17, "start", true);
   {
     double az = 0, el = 0, d = 0;
-    camera_seen_from(model.camera, model.center, az, el, d);
+    camera_seen_from(model.camera, model.rest_center, az, el, d);
     svg.text({24, top + 40},
              {format("The right eye looking %.0f° right and %.0f° up, ray traced (RENDERED-EYE-SPEC, %s): the camera %.0f mm away, %.0f° %s, %s;",
                      kGazeH, kGazeV, to_string(p.setup), d, std::abs(el), vertical_word(el), rig.mirror ? "through a mirror" : "directly"),
@@ -550,24 +550,25 @@ int write_eye_model_figure(const std::string& path) {
   };
   // The globe's outline: where the camera's rays graze the sclera's sphere.
   {
-    const Vec3 to_camera = model.camera.position() - model.center;
+    const Vec3 globe = eye_center_at(model, a);  // where the globe is at this gaze
+    const Vec3 to_camera = model.camera.position() - globe;
     const double d = norm(to_camera), r = outline.globe_radius_mm;
     const Vec3 w = to_camera / d;
-    svg.path(circle(model.center + (r * r / d) * w, r * std::sqrt(1 - r * r / (d * d)), w), kGlobe, 1.8, "8 5");
+    svg.path(circle(globe + (r * r / d) * w, r * std::sqrt(1 - r * r / (d * d)), w), kGlobe, 1.8, "8 5");
   }
   // The limbus: the iris's edge, a circle across the pupil's axis, as the model has it.
-  svg.path(circle(model.center + outline.limbus_depth_mm * a, outline.limbus_radius_mm, a), kIris, 2.2);
+  svg.path(circle(eye_on_axis(model, a, outline.limbus_depth_mm), outline.limbus_radius_mm, a), kIris, 2.2);
   // The pupil's axis and the line of sight from the center of rotation, on a white halo.
-  const P2 c_px = seen(model.center);
+  const P2 c_px = seen(eye_center_at(model, a));
   for (int pass = 0; pass < 2; ++pass) {
-    svg.line(c_px, seen(model.center + kReach * a), pass == 0 ? "white" : kAxis, pass == 0 ? 3.6 : 1.5,
+    svg.line(c_px, seen(eye_on_axis(model, a, kReach)), pass == 0 ? "white" : kAxis, pass == 0 ? 3.6 : 1.5,
              pass == 0 ? nullptr : "7 3 1.5 3");
-    svg.line(c_px, seen(model.center + kReach * line), pass == 0 ? "white" : kSight, pass == 0 ? 4.0 : 2.0);
+    svg.line(c_px, seen(eye_center_at(model, a) + kReach * line), pass == 0 ? "white" : kSight, pass == 0 ? 4.0 : 2.0);
   }
   // The center of rotation and the cornea's center where they show.
   svg.dot(c_px, 6, "white", kGlobe, 2.0);
   svg.mark(c_px, 5, kGlobe, false);
-  svg.dot(seen(model.center + shape.cornea_offset_mm * a), 3.5, kCornea, "white", 1.5);
+  svg.dot(seen(eye_on_axis(model, a, shape.cornea_offset_mm)), 3.5, kCornea, "white", 1.5);
   // The pupil: the model's entrance pupil (+), the rendered pupil seen through the cornea (×).
   double mx = kNaN, my = kNaN;
   all_seen = eye_project(model, line, 0.0, mx, my) && all_seen;
@@ -580,7 +581,7 @@ int write_eye_model_figure(const std::string& path) {
   const PurkinjeImage& p1 = truth.purkinje[0][0];
   if (p1.found) svg.mark(image(p1.x, p1.y), 6, kGlint, true);
   // The corners: the typical ones on the lids' sphere (◇), the rendered lids' (×).
-  const P2 inner_px = pixel(seen(model.center + inner)), outer_px = pixel(seen(model.center + outer));
+  const P2 inner_px = pixel(seen(model.rest_center + inner)), outer_px = pixel(seen(model.rest_center + outer));
   svg.mark(image(inner_px.x, inner_px.y), 7, kLids, false, true);
   svg.mark(image(outer_px.x, outer_px.y), 7, kLids, false, true);
   svg.mark(image(truth.corner_nasal_x, truth.corner_nasal_y), 6, kLids, true);

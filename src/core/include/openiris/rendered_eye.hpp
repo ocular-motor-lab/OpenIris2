@@ -99,6 +99,9 @@ struct RenderedEyeParams {
   double pupil_diameter = 4.0;   ///< mm, the real pupil.
   double pupil_variation = 0.1;  ///< Hippus: fraction of the diameter.
   double kappa = 5.0;            ///< deg, the line of sight nasal of the optical axis.
+  /// The pupil's reach up and down over its reach aside (PLUGINS-SPEC 8.5.3, the eye's two centers): 1 is one
+  /// center of rotation, Le Grand's; below 1 the globe also moves with the visual axis (Eye3D's law).
+  double reach_ratio = 1.0;
   double upper_lid = 18.0;       ///< deg, upper lid's margin at straight-ahead gaze, seen from the center of rotation.
   double lower_lid = -22.0;      ///< deg
   double lid_follow = 0.8;       ///< How much the upper lid follows the eye's vertical movements.
@@ -267,6 +270,7 @@ class RenderedEyeSource : public FrameSource {
   /// Every camera's LEDs, where they are in the head, and the eyes' distance.
   [[nodiscard]] std::optional<RigShared> rig_shared() const override;
   [[nodiscard]] std::string rig_key() const override;
+  [[nodiscard]] std::string eye_population() const override { return "le-grand"; }
   [[nodiscard]] std::vector<CameraInfo> cameras() const override;
   [[nodiscard]] Capabilities capabilities() const override;
   [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override;

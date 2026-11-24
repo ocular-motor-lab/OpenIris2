@@ -242,7 +242,7 @@ fs::path write_fixed_session(const fs::path& data) {
     double x = 0, y = 0;
     synthetic_gaze_position(e, 0, 0, sp, x, y);
     Eye3D m;
-    m.center = usual_eye_places()[static_cast<std::size_t>(index(e))];
+    m.rest_center = usual_eye_places()[static_cast<std::size_t>(index(e))];
     CameraRig rig = default_camera_rig(index(e), EyeShape{}.pupil_distance_mm / 150.0);
     rig.sensor_width = sp.width;
     rig.sensor_height = sp.height;
@@ -254,7 +254,9 @@ fs::path write_fixed_session(const fs::path& data) {
     const Vec3 at = m.camera.position();
     const Quaternion& q = m.camera.frame_from_camera.rotation;
     eye[to_string(e)] = {{"input", "pupil"},
-                         {"center_mm", {m.center.x, m.center.y, m.center.z}},
+                         {"center_mm", {m.rest_center.x, m.rest_center.y, m.rest_center.z}},
+                         {"reach_ratio", 1.0},
+                         {"primary_pitch_deg", 0.0},
                          {"pupil_distance_mm", 10.4},
                          {"cornea_offset_mm", 5.7},
                          {"cornea_radius_mm", 7.8},

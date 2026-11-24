@@ -171,6 +171,9 @@ struct ParamDesc {
   std::string units;
   std::string help;
   Live live = Live::Recording;       ///< The busiest state it can change in.
+  /// The interface that declared it draws and changes it itself (a list kept by clicking on its
+  /// views): the Settings window doesn't list it. The profile still keeps it.
+  bool internal = false;
   std::vector<std::string> choices;  ///< For Choice: the allowed values (stored as Text).
   /// Optional extra check: returns an error message, or empty if the value is fine.
   std::function<std::string(const Value&)> check;

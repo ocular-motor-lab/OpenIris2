@@ -55,6 +55,7 @@
 #include "openiris/dot_grid.hpp"
 #include "openiris/engine.hpp"
 #include "openiris/eye_model.hpp"
+#include "openiris/eye_population.hpp"
 #include "openiris/globe.hpp"
 #include "openiris/head_angles.hpp"
 #include "openiris/rotated_square.hpp"
@@ -184,13 +185,13 @@ std::string preview_words(const nlohmann::json& p, const nlohmann::json& definit
 
 /// Where a setting appears in the full list: its section's title, and the prefix the label drops.
 /// What the Settings window shows (UI-SPEC 13.1): its tabs, Profile (Main) · Plugins (which are on,
-/// PLUGINS-SPEC 21.5) · System (recording too), and Profile's views: Settings (All), Rig (the
+/// PLUGINS-SPEC 21.5) · System (recording too), and Profile's views: Rig (the
 /// cameras' places and lenses, PLUGINS-SPEC 8.9) and Data pipeline (Processing: sources and every
 /// step). Acquiring is the sources' group of settings, shown in the pipeline when the source box is
 /// selected; Recording's are in System. Calibrations run in the Calibrate tab.
-enum class Tab { Main, Acquiring, Processing, Plugins, Recording, System, Rig, All };
-// Settings' tabs (UI-SPEC 13, the PI 2026-11-16): the profile, with its views (Settings, Rig, Data
-// pipeline: Tab::All, Tab::Rig, Tab::Processing), then what belongs to this computer.
+enum class Tab { Main, Acquiring, Processing, Plugins, Recording, System, Rig, EyeModel };
+// Settings' tabs (UI-SPEC 13, the PI 2026-11-16): the profile, with its views (Rig, Eye model, Data
+// pipeline: Tab::Rig, Tab::EyeModel, Tab::Processing), then what belongs to this computer.
 constexpr Tab kShownTabs[] = {Tab::Main, Tab::Plugins, Tab::System};
 constexpr const char* kShownTabNames[] = {"Profile", "Plugins", "System"};
 
@@ -404,13 +405,22 @@ class App {
     hidden.type = oi::ParamType::Text;
     hidden.default_value = std::string();
     hidden.help = "Eye images: the steps whose overlay isn't drawn (step IDs, comma-separated).";
+    hidden.internal = true;  // the Overlays button changes it
     client_->declare(hidden);
     oi::ParamDesc pinned;
     pinned.path = "ui.previews_pinned";
     pinned.type = oi::ParamType::Text;
     pinned.default_value = std::string();
     pinned.help = "Eye images: the subject parameters whose preview stays drawn (comma-separated).";
+    pinned.internal = true;  // the pins change it
     client_->declare(pinned);
+    oi::ParamDesc lines;
+    lines.path = "ui.monitor_lines_hidden";
+    lines.type = oi::ParamType::Text;
+    lines.default_value = std::string();
+    lines.help = "Monitor: the lines hidden by clicking them in a panel's key, by name, one a line.";
+    lines.internal = true;  // the keys change it
+    client_->declare(lines);
 
     // Remote control (spec 14): the engine opens its channels, localhost only unless the settings
     // say otherwise.
@@ -1037,6 +1047,27 @@ class App {
     }
     return out;
   }
+  /// The Monitor's hidden lines, by name ("Left eye"), on every panel: ui.monitor_lines_hidden, one a
+  /// line (names have commas), saved with the profile.
+  [[nodiscard]] std::set<std::string> monitor_hidden_lines() {
+    std::set<std::string> out;
+    const oi::Value v = value_of("ui.monitor_lines_hidden");
+    if (const auto* t = std::get_if<std::string>(&v)) {
+      std::stringstream in(*t);
+      for (std::string name; std::getline(in, name, '\n');) {
+        if (!name.empty()) out.insert(name);
+      }
+    }
+    return out;
+  }
+  void set_monitor_line_hidden(const std::string& label, bool hide) {
+    std::set<std::string> now = monitor_hidden_lines();
+    if (hide) now.insert(label);
+    else now.erase(label);
+    std::string joined;
+    for (const auto& n : now) joined += (joined.empty() ? "" : "\n") + n;
+    set_setting("ui.monitor_lines_hidden", joined);
+  }
   [[nodiscard]] bool overlay_hidden(const std::string& step) {
     const auto l = overlay_list("hidden");
     return std::find(l.begin(), l.end(), step) != l.end();
@@ -1235,6 +1266,29 @@ class App {
   static std::string step_path(const StepView& s, const std::string& path) {
     const std::string mine = list_prefix(s.list) + s.component + ".";
     return path.rfind(mine, 0) == 0 ? step_prefix(s) + path.substr(mine.size()) : path;
+  }
+  /// The folder a step's own setting is in, below the step's prefix: "prior" for
+  /// calibration.gaze.eye_model.prior.depth; empty for one at the prefix, or not its own.
+  static std::string step_folder(const StepView& s, const std::string& path) {
+    const std::string own = step_prefix(s);
+    if (path.rfind(own, 0) != 0) return {};
+    const std::string rest = path.substr(own.size());
+    const std::size_t dot = rest.rfind('.');
+    return dot == std::string::npos ? std::string() : rest.substr(0, dot);
+  }
+  /// The folders two or more of a step's settings share: each is shown as a block of its own, under
+  /// the step's (what the component says it is: its catalog's setting_folders). A per-eye setting's
+  /// two eyes aren't two settings here.
+  std::set<std::string> step_folders(const StepView& s, const oi::Json& entry) {
+    std::map<std::string, int> held;
+    for (const auto& st : entry.value("settings", oi::Json::array())) {
+      if (!st.value("per_eye", false)) ++held[step_folder(s, step_path(s, st.value("path", "")))];
+    }
+    std::set<std::string> out;
+    for (const auto& [folder, count] : held) {
+      if (!folder.empty() && count >= 2) out.insert(folder);
+    }
+    return out;
   }
   /// Whether a setting is a step's: its own, or a shared one its component declares.
   bool step_has_setting(const StepView& s, const std::string& path) {
@@ -2166,7 +2220,7 @@ class App {
       // A step whose component isn't here: straight to it, in the Data pipeline.
       const auto missing = missing_steps();
       if (!missing.empty()) selected_step_ = missing.front().id;
-      open_settings(static_cast<int>(missing.empty() ? Tab::All : Tab::Processing));
+      open_settings(static_cast<int>(Tab::Processing));
     }
     if (ImGui::IsItemHovered()) ui::tooltip("Change this profile: its source, steps and settings (Settings)");
     draw_new_profile_popup(list, selected.empty() ? std::string("the default setup") : selected);
@@ -2910,6 +2964,238 @@ class App {
     ImGui::Spacing();
   }
 
+  /// The eye model drawn to scale in a section through its axis (the PI, 2026-11-24: "on the left a visual graphic of the eye model"): the
+  /// globe about the eye's rest center `B`, the cornea's cap, the limbus, the pupil, the two rotation axes (`A` aside, `B` up and down),
+  /// the pupil's axis and the line of sight kappa from it. Everything comes from the population as a person has it, so it moves as a
+  /// number is dragged. Front to the right.
+  void draw_eye_diagram(const oi::EyePopulation& pop, ImVec2 size) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+    ImGui::InvisibleButton("##eyediagram", size);
+    dl->AddRectFilled(origin, ImVec2(origin.x + size.x, origin.y + size.y), col::kField, 6.0f);
+    const oi::EyeShape shape = pop.shape();
+    const oi::EyeOutline outline = oi::eye_outline(shape, pop.iris_mm());
+    const double d = pop.shape().pupil_distance_mm * (1.0 / std::clamp(pop.reach_ratio.mean, 0.5, 1.5) - 1.0);  // axis A behind B
+    const double apex = shape.apex_mm(), globe = outline.globe_radius_mm;
+    // mm to pixels: the globe, the cornea in front of it and the axis behind, with a margin.
+    const double back = std::max(globe, d + 1.0), front = std::max(apex, globe) + 1.0;
+    const double half_height = std::max(globe, 0.5 * pop.mm(pop.pupil_max) + 1.0) + 1.0;
+    const float scale = static_cast<float>(std::min((size.x - 28.0f) / (back + front), (size.y - 56.0f) / (2.0 * half_height)));
+    const float cx = origin.x + 14.0f + static_cast<float>(back) * scale, cy = origin.y + 0.5f * (size.y - 22.0f);
+    auto at = [&](double x, double y) { return ImVec2(cx + static_cast<float>(x) * scale, cy - static_cast<float>(y) * scale); };
+    // The sclera's sphere about B, from behind the limbus round the back; the cornea's cap, limbus to limbus through the apex.
+    {
+      std::vector<ImVec2> pts;
+      const double edge = std::atan2(outline.limbus_radius_mm, outline.limbus_depth_mm);
+      for (int i = 0; i <= 96; ++i) {
+        const double a = edge + (2 * oi::kPi - 2 * edge) * i / 96.0;
+        pts.push_back(at(globe * std::cos(a), globe * std::sin(a)));
+      }
+      dl->AddPolyline(pts.data(), static_cast<int>(pts.size()), col::kTextDim, 0, 2.0f);
+      pts.clear();
+      const double span = std::asin(std::clamp(outline.limbus_radius_mm / shape.cornea_radius_mm, -1.0, 1.0));
+      for (int i = 0; i <= 48; ++i) {
+        const double a = -span + 2 * span * i / 48.0;
+        pts.push_back(at(shape.cornea_offset_mm + shape.cornea_radius_mm * std::cos(a), shape.cornea_radius_mm * std::sin(a)));
+      }
+      dl->AddPolyline(pts.data(), static_cast<int>(pts.size()), col::kText, 0, 2.2f);
+    }
+    // The limbus, the iris's edge; the pupil, between its smallest and largest.
+    dl->AddLine(at(outline.limbus_depth_mm, -outline.limbus_radius_mm), at(outline.limbus_depth_mm, outline.limbus_radius_mm), col::kTextFaint, 1.2f);
+    {
+      const double lo = 0.5 * pop.mm(pop.pupil_min), hi = 0.5 * pop.mm(pop.pupil_max);
+      const double x = shape.pupil_distance_mm;
+      dl->AddLine(at(x, -hi), at(x, hi), col::kAccent, 1.2f);
+      dl->AddLine(at(x, -lo), at(x, lo), col::kAccent, 4.0f);
+    }
+    // The pupil's axis, and the line of sight kappa from it, through the pupil.
+    dl->AddLine(at(-back, 0), at(front, 0), col::kTextFaint, 1.0f);
+    {
+      const double k = pop.kappa_h_deg * oi::kPi / 180.0, px = shape.pupil_distance_mm;
+      const double len = 0.5 * (back + front);
+      dl->AddLine(at(px - len * std::cos(k), -len * std::sin(k)), at(px + len * std::cos(k), len * std::sin(k)), col::kGood, 1.6f);
+    }
+    // The two axes: aside about A (behind B by `d`), up and down about B, the eye's rest center.
+    auto mark = [&](double x, const char* label, ImU32 color) {
+      dl->AddCircleFilled(at(x, 0), 4.0f, color);
+      dl->AddText(ImVec2(at(x, 0).x - 4.0f, at(x, 0).y + 7.0f), color, label);
+    };
+    if (d > 0.01) mark(-d, "A", col::kWarn);
+    mark(0.0, "B", col::kWarn);
+    // The scale: 5 mm, or 1 mm for a small eye.
+    {
+      const double bar = (globe < 6.0) ? 1.0 : 5.0;
+      const ImVec2 a(origin.x + 14.0f, origin.y + size.y - 34.0f), b(a.x + static_cast<float>(bar) * scale, a.y);
+      dl->AddLine(a, b, col::kTextDim, 2.0f);
+      char text[32];
+      std::snprintf(text, sizeof text, "%.0f mm", bar);
+      dl->AddText(ImVec2(a.x, a.y + 4.0f), col::kTextDim, text);
+    }
+    dl->AddText(ImVec2(origin.x + 14.0f, origin.y + 8.0f), col::kTextDim, "From above, front to the right");
+    char legend[160];
+    std::snprintf(legend, sizeof legend, "A, B: the eye turns aside about A and up and down about B (%.2f mm apart). Green: the line of sight, %.1f deg from the pupil's axis.",
+                  d, pop.kappa_h_deg);
+    ImGui::PushTextWrapPos(origin.x + size.x - ImGui::GetWindowPos().x);
+    ui::caption("%s", legend);
+    ImGui::PopTextWrapPos();
+  }
+
+  /// Settings, Eye model (the PI, 2026-11-24): the kind of eye the subject has, chosen from the database that ships with OpenIris
+  /// (populations/eye-models.json); on the left the eye drawn, on the right its numbers, each with its typical value and its spread side by
+  /// side, in millimeters, degrees and ratios, never as the fractions of the eyeball's radius they are kept as (PLUGINS-SPEC 8.5.4):
+  /// changing the radius moves every part with it. A change makes a copy, "<kind> (edited)", kept whole in the profile
+  /// (`subject.population_edited`), so it opens the same wherever the profile goes.
+  void draw_eye_model_tab() {
+    const bool allowed = can("settings.set");
+    const oi::Value chosen_value = value_of(oi::kSubjectPopulation);
+    const std::string chosen = std::holds_alternative<std::string>(chosen_value) ? std::get<std::string>(chosen_value) : std::string("human");
+    const oi::EyePopulation pop = oi::population_of(*client_->settings()->snapshot());
+    const bool edited = chosen == oi::kEditedPopulation && pop.based_on != "";
+
+    const ImVec2 avail = ImGui::GetContentRegionAvail();
+    const float left_w = profile_drawing_width(avail);
+    // On the left: the eye, drawn, and a place for a render of it (later).
+    ImGui::BeginChild("##eyeleft", ImVec2(left_w, 0));
+    draw_eye_diagram(pop, ImVec2(left_w - 4.0f, std::max(240.0f, std::min(avail.y * 0.62f, left_w * 0.85f))));
+    ImGui::Spacing();
+    ImGui::PushTextWrapPos(0);
+    ui::caption("%s", "A render of the eye with these numbers will be here.");
+    ImGui::PopTextWrapPos();
+    ImGui::EndChild();
+    ImGui::SameLine(0, 14);
+    ImGui::BeginChild("##eyeright");
+
+    ImGui::PushTextWrapPos(0);
+    ui::caption("%s", "The kind of eye the subject has: where a calibration starts the eye, and how far it may move each of its "
+                      "parts. The eye is one size, the eyeball's radius, and every other part is kept in proportion to it, so "
+                      "changing the radius changes them all; change a part to change only that one. Changes make a copy, kept "
+                      "with the profile.");
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+
+    // The kind: the database's, and the copy, if there is one.
+    ImGui::BeginDisabled(!allowed);
+    ImGui::SetNextItemWidth(320);
+    if (ImGui::BeginCombo("Kind of eye", pop.name.c_str())) {
+      for (const std::string& name : oi::EyePopulations::instance().names()) {
+        if (ImGui::Selectable(name.c_str(), chosen == name)) set_setting(oi::kSubjectPopulation, name);
+      }
+      const oi::Value text = value_of(oi::kSubjectPopulationEdited);
+      if (std::holds_alternative<std::string>(text) && !std::get<std::string>(text).empty()) {
+        try {
+          const oi::EyePopulation kept = oi::EyePopulation::from_json(oi::Json::parse(std::get<std::string>(text)));
+          if (ImGui::Selectable(kept.name.c_str(), chosen == oi::kEditedPopulation)) set_setting(oi::kSubjectPopulation, std::string(oi::kEditedPopulation));
+        } catch (const std::exception&) {
+        }
+      }
+      ImGui::EndCombo();
+    }
+    ImGui::EndDisabled();
+    if (!pop.description.empty()) ui::caption("%s", pop.description.c_str());
+    if (edited) {
+      ImGui::AlignTextToFramePadding();
+      ui::caption("A copy of %s with changes.", pop.based_on.c_str());
+      ImGui::SameLine(0, 12);
+      if (ui::icon_button("reset_eye", Icon::None, ("Reset to " + pop.based_on).c_str(), Tone::Ghost, allowed)) {
+        set_setting(oi::kSubjectPopulation, pop.based_on);
+        set_setting(oi::kSubjectPopulationEdited, std::string());
+      }
+    }
+    ImGui::Spacing();
+
+    // A change: the kind's own, or the copy's, with the one number changed; kept whole.
+    auto change = [&](const std::function<void(oi::EyePopulation&)>& apply) {
+      oi::EyePopulation p = chosen == oi::kEditedPopulation ? pop : oi::edited_copy_of(pop);
+      apply(p);
+      set_setting(oi::kSubjectPopulationEdited, p.to_json().dump());
+      if (chosen != oi::kEditedPopulation) set_setting(oi::kSubjectPopulation, std::string(oi::kEditedPopulation));
+    };
+    // One number and its spread side by side: the label, the typical value, ± how far a calibration may move it; what it says when hovered.
+    // `sd_shared`: the spread belongs to a pair (kappa's), drawn on both rows.
+    struct Range {
+      double lo, hi;
+    };
+    auto row = [&](const char* label, double mean, Range mean_range, double sd, Range sd_range, const char* unit, int decimals, const char* help,
+                   const std::function<void(oi::EyePopulation&, double)>& set_mean, const std::function<void(oi::EyePopulation&, double)>& set_sd) {
+      ImGui::TableNextRow();
+      ImGui::TableNextColumn();
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextUnformatted(label);
+      if (ImGui::IsItemHovered()) ui::tooltip("%s", help);
+      char format[24], sd_format[24];
+      std::snprintf(format, sizeof format, "%%.%df %s", decimals, unit);
+      std::snprintf(sd_format, sizeof sd_format, "\xC2\xB1 %%.%df %s", decimals, unit);
+      ImGui::PushID(label);
+      ImGui::BeginDisabled(!allowed);
+      ImGui::TableNextColumn();
+      ImGui::SetNextItemWidth(-FLT_MIN);
+      double v = mean;
+      if (ImGui::DragScalar("##mean", ImGuiDataType_Double, &v, static_cast<float>((mean_range.hi - mean_range.lo) / 400.0), &mean_range.lo, &mean_range.hi, format)) {
+        change([&](oi::EyePopulation& p) { set_mean(p, v); });
+      }
+      ImGui::TableNextColumn();
+      ImGui::SetNextItemWidth(-FLT_MIN);
+      double s = sd;
+      if (ImGui::DragScalar("##sd", ImGuiDataType_Double, &s, static_cast<float>((sd_range.hi - sd_range.lo) / 400.0), &sd_range.lo, &sd_range.hi, sd_format)) {
+        change([&](oi::EyePopulation& p) { set_sd(p, s); });
+      }
+      ImGui::EndDisabled();
+      ImGui::PopID();
+    };
+
+    if (ImGui::BeginTable("##eyenumbers", 3, ImGuiTableFlags_SizingStretchProp)) {
+      ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.46f);
+      ImGui::TableSetupColumn("typical", ImGuiTableColumnFlags_WidthStretch, 0.27f);
+      ImGui::TableSetupColumn("spread", ImGuiTableColumnFlags_WidthStretch, 0.27f);
+      ImGui::TableNextRow();
+      ImGui::TableNextColumn();
+      ImGui::TableNextColumn();
+      ui::caption("Typical");
+      ImGui::TableNextColumn();
+      ui::caption("\xC2\xB1 how far a calibration may move it");
+      auto header = [&](const char* text) {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::Spacing();
+        ImGui::TextColored(col::vec(col::kTextDim), "%s", text);
+      };
+      header("Size");
+      row("Eyeball radius", pop.radius_mm, {0.5, 30.0}, pop.radius_mm * pop.radius_sd_rel, {0.0, 10.0}, "mm", 2,
+          "Half the eye's length from front to back: the one size. Changing it changes every part below with it.",
+          [](oi::EyePopulation& p, double v) { p.radius_mm = v; }, [](oi::EyePopulation& p, double v) { p.radius_sd_rel = v / p.radius_mm; });
+      row("Pupil's distance from the eye's center", pop.mm(pop.pupil_distance), {0.2, 30.0}, pop.sd_mm(pop.pupil_distance), {0.0, 10.0}, "mm", 2,
+          "From the center the eye turns about to the pupil as the cornea shows it (the entrance pupil): the size that sets how far the pupil "
+          "moves when the eye turns.",
+          [](oi::EyePopulation& p, double v) { p.set_mm(p.pupil_distance, v); }, [](oi::EyePopulation& p, double v) { p.set_sd_mm(p.pupil_distance, v); });
+      row("Cornea's center", pop.mm(pop.cornea_offset), {0.0, 30.0}, pop.sd_mm(pop.cornea_offset), {0.0, 10.0}, "mm", 2,
+          "From the eye's center to the center of the cornea's sphere.",
+          [](oi::EyePopulation& p, double v) { p.set_mm(p.cornea_offset, v); }, [](oi::EyePopulation& p, double v) { p.set_sd_mm(p.cornea_offset, v); });
+      row("Cornea's radius", pop.mm(pop.cornea_radius), {0.2, 20.0}, pop.sd_mm(pop.cornea_radius), {0.0, 5.0}, "mm", 2, "The radius of the cornea's sphere.",
+          [](oi::EyePopulation& p, double v) { p.set_mm(p.cornea_radius, v); }, [](oi::EyePopulation& p, double v) { p.set_sd_mm(p.cornea_radius, v); });
+      row("Iris width", 2 * pop.mm(pop.iris_radius), {0.5, 40.0}, 2 * pop.sd_mm(pop.iris_radius), {0.0, 5.0}, "mm", 2,
+          "The iris, white to white. Its spread is how well it tells the eye's distance when a hand places the eye.",
+          [](oi::EyePopulation& p, double v) { p.set_mm(p.iris_radius, v / 2); }, [](oi::EyePopulation& p, double v) { p.set_sd_mm(p.iris_radius, v / 2); });
+      row("Distance between the eyes", pop.mm(pop.eye_distance), {3.0, 400.0}, pop.sd_mm(pop.eye_distance), {0.0, 50.0}, "mm", 1,
+          "From the center of one eyeball to the other's. It follows the radius too: change it after the radius to set it.",
+          [](oi::EyePopulation& p, double v) { p.set_mm(p.eye_distance, v); }, [](oi::EyePopulation& p, double v) { p.set_sd_mm(p.eye_distance, v); });
+      row("Pupil, smallest", pop.mm(pop.pupil_min), {0.05, 30.0}, pop.sd_mm(pop.pupil_min), {0.0, 5.0}, "mm", 2, "The smallest the pupil gets.",
+          [](oi::EyePopulation& p, double v) { p.set_mm(p.pupil_min, v); }, [](oi::EyePopulation& p, double v) { p.set_sd_mm(p.pupil_min, v); });
+      row("Pupil, largest", pop.mm(pop.pupil_max), {0.1, 40.0}, pop.sd_mm(pop.pupil_max), {0.0, 5.0}, "mm", 2, "The largest the pupil gets.",
+          [](oi::EyePopulation& p, double v) { p.set_mm(p.pupil_max, v); }, [](oi::EyePopulation& p, double v) { p.set_sd_mm(p.pupil_max, v); });
+      header("How the eye turns");
+      row("Kappa, horizontal", pop.kappa_h_deg, {-15.0, 15.0}, pop.kappa_sd_deg, {0.0, 20.0}, "deg", 2, "The line of sight is this far nasal of the pupil's axis. Its spread is kappa's, both ways.",
+          [](oi::EyePopulation& p, double v) { p.kappa_h_deg = v; }, [](oi::EyePopulation& p, double v) { p.kappa_sd_deg = v; });
+      row("Kappa, vertical", pop.kappa_v_deg, {-15.0, 15.0}, pop.kappa_sd_deg, {0.0, 20.0}, "deg", 2, "The line of sight is this far above the pupil's axis. Its spread is kappa's, both ways.",
+          [](oi::EyePopulation& p, double v) { p.kappa_v_deg = v; }, [](oi::EyePopulation& p, double v) { p.kappa_sd_deg = v; });
+      row("Reach up and down over aside", pop.reach_ratio.mean, {0.5, 1.5}, pop.reach_ratio.sd, {0.0, 0.5}, "", 3,
+          "How much of the pupil's motion a turn up shows against the same turn aside: 1 turns about one center; below 1 the eye turns about two axes, "
+          "the horizontal one deeper. A spread of 0 holds it.",
+          [](oi::EyePopulation& p, double v) { p.reach_ratio.mean = v; }, [](oi::EyePopulation& p, double v) { p.reach_ratio.sd = v; });
+      ImGui::EndTable();
+    }
+    ImGui::EndChild();
+  }
+
   /// Settings, Rig: each camera's place, lens and mirror, and what they share (the lights, the
   /// eyes' distance), part of the profile (PLUGINS-SPEC 8.9); the screen the targets are shown on;
   /// and what each camera would see, drawn.
@@ -2929,7 +3215,7 @@ class App {
     ImGui::PopTextWrapPos();
     ImGui::Spacing();
     const ImVec2 avail = ImGui::GetContentRegionAvail();
-    const float left_w = std::max(320.0f, avail.x * 0.52f);
+    const float left_w = profile_drawing_width(avail);
     // On the left: the drawing, as tall as the column shows but a line, and under it what every
     // camera would see, scrolled to (the PI: keep the drawing large, "ok if we have to scroll to see
     // the eye previews"). The wheel over the drawing zooms it, never scrolls the column.
@@ -2937,7 +3223,33 @@ class App {
     const float drawing_h = std::max(360.0f, ImGui::GetContentRegionAvail().y - 2 * ImGui::GetTextLineHeightWithSpacing());
     ImGui::BeginChild("##rigview", ImVec2(left_w, drawing_h), ImGuiChildFlags_FrameStyle,
                       ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoScrollbar);
+    const ImVec2 view0 = ImGui::GetCursorScreenPos();
     draw_rig_3d(cams, shared, ImGui::GetContentRegionAvail());
+    // Buttons to find the view again, over its corner (a zoom or a turn can lose it).
+    {
+      struct Preset {
+        const char* name;
+        float yaw, pitch;
+        const char* tip;
+      };
+      static constexpr Preset kViews[] = {{"Reset", 35.0f, 20.0f, "The view it opens with, all of it in sight."},
+                                          {"Front", 0.0f, 0.0f, "From in front of the subject: its left on the right."},
+                                          {"Side", 90.0f, 0.0f, "From the subject's left: forward to the right."},
+                                          {"Top", 0.0f, 89.0f, "From above: forward down."}};
+      ImGui::SetCursorScreenPos(ImVec2(view0.x + 8, view0.y + 8));
+      for (const auto& v : kViews) {
+        ImGui::PushID(v.name);
+        if (ui::icon_button("view", Icon::None, v.name, Tone::Neutral)) {
+          rig_yaw_ = v.yaw;
+          rig_pitch_ = v.pitch;
+          rig_zoom_ = 1;  // each one shows all of it
+          rig_pan_ = ImVec2(0, 0);
+        }
+        if (ImGui::IsItemHovered()) ui::tooltip("%s", v.tip);
+        ImGui::PopID();
+        ImGui::SameLine(0, 4);
+      }
+    }
     ImGui::EndChild();
     draw_rig_views(cams, shared, left_w);
     ImGui::EndChild();
@@ -3004,6 +3316,30 @@ class App {
       ui::caption("%s", "Where the calibration's targets are shown: straight ahead, at this distance. Part of the profile, "
                         "with the rig.");
       rows("##screen", {oi::kRigScreenMonitor, oi::kRigScreenDistance, oi::kRigScreenWidth}, std::string("rig.screen.").size());
+    }
+    ui::end_card();
+    ImGui::Spacing();
+    ui::begin_card("righead");
+    ImGui::PushFont(ui::fonts().title);
+    ImGui::TextUnformatted("Head");
+    ImGui::PopFont();
+    ui::caption("%s", "How far a subject's head may be from where this rig puts it, in each of its six dimensions: the width of the eye model's "
+                      "prior on it (±, a standard deviation). 0 holds that dimension where the rig puts it. Part of the profile, with the "
+                      "rig.");
+    if (ImGui::BeginTable("##headtolerance", 2, ImGuiTableFlags_SizingStretchProp)) {
+      ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.46f);
+      ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.54f);
+      struct Dimension {
+        const char* path;
+        const char* label;
+      };
+      for (const Dimension& d : {Dimension{"x", "Forward (depth)"}, Dimension{"y", "Left"}, Dimension{"z", "Up"},
+                                 Dimension{"yaw", "Yaw (turned)"}, Dimension{"pitch", "Pitch (tilted)"}, Dimension{"roll", "Roll"}}) {
+        const int i = snap->index_of(std::string(oi::kRigHeadTolerance) + d.path);
+        if (i < 0 || i >= static_cast<int>(descs.size())) continue;
+        draw_setting_row(descs[static_cast<std::size_t>(i)], snap->value(i), d.label);
+      }
+      ImGui::EndTable();
     }
     ui::end_card();
     ImGui::EndChild();
@@ -3137,14 +3473,13 @@ class App {
     draw_profile_needs_popup(list);
 
     // Its three views (the PI: "inside the options to see the rig or to see the data pipeline").
-    const char* views[] = {"Settings", "Rig", "Data pipeline"};
-    static constexpr Tab kViews[] = {Tab::All, Tab::Rig, Tab::Processing};
+    const char* views[] = {"Rig", "Eye model", "Data pipeline"};
+    static constexpr Tab kViews[] = {Tab::Rig, Tab::EyeModel, Tab::Processing};
     int v = 0;
     for (int i = 0; i < 3; ++i) {
       if (kViews[i] == profile_view_) v = i;
     }
     if (ui::segmented("profile_views", views, 3, &v)) profile_view_ = kViews[v];
-    if (profile_view_ == Tab::All && profile_view_shown_ != Tab::All) all_focus_ = true;  // ready to type
     profile_view_shown_ = profile_view_;
     ImGui::Spacing();
     ImGui::BeginChild("##view");
@@ -3274,11 +3609,9 @@ class App {
     ImGui::Spacing();
     // Its cameras' model (PLUGINS-SPEC 8.14), made from the rig: typed in there.
     ImGui::PushTextWrapPos(0);
-    ui::caption("It also gives the cameras' model: each camera's lens and pose, and the lights, as the rig has them.");
+    ui::caption("The cameras' lens and pose, and the lights, are in the Rig.");
     ImGui::PopTextWrapPos();
-    if (ui::icon_button("rig", Icon::None, "Open the rig", Tone::Neutral)) {
-      settings_tab_request_ = static_cast<int>(section_of("rig.").tab);
-    }
+    if (ui::icon_button("rig", Icon::None, "Open the rig", Tone::Neutral)) profile_view_ = Tab::Rig;
     ImGui::Spacing();
     ui::end_card();
   }
@@ -3440,7 +3773,7 @@ class App {
         if (show_settings_) {
           show_settings_ = false;
         } else {
-          open_settings(static_cast<int>(Tab::All));  // Settings opens at Profile, its Settings view (UI-SPEC 13.1)
+          open_settings(static_cast<int>(Tab::Processing));  // Settings opens at Profile, its Data pipeline (UI-SPEC 13.1)
         }
       }
       if (ImGui::IsItemHovered()) ui::tooltip("Profiles, the data pipeline, recording and system settings.");
@@ -4038,6 +4371,7 @@ class App {
     std::map<std::string, Section> sections;
     for (int i = 0; i < static_cast<int>(descs.size()); ++i) {
       const auto& d = descs[static_cast<std::size_t>(i)];
+      if (d.internal) continue;  // its interface changes it
       if (!filter.empty()) {
         std::string hay = d.path + " " + d.label + " " + d.help;
         for (char& c : hay) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -7650,14 +7984,15 @@ class App {
     // typical eye's; none of them shows on a frame by eye.
     if (placing_.advanced) {
       double pupil_mm = e.shape.pupil_distance_mm;
-      if (ImGui::DragScalar("Pupil's distance, mm", ImGuiDataType_Double, &pupil_mm, 0.02f, &oi::EyeShape::kMinPupilDistanceMm,
-                            &oi::EyeShape::kMaxPupilDistanceMm, "%.2f")) {
+      const oi::EyePopulation& population = oi::population_of(*client_->settings()->snapshot());  // its eye's size sets the range
+      const double pupil_min = oi::EyeShape::kMinPupilShare * population.radius_mm, pupil_max = oi::EyeShape::kMaxPupilShare * population.radius_mm;
+      if (ImGui::DragScalar("Pupil's distance, mm", ImGuiDataType_Double, &pupil_mm, 0.02f, &pupil_min, &pupil_max, "%.2f")) {
         e.shape = e.shape.scaled_to(pupil_mm);  // the eye's size: the cornea follows
       }
       if (ImGui::IsItemHovered()) {
         ui::tooltip("From the center of rotation to the pupil seen through the cornea: the eye's size, %.1f mm in a typical "
                     "eye. The cornea follows in proportion.",
-                    oi::EyeShape{}.pupil_distance_mm);
+                    population.shape().pupil_distance_mm);
       }
       double cornea = e.shape.cornea_offset_mm;
       const double cornea_min = e.shape.min_cornea_offset_mm(), cornea_max = e.shape.max_cornea_offset_mm();
@@ -9185,35 +9520,53 @@ class App {
         if (path.rfind(step_prefix(st), 0) != 0) owners[path] = st.id;
       }
     }
-    auto step_block = [&](const StepView& st) {
+    // A step's block, then one under it for each folder of its own settings that holds two or more
+    // (calibration.gaze.eye_model.prior.*): titled after the folder, with what the step says it is.
+    auto step_blocks = [&](const StepView& st) {
       const oi::Json* e = catalog_entry(st.component);
       std::string name = e ? e->value("name", st.component) : st.component;
       if (st.id != st.component) name += " (" + st.id + ")";
-      AllBlock b{name, e ? e->value("summary", std::string()) : std::string(), 1, st.id, false, {}, ""};
-      if (!e || !e->contains("settings")) return b;
+      std::vector<AllBlock> blocks;
+      blocks.push_back({name, e ? e->value("summary", std::string()) : std::string(), 1, st.id, false, {}, ""});
+      if (!e || !e->contains("settings")) return blocks;
+      const std::string own = step_prefix(st);
+      const std::set<std::string> folders_held = step_folders(st, *e);
+      std::map<std::string, std::size_t> block_of;  // a folder's block
       for (const auto& set : (*e)["settings"]) {
         const std::string path = step_path(st, set.value("path", ""));
-        if (path.rfind(step_prefix(st), 0) != 0) {
+        if (path.rfind(own, 0) != 0) {
           const auto it = owners.find(path);
           if (it != owners.end() && it->second != st.id) continue;
         }
         if (set.value("per_eye", false)) {
           for (const char* eye : {"left", "right"}) {
             const int i = view->index_of(path + "." + eye);
-            if (i >= 0) take(b, i, own_label(i) + ", " + eye);
+            if (i >= 0) take(blocks[0], i, own_label(i) + ", " + eye);
           }
           continue;
         }
         const int i = view->index_of(path);
-        if (i >= 0) take(b, i, own_label(i));
+        if (i < 0) continue;
+        const std::string folder = step_folder(st, path);
+        if (folders_held.count(folder) == 0) {
+          take(blocks[0], i, own_label(i));
+          continue;
+        }
+        auto [at_block, fresh] = block_of.try_emplace(folder, blocks.size());
+        if (fresh) {
+          const oi::Json folders = e->value("setting_folders", oi::Json::object());
+          blocks.push_back({humanize(folder), folders.value(folder, std::string()), 2, "", false, {}, ""});
+        }
+        take(blocks[at_block->second], i, own_label(i));
       }
-      return b;
+      return blocks;
     };
     auto steps_of = [&](std::initializer_list<const char*> lists) {
       std::vector<AllBlock> blocks;
       for (const auto& st : steps) {
         for (const char* l : lists) {
-          if (st.list == l) blocks.push_back(step_block(st));
+          if (st.list != l) continue;
+          for (auto& b : step_blocks(st)) blocks.push_back(std::move(b));
         }
       }
       return blocks;
@@ -9239,207 +9592,6 @@ class App {
     for (auto& [key, b] : other) others.push_back(std::move(b));
     group("Other", std::move(others));
     return out;
-  }
-
-  /// Whether a row's value differs from what reset goes back to (any part of a group).
-  bool all_row_changed(const AllRow& r) {
-    const auto view = client_->settings();
-    for (int i : r.idx) {
-      const auto& d = view->descriptors()[static_cast<std::size_t>(i)];
-      std::vector<int> parts{i};
-      if (d.group) parts = group_parts(*d.group);
-      for (int j : parts) {
-        const auto& p = view->descriptors()[static_cast<std::size_t>(j)];
-        if (!(view->snapshot()->value(j) == reset_value(p))) return true;
-      }
-    }
-    return false;
-  }
-
-  /// Settings, Tracking (UI-SPEC 13.2): a search, Changed only, and every setting of what's in
-  /// use, grouped by what people change: this subject, the cameras, calibration, the steps, the rig
-  /// and the system. Every group open at first; a search shows only the matching rows.
-  void draw_all_settings() {
-    const auto view = client_->settings();
-    const auto& descs = view->descriptors();
-    if (all_focus_) {
-      if (all_filter_[0] == 0) ImGui::SetKeyboardFocusHere();  // ready to type (not over a search given)
-      all_focus_ = false;
-    }
-    ImGui::SetNextItemWidth(std::min(460.0f, ImGui::GetContentRegionAvail().x));
-    ImGui::InputTextWithHint("##allsearch", "Search settings\xE2\x80\xA6", all_filter_, sizeof all_filter_);
-    if (ImGui::IsItemHovered()) ui::tooltip("Every word must appear in a setting's name, its help, its path, or its group's or step's name.");
-    std::vector<std::string> words;
-    {
-      std::istringstream in(all_filter_);
-      for (std::string w; in >> w;) {
-        for (char& c : w) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        words.push_back(w);
-      }
-    }
-    const bool searching = !words.empty();
-    const bool filtering = searching || all_changed_only_;
-    std::vector<AllBlock> blocks = all_settings_blocks();
-    // Which rows show.
-    auto lower = [](std::string s) {
-      for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-      return s;
-    };
-    std::vector<std::vector<char>> shows(blocks.size());
-    std::string group_title;
-    int matches = 0;
-    for (std::size_t b = 0; b < blocks.size(); ++b) {
-      if (blocks[b].level == 0) group_title = blocks[b].title;
-      for (const auto& r : blocks[b].rows) {
-        bool show = !all_changed_only_ || all_row_changed(r);
-        if (show && searching) {
-          std::string hay = r.label + " " + blocks[b].title + " " + blocks[b].subtitle + " " + group_title;
-          for (int i : r.idx) {
-            const auto& d = descs[static_cast<std::size_t>(i)];
-            hay += " " + d.path + " " + d.label + " " + d.help;
-            if (d.group) {
-              hay += " " + d.group->label + " " + d.group->help;
-              for (const auto& [part, path] : d.group->parts) {
-                const int j = view->index_of(path);
-                hay += " " + path + (j >= 0 ? " " + descs[static_cast<std::size_t>(j)].help : std::string());
-              }
-            }
-          }
-          hay = lower(hay);
-          for (const auto& w : words) show = show && hay.find(w) != std::string::npos;
-        }
-        shows[b].push_back(show ? 1 : 0);
-        if (show) ++matches;
-      }
-    }
-    // A block shows when a row of its, or of a block inside it, shows.
-    std::vector<char> visible(blocks.size(), 0);
-    for (std::size_t b = blocks.size(); b-- > 0;) {
-      bool any = !filtering && (blocks[b].level == 0 || !blocks[b].rows.empty());
-      for (char c : shows[b]) any = any || c;
-      for (std::size_t k = b + 1; k < blocks.size() && blocks[k].level > blocks[b].level; ++k) any = any || visible[k];
-      visible[b] = any ? 1 : 0;
-    }
-    ImGui::SameLine(0, 16);
-    ImGui::AlignTextToFramePadding();
-    if (filtering) {
-      ImGui::TextColored(col::vec(col::kTextDim), "%d %s", matches, matches == 1 ? "setting" : "settings");
-      ImGui::SameLine(0, 16);
-    }
-    if (ui::toggle("changed", all_changed_only_)) all_changed_only_ = !all_changed_only_;
-    ImGui::SameLine(0, 6);
-    ImGui::TextUnformatted("Changed only");
-    if (ImGui::IsItemHovered()) ui::tooltip("Only the settings that differ from the profile's values (or the defaults): what was changed.");
-    ImGui::Spacing();
-    if (filtering && matches == 0) {
-      ui::caption(searching ? "No setting matches \"%s\". Only the settings of what's in use are listed." : "%s",
-                  searching ? all_filter_ : "Nothing differs from the profile.");
-    }
-    ImGui::BeginChild("##all");
-    // The groups, from block b0 to b1 (a column's).
-    auto draw_blocks = [&](std::size_t b0, std::size_t b1) {
-      bool open0 = true, open1 = true;  // the group, and the block, the next rows are in
-      bool first = true;                // the column's first header: no space above
-      for (std::size_t b = b0; b < b1; ++b) {
-        const AllBlock& blk = blocks[b];
-        if (blk.level == 0) {
-          open0 = visible[b] != 0;
-          open1 = true;
-          if (!open0) continue;
-          if (filtering) {
-            // While searching, plain headers: what was opened or closed by hand stays as it was.
-            ui::group_header(blk.title.c_str(), first);
-          } else {
-            if (!first) ImGui::Spacing();
-            ImGui::PushStyleColor(ImGuiCol_Header, col::kField);
-            ImGui::PushStyleColor(ImGuiCol_HeaderHovered, col::kFieldHover);
-            ImGui::PushStyleColor(ImGuiCol_HeaderActive, col::kFieldActive);
-            open0 = ImGui::CollapsingHeader((blk.title + "###all" + blk.title).c_str(), ImGuiTreeNodeFlags_DefaultOpen);
-            ImGui::PopStyleColor(3);
-          }
-          first = false;
-          ImGui::PushID(static_cast<int>(b));
-          if (open0) draw_all_rows(blk, shows[b]);
-          ImGui::PopID();
-          continue;
-        }
-        if (!open0 || !visible[b] || (blk.level == 2 && !open1)) continue;
-        ImGui::PushID(static_cast<int>(b));
-        const float indent = blk.level == 2 ? 16.0f : 0.0f;
-        if (indent > 0) ImGui::Indent(indent);
-        ImGui::Spacing();
-        bool open = true;
-        if (filtering) {
-          ImGui::AlignTextToFramePadding();
-          ImGui::TextUnformatted(blk.title.c_str());
-        } else {
-          open = ImGui::TreeNodeEx((blk.title + "###block").c_str(), ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_NoTreePushOnOpen);
-        }
-        if (!blk.subtitle.empty()) {
-          ImGui::SameLine(0, 10);
-          ui::caption("%s", blk.subtitle.c_str());
-        }
-        if (!blk.step.empty()) {
-          ImGui::SameLine(0, 14);
-          ImGui::PushStyleColor(ImGuiCol_Text, col::kAccent);
-          const char* show = "Show in Data pipeline";
-          if (ImGui::Selectable(show, false, 0, ImVec2(ImGui::CalcTextSize(show).x, 0))) {
-            selected_step_ = blk.step;
-            settings_tab_request_ = static_cast<int>(Tab::Processing);
-          }
-          ImGui::PopStyleColor();
-        }
-        if (blk.level == 1) open1 = open;
-        if (open) {
-          // Its rows line up with its title's text, after the arrow.
-          const float under = filtering ? 0.0f : ImGui::GetTreeNodeToLabelSpacing();
-          if (under > 0) ImGui::Indent(under);
-          draw_all_rows(blk, shows[b]);
-          if (under > 0) ImGui::Unindent(under);
-        }
-        if (indent > 0) ImGui::Unindent(indent);
-        ImGui::PopID();
-      }
-    };
-    // Two columns when the window is wide enough (the PI, 2026-11-14): whole groups in each, the
-    // first column as long as the second, or nearly.
-    std::vector<std::size_t> starts;  // where each group's blocks start
-    std::vector<int> weight;          // how long each is: its rows and headers shown
-    for (std::size_t b = 0; b < blocks.size(); ++b) {
-      if (blocks[b].level == 0) {
-        starts.push_back(b);
-        weight.push_back(0);
-      }
-      if (weight.empty() || !visible[b]) continue;
-      weight.back() += 2;
-      for (char c : shows[b]) weight.back() += c ? 1 : 0;
-    }
-    std::size_t split = blocks.size();
-    if (ImGui::GetContentRegionAvail().x >= 1000.0f && starts.size() > 1) {
-      int total = 0;
-      for (int w : weight) total += w;
-      int left = 0, best = total;
-      for (std::size_t g = 1; g < starts.size(); ++g) {
-        left += weight[g - 1];
-        const int longer = std::max(left, total - left);
-        if (longer < best) {
-          best = longer;
-          split = starts[g];
-        }
-      }
-    }
-    if (split < blocks.size() &&
-        ImGui::BeginTable("##allcols", 2, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_PadOuterX)) {
-      ImGui::TableNextRow();
-      ImGui::TableSetColumnIndex(0);
-      draw_blocks(0, split);
-      ImGui::TableSetColumnIndex(1);
-      draw_blocks(split, blocks.size());
-      ImGui::EndTable();
-    } else {
-      draw_blocks(0, blocks.size());
-    }
-    ImGui::EndChild();
   }
 
   /// The Eyes tab with Show all settings (the PI, 2026-11-14): under the eyes, every setting of the
@@ -9581,8 +9733,8 @@ class App {
         // on it; Recording's settings are in System.
         int asked = settings_tab_request_;
         switch (static_cast<Tab>(asked)) {
-          case Tab::All:
           case Tab::Rig:
+          case Tab::EyeModel:
           case Tab::Processing:
             profile_view_ = static_cast<Tab>(asked);
             asked = static_cast<int>(Tab::Main);
@@ -9639,8 +9791,8 @@ class App {
       case Tab::Rig:
         draw_rig_tab(can_change);
         return;
-      case Tab::All:
-        draw_all_settings();
+      case Tab::EyeModel:
+        draw_eye_model_tab();
         return;
       case Tab::Recording:
       case Tab::System:
@@ -10659,11 +10811,16 @@ class App {
   /// The Data pipeline view (UI-SPEC 4): the data flow on the left; at the side, the card of the box
   /// selected (what it does, the component doing it, its settings), or Add a step. The diagram never
   /// moves when a box is clicked.
+  /// The width of a Profile view's drawing, the same in the Data pipeline, the Rig and the Eye model
+  /// (the PI, 2026-11-24): the settings column beside it is a third of the width, 300 to 430 px.
+  static float profile_drawing_width(const ImVec2& avail) {
+    return avail.x - std::clamp(avail.x * 0.34f, 300.0f, 430.0f) - 14.0f;
+  }
+
   void draw_tracking_steps(bool can_change) {
     std::vector<FlowNode> nodes = flow_nodes();
     const ImVec2 avail = ImGui::GetContentRegionAvail();
-    const float side_w = std::clamp(avail.x * 0.34f, 300.0f, 430.0f);
-    ImGui::BeginChild("##diagram", ImVec2(avail.x - side_w - 14, 0));
+    ImGui::BeginChild("##diagram", ImVec2(profile_drawing_width(avail), 0));
     if (!idle()) {
       // What can change now (UI-SPEC 4): settings apply live; the steps and the source don't.
       ImGui::PushTextWrapPos(0);
@@ -10672,8 +10829,7 @@ class App {
       ImGui::PopTextWrapPos();
       ImGui::Spacing();
     }
-    draw_flow_diagram(nodes);
-    ImGui::Spacing();
+    // At the top, where they are found (the PI, 2026-11-24).
     // One add button per kind, in the order the data goes (the PI, UI-SPEC 13.4): each opens Add at
     // its kind.
     if (selected_step_.rfind("#add:", 0) == 0) {  // --step #add:<kind>, for screenshots
@@ -10693,7 +10849,10 @@ class App {
       }
       ImGui::PopID();
     }
-    ui::caption("Click a box for its settings.");
+    ImGui::Spacing();
+    draw_flow_diagram(nodes);
+    ImGui::Spacing();
+    ui::caption("Click a box for its settings; with none clicked, every step's are here.");
     ImGui::EndChild();
     ImGui::SameLine(0, 14);
     ImGui::BeginChild("##side", ImVec2(0, 0));
@@ -10818,23 +10977,51 @@ class App {
       drew = true;
     }
     if (!drew) {
-      // Nothing selected (or what was selected was removed).
+      // Nothing selected (or what was selected was removed): every step's settings, in the order the
+      // steps run (the PI, 2026-11-24); a click on a box shows that one's alone.
       selected_step_.clear();
-      ui::begin_card("hint");
-      ImGui::PushTextWrapPos(0);
-      ui::card_title(steps.empty() ? "No steps yet" : "Each box is a step");
-      ui::caption("%s", steps.empty() ? "The pipeline is empty: add a step." :
-                  "Click one to see what it does, choose the component doing it, and change its settings here. "
-                  "The buttons under the diagram add a source, a step, a calibration…: what can be added, and what each "
-                  "needs first.");
-      ImGui::PopTextWrapPos();
-      ImGui::BeginDisabled(!can_change);
-      if (ui::icon_button("addstep2", Icon::Plus, "Add a step", Tone::Neutral)) {
-        selected_step_ = "#add";
-        add_kind_ = 1;
+      bool any = false;
+      // In three blocks, by what the steps do (the PI, 2026-11-24): tracking, calibrating, analysing.
+      // Compact inside: a label for each step, its rows close together.
+      struct Block {
+        const char* title;
+        std::vector<const StepView*> steps;
+      };
+      std::vector<Block> blocks = {{"Tracking", {}}, {"Calibration", {}}, {"Analysis", {}}};
+      for (const auto& st : steps) {
+        const oi::Json* e = catalog_entry(st.component);
+        if (st.missing || !e || !e->contains("settings") || (*e)["settings"].empty()) continue;
+        blocks[st.list == "calibration" ? 1 : st.list == "analysis" ? 2 : 0].steps.push_back(&st);
       }
-      ImGui::EndDisabled();
-      ui::end_card();
+      ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 3));
+      ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(ImGui::GetStyle().CellPadding.x, 1));
+      for (const auto& blk : blocks) {
+        if (blk.steps.empty()) continue;
+        any = true;
+        ui::begin_card(blk.title);
+        ui::card_title(blk.title);
+        bool first = true;
+        for (const StepView* st : blk.steps) {
+          ImGui::PushID(st->id.c_str());
+          const oi::Json* e = catalog_entry(st->component);
+          ui::group_header(e->value("name", st->component).c_str(), first);
+          first = false;
+          draw_step_settings(e, *st, owners);
+          ImGui::PopID();
+        }
+        ui::end_card();
+        ImGui::Spacing();
+      }
+      ImGui::PopStyleVar(2);
+      if (!any) {
+        ui::begin_card("hint");
+        ImGui::PushTextWrapPos(0);
+        ui::card_title(steps.empty() ? "No steps yet" : "No settings");
+        ui::caption("%s", steps.empty() ? "The pipeline is empty: add a step with the buttons above the diagram."
+                                        : "None of the steps has settings. Click a box to see what it does.");
+        ImGui::PopTextWrapPos();
+        ui::end_card();
+      }
     }
     ImGui::EndChild();
   }
@@ -11120,6 +11307,8 @@ class App {
     const auto snap = client_->settings()->snapshot();
     std::vector<std::string> per_eye;
     bool any = false;
+    const std::set<std::string> folders = step_folders(step, *entry);
+    std::map<std::string, std::vector<int>> in_folder;  // a folder's settings, drawn after the rest
     for (const auto& st : (*entry)["settings"]) {
       // Its own settings, under the step's ID; a shared one in the card of the last step that has it.
       const std::string path = step_path(step, st.value("path", ""));
@@ -11152,6 +11341,10 @@ class App {
       }
       const int idx = client_->settings()->index_of(path);
       if (idx < 0 || idx >= snap->size()) continue;
+      if (const std::string folder = step_folder(step, path); folders.count(folder) > 0) {
+        in_folder[folder].push_back(idx);
+        continue;
+      }
       if (!any) {
         ImGui::Spacing();
         if (!ImGui::BeginTable("##stepsettings", 2, ImGuiTableFlags_SizingStretchProp)) return;
@@ -11162,6 +11355,27 @@ class App {
       draw_setting_row(descs[static_cast<std::size_t>(idx)], snap->value(idx), humanize(path.substr(path.rfind('.') + 1)));
     }
     if (any) ImGui::EndTable();
+    // A folder of its own settings: a heading with what the step says it is, then its rows.
+    const oi::Json notes = entry->value("setting_folders", oi::Json::object());
+    for (const auto& [folder, rows] : in_folder) {
+      ImGui::Spacing();
+      ImGui::TextUnformatted(humanize(folder).c_str());
+      if (const std::string note = notes.value(folder, std::string()); !note.empty()) {
+        ImGui::SameLine(0, 10);
+        ui::caption("%s", note.c_str());
+      }
+      ImGui::PushID(folder.c_str());
+      if (ImGui::BeginTable("##stepfolder", 2, ImGuiTableFlags_SizingStretchProp)) {
+        ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.4f);
+        ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.6f);
+        for (const int idx : rows) {
+          const auto& d = descs[static_cast<std::size_t>(idx)];
+          draw_setting_row(d, snap->value(idx), humanize(d.path.substr(d.path.rfind('.') + 1)));
+        }
+        ImGui::EndTable();
+      }
+      ImGui::PopID();
+    }
     if (!per_eye.empty()) {
       std::string list;
       for (const auto& n : per_eye) list += (list.empty() ? "" : ", ") + n;
@@ -11183,23 +11397,15 @@ class App {
         in_cameras = blk.title == "Rig";
         continue;
       }
-      if (!in_cameras || (blk.role != "source" && blk.role != "camera") || blk.rows.empty()) continue;
+      // Only the source's own rows (the PI, 2026-11-24): the cameras' are in the Cameras tab and the Rig.
+      if (!in_cameras || blk.role != "source" || blk.rows.empty()) continue;
       ImGui::PushID(static_cast<int>(b));
-      if (blk.role != "source") {  // the source's own rows need no title in its own card
-        ImGui::Spacing();
-        ImGui::TextUnformatted(blk.title.c_str());
-        if (!blk.subtitle.empty()) {
-          ImGui::SameLine(0, 10);
-          ui::caption("%s", blk.subtitle.c_str());
-        }
-      }
       draw_all_rows(blk, std::vector<char>(blk.rows.size(), 1));
       ImGui::PopID();
     }
     ImGui::Spacing();
     ImGui::PushTextWrapPos(0);
-    ui::caption("Easiest in the Cameras tab: drag the eye regions, move the ROI with its arrows. The cameras' places and "
-                "lenses: Settings, Profile, Rig.");
+    ui::caption("What each camera sees, its eye regions and controls: the Cameras tab. Its place and lens: the Rig.");
     ImGui::PopTextWrapPos();
   }
 
@@ -11287,6 +11493,21 @@ class App {
     ImGui::PushFont(ui::fonts().title);
     ImGui::TextUnformatted(step_name(step.id).c_str());
     ImGui::PopFont();
+    // Remove, at the top right of the card where it's found (the PI, 2026-11-24).
+    {
+      const float rw = ImGui::CalcTextSize("Remove").x + 44.0f;
+      ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - rw);
+      ImGui::BeginDisabled(!can_change);
+      if (ui::icon_button("remove", Icon::Close, "Remove", Tone::Ghost, true, 0, rw)) {
+        if (run("pipeline.remove", {{"step", step.id}})) selected_step_.clear();
+      }
+      ImGui::EndDisabled();
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ui::tooltip(can_change ? "Take this step out of the pipeline. What read its outputs reads them from another step "
+                                 "that produces them, if there is one."
+                               : "Steps change only while stopped.");
+      }
+    }
     if (step.missing) {
       draw_missing_step(step, can_change);
       ui::end_card();
@@ -11414,20 +11635,6 @@ class App {
 
     draw_step_settings(entry, step, owners);
     draw_step_help(entry);
-    // At the card's end, apart from the settings: a button that looks like one.
-    ImGui::Spacing();
-    ImGui::Separator();
-    ImGui::Spacing();
-    ImGui::BeginDisabled(!can_change);
-    if (ui::icon_button("remove", Icon::Close, "Remove this step", Tone::Neutral)) {
-      if (run("pipeline.remove", {{"step", step.id}})) selected_step_.clear();
-    }
-    ImGui::EndDisabled();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-      ui::tooltip(can_change ? "Take this step out of the pipeline. What read its outputs reads them from another step "
-                               "that produces them, if there is one."
-                             : "Steps change only while stopped.");
-    }
     ui::end_card();
     ImGui::PopID();
     ImGui::Spacing();
@@ -12701,7 +12908,8 @@ class App {
     }
     // What each panel plots, from the engine: its lines, each named and whose (panels of any output too).
     const auto panel_list = client_->query("monitor.panels");
-    auto hidden = [&](const std::string& label) { return hidden_lines_.count(label) > 0; };
+    const std::set<std::string> hidden_lines = monitor_hidden_lines();
+    auto hidden = [&](const std::string& label) { return hidden_lines.count(label) > 0; };
     std::vector<Span> spans;
     std::vector<Tick> ticks;
     collect_events(t_now, file ? 10.0 : window, spans, ticks);  // a file: those of the rows kept
@@ -12835,21 +13043,31 @@ class App {
         const float w = legend_toggle_width(key[ki].first.c_str());
         const float more = ki + 1 < key.size() ? 40 : 0;  // room for "+N"
         if (key_x + space + w + more > right_x - 12) {
-          std::string rest;
-          for (std::size_t r = ki; r < key.size(); ++r) rest += (rest.empty() ? "" : ", ") + key[r].first;
           ImGui::SameLine(0, space);
           ImGui::TextColored(col::vec(col::kTextDim), "+%zu", key.size() - ki);
-          if (ImGui::IsItemHovered()) ui::tooltip("Also: %s. Widen the window to show or hide them.", rest.c_str());
+          if (ImGui::IsItemHovered()) {
+            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+            ui::tooltip("Click to show or hide the other %zu lines (or widen the window).", key.size() - ki);
+          }
+          if (ImGui::IsItemClicked()) ImGui::OpenPopup("##morelines");
+          // The ones that don't fit, to show or hide like the others.
+          if (ImGui::BeginPopup("##morelines")) {
+            for (std::size_t r = ki; r < key.size(); ++r) {
+              const std::string& label = key[r].first;
+              ImGui::PushID(static_cast<int>(r));
+              if (legend_toggle(label.c_str(), key[r].second, !hidden(label))) {
+                set_monitor_line_hidden(label, !hidden(label));
+              }
+              ImGui::PopID();
+            }
+            ImGui::EndPopup();
+          }
           break;
         }
         ImGui::SameLine(0, space);
         const std::string& label = key[ki].first;
         if (legend_toggle(label.c_str(), key[ki].second, !hidden(label))) {
-          if (hidden(label)) {
-            hidden_lines_.erase(label);
-          } else {
-            hidden_lines_.insert(label);
-          }
+          set_monitor_line_hidden(label, !hidden(label));
         }
         key_x = ImGui::GetItemRectMax().x;
       }
@@ -14360,7 +14578,7 @@ class App {
   int target_shown_ = -1;     // the calibration target on screen, and since when
   double target_since_ = 0;  // a step card to scroll to (clicked in the diagram)
   int settings_last_tab_ = -1;
-  Tab profile_view_ = Tab::All;        // Settings · Profile: Settings, Rig or Data pipeline
+  Tab profile_view_ = Tab::Processing;  // Settings · Profile: Data pipeline, Rig or Eye model
   Tab profile_view_shown_ = Tab::Main;  // the one drawn last (Main: none yet)
   bool show_latency_ = false;
   bool show_log_ = false;
@@ -14370,7 +14588,6 @@ class App {
   char log_filter_[128] = "";
   bool log_problems_only_ = false;
   std::size_t log_shown_count_ = 0;
-  std::set<std::string> hidden_lines_;  // Monitor: the lines hidden, by name ("Left eye"), on every panel
   double trace_window_ = 5;
   float time_axis_h_ = 0;  // Monitor: the bottom panel's time axis, for every plot area the same height
   std::map<std::string, std::pair<double, double>> last_view_;  // Monitor: each panel's y range last drawn
@@ -14394,7 +14611,6 @@ class App {
   int add_kind_ = 1;           // the Add card's kind: 0 sources, 1 tracking, 2 calibration, 3 analysis, 4 sinks
   std::string add_open_;       // the component whose whole description is open in it
   char add_filter_[128] = {};  // its search
-  bool all_focus_ = false;     // the Settings view just opened: its search takes the keys
   bool all_changed_only_ = false;
   bool adjust_all_ = false;  // the Eyes tab: every setting of the tracking steps, not just the subject's
   bool debug_open_all_ = false;  // the Debug tab: every image open (screenshots)

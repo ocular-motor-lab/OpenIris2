@@ -251,15 +251,15 @@ Eye3D with_globe(const Eye3D& base, const Globe& g) {
   Eye3D e = base;
   Vec3 ray = base.camera.frame_from_camera.turn(base.camera.lens.ray(g.cx, g.cy));
   ray = ray / norm(ray);
-  e.center = base.camera.position() + (g.f * base.camera.lens.f / dot(ray, base.camera.forward()) + base.shape.pupil_distance_mm) * ray;
+  e.rest_center = base.camera.position() + (g.f * base.camera.lens.f / dot(ray, base.camera.forward()) + base.shape.pupil_distance_mm) * ray;
   return e;
 }
 
 /// Where `eye`'s globe shows and its pixel size at its pupil: with_globe's, back.
 Globe globe_of(const Eye3D& eye) {
   Globe g;
-  const Vec3 to = eye.center - eye.camera.position();
-  if (!eye.camera.project(eye.center, g.cx, g.cy)) return g;
+  const Vec3 to = eye.rest_center - eye.camera.position();
+  if (!eye.camera.project(eye.rest_center, g.cx, g.cy)) return g;
   g.f = (norm(to) - eye.shape.pupil_distance_mm) * dot(to / norm(to), eye.camera.forward()) / eye.camera.lens.f;
   return g;
 }
@@ -427,7 +427,7 @@ Quaternion turn_by(const Vec3& deg) {
 Eye3D eye_at(const Vec3& center, const Quaternion& rotation, const Intrinsics& lens, const EyeInCamera& g, double kappa_h,
              double kappa_v, double iris_mm) {
   Eye3D e;
-  e.center = center;
+  e.rest_center = center;
   e.kappa_h = kappa_h;
   e.kappa_v = kappa_v;
   e.iris_mm = iris_mm;
@@ -918,7 +918,7 @@ TEST_CASE("the eye model fitted by the iris on the rendered eyes, against the tr
   auto with_globe = [&](const Globe& g) {
     Eye3D e = base;
     const Vec3 ray = cam.frame_from_camera.turn(cam.lens.ray(g.cx, g.cy));
-    e.center = cam.position() + (g.f * cam.lens.f / dot(ray, cam.forward()) + e.shape.pupil_distance_mm) * ray;
+    e.rest_center = cam.position() + (g.f * cam.lens.f / dot(ray, cam.forward()) + e.shape.pupil_distance_mm) * ray;
     return e;
   };
   const Vec3 true_ray = cam.frame_from_camera.turn(cam.lens.ray(straight_ahead.center_x, straight_ahead.center_y));
@@ -1221,7 +1221,7 @@ bool wait_for(const std::function<bool()>& done, double seconds) {
 /// Where the eye model's globe shows in its camera's image (px).
 bool globe_seen(const Json& eye_values, double& x, double& y) {
   Eye3D e;
-  return eye_3d_from_model(eye_values, e) && e.camera.project(e.center, x, y);
+  return eye_3d_from_model(eye_values, e) && e.camera.project(e.rest_center, x, y);
 }
 
 /// The demo videos playing as two live cameras, nothing calibrated, From eye movements started.

@@ -216,6 +216,18 @@ TEST_CASE("the head in the rig: each eye's place, the head's roll and the eyes' 
   check_places("one target", 0.6);
   run(t, "gaze.eye_model", "grid");
   check_places("a grid", 0.4);
+  // The fit of the two eyes together reports the head (PLUGINS-SPEC 8.5.3): the eyes' distance (a multiple of the radius,
+  // the data's), the head's left, up and roll moved; its depth, yaw and pitch held (the rig's tolerance for them is 0).
+  {
+    const auto model = t.models().get(out::ModelHead::kId);
+    REQUIRE(model);
+    const Json& report = model->values["head"]["priors"];
+    WARN("the head's report: " << report.dump());
+    REQUIRE(report.contains("eye_distance"));
+    CHECK(report["eye_distance"]["from_data"].get<double>() > 0.5);
+    for (const char* held : {"x", "yaw", "pitch"}) CHECK_FALSE(report.contains(held));
+    for (const char* moved : {"y", "z", "roll"}) CHECK(report.contains(moved));
+  }
 
   // Gaze: each eye against its truth, and the vergence, with the eyes where they are.
   double worst = 0, worst_vergence = 0;

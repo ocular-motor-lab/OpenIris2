@@ -1,4 +1,5 @@
 #include "openiris/calibration_file.hpp"
+#include "openiris/eye_population.hpp"
 
 #include <algorithm>
 #include <array>
@@ -480,6 +481,9 @@ Refit refit_calibration(const RunRecord& run, const Json& overrides) {
   Declarations d(settings, prefix, name, 1);
   calibration->declare(d);
   ComponentDeclaration declared = d.take();
+  // What the cameras share (the screen, the head's tolerance) and the subject's population, as the run had them.
+  declare_rig_shared(settings);
+  declare_subject(settings);
   // The rig it used, for the cameras the run names (PLUGINS-SPEC 8.9).
   const Json run_settings = head.value("settings", Json::object());
   for (const auto& [path, value] : run_settings.items()) {

@@ -707,9 +707,8 @@ calibration of the [3D eye model](#gazeeye_model) looks for it on its frames, an
 circle about the pupil sets it by eye. Each eye model keeps it (`iris_px`) and its true width
 (`iris_mm`) is what shows it through the eye. A step that measures the iris (`oi/iris/size`, SAM's)
 comes first.
-The true width expected is a constant of the typical eye, 11.7 mm, not a setting (nobody knows their
-own): where the scale comes from when nothing else gives it, and a fit's prior for the iris
-(`prior.iris`). A subject's true width is measured, the eye model's `iris_mm`, when the cameras' scale
+The true width expected is the subject's population's (`subject.population`: 11.8 mm for the adult human), not a setting (nobody knows their
+own): where the scale comes from when nothing else gives it, and its spread is how well it tells the eye's distance when a hand places it. A subject's true width is measured, the eye model's `iris_mm`, when the cameras' scale
 comes from elsewhere. Other calibrations (`gaze.iris`, an average eye's map) use the eye model's width
 in effect, else the typical one; each records the width it used (`iris_mm`).
 

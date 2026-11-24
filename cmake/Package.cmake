@@ -73,6 +73,7 @@ list(REMOVE_DUPLICATES _oi_lib_dirs)
 
 if(APPLE)
   set(_oi_models_dest OpenIris2.app/Contents/Resources/models)
+  set(_oi_populations_dest OpenIris2.app/Contents/Resources/populations)
   set(_oi_licenses_dest OpenIris2.app/Contents/Resources/licenses)
   set_target_properties(openiris2 PROPERTIES INSTALL_RPATH "@executable_path/../Frameworks")
   install(TARGETS openiris2 BUNDLE DESTINATION . COMPONENT OpenIris2)
@@ -83,6 +84,7 @@ if(APPLE)
   # The core and every other library: copied into Contents/Frameworks by BundleMacApp.cmake (below).
 elseif(WIN32)
   set(_oi_models_dest models)
+  set(_oi_populations_dest populations)
   set(_oi_licenses_dest licenses)
   set(_oi_exclude "^api-ms-" "^ext-ms-")
   if(_oi_spinnaker AND NOT OPENIRIS_BUNDLE_SPINNAKER)
@@ -127,6 +129,7 @@ elseif(WIN32)
   include(InstallRequiredSystemLibraries)
 else()
   set(_oi_models_dest share/openiris2/models)
+  set(_oi_populations_dest share/openiris2/populations)
   set(_oi_licenses_dest share/openiris2/licenses)
   # The libraries in ../lib. DT_RPATH (not RUNPATH): the libraries' own dependencies are found
   # there too.
@@ -165,6 +168,9 @@ endif()
 
 # The learned models (each folder with its README and license).
 install(DIRECTORY ${PROJECT_SOURCE_DIR}/models/ DESTINATION ${_oi_models_dest} COMPONENT OpenIris2)
+
+# The eye model database (populations/*.json).
+install(DIRECTORY ${PROJECT_SOURCE_DIR}/populations/ DESTINATION ${_oi_populations_dest} COMPONENT OpenIris2)
 
 # Third-party licenses: of the libraries compiled into the app, and of those shipped with it.
 function(oi_install_license name)

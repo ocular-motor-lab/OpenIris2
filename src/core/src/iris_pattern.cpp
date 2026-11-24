@@ -73,15 +73,15 @@ bool IrisPattern::read(const Eye3D& eye, const GrayView& image, const Point& pup
   // The eye turned as Listing's law says for this pupil's axis, kappa a turn fixed in it
   // (PLUGINS-SPEC 8.5): the pupil's own frame, its axis, its left u and up w, exactly square.
   const double kh = eye.kappa_h, kv = eye.kappa_v;
-  pupil_frame_ = quaternion_product(eye_orientation(line_of_sight(axis, kh, kv, 0.0), 0.0), kappa_turn(kh, kv));
+  pupil_frame_ = quaternion_product(eye_orientation(line_of_sight(axis, kh, kv, 0.0, eye.primary_pitch_deg), 0.0, eye.primary_pitch_deg), kappa_turn(kh, kv));
   u_ = rotate(pupil_frame_, Vec3{0, 1, 0});
   w_ = rotate(pupil_frame_, Vec3{0, 0, 1});
   // The rings, mm, on the real iris's plane: the pupil's radius seen at the entrance pupil, smaller
   // by the cornea's magnification.
-  const Vec3 entrance = eye.center + eye.shape.pupil_distance_mm * axis;
+  const Vec3 entrance = eye_on_axis(eye, axis, eye.shape.pupil_distance_mm);
   const double px_per_mm = eye.camera.lens.f / std::max(1.0, dot(entrance - eye.camera.position(), eye.camera.forward()));
   const double scale = 1.0 / cornea_magnification(eye.shape);
-  d_ = eye.center + real_pupil_distance_mm(eye.shape) * axis;
+  d_ = eye_on_axis(eye, axis, real_pupil_distance_mm(eye.shape));
   // Where the rings run toward: the limbus (half the true width) brought onto the iris's plane by the
   // cornea's magnification. A fixed place on the tissue, near the iris's root, which no image shows;
   // the band (kFrom to kTo of the way) was chosen against it (PLUGINS-SPEC 8.5.1).

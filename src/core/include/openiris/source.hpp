@@ -86,6 +86,11 @@ class FrameSource {
   /// Declares the source's own settings (under "source.<name>.").
   virtual void declare_settings(Settings& settings) {}
 
+  /// The eye population the source draws its eyes from (PLUGINS-SPEC 8.5.4), by name: the rendered eyes' is the
+  /// schematic eye. The subject's population follows it when the source is chosen; a camera that sees a real
+  /// subject says none: the profile's (`subject.population`) holds.
+  [[nodiscard]] virtual std::string eye_population() const { return {}; }
+
   /// What the source knows of camera `camera`'s place and lens (PLUGINS-SPEC 8.9): the rendered
   /// eyes and the synthetic eyes know theirs exactly, a headset may. The rig starts from it where the
   /// profile gives none; none: the rig's defaults.

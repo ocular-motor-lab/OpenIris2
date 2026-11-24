@@ -591,7 +591,7 @@ class GlintP1Stage : public Stage {
       if (globe.in_3d && light && globe_of_.eye_now(eye)) {
         Vec3 axis;
         predicted_status = eye_pupil_axis(eye, around.x, around.y, axis) &&
-                                   eye_glint(eye, axis, eye.center + *light, predicted.x, predicted.y)
+                                   eye_glint(eye, axis, eye.rest_center + *light, predicted.x, predicted.y)
                                ? Status::Good
                                : Status::Failed;
       }

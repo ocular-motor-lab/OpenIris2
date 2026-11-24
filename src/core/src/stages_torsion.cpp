@@ -295,7 +295,7 @@ class TorsionIrisStage : public Stage {
     if (!now.calibrated || !globe_.eye_now(here)) return;
     const Pose back = inverse(now.camera_moved);
     eye_ = here;
-    eye_.center = back(here.center);
+    eye_.rest_center = back(here.rest_center);
     eye_.camera = here.camera.in(back);
     geometry_ok_ = true;
   }

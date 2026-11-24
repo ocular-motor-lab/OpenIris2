@@ -1034,9 +1034,9 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
         ModelEye read;
         REQUIRE(model_eye(ev, read));
         const Eye3D& me = read.eye;
-        const Vec3 facing = unit(me.camera.position() - me.center);
+        const Vec3 facing = unit(me.camera.position() - me.rest_center);
         const Vec3 across = unit(cross(facing, Vec3{.x = 0.0, .y = 0.0, .z = 1.0}));
-        const Vec3 plane = me.center + real_pupil_distance_mm(me.shape) * facing;
+        const Vec3 plane = me.rest_center + real_pupil_distance_mm(me.shape) * facing;
         const double root = me.iris_mm / 2 / cornea_magnification(me.shape);
         const double pupil = truth.pupil_diameter_mm / 2;
         const double rho = pupil + 0.7 * (root - pupil);
