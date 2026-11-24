@@ -2189,6 +2189,15 @@ void Tracker::start_procedure(const std::string& component, const std::string& p
     last_result_ = Json();
     last_points_ = Json();
   }
+  {
+    std::lock_guard lock(run_signal_mutex_);
+    const std::uint64_t number = run_signal_.run + 1;
+    run_signal_ = RunSignal{};
+    run_signal_.run = number;
+    run_signal_.calibration = found;
+    run_signal_.settings = settings_.snapshot();
+    run_signal_.names = found->signal_points(*run_signal_.settings);
+  }
   procedure_active_ = true;
   if (core->plays) {
     try {
@@ -2361,7 +2370,51 @@ void Tracker::advance_procedure(const SampleBlock& s) {
   f.sample = &s;
   if (run_cameras_every_.load(std::memory_order_relaxed) >= 0) f.cameras = take_cameras_for_run(s.info.frame_number);
   live->run->frame(f);
+  {
+    // Its points in each eye's image, every frame (calibration.signal).
+    std::lock_guard lock(run_signal_mutex_);
+    if (run_signal_.calibration && run_signal_.settings) {
+      const std::size_t n = run_signal_.names.size() * 2;
+      std::vector<double> xy;
+      run_signal_.t.push_back(now());
+      for (int e = 0; e < kEyeCount; ++e) {
+        run_signal_.calibration->read_signal_points(s, e, *run_signal_.settings, xy);
+        xy.resize(n, kNaN);
+        auto& to = run_signal_.xy[static_cast<std::size_t>(e)];
+        to.insert(to.end(), xy.begin(), xy.end());
+      }
+    }
+  }
   finish_if_collected(live);
+}
+
+Json Tracker::run_signal(const Json& params) const {
+  std::lock_guard lock(run_signal_mutex_);
+  const std::size_t count = run_signal_.t.size();
+  // From frame `from` of run `run`; from the start when that's another run.
+  std::size_t from = 0;
+  if (params.value("run", std::uint64_t{0}) == run_signal_.run) from = std::min<std::size_t>(params.value("from", std::size_t{0}), count);
+  const std::size_t to = std::min(count, from + 50000);
+  const std::size_t n = run_signal_.names.size() * 2;
+  Json out = {{"run", run_signal_.run}, {"names", run_signal_.names}, {"from", from}, {"count", count}};
+  Json t = Json::array();
+  for (std::size_t i = from; i < to; ++i) t.push_back(run_signal_.t[i]);
+  out["t"] = std::move(t);
+  static const char* const kKey[] = {"left", "right"};
+  for (int e = 0; e < kEyeCount; ++e) {
+    const auto& xy = run_signal_.xy[static_cast<std::size_t>(e)];
+    Json rows = Json::array();
+    for (std::size_t i = from; i < to; ++i) {
+      Json row = Json::array();
+      for (std::size_t k = 0; k < n; ++k) {
+        const double v = xy[i * n + k];
+        row.push_back(std::isfinite(v) ? Json(v) : Json());
+      }
+      rows.push_back(std::move(row));
+    }
+    out[kKey[e]] = std::move(rows);
+  }
+  return out;
 }
 
 void Tracker::finish_if_collected(const std::shared_ptr<LiveRun>& live) {
@@ -2503,6 +2556,7 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
     ModelStore fitted_store;
     for (const auto& m : r.models) fitted_store.set(m);
     if (const auto cameras = models_.get(out::ModelCamera::kId)) fitted_store.give(*cameras);
+    std::vector<double> signal_xy;
     std::map<int, std::vector<const TaggedSample*>> by_target;
     for (std::size_t i = 0; i < c.samples.size(); ++i) {
       const auto& t = c.samples[i];
@@ -2513,7 +2567,15 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
         Json one = {{"at", {frames.front()->at.h, frames.front()->at.v}}, {"seen_by", to_string(frames.front()->seen_by)}};
         Json points[3] = {Json::array(), Json::array(), Json::array()};
         Json pupils[2] = {Json::array(), Json::array()};
+        Json signal[2] = {Json::array(), Json::array()};
         for (const TaggedSample* frame : frames) {
+          for (int e = 0; e < kEyeCount; ++e) {
+            c.calibration->read_signal_points(*frame->sample, e, *snapshot, signal_xy);
+            if (std::none_of(signal_xy.begin(), signal_xy.end(), [](double v) { return std::isfinite(v); })) continue;
+            Json row = Json::array();
+            for (const double v : signal_xy) row.push_back(std::isfinite(v) ? Json(v) : Json());
+            signal[e].push_back(std::move(row));
+          }
           for (const Eye eye : kEyes) {
             const auto p = frame->sample->read<out::PupilCenter>(eye);
             const ViewInfo* vi = frame->sample->view_info(eye);
@@ -2540,6 +2602,11 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
           if (!pupils[e].empty()) pupil[kKey[e]] = std::move(pupils[e]);
         }
         if (!pupil.empty()) one["pupil"] = std::move(pupil);
+        Json own = Json::object();  // what it fits on (signal_points), [x, y, x, y...] a frame
+        for (int e = 0; e < 2; ++e) {
+          if (!signal[e].empty()) own[kKey[e]] = std::move(signal[e]);
+        }
+        if (!own.empty()) one["signal"] = std::move(own);
         result_targets.push_back(std::move(one));
       }
     }
@@ -2563,6 +2630,7 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
                     {"message", r.message}, {"time", wall}, {"samples", count}, {"eyes", eyes},
                     {"file", file.empty() ? Json() : Json(file)}, {"models", made}};
     last_points_ = {{"time", wall}, {"targets", std::move(result_targets)}};
+    if (c.calibration) last_points_["signal_points"] = c.calibration->signal_points(*snapshot);
     if (!c.window.is_null()) last_result_["window"] = c.window;  // over a stretch of a file
     ended = std::move(run_.live);  // let go after the lock: the run's threads end with it
     run_ = ActiveRun{};
@@ -6437,6 +6505,14 @@ void Tracker::register_commands() {
                    std::lock_guard lock(procedure_mutex_);
                    return last_points_.is_object() ? last_points_ : Json{{"targets", Json::array()}};
                  }});
+  commands_.add({"calibration.signal",
+                 "What the procedure running fits on, on every frame since it started (UI-SPEC 12): \"names\", the "
+                 "points in each eye's image it gives (Calibration::signal_points: \"pupil\"; with glints \"pupil − "
+                 "glint\", \"pupil\", \"glint\"; DPI \"P4 − P1\", \"P1\", \"P4\"), and per frame its time (\"t\", "
+                 "the engine's clock) and each eye's (\"left\", \"right\") [x, y, x, y...] in pixels, null where not "
+                 "seen. {\"run\": n, \"from\": i}: only frames from i of run n (the \"run\" and \"count\" it gave), "
+                 "so it can be followed; another run's from its start. The last run's stays until the next starts.",
+                 StateSet::all(), [this](const Json& p) { return run_signal(p.is_object() ? p : Json::object()); }});
   commands_.add({"calibration.load",
                  "Put a calibration's models back in effect: {\"file\": path}, a calibration file or a recording (its "
                  "folder or sidecar: the models in effect at its end). One made with other steps (calibration.check) "

@@ -170,6 +170,13 @@ class DpiSignal : public EyeModelSignal {
     return eye_unproject(g, signal[2] - weight * signal[0], signal[3] - weight * signal[1], h, v);
   }
 
+  [[nodiscard]] std::vector<std::string> point_names() const override { return {"P4 − P1", "P1", "P4"}; }
+
+  void points(const std::vector<double>& signal, std::vector<double>& xy) const override {
+    // signal: P1 x, y, P4 x, y (read()).
+    xy = {signal[2] - signal[0], signal[3] - signal[1], signal[0], signal[1], signal[2], signal[3]};
+  }
+
   bool center(const std::vector<double>& signal, const EyeShape& shape, Point& c) const override {
     if (signal.size() < 4) return false;
     c = dpi::eye_center_from_p1_p4({signal[0], signal[1]}, {signal[2], signal[3]}, shape);

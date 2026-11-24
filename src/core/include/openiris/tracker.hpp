@@ -725,6 +725,20 @@ class Tracker {
   ActiveRun run_;
   Json last_result_;  // the last procedure's outcome
   Json last_points_;  // its frames as its fit puts them, at each target (calibration.points)
+  // The procedure running's points in each eye's image on every frame since it started
+  // (Calibration::signal_points, calibration.signal): the whole run, for people to watch it. Kept
+  // until the next one starts. Filled on the analysis thread.
+  struct RunSignal {
+    std::uint64_t run = 0;  // which run: a new number each
+    const Calibration* calibration = nullptr;  // replaced only while idle, and no run then
+    SettingsSnapshotPtr settings;
+    std::vector<std::string> names;
+    std::vector<double> t;                                  // now(), each frame
+    std::array<std::vector<double>, kEyeCount> xy;          // names.size() * 2 numbers a frame, each eye
+  };
+  mutable std::mutex run_signal_mutex_;
+  RunSignal run_signal_;
+  [[nodiscard]] Json run_signal(const Json& params) const;
   std::atomic<bool> procedure_active_{false};
   // The cameras' images a run asks for (RunControl::cameras_every): the live thread holds a frame
   // set's frames here (no copy) about every that many seconds (negative: none), and the analysis thread

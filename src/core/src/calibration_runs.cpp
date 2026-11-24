@@ -25,6 +25,17 @@ std::unique_ptr<CalibrationRun> Calibration::run(const ProcedureInfo& info, cons
   return library_run(*this, info, options, core);
 }
 
+void Calibration::read_signal_points(const SampleBlock& s, int eye, const SettingsSnapshot&, std::vector<double>& xy) const {
+  xy.assign(2, kNaN);
+  const Eye e = static_cast<Eye>(eye);
+  const ViewInfo* view = s.view_info(e);
+  if (!view || !view->tracked) return;
+  if (const auto p = s.read<out::PupilCenter>(e); p.good()) {
+    xy[0] = p->center.x;
+    xy[1] = p->center.y;
+  }
+}
+
 namespace {
 
 using Json = nlohmann::json;
