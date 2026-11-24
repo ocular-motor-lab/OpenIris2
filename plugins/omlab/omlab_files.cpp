@@ -460,7 +460,8 @@ RecordedSession read_session(const fs::path& folder) {
     e.happened = t;
     const int row = rows[static_cast<std::size_t>(pos)];
     e.frame_number = row >= 0 ? static_cast<std::uint64_t>(row) : static_cast<std::uint64_t>(pos);
-    e.source = "OMLab Mobile";
+    e.source = "mark";  // what the app said happened, as a stimulus program's marks are
+    e.data = {{"from", "OMLab Mobile"}};
     e.message = message;
     s.events.push_back({pos, e});
   }

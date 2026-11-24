@@ -43,56 +43,23 @@ bool describes_source(const std::string& path) {
 
 namespace {
 
-std::vector<std::string> split_tabs(const std::string& line) {
-  std::vector<std::string> out;
-  std::size_t start = 0;
-  while (true) {
-    const std::size_t tab = line.find('\t', start);
-    out.push_back(line.substr(start, tab == std::string::npos ? std::string::npos : tab - start));
-    if (tab == std::string::npos) break;
-    start = tab + 1;
-  }
-  return out;
-}
-
-double number(const std::string& s) {
-  if (s.empty()) return kNaN;
-  char* end = nullptr;
-  const double v = std::strtod(s.c_str(), &end);
-  return end == s.c_str() ? kNaN : v;
-}
-
 // The component a model's `by` names: "gaze.eye_model: Start calibration" → "gaze.eye_model".
 std::string fitter_of(const Model& m) { return m.by.substr(0, m.by.find(':')); }
 
 }  // namespace
 
 bool parse_event_line(const std::string& line, Event& e) {
-  const auto f = split_tabs(line);
-  if (f.size() < 6) return false;
+  // A line of the session's log (log.hpp): a JSON object with category, message and, on the data's
+  // timeline, frame and host_time; data when it has fields.
+  const Json j = Json::parse(line, nullptr, false);
+  if (!j.is_object() || !j.contains("category") || !j.contains("message")) return false;
   e = Event{};
-  e.time = number(f[0]);
-  if (std::isnan(e.time)) return false;
-  e.happened = number(f[1]);
-  if (std::isnan(e.happened)) e.happened = e.time;
-  e.frame_number = std::strtoull(f[2].c_str(), nullptr, 10);
-  e.source = f[3];
-  e.type = f[4];
-  e.message = f[5];
-  if (f.size() > 6 && !f[6].empty()) {
-    e.data = Json::parse(f[6], nullptr, false);
-    if (e.data.is_discarded()) e.data = Json();
-  }
-  return true;
-}
-
-bool model_change_of(const Event& e, ModelChange& c) {
-  if (e.type != "model" || !e.data.is_object()) return false;
-  c.event = e;
-  if (e.data.value("all", false)) return true;  // every model reset: no id
-  if (!e.data.contains("id")) return false;
-  c.id = e.data.value("id", "");
-  if (e.data.contains("model") && e.data["model"].is_object()) c.model = Model::from_json(e.data["model"]);
+  e.source = j.value("category", std::string());
+  e.message = j.value("message", std::string());
+  e.frame_number = j.value("frame", std::uint64_t{0});
+  if (j.contains("host_time") && j["host_time"].is_number()) e.time = j["host_time"].get<double>();
+  e.happened = e.time;
+  if (j.contains("data")) e.data = j["data"];
   return true;
 }
 
@@ -101,18 +68,12 @@ std::vector<std::string> RecordedSession::model_fitters() const {
   for (const auto& m : initial_models) {
     if (!m.by.empty()) out.insert(fitter_of(m));
   }
-  for (const auto& c : model_changes) {
-    if (c.model && !c.model->by.empty()) out.insert(fitter_of(*c.model));
-  }
   return {out.begin(), out.end()};
 }
 
 std::vector<std::string> RecordedSession::model_ids() const {
   std::set<std::string> out;
   for (const auto& m : initial_models) out.insert(m.id);
-  for (const auto& c : model_changes) {
-    if (c.model) out.insert(c.model->id);
-  }
   return {out.begin(), out.end()};
 }
 
@@ -157,22 +118,13 @@ RecordedSession read_recorded_session(const fs::path& folder) {
     }
   }
 
-  std::ifstream in(folder / (s.name + "_events.tsv"));
+  // The marks are replayed at their frames (SPEC 16.2): the rest of the log stays with the original.
+  std::ifstream in(folder / (s.name + "_log.jsonl"));
   std::string line;
-  std::getline(in, line);  // the header
   while (std::getline(in, line)) {
     Event e;
-    if (!parse_event_line(line, e)) continue;
-    const std::int64_t pos = position_of(e.frame_number);
-    if (e.type == "model") {
-      ModelChange c;
-      c.position = pos;
-      if (model_change_of(e, c)) s.model_changes.push_back(std::move(c));
-      continue;
-    }
-    // Events a component found are found again by the processing profile's components (SPEC 16.2).
-    if (!e.type.empty()) continue;
-    s.events.push_back({pos, std::move(e)});
+    if (!parse_event_line(line, e) || e.source != "mark" || e.frame_number == 0) continue;
+    s.events.push_back({position_of(e.frame_number), std::move(e)});
   }
   return s;
 }

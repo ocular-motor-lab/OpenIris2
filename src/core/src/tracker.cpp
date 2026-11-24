@@ -146,7 +146,7 @@ Tracker::Tracker() {
 
   settings_.declare_double("engine.pool_seconds", 1.0, 0.1, 10.0, "s",
                            "Frames kept in memory, in seconds of all cameras: absorbs disk hiccups while recording.",
-                           false);
+                           Live::Idle);
   // Debug mode (PLUGINS-SPEC 10): the steps' debug images, drawn only while it's on and someone on
   // this computer looks at one. This computer's, not a profile's.
   {
@@ -162,7 +162,7 @@ Tracker::Tracker() {
   settings_.declare_double("engine.live_spin", 2.0, 0.0, 20.0, "ms",
                            "How long the live threads spin before sleeping while waiting for a frame. Spinning keeps a core busy "
                            "but avoids wake-up delays of up to milliseconds (0 saves power).",
-                           false);
+                           Live::Idle);
   // Which camera shows each eye comes from what each camera sees (cameras.<N>.sees, declared with
   // the source). Here: where each eye is in its camera's image. Dynamic: the regions are dragged in
   // the Cameras view while tracking (UI-SPEC 5.2).
@@ -235,9 +235,13 @@ Tracker::Tracker() {
                         "A recording stops by itself when its disk has less free than this (or than ten seconds of "
                         "recording), so its files close whole instead of being cut off by a full disk.");
 
-  settings_.set_static_gate([this] {
-    const State s = states_.state();
-    return s == State::Idle || s == State::Error;
+  settings_.set_state_gate([this] {
+    switch (states_.state()) {
+      case State::Idle:
+      case State::Error: return Live::Idle;
+      case State::Recording: return Live::Recording;
+      default: return Live::Tracking;
+    }
   });
   settings_.set_event_sink([this](const std::string& m) { add_event("settings", m); });
   // A camera's measured number a person types (its pose, its lens) types the camera in, as one change,
@@ -2127,7 +2131,7 @@ void Tracker::start_procedure(const std::string& component, const std::string& p
     if (run_.active) throw CommandError("a calibration is already running: stop it first");
   }
   auto core = std::make_shared<RunCore>(*this, component);
-  const bool tracking = st == State::Tracking || st == State::Recording;
+  const bool tracking = st == State::Tracking;
   if (!core->on_file() && !tracking) throw CommandError("start tracking before calibrating");
   auto drop_cameras = [&] {
     run_cameras_every_ = -1.0;
@@ -2153,11 +2157,9 @@ void Tracker::start_procedure(const std::string& component, const std::string& p
       std::lock_guard lock(profile_mutex_);
       pb = playback_;
     }
-    if (!pb || st == State::Recording || reprocessing_) {
+    if (!pb || reprocessing_) {
       drop_cameras();
-      throw CommandError(!pb                     ? "it runs on a video or recording"
-                         : st == State::Recording ? "stop recording first: this runs through the file"
-                                                  : "the file is being processed from start to end already");
+      throw CommandError(!pb ? "it runs on a video or recording" : "the file is being processed from start to end already");
     }
     // Those frames again, as fast as possible, nothing recorded; the file plays again when tracking
     // stops (stop(), as after reprocessing).
@@ -2582,8 +2584,7 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
   for (auto& m : fitted) {
     Event e;
     e.frame_number = frame_number;
-    e.source = "calibration";
-    e.type = "model";
+    e.source = "model";
     e.message = "model fitted: " + m.value("id", "") + " (" + m.value("by", "") + ")";
     e.data = {{"id", m.value("id", "")}, {"model", std::move(m)}};
     add_event(std::move(e));
@@ -2592,8 +2593,7 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
   for (const auto& id : r.cleared) {
     Event e;
     e.frame_number = frame_number;
-    e.source = "calibration";
-    e.type = "model";
+    e.source = "model";
     e.message = "model reset: " + id + " (" + c.name + ")";
     e.data = {{"id", id}, {"model", nullptr}};
     add_event(std::move(e));
@@ -2626,10 +2626,6 @@ std::string Tracker::save_calibration_run(CalibrationRunInfo info, const FitResu
     const auto snap = settings_.snapshot();
     auto text = [&](const char* path) { return std::get<std::string>(snap->value(settings_.index_of(path))); };
     info.participant = text("recording.participant");
-    {
-      std::lock_guard lock(recorder_mutex_);
-      if (recorder_) info.recording = recorder_->folder().string();
-    }
     const fs::path folder = fs::path(text("recording.folder")) / "calibrations";
     const std::string name = calibration_file_name(info.participant, info.component, info.procedure);
     // Images kept with it are named after it: <file>_camera<N>.png, beside it (PLUGINS-SPEC 8.8.1).
@@ -2643,19 +2639,12 @@ std::string Tracker::save_calibration_run(CalibrationRunInfo info, const FitResu
     }
     const Json content = calibration_file_json(info, result, samples, inputs);
     const fs::path path = write_calibration_file(content, folder, name);
-    auto write_images = [&](const fs::path& into) {
-      if (!images) return;
+    if (images) {
       for (std::size_t k = 0; k < images->size(); ++k) {
         const HeldImage& im = (*images)[k];
-        const fs::path file = into / info.images[k]["file"].get<std::string>();
+        const fs::path file = path.parent_path() / info.images[k]["file"].get<std::string>();
         if (!fs::exists(file)) write_gray_png(file, im.width, im.height, im.gray.data());
       }
-    };
-    write_images(path.parent_path());
-    // In a recording, a copy in its session folder: the session holds what it was calibrated with.
-    if (!info.recording.empty()) {
-      write_calibration_file(content, fs::path(info.recording) / "calibrations", path.filename().string());
-      write_images(fs::path(info.recording) / "calibrations");
     }
     add_event("calibration", "saved: " + path.string());
     return path.string();
@@ -2733,8 +2722,7 @@ Json Tracker::load_calibration(const std::string& file, const std::string& pipel
     m.file = file;
     loaded.push_back(m.to_json());
     Event e;
-    e.source = "calibration";
-    e.type = "model";
+    e.source = "model";
     e.message = "model loaded: " + m.id + " (" + file + ")";
     e.data = {{"id", m.id}, {"model", m.to_json()}, {"file", file}};
     models_.set(std::move(m));
@@ -3438,27 +3426,6 @@ Json Tracker::derived_from() const {
 
 void Tracker::replay_to(std::int64_t position, bool jumped) {
   const RecordedSession& s = *replay_;
-  auto apply = [&](const ModelChange& c) {
-    if (c.model) models_.set(*c.model);
-    else if (c.id.empty()) models_.clear_all();
-    else models_.clear(c.id);
-  };
-  // Models: each change applies from the frame after the one it was fitted on. A file a plugin
-  // reads has none: the profile's stay (SPEC 16.8).
-  const bool replay_models = s.replays_models && !calibrated_on_file_.load();
-  if (replay_models && jumped) {
-    models_.clear_all();
-    for (const auto& m : s.initial_models) models_.set(m);
-    std::size_t k = 0;
-    for (; k < s.model_changes.size() && s.model_changes[k].position < position; ++k) apply(s.model_changes[k]);
-    replay_models_applied_ = k;
-  } else if (replay_models) {
-    while (replay_models_applied_ < s.model_changes.size() && s.model_changes[replay_models_applied_].position < position) {
-      const auto& c = s.model_changes[replay_models_applied_++];
-      apply(c);
-      add_event(c.event);  // a new session records the models it used, as the original did
-    }
-  }
   // Events at their frames: once each as the file plays on; after a jump, from where it landed.
   if (jumped) {
     replay_next_event_ = static_cast<std::size_t>(
@@ -3504,14 +3471,13 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
       message.pop_back();
       throw std::runtime_error(message);
     }
-    // A recording replays its models and events from where it starts (SPEC 16.2): the models
-    // in effect are its first ones until the live path reaches its position.
+    // A recording replays its events from where it starts (SPEC 16.2), with the models it started
+    // with: they are its models for every frame.
     {
       std::lock_guard lock(profile_mutex_);
       replay_ = playback_ ? playback_->session : nullptr;
     }
     replay_next_event_ = 0;
-    replay_models_applied_ = 0;
     replay_started_ = false;
     if (replay_ && replay_->replays_models && !calibrated_on_file_.load()) {
       models_.clear_all();
@@ -3704,7 +3670,6 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
         rec.swap(recorder_);
       }
       if (rec) rec->close();
-      settings_.set_logging(false);
     }
     states_.transition(State::Stopping);
     states_.transition(State::Idle);
@@ -3882,6 +3847,7 @@ void Tracker::stop() {
 std::string Tracker::start_recording(const std::string& name_arg) {
   std::lock_guard lifecycle(lifecycle_mutex_);
   if (states_.state() != State::Tracking) throw CommandError("start tracking before recording");
+  if (procedure_active_) throw CommandError("a calibration is running: let it finish, or stop it, before recording");
   const std::string folder = create_recorder(name_arg);
   states_.transition(State::Recording);
   add_event("core", "recording started: " + folder);
@@ -3957,7 +3923,6 @@ std::string Tracker::create_recorder(const std::string& name_arg) {
     recording_started_ = now();
   }
   keep_calibration_runs(cfg.folder);  // after: what can't be kept is in its events
-  settings_.set_logging(true);
   return cfg.folder.string();
 }
 
@@ -4017,7 +3982,6 @@ void Tracker::stop_recording() {
     consumer = std::exchange(recorder_consumer_, 0);
   }
   if (consumer != 0) ahead_.remove(consumer);
-  settings_.set_logging(false);
   if (states_.state() == State::Recording) states_.transition(State::Tracking);
   recorder->close();  // flushes the queues; the threads above no longer push to it
   remember_compression(*recorder);
@@ -4079,20 +4043,18 @@ void Tracker::stop_recording_for_disk(double free_bytes) {
                 "recording stopped: the disk is nearly full (%.1f GB free in %s). Its files are closed and whole; "
                 "free some space or record elsewhere (recording.folder) to go on.",
                 free_bytes / 1e9, rec->folder().parent_path().string().c_str());
-  log_error("recording", text);
   Event e;
-  e.source = "core";
-  e.type = "disk_full";
+  e.source = "disk";
+  e.frame_number = timeline_frame();
   e.message = text;
   e.data = {{"free_bytes", free_bytes}, {"folder", rec->folder().string()}};
-  add_event(std::move(e));  // into the recording too: it's still attached
+  add_event(std::move(e), LogLevel::Error);  // into the recording too: it's still attached
   int consumer = 0;
   {
     std::lock_guard lock(recorder_mutex_);
     recorder_.reset();
     consumer = std::exchange(recorder_consumer_, 0);
   }
-  settings_.set_logging(false);
   if (states_.state() == State::Recording) states_.transition(State::Tracking);
   disk_free_.store(kNaN);
   disk_rate_.store(kNaN);
@@ -4231,10 +4193,13 @@ Json Tracker::recording_check() {
   return out;
 }
 
+std::uint64_t Tracker::timeline_frame() const {
+  const State s = states_.state();
+  return s == State::Tracking || s == State::Recording ? last_frame_number_.load() : 0;
+}
+
 void Tracker::add_event(const std::string& source, const std::string& message) {
-  // Into the program's log too (not analysis events: the overload below; they're data).
-  log(message.rfind("error", 0) == 0 ? LogLevel::Error : LogLevel::Info, source, message);
-  add_event(source, message, last_frame_number_.load());
+  add_event(source, message, timeline_frame());
 }
 
 void Tracker::add_event(const std::string& source, const std::string& message, std::uint64_t frame_number) {
@@ -4245,7 +4210,7 @@ void Tracker::add_event(const std::string& source, const std::string& message, s
   add_event(std::move(e));
 }
 
-void Tracker::add_event(Event e) {
+void Tracker::add_event(Event e, LogLevel level) {
   if (std::isnan(e.time)) e.time = now();
   if (std::isnan(e.happened)) e.happened = e.time;
   std::shared_ptr<Recorder> rec;
@@ -4253,7 +4218,13 @@ void Tracker::add_event(Event e) {
     std::lock_guard lock(recorder_mutex_);
     rec = recorder_;
   }
-  if (rec) rec->push(e);
+  if (e.type.empty()) {
+    // The log has every entry (and the recording's own copy of the log).
+    log_event(e, level);
+    if (rec) rec->count_losses(e);
+  } else if (rec) {
+    rec->push_event(e);  // what the pipeline found: the events file, not the log
+  }
   {
     std::lock_guard lock(data_mutex_);
     events_.push_back(e);
@@ -4304,9 +4275,8 @@ void Tracker::report_drops(bool now_anyway) {
 
   Event e;
   e.time = t;
-  e.frame_number = last_frame_number_.load();
-  e.source = "core";
-  e.type = "frames_dropped";
+  e.frame_number = timeline_frame();
+  e.source = "frames";
   e.data = Json::object();
   std::string text;
   auto part = [&](const char* key, std::uint64_t n, const char* words) {
@@ -4323,8 +4293,7 @@ void Tracker::report_drops(bool now_anyway) {
                       : "frame sets tracked but not recorded");
   if (d.video_failed) e.data["video_failed"] = true;
   e.message = "frames dropped: " + text;
-  log(LogLevel::Warning, "core", e.message);
-  add_event(std::move(e));
+  add_event(std::move(e), LogLevel::Warning);
 }
 
 void Tracker::camera_loop(int camera) {
@@ -4422,16 +4391,14 @@ void Tracker::watch_loop(int cameras, const std::string& hint) {
   configure_current_thread("oi-watch", ThreadPriority::Normal);
   constexpr double kQuiet = 2.0;  // s without a frame before it's said
   std::array<double, kMaxCameras> since{};  // when the quiet that was said began; 0: none said
-  auto event = [&](const char* type, int camera, double seconds, const std::string& message, LogLevel level) {
+  auto event = [&](int camera, double seconds, const std::string& message, LogLevel level) {
     Event e;
     e.time = now();
-    e.frame_number = last_frame_number_.load();
-    e.source = "core";
-    e.type = type;
+    e.frame_number = timeline_frame();
+    e.source = "cameras";
     e.data = {{"camera", camera}, {"seconds", seconds}};
     e.message = message;
-    log(level, "core", e.message);
-    add_event(std::move(e));
+    add_event(std::move(e), level);
   };
   std::unique_lock lock(watch_mutex_);
   while (!watch_cv_.wait_for(lock, std::chrono::milliseconds(250), [&] { return watch_quit_; })) {
@@ -4443,10 +4410,10 @@ void Tracker::watch_loop(int cameras, const std::string& hint) {
       if (since[i] == 0 && t - last >= kQuiet) {
         since[i] = last;
         std::snprintf(text, sizeof text, "camera %d: no frames for %.0f s, unplugged or stopped", c, t - last);
-        event("no_frames", c, t - last, text + (hint.empty() ? "" : " (" + hint + ")"), LogLevel::Warning);
+        event(c, t - last, text + (hint.empty() ? "" : " (" + hint + ")"), LogLevel::Warning);
       } else if (since[i] != 0 && last > since[i]) {
         std::snprintf(text, sizeof text, "camera %d: frames again, after %.1f s without", c, last - since[i]);
-        event("frames_again", c, last - since[i], text, LogLevel::Info);
+        event(c, last - since[i], text, LogLevel::Info);
         since[i] = 0;
       }
     }
@@ -6191,6 +6158,9 @@ Json Tracker::pipeline_config() const {
 void Tracker::register_commands() {
   const StateSet idle{State::Idle, State::Error};
   const StateSet running{State::Tracking, State::Recording};
+  // What a recording's data is made with (a model, the cameras) doesn't change while it records
+  // (PLUGINS-SPEC 8.7, decision 2).
+  const StateSet not_recording{State::Idle, State::Starting, State::Tracking, State::Calibrating, State::Stopping, State::Error};
 
   commands_.add({"source.synthetic", "Use synthetic eyes (known ground truth).", idle, [this](const Json&) {
                    const Json spec = {{"type", "synthetic"}};
@@ -6297,8 +6267,8 @@ void Tracker::register_commands() {
                  "Calibrates cameras by the iris (PLUGINS-SPEC 8.14 (d)): {\"cameras\": [{\"camera\": N, \"iris_px\": "
                  "[w, …] each eye's iris as it looks]}}. Each camera's focal length, the eye where the rig puts it; "
                  "where the cameras are and where they point stay the rig's. In the rig's settings (the profile's: "
-                 "saved with it), and logged.",
-                 StateSet::all(), [this](const Json& p) { return cameras_by_iris(p); }});
+                 "saved with it), and logged. Not while recording.",
+                 not_recording, [this](const Json& p) { return cameras_by_iris(p); }});
   commands_.add({"cameras.target",
                  "Calibrating the cameras with the printed dot grid (PLUGINS-SPEC 8.14 (d)): {\"frames\": n} of the frames "
                  "shown averaged (1 by default), each camera's image (gray, base64, with its roi on the sensor), the grid "
@@ -6312,8 +6282,8 @@ void Tracker::register_commands() {
                  "\"eye_behind_mm\": the eye's center behind the page (10), \"distance_mm\": the camera to the page, "
                  "assumed with every view at one position, \"k1\": the distortion fitted (true)}. Each camera's lens and "
                  "pose and how well they fit (\"results\"); with \"apply\": true, every camera in the rig's settings (the profile's: "
-                 "saved with it), calibration board, and logged (none if one can't be fitted).",
-                 StateSet::all(), [this](const Json& p) { return cameras_by_target(p); }});
+                 "saved with it), calibration board, and logged (none if one can't be fitted). Not while recording.",
+                 not_recording, [this](const Json& p) { return cameras_by_target(p); }});
   commands_.add({"rig.reset",
                  "Put the rig back as the profile has it (PLUGINS-SPEC 8.9): {\"camera\": N} for a camera's, {} for "
                  "what the cameras share (the lights, the eyes' distance). Where the profile gives none, the source's "
@@ -6377,8 +6347,9 @@ void Tracker::register_commands() {
                  "fixations (PLUGINS-SPEC 8.8.3): {\"window\": [first, last]} the file's frames (default: from the "
                  "frame shown, a minute's worth), run through as fast as possible; then calibration.fixations and "
                  "calibration.place {targets}. One target on a file takes the next frame, or with {\"window\": "
-                 "[first, last]} those frames (ten seconds at most), the subject looking at it throughout (SPEC 16.9).",
-                 StateSet{State::Idle, State::Tracking, State::Recording}, [this](const Json& p) {
+                 "[first, last]} those frames (ten seconds at most), the subject looking at it throughout (SPEC 16.9). "
+                 "Not while recording.",
+                 not_recording, [this](const Json& p) {
                    start_procedure(p.at("component").get<std::string>(), p.value("procedure", std::string()), p);
                    return calibration_status();
                  }});
@@ -6438,16 +6409,15 @@ void Tracker::register_commands() {
                    return last_points_.is_object() ? last_points_ : Json{{"targets", Json::array()}};
                  }});
   commands_.add({"calibration.load",
-                 "Put a calibration's models back in effect: {\"file\": path}, a calibration file or a recording (its "
-                 "folder or sidecar: the models in effect at its end). One made with other steps (calibration.check) "
-                 "also needs {\"pipeline\": \"use\"} to change to its steps first (not while tracking), or \"keep\" "
-                 "to keep the steps in use.",
-                 StateSet::all(), [this](const Json& p) {
+                 "Put a calibration's models back in effect: {\"file\": path}, a calibration file (a run's). One made "
+                 "with other steps (calibration.check) also needs {\"pipeline\": \"use\"} to change to its steps first "
+                 "(not while tracking), or \"keep\" to keep the steps in use. Not while recording.",
+                 not_recording, [this](const Json& p) {
                    return load_calibration(p.at("file").get<std::string>(), p.value("pipeline", ""));
                  }});
   commands_.add({"calibration.check",
-                 "What loading a calibration would do: {\"file\": path}, a calibration file or a recording. Its kind "
-                 "(run, saved, recording), models, and steps, and how they differ from the steps in use (differences).",
+                 "What loading a calibration would do: {\"file\": path}, a calibration file (a run's). Its models and "
+                 "steps, and how they differ from the steps in use (differences).",
                  StateSet::all(), [this](const Json& p) { return check_calibration(p.at("file").get<std::string>()); }});
   commands_.add({"calibration.refit",
                  "Fit a calibration file's frames again, with settings changed: {\"file\": path, \"settings\": "
@@ -6474,8 +6444,9 @@ void Tracker::register_commands() {
                  }});
   commands_.add({"models.list", "The models in effect.", StateSet::all(),
                  [this](const Json&) { return calibration_list()["models"]; }});
-  commands_.add({"models.reset", "Forget a model: {\"id\": \"oi/model/gaze_pupil\"}, or all of them without an id.",
-                 StateSet::all(), [this](const Json& p) {
+  commands_.add({"models.reset",
+                 "Forget a model: {\"id\": \"oi/model/gaze_pupil\"}, or all of them without an id. Not while recording.",
+                 not_recording, [this](const Json& p) {
                    if (p.contains("id")) models_.clear(p["id"].get<std::string>());
                    else models_.clear_all();
                    // On a file playing, as a fit on it: the models are the person's from now on, and the
@@ -6489,11 +6460,9 @@ void Tracker::register_commands() {
                    if (on_file && !calibrated_on_file_.exchange(true)) {
                      add_event("calibration", "models set on the file: they hold for every frame (a recording's own set aside)");
                    }
-                   // As an event a replay follows (type "model", SPEC 16.2).
                    Event e;
-                   e.source = "calibration";
-                   e.type = "model";
-                   e.frame_number = last_frame_number_.load();
+                   e.source = "model";
+                   e.frame_number = timeline_frame();
                    e.message = p.contains("id") ? "model reset: " + p["id"].get<std::string>() : "models reset";
                    e.data = p.contains("id") ? Json{{"id", p["id"]}, {"model", nullptr}} : Json{{"all", true}};
                    add_event(std::move(e));
@@ -6624,8 +6593,16 @@ void Tracker::register_commands() {
                    s.seek(s.position() + frames);
                    return Json::object();
                  }});
-  commands_.add({"event.add", "Add an event to the log: {\"message\": text}.", StateSet::all(), [this](const Json& p) {
-                   add_event(p.value("source", std::string("remote")), p.at("message").get<std::string>());
+  commands_.add({"event.add",
+                 "Add a mark to the log: {\"message\": text}, \"source\": who says it (default remote). A mark keeps the "
+                 "frame it was made on, and is replayed there with the recording.",
+                 StateSet::all(), [this](const Json& p) {
+                   Event e;
+                   e.frame_number = timeline_frame();
+                   e.source = "mark";
+                   e.message = p.at("message").get<std::string>();
+                   e.data = {{"from", p.value("source", std::string("remote"))}};
+                   add_event(std::move(e));
                    return Json::object();
                  }});
   // Settings changed by a command count as the caller's: an interface's (remote.hello) or a

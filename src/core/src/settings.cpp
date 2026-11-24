@@ -69,7 +69,36 @@ GroupKind group_kind_from_string(const std::string& name) {
   throw std::invalid_argument("unknown group kind " + name);
 }
 
+const char* to_string(Live live) {
+  switch (live) {
+    case Live::Idle: return "idle";
+    case Live::Tracking: return "tracking";
+    case Live::Recording: return "recording";
+  }
+  return "recording";
+}
+
+bool parse_live(const std::string& text, Live& out) {
+  for (Live l : {Live::Idle, Live::Tracking, Live::Recording}) {
+    if (text == to_string(l)) {
+      out = l;
+      return true;
+    }
+  }
+  return false;
+}
+
 namespace {
+
+/// A person's edits are logged, always (the interface's, a remote client's); what the program changes
+/// itself (a profile loading, a calibration setting the rig) has its own entries.
+bool logged_origin(ChangeOrigin origin) { return origin == ChangeOrigin::Ui || origin == ChangeOrigin::Remote; }
+
+/// Why a setting can't change in the state the engine is in (the gate), or empty when it can.
+std::string locked_now(const ParamDesc& d, const Settings::StateGate& gate) {
+  if (!gate || gate() <= d.live) return {};
+  return d.live == Live::Idle ? "can only change while not tracking" : "can't change while recording";
+}
 
 nlohmann::json named_to_json(const std::vector<NamedValue>& named) {
   nlohmann::json list = nlohmann::json::array();
@@ -108,7 +137,7 @@ nlohmann::json describe(const ParamDesc& d) {
                       {"default", Settings::value_to_json(d.default_value)},
                       {"units", d.units},
                       {"help", d.help},
-                      {"live", d.dynamic}};
+                      {"live", to_string(d.live)}};
   if (d.min < d.max) j["range"] = {d.min, d.max};
   if (!d.choices.empty()) j["choices"] = d.choices;
   if (!d.preview.empty()) j["preview"] = to_json(d.preview);
@@ -153,7 +182,9 @@ ParamDesc param_from_json(const nlohmann::json& j) {
   else throw std::invalid_argument("unknown setting type " + type);
   d.units = j.value("units", std::string());
   d.help = j.value("help", std::string());
-  d.dynamic = j.value("live", true);
+  if (const auto it = j.find("live"); it != j.end()) {
+    if (!it->is_string() || !parse_live(it->get<std::string>(), d.live)) throw std::invalid_argument("unknown live " + it->dump());
+  }
   if (j.contains("range") && j["range"].is_array() && j["range"].size() == 2) {
     d.min = j["range"][0].get<double>();
     d.max = j["range"][1].get<double>();
@@ -485,7 +516,7 @@ std::array<int, 2> Settings::declare_per_eye(ParamDesc desc) {
 }
 
 int Settings::declare_double(std::string path, double def, double min, double max, std::string units,
-                             std::string help, bool dynamic) {
+                             std::string help, Live live) {
   ParamDesc d;
   d.path = std::move(path);
   d.type = ParamType::Double;
@@ -494,12 +525,12 @@ int Settings::declare_double(std::string path, double def, double min, double ma
   d.max = max;
   d.units = std::move(units);
   d.help = std::move(help);
-  d.dynamic = dynamic;
+  d.live = live;
   return declare(std::move(d));
 }
 
 int Settings::declare_int(std::string path, std::int64_t def, std::int64_t min, std::int64_t max,
-                          std::string units, std::string help, bool dynamic) {
+                          std::string units, std::string help, Live live) {
   ParamDesc d;
   d.path = std::move(path);
   d.type = ParamType::Int;
@@ -508,61 +539,61 @@ int Settings::declare_int(std::string path, std::int64_t def, std::int64_t min, 
   d.max = static_cast<double>(max);
   d.units = std::move(units);
   d.help = std::move(help);
-  d.dynamic = dynamic;
+  d.live = live;
   return declare(std::move(d));
 }
 
-int Settings::declare_bool(std::string path, bool def, std::string help, bool dynamic) {
+int Settings::declare_bool(std::string path, bool def, std::string help, Live live) {
   ParamDesc d;
   d.path = std::move(path);
   d.type = ParamType::Bool;
   d.default_value = def;
   d.help = std::move(help);
-  d.dynamic = dynamic;
+  d.live = live;
   return declare(std::move(d));
 }
 
 int Settings::declare_choice(std::string path, std::string def, std::vector<std::string> choices,
-                             std::string help, bool dynamic) {
+                             std::string help, Live live) {
   ParamDesc d;
   d.path = std::move(path);
   d.type = ParamType::Choice;
   d.default_value = std::move(def);
   d.choices = std::move(choices);
   d.help = std::move(help);
-  d.dynamic = dynamic;
+  d.live = live;
   return declare(std::move(d));
 }
 
-int Settings::declare_text(std::string path, std::string def, std::string help, bool dynamic) {
+int Settings::declare_text(std::string path, std::string def, std::string help, Live live) {
   ParamDesc d;
   d.path = std::move(path);
   d.type = ParamType::Text;
   d.default_value = std::move(def);
   d.help = std::move(help);
-  d.dynamic = dynamic;
+  d.live = live;
   return declare(std::move(d));
 }
 
-int Settings::declare_folder(std::string path, std::string def, std::string help, bool dynamic) {
+int Settings::declare_folder(std::string path, std::string def, std::string help, Live live) {
   ParamDesc d;
   d.path = std::move(path);
   d.type = ParamType::Text;
   d.default_value = std::move(def);
   d.help = std::move(help);
-  d.dynamic = dynamic;
+  d.live = live;
   d.path_kind = "folder";
   return declare(std::move(d));
 }
 
 int Settings::declare_file(std::string path, std::string def, std::vector<std::string> file_types, std::string help,
-                           bool dynamic) {
+                           Live live) {
   ParamDesc d;
   d.path = std::move(path);
   d.type = ParamType::Text;
   d.default_value = std::move(def);
   d.help = std::move(help);
-  d.dynamic = dynamic;
+  d.live = live;
   d.path_kind = "file";
   d.file_types = std::move(file_types);
   return declare(std::move(d));
@@ -690,7 +721,7 @@ std::string Settings::set(const std::vector<std::pair<std::string, Value>>& aske
         const ParamDesc& d = (*descs_)[static_cast<std::size_t>(i)];
         Value v = value;
         if (std::string err = validate(d, v); !err.empty()) return p + " " + err;
-        if (!d.dynamic && static_gate_ && !static_gate_()) return p + " can only change while not tracking";
+        if (std::string err = locked_now(d, state_gate_); !err.empty()) return p + " " + err;
         next[static_cast<std::size_t>(i)] = std::move(v);
         if (std::find(touched.begin(), touched.end(), i) == touched.end()) touched.push_back(i);
       }
@@ -736,7 +767,7 @@ std::string Settings::set(const std::vector<std::pair<std::string, Value>>& aske
     publish_locked();
     change.version = version_;
     change.origin = origin;
-    if (origin == ChangeOrigin::Remote || (logging_ && !interactive)) {
+    if (logged_origin(origin) && !interactive) {
       message = (change.values.size() == 1 ? "setting " : "settings ") + listed + " (" + origin_name(origin) + ")";
     }
   }
@@ -818,7 +849,7 @@ std::string Settings::set(const std::string& path, const Value& value, ChangeOri
     const ParamDesc& d = (*descs_)[i];
     Value v = value;
     if (std::string err = validate(d, v); !err.empty()) return path + " " + err;
-    if (!d.dynamic && static_gate_ && !static_gate_()) return path + " can only change while not tracking";
+    if (std::string err = locked_now(d, state_gate_); !err.empty()) return path + " " + err;
     if (values_[i] == v) return {};
     values_[i] = std::move(v);
     publish_locked();
@@ -826,7 +857,7 @@ std::string Settings::set(const std::string& path, const Value& value, ChangeOri
     change.origin = origin;
     change.values.emplace_back(path, values_[i]);
     bool interactive = std::find(editing_.begin(), editing_.end(), path) != editing_.end();
-    if (origin == ChangeOrigin::Remote || (logging_ && !interactive)) {
+    if (logged_origin(origin) && !interactive) {
       message = std::string("setting ") + path + " = " + to_display_string(values_[i]) + " (" + origin_name(origin) + ")";
     }
   }
@@ -852,7 +883,6 @@ std::string Settings::set_json(const std::string& path, const nlohmann::json& j,
 }
 
 void Settings::begin_edit(const std::string& path) {
-  bool log_it = false;
   {
     std::lock_guard lock(mutex_);
     // A group's path: all its parts (a dragged rectangle moves them together).
@@ -861,9 +891,8 @@ void Settings::begin_edit(const std::string& path) {
     for (const auto& p : paths) {
       if (std::find(editing_.begin(), editing_.end(), p) == editing_.end()) editing_.push_back(p);
     }
-    log_it = logging_;
   }
-  if (log_it) log("edit started " + path);
+  log("edit started " + path);
 }
 
 void Settings::end_edit(const std::string& path) {
@@ -873,15 +902,13 @@ void Settings::end_edit(const std::string& path) {
     std::vector<std::string> paths = expand_locked(path);
     if (paths.empty()) paths.push_back(path);
     for (const auto& p : paths) editing_.erase(std::remove(editing_.begin(), editing_.end(), p), editing_.end());
-    if (logging_) {
-      std::string listed;
-      for (std::size_t i = 0; i < descs_->size(); ++i) {
-        if (std::find(paths.begin(), paths.end(), (*descs_)[i].path) != paths.end()) {
-          listed += (listed.empty() ? "" : ", ") + (*descs_)[i].path + " = " + to_display_string(values_[i]);
-        }
+    std::string listed;
+    for (std::size_t i = 0; i < descs_->size(); ++i) {
+      if (std::find(paths.begin(), paths.end(), (*descs_)[i].path) != paths.end()) {
+        listed += (listed.empty() ? "" : ", ") + (*descs_)[i].path + " = " + to_display_string(values_[i]);
       }
-      if (!listed.empty()) message = "edit finished " + listed;
     }
+    if (!listed.empty()) message = "edit finished " + listed;
   }
   if (!message.empty()) log(message);
 }
@@ -901,19 +928,14 @@ void Settings::set_event_sink(EventSink sink) {
   sink_ = std::move(sink);
 }
 
-void Settings::set_static_gate(StaticGate gate) {
+void Settings::set_state_gate(StateGate gate) {
   std::lock_guard lock(mutex_);
-  static_gate_ = std::move(gate);
+  state_gate_ = std::move(gate);
 }
 
 void Settings::set_brings(Brings brings) {
   std::lock_guard lock(mutex_);
   brings_ = std::move(brings);
-}
-
-void Settings::set_logging(bool on) {
-  std::lock_guard lock(mutex_);
-  logging_ = on;
 }
 
 void Settings::reset_to_defaults(const std::function<bool(const std::string&)>& keep) {

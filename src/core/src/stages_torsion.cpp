@@ -76,11 +76,9 @@ class TorsionIrisStage : public Stage {
     Settings& s = d.settings();
     const std::string& p = d.prefix();
     rings_ = Param<int>{s.declare_int(p + "rings", 8, 2, 32, "",
-                                      "Rings of the iris sampled, from the pupil's edge to the limbus.",
-                                      false)};
+                                      "Rings of the iris sampled, from the pupil's edge to the limbus.", Live::Idle)};
     step_ = Param<double>{s.declare_double(p + "step", 1.0, 0.25, 5, "deg",
-                                           "Angle between samples around each ring.",
-                                           false)};
+                                           "Angle between samples around each ring.", Live::Idle)};
     max_ = Param<double>{s.declare_double(
         p + "max_torsion", 25, 1, 45, "deg",
         "The largest torsion looked for, either way: the camera's, so the eye's plus how far the head has rolled before "

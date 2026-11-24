@@ -217,11 +217,11 @@ TEST_CASE("settings commands: a change counts as its caller's") {
     }
     return false;
   };
-  // A script's change is always logged; the interface's only while recording (spec 13.4).
+  // A person's change is logged, a script's and the interface's alike, recording or not (spec 13.4).
   t.commands().invoke("settings.set", {{"path", "pipeline.pupil.threshold.left"}, {"value", 61.0}});
-  CHECK(logged("pipeline.pupil.threshold.left = 61"));
+  CHECK(logged("pipeline.pupil.threshold.left = 61 (remote)"));
   t.commands().invoke("settings.set", {{"path", "pipeline.pupil.threshold.left"}, {"value", 62.0}}, Caller{ChangeOrigin::Ui, 0});
-  CHECK_FALSE(logged("pipeline.pupil.threshold.left = 62"));
+  CHECK(logged("pipeline.pupil.threshold.left = 62 (ui)"));
   // Outside a command, the caller is nobody in particular.
   CHECK(CommandRegistry::caller().client == 0);
 }

@@ -112,7 +112,7 @@ Json frames_json(const std::vector<TaggedSample>& samples, const std::vector<con
 /// two files shows what changed).
 std::string file_text(const Json& j) {
   static const char* kOrder[] = {"format",      "version",  "component",        "procedure", "name",
-                                 "time",        "participant", "ok", "message",       "from",      "recording",
+                                 "time",        "participant", "ok", "message",       "from",
                                  "eyes",        "targets",     "target_eyes", "eye_targets", "settle", "collect", "placed",
                                  "fixations",   "images",      "pipeline",    "calibration", "settings", "models",
                                  "models_before", "build",
@@ -192,7 +192,6 @@ Json calibration_file_json(const CalibrationRunInfo& run, const FitResult& resul
           {"ok", result.ok},
           {"message", result.message},
           {"from", run.from.empty() ? Json() : Json(run.from)},
-          {"recording", run.recording.empty() ? Json() : Json(run.recording)},
           {"targets", targets},
           {"eye_targets", eye_targets},
           // How the targets were shown to the eyes (PLUGINS-SPEC 20.4), and each target's eyes.

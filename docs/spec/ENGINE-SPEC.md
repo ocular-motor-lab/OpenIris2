@@ -243,11 +243,13 @@ them from `descriptors()`:
 {"version": 71, "schema": 12, "editing": [],
  "settings": [{"path": "pipeline.pupil.threshold.left", "base": "pipeline.pupil.threshold", "eye": "left",
                "label": "threshold", "type": "double", "default": 60, "range": [0, 255], "units": "",
-               "help": "…", "live": true, "preview": {"tint": "below"},
+               "help": "…", "live": "recording", "preview": {"tint": "below"},
                "value": 58, "profile": 60}, …]}
 ```
 
-`value` is the current value, `profile` what reset goes back to: the profile's value, or for the
+`live` is the busiest state the setting can change in: `"idle"` (only while not tracking),
+`"tracking"` (not while recording: the rig's) or `"recording"` (any time); a change in a state it
+can't be made in is refused, with why. `value` is the current value, `profile` what reset goes back to: the profile's value, or for the
 rig's numbers (which profiles don't keep) the source's; null when neither gives one: reset then
 goes to `default`. A typed number says `"typed": true`; values that mean something
 special, `"named": [{"value": 0, "words": "All cores"}]`; a text that is a list of points, its
@@ -536,7 +538,7 @@ class Client {
   `calibration.status`, `models.list`, `profile.list`, `recording.outputs`, `source.describe`,
   `components.describe`), as they came (JSON). The registry marks them (`CommandDesc::query`;
   `remote.commands` says which), and a query asked without parameters isn't logged as an event:
-  asked every frame, it would fill the event log and a recording's events file. The app reads
+  asked every frame, it would fill the event log and a recording's log. The app reads
   `pipeline_config()` and its kin from them, through small helpers. Typed views can come where they help. The local client keeps each reply until a change notice
   makes it stale (5.2) or it runs a command itself; `status` and `calibration.status` are fetched
   again at every `poll()`. A reply is shared (`std::shared_ptr`): code that iterates over one or

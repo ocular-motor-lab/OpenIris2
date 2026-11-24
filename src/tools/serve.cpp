@@ -25,7 +25,7 @@ void on_signal(int) { g_stop = true; }
 }  // namespace
 
 int main(int argc, char** argv) {
-  oi::start_log(oi::default_log_folder(), "openiris2-serve");  // logs/openiris2-serve_<date>_<time>.log
+  oi::start_log(oi::default_log_folder(), "openiris2-serve");  // logs/openiris2-serve_<date>_<time>.jsonl
   oi::ChannelOptions channels;
   channels.json_rpc = true;
   std::string profile;

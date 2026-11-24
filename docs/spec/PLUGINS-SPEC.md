@@ -282,8 +282,8 @@ IDs**, the way a component declares its inputs.
   lists each column's output, field and step. *Not built:* a message for a listed output that
   nothing produces.
 - **Where each kind goes:** measure fields to the samples file; geometry and vectors to the shapes
-  file (`recording.shapes`); events to the events file; the models in effect at the start to the
-  sidecar, each change to the events file.
+  file (`recording.shapes`); events to the log (and so the session's copy of it); the models in effect at the start to the
+  sidecar, each change to the log as an event.
 - **Always kept,** whatever the list: frame timing, events and commands, settings changes, the
   models and every calibration run. The camera videos can be turned off (`recording.raw_video`);
   the session then can't be re-tracked offline.
@@ -313,11 +313,12 @@ that decided it. A component declares its events by name (`emits("event/saccade_
 fields are free JSON (`data`), kept all the way. *Not built:* event definitions in
 [docs/outputs](../outputs/README.md), and spans as a start and an end sharing an ID.
 
-**Events are not inputs.** They go only to consumers: the events file (`happened_time`, `type`,
-`data`), remote clients (pushed live, for saccade-contingent stimuli), LSL markers (stamped when it
-happened) and the Monitor's traces, with the core's (commands, settings and state changes), the
-calibration procedures' and remote clients'. Anything another component needs on every sample (for
-example "in a saccade") is a measure.
+**Events are not inputs.** They go only to consumers: the recording's events file, `_events.tsv`
+(`happened_time`, `type`, `data`), for the types the record list has; remote clients (pushed live, for
+saccade-contingent stimuli), LSL markers (stamped when it happened) and the Monitor's traces. They are
+not in the log: that is for what the program says (commands, settings and state changes, the
+calibration procedures', marks from remote clients), as entries with a category. Anything another
+component needs on every sample (for example "in a saccade") is a measure.
 
 **Every start gets an end.** A span cut short (the pupil lost during a saccade, a blink longer than
 its maximum, tracking stopped or the samples jumped) still ends, with `ended` saying why (`lost`,
@@ -1190,8 +1191,8 @@ files." So a run's file is the only kind (decision 1, below).
   with another width) is in the events, which a recording keeps, and the log.
 - **A recording keeps the runs behind its models:** as it starts, the files of the models in effect
   (and the runs those came from, a drift check's `from`, and the images kept beside them) are
-  copied into its `calibrations/`; each run during it is written there as it ends. Its sidecar keeps
-  the models in effect too, to replay the session (SPEC 16.2).
+  copied into its `calibrations/`. No run starts during it (decision 2). Its sidecar keeps the models
+  in effect too, to replay the session (SPEC 16.2).
 - **A model knows its file** (`file`: the run it was fitted in, or the run's file it was loaded
   from, frames and all), so a recording's sidecar and events name it.
 - **Loading** (`calibration.load {file}`; *Load a calibration…* lists the newest runs this build
@@ -1229,6 +1230,15 @@ read again through the new eye model, [8.5.1](#851-torsion-from-the-iris-pattern
    instead. Format version 3: no `kind`; files of version 2 don't load, and the newest-files list
    leaves them out. Version 4 (2026-11-21, [18.1](#181-the-words)): the calibration is named by
    `component`, not `plugin`; files of version 3 don't load.
+2. **Nothing that defines a recording's data changes while it records** (the PI, 2026-11-23: *"I lean
+   towards locking"*). No procedure starts, no calibration loads, no model resets, no camera is
+   calibrated and no `rig.*` setting changes while recording (`calibration.start`,
+   `calibration.load`, `models.reset`, `cameras.by_iris` and `cameras.by_target` are refused; the
+   settings' `live` level, [SPEC 13.4](SPEC.md#134-applying-and-logging-changes); and a recording
+   doesn't start while a procedure runs). Its models are the ones in effect when it started, for
+   every frame, so its sidecar and `calibrations/` say what its data was made with and nothing is
+   replayed. Drift correction is open: it may become a per-frame output like the slip, not a change
+   to a model.
 
 ### 8.8 One target, and a model from the start
 
@@ -3090,7 +3100,7 @@ Decisions taken while a section was drafted are listed in that section too, with
 |---|---|
 | 2026-11-08 | Any plugin can publish outputs that later plugins require. Every plugin, sources and calibration included, declares its inputs and outputs. Per-frame outputs flow forward only; feedback goes through models fitted from past frames, applied from the next frame on. |
 | 2026-11-08 | Outputs are measures (numbers, kept) or images (one frame, passed to later stages); a stage can provide any number of outputs. Image outputs are produced every frame or not at all; they can be recorded and viewed live in a Debug tab, and debug-only images are computed only when watched or recorded. |
-| 2026-11-08 | Events are a fourth kind of output: sparse, with the time it happened and the time it was decided, recorded in the events file. They go only to consumers (recording, remote clients, streams, the interface), never to plugins; how a plugin decides to emit one is up to it. |
+| 2026-11-08 | Events are a fourth kind of output: sparse, with the time it happened and the time it was decided, recorded in the log. They go only to consumers (recording, remote clients, streams, the interface), never to plugins; how a plugin decides to emit one is up to it. |
 | 2026-11-08 | Outputs are named by what they are, not by the plugin. Outputs, their fields, settings and plugins have a unique ID (stable, used by code, profiles, recordings) and a display name (for people). Output IDs are namespaced by type library (`oi/pupil`, `dpi/p4`), not by producer; an ID means one fixed list of fields and carries a hash of them. |
 | 2026-11-08 | Outputs are small facets with their own IDs (`oi/pupil/center`, `/size`, `/contour`, `/ellipse`), not one output per thing. Different stages may provide different facets of the same thing; each facet has one producer and its own status. Derived facets (an ellipse from a contour) come only from explicit stages. |
 | 2026-11-08 | Core outputs, defined by OpenIris 2 with standard columns and built-in support: pupil, glints, eyelids, iris, torsion, head, gaze. |

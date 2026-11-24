@@ -1,5 +1,5 @@
 // Calibration files (PLUGINS-SPEC 8.7, docs/file-formats.md): one kind, a procedure's run, saved
-// whenever one runs, recording or not, failed or not: the component, procedure, targets and settings,
+// whenever one runs, failed or not (never while recording): the component, procedure, targets and settings,
 // the models fitted with their quality, the build and the model files, the steps it was made with,
 // and every frame collected (its inputs' numbers, statuses and quality, the target showing): the
 // models and the data they were fitted on, together. A file can be loaded to put its models back in
@@ -33,8 +33,7 @@ struct CalibrationRunInfo {
   nlohmann::json settings = nlohmann::json::object();  ///< The component's and the display's, as used.
   std::vector<Model> models_before;  ///< In effect when it started: what the fit could read.
   std::string participant;
-  std::string from;       ///< The file it came from: a refit, or a drift check of a loaded calibration.
-  std::string recording;  ///< The session folder, when it ran during a recording.
+  std::string from;  ///< The file it came from: a refit, or a drift check of a loaded calibration.
   /// On a file's fixations (PLUGINS-SPEC 8.8.3): where they were found and how, and each cluster with
   /// the target typed in for it; null otherwise.
   nlohmann::json fixations;

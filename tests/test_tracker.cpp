@@ -155,6 +155,40 @@ TEST_CASE("offline pacing processes every frame set") {
   REQUIRE(st.live_processed == st.framesets);
 }
 
+TEST_CASE("a mark is a log entry: with the frame it was made on while tracking, without one while idle") {
+  const fs::path dir = fs::temp_directory_path() / ("openiris-test-marks-" + std::to_string(std::random_device{}()));
+  start_log(dir, "marks");
+  Tracker t;
+  t.settings().set("source.synthetic.frame_rate", 250.0);
+  t.commands().invoke("event.add", {{"message", "mark while idle"}});
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 5.0));
+  t.commands().invoke("event.add", {{"message", "mark while tracking"}, {"source", "stimulus"}});
+  t.commands().invoke("tracking.stop");
+  Json idle, tracking;
+  std::ifstream in(log_path());
+  for (std::string line; std::getline(in, line);) {
+    const Json l = Json::parse(line, nullptr, false);
+    if (!l.is_object()) continue;
+    if (l["message"] == "mark while idle") idle = l;
+    if (l["message"] == "mark while tracking") tracking = l;
+  }
+  REQUIRE_FALSE(idle.is_null());
+  CHECK(idle["category"] == "mark");
+  CHECK_FALSE(idle.contains("frame"));  // no timeline: the frame it would name is a past run's
+  REQUIRE_FALSE(tracking.is_null());
+  CHECK(tracking["category"] == "mark");
+  CHECK(tracking["data"]["from"] == "stimulus");
+  CHECK(tracking["frame"].get<std::uint64_t>() > 0);
+  CHECK(tracking.contains("host_time"));
+  // What the pipeline found isn't in the log: the record list picks which types a recording keeps.
+  CHECK(record_list_has({"*"}, "saccade_start"));
+  CHECK(record_list_has({"saccade_*"}, "saccade_start"));
+  CHECK_FALSE(record_list_has({"oi/pupil/*"}, "saccade_start"));
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+}
+
 TEST_CASE("commands refuse actions in the wrong state") {
   Tracker t;
   REQUIRE_THROWS_AS(t.commands().invoke("recording.start"), CommandError);
@@ -221,9 +255,9 @@ TEST_CASE("a recording keeps every frame set and plays back as a seekable source
 
   // frames.tsv: a header and one line per camera per recorded frame set.
   REQUIRE(count_lines(fs::path(folder) / "test_frames.tsv") == 1 + 2 * written);
-  // events.tsv contains the event.
+  // The session's log has the event.
   {
-    std::ifstream ev(fs::path(folder) / "test_events.tsv");
+    std::ifstream ev(fs::path(folder) / "test_log.jsonl");
     std::stringstream ss;
     ss << ev.rdbuf();
     REQUIRE(ss.str().find("stimulus on") != std::string::npos);
@@ -1424,9 +1458,9 @@ class QuietSource : public FrameSource {
   std::array<std::atomic<std::uint64_t>, 2> given_{};
 };
 
-bool has_event(const Tracker& t, const std::string& type, const std::string& words = {}) {
+bool has_event(const Tracker& t, const std::string& words = {}) {
   for (const auto& e : t.recent_events()) {
-    if (e.type == type && e.message.find(words) != std::string::npos) return true;
+    if (e.source == "cameras" && e.message.find(words) != std::string::npos) return true;
   }
   return false;
 }
@@ -1444,20 +1478,20 @@ TEST_CASE("live cameras that go quiet are said to, with the source's reason, and
   REQUIRE(st.no_frames_s.size() == 2);
   CHECK(st.no_frames_s[0] < 0.5);
   CHECK(st.no_frames_hint == "the test's cameras are quiet");
-  CHECK_FALSE(has_event(t, "no_frames"));
+  CHECK_FALSE(has_event(t));
   // Quiet: the stats count the seconds at once; past 2 s, an event, with the source's reason.
   src->quiet = true;
   std::this_thread::sleep_for(std::chrono::milliseconds(2600));
   st = t.stats();
   CHECK(st.no_frames_s[0] > 2.0);
   CHECK(st.no_frames_s[1] > 2.0);
-  CHECK(has_event(t, "no_frames", "camera 0: no frames for 2 s"));
-  CHECK(has_event(t, "no_frames", "the test's cameras are quiet"));
-  CHECK_FALSE(has_event(t, "frames_again"));
+  CHECK(has_event(t, "camera 0: no frames for 2 s"));
+  CHECK(has_event(t, "the test's cameras are quiet"));
+  CHECK_FALSE(has_event(t, "frames again"));
   // Back: said once, and the count starts again.
   src->quiet = false;
   std::this_thread::sleep_for(std::chrono::milliseconds(600));
-  CHECK(has_event(t, "frames_again", "camera 1: frames again, after"));
+  CHECK(has_event(t, "camera 1: frames again, after"));
   CHECK(t.stats().no_frames_s[0] < 0.5);
   t.stop();
   // Stopped: nothing counted.

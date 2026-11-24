@@ -844,7 +844,7 @@ Rules:
   notifications (and through them to LSL); not yet over UDP or shared memory.
 - Analysis components run on their own thread, after the sample is published, so they never delay
   tracking ([7.3](#73-paths-and-threads)).
-- Events go to the events file, derived signals to extension columns. The sidecar names the component,
+- Events go to the log (lines of kind `event`), derived signals to extension columns. The sidecar names the component,
   its version and its settings.
 - Analysis components can be **re-run offline** on any recording, with different settings, without
   re-tracking. *Not built* ([16.5](#165-reprocessing)): today a recording is tracked again to
@@ -929,8 +929,14 @@ has no old name and nothing converts older profiles ([2](#2-principles), princip
 - **Edits are logged, not individual values.** While a slider is dragged, each value applies live,
   but only *edit started* and *edit finished = value* are logged as events. Analysis can then
   exclude the data recorded while a setting was changing.
-- Edits are logged only while recording. Remote changes are always logged. Profiles are saved once
-  at the end of an edit.
+- **A person's edits are always logged,** recording or not (the interface's, a remote client's; the
+  `settings` category of the log). What the program changes itself, a profile loading or a
+  calibration setting the rig, isn't: it has its own entries. Profiles are saved once at the end of
+  an edit.
+- **A setting says the busiest state it can change in** (`live`): only while idle (it is read when
+  tracking starts), while tracking but not while recording (the rig's: a recording's cameras are
+  the ones it started with, [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-calibration-files)), or any time
+  (most). A change in a state it can't be made in is refused, with why, whoever asks.
 
 ## 14. Commands and remote control
 
@@ -992,14 +998,15 @@ subject01_20261115-104207/
   subject01_samples.json    sidecar: the build, plugins and model files; columns, units, the
                             outputs' definitions, conventions, settings, the source, the steps,
                             a summary
-  subject01_events.tsv      messages, commands, settings edits, models fitted, analysis events
+  subject01_events.tsv      what the pipeline found (saccades, blinks…): the types the record list has
+  subject01_log.jsonl       the log while recording: marks, settings edits, calibration, models, the program's own lines
   subject01_frames.tsv      timing of every recorded frame, per camera
   subject01_shapes.bin      contours and outlines, when recording.shapes is on (the default)
   subject01_cam0.oivid      raw frames, one file per camera (or .mkv or .mp4, 15.4)
   subject01_cam1.oivid
-  calibrations/             the runs behind the models in effect when it started, and every
-                            procedure run during it: a copy of each run's file, with the frames
-                            its models were fitted on (PLUGINS-SPEC 8.7)
+  calibrations/             the runs behind the models in effect when it started: a copy of each
+                            run's file, with the frames its models were fitted on
+                            (PLUGINS-SPEC 8.7)
 ```
 
 Each file's layout is in [docs/file-formats.md](../file-formats.md). *Not built:* a file for each
@@ -1015,11 +1022,11 @@ For every frame number, the session records whether it was delivered by the came
 tracked live. Losses at the camera or USB level are reported separately, because no software can
 recover them. *As built,* it follows from the files rather than one table: `frames.tsv` has every
 recorded frame of each camera (a gap in its frame numbers is a frame the camera dropped); a frame
-set the live path skipped has no row in the samples; each loss is an event (`frames_dropped`: at
+set the live path skipped has no row in the samples; each loss is a log entry (`frames`: at
 the camera, the recording behind, no free frame in the pool, unpaired, not recorded), and the
 sidecar's summary counts them. A live camera that sends nothing at all (unplugged, a headset taken
 off or turned off) loses no frame numbers, so it's watched apart: after 2 s without a frame, a
-`no_frames` event (`camera`, `seconds`; with the source's reason, `FrameSource::when_no_frames`),
+`cameras` entry (`camera`, `seconds`; with the source's reason, `FrameSource::when_no_frames`),
 and `frames_again` when it's back; the status bar says it after 1 s (`no_frames_s` in the stats).
 
 ### 15.3 Data files
@@ -1097,7 +1104,7 @@ and `frames_again` when it's back; the status bar says it after 1 s (`no_frames_
 - **During recording:** buffer fill levels always visible, and an alarm if the recording backlog
   grows (the status bar's "recording falling behind"). The free space and the bytes written each
   second are watched, and the recording stops before the disk is full (`recording.keep_free_mb`,
-  an event `disk_full`).
+  a `disk` entry).
 
 ## 16. Offline processing
 
@@ -1144,7 +1151,7 @@ computer ([16.6](#166-local-only)).
   open. **As recorded** is offered as one more profile while a recording is open: the stages,
   components and settings the session was recorded with, from its sidecar. Replaying a session
   exactly as it was is choosing it. It has the settings as they were when recording started;
-  changes made during the session are in its events, replayed as events but not applied
+  changes made during the session are in its log (the `settings` category), not applied
   **[open]**.
 - While a recording is open, the profile's camera views, eye regions and models are set aside,
   and come back when it closes. Other settings changed meanwhile are the profile's and stay.
@@ -1152,12 +1159,11 @@ computer ([16.6](#166-local-only)).
 **Calibration.** The recording's models are used, as they were (decided with the user,
 2026-11-09: the recording may not hold the targets needed to fit again).
 
-- The models in effect when recording started, then each fit made during the session, from the
-  frame after the one it was fitted on. The sidecar keeps them (`pipeline`, `calibration`,
-  `models`), and its `calibrations/` the runs they were fitted in, frames and all: any of them loads
-  as a calibration file ([PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-calibration-files)). A recording logs
-  each model fitted or reset as an event (type `model`, the model in its data), so it knows every
-  model it used.
+- The models in effect when recording started, for every frame: no model changes during a
+  recording (nothing runs, loads or resets one while it records,
+  [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-calibration-files)). The sidecar keeps them (`pipeline`,
+  `calibration`, `models`), and its `calibrations/` the runs they were fitted in, frames and all:
+  any of them loads as a calibration file.
 - **Compatibility, by output IDs** like the component check (PLUGINS-SPEC 5): the calibrated data
   the recording's calibration made must come from that calibration. A calibration of the
   processing profile that wasn't in the recording, and makes an output that one of the recording's
@@ -1191,10 +1197,10 @@ The eye views of a camera that saw the face come from the processing profile's f
 again on the recorded frames; a profile without one can't find the eyes, and the component check
 says so.
 
-**Events.** The recording's messages (from the stimulus program, the interface, commands,
-settings edits, calibration) are replayed at their frames: shown as the file plays, and written to
-a new session with their original times and frame numbers. Events the analysis found (saccades,
-blinks) aren't: the processing profile's analysis components find them again.
+**Marks.** The recording's marks (from the stimulus program, the interface) are replayed at their
+frames: shown as the file plays, and written to a new session with their frame numbers. The rest of
+its log (commands, settings edits, calibration) stays with the original, and so do the events the
+analysis found (saccades, blinks): the processing profile's analysis components find them again.
 
 ### 16.3 What any file does
 
@@ -1394,7 +1400,7 @@ from one button, there.
   one target's.
 - **The calibration for the whole file** (question 1, the draft's answer): once a model is fitted on
   the file (one target, or the reference tracker, [OMLAB-SPEC 5.1](OMLAB-SPEC.md#51-arkit-as-the-teacher)),
-  a recording's own models stop being replayed, at jumps and when reprocessing, until another file
+  a recording's own models stop being put back, when it plays again and when reprocessing, until another file
   opens or it closes (`calibrated_on_file_`); an event says so; the new session's `derived_from`
   has `calibration` ("fitted on this file while it played"). Videos and files a plugin reads have
   no models of their own: nothing changes for them.
@@ -1500,8 +1506,19 @@ didn't favor. Options discussed: BSD-3-Clause, MPL-2.0, LGPL-3.0. To be decided 
 
 ### 19.1 Log
 
-Every run of the program (and of the long-running tools) writes a **log**: one text file per run,
-`<data folder>/logs/<program>_<date>_<time>.log`, the newest 30 kept.
+Every run of the program (and of the long-running tools) writes a **log**: one file per run,
+`<data folder>/logs/<program>_<date>_<time>.jsonl`, the newest 30 kept.
+
+**One log, with categories.** The log has everything the program says that isn't the pipeline's
+output, one JSON object a line (JSON Lines): `time`, `level`, `category`, `thread`, `message`, and
+when the line is on the data's timeline (made while tracking) `frame` and `host_time`, and `data` when
+it has fields. The `category` says what it is: `mark` (a message from a stimulus program or an
+interface), `settings` (an edit, always logged), `command`, `calibration`, `model` (fitted, loaded,
+reset: the model in `data`), `state`, `frames` (frames lost), `disk`, `cameras`, `plugins`,
+`remote`, `core`… so a program that wants some filters on it. What the pipeline finds (saccades,
+blinks: [PLUGINS-SPEC 3.9](PLUGINS-SPEC.md#39-events)) is an output, not a log line: a recording keeps
+it in its events file, the types the record list has. While recording, every line also goes to the
+session's own copy, `<name>_log.jsonl`, in the same form. A crash report's lines are not in this form.
 
 The **data folder** holds recordings, profiles, logs and calibrations (`calibrations/`, every
 procedure run, [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-calibration-files)): `~/OpenIris2`

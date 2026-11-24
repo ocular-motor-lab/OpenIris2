@@ -176,7 +176,8 @@ TEST_CASE("omlab: what the engine replays: frames and the app's messages at thei
   for (const auto& e : s.events) positions.push_back(e.position);
   CHECK(positions == std::vector<std::int64_t>{0, 0, 0, 3, 5, 5, 9});
   CHECK(s.events[3].event.message.rfind("trial,1,", 0) == 0);
-  CHECK(s.events[3].event.source == "OMLab Mobile");
+  CHECK(s.events[3].event.source == "mark");  // as a stimulus program's marks are
+  CHECK(s.events[3].event.data["from"] == "OMLab Mobile");
   CHECK(s.events[3].event.time == 1000.049);
   CHECK(s.events[4].event.frame_number == 6);  // the data row of the frame it's at
 }
@@ -296,7 +297,7 @@ TEST_CASE("omlab: opened in place of the cameras and reprocessed, with the app's
   CHECK(side["derived_from"]["kind"] == "omlab");
   CHECK(side["derived_from"]["title"] == "OMLab Mobile recording");
   // The app's messages, with their times.
-  std::ifstream events(fs::path(out) / "omlab_events.tsv");
+  std::ifstream events(fs::path(out) / "omlab_log.jsonl");
   std::string all((std::istreambuf_iterator<char>(events)), std::istreambuf_iterator<char>());
   CHECK(all.find("trial,1,duration,0.05,xdeg,5") != std::string::npos);
   CHECK(all.find("OMLab Mobile") != std::string::npos);

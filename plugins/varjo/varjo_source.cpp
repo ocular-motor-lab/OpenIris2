@@ -86,18 +86,16 @@ class VarjoSource : public FrameSource {
     input_ = settings.declare_choice(
         "source.varjo.input", "headset", {"headset", "simulated"},
         "The headset's eye cameras (Windows, Varjo Base running), or a simulated headset with known truth, on any "
-        "computer: synthetic eyes, a moving head, Varjo's gaze (VARJO-SPEC 4). Applies at Start.",
-        false);
+        "computer: synthetic eyes, a moving head, Varjo's gaze (VARJO-SPEC 4). Applies at Start.", Live::Idle);
     swap_ = settings.declare_bool("source.varjo.swap_eyes", false,
                                   "Headset: camera 0 shows Varjo's second channel and camera 1 its first. Off: the SDK's "
                                   "order, the first channel the left eye (VARJO-SPEC 9, question 1). Applies at Start.",
-                                  false);
+                                  Live::Idle);
     gaze_ = settings.declare_bool("source.varjo.gaze", true,
                                   "Also give Varjo's own gaze and pupil (varjo/gaze, varjo/pupil), beside OpenIris's: "
                                   "read from Varjo's gaze API, unfiltered, at its highest rate, the sample of each "
                                   "frame. Varjo gives it about 3 ms after the frame, and each frame waits for it: off, "
-                                  "they aren't in the samples and the frames come that much sooner. Applies at Start.",
-                                  false);
+                                  "they aren't in the samples and the frames come that much sooner. Applies at Start.", Live::Idle);
     head_ = settings.declare_double("source.varjo.simulated.head", 30, 0, 90, "deg",
                                     "Simulated headset: how far the head turns (yaw; pitch and roll less), as slow sines.");
     eyes_ = settings.declare_double("source.varjo.simulated.eyes", 12, 0, 30, "deg",

@@ -297,16 +297,14 @@ class SaccadeJsStage : public FrameSetStage {
     Settings& s = d.settings();
     const std::string& p = d.prefix();
     threads_ = Param<int>{s.declare_int(p + "threads", 4, 1, 16, "",
-                                        "Processor cores the network may use. More is faster, up to about 4.", false)};
+                                        "Processor cores the network may use. More is faster, up to about 4.", Live::Idle)};
     runtime_ = Param<std::string>{s.declare_choice(
         p + "runtime", "CPU", {"CPU", "CoreML"},
         "What runs the network. CPU gives the same numbers everywhere; CoreML (macOS) may use the GPU, in lower "
-        "precision.",
-        false)};
+        "precision.", Live::Idle)};
     model_file_ = Param<std::string>{s.declare_file(p + "model_file", "", {"onnx"},
                                                     "The network's file (empty: the SaccadeJS 1.0.0 file shipped with "
-                                                    "OpenIris 2). Another file must take the same input.",
-                                                    false)};
+                                                    "OpenIris 2). Another file must take the same input.", Live::Idle)};
     (void)d.require<out::FrameFace>("The whole frame of the camera that sees the face.");
     (void)d.provide<out::Views>("One image of both eyes: the strip the network sees, in the camera image.");
     landmarks_ = d.require<out::FaceLandmarks>("Where to cut the strip: mesh points around the eyes.");

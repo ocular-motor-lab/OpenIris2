@@ -31,14 +31,6 @@ inline constexpr const char* kAsRecordedProfile = "As recorded";
 /// file plays (SPEC 16.1, 16.2).
 [[nodiscard]] bool describes_source(const std::string& path);
 
-/// A model fitted or reset during a recording, as its event says (type "model", SPEC 16.2).
-struct ModelChange {
-  std::int64_t position = 0;  ///< In the file: it applies to the frames after this one.
-  std::string id;             ///< Empty with no model: every model was reset.
-  std::optional<Model> model;  ///< None: reset.
-  Event event;                 ///< As recorded.
-};
-
 /// An event to replay at its frame.
 struct ReplayedEvent {
   std::int64_t position = 0;
@@ -53,13 +45,12 @@ struct RecordedSession {
   bool replays_models = true;
   nlohmann::json sidecar;         ///< <name>_samples.json
   std::int64_t frame_count = 0;   ///< Camera 0's frames.
-  std::vector<Model> initial_models;     ///< In effect when recording started.
-  std::vector<ModelChange> model_changes;  ///< In the order they happened.
-  std::vector<ReplayedEvent> events;      ///< Messages, in order; not component events, not models.
+  std::vector<Model> initial_models;     ///< In effect when recording started: for every frame, none changes while recording.
+  std::vector<ReplayedEvent> events;      ///< The marks, in order.
 
   /// The components whose models the recording has (from each model's `by`).
   [[nodiscard]] std::vector<std::string> model_fitters() const;
-  /// The ids of the calibration models the recording has, initial or fitted during the session.
+  /// The ids of the calibration models the recording has.
   [[nodiscard]] std::vector<std::string> model_ids() const;
 };
 
@@ -72,13 +63,8 @@ RecordedSession read_recorded_session(const std::filesystem::path& folder);
 /// `engine.`, `profiles.`, `log.`). `source` is the source spec to keep (the profile's cameras).
 nlohmann::json as_recorded_profile(const RecordedSession& session, const nlohmann::json& source);
 
-/// Parses one line of an events file (host_time, happened_time, frame_number, source, type,
-/// message, data). False if it isn't one.
+/// Parses one line of a session's log (log.hpp) as a log entry. False if it isn't one.
 bool parse_event_line(const std::string& line, Event& e);
-
-/// A model event (type "model"): {"id", "model"} fitted or loaded, {"id"} reset, {"all": true}
-/// every model reset (`id` empty). False for another event, or one without what it needs.
-bool model_change_of(const Event& e, ModelChange& c);
 
 /// True for a folder holding an OpenIris 2 session (its `<name>_samples.json`).
 [[nodiscard]] bool is_recorded_session(const std::filesystem::path& folder);

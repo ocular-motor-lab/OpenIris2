@@ -308,7 +308,7 @@ class SampleLoopSource : public FrameSource {
     settings.declare_double("source.samples.frame_rate", requested_rate_, 0, 5000, "Hz",
                             "Frame rate the sample videos play at, as if from a camera this fast. "
                             "0 plays them at their own rate.",
-                            false);
+                            Live::Idle);
   }
 
   void start(Pacing pacing) override {
@@ -426,16 +426,16 @@ class WebcamSource : public FrameSource {
     camera.min = 0;
     camera.max = 99;
     camera.help = "Which camera: 0 is the first the system lists (usually the built-in one).";
-    camera.dynamic = false;
+    camera.live = Live::Idle;
     camera.typed = true;
     settings.declare(std::move(camera));
     // What to ask for: the camera gives the size and rate it has nearest (UI-SPEC 13.3).
     settings.declare_int("source.webcam.width", want_width_, 16, 7680, "px",
-                         "Image width to ask the camera for: it gives the nearest it has.", false);
+                         "Image width to ask the camera for: it gives the nearest it has.", Live::Idle);
     settings.declare_int("source.webcam.height", want_height_, 16, 4320, "px",
-                         "Image height to ask the camera for: it gives the nearest it has.", false);
+                         "Image height to ask the camera for: it gives the nearest it has.", Live::Idle);
     settings.declare_double("source.webcam.fps", want_fps_, 1, 1000, "Hz",
-                            "Frame rate to ask the camera for: it gives the nearest it has.", false);
+                            "Frame rate to ask the camera for: it gives the nearest it has.", Live::Idle);
     GroupDesc size;
     size.path = "source.webcam.size";
     size.kind = GroupKind::Size;

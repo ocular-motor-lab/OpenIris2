@@ -34,8 +34,7 @@ class GazeSmooth : public Stage {
     window_ = Param<double>{d.settings().declare_double(
         window, 20.0, 1.0, 500.0, "ms",
         "How far back and how far ahead it averages each eye's gaze. Its outputs come this much later than "
-        "the live path's. Read when tracking starts.",
-        false)};
+        "the live path's. Read when tracking starts.", Live::Idle)};
     gaze_ = d.require<out::GazeAngles>("Each eye's gaze, from the calibration.");
     out_ = d.provide<out::smoothing::Gaze>("Each eye's gaze, averaged over ±window.");
     d.reads_past_setting(window, "The samples just before: one half of the average.");

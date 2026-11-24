@@ -4,7 +4,9 @@
 //   <name>_samples.tsv     one row per tracked frame: timing, then the recorded outputs' columns,
 //                          named from their IDs (PLUGINS-SPEC 3.10)
 //   <name>_samples.json    sidecar: columns, shapes, units, conventions, settings, source, summary
-//   <name>_events.tsv      messages, commands, settings edits
+//   <name>_events.tsv      what the pipeline found (saccades, blinks…), the types the record list has
+//   <name>_log.jsonl       the program's log while recording: messages, marks, commands, settings
+//                          edits, calibration, one JSON object a line (log.hpp)
 //   <name>_frames.tsv      timing of every recorded frame, per camera
 //   <name>_shapes.bin      geometry (contours, outlines), when enabled
 //   <name>_cam<i>.oivid    raw frames, one file per camera (or .avi, .mkv, .mp4: recording.video_format)
@@ -31,6 +33,7 @@
 
 #include "openiris/camera_video.hpp"
 #include "openiris/frameset.hpp"
+#include "openiris/log.hpp"
 #include "openiris/output_store.hpp"
 #include "openiris/queue.hpp"
 #include "openiris/sample.hpp"
@@ -231,7 +234,8 @@ struct RecorderStats {
   std::uint64_t framesets_written = 0;
   std::uint64_t framesets_dropped = 0;  ///< Recording queue full: must stay 0 (spec 6).
   std::uint64_t samples_written = 0;
-  std::uint64_t events_written = 0;
+  std::uint64_t events_written = 0;  ///< Lines of the events file.
+  std::uint64_t log_lines = 0;       ///< Lines of the session's copy of the log.
   std::uint64_t data_dropped = 0;  ///< Samples or events not written (their queue was full): must stay 0.
   std::uint64_t raw_bytes = 0;
   std::uint64_t stored_bytes = 0;
@@ -280,7 +284,12 @@ class Recorder {
   /// wait_for_room. A sample of a frame set from before the recording's first is left out: the
   /// live path was still on it when recording started, and its frames aren't recorded.
   void push(SampleRef sample);
-  void push(const Event& event);
+  /// A pipeline event (a component's: it has a type), for the events file if the record list has its
+  /// type. A full queue counts a drop, as for a sample.
+  void push_event(const Event& event);
+  /// A log entry of the core's `frames` category: its counts go to the summary. (The entry itself is in
+  /// the session's log, which the log module writes.)
+  void count_losses(const Event& event);
 
   /// Writes everything queued, closes the files, and rewrites the sidecar with a summary.
   void close();
@@ -327,6 +336,7 @@ class Recorder {
   BoundedQueue<DataItem> data_;
   std::ofstream samples_;
   std::ofstream events_;
+  std::unique_ptr<SessionLog> log_;  // this session's copy of the log
   std::ofstream frames_tsv_;
   std::ofstream shapes_;
   std::thread video_thread_;
@@ -340,7 +350,7 @@ class Recorder {
   std::atomic<std::uint64_t> samples_written_{0};
   std::atomic<std::uint64_t> events_written_{0};
   std::atomic<std::uint64_t> data_dropped_{0};
-  // Frames lost while recording, by cause: the sum of the core's frames_dropped events, for the
+  // Frames lost while recording, by cause: the sum of the core's frames entries, for the
   // summary.
   std::mutex losses_mutex_;
   nlohmann::json losses_ = nlohmann::json::object();

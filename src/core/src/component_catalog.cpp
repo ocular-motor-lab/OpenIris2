@@ -32,7 +32,7 @@ Json settings_json(const Settings& s) {
               {"units", d.units},
               {"help", d.help},
               {"per_eye", !d.base.empty()},
-              {"live", d.dynamic}};
+              {"live", to_string(d.live)}};
     if (d.min < d.max) j["range"] = {d.min, d.max};
     if (!d.choices.empty()) j["choices"] = d.choices;
     if (!d.preview.empty()) j["preview"] = to_json(d.preview);  // UI-SPEC 8.2
@@ -176,7 +176,7 @@ Json component_kinds() {
        {"short", "Samples over time"},
        {"user",
         "Look at the samples over time, both eyes together, and report events: a saccade started, a blink "
-        "ended. Live, so a stimulus program can react, and in the recording's events file. They never delay "
+        "ended. Live, so a stimulus program can react, and in the log, and the recording's copy of it. They never delay "
         "tracking: they run on a thread of their own."},
        {"developer",
         "Analysis (PLUGINS-SPEC 7): process(const SampleBlock&) for every sample, on the analysis thread; "

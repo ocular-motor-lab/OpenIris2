@@ -789,8 +789,7 @@ class DpiCenterStage : public Stage {
     (void)d.settings().declare_double(
         window, 2000.0, 0.0, 30000.0, "ms",
         "How far back the steady center looks: the median of the centers over this long. Longer is steadier while "
-        "the eye looks around, and follows a slip later. 0: this frame's center. Read when tracking starts.",
-        false);
+        "the eye looks around, and follows a slip later. 0: this frame's center. Read when tracking starts.", Live::Idle);
     p1_ = d.require<out::dpi::P1>("P1.");
     p4_ = d.require<out::dpi::P4>("P4.");
     eye_model_ = d.can_use<out::ModelEye>("The eye's shape: its cornea, and P4 − P1's sphere in proportion to its size.");

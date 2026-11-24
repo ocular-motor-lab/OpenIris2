@@ -36,6 +36,7 @@
 #include "openiris/calibration_run.hpp"
 #include "openiris/commands.hpp"
 #include "openiris/frame.hpp"
+#include "openiris/log.hpp"
 #include "openiris/lookahead.hpp"
 #include "openiris/output_store.hpp"
 #include "openiris/pipeline.hpp"
@@ -66,7 +67,7 @@ struct TrackerStats {
   std::vector<std::uint64_t> grabbed;      ///< Frames per camera.
   std::vector<std::uint64_t> camera_gaps;  ///< Missing frame numbers per camera: every frame lost before tracking.
   /// Per camera, seconds since its last frame while tracking live cameras (0 otherwise, and for a
-  /// file): one unplugged, a headset taken off. Past 2 s, a no_frames event (SPEC 15.2).
+  /// file): one unplugged, a headset taken off. Past 2 s, a log entry of the cameras (SPEC 15.2).
   std::vector<double> no_frames_s;
   std::string no_frames_hint;  ///< Why the source may send none, for people (FrameSource::when_no_frames).
   /// Of the camera gaps, per camera, frames lost because no pool frame was free when the camera
@@ -235,9 +236,13 @@ class Tracker {
   void add_event(const std::string& source, const std::string& message);
   /// The same, for an event about a given frame (analysis steps: the frame of the sample).
   void add_event(const std::string& source, const std::string& message, std::uint64_t frame_number);
-  /// Any event, as made (a component's, with its type, fields and when it happened); `time` is set
-  /// to now if it's NaN, `happened` to `time`.
-  void add_event(Event e);
+  /// Any event, as made; `time` is set to now if it's NaN, `happened` to `time`. One with no type is a
+  /// log entry (its `source` is the log's category, `level` the line's); one with a type is a
+  /// pipeline output, a component's event (its fields, and when it happened): it goes to the
+  /// recording's events file if the record list has its type, never to the log (PLUGINS-SPEC 3.9).
+  void add_event(Event e, LogLevel level = LogLevel::Info);
+  /// The frame a log entry made now is on: the latest, while tracking; 0 when there is no timeline.
+  [[nodiscard]] std::uint64_t timeline_frame() const;
 
   // Profiles (spec 13.1).
   [[nodiscard]] std::vector<ProfileInfo> profiles() const;
@@ -618,12 +623,12 @@ class Tracker {
   Json run_command(const std::string& name, const Json& params);
   /// The file ended before its last frame reached the procedure: it ends with what came.
   void finish_file_run(std::uint64_t frame_number);
-  /// Writes a procedure run's file (and its copy in the session folder); its path, or "" (logged).
+  /// Writes a procedure run's file; its path, or "" (logged).
   std::string save_calibration_run(CalibrationRunInfo info, const FitResult& result,
                                    const std::vector<TaggedSample>& samples, const std::vector<HeldImage>* images = nullptr);
   void camera_loop(int camera);
-  /// Live cameras that go quiet: a no_frames event once one has sent nothing for 2 s, and
-  /// frames_again when it's back (SPEC 15.2). Its own thread, as the others wait on the frames.
+  /// Live cameras that go quiet: a `cameras` log entry once one has sent nothing for 2 s, and
+  /// another when it's back (SPEC 15.2). Its own thread, as the others wait on the frames.
   void watch_loop(int cameras, const std::string& hint);
   void sync_loop();
   /// The steps that read ahead (PLUGINS-SPEC 23.3), on a thread of their own, behind the live path.
@@ -638,7 +643,7 @@ class Tracker {
   /// steps that read ahead), at most a few lookaheads; then asks for the rest to be finished with
   /// what there is (playback paused: no more samples come).
   void finish_late_recording();
-  /// Frames lost since the last report, by cause, as a frames_dropped event (into the recording,
+  /// Frames lost since the last report, by cause, as a `frames` log entry (into the recording,
   /// to remote clients) and a warning in the log. At most once a second unless `now_anyway`
   /// (recording starting or stopping: its summary must add up).
   void report_drops(bool now_anyway);
@@ -755,7 +760,6 @@ class Tracker {
   // Replay (live thread; set by start() before the threads run).
   std::shared_ptr<const RecordedSession> replay_;
   std::size_t replay_next_event_ = 0;
-  std::size_t replay_models_applied_ = 0;
   bool replay_started_ = false;
   Pacing pacing_ = Pacing::RealTime;
   std::unique_ptr<FramePool> pool_;

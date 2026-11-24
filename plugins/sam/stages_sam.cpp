@@ -158,18 +158,17 @@ class IrisSamStage : public Stage {
                "or after the iris was lost for a while, starts from the darkest disc ringed by brighter pixels.");
     Settings& s = d.settings();
     const std::string& p = d.prefix();
-    threads_ = Param<int>{s.declare_int(p + "threads", 4, 1, 16, "", "Processor cores the network may use.", false)};
+    threads_ = Param<int>{s.declare_int(p + "threads", 4, 1, 16, "", "Processor cores the network may use.", Live::Idle)};
     runtime_ = Param<std::string>{s.declare_choice(
         p + "runtime", "CPU", {"CPU", "CoreML"},
         "What runs the image encoder. CPU gives the same numbers everywhere and takes about a second a frame per "
-        "eye; CoreML (macOS) uses the GPU and Neural Engine, about 5 times faster, in lower precision.",
-        false)};
+        "eye; CoreML (macOS) uses the GPU and Neural Engine, about 5 times faster, in lower precision.", Live::Idle)};
     encoder_file_ = Param<std::string>{
         s.declare_file(p + "encoder_file", "", {"onnx"},
-                       "The image encoder's file (empty: models/sam2/" + std::string(kEncoderFile) + ").", false)};
+                       "The image encoder's file (empty: models/sam2/" + std::string(kEncoderFile) + ").", Live::Idle)};
     decoder_file_ = Param<std::string>{s.declare_file(
         p + "decoder_file", "", {"onnx"},
-        "The prompt-and-mask decoder's file (empty: models/sam2/" + std::string(kDecoderFile) + ").", false)};
+        "The prompt-and-mask decoder's file (empty: models/sam2/" + std::string(kDecoderFile) + ").", Live::Idle)};
     max_rms_ = Param<double>{s.declare_double(p + "max_rms", 0.05, 0.005, 0.2, "radii",
                                               "The most the iris's edge may stray from its circle (root mean "
                                               "square, as a fraction of its radius) for the circle to count.")};

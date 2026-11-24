@@ -390,6 +390,20 @@ class App {
     eye_order.help = "Eyes view: 'facing the subject' shows the right eye on the left of the screen, "
                      "as if looking at the subject; 'by name' shows the left eye on the left.";
     client_->declare(eye_order);
+    // What the eye images keep drawing (UI-SPEC 8.2): the steps whose overlay is hidden and the
+    // subject parameters whose preview stays drawn, as lists of names.
+    oi::ParamDesc hidden;
+    hidden.path = "ui.overlays_hidden";
+    hidden.type = oi::ParamType::Text;
+    hidden.default_value = std::string();
+    hidden.help = "Eye images: the steps whose overlay isn't drawn (step IDs, comma-separated).";
+    client_->declare(hidden);
+    oi::ParamDesc pinned;
+    pinned.path = "ui.previews_pinned";
+    pinned.type = oi::ParamType::Text;
+    pinned.default_value = std::string();
+    pinned.help = "Eye images: the subject parameters whose preview stays drawn (comma-separated).";
+    client_->declare(pinned);
 
     // Remote control (spec 14): the engine opens its channels, localhost only unless the settings
     // say otherwise.
@@ -480,7 +494,7 @@ class App {
     // A recording the engine stopped by itself, the disk nearly full: say so, not only in the log.
     if (was_recording && !stats_.recording) {
       for (const auto& ev : client_->recent_events()) {
-        if (ev.type == "disk_full" && ev.time > disk_full_seen_) {
+        if (ev.source == "disk" && ev.time > disk_full_seen_) {
           disk_full_seen_ = ev.time;
           notify(ev.message, true);
         }
@@ -912,6 +926,17 @@ class App {
 
   [[nodiscard]] bool running() const { return stats_.state == oi::State::Tracking || stats_.state == oi::State::Recording; }
   [[nodiscard]] bool idle() const { return stats_.state == oi::State::Idle || stats_.state == oi::State::Error; }
+  /// Whether a setting can't change in the state the engine is in (ParamDesc::live).
+  [[nodiscard]] bool setting_locked(const oi::ParamDesc& d) const {
+    const oi::Live now = stats_.state == oi::State::Recording ? oi::Live::Recording : idle() ? oi::Live::Idle : oi::Live::Tracking;
+    return now > d.live;
+  }
+  /// Why it can't, for a tooltip; empty when it can.
+  [[nodiscard]] std::string lock_note(const oi::ParamDesc& d) const {
+    if (!setting_locked(d)) return {};
+    return d.live == oi::Live::Idle ? "Read when tracking starts: stop tracking to change it."
+                                    : "Can't change while recording: stop recording to change it.";
+  }
 
   // ---- What the engine says, through the client (ENGINE-SPEC 5) ----
 
@@ -991,6 +1016,36 @@ class App {
     return client_->query("profile.status")->at("monitor_panels").get<std::vector<std::string>>();
   }
   void set_monitor_panels(const std::vector<std::string>& panels) { run("monitor.panels", {{"panels", panels}}); }
+  /// What the eye images draw all the time, saved with the profile (UI-SPEC 8.2): the steps whose
+  /// overlay is hidden, the subject parameters whose preview stays drawn.
+  /// The names kept in a Text setting, comma-separated (step IDs and setting paths have no commas).
+  [[nodiscard]] std::vector<std::string> overlay_list(const char* which) {
+    const oi::Value v = value_of(std::string("ui.") + (std::string(which) == "hidden" ? "overlays_hidden" : "previews_pinned"));
+    std::vector<std::string> out;
+    if (const auto* t = std::get_if<std::string>(&v)) {
+      std::stringstream in(*t);
+      for (std::string name; std::getline(in, name, ',');) {
+        if (!name.empty()) out.push_back(name);
+      }
+    }
+    return out;
+  }
+  [[nodiscard]] bool overlay_hidden(const std::string& step) {
+    const auto l = overlay_list("hidden");
+    return std::find(l.begin(), l.end(), step) != l.end();
+  }
+  [[nodiscard]] bool preview_pinned(const std::string& base) {
+    const auto l = overlay_list("pinned");
+    return std::find(l.begin(), l.end(), base) != l.end();
+  }
+  void set_overlay_choice(const char* which, const std::string& name, bool on) {
+    auto l = overlay_list(which);
+    l.erase(std::remove(l.begin(), l.end(), name), l.end());
+    if (on) l.push_back(name);
+    std::string joined;
+    for (const auto& n : l) joined += (joined.empty() ? "" : ",") + n;
+    set_setting(std::string("ui.") + (std::string(which) == "hidden" ? "overlays_hidden" : "previews_pinned"), joined);
+  }
   [[nodiscard]] std::vector<std::string> produced_outputs() {
     return client_->query("outputs.produced")->at("outputs").get<std::vector<std::string>>();
   }
@@ -4070,7 +4125,7 @@ class App {
     if (d.group) return first_meeting(*d.group) && draw_group_row(*d.group);
     ImGui::TableNextRow();
     ImGui::TableNextColumn();
-    const bool locked = !d.dynamic && !idle();
+    const bool locked = setting_locked(d);
     // "Changed" compares with what reset goes back to: the profile's value, or the default.
     const oi::Value reset = reset_value(d);
     const bool modified = !(v == reset);
@@ -4082,8 +4137,8 @@ class App {
     ImGui::PushStyleColor(ImGuiCol_Text, locked ? col::kTextFaint : col::kTextDim);
     ImGui::TextUnformatted(label.c_str());
     ImGui::PopStyleColor();
-    if (ImGui::IsItemHovered()) setting_tooltip(d, locked, modified, reset);
-    if (!d.dynamic && d.path.rfind("remote.", 0) == 0) {
+    if (ImGui::IsItemHovered()) setting_tooltip(d, modified, reset);
+    if (d.live == oi::Live::Idle && d.path.rfind("remote.", 0) == 0) {
       // Remote control is read when the app starts: a change waits for the next launch.
       ImGui::SameLine(0, 8);
       ImGui::PushFont(ui::fonts().small);
@@ -4159,11 +4214,11 @@ class App {
   }
   static std::string units_shown(const std::string& units) { return units == "deg" ? "\xC2\xB0" : units; }
 
-  void group_tooltip(const oi::GroupDesc& g, bool locked) {
+  void group_tooltip(const oi::GroupDesc& g, const std::string& lock) {
     std::string text = g.help.empty() ? g.label : g.help;
     text += "\nDrag a number sideways, or double-click it to type. Right-click a number to reset only it.";
     if (g.kind == oi::GroupKind::Range) text = (g.help.empty() ? g.label : g.help) + "\nDrag a handle; \xE2\x88\x92 and + move the one last used (Shift: ten steps).";
-    if (locked) text += "\nRead when tracking starts: stop tracking to change it.";
+    if (!lock.empty()) text += "\n" + lock;
     for (const auto& [part, path] : g.parts) text += "\n" + part + ": " + path;
     ui::tooltip("%s", text.c_str());
   }
@@ -4173,12 +4228,14 @@ class App {
     if (idx.empty()) return false;
     const auto view = client_->settings();
     const auto& descs = view->descriptors();
-    bool locked = false, modified = false;
+    std::string lock;
+    bool modified = false;
     for (int i : idx) {
       const auto& d = descs[static_cast<std::size_t>(i)];
-      locked = locked || (!d.dynamic && !idle());
+      if (lock.empty()) lock = lock_note(d);
       modified = modified || !(view->snapshot()->value(i) == reset_value(d));
     }
+    const bool locked = !lock.empty();
     ImGui::TableNextRow();
     ImGui::TableNextColumn();
     ImGui::AlignTextToFramePadding();
@@ -4189,7 +4246,7 @@ class App {
     ImGui::PushStyleColor(ImGuiCol_Text, locked ? col::kTextFaint : col::kTextDim);
     ImGui::TextUnformatted((g.label.empty() ? humanize(g.path.substr(g.path.rfind('.') + 1)) : g.label).c_str());
     ImGui::PopStyleColor();
-    if (ImGui::IsItemHovered()) group_tooltip(g, locked);
+    if (ImGui::IsItemHovered()) group_tooltip(g, lock);
     ImGui::TableNextColumn();
     return draw_group_control(g);
   }
@@ -4204,13 +4261,15 @@ class App {
     const auto& descs = view->descriptors();
     const auto snap = view->snapshot();
     std::vector<oi::Value> vals;
-    bool locked = false, modified = false;
+    std::string lock;
+    bool modified = false;
     for (int i : idx) {
       const auto& d = descs[static_cast<std::size_t>(i)];
       vals.push_back(snap->value(i));
-      locked = locked || (!d.dynamic && !idle());
+      if (lock.empty()) lock = lock_note(d);
       modified = modified || !(snap->value(i) == reset_value(d));
     }
+    const bool locked = !lock.empty();
     ImGui::PushID(g.path.c_str());
     const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
     const float avail = ImGui::GetContentRegionAvail().x - ui::reset_button_width();
@@ -4228,7 +4287,7 @@ class App {
       ImGui::AlignTextToFramePadding();
       ImGui::TextUnformatted(whole->c_str());
       engaged = ImGui::IsItemHovered();
-      if (ImGui::IsItemHovered()) group_tooltip(g, locked);
+      if (ImGui::IsItemHovered()) group_tooltip(g, lock);
       if (const auto start = group_start(g)) {
         ImGui::SameLine(0, 10);
         if (ui::icon_button("set", Icon::None, "Set", Tone::Neutral)) {
@@ -4346,7 +4405,7 @@ class App {
         engaged = true;
         engaged_path_ = g.parts[k].second;
       }
-      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNormal)) group_tooltip(g, !d.dynamic && !idle());
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNormal)) group_tooltip(g, lock_note(d));
       if (ImGui::BeginPopupContextItem("reset")) {
         const oi::Value r = reset_value(d);
         if (ImGui::MenuItem(("Reset " + g.parts[k].first + " to " + value_text(r)).c_str())) reset_setting(d.path);
@@ -4399,7 +4458,7 @@ class App {
     if (ImGui::IsItemActivated()) client_->begin_edit(g.path);
     if (ImGui::IsItemDeactivated()) client_->end_edit(g.path);
     engaged = engaged || ImGui::IsItemHovered() || ImGui::IsItemActive();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNormal)) group_tooltip(g, false);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNormal)) group_tooltip(g, {});
     if (ImGui::BeginPopupContextItem("reset")) {
       for (int k = 0; k < 2; ++k) {
         const auto& d = k == 0 ? lo_d : hi_d;
@@ -4576,7 +4635,7 @@ class App {
         if (ImGui::IsItemDeactivated()) client_->end_edit(d.path);
         engaged = engaged || ImGui::IsItemHovered() || ImGui::IsItemActive();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal | ImGuiHoveredFlags_AllowWhenDisabled)) {
-          setting_tooltip(d, locked, modified, reset);
+          setting_tooltip(d, modified, reset);
         }
         ImGui::PopID();
       }
@@ -4596,7 +4655,7 @@ class App {
       changed = true;
     }
     // Greyed while tracking (a setting read when tracking starts): the setting's tooltip says so.
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) setting_tooltip(d, locked, modified, reset);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) setting_tooltip(d, modified, reset);
     ImGui::EndDisabled();
     if (changed) set_setting(d.path, oi::Value(points_text(*points)));
     const std::string help = "Reset to " + (std::get<std::string>(reset).empty() ? std::string("none") : std::get<std::string>(reset));
@@ -4742,7 +4801,7 @@ class App {
     if (ImGui::IsItemDeactivated()) client_->end_edit(d.path);
     bool engaged = ImGui::IsItemHovered() || ImGui::IsItemActive();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNormal)) {
-      setting_tooltip(d, locked, modified, reset);
+      setting_tooltip(d, modified, reset);
     }
     if (ImGui::BeginPopupContextItem("reset")) {
       ImGui::BeginDisabled(!modified || locked);
@@ -4804,11 +4863,11 @@ class App {
     return {};
   }
 
-  void setting_tooltip(const oi::ParamDesc& d, bool locked, bool modified, const oi::Value& reset) {
+  void setting_tooltip(const oi::ParamDesc& d, bool modified, const oi::Value& reset) {
     std::string text = d.help.empty() ? humanize(d.path) : d.help;
     if (!d.units.empty()) text += "\nUnits: " + d.units;
     if (modified) text += "\nProfile value: " + value_text(reset) + " (the arrow at the right, or right-click, resets it)";
-    if (locked) text += "\nRead when tracking starts: stop tracking to change it.";
+    if (const std::string lock = lock_note(d); !lock.empty()) text += "\n" + lock;
     if ((d.type == oi::ParamType::Double || d.type == oi::ParamType::Int) && d.min < d.max) {
       text += "\nDouble-click to type a value. Click it, then \xE2\x86\x90 \xE2\x86\x92 to nudge (Shift: ten steps).";
     }
@@ -4908,12 +4967,14 @@ class App {
       }
       if (!component.empty()) break;
     }
-    const bool can = running() && !component.empty() && ready;
-    if (ui::icon_button("calibrate", Icon::Play, "Calibrate", Tone::Neutral, can, big, 150)) {
+    const bool recording = stats_.state == oi::State::Recording;  // nothing calibrates while recording
+    const bool startable = running() && !recording && !component.empty() && ready;
+    if (ui::icon_button("calibrate", Icon::Play, "Calibrate", Tone::Neutral, startable, big, 150)) {
       run("calibration.start", {{"component", component}, {"procedure", procedure}});
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
       const std::string tip = component.empty() ? "No calibration in this profile shows targets: add one in Settings · Processing."
+                              : recording        ? "Not while recording: a recording's calibration doesn't change."
                               : !running()       ? "Start tracking first, then calibrate."
                               : !ready           ? needs
                                                  : name + " (" + component + "): the targets one after another, then fitted.";
@@ -5045,13 +5106,14 @@ class App {
           const bool ready = proc.value("ready", true);
           // On a file every procedure runs: the reference tracker; one target, taking the next frame
           // (SPEC 16.9); more, on the subject's fixations (PLUGINS-SPEC 8.8.3).
-          const bool can = !active && missing.empty() && ready;
+          const bool can = !active && missing.empty() && ready && client_->available("calibration.start");
           const std::string label = proc.value("name", pid) + (on_fixations ? ", on fixations" : "");
           if (ui::icon_button("run", Icon::Play, label.c_str(), can ? Tone::Primary : Tone::Neutral, can, 0, 90)) {
             run("calibration.start", {{"component", pname}, {"procedure", pid}});
           }
           if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
             ui::tooltip("%s", active             ? "Another procedure is running."
+                              : !client_->available("calibration.start") ? "Not while recording: a recording's calibration doesn't change."
                               : on_fixations && missing.empty() && ready
                                   ? "From the frame shown, a minute of the file at most (pause where the calibration starts): "
                                     "it runs through as fast as possible, finds where the subject held their gaze, and groups "
@@ -8495,6 +8557,15 @@ class App {
       if (preview_.eye == e && (preview_.view < 0 || preview_.view == view)) {
         draw_preview(dl, *f, r, p0, scale, eye, view, rank, sample, preview_.path);
       }
+      // The ones pinned in the profile stay drawn (the one being adjusted is already).
+      for (const auto& base : overlay_list("pinned")) {
+        if (!in_use(base)) continue;
+        const auto settings = client_->settings();
+        const std::string own = base + oi::Settings::view_suffix(oi::index(eye), rank);
+        const std::string path = settings->index_of(own) >= 0 ? own : base + eye_suffix(eye);
+        if (settings->index_of(path) < 0 || (preview_.eye == e && preview_.path == path)) continue;
+        draw_preview(dl, *f, r, p0, scale, eye, view, rank, sample, path);
+      }
       if (er.tracked && sample) {
         // On the image only (the PI: "in the eyes view let's not draw outside the frame of the image").
         ImageMap map = crop_map(p0, scale, r);
@@ -8549,6 +8620,54 @@ class App {
     chip(ImVec2(p0.x + 10, p0.y + 10), "Both eyes", col::kBoth);
   }
 
+  /// What the eye images keep drawn, saved with the profile (UI-SPEC 8.2): a check for each step's
+  /// overlay (the pupil's outline, the glints, the 3D eye model...), and one for each subject
+  /// parameter's preview, which is drawn only while adjusted unless it's checked here.
+  void draw_overlay_choices() {
+    std::vector<std::pair<std::string, std::string>> overlays, previews;  // (id, label)
+    for (const auto& st : steps_in_use()) {
+      const oi::Json* e = catalog_entry(st.component);
+      if (e && e->contains("overlay") && !(*e)["overlay"].empty()) overlays.emplace_back(st.id, e->value("name", st.component));
+    }
+    const auto settings = client_->settings();
+    const auto snap = settings->snapshot();
+    for (const auto& base : adjust_parameters()) {
+      if (!in_use(base)) continue;
+      const int idx = settings->index_of(base + ".left") >= 0 ? settings->index_of(base + ".left") : settings->index_of(base + ".right");
+      if (idx < 0 || idx >= snap->size() || snap->desc(idx).preview.empty()) continue;
+      previews.emplace_back(base, subject_label(base));
+    }
+    if (overlays.empty() && previews.empty()) return;
+    // One small button; the checks are in its popup, so the view stays uncrowded.
+    const auto hidden = overlay_list("hidden");
+    const auto pinned = overlay_list("pinned");
+    const int on_count = static_cast<int>(overlays.size()) - static_cast<int>(std::count_if(overlays.begin(), overlays.end(), [&](const auto& o) {
+                           return std::find(hidden.begin(), hidden.end(), o.first) != hidden.end();
+                         })) + static_cast<int>(pinned.size());
+    const std::string title = "Overlays (" + std::to_string(on_count) + ")";
+    if (ui::icon_button("overlays", Icon::None, title.c_str(), Tone::Ghost)) ImGui::OpenPopup("##overlays");
+    if (ImGui::IsItemHovered()) ui::tooltip("What the eye images keep drawing. Saved with the profile.");
+    if (ImGui::BeginPopup("##overlays")) {
+      auto section = [&](const char* heading, const auto& items, bool pins) {
+        if (items.empty()) return;
+        ImGui::PushStyleColor(ImGuiCol_Text, col::kTextDim);
+        ImGui::TextUnformatted(heading);
+        ImGui::PopStyleColor();
+        for (const auto& [id, label] : items) {
+          bool on = pins ? preview_pinned(id) : !overlay_hidden(id);
+          ImGui::PushID(id.c_str());
+          if (ImGui::Checkbox(label.c_str(), &on)) set_overlay_choice(pins ? "pinned" : "hidden", id, pins ? on : !on);
+          ImGui::PopID();
+        }
+      };
+      section("Found by the steps", overlays, false);
+      if (!overlays.empty() && !previews.empty()) ImGui::Separator();
+      section("Settings' previews, always", previews, true);
+      ImGui::EndPopup();
+    }
+    ImGui::Spacing();
+  }
+
   void draw_eyes_view(const std::vector<oi::FrameRef>& frames, const oi::SampleRef& sample) {
     const auto views = views_list();
     const bool facing = std::get<std::string>(value_of("ui.eye_order")) != "by name";
@@ -8576,6 +8695,7 @@ class App {
                         static_cast<float>(std::max(columns, 1));
     const float img_h = std::clamp(ImGui::GetContentRegionAvail().y * 0.52f, 200.0f, std::max(200.0f, col_w * 0.75f));
     ShownPreview next_preview;
+    draw_overlay_choices();
 
     // Images of both eyes together: the whole width, above the eyes' own.
     for (int v : together) {
@@ -8653,7 +8773,7 @@ class App {
               if (idx < 0 || idx >= snap->size()) continue;  // declared when tracking starts
               const auto& d = descs[static_cast<std::size_t>(idx)];
               ImGui::PushID(idx);
-              const bool locked = !d.dynamic && !idle();
+              const bool locked = setting_locked(d);
               const oi::Value reset = reset_value(d);
               if (draw_setting_control(d, snap->value(idx), locked, !(snap->value(idx) == reset), reset)) {
                 const int pi = client_->settings()->index_of(engaged_path_);
@@ -9262,7 +9382,7 @@ class App {
             ImGui::TableSetColumnIndex(1 + static_cast<int>(k));
             ImGui::PushID(static_cast<int>(k));
             const auto& d = descs[static_cast<std::size_t>(row.idx[k])];
-            const bool locked = !d.dynamic && !idle();
+            const bool locked = setting_locked(d);
             const oi::Value reset = reset_value(d);
             draw_setting_control(d, snap->value(row.idx[k]), locked, !(snap->value(row.idx[k]) == reset), reset);
             ImGui::PopID();
@@ -10510,11 +10630,11 @@ class App {
         }
         if (seen.empty()) ui::caption("Nothing in this pipeline yet.");
         ImGui::PushTextWrapPos(0);
-        ui::caption("Always kept: frame timing and the models (events go to the events file). Changes apply from "
+        ui::caption("Always kept: frame timing, the models and the program's log (<session>_log.jsonl). Changes apply from "
                     "the next recording and are saved with the profile.%s",
                     stats_.recording ? " A recording is running: it keeps what it started with." : "");
       } else if (std::string(sk.id) == "events") {
-        ui::caption("File: <session>_events.tsv, one line per event: host time, frame number, source, message.");
+        ui::caption("File: <session>_events.tsv, what the pipeline found (saccades, blinks…), one line each: host time, frame number, source, type, message. The record list says which types; marks, settings edits and calibration are in the log instead.");
       } else if (std::string(sk.id) == "video") {
         ui::caption("Off, a session can't be tracked again offline; on, it takes the most disk space.");
       } else if (std::string(sk.id) == "monitor") {
@@ -11639,7 +11759,9 @@ class App {
         ImGui::TextUnformatted(humanize(path.substr(path.rfind('.') + 1)).c_str());
         std::string tags;
         if (st.value("per_eye", false)) tags += "per eye";
-        if (!st.value("live", true)) tags += std::string(tags.empty() ? "" : " · ") + "while idle";
+        if (const std::string live = st.value("live", std::string("recording")); live != "recording") {
+          tags += std::string(tags.empty() ? "" : " · ") + (live == "idle" ? "while idle" : "not while recording");
+        }
         const std::string preview = st.contains("preview") ? preview_words(st["preview"], output_definitions()) : std::string();
         if (!preview.empty()) tags += std::string(tags.empty() ? "" : " · ") + "in Eyes";
         if (!tags.empty()) ui::caption("%s", tags.c_str());
@@ -13099,7 +13221,9 @@ class App {
   /// step's overlay marks on its eyes' outputs, in the order the steps run, one over the other, read
   /// from the sample by their outputs' and fields' names: the app names no output.
   void draw_step_overlays(ImDrawList* dl, ImageMap& map, const oi::SampleBlock& sample, int view) {
+    const auto hidden = overlay_list("hidden");
     for (const auto& st : steps_in_use()) {
+      if (std::find(hidden.begin(), hidden.end(), st.id) != hidden.end()) continue;
       const oi::Json* e = catalog_entry(st.component);
       if (!e || !e->contains("overlay")) continue;
       for (const auto& m : (*e)["overlay"]) draw_mark(dl, map, sample, view, -1, m);
@@ -13107,7 +13231,9 @@ class App {
   }
   /// The same for the whole frame's outputs on camera `camera`'s image (a face).
   void draw_frame_overlays(ImDrawList* dl, ImageMap& map, const oi::SampleBlock& sample, int camera) {
+    const auto hidden = overlay_list("hidden");
     for (const auto& st : steps_in_use()) {
+      if (std::find(hidden.begin(), hidden.end(), st.id) != hidden.end()) continue;
       const oi::Json* e = catalog_entry(st.component);
       if (!e || !e->contains("overlay")) continue;
       for (const auto& m : (*e)["overlay"]) draw_mark(dl, map, sample, -1, camera, m);
@@ -13599,7 +13725,7 @@ class App {
                       "  by the cameras (camera, cable, driver): %llu\n"
                       "  no free frame, recording behind: %llu\n"
                       "  no free frame, other: %llu\n"
-                      "Each second with losses is a frames_dropped event in the recording and the log.",
+                      "Each second with losses is a `frames` entry in the log, and so in the recording's copy of it.",
                       ull(by_cameras), ull(behind), ull(no_frame - behind));
         item(rising ? col::kBad : col::kWarn, buf, help);
       }
@@ -14184,7 +14310,7 @@ void save_screenshot(const std::string& path, int w, int h) {
 //                 (0 what's needed, 1 the views of the page)
 //   --connect A   control the engine at A (host:port, or host for port 9010) instead of running one
 int main(int argc, char** argv) {
-  oi::start_log(oi::default_log_folder(), "openiris2");  // logs/openiris2_<date>_<time>.log
+  oi::start_log(oi::default_log_folder(), "openiris2");  // logs/openiris2_<date>_<time>.jsonl
   double smoke = 0;
   bool videos = false;
   bool stay_idle = false;

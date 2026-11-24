@@ -39,7 +39,7 @@ main ones:
 | `version` | (none): `version`, `commit`, `dirty` and `build` of the program running |
 | `tracking.start`, `tracking.stop` | `pacing`: `"real_time"` or `"as_fast_as_possible"` |
 | `recording.start`, `recording.stop` | `name` |
-| `event.add` | `message`, `source` |
+| `event.add` | `message`, `source` (who says it: a stimulus program's name): a `mark` in the log, on the frame it was made on while tracking, replayed there with the recording |
 | `settings.get`, `settings.set` | `path`, `value`. Subject parameters are per eye: `pipeline.pupil.threshold.left` and `.right`; the path without the eye sets both. Or `values`, `{path: value, …}`: several as one change, all applied or none (a group's parts, such as `eyes.left.x`, `.y`, `.width` and `.height`) |
 | `settings.describe` | every setting as the interface shows it: path, label, type, default, range, units, help, live, preview (a subject parameter has one), per-eye `base` and `eye`, `typed` and `named` values, a group's `part` and its `group` (kind, label, parts), its `value` and the profile's (`profile`, null when the profile doesn't set it); with `version`, `schema` and `editing` |
 | `settings.begin_edit`, `settings.end_edit` | `path`: an interactive edit (a dragged slider): values set in between apply at once, and only the start and the final value are logged. Edits a connection leaves open are ended when it closes |
@@ -82,7 +82,7 @@ main ones:
 | `rig.reset` | `camera`: forget what's kept on the engine's computer for a camera's rig (its lens and place, the settings `rig.camera<N>.*`); without it, for what the cameras share (`rig.eye_distance`, `rig.lights`, `rig.lights_fixed_to`): the source's again, or the defaults |
 | `rig.preview` | `camera`, `width` (320): what that camera would see of a typical subject's eyes with the rig as it is: `width`, `height`, `pixels` (base64, 8-bit gray), `by`; drawn by a plugin that simulates eyes |
 | `traces.recent` | `since` (engine time), `max_points`, `columns`: the last seconds of the traces the Monitor plots, `{"t": [...], "file_t": [...], "position": [...], "columns": {name: [...]}}`, null where nothing was measured; `file_t` and `position`, while a file plays, each row's time and frame in it (null and -1 for live cameras). Kept: live, about 10 s; a file, 40 s of it either side of the frame shown, whenever processed (rows in the order they arrived) |
-| `events.recent` | `since`: the recent events (the last 500), as `event` notifications give them |
+| `events.recent` | `since`: the recent events (the last 500), as `event` notifications give them: a log entry has no `type` and its `source` is the log's category (`mark`, `state`, `model`…); what a component found has a `type` and its name as `source` |
 
 `status` gives the state, rates and latency, the recording (`recording`, `recording_folder`,
 `recording_started`, the recorder's counters), playback of files and recordings (`playback`,
@@ -99,7 +99,7 @@ Remote-only methods:
 
 | Method | Parameters | Effect |
 |---|---|---|
-| `remote.hello` | `client` (a name), `role` (`"interface"` for a user interface) | Says who connects. An interface's setting changes count as the interface's (logged only while recording, like the app's), other programs' as remote changes (always logged). Replies with `protocol` (1), `openiris` (the build: version and commit, as the `version` command gives them), `host`, `system`, `now` (the engine's clock), `client` (this connection's number, as notifications name it) and `role` (`interface` or `program`) |
+| `remote.hello` | `client` (a name), `role` (`"interface"` for a user interface) | Says who connects. An interface's setting changes count as the interface's, other programs' as remote changes; both are always logged. Replies with `protocol` (1), `openiris` (the build: version and commit, as the `version` command gives them), `host`, `system`, `now` (the engine's clock), `client` (this connection's number, as notifications name it) and `role` (`interface` or `program`) |
 | `remote.subscribe` | `events`, `samples`, `settings`, `changes` (booleans), `status` (per second, 0 to 30), `decimate`, `outputs` (output IDs), `images` (see [Eye images](#eye-images)) | Notifications on this connection |
 | `remote.udp` | `host`, `port`, `outputs` (output IDs), or `enabled: false` | UDP sample push |
 | `remote.commands` | | The command list |

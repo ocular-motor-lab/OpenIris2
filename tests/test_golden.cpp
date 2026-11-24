@@ -295,6 +295,12 @@ TEST_CASE("processing a fixed recording gives the same samples and events as bef
   const auto samples = samples_table(out / "proc_samples.tsv");
   const auto events = events_table(out / "proc_events.tsv");
   REQUIRE(samples.size() == 201);
+  // What the pipeline found is in the events file, not in the session's log.
+  {
+    std::ifstream log(out / "proc_log.jsonl");
+    const std::string text((std::istreambuf_iterator<char>(log)), std::istreambuf_iterator<char>());
+    REQUIRE(text.find("saccade_start") == std::string::npos);
+  }
   // A saccade's start is dated back to its onset: it happened before it was decided.
   {
     const auto rows = read_tsv(out / "proc_events.tsv");

@@ -1,5 +1,6 @@
 // The program's log: lines in a file per run, recent lines in memory, and crash reports.
 #include <catch2/catch_test_macros.hpp>
+#include <nlohmann/json.hpp>
 
 #include <cstdlib>
 
@@ -10,10 +11,12 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "openiris/app_folders.hpp"
 #include "openiris/log.hpp"
 #include "openiris/queue.hpp"
+#include "openiris/sample.hpp"
 
 #if !defined(_WIN32)
 #include <sys/wait.h>
@@ -37,36 +40,112 @@ fs::path temp_folder(const std::string& name) {
 }
 }  // namespace
 
-TEST_CASE("the log writes each line with time, thread, level and source, and keeps recent lines") {
+namespace {
+// A log file's lines, each a JSON object.
+std::vector<nlohmann::json> lines_of(const fs::path& file) {
+  std::vector<nlohmann::json> rows;
+  std::ifstream in(file);
+  for (std::string line; std::getline(in, line);) rows.push_back(nlohmann::json::parse(line));
+  return rows;
+}
+}  // namespace
+
+TEST_CASE("the log writes each line as JSON with time, level, category and thread, and keeps recent lines") {
   const auto dir = temp_folder("lines");
   start_log(dir, "test");
   const auto path = log_path();
   REQUIRE(path.parent_path() == dir);
+  CHECK(path.extension() == ".jsonl");
   log_error("calibration", "fit failed: too few samples");
   std::thread([] {
     configure_current_thread("oi-worker", ThreadPriority::Normal);
-    log_info("worker", "hello");
+    log_info("worker", "hello \"quoted\"\nover two lines");
   }).join();
-  const std::string text = read_file(path);
-  CHECK(text.find("ERROR  calibration: fit failed: too few samples") != std::string::npos);
-  CHECK(text.find("[oi-worker]  info  worker: hello") != std::string::npos);
-  CHECK(text.find("[main]") != std::string::npos);
+  const auto lines = lines_of(path);  // every line parses: no header, no raw line break inside one
+  nlohmann::json fit, hello;
+  for (const auto& l : lines) {
+    if (l["message"] == "fit failed: too few samples") fit = l;
+    if (l["category"] == "worker") hello = l;
+  }
+  REQUIRE_FALSE(fit.is_null());
+  CHECK(fit["level"] == "error");
+  CHECK(fit["category"] == "calibration");
+  CHECK(fit["thread"] == "main");
+  CHECK(fit["time"].is_string());
+  CHECK_FALSE(fit.contains("frame"));  // a plain line isn't on the data's timeline
+  CHECK_FALSE(fit.contains("data"));
+  REQUIRE_FALSE(hello.is_null());
+  CHECK(hello["level"] == "info");
+  CHECK(hello["thread"] == "oi-worker");
+  CHECK(hello["message"] == "hello \"quoted\"\nover two lines");
   const auto recent = recent_log_lines(2);
   REQUIRE(recent.size() == 2);
   CHECK(recent[1].find("worker: hello") != std::string::npos);
 }
 
+TEST_CASE("an entry on the data's timeline has its frame and time, and its data; a recording's copy has what came while it ran") {
+  const auto dir = temp_folder("events");
+  start_log(dir, "test");
+  log_info("before", "not in the session");
+  Event e;
+  e.time = 4.5;
+  e.frame_number = 17;
+  e.source = "model";
+  e.message = "model fitted: oi/model/eye";
+  e.data = {{"id", "oi/model/eye"}};
+  const fs::path session = dir / "session_log.jsonl";
+  std::uint64_t counted = 0;
+  {
+    SessionLog copy(session);
+    REQUIRE(copy.ok());
+    log_info("during", "in both");
+    log_event(e, LogLevel::Warning);
+    counted = copy.lines();
+    copy.close();
+    log_info("after", "not in the session");
+  }
+  CHECK(counted == 2);
+
+  // The session has the two lines made while it ran; nothing before or after.
+  const auto s = lines_of(session);
+  REQUIRE(s.size() == 2);
+  CHECK(s[0]["category"] == "during");
+  CHECK_FALSE(s[0].contains("frame"));
+  CHECK(s[1]["category"] == "model");
+  CHECK(s[1]["level"] == "warning");
+  CHECK(s[1]["frame"] == 17);
+  CHECK(s[1]["host_time"] == 4.5);
+  CHECK(s[1]["data"] == nlohmann::json{{"id", "oi/model/eye"}});
+
+  // The log has all of it, the entry as the same line.
+  const auto all = lines_of(log_path());
+  int in_session = 0;
+  bool same = false;
+  for (const auto& l : all) {
+    in_session += l["category"] == "before" || l["category"] == "during" || l["category"] == "after";
+    same = same || l == s[1];
+  }
+  CHECK(in_session == 3);
+  CHECK(same);
+  // An entry whose message starts with "error" is an error.
+  Event failed;
+  failed.source = "core";
+  failed.message = "error: the cameras stopped";
+  log_event(failed);
+  CHECK(lines_of(log_path()).back()["level"] == "error");
+}
+
 TEST_CASE("only the newest log files are kept") {
   const auto dir = temp_folder("prune");
   fs::create_directories(dir);
-  for (int i = 0; i < 5; ++i) std::ofstream(dir / ("test_2020-01-0" + std::to_string(i + 1) + "_00-00-00.log")) << "old";
-  std::ofstream(dir / "other_2020-01-01_00-00-00.log") << "another program's";
+  for (int i = 0; i < 5; ++i) std::ofstream(dir / ("test_2020-01-0" + std::to_string(i + 1) + "_00-00-00.jsonl")) << "old";
+  std::ofstream(dir / "other_2020-01-01_00-00-00.jsonl") << "another program's";
   start_log(dir, "test", 3);
   int ours = 0;
   for (const auto& e : fs::directory_iterator(dir)) ours += e.path().filename().string().rfind("test_", 0) == 0;
   CHECK(ours == 3);
-  CHECK(fs::exists(dir / "other_2020-01-01_00-00-00.log"));
-  CHECK_FALSE(fs::exists(dir / "test_2020-01-01_00-00-00.log"));
+  CHECK(fs::exists(dir / "other_2020-01-01_00-00-00.jsonl"));
+  CHECK_FALSE(fs::exists(dir / "test_2020-01-01_00-00-00.jsonl"));
 }
 
 #if !defined(_WIN32)

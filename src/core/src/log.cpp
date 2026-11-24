@@ -1,17 +1,22 @@
 #include "openiris/log.hpp"
 #include "openiris/app_folders.hpp"
+#include "openiris/sample.hpp"
 #include "openiris/version.hpp"
+
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <chrono>
 #include <csignal>
 #include <cstdio>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <deque>
 #include <exception>
 #include <mutex>
+#include <vector>
 
 #if defined(_WIN32)
 #include <io.h>
@@ -36,6 +41,7 @@ namespace {
 std::mutex g_mutex;
 std::FILE* g_file = nullptr;
 fs::path g_path;
+std::vector<SessionLog*> g_sessions;  // recordings running: their copies of the log
 std::deque<std::string> g_recent;  // the last lines, for the UI and remote clients
 constexpr std::size_t kRecent = 1000;
 #if !defined(_WIN32)
@@ -215,7 +221,7 @@ void prune(const fs::path& folder, const std::string& program, int keep) {
   std::vector<fs::path> logs;
   for (const auto& e : fs::directory_iterator(folder, ec)) {
     const auto name = e.path().filename().string();
-    if (e.path().extension() == ".log" && name.rfind(program + "_", 0) == 0) logs.push_back(e.path());
+    if (e.path().extension() == ".jsonl" && name.rfind(program + "_", 0) == 0) logs.push_back(e.path());
   }
   std::sort(logs.begin(), logs.end());  // names start with the date and time
   for (std::size_t i = 0; i + static_cast<std::size_t>(std::max(1, keep)) < logs.size(); ++i) fs::remove(logs[i], ec);
@@ -238,7 +244,7 @@ fs::path default_log_folder() { return default_data_folder() / "logs"; }
 void start_log(const fs::path& folder, const std::string& program, int keep) {
   std::error_code ec;
   fs::create_directories(folder, ec);
-  const fs::path path = folder / (program + "_" + local_time(true) + ".log");
+  const fs::path path = folder / (program + "_" + local_time(true) + ".jsonl");
   std::FILE* f = std::fopen(path.string().c_str(), "a");
   {
     std::lock_guard lock(g_mutex);
@@ -263,16 +269,91 @@ fs::path log_path() {
   return g_path;
 }
 
-void log(LogLevel level, const std::string& source, const std::string& message) {
-  const std::string line = local_time(false) + "  [" + current_thread_name() + "]  " + to_string(level) + "  " + source + ": " + message;
-  if (level >= LogLevel::Warning) std::fprintf(stderr, "%s\n", line.c_str());
+namespace {
+
+/// "debug", "info", "warning", "error": the word in a line of the log.
+const char* level_word(LogLevel level) {
+  switch (level) {
+    case LogLevel::Debug: return "debug";
+    case LogLevel::Info: return "info";
+    case LogLevel::Warning: return "warning";
+    case LogLevel::Error: return "error";
+  }
+  return "info";
+}
+
+// Writes a line (JSON, with its newline) to the log and the sessions' copies, and keeps its text for
+// people.
+void emit(const nlohmann::ordered_json& j, const std::string& display, LogLevel level) {
+  // Never throws: a message with bytes that aren't text is written with them replaced.
+  const std::string line = j.dump(-1, ' ', false, nlohmann::ordered_json::error_handler_t::replace) + '\n';
+  if (level >= LogLevel::Warning) std::fprintf(stderr, "%s\n", display.c_str());
   std::lock_guard lock(g_mutex);
-  g_recent.push_back(line);
+  g_recent.push_back(display);
   while (g_recent.size() > kRecent) g_recent.pop_front();
-  if (!g_file) return;
-  std::fputs(line.c_str(), g_file);
-  std::fputc('\n', g_file);
-  std::fflush(g_file);  // a crash right after loses nothing
+  if (g_file) {
+    std::fputs(line.c_str(), g_file);
+    std::fflush(g_file);  // a crash right after loses nothing
+  }
+  for (SessionLog* s : g_sessions) s->append(line);
+}
+
+std::string display_line(LogLevel level, const std::string& category, const std::string& message) {
+  return local_time(false) + "  [" + current_thread_name() + "]  " + to_string(level) + "  " + category + ": " + message;
+}
+
+nlohmann::ordered_json line_of(LogLevel level, const std::string& category, const std::string& message) {
+  return {{"time", local_time(false)},
+          {"level", level_word(level)},
+          {"category", category},
+          {"thread", current_thread_name()},
+          {"message", message}};
+}
+
+}  // namespace
+
+void log(LogLevel level, const std::string& category, const std::string& message) {
+  emit(line_of(level, category, message), display_line(level, category, message), level);
+}
+
+void log_event(const Event& e, LogLevel level) {
+  if (level == LogLevel::Info && e.message.rfind("error", 0) == 0) level = LogLevel::Error;
+  nlohmann::ordered_json j = line_of(level, e.source, e.message);
+  // On the data's timeline: the frame it was at, and when (the engine's clock, s).
+  if (e.frame_number != 0) {
+    j["frame"] = e.frame_number;
+    if (!std::isnan(e.time)) j["host_time"] = e.time;
+  }
+  if (!e.data.is_null()) j["data"] = e.data;
+  emit(j, display_line(level, e.source, e.message), level);
+}
+
+SessionLog::SessionLog(const fs::path& file) {
+  file_ = std::fopen(file.string().c_str(), "w");
+  if (!file_) return;
+  std::lock_guard lock(g_mutex);
+  g_sessions.push_back(this);
+}
+
+SessionLog::~SessionLog() { close(); }
+
+void SessionLog::append(const std::string& line) {
+  if (!file_) return;
+  std::fputs(line.c_str(), file_);
+  std::fflush(file_);
+  ++lines_;
+}
+
+void SessionLog::close() {
+  std::lock_guard lock(g_mutex);
+  g_sessions.erase(std::remove(g_sessions.begin(), g_sessions.end(), this), g_sessions.end());
+  if (file_) std::fclose(file_);
+  file_ = nullptr;
+}
+
+std::uint64_t SessionLog::lines() const {
+  std::lock_guard lock(g_mutex);
+  return lines_;
 }
 
 std::vector<std::string> recent_log_lines(std::size_t n) {

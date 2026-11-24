@@ -150,44 +150,50 @@ CameraRig default_camera_rig(int eye, double mm_per_px) {
 
 std::string camera_rig_prefix(int camera) { return "rig.camera" + std::to_string(camera) + "."; }
 
+namespace {
+/// The rig changes while tracking (the Cameras stage calibrates a camera then, PLUGINS-SPEC 8.14 (d)),
+/// and never while recording: a recording's cameras are the ones it started with (PLUGINS-SPEC 8.7,
+/// decision 2).
+constexpr Live kRigLive = Live::Tracking;
+}  // namespace
+
 void declare_camera_rig(Settings& s, int camera) {
   const std::string p = camera_rig_prefix(camera);
   const CameraRig d;
-  // Live: the Cameras stage calibrates a camera while tracking (PLUGINS-SPEC 8.14 (d)); the cameras'
-  // model follows at once, as its readers decode it again when it changes.
+  // The cameras' model follows a change at once, as its readers decode it again when it changes.
   s.declare_choice(p + "fixed_to", "head", {"head", "world"},
                    "What the camera is fixed to: the head (goggles, a headset: it sees the eye in the head) or the "
-                   "world (a desk tracker, a webcam: the head's pose takes what it sees to the head).");
+                   "world (a desk tracker, a webcam: the head's pose takes what it sees to the head).", kRigLive);
   s.declare_bool(p + "mirror", d.mirror,
                  "The camera sees the eye through a mirror (a hot mirror), so its image is mirrored: the pupil moves "
-                 "right in the image when the eye turns to the subject's right.");
+                 "right in the image when the eye turns to the subject's right.", kRigLive);
   s.declare_double(p + "x", d.x, -3000, 3000, "mm",
                    "Where the camera is: forward of the point between the eyes, the head at rest (through a mirror, "
                    "the camera's image in it). Where an eye is is the head model's: a typical head's (63 mm apart) "
-                   "until a calibration finds this subject's.");
-  s.declare_double(p + "y", d.y, -3000, 3000, "mm", "Where the camera is: to the subject's left of the point between the eyes.");
-  s.declare_double(p + "z", d.z, -3000, 3000, "mm", "Where the camera is: above the point between the eyes.");
+                   "until a calibration finds this subject's.", kRigLive);
+  s.declare_double(p + "y", d.y, -3000, 3000, "mm", "Where the camera is: to the subject's left of the point between the eyes.", kRigLive);
+  s.declare_double(p + "z", d.z, -3000, 3000, "mm", "Where the camera is: above the point between the eyes.", kRigLive);
   s.declare_double(p + "yaw", d.yaw, -180, 180, "deg",
-                   "Where the camera's axis points: positive to the subject's right; 180 faces the subject.");
+                   "Where the camera's axis points: positive to the subject's right; 180 faces the subject.", kRigLive);
   s.declare_double(p + "pitch", d.pitch, -90, 90, "deg",
                    "Where the camera's axis points: positive up (a camera below the eye, looking up at it, is "
-                   "positive).");
+                   "positive).", kRigLive);
   s.declare_double(p + "roll", d.roll, -180, 180, "deg",
-                   "Turned about its axis: positive clockwise as the camera sees (its image turns the other way).");
+                   "Turned about its axis: positive clockwise as the camera sees (its image turns the other way).", kRigLive);
   s.declare_double(p + "focal_px", d.focal_px, 1, 1e6, "px",
                    "The lens's focal length in pixels (a focal length in mm over the pixel's pitch in mm). With "
-                   "the distance, the size of a pixel at the eye.");
+                   "the distance, the size of a pixel at the eye.", kRigLive);
   s.declare_choice(p + "calibration", to_string(d.calibration), {"none", "typed", "iris", "board"},
                    "How this camera's lens and pose are known (PLUGINS-SPEC 8.14 (d)): typed in (or the source's "
                    "exact numbers), by the iris, with the printed dot grid (board); none: not calibrated, and nothing "
-                   "that needs the cameras can run.");
+                   "that needs the cameras can run.", kRigLive);
   s.declare_double(p + "principal_x", d.principal_x, -5000, 5000, "px",
-                   "Where the lens's axis meets the sensor, from its center (0: the center).");
-  s.declare_double(p + "principal_y", d.principal_y, -5000, 5000, "px", "As principal_x, down.");
+                   "Where the lens's axis meets the sensor, from its center (0: the center).", kRigLive);
+  s.declare_double(p + "principal_y", d.principal_y, -5000, 5000, "px", "As principal_x, down.", kRigLive);
   s.declare_int(p + "sensor_width", d.sensor_width, 0, 20000, "px",
                 "The sensor's whole width (0: not known). With the lens's center, where the camera points in its "
-                "images, so where each eye is in the rig.");
-  s.declare_int(p + "sensor_height", d.sensor_height, 0, 20000, "px", "The sensor's whole height (0: not known).");
+                "images, so where each eye is in the rig.", kRigLive);
+  s.declare_int(p + "sensor_height", d.sensor_height, 0, 20000, "px", "The sensor's whole height (0: not known).", kRigLive);
   GroupDesc sensor;  // one row (UI-SPEC 13.3)
   sensor.path = p + "sensor";
   sensor.kind = GroupKind::Size;
@@ -216,10 +222,10 @@ void declare_camera_rig(Settings& s, int camera) {
   center.camera = camera;
   s.declare_group(std::move(center));
   for (const char* k : {"k1", "k2", "k3"}) {
-    s.declare_double(p + k, 0.0, -10, 10, "", "Radial distortion, as OpenCV's (0: none).");
+    s.declare_double(p + k, 0.0, -10, 10, "", "Radial distortion, as OpenCV's (0: none).", kRigLive);
   }
   for (const char* k : {"p1", "p2"}) {
-    s.declare_double(p + k, 0.0, -10, 10, "", "Tangential distortion, as OpenCV's (0: none).");
+    s.declare_double(p + k, 0.0, -10, 10, "", "Tangential distortion, as OpenCV's (0: none).", kRigLive);
   }
   declare_rig_shared(s);
 }
@@ -234,12 +240,12 @@ void declare_rig_shared(Settings& s) {
     lights.units = "mm";
     lights.help = "The lights (the LEDs whose reflections are the glints): each in mm from the point between the eyes, "
                   "forward, to the subject's left and up: \"40 -14 -24; 40 46 -24\".";
-    lights.dynamic = false;
+    lights.live = Live::Idle;
     lights.points = {"forward", "left", "up"};
     s.declare(std::move(lights));
   }
   s.declare_choice(kRigLightsFixedTo, "head", {"head", "world"},
-                   "What the lights are fixed to: the head (goggles, a headset) or the world (a desk).", false);
+                   "What the lights are fixed to: the head (goggles, a headset) or the world (a desk).", Live::Idle);
   // The screen the targets are shown on (the display model, PLUGINS-SPEC 8.2): the setup's, as the
   // cameras are (the PI: "the options in the calibration about the monitor. Should really come from
   // the rig").
@@ -254,11 +260,12 @@ void declare_rig_shared(Settings& s) {
     monitor.help = "The screen the calibration's targets are shown on: 0 picks a second screen if there is one; 1, 2… a "
                    "given screen.";
     monitor.typed = true;
+    monitor.live = kRigLive;
     monitor.named = {{std::int64_t{0}, "A second screen if there is one"}};
     s.declare(std::move(monitor));
   }
-  s.declare_double(kRigScreenDistance, d.screen_distance_mm, 100, 5000, "mm", "From the subject's eyes to the screen.");
-  s.declare_double(kRigScreenWidth, d.screen_width_mm, 0, 5000, "mm", "The screen's visible width (0: as the screen reports it).");
+  s.declare_double(kRigScreenDistance, d.screen_distance_mm, 100, 5000, "mm", "From the subject's eyes to the screen.", kRigLive);
+  s.declare_double(kRigScreenWidth, d.screen_width_mm, 0, 5000, "mm", "The screen's visible width (0: as the screen reports it).", kRigLive);
 }
 
 bool rig_shared_path(const std::string& path) {

@@ -292,7 +292,7 @@ TEST_CASE("calibration files: which eyes saw each target, saved and fitted again
   fs::remove_all(data, ec);
 }
 
-TEST_CASE("calibration files: a failed run is saved too, and a recording keeps a copy") {
+TEST_CASE("calibration files: a failed run is saved too") {
   const fs::path data = temp_folder("calfail");
   Tracker t;
   set(t, "recording.folder", data.string());
@@ -301,7 +301,6 @@ TEST_CASE("calibration files: a failed run is saved too, and a recording keeps a
   set(t, "calibration.gaze.pupil.collect", 0.3);
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 50; }, 5.0));
-  const std::string session = t.commands().invoke("recording.start", {{"name", "cal"}}).at("folder").get<std::string>();
 
   // One target with no pupil found (nothing is darker than 0): it fails, and is saved with its frames.
   set(t, "pipeline.pupil.threshold", 0.0);
@@ -314,9 +313,6 @@ TEST_CASE("calibration files: a failed run is saved too, and a recording keeps a
   CHECK(saved["ok"] == false);
   CHECK(saved["models"].empty());
   CHECK(saved["frames"]["rows"].size() > 3);
-  CHECK(saved["recording"] == session);
-  // The session folder has its copy.
-  CHECK(fs::exists(fs::path(session) / "calibrations" / file.filename()));
   // Nothing to load from it.
   CHECK_THROWS_AS(t.commands().invoke("calibration.load", {{"file", file.string()}}), CommandError);
   // It's listed, newest first.
@@ -324,7 +320,6 @@ TEST_CASE("calibration files: a failed run is saved too, and a recording keeps a
   REQUIRE_FALSE(files.empty());
   CHECK(files[0]["file"] == file.string());
 
-  t.commands().invoke("recording.stop");
   t.commands().invoke("tracking.stop");
   std::error_code ec;
   fs::remove_all(data, ec);
@@ -454,7 +449,7 @@ TEST_CASE("calibration files: one kind, a run's; the steps it was made with, and
   fs::remove_all(data, ec);
 }
 
-TEST_CASE("calibration files: a recording keeps the runs behind its models, frames and all") {
+TEST_CASE("calibration files: a recording keeps the runs behind its models, frames and all; no run starts while it records") {
   const fs::path data = temp_folder("calrec");
   Tracker t;
   set(t, "recording.folder", data.string());
@@ -463,25 +458,30 @@ TEST_CASE("calibration files: a recording keeps the runs behind its models, fram
   set(t, "calibration.gaze.pupil.collect", 0.15);
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 5.0));
-  // Calibrated, then recorded: the run behind the model is copied in as the recording starts.
+  // Calibrated, then a drift check of it, then recorded: the runs behind the model are copied in as
+  // the recording starts.
   const Json before = run_procedure(t, "gaze.pupil", "grid");
   REQUIRE(before["ok"] == true);
   const fs::path run = before["file"].get<std::string>();
-  const fs::path session = t.commands().invoke("recording.start", {{"name", "cal"}}).at("folder").get<std::string>();
-  CHECK(fs::exists(session / "calibrations" / run.filename()));
-  // A run during it is written there too, as it ends.
   const Json during = run_procedure(t, "gaze.pupil", "one_point");
   REQUIRE(during["ok"] == true);
   const fs::path drift = during["file"].get<std::string>();
+  // Not while a procedure runs: it would end inside the recording.
+  t.commands().invoke("calibration.start", {{"component", "gaze.pupil"}, {"procedure", "grid"}});
+  CHECK_THROWS_AS(t.commands().invoke("recording.start", {{"name", "busy"}}), CommandError);
+  t.commands().invoke("calibration.stop");
+  const fs::path session = t.commands().invoke("recording.start", {{"name", "cal"}}).at("folder").get<std::string>();
   CHECK(fs::exists(session / "calibrations" / drift.filename()));
-  t.commands().invoke("recording.stop");
-  // The next recording keeps the model's run (the one target), and the grid it moved (its `from`).
-  const fs::path next = t.commands().invoke("recording.start", {{"name", "next"}}).at("folder").get<std::string>();
+  CHECK(fs::exists(session / "calibrations" / run.filename()));  // the grid it moved (its `from`)
+  CHECK(read_calibration_file(drift)["from"] == run.string());
+  // Nothing that makes a model or the cameras runs while it records (PLUGINS-SPEC 8.7, decision 2).
+  CHECK_THROWS_AS(t.commands().invoke("calibration.start", {{"component", "gaze.pupil"}, {"procedure", "one_point"}}), CommandError);
+  CHECK_THROWS_AS(t.commands().invoke("calibration.load", {{"file", drift.string()}}), CommandError);
+  CHECK_THROWS_AS(t.commands().invoke("models.reset", Json::object()), CommandError);
+  CHECK(t.models().get("oi/model/gaze_pupil"));
   t.commands().invoke("recording.stop");
   t.commands().invoke("tracking.stop");
-  CHECK(read_calibration_file(drift)["from"] == run.string());
-  CHECK(fs::exists(next / "calibrations" / drift.filename()));
-  CHECK(fs::exists(next / "calibrations" / run.filename()));
+  CHECK(fs::exists(session / "calibrations" / drift.filename()));
 
   // A recording's copy loads as any run's file: its models and their frames.
   t.models().clear_all();

@@ -235,6 +235,28 @@ TEST_CASE("rig: a recording plays with the rig it was recorded with, and the cam
   fs::remove_all(data, ec);
 }
 
+TEST_CASE("rig: the cameras don't change while recording, and do while tracking (PLUGINS-SPEC 8.7, decision 2)") {
+  const fs::path data = temp_folder("rig-locked");
+  Tracker t;
+  t.settings().set("source.synthetic.frame_rate", 250.0);
+  t.settings().set("recording.folder", data.string());
+  t.commands().invoke("tracking.start");
+  // Tracking: the Cameras stage works, and the rig changes.
+  CHECK(t.settings().set("rig.camera0.x", 55.0).empty());
+  t.commands().invoke("recording.start", {{"name", "locked"}});
+  // Recording: the rig's settings are refused, whoever asks, and the cameras aren't calibrated.
+  CHECK(t.settings().set("rig.camera0.x", 56.0) == "rig.camera0.x can't change while recording");
+  CHECK_FALSE(t.settings().set("rig.screen.distance", 700.0).empty());
+  CHECK_THROWS_AS(t.commands().invoke("cameras.by_iris", {{"cameras", Json::array()}}), CommandError);
+  CHECK_THROWS_AS(t.commands().invoke("cameras.by_target", {{"views", Json::array()}}), CommandError);
+  CHECK(number(t, "rig.camera0.x") == 55.0);
+  t.commands().invoke("recording.stop");
+  CHECK(t.settings().set("rig.camera0.x", 56.0).empty());
+  t.commands().invoke("tracking.stop");
+  std::error_code ec;
+  fs::remove_all(data, ec);
+}
+
 TEST_CASE("rig: the cameras' model is the source's output, made again from the rig when it changes (PLUGINS-SPEC 8.14)") {
   Tracker t;
   REQUIRE(t.load_profile("Basic synthetic eyes, 250 Hz, noisy").empty());

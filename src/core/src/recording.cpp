@@ -871,8 +871,9 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
 
   samples_.open(path("_samples.tsv"));
   events_.open(path("_events.tsv"));
+  log_ = std::make_unique<SessionLog>(path("_log.jsonl"));
   frames_tsv_.open(path("_frames.tsv"));
-  if (!samples_ || !events_ || !frames_tsv_) throw std::runtime_error("can't create files in " + config_.folder.string());
+  if (!samples_ || !events_ || !log_->ok() || !frames_tsv_) throw std::runtime_error("can't create files in " + config_.folder.string());
 
   {
     std::string header;
@@ -996,6 +997,7 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
       {"files",
        {{"samples", config_.name + "_samples.tsv"},
         {"events", config_.name + "_events.tsv"},
+        {"log", config_.name + "_log.jsonl"},
         {"frames", config_.name + "_frames.tsv"},
         {"shapes", shapes_.is_open() ? nlohmann::json(config_.name + "_shapes.bin") : nlohmann::json(nullptr)},
         {"raw_video_format", video_format_description(config_.video_format)}}},
@@ -1199,8 +1201,16 @@ void Recorder::push(SampleRef sample) {
   push_item(std::move(item));
 }
 
-void Recorder::push(const Event& event) {
-  if (event.type == "frames_dropped" && event.data.is_object()) {
+void Recorder::push_event(const Event& event) {
+  if (!record_list_has(config_.outputs, event.type)) return;
+  DataItem item;
+  item.is_event = true;
+  item.event = event;
+  push_item(std::move(item));
+}
+
+void Recorder::count_losses(const Event& event) {
+  if (event.source == "frames" && event.data.is_object()) {
     std::lock_guard lock(losses_mutex_);
     for (const auto& [cause, n] : event.data.items()) {
       if (n.is_number_integer() && n.get<std::int64_t>() >= 0) {
@@ -1208,10 +1218,6 @@ void Recorder::push(const Event& event) {
       }
     }
   }
-  DataItem item;
-  item.is_event = true;
-  item.event = event;
-  push_item(std::move(item));
 }
 
 void Recorder::push_item(DataItem item) {
@@ -1316,6 +1322,7 @@ void Recorder::close() {
   }
   samples_.close();
   events_.close();
+  log_->close();
   frames_tsv_.close();
   if (shapes_.is_open()) shapes_.close();
   write_sidecar(true);
@@ -1328,6 +1335,7 @@ RecorderStats Recorder::stats() const {
   s.framesets_dropped = dropped_.load();
   s.samples_written = samples_written_.load();
   s.events_written = events_written_.load();
+  s.log_lines = log_ ? log_->lines() : 0;
   s.data_dropped = data_dropped_.load();
   for (const auto& w : writers_) {
     s.raw_bytes += w->raw_bytes();
@@ -1351,6 +1359,7 @@ void Recorder::write_sidecar(bool final) {
         {"video_failed", st.video_failed},  // the camera videos stopped: the log says why
         {"samples", st.samples_written},
         {"events", st.events_written},
+        {"log_lines", st.log_lines},
         {"data_items_dropped", data_dropped_.load()},
         {"raw_bytes", st.raw_bytes},
         {"stored_bytes", st.stored_bytes},
@@ -1360,7 +1369,7 @@ void Recorder::write_sidecar(bool final) {
     for (const auto& w : writers_) {
       if (!w->error().empty()) sidecar_["summary"]["video_errors"].push_back(w->error());
     }
-    // Frames that never reached the recording, by cause (the frames_dropped events): zeros when
+    // Frames that never reached the recording, by cause (the `frames` log entries): zeros when
     // nothing was lost, so a reader can tell "none" from "not counted".
     {
       std::lock_guard lock(losses_mutex_);

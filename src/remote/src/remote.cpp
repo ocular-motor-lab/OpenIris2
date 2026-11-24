@@ -1132,16 +1132,16 @@ std::uint16_t LegacyServer::udp_port() const { return impl_->udp_port(); }
 
 void declare_remote_settings(Settings& settings) {
   settings.declare_bool("remote.shm", true,
-                        "Publish samples in shared memory (openiris2_samples) for programs on this computer.", false);
+                        "Publish samples in shared memory (openiris2_samples) for programs on this computer.", Live::Idle);
   settings.declare_bool("remote.legacy", true,
                         "Accept OpenIris's text protocol (STARTRECORDING, GETDATAâ€¦) on TCP 9002 and UDP 9003, so "
                         "existing scripts keep working. Same address as remote.bind.",
-                        false);
-  settings.declare_bool("remote.enabled", true, "Accept remote control (JSON-RPC over TCP).", false);
+                        Live::Idle);
+  settings.declare_bool("remote.enabled", true, "Accept remote control (JSON-RPC over TCP).", Live::Idle);
   settings.declare_text("remote.bind", "127.0.0.1",
                         "Address to listen on. 127.0.0.1: this computer only. 0.0.0.0: every network interface "
                         "(anyone who can connect controls the tracker).",
-                        false);
+                        Live::Idle);
   {
     ParamDesc port;  // a port's number names it: typed (UI-SPEC 13.3)
     port.path = "remote.port";
@@ -1150,7 +1150,7 @@ void declare_remote_settings(Settings& settings) {
     port.min = 1;
     port.max = 65535;
     port.help = "TCP port for remote control.";
-    port.dynamic = false;
+    port.live = Live::Idle;
     port.typed = true;
     settings.declare(std::move(port));
   }

@@ -152,6 +152,13 @@ struct GroupDesc {
   std::function<std::string(const std::vector<Value>&)> check;
 };
 
+/// The busiest state a setting can change in. A setting that can't change while recording can still
+/// change while tracking, and one that can change only while idle can't change in either.
+enum class Live : std::uint8_t { Idle, Tracking, Recording };
+const char* to_string(Live live);  ///< "idle", "tracking", "recording"
+/// False for anything else.
+bool parse_live(const std::string& text, Live& out);
+
 struct ParamDesc {
   std::string path;   ///< e.g. "pipeline.pupil.threshold"
   std::string label;  ///< Short name for the UI. Defaults to the last part of the path.
@@ -161,7 +168,7 @@ struct ParamDesc {
   double max = 0.0;   ///< For Int and Double; min == max means no range.
   std::string units;
   std::string help;
-  bool dynamic = true;               ///< false: can change only while not tracking.
+  Live live = Live::Recording;       ///< The busiest state it can change in.
   std::vector<std::string> choices;  ///< For Choice: the allowed values (stored as Text).
   /// Optional extra check: returns an error message, or empty if the value is fine.
   std::function<std::string(const Value&)> check;
@@ -265,8 +272,9 @@ class Settings {
  public:
   /// Called with a message for the event log: edits finished, remote changes (spec 13.4).
   using EventSink = std::function<void(const std::string& message)>;
-  /// Asked before a static setting changes: true if static settings may change now.
-  using StaticGate = std::function<bool()>;
+  /// Asked before a setting changes: the busiest state the engine is in now. A setting changes only
+  /// if it can change in that state (ParamDesc::live).
+  using StateGate = std::function<Live()>;
 
   Settings();
   ~Settings();
@@ -301,18 +309,18 @@ class Settings {
     return EyeParam<T>{declare_per_eye(std::move(desc))};
   }
   int declare_double(std::string path, double def, double min, double max, std::string units,
-                     std::string help, bool dynamic = true);
+                     std::string help, Live live = Live::Recording);
   int declare_int(std::string path, std::int64_t def, std::int64_t min, std::int64_t max,
-                  std::string units, std::string help, bool dynamic = true);
-  int declare_bool(std::string path, bool def, std::string help, bool dynamic = true);
+                  std::string units, std::string help, Live live = Live::Recording);
+  int declare_bool(std::string path, bool def, std::string help, Live live = Live::Recording);
   int declare_choice(std::string path, std::string def, std::vector<std::string> choices,
-                     std::string help, bool dynamic = true);
-  int declare_text(std::string path, std::string def, std::string help, bool dynamic = true);
+                     std::string help, Live live = Live::Recording);
+  int declare_text(std::string path, std::string def, std::string help, Live live = Live::Recording);
   /// A text that is a folder, or a file, on the engine's computer (ParamDesc::path_kind); a file
   /// with the extensions it may have (ParamDesc::file_types).
-  int declare_folder(std::string path, std::string def, std::string help, bool dynamic = true);
+  int declare_folder(std::string path, std::string def, std::string help, Live live = Live::Recording);
   int declare_file(std::string path, std::string def, std::vector<std::string> file_types, std::string help,
-                   bool dynamic = true);
+                   Live live = Live::Recording);
 
   template <class T>
   [[nodiscard]] Param<T> param(const std::string& path) const {
@@ -347,14 +355,12 @@ class Settings {
   [[nodiscard]] std::vector<ParamDesc> descriptors() const;
 
   void set_event_sink(EventSink sink);
-  void set_static_gate(StaticGate gate);
+  void set_state_gate(StateGate gate);
   /// What a person's change brings with it (from the interface or a remote client: ChangeOrigin::Ui,
   /// Remote), applied as one change with it: the paths and values to add, given those changed (the
   /// tracker's: a camera's number typed types the camera in, PLUGINS-SPEC 8.14 (d)). Never for code's.
   using Brings = std::function<std::vector<std::pair<std::string, Value>>(const std::vector<std::pair<std::string, Value>>&)>;
   void set_brings(Brings brings);
-  /// Log every change, not just remote ones (true while recording).
-  void set_logging(bool on);
   /// The paths being edited interactively (begin_edit without end_edit yet).
   [[nodiscard]] std::vector<std::string> editing() const;
 
@@ -389,9 +395,8 @@ class Settings {
   std::uint64_t version_ = 0;
   SettingsSnapshotPtr snapshot_;
   EventSink sink_;
-  StaticGate static_gate_;
+  StateGate state_gate_;
   Brings brings_;
-  bool logging_ = false;
   std::vector<std::string> editing_;  ///< Paths being edited interactively.
   std::uint64_t schema_ = 0;
   // Listeners are called with listeners_mutex_ held shared; removing one takes it exclusively.

@@ -2514,9 +2514,9 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
   settings.declare_double(p + "frame_rate", d.frame_rate, 1, 2000, "Hz",
                           "Frame rate of the rendered cameras. Rendering takes milliseconds per frame: above what the "
                           "computer can render, frames are dropped (offline processing gets them all).",
-                          false);
-  settings.declare_int(p + "width", d.width, 64, 2048, "px", "Sensor width.", false);
-  settings.declare_int(p + "height", d.height, 64, 2048, "px", "Sensor height.", false);
+                          Live::Idle);
+  settings.declare_int(p + "width", d.width, 64, 2048, "px", "Sensor width.", Live::Idle);
+  settings.declare_int(p + "height", d.height, 64, 2048, "px", "Sensor height.", Live::Idle);
   GroupDesc sensor;
   sensor.path = p + "sensor";
   sensor.kind = GroupKind::Size;
@@ -2532,11 +2532,10 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
                           "20° to each side of it. five cameras: a bar 50 cm away and 15° below the eyes, one LED above its "
                           "middle; camera0 in the middle sees both eyes, camera1 and 2 in front of the left and "
                           "right eye zoom in on the pupil, camera3 and 4 10° temporal of the left and right eye see the "
-                          "whole eye (the setup and the lights apply only when custom).",
-                          false);
-  settings.declare_choice(p + "eye", to_string(d.rig_eye), {"left", "right"}, "The eye a one-eye rig sees.", false);
+                          "whole eye (the setup and the lights apply only when custom).", Live::Idle);
+  settings.declare_choice(p + "eye", to_string(d.rig_eye), {"left", "right"}, "The eye a one-eye rig sees.", Live::Idle);
   settings.declare_double(p + "ipd", d.ipd, 40, 80, "mm",
-                          "Distance between the eyes' centers of rotation, for a camera that sees both.", false);
+                          "Distance between the eyes' centers of rotation, for a camera that sees both.", Live::Idle);
   // The subject in the rig (PLUGINS-SPEC 8.12): the cameras and lights stay where the rig puts them.
   settings.declare_double(p + "head_x", d.head_x, -50, 50, "mm", "The subject's head, forward of where the rig expects it.");
   settings.declare_double(p + "head_y", d.head_y, -50, 50, "mm", "To the subject's left of where the rig expects it.");

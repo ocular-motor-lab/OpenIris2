@@ -246,7 +246,7 @@ on it. Settings that are one thing (a rectangle, a range) are one row
     tracking, a line above the diagram says so.
   - **Sinks** ([PLUGINS-SPEC 3.8](PLUGINS-SPEC.md#38-consumers-recording-streams-remote-clients)):
     a recording's three files: *Samples file* (red: the measures kept, and the shapes), *Events
-    file* (pink: every event, always kept, in `<session>_events.tsv`) and *Camera videos* (teal:
+    file* (pink: what the pipeline found, the types the record list has, in `<session>_events.tsv`; the log is always kept, in `<session>_log.jsonl`) and *Camera videos* (teal:
     the frames, with their switch and compression); then *Monitor* (green) and *Remote clients*
     (violet),
     compact boxes in a last
@@ -482,7 +482,7 @@ registration settings for retinal imaging ([SPEC 22.4](SPEC.md#224-retinal-image
 ### 5.4 Changes while recording
 
 Subject parameters **can be changed at any time, also while recording.** Every change is already
-logged in the recording with a timestamp ([SPEC 13.4](SPEC.md#134-applying-and-logging-changes)),
+logged, and so in the recording, with a timestamp ([SPEC 13.4](SPEC.md#134-applying-and-logging-changes)),
 so analysis can find and exclude the samples recorded while a value was changing. While recording,
 the Cameras and Eyes tabs show a red **Recording** banner as a reminder. **As built:** a drag is one edit:
 its start and its final value are logged (`settings.begin_edit`, `settings.end_edit`), the values
@@ -494,7 +494,7 @@ between apply live without a line each; the reminder is a red pill above the tab
 **Settings** in the top bar's ☰ menu ([7](#7-always-visible)) opens the Settings window ([4](#4-setup)) from
 any screen or tab, in a window of its own that can be moved and resized, also out of the main window,
 so the eyes stay in view. Settings that can change only while idle appear disabled, with the
-reason.
+reason; so do those that can't change while recording (the rig's).
 
 ### 5.6 The ROI following the eye (draft)
 
@@ -766,7 +766,7 @@ For running the experiment. The traces are large; the cameras are small.
 
 - **Top bar:** the state (Idle, Tracking, Recording, Error); **Start/Stop**; **Calibrate/Stop
   calibrating** (2026-11-22: the first calibration's procedure that shows several targets, *Start
-  calibration*, greyed with why when it can't run); **Record/Stop recording** with the elapsed time; **participant** and **session** boxes (the recording's folder
+  calibration*, greyed with why when it can't run, also while recording); **Record/Stop recording** with the elapsed time; **participant** and **session** boxes (the recording's folder
   is `participant_session_date-time`, empty parts left out; both are saved with it, setting
   `recording.participant`); the live rate and latency; and a **☰ menu**. While tracking, the
   profile and source are shown as plain text (not controls). **As built:** the state also says
@@ -883,6 +883,12 @@ step resampled from a tilted square (the marks follow the square); not the Camer
 shows the frames as the cameras give them, with only the eye regions (the PI, 2026-11-17: "the
 cameras view should not have overlays"). What a step didn't find is said by its marks too ("Pupil not found", "Iris not found", "No
 face"), not by the interface; a step may say nothing (torsion, the PI 2026-11-17: no *Torsion not measured* on the eye).
+
+**Chosen, saved with the profile** (the PI, 2026-11-23): the Eyes view has an *Overlays* button, whose
+popup has a check for each step's overlay (the pupil, the glints, the 3D eye model...), to hide what
+it draws on the eye images, and one for each subject parameter's preview, to keep it drawn and not
+only while it's adjusted. Both are settings the interface declares, `ui.overlays_hidden` (step IDs) and
+`ui.previews_pinned` (subject parameters), lists of names, so the profile saves them like `ui.eye_order`.
 
 A preview is one of a few
 primitives with parameters, so a stage describes its own preview and the interface draws it

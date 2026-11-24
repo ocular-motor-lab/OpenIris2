@@ -1,21 +1,39 @@
-// The program's log (spec 19.1): one text file per run, so what happened (and what went wrong) can
-// be read afterwards, whether or not anything was being recorded.
+// The program's log (spec 19.1): one file per run, so what happened (and what went wrong) can be
+// read afterwards, whether or not anything was being recorded.
 //
-//   <data folder>/logs/openiris2_<date>_<time>.log
+//   <data folder>/logs/openiris2_<date>_<time>.jsonl
 //
-// Each line: local time, thread, level, source, message. Errors, warnings, state changes,
-// commands, settings edits and remote connections go here; samples and analysis events (saccades,
-// blinks) don't: they belong to recordings. A crash (a fatal signal, an uncaught exception) writes
-// what it can, with a backtrace, before the program ends.
+// One JSON object a line (JSON Lines), in this order:
+//
+//   {"time": "2026-11-23 15:43:45.123", "level": "info", "category": "model", "thread": "main",
+//    "message": "model fitted: oi/model/eye (gaze.eye_model)", "frame": 1006, "host_time": 4.54,
+//    "data": {…}}
+//
+// `category` says what kind of line it is (settings, command, mark, calibration, model, state,
+// frames, recording, disk, cameras, plugins, remote, core, log…): filter on it. `frame` and
+// `host_time` (the engine's clock, s) are there only for a line on the data's timeline, one made while
+// tracking; `data` only when the line has fields. Filtering, with jq:
+//
+//   jq -c 'select(.category == "mark")' openiris2_*.jsonl
+//
+// What the pipeline found (a saccade, a blink) isn't in the log: it is an output, in the recording's
+// events file (SPEC 15.1). While a recording runs, every line goes to the session's own copy as well
+// (`<name>_log.jsonl`, same form): the session keeps what happened while it was recorded, and the log
+// keeps everything. A crash (a fatal signal, an uncaught exception) writes what it can, with a
+// backtrace, before the program ends: its lines are not in this form (they don't start with `{`).
 //
 // Logging is cheap but takes a lock and writes a line: never per frame on the live thread.
 #pragma once
 
+#include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <string>
 #include <vector>
 
 namespace oi {
+
+struct Event;
 
 enum class LogLevel { Debug, Info, Warning, Error };
 const char* to_string(LogLevel level);
@@ -29,13 +47,42 @@ void start_log(const std::filesystem::path& folder, const std::string& program, 
 /// The default log folder: <data folder>/logs.
 [[nodiscard]] std::filesystem::path default_log_folder();
 
-/// Writes one line. Warnings and errors are also printed to stderr.
-void log(LogLevel level, const std::string& source, const std::string& message);
-inline void log_info(const std::string& source, const std::string& message) { log(LogLevel::Info, source, message); }
-inline void log_warning(const std::string& source, const std::string& message) { log(LogLevel::Warning, source, message); }
-inline void log_error(const std::string& source, const std::string& message) { log(LogLevel::Error, source, message); }
+/// Writes one line, of the category `category`. Warnings and errors are also printed to stderr.
+void log(LogLevel level, const std::string& category, const std::string& message);
+inline void log_info(const std::string& category, const std::string& message) { log(LogLevel::Info, category, message); }
+inline void log_warning(const std::string& category, const std::string& message) { log(LogLevel::Warning, category, message); }
+inline void log_error(const std::string& category, const std::string& message) { log(LogLevel::Error, category, message); }
 
-/// The last `n` lines written this run (kept in memory as well), oldest first.
+/// Writes a log entry (an event with no type: its `source` is the line's category), with the frame
+/// and time it was on when it has them, and its data. A message that starts with "error" is at level
+/// error even if `level` says info.
+void log_event(const Event& event, LogLevel level = LogLevel::Info);
+
+/// A recording's copy of the log, `<name>_log.jsonl`: from its construction to its close, every line
+/// the log gets is written to it as well. Writes and flushes a line at
+/// a time, so a crash loses nothing.
+class SessionLog {
+ public:
+  explicit SessionLog(const std::filesystem::path& file);
+  ~SessionLog();
+  SessionLog(const SessionLog&) = delete;
+  SessionLog& operator=(const SessionLog&) = delete;
+  [[nodiscard]] bool ok() const { return file_ != nullptr; }
+  /// Stops copying and closes the file.
+  void close();
+  /// Lines written so far.
+  [[nodiscard]] std::uint64_t lines() const;
+
+  /// The log's own: appends a line (with its newline), called with the log's lock held.
+  void append(const std::string& line);
+
+ private:
+  std::FILE* file_ = nullptr;
+  std::uint64_t lines_ = 0;  // under the log's lock
+};
+
+/// The last `n` lines written this run (kept in memory as well, as text for people: time, thread,
+/// level, source: message), oldest first.
 [[nodiscard]] std::vector<std::string> recent_log_lines(std::size_t n = 200);
 
 /// The name given to the current thread by configure_current_thread ("main" if none).

@@ -9,7 +9,9 @@ rewritten with a summary when it stops.
   <name>_samples.tsv     one row per tracked frame set
   <name>_samples.json    sidecar: software, plugins, source, columns, shapes, outputs, conventions,
                          settings, the profile's steps, models, summary
-  <name>_events.tsv      events: messages, commands, settings edits
+  <name>_events.tsv      what the pipeline found: saccades, blinks… (the types the record list has)
+  <name>_log.jsonl       the log while recording: marks, settings edits, calibration, the program's
+                         own lines (one JSON object a line)
   <name>_frames.tsv      timing of every recorded frame, per camera
   <name>_shapes.bin      geometry: contours, outlines (optional, recording.shapes)
   <name>_cam0.oivid      raw frames of camera 0 (one file per camera)
@@ -17,7 +19,7 @@ rewritten with a summary when it stops.
   <name>_cam0.avi        or uncompressed AVI (recording.video_format avi): opens everywhere
   <name>_cam0.mkv        standard videos of the same frames (optional): FFV1, lossless,
   <name>_cam0.mp4          or H.264, for viewing; made by openiris2-convert or while recording
-  calibrations/          a copy of every calibration run during the recording (below)
+  calibrations/          a copy of the runs behind the models in effect when it started (below)
 ```
 
 The folder's name leaves out what's empty: without a participant (`recording.participant`) it's
@@ -142,17 +144,68 @@ import pandas as pd
 T = pd.read_csv('session_samples.tsv', sep='\t')
 ```
 
-## Events: `_events.tsv`
+## The log: `_log.jsonl`
 
-`host_time` (when it was logged or decided), `happened_time` (when it happened, host clock: earlier
-for an event found after the fact, a saccade's onset; the same as `host_time` for messages),
-`frame_number` (the sample it was found on; the latest frame for messages), `source` (`ui`,
-`remote`, `settings`, `command`, `core`, a component…), `type` (a component's event type,
-`saccade_start`; empty for messages), `message`, `data` (a component's event fields as JSON:
-`{"eye": "left", "onset_t": 4.5, …}`; empty for messages). Settings changes (spec 13.4) appear as
-`setting <path> = <value> (<origin>)`, or `settings a = 1, b = 2 (<origin>)` for several at once
-(a group's parts); an interactive edit (a dragged slider) as `edit started <path>` and
-`edit finished <path> = <value>`, with every part of a group.
+The program's log (`<data folder>/logs/openiris2_<date>_<time>.jsonl`, one per run) and the session's
+copy of it, `_log.jsonl` (every line the log gets while recording), have one form: **JSON Lines**, one
+object a line, no header.
+
+```json
+{"time": "2026-11-23 15:43:45.123", "level": "info", "category": "model", "thread": "main",
+ "message": "model fitted: oi/model/eye (gaze.eye_model)", "frame": 1006, "host_time": 4.54, "data": {"id": "oi/model/eye", …}}
+```
+
+| Key | |
+|---|---|
+| `time` | local time, `2026-11-23 15:43:45.123` |
+| `level` | `debug`, `info`, `warning`, `error` |
+| `category` | what kind of line it is: `mark` (a message from a stimulus program or an interface), `settings` (an edit), `command`, `calibration`, `model`, `state`, `frames` (frames lost), `disk`, `cameras`, `plugins`, `remote`, `core`, `log` (the program's own)… |
+| `thread` | the thread that wrote it |
+| `message` | text, for people |
+| `frame` | only on the data's timeline (a line made while tracking): the frame it was at; the latest, for a message |
+| `host_time` | with `frame`: the engine's clock (s), the same clock as `_samples.tsv`'s `host_time` |
+| `data` | only when the line has fields: a model, the counts of lost frames, who made a mark (`{"from": "stimulus"}`) |
+
+Settings changes (spec 13.4) appear as `setting <path> = <value> (<origin>)`, or
+`settings a = 1, b = 2 (<origin>)` for several at once (a group's parts); an interactive edit (a
+dragged slider) as `edit started <path>` and `edit finished <path> = <value>`, with every part of a
+group.
+
+Filtering by category:
+
+```
+jq -c 'select(.category == "mark")' session_log.jsonl
+```
+
+```python
+import pandas as pd
+L = pd.read_json('session_log.jsonl', lines=True)
+marks = L[L.category == 'mark']
+```
+
+```matlab
+L = cellfun(@jsondecode, readlines('session_log.jsonl'), 'UniformOutput', false);
+```
+
+A crash report in the program's log (`*** CRASH`, then a backtrace) is not in this form; it's not in a
+session's copy.
+
+## What the pipeline found: `_events.tsv`
+
+A step that finds events (saccades, blinks) gives them as an output ([PLUGINS-SPEC 3.9](spec/PLUGINS-SPEC.md#39-events)),
+and they are not in the log: a recording keeps them in `_events.tsv`, one line each, for the event types
+the record list has (`record.outputs`: `*` for all, `saccade_*` for a family, one type by its name).
+Tab-separated, with a header:
+
+| Column | |
+|---|---|
+| `host_time` | when it was decided, the engine's clock (s); the same clock as `_samples.tsv`'s `host_time` |
+| `happened_time` | when it happened, same clock: earlier than `host_time` for an event found after the fact, a saccade's onset |
+| `frame_number` | the sample it was found on |
+| `source` | the component that found it, `saccades.velocity` |
+| `type` | the event's type, `saccade_start` |
+| `message` | text, for people: the type |
+| `data` | the event's fields as JSON, `{"eye": "left", "onset_t": 4.5, …}` |
 
 **Spans** (saccades, blinks) are a start and an end event. Every start gets an end: when one is cut
 short, its end says why in `ended`: `lost` (the pupil was lost), `too_long` (a blink longer than
@@ -169,7 +222,7 @@ camera gives each exposure, counted from the first frame the session saw), so ev
 camera took and the recording doesn't have is a gap in it, whatever lost it: the camera, cable or
 driver; OpenIris out of memory because the disk fell behind; a frame without its partner from the
 other camera; or a frame set the recording's queue had no room for. Which of these it was is in
-`_events.tsv`: a `frames_dropped` event for each second with losses, its `data` the counts by
+the log: a `frames` entry for each second with losses, its `data` the counts by
 cause (`camera`, `recording_behind`, `no_free_frame`, `unpaired`, `not_recorded`); the sidecar's
 `summary.frames_lost` adds them up. A trigger the camera missed altogether (hardware triggering)
 makes no frame and no number: it shows as a step in `hw_timestamp` of two periods or more with no gap
@@ -355,7 +408,7 @@ Every calibration procedure run writes one, recording or not, fitted or not
 ([PLUGINS-SPEC 8.7](spec/PLUGINS-SPEC.md#87-calibration-files)), in `<data folder>/calibrations/`,
 named `<participant>_<date-time>_<component>_<procedure>.json` (`P01_20261110-142233_gaze.pupil_grid.json`;
 without a participant, the date-time first; `/`, `\`, `:` and spaces become `-`, and a name already
-used gets `_2`, `_3`…). A recording keeps a copy in its own `calibrations/`.
+used gets `_2`, `_3`…). A recording keeps a copy of the runs behind its models in its own `calibrations/`.
 It's one JSON object, a key per line, the frames a row per line:
 
 | Key | |
@@ -365,7 +418,6 @@ It's one JSON object, a key per line, the frames a row per line:
 | `time`, `participant` | local time it was written (`2026-11-10T14:22:33`), `recording.participant` |
 | `ok`, `message` | whether it fitted, and its summary (the left-out errors, or why not) |
 | `from` | the file it came from: a refit, or one target on a loaded calibration (`null` otherwise) |
-| `recording` | the session folder it ran in (`null`: not recording) |
 | `targets`, `settle`, `collect` | `[[h, v], …]` in degrees (Fick angles from the point between the eyes), and the seconds per target |
 | `eyes`, `target_eyes` | which eyes saw the targets ([PLUGINS-SPEC 20.4](spec/PLUGINS-SPEC.md#204-which-eye-saw-the-target)): the run's `calibration.eyes` (`binocular`, `monocular`, `left`, `right`), and each target's eyes (`both`, `left`, `right`) in the order of `targets` (monocular: each place twice, left then right). A refit fits each eye on the targets it saw; a file without them: both saw every target |
 | `eye_targets` | each eye's own direction to each target, as the fit used it ([PLUGINS-SPEC 8.12](spec/PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head)): `[[left h, left v, right h, right v], …]` in degrees, in the order of `targets`, from where the eyes are (the head model's, else a typical head's: [PLUGINS-SPEC 8.14](spec/PLUGINS-SPEC.md#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft)) and the targets' distance (`calibration.display.distance`); `null` for a target no frame was collected at. A refit works them out again from its settings |
@@ -388,8 +440,8 @@ frame), then one per field of each input: `<output>[<instance>].<path>`, the ins
 output's; arrays hold their values in use (`[…]`), and a list's items have a column per field
 (`oi/glints[0].glints[0].position.x`). `null` is a value not measured.
 
-A recording keeps a copy of the runs behind the models in effect when it started, and of each run
-during it, in its `calibrations/` ([PLUGINS-SPEC 8.7](spec/PLUGINS-SPEC.md#87-calibration-files)).
+A recording keeps a copy of the runs behind the models in effect when it started in its
+`calibrations/` ([PLUGINS-SPEC 8.7](spec/PLUGINS-SPEC.md#87-calibration-files)); no run starts while it records.
 There is no other kind of calibration file: what happens to models besides (loaded, reset) is in
 the events.
 

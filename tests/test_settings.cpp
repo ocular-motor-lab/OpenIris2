@@ -43,14 +43,29 @@ TEST_CASE("snapshots are immutable and versioned") {
   REQUIRE(after->version() > before->version());
 }
 
-TEST_CASE("static settings change only when the gate allows it") {
+TEST_CASE("a setting changes only in the states its live level allows") {
   Settings s;
-  s.declare_double("a.rate", 100, 1, 1000, "Hz", "", /*dynamic=*/false);
-  bool tracking = true;
-  s.set_static_gate([&] { return !tracking; });
-  REQUIRE_FALSE(s.set("a.rate", 200.0).empty());
-  tracking = false;
-  REQUIRE(s.set("a.rate", 200.0).empty());
+  s.declare_double("a.rate", 100, 1, 1000, "Hz", "", Live::Idle);
+  s.declare_double("a.pose", 0, -10, 10, "mm", "", Live::Tracking);
+  s.declare_double("a.gain", 1, 0, 10, "", "");  // Live::Recording: any time
+  Live now = Live::Recording;
+  s.set_state_gate([&] { return now; });
+  // Recording: only what can change while recording.
+  CHECK(s.set("a.rate", 200.0) == "a.rate can only change while not tracking");
+  CHECK(s.set("a.pose", 2.0) == "a.pose can't change while recording");
+  CHECK(s.set("a.gain", 2.0).empty());
+  // Tracking: also what can change while tracking.
+  now = Live::Tracking;
+  CHECK_FALSE(s.set("a.rate", 200.0).empty());
+  CHECK(s.set("a.pose", 2.0).empty());
+  CHECK(s.set("a.gain", 3.0).empty());
+  // Idle: everything.
+  now = Live::Idle;
+  CHECK(s.set("a.rate", 200.0).empty());
+  // A group of changes is refused whole when one of them can't.
+  now = Live::Recording;
+  CHECK_FALSE(s.set(std::vector<std::pair<std::string, Value>>{{"a.gain", 5.0}, {"a.pose", 4.0}}).empty());
+  CHECK(s.snapshot()->get(s.param<double>("a.gain")) == 3.0);
 }
 
 TEST_CASE("interactive edits log the start and final value, not every step") {
@@ -58,7 +73,6 @@ TEST_CASE("interactive edits log the start and final value, not every step") {
   s.declare_double("a.x", 1.0, 0.0, 10.0, "", "");
   std::vector<std::string> log;
   s.set_event_sink([&](const std::string& m) { log.push_back(m); });
-  s.set_logging(true);
   s.begin_edit("a.x");
   for (double v = 1.0; v <= 5.0; v += 0.5) s.set("a.x", v, ChangeOrigin::Ui);
   s.end_edit("a.x");
@@ -67,13 +81,19 @@ TEST_CASE("interactive edits log the start and final value, not every step") {
   REQUIRE(log[1] == "edit finished a.x = 5");
 }
 
-TEST_CASE("remote changes are always logged") {
+TEST_CASE("a person's edits are always logged; what the program changes itself isn't") {
   Settings s;
   s.declare_double("a.x", 1.0, 0.0, 10.0, "", "");
   std::vector<std::string> log;
   s.set_event_sink([&](const std::string& m) { log.push_back(m); });
   s.set("a.x", 2.0, ChangeOrigin::Remote);
-  REQUIRE(log.size() == 1);
+  s.set("a.x", 3.0, ChangeOrigin::Ui);
+  REQUIRE(log.size() == 2);
+  CHECK(log[0] == "setting a.x = 2 (remote)");
+  CHECK(log[1] == "setting a.x = 3 (ui)");
+  s.set("a.x", 4.0, ChangeOrigin::Code);
+  s.set("a.x", 5.0, ChangeOrigin::Profile);
+  CHECK(log.size() == 2);
 }
 
 TEST_CASE("settings round-trip through JSON") {
@@ -244,7 +264,7 @@ TEST_CASE("settings: a declaration goes to JSON and back") {
   d.max = 8;
   d.units = "x";
   d.help = "How much";
-  d.dynamic = false;
+  d.live = Live::Idle;
   d.preview = "threshold-below";
   const nlohmann::json j = describe(d);
   CHECK(j["type"] == "int");
@@ -258,7 +278,7 @@ TEST_CASE("settings: a declaration goes to JSON and back") {
   CHECK(back.max == d.max);
   CHECK(back.units == d.units);
   CHECK(back.help == d.help);
-  CHECK(back.dynamic == d.dynamic);
+  CHECK(back.live == d.live);
   CHECK(back.preview == d.preview);
 
   ParamDesc c;

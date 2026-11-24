@@ -306,7 +306,7 @@ std::optional<CameraRig> SyntheticEyeSource::camera_rig(int camera) const {
 void SyntheticEyeSource::declare_settings(Settings& settings) {
   settings_ = &settings;
   settings.declare_double("source.synthetic.frame_rate", params_.frame_rate, 1, 5000, "Hz",
-                          "Frame rate of the synthetic cameras.", false);
+                          "Frame rate of the synthetic cameras.", Live::Idle);
   settings.declare_double("source.synthetic.noise", params_.noise, 0, 30, "gray levels",
                           "Standard deviation of the simulated sensor noise.");
   settings.declare_double("source.synthetic.pupil_radius", params_.pupil_radius, 5, 80, "px",

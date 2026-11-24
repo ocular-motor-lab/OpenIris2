@@ -156,13 +156,13 @@ class SpinnakerSource : public FrameSource {
     settings.declare_int("source.spinnaker.cameras", 2, 1, kMaxSpinCameras, "",
                          "How many cameras: with more than one, they're wired so that one (the leader) triggers all the "
                          "others (docs/hardware.md).",
-                         false);
+                         Live::Idle);
     settings.declare_double("source.spinnaker.frame_rate", 500, 1, 2000, "Hz",
-                            "Frames per second of every camera. Smaller images, shorter ones especially, allow more.", false);
+                            "Frames per second of every camera. Smaller images, shorter ones especially, allow more.", Live::Idle);
     settings.declare_choice("source.spinnaker.leader", "camera 0", spinnaker::leader_choices(),
                             "With several cameras: the one that runs on its own clock and triggers all the others (any "
                             "camera can, they're wired the same). One of the cameras used.",
-                            false);
+                            Live::Idle);
     for (int c = 0; c < kMaxSpinCameras; ++c) {
       const std::string p = "source.spinnaker.camera" + std::to_string(c) + ".";
       settings.declare_text(p + "serial", "",
