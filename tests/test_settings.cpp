@@ -384,7 +384,7 @@ TEST_CASE("groups: a range keeps its smallest at most its largest; per-eye parts
 
   // An eye's other view, its smallest declared by one step before another declares its largest:
   // that view's group waits until it's declared again.
-  auto desc = [&](const std::string& path) -> const ParamDesc& {
+  auto desc = [&](const std::string& path) -> ParamDesc {  // a copy: Settings gives them by value
     return s.descriptors()[static_cast<std::size_t>(s.index_of(path))];
   };
   {
