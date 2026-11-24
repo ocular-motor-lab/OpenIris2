@@ -303,7 +303,7 @@ TEST_CASE("gaze.embedding: one target needs a grid first (PLUGINS-SPEC 8.8)") {
       seen = true;
       CHECK(proc["ready"] == false);
       CHECK(proc["needs_model"] == "oi/model/gaze_embedding");
-      CHECK(proc["needs"].get<std::string>().find("13 targets first") != std::string::npos);
+      CHECK(proc["needs"].get<std::string>().find("Start calibration first (13 targets)") != std::string::npos);
     }
   }
   CHECK(seen);
