@@ -8640,6 +8640,7 @@ class App {
         draw_step_overlays(dl, map, *sample, view);
         dl->PopClipRect();
       }
+      draw_scale_bar(dl, p0, p1, scale, oi::index(eye), m.camera);
       chip(ImVec2(p0.x + 10, p0.y + 10), label.c_str(), eye_color(eye));
     } else {
       const char* t = "No image yet";
@@ -8687,11 +8688,44 @@ class App {
     chip(ImVec2(p0.x + 10, p0.y + 10), "Both eyes", col::kBoth);
   }
 
+  /// A scale on an image: a bar 5 mm long at the pupil's distance, as the rig gives the pixel's size
+  /// (oi::eye_view_in), subtle, at the bottom left of the image shown from `p0` to `p1` with `scale`
+  /// screen px to an image px. For eye `eye` (-1: the first eye camera `camera` shows). Left out when
+  /// the rig doesn't say, or the bar wouldn't fit. It's an overlay like the steps' ("scale", in the
+  /// Overlays list), hidden or not in the profile.
+  void draw_scale_bar(ImDrawList* dl, ImVec2 p0, ImVec2 p1, float scale, int eye, int camera) {
+    if (overlay_hidden("scale")) return;
+    const auto& rig = client_->settings()->snapshot()->rig_ptr();
+    if (!rig || camera < 0) return;
+    if (eye < 0) {
+      for (const auto& v : views_list()) {
+        if (v.camera == camera && !v.both) {
+          eye = oi::index(v.eye);
+          break;
+        }
+      }
+      if (eye < 0) return;
+    }
+    const double mm_per_px = oi::eye_view_in(*rig, eye, camera).mm_per_px;
+    constexpr double kMm = 5.0;
+    const float len = static_cast<float>(kMm / mm_per_px) * scale;
+    if (!(mm_per_px > 0) || !std::isfinite(len) || len < 14.0f || len > (p1.x - p0.x) * 0.45f) return;
+    const ImU32 c = IM_COL32(255, 255, 255, 200), shade = IM_COL32(0, 0, 0, 190);
+    const float x = p0.x + 12.0f, y = p1.y - 14.0f;
+    dl->AddLine(ImVec2(x, y), ImVec2(x + len, y), shade, 4.0f);
+    dl->AddLine(ImVec2(x, y), ImVec2(x + len, y), c, 2.0f);
+    for (float ex : {x, x + len}) dl->AddLine(ImVec2(ex, y - 3), ImVec2(ex, y + 3), c, 1.5f);
+    const ImVec2 ts = ImGui::CalcTextSize("5 mm");
+    dl->AddText(ImVec2(x + (len - ts.x) * 0.5f + 1, y - 5 - ts.y + 1), shade, "5 mm");
+    dl->AddText(ImVec2(x + (len - ts.x) * 0.5f, y - 5 - ts.y), c, "5 mm");
+  }
+
   /// What the eye images keep drawn, saved with the profile (UI-SPEC 8.2): a check for each step's
   /// overlay (the pupil's outline, the glints, the 3D eye model...), and one for each subject
   /// parameter's preview, which is drawn only while adjusted unless it's checked here.
   void draw_overlay_choices() {
     std::vector<std::pair<std::string, std::string>> overlays, previews;  // (id, label)
+    overlays.emplace_back("scale", "Scale (5 mm)");
     for (const auto& st : steps_in_use()) {
       const oi::Json* e = catalog_entry(st.component);
       if (e && e->contains("overlay") && !(*e)["overlay"].empty()) overlays.emplace_back(st.id, e->value("name", st.component));
@@ -12152,6 +12186,7 @@ class App {
       dl->AddImageRounded(textures_[c].im(), q0, q1, ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE,
                           roi.width == sensor_w && roi.height == sensor_h ? 8.0f : 2.0f);
 
+      draw_scale_bar(dl, q0, q1, scale, -1, static_cast<int>(c));
       auto handles = [&](ImVec2 a, ImVec2 b, ImU32 color, float thickness) {
         dl->AddRect(a, b, color, 3, 0, thickness);
         const ImVec2 corners[4] = {a, ImVec2(b.x, a.y), ImVec2(a.x, b.y), b};
@@ -13166,6 +13201,7 @@ class App {
         }
         dl->PopClipRect();
       }
+      draw_scale_bar(dl, p0, ImVec2(p0.x + sz.x, p0.y + sz.y), scale, -1, static_cast<int>(c));
       // What the camera sees, as the Cameras and Eyes views label it (the PI, 2026-11-17).
       const oi::Value sees = value_of(oi::camera_sees_path(static_cast<int>(c)));
       if (std::holds_alternative<std::string>(sees)) {

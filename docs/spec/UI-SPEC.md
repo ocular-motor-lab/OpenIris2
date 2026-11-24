@@ -888,6 +888,9 @@ popup has a check for each step's overlay (the pupil, the glints, the 3D eye mod
 it draws on the eye images, and one for each subject parameter's preview, to keep it drawn and not
 only while it's adjusted. Both are settings the interface declares, `ui.overlays_hidden` (step IDs) and
 `ui.previews_pinned` (subject parameters), lists of names, so the profile saves them like `ui.eye_order`.
+*Scale* is the first of those checks: a bar 5 mm long at the pupil's distance, as the rig gives the pixel's size,
+subtle, at the bottom left of the eye images, the Cameras view's and the Monitor's thumbnails (the PI,
+2026-11-24); left out when the rig doesn't say or the bar wouldn't fit.
 
 A preview is one of a few
 primitives with parameters, so a stage describes its own preview and the interface draws it
