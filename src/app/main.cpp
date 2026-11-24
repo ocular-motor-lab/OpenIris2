@@ -8622,8 +8622,10 @@ class App {
       dl->AddImageRounded(textures_[static_cast<std::size_t>(m.camera)].im(), p0, p1, uv0, uv1, IM_COL32_WHITE, 8);
       // Preview of the parameter in use (from the previous frame's controls): only while adjusted.
       if (preview_.eye == e && (preview_.view < 0 || preview_.view == view)) {
+        tint_slot_ = 0;
         draw_preview(dl, *f, r, p0, scale, eye, view, rank, sample, preview_.path);
       }
+      int pinned_slot = 0;
       // The ones pinned in the profile stay drawn (the one being adjusted is already).
       for (const auto& base : overlay_list("pinned")) {
         if (!in_use(base)) continue;
@@ -8631,8 +8633,10 @@ class App {
         const std::string own = base + oi::Settings::view_suffix(oi::index(eye), rank);
         const std::string path = settings->index_of(own) >= 0 ? own : base + eye_suffix(eye);
         if (settings->index_of(path) < 0 || (preview_.eye == e && preview_.path == path)) continue;
+        tint_slot_ = std::min<int>(++pinned_slot, static_cast<int>(kTintsPerView) - 1);
         draw_preview(dl, *f, r, p0, scale, eye, view, rank, sample, path);
       }
+      tint_slot_ = 0;
       if (er.tracked && sample) {
         // On the image only (the PI: "in the eyes view let's not draw outside the frame of the image").
         ImageMap map = crop_map(p0, scale, r);
@@ -8746,7 +8750,7 @@ class App {
                            return std::find(hidden.begin(), hidden.end(), o.first) != hidden.end();
                          })) + static_cast<int>(pinned.size());
     const std::string title = "Overlays (" + std::to_string(on_count) + ")";
-    if (ui::icon_button("overlays", Icon::None, title.c_str(), Tone::Ghost)) ImGui::OpenPopup("##overlays");
+    if (ui::icon_button("overlays", Icon::Eye, title.c_str(), Tone::Neutral)) ImGui::OpenPopup("##overlays");
     if (ImGui::IsItemHovered()) ui::tooltip("What the eye images keep drawing. Saved with the profile.");
     if (ImGui::BeginPopup("##overlays")) {
       auto section = [&](const char* heading, const auto& items, bool pins) {
@@ -8766,7 +8770,6 @@ class App {
       section("Settings' previews, always", previews, true);
       ImGui::EndPopup();
     }
-    ImGui::Spacing();
   }
 
   void draw_eyes_view(const std::vector<oi::FrameRef>& frames, const oi::SampleRef& sample) {
@@ -8796,7 +8799,6 @@ class App {
                         static_cast<float>(std::max(columns, 1));
     const float img_h = std::clamp(ImGui::GetContentRegionAvail().y * 0.52f, 200.0f, std::max(200.0f, col_w * 0.75f));
     ShownPreview next_preview;
-    draw_overlay_choices();
 
     // Images of both eyes together: the whole width, above the eyes' own.
     for (int v : together) {
@@ -8908,17 +8910,7 @@ class App {
         ImGui::EndTable();
       }
       ImGui::Spacing();
-      if (columns > 1) {
-        const oi::Eye other = eye == oi::Eye::Left ? oi::Eye::Right : oi::Eye::Left;
-        const std::string copy = std::string("Copy to ") + (other == oi::Eye::Left ? "left eye" : "right eye");
-        if (ui::icon_button("copy", Icon::None, copy.c_str(), Tone::Ghost)) copy_subject_parameters(eye, other);
-        if (ImGui::IsItemHovered()) {
-          ui::tooltip(mine.size() > 1 ? "Give the other eye's cameras the same subject parameters as these, camera by camera."
-                                      : "Give the other eye the same subject parameters as this one.");
-        }
-      }
       if (mine.size() > 1) {
-        if (columns > 1) ImGui::SameLine();
         if (ui::icon_button("same", Icon::None, "Same for all its cameras", Tone::Ghost)) copy_to_views(eye, mine.size());
         if (ImGui::IsItemHovered()) ui::tooltip("Give this eye's other cameras the first camera's subject parameters.");
       }
@@ -8965,6 +8957,25 @@ class App {
     ImGui::PopStyleColor();
     if (ImGui::IsItemHovered()) {
       ui::tooltip("Every setting of the tracking steps, below, not just the subject parameters each step declares.");
+    }
+    // What the images keep drawing, beside it: no row of its own, so the images keep their room.
+    ImGui::SameLine(0, 28);
+    ImGui::SetCursorPosY(switch_y);
+    draw_overlay_choices();
+    // Copying one eye's subject parameters to the other: rarely, so a small menu on this row.
+    if (columns > 1) {
+      ImGui::SameLine(0, 8);
+      ImGui::SetCursorPosY(switch_y);
+      if (ui::icon_button("copymenu", Icon::None, "Copy settings", Tone::Neutral)) ImGui::OpenPopup("##copymenu");
+      if (ImGui::IsItemHovered()) ui::tooltip("Give one eye the same subject parameters as the other.");
+      if (ImGui::BeginPopup("##copymenu")) {
+        for (oi::Eye from : shown) {
+          const oi::Eye to = from == oi::Eye::Left ? oi::Eye::Right : oi::Eye::Left;
+          const std::string item = std::string(eye_name(from)) + " to " + (to == oi::Eye::Left ? "left" : "right");
+          if (ImGui::MenuItem(item.c_str())) copy_subject_parameters(from, to);
+        }
+        ImGui::EndPopup();
+      }
     }
     if (adjust_all_) draw_adjust_all();
     preview_ = next_preview;
@@ -12074,7 +12085,8 @@ class App {
       const double blur = pv.blur.empty() ? 0 : value(pv.blur);
       const bool smooth = blur >= 1;
       if (smooth) tint_smoothed_.compute(oi::EyeImage{&f, eye, r, {}}, r, static_cast<int>(blur));
-      Texture& t = tints_[static_cast<std::size_t>(std::clamp(view, 0, oi::kMaxViews - 1))];
+      // One texture per tint on a view: the frame is drawn after, so two tints can't share one.
+      Texture& t = tints_[static_cast<std::size_t>(std::clamp(view, 0, oi::kMaxViews - 1)) * kTintsPerView + static_cast<std::size_t>(tint_slot_)];
       t.rgba.assign(static_cast<std::size_t>(r.width) * static_cast<std::size_t>(r.height) * 4, 0);
       const oi::Rect& roi = f.info().roi;
       const ImVec4 c = ImGui::ColorConvertU32ToFloat4(color);
@@ -14184,7 +14196,9 @@ class App {
   std::uint64_t lost_seen_ = 0;
   double lost_rising_until_ = 0;
   std::vector<CameraTexture> textures_;
-  std::array<Texture, oi::kMaxViews> tints_;  // one per view
+  static constexpr std::size_t kTintsPerView = 4;  // the one adjusted and the pinned ones
+  std::array<Texture, oi::kMaxViews * kTintsPerView> tints_;
+  int tint_slot_ = 0;                              // which of a view's the preview being drawn uses
   oi::Smoothed tint_smoothed_;                // the image a tint reads, when its preview smooths it
   std::vector<Toast> toasts_;
   std::mutex toast_mutex_;
