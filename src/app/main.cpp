@@ -4127,9 +4127,17 @@ class App {
 
   /// One setting as a table row: label, control. Returns true while the control is hovered or in
   /// use (for the Eyes view's preview).
-  bool draw_setting_row(const oi::ParamDesc& d, const oi::Value& v, const std::string& label) {
+  /// `after`: drawn by the control right after its + (the Eyes view's pin).
+  bool draw_setting_row(const oi::ParamDesc& d, const oi::Value& v, const std::string& label,
+                        const std::function<void()>& after = nullptr) {
     // A group's parts are one row (UI-SPEC 13.3), drawn where its first part is met.
-    if (d.group) return first_meeting(*d.group) && draw_group_row(*d.group);
+    if (d.group) {
+      if (!first_meeting(*d.group)) return false;
+      control_pin_ = after;
+      const bool engaged = draw_group_row(*d.group);
+      control_pin_ = nullptr;
+      return engaged;
+    }
     ImGui::TableNextRow();
     ImGui::TableNextColumn();
     const bool locked = setting_locked(d);
@@ -4154,8 +4162,28 @@ class App {
       if (ImGui::IsItemHovered()) ui::tooltip("Read when OpenIris 2 starts: quit and open it again to apply.");
     }
     ImGui::TableNextColumn();
+    control_pin_ = after;
     const bool engaged = draw_setting_control(d, v, locked, modified, reset);
+    control_pin_ = nullptr;
     return engaged;
+  }
+
+  /// The pin beside a subject parameter that has a preview: a box that keeps the preview on the eye
+  /// images all the time, not only while the setting is adjusted (saved with the profile).
+  void draw_pin(const std::string& base, const oi::ParamDesc& d) {
+    if (d.preview.empty()) return;
+    bool on = preview_pinned(base);
+    ImGui::PushID(("pin" + base).c_str());
+    // Small and close to the +, centered on the row: it's rarely wanted.
+    const float row_h = ImGui::GetFrameHeight();
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(2, 2));
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (row_h - ImGui::GetFrameHeight()) * 0.5f);
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, col::kField);
+    if (ImGui::Checkbox("##pin", &on)) set_overlay_choice("pinned", base, on);
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar();
+    ImGui::PopID();
+    if (ImGui::IsItemHovered()) ui::tooltip("Show on the image all the time, not only while adjusting.");
   }
 
   [[nodiscard]] oi::Value reset_value(const oi::ParamDesc& d) const { return client_->settings()->reset_value(d.path); }
@@ -4702,7 +4730,8 @@ class App {
     const bool typed = number && !slider;
     // Every control's reset sits at the row's right end, whatever the control (UI-SPEC 13.3).
     const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
-    const float avail = ImGui::GetContentRegionAvail().x - ui::reset_button_width() - (path ? browse_width() : 0.0f);
+    const float pin_w = control_pin_ ? ImGui::GetFontSize() + 8.0f : 0.0f;  // the pin beside the +, if asked
+    const float avail = ImGui::GetContentRegionAvail().x - ui::reset_button_width() - (path ? browse_width() : 0.0f) - pin_w;
     const float bw = ImGui::GetFrameHeight();
     const std::string* words = named_words(d.named, v);
     ImGui::BeginDisabled(locked);
@@ -4820,6 +4849,10 @@ class App {
     if (slider || typed) {
       ImGui::SameLine(0, 2);
       steps += stepper("+", 1, d.path);
+      if (control_pin_) {
+        ImGui::SameLine(0, 4);
+        control_pin_();
+      }
       engaged = engaged || ImGui::IsItemHovered() || ImGui::IsItemActive();
       if (steps != 0) {
         // One step is the last digit shown; within the range, if there is one.
@@ -8869,6 +8902,10 @@ class App {
             ImGui::TableSetColumnIndex(0);
             ImGui::AlignTextToFramePadding();
             ImGui::TextColored(col::vec(col::kTextDim), "%s", row_label(first_d, label_of(path)).c_str());
+            if (!first_d.preview.empty()) {
+              ImGui::SameLine(0, 8);
+              draw_pin(path, first_d);
+            }
             ImGui::TableNextRow();
             for (std::size_t i = 0; i < mine.size(); ++i) {
               ImGui::TableSetColumnIndex(static_cast<int>(i));
@@ -8899,7 +8936,7 @@ class App {
           if (shared) continue;  // shown once, below both eyes
           if (idx < 0 || idx >= snap->size()) continue;
           const auto& d = descs[static_cast<std::size_t>(idx)];
-          if (draw_setting_row(d, snap->value(idx), label_of(path))) {
+          if (draw_setting_row(d, snap->value(idx), label_of(path), [&] { draw_pin(path, d); })) {
             // A group's preview is its part in use (the handle last moved).
             const int pi = client_->settings()->index_of(engaged_path_);
             if (pi >= 0 && !descs[static_cast<std::size_t>(pi)].preview.empty()) {
@@ -14198,6 +14235,7 @@ class App {
   std::vector<CameraTexture> textures_;
   static constexpr std::size_t kTintsPerView = 4;  // the one adjusted and the pinned ones
   std::array<Texture, oi::kMaxViews * kTintsPerView> tints_;
+  std::function<void()> control_pin_;  // drawn by a control right after its + (the Eyes view's pin)
   int tint_slot_ = 0;                              // which of a view's the preview being drawn uses
   oi::Smoothed tint_smoothed_;                // the image a tint reads, when its preview smooths it
   std::vector<Toast> toasts_;
