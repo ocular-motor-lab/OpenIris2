@@ -130,7 +130,7 @@ class SpinnakerSource : public FrameSource {
     return c;
   }
 
-  /// Until each camera's "sees" (cameras.N.sees) says otherwise: camera 0 the left eye, camera 1
+  /// Until each camera's "sees" (rig.camera<N>.sees) says otherwise: camera 0 the left eye, camera 1
   /// the right, any others nothing.
   [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override {
     std::lock_guard lock(mutex_);

@@ -159,7 +159,6 @@ struct Pipeline1 {
       // The source: the eye's image and the cameras' model (PLUGINS-SPEC 3.2, 8.14).
       Declarations source(settings, "source.test.", "source", k++);
       (void)source.provide<out::Image>();
-      (void)source.provide<out::ModelCamera>();
       declared.push_back(source.take());
     }
     for (const auto& n : names) {

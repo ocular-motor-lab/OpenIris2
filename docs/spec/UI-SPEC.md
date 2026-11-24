@@ -313,13 +313,12 @@ on it. Settings that are one thing (a rectangle, a range) are one row
     carry no step numbers (the PI, 2026-11-19: "don't know when I would use that").
   - **Models in their own color** (the PI, 2026-11-19): their ports, names and lines a gray leaning
     to calibration's violet; a model missing is amber.
-  - **The cameras' model comes out of the source's box** (2026-11-19, PLUGINS-SPEC 8.14 decision
-    6): `oi/model/camera`, each camera's lens and pose and the lights, with a line to every step
-    that reads it, the procedures that fit a model included. The source's card says so and opens
-    Settings · Rig (*Open the rig*), where it's typed in. It replaces the *Rig* box at the start of
+  - **The rig is no box and has no lines** (2026-11-24, PLUGINS-SPEC 8.14; before it, the cameras'
+    model came out of the source's box, 2026-11-19): steps read it from the settings. The source's card
+    opens Settings · Rig (*Open the rig*), where it's typed in. It replaces the *Rig* box at the start of
     the calibration band (2026-11-11, itself in place of the *Target display* box): the screen the
     targets are on isn't in it (`rig.screen.*`, in Calibrate; the target display's, later).
-    A model the band reads that no box makes (one loaded with a calibration file whose step isn't in
+    A model the band reads that no box makes (one loaded with a calibration record whose step isn't in
     the profile) still gets a box of its own, titled by its definition.
   - **Calibration and analysis components are steps like any other**: they get cards and are added
     like them.
@@ -403,7 +402,7 @@ where the camera's region of interest (ROI) is on the sensor; the rest of the se
 Used for:
 
 - **What each camera sees:** under each camera, a **Sees** dropdown: left eye, right eye, both
-  eyes, face, scene, retina, nothing, or a view a component adds (setting `cameras.<N>.sees`; it starts as
+  eyes, face, scene, retina, nothing, or a view a component adds (setting `rig.camera<N>.sees`; it starts as
   the source says, and follows it when the source's cameras change, unless you chose otherwise).
   Which camera tracks which eye follows from it. Each eye's region is a rectangle drawn on its
   camera that you drag and resize; with no region set it's what the source says, all the camera
@@ -1079,7 +1078,8 @@ What the current interface already does, kept as rules:
 | 2026-11-17 | **A panel's y axis: Range and Zero** (the PI): small toggles by its arrows; a fixed range follows the data's median unless Zero is fixed too, with − and + to zoom; saved with the profile. |
 | 2026-11-17 | **The subject's iris width in Calibrate** ([PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iris-as-it-looks-found-at-calibration-set-by-hand), the PI: "I thought we had agreed to have it there to edit it by hand"): the first row of *Models in effect*, and a row under each eye's numbers in *Calibrate by hand*, locked while a model made with it is in effect; *Clear the calibration* beside *Save* and *Load*. The Eyes tab's *Iris diameter* (`iris.manual`) went. |
 | 2026-11-17 | **The largest pupil is the iris** (the PI: "lets not make the max pupil size editable. It should just be iris size"): *Pupil size*, a range, is *Smallest pupil radius* alone; the pupil step looks as far as the iris's radius, the subject's iris width (set in Calibrate) over the pixel size ([PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iris-as-it-looks-found-at-calibration-set-by-hand)). The *Add a tracking step* button reads *Add a step*. |
-| 2026-11-21 | **No *Save the calibration…*** ([12](#12-calibrate), [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-calibration-files)): a run's file, its models and its frames, is the one kind of calibration file (the PI); *Load a calibration…* loads runs, a recording's from its `calibrations/`. |
+| 2026-11-21 | **No *Save the calibration…*** ([12](#12-calibrate), [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-the-calibration-record)): a run's file, its models and its frames, is the one kind of calibration file (the PI); *Load a calibration…* loads runs, a recording's from its `calibrations/`. |
+| 2026-11-24 | ***Save the calibration…* is back, as the record** ([12](#12-calibrate), [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-the-calibration-record); the PI: *"if we lock then really the store becomes the calibration record. Save, load, attach to recording"*): the models in effect and the runs behind them are one record, kept in memory and written when asked (a path, or the system's dialog), the one thing *Load a calibration…* reads; the list of the newest run files went with the run files. |
 | 2026-11-19 | **N targets on a file's fixations** ([12](#12-calibrate), [PLUGINS-SPEC 8.8.3](PLUGINS-SPEC.md#883-n-targets-on-a-files-fixations)): on a file, *Calibrate, N targets* runs on the subject's fixations (*Run on fixations*), not a procedure of its own (the PI's choice). In place of the gaze field: the stretch and how fixations are found, the gaze over time with the clusters, the clusters where they were, and a table to keep or discard each and type in its target. |
 | 2026-11-19 | **A calibration's every-frame step is in the top row** of the Data pipeline, after the eyes, in calibration's color; the calibration row keeps what fits the models and the models the core gives; analysis keeps the third (the PI: "the part of the calibration that calculates the calibrated gaze should move to the top row of the pipeline. It happens every frame"). Settings · Rig draws the rig's frame at the point between the eyes, each axis toward its positive side (the PI: "so we know what's what and what is positive"). |
 | 2026-11-21 | **Pupil smoothing is a subject parameter; pupil softness is gone** (the PI: "I dont know what the pupil softness setting does at all"; "the smoothing should become a subject setting"): softness only moved where the pupil step's rays start, so it changed the pupil in about 1 % of frames (blinks), and its band around the threshold looked like the edge it didn't set. The edge is now halfway between the pupil's level and the iris's on each ray ([plugins](../plugins.md#pupilcentroid)), and the threshold only says what's pupil. The smoothing (`pipeline.pupil.blur`) is per eye, under each eye, its preview the threshold's tint on the image smoothed. |
@@ -1203,16 +1203,17 @@ beside it.
   each model, where it came from, when, by which procedure, and how good
   (the error on left-out targets, the drift one target found after a grid, or "an average eye,
   placed by one target"); the reset arrow forgets it (its calibrated data stops). Loading a profile
-  starts uncalibrated, unless the profile names a calibration. **As built:** every run is saved
-  with its frames (the result says so), the one kind of calibration file (the PI, 2026-11-21: no
-  file of models alone); *Load a calibration…* puts one back, from the newest runs, a path, or the
-  system's dialog (a recording's runs are in its `calibrations/`). One made with other steps opens
+  starts uncalibrated, unless the profile names a calibration. **As built (2026-11-24):** the models
+  in effect and the runs behind them, with their frames, are one calibration record, kept in memory
+  (the result says so); *Save the calibration…* writes it (a path, or the system's dialog) and
+  *Load a calibration…* puts one back, from a path or the system's dialog (a recording keeps its own,
+  `<name>_calibration.json`). One made with other steps opens
   *Other steps*: what differs, with *Use its steps* (only while stopped), *Load anyway* and
-  *Cancel* (`calibration.files`, `calibration.check`, `calibration.load`;
-  [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-calibration-files)). **Clear the
+  *Cancel* (`calibration.save`, `calibration.check`, `calibration.load`;
+  [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-the-calibration-record)). **Clear the
   calibration** (beside them, built 2026-11-17, PLUGINS-SPEC 8.13) forgets every model in effect at
-  once, as each one's reset arrow does for one (`models.reset {}`), and *Load a calibration…* can
-  put any run back, its eye model's iris with it.
+  once, as each one's reset arrow does for one (`models.reset {}`) and the runs behind them go;
+  *Load a calibration…* can put it back, its eye model's iris with it.
 - **One target and the grid:** every gaze calibration has *Start calibration* (the grid) and
   *Drift correction* (one target) ([PLUGINS-SPEC 8.8](PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start)).
   Each procedure is its button, named so (no header line, no *Procedures* heading; the calibration
@@ -1471,7 +1472,7 @@ ANALYSIS STEPS
   none now: every setting with a preview is per eye, 8.2).
 - **Rig** (2026-11-14, the PI: one group called Rig, as Settings, Rig has it): the source's own
   settings first, under its name; then a block per camera, titled
-  with what it sees and its sensor: what it sees (`cameras.<N>.sees`), the region of each eye it
+  with what it sees and its sensor: what it sees (`rig.camera<N>.sees`), the region of each eye it
   sees (`eyes.<eye>.*`), and the source's settings for that camera (`source.<name>.camera<N>.*`,
   the naming every camera source uses, [5.2](#52-cameras-view)). Last in the block, **Place and
   lens:** the camera's rig numbers (`rig.camera<N>.*`: what it's fixed to, the mirror, its place,

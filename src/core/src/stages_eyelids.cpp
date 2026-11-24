@@ -354,7 +354,7 @@ class EyelidsEdgesStage : public Stage {
     // The iris's radius (px), what every size of the search scales with: the outline a step measured
     // this frame, else the iris's width over the pixel size at the pupil (the PI, 2026-11-21: the
     // iris's size where no step measures it, not the pupil's).
-    double ri = iris_px_(v, head_.eye_model, head_.cameras);
+    double ri = iris_px_(v, head_.eye_model);
     if (const auto iris = v.get(iris_); iris.good() && std::isfinite(iris->ellipse.major) && iris->ellipse.major > 0) {
       ri = iris->ellipse.major / 2.0;  // full lengths (SPEC 10.4)
     }
@@ -720,7 +720,7 @@ class EyelidsEdgesStage : public Stage {
     const Point lower_ex{cx + uu_lo, y_lower(uu_lo)};
     // Which corner is the inner one: the nasal side, from the eye and whether the camera sees it
     // through a mirror (the rig).
-    const bool mirror = v.info.camera >= 0 ? rig_of(v.models, head_.cameras)->camera(v.info.camera).mirror : true;
+    const bool mirror = v.info.camera >= 0 ? v.settings.rig().camera(v.info.camera).mirror : true;
     const bool nasal_right = (v.eye() == Eye::Left) == mirror;  // left eye: the subject's right, mirrored to the image's right
     {
       auto& lm = v.write(landmarks_, Status::Good, std::min(agreement[0], agreement[1]));

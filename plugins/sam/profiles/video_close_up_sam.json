@@ -19,7 +19,7 @@
     "blinks.status"
   ],
   "settings": {
-    "cameras.0.sees": "both eyes"
+    "rig.camera0.sees": "both eyes"
   },
   "monitor": {
     "panels": [

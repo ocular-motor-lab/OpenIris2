@@ -94,11 +94,11 @@ TEST_CASE("by the iris: a camera placed below the eye stays there, looking up") 
 TEST_CASE("the cameras: nothing that needs them runs until they're calibrated; by the iris calibrates them") {
   Tracker t;  // the synthetic eyes: their cameras exact (typed)
   t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model"})}});
-  REQUIRE(t.models().get("oi/model/camera"));
+  REQUIRE(t.calibration_list()["rig"]["known"] == true);
   const double exact = camera_rig(*t.settings().snapshot(), 0).focal_px;
-  // A camera not calibrated: no cameras' model, and the 3D eye model's procedures wait.
+  // A camera not calibrated: the cameras aren't known, and the 3D eye model's procedures wait.
   REQUIRE(t.settings().set("rig.camera0.calibration", std::string("none")).empty());
-  CHECK_FALSE(t.models().get("oi/model/camera"));
+  CHECK(t.calibration_list()["rig"]["known"] == false);
   auto waiting = [&] {
     const Json list = t.calibration_list();  // kept: a range over a temporary's member would dangle
     for (const auto& c : list["calibrations"]) {
@@ -133,7 +133,7 @@ TEST_CASE("the cameras: nothing that needs them runs until they're calibrated; b
   t.commands().invoke("tracking.stop");
   CHECK(done["cameras"][0]["calibration"] == "iris");
   CHECK(done["cameras"][1]["calibration"] == "iris");
-  REQUIRE(t.models().get("oi/model/camera"));
+  REQUIRE(t.calibration_list()["rig"]["known"] == true);
   CHECK_FALSE(waiting());
   // The synthetic eyes draw the typical iris at their pixel size at the pupil's depth, 0.46 mm
   // farther than the limbus by the iris takes: its focal length 1.2 % short of theirs, give or take
@@ -171,14 +171,14 @@ TEST_CASE("the cameras: a number a person types types the camera in; forgotten, 
   REQUIRE(t.settings().set("rig.camera0.calibration", std::string("none"), ChangeOrigin::Ui).empty());
   CHECK(known(0) == CameraKnown::None);
   CHECK(camera_rig(*t.settings().snapshot(), 0).focal_px == focal);
-  CHECK_FALSE(t.models().get("oi/model/camera"));
+  CHECK(t.calibration_list()["rig"]["known"] == false);
   // What's stated, not measured (the mirror, what it's fixed to), leaves it so.
   REQUIRE(t.settings().set("rig.camera0.mirror", false, ChangeOrigin::Ui).empty());
   CHECK(known(0) == CameraKnown::None);
   // A measured number typed (its lens, its pose) types it in, in the same change.
   REQUIRE(t.settings().set("rig.camera0.focal_px", 600.0, ChangeOrigin::Ui).empty());
   CHECK(known(0) == CameraKnown::Typed);
-  CHECK(t.models().get("oi/model/camera"));
+  CHECK(t.calibration_list()["rig"]["known"] == true);
   // A procedure's (code's) numbers say how they're known themselves: nothing brought.
   CameraRig rig = camera_rig(*t.settings().snapshot(), 1);
   rig.calibration = CameraKnown::Iris;

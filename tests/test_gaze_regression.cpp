@@ -103,7 +103,6 @@ TEST_CASE("gaze.pupil: a camera slip isn't gaze, a lost glint falls back, and no
   Declarations net(settings, "pipeline.test.", "test.eye", 0);
   const auto pupil = net.provide<out::PupilCenter>();
   const auto glints = net.provide<out::Glints>();
-  (void)net.provide<out::ModelCamera>();  // and the cameras' model, as the source gives it (PLUGINS-SPEC 8.14)
   auto plugin = CalibrationRegistry::instance().create("gaze.pupil");
   REQUIRE(plugin);
   Declarations cd(settings, "calibration.gaze.pupil.", "gaze.pupil", 1);
@@ -185,7 +184,6 @@ TEST_CASE("gaze.pupil: a camera slip isn't gaze, a lost glint falls back, and no
   Settings plain_settings;
   Declarations plain_net(plain_settings, "pipeline.test.", "test.eye", 0);
   const auto plain_pupil = plain_net.provide<out::PupilCenter>();
-  (void)plain_net.provide<out::ModelCamera>();
   auto plain = CalibrationRegistry::instance().create("gaze.pupil");
   Declarations pd(plain_settings, "calibration.gaze.pupil.", "gaze.pupil", 1);
   plain->declare(pd);

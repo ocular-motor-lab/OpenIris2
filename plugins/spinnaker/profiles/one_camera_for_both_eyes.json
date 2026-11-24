@@ -20,7 +20,7 @@
     "blinks.status"
   ],
   "settings": {
-    "cameras.0.sees": "both eyes",
+    "rig.camera0.sees": "both eyes",
     "source.spinnaker.cameras": 1,
     "source.spinnaker.frame_rate": 250.0
   },

@@ -1228,7 +1228,7 @@ class PupilCentroidStage : public Stage {
     declare_pupil_settings(d.settings(), h_);
     (void)d.require<out::Image>("The eye's image.");
     eye_model_ = d.can_use<out::ModelEye>("The pixel size a calibration measured on the iris: how wide the largest pupil is.");
-    cameras_ = d.require<out::ModelCamera>("The pixel size at the eye before a calibration: how wide the largest pupil is.");
+    d.reads_rig("The pixel size at the eye before a calibration: how wide the largest pupil is.");
     approx_ = d.can_use<out::PupilApproxCenter>("Where to start looking; without it, the stage makes its own first pass.");
     approx_size_ = d.can_use<out::PupilApproxSize>("How far from it to look first.");
     center_ = d.provide<out::PupilCenter>("Area centroid.");
@@ -1268,7 +1268,7 @@ class PupilCentroidStage : public Stage {
   /// The largest pupil this view can show (px): the iris's radius (IrisRadiusOf). Unknown (no iris
   /// width or no pixel size): as far as the eye's region reaches.
   double largest(const ViewContext& v) {
-    if (const double r = iris_px_(v, eye_model_, cameras_); r > 0) return r;
+    if (const double r = iris_px_(v, eye_model_); r > 0) return r;
     const Rect r = eye_region(v.image);
     return std::hypot(r.width, r.height);
   }
@@ -1281,7 +1281,6 @@ class PupilCentroidStage : public Stage {
   Out<out::PupilEllipse> ellipse_;
   Out<out::PupilContour> contour_;
   ModelIn eye_model_;
-  ModelIn cameras_;
   IrisRadiusOf iris_px_;
 };
 

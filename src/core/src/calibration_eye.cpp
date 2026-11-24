@@ -427,8 +427,7 @@ class EyeModelCalibration : public Calibration {
     iris_ = d.can_use<out::IrisSize>("By hand: the iris's width in the image, the pixel size to start from.");
     ellipse_ = d.can_use<out::PupilEllipse>(
         "From eye movements: the pupil's edge, where the iris starts, and how round it is (the reference moment).");
-    cameras_ = d.require<out::ModelCamera>(
-        "Each eye's camera, its lens and pose, and the lights: where to start from (PLUGINS-SPEC 8.14).");
+    d.reads_rig("Each eye's camera, its lens and pose, and the lights: where to start from (PLUGINS-SPEC 8.14).", true);
     eye_model_ = d.provide<out::ModelEye>("The eye's geometry, as the camera sees it.");
     head_model_ = d.provide<out::ModelHead>(
         "Where each eye is in the head, and where the head was, when a procedure finds where the eyes are "
@@ -498,16 +497,14 @@ class EyeModelCalibration : public Calibration {
                  "Drift correction",
                  "One look at the center target.",
                  {{"oi/pupil/center", "At the target."},
-                  {"oi/glints", "With use_glints.", false},
-                  {"oi/model/camera", "The eye's camera: where to start from."}},
+                  {"oi/glints", "With use_glints.", false}},
                  {{"oi/model/eye", "Where each eye is in the image; the rest kept, or typical values."},
                   {"oi/model/head", "Where each eye is in the head, and where the head was."}}});
     procedures.push_back({"grid",
                  "Start calibration",
                  "Targets on a grid (9 by default); the subject looks at each until it moves.",
                  {{"oi/pupil/center", "At each target."},
-                  {"oi/glints", "With use_glints.", false},
-                  {"oi/model/camera", "The eye's camera: where to start from."}},
+                  {"oi/glints", "With use_glints.", false}},
                  {{"oi/model/eye", "The eye's geometry, fitted."},
                   {"oi/model/head", "Where each eye is in the head, and where the head was."}}});
     procedures.push_back({"by_hand",
@@ -516,8 +513,7 @@ class EyeModelCalibration : public Calibration {
                  {{"oi/pupil/center", "On the frame."},
                   {"oi/glints", "Where the cornea starts.", false},
                   {"oi/iris/size", "The pixel size to start from.", false},
-                  {"oi/eyelids/landmarks", "Where the eye's corners start.", false},
-                  {"oi/model/camera", "The eye's camera: its direction from the eye, and the lights."}},
+                  {"oi/eyelids/landmarks", "Where the eye's corners start.", false}},
                  {{"oi/model/eye", "The eye model, as placed."},
                   {"oi/model/head", "Where each eye is in the head, and where the head was."}}});
     procedures.push_back({"movements",
@@ -526,8 +522,7 @@ class EyeModelCalibration : public Calibration {
                  {{"oi/pupil/center", "On every frame."},
                   {"oi/pupil/ellipse", "The pupil's edge, where the iris starts, and how round it is."},
                   {"oi/glints", "Left out of the iris; where it starts.", false},
-                  {"oi/eyelids/landmarks", "Where the eye's corners start.", false},
-                  {"oi/model/camera", "The eye's camera: its direction from the eye, and the lights."}},
+                  {"oi/eyelids/landmarks", "Where the eye's corners start.", false}},
                  {{"oi/model/eye", "Each globe where its iris unwraps the same on every frame, as placed by hand otherwise."},
                   {"oi/model/head", "Where each eye is in the head, and where the head was."}}});
     // The signal's description, in place of the above, and its inputs: every procedure fits from
@@ -602,7 +597,7 @@ class EyeModelCalibration : public Calibration {
   /// takes, its iris, pupil and glints, and the pattern read on it through that eye model. One
   /// target sets it when there's none or torsion_with_one_target says so; otherwise the reference in
   /// effect stays, and the torsion step reads its frame again through the new eye model. None when no
-  /// frame kept its cameras' images (a fit from a calibration file).
+  /// frame kept its cameras' images (a fit from a calibration record).
   void add_torsion_reference(const std::string& procedure, const std::vector<TaggedSample>& samples, const Models& models,
                              const SettingsSnapshot& s, FitResult& result) const {
     if (procedure == "one_point" && !s.get(torsion_one_) && models.get(torsion_model_)) return;
@@ -737,7 +732,7 @@ class EyeModelCalibration : public Calibration {
     }
     if (!std::isfinite(expected)) {
       EyeView view;
-      const auto rig = rig_of(models, cameras_);
+      const auto rig = s.rig_ptr();
       if (eye_view_of(sample, *rig, e, view) && view.mm_per_px > 0) expected = kTypicalIrisMm / view.mm_per_px;
     }
     if (!(expected > 0)) return false;
@@ -894,7 +889,7 @@ class EyeModelCalibration : public Calibration {
                                 double iris_px) const {
     const SampleBlock& sample = *frame.sample;
     const auto current = models.get(eye_model_);
-    const auto rig = rig_of(models, cameras_);
+    const auto rig = s.rig_ptr();
     EyeView view;
     if (!eye_view_of(sample, *rig, e, view)) return Json();
     const int v = sample.layout().view_of(static_cast<Eye>(e));
@@ -1078,7 +1073,7 @@ class EyeModelCalibration : public Calibration {
 
   void apply(SampleBlock& s, const Models& models, const SettingsSnapshot& settings) override {
     const auto eye = models.get(eye_model_);
-    const auto rig = rig_of(models, cameras_);
+    const auto rig = settings.rig_ptr();
     if (eye != decoded_eye_) decode(eye);
     place_eyes(s, settings, models, rig);
     std::array<BothEyesGaze::EyeGaze, kEyeCount> both{};
@@ -1214,7 +1209,7 @@ class EyeModelCalibration : public Calibration {
       lights_[i] = lights_at_calibration_[i];
     }
     if (!settings.get(follow_head_)) return;
-    const GlobeInputs in{position_, head_, slip_, cameras_, {}, {}};  // its own models, given below
+    const GlobeInputs in{position_, head_, slip_, {}, {}};  // its own models, given below
     for (int e = 0; e < kEyeCount; ++e) {
       const auto i = static_cast<std::size_t>(e);
       const Decoded& m = eyes_[i];
@@ -1639,7 +1634,7 @@ class EyeModelCalibration : public Calibration {
     const bool glints = s.get(use_glints_);
     const auto current = models.get(eye_model_);
     const auto placed_at = models.get(head_model_);  // where it last found the eyes
-    const auto rig = rig_of(models, cameras_);
+    const auto rig = s.rig_ptr();
     Model m;
     m.id = eye_model_.id();
     m.source = "fitted";
@@ -1787,7 +1782,7 @@ class EyeModelCalibration : public Calibration {
     const auto current = models.get(eye_model_);
     const auto placed_at = models.get(head_model_);  // where it last found the eyes
     const bool glints = s.get(use_glints_);
-    const auto rig = rig_of(models, cameras_);
+    const auto rig = s.rig_ptr();
     Model eye;
     eye.id = eye_model_.id();
     eye.source = "fitted";
@@ -1956,7 +1951,6 @@ class EyeModelCalibration : public Calibration {
   Param<bool> follow_head_;
   In<out::HeadSlip> slip_;
   In<out::HeadPosition> position_;
-  ModelIn cameras_;                                   // the cameras' model (PLUGINS-SPEC 8.14)
   ModelOut eye_model_, head_model_, torsion_model_;  // what it fits
   Param<bool> torsion_one_;  // Drift correction also sets the torsion reference
   std::string torsion_one_path_;
@@ -2075,7 +2069,7 @@ class EyeModelCalibration : public Calibration {
   class MovementsRun : public CalibrationRun {
    public:
     MovementsRun(const EyeModelCalibration& cal, RunControl& core)
-        : cal_(cal), core_(core), models_(core.models()), settings_(core.settings()), rig_(rig_of(models_, cal.cameras_)),
+        : cal_(cal), core_(core), models_(core.models()), settings_(core.settings()), rig_(settings_->rig_ptr()),
           started_(now()) {
       const auto head = models_.get(cal_.head_model_);
       head_ = head ? calibrated_head(head->values) : Pose{};
@@ -2767,7 +2761,7 @@ class EyeModelCalibration : public Calibration {
     if (!frame.sample) return {{"eyes", eyes}};
     const auto current = models.get(head_model_);
     const Pose head = current ? calibrated_head(current->values) : Pose{};  // where a fit starts (in_head)
-    const auto rig = rig_of(models, cameras_);
+    const auto rig = s.rig_ptr();
     const bool zero = frame.placed.value("zero", false);
     for (int e = 0; e < kEyeCount; ++e) {
       if (!frame.placed.contains(eye_key(e))) continue;
@@ -2832,7 +2826,7 @@ class EyeModelCalibration : public Calibration {
     m.values = {{"drift", Json::array()}};
     m.quality = {{"by_hand", !by_iris}, {"zero", zero}};
     if (by_iris) m.quality["by_iris"] = placed.value("quality", Json::object());
-    const auto rig = rig_of(models, cameras_);
+    const auto rig = s.rig_ptr();
     std::string summary;
     auto note = [&](const std::string& text) { summary += std::string(summary.empty() ? "" : "; ") + text; };
     int done = 0;
@@ -3289,7 +3283,7 @@ bool globe_in_view(const SampleBlock& sample, const Rig& rig, const Model* model
 }
 
 void GlobeInputs::declare(Declarations& d, std::string eye_model_note) {
-  cameras = d.require<out::ModelCamera>("The eye's camera and the lights, where the globe shows in it (PLUGINS-SPEC 8.14).");
+  d.reads_rig("The eye's camera and the lights, where the globe shows in it (PLUGINS-SPEC 8.14).");
   eye_model = d.can_use<out::ModelEye>(std::move(eye_model_note));
   head_model = d.can_use<out::ModelHead>("Where the eye is in the head, and where the head was (PLUGINS-SPEC 8.14).");
   position = d.can_use<out::HeadPosition>("The head this frame (head.fixed, head.sensor): where the globe is now.");
@@ -3299,7 +3293,7 @@ void GlobeInputs::declare(Declarations& d, std::string eye_model_note) {
 }
 
 const GlobeInView& GlobeOf::operator()(const ViewContext& v, const GlobeInputs& in) {
-  return (*this)(v.sample, rig_of(v.models, in.cameras), v.models.get(in.eye_model), v.models.get(in.head_model),
+  return (*this)(v.sample, v.settings.rig_ptr(), v.models.get(in.eye_model), v.models.get(in.head_model),
                  index(v.eye()), v.info.camera, in);
 }
 
@@ -3419,9 +3413,9 @@ bool EyeModelOnImage::operator()(const SampleBlock& sample, int view, const Quat
   return eye_in_image(now, orientation, out);
 }
 
-double IrisRadiusOf::operator()(const ViewContext& v, const ModelIn& eye_model, const ModelIn& cameras) {
+double IrisRadiusOf::operator()(const ViewContext& v, const ModelIn& eye_model) {
   auto model = v.models.get(eye_model);
-  auto rig = rig_of(v.models, cameras);
+  auto rig = v.settings.rig_ptr();
   if (&v.settings != settings_ || model != model_ || rig != rig_ || v.info.camera != camera_) {
     settings_ = &v.settings;
     model_ = std::move(model);

@@ -20,11 +20,11 @@
     "blinks.status"
   ],
   "settings": {
-    "cameras.0.sees": "both eyes",
-    "cameras.1.sees": "left eye",
-    "cameras.2.sees": "right eye",
-    "cameras.3.sees": "left eye",
-    "cameras.4.sees": "right eye",
+    "rig.camera0.sees": "both eyes",
+    "rig.camera1.sees": "left eye",
+    "rig.camera2.sees": "right eye",
+    "rig.camera3.sees": "left eye",
+    "rig.camera4.sees": "right eye",
     "pipeline.pupil.min_radius.left_2": 40.0,
     "pipeline.pupil.min_radius.left_3": 15.0,
     "pipeline.pupil.min_radius.right_2": 40.0,

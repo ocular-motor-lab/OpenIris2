@@ -38,7 +38,7 @@ SHA-256 of the files used so far.
 Two profiles: **Video of the face (SAM)**, when the whole face shows (`face.mediapipe` and
 `eyes.mediapipe` find each eye's region, `iris.sam` the iris in it, the eye's corners on the face
 the head), and **Video close-up (SAM)**, when the eyes are close up and there's no whole face: then
-a rectangle per eye on the camera (`eyes.left.*`, `eyes.right.*`, with `cameras.0.sees` = `both
+a rectangle per eye on the camera (`eyes.left.*`, `eyes.right.*`, with `rig.camera0.sees` = `both
 eyes`; the subject's right eye is on the image's left), and `head.skin` follows the skin around
 each eye for the head. Set each rectangle around the eye, the eye in its middle with some skin
 around it (lids, brow, cheek), and inside the picture: the middle 80% × 56% is left out as the
@@ -56,7 +56,7 @@ with `regions.json` such as
 
 ```json
 {
-  "cameras.0.sees": "both eyes",
+  "rig.camera0.sees": "both eyes",
   "eyes.right.x": 100, "eyes.right.y": 250, "eyes.right.width": 440, "eyes.right.height": 270,
   "eyes.left.x": 790, "eyes.left.y": 250, "eyes.left.width": 460, "eyes.left.height": 270,
   "rig.camera0.mirror": false,

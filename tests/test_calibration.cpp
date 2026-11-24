@@ -116,16 +116,11 @@ TEST_CASE("the model store replaces and clears the fitted models, and keeps the 
   CHECK(store.all().size() == 1);
   store.clear("oi/model/gaze_pupil");
   CHECK_FALSE(store.get("oi/model/gaze_pupil"));
-  // The cameras' model, given (PLUGINS-SPEC 8.14): read like the others, never listed with the
-  // fitted ones nor cleared with them.
-  store.give({"oi/model/camera", "typed in", "source", kNaN, "", {{"cameras", Json::array()}}, {}});
   store.set({"oi/model/gaze_pupil", "fitted", "test", kNaN, "", {{"a", 3}}, {}});
-  REQUIRE(store.get("oi/model/camera"));
   CHECK(store.all().size() == 1);
-  REQUIRE(store.given().size() == 1);
   store.clear_all();
   CHECK_FALSE(store.get("oi/model/gaze_pupil"));
-  CHECK(store.get("oi/model/camera"));
+  CHECK(store.all().empty());
 }
 
 TEST_CASE("calibrations describe their procedures in the catalog") {
@@ -324,8 +319,6 @@ struct HeadBench {
     REQUIRE(sensor);
     REQUIRE(fixed);
     REQUIRE(reference);
-    // The cameras' model, as the core keeps it (PLUGINS-SPEC 8.14): made again when the rig changes.
-    settings.on_change([this](const SettingsChange&) { models.give(camera_model(*settings.snapshot(), "typed in")); });
     for (const int c : {0, 1}) {
       declare_camera_rig(settings, c);
       CameraRig rig;
@@ -335,7 +328,6 @@ struct HeadBench {
     Declarations given(settings, "test.", "test.given", 0);
     tracker = given.provide<out::HeadTrackerPose>();
     camera = given.provide<out::HeadCameraPose>();
-    (void)given.provide<out::ModelCamera>(); // and the cameras' model, as the source gives it (PLUGINS-SPEC 8.14)
     Declarations s(settings, "pipeline.head.sensor.", "head.sensor", 1);
     sensor->declare(s);
     Declarations r(settings, "calibration.head.reference.", "head.reference", 2);

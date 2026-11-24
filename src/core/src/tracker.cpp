@@ -10,6 +10,7 @@
 #include "openiris/rig.hpp"
 #include "openiris/version.hpp"
 #include "openiris/steps.hpp"
+#include "openiris/model_files.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -163,7 +164,7 @@ Tracker::Tracker() {
                            "How long the live threads spin before sleeping while waiting for a frame. Spinning keeps a core busy "
                            "but avoids wake-up delays of up to milliseconds (0 saves power).",
                            Live::Idle);
-  // Which camera shows each eye comes from what each camera sees (cameras.<N>.sees, declared with
+  // Which camera shows each eye comes from what each camera sees (rig.camera<N>.sees, declared with
   // the source). Here: where each eye is in its camera's image. Dynamic: the regions are dragged in
   // the Cameras view while tracking (UI-SPEC 5.2).
   for (const char* eye : {"left", "right"}) {
@@ -267,10 +268,6 @@ Tracker::Tracker() {
     };
     if (c.schema) add("settings.schema");
     // The rig is the profile's (PLUGINS-SPEC 8.9): edited, it's an unsaved change like any other.
-    // The cameras' model is made from the rig's settings (PLUGINS-SPEC 8.14): again when they change.
-    bool rig = c.schema;
-    for (const auto& [path, value] : c.values) rig = rig || path.rfind("rig.", 0) == 0;
-    if (rig) update_camera_model();
     for (const auto& [path, value] : c.values) {
       // Debug mode off: no debug image is made from the next frame (PLUGINS-SPEC 10).
       if (path == kDebugMode && std::holds_alternative<bool>(value) && !std::get<bool>(value)) {
@@ -279,8 +276,7 @@ Tracker::Tracker() {
       }
       if (path == "recording.folder" && std::holds_alternative<std::string>(value)) warn_if_synced(std::get<std::string>(value));
       add("profile");
-      if (path.rfind("cameras.", 0) == 0 || path.rfind("eyes.", 0) == 0 || path.rfind("source.", 0) == 0 ||
-          path.rfind("rig.", 0) == 0) {
+      if (path.rfind("eyes.", 0) == 0 || path.rfind("source.", 0) == 0 || path.rfind("rig.", 0) == 0) {
         add("source");
       }
       if (path.rfind("recording.", 0) == 0) add("recording");
@@ -780,8 +776,7 @@ void Tracker::declare_plugins() {
   std::vector<Ref> refs;
   std::vector<ComponentDeclaration> first;
   // The source's outputs come first (PLUGINS-SPEC 9.1): producer 0. Its own, when it gives any,
-  // and the cameras' model, every source's, which the core makes from the rig's settings
-  // (PLUGINS-SPEC 8.14, update_camera_model()).
+  // and the cameras' images.
   bool source_writes = false;
   auto declare_source = [&](int k) -> std::optional<ComponentDeclaration> {
     if (!source_) return std::nullopt;
@@ -792,9 +787,6 @@ void Tracker::declare_plugins() {
     for (const auto& image : camera_images(*source_, *settings_.snapshot())) {
       if (const OutputDef* def = OutputCatalog::instance().find(image.id)) d.provide(*def, image.note);
     }
-    (void)d.provide<out::ModelCamera>(
-        "Each camera: its lens, its pose from the point between the eyes, whether it sees through a mirror, what "
-        "it's fixed to, and the lights; typed in (Settings, Rig) or the source's.");
     return d.take();
   };
   bool with_source = false;
@@ -946,10 +938,8 @@ void Tracker::declare_plugins() {
     Declarations d(settings_, "calibration." + calibration_steps_[i].id + ".", calibration_steps_[i].id, k++);
     calibrations_[i]->declare(d);
     decls.push_back(d.take());
-    // Whether it needs the cameras' model (PLUGINS-SPEC 8.14 (d)): then it waits for the cameras.
-    for (const auto& in : decls.back().inputs) {
-      if (in.required && in.def != nullptr && in.def->id == out::ModelCamera::kId) calibration_reads_cameras_[i] = true;
-    }
+    // Whether it needs the cameras to be known (PLUGINS-SPEC 8.14 (d)): then it waits for them.
+    calibration_reads_cameras_[i] = decls.back().needs_known_rig;
   }
   // Those that read ahead run after the calibrations (they may read gaze), beside the live path.
   declare_eye_steps(live_eye_steps_, model.size());
@@ -1231,7 +1221,7 @@ std::vector<EyeRegion> Tracker::views() const {
   std::vector<EyeRegion> together;  // views of both eyes at once, after the eyes'
   const int given = views_given_.load();
   for (int c = 0; c < static_cast<int>(cams.size()); ++c) {
-    const int i = settings_.index_of("cameras." + std::to_string(c) + ".sees");
+    const int i = settings_.index_of(camera_sees_path(c));
     const std::string sees = i < 0 ? default_camera_view(c) : std::get<std::string>(snap->value(i));
     // A camera that sees the face gives the views its frame-set steps give (PLUGINS-SPEC 19.4):
     // each eye's (eye regions), one of both eyes together (a strip), or none.
@@ -1325,7 +1315,7 @@ Json Tracker::source_contract() const {
   const auto cams = source_->cameras();
   for (int c = 0; c < static_cast<int>(cams.size()); ++c) {
     std::string view = camera_view_of(*source_, c);
-    const int i = settings_.index_of("cameras." + std::to_string(c) + ".sees");
+    const int i = settings_.index_of(camera_sees_path(c));
     if (i >= 0) {
       if (const auto* v = std::get_if<std::string>(&snap->value(i))) view = *v;
     }
@@ -1365,7 +1355,7 @@ std::vector<CameraImage> camera_images(const FrameSource& source, const Settings
   const auto cams = source.cameras();
   for (int c = 0; c < static_cast<int>(cams.size()); ++c) {
     std::string view = camera_view_of(source, c);
-    if (const int i = settings.index_of("cameras." + std::to_string(c) + ".sees"); i >= 0) {
+    if (const int i = settings.index_of(camera_sees_path(c)); i >= 0) {
       if (const auto* v = std::get_if<std::string>(&settings.value(i))) view = *v;
     }
     if (view == "nothing") continue;
@@ -1590,7 +1580,7 @@ Json Tracker::calibration_list() const {
     on_file = playback_.has_value();
   }
   const auto produced = produced_outputs();
-  const bool cameras_known = models_.get(out::ModelCamera::kId) != nullptr;
+  const bool cameras_known = rig_known();
   Json calibrations = Json::array();
   // Which eyes the next run's targets are for (PLUGINS-SPEC 20.4): calibration.eyes.
   const std::string eyes = std::get<std::string>(snap->value(settings_.index_of("calibration.eyes")));
@@ -1649,8 +1639,6 @@ Json Tracker::calibration_list() const {
   for (const auto& m : models_.all()) models.push_back(m->to_json());
   // What the core gives that steps read like models, not fitted: the cameras' model (PLUGINS-SPEC
   // 8.14), with where the rig came from and its values (an interface draws the eye model through it).
-  Json given = Json::array();
-  for (const auto& m : models_.given()) given.push_back(m->to_json());
   // Whether the source draws the targets (a headset): then only the screen's distance applies.
   bool drawn = false;
   {
@@ -1659,7 +1647,7 @@ Json Tracker::calibration_list() const {
   }
   return {{"calibrations", calibrations},
           {"models", models},
-          {"given", given},
+          {"rig", {{"known", cameras_known}, {"origin", rig_origin()}}},
           {"cameras", cameras_status()},
           {"eyes", eyes},
           {"drawn_by_source", drawn}};
@@ -1801,8 +1789,6 @@ Json Tracker::cameras_by_iris(const Json& p) {
       said += buf;
     }
   }
-  // The rig is the profile's (PLUGINS-SPEC 8.9): an unsaved change, saved with it.
-  update_camera_model();
   add_event("cameras", "Cameras calibrated by the iris: " + said);
   return {{"cameras", cameras_status()}, {"message", said}};
 }
@@ -1975,8 +1961,6 @@ Json Tracker::cameras_by_target(const Json& p) {
     for (const auto& [c, rig] : fitted) {
       set_camera_rig(settings_, c, rig, ChangeOrigin::Code);
     }
-    // The rig is the profile's (PLUGINS-SPEC 8.9): an unsaved change, saved with it.
-    update_camera_model();
     add_event("cameras", "Cameras calibrated with the printed dot grid: " + said);
   }
   return {{"results", std::move(results)}, {"cameras", cameras_status()}, {"message", said}};
@@ -2023,13 +2007,7 @@ class Tracker::RunCore : public RunControl {
   [[nodiscard]] SettingsSnapshotPtr settings() const override { return t_.settings_.snapshot(); }
   [[nodiscard]] Models models() const override { return Models(&t_.models_); }
   [[nodiscard]] std::shared_ptr<const Model> model(const std::string& id) const override { return t_.models_.get(id); }
-  [[nodiscard]] Rig rig() const override {
-    Rig rig;
-    for (const auto& m : t_.models_.given()) {
-      if (m->id == out::ModelCamera::kId) rig = rig_from_values(m->values);
-    }
-    return rig;
-  }
+  [[nodiscard]] std::shared_ptr<const Rig> rig() const override { return t_.settings_.snapshot()->rig_ptr(); }
   [[nodiscard]] bool on_file() const override {
     std::lock_guard lock(t_.profile_mutex_);
     return t_.playback_.has_value();
@@ -2122,7 +2100,7 @@ void Tracker::start_procedure(const std::string& component, const std::string& p
   if (!info) throw CommandError("\"" + component + "\" has no procedure \"" + procedure + "\"");
   if (!info->needs_model.empty() && !models_.get(info->needs_model)) throw CommandError(info->needs);
   for (std::size_t i = 0; i < calibrations_.size() && i < calibration_reads_cameras_.size(); ++i) {
-    if (calibrations_[i].get() == found && calibration_reads_cameras_[i] && !models_.get(out::ModelCamera::kId)) {
+    if (calibrations_[i].get() == found && calibration_reads_cameras_[i] && !rig_known()) {
       throw CommandError(kCamerasNotCalibrated);
     }
   }
@@ -2271,14 +2249,14 @@ Json Tracker::calibration_status() const {
   {
     std::lock_guard lock(procedure_mutex_);
     j = {{"active", run_.active}, {"result", last_result_}};
-    // The last result's models no longer in effect (a profile's calibration loaded, a file, a clear,
-    // another run): it says what replaced them, rather than standing beside them.
-    if (last_result_.is_object() && last_result_.value("file", Json()).is_string()) {
-      const std::string file = last_result_["file"].get<std::string>();
+    // The last result's models no longer in effect (a profile's calibration loaded, a clear, another
+    // run): it says what replaced them, rather than standing beside them.
+    if (last_result_.is_object() && last_result_.value("run", Json()).is_string()) {
+      const std::string run = last_result_["run"].get<std::string>();
       for (const auto& id : last_result_.value("models", Json::array())) {
         const auto m = models_.get(id.get<std::string>());
-        if (m && m->file == file) continue;
-        j["result"]["replaced"] = {{"model", id}, {"by", m ? (m->file.empty() ? Json(m->by) : Json(m->file)) : Json()}};
+        if (m && m->run == run) continue;
+        j["result"]["replaced"] = {{"model", id}, {"by", m ? (m->run.empty() ? Json(m->by) : Json(m->run)) : Json()}};
         break;
       }
     }
@@ -2484,11 +2462,11 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
     if (m.by.find(':') == std::string::npos) m.by += ": " + c.procedure;
     if (!c.info.fixations.is_null()) m.by += ", on fixations";  // the targets typed in (PLUGINS-SPEC 8.8.3)
   }
-  // Its file, fitted or not (PLUGINS-SPEC 8.7). A model updated from one loaded from a file (a
-  // drift check) names that file.
+  // The run is kept with its models (PLUGINS-SPEC 8.7). A model updated from one a run fitted (a
+  // drift check) names that run.
   for (const auto& m : r.models) {
     for (const auto& b : c.info.models_before) {
-      if (b.id == m.id && !b.file.empty()) c.info.from = b.file;
+      if (b.id == m.id && !b.run.empty()) c.info.from = b.run;
     }
   }
   // The frames collected (one chosen on a file counts several times in the fit).
@@ -2504,7 +2482,6 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
   if (c.calibration) {
     ModelStore fitted_store;
     for (const auto& m : r.models) fitted_store.set(m);
-    if (const auto cameras = models_.get(out::ModelCamera::kId)) fitted_store.give(*cameras);
     std::map<int, std::vector<const TaggedSample*>> by_target;
     for (std::size_t i = 0; i < c.samples.size(); ++i) {
       const auto& t = c.samples[i];
@@ -2546,7 +2523,9 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
       }
     }
   }
-  const std::string file = save_calibration_run(std::move(c.info), r, c.samples, c.images.get());
+  // A fit that gave no models has no run worth keeping: what it says is in its message.
+  std::optional<RunRecord> kept;
+  if (!r.models.empty()) kept = make_run(std::move(c.info), r, c.samples, c.images.get());
   std::shared_ptr<LiveRun> ended;
   {
     // The models, the result and the end of the procedure, all at once: whoever reads the status
@@ -2554,16 +2533,22 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
     std::lock_guard lock(procedure_mutex_);
     if (!run_.active || !run_.fitting) return;
     Json made = Json::array();  // the models it made, to say when they're replaced
+    StoreContents fitted_now;
+    if (kept) {
+      kept->id = models_.unused_run_id(kept->id);
+      fitted_now.runs.push_back(std::make_shared<const RunRecord>(*kept));
+    }
     for (auto& m : r.models) {
-      m.file = file;
+      if (kept) m.run = kept->id;
       made.push_back(m.id);
       fitted.push_back(m.to_json());
-      models_.set(std::move(m));
+      fitted_now.models.push_back(std::move(m));
     }
+    models_.add(fitted_now);
     for (const auto& id : r.cleared) models_.clear(id);
     last_result_ = {{"ok", r.ok}, {"component", c.calibration ? c.calibration->name() : ""}, {"procedure", c.procedure},
                     {"message", r.message}, {"time", wall}, {"samples", count}, {"eyes", eyes},
-                    {"file", file.empty() ? Json() : Json(file)}, {"models", made}};
+                    {"run", kept ? Json(kept->id) : Json()}, {"models", made}};
     last_points_ = {{"time", wall}, {"targets", std::move(result_targets)}};
     if (!c.window.is_null()) last_result_["window"] = c.window;  // over a stretch of a file
     ended = std::move(run_.live);  // let go after the lock: the run's threads end with it
@@ -2601,8 +2586,8 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
   changed({"calibration"});
 }
 
-std::string Tracker::save_calibration_run(CalibrationRunInfo info, const FitResult& result,
-                                         const std::vector<TaggedSample>& samples, const std::vector<HeldImage>* images) {
+std::optional<RunRecord> Tracker::make_run(CalibrationRunInfo info, const FitResult& result,
+                                           const std::vector<TaggedSample>& samples, const std::vector<HeldImage>* images) {
   try {
     std::vector<const OutputDef*> inputs;
     {
@@ -2621,51 +2606,25 @@ std::string Tracker::save_calibration_run(CalibrationRunInfo info, const FitResu
         info.settings[path] = value;
       }
     }
-    info.pipeline = pipeline_config();
-    info.calibration = calibration_config();
     const auto snap = settings_.snapshot();
-    auto text = [&](const char* path) { return std::get<std::string>(snap->value(settings_.index_of(path))); };
-    info.participant = text("recording.participant");
-    const fs::path folder = fs::path(text("recording.folder")) / "calibrations";
-    const std::string name = calibration_file_name(info.participant, info.component, info.procedure);
-    // Images kept with it are named after it: <file>_camera<N>.png, beside it (PLUGINS-SPEC 8.8.1).
-    const std::string stem = free_calibration_path(folder, name).stem().string();
-    if (images) {
-      for (const auto& im : *images) {
-        info.images.push_back({{"file", stem + "_camera" + std::to_string(im.camera) + ".png"},
-                               {"camera", im.camera},
-                               {"roi", {im.roi.x, im.roi.y, im.roi.width, im.roi.height}}});
-      }
-    }
-    const Json content = calibration_file_json(info, result, samples, inputs);
-    const fs::path path = write_calibration_file(content, folder, name);
-    if (images) {
-      for (std::size_t k = 0; k < images->size(); ++k) {
-        const HeldImage& im = (*images)[k];
-        const fs::path file = path.parent_path() / info.images[k]["file"].get<std::string>();
-        if (!fs::exists(file)) write_gray_png(file, im.width, im.height, im.gray.data());
-      }
-    }
-    add_event("calibration", "saved: " + path.string());
-    return path.string();
+    info.participant = std::get<std::string>(snap->value(settings_.index_of("recording.participant")));
+    return make_run_record(info, result, samples, inputs, images);
   } catch (const std::exception& e) {
-    add_event("calibration", std::string("couldn't save the calibration: ") + e.what());
-    return {};
+    add_event("calibration", std::string("couldn't keep the run: ") + e.what());
+    return std::nullopt;
   }
 }
 
-Json Tracker::calibration_in_effect() const {
-  Json models = Json::array();
-  for (const auto& m : models_.all()) models.push_back(m->to_json());
-  return {{"pipeline", pipeline_config()}, {"calibration", calibration_config()}, {"models", models}};
+std::string Tracker::calibration_record() const {
+  return calibration_record_text(pipeline_config(), calibration_config(), models_.contents());
 }
 
 namespace {
 
-/// A calibration file to load or check: a run's (PLUGINS-SPEC 8.7, the only kind).
+/// A calibration record to load or check (PLUGINS-SPEC 8.7).
 Json read_calibration(const std::string& file) {
   try {
-    return read_calibration_file(file);
+    return read_calibration_record(file);
   } catch (const std::exception& e) {
     throw CommandError(e.what());
   }
@@ -2673,20 +2632,39 @@ Json read_calibration(const std::string& file) {
 
 }  // namespace
 
+Json Tracker::save_calibration(const std::string& file) const {
+  const StoreContents contents = models_.contents();
+  if (contents.models.empty()) throw CommandError("nothing is calibrated: no model is in effect to save");
+  try {
+    write_calibration_record(file, calibration_record_text(pipeline_config(), calibration_config(), contents));
+  } catch (const std::exception& e) {
+    throw CommandError(e.what());
+  }
+  Json models = Json::array(), runs = Json::array();
+  for (const auto& m : contents.models) models.push_back(m.id);
+  for (const auto& r : contents.runs) runs.push_back(r->id);
+  return {{"file", file}, {"models", models}, {"runs", runs}};
+}
+
 Json Tracker::check_calibration(const std::string& file) const {
-  const Json content = read_calibration(file);
-  Json ids = Json::array();
-  for (const auto& m : content.value("models", Json::array())) ids.push_back(m.value("id", ""));
+  const Json record = read_calibration(file);
+  Json ids = Json::array(), runs = Json::array();
+  for (const auto& m : record.value("models", Json::array())) ids.push_back(m.value("id", ""));
+  for (const auto& r : record.value("runs", Json::array())) {
+    runs.push_back({{"id", r.value("id", "")},
+                    {"component", r.value("component", "")},
+                    {"procedure", r.value("procedure", "")},
+                    {"name", r.value("name", "")},
+                    {"time", r.value("time", "")}});
+  }
   Json differences = Json::array();
-  for (auto& d : calibration_pipeline_differences(content, pipeline_config(), calibration_config())) differences.push_back(d);
+  for (auto& d : calibration_pipeline_differences(record, pipeline_config(), calibration_config())) differences.push_back(d);
   return {{"file", file},
-          {"component", content.value("component", "")},
-          {"procedure", content.value("procedure", "")},
-          {"name", content.value("name", "")},
-          {"time", content.value("time", "")},
+          {"time", record.value("time", "")},
           {"models", ids},
-          {"pipeline", content["pipeline"]},
-          {"calibration", content["calibration"]},
+          {"runs", runs},
+          {"pipeline", record["pipeline"]},
+          {"calibration", record["calibration"]},
           {"differences", differences}};
 }
 
@@ -2698,12 +2676,18 @@ Json Tracker::load_calibration(const std::string& file, const std::string& pipel
   if (!pipeline.empty() && pipeline != "use" && pipeline != "keep") {
     throw CommandError("pipeline is \"use\" (its steps) or \"keep\" (the steps in use), not \"" + pipeline + "\"");
   }
-  const Json content = read_calibration(file);
-  const std::string component = content.value("component", "");
-  const Json models = content.value("models", Json::array());
-  if (models.empty()) throw CommandError("this calibration fitted nothing (" + content.value("message", "") + "): nothing to load");
+  const Json record = read_calibration(file);
+  StoreContents contents = contents_of_record(record);
+  if (contents.models.empty()) throw CommandError("this record holds no models: nothing to load");
+  // A run is its id's: another with the same id in effect is a different run (ids hold the time).
+  for (const auto& r : contents.runs) {
+    const RunPtr have = models_.run(r->id);
+    if (have && (have->frames != r->frames || have->head != r->head)) {
+      throw CommandError("a different run called " + r->id + " is in effect: clear the calibration first");
+    }
+  }
   // Made with other steps: the person chooses (PLUGINS-SPEC 8.7).
-  const auto differences = calibration_pipeline_differences(content, pipeline_config(), calibration_config());
+  const auto differences = calibration_pipeline_differences(record, pipeline_config(), calibration_config());
   std::string why;
   for (const auto& d : differences) why += (why.empty() ? "" : "; ") + d;
   if (!differences.empty() && pipeline.empty()) {
@@ -2711,105 +2695,71 @@ Json Tracker::load_calibration(const std::string& file, const std::string& pipel
                        ". Load it with \"pipeline\": \"use\" to change to its steps, or \"keep\" to keep these");
   }
   if (!differences.empty() && pipeline == "use") {
-    set_steps({{"frameset", content["pipeline"].value("frameset", Json::array())},
-               {"eye", content["pipeline"].value("eye", Json::array())},
-               {"calibration", content["calibration"]}});
+    set_steps({{"frameset", record["pipeline"].value("frameset", Json::array())},
+               {"eye", record["pipeline"].value("eye", Json::array())},
+               {"calibration", record["calibration"]}});
   }
   Json loaded = Json::array();
-  for (const auto& mj : models) {
-    Model m = Model::from_json(mj);
+  std::vector<Event> events;
+  for (auto& m : contents.models) {
     m.source = "loaded";
-    m.file = file;
     loaded.push_back(m.to_json());
     Event e;
     e.source = "model";
     e.message = "model loaded: " + m.id + " (" + file + ")";
     e.data = {{"id", m.id}, {"model", m.to_json()}, {"file", file}};
-    models_.set(std::move(m));
-    add_event(std::move(e));
+    events.push_back(std::move(e));
   }
-  add_event("calibration", "loaded: " + file + " (" + component + " " + content.value("name", "") + ", " + content.value("time", "") + ")" +
+  models_.add(contents);
+  for (auto& e : events) add_event(std::move(e));
+  add_event("calibration", "loaded: " + file + " (" + std::to_string(contents.models.size()) + " models, " +
+                               std::to_string(contents.runs.size()) + " runs, " + record.value("time", "") + ")" +
                                (differences.empty() ? "" : pipeline == "use" ? "; its steps now in use" : "; other steps: " + why));
   changed({"calibration"});
-  Json out = {{"file", file}, {"component", component}, {"procedure", content.value("procedure", "")}, {"models", loaded}};
+  Json out = {{"file", file}, {"models", loaded}};
   if (!differences.empty() && pipeline == "keep") out["warning"] = "made with other steps: " + why;
   if (!differences.empty() && pipeline == "use") out["pipeline"] = pipeline_config();
   return out;
 }
 
-Json Tracker::refit_calibration(const std::string& file, const Json& settings) {
-  Json content;
+Json Tracker::refit_calibration(const std::string& run_id, const std::string& file, const Json& settings) {
+  RunPtr run;
+  if (file.empty()) {
+    if (run_id.empty()) throw CommandError("name the run to fit again (\"run\"), or a record (\"file\")");
+    run = models_.run(run_id);
+    if (!run) throw CommandError("no run called " + run_id + " is in effect (the runs behind the models in effect are kept)");
+  } else {
+    const StoreContents contents = contents_of_record(read_calibration(file));
+    std::string names;
+    for (const auto& r : contents.runs) {
+      names += (names.empty() ? "" : ", ") + r->id;
+      if ((run_id.empty() && contents.runs.size() == 1) || r->id == run_id) run = r;
+    }
+    if (!run) {
+      throw CommandError(run_id.empty() ? "the record holds several runs: name one (\"run\": " + (names.empty() ? "none" : names) + ")"
+                                        : "the record has no run called " + run_id + " (" + names + ")");
+    }
+  }
   Refit refit;
   try {
-    content = read_calibration_file(file);
-    refit = oi::refit_calibration(content, settings);
+    refit = oi::refit_calibration(*run, settings);
   } catch (const std::exception& e) {
     throw CommandError(e.what());
   }
   const double t = now();
   const std::string wall = wall_time_now();
+  Json models = Json::array();
   for (auto& m : refit.result.models) {
     m.fitted_at = t;
     m.wall_time = wall;
-    if (m.by.find(':') == std::string::npos) m.by += ": " + refit.run.procedure;
-    if (!refit.run.fixations.is_null()) m.by += ", on fixations";  // the targets typed in (PLUGINS-SPEC 8.8.3)
+    if (m.by.find(':') == std::string::npos) m.by += ": " + refit.procedure;
+    if (refit.on_fixations) m.by += ", on fixations";  // the targets typed in (PLUGINS-SPEC 8.8.3)
     m.by += " (refit)";
-  }
-  refit.run.from = file;
-  const Json out_content = calibration_file_json(refit.run, refit.result, refit.samples, refit.inputs);
-  fs::path path;
-  try {
-    const auto snap = settings_.snapshot();
-    const std::string folder = std::get<std::string>(snap->value(settings_.index_of("recording.folder")));
-    path = write_calibration_file(out_content, fs::path(folder) / "calibrations",
-                                  calibration_file_name(refit.run.participant, refit.run.component, refit.run.procedure));
-  } catch (const std::exception& e) {
-    throw CommandError(std::string("couldn't save the refit: ") + e.what());
-  }
-  Json models = Json::array();
-  for (auto& m : refit.result.models) {
-    m.file = path.string();
     models.push_back(m.to_json());
   }
-  add_event("calibration", std::string(refit.result.ok ? "refit: " : "refit failed: ") + file + " -> " + path.string() +
-                               ": " + refit.result.message);
-  return {{"ok", refit.result.ok}, {"message", refit.result.message}, {"file", path.string()}, {"from", file},
-          {"samples", refit.samples.size()}, {"eyes", refit.run.eyes}, {"models", models}};
-}
-
-Json Tracker::calibration_files(int limit) const {
-  const auto snap = settings_.snapshot();
-  const fs::path folder =
-      fs::path(std::get<std::string>(snap->value(settings_.index_of("recording.folder")))) / "calibrations";
-  struct Found {
-    fs::path path;
-    fs::file_time_type time;
-    std::uintmax_t bytes;
-  };
-  std::vector<Found> found;
-  std::error_code ec;
-  for (const auto& e : fs::directory_iterator(folder, ec)) {
-    if (!e.is_regular_file(ec) || e.path().extension() != ".json" || !is_calibration_file(e.path())) continue;
-    found.push_back({e.path(), e.last_write_time(ec), e.file_size(ec)});
-  }
-  std::sort(found.begin(), found.end(), [](const Found& a, const Found& b) { return a.time > b.time; });
-  Json out = Json::array();
-  for (const auto& f : found) {
-    if (limit > 0 && static_cast<int>(out.size()) >= limit) break;
-    const auto sys = std::chrono::time_point_cast<std::chrono::system_clock::duration>(
-        f.time - fs::file_time_type::clock::now() + std::chrono::system_clock::now());
-    const std::time_t tt = std::chrono::system_clock::to_time_t(sys);
-    std::tm tm{};
-#if defined(_WIN32)
-    localtime_s(&tm, &tt);
-#else
-    localtime_r(&tt, &tm);
-#endif
-    std::ostringstream when;
-    when << std::put_time(&tm, "%Y-%m-%d %H:%M");
-    out.push_back({{"file", f.path.string()}, {"name", f.path.stem().string()}, {"time", when.str()}, {"bytes", f.bytes}});
-  }
-  return out;
+  add_event("calibration", std::string(refit.result.ok ? "refit: " : "refit failed: ") + run->id + ": " + refit.result.message);
+  return {{"ok", refit.result.ok}, {"message", refit.result.message}, {"run", run->id}, {"samples", refit.samples},
+          {"eyes", refit.eyes}, {"models", models}};
 }
 
 void Tracker::use_source(FrameSourcePtr source) {
@@ -2882,21 +2832,12 @@ void Tracker::sync_rig(const FrameSource& source, bool reset) {
     rig_given_by_source_ = given;
   }
   rig_cameras_ = n;
-  update_camera_model();
 }
 
-void Tracker::update_camera_model() {
-  // The Cameras stage (PLUGINS-SPEC 8.14 (d)): the rig's settings relayed as the cameras' model only
-  // when every camera says how it's known; else none, and nothing that needs the cameras runs.
-  const auto snap = settings_.snapshot();
-  const auto cameras = static_cast<std::size_t>(std::max(0, rig_cameras_.load()));
-  bool known = cameras > 0;
-  for (std::size_t c = 0; c < cameras; ++c) known = known && camera_rig(*snap, static_cast<int>(c)).calibration != CameraKnown::None;
-  if (!known) {
-    models_.withdraw(out::ModelCamera::kId);
-    return;
-  }
-  models_.give(camera_model(*snap, rig_origin()));
+bool Tracker::rig_known() const {
+  // The Cameras stage's gate (PLUGINS-SPEC 8.14 (d)): every camera of the source says how it's known;
+  // else nothing that needs the cameras runs.
+  return settings_.snapshot()->rig().known(rig_cameras_.load());
 }
 
 std::string Tracker::rig_origin() const {
@@ -2923,7 +2864,7 @@ Json Tracker::rig_preview(int camera, int width) const {
     if (cams[static_cast<std::size_t>(camera)].height > 0) sensor_h = cams[static_cast<std::size_t>(camera)].height;
   }
   std::string sees;
-  if (const int i = snap->index_of("cameras." + std::to_string(camera) + ".sees"); i >= 0) {
+  if (const int i = snap->index_of(camera_sees_path(camera)); i >= 0) {
     if (const auto* t = std::get_if<std::string>(&snap->value(i))) sees = *t;
   }
   q.left = sees == "left eye" || sees == "both eyes";
@@ -2977,14 +2918,14 @@ void Tracker::sync_camera_views(bool reset) {
   const int n = static_cast<int>(source_->cameras().size());
   camera_view_defaults_.resize(std::max<std::size_t>(camera_view_defaults_.size(), static_cast<std::size_t>(n)));
   for (int c = 0; c < n; ++c) {
-    const std::string path = "cameras." + std::to_string(c) + ".sees";
+    const std::string path = camera_sees_path(c);
     const std::string def = camera_view_of(*source_, c);
     std::string& followed = camera_view_defaults_[static_cast<std::size_t>(c)];
     const int i = settings_.index_of(path);
     if (i < 0) {
       settings_.declare_choice(path, def, camera_views(),
                                "What this camera sees. Eyes are tracked; other views (scene, retina…) are recorded, and "
-                               "plugins can add views of their own.");
+                               "plugins can add views of their own.", Live::Tracking);
       settings_.set(path, def, ChangeOrigin::Code);
     } else {
       const auto* now = std::get_if<std::string>(&snap->value(i));
@@ -3003,11 +2944,11 @@ void Tracker::install_source(FrameSourcePtr source, bool keep_camera_views) {
     const auto cams = source->cameras();
     camera_view_defaults_.assign(cams.size(), std::string());
     for (int c = 0; c < static_cast<int>(cams.size()); ++c) {
-      const std::string path = "cameras." + std::to_string(c) + ".sees";
+      const std::string path = camera_sees_path(c);
       const std::string def = camera_view_of(*source, c);
       settings_.declare_choice(path, def, camera_views(),
                                "What this camera sees. Eyes are tracked; other views (scene, retina…) are recorded, and "
-                               "plugins can add views of their own.");
+                               "plugins can add views of their own.", Live::Tracking);
       if (!keep_camera_views) settings_.set(path, def, ChangeOrigin::Code);
       camera_view_defaults_[static_cast<std::size_t>(c)] = def;
     }
@@ -3050,8 +2991,7 @@ void Tracker::apply_values(const Json& values) {
 
 void Tracker::restore_aside(const PlaybackState& pb, bool views) {
   if (pb.kind == "recording") {
-    models_.clear_all();
-    for (const auto& m : pb.aside_models) models_.set(m);
+    models_.replace(pb.aside_models);
   }
   // The eye regions as the profile had them (all of them: a recording may have set any).
   const auto snap = settings_.snapshot();
@@ -3089,7 +3029,7 @@ void Tracker::open_videos(const std::vector<std::string>& files, bool loop) {
     const auto snap = settings_.snapshot();
     std::string list;
     for (std::size_t c = 0; c < cams.size(); ++c) {
-      const int i = settings_.index_of("cameras." + std::to_string(c) + ".sees");
+      const int i = settings_.index_of(camera_sees_path(c));
       const std::string sees = i < 0 ? default_camera_view(static_cast<int>(c)) : std::get<std::string>(snap->value(i));
       list += (c ? ", camera " : "camera ") + std::to_string(c) + " sees " + (sees == "nothing" ? "nothing" : "the " + sees);
     }
@@ -3131,7 +3071,7 @@ void Tracker::open_recording(const std::string& folder, bool as_recorded, bool l
   FrameSourcePtr source = playback_source(pb, false);
   close_playback();
   pb.aside = describes_source_values();
-  for (const auto& m : models_.all()) pb.aside_models.push_back(*m);
+  pb.aside_models = models_.contents();
   {
     std::lock_guard lock(profile_mutex_);
     playback_ = pb;
@@ -3154,8 +3094,7 @@ void Tracker::open_recording(const std::string& folder, bool as_recorded, bool l
     apply_values(values);
   }
   // The recording's models, as they were when it started; the live path follows their changes.
-  models_.clear_all();
-  for (const auto& m : session->initial_models) models_.set(m);
+  models_.replace(session->initial);
   add_event("core", "recording opened: " + folder);
   changed({"source", "calibration", "profile"});
   if (as_recorded) load_profile(kAsRecordedProfile);
@@ -3335,8 +3274,8 @@ std::vector<std::string> Tracker::playback_problems() const {
   }
   // The calibration the recording made, and its calibrations (those that fitted models).
   std::set<std::string> recorded;
-  if (session->sidecar.contains("calibration") && session->sidecar["calibration"].is_array()) {
-    for (const auto& s : steps_of(session->sidecar["calibration"], StepGroup::Calibration)) recorded.insert(s.component);
+  if (session->calibration.is_array()) {
+    for (const auto& s : steps_of(session->calibration, StepGroup::Calibration)) recorded.insert(s.component);
   }
   const auto fitters = session->model_fitters();
   std::vector<std::string> problems;
@@ -3417,8 +3356,8 @@ Json Tracker::derived_from() const {
   j["outputs_new"] = added;
   const auto ids = pb->session->model_ids();
   j["models_from_recording"] = ids;
-  if (!ids.empty() && side.contains("pipeline") && side["pipeline"] != pipeline) {
-    j["recorded_pipeline"] = side["pipeline"];
+  if (!ids.empty() && pb->session->pipeline != pipeline) {
+    j["recorded_pipeline"] = pb->session->pipeline;
     j["note"] = "the calibration models were fitted on measures from other stages (recorded_pipeline): calibrated data may be biased";
   }
   return j;
@@ -3480,8 +3419,7 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
     replay_next_event_ = 0;
     replay_started_ = false;
     if (replay_ && replay_->replays_models && !calibrated_on_file_.load()) {
-      models_.clear_all();
-      for (const auto& m : replay_->initial_models) models_.set(m);
+      models_.replace(replay_->initial);
     }
     // Color only when a step uses it (SPEC 8.1): said before the camera opens.
     const bool color = color_wanted_.load(std::memory_order_relaxed);
@@ -3888,9 +3826,17 @@ std::string Tracker::create_recorder(const std::string& name_arg) {
   cfg.eyes = eye_mapping();
   cfg.views = run_views_;
 
-  // The calibration in effect (pipeline, calibration, models), for replaying the session; the runs
-  // behind the models, frames and all, are copied into it below.
-  Json extra = calibration_in_effect();
+  // The calibration in effect (the models, the runs behind them, the steps), kept as the session's
+  // one calibration record: nothing changes it while recording (PLUGINS-SPEC 8.7). The sidecar
+  // names it with its hash.
+  const std::string record = calibration_record();
+  const std::string record_file = cfg.name + "_calibration.json";
+  try {
+    write_calibration_record(cfg.folder / record_file, record);
+  } catch (const std::exception& e) {
+    throw std::runtime_error(std::string("can't keep the calibration with the recording: ") + e.what());
+  }
+  Json extra = {{"calibration_record", {{"file", record_file}, {"sha256", sha256_hex(record.data(), record.size())}}}};
   extra["pacing"] = pacing_ == Pacing::RealTime ? "real_time" : "as_fast_as_possible";
   extra["profile"] = current_profile();
   extra["analysis"] = analysis_config();
@@ -3922,45 +3868,7 @@ std::string Tracker::create_recorder(const std::string& name_arg) {
     recorder_consumer_ = consumer;
     recording_started_ = now();
   }
-  keep_calibration_runs(cfg.folder);  // after: what can't be kept is in its events
   return cfg.folder.string();
-}
-
-void Tracker::keep_calibration_runs(const fs::path& session) {
-  // Each model's run, and the runs it came from (a drift check's `from`: the grid it moved).
-  std::vector<fs::path> todo;
-  for (const auto& m : models_.all()) {
-    if (!m->file.empty()) todo.emplace_back(m->file);
-  }
-  std::set<fs::path> done;
-  const fs::path into = session / "calibrations";
-  while (!todo.empty() && done.size() < 64) {
-    const fs::path file = todo.back();
-    todo.pop_back();
-    if (!done.insert(file).second) continue;
-    std::error_code ec;
-    if (!fs::is_regular_file(file, ec)) {
-      add_event("calibration", "the run behind a model in effect isn't there to keep with the recording: " + file.string());
-      continue;
-    }
-    Json content;
-    try {
-      content = read_calibration_file(file);
-    } catch (const std::exception& e) {
-      add_event("calibration", std::string("not kept with the recording: ") + e.what());
-      continue;
-    }
-    fs::create_directories(into, ec);
-    // Its images beside it too (a placement by hand's zero, PLUGINS-SPEC 8.8.1).
-    std::vector<std::string> names{file.filename().string()};
-    for (const auto& im : content.value("images", Json::array())) names.push_back(im.value("file", ""));
-    for (const auto& name : names) {
-      if (name.empty() || fs::exists(into / name, ec)) continue;  // made during it, or kept already
-      fs::copy_file(file.parent_path() / name, into / name, ec);
-      if (ec) add_event("calibration", "couldn't keep " + name + " with the recording: " + ec.message());
-    }
-    if (const Json from = content.value("from", Json()); from.is_string()) todo.emplace_back(from.get<std::string>());
-  }
 }
 
 void Tracker::stop_recording() {
@@ -4439,7 +4347,7 @@ void Tracker::sync_loop() {
     const auto snap = settings_.snapshot();
     face_cameras = 0;
     for (int c = 0; c < n && c < 32; ++c) {
-      const int i = settings_.index_of("cameras." + std::to_string(c) + ".sees");
+      const int i = settings_.index_of(camera_sees_path(c));
       const std::string sees = i < 0 ? default_camera_view(c) : std::get<std::string>(snap->value(i));
       if (sees == "face") face_cameras |= 1u << c;
     }
@@ -5739,7 +5647,7 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
   // keeps its own models while it plays; the profile's set aside are what's cleared.
   if (playing && playing->kind == "recording") {
     std::lock_guard lock(profile_mutex_);
-    if (playback_) playback_->aside_models.clear();
+    if (playback_) playback_->aside_models = {};
   } else {
     models_.clear_all();
   }
@@ -5773,12 +5681,9 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
   }
   // What each camera sees, and an eye's other views' own settings (".left_2"…), exist once the
   // profile's settings have made the cameras and the views: each is loaded after them.
-  auto sees = [](const std::string& path) {
-    return path.rfind("cameras.", 0) == 0 && path.size() > 5 && path.compare(path.size() - 5, 5, ".sees") == 0;
-  };
   Json first = Json::object(), cameras_see = Json::object(), views_own = Json::object();
   for (const auto& [path, v] : values.items()) {
-    (sees(path) ? cameras_see : Settings::is_other_view_path(path) ? views_own : first)[path] = v;
+    (is_camera_sees_path(path) ? cameras_see : Settings::is_other_view_path(path) ? views_own : first)[path] = v;
   }
   auto problems = settings_.load_json(first, ChangeOrigin::Profile);
   {
@@ -6408,25 +6313,29 @@ void Tracker::register_commands() {
                    std::lock_guard lock(procedure_mutex_);
                    return last_points_.is_object() ? last_points_ : Json{{"targets", Json::array()}};
                  }});
+  commands_.add({"calibration.save",
+                 "Writes the calibration in effect to a calibration record: {\"file\": path}, over what is there. The "
+                 "record holds the models in effect, the runs behind them (each with the frames it was fitted on) and "
+                 "the steps they work with.",
+                 StateSet::all(), [this](const Json& p) { return save_calibration(p.at("file").get<std::string>()); }});
   commands_.add({"calibration.load",
-                 "Put a calibration's models back in effect: {\"file\": path}, a calibration file (a run's). One made "
-                 "with other steps (calibration.check) also needs {\"pipeline\": \"use\"} to change to its steps first "
-                 "(not while tracking), or \"keep\" to keep the steps in use. Not while recording.",
+                 "Put a calibration record's models and runs back in effect: {\"file\": path}. One made with other steps "
+                 "(calibration.check) also needs {\"pipeline\": \"use\"} to change to its steps first (not while "
+                 "tracking), or \"keep\" to keep the steps in use. Not while recording.",
                  not_recording, [this](const Json& p) {
                    return load_calibration(p.at("file").get<std::string>(), p.value("pipeline", ""));
                  }});
   commands_.add({"calibration.check",
-                 "What loading a calibration would do: {\"file\": path}, a calibration file (a run's). Its models and "
-                 "steps, and how they differ from the steps in use (differences).",
+                 "What loading a calibration record would do: {\"file\": path}. Its models, runs and steps, and how "
+                 "they differ from the steps in use (differences).",
                  StateSet::all(), [this](const Json& p) { return check_calibration(p.at("file").get<std::string>()); }});
   commands_.add({"calibration.refit",
-                 "Fit a calibration file's frames again, with settings changed: {\"file\": path, \"settings\": "
-                 "{path: value}}. Writes a new file; the models in effect don't change.",
+                 "Fit a run's frames again, with settings changed: {\"run\": id, \"settings\": {path: value}}, a run "
+                 "behind the models in effect, or {\"file\": path} (and \"run\" when it holds several) for one in a "
+                 "calibration record. Answers the fit; the models in effect don't change.",
                  StateSet::all(), [this](const Json& p) {
-                   return refit_calibration(p.at("file").get<std::string>(), p.value("settings", Json::object()));
+                   return refit_calibration(p.value("run", ""), p.value("file", ""), p.value("settings", Json::object()));
                  }});
-  commands_.add({"calibration.files", "The newest calibration files: {\"limit\": n} (default 20).", StateSet::all(),
-                 [this](const Json& p) { return Json{{"files", calibration_files(p.value("limit", 20))}}; }});
   commands_.add({"recording.outputs",
                  "What recordings keep: {\"outputs\": [IDs or prefixes with *]} sets it (from the next recording); "
                  "without it, returns it.",
@@ -6834,8 +6743,7 @@ void Tracker::register_commands() {
 
   // Queries (ENGINE-SPEC 6.1): asked without parameters they change nothing, so they aren't logged
   // as events, and an interface can ask for them every frame.
-  commands_.set_queries({"pipeline.list", "analysis.list", "calibration.list", "calibration.status", "calibration.files",
-                         "calibration.check",
+  commands_.set_queries({"pipeline.list", "analysis.list", "calibration.list", "calibration.status", "calibration.check",
                          "calibration.placing", "calibration.preview", "calibration.refining", "calibration.fixations", "models.list",
                          "profile.list", "recording.outputs", "source.describe", "components.describe", "plugins.list",
                          "settings.describe", "profile.status", "monitor.panels", "outputs.describe",

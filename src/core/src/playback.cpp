@@ -4,10 +4,14 @@
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
 #include <set>
 #include <stdexcept>
 
+#include "openiris/calibration_file.hpp"
+#include "openiris/model_files.hpp"
 #include "openiris/recording.hpp"
+#include "openiris/rig.hpp"
 
 namespace oi {
 
@@ -38,7 +42,7 @@ std::optional<FileReaderInfo> FileReaderRegistry::reader_for(const fs::path& pat
 }
 
 bool describes_source(const std::string& path) {
-  return path.rfind("cameras.", 0) == 0 || path.rfind("eyes.", 0) == 0 || path.rfind("rig.", 0) == 0;
+  return path.rfind("eyes.", 0) == 0 || path.rfind("rig.", 0) == 0;
 }
 
 namespace {
@@ -65,7 +69,7 @@ bool parse_event_line(const std::string& line, Event& e) {
 
 std::vector<std::string> RecordedSession::model_fitters() const {
   std::set<std::string> out;
-  for (const auto& m : initial_models) {
+  for (const auto& m : initial.models) {
     if (!m.by.empty()) out.insert(fitter_of(m));
   }
   return {out.begin(), out.end()};
@@ -73,7 +77,7 @@ std::vector<std::string> RecordedSession::model_fitters() const {
 
 std::vector<std::string> RecordedSession::model_ids() const {
   std::set<std::string> out;
-  for (const auto& m : initial_models) out.insert(m.id);
+  for (const auto& m : initial.models) out.insert(m.id);
   return {out.begin(), out.end()};
 }
 
@@ -111,11 +115,26 @@ RecordedSession read_recorded_session(const fs::path& folder) {
     return static_cast<std::int64_t>(it - numbers.begin());
   };
 
-  if (s.sidecar.contains("models") && s.sidecar["models"].is_array()) {
-    for (const auto& m : s.sidecar["models"]) {
-      Model model = Model::from_json(m);
-      if (!model.id.empty()) s.initial_models.push_back(std::move(model));
+  // The calibration record the sidecar names, as it was recorded (its hash).
+  {
+    const Json named = s.sidecar.value("calibration_record", Json());
+    if (!named.is_object() || !named.contains("file") || !named.contains("sha256")) {
+      throw std::runtime_error("the session's sidecar names no calibration record (" + s.name + "_calibration.json)");
     }
+    const fs::path file = folder / named["file"].get<std::string>();
+    std::string text;
+    {
+      std::ifstream in(file, std::ios::binary);
+      if (!in) throw std::runtime_error("the session's calibration record isn't there: " + file.string());
+      text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    if (sha256_hex(text.data(), text.size()) != named["sha256"].get<std::string>()) {
+      throw std::runtime_error(file.filename().string() + " isn't the calibration record this session was recorded with (its hash differs)");
+    }
+    const Json record = read_calibration_record(file);
+    s.initial = contents_of_record(record);
+    s.pipeline = record["pipeline"];
+    s.calibration = record["calibration"];
   }
 
   // The marks are replayed at their frames (SPEC 16.2): the rest of the log stays with the original.
@@ -130,7 +149,7 @@ RecordedSession read_recorded_session(const fs::path& folder) {
 }
 
 Json as_recorded_profile(const RecordedSession& session, const Json& source) {
-  static const char* kNotProcessing[] = {"cameras.", "eyes.", "source.", "recording.", "remote.",
+  static const char* kNotProcessing[] = {"eyes.", "source.", "recording.", "remote.",
                                          "ui.",      "engine.", "profiles.", "log."};
   const Json& side = session.sidecar;
   Json settings = Json::object();
@@ -138,6 +157,7 @@ Json as_recorded_profile(const RecordedSession& session, const Json& source) {
     for (const auto& [path, value] : side["settings"].items()) {
       bool skip = false;
       for (const char* p : kNotProcessing) skip = skip || path.rfind(p, 0) == 0;
+      skip = skip || is_camera_sees_path(path);  // what each camera saw: the source's
       if (!skip) settings[path] = value;
     }
   }
@@ -146,9 +166,9 @@ Json as_recorded_profile(const RecordedSession& session, const Json& source) {
             {"description", "The steps and settings \"" + session.name + "\" was recorded with."},
             {"source", source},
             {"settings", settings}};
-  for (const char* key : {"pipeline", "analysis", "calibration"}) {
-    if (side.contains(key)) p[key] = side[key];
-  }
+  p["pipeline"] = session.pipeline;
+  p["calibration"] = session.calibration;
+  if (side.contains("analysis")) p["analysis"] = side["analysis"];
   if (side.contains("record") && side["record"].contains("outputs")) p["record"] = {{"outputs", side["record"]["outputs"]}};
   return p;
 }

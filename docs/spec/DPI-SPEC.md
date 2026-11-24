@@ -100,7 +100,7 @@ outputs ([PLUGINS-SPEC 3.2](PLUGINS-SPEC.md#32-images)).
 
 Definitions in [plugins/dpi/outputs/dpi/](../../plugins/dpi/outputs/dpi/), generated with the
 plugin (`dpi/outputs.hpp`: `oi::out::dpi::P1`, `P4` and `P4P1`) and registered when its module
-loads; recordings and calibration files carry them, so they read without the plugin
+loads; recordings and calibration records carry them, so they read without the plugin
 ([PLUGINS-SPEC 18.10](PLUGINS-SPEC.md#1810-output-definitions-load-with-their-module)). All per
 view, in image pixels. `gaze.dpi` gives the eye model's own model, `oi/model/eye` (9).
 

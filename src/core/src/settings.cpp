@@ -448,10 +448,14 @@ int Settings::declare(ParamDesc desc) {
     descs_ = std::move(descs);
     values_.push_back(std::move(v));
     ++schema_;
+    index = static_cast<int>(values_.size() - 1);
+    if (descs_->back().path.rfind("rig.", 0) == 0) {
+      rig_indices_.push_back(static_cast<std::size_t>(index));
+      rig_dirty_ = true;
+    }
     publish_locked();
     change.version = version_;
     change.schema = true;
-    index = static_cast<int>(values_.size() - 1);
   }
   lock.unlock();
   notify(change);
@@ -1009,6 +1013,13 @@ void Settings::publish_locked() {
   snap->schema_ = schema_;
   snap->descs_ = descs_;
   snap->values_ = values_;
+  // The rig the rig.* settings say: decoded again only when one of them changed (or was declared).
+  bool rig_changed = rig_dirty_ || !snapshot_;
+  for (std::size_t k = 0; !rig_changed && k < rig_indices_.size(); ++k) {
+    rig_changed = values_[rig_indices_[k]] != snapshot_->values_[rig_indices_[k]];
+  }
+  rig_dirty_ = false;
+  snap->rig_ = rig_changed ? make_rig(*snap) : snapshot_->rig_;
   snapshot_ = std::move(snap);
 }
 

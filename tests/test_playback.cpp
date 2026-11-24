@@ -240,10 +240,10 @@ TEST_CASE("playback: a recording keeps the models it started with, for every fra
   const fs::path data = temp_folder("pb-models");
   const std::string folder = record_session(data);
   const auto session = read_recorded_session(folder);
-  // Calibrated before it started: the models are in its sidecar, and none changes while it records.
-  REQUIRE_FALSE(session.initial_models.empty());
+  // Calibrated before it started: the models are in its calibration record, and none changes while it records.
+  REQUIRE_FALSE(session.initial.models.empty());
   bool eye = false;
-  for (const auto& m : session.initial_models) {
+  for (const auto& m : session.initial.models) {
     if (m.id == "oi/model/eye") {
       eye = true;
       CHECK(m.by.rfind("gaze.eye_model", 0) == 0);
@@ -349,8 +349,9 @@ TEST_CASE("reprocessing a recording with another stage: a complete new session, 
   CHECK(from["outputs_new"].dump().find("oi/eyelids/opening") != std::string::npos);
   CHECK(from["models_from_recording"].dump().find("oi/model/eye") != std::string::npos);
   CHECK(from.contains("note"));  // other stages than the model was fitted on
-  // The models it used are its own header's, as the recording's was.
-  CHECK(side["models"].dump().find("oi/model/eye") != std::string::npos);
+  // The models it used are its own calibration record's, as the recording's was.
+  const Json record = read_calibration_record(fs::path(out) / side["calibration_record"]["file"].get<std::string>());
+  CHECK(record["models"].dump().find("oi/model/eye") != std::string::npos);
 
   // The events: the messages at their original frames.
   const auto orig_log = read_jsonl(fs::path(folder) / (name + "_log.jsonl"));
@@ -693,16 +694,16 @@ TEST_CASE("videos replace the cameras: one per camera, and the profile stays") {
   CHECK(t.playback().is_null());
   const auto files = find_sample_videos();
   if (!video_files_supported() || files.size() < 2) SKIP("needs OpenCV and the sample videos");
-  t.settings().set("cameras.1.sees", "nothing");  // the profile's choice, kept by the videos
+  t.settings().set("rig.camera1.sees", "nothing");  // the profile's choice, kept by the videos
   const auto unsaved_before = t.unsaved_changes();
   t.commands().invoke("playback.videos", {{"files", files}, {"loop", false}});
   CHECK(t.playback()["kind"] == "videos");
   CHECK(t.source()->name() == "video");
-  CHECK(t.settings().to_json()["cameras.1.sees"] == "nothing");
+  CHECK(t.settings().to_json()["rig.camera1.sees"] == "nothing");
   CHECK(t.unsaved_changes() == unsaved_before);  // the profile's source is still the cameras
   t.close_playback();
   CHECK(t.source()->name() == "synthetic");
-  CHECK(t.settings().to_json()["cameras.1.sees"] == "nothing");
+  CHECK(t.settings().to_json()["rig.camera1.sees"] == "nothing");
 }
 
 TEST_CASE("playback and reprocessing are local only") {
@@ -1023,7 +1024,7 @@ TEST_CASE("N targets on a recording's fixations: each target typed in where the 
     }
     t.commands().invoke("tracking.stop");
   }
-  REQUIRE(read_recorded_session(folder).initial_models.empty());
+  REQUIRE(read_recorded_session(folder).initial.models.empty());
 
   Tracker t;
   t.settings().set("recording.folder", data.string());
@@ -1077,14 +1078,15 @@ TEST_CASE("N targets on a recording's fixations: each target typed in where the 
     CHECK(eye->quality["error_deg"][e].get<double>() < 0.3);  // the model's own (no correction unless chosen)
   }
   CHECK(eye->by.find("on fixations") != std::string::npos);
-  // Its file: a grid's, its frames tagged by the targets typed in, and how they were found.
-  const Json file = read_json(st["result"]["file"].get<std::string>());
+  // Its run: a grid's, its frames tagged by the targets typed in, and how they were found.
+  const std::string run_id = st["result"]["run"].get<std::string>();
+  const Json& file = t.models().run(run_id)->head;
   CHECK(file["procedure"] == "grid");
   CHECK(file["targets"].size() == 9);
   CHECK(file["fixations"]["gaze_from"] == "pupil");
   CHECK(file["fixations"]["clusters"].size() == f["clusters"].size());
-  // Fitted again from its file, the same.
-  const Json refit = t.refit_calibration(st["result"]["file"].get<std::string>(), Json::object());
+  // Fitted again from its run, the same.
+  const Json refit = t.refit_calibration(run_id, "", Json::object());
   CHECK(refit["ok"] == true);
   remove_folder(data);
 }
@@ -1107,9 +1109,11 @@ TEST_CASE("one target over a stretch of a recording: every frame of it, the subj
   CHECK(result["samples"] == 40);
   REQUIRE(t.wait_until_finished(10.0 * time_scale()));  // the run through the stretch ends by itself
   t.commands().invoke("tracking.stop");
-  const Json file = read_json(result["file"].get<std::string>());
-  CHECK(file["frames"]["rows"].size() == 40);
-  for (const auto& row : file["frames"]["rows"]) CHECK(row[2] == 0);  // each the one target
+  const RunPtr run = t.models().run(result["run"].get<std::string>());
+  REQUIRE(run);
+  const Json frames = Json::parse(run->frames);
+  CHECK(frames["rows"].size() == 40);
+  for (const auto& row : frames["rows"]) CHECK(row[2] == 0);  // each the one target
   // Without a window, one target still takes the next frame; a window needs both ends.
   CHECK_THROWS_AS(t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "one_point"},
                                                            {"window", Json::array({20})}}),

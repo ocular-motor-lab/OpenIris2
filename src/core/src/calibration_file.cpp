@@ -1,4 +1,3 @@
-#include "openiris/rig.hpp"
 #include "openiris/calibration_file.hpp"
 
 #include <algorithm>
@@ -18,6 +17,7 @@
 #include "openiris/model_files.hpp"
 #include "openiris/outputs.hpp"
 #include "openiris/component_catalog.hpp"
+#include "openiris/rig.hpp"
 #include "openiris/version.hpp"
 
 namespace oi {
@@ -28,9 +28,8 @@ using Json = nlohmann::json;
 namespace {
 
 constexpr const char* kFormat = "openiris2-calibration";
-// 2: the steps it was made with. 3: one kind, a run (its models and the frames they were fitted on;
-// no saved calibration of models alone), and the targets typed in on fixations.
-constexpr int kVersion = 4;
+// 5: the record (models, the runs behind them, the steps); before it a file was one run.
+constexpr int kVersion = 5;
 
 std::string local_time(const char* format) {
   const auto t = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
@@ -60,7 +59,7 @@ const OutputDef* output_def(const std::string& id) { return OutputCatalog::insta
 Eye eye_named(const std::string& name) {
   if (name == "left") return Eye::Left;
   if (name == "right") return Eye::Right;
-  throw std::runtime_error("unknown eye \"" + name + "\" in the file's views");
+  throw std::runtime_error("unknown eye \"" + name + "\" in the run's views");
 }
 
 /// The frames table: one row per collected frame, the inputs' numbers by column.
@@ -73,7 +72,7 @@ Json frames_json(const std::vector<TaggedSample>& samples, const std::vector<con
   const SampleLayout& layout = samples.front().sample->layout();
   for (int v = 0; v < layout.view_count(); ++v) {
     views.push_back(to_string(layout.view_eye(v)));
-    // Which camera each view is: the rig the file keeps is the cameras' (PLUGINS-SPEC 8.9).
+    // Which camera each view is: the rig the run keeps is the cameras' (PLUGINS-SPEC 8.9).
     cameras.push_back(samples.front().sample->info.views[static_cast<std::size_t>(v)].camera);
   }
   std::vector<const FieldColumn*> cols;
@@ -108,271 +107,33 @@ Json frames_json(const std::vector<TaggedSample>& samples, const std::vector<con
   return {{"views", views}, {"cameras", cameras}, {"columns", columns}, {"rows", rows}};
 }
 
-/// The file as text: a key per line, and the frames table a row per line (readable, and a diff of
-/// two files shows what changed).
-std::string file_text(const Json& j) {
-  static const char* kOrder[] = {"format",      "version",  "component",        "procedure", "name",
-                                 "time",        "participant", "ok", "message",       "from",
-                                 "eyes",        "targets",     "target_eyes", "eye_targets", "settle", "collect", "placed",
-                                 "fixations",   "images",      "pipeline",    "calibration", "settings", "models",
-                                 "models_before", "build",
-                                 "model_files", "inputs",   "statuses"};
-  std::string out = "{\n";
-  bool first = true;
-  auto key = [&](const std::string& k, const std::string& value) {
-    out += std::string(first ? "" : ",\n") + "  " + Json(k).dump() + ": " + value;
-    first = false;
-  };
-  for (const char* k : kOrder) {
-    if (j.contains(k)) key(k, j[k].dump());
+/// The frames as the record writes them: a row a line.
+std::string frames_text(const Json& f) {
+  std::string rows = "[";
+  for (std::size_t i = 0; i < f["rows"].size(); ++i) rows += std::string(i ? ",\n      " : "\n      ") + f["rows"][i].dump();
+  rows += f["rows"].empty() ? "]" : "\n    ]";
+  return "{\"views\": " + f["views"].dump() + ", \"cameras\": " + f.value("cameras", Json::array()).dump() +
+         ", \"columns\": " + f["columns"].dump() + ",\n    \"rows\": " + rows + "}";
+}
+
+/// A run's keys in the order the file writes them (its frames last).
+constexpr const char* kRunOrder[] = {"component", "procedure", "name",    "time",     "participant", "ok",       "message",
+                                     "from",      "eyes",      "targets", "target_eyes", "eye_targets", "settle", "collect",
+                                     "placed",    "fixations", "images",  "settings", "models_before", "inputs"};
+
+std::string run_text(const RunRecord& r) {
+  std::string out = "    {\n      \"id\": " + Json(r.id).dump();
+  auto key = [&](const std::string& k, const Json& v) { out += ",\n      " + Json(k).dump() + ": " + v.dump(); };
+  for (const char* k : kRunOrder) {
+    if (r.head.contains(k)) key(k, r.head[k]);
   }
-  for (const auto& [k, v] : j.items()) {
-    if (k == "frames" || std::find(std::begin(kOrder), std::end(kOrder), k) != std::end(kOrder)) continue;
-    key(k, v.dump());
+  for (const auto& [k, v] : r.head.items()) {
+    if (std::find(std::begin(kRunOrder), std::end(kRunOrder), k) == std::end(kRunOrder)) key(k, v);
   }
-  if (j.contains("frames")) {
-    const Json& f = j["frames"];
-    std::string rows = "[";
-    for (std::size_t i = 0; i < f["rows"].size(); ++i) rows += std::string(i ? ",\n    " : "\n    ") + f["rows"][i].dump();
-    rows += f["rows"].empty() ? "]" : "\n  ]";
-    key("frames", "{\"views\": " + f["views"].dump() + ", \"cameras\": " + f.value("cameras", Json::array()).dump() +
-                      ", \"columns\": " + f["columns"].dump() + ",\n  \"rows\": " + rows + "}");
-  }
-  return out + "\n}\n";
+  return out + ",\n      \"frames\": " + r.frames + "\n    }";
 }
 
 }  // namespace
-
-Json calibration_file_json(const CalibrationRunInfo& run, const FitResult& result, const std::vector<TaggedSample>& samples,
-                           const std::vector<const OutputDef*>& inputs) {
-  // Only the inputs the profile provided: a "can use" input it didn't is no input of this fit.
-  std::vector<const OutputDef*> used;
-  for (const OutputDef* def : inputs) {
-    if (samples.empty()) {
-      used.push_back(def);
-      continue;
-    }
-    const auto* e = samples.front().sample->layout().entry(def->index);
-    if (e && e->producer >= 0) used.push_back(def);
-  }
-  Json targets = Json::array(), target_eyes = Json::array();
-  for (std::size_t k = 0; k < run.targets.size(); ++k) {
-    targets.push_back({run.targets[k].h, run.targets[k].v});
-    target_eyes.push_back(to_string(k < run.target_eyes.size() ? run.target_eyes[k] : TargetEyes::Both));
-  }
-  // Each eye's own direction to each target, as the fit used it (PLUGINS-SPEC 8.12): the left eye's
-  // h and v, then the right's; null for a target no frame was collected at.
-  Json eye_targets = Json::array();
-  for (std::size_t k = 0; k < run.targets.size(); ++k) {
-    Json row;
-    for (const auto& t : samples) {
-      if (t.target != static_cast<int>(k)) continue;
-      row = {t.eyes[0].h, t.eyes[0].v, t.eyes[1].h, t.eyes[1].v};
-      break;
-    }
-    eye_targets.push_back(std::move(row));
-  }
-  Json models = Json::array(), before = Json::array(), files = Json::array(), ins = Json::array();
-  for (const auto& m : result.models) models.push_back(m.to_json());
-  for (const auto& m : run.models_before) before.push_back(m.to_json());
-  for (const auto& f : model_files()) {
-    files.push_back({{"component", f.component}, {"name", f.name}, {"version", f.version}, {"sha256", f.sha256}});
-  }
-  // Each with its definition, so the file reads without the module that made it (PLUGINS-SPEC 18.10).
-  for (const OutputDef* d : used) ins.push_back({{"id", d->id}, {"hash", d->hash}, {"definition", output_def_json(*d)}});
-  Json statuses = Json::object();
-  for (int s = 0; s <= static_cast<int>(Status::CutShort); ++s) statuses[std::to_string(s)] = to_string(static_cast<Status>(s));
-  return {{"format", kFormat},
-          {"version", kVersion},
-          {"component", run.component},
-          {"procedure", run.procedure},
-          {"name", run.name},
-          {"time", local_time("%Y-%m-%dT%H:%M:%S")},
-          {"participant", run.participant},
-          {"ok", result.ok},
-          {"message", result.message},
-          {"from", run.from.empty() ? Json() : Json(run.from)},
-          {"targets", targets},
-          {"eye_targets", eye_targets},
-          // How the targets were shown to the eyes (PLUGINS-SPEC 20.4), and each target's eyes.
-          {"eyes", run.eyes},
-          {"target_eyes", target_eyes},
-          {"settle", run.settle_seconds},
-          {"collect", run.collect_seconds},
-          // Placed by hand (PLUGINS-SPEC 8.8.1): what the person placed on the frame, in place of a
-          // target, and the frame's images when they were kept.
-          {"placed", samples.empty() ? Json() : samples.front().placed},
-          // On a file's fixations (PLUGINS-SPEC 8.8.3): the window, how they were found, and each
-          // cluster's target as typed in (the frames are the kept clusters', by target).
-          {"fixations", run.fixations},
-          {"images", run.images},
-          {"pipeline", run.pipeline},
-          {"calibration", run.calibration},
-          {"settings", run.settings},
-          {"models", models},
-          {"models_before", before},
-          {"build", build_id()},
-          {"model_files", files},
-          {"inputs", ins},
-          {"statuses", statuses},
-          {"frames", frames_json(samples, used)}};
-}
-
-std::string calibration_file_name(const std::string& participant, const std::string& component, const std::string& procedure) {
-  std::string name = (participant.empty() ? "" : participant + "_") + local_time("%Y%m%d-%H%M%S") + "_" + component + "_" + procedure;
-  for (char& c : name) {
-    if (c == '/' || c == '\\' || c == ':' || c == ' ') c = '-';
-  }
-  return name + ".json";
-}
-
-fs::path free_calibration_path(const fs::path& folder, const std::string& name) {
-  fs::path path = folder / name;
-  for (int k = 2; fs::exists(path); ++k) {
-    path = folder / (fs::path(name).stem().string() + "_" + std::to_string(k) + ".json");
-  }
-  return path;
-}
-
-fs::path write_calibration_file(const Json& content, const fs::path& folder, const std::string& name) {
-  fs::create_directories(folder);
-  const fs::path path = free_calibration_path(folder, name);
-  std::ofstream out(path, std::ios::binary);
-  if (!out) throw std::runtime_error("can't write " + path.string());
-  out << file_text(content);
-  if (!out) throw std::runtime_error("can't write " + path.string());
-  return path;
-}
-
-
-bool is_calibration_file(const fs::path& path) {
-  // file_text() writes the format and the version first, a line each.
-  std::ifstream in(path, std::ios::binary);
-  if (!in) return false;
-  std::string head(256, '\0');
-  in.read(head.data(), static_cast<std::streamsize>(head.size()));
-  head.resize(static_cast<std::size_t>(in.gcount()));
-  return head.find(std::string("\"format\": \"") + kFormat + "\"") != std::string::npos &&
-         head.find("\"version\": " + std::to_string(kVersion) + ",") != std::string::npos;
-}
-
-Json read_calibration_file(const fs::path& path) {
-  std::ifstream in(path, std::ios::binary);
-  if (!in) throw std::runtime_error("can't read " + path.string());
-  Json j;
-  try {
-    j = Json::parse(in);
-  } catch (const std::exception& e) {
-    throw std::runtime_error(path.filename().string() + " isn't JSON: " + e.what());
-  }
-  if (!j.is_object() || j.value("format", "") != kFormat) {
-    throw std::runtime_error(path.filename().string() + " isn't a calibration file");
-  }
-  if (j.value("version", 0) != kVersion) {
-    throw std::runtime_error(path.filename().string() + " is a calibration file of version " +
-                             std::to_string(j.value("version", 0)) + "; this OpenIris 2 reads version " +
-                             std::to_string(kVersion) + " (a run: its models and the frames they were fitted on)");
-  }
-  if (!j.contains("component") || !j.contains("procedure") || !j.contains("models") || !j.contains("frames") ||
-      !j.contains("pipeline") || !j["pipeline"].is_object() || !j.contains("calibration") || !j["calibration"].is_array()) {
-    throw std::runtime_error(path.filename().string() +
-                             " isn't a complete calibration file (component, procedure, models, frames, pipeline, calibration)");
-  }
-  return j;
-}
-
-namespace {
-
-/// The components a list of steps names, in order: a step is a component's ID or {"step", "component", ...}.
-std::vector<std::string> step_plugins(const Json& list) {
-  std::vector<std::string> out;
-  if (!list.is_array()) return out;
-  for (const auto& s : list) {
-    if (s.is_string()) out.push_back(s.get<std::string>());
-    else if (s.is_object()) out.push_back(s.value("component", s.value("step", "")));
-  }
-  return out;
-}
-
-std::string joined(const std::vector<std::string>& v) {
-  if (v.empty()) return "none";
-  std::string out;
-  for (const auto& x : v) out += (out.empty() ? "" : ", ") + x;
-  return out;
-}
-
-}  // namespace
-
-std::vector<std::string> calibration_pipeline_differences(const Json& file, const Json& pipeline, const Json& calibration) {
-  std::vector<std::string> out;
-  // The calibrations its models come from (a run's own, and each model's "by").
-  std::vector<std::string> need;
-  auto add = [&](const std::string& p) {
-    if (!p.empty() && std::find(need.begin(), need.end(), p) == need.end()) need.push_back(p);
-  };
-  add(file.value("component", ""));
-  for (const auto& m : file.value("models", Json::array())) {
-    const std::string by = m.value("by", "");
-    add(by.substr(0, by.find(':')));
-  }
-  // What it read (PLUGINS-SPEC 8.7): those components' inputs, as they declare them, and a run's own
-  // list. Only the steps that make it, or feed a step that does, count: a step it never read from
-  // (the lids, for a gaze calibration) makes no difference.
-  std::map<std::string, std::pair<std::vector<std::string>, std::vector<std::string>>> declared;  // component → in, out
-  for (const auto& d : describe_components()) {
-    auto& [ins, outs] = declared[d.value("id", "")];
-    for (const auto& i : d.value("inputs", Json::array())) ins.push_back(i.value("id", ""));
-    for (const auto& o : d.value("outputs", Json::array())) outs.push_back(o.value("id", ""));
-  }
-  std::vector<std::string> read;
-  for (const auto& p : need) {
-    if (const auto it = declared.find(p); it != declared.end()) read.insert(read.end(), it->second.first.begin(), it->second.first.end());
-  }
-  for (const auto& in : file.value("inputs", Json::array())) read.push_back(in.value("id", ""));
-  auto has = [](const std::vector<std::string>& v, const std::string& x) { return std::find(v.begin(), v.end(), x) != v.end(); };
-  // The steps of a list that feed what it read: a step that makes it, then whatever feeds that
-  // step, until nothing more is added. A step whose component isn't here counts (it may).
-  auto feeding = [&](const std::vector<std::string>& steps) {
-    std::vector<std::string> wanted = read;
-    std::vector<bool> in(steps.size(), false);
-    for (bool more = true; more;) {
-      more = false;
-      for (std::size_t k = 0; k < steps.size(); ++k) {
-        if (in[k]) continue;
-        const auto it = declared.find(steps[k]);
-        bool feeds = it == declared.end();
-        if (!feeds) {
-          for (const auto& o : it->second.second) feeds = feeds || has(wanted, o);
-        }
-        if (!feeds) continue;
-        in[k] = more = true;
-        if (it != declared.end()) wanted.insert(wanted.end(), it->second.first.begin(), it->second.first.end());
-      }
-    }
-    std::vector<std::string> kept;
-    for (std::size_t k = 0; k < steps.size(); ++k) {
-      if (in[k]) kept.push_back(steps[k]);
-    }
-    return kept;
-  };
-  const Json their = file.value("pipeline", Json::object());
-  for (const char* list : {"frameset", "eye"}) {
-    const auto a = feeding(step_plugins(their.value(list, Json::array())));
-    const auto b = feeding(step_plugins(pipeline.value(list, Json::array())));
-    if (a != b) {
-      out.push_back(std::string("its ") + list + " steps that feed it are " + joined(a) + "; in use: " + joined(b));
-    }
-  }
-  const auto have = step_plugins(calibration);
-  std::vector<std::string> missing;
-  for (const auto& p : need) {
-    if (std::find(have.begin(), have.end(), p) == have.end()) missing.push_back(p);
-  }
-  if (!missing.empty()) {
-    out.push_back("its models are " + joined(missing) + "'s, not in the calibration in use (" + joined(have) + ")");
-  }
-  return out;
-}
 
 namespace {
 
@@ -403,9 +164,7 @@ void chunk(std::vector<std::uint8_t>& out, const char* type, const std::vector<s
   put32(out, crc32(out.data() + start, out.size() - start));
 }
 
-}  // namespace
-
-void write_gray_png(const fs::path& path, int width, int height, const std::uint8_t* pixels) {
+std::string gray_png_base64(int width, int height, const std::uint8_t* pixels) {
   if (width <= 0 || height <= 0 || !pixels) throw std::runtime_error("no image to write");
   std::vector<std::uint8_t> png = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
   std::vector<std::uint8_t> header;
@@ -440,61 +199,317 @@ void write_gray_png(const fs::path& path, int width, int height, const std::uint
   put32(z, (b << 16) | a);
   chunk(png, "IDAT", z);
   chunk(png, "IEND", {});
-  fs::create_directories(path.parent_path());
+  static const char kDigits[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  std::string text;
+  for (std::size_t i = 0; i < png.size(); i += 3) {
+    const std::size_t n = std::min<std::size_t>(3, png.size() - i);
+    const std::uint32_t v = (static_cast<std::uint32_t>(png[i]) << 16) | (n > 1 ? static_cast<std::uint32_t>(png[i + 1]) << 8 : 0) |
+                            (n > 2 ? png[i + 2] : 0);
+    text += kDigits[(v >> 18) & 63];
+    text += kDigits[(v >> 12) & 63];
+    text += n > 1 ? kDigits[(v >> 6) & 63] : '=';
+    text += n > 2 ? kDigits[v & 63] : '=';
+  }
+  return text;
+}
+
+}  // namespace
+
+RunRecord make_run_record(const CalibrationRunInfo& run, const FitResult& result, const std::vector<TaggedSample>& samples,
+                          const std::vector<const OutputDef*>& inputs, const std::vector<HeldImage>* images) {
+  // Only the inputs the profile provided: a "can use" input it didn't is no input of this fit.
+  std::vector<const OutputDef*> used;
+  for (const OutputDef* def : inputs) {
+    if (samples.empty()) {
+      used.push_back(def);
+      continue;
+    }
+    const auto* e = samples.front().sample->layout().entry(def->index);
+    if (e && e->producer >= 0) used.push_back(def);
+  }
+  Json targets = Json::array(), target_eyes = Json::array();
+  for (std::size_t k = 0; k < run.targets.size(); ++k) {
+    targets.push_back({run.targets[k].h, run.targets[k].v});
+    target_eyes.push_back(to_string(k < run.target_eyes.size() ? run.target_eyes[k] : TargetEyes::Both));
+  }
+  // Each eye's own direction to each target, as the fit used it (PLUGINS-SPEC 8.12): the left eye's
+  // h and v, then the right's; null for a target no frame was collected at.
+  Json eye_targets = Json::array();
+  for (std::size_t k = 0; k < run.targets.size(); ++k) {
+    Json row;
+    for (const auto& t : samples) {
+      if (t.target != static_cast<int>(k)) continue;
+      row = {t.eyes[0].h, t.eyes[0].v, t.eyes[1].h, t.eyes[1].v};
+      break;
+    }
+    eye_targets.push_back(std::move(row));
+  }
+  Json before = Json::array(), ins = Json::array(), pictures = Json::array();
+  for (const auto& m : run.models_before) before.push_back(m.to_json());
+  // Each with its definition, so the record reads without the module that made it (PLUGINS-SPEC 18.10).
+  for (const OutputDef* d : used) ins.push_back({{"id", d->id}, {"hash", d->hash}, {"definition", output_def_json(*d)}});
+  if (images) {
+    for (const auto& im : *images) {
+      pictures.push_back({{"camera", im.camera},
+                          {"roi", {im.roi.x, im.roi.y, im.roi.width, im.roi.height}},
+                          {"png", gray_png_base64(im.width, im.height, im.gray.data())}});
+    }
+  }
+  RunRecord out;
+  std::string id = (run.participant.empty() ? "" : run.participant + "_") + local_time("%Y%m%d-%H%M%S") + "_" + run.component + "_" + run.procedure;
+  for (char& c : id) {
+    if (c == '/' || c == '\\' || c == ':' || c == ' ') c = '-';
+  }
+  out.id = std::move(id);
+  out.head = {{"component", run.component},
+              {"procedure", run.procedure},
+              {"name", run.name},
+              {"time", local_time("%Y-%m-%dT%H:%M:%S")},
+              {"participant", run.participant},
+              {"ok", result.ok},
+              {"message", result.message},
+              {"from", run.from.empty() ? Json() : Json(run.from)},
+              {"targets", targets},
+              {"eye_targets", eye_targets},
+              // How the targets were shown to the eyes (PLUGINS-SPEC 20.4), and each target's eyes.
+              {"eyes", run.eyes},
+              {"target_eyes", target_eyes},
+              {"settle", run.settle_seconds},
+              {"collect", run.collect_seconds},
+              // Placed by hand (PLUGINS-SPEC 8.8.1): what the person placed on the frame, in place of a
+              // target, and the frame's images when they were kept.
+              {"placed", samples.empty() ? Json() : samples.front().placed},
+              // On a file's fixations (PLUGINS-SPEC 8.8.3): the window, how they were found, and each
+              // cluster's target as typed in (the frames are the kept clusters', by target).
+              {"fixations", run.fixations},
+              {"images", pictures},
+              {"settings", run.settings},
+              {"models_before", before},
+              {"inputs", ins}};
+  out.frames = frames_text(frames_json(samples, used));
+  return out;
+}
+
+std::string calibration_record_text(const Json& pipeline, const Json& calibration, const StoreContents& contents) {
+  Json files = Json::array();
+  for (const auto& f : model_files()) {
+    files.push_back({{"component", f.component}, {"name", f.name}, {"version", f.version}, {"sha256", f.sha256}});
+  }
+  Json statuses = Json::object();
+  for (int s = 0; s <= static_cast<int>(Status::CutShort); ++s) statuses[std::to_string(s)] = to_string(static_cast<Status>(s));
+  std::string out = "{\n";
+  auto key = [&](const std::string& k, const std::string& value) { out += "  " + Json(k).dump() + ": " + value + ",\n"; };
+  key("format", Json(kFormat).dump());
+  key("version", std::to_string(kVersion));
+  key("time", Json(local_time("%Y-%m-%dT%H:%M:%S")).dump());
+  key("build", Json(build_id()).dump());
+  key("pipeline", pipeline.dump());
+  key("calibration", calibration.dump());
+  key("model_files", files.dump());
+  key("statuses", statuses.dump());
+  out += "  \"models\": [";
+  for (std::size_t i = 0; i < contents.models.size(); ++i) out += std::string(i ? ",\n    " : "\n    ") + contents.models[i].to_json().dump();
+  out += contents.models.empty() ? "],\n" : "\n  ],\n";
+  out += "  \"runs\": [";
+  for (std::size_t i = 0; i < contents.runs.size(); ++i) out += std::string(i ? ",\n" : "\n") + run_text(*contents.runs[i]);
+  out += contents.runs.empty() ? "]\n" : "\n  ]\n";
+  return out + "}\n";
+}
+
+void write_calibration_record(const fs::path& path, const std::string& text) {
+  if (!path.parent_path().empty()) fs::create_directories(path.parent_path());
   std::ofstream out(path, std::ios::binary);
   if (!out) throw std::runtime_error("can't write " + path.string());
-  out.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
+  out << text;
   if (!out) throw std::runtime_error("can't write " + path.string());
 }
 
-Refit refit_calibration(const Json& file, const Json& overrides) {
+Json read_calibration_record(const fs::path& path) {
+  std::ifstream in(path, std::ios::binary);
+  if (!in) throw std::runtime_error("can't read " + path.string());
+  Json j;
+  try {
+    j = Json::parse(in);
+  } catch (const std::exception& e) {
+    throw std::runtime_error(path.filename().string() + " isn't JSON: " + e.what());
+  }
+  if (!j.is_object() || j.value("format", "") != kFormat) {
+    throw std::runtime_error(path.filename().string() + " isn't a calibration record");
+  }
+  if (j.value("version", 0) != kVersion) {
+    throw std::runtime_error(path.filename().string() + " is a calibration record of version " +
+                             std::to_string(j.value("version", 0)) + "; this OpenIris 2 reads version " +
+                             std::to_string(kVersion) + " (the models, the runs behind them and the steps)");
+  }
+  if (!j.contains("pipeline") || !j["pipeline"].is_object() || !j.contains("calibration") || !j["calibration"].is_array() ||
+      !j.contains("models") || !j["models"].is_array() || !j.contains("runs") || !j["runs"].is_array()) {
+    throw std::runtime_error(path.filename().string() +
+                             " isn't a complete calibration record (pipeline, calibration, models, runs)");
+  }
+  for (const auto& r : j["runs"]) {
+    if (!r.is_object() || !r.contains("id") || !r.contains("component") || !r.contains("procedure") || !r.contains("frames")) {
+      throw std::runtime_error(path.filename().string() + " has a run without its id, component, procedure and frames");
+    }
+  }
+  return j;
+}
+
+StoreContents contents_of_record(const Json& record) {
+  StoreContents out;
+  for (const auto& m : record.value("models", Json::array())) {
+    Model model = Model::from_json(m);
+    if (!model.id.empty()) out.models.push_back(std::move(model));
+  }
+  for (const auto& r : record.value("runs", Json::array())) {
+    RunRecord run;
+    run.id = r.value("id", "");
+    run.head = r;
+    run.head.erase("id");
+    run.head.erase("frames");
+    run.frames = frames_text(r["frames"]);
+    out.runs.push_back(std::make_shared<const RunRecord>(std::move(run)));
+  }
+  return out;
+}
+
+namespace {
+
+/// The components a list of steps names, in order: a step is a component's ID or {"step", "component", ...}.
+std::vector<std::string> step_plugins(const Json& list) {
+  std::vector<std::string> out;
+  if (!list.is_array()) return out;
+  for (const auto& s : list) {
+    if (s.is_string()) out.push_back(s.get<std::string>());
+    else if (s.is_object()) out.push_back(s.value("component", s.value("step", "")));
+  }
+  return out;
+}
+
+std::string joined(const std::vector<std::string>& v) {
+  if (v.empty()) return "none";
+  std::string out;
+  for (const auto& x : v) out += (out.empty() ? "" : ", ") + x;
+  return out;
+}
+
+}  // namespace
+
+std::vector<std::string> calibration_pipeline_differences(const Json& record, const Json& pipeline, const Json& calibration) {
+  std::vector<std::string> out;
+  // The calibrations its models come from (each run's own, and each model's "by").
+  std::vector<std::string> need;
+  auto add = [&](const std::string& p) {
+    if (!p.empty() && std::find(need.begin(), need.end(), p) == need.end()) need.push_back(p);
+  };
+  for (const auto& r : record.value("runs", Json::array())) add(r.value("component", ""));
+  for (const auto& m : record.value("models", Json::array())) {
+    const std::string by = m.value("by", "");
+    add(by.substr(0, by.find(':')));
+  }
+  // What it read (PLUGINS-SPEC 8.7): those components' inputs, as they declare them, and the runs' own
+  // lists. Only the steps that make it, or feed a step that does, count: a step it never read from
+  // (the lids, for a gaze calibration) makes no difference.
+  std::map<std::string, std::pair<std::vector<std::string>, std::vector<std::string>>> declared;  // component → in, out
+  for (const auto& d : describe_components()) {
+    auto& [ins, outs] = declared[d.value("id", "")];
+    for (const auto& i : d.value("inputs", Json::array())) ins.push_back(i.value("id", ""));
+    for (const auto& o : d.value("outputs", Json::array())) outs.push_back(o.value("id", ""));
+  }
+  std::vector<std::string> read;
+  for (const auto& p : need) {
+    if (const auto it = declared.find(p); it != declared.end()) read.insert(read.end(), it->second.first.begin(), it->second.first.end());
+  }
+  for (const auto& r : record.value("runs", Json::array())) {
+    for (const auto& in : r.value("inputs", Json::array())) read.push_back(in.value("id", ""));
+  }
+  auto has = [](const std::vector<std::string>& v, const std::string& x) { return std::find(v.begin(), v.end(), x) != v.end(); };
+  // The steps of a list that feed what it read: a step that makes it, then whatever feeds that
+  // step, until nothing more is added. A step whose component isn't here counts (it may).
+  auto feeding = [&](const std::vector<std::string>& steps) {
+    std::vector<std::string> wanted = read;
+    std::vector<bool> in(steps.size(), false);
+    for (bool more = true; more;) {
+      more = false;
+      for (std::size_t k = 0; k < steps.size(); ++k) {
+        if (in[k]) continue;
+        const auto it = declared.find(steps[k]);
+        bool feeds = it == declared.end();
+        if (!feeds) {
+          for (const auto& o : it->second.second) feeds = feeds || has(wanted, o);
+        }
+        if (!feeds) continue;
+        in[k] = more = true;
+        if (it != declared.end()) wanted.insert(wanted.end(), it->second.first.begin(), it->second.first.end());
+      }
+    }
+    std::vector<std::string> kept;
+    for (std::size_t k = 0; k < steps.size(); ++k) {
+      if (in[k]) kept.push_back(steps[k]);
+    }
+    return kept;
+  };
+  const Json their = record.value("pipeline", Json::object());
+  for (const char* list : {"frameset", "eye"}) {
+    const auto a = feeding(step_plugins(their.value(list, Json::array())));
+    const auto b = feeding(step_plugins(pipeline.value(list, Json::array())));
+    if (a != b) {
+      out.push_back(std::string("its ") + list + " steps that feed it are " + joined(a) + "; in use: " + joined(b));
+    }
+  }
+  const auto have = step_plugins(calibration);
+  std::vector<std::string> missing;
+  for (const auto& p : need) {
+    if (std::find(have.begin(), have.end(), p) == have.end()) missing.push_back(p);
+  }
+  if (!missing.empty()) {
+    out.push_back("its models are " + joined(missing) + "'s, not in the calibration in use (" + joined(have) + ")");
+  }
+  return out;
+}
+
+Refit refit_calibration(const RunRecord& run, const Json& overrides) {
   Refit out;
-  const std::string name = file.value("component", "");
+  const Json& head = run.head;
+  const Json frames = Json::parse(run.frames);
+  const std::string name = head.value("component", "");
   auto calibration = CalibrationRegistry::instance().create(name);
   if (!calibration) throw std::runtime_error("the calibration \"" + name + "\" isn't loaded");
-  // The calibration, alone, with the file's settings and the changes asked for.
+  // The calibration, alone, with the run's settings and the changes asked for.
   Settings settings;
   const std::string prefix = "calibration." + name + ".";
   Declarations d(settings, prefix, name, 1);
   calibration->declare(d);
   ComponentDeclaration declared = d.take();
-  // The rig it used, for the cameras the file names (PLUGINS-SPEC 8.9).
-  const Json file_settings = file.value("settings", Json::object());
-  for (const auto& [path, value] : file_settings.items()) {
+  // The rig it used, for the cameras the run names (PLUGINS-SPEC 8.9).
+  const Json run_settings = head.value("settings", Json::object());
+  for (const auto& [path, value] : run_settings.items()) {
     constexpr std::string_view kCam = "rig.camera";
     if (path.rfind(kCam, 0) == 0) declare_camera_rig(settings, std::atoi(path.c_str() + kCam.size()));
   }
-  settings.load_json(file_settings, ChangeOrigin::Code);
+  settings.load_json(run_settings, ChangeOrigin::Code);
   if (overrides.is_object()) {
     for (const auto& [path, value] : overrides.items()) {
       const std::string err = settings.set_json(path, value, ChangeOrigin::Code);
       if (!err.empty()) throw std::runtime_error(err);
     }
   }
-  // Its inputs, from a stand-in that provides what the file has, in the same views.
+  // Its inputs, from a stand-in that provides what the run has, in the same views.
   ComponentDeclaration standin;
-  standin.step = "calibration file";
-  for (const auto& in : file.value("inputs", Json::array())) {
+  standin.step = "calibration record";
+  for (const auto& in : head.value("inputs", Json::array())) {
     const std::string id = in.value("id", "");
     const OutputDef* def = output_def(id);
     if (!def && in.contains("definition")) {
-      // A module's output, the module not loaded: the file's own definition (PLUGINS-SPEC 18.10).
-      OutputCatalog::instance().add({output_def_from_json(in["definition"])}, "calibration file");
+      // A module's output, the module not loaded: the run's own definition (PLUGINS-SPEC 18.10).
+      OutputCatalog::instance().add({output_def_from_json(in["definition"])}, "calibration record");
       def = output_def(id);
     }
     if (!def) throw std::runtime_error("this build has no output " + id);
     if (in.value("hash", std::uint64_t{0}) != def->hash) {
-      throw std::runtime_error(id + " is defined differently in this build than when the file was written");
+      throw std::runtime_error(id + " is defined differently in this build than when the run was made");
     }
     standin.provides.push_back({def, ""});
-    out.inputs.push_back(def);
   }
-  // And the cameras' model, as the source gives it: made from the file's settings below.
-  if (const OutputDef* cameras = output_def(out::ModelCamera::kId);
-      std::none_of(standin.provides.begin(), standin.provides.end(), [&](const DeclaredOutput& o) { return o.def == cameras; })) {
-    standin.provides.push_back({cameras, ""});
-  }
-  const Json frames = file.value("frames", Json::object());
   std::vector<Eye> eyes;
   for (const auto& v : frames.value("views", Json::array())) eyes.push_back(eye_named(v.get<std::string>()));
   if (eyes.empty()) eyes = {Eye::Left, Eye::Right};
@@ -504,7 +519,7 @@ Refit refit_calibration(const Json& file, const Json& overrides) {
   } catch (const LayoutError& e) {
     std::string why;
     for (const auto& p : e.problems()) why += (why.empty() ? "" : "; ") + p;
-    throw std::runtime_error("the file's inputs don't fit " + name + ": " + why);
+    throw std::runtime_error("the run's inputs don't fit " + name + ": " + why);
   }
   std::map<std::string, const FieldColumn*> by_name;
   for (const FieldColumn& c : layout->field_table()) by_name[column_name(c)] = &c;
@@ -515,6 +530,7 @@ Refit refit_calibration(const Json& file, const Json& overrides) {
     if (it != by_name.end()) cols[k] = it->second;
   }
   auto as_number = [](const Json& v) { return v.is_number() ? v.get<double>() : kNaN; };
+  std::vector<TaggedSample> samples;
   for (const auto& row : frames.value("rows", Json::array())) {
     auto block = SampleBlock::make(layout);
     block->info.frame_number = row[0].get<std::uint64_t>();
@@ -536,53 +552,36 @@ Refit refit_calibration(const Json& file, const Json& overrides) {
         }
       }
     }
-    out.samples.push_back({row[2].get<int>(), Target{row[3].get<double>(), row[4].get<double>()},
-                           std::shared_ptr<const SampleBlock>(std::move(block))});
+    samples.push_back({row[2].get<int>(), Target{row[3].get<double>(), row[4].get<double>()},
+                       std::shared_ptr<const SampleBlock>(std::move(block))});
   }
   // Placed by hand: what the person placed is every frame's tag (there's one).
-  const Json placed = file.value("placed", Json());
+  const Json placed = head.value("placed", Json());
   if (!placed.is_null()) {
-    for (auto& t : out.samples) t.placed = placed;
+    for (auto& t : samples) t.placed = placed;
   }
-  // Which eyes saw each target (PLUGINS-SPEC 20.4); a file from before it was said: both, every one.
+  // Which eyes saw each target (PLUGINS-SPEC 20.4).
   std::vector<TargetEyes> seen;
-  for (const auto& e : file.value("target_eyes", Json::array()))
+  for (const auto& e : head.value("target_eyes", Json::array()))
     seen.push_back(target_eyes(e.is_string() ? e.get<std::string>() : ""));
-  for (auto& t : out.samples) {
+  for (auto& t : samples) {
     const auto k = static_cast<std::size_t>(t.target);
     t.seen_by = t.target >= 0 && k < seen.size() ? seen[k] : TargetEyes::Both;
   }
   ModelStore models;
-  for (const auto& m : file.value("models_before", Json::array())) models.set(Model::from_json(m));
-  const std::string procedure = file.value("procedure", "");
-  const auto snapshot = settings.snapshot();
-  models.give(camera_model(*snapshot, "the file's"));  // its rig (PLUGINS-SPEC 8.14)
-  // From the file's settings, with any changed, and its head model (PLUGINS-SPEC 8.12, 8.14).
-  place_eye_targets(out.samples, *snapshot, models.get(out::ModelHead::kId).get());
-  out.result = calibration->fit(procedure, out.samples, Models(&models), *snapshot);
-  keep_unseen_eye(out.result, seen_by(out.samples), models);  // one eye's: the other's as they were then
-
-  CalibrationRunInfo& run = out.run;
-  run.component = name;
-  run.procedure = procedure;
-  run.name = file.value("name", "");
-  for (const auto& t : file.value("targets", Json::array())) run.targets.push_back({t[0].get<double>(), t[1].get<double>()});
-  run.settle_seconds = file.value("settle", 0.0);
-  run.collect_seconds = file.value("collect", 0.0);
-  run.fixations = file.value("fixations", Json());  // the targets were typed in on fixations: still so
-  const Json mode = file.value("eyes", Json());
-  run.eyes = mode.is_string() ? mode.get<std::string>() : "binocular";
-  run.target_eyes = seen;
-  const Json used = settings.to_json();  // kept: items() refers to it
-  for (const auto& [path, value] : used.items()) {
-    if (path.rfind(prefix, 0) == 0 || path.rfind("rig.", 0) == 0) {
-      run.settings[path] = value;
-    }
-  }
-  for (const auto& m : file.value("models_before", Json::array())) run.models_before.push_back(Model::from_json(m));
-  run.participant = file.value("participant", "");
-  run.pipeline = file.value("pipeline", Json::object());
-  run.calibration = file.value("calibration", Json::array());
+  for (const auto& m : head.value("models_before", Json::array())) models.set(Model::from_json(m));
+  const std::string procedure = head.value("procedure", "");
+  const auto snapshot = settings.snapshot();  // its rig (PLUGINS-SPEC 8.14), from the run's settings
+  // From the run's settings, with any changed, and its head model (PLUGINS-SPEC 8.12, 8.14).
+  place_eye_targets(samples, *snapshot, models.get(out::ModelHead::kId).get());
+  out.result = calibration->fit(procedure, samples, Models(&models), *snapshot);
+  keep_unseen_eye(out.result, seen_by(samples), models);  // one eye's: the other's as they were then
+  out.component = name;
+  out.procedure = procedure;
+  const Json mode = head.value("eyes", Json());
+  out.eyes = mode.is_string() ? mode.get<std::string>() : "binocular";
+  out.on_fixations = !head.value("fixations", Json()).is_null();  // the targets were typed in on fixations: still so
+  out.samples = samples.size();
   return out;
 }
 

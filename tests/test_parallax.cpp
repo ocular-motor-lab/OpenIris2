@@ -351,7 +351,7 @@ TEST_CASE("where an eye's globe is and shows: the eye model, the head's pose and
     // No calibration: the default eye, where the rig says eyes usually are, through the rig's pinhole.
     {
       const auto sample = t.latest_sample();
-      const Rig rig = rig_from_values(t.models().get(out::ModelCamera::kId)->values);
+      const Rig rig = t.settings().snapshot()->rig();
       for (int e = 0; e < kEyeCount; ++e) {
         GlobeInView g;
         REQUIRE(globe_in_view(*sample, rig, t.models().get(out::ModelEye::kId).get(), t.models().get(out::ModelHead::kId).get(), e, nullptr, {}, g));
@@ -383,7 +383,7 @@ TEST_CASE("where an eye's globe is and shows: the eye model, the head's pose and
     REQUIRE(t.commands().invoke("calibration.placing")["images"].size() == 2);
     Json placed = Json::object();
     std::array<Point, kEyeCount> placed_px{};
-    const Rig rig_then = rig_from_values(t.models().get(out::ModelCamera::kId)->values);
+    const Rig rig_then = t.settings().snapshot()->rig();
     for (const Eye eye : kEyes) {
       const RenderedEyeTruth at =
           rendered_eye_truth(placed_at, index(eye), eye, rendered_eye_looking(eye, 0, 0, 0, placed_at));
@@ -415,7 +415,7 @@ TEST_CASE("where an eye's globe is and shows: the eye model, the head's pose and
       slip = inverse(after) * before;
     }
     const auto sample = t.latest_sample();
-    const Rig rig = rig_from_values(t.models().get(out::ModelCamera::kId)->values);
+    const Rig rig = t.settings().snapshot()->rig();
     double worst = 0;
     for (const Eye eye : kEyes) {
       const int e = index(eye);

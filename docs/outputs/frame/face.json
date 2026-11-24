@@ -4,6 +4,6 @@
   "kind": "image",
   "status": "proposed",
   "user": "The whole image of a camera that sees the face, such as a webcam.",
-  "developer": "The camera's frame as captured: its luminance, and its colors for a step that uses `color` (SPEC 8.1). Produced when cameras.N.sees is \"face\". Read by face stages, which find the eyes in it.",
+  "developer": "The camera's frame as captured: its luminance, and its colors for a step that uses `color` (SPEC 8.1). Produced when rig.camera<N>.sees is \"face\". Read by face stages, which find the eyes in it.",
   "fields": []
 }

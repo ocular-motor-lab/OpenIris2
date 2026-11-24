@@ -27,8 +27,8 @@ namespace oi {
 inline constexpr const char* kAsRecordedProfile = "As recorded";
 
 /// Settings that describe the source rather than the processing: what each camera sees and the eye
-/// regions (`cameras.*`, `eyes.*`). A recording supplies its own; a profile's are set aside while a
-/// file plays (SPEC 16.1, 16.2).
+/// regions, and the rig (`rig.camera<N>.sees`, `eyes.*`, `rig.*`). A recording supplies its own; a profile's
+/// are set aside while a file plays (SPEC 16.1, 16.2).
 [[nodiscard]] bool describes_source(const std::string& path);
 
 /// An event to replay at its frame.
@@ -45,7 +45,12 @@ struct RecordedSession {
   bool replays_models = true;
   nlohmann::json sidecar;         ///< <name>_samples.json
   std::int64_t frame_count = 0;   ///< Camera 0's frames.
-  std::vector<Model> initial_models;     ///< In effect when recording started: for every frame, none changes while recording.
+  /// Its calibration record (`<name>_calibration.json`, PLUGINS-SPEC 8.7), read: the models and the runs
+  /// in effect when recording started, for every frame (none changes while recording), and the steps
+  /// (the pipeline, the calibration) they were made with.
+  StoreContents initial;
+  nlohmann::json pipeline = nlohmann::json::object();
+  nlohmann::json calibration = nlohmann::json::array();
   std::vector<ReplayedEvent> events;      ///< The marks, in order.
 
   /// The components whose models the recording has (from each model's `by`).
@@ -59,7 +64,7 @@ RecordedSession read_recorded_session(const std::filesystem::path& folder);
 
 /// The profile "As recorded": the session's stages, analysis and calibrations, record list
 /// and settings, without the settings that describe the source or belong to the machine, the
-/// interface or the session (`cameras.`, `eyes.`, `source.`, `recording.`, `remote.`, `ui.`,
+/// interface or the session (what each camera sees, `eyes.`, `source.`, `recording.`, `remote.`, `ui.`,
 /// `engine.`, `profiles.`, `log.`). `source` is the source spec to keep (the profile's cameras).
 nlohmann::json as_recorded_profile(const RecordedSession& session, const nlohmann::json& source);
 

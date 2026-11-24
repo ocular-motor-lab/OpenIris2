@@ -156,7 +156,7 @@ TEST_CASE("rig: what the cameras share is the profile's, and a preview shows wha
   CHECK(*hi > 150);  // the sclera, a glint
   CHECK(preview["by"] == "Realistic synthetic eyes");
   // A camera that sees no eye has nothing to draw.
-  t.settings().set("cameras.0.sees", "scene");
+  t.settings().set("rig.camera0.sees", "scene");
   CHECK_THROWS_AS(t.commands().invoke("rig.preview", {{"camera", 0}}), CommandError);
 }
 
@@ -169,16 +169,12 @@ TEST_CASE("rig: the profile's, saved and loaded with it; where a profile gives n
     t.commands().invoke("settings.set", {{"path", "rig.camera0.x"}, {"value", 62.0}});
     const auto changes = t.unsaved_changes();
     CHECK(std::find(changes.begin(), changes.end(), std::string("rig.camera0.x")) != changes.end());
-    // The cameras' model, made from it: listed for the interfaces apart from the fitted models, the
-    // profile's (PLUGINS-SPEC 8.14).
+    // The rig the settings say, in their snapshot; where it came from is listed for the interfaces
+    // (PLUGINS-SPEC 8.14): the profile's.
     const Json listed = t.calibration_list();
-    REQUIRE(listed["given"].size() == 1);
-    CHECK(listed["given"][0]["id"] == "oi/model/camera");
-    CHECK(listed["given"][0]["source"] == "the profile's");
-    for (const auto& m : listed["models"]) CHECK(m["id"] != "oi/model/camera");
-    const auto model = t.models().get("oi/model/camera");
-    REQUIRE(model);
-    CHECK(rig_from_values(model->values).camera(0).x == 62.0);
+    CHECK(listed["rig"]["origin"] == "the profile's");
+    CHECK_FALSE(listed.contains("given"));
+    CHECK(t.settings().snapshot()->rig().camera(0).x == 62.0);
     // Saved with the profile.
     t.save_profile("Mine", "");
     {
@@ -188,7 +184,7 @@ TEST_CASE("rig: the profile's, saved and loaded with it; where a profile gives n
     // A profile with no rig of its own: the source's.
     t.load_profile("Basic synthetic eyes, 250 Hz, noisy");
     CHECK(number(t, "rig.camera0.x") == 50.0);
-    CHECK(t.calibration_list()["given"][0]["source"] == "the source's");
+    CHECK(t.calibration_list()["rig"]["origin"] == "the source's");
     // Loaded with it.
     t.load_profile("Mine");
     CHECK(number(t, "rig.camera0.x") == 62.0);
@@ -257,56 +253,49 @@ TEST_CASE("rig: the cameras don't change while recording, and do while tracking 
   fs::remove_all(data, ec);
 }
 
-TEST_CASE("rig: the cameras' model is the source's output, made again from the rig when it changes (PLUGINS-SPEC 8.14)") {
+TEST_CASE("rig: the settings' snapshot holds the rig, decoded again only when a rig setting changes (PLUGINS-SPEC 8.14)") {
   Tracker t;
   REQUIRE(t.load_profile("Basic synthetic eyes, 250 Hz, noisy").empty());
-  // The source gives it; every step that reads it is connected to the source.
+  // No source output and no input to connect: steps read the rig from the snapshot.
   const Json outputs = t.source_contract()["outputs"];
-  CHECK(std::any_of(outputs.begin(), outputs.end(), [](const Json& o) { return o["id"] == "oi/model/camera"; }));
-  int readers = 0;
-  const Json steps = t.pipeline_list()["steps"];
-  for (const auto& [id, step] : steps.items()) {
-    if (!step.contains("inputs") || !step["inputs"].contains("oi/model/camera")) continue;
-    INFO(id);
-    CHECK(step["inputs"]["oi/model/camera"]["from"] == "source");
-    ++readers;
-  }
-  CHECK(readers > 0);
+  CHECK_FALSE(std::any_of(outputs.begin(), outputs.end(), [](const Json& o) { return o["id"] == "oi/model/camera"; }));
   // A part per camera, the lights copied into each.
   t.settings().set(kRigLights, std::string("40 -14 -24; 40 46 -24"));
-  auto model = t.models().get("oi/model/camera");
-  REQUIRE(model);
-  Rig rig = rig_from_values(model->values);
+  const auto first = t.settings().snapshot();
+  const Rig& rig = first->rig();
   REQUIRE(rig.cameras.size() == 2);
   for (const auto& c : rig.cameras) {
     REQUIRE(c.lights.size() == 2);
     CHECK(c.lights[1].y == 46.0);
   }
+  CHECK(rig.shared.lights.size() == 2);
+  // The same rig in the next snapshot while no rig setting changes.
+  t.settings().set("recording.participant", std::string("P01"));
+  const auto second = t.settings().snapshot();
+  CHECK(second->version() > first->version());
+  CHECK(second->rig_ptr() == first->rig_ptr());
   // Made again when a camera's setting changes.
   t.settings().set("rig.camera1.x", 55.0);
-  const auto again = t.models().get("oi/model/camera");
-  CHECK(again != model);
-  CHECK(rig_from_values(again->values).camera(1).x == 55.0);
-  CHECK(rig_from_values(again->values).camera(0).x == rig.camera(0).x);
-  // Given, not fitted: clearing the calibration leaves it.
+  const auto third = t.settings().snapshot();
+  CHECK(third->rig_ptr() != first->rig_ptr());
+  CHECK(third->rig().camera(1).x == 55.0);
+  CHECK(third->rig().camera(0).x == rig.camera(0).x);
+  // Not a model: clearing the calibration leaves the rig as it is.
   t.commands().invoke("models.reset", Json::object());
-  CHECK(t.models().get("oi/model/camera") == again);
-  for (const auto& m : t.models().all()) CHECK(m->id != "oi/model/camera");
+  CHECK(t.settings().snapshot()->rig_ptr() == third->rig_ptr());
 }
 
-TEST_CASE("rig: the procedures that show targets declare that they read the cameras' model") {
+TEST_CASE("rig: the calibrations that show targets declare that they read the rig, and wait for the cameras to be known") {
   Tracker t;
   for (const char* id : {"gaze.eye_model", "gaze.pupil"}) {
     const Json p = describe_components(id);
     REQUIRE(p.size() == 1);
+    INFO(id);
+    REQUIRE(p[0].contains("rig"));
+    CHECK_FALSE(p[0]["rig"]["note"].get<std::string>().empty());
+    CHECK(p[0]["rig"]["needs_known"] == true);  // its procedures wait until every camera says how it's known
     for (const auto& proc : p[0]["procedures"]) {
-      INFO(id << " " << proc["id"]);
-      bool rig = false;
-      for (const auto& in : proc["inputs"]) {
-        CHECK(in["id"] != "targets");  // the targets are the procedure's own
-        rig = rig || in["id"] == "oi/model/camera";
-      }
-      CHECK(rig);
+      for (const auto& in : proc["inputs"]) CHECK(in["id"] != "targets");  // the targets are the procedure's own
     }
   }
 }

@@ -104,7 +104,7 @@ class IrisCalibration : public Calibration {
     ellipse_ = d.can_use<out::IrisEllipse>("Its major axis, when no step gives the iris's width.");
     skin_ = d.can_use<out::sam::Skin>("Per eye: the skin around it, where the head is with no face (head = head).");
     landmarks_ = d.can_use<out::FaceLandmarks>("The eye's corners: where the head is, if no step gives the skin.");
-    cameras_ = d.require<out::ModelCamera>("Each eye's camera: its direction, and whether it sees the eye through a mirror.");
+    d.reads_rig("Each eye's camera: its direction, and whether it sees the eye through a mirror.", true);
     model_ = d.provide<out::sam::ModelGazeIris>("The reference and the scale.");
     angles_ = d.provide<out::GazeAngles>("Fick angles, deg, relative to the reference.");
     both_.declare(d, false);
@@ -144,7 +144,7 @@ class IrisCalibration : public Calibration {
     m.by = std::string("gaze.iris: ") + (procedure == "whole_file" ? "the whole file" : "straight ahead");
     std::string message;
     const bool use_head = s.get(head_) == "head";
-    const auto rig = rig_of(models, cameras_);
+    const auto rig = s.rig_ptr();
     for (int e = 0; e < kEyeCount; ++e) {
       // The head's place: the skin's, else the corners', median place, roll and size, if at least half
       // the frames with the iris give them.
@@ -372,7 +372,6 @@ class IrisCalibration : public Calibration {
   In<out::IrisCenter> center_;
   In<out::IrisSize> size_;
   ModelOut model_;
-  ModelIn cameras_;  // the cameras' model (PLUGINS-SPEC 8.14)
   In<out::IrisEllipse> ellipse_;
   Out<out::GazeAngles> angles_;
   BothEyesGaze both_;

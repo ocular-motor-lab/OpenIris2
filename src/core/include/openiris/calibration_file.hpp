@@ -1,12 +1,11 @@
-// Calibration files (PLUGINS-SPEC 8.7, docs/file-formats.md): one kind, a procedure's run, saved
-// whenever one runs, failed or not (never while recording): the component, procedure, targets and settings,
-// the models fitted with their quality, the build and the model files, the steps it was made with,
-// and every frame collected (its inputs' numbers, statuses and quality, the target showing): the
-// models and the data they were fitted on, together. A file can be loaded to put its models back in
-// effect (its steps compared with the ones in use first), fitted again from its frames with other
-// settings, and a drift check of a loaded calibration names it. A recording keeps a copy of each run
-// behind its models (PLUGINS-SPEC 8.7); what happens to models besides (loaded, reset) is in the
-// events, not in other files.
+// The calibration record (PLUGINS-SPEC 8.7, docs/file-formats.md): the one form the calibration in
+// effect takes when it is kept. It is the models in effect, the runs behind them (each with the
+// frames it was fitted on: its inputs' numbers, statuses and quality, the target showing) and the
+// steps they work with (the pipeline and the calibration). Saved on request, loaded to put its
+// models back in effect (its steps compared with the ones in use first), and kept with a recording
+// as the one file in its folder, `<name>_calibration.json`. A run can be fitted again with other
+// settings, from the store or from a record. What happens to models besides (loaded, reset) is in
+// the log, not in other files.
 #pragma once
 
 #include <cstdint>
@@ -21,29 +20,22 @@
 
 namespace oi {
 
-/// What a calibration file says about its run, besides the result and the frames.
+/// What a run says about itself, besides the result and the frames.
 struct CalibrationRunInfo {
   std::string component, procedure, name;
   std::vector<Target> targets;
   double settle_seconds = 0, collect_seconds = 0;
   /// How its targets were shown to the eyes (calibration.eyes, PLUGINS-SPEC 20.4), and each target's
-  /// eyes beside `targets` (empty: both saw every one); a file without them, binocular.
+  /// eyes beside `targets` (empty: both saw every one).
   std::string eyes = "binocular";
   std::vector<TargetEyes> target_eyes;
   nlohmann::json settings = nlohmann::json::object();  ///< The component's and the display's, as used.
   std::vector<Model> models_before;  ///< In effect when it started: what the fit could read.
   std::string participant;
-  std::string from;  ///< The file it came from: a refit, or a drift check of a loaded calibration.
+  std::string from;  ///< The run whose model it moved on from (a drift check of a loaded calibration).
   /// On a file's fixations (PLUGINS-SPEC 8.8.3): where they were found and how, and each cluster with
   /// the target typed in for it; null otherwise.
   nlohmann::json fixations;
-  /// Images kept beside the file (PLUGINS-SPEC 8.8.1: the frame placed by hand, when it's the zero):
-  /// each {"file", "camera", "roi": [x, y, width, height]}, the file's name in the same folder.
-  nlohmann::json images = nlohmann::json::array();
-  /// The steps it ran with: the pipeline ({"frameset": [...], "eye": [...]}) and the calibration
-  /// steps, as pipeline.set and calibration.set take them.
-  nlohmann::json pipeline = nlohmann::json::object();
-  nlohmann::json calibration = nlohmann::json::array();
 };
 
 /// One camera's image of a frame held for a procedure placed by hand: its luminance, and where it
@@ -55,50 +47,43 @@ struct HeldImage {
   std::vector<std::uint8_t> gray;
 };
 
-/// Writes an 8-bit gray image as a PNG (stored, not compressed: every viewer opens it, and no
-/// library is needed). Throws std::runtime_error if it can't.
-void write_gray_png(const std::filesystem::path& path, int width, int height, const std::uint8_t* pixels);
+/// A run as the store keeps it. `inputs` are the outputs the component reads: their numbers in every
+/// collected frame make the frames table. `images` (a frame placed by hand that is the zero, PLUGINS-SPEC
+/// 8.8.1): kept in it, each camera's as a PNG. Its id is the participant, the time, the component and
+/// the procedure (the store makes it unique).
+RunRecord make_run_record(const CalibrationRunInfo& run, const FitResult& result, const std::vector<TaggedSample>& samples,
+                          const std::vector<const OutputDef*>& inputs, const std::vector<HeldImage>* images = nullptr);
 
-/// The file's content ("format": "openiris2-calibration", version 3). `inputs` are the outputs the
-/// component reads: their numbers in every collected frame make the frames table.
-nlohmann::json calibration_file_json(const CalibrationRunInfo& run, const FitResult& result,
-                                     const std::vector<TaggedSample>& samples,
-                                     const std::vector<const OutputDef*>& inputs);
+/// The record as the file writes it ("format": "openiris2-calibration", version 5): a key a line, the
+/// runs' frames a row a line (readable, and a diff of two records shows what changed).
+std::string calibration_record_text(const nlohmann::json& pipeline, const nlohmann::json& calibration,
+                                    const StoreContents& contents);
 
-/// participant_date-time_plugin_procedure.json (date-time first without a participant).
-std::string calibration_file_name(const std::string& participant, const std::string& component,
-                                  const std::string& procedure);
+/// Writes `text` to `path` (its folder made if needed), over what is there. Throws std::runtime_error.
+void write_calibration_record(const std::filesystem::path& path, const std::string& text);
+/// Reads a record this build reads (its format and version); throws std::runtime_error naming the problem.
+nlohmann::json read_calibration_record(const std::filesystem::path& path);
+/// The models and the runs of a record read by read_calibration_record.
+StoreContents contents_of_record(const nlohmann::json& record);
 
-/// Writes it into `folder` (made if needed), never over another file (_2, _3… then); its path.
-std::filesystem::path write_calibration_file(const nlohmann::json& content, const std::filesystem::path& folder,
-                                             const std::string& name);
-/// The path write_calibration_file would take for `name` in `folder` now: for files beside it,
-/// named after it, before it's written.
-std::filesystem::path free_calibration_path(const std::filesystem::path& folder, const std::string& name);
-
-/// Whether `path` is a calibration file this build reads (its format and version, from its first
-/// lines: cheap, for listing them).
-bool is_calibration_file(const std::filesystem::path& path);
-/// Reads one (version 3); throws std::runtime_error naming the problem.
-nlohmann::json read_calibration_file(const std::filesystem::path& path);
-
-/// How a file's steps differ from the ones in use, a sentence each; none when they match. Of the
+/// How a record's steps differ from the ones in use, a sentence each; none when they match. Of the
 /// pipeline's two lists, the steps that feed what the calibration read (its models' components'
-/// inputs, and a run's own list: a step that makes one, or feeds a step that does) must be the same
-/// components in the same order; the calibration in use must have the component of every model in the
-/// file (a model's `by` starts with it) and a run's component.
-std::vector<std::string> calibration_pipeline_differences(const nlohmann::json& file, const nlohmann::json& pipeline,
+/// inputs, and the runs' own lists: a step that makes one, or feeds a step that does) must be the same
+/// components in the same order; the calibration in use must have the component of every model in
+/// the record (a model's `by` starts with it) and of every run.
+std::vector<std::string> calibration_pipeline_differences(const nlohmann::json& record, const nlohmann::json& pipeline,
                                                           const nlohmann::json& calibration);
 
-/// A fit again from a file's frames, by a new instance of its component, with the file's settings and
+/// A fit again from a run's frames, by a new instance of its component, with the run's settings and
 /// `overrides` ({path: value}). Throws std::runtime_error when the component isn't loaded, a setting
-/// is refused, or an input's definition changed since the file was written.
+/// is refused, or an input's definition changed since the run was made.
 struct Refit {
-  CalibrationRunInfo run;  ///< The file's, with the settings used now; `from` left to the caller.
+  std::string component, procedure;
+  std::string eyes = "binocular";
+  bool on_fixations = false;  ///< Its targets were typed in on a file's fixations.
   FitResult result;
-  std::vector<TaggedSample> samples;
-  std::vector<const OutputDef*> inputs;
+  std::size_t samples = 0;
 };
-Refit refit_calibration(const nlohmann::json& file, const nlohmann::json& overrides);
+Refit refit_calibration(const RunRecord& run, const nlohmann::json& overrides);
 
 }  // namespace oi

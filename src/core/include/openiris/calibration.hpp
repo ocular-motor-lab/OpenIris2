@@ -57,38 +57,62 @@ struct Model {
   std::string wall_time;        ///< Local time of day, "10:42:03", for people.
   nlohmann::json values;        ///< The parameters (per eye when they differ).
   nlohmann::json quality;       ///< How good the fit was, e.g. {"error_deg": {"left": 0.4}}.
-  std::string file;             ///< The calibration file it was fitted in or loaded from (PLUGINS-SPEC 8.7).
+  std::string run;              ///< The run in the store that fitted it (RunRecord::id); empty: none kept (PLUGINS-SPEC 8.7).
   [[nodiscard]] nlohmann::json to_json() const;
-  /// A model as to_json() wrote it (a recording's sidecar or events, SPEC 16.2).
+  /// A model as to_json() wrote it (the calibration record's, or an event's, SPEC 16.2).
   static Model from_json(const nlohmann::json& j);
 };
 
-/// The models in effect. Thread-safe: procedures write, the live thread reads (get() only copies
-/// a pointer: no allocation).
+/// A procedure's run kept with the models it fitted (PLUGINS-SPEC 8.7): what the fit read (the
+/// frames' inputs, the settings, the models in effect before) and the targets, so it can be fitted
+/// again. The frames are kept as text, in the record's form: a run can hold a whole file's.
+struct RunRecord {
+  std::string id;           ///< "20261123-101500_gaze.eye_model_one_point"; unique in the store.
+  nlohmann::json head;      ///< Everything about it but its frames (calibration_file.hpp).
+  std::string frames;       ///< The frames table, as the record's file writes it.
+  /// The run it moved on from (a drift check of a model one run fitted), or empty.
+  [[nodiscard]] std::string from() const;
+};
+using RunPtr = std::shared_ptr<const RunRecord>;
+
+/// What a ModelStore holds: the models in effect and the runs behind them.
+struct StoreContents {
+  std::vector<Model> models;
+  std::vector<RunPtr> runs;
+};
+
+/// The calibration in effect: the models and the runs behind them (PLUGINS-SPEC 8.7). Thread-safe:
+/// procedures write, the live thread reads (get() only copies a pointer: no allocation). A run is
+/// kept while a model in effect points to it, or a run kept does (`from`); the rest let go.
 class ModelStore {
  public:
   void set(Model model);
-  /// The one in effect, fitted or given; nullptr when there's none.
+  /// The one in effect; nullptr when there's none.
   [[nodiscard]] std::shared_ptr<const Model> get(const std::string& id) const;
   /// Changes a model in place, atomically: `change` gets a copy of the one in effect (or an empty
   /// one with this id) and the result replaces it. For writers of one part each (an eye's).
   void update(const std::string& id, const std::function<void(Model&)>& change);
-  /// The models fitted (or loaded, placed by hand): what a calibration file keeps, and clears.
+  /// The models fitted (or loaded, placed by hand): what the calibration record keeps, and clears.
   [[nodiscard]] std::vector<std::shared_ptr<const Model>> all() const;
   void clear(const std::string& id);
   void clear_all();
-  /// A model the core gives, not fitted (the cameras' model, made from the rig's settings,
-  /// PLUGINS-SPEC 8.14): read like the others, replaced whenever what it's made from changes; never
-  /// in all(), never cleared, never kept in a calibration file.
-  void give(Model model);
-  /// Given no more (the cameras' model while a camera isn't calibrated, PLUGINS-SPEC 8.14 (d)).
-  void withdraw(const std::string& id);
-  [[nodiscard]] std::vector<std::shared_ptr<const Model>> given() const;
+  /// Puts models and runs in effect together: a model replaces the one with its id, a run joins the
+  /// ones held (a run's id is its own: an id held is the same run). Only then are the runs nothing in
+  /// effect points to let go.
+  void add(const StoreContents& contents);
+  /// `base`, or the first of base_2, base_3… that no run held has: the id for a run about to be added.
+  [[nodiscard]] std::string unused_run_id(const std::string& base) const;
+  [[nodiscard]] RunPtr run(const std::string& id) const;
+  /// Everything held, and its replacement by what a recording or a file had.
+  [[nodiscard]] StoreContents contents() const;
+  void replace(const StoreContents& contents);
 
  private:
+  /// Lets go of the runs nothing in effect points to. Under mutex_.
+  void prune_runs();
   mutable std::mutex mutex_;
   std::map<std::string, std::shared_ptr<const Model>> models_;
-  std::map<std::string, std::shared_ptr<const Model>> given_;
+  std::map<std::string, RunPtr> runs_;
 };
 
 /// A procedure a calibration offers.
@@ -152,7 +176,7 @@ struct TaggedSample {
   /// eye uses. Set by place_eye_targets() before the fit.
   std::array<Target, kEyeCount> eyes{};
   /// The cameras' images of this frame, when its run kept them (the 3D eye model's reference frame
-  /// for torsion); none in a calibration file.
+  /// for torsion); none in a calibration record.
   std::shared_ptr<const std::vector<HeldImage>> cameras;
   /// The eyes that saw the target (PLUGINS-SPEC 20.4), as the run's mode showed it. A fit of one eye
   /// uses only the frames whose target it saw; a fit of both together, only those both saw.
@@ -169,7 +193,7 @@ void place_eye_targets(std::vector<TaggedSample>& samples, const SettingsSnapsho
 [[nodiscard]] constexpr bool sees(TargetEyes eyes, int eye) {
   return eyes == TargetEyes::Both || (eyes == TargetEyes::Left) == (eye == 0);
 }
-/// "both", "left", "right": a target's eyes in a calibration file and calibration.status.
+/// "both", "left", "right": a target's eyes in a calibration record and calibration.status.
 [[nodiscard]] const char* to_string(TargetEyes eyes);
 /// The eyes a name says: "left", "right"; anything else, both (a file from before it was said).
 [[nodiscard]] TargetEyes target_eyes(const std::string& name);

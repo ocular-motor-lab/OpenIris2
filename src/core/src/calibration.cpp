@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <ctime>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 
@@ -108,7 +109,7 @@ using Json = nlohmann::json;
 Json Model::to_json() const {
   Json j = {{"id", id},         {"source", source}, {"by", by},           {"fitted_at", std::isnan(fitted_at) ? Json() : Json(fitted_at)},
             {"time", wall_time}, {"values", values}, {"quality", quality}};
-  if (!file.empty()) j["file"] = file;
+  if (!run.empty()) j["run"] = run;
   return j;
 }
 
@@ -122,14 +123,20 @@ Model Model::from_json(const Json& j) {
   m.wall_time = j.value("time", "");
   if (j.contains("values")) m.values = j["values"];
   if (j.contains("quality")) m.quality = j["quality"];
-  m.file = j.value("file", "");
+  m.run = j.value("run", "");
   return m;
+}
+
+std::string RunRecord::from() const {
+  const Json f = head.value("from", Json());
+  return f.is_string() ? f.get<std::string>() : std::string();
 }
 
 void ModelStore::set(Model model) {
   auto p = std::make_shared<const Model>(std::move(model));
   std::lock_guard lock(mutex_);
   models_[p->id] = std::move(p);
+  prune_runs();
 }
 
 void ModelStore::update(const std::string& id, const std::function<void(Model&)>& change) {
@@ -144,9 +151,8 @@ void ModelStore::update(const std::string& id, const std::function<void(Model&)>
 
 std::shared_ptr<const Model> ModelStore::get(const std::string& id) const {
   std::lock_guard lock(mutex_);
-  if (auto it = models_.find(id); it != models_.end()) return it->second;
-  const auto it = given_.find(id);
-  return it == given_.end() ? nullptr : it->second;
+  const auto it = models_.find(id);
+  return it == models_.end() ? nullptr : it->second;
 }
 
 std::shared_ptr<const Model> Models::get(const ModelIn& in) const {
@@ -171,29 +177,67 @@ std::vector<std::shared_ptr<const Model>> ModelStore::all() const {
 void ModelStore::clear(const std::string& id) {
   std::lock_guard lock(mutex_);
   models_.erase(id);
+  prune_runs();
 }
 
 void ModelStore::clear_all() {
   std::lock_guard lock(mutex_);
   models_.clear();
+  runs_.clear();
 }
 
-void ModelStore::give(Model model) {
-  auto p = std::make_shared<const Model>(std::move(model));
+void ModelStore::add(const StoreContents& contents) {
   std::lock_guard lock(mutex_);
-  given_[p->id] = std::move(p);
+  for (const auto& m : contents.models) models_[m.id] = std::make_shared<const Model>(m);
+  for (const auto& r : contents.runs) runs_.emplace(r->id, r);
+  prune_runs();
 }
 
-void ModelStore::withdraw(const std::string& id) {
+std::string ModelStore::unused_run_id(const std::string& base) const {
   std::lock_guard lock(mutex_);
-  given_.erase(id);
+  std::string id = base;
+  for (int k = 2; runs_.count(id) != 0; ++k) id = base + "_" + std::to_string(k);
+  return id;
 }
 
-std::vector<std::shared_ptr<const Model>> ModelStore::given() const {
+RunPtr ModelStore::run(const std::string& id) const {
   std::lock_guard lock(mutex_);
-  std::vector<std::shared_ptr<const Model>> out;
-  for (const auto& [id, m] : given_) out.push_back(m);
+  const auto it = runs_.find(id);
+  return it == runs_.end() ? nullptr : it->second;
+}
+
+StoreContents ModelStore::contents() const {
+  std::lock_guard lock(mutex_);
+  StoreContents out;
+  for (const auto& [id, m] : models_) out.models.push_back(*m);
+  for (const auto& [id, r] : runs_) out.runs.push_back(r);
   return out;
+}
+
+void ModelStore::replace(const StoreContents& contents) {
+  std::lock_guard lock(mutex_);
+  models_.clear();
+  runs_.clear();
+  for (const auto& m : contents.models) models_[m.id] = std::make_shared<const Model>(m);
+  for (const auto& r : contents.runs) runs_[r->id] = r;
+  prune_runs();
+}
+
+void ModelStore::prune_runs() {
+  // The runs the models point to, and those they moved on from.
+  std::set<std::string> keep;
+  std::vector<std::string> todo;
+  for (const auto& [id, m] : models_) {
+    if (!m->run.empty()) todo.push_back(m->run);
+  }
+  while (!todo.empty()) {
+    const std::string id = std::move(todo.back());
+    todo.pop_back();
+    const auto it = runs_.find(id);
+    if (it == runs_.end() || !keep.insert(id).second) continue;
+    if (const std::string from = it->second->from(); !from.empty()) todo.push_back(from);
+  }
+  std::erase_if(runs_, [&](const auto& r) { return keep.count(r.first) == 0; });
 }
 
 CalibrationRegistry& CalibrationRegistry::instance() {

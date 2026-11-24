@@ -24,8 +24,8 @@ to 240), the front of the eye taken 36.5 mm from the camera (the 50 mm to the ey
 rig assumed), the typical iris (11.7 mm): focal lengths of about 577 and 565 px, each lens's axis at
 its image's center. Recalibrating them (Calibrate, Cameras) keeps that on the computer instead.
 
-Their calibration, which *Demo video* loads in this order, each a calibration run's file (its models
-and the frames they were fitted on, [PLUGINS-SPEC 8.7](../docs/spec/PLUGINS-SPEC.md#87-calibration-files)):
+Their calibration, which *Demo video* loads in this order, each a calibration record (its models,
+the runs behind them with the frames they were fitted on, [PLUGINS-SPEC 8.7](../docs/spec/PLUGINS-SPEC.md#87-the-calibration-record)):
 `JorgeEyeModels.json`, the eye models, each globe fitted by the iris from the eyes' own movements and
 placed by hand there (PLUGINS-SPEC 8.8.4), and `JorgeOneTarget.json`, 1 target over frames 190 to
 240, the steadiest look: gaze's zero, and the torsion reference read on the iris there through the eye

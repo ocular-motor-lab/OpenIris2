@@ -65,12 +65,9 @@ struct Bench {
     center = stage.provide<out::PupilCenter>();
     glints = stage.provide<out::Glints>();
     iris = stage.provide<out::IrisSize>();
-    (void)stage.provide<out::ModelCamera>(); // and the cameras' model, as the source gives it (PLUGINS-SPEC 8.14)
     Declarations eye(settings, "calibration.gaze.eye_model.", "gaze.eye_model", 1);
     plugin->declare(eye);
     layout = SampleLayout::build({stage.take(), eye.take()}, {Eye::Left, Eye::Right});
-    // The cameras' model, as the core keeps it (PLUGINS-SPEC 8.14): made again when the rig changes.
-    settings.on_change([this](const SettingsChange&) { models.give(camera_model(*settings.snapshot(), "typed in")); });
     // A camera on each eye (0 left, 1 right): the rig's defaults, at 0.07 mm per pixel, its sensor
     // 320 × 240.
     for (int c = 0; c < kEyeCount; ++c) {
@@ -784,7 +781,8 @@ TEST_CASE("the eye model's iris width: a run keeps it, and loading the run bring
   WARN("the synthetic eyes' iris (" << kTypicalIrisMm << " mm drawn), the eye model's: " << left << " and " << right << " mm");
   CHECK_THAT(left, Catch::Matchers::WithinRel(kTypicalIrisMm, 0.01));
   CHECK_THAT(right, Catch::Matchers::WithinRel(kTypicalIrisMm, 0.01));
-  const std::string run = t.calibration_status()["result"]["file"].get<std::string>();
+  const std::string run = (data / "run.json").string();
+  t.commands().invoke("calibration.save", {{"file", run}});
   CHECK_FALSE(t.calibration_status()["result"].contains("replaced"));  // its models in effect
   // Cleared: the result says its models are no longer in effect.
   t.commands().invoke("models.reset", Json::object());
@@ -823,12 +821,9 @@ struct HandBench {
     center = stage.provide<out::PupilCenter>();
     glints = stage.provide<out::Glints>();
     iris = stage.provide<out::IrisSize>();
-    (void)stage.provide<out::ModelCamera>(); // and the cameras' model, as the source gives it (PLUGINS-SPEC 8.14)
     Declarations m(settings, "calibration.gaze.eye_model.", "gaze.eye_model", 1);
     model->declare(m);
     layout = SampleLayout::build({stage.take(), m.take()}, {Eye::Left, Eye::Right});
-    // The cameras' model, as the core keeps it (PLUGINS-SPEC 8.14): made again when the rig changes.
-    settings.on_change([this](const SettingsChange&) { models.give(camera_model(*settings.snapshot(), "typed in")); });
     // A camera on each eye (0 left, 1 right): the rig's defaults (straight ahead, through a
     // mirror), at 0.07 mm per pixel, its sensor 320 × 240.
     for (int c = 0; c < kEyeCount; ++c) {
@@ -1180,7 +1175,7 @@ TEST_CASE("the eye model on the image, drawn from the model and the gaze given: 
           "the meridians where its camera shows them") {
   Bench bench;
   const Subject typical = Subject::typical(bench);
-  const auto rig = std::make_shared<const Rig>(rig_from_values(bench.models.get(out::ModelCamera::kId)->values));
+  const auto rig = bench.settings.snapshot()->rig_ptr();
   // What an interface draws the eye mark with (nothing of it in the sample): the model in effect,
   // the head model, and each frame the eye's orientation.
   std::array<EyeModelOnImage, kEyeCount> on_image;
@@ -1462,18 +1457,14 @@ TEST_CASE("the eye model placed by hand through the commands, on synthetic eyes"
   const auto m = t.models().get("oi/model/eye");
   REQUIRE(m);
   CHECK(m->source == "by hand");
-  // The file: what was placed, and the zero's images beside it.
-  const fs::path file = done["result"]["file"].get<std::string>();
-  const Json content = read_calibration_file(file);
-  CHECK(content["placed"]["zero"] == true);
-  REQUIRE(content["images"].size() == 2);
-  for (const auto& im : content["images"]) {
-    const fs::path png = file.parent_path() / im["file"].get<std::string>();
-    REQUIRE(fs::exists(png));
-    std::ifstream in(png, std::ios::binary);
-    char sig[8] = {};
-    in.read(sig, 8);
-    CHECK(std::string(sig + 1, 3) == "PNG");
+  // The run: what was placed, and the zero's images in it.
+  const std::string run_id = done["result"]["run"].get<std::string>();
+  const RunPtr kept = t.models().run(run_id);
+  REQUIRE(kept);
+  CHECK(kept->head["placed"]["zero"] == true);
+  REQUIRE(kept->head["images"].size() == 2);
+  for (const auto& im : kept->head["images"]) {
+    CHECK(im["png"].get<std::string>().rfind("iVBORw0KGgo", 0) == 0);  // a PNG's signature, in base64
   }
   // Gaze as one target would give it: the synthetic eyes aren't quite the model.
   t.source()->subject()->look_at({6.0, -4.0}, kFarAway);
@@ -1487,8 +1478,8 @@ TEST_CASE("the eye model placed by hand through the commands, on synthetic eyes"
     CHECK_THAT(gaze->v, WithinAbs(-4.0, 0.5));
     CHECK(gaze->basis == gaze_basis::kByHand);
   }
-  // Fitted again from the file: the same model.
-  const Json refit = t.commands().invoke("calibration.refit", {{"file", file.string()}});
+  // Fitted again from the run: the same model.
+  const Json refit = t.commands().invoke("calibration.refit", {{"run", run_id}});
   INFO(refit.dump());
   REQUIRE(refit["ok"] == true);
   ModelEye again, was;
@@ -1552,7 +1543,7 @@ TEST_CASE("a grid on rendered eyes, the iris not read: the typical eye's size, t
   INFO(result.dump());
   REQUIRE(result["ok"] == true);
   CHECK(result["message"].get<std::string>().find("iris") == std::string::npos);  // not read (the PI, 2026-11-23)
-  const std::string run = result["file"].get<std::string>();
+  const std::string run = result["run"].get<std::string>();
   auto pupil_distance = [](const Json& eye_model, int e) { return eye_model["values"][e == 0 ? "left" : "right"]["pupil_distance_mm"].get<double>(); };
 
   // The camera's calibration exact (the rendered eyes'), the eye where the rig puts it: the typical
@@ -1570,7 +1561,7 @@ TEST_CASE("a grid on rendered eyes, the iris not read: the typical eye's size, t
   CHECK(worst < 0.3);
 
   // The run fitted again: the same model.
-  const Json refit = t.commands().invoke("calibration.refit", {{"file", run}});
+  const Json refit = t.commands().invoke("calibration.refit", {{"run", run}});
   REQUIRE(refit["ok"] == true);
   for (const auto& m : refit["models"]) {
     if (m["id"] != "oi/model/eye") continue;
@@ -1585,8 +1576,7 @@ TEST_CASE("a grid on rendered eyes, the iris not read: the typical eye's size, t
 
 namespace {
 
-/// The eye model on synthetic eyes, its runs' files in a folder of their own, for the eyes that see
-/// the targets (PLUGINS-SPEC 20.4).
+/// The eye model on synthetic eyes, for the eyes that see the targets (PLUGINS-SPEC 20.4).
 struct EyesBench {
   fs::path data = fs::temp_directory_path() / ("openiris2-test-eyes-" + std::to_string(std::random_device{}()));
   Tracker t;
@@ -1608,7 +1598,7 @@ struct EyesBench {
     t.commands().invoke("settings.set", {{"path", path}, {"value", value}});
   }
 
-  /// A run with calibration.eyes `eyes`: its result, and its file's content.
+  /// A run with calibration.eyes `eyes`: its result, and what the store kept of it.
   std::pair<Json, Json> run(const std::string& eyes, const std::string& procedure, int targets) {
     set("calibration.eyes", eyes);
     const Json started =
@@ -1619,9 +1609,10 @@ struct EyesBench {
     const Json result = t.calibration_status()["result"];
     INFO(result.dump());
     REQUIRE(result["ok"] == true);
-    const Json file = read_calibration_file(result["file"].get<std::string>());
-    CHECK(file["eyes"] == eyes);
-    return {result, file};
+    const RunPtr run = t.models().run(result["run"].get<std::string>());
+    REQUIRE(run);
+    CHECK(run->head["eyes"] == eyes);
+    return {result, run->head};
   }
 
   /// Both eyes' gaze while the subject looks at (h, v).

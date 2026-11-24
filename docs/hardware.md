@@ -118,7 +118,7 @@ the cameras used: Start says so otherwise), and per camera its serial number (fi
 first opens, so each camera stays put), the image size read from the sensor (applies at Start), its
 position on the sensor (moves while tracking, and `camera.center_roi` centers it on the eye),
 exposure (0: as long as the frame rate allows) and gain. Smaller images, shorter ones especially,
-allow higher frame rates. What each camera sees is `cameras.N.sees`: until it's set, camera 0 sees
+allow higher frame rates. What each camera sees is `rig.camera<N>.sees`: until it's set, camera 0 sees
 the left eye, camera 1 the right, and any others nothing. The profile "FLIR cameras, five on a bar"
 sets up five cameras as the realistic synthetic eyes' five-camera rig.
 

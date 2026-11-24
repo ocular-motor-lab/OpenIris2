@@ -209,7 +209,6 @@ const std::vector<Section>& core_sections() {
       {"analysis.", "Analysis", "", true, Tab::Processing},
       {"rig.", "Rig", "Each camera's lens, mirror and place, the lights and the screen the targets are shown on (Settings, Profile, Rig).", false, Tab::Rig},
       {"calibration.", "Calibration", "", true, Tab::Processing},
-      {"cameras.", "Cameras", "What each camera sees. Easiest in the Cameras tab.", false, Tab::Acquiring},
       {"eyes.", "Eye regions", "Where each eye is in its camera's image (all 0: automatic). Easiest in the Cameras tab. "
                 "Hidden when a step finds the eyes every frame (a webcam's face step).", false, Tab::Acquiring},
       {"source.synthetic.", "Basic synthetic eyes", "The drawn eyes: fast, for speed tests.", true, Tab::Acquiring},
@@ -295,9 +294,11 @@ std::string dialog_start(const std::string& current, bool folder) {
 }
 
 /// Opens the system's dialog to choose a folder, or a file with one of `types` (extensions without
-/// the dot; empty: any file), starting near `current`. Waits for the person: empty when they cancel,
-/// or on a build without the dialog.
-std::string choose_path(bool folder, const std::string& current, const std::vector<std::string>& types = {}) {
+/// the dot; empty: any file), starting near `current`; with `save`, a file to write (it may not be there
+/// yet; the dialog asks before it is replaced). Waits for the person: empty when they cancel, or on a
+/// build without the dialog.
+std::string choose_path(bool folder, const std::string& current, const std::vector<std::string>& types = {},
+                        bool save = false) {
 #if defined(OPENIRIS_HAVE_FILE_DIALOG)
   static const bool ready = NFD_Init() == NFD_OKAY;  // once, on the interface's thread
   if (!ready) return {};
@@ -311,7 +312,12 @@ std::string choose_path(bool folder, const std::string& current, const std::vect
     std::string spec;
     for (const auto& t : types) spec += (spec.empty() ? "" : ",") + t;
     const nfdu8filteritem_t filter{"Files", spec.c_str()};
-    result = NFD_OpenDialogU8(&out, types.empty() ? nullptr : &filter, types.empty() ? 0 : 1, at);
+    if (save) {
+      const std::string name = fs::path(current).filename().string();
+      result = NFD_SaveDialogU8(&out, types.empty() ? nullptr : &filter, types.empty() ? 0 : 1, at, name.empty() ? nullptr : name.c_str());
+    } else {
+      result = NFD_OpenDialogU8(&out, types.empty() ? nullptr : &filter, types.empty() ? 0 : 1, at);
+    }
   }
   std::string chosen;
   if (result == NFD_OKAY && out != nullptr) {
@@ -325,6 +331,7 @@ std::string choose_path(bool folder, const std::string& current, const std::vect
   (void)folder;
   (void)current;
   (void)types;
+  (void)save;
   return {};
 #endif
 }
@@ -1294,7 +1301,7 @@ class App {
     }
   }
 
-  /// A calibration file to load: as it is when it was made with the steps in use; otherwise the
+  /// A calibration record to load: as it is when it was made with the steps in use; otherwise the
   /// person chooses, in the Other steps dialog (PLUGINS-SPEC 8.7).
   void request_calibration_load(const std::string& file) {
     try {
@@ -1310,12 +1317,12 @@ class App {
     }
   }
 
-  /// The data folder's calibrations folder, where procedures write their files.
-  [[nodiscard]] std::string calibrations_folder() const {
+  /// The data folder, where a calibration is saved by default.
+  [[nodiscard]] std::string data_folder() const {
     const int i = client_->settings()->index_of("recording.folder");
     if (i < 0) return {};
     const oi::Value v = client_->settings()->snapshot()->value(i);
-    return std::holds_alternative<std::string>(v) ? (fs::path(std::get<std::string>(v)) / "calibrations").string() : std::string();
+    return std::holds_alternative<std::string>(v) ? std::get<std::string>(v) : std::string();
   }
 
   bool can_start() { return can("tracking.start") && !busy_ && missing_steps().empty(); }
@@ -2395,7 +2402,7 @@ class App {
   struct RigCamera {
     int n = 0;
     std::string name;  // the source's name for it
-    std::string sees;  // cameras.N.sees
+    std::string sees;  // rig.camera<N>.sees
     oi::CameraRig rig;
   };
 
@@ -2412,7 +2419,7 @@ class App {
       rc.n = c;
       rc.rig = oi::camera_rig(*snap, c);
       rc.name = cams[static_cast<std::size_t>(c)].value("name", "");
-      if (const int i = snap->index_of("cameras." + std::to_string(c) + ".sees"); i >= 0) {
+      if (const int i = snap->index_of(oi::camera_sees_path(static_cast<int>(c))); i >= 0) {
         if (const auto* t = std::get_if<std::string>(&snap->value(i))) rc.sees = *t;
       }
       out.push_back(std::move(rc));
@@ -3764,14 +3771,15 @@ class App {
   [[nodiscard]] float browse_width() const { return paths_here() ? ImGui::GetFrameHeight() + 4.0f : 0.0f; }
 
   /// A folder button after the last item, on its line, that opens the system's dialog to choose a
-  /// folder or a file (UI-SPEC 9). Returns the chosen path; empty if cancelled or not offered.
+  /// folder or a file (UI-SPEC 9), or where to save one (`save`). Returns the chosen path; empty if
+  /// cancelled or not offered.
   std::string browse_button(const char* id, bool folder, const std::string& current,
-                            const std::vector<std::string>& types = {}, bool enabled = true) {
+                            const std::vector<std::string>& types = {}, bool enabled = true, bool save = false) {
     if (!paths_here()) return {};
     ImGui::SameLine(0, 4);
     const bool pressed = ui::icon_button(id, Icon::Folder, nullptr, Tone::Neutral, enabled);
-    if (ImGui::IsItemHovered()) ui::tooltip(folder ? "Choose a folder." : "Choose a file.");
-    return pressed ? choose_path(folder, current, types) : std::string();
+    if (ImGui::IsItemHovered()) ui::tooltip(folder ? "Choose a folder." : save ? "Choose where to save it." : "Choose a file.");
+    return pressed ? choose_path(folder, current, types, save) : std::string();
   }
 
   /// The same, for a field kept in a character buffer: the chosen path goes into it.
@@ -3990,7 +3998,6 @@ class App {
       if (j == i || j >= rest.size() || rest[j] != '.') return true;
       return std::stoi(rest.substr(i, j - i)) < n_cameras;
     };
-    if (starts("cameras.")) return camera_ok(path.substr(8));
     if (starts("rig.camera")) return camera_ok(path.substr(4));  // only the source's cameras' rig numbers
     if (starts("eyes.")) {
       // Each eye's region, set by hand: only when no step in use finds the regions every frame
@@ -5244,10 +5251,9 @@ class App {
             ImGui::TextColored(col::vec(col::kWarn), "No longer in effect: %s.",
                                what.empty() ? "its models were cleared" : ("replaced by " + what).c_str());
           }
-          if (result.value("file", oi::Json()).is_string()) {
-            const std::string file = result["file"].get<std::string>();
-            ui::caption("Saved, with its frames: %s", fs::path(file).filename().string().c_str());
-            if (ImGui::IsItemHovered()) ui::tooltip("%s", file.c_str());
+          if (result.value("run", oi::Json()).is_string()) {
+            ui::caption("Kept with its frames: Save the calibration… writes them to a file.");
+            if (ImGui::IsItemHovered()) ui::tooltip("%s", result["run"].get<std::string>().c_str());
           }
           ImGui::PopTextWrapPos();
         }
@@ -5301,28 +5307,35 @@ class App {
       const std::string q = quality_text(m.value("quality", oi::Json::object()));
       ui::caption("%s %s · %s%s%s", m.value("source", "").c_str(), m.value("time", "").c_str(), m.value("by", "").c_str(),
                   q.empty() ? "" : " · ", q.c_str());
-      if (m.contains("file")) {
-        const std::string file = m.value("file", "");
-        ui::caption("From %s", fs::path(file).filename().string().c_str());
-        if (ImGui::IsItemHovered()) ui::tooltip("%s", file.c_str());
+      if (m.contains("run")) {
+        const std::string run = m.value("run", "");
+        ui::caption("From the run %s", run.c_str());
+        if (ImGui::IsItemHovered()) ui::tooltip("%s", run.c_str());
       }
       ImGui::PopID();
     }
-    // Every procedure run is saved, its models with the frames they were fitted on (PLUGINS-SPEC
-    // 8.7), the one kind of calibration file: one can be put back.
+    // The calibration in effect is one record (PLUGINS-SPEC 8.7): its models, the runs behind them with
+    // the frames they were fitted on, and the steps. Kept in memory; Save writes it, Load puts one back.
     ImGui::Spacing();
     if (ui::icon_button("loadcal", Icon::None, "Load a calibration…", Tone::Neutral, can("calibration.load") && !active)) {
-      try {
-        calibration_files_ = client_->call("calibration.files", {{"limit", 12}}).value("files", oi::Json::array());
-      } catch (const std::exception&) {
-        calibration_files_ = oi::Json::array();
-      }
       ImGui::OpenPopup("##load_calibration");
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-      ui::tooltip("Puts a calibration's models back in effect: a procedure run, saved with the frames it was fitted on in "
-                  "the data folder's calibrations folder, or in a recording's (each recording keeps the runs behind its "
-                  "models). Its iris width comes back with it, locked.");
+      ui::tooltip("Puts a saved calibration back in effect: its models and the runs behind them. Its iris width comes "
+                  "back with it, locked. A recording keeps its own, in its folder (<name>_calibration.json).");
+    }
+    ImGui::SameLine();
+    if (ui::icon_button("savecal", Icon::None, "Save the calibration…", Tone::Neutral,
+                        can("calibration.save") && !list["models"].empty())) {
+      if (calibration_path_[0] == 0) {
+        std::snprintf(calibration_path_, sizeof calibration_path_, "%s", (fs::path(data_folder()) / "calibration.json").string().c_str());
+      }
+      ImGui::OpenPopup("##save_calibration");
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ui::tooltip(list["models"].empty() ? "Nothing is calibrated."
+                                         : "Writes the models in effect, the runs behind them with their frames, and the "
+                                           "steps to a file: Load a calibration… puts it back, and a profile can name it.");
     }
     ImGui::SameLine();
     if (ui::icon_button("clearcal", Icon::None, "Clear the calibration", Tone::Neutral,
@@ -5332,35 +5345,42 @@ class App {
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
       ui::tooltip(list["models"].empty() ? "Nothing is calibrated."
                                          : "Forgets every model in effect at once, as each one's reset arrow does: the "
-                                           "calibrated data stops, and the iris width unlocks. Every run is saved: Load "
-                                           "a calibration… puts one back.");
+                                           "calibrated data stops, and the iris width unlocks, and the runs behind them "
+                                           "go. Save the calibration… first to keep it.");
     }
     if (ImGui::BeginPopup("##load_calibration")) {
-      ui::caption("The newest:");
-      if (calibration_files_.empty()) ui::caption("None yet: run a procedure.");
-      for (const auto& f : calibration_files_) {
-        const std::string file = f.value("file", "");
-        if (ImGui::Selectable((f.value("name", "") + "##" + file).c_str())) {
-          request_calibration_load(file);
-          ImGui::CloseCurrentPopup();
-        }
-        if (ImGui::IsItemHovered()) ui::tooltip("%s\n%s", f.value("time", "").c_str(), file.c_str());
-      }
-      ImGui::Separator();
       ImGui::SetNextItemWidth(ImGui::GetFontSize() * 28 - browse_width());
-      ImGui::InputTextWithHint("##calfile",
-                               paths_here() ? "or a calibration file (a recording's are in its calibrations folder)"
-                                            : "or a calibration file on the engine's computer",
+      ImGui::InputTextWithHint("##calfile", paths_here() ? "a calibration file" : "a calibration file on the engine's computer",
                                calibration_path_, sizeof calibration_path_);
-      // The dialog starts in the calibrations folder, or near the path typed.
+      // The dialog starts in the data folder, or near the path typed.
       const std::string near = calibration_path_[0] != 0 ? std::string(calibration_path_)
-                                                          : (fs::path(calibrations_folder()) / "calibration.json").string();
+                                                          : (fs::path(data_folder()) / "calibration.json").string();
       if (const std::string chosen = browse_button("browsecal", false, near, {"json"}); !chosen.empty()) {
         std::snprintf(calibration_path_, sizeof calibration_path_, "%s", chosen.c_str());
       }
       ImGui::SameLine();
       if (ui::icon_button("load", Icon::None, "Load", Tone::Primary, calibration_path_[0] != 0)) {
         request_calibration_load(calibration_path_);
+        ImGui::CloseCurrentPopup();
+      }
+      ImGui::EndPopup();
+    }
+    if (ImGui::BeginPopup("##save_calibration")) {
+      ImGui::SetNextItemWidth(ImGui::GetFontSize() * 28 - browse_width());
+      ImGui::InputTextWithHint("##calsavefile", paths_here() ? "where to save it" : "where to save it, on the engine's computer",
+                               calibration_path_, sizeof calibration_path_);
+      if (const std::string chosen = browse_button("browsesave", false, calibration_path_, {"json"}, true, true); !chosen.empty()) {
+        std::snprintf(calibration_path_, sizeof calibration_path_, "%s", chosen.c_str());
+      }
+      ImGui::SameLine();
+      if (ui::icon_button("save", Icon::None, "Save", Tone::Primary, calibration_path_[0] != 0)) {
+        try {
+          const oi::Json r = client_->call("calibration.save", {{"file", std::string(calibration_path_)}});
+          notify("Saved " + std::to_string(r.value("models", oi::Json::array()).size()) + " models and " +
+                 std::to_string(r.value("runs", oi::Json::array()).size()) + " runs to " + fs::path(calibration_path_).filename().string());
+        } catch (const std::exception& e) {
+          notify(e.what(), true);
+        }
         ImGui::CloseCurrentPopup();
       }
       ImGui::EndPopup();
@@ -8984,7 +9004,7 @@ class App {
     const auto cams = cameras();
     const auto mapping = eye_mapping();
     for (std::size_t c = 0; c < cams.size(); ++c) {
-      const std::string sees_path = "cameras." + std::to_string(c) + ".sees";
+      const std::string sees_path = oi::camera_sees_path(static_cast<int>(c));
       const oi::Value sees = value_of(sees_path);
       std::string subtitle = std::holds_alternative<std::string>(sees) ? "sees " + std::get<std::string>(sees) : std::string();
       if (cams[c].width > 0) {
@@ -8992,9 +9012,7 @@ class App {
                     std::to_string(cams[c].height);
       }
       AllBlock cam{"Camera " + std::to_string(c), subtitle, 1, "", false, {}, "camera"};
-      for (int i = 0; i < n; ++i) {
-        if (starts(at(i).path, "cameras." + std::to_string(c) + ".")) take(cam, i, own_label(i));
-      }
+      take(cam, view->index_of(sees_path), own_label(view->index_of(sees_path)));  // what it sees, first
       for (oi::Eye eye : oi::kEyes) {
         if (mapping[static_cast<std::size_t>(oi::index(eye))].camera == static_cast<int>(c)) {
           take(cam, view->index_of(std::string("eyes.") + oi::to_string(eye) + ".x"), "Eye region");
@@ -9754,16 +9772,14 @@ class App {
   /// its procedures together in one box (1 target, a grid of targets), run from the Calibrate tab,
   /// reading what they declare. The models the procedures make are the fit box's outputs; the
   /// cameras' model is the source's (the camera box's). A model they read that no box makes (one
-  /// loaded with a calibration file whose step isn't in the profile) is a box of its own at the start
+  /// loaded with a calibration record whose step isn't in the profile) is a box of its own at the start
   /// of the band. Every model's state is as the core lists it.
   void add_calibration_nodes(std::vector<FlowNode>& nodes) {
     std::map<std::string, std::string> state;  // model → "fitted 10:42", "typed in"…
     const oi::Json listed = calibration_list();
-    for (const char* list : {"models", "given"}) {
-      for (const auto& m : listed.value(list, oi::Json::array())) {
-        const std::string id = m.value("id", ""), src = m.value("source", "");
-        state[id] = src == "fitted" ? "fitted " + m.value("time", "") : src;
-      }
+    for (const auto& m : listed.value("models", oi::Json::array())) {
+      const std::string id = m.value("id", ""), src = m.value("source", "");
+      state[id] = src == "fitted" ? "fitted " + m.value("time", "") : src;
     }
     auto state_of = [&](const std::string& id) { return state.count(id) ? state[id] : std::string("none yet"); };
     auto has = [](const std::vector<FlowPort>& ports, const std::string& id) {
@@ -12127,7 +12143,7 @@ class App {
       // The eye regions: drag to move, a corner to resize. An eye's region setting is its first
       // view's; its other views (more cameras on the eye) are outlined, the whole image they send.
       // A camera that sees the face has none: its eyes are found on every frame.
-      const oi::Value sees_v = value_of("cameras." + std::to_string(c) + ".sees");
+      const oi::Value sees_v = value_of(oi::camera_sees_path(static_cast<int>(c)));
       const bool face_camera = std::holds_alternative<std::string>(sees_v) && std::get<std::string>(sees_v) == "face";
       for (const auto& m : views) {
         const oi::Eye eye = m.eye;
@@ -12177,7 +12193,7 @@ class App {
       ImGui::TextColored(col::vec(col::kTextDim), "sees");
       ImGui::SameLine();
       {
-        const std::string path = "cameras." + std::to_string(c) + ".sees";
+        const std::string path = oi::camera_sees_path(static_cast<int>(c));
         const oi::Value v = value_of(path);
         const std::string sees = std::holds_alternative<std::string>(v) ? std::get<std::string>(v) : std::string();
         ImGui::SetNextItemWidth(130);
@@ -12234,7 +12250,7 @@ class App {
     // The hint applies only to cameras with regions to drag (not a face camera: it finds the eyes).
     bool any_regions = false;
     for (std::size_t c = 0; c < frames.size(); ++c) {
-      const oi::Value v = value_of("cameras." + std::to_string(c) + ".sees");
+      const oi::Value v = value_of(oi::camera_sees_path(static_cast<int>(c)));
       if (!(std::holds_alternative<std::string>(v) && std::get<std::string>(v) == "face")) any_regions = true;
     }
     if (any_regions) {
@@ -13104,7 +13120,7 @@ class App {
         dl->PopClipRect();
       }
       // What the camera sees, as the Cameras and Eyes views label it (the PI, 2026-11-17).
-      const oi::Value sees = value_of("cameras." + std::to_string(c) + ".sees");
+      const oi::Value sees = value_of(oi::camera_sees_path(static_cast<int>(c)));
       if (std::holds_alternative<std::string>(sees)) {
         std::string what = std::get<std::string>(sees);
         const ImU32 dot = what == "left eye" ? col::kLeft : what == "right eye" ? col::kRight : what == "both eyes" ? col::kBoth : 0;
@@ -13440,14 +13456,13 @@ class App {
     return IM_COL32_WHITE;
   }
 
-  /// The models in effect and the cameras' model, as calibration.list gives them, for the eye mark:
-  /// made again only when they change, so their pointers stay the same from frame to frame (what
-  /// oi::EyeModelOnImage compares to keep its setup).
+  /// The models in effect, as calibration.list gives them, for the eye mark: made again only when
+  /// they change, so their pointers stay the same from frame to frame (what oi::EyeModelOnImage
+  /// compares to keep its setup).
   struct MirroredModels {
     std::shared_ptr<const oi::Json> list;  // the reply they were read from
-    oi::Json values;                       // its models and given, compared when the reply changes
+    oi::Json values;                       // its models, compared when the reply changes
     std::map<std::string, std::shared_ptr<const oi::Model>> models;
-    std::shared_ptr<const oi::Rig> rig = std::make_shared<const oi::Rig>();
     [[nodiscard]] std::shared_ptr<const oi::Model> get(const std::string& id) const {
       const auto it = models.find(id);
       return it == models.end() ? nullptr : it->second;
@@ -13457,17 +13472,13 @@ class App {
     const auto list = client_->query("calibration.list");
     if (!list || list == mirrored_.list) return mirrored_;
     mirrored_.list = list;
-    oi::Json values = {list->value("models", oi::Json::array()), list->value("given", oi::Json::array())};
+    oi::Json values = list->value("models", oi::Json::array());
     if (values == mirrored_.values) return mirrored_;
     mirrored_.values = std::move(values);
     mirrored_.models.clear();
-    mirrored_.rig = std::make_shared<const oi::Rig>();
-    for (const auto& group : mirrored_.values) {
-      for (const auto& j : group) {
-        auto m = std::make_shared<const oi::Model>(oi::Model::from_json(j));
-        if (m->id == oi::out::ModelCamera::kId) mirrored_.rig = std::make_shared<const oi::Rig>(oi::rig_from_values(m->values));
-        mirrored_.models[m->id] = std::move(m);
-      }
+    for (const auto& j : mirrored_.values) {
+      auto m = std::make_shared<const oi::Model>(oi::Model::from_json(j));
+      mirrored_.models[m->id] = std::move(m);
     }
     return mirrored_;
   }
@@ -13488,7 +13499,7 @@ class App {
     const oi::Value follow = value_of(m.value("follow", ""));
     const bool following = std::holds_alternative<bool>(follow) && std::get<bool>(follow);
     oi::EyeInImage drawn;
-    if (!eyes_on_image_[view](sample, view, q, models.rig, eye_model, models.get(oi::out::ModelHead::kId), following, drawn)) {
+    if (!eyes_on_image_[view](sample, view, q, client_->settings()->snapshot()->rig_ptr(), eye_model, models.get(oi::out::ModelHead::kId), following, drawn)) {
       return;
     }
     draw_eye_model(dl, map, drawn, true, mark_color(m), m.value("step", 15.0));
@@ -14230,7 +14241,6 @@ class App {
   std::vector<std::string> sample_videos_;  // the defaults for the first cameras, when found
   bool as_recorded_ = false;                // open a recording with its own steps and settings
   char recording_folder_[512] = {};
-  oi::Json calibration_files_ = oi::Json::array();  // the Load a calibration list, read when it opens
   char calibration_path_[1024] = {};
   oi::Json calibration_check_;           // a file made with other steps: calibration.check's answer
   bool open_calibration_steps_ = false;  // the Other steps dialog opens next frame

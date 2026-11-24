@@ -4,6 +4,6 @@
   "kind": "image",
   "status": "proposed",
   "user": "The whole image of a camera that films the retina.",
-  "developer": "Produced when cameras.N.sees is \"retina\". Recorded; no built-in stage reads it yet.",
+  "developer": "Produced when rig.camera<N>.sees is \"retina\". Recorded; no built-in stage reads it yet.",
   "fields": []
 }

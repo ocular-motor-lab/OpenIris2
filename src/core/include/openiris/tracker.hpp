@@ -116,7 +116,7 @@ struct TrackerStats {
   std::string error;
 };
 
-/// What a camera can see (UI-SPEC 5.2, setting cameras.<N>.sees): "left eye", "right eye",
+/// What a camera can see (UI-SPEC 5.2, setting rig.camera<N>.sees): "left eye", "right eye",
 /// "both eyes", "face", "scene", "retina", "nothing", and any view a plugin registers (at startup,
 /// before sources are created).
 std::vector<std::string> camera_views();
@@ -128,7 +128,7 @@ struct CameraImage {
   std::string id;    ///< "image", "frame/face", "color"
   std::string note;  ///< "Camera 0: left eye; Camera 1: right eye"
 };
-/// The images a source's cameras give, as each camera sees now (`settings`' cameras.<N>.sees, else
+/// The images a source's cameras give, as each camera sees now (`settings`' rig.camera<N>.sees, else
 /// as the source maps it): `image` from a camera on an eye, `frame/<what it sees>` from one that
 /// sees more (a face, a scene), `color` beside them from one that gives it. Each ID once.
 std::vector<CameraImage> camera_images(const FrameSource& source, const SettingsSnapshot& settings);
@@ -295,7 +295,7 @@ class Tracker {
   /// What a camera sees when the settings don't say otherwise: as the source maps the eyes.
   [[nodiscard]] std::string default_camera_view(int camera) const;
   /// What the source produces, like a component's contract (PLUGINS-SPEC 2): from its cameras and
-  /// what each sees (cameras.N.sees). A camera that sees an eye gives "image" (the eye's image); one
+  /// what each sees (rig.camera<N>.sees). A camera that sees an eye gives "image" (the eye's image); one
   /// that sees the face, the scene or anything else gives "frame/<view>" (the whole frame); every
   /// camera gives "samples" (time stamps). {"id", "outputs": [{"id", "note"}], "cameras": [{"name",
   /// "sees"}]}. Also the command source.describe.
@@ -333,7 +333,7 @@ class Tracker {
   [[nodiscard]] Json pipeline_list() const;
   /// Where each eye is: the source's mapping, or the eyes.* settings (spec 8).
   [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const;
-  /// Every view (PLUGINS-SPEC 19.4): each eye as each camera sees it (cameras.N.sees), its region
+  /// Every view (PLUGINS-SPEC 19.4): each eye as each camera sees it (rig.camera<N>.sees), its region
   /// from the eye's settings, the source's, or half of a camera that sees both eyes; the left
   /// eye's first. eye_mapping() is each eye's first.
   [[nodiscard]] std::vector<EyeRegion> views() const;
@@ -416,25 +416,23 @@ class Tracker {
   Json fixations(const Json& params = Json::object());
   /// The procedure running (target, phase, progress) and the last one's result (with its file).
   [[nodiscard]] Json calibration_status() const;
-  /// Calibration files (PLUGINS-SPEC 8.7): every procedure run writes one, in
-  /// <recording.folder>/calibrations (and in the session folder while recording).
-  /// The calibration in effect: {"pipeline", "calibration", "models"} (every model in the store),
-  /// as a recording's sidecar keeps it to replay the session.
-  [[nodiscard]] Json calibration_in_effect() const;
-  /// Puts a calibration file's models back in effect (a run's, the only kind: PLUGINS-SPEC 8.7). The
-  /// log and a recording note it. Not while a procedure runs. One made with other steps
-  /// (calibration_pipeline_differences) needs `pipeline`:
-  /// "use" sets its pipeline and calibration first (not while tracking), "keep" loads it with the
-  /// steps in use.
+  /// The calibration record in effect (PLUGINS-SPEC 8.7): the models, the runs behind them and the
+  /// steps they work with, as its file's text (calibration_record_text).
+  [[nodiscard]] std::string calibration_record() const;
+  /// Writes it to `file` (calibration.save), over what is there; the models and the runs it holds.
+  Json save_calibration(const std::string& file) const;
+  /// Puts a calibration record's models and runs back in effect. The log and a recording note it. Not
+  /// while a procedure runs. One made with other steps (calibration_pipeline_differences) needs
+  /// `pipeline`: "use" sets its pipeline and calibration first (not while tracking), "keep" loads it
+  /// with the steps in use.
   Json load_calibration(const std::string& file, const std::string& pipeline = "");
-  /// What loading one would do: its calibration and procedure, models and steps, and how they differ from
-  /// the steps in use (none: it loads as it is).
+  /// What loading one would do: its models, runs and steps, and how they differ from the steps in use
+  /// (none: it loads as it is).
   [[nodiscard]] Json check_calibration(const std::string& file) const;
-  /// Fits a file's frames again with its settings and `settings` ({path: value}) changed, and writes
-  /// the result to a new file naming the first. The models in effect don't change (load it for that).
-  Json refit_calibration(const std::string& file, const Json& settings);
-  /// The newest calibration files in the data folder: file, name, time, bytes.
-  [[nodiscard]] Json calibration_files(int limit) const;
+  /// Fits a run's frames again with its settings and `settings` ({path: value}) changed: the run in
+  /// the store (`run`), or in a record (`file`; `run` when it holds several). The models in effect
+  /// don't change; the fit is answered, not kept.
+  Json refit_calibration(const std::string& run, const std::string& file, const Json& settings);
   /// The models in effect.
   [[nodiscard]] ModelStore& models() { return models_; }
 
@@ -529,7 +527,7 @@ class Tracker {
     std::vector<CameraInfo> cameras;  // videos: the cameras they replace
     std::shared_ptr<const RecordedSession> session;  // a recording, or a file a reader read
     Json aside = Json::object();      // the profile's camera views and eye regions (describes_source)
-    std::vector<Model> aside_models;  // recording: the profile's models
+    StoreContents aside_models;       // recording: the profile's models and the runs behind them
   };
   /// An OpenIris recording in place of the cameras (SPEC 16.2), its models replacing the profile's.
   void open_recording(const std::string& folder, bool as_recorded, bool loop);
@@ -538,7 +536,7 @@ class Tracker {
   /// Installs a source (lifecycle held, idle). With `keep_camera_views`, what each camera sees
   /// stays as set (videos standing in for the cameras); otherwise it starts as the source says.
   void install_source(FrameSourcePtr source, bool keep_camera_views);
-  /// What each camera sees (cameras.<N>.sees, UI-SPEC 5.2): declared for every camera the source
+  /// What each camera sees (rig.camera<N>.sees, UI-SPEC 5.2): declared for every camera the source
   /// has now (a rig may add cameras), and following what the source says unless someone chose
   /// otherwise. `reset`: everything as the source says.
   void sync_camera_views(bool reset);
@@ -554,9 +552,9 @@ class Tracker {
   /// A camera's rig, or what the cameras share (`camera` -1), back as the profile has it, the
   /// source's where it gives none (rig.reset).
   void reset_rig(int camera);
-  /// The cameras' model (oi/model/camera, PLUGINS-SPEC 8.14) made again from the rig's settings: the
-  /// source's step's output, given to the model store.
-  void update_camera_model();
+  /// Whether every camera of the source says how it's known (PLUGINS-SPEC 8.14 (d)): what a calibration
+  /// that needs the cameras waits for.
+  [[nodiscard]] bool rig_known() const;
   /// The frame shown now, copied with its cameras' images (a run's held frame, the Cameras stage's).
   HeldFrame held_frame();
   /// Ends the playback (lifecycle held, idle): the profile's models and eye regions come back, and
@@ -577,11 +575,6 @@ class Tracker {
   void apply_webcam_params(const Json& p);
   [[nodiscard]] FrameSourcePtr make_source(const Json& spec) const;
   std::string create_recorder(const std::string& name);
-  /// Copies into a recording's calibrations/ the runs behind the models in effect as it starts (each
-  /// model's file, the runs those came from, and the images kept beside them): the session holds the
-  /// models it was calibrated with and the frames they were fitted on (PLUGINS-SPEC 8.7). Runs made
-  /// during it are written there as they end.
-  void keep_calibration_runs(const std::filesystem::path& session);
   void build_pipelines();
   void build_analysis();
   void build_calibrations();
@@ -610,22 +603,23 @@ class Tracker {
     std::string procedure, name;
     std::vector<TaggedSample> samples;
     CalibrationRunInfo info;
-    /// Kept beside the file: a frame placed by hand that is the zero (PLUGINS-SPEC 8.8.1).
+    /// Kept in the run: a frame placed by hand that is the zero (PLUGINS-SPEC 8.8.1).
     std::shared_ptr<const std::vector<HeldImage>> images;
     /// One target over a stretch of a file (SPEC 16.9): its first and last frames, for the result.
     Json window;
   };
   CollectedRun take_collected_locked(RunCollected collected);
-  /// Fits what was collected, keeps the models and the result, saves its file (analysis thread).
+  /// Fits what was collected, keeps the models, the run and the result (analysis thread).
   void fit_collected(CollectedRun c, std::uint64_t frame_number);
   /// A command for the procedure running (calibration.placing, .preview, .place, .fixations,
   /// .refining, .finish): its run answers; if that ends its collecting, its fit.
   Json run_command(const std::string& name, const Json& params);
   /// The file ended before its last frame reached the procedure: it ends with what came.
   void finish_file_run(std::uint64_t frame_number);
-  /// Writes a procedure run's file; its path, or "" (logged).
-  std::string save_calibration_run(CalibrationRunInfo info, const FitResult& result,
-                                   const std::vector<TaggedSample>& samples, const std::vector<HeldImage>* images = nullptr);
+  /// A procedure run as the store keeps it, with what it was made with; none (logged) when it can't
+  /// be made.
+  std::optional<RunRecord> make_run(CalibrationRunInfo info, const FitResult& result, const std::vector<TaggedSample>& samples,
+                                    const std::vector<HeldImage>* images = nullptr);
   void camera_loop(int camera);
   /// Live cameras that go quiet: a `cameras` log entry once one has sent nothing for 2 s, and
   /// another when it's back (SPEC 15.2). Its own thread, as the others wait on the frames.
@@ -704,7 +698,7 @@ class Tracker {
   std::vector<std::string> record_outputs_{"*"};  // guarded by profile_mutex_
   // apply() on the live thread, fit() on the analysis thread; replaced only while idle.
   std::vector<CalibrationPtr> calibrations_;
-  std::vector<bool> calibration_reads_cameras_;  // each needs the cameras' model (PLUGINS-SPEC 8.14 (d))
+  std::vector<bool> calibration_reads_cameras_;  // each needs the cameras known (PLUGINS-SPEC 8.14 (d))
   ModelStore models_;
   // The procedure running (calibration_run.hpp): its run and what it asks of the core (RunCore, which
   // the run holds by reference: destroyed after it). Shared with the thread feeding it frames.
@@ -720,7 +714,7 @@ class Tracker {
     bool fitting = false;  // collected: the calibration is fitting; still active until the result is stored
     bool plays_file = false;  // it plays a stretch of the file, or all of it
     std::shared_ptr<LiveRun> live;
-    std::vector<Model> models_before;  // in effect when it started: the file records them
+    std::vector<Model> models_before;  // in effect when it started: the run records them
   };
   mutable std::mutex procedure_mutex_;
   // A calibration's apply keeps what it decoded of the models (it isn't reentrant): the live loop and

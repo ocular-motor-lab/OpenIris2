@@ -15,7 +15,7 @@ in a library of its own that no other plugin shares, go in its folder,
 `plugins/<name>/outputs/<library>/…`: the build generates their C++ types with the plugin
 (`<name>/outputs.hpp`), and the module registers them when it loads. A module whose definition
 of an ID differs from one already registered is refused, and a module can't define `oi/` IDs.
-Recordings and calibration files carry the definitions they use, so they read without the plugin
+Recordings and calibration records carry the definitions they use, so they read without the plugin
 ([PLUGINS-SPEC 18.10](../spec/PLUGINS-SPEC.md#1810-output-definitions-load-with-their-module)).
 
 ## Core outputs (`oi/`)
@@ -48,7 +48,6 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 | [`oi/eyes/embedding`](oi/eyes/embedding.json) | Eye embedding | values (vector, up to 256): a network's feature vector, both eyes; quality = the frame's usability *(draft)* |
 | [`oi/gaze/conjugate_angles`](oi/gaze/conjugate_angles.json) | Gaze (both eyes) | h, v (deg), from gaze.embedding *(draft)* |
 | [`oi/torsion/iris_pattern`](oi/torsion/iris_pattern.json) | Iris pattern | an image (one frame, never in the sample): the iris unwrapped around the pupil, as torsion compares it; what a torsion reference is made of *(draft)* |
-| [`oi/model/camera`](oi/model/camera.json) | Cameras | each camera's lens, mirror, pose from the point between the eyes, the lights, and what it's fixed to: the source's output, made by the core from the settings `rig.*` (kept per camera on the computer) *(draft)* |
 | [`oi/model/gaze_pupil`](oi/model/gaze_pupil.json) | Gaze from the pupil (model) | gaze.pupil's inputs, fits per eye (with the glint and without), drift checks *(draft)* |
 | [`oi/model/gaze_embedding`](oi/model/gaze_embedding.json) | Gaze from the eye embedding (model) | gaze.embedding's fit for both eyes, the network it belongs to, drift checks *(draft)* |
 | [`oi/gaze/reference`](oi/gaze/reference.json) | Reference gaze | left h, v; right h, v; both h, v (deg, eye in head): another eye tracker's gaze given with each frame (OMLab Mobile: ARKit's), to compare and to teach a calibration *(draft)* |
@@ -82,7 +81,7 @@ when its module loads.
 ## What sources and the core hand on
 
 Not measures: the images and timing every component works from. A source produces them according
-to what each camera sees (`cameras.N.sees`); the core makes eye images from eye regions and
+to what each camera sees (`rig.camera<N>.sees`); the core makes eye images from eye regions and
 shows calibration targets. The diagram in Settings · Data pipeline draws them like any output.
 
 | ID | Name | Produced by |

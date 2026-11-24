@@ -8,8 +8,9 @@
 // rig.lights_fixed_to. They belong to the setup and are saved with the profile (the PI, 2026-11-23:
 // "calibrate once and keep with the profile"), started from what the source knows of its geometry
 // (the rendered eyes, a headset) where the profile gives none, and copied into every recording and
-// calibration file. Steps never read them: they read the cameras' model (`oi/model/camera`), which
-// the core makes from them, the source's step's output, a part per camera with the lights copied in.
+// calibration record's runs. Steps read them through the settings' snapshot (`SettingsSnapshot::rig()`):
+// the rig decoded from the rig.* settings whenever one changes, a part per camera with the lights
+// copied in, so what a step reads is what the settings say, and nothing else keeps it in step.
 #pragma once
 
 #include <cstdint>
@@ -28,9 +29,6 @@ namespace oi {
 class Settings;
 class SettingsSnapshot;
 enum class ChangeOrigin : std::uint8_t;
-struct Model;
-class Models;
-class ModelIn;
 
 /// A light (an LED for the glints): mm from the point between the eyes' centers of rotation, in the
 /// head's frame (x forward, y to the subject's left, z up: SPEC 9.2).
@@ -130,6 +128,11 @@ void set_camera_orientation(CameraRig& rig, const Vec3& forward, const Vec3& rig
 
 /// "rig.camera0.": the settings of camera `camera`.
 [[nodiscard]] std::string camera_rig_prefix(int camera);
+/// "rig.camera0.sees": what camera `camera` sees (UI-SPEC 5.2): "left eye", "right eye", "both eyes",
+/// "face"… A choice the source's cameras give (Tracker), not one of the camera's measured numbers.
+[[nodiscard]] std::string camera_sees_path(int camera);
+/// Whether `path` is one camera's `sees`.
+[[nodiscard]] bool is_camera_sees_path(const std::string& path);
 /// The rig's lights, as text (lights_text()), and what they're fixed to ("head" or "world").
 inline constexpr const char* kRigLights = "rig.lights";
 inline constexpr const char* kRigLightsFixedTo = "rig.lights_fixed_to";
@@ -168,22 +171,20 @@ bool from_json(const nlohmann::json& j, CameraRig& rig);
 nlohmann::json to_json(const RigShared& shared);
 bool from_json(const nlohmann::json& j, RigShared& shared);
 
-/// The cameras' model (`oi/model/camera`, PLUGINS-SPEC 8.14) as a step reads it: each camera's part,
-/// in the source's order, with the rig's lights in each.
+/// The rig as a step reads it (PLUGINS-SPEC 8.14): each camera's part, in the source's order, with the
+/// rig's lights in each, and what the cameras share (the lights, the screen).
 struct Rig {
   std::vector<CameraRig> cameras;
+  RigShared shared;
   /// Camera `camera`'s part; the defaults (CameraRig{}, no lights) for one it doesn't have.
   [[nodiscard]] const CameraRig& camera(int camera) const;
+  /// Whether each of the first `count` cameras says how it's known (CameraKnown), at least one:
+  /// then what a calibration reads of the cameras is there (PLUGINS-SPEC 8.14 (d)).
+  [[nodiscard]] bool known(int count) const;
 };
 
-/// The cameras' model, as the core makes it from the rig's settings (the source's step's output,
-/// PLUGINS-SPEC 8.14): {"cameras": [each camera's own settings, with the lights]}. `source`: where
-/// the rig came from ("typed in", "the source's", "defaults", "the file's").
-[[nodiscard]] Model camera_model(const SettingsSnapshot& settings, std::string source);
-/// Its values decoded.
-[[nodiscard]] Rig rig_from_values(const nlohmann::json& values);
-/// The cameras' model a step reads through its input `in`: decoded once each time it changes, and
-/// shared by every reader. An empty rig (every camera the defaults) when none is in effect.
-[[nodiscard]] std::shared_ptr<const Rig> rig_of(const Models& models, const ModelIn& in);
+/// The rig the settings say: the cameras declared in a row from camera 0, each as camera_rig() has
+/// it with the lights, and what they share. The settings' snapshot holds it (SettingsSnapshot::rig).
+[[nodiscard]] std::shared_ptr<const Rig> make_rig(const SettingsSnapshot& settings);
 
 }  // namespace oi

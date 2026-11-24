@@ -64,8 +64,8 @@ class RunControl {
   [[nodiscard]] virtual Models models() const = 0;
   /// The model `id` in effect, or none.
   [[nodiscard]] virtual std::shared_ptr<const Model> model(const std::string& id) const = 0;
-  /// The cameras' model given (the rig).
-  [[nodiscard]] virtual Rig rig() const = 0;
+  /// The rig in the settings now.
+  [[nodiscard]] virtual std::shared_ptr<const Rig> rig() const = 0;
   /// Playing a file (not cameras), its frames and where it is; its frame rate (0: unknown).
   [[nodiscard]] virtual bool on_file() const = 0;
   [[nodiscard]] virtual std::int64_t file_frames() const = 0;

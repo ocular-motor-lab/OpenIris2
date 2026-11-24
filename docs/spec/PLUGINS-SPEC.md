@@ -68,7 +68,7 @@ the types below differ only in what they typically take and give.
 | **Auxiliary sensor** | its own device | timestamped streams (head orientation, triggers): drafted as sources ([9.2](#92-sensors-are-sources-draft)), not built |
 
 The command `source.describe` lists a source's outputs, which follow from what each camera sees
-(`cameras.N.sees`); the definitions are in [docs/outputs/](../outputs/README.md). **Fixed values
+(`rig.camera<N>.sees`); the definitions are in [docs/outputs/](../outputs/README.md). **Fixed values
 are components too:** what a setup doesn't measure is given by a step that declares the same outputs
 as one that measures it (`head.fixed`, a head-fixed setup's head, in place of `head.sensor`,
 [8.12](#812-the-eyes-places-parallax-and-the-head)). Every plugin registers its components with one
@@ -152,7 +152,7 @@ measures, images and models, which other components can read, and events, which 
   others (`out::Image`, `out::Color`, `out::FrameFace`, `out::Views`; `OutputKind`, no fields, never
   in the sample): `provide` gives an `ImageOut`, `require` and `can_use` an `ImageIn`. The core
   declares the cameras' images as the source's step's outputs (`camera_images()`: as each camera
-  sees, `cameras.<N>.sees`), beside the cameras' model, so every source is a step; `source.describe`
+  sees, `rig.camera<N>.sees`), so every source is a step; `source.describe`
   gives them as the cameras see now, before tracking starts declares them again. `eyes.mediapipe`
   provides `views` and `image`, `eyes.saccadejs` `views`; `face.mediapipe` and `eyes.saccadejs`
   require `frame/face`, `iris.mediapipe` `views`, the eye steps `image`, `iris.sam` can use `color`.
@@ -182,14 +182,15 @@ measures, images and models, which other components can read, and events, which 
   and is logged. A step reads the one in effect when it runs, even if nothing in the profile fits
   it now. The iris width a calibration uses is the eye model's in effect, else the typical width
   set ([8.13](#813-the-iris-as-it-looks-found-at-calibration-set-by-hand)). Analysis components get no models.
-- **One model is given, not fitted:** the cameras' model, `oi/model/camera`, the Cameras stage's
-  output, relayed from the rig's settings when every camera says how it's known, and again when
-  they change ([8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft) (d)). Read
-  like any other; kept apart from the fitted ones (`ModelStore::give`): never cleared with them,
-  never in a calibration file (the settings are), listed by `calibration.list` under `given`.
-- **Saved with the session,** so it can be re-processed or re-calibrated offline: the sidecar's
-  `models` (those in effect at the start), a `model` event for each change, and `calibrations/`
-  ([8.7](#87-calibration-files)). Profiles hold no models: loading one starts uncalibrated.
+- **The rig is not a model** (2026-11-24): the cameras' lenses and poses, the lights and the screen are
+  settings (`rig.*`), and the settings' snapshot holds them decoded (`SettingsSnapshot::rig()`, 8.9,
+  [8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft)); there is no model of
+  them to keep in step, to clear or to save (the calibration record's runs keep the settings).
+  `calibration.list` says whether every camera is known and where the rig came from, under `rig`.
+- **Saved with the session,** so it can be re-processed or re-calibrated offline: its calibration
+  record, `<name>_calibration.json` (the models in effect at the start and the runs behind them,
+  [8.7](#87-the-calibration-record)); none changes while it records. Profiles hold no models:
+  loading one starts uncalibrated.
 - *Not built:* model versions, and samples saying which they used; a frame reading the models in
   effect when it started; fitting in the background while tracking.
 
@@ -403,7 +404,7 @@ What the eye pipeline processes is a **view: one eye as seen by one camera.**
   (64 x 64 for MediaPipe's iris network) and may flip it (that network sees right eyes mirrored);
   measures are mapped back through the same transform.
 - **Who defines the views:** the source (which camera sees which eye), the settings (what each
-  camera sees, `cameras.N.sees`; each eye's region, `eyes.left.x` …), or a **frame-set step** that
+  camera sees, `rig.camera<N>.sees`; each eye's region, `eyes.left.x` …), or a **frame-set step** that
   finds the eyes on every frame. The last one wins. The webcam: `face.mediapipe` finds the face,
   `eyes.mediapipe` gives each eye's region, level with its corners, and `iris.mediapipe` (per view)
   finds the iris and eyelids in it; each can be replaced on its own.
@@ -553,7 +554,7 @@ A calibration is a procedure that runs now and then, not on every frame:
    the target at (+10°, 0°)", "straight ahead", or, placed by hand, what was placed
    ([8.8.1](#881-the-eye-model-placed-by-hand)); on a file whose targets aren't known, each
    fixation's target typed in afterwards ([8.8.3](#883-n-targets-on-a-files-fixations)). They're saved with the calibration,
-   recording or not, so it can be fitted again offline ([8.7](#87-calibration-files)).
+   recording or not, so it can be fitted again offline ([8.7](#87-the-calibration-record)).
 2. **Fit.** Off the live thread, **fit steps** turn tagged samples into models: a **reference**
    (zero), averaging a stretch where the truth is zero (the head at rest, the torsion reference
    image), or a **model fit**, a regression over targets or geometry (the 3D eye model).
@@ -608,7 +609,7 @@ next frame, refining), each with its own collecting, status and ending:
 
 Each model is a named output with fields, like a measure, but slow ([3.3](#33-models)): its ID, its
 `source` (`fitted`, `loaded`, `by hand`, `reference`), who made it (`by`), when, its values, its
-quality, and the file it was fitted in or loaded from (`file`, [8.7](#87-calibration-files)); no
+quality, and the file it was fitted in or loaded from (`file`, [8.7](#87-the-calibration-record)); no
 version. Splitting by meaning lets each part be replaced on its own; parameters start from
 population defaults and are replaced only when a fit estimates them.
 
@@ -620,7 +621,6 @@ population defaults and are replaced only when a fit estimates them.
 | `oi/model/torsion_reference` | per eye: the iris at zero torsion, one frame's crop and its pattern read through the eye model | `gaze.eye_model`, with the eye model (8.5.1) |
 | `oi/model/gaze_pupil`, `oi/model/gaze_embedding` | a regression's maps (8.6) | `gaze.pupil`, `gaze.embedding` |
 | `sam/model/gaze_iris` | per eye: the iris straight ahead, the pixel size | `gaze.iris` |
-| `oi/model/camera` | each camera: its lens, pose and the lights ([8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft)) | the Cameras stage: relayed from the rig's settings, none until every camera is calibrated (8.14 (d)) |
 
 *Not built:* `oi/model/viewing`, what the subject looks at (nothing known, a screen, a head-fixed
 display or a scene camera) and its geometry; the screen is the settings `rig.screen.*`
@@ -889,7 +889,7 @@ reference is set with the eye model, by its procedures (below).
   rendered eye's torsion swinging ±2° through the grid, gaze after the head moved is 0.50° off
   (median, each frame's worse eye) against 0.42° with no torsion measured; with its torsion held
   while calibrated, 0.33° (the pupil-to-glint vector 0.08°, against 0.29°): tests/test_slip.cpp.
-  Fitting kappa at the reference's torsion would remove it (open). Its run's file holds the crop and
+  Fitting kappa at the reference's torsion would remove it (open). Its model holds the crop and
   the pattern, in the model. The *Demo video* profile loads the videos' eye models, then 1 target
   (`JorgeEyeModels.json`, then `JorgeOneTarget.json`, made by the tests tagged `[.sample-eye-models]`
   and `[.demo-calibration]`): frames 190 to 240, the steadiest look, the subject looking at the
@@ -1170,35 +1170,36 @@ isn't applied, and the log says so. A regression a reference tracker can teach (
 also offers *Calibrate on the reference tracker* ([OMLAB-SPEC 5.1](OMLAB-SPEC.md#51-arkit-as-the-teacher)).
 A run's result gives each eye's left-out error with the terms and λ.
 
-### 8.7 Calibration files
+### 8.7 The calibration record
 
-Every procedure run is kept, so a calibration can be looked at, put back, fitted again or corrected
-later, without the subject (`calibration_file.hpp`). The PI (2026-11-16): save and load a
-calibration from a file, the same thing a recording keeps, matched to the pipeline with a choice
-when it isn't. And (2026-11-21): "make sure there is only one type of calibration recording
-including models and data. Then there can be things added to the log. But not other types of
-files." So a run's file is the only kind (decision 1, below).
+The calibration in effect is one record (`calibration_file.hpp`): the models in effect, the runs
+behind them, and the steps they work with (the pipeline and the calibration). The PI (2026-11-16):
+save and load a calibration from a file, the same thing a recording keeps, matched to the pipeline
+with a choice when it isn't. And (2026-11-21): "make sure there is only one type of calibration
+recording including models and data". And (2026-11-24): with nothing changing while it records,
+"the store becomes the calibration record. Save, load, attach to recording. All in a single format
+and place".
 
-- **Every run writes a file**, recording or not, fitted or not:
-  `<data folder>/calibrations/<participant>_<date-time>_<component>_<procedure>.json`, with a copy in a
-  recording's `calibrations/` (SPEC 15.1). It holds the component, procedure, targets, timing and
-  settings (the component's, the display's, the rig's, the subject's); the steps in use; the models
-  fitted with their quality, and those in effect when it started; the build and the model files'
-  fingerprints; and **every collected frame** (number, time, target, views, each input's numbers,
-  status and quality). The layout is in [file-formats.md](../file-formats.md#calibration-files-calibrationsjson).
-- **No other kind:** nothing saves the models in effect without their frames, and a recording
-  isn't loaded as a calibration. What happens to models besides their runs (loaded, reset, made
-  with another width) is in the events, which a recording keeps, and the log.
-- **A recording keeps the runs behind its models:** as it starts, the files of the models in effect
-  (and the runs those came from, a drift check's `from`, and the images kept beside them) are
-  copied into its `calibrations/`. No run starts during it (decision 2). Its sidecar keeps the models
-  in effect too, to replay the session (SPEC 16.2).
-- **A model knows its file** (`file`: the run it was fitted in, or the run's file it was loaded
-  from, frames and all), so a recording's sidecar and events name it.
-- **Loading** (`calibration.load {file}`; *Load a calibration…* lists the newest runs this build
-  reads) puts a run's models back in effect, as `loaded`, noted in the log and a recording; a
-  recording's runs are in its `calibrations/`.
-- **The steps must match** (the PI): each file says the steps it was made with, and
+- **The store holds models and runs.** A procedure's run is kept with the models it fitted
+  (`ModelStore::runs`): the targets, the settings (the component's, the display's, the rig's, the
+  subject's), the models in effect when it started, each input's definition, and **every collected
+  frame** (number, time, target, views, each input's numbers, status and quality), as compact rows
+  of only what its calibration declares it reads. A model points to its run (`run`, the run's id: the
+  participant, the time, the component and the procedure). A run is kept while a model in effect
+  points to it, or a run kept does (`from`); a model reset or replaced lets its run go, and a run
+  that fitted nothing isn't kept (its message says why). Nothing is written to a file by a run.
+- **Save and load** (`calibration.save {file}`, `calibration.load {file}`; *Save the calibration…* and
+  *Load a calibration…*, each with the system's dialog or a path): the record, in
+  [one format](../file-formats.md#the-calibration-record): the models, the runs with their frames, the
+  steps, the build and the model files' fingerprints. A profile does not save one on its own. Loading
+  puts the models back in effect, as `loaded`, and their runs with them, noted in the log; the same
+  run twice is no other, a different run with an id in effect is refused.
+- **A recording keeps it as one file** in its folder, `<name>_calibration.json`, written as it
+  starts, named in the sidecar with its SHA-256 (`calibration_record`); the sidecar holds none of
+  its content (the model files stay in it). Opening the session reads it and refuses one whose hash
+  isn't the recorded one. Any recording's record loads as any other. No run starts during it
+  (decision 2), so it is complete for every frame.
+- **The steps must match** (the PI): the record says the steps it was made with, and
   `calibration.check {file}` says how they differ from those in use (the pipeline's two lists, the
   calibration of each model). Of the pipeline's lists, only the steps that feed what the
   calibration read count: a step that makes one of its models' components' inputs (or one a run lists
@@ -1206,39 +1207,44 @@ files." So a run's file is the only kind (decision 1, below).
   from, such as the lids for a gaze calibration, makes no difference (the PI, 2026-11-19). When they differ, loading needs a choice: `"pipeline": "use"`
   changes to its steps first (not while tracking), `"keep"` keeps the steps in use (its models do
   nothing where their component isn't there); the app asks *Use its steps*, *Load anyway* or *Cancel*.
-  A file of another format version doesn't load.
-- **A profile can name some** (`"calibration_files"`, runs' files in order, SPEC 13.1: the eye
+  A record of another format version doesn't load.
+- **A profile can name some** (`"calibration_files"`, records in order, SPEC 13.1: the eye
   models, then a 1 target that sets gaze's zero and the torsion reference), loaded after its steps, beside the profile's file (a
   built-in profile: beside its source's videos). Missing, or made with other steps: the profile
   loads, says so, and keeps its steps.
-- **Fitting again** (`calibration.refit {file, settings}`) fits the file's frames with a new
-  instance of the component, its settings and those given (terms, λ, invariance…), and writes a new
-  file whose `from` names the first; the same settings give the same model. Load it to use it.
-- **Updating offsets:** one target on a calibration loaded from a file re-zeroes it from new frames,
-  its file's `from` naming the one loaded.
+- **Fitting again** (`calibration.refit {run, settings}`, or `{file, run, settings}` for a run in a
+  record) fits a run's frames with a new instance of the component, its settings and those given
+  (terms, λ, invariance…), and answers the fit; the same settings give the same model. The models in
+  effect don't change.
+- **Updating offsets:** one target on a calibration in effect re-zeroes it from new frames; its run
+  names the one it moved (`from`), which is kept with it.
 
-*Not kept:* the cameras' images on the collected frames (the frames table holds numbers): the
-torsion reference's file holds its one frame's crop, in its model, not the frames it chose from, so
-fitting the file again makes the eye model without a torsion reference (the one in effect is then
-read again through the new eye model, [8.5.1](#851-torsion-from-the-iris-pattern)).
+*Not kept:* the cameras' images on the collected frames (the frames table holds numbers), except the
+frame placed by hand that is the zero ([8.8.1](#881-the-eye-model-placed-by-hand)), kept in its run
+as a PNG per camera. The torsion reference's model holds its one frame's crop, not the frames it
+chose from, so fitting its run again makes the eye model without a torsion reference (the one in
+effect is then read again through the new eye model, [8.5.1](#851-torsion-from-the-iris-pattern)).
 
 **Decisions**
 
-1. **One kind of calibration file, a run's: its models and the data they were fitted on** (the PI,
-   2026-11-21). The saved calibration (models alone, `calibration.save`, *Save the calibration…*)
-   and a recording loaded as a calibration went; a recording keeps the runs behind its models
-   instead. Format version 3: no `kind`; files of version 2 don't load, and the newest-files list
-   leaves them out. Version 4 (2026-11-21, [18.1](#181-the-words)): the calibration is named by
-   `component`, not `plugin`; files of version 3 don't load.
+1. **One kind of record: models, the runs behind them with their frames, and the steps** (the PI,
+   2026-11-21 and 2026-11-24). The saved calibration of models alone and a recording loaded as a
+   calibration went (2026-11-21); the run files (`<data folder>/calibrations/*.json`, one per run,
+   a copy of each behind a recording's models in its `calibrations/`), the list of them
+   (`calibration.files`) and the models' `file` went (2026-11-24) for the record: runs are a second
+   collection in the store, a model's `run` names its own, and a record is saved when asked and
+   kept with a recording as its one file. Format version 5; a file of version 4 (a run's) doesn't
+   load, and a recording without a record doesn't open. A run's `from` is its run's id.
 2. **Nothing that defines a recording's data changes while it records** (the PI, 2026-11-23: *"I lean
    towards locking"*). No procedure starts, no calibration loads, no model resets, no camera is
    calibrated and no `rig.*` setting changes while recording (`calibration.start`,
    `calibration.load`, `models.reset`, `cameras.by_iris` and `cameras.by_target` are refused; the
    settings' `live` level, [SPEC 13.4](SPEC.md#134-applying-and-logging-changes); and a recording
    doesn't start while a procedure runs). Its models are the ones in effect when it started, for
-   every frame, so its sidecar and `calibrations/` say what its data was made with and nothing is
+   every frame, so its calibration record says what its data was made with and nothing is
    replayed. Drift correction is open: it may become a per-frame output like the slip, not a change
-   to a model.
+   to a model. Recording a calibration (the targets shown, the fit after it stops) is a session of
+   its own, open.
 
 ### 8.8 One target, and a model from the start
 
@@ -1350,7 +1356,7 @@ lids' sphere; gone.) The person moves it until it matches (decisions 1, 3, 4):
 - **The reference** (decision 8): *The subject looks at the zero position on this frame* sets the
   camera's azimuth and elevation seen from the eye so the frame reads straight ahead, the globe
   staying where placed: gaze is right at zero whatever the center. The calibration then keeps each
-  camera's image as an 8-bit gray PNG beside its file (`<file>_camera<N>.png`), so the zero can be
+  camera's image as an 8-bit gray PNG in its run (`images`, base64), so the zero can be
   looked at without the video, which a clinic may not keep.
 - *Follow the video* draws the model on the frames as they come, changing nothing.
 
@@ -1468,7 +1474,7 @@ the gaze over time (`trace`, about 3,000 points at most, each frame's cluster wi
 `window` (within what was run through), `spread` or `radius`, it finds them again: a new `version`,
 the grid as it is now.
 
-**The run's file** (8.7) is a grid's (`procedure` `grid`): its frames are the kept clusters', each
+**The run** (8.7) is a grid's (`procedure` `grid`): its frames are the kept clusters', each
 tagged with the target typed in, and `fixations` says how: the stretch, `gaze_from`, the spread,
 radius and shortest fixation, and each cluster (where it was, how long, its target's index, null when
 discarded). Fitting it again works as for any grid. The models' `by` ends with "on fixations".
@@ -1487,7 +1493,7 @@ that deviates); a stretch longer than a minute; live, on the last minute's frame
 
 1. ***N targets* on a file, not a procedure of its own** (the PI, asked how it shows, chose "N
    targets, on a file" over a fourth procedure, *Calibrate from fixations*): the fit is the grid's,
-   so every gaze calibration with a grid has it, and fitting again from its file works as it is.
+   so every gaze calibration with a grid has it, and fitting its run again works as it is.
 2. **In the calibration's gaze, else the pupil through an average eye** (not asked): it runs on a
    file before anything is calibrated; the 3D eye model gives no gaze until something places it.
 3. **Suggested from the grid** (not asked): what's typed in starts from the grid's targets, for the
@@ -1767,10 +1773,11 @@ are), the rendered eyes' exactly. The globes placed
 in 3D (8.12) use the pinhole (focal length, pixel size, principal point, sensor size); the eye model's
 own gaze is orthographic about the globe. *Not used yet:* the distortion (8.10, decision 11).
 
-**Steps read the cameras' model, `oi/model/camera`, never these settings**
-([8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft), (c)): the source's
-output, which the core makes from them. `calibration.list` lists it under `given`, with its `source`
-("the profile's", "the source's", "defaults").
+**Steps read the rig from the settings' snapshot** (`SettingsSnapshot::rig()`, 2026-11-24;
+[8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft), (c)): the `rig.*`
+settings decoded when one changes, a part per camera with the lights copied in, the same object in
+every snapshot until then. `calibration.list` lists, under `rig`, whether every camera is known
+(`known`) and where the rig came from (`origin`: "the profile's", "the source's", "defaults").
 
 **Kept with the profile** (the PI, 2026-11-23, in place of 8.10's decision 4: *"lets put the rig
 settings in the profile … it does not depend on the user so it is calibrate once and keep with the
@@ -1783,8 +1790,8 @@ loads the rig the source gives (`sync_rig`), then its own over it. A camera the 
 differently (`camera_key()`: a FLIR camera's serial found) keeps a rig that was set, and takes the
 source's if it was the source's. `rig.reset {"camera": N}` puts a camera's back as the profile has it,
 `rig.reset {}` what they share. Nothing is kept on the computer (`rigs.json` went). **Recordings and
-calibration files keep a copy:** a recording's rig is the cameras' while it plays (the profile's set
-aside); a calibration file has the `rig.*` settings and each view's camera (`frames.cameras`), and a
+calibration records keep a copy:** a recording's rig is the cameras' while it plays (the profile's set
+aside); a calibration record's runs have the `rig.*` settings and each view's camera (`frames.cameras`), and a
 refit uses both.
 
 **Who reads it:** the 3D eye model (each camera's place and lens; the lights, for the cornea's center
@@ -1858,7 +1865,7 @@ which the eye model follows (8.12).
 4. **The rig is saved with the cameras,** on their computer (by serial number), for every profile
    that uses them; a source that knows its geometry gives the start. The screen is part of the rig
    (Calibrate's *Targets are shown on* shows the same numbers), its settings kept with the profile.
-   Every recording and calibration file keeps a copy.
+   Every recording and calibration record keeps a copy.
 5. **Each calibration has its own list of the signals it can use,** fixed in its `declare()`; the
    thin regressions stay (8.6). No switches beyond disconnecting an optional input (the PI: "Let's
    not try to make the calibration so configurable").
@@ -2010,7 +2017,7 @@ the image (part 5).
   eye's direction to its target from where the eye model last found the eyes, else where the rig
   says they usually are (`eye_places()`). The 3D eye model and every regression's per-eye fit (its
   targets, its range, one target's drift, an average eye's map) use them; a fit of both eyes
-  together (the webcam network's) uses the target as shown. The calibration file keeps both
+  together (the webcam network's) uses the target as shown. The calibration record's runs keep both
   (`eye_targets`, [file-formats.md](../file-formats.md#calibration-files-calibrationsjson)).
 - **Each eye's range** (`GazeRange`, 8.8's `basis`) is the lowest and the highest h and v of its own
   targets, which are lopsided: the left eye's ±10° grid at 600 mm is −7° to +13°.
@@ -2158,7 +2165,7 @@ around."
 - *Not built:* gaze in the world
   with cameras on the world (a webcam with a measured head: the eye in the head is the head's pose
   undone from the eye in the world, 8.11); both eyes' gaze in the world; an IMU (sensors as
-  sources, 9.2); a tracker's reference without a gaze calibration; fitting a calibration file again
+  sources, 9.2); a tracker's reference without a gaze calibration; fitting a calibration run again
   doesn't run the joined fits.
 
 **Part 4: the globes in 3D, rigid with the head** (decisions 13 to 17)
@@ -2604,7 +2611,10 @@ ruler (8.13).
 6. **The cameras' model is the cameras' source's output,** of the model kind, made from the
    settings `rig.camera<N>.*` (still where the rig is typed, Settings · Rig): a step that needs a
    camera's geometry reads it as an input (3.3), not the settings. The rig's box in the Data
-   pipeline becomes the cameras' output.
+   pipeline becomes the cameras' output. **Revised 2026-11-24** (the PI, on the rig and the settings:
+   *"cameras should always be accessed from rig and rig be passed around built from settings"*): no
+   model and no output; steps read the rig from the settings' snapshot (`SettingsSnapshot::rig()`,
+   below).
 7. ~~**Settings · Rig draws the head,** a sphere as the Monitor's head view draws it.~~ Dropped
    2026-11-19: the rig's frame drawn at the point between the eyes does it (the PI: *"no need for
    head, coordinate system does that role well now"*).
@@ -2662,7 +2672,7 @@ makes it from the settings (`camera_model()`: `{"cameras": [each camera's own se
 "lights" and "lights_fixed_to"]}`) when the source is installed and whenever a `rig.` setting or the
 settings' schema changes, with where the rig came from as its `source`. The model store keeps it
 apart from the fitted models (`ModelStore::give`, `given()`): readers find it as any model, but
-`all()`, clearing and calibration files leave it out; a calibration file's refit gives its own
+`all()`, clearing and the calibration record leave it out; a run's refit gives its own
 settings' (`"the file's"`). Steps declare it (`require<out::ModelCamera>`) and read it decoded
 (`rig_of()`: a `Rig`, `camera(c)` that camera's `CameraRig` with its `lights`), decoded once per
 change and shared by every reader; no step reads `rig.*` any more. The helpers take it in place of
@@ -2675,6 +2685,20 @@ the settings (`eye_view_of()`, `eye_view_in()`, `globe_setup()`, `globe_in_view(
 Data pipeline the source's box gives it, with a line to each reader; the Rig box goes, and the
 source's card opens Settings · Rig. `rig_json()` goes. The settings, `rigs.json` and Settings · Rig
 are as they were.
+
+**Revised (2026-11-24): the rig on the settings' snapshot, no cameras' model.** The model was the
+rig's settings decoded and given to the model store, kept in step with them by a callback
+(`update_camera_model()`), found through an input every reader declared, a cache (`rig_of()`) and
+the store's `given` models: one fact kept in two places. Now `SettingsSnapshot::rig()` is the rig,
+decoded by the settings when a `rig.*` value changes and the same object in every snapshot until then
+(a step compares the pointer); `make_rig()`, `Rig::known(n)`. Gone: the output `oi/model/camera`,
+`camera_model()`, `rig_from_values()`, `rig_of()` and its cache, `update_camera_model()`,
+`ModelStore::give`/`withdraw`/`given`, the input every reader declared (`d.reads_rig(note,
+needs_known)` says what a step reads the rig for), the source's output of it, the lines in the Data
+pipeline, and `calibration.list`'s `given`. Where the rig came from and whether the cameras are known
+are listed under `rig`. What each camera sees is a rig setting too, `rig.camera<N>.sees` (it was
+`cameras.<N>.sees`), declared with the cameras. A step that reads the rig reads what the settings
+say, whether or not the camera is known (before, an unknown camera made an empty rig, the defaults).
 
 **(d) The Cameras stage (2026-11-22).** The PI: *"I feel it should be its own stage, and it should be
 what outputs camera calibrations instead of the sources"*; *"The goal is that nothing can be done if
@@ -2690,11 +2714,10 @@ calibration: the PI, *"maybe the main role of the iris size was camera calibrati
   `rig.camera<N>.calibration` = `typed` (typed in, or a source's exact numbers), `iris` (by the
   iris, below), `board` (the printed dot grid, below), or `none`. No file of its own: the log says
   what each procedure set, from what; recordings keep the settings.
-- **The Cameras stage relays them as `oi/model/camera`,** saying how each camera is known, **only
-  when no camera is `none`.** Without it nothing that needs the cameras has its input: every
-  calibration that reads the cameras' model isn't ready ("the cameras aren't calibrated") and
-  can't start, and the steps that need it (gaze, the head, the eye's place) give nothing. The steps
-  in pixels (the pupil, the glints, the lids) don't need it, so a camera is calibrated on them.
+- **The cameras are known when no camera is `none`** (`Rig::known`; first built as the Cameras
+  stage relaying `oi/model/camera`, until 2026-11-24). Until then every calibration that declares it
+  needs the cameras (`needs_known`) isn't ready ("the cameras aren't calibrated") and can't start. The
+  steps in pixels (the pupil, the glints, the lids) don't need it, so a camera is calibrated on them.
 - **The lens in pixels:** `focal_px`, its axis at the sensor's center (`sensor_width`,
   `sensor_height`) moved by `principal_x`, `principal_y`; the focal length in mm and the pixel's
   pitch in µm, of which the model only ever used the ratio, go (a calibration measures pixels).
@@ -2789,8 +2812,8 @@ What a source's hardware measures with each frame (the Varjo headset's head pose
   each frame set before the frame-set steps, by the frames' numbers, times or positions; called only
   for a source that declares outputs. It must not block, nor allocate after a run's first frame.
 - **The source is producer 0, step ID `source`** (`kSourceStep`), whatever its type, so connections
-  hold when a recording replaces it; always there, since every source gives the cameras' model
-  ([8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft)). Inputs connect to
+  hold when a recording replaces it; always there, giving the cameras' images and its own outputs
+  (the rig is in the settings, [8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft)). Inputs connect to
   it as to any step ([18.3](#183-connections)); one connected to it for what this source doesn't
   give (a headset's head pose, synthetic eyes in its place) connects by the rule again, as one
   connected to a step that isn't there. Profiles don't list it, and it can't be added or removed;
@@ -2943,7 +2966,7 @@ the same `declare()` ([3.10](#310-at-run-time-the-sample)):
   `model` the eye model it draws (`oi/model/eye`), `follow` the step's setting that says whether
   it follows the head and the slip (`…follow_head`), `step` its grid's spacing; the interface works
   out the rest where it draws, nothing of it in the sample (`EyeModelOnImage` for any interface in
-  C++: the models in effect and the cameras' model from `calibration.list`, the head and the slip
+  C++: the models in effect from `calibration.list` and the rig from the settings, the head and the slip
   read by name), and draws it in the kind's own look, fine lines with no shadow
   ([8.5.3](#853-the-eye-model-in-3d-through-the-cameras-lens)). Each has an output, a field by
   name and a color (`#RRGGBBAA`); optionally a **label** and a number field after it (`value`:
@@ -3157,7 +3180,7 @@ Decisions taken while a section was drafted are listed in that section too, with
 | 2026-11-10 | A missing optional input uses a fallback model fitted without it, and the sample says so; a missing required one gives no gaze on that frame. |
 | 2026-11-10 | The regression outputs gaze angles (per eye, or one for both eyes when an input covers both), and the screen point when the viewing geometry is a screen. |
 | 2026-11-10 | **Thin regression plugins** (the user: one plugin with inputs named in settings was too complicated): `gaze.pupil` in the core, `gaze.embedding` in `webcam`, `gaze.dpi` in `dpi`, each with fixed, typed inputs in `declare()`, over a shared base (`gaze_regression.hpp`) and the regression library, each with its own model. A new combination of inputs is a new thin plugin ([8.6](#86-one-regression-for-gaze)). The regressions they replace are deleted without aliases (the user): a profile naming them fails as for any missing plugin; a recording made with them reprocesses at its own commit. |
-| 2026-11-10 | Calibrations are saved (the user): every procedure run writes a file, recording or not, failed or not, with its settings, models and every collected frame's inputs; a file can be loaded, fitted again with other settings (a new file naming the first), and a drift check of a loaded calibration names its file ([8.7](#87-calibration-files)). |
+| 2026-11-10 | Calibrations are saved (the user): every procedure run writes a file, recording or not, failed or not, with its settings, models and every collected frame's inputs; a file can be loaded, fitted again with other settings (a new file naming the first), and a drift check of a loaded calibration names its file ([8.7](#87-the-calibration-record)). |
 | 2026-11-10 | **Steps and connections, no slots** ([18](#18-steps-and-connections)): a profile's pipeline is lists of steps (frame set, eye, calibration, analysis), any number, a frame-set or eye plugin usable twice (`glints.blob-2`). Several steps may produce the same output. Each input is connected to a step that produces an output with its ID (by default the first in the profile), saved in the profile; the order follows from the connections, loops refused. A step's own settings are named after it (`pipeline.<step>.`); shared ones (the pupil and glint thresholds) keep theirs. |
 | 2026-11-10 | **Output definitions load with their module** ([18.10](#1810-output-definitions-load-with-their-module)): a plugin's own outputs are generated with it and registered when it loads; an ID defined differently refuses the module; recordings, calibration files and remote clients carry the definitions they use. |
 | 2026-11-10 | **No backward compatibility** (OpenIris 2 is still being built): a profile with slots doesn't load, and renamed settings have no old names. |
@@ -3172,10 +3195,10 @@ Decisions taken while a section was drafted are listed in that section too, with
 | 2026-11-18 | **Images between steps** ([3.2](#32-images), draft): an image is an input and output like any other; the cameras' source gives the cameras'; no copies; `uses` and `samples` go; the eye's regions stay as they are. The torsion reference from one pattern, not an average, and other ways to get it: later (the PI). |
 | 2026-11-19 | **Each camera's full pose** ([8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft) decision 3): `x`, `y`, `z` from the point between the eyes and its orientation, `yaw`, `pitch` and `roll`, Fick with the subject's signs as the camera's own, roll part of it like the others, in place of its distance and direction from an eye (the PI: "Full pose instead", "Angles", "Roll is just part of the 3D orientation of the camera"). The rig's preview from the pose; the rig's frame drawn in Settings · Rig. Built (b). |
 | 2026-11-19 | **Eyelids in the realistic goggles' profile; two unused definitions and a field type go** (the PI chose which steps no profile used to keep): `eyelids.edges` joins *Realistic synthetic eyes, one camera per eye* (not *Demo video*, whose calibration file names its steps, 8.7); the slip chain stays out of the profiles; `gaze.smooth` stays, the one step that reads ahead (23.3); `oi/eyelids/profile` and `oi/iris/contour`, which no step made or read, go, and with them the `profile` field type, which nothing else used. |
-| 2026-11-19 | **A calibration file's steps: only those that feed what it read count** ([8.7](#87-calibration-files)): a step it never read from makes no difference, so *Demo video* runs `eyelids.edges` with its calibration file. |
+| 2026-11-19 | **A calibration file's steps: only those that feed what it read count** ([8.7](#87-the-calibration-record)): a step it never read from makes no difference, so *Demo video* runs `eyelids.edges` with its calibration file. |
 | 2026-11-19 | **The iris steps always give the pupil's center, the iris's; `iris_as_pupil` and the pupil size they gave go** (the PI: "it can be internal to the step and just have both outputs, don't care how it is calculated inside"): `iris.mediapipe` and `iris.sam` give `oi/pupil/center` as their own, how they work it out being theirs; the iris's diameter given as a pupil size, which nothing read, goes. |
 | 2026-11-21 | **The demo videos' torsion reference, the best of frames 190 to 240** ([8.5.1](#851-torsion-from-the-iris-pattern); the PI's choice): one target over a stretch of a file ([SPEC 16.9](SPEC.md#169-reprocessing-what-plays-from-the-playback-bar)), every frame of the steadiest look collected and the fit's rule (the most iris seen, the least distorted) choosing among them, in place of the one frame after a pause. Both eyes measured in 81 % of frames 0 to 190 (one frame: 79 %). |
-| 2026-11-21 | **One kind of calibration file, a run's: its models and the data they were fitted on** ([8.7](#87-calibration-files), decision 1; the PI: "make sure there is only one type of calibration recording including models and data. Then there can be things added to the log. But not other types of files."): saving the models in effect alone and loading a recording as a calibration went; a recording copies in the runs behind the models in effect as it starts. Format version 3, without `kind`. |
+| 2026-11-21 | **One kind of calibration file, a run's: its models and the data they were fitted on** ([8.7](#87-the-calibration-record), decision 1; the PI: "make sure there is only one type of calibration recording including models and data. Then there can be things added to the log. But not other types of files."): saving the models in effect alone and loading a recording as a calibration went; a recording copies in the runs behind the models in effect as it starts. Format version 3, without `kind`. |
 | 2026-11-19 | **N targets on a file's fixations** ([8.8.3](#883-n-targets-on-a-files-fixations); the PI: "a second kind of manual calibration … cluster it into several fixation and then give some UI to enter the position in deg"): on a file, *Calibrate, N targets* runs a stretch of it (a minute at most), finds the subject's fixations in the calibration's gaze (else the pupil through an average eye), groups them by target, suggests each target from the grid; the person types in or corrects the targets, discards clusters, changes the stretch, and the grid's fit runs as live. Built. |
 | 2026-11-19 | **Sinks connect as steps do; the Data pipeline still draws them apart, with no lines** ([3.8](#38-consumers-recording-streams-remote-clients), draft). |
 | 2026-11-19 | **Kappa a turn fixed in the eye; Listing's law** ([8.5](#85-the-basic-sets), [8.5.1](#851-torsion-from-the-iris-pattern)): the eye turned as Listing's law says for its line of sight, then its torsion about it, kappa from the line of sight to the pupil's axis in every position; back from the pupil's axis exactly; torsion the deviation from Listing's law; gaze and torsion read from one orientation, the measured torsion in it (the PI: "Yes, start with kappa", "Listing's law"). It was an offset of the Fick angles: gaze up to 0.8° off at 30° up. Built. |
@@ -3196,7 +3219,7 @@ Decisions taken while a section was drafted are listed in that section too, with
 | 2026-11-21 | **Gaze errors are angles; one display distance**: how far two lines of sight are apart is the angle between them (`fick_angle_between`), not the hypotenuse of their Fick angles' differences (1 / cos v too much horizontally above or below the horizon): the calibrations' errors and drift, the fixations' clusters and targets, the saccades' speed and amplitude. `calibration.display.distance` is declared once (`declare_display_distance`), its default `kDefaultDisplayDistanceMm`. 8.5.3 is built: placing stays in the image (the PI's decision), the 3D from the typed or default distance. |
 | 2026-11-21 | **One glint model; one set of constants** ([8.5.3](#853-the-eye-model-in-3d-through-the-cameras-lens), [8.8.1](#881-the-eye-model-placed-by-hand)): Calibrate by hand's start solves the eye in 3D through the lens (`globe_from_glint` on `eye_glint`, `center_for` Newton's method on where the globe shows), the orthographic `CorneaCamera` with its typical ratio gone (0.79 mm off over ±20° × ±15° on the rendered goggles, now 0.13 mm). The cornea's extent comes from the eye's shape and its iris (`cornea_cap_rad`; `Eye3D::iris_mm`, the subject's), not a fixed 50° in two places. π and degrees once (`kPi`, `kRadPerDeg`, `kDegPerRad`, measures.hpp), in place of each file's own; the simulated subjects' 0.15 s reaction once (`kSimulatedReactionS`, source.hpp). |
 | 2026-11-21 | **A grid's correction only when chosen** ([8.5](#85-the-basic-sets), [8.8](#88-one-target-and-a-model-from-the-start)): the PI, on finding the polynomial on the eye model's residuals on by default: *"Just you hiding errors and limitations"*, *"it is not a crazy idea. But it should be explicit"*. `correction` is `none` by default (`linear`, `quadratic`); the eye model's quality is its own error at the targets (`error_deg`, `max_error_deg`, shown on its row), the correction's beside it when chosen; gaze with it reads `corrected` (two new basis values); a grid without it clears one in effect; the DPI profiles no longer choose `linear`. On the rendered eyes it made gaze worse everywhere but at the targets (0.21° → 0.31° between them, 0.23° → 0.44° beyond, quadratic); on the DPI eyes, linear, 0.21° → 0.23° just beyond. |
-| 2026-11-21 | **Torsion only with an eye model** ([8.5.1](#851-torsion-from-the-iris-pattern), [8.5.2](#852-raw-torsion-and-torsion-in-3d), [8.7](#87-calibration-files)): the PI, after finding a reference read in the image counted Listing's law's torsion twice in the eye's orientation: *"how about just not allowing to get a torsion reference if there is no eye model?"*. `torsion.iris` reads the iris only through the eye model (the image's circles, `oi/iris/ellipse` as their radius, the reference's `frame` and the pattern's `flags` gone); *Set torsion reference* needs `oi/model/eye` in effect. A profile names its calibration files in order (`calibration_files`): the *Demo video* profile loads the videos' eye models, then the reference read through them (`JorgeEyeModels.json`, `JorgeTorsionReference.json`). On the demo videos the eyes agree better (0.29° against 0.59°) but both are measured less (62 % against 87 %), the globes placed roughly. |
+| 2026-11-21 | **Torsion only with an eye model** ([8.5.1](#851-torsion-from-the-iris-pattern), [8.5.2](#852-raw-torsion-and-torsion-in-3d), [8.7](#87-the-calibration-record)): the PI, after finding a reference read in the image counted Listing's law's torsion twice in the eye's orientation: *"how about just not allowing to get a torsion reference if there is no eye model?"*. `torsion.iris` reads the iris only through the eye model (the image's circles, `oi/iris/ellipse` as their radius, the reference's `frame` and the pattern's `flags` gone); *Set torsion reference* needs `oi/model/eye` in effect. A profile names its calibration files in order (`calibration_files`): the *Demo video* profile loads the videos' eye models, then the reference read through them (`JorgeEyeModels.json`, `JorgeTorsionReference.json`). On the demo videos the eyes agree better (0.29° against 0.59°) but both are measured less (62 % against 87 %), the globes placed roughly. |
 | 2026-11-21 | **Torsion through the cornea; the eye model fitted by the iris, as an experiment** ([8.5.1](#851-torsion-from-the-iris-pattern), [8.8.4](#884-the-eye-model-fitted-from-eye-movements-by-the-iris-an-experiment)): the iris is read through the model's cornea (one refracting surface, the keratometric index; the real iris's plane and the magnification from the shape, no new number), by `IrisPattern`, the torsion step's reading moved out so a fit can share it; on the rendered eyes torsion is as good or better (with the lids 0.05° against 0.09°). The PI's loss, the iris matching itself across frames, fits each globe's place and size from free eye movements: within 0.15 mm and 3 % on the rendered eyes; on the demo videos both eyes' torsion in 96 % of the frames (88 % from where placing starts), the two eyes' gaze 6° apart instead of 23°. The demo videos' eye models are made that way; the glint-ratio placement and its generator go. |
 | 2026-11-21 | **The eye model on the image** ([8.5.3](#853-the-eye-model-in-3d-through-the-cameras-lens), [10](#10-what-every-component-can-declare)): the PI asked for an overlay of the model on the eye, then for "the cornea spheres, the iris plane, and the globe sphere … not too crowded, but with some 3D feeling", "thinner lines without outlines and maybe more lines", the cornea's part outside the globe, its lines continuing the globe's, and "the iris ring" in place of one where the spheres meet. `gaze.eye_model` (and `gaze.dpi`) gives `oi/gaze/eye_model` each frame with gaze, on the view its gaze is from: the center of rotation; the globe's outline (`sphere_in_image`, exact); the iris's edge on its own plane as the cornea shows it, refracted point by point and the ellipse through them (`ellipse_through`, within 0.1 px), only the arc the limbus doesn't hide; and the globe's and the cornea's poses in the camera's frame with the lens, from which the interface draws grids fixed in the eye (`sphere_grid`, a new **sphere** mark): the globe's every 15° from the limbus back in lines, the cornea's cap every 30° in dots. About 250 bytes a view: a first try with the grid as points in the sample cost about 26 MB for 64 points a view, every sample of the pool having room for it. Not recorded (a definition's new `recorded: false`): playing a file makes it again. Marks may now have a `width` and drop their shadow; an ellipse may be an arc (`from`, `to`). Tested: a circle's points land on its ellipse and the camera's rays through the ellipse meet the circle (1e-9); on a typical eye placed by one target, the globe's outline rays graze its sphere, the poses reproject, the iris's refracted points lie on its ellipse and arc, the cornea's meridians end on the limbus where every other globe meridian starts; the grid straight with the eye facing the camera, turned 20° by 20° of torsion, bent when the eye turns. Checked in the app on the *Demo video* profile, lines and dots side by side, live. |
 | 2026-11-21 | **Both eyes together need every eye calibrated** ([20.3](#203-who-gives-what), decision 4 revised): conjugate gaze is the mean of the eyes the calibration gives gaze for, on a frame that has them all; none when one of two is lost (the other alone jumped by half the vergence, a spurious saccade for `saccades.velocity`); with one eye calibrated, that eye's. |
@@ -3214,6 +3237,8 @@ Decisions taken while a section was drafted are listed in that section too, with
 | 2026-11-22 | **The Cameras stage** ([8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft) (d); the PI: *"it should be its own stage, and it should be what outputs camera calibrations instead of the sources"*, *"nothing can be done if there is no calibration for the cameras"*, *"camara calibration stays only in the settings. Then the log logs that procedures were run"*): `rig.camera<N>.calibration` says how each camera is known (typed, iris, board, none); `oi/model/camera` only when none is none, every calibration that reads it waiting until then; the lens in pixels (`focal_px`); By the iris (the setup's, ballpark) makes the camera from the iris's width in pixels and the distance typed; the eye model never fits or makes a camera. |
 | 2026-11-22 | **No typical iris setting; the screen the rig's; how a camera is known read-only** ([8.13](#813-the-iris-as-it-looks-found-at-calibration-set-by-hand), [8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft) (d); the PI: *"nobody will know their iris size ever"*, *"the options in the calibration about the monitor. Should really come from the rig"*): `subject.iris_mm` went, the 11.7 mm a constant (`kTypicalIrisMm`; `iris_width()` takes no settings); `rig.screen.*` in place of `calibration.display.*`, kept with the rig; a camera's measured number typed brings `typed` (`Settings::set_brings`); a run's result names its models and the status says when they're replaced; a result with targets carries each target's frames as its fit puts them. |
 | 2026-11-22 | **With the printed dot grid** ([8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft) (d), [8.9](#89-the-camera-calibration); the PI chose the old OpenIris's dot grid over a ChArUco board, and *"it should have the instructions and the link to the pdf to be printed. Just use the same"*): the Cameras stage's third procedure is the old OpenIris's camera calibration ported, its page and manual unchanged: the page faces the cameras where the eyes go and moves in known steps forward; `cameras.target` holds the frames (averaged) and finds each camera's grid, `cameras.by_target` fits each camera's focal length, k1 and pose from all its views at once in the rig's frame, with the fit's RMS and each number's standard error, and with `apply` sets them (`board`), kept and logged. The core's own dots and fit, no OpenCV; the lens's center and square pixels kept, as the old tool did. |
+| 2026-11-24 | **The calibration record** ([8.7](#87-the-calibration-record) decisions 1 and 2; the PI: *"if we lock then really the store becomes the calibration record. Save, load, attach to recording. All in a single format and place"*, *"I like the second collection of runs in the store"*): the models in effect, the runs behind them (compact rows of only the inputs each declares; a model's `run` names its own) and the steps are one record, the one form for saving, loading and keeping with a recording. A run is kept in memory while a model points to it; nothing writes a file when idle; *Save the calibration…* and `calibration.save` write the record; a recording keeps `<name>_calibration.json`, named in its sidecar with its hash, and no embedded copy. Gone: the run files, `calibrations/` in the data folder and in a recording, `calibration.files`, the models' `file`, the sidecar's `models`, `pipeline` and `calibration`, playback's reading of them. `calibration.refit` takes a run's id (or a record and a run) and answers the fit. Format version 5; version 4 files don't load, and a recording made before it doesn't open. |
+| 2026-11-24 | **The rig on the settings' snapshot; what each camera sees is a rig setting** ([8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft) decision 6, revised; the PI: *"cameras should always be accessed from rig and rig be passed around built from settings"*): `SettingsSnapshot::rig()` is the rig, decoded when a `rig.*` value changes (`make_rig()`, `Rig::known(n)`); steps read it there and declare it with `reads_rig(note, needs_known)`. Gone: the output `oi/model/camera`, `camera_model()`, `rig_of()` and its cache, `update_camera_model()`, `ModelStore::give`/`withdraw`/`given`, the readers' input, its lines in the Data pipeline, `calibration.list`'s `given` (now `rig`: `known`, `origin`). `cameras.<N>.sees` is `rig.camera<N>.sees` (`Live::Tracking`; the profiles' are renamed, no alias). A step that reads the rig reads what the settings say, known or not (an unknown camera was an empty rig, the defaults). |
 
 ## 15. Open questions
 
@@ -3270,7 +3295,7 @@ Runtime SaccadeJS's eye network: `eyes.saccadejs`, `gaze.embedding`) and `sam` (
 The weights decide the numbers as much as the code does. Every component that loads a model file
 notes it (`openiris/model_files.hpp`): what it is, its **SHA-256**, the published release it
 matches (from a list shipped with it, as SaccadeJS's `releases.json`), its path and what runs it
-("ONNX Runtime 1.31.1, CPU, 4 threads"). The log gets a line; recordings and calibration files
+("ONNX Runtime 1.31.1, CPU, 4 threads"). The log gets a line; recordings and calibration records
 write the list (`model_files`), next to the program's build ([SPEC 5.1](SPEC.md#51-version-numbers)).
 Model files are in `models/`, each folder with its license and a README saying where they came from.
 
@@ -3512,7 +3537,7 @@ the developer's word, and the code's (`Stage`, `FrameSetStage`, `StageRegistry`)
 plugins, components, steps and connections.
 
 The code and its files use the same words (decision 2026-11-21): `components.describe` lists the
-components and `plugins.list` the plugins; a profile's step, a calibration file (version 4), a
+components and `plugins.list` the plugins; a profile's step, a calibration record (version 5), a
 calibration's result and the learned model files name a component `component`; a declaration and
 the samples file's producers name the step that made them `step`; the interfaces are `Stage`,
 `FrameSetStage`, `Calibration` and `Analysis`; the change notice for the steps in use is `steps`.
@@ -3645,7 +3670,7 @@ needn't rebuild the core.
   differently by dpi (fields x, y, diameter) and dpi_lab (fields x, y)"*. The core's come first,
   then the modules in the order found; the first stays. A module can't define an ID in `oi/`.
 - **Files carry the definitions they need,** so they read without the modules: a recording's
-  sidecar (`outputs`, with their layout), a calibration file (each input's `definition`, which a
+  sidecar (`outputs`, with their layout), a calibration record (each run's inputs' `definition`, which a
   refit registers if this build lacks it). A remote client gets them in `samples.layout`.
 - **Nothing per frame:** an output's index is given when it registers, plugins keep typed access
   (`oi::out::PupilCenter`), and a step's handles point where its connections chose. The core's
@@ -3733,7 +3758,7 @@ A calibration gives what its inputs allow (20.3).
 
 ### 19.4 Cameras and views
 
-- **What each camera sees makes the views** (`cameras.N.sees`: `left eye`, `right eye`,
+- **What each camera sees makes the views** (`rig.camera<N>.sees`: `left eye`, `right eye`,
   `both eyes`, `face`, `scene`, `retina`, `nothing`): a view of the eye it sees, or of each eye in
   its region; a face, the views its steps give. **Any number of cameras may see an eye,**
   each giving it a view, up to 8 (`kMaxViews`).
@@ -3881,7 +3906,7 @@ fixation at the end"*): a target of its own (N + 1 shown, 2N + 2 monocular), bot
   deviation behind the cover (a phoria), worth a measure of its own later.
 - **Said everywhere:** the events (`target 3 at (−10.0, 10.0) deg (left eye)`),
   `calibration.status` (the targets run's `eyes`: its mode; `seen_by`: this target's), the result
-  (`eyes`), `calibration.list` (`eyes`: the next run's), and the run file (`eyes`, `target_eyes`,
+  (`eyes`), `calibration.list` (`eyes`: the next run's), and the run (`eyes`, `target_eyes`,
   [file-formats.md](../file-formats.md#calibration-files-calibrationsjson)); a refit reads them, a
   file without them is binocular. On a file, one frame is taken: monocular with both eyes is
   refused. Simulated subjects look at every target with both eyes.

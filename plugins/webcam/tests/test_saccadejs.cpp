@@ -218,7 +218,6 @@ TEST_CASE("gaze.embedding learns a map from embeddings to the screen, checked on
   // A stand-in for the network: it provides the embedding.
   Declarations net(settings, "pipeline.test.", "test.embedding", 0);
   const auto embedding = net.provide<out::EyesEmbedding>();
-  (void)net.provide<out::ModelCamera>();  // and the cameras' model, as the source gives it (PLUGINS-SPEC 8.14)
   auto plugin = CalibrationRegistry::instance().create("gaze.embedding");
   REQUIRE(plugin);
   Declarations cd(settings, "calibration.gaze.embedding.", "gaze.embedding", 1);

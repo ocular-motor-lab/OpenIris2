@@ -187,7 +187,7 @@ client fetches them again whenever it shows them; `components.describe` changes 
 turned on or off (`plugins.on`). **Built** (step 5): `Tracker::on_change` is what clients and the
 server listen to; the map from topics to queries is `queries_for_topic` in the client library.
 **As built,** `outputs.describe` isn't constant, as this section first said: a plugin turned on
-loads its module and its definitions, and a recording or calibration file brings the definitions
+loads its module and its definitions, and a recording or calibration record brings the definitions
 it carries. The client doesn't fetch it again on `plugins.on` (a remote interface gets what it
 needs to draw from `samples.layout`'s definitions, [5.9](#59-overlays-samples-in-full)).
 

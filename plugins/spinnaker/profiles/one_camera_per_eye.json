@@ -20,8 +20,8 @@
     "blinks.status"
   ],
   "settings": {
-    "cameras.0.sees": "left eye",
-    "cameras.1.sees": "right eye",
+    "rig.camera0.sees": "left eye",
+    "rig.camera1.sees": "right eye",
     "source.spinnaker.cameras": 2,
     "source.spinnaker.frame_rate": 500.0,
     "source.spinnaker.leader": "camera 0"

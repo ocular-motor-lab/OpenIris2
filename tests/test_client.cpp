@@ -298,7 +298,7 @@ TEST_CASE("change notices: each change names what it changed") {
   CHECK(heard_only({"steps", "profile"}));
   t.commands().invoke("settings.set", {{"path", "pipeline.pupil.threshold.left"}, {"value", 50.0}});
   CHECK(heard_only({"profile"}));
-  t.commands().invoke("settings.set", {{"path", "cameras.0.sees"}, {"value", "right eye"}});
+  t.commands().invoke("settings.set", {{"path", "rig.camera0.sees"}, {"value", "right eye"}});
   CHECK(heard_only({"source", "profile"}));
   t.commands().invoke("monitor.panels", {{"panels", {"horizontal"}}});
   CHECK(heard_only({"profile"}));

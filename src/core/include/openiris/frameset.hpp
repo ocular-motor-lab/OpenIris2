@@ -54,7 +54,7 @@ struct FrameSet {
   /// run; a frame-set stage may move their regions (a face stage finding the eyes).
   std::array<EyeRegion, kMaxViews> views{};
   int view_count = 0;
-  /// The cameras that see the face (cameras.N.sees is "face"), one bit each: where face steps look.
+  /// The cameras that see the face (rig.camera<N>.sees is "face"), one bit each: where face steps look.
   std::uint32_t face_cameras = 0;
 
   /// The first camera that sees the face, or -1.

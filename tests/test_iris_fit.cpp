@@ -214,9 +214,9 @@ std::array<std::vector<Stored>, kEyeCount> demo_frames(const std::vector<std::st
 
 /// Calibrate by hand on the demo videos (PLUGINS-SPEC 8.8.1), each eye as `placed` says; or, with
 /// `placed` null, where Calibrate by hand starts it (from the first glint and the nearest light,
-/// the rig's size). The calibration's result (its run's file), with what was placed and the eye
-/// model's values.
-Json place_by_hand(Json placed) {
+/// the rig's size). The calibration's result, with what was placed and the eye model's values; the
+/// calibration is saved to `save_to` when it isn't empty.
+Json place_by_hand(Json placed, const std::string& save_to = "") {
   Tracker t;
   (void)t.load_profile("Demo video");
   t.commands().invoke("models.reset", Json::object());
@@ -239,6 +239,7 @@ Json place_by_hand(Json placed) {
   Json out = status["result"];
   out["placed"] = placed;
   out["eyes"] = t.models().get("oi/model/eye")->values;
+  if (!save_to.empty()) t.commands().invoke("calibration.save", {{"file", save_to}});
   t.stop();
   return out;
 }
@@ -815,13 +816,11 @@ TEST_CASE("the demo videos' eye models, fitted by the iris, made again", "[.samp
   Fitted f = fit_demo(files, frames);
   f.placed["left"]["corners"] = {{"inner", {390.0, 140.0}}, {"outer", {14.0, 132.0}}};
   f.placed["right"]["corners"] = {{"inner", {-85.0, 125.0}}, {"outer", {285.0, 114.0}}};
-  const Json result = place_by_hand(f.placed);
-  const std::filesystem::path run = result["file"].get<std::string>();
+  const std::filesystem::path out = std::filesystem::path(files[0]).parent_path() / "JorgeEyeModels.json";
+  const Json result = place_by_hand(f.placed, out.string());
   // The eye model, the head model and the torsion reference (by hand's held frame; the demo's own,
   // over the steady look, comes after it, from 1 target: [.demo-calibration]).
-  CHECK(read_calibration_file(run)["models"].size() == 3);
-  const std::filesystem::path out = std::filesystem::path(files[0]).parent_path() / "JorgeEyeModels.json";
-  std::filesystem::copy_file(run, out, std::filesystem::copy_options::overwrite_existing);
+  CHECK(read_calibration_record(out)["models"].size() == 3);
   WARN("the demo videos' eye models, fitted by the iris (mean correlation " << f.score_before[0] << " and " << f.score_before[1]
        << " where placing starts, " << f.score_after[0] << " and " << f.score_after[1] << " fitted; the reference frames "
        << frames[0][f.ref[0]].frame << " and " << frames[1][f.ref[1]].frame << "): " << f.placed.dump() << " in " << out.string());

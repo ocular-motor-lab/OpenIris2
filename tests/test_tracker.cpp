@@ -593,8 +593,8 @@ TEST_CASE("one camera seeing both eyes: halves by default, regions when set, kep
     Watchdog dog(t, 60);
     // A camera set to see both eyes, with no regions: halves, facing the subject (the subject's
     // left eye is in the right half of the image).
-    REQUIRE(t.settings().set("cameras.0.sees", std::string("both eyes")).empty());
-    REQUIRE(t.settings().set("cameras.1.sees", std::string("nothing")).empty());
+    REQUIRE(t.settings().set("rig.camera0.sees", std::string("both eyes")).empty());
+    REQUIRE(t.settings().set("rig.camera1.sees", std::string("nothing")).empty());
     auto h = t.eye_mapping();
     REQUIRE(h[0].camera == 0);
     REQUIRE(h[1].camera == 0);
@@ -602,7 +602,7 @@ TEST_CASE("one camera seeing both eyes: halves by default, regions when set, kep
     REQUIRE(h[1].region.x == 0);
     // A source that maps both eyes itself keeps its regions.
     t.use_source(std::make_unique<LatencySimulationSource>());
-    REQUIRE(t.settings().to_json()["cameras.0.sees"] == "both eyes");
+    REQUIRE(t.settings().to_json()["rig.camera0.sees"] == "both eyes");
     const auto m = t.eye_mapping();
     REQUIRE(m[0].camera == 0);
     REQUIRE(m[1].camera == 0);
@@ -621,7 +621,7 @@ TEST_CASE("one camera seeing both eyes: halves by default, regions when set, kep
     t.stop();
 
     // Only the right eye, in a region.
-    REQUIRE(t.settings().set("cameras.0.sees", std::string("right eye")).empty());
+    REQUIRE(t.settings().set("rig.camera0.sees", std::string("right eye")).empty());
     t.settings().set("eyes.right.width", std::int64_t{160});
     t.settings().set("eyes.right.height", std::int64_t{240});
     const auto c = t.eye_mapping();
@@ -639,8 +639,8 @@ TEST_CASE("one camera seeing both eyes: halves by default, regions when set, kep
 
 TEST_CASE("eye regions are within what the camera sends: halves of its ROI, regions cut to it") {
   Tracker t;
-  REQUIRE(t.settings().set("cameras.0.sees", std::string("both eyes")).empty());
-  REQUIRE(t.settings().set("cameras.1.sees", std::string("nothing")).empty());
+  REQUIRE(t.settings().set("rig.camera0.sees", std::string("both eyes")).empty());
+  REQUIRE(t.settings().set("rig.camera1.sees", std::string("nothing")).empty());
   // The camera sends part of its 320 × 240 sensor: 200 × 180 from (40, 30). The ROI stays the
   // camera's; the eye regions are where the eye steps look within it.
   t.settings().set("source.synthetic.camera0.roi.x", std::int64_t{40});
@@ -669,8 +669,8 @@ TEST_CASE("eye regions are within what the camera sends: halves of its ROI, regi
   m = t.eye_mapping();
   CHECK(is(m[0].region, 140, 30, 100, 180));
   // One camera per eye with no region: all it sends (resolved on each frame).
-  REQUIRE(t.settings().set("cameras.1.sees", std::string("right eye")).empty());
-  REQUIRE(t.settings().set("cameras.0.sees", std::string("left eye")).empty());
+  REQUIRE(t.settings().set("rig.camera1.sees", std::string("right eye")).empty());
+  REQUIRE(t.settings().set("rig.camera0.sees", std::string("left eye")).empty());
   t.settings().set("eyes.left.width", std::int64_t{0});
   m = t.eye_mapping();
   CHECK(m[0].region.empty());
@@ -848,23 +848,23 @@ TEST_CASE("camera.center_roi: the hardware ROI moves to put the eye in its middl
 TEST_CASE("what each camera sees decides which eye it tracks") {
   Tracker t;
   // From the source: one eye per camera.
-  REQUIRE(t.settings().to_json()["cameras.0.sees"] == "left eye");
-  REQUIRE(t.settings().to_json()["cameras.1.sees"] == "right eye");
+  REQUIRE(t.settings().to_json()["rig.camera0.sees"] == "left eye");
+  REQUIRE(t.settings().to_json()["rig.camera1.sees"] == "right eye");
   auto m = t.eye_mapping();
   REQUIRE(m[0].camera == 0);
   REQUIRE(m[1].camera == 1);
   // Swapped.
-  REQUIRE(t.settings().set("cameras.0.sees", std::string("right eye")).empty());
-  REQUIRE(t.settings().set("cameras.1.sees", std::string("left eye")).empty());
+  REQUIRE(t.settings().set("rig.camera0.sees", std::string("right eye")).empty());
+  REQUIRE(t.settings().set("rig.camera1.sees", std::string("left eye")).empty());
   m = t.eye_mapping();
   REQUIRE(m[0].camera == 1);
   REQUIRE(m[1].camera == 0);
   // A scene camera tracks no eye.
-  REQUIRE(t.settings().set("cameras.1.sees", std::string("scene")).empty());
+  REQUIRE(t.settings().set("rig.camera1.sees", std::string("scene")).empty());
   m = t.eye_mapping();
   REQUIRE_FALSE(m[0].tracked());
   REQUIRE(m[1].camera == 0);
-  REQUIRE_FALSE(t.settings().set("cameras.1.sees", std::string("a toaster")).empty());
+  REQUIRE_FALSE(t.settings().set("rig.camera1.sees", std::string("a toaster")).empty());
   // Plugins can add views.
   register_camera_view("face");
   const auto views = camera_views();

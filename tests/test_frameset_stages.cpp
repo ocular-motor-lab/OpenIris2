@@ -197,8 +197,8 @@ TEST_CASE("a camera that sees the face gives the views its frame-set steps give"
   }();
   (void)registered;
   Tracker t;
-  REQUIRE(t.settings().set("cameras.0.sees", std::string("face")).empty());
-  REQUIRE(t.settings().set("cameras.1.sees", std::string("nothing")).empty());
+  REQUIRE(t.settings().set("rig.camera0.sees", std::string("face")).empty());
+  REQUIRE(t.settings().set("rig.camera1.sees", std::string("nothing")).empty());
   REQUIRE(t.views().empty());
   t.commands().invoke("pipeline.set", {{"frameset", {"test.each_eye"}}});
   auto v = t.views();

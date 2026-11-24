@@ -149,6 +149,10 @@ CameraRig default_camera_rig(int eye, double mm_per_px) {
 }
 
 std::string camera_rig_prefix(int camera) { return "rig.camera" + std::to_string(camera) + "."; }
+std::string camera_sees_path(int camera) { return camera_rig_prefix(camera) + "sees"; }
+bool is_camera_sees_path(const std::string& path) {
+  return path.rfind("rig.camera", 0) == 0 && path.size() > 5 && path.compare(path.size() - 5, 5, ".sees") == 0;
+}
 
 namespace {
 /// The rig changes while tracking (the Cameras stage calibrates a camera then, PLUGINS-SPEC 8.14 (d)),
@@ -463,55 +467,24 @@ const CameraRig& Rig::camera(int camera) const {
   return camera >= 0 && static_cast<std::size_t>(camera) < cameras.size() ? cameras[static_cast<std::size_t>(camera)] : defaults;
 }
 
-Model camera_model(const SettingsSnapshot& s, std::string source) {
-  const RigShared shared = rig_shared(s);
-  Json lights = Json::array();
-  for (const auto& l : shared.lights) lights.push_back({l.x, l.y, l.z});
-  Json cameras = Json::array();
-  for (int c = 0; s.index_of(camera_rig_prefix(c) + "x") >= 0; ++c) {
-    Json part = to_json(camera_rig(s, c));
-    part["lights"] = lights;  // every camera has every light (PLUGINS-SPEC 8.14, decision 2)
-    part["lights_fixed_to"] = shared.lights_head_fixed ? "head" : "world";
-    cameras.push_back(std::move(part));
+bool Rig::known(int count) const {
+  if (count <= 0) return false;
+  for (int c = 0; c < count; ++c) {
+    if (static_cast<std::size_t>(c) >= cameras.size() || cameras[static_cast<std::size_t>(c)].calibration == CameraKnown::None) return false;
   }
-  Model m;
-  m.id = out::ModelCamera::kId;
-  m.source = std::move(source);
-  m.by = "source";
-  m.values = {{"cameras", std::move(cameras)}};
-  return m;
+  return true;
 }
 
-Rig rig_from_values(const Json& values) {
-  Rig rig;
-  const auto it = values.find("cameras");
-  if (it == values.end() || !it->is_array()) return rig;
-  for (const auto& part : *it) {
-    CameraRig c;
-    (void)from_json(part, c);
-    RigShared lights;
-    (void)from_json(part, lights);
-    c.lights = std::move(lights.lights);
-    c.lights_head_fixed = lights.lights_head_fixed;
-    rig.cameras.push_back(std::move(c));
+std::shared_ptr<const Rig> make_rig(const SettingsSnapshot& s) {
+  auto rig = std::make_shared<Rig>();
+  rig->shared = rig_shared(s);
+  for (int c = 0; s.index_of(camera_rig_prefix(c) + "x") >= 0; ++c) {
+    CameraRig part = camera_rig(s, c);
+    part.lights = rig->shared.lights;  // every camera has every light (PLUGINS-SPEC 8.14, decision 2)
+    part.lights_head_fixed = rig->shared.lights_head_fixed;
+    rig->cameras.push_back(std::move(part));
   }
   return rig;
-}
-
-std::shared_ptr<const Rig> rig_of(const Models& models, const ModelIn& in) {
-  static const auto none = std::make_shared<const Rig>();
-  const std::shared_ptr<const Model> model = models.get(in);
-  if (!model) return none;
-  // The last one decoded, shared by every reader: it changes only when the rig's settings do.
-  static std::mutex mutex;
-  static std::weak_ptr<const Model> last;
-  static std::shared_ptr<const Rig> decoded;
-  std::lock_guard lock(mutex);
-  if (last.lock() != model) {
-    decoded = std::make_shared<const Rig>(rig_from_values(model->values));
-    last = model;
-  }
-  return decoded;
 }
 
 }  // namespace oi

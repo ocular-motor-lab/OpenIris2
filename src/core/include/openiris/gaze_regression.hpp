@@ -136,7 +136,6 @@ class GazeRegression : public Calibration {
   // cameras are on the world, worked out again when the cameras' model or the views change.
   ModelOut model_;     // what it fits (setup_.model)
   ModelIn head_model_;  // where the eyes are in the head
-  ModelIn cameras_;     // the cameras' model (PLUGINS-SPEC 8.14)
   In<out::HeadPosition> head_position_;
   In<out::HeadOrientation> head_orientation_;
   In<out::HeadSlip> slip_;
@@ -144,7 +143,7 @@ class GazeRegression : public Calibration {
   const void* on_world_layout_ = nullptr;
   std::array<bool, kEyeCount> on_world_{};
   /// Where the eyes are against the screen this frame, into places_.
-  void place_eyes(const SampleBlock& s, const Models& models);
+  void place_eyes(const SampleBlock& s, const Models& models, const SettingsSnapshot& settings);
   std::string amplitude_path_, aspect_path_;
   In<out::IrisSize> iris_;
   Out<out::GazeAngles> angles_;

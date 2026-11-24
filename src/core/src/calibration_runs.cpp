@@ -533,7 +533,8 @@ class FixationsRun : public CalibrationRun {
     // fixations and tell them apart. For when the calibration gives no gaze yet (nothing placed the
     // eye model; a regression before its first target), or not all along (a recording's model
     // fitted within the window).
-    const Rig rig = core_.rig();
+    const std::shared_ptr<const Rig> rig_held = core_.rig();
+    const Rig& rig = *rig_held;
     std::array<std::array<double, 4>, kEyeCount> map{};
     std::array<bool, kEyeCount> mapped{};
     std::array<std::vector<double>, kEyeCount> xs, ys;

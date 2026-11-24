@@ -25,8 +25,10 @@
 
 #include "openiris/analysis.hpp"
 #include "openiris/calibration.hpp"
+#include "openiris/calibration_file.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/eye_model.hpp"
+#include "openiris/model_files.hpp"
 #include "openiris/recording.hpp"
 #include "openiris/rig.hpp"
 #include "openiris/synthetic.hpp"
@@ -267,9 +269,17 @@ fs::path write_fixed_session(const fs::path& data) {
                          {"kappa_deg", {{"h", 0.0}, {"v", 0.0}}},
                          {"fitted", Json::array({"center"})}};
   }
-  const Json model = {{"id", "oi/model/eye"}, {"source", "loaded"}, {"by", "gaze.eye_model"}, {"values", eye}};
+  Model model;
+  model.id = "oi/model/eye";
+  model.source = "loaded";
+  model.by = "gaze.eye_model";
+  model.values = eye;
+  // Its calibration record, named in the sidecar with its hash (PLUGINS-SPEC 8.7).
+  const std::string record = calibration_record_text(Json::object(), Json::array(), StoreContents{{model}, {}});
+  std::ofstream(session / "golden_calibration.json", std::ios::binary) << record;
   std::ofstream(session / "golden_samples.json")
-      << Json{{"source", {{"eyes", {{"left", {{"camera", 0}}}, {"right", {{"camera", 1}}}}}}}, {"models", Json::array({model})}}
+      << Json{{"source", {{"eyes", {{"left", {{"camera", 0}}}, {"right", {{"camera", 1}}}}}}},
+              {"calibration_record", {{"file", "golden_calibration.json"}, {"sha256", sha256_hex(record.data(), record.size())}}}}
              .dump(2);
   return session;
 }

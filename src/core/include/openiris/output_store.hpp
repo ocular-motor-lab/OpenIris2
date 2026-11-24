@@ -224,7 +224,7 @@ class Models {
   Models() = default;
   explicit Models(ModelStore* store) : store_(store) {}
   /// A model it reads: the one in effect, even if nothing in the profile fits it now (loaded with a
-  /// calibration file); nullptr when there's none.
+  /// calibration record); nullptr when there's none.
   [[nodiscard]] std::shared_ptr<const Model> get(const ModelIn& in) const;
   /// A model it fits, as in effect, or nullptr.
   [[nodiscard]] std::shared_ptr<const Model> get(const ModelOut& out) const;
@@ -330,6 +330,10 @@ struct ComponentDeclaration {
   std::vector<DeclaredInput> inputs;
   std::vector<DeclaredItem> events;
   std::vector<DeclaredProcedure> procedures;
+  /// It reads the rig (PLUGINS-SPEC 8.14), through the settings' snapshot: what for, and whether it
+  /// needs every camera to say how it's known (CameraKnown) to run (a calibration: PLUGINS-SPEC 8.14 (d)).
+  std::string rig_note;
+  bool needs_known_rig = false;
   /// What it draws on the eye's image all the time (OverlayMark); empty: nothing.
   std::vector<OverlayMark> overlay;
   /// What it can draw of its own workings, only while debug mode is on and someone looks
@@ -401,6 +405,13 @@ class Declarations {
   template <OutputType T>
   auto can_use(std::string note = {}) {
     return input<T>(false, std::move(note));
+  }
+  /// It reads the rig, `SettingsSnapshot::rig()` (PLUGINS-SPEC 8.14): the cameras' lenses and poses, the
+  /// lights, the screen. With `needs_known` it can't run until every camera says how it's known (a
+  /// calibration's procedures wait for the cameras, 8.14 (d)).
+  void reads_rig(std::string note, bool needs_known = false) {
+    declaration_.rig_note = std::move(note);
+    declaration_.needs_known_rig = needs_known;
   }
   /// An output read from earlier frames only (DeclaredInput::past), through the samples of the
   /// window the step declared (reads_past): `past.at(1)->get(handle, view)`. Used when there.

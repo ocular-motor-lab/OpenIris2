@@ -408,7 +408,7 @@ output definitions and camera views), and the log.
 | **Event** | A timestamped message from the stimulus program, the UI, a plugin, an analysis component (saccade, blink…) or the core (for example a settings edit) |
 | **Aux sample** | Data from an auxiliary sensor (IMU, DAQ…) at its own rate, with its own timestamps. *Not built;* drafted as sensors that are sources ([PLUGINS-SPEC 9.2](PLUGINS-SPEC.md#92-sensors-are-sources-draft)) |
 
-**Every frame says what it is.** What each camera sees (`cameras.N.sees`: left eye, right eye,
+**Every frame says what it is.** What each camera sees (`rig.camera<N>.sees`: left eye, right eye,
 both eyes, face, scene, retina, nothing) gives its frames' role: `eye`, `face`, `scene`, `retina`
 or `other`. Frames of any role can be recorded. They're processed only if a step of the profile
 reads them: an eye camera's views as `image`, the others' frames as `frame/face`, `frame/scene` or
@@ -873,8 +873,8 @@ analysis components and all their settings.
   by plugin ([UI-SPEC 4](UI-SPEC.md#4-setup)).
 - **User profiles** start as a copy of another profile, saved whole under a new name. Updates
   improve the built-in profiles without changing anyone's copy.
-- **A profile can load a calibration** with it (`"calibration_files"`: calibration files, runs',
-  loaded in order, [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-calibration-files); built 2026-11-16, a
+- **A profile can load a calibration** with it (`"calibration_files"`: calibration records,
+  loaded in order, [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-the-calibration-record); built 2026-11-16, a
   list since 2026-11-21). Otherwise loading a profile starts uncalibrated. The *Demo video* profile
   loads the demo videos' eye models, then their torsion reference. Saving a profile doesn't write one: models belong to the subject.
 - A frame source can name its default profile. *Not built.*
@@ -935,7 +935,7 @@ has no old name and nothing converts older profiles ([2](#2-principles), princip
   an edit.
 - **A setting says the busiest state it can change in** (`live`): only while idle (it is read when
   tracking starts), while tracking but not while recording (the rig's: a recording's cameras are
-  the ones it started with, [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-calibration-files)), or any time
+  the ones it started with, [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-the-calibration-record)), or any time
   (most). A change in a state it can't be made in is refused, with why, whoever asks.
 
 ## 14. Commands and remote control
@@ -1004,8 +1004,8 @@ subject01_20261115-104207/
   subject01_shapes.bin      contours and outlines, when recording.shapes is on (the default)
   subject01_cam0.oivid      raw frames, one file per camera (or .mkv or .mp4, 15.4)
   subject01_cam1.oivid
-  calibrations/             the runs behind the models in effect when it started: a copy of each
-                            run's file, with the frames its models were fitted on
+  subject01_calibration.json  the calibration record in effect when it started: its models, the runs
+                            behind them with the frames they were fitted on, and the steps
                             (PLUGINS-SPEC 8.7)
 ```
 
@@ -1161,9 +1161,10 @@ computer ([16.6](#166-local-only)).
 
 - The models in effect when recording started, for every frame: no model changes during a
   recording (nothing runs, loads or resets one while it records,
-  [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-calibration-files)). The sidecar keeps them (`pipeline`,
-  `calibration`, `models`), and its `calibrations/` the runs they were fitted in, frames and all:
-  any of them loads as a calibration file.
+  [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-the-calibration-record)). The session's calibration record
+  (`<name>_calibration.json`, named in the sidecar with its hash) keeps them, the runs they were
+  fitted in, frames and all, and the pipeline and calibration steps: it loads as any calibration
+  record.
 - **Compatibility, by output IDs** like the component check (PLUGINS-SPEC 5): the calibrated data
   the recording's calibration made must come from that calibration. A calibration of the
   processing profile that wasn't in the recording, and makes an output that one of the recording's
@@ -1520,8 +1521,8 @@ blinks: [PLUGINS-SPEC 3.9](PLUGINS-SPEC.md#39-events)) is an output, not a log l
 it in its events file, the types the record list has. While recording, every line also goes to the
 session's own copy, `<name>_log.jsonl`, in the same form. A crash report's lines are not in this form.
 
-The **data folder** holds recordings, profiles, logs and calibrations (`calibrations/`, every
-procedure run, [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-calibration-files)): `~/OpenIris2`
+The **data folder** holds recordings, profiles and logs (a calibration is saved where the person
+chooses, [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-the-calibration-record)): `~/OpenIris2`
 (`%USERPROFILE%\OpenIris2` on Windows), where no cloud service syncs by default; `$OPENIRIS_DATA`,
 when set, instead (the tests set it to a temporary folder). Recordings are large, and a synced folder uploads
 them and may remove them from the disk until opened (iCloud Drive syncs `~/Documents` on many Macs,
@@ -1721,7 +1722,7 @@ Each list is the source; this is an index, as of 2026-11-15.
     with several views of an eye; lists in samples beyond numbered columns; image outputs and plugin panels in the Debug tab;
     binocular gaze on the screen; an eye model backtracked from a regression's fit.
   - [8.5.1](PLUGINS-SPEC.md#851-torsion-from-the-iris-pattern): the torsion reference in
-    calibration files, the wedges' jitter on soft irises, torsion's subject parameters per eye.
+    the calibration record, the wedges' jitter on soft irises, torsion's subject parameters per eye.
   - [8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head), question 5: the head's
     roll and the head's frame.
   - [9.2](PLUGINS-SPEC.md#92-sensors-are-sources-draft), questions 1 and 3: devices and sources (a

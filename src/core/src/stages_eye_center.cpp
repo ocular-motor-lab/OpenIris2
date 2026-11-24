@@ -46,7 +46,7 @@ class EyeCenterStage : public Stage {
     glints_ = d.require<out::Glints>("The first glint.");
     eye_model_ = d.can_use<out::ModelEye>("The eye's shape: its pupil's distance and its cornea (k from them).");
     head_model_ = d.can_use<out::ModelHead>("Where the calibration found the eye (place_mm), else a typical head's.");
-    cameras_ = d.require<out::ModelCamera>("The eye's camera and the lights: the rig's geometry for this eye (PLUGINS-SPEC 8.14).");
+    d.reads_rig("The eye's camera and the lights: the rig's geometry for this eye (PLUGINS-SPEC 8.14).");
     d.reads_past_setting(window, "This eye's centers over the window, for the steady one.");
     center_ = d.provide<out::EyeCenter>("The eye's center of rotation in the image, px, this frame's and steady.");
     d.overlay({.kind = OverlayMark::Kind::Cross, .output = "oi/eye/center", .field = "center", .color = 0xF472B6FFu,
@@ -96,7 +96,7 @@ class EyeCenterStage : public Stage {
   /// default's. Worked out again only when the cameras' model or the models change (a pointer
   /// compare otherwise).
   const SlipGeometry& geometry_of(ViewContext& v) {
-    auto rig = rig_of(v.models, cameras_);
+    auto rig = v.settings.rig_ptr();
     const auto model = v.models.get(eye_model_);
     const auto head = v.models.get(head_model_);
     if (rig == decoded_rig_ && model.get() == decoded_model_.get() && head.get() == decoded_head_.get() &&
@@ -125,7 +125,7 @@ class EyeCenterStage : public Stage {
   In<out::PupilCenter> pupil_;
   In<out::Glints> glints_;
   Out<out::EyeCenter> center_;
-  ModelIn eye_model_, head_model_, cameras_;
+  ModelIn eye_model_, head_model_;
   std::shared_ptr<const Rig> decoded_rig_;
   std::shared_ptr<const Model> decoded_model_, decoded_head_;
   int decoded_camera_ = -2;

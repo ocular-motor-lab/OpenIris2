@@ -21,6 +21,8 @@
 
 #include <nlohmann/json_fwd.hpp>
 
+#include "openiris/rig.hpp"
+
 namespace oi {
 
 enum class ParamType : std::uint8_t { Bool, Int, Double, Choice, Text };
@@ -230,6 +232,10 @@ class SettingsSnapshot {
   /// The index of a setting by its path, -1 if not declared: a search, for code off the live path
   /// that reads settings it didn't declare (a calibration reading the rig).
   [[nodiscard]] int index_of(const std::string& path) const;
+  /// The rig the rig.* settings say (rig.hpp): decoded when one of them changes, the same object in
+  /// every snapshot until then (a step compares the pointer to know it changed). Never null.
+  [[nodiscard]] const Rig& rig() const { return *rig_; }
+  [[nodiscard]] const std::shared_ptr<const Rig>& rig_ptr() const { return rig_; }
 
   [[nodiscard]] bool get(Param<bool> p) const { return std::get<bool>(value(p.index)); }
   [[nodiscard]] std::int64_t get(Param<std::int64_t> p) const { return std::get<std::int64_t>(value(p.index)); }
@@ -243,6 +249,7 @@ class SettingsSnapshot {
   std::uint64_t schema_ = 0;
   std::shared_ptr<const std::vector<ParamDesc>> descs_;
   std::vector<Value> values_;
+  std::shared_ptr<const Rig> rig_;
 };
 
 using SettingsSnapshotPtr = std::shared_ptr<const SettingsSnapshot>;
@@ -394,6 +401,8 @@ class Settings {
   std::vector<Value> values_;
   std::uint64_t version_ = 0;
   SettingsSnapshotPtr snapshot_;
+  std::vector<std::size_t> rig_indices_;  // the rig.* settings, for the snapshot's rig
+  bool rig_dirty_ = true;                 // one was declared since the rig was decoded
   EventSink sink_;
   StateGate state_gate_;
   Brings brings_;

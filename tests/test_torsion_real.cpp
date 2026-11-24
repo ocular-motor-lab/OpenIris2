@@ -241,18 +241,17 @@ TEST_CASE("torsion on the demo videos: their calibration, made again", "[.demo-c
   t.commands().invoke("models.reset", Json::object());
   t.commands().invoke("calibration.load", {{"file", (fs::path(files[0]).parent_path() / kDemoEyeModels).string()}});
   REQUIRE(t.models().get("oi/model/eye"));
-  REQUIRE(t.models().get("oi/model/eye")->file.find(kDemoEyeModels) != std::string::npos);
+  REQUIRE_FALSE(t.models().get("oi/model/eye")->run.empty());  // loaded with the run that fitted it
   t.commands().invoke("playback.videos", {{"files", files}, {"loop", false}});
-  const Json result = set_steady_reference(t);
+  set_steady_reference(t);
   const auto ref = t.models().get("oi/model/torsion_reference");
   REQUIRE(ref);
   REQUIRE(ref->values["left"].contains("pattern"));
   REQUIRE(ref->values["right"].contains("pattern"));
-  // The run's file (the one kind of calibration file: its models and its frames), beside the videos:
+  // The calibration record (its models, the runs behind them with their frames), beside the videos:
   // the eye model, the head model and the torsion reference.
-  const fs::path run = result["file"].get<std::string>();
-  CHECK(read_calibration_file(run)["models"].size() == 3);
   const fs::path out = fs::path(files[0]).parent_path() / kDemoOneTarget;
-  fs::copy_file(run, out, fs::copy_options::overwrite_existing);
+  t.commands().invoke("calibration.save", {{"file", out.string()}});
+  CHECK(read_calibration_record(out)["models"].size() == 3);
   WARN("the demo videos' calibration: " << out.string());
 }

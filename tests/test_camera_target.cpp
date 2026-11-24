@@ -325,7 +325,7 @@ TEST_CASE("the cameras with the printed target: the commands calibrate the camer
   CHECK(applied["cameras"][0]["calibration"] == "board");
   CHECK(applied["cameras"][1]["calibration"] == "board");
   CHECK_THAT(camera_rig(*t.settings().snapshot(), 0).focal_px, WithinRel(exact, 0.03));
-  REQUIRE(t.models().get("oi/model/camera"));
+  REQUIRE(t.calibration_list()["rig"]["known"] == true);
   bool logged = false;
   for (const auto& e : t.recent_events()) logged = logged || e.message.find("printed dot grid") != std::string::npos;
   CHECK(logged);

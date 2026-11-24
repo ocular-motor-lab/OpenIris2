@@ -772,7 +772,7 @@ TEST_CASE("rendered eyes: changing the rig by hand changes the cameras and what 
   Tracker t;
   REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
   auto sees = [&](int c) {
-    const int i = t.settings().index_of("cameras." + std::to_string(c) + ".sees");
+    const int i = t.settings().index_of(camera_sees_path(c));
     REQUIRE(i >= 0);
     return std::get<std::string>(t.settings().snapshot()->value(i));
   };
@@ -790,7 +790,7 @@ TEST_CASE("rendered eyes: changing the rig by hand changes the cameras and what 
   REQUIRE(sees(1) == "left eye");
   REQUIRE(sees(5) == "right eye");
   // A choice of the user's stays: camera 4 sees nothing.
-  REQUIRE(t.settings().set("cameras.4.sees", std::string("nothing")).empty());
+  REQUIRE(t.settings().set("rig.camera4.sees", std::string("nothing")).empty());
   REQUIRE(views_when_tracking() == 5);
   REQUIRE(sees(4) == "nothing");
   // Back to one per eye.
