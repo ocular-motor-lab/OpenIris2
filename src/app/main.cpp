@@ -7684,8 +7684,10 @@ class App {
     if (ui::icon_button("start", Icon::Reset, "Start again", Tone::Ghost)) placing_start_again(e);
   }
 
-  /// Each eye's pupil in its camera's image beside the targets' field, image pixels (y down), each eye
-  /// scaled to where its pupil has been, one scale for x and y. While a procedure shows its targets:
+  /// What the calibration fits on in each eye's camera image beside the targets' field, image pixels
+  /// (y down): its points (Calibration::signal_points: the pupil, pupil − glint, DPI's P4 − P1, P1 and
+  /// P4), one drawn, chosen above when there are several; each eye scaled to where that point has
+  /// been, one scale for x and y. While a procedure shows its targets:
   /// every frame since it started faint, the last 0.3 s as a line, now as a dot. After it, fitted or
   /// not: the last run's frames (calibration.points), each target's median numbered. Uncalibrated,
   /// it's what shows the eyes went to the targets, and the targets' grid shows in it as each camera
@@ -7703,38 +7705,63 @@ class App {
     std::vector<Point> points[2];
     std::vector<Mark> marks[2];
     static const char* const kKey[] = {"left", "right"};
+    // What it fits on, as points in each eye's image (Calibration::signal_points): the pupil, or
+    // pupil − glint, or P4 − P1 and the points it's from. One is drawn, chosen above the eyes.
+    std::vector<std::string> names;
     if (live) {
-      const std::string run = status.value("component", std::string()) + "/" + status.value("procedure", std::string());
-      if (run != pupils_run_) {
-        pupils_run_ = run;
-        pupils_since_ = client_->now();
-        for (auto& v : pupils_live_) v.clear();
+      // The whole run so far (calibration.signal), the frames since the last ask added: every frame
+      // here, a few times a second from an engine elsewhere.
+      const double t_now = ImGui::GetTime();
+      if (local() || t_now - signal_asked_ >= 0.1) {
+        signal_asked_ = t_now;
+        try {
+          const oi::Json got = client_->call("calibration.signal", {{"run", signal_run_}, {"from", signal_t_.size()}});
+          const auto run = got.value("run", std::uint64_t{0});
+          if (run != signal_run_ || got.value("from", std::size_t{0}) != signal_t_.size()) {
+            signal_run_ = run;
+            signal_t_.clear();
+            for (auto& v : signal_xy_) v.clear();
+          }
+          signal_names_ = got.value("names", std::vector<std::string>{});
+          const std::size_t n = signal_names_.size() * 2;
+          for (const auto& t : got.value("t", oi::Json::array())) signal_t_.push_back(t.get<double>());
+          for (int e = 0; e < 2; ++e) {
+            for (const auto& row : got.value(kKey[e], oi::Json::array())) {
+              for (std::size_t k = 0; k < n; ++k) {
+                const bool has = k < row.size() && row[k].is_number();
+                signal_xy_[e].push_back(has ? row[k].get<double>() : NAN);
+              }
+            }
+            signal_xy_[e].resize(signal_t_.size() * n, NAN);
+          }
+        } catch (const std::exception&) {
+          // An engine without it, or gone a moment: nothing new this frame.
+        }
       }
-      // The engine keeps only the last few seconds: the whole run is kept here, the rows since the
-      // last frame added each frame, every one of them (a run is a few tens of thousands at most).
-      const oi::Traces traces = client_->trace_since(pupils_since_, 1000000);
-      static const char* const kX[] = {"left_pupil_center_x", "right_pupil_center_x"};
-      static const char* const kY[] = {"left_pupil_center_y", "right_pupil_center_y"};
-      for (int e = 0; e < 2; ++e) {
-        const auto* xs = traces.column(kX[e]);
-        const auto* ys = traces.column(kY[e]);
-        for (std::size_t i = 0; xs && ys && i < xs->size(); ++i) pupils_live_[e].push_back({traces.t[i], (*xs)[i], (*ys)[i]});
-      }
-      if (!traces.t.empty()) pupils_since_ = traces.t.back();
+      names = signal_names_;
+      const std::size_t n = names.size() * 2;
+      const auto k = static_cast<std::size_t>(std::clamp(signal_shown_, 0, std::max(0, static_cast<int>(names.size()) - 1)));
       // Drawn: the last 0.3 s every frame, as a line; before, evenly thinned to some 20 000 dots.
       const double recent = client_->now() - 0.3;
-      for (int e = 0; e < 2; ++e) {
-        const auto& all = pupils_live_[e];
-        const std::size_t stride = std::max<std::size_t>(1, all.size() / 20000);
-        for (std::size_t i = 0; i < all.size(); ++i) {
-          const bool is_recent = all[i].t >= recent;
+      const std::size_t frames = signal_t_.size();
+      const std::size_t stride = std::max<std::size_t>(1, frames / 20000);
+      for (int e = 0; e < 2 && n > 0; ++e) {
+        for (std::size_t i = 0; i < frames; ++i) {
+          const bool is_recent = signal_t_[i] >= recent;
           // A blink's gap breaks the line: NaN kept, as a point that isn't drawn.
-          if (is_recent || i % stride == 0) points[e].push_back({all[i].x, all[i].y, is_recent});
+          if (is_recent || i % stride == 0) {
+            points[e].push_back({signal_xy_[e][i * n + 2 * k], signal_xy_[e][i * n + 2 * k + 1], is_recent});
+          }
         }
       }
     } else {
-      pupils_run_.clear();
-      for (auto& v : pupils_live_) v.clear();
+      // The last run's frames at each target: what it fits on (calibration.points' "signal"), or the
+      // pupil from an engine that doesn't give it.
+      names = gaze_signal_names_;
+      bool own = !names.empty();
+      for (const auto& t : gaze_points_) own = own && t.contains("signal");
+      if (!own) names = {"pupil"};
+      const auto k = static_cast<std::size_t>(std::clamp(signal_shown_, 0, static_cast<int>(names.size()) - 1));
       auto median = [](std::vector<double> v) {
         auto mid = v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2);
         std::nth_element(v.begin(), mid, v.end());
@@ -7743,24 +7770,40 @@ class App {
       int number = 0;
       for (const auto& t : gaze_points_) {
         ++number;
-        const oi::Json pupil = t.value("pupil", oi::Json::object());
+        const oi::Json frames = t.value(own ? "signal" : "pupil", oi::Json::object());
+        const std::size_t at = own ? 2 * k : 0;
         for (int e = 0; e < 2; ++e) {
           std::vector<double> xs, ys;
-          for (const auto& q : pupil.value(kKey[e], oi::Json::array())) {
-            xs.push_back(q[0].get<double>());
-            ys.push_back(q[1].get<double>());
+          for (const auto& q : frames.value(kKey[e], oi::Json::array())) {
+            if (at + 1 >= q.size() || !q[at].is_number() || !q[at + 1].is_number()) continue;
+            xs.push_back(q[at].get<double>());
+            ys.push_back(q[at + 1].get<double>());
             points[e].push_back({xs.back(), ys.back(), false});
           }
           if (!xs.empty()) marks[e].push_back({median(xs), median(ys), number});
         }
       }
     }
+    // Which point is drawn, when there are several (the first is what it fits on).
+    float top = 0;
+    const int shown = std::clamp(signal_shown_, 0, std::max(0, static_cast<int>(names.size()) - 1));
+    if (names.size() > 1) {
+      std::vector<const char*> labels;
+      for (const auto& name : names) labels.push_back(name.c_str());
+      int choice = shown;
+      const ImVec2 back = ImGui::GetCursorScreenPos();
+      ImGui::SetCursorScreenPos(p0);
+      if (ui::segmented("##signal_points", labels.data(), static_cast<int>(labels.size()), &choice, 24)) signal_shown_ = choice;
+      ImGui::SetCursorScreenPos(back);
+      top = 30;
+    }
+    const std::string point_name = names.empty() ? std::string("pupil") : names[static_cast<std::size_t>(shown)];
     ImDrawList* dl = ImGui::GetWindowDrawList();
     static const char* const kName[] = {"Left", "Right"};
     const ImU32 kColor[] = {col::kLeft, col::kRight};
-    const float gap = 8, box_h = (side - gap) * 0.5f, head_h = 22;
+    const float gap = 8, box_h = (side - top - gap) * 0.5f, head_h = 22;
     for (int e = 0; e < 2; ++e) {
-      const ImVec2 b0(p0.x, p0.y + static_cast<float>(e) * (box_h + gap));
+      const ImVec2 b0(p0.x, p0.y + top + static_cast<float>(e) * (box_h + gap));
       const ImVec2 b1(b0.x + side, b0.y + box_h);
       dl->AddRectFilled(b0, b1, col::kField, 6);
       // Where the pupil mostly was: 2 % trimmed at each end, so a stray point (a lid's edge, a
@@ -7785,7 +7828,7 @@ class App {
       }
       char head[96];
       if (!(x1 >= x0)) {
-        std::snprintf(head, sizeof head, "%s eye · %s", kName[e], live ? "no pupil yet" : "no pupil in the last run");
+        std::snprintf(head, sizeof head, "%s eye · no %s %s", kName[e], point_name.c_str(), live ? "yet" : "in the last run");
         dl->AddText(ImVec2(b0.x + 8, b0.y + 5), col::kTextDim, head);
         continue;
       }
@@ -7822,17 +7865,18 @@ class App {
         dl->AddText(ImVec2(q.x + 7, q.y - 7), col::kText, n);
       }
       dl->PopClipRect();
-      std::snprintf(head, sizeof head, "%s pupil%s · x %.0f–%.0f, y %.0f–%.0f px", kName[e], live ? "" : ", last run", x0, x1, y0,
-                    y1);
+      std::snprintf(head, sizeof head, "%s eye · %s%s · x %.0f–%.0f, y %.0f–%.0f px", kName[e], point_name.c_str(),
+                    live ? "" : ", last run", x0, x1, y0, y1);
       dl->AddText(ImVec2(b0.x + 8, b0.y + 5), col::kTextDim, head);
     }
-    if (ImGui::IsMouseHoveringRect(p0, ImVec2(p0.x + side, p0.y + side))) {
-      ui::tooltip("%s", live ? "Each pupil's center in its camera's image (pixels, y down), uncalibrated: every frame since "
-                               "the procedure started, the last 0.3 s as a line. The targets' grid shows here as each camera "
-                               "sees it."
-                             : "Each pupil's center in its camera's image (pixels, y down) on every frame the last run "
-                               "collected, fitted or not; each target's median numbered, in the order shown. The targets' "
-                               "grid as each camera saw it.");
+    if (ImGui::IsMouseHoveringRect(ImVec2(p0.x, p0.y + top), ImVec2(p0.x + side, p0.y + side))) {
+      ui::tooltip(live ? "What the calibration fits on (%s), in each eye's camera image (pixels, y down), uncalibrated: "
+                         "every frame since the procedure started, the last 0.3 s as a line. The targets' grid shows here "
+                         "as each camera sees it. The buttons above choose the point drawn."
+                       : "What the calibration fits on (%s), in each eye's camera image (pixels, y down), on every frame "
+                         "the last run collected, fitted or not; each target's median numbered, in the order shown. The "
+                         "targets' grid as each camera saw it. The buttons above choose the point drawn.",
+                  point_name.c_str());
     }
   }
 
@@ -7920,7 +7964,10 @@ class App {
       gaze_points_ = oi::Json::array();
       if (!result_time.empty()) {
         const oi::Json points = client_->call("calibration.points");
-        if (points.value("time", std::string()) == result_time) gaze_points_ = points.value("targets", oi::Json::array());
+        if (points.value("time", std::string()) == result_time) {
+          gaze_points_ = points.value("targets", oi::Json::array());
+          gaze_signal_names_ = points.value("signal_points", std::vector<std::string>{});
+        }
       }
     }
     const bool show_points = !status.value("active", false) && !gaze_points_.empty() && !result.contains("replaced");
@@ -7930,7 +7977,7 @@ class App {
     // And after it, fitted or not, the last run's (the PI: "even if it does not fit it would be nice
     // to see the last results").
     bool last_pupils = false;
-    for (const auto& t : gaze_points_) last_pupils = last_pupils || t.contains("pupil");
+    for (const auto& t : gaze_points_) last_pupils = last_pupils || t.contains("pupil") || t.contains("signal");
     const bool pupils = (status.value("active", false) && status.contains("at") && stats_.playback.empty()) ||
                         (show_points && last_pupils);
     const ImVec2 avail = ImGui::GetContentRegionAvail();
@@ -14212,13 +14259,16 @@ class App {
   bool gaze_overlay_ = false;  // the gaze on the calibration screen, over everything (Calibrate)
   oi::Json gaze_points_ = oi::Json::array();  // the last calibration's frames, at each target (calibration.points)
   std::string gaze_points_time_;              // the result they're from
-  std::string pupils_run_;                    // the procedure the raw pupils are drawn for (draw_raw_pupils)
   bool counter_seconds_ = false;              // the playback bar's position as a time, not a frame
-  double pupils_since_ = 0;                   // the newest row taken so far, the engine's clock
-  struct RawPupil {
-    double t, x, y;
-  };
-  std::vector<RawPupil> pupils_live_[2];      // the run's pupils so far, each eye (draw_raw_pupils)
+  // What the procedure running fits on, every frame since it started (calibration.signal), followed
+  // as it comes (draw_raw_pupils); the last result's names beside gaze_points_.
+  std::uint64_t signal_run_ = 0;
+  std::vector<std::string> signal_names_;
+  std::vector<double> signal_t_;              // the engine's clock
+  std::vector<double> signal_xy_[2];          // signal_names_.size() * 2 numbers a frame, each eye
+  double signal_asked_ = -1e9;                // when it last asked (ImGui's clock)
+  std::vector<std::string> gaze_signal_names_;  // the last result's (calibration.points: signal_points)
+  int signal_shown_ = 0;                      // which of the points is drawn (0: what it fits on)
   int target_shown_ = -1;     // the calibration target on screen, and since when
   double target_since_ = 0;  // a step card to scroll to (clicked in the diagram)
   int settings_last_tab_ = -1;

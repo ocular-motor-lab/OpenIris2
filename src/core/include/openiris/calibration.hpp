@@ -312,6 +312,19 @@ class Calibration {
   /// gives join that run's. The head pose's zero, with a gaze calibration's one target (8.11,
   /// decision 4). A fit that finds nothing to take (not ok) leaves the run as it was.
   [[nodiscard]] virtual bool joins(const std::string& component, const std::string& procedure) const { return false; }
+  /// What it fits on, as points in each eye's image (px), for people to watch while it calibrates
+  /// and after (UI-SPEC 12: beside the targets, calibration.signal and calibration.points): their
+  /// names, the first the one it fits on (the eye model with glints: "pupil − glint", then "pupil"
+  /// and "glint"; DPI: "P4 − P1", then "P1" and "P4"). The default: the pupil's center.
+  [[nodiscard]] virtual std::vector<std::string> signal_points(const SettingsSnapshot& settings) const {
+    (void)settings;
+    return {"pupil"};
+  }
+  /// Those points on a sample for eye `eye` (0 left, 1 right), in the order signal_points() gives
+  /// with the same settings: two numbers each in `xy`, NaN where it isn't seen. Off the live thread.
+  /// The default: the pupil's center.
+  virtual void read_signal_points(const SampleBlock& s, int eye, const SettingsSnapshot& settings,
+                                  std::vector<double>& xy) const;
 };
 
 using CalibrationPtr = std::unique_ptr<Calibration>;

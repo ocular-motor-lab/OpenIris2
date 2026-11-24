@@ -691,6 +691,30 @@ TEST_CASE("the eye model on synthetic eyes: one target, then a grid") {
     }
     CHECK(frames <= t.calibration_status()["result"]["samples"].get<std::size_t>());  // each frame once
     CHECK_FALSE(t.calibration_status()["result"].contains("targets"));  // not in the status: fetched every poll
+    // What it fits on at each target, each frame (Calibration::signal_points): the pupil, as "pupil" has it.
+    CHECK(points["signal_points"] == Json::array({"pupil"}));
+    for (const auto& target : points["targets"]) {
+      REQUIRE(target.contains("signal"));
+      CHECK(target["signal"]["left"] == target["pupil"]["left"]);
+    }
+  }
+  {
+    // The whole run, every frame since it started (calibration.signal): far more than the frames
+    // collected at the targets (the settles too), and followed from where it left off.
+    const Json all = t.commands().invoke("calibration.signal", Json::object());
+    CHECK(all["names"] == Json::array({"pupil"}));
+    const auto count = all["count"].get<std::size_t>();
+    CHECK(count > t.calibration_status()["result"]["samples"].get<std::size_t>());
+    REQUIRE(all["t"].size() == count);
+    REQUIRE(all["left"].size() == count);
+    CHECK(all["left"][count / 2].size() == 2);
+    CHECK(all["t"][count - 1].get<double>() - all["t"][0].get<double>() > 10 * 0.55);  // 10 targets of 0.3 + 0.25 s
+    const Json rest = t.commands().invoke("calibration.signal", {{"run", all["run"]}, {"from", count - 5}});
+    CHECK(rest["from"] == count - 5);
+    CHECK(rest["t"].size() == 5);
+    CHECK(rest["left"][4] == all["left"][count - 1]);
+    const Json other = t.commands().invoke("calibration.signal", {{"run", all["run"].get<std::uint64_t>() + 7}, {"from", 3}});
+    CHECK(other["from"] == 0);  // another run's: from its start
   }
   // The model's own error at the targets.
   const auto grid = t.models().get("oi/model/eye");

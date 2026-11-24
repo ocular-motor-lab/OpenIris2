@@ -64,6 +64,30 @@ TEST_CASE("gaze.dpi: P1 and P4 on the DPI synthetic eyes") {
     CHECK(signal["radius_mm"].get<double>() > 0);
     CHECK(std::abs(signal["p1_weight"].get<double>() - 1.0) < 0.1);
   }
+  {
+    // What it fits on, for people to watch (Calibration::signal_points): P4 − P1 first, then P1, P4
+    // and the pupil, at each target and on every frame of the run.
+    const Json names = Json::array({"P4 − P1", "P1", "P4", "pupil"});
+    const Json points = t.commands().invoke("calibration.points", Json::object());
+    CHECK(points["signal_points"] == names);
+    REQUIRE_FALSE(points["targets"].empty());
+    bool p4_moved = false;
+    double first_x = kNaN;
+    for (const auto& target : points["targets"]) {
+      REQUIRE(target.contains("signal"));
+      const Json& frame = target["signal"]["left"][0];
+      REQUIRE(frame.size() == 8);
+      // P4 − P1 is P4 minus P1.
+      CHECK_THAT(frame[0].get<double>(), WithinAbs(frame[4].get<double>() - frame[2].get<double>(), 1e-9));
+      CHECK_THAT(frame[1].get<double>(), WithinAbs(frame[5].get<double>() - frame[3].get<double>(), 1e-9));
+      if (std::isnan(first_x)) first_x = frame[0].get<double>();
+      p4_moved = p4_moved || std::abs(frame[0].get<double>() - first_x) > 1;
+    }
+    CHECK(p4_moved);  // across the targets
+    const Json all = t.commands().invoke("calibration.signal", Json::object());
+    CHECK(all["names"] == names);
+    CHECK(all["count"].get<std::size_t>() > result["samples"].get<std::size_t>());
+  }
   t.source()->subject()->look_at({4.0, -3.0}, kFarAway);
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
   const auto s = t.latest_sample();

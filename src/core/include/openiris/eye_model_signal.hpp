@@ -48,6 +48,15 @@ class EyeModelSignal {
   /// has moved the globe in the image (px). False: not measured.
   virtual bool gaze(const std::vector<double>& signal, const EyeGeometry& eye, double mm_per_px,
                     const nlohmann::json& values, Point shift, double& h, double& v) const = 0;
+  /// Its points in the eye's image for people to watch while it calibrates (Calibration::
+  /// signal_points): their names, the first what gaze is from ("P4 − P1"); the eye model adds the
+  /// pupil after them. None: the pupil only.
+  [[nodiscard]] virtual std::vector<std::string> point_names() const { return {}; }
+  /// Those points from its numbers (read()): two numbers each in `xy`, in point_names()' order.
+  virtual void points(const std::vector<double>& signal, std::vector<double>& xy) const {
+    (void)signal;
+    xy.clear();
+  }
   /// Where its numbers put the eye's center in the image, for an eye of shape `shape` (the one the
   /// fit gives), as the plugin's own eye-center step gives oi/eye/center: what a fit keeps as where
   /// it saw the center (center_seen_px), so the slip compares like with like. False: the eye model's

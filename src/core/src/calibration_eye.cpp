@@ -355,6 +355,38 @@ class EyeModelCalibration : public Calibration {
 
   [[nodiscard]] std::string name() const override { return name_; }
 
+  [[nodiscard]] std::vector<std::string> signal_points(const SettingsSnapshot& settings) const override {
+    if (signal_) {
+      std::vector<std::string> names = signal_->point_names();
+      names.emplace_back("pupil");
+      return names;
+    }
+    if (settings.get(use_glints_)) return {"pupil − glint", "pupil", "glint"};
+    return {"pupil"};
+  }
+
+  void read_signal_points(const SampleBlock& s, int eye, const SettingsSnapshot& settings,
+                          std::vector<double>& xy) const override {
+    double px = kNaN, py = kNaN, gx = kNaN, gy = kNaN;
+    bool tracked = false;
+    if (!pupil_and_glint(s, center_, glints_, eye, px, py, gx, gy, tracked)) px = py = kNaN;
+    if (signal_) {
+      const std::size_t n = signal_->point_names().size();
+      std::vector<double> values;
+      xy.clear();
+      if (tracked && signal_->read(s, eye, values)) signal_->points(values, xy);
+      xy.resize(2 * n, kNaN);
+      xy.push_back(px);
+      xy.push_back(py);
+      return;
+    }
+    if (settings.get(use_glints_)) {
+      xy = {px - gx, py - gy, px, py, gx, gy};
+      return;
+    }
+    xy = {px, py};
+  }
+
   void declare(Declarations& d) override {
     d.describe("3D eye model", "Gaze from each eye in 3D: targets, or placed by hand",
                "Where each eye looks, from a model of the eye in 3D: its center in the head, the pupil turning on a "
