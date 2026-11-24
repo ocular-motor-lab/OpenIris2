@@ -7626,21 +7626,33 @@ class App {
       if (run != pupils_run_) {
         pupils_run_ = run;
         pupils_since_ = client_->now();
+        for (auto& v : pupils_live_) v.clear();
       }
-      const oi::Traces traces = client_->trace_since(pupils_since_, 3000);
-      const double recent = client_->now() - 0.3;
+      // The engine keeps only the last few seconds: the whole run is kept here, the rows since the
+      // last frame added each frame, every one of them (a run is a few tens of thousands at most).
+      const oi::Traces traces = client_->trace_since(pupils_since_, 1000000);
       static const char* const kX[] = {"left_pupil_center_x", "right_pupil_center_x"};
       static const char* const kY[] = {"left_pupil_center_y", "right_pupil_center_y"};
       for (int e = 0; e < 2; ++e) {
         const auto* xs = traces.column(kX[e]);
         const auto* ys = traces.column(kY[e]);
-        for (std::size_t i = 0; xs && ys && i < xs->size(); ++i) {
+        for (std::size_t i = 0; xs && ys && i < xs->size(); ++i) pupils_live_[e].push_back({traces.t[i], (*xs)[i], (*ys)[i]});
+      }
+      if (!traces.t.empty()) pupils_since_ = traces.t.back();
+      // Drawn: the last 0.3 s every frame, as a line; before, evenly thinned to some 20 000 dots.
+      const double recent = client_->now() - 0.3;
+      for (int e = 0; e < 2; ++e) {
+        const auto& all = pupils_live_[e];
+        const std::size_t stride = std::max<std::size_t>(1, all.size() / 20000);
+        for (std::size_t i = 0; i < all.size(); ++i) {
+          const bool is_recent = all[i].t >= recent;
           // A blink's gap breaks the line: NaN kept, as a point that isn't drawn.
-          points[e].push_back({(*xs)[i], (*ys)[i], traces.t[i] >= recent});
+          if (is_recent || i % stride == 0) points[e].push_back({all[i].x, all[i].y, is_recent});
         }
       }
     } else {
       pupils_run_.clear();
+      for (auto& v : pupils_live_) v.clear();
       auto median = [](std::vector<double> v) {
         auto mid = v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2);
         std::nth_element(v.begin(), mid, v.end());
@@ -7679,13 +7691,15 @@ class App {
       }
       double x0 = INFINITY, x1 = -INFINITY, y0 = INFINITY, y1 = -INFINITY;
       if (!xs.empty()) {
-        std::sort(xs.begin(), xs.end());
-        std::sort(ys.begin(), ys.end());
         const std::size_t lo = xs.size() / 50, hi = xs.size() - 1 - xs.size() / 50;
-        x0 = xs[lo];
-        x1 = xs[hi];
-        y0 = ys[lo];
-        y1 = ys[hi];
+        auto nth = [](std::vector<double>& v, std::size_t k) {
+          std::nth_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(k), v.end());
+          return v[k];
+        };
+        x0 = nth(xs, lo);
+        x1 = nth(xs, hi);
+        y0 = nth(ys, lo);
+        y1 = nth(ys, hi);
       }
       char head[96];
       if (!(x1 >= x0)) {
@@ -14063,7 +14077,11 @@ class App {
   std::string gaze_points_time_;              // the result they're from
   std::string pupils_run_;                    // the procedure the raw pupils are drawn for (draw_raw_pupils)
   bool counter_seconds_ = false;              // the playback bar's position as a time, not a frame
-  double pupils_since_ = 0;                   // when it started, the engine's clock
+  double pupils_since_ = 0;                   // the newest row taken so far, the engine's clock
+  struct RawPupil {
+    double t, x, y;
+  };
+  std::vector<RawPupil> pupils_live_[2];      // the run's pupils so far, each eye (draw_raw_pupils)
   int target_shown_ = -1;     // the calibration target on screen, and since when
   double target_since_ = 0;  // a step card to scroll to (clicked in the diagram)
   int settings_last_tab_ = -1;
