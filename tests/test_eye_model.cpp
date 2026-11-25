@@ -329,6 +329,31 @@ TEST_CASE("the eye's orientation: Listing's law, kappa a turn fixed in the eye, 
   }
 }
 
+TEST_CASE("a glint beyond the cornea's cap: not predicted in tracking, predicted for a fit (the PI, 2026-11-25)") {
+  // The cap, out to the limbus (48.6° for an iris 11.7 mm wide on a cornea of 7.8 mm), is for tracking: a reflection beyond it is the sclera's, not the
+  // cornea's. A fit's model is still being fitted, so it can't tell: there the reflection is the cornea's sphere's, extended.
+  Bench bench;
+  CameraRig rig = camera_rig(*bench.settings.snapshot(), 0);
+  rig.sensor_width = 320;
+  rig.sensor_height = 240;
+  Eye3D eye;
+  eye.rest_center = usual_eye_places()[0];
+  eye.shape = EyeShape{};
+  eye.iris_mm = kTypicalIrisMm;
+  eye.camera = rig_camera(rig);
+  const Vec3 toward = unit(eye.camera.position() - eye.rest_center);
+  const double cap = cornea_cap_rad(eye.shape, eye.iris_mm);
+  for (const double deg : {20.0, 80.0}) {
+    // The pupil's axis turned away from the camera by `deg`, about the vertical: the light at the camera is reflected where the cornea's normal is `deg` off it.
+    const double a = deg * kRadPerDeg;
+    const Vec3 axis{.x = std::cos(a) * toward.x - std::sin(a) * toward.y, .y = std::sin(a) * toward.x + std::cos(a) * toward.y, .z = toward.z};
+    double x = 0, y = 0;
+    INFO(deg << " deg off the camera, the cap " << cap / kRadPerDeg << " deg");
+    CHECK(eye_glint(eye, axis, eye.camera.position(), x, y) == (a < cap));  // tracking: the cap
+    CHECK(eye_glint(eye, axis, eye.camera.position(), x, y, false));        // a fit: the sphere's
+  }
+}
+
 TEST_CASE("a grid measures the cornea from the glints, on the pupil and on the vector (PLUGINS-SPEC 8.5.3)") {
   // An eye bigger than the default and its cornea's center nearer the center of rotation than in
   // proportion, seen through the bench's cameras with their sensors' size given (the lens's center

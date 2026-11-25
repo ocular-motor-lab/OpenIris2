@@ -219,13 +219,14 @@ std::vector<Vec3> lights_or_camera(std::vector<Vec3> lights, const Camera& camer
 }
 
 /// The first glint as the eye shows it with the pupil's axis `axis` (head frame): of the lights'
-/// reflections, the nearest to (gx, gy), the glint seen. False when none reaches the camera.
+/// reflections, the nearest to (gx, gy), the glint seen. False when none reaches the camera (or, with `cap`,
+/// is on the cornea).
 bool nearest_glint(const Eye3D& eye, const Vec3& axis, const std::vector<Vec3>& lights, double gx, double gy, double& x,
-                   double& y) {
+                   double& y, bool cap = true) {
   double best = std::numeric_limits<double>::infinity();
   for (const Vec3& l : lights) {
     double u = 0, v = 0;
-    if (!eye_glint(eye, axis, l, u, v)) continue;
+    if (!eye_glint(eye, axis, l, u, v, cap)) continue;
     if (const double d = std::hypot(u - gx, v - gy); d < best) {
       best = d;
       x = u;
@@ -1651,7 +1652,8 @@ class EyeModelCalibration : public Calibration {
             }
             const Vec3 line = fick_direction(ob.h, ob.v);
             double gx = 0, gy = 0;
-            if (!nearest_glint(m, pupil_axis_of(m, line, 0.0), o.start->lights, ob.gx - v[b + kGlintX], ob.gy - v[b + kGlintY], gx, gy)) return false;
+            // No cap here: the cornea's edge is for tracking; a fit's model is still being fitted, and a glint it can't explain is for the outlier rules.
+            if (!nearest_glint(m, pupil_axis_of(m, line, 0.0), o.start->lights, ob.gx - v[b + kGlintX], ob.gy - v[b + kGlintY], gx, gy, false)) return false;
             r.push_back((gx + v[b + kGlintX] - ob.gx) / o.sigma);
             r.push_back((gy + v[b + kGlintY] - ob.gy) / o.sigma);
           }
@@ -4515,7 +4517,7 @@ double cornea_cap_rad(const EyeShape& shape, double iris_mm) {
   return std::asin(eye_outline(shape, iris_mm).limbus_radius_mm / shape.cornea_radius_mm);
 }
 
-bool eye_glint(const Eye3D& eye, const Vec3& axis, const Vec3& light, double& x, double& y) {
+bool eye_glint(const Eye3D& eye, const Vec3& axis, const Vec3& light, double& x, double& y, bool cap) {
   const double kCap = cornea_cap_rad(eye.shape, eye.iris_mm);
   const Vec3 lens = eye.camera.position();
   const Vec3 cornea = eye_on_axis(eye, axis, eye.shape.cornea_offset_mm);
@@ -4528,7 +4530,7 @@ bool eye_glint(const Eye3D& eye, const Vec3& axis, const Vec3& light, double& x,
     n = unit(unit(light - glint) + unit(lens - glint));
     glint = cornea + r * n;
   }
-  if (!(dot(n, axis) >= std::cos(kCap))) return false;
+  if (cap && !(dot(n, axis) >= std::cos(kCap))) return false;
   return eye.camera.project(glint, x, y);
 }
 

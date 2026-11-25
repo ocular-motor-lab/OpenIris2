@@ -4302,7 +4302,8 @@ class App {
     ImGui::SetNextWindowSize(ImVec2(520, 0));
     if (!ImGui::BeginPopupModal("Save changes?", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove)) return;
     const std::string current = current_profile();
-    const bool for_settings = save_dialog_for_settings_;
+    const bool for_cameras = save_dialog_for_cameras_;
+    const bool for_settings = save_dialog_for_settings_ || for_cameras;
     ImGui::PushFont(ui::fonts().title);
     ImGui::TextUnformatted(!for_settings ? "Save your changes before quitting?"
                            : quit_built_in_ ? "Save your changes as a new profile?"
@@ -4341,32 +4342,41 @@ class App {
     if (ui::icon_button("quitsave", Icon::None, save_label.c_str(), Tone::Primary, !quit_built_in_ || profile_name_[0] != 0)) {
       const std::string name = quit_built_in_ ? std::string(profile_name_) : current;
       if (run("profile.save", {{"name", name}})) {
-        if (for_settings) {
+        if (for_cameras) {
+          notify("Profile saved: " + name);
+          grid_close();
+        } else if (for_settings) {
           notify("Profile saved: " + name);
           close_settings_confirmed();
         } else {
           quit_confirmed_ = true;
         }
         save_dialog_for_settings_ = false;
+        save_dialog_for_cameras_ = false;
         ImGui::CloseCurrentPopup();
       }
     }
     ImGui::SameLine();
     if (ui::icon_button("quitdiscard", Icon::None, for_settings ? "Keep unsaved" : "Quit without saving", Tone::Neutral)) {
-      if (for_settings) {
+      if (for_cameras) {
+        grid_close();  // the calibration stays in use; quitting asks again
+      } else if (for_settings) {
         close_settings_confirmed();  // the changes stay in use; quitting asks again
       } else {
         quit_confirmed_ = true;
       }
       save_dialog_for_settings_ = false;
+      save_dialog_for_cameras_ = false;
       ImGui::CloseCurrentPopup();
     }
     if (for_settings && ImGui::IsItemHovered()) {
-      ui::tooltip("Close Settings: the changes stay in use, not in the profile, and quitting asks again.");
+      ui::tooltip(for_cameras ? "The calibration stays in use, not in the profile, and quitting asks again."
+                              : "Close Settings: the changes stay in use, not in the profile, and quitting asks again.");
     }
     ImGui::SameLine();
     if (ui::icon_button("quitcancel", Icon::None, "Cancel", Tone::Ghost) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
       save_dialog_for_settings_ = false;  // back to Settings, still open
+      save_dialog_for_cameras_ = false;   // or to the cameras' results
       ImGui::CloseCurrentPopup();
     }
     ImGui::EndPopup();
@@ -7167,6 +7177,7 @@ class App {
         (void)client_->call("cameras.by_iris", {{"cameras", cameras}});
         for (auto& [c, image] : cams_.images) image.texture.release();
         cams_ = CamerasByIris{};
+        notify("Cameras calibrated by the iris: in the profile in use; save it to keep them.");
       } catch (const std::exception& e) {
         cams_.error = e.what();
       }
@@ -7646,7 +7657,11 @@ class App {
     if (g.applied) {
       ImGui::PushTextWrapPos(0);
       ImGui::TextColored(col::vec(col::kGood), "Applied: each camera's lens and pose are in the rig, calibrated with the printed dot grid, "
-                                               "and logged: save the profile to keep them.");
+                                               "and logged. They are changes to the profile in use: save it to keep them.");
+      if (const auto changes = unsaved_changes(); !changes.empty()) {
+        ImGui::TextColored(col::vec(col::kWarn), "The profile has %d %s not saved.", static_cast<int>(changes.size()),
+                           changes.size() == 1 ? "change" : "changes");
+      }
       ui::caption("The rig as it is now: drag to turn it, Ctrl (Cmd) and scroll to zoom.");
       ImGui::PopTextWrapPos();
       oi::RigShared shared;
@@ -7662,7 +7677,18 @@ class App {
       ImGui::Spacing();
       if (ui::icon_button("rig", Icon::None, "Open Settings, Rig", Tone::Neutral)) open_settings(static_cast<int>(Tab::Rig));
       ImGui::SameLine();
-      if (ui::icon_button("done", Icon::None, "Done", Tone::Primary)) grid_close();
+      if (ui::icon_button("profile", Icon::None, "Open Settings, Profile", Tone::Neutral)) open_settings(static_cast<int>(Tab::Main));
+      if (ImGui::IsItemHovered()) ui::tooltip("The Profile tab says how many changes are not saved, and has Save and Save as…");
+      ImGui::SameLine();
+      // Done asks whether to save the profile when it has changes not saved (like closing Settings or quitting).
+      if (ui::icon_button("done", Icon::None, "Done", Tone::Primary)) {
+        if (unsaved_changes().empty()) {
+          grid_close();
+        } else {
+          save_dialog_for_cameras_ = true;
+          quit_dialog_ = true;
+        }
+      }
       return;
     }
     grid_body_begin("##gridresults");
@@ -7751,8 +7777,8 @@ class App {
       }
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-      ui::tooltip("%s", all ? "Sets each camera's lens and pose in the rig (calibrated with the printed dot grid), kept on this "
-                              "computer, and logged."
+      ui::tooltip("%s", all ? "Sets each camera's lens and pose in the rig (calibrated with the printed dot grid): in the profile in "
+                              "use (save it to keep them), and logged."
                             : "Every camera must be calibrated: go back to the views.");
     }
     ImGui::SameLine();
@@ -15026,6 +15052,7 @@ class App {
   bool quit_built_in_ = false;   // the profile can't be saved over: save as a new one
   std::vector<std::string> quit_changes_;
   bool save_dialog_for_settings_ = false;  // the question asked as Settings closes, not on quitting
+  bool save_dialog_for_cameras_ = false;   // the question asked as the cameras' calibration is done: the calibration is a change to the profile in use
   bool settings_was_open_ = false;
   bool settings_close_confirmed_ = false;
   std::vector<std::string> settings_changes_at_open_;  // unsaved changes when Settings opened

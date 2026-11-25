@@ -689,7 +689,7 @@ and [its manual page](https://omlab.berkeley.edu/OpenIris/user-manual/camera-cal
 unchanged. The page of dot grids faces the cameras where the eyes go and moves in known steps along
 the head's forward axis; each camera's focal length, k1 and pose are fitted from all its views at
 once, with the fit's error and each number's standard error, and *Apply* sets them
-(`calibration` = `board`), kept on this computer and logged. A remote client does the same with
+(`calibration` = `board`), in the rig of the profile in use (a change to it: *Done* asks whether to save the profile, and the Profile tab says how many changes are not saved) and logged. A remote client does the same with
 `cameras.target` (`{"frames": n}`: the frames averaged, each camera's image and the grid found on
 it) and `cameras.by_target` (the views, the rulers as measured, the eye's center behind the page,
 the distance assumed with one position, `k1`; `"apply": true` to set them).

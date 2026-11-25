@@ -8,6 +8,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <filesystem>
 #include <functional>
 #include <random>
 #include <set>
@@ -20,6 +21,7 @@
 #include "openiris/measures.hpp"
 #include "openiris/tracker.hpp"
 
+namespace fs = std::filesystem;
 using namespace oi;
 using Catch::Matchers::ContainsSubstring;
 using Catch::Matchers::WithinAbs;
@@ -329,9 +331,24 @@ TEST_CASE("the cameras with the printed target: the commands calibrate the camer
   bool logged = false;
   for (const auto& e : t.recent_events()) logged = logged || e.message.find("printed dot grid") != std::string::npos;
   CHECK(logged);
+  // The cameras' calibration is a change to the profile in use, like any other (the PI, 2026-11-25): the profile says it has changes not saved, and the
+  // calibration is kept by saving the profile, which a fresh tracker loads with the cameras known as they were.
   {
+    const Json status = t.commands().invoke("profile.status");
+    INFO(status.dump());
+    CHECK_FALSE(status["unsaved"].empty());
+    const fs::path folder = fs::temp_directory_path() / ("openiris2-test-cameras-" + std::to_string(static_cast<long long>(std::chrono::steady_clock::now().time_since_epoch().count())));
+    REQUIRE(t.settings().set("profiles.folder", folder.string()).empty());
+    t.save_profile("Cameras by the printed dot grid", "");
+    CHECK(t.commands().invoke("profile.status")["unsaved"].empty());
     Tracker again;
+    CHECK(camera_rig(*again.settings().snapshot(), 0).calibration == CameraKnown::Typed);  // not kept by itself: it is the profile's
+    REQUIRE(again.settings().set("profiles.folder", folder.string()).empty());
+    for (const auto& problem : again.load_profile("Cameras by the printed dot grid")) UNSCOPED_INFO(problem);
     CHECK(camera_rig(*again.settings().snapshot(), 0).calibration == CameraKnown::Board);
+    CHECK(camera_rig(*again.settings().snapshot(), 1).calibration == CameraKnown::Board);
+    std::error_code ec;
+    fs::remove_all(folder, ec);
   }
   t.commands().invoke("rig.reset", {{"camera", 0}});
   t.commands().invoke("rig.reset", {{"camera", 1}});

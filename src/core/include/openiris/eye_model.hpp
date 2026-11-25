@@ -263,9 +263,10 @@ bool eye_sphere_point(const Eye3D& eye, double x, double y, double radius_mm, Ve
 bool eye_pupil_axis(const Eye3D& eye, double x, double y, Vec3& axis);
 /// Where the light at `light` (the eye's frame, mm) shows as its reflection on the cornea (a glint,
 /// P1) when the pupil's axis is `axis`: the law of reflection on the cornea's sphere, toward the
-/// camera, through its pinhole. False when the reflection is off the cornea's cap, or doesn't reach
-/// the camera.
-bool eye_glint(const Eye3D& eye, const Vec3& axis, const Vec3& light, double& x, double& y);
+/// camera, through its pinhole. False when the reflection is off the cornea's cap (`cap`: the criterion of
+/// tracking, where a glint beyond the cornea isn't the cornea's; a fit leaves it off, the PI, 2026-11-25:
+/// a model that is still being fitted can't tell), or doesn't reach the camera.
+bool eye_glint(const Eye3D& eye, const Vec3& axis, const Vec3& light, double& x, double& y, bool cap = true);
 /// The cornea's cap (rad, from its center): out to the limbus, where the iris's edge meets the
 /// cornea's sphere (48.6° for an iris 11.7 mm wide on a cornea of 7.8 mm).
 [[nodiscard]] double cornea_cap_rad(const EyeShape& shape, double iris_mm);
