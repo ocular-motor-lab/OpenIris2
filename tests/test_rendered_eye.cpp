@@ -1,5 +1,6 @@
 // The rendered eyes (RENDERED-EYE-SPEC), in the core: repeatable frames, and the measured pupil,
 // glints and torsion against the ray tracer's ground truth.
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
@@ -1309,5 +1310,130 @@ TEST_CASE("rendered eyes, simple: time per frame, the five cameras' at 640 x 480
     WARN("simple, five cameras at " << width << " x " << height << ": " << each << " ms per frame on one core each; "
                                     << total_ms * 500 / 1000 << " cores for 500 frame sets a second");
     REQUIRE(total_ms < 50);  // generous: a shared machine is slow; the numbers are the report
+  }
+}
+
+TEST_CASE("rendered eyes: the le-grand population draws the same eye as the default surfaces", "[rendered]") {
+  const EyePopulation* le_grand = EyePopulations::instance().find("le-grand");
+  REQUIRE(le_grand != nullptr);
+  RenderedEyeParams a;
+  a.noise = 0;
+  RenderedEyeParams b = a;
+  b.geometry = EyeSurfaces::from_population(*le_grand);
+  const RenderedEyeState s = looking(8, -4);
+  Image ia, ib;
+  render(ia, a, s);
+  render(ib, b, s);
+  const auto pa = pixels(*ia.frame), pb = pixels(*ib.frame);
+  REQUIRE(pa.size() == pb.size());
+  std::size_t differ = 0;
+  for (std::size_t i = 0; i < pa.size(); ++i) differ += std::abs(static_cast<int>(pa[i]) - static_cast<int>(pb[i])) > 8;
+  INFO(differ << " of " << pa.size() << " pixels differ by more than 8 gray levels");
+  REQUIRE(differ < pa.size() / 1000);  // the entry's digits and the posterior cornea's rule move a ring by a few hundredths of a millimeter
+}
+
+TEST_CASE("rendered eyes: every kind of eye shows its pupil, measured within 2 px of the truth, at its scaled rig", "[rendered]") {
+  const auto names = EyePopulations::instance().names();
+  REQUIRE(names.size() >= 2);
+  Image img;
+  for (const std::string& name : names) {
+    CAPTURE(name);
+    const EyePopulation& pop = *EyePopulations::instance().find(name);
+    RenderedEyeParams p;
+    p.population = name;
+    p.geometry = EyeSurfaces::from_population(pop);
+    p.kappa = pop.kappa_h_deg;
+    p.noise = 2.0;
+    // The goggles' rig at the eye's scale: the same image of a smaller or larger eye (SPECIES-SPEC 4), the camera facing the pupil.
+    const double scale = p.geometry.s;
+    const Eye eye = rendered_eyes_of(p, 0).front().eye;
+    const double temporal = eye == Eye::Right ? 1.0 : -1.0;
+    p.setup = RenderedSetup::Custom;
+    p.cameras[0].mirror = true;
+    p.cameras[0].distance = 70.0 * scale;
+    p.cameras[0].azimuth = temporal * pop.kappa_h_deg;
+    p.cameras[0].elevation = -10.0;
+    p.cameras[0].focal_length = 8.0;
+    p.cameras[0].pixel_size = 6.0;
+    p.led_radius = 1.5 * scale;
+    const double diameter = std::sqrt(pop.mm(pop.pupil_min) * pop.mm(pop.pupil_max));  // the geometric middle of its range (the human's 4 mm)
+    const RenderedEyeState s = looking(0, 0, 0, diameter);
+    const RenderedEyeTruth t = rendered_eye_truth(p, 0, s);
+    INFO("scale " << scale << ", pupil " << diameter << " mm");
+    REQUIRE(std::isfinite(t.pupil_x));
+    REQUIRE(t.pupil_area > 100);
+    REQUIRE(std::isfinite(t.iris_diameter));
+    REQUIRE(t.pupil_edge_visible > 0.9);
+    render(img, p, s);
+    const PupilMeasure m = measure_pupil(*img.frame, t);
+    REQUIRE(m.good());
+    INFO("measured (" << m.cx << ", " << m.cy << ") against the truth (" << t.pupil_x << ", " << t.pupil_y << ")");
+    REQUIRE(std::hypot(m.cx - t.pupil_x, m.cy - t.pupil_y) < 2.0);
+  }
+}
+
+TEST_CASE("rendered eyes: a look darkens the sclera, dims and flattens the iris, and takes the lashes away, and the default is the human's", "[rendered]") {
+  RenderedEyeParams human;
+  human.noise = 0;
+  const RenderedEyeState s = looking(0, 0);
+  const RenderedEyeTruth t = rendered_eye_truth(human, 0, s);
+  REQUIRE(t.pupil_edge_visible == 1.0);
+  Image img;
+  render(img, human, s);
+  const auto base = pixels(*img.frame);
+  const int w = img.frame->width(), h = img.frame->height();
+  const double iris_radius = 0.5 * t.iris_diameter;
+  // The pixels at distances from the pupil's center between `r0` and `r1` iris radii, within 25 deg of the horizontal on either side (the lids cover the
+  // iris and the sclera above and below, a glint is a few pixels): sorted, so the median and the interquartile range (a spread a glint does not move) read them.
+  auto sector = [&](const std::vector<std::uint8_t>& px, double r0, double r1) {
+    std::vector<double> v;
+    for (int y = 0; y < h; ++y) {
+      for (int x = 0; x < w; ++x) {
+        const double dx = x - t.pupil_x, dy = y - t.pupil_y, r = std::hypot(dx, dy) / iris_radius;
+        if (r < r0 || r > r1 || std::abs(std::atan2(std::abs(dy), std::abs(dx))) > 25.0 * M_PI / 180.0) continue;
+        v.push_back(px[static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)]);
+      }
+    }
+    std::sort(v.begin(), v.end());
+    REQUIRE(v.size() > 500);
+    return std::pair{v[v.size() / 2], (v[v.size() * 3 / 4] - v[v.size() / 4]) / 1.349};
+  };
+  const auto [iris0, spread0] = sector(base, 0.62, 0.85);
+  const auto [sclera0, unused] = sector(base, 1.1, 1.4);
+  REQUIRE(spread0 > 3.0);  // the human's iris has a pattern
+  {  // A dimmer iris: its gray levels scale.
+    RenderedEyeParams p = human;
+    p.look.iris_albedo = 0.5;
+    render(img, p, s);
+    const auto [median, spread] = sector(pixels(*img.frame), 0.62, 0.85);
+    CHECK(median == Catch::Approx(0.5 * iris0).epsilon(0.08));
+    CHECK(spread == Catch::Approx(0.5 * spread0).epsilon(0.15));
+  }
+  {  // A flat iris: no contrast about its mean, the same brightness.
+    RenderedEyeParams p = human;
+    p.look.iris_contrast = 0.0;
+    render(img, p, s);
+    const auto [median, spread] = sector(pixels(*img.frame), 0.62, 0.85);
+    CHECK(spread < 0.5 * spread0);
+    CHECK(median == Catch::Approx(iris0).epsilon(0.15));
+  }
+  {  // A darker sclera: the sclera beside the iris is as bright times the albedo's ratio (0.37 over 0.74).
+    RenderedEyeParams p = human;
+    p.look.sclera_albedo = 0.37;
+    render(img, p, s);
+    const auto [median, spread] = sector(pixels(*img.frame), 1.1, 1.4);
+    CHECK(median == Catch::Approx(0.5 * sclera0).epsilon(0.1));
+  }
+  {  // No lashes: the picture is the one drawn without lashes at all; and with them it is another.
+    RenderedEyeParams none = human;
+    none.look.upper_lashes = 0;
+    none.look.lower_lashes = 0;
+    RenderedEyeParams off = human;
+    off.lashes = false;
+    Image a, b;
+    render(a, none, s);
+    render(b, off, s);
+    CHECK(pixels(*a.frame) == pixels(*b.frame));
+    CHECK(pixels(*a.frame) != base);
   }
 }

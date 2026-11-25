@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1306" viewBox="0 0 1000 1306" font-family="Helvetica, Arial, sans-serif">
+<rect width="1000" height="1306" fill="white"/>
+<text x="24.0" y="32.0" font-size="17" fill="#1f2937" text-anchor="start" font-weight="600">A   Rhesus macaque</text>
+<text x="24.0" y="52.0" font-size="13" fill="#6b7280" text-anchor="start">The right eye from above, a horizontal section looking along its optic axis (forward right, nose up), to scale.</text>
+<polyline points="664.6,532.7 668.0,530.3 671.4,527.8 674.7,525.3 677.9,522.7 681.2,520.1 684.3,517.4 687.5,514.7 690.6,511.9 693.6,509.1 696.6,506.2 699.6,503.3 702.5,500.4 705.3,497.3 708.2,494.3 710.9,491.2 713.6,488.0 716.3,484.9 718.9,481.6 721.5,478.4 724.0,475.0 726.4,471.7 728.8,468.3 731.2,464.9 733.5,461.4 735.7,457.9 737.9,454.4 740.0,450.8 742.1,447.2 744.1,443.6 746.0,439.9 747.9,436.2 749.7,432.5 751.5,428.7 753.2,424.9 754.9,421.1 756.4,417.3 758.0,413.4 759.4,409.5 760.8,405.6 762.2,401.7 763.4,397.7 764.7,393.7 765.8,389.7 766.9,385.7 767.9,381.7 768.9,377.7 769.8,373.6 770.6,369.5 771.3,365.5 772.0,361.4 772.7,357.3 773.2,353.1 773.7,349.0 774.2,344.9 774.5,340.7 774.8,336.6 775.1,332.5 775.2,328.3 775.3,324.2 775.4,320.0 775.3,315.8 775.2,311.7 775.1,307.5 774.8,303.4 774.5,299.3 774.2,295.1 773.7,291.0 773.2,286.9 772.7,282.7 772.0,278.6 771.3,274.5 770.6,270.5 769.8,266.4 768.9,262.3 767.9,258.3 766.9,254.3 765.8,250.3 764.7,246.3 763.4,242.3 762.2,238.3 760.8,234.4 759.4,230.5 758.0,226.6 756.4,222.7 754.9,218.9 753.2,215.1 751.5,211.3 749.7,207.5 747.9,203.8 746.0,200.1 744.1,196.4 742.1,192.8 740.0,189.2 737.9,185.6 735.7,182.1 733.5,178.6 731.2,175.1 728.8,171.7 726.4,168.3 724.0,165.0 721.5,161.6 718.9,158.4 716.3,155.1 713.6,152.0 710.9,148.8 708.2,145.7 705.3,142.7 702.5,139.6 699.6,136.7 696.6,133.8 693.6,130.9 690.6,128.1 687.5,125.3 684.3,122.6 681.2,119.9 677.9,117.3 674.7,114.7 671.4,112.2 668.0,109.7 664.6,107.3" fill="none" stroke="#9ca3af" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<line x1="664.6" y1="532.7" x2="687.6" y2="565.5" stroke="#9ca3af" stroke-width="2.6" stroke-opacity="1.0" stroke-linecap="round"/>
+<line x1="664.6" y1="107.3" x2="687.6" y2="74.5" stroke="#9ca3af" stroke-width="2.6" stroke-opacity="1.0" stroke-linecap="round"/>
+<circle cx="515.7" cy="320.0" r="220.0" fill="#f9fafb" stroke="#1f3a5f" stroke-width="1.8"/>
+<polyline points="686.5,458.7 689.0,457.3 691.5,455.9 693.9,454.5 696.3,453.0 698.7,451.5 701.1,449.9 703.4,448.3 705.7,446.6 708.0,444.9 710.2,443.2 712.4,441.4 714.6,439.6 716.8,437.8 718.9,435.9 721.0,434.0 723.0,432.0 725.0,430.0 727.0,427.9 728.9,425.9 730.8,423.8 732.6,421.6 734.5,419.4 736.2,417.2 738.0,415.0 739.7,412.7 741.3,410.4 742.9,408.1 744.5,405.7 746.0,403.3 747.5,400.9 749.0,398.5 750.4,396.0 751.7,393.5 753.0,391.0 754.3,388.5 755.5,385.9 756.7,383.3 757.8,380.7 758.8,378.1 759.9,375.5 760.8,372.8 761.8,370.1 762.7,367.4 763.5,364.7 764.3,362.0 765.0,359.3 765.7,356.5 766.3,353.7 766.9,351.0 767.4,348.2 767.9,345.4 768.4,342.6 768.7,339.8 769.1,337.0 769.4,334.2 769.6,331.3 769.8,328.5 769.9,325.7 770.0,322.8 770.0,320.0 770.0,317.2 769.9,314.3 769.8,311.5 769.6,308.7 769.4,305.8 769.1,303.0 768.7,300.2 768.4,297.4 767.9,294.6 767.4,291.8 766.9,289.0 766.3,286.3 765.7,283.5 765.0,280.7 764.3,278.0 763.5,275.3 762.7,272.6 761.8,269.9 760.8,267.2 759.9,264.5 758.8,261.9 757.8,259.3 756.7,256.7 755.5,254.1 754.3,251.5 753.0,249.0 751.7,246.5 750.4,244.0 749.0,241.5 747.5,239.1 746.0,236.7 744.5,234.3 742.9,231.9 741.3,229.6 739.7,227.3 738.0,225.0 736.2,222.8 734.5,220.6 732.6,218.4 730.8,216.2 728.9,214.1 727.0,212.1 725.0,210.0 723.0,208.0 721.0,206.0 718.9,204.1 716.8,202.2 714.6,200.4 712.4,198.6 710.2,196.8 708.0,195.1 705.7,193.4 703.4,191.7 701.1,190.1 698.7,188.5 696.3,187.0 693.9,185.5 691.5,184.1 689.0,182.7 686.5,181.3" fill="none" stroke="#1f3a5f" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="686.5" cy="458.7" r="4.2" fill="white" stroke="#1f3a5f" stroke-width="2"/>
+<circle cx="686.5" cy="181.3" r="4.2" fill="white" stroke="#1f3a5f" stroke-width="2"/>
+<polyline points="656.3,207.8 658.2,211.2 660.1,214.6 661.9,218.1 663.6,221.6 665.3,225.2 666.9,228.7 668.4,232.3 669.9,235.9 671.3,239.6 672.7,243.3 674.0,247.0 675.2,250.7 676.4,254.4 677.5,258.2 678.5,261.9 679.5,265.7 680.4,269.5 681.2,273.4 682.0,277.2 682.7,281.1 683.3,284.9 683.9,288.8 684.4,292.7 684.8,296.6 685.2,300.5 685.5,304.4 685.7,308.3 685.9,312.2 686.0,316.1 686.0,320.0 686.0,323.9 685.9,327.8 685.7,331.7 685.5,335.6 685.2,339.5 684.8,343.4 684.4,347.3 683.9,351.2 683.3,355.1 682.7,358.9 682.0,362.8 681.2,366.6 680.4,370.5 679.5,374.3 678.5,378.1 677.5,381.8 676.4,385.6 675.2,389.3 674.0,393.0 672.7,396.7 671.3,400.4 669.9,404.1 668.4,407.7 666.9,411.3 665.3,414.8 663.6,418.4 661.9,421.9 660.1,425.4 658.2,428.8 656.3,432.2 656.3,432.2 653.2,429.4 650.1,426.5 647.1,423.5 644.3,420.4 641.4,417.2 638.7,414.0 636.1,410.6 633.6,407.2 631.2,403.8 628.8,400.2 626.6,396.6 624.5,393.0 622.5,389.2 620.6,385.5 618.8,381.6 617.1,377.7 615.5,373.8 614.0,369.8 612.6,365.8 611.4,361.8 610.3,357.7 609.3,353.6 608.4,349.5 607.6,345.3 606.9,341.1 606.4,336.9 606.0,332.7 605.7,328.5 605.5,324.2 605.4,320.0 605.5,315.8 605.7,311.5 606.0,307.3 606.4,303.1 606.9,298.9 607.6,294.7 608.4,290.5 609.3,286.4 610.3,282.3 611.4,278.2 612.6,274.2 614.0,270.2 615.5,266.2 617.1,262.3 618.8,258.4 620.6,254.5 622.5,250.8 624.5,247.0 626.6,243.4 628.8,239.8 631.2,236.2 633.6,232.8 636.1,229.4 638.7,226.0 641.4,222.8 644.3,219.6 647.1,216.5 650.1,213.5 653.2,210.6 656.3,207.8" fill="#fef9c3" stroke="#a16207" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="613.1" cy="320.0" r="3.4" fill="#2563eb"/>
+<text x="613.1" y="310.0" font-size="12" fill="#2563eb" text-anchor="middle" font-weight="600">c1</text>
+<circle cx="754.6" cy="320.0" r="3.4" fill="#2563eb"/>
+<text x="754.6" y="310.0" font-size="12" fill="#2563eb" text-anchor="middle" font-weight="600">c4</text>
+<line x1="686.5" y1="408.4" x2="686.5" y2="450.3" stroke="#78350f" stroke-width="4.0" stroke-opacity="1.0" stroke-linecap="round"/>
+<line x1="686.5" y1="231.6" x2="686.5" y2="189.7" stroke="#78350f" stroke-width="4.0" stroke-opacity="1.0" stroke-linecap="round"/>
+<line x1="679.5" y1="346.1" x2="693.5" y2="346.1" stroke="#b91c1c" stroke-width="2.4" stroke-opacity="1.0" stroke-linecap="round"/>
+<line x1="679.5" y1="408.4" x2="693.5" y2="408.4" stroke="#b91c1c" stroke-width="2.4" stroke-opacity="1.0" stroke-linecap="round"/>
+<line x1="679.5" y1="293.9" x2="693.5" y2="293.9" stroke="#b91c1c" stroke-width="2.4" stroke-opacity="1.0" stroke-linecap="round"/>
+<line x1="679.5" y1="231.6" x2="693.5" y2="231.6" stroke="#b91c1c" stroke-width="2.4" stroke-opacity="1.0" stroke-linecap="round"/>
+<line x1="697.3" y1="422.2" x2="697.3" y2="217.8" stroke="#b91c1c" stroke-width="1.4" stroke-dasharray="5 3" stroke-opacity="1.0" stroke-linecap="round"/>
+<line x1="281.7" y1="320.0" x2="920.0" y2="320.0" stroke="#2563eb" stroke-width="1.4" stroke-dasharray="2 4" stroke-opacity="1.0" stroke-linecap="round"/>
+<line x1="515.7" y1="320.0" x2="789.7" y2="296.0" stroke="#c2410c" stroke-width="1.8" stroke-dasharray="7 4" stroke-opacity="1.0" stroke-linecap="round"/>
+<polyline points="561.7,320.0 561.7,319.9 561.7,319.8 561.7,319.7 561.7,319.6 561.7,319.5 561.7,319.4 561.7,319.3 561.7,319.2 561.7,319.1 561.7,319.0 561.7,318.9 561.7,318.8 561.7,318.7 561.7,318.6 561.7,318.5 561.7,318.4 561.7,318.3 561.7,318.2 561.7,318.1 561.7,318.0 561.7,317.9 561.7,317.8 561.7,317.7 561.6,317.6 561.6,317.5 561.6,317.4 561.6,317.3 561.6,317.2 561.6,317.1 561.6,317.0 561.6,316.9 561.6,316.8 561.6,316.7 561.6,316.6 561.6,316.5 561.6,316.4 561.6,316.3 561.6,316.2 561.5,316.1 561.5,316.0" fill="none" stroke="#c2410c" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="579.2" y="321.5" font-size="13" fill="#c2410c" text-anchor="start">κ 5°</text>
+<line x1="508.7" y1="320.0" x2="522.7" y2="320.0" stroke="#c2410c" stroke-width="2" stroke-opacity="1.0" stroke-linecap="round"/>
+<line x1="515.7" y1="313.0" x2="515.7" y2="327.0" stroke="#c2410c" stroke-width="2" stroke-opacity="1.0" stroke-linecap="round"/>
+<text x="505.7" y="342.0" font-size="14" fill="#c2410c" text-anchor="end" font-weight="600">B</text>
+<line x1="515.7" y1="328.0" x2="515.7" y2="585.0" stroke="#d1d5db" stroke-width="0.8" stroke-opacity="1.0" stroke-linecap="round"/>
+<line x1="770.0" y1="328.0" x2="770.0" y2="635.0" stroke="#d1d5db" stroke-width="0.8" stroke-opacity="1.0" stroke-linecap="round"/>
+<line x1="686.5" y1="328.0" x2="686.5" y2="610.0" stroke="#d1d5db" stroke-width="0.8" stroke-opacity="1.0" stroke-linecap="round"/>
+<line x1="697.3" y1="328.0" x2="697.3" y2="635.0" stroke="#d1d5db" stroke-width="0.8" stroke-opacity="1.0" stroke-linecap="round"/>
+<line x1="515.7" y1="580.0" x2="770.0" y2="580.0" stroke="#c2410c" stroke-width="1.0" stroke-opacity="1.0" stroke-linecap="round"/>
+<line x1="515.7" y1="575.0" x2="515.7" y2="585.0" stroke="#c2410c" stroke-width="1.0" stroke-opacity="1.0" stroke-linecap="round"/>
+<line x1="770.0" y1="575.0" x2="770.0" y2="585.0" stroke="#c2410c" stroke-width="1.0" stroke-opacity="1.0" stroke-linecap="round"/>
+<text x="642.9" y="596.0" font-size="12" fill="#c2410c" text-anchor="middle">B to the apex  10.44 mm  (assumed)</text>
+<line x1="686.5" y1="610.0" x2="770.0" y2="610.0" stroke="#1f2937" stroke-width="1.0" stroke-opacity="1.0" stroke-linecap="round"/>
+<line x1="686.5" y1="605.0" x2="686.5" y2="615.0" stroke="#1f2937" stroke-width="1.0" stroke-opacity="1.0" stroke-linecap="round"/>
+<line x1="770.0" y1="605.0" x2="770.0" y2="615.0" stroke="#1f2937" stroke-width="1.0" stroke-opacity="1.0" stroke-linecap="round"/>
+<text x="728.3" y="626.0" font-size="12" fill="#1f2937" text-anchor="middle">limbus plane (the iris)  3.43 mm behind the apex</text>
+<line x1="697.3" y1="636.0" x2="770.0" y2="636.0" stroke="#b91c1c" stroke-width="1.0" stroke-opacity="1.0" stroke-linecap="round"/>
+<line x1="697.3" y1="631.0" x2="697.3" y2="641.0" stroke="#b91c1c" stroke-width="1.0" stroke-opacity="1.0" stroke-linecap="round"/>
+<line x1="770.0" y1="631.0" x2="770.0" y2="641.0" stroke="#b91c1c" stroke-width="1.0" stroke-opacity="1.0" stroke-linecap="round"/>
+<text x="733.7" y="652.0" font-size="12" fill="#b91c1c" text-anchor="middle">entrance pupil  e = 2.98 mm (×1.16):  pupil offset -0.44 mm, in front of the limbus plane</text>
+<line x1="613.1" y1="328.0" x2="613.1" y2="660.0" stroke="#d1d5db" stroke-width="0.8" stroke-opacity="1.0" stroke-linecap="round"/>
+<line x1="754.6" y1="328.0" x2="754.6" y2="660.0" stroke="#d1d5db" stroke-width="0.8" stroke-opacity="1.0" stroke-linecap="round"/>
+<line x1="613.1" y1="662.0" x2="754.6" y2="662.0" stroke="#2563eb" stroke-width="1.0" stroke-opacity="1.0" stroke-linecap="round"/>
+<line x1="613.1" y1="657.0" x2="613.1" y2="667.0" stroke="#2563eb" stroke-width="1.0" stroke-opacity="1.0" stroke-linecap="round"/>
+<line x1="754.6" y1="657.0" x2="754.6" y2="667.0" stroke="#2563eb" stroke-width="1.0" stroke-opacity="1.0" stroke-linecap="round"/>
+<text x="683.9" y="678.0" font-size="12" fill="#2563eb" text-anchor="middle">c4 − c1 = 5.81 mm  (P4's mirror against P1's: the DPI signal's sensitivity)</text>
+<text x="645.7" y="448.2" font-size="12" fill="#a16207" text-anchor="middle">lens 3.31 mm thick</text>
+<line x1="40.0" y1="96.0" x2="161.8" y2="96.0" stroke="#1f2937" stroke-width="2.2" stroke-opacity="1.0" stroke-linecap="round"/>
+<line x1="40.0" y1="90.0" x2="40.0" y2="102.0" stroke="#1f2937" stroke-width="2" stroke-opacity="1.0" stroke-linecap="round"/>
+<line x1="161.8" y1="90.0" x2="161.8" y2="102.0" stroke="#1f2937" stroke-width="2" stroke-opacity="1.0" stroke-linecap="round"/>
+<text x="171.8" y="101.0" font-size="13" fill="#1f2937" text-anchor="start">5 mm</text>
+<line x1="168.0" y1="212.0" x2="325.2" y2="210.0" stroke="#1f3a5f" stroke-width="0.9" stroke-opacity="1.0" stroke-linecap="round"/>
+<text x="24.0" y="190.0" font-size="12" fill="#1f3a5f" text-anchor="start">sclera: the sphere about B</text>
+<text x="24.0" y="205.0" font-size="12" fill="#1f3a5f" text-anchor="start">through the limbus,</text>
+<text x="24.0" y="220.0" font-size="12" fill="#1f3a5f" text-anchor="start">radius R = 9.03 mm</text>
+<text x="24.0" y="235.0" font-size="12" fill="#6b7280" text-anchor="start">(the scale; what the renderer</text>
+<text x="24.0" y="250.0" font-size="12" fill="#6b7280" text-anchor="start">draws and what turns about B)</text>
+<text x="693.9" y="69.3" font-size="11" fill="#6b7280" text-anchor="start">lid nasal corner 55°</text>
+<text x="693.9" y="582.7" font-size="11" fill="#6b7280" text-anchor="start">lid temporal corner 55°</text>
+<text x="784.0" y="314.0" font-size="12" fill="#1f2937" text-anchor="start">apex</text>
+<text x="700.5" y="159.3" font-size="12" fill="#1f2937" text-anchor="start">limbus  θ 39° from B,</text>
+<text x="700.5" y="173.3" font-size="12" fill="#1f2937" text-anchor="start">φ 62° from the cornea's center</text>
+<text x="700.5" y="478.7" font-size="12" fill="#1f2937" text-anchor="start">W = 11.39 mm,</text>
+<text x="700.5" y="492.7" font-size="12" fill="#1f2937" text-anchor="start">cornea radius Rc = 6.44 mm</text>
+<text x="672.5" y="219.6" font-size="12" fill="#b91c1c" text-anchor="end">pupil 2.15 to 7.26 mm (real)</text>
+<line x1="24.0" y1="740.0" x2="52.0" y2="740.0" stroke="#1f3a5f" stroke-width="3" stroke-opacity="1.0" stroke-linecap="round"/>
+<text x="60.0" y="744.0" font-size="12" fill="#6b7280" text-anchor="start">from the entry</text>
+<line x1="160.0" y1="740.0" x2="188.0" y2="740.0" stroke="#c2410c" stroke-width="3" stroke-dasharray="6 4" stroke-opacity="1.0" stroke-linecap="round"/>
+<text x="196.0" y="744.0" font-size="12" fill="#6b7280" text-anchor="start">a stand-in (the human's, carried over)</text>
+<line x1="430.0" y1="740.0" x2="458.0" y2="740.0" stroke="#9ca3af" stroke-width="3" stroke-opacity="1.0" stroke-linecap="round"/>
+<text x="466.0" y="744.0" font-size="12" fill="#6b7280" text-anchor="start">lids: the renderer's, the human's scaled by R/12.33</text>
+<line x1="24.0" y1="760.0" x2="52.0" y2="760.0" stroke="#2563eb" stroke-width="1.6" stroke-dasharray="2 4" stroke-opacity="1.0" stroke-linecap="round"/>
+<text x="60.0" y="764.0" font-size="12" fill="#6b7280" text-anchor="start">pupil's (optic) axis</text>
+<line x1="200.0" y1="760.0" x2="228.0" y2="760.0" stroke="#15803d" stroke-width="1.8" stroke-opacity="1.0" stroke-linecap="round"/>
+<text x="236.0" y="764.0" font-size="12" fill="#6b7280" text-anchor="start">line of sight (κ nasal of the optic axis)</text>
+<line x1="520.0" y1="760.0" x2="548.0" y2="760.0" stroke="#b91c1c" stroke-width="1.4" stroke-dasharray="5 3" stroke-opacity="1.0" stroke-linecap="round"/>
+<text x="556.0" y="764.0" font-size="12" fill="#6b7280" text-anchor="start">entrance pupil (the pupil as the camera sees it)</text>
+<text x="24.0" y="800.0" font-size="17" fill="#1f2937" text-anchor="start" font-weight="600">B   The two eyes in the head, from above, to scale: the eyes' distance, and how lateral they look</text>
+<text x="24.0" y="820.0" font-size="13" fill="#6b7280" text-anchor="start">Each eye's line of sight points straight ahead (parallel); its optic axis is turned outward by kappa.</text>
+<line x1="500.0" y1="846.0" x2="500.0" y2="1202.9" stroke="#d1d5db" stroke-width="1" stroke-dasharray="4 4" stroke-opacity="1.0" stroke-linecap="round"/>
+<text x="508.0" y="858.0" font-size="12" fill="#6b7280" text-anchor="start">nose</text>
+<circle cx="305.2" cy="1082.6" r="108.3" fill="#f9fafb" stroke="#1f3a5f" stroke-width="1.4"/>
+<polyline points="229.8,1004.8 231.0,1002.3 232.2,999.8 233.5,997.3 234.9,994.9 236.4,992.5 238.0,990.2 239.6,988.0 241.4,985.8 243.2,983.7 245.1,981.6 247.0,979.6 249.1,977.7 251.2,975.9 253.3,974.1 255.5,972.4 257.8,970.8 260.2,969.3 262.6,967.9 265.0,966.5 267.5,965.3 270.0,964.1 272.6,963.0 275.2,962.1 277.9,961.2 280.5,960.4 283.2,959.7 286.0,959.1 288.7,958.6 291.5,958.2 294.3,957.9 297.0,957.7 299.8,957.7 302.6,957.7 305.4,957.8 308.2,958.0 311.0,958.3 313.7,958.7 316.5,959.2 319.2,959.8 321.9,960.5 324.6,961.3 327.2,962.2 329.8,963.2 332.4,964.3 334.9,965.5 337.4,966.8 339.8,968.1 342.2,969.6 344.5,971.1 346.8,972.7 349.0,974.4 351.2,976.2 353.3,978.0 355.3,980.0 357.2,982.0 359.1,984.0 360.9,986.2 362.6,988.4 364.3,990.6 365.8,992.9" fill="none" stroke="#1f3a5f" stroke-width="3.0" stroke-linejoin="round" stroke-linecap="round"/>
+<line x1="361.8" y1="993.3" x2="233.9" y2="1004.5" stroke="#78350f" stroke-width="2.4" stroke-opacity="1.0" stroke-linecap="round"/>
+<line x1="314.6" y1="1190.5" x2="285.8" y2="860.8" stroke="#2563eb" stroke-width="1.2" stroke-dasharray="2 4" stroke-opacity="1.0" stroke-linecap="round"/>
+<line x1="305.2" y1="1082.6" x2="305.2" y2="860.0" stroke="#c2410c" stroke-width="1.6" stroke-dasharray="7 4" stroke-opacity="1.0" stroke-linecap="round"/>
+<line x1="300.2" y1="1082.6" x2="310.2" y2="1082.6" stroke="#c2410c" stroke-width="2" stroke-opacity="1.0" stroke-linecap="round"/>
+<line x1="305.2" y1="1077.6" x2="305.2" y2="1087.6" stroke="#c2410c" stroke-width="2" stroke-opacity="1.0" stroke-linecap="round"/>
+<polyline points="305.2,1037.1 305.0,1037.1 304.9,1037.1 304.8,1037.1 304.6,1037.1 304.5,1037.1 304.4,1037.2 304.2,1037.2 304.1,1037.2 304.0,1037.2 303.8,1037.2 303.7,1037.2 303.6,1037.2 303.4,1037.2 303.3,1037.2 303.2,1037.2 303.1,1037.2 302.9,1037.2 302.8,1037.2 302.7,1037.2 302.5,1037.2 302.4,1037.2 302.3,1037.2 302.1,1037.2 302.0,1037.3 301.9,1037.3 301.7,1037.3 301.6,1037.3 301.5,1037.3 301.3,1037.3 301.2,1037.3" fill="none" stroke="#c2410c" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="297.2" y="872.0" font-size="12" fill="#6b7280" text-anchor="end">line of sight (straight ahead)</text>
+<circle cx="694.8" cy="1082.6" r="108.3" fill="#f9fafb" stroke="#1f3a5f" stroke-width="1.4"/>
+<polyline points="770.2,1004.8 769.0,1002.3 767.8,999.8 766.5,997.3 765.1,994.9 763.6,992.5 762.0,990.2 760.4,988.0 758.6,985.8 756.8,983.7 754.9,981.6 753.0,979.6 750.9,977.7 748.8,975.9 746.7,974.1 744.5,972.4 742.2,970.8 739.8,969.3 737.4,967.9 735.0,966.5 732.5,965.3 730.0,964.1 727.4,963.0 724.8,962.1 722.1,961.2 719.5,960.4 716.8,959.7 714.0,959.1 711.3,958.6 708.5,958.2 705.7,957.9 703.0,957.7 700.2,957.7 697.4,957.7 694.6,957.8 691.8,958.0 689.0,958.3 686.3,958.7 683.5,959.2 680.8,959.8 678.1,960.5 675.4,961.3 672.8,962.2 670.2,963.2 667.6,964.3 665.1,965.5 662.6,966.8 660.2,968.1 657.8,969.6 655.5,971.1 653.2,972.7 651.0,974.4 648.8,976.2 646.7,978.0 644.7,980.0 642.8,982.0 640.9,984.0 639.1,986.2 637.4,988.4 635.7,990.6 634.2,992.9" fill="none" stroke="#1f3a5f" stroke-width="3.0" stroke-linejoin="round" stroke-linecap="round"/>
+<line x1="638.2" y1="993.3" x2="766.1" y2="1004.5" stroke="#78350f" stroke-width="2.4" stroke-opacity="1.0" stroke-linecap="round"/>
+<line x1="685.4" y1="1190.5" x2="714.2" y2="860.8" stroke="#2563eb" stroke-width="1.2" stroke-dasharray="2 4" stroke-opacity="1.0" stroke-linecap="round"/>
+<line x1="694.8" y1="1082.6" x2="694.8" y2="860.0" stroke="#c2410c" stroke-width="1.6" stroke-dasharray="7 4" stroke-opacity="1.0" stroke-linecap="round"/>
+<line x1="689.8" y1="1082.6" x2="699.8" y2="1082.6" stroke="#c2410c" stroke-width="2" stroke-opacity="1.0" stroke-linecap="round"/>
+<line x1="694.8" y1="1077.6" x2="694.8" y2="1087.6" stroke="#c2410c" stroke-width="2" stroke-opacity="1.0" stroke-linecap="round"/>
+<polyline points="694.8,1037.1 695.0,1037.1 695.1,1037.1 695.2,1037.1 695.4,1037.1 695.5,1037.1 695.6,1037.2 695.8,1037.2 695.9,1037.2 696.0,1037.2 696.2,1037.2 696.3,1037.2 696.4,1037.2 696.6,1037.2 696.7,1037.2 696.8,1037.2 696.9,1037.2 697.1,1037.2 697.2,1037.2 697.3,1037.2 697.5,1037.2 697.6,1037.2 697.7,1037.2 697.9,1037.2 698.0,1037.3 698.1,1037.3 698.3,1037.3 698.4,1037.3 698.5,1037.3 698.7,1037.3 698.8,1037.3" fill="none" stroke="#c2410c" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="720.2" y="864.8" font-size="12" fill="#2563eb" text-anchor="start">optic axis</text>
+<line x1="305.2" y1="1226.9" x2="694.8" y2="1226.9" stroke="#1f2937" stroke-width="1.0" stroke-opacity="1.0" stroke-linecap="round"/>
+<line x1="305.2" y1="1221.9" x2="305.2" y2="1231.9" stroke="#1f2937" stroke-width="1.0" stroke-opacity="1.0" stroke-linecap="round"/>
+<line x1="694.8" y1="1221.9" x2="694.8" y2="1231.9" stroke="#1f2937" stroke-width="1.0" stroke-opacity="1.0" stroke-linecap="round"/>
+<text x="500.0" y="1242.9" font-size="12" fill="#1f2937" text-anchor="middle">eyes' distance  32.5 mm = 3.60 R</text>
+<text x="24.0" y="1266.9" font-size="12" fill="#c2410c" text-anchor="start">Kappa 5° (horizontal, the optic axis temporal of the line of sight)  (a stand-in)</text>
+</svg>

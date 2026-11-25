@@ -18,8 +18,9 @@
 function(oi_add_plugin name)
   cmake_parse_arguments(P "ON_AT_FIRST" "ENTRY;TITLE;DESCRIPTION" "SOURCES;LIBRARIES;INCLUDE_DIRECTORIES;TESTS;GIVES"
                         ${ARGN})
-  if(NOT P_TITLE OR NOT P_DESCRIPTION OR NOT P_GIVES)
-    message(FATAL_ERROR "oi_add_plugin(${name}): give its TITLE, DESCRIPTION and GIVES")
+  # GIVES may be empty: a plugin that brings only profiles gives no components (other_eyes).
+  if(NOT P_TITLE OR NOT P_DESCRIPTION)
+    message(FATAL_ERROR "oi_add_plugin(${name}): give its TITLE and DESCRIPTION")
   endif()
   if(P_UNPARSED_ARGUMENTS)
     # A semicolon in a quoted TITLE or DESCRIPTION splits it (CMake's lists): the rest lands here.
@@ -58,7 +59,7 @@ function(oi_add_plugin name)
 endfunction()
 
 # Each plugin, unless switched off.
-foreach(_plugin dpi events omlab sam smoothing spinnaker varjo webcam)
+foreach(_plugin dpi events omlab other_eyes sam smoothing spinnaker varjo webcam)
   string(TOUPPER ${_plugin} _upper)
   option(OPENIRIS_PLUGIN_${_upper} "Build the ${_plugin} plugin (plugins/${_plugin})" ON)
   if(OPENIRIS_PLUGIN_${_upper})

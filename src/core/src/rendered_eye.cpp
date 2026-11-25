@@ -176,16 +176,10 @@ const std::vector<float>& noise_table() {
 // ---- Le Grand's full theoretical eye, in the optical frame (RENDERED-EYE-SPEC 2) ----
 // x along the optical axis, origin at the center of rotation, 13.5 mm behind the corneal apex.
 
-constexpr double kR1 = 7.8, kC1 = 5.7;    // anterior cornea
-constexpr double kR2 = 6.5, kC2 = 6.45;   // posterior cornea
-constexpr double kIrisX = 9.9;            // iris and pupil plane, at the anterior lens's vertex
-constexpr double kR3 = 10.2, kC3 = -0.3;  // anterior lens
-constexpr double kR4 = 6.0, kC4 = 11.9;   // posterior lens (concave toward the cornea: its back cap)
-constexpr double kNCornea = 1.3771, kNAqueous = 1.3374, kNLens = 1.42, kNVitreous = 1.336, kNTear = 1.336;
-// The lens reflects at its surfaces, its cortex, whose index is lower than the uniform lens's 1.42
-// (the index that gives a uniform lens the real one's power): Gullstrand's exact eye, 1.386. So P3
+constexpr double kNCornea = 1.3771, kNAqueous = 1.3374, kNVitreous = 1.336, kNTear = 1.336;
+// The lens's two indices are the eye's (EyeSurfaces::n_lens and n_cortex): the lens reflects at its surfaces, its cortex, whose index is lower
+// than the uniform lens's (the index that gives a uniform lens the real one's power); Le Grand's: 1.42 and Gullstrand's exact eye's 1.386. So P3
 // and P4 are about 1/80 of P1, as on real eyes ("about 100 times dimmer"), not 1/28.
-constexpr double kNLensSurface = 1.386;
 
 /// Unpolarized Fresnel reflectance at a surface between indices n1 (incoming side) and n2, for a
 /// ray making the angle whose cosine is ci with the normal.
@@ -198,20 +192,13 @@ double fresnel(double ci, double n1, double n2) {
   const double rp = (ci - eta * ct) / (ci + eta * ct);
   return 0.5 * (rs * rs + rp * rp);
 }
-constexpr double kLimbusR = 5.85;  // the cornea's edge: an iris 11.7 mm wide
-const double kLimbusX = kC1 + std::sqrt(kR1 * kR1 - kLimbusR * kLimbusR);
-const double kScleraR = std::sqrt(kLimbusX * kLimbusX + kLimbusR * kLimbusR);
-constexpr double kIrisR = 5.5;           // the iris's root, where its plane meets the posterior cornea
-constexpr double kEntrancePupilX = 10.4;  // Le Grand's entrance pupil, where a camera facing the eye aims
-constexpr double kLidR = 13.8;           // the eyelids' sphere, head-fixed, just outside the corneal apex
-constexpr double kFaceX = 6.0;           // the face around the eye, a plane
 
 // Gray levels: the irradiance an LED gives at the eye's center when led_power is 1, so that the
 // sclera (albedo 0.74) facing it is about 190.
 constexpr double kE0 = 255.0;
 constexpr double kAmbient = 0.12;  // light scattered around the goggles or the room
 
-constexpr double kAlbedoSclera = 0.74, kAlbedoSkin = 0.50, kAlbedoLimbus = 0.30,
+constexpr double kAlbedoSkin = 0.50, kAlbedoLimbus = 0.30,
                  kAlbedoCanthus = 0.22, kAlbedoLash = 0.12;
 
 // Which surface a ray ends on (the low 3 bits of a sample's id); higher bits: which LED reflections.
@@ -270,6 +257,7 @@ struct IrisTexture {
   static constexpr int kAngles = 2048;
   static constexpr int kRadii = 256;
   std::vector<float> v;  // albedo, [radius][angle]
+  float mean = 0.5f;     // its mean albedo: what a look's contrast is about
 
   /// θ in radians (any), ρ from 0 (pupil's edge) to 1 (root).
   [[nodiscard]] double at(double theta, double rho) const {
@@ -411,6 +399,9 @@ IrisTexture make_iris(std::uint64_t seed) {
       tex.v[static_cast<std::size_t>(r) * NA + static_cast<std::size_t>(a)] = static_cast<float>(std::clamp(v, 0.25, 0.85));  // crypts are dark, never as dark as the pupil
     }
   }
+  double sum = 0;
+  for (const float x : tex.v) sum += x;
+  tex.mean = static_cast<float>(sum / static_cast<double>(tex.v.size()));
   return tex;
 }
 
@@ -475,6 +466,9 @@ struct LashRange {
 };
 
 struct Scene {
+  M3 orbit, orbit_t;      // the orbit's frame (the lids' and the face's) in the head frame: x along the direction the orbit opens (EyeSurfaces::orbit_h, orbit_v)
+  EyeSurfaces geo;        // the eye's surfaces (the population's globe, Le Grand's inside)
+  EyeLook look;           // how it looks: the sclera's and iris's brightness, the lashes
   double nasal_sign = 1;  // +1: the subject's right is nasal (left eye)
   int width = 0, height = 0;
   Camera cam;
@@ -499,6 +493,9 @@ struct Scene {
   V3 face_shift{0, 0, 0};
   std::vector<Segment> lashes;
   std::vector<LashRange> lash_ranges;
+
+  /// The iris as if it weren't there (just inside its outer edge).
+  [[nodiscard]] double no_iris() const { return 0.999 * geo.iris_r; }
 
   /// Irradiance at p with normal n (head frame if !optical).
   [[nodiscard]] double irradiance(V3 p, V3 n, bool optical) const {
@@ -545,8 +542,10 @@ struct Scene {
     return 2.0 * r * std::clamp(1.0 - dist, 0.0, 1.0);  // thinner than a pixel
   }
 
-  /// The direction of a point on the lids' sphere at (α nasal, ε), head frame.
-  [[nodiscard]] V3 lid_dir(double alpha, double eps) const { return fick_dir(alpha * nasal_sign, eps); }
+  /// The direction of a point on the lids' sphere at (α nasal, ε) from the orbit's axis, head frame.
+  [[nodiscard]] V3 lid_dir(double alpha, double eps) const { return orbit * fick_dir(alpha * nasal_sign, eps); }
+  /// The direction the orbit opens, head frame.
+  [[nodiscard]] V3 orbit_axis() const { return orbit * V3{1, 0, 0}; }
 };
 
 bool hits_led(const Light& l, V3 o, V3 d) {
@@ -564,22 +563,26 @@ enum class LidKind : std::uint8_t { Face, Skin, Open };
 struct LidHit {
   LidKind kind = LidKind::Face;
   V3 p;
+  V3 pl;                  // the same point in the orbit's frame
   double s = 0, eps = 0;  // where on the margin's parameter, and the elevation (deg)
 };
 
-LidHit trace_lids(const Scene& sc, V3 o, V3 d) {
+LidHit trace_lids(const Scene& sc, V3 o_head, V3 d_head) {
   LidHit h;
-  const double tf = d.x < 0 ? (kFaceX - o.x) / d.x : kInf;
+  const V3 o = sc.orbit_t * o_head, d = sc.orbit_t * d_head;  // in the orbit's frame
+  const double tf = d.x < 0 ? (sc.geo.face_x - o.x) / d.x : kInf;
   double tl = kInf;
-  const bool hit = nearest_root(o, d, 0.0, kLidR, tl);
+  const bool hit = nearest_root(o, d, 0.0, sc.geo.lid_r, tl);
   if (!hit || tf < tl) {
     h.kind = LidKind::Face;
-    h.p = o + (std::isfinite(tf) ? tf : 1000.0) * d;
+    h.pl = o + (std::isfinite(tf) ? tf : 1000.0) * d;
+    h.p = sc.orbit * h.pl;
     return h;
   }
-  h.p = o + tl * d;
-  const double alpha = sc.nasal_sign * std::atan2(-h.p.y, h.p.x) / kRadPerDeg;
-  h.eps = std::asin(std::clamp(h.p.z / kLidR, -1.0, 1.0)) / kRadPerDeg;
+  h.pl = o + tl * d;
+  h.p = sc.orbit * h.pl;
+  const double alpha = sc.nasal_sign * std::atan2(-h.pl.y, h.pl.x) / kRadPerDeg;
+  h.eps = std::asin(std::clamp(h.pl.z / sc.geo.lid_r, -1.0, 1.0)) / kRadPerDeg;
   h.s = Lids::s_of(alpha);
   const bool open = h.s > 0 && h.s < 1 && h.eps < sc.lids.upper(h.s) && h.eps > sc.lids.lower(h.s);
   h.kind = open ? LidKind::Open : LidKind::Skin;
@@ -602,12 +605,12 @@ struct EyePath {
 };
 
 /// From the anterior cornea's inside, out into the air.
-bool exit_anterior_cornea(V3& o, V3& d, double& w) {
+bool exit_anterior_cornea(const EyeSurfaces& g, V3& o, V3& d, double& w) {
   double t;
-  if (!far_root(o, d, kC1, kR1, t)) return false;
+  if (!far_root(o, d, g.c1, g.r1, t)) return false;
   const V3 p = o + t * d;
-  if (p.x < kLimbusX) return false;
-  const V3 n = (1.0 / kR1) * (V3{kC1, 0, 0} - p);
+  if (p.x < g.limbus_x) return false;
+  const V3 n = (1.0 / g.r1) * (V3{g.c1, 0, 0} - p);
   V3 out;
   double R;
   if (!refract(d, n, kNCornea, out, R)) return false;
@@ -617,38 +620,38 @@ bool exit_anterior_cornea(V3& o, V3& d, double& w) {
   return true;
 }
 /// From behind the iris plane (at the lens), back out through the pupil, the cornea and into the air.
-bool exit_aqueous(double pupil_r, V3& o, V3& d, double& w) {
+bool exit_aqueous(const EyeSurfaces& g, double pupil_r, V3& o, V3& d, double& w) {
   if (d.x <= 0) return false;
-  const double tp = (kIrisX - o.x) / d.x;
+  const double tp = (g.iris_x - o.x) / d.x;
   if (tp < -1e-9) return false;
   const V3 q = o + std::max(tp, 0.0) * d;
   if (q.y * q.y + q.z * q.z >= pupil_r * pupil_r) return false;  // the iris stops it
   double t;
-  if (!far_root(q, d, kC2, kR2, t)) return false;
+  if (!far_root(q, d, g.c2, g.r2, t)) return false;
   const V3 p = q + t * d;
-  if (p.x < kIrisX) return false;
-  const V3 n = (1.0 / kR2) * (V3{kC2, 0, 0} - p);
+  if (p.x < g.iris_x) return false;
+  const V3 n = (1.0 / g.r2) * (V3{g.c2, 0, 0} - p);
   V3 out;
   double R;
   if (!refract(d, n, kNAqueous / kNCornea, out, R)) return false;
   w *= 1.0 - R;
   o = p;
   d = out;
-  return exit_anterior_cornea(o, d, w);
+  return exit_anterior_cornea(g, o, d, w);
 }
 
-void trace_eye(double pupil_r, V3 o, V3 d, EyePath& e) {
+void trace_eye(const EyeSurfaces& g, double pupil_r, V3 o, V3 d, EyePath& e) {
   double t = 0;
-  const bool cornea = nearest_root(o, d, kC1, kR1, t) && o.x + t * d.x >= kLimbusX;
+  const bool cornea = nearest_root(o, d, g.c1, g.r1, t) && o.x + t * d.x >= g.limbus_x;
   if (!cornea) {
     double ts;
-    if (!nearest_root(o, d, 0.0, kScleraR, ts)) {
+    if (!nearest_root(o, d, 0.0, g.sclera_r, ts)) {
       e.cat = kCanthus;
       return;
     }
     e.cat = kSclera;
     e.p = o + ts * d;
-    e.n = (1.0 / kScleraR) * e.p;
+    e.n = (1.0 / g.sclera_r) * e.p;
     V3 unused;
     double R;
     refract(d, e.n, 1.0 / kNTear, unused, R);
@@ -658,7 +661,7 @@ void trace_eye(double pupil_r, V3 o, V3 d, EyePath& e) {
     return;
   }
   e.p = o + t * d;
-  e.n = (1.0 / kR1) * (e.p - V3{kC1, 0, 0});
+  e.n = (1.0 / g.r1) * (e.p - V3{g.c1, 0, 0});
   V3 d1;
   double R1;
   refract(d, e.n, 1.0 / kNCornea, d1, R1);
@@ -668,10 +671,10 @@ void trace_eye(double pupil_r, V3 o, V3 d, EyePath& e) {
   e.w[0] = R1;
   e.cat = kLimbus;
   double t2;
-  if (!nearest_root(e.p, d1, kC2, kR2, t2)) return;
+  if (!nearest_root(e.p, d1, g.c2, g.r2, t2)) return;
   const V3 p2 = e.p + t2 * d1;
-  if (p2.x < kIrisX) return;
-  const V3 n2 = (1.0 / kR2) * (p2 - V3{kC2, 0, 0});
+  if (p2.x < g.iris_x) return;
+  const V3 n2 = (1.0 / g.r2) * (p2 - V3{g.c2, 0, 0});
   {  // P2: reflected at the posterior cornea, back out
     V3 o2 = p2, r = reflect(d1, n2);
     double w = (1.0 - R1);
@@ -679,7 +682,7 @@ void trace_eye(double pupil_r, V3 o, V3 d, EyePath& e) {
     V3 unused;
     refract(d1, n2, kNCornea / kNAqueous, unused, R2);
     w *= R2;
-    if (exit_anterior_cornea(o2, r, w)) {
+    if (exit_anterior_cornea(g, o2, r, w)) {
       e.ok[1] = true;
       e.eo[1] = o2;
       e.ed[1] = r;
@@ -690,30 +693,30 @@ void trace_eye(double pupil_r, V3 o, V3 d, EyePath& e) {
   double R2;
   if (!refract(d1, n2, kNCornea / kNAqueous, d2, R2)) return;
   if (d2.x >= 0) return;
-  const double tp = (kIrisX - p2.x) / d2.x;
+  const double tp = (g.iris_x - p2.x) / d2.x;
   const V3 q = p2 + tp * d2;
   e.inner = q;
   e.plane = true;
   e.t_in = (1.0 - R1) * (1.0 - R2);
   const double rr = q.y * q.y + q.z * q.z;
-  if (rr >= kIrisR * kIrisR) return;  // the chamber's angle: the limbus
+  if (rr >= g.iris_r * g.iris_r) return;  // the chamber's angle: the limbus
   if (rr >= pupil_r * pupil_r) {
     e.cat = kIris;
     return;
   }
   e.cat = kPupil;
   double t3;
-  if (!nearest_root(q, d2, kC3, kR3, t3)) return;
+  if (!nearest_root(q, d2, g.c3, g.r3, t3)) return;
   const V3 p3 = q + t3 * d2;
-  const V3 n3 = (1.0 / kR3) * (p3 - V3{kC3, 0, 0});
+  const V3 n3 = (1.0 / g.r3) * (p3 - V3{g.c3, 0, 0});
   V3 d3;
   double R3;
-  const bool into_lens = refract(d2, n3, kNAqueous / kNLens, d3, R3);
-  R3 = fresnel(-dot(d2, n3), kNAqueous, kNLensSurface);
+  const bool into_lens = refract(d2, n3, kNAqueous / g.n_lens, d3, R3);
+  R3 = fresnel(-dot(d2, n3), kNAqueous, g.n_cortex);
   {  // P3: reflected at the anterior lens
     V3 o3 = p3, r = reflect(d2, n3);
     double w = e.t_in * R3;
-    if (exit_aqueous(pupil_r, o3, r, w)) {
+    if (exit_aqueous(g, pupil_r, o3, r, w)) {
       e.ok[2] = true;
       e.eo[2] = o3;
       e.ed[2] = r;
@@ -722,22 +725,22 @@ void trace_eye(double pupil_r, V3 o, V3 d, EyePath& e) {
   }
   if (!into_lens) return;
   double t4;
-  if (!far_root(p3, d3, kC4, kR4, t4)) return;
+  if (!far_root(p3, d3, g.c4, g.r4, t4)) return;
   const V3 p4 = p3 + t4 * d3;
-  const V3 n4 = (1.0 / kR4) * (V3{kC4, 0, 0} - p4);  // facing the lens, where the ray comes from
+  const V3 n4 = (1.0 / g.r4) * (V3{g.c4, 0, 0} - p4);  // facing the lens, where the ray comes from
   {  // P4: reflected at the posterior lens, back through the lens and out
-    const double R4 = fresnel(-dot(d3, n4), kNLensSurface, kNVitreous);
+    const double R4 = fresnel(-dot(d3, n4), g.n_cortex, kNVitreous);
     const V3 r = reflect(d3, n4);
     double w = e.t_in * (1.0 - R3) * R4;
     double t5;
-    if (far_root(p4, r, kC3, kR3, t5)) {
+    if (far_root(p4, r, g.c3, g.r3, t5)) {
       V3 o5 = p4 + t5 * r;
-      const V3 n5 = (1.0 / kR3) * (V3{kC3, 0, 0} - o5);
+      const V3 n5 = (1.0 / g.r3) * (V3{g.c3, 0, 0} - o5);
       V3 d5;
       double R5;
-      if (refract(r, n5, kNLens / kNAqueous, d5, R5)) {
-        w *= 1.0 - fresnel(-dot(r, n5), kNLensSurface, kNAqueous);
-        if (exit_aqueous(pupil_r, o5, d5, w)) {
+      if (refract(r, n5, g.n_lens / kNAqueous, d5, R5)) {
+        w *= 1.0 - fresnel(-dot(r, n5), g.n_cortex, kNAqueous);
+        if (exit_aqueous(g, pupil_r, o5, d5, w)) {
           e.ok[3] = true;
           e.eo[3] = o5;
           e.ed[3] = d5;
@@ -760,10 +763,21 @@ Sample shade(const Scene& sc, double u, double v) {
   // The skin: the same texture on the lids and the face, so the seam between them doesn't show.
   auto skin = [&](V3 q) {
     q = q + sc.face_shift;
-    return kAlbedoSkin * (1.0 + 0.06 * value_noise(0.8 * q, sc.face_seed) + 0.03 * value_noise(3.0 * q, sc.face_seed + 1));
+    double albedo = 1.0 + 0.06 * value_noise(0.8 * q, sc.face_seed) + 0.03 * value_noise(3.0 * q, sc.face_seed + 1);
+    if (sc.look.fur > 0.0) {
+      // Fur: short hairs, all running one way across the face (down and back from the eye, 30 deg from the vertical of the orbit's frame), as a mouse's lie.
+      // Noise on the orbit's plane, in units of the eye's size (a hair is as long and as thick against the eye whatever its size, the scene's one rule): a
+      // coarse and a fine layer, narrow across the hair and long along it; bright hairs on a darker coat.
+      const V3 o = sc.orbit_t * q;
+      const double across = (o.y * std::cos(0.52) + o.z * std::sin(0.52)) / sc.geo.s, along = (-o.y * std::sin(0.52) + o.z * std::cos(0.52)) / sc.geo.s;
+      const double coarse = value_noise(V3{across * 3.0, along / 3.0, 0.5}, sc.face_seed + 5);
+      const double fine = value_noise(V3{across * 9.0, along / 1.2, 1.5}, sc.face_seed + 6);
+      albedo *= (1.0 - 0.2 * sc.look.fur) * (1.0 + sc.look.fur * (0.9 * std::max(0.0, coarse - 0.2) + 0.5 * std::max(0.0, fine - 0.1)));
+    }
+    return kAlbedoSkin * albedo;
   };
   if (lh.kind == LidKind::Face) {
-    out.radiance = skin(lh.p) * sc.irradiance(lh.p, V3{1, 0, 0}, false);
+    out.radiance = skin(lh.p) * sc.irradiance(lh.p, sc.orbit_axis(), false);
     out.id = kFace;
     return out;
   }
@@ -777,15 +791,15 @@ Sample shade(const Scene& sc, double u, double v) {
     }
     // The lids' sphere turns into the face: its shading normal turns toward the face's away from the
     // eye, so the sphere's edge doesn't show.
-    const double rho = std::hypot(lh.p.y, lh.p.z);
-    const double wf = smoothstep(5.0, std::sqrt(kLidR * kLidR - kFaceX * kFaceX), rho);
-    const V3 nrm = normalize((1.0 - wf) * ((1.0 / kLidR) * lh.p) + wf * V3{1, 0, 0});
+    const double rho = std::hypot(lh.pl.y, lh.pl.z);
+    const double wf = smoothstep(5.0 * sc.geo.s, std::sqrt(sc.geo.lid_r * sc.geo.lid_r - sc.geo.face_x * sc.geo.face_x), rho);
+    const V3 nrm = normalize((1.0 - wf) * ((1.0 / sc.geo.lid_r) * lh.p) + wf * sc.orbit_axis());
     out.radiance = albedo * sc.irradiance(lh.p, nrm, false);
     out.id = kSkin;
     return out;
   }
   EyePath e;
-  trace_eye(sc.pupil_r, sc.cam_o, sc.R_oh * d, e);
+  trace_eye(sc.geo, sc.pupil_r, sc.cam_o, sc.R_oh * d, e);
   std::uint32_t id = e.cat;
   double L = 0;
   auto specular = [&](int k, V3 o, V3 dir, double w) {
@@ -803,7 +817,7 @@ Sample shade(const Scene& sc, double u, double v) {
       break;
     case kSclera: {
       const double tex = 1.0 + 0.04 * value_noise(1.5 * e.p, sc.skin_seed + 2);
-      L = kAlbedoSclera * tex * sc.irradiance(e.p, e.n, true);
+      L = sc.look.sclera_albedo * tex * sc.irradiance(e.p, e.n, true);
       if (e.sclera_reflection) specular(4, e.p, e.sd, e.sw);
       break;
     }
@@ -813,8 +827,10 @@ Sample shade(const Scene& sc, double u, double v) {
     case kIris: {
       const double r = std::sqrt(e.inner.y * e.inner.y + e.inner.z * e.inner.z);
       const double theta = std::atan2(e.inner.z, e.inner.y);
-      const double rho = (r - sc.pupil_r) / (kIrisR - sc.pupil_r);
-      L = sc.iris->at(theta, rho) * sc.irradiance(e.inner, V3{1, 0, 0}, true) * e.t_in;
+      const double rho = (r - sc.pupil_r) / (sc.geo.iris_r - sc.pupil_r);
+      const double mean = sc.iris->mean;
+      const double albedo = std::max(0.02, sc.look.iris_albedo * (mean + sc.look.iris_contrast * (sc.iris->at(theta, rho) - mean)));
+      L = albedo * sc.irradiance(e.inner, V3{1, 0, 0}, true) * e.t_in;
       break;
     }
     case kPupil:
@@ -845,7 +861,7 @@ void add_lashes(Scene& sc, std::uint64_t seed, bool mascara) {
   const double thick = mascara ? 2.2 : 1.0, longer = mascara ? 1.1 : 1.0, darker = mascara ? 0.3 : 1.0;
   for (int lid = 0; lid < 2; ++lid) {
     const bool upper = lid == 0;
-    const int n = upper ? 140 : 40;
+    const int n = upper ? sc.look.upper_lashes : sc.look.lower_lashes;
     double clump_beta = 0, clump_splay = 0, clump_bend = 0;
     int clump_left = 0;
     for (int i = 0; i < n; ++i) {
@@ -863,11 +879,11 @@ void add_lashes(Scene& sc, std::uint64_t seed, bool mascara) {
       const double margin = upper ? sc.lids.upper(s) : sc.lids.lower(s);
       const double row = rng.next();
       const double eps = margin + (upper ? 1.0 : -1.0) * (0.4 + 0.8 * row);
-      const V3 root = (kLidR + 0.1 + 0.4 * row) * sc.lid_dir(alpha, eps);
+      const V3 root = (sc.geo.lid_r + (0.1 + 0.4 * row) * sc.geo.s) * sc.lid_dir(alpha, eps);
       const V3 nrm = normalize(root);
       const V3 up = normalize(up_axis - nrm.z * nrm);
       const V3 side = normalize(sc.lid_dir(alpha + 0.5, eps) - sc.lid_dir(alpha - 0.5, eps));  // toward the nose
-      const V3 fwd = normalize(0.75 * V3{1, 0, 0} + 0.25 * nrm);
+      const V3 fwd = normalize(0.75 * sc.orbit_axis() + 0.25 * nrm);
       double length, beta0, curl, r0;
       if (upper) {
         length = (3.0 + 4.5 * std::pow(middle, 0.8)) * rng.range(0.6, 1.05);
@@ -887,8 +903,8 @@ void add_lashes(Scene& sc, std::uint64_t seed, bool mascara) {
       constexpr int kSegments = 12;
       std::array<V3, kSegments + 1> pts;
       std::array<double, kSegments + 1> radii;
-      length *= longer;
-      r0 *= thick;
+      length *= longer * sc.look.lash_length * sc.geo.s;  // a lash grows with the eye
+      r0 *= thick * sc.geo.s;
       pts[0] = root;
       radii[0] = r0;
       for (int k = 0; k < kSegments; ++k) {
@@ -954,8 +970,13 @@ namespace {
 
 Scene make_scene(const RenderedEyeParams& p, int camera, Eye eye, const RenderedEyeState& s) {
   Scene sc;
+  sc.geo = p.geometry;
+  sc.look = p.look;
   const RenderedRig rig = rendered_rig(p, camera);
   sc.nasal_sign = eye == Eye::Left ? 1.0 : -1.0;
+  // The orbit opens toward the temporal side by orbit_h and up by orbit_v: the lids and the face are in its frame, Le Grand's straight ahead.
+  sc.orbit = fick_matrix(-sc.nasal_sign * p.geometry.orbit_h, p.geometry.orbit_v, 0.0);
+  sc.orbit_t = sc.orbit.t();
   sc.width = p.width;
   sc.height = p.height;
   // Where the rig is placed from, in this eye's frame: its center of rotation, or for a camera
@@ -1004,7 +1025,7 @@ Scene make_scene(const RenderedEyeParams& p, int camera, Eye eye, const Rendered
     // The globe follows the horizontal part of the visual axis: rest + d P_h (v - e_x), d = s (1/rho - 1), v the line
     // of sight (Eye3D's law, PLUGINS-SPEC 8.5.3).
     const V3 v = sc.R_he * V3{1, 0, 0};
-    const double d = kEntrancePupilX * (1.0 / std::clamp(p.reach_ratio, 0.3, 3.0) - 1.0);
+    const double d = sc.geo.entrance_pupil_x * (1.0 / std::clamp(p.reach_ratio, 0.3, 3.0) - 1.0);
     sc.shift = V3{d * (v.x - 1.0), d * v.y, 0};
   }
   sc.cam_o = sc.R_oh * (c.pos - sc.shift);
@@ -1018,7 +1039,7 @@ Scene make_scene(const RenderedEyeParams& p, int camera, Eye eye, const Rendered
   for (int j = 0; j < sc.nleds; ++j) {
     const RenderedLed& led = rig.led[static_cast<std::size_t>(j)];
     Light& l = sc.leds[static_cast<std::size_t>(j)];
-    const double dist = std::max(led.distance, kLidR + 1.0);
+    const double dist = std::max(led.distance, sc.geo.lid_r + sc.geo.s);
     l.h = unroll * (origin + dist * fick_dir(led.azimuth, led.elevation) - off);
     l.o = sc.R_oh * (l.h - sc.shift);
     l.normal_o = sc.R_oh * normalize(-l.h);
@@ -1029,7 +1050,7 @@ Scene make_scene(const RenderedEyeParams& p, int camera, Eye eye, const Rendered
   }
   // The fundus seen through the pupil: dark, unless a light is near the camera's direction.
   {
-    const V3 pc = sc.R_ho * V3{kIrisX - 1.0, 0, 0} + sc.shift;
+    const V3 pc = sc.R_ho * V3{sc.geo.iris_x - sc.geo.s, 0, 0} + sc.shift;
     const V3 to_cam = normalize(c.pos - pc);
     double fundus = 0.07 * sc.ambient, open = sc.ambient;
     for (int j = 0; j < sc.nleds; ++j) {
@@ -1106,7 +1127,7 @@ bool solve_purkinje(const Scene& sc, int k, int j, double& u, double& v, double 
   const V3 led = sc.leds[static_cast<std::size_t>(j)].o;
   auto residual = [&](double x, double y, double* r) {
     EyePath e;
-    trace_eye(pupil_r, sc.cam_o, sc.R_oh * sc.cam.ray(x, y), e);
+    trace_eye(sc.geo, pupil_r, sc.cam_o, sc.R_oh * sc.cam.ray(x, y), e);
     if (!e.ok[static_cast<std::size_t>(k)]) return false;
     const V3 w = led - e.eo[static_cast<std::size_t>(k)];
     const V3 dir = e.ed[static_cast<std::size_t>(k)];
@@ -1120,14 +1141,14 @@ bool solve_purkinje(const Scene& sc, int k, int j, double& u, double& v, double 
   const V3 cam = sc.cam_o;
   V3 start;
   if (k <= 1) {
-    const V3 c{kC1, 0, 0};
-    start = c + kR1 * normalize(normalize(led - c) + normalize(cam - c));
+    const V3 c{sc.geo.c1, 0, 0};
+    start = c + sc.geo.r1 * normalize(normalize(led - c) + normalize(cam - c));
   } else if (k == 2) {
-    const V3 c{kC3, 0, 0};
-    start = c + kR3 * normalize(normalize(led - c) + normalize(cam - c));
+    const V3 c{sc.geo.c3, 0, 0};
+    start = c + sc.geo.r3 * normalize(normalize(led - c) + normalize(cam - c));
   } else {
-    const V3 c{kC4, 0, 0};
-    start = c - kR4 * normalize(normalize(led - c) + normalize(cam - c));
+    const V3 c{sc.geo.c4, 0, 0};
+    start = c - sc.geo.r4 * normalize(normalize(led - c) + normalize(cam - c));
   }
   double u0, v0;
   if (sc.cam.project(sc.R_ho * start + sc.shift, u0, v0)) {
@@ -1138,11 +1159,11 @@ bool solve_purkinje(const Scene& sc, int k, int j, double& u, double& v, double 
   if (!search) return false;
   // Else a search over the pupil's image, then Newton from the best point.
   double pu, pv;
-  if (!sc.cam.project(sc.R_ho * V3{kIrisX, 0, 0} + sc.shift, pu, pv)) return false;
+  if (!sc.cam.project(sc.R_ho * V3{sc.geo.iris_x, 0, 0} + sc.shift, pu, pv)) return false;
   double pr = 0;
   {
     double eu, ev;
-    if (sc.cam.project(sc.R_ho * V3{kIrisX, sc.pupil_r, 0} + sc.shift, eu, ev)) pr = std::hypot(eu - pu, ev - pv);
+    if (sc.cam.project(sc.R_ho * V3{sc.geo.iris_x, sc.pupil_r, 0} + sc.shift, eu, ev)) pr = std::hypot(eu - pu, ev - pv);
   }
   pr = std::max(pr * 1.3, 3.0);
   double best = kInf;
@@ -1161,14 +1182,11 @@ bool solve_purkinje(const Scene& sc, int k, int j, double& u, double& v, double 
 }
 bool solve_purkinje(const Scene& sc, int k, int j, double& u, double& v) { return solve_purkinje(sc, k, j, u, v, sc.pupil_r); }
 
-// The iris as if it weren't there (just inside its outer edge).
-constexpr double kNoIris = 0.999 * kIrisR;
-
 /// The fraction of the LED's radiance that the reflection at surface k shows at pixel (u, v): the
 /// reflectance there and the transmittances on the way in and out; 0 if the path fails.
 double purkinje_weight(const Scene& sc, int k, double u, double v, double pupil_r) {
   EyePath e;
-  trace_eye(pupil_r, sc.cam_o, sc.R_oh * sc.cam.ray(u, v), e);
+  trace_eye(sc.geo, pupil_r, sc.cam_o, sc.R_oh * sc.cam.ray(u, v), e);
   return e.ok[static_cast<std::size_t>(k)] ? e.w[static_cast<std::size_t>(k)] : 0.0;
 }
 
@@ -1540,6 +1558,8 @@ std::optional<RigShared> RenderedEyeSource::rig_shared() const {
   return shared;
 }
 
+std::string RenderedEyeSource::eye_population() const { return params().population; }
+
 std::string RenderedEyeSource::rig_key() const {
   const RenderedEyeParams p = params();
   return std::string("rendered/") + to_string(p.setup) + "/" + to_string(p.rig);
@@ -1660,7 +1680,7 @@ RenderedRig rendered_rig(const RenderedEyeParams& p, int camera) {
     const double side = eyes.size() == 1 ? (eyes[0].eye == Eye::Left ? 0.5 : -0.5) * p.ipd : 0.0;
     const V3 origin{0, side, 0};
     const V3 pos = origin + r.distance * fick_dir(r.azimuth, r.elevation);
-    const V3 fwd = normalize(origin + V3{kEntrancePupilX, 0, 0} - pos);
+    const V3 fwd = normalize(origin + V3{p.geometry.entrance_pupil_x, 0, 0} - pos);
     V3 right0 = V3{0, 1, 0};
     if (norm(cross(fwd, V3{0, 0, 1})) >= 1e-9) right0 = normalize(cross(fwd, V3{0, 0, 1}));
     const V3 down0 = cross(fwd, right0);
@@ -1729,7 +1749,7 @@ RenderedEyeTruth rendered_eye_truth(const RenderedEyeParams& p, int camera, Eye 
       t.center_x = u;
       t.center_y = v;
     }
-    if (sc.cam.project(sc.R_ho * V3{kC1, 0, 0} + sc.shift, u, v)) {
+    if (sc.cam.project(sc.R_ho * V3{sc.geo.c1, 0, 0} + sc.shift, u, v)) {
       t.cornea_x = u;
       t.cornea_y = v;
     }
@@ -1741,7 +1761,7 @@ RenderedEyeTruth rendered_eye_truth(const RenderedEyeParams& p, int camera, Eye 
   double u = kNaN, v = kNaN;
   for (int i = 0; i < kEdge; ++i) {
     const double phi = kTwoPi * i / kEdge;
-    const V3 m{kIrisX, sc.pupil_r * std::cos(phi), sc.pupil_r * std::sin(phi)};
+    const V3 m{sc.geo.iris_x, sc.pupil_r * std::cos(phi), sc.pupil_r * std::sin(phi)};
     double su, sv;
     if (!sc.cam.project(sc.R_ho * m + sc.shift, su, sv)) continue;
     ux.push_back(su);
@@ -1758,7 +1778,7 @@ RenderedEyeTruth rendered_eye_truth(const RenderedEyeParams& p, int camera, Eye 
     }
     auto residual = [&](double x, double y, double* r) {
       EyePath e;
-      trace_eye(sc.pupil_r, sc.cam_o, sc.R_oh * sc.cam.ray(x, y), e);
+      trace_eye(sc.geo, sc.pupil_r, sc.cam_o, sc.R_oh * sc.cam.ray(x, y), e);
       if (!e.plane) return false;
       r[0] = e.inner.y - m.y;
       r[1] = e.inner.z - m.z;
@@ -1791,7 +1811,7 @@ RenderedEyeTruth rendered_eye_truth(const RenderedEyeParams& p, int camera, Eye 
     for (int i = 0; i < kEdge; ++i) {
       const double phi = kTwoPi * i / kEdge;
       double su, sv;
-      if (sc.cam.project(sc.R_ho * V3{kLimbusX, kLimbusR * std::cos(phi), kLimbusR * std::sin(phi)} + sc.shift, su, sv)) {
+      if (sc.cam.project(sc.R_ho * V3{sc.geo.limbus_x, sc.geo.limbus_r * std::cos(phi), sc.geo.limbus_r * std::sin(phi)} + sc.shift, su, sv)) {
         lx.push_back(su);
         ly.push_back(sv);
       }
@@ -1806,7 +1826,7 @@ RenderedEyeTruth rendered_eye_truth(const RenderedEyeParams& p, int camera, Eye 
   // The corners of the eye: where the lids' margins meet, at their ends.
   for (const double s_end : {0.0, 1.0}) {
     double cu = kNaN, cv = kNaN;
-    if (!sc.cam.project(kLidR * sc.lid_dir(Lids::alpha_of(s_end), sc.lids.upper(s_end)), cu, cv)) continue;
+    if (!sc.cam.project(sc.geo.lid_r * sc.lid_dir(Lids::alpha_of(s_end), sc.lids.upper(s_end)), cu, cv)) continue;
     (s_end == 0.0 ? t.corner_temporal_x : t.corner_nasal_x) = cu;
     (s_end == 0.0 ? t.corner_temporal_y : t.corner_nasal_y) = cv;
   }
@@ -1819,11 +1839,11 @@ RenderedEyeTruth rendered_eye_truth(const RenderedEyeParams& p, int camera, Eye 
       bool through_pupil = solve_purkinje(sc, k, j, x, y);
       // P3 and P4 behind the iris (part of P3's disc can still show at the pupil's edge): where
       // they are, hidden.
-      if (!through_pupil && (k < 2 || !solve_purkinje(sc, k, j, x, y, kNoIris))) continue;
+      if (!through_pupil && (k < 2 || !solve_purkinje(sc, k, j, x, y, sc.no_iris()))) continue;
       pi.found = true;
       pi.x = x;
       pi.y = y;
-      pi.reflectance = purkinje_weight(sc, k, x, y, through_pupil ? sc.pupil_r : kNoIris);
+      pi.reflectance = purkinje_weight(sc, k, x, y, through_pupil ? sc.pupil_r : sc.no_iris());
       pi.visible = through_pupil && x >= -0.5 && y >= -0.5 && x <= sc.width - 0.5 && y <= sc.height - 0.5 && open_at(sc, x, y);
     }
   }
@@ -1837,7 +1857,7 @@ RenderedEyeTruth rendered_eye_truth(const RenderedEyeParams& p, int camera, Eye 
         const double s_ = 0.0005 + 0.999 * i / kSteps;
         const double eps = lid == 0 ? sc.lids.upper(s_) : sc.lids.lower(s_);
         double cu, cv;
-        if (!sc.cam.project(kLidR * sc.lid_dir(Lids::alpha_of(s_), eps), cu, cv)) {
+        if (!sc.cam.project(sc.geo.lid_r * sc.lid_dir(Lids::alpha_of(s_), eps), cu, cv)) {
           pu = kNaN;
           continue;
         }
@@ -1859,7 +1879,7 @@ RenderedEyeTruth rendered_eye_truth(const RenderedEyeParams& p, int camera, Eye 
   t.upper_lid_deg = sc.lids.upper(0.5);
   t.lower_lid_deg = sc.lids.lower(0.5);
   {
-    const V3 pc = sc.R_ho * V3{kEntrancePupilX, 0, 0} + sc.shift;
+    const V3 pc = sc.R_ho * V3{sc.geo.entrance_pupil_x, 0, 0} + sc.shift;
     t.mm_per_px = dot(pc - sc.cam.pos, sc.cam.fwd) / sc.cam.f;
   }
   return t;
@@ -1961,7 +1981,7 @@ void lid_rows(const Scene& sc, int x0, int x1, float* top, float* bottom) {
     for (int i = 0; i <= kSteps; ++i) {
       const double s = static_cast<double>(i) / kSteps;
       double u = 0, v = 0;
-      if (!sc.cam.project(kLidR * sc.lid_dir(Lids::alpha_of(s), lid == 0 ? sc.lids.upper(s) : sc.lids.lower(s)), u, v)) {
+      if (!sc.cam.project(sc.geo.lid_r * sc.lid_dir(Lids::alpha_of(s), lid == 0 ? sc.lids.upper(s) : sc.lids.lower(s)), u, v)) {
         pu = kNaN;
         continue;
       }
@@ -1994,20 +2014,20 @@ struct Levels {
 Levels levels_of(const Scene& sc) {
   Levels l;
   for (const double eps : {sc.lids.upper_mid + 8, sc.lids.lower_mid - 8}) {  // the lids above and below, facing out
-    l.skin += 0.5 * kAlbedoSkin * sc.irradiance(kLidR * sc.lid_dir(0.0, eps), V3{1, 0, 0}, false);
+    l.skin += 0.5 * kAlbedoSkin * sc.irradiance(sc.geo.lid_r * sc.lid_dir(0.0, eps), sc.orbit_axis(), false);
   }
   for (int i = 0; i < 4; ++i) {  // the sclera around the limbus, 45° from the optical axis
     const double phi = kTwoPi * i / 4;
     const V3 n{std::cos(45 * kRadPerDeg), std::sin(45 * kRadPerDeg) * std::cos(phi), std::sin(45 * kRadPerDeg) * std::sin(phi)};
-    l.sclera += 0.25 * kAlbedoSclera * sc.irradiance(kScleraR * n, n, true);
+    l.sclera += 0.25 * sc.look.sclera_albedo * sc.irradiance(sc.geo.sclera_r * n, n, true);
   }
   double albedo = 0, lit = 0;
   for (int a = 0; a < 32; ++a) {
     for (int r = 0; r < 8; ++r) albedo += sc.iris->at(kTwoPi * a / 32, (r + 0.5) / 8) / 256;
   }
   for (int a = 0; a < 8; ++a) {  // around the iris's middle
-    const double phi = kTwoPi * a / 8, rho = 0.5 * (sc.pupil_r + kIrisR);
-    lit += sc.irradiance(V3{kIrisX, rho * std::cos(phi), rho * std::sin(phi)}, V3{1, 0, 0}, true) / 8;
+    const double phi = kTwoPi * a / 8, rho = 0.5 * (sc.pupil_r + sc.geo.iris_r);
+    lit += sc.irradiance(V3{sc.geo.iris_x, rho * std::cos(phi), rho * std::sin(phi)}, V3{1, 0, 0}, true) / 8;
   }
   constexpr double kIn = 0.97;  // what gets through the cornea's front (Fresnel)
   l.iris = albedo * lit * kIn;
@@ -2023,8 +2043,8 @@ struct Spot {
 };
 std::vector<Spot> spots_of(const Scene& sc) {
   std::vector<Spot> out;
-  constexpr double kRadius[4] = {kR1, kR2, kR3, kR4};
-  const double depth = dot(sc.R_ho * V3{kC1 + kR1, 0, 0} + sc.shift - sc.cam.pos, sc.cam.fwd);  // the corneal apex's
+  const double kRadius[4] = {sc.geo.r1, sc.geo.r2, sc.geo.r3, sc.geo.r4};
+  const double depth = dot(sc.R_ho * V3{sc.geo.c1 + sc.geo.r1, 0, 0} + sc.shift - sc.cam.pos, sc.cam.fwd);  // the corneal apex's
   for (int j = 0; j < sc.nleds; ++j) {
     const Light& l = sc.leds[static_cast<std::size_t>(j)];
     for (int k = 0; k < 4; ++k) {
@@ -2032,7 +2052,7 @@ std::vector<Spot> spots_of(const Scene& sc) {
       if (!solve_purkinje(sc, k, j, u, v, sc.pupil_r, false)) continue;
       const double w = purkinje_weight(sc, k, u, v, sc.pupil_r);
       if (!(w > 0)) continue;
-      const double mm = std::sqrt(l.r2) * 0.5 * kRadius[k] / norm(l.o - V3{kC1, 0, 0});
+      const double mm = std::sqrt(l.r2) * 0.5 * kRadius[k] / norm(l.o - V3{sc.geo.c1, 0, 0});
       out.push_back({u, v, mm * sc.cam.f / depth, w * l.radiance});
     }
   }
@@ -2081,9 +2101,9 @@ void render_simple(Frame& frame, const RenderedEyeParams& p, int camera, const s
       d.open_bottom = std::max(d.open_bottom, static_cast<double>(d.bottom[i]));
     }
     const V3 e1 = sc.R_ho * V3{0, 1, 0}, e2 = sc.R_ho * V3{0, 0, 1};
-    d.globe = sphere_image(sc.cam, kScleraR);
-    d.iris = circle_image(sc.cam, sc.R_ho * V3{kLimbusX, 0, 0} + sc.shift, e1, e2, kLimbusR);
-    d.pupil = circle_image(sc.cam, sc.R_ho * V3{kIrisX, 0, 0} + sc.shift, e1, e2, sc.pupil_r);
+    d.globe = sphere_image(sc.cam, sc.geo.sclera_r);
+    d.iris = circle_image(sc.cam, sc.R_ho * V3{sc.geo.limbus_x, 0, 0} + sc.shift, e1, e2, sc.geo.limbus_r);
+    d.pupil = circle_image(sc.cam, sc.R_ho * V3{sc.geo.iris_x, 0, 0} + sc.shift, e1, e2, sc.pupil_r);
     d.level = levels_of(sc);
     d.spots = spots_of(sc);
     drawn.push_back(std::move(d));
@@ -2285,7 +2305,7 @@ void render_rendered_camera(Frame& frame, const RenderedEyeParams& p, int camera
       for (int j = 0; j < sc.nleds; ++j) {
         for (int k = 0; k < 4; ++k) {
           double u = 0, v = 0;
-          if (solve_purkinje(sc, k, j, u, v) || (k >= 2 && solve_purkinje(sc, k, j, u, v, kNoIris))) {
+          if (solve_purkinje(sc, k, j, u, v) || (k >= 2 && solve_purkinje(sc, k, j, u, v, sc.no_iris()))) {
             windows.push_back(Rect{static_cast<int>(std::floor(u)) - 5 - roi.x, static_cast<int>(std::floor(v)) - 5 - roi.y, 12, 12});
           }
         }
@@ -2522,6 +2542,10 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
                           "shading, lashes and P1 to P4 (milliseconds a frame). simple: the same eyes, rigs, lights "
                           "and truth as flat shapes: the globe, the iris and the pupil projected straight (no "
                           "cornea), the lids, P1 to P4 as spots; fast enough for several cameras at hundreds of Hz.");
+  settings.declare_choice(p + "population", d.population, EyePopulations::instance().names(),
+                          "The kind of eye drawn (docs/eye-population.md, docs/eye-populations): its globe, cornea, limbus and pupil are the population's, and the lids, "
+                          "lashes, lens and light are Le Grand's scaled with it. The subject's population follows it. Its kappa and pupil sizes are set here separately (kappa, pupil_diameter).",
+                          Live::Idle);
   settings.declare_double(p + "frame_rate", d.frame_rate, 1, 2000, "Hz",
                           "Frame rate of the rendered cameras. Rendering takes milliseconds per frame: above what the "
                           "computer can render, frames are dropped (offline processing gets them all).",
@@ -2591,11 +2615,11 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
   settings.declare_double(p + "motion", d.motion, 0, 3, "", "Scale of the eye movements (0 = still).");
   settings.declare_double(p + "torsion", d.torsion, 0, 20, "deg", "Amplitude of torsion about the line of sight.");
   settings.declare_bool(p + "listing", d.listing, "The eye follows Listing's law (torsion at oblique positions).");
-  settings.declare_double(p + "pupil_diameter", d.pupil_diameter, 1, 9, "mm",
-                          "The real pupil's diameter (seen through the cornea it looks 13 % bigger).");
+  settings.declare_double(p + "pupil_diameter", d.pupil_diameter, 0.2, 12, "mm",
+                          "The real pupil's diameter (seen through the cornea it looks 13 % bigger for Le Grand's eye; a mouse's is about 1 mm, a cat's about 10).");
   settings.declare_double(p + "pupil_variation", d.pupil_variation, 0, 0.5, "",
                           "Slow changes of the pupil's size, a fraction of its diameter.");
-  settings.declare_double(p + "kappa", d.kappa, -10, 10, "deg", "The line of sight is this far nasal of the optical axis.");
+  settings.declare_double(p + "kappa", d.kappa, -80, 80, "deg", "The line of sight is this far nasal of the optical axis (a lateral-eyed animal's is tens of degrees).");
   settings.declare_double(p + "reach_ratio", d.reach_ratio, 0.5, 1.5, "",
                           "The pupil's reach up and down over its reach aside: 1 is one center of rotation; below 1 the eye "
                           "turns about two axes, the horizontal one deeper, and the globe moves with the visual axis.");
@@ -2608,6 +2632,15 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
   settings.declare_bool(p + "lashes", d.lashes, "Draw eyelashes.");
   settings.declare_bool(p + "mascara", d.mascara,
                         "Thick, dark lashes, as with mascara: to test the steps that look at the lids.");
+  settings.declare_double(p + "sclera_albedo", d.look.sclera_albedo, 0.02, 1.0, "",
+                          "How bright the sclera is (the human's white of the eye 0.74): a pigmented sclera is darker.");
+  settings.declare_double(p + "iris_albedo", d.look.iris_albedo, 0.1, 3.0, "", "The iris's brightness, times the human texture's: a dark iris is below 1.");
+  settings.declare_double(p + "iris_contrast", d.look.iris_contrast, 0.0, 3.0, "",
+                          "The iris texture's contrast, times the human texture's: a flat dark iris is below 1, a coarse fibrous one above.");
+  settings.declare_int(p + "upper_lashes", d.look.upper_lashes, 0, 300, "", "How many lashes on the upper lid (0: none).");
+  settings.declare_int(p + "lower_lashes", d.look.lower_lashes, 0, 150, "", "How many lashes on the lower lid (0: none).");
+  settings.declare_double(p + "lash_length", d.look.lash_length, 0.0, 3.0, "", "The lashes' length, times the human's at the eye's scale.");
+  settings.declare_double(p + "fur", d.look.fur, 0.0, 1.0, "", "0: the human's smooth skin around the eye; toward 1: fur, streaks of hair along the orbit's rays.");
   {
     ParamDesc seed;  // a number that names an iris: typed (UI-SPEC 13.3)
     seed.path = p + "iris_seed";
@@ -2627,7 +2660,7 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
     const std::string cp = p + "camera" + std::to_string(c) + ".";
     const auto& cam = d.cameras[static_cast<std::size_t>(c)];
     settings.declare_bool(cp + "mirror", cam.mirror, "Custom setup: the camera sees the eye through a mirror.");
-    settings.declare_double(cp + "distance", cam.distance, 20, 2000, "mm",
+    settings.declare_double(cp + "distance", cam.distance, 5, 2000, "mm",
                             "Custom setup: distance from the eye's center of rotation (with a mirror, the virtual camera's).");
     settings.declare_double(cp + "azimuth", cam.azimuth, -80, 80, "deg",
                             "Custom setup: where the camera is, seen from the eye: + to the subject's right.");
@@ -2650,7 +2683,7 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
       settings.declare_double(lp + "azimuth", led.azimuth, -90, 90, "deg",
                               "Custom lights: where the LED is, seen from the eye: + to the subject's right.");
       settings.declare_double(lp + "elevation", led.elevation, -90, 90, "deg", "Custom lights: + above the eye.");
-      settings.declare_double(lp + "distance", led.distance, 15, 2000, "mm", "Custom lights: from the eye's center of rotation.");
+      settings.declare_double(lp + "distance", led.distance, 5, 2000, "mm", "Custom lights: from the eye's center of rotation.");
       GroupDesc light;
       light.path = lp + "place";
       light.kind = GroupKind::Place;
@@ -2705,6 +2738,12 @@ void RenderedEyeSource::refresh_params() const {
   for (auto m : {RenderedModel::RayTraced, RenderedModel::Simple}) {
     if (model == to_string(m)) params_.model = m;
   }
+  if (const std::string population = get_s(p + "population"); !population.empty() && population != params_.population) {
+    if (const EyePopulation* kind = EyePopulations::instance().find(population)) {
+      params_.population = population;
+      params_.geometry = EyeSurfaces::from_population(*kind);
+    }
+  }
   get_d(p + "frame_rate", params_.frame_rate);
   get_i(p + "width", params_.width);
   get_i(p + "height", params_.height);
@@ -2747,6 +2786,13 @@ void RenderedEyeSource::refresh_params() const {
   get_d(p + "blinks", params_.blinks);
   get_b(p + "lashes", params_.lashes);
   get_b(p + "mascara", params_.mascara);
+  get_d(p + "sclera_albedo", params_.look.sclera_albedo);
+  get_d(p + "iris_albedo", params_.look.iris_albedo);
+  get_d(p + "iris_contrast", params_.look.iris_contrast);
+  get_i(p + "upper_lashes", params_.look.upper_lashes);
+  get_i(p + "lower_lashes", params_.look.lower_lashes);
+  get_d(p + "lash_length", params_.look.lash_length);
+  get_d(p + "fur", params_.look.fur);
   get_i(p + "iris_seed", params_.iris_seed);
   get_d(p + "led_power", params_.led_power);
   get_d(p + "led_radius", params_.led_radius);

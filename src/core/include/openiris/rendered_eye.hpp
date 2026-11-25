@@ -25,6 +25,7 @@
 #include <string>
 #include <vector>
 
+#include "openiris/eye_surfaces.hpp"
 #include "openiris/measures.hpp"
 #include "openiris/output_types.hpp"
 #include "openiris/simulated_subject.hpp"
@@ -82,6 +83,17 @@ struct RenderedCameraParams {
   double gain_db = 0.0;        ///< Amplifies the image and its noise.
 };
 
+/// What makes one kind of eye look unlike another in the picture besides its globe: a few numbers, the human's by default (1 is the human's for a scale).
+struct EyeLook {
+  double sclera_albedo = 0.74;  ///< The sclera's reflectance (the infrared picture's white of the eye).
+  double iris_albedo = 1.0;     ///< The iris's brightness, times the human texture's (a darker iris below 1).
+  double iris_contrast = 1.0;   ///< The iris texture's contrast about its own mean, times the human's (a flatter iris below 1).
+  int upper_lashes = 140;       ///< The number of lashes on the upper lid (0: none) ...
+  int lower_lashes = 40;        ///< ... and on the lower lid.
+  double lash_length = 1.0;     ///< Their length, times the human's (at the eye's own scale).
+  double fur = 0.0;             ///< 0 for the human's smooth skin; toward 1 the skin around the eye is fur: radial streaks of bright hair on a darker coat.
+};
+
 struct RenderedEyeParams {
   RenderedModel model = RenderedModel::RayTraced;
   int width = 640;  ///< Sensor size.
@@ -99,6 +111,11 @@ struct RenderedEyeParams {
   double pupil_diameter = 4.0;   ///< mm, the real pupil.
   double pupil_variation = 0.1;  ///< Hippus: fraction of the diameter.
   double kappa = 5.0;            ///< deg, the line of sight nasal of the optical axis.
+  /// The eye's surfaces (SPECIES-SPEC 2): Le Grand's, as the renderer has always drawn them, or an eye population's globe
+  /// (`EyeSurfaces::from_population`), drawn by the same code.
+  EyeSurfaces geometry;
+  /// The kind of eye drawn (an eye population's name, `source.rendered.population`): `geometry` is its globe.
+  std::string population = "le-grand";
   /// The pupil's reach up and down over its reach aside (PLUGINS-SPEC 8.5.3, the eye's two centers): 1 is one
   /// center of rotation, Le Grand's; below 1 the globe also moves with the visual axis (Eye3D's law).
   double reach_ratio = 1.0;
@@ -108,6 +125,9 @@ struct RenderedEyeParams {
   double blinks = 0.0;           ///< Per minute.
   bool lashes = true;            ///< Ray traced only.
   bool mascara = false;          ///< Thick, dark lashes, as with mascara: to test what looks at the lids.
+  /// How the eye looks, apart from its geometry (SPECIES-SPEC 3): the sclera's brightness, the iris's brightness and texture, the lashes' number and
+  /// length. The defaults are the human's, as the renderer always drew them; another kind of eye sets them (the other_eyes profiles).
+  EyeLook look;
   int iris_seed = 1;             ///< Which iris (the right eye's is iris_seed + 1000).
   double led_power = 1.0;        ///< Irradiance at the eye, 1: the sclera at about 190 gray levels.
   double led_radius = 1.5;       ///< mm, the LEDs' discs with custom lights or a custom setup.
@@ -270,7 +290,8 @@ class RenderedEyeSource : public FrameSource {
   /// Every camera's LEDs, where they are in the head, and the eyes' distance.
   [[nodiscard]] std::optional<RigShared> rig_shared() const override;
   [[nodiscard]] std::string rig_key() const override;
-  [[nodiscard]] std::string eye_population() const override { return "le-grand"; }
+  /// The kind of eye it draws (`source.rendered.population`): the subject's population follows it when the source is chosen.
+  [[nodiscard]] std::string eye_population() const override;
   [[nodiscard]] std::vector<CameraInfo> cameras() const override;
   [[nodiscard]] Capabilities capabilities() const override;
   [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override;

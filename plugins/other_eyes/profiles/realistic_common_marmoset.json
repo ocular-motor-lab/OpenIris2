@@ -1,0 +1,58 @@
+{
+  "openiris2_profile": 1,
+  "name": "Realistic synthetic eyes, common marmoset",
+  "description": "A physical eye model of the common marmoset (docs/eye-populations/common-marmoset.md): its globe, cornea, limbus, pupil and kappa from populations/species.json, seen through goggles under an infrared LED at the eye's scale (4.84 mm globe, 0.39 of Le Grand's), ray traced, with exact ground truth. A camera on each eye, facing its pupil (kappa 5 deg to the side). The iris's pattern, the lids' and the lashes' shape and the light are the human's drawn at the same scale; the lens is the entry's. THE LOOK IS CHOSEN, NOT MEASURED (plugins/other_eyes/looks.json): the sclera's brightness 0.34 (the human's 0.74), the iris's 0.75 and its texture's contrast 0.8 (the human's 1), 70 upper and 20 lower lashes (the human's 140 and 40), 0.6 times as long: a dark brown iris and a darkly pigmented sclera, no white of the eye; short, sparse lashes. Chosen, not measured. Stand-ins (the human's numbers, carried over): center_depth, cortex_index, kappa, lens_back_radius, lens_front_radius, lens_index, orbit_v, pupil_min, reach_ratio. The lids and the face open 15.8 deg to the side (the orbit's margin plane from skull measures, minus the human's offset: docs/eye-populations/README.md, the orbit's orientation); their vertical direction (orbit_v) is a stand-in, 0. Torsion from the iris once the 3D eye model is calibrated (Calibrate).",
+  "source": {
+    "type": "rendered"
+  },
+  "pipeline": {
+    "eye": [
+      "pupil.centroid.approx",
+      "glints.blob",
+      "pupil.centroid",
+      "torsion.iris",
+      "eyelids.edges"
+    ]
+  },
+  "calibration": [
+    "gaze.eye_model"
+  ],
+  "settings": {
+    "source.rendered.camera0.azimuth": -5.0,
+    "source.rendered.camera0.distance": 27.4411,
+    "source.rendered.camera0.elevation": -10.0,
+    "source.rendered.camera0.focal_length": 8.0,
+    "source.rendered.camera0.mirror": true,
+    "source.rendered.camera0.pixel_size": 6.0,
+    "source.rendered.camera0.roi.height": 300,
+    "source.rendered.camera0.roi.width": 320,
+    "source.rendered.camera0.roi.x": 140,
+    "source.rendered.camera0.roi.y": 90,
+    "source.rendered.camera0.roll": 0.0,
+    "source.rendered.camera1.azimuth": 5.0,
+    "source.rendered.camera1.distance": 27.4411,
+    "source.rendered.camera1.elevation": -10.0,
+    "source.rendered.camera1.focal_length": 8.0,
+    "source.rendered.camera1.mirror": true,
+    "source.rendered.camera1.pixel_size": 6.0,
+    "source.rendered.camera1.roi.height": 300,
+    "source.rendered.camera1.roi.width": 320,
+    "source.rendered.camera1.roi.x": 180,
+    "source.rendered.camera1.roi.y": 90,
+    "source.rendered.camera1.roll": 0.0,
+    "source.rendered.frame_rate": 60.0,
+    "source.rendered.fur": 0.4,
+    "source.rendered.iris_albedo": 0.75,
+    "source.rendered.iris_contrast": 0.8,
+    "source.rendered.kappa": 5.0,
+    "source.rendered.lash_length": 0.6,
+    "source.rendered.led_radius": 0.588,
+    "source.rendered.lower_lashes": 20,
+    "source.rendered.population": "common-marmoset",
+    "source.rendered.pupil_diameter": 1.704,
+    "source.rendered.rig": "one per eye",
+    "source.rendered.sclera_albedo": 0.34,
+    "source.rendered.setup": "custom",
+    "source.rendered.upper_lashes": 70
+  }
+}

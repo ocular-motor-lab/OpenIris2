@@ -1,0 +1,69 @@
+{
+ "about": "How each species' eye LOOKS in the picture besides its globe (docs/spec/SPECIES-SPEC.md 3): the sclera's and iris's brightness, the iris texture's contrast, the lashes' number and length. These are source.rendered.sclera_albedo, iris_albedo, iris_contrast, upper_lashes, lower_lashes and lash_length; the human's (Le Grand's) are 0.74, 1, 1, 140, 40, 1. EVERY NUMBER HERE IS CHOSEN, NOT MEASURED: a first, simple pass at the direction of each difference (darker, flatter, fewer lashes), from general descriptions recalled and not checked against a text; the sizes are a stand-in made to show the direction. make_profiles.py writes them into the profiles and says so in each description. A researched look (infrared reflectance of each sclera and iris, lash counts and lengths) replaces them species by species. The mouse's lid heights and iris were read off one infrared picture of a mouse the PI supplied (2026-11-24); every other number is recalled. The PI (2026-11-24): most animals do not show a white sclera, so no species here but the human has one: each sclera is drawn about as bright as its iris's mean (0.9 x 0.5 x iris_albedo).",
+ "species": {
+  "rhesus-macaque": {
+   "sclera_albedo": 0.38,
+   "iris_albedo": 0.85,
+   "iris_contrast": 0.9,
+   "upper_lashes": 110,
+   "lower_lashes": 30,
+   "lash_length": 0.8,
+   "basis": "a dark brown iris and a sclera pigmented like it (no white of the eye); lashes on both lids, shorter than a human's. Chosen, not measured.",
+   "fur": 0.15
+  },
+  "common-marmoset": {
+   "sclera_albedo": 0.34,
+   "iris_albedo": 0.75,
+   "iris_contrast": 0.8,
+   "upper_lashes": 70,
+   "lower_lashes": 20,
+   "lash_length": 0.6,
+   "basis": "a dark brown iris and a darkly pigmented sclera, no white of the eye; short, sparse lashes. Chosen, not measured.",
+   "fur": 0.4
+  },
+  "domestic-cat": {
+   "sclera_albedo": 0.45,
+   "iris_albedo": 1.0,
+   "iris_contrast": 1.5,
+   "upper_lashes": 40,
+   "lower_lashes": 0,
+   "lash_length": 0.7,
+   "basis": "a coarse, fibrous iris of bright pigment; the sclera little shown and not white; a few upper lashes and none below. Chosen, not measured.",
+   "fur": 0.7
+  },
+  "mouse": {
+   "sclera_albedo": 0.2,
+   "iris_albedo": 0.45,
+   "iris_contrast": 0.15,
+   "upper_lashes": 0,
+   "lower_lashes": 0,
+   "lash_length": 1.0,
+   "basis": "a dark gray iris with almost no texture that fills the lid opening (a head-fixed C57BL/6 mouse in infrared, a picture the PI supplied 2026-11-24: the eye centered in the opening, no sclera shown (the sclera is drawn as dark as the iris), the lids hugging the iris with the lower lid raised over its lower edge), fur around the eye, no lashes. The lid heights (38 and -30 deg) and the iris's flatness are read off that one picture; the numbers are still chosen, not measured.",
+   "fur": 0.8,
+   "upper_lid": 38,
+   "lower_lid": -30
+  },
+  "ferret": {
+   "sclera_albedo": 0.25,
+   "iris_albedo": 0.55,
+   "iris_contrast": 0.6,
+   "upper_lashes": 40,
+   "lower_lashes": 0,
+   "lash_length": 0.5,
+   "basis": "a dark iris, a sclera as dark, short sparse upper lashes (a sable ferret's; an albino's differs). Chosen, not measured.",
+   "fur": 0.7
+  },
+  "rat": {
+   "sclera_albedo": 0.2,
+   "iris_albedo": 0.45,
+   "iris_contrast": 0.15,
+   "upper_lashes": 0,
+   "lower_lashes": 0,
+   "lash_length": 1.0,
+   "basis": "the mouse's, by analogy (no picture of a rat was seen): a dark, almost flat iris filling a wide opening, the lower lid raised, fur, no lashes drawn. Chosen, not measured; a pigmented (not albino) rat.",
+   "fur": 0.7,
+   "upper_lid": 38,
+   "lower_lid": -30
+  }
+ }
+}

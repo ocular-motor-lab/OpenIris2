@@ -1,0 +1,60 @@
+{
+  "openiris2_profile": 1,
+  "name": "Realistic synthetic eyes, mouse",
+  "description": "A physical eye model of the mouse (docs/eye-populations/mouse.md): its globe, cornea, limbus, pupil and kappa from populations/species.json, seen through goggles under an infrared LED at the eye's scale (1.64 mm globe, 0.13 of Le Grand's), ray traced, with exact ground truth. A camera on each eye, facing its pupil (kappa 64 deg to the side). The iris's pattern, the lids' and the lashes' shape and the light are the human's drawn at the same scale; the lens is the entry's. THE LOOK IS CHOSEN, NOT MEASURED (plugins/other_eyes/looks.json): the sclera's brightness 0.2 (the human's 0.74), the iris's 0.45 and its texture's contrast 0.15 (the human's 1), 0 upper and 0 lower lashes (the human's 140 and 40), 1 times as long: a dark gray iris with almost no texture that fills the lid opening (a head-fixed C57BL/6 mouse in infrared, a picture the PI supplied 2026-11-24: the eye centered in the opening, no sclera shown (the sclera is drawn as dark as the iris), the lids hugging the iris with the lower lid raised over its lower edge), fur around the eye, no lashes. The lid heights (38 and -30 deg) and the iris's flatness are read off that one picture; the numbers are still chosen, not measured. Stand-ins (the human's numbers, carried over): center_depth, orbit_v, reach_ratio. The lids and the face open 59 deg to the side (the orbit's margin plane from skull measures, minus the human's offset: docs/eye-populations/README.md, the orbit's orientation); their vertical direction (orbit_v) is a stand-in, 0. Torsion from the iris once the 3D eye model is calibrated (Calibrate).",
+  "source": {
+    "type": "rendered"
+  },
+  "pipeline": {
+    "eye": [
+      "pupil.centroid.approx",
+      "glints.blob",
+      "pupil.centroid",
+      "torsion.iris",
+      "eyelids.edges"
+    ]
+  },
+  "calibration": [
+    "gaze.eye_model"
+  ],
+  "settings": {
+    "source.rendered.camera0.azimuth": -64.0,
+    "source.rendered.camera0.distance": 9.281,
+    "source.rendered.camera0.elevation": -10.0,
+    "source.rendered.camera0.focal_length": 8.0,
+    "source.rendered.camera0.mirror": true,
+    "source.rendered.camera0.pixel_size": 6.0,
+    "source.rendered.camera0.roi.height": 300,
+    "source.rendered.camera0.roi.width": 320,
+    "source.rendered.camera0.roi.x": 140,
+    "source.rendered.camera0.roi.y": 90,
+    "source.rendered.camera0.roll": 0.0,
+    "source.rendered.camera1.azimuth": 64.0,
+    "source.rendered.camera1.distance": 9.281,
+    "source.rendered.camera1.elevation": -10.0,
+    "source.rendered.camera1.focal_length": 8.0,
+    "source.rendered.camera1.mirror": true,
+    "source.rendered.camera1.pixel_size": 6.0,
+    "source.rendered.camera1.roi.height": 300,
+    "source.rendered.camera1.roi.width": 320,
+    "source.rendered.camera1.roi.x": 180,
+    "source.rendered.camera1.roi.y": 90,
+    "source.rendered.camera1.roll": 0.0,
+    "source.rendered.frame_rate": 60.0,
+    "source.rendered.fur": 0.8,
+    "source.rendered.iris_albedo": 0.45,
+    "source.rendered.iris_contrast": 0.15,
+    "source.rendered.kappa": 64.0,
+    "source.rendered.lash_length": 1.0,
+    "source.rendered.led_radius": 0.1989,
+    "source.rendered.lower_lashes": 0,
+    "source.rendered.lower_lid": -30,
+    "source.rendered.population": "mouse",
+    "source.rendered.pupil_diameter": 0.738,
+    "source.rendered.rig": "one per eye",
+    "source.rendered.sclera_albedo": 0.2,
+    "source.rendered.setup": "custom",
+    "source.rendered.upper_lashes": 0,
+    "source.rendered.upper_lid": 38
+  }
+}

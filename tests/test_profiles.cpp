@@ -7,6 +7,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "openiris/plugin_loader.hpp"
 #include "openiris/profiles.hpp"
 #include "openiris/source.hpp"
 #include "openiris/video_source.hpp"
@@ -58,9 +59,12 @@ TEST_CASE("a profile that uses a plugin comes with it; the list says which (UI-S
     const std::string brings = ProfileRegistry::instance().plugin_of(name);
     INFO(name << " from " << (brings.empty() ? std::string("the core") : brings));
     const auto used = plugins_used(p);
+    // A plugin that gives no component (other_eyes: profiles of the core's own source, with a population it names) has nothing for its profiles to use.
+    bool gives = false;
+    for (const auto& m : plugin_modules_json()) gives = gives || (m.value("name", "") == brings && !m["components"].empty());
     if (brings.empty()) {
       CHECK(used.empty());  // the core's own use none
-    } else {
+    } else if (gives) {
       // A plugin's own use it (and maybe others: SaccadeJS's uses MediaPipe's face).
       CHECK(std::find(used.begin(), used.end(), brings) != used.end());
     }
