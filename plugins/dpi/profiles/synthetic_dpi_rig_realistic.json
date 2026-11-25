@@ -25,7 +25,7 @@
     "pipeline.dpi.p4.max_diameter": 7.0,
     "pipeline.dpi.p4.p1_exclusion": 20.0,
     "pipeline.dpi.p4.roi_radius": 10.0,
-    "pipeline.dpi.search_radius": 110.0,
+    "pipeline.glints.p1.search_radius": 3.0,
     "pipeline.glints.p1.min_diameter": 2.0,
     "pipeline.glints.p1.roi_radius": 15.0,
     "pipeline.glints.threshold": 240.0,

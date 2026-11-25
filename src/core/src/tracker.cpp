@@ -3018,8 +3018,8 @@ void Tracker::sync_rig(const FrameSource& source, bool reset) {
   // What the cameras share: the lights, where the eyes are.
   declare_rig_shared(settings_);
   if (const std::string key = source.rig_key(); !key.empty() && (reset || key != rig_shared_key_)) {
-    set_rig_shared(settings_, source.rig_shared().value_or(RigShared{}), ChangeOrigin::Code);
-    rig_shared_key_ = key;
+    // The lights can only change while idle: a refusal leaves the key as it was, so the next time round (idle) puts them in.
+    if (set_rig_shared(settings_, source.rig_shared().value_or(RigShared{}), ChangeOrigin::Code).empty()) rig_shared_key_ = key;
   }
   bool given = source.rig_shared().has_value();
   for (int c = 0; c < n; ++c) {
@@ -3690,8 +3690,6 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
   }
   try {
     pacing_ = pacing;
-    // The cameras the source has now (a rig's settings may have changed them), and what each sees.
-    sync_camera_views(false);
     // Fresh stage state for this run; the steps declared and the samples laid out. A profile
     // whose steps don't fit together doesn't start (PLUGINS-SPEC 5), before any hardware opens.
     build_pipelines();
@@ -6036,16 +6034,26 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
   }
   // What each camera sees, and an eye's other views' own settings (".left_2"…), exist once the
   // profile's settings have made the cameras and the views: each is loaded after them.
-  Json first = Json::object(), cameras_see = Json::object(), views_own = Json::object();
+  // The rig of a camera the profile's own settings make (a source whose rig is a setting: three cameras
+  // per eye) is declared once those are in: its settings, too, are loaded after them.
+  auto is_camera_rig_path = [](const std::string& path) {
+    constexpr std::size_t kPrefix = 10;  // "rig.camera"
+    return path.rfind("rig.camera", 0) == 0 && path.size() > kPrefix && std::isdigit(static_cast<unsigned char>(path[kPrefix]));
+  };
+  Json first = Json::object(), cameras_see = Json::object(), views_own = Json::object(), cameras_rig = Json::object();
   for (const auto& [path, v] : values.items()) {
-    (is_camera_sees_path(path) ? cameras_see : Settings::is_other_view_path(path) ? views_own : first)[path] = v;
+    if (is_camera_sees_path(path)) cameras_see[path] = v;
+    else if (Settings::is_other_view_path(path)) views_own[path] = v;
+    else if (is_camera_rig_path(path) && settings_.index_of(path) < 0) cameras_rig[path] = v;
+    else first[path] = v;
   }
   auto problems = settings_.load_json(first, ChangeOrigin::Profile);
   {
     // What each camera sees starts as the source says (with the profile's settings: a rig may have
     // more cameras), unless the profile says otherwise (the reset above gave every camera the first
-    // source's default).
+    // source's default); the rig of the cameras it made is the profile's over the source's.
     sync_camera_views(true);
+    for (auto& problem : settings_.load_json(cameras_rig, ChangeOrigin::Profile)) problems.push_back(std::move(problem));
     for (auto& problem : settings_.load_json(cameras_see, ChangeOrigin::Profile)) problems.push_back(std::move(problem));
   }
   if (playing) {

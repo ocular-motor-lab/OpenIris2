@@ -383,14 +383,15 @@ FfmpegReader::FfmpegReader(const fs::path& file, const fs::path& ffmpeg_path) : 
   log_ = temp_log();
   // Decoded to 8-bit gray, one PGM image after another: each says its own size. An .avi's gray
   // palette is applied and one channel kept: ffmpeg's palette-to-gray conversion goes through a
-  // luma formula that's off by one for some levels.
+  // luma formula that's off by one for some levels (and so does its palette-to-gbrp one, in ffmpeg 6.1:
+  // through rgb24 the levels come back exactly).
   std::string ext = file.extension().string();
   std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
   if (ext == ".part") {
     ext = file.stem().extension().string();
     std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
   }
-  const std::string filter = ext == ".avi" ? " -vf format=gbrp,extractplanes=r" : "";
+  const std::string filter = ext == ".avi" ? " -vf format=rgb24,extractplanes=r" : "";
   const std::string cmd = quote(ffmpeg.string()) + " -hide_banner -nostats -loglevel error -nostdin -i " +
                           quote(file.string()) + " -map 0:v:0 -fps_mode passthrough" + filter +
                           " -pix_fmt gray -f image2pipe -c:v pgm - 2>" + quote(log_.string());

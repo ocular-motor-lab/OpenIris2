@@ -312,8 +312,8 @@ Json rig_shared_values(const RigShared& shared) {
               {std::string(kRigHeadTolerance) + "roll", shared.head_tolerance.roll}};
 }
 
-void set_rig_shared(Settings& s, const RigShared& shared, ChangeOrigin origin) {
-  (void)s.load_json(rig_shared_values(shared), origin);
+std::vector<std::string> set_rig_shared(Settings& s, const RigShared& shared, ChangeOrigin origin) {
+  return s.load_json(rig_shared_values(shared), origin);
 }
 
 RigShared rig_shared(const SettingsSnapshot& s) {

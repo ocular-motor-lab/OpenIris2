@@ -437,7 +437,8 @@ TEST_CASE("settings are named after their component, with no old names") {
     t.settings().set("profiles.folder", dir.string());
     for (const auto& d : t.settings().descriptors()) {
       for (const char* kind : {"calibration.", "analysis."}) {
-        if (d.path.rfind(kind, 0) != 0 || d.path == "calibration.eyes") continue;
+        // Not a component's: which eyes a calibration looks at, and how much longer the first target settles (the run's own).
+        if (d.path.rfind(kind, 0) != 0 || d.path == "calibration.eyes" || d.path == "calibration.first_settle") continue;
         INFO(d.path);
         const bool named = d.path.rfind("calibration.gaze.", 0) == 0 || d.path.rfind("calibration.head.reference.", 0) == 0 ||
                            d.path.rfind("analysis.saccades.velocity.", 0) == 0 || d.path.rfind("analysis.blinks.status.", 0) == 0;

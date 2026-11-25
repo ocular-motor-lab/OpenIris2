@@ -1,6 +1,7 @@
 // The dpi plugin on the rendered eyes' DPI setup (the core's, RENDERED-EYE-SPEC): ray-traced eyes
 // seen by a DPI camera, with P1 to P4 from the cornea and the lens, and their exact positions.
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -24,6 +25,7 @@
 #include "openiris/rendered_eye.hpp"
 
 using namespace oi;
+using Catch::Matchers::WithinRel;
 
 namespace {
 
@@ -115,6 +117,7 @@ TEST_CASE("dpi on rendered eyes: the tracker with its profile follows P1 and P4"
   REQUIRE(t.stats().live_processed >= 20);
   REQUIRE(SourceRegistry::instance().plugin_of("rendered") == "core");
   const RenderedEyeParams p = dpi_setup();
+  const double search_mm = std::get<double>(t.settings().snapshot()->value(t.settings().index_of("pipeline.glints.p1.search_radius")));
   int compared = 0;
   double worst_pupil = 0, worst1 = 0, worst4 = 0, worst1_predicted = 0, worst4_predicted = 0;
   for (int k = 0; k < 12; ++k) {
@@ -155,6 +158,9 @@ TEST_CASE("dpi on rendered eyes: the tracker with its profile follows P1 and P4"
       const double e4p = std::hypot(p4_predicted->position.x - t4.x, p4_predicted->position.y - t4.y) * truth.mm_per_px;
       CHECK(e1p < 0.5);
       CHECK(e4p < 0.3);
+      // The search around it is the setting's size in mm (the profile's 3 mm: the same search as every glint step's), at the scale the globe in view gives: a
+      // circle of twice that across at the eye, within a few percent of the truth's pixel size.
+      CHECK_THAT(p1_predicted->search * truth.mm_per_px, WithinRel(2.0 * search_mm, 0.05));
       worst1_predicted = std::max(worst1_predicted, e1p);
       worst4_predicted = std::max(worst4_predicted, e4p);
       ++compared;

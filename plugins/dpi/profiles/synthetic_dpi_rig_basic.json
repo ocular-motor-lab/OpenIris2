@@ -22,10 +22,11 @@
     "pipeline.dpi.p4.p1_exclusion": 8.0,
     "pipeline.dpi.p4.roi_radius": 6.0,
     "pipeline.dpi.p4.search_radius": 0.0,
-    "pipeline.dpi.search_radius": 80.0,
     "pipeline.glints.p1.min_diameter": 1.0,
     "pipeline.glints.p1.roi_radius": 8.0,
-    "pipeline.glints.p1.rough": "largest",
+    "pipeline.glints.p1.pick": "largest",
+    "pipeline.glints.p1.search": "pupil",
+    "pipeline.glints.p1.search_radius": 5.5,
     "pipeline.glints.threshold": 200.0,
     "source.synthetic.frame_rate": 500.0,
     "source.synthetic.p4": true

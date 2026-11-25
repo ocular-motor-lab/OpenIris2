@@ -5,6 +5,7 @@
 // this is a new implementation written from a reading of it, with no code copied. DPI-SPEC 7 says
 // what differs and why.
 #include "dpi.hpp"
+#include "openiris/glint_search.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -408,23 +409,6 @@ namespace {
 
 // ---- Settings the DPI stages share (the same declaration from each: the first one wins) ----
 
-EyeParam<double> declare_search_radius(Settings& s) {
-  ParamDesc d;
-  d.path = "pipeline.dpi.search_radius";
-  d.label = "P1 search radius around the pupil";
-  d.type = ParamType::Double;
-  d.default_value = 200.0;
-  d.min = 5;
-  d.max = 1000;
-  d.units = "px";
-  d.help =
-      "P1 is searched within this distance of the rough pupil center when it isn't searched where the light puts it "
-      "(glints.p1's rough, or no rig light): wide enough for P1 anywhere on the cornea, small enough to leave out the "
-      "lit skin. Its bright blocks are this / 100 px wide.";
-  d.preview = Preview::circle_of(Preview::Size::Radius, "oi/pupil_approx/center");
-  return s.declare_per_eye_param<double>(std::move(d));
-}
-
 Param<int> declare_blur(Settings& s) {
   return Param<int>{s.declare_int("pipeline.dpi.blur", 2, 0, kMaxBlur, "px",
                                   "Smoothing before the thresholds: the radius of a binomial kernel (about a Gaussian "
@@ -508,18 +492,20 @@ class GlintP1Stage : public Stage {
                "Finds P1, the bright reflection of the light on the cornea, for a dual Purkinje (DPI) tracker, and "
                "gives it as the eye's glint too. Ryan Ressmeyer's method (OpenIrisDPI).",
                std::string("Rough position: on the smoothed image, the blocks at least as bright as the glint threshold "
-                           "(blocks pipeline.dpi.search_radius / 100 px wide), in groups of blocks touching or one "
+                           "(blocks a hundredth of the search circle's diameter wide), in groups of blocks touching or one "
                            "block apart (a lash doesn't cut the lit skin into pieces); groups reaching into the search "
-                           "circle and no wider than max_diameter (the lid's skin and the sclera are wider). rough = "
-                           "lights: the circle is search_radius around where the rig's light nearest the eye puts P1 "
-                           "(dpi/p1_predicted: the light's reflection on the cornea, by the law of reflection, of the "
-                           "eye in 3D whose pupil shows at the rough center: the eye model's, or before a calibration "
-                           "the default eye's, where the head and the slip have put it, GlobeOf and eye_glint), and P1 "
-                           "is the group nearest it of those with a quarter of the most light there; as largest when "
-                           "the rig has no lights or no camera pose. "
-                           "Otherwise the circle is pipeline.dpi.search_radius around the rough pupil center "
-                           "(anywhere in the eye's region without one); rough = largest: the group with the most "
-                           "light above the threshold; rough = all: the centroid of all of them (Ryan's rule). Then, "
+                           "circle and no wider than max_diameter (the lid's skin and the sclera are wider). The search "
+                           "is the core's, the same as glints.blob's (glint_search.hpp): search = model: the circle is "
+                           "search_radius (mm, turned into pixels by the globe's scale) around where the rig's light nearest "
+                           "the eye puts P1 (dpi/p1_predicted: the light's reflection on the cornea, by the law of "
+                           "reflection, of the eye in 3D whose pupil shows at the rough center: the eye model's, or before a "
+                           "calibration the default eye's, where the head and the slip have put it, GlobeOf and eye_glint; "
+                           "none beyond the cornea's edge, or without a light or a camera pose in the rig), else around the "
+                           "rough pupil center; search = pupil: around the pupil; search = anywhere (or without a pupil or "
+                           "a scale): in the eye's whole region. pick = nearest: P1 is the group nearest the center of those "
+                           "with a quarter of the most light there (the group with the most light when the search is around "
+                           "the pupil); pick = largest: the group with the most light above the threshold; pick = all: the "
+                           "centroid of all of them (Ryan's rule). Then, "
                            "in a square of half-width roi_radius around it, on that group's pixels only (and its "
                            "rim), the centroid and second moments of the smoothed brightness above the threshold. "
                            "Failed when nothing is bright enough in the circle, or the spot's narrowest width is "
@@ -527,26 +513,19 @@ class GlintP1Stage : public Stage {
                    kCredit);
     Settings& s = d.settings();
     threshold_ = declare_glint_threshold(s);
-    search_ = declare_search_radius(s);
+    search_ = declare_glint_search(s, d.prefix(), "model");
     blur_ = declare_blur(s);
     roi_ = declare_radius(s, d.prefix() + "roi_radius", "P1 window radius", 40, 1, 200,
                           "P1 is measured in a square of this half-width around its rough position: larger than P1 "
                           "and its halo.",
                           "dpi/p1");
     std::tie(min_diameter_, max_diameter_) = declare_p1_size(s, d.prefix());
-    rough_ = Param<std::string>{s.declare_choice(
-        d.prefix() + "rough", "lights", {"lights", "largest", "all"},
-        "Where P1's rough position is among the bright regions. lights: around where the rig's light nearest the "
-        "eye puts P1 (the rig's light and camera, a typical eye), within search_radius of it, the one nearest it of "
-        "those with a quarter of the most light there; as largest when the rig has no lights or no camera pose. "
-        "largest: near the pupil, the one with the most light above the glint threshold, so another bright "
-        "reflection (a saturated P4, a second light, a lit fleck of skin) can't pull it off P1. all: near the pupil, "
-        "the centroid of all of them, as Ryan's plugin does.")};
-    predicted_radius_ = declare_radius(s, d.prefix() + "search_radius", "P1 search radius", 100, 1, 1000,
-                                       "With rough = lights, P1 is searched this close to where the rig's light puts "
-                                       "it: larger for an eye far from typical, or a head far from where the rig puts "
-                                       "it.",
-                                       "dpi/p1_predicted");
+    pick_ = Param<std::string>{s.declare_choice(
+        d.prefix() + "pick", "nearest", {"nearest", "largest", "all"},
+        "Which of the bright regions in the search is P1. nearest: the one nearest where the search is centered (the model's prediction, or the pupil) of those with "
+        "a quarter of the most light there, as largest when the search is around the pupil and the model gave no prediction. largest: the one with the most light "
+        "above the glint threshold, so another bright reflection (a saturated P4, a second light, a lit fleck of skin) can't pull it off P1. all: the centroid of "
+        "all of them, as Ryan's plugin does.")};
     (void)d.require<out::Image>("The eye's image.");
     approx_ = d.can_use<out::PupilApproxCenter>("Where the pupil is roughly: the eye a light's P1 is predicted on, or "
                                                 "where to search; without it, anywhere in the eye's region.");
@@ -558,51 +537,50 @@ class GlintP1Stage : public Stage {
                .label = "P1", .missing = "P1 not found"});
     d.overlay({.kind = OverlayMark::Kind::Cross, .output = "dpi/p1_predicted", .field = "position",
                .color = 0xA855F799u});
+    // The search around it, drawn as a circle of its diameter.
+    d.overlay({.kind = OverlayMark::Kind::Spot, .output = "dpi/p1_predicted", .field = "position", .size = "search",
+               .color = 0xA855F766u});
   }
 
   void process(ViewContext& v) override {
     const int e = index(v.eye());
     dpi::P1Params p;
     p.threshold = v.settings.get(threshold_[e]);
-    p.search_radius = v.settings.get(search_[e]);
     p.roi_radius = v.settings.get(roi_[e]);
     p.min_diameter = v.settings.get(min_diameter_[e]);
     p.max_diameter = v.settings.get(max_diameter_[e]);
     p.blur = v.settings.get(blur_);
-    const std::string& rough = v.settings.get(rough_);
-    p.rough = rough == "all" ? dpi::P1Params::Rough::All
-              : rough == "largest" ? dpi::P1Params::Rough::Largest
-                                   : dpi::P1Params::Rough::Lights;
-    p.predicted_radius = v.settings.get(predicted_radius_[e]);
+    const std::string& pick = v.settings.get(pick_);
+    p.rough = pick == "all" ? dpi::P1Params::Rough::All
+              : pick == "largest" ? dpi::P1Params::Rough::Largest
+                                  : dpi::P1Params::Rough::Lights;
+    // Where to look (the core's search, as glints.blob's): around the glint the eye model puts, else around the pupil, within the size in mm turned into
+    // pixels; or the whole region. Where the light puts P1: its reflection on the cornea (eye_glint), none beyond the cornea's cap, or without a light or
+    // a camera pose in the rig (then P1 is searched around the pupil, as the largest).
     Point around;  // NaN: anywhere
     if (const auto a = v.get(approx_); a.good()) around = a->center;
-    // Where the light puts P1 (one light: the nearest the globe), on the eye in 3D whose pupil shows
-    // at the rough center: its reflection on the cornea (eye_glint). NaN, and P1 searched as largest,
-    // when the rig has no lights or no camera pose; failed when the pupil there is beyond the eye or
-    // the light's reflection doesn't reach the camera.
-    Point predicted;
-    Status predicted_status = Status::NotMeasured;
-    Eye3D eye;
-    if (p.rough == dpi::P1Params::Rough::Lights && dpi::finite(around)) {
-      const GlobeInView& globe = globe_of_(v, head_);
-      const Vec3* light = nullptr;
-      for (const Vec3& l : globe.lights) {
-        if (!light || dot(l, l) < dot(*light, *light)) light = &l;
-      }
-      if (globe.in_3d && light && globe_of_.eye_now(eye)) {
-        Vec3 axis;
-        predicted_status = eye_pupil_axis(eye, around.x, around.y, axis) &&
-                                   eye_glint(eye, axis, eye.rest_center + *light, predicted.x, predicted.y)
-                               ? Status::Good
-                               : Status::Failed;
-      }
-    }
-    if (predicted_status == Status::Good) {
-      v.set(predicted_, {.position = predicted}, Status::Good);
+    const Point pupil = around;
+    const GlintSearch where = glint_search(v, globe_of_, head_, search_, around);
+    Point predicted{kNaN, kNaN};
+    if (where.kind == GlintSearchKind::Model) predicted = where.predicted;
+    if (where.kind != GlintSearchKind::Anywhere) {
+      around = where.center;
+      p.search_radius = where.radius_px;
+      p.predicted_radius = where.radius_px;
     } else {
-      v.write(predicted_, predicted_status);
+      around = Point{kNaN, kNaN};
     }
-    const dpi::Spot spot = dpi::find_p1(v.image, around, p, work_, predicted);
+    if (where.prediction == Status::Good) {
+      v.set(predicted_, {.position = predicted, .search = 2.0 * where.radius_px}, Status::Good);
+    } else {
+      v.write(predicted_, where.prediction);
+    }
+    dpi::Spot spot = dpi::find_p1(v.image, around, p, work_, predicted);
+    // The prediction is a first try (as in the core's glint stage): a head that moved since, or a typical eye before a calibration, can put it farther off than
+    // the search is wide; with no P1 there, the pupil's neighborhood is looked at, as it is when the model has no prediction.
+    if (!spot.good() && where.kind == GlintSearchKind::Model && dpi::finite(pupil)) {
+      spot = dpi::find_p1(v.image, pupil, p, work_, Point{kNaN, kNaN});
+    }
     auto& g = v.write(glints_, Status::Good);
     if (!spot.good()) {
       v.write(p1_, spot.status);
@@ -620,13 +598,12 @@ class GlintP1Stage : public Stage {
 
  private:
   EyeParam<double> threshold_;
-  EyeParam<double> search_;
+  GlintSearchParams search_;
   Param<int> blur_;
   EyeParam<double> roi_;
   EyeParam<double> min_diameter_;
   EyeParam<double> max_diameter_;
-  Param<std::string> rough_;
-  EyeParam<double> predicted_radius_;
+  Param<std::string> pick_;
   In<out::PupilApproxCenter> approx_;
   Out<out::dpi::P1> p1_;
   Out<out::dpi::P1Predicted> predicted_;
