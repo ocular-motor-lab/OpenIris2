@@ -40,6 +40,8 @@ inline constexpr double kTypicalEyeDistanceMm = 63.0;
 /// Where a typical head's eyes are (PLUGINS-SPEC 8.14): the head model's default, half of
 /// kTypicalEyeDistanceMm to each side. Approximate: no subject's eyes sit exactly there.
 [[nodiscard]] EyePlaces usual_eye_places();
+/// The same for a kind of eye: half of its population's eye distance to each side (the human's and Le Grand's are 63 mm).
+[[nodiscard]] EyePlaces usual_eye_places(double eye_distance_mm);
 
 /// How the head has moved against the cameras since a calibration found the eyes (PLUGINS-SPEC 8.12,
 /// parts 2b and 4, the slip, `oi/head/slip`): the point midway between the eyes, left and up (mm), and the line

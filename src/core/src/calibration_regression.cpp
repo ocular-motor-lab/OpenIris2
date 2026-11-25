@@ -2,6 +2,7 @@
 // and the core's thin component gaze.pupil (the pupil center; a glint when there is one). The others
 // are their plugins': gaze.dpi in plugins/dpi, gaze.embedding (a webcam network's numbers) in
 // plugins/webcam.
+#include "openiris/eye_population.hpp"
 #include "openiris/gaze_regression.hpp"
 
 #include <algorithm>
@@ -585,8 +586,8 @@ void GazeRegression::apply(SampleBlock& s, const Models& models, const SettingsS
 }
 
 void GazeRegression::place_eyes(const SampleBlock& s, const Models& models, const SettingsSnapshot& settings) {
-  // Where the head model has the eyes (PLUGINS-SPEC 8.14), else a typical head's.
-  places_ = usual_eye_places();
+  // Where the head model has the eyes (PLUGINS-SPEC 8.14), else a typical head's: the subject's kind of eye's.
+  places_ = usual_eye_places(population_of(settings).eye_distance_mm());
   Pose found;
   if (const auto head = models.get(head_model_)) {
     for (int e = 0; e < kEyeCount; ++e) (void)model_eye_place(head->values, e, places_[static_cast<std::size_t>(e)]);

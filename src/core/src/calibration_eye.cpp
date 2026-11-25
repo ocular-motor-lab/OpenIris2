@@ -1574,6 +1574,14 @@ class EyeModelCalibration : public Calibration {
       p.push_back({.name = "glint_x", .value = start.glint_offset.x, .mean = 0.0, .width = o.offset ? kInf : 0.0, .step = 1e-2});
       p.push_back({.name = "glint_y", .value = start.glint_offset.y, .mean = 0.0, .width = o.offset ? kInf : 0.0, .step = 1e-2});
     }
+    // The eyes' distance starts where the eyes start: apart as the places they come from have them (the head model in effect's, after a calibration
+    // found it; a typical head's before), not the population's typical. The prior's mean is the population's.
+    if (both) {
+      const double apart = std::abs(jobs[static_cast<std::size_t>(present[0])]->start.place.y - jobs[static_cast<std::size_t>(present[1])]->start.place.y);
+      double radius_start = 0.0;
+      for (std::size_t j = 0; j < present.size(); ++j) radius_start += p[kHead + j * kOwn + kRadius].value / static_cast<double>(present.size());
+      if (apart > 0.0 && radius_start > 0.0) p[kIota].value = apart / radius_start;
+    }
     // Eye k's shape at the parameters `v`: the cornea's center and radius, the iris at its fraction of the globe's radius, and the pupil's offset.
     auto shape_at = [&](const std::vector<double>& v, std::size_t k) {
       const std::size_t b = kHead + k * kOwn;
@@ -3495,7 +3503,7 @@ Pose cameras_slipped(const Pose& found, double left_mm, double up_mm, double rol
 }
 
 bool globe_setup(const SampleBlock& sample, const Rig& rig, const Model* model, const Model* head_model, int eye,
-                 int camera, GlobeSetup& out) {
+                 int camera, GlobeSetup& out, const Eye3D* default_eye) {
   out = GlobeSetup{};
   if (camera < 0) return false;
   // This camera's view of the eye, and whether it's the camera the eye model was made with: the
@@ -3509,6 +3517,7 @@ bool globe_setup(const SampleBlock& sample, const Rig& rig, const Model* model, 
   ModelEye m;
   out.calibrated = model && model->values.contains(key) && model_eye(model->values[key], m);
   out.eye = m.eye;  // without a calibration, the default eye's shape: placed below
+  if (!out.calibrated && default_eye != nullptr) out.eye = *default_eye;
   const EyeGeometry& g = m.geometry;
   // The pixel size the calibration measured is its camera's.
   if (out.model_camera) out.model_mm_per_px = m.mm_per_px;
@@ -3536,7 +3545,7 @@ bool globe_setup(const SampleBlock& sample, const Rig& rig, const Model* model, 
   if (!out.calibrated) {
     // The default eye: typical, where a typical head's eye is, seen by the rig's camera.
     out.eye.rest_center = out.in_head;
-    out.eye.kappa_h = typical_kappa_h_deg(eye);
+    if (default_eye == nullptr) out.eye.kappa_h = typical_kappa_h_deg(eye);
     out.eye.camera = view.rig_camera.in(inverse(out.found));
   }
   for (const RigLight& l : out.rig.lights) out.lights.push_back({.x = l.x, .y = l.y, .z = l.z});
@@ -3633,6 +3642,24 @@ void GlobeInputs::declare(Declarations& d, std::string eye_model_note) {
 }
 
 const GlobeInView& GlobeOf::operator()(const ViewContext& v, const GlobeInputs& in) {
+  // The default eye before a calibration is the subject's kind of eye's typical one (PLUGINS-SPEC 8.5.4): set up again when that changes.
+  std::string key;
+  if (const int i = v.settings.index_of(kSubjectPopulation); i >= 0) {
+    if (const auto* name = std::get_if<std::string>(&v.settings.value(i))) {
+      key = *name;
+      if (key == kEditedPopulation) {
+        if (const int k = v.settings.index_of(kSubjectPopulationEdited); k >= 0) {
+          if (const auto* text = std::get_if<std::string>(&v.settings.value(k))) key += "|" + *text;
+        }
+      }
+    }
+  }
+  if (!key.empty() && key != population_key_) {
+    population_key_ = key;
+    default_eye_ = population_of(v.settings).typical_eye(index(v.eye()));
+    has_default_eye_ = true;
+    camera_ = -2;  // the globe is set up again
+  }
   return (*this)(v.sample, v.settings.rig_ptr(), v.models.get(in.eye_model), v.models.get(in.head_model),
                  index(v.eye()), v.info.camera, in);
 }
@@ -3680,7 +3707,7 @@ const GlobeInView& GlobeOf::operator()(const SampleBlock& sample, std::shared_pt
     model_ = std::move(model);
     head_model_ = std::move(head_model);
     camera_ = camera;
-    if (!globe_setup(sample, *rig_, model_.get(), head_model_.get(), eye, camera_, setup_)) setup_ = {};
+    if (!globe_setup(sample, *rig_, model_.get(), head_model_.get(), eye, camera_, setup_, has_default_eye_ ? &default_eye_ : nullptr)) setup_ = {};
     if (!globe_now(setup_, nullptr, Pose{}, found_)) found_.known = false;
   }
   // The head this frame (none: where the calibration found it), moved by the slip for cameras on the

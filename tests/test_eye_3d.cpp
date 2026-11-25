@@ -399,6 +399,26 @@ TEST_CASE("an eye population: read from its JSON, and the sizes an eye has are s
   CHECK(mouse.plausible());
 }
 
+TEST_CASE("a kind of eye gives the defaults before a calibration: its typical eye and where its eyes are") {
+  for (const std::string& name : EyePopulations::instance().names()) {
+    const EyePopulation& pop = *EyePopulations::instance().find(name);
+    INFO(name);
+    for (const int eye : {0, 1}) {
+      const Eye3D typical = pop.typical_eye(eye);
+      CHECK_THAT(typical.shape.pupil_distance_mm, WithinAbs(pop.shape().pupil_distance_mm, 1e-12));
+      CHECK_THAT(typical.iris_mm, WithinAbs(pop.iris_mm(), 1e-12));
+      CHECK_THAT(typical.kappa_h, WithinAbs(eye == 0 ? pop.kappa_h_deg : -pop.kappa_h_deg, 1e-12));  // nasal: the left eye's to the right
+      CHECK_THAT(typical.reach_ratio, WithinAbs(pop.reach_ratio.mean, 1e-12));
+    }
+    const EyePlaces places = usual_eye_places(pop.eye_distance_mm());
+    CHECK_THAT(places[0].y - places[1].y, WithinAbs(pop.eye_distance_mm(), 1e-12));
+    CHECK_THAT(places[0].y + places[1].y, WithinAbs(0.0, 1e-12));
+  }
+  // The human's and Le Grand's eyes are the 63 mm the head model has always had (to 0.02 mm); a mouse's are not.
+  CHECK_THAT(usual_eye_places(EyePopulations::instance().human().eye_distance_mm())[0].y, WithinAbs(usual_eye_places()[0].y, 0.02));  // 5.34 x 11.8 = 63.01
+  if (const EyePopulation* mouse = EyePopulations::instance().find("mouse")) CHECK(mouse->eye_distance_mm() < 20.0);
+}
+
 TEST_CASE("an edited eye population is kept whole in the settings, and the program's come from its database file") {
   // The database: the file the program ships (populations/eye-models.json), the human first, the default.
   const auto names = EyePopulations::instance().names();

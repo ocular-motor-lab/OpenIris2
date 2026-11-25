@@ -1713,8 +1713,9 @@ Json Tracker::cameras_iris() {
       if (source_) eye_seen = source_->eye_seen_by(im.camera);
     }
     const double side = eye_seen == 0 ? 0.5 : eye_seen == 1 ? -0.5 : 0.0;
+    const EyePopulation kind = population_of(*snap);  // the subject's kind of eye: where its eyes are and how far its apex is
     const double distance =
-        norm(Vec3{.x = rig.x, .y = rig.y - side * kTypicalEyeDistanceMm, .z = rig.z}) - EyeShape{}.apex_mm();
+        norm(Vec3{.x = rig.x, .y = rig.y - side * kind.eye_distance_mm(), .z = rig.z}) - kind.shape().apex_mm();
     Json eyes = Json::array();
     for (int v = 0; v < layout.view_count(); ++v) {
       if (s.info.views[static_cast<std::size_t>(v)].camera != im.camera) continue;
@@ -1777,7 +1778,7 @@ Json Tracker::cameras_by_iris(const Json& p) {
       for (const double x : widths) sum += x;
       const double iris_px = sum / static_cast<double>(widths.size());  // a camera that sees both eyes: their mean
       const int eye = source_->eye_seen_by(c);
-      const double iris_mm = kTypicalIrisMm;  // assumed: nobody knows their own (PLUGINS-SPEC 8.13)
+      const double iris_mm = population_of(*snap).iris_mm();  // assumed: nobody knows their own (PLUGINS-SPEC 8.13): the subject's kind of eye's
       // The camera where the rig has it: only its focal length (the PI, 2026-11-23).
       CameraRig rig;
       double distance = kNaN;
@@ -1855,7 +1856,7 @@ Json Tracker::cameras_target(const Json& p) {
       if (source_) eye = source_->eye_seen_by(im.camera);
     }
     // The camera from the eye's center as the rig says now, to start the distance from.
-    const Vec3 eye_center = eye >= 0 ? usual_eye_places()[static_cast<std::size_t>(eye)] : Vec3{.x = 0.0, .y = 0.0, .z = 0.0};
+    const Vec3 eye_center = eye >= 0 ? usual_eye_places(population_of(*snap).eye_distance_mm())[static_cast<std::size_t>(eye)] : Vec3{.x = 0.0, .y = 0.0, .z = 0.0};
     Json c = {{"camera", im.camera},
               {"eye", eye == 0 ? "left" : eye == 1 ? "right" : "both"},
               {"mirror", rig.mirror},

@@ -22,8 +22,10 @@ void screen_to_fick(double x, double y, double distance, double& h_deg, double& 
   v_deg = std::atan2(y, std::hypot(distance, x)) * kDegPerRad;
 }
 
-EyePlaces usual_eye_places() {
-  const double half = kTypicalEyeDistanceMm / 2;
+EyePlaces usual_eye_places() { return usual_eye_places(kTypicalEyeDistanceMm); }
+
+EyePlaces usual_eye_places(double eye_distance_mm) {
+  const double half = eye_distance_mm / 2;
   return {Vec3{.x = 0, .y = half, .z = 0}, Vec3{.x = 0, .y = -half, .z = 0}};  // the left eye to the subject's left, +y
 }
 

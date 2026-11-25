@@ -30,6 +30,16 @@ EyeShape EyePopulation::shape() const {
   return EyeShape::from_cornea(mm(cornea_offset), mm(cornea_radius), iris_mm(), mm(pupil_offset));
 }
 
+Eye3D EyePopulation::typical_eye(int eye) const {
+  Eye3D e;
+  e.shape = shape();
+  e.iris_mm = iris_mm();
+  e.kappa_h = kappa_h_of(eye);
+  e.kappa_v = kappa_v_deg;
+  e.reach_ratio = reach_ratio.mean;
+  return e;
+}
+
 EyePopulation EyePopulation::from_json(const Json& j) {
   if (!j.is_object() || !j.contains("name") || !j["name"].is_string() || j["name"].get<std::string>().empty()) {
     throw std::runtime_error("an eye population needs a \"name\"");
@@ -55,6 +65,12 @@ EyePopulation EyePopulation::from_json(const Json& j) {
   if (kappa == j.end() || !kappa->is_object() || !kappa->contains("h") || !kappa->contains("v") || !kappa->contains("sd")) {
     throw std::runtime_error("an eye population needs \"kappa_deg\" with h, v and sd");
   }
+  const auto orbit = j.find("orbit_deg");
+  if (orbit == j.end() || !orbit->is_object() || !orbit->contains("h") || !orbit->contains("v") || !(*orbit)["h"].is_number() || !(*orbit)["v"].is_number()) {
+    throw std::runtime_error("an eye population needs \"orbit_deg\" with h and v: the direction its orbit opens in the head (0, 0 straight ahead)");
+  }
+  p.orbit_h_deg = (*orbit)["h"].get<double>();
+  p.orbit_v_deg = (*orbit)["v"].get<double>();
   p.kappa_h_deg = (*kappa)["h"].get<double>();
   p.kappa_v_deg = (*kappa)["v"].get<double>();
   p.kappa_sd_deg = (*kappa)["sd"].get<double>();
@@ -96,6 +112,7 @@ Json EyePopulation::to_json() const {
           {"iris_radius", value_json(iris_radius)},
           {"pupil_offset", value_json(pupil_offset)},
           {"kappa_deg", {{"h", kappa_h_deg}, {"v", kappa_v_deg}, {"sd", kappa_sd_deg}}},
+          {"orbit_deg", {{"h", orbit_h_deg}, {"v", orbit_v_deg}}},
           {"eye_distance", value_json(eye_distance)},
           {"optics", {{"lens_depth", value_json(optics.lens_depth)},
                       {"lens_thickness", value_json(optics.lens_thickness)},

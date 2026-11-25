@@ -17,6 +17,7 @@ follow from the cornea, the iris and the pupil's offset** (PLUGINS-SPEC 8.5.4):
 | `cornea_offset`, `cornea_radius`, `iris_radius`, `pupil_offset`, `eye_distance` | `mean`, `sd`: in units of the scale. The cornea's center from the eye's rest center; the cornea's radius; half the iris's width (white to white: the limbus's ring); how far behind the limbus's plane the pupil as the camera sees it is; the eyes' distance (between the eyeballs' centers) |
 | `reach_ratio` | `mean`, `sd`: the pupil's reach up and down over its reach aside, no unit |
 | `kappa_deg` | `h` (nasal), `v`, `sd` |
+| `orbit_deg` | `h`, `v`: the direction the orbit (the lids and the face) opens in the head, degrees from straight ahead, temporal and up positive; 0, 0 where it opens ahead (the human, Le Grand). No width. Required |
 | `pupil_min`, `pupil_max` | the pupil's smallest and largest diameter over the radius (`sd` 0 where unknown) |
 | `optics` | the lens, for the P4 image of DPI: `lens_depth` (the lens's front, behind the cornea's apex), `lens_thickness`, `lens_front_radius`, `lens_back_radius`, each `mean`, `sd` as a fraction of the radius; `lens_index` and `cortex_index`, `mean` only. **Required**: an entry without it is refused. The surfaces need not close into a lens; both radii must clear half the largest pupil's diameter. Nothing reads it yet: the renderer and DPI still use Le Grand's numbers |
 

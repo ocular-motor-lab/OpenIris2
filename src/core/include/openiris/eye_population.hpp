@@ -44,6 +44,10 @@ struct EyePopulation {
   double kappa_h_deg = 5.0;         ///< Nasal, the line of sight from the pupil's axis.
   double kappa_v_deg = 0.0;
   double kappa_sd_deg = 2.0;        ///< Each component's width.
+  /// The direction the orbit (the lids and the face around the eye) opens in the head, degrees from straight ahead, temporal + (h) and up + (v):
+  /// 0, 0 for the human, whose orbit opens ahead; a mouse's pupil looks about 64 deg to the side while its lids open ahead of it otherwise. A head
+  /// parameter that varies by species; no width.
+  double orbit_h_deg = 0.0, orbit_v_deg = 0.0;
   PopulationValue eye_distance;     ///< Between the eyeballs' centers, over R.
   /// The lens, for the fourth Purkinje image (P4: the lens's posterior surface is its mirror; DPI-SPEC 9): lengths over R along the axis,
   /// the front surface `lens_depth` behind the cornea's apex, the surfaces' radii positive, the two refractive indices (no unit; no
@@ -67,6 +71,9 @@ struct EyePopulation {
   [[nodiscard]] double iris_mm() const { return 2.0 * iris_radius.mean * radius_mm; }
   [[nodiscard]] double limbus_depth_mm() const { return EyeShape::limbus_depth_mm(mm(cornea_offset), mm(cornea_radius), iris_mm()); }
   [[nodiscard]] double globe_radius_mm() const { return EyeShape::globe_radius_mm(mm(cornea_offset), mm(cornea_radius), iris_mm()); }
+  /// Eye `eye`'s (0 left, 1 right) typical eye: this population's mean shape, iris, kappa and reach ratio, where a calibration starts it and
+  /// what the readers take before one (place and camera are the caller's).
+  [[nodiscard]] Eye3D typical_eye(int eye) const;
   [[nodiscard]] double eye_distance_mm() const { return eye_distance.mean * radius_mm; }
   /// Eye `eye`'s (0 left, 1 right) kappa, nasal: the left eye's to the right (+ in Fick's h), the right's to the left.
   [[nodiscard]] double kappa_h_of(int eye) const { return eye == 0 ? kappa_h_deg : -kappa_h_deg; }

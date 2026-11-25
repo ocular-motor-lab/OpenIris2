@@ -486,9 +486,10 @@ struct GlobeSetup {
 };
 /// Eye `eye`'s globe as camera `camera` sees it: the eye model's place and shape, projected through
 /// this camera (the model's own pixel size in its own camera, the rig's elsewhere); calibrated
-/// without the camera's pose, only in its own camera. False when nothing places it there.
+/// without the camera's pose, only in its own camera. False when nothing places it there. Before a calibration the eye is
+/// `default_eye` (a population's typical eye: `EyePopulation::typical_eye`) when given, else Le Grand's.
 bool globe_setup(const SampleBlock& sample, const Rig& rig, const Model* model, const Model* head_model, int eye,
-                 int camera, GlobeSetup& out);
+                 int camera, GlobeSetup& out, const Eye3D* default_eye = nullptr);
 /// Where the globe of `setup` shows now, with the head's pose (cameras on the world; none: where the
 /// calibration found the head) and the slip (cameras on the head). Reuses `out`'s room for the
 /// lights (nothing allocated once warmed up).

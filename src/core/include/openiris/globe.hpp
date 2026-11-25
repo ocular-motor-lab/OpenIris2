@@ -84,6 +84,10 @@ class GlobeOf {
   std::shared_ptr<const Rig> rig_;
   std::shared_ptr<const Model> model_, head_model_;
   int camera_ = -2;
+  /// The subject's kind of eye as of the last call by a step's view (`subject.population`, and its edited text): the default eye is its typical one.
+  std::string population_key_;
+  Eye3D default_eye_;
+  bool has_default_eye_ = false;
   GlobeSetup setup_;
   GlobeInView globe_;
   GlobeInView found_;
