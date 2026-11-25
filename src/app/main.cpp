@@ -10250,13 +10250,15 @@ class App {
 
   void draw_settings_tab(Tab tab) {
     const bool can_change = idle() && !busy_;
+    // The steps change while tracking too (the live side is made again for them); not while recording or calibrating.
+    const bool can_edit_steps = can_change || (stats_.state == oi::State::Tracking && !busy_);
     switch (tab) {
       case Tab::Main:
         draw_profile_tab();
         return;
       case Tab::Acquiring:
       case Tab::Processing:
-        draw_tracking_steps(can_change);
+        draw_tracking_steps(can_change, can_edit_steps);
         return;
       case Tab::Plugins:
         draw_plugins_tab(can_change);
@@ -11291,7 +11293,7 @@ class App {
     return avail.x - std::clamp(avail.x * 0.34f, 300.0f, 430.0f) - 14.0f;
   }
 
-  void draw_tracking_steps(bool can_change) {
+  void draw_tracking_steps(bool can_change, bool can_edit_steps) {
     std::vector<FlowNode> nodes = flow_nodes();
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     ImGui::BeginChild("##diagram", ImVec2(profile_drawing_width(avail), 0));
@@ -11351,7 +11353,7 @@ class App {
     }
     auto card = [&](const StepView& st) {
       if (!want(st.id)) return;
-      draw_step_card(st, steps, nodes, owners, can_change);
+      draw_step_card(st, steps, nodes, owners, can_edit_steps);
     };
 
     // The source: which one, its own settings, what each camera sees and the camera controls.
@@ -11447,7 +11449,7 @@ class App {
       }
     }
     if (selected_step_ == "#add") {
-      draw_add_step(nodes, can_change);
+      draw_add_step(nodes, can_edit_steps);
       drew = true;
     }
     if (!drew) {
@@ -11941,7 +11943,7 @@ class App {
     }
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-      ui::tooltip(can_change ? "Take this step out of the profile, with its settings." : "Steps change only while stopped.");
+      ui::tooltip(can_change ? "Take this step out of the profile, with its settings." : "Steps change while stopped or tracking, not while recording or calibrating.");
     }
   }
 

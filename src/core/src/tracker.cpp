@@ -283,6 +283,17 @@ Tracker::Tracker() {
         add("source");
       }
       if (path.rfind("recording.", 0) == 0) add("recording");
+      // A camera's mounting (CameraRig::rotation) is what its frames are turned by: the live side follows (rotate_camera).
+      // Its mirror says what its image is: what was fitted to the other is forgotten when a person changes it.
+      if (path.rfind("rig.camera", 0) == 0) {
+        const int camera = std::atoi(path.c_str() + 10);
+        const bool by_person = c.origin == ChangeOrigin::Ui || c.origin == ChangeOrigin::Remote;
+        if (path == camera_rig_prefix(camera) + "rotation" && std::holds_alternative<std::string>(value)) {
+          rotate_camera(camera, std::atoi(std::get<std::string>(value).c_str()), by_person);
+        } else if (path == camera_rig_prefix(camera) + "mirror" && by_person) {
+          forget_models("", "camera " + std::to_string(camera) + " " + (std::get<bool>(value) ? "sees through a mirror now" : "sees the eye directly now"));
+        }
+      }
       if (path == "recording.folder" || path == "profiles.folder") add("engine");
       // Procedures' targets; the rig's, the cameras' model calibration.list gives (an interface draws the eye
       // model through it).
@@ -427,7 +438,10 @@ Json Tracker::step_lists() const {
 void Tracker::set_steps(const Json& lists, bool keep_missing) {
   std::lock_guard lifecycle(lifecycle_mutex_);
   const State s = states_.state();
-  if (s != State::Idle && s != State::Error) throw CommandError("stop tracking before changing the pipeline");
+  // While tracking, the live side is made again with the new steps (with_live_side_paused); recording and a
+  // calibration keep what they run on.
+  const bool live = s == State::Tracking;
+  if (s != State::Idle && s != State::Error && !live) throw CommandError("stop recording or the calibration before changing the pipeline");
   if (!lists.is_object()) throw CommandError("the steps are {\"frameset\": [...], \"eye\": [...], \"calibration\": [...], \"analysis\": [...]}");
   // Checked first, all of them: nothing changes if one is wrong.
   std::vector<MissingStep> missing;
@@ -466,11 +480,25 @@ void Tracker::set_steps(const Json& lists, bool keep_missing) {
   const bool pipeline = lists.contains("frameset") || lists.contains("eye");
   const bool calibration = lists.contains("calibration");
   const bool analysis = lists.contains("analysis");
+  const bool was_color = color_wanted_.load(std::memory_order_relaxed);
+  auto edit = [&] {
   try {
     if (pipeline) make_pipelines();
     if (calibration) make_calibrations();
     if (analysis) make_analysis();
     declare_plugins();
+    if (live) {
+      // What can't run, or needs the cameras to send color they weren't asked for, doesn't replace what runs now.
+      if (const auto problems = plugin_problems(); !problems.empty()) {
+        std::string message = "the steps don't fit together:";
+        for (const auto& p : problems) message += " " + p + ";";
+        message.pop_back();
+        throw CommandError(message);
+      }
+      if (color_wanted_.load(std::memory_order_relaxed) != was_color) {
+        throw CommandError("a step that uses color (or none now) changes what the cameras send: stop tracking first");
+      }
+    }
   } catch (...) {
     {
       std::lock_guard lock(profile_mutex_);
@@ -484,6 +512,9 @@ void Tracker::set_steps(const Json& lists, bool keep_missing) {
     declare_plugins();
     throw;
   }
+  };
+  if (live) with_live_side_paused(edit);
+  else edit();
   add_event("core", "pipeline: " + step_lists().dump());
   changed(calibration ? std::vector<std::string>{"steps", "profile", "calibration"} : std::vector<std::string>{"steps", "profile"});
 }
@@ -1199,7 +1230,89 @@ void Tracker::build_analysis() {
 }
 
 int Tracker::camera_rotation(int camera) const {
-  return camera < 0 ? 0 : oi::camera_rig(*settings_.snapshot(), camera).rotation;
+  return camera >= 0 && camera < kMaxCameras ? rotation_[static_cast<std::size_t>(camera)].load(std::memory_order_relaxed) : 0;
+}
+
+void Tracker::forget_models(const std::string& id, const std::string& why) {
+  if (!id.empty()) models_.clear(id);
+  else models_.clear_all();
+  // On a file playing, as a fit on it: the models are the person's from now on, and the
+  // recording's no longer come back as it plays or jumps (SPEC 16.9; the PI, 2026-11-23:
+  // "i reset the eye model … after scrolling it came back again").
+  bool on_file = false;
+  {
+    std::lock_guard lock(profile_mutex_);
+    on_file = playback_.has_value();
+  }
+  if (on_file && !calibrated_on_file_.exchange(true)) {
+    add_event("calibration", "models set on the file: they hold for every frame (a recording's own set aside)");
+  }
+  Event e;
+  e.source = "model";
+  e.frame_number = timeline_frame();
+  e.message = (!id.empty() ? "model reset: " + id : std::string("models reset")) + (why.empty() ? "" : ": " + why);
+  e.data = !id.empty() ? Json{{"id", id}, {"model", nullptr}} : Json{{"all", true}};
+  add_event(std::move(e));
+  changed({"calibration"});
+}
+
+void Tracker::rotate_camera(int camera, int degrees, bool by_person) {
+  const int was = camera_rotation(camera);
+  if (camera < 0 || camera >= kMaxCameras || degrees == was) return;
+  auto apply = [&] {
+    rotation_[static_cast<std::size_t>(camera)].store(degrees, std::memory_order_relaxed);
+    if (!by_person) return;
+    // A person remounted the camera: its image's axes are new. The eyes' regions turn with the image (the first view
+    // of each eye this camera shows, as views() reads them); what was fitted to the old axes is forgotten, never
+    // carried over (the PI, 2026-11-25: nobody remounts a camera and expects the calibration to hold).
+    int raw_w = 0, raw_h = 0;
+    {
+      std::shared_lock lock(source_mutex_);
+      if (source_) {
+        const auto cams = source_->cameras();
+        if (camera < static_cast<int>(cams.size())) {
+          raw_w = cams[static_cast<std::size_t>(camera)].width;
+          raw_h = cams[static_cast<std::size_t>(camera)].height;
+        }
+      }
+    }
+    const int turn = ((degrees - was) % 360 + 360) % 360;
+    if (raw_w > 0 && raw_h > 0) {
+      int old_w = raw_w, old_h = raw_h;
+      rotated_size(old_w, old_h, was);
+      const auto mapping = eye_mapping();
+      for (Eye e : kEyes) {
+        if (mapping[static_cast<std::size_t>(index(e))].camera != camera) continue;
+        const std::string p = std::string("eyes.") + to_string(e) + ".";
+        const auto snap = settings_.snapshot();
+        auto num = [&](const char* k) {
+          const int i = snap->index_of(p + k);
+          return i < 0 ? 0 : static_cast<int>(std::get<std::int64_t>(snap->value(i)));
+        };
+        const Rect region{num("x"), num("y"), num("width"), num("height")};
+        if (region.empty()) continue;
+        const Rect moved = rotated_rect(region, old_w, old_h, turn);
+        (void)settings_.set({{p + "x", std::int64_t{moved.x}}, {p + "y", std::int64_t{moved.y}},
+                             {p + "width", std::int64_t{moved.width}}, {p + "height", std::int64_t{moved.height}}},
+                            ChangeOrigin::Code);
+      }
+    }
+    forget_models("", "camera " + std::to_string(camera) + " is mounted " + std::to_string(degrees) + "° now");
+  };
+  std::lock_guard lifecycle(lifecycle_mutex_);
+  if (states_.state() == State::Tracking) {
+    with_live_side_paused(apply);
+  } else {
+    apply();
+  }
+}
+
+void Tracker::sync_rotations() {
+  const auto snap = settings_.snapshot();
+  for (int c = 0; c < kMaxCameras; ++c) {
+    if (snap->index_of(camera_rig_prefix(c) + "rotation") < 0) break;
+    rotation_[static_cast<std::size_t>(c)].store(oi::camera_rig(*snap, c).rotation, std::memory_order_relaxed);
+  }
 }
 
 std::vector<CameraInfo> Tracker::camera_infos() const {
@@ -3007,6 +3120,7 @@ void Tracker::reset_rig(int camera) {
 void Tracker::sync_camera_views(bool reset) {
   std::shared_lock lock(source_mutex_);
   if (!source_) return;
+  sync_rotations();
   // The rig set from the source when it was chosen, the profile's over it: only cameras new since.
   sync_rig(*source_, false);
   const auto snap = settings_.snapshot();
@@ -3487,8 +3601,86 @@ void Tracker::fail(const std::string& message) {
   if (analysis_queue_) analysis_queue_->close();
 }
 
+void Tracker::make_live_side(const SettingsSnapshot& snap, const std::vector<CameraInfo>& cams) {
+  {
+    std::lock_guard lock(data_mutex_);  // samples of the old data (their layout is the old one's)
+    latest_.reset();
+    history_.clear();
+  }
+  {
+    std::lock_guard lock(pool_mutex_);  // stats_json() reads the queue sizes from other threads
+    live_mailbox_ = std::make_unique<Mailbox<FrameSet>>();
+    live_queue_ = std::make_unique<BoundedQueue<FrameSet>>(8);
+    // Samples for the analysis steps and calibration procedures: 1 s at 1000 Hz. The queue holds
+    // the live path's samples themselves (shared): the pool has room for a full queue and the
+    // ones in flight, allocated here, once. The old queue goes first: its samples are the old pool's.
+    constexpr std::size_t kAnalysisQueue = 1024;
+    analysis_queue_.reset();
+    SampleLayoutPtr layout;
+    {
+      std::lock_guard profile(profile_mutex_);
+      layout = layout_;
+    }
+    // The window of the past (PLUGINS-SPEC 23.3): the longest any eye step declared, at the
+    // cameras' rate, kept in a ring sized here. Its samples are the old pool's: let go first.
+    past_.clear();
+    ahead_.clear();
+    ahead_queue_.reset();
+    const std::size_t past = past_capacity(snap, cams);
+    // The steps that read ahead (23.3): each one's windows and delay, live or reprocessing
+    // (decision 3); the samples they keep, for the longest past and delay, at the cameras' rate.
+    constexpr std::size_t kAheadQueue = 1024;
+    std::vector<AheadStep> ahead_steps;
+    double longest = 0.0;
+    for (const auto& w : ahead_windows(snap, reprocessing_.load())) {
+      AheadStep a;
+      a.step = w.step;
+      a.ahead = w.ahead;
+      a.past = w.past_ms / 1000.0;
+      a.lookahead = w.lookahead_ms / 1000.0;
+      a.delay = w.delay_ms / 1000.0;
+      // Its instance in each view's pipeline: the eye steps after the live path's, in order.
+      const std::size_t at = live_eye_steps_ + static_cast<std::size_t>(w.ahead);
+      for (auto& p : pipelines_) a.views.push_back(p ? p->stage(at) : nullptr);
+      longest = std::max(longest, a.past + a.delay);
+      ahead_steps.push_back(std::move(a));
+    }
+    const bool ahead = !ahead_steps.empty();
+    const std::size_t kept =
+        ahead ? static_cast<std::size_t>(std::ceil(std::min(longest, 60.0) / past_period_ * 1.25)) + 8 : 0;
+    // Room for every sample the analysis and the recorder can be holding, those in flight, those
+    // the window of the past keeps, and those waiting for the steps that read ahead.
+    // Replaced while some of its samples are held elsewhere (a listener, a client): kept until they're back.
+    std::erase_if(retired_sample_pools_, [](const auto& p) { return p->available() == p->capacity(); });
+    if (sample_pool_ && sample_pool_->available() < sample_pool_->capacity()) retired_sample_pools_.push_back(std::move(sample_pool_));
+    sample_pool_ = std::make_unique<SamplePool>(
+        layout, kAnalysisQueue + kRecorderDataQueue + 64 + past + (ahead ? kAheadQueue + kept : 0));
+    past_.reserve(past);
+    analysis_queue_ = std::make_unique<BoundedQueue<SampleRef>>(kAnalysisQueue);  // calibrations collect here too
+    ahead_.configure(std::move(ahead_steps), kept, past_period_);
+    if (ahead) ahead_queue_ = std::make_unique<BoundedQueue<SampleRef>>(kAheadQueue);
+    ahead_running_ = ahead;
+    ahead_pushed_ = 0;
+  }
+  plan_ahead_consumers();
+  helper_quit_ = false;
+  helper_job_ = std::make_unique<Signal>();
+  helper_done_ = std::make_unique<Signal>();
+  // Spinning only buys latency in real time; offline it would just take cores from processing.
+  // With fewer than 6 cores, the spinning threads (live, helper) would compete with the cameras,
+  // recording and UI for too few cores: don't spin there.
+  const unsigned cores = std::thread::hardware_concurrency();
+  spin_seconds_ = pacing_ == Pacing::RealTime && (cores == 0 || cores >= 6)
+                      ? std::get<double>(snap.value(settings_.index_of("engine.live_spin"))) / 1000.0
+                      : 0.0;
+}
+
 void Tracker::start(Pacing pacing, const std::string& record_name) {
   std::lock_guard lifecycle(lifecycle_mutex_);
+  sync_rotations();  // how the cameras are mounted, before anything reads the frames' sizes
+  // The cameras the source has now (a rig's settings may have changed them), their rig and what each sees: while idle, when what
+  // the cameras share (the lights) can still change; once starting it can't, and a source changed since would keep the old lights.
+  if (const State now = states_.state(); now == State::Idle || now == State::Error) sync_camera_views(false);
   if (!states_.transition(State::Starting)) {
     throw CommandError(std::string("can't start tracking while ") + to_string(states_.state()));
   }
@@ -3596,74 +3788,16 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
     {
       std::lock_guard lock(pool_mutex_);  // stats_json() reads the queue sizes from other threads
       ingest_ = std::make_unique<BoundedQueue<FrameRef>>(count);
-      live_mailbox_ = std::make_unique<Mailbox<FrameSet>>();
-      live_queue_ = std::make_unique<BoundedQueue<FrameSet>>(8);
-      // Samples for the analysis steps and calibration procedures: 1 s at 1000 Hz. The queue holds
-      // the live path's samples themselves (shared): the pool has room for a full queue and the
-      // ones in flight, allocated here, once. The old queue goes first: its samples are the old pool's.
-      constexpr std::size_t kAnalysisQueue = 1024;
-      analysis_queue_.reset();
-      SampleLayoutPtr layout;
-      {
-        std::lock_guard profile(profile_mutex_);
-        layout = layout_;
-      }
-      // The window of the past (PLUGINS-SPEC 23.3): the longest any eye step declared, at the
-      // cameras' rate, kept in a ring sized here. Its samples are the old pool's: let go first.
-      past_.clear();
-      ahead_.clear();
-      ahead_queue_.reset();
-      const std::size_t past = past_capacity(*snap, cams);
-      // The steps that read ahead (23.3): each one's windows and delay, live or reprocessing
-      // (decision 3); the samples they keep, for the longest past and delay, at the cameras' rate.
-      constexpr std::size_t kAheadQueue = 1024;
-      std::vector<AheadStep> ahead_steps;
-      double longest = 0.0;
-      for (const auto& w : ahead_windows(*snap, reprocessing_.load())) {
-        AheadStep a;
-        a.step = w.step;
-        a.ahead = w.ahead;
-        a.past = w.past_ms / 1000.0;
-        a.lookahead = w.lookahead_ms / 1000.0;
-        a.delay = w.delay_ms / 1000.0;
-        // Its instance in each view's pipeline: the eye steps after the live path's, in order.
-        const std::size_t at = live_eye_steps_ + static_cast<std::size_t>(w.ahead);
-        for (auto& p : pipelines_) a.views.push_back(p ? p->stage(at) : nullptr);
-        longest = std::max(longest, a.past + a.delay);
-        ahead_steps.push_back(std::move(a));
-      }
-      const bool ahead = !ahead_steps.empty();
-      const std::size_t kept =
-          ahead ? static_cast<std::size_t>(std::ceil(std::min(longest, 60.0) / past_period_ * 1.25)) + 8 : 0;
-      // Room for every sample the analysis and the recorder can be holding, those in flight, those
-      // the window of the past keeps, and those waiting for the steps that read ahead.
-      sample_pool_ = std::make_unique<SamplePool>(
-          layout, kAnalysisQueue + kRecorderDataQueue + 64 + past + (ahead ? kAheadQueue + kept : 0));
-      past_.reserve(past);
-      analysis_queue_ = std::make_unique<BoundedQueue<SampleRef>>(kAnalysisQueue);  // calibrations collect here too
-      ahead_.configure(std::move(ahead_steps), kept, past_period_);
-      if (ahead) ahead_queue_ = std::make_unique<BoundedQueue<SampleRef>>(kAheadQueue);
-      ahead_running_ = ahead;
-      ahead_pushed_ = 0;
     }
-    plan_ahead_consumers();
+    sync_sequence_ = 0;
+    make_live_side(*snap, cams);
     // A file that played to its end starts again from the beginning (SPEC 16.4).
     if (finished_.load() && source_->capabilities().seekable) source_->seek(0);
     source_ended_ = false;
     seeks_at_start_ = seeks_.load(std::memory_order_relaxed);
     file_clock_ = source_->capabilities().seekable;
-    helper_quit_ = false;
     finished_ = false;
     cameras_active_ = static_cast<int>(cams.size());
-    helper_job_ = std::make_unique<Signal>();
-    helper_done_ = std::make_unique<Signal>();
-    // Spinning only buys latency in real time; offline it would just take cores from processing.
-    // With fewer than 6 cores, the spinning threads (live, helper) would compete with the cameras,
-    // recording and UI for too few cores: don't spin there.
-    const unsigned cores = std::thread::hardware_concurrency();
-    spin_seconds_ = pacing == Pacing::RealTime && (cores == 0 || cores >= 6)
-                        ? std::get<double>(snap->value(settings_.index_of("engine.live_spin"))) / 1000.0
-                        : 0.0;
     running_ = true;
 
     // Recording from the very first frame (offline processing): create the recorder before any
@@ -3673,11 +3807,7 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
     request_fine_timer();
     fine_timer_ = true;
     source_->start(pacing);
-    analysis_thread_ = std::thread([this] { analysis_loop(); });
-    if (ahead_running_) ahead_thread_ = std::thread([this] { ahead_loop(); });
-    helper_thread_ = std::thread([this] { helper_loop(); });
-    live_thread_ = std::thread([this] { live_loop(); });
-    sync_thread_ = std::thread([this] { sync_loop(); });
+    start_live_threads();
     const double started = now();
     for (auto& t : last_frame_at_) t.store(started, std::memory_order_relaxed);
     for (int c = 0; c < static_cast<int>(cams.size()); ++c) {
@@ -3729,6 +3859,17 @@ void Tracker::join_threads() {
   }
   camera_threads_.clear();
   if (sync_thread_.joinable()) sync_thread_.join();
+  join_live_side();
+  if (ingest_) ingest_->clear();
+  if (live_queue_) live_queue_->clear();
+  if (fine_timer_) {
+    release_fine_timer();
+    fine_timer_ = false;
+  }
+}
+
+
+void Tracker::join_live_side() {
   if (live_mailbox_) live_mailbox_->close();
   if (live_queue_) live_queue_->close();
   if (live_thread_.joinable()) live_thread_.join();
@@ -3740,14 +3881,55 @@ void Tracker::join_threads() {
   if (ahead_thread_.joinable()) ahead_thread_.join();
   if (analysis_queue_) analysis_queue_->close();  // the analysis thread finishes what's queued
   if (analysis_thread_.joinable()) analysis_thread_.join();
-  if (ingest_) ingest_->clear();
-  if (live_queue_) live_queue_->clear();
-  if (fine_timer_) {
-    release_fine_timer();
-    fine_timer_ = false;
-  }
 }
 
+void Tracker::pause_live_side() {
+  pausing_ = true;  // so the ends of the live and analysis threads aren't the run's (source_ended_)
+  if (ingest_) (void)ingest_->push(FrameRef{});
+  if (sync_thread_.joinable()) sync_thread_.join();
+  join_live_side();
+  past_.clear();   // the window of the past's samples go back to the pool
+  ahead_.clear();  // and those the steps that read ahead kept
+  if (live_queue_) live_queue_->clear();
+  pausing_ = false;
+}
+
+void Tracker::start_live_threads() {
+  for (int slot = kMaxCameras; slot <= kMaxCameras + 3; ++slot) phases_[static_cast<std::size_t>(slot)].store(static_cast<int>(Phase::Idle));
+  analysis_thread_ = std::thread([this] { analysis_loop(); });
+  if (ahead_running_) ahead_thread_ = std::thread([this] { ahead_loop(); });
+  helper_thread_ = std::thread([this] { helper_loop(); });
+  live_thread_ = std::thread([this] { live_loop(); });
+  sync_thread_ = std::thread([this] { sync_loop(); });
+}
+
+void Tracker::with_live_side_paused(const std::function<void()>& change) {
+  const State s = states_.state();
+  if (s != State::Tracking) throw CommandError("this changes what the steps run on: stop recording or the calibration first");
+  {
+    std::lock_guard lock(procedure_mutex_);
+    if (run_.active) throw CommandError("this changes what the steps run on: let the calibration finish, or stop it, first");
+  }
+  if (finished_.load()) throw CommandError("tracking has finished: stop it before changing what the steps run on");
+  pause_live_side();
+  std::exception_ptr failure;
+  try {
+    change();
+  } catch (...) {
+    failure = std::current_exception();
+  }
+  // The data again, from the steps as they are now (a failed change left them as they were), and the threads.
+  const auto snap = settings_.snapshot();
+  const auto cams = camera_infos();
+  for (auto& stage : frameset_stages_) stage->reset();
+  for (auto& p : pipelines_) {
+    if (p) p->reset_all();
+  }
+  make_live_side(*snap, cams);
+  source_ended_ = false;
+  start_live_threads();
+  if (failure) std::rethrow_exception(failure);
+}
 
 std::size_t Tracker::past_capacity(const SettingsSnapshot& settings, const std::vector<CameraInfo>& cams) {
   std::vector<std::pair<double, std::string>> declared, frameset;
@@ -4323,8 +4505,8 @@ void Tracker::camera_loop(int camera) {
   bool waiting = false;
   bool recording_held_pool = false;
   const int cameras = static_cast<int>(camera_infos().size());
-  // How this camera is mounted (CameraRig::rotation): its frames are turned before anything sees them.
-  const int rotation = camera_rotation(camera);
+  // How this camera is mounted (CameraRig::rotation): its frames are turned before anything sees them. Read for
+  // every frame: it changes in a rebuild of the live side (rotate_camera), and the frame says which it was turned by.
   const CameraInfo raw = source_->cameras().at(static_cast<std::size_t>(camera));
   const std::uint64_t lead = offline_lead(pool_->capacity(), cameras);
   try {
@@ -4373,7 +4555,7 @@ void Tracker::camera_loop(int camera) {
         if (running_ && cameras_active_.fetch_sub(1) == 1) ingest_->close();
         return;
       }
-      f.writable()->rotate(rotation, raw.width, raw.height);
+      f.writable()->rotate(camera_rotation(camera), raw.width, raw.height);
       last_frame_at_[static_cast<std::size_t>(camera)].store(now(), std::memory_order_relaxed);
       const auto n = f->info().frame_number;
       if (have_last && n > last_number + 1) {
@@ -4470,14 +4652,20 @@ void Tracker::sync_loop() {
   // sync never allocates.
   std::array<Ring<FrameRef>, kMaxCameras> pending{Ring<FrameRef>(65), Ring<FrameRef>(65), Ring<FrameRef>(65), Ring<FrameRef>(65),
                                                   Ring<FrameRef>(65), Ring<FrameRef>(65), Ring<FrameRef>(65), Ring<FrameRef>(65)};
-  std::uint64_t sequence = 0;
   double rate_t0 = now();
   double next_drop_check = rate_t0 + 1.0;
   try {
     while (auto item = ingest_->pop()) {
       FrameRef f = std::move(*item);
+      if (!f) return;  // the mark pause_live_side() leaves: the frames behind it wait for the next sync thread
       const int cam = f->info().camera;
       if (cam < 0 || cam >= n) continue;
+      // A frame turned by what the camera's mounting was before a rotate_camera() isn't for the data this thread
+      // serves any more.
+      if (f->info().rotation != camera_rotation(cam)) {
+        unpaired_.fetch_add(1, std::memory_order_relaxed);
+        continue;
+      }
       pending[static_cast<std::size_t>(cam)].push_back(std::move(f));
 
       // Emit every complete set: all cameras' oldest frames share a frame number.
@@ -4509,7 +4697,7 @@ void Tracker::sync_loop() {
           refresh_regions();
         }
         FrameSet set;
-        set.sequence = sequence++;
+        set.sequence = sync_sequence_.fetch_add(1, std::memory_order_relaxed);
         set.camera_count = n;
         set.set_views(mapping);
         set.face_cameras = face_cameras;
@@ -4747,7 +4935,7 @@ void Tracker::live_loop() {
     }
     // The analysis thread says "finished" once it has seen every sample too: after the steps that
     // read ahead, when there are some (they close its queue once they've finished theirs).
-    source_ended_ = running_.load();
+    source_ended_ = running_.load() && !pausing_.load();
     if (ahead_running_) {
       ahead_queue_->close();
     } else {
@@ -4845,7 +5033,7 @@ void Tracker::analysis_loop() {
       a->close_spans(recorded_clock ? last_arrival : now(), last_frame, analysis_events_);
       emit(*a);
     }
-    if (source_ended_ && running_) {
+    if (source_ended_ && running_ && !pausing_) {
       finish_file_run(last_frame);  // a run through the file whose last frame didn't come: what came
       finished_ = true;
       add_event("core", "source ended: all frames processed");
@@ -6166,6 +6354,9 @@ Json Tracker::pipeline_config() const {
 
 void Tracker::register_commands() {
   const StateSet idle{State::Idle, State::Error};
+  // The steps can change while tracking (the live side is made again, with_live_side_paused); set_steps says why not
+  // while recording or calibrating.
+  const StateSet steps_change{State::Idle, State::Error, State::Tracking, State::Recording, State::Calibrating};
   const StateSet running{State::Tracking, State::Recording};
   // What a recording's data is made with (a model, the cameras) doesn't change while it records
   // (PLUGINS-SPEC 8.7, decision 2).
@@ -6328,7 +6519,7 @@ void Tracker::register_commands() {
                    }
                    return Json{{"available", available}, {"running", analysis_config()}};
                  }});
-  commands_.add({"analysis.set", "Choose the analysis steps: {\"steps\": [IDs]}.", idle, [this](const Json& p) {
+  commands_.add({"analysis.set", "Choose the analysis steps: {\"steps\": [IDs]}.", steps_change, [this](const Json& p) {
                    set_analysis(p.at("steps"));
                    return Json{{"running", analysis_config()}};
                  }});
@@ -6342,7 +6533,7 @@ void Tracker::register_commands() {
                    list["in_use"] = calibration_config();
                    return list;
                  }});
-  commands_.add({"calibration.set", "Choose the calibration steps: {\"steps\": [IDs]}.", idle, [this](const Json& p) {
+  commands_.add({"calibration.set", "Choose the calibration steps: {\"steps\": [IDs]}.", steps_change, [this](const Json& p) {
                    set_calibration(p.at("steps"));
                    return Json{{"in_use", calibration_config()}};
                  }});
@@ -6468,26 +6659,7 @@ void Tracker::register_commands() {
   commands_.add({"models.reset",
                  "Forget a model: {\"id\": \"oi/model/gaze_pupil\"}, or all of them without an id. Not while recording.",
                  not_recording, [this](const Json& p) {
-                   if (p.contains("id")) models_.clear(p["id"].get<std::string>());
-                   else models_.clear_all();
-                   // On a file playing, as a fit on it: the models are the person's from now on, and the
-                   // recording's no longer come back as it plays or jumps (SPEC 16.9; the PI, 2026-11-23:
-                   // "i reset the eye model … after scrolling it came back again").
-                   bool on_file = false;
-                   {
-                     std::lock_guard lock(profile_mutex_);
-                     on_file = playback_.has_value();
-                   }
-                   if (on_file && !calibrated_on_file_.exchange(true)) {
-                     add_event("calibration", "models set on the file: they hold for every frame (a recording's own set aside)");
-                   }
-                   Event e;
-                   e.source = "model";
-                   e.frame_number = timeline_frame();
-                   e.message = p.contains("id") ? "model reset: " + p["id"].get<std::string>() : "models reset";
-                   e.data = p.contains("id") ? Json{{"id", p["id"]}, {"model", nullptr}} : Json{{"all", true}};
-                   add_event(std::move(e));
-                   changed({"calibration"});
+                   forget_models(p.contains("id") ? p["id"].get<std::string>() : std::string(), "");
                    return calibration_list()["models"];
                  }});
   commands_.add({"pipeline.list",
@@ -6498,30 +6670,30 @@ void Tracker::register_commands() {
   commands_.add({"pipeline.set",
                  "Set the steps: {\"frameset\": [steps], \"eye\": [steps]} (either), each step {\"step\": ID, "
                  "\"component\": ID, \"inputs\": {output: step}} or a component's ID.",
-                 idle, [this](const Json& p) {
+                 steps_change, [this](const Json& p) {
                    set_pipeline(p);
                    return Json{{"in_use", pipeline_config()}};
                  }});
   commands_.add({"pipeline.add",
                  "Add a step: {\"component\": ID}, in the list of its kind, its inputs connected to the first steps that "
                  "produce them. Returns its ID (the component's, or with -2… for a second one).",
-                 idle, [this](const Json& p) { return Json{{"step", add_step(p.at("component").get<std::string>())}}; }});
+                 steps_change, [this](const Json& p) { return Json{{"step", add_step(p.at("component").get<std::string>())}}; }});
   commands_.add({"pipeline.remove", "Remove a step: {\"step\": ID}. The inputs it fed connect to another step, if one produces them.",
-                 idle, [this](const Json& p) {
+                 steps_change, [this](const Json& p) {
                    remove_step(p.at("step").get<std::string>());
                    return Json{{"in_use", pipeline_config()}};
                  }});
   commands_.add({"pipeline.connect",
                  "Connect a step's input: {\"step\": ID, \"input\": output ID, \"from\": the step it comes from, or "
                  "null for none}.",
-                 idle, [this](const Json& p) {
+                 steps_change, [this](const Json& p) {
                    connect_step(p.at("step").get<std::string>(), p.at("input").get<std::string>(), p.value("from", Json()));
                    return pipeline_list();
                  }});
   commands_.add({"pipeline.replace",
                  "Change a step's component, in its place: {\"step\": ID, \"component\": ID}. The steps reading what the "
                  "new component also produces keep reading it. Returns the step's ID.",
-                 idle, [this](const Json& p) {
+                 steps_change, [this](const Json& p) {
                    return Json{{"step", replace_step(p.at("step").get<std::string>(), p.at("component").get<std::string>())}};
                  }});
   commands_.add({"profile.list",

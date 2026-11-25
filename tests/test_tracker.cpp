@@ -872,7 +872,7 @@ TEST_CASE("what each camera sees decides which eye it tracks") {
   REQUIRE(views.back() == "nothing");
 }
 
-TEST_CASE("pipeline steps are added and removed, only while idle") {
+TEST_CASE("pipeline steps are added and removed, while idle or tracking (the live side is made again), not while recording") {
   Tracker t;
   const Json list = t.commands().invoke("pipeline.list");
   bool glints_available = false;
@@ -926,9 +926,15 @@ TEST_CASE("pipeline steps are added and removed, only while idle") {
   // Removed: what it fed connects to the first again.
   t.remove_step("glints.blob-2");
   REQUIRE(t.pipeline_list()["steps"]["gaze.eye_model"]["inputs"]["oi/glints"]["from"] == "glints.blob");
+  // While tracking they change too (the tests below); while recording they don't.
+  const auto dir = fs::temp_directory_path() / "openiris2-test-pipeline-recording";
+  fs::remove_all(dir);
+  REQUIRE(t.settings().set("recording.folder", dir.string()).empty());
   t.commands().invoke("tracking.start");
+  t.commands().invoke("recording.start");
   REQUIRE_THROWS_AS(t.commands().invoke("pipeline.remove", {{"step", "glints.blob"}}), CommandError);
   t.commands().invoke("tracking.stop");
+  fs::remove_all(dir);
 }
 
 TEST_CASE("torsion fits in a pipeline: it reads the pupil and the models, and without a reference says torsion isn't measured") {
@@ -1497,4 +1503,96 @@ TEST_CASE("live cameras that go quiet are said to, with the source's reason, and
   // Stopped: nothing counted.
   const auto stopped = t.stats().no_frames_s;
   CHECK((stopped.empty() || stopped[0] == 0.0));
+}
+
+// ---- Changes to what the steps run on, while tracking (the live side made again; the cameras keep grabbing) ----
+
+TEST_CASE("a camera's mounting changes while tracking: the frames turn, the numbering goes on, the models are forgotten") {
+  Tracker t;
+  Watchdog dog(t, 90);
+  t.settings().set("source.synthetic.frame_rate", 200.0);
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return t.stats().live_processed > 50; }, 5.0));
+  int width = 0, height = 0;
+  std::uint64_t before = 0;
+  {
+    const auto frames = t.latest_frames();
+    REQUIRE(!frames.empty());
+    width = frames[0]->width();
+    height = frames[0]->height();
+    before = frames[0]->info().frame_number;
+    CHECK(frames[0]->info().rotation == 0);
+  }
+  REQUIRE(width != height);
+  // The remounting by a person (the interface).
+  REQUIRE(t.settings().set("rig.camera0.rotation", std::string("90"), ChangeOrigin::Ui).empty());
+  REQUIRE(t.camera_rotation(0) == 90);
+  REQUIRE(t.state() == State::Tracking);
+  const std::uint64_t processed = t.stats().live_processed;
+  REQUIRE(wait_for([&] { return t.stats().live_processed > processed + 50; }, 5.0));
+  {
+    const auto frames = t.latest_frames();
+    REQUIRE(!frames.empty());
+    CHECK(frames[0]->width() == height);
+    CHECK(frames[0]->height() == width);
+    CHECK(frames[0]->info().rotation == 90);
+    CHECK(frames[0]->info().frame_number > before);  // the cameras never stopped
+  }
+  const auto cams = t.camera_infos();
+  CHECK(cams[0].width == height);
+  CHECK(cams[0].height == width);
+  // The other direction again, and it still stops cleanly.
+  REQUIRE(t.settings().set("rig.camera0.rotation", std::string("0"), ChangeOrigin::Ui).empty());
+  const std::uint64_t again = t.stats().live_processed;
+  REQUIRE(wait_for([&] { return t.stats().live_processed > again + 20; }, 5.0));
+  CHECK(t.latest_frames()[0]->width() == width);
+  t.commands().invoke("tracking.stop");
+  REQUIRE(t.state() == State::Idle);
+}
+
+TEST_CASE("the steps change while tracking: a step removed is gone from the next samples, a bad change leaves the run as it was") {
+  Tracker t;
+  Watchdog dog(t, 90);
+  t.settings().set("source.synthetic.frame_rate", 200.0);
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return t.stats().live_processed > 50; }, 5.0));
+  const std::uint64_t n = t.stats().live_processed;
+  t.commands().invoke("pipeline.remove", {{"step", "glints.blob"}});
+  REQUIRE(t.state() == State::Tracking);
+  REQUIRE(wait_for([&] { return t.stats().live_processed > n + 50; }, 5.0));
+  {
+    const auto s = t.latest_sample();
+    REQUIRE(s);
+    CHECK(s->read<out::PupilCenter>(Eye::Left).good());  // what stayed still tracks
+    CHECK_FALSE(s->read<out::Glints>(Eye::Left).good());  // what was removed doesn't
+  }
+  // A step that isn't there is refused, and the run goes on as before.
+  const std::uint64_t m = t.stats().live_processed;
+  CHECK_THROWS_AS(t.commands().invoke("pipeline.set", {{"eye", Json::array({"no.such.step"})}}), CommandError);
+  REQUIRE(t.state() == State::Tracking);
+  REQUIRE(wait_for([&] { return t.stats().live_processed > m + 50; }, 5.0));
+  // And one back.
+  t.commands().invoke("pipeline.add", {{"component", "glints.blob"}});
+  const std::uint64_t k = t.stats().live_processed;
+  REQUIRE(wait_for([&] { return t.stats().live_processed > k + 50; }, 5.0));
+  CHECK(t.latest_sample()->read<out::Glints>(Eye::Left).good());
+  t.commands().invoke("tracking.stop");
+  REQUIRE(t.state() == State::Idle);
+}
+
+TEST_CASE("what the steps run on doesn't change while recording") {
+  Tracker t;
+  Watchdog dog(t, 90);
+  t.settings().set("source.synthetic.frame_rate", 100.0);
+  const auto dir = fs::temp_directory_path() / "openiris2-test-rebuild-recording";
+  fs::remove_all(dir);
+  REQUIRE(t.settings().set("recording.folder", dir.string()).empty());
+  t.commands().invoke("tracking.start");
+  t.commands().invoke("recording.start");
+  REQUIRE(t.state() == State::Recording);
+  CHECK_THROWS_AS(t.commands().invoke("pipeline.remove", {{"step", "glints.blob"}}), CommandError);
+  CHECK_FALSE(t.settings().set("rig.camera0.rotation", std::string("180"), ChangeOrigin::Ui).empty());  // refused by its level
+  CHECK(t.camera_rotation(0) == 0);
+  t.commands().invoke("tracking.stop");
+  fs::remove_all(dir);
 }

@@ -176,8 +176,8 @@ void declare_camera_rig(Settings& s, int camera) {
     s.declare_choice(p + "rotation", "0", {"0", "90", "180", "270"},
                      "How the camera is mounted: its images are turned clockwise by this many degrees (upside down: 180; on "
                      "its side: 90 or 270) before anything sees them, so every view, step and recording has the eye upright. "
-                     "The mirror, the pose and the lens below describe the image as turned. Changes only while not tracking.",
-                     Live::Idle);
+                     "The mirror, the pose and the lens below describe the image as turned. While tracking, the steps are made again for it and what was fitted is forgotten.",
+                     kRigLive);
   }
   s.declare_double(p + "x", d.x, -3000, 3000, "mm",
                    "Where the camera is: forward of the point between the eyes, the head at rest (through a mirror, "

@@ -95,7 +95,6 @@ TEST_CASE("frame-set stages run before the eyes, can move them, and their measur
   t.settings().set("source.synthetic.frame_rate", 200.0);
   t.commands().invoke("tracking.start");
   REQUIRE(MoveEyesStage::resets > resets);
-  REQUIRE_THROWS_AS(t.commands().invoke("pipeline.set", {{"frameset", Json::array()}}), CommandError);
   REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 10));
   const auto s = t.latest_sample();
   t.commands().invoke("tracking.stop");

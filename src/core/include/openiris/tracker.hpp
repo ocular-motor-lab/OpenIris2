@@ -339,6 +339,9 @@ class Tracker {
   [[nodiscard]] std::vector<EyeRegion> views() const;
   /// The source's cameras as their frames come: the sensors' sizes turned by each camera's rotation (CameraRig::rotation).
   [[nodiscard]] std::vector<CameraInfo> camera_infos() const;
+  /// How each camera is mounted as its frames are turned now (CameraRig::rotation): what the grab threads
+  /// apply and the views and sizes follow. It changes with the setting while idle; while tracking, in the
+  /// rebuild that turns the live path's data with it (rotate_camera).
   [[nodiscard]] int camera_rotation(int camera) const;
   /// The analysis steps (run on live samples), as set_steps keeps them.
   [[nodiscard]] Json analysis_config() const;
@@ -663,6 +666,31 @@ class Tracker {
   void plan_traces();
   void fail(const std::string& message);
   void join_threads();
+  // The live side of a run (PLUGINS-SPEC 18): what the steps run on, apart from the hardware and the grab threads.
+  //  hardware: the source and its acquisition (camera_loop);
+  //  threads:  sync, live, helper, lookahead and analysis (the grab threads stay);
+  //  data:     the steps, the sample layout and pool, the queues after the ingest queue, the window of the past.
+  // A change to the data while tracking (the steps, a camera's rotation) pauses the threads, makes the data again and
+  // starts them: the cameras keep grabbing into the ingest queue, which holds what comes meanwhile.
+  /// Makes the data (everything after the ingest queue) and what the live threads need, from the steps as they are.
+  void make_live_side(const SettingsSnapshot& snap, const std::vector<CameraInfo>& cams);
+  void start_live_threads();
+  /// Stops the live threads, the sync thread by a mark in the ingest queue (frames behind it wait), the others as a
+  /// stop does: what is queued is processed first.
+  void pause_live_side();
+  void join_live_side();
+  /// pause_live_side(), `change`, then the data again and the threads. If `change` throws, they run again on what
+  /// they had, as `change` left it. Not while recording or calibrating; the caller holds lifecycle_mutex_.
+  void with_live_side_paused(const std::function<void()>& change);
+  /// The mounting of camera `camera` changed to `degrees` (rotate_camera's reactions to a change a person made:
+  /// the eyes' regions turn with the image, the models of the camera's geometry are forgotten).
+  void rotate_camera(int camera, int degrees, bool by_person);
+  void sync_rotations();  ///< camera_rotation()'s from the settings, for every camera declared.
+  void forget_models(const std::string& id, const std::string& why);  ///< "" for all of them.
+  std::array<std::atomic<int>, kMaxCameras> rotation_{};
+  std::atomic<std::uint64_t> sync_sequence_{0};  ///< The next frame set's sequence: continues across a pause.
+  std::atomic<bool> pausing_{false};             ///< The live threads are stopping to be made again, not for the run's end.
+  std::vector<std::unique_ptr<SamplePool>> retired_sample_pools_;  ///< Replaced while some samples were held elsewhere.
   /// Sizes the window of the past when tracking starts (PLUGINS-SPEC 23.3): each eye step's window
   /// (its ms, or its setting's), handed to the pipelines, and the samples to keep for the longest
   /// at the cameras' rate. 0 when no step reads the past.

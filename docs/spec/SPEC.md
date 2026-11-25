@@ -314,6 +314,18 @@ skip.
 
 Offline, every thread runs at normal priority.
 
+**Three layers, and the live side made again** (2026-11-25, the PI): a run is *hardware* (the source and its acquisition), *threads*
+and *data*. The data is what the steps run on: the steps and their state, the sample layout and its pool, the queues after the
+ingest queue, the window of the past. Changing the steps, or a camera's mounting (`rotation`), while tracking pauses the live
+threads (sync, live, helper, lookahead, analysis; a mark in the ingest queue stops the sync thread, what is queued is processed
+first), makes the data again from the steps as they are, and starts the threads: the source and the camera threads never stop, so
+the cameras keep grabbing into the ingest queue (which holds what comes meanwhile: 64 frames or more) and frame numbering goes on.
+A frame says by which rotation it was turned, and the sync thread drops one that isn't the current mounting's. Not while
+recording or while a calibration runs (they keep what they run on; refused with why), nor when a step's use of color changes what
+the cameras send, nor when the steps don't fit together (the run goes on as it was). Every step's state starts again (a later
+refinement: keep the state of the ones left alone). A camera's mounting or mirror changed by a person forgets the models (what was
+fitted to the other image), and the eyes' regions turn with the image.
+
 Rules:
 
 - **Synchronized cameras share one frame rate.** The cameras tracked together (eye cameras, a face

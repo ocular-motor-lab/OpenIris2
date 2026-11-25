@@ -70,6 +70,7 @@ void turn_plane(const std::uint8_t* in, int w, int h, int stride, int degrees, s
 }  // namespace
 
 void Frame::rotate(int degrees, int sensor_width, int sensor_height) {
+  info_.rotation = degrees;
   if (degrees == 0) return;
   const int w = width_, h = height_;
   thread_local std::vector<std::uint8_t> out;  // one per camera thread: no allocation once it has grown
