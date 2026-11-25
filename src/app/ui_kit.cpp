@@ -264,6 +264,62 @@ bool segmented(const char* id, const char* const* labels, int count, int* curren
   return changed;
 }
 
+bool turns(const char* id, const int* degrees, int count, int* current, float height) {
+  using namespace color;
+  if (height <= 0) height = ImGui::GetFrameHeight();
+  const float pad = 10.0f, arrow = height * 0.85f;
+  char text[8][16];
+  count = std::min(count, 8);
+  float total = 0;
+  for (int i = 0; i < count; ++i) {
+    std::snprintf(text[i], sizeof text[i], "%d°", degrees[i]);
+    total += pad + arrow + 4.0f + ImGui::CalcTextSize(text[i]).x + pad;
+  }
+  const ImVec2 a = ImGui::GetCursorScreenPos();
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  const float rounding = ImGui::GetStyle().FrameRounding;
+  dl->AddRectFilled(a, ImVec2(a.x + total + 4, a.y + height), kField, rounding);
+  bool changed = false;
+  float x = a.x + 2;
+  ImGui::PushID(id);
+  for (int i = 0; i < count; ++i) {
+    const ImVec2 ts = ImGui::CalcTextSize(text[i]);
+    const float w = pad + arrow + 4.0f + ts.x + pad;
+    ImGui::SetCursorScreenPos(ImVec2(x, a.y));
+    ImGui::PushID(i);
+    if (ImGui::InvisibleButton("##turn", ImVec2(w, height))) {
+      if (*current != i) changed = true;
+      *current = i;
+    }
+    const bool hovered = ImGui::IsItemHovered();
+    if (hovered) ui::tooltip("%s", degrees[i] == 0 ? "Not turned." : "Turned this many degrees clockwise: the arrow is where the top of the camera's sensor ends up.");
+    ImGui::PopID();
+    const bool selected = *current == i;
+    if (selected) {
+      dl->AddRectFilled(ImVec2(x, a.y + 2), ImVec2(x + w, a.y + height - 2), kAccent, rounding - 1);
+    } else if (hovered) {
+      dl->AddRectFilled(ImVec2(x, a.y + 2), ImVec2(x + w, a.y + height - 2), kFieldHover, rounding - 1);
+    }
+    const ImU32 ink = selected ? kOnAccent : kTextDim;
+    // An up arrow turned clockwise by the angle: its tail, its tip and the two corners of its head.
+    const float th = static_cast<float>(degrees[i]) * 3.14159265f / 180.0f;
+    const ImVec2 d(std::sin(th), -std::cos(th)), n(std::cos(th), std::sin(th));
+    const ImVec2 c(x + pad + arrow * 0.5f, a.y + height * 0.5f);
+    const float len = arrow * 0.36f, head = arrow * 0.26f;
+    const ImVec2 tail(c.x - d.x * len, c.y - d.y * len), tip(c.x + d.x * len, c.y + d.y * len);
+    const ImVec2 base(tip.x - d.x * head, tip.y - d.y * head);
+    dl->AddLine(tail, base, ink, 2.0f);
+    dl->AddTriangleFilled(tip, ImVec2(base.x + n.x * head * 0.75f, base.y + n.y * head * 0.75f),
+                          ImVec2(base.x - n.x * head * 0.75f, base.y - n.y * head * 0.75f), ink);
+    dl->AddText(ImVec2(x + pad + arrow + 4.0f, a.y + (height - ts.y) * 0.5f), ink, text[i]);
+    x += w;
+  }
+  ImGui::PopID();
+  ImGui::SetCursorScreenPos(a);
+  ImGui::Dummy(ImVec2(total + 4, height));
+  return changed;
+}
+
 void spinner(ImDrawList* dl, ImVec2 center, float radius, ImU32 col) {
   const float t = static_cast<float>(ImGui::GetTime()) * 5.0f;
   dl->PathArcTo(center, radius, t, t + 4.4f, 32);

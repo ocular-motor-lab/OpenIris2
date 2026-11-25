@@ -127,6 +127,9 @@ float reset_button_width();
 bool range_slider(const char* id, double* lo, double* hi, double min, double max, const char* text, int* last);
 /// A row of joined buttons, one selected (tabs, views). Returns true when the choice changed.
 bool segmented(const char* id, const char* const* labels, int count, int* current, float height = 0);
+/// A row of joined buttons for clockwise turns, `degrees` (0, 90, 180, 270), each an up arrow turned by it and its degrees, one
+/// selected: where the top of something ends up. Returns true when the choice changed.
+bool turns(const char* id, const int* degrees, int count, int* current, float height = 0);
 /// A spinning arc: something is starting or loading.
 void spinner(ImDrawList* dl, ImVec2 center, float radius, ImU32 col);
 /// Pulse 0..1 for blinking indicators.

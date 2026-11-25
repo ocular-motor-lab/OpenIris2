@@ -5459,7 +5459,19 @@ class App {
       case oi::ParamType::Choice: {
         // Each choice by its words when the setting names it ("Binocular" for binocular).
         const std::string& cur = std::get<std::string>(v);
-        if (ImGui::BeginCombo("##v", words ? words->c_str() : cur.c_str())) {
+        if (d.turns) {
+          // Clockwise turns (a camera's rotation): side by side, each an up arrow turned by it (ParamDesc::turns).
+          std::vector<int> degrees;
+          int at = 0;
+          for (std::size_t k = 0; k < d.choices.size(); ++k) {
+            degrees.push_back(std::atoi(d.choices[k].c_str()));
+            if (d.choices[k] == cur) at = static_cast<int>(k);
+          }
+          if (ui::turns("##v", degrees.data(), static_cast<int>(degrees.size()), &at)) {
+            nv = d.choices[static_cast<std::size_t>(at)];
+            changed = true;
+          }
+        } else if (ImGui::BeginCombo("##v", words ? words->c_str() : cur.c_str())) {
           for (const auto& c : d.choices) {
             const std::string* said = named_words(d.named, oi::Value(c));
             if (ImGui::Selectable(said ? said->c_str() : c.c_str(), c == cur)) {

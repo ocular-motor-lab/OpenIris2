@@ -173,6 +173,7 @@ void declare_camera_rig(Settings& s, int camera) {
     s.declare_bool(p + "mirror", d.mirror,
                    "The camera sees the eye through a mirror (a hot mirror), so its image is mirrored: the pupil moves "
                    "right in the image when the eye turns to the subject's right.", kRigLive);
+    Settings::AsTurns as_turns;  // buttons side by side, each an up arrow turned by it
     s.declare_choice(p + "rotation", "0", {"0", "90", "180", "270"},
                      "How the camera is mounted: its images are turned clockwise by this many degrees (upside down: 180; on "
                      "its side: 90 or 270) before anything sees them, so every view, step and recording has the eye upright. "
