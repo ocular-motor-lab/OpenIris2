@@ -567,6 +567,16 @@ TEST_CASE("one target is Calibrate, 1 target until a model is in effect, then Dr
   CHECK(corrected->by == "gaze.pupil: Drift correction");
   CHECK(corrected->values["drift"].size() == 2);  // one check per eye
   CHECK(corrected->values["drift"][0]["error_deg"].get<double>() < 0.5);
+  // A correction names the calibration it corrects, never the correction before it (PLUGINS-SPEC 8.11): the runs
+  // between are let go.
+  const std::string calibrated_run = placed->run, second_run = corrected->run;
+  CHECK(t.models().run(second_run)->from() == calibrated_run);
+  const Json third = run();
+  const std::string third_run = third["run"].get<std::string>();
+  REQUIRE(t.models().run(third_run));
+  CHECK(t.models().run(third_run)->from() == calibrated_run);
+  CHECK(t.models().run(calibrated_run)->from().empty());
+  CHECK_FALSE(t.models().run(second_run));
   // Cleared, it calibrates again.
   t.commands().invoke("models.reset", Json::object());
   CHECK(one_target()["name"] == "Calibrate, 1 target");

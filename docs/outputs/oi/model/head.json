@@ -18,6 +18,18 @@
       "name": "Where the head was",
       "type": "object",
       "help": "From both eyes' places (PLUGINS-SPEC 8.12): left_mm and up_mm of where a typical head is, roll_deg (right ear down +), eye_distance_mm."
+    },
+    {
+      "id": "at_calibration",
+      "name": "Where the head was calibrated",
+      "type": "object",
+      "help": "The head the calibration found (a grid, by hand, from eye movements, or the first one target), with `by` which procedure and `time`. A correction keeps it and says how far the head moved from it (PLUGINS-SPEC 8.11)."
+    },
+    {
+      "id": "corrections",
+      "name": "The head's displacement at each correction",
+      "type": "array",
+      "help": "One entry per correction since the calibration: time, since_calibration and since_last (left_mm, up_mm, roll_deg), and slip, the slip step's reading over the same frames (null without the step; PLUGINS-SPEC 8.11)."
     }
   ]
 }

@@ -2715,11 +2715,24 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
     if (m.by.find(':') == std::string::npos) m.by += ": " + c.procedure;
     if (!c.info.fixations.is_null()) m.by += ", on fixations";  // the targets typed in (PLUGINS-SPEC 8.8.3)
   }
-  // The run is kept with its models (PLUGINS-SPEC 8.7). A model updated from one a run fitted (a
-  // drift check) names that run.
-  for (const auto& m : r.models) {
-    for (const auto& b : c.info.models_before) {
-      if (b.id == m.id && !b.run.empty()) c.info.from = b.run;
+  // The run is kept with its models (PLUGINS-SPEC 8.7). A correction (a procedure that calibrates until its
+  // model is in effect and then corrects it: one target) names the calibration run it corrects, never the
+  // correction before it (PLUGINS-SPEC 8.11); a calibration names none, it is a new one.
+  bool corrects = false;
+  if (c.calibration) {
+    for (const auto& p : c.calibration->procedures(*snapshot)) {
+      if (p.id != c.procedure || p.until_model.model.empty()) continue;
+      for (const auto& b : c.info.models_before) corrects = corrects || b.id == p.until_model.model;
+    }
+  }
+  if (corrects) {
+    for (const auto& m : r.models) {
+      for (const auto& b : c.info.models_before) {
+        if (b.id != m.id || b.run.empty()) continue;
+        const RunPtr before = models_.run(b.run);
+        const std::string base = before ? before->from() : std::string();
+        c.info.from = base.empty() ? b.run : base;
+      }
     }
   }
   // The frames collected (one chosen on a file counts several times in the fit).

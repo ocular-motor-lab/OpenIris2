@@ -181,6 +181,7 @@ TEST_CASE("drift correction after the head moves: where it lands, and what it re
     const std::vector<Move> moves = {{"moved to (2, -1.5, 2°)", 2.0, -1.5, 2.0},
                                      {"moved to (-1, 1, -1.5°)", -1.0, 1.0, -1.5},
                                      {"back to the calibrated (0, 0, 0°)", 0.0, 0.0, 0.0}};
+    int corrections = 0;
     for (const Move& m : moves) {
       set(t, "source.rendered.head_y", m.y);
       set(t, "source.rendered.head_z", m.z);
@@ -210,9 +211,25 @@ TEST_CASE("drift correction after the head moves: where it lands, and what it re
       CHECK(median(after.error) < 0.8);
       // It says how far the head moved since the calibration, and keeps the calibration's head.
       const std::string said = result["message"].get<std::string>();
+      WARN(c.setup << (c.glints ? ", vector" : ", pupil") << (c.slip ? ", slip" : ", no slip") << " | " << m.name << ": " << said);
       CHECK(said.find("drift corrected") == 0);
       CHECK((said.find("since the calibration") != std::string::npos || said.find("where it was calibrated") != std::string::npos));
       CHECK(t.models().get("oi/model/head")->values["at_calibration"] == at_calibration);
+      // The eyes' distance is the subject's: a correction holds it. A sample of the head's displacement is kept each time,
+      // with the slip step's reading when there is one: it predicted the move within 0.1 mm and 0.3°.
+      CHECK_THAT(got.apart, Catch::Matchers::WithinAbs(found.apart, 1e-6));
+      const Json& log = t.models().get("oi/model/head")->values["corrections"];
+      REQUIRE(log.size() == static_cast<std::size_t>(++corrections));
+      const Json& last = log.back();
+      if (c.slip) {
+        REQUIRE_FALSE(last["slip"].is_null());
+        CHECK(said.find("the slip step had predicted it to within") != std::string::npos);
+        CHECK_THAT(last["slip"]["left_mm"].get<double>(), Catch::Matchers::WithinAbs(last["since_last"]["left_mm"].get<double>(), 0.1));
+        CHECK_THAT(last["slip"]["up_mm"].get<double>(), Catch::Matchers::WithinAbs(last["since_last"]["up_mm"].get<double>(), 0.1));
+        CHECK_THAT(last["slip"]["roll_deg"].get<double>(), Catch::Matchers::WithinAbs(last["since_last"]["roll_deg"].get<double>(), 0.3));
+      } else {
+        CHECK(last["slip"].is_null());
+      }
       // The head back where it was calibrated: found where the calibration found it, not where the correction before did.
       if (m.y == 0.0 && m.z == 0.0 && m.roll == 0.0) {
         CHECK_THAT(got.left, Catch::Matchers::WithinAbs(found.left, 0.05));

@@ -1431,6 +1431,7 @@ class EyeModelCalibration : public Calibration {
     if (held) {
       if (held->values.contains("head")) head.values["head"] = held->values["head"];
       if (held->values.contains("at_calibration")) head.values["at_calibration"] = held->values["at_calibration"];
+      if (held->values.contains("corrections")) head.values["corrections"] = held->values["corrections"];
     } else if (eyes[0] && eyes[1]) {
       const Vec3& l = *eyes[0];
       const Vec3& r = *eyes[1];
@@ -1438,8 +1439,14 @@ class EyeModelCalibration : public Calibration {
       const double roll = std::atan2(l.z - r.z, l.y - r.y) / kRadPerDeg;
       const double apart = std::sqrt((l.x - r.x) * (l.x - r.x) + (l.y - r.y) * (l.y - r.y) + (l.z - r.z) * (l.z - r.z));
       head.values["head"] = {{"left_mm", left}, {"up_mm", up}, {"roll_deg", roll}, {"eye_distance_mm", apart}};
-      const bool kept = corrects && corrects->values.contains("at_calibration");
-      head.values["at_calibration"] = kept ? corrects->values["at_calibration"] : head.values["head"];
+      if (corrects && corrects->values.contains("at_calibration")) {
+        head.values["at_calibration"] = corrects->values["at_calibration"];
+      } else {  // a calibration: the head it found, and by which procedure and when
+        Json at = head.values["head"];
+        at["by"] = eye.by;
+        at["time"] = wall_time_now();
+        head.values["at_calibration"] = std::move(at);
+      }
       char buf[200];
       if (corrects) {
         const Json& c = head.values["at_calibration"];
@@ -1458,6 +1465,47 @@ class EyeModelCalibration : public Calibration {
       summary += std::string(summary.empty() ? "" : "; ") + buf;
     }
     result.models.push_back(std::move(head));
+  }
+
+  /// A correction's head (PLUGINS-SPEC 8.11): the head model's `corrections` gets a sample of the head's displacement, how far
+  /// it is from where it was calibrated and from where the last fit had it, and the slip step's reading over the same frames, which
+  /// predicted the move since that fit. The gap between them is what the slip missed, said in `summary`. `before`: the head
+  /// model in effect.
+  void note_head_correction(FitResult& result, std::string& summary, const std::vector<TaggedSample>& samples,
+                            const Model& before) const {
+    const auto it = std::find_if(result.models.begin(), result.models.end(), [&](const Model& m) { return m.id == head_model_.id(); });
+    if (it == result.models.end() || !it->values.contains("head") || !before.values.contains("head")) return;
+    const Json& now = it->values["head"];
+    const Json& was = before.values["head"];
+    const Json at = it->values.contains("at_calibration") ? it->values["at_calibration"] : now;
+    auto move = [](const Json& to, const Json& from) {
+      return Json{{"left_mm", to.value("left_mm", 0.0) - from.value("left_mm", 0.0)},
+                  {"up_mm", to.value("up_mm", 0.0) - from.value("up_mm", 0.0)},
+                  {"roll_deg", to.value("roll_deg", 0.0) - from.value("roll_deg", 0.0)}};
+    };
+    Json entry = {{"time", wall_time_now()}, {"since_calibration", move(now, at)}, {"since_last", move(now, was)}, {"slip", nullptr}};
+    std::vector<double> left, up, roll;
+    for (const auto& t : samples) {
+      if (!t.sample) continue;
+      if (const auto s = t.sample->read<out::HeadSlip>(); s.good()) {
+        left.push_back(s->left);
+        up.push_back(s->up);
+        roll.push_back(s->roll);
+      }
+    }
+    if (!left.empty()) {
+      entry["slip"] = {{"left_mm", median(left)}, {"up_mm", median(up)}, {"roll_deg", median(roll)}};
+      const Json& last = entry["since_last"];
+      const double gap_mm = std::max(std::abs(last["left_mm"].get<double>() - median(left)),
+                                     std::abs(last["up_mm"].get<double>() - median(up)));
+      const double gap_deg = std::abs(last["roll_deg"].get<double>() - median(roll));
+      char buf[120];
+      std::snprintf(buf, sizeof buf, "the slip step had predicted it to within %.2f mm and %.1f°", gap_mm, gap_deg);
+      summary += std::string(summary.empty() ? "" : "; ") + buf;
+    }
+    Json log = before.values.value("corrections", Json::array());
+    log.push_back(std::move(entry));
+    it->values["corrections"] = std::move(log);
   }
 
   struct HeadFit;
@@ -1980,7 +2028,15 @@ class EyeModelCalibration : public Calibration {
     auto note = [&](const std::string& text) { summary += std::string(summary.empty() ? "" : "; ") + text; };
     std::array<std::optional<Vec3>, kEyeCount> found_eyes;  // where each eye is in the rig, when found
     const double distance = target_distance(s);
-    const Priors pr = priors(s);
+    Priors pr = priors(s);
+    // A correction of a grid's model holds the eyes' distance: the grid measured it, it is the subject's (the model),
+    // and where the head is is what moved (PLUGINS-SPEC 8.11). A placement's (by hand, by one target) is not a
+    // measure: it may move.
+    if (current && placed_at) {
+      for (int e = 0; e < kEyeCount; ++e) {
+        if (current->values.contains(eye_key(e)) && grid_fitted(current->values[eye_key(e)])) pr.pop.eye_distance.sd = 0.0;
+      }
+    }
     const TargetEyes seen = seen_by(samples);  // one eye only: the other is kept (PLUGINS-SPEC 20.4)
     std::array<EyeJob, kEyeCount> jobs;
     HeadFit head_fit;
@@ -2123,6 +2179,7 @@ class EyeModelCalibration : public Calibration {
     add_head_model(result, result.models.back(), found_eyes, summary, placed_at != nullptr,
                    seen == TargetEyes::Both ? nullptr : placed_at.get(), current ? placed_at.get() : nullptr);
     if (seen == TargetEyes::Both) keep_head_report(result, head_fit);  // one eye seen: the head model keeps the last report
+    if (seen == TargetEyes::Both && current && placed_at) note_head_correction(result, summary, samples, *placed_at);
     result.ok = true;
     const std::string what = current ? "drift corrected" : "eye model placed";
     result.message = summary.empty() ? what : what + "; " + summary;

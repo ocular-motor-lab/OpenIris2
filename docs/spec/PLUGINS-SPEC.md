@@ -1670,7 +1670,7 @@ target shifts it; one target and the drift check are the same thing.
   itself: nothing to compare with. For the 3D eye model the head model keeps `at_calibration`, the head
   a calibration found (a grid, by hand, from movements, or the first one target), and a correction keeps
   it: its message says how far the head moved since the calibration (left, up, roll), always from that
-  head and never from the correction before.
+  head and never from the correction before (8.11, which has the rules).
 - **An average eye's map** (`average_eye_map()`, `eye_model.hpp`): the slope at straight ahead of
   the eye model's projection of a point on a sphere (the pupil's 10.4 mm), at the pixel size at the
   eye, from the rig's camera, inverted to degrees per pixel; in the model, an ordinary linear fit
@@ -2350,12 +2350,44 @@ the desktop's screen, which then needs the head's pose. *Not built:* a display f
 `oi/gaze/screen_point`; the tracker's own space, `oi/head/tracker_pose`; the camera that sees the
 face, `oi/head/camera_pose`.
 
-| Reference (zero) | What it zeroes | Set by |
-|---|---|---|
-| The eye's straight ahead | each eye's angles | one target (8.8): the eye model's place, a regression's offset |
-| A head tracker's rest | the head's heading and position in the world | `head.reference`, with the one target (decision 4) |
-| The world's | the head's pose, gaze in the world | a desk: the rig; a headset: its tracking space, the heading zeroed |
-| The torsion reference | torsion | the 3D eye model's procedures, with the model (8.5.1) |
+| Reference (zero) | What it zeroes | Set by | A correction (one target with a model in effect) |
+|---|---|---|---|
+| The eye's straight ahead | each eye's angles | one target (8.8): the eye model's place, a regression's offset, DPI's zero | re-takes it |
+| The head, fixed (8.12 part 4) | the head's place in the rig: left, up, roll | every fit that places the eyes: the head model's `head` | re-takes it; keeps `at_calibration` |
+| The slip's baseline | the slip: where each eye's center was seen | the eye model's `center_seen_px`, with every fit that places the eyes | re-takes it |
+| A head tracker's rest | the head's heading and position in the world | `head.reference`, with the one target (decision 4) | re-takes it |
+| The world's | the head's pose, gaze in the world | a desk: the rig; a headset: its tracking space, the heading zeroed | none: it is the rig's |
+| The torsion reference | torsion | the 3D eye model's procedures, with the model (8.5.1) | only when none is in effect, or its switch (`torsion_with_one_target`) says so |
+
+**References and models (2026-11-25, the PI).** A calibration does two things: it **fits a model**, what the
+subject is (the eye's shape, kappa, the eyes' distance), and it **takes a reference moment**, what straight ahead
+and the head at rest are, the zero. One target at the center takes a reference moment alone: a correction
+re-takes the references and keeps the model. The zero is a direction in the head's frame, set by the moment the
+subject fixates the reference target with the head at rest: head fixed, the head's axes (yaw and pitch assumed 0,
+the screen's center straight ahead); head free, the tracker's rest heading. Angles stay relative to the head, so
+each eye reads its own parallax at the center target (about 3° each at 60 cm).
+
+1. **A model is the subject's, and a correction never changes it:** the eye's shape and kappa are kept, and
+   after a grid so is the eyes' distance, which the grid measured (its prior's width is 0 in the correction). A
+   placement's (by hand, by one target) is not a measure: its eyes' distance may move. A reference belongs to a
+   moment, and a correction replaces it.
+2. **A correction re-takes every reference, each keeps its value at the calibration,** so the result says how
+   far it is from there. For the head fixed, the head model's `at_calibration` (the head, `by` which procedure and
+   `time`) stays beside `head`, and the message says "head moved N mm … since the calibration". The torsion
+   reference is the exception (table).
+3. **A correction's run names the calibration run it corrects** (`RunRecord::from`), never the correction before
+   it; a calibration names none. The runs between are let go.
+4. **A correction keeps a sample of the head's displacement:** the head model's `corrections`, each `{time,
+   since_calibration, since_last, slip}` (left, up, roll), the slip step's reading over the same frames in `slip`
+   (null without the step). The slip predicts the move since the last reference (it re-records its baseline at
+   each correction: the correction fits the whole displacement from the raw image, so it must start from zero
+   slip, or the move is counted twice); what it missed is said in the message ("the slip step had predicted it to
+   within 0.02 mm and 0.0°"). On the rendered eyes (`tests/test_drift_correction.cpp`) the correction finds the
+   head within 0.01 mm and 0.06°, and the slip had it within 0.03 mm and 0.1°.
+
+*Not built:* a tracker's `at_calibration` (how far its heading has drifted since the calibration); the head pose
+as its own record of six dimensions; a correction's `error_deg` is the model's without the slip step's following
+(a correction does not read the slip), so with the slip on it reads larger than the gaze people saw.
 
 **Zeros by rotations, never by subtracting angles:** a tracker's head in the world is
 Rz(−heading at rest) × its pose, its position less the one at rest turned the same way; exact for a
