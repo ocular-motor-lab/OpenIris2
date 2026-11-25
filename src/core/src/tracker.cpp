@@ -14,6 +14,7 @@
 #include "openiris/model_files.hpp"
 
 #include <algorithm>
+#include <deque>
 #include <cstdio>
 #include <chrono>
 #include <cmath>
@@ -3609,8 +3610,11 @@ void Tracker::make_live_side(const SettingsSnapshot& snap, const std::vector<Cam
   }
   {
     std::lock_guard lock(pool_mutex_);  // stats_json() reads the queue sizes from other threads
-    live_mailbox_ = std::make_unique<Mailbox<FrameSet>>();
-    live_queue_ = std::make_unique<BoundedQueue<FrameSet>>(8);
+    {
+      std::lock_guard held(held_mutex_);  // sync puts a set under it: it never sees one half replaced
+      live_mailbox_ = std::make_unique<Mailbox<FrameSet>>();
+      live_queue_ = std::make_unique<BoundedQueue<FrameSet>>(8);
+    }
     // Samples for the analysis steps and calibration procedures: 1 s at 1000 Hz. The queue holds
     // the live path's samples themselves (shared): the pool has room for a full queue and the
     // ones in flight, allocated here, once. The old queue goes first: its samples are the old pool's.
@@ -3885,22 +3889,29 @@ void Tracker::join_live_side() {
 
 void Tracker::pause_live_side() {
   pausing_ = true;  // so the ends of the live and analysis threads aren't the run's (source_ended_)
-  if (ingest_) (void)ingest_->push(FrameRef{});
-  if (sync_thread_.joinable()) sync_thread_.join();
-  join_live_side();
-  past_.clear();   // the window of the past's samples go back to the pool
-  ahead_.clear();  // and those the steps that read ahead kept
-  if (live_queue_) live_queue_->clear();
+  {
+    // From here sync holds the sets it makes. The one the mailbox still has is older than all of those: it goes first.
+    std::lock_guard lock(held_mutex_);
+    holding_.store(true, std::memory_order_release);
+    if (live_mailbox_) {
+      if (auto pending = live_mailbox_->try_take()) held_.insert(held_.begin(), std::move(*pending));
+    }
+  }
+  join_live_side();  // the live thread processes what's queued, then ends
+  past_.clear();     // the window of the past's samples go back to the pool
+  ahead_.clear();    // and those the steps that read ahead kept
   pausing_ = false;
 }
 
-void Tracker::start_live_threads() {
-  for (int slot = kMaxCameras; slot <= kMaxCameras + 3; ++slot) phases_[static_cast<std::size_t>(slot)].store(static_cast<int>(Phase::Idle));
+void Tracker::start_live_threads(bool with_sync, bool replay_held) {
+  for (int slot = with_sync ? kMaxCameras : kMaxCameras + 1; slot <= kMaxCameras + 3; ++slot) {
+    phases_[static_cast<std::size_t>(slot)].store(static_cast<int>(Phase::Idle));
+  }
   analysis_thread_ = std::thread([this] { analysis_loop(); });
   if (ahead_running_) ahead_thread_ = std::thread([this] { ahead_loop(); });
   helper_thread_ = std::thread([this] { helper_loop(); });
-  live_thread_ = std::thread([this] { live_loop(); });
-  sync_thread_ = std::thread([this] { sync_loop(); });
+  live_thread_ = std::thread([this, replay_held] { live_loop(replay_held); });
+  if (with_sync) sync_thread_ = std::thread([this] { sync_loop(); });
 }
 
 void Tracker::with_live_side_paused(const std::function<void()>& change) {
@@ -3927,7 +3938,12 @@ void Tracker::with_live_side_paused(const std::function<void()>& change) {
   }
   make_live_side(*snap, cams);
   source_ended_ = false;
-  start_live_threads();
+  {
+    std::lock_guard held(held_mutex_);
+    sync_views_ = run_views_;
+  }
+  views_changed_.store(true, std::memory_order_release);  // the steps may have made other views
+  start_live_threads(/*with_sync=*/false, /*replay_held=*/true);
   if (failure) std::rethrow_exception(failure);
 }
 
@@ -4657,7 +4673,6 @@ void Tracker::sync_loop() {
   try {
     while (auto item = ingest_->pop()) {
       FrameRef f = std::move(*item);
-      if (!f) return;  // the mark pause_live_side() leaves: the frames behind it wait for the next sync thread
       const int cam = f->info().camera;
       if (cam < 0 || cam >= n) continue;
       // A frame turned by what the camera's mounting was before a rotate_camera() isn't for the data this thread
@@ -4692,7 +4707,13 @@ void Tracker::sync_loop() {
         }
         if (!aligned) continue;
 
-        if (const std::uint64_t v = settings_.snapshot()->version(); v != mapping_version) {
+        if (views_changed_.exchange(false, std::memory_order_acquire)) {  // the steps changed: the run's views again
+          {
+            std::lock_guard held(held_mutex_);
+            mapping = sync_views_;
+          }
+          refresh_regions();
+        } else if (const std::uint64_t v = settings_.snapshot()->version(); v != mapping_version) {
           mapping_version = v;
           refresh_regions();
         }
@@ -4723,13 +4744,26 @@ void Tracker::sync_loop() {
           std::lock_guard lock(data_mutex_);
           latest_frames_.assign(set.frames.begin(), set.frames.begin() + n);
         }
-        // Live path: newest set (real time) or every set (offline).
-        if (pacing_ == Pacing::RealTime) {
-          if (live_mailbox_->put(std::move(set))) live_skipped_.fetch_add(1, std::memory_order_relaxed);
-        } else {
-          set_phase(kSlot, Phase::PushLive);
-          if (!live_queue_->push(std::move(set))) return;
-          set_phase(kSlot, Phase::PopIngest);
+        // Live path: newest set (real time) or every set (offline); while the live side is made again, held for the next
+        // live thread (a rebuild never starts a push that waits for a thread that has stopped: it sets holding_ here first).
+        {
+          constexpr std::size_t kMaxHeld = 512;  // real time keeps the newest this many: a rebuild is milliseconds
+          std::lock_guard held(held_mutex_);
+          if (holding_.load(std::memory_order_relaxed)) {
+            held_.push_back(std::move(set));
+            if (pacing_ == Pacing::RealTime && held_.size() > kMaxHeld) {
+              held_.erase(held_.begin());
+              live_skipped_.fetch_add(1, std::memory_order_relaxed);
+            }
+            continue;
+          }
+          if (pacing_ == Pacing::RealTime) {
+            if (live_mailbox_->put(std::move(set))) live_skipped_.fetch_add(1, std::memory_order_relaxed);
+          } else {
+            set_phase(kSlot, Phase::PushLive);
+            if (!live_queue_->push(std::move(set))) return;
+            set_phase(kSlot, Phase::PopIngest);
+          }
         }
       }
       // A stalled camera mustn't make the others pile up.
@@ -4814,7 +4848,7 @@ void Tracker::helper_loop() {
   }
 }
 
-void Tracker::live_loop() {
+void Tracker::live_loop(bool replay_held) {
   configure_current_thread("oi-live", realtime_priority(ThreadPriority::Highest));
   constexpr int kSlot = kMaxCameras + 1;
   struct Exit {
@@ -4827,11 +4861,41 @@ void Tracker::live_loop() {
   bool have_last = false;
   std::int64_t last_position = -1;
   std::uint64_t last_frame = 0;
+  // The frame sets sync held while the live side was made again come first, in order (replay_held); once there are none,
+  // sync delivers to the mailbox or queue again.
+  std::deque<FrameSet> backlog;
+  bool replaying = replay_held;
   try {
     while (true) {
       set_phase(kSlot, Phase::PopLive);
-      std::optional<FrameSet> set = pacing_ == Pacing::RealTime ? live_mailbox_->take(spin_seconds_) : live_queue_->pop();
+      std::optional<FrameSet> set;
+      if (replaying) {
+        if (backlog.empty()) {
+          std::lock_guard lock(held_mutex_);
+          for (auto& h : held_) backlog.push_back(std::move(h));
+          held_.clear();
+          if (backlog.empty()) {
+            holding_.store(false, std::memory_order_release);
+            replaying = false;
+          }
+        }
+        if (!backlog.empty()) {
+          set = std::move(backlog.front());
+          backlog.pop_front();
+        }
+      }
+      if (!set && !replaying) set = pacing_ == Pacing::RealTime ? live_mailbox_->take(spin_seconds_) : live_queue_->pop();
       if (!set) break;
+      // Frames turned by a mounting the camera doesn't have now (it changed in the rebuild) aren't for these steps.
+      bool turned_as_now = true;
+      for (int c = 0; c < set->camera_count && turned_as_now; ++c) {
+        const FrameRef& f = set->frames[static_cast<std::size_t>(c)];
+        turned_as_now = !f || f->info().rotation == camera_rotation(c);
+      }
+      if (!turned_as_now) {
+        live_skipped_.fetch_add(1, std::memory_order_relaxed);
+        continue;
+      }
       set_phase(kSlot, Phase::Process);
       // The frame's sample (PLUGINS-SPEC 3.10): from the pool, empty. The pool has room for every
       // sample the analysis queue can hold, so it never runs out.

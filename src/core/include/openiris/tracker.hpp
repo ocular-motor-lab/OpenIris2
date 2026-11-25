@@ -655,7 +655,7 @@ class Tracker {
   std::mutex drop_report_mutex_;
   double drop_report_time_ = 0;
   DropTotals drop_reported_{};
-  void live_loop();
+  void live_loop(bool replay_held = false);
   void helper_loop();
   void analysis_loop();
   void process_eye(const FrameSet& set, Eye eye, const SettingsSnapshot& s, SampleBlock& sample);
@@ -674,9 +674,12 @@ class Tracker {
   // starts them: the cameras keep grabbing into the ingest queue, which holds what comes meanwhile.
   /// Makes the data (everything after the ingest queue) and what the live threads need, from the steps as they are.
   void make_live_side(const SettingsSnapshot& snap, const std::vector<CameraInfo>& cams);
-  void start_live_threads();
-  /// Stops the live threads, the sync thread by a mark in the ingest queue (frames behind it wait), the others as a
-  /// stop does: what is queued is processed first.
+  /// `with_sync`: the sync thread too (a start; a rebuild leaves it running). `replay_held`: the live thread begins with the
+  /// frame sets held while the live side was made again, in order, then takes what sync delivers.
+  void start_live_threads(bool with_sync = true, bool replay_held = false);
+  /// Stops the live threads as a stop does (what is queued is processed first). The sync thread goes on: the frame sets it
+  /// makes meanwhile are held, not dropped, and the next live thread begins with them (nothing is missing from the samples;
+  /// they come later by the time the rebuild takes).
   void pause_live_side();
   void join_live_side();
   /// pause_live_side(), `change`, then the data again and the threads. If `change` throws, they run again on what
@@ -689,7 +692,12 @@ class Tracker {
   void forget_models(const std::string& id, const std::string& why);  ///< "" for all of them.
   std::array<std::atomic<int>, kMaxCameras> rotation_{};
   std::atomic<std::uint64_t> sync_sequence_{0};  ///< The next frame set's sequence: continues across a pause.
-  std::atomic<bool> pausing_{false};             ///< The live threads are stopping to be made again, not for the run's end.
+  std::atomic<bool> pausing_{false};
+  std::mutex held_mutex_;           ///< Guards held_, holding_'s changes, and where sync puts a set (held, or the live path's).
+  std::vector<FrameSet> held_;      ///< The frame sets sync made while the live side was made again.
+  std::atomic<bool> holding_{false};
+  std::atomic<bool> views_changed_{false};  ///< The steps changed: sync takes sync_views_ again.
+  std::vector<EyeRegion> sync_views_;       ///< The run's views as the steps made them, for sync (guarded by held_mutex_).             ///< The live threads are stopping to be made again, not for the run's end.
   std::vector<std::unique_ptr<SamplePool>> retired_sample_pools_;  ///< Replaced while some samples were held elsewhere.
   /// Sizes the window of the past when tracking starts (PLUGINS-SPEC 23.3): each eye step's window
   /// (its ms, or its setting's), handed to the pipelines, and the samples to keep for the longest

@@ -1578,7 +1578,9 @@ TEST_CASE("the steps change while tracking: a step removed is gone from the next
   // And one back.
   t.commands().invoke("pipeline.add", {{"component", "glints.blob"}});
   const std::uint64_t k = t.stats().live_processed;
-  REQUIRE(wait_for([&] { return t.stats().live_processed > k + 50; }, 5.0));
+  const bool went_on = wait_for([&] { return t.stats().live_processed > k + 50; }, 5.0);
+  if (!went_on) UNSCOPED_INFO("stuck: " << t.stats_json().dump());
+  REQUIRE(went_on);
   CHECK(t.latest_sample()->read<out::Glints>(Eye::Left).good());
   t.commands().invoke("tracking.stop");
   REQUIRE(t.state() == State::Idle);
@@ -1599,4 +1601,39 @@ TEST_CASE("what the steps run on doesn't change while recording") {
   CHECK(t.camera_rotation(0) == 0);
   t.commands().invoke("tracking.stop");
   fs::remove_all(dir);
+}
+
+TEST_CASE("the steps change while tracking offline: no frame set is missing from the samples, in order (gapless)") {
+  Tracker t;
+  Watchdog dog(t, 90);
+  std::mutex mutex;
+  std::vector<std::uint64_t> sequences;
+  t.on_sample([&](const SampleRef& s) {
+    std::lock_guard lock(mutex);
+    sequences.push_back(s->info.sequence);
+  });
+  auto count = [&] {
+    std::lock_guard lock(mutex);
+    return sequences.size();
+  };
+  t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
+  REQUIRE(wait_for([&] { return count() >= 500; }, 10.0));
+  t.commands().invoke("pipeline.remove", {{"step", "glints.blob"}});
+  const std::size_t at = count();
+  REQUIRE(wait_for([&] { return count() >= at + 500; }, 10.0));
+  t.commands().invoke("pipeline.add", {{"component", "glints.blob"}});
+  const std::size_t then = count();
+  REQUIRE(wait_for([&] { return count() >= then + 500; }, 10.0));
+  t.commands().invoke("tracking.stop");
+  const auto st = t.stats();
+  CHECK(st.live_skipped == 0);
+  CHECK(st.unpaired == 0);
+  CHECK(st.live_processed == st.framesets);
+  std::lock_guard lock(mutex);
+  REQUIRE(sequences.size() > 1500);
+  for (std::size_t i = 1; i < sequences.size(); ++i) {
+    if (sequences[i] != sequences[i - 1] + 1) {
+      FAIL("a frame set is missing or out of order: " << sequences[i - 1] << " then " << sequences[i] << " at sample " << i);
+    }
+  }
 }

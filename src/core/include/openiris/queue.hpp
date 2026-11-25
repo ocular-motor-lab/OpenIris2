@@ -262,6 +262,16 @@ class Mailbox {
     return out;
   }
 
+  /// The value waiting, if there is one; never waits.
+  std::optional<T> try_take() {
+    std::lock_guard lock(mutex_);
+    if (!item_) return std::nullopt;
+    std::optional<T> out = std::move(item_);
+    item_.reset();
+    ready_.store(false, std::memory_order_release);
+    return out;
+  }
+
   void close() {
     {
       std::lock_guard lock(mutex_);
