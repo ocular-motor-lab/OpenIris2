@@ -2367,10 +2367,16 @@ subject fixates the reference target with the head at rest: head fixed, the head
 the screen's center straight ahead); head free, the tracker's rest heading. Angles stay relative to the head, so
 each eye reads its own parallax at the center target (about 3° each at 60 cm).
 
-1. **A model is the subject's, and a correction never changes it:** the eye's shape and kappa are kept, and
-   after a grid so is the eyes' distance, which the grid measured (its prior's width is 0 in the correction). A
-   placement's (by hand, by one target) is not a measure: its eyes' distance may move. A reference belongs to a
-   moment, and a correction replaces it.
+1. **A model is the subject's, and a correction does not change it:** the eye's shape and kappa are kept, and the
+   eyes' distance has for its prior what the calibration knew of it, its posterior (`at_calibration`'s `priors`: the
+   value and its spread). One principle, no rule: a grid measured it to a fraction of a millimeter, so it hardly
+   moves, and how far apart the image puts the eyes is then evidence of how far the head is (its depth); a placement
+   (by hand, by one target) hardly measured it, so the same fit lets it move. A reference belongs to a moment, and a
+   correction replaces it. *Measured* (rendered eyes, the head moved 3 mm in depth): with the depth free the
+   correction finds it within 0.04 mm and the eyes' distance stays within 0.04 mm; with the depth pinned, the
+   default (`rig.head_tolerance.x` 0), the move goes into the head's height (0.84 mm) and the eyes' distance
+   (0.4 mm). The head's yaw and pitch stay pinned: a pitch looks like a vertical gaze offset in both eyes, and is
+   folded into the height (0.18 mm per degree); a pitch about the chin's axis is not modeled.
 2. **A correction re-takes every reference, each keeps its value at the calibration,** so the result says how
    far it is from there. For the head fixed, the head model's `at_calibration` (the head, `by` which procedure and
    `time`) stays beside `head`, and the message says "head moved N mm … since the calibration". The torsion

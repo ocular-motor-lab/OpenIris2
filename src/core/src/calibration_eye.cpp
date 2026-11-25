@@ -309,6 +309,12 @@ struct Priors {
   EyePopulation pop;
   HeadTolerance head;  // the rig's: the width of each of the head's six dimensions (0 holds it)
   double depth = 0.0, left = 10.0, up = 10.0;  // one eye's place, marginal over the head's pose (by-hand placement's)
+  /// What a calibration knew of the eyes' distance (its posterior: the value and its spread, mm), in place of the
+  /// population's: a correction's prior (PLUGINS-SPEC 8.11).
+  struct Known {
+    double mean_mm = 0.0, sd_mm = 0.0;
+  };
+  std::optional<Known> eye_distance_known;
 };
 Priors make_priors(const EyePopulation& pop, const HeadTolerance& head) {
   const double half = pop.eye_distance_mm() / 2.0;
@@ -1515,6 +1521,8 @@ class EyeModelCalibration : public Calibration {
     for (auto& m : result.models) {
       if (m.id != head_model_.id() || !m.values.contains("head") || fit.priors.empty()) continue;
       m.values["head"]["priors"] = fit.priors;
+      // The calibration's posterior is what a correction's prior is: kept with the head the calibration found.
+      if (m.values.contains("at_calibration") && !m.values["at_calibration"].contains("priors")) m.values["at_calibration"]["priors"] = fit.priors;
     }
   }
 
@@ -1654,6 +1662,11 @@ class EyeModelCalibration : public Calibration {
       double radius_start = 0.0;
       for (std::size_t j = 0; j < present.size(); ++j) radius_start += p[kHead + j * kOwn + kRadius].value / static_cast<double>(present.size());
       if (apart > 0.0 && radius_start > 0.0) p[kIota].value = apart / radius_start;
+      // What a calibration knew of it is the prior (a correction's): a grid measured it, a placement hardly did.
+      if (pr.eye_distance_known && radius_start > 0.0) {
+        p[kIota].mean = pr.eye_distance_known->mean_mm / radius_start;
+        p[kIota].width = pr.eye_distance_known->sd_mm / radius_start;
+      }
     }
     // Eye k's shape at the parameters `v`: the cornea's center and radius, the iris at its fraction of the globe's radius, and the pupil's offset.
     auto shape_at = [&](const std::vector<double>& v, std::size_t k) {
@@ -1765,7 +1778,7 @@ class EyeModelCalibration : public Calibration {
       const double prior_width = std::hypot(radius_mean * p[kIota].width, values[kIota] * r0 * pop.radius_sd_rel / std::sqrt(2.0));
       const double spread = spread_of(covariance, g);
       if (prior_width > 0) {
-        report(head_out.priors, "eye_distance", head_out.eye_distance_mm, pop.eye_distance_mm(), prior_width, spread,
+        report(head_out.priors, "eye_distance", head_out.eye_distance_mm, pr.eye_distance_known ? pr.eye_distance_known->mean_mm : pop.eye_distance_mm(), prior_width, spread,
                std::clamp(1.0 - spread * spread / (prior_width * prior_width), 0.0, 1.0));
       }
     }
@@ -2029,12 +2042,13 @@ class EyeModelCalibration : public Calibration {
     std::array<std::optional<Vec3>, kEyeCount> found_eyes;  // where each eye is in the rig, when found
     const double distance = target_distance(s);
     Priors pr = priors(s);
-    // A correction of a grid's model holds the eyes' distance: the grid measured it, it is the subject's (the model),
-    // and where the head is is what moved (PLUGINS-SPEC 8.11). A placement's (by hand, by one target) is not a
-    // measure: it may move.
-    if (current && placed_at) {
-      for (int e = 0; e < kEyeCount; ++e) {
-        if (current->values.contains(eye_key(e)) && grid_fitted(current->values[eye_key(e)])) pr.pop.eye_distance.sd = 0.0;
+    // A correction's prior for the eyes' distance is what the calibration knew of it, its posterior, not the population's
+    // (PLUGINS-SPEC 8.11): a grid measured it (tight), a placement hardly did (loose). One principle, no rule: the distance
+    // moves as far as its uncertainty allows, and how far apart the image puts the eyes is then evidence of how far the head is.
+    if (current && placed_at && placed_at->values.contains("at_calibration")) {
+      const Json known = placed_at->values["at_calibration"].value("priors", Json::object()).value("eye_distance", Json::object());
+      if (known.contains("value") && known.contains("spread") && known["spread"].is_number()) {
+        pr.eye_distance_known = Priors::Known{known["value"].get<double>(), known["spread"].get<double>()};
       }
     }
     const TargetEyes seen = seen_by(samples);  // one eye only: the other is kept (PLUGINS-SPEC 20.4)

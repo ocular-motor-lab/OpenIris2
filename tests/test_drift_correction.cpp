@@ -215,9 +215,11 @@ TEST_CASE("drift correction after the head moves: where it lands, and what it re
       CHECK(said.find("drift corrected") == 0);
       CHECK((said.find("since the calibration") != std::string::npos || said.find("where it was calibrated") != std::string::npos));
       CHECK(t.models().get("oi/model/head")->values["at_calibration"] == at_calibration);
-      // The eyes' distance is the subject's: a correction holds it. A sample of the head's displacement is kept each time,
-      // with the slip step's reading when there is one: it predicted the move within 0.1 mm and 0.3°.
-      CHECK_THAT(got.apart, Catch::Matchers::WithinAbs(found.apart, 1e-6));
+      // The eyes' distance is the subject's: the calibration's posterior is the prior of a correction, so it moves within
+      // what the calibration knew of it. A sample of the head's displacement is kept each time, with the slip step's
+      // reading when there is one: it predicted the move within 0.1 mm and 0.3°.
+      const double known = t.models().get("oi/model/head")->values["at_calibration"]["priors"]["eye_distance"]["spread"].get<double>();
+      CHECK(std::abs(got.apart - found.apart) < known);
       const Json& log = t.models().get("oi/model/head")->values["corrections"];
       REQUIRE(log.size() == static_cast<std::size_t>(++corrections));
       const Json& last = log.back();

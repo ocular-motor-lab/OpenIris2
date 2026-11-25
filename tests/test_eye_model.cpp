@@ -690,8 +690,11 @@ TEST_CASE("a grid fits the eye, the camera where the rig says, and one target re
       REQUIRE(corrected);
       CHECK(pose(corrected->values["at_calibration"]) == calibrated);
       CHECK(corrected->values["at_calibration"]["by"] == "gaze.eye_model: Start calibration");  // the calibration's, kept
-      // The eyes' distance is the subject's: a correction holds it.
-      CHECK_THAT(corrected->values["head"]["eye_distance_mm"].get<double>(), WithinAbs(calibrated["eye_distance_mm"].get<double>(), 1e-9));
+      // The eyes' distance is the subject's: the calibration's posterior is a correction's prior, so it moves within
+      // what the calibration knew of it (a hair, here), not freely.
+      const double spread = corrected->values["at_calibration"]["priors"]["eye_distance"]["spread"].get<double>();
+      CHECK(spread < 1.0);
+      CHECK(std::abs(corrected->values["head"]["eye_distance_mm"].get<double>() - calibrated["eye_distance_mm"].get<double>()) < spread);
       // A sample of the head's displacement, with no slip step to compare it with.
       REQUIRE(corrected->values["corrections"].size() == 1);
       CHECK(corrected->values["corrections"][0]["slip"].is_null());
