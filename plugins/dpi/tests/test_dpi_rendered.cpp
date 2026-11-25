@@ -13,6 +13,7 @@
 
 #include "openiris/calibration.hpp"
 #include "openiris/eye_model.hpp"
+#include "openiris/eye_population.hpp"
 #include "openiris/gaze_regression.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/outputs.hpp"
@@ -25,6 +26,12 @@
 using namespace oi;
 
 namespace {
+
+/// What the rendered eyes are: Le Grand's, whose lens the renderer draws (the `le-grand` population's), and its P1 and P4.
+const Purkinje& le_grand() {
+  static const Purkinje purkinje = EyePopulations::instance().find("le-grand")->purkinje();
+  return purkinje;
+}
 
 /// The rendered DPI setup, as the profile "Synthetic DPI rig (realistic)" has it (the region and the exposure
 /// don't change the truth).
@@ -201,9 +208,10 @@ TEST_CASE("dpi on rendered eyes: gaze.dpi calibrates from P1 and P4 with the pro
   t.commands().invoke("tracking.stop");
 }
 
-TEST_CASE("dpi: an average eye's P4 - P1 is Le Grand's, as the rendered eyes trace it (PLUGINS-SPEC 8.8)", "[rendered]") {
-  // gaze.dpi's map before a grid turns P4 - P1 on a sphere of kP4P1AverageRadiusMm: the slope of
-  // P4 - P1 per degree in the rendered eye, at its pixel size, over ±6°.
+TEST_CASE("dpi: an average eye's P4 - P1 is what its lens makes of it, as the rendered eyes trace it (PLUGINS-SPEC 8.5.4)", "[rendered]") {
+  // gaze.dpi's map before a grid turns P4 - P1 on the sphere the eye's cornea and lens give (EyePopulation::purkinje, paraxially): the slope of
+  // P4 - P1 per degree in the rendered eye, at its pixel size, over ±6°, which is the ray tracer's.
+  REQUIRE(le_grand().valid());
   const RenderedEyeParams p = dpi_setup();
   for (int cam = 0; cam < 2; ++cam) {
     const Eye eye = cam == 0 ? Eye::Left : Eye::Right;
@@ -221,7 +229,7 @@ TEST_CASE("dpi: an average eye's P4 - P1 is Le Grand's, as the rendered eyes tra
       const double mm_per_deg = std::abs(hi - lo) / 12.0 * 0.5 * (mm_lo + mm_hi);
       const double radius = mm_per_deg / kRadPerDeg;
       INFO("camera " << cam << (axis == 0 ? " horizontal" : " vertical") << ": " << radius << " mm");
-      CHECK(std::abs(radius - dpi::kP4P1AverageRadiusMm) < 0.03 * dpi::kP4P1AverageRadiusMm);
+      CHECK(std::abs(radius - le_grand().turn_radius_mm) < 0.03 * le_grand().turn_radius_mm);
     }
   }
 }
@@ -246,7 +254,7 @@ TEST_CASE("dpi on rendered eyes: before a grid, one target and an average eye (P
   for (const char* eye : {"left", "right"}) {  // an average eye's: Le Grand's sphere, P1's weight 1
     INFO(eye << ": " << model->values.dump());
     REQUIRE(model->values[eye].contains("signal"));
-    CHECK(model->values[eye]["signal"]["radius_mm"].get<double>() == dpi::kP4P1AverageRadiusMm);
+    CHECK(model->values[eye]["signal"]["radius_mm"].get<double>() == le_grand().turn_radius_mm);
     CHECK(model->values[eye]["signal"]["p1_weight"].get<double>() == 1.0);
   }
   for (const auto& [h, v] : std::vector<std::pair<double, double>>{{4.0, -3.0}, {-5.0, 4.0}}) {
@@ -352,7 +360,7 @@ TEST_CASE("dpi on the goggles' rendered eyes: P1 isn't the lit skin, P4 isn't P1
       ++p4_near_edge;
     }
     // Searched where P1 and the pupil put it (the default search radius, 40 px): the same.
-    const Point p4_where = dpi::p4_predicted({p1.x, p1.y}, pupil.center, rig.center, EyeShape{});
+    const Point p4_where = dpi::p4_predicted({p1.x, p1.y}, pupil.center, rig.center, EyeShape{}, le_grand());
     worst_p4_prediction = std::max(worst_p4_prediction, std::hypot(p4_where.x - t4.x, p4_where.y - t4.y) * mm_per_px);
     const dpi::Spot p4_near = dpi::find_p4(image, pupil, {p1.x, p1.y}, p4p, w, p4_where);
     INFO("P4 predicted at " << p4_where.x << ", " << p4_where.y);
@@ -417,7 +425,7 @@ TEST_CASE("dpi: where P1 and the pupil put P4 (p4_predicted), against the render
             if (!t1.visible || !t4.visible) continue;
             INFO(to_string(setup) << ", lights " << to_string(lights) << ", camera " << camera << ", looking at " << h
                                   << ", " << v << ": light " << j);
-            const Point q = dpi::p4_predicted({t1.x, t1.y}, pupil, {t.center_x, t.center_y}, EyeShape{});
+            const Point q = dpi::p4_predicted({t1.x, t1.y}, pupil, {t.center_x, t.center_y}, EyeShape{}, le_grand());
             worst = std::max(worst, std::hypot(q.x - t4.x, q.y - t4.y) * t.mm_per_px);
             ++n;
           }
@@ -592,7 +600,7 @@ GazeRegressionSetup dpi_regression_setup() {
   s.inputs = {{"p1", &out::dpi::P1::def(), false, true}, {"p4", &out::dpi::P4::def(), false, true}};
   s.amplitude = 8;
   s.invariance_mm = 3;
-  s.average_radius_mm = dpi::kP4P1AverageRadiusMm;
+  s.average_radius_mm = le_grand().turn_radius_mm;
   s.average_weights = {-1.0, 1.0};
   return s;
 }

@@ -5,6 +5,7 @@
 // source that draws eyes draws them from it. A profile selects one by name (`subject.population`).
 #pragma once
 
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -21,18 +22,45 @@ struct PopulationValue {
   double sd = 0.0;
 };
 
+/// P1 and P4 of a light far away as the eye's optics make them (paraxially; PLUGINS-SPEC 8.5.4): the images' places along the pupil's axis and how each
+/// moves across it as the light's direction turns from the axis, and from them the two numbers DPI needs: how P4 − P1 follows the eye's turn and
+/// how it follows the light. P1 is the cornea's front surface as a convex mirror, its image half the cornea's radius behind the apex; P4 is the lens's back
+/// surface as a concave mirror, its image seen back out through the lens and the cornea. `EyePopulation::purkinje()` works them out from the
+/// population's cornea and lens.
+struct Purkinje {
+  double p1_depth_mm = kNaN;     ///< Behind the cornea's apex.
+  double p4_depth_mm = kNaN;
+  double p1_gain_mm = kNaN;      ///< How far the image moves across the axis (mm) per radian the light's direction turns from it (the image's focal length).
+  double p4_gain_mm = kNaN;      ///< Negative: P4 is inverted, it moves the other way.
+  /// The eye turns by an angle with the light fixed: P4 − P1 moves this many mm per radian (the sphere P4 − P1 turns on, as the pupil
+  /// turns on its own, `pupil_distance_mm`): P4's distance from the rest center less P1's, as the eye turns them on arcs of those radii, P4's
+  /// moved back by what its image does for the light's angle from the axis, `p4_gain_mm`.
+  double turn_radius_mm = kNaN;
+  /// The light moves with the eye fixed: P4 moves this many times P1's offset from the cornea's center, the other way (P1 moves `p1_gain_mm` per
+  /// radian, P4 `p4_gain_mm`, and the offset is the cornea's center's to P1).
+  double against_p1 = kNaN;
+  double eye_size_mm = kNaN;     ///< The pupil's distance in the eye these are of: they scale with the eye's size.
+  /// The sphere P4 − P1 turns on in the same eye at the size of `shape` (an eye model fitted larger or smaller than the population's typical).
+  [[nodiscard]] double turn_radius_for(const EyeShape& shape) const { return turn_radius_mm * shape.pupil_distance_mm / eye_size_mm; }
+  /// Whether the lens gives a P4 at all (a lens that images the light nowhere has none).
+  [[nodiscard]] bool valid() const { return std::isfinite(turn_radius_mm) && std::isfinite(against_p1) && eye_size_mm > 0; }
+};
+
 /// Fractions are in units of the scale (`radius_mm`), measured from the eye's rest center (the center the vertical turns are about,
 /// `Eye3D::rest_center`). The globe is the sclera's sphere about it, without the cornea; the limbus is where the cornea's sphere meets it,
-/// the ring of the iris's width, and the plane of that ring holds the iris, the pupil a small offset behind it: so the cornea's center and
-/// radius, the iris's width and that offset are the numbers, and the limbus's plane, the pupil's distance and the globe's radius follow
-/// (`shape()`, `globe_radius_mm()`). The scale is the globe's radius for the entries the program ships, to the digits they have.
+/// the ring of the iris's width, and the plane of that ring holds the iris, the pupil a small offset behind it. **The scale is the globe's radius R,
+/// and only typing it changes it** (the PI, 2026-11-24: *"R should not change"* unless R is changed): the globe's radius, the cornea's radius, the iris's
+/// width and the pupil's offset are the numbers; the cornea's center follows them (it puts the cornea's sphere through the ring on the globe,
+/// `derive_cornea_center()`), and the limbus's plane and the pupil's distance follow in turn (`shape()`).
 struct EyePopulation {
   std::string name;
   std::string description;
   std::string based_on;             ///< The population an edited one was copied from (empty: it is one of the program's).
-  double radius_mm = 12.0;          ///< The scale: the mean; the width is `radius_sd_rel` of it. Everything else follows it.
+  double radius_mm = 12.0;          ///< The scale, the globe's radius: the mean; the width is `radius_sd_rel` of it. Everything else follows it.
   double radius_sd_rel = 0.04;
-  PopulationValue cornea_offset;    ///< The cornea's center from the rest center, over the scale.
+  /// The cornea's center from the rest center, over the scale. Its `sd` is kept (how far a calibration may move it); its `mean` is derived from the
+  /// scale, the cornea's radius and the iris's width, never set: `derive_cornea_center()` after a change to either of those (`set_mm` does it).
+  PopulationValue cornea_offset;
   PopulationValue cornea_radius;    ///< The cornea's radius, over the scale.
   PopulationValue iris_radius;      ///< The iris's radius (white to white, half; the limbus's), over the scale. Not fitted; its width is how well it
                                     ///< tells the eye's distance by hand (8.8.1).
@@ -62,15 +90,28 @@ struct EyePopulation {
   /// person edits is millimeters, degrees and ratios; what is kept is fractions of the radius, PLUGINS-SPEC 8.5.4).
   [[nodiscard]] double mm(const PopulationValue& v) const { return v.mean * radius_mm; }
   [[nodiscard]] double sd_mm(const PopulationValue& v) const { return v.sd * radius_mm; }
-  void set_mm(PopulationValue& v, double value_mm) const { v.mean = value_mm / radius_mm; }
+  /// Sets a part's mean from millimeters; the cornea's center, which follows the cornea's radius and the iris's width, is worked out again. Not for
+  /// `cornea_offset`, which is derived.
+  void set_mm(PopulationValue& v, double value_mm) {
+    v.mean = value_mm / radius_mm;
+    if (&v == &cornea_radius || &v == &iris_radius) derive_cornea_center();
+  }
+  /// The cornea's center that puts its sphere (`cornea_radius`) through the ring of the iris's width (`iris_radius`) on the globe's sphere about the rest center
+  /// (radius 1, in units of the scale): sqrt(1 - w^2) - sqrt(rc^2 - w^2), w the iris's half width. NaN when the iris is as wide as the globe or the cornea's sphere.
+  void derive_cornea_center();
   void set_sd_mm(PopulationValue& v, double value_mm) const { v.sd = value_mm / radius_mm; }
   /// The mean eye's shape (mm) from the cornea, the iris and the pupil's offset (`EyeShape::from_cornea`), its iris's width (mm), the limbus's
   /// plane (the iris's: its distance from the rest center), the globe's radius R (the sclera's sphere through the limbus's ring), and the eyes'
   /// distance (mm).
   [[nodiscard]] EyeShape shape() const;
+  /// P1 and P4 through this population's cornea and lens (`optics`): all NaN when the lens does not image a distant light behind the cornea. The
+  /// posterior cornea is Le Grand's (its radius and thickness) scaled with the anterior one's radius, the indices the rendered eyes' (1.3771, 1.3374, the
+  /// lens's `lens_index`).
+  [[nodiscard]] Purkinje purkinje() const;
   [[nodiscard]] double iris_mm() const { return 2.0 * iris_radius.mean * radius_mm; }
   [[nodiscard]] double limbus_depth_mm() const { return EyeShape::limbus_depth_mm(mm(cornea_offset), mm(cornea_radius), iris_mm()); }
-  [[nodiscard]] double globe_radius_mm() const { return EyeShape::globe_radius_mm(mm(cornea_offset), mm(cornea_radius), iris_mm()); }
+  /// The globe's radius R: the scale, as typed.
+  [[nodiscard]] double globe_radius_mm() const { return radius_mm; }
   /// Eye `eye`'s (0 left, 1 right) typical eye: this population's mean shape, iris, kappa and reach ratio, where a calibration starts it and
   /// what the readers take before one (place and camera are the caller's).
   [[nodiscard]] Eye3D typical_eye(int eye) const;
@@ -111,5 +152,8 @@ inline constexpr const char* kEditedPopulation = "edited";
 void declare_subject(Settings& settings);
 /// The population the snapshot selects (the human when it names none that is known, or the edited one can't be read).
 [[nodiscard]] EyePopulation population_of(const SettingsSnapshot& snapshot);
+/// What names the population the snapshot selects, with its edited text when it is the edited one: the same while the population is the same, so a step that
+/// works something out from it needs to again only when the key changes. Empty when the snapshot has no `subject.population`.
+[[nodiscard]] std::string subject_population_key(const SettingsSnapshot& snapshot);
 
 }  // namespace oi

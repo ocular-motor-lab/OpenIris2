@@ -26,6 +26,69 @@ Json value_json(const PopulationValue& v) { return {{"mean", v.mean}, {"sd", v.s
 
 }  // namespace
 
+namespace {
+
+/// A ray's (height, index times slope) through a paraxial system: 2 x 2 matrices, applied in order with `then`.
+struct Paraxial {
+  double a = 1, b = 0, c = 0, d = 1;
+  [[nodiscard]] Paraxial then(const Paraxial& next) const {
+    return {next.a * a + next.b * c, next.a * b + next.b * d, next.c * a + next.d * c, next.c * b + next.d * d};
+  }
+};
+/// A refracting surface of radius R (positive when its center is ahead of the ray), from the index n1 into n2.
+Paraxial refraction(double n1, double n2, double radius) { return {1, 0, -(n2 - n1) / radius, 1}; }
+/// A reflecting surface (a concave mirror's radius is positive here) in a medium of index n, the path unfolded so the ray goes on forward.
+Paraxial reflection(double n, double radius) { return {1, 0, -2.0 * n / radius, 1}; }
+Paraxial travel(double distance, double n) { return {1, distance / n, 0, 1}; }
+
+// The rendered eyes' indices (RENDERED-EYE-SPEC 2) and Le Grand's posterior cornea, scaled with the anterior one.
+constexpr double kCorneaTissueIndex = 1.3771, kAqueousIndex = 1.3374;
+constexpr double kCorneaThicknessMm = 0.55, kPosteriorCorneaRadiusMm = 6.5, kAnteriorCorneaRadiusMm = 7.8;
+
+}  // namespace
+
+Purkinje EyePopulation::purkinje() const {
+  Purkinje out;
+  const double r1 = mm(cornea_radius), apex = mm(cornea_offset) + r1, c1 = mm(cornea_offset);
+  const double depth = mm(optics.lens_depth), thick = mm(optics.lens_thickness), front = mm(optics.lens_front_radius), back = mm(optics.lens_back_radius);
+  const double n_lens = optics.lens_index.mean;
+  const double scale = r1 / kAnteriorCorneaRadiusMm;
+  const double t_cornea = kCorneaThicknessMm * scale, r2 = kPosteriorCorneaRadiusMm * scale;
+  if (!(r1 > 0) || !(depth > t_cornea) || !(thick > 0) || !(front > 0) || !(back > 0) || !(n_lens > 1.0)) return out;
+  // In: the cornea, the chamber, the lens's front; the lens's back as a mirror; out again by the same surfaces (their radii seen from the other side).
+  Paraxial m = refraction(1.0, kCorneaTissueIndex, r1)
+                   .then(travel(t_cornea, kCorneaTissueIndex))
+                   .then(refraction(kCorneaTissueIndex, kAqueousIndex, r2))
+                   .then(travel(depth - t_cornea, kAqueousIndex))
+                   .then(refraction(kAqueousIndex, n_lens, front))
+                   .then(travel(thick, n_lens))
+                   .then(reflection(n_lens, back))
+                   .then(travel(thick, n_lens))
+                   .then(refraction(n_lens, kAqueousIndex, -front))
+                   .then(travel(depth - t_cornea, kAqueousIndex))
+                   .then(refraction(kAqueousIndex, kCorneaTissueIndex, -r2))
+                   .then(travel(t_cornea, kCorneaTissueIndex))
+                   .then(refraction(kCorneaTissueIndex, 1.0, -r1));
+  if (!(std::abs(m.c) > 1e-9)) return out;
+  // Parallel rays at an angle meet where their height stops depending on where they entered: A + z C = 0, outward from the apex; the image is at height
+  // -slope / C. A convex mirror alone (P1) gives the focus, half its radius behind it, 1 / C = r / 2 across per radian.
+  out.p4_depth_mm = m.a / m.c;
+  out.p4_gain_mm = 1.0 / m.c;
+  out.p1_depth_mm = 0.5 * r1;
+  out.p1_gain_mm = 0.5 * r1;
+  // The eye turns by theta about the rest center, the light fixed: P1 moves by c1 theta and P4 by its depth's distance from the center less the gain; the
+  // light moves by the angle alpha instead: P1 by (r1 / 2) alpha, P4 by the gain times alpha.
+  out.turn_radius_mm = (apex - out.p4_depth_mm) - out.p4_gain_mm - c1;
+  out.against_p1 = (out.p1_gain_mm - out.p4_gain_mm) / out.p1_gain_mm;
+  out.eye_size_mm = shape().pupil_distance_mm;
+  return out;
+}
+
+void EyePopulation::derive_cornea_center() {
+  const double w = iris_radius.mean, rc = cornea_radius.mean;
+  cornea_offset.mean = (w > 0 && w < 1.0 && rc > w) ? std::sqrt(1.0 - w * w) - std::sqrt(rc * rc - w * w) : kNaN;
+}
+
 EyeShape EyePopulation::shape() const {
   return EyeShape::from_cornea(mm(cornea_offset), mm(cornea_radius), iris_mm(), mm(pupil_offset));
 }
@@ -54,9 +117,25 @@ EyePopulation EyePopulation::from_json(const Json& j) {
   }
   p.radius_mm = (*radius)["mean_mm"].get<double>();
   p.radius_sd_rel = (*radius)["sd_rel"].get<double>();
-  p.cornea_offset = value_of(j, "cornea_offset");
   p.cornea_radius = value_of(j, "cornea_radius");
   p.iris_radius = value_of(j, "iris_radius");
+  // The cornea's center follows the radius, the cornea's radius and the iris: only its width is the entry's. A mean it carries must be what they give.
+  {
+    const auto it = j.find("cornea_offset");
+    if (it == j.end() || !it->is_object() || !it->contains("sd") || !(*it)["sd"].is_number()) {
+      throw std::runtime_error("an eye population needs \"cornea_offset\" with an sd: how far a calibration may move the cornea's center (its mean follows from "
+                               "the radius, the cornea's radius and the iris's width)");
+    }
+    p.cornea_offset.sd = (*it)["sd"].get<double>();
+    p.derive_cornea_center();
+    if (!std::isfinite(p.cornea_offset.mean)) {
+      throw std::runtime_error("an eye population's iris must be narrower than the cornea's sphere and the globe");
+    }
+    if (it->contains("mean") && !(std::abs((*it)["mean"].get<double>() - p.cornea_offset.mean) < 1e-4)) {
+      throw std::runtime_error("an eye population's cornea_offset mean is derived from its radius, cornea radius and iris (" + std::to_string(p.cornea_offset.mean) +
+                               "): leave it out");
+    }
+  }
   p.pupil_offset = value_of(j, "pupil_offset");
   p.reach_ratio = value_of(j, "reach_ratio");
   p.pupil_min = value_of(j, "pupil_min", false);
@@ -107,7 +186,7 @@ Json EyePopulation::to_json() const {
           {"reach_ratio", value_json(reach_ratio)},
           {"pupil_min", value_json(pupil_min)},
           {"pupil_max", value_json(pupil_max)},
-          {"cornea_offset", value_json(cornea_offset)},
+          {"cornea_offset", {{"sd", cornea_offset.sd}}},  // the mean follows from the radius, the cornea's radius and the iris
           {"cornea_radius", value_json(cornea_radius)},
           {"iris_radius", value_json(iris_radius)},
           {"pupil_offset", value_json(pupil_offset)},
@@ -258,6 +337,21 @@ EyePopulation population_of(const SettingsSnapshot& snapshot) {
     }
   }
   return all.human();
+}
+
+std::string subject_population_key(const SettingsSnapshot& snapshot) {
+  std::string key;
+  if (const int i = snapshot.index_of(kSubjectPopulation); i >= 0) {
+    if (const auto* name = std::get_if<std::string>(&snapshot.value(i))) {
+      key = *name;
+      if (key == kEditedPopulation) {
+        if (const int k = snapshot.index_of(kSubjectPopulationEdited); k >= 0) {
+          if (const auto* text = std::get_if<std::string>(&snapshot.value(k))) key += "|" + *text;
+        }
+      }
+    }
+  }
+  return key;
 }
 
 }  // namespace oi

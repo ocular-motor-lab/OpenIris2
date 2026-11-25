@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "openiris/eye_model.hpp"
+#include "openiris/eye_population.hpp"
 #include "openiris/output_types.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/smoothing.hpp"
@@ -25,23 +26,37 @@ void register_dpi_calibration();
 
 namespace oi::dpi {
 
-/// The sphere P4 − P1 turns on in an average eye (Le Grand's), mm: gaze.dpi's map before a grid
-/// (PLUGINS-SPEC 8.8), and where P4 is looked for (p4_predicted).
-inline constexpr double kP4P1AverageRadiusMm = 6.5;
-/// How P4 − P1 follows the light, in the same eye: it moves this many times P1's offset from where
-/// the cornea's center shows, the other way (p4_predicted). Fitted on the rendered eyes, which
-/// trace Le Grand's eye: every light layout, gaze over ±20° × ±15°.
-inline constexpr double kP4AgainstP1Offset = 1.73;
-/// P4 − P1's sphere in an eye of shape `shape`: Le Grand's, in proportion to the eye's size.
-[[nodiscard]] inline double p4_p1_radius_mm(const EyeShape& shape) {
-  return kP4P1AverageRadiusMm * shape.pupil_distance_mm / EyeShape{}.pupil_distance_mm;
-}
+/// What the subject's eye makes of P1 and P4 (DPI-SPEC 9, PLUGINS-SPEC 8.5.4): the sphere P4 − P1 turns on as the eye turns (about 6.4 mm in Le Grand's
+/// eye, as the rendered eyes trace it), and how many times P1's offset P4 moves with the light, the other way (about 1.76), both from the subject's population's
+/// cornea and lens (`EyePopulation::purkinje`): gaze.dpi's map before a grid and where P4 is looked for (p4_predicted). Worked out again only when the
+/// population changes.
+class PurkinjeOf {
+ public:
+  [[nodiscard]] const Purkinje& operator()(const SettingsSnapshot& settings) {
+    const std::string key = subject_population_key(settings);
+    if (!ready_ || key != key_) {
+      key_ = key;
+      value_ = population_of(settings).purkinje();
+      ready_ = true;
+    }
+    return value_;
+  }
+
+ private:
+  std::string key_;
+  Purkinje value_;
+  bool ready_ = false;
+};
+/// P4 − P1's sphere in an eye of shape `shape`: the population's lens at the eye's size.
+[[nodiscard]] inline double p4_p1_radius_mm(const Purkinje& purkinje, const EyeShape& shape) { return purkinje.turn_radius_for(shape); }
 /// The eye's center from P1 and P4 (DPI-SPEC 9, the slip), in an eye of shape `shape` (the eye
 /// model's, or the default's): P1 − k (P4 − P1) doesn't move when the eye turns, k the cornea's
-/// center's distance from the center of rotation against P4 − P1's sphere (5.7 / 6.5 typical: P1
-/// turns with the cornea's center, P4 − P1 on its sphere).
-[[nodiscard]] inline Point eye_center_from_p1_p4(Point p1, Point p4, const EyeShape& shape) {
-  const double k = shape.cornea_offset_mm / p4_p1_radius_mm(shape);
+/// center's distance from the center of rotation against P4 − P1's sphere (5.7 / 6.4 in Le Grand's:
+/// P1 turns with the cornea's center, P4 − P1 on its sphere). NaN when the lens gives no P4 or P4 − P1 doesn't turn with the eye.
+[[nodiscard]] inline Point eye_center_from_p1_p4(Point p1, Point p4, const EyeShape& shape, const Purkinje& purkinje) {
+  const double radius = purkinje.turn_radius_for(shape);
+  if (!purkinje.valid() || !(std::abs(radius) > 0)) return {kNaN, kNaN};
+  const double k = shape.cornea_offset_mm / radius;
   return {p1.x - k * (p4.x - p1.x), p1.y - k * (p4.y - p1.y)};
 }
 
@@ -123,11 +138,11 @@ struct Workspace {
 Spot find_p1(const EyeImage& image, Point around, const P1Params& p, Workspace& w, Point predicted = {});
 
 /// Where P4 shows (DPI-SPEC 7), px, from P1, the pupil and where the eye's center of rotation
-/// shows (each px), in an eye of shape `shape`: P4 − P1 turns on its sphere (p4_p1_radius_mm) as
-/// the pupil turns on its own, and moves kP4AgainstP1Offset times P1's offset from where the
+/// shows (each px), in an eye of shape `shape` with the lens `purkinje` gives: P4 − P1 turns on its sphere
+/// (p4_p1_radius_mm) as the pupil turns on its own, and moves `against_p1` times P1's offset from where the
 /// cornea's center shows, the other way. P1 says where the light is: no rig needed but the center,
-/// and an error there moves P4 only about 0.16 times as much.
-[[nodiscard]] Point p4_predicted(Point p1, Point pupil, Point center, const EyeShape& shape);
+/// and an error there moves P4 only about 0.16 times as much. NaN when the lens gives no P4.
+[[nodiscard]] Point p4_predicted(Point p1, Point pupil, Point center, const EyeShape& shape, const Purkinje& purkinje);
 
 /// P4 (DPI-SPEC 2, step 5): the brightest smoothed pixel inside `pupil` shrunk by the edge margin,
 /// away from `p1` (ignored when NaN) and within search_radius of `predicted` (anywhere when NaN or

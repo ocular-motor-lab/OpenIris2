@@ -1304,7 +1304,7 @@ class EyeModelCalibration : public Calibration {
   /// Where eye.center puts this eye's center over the samples (their median), for the shape the model
   /// will have and the eye at `place` (the rig's frame), as the fit found it: where the head was,
   /// which gaze follows the head's moves from (PLUGINS-SPEC 8.12, part 2b). False without glints.
-  bool center_seen(const std::vector<TaggedSample>& samples, int e, const Rig& rig, const EyeShape& shape,
+  bool center_seen(const std::vector<TaggedSample>& samples, int e, const Rig& rig, const EyeShape& shape, const EyePopulation& pop,
                    const Vec3& place, Point& out) const {
     // With a signal that says where the center is (PLUGINS-SPEC 8.8.2): as its eye-center step does.
     if (signal_) {
@@ -1312,7 +1312,7 @@ class EyeModelCalibration : public Calibration {
       for (const auto& t : samples) {
         Point c;
         if (!sees(t.seen_by, e)) continue;  // its target was the other eye's (PLUGINS-SPEC 20.4)
-        if (!signal_->read(*t.sample, e, values) || !signal_->center(values, shape, c)) continue;
+        if (!signal_->read(*t.sample, e, values) || !signal_->center(values, shape, pop, c)) continue;
         xs.push_back(c.x);
         ys.push_back(c.y);
       }
@@ -1378,10 +1378,10 @@ class EyeModelCalibration : public Calibration {
   /// The signal's part of an eye's model (PLUGINS-SPEC 8.8.2): fitted on `obs` with the geometry the
   /// pupil gave, kept under the eye's `signal`. False (and said) when it isn't fitted.
   bool fit_signal(const std::string& procedure, const std::vector<SignalObservation>& obs, const EyeGeometry& g,
-                  double mm_per_px, const Json& previous, Json& eye_values, std::string& summary, int e) const {
+                  double mm_per_px, const EyePopulation& pop, const Json& previous, Json& eye_values, std::string& summary, int e) const {
     Json values;
     std::string message;
-    const bool ok = signal_->fit(procedure, obs, g, mm_per_px, previous, values, message);
+    const bool ok = signal_->fit(procedure, obs, g, mm_per_px, pop, previous, values, message);
     if (!message.empty()) summary += std::string(summary.empty() ? "" : "; ") + eye_key(e) + ": " + message;
     if (ok) eye_values["signal"] = std::move(values);
     return ok;
@@ -1531,8 +1531,7 @@ class EyeModelCalibration : public Calibration {
     std::vector<Own> own(present.size());
     double mid_y = 0.0;
     for (const int e : present) mid_y += jobs[static_cast<std::size_t>(e)]->start.place.y / static_cast<double>(present.size());
-    const double r0 = pop.globe_radius_mm();      // the globe's radius the population has: the fit's parts are fractions of it
-    const double to_globe = pop.radius_mm / r0;    // a population fraction (of its scale) as a fraction of that
+    const double r0 = pop.radius_mm;  // the globe's radius the population has (its scale): the fit's parts are fractions of it
     for (std::size_t k = 0; k < present.size(); ++k) {
       const FitStart& start = jobs[static_cast<std::size_t>(present[k])]->start;
       Own& o = own[k];
@@ -1561,12 +1560,12 @@ class EyeModelCalibration : public Calibration {
       o.sigma = std::max(0.2, gain * 0.25 * kRadPerDeg);  // how well a target's pupil is known: 0.25° of the eye's turn, in px
       p.push_back({.name = "radius", .value = globe0, .mean = r0, .width = start.shape ? r0 * pop.radius_sd_rel : 0.0, .step = 1e-3,
                    .lo = 5.0, .hi = 20.0});
-      p.push_back({.name = "cornea_fraction", .value = e0.shape.cornea_offset_mm / globe0, .mean = pop.cornea_offset.mean * to_globe,
-                   .width = o.cornea ? pop.cornea_offset.sd * to_globe : 0.0, .step = 1e-4});
-      p.push_back({.name = "cornea_radius_fraction", .value = e0.shape.cornea_radius_mm / globe0, .mean = pop.cornea_radius.mean * to_globe,
-                   .width = o.cornea ? pop.cornea_radius.sd * to_globe : 0.0, .step = 1e-4});
-      p.push_back({.name = "pupil_offset_fraction", .value = (limbus0 - e0.shape.pupil_distance_mm) / globe0, .mean = pop.pupil_offset.mean * to_globe,
-                   .width = start.shape ? pop.pupil_offset.sd * to_globe : 0.0, .step = 1e-4});
+      p.push_back({.name = "cornea_fraction", .value = e0.shape.cornea_offset_mm / globe0, .mean = pop.cornea_offset.mean,
+                   .width = o.cornea ? pop.cornea_offset.sd : 0.0, .step = 1e-4});
+      p.push_back({.name = "cornea_radius_fraction", .value = e0.shape.cornea_radius_mm / globe0, .mean = pop.cornea_radius.mean,
+                   .width = o.cornea ? pop.cornea_radius.sd : 0.0, .step = 1e-4});
+      p.push_back({.name = "pupil_offset_fraction", .value = (limbus0 - e0.shape.pupil_distance_mm) / globe0, .mean = pop.pupil_offset.mean,
+                   .width = start.shape ? pop.pupil_offset.sd : 0.0, .step = 1e-4});
       p.push_back({.name = "reach_ratio", .value = e0.reach_ratio, .mean = pop.reach_ratio.mean,
                    .width = start.shape ? pop.reach_ratio.sd : 0.0, .step = 1e-4, .lo = 0.5, .hi = 1.5});
       p.push_back({.name = "kappa_h", .value = e0.kappa_h, .mean = start.kappa_h, .width = start.shape ? pop.kappa_sd_deg : 0.0, .step = 1e-3});
@@ -2079,10 +2078,10 @@ class EyeModelCalibration : public Calibration {
       if (signal_) {
         double mm = 0;
         const EyeGeometry g = orthographic_view(end.eye, mm);
-        (void)fit_signal("one_point", signal_observations(samples, e, &here, distance, head), g, mm,
+        (void)fit_signal("one_point", signal_observations(samples, e, &here, distance, head), g, mm, population_of(s),
                          previous_signal(current, e), m.values[eye_key(e)], summary, e);
       }
-      if (Point c; center_seen(samples, e, *rig, end.eye.shape, here, c)) {
+      if (Point c; center_seen(samples, e, *rig, end.eye.shape, population_of(s), here, c)) {
         m.values[eye_key(e)]["center_seen_px"] = {{"x", c.x}, {"y", c.y}};  // where the head was
       }
       // A grid's range stays with what it fitted, and what a hand placed with the placement.
@@ -2188,7 +2187,7 @@ class EyeModelCalibration : public Calibration {
       if (signal_) {
         signal_obs = signal_observations(samples, e, &here, distance, head);
         Json fitted_signal = Json::object();
-        if (!fit_signal("grid", signal_obs, ortho, mm, nullptr, fitted_signal, summary, e)) continue;
+        if (!fit_signal("grid", signal_obs, ortho, mm, population_of(s), nullptr, fitted_signal, summary, e)) continue;
         signal_values = fitted_signal["signal"];
       }
 
@@ -2234,7 +2233,7 @@ class EyeModelCalibration : public Calibration {
         note(buf);
       }
       if (signal_) eye.values[eye_key(e)]["signal"] = signal_values;
-      if (Point c; center_seen(samples, e, *rig, end.eye.shape, here, c)) {
+      if (Point c; center_seen(samples, e, *rig, end.eye.shape, population_of(s), here, c)) {
         eye.values[eye_key(e)]["center_seen_px"] = {{"x", c.x}, {"y", c.y}};  // where the head was
       }
       // How far this eye's targets went: beyond them the model extrapolates (the gaze basis, 8.8).
@@ -3260,7 +3259,7 @@ class EyeModelCalibration : public Calibration {
         Vec3 now_axis;
         if (pupil_seen && eye_pupil_axis(placed_eye, x, y, now_axis) && signal_->read(*frame.sample, e, values)) {
           const Target t = fick_of(line_of_sight(now_axis, placed_eye.kappa_h, placed_eye.kappa_v, 0.0, placed_eye.primary_pitch_deg));
-          (void)fit_signal("by_hand", {SignalObservation{t.h, t.v, values}}, ortho, ortho_mm, nullptr, m.values[eye], summary,
+          (void)fit_signal("by_hand", {SignalObservation{t.h, t.v, values}}, ortho, ortho_mm, population_of(s), nullptr, m.values[eye], summary,
                            e);
         } else {
           note(eye + ": no gaze signal on the frame, so no gaze from it");
@@ -3643,17 +3642,7 @@ void GlobeInputs::declare(Declarations& d, std::string eye_model_note) {
 
 const GlobeInView& GlobeOf::operator()(const ViewContext& v, const GlobeInputs& in) {
   // The default eye before a calibration is the subject's kind of eye's typical one (PLUGINS-SPEC 8.5.4): set up again when that changes.
-  std::string key;
-  if (const int i = v.settings.index_of(kSubjectPopulation); i >= 0) {
-    if (const auto* name = std::get_if<std::string>(&v.settings.value(i))) {
-      key = *name;
-      if (key == kEditedPopulation) {
-        if (const int k = v.settings.index_of(kSubjectPopulationEdited); k >= 0) {
-          if (const auto* text = std::get_if<std::string>(&v.settings.value(k))) key += "|" + *text;
-        }
-      }
-    }
-  }
+  const std::string key = subject_population_key(v.settings);
   if (!key.empty() && key != population_key_) {
     population_key_ = key;
     default_eye_ = population_of(v.settings).typical_eye(index(v.eye()));

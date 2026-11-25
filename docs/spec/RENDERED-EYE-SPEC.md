@@ -431,6 +431,11 @@ Changing the setup or the lights is a choice among presets; their geometry is in
 ground truth, and times the renderer. `openiris2-render --eye-model-figure FILE` writes the eye
 model's figure ([PLUGINS-SPEC 8.5.3](PLUGINS-SPEC.md#853-the-eye-model-in-3d-through-the-cameras-lens)):
 a rendered eye with the default eye model of the same eye drawn over it, through the same camera.
+`openiris2-render --portrait FILE [--population NAME]` writes an eye population's portrait, the
+Eye model tab's picture ([PLUGINS-SPEC 8.5.4](PLUGINS-SPEC.md#854-the-eye-population)): both eyes from the front, one
+camera on the midline 6 eye distances away, one light 0.6 below it (5.7° off the camera's axis: a dark pupil, P1 just under it), the lines of sight
+straight ahead (at infinity), framed as the eyes' distance plus 3.2 globe radii wide. `EyeSurfaces::from_population` is the eye; the
+renderer's skin, lids and lashes are Le Grand's, scaled with it.
 
 ### 10.1 Real time: the rig's cameras together
 

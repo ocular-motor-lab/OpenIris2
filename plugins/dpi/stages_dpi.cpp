@@ -263,15 +263,16 @@ Spot find_p1(const EyeImage& image, Point around, const P1Params& p, Workspace& 
   return spot;
 }
 
-Point p4_predicted(Point p1, Point pupil, Point center, const EyeShape& shape) {
+Point p4_predicted(Point p1, Point pupil, Point center, const EyeShape& shape, const Purkinje& purkinje) {
+  if (!purkinje.valid()) return {kNaN, kNaN};
   // The pupil's and the cornea's center's offsets from the center of rotation, as the image shows
   // them (the eye's axis times their distances), and P1's from the cornea's center (the light's
   // direction, halfway to the camera's).
-  const double turn = p4_p1_radius_mm(shape) / shape.pupil_distance_mm;
+  const double turn = p4_p1_radius_mm(purkinje, shape) / shape.pupil_distance_mm;
   const double cornea = shape.cornea_offset_mm / shape.pupil_distance_mm;
   const double ax = pupil.x - center.x, ay = pupil.y - center.y;
   const double ox = p1.x - (center.x + cornea * ax), oy = p1.y - (center.y + cornea * ay);
-  return {p1.x + turn * ax - kP4AgainstP1Offset * ox, p1.y + turn * ay - kP4AgainstP1Offset * oy};
+  return {p1.x + turn * ax - purkinje.against_p1 * ox, p1.y + turn * ay - purkinje.against_p1 * oy};
 }
 
 Spot find_p4(const EyeImage& image, const Ellipse& pupil, Point p1, const P4Params& p, Workspace& w, Point predicted) {
@@ -714,8 +715,9 @@ class DpiP4Stage : public Stage {
     // times as much).
     Point predicted;
     const GlobeInView& globe = globe_of_(v, head_);
-    if (p1.good() && center.good() && globe.known) {
-      predicted = dpi::p4_predicted(p1->p1, center->center, globe.image, globe_of_.setup().eye.shape);
+    const Purkinje& purkinje = purkinje_of_(v.settings);
+    if (p1.good() && center.good() && globe.known && purkinje.valid()) {
+      predicted = dpi::p4_predicted(p1->p1, center->center, globe.image, globe_of_.setup().eye.shape, purkinje);
       v.set(predicted_, {.position = predicted}, Status::Good);
     } else {
       v.write(predicted_, Status::NotMeasured);
@@ -765,6 +767,7 @@ class DpiP4Stage : public Stage {
   dpi::Workspace work_;
   GlobeInputs head_;
   GlobeOf globe_of_;
+  dpi::PurkinjeOf purkinje_of_;  // the subject's lens
 };
 
 // ---- The eye's center from P1 and P4, for the slip ----
@@ -813,7 +816,11 @@ class DpiCenterStage : public Stage {
       const char* key = v.eye() == Eye::Left ? "left" : "right";
       if (ModelEye m; model && model->values.contains(key) && model_eye(model->values[key], m)) shape_ = m.eye.shape;
     }
-    const Point center = dpi::eye_center_from_p1_p4(p1->p1, p4->p4, shape_);
+    const Point center = dpi::eye_center_from_p1_p4(p1->p1, p4->p4, shape_, purkinje_of_(v.settings));
+    if (!dpi::finite(center)) {  // the lens gives no P4, or P4 − P1 does not turn with the eye: no center from it
+      v.write(center_, Status::NotMeasured);
+      return;
+    }
     xs_.clear();
     ys_.clear();
     xs_.push_back(center.x);
@@ -846,6 +853,7 @@ class DpiCenterStage : public Stage {
   Out<out::EyeCenter> center_;
   std::shared_ptr<const Model> decoded_model_;
   EyeShape shape_;  // the eye model's, or the default's
+  dpi::PurkinjeOf purkinje_of_;  // the subject's lens
   std::vector<double> xs_, ys_;
 };
 

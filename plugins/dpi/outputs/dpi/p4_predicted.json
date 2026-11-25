@@ -5,7 +5,7 @@
   "scope": "view",
   "status": "draft",
   "user": "Where the light's reflection on the back of the lens should show, from P1 and the pupil in a typical eye: P4 is looked for around it.",
-  "developer": "From P1, the pupil's center and where the eye's globe shows (dpi::p4_predicted, DPI-SPEC 7): in Le Grand's eye P4 − P1 turns on a sphere of 6.5 mm as the pupil turns on its 10.4 mm, and moves 1.73 times P1's offset from the cornea's center, the other way. The globe from globe_in_view (PLUGINS-SPEC 8.12 part 4): the eye model's when a calibration found the eye, else the default eye model. dpi.p4 searches within its search_radius of it. Status not_measured without P1, a pupil, or a globe (no calibration and no camera pose).",
+  "developer": "From P1, the pupil's center and where the eye's globe shows (dpi::p4_predicted, DPI-SPEC 7): in Le Grand's eye P4 − P1 turns on a sphere of 6.4 mm (from the subject's eye's cornea and lens) as the pupil turns on its 10.4 mm, and moves 1.76 times P1's offset from the cornea's center, the other way. The globe from globe_in_view (PLUGINS-SPEC 8.12 part 4): the eye model's when a calibration found the eye, else the default eye model. dpi.p4 searches within its search_radius of it. Status not_measured without P1, a pupil, or a globe (no calibration and no camera pose).",
   "fields": [
     {
       "id": "position",

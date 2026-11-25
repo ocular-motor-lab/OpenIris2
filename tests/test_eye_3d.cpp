@@ -442,12 +442,15 @@ TEST_CASE("an edited eye population is kept whole in the settings, and the progr
   copy.radius_mm *= 1.1;
   CHECK_THAT(copy.shape().pupil_distance_mm, WithinAbs(1.1 * pupil_mm, 1e-12));
   const double offset_mm = copy.mm(copy.pupil_offset);
-  copy.set_mm(copy.cornea_radius, 8.0);  // a part: its own fraction only; the limbus's plane moves with the cornea's sphere, and the pupil with it
+  const double globe_mm = copy.globe_radius_mm(), center_mm = copy.mm(copy.cornea_offset);
+  copy.set_mm(copy.cornea_radius, 8.0);  // a part: its own fraction only; the globe keeps its radius, and the cornea's center follows
   CHECK_THAT(copy.cornea_radius.mean * copy.radius_mm, WithinAbs(8.0, 1e-12));
   CHECK_THAT(copy.shape().cornea_radius_mm, WithinAbs(8.0, 1e-12));
+  CHECK_THAT(copy.globe_radius_mm(), WithinAbs(globe_mm, 1e-12));  // R changes only when R is typed (the PI, 2026-11-24)
+  CHECK(std::abs(copy.mm(copy.cornea_offset) - center_mm) > 0.1);   // the cornea's center moved, to keep the sphere through the iris's ring on the globe
   CHECK_THAT(copy.mm(copy.pupil_offset), WithinAbs(offset_mm, 1e-12));  // the offset behind the plane is its own number
   CHECK_THAT(copy.shape().pupil_distance_mm, WithinAbs(copy.limbus_depth_mm() - offset_mm, 1e-12));
-  CHECK(std::abs(copy.shape().pupil_distance_mm - 1.1 * pupil_mm) > 0.1);  // it did move with the cornea's sphere
+  CHECK_THAT(copy.limbus_depth_mm(), WithinAbs(std::sqrt(globe_mm * globe_mm - 0.25 * copy.iris_mm() * copy.iris_mm()), 1e-9));  // the ring stays on the globe
   REQUIRE(settings.set(kSubjectPopulationEdited, copy.to_json().dump()).empty());
   REQUIRE(settings.set(kSubjectPopulation, std::string(kEditedPopulation)).empty());
   const EyePopulation read = population_of(*settings.snapshot());
@@ -457,6 +460,45 @@ TEST_CASE("an edited eye population is kept whole in the settings, and the progr
   // Text that is no entry: the human, not a crash.
   REQUIRE(settings.set(kSubjectPopulationEdited, std::string("{\"name\": 3")).empty());
   CHECK(population_of(*settings.snapshot()).name == "human");
+}
+
+TEST_CASE("an eye population's globe radius is typed: the cornea's center follows the cornea and the iris, never the other way round") {
+  const EyePopulation human = *EyePopulations::instance().find("human");
+  const double globe = human.globe_radius_mm();
+  CHECK_THAT(globe, WithinAbs(human.radius_mm, 1e-12));
+  // The ring of the iris's width is on the globe, and the cornea's sphere goes through it, whatever is typed.
+  auto ring_on_globe = [&](const EyePopulation& p) {
+    const double half = 0.5 * p.iris_mm(), c1 = p.mm(p.cornea_offset), rc = p.mm(p.cornea_radius);
+    const double plane = c1 + std::sqrt(rc * rc - half * half);
+    return std::hypot(plane, half);
+  };
+  CHECK_THAT(ring_on_globe(human), WithinAbs(globe, 1e-9));
+  EyePopulation wide = human;
+  wide.set_mm(wide.iris_radius, 0.5 * 12.5);  // a wider iris: the cornea's center moves, R does not
+  CHECK_THAT(wide.globe_radius_mm(), WithinAbs(globe, 1e-12));
+  CHECK_THAT(ring_on_globe(wide), WithinAbs(globe, 1e-9));
+  CHECK(std::abs(wide.mm(wide.cornea_offset) - human.mm(human.cornea_offset)) > 0.1);
+  EyePopulation steep = human;
+  steep.set_mm(steep.cornea_radius, 7.2);  // a steeper cornea
+  CHECK_THAT(steep.globe_radius_mm(), WithinAbs(globe, 1e-12));
+  CHECK_THAT(ring_on_globe(steep), WithinAbs(globe, 1e-9));
+  // Typing R scales the whole eye, the cornea's center with it.
+  EyePopulation big = human;
+  big.radius_mm = 1.25 * globe;
+  CHECK_THAT(big.mm(big.cornea_offset), WithinAbs(1.25 * human.mm(human.cornea_offset), 1e-9));
+  CHECK_THAT(ring_on_globe(big), WithinAbs(1.25 * globe, 1e-9));
+  // The center is derived: an entry that says otherwise is refused, one that says it right is read, one that leaves it out is too.
+  nlohmann::json j = human.to_json();
+  CHECK_FALSE(j["cornea_offset"].contains("mean"));
+  CHECK_THAT(EyePopulation::from_json(j).mm(EyePopulation::from_json(j).cornea_offset), WithinAbs(human.mm(human.cornea_offset), 1e-12));
+  j["cornea_offset"]["mean"] = human.cornea_offset.mean;
+  CHECK_NOTHROW(EyePopulation::from_json(j));
+  j["cornea_offset"]["mean"] = human.cornea_offset.mean + 0.05;
+  CHECK_THROWS(EyePopulation::from_json(j));
+  // An iris as wide as the cornea's sphere has no cornea's center.
+  nlohmann::json bad = human.to_json();
+  bad["iris_radius"]["mean"] = bad["cornea_radius"]["mean"];
+  CHECK_THROWS(EyePopulation::from_json(bad));
 }
 
 TEST_CASE("an eye population's lens (optics) is required and has to let the rays through the pupil meet both surfaces") {

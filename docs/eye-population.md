@@ -33,16 +33,18 @@ a standard deviation: of the scale, relative to its mean; of the fractions, in u
 **`R` is the globe's radius: the sclera's sphere about `B`, without the cornea** (the PI, 2026-11-24: *"R should be the radius of the globe, the
 sclera. Without cornea. Otherwise is too confusing"*). The cornea's sphere (center `C1`, radius) meets it in a ring, the **limbus**, as wide as the iris;
 **the plane of that ring holds the iris and, a little behind it, the pupil as the camera sees it** (*"limbus plane … contains the iris and the pupil"*). So the numbers
-are the cornea's center and radius, the iris's width and the pupil's offset behind the limbus's plane; **the limbus's plane `C1 + sqrt(rc² − (iris/2)²)`, the pupil's
-distance from `B` and `R = hypot(limbus's plane, iris/2)` follow.** The scale of the shipped entries is `R` (to the digits they have); an edit of `R` in the Eye model tab
-scales every part. For the human the globe comes to **11.44 mm**; the ORNL model has 11.5 ([references.md](references.md)). The entry used to take half the axial
+are **`R`, the cornea's radius, the iris's width and the pupil's offset behind the limbus's plane; the cornea's center follows them** (the PI, 2026-11-24, on `R` changing
+when the cornea or the iris was edited: *"R should not change"*, *"Yes, C1 follows R"*): the ring is on the globe, so the limbus's plane is `sqrt(R² − (iris/2)²)`, and the
+cornea's sphere goes through it, so **`C1 = sqrt(R² − (iris/2)²) − sqrt(rc² − (iris/2)²)`**; the pupil's distance from `B` is the plane less the offset. Four numbers (`R`, `C1`, `rc`,
+iris) have three degrees of freedom, and `C1` is the one that gives way. The scale is `R`, and only typing it changes it: an edit of the cornea's radius or the iris's width
+moves `C1` and the apex, and leaves `R` where it is; an edit of `R` in the Eye model tab scales every part, `C1` with them. `C1` keeps its spread, how far a calibration may move it. For the human the globe comes to **11.44 mm**; the ORNL model has 11.5 ([references.md](references.md)). The entry used to take half the axial
 length (23.6 / 2 = 11.8 mm, section 3) for `R`; the sclera's sphere through the limbus is 3 % smaller.
 
 | Parameter | Symbol | Mean | Width | Basis (section) |
 |---|---|---|---|---|
 | Scale (the globe's radius `R`) | `R` | 11.44 mm | 0.04 (0.46 mm) | the sclera's sphere through the limbus, from the numbers below; the axial length's spread, 23.6 mm ± 1.0, is 4 % of half (3) |
 | Vertical-to-horizontal reach ratio | `ρ` | 0.82 | 0.10 | the four centre-of-rotation studies (2) |
-| Cornea's center from `B` | | 0.413 (4.72 mm) | 0.103 (1.2 mm) | 12.5 − 7.8 (2, 4) |
+| Cornea's center from `B` | | 0.413 (4.72 mm), **derived** | 0.103 (1.2 mm) | follows `R`, the cornea's radius and the iris (above); 12.5 − 7.8 (2, 4) |
 | Cornea's radius | | 0.681 (7.79 mm) | 0.021 (0.24 mm) | keratometry and topography (4) |
 | Iris radius (not fitted) | | 0.516 (5.9 mm) | 0.020 (0.22 mm) | white-to-white 11.8 mm ± 0.45 (4) |
 | Pupil, behind the limbus's plane | | 0.032 (0.36 mm) | 0.035 (0.4 mm) | the entrance pupil's 3.05 mm behind the apex against the limbus's plane, 2.7 mm; the width is about the anterior chamber's depth spread, **an assumption, source not read** (4) |
@@ -58,7 +60,7 @@ length (23.6 / 2 = 11.8 mm, section 3) for `R`; the sclera's sphere through the 
   "description": "An adult human eye (docs/eye-population.md).",
   "radius":         {"mean_mm": 11.442, "sd_rel": 0.04},
   "reach_ratio":    {"mean": 0.82, "sd": 0.10},
-  "cornea_offset":  {"mean": 0.4125, "sd": 0.103},
+  "cornea_offset":  {"sd": 0.103},
   "cornea_radius":  {"mean": 0.6806, "sd": 0.0206},
   "iris_radius":    {"mean": 0.5156, "sd": 0.0196},
   "pupil_offset":   {"mean": 0.0318, "sd": 0.0350},

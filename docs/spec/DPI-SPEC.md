@@ -270,11 +270,11 @@ Changed, on purpose:
   would cut it anyway.
 - **P4 is searched where it should be** (`pipeline.dpi.p4.search_radius`, 40 px; 2026-11-17), not
   anywhere in the pupil: P4 is dim, and anything brighter in the pupil was taken for it. In a
-  typical eye (Le Grand's, as the rendered eyes trace it), P4 − P1 turns on a sphere of 6.5 mm as
-  the pupil turns on its own 10.4 mm (`gaze.dpi`'s average eye, PLUGINS-SPEC 8.8), and moves 1.73
+  typical eye (Le Grand's, as the rendered eyes trace it), P4 − P1 turns on a sphere of 6.4 mm as
+  the pupil turns on its own 10.4 mm (`gaze.dpi`'s average eye, PLUGINS-SPEC 8.8), and moves 1.76
   times P1's offset from where the cornea's center shows, the other way: P1 says where the light
   is, so the place (`dpi::p4_predicted`) needs from the rig only where the eye's center of rotation
-  shows. The 1.73 is fitted on the rendered goggles over every light layout (one LED, two, a ring,
+  shows. The 6.4 mm and the 1.76 are worked out from the subject's eye's cornea and lens (`EyePopulation::purkinje`, PLUGINS-SPEC 8.5.4; they were fitted on the rendered goggles over every light layout: 6.5 and 1.73, and the optics gives them within 2 %) (one LED, two, a ring,
   one at the camera), gaze over ±20° × ±15°, and holds on the DPI camera too. The center is where
   the eye's globe shows (`globe_in_view`, as for P1); an error there moves the place only 0.16
   times as much. Only P4's brightest pixel must be in the circle; P4 is measured on the pupil's
@@ -390,7 +390,7 @@ inputs always, in case our fit ends up giving them different weights, or a nonli
   eye model. The DPI signal fits only its own part on top.
 - **P1 and P4, two inputs:** P4 = zero + R × (the eye's turn as the camera sees it) + w × P1, per eye.
   The eye's turn comes from the globe: the camera's direction and roll seen from it, kappa, the
-  pixel size. Fitted: the zero (2), R (1; Le Grand's 6.5 mm to start) and w (1; 1 to start). On a
+  pixel size. Fitted: the zero (2), R (1; the subject's eye's, from its cornea and lens, to start: 6.4 mm for Le Grand's) and w (1; 1 to start). On a
   grid, a linear least squares, w held near 1 (P1 and P4 moving together isn't gaze, as the
   regression's rule says); with one target or by hand, the zero alone. A different weight, or a
   nonlinear function later, changes the fit, not the inputs.

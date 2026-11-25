@@ -5,7 +5,9 @@
 //                    [--rig "one per eye"|"one eye"|"both eyes"|"three per eye"|"five cameras"] [--camera N] [--times 0,0.5,1.2] [--gaze h,v] [--width 640] [--height 480] [--overlay]
 //                    [--noise 2] [--samples 4] [--threads 0] [--led-power 1] [--exposure MS] [--bench N]
 //   openiris2-render --eye-model-figure FILE
+//   openiris2-render --portrait FILE [--population NAME]
 //
+// --portrait writes the Eye model tab's picture of a kind of eye (both eyes from the front, looking at infinity, a light below the camera) as a PGM.
 // --eye-model-figure writes the eye model's figure for the documentation (docs/images/eye-model.svg,
 // PLUGINS-SPEC 8.5.3) from the code's own numbers (eye_figure.cpp), and nothing else.
 //
@@ -23,6 +25,8 @@
 #include <vector>
 
 #include "eye_figure.hpp"
+#include "openiris/eye_population.hpp"
+#include "openiris/eye_portrait.hpp"
 #include "openiris/frame.hpp"
 #include "openiris/rendered_eye.hpp"
 
@@ -39,7 +43,8 @@ void usage() {
                "usage: openiris2-render --out DIR [--model \"ray traced\"|simple] [--setup goggles|headset|desk|dpi] [--lights one|two|ring|coaxial]\n"
                "       [--rig \"one per eye\"|\"one eye\"|\"both eyes\"|\"three per eye\"|\"five cameras\"] [--camera N] [--times 0,0.5] [--gaze h,v] [--width 640] [--height 480] [--overlay] [--noise 2]\n"
                "       [--samples 4] [--threads 0] [--led-power 1] [--exposure MS] [--bench N]\n"
-               "       openiris2-render --eye-model-figure FILE   (the eye model's figure, docs/images/eye-model.svg)\n");
+               "       openiris2-render --eye-model-figure FILE   (the eye model's figure, docs/images/eye-model.svg)\n"
+               "       openiris2-render --portrait FILE [--population NAME]   (a kind of eye, both eyes from the front, as a PGM)\n");
 }
 
 void mark(std::vector<Rgb>& img, int w, int h, double x, double y, Rgb c, int size) {
@@ -59,6 +64,7 @@ int main(int argc, char** argv) {
   std::string out;
   std::vector<double> times{0.0};
   int camera = 0, bench = 0;
+  std::string portrait, population = "human";
   bool overlay = false;
   bool still = false;
   double gaze_h = 0, gaze_v = 0;
@@ -76,6 +82,10 @@ int main(int argc, char** argv) {
       out = next();
     } else if (a == "--eye-model-figure") {
       return write_eye_model_figure(next());
+    } else if (a == "--portrait") {
+      portrait = next();
+    } else if (a == "--population") {
+      population = next();
     } else if (a == "--setup") {
       const std::string s = next();
       bool ok = false;
@@ -139,6 +149,20 @@ int main(int argc, char** argv) {
       usage();
       return 2;
     }
+  }
+  if (!portrait.empty()) {
+    const EyePopulation* kind = EyePopulations::instance().find(population);
+    if (!kind) {
+      std::fprintf(stderr, "no kind of eye called %s\n", population.c_str());
+      return 2;
+    }
+    const GrayImage image = render_eye_portrait(*kind);
+    std::FILE* file = std::fopen(portrait.c_str(), "wb");
+    if (!file) return std::perror(portrait.c_str()), 1;
+    std::fprintf(file, "P5\n%d %d\n255\n", image.width, image.height);
+    std::fwrite(image.pixels.data(), 1, image.pixels.size(), file);
+    std::fclose(file);
+    return 0;
   }
   if (out.empty() && bench == 0) return usage(), 2;
   if (exposure > 0) {

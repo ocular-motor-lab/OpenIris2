@@ -15,6 +15,7 @@
 
 #include "openiris/calibration.hpp"
 #include "openiris/eye_model.hpp"
+#include "openiris/eye_population.hpp"
 
 namespace oi {
 
@@ -39,10 +40,11 @@ class EyeModelSignal {
   /// procedure's observations ("by_hand": one, the frame placed on, its direction from the pupil;
   /// "one_point"; "grid"), with the eye's geometry the pupil fit gave (the camera's direction and
   /// roll, kappa) and the pixel size. `previous`: its values in the eye model in effect (null when
-  /// none), which one target re-places rather than fits again. False: not fitted (`message` says
-  /// why).
+  /// none), which one target re-places rather than fits again. `population`: the subject's kind of eye,
+  /// whose cornea and lens a signal made of the eye's optics (P4) starts from. False: not fitted
+  /// (`message` says why).
   virtual bool fit(const std::string& procedure, const std::vector<SignalObservation>& obs, const EyeGeometry& eye,
-                   double mm_per_px, const nlohmann::json& previous, nlohmann::json& values,
+                   double mm_per_px, const EyePopulation& population, const nlohmann::json& previous, nlohmann::json& values,
                    std::string& message) const = 0;
   /// Gaze from its numbers with its fitted values and the eye's geometry; `shift`: how far the slip
   /// has moved the globe in the image (px). False: not measured.
@@ -60,10 +62,11 @@ class EyeModelSignal {
   /// Where its numbers put the eye's center in the image, for an eye of shape `shape` (the one the
   /// fit gives), as the plugin's own eye-center step gives oi/eye/center: what a fit keeps as where
   /// it saw the center (center_seen_px), so the slip compares like with like. False: the eye model's
-  /// own (the pupil and the first glint, eye.center).
-  virtual bool center(const std::vector<double>& signal, const EyeShape& shape, Point& c) const {
+  /// own (the pupil and the first glint, eye.center). `population`: the subject's kind of eye.
+  virtual bool center(const std::vector<double>& signal, const EyeShape& shape, const EyePopulation& population, Point& c) const {
     (void)signal;
     (void)shape;
+    (void)population;
     (void)c;
     return false;
   }

@@ -637,7 +637,7 @@ type in each one's angles, discard what isn't a target, and it fits as the grid 
 
 - *Drift correction*: one look at the center target. **Before a grid** it places an average
   eye: the 3D eye model's typical values, or a regression's linear map with an average eye's gain
-  (the pupil: 10.4 mm from the eye's center; P4 − P1: 6.5 mm, Le Grand's eye), at the pixel size
+  (the pupil: 10.4 mm from the eye's center; P4 − P1: from the subject's eye's cornea and lens, 6.4 mm in Le Grand's), at the pixel size
   and from the place the rig gives its camera ([*The rig*](#the-rig), below). **After a
   grid** it moves the fitted model so that look is straight ahead and records how far off it was:
   the **drift**, which *Models in effect* shows. The webcam network has no average eye: its one

@@ -1398,7 +1398,7 @@ allow to edit"*, and for the species: *"different eye model priors for different
 called an eye model: `oi/model/eye` is what a calibration fits.)
 
 **An eye population** is a named distribution over eyes in the terms of 8.5.3: one scale, the
-parts as fractions of it, kappa, and the eyes' distance; **`R`, the globe's radius, follows** (below). One owner for what is now scattered: the
+parts as fractions of it, kappa, and the eyes' distance; **`R` is the globe's radius and is typed; the cornea's center follows it, the cornea's radius and the iris's width** (below). One owner for what is now scattered: the
 default eye's numbers (`EyeShape`: 10.4, 5.7, 7.8 mm), `kTypicalIrisMm`, `typical_kappa_h_deg`,
 `kTypicalEyeDistanceMm`, the typical lids, and the sources' own. It is read by:
 - **the fit** (8.5.3): its means and widths are the priors;
@@ -1429,7 +1429,7 @@ is not known: [docs/eye-population.md](../eye-population.md), 2026-11-24):
   "description": "An adult human eye (docs/eye-population.md).",
   "radius":         {"mean_mm": 11.442, "sd_rel": 0.04},
   "reach_ratio":    {"mean": 0.82, "sd": 0.10},
-  "cornea_offset":  {"mean": 0.4125, "sd": 0.103},
+  "cornea_offset":  {"sd": 0.103},
   "cornea_radius":  {"mean": 0.6806, "sd": 0.0206},
   "iris_radius":    {"mean": 0.5156, "sd": 0.0196},
   "pupil_offset":   {"mean": 0.0318, "sd": 0.0350},
@@ -1450,8 +1450,27 @@ without it is refused, and so is one whose radii don't clear half the largest pu
 surfaces); one whose surfaces don't close into a lens is not (a stand-in of a species' may not). From the rest center `B`, with `D` the
 apex's distance (`cornea_offset + cornea_radius`), the cornea's center of curvature is at `D − cornea_radius` and the posterior surface's at
 `D − (lens_depth + lens_thickness − lens_back_radius)`, the two P4 needs. The human and Le Grand entries carry Gullstrand's and Le Grand's lens
-(3.6 mm deep, 3.6 thick, radii 10.2 and 6.0, indices 1.42 and 1.386). **Nothing reads it yet**: the renderer's lens and the DPI plugin's P4
-constants are still Le Grand's, and reading them from the population is a change to put to the PI first.
+(3.6 mm deep, 3.6 thick, radii 10.2 and 6.0, indices 1.42 and 1.386); the `le-grand` entry's lens is 4.0 mm thick, as the renderer draws it (its back
+vertex 5.9 mm from B). **The DPI plugin reads it** (the PI, 2026-11-24: *"I think it should use the current eye model lenses"*), and the renderer's iris
+plane (`lens_depth`); the renderer's lens surfaces are still Le Grand's, scaled with the eye, until it reads the radii, the thickness and the indices too.
+
+**P1 and P4 from the cornea and the lens** (`EyePopulation::purkinje()`, `Purkinje`; the PI: *"explain again why the P1 − P4 has some coefficients?"*, then
+*"DPI now"*): the two numbers DPI used to carry as constants, fitted on the rendered eyes (P4 − P1 turns on a sphere of 6.5 mm as the eye turns, and moves 1.73
+times P1's offset from the cornea's center, the other way, as the light moves), follow from the eye's optics. A distant light's P1 is a convex mirror's
+image, the anterior cornea's: half its radius behind the apex, and as the light's direction turns from the pupil's axis by α it moves across the axis by
+(r₁/2) α. Its P4 is the lens's posterior surface as a concave mirror, seen back out through the lens and the cornea (a paraxial trace, 2 × 2 matrices through
+the cornea, the chamber, the lens, the mirror and out again; the posterior cornea is Le Grand's, scaled with the anterior's radius, the indices 1.3771, 1.3374
+and the lens's `lens_index`): a real image about 4.3 mm behind the apex in Le Grand's eye, inverted, so it moves the other way by g₄ α (g₄ = −3.0 mm). Then
+**the eye turning by θ with the light fixed** moves P1 by c₁ θ and P4 by (z₄ − g₄) θ, so P4 − P1 moves (z₄ − g₄ − c₁) θ: that is *the sphere* (6.43 mm in Le
+Grand's eye, 6.74 with a 3.6 mm lens), z₄ P4's distance from B; and **the light moving with the eye fixed** moves P4 − P1 by (g₄ − r₁/2) α, which is −k times P1's
+offset from the cornea's center (r₁/2) α, with k = 1 − g₄ / (r₁/2) (1.76; 1.74 with the 3.6 mm lens). So they are not tuning constants: they are the geometry
+of the cornea and the lens, and a different lens gives different numbers. They agree with what the rendered eyes gave to 1–2 % (6.5 and 1.73: the renderer is a
+ray tracer, and the camera's own direction and the images' different depths are not in the paraxial picture). Scaled with the eye: the sphere with its
+size (an eye model fitted larger or smaller than the population's typical, `Purkinje::turn_radius_for`), k not at all. For the other eyes of the database the lens
+numbers give a sphere that falls from 5.8 mm (rhesus) and 2.6 (marmoset) to 2.1 (cat), 1.0 (rat), 0.2 (mouse) and −0.9 (ferret): where it is near zero, P4 − P1
+hardly turns with the eye, and DPI cannot tell the eye's turn (nor the eye's center from P1 and P4); that is the lens's geometry, not a fault to correct,
+though it rests on those entries' lens numbers, which are stand-ins until they are measured, and the renderer does not draw those lenses yet to check it
+against a ray tracer.
 
 `pupil_min` and `pupil_max` are the real pupil's smallest and largest diameter over `R` (shown in mm; the PI: *"max and min pupil size
 should be a parameter here too"*, to the species' session): where the rendered pupil is bounded and the pupil step looks for it. Their
@@ -1645,9 +1664,10 @@ target shifts it; one target and the drift check are the same thing.
 - **An average eye's map** (`average_eye_map()`, `eye_model.hpp`): the slope at straight ahead of
   the eye model's projection of a point on a sphere (the pupil's 10.4 mm), at the pixel size at the
   eye, from the rig's camera, inverted to degrees per pixel; in the model, an ordinary linear fit
-  centered on the input at the target, with `default: true`. DPI's sphere is 6.5 mm
-  (`dpi::kP4P1AverageRadiusMm`): on the rendered eyes P4 − P1 moves 0.114 mm per degree, linear
-  within 1 % over ±6°.
+  centered on the input at the target, with `default: true`. DPI's sphere is the subject's
+  eye's P4 − P1 sphere from its cornea and lens (`EyePopulation::purkinje()`, 8.5.4; 6.43 mm in
+  Le Grand's eye): on the rendered eyes P4 − P1 moves 0.114 mm per degree, linear within 1 %
+  over ±6°.
 - **Against the truth,** one target and no grid: the pupil regression within 0.3° on synthetic
   eyes, DPI within 0.5° on rendered eyes; after a grid, the 3D eye model's one target finds under
   0.3° of drift when nothing moved.
@@ -1657,8 +1677,8 @@ target shifts it; one target and the drift check are the same thing.
 1. **The pupil regression's default is a linear map with an average eye's gain:** degrees per
    pixel from an average eye's size and the pixel size at the eye, the signs from the camera's
    direction, both the rig's ([8.9](#89-the-camera-calibration)); one target sets its offset.
-2. **DPI's default is an average eye's gain too:** how far P4 − P1 moves per degree in Le Grand's
-   eye (the rendered eyes' model), at the pixel size at the eye; one target sets its zero.
+2. **DPI's default is an average eye's gain too:** how far P4 − P1 moves per degree in the subject's
+   eye (from its cornea and lens, 8.5.4; the rendered eyes' Le Grand's by default), at the pixel size at the eye; one target sets its zero.
 3. **The webcam network has no default:** SaccadeJS ships its network, not a population map from
    its numbers to gaze. Its regression gives gaze only after a grid; until then its *Calibrate,
    1 target* is greyed and says why. A population default is research for later.
@@ -1673,6 +1693,16 @@ placed by one target); `by hand` (8.8.1). Both eyes together take the worse; emp
 Quality stays in every output's header; the label says why. A grid's model records its range
 (`range_deg`, `{"h": [min, max], "v": [min, max]}`), each eye's on its own targets (lopsided with
 parallax, 8.12), kept when one target moves it.
+
+
+**The portrait** (`render_eye_portrait`, `eye_portrait.hpp`; the Eye model tab shows it under the drawing, the PI, 2026-11-24: *"render two eyes view from
+the front with a light also on the front maybe below the camera. Eye looking at infinity"*): both eyes of the population from the front, drawn by the
+renderer ([RENDERED-EYE-SPEC](RENDERED-EYE-SPEC.md)) from its globe (`EyeSurfaces::from_population`), kappa (the horizontal one), reach, eyes' distance,
+orbit and the middle of its pupil's range. One camera on the midline 6 eye distances in front, one light 0.6 eye distances below it (5.7° off its axis, so
+the pupil is dark and P1 shows under it), both lines of sight straight ahead, parallel: *at infinity*. The framing is the eyes' distance plus 3.2 globe
+radii wide, so a mouse's eyes and a human's fill the picture alike. It is drawn again, on a thread, whenever a number changes. What it does not show: the
+vertical kappa (the renderer has one, the horizontal), a slit pupil (the pupil is round), and the lens (P4 is too dim to see). A lateral-eyed animal's
+(mouse, rat: kappa 64°, orbit 59°) is seen from the side of its cornea, which is what the numbers say.
 
 #### 8.8.1 The eye model placed by hand
 
@@ -1790,7 +1820,7 @@ where it puts the eye's center (`center_seen_px`). The eye model does the rest: 
 target, the grid, the globe, the head and the slip. The calibration is the component's, with its
 own name and settings, and gives `oi/model/eye` (the signal's values under each eye's `signal`).
 The DPI plugin's `gaze.dpi` is the first ([DPI-SPEC 9](DPI-SPEC.md)): P4 = zero + R × (the eye's
-turn as the camera sees it) + w × P1, R from Le Grand's 6.5 mm, w from 1.
+turn as the camera sees it) + w × P1, R from the subject's eye's cornea and lens (8.5.4: 6.4 mm in Le Grand's), w from 1.
 
 #### 8.8.3 N targets on a file's fixations
 
@@ -2273,7 +2303,7 @@ which the eye model follows (8.12).
     weight, near 1, a little different where the system is slightly nonlinear, while P1 and P4
     moving together isn't gaze. In `gaze.dpi`, the 3D eye model with DPI's signal (8.8.2,
     [DPI-SPEC 9](DPI-SPEC.md)): P4 = zero + R × u(gaze) + w × P1, w held at 1 within ±0.02 on a
-    grid; one target sets the zero (before a grid, with Le Grand's R, 6.5 mm, and w = 1).
+    grid; one target sets the zero (before a grid, with the subject's eye's R from its cornea and lens, 8.5.4, and w = 1).
 
 ### 8.11 Frames and references
 
@@ -3625,6 +3655,9 @@ Decisions taken while a section was drafted are listed in that section too, with
 | 2026-11-24 | **The rig on the settings' snapshot; what each camera sees is a rig setting** ([8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft) decision 6, revised; the PI: *"cameras should always be accessed from rig and rig be passed around built from settings"*): `SettingsSnapshot::rig()` is the rig, decoded when a `rig.*` value changes (`make_rig()`, `Rig::known(n)`); steps read it there and declare it with `reads_rig(note, needs_known)`. Gone: the output `oi/model/camera`, `camera_model()`, `rig_of()` and its cache, `update_camera_model()`, `ModelStore::give`/`withdraw`/`given`, the readers' input, its lines in the Data pipeline, `calibration.list`'s `given` (now `rig`: `known`, `origin`). `cameras.<N>.sees` is `rig.camera<N>.sees` (`Live::Tracking`; the profiles' are renamed, no alias). A step that reads the rig reads what the settings say, known or not (an unknown camera was an empty rig, the defaults). |
 | 2026-11-24 | **R is the globe's radius; the pupil is in the limbus's plane** ([8.5.4](#854-the-eye-population); the PI: *"R should be the radius of the globe, the sclera. Without cornea. Otherwise is too confusing. I know that will change a lot of things"*, *"the pupil and the limbus are decoupled in depth, they shouldn't"*, *"limbus plane for now. Contains the iris and the pupil"*, *"you still also need the cornea center offset"*): the population's numbers are the cornea's center and radius, the iris's width and the pupil's **offset** behind the limbus's plane (0.46 mm Le Grand, 0.36 human: the pupil the camera sees is the cornea's image of the iris, a little in front of the real one, which is about a millimeter behind the plane, ORNL); the limbus's plane, the pupil's distance and `R` (the sclera's sphere through the limbus's ring: 12.33 and 11.44 mm; the ORNL model has 11.5) follow. **Built:** `EyeShape::from_cornea`, the population's fields and database version 2 (version 1 files are refused, saying why), the fit's shape parameters (the globe's radius, the cornea's center and radius, the offset), the Eye model tab (typed: iris, cornea's center and radius, offset; shown: `R`, editable as the size; the pupil, the limbus's plane and the apex follow). A truth outside the family, a pupil in front of its limbus's plane, is pulled toward the population's offset: one test's gaze tolerance went from 0.02 to 0.05 deg for that. The renderer's constants are unchanged (Le Grand's numbers are the entry's). |
 | 2026-11-24 | **The eye's priors as ratios; the head-level fit; the eye population** ([8.5.3](#853-the-eye-model-in-3d-through-the-cameras-lens), [8.5.4](#854-the-eye-population), [8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft) decision 9; the PI: *"the ratios is the way to go. That captures the covariance cleanly"*, *"eyeball radius is the scale"*, *"pin the depth, pitch and yaw … fit the 2 positions and 1 head roll"*, *"a database of eye models expressed this way"*; draft, not built): the six `prior.*` widths (mm, independent) give way to a scale (the eyeball's radius, 11.8 mm for the human, half the axial length) and the eye's parts as fractions of it, each with a mean and a width from an **eye population** the profile selects (`subject.population`), which the synthetic sources draw from too; the eyes' places become the eyes' distance (a multiple of `R`) and the head's pose in all six dimensions, each a deviation from where the head step puts it with a prior mean 0 and a width (the rig's, `rig.head_tolerance.*`; the PI: *"we should just use the width to control which ones are pinned"*): by default [0, a, b] for position and [0, 0, c] for orientation, so the depth, yaw and pitch are held and the left, up and roll fitted. Said where reported: while held, a head turned against the rig is in kappa and the rig's depth error in `R`; `R` per eye until depth and yaw are fitted. By hand takes the depth's width. The iris isn't fitted. The eye gets two centers, the parameter the **vertical-to-horizontal reach ratio `ρ`** (1 today; the PI: *"we need that parameter"*, *"it should be a ratio as well"*), fitted with the depth held. The whole body moves with the gaze (`Eye3D::rest_center`, `center_at(axis)`), by one coordinate-free law, the center following the horizontal part of the gaze, `s (1/ρ − 1) P_h (g − e_x)` (the pupil on an ellipsoid; no Fick or Helmholtz chain, no second parameter), the rendered and synthetic sources by the same law, no pupil-only first version. **Built (2026-11-24):** the kinematics about the visual axis with ρ and Listing's primary pitch (locked 0), the rendered eye's, the fit's scale, fractions and ρ with the head's tolerance (`rig.head_tolerance.*`) and the population (`subject.population`: `human`, `le-grand`), the six `prior.*` settings gone, the head fit of both eyes together with the eyes' distance a multiple of the radius; not the readers' default eye, the renderer drawn from a population, the Eye model tab. |
+| 2026-11-24 | **The portrait: the Eye model tab renders the kind of eye** ([8.5.4](#854-the-eye-population); the PI: *"render two eyes view from the front with a light also on the front maybe below the camera. Eye looking at infinity"*): `render_eye_portrait` (the renderer's ray tracer, the population's globe by `EyeSurfaces::from_population`), both eyes, a camera on the midline and a light below it, the lines of sight parallel; drawn again on a thread when a number changes, the old picture staying until the new one is ready; `openiris2-render --portrait FILE [--population NAME]`. Tests: the pupils dark and mirrored about the middle, the same eye at twice the size the same picture, a wider pupil range bigger pupils. Not shown: vertical kappa, a slit pupil. |
+| 2026-11-24 | **DPI reads the population's lens: P1 and P4 from the optics** ([8.5.4](#854-the-eye-population); the PI: *"explain again why the P1 − P4 has some coefficients?"*, *"I think it should use the current eye model lenses"*, then *"DPI now"*): the sphere P4 − P1 turns on (6.5 mm) and how P4 follows the light against P1's offset (1.73), constants fitted on the rendered Le Grand eye, are the cornea's and the lens's geometry: `EyePopulation::purkinje()` traces P1 (the cornea as a convex mirror) and P4 (the lens's back as a concave mirror, back out through the lens and the cornea) paraxially and gives 6.43 mm and 1.76 for Le Grand's eye, 1–2 % from the fitted numbers. DPI's P4 prediction, its eye center from P1 and P4 and `gaze.dpi`'s average eye take them from the subject's population (`Purkinje`, scaled with the eye model's size); the `EyeModelSignal` interface gives its `fit` and `center` the population. A lens that gives no P4 (or P4 − P1 that does not turn with the eye) gives no prediction and no center, and says so. **Le Grand's lens is 4.0 mm thick, as the renderer draws it** (the entry said 3.6). For the other kinds of eye the sphere comes out 5.8 (rhesus), 2.6 (marmoset), 2.1 (cat), 1.0 (rat), 0.2 (mouse), −0.9 (ferret), on lens numbers that are stand-ins and that the renderer does not draw yet. Not done: the renderer's lens surfaces and indices from `optics`; the pupil regression's average eye is still Le Grand's 10.4 mm. |
+| 2026-11-24 | **R changes only when R is typed; the cornea's center follows** ([8.5.4](#854-the-eye-population); the PI, relayed by the species session: *"i don't mind either. Just R should not change"*, then *"Yes, C1 follows R"*): `R`, the sclera's sphere about B, was derived from the cornea's center and radius and the iris's width, so editing any of them moved it. Four numbers (`R`, `C1`, `rc`, the iris's width) have three degrees of freedom; now the **cornea's center is the one that follows**: `C1 = sqrt(R² − (iris/2)²) − sqrt(rc² − (iris/2)²)`, so the ring of the iris's width is on the globe and the cornea's sphere goes through it. `EyePopulation::radius_mm` is `R`; `cornea_offset.mean` is derived (`derive_cornea_center()`, done by `set_mm` of the cornea's radius or the iris, never set), its `sd` is the entry's (how far a calibration may move it) and an entry's `mean` is optional and checked (within 0.0001). Editing the cornea's radius moves `C1` and the apex and leaves `R`, the limbus's plane and the pupil's distance where they are; editing the iris's width moves `C1`, the limbus's plane and the pupil's distance (the ring moves on the globe) and leaves `R`; typing `R` scales every part, `C1` too. The fit is as it was (its priors are the population's: `C1`'s mean is the derived one, its width the entry's, and the fit may still move `C1` apart from `R`, which the eye model keeps as shape, not as `R`). The Eye model tab types `R`, the iris's width, the cornea's radius and the pupil's offset; the cornea's center shows dim, its spread typed. `populations/eye-models.json` has no `cornea_offset` mean; the species file's means agree to 0.00001 and are checked. |
 
 ## 15. Open questions
 

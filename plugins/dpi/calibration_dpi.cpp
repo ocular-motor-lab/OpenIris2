@@ -6,7 +6,7 @@
 //
 // where u is how the eye's turn shows in the image per mm on the sphere (the pupil's axis, with the
 // camera's direction and roll and kappa the pupil fit gave, and its pixel size). Fitted: the zero
-// (px), R (mm: Le Grand's 6.5 to start) and w (1 to start, held near it: P1 and P4 moving together
+// (px), R (mm: the subject's eye's, from its lens, to start) and w (1 to start, held near it: P1 and P4 moving together
 // isn't gaze). One target and placing by hand set the zero only; a grid fits the four, linearly.
 #include "dpi.hpp"
 
@@ -71,7 +71,7 @@ class DpiSignal : public EyeModelSignal {
                "DPI-SPEC 9, PLUGINS-SPEC 8.8.2: the core's 3D eye model (gaze.eye_model's procedures, the globe from "
                "the pupil, the head and the slip) with the DPI signal. Per eye, P4 = zero + R u + w P1, u the eye's "
                "turn in the image per mm on the sphere (eye_project with the pupil fit's camera, kappa and pixel "
-               "size). One target and by hand: the zero, R and w kept (Le Grand's 6.5 mm and 1 before a grid). A "
+               "size). One target and by hand: the zero, R and w kept (the subject's kind of eye's R, from its cornea and lens, and 1 before a grid). A "
                "grid: zero, R and w by linear least squares, w held at 1 within ±0.02 against 0.1 px per target "
                "(P1 and P4 moving together isn't gaze). Under "
                "the slip, the zero moves by (1 − w) times the globe's shift.");
@@ -90,7 +90,7 @@ class DpiSignal : public EyeModelSignal {
   }
 
   bool fit(const std::string& procedure, const std::vector<SignalObservation>& obs, const EyeGeometry& eye,
-           double mm_per_px, const Json& previous, Json& values, std::string& message) const override {
+           double mm_per_px, const EyePopulation& population, const Json& previous, Json& values, std::string& message) const override {
     if (obs.empty() || !(mm_per_px > 0)) {
       message = "no P1 and P4 at the targets";
       return false;
@@ -104,7 +104,13 @@ class DpiSignal : public EyeModelSignal {
       }
       u.push_back(p);
     }
-    double radius = dpi::kP4P1AverageRadiusMm, weight = 1.0;
+    // Before a grid, the subject's kind of eye's P4 − P1 sphere: from its cornea and lens.
+    const Purkinje purkinje = population.purkinje();
+    if (!purkinje.valid()) {
+      message = "the " + population.name + " eye's lens gives no P4, so no DPI signal";
+      return false;
+    }
+    double radius = purkinje.turn_radius_mm, weight = 1.0;
     if (previous.is_object()) {
       radius = previous.value("radius_mm", radius);
       weight = previous.value("p1_weight", weight);
@@ -159,8 +165,8 @@ class DpiSignal : public EyeModelSignal {
 
   bool gaze(const std::vector<double>& signal, const EyeGeometry& eye, double mm_per_px, const Json& values,
             Point shift, double& h, double& v) const override {
-    if (signal.size() < 4 || !(mm_per_px > 0) || !values.contains("zero_px")) return false;
-    const double radius = values.value("radius_mm", dpi::kP4P1AverageRadiusMm);
+    if (signal.size() < 4 || !(mm_per_px > 0) || !values.contains("zero_px") || !values.contains("radius_mm")) return false;
+    const double radius = values["radius_mm"].get<double>();
     const double weight = values.value("p1_weight", 1.0);
     // P4 − w P1 on the sphere around its zero; the zero moved by what of the slip w doesn't cancel.
     EyeGeometry g = eye;
@@ -177,10 +183,10 @@ class DpiSignal : public EyeModelSignal {
     xy = {signal[2] - signal[0], signal[3] - signal[1], signal[0], signal[1], signal[2], signal[3]};
   }
 
-  bool center(const std::vector<double>& signal, const EyeShape& shape, Point& c) const override {
+  bool center(const std::vector<double>& signal, const EyeShape& shape, const EyePopulation& population, Point& c) const override {
     if (signal.size() < 4) return false;
-    c = dpi::eye_center_from_p1_p4({signal[0], signal[1]}, {signal[2], signal[3]}, shape);
-    return true;
+    c = dpi::eye_center_from_p1_p4({signal[0], signal[1]}, {signal[2], signal[3]}, shape, population.purkinje());
+    return std::isfinite(c.x) && std::isfinite(c.y);
   }
 
  private:
