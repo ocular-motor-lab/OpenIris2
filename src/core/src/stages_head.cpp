@@ -64,7 +64,7 @@ class HeadFixedStage : public FrameSetStage {
                "For a head-fixed setup (a chin rest, a bite bar): the head is where the rig puts it, as the eye "
                "model's calibration found it (sideways, up, and the roll of the line between the eyes), the same "
                "every frame. What the eyes see moving (the head shifting in the chin rest) is the slip, added to it.",
-               "PLUGINS-SPEC 8.12 part 4, decisions 12, 16 and 17. oi/model/head's head (left_mm, up_mm, "
+               "PLUGINS-SPEC 8.12 part 4, decisions 12, 16 and 17. oi/model/head's head (left_mm, up_mm, forward_mm, "
                "roll_deg: where the calibration found the head, from both eyes' places); without it, where the rig "
                "expects the head (the origin, level). Forward, yaw and pitch 0 (decision 11).");
     head_model_ = d.can_use<out::ModelHead>("Where the calibration found the head (its head); without it, level at the origin.");
@@ -81,7 +81,7 @@ class HeadFixedStage : public FrameSetStage {
       if (head && head->values.contains("head") && head->values["head"].is_object()) {
         const Json& h = head->values["head"];
         q_ = quaternion_from_euler_zyx({.z = 0, .y = 0, .x = h.value("roll_deg", 0.0)});
-        p_ = {.x = 0, .y = h.value("left_mm", 0.0), .z = h.value("up_mm", 0.0)};
+        p_ = {.x = h.value("forward_mm", 0.0), .y = h.value("left_mm", 0.0), .z = h.value("up_mm", 0.0)};
       }
     }
     write_head(c.sample, orientation_, position_, q_, p_);

@@ -3640,8 +3640,8 @@ class App {
     ImGui::TextUnformatted("Head");
     ImGui::PopFont();
     ui::caption("%s", "How far a subject's head may be from where this rig puts it, in each of its six dimensions: the width of the eye model's "
-                      "prior on it (±, a standard deviation). 0 holds that dimension where the rig puts it. Part of the profile, with the "
-                      "rig.");
+                      "prior on it (±, a standard deviation). 0 holds that dimension where the rig puts it. A calibration holds the depth whatever "
+                      "this says; a correction finds it. Part of the profile, with the rig.");
     if (ImGui::BeginTable("##headtolerance", 2, ImGuiTableFlags_SizingStretchProp)) {
       ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.46f);
       ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.54f);

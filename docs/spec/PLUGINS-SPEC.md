@@ -1664,19 +1664,29 @@ target shifts it; one target and the drift check are the same thing.
   `gaze.dpi` Le Grand's eye (decision 2, 8.8.2); for the webcam network none (decision 3).
   `gaze.iris` ([16.6](#166-a-segmentation-network-for-videos)) has no grid (*Straight ahead,
   now*, *Straight ahead, the middle of the file*): its gaze is always an average eye's.
-- **The same two procedures in every gaze calibration on targets:** *Drift correction*
-  (`one_point`) shifts the model in effect, default or fitted, so the look at the center is straight
-  ahead (the 3D eye model: where each eye is in the image, keeping what a grid fitted; a regression:
-  an offset in gaze angles, per eye); *Start calibration* (`grid`) fits it. A regression a
+- **The same two procedures in every gaze calibration on targets:** one target (`one_point`) shifts the
+  model in effect, default or fitted, so the look at the center is straight ahead (the 3D eye model:
+  where each eye is in the image, keeping what a grid fitted; a regression: an offset in gaze angles,
+  per eye); *Start calibration* (`grid`) fits it. **One target has two names, by state** (2026-11-25, the
+  PI): *Calibrate, 1 target* while the calibration has no model in effect, when it places a typical eye or
+  an average map, and *Drift correction* once one is in effect, a grid's, a placement's or an earlier one
+  target's. The procedure's `until_model` (`ProcedureInfo`) gives the model and the name and description
+  until it is in effect; `calibration.list` chooses, so every interface shows the same. The webcam
+  network, which has no average eye, keeps *Drift correction*, with `needs_model`. A regression a
   reference tracker can teach adds `reference` ([OMLAB-SPEC 5.1](OMLAB-SPEC.md#51-arkit-as-the-teacher)),
   the 3D eye model `by_hand` (8.8.1) and `movements` (8.8.4, refined as the frames come). On a file,
   *Start calibration* runs on the subject's fixations, the targets typed in (8.8.3).
 - **A procedure that needs a model in effect says so** (`needs_model`, `needs`, `ready` in
   `calibration.list`); `calibration.start` refuses it, and Calibrate greys its *Run* with the
   reason. Only the webcam network's one target has one.
-- **Drift is what one target finds after a fit:** each run appends `{time, group, error_deg, …}` to
-  the model's `drift`, `quality.drift_deg` has the last per eye, and *Models in effect* shows it.
-  One target on a default model is the calibration itself: nothing to compare with.
+- **Drift is what one target finds with a model in effect:** each run appends `{time, group, error_deg, …}` to
+  the model's `drift`, `quality.drift_deg` has the last per eye, and *Models in effect* shows it. That
+  includes a model a one target placed (2026-11-25; it was after a grid or by hand only): the next one
+  target says how far gaze at the center was off. One target with no model in effect is the calibration
+  itself: nothing to compare with. For the 3D eye model the head model keeps `at_calibration`, the head
+  a calibration found (a grid, by hand, from movements, or the first one target), and a correction keeps
+  it: its message says how far the head moved since the calibration (left, up, roll), always from that
+  head and never from the correction before (8.11, which has the rules).
 - **An average eye's map** (`average_eye_map()`, `eye_model.hpp`): the slope at straight ahead of
   the eye model's projection of a point on a sphere (the pupil's 10.4 mm), at the pixel size at the
   eye, from the rig's camera, inverted to degrees per pixel; in the model, an ordinary linear fit
@@ -2356,12 +2366,52 @@ the desktop's screen, which then needs the head's pose. *Not built:* a display f
 `oi/gaze/screen_point`; the tracker's own space, `oi/head/tracker_pose`; the camera that sees the
 face, `oi/head/camera_pose`.
 
-| Reference (zero) | What it zeroes | Set by |
-|---|---|---|
-| The eye's straight ahead | each eye's angles | one target (8.8): the eye model's place, a regression's offset |
-| A head tracker's rest | the head's heading and position in the world | `head.reference`, with the one target (decision 4) |
-| The world's | the head's pose, gaze in the world | a desk: the rig; a headset: its tracking space, the heading zeroed |
-| The torsion reference | torsion | the 3D eye model's procedures, with the model (8.5.1) |
+| Reference (zero) | What it zeroes | Set by | A correction (one target with a model in effect) |
+|---|---|---|---|
+| The eye's straight ahead | each eye's angles | one target (8.8): the eye model's place, a regression's offset, DPI's zero | re-takes it |
+| The head, fixed (8.12 part 4) | the head's place in the rig: left, up, roll | every fit that places the eyes: the head model's `head` | re-takes it; keeps `at_calibration` |
+| The slip's baseline | the slip: where each eye's center was seen | the eye model's `center_seen_px`, with every fit that places the eyes | re-takes it |
+| A head tracker's rest | the head's heading and position in the world | `head.reference`, with the one target (decision 4) | re-takes it |
+| The world's | the head's pose, gaze in the world | a desk: the rig; a headset: its tracking space, the heading zeroed | none: it is the rig's |
+| The torsion reference | torsion | the 3D eye model's procedures, with the model (8.5.1) | only when none is in effect, or its switch (`torsion_with_one_target`) says so |
+
+**References and models (2026-11-25, the PI).** A calibration does two things: it **fits a model**, what the
+subject is (the eye's shape, kappa, the eyes' distance), and it **takes a reference moment**, what straight ahead
+and the head at rest are, the zero. One target at the center takes a reference moment alone: a correction
+re-takes the references and keeps the model. The zero is a direction in the head's frame, set by the moment the
+subject fixates the reference target with the head at rest: head fixed, the head's axes (yaw and pitch assumed 0,
+the screen's center straight ahead); head free, the tracker's rest heading. Angles stay relative to the head, so
+each eye reads its own parallax at the center target (about 3° each at 60 cm).
+
+1. **A model is the subject's, and a correction does not change it:** the eye's shape and kappa are kept, and the
+   eyes' distance has for its prior what the calibration knew of it, its posterior (`at_calibration`'s `priors`: the
+   value and its spread). One principle, no rule: a grid measured it to a fraction of a millimeter, so it hardly
+   moves, and how far apart the image puts the eyes is then evidence of how far the head is (its depth); a placement
+   (by hand, by one target) hardly measured it, so the same fit lets it move. A reference belongs to a moment, and a
+   correction replaces it. *The depth:* `rig.head_tolerance.x` is one variability, how far the head may be from
+   where it was put, and one fit ignores it: a calibration holds the depth (one camera on each eye can't tell it
+   from the eyes' distance, so its depth is the reference, 0, and the distance is measured at it); a calibration
+   with another way to tell it (more than one camera on an eye, a measured eyes' distance) would not force it,
+   and none of today's has one. A correction uses the tolerance, 10 mm by default, and finds the depth from the
+   eyes' size, with the eyes' distance as the calibration knew it. *Measured* (rendered chin rest, the head moved
+   3 mm forward with 2 mm left, 1.5 mm down and 2° of roll): the depth is found within 0.3 to 0.8 mm; pinned, the
+   move goes into the height (0.84 mm for 3 mm) and the eyes' distance. *Not covered:* goggles with the
+   pupil-to-glint vector get a depth move wrong (3.7° of gaze error before, 6.5° after, the eyes' distance beyond
+   its spread); and the slip step knows nothing of the depth (its reading is off by 0.7 to 1.4 mm in the height
+   when the head also moves forward), which the correction's message shows. The head's yaw and pitch stay pinned:
+   a pitch looks like a vertical gaze offset in both eyes, and is folded into the height (0.18 mm per degree); a
+   pitch about the chin's axis is not modeled.
+4. **A correction keeps a sample of the head's displacement:** the head model's `corrections`, each `{time,
+   since_calibration, since_last, slip}` (left, up, roll), the slip step's reading over the same frames in `slip`
+   (null without the step). The slip predicts the move since the last reference (it re-records its baseline at
+   each correction: the correction fits the whole displacement from the raw image, so it must start from zero
+   slip, or the move is counted twice); what it missed is said in the message ("the slip step had predicted it to
+   within 0.02 mm and 0.0°"). On the rendered eyes (`tests/test_drift_correction.cpp`) the correction finds the
+   head within 0.01 mm and 0.06°, and the slip had it within 0.03 mm and 0.1°.
+
+*Not built:* a tracker's `at_calibration` (how far its heading has drifted since the calibration); the head pose
+as its own record of six dimensions; a correction's `error_deg` is the model's without the slip step's following
+(a correction does not read the slip), so with the slip on it reads larger than the gaze people saw.
 
 **Zeros by rotations, never by subtracting angles:** a tracker's head in the world is
 Rz(−heading at rest) × its pose, its position less the one at rest turned the same way; exact for a
@@ -2482,8 +2532,10 @@ the image (part 5).
   direction from there unless the zero aims it.
 - **Kept in the head model, `oi/model/head`** (8.14), fitted beside the eye model: each eye's
   `place_mm` (in the rig's frame, as at calibration) and, from both, the head (`head`: `left_mm`,
-  `up_mm`, `roll_deg`, `eye_distance_mm`), which the calibration's message states. A fit that places
-  no eye takes the head model in effect out.
+  `up_mm`, `roll_deg`, `eye_distance_mm`), which the calibration's message states, and
+  `at_calibration`, the same four numbers as the calibration found them: a correction (one target with
+  a model in effect) keeps it and says how far `head` has moved from it. A fit that places no eye
+  takes the head model in effect out.
 - **The camera's direction isn't fitted** (decision 12): a grid fits the eye's place in the image,
   the pupil's distance and kappa; the camera's direction and roll are the rig's camera seen from the
   globe (`camera_from_globe`, part 5). So the rig must be right: on a bench, a rig 9° off in

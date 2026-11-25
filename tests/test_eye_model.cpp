@@ -816,9 +816,48 @@ TEST_CASE("a grid fits the eye, the camera where the rig says, and one target re
     } else {
       // One target puts the model back where the eye is, keeping what the grid fitted (its size and
       // depth as the priors split them, so seen from 1° further round, a little off).
+      const auto grid_head = bench.models.get("oi/model/head");
+      REQUIRE(grid_head);
+      // The head's pose (the fit's priors beside it aside).
+      auto pose = [](const Json& head) {
+        return Json{{"left_mm", head["left_mm"]}, {"up_mm", head["up_mm"]}, {"roll_deg", head["roll_deg"]},
+                    {"eye_distance_mm", head["eye_distance_mm"]}};
+      };
+      const Json calibrated = pose(grid_head->values["head"]);
+      CHECK(pose(grid_head->values["at_calibration"]) == calibrated);  // a grid finds the head it is calibrated at
+      CHECK(grid_head->values["at_calibration"]["by"] == "gaze.eye_model: Start calibration");
+      CHECK(grid_head->values["at_calibration"].contains("time"));
+      CHECK_FALSE(grid_head->values.contains("corrections"));
       const auto again = bench.fit("one_point", slipped.look_at(bench, {{0, 0}}));
       REQUIRE(again.ok);
       (void)check(slipped, 0.3);
+      // The correction says how far the head moved from the calibration's, and keeps the calibration's head.
+      INFO(again.message);
+      CHECK(again.message.find("drift corrected") == 0);
+      CHECK(again.message.find("since the calibration") != std::string::npos);
+      const auto corrected = bench.models.get("oi/model/head");
+      REQUIRE(corrected);
+      CHECK(pose(corrected->values["at_calibration"]) == calibrated);
+      CHECK(corrected->values["at_calibration"]["by"] == "gaze.eye_model: Start calibration");  // the calibration's, kept
+      // The eyes' distance is the subject's: the calibration's posterior is a correction's prior, so it moves within
+      // what the calibration knew of it (a hair, here), not freely.
+      const double spread = corrected->values["at_calibration"]["priors"]["eye_distance"]["spread"].get<double>();
+      CHECK(spread < 1.0);
+      CHECK(std::abs(corrected->values["head"]["eye_distance_mm"].get<double>() - calibrated["eye_distance_mm"].get<double>()) < spread);
+      // A sample of the head's displacement, with no slip step to compare it with.
+      REQUIRE(corrected->values["corrections"].size() == 1);
+      CHECK(corrected->values["corrections"][0]["slip"].is_null());
+      CHECK(again.message.find("the slip step") == std::string::npos);
+      CHECK(pose(corrected->values["head"]) != calibrated);
+      CHECK(bench.models.get("oi/model/eye")->by == "gaze.eye_model: Drift correction");
+      // One target after one target: the drift is recorded each time (the first had a grid's model to compare
+      // with, the second a correction's), the head moved from the calibration's, not from the correction's.
+      const auto twice = bench.fit("one_point", slipped.look_at(bench, {{0, 0}}));
+      REQUIRE(twice.ok);
+      CHECK(pose(bench.models.get("oi/model/head")->values["at_calibration"]) == calibrated);
+      REQUIRE(bench.models.get("oi/model/head")->values["corrections"].size() == 2);
+      CHECK(bench.models.get("oi/model/eye")->values["drift"].size() == 4);  // two corrections, two eyes
+      CHECK(twice.message.find("since the calibration") != std::string::npos);
     }
   }
 }

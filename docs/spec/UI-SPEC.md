@@ -1120,6 +1120,7 @@ What the current interface already does, kept as rules:
 | 2026-11-22 | **The targets' aspect ratio** ([12](#12-calibrate)): Start calibration's *Options* add *Aspect ratio* (1:1, 5:4, 4:3, 16:10, 16:9; 4:3 by default), beside *Farthest target, horizontally*: the top and bottom targets at that over the ratio (the PI: *"an aspect ratio option that maybe defaults at 4:3 so the vertical excursion is less than the horizontal. Which makes sense for most displays"*). |
 | 2026-11-22 | **The Cameras card's With the printed dot grid** ([12](#12-calibrate), [PLUGINS-SPEC 8.14](PLUGINS-SPEC.md#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft) (d)): the third way, in place of *With a ChArUco board* (shown, not built), is the old OpenIris's camera calibration (the PI: *"it should have the instructions and the link to the pdf to be printed. Just use the same"*): its view beside the card in three steps, what's needed (the old manual's instructions, the printable page's link, the rulers for the printer's scale), the views of the page (the cameras live with the dots found, captures at positions typed) and the results (each camera's lens and pose with their error), *Apply*, then the rig drawn in 3D. Settings · Rig says "Calibrated with the printed dot grid". |
 | 2026-11-23 | **Eyes that see the targets in Options** ([12](#12-calibrate), [PLUGINS-SPEC 20.4](PLUGINS-SPEC.md#204-which-eye-saw-the-target)): the Varjo work's `calibration.eyes`, drawn beside each *Run* there, is under *Start calibration*'s *Options* here, with the targets it shows (the merge: procedures are buttons, no *Run*); the progress bar says the eye that sees the target. |
+| 2026-11-25 | **One target, one button, two names** ([12](#12-calibrate), [PLUGINS-SPEC 8.8](PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start); the PI: *"The same button should be used to either calibrate with one target when no model is available or for drift correcting when model is available"*): *Calibrate, 1 target* while the calibration has no model in effect, *Drift correction* once it has one, the core's choice in `calibration.list`; the drift is recorded after a placement by one target too, and the result says how far the head moved since the calibration (the head model keeps `at_calibration`). |
 
 ## 11. Open questions
 
@@ -1234,6 +1235,13 @@ beside it.
   *Load a calibration…* can put it back, its eye model's iris with it.
 - **One target and the grid:** every gaze calibration has *Start calibration* (the grid) and
   *Drift correction* (one target) ([PLUGINS-SPEC 8.8](PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start)).
+  **One target is one button with two names** (2026-11-25): with no model in effect for that calibration it is
+  *Calibrate, 1 target* (a typical eye, or a regression's average map, is placed on the look at the center),
+  and with one in effect (a grid's, a placement's, an earlier one target's) it is *Drift correction*. The core
+  names it (`calibration.list`'s `name` and `description`; the procedure's id stays `one_point`), so every
+  interface shows the same; its result says how far gaze was off and, for the 3D eye model, how far the head
+  moved since the calibration (left, up and roll, from the head the calibration found, never from the
+  correction before).
   Each procedure is its button, named so (no header line, no *Procedures* heading; the calibration
   it belongs to beside it when there are several), its description under it, *Start calibration*
   first; the ones with no targets shown (Calibrate by

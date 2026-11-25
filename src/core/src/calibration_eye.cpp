@@ -317,6 +317,12 @@ struct Priors {
   EyePopulation pop;
   HeadTolerance head;  // the rig's: the width of each of the head's six dimensions (0 holds it)
   double depth = 0.0, left = 10.0, up = 10.0;  // one eye's place, marginal over the head's pose (by-hand placement's)
+  /// What a calibration knew of the eyes' distance (its posterior: the value and its spread, mm), in place of the
+  /// population's: a correction's prior (PLUGINS-SPEC 8.11).
+  struct Known {
+    double mean_mm = 0.0, sd_mm = 0.0;
+  };
+  std::optional<Known> eye_distance_known;
 };
 
 /// The pupil's size term's prior (PLUGINS-SPEC 8.5.3), each of its parts centered on none, its width the biggest the paper saw. Hooge et al. 2021: the artefact
@@ -592,8 +598,13 @@ class EyeModelCalibration : public Calibration {
   [[nodiscard]] std::vector<ProcedureInfo> procedures(const SettingsSnapshot& s) const override {
     ProcedureInfo one;
     one.id = "one_point";
-    one.name = "Drift correction";  // one target: gaze's zero again (UI-SPEC 12)
-    one.description = "Look at the center target.";
+    // One target at the center: it places a typical eye while no eye model is in effect, then it
+    // corrects the drift, with the model kept (UI-SPEC 12).
+    one.name = kOneTargetCorrects;
+    one.description = "Look at the center target, after the head has moved: each eye is placed where it is now, the rest "
+                      "of the model is kept, and it says how far off gaze was and how far the head moved.";
+    one.until_model = {eye_model_.id(), kOneTargetCalibrates,
+                       "Look at the center target: a typical eye is placed on it."};
     one.targets = {{0.0, 0.0}};
     one.settle_seconds = s.get(settle_);
     one.collect_seconds = s.get(collect_);
@@ -1442,8 +1453,13 @@ class EyeModelCalibration : public Calibration {
   /// model in effect, `had_one`, taken out. `held`: one eye saw the targets (PLUGINS-SPEC 20.4), whose
   /// place doesn't find the head: it stays where the head model in effect `held` has it, the frame
   /// the other eye's model is in (the core keeps that eye's place: keep_unseen_eye).
+  /// `corrects`: the head model in effect, when this is a correction (one target with a model in effect): the
+  /// head the calibration found (`calibrated`) is kept, so how far the head has moved is measured from the
+  /// calibration's, never from the correction before. A calibration (a grid, by hand, from movements, the first
+  /// one target) sets it to the head it found.
   void add_head_model(FitResult& result, const Model& eye, const std::array<std::optional<Vec3>, kEyeCount>& eyes,
-                      std::string& summary, bool had_one, const Model* held = nullptr) const {
+                      std::string& summary, bool had_one, const Model* held = nullptr,
+                      const Model* corrects = nullptr) const {
     Model head;  // read from `eye` before anything is pushed: it may be one of result's models
     head.id = head_model_.id();
     head.source = eye.source;
@@ -1460,19 +1476,85 @@ class EyeModelCalibration : public Calibration {
     }
     if (held) {
       if (held->values.contains("head")) head.values["head"] = held->values["head"];
+      if (held->values.contains("at_calibration")) head.values["at_calibration"] = held->values["at_calibration"];
+      if (held->values.contains("corrections")) head.values["corrections"] = held->values["corrections"];
     } else if (eyes[0] && eyes[1]) {
       const Vec3& l = *eyes[0];
       const Vec3& r = *eyes[1];
       const double left = (l.y + r.y) / 2, up = (l.z + r.z) / 2;
       const double roll = std::atan2(l.z - r.z, l.y - r.y) / kRadPerDeg;
       const double apart = std::sqrt((l.x - r.x) * (l.x - r.x) + (l.y - r.y) * (l.y - r.y) + (l.z - r.z) * (l.z - r.z));
-      head.values["head"] = {{"left_mm", left}, {"up_mm", up}, {"roll_deg", roll}, {"eye_distance_mm", apart}};
-      char buf[160];
-      std::snprintf(buf, sizeof buf, "head %.1f mm %s and %.1f mm %s of a typical head's, roll %+.1f°, eyes %.1f mm apart",
-                    std::abs(left), left >= 0 ? "left" : "right", std::abs(up), up >= 0 ? "up" : "down", roll, apart);
+      const double forward = (l.x + r.x) / 2;  // how far forward the head is: the eyes' depth, the one move the image can tell by their size
+      head.values["head"] = {{"left_mm", left}, {"up_mm", up}, {"forward_mm", forward}, {"roll_deg", roll}, {"eye_distance_mm", apart}};
+      if (corrects && corrects->values.contains("at_calibration")) {
+        head.values["at_calibration"] = corrects->values["at_calibration"];
+      } else {  // a calibration: the head it found, and by which procedure and when
+        Json at = head.values["head"];
+        at["by"] = eye.by;
+        at["time"] = wall_time_now();
+        head.values["at_calibration"] = std::move(at);
+      }
+      char buf[200];
+      if (corrects) {
+        const Json& c = head.values["at_calibration"];
+        const double dl = left - c.value("left_mm", left), du = up - c.value("up_mm", up),
+                     df = forward - c.value("forward_mm", forward), dr = roll - c.value("roll_deg", roll);
+        if (std::abs(dl) < 0.05 && std::abs(du) < 0.05 && std::abs(df) < 0.05 && std::abs(dr) < 0.05) {
+          std::snprintf(buf, sizeof buf, "head where it was calibrated");
+        } else {
+          std::snprintf(buf, sizeof buf, "head moved %.1f mm %s, %.1f mm %s, %.1f mm %s, rolled %+.1f° since the calibration",
+                        std::abs(dl), dl >= 0 ? "left" : "right", std::abs(du), du >= 0 ? "up" : "down",
+                        std::abs(df), df >= 0 ? "forward" : "back", std::abs(dr) < 0.05 ? 0.0 : dr);
+        }
+      } else {
+        std::snprintf(buf, sizeof buf, "head %.1f mm %s and %.1f mm %s of a typical head's, roll %+.1f°, eyes %.1f mm apart",
+                      std::abs(left), left >= 0 ? "left" : "right", std::abs(up), up >= 0 ? "up" : "down", roll, apart);
+      }
       summary += std::string(summary.empty() ? "" : "; ") + buf;
     }
     result.models.push_back(std::move(head));
+  }
+
+  /// A correction's head (PLUGINS-SPEC 8.11): the head model's `corrections` gets a sample of the head's displacement, how far
+  /// it is from where it was calibrated and from where the last fit had it, and the slip step's reading over the same frames, which
+  /// predicted the move since that fit. The gap between them is what the slip missed, said in `summary`. `before`: the head
+  /// model in effect.
+  void note_head_correction(FitResult& result, std::string& summary, const std::vector<TaggedSample>& samples,
+                            const Model& before) const {
+    const auto it = std::find_if(result.models.begin(), result.models.end(), [&](const Model& m) { return m.id == head_model_.id(); });
+    if (it == result.models.end() || !it->values.contains("head") || !before.values.contains("head")) return;
+    const Json& now = it->values["head"];
+    const Json& was = before.values["head"];
+    const Json at = it->values.contains("at_calibration") ? it->values["at_calibration"] : now;
+    auto move = [](const Json& to, const Json& from) {
+      return Json{{"left_mm", to.value("left_mm", 0.0) - from.value("left_mm", 0.0)},
+                  {"up_mm", to.value("up_mm", 0.0) - from.value("up_mm", 0.0)},
+                  {"forward_mm", to.value("forward_mm", 0.0) - from.value("forward_mm", 0.0)},
+                  {"roll_deg", to.value("roll_deg", 0.0) - from.value("roll_deg", 0.0)}};
+    };
+    Json entry = {{"time", wall_time_now()}, {"since_calibration", move(now, at)}, {"since_last", move(now, was)}, {"slip", nullptr}};
+    std::vector<double> left, up, roll;
+    for (const auto& t : samples) {
+      if (!t.sample) continue;
+      if (const auto s = t.sample->read<out::HeadSlip>(); s.good()) {
+        left.push_back(s->left);
+        up.push_back(s->up);
+        roll.push_back(s->roll);
+      }
+    }
+    if (!left.empty()) {
+      entry["slip"] = {{"left_mm", median(left)}, {"up_mm", median(up)}, {"roll_deg", median(roll)}};
+      const Json& last = entry["since_last"];
+      const double gap_mm = std::max(std::abs(last["left_mm"].get<double>() - median(left)),
+                                     std::abs(last["up_mm"].get<double>() - median(up)));
+      const double gap_deg = std::abs(last["roll_deg"].get<double>() - median(roll));
+      char buf[120];
+      std::snprintf(buf, sizeof buf, "the slip step had predicted it to within %.2f mm and %.1f°", gap_mm, gap_deg);
+      summary += std::string(summary.empty() ? "" : "; ") + buf;
+    }
+    Json log = before.values.value("corrections", Json::array());
+    log.push_back(std::move(entry));
+    it->values["corrections"] = std::move(log);
   }
 
   struct HeadFit;
@@ -1482,6 +1564,8 @@ class EyeModelCalibration : public Calibration {
     for (auto& m : result.models) {
       if (m.id != head_model_.id() || !m.values.contains("head") || fit.priors.empty()) continue;
       m.values["head"]["priors"] = fit.priors;
+      // The calibration's posterior is what a correction's prior is: kept with the head the calibration found.
+      if (m.values.contains("at_calibration") && !m.values["at_calibration"].contains("priors")) m.values["at_calibration"]["priors"] = fit.priors;
     }
   }
 
@@ -1509,8 +1593,15 @@ class EyeModelCalibration : public Calibration {
     Point glint_offset{0.0, 0.0};  // px: what the glints seen are off where the light taken puts them
   };
 
-  [[nodiscard]] static Priors priors(const SettingsSnapshot& s) {
-    return make_priors(population_of(s), s.rig().shared.head_tolerance);
+  /// The priors of a fit: the rig's tolerance on the head, how variable its positioning may be (PLUGINS-SPEC 8.11), one variability.
+  /// A calibration ignores its depth: with one camera on each eye the depth can't be told from the eyes' distance, so the calibration's
+  /// depth is the reference (0) and the eyes' distance is measured at it. (A calibration with another way to tell it, more than one
+  /// camera on an eye or a measured eyes' distance, would not force it: none of today's does.) A correction (one target with a model in
+  /// effect) uses the tolerance as it is: the calibration knows the eyes' distance, so the eyes' size tells how far the head has moved.
+  [[nodiscard]] static Priors priors(const SettingsSnapshot& s, bool correcting = false) {
+    HeadTolerance head = s.rig().shared.head_tolerance;
+    if (!correcting) head.x = 0.0;
+    return make_priors(population_of(s), head);
   }
 
   /// What a joint fit of the eyes seen says of the head (PLUGINS-SPEC 8.5.3): each of its parameters' value, prior and spread.
@@ -1631,6 +1722,11 @@ class EyeModelCalibration : public Calibration {
       double radius_start = 0.0;
       for (std::size_t j = 0; j < present.size(); ++j) radius_start += p[kHead + j * kOwn + kRadius].value / static_cast<double>(present.size());
       if (apart > 0.0 && radius_start > 0.0) p[kIota].value = apart / radius_start;
+      // What a calibration knew of it is the prior (a correction's): a grid measured it, a placement hardly did.
+      if (pr.eye_distance_known && radius_start > 0.0) {
+        p[kIota].mean = pr.eye_distance_known->mean_mm / radius_start;
+        p[kIota].width = pr.eye_distance_known->sd_mm / radius_start;
+      }
     }
     // Eye k's shape at the parameters `v`: the cornea's center and radius, the iris at its fraction of the globe's radius, and the pupil's offset.
     auto shape_at = [&](const std::vector<double>& v, std::size_t k) {
@@ -1746,7 +1842,7 @@ class EyeModelCalibration : public Calibration {
       const double prior_width = std::hypot(radius_mean * p[kIota].width, values[kIota] * r0 * pop.radius_sd_rel / std::sqrt(2.0));
       const double spread = spread_of(covariance, g);
       if (prior_width > 0) {
-        report(head_out.priors, "eye_distance", head_out.eye_distance_mm, pop.eye_distance_mm(), prior_width, spread,
+        report(head_out.priors, "eye_distance", head_out.eye_distance_mm, pr.eye_distance_known ? pr.eye_distance_known->mean_mm : pop.eye_distance_mm(), prior_width, spread,
                std::clamp(1.0 - spread * spread / (prior_width * prior_width), 0.0, 1.0));
       }
     }
@@ -1843,7 +1939,7 @@ class EyeModelCalibration : public Calibration {
     bool placed = false;
     Eye3D in_effect;      // the model in effect's eye, in this fit's head's frame
     Json was = Json::object();
-    bool from_model = false, by_hand = false, after_grid = false;
+    bool from_model = false, by_hand = false;
     double drift = kNaN;
   };
 
@@ -2045,7 +2141,7 @@ class EyeModelCalibration : public Calibration {
     Model m;
     m.id = eye_model_.id();
     m.source = "fitted";
-    m.by = name_ + ": Drift correction";
+    m.by = name_ + ": " + (current ? kOneTargetCorrects : kOneTargetCalibrates);
     m.values = Json::object();
     m.values["drift"] = current && current->values.contains("drift") ? current->values["drift"] : Json::array();
     m.quality = Json::object();
@@ -2053,7 +2149,17 @@ class EyeModelCalibration : public Calibration {
     auto note = [&](const std::string& text) { summary += std::string(summary.empty() ? "" : "; ") + text; };
     std::array<std::optional<Vec3>, kEyeCount> found_eyes;  // where each eye is in the rig, when found
     const double distance = target_distance(s);
-    const Priors pr = priors(s);
+    // A correction uses the rig's tolerance on the head as it is, the depth with it; a calibration holds the depth.
+    Priors pr = priors(s, current && placed_at);
+    // A correction's prior for the eyes' distance is what the calibration knew of it, its posterior, not the population's
+    // (PLUGINS-SPEC 8.11): a grid measured it (tight), a placement hardly did (loose). One principle, no rule: the distance
+    // moves as far as its uncertainty allows, and how far apart the image puts the eyes is then evidence of how far the head is.
+    if (current && placed_at && placed_at->values.contains("at_calibration")) {
+      const Json known = placed_at->values["at_calibration"].value("priors", Json::object()).value("eye_distance", Json::object());
+      if (known.contains("value") && known.contains("spread") && known["spread"].is_number()) {
+        pr.eye_distance_known = Priors::Known{known["value"].get<double>(), known["spread"].get<double>()};
+      }
+    }
     const TargetEyes seen = seen_by(samples);  // one eye only: the other is kept (PLUGINS-SPEC 20.4)
     std::array<EyeJob, kEyeCount> jobs;
     HeadFit head_fit;
@@ -2086,7 +2192,6 @@ class EyeModelCalibration : public Calibration {
       }
       const Json& was = from_model ? current->values[eye_key(e)] : Json::object();
       const bool by_hand = from_model && placed_by_hand(was);
-      const bool after_grid = from_model && grid_fitted(was);
       FitStart st;
       Vec3 here = view.place;
       if (from_model && placed_at) (void)model_eye_place(placed_at->values, e, here);
@@ -2120,10 +2225,10 @@ class EyeModelCalibration : public Calibration {
       // scale (the PI, 2026-11-23).
       st.eye.iris_mm = from_model ? was.value("iris_mm", kNaN) : pr.pop.iris_mm();
       turn_into_head(obs, head);
-      // After a grid or a placement by hand: how far off its gaze was at the target before placing
-      // it again (the drift, PLUGINS-SPEC 8.8, 8.8.1).
+      // With a model in effect (a grid's, a placement's by hand or by one target): how far off its gaze
+      // was at the target before placing it again (the drift, PLUGINS-SPEC 8.8, 8.8.1).
       double drift = kNaN;
-      if (after_grid || by_hand) {
+      if (from_model) {
         Eye3D before = in_effect;
         if (!by_hand) before.camera = st.eye.camera;
         before.rest_center = st.eye.rest_center;
@@ -2138,7 +2243,6 @@ class EyeModelCalibration : public Calibration {
       job.was = was;
       job.from_model = from_model;
       job.by_hand = by_hand;
-      job.after_grid = after_grid;
       job.drift = drift;
       job.active = true;
     }
@@ -2197,10 +2301,12 @@ class EyeModelCalibration : public Calibration {
     }
     result.models.push_back(std::move(m));  // the eye model first, then the head model
     add_head_model(result, result.models.back(), found_eyes, summary, placed_at != nullptr,
-                   seen == TargetEyes::Both ? nullptr : placed_at.get());
+                   seen == TargetEyes::Both ? nullptr : placed_at.get(), current ? placed_at.get() : nullptr);
     if (seen == TargetEyes::Both) keep_head_report(result, head_fit);  // one eye seen: the head model keeps the last report
+    if (seen == TargetEyes::Both && current && placed_at) note_head_correction(result, summary, samples, *placed_at);
     result.ok = true;
-    result.message = summary.empty() ? "eye model placed" : "eye model placed; " + summary;
+    const std::string what = current ? "drift corrected" : "eye model placed";
+    result.message = summary.empty() ? what : what + "; " + summary;
     return result;
   }
 
@@ -3609,7 +3715,7 @@ Pose calibrated_head(const Json& values) {
   Pose h;
   if (!values.is_object() || !values.contains("head") || !values["head"].is_object()) return h;
   const Json& head = values["head"];
-  h.translation = {.x = 0.0, .y = head.value("left_mm", 0.0), .z = head.value("up_mm", 0.0)};
+  h.translation = {.x = head.value("forward_mm", 0.0), .y = head.value("left_mm", 0.0), .z = head.value("up_mm", 0.0)};
   h.rotation = about_forward(head.value("roll_deg", 0.0));
   return h;
 }

@@ -49,7 +49,7 @@ inline constexpr double kDefaultDisplayDistanceMm = 600.0;
 /// A width of 0 holds a dimension: by default the depth, yaw and pitch, which the images can't tell; the head's
 /// left, up and roll are fitted. The setup's: a chin rest holds the head to a couple of mm, a headset to ten.
 struct HeadTolerance {
-  double x = 0.0, y = 10.0, z = 10.0;          ///< mm: forward (the depth), left, up.
+  double x = 10.0, y = 10.0, z = 10.0;         ///< mm: forward (the depth), left, up.
   double yaw = 0.0, pitch = 0.0, roll = 5.0;   ///< deg.
   friend bool operator==(const HeadTolerance&, const HeadTolerance&) = default;
 };

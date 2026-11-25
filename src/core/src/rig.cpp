@@ -282,8 +282,9 @@ void declare_rig_shared(Settings& s) {
   const std::string h = kRigHeadTolerance;
   const HeadTolerance t = d.head_tolerance;
   s.declare_double(h + "x", t.x, 0, 200, "mm",
-                   "How far the head may be from where the rig puts it, forward (the depth): ±, a standard deviation. 0 holds it, as "
-                   "the images can't tell it from the eye's size.", kRigLive);
+                   "How far the head may be from where the rig puts it, forward (the depth): ±, a standard deviation. 0 holds it. A "
+                   "calibration holds it whatever this says (it can't tell it from the eyes' distance); a correction (one target with a "
+                   "calibration in effect) finds it from the eyes' size.", kRigLive);
   s.declare_double(h + "y", t.y, 0, 200, "mm", "How far the head may be from where the rig puts it, to the subject's left: ±. 0 holds it.", kRigLive);
   s.declare_double(h + "z", t.z, 0, 200, "mm", "How far the head may be from where the rig puts it, up: ±. 0 holds it.", kRigLive);
   s.declare_double(h + "yaw", t.yaw, 0, 90, "deg",
