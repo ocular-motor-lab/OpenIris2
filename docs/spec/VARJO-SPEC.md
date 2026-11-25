@@ -445,6 +445,10 @@ messages aren't (ENGINE-SPEC 13, question 3).
    that eye alone; each eye's fit uses only the targets it saw, and the covered eye is still
    recorded (PLUGINS-SPEC 20.4).
 
+**The field behind the target (2026-11-25).** The display's field takes the calibration's `calibration.background` (a fraction of the range, 0 black), and a calibration that varies it
+(`calibration.background_variation`, PLUGINS-SPEC 8.4) changes it as the run asks (`FrameSource::show_background`). The Varjo profiles set it to 0, as the field has been (black);
+the target is a white disc, so over about 0.8 it is hard to see. Written without a Windows build: **not compiled or tried on a headset**.
+
 ### 11.1 Decisions (2026-11-20, the PI), built
 
 1. **OpenIris draws the targets itself** (option (b)), replacing decision 1: the `varjo` plugin,

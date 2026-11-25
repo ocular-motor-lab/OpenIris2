@@ -30,6 +30,9 @@ struct CalibrationRunInfo {
   std::string eyes = "binocular";
   std::vector<TargetEyes> target_eyes;
   nlohmann::json settings = nlohmann::json::object();  ///< The component's and the display's, as used.
+  /// The luminance behind the targets (CalibrationBackground::to_json) and the pupil sizes the run covered, per eye: what the pupil-size term can be told from
+  /// (PLUGINS-SPEC 8.5.3); null when the run shows no targets.
+  nlohmann::json background;
   std::vector<Model> models_before;  ///< In effect when it started: what the fit could read.
   std::string participant;
   std::string from;  ///< The run whose model it moved on from (a drift check of a loaded calibration).

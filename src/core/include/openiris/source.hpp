@@ -163,6 +163,9 @@ class FrameSource {
   /// eye its own image, draws it for those only; the other eye is still measured. Called beside
   /// subject()'s look_at, which is for a source that simulates the eyes; cameras ignore it.
   virtual void show_target(bool visible, double h_deg, double v_deg, double distance_mm, TargetEyes eyes) {}
+  /// The luminance of the display behind the targets (a fraction of its range, 0 black to 1 white; the calibration's `calibration.background`, CalibrationBackground),
+  /// asked as it changes while a run shows its targets. A source that draws a display (a headset) shows it; the others ignore it.
+  virtual void show_background(double level) {}
   /// Whether show_target puts the targets where the subject sees them (a headset's displays): then no
   /// screen of the app's shows them (calibration.status: drawn_by_source), and its window stays free
   /// to watch the procedure.

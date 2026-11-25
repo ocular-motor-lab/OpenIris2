@@ -81,6 +81,8 @@ add_library(openiris_core ${OI_CORE_LIBRARY_TYPE}
   src/eye_optics.cpp
   src/eye_surfaces.cpp
   src/eye_portrait.cpp
+  src/glint_search.cpp
+  src/calibration_background.cpp
   src/eye_population.cpp
   src/eye_places.cpp
   src/calibration_eye.cpp

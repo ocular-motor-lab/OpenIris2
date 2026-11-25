@@ -1,5 +1,6 @@
 // The library's calibration runs (calibration_run.hpp): targets live; on a file, the next frame, a
 // stretch of it, or the subject's fixations; the reference tracker over a whole file.
+#include "openiris/calibration_background.hpp"
 #include "openiris/calibration_run.hpp"
 
 #include <algorithm>
@@ -61,6 +62,12 @@ double first_settle(const RunControl& core) {
   return i >= 0 ? std::get<double>(snap->value(i)) : 0.0;
 }
 
+/// The luminance behind the targets as the settings say (CalibrationBackground; the default without them).
+CalibrationBackground background_of(const RunControl& core) {
+  const auto snap = core.settings();
+  return snap ? CalibrationBackground::from(*snap) : CalibrationBackground{};
+}
+
 /// The targets as shown in `mode`, into `shown` and each one's eyes into `eyes`: monocular, each place
 /// twice in a row, to the left eye then the right (the PI, 2026-11-20: what slips or drifts over the
 /// run falls on both eyes alike); otherwise once, to both or to the one eye. With more than one
@@ -90,8 +97,9 @@ const char* eye_said(TargetEyes eyes) {
 class TargetsRun : public CalibrationRun {
  public:
   TargetsRun(const ProcedureInfo& info, RunControl& core, bool cameras_at_center)
-      : core_(core), mode_(eyes_mode(core)), settle_(info.settle_seconds), collect_(info.collect_seconds),
-        first_settle_(first_settle(core)), cameras_(cameras_at_center) {
+      : core_(core), mode_(eyes_mode(core)), background_(background_of(core)), settle_(info.settle_seconds),
+        // A varying background is shown for a whole cycle at every target, so each is collected for at least one.
+        collect_(std::max(info.collect_seconds, background_.dwell_seconds())), first_settle_(first_settle(core)), cameras_(cameras_at_center) {
     shown_to_eyes(info.targets.empty() ? std::vector<Target>{{0.0, 0.0}} : info.targets, mode_, targets_, eyes_);
     // About one sample per frame for every target: allocated here, not while collecting.
     samples_.reserve(static_cast<std::size_t>(std::min(200000.0, 1200.0 * collect_ * static_cast<double>(targets_.size()))));
@@ -104,6 +112,7 @@ class TargetsRun : public CalibrationRun {
     const bool shown = core_.target_shown();  // a headset's display may still be opening
     int show = -1;
     bool began = false, ended_collecting = false;
+    double push_level = kNaN;  // the luminance behind the target, told to a display when it changes
     {
       std::lock_guard lock(mutex_);
       if (done_) return;
@@ -112,6 +121,7 @@ class TargetsRun : public CalibrationRun {
       if (std::isnan(phase_start_)) {
         phase_start_ = t;
         show = 0;
+        target_t0_ = t;
       } else if (!collecting_) {
         if (!shown) {
           phase_start_ = t;  // not seen yet: the settle starts once it is
@@ -131,12 +141,22 @@ class TargetsRun : public CalibrationRun {
         collecting_ = false;
         phase_start_ = t;
         show = target_;
+        target_t0_ = t;
         ended_collecting = true;
       } else {
         done_ = true;
         ended_collecting = true;
       }
+      // The luminance behind the target now, counted from when it appeared (a varying background starts its cycle again with each target).
+      if (!done_ && !std::isnan(target_t0_)) {
+        const double level = background_.at(t - target_t0_);
+        if (!(std::abs(level - level_) < 0.004)) {
+          level_ = level;
+          push_level = level;
+        }
+      }
     }
+    if (!std::isnan(push_level)) core_.show_background(push_level);
     if (began) {
       if (cameras_ && at_center(targets_[static_cast<std::size_t>(target_)])) core_.cameras_every(kCenterCamerasSeconds);
       core_.changed();
@@ -171,6 +191,8 @@ class TargetsRun : public CalibrationRun {
             {"eyes", mode_},  // calibration.eyes as it started (PLUGINS-SPEC 20.4)
             {"seen_by", to_string(eyes_[static_cast<std::size_t>(k)])},  // the eyes that see this target
             {"phase", std::isnan(phase_start_) ? "waiting" : collecting_ ? "collecting" : "settling"},
+            // The luminance behind the targets now (a fraction of the display's range): the desktop's target window draws it.
+            {"background", std::isnan(level_) ? background_.level : level_},
             {"progress", per > 0 ? std::clamp((k + within / per) / n, 0.0, 1.0) : 0.0}};
   }
 
@@ -186,12 +208,16 @@ class TargetsRun : public CalibrationRun {
     c.settle_seconds = settle_;
     c.collect_seconds = collect_;
     c.frame_number = last_frame_;
+    c.background = background_.to_json();
     return c;
   }
 
  private:
   RunControl& core_;
   const std::string mode_;           // calibration.eyes
+  const CalibrationBackground background_;  // the luminance behind the targets, as the settings said at the start
+  double level_ = kNaN;              // what a display was last told
+  double target_t0_ = kNaN;          // when the target on show appeared
   std::vector<Target> targets_;      // as shown: monocular, each place twice
   std::vector<TargetEyes> eyes_;     // the eyes that see each, beside targets_
   const double settle_, collect_;

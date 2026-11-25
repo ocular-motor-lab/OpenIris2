@@ -277,6 +277,7 @@ RunRecord make_run_record(const CalibrationRunInfo& run, const FitResult& result
               {"target_eyes", target_eyes},
               {"settle", run.settle_seconds},
               {"collect", run.collect_seconds},
+              {"background", run.background},
               // Placed by hand (PLUGINS-SPEC 8.8.1): what the person placed on the frame, in place of a
               // target, and the frame's images when they were kept.
               {"placed", samples.empty() ? Json() : samples.front().placed},

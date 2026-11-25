@@ -5924,7 +5924,13 @@ class App {
                                       {proc.value("aspect_setting", std::string()), "Aspect ratio"},
                                       {proc.value("count_setting", std::string()), "Targets"},
                                       {"calibration.eyes", "Eyes that see the targets"},
-                                      {"calibration.first_settle", "First target, more time"}});
+                                      {"calibration.first_settle", "First target, more time"},
+                                      {"calibration.background", "Background luminance"},
+                                      {"calibration.background_variation", "Vary the background"},
+                                      {"calibration.background_min", "Background, darkest"},
+                                      {"calibration.background_max", "Background, brightest"},
+                                      {"calibration.background_period", "Background, one cycle"},
+                                      {"calibration.background_steps", "Background, steps in a cycle"}});
           draw_reach();
           draw_target_screen(scr);
           ImGui::TreePop();
@@ -9037,7 +9043,16 @@ class App {
     }
     ImGui::SetNextWindowPos(screen.pos);
     ImGui::SetNextWindowSize(screen.size);
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, col::vec(col::rgb(0x7F7F7F)));
+    // The luminance behind the targets: the calibration's setting (calibration.background, and its option to vary it during each target), a fraction of the
+    // display's range as the run says it now; the target and the words contrast with it.
+    const double level = std::clamp(st.value("background", 0.5), 0.0, 1.0);
+    const int gray = static_cast<int>(std::floor(level * 255.0));
+    const bool bright = level > 0.6;
+    const ImU32 disc_color = bright ? IM_COL32(0, 0, 0, 255) : IM_COL32(255, 255, 255, 255);
+    const ImU32 dot_color = bright ? IM_COL32(255, 255, 255, 255) : IM_COL32(0, 0, 0, 255);
+    const ImU32 words_color = bright ? IM_COL32(30, 30, 30, 255) : IM_COL32(215, 215, 215, 255);
+    const ImU32 footer_color = bright ? IM_COL32(90, 90, 90, 255) : IM_COL32(170, 170, 170, 255);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, col::vec(col::rgb((gray << 16) | (gray << 8) | gray)));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0);
     if (ImGui::Begin("Calibration targets", nullptr,
@@ -9057,8 +9072,8 @@ class App {
       const bool inside = c.x >= screen.pos.x && c.x < screen.pos.x + screen.size.x && c.y >= screen.pos.y &&
                           c.y < screen.pos.y + screen.size.y;
       if (inside) {
-        dl->AddCircleFilled(c, r, IM_COL32(255, 255, 255, 255), 48);
-        dl->AddCircleFilled(c, 3.0f, IM_COL32(0, 0, 0, 255), 16);
+        dl->AddCircleFilled(c, r, disc_color, 48);
+        dl->AddCircleFilled(c, 3.0f, dot_color, 16);
       } else {
         // Never a silently empty screen: say where the target would be, and how to fix it.
         const ImVec2 mid(screen.pos.x + screen.size.x * 0.5f, screen.pos.y + screen.size.y * 0.5f);
@@ -9066,11 +9081,11 @@ class App {
         std::snprintf(msg, sizeof msg, "Target %d at (%.0f°, %.0f°) is off this screen. Esc stops; then fit the targets in Calibrate.",
                       k + 1, h, v);
         const ImVec2 ts = ImGui::CalcTextSize(msg);
-        dl->AddText(ImVec2(mid.x - ts.x * 0.5f, mid.y - ts.y * 0.5f), IM_COL32(30, 30, 30, 255), msg);
+        dl->AddText(ImVec2(mid.x - ts.x * 0.5f, mid.y - ts.y * 0.5f), words_color, msg);
       }
       char buf[96];
       std::snprintf(buf, sizeof buf, "%s · target %d of %d · Esc stops", st.value("name", "").c_str(), k + 1, st.value("targets", 0));
-      dl->AddText(ImVec2(screen.pos.x + 16, screen.pos.y + screen.size.y - 28), IM_COL32(90, 90, 90, 255), buf);
+      dl->AddText(ImVec2(screen.pos.x + 16, screen.pos.y + screen.size.y - 28), footer_color, buf);
     }
     ImGui::End();
     ImGui::PopStyleVar(2);

@@ -20,6 +20,7 @@
     "head.reference"
   ],
   "settings": {
+    "calibration.background": 0.0,
     "pipeline.pupil.blur": 4,
     "source.varjo.input": "simulated"
   },

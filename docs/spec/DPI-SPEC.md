@@ -107,7 +107,7 @@ view, in image pixels. `gaze.dpi` gives the eye model's own model, `oi/model/eye
 | ID | Fields | Status |
 |---|---|---|
 | `dpi/p1` | `p1` (point, px), `size` (px) | `good`; `failed` when no spot is big enough, or none is near where the light puts it |
-| `dpi/p1_predicted` | `position` (point, px): where the rig's light puts P1, where it's searched (7) | `good`; `not_measured` without lights in the rig or a rough pupil center, or with `rough` = `largest` or `all`; `failed` when the light doesn't face the cornea |
+| `dpi/p1_predicted` | `position` (point, px): where the rig's light puts P1, where it's searched (7) | `good`; `not_measured` without lights in the rig or a rough pupil center, or with `search` = `pupil` or `anywhere`; `failed` when the light doesn't face the cornea (beyond the cornea's cap) |
 | `dpi/p4` | `p4` (point, px), `size` (px) | `good`; `failed` when no spot, or P1 missing; the pupil's status (`no_pupil`…) without a pupil |
 | `dpi/p4_predicted` | `position` (point, px): where P1 and the pupil put P4, where it's searched (7) | `good`; `not_measured` without P1 or a pupil |
 | `dpi/p4_p1` | `p4_p1` (point, px): P4 minus P1 | `good` when both are; else the first one's problem |
@@ -130,13 +130,13 @@ every view's scale). **Subject** settings are per eye and shown in the Eyes tab;
 |---|---|---|---|---|
 | `pipeline.pupil.threshold` | PupilThreshold | 60 (profile: 30) | subject | approx, `pupil.centroid`, `dpi.p4` (P4's background) |
 | `pipeline.glints.threshold` | P1Threshold | 230 (profile: 245) | subject | `glints.p1` (shared with `glints.blob`) |
-| `pipeline.dpi.search_radius` | PupilSearchRadius | 200 px | subject | `glints.p1` (`rough` = `largest` or `all`, or no rig light; its blocks' size). The pupil looks as far as the iris's radius (the subject's iris width over the pixel size) |
 | `pipeline.dpi.blur` | BlurRadius | 2 px | advanced | all three |
 | `pipeline.glints.p1.roi_radius` | P1RoiRadius | 40 px | subject | `glints.p1` |
 | `pipeline.glints.p1.min_diameter` | P1MinDiameter | 5 px | subject | `glints.p1`: with `max_diameter`, one range, *P1 size* |
 | `pipeline.glints.p1.max_diameter` | (new) | 40 px | subject | `glints.p1`: a wider region or spot isn't P1 (7) |
-| `pipeline.glints.p1.rough` | (new) | lights (synthetic profile: largest) | advanced | `glints.p1`: where P1's rough position is (7) |
-| `pipeline.glints.p1.search_radius` | (new) | 100 px | subject | `glints.p1`: with `lights`, P1 is searched this close to where the light puts it (7) |
+| `pipeline.glints.p1.search` | (new; was `rough`) | model | advanced | `glints.p1`: where P1 is looked for: around where the light puts it (`model`), around the pupil, or anywhere: the core's glint search, the same as `glints.blob`'s (7) |
+| `pipeline.glints.p1.search_radius` | PupilSearchRadius (was 200 px, and 100 px with `lights`) | 3 mm (synthetic profile: 5.5; realistic: 3) | subject | `glints.p1`: how far from where the light puts P1, or from the pupil, P1 is looked for, in mm at the eye; the same setting as `glints.blob`'s (7) |
+| `pipeline.glints.p1.pick` | (new; was what `rough` also said) | nearest (synthetic profile: largest) | advanced | `glints.p1`: which bright region is P1: nearest the search's center, the largest, or the centroid of all (Ryan's) (7) |
 | `pipeline.dpi.p4.roi_radius` | P4RoiRadius | 15 px | subject | `dpi.p4` |
 | `pipeline.dpi.p4.min_diameter` | P4MinDiameter | 0.5 px | advanced | `dpi.p4` |
 | `pipeline.dpi.p4.max_diameter` | (new) | 0 (none) | advanced | `dpi.p4`: a wider spot (P3) isn't P4 (7) |
@@ -198,8 +198,8 @@ P4 needs P1.
 Changed, on purpose:
 
 - **Split into stages** (3), each reading the others through outputs.
-- **P1 is searched where the rig's light puts it** (`pipeline.glints.p1.rough` = `lights`, the
-  default; 2026-11-17), not around the pupil. When the rig gives the lights (the rendered eyes'
+- **P1 is searched where the rig's light puts it** (`pipeline.glints.p1.search` = `model`, the
+  default, was `rough` = `lights`; 2026-11-17), not around the pupil. The search is the core's, the same as `glints.blob`'s (2026-11-25, `glint_search.hpp`, PLUGINS-SPEC 8.5.3): the model's prediction, with the cornea's cap deciding whether there is one, and a search size in millimeters at the eye, `pipeline.glints.p1.search_radius` (3 mm; was 100 px around the prediction and 200 px around the pupil), turned into pixels by the globe's scale; which region is P1 is `pipeline.glints.p1.pick` (nearest, the old `lights`; largest; all, Ryan's). When the rig gives the lights (the rendered eyes'
   source does; a real rig once they're entered in Rig), the light nearest the eye (P1 is its
   reflection; the eye's center step takes the same one) puts P1 where its reflection on the cornea
   shows, by the law of reflection, on the eye in 3D whose pupil shows at the rough pupil center
@@ -210,7 +210,7 @@ Changed, on purpose:
   `largest`); a rough center beyond the eye's pupil sphere, none either. The globe is where the head is this frame
   (the setup's head step, `head.fixed` or `head.sensor`) moved by the slip predicted for it
   (`head.slip`), when the profile has those steps; else where the calibration found the head. The
-  search circle is `pipeline.glints.p1.search_radius` (100 px) around that place, and P1 is the
+  search circle is `pipeline.glints.p1.search_radius` (mm) around that place, and P1 is the
   bright region reaching into it nearest the place, of those with at least a quarter of the most
   light there; none there, P1 isn't found. The place is its own output, `dpi/p1_predicted`, kept
   when P1 isn't found: the app draws it as a faint cross, and the search radius's circle around it

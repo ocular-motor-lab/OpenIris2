@@ -11,6 +11,7 @@
 #include <random>
 
 #include "dpi.hpp"
+#include "openiris/eye_places.hpp"
 #include "openiris/monitor.hpp"
 #include "openiris/pupil.hpp"
 #include "openiris/outputs.hpp"
@@ -18,6 +19,7 @@
 #include "openiris/pipeline.hpp"
 #include "openiris/plugin_loader.hpp"
 #include "openiris/profiles.hpp"
+#include "openiris/rig.hpp"
 #include "openiris/source.hpp"
 #include "openiris/synthetic.hpp"
 #include "openiris/tracker.hpp"
@@ -687,8 +689,9 @@ TEST_CASE("the DPI stages are in components.describe, with their outputs and set
   CHECK(has(settings(p1), "pipeline.glints.p1.roi_radius"));
   CHECK(has(settings(p1), "pipeline.glints.p1.min_diameter"));
   CHECK(has(settings(p1), "pipeline.glints.p1.max_diameter"));
-  CHECK(has(settings(p1), "pipeline.dpi.search_radius"));
+  CHECK(has(settings(p1), "pipeline.glints.p1.search"));
   CHECK(has(settings(p1), "pipeline.glints.p1.search_radius"));
+  CHECK(has(settings(p1), "pipeline.glints.p1.pick"));
   CHECK(p1["developer"].get<std::string>().find("Ressmeyer") != std::string::npos);
 
 
@@ -746,6 +749,13 @@ TEST_CASE("synthetic eyes with P4: the DPI profile's stages follow the truth as 
   sp.p4 = (*it)["settings"].value("source.synthetic.p4", false);
   REQUIRE(sp.p4);
   sp.noise = 2;
+  // The profile's search is in mm at the eye (5.5 mm: 80 px on its source's camera, 0.0693 mm a pixel); this bare pipeline has no source, so its rig is the
+  // typical default one, a pixel of another size: the same 80 px there.
+  {
+    const double mm_per_px = eye_view(camera_rig(*pl.settings.snapshot(), 0), 0).mm_per_px;
+    REQUIRE(mm_per_px > 0);
+    REQUIRE(pl.settings.set("pipeline.glints.p1.search_radius", 80.0 * mm_per_px).empty());
+  }
 
   FramePool pool{1, sp.width, sp.height};
   const int view = pl.layout->view_of(Eye::Left);
@@ -809,4 +819,40 @@ TEST_CASE("DPI stages: time per eye image", "[.timing]") {
   for (int i = 0; i < kN; ++i) (void)pl.run(image);
   const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / kN;
   WARN("DPI pipeline on " << s.width << " x " << s.height << ", search radius 200 px: " << ms << " ms per eye image");
+}
+
+TEST_CASE("the glint stage and DPI's P1 look for a glint the same way: one search, the same options (the PI, 2026-11-25)") {
+  // The core's glints.blob and the plugin's glints.p1 both declare `search` (model, pupil or anywhere) and `search_radius` (mm at the eye) through
+  // glint_search.hpp: the same type, choices, default, range and units.
+  Pipeline1 blob({"pupil.centroid.approx", "glints.blob", "pupil.centroid"});
+  Pipeline1 p1({"pupil.centroid.approx", "glints.p1", "pupil.centroid"});
+  auto find = [](const Pipeline1& pl, const std::string& path) {
+    for (const auto& d : pl.settings.descriptors()) {
+      if (d.path == path) return d;
+    }
+    FAIL("no setting " << path);
+    return ParamDesc{};
+  };
+  for (const char* name : {"search", "search_radius"}) {
+    INFO(name);
+    const ParamDesc a = find(blob, std::string("pipeline.glints.blob.") + name);
+    const ParamDesc b = find(p1, std::string("pipeline.glints.p1.") + name);
+    CHECK(a.type == b.type);
+    if (std::string(name) == "search_radius") CHECK(a.default_value == b.default_value);  // the mode's default is each step's own, below
+    CHECK(a.min == b.min);
+    CHECK(a.max == b.max);
+    CHECK(a.units == b.units);
+    CHECK(a.choices == b.choices);
+    CHECK(a.help == b.help);
+  }
+  const ParamDesc radius = find(blob, "pipeline.glints.blob.search_radius");
+  CHECK(radius.units == "mm");
+  const ParamDesc mode = find(blob, "pipeline.glints.blob.search");
+  CHECK(mode.choices == std::vector<std::string>{"model", "pupil", "anywhere"});
+  // The core's stage around the pupil, DPI's P1 around where the light puts it, until the lights' glints are found together (PLUGINS-SPEC 8.5.3).
+  CHECK(std::get<std::string>(mode.default_value) == "pupil");
+  CHECK(std::get<std::string>(find(p1, "pipeline.glints.p1.search").default_value) == "model");
+  // No setting of either is in pixels or pupil radii any more.
+  for (const auto& d : blob.settings.descriptors()) CHECK(d.units != "pupil radii");
+  for (const auto& d : p1.settings.descriptors()) CHECK(d.path != "pipeline.dpi.search_radius");
 }

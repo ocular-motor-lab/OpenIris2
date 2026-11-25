@@ -13,6 +13,13 @@
       "type": "point",
       "units": "px",
       "help": "Image coordinates; pixel centers are at integers (SPEC 9.1)."
+    },
+    {
+      "id": "search",
+      "name": "Search diameter",
+      "type": "number",
+      "units": "px",
+      "help": "The diameter of the circle P1 is looked for in around it: the search size (mm) at the eye's scale."
     }
   ]
 }

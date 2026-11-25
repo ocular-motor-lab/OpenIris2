@@ -43,6 +43,9 @@ class RunControl {
   /// a subject, and to one that draws a display (a headset, for those eyes only). When the target
   /// shows in the frames' time, if the source knows it; NaN otherwise.
   virtual double show_target(bool visible, const Target& at, TargetEyes eyes) = 0;
+  /// The luminance behind the targets now (CalibrationBackground: a fraction of the display's range): to a source that draws a display; the status says it too, for
+  /// the desktop's target window.
+  virtual void show_background(double level) = 0;
   /// Whether the target last shown is where the subject sees it yet (FrameSource::target_shown): a
   /// headset's display takes a moment to open; the settle starts once it is.
   [[nodiscard]] virtual bool target_shown() { return true; }
@@ -94,6 +97,7 @@ struct RunCollected {
   std::vector<TargetEyes> target_eyes;
   double settle_seconds = 0, collect_seconds = 0;
   nlohmann::json window;     ///< One target over a stretch of a file: its first and last frames.
+  nlohmann::json background;  ///< The luminance behind the targets as it was (CalibrationBackground::to_json), null when the run showed none.
   nlohmann::json fixations;  ///< On a file's fixations: where they were found and the targets typed in.
   /// Kept beside the file (a frame placed by hand that is the zero, PLUGINS-SPEC 8.8.1).
   std::shared_ptr<const std::vector<HeldImage>> images;

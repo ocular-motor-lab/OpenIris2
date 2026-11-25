@@ -165,7 +165,8 @@ inline constexpr const char* kRigHeadTolerance = "rig.head_tolerance.";  // + x,
 void declare_camera_rig(Settings& settings, int camera);
 /// Declares the shared settings: rig.lights, rig.lights_fixed_to.
 void declare_rig_shared(Settings& settings);
-void set_rig_shared(Settings& settings, const RigShared& shared, ChangeOrigin origin);
+/// What was refused, as Settings::load_json says it (the lights can't change while tracking: Live::Idle).
+std::vector<std::string> set_rig_shared(Settings& settings, const RigShared& shared, ChangeOrigin origin);
 /// Those settings' values for `shared`, {path: value}.
 [[nodiscard]] nlohmann::json rig_shared_values(const RigShared& shared);
 /// As the settings say; the defaults where they aren't declared.
