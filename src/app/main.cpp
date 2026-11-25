@@ -5588,6 +5588,57 @@ class App {
     ui::pill(("Calibrating: " + st.value("name", std::string())).c_str(), col::kAccent, true);
   }
 
+  /// A head move in words: "2.0 mm left, 1.5 mm down, 3.0 mm forward, roll +2.0°".
+  static std::string head_move_text(const oi::Json& d) {
+    if (!d.is_object()) return {};
+    const double l = d.value("left_mm", 0.0), u = d.value("up_mm", 0.0), f = d.value("forward_mm", 0.0), r = d.value("roll_deg", 0.0);
+    char buf[160];
+    std::snprintf(buf, sizeof buf, "%.1f mm %s, %.1f mm %s, %.1f mm %s, roll %+.1f°", std::abs(l), l >= 0 ? "left" : "right", std::abs(u),
+                  u >= 0 ? "up" : "down", std::abs(f), f >= 0 ? "forward" : "back", std::abs(r) < 0.05 ? 0.0 : r);
+    return buf;
+  }
+
+  /// How closely the slip step had predicted a correction's move since the last fit (PLUGINS-SPEC 8.11).
+  static std::string slip_gap_text(const oi::Json& correction) {
+    const oi::Json slip = correction.value("slip", oi::Json());
+    const oi::Json last = correction.value("since_last", oi::Json());
+    if (!slip.is_object() || !last.is_object()) return "no slip step";
+    const double mm = std::max(std::abs(last.value("left_mm", 0.0) - slip.value("left_mm", 0.0)),
+                               std::abs(last.value("up_mm", 0.0) - slip.value("up_mm", 0.0)));
+    const double deg = std::abs(last.value("roll_deg", 0.0) - slip.value("roll_deg", 0.0));
+    char buf[96];
+    std::snprintf(buf, sizeof buf, "the slip step had it within %.2f mm and %.1f°", mm, deg);
+    return buf;
+  }
+
+  /// The head model's lines in Models in effect (PLUGINS-SPEC 8.11): when and how the head was calibrated, how far it has moved since,
+  /// and each correction, a sample of the head's displacement, closed.
+  void draw_head_model_lines(const oi::Json& m) {
+    const oi::Json values = m.value("values", oi::Json::object());
+    const oi::Json at = values.value("at_calibration", oi::Json());
+    if (!at.is_object()) return;
+    ImGui::PushTextWrapPos(0);
+    ui::caption("Calibrated %s · %s", at.value("time", "").c_str(), at.value("by", "").c_str());
+    const oi::Json corrections = values.value("corrections", oi::Json::array());
+    if (!corrections.is_array() || corrections.empty()) {
+      ui::caption("The head is where it was calibrated.");
+      ImGui::PopTextWrapPos();
+      return;
+    }
+    const oi::Json& last = corrections.back();
+    ui::caption("Corrected %s: the head moved %s since the calibration", last.value("time", "").c_str(),
+                head_move_text(last.value("since_calibration", oi::Json())).c_str());
+    const std::string label = "Corrections (" + std::to_string(corrections.size()) + ")##corrections";
+    if (ImGui::TreeNode(label.c_str())) {
+      for (auto it = corrections.rbegin(); it != corrections.rend(); ++it) {  // the newest first
+        ui::caption("%s · %s · %s", it->value("time", "").c_str(), head_move_text(it->value("since_calibration", oi::Json())).c_str(),
+                    slip_gap_text(*it).c_str());
+      }
+      ImGui::TreePop();
+    }
+    ImGui::PopTextWrapPos();
+  }
+
   /// A short summary of a model's quality, for people.
   static std::string quality_text(const oi::Json& q) {
     // A model without a quality (the torsion reference's is null) has nothing to say; value() on
@@ -6011,6 +6062,7 @@ class App {
         ui::caption("From the run %s", run.c_str());
         if (ImGui::IsItemHovered()) ui::tooltip("%s", run.c_str());
       }
+      if (id == oi::out::ModelHead::kId) draw_head_model_lines(m);
       ImGui::PopID();
     }
     // The calibration in effect is one record (PLUGINS-SPEC 8.7): its models, the runs behind them with
