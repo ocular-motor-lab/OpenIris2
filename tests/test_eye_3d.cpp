@@ -367,9 +367,28 @@ TEST_CASE("an eye population: read from its JSON, and the sizes an eye has are s
   CHECK_THAT(le_grand->iris_mm(), WithinAbs(11.7, 1e-12));
   CHECK_THAT(le_grand->eye_distance_mm(), WithinAbs(63.0, 1e-12));
   CHECK(le_grand->reach_ratio.sd == 0.0);  // held: one center
-  // The human's: the radius is half the axial length, the vertical reach below the horizontal.
-  CHECK_THAT(human->radius_mm, WithinAbs(11.8, 1e-12));
+  // The human's: R is the globe's, the sclera's radius (ORNL's model has 11.5 mm), the vertical reach below the horizontal.
+  CHECK_THAT(human->radius_mm, WithinAbs(11.44, 0.01));
   CHECK(human->reach_ratio.mean < 1.0);
+  // The limbus's plane holds the iris, the cornea's sphere goes through its ring, and the pupil as the camera sees it is a little behind: for every
+  // population, whatever its numbers (PLUGINS-SPEC 8.5.4).
+  for (const EyePopulation* p : {human, le_grand}) {
+    const EyeShape shape = p->shape();
+    const double limbus = p->limbus_depth_mm(), half_iris = 0.5 * p->iris_mm();
+    CHECK_THAT(limbus * limbus + half_iris * half_iris, WithinAbs(p->globe_radius_mm() * p->globe_radius_mm(), 1e-9));  // the ring is on the globe
+    CHECK_THAT(p->globe_radius_mm(), WithinAbs(p->radius_mm, 1e-9));  // and the scale of the program's entries is the globe's radius
+    CHECK_THAT((limbus - shape.cornea_offset_mm) * (limbus - shape.cornea_offset_mm) + half_iris * half_iris,
+               WithinAbs(shape.cornea_radius_mm * shape.cornea_radius_mm, 1e-9));  // and on the cornea's sphere
+    CHECK_THAT(limbus - shape.pupil_distance_mm, WithinAbs(p->mm(p->pupil_offset), 1e-12));
+    CHECK(p->mm(p->pupil_offset) > 0.0);  // behind the plane
+  }
+  // An iris wider than the globe, or than the cornea's sphere, is no eye.
+  auto wide = human->to_json();
+  wide["iris_radius"]["mean"] = 1.2;
+  CHECK_THROWS(EyePopulation::from_json(wide));
+  auto flat = human->to_json();
+  flat["cornea_radius"]["mean"] = 0.4;  // smaller than the iris's half width
+  CHECK_THROWS(EyePopulation::from_json(flat));
   CHECK(human->pupil_min.mean < human->pupil_max.mean);
   // A size an eye has is a share of its radius: a mouse's pupil is 1.3 mm from its center, no human's.
   CHECK(EyeShape::pupil_in_range(1.29, 1.6));
@@ -399,12 +418,16 @@ TEST_CASE("an edited eye population is kept whole in the settings, and the progr
   CHECK(copy.name == "human (edited)");
   CHECK(copy.based_on == "human");
   CHECK(edited_copy_of(copy).based_on == "human");  // an edit of an edit is still of the human
-  const double pupil_mm = copy.mm(copy.pupil_distance);
+  const double pupil_mm = copy.shape().pupil_distance_mm;
   copy.radius_mm *= 1.1;
-  CHECK_THAT(copy.mm(copy.pupil_distance), WithinAbs(1.1 * pupil_mm, 1e-12));
-  copy.set_mm(copy.cornea_radius, 8.0);  // a part: its own fraction only
+  CHECK_THAT(copy.shape().pupil_distance_mm, WithinAbs(1.1 * pupil_mm, 1e-12));
+  const double offset_mm = copy.mm(copy.pupil_offset);
+  copy.set_mm(copy.cornea_radius, 8.0);  // a part: its own fraction only; the limbus's plane moves with the cornea's sphere, and the pupil with it
   CHECK_THAT(copy.cornea_radius.mean * copy.radius_mm, WithinAbs(8.0, 1e-12));
-  CHECK_THAT(copy.pupil_distance.mean * copy.radius_mm, WithinAbs(1.1 * pupil_mm, 1e-12));
+  CHECK_THAT(copy.shape().cornea_radius_mm, WithinAbs(8.0, 1e-12));
+  CHECK_THAT(copy.mm(copy.pupil_offset), WithinAbs(offset_mm, 1e-12));  // the offset behind the plane is its own number
+  CHECK_THAT(copy.shape().pupil_distance_mm, WithinAbs(copy.limbus_depth_mm() - offset_mm, 1e-12));
+  CHECK(std::abs(copy.shape().pupil_distance_mm - 1.1 * pupil_mm) > 0.1);  // it did move with the cornea's sphere
   REQUIRE(settings.set(kSubjectPopulationEdited, copy.to_json().dump()).empty());
   REQUIRE(settings.set(kSubjectPopulation, std::string(kEditedPopulation)).empty());
   const EyePopulation read = population_of(*settings.snapshot());
@@ -425,7 +448,7 @@ TEST_CASE("an eye population's lens (optics) is required and has to let the rays
   CHECK_THAT(read.optics.lens_back_radius.mean * read.radius_mm, WithinAbs(6.0, 1e-9));
   CHECK_THAT(read.optics.cortex_index.mean, WithinAbs(1.386, 1e-12));
   // The posterior surface's center, from the rest center: D - (depth + thickness - back radius), D the apex's distance (PLUGINS-SPEC 8.5.4).
-  const double d_apex = (read.cornea_offset.mean + read.cornea_radius.mean) * read.radius_mm;
+  const double d_apex = read.shape().apex_mm();
   const double c4 = d_apex - (read.optics.lens_depth.mean + read.optics.lens_thickness.mean - read.optics.lens_back_radius.mean) * read.radius_mm;
   CHECK(c4 > d_apex - read.cornea_radius.mean * read.radius_mm);  // nearer the apex than the cornea's center of curvature (6.6 mm apart for Le Grand's eye)
   // No optics: refused. A radius at or below the largest pupil's: refused. A lens that doesn't close (the radii allow less than the thickness) is not.

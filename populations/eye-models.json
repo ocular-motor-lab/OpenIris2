@@ -1,33 +1,32 @@
 {
-  "openiris2_eye_models": 1,
-  "about": "The eye models (populations) OpenIris ships: each an eye as one scale, the eyeball's radius, and every other part a fraction of it, with a mean and a width (PLUGINS-SPEC 8.5.4, docs/eye-population.md). Settings, Eye model selects one; a profile keeps the name, and an edited copy whole.",
+  "openiris2_eye_models": 2,
   "populations": [
     {
       "name": "human",
       "description": "An adult human eye (docs/eye-population.md).",
       "radius": {
-        "mean_mm": 11.8,
+        "mean_mm": 11.4420490409588,
         "sd_rel": 0.04
-      },
-      "pupil_distance": {
-        "mean": 0.8,
-        "sd": 0.11
       },
       "reach_ratio": {
         "mean": 0.82,
         "sd": 0.1
       },
       "cornea_offset": {
-        "mean": 0.4,
-        "sd": 0.1
+        "mean": 0.4125135264762405,
+        "sd": 0.10312838161906013
       },
       "cornea_radius": {
-        "mean": 0.66,
-        "sd": 0.02
+        "mean": 0.6806473186857969,
+        "sd": 0.020625676323812025
       },
       "iris_radius": {
-        "mean": 0.5,
-        "sd": 0.019
+        "mean": 0.5156419080953006,
+        "sd": 0.019594392507621423
+      },
+      "pupil_offset": {
+        "mean": 0.03177713857311915,
+        "sd": 0.034958773430189875
       },
       "kappa_deg": {
         "h": 5.0,
@@ -35,32 +34,32 @@
         "sd": 2.0
       },
       "eye_distance": {
-        "mean": 5.34,
-        "sd": 0.31
+        "mean": 5.507055578457811,
+        "sd": 0.3196979830190864
       },
       "pupil_min": {
-        "mean": 0.1694915254237288,
+        "mean": 0.17479386715094936,
         "sd": 0.0
       },
       "pupil_max": {
-        "mean": 0.6779661016949152,
+        "mean": 0.6991754686037974,
         "sd": 0.0
       },
       "optics": {
         "lens_depth": {
-          "mean": 0.30508474576271183,
+          "mean": 0.31462896087170883,
           "sd": 0.0
         },
         "lens_thickness": {
-          "mean": 0.30508474576271183,
+          "mean": 0.31462896087170883,
           "sd": 0.0
         },
         "lens_front_radius": {
-          "mean": 0.8644067796610169,
+          "mean": 0.8914487224698417,
           "sd": 0.0
         },
         "lens_back_radius": {
-          "mean": 0.5084745762711864,
+          "mean": 0.5243816014528481,
           "sd": 0.0
         },
         "lens_index": {
@@ -75,28 +74,28 @@
       "name": "le-grand",
       "description": "Le Grand's schematic eye, one center of rotation: the eye the rendered eyes are drawn from.",
       "radius": {
-        "mean_mm": 12.0,
+        "mean_mm": 12.334709224175732,
         "sd_rel": 0.04
-      },
-      "pupil_distance": {
-        "mean": 0.8666666666666667,
-        "sd": 0.08333333333333333
       },
       "reach_ratio": {
         "mean": 1.0,
         "sd": 0.0
       },
       "cornea_offset": {
-        "mean": 0.47500000000000003,
-        "sd": 0.08333333333333333
+        "mean": 0.46211060969545503,
+        "sd": 0.0810720367886763
       },
       "cornea_radius": {
-        "mean": 0.65,
+        "mean": 0.6323618869516753,
         "sd": 0.0
       },
       "iris_radius": {
-        "mean": 0.4875,
-        "sd": 0.016666666666666666
+        "mean": 0.47427141521375643,
+        "sd": 0.01621440735773526
+      },
+      "pupil_offset": {
+        "mean": 0.03722949996063975,
+        "sd": 0.03242881471547052
       },
       "kappa_deg": {
         "h": 5.0,
@@ -104,32 +103,32 @@
         "sd": 2.0
       },
       "eye_distance": {
-        "mean": 5.25,
-        "sd": 0.3
+        "mean": 5.107538317686608,
+        "sd": 0.29185933243923473
       },
       "pupil_min": {
-        "mean": 0.08333333333333333,
+        "mean": 0.0810720367886763,
         "sd": 0.0
       },
       "pupil_max": {
-        "mean": 0.75,
+        "mean": 0.7296483310980868,
         "sd": 0.0
       },
       "optics": {
         "lens_depth": {
-          "mean": 0.3,
+          "mean": 0.29185933243923473,
           "sd": 0.0
         },
         "lens_thickness": {
-          "mean": 0.3,
+          "mean": 0.29185933243923473,
           "sd": 0.0
         },
         "lens_front_radius": {
-          "mean": 0.85,
+          "mean": 0.8269347752444984,
           "sd": 0.0
         },
         "lens_back_radius": {
-          "mean": 0.5,
+          "mean": 0.4864322207320579,
           "sd": 0.0
         },
         "lens_index": {

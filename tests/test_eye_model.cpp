@@ -395,7 +395,9 @@ TEST_CASE("a grid measures the cornea from the glints, on the pupil and on the v
       CHECK_THAT(read.eye.shape.cornea_offset_mm / read.eye.shape.pupil_distance_mm,
                  WithinAbs(truth.cornea_offset_mm / truth.pupil_distance_mm, 0.005));
       CHECK_THAT(read.eye.shape.pupil_distance_mm, WithinAbs(truth.pupil_distance_mm, 0.15));
-      CHECK(m->quality["error_deg"][key].get<double>() < 0.02);
+      // The truth's pupil is 0.18 mm in front of its limbus's plane (5.0 + sqrt(8.25^2 - 5.85^2) = 10.82 against 11.0), 1.6 widths from the
+      // population's offset behind it (0.46 mm, width 0.4): the prior pulls, and the gaze is off 0.036 deg instead of 0.003 (PLUGINS-SPEC 8.5.4).
+      CHECK(m->quality["error_deg"][key].get<double>() < 0.05);
     }
   }
 }
@@ -489,7 +491,7 @@ TEST_CASE("one target doesn't read the iris: the eye's depth is the rig's, whate
       Eye3D fitted;
       REQUIRE(eye_3d_from_model(m->values[e == 0 ? "left" : "right"], fitted));
       CHECK(std::isnan(fitted.iris_px));
-      CHECK(fitted.iris_mm == 11.7);
+      CHECK_THAT(fitted.iris_mm, WithinAbs(11.7, 1e-9));  // the population's, 2 x a fraction x the scale: equal to rounding
     }
   }
   CHECK(h_seen[0] == h_seen[1]);
@@ -529,7 +531,7 @@ TEST_CASE("the iris's width: how it looks, through the eye and back (PLUGINS-SPE
   CHECK(eye.iris_mm > 11.7);
   Eye3D unknown = Subject::typical(bench).eyes[0];
   REQUIRE(keep_iris(unknown));
-  CHECK(unknown.iris_mm == kTypicalIrisMm);
+  CHECK_THAT(unknown.iris_mm, WithinAbs(kTypicalIrisMm, 1e-9));
 }
 
 TEST_CASE("the iris's width: the fits don't read it, the eye model keeps the typical one (PLUGINS-SPEC 8.13)") {
@@ -546,7 +548,7 @@ TEST_CASE("the iris's width: the fits don't read it, the eye model keeps the typ
   REQUIRE(model_eye(m->values["right"], right));
   for (const ModelEye* e : {&left, &right}) {
     CHECK(std::isnan(e->eye.iris_px));
-    CHECK(e->eye.iris_mm == kTypicalIrisMm);
+    CHECK_THAT(e->eye.iris_mm, WithinAbs(kTypicalIrisMm, 1e-9));
   }
   // Other calibrations read the eye model's width (one ruler).
   CHECK(iris_width(Models(&bench.models), 0) == left.eye.iris_mm);
@@ -555,7 +557,7 @@ TEST_CASE("the iris's width: the fits don't read it, the eye model keeps the typ
   ModelEye after;
   REQUIRE(model_eye(m->values["left"], after));
   CHECK(std::isnan(after.eye.iris_px));
-  CHECK(after.eye.iris_mm == kTypicalIrisMm);
+  CHECK_THAT(after.eye.iris_mm, WithinAbs(kTypicalIrisMm, 1e-9));
   // Forgotten: the width assumed again.
   bench.models.clear_all();
   CHECK(iris_width(Models(&bench.models), 0) == kTypicalIrisMm);
@@ -1590,7 +1592,7 @@ TEST_CASE("a grid on rendered eyes, the iris not read: the typical eye's size, t
     INFO("eye " << e);
     pd[static_cast<std::size_t>(e)] = pupil_distance(first, e);
     CHECK_THAT(pd[static_cast<std::size_t>(e)], WithinAbs(10.4, 0.3));
-    CHECK(first["values"][e == 0 ? "left" : "right"]["iris_mm"].get<double>() == kTypicalIrisMm);
+    CHECK_THAT(first["values"][e == 0 ? "left" : "right"]["iris_mm"].get<double>(), WithinAbs(kTypicalIrisMm, 1e-9));
   }
   double worst = 0;
   for (const Target at : {Target{6, -4}, Target{-8, 5}}) worst = std::max(worst, gaze_error(t, *source, at));

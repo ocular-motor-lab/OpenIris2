@@ -1505,7 +1505,10 @@ class EyeModelCalibration : public Calibration {
     // The head: x forward (the depth), y left, z up, mm; yaw, pitch, roll, deg; the eyes' distance over the radius.
     enum { kX, kY, kZ, kYaw, kPitch, kRoll, kIota, kHead };
     // One eye's own parameters, from `kHead + slot * kOwn`.
-    enum { kRadius, kPupil, kCorneaAt, kCorneaRadius, kReach, kKappaH, kKappaV, kGlintX, kGlintY, kOwn };
+    // The globe's radius (the sclera's sphere through the limbus's ring: the cornea's and the iris's make it), the cornea's center and radius and the
+    // pupil's offset behind the limbus's plane (those three over the radius): the iris, held at the fraction of the radius the eye starts with,
+    // and the cornea's sphere make the limbus's plane, and the pupil is the offset behind it (EyeShape::from_cornea).
+    enum { kRadius, kCorneaAt, kCorneaRadius, kPupilOffset, kReach, kKappaH, kKappaV, kGlintX, kGlintY, kOwn };
     // The eyes' distance counts with both eyes seen, and the roll (it moves one eye up and the other down); one eye's place
     // has no more to say of them than its left and up do.
     std::vector<PriorParameter> p = {
@@ -1515,19 +1518,21 @@ class EyeModelCalibration : public Calibration {
         {.name = "yaw", .value = 0.0, .mean = 0.0, .width = tol.yaw, .step = 1e-3},
         {.name = "pitch", .value = 0.0, .mean = 0.0, .width = tol.pitch, .step = 1e-3},
         {.name = "roll", .value = 0.0, .mean = 0.0, .width = both ? tol.roll : 0.0, .step = 1e-3},
-        {.name = "eye_distance", .value = pop.eye_distance.mean, .mean = pop.eye_distance.mean,
-         .width = both ? pop.eye_distance.sd : 0.0, .step = 1e-4}};
+        {.name = "eye_distance", .value = pop.eye_distance_mm() / pop.globe_radius_mm(), .mean = pop.eye_distance_mm() / pop.globe_radius_mm(),
+         .width = both ? pop.eye_distance.sd * pop.radius_mm / pop.globe_radius_mm() : 0.0, .step = 1e-4}};
     struct Own {
       const FitStart* start = nullptr;
       const std::vector<Observation>* obs = nullptr;
       bool glints = false, use_glints = false, cornea = false, offset = false;
       double sigma = 0.2, side = 0.0;
       double depth = 0.0, height = 0.0, middle = 0.0;  // where the eye's place is in the head, before the head moves it
+      double iris_fraction = 0.0;                      // half the iris's width over the globe's radius: held
     };
     std::vector<Own> own(present.size());
     double mid_y = 0.0;
     for (const int e : present) mid_y += jobs[static_cast<std::size_t>(e)]->start.place.y / static_cast<double>(present.size());
-    const double r0 = pop.radius_mm;
+    const double r0 = pop.globe_radius_mm();      // the globe's radius the population has: the fit's parts are fractions of it
+    const double to_globe = pop.radius_mm / r0;    // a population fraction (of its scale) as a fraction of that
     for (std::size_t k = 0; k < present.size(); ++k) {
       const FitStart& start = jobs[static_cast<std::size_t>(present[k])]->start;
       Own& o = own[k];
@@ -1542,21 +1547,26 @@ class EyeModelCalibration : public Calibration {
       o.depth = start.place.x;
       o.height = start.place.z;
       // One eye: its place's lateral part is its own; two: the midpoint is the pair's, the eyes' distance fills the rest.
-      o.middle = both ? mid_y : start.place.y - o.side * pop.eye_distance.mean * r0 / 2.0;
+      o.middle = both ? mid_y : start.place.y - o.side * pop.eye_distance_mm() / 2.0;
       const Eye3D& e0 = start.eye;
       const double size0 = e0.shape.pupil_distance_mm;
+      // The globe it starts from: the sphere about the rest center through the limbus (the iris as the population has it and the cornea's
+      // sphere), the pupil's offset behind that plane, the cornea's radius over the globe's.
+      const double half_iris = std::min(0.5 * pop.iris_mm(), e0.shape.cornea_radius_mm - 0.05);
+      const double limbus0 = e0.shape.cornea_offset_mm + std::sqrt(std::max(0.0, e0.shape.cornea_radius_mm * e0.shape.cornea_radius_mm - half_iris * half_iris));
+      const double globe0 = std::hypot(limbus0, half_iris);
+      o.iris_fraction = half_iris / globe0;
       const double distance = norm(e0.camera.position() - e0.rest_center);
       const double gain = size0 * e0.camera.lens.f / std::max(1.0, distance - size0);  // px per rad
       o.sigma = std::max(0.2, gain * 0.25 * kRadPerDeg);  // how well a target's pupil is known: 0.25° of the eye's turn, in px
-      p.push_back({.name = "radius", .value = r0, .mean = r0, .width = start.shape ? r0 * pop.radius_sd_rel : 0.0, .step = 1e-3,
+      p.push_back({.name = "radius", .value = globe0, .mean = r0, .width = start.shape ? r0 * pop.radius_sd_rel : 0.0, .step = 1e-3,
                    .lo = 5.0, .hi = 20.0});
-      p.push_back({.name = "pupil_fraction", .value = size0 / r0, .mean = pop.pupil_distance.mean,
-                   .width = start.shape ? pop.pupil_distance.sd : 0.0, .step = 1e-4, .lo = EyeShape::kMinPupilShare,
-                   .hi = EyeShape::kMaxPupilShare});
-      p.push_back({.name = "cornea_fraction", .value = e0.shape.cornea_offset_mm / r0, .mean = pop.cornea_offset.mean,
-                   .width = o.cornea ? pop.cornea_offset.sd : 0.0, .step = 1e-4});
-      p.push_back({.name = "cornea_radius_fraction", .value = e0.shape.cornea_radius_mm / r0, .mean = pop.cornea_radius.mean,
-                   .width = o.cornea ? pop.cornea_radius.sd : 0.0, .step = 1e-4});
+      p.push_back({.name = "cornea_fraction", .value = e0.shape.cornea_offset_mm / globe0, .mean = pop.cornea_offset.mean * to_globe,
+                   .width = o.cornea ? pop.cornea_offset.sd * to_globe : 0.0, .step = 1e-4});
+      p.push_back({.name = "cornea_radius_fraction", .value = e0.shape.cornea_radius_mm / globe0, .mean = pop.cornea_radius.mean * to_globe,
+                   .width = o.cornea ? pop.cornea_radius.sd * to_globe : 0.0, .step = 1e-4});
+      p.push_back({.name = "pupil_offset_fraction", .value = (limbus0 - e0.shape.pupil_distance_mm) / globe0, .mean = pop.pupil_offset.mean * to_globe,
+                   .width = start.shape ? pop.pupil_offset.sd * to_globe : 0.0, .step = 1e-4});
       p.push_back({.name = "reach_ratio", .value = e0.reach_ratio, .mean = pop.reach_ratio.mean,
                    .width = start.shape ? pop.reach_ratio.sd : 0.0, .step = 1e-4, .lo = 0.5, .hi = 1.5});
       p.push_back({.name = "kappa_h", .value = e0.kappa_h, .mean = start.kappa_h, .width = start.shape ? pop.kappa_sd_deg : 0.0, .step = 1e-3});
@@ -1564,6 +1574,12 @@ class EyeModelCalibration : public Calibration {
       p.push_back({.name = "glint_x", .value = start.glint_offset.x, .mean = 0.0, .width = o.offset ? kInf : 0.0, .step = 1e-2});
       p.push_back({.name = "glint_y", .value = start.glint_offset.y, .mean = 0.0, .width = o.offset ? kInf : 0.0, .step = 1e-2});
     }
+    // Eye k's shape at the parameters `v`: the cornea's center and radius, the iris at its fraction of the globe's radius, and the pupil's offset.
+    auto shape_at = [&](const std::vector<double>& v, std::size_t k) {
+      const std::size_t b = kHead + k * kOwn;
+      const double rr = v[b + kRadius];
+      return EyeShape::from_cornea(v[b + kCorneaAt] * rr, v[b + kCorneaRadius] * rr, 2.0 * own[k].iris_fraction * rr, v[b + kPupilOffset] * rr);
+    };
     // The head's pose, applied: yaw about up, pitch about the line between the ears, roll about forward (+ right ear down).
     auto eye_at = [&](const std::vector<double>& v, std::size_t k) {
       const Own& o = own[k];
@@ -1575,8 +1591,7 @@ class EyeModelCalibration : public Calibration {
       const std::size_t b = kHead + k * kOwn;
       Eye3D m = o.start->eye;
       m.rest_center = {.x = moved.x + v[kX], .y = moved.y + v[kY], .z = moved.z + v[kZ]};
-      const double rr = v[b + kRadius];
-      m.shape = {.pupil_distance_mm = v[b + kPupil] * rr, .cornea_offset_mm = v[b + kCorneaAt] * rr, .cornea_radius_mm = v[b + kCorneaRadius] * rr};
+      m.shape = shape_at(v, k);
       m.reach_ratio = v[b + kReach];
       m.kappa_h = v[b + kKappaH];
       m.kappa_v = v[b + kKappaV];
@@ -1609,7 +1624,7 @@ class EyeModelCalibration : public Calibration {
         const Own& o = own[k];
         const std::size_t b = kHead + k * kOwn;
         const Eye3D m = eye_at(v, k);
-        if (!m.shape.plausible()) return false;
+        if (!m.shape.plausible() || !EyeShape::pupil_in_range(m.shape.pupil_distance_mm, v[b + kRadius])) return false;
         for (const auto& ob : *o.obs) {
           if (skip[group++]) {
             r.push_back(0.0);
@@ -1668,7 +1683,7 @@ class EyeModelCalibration : public Calibration {
       const double prior_width = std::hypot(radius_mean * p[kIota].width, values[kIota] * r0 * pop.radius_sd_rel / std::sqrt(2.0));
       const double spread = spread_of(covariance, g);
       if (prior_width > 0) {
-        report(head_out.priors, "eye_distance", head_out.eye_distance_mm, pop.eye_distance.mean * r0, prior_width, spread,
+        report(head_out.priors, "eye_distance", head_out.eye_distance_mm, pop.eye_distance_mm(), prior_width, spread,
                std::clamp(1.0 - spread * spread / (prior_width * prior_width), 0.0, 1.0));
       }
     }
@@ -1692,22 +1707,39 @@ class EyeModelCalibration : public Calibration {
         double value = 0, prior = 0, width = 0, spread = 0, from_data = 0;
         bool moves = false;
       };
-      auto part = [&](std::size_t fraction) {
+      // A part of the shape in mm (the pupil's distance, the cornea's center, its radius, the pupil's offset) is made of the shape's four
+      // parameters: its spread follows from theirs (the delta method), its prior from theirs at their means.
+      auto part = [&](double (*of)(const EyeShape&, double globe, double offset)) {
         Part q;
-        const double rr = values[b + kRadius], f = values[b + fraction];
+        auto value_at = [&](const std::vector<double>& v) {
+          const EyeShape shape = shape_at(v, k);
+          return of(shape, v[b + kRadius], v[b + kPupilOffset] * v[b + kRadius]);
+        };
+        q.value = value_at(values);
+        std::vector<double> at_prior = values;
+        for (const std::size_t i : {kRadius, kCorneaAt, kCorneaRadius, kPupilOffset}) at_prior[b + i] = p[b + i].mean;
+        q.prior = value_at(at_prior);
         std::vector<double> g(n, 0.0);
-        g[b + kRadius] = f;
-        g[b + fraction] = rr;
-        q.value = f * rr;
-        q.prior = p[b + fraction].mean * p[b + kRadius].mean;
-        const double wr = p[b + kRadius].held() ? 0.0 : p[b + kRadius].width, wf = p[b + fraction].held() ? 0.0 : p[b + fraction].width;
-        q.width = std::hypot(f * wr, rr * wf);
+        double variance = 0.0;
+        for (const std::size_t i : {kRadius, kCorneaAt, kCorneaRadius, kPupilOffset}) {
+          if (p[b + i].held()) continue;
+          const double h = std::max(1e-6, 1e-4 * std::abs(values[b + i]));
+          std::vector<double> up = values, down = values;
+          up[b + i] += h;
+          down[b + i] -= h;
+          g[b + i] = (value_at(up) - value_at(down)) / (2 * h);
+          variance += g[b + i] * g[b + i] * p[b + i].width * p[b + i].width;
+        }
+        q.width = std::sqrt(variance);
         q.moves = q.width > 0;
         q.spread = spread_of(covariance, g);
         q.from_data = q.moves ? std::clamp(1.0 - (q.spread * q.spread) / (q.width * q.width), 0.0, 1.0) : 0.0;
         return q;
       };
-      const Part pupil = part(kPupil), cornea_at = part(kCorneaAt), cornea_radius = part(kCorneaRadius);
+      const Part pupil = part([](const EyeShape& s, double, double) { return s.pupil_distance_mm; });
+      const Part cornea_at = part([](const EyeShape& s, double, double) { return s.cornea_offset_mm; });
+      const Part cornea_radius = part([](const EyeShape& s, double, double) { return s.cornea_radius_mm; });
+      const Part offset = part([](const EyeShape&, double, double pupil_offset) { return pupil_offset; });
       out.fitted = Json::array();
       if ((from(kY) + from(kZ)) / 2 > 0.5) out.fitted.push_back("center");
       if (from(kX) > 0.5) out.fitted.push_back("depth");
@@ -1720,7 +1752,7 @@ class EyeModelCalibration : public Calibration {
         const PriorParameter& q = p[b + i];
         if (!q.held()) report(out.priors, q.name.c_str(), q.value, q.mean, q.width, q.spread, q.from_data);
       }
-      // In mm, what people read (the fractions are the population's; the radius is half the axial length).
+      // In mm, what people read (the fractions are the population's; the radius is the globe's, the sclera's).
       if (!p[b + kRadius].held()) {
         const PriorParameter& q = p[b + kRadius];
         report(out.priors, "radius", q.value, q.mean, q.width, q.spread, q.from_data);
@@ -1731,6 +1763,7 @@ class EyeModelCalibration : public Calibration {
         report(out.priors, "cornea_radius", cornea_radius.value, cornea_radius.prior, cornea_radius.width, cornea_radius.spread,
                cornea_radius.from_data);
       }
+      if (offset.moves) report(out.priors, "pupil_offset", offset.value, offset.prior, offset.width, offset.spread, offset.from_data);
     }
     return true;
   }
@@ -4231,6 +4264,23 @@ std::vector<std::vector<Point>> sphere_grid(const Vec3& center, const Quaternion
 EyeShape EyeShape::scaled_to(double pupil_distance) const {
   const double f = pupil_distance / pupil_distance_mm;
   return {.pupil_distance_mm = pupil_distance, .cornea_offset_mm = f * cornea_offset_mm, .cornea_radius_mm = f * cornea_radius_mm};
+}
+
+double EyeShape::limbus_depth_mm(double cornea_offset_mm, double cornea_radius_mm, double iris_mm) {
+  const double half = 0.5 * iris_mm;
+  if (!(half > 0) || !(cornea_radius_mm > half)) return kNaN;
+  return cornea_offset_mm + std::sqrt(cornea_radius_mm * cornea_radius_mm - half * half);
+}
+
+double EyeShape::globe_radius_mm(double cornea_offset_mm, double cornea_radius_mm, double iris_mm) {
+  const double limbus = limbus_depth_mm(cornea_offset_mm, cornea_radius_mm, iris_mm);
+  return std::isfinite(limbus) ? std::hypot(limbus, 0.5 * iris_mm) : kNaN;
+}
+
+EyeShape EyeShape::from_cornea(double cornea_offset_mm, double cornea_radius_mm, double iris_mm, double pupil_offset_mm) {
+  const double limbus = limbus_depth_mm(cornea_offset_mm, cornea_radius_mm, iris_mm);
+  if (!std::isfinite(limbus)) return {.pupil_distance_mm = kNaN, .cornea_offset_mm = kNaN, .cornea_radius_mm = kNaN};
+  return {.pupil_distance_mm = limbus - pupil_offset_mm, .cornea_offset_mm = cornea_offset_mm, .cornea_radius_mm = cornea_radius_mm};
 }
 
 bool EyeShape::plausible() const {

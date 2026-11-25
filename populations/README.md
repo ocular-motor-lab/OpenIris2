@@ -4,14 +4,17 @@
 [docs/eye-population.md](../docs/eye-population.md)) that Settings · Profile · **Eye model** chooses from. Every `*.json` file of
 this folder is read (in the installed copy too, and in each plugin's `populations/` folder), the first entry of a name winning.
 
-A file is `{"openiris2_eye_models": 1, "populations": [ entry, ... ]}`. An entry holds the eyeball's radius in mm and every other
-part as a fraction of it, each with a mean and a width:
+A file is `{"openiris2_eye_models": 2, "populations": [ entry, ... ]}` (version 1, which had half the axial length for the radius and the
+pupil's distance as a number, is refused with a message in the log). An entry holds the scale in mm and every other part as a fraction of
+it, each with a mean and a width. **The scale is the globe's radius** (the sclera's sphere about the eye's rest center, without the cornea; the
+sphere through the limbus's ring), to the digits the entry has; **the limbus's plane, which holds the iris, the pupil's distance and the globe's radius
+follow from the cornea, the iris and the pupil's offset** (PLUGINS-SPEC 8.5.4):
 
 | Key | Holds |
 |---|---|
 | `name`, `description` | what it is called, a sentence |
-| `radius` | `mean_mm`, `sd_rel` (a fraction of the mean) |
-| `pupil_distance`, `cornea_offset`, `cornea_radius`, `iris_radius`, `eye_distance` | `mean`, `sd`: in units of the radius, from the eye's rest center (the eye distance: between the eyeballs' centers) |
+| `radius` | the scale: `mean_mm`, `sd_rel` (a fraction of the mean) |
+| `cornea_offset`, `cornea_radius`, `iris_radius`, `pupil_offset`, `eye_distance` | `mean`, `sd`: in units of the scale. The cornea's center from the eye's rest center; the cornea's radius; half the iris's width (white to white: the limbus's ring); how far behind the limbus's plane the pupil as the camera sees it is; the eyes' distance (between the eyeballs' centers) |
 | `reach_ratio` | `mean`, `sd`: the pupil's reach up and down over its reach aside, no unit |
 | `kappa_deg` | `h` (nasal), `v`, `sd` |
 | `pupil_min`, `pupil_max` | the pupil's smallest and largest diameter over the radius (`sd` 0 where unknown) |

@@ -26,18 +26,27 @@ source.** The tags:
 `subject.population`; `le-grand` is the schematic eye with one center of rotation that the rendered and synthetic eyes are drawn from. A source
 that draws eyes says which, and the setting follows it. Plugins add more (`EyePopulations::instance().add`).
 
-Fractions are in units of `R`, measured **from the eye's rest center `B`**, the center the vertical turns are about
+Fractions are in units of the **scale**, measured **from the eye's rest center `B`**, the center the vertical turns are about
 (the model's `rest_center`, [8.5.3](spec/PLUGINS-SPEC.md#853-the-eye-model-in-3d-through-the-cameras-lens)). A width is
-a standard deviation: of the radius, relative to its mean; of the fractions, in units of `R`; of the reach ratio, absolute.
+a standard deviation: of the scale, relative to its mean; of the fractions, in units of the scale; of the reach ratio, absolute.
+
+**`R` is the globe's radius: the sclera's sphere about `B`, without the cornea** (the PI, 2026-11-24: *"R should be the radius of the globe, the
+sclera. Without cornea. Otherwise is too confusing"*). The cornea's sphere (center `C1`, radius) meets it in a ring, the **limbus**, as wide as the iris;
+**the plane of that ring holds the iris and, a little behind it, the pupil as the camera sees it** (*"limbus plane … contains the iris and the pupil"*). So the numbers
+are the cornea's center and radius, the iris's width and the pupil's offset behind the limbus's plane; **the limbus's plane `C1 + sqrt(rc² − (iris/2)²)`, the pupil's
+distance from `B` and `R = hypot(limbus's plane, iris/2)` follow.** The scale of the shipped entries is `R` (to the digits they have); an edit of `R` in the Eye model tab
+scales every part. For the human the globe comes to **11.44 mm**; the ORNL model has 11.5 ([references.md](references.md)). The entry used to take half the axial
+length (23.6 / 2 = 11.8 mm, section 3) for `R`; the sclera's sphere through the limbus is 3 % smaller.
 
 | Parameter | Symbol | Mean | Width | Basis (section) |
 |---|---|---|---|---|
-| Eyeball radius | `R` | 11.8 mm | 0.04 (0.5 mm) | half the axial length, 23.6 mm ± 1.0 (3) |
-| Pupil's distance from `B` (the vertical reach) | `s / R` | 0.80 (9.45 mm) | 0.11 | vertical centre of rotation 12.5 mm behind the apex, less the entrance pupil's 3.05 (2, 4) |
+| Scale (the globe's radius `R`) | `R` | 11.44 mm | 0.04 (0.46 mm) | the sclera's sphere through the limbus, from the numbers below; the axial length's spread, 23.6 mm ± 1.0, is 4 % of half (3) |
 | Vertical-to-horizontal reach ratio | `ρ` | 0.82 | 0.10 | the four centre-of-rotation studies (2) |
-| Cornea's center from `B` | | 0.40 (4.7 mm) | 0.10 | 12.5 − 7.8 (2, 4) |
-| Cornea's radius | | 0.66 (7.8 mm) | 0.02 (0.25 mm) | keratometry and topography (4) |
-| Iris radius (not fitted) | | 0.50 (5.9 mm) | none | white-to-white 11.8 mm ± 0.45 (4) |
+| Cornea's center from `B` | | 0.413 (4.72 mm) | 0.103 (1.2 mm) | 12.5 − 7.8 (2, 4) |
+| Cornea's radius | | 0.681 (7.79 mm) | 0.021 (0.24 mm) | keratometry and topography (4) |
+| Iris radius (not fitted) | | 0.516 (5.9 mm) | 0.020 (0.22 mm) | white-to-white 11.8 mm ± 0.45 (4) |
+| Pupil, behind the limbus's plane | | 0.032 (0.36 mm) | 0.035 (0.4 mm) | the entrance pupil's 3.05 mm behind the apex against the limbus's plane, 2.7 mm; the width is about the anterior chamber's depth spread, **an assumption, source not read** (4) |
+| *Follows:* the limbus's plane / the pupil's distance / the apex | | 9.80 / 9.44 / 12.51 mm | | the pupil's distance was a number of its own, 0.80 R (9.45 mm), width 0.11 |
 | Kappa, horizontal (nasal) and vertical | | 5°, 0° | 2° each | magnitude 5.0° ± 1.4° (5) |
 | Eyes' distance (between the eyeballs' centers) | | 5.34 (63 mm) | 0.31 (3.7 mm) | the interpupillary distance, far (6) |
 | Real pupil's smallest and largest diameter | | 0.17 and 0.68 (2 and 8 mm) | none | **the usual textbook range; no source read yet** (7) |
@@ -47,18 +56,18 @@ a standard deviation: of the radius, relative to its mean; of the fractions, in 
 {
   "name": "human",
   "description": "An adult human eye (docs/eye-population.md).",
-  "radius":         {"mean_mm": 11.8, "sd_rel": 0.04},
-  "pupil_distance": {"mean": 0.80, "sd": 0.11},
+  "radius":         {"mean_mm": 11.442, "sd_rel": 0.04},
   "reach_ratio":    {"mean": 0.82, "sd": 0.10},
-  "cornea_offset":  {"mean": 0.40, "sd": 0.10},
-  "cornea_radius":  {"mean": 0.66, "sd": 0.02},
-  "iris_radius":    {"mean": 0.50},
+  "cornea_offset":  {"mean": 0.4125, "sd": 0.103},
+  "cornea_radius":  {"mean": 0.6806, "sd": 0.0206},
+  "iris_radius":    {"mean": 0.5156, "sd": 0.0196},
+  "pupil_offset":   {"mean": 0.0318, "sd": 0.0350},
   "kappa_deg":      {"h": 5.0, "v": 0.0, "sd": 2.0},
-  "eye_distance":   {"mean": 5.34, "sd": 0.31},
-  "pupil_min":      {"mean": 0.169, "sd": 0.0},
-  "pupil_max":      {"mean": 0.678, "sd": 0.0},
-  "optics": {"lens_depth": {"mean": 0.305, "sd": 0.0}, "lens_thickness": {"mean": 0.305, "sd": 0.0},
-             "lens_front_radius": {"mean": 0.864, "sd": 0.0}, "lens_back_radius": {"mean": 0.508, "sd": 0.0},
+  "eye_distance":   {"mean": 5.507, "sd": 0.320},
+  "pupil_min":      {"mean": 0.1748, "sd": 0.0},
+  "pupil_max":      {"mean": 0.6992, "sd": 0.0},
+  "optics": {"lens_depth": {"mean": 0.3146, "sd": 0.0}, "lens_thickness": {"mean": 0.3146, "sd": 0.0},
+             "lens_front_radius": {"mean": 0.8914, "sd": 0.0}, "lens_back_radius": {"mean": 0.5244, "sd": 0.0},
              "lens_index": {"mean": 1.42}, "cortex_index": {"mean": 1.386}}
 }
 ```
@@ -67,8 +76,8 @@ Three things to know about it:
 - **The widths are mostly the studies' spreads, which include measurement error**, so they are generous. The data a
   calibration collects (about 1 % on the gain from a grid) outweigh the prior wherever they can see a parameter; the
   widths decide what the data can't tell apart.
-- **The fractions are not independent.** The pupil's and the cornea's distances both start from `B`, so both carry
-  the uncertainty of where `B` is. The entry keeps only each one's own width.
+- **The fractions are not independent.** The cornea's center starts from `B`, so it carries the uncertainty of where `B` is; the pupil's distance now
+  follows the cornea's sphere and the iris (the limbus's plane), so what moves one moves the other. The entry keeps each number's own width.
 - **The reach ratio is the least certain number here** (2): the studies disagree by more than their stated spreads.
 
 ## 2. The centres of rotation: horizontal and vertical
@@ -115,9 +124,10 @@ The model turns the eye about two axes at different depths ([8.5.3](spec/PLUGINS
 | Height 23.58 ± 0.61, width 23.19 ± 0.90, axial 23.40 ± 0.68 | emmetropes | Kuo 2021 **P** (the paper's n and table disagree) |
 | Transverse 24.16, sagittal 23.80 (CT, n = 250) | | Bekerman 2014 **P** (SDs inflated by 3 mm slices) |
 
-- **`R` = half the axial length:** 23.6 / 2 = 11.8 mm. The SD of the axial length is 0.6–0.75 mm in emmetropes and
-  about 1.0 mm in mixed-refraction adults, so `R` ± 0.3–0.5 mm: 3–4 %. The entry takes 4 %. 12 mm, which was our
-  round number, is about 1.5 % high.
+- **Half the axial length** is 23.6 / 2 = 11.8 mm; the SD of the axial length is 0.6–0.75 mm in emmetropes and
+  about 1.0 mm in mixed-refraction adults, so ± 0.3–0.5 mm: 3–4 %. **That is the entry's spread for `R`** (4 %), but not its mean: `R` is the sclera's
+  sphere about `B` through the limbus, 11.44 mm (section 1), 3 % under half the axial length; the globe about `B` is not the axial length's sphere
+  (the back of the eye is the retina's curvature, and `B`, the vertical center of rotation, is not its center). 12 mm was our first round number.
 - **The globe is not a flatter sphere vertically.** The MRI studies (internal outline) find the vertical diameter
   1–2 % **larger** than the horizontal; textbook external values and the CT study the horizontal 1.5–2 % larger. None
   finds a vertical diameter flat enough to explain a reach ratio of 0.8.

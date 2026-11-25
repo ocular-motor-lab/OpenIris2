@@ -27,11 +27,7 @@ Json value_json(const PopulationValue& v) { return {{"mean", v.mean}, {"sd", v.s
 }  // namespace
 
 EyeShape EyePopulation::shape() const {
-  EyeShape s;
-  s.pupil_distance_mm = pupil_distance.mean * radius_mm;
-  s.cornea_offset_mm = cornea_offset.mean * radius_mm;
-  s.cornea_radius_mm = cornea_radius.mean * radius_mm;
-  return s;
+  return EyeShape::from_cornea(mm(cornea_offset), mm(cornea_radius), iris_mm(), mm(pupil_offset));
 }
 
 EyePopulation EyePopulation::from_json(const Json& j) {
@@ -48,10 +44,10 @@ EyePopulation EyePopulation::from_json(const Json& j) {
   }
   p.radius_mm = (*radius)["mean_mm"].get<double>();
   p.radius_sd_rel = (*radius)["sd_rel"].get<double>();
-  p.pupil_distance = value_of(j, "pupil_distance");
   p.cornea_offset = value_of(j, "cornea_offset");
   p.cornea_radius = value_of(j, "cornea_radius");
-  p.iris_radius = value_of(j, "iris_radius", false);
+  p.iris_radius = value_of(j, "iris_radius");
+  p.pupil_offset = value_of(j, "pupil_offset");
   p.reach_ratio = value_of(j, "reach_ratio");
   p.pupil_min = value_of(j, "pupil_min", false);
   p.pupil_max = value_of(j, "pupil_max", false);
@@ -78,6 +74,12 @@ EyePopulation EyePopulation::from_json(const Json& j) {
     throw std::runtime_error("an eye population's lens: a depth and a thickness, both radii above the largest pupil's, indices above 1");
   }
   if (!(p.radius_mm > 0) || !(p.reach_ratio.mean > 0)) throw std::runtime_error("an eye population's radius and reach ratio must be above 0");
+  // The cornea's sphere is wider than the iris (it has a limbus), and the pupil is within the eye's size: otherwise there is no eye.
+  const EyeShape shape = p.shape();
+  if (!shape.plausible() || !EyeShape::pupil_in_range(shape.pupil_distance_mm, p.radius_mm)) {
+    throw std::runtime_error("an eye population's cornea and iris: the iris must be narrower than the cornea's sphere, and the pupil within the "
+                             "eye's size (its distance a share of the scale)");
+  }
   return p;
 }
 
@@ -86,13 +88,13 @@ Json EyePopulation::to_json() const {
           {"description", description},
           {"based_on", based_on},
           {"radius", {{"mean_mm", radius_mm}, {"sd_rel", radius_sd_rel}}},
-          {"pupil_distance", value_json(pupil_distance)},
           {"reach_ratio", value_json(reach_ratio)},
           {"pupil_min", value_json(pupil_min)},
           {"pupil_max", value_json(pupil_max)},
           {"cornea_offset", value_json(cornea_offset)},
           {"cornea_radius", value_json(cornea_radius)},
           {"iris_radius", value_json(iris_radius)},
+          {"pupil_offset", value_json(pupil_offset)},
           {"kappa_deg", {{"h", kappa_h_deg}, {"v", kappa_v_deg}, {"sd", kappa_sd_deg}}},
           {"eye_distance", value_json(eye_distance)},
           {"optics", {{"lens_depth", value_json(optics.lens_depth)},
@@ -104,13 +106,16 @@ Json EyePopulation::to_json() const {
 }
 
 namespace {
+constexpr int kDatabaseVersion = 2;
 /// The populations of one database file (`{"openiris2_eye_models": 1, "populations": [...]}`); false, saying why, when it isn't one.
 bool read_database(const std::filesystem::path& file, std::vector<EyePopulation>& out, std::string& why) {
   try {
     std::ifstream in(file);
     const Json j = Json::parse(in);
-    if (!j.is_object() || j.value("openiris2_eye_models", 0) != 1 || !j.contains("populations") || !j["populations"].is_array()) {
-      why = "not an eye model database (\"openiris2_eye_models\": 1 and a list of \"populations\")";
+    if (!j.is_object() || j.value("openiris2_eye_models", 0) != kDatabaseVersion || !j.contains("populations") || !j["populations"].is_array()) {
+      why = "not an eye model database of this version (\"openiris2_eye_models\": " + std::to_string(kDatabaseVersion) +
+            " and a list of \"populations\"; version 2 has the pupil's offset behind the limbus's plane in place of the pupil's distance, and its "
+            "scale is the globe's radius, not half the axial length)";
       return false;
     }
     for (const auto& entry : j["populations"]) out.push_back(EyePopulation::from_json(entry));

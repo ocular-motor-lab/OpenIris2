@@ -685,10 +685,12 @@ class App {
     if (show_about_) draw_about_window();
     if (show_settings_) draw_settings_window();
     watch_settings_closing();
+    open_pending_camera_calibration();
     if (show_help_) draw_help_window();
     if (show_latency_) draw_latency_window();
     poll_log();
     if (show_log_) draw_log_window();
+    draw_identify_displays();
     if (running() && target_window_ && stats_.playback.empty()) draw_target_window();  // no subject to show a file
     if (running() && gaze_overlay_) draw_gaze_overlay();
     draw_toasts(ImVec2(origin.x + size.x, origin.y + size.y - status_h));
@@ -842,6 +844,10 @@ class App {
   void force_preview(const std::string& which) { forced_preview_ = which; }
   /// The Eyes tab with Show all settings on (--adjust-all, for screenshots).
   void show_adjust_all() { adjust_all_ = true; }
+  /// The Eye model tab with a part of the drawing lit as if its row were hovered (--eye-part N, an `EyePart`), and its table scrolled to the end
+  /// (--eye-scroll), for screenshots.
+  void light_eye_part(int part) { eye_forced_part_ = part; }
+  void scroll_eye_table() { eye_scroll_ = true; }
   /// The Debug tab with every image open (--debug-open, for screenshots).
   void open_debug_images() { debug_open_all_ = true; }
   void target_window(bool on) { target_window_ = on; }
@@ -2217,10 +2223,10 @@ class App {
     // Edit opens Settings on the profile (the PI, 2026-11-16); closing it asks to save what changed,
     // as a new profile when it's built in (watch_settings_closing).
     if (ui::icon_button("editprofile", Icon::None, "Edit", Tone::Neutral, true, 0, edit_w)) {
-      // A step whose component isn't here: straight to it, in the Data pipeline.
+      // A step whose component isn't here: straight to it, in the Data pipeline; else the Rig.
       const auto missing = missing_steps();
       if (!missing.empty()) selected_step_ = missing.front().id;
-      open_settings(static_cast<int>(Tab::Processing));
+      open_settings(static_cast<int>(missing.empty() ? Tab::Rig : Tab::Processing));  // else the Rig first (the PI, 2026-11-24)
     }
     if (ImGui::IsItemHovered()) ui::tooltip("Change this profile: its source, steps and settings (Settings)");
     draw_new_profile_popup(list, selected.empty() ? std::string("the default setup") : selected);
@@ -2485,7 +2491,7 @@ class App {
   /// The rig in 3D, from in front of the subject: the head and the eyes; each camera with its line
   /// to the eye (dashed through a mirror: its image in the mirror), head-fixed parts in the accent
   /// color, world-fixed in amber; the lights; the screen the targets are shown on, with each eye's
-  /// line of sight to its center. Millimetres, orthographic. Drag to turn it, scroll to zoom, drag
+  /// line of sight to its center. Millimetres, orthographic. Drag to turn it, Ctrl (Cmd) and scroll to zoom, drag
   /// with the right button to move it, double-click to see everything again.
   void draw_rig_3d(const std::vector<RigCamera>& cams, const oi::RigShared& shared, ImVec2 size) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -2501,12 +2507,14 @@ class App {
       rig_pan_.y += io.MouseDelta.y;
     }
     if (ImGui::IsItemHovered()) {
-      if (io.MouseWheel != 0) rig_zoom_ = std::clamp(rig_zoom_ * std::pow(1.15f, io.MouseWheel), 0.2f, 40.0f);
+      // Ctrl (Cmd on a Mac) and the wheel zoom; the wheel alone scrolls the page, as everywhere (the PI,
+      // 2026-11-24). Dear ImGui doesn't scroll windows while Ctrl is down, so the two never both happen.
+      if (io.MouseWheel != 0 && io.KeyCtrl) rig_zoom_ = std::clamp(rig_zoom_ * std::pow(1.15f, io.MouseWheel), 0.2f, 40.0f);
       if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
         rig_zoom_ = 1;
         rig_pan_ = ImVec2(0, 0);
       }
-      ui::tooltip("%s", "Drag to turn it, scroll to zoom, right-drag to move it, double-click to see it all.\nHead-fixed "
+      ui::tooltip("%s", "Drag to turn it, Ctrl (Cmd) and scroll to zoom, right-drag to move it, double-click to see it all.\nHead-fixed "
                         "parts move with the head; world-fixed ones stay.");
     }
     const double yaw = rig_yaw_ * oi::kRadPerDeg, pitch = rig_pitch_ * oi::kRadPerDeg;
@@ -2933,18 +2941,24 @@ class App {
     ImGui::PopTextWrapPos();
     const bool active = calibration_status().value("active", false);
     const bool open = cams_.open || grid_cal_.open;
-    const bool can_run = running() && !active && !open;
+    // Not tracking: it starts tracking and then opens (the PI, 2026-11-24).
+    const bool can_run = (running() || can_start()) && !active && !open && camera_way_pending_.empty();
     for (const CameraWay& w : kCameraWays) {
       if (std::string_view(w.id) == "typed") continue;  // typed in: the numbers below
       ImGui::PushID(w.id);
       if (ui::icon_button("run", Icon::Play, w.name, can_run ? Tone::Primary : Tone::Neutral, can_run)) {
         close_settings();
         view_ = View::Calibrate;
-        calibrate_cameras(w.id);
+        if (running()) {
+          calibrate_cameras(w.id);
+        } else {
+          camera_way_pending_ = w.id;
+          start_tracking();
+        }
       }
       if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
         ui::tooltip("%s\n\n%s",
-                    !running() ? "Start tracking first: it needs the cameras live."
+                    !running() ? "Starts tracking, then opens in Calibrate: it needs the cameras live."
                     : active   ? "A calibration is running."
                     : open     ? "Already open, in Calibrate."
                                : "Every camera at once; its steps open in Calibrate.",
@@ -2964,67 +2978,193 @@ class App {
     ImGui::Spacing();
   }
 
-  /// The eye model drawn to scale in a section through its axis (the PI, 2026-11-24: "on the left a visual graphic of the eye model"): the
-  /// globe about the eye's rest center `B`, the cornea's cap, the limbus, the pupil, the two rotation axes (`A` aside, `B` up and down),
-  /// the pupil's axis and the line of sight kappa from it. Everything comes from the population as a person has it, so it moves as a
-  /// number is dragged. Front to the right.
+  /// What a row of the Eye model tab is a number of: the part of the drawing to light while the row is hovered or dragged (the PI,
+  /// 2026-11-24: "I can't totally follow what things depend on each other"), with its size drawn as a dimension line.
+  enum class EyePart {
+    None,
+    Radius, CorneaCenter, CorneaRadius, Iris, PupilOffset, PupilSize, Kappa, Reach,
+    LensDepth, LensThickness, LensFront, LensBack,
+    LimbusPlane, PupilDistance, Apex, C1toC4  // the last four follow from the numbers above
+  };
+
+  /// The eye model drawn to scale in a section through its axis (the PI, 2026-11-24: "on the left a visual graphic of the eye model"), front to
+  /// the right, everything from the population as a person has it: the globe, the sclera's sphere about the eye's rest center `B`, of radius
+  /// `R` (the cornea's and the iris's make it: the sphere through the limbus's ring), the cornea's sphere (its center `C1`, its cap solid), the limbus, the pupil between its smallest and largest, the lens (its two
+  /// surfaces, and `C4`, the center of the back one, which is P4's mirror), the two rotation axes (`A` aside, `B` up and down), the pupil's axis
+  /// and the visual axis kappa from it, back to the globe's far side, the fovea. `R` is the globe's radius, the sclera's, without the cornea (the PI,
+  /// 2026-11-24: "R should be the radius of the globe, the sclera. Without cornea"); the cornea's center and radius, the iris and the pupil's offset
+  /// behind the limbus's plane are the numbers, the limbus's plane (which holds the iris), the pupil's distance and R follow, and R edited scales
+  /// them all. The scale holds while a number is dragged (it follows the radius of the kind
+  /// the numbers started from), so only the part that changes moves; the part whose row is hovered is lit with its size.
   void draw_eye_diagram(const oi::EyePopulation& pop, ImVec2 size) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     ImGui::InvisibleButton("##eyediagram", size);
     dl->AddRectFilled(origin, ImVec2(origin.x + size.x, origin.y + size.y), col::kField, 6.0f);
+    dl->PushClipRect(origin, ImVec2(origin.x + size.x, origin.y + size.y), true);
     const oi::EyeShape shape = pop.shape();
-    const oi::EyeOutline outline = oi::eye_outline(shape, pop.iris_mm());
-    const double d = pop.shape().pupil_distance_mm * (1.0 / std::clamp(pop.reach_ratio.mean, 0.5, 1.5) - 1.0);  // axis A behind B
-    const double apex = shape.apex_mm(), globe = outline.globe_radius_mm;
-    // mm to pixels: the globe, the cornea in front of it and the axis behind, with a margin.
-    const double back = std::max(globe, d + 1.0), front = std::max(apex, globe) + 1.0;
-    const double half_height = std::max(globe, 0.5 * pop.mm(pop.pupil_max) + 1.0) + 1.0;
-    const float scale = static_cast<float>(std::min((size.x - 28.0f) / (back + front), (size.y - 56.0f) / (2.0 * half_height)));
-    const float cx = origin.x + 14.0f + static_cast<float>(back) * scale, cy = origin.y + 0.5f * (size.y - 22.0f);
+    const double R = pop.globe_radius_mm();
+    const double limbus_x = pop.limbus_depth_mm(), limbus_r = 0.5 * pop.iris_mm();
+    const double d = shape.pupil_distance_mm * (1.0 / std::clamp(pop.reach_ratio.mean, 0.5, 1.5) - 1.0);  // axis A behind B
+    const double rc = shape.cornea_radius_mm, c1 = shape.cornea_offset_mm, apex = shape.apex_mm(), px = shape.pupil_distance_mm;
+    const double globe = R;
+    const auto& optics = pop.optics;
+    const double lens_front = apex - pop.mm(optics.lens_depth), lens_back = lens_front - pop.mm(optics.lens_thickness);
+    const double rf = pop.mm(optics.lens_front_radius), rb = pop.mm(optics.lens_back_radius);
+    const double c4 = lens_back + rb;
+    // The scale: from the radius of the kind the numbers started from, so dragging one number doesn't zoom the rest (a bigger radius
+    // than that zooms out to keep the eye in view).
+    const oi::EyePopulation* base = pop.based_on.empty() ? nullptr : oi::EyePopulations::instance().find(pop.based_on);
+    const double rs = std::max(R, base ? base->globe_radius_mm() : R);
+    const double back = 1.1 * rs, front = 1.9 * rs, half_height = 1.12 * rs;
+    const float scale = static_cast<float>(std::min((size.x - 28.0f) / (back + front), (size.y - 64.0f) / (2.0 * half_height)));
+    const float cx = origin.x + 14.0f + static_cast<float>(back) * scale, cy = origin.y + 0.5f * (size.y - 20.0f);
     auto at = [&](double x, double y) { return ImVec2(cx + static_cast<float>(x) * scale, cy - static_cast<float>(y) * scale); };
-    // The sclera's sphere about B, from behind the limbus round the back; the cornea's cap, limbus to limbus through the apex.
-    {
+    const EyePart hot = eye_hot_;
+    const ImU32 lens_color = IM_COL32(120, 175, 235, 255), hot_color = col::kAccent;
+    auto arc = [&](double ox, double oy, double r, double a0, double a1, int n) {
       std::vector<ImVec2> pts;
-      const double edge = std::atan2(outline.limbus_radius_mm, outline.limbus_depth_mm);
-      for (int i = 0; i <= 96; ++i) {
-        const double a = edge + (2 * oi::kPi - 2 * edge) * i / 96.0;
-        pts.push_back(at(globe * std::cos(a), globe * std::sin(a)));
+      for (int i = 0; i <= n; ++i) {
+        const double a = a0 + (a1 - a0) * i / n;
+        pts.push_back(at(ox + r * std::cos(a), oy + r * std::sin(a)));
       }
-      dl->AddPolyline(pts.data(), static_cast<int>(pts.size()), col::kTextDim, 0, 2.0f);
-      pts.clear();
-      const double span = std::asin(std::clamp(outline.limbus_radius_mm / shape.cornea_radius_mm, -1.0, 1.0));
-      for (int i = 0; i <= 48; ++i) {
-        const double a = -span + 2 * span * i / 48.0;
-        pts.push_back(at(shape.cornea_offset_mm + shape.cornea_radius_mm * std::cos(a), shape.cornea_radius_mm * std::sin(a)));
-      }
-      dl->AddPolyline(pts.data(), static_cast<int>(pts.size()), col::kText, 0, 2.2f);
+      return pts;
+    };
+    auto line = [&](const std::vector<ImVec2>& pts, ImU32 color, float width) { dl->AddPolyline(pts.data(), static_cast<int>(pts.size()), color, 0, width); };
+    auto dotted = [&](const std::vector<ImVec2>& pts, ImU32 color, float width) {
+      for (std::size_t i = 0; i + 1 < pts.size(); i += 2) dl->AddLine(pts[i], pts[i + 1], color, width);
+    };
+    // A label at (x, y) mm: anchored left (0), right (1) or centered (2), `dy` px down.
+    auto label = [&](double x, double y, const char* text, ImU32 color, int anchor, float dy) {
+      const ImVec2 p = at(x, y), w = ImGui::CalcTextSize(text);
+      dl->AddText(ImVec2(p.x - (anchor == 1 ? w.x : anchor == 2 ? 0.5f * w.x : 0.0f), p.y + dy), color, text);
+    };
+    auto dot = [&](double x, double y, ImU32 color, float radius, bool filled) {
+      if (filled) dl->AddCircleFilled(at(x, y), radius, color);
+      else dl->AddCircle(at(x, y), radius, color, 0, 1.6f);
+    };
+    // A size as a dimension line between (x0, y0) and (x1, y1), with its text.
+    auto dimension = [&](double x0, double y0, double x1, double y1, const char* what, double mm_or_deg, const char* unit) {
+      dl->AddLine(at(x0, y0), at(x1, y1), hot_color, 2.2f);
+      dl->AddCircleFilled(at(x0, y0), 3.2f, hot_color);
+      dl->AddCircleFilled(at(x1, y1), 3.2f, hot_color);
+      char text[96];
+      std::snprintf(text, sizeof text, "%s %.2f %s", what, mm_or_deg, unit);
+      const ImVec2 m((at(x0, y0).x + at(x1, y1).x) * 0.5f, (at(x0, y0).y + at(x1, y1).y) * 0.5f);
+      const ImVec2 w = ImGui::CalcTextSize(text);
+      dl->AddRectFilled(ImVec2(m.x - 0.5f * w.x - 3.0f, m.y - 8.0f - w.y), ImVec2(m.x + 0.5f * w.x + 3.0f, m.y - 6.0f), col::kField, 3.0f);
+      dl->AddText(ImVec2(m.x - 0.5f * w.x, m.y - 7.0f - w.y), hot_color, text);
+    };
+
+    // The sclera's sphere about B, from behind the limbus round the back; the cornea's sphere, its cap solid and the rest dotted.
+    {
+      const double edge = std::atan2(limbus_r, limbus_x);
+      line(arc(0.0, 0.0, globe, edge, 2 * oi::kPi - edge, 120), hot == EyePart::Radius ? hot_color : col::kTextDim, 2.0f);
+      const double span = std::asin(std::clamp(limbus_r / rc, -1.0, 1.0));
+      const ImU32 cornea_color = hot == EyePart::CorneaRadius ? hot_color : col::kText;
+      line(arc(c1, 0.0, rc, -span, span, 48), cornea_color, 2.4f);
+      dotted(arc(c1, 0.0, rc, span, 2 * oi::kPi - span, 96), col::kTextFaint, 1.0f);
+      label(1.03 * globe * std::cos(2.25), 1.03 * globe * std::sin(2.25), "sclera", col::kTextDim, 1, -8.0f);
     }
     // The limbus, the iris's edge; the pupil, between its smallest and largest.
-    dl->AddLine(at(outline.limbus_depth_mm, -outline.limbus_radius_mm), at(outline.limbus_depth_mm, outline.limbus_radius_mm), col::kTextFaint, 1.2f);
     {
+      const bool lit = hot == EyePart::Iris || hot == EyePart::LimbusPlane;
+      dl->AddLine(at(limbus_x, -limbus_r), at(limbus_x, limbus_r),
+                  lit ? hot_color : col::kTextDim, lit ? 2.6f : 1.4f);
+      label(limbus_x, limbus_r, "limbus", col::kTextDim, 0, -16.0f);
       const double lo = 0.5 * pop.mm(pop.pupil_min), hi = 0.5 * pop.mm(pop.pupil_max);
-      const double x = shape.pupil_distance_mm;
-      dl->AddLine(at(x, -hi), at(x, hi), col::kAccent, 1.2f);
-      dl->AddLine(at(x, -lo), at(x, lo), col::kAccent, 4.0f);
+      const ImU32 pupil_color = (hot == EyePart::PupilOffset || hot == EyePart::PupilDistance || hot == EyePart::PupilSize) ? hot_color : col::kAccent;
+      dl->AddLine(at(px, -hi), at(px, hi), pupil_color, 1.2f);
+      dl->AddLine(at(px, -lo), at(px, lo), pupil_color, 4.0f);
+      label(px, -hi, "pupil", col::kAccent, 0, 3.0f);
     }
-    // The pupil's axis, and the line of sight kappa from it, through the pupil.
-    dl->AddLine(at(-back, 0), at(front, 0), col::kTextFaint, 1.0f);
+    // The lens: its two surfaces (they need not close), and the center of the back one, C4.
     {
-      const double k = pop.kappa_h_deg * oi::kPi / 180.0, px = shape.pupil_distance_mm;
-      const double len = 0.5 * (back + front);
-      dl->AddLine(at(px - len * std::cos(k), -len * std::sin(k)), at(px + len * std::cos(k), len * std::sin(k)), col::kGood, 1.6f);
+      const double reach = 0.999 * std::min(rf, rb);
+      auto gap = [&](double y) {  // front surface's x minus the back's at height y: positive while the lens has thickness there
+        return (lens_front - rf + std::sqrt(rf * rf - y * y)) - (lens_back + rb - std::sqrt(rb * rb - y * y));
+      };
+      double top = std::min(reach, std::max(1.25 * 0.5 * pop.mm(pop.pupil_max), 0.4 * R));
+      if (gap(reach) > 0.0) top = std::min(top, reach);
+      else {  // they meet: at the equator
+        double lo = 0.0, hi = reach;
+        for (int i = 0; i < 50; ++i) (gap(0.5 * (lo + hi)) > 0.0 ? lo : hi) = 0.5 * (lo + hi);
+        top = lo;
+      }
+      const ImU32 color = (hot == EyePart::LensDepth || hot == EyePart::LensThickness || hot == EyePart::LensFront || hot == EyePart::LensBack)
+                              ? hot_color : lens_color;
+      auto surface = [&](double ox, double r, double sign) {
+        std::vector<ImVec2> pts;
+        for (int i = -40; i <= 40; ++i) {
+          const double y = top * i / 40.0;
+          pts.push_back(at(ox + sign * std::sqrt(std::max(0.0, r * r - y * y)), y));
+        }
+        return pts;
+      };
+      line(surface(lens_front - rf, rf, 1.0), color, 2.0f);
+      line(surface(lens_back + rb, rb, -1.0), color, 2.0f);
+      label(lens_front, top, "lens", lens_color, 1, -17.0f);
+      dot(c4, 0.0, lens_color, 3.5f, false);
+      label(c4, 0.0, "C4", lens_color, 2, 7.0f);
     }
-    // The two axes: aside about A (behind B by `d`), up and down about B, the eye's rest center.
-    auto mark = [&](double x, const char* label, ImU32 color) {
-      dl->AddCircleFilled(at(x, 0), 4.0f, color);
-      dl->AddText(ImVec2(at(x, 0).x - 4.0f, at(x, 0).y + 7.0f), color, label);
-    };
-    if (d > 0.01) mark(-d, "A", col::kWarn);
-    mark(0.0, "B", col::kWarn);
+    // The pupil's axis from the back of the eyeball forward, and the line of sight kappa from it through the pupil, back to the fovea.
+    {
+      const double k = pop.kappa_h_deg * oi::kPi / 180.0;
+      dl->AddLine(at(-globe, 0.0), at(front, 0.0), col::kTextFaint, 1.0f);
+      // From the pupil back along the line of sight to the back of the globe, the sclera's sphere about B: |P - t u| = globe.
+      const double along = std::cos(k) * px;
+      const double t = along + std::sqrt(std::max(0.0, along * along - px * px + globe * globe));
+      const double fx = px - t * std::cos(k), fy = -t * std::sin(k), len = (front - px) / std::cos(k);
+      const ImU32 sight = hot == EyePart::Kappa ? hot_color : col::kGood;
+      dl->AddLine(at(fx, fy), at(px + len * std::cos(k), len * std::sin(k)), sight, hot == EyePart::Kappa ? 2.6f : 1.6f);
+      dot(fx, fy, sight, 4.0f, true);
+      label(fx + 0.02 * R, fy, "fovea", sight, 0, 6.0f);
+      label(px + len * std::cos(k), len * std::sin(k), "visual axis", sight, 1, -17.0f);
+      label(front, 0.0, "optical axis", col::kTextDim, 1, 4.0f);
+    }
+    // The cornea's center, its apex, and the two rotation axes.
+    {
+      dot(c1, 0.0, (hot == EyePart::CorneaCenter || hot == EyePart::CorneaRadius) ? hot_color : col::kText, 4.0f, false);
+      const ImU32 c1_color = (hot == EyePart::CorneaCenter || hot == EyePart::CorneaRadius) ? hot_color : col::kText;
+      dl->AddLine(at(c1, -0.03 * R), at(c1, -0.38 * R), col::kTextFaint, 1.0f);  // a leader to its name, clear of the lines about the axis
+      label(c1 + 0.03 * R, -0.38 * R, "C1, the cornea's center", c1_color, 1, 2.0f);
+      dl->AddLine(at(apex, -0.04 * R), at(apex, 0.04 * R), col::kText, 1.6f);
+      label(apex + 0.02 * R, 0.0, "apex", col::kText, 0, 4.0f);
+      auto mark = [&](double x, const char* name) {
+        dl->AddCircleFilled(at(x, 0), 4.0f, hot == EyePart::Reach ? hot_color : col::kWarn);
+        label(x, 0.0, name, hot == EyePart::Reach ? hot_color : col::kWarn, 2, 8.0f);
+      };
+      if (d > 0.01) mark(-d, "A");
+      mark(0.0, "B");
+    }
+    // What is hovered, with its size.
+    {
+      const double below = -0.18 * R, above = 0.18 * R;
+      switch (hot) {
+        case EyePart::Radius: dimension(0.0, 0.0, globe * std::cos(2.25), globe * std::sin(2.25), "R", globe, "mm"); break;
+        case EyePart::PupilDistance: dimension(0.0, below, px, below, "pupil", px, "mm"); break;
+        case EyePart::CorneaCenter: dimension(0.0, below, c1, below, "C1", c1, "mm"); break;
+        case EyePart::CorneaRadius: dimension(c1, above, apex, above, "cornea's radius", rc, "mm"); break;
+        case EyePart::Apex: dimension(0.0, below, apex, below, "apex", apex, "mm"); break;
+        case EyePart::LimbusPlane: dimension(0.0, below, limbus_x, below, "limbus plane", limbus_x, "mm"); break;
+        case EyePart::PupilOffset: dimension(px, -0.25 * R, limbus_x, -0.25 * R, "pupil offset", limbus_x - px, "mm"); break;
+        case EyePart::Iris: dimension(limbus_x, -limbus_r, limbus_x, limbus_r, "iris", pop.iris_mm(), "mm"); break;
+        case EyePart::PupilSize: dimension(px, -0.5 * pop.mm(pop.pupil_max), px, 0.5 * pop.mm(pop.pupil_max), "pupil, largest", pop.mm(pop.pupil_max), "mm"); break;
+        case EyePart::Kappa: break;  // the visual axis itself is lit
+        case EyePart::Reach:
+          if (d > 0.01) dimension(-d, below, 0.0, below, "A to B", d, "mm");
+          break;
+        case EyePart::LensDepth: dimension(lens_front, above, apex, above, "lens depth", pop.mm(optics.lens_depth), "mm"); break;
+        case EyePart::LensThickness: dimension(lens_back, below, lens_front, below, "lens thickness", pop.mm(optics.lens_thickness), "mm"); break;
+        case EyePart::LensFront: dimension(lens_front - rf, 0.0, lens_front, 0.0, "front radius", rf, "mm"); break;
+        case EyePart::LensBack: dimension(lens_back, 0.0, c4, 0.0, "back radius", rb, "mm"); break;
+        case EyePart::C1toC4: dimension(c1, below, c4, below, "C1 to C4", c4 - c1, "mm"); break;
+        case EyePart::None: break;
+      }
+    }
     // The scale: 5 mm, or 1 mm for a small eye.
     {
-      const double bar = (globe < 6.0) ? 1.0 : 5.0;
+      const double bar = (R < 6.0) ? 1.0 : 5.0;
       const ImVec2 a(origin.x + 14.0f, origin.y + size.y - 34.0f), b(a.x + static_cast<float>(bar) * scale, a.y);
       dl->AddLine(a, b, col::kTextDim, 2.0f);
       char text[32];
@@ -3032,10 +3172,15 @@ class App {
       dl->AddText(ImVec2(a.x, a.y + 4.0f), col::kTextDim, text);
     }
     dl->AddText(ImVec2(origin.x + 14.0f, origin.y + 8.0f), col::kTextDim, "From above, front to the right");
-    char legend[160];
-    std::snprintf(legend, sizeof legend, "A, B: the eye turns aside about A and up and down about B (%.2f mm apart). Green: the line of sight, %.1f deg from the pupil's axis.",
-                  d, pop.kappa_h_deg);
+    dl->PopClipRect();
     ImGui::PushTextWrapPos(origin.x + size.x - ImGui::GetWindowPos().x);
+    char legend[760];
+    std::snprintf(legend, sizeof legend,
+                  "B and A: the eye turns up and down about B, aside about A (%.2f mm apart). The globe is the sclera's sphere about B, of radius R (%.1f mm); "
+                  "the cornea's sphere, with its center C1, meets it in the limbus's ring, whose plane holds the iris, with the pupil as the camera sees it a "
+                  "little behind (hover a number to see it). C4: the center of the lens's back surface, P4's mirror. Grey: the optical axis, through the "
+                  "pupil's center and the cornea's apex. Green: the visual axis, from the fovea through the pupil, %.1f deg from it.",
+                  d, globe, pop.kappa_h_deg);
     ui::caption("%s", legend);
     ImGui::PopTextWrapPos();
   }
@@ -3051,12 +3196,14 @@ class App {
     const std::string chosen = std::holds_alternative<std::string>(chosen_value) ? std::get<std::string>(chosen_value) : std::string("human");
     const oi::EyePopulation pop = oi::population_of(*client_->settings()->snapshot());
     const bool edited = chosen == oi::kEditedPopulation && pop.based_on != "";
+    const oi::EyeShape shape = pop.shape();
+    eye_hot_next_ = EyePart::None;
 
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const float left_w = profile_drawing_width(avail);
     // On the left: the eye, drawn, and a place for a render of it (later).
     ImGui::BeginChild("##eyeleft", ImVec2(left_w, 0));
-    draw_eye_diagram(pop, ImVec2(left_w - 4.0f, std::max(240.0f, std::min(avail.y * 0.62f, left_w * 0.85f))));
+    draw_eye_diagram(pop, ImVec2(left_w - 4.0f, std::max(300.0f, std::min(avail.y - 170.0f, left_w * 0.9f))));
     ImGui::Spacing();
     ImGui::PushTextWrapPos(0);
     ui::caption("%s", "A render of the eye with these numbers will be here.");
@@ -3067,16 +3214,19 @@ class App {
 
     ImGui::PushTextWrapPos(0);
     ui::caption("%s", "The kind of eye the subject has: where a calibration starts the eye, and how far it may move each of its "
-                      "parts. The eye is one size, the eyeball's radius, and every other part is kept in proportion to it, so "
-                      "changing the radius changes them all; change a part to change only that one. Changes make a copy, kept "
-                      "with the profile.");
+                      "parts. The eye is one size, and every part is kept in proportion to it, so typing the globe's radius "
+                      "scales them all; change a part to change only that one. Hover a number to see it in the drawing. Changes make "
+                      "a copy, kept with the profile.");
     ImGui::PopTextWrapPos();
     ImGui::Spacing();
 
     // The kind: the database's, and the copy, if there is one.
     ImGui::BeginDisabled(!allowed);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Kind of eye");
+    ImGui::SameLine(0, 10);
     ImGui::SetNextItemWidth(320);
-    if (ImGui::BeginCombo("Kind of eye", pop.name.c_str())) {
+    if (ImGui::BeginCombo("##kind", pop.name.c_str())) {
       for (const std::string& name : oi::EyePopulations::instance().names()) {
         if (ImGui::Selectable(name.c_str(), chosen == name)) set_setting(oi::kSubjectPopulation, name);
       }
@@ -3092,6 +3242,7 @@ class App {
     }
     ImGui::EndDisabled();
     if (!pop.description.empty()) ui::caption("%s", pop.description.c_str());
+    if (!eye_edit_error_.empty()) ImGui::TextColored(col::vec(col::kBad), "Not changed: %s", eye_edit_error_.c_str());
     if (edited) {
       ImGui::AlignTextToFramePadding();
       ui::caption("A copy of %s with changes.", pop.based_on.c_str());
@@ -3107,6 +3258,13 @@ class App {
     auto change = [&](const std::function<void(oi::EyePopulation&)>& apply) {
       oi::EyePopulation p = chosen == oi::kEditedPopulation ? pop : oi::edited_copy_of(pop);
       apply(p);
+      try {  // a number the entry would refuse (a lens radius under the pupil's) is not taken, and says why
+        (void)oi::EyePopulation::from_json(p.to_json());
+      } catch (const std::exception& e) {
+        eye_edit_error_ = e.what();
+        return;
+      }
+      eye_edit_error_.clear();
       set_setting(oi::kSubjectPopulationEdited, p.to_json().dump());
       if (chosen != oi::kEditedPopulation) set_setting(oi::kSubjectPopulation, std::string(oi::kEditedPopulation));
     };
@@ -3115,13 +3273,16 @@ class App {
     struct Range {
       double lo, hi;
     };
-    auto row = [&](const char* label, double mean, Range mean_range, double sd, Range sd_range, const char* unit, int decimals, const char* help,
+    auto row = [&](const char* label, EyePart part, double mean, Range mean_range, double sd, Range sd_range, const char* unit, int decimals, const char* help,
                    const std::function<void(oi::EyePopulation&, double)>& set_mean, const std::function<void(oi::EyePopulation&, double)>& set_sd) {
       ImGui::TableNextRow();
       ImGui::TableNextColumn();
       ImGui::AlignTextToFramePadding();
       ImGui::TextUnformatted(label);
-      if (ImGui::IsItemHovered()) ui::tooltip("%s", help);
+      if (ImGui::IsItemHovered()) {
+        ui::tooltip("%s", help);
+        eye_hot_next_ = part;
+      }
       char format[24], sd_format[24];
       std::snprintf(format, sizeof format, "%%.%df %s", decimals, unit);
       std::snprintf(sd_format, sizeof sd_format, "\xC2\xB1 %%.%df %s", decimals, unit);
@@ -3133,14 +3294,34 @@ class App {
       if (ImGui::DragScalar("##mean", ImGuiDataType_Double, &v, static_cast<float>((mean_range.hi - mean_range.lo) / 400.0), &mean_range.lo, &mean_range.hi, format)) {
         change([&](oi::EyePopulation& p) { set_mean(p, v); });
       }
+      if (ImGui::IsItemHovered() || ImGui::IsItemActive()) eye_hot_next_ = part;
       ImGui::TableNextColumn();
-      ImGui::SetNextItemWidth(-FLT_MIN);
-      double s = sd;
-      if (ImGui::DragScalar("##sd", ImGuiDataType_Double, &s, static_cast<float>((sd_range.hi - sd_range.lo) / 400.0), &sd_range.lo, &sd_range.hi, sd_format)) {
-        change([&](oi::EyePopulation& p) { set_sd(p, s); });
+      if (set_sd) {  // an index has no spread
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        double s = sd;
+        if (ImGui::DragScalar("##sd", ImGuiDataType_Double, &s, static_cast<float>((sd_range.hi - sd_range.lo) / 400.0), &sd_range.lo, &sd_range.hi, sd_format)) {
+          change([&](oi::EyePopulation& p) { set_sd(p, s); });
+        }
+        if (ImGui::IsItemHovered() || ImGui::IsItemActive()) eye_hot_next_ = part;
       }
       ImGui::EndDisabled();
       ImGui::PopID();
+    };
+
+    // A number that follows from the others, shown and not set: dim, with the part it is lit on the drawing.
+    auto derived = [&](const char* label, EyePart part, double value, const char* unit, int decimals, const char* help) {
+      ImGui::TableNextRow();
+      ImGui::TableNextColumn();
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextColored(col::vec(col::kTextDim), "%s", label);
+      bool over = ImGui::IsItemHovered();
+      if (over) ui::tooltip("%s", help);
+      ImGui::TableNextColumn();
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextColored(col::vec(col::kTextDim), "%.*f %s", decimals, value, unit);
+      over = over || ImGui::IsItemHovered();
+      if (over) eye_hot_next_ = part;
+      ImGui::TableNextColumn();
     };
 
     if (ImGui::BeginTable("##eyenumbers", 3, ImGuiTableFlags_SizingStretchProp)) {
@@ -3159,40 +3340,77 @@ class App {
         ImGui::Spacing();
         ImGui::TextColored(col::vec(col::kTextDim), "%s", text);
       };
-      header("Size");
-      row("Eyeball radius", pop.radius_mm, {0.5, 30.0}, pop.radius_mm * pop.radius_sd_rel, {0.0, 10.0}, "mm", 2,
-          "Half the eye's length from front to back: the one size. Changing it changes every part below with it.",
-          [](oi::EyePopulation& p, double v) { p.radius_mm = v; }, [](oi::EyePopulation& p, double v) { p.radius_sd_rel = v / p.radius_mm; });
-      row("Pupil's distance from the eye's center", pop.mm(pop.pupil_distance), {0.2, 30.0}, pop.sd_mm(pop.pupil_distance), {0.0, 10.0}, "mm", 2,
-          "From the center the eye turns about to the pupil as the cornea shows it (the entrance pupil): the size that sets how far the pupil "
-          "moves when the eye turns.",
-          [](oi::EyePopulation& p, double v) { p.set_mm(p.pupil_distance, v); }, [](oi::EyePopulation& p, double v) { p.set_sd_mm(p.pupil_distance, v); });
-      row("Cornea's center", pop.mm(pop.cornea_offset), {0.0, 30.0}, pop.sd_mm(pop.cornea_offset), {0.0, 10.0}, "mm", 2,
-          "From the eye's center to the center of the cornea's sphere.",
-          [](oi::EyePopulation& p, double v) { p.set_mm(p.cornea_offset, v); }, [](oi::EyePopulation& p, double v) { p.set_sd_mm(p.cornea_offset, v); });
-      row("Cornea's radius", pop.mm(pop.cornea_radius), {0.2, 20.0}, pop.sd_mm(pop.cornea_radius), {0.0, 5.0}, "mm", 2, "The radius of the cornea's sphere.",
-          [](oi::EyePopulation& p, double v) { p.set_mm(p.cornea_radius, v); }, [](oi::EyePopulation& p, double v) { p.set_sd_mm(p.cornea_radius, v); });
-      row("Iris width", 2 * pop.mm(pop.iris_radius), {0.5, 40.0}, 2 * pop.sd_mm(pop.iris_radius), {0.0, 5.0}, "mm", 2,
-          "The iris, white to white. Its spread is how well it tells the eye's distance when a hand places the eye.",
+      header("Size (all follow R)");
+      row("Globe's radius, R", EyePart::Radius, pop.globe_radius_mm(), {0.5, 30.0}, pop.globe_radius_mm() * pop.radius_sd_rel, {0.0, 10.0}, "mm", 2,
+          "The radius of the globe, the sclera's sphere about B (the center the eye turns up and down about), without the cornea: the sphere through the limbus's ring, so the "
+          "cornea and the iris make it. Typing one scales the whole eye: every part below with it.",
+          [](oi::EyePopulation& p, double v) { p.radius_mm *= v / p.globe_radius_mm(); },
+          [](oi::EyePopulation& p, double v) { p.radius_sd_rel = v / p.globe_radius_mm(); });
+      row("Iris width", EyePart::Iris, 2 * pop.mm(pop.iris_radius), {0.5, 40.0}, 2 * pop.sd_mm(pop.iris_radius), {0.0, 5.0}, "mm", 2,
+          "The iris, white to white: the ring where the cornea's sphere meets the globe. Its plane, the limbus's, holds the iris and the pupil, "
+          "C1 + sqrt(cornea radius\xC2\xB2 \xE2\x88\x92 (iris/2)\xC2\xB2) from B. Its spread is how well it tells the eye's distance when a hand places the eye.",
           [](oi::EyePopulation& p, double v) { p.set_mm(p.iris_radius, v / 2); }, [](oi::EyePopulation& p, double v) { p.set_sd_mm(p.iris_radius, v / 2); });
-      row("Distance between the eyes", pop.mm(pop.eye_distance), {3.0, 400.0}, pop.sd_mm(pop.eye_distance), {0.0, 50.0}, "mm", 1,
+      row("Cornea's center, C1, from B", EyePart::CorneaCenter, pop.mm(pop.cornea_offset), {0.0, 30.0}, pop.sd_mm(pop.cornea_offset), {0.0, 10.0}, "mm", 2,
+          "From B to C1, the center of the cornea's sphere. The apex is this plus the cornea's radius, and the limbus's plane (where the sphere is as wide as the iris), "
+          "the pupil and the globe's radius follow from them.",
+          [](oi::EyePopulation& p, double v) { p.set_mm(p.cornea_offset, v); }, [](oi::EyePopulation& p, double v) { p.set_sd_mm(p.cornea_offset, v); });
+      row("Cornea's radius", EyePart::CorneaRadius, pop.mm(pop.cornea_radius), {0.2, 20.0}, pop.sd_mm(pop.cornea_radius), {0.0, 5.0}, "mm", 2,
+          "The radius of the cornea's sphere, about C1. The apex moves with it, and so do the limbus's plane and the globe's radius through the ring.",
+          [](oi::EyePopulation& p, double v) { p.set_mm(p.cornea_radius, v); }, [](oi::EyePopulation& p, double v) { p.set_sd_mm(p.cornea_radius, v); });
+      row("Pupil, behind the limbus plane", EyePart::PupilOffset, pop.mm(pop.pupil_offset), {-3.0, 5.0}, pop.sd_mm(pop.pupil_offset), {0.0, 3.0}, "mm", 2,
+          "How far behind the limbus's plane (the iris's) the pupil as the camera sees it is: the cornea's image of the pupil, in front of the real one, which is "
+          "about a millimeter behind the limbus's plane. 0 puts the pupil in the iris's plane.",
+          [](oi::EyePopulation& p, double v) { p.set_mm(p.pupil_offset, v); }, [](oi::EyePopulation& p, double v) { p.set_sd_mm(p.pupil_offset, v); });
+      row("Distance between the eyes", EyePart::None, pop.mm(pop.eye_distance), {3.0, 400.0}, pop.sd_mm(pop.eye_distance), {0.0, 50.0}, "mm", 1,
           "From the center of one eyeball to the other's. It follows the radius too: change it after the radius to set it.",
           [](oi::EyePopulation& p, double v) { p.set_mm(p.eye_distance, v); }, [](oi::EyePopulation& p, double v) { p.set_sd_mm(p.eye_distance, v); });
-      row("Pupil, smallest", pop.mm(pop.pupil_min), {0.05, 30.0}, pop.sd_mm(pop.pupil_min), {0.0, 5.0}, "mm", 2, "The smallest the pupil gets.",
+      row("Pupil, smallest", EyePart::PupilSize, pop.mm(pop.pupil_min), {0.05, 30.0}, pop.sd_mm(pop.pupil_min), {0.0, 5.0}, "mm", 2, "The smallest the pupil gets.",
           [](oi::EyePopulation& p, double v) { p.set_mm(p.pupil_min, v); }, [](oi::EyePopulation& p, double v) { p.set_sd_mm(p.pupil_min, v); });
-      row("Pupil, largest", pop.mm(pop.pupil_max), {0.1, 40.0}, pop.sd_mm(pop.pupil_max), {0.0, 5.0}, "mm", 2, "The largest the pupil gets.",
+      row("Pupil, largest", EyePart::PupilSize, pop.mm(pop.pupil_max), {0.1, 40.0}, pop.sd_mm(pop.pupil_max), {0.0, 5.0}, "mm", 2, "The largest the pupil gets.",
           [](oi::EyePopulation& p, double v) { p.set_mm(p.pupil_max, v); }, [](oi::EyePopulation& p, double v) { p.set_sd_mm(p.pupil_max, v); });
+      const double pupil_radius = 0.5 * pop.mm(pop.pupil_max) + 0.05;
+      header("Lens, for P4 (follows R)");
+      row("Lens front, behind the apex", EyePart::LensDepth, pop.mm(pop.optics.lens_depth), {0.0, 30.0}, pop.sd_mm(pop.optics.lens_depth), {0.0, 5.0}, "mm", 2,
+          "How far the front of the lens is behind the cornea's apex.",
+          [](oi::EyePopulation& p, double v) { p.set_mm(p.optics.lens_depth, v); }, [](oi::EyePopulation& p, double v) { p.set_sd_mm(p.optics.lens_depth, v); });
+      row("Lens thickness", EyePart::LensThickness, pop.mm(pop.optics.lens_thickness), {0.1, 30.0}, pop.sd_mm(pop.optics.lens_thickness), {0.0, 5.0}, "mm", 2,
+          "From the front of the lens to the back.",
+          [](oi::EyePopulation& p, double v) { p.set_mm(p.optics.lens_thickness, v); }, [](oi::EyePopulation& p, double v) { p.set_sd_mm(p.optics.lens_thickness, v); });
+      row("Lens front surface's radius", EyePart::LensFront, pop.mm(pop.optics.lens_front_radius), {pupil_radius, 60.0}, pop.sd_mm(pop.optics.lens_front_radius), {0.0, 10.0},
+          "mm", 2, "The radius of the lens's front surface: more than the largest pupil's, so the rays through the pupil meet it.",
+          [](oi::EyePopulation& p, double v) { p.set_mm(p.optics.lens_front_radius, v); },
+          [](oi::EyePopulation& p, double v) { p.set_sd_mm(p.optics.lens_front_radius, v); });
+      row("Lens back surface's radius", EyePart::LensBack, pop.mm(pop.optics.lens_back_radius), {pupil_radius, 60.0}, pop.sd_mm(pop.optics.lens_back_radius), {0.0, 10.0},
+          "mm", 2, "The radius of the lens's back surface, whose center, C4, is where P4's mirror is: more than the largest pupil's.",
+          [](oi::EyePopulation& p, double v) { p.set_mm(p.optics.lens_back_radius, v); },
+          [](oi::EyePopulation& p, double v) { p.set_sd_mm(p.optics.lens_back_radius, v); });
+      row("Lens index", EyePart::None, pop.optics.lens_index.mean, {1.01, 2.0}, 0.0, {0.0, 0.0}, "", 3, "The refractive index of the lens's core.",
+          [](oi::EyePopulation& p, double v) { p.optics.lens_index.mean = v; }, nullptr);
+      row("Lens cortex index", EyePart::None, pop.optics.cortex_index.mean, {1.01, 2.0}, 0.0, {0.0, 0.0}, "", 3,
+          "The refractive index of the lens's cortex, its outer layers: what sets how bright P4 is.",
+          [](oi::EyePopulation& p, double v) { p.optics.cortex_index.mean = v; }, nullptr);
+      header("Follows from the above");
+      derived("Limbus plane, from B", EyePart::LimbusPlane, pop.limbus_depth_mm(), "mm", 2,
+              "The plane of the ring where the cornea's sphere is as wide as the iris: it holds the iris. C1 + sqrt(cornea radius\xC2\xB2 \xE2\x88\x92 (iris/2)\xC2\xB2).");
+      derived("Pupil's distance from B", EyePart::PupilDistance, shape.pupil_distance_mm, "mm", 2,
+              "The limbus's plane less the pupil's offset: the size that sets how far the pupil moves when the eye turns.");
+      derived("Cornea's apex, from B", EyePart::Apex, shape.apex_mm(), "mm", 2, "The cornea's center plus its radius.");
+      derived("C4 from C1", EyePart::C1toC4,
+              shape.apex_mm() - pop.mm(pop.optics.lens_depth) - pop.mm(pop.optics.lens_thickness) + pop.mm(pop.optics.lens_back_radius) - shape.cornea_offset_mm, "mm",
+              2, "From the center of the cornea's sphere to the center of the lens's back surface: what P4 sits at from P1.");
       header("How the eye turns");
-      row("Kappa, horizontal", pop.kappa_h_deg, {-15.0, 15.0}, pop.kappa_sd_deg, {0.0, 20.0}, "deg", 2, "The line of sight is this far nasal of the pupil's axis. Its spread is kappa's, both ways.",
+      row("Kappa, horizontal", EyePart::Kappa, pop.kappa_h_deg, {-15.0, 15.0}, pop.kappa_sd_deg, {0.0, 20.0}, "deg", 2, "The visual axis is this far nasal of the optical axis (the pupil's axis). Its spread is kappa's, both ways.",
           [](oi::EyePopulation& p, double v) { p.kappa_h_deg = v; }, [](oi::EyePopulation& p, double v) { p.kappa_sd_deg = v; });
-      row("Kappa, vertical", pop.kappa_v_deg, {-15.0, 15.0}, pop.kappa_sd_deg, {0.0, 20.0}, "deg", 2, "The line of sight is this far above the pupil's axis. Its spread is kappa's, both ways.",
+      row("Kappa, vertical", EyePart::Kappa, pop.kappa_v_deg, {-15.0, 15.0}, pop.kappa_sd_deg, {0.0, 20.0}, "deg", 2, "The visual axis is this far above the optical axis (the pupil's axis). Its spread is kappa's, both ways.",
           [](oi::EyePopulation& p, double v) { p.kappa_v_deg = v; }, [](oi::EyePopulation& p, double v) { p.kappa_sd_deg = v; });
-      row("Reach up and down over aside", pop.reach_ratio.mean, {0.5, 1.5}, pop.reach_ratio.sd, {0.0, 0.5}, "", 3,
+      row("Reach up and down over aside", EyePart::Reach, pop.reach_ratio.mean, {0.5, 1.5}, pop.reach_ratio.sd, {0.0, 0.5}, "", 3,
           "How much of the pupil's motion a turn up shows against the same turn aside: 1 turns about one center; below 1 the eye turns about two axes, "
           "the horizontal one deeper. A spread of 0 holds it.",
           [](oi::EyePopulation& p, double v) { p.reach_ratio.mean = v; }, [](oi::EyePopulation& p, double v) { p.reach_ratio.sd = v; });
       ImGui::EndTable();
     }
+    eye_hot_ = eye_forced_part_ >= 0 ? static_cast<EyePart>(eye_forced_part_) : eye_hot_next_;
+    if (eye_scroll_) ImGui::SetScrollY(ImGui::GetScrollMaxY());
     ImGui::EndChild();
   }
 
@@ -3218,7 +3436,7 @@ class App {
     const float left_w = profile_drawing_width(avail);
     // On the left: the drawing, as tall as the column shows but a line, and under it what every
     // camera would see, scrolled to (the PI: keep the drawing large, "ok if we have to scroll to see
-    // the eye previews"). The wheel over the drawing zooms it, never scrolls the column.
+    // the eye previews"). Ctrl (Cmd) and the wheel over the drawing zoom it; the wheel alone scrolls the column.
     ImGui::BeginChild("##rigleft", ImVec2(left_w, 0));
     const float drawing_h = std::max(360.0f, ImGui::GetContentRegionAvail().y - 2 * ImGui::GetTextLineHeightWithSpacing());
     ImGui::BeginChild("##rigview", ImVec2(left_w, drawing_h), ImGuiChildFlags_FrameStyle,
@@ -3308,14 +3526,17 @@ class App {
     ImGui::TextUnformatted("Screen");
     ImGui::PopFont();
     if (source_draws_targets()) {
-      // A headset draws them on a plane of its own: only how far it is counts (the PI, 2026-11-23).
-      ui::caption("%s", "The headset draws the calibration's targets on a flat plane straight ahead, at this distance: how "
-                        "far they are, so how much the eyes converge on them. Part of the profile, with the rig.");
-      rows("##screen", {oi::kRigScreenDistance}, std::string("rig.screen.").size());
+      // A headset or other special display draws them on a plane of its own: no display to choose and no
+      // resolution, but how far it is and how wide (the PI, 2026-11-24: the size always matters).
+      ui::caption("%s", "The source draws the calibration's targets itself, on a flat plane straight ahead: how far it is, so "
+                        "how much the eyes converge on them, and how wide it is, so the angles they cover. Part of the "
+                        "profile, with the rig.");
+      rows("##screen", {oi::kRigScreenDistance, oi::kRigScreenWidth}, std::string("rig.screen.").size());
     } else {
-      ui::caption("%s", "Where the calibration's targets are shown: straight ahead, at this distance. Part of the profile, "
-                        "with the rig.");
+      ui::caption("%s", "Where the calibration's targets are shown: straight ahead, at this distance, on a display of this "
+                        "width (0: as the display reports it). Part of the profile, with the rig.");
       rows("##screen", {oi::kRigScreenMonitor, oi::kRigScreenDistance, oi::kRigScreenWidth}, std::string("rig.screen.").size());
+      draw_display_info();
     }
     ui::end_card();
     ImGui::Spacing();
@@ -6638,6 +6859,18 @@ class App {
 
   /// Starts calibrating every camera of the rig (way "iris" or "board"): its steps beside the
   /// Calibrate tab's procedures, from there or from Settings, Rig.
+  /// A camera calibration asked for while not tracking (the PI, 2026-11-24): tracking was started for
+  /// it, and it opens once the first frame is in; dropped if tracking didn't start.
+  void open_pending_camera_calibration() {
+    if (camera_way_pending_.empty()) return;
+    if (running()) {
+      if (!client_->display().sample) return;  // the first frame isn't here yet
+      calibrate_cameras(std::exchange(camera_way_pending_, std::string()));
+    } else if (idle() && !busy_) {
+      camera_way_pending_.clear();  // it didn't start (the error says why)
+    }
+  }
+
   void calibrate_cameras(std::string_view way) {
     if (way == "iris") {
       cameras_hold();
@@ -7319,7 +7552,7 @@ class App {
       ImGui::PushTextWrapPos(0);
       ImGui::TextColored(col::vec(col::kGood), "Applied: each camera's lens and pose are in the rig, calibrated with the printed dot grid, "
                                                "and logged: save the profile to keep them.");
-      ui::caption("The rig as it is now: drag to turn it, scroll to zoom.");
+      ui::caption("The rig as it is now: drag to turn it, Ctrl (Cmd) and scroll to zoom.");
       ImGui::PopTextWrapPos();
       oi::RigShared shared;
       const auto cams = rig_cameras(shared);
@@ -8494,7 +8727,9 @@ class App {
     int index = -1;
     int count = 0;
     ImVec2 pos, size;
+    ImVec2 pixels;                   ///< The display's resolution in pixels (its size in points times its scale).
     double width_mm = 0;
+    const char* width_how = "";      ///< "typed", "reported by the display" or "assumed (0.25 mm a point)".
     double distance_mm = 600;
     double half_h_deg = 0, half_v_deg = 0;  // how far a target can be from the center, across its middle
     double half_w_mm = 0, half_h_mm = 0;    // where a target's center can be and still show, from the center
@@ -8564,13 +8799,17 @@ class App {
     t.size = pio.Monitors[t.index].MainSize;
     // The physical width: the setting, or what the screen reports (GLFW lists screens in the same
     // order as Dear ImGui), or 0.25 mm per point.
+    const float scale = pio.Monitors[t.index].DpiScale > 0 ? pio.Monitors[t.index].DpiScale : 1.0f;
+    t.pixels = ImVec2(t.size.x * scale, t.size.y * scale);
     t.width_mm = number(oi::kRigScreenWidth);
+    t.width_how = "typed";
     if (t.width_mm <= 0) {
       int n = 0;
       GLFWmonitor** mons = glfwGetMonitors(&n);
       int wmm = 0, hmm = 0;
       if (mons && t.index < n) glfwGetMonitorPhysicalSize(mons[t.index], &wmm, &hmm);
       t.width_mm = wmm > 0 ? wmm : t.size.x * 0.25;
+      t.width_how = wmm > 0 ? "reported by the display" : "assumed (0.25 mm a point): the display doesn't say";
     }
     // The angles the screen covers at the viewing distance, less the target's radius (25 points).
     t.distance_mm = std::max(1.0, number(oi::kRigScreenDistance));
@@ -8580,6 +8819,83 @@ class App {
     t.half_h_deg = std::atan(t.half_w_mm / t.distance_mm) * oi::kDegPerRad;
     t.half_v_deg = std::atan(t.half_h_mm / t.distance_mm) * oi::kDegPerRad;
     return t;
+  }
+
+  /// What the display chosen is, under its settings (the PI, 2026-11-24): its number, resolution and size,
+  /// and where the size comes from; and a button that flashes each display's number (a local display
+  /// only: a remote one would be asked through the API, later).
+  void draw_display_card() {
+    if (source_draws_targets() || settings_filter_[0] != 0) return;  // a plane of its own: the Rig has it; a search
+    ImGui::Spacing();
+    ui::begin_card("systemdisplay");
+    ui::card_title("Display for the targets");
+    ui::caption("Which display the calibration's targets are shown on. Part of the rig, so also in Profile, Rig.");
+    const auto descs = client_->settings()->descriptors();
+    const auto snap = client_->settings()->snapshot();
+    const int i = snap->index_of(oi::kRigScreenMonitor);
+    if (i >= 0 && i < static_cast<int>(descs.size()) && ImGui::BeginTable("##displayrows", 2, ImGuiTableFlags_SizingStretchProp)) {
+      ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.4f);
+      ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.6f);
+      draw_setting_row(descs[static_cast<std::size_t>(i)], snap->value(i), "Display");
+      ImGui::EndTable();
+    }
+    draw_display_info();
+    ui::end_card();
+  }
+
+  void draw_display_info() {
+    const TargetScreen scr = target_screen();
+    if (scr.index < 0) {
+      ui::caption("No display found.");
+      return;
+    }
+    const double height_mm = scr.width_mm * scr.size.y / std::max(1.0f, scr.size.x);
+    char what[240];
+    std::snprintf(what, sizeof what, "Display %d of %d: %.0f \xC3\x97 %.0f px, %.0f \xC3\x97 %.0f mm (%s), %.3f mm a pixel.%s",
+                  scr.index + 1, scr.count, scr.pixels.x, scr.pixels.y, scr.width_mm, height_mm, scr.width_how,
+                  scr.width_mm / std::max(1.0f, scr.pixels.x), scr.same_as_window ? " The window is on it." : "");
+    ImGui::PushTextWrapPos(0);
+    ui::caption("%s", what);
+    ImGui::PopTextWrapPos();
+    if (ui::icon_button("identify", Icon::None, "Identify displays", Tone::Ghost)) identify_until_ = ImGui::GetTime() + 2.5;
+    if (ImGui::IsItemHovered()) ui::tooltip("Flash each display's number on it, to choose one.");
+  }
+
+  /// The numbers flashed on each display by Identify displays: big, on a dark tile, the one the
+  /// targets go to marked.
+  void draw_identify_displays() {
+    if (ImGui::GetTime() >= identify_until_) return;
+    const ImGuiPlatformIO& pio = ImGui::GetPlatformIO();
+    const int chosen = source_draws_targets() ? -1 : target_screen().index;
+    for (int i = 0; i < pio.Monitors.Size; ++i) {
+      const ImGuiPlatformMonitor& m = pio.Monitors[i];
+      const ImVec2 size(220, 220);
+      ImGui::SetNextWindowPos(ImVec2(m.MainPos.x + (m.MainSize.x - size.x) * 0.5f, m.MainPos.y + (m.MainSize.y - size.y) * 0.5f));
+      ImGui::SetNextWindowSize(size);
+      ImGui::PushStyleColor(ImGuiCol_WindowBg, col::vec(col::rgb(0x101010)));
+      ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 24);
+      ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0);
+      const std::string name = "##identify" + std::to_string(i);
+      if (ImGui::Begin(name.c_str(), nullptr,
+                       ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove |
+                           ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoFocusOnAppearing |
+                           ImGuiWindowFlags_NoNav)) {
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const ImVec2 p = ImGui::GetWindowPos();
+        const std::string number = std::to_string(i + 1);
+        const float big = 150.0f;
+        const ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(big, FLT_MAX, 0.0f, number.c_str());
+        dl->AddText(ImGui::GetFont(), big, ImVec2(p.x + (size.x - ts.x) * 0.5f, p.y + 10), col::kAccent, number.c_str());
+        if (i == chosen) {
+          const char* t = "targets";
+          const ImVec2 tz = ImGui::CalcTextSize(t);
+          dl->AddText(ImVec2(p.x + (size.x - tz.x) * 0.5f, p.y + size.y - tz.y - 14), col::kTextDim, t);
+        }
+      }
+      ImGui::End();
+      ImGui::PopStyleVar(2);
+      ImGui::PopStyleColor();
+    }
   }
 
   /// The targets, full screen, while a procedure runs: a bullseye that shrinks while the eye gets
@@ -9798,6 +10114,7 @@ class App {
       case Tab::System:
         // Recording's settings first: what it saves and where; then the engine, remote control…
         draw_settings_list(Tab::System, Tab::Recording);
+        draw_display_card();
         return;
     }
   }
@@ -14579,7 +14896,13 @@ class App {
   double target_since_ = 0;  // a step card to scroll to (clicked in the diagram)
   int settings_last_tab_ = -1;
   Tab profile_view_ = Tab::Processing;  // Settings · Profile: Data pipeline, Rig or Eye model
+  EyePart eye_hot_ = EyePart::None, eye_hot_next_ = EyePart::None;  // Eye model: the part whose row is hovered, last frame's and this's
+  std::string eye_edit_error_;  // Eye model: why the last edit was refused
+  int eye_forced_part_ = -1;    // --eye-part: a part lit for a screenshot
+  bool eye_scroll_ = false;     // --eye-scroll
   Tab profile_view_shown_ = Tab::Main;  // the one drawn last (Main: none yet)
+  double identify_until_ = 0;            // Identify displays flashes the numbers until this time
+  std::string camera_way_pending_;      // a camera calibration to open once tracking, started for it, has a frame
   bool show_latency_ = false;
   bool show_log_ = false;
   std::vector<std::string> log_lines_;  // this run's recent log lines (poll_log)
@@ -14648,6 +14971,9 @@ void save_screenshot(const std::string& path, int w, int h) {
 //   --view N      while tracking: 0 Eyes, 1 Cameras, 2 Monitor, 3 Calibrate, 4 Debug (in debug mode)
 //   --debug-open  in Debug, every image open
 //   --adjust-all  in Eyes, Show all settings on
+//   --eye-part N  with --settings 7 (Eye model): light part N of the drawing, as if its row were hovered (1 globe's radius, 2 cornea's center,
+//                 3 cornea's radius, 4 iris, 5 pupil's offset, 6 pupil size, 7 kappa, 8 reach, 9-12 the lens, 13-16 the derived rows)
+//   --eye-scroll  with --settings 7: the numbers scrolled to their end
 //   --preview K   in Eyes, show a parameter's preview on the right eye: a setting's path, or a preview
 //                 shorthand (threshold-below…) for the first subject setting that declares it
 //   --advanced    open Settings at the Hardware tab
@@ -14656,7 +14982,7 @@ void save_screenshot(const std::string& path, int w, int h) {
 //   --about       open About OpenIris 2 (the version and build)
 //   --help-page P open it at a page: a component ID, "plugin:dpi" ("plugin:core"), "kind:eye_stage"…, or "about"
 //   --settings N  open Settings at tab N (0 Profiles, 1 the source in Data pipeline, 2 Data pipeline,
-//                 3 Plugins, 4 and 5 System, 6 Rig, 7 Tracking)
+//                 3 Plugins, 4 and 5 System, 6 Rig, 7 Eye model)
 //   --step ID     with --settings: select that box in the Data pipeline (a stage ID, or "#add", or
 //                 "#add:<kind>": source, tracking, calibration, analysis, sink)
 //   --step-help   with --step: open its "About this step"
@@ -14702,6 +15028,8 @@ int main(int argc, char** argv) {
   bool target_window = false;
   bool gaze_overlay = false;
   bool adjust_all = false;  // --adjust-all
+  int eye_part = -1;        // --eye-part
+  bool eye_scroll = false;  // --eye-scroll
   bool debug_open = false;  // --debug-open
   bool help_window = false;
   bool step_help = false;  // --step-help
@@ -14749,6 +15077,8 @@ int main(int argc, char** argv) {
     else if (a == "--target-window") target_window = true;
     else if (a == "--gaze-overlay") gaze_overlay = true;
     else if (a == "--adjust-all") adjust_all = true;
+    else if (a == "--eye-part" && i + 1 < argc) eye_part = std::atoi(argv[++i]);
+    else if (a == "--eye-scroll") eye_scroll = true;
     else if (a == "--debug-open") debug_open = true;
     else if (a == "--screenshot" && i + 1 < argc) screenshot = argv[++i];
     else if (a == "--describe") {
@@ -14850,6 +15180,8 @@ int main(int argc, char** argv) {
     if (smoke <= 0 && profile.empty() && app.local()) app.restore_last_profile();
     if (!preview.empty()) app.force_preview(preview);
     if (adjust_all) app.show_adjust_all();
+    if (eye_part >= 0) app.light_eye_part(eye_part);
+    if (eye_scroll) app.scroll_eye_table();
     if (debug_open) app.open_debug_images();
     if (smoke > 0) app.target_window(target_window);
     if (gaze_overlay) app.gaze_overlay(true);

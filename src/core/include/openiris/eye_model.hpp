@@ -62,6 +62,17 @@ struct EyeShape {
   [[nodiscard]] bool plausible() const;
   /// The cornea's apex (13.5 mm typical), where the lids' sphere starts.
   [[nodiscard]] double apex_mm() const { return cornea_offset_mm + cornea_radius_mm; }
+  /// The limbus's plane: where the cornea's sphere is as wide as the iris (`iris_mm`, white to white), its distance from the rest center,
+  /// `cornea_offset + sqrt(cornea_radius² - (iris/2)²)` (PLUGINS-SPEC 8.5.4). It holds the iris, and the pupil a little behind it. NaN when the
+  /// iris is wider than the cornea's sphere.
+  [[nodiscard]] static double limbus_depth_mm(double cornea_offset_mm, double cornea_radius_mm, double iris_mm);
+  /// The globe's radius, the sclera's sphere about the rest center through the limbus's ring (11.4 mm for the adult human, 12.3 Le Grand's):
+  /// `hypot(limbus's plane, iris/2)`. NaN as the limbus's plane is.
+  [[nodiscard]] static double globe_radius_mm(double cornea_offset_mm, double cornea_radius_mm, double iris_mm);
+  /// The shape of an eye whose cornea is the sphere of radius `cornea_radius_mm` about `cornea_offset_mm`, its iris `iris_mm` wide, and the pupil
+  /// as the camera sees it `pupil_offset_mm` behind the limbus's plane (PLUGINS-SPEC 8.5.4): the pupil's distance is the limbus's plane less
+  /// the offset. All NaN (not plausible) when the iris is wider than the cornea's sphere.
+  [[nodiscard]] static EyeShape from_cornea(double cornea_offset_mm, double cornea_radius_mm, double iris_mm, double pupil_offset_mm);
 };
 /// The shape as the eye model holds it, in each eye's values (`oi/model/eye`): pupil_distance_mm,
 /// cornea_offset_mm, cornea_radius_mm.
