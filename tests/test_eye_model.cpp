@@ -54,6 +54,7 @@ struct Bench {
   Out<out::PupilCenter> center;
   Out<out::Glints> glints;
   Out<out::IrisSize> iris;
+  Out<out::PupilSize> size;
   double iris_px = 0;  // the iris's width in the samples; 0: not measured
   std::shared_ptr<const SampleLayout> layout;
   ModelStore models;
@@ -70,6 +71,7 @@ struct Bench {
     center = stage.provide<out::PupilCenter>();
     glints = stage.provide<out::Glints>();
     iris = stage.provide<out::IrisSize>();
+    size = stage.provide<out::PupilSize>();
     Declarations eye(settings, "calibration.gaze.eye_model.", "gaze.eye_model", 1);
     plugin->declare(eye);
     layout = SampleLayout::build({stage.take(), eye.take()}, {Eye::Left, Eye::Right});
@@ -424,6 +426,153 @@ TEST_CASE("a grid measures the cornea from the glints, on the pupil and on the v
       // population's offset behind it (0.46 mm, width 0.4): the prior pulls, and the gaze is off 0.036 deg instead of 0.003 (PLUGINS-SPEC 8.5.4).
       CHECK(m->quality["error_deg"][key].get<double>() < 0.05);
     }
+  }
+}
+
+TEST_CASE("the pupil's size term: the pupil's center moves with its size, none at the reference size, and a pupil seen is taken back exactly") {
+  Bench bench;
+  Eye3D eye = Subject::typical(bench).eyes[0];
+  double plain_x = 0, plain_y = 0;
+  const Vec3 line = fick_direction(8.0, -5.0);
+  REQUIRE(eye_project(eye, line, 0.0, plain_x, plain_y));
+  // 0.06 mm to the subject's right and 0.03 down per mm of diameter at the camera's axis, and more or less as the pupil's axis is off it.
+  eye.pupil_size = {.reference_mm = 4.0, .shift = {0.06, -0.03}, .slope = {{{0.003, 0.0}, {0.0, -0.002}}}};
+  double x = 0, y = 0;
+  // At the reference size, or with no size measured, the pupil shows where it did without the term.
+  REQUIRE(eye_project(eye, line, 0.0, 4.0, x, y));
+  CHECK_THAT(x, WithinAbs(plain_x, 1e-9));
+  CHECK_THAT(y, WithinAbs(plain_y, 1e-9));
+  REQUIRE(eye_project(eye, line, 0.0, kNaN, x, y));
+  CHECK_THAT(x, WithinAbs(plain_x, 1e-9));
+  // A larger pupil is farther along what the term says, a smaller one the other way, by as much: linear in the size.
+  double bx = 0, by = 0, sx = 0, sy = 0;
+  REQUIRE(eye_project(eye, line, 0.0, 5.0, bx, by));
+  REQUIRE(eye_project(eye, line, 0.0, 3.0, sx, sy));
+  CHECK(std::hypot(bx - plain_x, by - plain_y) > 0.3);  // about 0.07 mm of the pupil's center at 0.07 mm per pixel: a pixel or so
+  CHECK_THAT(bx + sx, WithinAbs(2 * plain_x, 5e-3));
+  CHECK_THAT(by + sy, WithinAbs(2 * plain_y, 5e-3));
+  // The pupil seen at any size and gaze is taken back to the gaze it came from.
+  for (const double d : {2.5, 3.3, 4.0, 5.6}) {
+    for (const auto& [h, v] : std::vector<std::pair<double, double>>{{0, 0}, {12, 7}, {-14, -9}, {5, 16}}) {
+      INFO(d << " mm at " << h << ", " << v);
+      const Vec3 look = fick_direction(h, v);
+      REQUIRE(eye_project(eye, look, 0.0, d, x, y));
+      Vec3 axis;
+      REQUIRE(eye_pupil_axis(eye, x, y, d, axis));
+      const Vec3 want = pupil_axis_of(eye, look, 0.0);
+      CHECK(std::atan2(norm(cross(axis, want)), dot(axis, want)) * 180 / kPi < 1e-7);
+    }
+  }
+  // The term is in the eye model's record and comes back from it.
+  Json record = {{"pupil_size", {{"reference_mm", 4.0}, {"shift", {0.06, -0.03}}, {"slope", {{0.003, 0.0}, {0.0, -0.002}}}}}};
+  CHECK(record["pupil_size"]["slope"][1][1].get<double>() == -0.002);
+}
+
+TEST_CASE("the pupil's size term: a calibration that moves the pupil's size at each target tells it from the eye's offset; one that doesn't leaves it out") {
+  const auto truth_term = [](int e) {
+    return PupilSizeTerm{.reference_mm = 4.0, .shift = {e == 0 ? 0.07 : -0.05, e == 0 ? -0.03 : 0.04}, .slope = {{{0.003, 0.0}, {0.0, -0.002}}}};
+  };
+  // A grid of nine targets, each looked at with a pupil that goes from 3 to 5 mm (twelve frames), or at 4 mm throughout.
+  auto grid = [&](Bench& bench, bool moves, bool with_size) {
+    Subject truth = Subject::typical(bench);
+    for (int e = 0; e < 2; ++e) truth.eyes[static_cast<std::size_t>(e)].pupil_size = truth_term(e);
+    const auto rig = bench.settings.snapshot()->rig_ptr();
+    const double distance = target_distance(*bench.settings.snapshot());
+    std::vector<TaggedSample> samples;
+    const auto targets = calibration_targets(9, 15, 1.0);
+    for (std::size_t k = 0; k < targets.size(); ++k) {
+      std::array<Target, 2> lines{};
+      for (int e = 0; e < 2; ++e) lines[static_cast<std::size_t>(e)] = eye_target(targets[k], truth.eyes[static_cast<std::size_t>(e)].rest_center, distance);
+      for (int i = 0; i < 12; ++i) {
+        const double d = moves ? 3.0 + 2.0 * i / 11.0 : 4.0;
+        std::shared_ptr<SampleBlock> b = SampleBlock::make(bench.layout);
+        for (int e = 0; e < 2; ++e) {
+          const auto n = static_cast<std::size_t>(e);
+          double px = 0, py = 0;
+          REQUIRE(eye_project(truth.eyes[n], fick_direction(lines[n].h, lines[n].v), 0.0, d, px, py));
+          const int view = bench.layout->view_of(static_cast<Eye>(e));
+          b->info.views[static_cast<std::size_t>(view)].tracked = true;
+          b->info.views[static_cast<std::size_t>(view)].camera = e;
+          b->write(bench.center, view, Status::Good).center = {px, py};
+          auto& g = b->write(bench.glints, view, Status::Good);
+          g.glints.count = 0;
+          if (with_size) b->set(bench.size, view, {.diameter = d / eye_view(rig->camera(e), e).mm_per_px}, Status::Good);
+        }
+        samples.push_back({static_cast<int>(k), targets[k], b});
+        samples.back().eyes = lines;
+      }
+    }
+    return std::pair{truth, samples};
+  };
+  // The gaze each eye gives where it looks along (h, v) with a pupil of `d` mm.
+  auto worst_gaze = [&](Bench& bench, const Subject& truth, double d, bool with_size) {
+    const auto rig = bench.settings.snapshot()->rig_ptr();
+    double worst = 0;
+    for (const auto& [h, v] : std::vector<std::pair<double, double>>{{7, -3}, {-12, 9}, {4, 13}, {0, 0}}) {
+      std::shared_ptr<SampleBlock> b = SampleBlock::make(bench.layout);
+      for (int e = 0; e < 2; ++e) {
+        const auto n = static_cast<std::size_t>(e);
+        double px = 0, py = 0;
+        REQUIRE(eye_project(truth.eyes[n], fick_direction(h, v), 0.0, d, px, py));
+        const int view = bench.layout->view_of(static_cast<Eye>(e));
+        b->info.views[static_cast<std::size_t>(view)].tracked = true;
+        b->info.views[static_cast<std::size_t>(view)].camera = e;
+        b->write(bench.center, view, Status::Good).center = {px, py};
+        b->write(bench.glints, view, Status::Good).glints.count = 0;
+        if (with_size) b->set(bench.size, view, {.diameter = d / eye_view(rig->camera(e), e).mm_per_px}, Status::Good);
+      }
+      for (const auto& g : bench.gaze(*b)) {
+        REQUIRE(g.good());
+        worst = std::max(worst, std::hypot(g->h - h, g->v - v));
+      }
+    }
+    return worst;
+  };
+
+  SECTION("the pupil's size moves at each target: the term is fitted, and gaze is right at the sizes the pupil has") {
+    Bench bench;
+    const auto [truth, samples] = grid(bench, true, true);
+    const auto r = bench.fit("grid", samples);
+    INFO(r.message);
+    REQUIRE(r.ok);
+    const auto m = bench.models.get("oi/model/eye");
+    REQUIRE(m);
+    for (int e = 0; e < 2; ++e) {
+      const char* key = e == 0 ? "left" : "right";
+      INFO(key << ": " << m->values[key]["priors"].dump());
+      const Json& fitted = m->values[key]["fitted"];
+      CHECK(std::find(fitted.begin(), fitted.end(), Json("pupil_size")) != fitted.end());
+      ModelEye read;
+      REQUIRE(model_eye(m->values[key], read));
+      const PupilSizeTerm want = truth_term(e), &got = read.eye.pupil_size;
+      CHECK(got.fitted());
+      CHECK_THAT(got.shift[0], WithinAbs(want.shift[0], 0.01));
+      CHECK_THAT(got.shift[1], WithinAbs(want.shift[1], 0.01));
+      CHECK_THAT(got.slope[0][0], WithinAbs(want.slope[0][0], 0.002));
+      CHECK_THAT(got.slope[1][1], WithinAbs(want.slope[1][1], 0.002));
+      CHECK(m->quality["error_deg"][key].get<double>() < 0.15);
+    }
+    for (const double d : {3.0, 4.0, 5.0}) CHECK(worst_gaze(bench, truth, d, true) < 0.25);
+  }
+
+  SECTION("the same pupils without their size: the gaze is off by the size's artefact, and nothing says the term is there") {
+    Bench bench;
+    const auto [truth, samples] = grid(bench, true, false);
+    const auto r = bench.fit("grid", samples);
+    REQUIRE(r.ok);
+    const auto m = bench.models.get("oi/model/eye");
+    for (const char* key : {"left", "right"}) CHECK_FALSE(m->values[key].contains("pupil_size"));
+    // At 5 mm and 3 mm the pupil's center is 0.07 mm off where it was at the size the eye looked at its targets: about half a degree of gaze.
+    CHECK(std::max(worst_gaze(bench, truth, 3.0, false), worst_gaze(bench, truth, 5.0, false)) > 0.3);
+  }
+
+  SECTION("a pupil at one size all through: there is nothing to tell the term from the offset, so it is left out of the model") {
+    Bench bench;
+    const auto [truth, samples] = grid(bench, false, true);
+    const auto r = bench.fit("grid", samples);
+    REQUIRE(r.ok);
+    const auto m = bench.models.get("oi/model/eye");
+    for (const char* key : {"left", "right"}) CHECK_FALSE(m->values[key].contains("pupil_size"));
   }
 }
 

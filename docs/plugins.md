@@ -744,6 +744,15 @@ one (×). Torsion reads the iris through the model's cornea (one refracting surf
 1.3375), on the real iris's plane behind the entrance pupil. The corners differ because the
 rendered lids lie on a sphere of 13.8 mm, the model's on the apex's.*
 
+**The pupil's size:** a pupil's center shifts as it opens and closes, so a calibration at one luminance puts the eye's offset where the pupil
+happened to be, and gaze drifts by 0.05° to 0.7° per millimeter of pupil when the light changes (the pupil-size artefact, Hooge et al. 2021: four participants).
+A calibration whose background varies during each target (*calibration.background_variation*, a sweep or steps) moves the pupil's size at every
+target, and the grid then fits a term of the eye model: per eye, how far the pupil's center shifts in the iris's plane per millimeter of diameter
+(six numbers, linear in the size, the shift changing with how far the pupil's axis is off the camera's), zero at the median size of the calibration.
+The pupil-based gaze, and the pupil of the pupil-to-glint vector, then take it off. A calibration at one size leaves it out of the model, and says
+so (its record's `fitted` list has `pupil_size` when the data gave the term). The glint of DPI's P1 and P4 does not have it.
+
+
 **Following the head:** when the head moves against the cameras after calibrating (drifting in a chin rest, goggles or a headset slipping), each eye's model moves with it, so gaze stays right: on the realistic synthetic eyes, a head moved 2 mm left, 1.5 mm down and rolled 2° was measured within 0.03 mm and 0.06°, and gaze stayed within about 0.25° of how good it was before the move (11° off without following, with the pupil). It needs the [Eye's center](#eyecenter) and [Slip](#headslip) steps in the profile (and glints), and the rig's sensor sizes. The status bar says how far (*Head moved N mm*, or *Cameras slipped N mm* when the rig says the cameras are fixed to the head), amber beyond the slip step's `range`: calibrate again. Which moved matters for gaze on the screen: a head that moved in front of a desk's cameras moved against the screen too; goggles that slipped didn't move the eyes against a screen in the world.
 
 **Calibrate by hand** places the model with no targets to look at: for videos with no calibration,

@@ -178,6 +178,22 @@ bool eye_pupil_axis(const EyeGeometry& g, double x, double y, Vec3& axis);
 /// no eye position puts it there.
 bool eye_unproject(const EyeGeometry& g, double x, double y, double& h_deg, double& v_deg);
 
+/// The pupil's size must have covered this much (its 5th to 95th percentile, in mm) in a calibration for its term to be told from the eye's offset: a
+/// calibration at one luminance cannot, and the term then stays out of the model.
+inline constexpr double kMinPupilRangeMm = 1.0;
+
+/// How the pupil's size moves where the pupil shows (the pupil-size artefact, Hooge et al. 2021; PLUGINS-SPEC 8.5.3): the pupil's center shifts in
+/// the iris's plane as it opens and closes, by `(shift + slope · g) (d − reference_mm)` mm, in the eye's own frame (it turns with the eye): `d` the
+/// pupil's apparent diameter (mm at the eye's scale: its pixels times the rig's size of one at the eye), `g` the pupil's axis off the direction to the camera
+/// (deg, along the camera's right and down; the artefact falls with that angle in every participant of the paper). A subject's constant, stable for a
+/// year. Zero at `reference_mm` (the calibration's median size), so the eye's offsets are where they were at that size. Not fitted: `reference_mm` 0.
+struct PupilSizeTerm {
+  double reference_mm = 0.0;
+  std::array<double, 2> shift{0.0, 0.0};          ///< mm per mm of diameter, (right, up) as the subject sees, at the camera's axis.
+  std::array<std::array<double, 2>, 2> slope{};   ///< mm per mm per deg: [right, up][the camera's right, down].
+  [[nodiscard]] bool fitted() const { return reference_mm > 0.0; }
+};
+
 /// One eye as the 3D eye model has it (PLUGINS-SPEC 8.5.3): in the head's frame (x forward, y
 /// left, z up, mm), seen through its camera exactly.
 struct Eye3D {
@@ -205,6 +221,7 @@ struct Eye3D {
   /// Calibrate by hand set (PLUGINS-SPEC 8.13). The truth
   /// about the iris in the image; NaN when nothing gave it.
   double iris_px = kNaN;
+  PupilSizeTerm pupil_size;  ///< The pupil's size's shift of the pupil's center (`eye_project`/`eye_pupil_axis` with a diameter read it).
 };
 /// How far the globe's center is from the horizontal rotation's axis along the primary position,
 /// d = s (1/ρ − 1) mm (0 for a sphere).
@@ -250,6 +267,11 @@ struct Eye3D {
 /// law says and `torsion_deg` about the line: the pupil on its sphere through the camera's pinhole.
 /// False when it faces away from the camera or the camera's lens isn't known.
 bool eye_project(const Eye3D& eye, const Vec3& line, double torsion_deg, double& x, double& y);
+/// The same with the pupil of apparent diameter `diameter_mm` (the eye's `pupil_size` shifts its center); NaN, or an eye without the term: the same as without it.
+bool eye_project(const Eye3D& eye, const Vec3& line, double torsion_deg, double diameter_mm, double& x, double& y);
+/// Where the pupil seen at (x, y) with apparent diameter `diameter_mm` would show were the eye's `pupil_size` term zero: (cx, cy) px. The shift
+/// depends on the gaze, which it moves a little, so it is found in a few rounds. False when no axis puts the pupil there.
+bool eye_pupil_without_size_term(const Eye3D& eye, double x, double y, double diameter_mm, double& cx, double& cy);
 /// The point `p` (mm from the eye's center) of the sphere of radius `radius_mm` about the eye's
 /// center that shows at (x, y): where the camera's ray through it meets the sphere first, on the
 /// side facing the camera. False when the ray misses it (beyond its outline) or the lens isn't
@@ -261,6 +283,9 @@ bool eye_sphere_point(const Eye3D& eye, double x, double y, double radius_mm, Ve
 /// The pupil's axis (unit) for the pupil seen at (x, y): its point on the pupil's sphere
 /// (eye_sphere_point). False when the ray misses the sphere.
 bool eye_pupil_axis(const Eye3D& eye, double x, double y, Vec3& axis);
+/// The same for a pupil of apparent diameter `diameter_mm`, the eye's `pupil_size` term taken off first (`eye_pupil_without_size_term`); NaN, or an
+/// eye without the term: the same as without it.
+bool eye_pupil_axis(const Eye3D& eye, double x, double y, double diameter_mm, Vec3& axis);
 /// Where the light at `light` (the eye's frame, mm) shows as its reflection on the cornea (a glint,
 /// P1) when the pupil's axis is `axis`: the law of reflection on the cornea's sphere, toward the
 /// camera, through its pinhole. False when the reflection is off the cornea's cap (`cap`: the criterion of

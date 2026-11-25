@@ -2624,9 +2624,6 @@ Json pupil_sizes_covered(const std::vector<TaggedSample>& samples, const Setting
   return out;
 }
 
-/// Below about this much range a varying background did not move the pupil enough for the pupil-size term to be told from the offset.
-constexpr double kMinPupilRangeMm = 1.0;
-
 }  // namespace
 
 void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
