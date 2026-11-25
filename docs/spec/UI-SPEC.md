@@ -1121,6 +1121,7 @@ What the current interface already does, kept as rules:
 | 2026-11-22 | **The Cameras card's With the printed dot grid** ([12](#12-calibrate), [PLUGINS-SPEC 8.14](PLUGINS-SPEC.md#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft) (d)): the third way, in place of *With a ChArUco board* (shown, not built), is the old OpenIris's camera calibration (the PI: *"it should have the instructions and the link to the pdf to be printed. Just use the same"*): its view beside the card in three steps, what's needed (the old manual's instructions, the printable page's link, the rulers for the printer's scale), the views of the page (the cameras live with the dots found, captures at positions typed) and the results (each camera's lens and pose with their error), *Apply*, then the rig drawn in 3D. Settings · Rig says "Calibrated with the printed dot grid". |
 | 2026-11-23 | **Eyes that see the targets in Options** ([12](#12-calibrate), [PLUGINS-SPEC 20.4](PLUGINS-SPEC.md#204-which-eye-saw-the-target)): the Varjo work's `calibration.eyes`, drawn beside each *Run* there, is under *Start calibration*'s *Options* here, with the targets it shows (the merge: procedures are buttons, no *Run*); the progress bar says the eye that sees the target. |
 | 2026-11-25 | **One target, one button, two names** ([12](#12-calibrate), [PLUGINS-SPEC 8.8](PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start); the PI: *"The same button should be used to either calibrate with one target when no model is available or for drift correcting when model is available"*): *Calibrate, 1 target* while the calibration has no model in effect, *Drift correction* once it has one, the core's choice in `calibration.list`; the drift is recorded after a placement by one target too, and the result says how far the head moved since the calibration (the head model keeps `at_calibration`). |
+| 2026-11-25 | **The head model's lines in Models in effect** ([12](#12-calibrate), [PLUGINS-SPEC 8.11](PLUGINS-SPEC.md#811-frames-and-references); the PI: *"what is the UI that we need? build it"*): when and how the head was calibrated, how far it has moved since the last correction, and each correction closed under *Corrections (N)* with the slip step's gap; checked in the app on the realistic rendered eyes (a grid, then two corrections after the head moved). |
 
 ## 11. Open questions
 
@@ -1259,6 +1260,13 @@ beside it.
   warning and *Fit to the screen* beside them (the procedure's own line says only "Some targets are
   off the screen: see Options"), and the screen as the rig has it, with *The screen, in Settings ·
   Rig*.
+- **The head model says how far the head has moved** (2026-11-25, [PLUGINS-SPEC 8.11](PLUGINS-SPEC.md#811-frames-and-references)):
+  under the head model in *Models in effect*, when and by which procedure the head was calibrated
+  ("Calibrated 14:31:30 · gaze.eye_model: Start calibration"), then "The head is where it was calibrated" or, after a
+  correction, "Corrected 14:32:21: the head moved 1.5 mm left, 0.3 mm down, 0.4 mm forward, roll +0.5° since the
+  calibration" (always from the calibration's head, never from the correction before), and **Corrections (N)**, closed:
+  each one's time, its move since the calibration and how closely the slip step had predicted it. The lines come
+  from the head model's `at_calibration` and `corrections`.
 - **A result says when its models were replaced:** the last result's line stays only as long as the
   models it made are in effect; once something replaces them (a profile's calibration, a file
   loaded, a clear, another run) it's dimmed and says so: "No longer in effect: replaced by
