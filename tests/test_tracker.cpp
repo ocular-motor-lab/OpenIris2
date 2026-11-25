@@ -1525,7 +1525,9 @@ TEST_CASE("a camera's mounting changes while tracking: the frames turn, the numb
   }
   REQUIRE(width != height);
   // The remounting by a person (the interface).
+  const double started = now();
   REQUIRE(t.settings().set("rig.camera0.rotation", std::string("90"), ChangeOrigin::Ui).empty());
+  WARN("the rotation took effect in " << 1000 * (now() - started) << " ms");
   REQUIRE(t.camera_rotation(0) == 90);
   REQUIRE(t.state() == State::Tracking);
   const std::uint64_t processed = t.stats().live_processed;
@@ -1557,7 +1559,9 @@ TEST_CASE("the steps change while tracking: a step removed is gone from the next
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 50; }, 5.0));
   const std::uint64_t n = t.stats().live_processed;
+  const double before = now();
   t.commands().invoke("pipeline.remove", {{"step", "glints.blob"}});
+  WARN("the live side was made again in " << 1000 * (now() - before) << " ms");
   REQUIRE(t.state() == State::Tracking);
   REQUIRE(wait_for([&] { return t.stats().live_processed > n + 50; }, 5.0));
   {
