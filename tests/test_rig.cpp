@@ -299,3 +299,24 @@ TEST_CASE("rig: the calibrations that show targets declare that they read the ri
     }
   }
 }
+
+TEST_CASE("rig: a camera's mounting rotation is a setting, kept by the rig, and shown with the camera's image") {
+  oi::Settings s;
+  oi::declare_camera_rig(s, 0);
+  oi::CameraRig r;
+  CHECK(r.rotation == 0);
+  r.rotation = 270;
+  oi::set_camera_rig(s, 0, r, oi::ChangeOrigin::Code);
+  CHECK(oi::camera_rig(*s.snapshot(), 0).rotation == 270);
+  CHECK(s.set(oi::camera_rig_prefix(0) + "rotation", oi::Value{std::string("45")}) != "");  // only the four mountings
+  const auto& d = s.snapshot()->desc(s.index_of(oi::camera_rig_prefix(0) + "rotation"));
+  CHECK(d.with_image);
+  CHECK(s.snapshot()->desc(s.index_of(oi::camera_rig_prefix(0) + "mirror")).with_image);
+  CHECK_FALSE(s.snapshot()->desc(s.index_of(oi::camera_rig_prefix(0) + "roll")).with_image);  // the calibration's, not the mounting's
+  oi::CameraRig back;
+  REQUIRE(oi::from_json(oi::to_json(r), back));
+  CHECK(back.rotation == 270);
+  nlohmann::json bad = oi::to_json(r);
+  bad["rotation"] = 45;
+  CHECK_FALSE(oi::from_json(bad, back));
+}

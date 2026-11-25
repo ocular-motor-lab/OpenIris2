@@ -3598,7 +3598,7 @@ class App {
       if (!at_eye.empty()) ui::caption("%s", at_eye.c_str());
       const std::string p = oi::camera_rig_prefix(c.n);
       const size_t cut = p.size();
-      rows("##place", {p + "fixed_to", p + "mirror", p + "x", p + "y", p + "z", p + "yaw", p + "pitch", p + "roll"}, cut);
+      rows("##place", {p + "fixed_to", p + "mirror", p + "rotation", p + "x", p + "y", p + "z", p + "yaw", p + "pitch", p + "roll"}, cut);
       rows("##lens", {p + "focal_px", p + "sensor_width", p + "sensor_height"}, cut);
       if (ImGui::TreeNode("Lens center and distortion")) {
         rows("##distortion", {p + "principal_x", p + "principal_y", p + "k1", p + "k2", p + "k3", p + "p1", p + "p2"}, cut);
@@ -9423,7 +9423,7 @@ class App {
         draw_step_overlays(dl, map, *sample, view);
         dl->PopClipRect();
       }
-      draw_scale_bar(dl, p0, p1, scale, oi::index(eye), m.camera);
+      draw_scale_bar(dl, p0, p1, scale, oi::index(eye), m.camera, crop_map(p0, scale, r).to_screen);
       chip(ImVec2(p0.x + 10, p0.y + 10), label.c_str(), eye_color(eye));
     } else {
       const char* t = "No image yet";
@@ -9471,15 +9471,37 @@ class App {
     chip(ImVec2(p0.x + 10, p0.y + 10), "Both eyes", col::kBoth);
   }
 
-  /// A scale on an image: a bar 5 mm long at the pupil's distance, as the rig gives the pixel's size
-  /// (oi::eye_view_in), subtle, at the bottom left of the image shown from `p0` to `p1` with `scale`
-  /// screen px to an image px. For eye `eye` (-1: the first eye camera `camera` shows). Left out when
-  /// the rig doesn't say, or the bar wouldn't fit. It's an overlay like the steps' ("scale", in the
-  /// Overlays list), hidden or not in the profile.
-  void draw_scale_bar(ImDrawList* dl, ImVec2 p0, ImVec2 p1, float scale, int eye, int camera) {
-    if (overlay_hidden("scale")) return;
+  /// The scale and the nose, together, at the bottom of an image shown from `p0` to `p1` with `scale`
+  /// screen px to an image px, `to_screen` taking sensor pixels to the screen. The scale: a bar 5 mm
+  /// long at the pupil's distance, as the rig gives the pixel's size (oi::eye_view_in), for eye `eye`
+  /// (-1: the first eye camera `camera` shows); left out when the rig doesn't say or the bar wouldn't
+  /// fit. The nose (the PI, 2026-11-25: so mirrored or not is never in doubt): the point between the
+  /// eyes projected through the camera as the rig has it (pose, lens, mirror) says which side of the
+  /// image it is on; the bar sits in that bottom corner, with a faint N at the edge. Without the rig's
+  /// word, the left, and no N. Each is one of the Overlays' choices ("scale", "nose"), hidden or not
+  /// in the profile.
+  void draw_scale_bar(ImDrawList* dl, ImVec2 p0, ImVec2 p1, float scale, int eye, int camera,
+                      const std::function<ImVec2(double, double)>& to_screen) {
+    const bool want_scale = !overlay_hidden("scale"), want_nose = !overlay_hidden("nose");
+    if (!(want_scale || want_nose)) return;
     const auto& rig = client_->settings()->snapshot()->rig_ptr();
     if (!rig || camera < 0) return;
+    const oi::CameraRig& cr = rig->camera(camera);
+    // Which side the nose is on: left or right of the image's middle.
+    bool nose_known = false, right = false, vertical = false, top = false;
+    const oi::Vec3 nose3 = oi::inverse(oi::rig_from_camera(cr))(oi::Vec3{.x = 0.0, .y = 0.0, .z = 0.0});
+    if (nose3.z > 1.0 && cr.focal_px > 0 && cr.sensor_width > 0 && cr.sensor_height > 0) {
+      double u = cr.focal_px * nose3.x / nose3.z;
+      if (cr.mirror) u = -u;  // through a mirror, the image is mirrored (CameraRig::mirror)
+      const double v = cr.focal_px * nose3.y / nose3.z;
+      const ImVec2 at = to_screen(0.5 * cr.sensor_width + cr.principal_x + u, 0.5 * cr.sensor_height + cr.principal_y + v);
+      nose_known = true;
+      // The side of the image it is nearest: left or right, or (a camera on its side, rotated) above or below.
+      const float dx = at.x - (p0.x + p1.x) * 0.5f, dy = at.y - (p0.y + p1.y) * 0.5f;
+      vertical = std::abs(dy) * (p1.x - p0.x) > std::abs(dx) * (p1.y - p0.y);  // in units of the image's own size
+      right = dx > 0;
+      top = dy < 0;
+    }
     if (eye < 0) {
       for (const auto& v : views_list()) {
         if (v.camera == camera && !v.both) {
@@ -9487,14 +9509,27 @@ class App {
           break;
         }
       }
-      if (eye < 0) return;
     }
+    const ImU32 c = IM_COL32(255, 255, 255, 200), shade = IM_COL32(0, 0, 0, 190), faint = IM_COL32(255, 255, 255, 120);
+    const float edge = 12.0f, y = p1.y - 14.0f;
+    float inner = edge;  // where the bar starts, from the corner it's in
+    if (want_nose && nose_known) {
+      ImGui::PushFont(ui::fonts().small);
+      const ImVec2 ns = ImGui::CalcTextSize("N");
+      const float nx = vertical ? (p0.x + p1.x - ns.x) * 0.5f : right ? p1.x - edge - ns.x : p0.x + edge;
+      const float ny = vertical && top ? p0.y + edge : y - ns.y * 0.5f;
+      dl->AddText(ImVec2(nx + 1, ny + 1), shade, "N");
+      dl->AddText(ImVec2(nx, ny), faint, "N");
+      ImGui::PopFont();
+      if (!vertical) inner = edge + ns.x + 6.0f;
+      else right = false;  // the bar keeps the bottom left corner
+    }
+    if (!want_scale || eye < 0) return;
     const double mm_per_px = oi::eye_view_in(*rig, eye, camera).mm_per_px;
     constexpr double kMm = 5.0;
     const float len = static_cast<float>(kMm / mm_per_px) * scale;
     if (!(mm_per_px > 0) || !std::isfinite(len) || len < 14.0f || len > (p1.x - p0.x) * 0.45f) return;
-    const ImU32 c = IM_COL32(255, 255, 255, 200), shade = IM_COL32(0, 0, 0, 190);
-    const float x = p0.x + 12.0f, y = p1.y - 14.0f;
+    const float x = right ? p1.x - inner - len : p0.x + inner;
     dl->AddLine(ImVec2(x, y), ImVec2(x + len, y), shade, 4.0f);
     dl->AddLine(ImVec2(x, y), ImVec2(x + len, y), c, 2.0f);
     for (float ex : {x, x + len}) dl->AddLine(ImVec2(ex, y - 3), ImVec2(ex, y + 3), c, 1.5f);
@@ -9509,6 +9544,7 @@ class App {
   void draw_overlay_choices() {
     std::vector<std::pair<std::string, std::string>> overlays, previews;  // (id, label)
     overlays.emplace_back("scale", "Scale (5 mm)");
+    overlays.emplace_back("nose", "Nose side (N)");
     for (const auto& st : steps_in_use()) {
       const oi::Json* e = catalog_entry(st.component);
       if (e && e->contains("overlay") && !(*e)["overlay"].empty()) overlays.emplace_back(st.id, e->value("name", st.component));
@@ -12854,7 +12890,7 @@ class App {
       dl->AddImageRounded(textures_[c].im(), q0, q1, ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE,
                           roi.width == sensor_w && roi.height == sensor_h ? 8.0f : 2.0f);
 
-      draw_scale_bar(dl, q0, q1, scale, -1, static_cast<int>(c));
+      draw_scale_bar(dl, q0, q1, scale, -1, static_cast<int>(c), to_screen);
       auto handles = [&](ImVec2 a, ImVec2 b, ImU32 color, float thickness) {
         dl->AddRect(a, b, color, 3, 0, thickness);
         const ImVec2 corners[4] = {a, ImVec2(b.x, a.y), ImVec2(a.x, b.y), b};
@@ -12973,21 +13009,33 @@ class App {
                       "stimulus computer. Recorded in the frames file (lines column). Wiring: docs/hardware.md.");
         }
       }
-      if (has_roi) draw_roi_controls(static_cast<int>(c), *roi_g, roi, sensor, cell_w);
-      if (!prefix.empty()) {
+      const oi::Value turn = value_of(oi::camera_rig_prefix(static_cast<int>(c)) + "rotation");
+      const bool turned = std::holds_alternative<std::string>(turn) && std::get<std::string>(turn) != "0";
+      if (has_roi && turned) {
+        ui::caption("The ROI is the camera's own, in its sensor's axes: with the images rotated it can't be moved here: set the rotation to 0 to move it.");
+      } else if (has_roi) {
+        draw_roi_controls(static_cast<int>(c), *roi_g, roi, sensor, cell_w);
+      }
+      // The settings the engine says go with the image (ParamDesc::with_image): the camera's controls and how it
+      // is mounted, from the source and the rig alike, each as its declaration labels it.
+      {
         const auto descs = client_->settings()->descriptors();
         const auto snap = client_->settings()->snapshot();
-        if (ImGui::BeginTable("##camctl", 2, ImGuiTableFlags_SizingStretchProp, ImVec2(cell_w, 0))) {
+        std::vector<int> mine;
+        for (int i = 0; i < snap->size() && i < static_cast<int>(descs.size()); ++i) {
+          const auto& d = descs[static_cast<std::size_t>(i)];
+          if (d.with_image && camera_of_setting(d.path) == static_cast<int>(c) && in_use(d.path)) mine.push_back(i);
+        }
+        if (!mine.empty() && ImGui::BeginTable("##camctl", 2, ImGuiTableFlags_SizingStretchProp, ImVec2(cell_w, 0))) {
           ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.3f);
           ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.7f);
-          for (const char* key : {"exposure", "gain"}) {
-            const int i = client_->settings()->index_of(prefix + key);
-            if (i >= 0 && i < snap->size()) draw_setting_row(descs[static_cast<std::size_t>(i)], snap->value(i), humanize(key));
+          for (const int i : mine) {
+            const auto& d = descs[static_cast<std::size_t>(i)];
+            draw_setting_row(d, snap->value(i), humanize(d.path.substr(d.path.rfind('.') + 1)));
           }
           ImGui::EndTable();
         }
-      } else {
-        ui::caption("%s", fs::path(c < cams.size() ? cams[c].name : "").filename().string().c_str());
+        if (prefix.empty()) ui::caption("%s", fs::path(c < cams.size() ? cams[c].name : "").filename().string().c_str());
       }
       ImGui::PopID();
       ImGui::EndGroup();
@@ -13006,6 +13054,15 @@ class App {
     if (any_regions) {
       ui::caption("Drag an eye region to move it, a corner to resize it. Move a camera's ROI with its arrows, or Center eye.");
     }
+  }
+
+  /// The camera a setting belongs to: "rig.camera<N>.…" or "source.<name>.camera<N>.…" give N; -1 for any other.
+  static int camera_of_setting(const std::string& path) {
+    const std::size_t at = path.find(".camera");
+    if (at == std::string::npos) return -1;
+    std::size_t k = at + 7, e = k;
+    while (e < path.size() && std::isdigit(static_cast<unsigned char>(path[e]))) ++e;
+    return e > k && e < path.size() && path[e] == '.' ? std::stoi(path.substr(k, e - k)) : -1;
   }
 
   /// The current source's hardware ROI on a camera: the rectangle group it declares on it.
@@ -13880,7 +13937,8 @@ class App {
         }
         dl->PopClipRect();
       }
-      draw_scale_bar(dl, p0, ImVec2(p0.x + sz.x, p0.y + sz.y), scale, -1, static_cast<int>(c));
+      draw_scale_bar(dl, p0, ImVec2(p0.x + sz.x, p0.y + sz.y), scale, -1, static_cast<int>(c),
+                     crop_map(p0, scale, f.info().roi).to_screen);
       // What the camera sees, as the Cameras and Eyes views label it (the PI, 2026-11-17).
       const oi::Value sees = value_of(oi::camera_sees_path(static_cast<int>(c)));
       if (std::holds_alternative<std::string>(sees)) {

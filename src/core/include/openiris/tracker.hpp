@@ -337,6 +337,9 @@ class Tracker {
   /// from the eye's settings, the source's, or half of a camera that sees both eyes; the left
   /// eye's first. eye_mapping() is each eye's first.
   [[nodiscard]] std::vector<EyeRegion> views() const;
+  /// The source's cameras as their frames come: the sensors' sizes turned by each camera's rotation (CameraRig::rotation).
+  [[nodiscard]] std::vector<CameraInfo> camera_infos() const;
+  [[nodiscard]] int camera_rotation(int camera) const;
   /// The analysis steps (run on live samples), as set_steps keeps them.
   [[nodiscard]] Json analysis_config() const;
   void set_analysis(const Json& steps);  ///< Only while idle.

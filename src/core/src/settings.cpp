@@ -140,6 +140,7 @@ nlohmann::json describe(const ParamDesc& d) {
                       {"live", to_string(d.live)}};
   if (d.min < d.max) j["range"] = {d.min, d.max};
   if (d.internal) j["internal"] = true;
+  if (d.with_image) j["with_image"] = true;
   if (!d.choices.empty()) j["choices"] = d.choices;
   if (!d.preview.empty()) j["preview"] = to_json(d.preview);
   if (!d.path_kind.empty()) j["path_kind"] = d.path_kind;
@@ -184,6 +185,7 @@ ParamDesc param_from_json(const nlohmann::json& j) {
   d.units = j.value("units", std::string());
   d.help = j.value("help", std::string());
   d.internal = j.value("internal", false);
+  d.with_image = j.value("with_image", false);
   if (const auto it = j.find("live"); it != j.end()) {
     if (!it->is_string() || !parse_live(it->get<std::string>(), d.live)) throw std::invalid_argument("unknown live " + it->dump());
   }
@@ -422,6 +424,10 @@ int SettingsSnapshot::index_of(const std::string& path) const {
 Settings::Settings() : descs_(std::make_shared<std::vector<ParamDesc>>()) { publish_locked(); }
 Settings::~Settings() = default;
 
+namespace {
+thread_local bool scope_with_image = false;  // Settings::WithImage
+}  // namespace
+
 int Settings::declare(ParamDesc desc) {
   if (desc.label.empty()) {
     auto dot = desc.path.rfind('.');
@@ -429,6 +435,7 @@ int Settings::declare(ParamDesc desc) {
   }
   // The preview's sibling names, as full paths (under the base path's prefix if per eye).
   desc.preview = desc.preview.resolved(desc.base.empty() ? desc.path : desc.base);
+  if (scope_with_image) desc.with_image = true;
   std::unique_lock lock(mutex_);
   for (std::size_t i = 0; i < descs_->size(); ++i) {
     if ((*descs_)[i].path == desc.path) {
@@ -469,6 +476,9 @@ namespace {
 thread_local int scope_eye = -1;
 thread_local int scope_rank = 0;
 }  // namespace
+
+Settings::WithImage::WithImage() : was_(scope_with_image) { scope_with_image = true; }
+Settings::WithImage::~WithImage() { scope_with_image = was_; }
 
 Settings::ViewScope::ViewScope(int eye, int rank) : eye_(scope_eye), rank_(scope_rank) {
   scope_eye = eye;

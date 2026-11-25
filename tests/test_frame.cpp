@@ -174,3 +174,46 @@ TEST_CASE("a color frame's luminance is the gray conversion's, and rgb() gives b
     REQUIRE(rgb[3 * i + 2] == gray[i]);
   }
 }
+
+TEST_CASE("a frame turned by a camera's mounting: pixels, size, color and the ROI go with it") {
+  // 4 × 2 gray, then 4 × 2 yuv420: the pixel at (x, y) is 10 y + x.
+  FramePool pool(1, 4, 2);
+  FrameRef f = pool.acquire();
+  Frame& fr = *f.writable();
+  for (int y = 0; y < 2; ++y) {
+    for (int x = 0; x < 4; ++x) fr.mutable_row(y)[x] = static_cast<std::uint8_t>(10 * y + x);
+  }
+  fr.mutable_info().roi = Rect{1, 0, 2, 2};
+  fr.rotate(90, 4, 2);  // clockwise: the top row becomes the right column
+  REQUIRE(fr.width() == 2);
+  REQUIRE(fr.height() == 4);
+  CHECK(fr.at(1, 0) == 0);   // the old top left corner is the new top right
+  CHECK(fr.at(0, 0) == 10);  // the old bottom left, the new top left
+  CHECK(fr.at(1, 3) == 3);   // the old top right, the new bottom right
+  CHECK(fr.info().roi == Rect{0, 1, 2, 2});
+  fr.rotate(270, 2, 4);  // back
+  REQUIRE(fr.width() == 4);
+  CHECK(fr.at(3, 1) == 13);
+  CHECK(fr.info().roi == Rect{1, 0, 2, 2});
+  fr.rotate(180, 4, 2);
+  CHECK(fr.at(0, 0) == 13);
+  CHECK(fr.info().roi == Rect{1, 0, 2, 2});
+
+  FramePool color(1, 4, 2, PixelFormat::Yuv420);
+  FrameRef g = color.acquire();
+  Frame& cf = *g.writable();
+  cf.resize(4, 2, PixelFormat::Yuv420);
+  for (int y = 0; y < 2; ++y) {
+    for (int x = 0; x < 4; ++x) cf.mutable_row(y)[x] = 100;
+  }
+  cf.mutable_u_row(0)[0] = 1;  // chroma 2 × 1: u = (1, 2), v = (3, 4)
+  cf.mutable_u_row(0)[1] = 2;
+  cf.mutable_v_row(0)[0] = 3;
+  cf.mutable_v_row(0)[1] = 4;
+  cf.rotate(90, 4, 2);
+  REQUIRE(cf.chroma_width() == 1);
+  REQUIRE(cf.chroma_height() == 2);
+  CHECK(cf.u_row(0)[0] == 1);
+  CHECK(cf.u_row(1)[0] == 2);
+  CHECK(cf.v_row(1)[0] == 4);
+}

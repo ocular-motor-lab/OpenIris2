@@ -2708,9 +2708,12 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
     roi.camera = c;
     roi.named = {{std::int64_t{0}, "Whole sensor"}};
     settings.declare_group(std::move(roi));
+    {
+      Settings::WithImage with_image;  // shown with the camera's image (the Cameras tab)
     settings.declare_double(cp + "exposure", cam.exposure_ms, 0.02, 20, "ms",
                             "Exposure time: longer is brighter, and the frame rate can't exceed 1 / exposure.");
     settings.declare_double(cp + "gain", cam.gain_db, 0, 24, "dB", "Gain: brighter, but the noise grows with it.");
+    }
   }
 }
 

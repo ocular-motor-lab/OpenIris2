@@ -192,9 +192,12 @@ class SpinnakerSource : public FrameSource {
       roi.parts = {{"x", p + "roi.x"}, {"y", p + "roi.y"}, {"width", p + "roi.width"}, {"height", p + "roi.height"}};
       roi.camera = c;
       settings.declare_group(std::move(roi));
+      {
+        Settings::WithImage with_image;  // shown with the camera's image (the Cameras tab)
       settings.declare_double(p + "exposure", 0, 0, 1000, "ms",
                               "Exposure time (0: as long as the frame rate allows, minus 0.5 ms).");
       settings.declare_double(p + "gain", 9, 0, 48, "dB", "Gain: brighter, but noisier.");
+      }
     }
   }
 

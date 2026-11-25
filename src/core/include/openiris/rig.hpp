@@ -83,6 +83,11 @@ bool camera_measure_path(const std::string& path, int& camera);
 struct CameraRig {
   bool head_fixed = true;  ///< Fixed to the head (goggles, a headset); false: to the world (a desk tracker, a webcam).
   bool mirror = true;      ///< Sees the eye through a mirror (a hot mirror), so the image is mirrored.
+  /// deg, 0, 90, 180 or 270: how the camera is mounted (upside down, on its side). Its frames are turned clockwise
+  /// by this much before anything sees them: the views, the steps, the recordings. Every other number of the camera
+  /// (mirror, pose, roll, lens, sensor size) describes the image as turned. `roll` is the small turn a calibration
+  /// finds; it never turns the image.
+  int rotation = 0;
   /// Where it is (mm) in the rig's frame, the head's at rest (SPEC 9.2: x forward, y to the subject's
   /// left, z up), from the point between the eyes; through a mirror, the camera's image in it.
   double x = 50.0, y = 0.0, z = 0.0;

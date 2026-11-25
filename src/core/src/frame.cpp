@@ -42,6 +42,55 @@ void Frame::resize(int width, int height, PixelFormat format) {
   stride_ = width;
 }
 
+Rect rotated_rect(Rect r, int width, int height, int degrees) {
+  switch (degrees) {
+    case 90: return {height - (r.y + r.height), r.x, r.height, r.width};
+    case 180: return {width - (r.x + r.width), height - (r.y + r.height), r.width, r.height};
+    case 270: return {r.y, width - (r.x + r.width), r.height, r.width};
+    default: return r;
+  }
+}
+
+namespace {
+/// One plane of `w` × `h` bytes (rows `stride` apart) turned clockwise into `out` (packed).
+void turn_plane(const std::uint8_t* in, int w, int h, int stride, int degrees, std::uint8_t* out) {
+  for (int y = 0; y < h; ++y) {
+    const std::uint8_t* row = in + static_cast<std::ptrdiff_t>(y) * stride;
+    for (int x = 0; x < w; ++x) {
+      std::size_t at = 0;
+      switch (degrees) {
+        case 90: at = static_cast<std::size_t>(x) * h + (h - 1 - y); break;
+        case 180: at = static_cast<std::size_t>(h - 1 - y) * w + (w - 1 - x); break;
+        default: at = static_cast<std::size_t>(w - 1 - x) * h + y; break;  // 270
+      }
+      out[at] = row[x];
+    }
+  }
+}
+}  // namespace
+
+void Frame::rotate(int degrees, int sensor_width, int sensor_height) {
+  if (degrees == 0) return;
+  const int w = width_, h = height_;
+  thread_local std::vector<std::uint8_t> out;  // one per camera thread: no allocation once it has grown
+  out.resize(frame_bytes(w, h, format_));
+  turn_plane(data_, w, h, stride_, degrees, out.data());
+  const bool swap = degrees == 90 || degrees == 270;
+  const int nw = swap ? h : w, nh = swap ? w : h;
+  if (color()) {
+    const int cw = chroma_width(), ch = chroma_height();
+    std::size_t at = static_cast<std::size_t>(nw) * nh;
+    for (const std::uint8_t* plane : {u_plane(), v_plane()}) {
+      turn_plane(plane, cw, ch, cw, degrees, out.data() + at);
+      at += static_cast<std::size_t>(cw) * ch;
+    }
+  }
+  const Rect roi = rotated_rect(info_.roi, sensor_width, sensor_height, degrees);
+  resize(nw, nh, format_);
+  std::copy(out.begin(), out.end(), data_);
+  info_.roi = roi;
+}
+
 void Frame::rgb(Rect region, std::uint8_t* out, std::size_t out_stride) const {
   if (region.empty() || region.x < 0 || region.y < 0 || region.x + region.width > width_ ||
       region.y + region.height > height_) {

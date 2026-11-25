@@ -15,6 +15,7 @@
 #include <memory>
 #include <mutex>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace oi {
@@ -65,6 +66,13 @@ struct FrameInfo {
   std::int32_t lines = -1;
 };
 
+/// A camera's mounting (CameraRig::rotation): the size of a `width` × `height` image once turned clockwise by
+/// `degrees` (0, 90, 180 or 270), and where a rectangle of it goes.
+[[nodiscard]] Rect rotated_rect(Rect r, int width, int height, int degrees);
+inline void rotated_size(int& width, int& height, int degrees) {
+  if (degrees == 90 || degrees == 270) std::swap(width, height);
+}
+
 class FramePool;
 
 /// An image with its info: 8-bit luminance, and color planes in a color format. Owned by a
@@ -105,6 +113,9 @@ class Frame {
   /// Sets the image size and format, up to the pool's capacity (frame_bytes()). Rows stay tightly
   /// packed (stride = width), the color planes after the luminance.
   void resize(int width, int height, PixelFormat format = PixelFormat::Gray8);
+  /// Turns the image clockwise by `degrees` (0, 90, 180, 270), its colors too, and `info().roi` with it
+  /// (on a sensor of `sensor_width` × `sensor_height` as it was). Only the source filling a frame may.
+  void rotate(int degrees, int sensor_width, int sensor_height);
 
  private:
   friend class FramePool;

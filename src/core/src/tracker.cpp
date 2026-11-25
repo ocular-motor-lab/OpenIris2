@@ -1198,6 +1198,16 @@ void Tracker::build_analysis() {
   declare_plugins();
 }
 
+int Tracker::camera_rotation(int camera) const {
+  return camera < 0 ? 0 : oi::camera_rig(*settings_.snapshot(), camera).rotation;
+}
+
+std::vector<CameraInfo> Tracker::camera_infos() const {
+  std::vector<CameraInfo> out = source_->cameras();
+  for (std::size_t c = 0; c < out.size(); ++c) rotated_size(out[c].width, out[c].height, camera_rotation(static_cast<int>(c)));
+  return out;
+}
+
 std::vector<EyeRegion> Tracker::views() const {
   const auto snap = settings_.snapshot();
   auto num = [&](const std::string& path) {
@@ -1214,9 +1224,14 @@ std::vector<EyeRegion> Tracker::views() const {
     const Rect sensor{0, 0, cam.width, cam.height};
     const std::string p = "source." + source_->name() + ".camera" + std::to_string(c) + ".roi.";
     const Rect roi{num(p + "x"), num(p + "y"), num(p + "width"), num(p + "height")};
-    if (roi.width <= 0 || roi.height <= 0 || sensor.width <= 0 || sensor.height <= 0) return sensor;
+    // In the sensor's own axes; the frames come turned (CameraRig::rotation), so the rectangle does too.
+    const int turn = camera_rotation(c);
+    int tw = cam.width, th = cam.height;
+    rotated_size(tw, th, turn);
+    if (roi.width <= 0 || roi.height <= 0 || sensor.width <= 0 || sensor.height <= 0) return Rect{0, 0, tw, th};
     const int w = std::min(roi.width, sensor.width), h = std::min(roi.height, sensor.height);
-    return Rect{std::clamp(roi.x, 0, sensor.width - w), std::clamp(roi.y, 0, sensor.height - h), w, h};
+    return rotated_rect(Rect{std::clamp(roi.x, 0, sensor.width - w), std::clamp(roi.y, 0, sensor.height - h), w, h},
+                        cam.width, cam.height, turn);
   };
   // Every camera that sees an eye gives it a view (PLUGINS-SPEC 19.4); a camera that sees both
   // eyes, or the face, gives both a view, in two regions (or as a frame-set stage finds them).
@@ -1269,7 +1284,10 @@ std::vector<EyeRegion> Tracker::views() const {
       } else if (face) {
         r.region = {};  // the whole image, until a frame-set stage finds the eye
       } else if (src && source_sees == sees) {
-        r.region = src->region;  // the source's (a recording's regions, a rendered rig's halves)
+        r.region = src->region;  // the source's (a recording's regions, a rendered rig's halves), in its sensor's axes
+        if (const int turn = camera_rotation(c); turn != 0 && !r.region.empty()) {
+          r.region = rotated_rect(r.region, cams[static_cast<std::size_t>(c)].width, cams[static_cast<std::size_t>(c)].height, turn);
+        }
         r.corners = src->corners;
       } else if (both) {
         const int half = sent.width / 2;
@@ -1315,7 +1333,7 @@ Json Tracker::source_contract() const {
   Json out = {{"id", source_ ? source_->name() : std::string()}, {"outputs", Json::array()}, {"cameras", Json::array()}};
   if (!source_) return out;
   const auto snap = settings_.snapshot();
-  const auto cams = source_->cameras();
+  const auto cams = camera_infos();
   for (int c = 0; c < static_cast<int>(cams.size()); ++c) {
     std::string view = camera_view_of(*source_, c);
     const int i = settings_.index_of(camera_sees_path(c));
@@ -1764,7 +1782,7 @@ Json Tracker::cameras_by_iris(const Json& p) {
   {
     std::shared_lock lock(source_mutex_);
     if (!source_) throw CommandError("no cameras");
-    const auto infos = source_->cameras();
+    const auto infos = camera_infos();
     for (const auto& one : p["cameras"]) {
       const int c = one.value("camera", -1);
       if (c < 0 || c >= static_cast<int>(infos.size())) throw CommandError("no camera " + std::to_string(c));
@@ -1910,7 +1928,7 @@ Json Tracker::cameras_by_target(const Json& p) {
   {
     std::shared_lock lock(source_mutex_);
     if (!source_) throw CommandError("no cameras");
-    const auto infos = source_->cameras();
+    const auto infos = camera_infos();
     for (const auto& [c, views] : by_camera) {
       if (c < 0 || c >= static_cast<int>(infos.size())) throw CommandError("no camera " + std::to_string(c));
       const int eye = source_->eye_seen_by(c);
@@ -2028,7 +2046,7 @@ class Tracker::RunCore : public RunControl {
     std::shared_lock lock(t_.source_mutex_);
     double rate = 0;
     if (t_.source_) {
-      for (const auto& c : t_.source_->cameras()) rate = std::max(rate, c.frame_rate);
+      for (const auto& c : t_.camera_infos()) rate = std::max(rate, c.frame_rate);
     }
     return rate;
   }
@@ -2935,7 +2953,7 @@ Json Tracker::rig_preview(int camera, int width) const {
   {
     std::shared_lock lock(source_mutex_);
     if (!source_) throw CommandError("no source");
-    const auto cams = source_->cameras();
+    const auto cams = camera_infos();
     if (camera < 0 || camera >= static_cast<int>(cams.size())) throw CommandError("no camera " + std::to_string(camera));
     if (cams[static_cast<std::size_t>(camera)].width > 0) sensor_w = cams[static_cast<std::size_t>(camera)].width;
     if (cams[static_cast<std::size_t>(camera)].height > 0) sensor_h = cams[static_cast<std::size_t>(camera)].height;
@@ -2992,7 +3010,7 @@ void Tracker::sync_camera_views(bool reset) {
   // The rig set from the source when it was chosen, the profile's over it: only cameras new since.
   sync_rig(*source_, false);
   const auto snap = settings_.snapshot();
-  const int n = static_cast<int>(source_->cameras().size());
+  const int n = static_cast<int>(camera_infos().size());
   camera_view_defaults_.resize(std::max<std::size_t>(camera_view_defaults_.size(), static_cast<std::size_t>(n)));
   for (int c = 0; c < n; ++c) {
     const std::string path = camera_sees_path(c);
@@ -3100,7 +3118,7 @@ void Tracker::open_videos(const std::vector<std::string>& files, bool loop) {
   if (st != State::Idle && st != State::Error) throw CommandError("stop tracking before opening videos");
   // They replace the profile's cameras: a file already open gives them back first.
   close_playback();
-  const auto cams = source_->cameras();
+  const auto cams = camera_infos();
   if (files.size() != cams.size()) {
     // Name the cameras, so the user knows which video goes where (SPEC 16.1).
     const auto snap = settings_.snapshot();
@@ -3167,6 +3185,10 @@ void Tracker::open_recording(const std::string& folder, bool as_recorded, bool l
       for (const auto& [path, value] : recorded.items()) {
         if (describes_source(path)) values[path] = value;
       }
+    }
+    // The recorded frames were turned as they were recorded (CameraRig::rotation): played back, they turn no further.
+    for (auto& [path, value] : values.items()) {
+      if (path.rfind("rig.camera", 0) == 0 && path.size() > 9 && path.compare(path.size() - 9, 9, ".rotation") == 0) value = "0";
     }
     apply_values(values);
   }
@@ -3503,7 +3525,7 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
     source_->set_color(color);
     // Take the hardware now, not when the source was chosen (a webcam opens here).
     source_->open();
-    const auto cams = source_->cameras();
+    const auto cams = camera_infos();
     if (cams.empty()) throw std::runtime_error("the source has no cameras");
     if (static_cast<int>(cams.size()) > kMaxCameras) throw std::runtime_error("too many cameras");
     // Every camera is part of one synchronized group (spec 7.3): the sync thread waits for a frame
@@ -4074,7 +4096,7 @@ Json Tracker::recording_check() {
   {
     std::shared_lock source_lock(source_mutex_);
     if (source_) {
-      for (const auto& c : source_->cameras()) raw += static_cast<double>(c.width) * c.height * std::max(0.0, c.frame_rate);
+      for (const auto& c : camera_infos()) raw += static_cast<double>(c.width) * c.height * std::max(0.0, c.frame_rate);
     }
   }
   const double shrink = format == "mp4"   ? 20.0
@@ -4300,7 +4322,10 @@ void Tracker::camera_loop(int camera) {
   std::uint64_t since_wait = ~std::uint64_t{0};  // frames grabbed since the last wait
   bool waiting = false;
   bool recording_held_pool = false;
-  const int cameras = static_cast<int>(source_->cameras().size());
+  const int cameras = static_cast<int>(camera_infos().size());
+  // How this camera is mounted (CameraRig::rotation): its frames are turned before anything sees them.
+  const int rotation = camera_rotation(camera);
+  const CameraInfo raw = source_->cameras().at(static_cast<std::size_t>(camera));
   const std::uint64_t lead = offline_lead(pool_->capacity(), cameras);
   try {
     while (running_) {
@@ -4348,6 +4373,7 @@ void Tracker::camera_loop(int camera) {
         if (running_ && cameras_active_.fetch_sub(1) == 1) ingest_->close();
         return;
       }
+      f.writable()->rotate(rotation, raw.width, raw.height);
       last_frame_at_[static_cast<std::size_t>(camera)].store(now(), std::memory_order_relaxed);
       const auto n = f->info().frame_number;
       if (have_last && n > last_number + 1) {
@@ -4413,7 +4439,7 @@ void Tracker::sync_loop() {
     ~Exit() { t->set_phase(kMaxCameras, Phase::Exited); }
   } exit_marker{this};
   set_phase(kSlot, Phase::PopIngest);
-  const int n = static_cast<int>(source_->cameras().size());
+  const int n = static_cast<int>(camera_infos().size());
   // The eye regions can change while tracking (dragged in the UI): re-read them when the
   // settings change. Checking the version is cheap. The views themselves (which eye, which
   // camera) are the run's: their regions follow the settings, not their number.
@@ -5244,7 +5270,7 @@ TrackerStats Tracker::stats() const {
   st.reprocessing = reprocessing_.load();
   st.teaching = teaching_.load();
   st.playback_calibrated = calibrated_on_file_.load();
-  const int n = source_ ? static_cast<int>(source_->cameras().size()) : 0;
+  const int n = source_ ? static_cast<int>(camera_infos().size()) : 0;
   const bool live = n > 0 && running_.load() && !source_->capabilities().seekable;  // as watch_loop
   const double t_now = now();
   if (live) st.no_frames_hint = source_->when_no_frames();
@@ -5300,7 +5326,7 @@ TrackerStats Tracker::stats() const {
     st.latency.p999 = percentile(lat, 0.999);
   }
   st.process_time_median = percentile(pt, 0.5);
-  if (!source_ || source_->cameras().empty()) return st;
+  if (!source_ || camera_infos().empty()) return st;
   {
     std::lock_guard lock(recorder_mutex_);
     if (recorder_) {
@@ -5419,7 +5445,7 @@ Json Tracker::stats_json() const {
       {"threads",
        [&] {
          Json t = Json::object();
-         const int n = source_ ? static_cast<int>(source_->cameras().size()) : 0;
+         const int n = source_ ? static_cast<int>(camera_infos().size()) : 0;
          for (int c = 0; c < n; ++c) t["camera" + std::to_string(c)] = phase_name(static_cast<Phase>(phases_[static_cast<std::size_t>(c)].load()));
          t["sync"] = phase_name(static_cast<Phase>(phases_[kMaxCameras].load()));
          t["live"] = phase_name(static_cast<Phase>(phases_[kMaxCameras + 1].load()));
@@ -5981,8 +6007,9 @@ std::vector<std::string> Tracker::unsaved_changes() const {
 Json Tracker::center_roi(int camera) {
   std::shared_lock source_lock(source_mutex_);
   if (!source_) throw CommandError("no source");
-  const auto cams = source_->cameras();
+  const auto cams = source_->cameras();  // the sensor's own axes: the ROI is the camera's
   if (camera < 0 || camera >= static_cast<int>(cams.size())) throw CommandError("no camera " + std::to_string(camera));
+  if (camera_rotation(camera) != 0) throw CommandError("Center eye isn't available on a camera whose images are rotated: set its ROI by hand");
   const std::string prefix = "source." + source_->name() + ".camera" + std::to_string(camera) + ".roi.";
   if (settings_.index_of(prefix + "x") < 0) throw CommandError("this camera's ROI can't move");
   const auto snap = settings_.snapshot();

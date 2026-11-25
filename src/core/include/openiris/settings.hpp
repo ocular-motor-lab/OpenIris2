@@ -181,6 +181,9 @@ struct ParamDesc {
   /// of its shorthands ("threshold-below"…). A setting with one is a subject parameter: it's
   /// adjusted watching the eye, in the Eyes tab (UI-SPEC 5.3).
   Preview preview;
+  /// A camera's setting that is adjusted watching its image, in the Cameras tab (as `preview` is for the eye's,
+  /// in the Eyes tab): its exposure and gain, how it is mounted. The setting's path says which camera.
+  bool with_image = false;
   /// Per-eye settings (UI-SPEC 8.1): declared once as `base`, stored as base + ".left" and
   /// base + ".right". `eye` is 0 (left) or 1 (right); -1 for ordinary settings.
   std::string base;
@@ -292,6 +295,18 @@ class Settings {
   /// Declares a setting and returns its index. Declaring the same path again returns the
   /// existing index (the type must match).
   int declare(ParamDesc desc);
+  /// What a camera's settings are declared under that are ParamDesc::with_image (its exposure and gain, how it is
+  /// mounted): everything declared while one exists on this thread has the flag.
+  class WithImage {
+   public:
+    WithImage();
+    ~WithImage();
+    WithImage(const WithImage&) = delete;
+    WithImage& operator=(const WithImage&) = delete;
+
+   private:
+    bool was_;
+  };
   /// Declares a per-eye setting: desc.path + ".left" and + ".right", with the same default.
   /// Setting desc.path itself sets both eyes (UI-SPEC 8.1), and every view of them. Inside a
   /// ViewScope for an eye's other view, that eye's setting is the view's own instead.

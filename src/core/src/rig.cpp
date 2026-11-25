@@ -168,9 +168,17 @@ void declare_camera_rig(Settings& s, int camera) {
   s.declare_choice(p + "fixed_to", "head", {"head", "world"},
                    "What the camera is fixed to: the head (goggles, a headset: it sees the eye in the head) or the "
                    "world (a desk tracker, a webcam: the head's pose takes what it sees to the head).", kRigLive);
-  s.declare_bool(p + "mirror", d.mirror,
-                 "The camera sees the eye through a mirror (a hot mirror), so its image is mirrored: the pupil moves "
-                 "right in the image when the eye turns to the subject's right.", kRigLive);
+  {
+    Settings::WithImage with_image;  // the mounting shows with the camera's image (the Cameras tab)
+    s.declare_bool(p + "mirror", d.mirror,
+                   "The camera sees the eye through a mirror (a hot mirror), so its image is mirrored: the pupil moves "
+                   "right in the image when the eye turns to the subject's right.", kRigLive);
+    s.declare_choice(p + "rotation", "0", {"0", "90", "180", "270"},
+                     "How the camera is mounted: its images are turned clockwise by this many degrees (upside down: 180; on "
+                     "its side: 90 or 270) before anything sees them, so every view, step and recording has the eye upright. "
+                     "The mirror, the pose and the lens below describe the image as turned. Changes only while not tracking.",
+                     Live::Idle);
+  }
   s.declare_double(p + "x", d.x, -3000, 3000, "mm",
                    "Where the camera is: forward of the point between the eyes, the head at rest (through a mirror, "
                    "the camera's image in it). Where an eye is is the head model's: a typical head's (63 mm apart) "
@@ -337,6 +345,7 @@ Json camera_rig_values(int camera, const CameraRig& rig) {
   const std::string p = camera_rig_prefix(camera);
   return {{p + "fixed_to", rig.head_fixed ? "head" : "world"},
             {p + "mirror", rig.mirror},
+            {p + "rotation", std::to_string(rig.rotation)},
             {p + "x", rig.x},
             {p + "y", rig.y},
             {p + "z", rig.z},
@@ -365,6 +374,9 @@ CameraRig camera_rig(const SettingsSnapshot& s, int camera) {
   }
   if (const int i = s.index_of(p + "mirror"); i >= 0) {
     if (const auto* b = std::get_if<bool>(&s.value(i))) r.mirror = *b;
+  }
+  if (const int i = s.index_of(p + "rotation"); i >= 0) {
+    if (const auto* t = std::get_if<std::string>(&s.value(i))) r.rotation = std::atoi(t->c_str());
   }
   r.x = number(s, p + "x", r.x);
   r.y = number(s, p + "y", r.y);
@@ -417,6 +429,7 @@ bool parse_lights(const std::string& text, std::vector<RigLight>& lights) {
 Json to_json(const CameraRig& r) {
   return {{"fixed_to", r.head_fixed ? "head" : "world"},
           {"mirror", r.mirror},
+          {"rotation", r.rotation},
           {"position", {r.x, r.y, r.z}},
           {"yaw", r.yaw},
           {"pitch", r.pitch},
@@ -433,6 +446,8 @@ bool from_json(const Json& j, CameraRig& r) {
   CameraRig out = r;
   if (j.contains("fixed_to")) out.head_fixed = j.value("fixed_to", "head") != "world";
   out.mirror = j.value("mirror", out.mirror);
+  out.rotation = j.value("rotation", out.rotation);
+  if (out.rotation != 0 && out.rotation != 90 && out.rotation != 180 && out.rotation != 270) return false;
   if (const auto it = j.find("position"); it != j.end() && it->is_array() && it->size() == 3) {
     out.x = (*it)[0].get<double>();
     out.y = (*it)[1].get<double>();
