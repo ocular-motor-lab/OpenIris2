@@ -337,7 +337,7 @@ TEST_CASE("rendered eyes: the eye model placed by hand, through the commands, ag
                                                                          << careless_size << "°");
   CHECK(exact < 1.0);
   CHECK(careless_center > exact);
-  // The eye's depth is the rig's, held (rig.head_tolerance.x is 0: PLUGINS-SPEC 8.5.3), so a size drawn wrong no longer moves the eye
+  // The eye's depth is the rig's, held (a calibration holds the depth: PLUGINS-SPEC 8.5.3, 8.11), so a size drawn wrong no longer moves the eye
   // along its ray, and gaze, from the pupil through the model's own shape, is as right as with the exact size.
   CHECK(std::abs(careless_size - exact) < 0.05);
   std::error_code ec;

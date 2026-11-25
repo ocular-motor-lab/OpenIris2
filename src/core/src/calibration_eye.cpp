@@ -1444,7 +1444,8 @@ class EyeModelCalibration : public Calibration {
       const double left = (l.y + r.y) / 2, up = (l.z + r.z) / 2;
       const double roll = std::atan2(l.z - r.z, l.y - r.y) / kRadPerDeg;
       const double apart = std::sqrt((l.x - r.x) * (l.x - r.x) + (l.y - r.y) * (l.y - r.y) + (l.z - r.z) * (l.z - r.z));
-      head.values["head"] = {{"left_mm", left}, {"up_mm", up}, {"roll_deg", roll}, {"eye_distance_mm", apart}};
+      const double forward = (l.x + r.x) / 2;  // how far forward the head is: the eyes' depth, the one move the image can tell by their size
+      head.values["head"] = {{"left_mm", left}, {"up_mm", up}, {"forward_mm", forward}, {"roll_deg", roll}, {"eye_distance_mm", apart}};
       if (corrects && corrects->values.contains("at_calibration")) {
         head.values["at_calibration"] = corrects->values["at_calibration"];
       } else {  // a calibration: the head it found, and by which procedure and when
@@ -1456,13 +1457,14 @@ class EyeModelCalibration : public Calibration {
       char buf[200];
       if (corrects) {
         const Json& c = head.values["at_calibration"];
-        const double dl = left - c.value("left_mm", left), du = up - c.value("up_mm", up), dr = roll - c.value("roll_deg", roll);
-        if (std::abs(dl) < 0.05 && std::abs(du) < 0.05 && std::abs(dr) < 0.05) {
+        const double dl = left - c.value("left_mm", left), du = up - c.value("up_mm", up),
+                     df = forward - c.value("forward_mm", forward), dr = roll - c.value("roll_deg", roll);
+        if (std::abs(dl) < 0.05 && std::abs(du) < 0.05 && std::abs(df) < 0.05 && std::abs(dr) < 0.05) {
           std::snprintf(buf, sizeof buf, "head where it was calibrated");
         } else {
-          std::snprintf(buf, sizeof buf, "head moved %.1f mm %s, %.1f mm %s, rolled %+.1f° since the calibration",
+          std::snprintf(buf, sizeof buf, "head moved %.1f mm %s, %.1f mm %s, %.1f mm %s, rolled %+.1f° since the calibration",
                         std::abs(dl), dl >= 0 ? "left" : "right", std::abs(du), du >= 0 ? "up" : "down",
-                        std::abs(dr) < 0.05 ? 0.0 : dr);
+                        std::abs(df), df >= 0 ? "forward" : "back", std::abs(dr) < 0.05 ? 0.0 : dr);
         }
       } else {
         std::snprintf(buf, sizeof buf, "head %.1f mm %s and %.1f mm %s of a typical head's, roll %+.1f°, eyes %.1f mm apart",
@@ -1487,6 +1489,7 @@ class EyeModelCalibration : public Calibration {
     auto move = [](const Json& to, const Json& from) {
       return Json{{"left_mm", to.value("left_mm", 0.0) - from.value("left_mm", 0.0)},
                   {"up_mm", to.value("up_mm", 0.0) - from.value("up_mm", 0.0)},
+                  {"forward_mm", to.value("forward_mm", 0.0) - from.value("forward_mm", 0.0)},
                   {"roll_deg", to.value("roll_deg", 0.0) - from.value("roll_deg", 0.0)}};
     };
     Json entry = {{"time", wall_time_now()}, {"since_calibration", move(now, at)}, {"since_last", move(now, was)}, {"slip", nullptr}};
@@ -1549,8 +1552,15 @@ class EyeModelCalibration : public Calibration {
     Point glint_offset{0.0, 0.0};  // px: what the glints seen are off where the light taken puts them
   };
 
-  [[nodiscard]] static Priors priors(const SettingsSnapshot& s) {
-    return make_priors(population_of(s), s.rig().shared.head_tolerance);
+  /// The priors of a fit: the rig's tolerance on the head, how variable its positioning may be (PLUGINS-SPEC 8.11), one variability.
+  /// A calibration ignores its depth: with one camera on each eye the depth can't be told from the eyes' distance, so the calibration's
+  /// depth is the reference (0) and the eyes' distance is measured at it. (A calibration with another way to tell it, more than one
+  /// camera on an eye or a measured eyes' distance, would not force it: none of today's does.) A correction (one target with a model in
+  /// effect) uses the tolerance as it is: the calibration knows the eyes' distance, so the eyes' size tells how far the head has moved.
+  [[nodiscard]] static Priors priors(const SettingsSnapshot& s, bool correcting = false) {
+    HeadTolerance head = s.rig().shared.head_tolerance;
+    if (!correcting) head.x = 0.0;
+    return make_priors(population_of(s), head);
   }
 
   /// What a joint fit of the eyes seen says of the head (PLUGINS-SPEC 8.5.3): each of its parameters' value, prior and spread.
@@ -2041,7 +2051,8 @@ class EyeModelCalibration : public Calibration {
     auto note = [&](const std::string& text) { summary += std::string(summary.empty() ? "" : "; ") + text; };
     std::array<std::optional<Vec3>, kEyeCount> found_eyes;  // where each eye is in the rig, when found
     const double distance = target_distance(s);
-    Priors pr = priors(s);
+    // A correction uses the rig's tolerance on the head as it is, the depth with it; a calibration holds the depth.
+    Priors pr = priors(s, current && placed_at);
     // A correction's prior for the eyes' distance is what the calibration knew of it, its posterior, not the population's
     // (PLUGINS-SPEC 8.11): a grid measured it (tight), a placement hardly did (loose). One principle, no rule: the distance
     // moves as far as its uncertainty allows, and how far apart the image puts the eyes is then evidence of how far the head is.
@@ -3572,7 +3583,7 @@ Pose calibrated_head(const Json& values) {
   Pose h;
   if (!values.is_object() || !values.contains("head") || !values["head"].is_object()) return h;
   const Json& head = values["head"];
-  h.translation = {.x = 0.0, .y = head.value("left_mm", 0.0), .z = head.value("up_mm", 0.0)};
+  h.translation = {.x = head.value("forward_mm", 0.0), .y = head.value("left_mm", 0.0), .z = head.value("up_mm", 0.0)};
   h.rotation = about_forward(head.value("roll_deg", 0.0));
   return h;
 }

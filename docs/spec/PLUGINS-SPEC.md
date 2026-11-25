@@ -2372,17 +2372,19 @@ each eye reads its own parallax at the center target (about 3° each at 60 cm).
    value and its spread). One principle, no rule: a grid measured it to a fraction of a millimeter, so it hardly
    moves, and how far apart the image puts the eyes is then evidence of how far the head is (its depth); a placement
    (by hand, by one target) hardly measured it, so the same fit lets it move. A reference belongs to a moment, and a
-   correction replaces it. *Measured* (rendered eyes, the head moved 3 mm in depth): with the depth free the
-   correction finds it within 0.04 mm and the eyes' distance stays within 0.04 mm; with the depth pinned, the
-   default (`rig.head_tolerance.x` 0), the move goes into the head's height (0.84 mm) and the eyes' distance
-   (0.4 mm). The head's yaw and pitch stay pinned: a pitch looks like a vertical gaze offset in both eyes, and is
-   folded into the height (0.18 mm per degree); a pitch about the chin's axis is not modeled.
-2. **A correction re-takes every reference, each keeps its value at the calibration,** so the result says how
-   far it is from there. For the head fixed, the head model's `at_calibration` (the head, `by` which procedure and
-   `time`) stays beside `head`, and the message says "head moved N mm … since the calibration". The torsion
-   reference is the exception (table).
-3. **A correction's run names the calibration run it corrects** (`RunRecord::from`), never the correction before
-   it; a calibration names none. The runs between are let go.
+   correction replaces it. *The depth:* `rig.head_tolerance.x` is one variability, how far the head may be from
+   where it was put, and one fit ignores it: a calibration holds the depth (one camera on each eye can't tell it
+   from the eyes' distance, so its depth is the reference, 0, and the distance is measured at it); a calibration
+   with another way to tell it (more than one camera on an eye, a measured eyes' distance) would not force it,
+   and none of today's has one. A correction uses the tolerance, 10 mm by default, and finds the depth from the
+   eyes' size, with the eyes' distance as the calibration knew it. *Measured* (rendered chin rest, the head moved
+   3 mm forward with 2 mm left, 1.5 mm down and 2° of roll): the depth is found within 0.3 to 0.8 mm; pinned, the
+   move goes into the height (0.84 mm for 3 mm) and the eyes' distance. *Not covered:* goggles with the
+   pupil-to-glint vector get a depth move wrong (3.7° of gaze error before, 6.5° after, the eyes' distance beyond
+   its spread); and the slip step knows nothing of the depth (its reading is off by 0.7 to 1.4 mm in the height
+   when the head also moves forward), which the correction's message shows. The head's yaw and pitch stay pinned:
+   a pitch looks like a vertical gaze offset in both eyes, and is folded into the height (0.18 mm per degree); a
+   pitch about the chin's axis is not modeled.
 4. **A correction keeps a sample of the head's displacement:** the head model's `corrections`, each `{time,
    since_calibration, since_last, slip}` (left, up, roll), the slip step's reading over the same frames in `slip`
    (null without the step). The slip predicts the move since the last reference (it re-records its baseline at

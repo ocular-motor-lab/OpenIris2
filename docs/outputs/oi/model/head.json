@@ -17,7 +17,7 @@
       "id": "head",
       "name": "Where the head was",
       "type": "object",
-      "help": "From both eyes' places (PLUGINS-SPEC 8.12): left_mm and up_mm of where a typical head is, roll_deg (right ear down +), eye_distance_mm."
+      "help": "From both eyes' places (PLUGINS-SPEC 8.12): left_mm and up_mm of where a typical head is, forward_mm (how far forward: a calibration holds it at 0, a correction finds it from the eyes' size), roll_deg (right ear down +), eye_distance_mm."
     },
     {
       "id": "at_calibration",
