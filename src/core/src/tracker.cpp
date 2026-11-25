@@ -1,3 +1,4 @@
+#include "openiris/calibration_background.hpp"
 #include "openiris/head_angles.hpp"
 #include "openiris/monitor.hpp"
 #include "openiris/sample_codec.hpp"
@@ -223,6 +224,7 @@ Tracker::Tracker() {
   settings_.declare_double("calibration.first_settle", 1.0, 0, 10, "s",
                            "More time to settle on a procedure's first target, before collecting: the subject is still "
                            "finding it. Added to the procedure's own settle.");
+  CalibrationBackground::declare(settings_);  // the luminance behind the targets, and its option to vary
   settings_.declare_bool("recording.raw_video", true, "Record the raw frames of every camera.");
   settings_.declare_choice("recording.video_format", "oivid", {"oivid", "avi", "mkv", "mp4"},
                            "The camera videos' format. oivid: lossless and compressed, OpenIris's own. avi: lossless and "
@@ -2123,6 +2125,10 @@ class Tracker::RunCore : public RunControl {
     }
     return subject->look_at(at, distance);
   }
+  void show_background(double level) override {
+    std::shared_lock lock(t_.source_mutex_);
+    if (t_.source_) t_.source_->show_background(level);
+  }
   bool target_shown() override {
     std::shared_lock lock(t_.source_mutex_);
     return !t_.source_ || t_.source_->target_shown();
@@ -2569,6 +2575,7 @@ Tracker::CollectedRun Tracker::take_collected_locked(RunCollected collected) {
   c.info.target_eyes = std::move(collected.target_eyes);
   c.info.models_before = std::move(run_.models_before);
   c.info.fixations = std::move(collected.fixations);
+  c.info.background = std::move(collected.background);
   c.images = std::move(collected.images);
   c.window = std::move(collected.window);
   // Still active while fitting: the result and "not active" are published together.
@@ -2588,6 +2595,40 @@ void Tracker::finish_file_run(std::uint64_t) {
   finish_if_collected(live);
 }
 
+namespace {
+
+/// The pupil sizes a run covered, per eye, in mm at the pupil (the rig's pixel size at the eye where it expects it): from the frames collected, the 5th and
+/// 95th percentiles and the extremes (a blink's half-closed pupil is in the extremes only), and `range_mm` their difference. What the pupil-size term of
+/// the gaze can be told from the eye's offset by (PLUGINS-SPEC 8.5.3): a run whose pupil did not move cannot tell them apart.
+Json pupil_sizes_covered(const std::vector<TaggedSample>& samples, const SettingsSnapshot& settings) {
+  Json out = Json::object();
+  const auto rig = settings.rig_ptr();
+  for (int e = 0; e < kEyeCount; ++e) {
+    std::vector<double> mm;
+    for (const auto& s : samples) {
+      if (!s.sample) continue;
+      const int view = s.sample->layout().view_of(static_cast<Eye>(e));
+      if (view < 0) continue;
+      const auto size = s.sample->read<out::PupilSize>(view);
+      if (!size.good() || !(size->diameter > 0)) continue;
+      const int camera = s.sample->info.views[static_cast<std::size_t>(view)].camera;
+      const double per_px = rig ? eye_view(rig->camera(camera), e).mm_per_px : kNaN;
+      if (std::isfinite(per_px) && per_px > 0) mm.push_back(size->diameter * per_px);
+    }
+    if (mm.size() < 10) continue;
+    std::sort(mm.begin(), mm.end());
+    auto at = [&](double q) { return mm[static_cast<std::size_t>(q * static_cast<double>(mm.size() - 1))]; };
+    out[e == 0 ? "left" : "right"] = {{"n", mm.size()}, {"min_mm", mm.front()}, {"p5_mm", at(0.05)}, {"p95_mm", at(0.95)}, {"max_mm", mm.back()},
+                                      {"range_mm", at(0.95) - at(0.05)}};
+  }
+  return out;
+}
+
+/// Below about this much range a varying background did not move the pupil enough for the pupil-size term to be told from the offset.
+constexpr double kMinPupilRangeMm = 1.0;
+
+}  // namespace
+
 void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
   procedure_active_ = false;
   run_cameras_every_ = -1.0;
@@ -2602,6 +2643,23 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
   const auto snapshot = settings_.snapshot();
   // Each eye's own direction to each target, from the head model in effect (PLUGINS-SPEC 8.12, 8.14).
   place_eye_targets(c.samples, *snapshot, models_.get(out::ModelHead::kId).get());
+  // The luminance behind the targets and the pupil sizes the run covered, kept with it; a background that varied without moving the pupil is said.
+  std::string background_warning;
+  if (!c.info.background.is_null()) {
+    Json pupil = pupil_sizes_covered(c.samples, *snapshot);
+    if (c.info.background.value("variation", "off") != "off") {
+      for (const char* eye : {"left", "right"}) {
+        if (pupil.contains(eye) && pupil[eye].value("range_mm", 0.0) < kMinPupilRangeMm) {
+          char buf[200];
+          std::snprintf(buf, sizeof buf, "%s eye's pupil covered only %.2f mm while the background varied (under %.0f mm): its size's effect on gaze cannot be told from the eye's offset",
+                        eye, pupil[eye].value("range_mm", 0.0), kMinPupilRangeMm);
+          background_warning += (background_warning.empty() ? "" : "; ") + std::string(buf);
+        }
+      }
+      if (!background_warning.empty()) c.info.background["warning"] = background_warning;
+    }
+    c.info.background["pupil"] = std::move(pupil);
+  }
   // A fit gives only the models its step fits (PLUGINS-SPEC 3.3: one step fits each model): any
   // other is dropped, and said.
   const std::vector<ComponentDeclaration> declared = declarations();
@@ -2639,6 +2697,10 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
       for (auto& m : joined.models) r.models.push_back(std::move(m));
       if (!joined.message.empty()) r.message += "; " + joined.message;
     }
+  }
+  if (!background_warning.empty()) {
+    r.message += (r.message.empty() ? "" : "; ") + background_warning;
+    add_event("calibration", "background luminance: " + background_warning);
   }
   // Targets one eye saw (PLUGINS-SPEC 20.4): the other eye's part of each model as the fit read it.
   const std::string eyes = c.info.eyes;

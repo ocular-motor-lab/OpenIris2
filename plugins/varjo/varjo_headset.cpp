@@ -169,6 +169,7 @@ class VarjoHeadset final : public Headset {
   }
 
   void show_target(const ShownTarget& target) override { display_.show(target); }
+  void show_background(double level) override { display_.set_background(level); }
   [[nodiscard]] bool target_shown() const override { return display_.shown(); }
 
   bool grab(int camera, Frame& frame) override {

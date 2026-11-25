@@ -102,6 +102,7 @@ struct TargetDisplay::Impl {
   std::atomic<bool> broken{false};   // it couldn't open: nothing will be drawn
   std::thread thread;
   std::atomic<bool> run{false};
+  std::atomic<float> background{0.0f};  // the field behind the target (black until a calibration says otherwise)
 
   // The rest is the thread's (loop), made anew each time it opens.
   varjo_Session* session = nullptr;
@@ -296,8 +297,9 @@ void TargetDisplay::Impl::render(const varjo_FrameInfo& info, const double* head
   varjo_BeginFrameWithLayers(session);
   int32_t image = 0;
   varjo_AcquireSwapChainImage(swapchain, &image);
-  const float black[4] = {0, 0, 0, 1};
-  context->ClearRenderTargetView(clears[static_cast<std::size_t>(image)].Get(), black);
+  const float level = background.load();  // the calibration's background (CalibrationBackground), black by default
+  const float field[4] = {level, level, level, 1};
+  context->ClearRenderTargetView(clears[static_cast<std::size_t>(image)].Get(), field);
   for (std::size_t i = 0; i < views.size(); ++i) {
     // Fixed to the head: each view's matrix is that eye from the head (its world-to-eye matrix
     // times the head's pose, both of this frame), the projection as Varjo gives it.
@@ -357,6 +359,8 @@ void TargetDisplay::show(const ShownTarget& target) {
   d.run = true;
   d.thread = std::thread([&d] { d.loop(); });
 }
+
+void TargetDisplay::set_background(double level) { impl_->background = static_cast<float>(std::clamp(level, 0.0, 1.0)); }
 
 bool TargetDisplay::shown() const {
   const Impl& d = *impl_;

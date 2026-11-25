@@ -46,6 +46,8 @@ class Headset {
   /// Shows a calibration target in the headset, or hides it (VARJO-SPEC 11). Drawn while the stream
   /// runs; a headset that can't draw ignores it.
   virtual void show_target(const ShownTarget& /*target*/) {}
+  /// The luminance behind the targets (a fraction of the display's range, 0 black to 1 white: the calibration's background); a headset that can't draw ignores it.
+  virtual void show_background(double /*level*/) {}
   /// Whether the target last shown is on the headset yet (FrameSource::target_shown).
   [[nodiscard]] virtual bool target_shown() const { return true; }
 };

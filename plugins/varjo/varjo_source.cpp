@@ -269,6 +269,12 @@ class VarjoSource : public FrameSource {
     if (headset_) headset_->show_target({visible, h_deg, v_deg, distance_mm, eyes});
   }
 
+  /// The luminance behind the targets, as the calibration says (CalibrationBackground): the headset's field.
+  void show_background(double level) override {
+    std::lock_guard lock(mutex_);
+    if (headset_) headset_->show_background(level);
+  }
+
  private:
   [[nodiscard]] bool simulated() const {
     if (!settings_ || input_ < 0) return false;

@@ -24,6 +24,9 @@ class TargetDisplay {
   /// Whether the target last shown is on the headset: a frame with it submitted (opening the display
   /// takes a moment, VARJO-SPEC 11.1). True when it's hidden, or when the display couldn't open.
   [[nodiscard]] bool shown() const;
+  /// The luminance of the field behind the target, a fraction of the display's range (0 black, 1 white); from the next frame. Any thread. The target is a white
+  /// disc: brighter than about 0.8 it is hard to see.
+  void set_background(double level);
 
  private:
   struct Impl;
