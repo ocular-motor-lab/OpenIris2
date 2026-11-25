@@ -115,6 +115,11 @@ class ModelStore {
   std::map<std::string, RunPtr> runs_;
 };
 
+/// One target at the center is one procedure with two names (UI-SPEC 12): with no model in effect it
+/// calibrates (it places a typical eye or an average map), with one in effect it corrects the drift.
+inline constexpr const char* kOneTargetCalibrates = "Calibrate, 1 target";
+inline constexpr const char* kOneTargetCorrects = "Drift correction";
+
 /// A procedure a calibration offers.
 struct ProcedureInfo {
   std::string id;           ///< "9point"
@@ -128,6 +133,14 @@ struct ProcedureInfo {
   /// and why, for people. Empty: none.
   std::string needs_model;
   std::string needs;
+  /// A procedure that calibrates while its model isn't in effect and corrects the model once it is
+  /// (one target: it places a typical eye, then it corrects the drift): the model, and what the
+  /// procedure is called and says until that model is in effect. Empty model: the same either way.
+  struct UntilModel {
+    std::string model;
+    std::string name;
+    std::string description;
+  } until_model;
   /// The setting that is its targets' amplitude, in degrees from the center, if one is: what an
   /// interface changes to fit the targets on the screen. Empty: none.
   std::string amplitude_setting;

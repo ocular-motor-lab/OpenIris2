@@ -635,13 +635,15 @@ type in each one's angles, discard what isn't a target, and it fits as the grid 
 
 **Two buttons, the same in every gaze calibration on targets** (not `gaze.iris`, which has its own; a regression a reference tracker can teach adds a third) ([PLUGINS-SPEC 8.8](spec/PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start)):
 
-- *Drift correction*: one look at the center target. **Before a grid** it places an average
+- *Calibrate, 1 target* (it is *Drift correction* once a model is in effect): one look at the center target. **Before a grid** it places an average
   eye: the 3D eye model's typical values, or a regression's linear map with an average eye's gain
   (the pupil: 10.4 mm from the eye's center; P4 − P1: from the subject's eye's cornea and lens, 6.4 mm in Le Grand's), at the pixel size
-  and from the place the rig gives its camera ([*The rig*](#the-rig), below). **After a
-  grid** it moves the fitted model so that look is straight ahead and records how far off it was:
-  the **drift**, which *Models in effect* shows. The webcam network has no average eye: its one
-  target waits for a grid (the button says so).
+  and from the place the rig gives its camera ([*The rig*](#the-rig), below). **With a model in
+  effect** (a grid's, a placement's, or an earlier one target's) it moves the model so that look is
+  straight ahead and records how far off it was: the **drift**, which *Models in effect* shows, and
+  for the 3D eye model says how far the head moved since the calibration (left, up, roll). The
+  button's name follows: *Calibrate, 1 target* until a model is in effect, then *Drift correction*.
+  The webcam network has no average eye: its one target waits for a grid (the button says so).
 - *Start calibration* (or as many as the grid has): fits the model to the subject.
 
 **Every sample says how its gaze was made:** `basis`, a label next to h and v in the gaze angles
@@ -780,7 +782,7 @@ reference moment moves each globe by a few pixels (PLUGINS-SPEC 8.8.4). It needs
 | **From** | the core |
 | **Reads** | `oi/pupil/center`: per eye · `oi/glints` (if there): with use_glints: the pupil-to-glint vector; by hand, where the cornea starts · `oi/torsion/angle` (if there): the third angle of the eye's orientation, when measured · `oi/iris/size` (if there): the iris's width in the image: the pixel size at the eye, for the eye's size · `oi/pupil/ellipse` (if there): from eye movements: the pupil's edge, where the iris starts, and how round it is (the reference moment) · the rig: each eye's camera and the lights · `oi/head/slip` (if there): following the head, how far it has moved against the cameras since calibration · `oi/head/position`, `oi/head/orientation` (if there): following the head, where it is this frame; the orientation also gives gaze in the world |
 | **Produces** | `oi/gaze/angles`: fick angles of the line of sight, per eye, deg · `oi/gaze/direction`: the line of sight, a unit vector in the head frame · `oi/gaze/eye_orientation`: the eye's orientation in the head frame · `oi/gaze/world`: each eye's line of sight in the world, with the cameras on the head and the head measured (`head.sensor`) · `oi/gaze/conjugate_angles`, `oi/gaze/vergence` (torsional when torsion is measured) · `oi/model/eye`: the eye's geometry, as the camera sees it · `oi/model/head`: where each eye is in the head, and where the head was · `oi/model/torsion_reference`: each eye's iris at zero torsion, from the procedure's frame |
-| **Procedures** | Drift correction (`one_point`): one look at the center target; after a grid or a placement by hand, it records the drift; it sets the torsion reference when there's none, or with *Also set the torsion reference* checked · Start calibration (`grid`): 3 targets in a row, 5 in a cross, 9 in a 3 × 3 grid (the default) or 13 (the 9 and one in the middle of each quadrant); the subject looks at each until it moves · Calibrate by hand (`by_hand`): the eye model placed by hand on the frame shown, no targets · From eye movements (`movements`): the eye model fitted from the eyes' own movements as the frames come, by the iris, no targets |
+| **Procedures** | Calibrate, 1 target, then Drift correction (`one_point`): one look at the center target; with a model in effect (a grid's, a placement's or an earlier one target's), it records the drift and how far the head moved since the calibration; it sets the torsion reference when there's none, or with *Also set the torsion reference* checked · Start calibration (`grid`): 3 targets in a row, 5 in a cross, 9 in a 3 × 3 grid (the default) or 13 (the 9 and one in the middle of each quadrant); the subject looks at each until it moves · Calibrate by hand (`by_hand`): the eye model placed by hand on the frame shown, no targets · From eye movements (`movements`): the eye model fitted from the eyes' own movements as the frames come, by the iris, no targets |
 
 Its camera's place and the pixel size at the eye start from the rig ([*The rig*](#the-rig)); the typical iris width (11.7 mm, a constant) sets the drawn globe's and iris's size when placing by hand, typed in under each eye's numbers; on the realistic synthetic eyes a grid with the true width (11.7 mm) gives the true pupil distance (10.44 and 10.50 mm for 10.4), and one 10 % wider a pupil distance 10 % larger with the same gaze (within 0.22° and 0.11° of the truth).
 
@@ -820,7 +822,7 @@ when they change.
 | **From** | the core |
 | **Reads** | `oi/pupil/center` (per eye) · `oi/glints` (can use: the first glint) · `oi/iris/size` (can use: the pixel size at the eye, for an average eye's map) · the rig: what each eye's camera is fixed to, and the pixel size at the eye · `oi/model/gaze_pupil` |
 | **Produces** | `oi/gaze/angles` · `oi/gaze/screen_point` (mm, at `rig.screen.distance`) · `oi/gaze/conjugate_angles`, `oi/gaze/conjugate_screen_point`, `oi/gaze/vergence` |
-| **Procedures** | Drift correction (`one_point`): an average eye's map before a grid, the drift after one · Start calibration (`grid`): 9 or 13 targets |
+| **Procedures** | Calibrate, 1 target, then Drift correction (`one_point`): an average eye's map before a grid, the drift after one · Start calibration (`grid`): 9 or 13 targets |
 
 The settings of the three, each under its own name (`calibration.gaze.dpi.*`,
 `calibration.gaze.embedding.*`), with the defaults of each:
@@ -850,7 +852,7 @@ The settings of the three, each under its own name (`calibration.gaze.dpi.*`,
 | **From** | the `dpi` plugin |
 | **Reads** | `oi/pupil/center` (required: the globe) · `dpi/p1`, `dpi/p4` (per eye) · the head and the slip (if there) · the rig |
 | **Produces** | `oi/gaze/angles`, `oi/gaze/direction`, `oi/gaze/eye_orientation`, `oi/gaze/world` · `oi/gaze/conjugate_angles`, `oi/gaze/vergence` · `oi/model/eye` (with each eye's `signal`: zero, R, w), `oi/model/head` |
-| **Procedures** | Calibrate by hand (`by_hand`) · Drift correction (`one_point`): an average eye before a grid, the drift after one · Start calibration (`grid`) |
+| **Procedures** | Calibrate by hand (`by_hand`) · Calibrate, 1 target, then Drift correction (`one_point`): an average eye before a grid, the drift after one · Start calibration (`grid`) |
 
 ### gaze.embedding
 

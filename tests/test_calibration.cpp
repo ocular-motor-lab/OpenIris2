@@ -529,6 +529,50 @@ TEST_CASE("gaze.pupil before a grid: one target places an average eye's map (PLU
   std::filesystem::remove_all(data, ec);
 }
 
+TEST_CASE("one target is Calibrate, 1 target until a model is in effect, then Drift correction (UI-SPEC 12)") {
+  Tracker t;
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil"})}});
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
+  auto one_target = [&] {
+    const Json list = t.calibration_list();
+    for (const auto& c : list["calibrations"]) {
+      for (const auto& proc : c["procedures"]) {
+        if (proc["id"] == "one_point") return proc;
+      }
+    }
+    FAIL("no one target");
+    return Json();
+  };
+  auto run = [&] {
+    t.commands().invoke("calibration.start", {{"component", "gaze.pupil"}, {"procedure", "one_point"}});
+    REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 10.0));
+    REQUIRE(t.calibration_status()["result"]["ok"] == true);
+    return t.calibration_status()["result"];
+  };
+  // No model: it calibrates, and says what it places.
+  CHECK(one_target()["name"] == "Calibrate, 1 target");
+  CHECK(one_target()["description"].get<std::string>().find("average eye's map") != std::string::npos);
+  run();
+  const auto placed = t.models().get("oi/model/gaze_pupil");
+  REQUIRE(placed);
+  CHECK(placed->by == "gaze.pupil: Calibrate, 1 target");
+  CHECK(placed->values["drift"].empty());  // nothing to compare with yet
+  // The average eye's map is a model in effect: the same button corrects its drift, and records it.
+  CHECK(one_target()["name"] == "Drift correction");
+  const Json second = run();
+  INFO(second.dump());
+  const auto corrected = t.models().get("oi/model/gaze_pupil");
+  REQUIRE(corrected);
+  CHECK(corrected->by == "gaze.pupil: Drift correction");
+  CHECK(corrected->values["drift"].size() == 2);  // one check per eye
+  CHECK(corrected->values["drift"][0]["error_deg"].get<double>() < 0.5);
+  // Cleared, it calibrates again.
+  t.commands().invoke("models.reset", Json::object());
+  CHECK(one_target()["name"] == "Calibrate, 1 target");
+  t.commands().invoke("tracking.stop");
+}
+
 namespace {
 // A calibration that gives one gaze for both eyes, as a webcam network's does (gaze.embedding),
 // fixed: for the traces' test.

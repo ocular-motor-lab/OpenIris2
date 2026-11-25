@@ -180,8 +180,13 @@ std::vector<ProcedureInfo> GazeRegression::procedures(const SettingsSnapshot& s)
   grid.collect_seconds = s.get(collect_);
   ProcedureInfo one;
   one.id = "one_point";
-  one.name = "Drift correction";  // one target: the map re-zeroed (UI-SPEC 12)
-  one.description = "Look at the center target.";
+  // One target at the center: an average eye's map placed while no map is in effect, then the drift
+  // corrected, the map re-zeroed (UI-SPEC 12).
+  one.name = kOneTargetCorrects;
+  one.description = "Look at the center target: the map is re-zeroed, and it says how far off gaze was.";
+  if (setup_.average_radius_mm > 0) {
+    one.until_model = {setup_.model->id, kOneTargetCalibrates, "Look at the center target: an average eye's map is placed on it."};
+  }
   one.targets = {Target{0, 0}};
   one.settle_seconds = s.get(settle_);
   one.collect_seconds = std::max(0.5, s.get(collect_));
@@ -643,14 +648,13 @@ void GazeRegression::write(SampleBlock& s, int g, Status status, double h, doubl
   }
 }
 
-/// One target at the center (PLUGINS-SPEC 8.8): after a grid, the offset that puts the fitted map's
-/// mean on it, and how far off it was (the drift); before one, an average eye's map placed on it.
+/// One target at the center (PLUGINS-SPEC 8.8): with a map in effect (a grid's, or an average eye's), the offset
+/// that puts the map's mean on it, and how far off it was (the drift); with none, an average eye's map placed on it.
 FitResult GazeRegression::one_target(const std::vector<TaggedSample>& samples, const Models& models,
                                      const SettingsSnapshot& s) {
   FitResult result;
   const auto current = models.get(model_);
-  const bool after_grid = current && !current->values.value("default", false);
-  if (!after_grid) {
+  if (!current) {
     if (setup_.average_radius_mm > 0) return average_map(samples, models, s);
     result.message = "calibrate with a grid first: there's no average map to start from";
     return result;
@@ -751,7 +755,7 @@ FitResult GazeRegression::average_map(const std::vector<TaggedSample>& samples, 
   Model m;
   m.id = setup_.model->id;
   m.source = "fitted";
-  m.by = name() + ": Drift correction";
+  m.by = name() + ": " + kOneTargetCalibrates;
   m.wall_time = wall_time_now();
   m.values = {{"default", true},
               {"average_eye", {{"radius_mm", setup_.average_radius_mm}}},

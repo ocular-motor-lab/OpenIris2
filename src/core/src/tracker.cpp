@@ -1727,9 +1727,11 @@ Json Tracker::calibration_list() const {
     for (const auto& p : c->procedures(*snap)) {
       Json targets = Json::array();
       for (const auto& t : p.targets) targets.push_back({t.h, t.v});
+      // One target calibrates until its model is in effect, then it corrects the drift (UI-SPEC 12).
+      const bool calibrates = !p.until_model.model.empty() && models_.get(p.until_model.model) == nullptr;
       Json proc = {{"id", p.id},
-                   {"name", p.name},
-                   {"description", p.description},
+                   {"name", calibrates ? p.until_model.name : p.name},
+                   {"description", calibrates ? p.until_model.description : p.description},
                    {"targets", targets},
                    {"settle", p.settle_seconds},
                    {"collect", p.collect_seconds},
