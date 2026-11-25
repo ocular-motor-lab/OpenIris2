@@ -5467,9 +5467,17 @@ class App {
             degrees.push_back(std::atoi(d.choices[k].c_str()));
             if (d.choices[k] == cur) at = static_cast<int>(k);
           }
+          const float cell_right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
           if (ui::turns("##v", degrees.data(), static_cast<int>(degrees.size()), &at)) {
             nv = d.choices[static_cast<std::size_t>(at)];
             changed = true;
+          }
+          // What the arrow is, to the right when there's room (drawn, not an item: the row's hover and edits stay the buttons').
+          constexpr const char* kArrowNote = "arrow: the camera's up";
+          const ImVec2 end = ImGui::GetItemRectMax(), top = ImGui::GetItemRectMin();
+          const ImVec2 size = ImGui::CalcTextSize(kArrowNote);
+          if (end.x + 14 + size.x <= cell_right) {
+            ImGui::GetWindowDrawList()->AddText(ImVec2(end.x + 14, top.y + ((end.y - top.y) - size.y) * 0.5f), col::kTextDim, kArrowNote);
           }
         } else if (ImGui::BeginCombo("##v", words ? words->c_str() : cur.c_str())) {
           for (const auto& c : d.choices) {
