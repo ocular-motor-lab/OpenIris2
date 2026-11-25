@@ -141,6 +141,7 @@ nlohmann::json describe(const ParamDesc& d) {
   if (d.min < d.max) j["range"] = {d.min, d.max};
   if (d.internal) j["internal"] = true;
   if (d.with_image) j["with_image"] = true;
+  if (d.turns) j["turns"] = true;
   if (!d.choices.empty()) j["choices"] = d.choices;
   if (!d.preview.empty()) j["preview"] = to_json(d.preview);
   if (!d.path_kind.empty()) j["path_kind"] = d.path_kind;
@@ -186,6 +187,7 @@ ParamDesc param_from_json(const nlohmann::json& j) {
   d.help = j.value("help", std::string());
   d.internal = j.value("internal", false);
   d.with_image = j.value("with_image", false);
+  d.turns = j.value("turns", false);
   if (const auto it = j.find("live"); it != j.end()) {
     if (!it->is_string() || !parse_live(it->get<std::string>(), d.live)) throw std::invalid_argument("unknown live " + it->dump());
   }
@@ -426,6 +428,7 @@ Settings::~Settings() = default;
 
 namespace {
 thread_local bool scope_with_image = false;  // Settings::WithImage
+thread_local bool scope_turns = false;       // Settings::AsTurns
 }  // namespace
 
 int Settings::declare(ParamDesc desc) {
@@ -436,6 +439,7 @@ int Settings::declare(ParamDesc desc) {
   // The preview's sibling names, as full paths (under the base path's prefix if per eye).
   desc.preview = desc.preview.resolved(desc.base.empty() ? desc.path : desc.base);
   if (scope_with_image) desc.with_image = true;
+  if (scope_turns && desc.type == ParamType::Choice) desc.turns = true;
   std::unique_lock lock(mutex_);
   for (std::size_t i = 0; i < descs_->size(); ++i) {
     if ((*descs_)[i].path == desc.path) {
@@ -479,6 +483,9 @@ thread_local int scope_rank = 0;
 
 Settings::WithImage::WithImage() : was_(scope_with_image) { scope_with_image = true; }
 Settings::WithImage::~WithImage() { scope_with_image = was_; }
+
+Settings::AsTurns::AsTurns() : was_(scope_turns) { scope_turns = true; }
+Settings::AsTurns::~AsTurns() { scope_turns = was_; }
 
 Settings::ViewScope::ViewScope(int eye, int rank) : eye_(scope_eye), rank_(scope_rank) {
   scope_eye = eye;

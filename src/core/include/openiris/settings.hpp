@@ -184,6 +184,9 @@ struct ParamDesc {
   /// A camera's setting that is adjusted watching its image, in the Cameras tab (as `preview` is for the eye's,
   /// in the Eyes tab): its exposure and gain, how it is mounted. The setting's path says which camera.
   bool with_image = false;
+  /// For Choice: its values are clockwise turns in degrees ("0", "90", "180", "270"). The interface draws them as buttons side by
+  /// side, each an up arrow turned by it, in place of a drop-down.
+  bool turns = false;
   /// Per-eye settings (UI-SPEC 8.1): declared once as `base`, stored as base + ".left" and
   /// base + ".right". `eye` is 0 (left) or 1 (right); -1 for ordinary settings.
   std::string base;
@@ -303,6 +306,17 @@ class Settings {
     ~WithImage();
     WithImage(const WithImage&) = delete;
     WithImage& operator=(const WithImage&) = delete;
+
+   private:
+    bool was_;
+  };
+  /// Choices declared while one exists on this thread are ParamDesc::turns (a camera's rotation).
+  class AsTurns {
+   public:
+    AsTurns();
+    ~AsTurns();
+    AsTurns(const AsTurns&) = delete;
+    AsTurns& operator=(const AsTurns&) = delete;
 
    private:
     bool was_;
