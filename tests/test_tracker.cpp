@@ -25,6 +25,7 @@
 #include "openiris/clock.hpp"
 #include "openiris/component_catalog.hpp"
 #include "openiris/latency.hpp"
+#include "openiris/outputs.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/synthetic.hpp"
 #include "openiris/plugin_loader.hpp"
@@ -1601,6 +1602,96 @@ TEST_CASE("what the steps run on doesn't change while recording") {
   CHECK(t.camera_rotation(0) == 0);
   t.commands().invoke("tracking.stop");
   fs::remove_all(dir);
+}
+
+namespace {
+// Cameras that give flat frames the moment they are asked, and a live path that is slower than they are: the source
+// writes an output of its own for each frame set (PLUGINS-SPEC 9.1) and takes 300 µs to, as slow steps do. Offline
+// the cameras then always come faster than the live path takes frame sets.
+class SlowToTakeSource : public FrameSource {
+ public:
+  [[nodiscard]] std::string name() const override { return "slow to take"; }
+  [[nodiscard]] std::vector<CameraInfo> cameras() const override {
+    return {{"camera A", FrameRole::Eye, 64, 48, 1000.0}, {"camera B", FrameRole::Eye, 64, 48, 1000.0}};
+  }
+  [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override {
+    EyeRegion left{0, Rect{0, 0, 64, 48}, {}};
+    EyeRegion right{1, Rect{0, 0, 64, 48}, {}};
+    right.eye = Eye::Right;
+    return {left, right};
+  }
+  void declare(Declarations& d) override { head_ = d.provide<out::HeadTrackerPose>("What the hardware says."); }
+  void write(const FrameSet&, SampleBlock& sample) override {
+    std::this_thread::sleep_for(std::chrono::microseconds(300));
+    auto& o = sample.write(head_, 0, Status::Good);
+    o.euler = {.z = 0, .y = 0, .x = 0};
+    o.quaternion = {1, 0, 0, 0};
+  }
+  void start(Pacing p) override {
+    pacing_ = p;
+    stopped_ = false;
+    next_ = {0, 0};
+  }
+  void stop() override { stopped_ = true; }
+  bool grab(int camera, Frame& frame) override {
+    if (stopped_) return false;
+    auto& n = next_[static_cast<std::size_t>(camera)];
+    frame.resize(64, 48);
+    std::fill(frame.mutable_data(), frame.mutable_data() + 64 * 48, std::uint8_t{128});
+    auto& info = frame.mutable_info();
+    info.camera = camera;
+    info.frame_number = n;
+    info.hw_timestamp = static_cast<double>(n) * 0.001;
+    info.host_timestamp = now();
+    info.roi = Rect{0, 0, 64, 48};
+    ++n;
+    return !stopped_;
+  }
+
+ private:
+  Out<out::HeadTrackerPose> head_;
+  std::atomic<bool> stopped_{false};
+  std::array<std::uint64_t, 2> next_{0, 0};
+};
+}  // namespace
+
+TEST_CASE("the steps change again while the live side still replays the frame sets held for the last change") {
+  // Sync holds the frame sets it makes while the live side is made again, and the new live thread replays them
+  // before it takes any other, until a replay finds none held. Offline, with cameras faster than the live path, it
+  // never does: changing the steps once more then waited for a replay that did not end (it ran until the test's
+  // watchdog, or until a run of luck).
+  Tracker t;
+  Watchdog dog(t, 60);
+  t.use_source(std::make_unique<SlowToTakeSource>());
+  std::mutex mutex;
+  std::vector<std::uint64_t> sequences;
+  t.on_sample([&](const SampleRef& s) {
+    std::lock_guard lock(mutex);
+    sequences.push_back(s->info.sequence);
+  });
+  auto count = [&] {
+    std::lock_guard lock(mutex);
+    return sequences.size();
+  };
+  t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
+  REQUIRE(wait_for([&] { return count() >= 200; }, 10.0));
+  for (int change = 0; change < 6; ++change) {
+    // Changing the steps (taking one off, putting it back) while the replay of the last change is going on.
+    const double began = now();
+    t.commands().invoke("pipeline.remove", {{"step", "glints.blob"}});
+    t.commands().invoke("pipeline.add", {{"component", "glints.blob"}});
+    INFO("change " << change << " took " << now() - began << " s");
+    CHECK(now() - began < 5.0 * time_scale());
+    const std::size_t then = count();
+    REQUIRE(wait_for([&] { return count() >= then + 200; }, 10.0));
+  }
+  t.commands().invoke("tracking.stop");
+  std::lock_guard lock(mutex);
+  for (std::size_t i = 1; i < sequences.size(); ++i) {
+    if (sequences[i] != sequences[i - 1] + 1) {
+      FAIL("a frame set is missing or out of order: " << sequences[i - 1] << " then " << sequences[i] << " at sample " << i);
+    }
+  }
 }
 
 TEST_CASE("the steps change while tracking offline: no frame set is missing from the samples, in order (gapless)") {

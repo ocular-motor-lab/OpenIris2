@@ -24,6 +24,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <iterator>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -4973,6 +4974,16 @@ void Tracker::live_loop(bool replay_held) {
       set_phase(kSlot, Phase::PopLive);
       std::optional<FrameSet> set;
       if (replaying) {
+        if (pausing_.load(std::memory_order_acquire)) {
+          // The live side is being made again once more while this thread still replays what sync held. Sync goes
+          // on holding sets until a replay finds none left, which offline (cameras as fast as they can) it may never,
+          // if they come faster than these steps take them: so the pause would never end. What is left is the next
+          // live thread's, in front of what sync holds now (it is older), and nothing is missed or reordered.
+          std::lock_guard lock(held_mutex_);
+          held_.insert(held_.begin(), std::make_move_iterator(backlog.begin()), std::make_move_iterator(backlog.end()));
+          backlog.clear();
+          break;
+        }
         if (backlog.empty()) {
           std::lock_guard lock(held_mutex_);
           for (auto& h : held_) backlog.push_back(std::move(h));
