@@ -297,6 +297,17 @@ Tracker::Tracker() {
           forget_models("", "camera " + std::to_string(camera) + " " + (std::get<bool>(value) ? "sees through a mirror now" : "sees the eye directly now"));
         }
       }
+      // The lights change while tracking: what was fitted on the glints is forgotten when a person changes them (its pupil-to-glint
+      // vector was made with the other lights); a fit on the pupil alone doesn't depend on them.
+      if ((path == kRigLights || path == kRigLightsFixedTo) && (c.origin == ChangeOrigin::Ui || c.origin == ChangeOrigin::Remote)) {
+        if (const auto eye = models_.get(out::ModelEye::kId); eye) {
+          bool glints = false;
+          for (const char* key : {"left", "right"}) {
+            glints = glints || (eye->values.contains(key) && eye->values[key].value("input", std::string()) == "pupil-glint");
+          }
+          if (glints) forget_models(out::ModelEye::kId, "the lights changed");
+        }
+      }
       if (path == "recording.folder" || path == "profiles.folder") add("engine");
       // Procedures' targets; the rig's, the cameras' model calibration.list gives (an interface draws the eye
       // model through it).
@@ -3092,7 +3103,7 @@ void Tracker::sync_rig(const FrameSource& source, bool reset) {
   // What the cameras share: the lights, where the eyes are.
   declare_rig_shared(settings_);
   if (const std::string key = source.rig_key(); !key.empty() && (reset || key != rig_shared_key_)) {
-    // The lights can only change while idle: a refusal leaves the key as it was, so the next time round (idle) puts them in.
+    // A refusal (recording, calibrating) leaves the key as it was, so the next time round puts them in.
     if (set_rig_shared(settings_, source.rig_shared().value_or(RigShared{}), ChangeOrigin::Code).empty()) rig_shared_key_ = key;
   }
   bool given = source.rig_shared().has_value();

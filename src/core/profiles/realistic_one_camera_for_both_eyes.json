@@ -24,6 +24,7 @@
     "source.rendered.frame_rate": 60.0,
     "source.rendered.height": 480,
     "source.rendered.rig": "both eyes",
-    "source.rendered.width": 1280
+    "source.rendered.width": 1280,
+    "subject.population": "le-grand"
   }
 }

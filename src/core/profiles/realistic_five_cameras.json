@@ -35,6 +35,7 @@
     "source.rendered.camera4.roi.x": 104,
     "source.rendered.camera4.roi.y": 120,
     "source.rendered.frame_rate": 20.0,
-    "source.rendered.rig": "five cameras"
+    "source.rendered.rig": "five cameras",
+    "subject.population": "le-grand"
   }
 }

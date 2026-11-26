@@ -305,6 +305,9 @@ std::optional<CameraRig> SyntheticEyeSource::camera_rig(int camera) const {
 
 void SyntheticEyeSource::declare_settings(Settings& settings) {
   settings_ = &settings;
+  // The simulated world: the interface keeps these in the Rig, folded (a camera's own controls are the device's).
+  Settings::AsSimulation simulation;
+  Settings::section("Simulation");
   settings.declare_double("source.synthetic.frame_rate", params_.frame_rate, 1, 5000, "Hz",
                           "Frame rate of the synthetic cameras.", Live::Idle);
   settings.declare_double("source.synthetic.noise", params_.noise, 0, 30, "gray levels",
@@ -322,6 +325,7 @@ void SyntheticEyeSource::declare_settings(Settings& settings) {
   // Camera controls, named as every camera source names them (UI-SPEC 5.2):
   // source.<name>.camera<N>.roi.x|y|width|height, .exposure, .gain.
   for (int c = 0; c < 2; ++c) {
+    Settings::AsDevice device;
     const std::string p = "source.synthetic.camera" + std::to_string(c) + ".";
     const auto& cam = params_.cameras[static_cast<std::size_t>(c)];
     settings.declare_int(p + "roi.x", cam.roi.x, 0, 100000, "px", "Hardware region of interest: left edge on the sensor.");

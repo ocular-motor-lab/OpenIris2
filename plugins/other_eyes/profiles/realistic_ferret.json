@@ -48,7 +48,7 @@
     "source.rendered.lash_length": 0.5,
     "source.rendered.led_radius": 0.4127,
     "source.rendered.lower_lashes": 0,
-    "source.rendered.population": "ferret",
+    "subject.population": "ferret",
     "source.rendered.pupil_diameter": 1.185,
     "source.rendered.rig": "one per eye",
     "source.rendered.sclera_albedo": 0.25,

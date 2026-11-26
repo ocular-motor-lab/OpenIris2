@@ -200,8 +200,9 @@ have landed, none of this is touched. In order:
    `EyePopulation::from_json` wants every field a number, so a page's [open] fields are named stand-ins in the file, section 4): nothing to build for
    the plugin's data, only where the file lives. And
    `oi_add_plugin`'s `GIVES`, which today names components, accepts populations.
-3. **The source's setting** that selects a population. **Built:** `source.rendered.population` (a choice among the populations the program knows, default `le-grand`, idle-only), which sets the renderer's `EyeSurfaces` and is what
-   `FrameSource::eye_population()` returns, so the subject's population follows it when the source is chosen. Not built: the population's draw by seed for a subject (the mean is drawn).
+3. **The setting** that selects a population. **Built, and changed 2026-11-25 (the PI):** one setting, the subject's, `subject.population` (and its edited copy, Settings · Eye model), which the renderer reads to set its `EyeSurfaces`: what is
+   calibrated and what is drawn are one choice, changed live. `source.rendered.population` and the renderer's `FrameSource::eye_population()` are gone; a rendered profile says which eye it is (`subject.population`, `le-grand` for the
+   eye the renderer has always drawn). The basic synthetic source, which draws Le Grand's eye only, still says so. Not built: the population's draw by seed for a subject (the mean is drawn).
 4. **Human-sized ranges.** **Built:** the rendered source's `pupil_diameter` limit is 0.2 to 12 mm (was 1 to 9), the `kappa` limit ±80° (was ±10°), a custom camera's and LED's distance 5 mm at the least (was 20 and 15), so a mouse's rig exists. **Not built:** the pupil finder's smallest
    radius is 4 px by default (`stages_pupil.cpp`), which the species' profiles do not hit (their pupils are the human's size in pixels at the scaled rig); a vertical kappa (the renderer has the horizontal part only); the fit's kappa prior is 2° (the entry's `kappa_deg.sd`
    is read, so a species' own width is used).

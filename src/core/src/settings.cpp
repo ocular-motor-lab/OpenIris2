@@ -142,6 +142,8 @@ nlohmann::json describe(const ParamDesc& d) {
   if (d.internal) j["internal"] = true;
   if (d.with_image) j["with_image"] = true;
   if (d.turns) j["turns"] = true;
+  if (d.simulation) j["simulation"] = true;
+  if (!d.section.empty()) j["section"] = d.section;
   if (!d.choices.empty()) j["choices"] = d.choices;
   if (!d.preview.empty()) j["preview"] = to_json(d.preview);
   if (!d.path_kind.empty()) j["path_kind"] = d.path_kind;
@@ -188,6 +190,8 @@ ParamDesc param_from_json(const nlohmann::json& j) {
   d.internal = j.value("internal", false);
   d.with_image = j.value("with_image", false);
   d.turns = j.value("turns", false);
+  d.simulation = j.value("simulation", false);
+  d.section = j.value("section", std::string());
   if (const auto it = j.find("live"); it != j.end()) {
     if (!it->is_string() || !parse_live(it->get<std::string>(), d.live)) throw std::invalid_argument("unknown live " + it->dump());
   }
@@ -429,6 +433,8 @@ Settings::~Settings() = default;
 namespace {
 thread_local bool scope_with_image = false;  // Settings::WithImage
 thread_local bool scope_turns = false;       // Settings::AsTurns
+thread_local bool scope_simulation = false;  // Settings::AsSimulation (off inside Settings::AsDevice)
+thread_local std::string scope_section;      // Settings::section
 }  // namespace
 
 int Settings::declare(ParamDesc desc) {
@@ -440,6 +446,10 @@ int Settings::declare(ParamDesc desc) {
   desc.preview = desc.preview.resolved(desc.base.empty() ? desc.path : desc.base);
   if (scope_with_image) desc.with_image = true;
   if (scope_turns && desc.type == ParamType::Choice) desc.turns = true;
+  if (scope_simulation && !desc.with_image) {
+    desc.simulation = true;
+    if (desc.section.empty()) desc.section = scope_section;
+  }
   std::unique_lock lock(mutex_);
   for (std::size_t i = 0; i < descs_->size(); ++i) {
     if ((*descs_)[i].path == desc.path) {
@@ -486,6 +496,15 @@ Settings::WithImage::~WithImage() { scope_with_image = was_; }
 
 Settings::AsTurns::AsTurns() : was_(scope_turns) { scope_turns = true; }
 Settings::AsTurns::~AsTurns() { scope_turns = was_; }
+
+Settings::AsSimulation::AsSimulation() : was_(scope_simulation), was_section_(scope_section) { scope_simulation = true; }
+Settings::AsSimulation::~AsSimulation() {
+  scope_simulation = was_;
+  scope_section = was_section_;
+}
+void Settings::section(const std::string& name) { scope_section = name; }
+Settings::AsDevice::AsDevice() : was_(scope_simulation) { scope_simulation = false; }
+Settings::AsDevice::~AsDevice() { scope_simulation = was_; }
 
 Settings::ViewScope::ViewScope(int eye, int rank) : eye_(scope_eye), rank_(scope_rank) {
   scope_eye = eye;

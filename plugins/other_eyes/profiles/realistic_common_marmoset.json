@@ -48,7 +48,7 @@
     "source.rendered.lash_length": 0.6,
     "source.rendered.led_radius": 0.588,
     "source.rendered.lower_lashes": 20,
-    "source.rendered.population": "common-marmoset",
+    "subject.population": "common-marmoset",
     "source.rendered.pupil_diameter": 1.704,
     "source.rendered.rig": "one per eye",
     "source.rendered.sclera_albedo": 0.34,

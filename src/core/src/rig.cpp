@@ -253,12 +253,12 @@ void declare_rig_shared(Settings& s) {
     lights.units = "mm";
     lights.help = "The lights (the LEDs whose reflections are the glints): each in mm from the point between the eyes, "
                   "forward, to the subject's left and up: \"40 -14 -24; 40 46 -24\".";
-    lights.live = Live::Idle;
+    lights.live = kRigLive;  // added, moved or removed while tracking (the PI, 2026-11-25): the steps read the lights from the rig as it is
     lights.points = {"forward", "left", "up"};
     s.declare(std::move(lights));
   }
   s.declare_choice(kRigLightsFixedTo, "head", {"head", "world"},
-                   "What the lights are fixed to: the head (goggles, a headset) or the world (a desk).", Live::Idle);
+                   "What the lights are fixed to: the head (goggles, a headset) or the world (a desk).", kRigLive);
   // The screen the targets are shown on (the display model, PLUGINS-SPEC 8.2): the setup's, as the
   // cameras are (the PI: "the options in the calibration about the monitor. Should really come from
   // the rig").

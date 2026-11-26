@@ -48,7 +48,7 @@
     "source.rendered.lash_length": 0.8,
     "source.rendered.led_radius": 1.0985,
     "source.rendered.lower_lashes": 30,
-    "source.rendered.population": "rhesus-macaque",
+    "subject.population": "rhesus-macaque",
     "source.rendered.pupil_diameter": 3.948,
     "source.rendered.rig": "one per eye",
     "source.rendered.sclera_albedo": 0.38,

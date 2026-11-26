@@ -3658,6 +3658,8 @@ class App {
       ImGui::EndTable();
     }
     ui::end_card();
+    ImGui::Spacing();
+    draw_simulation_settings();
     ImGui::EndChild();
   }
 
@@ -3833,7 +3835,7 @@ class App {
 
   void draw_source_card() {
     ui::begin_card("source");
-    ui::card_title("Sources");
+    ui::card_title("Source");
     ui::caption(local() ? "Where the images come from: cameras, or files in their place. You can also drop videos or a "
                           "recording folder on the window."
                         : "Where the images come from. Videos and recordings play only on the engine's computer.");
@@ -3864,58 +3866,28 @@ class App {
     };
     // Sources from plugins that are on (PLUGINS-SPEC 17, 21): each its own entry.
     for (const auto& ps : plugin_sources_) options.push_back({SourceKind::Plugin, ps.title, ps.summary, true, ps.name});
-    auto is_choice = [&](const Option& o) {
-      return o.kind == source_choice_ && (o.kind != SourceKind::Plugin || o.plugin == plugin_choice_);
-    };
     auto in_use = [&](const Option& o) {
       return o.kind == current_kind && (o.kind != SourceKind::Plugin || o.plugin == stats_.source);
     };
-    // One dropdown, however many sources there are; the chosen one's own settings follow.
-    const Option* chosen = &options[0];
-    for (const auto& o : options) {
-      if (is_choice(o)) chosen = &o;
-    }
-    auto choose = [&](const Option& o) {
-      const bool active = in_use(o);
-      source_choice_ = o.kind;
-      if (o.kind == SourceKind::Plugin) plugin_choice_ = o.plugin;
-      if (active) return;
-      if (o.kind == SourceKind::Plugin && run("source." + o.plugin)) {
-        notify(o.title + " chosen.");
-        list_devices(o.plugin);
+    // The source is not changed here (the PI, 2026-11-25): it is the profile's, chosen with the profile (the start screen's list
+    // has a profile for each kind), and its cameras and lights are the Rig's. This card says which it is. Files dropped on the
+    // window or opened (videos, a recording) are set up here, with a way back.
+    const bool setting_up_files = source_choice_ == SourceKind::Video || source_choice_ == SourceKind::Recording;
+    if (setting_up_files) {
+      ImGui::TextUnformatted(source_choice_ == SourceKind::Video ? "Videos instead of the cameras" : "A recording");
+      ImGui::SameLine(0, 14);
+      if (ui::icon_button("backcams", Icon::None, "Cancel", Tone::Ghost, !busy_)) {
+        source_choice_ = current_kind;
+        if (current_kind == SourceKind::Plugin) plugin_choice_ = stats_.source;
       }
-      // Sources that need nothing more switch at once; files and folders wait for Use below.
-      if (o.kind == SourceKind::Synthetic) run("source.synthetic");
-      if (o.kind == SourceKind::Webcam && run("source.webcam")) notify("Webcam chosen: it opens when you press Start.");
-      if (o.kind == SourceKind::Samples && run("source.samples")) {
-        notify("Demo video chosen: it loads when you press Start, then loops until you stop.");
-      }
-    };
-    ImGui::SetNextItemWidth(-FLT_MIN);
-    ImGui::BeginDisabled(busy_);
-    if (ImGui::BeginCombo("##source", chosen->title.c_str(), ImGuiComboFlags_HeightLarge)) {
+    } else {
       for (const auto& o : options) {
-        ImGui::PushID(o.title.c_str());
-        ImGui::BeginDisabled(!o.available);
-        const ImVec2 p0 = ImGui::GetCursorScreenPos();
-        const float row_h = ImGui::GetTextLineHeight() * 2.3f;
-        if (ImGui::Selectable("##o", is_choice(o), 0, ImVec2(0, row_h))) choose(o);
-        ImDrawList* dl = ImGui::GetWindowDrawList();
-        dl->AddText(ImVec2(p0.x + 4, p0.y + 1), o.available ? col::kText : col::kTextFaint, o.title.c_str());
-        if (in_use(o)) {
-          const float tw = ImGui::CalcTextSize(o.title.c_str()).x;
-          dl->AddText(ui::fonts().small, ui::fonts().small->FontSize * ImGui::GetIO().FontGlobalScale,
-                      ImVec2(p0.x + tw + 14, p0.y + 3), col::kAccent, "IN USE");
-        }
-        dl->AddText(ui::fonts().small, ui::fonts().small->FontSize * ImGui::GetIO().FontGlobalScale,
-                    ImVec2(p0.x + 4, p0.y + ImGui::GetTextLineHeight() + 2), col::kTextDim, o.description.c_str());
-        ImGui::EndDisabled();
-        ImGui::PopID();
+        if (!in_use(o)) continue;
+        ImGui::TextUnformatted(o.title.c_str());
+        ui::caption("%s", o.description.c_str());
+        break;
       }
-      ImGui::EndCombo();
     }
-    ImGui::EndDisabled();
-    ui::caption("%s%s", chosen->description.c_str(), in_use(*chosen) ? " · in use" : "");
     if (busy_) {
       ImGui::Spacing();
       ui::dot_text(col::kWarn, "%s", busy_text().c_str());
@@ -4036,11 +4008,6 @@ class App {
         break;
       }
       case SourceKind::Webcam: {
-        if (kind_of(stats_.source) != SourceKind::Webcam) {
-          if (ui::icon_button("usecam", Icon::Play, "Use", Tone::Primary, true, 0, ImGui::GetContentRegionAvail().x)) {
-            if (run("source.webcam")) notify("Webcam chosen: it opens when you press Start.");
-          }
-        }
         ui::caption("Which camera, and the image size, are its settings below. It opens when you press Start.");
         ui::caption("The operating system may ask for permission to use the camera.");
         break;
@@ -11399,8 +11366,8 @@ class App {
     if (!idle()) {
       // What can change now (UI-SPEC 4): settings apply live; the steps and the source don't.
       ImGui::PushTextWrapPos(0);
-      ui::dot_text(col::kAccent, "%s", stats_.recording ? "Recording: steps and the source change when stopped."
-                                                       : "Tracking: steps and the source change when stopped.");
+      ui::dot_text(col::kAccent, "%s", stats_.recording ? "Recording: steps change when stopped."
+                                                       : "Tracking: steps change when stopped.");
       ImGui::PopTextWrapPos();
       ImGui::Spacing();
     }
@@ -11409,12 +11376,12 @@ class App {
     // its kind.
     if (selected_step_.rfind("#add:", 0) == 0) {  // --step #add:<kind>, for screenshots
       const std::string k = selected_step_.substr(5);
-      add_kind_ = k == "source" ? 0 : k == "calibration" ? 2 : k == "analysis" ? 3 : k == "sink" ? 4 : 1;
+      add_kind_ = k == "calibration" ? 2 : k == "analysis" ? 3 : k == "sink" ? 4 : 1;
       selected_step_ = "#add";
     }
-    static const char* const kAdd[] = {"Source", "Tracking step", "Calibration", "Analysis step", "Sink"};
-    for (int k = 0; k < 5; ++k) {
-      if (k > 0) ImGui::SameLine(0, 6);
+    static const char* const kAdd[] = {"", "Tracking step", "Calibration", "Analysis step", "Sink"};  // no source: it is not added or changed here
+    for (int k = 1; k < 5; ++k) {
+      if (k > 1) ImGui::SameLine(0, 6);
       ImGui::PushID(k);
       const bool on = selected_step_ == "#add" && add_kind_ == k;
       if (ui::icon_button("add", Icon::Plus, kAdd[k], on ? Tone::Primary : Tone::Neutral)) {
@@ -11461,7 +11428,10 @@ class App {
       draw_source_card();
       ImGui::EndDisabled();
       ImGui::Spacing();
+      // In a card of its own, with the card's padding: the rows line up with the text above (they were drawn bare, further left).
+      ui::begin_card("sourcesettings");
       draw_source_settings();
+      ui::end_card();
     }
 
     // Whole-frame steps first (a webcam's face tracking), then the eye steps.
@@ -11663,10 +11633,10 @@ class App {
     for (const auto& s : steps_in_use()) used.insert(s.component);
     ui::begin_card("addstep");
     ui::card_title("Add");
-    static const char* const kKinds[] = {"Sources", "Tracking", "Calibration", "Analysis", "Sinks"};
-    int kind = add_kind_;
-    if (ui::segmented("##addkind", kKinds, 5, &kind)) {
-      add_kind_ = kind;
+    static const char* const kKinds[] = {"", "Tracking", "Calibration", "Analysis", "Sinks"};  // 0, the source, is not added here
+    int kind = add_kind_ - 1;
+    if (ui::segmented("##addkind", kKinds + 1, 4, &kind)) {
+      add_kind_ = kind + 1;
       add_open_.clear();
     }
     ImGui::Spacing();
@@ -11683,20 +11653,6 @@ class App {
     }
     const bool searching = !words.empty();
     ImGui::Spacing();
-    if (!searching && add_kind_ == 0) {
-      // Sources: the one in use, changed from its box; another beside it comes later.
-      ImGui::PushTextWrapPos(0);
-      ui::caption("The source now: %s.", source_title(stats_.source).c_str());
-      ImGui::PopTextWrapPos();
-      if (ui::icon_button("srcsel", Icon::None, "Change the source", Tone::Neutral)) selected_step_ = "camera";
-      ImGui::Spacing();
-      ImGui::PushTextWrapPos(0);
-      ui::caption("Adding another source beside it (a head sensor next to the eye cameras) comes later: the core has "
-                  "to keep the sources in step.");
-      ImGui::PopTextWrapPos();
-      ui::end_card();
-      return;
-    }
     if (!searching && add_kind_ == 4) {
       ImGui::PushTextWrapPos(0);
       ui::caption("Always there: Samples file, Events file, Camera videos, Monitor and Remote clients. Click one in the "
@@ -11964,6 +11920,8 @@ class App {
   /// in Settings, Rig).
   void draw_source_settings() {
     const auto blocks = all_settings_blocks();
+    const auto settings_view = client_->settings();
+    const auto& descs = settings_view->descriptors();
     bool in_cameras = false;
     for (std::size_t b = 0; b < blocks.size(); ++b) {
       const AllBlock& blk = blocks[b];
@@ -11974,14 +11932,72 @@ class App {
       }
       // Only the source's own rows (the PI, 2026-11-24): the cameras' are in the Cameras tab and the Rig.
       if (!in_cameras || blk.role != "source" || blk.rows.empty()) continue;
+      // The device's rows; a simulator's world (the subject, its look, the image) is in the Rig, folded.
+      std::vector<char> show(blk.rows.size(), 1);
+      for (std::size_t r = 0; r < blk.rows.size(); ++r) show[r] = !descs[static_cast<std::size_t>(blk.rows[r].idx[0])].simulation;
       ImGui::PushID(static_cast<int>(b));
-      draw_all_rows(blk, std::vector<char>(blk.rows.size(), 1));
+      draw_all_rows(blk, show);
       ImGui::PopID();
     }
     ImGui::Spacing();
     ImGui::PushTextWrapPos(0);
-    ui::caption("What each camera sees, its eye regions and controls: the Cameras tab. Its place and lens: the Rig.");
+    ui::caption("What each camera sees, its eye regions and controls: the Cameras tab. Its place and lens, the lights and a "
+                "simulated world: the Rig.");
     ImGui::PopTextWrapPos();
+  }
+
+  /// A simulator's world in Settings · Rig, folded and grouped by the sections it declares (ParamDesc::simulation): its subject, its
+  /// look and its image. Nothing when the source is not a simulator.
+  void draw_simulation_settings() {
+    const auto blocks = all_settings_blocks();
+    const auto settings_view = client_->settings();
+    const auto& descs = settings_view->descriptors();
+    std::vector<std::string> sections;
+    auto rows_of = [&](auto&& each) {
+      bool in_cameras = false;
+      for (std::size_t b = 0; b < blocks.size(); ++b) {
+        const AllBlock& blk = blocks[b];
+        if (blk.level == 0) {
+          if (in_cameras) break;
+          in_cameras = blk.title == "Rig";
+          continue;
+        }
+        if (!in_cameras || blk.role != "source" || blk.rows.empty()) continue;
+        each(b, blk);
+      }
+    };
+    rows_of([&](std::size_t, const AllBlock& blk) {
+      for (const auto& row : blk.rows) {
+        const auto& d = descs[static_cast<std::size_t>(row.idx[0])];
+        if (d.simulation && std::find(sections.begin(), sections.end(), d.section) == sections.end()) sections.push_back(d.section);
+      }
+    });
+    if (sections.empty()) return;
+    ui::begin_card("rigsimulation");
+    if (ImGui::CollapsingHeader("Simulation: the simulated eye, head and image")) {
+      ImGui::PushTextWrapPos(0);
+      ui::caption("The simulated world the source draws, not the device: the subject, its look and the image. Tests and demos change "
+                  "them; a profile keeps them.");
+      ImGui::PopTextWrapPos();
+      bool first = true;
+      for (const auto& section : sections) {
+        ui::group_header(section.empty() ? "Simulation" : section.c_str(), first);
+        first = false;
+        ImGui::PushID(section.c_str());
+        rows_of([&](std::size_t b, const AllBlock& blk) {
+          std::vector<char> show(blk.rows.size(), 0);
+          for (std::size_t r = 0; r < blk.rows.size(); ++r) {
+            const auto& d = descs[static_cast<std::size_t>(blk.rows[r].idx[0])];
+            show[r] = d.simulation && d.section == section;
+          }
+          ImGui::PushID(static_cast<int>(b));
+          draw_all_rows(blk, show);
+          ImGui::PopID();
+        });
+        ImGui::PopID();
+      }
+    }
+    ui::end_card();
   }
 
   /// The components that could take a step's place: of the same kind, producing something it does.
@@ -15234,7 +15250,7 @@ class App {
   char profile_name_[128] = "My profile";
   char settings_filter_[128] = {};
   char all_filter_[128] = {};  // the Settings view's search
-  int add_kind_ = 1;           // the Add card's kind: 0 sources, 1 tracking, 2 calibration, 3 analysis, 4 sinks
+  int add_kind_ = 1;           // the Add card's kind: 1 tracking, 2 calibration, 3 analysis, 4 sinks (the source is not added here)
   std::string add_open_;       // the component whose whole description is open in it
   char add_filter_[128] = {};  // its search
   bool all_changed_only_ = false;
@@ -15287,7 +15303,7 @@ void save_screenshot(const std::string& path, int w, int h) {
 //   --settings N  open Settings at tab N (0 Profiles, 1 the source in Data pipeline, 2 Data pipeline,
 //                 3 Plugins, 4 and 5 System, 6 Rig, 7 Eye model)
 //   --step ID     with --settings: select that box in the Data pipeline (a stage ID, or "#add", or
-//                 "#add:<kind>": source, tracking, calibration, analysis, sink)
+//                 "#add:<kind>": tracking, calibration, analysis, sink)
 //   --step-help   with --step: open its "About this step"
 //   --search T    with --settings: fill the search boxes (System, Tracking, Add)
 //   --run C J     with --smoke: run command C with JSON parameters J, before starting

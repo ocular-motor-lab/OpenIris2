@@ -49,7 +49,7 @@
     "source.rendered.led_radius": 0.3739,
     "source.rendered.lower_lashes": 0,
     "source.rendered.lower_lid": -30,
-    "source.rendered.population": "rat",
+    "subject.population": "rat",
     "source.rendered.pupil_diameter": 1.291,
     "source.rendered.rig": "one per eye",
     "source.rendered.sclera_albedo": 0.2,
