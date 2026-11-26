@@ -14,7 +14,6 @@ namespace oi::dpi {
 struct P1Params {
   double threshold = 245;      ///< Gray level; brighter can be P1.
   double search_radius = 200;  ///< px around the rough pupil center.
-  double roi_radius = 40;      ///< Half-width of the square where P1 is measured, px.
   double min_diameter = 5;
   double max_diameter = 40;
   int blur = 2;
@@ -31,7 +30,6 @@ inline GlintSpot find_p1(const EyeImage& image, Point around, const P1Params& p,
   using Rough = P1Params::Rough;
   GlintFindParams f;
   f.threshold = p.threshold;
-  f.roi_radius = p.roi_radius;
   f.min_diameter = p.min_diameter;
   f.max_diameter = p.max_diameter;
   f.blur = p.blur;
@@ -45,18 +43,13 @@ inline GlintSpot find_p1(const EyeImage& image, Point around, const P1Params& p,
   if (regions.empty()) return failed;
   if (rule == Rough::All) {
     std::vector<int> labels;
-    double sx = 0, sy = 0;
-    for (const GlintRegion& r : regions) {
-      labels.push_back(r.label);
-      sx += r.at.x;
-      sy += r.at.y;
-    }
-    return finder.measure(image, labels, {sx / static_cast<double>(regions.size()), sy / static_cast<double>(regions.size())}, f);
+    for (const GlintRegion& r : regions) labels.push_back(r.label);
+    return finder.measure(labels, f);
   }
   const int i = choose_glint(regions, near_light ? predicted : Point{kNaN, kNaN}, rule == Rough::Largest ? GlintPick::Largest : GlintPick::Nearest);
   if (i < 0) return failed;
   const int label[1] = {regions[static_cast<std::size_t>(i)].label};
-  return finder.measure(image, label, regions[static_cast<std::size_t>(i)].at, f);
+  return finder.measure(label, f);
 }
 
 }  // namespace oi::dpi

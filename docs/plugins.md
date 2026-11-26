@@ -223,7 +223,6 @@ It also uses the pupil threshold, its smoothing and its smallest radius
 |---|---|---|---|
 | `pipeline.glints.threshold` (**per eye**) | 230 gray level | 1–255 | Pixels at least this bright can be glints. |
 | `pipeline.glints.blob.blur` | 0 px | 0–10 | Smoothing before the threshold (binomial kernel; none by default, a small glint is a few pixels and smoothing takes its peak below the threshold; Ryan's plugin smooths by 2, as DPI's real rig's profile does). |
-| `pipeline.glints.blob.roi_radius` (**per eye**: *Glint measuring radius*) | 40 px | 1–200 | Where a glint is measured, not where it is looked for (that is the search radius): half-width of the square round its rough position. |
 | `pipeline.glints.blob.min_diameter`, `max_diameter` (**per eye**, one range: *Glint size*) | 1.5–40 px | 0–100, 1–100 | Narrower spots aren't glints; nor are wider bright regions (the lid's skin, the sclera, lit by the light). P1 on the DPI camera is large (DPI's profiles say 5–40 px or so); the Varjo's are 1 to 3 px. |
 | `pipeline.glints.blob.max_count` | 2 | 0–8 | How many glints to keep (the first, then the closest to the pupil); the ones labeled with their light all count toward it. 1: P1 alone, as DPI's profiles say. |
 | `pipeline.glints.blob.pick` | nearest | nearest, largest, all | Which bright region is the first glint when the model's arrangement does not place several lights: the nearest where the search is centered (of those with a quarter of the most light there), the largest (the most light, so another bright reflection can't pull it off P1), or the centroid of all of them (Ryan's rule). |
@@ -490,14 +489,13 @@ follows the eye's rotation and ignores small shifts. The method is **Ryan Ressme
 
 | Stage | Reads | Produces |
 |---|---|---|
-| `dpi.p4` | eye image · `oi/glints` (required: P1 is the center of the glints' pattern, `glints_center`: the labeled glints' mean, the first glint without labels, with one light its one reflection's center; from `glints.blob` or `glints.p1`), `oi/pupil/center`, `oi/pupil/size` (required) · `oi/pupil/ellipse` (can use) · the eye model (the globe), the head and the slip (can use) · the rig's camera | `dpi/p4` · `dpi/p4_predicted` (where P1 and the pupil put P4) · `dpi/p4_p1` |
+| `dpi.p4` | eye image · `oi/glints` (required: P1 is the center of the glints' pattern, `glints_center`: the labeled glints' mean, the first glint without labels, with one light its one reflection's center; from `glints.blob`), `oi/pupil/center`, `oi/pupil/size` (required) · `oi/pupil/ellipse` (can use) · the eye model (the globe), the head and the slip (can use) · the rig's camera | `dpi/p4` · `dpi/p4_predicted` (where P1 and the pupil put P4) · `dpi/p4_p1` |
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
 | `pipeline.pupil.threshold` (**per eye**) | 60 (DPI binocular rig: 30) | 0–255 | The pupil's threshold (`pupil.centroid`), and P4's background: brightness above it counts. |
 | `pipeline.glints.threshold` (**per eye**) | 230 (DPI binocular rig: 245) | 1–255 | P1's threshold. |
 | `pipeline.dpi.blur` | 2 px | 0–10 | Smoothing before the thresholds (binomial kernel). |
-| `pipeline.dpi.p4.roi_radius` (**per eye**: *P4 measuring radius*) | 15 px | 1–200 | Where P4 is measured, not where it is looked for (that is the search radius): half-width of the square round its brightest pixel. |
 | `pipeline.dpi.p4.min_diameter` | 0.5 px | 0–50 | Narrower spots aren't P4. |
 | `pipeline.dpi.p4.max_diameter` | 0 px (none) | 0–100 | A brighter spot wider than this isn't P4 (P3 is larger): the next brightest is tried. |
 | `pipeline.dpi.p4.edge_margin` | 3 px | 0–50 | P4 is searched this far inside the pupil's edge. Its spot must lie inside the pupil: one that reaches outside it at all isn't P4, and the next brightest is tried. |

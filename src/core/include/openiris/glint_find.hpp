@@ -73,7 +73,6 @@ GlintSpot measure_spot(const Smoothed& s, const Rect& rect, double level, double
 
 struct GlintFindParams {
   double threshold = 230;   ///< Gray level; brighter can be a glint (pipeline.glints.threshold).
-  double roi_radius = 40;   ///< Half-width of the square where a glint is measured, px.
   double min_diameter = 5;  ///< Narrowest width of a glint, px.
   /// Widest glint, px. A bright region or spot wider than this (the lid's skin or the sclera, lit by the light) is not one.
   double max_diameter = 40;
@@ -86,6 +85,7 @@ struct GlintRegion {
   double light = 0;     ///< Brightness above the threshold, summed over its blocks.
   double size_px = 0;   ///< Its widest side, px.
   int label = 0;        ///< What `measure` takes it by.
+  Rect box;             ///< Where its pixels are, with the rim of blocks touching it, px: what `measure` reads.
 };
 
 /// How the first glint is chosen among the bright regions of a search.
@@ -103,9 +103,9 @@ class GlintFinder {
   /// The regions reaching into a circle of `radius_px` round any of `centers` (none, or no radius: anywhere in the eye's region), no wider than
   /// `params.max_diameter`. Valid until the next call.
   const std::vector<GlintRegion>& find(const EyeImage& image, std::span<const Point> centers, double radius_px, const GlintFindParams& params);
-  /// The glint of the regions `labels` (together: Ryan's `all`), measured in a square of half-width `roi_radius` round `rough`, on those regions' pixels and the rim of
-  /// blocks touching them: nothing else bright in the square counts. Failed when too narrow or wider than `max_diameter`. After `find`.
-  GlintSpot measure(const EyeImage& image, std::span<const int> labels, Point rough, const GlintFindParams& params);
+  /// The glint of the regions `labels` (together: Ryan's `all`), measured on those regions' pixels and the rim of blocks touching them, in the smoothed image `find` made:
+  /// nothing else bright counts (the lit skin, a fleck of the iris), so there is no window to size. Failed when too narrow or wider than `max_diameter`. After `find`.
+  GlintSpot measure(std::span<const int> labels, const GlintFindParams& params);
 
  private:
   Smoothed smoothed_;

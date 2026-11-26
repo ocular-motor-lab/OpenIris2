@@ -150,23 +150,25 @@ const std::vector<GlintRegion>& GlintFinder::find(const EyeImage& image, std::sp
       }
       const double width = static_cast<double>(std::max(x1 - x0 + 1, y1 - y0 + 1) * step_);
       if (!in || width > p.max_diameter) continue;
-      regions_.push_back({.at = {rx / count, ry / count}, .light = light, .size_px = width, .label = label});
+      // Its blocks and the rim of blocks touching them (a pixel counts as the glint's when its block or a neighbor's is the region's): where `measure` reads.
+      const Rect box = clip(Rect{area_.x + (x0 - 1) * step_, area_.y + (y0 - 1) * step_, (x1 - x0 + 3) * step_, (y1 - y0 + 3) * step_}, area_);
+      regions_.push_back({.at = {rx / count, ry / count}, .light = light, .size_px = width, .label = label, .box = box});
     }
   }
   return regions_;
 }
 
-GlintSpot GlintFinder::measure(const EyeImage& image, std::span<const int> labels, Point rough, const GlintFindParams& p) {
+GlintSpot GlintFinder::measure(std::span<const int> labels, const GlintFindParams& p) {
   GlintSpot failed;
   failed.status = Status::Failed;
-  if (gw_ <= 0 || gh_ <= 0 || !known(rough)) return failed;
+  if (gw_ <= 0 || gh_ <= 0 || labels.empty()) return failed;
   int most = 0;
   for (const int l : labels) most = std::max(most, l);
   chosen_.assign(static_cast<std::size_t>(most) + 1, 0);
   for (const int l : labels) chosen_[static_cast<std::size_t>(l)] = 1;
   auto cell = [&](int gx, int gy) { return cells_[static_cast<std::size_t>(gy) * static_cast<std::size_t>(gw_) + static_cast<std::size_t>(gx)]; };
-  // Measured in a square around it, on the smoothed image, on the glint's own pixels: those of its region's blocks and of the blocks touching them (its rim, below the
-  // block threshold, still has bright pixels). Nothing else bright in the square counts (the lit skin, a bright fleck of the iris).
+  // Measured on the smoothed image, on the glint's own pixels: those of its region's blocks and of the blocks touching them (its rim, below the block threshold, still has
+  // bright pixels), read where they are (the regions' boxes, joined). Nothing else bright counts (the lit skin, a bright fleck of the iris).
   const int step = step_;
   const Rect area = area_;
   auto block_of = [&](int d) { return d >= 0 ? d / step : -((step - 1 - d) / step); };  // rounded down
@@ -181,11 +183,19 @@ GlintSpot GlintFinder::measure(const EyeImage& image, std::span<const int> label
     }
     return false;
   };
-  const int r = std::max(1, static_cast<int>(std::lround(p.roi_radius)));
-  const Rect box = square(rough.x, rough.y, r, eye_region(image));
-  if (box.empty()) return failed;
-  smoothed_.compute(image, box, p.blur);
-  GlintSpot spot = measure_spot(smoothed_, smoothed_.area(), p.threshold, p.min_diameter, own);
+  Rect where;
+  for (const GlintRegion& r : regions_) {
+    if (r.label > most || !chosen_[static_cast<std::size_t>(r.label)]) continue;
+    if (where.empty()) {
+      where = r.box;
+    } else {
+      const int x0 = std::min(where.x, r.box.x), y0 = std::min(where.y, r.box.y);
+      const int x1 = std::max(where.x + where.width, r.box.x + r.box.width), y1 = std::max(where.y + where.height, r.box.y + r.box.height);
+      where = Rect{x0, y0, x1 - x0, y1 - y0};
+    }
+  }
+  if (where.empty()) return failed;
+  GlintSpot spot = measure_spot(smoothed_, where, p.threshold, p.min_diameter, own);
   if (spot.good() && spot.major > p.max_diameter) spot.status = Status::Failed;
   return spot;
 }

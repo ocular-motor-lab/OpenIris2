@@ -66,7 +66,6 @@ using Spot = GlintSpot;  // P4 is measured as a glint is (glint_find.hpp)
 
 struct P4Params {
   double background = 30;    ///< Brightness above this counts (the pupil threshold).
-  double roi_radius = 15;    ///< Half-width of the square where P4 is measured, px.
   double min_diameter = 0.5; ///< Narrowest width of a real P4, px.
   /// Widest P4, px (0: no limit, Ryan's rule). A brighter spot that's wider (P3, the reflection
   /// from the front of the lens, is larger than P4) is set aside and the next brightest tried.

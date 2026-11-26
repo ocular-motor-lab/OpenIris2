@@ -352,8 +352,8 @@ TEST_CASE("with sensor noise, the pupil, P1 and P4 stay sub-pixel") {
 
 TEST_CASE("P1's rough position is the largest bright region: a saturated P4 doesn't pull it away") {
   // A P4 that saturates too, over a smaller area than P1 (an image too bright for DPI, or a small,
-  // bright LED): the centroid of every bright pixel (Ryan's rule) lands between them, and the square
-  // where P1 is measured misses P1. The largest bright region is P1. (The rendered eyes' P4
+  // bright LED): the centroid of every bright pixel (Ryan's rule) lands between them, off P1. The
+  // largest bright region is P1. (The rendered eyes' P4
   // saturates only in its center at their default exposure, too little to show this.)
   Rendered r;
   dpi::Workspace w;
@@ -362,7 +362,6 @@ TEST_CASE("P1's rough position is the largest bright region: a saturated P4 does
   s.p4_sigma = 2.5;  // a saturated core about 6.5 px across, against P1's 8.4
   r.render(s);
   dpi::P1Params p = p1_params();
-  p.roi_radius = 15;
   const Point around{s.pupil_x + 2, s.pupil_y - 3};
   p.rough = dpi::P1Params::Rough::All;
   const auto all = dpi::find_p1(r.image(), around, p, w);
@@ -686,7 +685,7 @@ TEST_CASE("the DPI stages are in components.describe, with their outputs and set
   CHECK(ids(glint["outputs"]) == std::vector<std::string>{"oi/glints"});
   CHECK(has(settings(glint), "pipeline.glints.threshold"));
   CHECK(has(settings(glint), "pipeline.glints.blob.blur"));
-  CHECK(has(settings(glint), "pipeline.glints.blob.roi_radius"));
+  CHECK_FALSE(has(settings(glint), "pipeline.glints.blob.roi_radius"));  // a glint is measured on its own pixels: no window to size
   CHECK(has(settings(glint), "pipeline.glints.blob.min_diameter"));
   CHECK(has(settings(glint), "pipeline.glints.blob.max_diameter"));
   CHECK(has(settings(glint), "pipeline.glints.blob.search"));
@@ -701,7 +700,7 @@ TEST_CASE("the DPI stages are in components.describe, with their outputs and set
   const auto in = ids(p4["inputs"]);
   CHECK(has(in, "oi/glints"));
   CHECK(has(in, "oi/pupil/center"));
-  CHECK(has(settings(p4), "pipeline.dpi.p4.roi_radius"));
+  CHECK_FALSE(has(settings(p4), "pipeline.dpi.p4.roi_radius"));  // nor is P4
   CHECK(has(settings(p4), "pipeline.dpi.p4.edge_margin"));
   CHECK(has(settings(p4), "pipeline.dpi.p4.search_radius"));
   CHECK(has(settings(p4), "pipeline.pupil.threshold"));  // P4's background, shared with the pupil
@@ -851,8 +850,6 @@ TEST_CASE("P1 is the glint stage, and P4 looks for itself the same way: one sear
   }
   CHECK(find(four, "pipeline.dpi.p4.search_radius.left").label == "P4 search radius");
   CHECK(find(blob, "pipeline.glints.blob.search_radius.left").label == "Glint search radius");
-  CHECK(find(four, "pipeline.dpi.p4.roi_radius.left").label == "P4 measuring radius");
-  CHECK(find(blob, "pipeline.glints.blob.roi_radius.left").label == "Glint measuring radius");
   CHECK(find(blob, "pipeline.glints.blob.min_diameter.left").label == "Smallest glint");
   CHECK(find(blob, "pipeline.glints.blob.max_diameter.left").label == "Largest glint");
   const ParamDesc radius = find(blob, "pipeline.glints.blob.search_radius.left");

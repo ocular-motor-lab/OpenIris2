@@ -64,9 +64,6 @@ class GlintBlobStage : public Stage {
     blur_ = Param<int>{s.declare_int(d.prefix() + "blur", 0, 0, kMaxBlur, "px",
                                      "Smoothing before the threshold: the radius of a binomial kernel (about a Gaussian of σ = √(radius / 2) px). 0: none (a small glint is a few pixels; smoothing "
                                      "takes its peak below the threshold). Ryan's plugin smooths by 2, as DPI's real rig does.")};
-    roi_ = declare_radius(s, d.prefix() + "roi_radius", "Glint measuring radius", 40, 1, 200,
-                          "Where a glint is measured, not where it is looked for (that is the search radius): a square of this half-width around its rough position, "
-                          "larger than the glint and its halo.");
     std::tie(min_diameter_, max_diameter_) = declare_glint_size(s, d.prefix());
     max_count_ = Param<int>{s.declare_int(d.prefix() + "max_count", 2, 0, kMaxGlints, "",
                                           "How many glints to keep (the first, then the closest to the pupil). The ones labeled with their light are all kept, and "
@@ -98,7 +95,6 @@ class GlintBlobStage : public Stage {
     GlintsMeasure out;
     GlintFindParams p;
     p.threshold = s.get(threshold_[e]);
-    p.roi_radius = s.get(roi_[e]);
     p.min_diameter = s.get(min_diameter_[e]);
     p.max_diameter = s.get(max_diameter_[e]);
     p.blur = s.get(blur_);
@@ -155,7 +151,7 @@ class GlintBlobStage : public Stage {
     std::vector<bool> used(regions.size(), false);
     auto measure_region = [&](std::size_t i) {
       const int label[1] = {regions[i].label};
-      return finder_.measure(image, label, regions[i].at, p);
+      return finder_.measure(label, p);
     };
     // The lights' glints together, when the model placed several and the regions came from round those places: the arrangement laid on the bright regions.
     int placed = 0;
@@ -185,14 +181,8 @@ class GlintBlobStage : public Stage {
       first = choose_glint(regions, center, pick == "largest" ? GlintPick::Largest : GlintPick::Nearest);
       if (pick == "all") {
         std::vector<int> labels;
-        double sx = 0, sy = 0;
-        for (const GlintRegion& r : regions) {
-          labels.push_back(r.label);
-          sx += r.at.x;
-          sy += r.at.y;
-        }
-        const Point rough{sx / static_cast<double>(regions.size()), sy / static_cast<double>(regions.size())};
-        (void)add(finder_.measure(image, labels, rough, p), -1, 1);
+        for (const GlintRegion& r : regions) labels.push_back(r.label);
+        (void)add(finder_.measure(labels, p), -1, 1);
         std::fill(used.begin(), used.end(), true);
       } else if (first >= 0 && add(measure_region(static_cast<std::size_t>(first)), -1, 1)) {  // the first glint is the cornea's: P1, whichever light
         used[static_cast<std::size_t>(first)] = true;
@@ -230,21 +220,6 @@ class GlintBlobStage : public Stage {
     }
   }
 
-  /// A radius round a point, per eye, drawn round the first glint while it changes (the Eyes tab).
-  static EyeParam<double> declare_radius(Settings& s, const std::string& path, const char* label, double def, double min, double max, const char* help) {
-    ParamDesc d;
-    d.path = path;
-    d.label = label;
-    d.type = ParamType::Double;
-    d.default_value = def;
-    d.min = min;
-    d.max = max;
-    d.units = "px";
-    d.help = help;
-    d.preview = Preview::circle_of(Preview::Size::Radius, "oi/glints");
-    return s.declare_per_eye_param<double>(std::move(d));
-  }
-
   /// The glints' size range (UI-SPEC 13.3), per eye: the narrowest and widest a bright spot can be to be a glint. Its previews draw both round the first glint.
   static std::pair<EyeParam<double>, EyeParam<double>> declare_glint_size(Settings& s, const std::string& prefix) {
     using Size = Preview::Size;
@@ -280,7 +255,7 @@ class GlintBlobStage : public Stage {
   GlobeInputs head_;
   GlobeOf globe_of_;
   Out<out::Glints> glints_;
-  EyeParam<double> threshold_, roi_, min_diameter_, max_diameter_;
+  EyeParam<double> threshold_, min_diameter_, max_diameter_;
   Param<int> blur_, max_count_;
   Param<std::string> pick_;
   GlintSearchParams search_;

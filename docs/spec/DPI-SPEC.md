@@ -1,6 +1,6 @@
 # OpenIris 2: dual Purkinje imaging (DPI)
 
-> **2026-11-26: P1 is the core's glint detector.** `glints.p1`, `dpi/p1` and `dpi/p1_predicted` are gone: `glints.blob` is Ryan's P1 method, kept whole and generalized to every light's glint (smoothing, regions a lash apart, wide regions set aside, the measure on its own region's pixels, the options `blur`, `roi_radius`, `min_diameter`/`max_diameter`, `pick`, `search`, `search_radius`), and `dpi.p4`, `dpi.center` and `gaze.dpi` read P1 as the center of its pattern (`glints_center`: with the one light DPI has, that reflection's center). The settings are `pipeline.glints.blob.*`.
+> **2026-11-26: P1 is the core's glint detector.** `glints.p1`, `dpi/p1` and `dpi/p1_predicted` are gone: `glints.blob` is Ryan's P1 method, kept whole and generalized to every light's glint (smoothing, regions a lash apart, wide regions set aside, the measure on its own region's pixels, the options `blur`, `min_diameter`/`max_diameter`, `pick`, `search`, `search_radius`), and `dpi.p4`, `dpi.center` and `gaze.dpi` read P1 as the center of its pattern (`glints_center`: with the one light DPI has, that reflection's center). The settings are `pipeline.glints.blob.*`.
 
 
 **Status:** draft, 2026-11-09. Not yet checked on real DPI images (none are available yet).
@@ -131,9 +131,8 @@ every view's scale). **Subject** settings are per eye and shown in the Eyes tab;
 |---|---|---|---|---|
 | `pipeline.pupil.threshold` | PupilThreshold | 60 (profile: 30) | subject | approx, `pupil.centroid`, `dpi.p4` (P4's background) |
 | `pipeline.glints.threshold` | P1Threshold | 230 (profile: 245) | subject | `glints.blob` (P1) |
-| `pipeline.glints.blob.*` (`blur`, `roi_radius`, `min_diameter`, `max_diameter`, `max_count`, `pick`, `search`, `search_radius`) | P1RoiRadius, P1MinDiameter… | as [plugins.md](../plugins.md#glintsblob) | subject: roi, size, search radius | `glints.blob`: Ryan's P1 settings, the core's (7); DPI's profiles: `max_count` 1, `search` model; the real rig's: `blur` 2, as Ryan's (the core's is 0) |
+| `pipeline.glints.blob.*` (`blur`, `min_diameter`, `max_diameter`, `max_count`, `pick`, `search`, `search_radius`) | P1MinDiameter… | as [plugins.md](../plugins.md#glintsblob) | subject: size, search radius | `glints.blob`: Ryan's P1 settings, the core's (7); DPI's profiles: `max_count` 1, `search` model; the real rig's: `blur` 2, as Ryan's (the core's is 0) |
 | `pipeline.dpi.blur` | BlurRadius | 2 px | advanced | `dpi.p4` (P1's is `pipeline.glints.blob.blur`) |
-| `pipeline.dpi.p4.roi_radius` | P4RoiRadius | 15 px | subject | `dpi.p4`: where P4 is measured, labeled *P4 measuring radius* |
 | `pipeline.dpi.p4.min_diameter` | P4MinDiameter | 0.5 px | advanced | `dpi.p4` |
 | `pipeline.dpi.p4.max_diameter` | (new) | 0 (none) | advanced | `dpi.p4`: a wider spot (P3) isn't P4 (7) |
 | `pipeline.dpi.p4.edge_margin` | PupilMaskErodeRadius | 3 px | advanced | `dpi.p4` |
@@ -170,7 +169,7 @@ module and are listed with the built-in profiles while it's on
 pupil's center that moves almost as much as the pupil, while P1 moves half as much, so P4 − P1
 follows the eye's rotation (the synthetic eyes don't shift). The eyes are small (pupil radius 28 px, spots
 about 3 px across, 25 px apart), so the profile sets smaller values than Ryan's: search radius
-80 px, smoothing 1 px, P1 threshold 200 and minimum 1 px, P1 square 8 px, P4 square 6 px, P1
+80 px, smoothing 1 px, P1 threshold 200 and minimum 1 px, P1
 exclusion 8 px. Same pipeline, calibration, Monitor and Eyes tab as the rig's. P4 is off in the other synthetic
 profiles (ordinary infrared trackers rarely see it), so their results don't change.
 
@@ -210,16 +209,19 @@ Changed, on purpose:
     keeps `search` at `pupil`. No lights in the rig: around the rough pupil center. The prediction is no output now; the interface works it out where
     it draws.
   - **The first glint can be the largest region** (`pick` = `largest`), not the centroid of every bright pixel (`all`, Ryan's rule, still a choice):
-    any other reflection above the threshold (a saturated P4, a second light) pulls Ryan's centroid away from P1, and the square where P1 is measured
-    then misses it or cuts it. By light, not by blocks: P1 saturates, where a lit fleck of skin or iris barely passes the threshold.
+    any other reflection above the threshold (a saturated P4, a second light) pulls Ryan's centroid away from P1. By light, not by blocks: P1 saturates, where a lit fleck of skin or iris barely passes the threshold.
   - **A size range** (`min_diameter`, `max_diameter`, per eye, one range on the Eyes tab: *Glint size*). Ryan's has only the smallest. On a camera that
     sees the lids (the goggles; phone videos) the light saturates the skin and patches of the sclera, the largest bright regions near the pupil, and P1
     was taken there: a region wider than the largest glint isn't one. The regions are seen whole: blocks a lash apart join, and blocks beyond the search
     circle count (a region it cuts isn't judged by its part inside). On the rendered goggles P1 is about 10 px across and lit skin up to 30, so 20 px
     finds P1 on every frame without the lights' help (40 px misses some); with them, 40 px does.
-  - **Measured on its own pixels:** in the square, only those of its region's blocks and of the blocks touching them (its rim). Ryan's measures
-    everything bright in the square, which assumes P1 is alone there; with the lids and the sclera in view, lit flecks in the square made P1 wider than
-    it is. With `pick` = `all`, all the regions that can be P1 are measured, as his.
+  - **Measured on its own pixels, with no measuring window** (2026-11-26): only those of its region's blocks and of the blocks touching them (its rim), read
+    where they are. Ryan's measures everything bright in a square of half-width `P1RoiRadius` (40 px), which assumes P1 is alone there (the square is what kept the
+    rest out, and cut a glint larger than itself); with the lids and the sclera in view, lit flecks in the square made P1 wider than it is. The region
+    already says which pixels are the glint's, and `max_diameter` how wide one can be, so the setting went (no alias). With `pick` = `all`, all the regions that
+    can be P1 are measured together, as his. P4 the same: its own connected spot (the pixels above the pupil threshold joined to its brightest pixel, inside the
+    searched part of the pupil), not a square of half-width `P4RoiRadius` (15 px) around it, so a P3 or a stray bright pixel nearby that isn't joined to it doesn't
+    count; a P3 that is joined makes a spot wider than `max_diameter` and is set aside, as before. On the rendered eyes P4 is within 0.06 px of the truth, P1 within 0.15.
 - **The pupil is the core's** (`pupil.centroid`, 2026-11-17), with his idea in it: the convex
   hull, here of the rays' ends, sets aside a ray stopped by a reflection over the pupil (more than
   1 px, or 3 % of the radius, inside the hull of the others), and the edge behind it is unseen. The
@@ -250,8 +252,8 @@ Changed, on purpose:
   shows. The 6.4 mm and the 1.76 are worked out from the subject's eye's cornea and lens (`EyePopulation::purkinje`, PLUGINS-SPEC 8.5.4; they were fitted on the rendered goggles over every light layout: 6.5 and 1.73, and the optics gives them within 2 %) (one LED, two, a ring,
   one at the camera), gaze over ±20° × ±15°, and holds on the DPI camera too. The center is where
   the eye's globe shows (`globe_in_view`, as for P1); an error there moves the place only 0.16
-  times as much. Only P4's brightest pixel must be in the circle; P4 is measured on the pupil's
-  pixels around it, so one near the circle's edge isn't cut, and it must still lie inside the
+  times as much. Only P4's brightest pixel must be in the circle; P4 is measured on its own
+  spot's pixels, so one near the circle's edge isn't cut, and it must still lie inside the
   pupil. The place is its own output, `dpi/p4_predicted`, drawn as a faint cross, and the radius's
   circle around it while it's set. 0: anywhere in the pupil, as Ryan's (the basic synthetic profile:
   its eyes are drawn by their own rule, not traced).
