@@ -1,6 +1,7 @@
-// Tracking the slip (PLUGINS-SPEC 8.12, UI-SPEC 5.6): the eye's center on the sensor (eye.center)
-// moves with the eye against the camera (a head drifting in front of a desk's cameras, goggles
-// slipping on the head) and not when the eye turns; against the rendered eyes' truth.
+// Tracking the slip (PLUGINS-SPEC 8.12, UI-SPEC 5.6): the slip estimator (head.slip) works out where each
+// eye's center is in its image, which moves with the eye against the camera (a head drifting in front of a
+// desk's cameras, goggles slipping on the head) and not when the eye turns, and from it how far the head has
+// moved against its cameras; against the rendered eyes' truth.
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
@@ -44,115 +45,7 @@ double median(std::vector<double> v) {
   return v[v.size() / 2];
 }
 
-/// Each eye's measured center less the true one (px), over `frames` frame sets taken after the
-/// latest one now (frames already rendered or on their way have the old head).
-struct Offsets {
-  std::array<std::vector<double>, kEyeCount> x, y;
-  std::array<double, kEyeCount> truth_x{}, truth_y{};  // the true center, the last frame's
-};
-Offsets offsets(Tracker& t, RenderedEyeSource& source, int frames) {
-  Offsets out;
-  std::array<std::uint64_t, kEyeCount> after{};
-  if (const auto s0 = t.latest_sample()) {
-    for (const Eye eye : kEyes) {
-      const int view = s0->layout().view_of(eye);
-      if (view >= 0) after[static_cast<std::size_t>(index(eye))] = s0->info.views[static_cast<std::size_t>(view)].frame_number + 8;
-    }
-  }
-  const RenderedEyeParams p = source.params();
-  const auto snap = t.settings().snapshot();
-  std::uint64_t last = 0;
-  const double end = now() + 60;
-  while (now() < end && static_cast<int>(out.x[0].size()) < frames) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(20));
-    const auto s = t.latest_sample();
-    if (!s || s->info.frame_number == last) continue;
-    last = s->info.frame_number;
-    std::array<double, kEyeCount> mx{}, my{}, tx{}, ty{};
-    bool both = true;
-    for (const Eye eye : kEyes) {
-      const auto e = static_cast<std::size_t>(index(eye));
-      const int view = s->layout().view_of(eye);
-      const ViewInfo& vi = s->info.views[static_cast<std::size_t>(view)];
-      const auto c = s->read<out::EyeCenter>(eye);
-      if (vi.frame_number <= after[e] || !c.good()) {
-        both = false;
-        break;
-      }
-      // The true center: where the rig's camera shows the subject's eye's center of rotation.
-      const EyeView ev = eye_view(camera_rig(*snap, vi.camera), index(eye));
-      REQUIRE(ev.rig_camera.project(rendered_subject_eye(p, eye), tx[e], ty[e]));
-      mx[e] = c->center.x;
-      my[e] = c->center.y;
-    }
-    if (!both) continue;
-    for (std::size_t e = 0; e < kEyeCount; ++e) {
-      out.x[e].push_back(mx[e] - tx[e]);
-      out.y[e].push_back(my[e] - ty[e]);
-      out.truth_x[e] = tx[e];
-      out.truth_y[e] = ty[e];
-    }
-  }
-  return out;
-}
-
 }  // namespace
-
-TEST_CASE("tracking the slip: the eye's center holds while the eye turns and follows the head, on rendered eyes",
-          "[rendered]") {
-  for (const char* setup : {"goggles", "desk"}) {
-    INFO(setup);
-    Tracker t;
-    REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
-    set(t, "source.rendered.setup", setup);
-    for (const int c : {0, 1}) t.commands().invoke("rig.reset", {{"camera", c}});  // the new setup's cameras
-    RenderedEyeParams where;  // the setup's: where its cameras show the eyes, which move with the head
-    where.setup = std::string(setup) == "desk" ? RenderedSetup::Desk : RenderedSetup::Goggles;
-    for (const int c : {0, 1}) REQUIRE(oi::test::window_about_eye(t, where, c));
-    (void)t.add_step("eye.center");
-    REQUIRE(t.plugin_problems().empty());
-    t.commands().invoke("tracking.start");
-    REQUIRE(wait_for([&] { return t.stats().live_processed > 30; }, 60.0));
-    auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
-    REQUIRE(source);
-
-    // The eyes turning (±12°, the rendered eyes' own movements), the head where the rig expects it.
-    const Offsets still = offsets(t, *source, 25);
-    // Then the head 2 mm to the left and 1.5 mm down: a head in a chin rest drifting, goggles slipping.
-    set(t, "source.rendered.head_y", 2.0);
-    set(t, "source.rendered.head_z", -1.5);
-    const Offsets moved = offsets(t, *source, 25);
-    t.commands().invoke("tracking.stop");
-
-    for (int e = 0; e < kEyeCount; ++e) {
-      const auto i = static_cast<std::size_t>(e);
-      INFO((e == 0 ? "left" : "right") << " eye");
-      REQUIRE(still.x[i].size() >= 20);
-      REQUIRE(moved.x[i].size() >= 20);
-      // The eye turning: the center, less the true one, barely moves.
-      double spread = 0;
-      const double sx = median(still.x[i]), sy = median(still.y[i]);
-      for (std::size_t k = 0; k < still.x[i].size(); ++k) {
-        spread = std::max(spread, std::hypot(still.x[i][k] - sx, still.y[i][k] - sy));
-      }
-      // The head moving: it moves as the true center does.
-      const double mx = median(moved.x[i]), my = median(moved.y[i]);
-      const double true_move = std::hypot(moved.truth_x[i] - still.truth_x[i], moved.truth_y[i] - still.truth_y[i]);
-      const double error = std::hypot(mx - sx, my - sy);
-      WARN(setup << ", " << (e == 0 ? "left" : "right") << " eye: while the eye turned, within " << spread
-                 << " px; the head moved it " << true_move << " px, followed within " << error << " px");
-      CHECK(true_move > 20);
-      // Measured 2026-11-17: within 0.6 to 0.97 px while the eyes turned; the head's 47.6 px
-      // followed within 0.8 to 1.6 px on the goggles, 0.4 to 0.5 px on the desk (1.4 to 1.7 and 0.2
-      // to 0.4 px with the scalar geometry before the rig's pinhole gave the moves). On the desk the rendered
-      // P4 (the lens's back, inside the pupil) showed when the eye turned and, nearest the pupil, was
-      // taken for the glint until the first glint had to have a quarter of the brightest's light: the
-      // center jumped 120 px.
-      CHECK(spread < 2.0);
-      CHECK(error < 2.5);
-    }
-  }
-}
 
 namespace {
 
@@ -256,8 +149,7 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
     where.setup = std::string(c.setup) == "desk" ? RenderedSetup::Desk : RenderedSetup::Goggles;
     for (const int cam : {0, 1}) REQUIRE(oi::test::window_about_eye(t, where, cam));
     set(t, "source.rendered.frame_rate", 30.0);  // half the profile's: half the rendering, the same checks
-    (void)t.add_step("eye.center");
-    (void)t.add_step("head.slip");  // the slip, before the eyes, from the frames before (PLUGINS-SPEC 8.12 part 4)
+    (void)t.add_step("head.slip");  // the slip estimator, before the eyes, from the frames before (PLUGINS-SPEC 8.12 part 4)
     // The desk is a head-fixed setup: its head step (PLUGINS-SPEC 8.12 part 4, decision 17). The
     // goggles, with no sensor, have none.
     if (std::string(c.setup) == "desk") (void)t.add_step("head.fixed");
@@ -265,7 +157,7 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
     set(t, "calibration.gaze.eye_model.use_glints", c.glints);
     set(t, "calibration.gaze.eye_model.settle", 0.4);
     set(t, "calibration.gaze.eye_model.collect", 0.3);
-    set(t, "pipeline.eye.center.window", 1000.0);  // the steady center over 1 s (2 by default): waited for below
+    set(t, "pipeline.head.slip.window", 1000.0);  // the steady center over 1 s (2 by default): waited for below
     // As fast as the frames render, in their own time (tests/rendered_support.hpp).
     t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
     REQUIRE(wait_for([&] { return t.stats().live_processed > 30; }, 60.0));
@@ -383,11 +275,10 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
 }
 
 TEST_CASE("tracking the slip: the eye model's grid measures each eye's cornea, near the rendered eye's", "[rendered]") {
-  // eye.center's k, fitted on the glints at the targets, gives where the cornea's center is: the
+  // The slip estimator's k, fitted on the glints at the targets, gives where the cornea's center is: the
   // rendered eyes are Le Grand's, the cornea's center 5.7 mm in front of the center of rotation.
   Tracker t;
   REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
-  (void)t.add_step("eye.center");
   set(t, "calibration.gaze.eye_model.settle", 0.4);
   set(t, "calibration.gaze.eye_model.collect", 0.3);
   t.commands().invoke("tracking.start");

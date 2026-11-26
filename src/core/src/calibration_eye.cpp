@@ -521,7 +521,7 @@ class EyeModelCalibration : public Calibration {
         d.prefix() + "follow_head", true,
         "Follow the head: when it moves against the cameras (in a chin rest, or goggles or a headset slipping), each "
         "eye's model moves with its globe, so gaze stays right: where the head step puts the head and the slip "
-        "predicted for the frame (the Slip step, which needs the Eye's center step, glints and the rig's sensor sizes) "
+        "predicted for the frame (the Slip estimator step, which needs glints and the rig's sensor sizes) "
         "move the camera against the eye. Off: the model as calibrated; the slip is still measured and warned about.")};
     slip_ = d.can_use<out::HeadSlip>(
         "Following the head: how far it has moved against the cameras since calibration (head.slip), for this frame.");
@@ -1353,7 +1353,7 @@ class EyeModelCalibration : public Calibration {
     }
   }
 
-  /// Where eye.center puts this eye's center over the samples (their median), for the shape the model
+  /// Where head.slip puts this eye's center over the samples (their median), for the shape the model
   /// will have and the eye at `place` (the rig's frame), as the fit found it: where the head was,
   /// which gaze follows the head's moves from (PLUGINS-SPEC 8.12, part 2b). False without glints.
   bool center_seen(const std::vector<TaggedSample>& samples, int e, const Rig& rig, const EyeShape& shape, const EyePopulation& pop,

@@ -186,26 +186,41 @@ class HeadSlipStage : public FrameSetStage {
   [[nodiscard]] std::string name() const override { return "head.slip"; }
 
   void declare(Declarations& d) override {
-    d.describe("Slip", "How far the head moved against its cameras since calibration",
+    d.describe("Slip estimator", "How far the head moved against its cameras since calibration",
                "How far the head has moved against its cameras since the 3D eye model was calibrated: a head "
                "drifting in a chin rest, goggles or a headset slipping on the head. From where each eye's center is "
-               "in its image (the Eye's center step) against where it was while the calibration collected. It "
-               "changes slowly, so it's worked out from the frames before and given for this one: the eye model's "
-               "gaze follows it. Needs the Eye's center step and an eye model calibrated with the rig's camera "
-               "poses.",
-               "PLUGINS-SPEC 8.12 parts 2b and 4, decisions 14 and 15. Before the eyes: from the newest earlier "
-               "frame with each eye's center (oi/eye/center's steady, read from the past), each eye's place moved "
-               "along its camera's line of sight at the head's distance (eye_center_from_image), against where the "
-               "model's center_seen_px puts it; the two eyes' moves as one (head_move_from_eyes: left, up, roll), "
-               "one eye's alone with the roll held; none in the window: the last slip, held. What moved, from the "
-               "rig: the head (cameras on the world) or the cameras (on the head). Flagged beyond `range`.");
+               "in its image (worked out from the pupil and the first glint) against where it was while the "
+               "calibration collected. It is slow by design: the median over the last couple of seconds, worked out "
+               "from the frames before and given for this one, so the eye model's gaze follows a drift or a slip, "
+               "not a fast head movement (a head sensor gives that). Needs the glints (or a step that gives each eye's "
+               "center, as the DPI plugin's does), and an eye model calibrated with the rig's camera poses.",
+               "PLUGINS-SPEC 8.12 parts 2b and 4, decisions 14 and 15. Before the eyes, from the frames before. Each "
+               "eye's center in its image: q = (1 + k) glint - k pupil with the first glint (the one the 3D eye "
+               "model's pupil-to-glint vector uses), mapped about the lens's center so it moves as the center's image "
+               "does when the eye moves against the camera (slip_geometry, eye_center_in_image; k from the eye's "
+               "shape, with the rig). Its steady value: the median over `window` of the earlier frames' (at most "
+               "200 of them, evenly spread). Then each eye's place moved along its camera's line of sight at the "
+               "head's distance (eye_center_from_image), against where the model's center_seen_px puts it; the two "
+               "eyes' moves as one (head_move_from_eyes: left, up, roll), one eye's alone with the roll held; none in "
+               "the window: the last slip, held. When a step of the profile gives each eye's center (oi/eye/center: "
+               "the DPI plugin's, from P1 and P4, as its calibration kept where it saw it), those are used in place "
+               "of q. What moved, from the rig: the head (cameras on the world) or the cameras (on the head). "
+               "Flagged beyond `range`.");
     range_ = Param<double>{d.settings().declare_double(
         d.prefix() + "range", 3.0, 0.1, 20, "mm",
         "How far an eye may move since calibration before it's flagged (beyond): gaze still follows, but calibrating "
         "again is better.")};
-    d.reads_past(500, "The frames before: each eye's center, as the Eye's center step last found it.");
+    const std::string window = d.prefix() + "window";
+    (void)d.settings().declare_double(
+        window, 2000.0, 100.0, 30000.0, "ms",
+        "How slow the slip is: the median of each eye's center over this long. Longer is steadier while the eyes look "
+        "around, and follows a slip later. Read when tracking starts.", Live::Idle);
+    d.reads_past_setting(window, "The frames before: each eye's pupil and first glint, for its center over the window.");
+    pupil_ = d.reads_from_past<out::PupilCenter>("Each eye's pupil center in the frames before.", true);
+    glints_ = d.reads_from_past<out::Glints>("Each eye's first glint in the frames before.", true);
     center_ = d.reads_from_past<out::EyeCenter>(
-        "Each eye's center (steady) in the frames before, against where it was while the calibration collected.");
+        "Each eye's center in its image, when a step of the profile gives it (the DPI plugin's, from P1 and P4): the "
+        "slip is then worked out from these, and the pupil and the glint are left alone.");
     eye_model_ = d.require<out::ModelEye>("Where each eye's center was while the calibration collected (center_seen_px).");
     head_model_ = d.require<out::ModelHead>("Where the calibration found each eye (place_mm).");
     d.reads_rig("Each eye's camera's pose and the lights, for the eyes' places (PLUGINS-SPEC 8.14).");
@@ -230,25 +245,45 @@ class HeadSlipStage : public FrameSetStage {
     }
     std::array<std::optional<Vec3>, kEyeCount> moved;
     double quality = 1.0;
-    for (int k = 1; k <= c.past.count(); ++k) {
-      const SampleBlock& before = *c.past.at(k);
-      if (model != model_ || head != head_model_now_ || rig != rig_) decode(before, rig, model, head);
-      if (!on_) break;
-      bool all = true;
-      for (int e = 0; e < kEyeCount; ++e) {
+    const int count = c.past.count();
+    if (count > 0) {
+      const SampleBlock& newest = *c.past.at(1);
+      if (model != model_ || head != head_model_now_ || rig != rig_) decode(newest, rig, model, head);
+      const int stride = std::max(1, count / kMedianSamples);
+      for (int e = 0; on_ && e < kEyeCount; ++e) {
         const auto i = static_cast<std::size_t>(e);
-        if (!seen_[i] || moved[i]) continue;
-        const int view = before.layout().view_of(static_cast<Eye>(e));
-        const auto center = view >= 0 ? before.get(center_, view) : Output<out::EyeCenter>{};
-        Vec3 now;
-        if (!center.good() || !eye_center_from_image(eye_camera_[i], center->steady.x, center->steady.y, places_[i].x, now)) {
-          all = false;
-          continue;
+        const int view = seen_[i] ? newest.layout().view_of(static_cast<Eye>(e)) : -1;
+        if (view < 0) continue;
+        // This eye's center in each earlier frame (the newest first), and the median of them: the steady one.
+        xs_.clear();
+        ys_.clear();
+        double newest_quality = kNaN;
+        for (int k = 1; k <= count; k += stride) {
+          const SampleBlock& before = *c.past.at(k);
+          Point center;
+          double center_quality = kNaN;
+          if (given_) {  // a step gives it (the DPI plugin's): the same one the calibration kept as where it saw it
+            const auto given = before.get(center_, view);
+            if (!given.good()) continue;
+            center = given->center;
+            center_quality = static_cast<double>(given.header->quality);
+          } else {
+            const auto pupil = before.get(pupil_, view);
+            if (!pupil.good()) continue;
+            const auto glints = before.get(glints_, view);
+            if (!glints.good() || glints->glints.count < 1) continue;
+            center = eye_center_in_image(geometry_[i], glints->glints.items[0].position, pupil->center);
+            center_quality = static_cast<double>(pupil.header->quality);
+          }
+          if (xs_.empty()) newest_quality = center_quality;
+          xs_.push_back(center.x);
+          ys_.push_back(center.y);
         }
+        Vec3 now;
+        if (xs_.empty() || !eye_center_from_image(eye_camera_[i], median_of(xs_), median_of(ys_), places_[i].x, now)) continue;
         moved[i] = Vec3{.x = 0, .y = now.y - then_[i].y, .z = now.z - then_[i].z};
-        if (std::isfinite(center.header->quality)) quality = std::min(quality, static_cast<double>(center.header->quality));
+        if (std::isfinite(newest_quality)) quality = std::min(quality, newest_quality);
       }
-      if (all) break;  // the newest center of every eye seen
     }
     HeadMove m;
     if (on_ && head_move_from_eyes(places_, moved, held_roll_, m)) {
@@ -287,6 +322,7 @@ class HeadSlipStage : public FrameSetStage {
     model_ = model;
     head_model_now_ = head;
     rig_ = rig;
+    given_ = s.layout().input_entry(center_.producer(), center_.input()) != nullptr;
     on_ = false;
     cameras_on_head_ = false;
     seen_ = {};
@@ -306,12 +342,14 @@ class HeadSlipStage : public FrameSetStage {
       // As the eye model follows it: the eye where the calibration found it, through the rig's pinhole.
       EyeView view = eye_view(rig->camera(first.camera), places_[i]);
       view.camera = first.camera;
-      if (!slip_geometry(view, rig->camera(view.camera).lights, m.eye.shape).exact) continue;
+      const SlipGeometry geometry = slip_geometry(view, rig->camera(view.camera).lights, m.eye.shape);
+      if (!geometry.exact) continue;
       const Json& seen = ev["center_seen_px"];
       if (!eye_center_from_image(view.rig_camera, seen.value("x", kNaN), seen.value("y", kNaN), places_[i].x, then_[i])) {
         continue;
       }
       eye_camera_[i] = view.rig_camera;
+      geometry_[i] = geometry;
       // Every followed eye's camera on the head: they slipped; any on the world: the head moved.
       cameras_on_head_ = (!on_ || cameras_on_head_) && rig->camera(view.camera).head_fixed;
       seen_[i] = true;
@@ -319,18 +357,25 @@ class HeadSlipStage : public FrameSetStage {
     }
   }
 
+  static constexpr int kMedianSamples = 200;  // the steady center's median uses at most this many of the past
+
   Param<double> range_;
+  In<out::PupilCenter> pupil_;
+  In<out::Glints> glints_;
   In<out::EyeCenter> center_;
   Out<out::HeadSlip> slip_;
   ModelIn eye_model_, head_model_;
   std::shared_ptr<const Model> model_, head_model_now_;
   std::shared_ptr<const Rig> rig_;
+  bool given_ = false;            // a step of the profile gives each eye's center (oi/eye/center), not worked out here
   bool on_ = false;               // some eye can be followed
   bool cameras_on_head_ = false;  // the followed eyes' cameras are fixed to the head
   EyePlaces places_{};            // where the calibration found the eyes (else the rig's)
   std::array<bool, kEyeCount> seen_{};
   std::array<Vec3, kEyeCount> then_{};  // where each eye's center seen puts it
   std::array<Camera, kEyeCount> eye_camera_{};  // each followed eye's, the rig's
+  std::array<SlipGeometry, kEyeCount> geometry_{};  // how each followed eye's pupil and glint give its center
+  std::vector<double> xs_, ys_;                     // one eye's centers over the window, for their median
   HeadMove last_;                 // the last slip measured: held through frames with no eye's center
   bool have_ = false;
   double held_roll_ = 0.0;        // the roll when both eyes were last seen
@@ -409,7 +454,7 @@ void register_head_stages() {
          [] { return std::make_unique<HeadFixedStage>(); }});
   r.add({"head.sensor", "The head in the world from a tracker or a camera on the face: a head-free setup.",
          [] { return std::make_unique<HeadSensorStage>(); }});
-  r.add({"head.slip", "How far the head moved against its cameras since calibration, from the frames before.",
+  r.add({"head.slip", "The slip estimator: how far the head moved against its cameras since calibration.",
          [] { return std::make_unique<HeadSlipStage>(); }});
 }
 

@@ -67,7 +67,6 @@ add_library(openiris_core ${OI_CORE_LIBRARY_TYPE}
   src/rendered_eye.cpp
   src/settings.cpp
   src/smoothing.cpp
-  src/stages_eye_center.cpp
   src/stages_glints.cpp
   src/stages_eyelids.cpp
   src/stages_pupil.cpp

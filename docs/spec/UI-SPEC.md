@@ -507,7 +507,7 @@ reason; so do those that can't change while recording (the rig's).
 center on the sensor, recorded in every sample (the PI: "it should move with the head"; "on a basic
 pupil tracker that's hard, but in pupil–CR or DPI it's easy"); then the PI answered the eight
 questions (Decisions, at the end). The measure is built (2026-11-17, PLUGINS-SPEC 8.12, part 2a:
-`eye.center`, `oi/eye/center`), its k and scale from the rig's geometry rather than the typical 1.2;
+`eye.center`, `oi/eye/center`; 2026-11-26: inside the slip estimator, `head.slip`, the core step and output are gone), its k and scale from the rig's geometry rather than the typical 1.2;
 the following isn't (the PI: slip first). The 3D eye model follows the head with it (parts 2b and 4): the slip, `oi/head/slip` from `head.slip`, and the status bar's *Head moved N mm* ([7](#7-always-visible)).
 
 **Why (the PI):** for high frame rates the ROI is cropped tight around the eye, but the head can
@@ -528,7 +528,7 @@ says which way to move.
   labeled with where they really were, not with where the ROI was asked to go.
 - **Center eye** moves it once (5.2).
 
-**The eye's center on the sensor (a new measure, `oi/eye/center`):** where the eye's center of
+**The eye's center on the sensor (a new measure, `oi/eye/center`; since 2026-11-26 the core works it out inside the slip estimator, `head.slip`, and only a plugin's step gives it as an output):** where the eye's center of
 rotation is in the image, in full-sensor px. It moves when the head moves relative to the camera,
 not when the eye turns: a head estimate in camera coordinates, in every sample, recorded and sent
 like any measure, whether following is on or not.

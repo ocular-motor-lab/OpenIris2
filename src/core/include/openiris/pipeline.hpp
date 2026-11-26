@@ -247,8 +247,6 @@ class FrameSetStageRegistry : public Registry<FrameSetStageInfo> {
   [[nodiscard]] FrameSetStagePtr create(const std::string& name) const;  ///< nullptr if unknown.
 };
 
-/// Registers "eye.center": where the eye's center is in the image, the slip (PLUGINS-SPEC 8.12).
-void register_eye_center_stages();
 /// The head's frame-set steps (PLUGINS-SPEC 8.12 part 4): "head.fixed" (a head-fixed setup's head),
 /// "head.sensor" (a head-free setup's, from a tracker or the face) and "head.slip" (how far the head
 /// moved against its cameras, from the frames before); and the calibration "head.reference" (a

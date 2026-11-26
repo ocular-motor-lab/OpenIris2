@@ -161,6 +161,9 @@ TEST_CASE("models: a step fits a model as an output and reads one as an input, n
   CHECK(required("head.fixed", "oi/model/head") == false);     // else level at the origin
   CHECK(required("head.slip", "oi/model/head") == true);       // where the calibration found the eyes
   CHECK(required("head.slip", "oi/model/eye") == true);        // where each eye's center was then
+  CHECK(required("head.slip", "oi/pupil/center") == true);     // each eye's center from the pupil and the first glint
+  CHECK(required("head.slip", "oi/glints") == true);
+  CHECK(required("head.slip", "oi/eye/center") == false);      // unless a step gives it (the DPI plugin's)
   CHECK(required("gaze.pupil", "oi/model/head") == false);     // else a typical head's places
   CHECK(required("torsion.iris", "oi/model/torsion_reference") == false);  // else not measured
   // What a step fits is its output, not an input of its own.

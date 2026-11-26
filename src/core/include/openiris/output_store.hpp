@@ -422,12 +422,13 @@ class Declarations {
     declaration_.setting_folders.emplace_back(std::move(folder), std::move(note));
   }
   /// An output read from earlier frames only (DeclaredInput::past), through the samples of the
-  /// window the step declared (reads_past): `past.at(1)->get(handle, view)`. Used when there.
+  /// window the step declared (reads_past): `past.at(1)->get(handle, view)`. Used when there, unless
+  /// `required`: then a profile with no step that provides it is a problem, as for require().
   template <OutputType T>
     requires(T::kKind == OutputKind::Measure)
-  In<T> reads_from_past(std::string note = {}) {
-    declaration_.inputs.push_back({&T::def(), false, std::move(note), true});
-    return In<T>(producer_, static_cast<int>(declaration_.inputs.size()) - 1, false);
+  In<T> reads_from_past(std::string note = {}, bool required = false) {
+    declaration_.inputs.push_back({&T::def(), required, std::move(note), true});
+    return In<T>(producer_, static_cast<int>(declaration_.inputs.size()) - 1, required);
   }
   /// Display name, its short line (at most 60 characters, for lists) and the two descriptions
   /// (PLUGINS-SPEC 11.2).

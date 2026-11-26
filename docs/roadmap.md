@@ -67,7 +67,7 @@ Not ordered within a group. When one moves to Next it gets a row above.
 ### Pupil and glints
 
 - **Which glint is which** (the PI, 2026-11-17: tricky, and worth more work). Gaze from the
-  pupil-to-glint vector and the slip (`eye.center`) both need the first glint to be the cornea's
+  pupil-to-glint vector and the slip (`head.slip`) both need the first glint to be the cornea's
   reflection (P1). `glints.blob` takes it to be the spot nearest the pupil with at least a quarter
   of the brightest's light, a fixed rule tuned on rendered eyes only
   ([PLUGINS-SPEC 8.12](spec/PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head),

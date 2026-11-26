@@ -386,7 +386,7 @@ bool eye_center_from_image(const Camera& camera, double x, double y, double forw
 void camera_seen_from(const Camera& camera, const Vec3& center, double& azimuth, double& elevation, double& distance);
 
 struct EyeView;
-/// How the pupil and the first glint move, for the eye's center (eye.center, PLUGINS-SPEC 8.12): an
+/// How the pupil and the first glint move, for the eye's center (the slip estimator, head.slip, PLUGINS-SPEC 8.12): an
 /// eye of shape `shape` with its camera and the nearest light where the rig puts them. center =
 /// A + (q − A)·scale with q = (1 + k)·glint − k·pupil: k cancels the eye turning, and scale makes
 /// q's moves the center's image's when the eye moves against the camera.

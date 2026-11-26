@@ -60,9 +60,9 @@ class EyeModelSignal {
     xy.clear();
   }
   /// Where its numbers put the eye's center in the image, for an eye of shape `shape` (the one the
-  /// fit gives), as the plugin's own eye-center step gives oi/eye/center: what a fit keeps as where
+  /// fit gives), as the plugin's own eye-center step gives oi/eye/center (which the slip estimator uses when a step gives it): what a fit keeps as where
   /// it saw the center (center_seen_px), so the slip compares like with like. False: the eye model's
-  /// own (the pupil and the first glint, eye.center). `population`: the subject's kind of eye.
+  /// own (the pupil and the first glint, as head.slip works it out). `population`: the subject's kind of eye.
   virtual bool center(const std::vector<double>& signal, const EyeShape& shape, const EyePopulation& population, Point& c) const {
     (void)signal;
     (void)shape;

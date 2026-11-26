@@ -743,8 +743,8 @@ distorted by the eye's rotation and the camera's projection, which the model und
 **Head-mounted and VR** uses the infrared set's eye stages. The cameras move with the head, so the
 eye in the head frame is the result; the head in the world (walking, VR) comes from the headset
 through `head.sensor` (Varjo's source gives it, [9.1](#91-a-sources-own-outputs),
-[VARJO-SPEC](VARJO-SPEC.md)), and the headset slipping is followed from the glints (`eye.center`,
-`head.slip`, 8.12). Headsets that give only their own gaze come in through a source that outputs
+[VARJO-SPEC](VARJO-SPEC.md)), and the headset slipping is followed from the glints (`head.slip`, the slip
+estimator, 8.12). Headsets that give only their own gaze come in through a source that outputs
 measures ([9](#9-frame-sources)). *Not built:* the head from an IMU ([15](#15-open-questions)); the
 globe refitted slowly from the pupil's ellipses; a VR display (`oi/model/viewing` from the
 application) or a scene camera (whose projection needs how far the subject looks); targets the
@@ -1061,7 +1061,7 @@ it, no width leaves it to the data alone. The widths are settings
 | The eye's depth (forward) | where the rig says (its cameras' typed distances) | 2 mm: held unless the data clearly say otherwise |
 | The eye's place across (left, up) | where the head model or a typical head has it | 10 mm |
 | The eye's size (pupil distance) | 10.4 mm | 1 mm |
-| The cornea's center | in proportion to the size | from eye.center's k when the glints show it (8.5) |
+| The cornea's center | in proportion to the size | from the slip estimator's k when the glints show it (8.5) |
 | Kappa | 5° nasal, 0 vertical | 2° |
 | The camera's pose and lens | the rig's | held; a by-hand zero turns its axis; its center free when the rig doesn't give the sensor's size |
 
@@ -1138,7 +1138,7 @@ eye looks, here sideways for a turn aside and not at all for a turn up or down).
 - **One law for the truth and the model:** the rendered eye (`rendered_eye.cpp`, now about one fixed
   center) and the synthetic sources move their eye by the same function, so a subject drawn with
   `ρ` < 1 is the test of the fit's `ρ`, and the glints it renders are the test of the cornea's move.
-- **The slip.** The eye's center seen in the image (`eye.center`, `dpi.center`) is the rest center plus
+- **The slip.** The eye's center seen in the image (inside `head.slip`; `dpi.center`) is the rest center plus
   what the gaze moves it: today a turn aside reads as slip, up to `d · sin ψ` (0.34 mm at 20°, about
   15 px at the default camera); with the law in the model, the slip step takes it out.
 
@@ -2276,7 +2276,7 @@ there; nothing to configure. The roles are the plan (decision 6); the last colum
 |---|---|---|
 | Pupil center (required) | the eye's rotation: the pupil turns on a sphere around the globe's center | yes |
 | Pupil ellipse | the pupil's axis from its shape: the rotation without the globe's place; over many frames, the globe's center | no |
-| Glints, with the lights (8.9) | the cornea's center in 3D: follows the camera moving against the eye | to place the globe by hand; the pupil-to-glint vector (`use_glints`); the eye's center for the slip (`eye.center`, 8.12) |
+| Glints, with the lights (8.9) | the cornea's center in 3D: follows the camera moving against the eye | to place the globe by hand; the pupil-to-glint vector (`use_glints`); the eye's center for the slip (`head.slip`, 8.12) |
 | Iris size or ellipse | the eye's distance (the pixel size at the eye); its shape, the axis | the size, for the pixel size (8.13) |
 | Eye corners (webcam) | where the eye is in the head | no |
 | Torsion | the third angle of the eye's orientation | yes |
@@ -2290,9 +2290,9 @@ it finds weights near 1 and −1, a little different where the system is a littl
 7). It also fits without each optional input; gaze from such a fit is labelled `fallback` (8.8).
 
 **The eye image's points moving together** are mostly the head moving against the camera. No
-calibration takes that out itself: `eye.center` (the pupil and a glint) or `dpi.center` (P1 and P4)
-finds the eye's center in the image, and `head.slip` how far the head moved against its cameras,
-which the eye model follows (8.12).
+calibration takes that out itself: the slip estimator (`head.slip`) finds the eye's center in the
+image (from the pupil and a glint, or from `dpi.center`'s P1 and P4) and how far the head moved
+against its cameras, which the eye model follows (8.12).
 
 **Decisions (2026-11-11)**
 
@@ -2569,14 +2569,20 @@ the image (part 5).
 The PI: "first let's make sure we can track the slip"; then "the thing that moves is the head. Then
 the calibration should take head into account to adjust the centers".
 
-- **`eye.center`** (a core eye step after the pupil and the glints) gives `oi/eye/center`: where the
-  eye's center of rotation is in the image, which moves when the eye moves against the camera and
-  not when it turns ([UI-SPEC 5.6](UI-SPEC.md#56-the-roi-following-the-eye-draft)'s measure).
-  q = (1 + k)·glint − k·pupil, with the first glint (the one the eye model's pupil-to-glint vector
-  uses), mapped about the lens's center to the center's image by a 2 × 2 map
-  (`SlipGeometry::to_center`; a single scale when the rig doesn't give its sensor's size).
-  `steady` is the median over `pipeline.eye.center.window` (2000 ms): one frame's center wobbles a
-  little as the eye turns.
+- **Each eye's center in the image** is worked out inside `head.slip` (2026-11-26: the core's
+  `eye.center` step and its `oi/eye/center` are gone from the core; the PI found *Eye's center
+  (slip)* a confusing name beside *Slip*, and wanted one box that takes the information it can and
+  decides whether the head slipped). It is where the eye's center of rotation is in the image, which
+  moves when the eye moves against the camera and not when it turns ([UI-SPEC
+  5.6](UI-SPEC.md#56-the-roi-following-the-eye-draft)'s measure). q = (1 + k)·glint − k·pupil, with
+  the first glint (the one the eye model's pupil-to-glint vector uses), mapped about the lens's
+  center to the center's image by a 2 × 2 map (`SlipGeometry::to_center`; a single scale when the rig
+  doesn't give its sensor's size), for each of the frames before. The steady center is the median over
+  `pipeline.head.slip.window` (2000 ms, slow by design: the PI, "slip has to be slow, quite slow; we
+  cannot expect to estimate fast head movements in the slip box", which a head sensor does) of at most
+  200 of them, evenly spread: one frame's center wobbles a little as the eye turns. A step that gives
+  `oi/eye/center` itself (the DPI plugin's `dpi.center`, from P1 and P4, which its calibration keeps
+  as `center_seen_px`) is read in place of q when the profile has one.
 - **k and the map from the rig** (`slip_geometry`, `eye_model.hpp`): the eye's shape (the eye
   model's, else the default's) where the head model has this eye (else a typical head's), moved
   through its camera's pinhole, with the nearest light's reflection. The 3D eye model's grid fits
@@ -2586,14 +2592,14 @@ the calibration should take head into account to adjust the centers".
 - **Which glint is the cornea's** (the PI: P1 is much brighter): `glints.blob`'s first glint is the
   nearest to the pupil of the spots with at least a quarter of the brightest's light; the others
   follow, nearest first. Telling the glints apart is open (the roadmap's *Which glint is which*).
-- **Where the head was:** each fit, a grid or one target, keeps per eye where `eye.center` put the
+- **Where the head was:** each fit, a grid or one target, keeps per eye where the slip estimator puts the
   eye's center while it collected (`center_seen_px`, the median, with the shape the model will have
   where the fit found the eye).
 - **`head.slip`** (part 4c), a frame-set step before the eyes, gives `oi/head/slip` for this frame,
-  predicted from the frames before (decision 14). From the newest earlier frame with each eye's
-  center (`oi/eye/center`'s `steady`, read from the past), each eye's place moved along its
-  camera's line of sight at its depth, against where `center_seen_px` puts it: how far that eye
-  moved, left and up. The two make one move (`head_move_from_eyes`, `eye_places.hpp`): of the
+  predicted from the frames before (decision 14), read from the past (`reads_from_past`: the
+  pupil's center and the first glint, so the step needs no output of a step that runs after it).
+  From each eye's steady center, each eye's place moved along its camera's line of sight at its
+  depth, against where `center_seen_px` puts it: how far that eye moved, left and up. The two make one move (`head_move_from_eyes`, `eye_places.hpp`): of the
   point midway between the eyes, and the line between them turning (right ear down +). One eye
   seen: its move, with the roll held from when both were; none in the window: the last slip, held;
   a new calibration starts from no slip. Fields: `left`, `up`, `roll`, `moved` (how far the eye
@@ -2606,10 +2612,12 @@ the calibration should take head into account to adjust the centers".
   globe (part 5). Off: the model as calibrated, the slip still measured and warned about.
 - **The app's status bar** says *Head moved N mm* (*Cameras slipped N mm* with the cameras on the
   head), amber beyond the range.
-- DPI's center from P1 and P4 is `dpi.center` (DPI-SPEC), kept as `center_seen_px` by `gaze.dpi`.
+- DPI's center from P1 and P4 is `dpi.center` (DPI-SPEC), kept as `center_seen_px` by `gaze.dpi`; the
+  slip estimator reads it when the profile has that step. A DPI variant of the estimator, so a DPI
+  rig has one box too, waits for the DPI plugin's glint work to land.
 - *Not built:* a center seen for a model placed by hand, so the slip follows a placement by hand;
   a regression's angles following the slip (its screen points do, part 4e); the ROI following
-  (UI-SPEC 5.6); `eye.center` and `head.slip` in the built-in profiles.
+  (UI-SPEC 5.6); `head.slip` in the built-in profiles.
 
 **Part 3: the head in the world** (the head pose box of 8.11)
 
@@ -2658,7 +2666,7 @@ image coordinates to a 3D position of the globe."
 - **Two eye centers, never mixed.** A typical head's eye (`usual_eye_places()`), an average
   person's, places the cameras and lights and draws the rig; in the pipeline it is only the
   **default eye model** (decision 13), in effect until a calibration finds the eye and marked so
-  (`calibrated` false): a starting point (where DPI looks for P1 and P4, `eye.center`'s geometry),
+  (`calibrated` false): a starting point (where DPI looks for P1 and P4, the slip estimator's geometry),
   never a measure; torsion and the eyelids don't use it. The **globe** is this subject's eye, as a
   calibration found it.
 - **The globes, set in the image and lifted to 3D** by every procedure (by hand, one target, a
@@ -2710,7 +2718,7 @@ again when the settings, the eye model or the camera change, placed every frame)
   in that camera (otherwise torsion samples the image and the eyelids work without the model);
   `gaze.eye_model` moves its own eye's camera the same way, and gives a component's signal the eye
   seen orthographically where the globe is (`GlobeOf::geometry`, part 5);
-- `eye.center` builds its geometry about the eye where the calibration found it;
+- `head.slip` builds each eye's geometry about the eye where the calibration found it;
 - the eyes against the screen (the regressions' screen points, the Rig tab's solid eyes,
   Calibrate's and the screen's gaze dots): where the eye model found them, moved with the head's
   pose this frame when their camera is on the world (`eyes_with_head_pose`: the head now ∘ the head
@@ -3128,7 +3136,7 @@ of `oi/model/eye`. `gaze.eye_model` (and `gaze.dpi`) fits it beside the eye mode
 fit gives the eye model, then the head model from where it found each eye; a fit that places no eye
 takes the head model in effect out. A typical head (`kTypicalEyeDistanceMm`, 63 mm) stands in until then:
 `usual_eye_places()`, `eye_view()`. Readers: `head.fixed` (the head found), `head.slip` (each eye's
-place, with the eye model's `center_seen_px`), `eye.center`, the regressions (which no longer read
+place, with the eye model's `center_seen_px`), the regressions (which no longer read
 the eye model), the globe's accessor (`GlobeInputs`, `globe_setup`), the core aiming each fit's
 targets (`place_eye_targets`), the app's gaze dots. `head.reference`'s model, the tracker's zero, is
 `oi/model/head_reference`. `rig.eye_distance` is gone (the Rig tab's card is *Lights*); the rendered
@@ -3170,7 +3178,7 @@ change and shared by every reader; no step reads `rig.*` any more. The helpers t
 the settings (`eye_view_of()`, `eye_view_in()`, `globe_setup()`, `globe_in_view()`,
 `iris_radius_px()`); `GlobeInputs` declares it, so every step that places the globe reads it
 (`torsion.iris`, `eyelids.edges`, DPI's P1 and P4). Its readers: `gaze.eye_model`, the regressions,
-`gaze.iris`, `eye.center`, `pupil.centroid` (the largest pupil before a calibration), `head.sensor`,
+`gaze.iris`, `pupil.centroid` (the largest pupil before a calibration), `head.sensor`,
 `head.slip`. The procedures list it as an input for the cameras, not for the screen, which stays
 `rig.screen.*` (the target display's, later). In the
 Data pipeline the source's box gives it, with a line to each reader; the Rig box goes, and the
@@ -3733,6 +3741,7 @@ Decisions taken while a section was drafted are listed in that section too, with
 | 2026-11-24 | **R is the globe's radius; the pupil is in the limbus's plane** ([8.5.4](#854-the-eye-population); the PI: *"R should be the radius of the globe, the sclera. Without cornea. Otherwise is too confusing. I know that will change a lot of things"*, *"the pupil and the limbus are decoupled in depth, they shouldn't"*, *"limbus plane for now. Contains the iris and the pupil"*, *"you still also need the cornea center offset"*): the population's numbers are the cornea's center and radius, the iris's width and the pupil's **offset** behind the limbus's plane (0.46 mm Le Grand, 0.36 human: the pupil the camera sees is the cornea's image of the iris, a little in front of the real one, which is about a millimeter behind the plane, ORNL); the limbus's plane, the pupil's distance and `R` (the sclera's sphere through the limbus's ring: 12.33 and 11.44 mm; the ORNL model has 11.5) follow. **Built:** `EyeShape::from_cornea`, the population's fields and database version 2 (version 1 files are refused, saying why), the fit's shape parameters (the globe's radius, the cornea's center and radius, the offset), the Eye model tab (typed: iris, cornea's center and radius, offset; shown: `R`, editable as the size; the pupil, the limbus's plane and the apex follow). A truth outside the family, a pupil in front of its limbus's plane, is pulled toward the population's offset: one test's gaze tolerance went from 0.02 to 0.05 deg for that. The renderer's constants are unchanged (Le Grand's numbers are the entry's). |
 | 2026-11-24 | **The eye's priors as ratios; the head-level fit; the eye population** ([8.5.3](#853-the-eye-model-in-3d-through-the-cameras-lens), [8.5.4](#854-the-eye-population), [8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft) decision 9; the PI: *"the ratios is the way to go. That captures the covariance cleanly"*, *"eyeball radius is the scale"*, *"pin the depth, pitch and yaw … fit the 2 positions and 1 head roll"*, *"a database of eye models expressed this way"*; draft, not built): the six `prior.*` widths (mm, independent) give way to a scale (the eyeball's radius, 11.8 mm for the human, half the axial length) and the eye's parts as fractions of it, each with a mean and a width from an **eye population** the profile selects (`subject.population`), which the synthetic sources draw from too; the eyes' places become the eyes' distance (a multiple of `R`) and the head's pose in all six dimensions, each a deviation from where the head step puts it with a prior mean 0 and a width (the rig's, `rig.head_tolerance.*`; the PI: *"we should just use the width to control which ones are pinned"*): by default [0, a, b] for position and [0, 0, c] for orientation, so the depth, yaw and pitch are held and the left, up and roll fitted. Said where reported: while held, a head turned against the rig is in kappa and the rig's depth error in `R`; `R` per eye until depth and yaw are fitted. By hand takes the depth's width. The iris isn't fitted. The eye gets two centers, the parameter the **vertical-to-horizontal reach ratio `ρ`** (1 today; the PI: *"we need that parameter"*, *"it should be a ratio as well"*), fitted with the depth held. The whole body moves with the gaze (`Eye3D::rest_center`, `center_at(axis)`), by one coordinate-free law, the center following the horizontal part of the gaze, `s (1/ρ − 1) P_h (g − e_x)` (the pupil on an ellipsoid; no Fick or Helmholtz chain, no second parameter), the rendered and synthetic sources by the same law, no pupil-only first version. **Built (2026-11-24):** the kinematics about the visual axis with ρ and Listing's primary pitch (locked 0), the rendered eye's, the fit's scale, fractions and ρ with the head's tolerance (`rig.head_tolerance.*`) and the population (`subject.population`: `human`, `le-grand`), the six `prior.*` settings gone, the head fit of both eyes together with the eyes' distance a multiple of the radius; not the readers' default eye, the renderer drawn from a population, the Eye model tab. |
 | 2026-11-24 | **The portrait: the Eye model tab renders the kind of eye** ([8.5.4](#854-the-eye-population); the PI: *"render two eyes view from the front with a light also on the front maybe below the camera. Eye looking at infinity"*): `render_eye_portrait` (the renderer's ray tracer, the population's globe by `EyeSurfaces::from_population`), both eyes, a camera on the midline and a light below it, the lines of sight parallel; drawn again on a thread when a number changes, the old picture staying until the new one is ready; `openiris2-render --portrait FILE [--population NAME]`. Tests: the pupils dark and mirrored about the middle, the same eye at twice the size the same picture, a wider pupil range bigger pupils. Not shown: vertical kappa, a slit pupil. |
+| 2026-11-26 | **One box for the slip: the slip estimator** ([8.12](#812-the-eyes-places-parallax-and-the-head), part 2; the PI: "that center name is very confusing. I kinda want one box that gets whatever info it can and determines if the head has slipped", and *Slip estimator* for its name). `head.slip` works each eye's center out itself from the pupil and the first glint of the frames before, and takes its median over its own `window` (2 s): the core's `eye.center` step and `oi/eye/center` as the core's output are gone, three boxes with the head step become two. A step that gives `oi/eye/center` (the DPI plugin's `dpi.center`) is read in its place; a DPI variant of the estimator waits for the DPI plugin's glint work to land. The slip is slow by design (the PI: "slip has to be slow, quite slow"); depth in it only as far as the eyes' distance can tell, as in a drift correction, is not built. Agreed, not built: the slip is booked by the camera's mounting, in the head's pose for cameras on the world (`head.fixed` adds it) and as an offset of the head-fixed rig for cameras on the head (the globe applies it), and a third mounting, fixed to nothing (a handheld phone), with the head's pose in the camera's frame measured every frame and no slip. |
 | 2026-11-24 | **DPI reads the population's lens: P1 and P4 from the optics** ([8.5.4](#854-the-eye-population); the PI: *"explain again why the P1 − P4 has some coefficients?"*, *"I think it should use the current eye model lenses"*, then *"DPI now"*): the sphere P4 − P1 turns on (6.5 mm) and how P4 follows the light against P1's offset (1.73), constants fitted on the rendered Le Grand eye, are the cornea's and the lens's geometry: `EyePopulation::purkinje()` traces P1 (the cornea as a convex mirror) and P4 (the lens's back as a concave mirror, back out through the lens and the cornea) paraxially and gives 6.43 mm and 1.76 for Le Grand's eye, 1–2 % from the fitted numbers. DPI's P4 prediction, its eye center from P1 and P4 and `gaze.dpi`'s average eye take them from the subject's population (`Purkinje`, scaled with the eye model's size); the `EyeModelSignal` interface gives its `fit` and `center` the population. A lens that gives no P4 (or P4 − P1 that does not turn with the eye) gives no prediction and no center, and says so. **Le Grand's lens is 4.0 mm thick, as the renderer draws it** (the entry said 3.6). For the other kinds of eye the sphere comes out 5.8 (rhesus), 2.6 (marmoset), 2.1 (cat), 1.0 (rat), 0.2 (mouse), −0.9 (ferret), on lens numbers that are stand-ins and that the renderer does not draw yet. Not done: the renderer's lens surfaces and indices from `optics`; the pupil regression's average eye is still Le Grand's 10.4 mm. |
 | 2026-11-24 | **R changes only when R is typed; the cornea's center follows** ([8.5.4](#854-the-eye-population); the PI, relayed by the species session: *"i don't mind either. Just R should not change"*, then *"Yes, C1 follows R"*): `R`, the sclera's sphere about B, was derived from the cornea's center and radius and the iris's width, so editing any of them moved it. Four numbers (`R`, `C1`, `rc`, the iris's width) have three degrees of freedom; now the **cornea's center is the one that follows**: `C1 = sqrt(R² − (iris/2)²) − sqrt(rc² − (iris/2)²)`, so the ring of the iris's width is on the globe and the cornea's sphere goes through it. `EyePopulation::radius_mm` is `R`; `cornea_offset.mean` is derived (`derive_cornea_center()`, done by `set_mm` of the cornea's radius or the iris, never set), its `sd` is the entry's (how far a calibration may move it) and an entry's `mean` is optional and checked (within 0.0001). Editing the cornea's radius moves `C1` and the apex and leaves `R`, the limbus's plane and the pupil's distance where they are; editing the iris's width moves `C1`, the limbus's plane and the pupil's distance (the ring moves on the globe) and leaves `R`; typing `R` scales every part, `C1` too. The fit is as it was (its priors are the population's: `C1`'s mean is the derived one, its width the entry's, and the fit may still move `C1` apart from `R`, which the eye model keeps as shape, not as `R`). The Eye model tab types `R`, the iris's width, the cornea's radius and the pupil's offset; the cornea's center shows dim, its spread typed. `populations/eye-models.json` has no `cornea_offset` mean; the species file's means agree to 0.00001 and are checked. |
 | 2026-11-25 | **The cornea's cap is for tracking, not for the fit** ([8.5.3](#853-the-eye-model-in-3d-through-the-cameras-lens); the PI: *"the criteria about cap limit should be used during tracking only, no fit. But of course, if there is no glint and we are fitting pupil-CR then that sample cannot be used. The fit uses other tools to remove outliers like robust fitting or outlier detection"*): `eye_glint` returns false when the reflection falls beyond the cornea's cap (the limbus, 48.6° for Le Grand's eye: there it is the sclera's, not the cornea's). In the grid's joint fit the first residual with the start eye had a corner target 0.66° beyond the cap, so `nearest_glint` found no light, the residual could not be built, and the whole fit gave up (`the targets are out of the model's reach`, test 63). **The fit now predicts the reflection on the cornea's sphere without the cap** (`eye_glint(…, cap = false)`, `nearest_glint(…, false)` in the fit's residual); a glint it can't explain is left to the clip-and-refit outlier rules, and an observation without a measured glint is not used for the glint terms, as before. Tracking (gaze from the vector, the glint and P1 predictions) keeps the cap. **Decided, not built:** the core glint stage and DPI's `glints.p1` share one search with the same options: the model's prediction (the cap deciding whether there is one) and a search size S around it, no prediction falling back to a search around the pupil; S in mm, from the scale the globe in view gives (`GlobeInView::mm_per_px`: the head pose, the calibration's and the slip's), not in pixels or pupil radii; and more settings to follow in mm. |
@@ -4477,7 +4486,7 @@ and blinks, where it may want its own) doesn't belong in the core, where it can'
 |---|---|
 | The engine, the registries, the loader and the catalog, settings, profiles, recording and replay, the log, the remote API | Everything else plugs into them |
 | The sources that play files and test: video files and the sample videos, recordings, the basic synthetic eyes and the rendered eyes; webcams | Playing a file is the engine's ([SPEC 16](SPEC.md#16-offline-processing)); every test runs on synthetic eyes; webcams need only OpenCV's video module |
-| One infrared path: `pupil.centroid.approx` (the first pass), `pupil.centroid`, `glints.blob`, `eyelids.edges`, `eye.center`, `torsion.iris`; the calibration `gaze.eye_model` (with torsion's reference) | A plain build tracks, calibrates and measures torsion; the live path's reference speed |
+| One infrared path: `pupil.centroid.approx` (the first pass), `pupil.centroid`, `glints.blob`, `eyelids.edges`, `torsion.iris`; the calibration `gaze.eye_model` (with torsion's reference) | A plain build tracks, calibrates and measures torsion; the live path's reference speed |
 | `gaze.pupil` (the regression on the pupil, and a glint) | The usual method, and the webcam path's (21.10, decision 11) |
 | The head: `head.fixed`, `head.sensor`, `head.slip`, `head.reference` | One head step per setup ([8.12](#812-the-eyes-places-parallax-and-the-head), decisions 16 and 17) |
 | The shared math: the regression ([8.6](#86-one-regression-for-gaze)), the eye model's geometry, both eyes' gaze ([20](#20-gaze-each-eye-both-together-and-vergence)) | Plugins use it (`gaze.dpi` and `gaze.embedding` the regression) |
@@ -4869,7 +4878,7 @@ much time they read.**
 |---|---|---|
 | The pupil, glints, gaze: one frame | 0 | 0 |
 | The infrared eyelids ([24](#24-infrared-eyelids-the-first-step-that-reads-over-time)) | 2 s | 0 (24.8, decision 5) |
-| The eye's steady center (`eye.center`, `dpi.center`); the head's slip (`head.slip`) | 2 s (`window`); 500 ms | 0 |
+| The slip estimator (`head.slip`): each eye's steady center and the slip | 2 s (`window`) | 0 |
 | Smoothing gaze, zero phase (`gaze.smooth`) | 20 ms (`window`) | the same |
 | *Not built:* a sensor at the frame set's time: newest before; interpolated | one sensor period | 0; one sensor period |
 | *Not built:* saccades; filling a blink's gap | its window | its decision delay; the longest blink |

@@ -9,7 +9,7 @@ code copied:
 |---|---|
 | `glints.p1` | P1, the corneal reflection (`dpi/p1`), searched where the rig's light puts it (`dpi/p1_predicted`), also as the eye's glint labeled P1 |
 | `dpi.p4` | P4, the reflection from the back of the lens (`dpi/p4`), searched where P1 and the pupil put it (`dpi/p4_predicted`), and the DPI signal P4 − P1 (`dpi/p4_p1`) |
-| `dpi.center` | the eye's center from P1 and P4 (`oi/eye/center`), for the slip |
+| `dpi.center` | the eye's center from P1 and P4 (`oi/eye/center`), which the core's slip estimator (`head.slip`) reads when it is there |
 
 The pupil comes from the core's `pupil.centroid`, which took the idea of Ryan's pupil step: the
 pupil is convex, so a reflection over its edge doesn't dent it.

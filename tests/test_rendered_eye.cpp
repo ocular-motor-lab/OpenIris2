@@ -915,9 +915,8 @@ struct TorsionCase {
   /// movements, which a percentile of them follows from run to run.
   int frames = 80;
   /// After the reference, the goggles slip: the head 2 mm to the left, 1.5 mm down and rolled 2°
-  /// (right ear down) against their cameras. Followed: with the eye's center and the slip
-  /// (eye.center, head.slip) in the pipeline, so the eye model torsion reads is placed where the
-  /// globe is now.
+  /// (right ear down) against their cameras. Followed: with the slip estimator (head.slip) in the
+  /// pipeline, so the eye model torsion reads is placed where the globe is now.
   bool slip = false;
   bool follow = true;
   double roll = 2.0;  ///< deg: how far the goggles roll when they slip
@@ -957,9 +956,8 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
       }
     }
     if (c.follow) {
-      (void)t.add_step("eye.center");
-      REQUIRE(set.set("pipeline.eye.center.window", 1000.0).empty());  // the steady center over 1 s: waited for below
-      (void)t.add_step("head.slip");  // the slip, before the eyes, from the frames before (PLUGINS-SPEC 8.12 part 4)
+      (void)t.add_step("head.slip");  // the slip estimator, before the eyes, from the frames before (PLUGINS-SPEC 8.12 part 4)
+      REQUIRE(set.set("pipeline.head.slip.window", 1000.0).empty());  // the steady center over 1 s: waited for below
     }
   }
   t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model"})}});

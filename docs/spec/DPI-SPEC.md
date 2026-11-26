@@ -163,7 +163,7 @@ module and are listed with the built-in profiles while it's on
   Camera"). Which camera is which eye: `source.spinnaker.camera0.serial` and `camera1.serial`
   (empty: the order Spinnaker lists them); set them and save the profile under your own name.
 - **Pipeline:** `head.fixed` before the eyes; `pupil.centroid.approx` → `glints.p1` → `pupil.centroid` →
-  `dpi.p4`. The slip's steps (`dpi.center`, `head.slip`) are there to add, off by default.
+  `dpi.p4`. The slip's steps (`dpi.center`, `head.slip`, the slip estimator) are there to add, off by default.
 - **Settings:** Ryan's defaults (pupil threshold 30, P1 threshold 245, the rest as in 5).
 - **Calibration:** `gaze.dpi`: the 3D eye model with P1 and P4 (9), 9 targets at ±8°; no correction
   unless chosen (PLUGINS-SPEC 8.5).
@@ -345,7 +345,7 @@ image, before any calibration: the default eye model): P1 within 0.65 px, its pl
 0.25 mm; P4 within 0.1 px, its place within 0.03 mm. On the DPI camera, fixed to the world, through
 the tracker with its profile and the eyes looking around: P1's place within 0.03 mm, P4's within
 0.09 mm (before the default eye model, the eye taken to face the camera put P1's about 2 mm off).
-With the eye model calibrated by one target, `head.fixed`, `eye.center` and `head.slip`, the head
+With the eye model calibrated by one target, `head.fixed` and `head.slip` (with `dpi.center`), the head
 drifting 1.5 mm left and 1 mm down after it: the slip within 0.01 mm, P1's place within 0.02 mm and
 P4's within 0.07 mm (without the slip step, 0.80 and 0.31 mm off).
 Where P1, the pupil and the globe put P4, over 1,088 reflections (the goggles' four light layouts
@@ -402,7 +402,8 @@ inputs always, in case our fit ends up giving them different weights, or a nonli
 - **The slip from P1 and P4,** not the glint and the pupil (whose center drifts with its size): a dpi
   step gives the eye's center (`oi/eye/center`) from 1.88 P1 − 0.88 P4 (P1 − (5.7 / 6.5)(P4 − P1): in
   a typical eye P1 moves 5.7 mm × sin θ as the eye turns, P4 12.2 mm, and that mix doesn't move).
-  `head.slip` reads it as it reads `eye.center`'s.
+  `head.slip` reads it in place of the center it works out itself from the pupil and the glint (2026-11-26: the core's
+  `eye.center` step is gone; a DPI variant of the slip estimator, one box for a DPI rig, waits for the glint work).
 - **The DPI profiles** get `head.fixed` (the DPI camera is on the world). The slip's steps (the dpi
   eye-center step and `head.slip`) are there to add, off by default (the PI: "keep slip disabled by
   default. I want to add the machinery for it … Most tests should go without it").

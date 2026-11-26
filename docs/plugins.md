@@ -58,7 +58,6 @@ frame goes through them, then its profiles.
 | [`glints.blob`](#glintsblob) | eye stage | eye image, approximate pupil | glints |
 | [`pupil.centroid`](#pupilcentroid) | eye stage | eye image, approximate pupil | pupil center, size, contour |
 | [`eyelids.edges`](#eyelidsedges) | eye stage | eye image, pupil (glints, iris and the eye model, if there) | the lids, how open the eye is, the eye's corners |
-| [`eye.center`](#eyecenter) | eye stage | pupil, glints | the eye's center in the image: the slip |
 | [`torsion.iris`](#torsioniris) | eye stage | eye image, pupil, eye model, torsion reference | torsion |
 | [`gaze.eye_model`](#gazeeye_model) | calibration | pupil (or pupil-glint), the rig (and its screen for the targets), or a frame placed on by hand | gaze angles, direction, eye orientation; the torsion reference |
 | [`gaze.pupil`](#gazepupil) | calibration | pupil (and a glint, if there), the rig (and its screen for the targets) | gaze angles, screen point |
@@ -437,22 +436,6 @@ for a file, its first frame when processed from the start, as both passes of `op
 | `pipeline.head.skin.opening_height` | 0.56 | 0–1 | How tall it is: a fraction of the region's height. |
 | `pipeline.head.skin.min_match` | 0.5 | 0–1 | How alike the skin must be to the first frame's, once aligned, to count as found. |
 
-### eye.center
-
-**For users:** Where the eye's center of rotation is in the image, every frame. It moves when the eye moves against the camera (the head in a chin rest, goggles or a headset slipping on the head), not when the eye turns, so it tracks the slip. Its steady center, the median over the last 2 s, is what the [3D eye model](#gazeeye_model) follows the head with. Needs the glints: with the pupil alone, a frame can't tell a slip from the eye turning.
-
-**For developers:** q = (1 + k) glint - k pupil, with the first glint (the one the 3D eye model's pupil-to-glint vector uses), mapped about the lens's center so it moves as the center's image does when the eye moves against the camera: the eye looking straight ahead where the rig puts it, moved through the rig's pinhole with the nearest light's reflection, gives how far its pupil, glint and center move per mm, and so the map from q's moves to the center's (`slip_geometry`, `to_center`); a scalar scale from the camera's and the nearest light's distances when the rig doesn't give its sensor's size. k from the eye's shape (the 3D eye model's, whose grid measures the cornea with this very k; else the default eye's) with the rig, where the calibration found the eye (PLUGINS-SPEC 8.12). Steady: the median of the centers over `window`, this frame's included (at most 200 of the past). Not measured without a pupil or a glint; quality, the pupil's.
-
-| | |
-|---|---|
-| **From** | the core |
-| **Reads** | `oi/pupil/center` · `oi/glints`: the first · `oi/model/eye`: this eye's k, when fitted · `oi/model/head`: where the calibration found this eye · the rig: the eye's camera and the lights · this eye's centers over the window (the past) |
-| **Produces** | `oi/eye/center`: the eye's center of rotation in the image, px, this frame's and steady |
-
-| Setting | Default | Range | What it does |
-|---|---|---|---|
-| `pipeline.eye.center.window` | 2000 ms | 0–30000 | How far back the steady center looks: the median of the centers over this long. Longer is steadier while the eye looks around, and follows a slip later. 0: this frame's center. Read when tracking starts. |
-
 ### torsion.iris
 
 **For users:** How much each eye rotates about its line of sight, from the pattern of the iris read through the [3D eye model](#gazeeye_model): its procedures set the reference with the model, each from its own frame (by hand, the frame held; from eye movements, its reference moment; a grid, the center target's steadiest frame; 1 target when there's none, or with *Also set the torsion reference* checked); its run is saved, the iris's crop and pattern and all, and *Load a calibration…* puts it back. The *Demo video* profile loads its eye models and a 1 target that sets one. Without an eye model there's no torsion. The iris's distortion is undone (the eye model placed where the eye is now), and it's the eye's own torsion, its deviation from Listing's law, in the camera's frame (*Raw torsion*); the 3D eye model's calibration builds the eye's orientation from it, whose third angle (Fick) is the torsion in the head (*Torsion*), so a head rolling before the camera or goggles slipping isn't counted; both eyes' give the torsional vergence. The iris is read through the model's cornea, which bends the light from it away from the camera's axis. On the ray-traced eyes: a median error of 0.02° (eyes moving ±15°), 0.05° with the lids over the iris; on the OpenIris demo videos, through their eye models (fitted by the iris from the eyes' movements), the two eyes agree within 0.27° (robust SD), both measured on 95 % of the frames. Lids, lashes and reflections over part of the iris are tolerated: the iris is matched in wedges, and a wedge that disagrees counts less. On the eye it draws nothing: the eye model's grids turn with the torsion. In debug mode (Settings, System), the Debug tab shows the iris as it reads it, unwrapped: now in gray, now as compared, and the reference.
@@ -756,7 +739,7 @@ The pupil-based gaze, and the pupil of the pupil-to-glint vector, then take it o
 so (its record's `fitted` list has `pupil_size` when the data gave the term). The glint of DPI's P1 and P4 does not have it.
 
 
-**Following the head:** when the head moves against the cameras after calibrating (drifting in a chin rest, goggles or a headset slipping), each eye's model moves with it, so gaze stays right: on the realistic synthetic eyes, a head moved 2 mm left, 1.5 mm down and rolled 2° was measured within 0.03 mm and 0.06°, and gaze stayed within about 0.25° of how good it was before the move (11° off without following, with the pupil). It needs the [Eye's center](#eyecenter) and [Slip](#headslip) steps in the profile (and glints), and the rig's sensor sizes. The status bar says how far (*Head moved N mm*, or *Cameras slipped N mm* when the rig says the cameras are fixed to the head), amber beyond the slip step's `range`: calibrate again. Which moved matters for gaze on the screen: a head that moved in front of a desk's cameras moved against the screen too; goggles that slipped didn't move the eyes against a screen in the world.
+**Following the head:** when the head moves against the cameras after calibrating (drifting in a chin rest, goggles or a headset slipping), each eye's model moves with it, so gaze stays right: on the realistic synthetic eyes, a head moved 2 mm left, 1.5 mm down and rolled 2° was measured within 0.03 mm and 0.06°, and gaze stayed within about 0.25° of how good it was before the move (11° off without following, with the pupil). It needs the [Slip estimator](#headslip) step in the profile (and glints), and the rig's sensor sizes. The status bar says how far (*Head moved N mm*, or *Cameras slipped N mm* when the rig says the cameras are fixed to the head), amber beyond the slip step's `range`: calibrate again. Which moved matters for gaze on the screen: a head that moved in front of a desk's cameras moved against the screen too; goggles that slipped didn't move the eyes against a screen in the world.
 
 **Calibrate by hand** places the model with no targets to look at: for videos with no calibration,
 and eyes that can't look at targets (infants, low vision, nystagmus, an eye that deviates,
@@ -806,7 +789,7 @@ Its camera's place and the pixel size at the eye start from the rig ([*The rig*]
 | `calibration.gaze.eye_model.settle` | 0.6 s | 0.05–5 | After a target appears, time for the eye to get there before collecting. |
 | `calibration.gaze.eye_model.collect` | 0.8 s | 0.05–10 | Collected per target. |
 | `calibration.gaze.eye_model.torsion_with_one_target` | off |  | Drift correction also sets the torsion reference, from its best frame at the target; it always does when there's none. Off, a drift check keeps torsion's zero. In Calibrate: *Also set the torsion reference*, under 1 target, checked and locked while none is in effect. |
-| `calibration.gaze.eye_model.follow_head` | on |  | Follow the head: when it moves against the cameras (in a chin rest, or goggles or a headset slipping), each eye's model moves with its globe, so gaze stays right: where the head step puts the head and the slip predicted for the frame (the [Slip](#headslip) step, which needs the Eye's center step, glints and the rig's sensor sizes) move the globe, and the model's center and its camera, as seen from the globe, with it. Off: the model as calibrated; the slip is still measured and warned about. |
+| `calibration.gaze.eye_model.follow_head` | on |  | Follow the head: when it moves against the cameras (in a chin rest, or goggles or a headset slipping), each eye's model moves with its globe, so gaze stays right: where the head step puts the head and the slip predicted for the frame (the [Slip estimator](#headslip) step, which needs glints and the rig's sensor sizes) move the globe, and the model's center and its camera, as seen from the globe, with it. Off: the model as calibrated; the slip is still measured and warned about. |
 
 ### gaze.pupil
 
@@ -957,16 +940,16 @@ reference tracker), on `oi/iris/center`.
 
 ### head.slip
 
-**For users:** How far the head has moved against its cameras since the 3D eye model was calibrated: a head drifting in a chin rest, goggles or a headset slipping on the head. From where each eye's center is in its image (the [Eye's center](#eyecenter) step) against where it was while the calibration collected. It changes slowly, so it's worked out from the frames before and given for this one, before the eyes: the eye model's gaze follows it. On the realistic synthetic eyes, a head moved 2 mm left, 1.5 mm down and rolled 2° was measured within 0.03 mm and 0.05°. Needs an eye model calibrated with the rig's camera poses (the rig's sensor sizes), and glints.
+**For users:** The slip estimator. How far the head has moved against its cameras since the 3D eye model was calibrated: a head drifting in a chin rest, goggles or a headset slipping on the head. From where each eye's center is in its image (worked out from the pupil and the first glint) against where it was while the calibration collected. It is slow by design: the median over the last couple of seconds (`window`), worked out from the frames before and given for this one, before the eyes, so the eye model's gaze follows a drift or a slip, not a fast head movement (a head sensor gives that). On the realistic synthetic eyes, a head moved 2 mm left, 1.5 mm down and rolled 2° was measured within 0.03 mm and 0.05°. Needs an eye model calibrated with the rig's camera poses (the rig's sensor sizes), and glints; with a DPI rig, the DPI plugin's `dpi.center` gives each eye's center in its place.
 
-**For developers:** PLUGINS-SPEC 8.12 parts 2b and 4, decisions 14 and 15. A frame-set step that reads the past: from the newest earlier frame with each eye's center (`oi/eye/center`'s steady, an input read from earlier frames), each eye's place moved along its camera's line of sight at the head's distance, against where the model's `center_seen_px` puts it; the two eyes' moves as one (left, up, roll), one eye's alone with the roll held; none in its window, the last slip held. What moved, from the rig: the head (cameras on the world) or the cameras (on the head).
+**For developers:** PLUGINS-SPEC 8.12 parts 2b and 4, decisions 14 and 15. A frame-set step that reads the past (`reads_from_past`, so it needs no output of a step after it): each eye's center in its image from the earlier frames' pupil and first glint, q = (1 + k) glint - k pupil mapped about the lens's center so it moves as the center's image does when the eye moves against the camera (`slip_geometry`, `eye_center_in_image`; k from the eye's shape, the 3D eye model's, whose grid measures the cornea with this very k, else the default eye's), its steady value the median over `window` of at most 200 of them; each eye's place moved along its camera's line of sight at the head's distance, against where the model's `center_seen_px` puts it; the two eyes' moves as one (left, up, roll), one eye's alone with the roll held; none in its window, the last slip held. A step that gives `oi/eye/center` (the DPI plugin's) is read in place of q. What moved, from the rig: the head (cameras on the world) or the cameras (on the head).
 
 | | |
 |---|---|
 | **From** | the core |
-| **Reads** | `oi/eye/center` of the frames before: each eye's center, steady · `oi/model/head`: where the calibration found each eye · `oi/model/eye`: each eye's center then · the rig: each eye's camera's pose and the lights |
+| **Reads** | `oi/pupil/center` of the frames before: each eye's pupil · `oi/glints` of the frames before: each eye's first glint · `oi/eye/center` of the frames before (if a step gives it): each eye's center · `oi/model/head`: where the calibration found each eye · `oi/model/eye`: each eye's center then · the rig: each eye's camera's pose and the lights |
 | **Produces** | `oi/head/slip`: how far the head has moved against its cameras since calibration (left, up, roll; the farthest eye; what moved; within or beyond the range) |
-| **Settings** | `pipeline.head.slip.range` (3 mm, 0.1–20): how far an eye may move before it's flagged, beyond: gaze still follows, but calibrating again is better |
+| **Settings** | `pipeline.head.slip.range` (3 mm, 0.1–20): how far an eye may move before it's flagged, beyond: gaze still follows, but calibrating again is better · `pipeline.head.slip.window` (2000 ms, 100–30000): how slow the slip is, the median of each eye's center over this long; longer is steadier while the eyes look around, and follows a slip later; read when tracking starts |
 
 ### head.reference
 
