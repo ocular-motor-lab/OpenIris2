@@ -6916,7 +6916,7 @@ class App {
     float zoom = 1.0f;
     double view_x = 0, view_y = 0;  // the middle of what's shown when zoomed
     int drag = 0;  // what the mouse holds: 1 the globe, 2 its edge, 4 the inner corner, 5 the outer, 6 the iris's edge
-    double press_mm = 0, press_r = 0, press_cx = 0, press_cy = 0, press_iris = 0;  // an edge taken: the size, where
+    double press_globe_mm = 0, press_r = 0, press_cx = 0, press_cy = 0, press_iris = 0;  // an edge taken: the globe's radius (mm), where
     // How what's placed shows (calibration.preview): the eye as Apply would place it, turned by the
     // pupil (`turned`; none: the globe's outline alone), drawn as the eye mark draws it; or why it
     // isn't placed.
@@ -7979,14 +7979,22 @@ class App {
   }
   /// The globe made the size the pixel size `mm_per_px` gives it, its corners as far from its center
   /// in proportion.
-  static void placing_resize(PlacingEye& e, double mm_per_px) {
-    const double f = e.mm_per_px / mm_per_px;
-    e.mm_per_px = mm_per_px;
-    if (!e.corners) return;
-    e.inner_x = e.cx + f * (e.inner_x - e.cx);
-    e.inner_y = e.cy + f * (e.inner_y - e.cy);
-    e.outer_x = e.cx + f * (e.outer_x - e.cx);
-    e.outer_y = e.cy + f * (e.outer_y - e.cy);
+  /// The iris's true width the globe is drawn with: as previewed (what shows the iris as it looks through the eye placed), else the subject's expected one.
+  static double placing_iris_mm(const PlacingEye& e) { return std::isfinite(e.shown_iris_mm) ? e.shown_iris_mm : e.iris_mm; }
+
+  /// The globe's radius now, mm: the sphere through the limbus (oi::EyeShape::globe_radius_mm), as drawn.
+  static double placing_globe_radius(const PlacingEye& e) {
+    const double iris_mm = placing_iris_mm(e);
+    return iris_mm > 0 ? oi::eye_outline(e.shape, iris_mm).globe_radius_mm : NAN;
+  }
+
+  /// Sizes the globe: its radius `radius_mm`, the cornea's center following (EyeShape::with_globe_radius: the globe's radius is the eye's size), the iris's true
+  /// width as it is. Not the pixel size: with the iris's width in the image set, an eye moved nearer or farther is drawn with the same iris, and the globe round
+  /// it with the same width (the cornea's shape ties the two), so sizing by the pixel size changed nothing the hand could see (the PI, 2026-11-25: "something is
+  /// pinning the globe size").
+  static void placing_set_globe_radius(PlacingEye& e, double radius_mm) {
+    const double iris_mm = placing_iris_mm(e);
+    if (iris_mm > 0) e.shape = e.shape.with_globe_radius(iris_mm, radius_mm);
   }
 
   /// What's placed, as calibration.place takes it: the eye model as placed, with how wide the iris
@@ -8252,7 +8260,7 @@ class App {
       const float to_edge = has_globe ? static_cast<float>(std::abs(r_point - r_edge)) * scale : 1e9f;
       e.drag = to_c < 10 ? 1 : to_edge < 8 ? 2 : 1;
       if (e.drag == 2) {
-        e.press_mm = e.mm_per_px;
+        e.press_globe_mm = placing_globe_radius(e);
         e.press_r = r_point;
         e.press_cx = globe.center.x;
         e.press_cy = globe.center.y;
@@ -8275,10 +8283,9 @@ class App {
       } else if (e.drag == 1) {
         placing_move(e, io.MouseDelta.x / scale, io.MouseDelta.y / scale);
       } else if (e.drag == 2) {
-        // The size, in proportion to how far the mouse is from where the outline's center was when
-        // taken: the outline follows only partway, the eye's depth also held by the rig's distances.
+        // The globe's radius, in proportion to how far the mouse is from where the outline's center was when taken.
         const double r = std::hypot(mx - e.press_cx, my - e.press_cy);
-        if (r > 2 && e.press_r > 0) placing_resize(e, std::clamp(e.press_mm * e.press_r / r, 1e-4, 2.0));
+        if (r > 2 && e.press_r > 0 && e.press_globe_mm > 0) placing_set_globe_radius(e, e.press_globe_mm * r / e.press_r);
       } else if (e.drag == 4 || e.drag == 5) {
         (e.drag == 4 ? e.inner_x : e.outer_x) = mx;
         (e.drag == 4 ? e.inner_y : e.outer_y) = my;
@@ -8368,24 +8375,24 @@ class App {
       e.cy = xy[1];
     }
     // The globe's size: how wide it's drawn, what its edge drags; typed in, it's sized as dragging its
-    // edge there would.
+    // edge there would: its radius, the cornea's center following.
     if (has_globe) {
       double across = globe.major;
       const double across_min = 4.0, across_max = 1e5;
       if (ImGui::DragScalar("Globe's width in the image, px", ImGuiDataType_Double, &across, 0.5f, &across_min, &across_max,
                             "%.1f") &&
-          across > 0) {
-        placing_resize(e, std::clamp(e.mm_per_px * globe.major / across, 1e-4, 2.0));
+          across > 0 && globe.major > 0) {
+        placing_set_globe_radius(e, placing_globe_radius(e) * across / globe.major);
       }
     } else {
       ui::caption("The globe isn't drawn yet.");
     }
     if (ImGui::IsItemHovered()) {
-      const double iris_mm = std::isfinite(e.shown_iris_mm) ? e.shown_iris_mm : e.iris_mm;
-      ui::tooltip("The globe's size, as its edge drags it: how wide it's drawn, %.4f mm a pixel at the pupil. The eye goes "
-                  "where this and the rig's distances agree, so the globe drawn follows it only partway. The globe is %.1f "
-                  "mm across for an iris %.1f mm wide (%s).",
-                  e.mm_per_px, 2 * oi::eye_outline(e.shape, iris_mm).globe_radius_mm, iris_mm,
+      const double iris_mm = placing_iris_mm(e);
+      ui::tooltip("The globe's size, as its edge drags it: how wide it's drawn. It sets the globe's radius (%.1f mm across now, for an iris "
+                  "%.1f mm wide: %s), and the cornea's center follows it, so the globe through the iris's edge is that size; "
+                  "the iris's width in the image and the eye's distance stay as they are.",
+                  2 * oi::eye_outline(e.shape, iris_mm).globe_radius_mm, iris_mm,
                   std::isfinite(e.iris_px) ? "what shows the iris as it looks" : "the typical width");
     }
     // How wide the iris looks, typed in too.
@@ -12928,8 +12935,18 @@ class App {
       if (!pc) return;
       c = ImVec2(p0.x + static_cast<float>((pc->x - r.x + 0.5) * scale), p0.y + static_cast<float>((pc->y - r.y + 0.5) * scale));
     }
+    // A size in millimeters at the eye (a search radius) is drawn in pixels at the rig's scale for this camera, where the rig expects the eye: close to the
+    // globe's where the head is, which the step itself uses (its own ring, drawn from what it found, is exact).
+    double mm_per_px = 0.0;
+    if (sample && d.units == "mm" && view >= 0 && view < static_cast<int>(sample->info.views.size())) {
+      if (const auto rig = snap->rig_ptr(); rig) mm_per_px = oi::eye_view(rig->camera(sample->info.views[static_cast<std::size_t>(view)].camera), oi::index(eye)).mm_per_px;
+    }
     auto circle = [&](const oi::Preview::Circle& k, ImU32 col, float thickness) {
-      const double v = value(k.setting);
+      double v = value(k.setting);
+      if (k.setting.empty() && d.units == "mm") {
+        if (!(mm_per_px > 0)) return;
+        v /= mm_per_px;
+      }
       const double radius = k.size == oi::Preview::Size::Area       ? std::sqrt(v / oi::kPi)
                             : k.size == oi::Preview::Size::Diameter ? v * 0.5
                                                                     : v;

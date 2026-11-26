@@ -835,8 +835,9 @@ TEST_CASE("the glint stage and DPI's P1 look for a glint the same way: one searc
   };
   for (const char* name : {"search", "search_radius"}) {
     INFO(name);
-    const ParamDesc a = find(blob, std::string("pipeline.glints.blob.") + name);
-    const ParamDesc b = find(p1, std::string("pipeline.glints.p1.") + name);
+    const std::string eye = std::string(name) == "search_radius" ? ".left" : "";  // the radius is per eye, as every radius is
+    const ParamDesc a = find(blob, std::string("pipeline.glints.blob.") + name + eye);
+    const ParamDesc b = find(p1, std::string("pipeline.glints.p1.") + name + eye);
     CHECK(a.type == b.type);
     if (std::string(name) == "search_radius") CHECK(a.default_value == b.default_value);  // the mode's default is each step's own, below
     CHECK(a.min == b.min);
@@ -844,8 +845,29 @@ TEST_CASE("the glint stage and DPI's P1 look for a glint the same way: one searc
     CHECK(a.units == b.units);
     CHECK(a.choices == b.choices);
     CHECK(a.help == b.help);
+    CHECK(a.preview.kind == b.preview.kind);  // both draw a circle round where they look (the Eyes tab lists them)
   }
-  const ParamDesc radius = find(blob, "pipeline.glints.blob.search_radius");
+  // P4 looks for itself the same way (the PI: "window and search radius for P4 but not for P1"): the same options, its own default size, and each says what it
+  // looks for in its label; the measuring windows are called that, not "window".
+  Pipeline1 four({"pupil.centroid.approx", "glints.p1", "pupil.centroid", "dpi.p4"});
+  for (const char* name : {"search", "search_radius"}) {
+    INFO(name);
+    const std::string eye = std::string(name) == "search_radius" ? ".left" : "";
+    const ParamDesc a = find(blob, std::string("pipeline.glints.blob.") + name + eye);
+    const ParamDesc c = find(four, std::string("pipeline.dpi.p4.") + name + eye);
+    CHECK(a.type == c.type);
+    CHECK(a.min == c.min);
+    CHECK(a.max == c.max);
+    CHECK(a.units == c.units);
+    CHECK(a.choices == c.choices);
+    CHECK(a.preview.kind == c.preview.kind);
+  }
+  CHECK(find(four, "pipeline.dpi.p4.search_radius.left").label == "P4 search radius");
+  CHECK(find(p1, "pipeline.glints.p1.search_radius.left").label == "P1 search radius");
+  CHECK(find(blob, "pipeline.glints.blob.search_radius.left").label == "Glint search radius");
+  CHECK(find(four, "pipeline.dpi.p4.roi_radius.left").label == "P4 measuring radius");
+  CHECK(find(p1, "pipeline.glints.p1.roi_radius.left").label == "P1 measuring radius");
+  const ParamDesc radius = find(blob, "pipeline.glints.blob.search_radius.left");
   CHECK(radius.units == "mm");
   const ParamDesc mode = find(blob, "pipeline.glints.blob.search");
   CHECK(mode.choices == std::vector<std::string>{"model", "pupil", "anywhere"});

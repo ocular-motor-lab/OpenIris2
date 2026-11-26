@@ -10,5 +10,5 @@ oi_add_plugin(dpi
   ENTRY plugin.cpp
   SOURCES stages_dpi.cpp calibration_dpi.cpp
   INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}
-  TESTS tests/test_dpi.cpp tests/test_dpi_gaze.cpp tests/test_dpi_rendered.cpp)
+  TESTS tests/test_dpi.cpp tests/test_dpi_gaze.cpp tests/test_dpi_rendered.cpp tests/test_glint_ab.cpp)
 

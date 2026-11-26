@@ -117,7 +117,7 @@ TEST_CASE("dpi on rendered eyes: the tracker with its profile follows P1 and P4"
   REQUIRE(t.stats().live_processed >= 20);
   REQUIRE(SourceRegistry::instance().plugin_of("rendered") == "core");
   const RenderedEyeParams p = dpi_setup();
-  const double search_mm = std::get<double>(t.settings().snapshot()->value(t.settings().index_of("pipeline.glints.p1.search_radius")));
+  const double search_mm = std::get<double>(t.settings().snapshot()->value(t.settings().index_of("pipeline.glints.p1.search_radius.left")));
   int compared = 0;
   double worst_pupil = 0, worst1 = 0, worst4 = 0, worst1_predicted = 0, worst4_predicted = 0;
   for (int k = 0; k < 12; ++k) {

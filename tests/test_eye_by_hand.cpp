@@ -13,6 +13,7 @@
 
 #include "openiris/clock.hpp"
 #include "openiris/eye_model.hpp"
+#include "openiris/eye_population.hpp"
 #include "openiris/rig.hpp"
 #include "openiris/simulated_subject.hpp"
 #include "openiris/tracker.hpp"
@@ -400,6 +401,69 @@ TEST_CASE("rendered eyes: Calibrate by hand starts at the globe in the realistic
     CHECK(drawn.iris_arcs >= 1);
     CHECK(drawn.iris.major > 0);
   }
+  t.commands().invoke("calibration.stop");
+  t.commands().invoke("tracking.stop");
+}
+
+TEST_CASE("Calibrate by hand: the globe's size is its radius, the cornea's center following; the pixel size cannot size it once the iris's width is set") {
+  // The shape: the globe's radius sets the cornea's center (as for a kind of eye), the cornea's radius and the pupil's place behind the limbus as they were.
+  const EyeShape typical = EyePopulations::instance().find("le-grand")->shape();
+  const double iris_mm = kTypicalIrisMm;
+  const double radius = EyeShape::globe_radius_mm(typical.cornea_offset_mm, typical.cornea_radius_mm, iris_mm);
+  for (const double factor : {0.94, 1.0, 1.05}) {
+    INFO("globe radius times " << factor);
+    const EyeShape sized = typical.with_globe_radius(iris_mm, radius * factor);
+    CHECK_THAT(EyeShape::globe_radius_mm(sized.cornea_offset_mm, sized.cornea_radius_mm, iris_mm), Catch::Matchers::WithinAbs(radius * factor, 1e-9));
+    CHECK(sized.cornea_radius_mm == typical.cornea_radius_mm);
+    CHECK_THAT(EyeShape::limbus_depth_mm(sized.cornea_offset_mm, sized.cornea_radius_mm, iris_mm) - sized.pupil_distance_mm,
+               Catch::Matchers::WithinAbs(EyeShape::limbus_depth_mm(typical.cornea_offset_mm, typical.cornea_radius_mm, iris_mm) - typical.pupil_distance_mm, 1e-9));
+  }
+  // No such eye: unchanged (a globe no wider than the iris).
+  CHECK(typical.with_globe_radius(iris_mm, 0.5 * iris_mm).cornea_offset_mm == typical.cornea_offset_mm);
+
+  // Through the commands, on a frame held: with the iris's width in the image set, a different pixel size (the eye nearer or farther, as dragging the globe's
+  // edge once did) draws the globe as wide as before, its iris at the width set; a shape with another globe radius draws it that much wider.
+  Tracker t;
+  for (int c = 0; c < kEyeCount; ++c) t.commands().invoke("rig.reset", {{"camera", c}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model"})}});
+  t.commands().invoke("pipeline.set", {{"eye", {"pupil.centroid.approx", "pupil.centroid"}}});
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_until([&] { return t.stats().live_processed > 100; }, 10.0));
+  t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "by_hand"}});
+  const Json w = t.commands().invoke("calibration.placing");
+  const Json& start = w["placing"]["eyes"]["left"]["start"];
+  const double mm_per_px = start["mm_per_px"].get<double>();
+  auto globe_width = [&](double pixel_size, const Json& shape) {
+    Json placed = Json::object();
+    placed["left"] = {{"center", start["center"]}, {"mm_per_px", pixel_size}, {"shape", shape}, {"kappa_deg", start["kappa_deg"]}, {"iris_px", iris_mm / mm_per_px}};
+    const Json shown = t.commands().invoke("calibration.preview", {{"placed", placed}});
+    const Json& s = shown["eyes"]["left"];
+    INFO(s.dump());
+    Eye3D eye;
+    REQUIRE(s.contains("eye"));
+    REQUIRE(eye_3d_from_model(s["eye"], eye));
+    REQUIRE(s["orientation"].size() == 4);
+    const Quaternion q{.w = s["orientation"][0], .x = s["orientation"][1], .y = s["orientation"][2], .z = s["orientation"][3]};
+    EyeInImage drawn;
+    REQUIRE(eye_in_image(eye, q, drawn));
+    return std::pair{drawn.globe.major, drawn.iris.major};
+  };
+  EyeShape shape;
+  REQUIRE(eye_shape_from_json(start["shape"], shape));
+  const auto [base_globe, base_iris] = globe_width(mm_per_px, start["shape"]);
+  const auto [near_globe, near_iris] = globe_width(mm_per_px / 1.15, start["shape"]);
+  const auto [far_globe, far_iris] = globe_width(mm_per_px * 1.15, start["shape"]);
+  const double radius_now = EyeShape::globe_radius_mm(shape.cornea_offset_mm, shape.cornea_radius_mm, iris_mm);
+  const auto [big_globe, big_iris] = globe_width(mm_per_px, eye_shape_json(shape.with_globe_radius(iris_mm, radius_now * 1.06)));
+  const auto [small_globe, small_iris] = globe_width(mm_per_px, eye_shape_json(shape.with_globe_radius(iris_mm, radius_now * 0.94)));
+  WARN("globe " << base_globe << " px, iris " << base_iris << "; pixel size nearer: " << near_globe << ", " << near_iris << "; farther: " << far_globe << ", "
+       << far_iris << "; globe radius +6%: " << big_globe << ", " << big_iris << "; -6%: " << small_globe << ", " << small_iris);
+  // The pixel size does nothing to the globe drawn (what once pinned it); the globe's radius sizes it, the iris staying where the hand set it.
+  CHECK_THAT(near_globe, Catch::Matchers::WithinRel(base_globe, 0.005));
+  CHECK_THAT(far_globe, Catch::Matchers::WithinRel(base_globe, 0.005));
+  CHECK_THAT(big_globe, Catch::Matchers::WithinRel(base_globe * 1.06, 0.02));
+  CHECK_THAT(small_globe, Catch::Matchers::WithinRel(base_globe * 0.94, 0.02));
+  for (const double iris : {near_iris, far_iris, big_iris, small_iris}) CHECK_THAT(iris, Catch::Matchers::WithinAbs(base_iris, 0.5));
   t.commands().invoke("calibration.stop");
   t.commands().invoke("tracking.stop");
 }

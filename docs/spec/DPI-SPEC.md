@@ -131,18 +131,19 @@ every view's scale). **Subject** settings are per eye and shown in the Eyes tab;
 | `pipeline.pupil.threshold` | PupilThreshold | 60 (profile: 30) | subject | approx, `pupil.centroid`, `dpi.p4` (P4's background) |
 | `pipeline.glints.threshold` | P1Threshold | 230 (profile: 245) | subject | `glints.p1` (shared with `glints.blob`) |
 | `pipeline.dpi.blur` | BlurRadius | 2 px | advanced | all three |
-| `pipeline.glints.p1.roi_radius` | P1RoiRadius | 40 px | subject | `glints.p1` |
+| `pipeline.glints.p1.roi_radius` | P1RoiRadius | 40 px | subject | `glints.p1`: where P1 is measured, labeled *P1 measuring radius* (the search is another setting: *P1 search radius*) |
 | `pipeline.glints.p1.min_diameter` | P1MinDiameter | 5 px | subject | `glints.p1`: with `max_diameter`, one range, *P1 size* |
 | `pipeline.glints.p1.max_diameter` | (new) | 40 px | subject | `glints.p1`: a wider region or spot isn't P1 (7) |
 | `pipeline.glints.p1.search` | (new; was `rough`) | model | advanced | `glints.p1`: where P1 is looked for: around where the light puts it (`model`), around the pupil, or anywhere: the core's glint search, the same as `glints.blob`'s (7) |
-| `pipeline.glints.p1.search_radius` | PupilSearchRadius (was 200 px, and 100 px with `lights`) | 3 mm (synthetic profile: 5.5; realistic: 3) | subject | `glints.p1`: how far from where the light puts P1, or from the pupil, P1 is looked for, in mm at the eye; the same setting as `glints.blob`'s (7) |
+| `pipeline.glints.p1.search_radius` | PupilSearchRadius (was 200 px, and 100 px with `lights`) | 3 mm (synthetic profile: 5.5; realistic: 3) | subject, per eye | `glints.p1`: how far from where the light puts P1, or from the pupil, P1 is looked for, in mm at the eye; the same setting as `glints.blob`'s and `dpi.p4`'s, with a circle in the Eyes tab (7) |
 | `pipeline.glints.p1.pick` | (new; was what `rough` also said) | nearest (synthetic profile: largest) | advanced | `glints.p1`: which bright region is P1: nearest the search's center, the largest, or the centroid of all (Ryan's) (7) |
-| `pipeline.dpi.p4.roi_radius` | P4RoiRadius | 15 px | subject | `dpi.p4` |
+| `pipeline.dpi.p4.roi_radius` | P4RoiRadius | 15 px | subject | `dpi.p4`: where P4 is measured, labeled *P4 measuring radius* |
 | `pipeline.dpi.p4.min_diameter` | P4MinDiameter | 0.5 px | advanced | `dpi.p4` |
 | `pipeline.dpi.p4.max_diameter` | (new) | 0 (none) | advanced | `dpi.p4`: a wider spot (P3) isn't P4 (7) |
 | `pipeline.dpi.p4.edge_margin` | PupilMaskErodeRadius | 3 px | advanced | `dpi.p4` |
 | `pipeline.dpi.p4.p1_exclusion` | (P1RoiRadius) | 40 px | advanced | `dpi.p4` |
-| `pipeline.dpi.p4.search_radius` | (new) | 40 px (synthetic profile: 0) | subject | `dpi.p4`: P4 is searched this close to where P1 and the pupil put it; 0: anywhere in the pupil (7) |
+| `pipeline.dpi.p4.search` | (new; 2026-11-25) | model (synthetic profile: anywhere) | advanced | `dpi.p4`: where P4 is looked for, the core's search as P1's: around where P1 and the pupil put it (`model`), around the pupil, or anywhere in the pupil (7) |
+| `pipeline.dpi.p4.search_radius` | (new; was 40 px, 0 = anywhere, per eye) | 1.5 mm | subject, per eye | `dpi.p4`: P4 is searched this close to where P1 and the pupil put it (or to the pupil), in mm at the eye; the same setting as P1's (7) |
 
 Shared paths are one setting: the pupil threshold the user tunes for the pupil is also P4's
 background level, as in Ryan's plugin. Five of the subject settings are the five sliders of Ryan's
@@ -268,7 +269,7 @@ Changed, on purpose:
   its halo with it (on the image as it is, the halo stayed and was measured as P4); the price is
   that a P4 within about the smoothing of the edge joins it and is left out, where the edge margin
   would cut it anyway.
-- **P4 is searched where it should be** (`pipeline.dpi.p4.search_radius`, 40 px; 2026-11-17), not
+- **P4 is searched where it should be** (`pipeline.dpi.p4.search_radius`, 1.5 mm; 40 px until 2026-11-25, when P4 got P1's search: `search` model, pupil or anywhere, the size in mm; 2026-11-17), not
   anywhere in the pupil: P4 is dim, and anything brighter in the pupil was taken for it. In a
   typical eye (Le Grand's, as the rendered eyes trace it), P4 − P1 turns on a sphere of 6.4 mm as
   the pupil turns on its own 10.4 mm (`gaze.dpi`'s average eye, PLUGINS-SPEC 8.8), and moves 1.76

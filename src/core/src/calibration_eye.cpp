@@ -4556,6 +4556,16 @@ EyeShape EyeShape::from_cornea(double cornea_offset_mm, double cornea_radius_mm,
   return {.pupil_distance_mm = limbus - pupil_offset_mm, .cornea_offset_mm = cornea_offset_mm, .cornea_radius_mm = cornea_radius_mm};
 }
 
+EyeShape EyeShape::with_globe_radius(double iris_mm, double radius_mm) const {
+  const double half = 0.5 * iris_mm;
+  if (!(half > 0) || !(radius_mm > half) || !(cornea_radius_mm > half)) return *this;
+  const double limbus = limbus_depth_mm(cornea_offset_mm, cornea_radius_mm, iris_mm);
+  if (!std::isfinite(limbus)) return *this;
+  const double center = std::sqrt(radius_mm * radius_mm - half * half) - std::sqrt(cornea_radius_mm * cornea_radius_mm - half * half);
+  const EyeShape out = from_cornea(center, cornea_radius_mm, iris_mm, limbus - pupil_distance_mm);
+  return out.plausible() ? out : *this;
+}
+
 bool EyeShape::plausible() const {
   return pupil_distance_mm > 0 && cornea_radius_mm > 0 &&
          cornea_offset_mm >= min_cornea_offset_mm() && cornea_offset_mm <= max_cornea_offset_mm();

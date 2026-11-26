@@ -21,7 +21,7 @@
     "pipeline.dpi.blur": 1,
     "pipeline.dpi.p4.p1_exclusion": 8.0,
     "pipeline.dpi.p4.roi_radius": 6.0,
-    "pipeline.dpi.p4.search_radius": 0.0,
+    "pipeline.dpi.p4.search": "anywhere",
     "pipeline.glints.p1.min_diameter": 1.0,
     "pipeline.glints.p1.roi_radius": 8.0,
     "pipeline.glints.p1.pick": "largest",

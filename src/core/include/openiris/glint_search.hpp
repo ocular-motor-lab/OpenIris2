@@ -13,17 +13,21 @@
 
 namespace oi {
 
-/// The two settings every step that looks for a glint declares (`<prefix>search`, `<prefix>search_radius`).
+/// The two settings every step that looks for something near a place declares (`<prefix>search`, `<prefix>search_radius`): the core's glints.blob, DPI's glints.p1 and
+/// dpi.p4 (the PI, 2026-11-25: "the settings here are very inconsistent and unclear, window and search radius for P4 but not for P1").
 struct GlintSearchParams {
-  Param<std::string> mode;  ///< "model": around the glint the eye model predicts, else (or if nothing is found there) around the pupil; "pupil": around the pupil; "anywhere": the eye's whole region.
-  Param<double> radius;     ///< mm: how far from the prediction (or the pupil) a glint is looked for.
+  Param<std::string> mode;  ///< "model": around where the eye model predicts it, else (or if nothing is found there) around the pupil; "pupil": around the pupil; "anywhere": the eye's whole region (P4: the whole pupil).
+  EyeParam<double> radius;  ///< mm, per eye: how far from the prediction (or the pupil) it is looked for. The Eyes tab draws it on the image (a circle round the prediction), as the other radii.
 };
 /// Declares them under `prefix` ("pipeline.glints.blob."), the same for every step; `default_mode` is the step's own for now: the core's glints.blob looks around
-/// the pupil, DPI's glints.p1 around the prediction. The prediction is a first try: a step that finds nothing there looks around the pupil too, within the same
-/// size. Not enough where the prediction is off by more than the search is wide (a head that moved since, an eye far off the cameras' axis) and another bright
-/// blob is in the window: the core's stage, which the slip and the eye's center are found from, keeps `pupil` until the lights' glints are found together, the
-/// arrangement matched to the blobs (PLUGINS-SPEC 8.5.3), which does not take the other blob for P1.
-[[nodiscard]] GlintSearchParams declare_glint_search(Settings& settings, const std::string& prefix, const std::string& default_mode);
+/// the pupil, DPI's glints.p1 and dpi.p4 around the prediction. `what` names what is looked for ("Glint", "P1", "P4"): the settings are labeled "<what> search" and
+/// "<what> search radius"; `center` is the point output the circle is drawn round ("dpi/p1_predicted"); `default_radius_mm` the radius to start from. The
+/// prediction is a first try: a step that finds nothing there looks around the pupil too, within the same size. Not enough where the prediction is off by more than
+/// the search is wide (a head that moved since, an eye far off the cameras' axis) and another bright blob is in the window: the core's stage, which the slip and the
+/// eye's center are found from, keeps `pupil` until the lights' glints are found together, the arrangement matched to the blobs (PLUGINS-SPEC 8.5.3), which does not
+/// take the other blob for P1.
+[[nodiscard]] GlintSearchParams declare_glint_search(Settings& settings, const std::string& prefix, const std::string& default_mode, const std::string& what,
+                                                     const std::string& center, double default_radius_mm = 3.0);
 
 enum class GlintSearchKind : std::uint8_t {
   Model,     ///< Around the model's prediction.
@@ -42,5 +46,9 @@ struct GlintSearch {
 /// Where to look for a glint around `pupil` (px; NaN: no pupil found), as the settings say: the prediction needs the rig's light nearest the eye and
 /// the camera's pose (GlobeOf), and the pixels need its scale; without them it is wider, never invented.
 [[nodiscard]] GlintSearch glint_search(ViewContext& v, GlobeOf& globe, const GlobeInputs& head, const GlintSearchParams& params, Point pupil);
+
+/// The same search around a place the step already has (`predicted`: NaN when it has none, then around the pupil): the mode and the size in mm turned into pixels as
+/// glint_search does, for what is not the light's reflection (P4, from P1 and the pupil). `anywhere` and no scale or place: the whole region.
+[[nodiscard]] GlintSearch search_near(ViewContext& v, GlobeOf& globe, const GlobeInputs& head, const GlintSearchParams& params, Point pupil, Point predicted);
 
 }  // namespace oi

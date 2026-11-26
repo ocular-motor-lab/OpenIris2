@@ -415,8 +415,8 @@ Param<int> declare_blur(Settings& s) {
                                   "of σ = √(radius / 2) px). 0: none.")};
 }
 
-// A radius around a point, per eye, drawn around it (P1's and P4's windows and searches): their
-// labels say which ("P1 window radius").
+// A radius around a point, per eye, drawn around it (P1's and P4's measuring windows): their
+// labels say which ("P1 measuring radius"). Where each is looked for is the core's search (glint_search.hpp: "P1 search radius").
 EyeParam<double> declare_radius(Settings& s, const std::string& path, const char* label, double def, double min,
                                 double max, const char* help, const char* center) {
   ParamDesc d;
@@ -513,11 +513,11 @@ class GlintP1Stage : public Stage {
                    kCredit);
     Settings& s = d.settings();
     threshold_ = declare_glint_threshold(s);
-    search_ = declare_glint_search(s, d.prefix(), "model");
+    search_ = declare_glint_search(s, d.prefix(), "model", "P1", "dpi/p1_predicted");
     blur_ = declare_blur(s);
-    roi_ = declare_radius(s, d.prefix() + "roi_radius", "P1 window radius", 40, 1, 200,
-                          "P1 is measured in a square of this half-width around its rough position: larger than P1 "
-                          "and its halo.",
+    roi_ = declare_radius(s, d.prefix() + "roi_radius", "P1 measuring radius", 40, 1, 200,
+                          "Where P1 is measured, not where it is looked for (that is the search radius): a square of this half-width around its rough position, larger "
+                          "than P1 and its halo.",
                           "dpi/p1");
     std::tie(min_diameter_, max_diameter_) = declare_p1_size(s, d.prefix());
     pick_ = Param<std::string>{s.declare_choice(
@@ -629,7 +629,7 @@ class DpiP4Stage : public Stage {
                            "eye model has it, or the default eye model's before a calibration (globe_in_view). Inside "
                            "the pupil (its "
                            "ellipse, or a circle of its diameter) shrunk by edge_margin, leaving out p1_exclusion "
-                           "around P1, and within search_radius of where it should be (0: anywhere in the pupil): the "
+                           "around P1, and within search_radius (mm at the eye) of where it should be, or of the pupil, or anywhere in it, as search says: the "
                            "brightest smoothed pixel, then the centroid and second moments of the brightness above "
                            "the pupil threshold in a square of half-width roi_radius around it. Its spot (the "
                            "pixels above the pupil threshold connected to it) must lie inside the pupil: one that "
@@ -640,8 +640,9 @@ class DpiP4Stage : public Stage {
     Settings& s = d.settings();
     background_ = declare_pupil_threshold(s);
     blur_ = declare_blur(s);
-    roi_ = declare_radius(s, d.prefix() + "roi_radius", "P4 window radius", 15, 1, 200,
-                          "P4 is measured in a square of this half-width around its brightest pixel: larger than P4.",
+    roi_ = declare_radius(s, d.prefix() + "roi_radius", "P4 measuring radius", 15, 1, 200,
+                          "Where P4 is measured, not where it is looked for (that is the search radius): a square of this half-width around its brightest pixel, larger "
+                          "than P4.",
                           "dpi/p4");
     min_diameter_ = declare_diameter(s, d.prefix() + "min_diameter", "Smallest P4", 0.5, 50,
                                      "A spot narrower than this isn't P4 (0: any).");
@@ -655,10 +656,9 @@ class DpiP4Stage : public Stage {
     p1_exclusion_ = Param<double>{s.declare_double(d.prefix() + "p1_exclusion", 40, 0, 200, "px",
                                                    "Pixels this close to P1 are left out, so P1 and its halo aren't "
                                                    "taken for P4.")};
-    search_ = declare_radius(s, d.prefix() + "search_radius", "P4 search radius", 40, 0, 1000,
-                             "P4 is searched this close to where it should be, from P1 and the pupil in a typical eye: "
-                             "larger for an eye far from typical. 0: anywhere in the pupil.",
-                             "dpi/p4_predicted");
+    // The same search as P1's and the glint stage's (PLUGINS-SPEC 8.5.3): where P1 and the pupil put it (model), around the pupil, or the whole pupil, within
+    // the size in mm (what 40 px was, at the DPI camera's scale: about 1.2 mm; 1.5 here).
+    search_ = declare_glint_search(s, d.prefix(), "model", "P4", "dpi/p4_predicted", 1.5);
     (void)d.require<out::Image>("The eye's image.");
     p1_ = d.require<out::dpi::P1>("What to leave out; without P1, no P4.");
     center_ = d.require<out::PupilCenter>("Where P4 can be: inside the pupil.");
@@ -672,6 +672,8 @@ class DpiP4Stage : public Stage {
                .label = "P4"});
     d.overlay({.kind = OverlayMark::Kind::Cross, .output = "dpi/p4_predicted", .field = "position",
                .color = 0xFF5FD799u});
+    // The search around it, drawn as a circle of its diameter (as P1's).
+    d.overlay({.kind = OverlayMark::Kind::Spot, .output = "dpi/p4_predicted", .field = "position", .size = "search", .color = 0xFF5FD766u});
   }
 
   void process(ViewContext& v) override {
@@ -683,7 +685,6 @@ class DpiP4Stage : public Stage {
     p.max_diameter = v.settings.get(max_diameter_);
     p.edge_margin = v.settings.get(edge_margin_);
     p.p1_exclusion = v.settings.get(p1_exclusion_);
-    p.search_radius = v.settings.get(search_[e]);
     p.blur = v.settings.get(blur_);
 
     const auto p1 = v.get(p1_);
@@ -693,9 +694,15 @@ class DpiP4Stage : public Stage {
     Point predicted;
     const GlobeInView& globe = globe_of_(v, head_);
     const Purkinje& purkinje = purkinje_of_(v.settings);
-    if (p1.good() && center.good() && globe.known && purkinje.valid()) {
-      predicted = dpi::p4_predicted(p1->p1, center->center, globe.image, globe_of_.setup().eye.shape, purkinje);
-      v.set(predicted_, {.position = predicted}, Status::Good);
+    const bool predicts = p1.good() && center.good() && globe.known && purkinje.valid();
+    if (predicts) predicted = dpi::p4_predicted(p1->p1, center->center, globe.image, globe_of_.setup().eye.shape, purkinje);
+    // Where to look (the core's search, as P1's): around where P1 and the pupil put it, else around the pupil, within the size in mm turned into pixels; or the whole
+    // pupil. P4 is the brightest pixel there.
+    const GlintSearch where = search_near(v, globe_of_, head_, search_, center.good() ? center->center : Point{kNaN, kNaN}, predicted);
+    const bool anywhere = where.kind == GlintSearchKind::Anywhere;
+    p.search_radius = anywhere ? 0.0 : where.radius_px;
+    if (predicts) {
+      v.set(predicted_, {.position = predicted, .search = anywhere ? kNaN : 2.0 * where.radius_px}, Status::Good);
     } else {
       v.write(predicted_, Status::NotMeasured);
     }
@@ -714,7 +721,7 @@ class DpiP4Stage : public Stage {
         pupil.major = pupil.minor = size.good() ? size->diameter : kNaN;
         pupil.angle = 0;
       }
-      spot = dpi::find_p4(v.image, pupil, p1->p1, p, work_, predicted);
+      spot = dpi::find_p4(v.image, pupil, p1->p1, p, work_, anywhere ? Point{kNaN, kNaN} : where.center);
     }
     if (!spot.good()) {
       v.write(p4_, spot.status);
@@ -733,7 +740,7 @@ class DpiP4Stage : public Stage {
   Param<double> max_diameter_;
   Param<double> edge_margin_;
   Param<double> p1_exclusion_;
-  EyeParam<double> search_;
+  GlintSearchParams search_;
   In<out::dpi::P1> p1_;
   In<out::PupilCenter> center_;
   In<out::PupilSize> size_;

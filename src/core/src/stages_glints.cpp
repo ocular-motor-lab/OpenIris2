@@ -10,6 +10,7 @@
 // Labels (source, purkinje) stay unknown here: assigning them needs the illuminator geometry.
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <vector>
 
@@ -55,8 +56,8 @@ class GlintBlobStage : public Stage {
   void declare(Declarations& d) override {
     d.describe("Glints (bright spots)", "The reflections of the lights on the eye",
                "Finds the bright reflections of the lights on the eye, near the pupil.",
-               "Bright connected regions within the search radius (mm) of where the eye model puts the reflection of "
-               "the rig's light nearest the eye (else of the approximate pupil), filtered by area, with sub-pixel "
+               "Bright connected regions reaching into the search radius (mm) around where the eye model puts the reflection of "
+               "the rig's light nearest the eye (else around the approximate pupil), seen whole, filtered by area, with sub-pixel "
                "centers, closest to that point first. The first, the one a pupil-to-glint vector uses, is "
                "the closest of the spots with at least a quarter of the brightest's light: the cornea's (P1), not the "
                "lens's (P2 to P4, far dimmer). The same search as DPI's glints.p1.");
@@ -75,7 +76,7 @@ class GlintBlobStage : public Stage {
     s.declare_group(std::move(size));
     max_count_ = Param<int>{s.declare_int(d.prefix() + "max_count", 2, 0, kMaxGlints, "",
                                           "How many glints to keep (the first, then the closest to the pupil).")};
-    search_ = declare_glint_search(s, d.prefix(), "pupil");
+    search_ = declare_glint_search(s, d.prefix(), "pupil", "Glint", "oi/pupil_approx/center");
     (void)d.require<out::Image>("The eye's image.");
     approx_ = d.can_use<out::PupilApproxCenter>("Limits the search to around the pupil; the whole image otherwise.");
     head_.declare(d, "Where the eye's globe is, for where the light puts the glint and for the scale in mm (PLUGINS-SPEC 8.12 part 4).");
@@ -115,12 +116,27 @@ class GlintBlobStage : public Stage {
       const int y1 = std::min(region.y + region.height, static_cast<int>(c.y + radius) + 1);
       return Rect{x0, y0, std::max(0, x1 - x0), std::max(0, y1 - y0)};
     };
-    std::vector<Rect> windows;
+    // A glint reaching into the circle is seen whole, whichever side of its edge its center is on (a window that ended at the circle cut a glint there and
+    // gave the piece inside it, its center on the window's edge: found on the demo videos, where every frame the two finders differed by more than 3 px had the
+    // glint 44 px or more from the pupil, the window's size): the window is wider than the circle by the widest glint, and a region counts when any of its
+    // pixels is in the circle.
+    struct Look {
+      Rect window;
+      bool circle = false;
+      Point center{kNaN, kNaN};
+      double radius = 0.0;
+    };
+    const double widest = 2.0 * std::sqrt(max_area / kPi) + 2.0;
+    auto look_around = [&](Point c, double radius_px) {
+      const double radius = std::max(5.0, radius_px);
+      return Look{.window = window_around(c, radius + widest), .circle = true, .center = c, .radius = radius};
+    };
+    std::vector<Look> looks;
     if (where.kind == GlintSearchKind::Anywhere) {
-      windows.push_back(region);
+      looks.push_back({.window = region});
     } else {
-      windows.push_back(window_around(where.center, where.radius_px));
-      if (where.kind == GlintSearchKind::Model) windows.push_back(window_around(pupil, where.radius_px));
+      looks.push_back(look_around(where.center, where.radius_px));
+      if (where.kind == GlintSearchKind::Model) looks.push_back(look_around(pupil, where.radius_px));
     }
     if (max_count == 0) {
       out.status = Status::Good;
@@ -129,7 +145,8 @@ class GlintBlobStage : public Stage {
     }
 
     std::vector<Blob> blobs;
-    for (const Rect& w : windows) {
+    for (const Look& look : looks) {
+      const Rect& w = look.window;
       if (w.empty()) continue;
       // Connected bright regions (4-connected), by flood fill over the window.
       const auto W = static_cast<std::size_t>(w.width);
@@ -146,10 +163,12 @@ class GlintBlobStage : public Stage {
           labels_[i] = next_label;
           int area = 0;
           int min_x = x, max_x = x, min_y = y, max_y = y;
+          double nearest2 = std::numeric_limits<double>::infinity();  // the region's nearest pixel to the circle's center
           while (!stack_.empty()) {
             const auto [px, py] = stack_.back();
             stack_.pop_back();
             ++area;
+            if (look.circle) nearest2 = std::min(nearest2, (w.x + px - look.center.x) * (w.x + px - look.center.x) + (w.y + py - look.center.y) * (w.y + py - look.center.y));
             min_x = std::min(min_x, px);
             max_x = std::max(max_x, px);
             min_y = std::min(min_y, py);
@@ -167,6 +186,7 @@ class GlintBlobStage : public Stage {
             }
           }
           if (area < min_area || area > max_area) continue;
+          if (look.circle && nearest2 > look.radius * look.radius) continue;  // not in the circle: not this search's
 
           // Sub-pixel center: brightness above a level just below the threshold, over the region
           // plus a margin. Only the glint's bright core counts: where the glint fades into its

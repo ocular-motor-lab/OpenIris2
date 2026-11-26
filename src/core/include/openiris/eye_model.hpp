@@ -73,6 +73,11 @@ struct EyeShape {
   /// as the camera sees it `pupil_offset_mm` behind the limbus's plane (PLUGINS-SPEC 8.5.4): the pupil's distance is the limbus's plane less
   /// the offset. All NaN (not plausible) when the iris is wider than the cornea's sphere.
   [[nodiscard]] static EyeShape from_cornea(double cornea_offset_mm, double cornea_radius_mm, double iris_mm, double pupil_offset_mm);
+  /// The same eye with its globe `radius_mm` in radius (the sclera's sphere through the limbus's ring), its iris `iris_mm` wide: the globe's radius is the eye's
+  /// size, so the cornea's radius stays and its center follows, `sqrt(R² - (iris/2)²) - sqrt(rc² - (iris/2)²)` (as EyePopulation::derive_cornea_center), and the
+  /// pupil stays as far behind the limbus's plane as it was. Unchanged when there is no such eye (the iris wider than the cornea's sphere or the globe, a shape
+  /// that is not plausible): what sizing the globe by hand does.
+  [[nodiscard]] EyeShape with_globe_radius(double iris_mm, double radius_mm) const;
 };
 /// The shape as the eye model holds it, in each eye's values (`oi/model/eye`): pupil_distance_mm,
 /// cornea_offset_mm, cornea_radius_mm.
