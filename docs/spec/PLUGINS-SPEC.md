@@ -2379,7 +2379,7 @@ face, `oi/head/camera_pose`.
 |---|---|---|---|
 | The eye's straight ahead | each eye's angles | one target (8.8): the eye model's place, a regression's offset, DPI's zero | re-takes it |
 | The head, fixed (8.12 part 4) | the head's place in the rig: left, up, roll | every fit that places the eyes: the head model's `head` | re-takes it; keeps `at_calibration` |
-| The slip's baseline | the slip: where each eye's center was seen | the eye model's `center_seen_px`, with every fit that places the eyes | re-takes it |
+| The slip's reference | the slip: where each eye's center was seen | the eye model's `center_seen_px`, with every fit that places the eyes | re-takes it |
 | A head tracker's rest | the head's heading and position in the world | `head.reference`, with the one target (decision 4) | re-takes it |
 | The world's | the head's pose, gaze in the world | a desk: the rig; a headset: its tracking space, the heading zeroed | none: it is the rig's |
 | The torsion reference | torsion | the 3D eye model's procedures, with the model (8.5.1) | only when none is in effect, or its switch (`torsion_with_one_target`) says so |
@@ -2412,7 +2412,7 @@ each eye reads its own parallax at the center target (about 3° each at 60 cm).
    pitch about the chin's axis is not modeled.
 4. **A correction keeps a sample of the head's displacement:** the head model's `corrections`, each `{time,
    since_calibration, since_last, slip}` (left, up, roll), the slip step's reading over the same frames in `slip`
-   (null without the step). The slip predicts the move since the last reference (it re-records its baseline at
+   (null without the step). The slip predicts the move since the last reference (it re-takes its reference, the eye's center as seen then, `center_seen_px`, at
    each correction: the correction fits the whole displacement from the raw image, so it must start from zero
    slip, or the move is counted twice); what it missed is said in the message ("the slip step had predicted it to
    within 0.02 mm and 0.0°"). On the rendered eyes (`tests/test_drift_correction.cpp`) the correction finds the
