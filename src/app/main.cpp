@@ -58,6 +58,7 @@
 #include "openiris/eye_population.hpp"
 #include "openiris/eye_portrait.hpp"
 #include "openiris/globe.hpp"
+#include "openiris/glint_search.hpp"
 #include "openiris/head_angles.hpp"
 #include "openiris/rotated_square.hpp"
 #include "openiris/pipeline.hpp"
@@ -163,6 +164,7 @@ std::string preview_words(const nlohmann::json& p, const nlohmann::json& definit
   };
   std::string around = " at the image's center";
   const std::string center = p.value("center", "");
+  if (center == oi::kGlintSearchCenter) around = " around where the eye model puts each light's glint (around the pupil when the search isn't by the model)";
   const auto def = std::find_if(definitions.begin(), definitions.end(),
                                 [&](const nlohmann::json& d) { return !center.empty() && d.value("id", "") == center; });
   if (def != definitions.end()) {
@@ -12946,6 +12948,26 @@ class App {
     // Circles: around the point output it names (the pupil), and none while it isn't measured (a
     // circle around a place means nothing elsewhere); around the image's center when it names none.
     ImVec2 c(p0.x + static_cast<float>(r.width) * scale * 0.5f, p0.y + static_cast<float>(r.height) * scale * 0.5f);
+    if (pv.center == oi::kGlintSearchCenter) {
+      // A glint search's radius: round each light's place when the search is by the model, else round the rough pupil (oi::GlintPlacesOnImage), in the globe's scale.
+      oi::GlintPlaces places;
+      if (!sample || pv.kind != Kind::Circle || !glint_places_of(*sample, view, "oi/model/eye", places) || !(places.mm_per_px > 0)) return;
+      const double radius = value(pv.circle.setting) / places.mm_per_px;
+      const std::string mode_path = d.path.substr(0, d.path.rfind("search_radius")) + "search";
+      const oi::Value mode = value_of(mode_path);
+      const bool by_model = std::holds_alternative<std::string>(mode) && std::get<std::string>(mode) == "model";
+      std::vector<oi::Point> centers;
+      if (by_model) {
+        for (int k = 0; k < places.lights.lights; ++k) centers.push_back(places.lights.at[static_cast<std::size_t>(k)]);
+      }
+      if (centers.empty()) centers.push_back(places.pupil);
+      for (const oi::Point& at : centers) {
+        if (std::isnan(at.x) || std::isnan(at.y) || !(radius > 0)) continue;
+        const ImVec2 cc(p0.x + static_cast<float>((at.x - r.x + 0.5) * scale), p0.y + static_cast<float>((at.y - r.y + 0.5) * scale));
+        dl->AddCircle(cc, static_cast<float>(radius * scale), color, 0, 2.0f);
+      }
+      return;
+    }
     if (!pv.center.empty()) {
       const auto pc = sample ? oi::read_point_of_view(*sample, pv.center, view) : std::nullopt;
       if (!pc) return;
@@ -14234,6 +14256,10 @@ class App {
   void draw_mark(ImDrawList* dl, ImageMap& map, const oi::SampleBlock& sample, int view, int camera, const oi::Json& m) {
     const oi::OutputDef* def = oi::OutputCatalog::instance().find(m.value("output", ""));
     if (!def || (def->scope == oi::Scope::Frame) != (view < 0)) return;
+    if (m.value("mark", "") == "lights") {  // where the model expects the glints: most wanted on a frame with none found
+      draw_lights_mark(dl, map, sample, view, m);
+      return;
+    }
     const auto value = oi::read_output_of_view(sample, m.value("output", ""), view, false);
     if (!value) return;  // no step in use gives it
     auto number_of = [&](const std::string& name) {
@@ -14470,6 +14496,38 @@ class App {
       mirrored_.models[m->id] = std::move(m);
     }
     return mirrored_;
+  }
+
+  /// Where the eye model puts the reflection of each of the rig's lights in `view` this frame, worked out here from the sample and the models in effect (the eye model
+  /// `model_id`, none before a calibration: the default eye; the head model): the same places the glint stage looks round (oi::GlintPlacesOnImage).
+  bool glint_places_of(const oi::SampleBlock& sample, int view, const std::string& model_id, oi::GlintPlaces& out) {
+    const MirroredModels& models = mirrored_models();
+    const auto snap = client_->settings()->snapshot();
+    return places_on_image_[view](sample, view, *snap, snap->rig_ptr(), models.get(model_id), models.get(oi::out::ModelHead::kId), out);
+  }
+
+  /// The glint search's overlay (PLUGINS-SPEC 10, kind lights): a cross where the eye model puts each light's glint and, when the search is by the model, a circle of the
+  /// search radius round it, as P4's predicted place and search circle are drawn (`dpi/p4_predicted`: a cross, and a ring of the search's diameter, in the same color
+  /// fainter: 0x99 and 0x66), from no output.
+  void draw_lights_mark(ImDrawList* dl, ImageMap& map, const oi::SampleBlock& sample, int view, const oi::Json& m) {
+    if (view < 0) return;
+    oi::GlintPlaces places;
+    if (!glint_places_of(sample, view, m.value("model", ""), places)) return;
+    const ImU32 cross = mark_color(m);
+    const ImU32 ring = (cross & ~IM_COL32_A_MASK) | (((cross >> IM_COL32_A_SHIFT) & 0xFF) * 2 / 3) << IM_COL32_A_SHIFT;
+    const oi::Eye eye = sample.layout().view_eye(view);
+    const oi::Value mode = value_of(m.value("mode", ""));
+    const std::string radius_path = m.value("radius", "") + eye_suffix(eye);
+    const bool around = std::holds_alternative<std::string>(mode) && std::get<std::string>(mode) == "model" && client_->settings()->index_of(radius_path) >= 0;
+    const double radius_px = around && places.mm_per_px > 0 ? number(radius_path) / places.mm_per_px : 0.0;
+    for (int k = 0; k < places.lights.lights; ++k) {
+      const oi::Point p = places.lights.at[static_cast<std::size_t>(k)];
+      if (std::isnan(p.x) || std::isnan(p.y)) continue;
+      const ImVec2 c = map.to_screen(p.x, p.y);
+      dl->AddLine(ImVec2(c.x - 7, c.y), ImVec2(c.x + 7, c.y), cross, 1.5f);
+      dl->AddLine(ImVec2(c.x, c.y - 7), ImVec2(c.x, c.y + 7), cross, 1.5f);
+      if (radius_px > 0) dl->AddCircle(c, std::max(4.0f, static_cast<float>(radius_px * map.scale + 3.0)), ring, 0, 1.5f);
+    }
   }
 
   /// The eye mark (PLUGINS-SPEC 10): the 3D eye model on the view its gaze is from, worked out here,
@@ -15261,6 +15319,7 @@ class App {
   Refining refining_;  // a procedure that refines as frames come: how it stands (PLUGINS-SPEC 8.8.4)
   MirroredModels mirrored_;  // the models in effect and the rig, for the eye mark
   std::map<int, oi::EyeModelOnImage> eyes_on_image_;  // by view: the eye mark's globe setup, kept
+  std::map<int, oi::GlintPlacesOnImage> places_on_image_;  // by view: where the model puts the lights' glints (the lights overlay, the search radius's preview), kept
   FixationsUi fixations_;  // on a file's fixations: what was found, and the targets typed in (PLUGINS-SPEC 8.8.3)
   char session_[128] = {};
   char profile_name_[128] = "My profile";

@@ -206,6 +206,21 @@ TEST_CASE("overlays: each mark draws a field of an output its step gives, of a t
       if (mark == "spot") CHECK((f->type == FieldType::Point || (f->type == FieldType::Polygon && !list)));
       if (mark == "cross" || mark == "square") CHECK(f->type == FieldType::Point);
       if (mark == "contour") CHECK(f->type == FieldType::Radial);
+      if (mark == "lights") {
+        // Where the eye model puts each light's glint, worked out where it's drawn: the output is the glints it gives, the model one its step reads, the search radius
+        // (mm, per eye) and the search a setting of its step's.
+        CHECK(f->type == FieldType::Point);
+        bool reads_model = false;
+        for (const auto& o : p["inputs"]) reads_model = reads_model || o.value("id", "") == m.value("model", "");
+        CHECK(reads_model);
+        bool radius = false, search = false;
+        for (const auto& st : p.value("settings", Json::array())) {
+          radius = radius || (st.value("path", "") == m.value("radius", "") && st.value("per_eye", false) && st.value("units", "") == "mm");
+          search = search || st.value("path", "") == m.value("mode", "");
+        }
+        CHECK(radius);
+        CHECK(search);
+      }
       if (mark == "ellipse") CHECK(f->type == FieldType::Ellipse);
       if (mark == "outline") CHECK(f->type == FieldType::Polygon);
       if (mark == "square") CHECK(m.contains("size"));  // its side

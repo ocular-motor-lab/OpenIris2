@@ -10,6 +10,7 @@
 
 #include "openiris/clock.hpp"
 #include "openiris/glint_pattern.hpp"
+#include "openiris/glint_search.hpp"
 #include "openiris/rendered_eye.hpp"
 #include "openiris/tracker.hpp"
 
@@ -197,4 +198,53 @@ TEST_CASE("a speck where a light with no glint should show is not that light's g
   const PatternMatch both = match_pattern(predicted, std::vector<PatternSpot>{glint, second}, 30.0);
   REQUIRE(both.matched == 2);
   CHECK_THAT(both.center.x, WithinAbs(130.5, 1e-9));
+}
+
+TEST_CASE("the interface works out where the model puts each light's glint, as the glint stage does: the glints it finds are there", "[rendered]") {
+  // The overlay of kind lights and the search radius's preview draw GlintPlacesOnImage's places (nothing of them is in the sample). The stage found its glints by the
+  // same prediction, so each labeled glint is near the place of its light, and a light with no glint has none or one the stage did not take.
+  Tracker t;
+  REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
+  t.commands().invoke("settings.set", {{"path", "pipeline.glints.blob.search"}, {"value", "model"}});
+  t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
+  REQUIRE(wait_until([&] { return t.stats().live_processed > 60; }, 60.0));
+  std::array<GlintPlacesOnImage, kMaxViews> places_of;
+  int frames = 0, with_places = 0, labeled = 0, near = 0;
+  double worst = 0;
+  std::uint64_t last = 0;
+  for (int snap = 0; snap < 40; ++snap) {
+    const std::uint64_t at = t.stats().live_processed;
+    REQUIRE(wait_until([&] { return t.stats().live_processed >= at + 6; }, 30.0));
+    const auto sample = t.latest_sample();
+    if (!sample || sample->info.frame_number == last) continue;
+    last = sample->info.frame_number;
+    const auto settings = t.settings().snapshot();
+    for (const Eye eye : kEyes) {
+      const int view = sample->layout().view_of(eye);
+      if (view < 0) continue;
+      ++frames;
+      GlintPlaces places;
+      if (!places_of[static_cast<std::size_t>(view)](*sample, view, *settings, settings->rig_ptr(), t.models().get("oi/model/eye"), t.models().get("oi/model/head"), places)) continue;
+      ++with_places;
+      CHECK(places.mm_per_px > 0);
+      const auto g = sample->read<out::Glints>(view);
+      if (!g.good()) continue;
+      for (int k = 0; k < g->glints.count; ++k) {
+        const auto& item = g->glints.items[static_cast<std::size_t>(k)];
+        if (item.source < 0 || item.source >= places.lights.lights) continue;
+        const Point place = places.lights.at[static_cast<std::size_t>(item.source)];
+        if (std::isnan(place.x)) continue;
+        ++labeled;
+        const double d = std::hypot(item.position.x - place.x, item.position.y - place.y);
+        worst = std::max(worst, d);
+        near += d < 15.0 / places.mm_per_px * 0.021;  // 15 px at the rig's default scale
+      }
+    }
+  }
+  WARN(frames << " eye frames, " << with_places << " with places; " << labeled << " labeled glints, " << near << " within the gate of their light's place, the farthest " << worst << " px");
+  REQUIRE(frames >= 40);
+  CHECK(with_places > frames / 2);
+  CHECK(labeled > frames / 2);
+  CHECK(near == labeled);
+  t.commands().invoke("tracking.stop");
 }

@@ -59,6 +59,9 @@ class GlobeOf {
   const GlobeInView& operator()(const SampleBlock& sample, std::shared_ptr<const Rig> rig,
                                 std::shared_ptr<const Model> model, std::shared_ptr<const Model> head_model, int eye,
                                 int camera, const HeadNow& now);
+  /// The default eye before a calibration is the subject's kind of eye's typical one (PLUGINS-SPEC 8.5.4): set up again when that kind changes. A step's call does
+  /// this itself; an interface drawing where the model puts something calls it before the call with the sample.
+  void use_subject_eye(const SettingsSnapshot& settings, int eye);
   /// Where it showed with the head as the calibration found it and no slip, as of the last call.
   [[nodiscard]] const GlobeInView& found() const { return found_; }
   [[nodiscard]] const GlobeSetup& setup() const { return setup_; }

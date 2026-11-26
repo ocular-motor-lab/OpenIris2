@@ -48,7 +48,7 @@ class GlintBlobStage : public Stage {
   [[nodiscard]] std::string name() const override { return "glints.blob"; }
 
   void declare(Declarations& d) override {
-    d.describe("Glints (bright spots)", "The reflections of the lights on the eye, P1 for DPI",
+    d.describe("Glints (P1, the cornea's reflection)", "The reflections of the lights on the eye, P1 for DPI",
                "Finds the bright reflections of the lights on the eye, near the pupil: the corneal reflections (P1), for the pupil-to-glint vector, the slip, and DPI.",
                "Ryan Ressmeyer's P1 method (OpenIrisDPI), for every glint: the image smoothed, its bright blocks grouped into regions a lash apart, those reaching "
                "into the search radius (mm) around where the eye model puts the reflection of each of the rig's lights (else around the approximate pupil) and no wider "
@@ -77,7 +77,7 @@ class GlintBlobStage : public Stage {
         "nearest where the search is centered (the model's prediction, or the pupil) of those with a quarter of the most light there. largest: the one with the most "
         "light above the glint threshold, so another bright reflection (a saturated P4, a second light, a lit fleck of skin) can't pull it off P1. all: the centroid of "
         "all of them, as Ryan's plugin does.")};
-    search_ = declare_glint_search(s, d.prefix(), "pupil", "Glint", "oi/pupil_approx/center");
+    search_ = declare_glint_search(s, d.prefix(), "pupil", "Glint", kGlintSearchCenter);
     (void)d.require<out::Image>("The eye's image.");
     approx_ = d.can_use<out::PupilApproxCenter>("Limits the search to around the pupil; the whole image otherwise.");
     head_.declare(d, "Where the eye's globe is, for where the lights put the glints and for the scale in mm (PLUGINS-SPEC 8.12 part 4).");
@@ -85,6 +85,10 @@ class GlintBlobStage : public Stage {
     // Each glint a ring its size; the ones the model's arrangement fits, and the first, labeled P1 (the others are bright spots the masks read).
     d.overlay({.kind = OverlayMark::Kind::Spot, .output = "oi/glints", .field = "glints.position", .size = "glints.size",
                .color = 0xA855F7E6u, .item_label = "glints.purkinje", .missing = "No glint"});  // violet: yellow barely showed on a bright glint (the PI)
+    // Where the eye model puts each light's glint, and the search round it: the marks P4 draws for where it should be and its search (dpi.p4), the same alphas, from no
+    // output (the interface works them out, as it does the eye model's).
+    d.overlay({.kind = OverlayMark::Kind::Lights, .output = "oi/glints", .field = "glints.position", .color = 0xA855F799u, .model = "oi/model/eye",
+               .radius = d.prefix() + "search_radius", .mode = d.prefix() + "search"});
   }
 
   void process(ViewContext& v) override {

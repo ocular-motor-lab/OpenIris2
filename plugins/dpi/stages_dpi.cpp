@@ -244,7 +244,7 @@ class DpiP4Stage : public Stage {
   [[nodiscard]] std::string name() const override { return "dpi.p4"; }
 
   void declare(Declarations& d) override {
-    d.describe("P4 (lens reflection, DPI)", "P4, the reflection on the back of the lens, and P4 − P1",
+    d.describe("P4 (the lens's reflection)", "P4, the reflection on the back of the lens, and P4 − P1",
                "Finds P4, the dim reflection of the light on the back of the lens, inside the pupil, and P4 − P1: the "
                "dual Purkinje (DPI) signal, which follows the eye's rotation and ignores small shifts. Ryan "
                "Ressmeyer's method (OpenIrisDPI).",

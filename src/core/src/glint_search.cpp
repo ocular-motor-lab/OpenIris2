@@ -86,31 +86,60 @@ GlintSearch glint_search(ViewContext& v, GlobeOf& globe, const GlobeInputs& head
   out.center = pupil;
   out.radius_px = v.settings.get(params.radius[index(v.eye())]) / mm_per_px;
   if (mode != "model") return out;
-  // Where the rig's light nearest the eye puts its reflection, on the eye in 3D whose pupil shows at `pupil`.
-  const Vec3* light = nullptr;
-  for (const Vec3& l : g.lights) {
-    if (!light || dot(l, l) < dot(*light, *light)) light = &l;
-  }
+  // Where the rig's light nearest the eye puts its reflection (and every light its own), on the eye in 3D whose pupil shows at `pupil`.
   Eye3D eye;
-  if (g.in_3d && light && globe.eye_now(eye)) {
-    Vec3 axis;
-    const bool predicted = eye_pupil_axis(eye, pupil.x, pupil.y, axis) && eye_glint(eye, axis, eye.rest_center + *light, out.predicted.x, out.predicted.y);
+  if (g.in_3d && !g.lights.empty() && globe.eye_now(eye)) {
+    LightGlints places;
+    const bool predicted = predict_light_glints(eye, g, pupil, places) && std::isfinite(places.nearest.x);
     out.prediction = predicted ? Status::Good : Status::Failed;
     if (predicted) {
       out.kind = GlintSearchKind::Model;
-      out.center = out.predicted;
-      // Every light's reflection, for finding them together: the rig's lights in their own order.
-      out.lights = static_cast<int>(std::min<std::size_t>(g.lights.size(), out.pattern.size()));
-      for (int k = 0; k < out.lights; ++k) {
-        Point at{kNaN, kNaN};
-        if (!eye_glint(eye, axis, eye.rest_center + g.lights[static_cast<std::size_t>(k)], at.x, at.y)) at = {kNaN, kNaN};
-        out.pattern[static_cast<std::size_t>(k)] = at;
-      }
-    } else {
-      out.predicted = {kNaN, kNaN};
+      out.predicted = out.center = places.nearest;
+      out.pattern = places.at;
+      out.lights = places.lights;
     }
   }
   return out;
+}
+
+bool predict_light_glints(const Eye3D& eye, const GlobeInView& g, Point pupil, LightGlints& out) {
+  out = {};
+  Vec3 axis;
+  if (g.lights.empty() || !eye_pupil_axis(eye, pupil.x, pupil.y, axis)) return false;
+  const Vec3* nearest = nullptr;
+  for (const Vec3& l : g.lights) {
+    if (!nearest || dot(l, l) < dot(*nearest, *nearest)) nearest = &l;
+  }
+  eye_glint(eye, axis, eye.rest_center + *nearest, out.nearest.x, out.nearest.y);  // false: it keeps its NaN
+  out.lights = static_cast<int>(std::min<std::size_t>(g.lights.size(), out.at.size()));
+  for (int k = 0; k < out.lights; ++k) {
+    Point at{kNaN, kNaN};
+    if (!eye_glint(eye, axis, eye.rest_center + g.lights[static_cast<std::size_t>(k)], at.x, at.y)) at = {kNaN, kNaN};
+    out.at[static_cast<std::size_t>(k)] = at;
+  }
+  return true;
+}
+
+bool GlintPlacesOnImage::operator()(const SampleBlock& sample, int view, const SettingsSnapshot& settings, std::shared_ptr<const Rig> rig,
+                                    std::shared_ptr<const Model> eye_model, std::shared_ptr<const Model> head_model, GlintPlaces& out) {
+  out = {};
+  if (!rig || view < 0 || view >= static_cast<int>(sample.info.views.size())) return false;
+  int e = -1;
+  for (int k = 0; k < kEyeCount; ++k) {
+    if (sample.layout().view_of(static_cast<Eye>(k)) == view) e = k;
+  }
+  if (e < 0) return false;
+  const int camera = sample.info.views[static_cast<std::size_t>(view)].camera;
+  const auto approx = read_point_of_view(sample, out::PupilApproxCenter::kId, view);
+  if (!approx || !std::isfinite(approx->x) || !std::isfinite(approx->y)) return false;
+  out.pupil = *approx;
+  globe_.use_subject_eye(settings, e);
+  const GlobeInView& g = globe_(sample, rig, std::move(eye_model), std::move(head_model), e, camera, head_now(sample));
+  out.mm_per_px = g.known ? g.mm_per_px : kNaN;
+  if (!(out.mm_per_px > 0)) out.mm_per_px = eye_view(rig->camera(camera), e).mm_per_px;
+  Eye3D eye;
+  if (!g.in_3d || !globe_.eye_now(eye)) return false;
+  return predict_light_glints(eye, g, out.pupil, out.lights);
 }
 
 }  // namespace oi

@@ -929,6 +929,7 @@ const char* to_string(OverlayMark::Kind kind) {
     case OverlayMark::Kind::Outline: return "outline";
     case OverlayMark::Kind::Square: return "square";
     case OverlayMark::Kind::Eye: return "eye";
+    case OverlayMark::Kind::Lights: return "lights";
   }
   return "spot";
 }
@@ -947,6 +948,8 @@ nlohmann::json to_json(const OverlayMark& m) {
   if (!m.model.empty()) j["model"] = m.model;
   if (!m.follow.empty()) j["follow"] = m.follow;
   if (m.step > 0) j["step"] = m.step;
+  if (!m.radius.empty()) j["radius"] = m.radius;
+  if (!m.mode.empty()) j["mode"] = m.mode;
   return j;
 }
 

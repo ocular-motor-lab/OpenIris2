@@ -22,7 +22,7 @@ struct GlintSearchParams {
 };
 /// Declares them under `prefix` ("pipeline.glints.blob."), the same for every step; `default_mode` is the step's own for now: the core's glints.blob looks around
 /// the pupil (DPI's profiles say `model`), dpi.p4 around the prediction. `what` names what is looked for ("Glint", "P4"): the settings are labeled "<what> search"
-/// and "<what> search radius"; `center` is the point output the circle is drawn round ("oi/glints": its first glint; "dpi/p4_predicted"); `default_radius_mm` the radius to start from. The
+/// and "<what> search radius"; `center` is what the circle's preview is drawn round: a point output ("dpi/p4_predicted") or kGlintSearchCenter (round each light's place, which the interface works out); `default_radius_mm` the radius to start from. The
 /// prediction is a first try: a step that finds nothing there looks around the pupil too, within the same size. Not enough where the prediction is off by more than
 /// the search is wide (a head that moved since, an eye far off the cameras' axis) and another bright blob is in the window: the core's stage, which the slip and the
 /// eye's center are found from, keeps `pupil` until the lights' glints are found together, the arrangement matched to the blobs (PLUGINS-SPEC 8.5.3), which does not
@@ -46,6 +46,39 @@ struct GlintSearch {
   std::array<Point, kMaxGlints> pattern{};
   int lights = 0;
   Status prediction = Status::NotMeasured;  ///< Good: predicted; Failed: the model could not (beyond the cornea's cap, the light's reflection misses the camera); NotMeasured: not asked or nothing to ask.
+};
+
+/// Where the eye in 3D `eye`, its pupil showing at `pupil` (px), puts the reflection of each of the globe's lights `g.lights`, in the rig's order (the glints' `source`
+/// labels): `at[k]` is NaN for a light it has no place for (beyond the cornea's edge, its reflection missing the camera); `nearest` is the place of the light nearest the
+/// eye, the one a single search is round. False when the pupil's axis can't be had (the pupil beyond the eye's pupil sphere).
+struct LightGlints {
+  std::array<Point, kMaxGlints> at{};
+  int lights = 0;
+  Point nearest{kNaN, kNaN};
+};
+[[nodiscard]] bool predict_light_glints(const Eye3D& eye, const GlobeInView& g, Point pupil, LightGlints& out);
+
+/// The name a glint search radius's circle preview takes for its center (Preview::circle_of): not an output but where the search is round, which the interface works out
+/// (GlintPlacesOnImage): round each light's place when the search is by the model, else round the rough pupil.
+inline constexpr const char* kGlintSearchCenter = "glint_search";
+
+/// What an interface draws of where a glint is looked for (PLUGINS-SPEC 10: the overlay of kind `lights`, and the search radius's preview), worked out where it's drawn
+/// from what the sample and the models already hold, as the glint stage works it out (glint_search), nothing of it in the sample: each light's place, and the pixel size.
+struct GlintPlaces {
+  LightGlints lights;
+  Point pupil{kNaN, kNaN};  ///< The rough pupil center the places were worked out from, px.
+  double mm_per_px = kNaN;  ///< At the eye: the globe in view's, else the rig's where it expects the eye.
+};
+/// One per view drawn: it keeps the globe's setup between frames (pointer compares on the rig and the models, as EyeModelOnImage).
+class GlintPlacesOnImage {
+ public:
+  /// The places in `view` of `sample`, as the globe's eye puts them: the eye model `eye_model` (none before a calibration: the default eye of `settings`' subject), the head
+  /// model, the head and the slip this frame. False when nothing places the eye (no rig lights or camera pose) or there is no rough pupil.
+  bool operator()(const SampleBlock& sample, int view, const SettingsSnapshot& settings, std::shared_ptr<const Rig> rig, std::shared_ptr<const Model> eye_model,
+                  std::shared_ptr<const Model> head_model, GlintPlaces& out);
+
+ private:
+  GlobeOf globe_;
 };
 
 /// Where to look for a glint around `pupil` (px; NaN: no pupil found), as the settings say: the prediction needs the rig's light nearest the eye and
