@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenIris 2 Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<style>
+:root{--bg:#fafaf8;--panel:#fff;--ink:#1d1f1a;--mute:#6b6f66;--line:#e3e4de;--accent:#5b8a00;--warn:#c2410c;--bad:#b91c1c;--ok:#15803d;--chip:#eef0e8}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161714;--panel:#1f211d;--ink:#e8eae3;--mute:#9a9e93;--line:#33362f;--accent:#a3d12e;--warn:#fb923c;--bad:#f87171;--ok:#4ade80;--chip:#2a2d26}}
+:root[data-theme=dark]{--bg:#161714;--panel:#1f211d;--ink:#e8eae3;--mute:#9a9e93;--line:#33362f;--accent:#a3d12e;--warn:#fb923c;--bad:#f87171;--ok:#4ade80;--chip:#2a2d26}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 20px;padding:14px 16px 0}
+h1{font-size:18px;margin:0}
+.sub{color:var(--mute);font-size:12px}
+nav{display:flex;gap:4px;padding:10px 16px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+nav button{background:none;border:0;border-bottom:2px solid transparent;color:var(--mute);font:inherit;padding:8px 12px;cursor:pointer}
+nav button.on{color:var(--ink);border-color:var(--accent);font-weight:600}
+main{padding:16px;max-width:1500px;margin:0 auto}
+section{display:none}section.on{display:block}
+.grid{display:grid;gap:12px}
+.tiles{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.two{grid-template-columns:repeat(auto-fit,minmax(380px,1fr))}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px;min-width:0}
+.card h3{margin:0 0 8px;font-size:13px;color:var(--mute);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.tile .v{font-size:24px;font-weight:650}.tile .l{color:var(--mute);font-size:12px}.tile .d{font-size:11px;color:var(--mute)}
+.alert{border-left:4px solid var(--warn);padding:8px 12px;margin:0 0 8px;background:var(--panel);border-radius:4px}
+.alert.bad{border-color:var(--bad)}.alert b{font-weight:650}
+table{border-collapse:collapse;width:100%;font-size:12.5px}
+th,td{text-align:left;padding:4px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mute);font-weight:600}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+code,.mono{font-family:ui-monospace,Menlo,monospace;font-size:12px}
+.chip{display:inline-block;padding:1px 8px;border-radius:10px;background:var(--chip);font-size:11px;white-space:nowrap}
+.chip.active{background:var(--accent);color:#111}.chip.blocked{background:var(--warn);color:#fff}.chip.done{background:var(--ok);color:#fff}.chip.parked{opacity:.6}
+.bar{height:8px;background:var(--chip);border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--accent)}
+.ctl{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin-bottom:10px;font-size:12.5px}
+.ctl input[type=search]{padding:3px 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink)}
+.ctl label{display:flex;gap:4px;align-items:center;cursor:pointer}
+.seg button{border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:3px 10px;cursor:pointer;font:inherit}
+.seg button:first-child{border-radius:6px 0 0 6px}.seg button:last-child{border-radius:0 6px 6px 0}.seg button.on{background:var(--accent);color:#111;border-color:var(--accent)}
+svg text{fill:var(--ink)}svg .mute{fill:var(--mute)}
+.axis path,.axis line{stroke:var(--line)}.axis text{fill:var(--mute);font-size:11px}
+#graph{width:100%;height:640px;background:var(--panel);border:1px solid var(--line);border-radius:8px;cursor:grab}
+.side{font-size:12.5px;max-height:640px;overflow:auto}
+.layout{display:grid;grid-template-columns:1fr 320px;gap:12px}
+@media(max-width:900px){.layout{grid-template-columns:1fr}}
+.legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11.5px;margin:6px 0}.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);padding:4px 8px;border-radius:4px;font-size:12px;display:none;z-index:9;max-width:360px}
+.ms h4{margin:0 0 2px;font-size:15px}.ms .goal{color:var(--mute);font-size:12.5px;margin-bottom:8px}
+.feat{display:flex;gap:8px;align-items:baseline;padding:3px 0;border-top:1px solid var(--line)}.feat .t{flex:1}.feat .note{color:var(--mute);font-size:11.5px}
+.gauge{display:flex;gap:4px;margin-top:6px}.gauge i{width:22px;height:12px;border-radius:3px;background:var(--chip)}.gauge i.on{background:var(--accent)}.gauge i.over{background:var(--bad)}
+.note{color:var(--mute);font-size:12px}
+pre{background:var(--chip);padding:8px;border-radius:6px;overflow:auto;font-size:11.5px}
+</style>
+</head>
+<body>
+<header><h1>OpenIris 2 · developer dashboard</h1><span class="sub" id="meta"></span>
+<button id="theme" style="margin-left:auto;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:6px;cursor:pointer">◐</button></header>
+<nav id="nav"></nav>
+<main>
+<section id="overview"></section>
+<section id="roadmap"></section>
+<section id="structure"></section>
+<section id="complexity"></section>
+<section id="flight"></section>
+</main>
+<div id="tip"></div>
+<script>
+const D=/*DATA*/null;
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt=d3.format(','); const tip=$('#tip');
+function showTip(e,html){tip.style.display='block';tip.innerHTML=html;tip.style.left=Math.min(e.clientX+12,innerWidth-380)+'px';tip.style.top=(e.clientY+12)+'px'}
+function hideTip(){tip.style.display='none'}
+const C=D.code, H=D.history, R=D.roadmap, S=D.state, P=D.plan;
+const prod=C.files.filter(f=>!f.test), tests=C.files.filter(f=>f.test);
+const sum=(a,k)=>a.reduce((s,x)=>s+x[k],0);
+const areas=[...new Set(C.modules.map(m=>m.area))].sort();
+const color=d3.scaleOrdinal().domain(areas).range([...d3.schemeTableau10,...d3.schemeSet3]);
+// -------- tabs
+const tabs=[['overview','Overview'],['roadmap','Roadmap & milestones'],['structure','Structure & coupling'],['complexity','Complexity'],['flight','In flight']];
+tabs.forEach(([id,l])=>{const b=document.createElement('button');b.textContent=l;b.dataset.id=id;b.onclick=()=>go(id);$('#nav').appendChild(b)});
+function go(id){document.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.id===id));document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.id===id));try{localStorage.tab=id}catch(e){}if(id==='structure')startGraph()}
+$('#theme').onclick=()=>{const r=document.documentElement;r.dataset.theme=(r.dataset.theme||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'))==='dark'?'light':'dark'};
+$('#meta').textContent=`generated ${D.generated} from ${D.commit} · numbers come from a regex-level C++ reader: good for trends and outliers, not exact`;
+
+// -------- derived facts
+const bigFns=C.functions.filter(f=>!f.test&&f.cx>=40), longFns=C.functions.filter(f=>!f.test&&f.length>=200);
+const active=P.milestones.flatMap(m=>m.features.filter(f=>f.status==='active').map(f=>({...f,ms:m.title})));
+const areasTouched=Object.keys(S.tree).filter(a=>!['docs','scripts','sample-videos'].includes(a));
+const unmerged=S.branches.filter(b=>!b.merged&&b.name!=='main'), mergedLeft=S.branches.filter(b=>b.merged&&b.name!=='main');
+const last=H[H.length-1], first=H[0], sumLoc=h=>d3.sum(Object.values(h.loc));
+
+// -------- overview
+(function(){
+ const el=$('#overview'), al=[];
+ if(active.length>P.wip_limit) al.push(['bad',`<b>${active.length} features active, limit ${P.wip_limit}.</b> ${active.map(f=>esc(f.title)).join('; ')}`]);
+ if(areasTouched.length>3) al.push(['',`<b>Uncommitted work spans ${areasTouched.length} areas</b> (${areasTouched.join(', ')}): ${sum(Object.values(S.tree),'files')} files changed at once.`]);
+ if(C.cycles.length) al.push(['',`<b>${C.cycles.length} include cycles</b> among modules (largest: ${Math.max(...C.cycles.map(c=>c.length))} modules). See Structure.`]);
+ if(bigFns.length) al.push(['',`<b>${bigFns.length} functions with complexity ≥ 40</b>, ${longFns.length} longer than 200 lines. Worst: <code>${esc(C.functions.filter(f=>!f.test)[0].name)}</code> (cx ${C.functions.filter(f=>!f.test)[0].cx}).`]);
+ if(mergedLeft.length>5) al.push(['',`<b>${mergedLeft.length} branches already merged into main</b> are still around (delete candidates, see In flight).`]);
+ if(unmerged.length) al.push(['',`<b>${unmerged.length} branches have commits not in main:</b> ${unmerged.map(b=>esc(b.name)).join(', ')}.`]);
+ const hubs=C.modules.filter(m=>!m.test).sort((a,b)=>b.blast-a.blast);
+ const tile=(v,l,d)=>`<div class="card tile"><div class="v">${v}</div><div class="l">${l}</div><div class="d">${d||''}</div></div>`;
+ const pl=sum(prod,'code'), tl=sum(tests,'code'), delta=sumLoc(last)-sumLoc(first);
+ const fnsProd=C.all_function_cx.length, avgCx=d3.mean(C.all_function_cx);
+ el.innerHTML=`${al.map(([c,t])=>`<div class="alert ${c}">${t}</div>`).join('')}
+ <div class="grid tiles" style="margin:12px 0">
+  ${tile(fmt(pl),'lines of code (not tests)','comments and blanks excluded')}
+  ${tile(fmt(tl),'lines of tests',(tl/pl).toFixed(2)+' per line of code')}
+  ${tile(fmt(C.files.length),'files',C.modules.length+' modules')}
+  ${tile(fmt(C.classes.filter(c=>!c.test).length),'classes & structs',C.classes.filter(c=>!c.test&&c.kind==='class').length+' are classes')}
+  ${tile(fmt(fnsProd),'functions','mean complexity '+avgCx.toFixed(1))}
+  ${tile(C.cycles.length,'include cycles',C.cycles.map(c=>c.length+' modules').join(', ')||'none')}
+  ${tile(d3.max(prod,f=>f.blast)||0,'largest rebuild blast',esc(hubs[0].id)+' (files recompiled)')}
+  ${tile(d3.mean(C.modules.filter(m=>!m.test),m=>m.fan_out).toFixed(1),'avg modules each depends on','fan-out')}
+ </div>
+ <div class="grid two">
+  <div class="card"><h3>Lines of code over time (main, sampled commits)</h3><svg id="locChart" width="100%" height="260"></svg><div class="legend" id="locLegend"></div></div>
+  <div class="card"><h3>Classes and files over time</h3><svg id="clsChart" width="100%" height="260"></svg><div class="legend"><span><i style="background:var(--accent)"></i>classes & structs</span><span><i style="background:#888"></i>files</span></div></div>
+  <div class="card"><h3>Commits per week on main</h3><svg id="comChart" width="100%" height="200"></svg></div>
+  <div class="card"><h3>Largest files (code lines)</h3><table>${[...prod].sort((a,b)=>b.code-a.code).slice(0,10).map(f=>`<tr><td class="mono">${esc(f.path)}</td><td class="n">${fmt(f.code)}</td></tr>`).join('')}</table></div>
+ </div>`;
+ requestAnimationFrame(()=>{
+  const groups=['core','plugins','app & tools','tests'], gc=['#5b8a00','#4e79a7','#f28e2b','#9c9c94'];
+  lines('#locChart',H.map(h=>h.date),groups.map((g,i)=>({n:g,c:gc[i],v:H.map(h=>h.loc[g]||0)})),true);
+  $('#locLegend').innerHTML=groups.map((g,i)=>`<span><i style="background:${gc[i]}"></i>${g}</span>`).join('');
+  lines('#clsChart',H.map(h=>h.date),[{n:'classes',c:'#5b8a00',v:H.map(h=>h.classes)}],false,[{n:'files',c:'#888',v:H.map(h=>h.files)}]);
+  bars('#comChart',Object.entries(S.commits_per_week));
+ });
+})();
+function frame(svg,w,h,m){return svg.attr('viewBox',`0 0 ${w} ${h}`).append('g').attr('transform',`translate(${m.l},${m.t})`)}
+function lines(sel,xs,series,stack,second){
+ const svg=d3.select(sel);svg.selectAll('*').remove();const w=620,h=+svg.attr('height'),m={l:48,r:12,t:8,b:24};
+ const g=frame(svg,w,h,m),iw=w-m.l-m.r,ih=h-m.t-m.b;const x=d3.scalePoint(xs,[0,iw]);
+ const ss=series.map(s=>s.v);let ymax,ser;
+ if(stack){const st=d3.stack().keys(series.map((_,i)=>i))(xs.map((_,j)=>Object.fromEntries(series.map((s,i)=>[i,s.v[j]]))));ymax=d3.max(st.at(-1),d=>d[1]);
+  const y=d3.scaleLinear([0,ymax],[ih,0]);
+  g.selectAll('path').data(st).join('path').attr('fill',(d,i)=>series[i].c).attr('opacity',.85).attr('d',d3.area().x((d,j)=>x(xs[j])).y0(d=>y(d[0])).y1(d=>y(d[1])));axes(g,x,y,iw,ih,xs);return}
+ ymax=d3.max(ss.flat());const y=d3.scaleLinear([0,ymax*1.1],[ih,0]);
+ g.append('path').attr('d',d3.line().x((d,j)=>x(xs[j])).y(d=>y(d))(series[0].v)).attr('fill','none').attr('stroke',series[0].c).attr('stroke-width',2);
+ if(second){const y2=d3.scaleLinear([0,d3.max(second[0].v)*1.1],[ih,0]);g.append('path').attr('d',d3.line().x((d,j)=>x(xs[j])).y(d=>y2(d))(second[0].v)).attr('fill','none').attr('stroke',second[0].c).attr('stroke-dasharray','4 3')}
+ axes(g,x,y,iw,ih,xs)}
+function axes(g,x,y,iw,ih,xs){g.append('g').attr('class','axis').call(d3.axisLeft(y).ticks(5,'~s'));
+ g.append('g').attr('class','axis').attr('transform',`translate(0,${ih})`).call(d3.axisBottom(x).tickValues(xs.filter((_,i)=>i%Math.ceil(xs.length/6)===0)).tickFormat(d=>d.slice(5)))}
+function bars(sel,e){const svg=d3.select(sel);svg.selectAll('*').remove();const w=620,h=+svg.attr('height'),m={l:40,r:10,t:8,b:24},g=frame(svg,w,h,m);
+ const x=d3.scaleBand(e.map(d=>d[0]),[0,w-m.l-m.r]).padding(.2),y=d3.scaleLinear([0,d3.max(e,d=>d[1])||1],[h-m.t-m.b,0]);
+ g.selectAll('rect').data(e).join('rect').attr('x',d=>x(d[0])).attr('y',d=>y(d[1])).attr('width',x.bandwidth()).attr('height',d=>y(0)-y(d[1])).attr('fill','var(--accent)');
+ g.append('g').attr('class','axis').call(d3.axisLeft(y).ticks(4));g.append('g').attr('class','axis').attr('transform',`translate(0,${h-m.t-m.b})`).call(d3.axisBottom(x).tickFormat(d=>d.split('-')[1]))}
+
+// -------- roadmap
+(function(){
+ const el=$('#roadmap');
+ const lim=P.wip_limit, gauge=`<div class="gauge" title="active features vs limit">${Array.from({length:Math.max(lim,active.length)},(_,i)=>`<i class="${i<active.length?(i>=lim?'over':'on'):''}"></i>`).join('')}</div>`;
+ const ms=P.milestones.map(m=>{const real=m.features.filter(f=>f.status!=='parked'),dn=real.filter(f=>f.status==='done').length;
+  return `<div class="card ms"><h4>${esc(m.title)}</h4><div class="goal">${esc(m.goal)}${m.target?` · target ${esc(m.target)}`:''}</div>
+  <div class="bar"><i style="width:${real.length?100*dn/real.length:0}%"></i></div><div class="note" style="margin:3px 0 8px">${dn} of ${real.length} done${m.features.length>real.length?` · ${m.features.length-real.length} parked`:''}</div>
+  ${m.features.map(f=>`<div class="feat"><span class="chip ${f.status}">${f.status}</span><span class="t">${esc(f.title)}${f.roadmap?` <span class="note">(Next ${f.roadmap}${f.size?', '+f.size:''})</span>`:''}${f.note?`<div class="note">${esc(f.note)}</div>`:''}</span>${f.branch?`<code>${esc(f.branch)}</code>`:''}</div>`).join('')}</div>`}).join('');
+ const bl=Object.entries(R.backlog||{}).map(([k,v])=>`<tr><td>${esc(k)}</td><td class="n">${v.length}</td></tr>`).join('');
+ el.innerHTML=`<div class="card" style="margin-bottom:12px"><h3>Work in progress: ${active.length} active, limit ${lim}</h3>
+  <div>${active.length?active.map(f=>`<span class="chip active">${esc(f.title)}</span>`).join(' '):'nothing marked active'}</div>${gauge}
+  <p class="note">The rule to try: finish or park one before starting another. The limit and every status live in <code>docs/milestones.json</code> (a draft, edit it); the dashboard only reads it.</p></div>
+  <div class="grid two">${ms}</div>
+  <div class="grid two" style="margin-top:12px">
+   <div class="card"><h3>Roadmap's Next table</h3><table>${R.next.map(n=>`<tr><td class="n">${n.n}</td><td>${esc(n.title)}</td><td>${esc(n.size)}</td></tr>`).join('')}</table></div>
+   <div class="card"><h3>Waiting on the PI (${R.decisions.length})</h3><ul style="margin:0;padding-left:18px">${R.decisions.map(d=>`<li>${esc(d)}</li>`).join('')}</ul>
+     <h3 style="margin-top:12px">Backlog (${d3.sum(Object.values(R.backlog),v=>v.length)} ideas)</h3><table>${bl}</table></div>
+   <div class="card"><h3>Recently done (${R.done.length} in the roadmap)</h3><table>${R.done.slice(0,12).map(d=>`<tr><td class="mono">${d.date}</td><td>${esc(d.title)}</td></tr>`).join('')}</table></div>
+  </div>`;
+})();
+
+// -------- structure
+let graphStarted=false, gmode='modules', gstate={areas:new Set(areas.filter(a=>a!=='tests')),tests:false,min:0,q:'',structs:false};
+$('#structure').innerHTML=`
+<div class="ctl"><span class="seg"><button data-m="modules" class="on">Modules (includes)</button><button data-m="classes">Classes (uses &amp; inheritance)</button></span>
+ <label><input type="checkbox" id="gTests"> tests</label><label><input type="checkbox" id="gStructs"> structs (plain data)</label>
+ <label>min links <input type="range" id="gMin" min="0" max="8" value="0"><b id="gMinV">0</b></label><input type="search" id="gQ" placeholder="find…"></div>
+<div class="legend" id="gLegend"></div>
+<div class="layout"><svg id="graph"></svg><div class="card side" id="side"><span class="note">Click a node. Drag to pin, scroll to zoom. Size = lines of code; red outline = in an include cycle; arrows point at what is depended on.</span></div></div>
+<div class="grid two" style="margin-top:12px">
+ <div class="card"><h3>Dependency matrix (row includes column)</h3><div class="note">Modules grouped by area; the dark cells above the diagonal are the "upward" dependencies. Hover a cell.</div><canvas id="dsm" style="width:100%;image-rendering:pixelated"></canvas></div>
+ <div><div class="card" style="margin-bottom:12px"><h3>Rebuild blast: touching this header recompiles…</h3><table id="blastT"></table></div>
+ <div class="card"><h3>Include cycles</h3><div id="cycT"></div></div></div>
+ <div class="card"><h3>Most dependencies out (fan-out)</h3><table id="foT"></table></div>
+ <div class="card"><h3>Classes most used by others</h3><table id="clT"></table></div>
+</div>`;
+document.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{gmode=b.dataset.m;document.querySelectorAll('.seg button').forEach(x=>x.classList.toggle('on',x===b));draw()});
+$('#gTests').onchange=e=>{gstate.tests=e.target.checked;draw()};$('#gStructs').onchange=e=>{gstate.structs=e.target.checked;draw()};
+$('#gMin').oninput=e=>{gstate.min=+e.target.value;$('#gMinV').textContent=e.target.value;draw()};$('#gQ').oninput=e=>{gstate.q=e.target.value.toLowerCase();draw()};
+$('#gLegend').innerHTML=areas.map(a=>`<label style="cursor:pointer"><input type="checkbox" data-a="${esc(a)}" ${gstate.areas.has(a)?'checked':''}> <i style="background:${color(a)}"></i>${esc(a)}</label>`).join('');
+document.querySelectorAll('#gLegend input').forEach(i=>i.onchange=()=>{i.checked?gstate.areas.add(i.dataset.a):gstate.areas.delete(i.dataset.a);draw()});
+function startGraph(){if(graphStarted)return;graphStarted=true;draw();tables();dsm()}
+let sim;
+function draw(){
+ const svg=d3.select('#graph');svg.selectAll('*').remove();if(sim)sim.stop();
+ const w=svg.node().clientWidth,h=svg.node().clientHeight;let nodes,links,rad;
+ if(gmode==='modules'){
+  nodes=C.modules.filter(m=>gstate.areas.has(m.area)&&(gstate.tests||!m.test)).map(m=>({...m}));
+  const ids=new Set(nodes.map(n=>n.id));links=C.module_edges.filter(e=>ids.has(e.s)&&ids.has(e.t)).map(e=>({source:e.s,target:e.t,w:e.w,kind:'inc'}));
+  rad=n=>3+Math.sqrt(n.code)*.45;
+ }else{
+  nodes=C.classes.filter(c=>gstate.areas.has(c.area)&&(gstate.tests||!c.test)&&(gstate.structs||c.kind==='class'||c.bases.length||c.used_by>1||c.uses.length>3)).map(c=>({...c}));
+  const ids=new Set(nodes.map(n=>n.id));links=[];
+  nodes.forEach(n=>{n.uses.forEach(u=>ids.has(u)&&links.push({source:n.id,target:u,kind:'use'}));n.bases_ids.forEach(u=>ids.has(u)&&links.push({source:n.id,target:u,kind:'base'}))});
+  rad=n=>3+Math.sqrt(n.loc)*.6;
+ }
+ const deg={};links.forEach(l=>{deg[l.source]=(deg[l.source]||0)+1;deg[l.target]=(deg[l.target]||0)+1});
+ nodes=nodes.filter(n=>(deg[n.id]||0)>=gstate.min);const ids=new Set(nodes.map(n=>n.id));links=links.filter(l=>ids.has(l.source)&&ids.has(l.target));
+ const g=svg.append('g');svg.call(d3.zoom().scaleExtent([.2,6]).on('zoom',e=>g.attr('transform',e.transform)));
+ svg.append('defs').append('marker').attr('id','ar').attr('viewBox','0 0 10 10').attr('refX',14).attr('refY',5).attr('markerWidth',5).attr('markerHeight',5).attr('orient','auto').append('path').attr('d','M0,0L10,5L0,10z').attr('fill','#999');
+ const lk=g.selectAll('line').data(links).join('line').attr('stroke',l=>l.kind==='base'?'var(--accent)':'#999').attr('stroke-opacity',l=>l.kind==='base'?.9:.3).attr('stroke-width',l=>l.kind==='base'?1.8:.8).attr('stroke-dasharray',l=>l.kind==='base'?'4 2':null).attr('marker-end','url(#ar)');
+ const nd=g.selectAll('circle').data(nodes).join('circle').attr('r',rad).attr('fill',n=>color(n.area)).attr('stroke',n=>n.cycle>=0?'var(--bad)':'var(--panel)').attr('stroke-width',n=>n.cycle>=0?2.5:1).style('cursor','pointer')
+  .on('mousemove',(e,n)=>showTip(e,gmode==='modules'?`<b>${esc(n.id)}</b><br>${n.code} lines · in ${n.fan_in} · out ${n.fan_out} · blast ${n.blast}`:`<b>${esc(n.name)}</b> (${n.kind})<br>${esc(n.file)}:${n.line}<br>${n.loc} lines · ${n.methods} methods · used by ${n.used_by}`))
+  .on('mouseleave',hideTip).on('click',(e,n)=>pick(n,nd,lk))
+  .call(d3.drag().on('start',(e,n)=>{if(!e.active)sim.alphaTarget(.3).restart();n.fx=n.x;n.fy=n.y}).on('drag',(e,n)=>{n.fx=e.x;n.fy=e.y}).on('end',(e,n)=>{if(!e.active)sim.alphaTarget(0)}));
+ const q=gstate.q;if(q)nd.attr('opacity',n=>(n.id+(n.name||'')).toLowerCase().includes(q)?1:.12);
+ sim=d3.forceSimulation(nodes).force('link',d3.forceLink(links).id(n=>n.id).distance(40).strength(.25)).force('charge',d3.forceManyBody().strength(-60))
+  .force('x',d3.forceX(w/2).strength(.05)).force('y',d3.forceY(h/2).strength(.05)).force('collide',d3.forceCollide(n=>rad(n)+1))
+  .on('tick',()=>{lk.attr('x1',l=>l.source.x).attr('y1',l=>l.source.y).attr('x2',l=>l.target.x).attr('y2',l=>l.target.y);nd.attr('cx',n=>n.x).attr('cy',n=>n.y)});
+}
+function pick(n,nd,lk){
+ nd.attr('opacity',m=>m===n||lk.data().some(l=>(l.source===n&&l.target===m)||(l.target===n&&l.source===m))?1:.12);lk.attr('stroke-opacity',l=>l.source===n||l.target===n?.9:.04);
+ const mod=gmode==='modules'?n:C.modules.find(m=>m.id===n.module);
+ const list=(t,a)=>`<h3 style="margin-top:10px">${t} (${a.length})</h3>`+a.map(x=>`<div class="mono">${esc(x)}</div>`).join('');
+ if(gmode==='modules'){
+  const out=C.module_edges.filter(e=>e.s===n.id).map(e=>e.t),inn=C.module_edges.filter(e=>e.t===n.id).map(e=>e.s);
+  const cls=C.classes.filter(c=>c.module===n.id);
+  $('#side').innerHTML=`<b>${esc(n.id)}</b><div class="note">${n.files.map(esc).join('<br>')}</div>
+   <p>${n.code} lines · ${n.funcs} functions (max cx ${n.max_cx}, longest ${n.max_len}) · instability ${n.instability}<br>touching its headers recompiles <b>${n.blast}</b> files</p>
+   ${n.cycle>=0?`<div class="alert bad">In a cycle with ${C.cycles[n.cycle].length-1} other modules</div>`:''}
+   ${list('Includes',out)}${list('Included by',inn)}${list('Classes',cls.map(c=>c.name))}`;
+ }else{
+  $('#side').innerHTML=`<b>${esc(n.name)}</b> <span class="chip">${n.kind}</span><div class="note">${esc(n.file)}:${n.line}</div>
+   <p>${n.loc} lines · ${n.methods} methods · ${n.fields} fields${n.bases.length?'<br>extends '+n.bases.map(esc).join(', '):''}</p>
+   ${list('Names these classes in its body',n.uses.map(u=>u.split('::')[1]))}${list('Named by',C.classes.filter(c=>c.uses.includes(n.id)).map(c=>c.name))}`;
+ }
+}
+function tables(){
+ const ms=C.modules.filter(m=>!m.test);
+ $('#blastT').innerHTML=`<tr><th>module</th><th class="n">files recompiled</th><th class="n">in</th></tr>`+[...ms].sort((a,b)=>b.blast-a.blast).slice(0,12).map(m=>`<tr><td class="mono">${esc(m.id)}</td><td class="n">${m.blast}</td><td class="n">${m.fan_in}</td></tr>`).join('');
+ $('#foT').innerHTML=`<tr><th>module</th><th class="n">out</th><th class="n">lines</th></tr>`+[...ms].sort((a,b)=>b.fan_out-a.fan_out).slice(0,12).map(m=>`<tr><td class="mono">${esc(m.id)}</td><td class="n">${m.fan_out}</td><td class="n">${m.code}</td></tr>`).join('');
+ $('#clT').innerHTML=`<tr><th>class</th><th class="n">used by</th><th class="n">methods</th></tr>`+[...C.classes].filter(c=>!c.test).sort((a,b)=>b.used_by-a.used_by).slice(0,12).map(c=>`<tr><td class="mono">${esc(c.name)} <span class="note">${esc(c.module)}</span></td><td class="n">${c.used_by}</td><td class="n">${c.methods}</td></tr>`).join('');
+ $('#cycT').innerHTML=C.cycles.length?C.cycles.map(c=>`<div class="mono" style="margin-bottom:8px">${c.map(esc).join(' ⇄ ')}</div>`).join(''):'none';
+}
+function dsm(){
+ const ms=[...C.modules.filter(m=>!m.test)].sort((a,b)=>a.area===b.area?a.id.localeCompare(b.id):a.area.localeCompare(b.area));
+ const idx=new Map(ms.map((m,i)=>[m.id,i])),n=ms.length,px=4,cv=$('#dsm');cv.width=cv.height=n*px;cv.style.height='auto';
+ const c=cv.getContext('2d');const dark=getComputedStyle(document.body).backgroundColor;c.fillStyle='rgba(128,128,128,.07)';
+ ms.forEach((m,i)=>{if(i&&ms[i-1].area!==m.area){c.fillStyle='rgba(128,128,128,.45)';c.fillRect(0,i*px,n*px,1);c.fillRect(i*px,0,1,n*px)}});
+ C.module_edges.forEach(e=>{if(idx.has(e.s)&&idx.has(e.t)){c.fillStyle=color(ms[idx.get(e.s)].area);c.fillRect(idx.get(e.t)*px,idx.get(e.s)*px,px,px)}});
+ cv.onmousemove=e=>{const r=cv.getBoundingClientRect(),k=n*px/r.width,j=Math.floor((e.clientX-r.left)*k/px),i=Math.floor((e.clientY-r.top)*k/px);
+  if(ms[i]&&ms[j]){const ed=C.module_edges.find(x=>x.s===ms[i].id&&x.t===ms[j].id);showTip(e,`${esc(ms[i].id)} → ${esc(ms[j].id)}${ed?' ✔':''}`)}};cv.onmouseleave=hideTip;
+}
+
+// -------- complexity
+(function(){
+ const el=$('#complexity');
+ const row=f=>`<tr><td class="mono">${esc(f.name)}</td><td class="mono note">${esc(f.file.split('/').slice(-2).join('/'))}:${f.line}</td><td class="n">${f.cx}</td><td class="n">${f.length}</td></tr>`;
+ const fp=C.functions.filter(f=>!f.test);
+ const longest=[...fp].sort((a,b)=>b.length-a.length).slice(0,15);
+ const hist=d3.bin().domain([1,1e5]).thresholds([3,6,11,21,41,81])(C.all_function_cx);
+ el.innerHTML=`<p class="note">Complexity here = 1 + the count of <code>if for while case catch && || ?</code> in a function: a cheap cyclomatic number. Rule of thumb: above 20 is hard to hold in the head, above 50 should be split.</p>
+ <div class="card" style="margin-bottom:12px"><h3>Where the code is: area → file (area = lines, colour = worst function in the file)</h3><svg id="tm" width="100%" height="520"></svg><div class="note" id="tmLegend"></div></div>
+ <div class="grid two">
+  <div class="card"><h3>Most complex functions</h3><table><tr><th>function</th><th>where</th><th class="n">cx</th><th class="n">lines</th></tr>${fp.slice(0,15).map(row).join('')}</table></div>
+  <div class="card"><h3>Longest functions</h3><table><tr><th>function</th><th>where</th><th class="n">cx</th><th class="n">lines</th></tr>${longest.map(row).join('')}</table></div>
+  <div class="card"><h3>Function complexity, distribution (non-test)</h3><svg id="hist" width="100%" height="200"></svg></div>
+  <div class="card"><h3>By area</h3><table><tr><th>area</th><th class="n">code</th><th class="n">tests</th><th class="n">functions</th><th class="n">worst cx</th></tr>${areas.filter(a=>a!=='tests').map(a=>{const f=prod.filter(x=>x.area===a),t=tests.filter(x=>x.area===a);return `<tr><td>${esc(a)}</td><td class="n">${fmt(sum(f,'code'))}</td><td class="n">${fmt(sum(t,'code'))}</td><td class="n">${sum(f,'funcs')}</td><td class="n">${d3.max(f,x=>x.max_cx)||0}</td></tr>`}).join('')}<tr><td>tests/ (core)</td><td class="n"></td><td class="n">${fmt(sum(tests.filter(f=>f.area==='tests'),'code'))}</td><td></td><td></td></tr></table></div>
+ </div>`;
+ const root=d3.hierarchy({children:d3.groups(C.files.filter(f=>!f.test),f=>f.area).map(([a,fs])=>({name:a,children:fs.map(f=>({name:f.path,value:f.code,cx:f.max_cx}))}))}).sum(d=>d.value||0);
+ const w=1000,h=520;d3.treemap().size([w,h]).paddingTop(16).paddingInner(1).round(true)(root);
+ const col=d3.scaleSequential(d3.interpolateRdYlGn).domain([120,5]).clamp(true);
+ const svg=d3.select('#tm').attr('viewBox',`0 0 ${w} ${h}`);
+ const gs=svg.selectAll('g').data(root.descendants().filter(d=>d.depth>0)).join('g').attr('transform',d=>`translate(${d.x0},${d.y0})`);
+ gs.append('rect').attr('width',d=>d.x1-d.x0).attr('height',d=>d.y1-d.y0).attr('fill',d=>d.depth===1?'var(--chip)':col(d.data.cx)).attr('stroke','var(--panel)')
+  .on('mousemove',(e,d)=>d.depth===2&&showTip(e,`${esc(d.data.name)}<br>${d.value} lines · worst function cx ${d.data.cx}`)).on('mouseleave',hideTip);
+ gs.filter(d=>d.depth===1).append('text').attr('x',4).attr('y',12).attr('font-size',11).attr('font-weight',700).text(d=>d.data.name);
+ gs.filter(d=>d.depth===2&&d.x1-d.x0>70&&d.y1-d.y0>14).append('text').attr('x',3).attr('y',11).attr('font-size',9.5).style('fill','#111').text(d=>d.data.name.split('/').pop().replace(/\.\w+$/,'').slice(0,Math.floor((d.x1-d.x0)/6)));
+ $('#tmLegend').textContent='Green = worst function has complexity ≤ 5, red ≥ 120.';
+ const b=hist,svg2=d3.select('#hist').attr('viewBox','0 0 620 200'),g=svg2.append('g').attr('transform','translate(40,8)');
+ const x=d3.scaleBand(b.map((_,i)=>i),[0,560]).padding(.15),y=d3.scaleLog([1,d3.max(b,d=>d.length)*1.3],[160,0]);
+ const lab=['1–2','3–5','6–10','11–20','21–40','41–80','81+'];
+ g.selectAll('rect').data(b).join('rect').attr('x',(d,i)=>x(i)).attr('y',d=>y(Math.max(1,d.length))).attr('width',x.bandwidth()).attr('height',d=>160-y(Math.max(1,d.length))).attr('fill',(d,i)=>i>=5?'var(--bad)':i>=4?'var(--warn)':'var(--accent)');
+ g.selectAll('text.v').data(b).join('text').attr('x',(d,i)=>x(i)+x.bandwidth()/2).attr('y',d=>y(Math.max(1,d.length))-3).attr('text-anchor','middle').attr('font-size',11).text(d=>d.length);
+ g.append('g').attr('class','axis').attr('transform','translate(0,160)').call(d3.axisBottom(x).tickFormat(i=>lab[i]));
+})();
+
+// -------- in flight
+(function(){
+ const el=$('#flight'),t=S.tree;
+ const wt=[...S.worktrees].sort((a,b)=>(b.dirty>0)-(a.dirty>0)||b.last.localeCompare(a.last));
+ const cmd=mergedLeft.map(b=>b.name).join(' ');
+ const maxf=d3.max(Object.values(t),a=>a.files)||1;
+ el.innerHTML=`<div class="grid two">
+ <div class="card"><h3>Uncommitted changes in this checkout, by area</h3>${Object.entries(t).sort((a,b)=>b[1].files-a[1].files).map(([a,v])=>`<div style="margin:6px 0"><div style="display:flex;justify-content:space-between"><b>${esc(a)}</b><span class="note">${v.files} files · +${v.add} −${v.del}</span></div><div class="bar"><i style="width:${100*v.files/maxf}%"></i></div><div class="note mono">${v.paths.slice(0,6).map(p=>esc(p.split('/').slice(-1)[0])).join(', ')}${v.paths.length>6?' …':''}</div></div>`).join('')||'clean'}
+  <p class="note">Each area here is probably a separate piece of work. Several at once is the "too many features" signal: finish one and commit before the next.</p></div>
+ <div class="card"><h3>Branches with commits not in main (${unmerged.length})</h3><table>${unmerged.map(b=>`<tr><td class="mono">${esc(b.name)}</td><td class="n">+${b.ahead}</td><td class="n">−${b.behind}</td><td>${b.date}</td><td>${esc(b.subject)}</td></tr>`).join('')||'<tr><td>none</td></tr>'}</table>
+  <p class="note">+ahead / −behind relative to main.</p></div>
+ <div class="card" style="grid-column:1/-1"><h3>Worktrees (${wt.length})</h3><table><tr><th>path</th><th>branch</th><th class="n">dirty</th><th class="n">ahead</th><th class="n">behind</th><th>last commit</th></tr>${wt.map(w=>`<tr><td class="mono">${esc(w.path)}${w.main?' (this one)':''}</td><td class="mono">${esc(w.branch)}</td><td class="n">${w.dirty||''}</td><td class="n">${w.ahead||''}</td><td class="n">${w.behind||''}</td><td>${w.last} <span class="note">${esc(w.subject)}</span></td></tr>`).join('')}</table></div>
+ <div class="card" style="grid-column:1/-1"><h3>Branches already merged into main (${mergedLeft.length})</h3><div class="note">Safe to delete (<code>-d</code> refuses anything unmerged). Branches checked out in a worktree will be refused until the worktree is removed. Nothing here is run for you.</div><pre>git branch -d ${esc(cmd)}</pre></div></div>`;
+})();
+go((()=>{try{return localStorage.tab}catch(e){}})()||'overview');
+</script>
+</body>
+</html>
