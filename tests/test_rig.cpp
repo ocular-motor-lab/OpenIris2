@@ -320,3 +320,35 @@ TEST_CASE("rig: a camera's mounting rotation is a setting, kept by the rig, and 
   bad["rotation"] = 45;
   CHECK_FALSE(oi::from_json(bad, back));
 }
+
+TEST_CASE("rig: the lights are the rendered setup's that was chosen before tracking started, the desk's after the goggles' and back",
+          "[rendered]") {
+  // What the cameras share (the lights) can only change while idle. Starting syncs the rig while idle; once it is starting the
+  // lights were refused and a changed setup kept the old ones (2026-11-23 to 2026-11-25: the desk's grid was fitted with the goggles'
+  // lights, 35 mm from the eye instead of 480, and its slip and gaze followed wrong). Nothing is rendered or waited for here.
+  Tracker t;
+  REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
+  std::vector<std::vector<RigLight>> seen;
+  for (const char* setup : {"goggles", "desk", "goggles"}) {
+    INFO(setup);
+    t.commands().invoke("settings.set", {{"path", "source.rendered.setup"}, {"value", setup}});
+    for (const int camera : {0, 1}) t.commands().invoke("rig.reset", {{"camera", camera}});  // each camera's own pose: not the lights
+    t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
+    const auto want = t.source()->rig_shared();
+    REQUIRE(want);
+    REQUIRE_FALSE(want->lights.empty());
+    const RigShared got = rig_shared(*t.settings().snapshot());
+    REQUIRE(got.lights.size() == want->lights.size());
+    for (std::size_t i = 0; i < got.lights.size(); ++i) {
+      CHECK_THAT(got.lights[i].x, WithinAbs(want->lights[i].x, 1e-6));
+      CHECK_THAT(got.lights[i].y, WithinAbs(want->lights[i].y, 1e-6));
+      CHECK_THAT(got.lights[i].z, WithinAbs(want->lights[i].z, 1e-6));
+    }
+    CHECK(got.lights_head_fixed == want->lights_head_fixed);
+    seen.push_back(got.lights);
+    t.commands().invoke("tracking.stop");
+  }
+  // The setups' lights are not the same ones: goggles' at the eyes (about 35 mm), the desk's by its cameras (about 430 mm).
+  CHECK(seen[1].front().x > seen[0].front().x + 100.0);
+  CHECK(seen[2].front().x == seen[0].front().x);
+}
