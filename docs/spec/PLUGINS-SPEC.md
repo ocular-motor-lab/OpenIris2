@@ -2219,7 +2219,8 @@ gives none, the source's geometry (`FrameSource::camera_rig()`, `rig_shared()`: 
 rendered eyes, the sample videos, a webcam, a simulated Varjo headset), else the defaults: a profile
 loads the rig the source gives (`sync_rig`), then its own over it. A camera the source names
 differently (`camera_key()`: a FLIR camera's serial found) keeps a rig that was set, and takes the
-source's if it was the source's. `rig.reset {"camera": N}` puts a camera's back as the profile has it,
+source's if it was the source's (**draft [8.15](#815-the-rig-makes-its-sources-cameras-devices-and-a-factory-draft)**
+would end this: the rig is primary and a factory builds the source from it). `rig.reset {"camera": N}` puts a camera's back as the profile has it,
 `rig.reset {}` what they share. Nothing is kept on the computer (`rigs.json` went). **Recordings and
 calibration records keep a copy:** a recording's rig is the cameras' while it plays (the profile's set
 aside); a calibration record's runs have the `rig.*` settings and each view's camera (`frames.cameras`), and a
@@ -3288,6 +3289,250 @@ calibration: the PI, *"maybe the main role of the iris size was camera calibrati
   on top, its three procedures; then one line, how they're known, and *Recalibrate*: most people
   never do this, and it doesn't crowd the calibrations they do (as Calibrate by hand, under *Other
   ways*).
+
+### 8.15 The rig makes its sources: cameras, devices and a factory (draft)
+
+**Status:** drafted 2026-11-26 from the PI's picture; **not decided, nothing built.** If agreed it replaces what
+8.9 says of a source offering the rig (`camera_rig()`, `rig_shared()`, `sync_rig`, the keys), and
+UI-SPEC 5.2's `source.<name>.camera<N>.*` paths. [9.2](#92-sensors-are-sources-draft)'s *the rig stays a description with
+no code; the device is what runs* is kept: the rig describes, and what runs is built from it.
+
+**The PI's picture (2026-11-26).** The rig settings are primary. The rig lists its cameras (each one's type, device,
+geometry and configuration: exposure, gain, ROI, rotation, mirror, what it sees) and its lights. A **factory** builds the
+source objects from those settings; the objects only deliver frames, declare no geometry and offer no rig. One source type
+per rig for now, chosen once (when the profile is made or the first camera is added) and never changed in the Data
+pipeline (built 2026-11-25). Replicating a geometry with another camera type is not a concern.
+
+**Why: one camera, several homes** (checked in the code, 2026-11-26)
+
+| A camera's … | is kept today in |
+|---|---|
+| how many there are | the source: `source.spinnaker.cameras`, the rendered `rig` preset, Varjo's 2, a file's |
+| which device | the source: `source.spinnaker.camera<N>.serial`, `source.webcam.camera` |
+| ROI, exposure, gain | the source: `source.<type>.camera<N>.*` |
+| pose, lens, lights, what it sees | the rig, `rig.*`; a source *offers* its own, and `Tracker::sync_rig` copies it in at Start, on load and on reset |
+| the arrangement | the source's preset, the camera list, `rig.camera<N>.sees` |
+| a simulator's true geometry | the source's own custom cameras and lights, beside `rig.*` |
+
+The trouble is not that a source knows a geometry: it is that two owners hold one fact and a rule picks between them
+(`rig_given_`, `rig_keys_`, `rig_shared_key_`). Shared values (lights) follow the source's key, per-camera ones keep
+what was typed; "given or typed" is inferred by comparing; a simulator's truth and the rig's belief are never said to be two things.
+
+**The rule: every fact about a camera that a person can set is the rig's; the source owns only what happens in the
+device.** Three kinds of fact, each with one home:
+
+| Kind | Examples | Kept in | Written by |
+|---|---|---|---|
+| **Placement:** what the engine believes | pose, lens, mirror, `fixed_to`, `sees`, `rotation`, lights | `rig.camera<N>.*`, `rig.lights` (as now) | a person, a calibration, a template |
+| **Device and configuration:** what is *requested* | which device, ROI, exposure, gain | `rig.camera<N>.device.*` (new) | a person, ROI following |
+| **What happened:** the *actual* | the device found, the ROI, exposure and gain it applied | the source: in each frame, and in its report | the device; never a setting |
+
+**Data model**
+
+- **The rig is the profile's `rig.*` settings**, no new format. The profile's `source.type` is the rig's one type.
+- **`rig.cameras`:** how many (1 to `kMaxCameras`, 8), changed while idle. A camera is a position in that list,
+  `rig.camera<N>`, N from 0.
+- **A camera's entry:** its placement (the settings of 8.9, unchanged) and `rig.camera<N>.device.*`: `id` (text: a serial,
+  a channel, an index, as the type's `binding` says; empty: the next one found), then the knobs the type's capabilities
+  have: `roi.x`, `roi.y`, `roi.width`, `roi.height`, `exposure`, `gain`. A type with more (an auto mode) declares them
+  as choices beside the value. The Cameras tab shows them with the image, as now (`ParamDesc::with_image`).
+- **What the cameras share:** the lights, the screen, the head tolerance (as now). **The type's own options**, not about
+  one camera (the frame rate, a trigger leader, a headset's input, a simulated world), stay `source.<type>.*`, declared by
+  the type's registration, not by an object.
+- **The type's registration** (`SourceInfo`) grows: `declare(Settings&)` (its options and its camera knobs, with ranges),
+  `create(SourceBuild)` (the factory), `list()` (exists: the devices connected), `templates`, `binding` (`serial`,
+  `channel`, `index`, `none`) and `preview` (exists: simulators).
+- **Defaults come from the type:** it declares the rig's defaults as its default template, so a profile that gives no rig
+  values gets that arrangement by the usual rule (the profile's value, else the declared default). Nothing is copied from a
+  source at load, Start or reset. `rig.reset` puts the placement back as the profile has it, as now; never the device's.
+- **Templates** are named arrangements (a count, each camera's placement and `sees`, the lights): a simulator's setups
+  and camera rigs (goggles, headset, desk, DPI × one per eye, both eyes, three per eye, five cameras), Varjo's headset, a
+  Spinnaker bar of five. *Applying one is a person's act, once* (`rig.template`, logged as an edit; New profile offers
+  them): it sets placement values, never the device's ids; nothing applies one again at load or reset.
+- **The decoded rig stays placement only.** `SettingsSnapshot::rig()` is decoded from the placement settings; the requested
+  device settings have a decoded part of their own (`SettingsSnapshot::cameras()`). Steps compare `rig()`'s pointer to know the
+  geometry changed, and a ROI that following moves ten times a second must not look like a new geometry.
+
+**Flow**
+
+```
+profile: source.type + rig.* values  ──►  rig.cameras, rig.camera<N>.* declared (type's defaults)
+   │ load, or a shape setting changed while idle (count, device id, type's idle options)
+   ▼
+factory   SourceInfo::create(SourceBuild)  ──►  source object (opens no device)
+   │ Start: open(the rig as of Start)                          ▲ requests: the camera's own thread
+   ▼                                                           │ picks up newer ones between frames
+frames + what each was taken with (ROI, exposure, gain) ◄── CameraFeed ◄── rig.camera<N>.device.*
+   │                         └─ CameraReport (device found, applied values, a note) ──► Rig, Cameras tab
+   ▼
+steps: read the rig's placement from the snapshot, as now
+```
+
+1. **Load:** the rig's values are the profile's, else the type's defaults. The Data pipeline's steps and views are made
+   from `rig.cameras` and each camera's `sees`, not from the object (the object's `cameras()` before it opens was a plan
+   made from the same settings).
+2. **Build:** the tracker asks the factory for one object for the whole rig (cameras that are triggered together or are one
+   headset must open together: one object, N cameras, as now). It touches no hardware.
+3. **Start:** `open(rig)` takes the hardware and binds each camera to its device; failure names the camera and its device.
+   The sizes the pipeline needs come after it opens, as now; before it, a camera's size is its requested ROI's.
+4. **Frames:** the object fills the pixels and `FrameInfo`: the ROI, exposure and gain *actually used*, the camera's
+   timestamps. The engine turns the frame by the rig's `rotation`, as now.
+5. **Live edits:** the next section.
+6. **Stop:** `close()`, as now. Choosing a profile or a camera still never opens one (UI-SPEC 4).
+
+**Live edits, requested and actual** (the PI, 2026-11-24, and what was agreed then: *"the one weird thing is the ROI that
+can change over time. Specially when the hardware sets the ROI."*; *"if the spinnaker cameras are using autoexposure they
+should record that Some of this things have a duality depending if they are set to auto or to manual, but that depends a lot
+of the camera so not sure how to handle it in a generic way"*)
+
+- **The rig's value is what was requested, and stays so.** Exposure 12 ms stays 12 ms if the camera applies 9.8. A
+  centered ROI stays *centered* (−1) and the frame says where it really was. No object writes a setting: today the Spinnaker
+  source writes the found serial and the centered ROI's x and y back (`spinnaker_source.cpp`, in `configure`), and
+  `applied_` stores what was requested, not what the camera applied.
+- **The actual is carried, never filled in from the request.** Each frame has its ROI already (`FrameInfo::roi`, recorded;
+  geometry reads it, never the requested one); the earlier agreement adds `exposure_ms` and `gain_db` to `FrameInfo`
+  (NaN: the camera can't say; a column each in `_frames.tsv`, 16 bytes a frame, no allocation). In auto mode the delivered
+  value varies and the setting says the mode; the core never models auto. Anything more specific (white balance,
+  a phone's ISO) is a source output, 9.1.
+- **A request reaches a camera through a feed, not through settings paths.** The engine owns one `CameraFeed`, filled from
+  the decoded device settings whenever one changes. A source's camera thread asks it for a newer request between frames (one
+  atomic load; no more than the settings lookup the Spinnaker source does each frame today) and applies it on its own
+  thread, as now. The object knows no `rig.*` path.
+- **What a camera did with a request is its report** (`CameraReport`, asked for, not per frame): the device found (serial,
+  model), the sensor's size, the ROI, exposure and gain applied, and a note when it differs ("exposure limited by the frame
+  rate to 1.5 ms"). The Rig and Cameras tabs show the request in the control and the actual beside it when they differ.
+- **Levels:** `device.roi.x|y`, `exposure`, `gain` are `Live::Recording` (changed while recording and logged, as now; ROI
+  following uses the same settings); `device.roi.width|height`, `id` and `rig.cameras` are `Live::Idle`; placement is
+  `Live::Tracking` (not while recording).
+- **What a person must then see on the camera's tile:** the actual, and *not applied* when it differs.
+
+**A device that is missing, or appears later**
+
+- A camera's entry is whole without its device: `id` says which one it is, the placement, the calibration and the ROI stay.
+  That is the gain over today, where the entry is only the camera's position among those found.
+- **Per camera, a state** (from a refresh, not per frame): *found*, *not found* (an id is set and nothing answers), *first
+  found* (no id: it says which it would take), *in use* (found, another program has it), *lost* (it was streaming and
+  stopped: the quiet-camera warning of SPEC 15.2 says so already).
+- **`devices.refresh`** (idle; `SourceInfo::list`, which exists as `<name>.list`) and at Start; no polling (listing takes
+  the vendor's SDK). Start refuses with the camera named: *"camera 1 (serial 17543210) isn't connected"*; today it says
+  *"need 2 Spinnaker cameras, found 1"*.
+- **A device found that no camera names** is listed in the Rig tab (*Connected, not in the rig*) with **Add to rig**: it
+  appends camera N with that id and the type's default placement. That is how a rig is built by adding cameras.
+- **Pinning:** an entry with no id takes whichever the vendor lists first, which may change between runs. Today the source
+  writes the serial in when it first opens. Here the tracker may do it from the report, logged (*"camera 0 is serial
+  17543210"*), or leave it to a **Use this camera** button. **[open]** which.
+- **Replacing a camera** changes `id` only; placement stays (the mount did not change). A different model means its lens
+  is not the calibrated one: Forget (8.14 (d)).
+
+**Stable indices.** `rig.camera<N>` is a position. **Add appends; remove removes the last;** a camera in the middle is
+re-bound or set to `sees` nothing, never removed, so the indices of the samples' layout, the per-view settings
+(`pipeline.pupil.min_radius.left_2`), the eye regions, calibration records and recordings never shift. A recording and a
+calibration record keep their own copy (the sidecar's settings, `frames.cameras`), so editing the live rig cannot change
+what they mean.
+
+**Varjo.** A headset is cameras plus a head tracker plus a display, so a device may give more than frames. In this design
+that is the source object's business, not the rig's: **the rig lists the cameras** (two, `binding` `channel`, count fixed by
+the type); the head pose and Varjo's gaze stay the source's own outputs (9.1: `declare()`, `write()`), the display stays
+`draws_targets()` / `show_target()` with `rig.screen.*` as its numbers, and a head tracker or an IMU as a source of its own
+is 9.2's later work, with an entry of its own beside the cameras, not inside them. What the type declares tells the rig
+which of these exist. `source.varjo.swap_eyes` becomes the cameras' ids (camera 0 bound to channel 2); `source.varjo.input`
+(headset or simulated) stays the type's option. A real headset's cameras are not known yet (VARJO-SPEC question 6): the
+template gives the defaults, the simulated headset's exact numbers.
+
+**Simulators: the world is the source's, the geometry is the rig's.** The truth/belief distinction has two copies by
+nature, so it is said where it lives:
+
+- **A simulator's world** (the subject, its eyes' look, the noise, the motion; `ParamDesc::simulation`) stays
+  `source.<type>.*`: it is what the type draws, and it is folded in Settings · Rig as now.
+- **Its geometry is the rig as of Start:** `open(rig)` hands it the cameras' placement and the lights, which it draws from
+  (the rendered preview already draws one posed camera from a `CameraRig`: `rendered_rig_preview`). **While tracking, a
+  change of the rig changes what the engine believes, never what the simulated camera draws**: the same as a real
+  camera, and the reason a calibration test can estimate a rig from images. A test that wants truth different from belief
+  sets the rig, starts, then changes it; or passes a truth to `create()` in code (never a setting).
+- **Presets become templates:** the rendered source's `setup`, `rig`, `lights` and custom cameras
+  (`source.rendered.setup|rig|lights|camera<N>.distance|azimuth|elevation|roll|mirror|focal_length|pixel_size|leds`) go as
+  settings; `rendered_camera_rig()` and `rig_shared()` already turn them into a rig, and become the templates. The
+  subject's own (`ipd`, the head's place, `eyes_wider`, the population) stays the world's: *the subject is not the rig*.
+- **A difference to accept or settle:** each simulated camera draws its *own* up to four LEDs today; the rig has one list of
+  lights and every camera has every light (8.14, decision 2). Drawn from the rig, a multi-camera simulation draws every
+  light for every camera: truer to the rig, but more glints on some cameras and different counts in tests that count them.
+  The per-camera light lists the glint work is designing (8.14: *each camera will list the lights it sees*) would make
+  the two agree; until then the glint steps' expected count stays that work's.
+
+**Recordings and videos.** A recording playing is not built by the factory: its source is made from the file and its rig
+replaces the live one while it plays, the profile's set aside (`describes_source`, as now); the recorded `device.*`
+values are shown and inert. The cases `camera_key()` and `rig_key()` return empty for, and `sync_rig`'s skip of
+them, go. **Videos in place of the cameras** keep the profile's camera entries (the placement is the belief about the
+cameras the videos were taken with) and stand in for their devices, one video per camera in order, as now (SPEC 16.1).
+
+**Plugins** (PLUGINS-SPEC 17; memory: performance first, no stable ABI, rebuilt for each version). A source type is a
+registration: `declare`, `create`, `list`, `templates`, `binding`, `preview`. Its object has `open(rig)`, `close()`,
+`start()`, `stop()`, `grab()`, and what it gives besides frames (outputs, a display, a simulated subject, seek and
+pause). It **loses** `camera_rig()`, `rig_shared()`, `camera_key()`, `rig_key()`, `eye_mapping()` and `declare_settings()`;
+it reads its camera's requests from the feed and fills actuals. The three copies of the ROI/exposure/gain declaration
+(Spinnaker, synthetic, rendered) become one helper with the type's limits. The plugin API version rises and the
+fingerprint refuses plugins built for another core, as now; nothing for compatibility.
+
+**Order of work** (each step builds and passes the tests before the next; the old offers and `sync_rig` stay, as scaffolding
+inside this work only, for the types not yet moved)
+
+0. **What was already wanted:** `FrameInfo::exposure_ms` and `gain_db` with their columns, and `CameraReport`.
+1. **The core's pieces, and the synthetic eyes** (the simplest simulator: cameras with ROI, exposure and gain, no preset):
+   `rig.cameras`, `device.*` declared by the core, `SourceInfo`'s new shape, the feed, the report, the tracker building the
+   source from the rig, the Rig and Cameras tabs (add and remove a camera, the connected list, the report), the 5 synthetic
+   profiles, the tests' `source.synthetic.camera<N>.*`. **Stop here and look at it running before going on.**
+2. **The rendered eyes:** presets to templates, the renderer drawing the rig's cameras, 13 profiles, the tests that set a
+   setup or rig preset. The largest step.
+3. **The core's file sources and the webcam:** a file's cameras bring their own entries; the webcam's index as `id`.
+   `sync_rig`, `rig_given_`, `rig_keys_`, `rig_shared_key_`, `rig_origin()` and the virtuals' defaults go here: their last user is gone.
+4. **Spinnaker:** serial as `id`, the feed, the report; the trigger leader stays `source.spinnaker.leader`. Needs the
+   FLIR cameras: not testable without them.
+5. **Varjo:** the simulated headset, then the headset (Windows, with the hardware).
+
+**What it costs**
+
+- **Deleted:** the five rig-offering virtuals (`camera_rig`, `rig_shared`, `camera_key`, `rig_key`, `eye_mapping`) and
+  their 25 overrides in 9 source classes, `Tracker::sync_rig` with its members and the `rig.origin` that `calibration.list`
+  gives, the rendered presets as settings, `source.spinnaker.cameras|serial`, `source.varjo.swap_eyes`.
+- **Touched:** `tracker.cpp` (7 197 lines): 56 uses of `source_->` and 16 of `camera_infos()` (mostly the camera list, which
+  the rig gives); about 57 uses of `eye_mapping()` and `views()` (not all read yet); 30 profiles (13 rendered, 5 spinnaker, 5
+  synthetic, 4 webcam, 2 varjo, 1 samples); the tests' simulator paths (about 100 lines of `source.<type>.camera<N>.*`,
+  mechanical, and six test files that use rendered presets); the app's one path builder for a camera's ROI, exposure and gain
+  (`main.cpp`) and `camera_of`; `clients/` examples.
+- **A profile of a simulator gets longer:** its rig is explicit values, where today `"source.rendered.rig": "five cameras"`
+  says it in one line. Shipped profiles are generated from the templates once and checked in; the user's already save
+  the rig's values.
+- **Per frame:** an atomic load per camera, and 16 bytes in `FrameInfo`. No allocation.
+- **Risks:** the rendered source (3 091 lines, 51 uses of the presets) is where the work and the surprises are; Spinnaker
+  and the Varjo headset cannot be run here. It renames the paths that ROI following (UI-SPEC 5.6) and the drift work write,
+  and changes what the multi-camera simulators draw (LEDs): do the rendered step when those are settled, or together.
+
+**Alternatives considered**
+
+- **Keep the offers, fix the sync:** one rule for shared and per-camera values, the origin of each value recorded
+  instead of inferred, the arrangement only in `sees`, presets as templates. Smaller (no interface change, no profile
+  change), and it removes the inconsistencies. It leaves a camera in two places, no place for a missing device's entry,
+  and the source object still declaring geometry. This is the fallback if step 1 shows the factory costs more than it
+  gives.
+- **One object per camera:** no. Cameras on one trigger and a headset's two eyes open and start together.
+- **The rig in a file of its own, outside the profile:** decided against on 2026-11-23 (*"lets put the rig settings in the
+  profile"*).
+
+**The rig's own pose [open]** (the PI, 2026-11-26: *"maybe what we are missing is a rig pose and some rig fixed stage that is
+similar to the head fixed"*, for a system with nothing fixed, a handheld phone). An end-state idea, not a next step: the rig
+would get a pose of its own, fixed or sensed like the head's, in place of the per-camera `fixed_to`, and the slip would be the
+slow deviation of whichever link is loose. Nothing here depends on it: `fixed_to` stays as it is, per camera, and this section
+neither adds nor removes it. **[open]** whether, one day, the rig gets a pose of its own; it would change what the rig's frame
+means and where the lights and the screen belong, and is to be designed then, with the slip's.
+
+**Questions for the PI**
+
+1. **The factory itself:** go ahead with steps 0 and 1 and decide after seeing the synthetic eyes run?
+2. **A simulator draws the rig as of Start**; changing the rig while tracking never moves the world. Right?
+3. **Multi-camera simulators draw every rig light for every camera** (more glints than today), or wait for the glint work's
+   per-camera lists before the rendered step?
+4. **Pinning a serial:** the tracker writes it on first open, logged, or only a button?
+5. **A middle camera is never removed** (add appends, remove removes the last): enough?
 
 ## 9. Frame sources
 
