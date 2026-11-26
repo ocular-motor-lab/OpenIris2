@@ -188,7 +188,7 @@ packaging merges were also built and tested there. No branch was changed.
 
 ### DPI: `claude/dpi-pipeline-1a4a10`
 
-Four files conflict. Three conflict with `main` already: `src/core/src/profiles.cpp`,
+Four files conflict. Three conflict with `main` already: `src/core/config/profiles.cpp`,
 `tests/CMakeLists.txt` and `tests/data/golden/samples.tsv`. One comes from this branch:
 `docs/plugins.md`. After resolving them, the merge builds with no warnings and passes every test,
 once these fixes are made:

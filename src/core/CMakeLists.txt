@@ -36,57 +36,57 @@ else()
 endif()
 add_library(openiris_core ${OI_CORE_LIBRARY_TYPE}
   ${OI_GENERATED_DIR}/outputs.cpp
-  src/output_definitions.cpp
-  src/monitor.cpp
-  src/sample_codec.cpp
-  src/output_store.cpp
-  src/analysis.cpp
-  src/app_folders.cpp
-  src/calibration.cpp
-  src/camera_video.cpp
-  src/commands.cpp
-  src/frame.cpp
-  src/frameset.cpp
-  src/rotated_square.cpp
-  src/latency.cpp
-  src/log.cpp
-  src/lookahead.cpp
-  src/model_files.cpp
-  src/past.cpp
-  src/pipeline.cpp
-  src/prior_fit.cpp
-  src/step_image.cpp
-  src/debug_image.cpp
-  src/playback.cpp
-  src/component_catalog.cpp
-  src/plugin_loader.cpp
-  src/profiles.cpp
-  src/regression.cpp
-  src/rig.cpp
-  src/recording.cpp
-  src/rendered_eye.cpp
-  src/settings.cpp
-  src/slip.cpp
-  src/smoothing.cpp
-  src/stages_glints.cpp
-  src/stages_eyelids.cpp
-  src/stages_pupil.cpp
-  src/stages_torsion.cpp
-  src/iris_pattern.cpp
-  src/iris_fit.cpp
-  src/iris_limbus.cpp
-  src/cameras.cpp
-  src/dot_grid.cpp
-  src/calibration_runs.cpp
-  src/eye_optics.cpp
-  src/eye_surfaces.cpp
-  src/eye_portrait.cpp
-  src/glint_find.cpp
-  src/glint_pattern.cpp
-  src/glint_search.cpp
-  src/calibration_background.cpp
-  src/eye_population.cpp
-  src/eye_places.cpp
+  output/output_definitions.cpp
+  output/monitor.cpp
+  output/sample_codec.cpp
+  output/output_store.cpp
+  engine/analysis.cpp
+  config/app_folders.cpp
+  calibration/calibration.cpp
+  sources/camera_video.cpp
+  engine/commands.cpp
+  base/frame.cpp
+  base/frameset.cpp
+  base/rotated_square.cpp
+  engine/latency.cpp
+  base/log.cpp
+  engine/lookahead.cpp
+  config/model_files.cpp
+  engine/past.cpp
+  engine/pipeline.cpp
+  calibration/prior_fit.cpp
+  engine/step_image.cpp
+  engine/debug_image.cpp
+  recording/playback.cpp
+  plugins/component_catalog.cpp
+  plugins/plugin_loader.cpp
+  config/profiles.cpp
+  calibration/regression.cpp
+  eye_model/rig.cpp
+  recording/recording.cpp
+  sources/rendered_eye.cpp
+  config/settings.cpp
+  eye_model/slip.cpp
+  stages/smoothing.cpp
+  stages/stages_glints.cpp
+  stages/stages_eyelids.cpp
+  stages/stages_pupil.cpp
+  stages/stages_torsion.cpp
+  stages/iris_pattern.cpp
+  calibration/iris_fit.cpp
+  stages/iris_limbus.cpp
+  stages/cameras.cpp
+  stages/dot_grid.cpp
+  calibration/calibration_runs.cpp
+  eye_model/eye_optics.cpp
+  eye_model/eye_surfaces.cpp
+  eye_model/eye_portrait.cpp
+  stages/glint_find.cpp
+  stages/glint_pattern.cpp
+  stages/glint_search.cpp
+  calibration/calibration_background.cpp
+  eye_model/eye_population.cpp
+  eye_model/eye_places.cpp
   eye_model/eye_image.cpp
   eye_model/eye_model.cpp
   eye_model/eye_model_fit.cpp
@@ -94,20 +94,20 @@ add_library(openiris_core ${OI_CORE_LIBRARY_TYPE}
   eye_model/eye_shape.cpp
   eye_model/eye_view.cpp
   eye_model/globe.cpp
-  src/calibration_eye.cpp
-  src/stages_head.cpp
-  src/calibration_regression.cpp
-  src/calibration_file.cpp
-  src/stages_slip_estimator.cpp
-  src/fixations.cpp
-  src/state.cpp
-  src/steps.cpp
-  src/simulated_subject.cpp
-  src/source_registry.cpp
-  src/synthetic.cpp
-  src/thread_util.cpp
-  src/tracker.cpp
-  src/video_source.cpp)
+  eye_model/calibration_eye.cpp
+  stages/stages_head.cpp
+  calibration/calibration_regression.cpp
+  calibration/calibration_file.cpp
+  stages/stages_slip_estimator.cpp
+  calibration/fixations.cpp
+  engine/state.cpp
+  engine/steps.cpp
+  sources/simulated_subject.cpp
+  plugins/source_registry.cpp
+  sources/synthetic.cpp
+  base/thread_util.cpp
+  engine/tracker.cpp
+  sources/video_source.cpp)
 add_library(openiris::core ALIAS openiris_core)
 # The core's profiles (profiles/, PLUGINS-SPEC 22.4), one file each, compiled in as
 # oi_plugin_profiles_core() the way a plugin's are.
@@ -165,13 +165,11 @@ endif()
 
 # The models of every plugin are found through one lookup (app_folders.cpp, PLUGINS-SPEC 17.6);
 # its last resort is the source tree's models folder, only on the computer it was built on.
-set_property(SOURCE src/app_folders.cpp APPEND PROPERTY COMPILE_DEFINITIONS
-  OPENIRIS_MODELS_DIR="${PROJECT_SOURCE_DIR}/models")
-# And the eye model database (populations/, PLUGINS-SPEC 8.5.4): found the same way.
-set_property(SOURCE src/app_folders.cpp APPEND PROPERTY COMPILE_DEFINITIONS
-  OPENIRIS_POPULATIONS_DIR="${PROJECT_SOURCE_DIR}/populations")
-# Likewise the sample videos: the source tree's sample-videos, on that computer.
-set_property(SOURCE src/video_source.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+# And the eye model database (populations/, PLUGINS-SPEC 8.5.4): found the same way. Likewise the
+# sample videos: the source tree's sample-videos (video_source.cpp), on that computer.
+target_compile_definitions(openiris_core PRIVATE
+  OPENIRIS_MODELS_DIR="${PROJECT_SOURCE_DIR}/models"
+  OPENIRIS_POPULATIONS_DIR="${PROJECT_SOURCE_DIR}/populations"
   OPENIRIS_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 
 if(OPENIRIS_WITH_OPENCV AND OpenCV_FOUND)

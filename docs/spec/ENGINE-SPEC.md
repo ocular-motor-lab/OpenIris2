@@ -582,7 +582,7 @@ The local client holds the engine and reads the tracker directly underneath:
 - When the connection drops, the client says so (`connection()`) and tries again every second; the
   interface shows *Connection lost, reconnecting…* and disables its controls. On reconnecting it
   fetches everything again.
-- **Built** (step 8): `src/client/src/remote_client.cpp`, and `openiris2 --connect host:port`. As
+- **Built** (step 8): `src/client/remote_client.cpp`, and `openiris2 --connect host:port`. As
   built:
   - Until the engine has been reached once, the app shows *Connecting to host:port…* and nothing
     else; then everything is fetched (every query `remote.commands` marks, the events, the traces),

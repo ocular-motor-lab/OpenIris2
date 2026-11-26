@@ -5,7 +5,7 @@ Profiles of realistic rendered eyes of other species: a rhesus macaque, a common
 
 It has **no code that draws**: the core's ray tracer draws every species, from the kind of eye the profile selects
 (the subject's population, `subject.population`, an eye population of [populations/species.json](../../populations/species.json), which stays in the core's folder:
-`EyeSurfaces::from_population`, `src/core/src/eye_surfaces.cpp`). The plugin registers nothing; it brings the six profiles in `profiles/`. (The id is `other_eyes`, not
+`EyeSurfaces::from_population`, `src/core/eye_model/eye_surfaces.cpp`). The plugin registers nothing; it brings the six profiles in `profiles/`. (The id is `other_eyes`, not
 `other-eyes`: a plugin's id is an identifier, and its generated C++ names are made from it.)
 
 ## What a profile is

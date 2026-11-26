@@ -22,7 +22,7 @@ CPU. What they give that the synthetic eyes can't:
 - exact ground truth for all of it, per frame.
 
 It is not a game engine (rejected as too heavy): a few analytic surfaces, a pinhole camera and a
-short ray tree per pixel, in one C++ file (`src/core/src/rendered_eye.cpp`).
+short ray tree per pixel, in one C++ file (`src/core/sources/rendered_eye.cpp`).
 
 ![Rendered eyes](../images/rendered-eyes.png)
 
