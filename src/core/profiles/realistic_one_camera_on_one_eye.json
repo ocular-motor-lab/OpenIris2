@@ -22,6 +22,7 @@
     "source.rendered.camera0.roi.y": 150,
     "source.rendered.eye": "right",
     "source.rendered.frame_rate": 60.0,
-    "source.rendered.rig": "one eye"
+    "source.rendered.rig": "one eye",
+    "subject.population": "le-grand"
   }
 }

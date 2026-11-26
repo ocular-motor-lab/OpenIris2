@@ -114,7 +114,7 @@ struct RenderedEyeParams {
   /// The eye's surfaces (SPECIES-SPEC 2): Le Grand's, as the renderer has always drawn them, or an eye population's globe
   /// (`EyeSurfaces::from_population`), drawn by the same code.
   EyeSurfaces geometry;
-  /// The kind of eye drawn (an eye population's name, `source.rendered.population`): `geometry` is its globe.
+  /// The kind of eye drawn (an eye population's name, the subject's, `subject.population`): `geometry` is its globe.
   std::string population = "le-grand";
   /// The pupil's reach up and down over its reach aside (PLUGINS-SPEC 8.5.3, the eye's two centers): 1 is one
   /// center of rotation, Le Grand's; below 1 the globe also moves with the visual axis (Eye3D's law).
@@ -290,8 +290,6 @@ class RenderedEyeSource : public FrameSource {
   /// Every camera's LEDs, where they are in the head, and the eyes' distance.
   [[nodiscard]] std::optional<RigShared> rig_shared() const override;
   [[nodiscard]] std::string rig_key() const override;
-  /// The kind of eye it draws (`source.rendered.population`): the subject's population follows it when the source is chosen.
-  [[nodiscard]] std::string eye_population() const override;
   [[nodiscard]] std::vector<CameraInfo> cameras() const override;
   [[nodiscard]] Capabilities capabilities() const override;
   [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override;
@@ -341,6 +339,7 @@ class RenderedEyeSource : public FrameSource {
   mutable RenderedEyeParams params_;
   mutable std::mutex params_mutex_;
   mutable std::uint64_t seen_version_ = 0;
+  mutable std::string population_key_;  // the subject's population and its edited copy, as last drawn
   Settings* settings_ = nullptr;
   std::atomic<double> t0_{0.0};
   // The rig's frames (rig_mutex_): the recent ones it took, oldest first; the last each camera

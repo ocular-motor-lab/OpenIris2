@@ -1558,7 +1558,6 @@ std::optional<RigShared> RenderedEyeSource::rig_shared() const {
   return shared;
 }
 
-std::string RenderedEyeSource::eye_population() const { return params().population; }
 
 std::string RenderedEyeSource::rig_key() const {
   const RenderedEyeParams p = params();
@@ -2537,15 +2536,15 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
   settings_ = &settings;
   const RenderedEyeParams& d = params_;
   const std::string p = "source.rendered.";
+  // The simulated world (the PI, 2026-11-25): the interface keeps these in the Rig, folded, grouped by these sections; a camera's own
+  // controls (region, exposure, gain) are the device's.
+  Settings::AsSimulation simulation;
+  Settings::section("Setup");
   settings.declare_choice(p + "model", to_string(d.model), {"ray traced", "simple"},
                           "How the eyes are drawn. ray traced: refraction through the cornea, the iris's texture, "
                           "shading, lashes and P1 to P4 (milliseconds a frame). simple: the same eyes, rigs, lights "
                           "and truth as flat shapes: the globe, the iris and the pupil projected straight (no "
                           "cornea), the lids, P1 to P4 as spots; fast enough for several cameras at hundreds of Hz.");
-  settings.declare_choice(p + "population", d.population, EyePopulations::instance().names(),
-                          "The kind of eye drawn (docs/eye-population.md, docs/eye-populations): its globe, cornea, limbus and pupil are the population's, and the lids, "
-                          "lashes, lens and light are Le Grand's scaled with it. The subject's population follows it. Its kappa and pupil sizes are set here separately (kappa, pupil_diameter).",
-                          Live::Idle);
   settings.declare_double(p + "frame_rate", d.frame_rate, 1, 2000, "Hz",
                           "Frame rate of the rendered cameras. Rendering takes milliseconds per frame: above what the "
                           "computer can render, frames are dropped (offline processing gets them all).",
@@ -2572,6 +2571,7 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
   settings.declare_double(p + "ipd", d.ipd, 40, 80, "mm",
                           "Distance between the eyes' centers of rotation, for a camera that sees both.", Live::Idle);
   // The subject in the rig (PLUGINS-SPEC 8.12): the cameras and lights stay where the rig puts them.
+  Settings::section("Subject's head");
   settings.declare_double(p + "head_x", d.head_x, -50, 50, "mm", "The subject's head, forward of where the rig expects it.");
   settings.declare_double(p + "head_y", d.head_y, -50, 50, "mm", "To the subject's left of where the rig expects it.");
   settings.declare_double(p + "head_z", d.head_z, -50, 50, "mm", "Above where the rig expects it.");
@@ -2588,6 +2588,7 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
                           "The subject's head rolled (right ear down +): one eye higher than the other.");
   settings.declare_double(p + "eyes_wider", d.eyes_wider, -20, 20, "mm",
                           "How much farther apart the subject's eyes are than ipd, where the rig expects them.");
+  Settings::section("Setup");
   settings.declare_choice(p + "setup", to_string(d.setup), {"goggles", "headset", "desk", "dpi", "custom"},
                           "Where the camera is. goggles: through a hot mirror, 10° below, 70 mm from the eye (mirrored "
                           "image). headset: directly, from 30° below and 20° temporal, 45 mm away. desk: a camera per eye "
@@ -2597,6 +2598,7 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
                           "Which infrared LEDs. one: below and temporal of the camera (one P1, one P4). two: below, "
                           "nasal and temporal. ring: four around the camera. coaxial: beside the lens, a bright pupil. "
                           "custom: the camera<N>.led settings.");
+  Settings::section("Image");
   settings.declare_double(p + "noise", d.noise, 0, 30, "gray levels", "Standard deviation of the sensor noise.");
   settings.declare_double(p + "blur", d.blur, 0, 5, "px", "Blur of the camera's optics (Gaussian σ).");
   settings.declare_int(p + "samples", d.samples, 1, 8, "",
@@ -2612,6 +2614,7 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
     threads.named = {{std::int64_t{0}, "All cores"}};
     settings.declare(std::move(threads));
   }
+  Settings::section("Subject's eye");
   settings.declare_double(p + "motion", d.motion, 0, 3, "", "Scale of the eye movements (0 = still).");
   settings.declare_double(p + "torsion", d.torsion, 0, 20, "deg", "Amplitude of torsion about the line of sight.");
   settings.declare_bool(p + "listing", d.listing, "The eye follows Listing's law (torsion at oblique positions).");
@@ -2629,6 +2632,7 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
   settings.declare_double(p + "lid_follow", d.lid_follow, 0, 1.5, "",
                           "How much the upper lid follows the eye up and down (the lower lid follows 0.3 times as much).");
   settings.declare_double(p + "blinks", d.blinks, 0, 60, "per minute", "Blinks.");
+  Settings::section("Look");
   settings.declare_bool(p + "lashes", d.lashes, "Draw eyelashes.");
   settings.declare_bool(p + "mascara", d.mascara,
                         "Thick, dark lashes, as with mascara: to test the steps that look at the lids.");
@@ -2652,10 +2656,12 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
     seed.typed = true;
     settings.declare(std::move(seed));
   }
+  Settings::section("Light");
   settings.declare_double(p + "led_power", d.led_power, 0, 20, "",
                           "Brightness of the LEDs (1: the sclera at about 190 gray levels at 0.8 ms).");
   settings.declare_double(p + "led_radius", d.led_radius, 0.1, 20, "mm",
                           "Radius of each LED's disc, with custom lights or a custom setup.");
+  Settings::section("Custom cameras and lights");
   for (int c = 0; c < kRenderedMaxCameras; ++c) {
     const std::string cp = p + "camera" + std::to_string(c) + ".";
     const auto& cam = d.cameras[static_cast<std::size_t>(c)];
@@ -2692,7 +2698,8 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
       light.parts = {{"azimuth", lp + "azimuth"}, {"elevation", lp + "elevation"}, {"distance", lp + "distance"}};
       settings.declare_group(std::move(light));
     }
-    // Camera controls, named as every camera source names them (UI-SPEC 5.2).
+    // Camera controls, named as every camera source names them (UI-SPEC 5.2): the device's, not the simulation's.
+    Settings::AsDevice device;
     settings.declare_int(cp + "roi.x", cam.roi.x, 0, 100000, "px", "Hardware region of interest: left edge on the sensor.");
     settings.declare_int(cp + "roi.y", cam.roi.y, 0, 100000, "px", "Hardware region of interest: top edge on the sensor.");
     settings.declare_int(cp + "roi.width", cam.roi.width, 0, 100000, "px",
@@ -2741,10 +2748,14 @@ void RenderedEyeSource::refresh_params() const {
   for (auto m : {RenderedModel::RayTraced, RenderedModel::Simple}) {
     if (model == to_string(m)) params_.model = m;
   }
-  if (const std::string population = get_s(p + "population"); !population.empty() && population != params_.population) {
-    if (const EyePopulation* kind = EyePopulations::instance().find(population)) {
-      params_.population = population;
-      params_.geometry = EyeSurfaces::from_population(*kind);
+  // The kind of eye drawn is the subject's (subject.population, and its edited copy): chosen once, in Settings · Eye model, for what is
+  // calibrated and what is drawn (the PI, 2026-11-25). A profile of a rendered source says which it is.
+  if (const std::string name = get_s(kSubjectPopulation); !name.empty()) {
+    const std::string key = name + '|' + get_s(kSubjectPopulationEdited);
+    if (key != population_key_) {
+      population_key_ = key;
+      params_.population = name;
+      params_.geometry = EyeSurfaces::from_population(population_of(*snap));
     }
   }
   get_d(p + "frame_rate", params_.frame_rate);

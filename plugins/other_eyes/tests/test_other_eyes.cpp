@@ -7,6 +7,7 @@
 
 #include "openiris/clock.hpp"
 #include "openiris/outputs.hpp"
+#include "openiris/rendered_eye.hpp"
 #include "openiris/tracker.hpp"
 
 using namespace oi;
@@ -23,7 +24,11 @@ TEST_CASE("other_eyes: every profile loads, draws its species, and the pupil is 
     REQUIRE(t.load_profile(std::string("Realistic synthetic eyes, ") + species.title).empty());
     REQUIRE(t.plugin_problems().empty());
     const auto settings = t.settings().to_json();
-    REQUIRE(settings["source.rendered.population"] == species.population);
+    REQUIRE(settings["subject.population"] == species.population);
+    // The renderer draws the subject's kind of eye: one choice, for what is calibrated and what is drawn.
+    auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
+    REQUIRE(source);
+    CHECK(source->params().population == species.population);
     t.commands().invoke("tracking.start");
     const double start = now();
     while (t.stats().live_processed < 15 && now() - start < 90) sleep_until(now() + 0.05);

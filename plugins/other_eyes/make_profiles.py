@@ -44,7 +44,7 @@ def main():
             if key in look:
                 settings["source.rendered." + key] = look[key]
         settings.update({
-            "source.rendered.population": name,
+            "subject.population": name,
             "source.rendered.kappa": kappa,
             "source.rendered.pupil_diameter": round(pupil, 3),
             "source.rendered.setup": "custom",

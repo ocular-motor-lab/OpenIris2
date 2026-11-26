@@ -3658,6 +3658,8 @@ class App {
       ImGui::EndTable();
     }
     ui::end_card();
+    ImGui::Spacing();
+    draw_simulation_settings();
     ImGui::EndChild();
   }
 
@@ -11419,7 +11421,10 @@ class App {
       draw_source_card();
       ImGui::EndDisabled();
       ImGui::Spacing();
+      // In a card of its own, with the card's padding: the rows line up with the text above (they were drawn bare, further left).
+      ui::begin_card("sourcesettings");
       draw_source_settings();
+      ui::end_card();
     }
 
     // Whole-frame steps first (a webcam's face tracking), then the eye steps.
@@ -11908,6 +11913,8 @@ class App {
   /// in Settings, Rig).
   void draw_source_settings() {
     const auto blocks = all_settings_blocks();
+    const auto settings_view = client_->settings();
+    const auto& descs = settings_view->descriptors();
     bool in_cameras = false;
     for (std::size_t b = 0; b < blocks.size(); ++b) {
       const AllBlock& blk = blocks[b];
@@ -11918,14 +11925,72 @@ class App {
       }
       // Only the source's own rows (the PI, 2026-11-24): the cameras' are in the Cameras tab and the Rig.
       if (!in_cameras || blk.role != "source" || blk.rows.empty()) continue;
+      // The device's rows; a simulator's world (the subject, its look, the image) is in the Rig, folded.
+      std::vector<char> show(blk.rows.size(), 1);
+      for (std::size_t r = 0; r < blk.rows.size(); ++r) show[r] = !descs[static_cast<std::size_t>(blk.rows[r].idx[0])].simulation;
       ImGui::PushID(static_cast<int>(b));
-      draw_all_rows(blk, std::vector<char>(blk.rows.size(), 1));
+      draw_all_rows(blk, show);
       ImGui::PopID();
     }
     ImGui::Spacing();
     ImGui::PushTextWrapPos(0);
-    ui::caption("What each camera sees, its eye regions and controls: the Cameras tab. Its place and lens: the Rig.");
+    ui::caption("What each camera sees, its eye regions and controls: the Cameras tab. Its place and lens, the lights and a "
+                "simulated world: the Rig.");
     ImGui::PopTextWrapPos();
+  }
+
+  /// A simulator's world in Settings · Rig, folded and grouped by the sections it declares (ParamDesc::simulation): its subject, its
+  /// look and its image. Nothing when the source is not a simulator.
+  void draw_simulation_settings() {
+    const auto blocks = all_settings_blocks();
+    const auto settings_view = client_->settings();
+    const auto& descs = settings_view->descriptors();
+    std::vector<std::string> sections;
+    auto rows_of = [&](auto&& each) {
+      bool in_cameras = false;
+      for (std::size_t b = 0; b < blocks.size(); ++b) {
+        const AllBlock& blk = blocks[b];
+        if (blk.level == 0) {
+          if (in_cameras) break;
+          in_cameras = blk.title == "Rig";
+          continue;
+        }
+        if (!in_cameras || blk.role != "source" || blk.rows.empty()) continue;
+        each(b, blk);
+      }
+    };
+    rows_of([&](std::size_t, const AllBlock& blk) {
+      for (const auto& row : blk.rows) {
+        const auto& d = descs[static_cast<std::size_t>(row.idx[0])];
+        if (d.simulation && std::find(sections.begin(), sections.end(), d.section) == sections.end()) sections.push_back(d.section);
+      }
+    });
+    if (sections.empty()) return;
+    ui::begin_card("rigsimulation");
+    if (ImGui::CollapsingHeader("Simulation: the simulated eye, head and image")) {
+      ImGui::PushTextWrapPos(0);
+      ui::caption("The simulated world the source draws, not the device: the subject, its look and the image. Tests and demos change "
+                  "them; a profile keeps them.");
+      ImGui::PopTextWrapPos();
+      bool first = true;
+      for (const auto& section : sections) {
+        ui::group_header(section.empty() ? "Simulation" : section.c_str(), first);
+        first = false;
+        ImGui::PushID(section.c_str());
+        rows_of([&](std::size_t b, const AllBlock& blk) {
+          std::vector<char> show(blk.rows.size(), 0);
+          for (std::size_t r = 0; r < blk.rows.size(); ++r) {
+            const auto& d = descs[static_cast<std::size_t>(blk.rows[r].idx[0])];
+            show[r] = d.simulation && d.section == section;
+          }
+          ImGui::PushID(static_cast<int>(b));
+          draw_all_rows(blk, show);
+          ImGui::PopID();
+        });
+        ImGui::PopID();
+      }
+    }
+    ui::end_card();
   }
 
   /// The components that could take a step's place: of the same kind, producing something it does.

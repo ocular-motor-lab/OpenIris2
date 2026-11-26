@@ -2252,6 +2252,13 @@ follows (8.12), and for where DPI looks for P1 (`eye_glint`, [DPI-SPEC 7](DPI-SP
 To change: each camera will list the lights it sees
 ([8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft), decision 2).
 
+**The lights change while tracking** (2026-11-25, the PI: *"lights can be added and changed live, they do not affect the data
+pipeline much"*): `rig.lights` and `rig.lights_fixed_to` are live like the rest of the rig (not while recording or calibrating).
+The steps read the lights from the rig in the snapshot, which is decoded again when a rig setting changes, so they follow at the
+next frame. A fit on the glints (the eye model with `use_glints`, DPI's) was made with the other lights: it is forgotten when a
+*person* changes them (the interface or a remote client; a source's own sync is not a person), and a fit on the pupil alone is
+not. The glint steps' expected count does not follow the number of lights yet (their `Max count` is a setting).
+
 ### 8.10 What a calibration reads
 
 **Each calibration reads its own list** (decision 5), fixed in its `declare()` (`require`,

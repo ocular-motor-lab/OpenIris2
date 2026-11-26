@@ -352,3 +352,64 @@ TEST_CASE("rig: the lights are the rendered setup's that was chosen before track
   CHECK(seen[1].front().x > seen[0].front().x + 100.0);
   CHECK(seen[2].front().x == seen[0].front().x);
 }
+
+TEST_CASE("rig: the lights change while tracking; a fit on the glints is forgotten when a person changes them, a fit on the pupil is not") {
+  Tracker t;
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 10.0));
+  // Live (the PI, 2026-11-25): two lights where one was, while frames come.
+  CHECK(t.settings().set("rig.lights", Value{std::string("35 40 -16; 35 -40 -16")}, ChangeOrigin::Code).empty());
+  CHECK(t.settings().snapshot()->rig().shared.lights.size() == 2);
+  CHECK(t.settings().set("rig.lights_fixed_to", Value{std::string("world")}, ChangeOrigin::Code).empty());
+  CHECK_FALSE(t.settings().snapshot()->rig().shared.lights_head_fixed);
+  auto eye_model_with = [&](const char* input) {
+    Model m;
+    m.id = out::ModelEye::kId;
+    m.values = {{"left", {{"input", input}}}, {"right", {{"input", input}}}};
+    t.models().set(m);
+  };
+  // Fitted on the pupil alone: it doesn't depend on the lights.
+  eye_model_with("pupil");
+  CHECK(t.settings().set("rig.lights", Value{std::string("35 40 -16")}, ChangeOrigin::Ui).empty());
+  CHECK(t.models().get(out::ModelEye::kId));
+  // Fitted on the pupil-to-glint vector, made with the other lights: forgotten, said in the events.
+  eye_model_with("pupil-glint");
+  CHECK(t.settings().set("rig.lights", Value{std::string("35 40 -16; 35 -40 -16")}, ChangeOrigin::Ui).empty());
+  CHECK_FALSE(t.models().get(out::ModelEye::kId));
+  // A source's own change (Code) isn't a person's: nothing is forgotten.
+  eye_model_with("pupil-glint");
+  CHECK(t.settings().set("rig.lights", Value{std::string("35 40 -16")}, ChangeOrigin::Code).empty());
+  CHECK(t.models().get(out::ModelEye::kId));
+  t.commands().invoke("tracking.stop");
+}
+
+TEST_CASE("settings: a simulator's world is flagged and sectioned, its camera's own controls are not (the Rig keeps them folded)") {
+  Tracker t;
+  t.commands().invoke("source.rendered");
+  const Json described = t.commands().invoke("settings.describe");
+  auto find = [&](const std::string& path) {
+    for (const auto& s : (described.is_array() ? described : described.at("settings"))) {
+      if (s.value("path", "") == path) return s;
+    }
+    return Json();
+  };
+  for (const char* world : {"source.rendered.noise", "source.rendered.kappa", "source.rendered.head_x", "source.rendered.setup", "source.rendered.lashes"}) {
+    INFO(world);
+    const Json s = find(world);
+    REQUIRE(s.is_object());
+    CHECK(s.value("simulation", false));
+    CHECK_FALSE(s.value("section", std::string()).empty());
+  }
+  CHECK(find("source.rendered.noise")["section"] == "Image");
+  CHECK(find("source.rendered.kappa")["section"] == "Subject's eye");
+  CHECK(find("source.rendered.lashes")["section"] == "Look");
+  for (const char* device : {"source.rendered.camera0.exposure", "source.rendered.camera0.gain", "source.rendered.camera0.roi.x"}) {
+    INFO(device);
+    const Json s = find(device);
+    REQUIRE(s.is_object());
+    CHECK_FALSE(s.value("simulation", false));
+  }
+  // The population is the subject's, one setting: the renderer has none of its own.
+  CHECK(find("source.rendered.population").is_null());
+  CHECK(find("subject.population").is_object());
+}

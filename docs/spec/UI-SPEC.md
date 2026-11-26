@@ -264,11 +264,14 @@ on it. Settings that are one thing (a rectangle, a range) are one row
     file; the pupil outline is the shapes file. Frame timing, events, commands, settings changes
     and models are always kept. Changes apply from the next recording and are saved with the
     profile. Adding and removing sinks themselves comes later.
-  - **The source's card:** which source, in one dropdown (synthetic eyes, sample videos, a camera;
-    and files in place of the cameras: *Videos instead of the cameras*, *A recording*; each with a
-    line saying what it is, unavailable ones greyed with why); then its own settings (the webcam's
-    camera, size and frame rate), and each camera's: what it sees, the eye regions and the camera
-    controls (easiest in the Cameras tab). Open rows, as the Settings view's Rig group has them: no
+  - **The source's card** (2026-11-25, the PI: *"Change the source type in the data pipeline window does not make sense at
+    all"*): which source it is, read only, with its line; no dropdown and no *Source* in the Add row. The source is the
+    profile's, chosen with the profile (the start screen's list has one for each kind of source), and its cameras and
+    lights are the Rig's (*Open the rig*). Then its device's settings (the webcam's camera, its size and frame rate), and
+    each camera's: what it sees, the eye regions and the camera controls (easiest in the Cameras tab); in a card of its
+    own, so the rows line up with the text above. A simulator's world (its subject, look and image) is in the Rig,
+    folded (13.2). Files dropped on the window (videos, a recording) are still set up here, with **Cancel**; *As built,
+    before 2026-11-25:* a dropdown of synthetic eyes, sample videos, a camera and files in place of the cameras. Open rows, as the Settings view's Rig group has them: no
     sections to open, and no search of their own (the PI, 2026-11-14; the Settings view has the search). Files ([SPEC 16](SPEC.md#16-offline-processing), 2026-11-09):
     - *Videos instead of the cameras:* one path per camera of the profile's source, in camera
       order, each labelled with what its camera sees ("Camera 0 · sees the left eye"); **Open**
@@ -1123,6 +1126,7 @@ What the current interface already does, kept as rules:
 | 2026-11-25 | **One target, one button, two names** ([12](#12-calibrate), [PLUGINS-SPEC 8.8](PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start); the PI: *"The same button should be used to either calibrate with one target when no model is available or for drift correcting when model is available"*): *Calibrate, 1 target* while the calibration has no model in effect, *Drift correction* once it has one, the core's choice in `calibration.list`; the drift is recorded after a placement by one target too, and the result says how far the head moved since the calibration (the head model keeps `at_calibration`). |
 | 2026-11-25 | **The head model's lines in Models in effect** ([12](#12-calibrate), [PLUGINS-SPEC 8.11](PLUGINS-SPEC.md#811-frames-and-references); the PI: *"what is the UI that we need? build it"*): when and how the head was calibrated, how far it has moved since the last correction, and each correction closed under *Corrections (N)* with the slip step's gap; checked in the app on the realistic rendered eyes (a grid, then two corrections after the head moved). |
 | 2026-11-25 | **The rotation as buttons with arrows** ([5.2](#52-cameras-view); the PI: *"the rotation could be some other type of buttons side by side maybe with an arrow pointing in the up direction to be more obvious what the rotation is instead of a drop down"*): a choice whose values are clockwise turns in degrees (`ParamDesc::turns`, declared with `Settings::AsTurns`: a camera's rotation) draws as buttons side by side, each an up arrow turned by it and its degrees (↑ 0°, → 90°, ↓ 180°, ← 270°), the arrow being where the top of the camera's sensor ends up in the image shown; the one in effect in the accent color, and a note to their right when there is room ("arrow: the camera's up", the PI: *"add a note to the right (there is room) arrow points up"*). Wherever the setting is drawn, the Cameras tab and Settings · Rig. |
+| 2026-11-25 | **The source is not changed in the Data pipeline; one population; lights live; a simulator's world in the Rig, folded** ([13](#13-settings-for-anyone); the PI: *"Change the source type in the data pipeline window does not make sense at all"*, *"maybe the synthetic eyes just go with the choice of eye model"*, *"lights can be added and changed live"*, *"for the rendered settings you can just keep them in the rig but grouped and folded"*, *"fix the alignment of things in the right panel"*): the Source card says which source it is and links to the Rig, with no dropdown and no *Source* add button; the renderer draws the subject's population (`subject.population`, one choice; `source.rendered.population` is gone, a rendered profile says `subject.population`); `rig.lights` and `rig.lights_fixed_to` change while tracking (a fit on the glints is forgotten when a person changes them); a simulator's settings other than its camera's own (`ParamDesc::simulation`, `section`) are in Settings · Rig under *Simulation*, folded and grouped (Setup, Subject's head, Subject's eye, Look, Image, Light, Custom cameras and lights); the source's rows sit in a card of their own, lined up with its text. |
 
 ## 11. Open questions
 

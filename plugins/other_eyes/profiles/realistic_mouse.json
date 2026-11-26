@@ -49,7 +49,7 @@
     "source.rendered.led_radius": 0.1989,
     "source.rendered.lower_lashes": 0,
     "source.rendered.lower_lid": -30,
-    "source.rendered.population": "mouse",
+    "subject.population": "mouse",
     "source.rendered.pupil_diameter": 0.738,
     "source.rendered.rig": "one per eye",
     "source.rendered.sclera_albedo": 0.2,

@@ -187,6 +187,10 @@ struct ParamDesc {
   /// For Choice: its values are clockwise turns in degrees ("0", "90", "180", "270"). The interface draws them as buttons side by
   /// side, each an up arrow turned by it, in place of a drop-down.
   bool turns = false;
+  /// A setting of the simulated world (a simulator's subject, its look and its image: not the device), the interface keeps in the
+  /// Rig, folded, grouped under `section` (the PI, 2026-11-25). A camera's own controls (region, exposure, gain) are the device's.
+  bool simulation = false;
+  std::string section;  ///< For a simulation setting: the heading it is grouped under.
   /// Per-eye settings (UI-SPEC 8.1): declared once as `base`, stored as base + ".left" and
   /// base + ".right". `eye` is 0 (left) or 1 (right); -1 for ordinary settings.
   std::string base;
@@ -306,6 +310,31 @@ class Settings {
     ~WithImage();
     WithImage(const WithImage&) = delete;
     WithImage& operator=(const WithImage&) = delete;
+
+   private:
+    bool was_;
+  };
+  /// What a simulator declares while one exists on this thread is ParamDesc::simulation, under the section last named with `section`.
+  class AsSimulation {
+   public:
+    AsSimulation();
+    ~AsSimulation();
+    AsSimulation(const AsSimulation&) = delete;
+    AsSimulation& operator=(const AsSimulation&) = delete;
+
+   private:
+    bool was_;
+    std::string was_section_;
+  };
+  /// The section the simulation settings declared next are grouped under (see AsSimulation).
+  static void section(const std::string& name);
+  /// A simulator's camera controls, declared inside AsSimulation, are the device's: not simulation settings.
+  class AsDevice {
+   public:
+    AsDevice();
+    ~AsDevice();
+    AsDevice(const AsDevice&) = delete;
+    AsDevice& operator=(const AsDevice&) = delete;
 
    private:
     bool was_;

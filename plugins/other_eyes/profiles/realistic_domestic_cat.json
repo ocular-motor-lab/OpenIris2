@@ -48,7 +48,7 @@
     "source.rendered.lash_length": 0.7,
     "source.rendered.led_radius": 1.2032,
     "source.rendered.lower_lashes": 0,
-    "source.rendered.population": "domestic-cat",
+    "subject.population": "domestic-cat",
     "source.rendered.pupil_diameter": 3.029,
     "source.rendered.rig": "one per eye",
     "source.rendered.sclera_albedo": 0.45,
