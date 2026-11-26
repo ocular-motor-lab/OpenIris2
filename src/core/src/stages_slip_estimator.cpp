@@ -4,7 +4,7 @@
 // from the frames before: it works each eye's center out from the pupil and the first glint (or reads a
 // plugin's own, oi/eye/center), takes its median over its window, and combines the two eyes into one move
 // (left, up, roll). The head's pose steps are in stages_head.cpp; the formulas are slip_geometry and
-// eye_center_in_image (eye_model.hpp), the two-eye combination head_move_from_eyes (eye_places.hpp).
+// eye_center_in_image (slip.hpp), the two-eye combination head_move_from_eyes (eye_places.hpp).
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -17,6 +17,7 @@
 #include "openiris/frameset.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/rig.hpp"
+#include "openiris/slip.hpp"
 
 namespace oi {
 

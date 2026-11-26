@@ -297,6 +297,19 @@ bool eye_pupil_axis(const Eye3D& eye, double x, double y, double diameter_mm, Ve
 /// tracking, where a glint beyond the cornea isn't the cornea's; a fit leaves it off, the PI, 2026-11-25:
 /// a model that is still being fitted can't tell), or doesn't reach the camera.
 bool eye_glint(const Eye3D& eye, const Vec3& axis, const Vec3& light, double& x, double& y, bool cap = true);
+/// An eye of shape `shape`, its center of rotation at `center` (head frame, mm), its optical axis
+/// along the unit `axis` (straight ahead by default), as the camera `camera` shows it: its center, its
+/// pupil and the reflection of the light at `light` on its cornea, full-sensor px.
+struct EyeImagePoints {
+  double cx = 0, cy = 0, px = 0, py = 0, gx = 0, gy = 0;
+};
+inline bool eye_image_points(const Camera& camera, const EyeShape& shape, const Vec3& light, const Vec3& center,
+                             EyeImagePoints& out, const Vec3& axis = {.x = 1.0, .y = 0.0, .z = 0.0}) {
+  const Eye3D eye{.rest_center = center, .shape = shape, .camera = camera};
+  return camera.project(eye_center_at(eye, axis), out.cx, out.cy) &&
+         camera.project(eye_on_axis(eye, axis, shape.pupil_distance_mm), out.px, out.py) &&
+         eye_glint(eye, axis, light, out.gx, out.gy);
+}
 /// The cornea's cap (rad, from its center): out to the limbus, where the iris's edge meets the
 /// cornea's sphere (48.6° for an iris 11.7 mm wide on a cornea of 7.8 mm).
 [[nodiscard]] double cornea_cap_rad(const EyeShape& shape, double iris_mm);
@@ -384,40 +397,6 @@ bool eye_center_from_image(const Camera& camera, double x, double y, double forw
 /// The camera seen from an eye whose center is at `center`: its direction (Fick, deg, + to the
 /// subject's right and up) and distance (mm).
 void camera_seen_from(const Camera& camera, const Vec3& center, double& azimuth, double& elevation, double& distance);
-
-struct EyeView;
-/// How the pupil and the first glint move, for the eye's center (the slip estimator, head.slip, PLUGINS-SPEC 8.12): an
-/// eye of shape `shape` with its camera and the nearest light where the rig puts them. center =
-/// A + (q − A)·scale with q = (1 + k)·glint − k·pupil: k cancels the eye turning, and scale makes
-/// q's moves the center's image's when the eye moves against the camera.
-struct SlipGeometry {
-  /// How far the glint moves when the cornea's center does, as a share of its move: a sphere's
-  /// reflection moves less than the sphere, the more so the nearer the light and the camera,
-  /// 1 − (R/2)(1/light + 1/camera); and more in the image for being nearer the camera than the
-  /// pupil.
-  double glint_shift = 1.0;
-  /// What cancels a turn: the glint moves cornea offset × glint_shift as far as the pupil's
-  /// distance, k = s·c / (p − s·c).
-  double k = 0.0;
-  double scale = 1.0;  ///< From q's moves to the center's image's: the center deeper than the pupil by its distance.
-  double ax = 0.0, ay = 0.0;  ///< What the scale is about: the lens's center, when the rig gives the sensor's size.
-  /// When the rig says where the camera points (its pose known): the eye looking straight ahead
-  /// where the view puts it, moved 1 mm left and 1 mm up, through the rig's pinhole, with the
-  /// nearest light's reflection (the law of reflection on the cornea): how far its pupil, its glint
-  /// and its center move in the image, px per mm, row-major (x from left, x from up, y from left, y
-  /// from up). Not the same each way when the light is near and off the camera's axis.
-  bool exact = false;
-  std::array<double, 4> pupil_per_mm{}, glint_per_mm{}, center_per_mm{};
-  /// From q's moves to the center's image's: center_per_mm · ((1 + k)·glint_per_mm − k·pupil_per_mm)⁻¹
-  /// when exact, else scale.
-  std::array<double, 4> to_center{1.0, 0.0, 0.0, 1.0};
-};
-/// For the eye `view` shows, of shape `shape` (the eye model's, or the default's), with the rig's
-/// `lights` (head frame).
-[[nodiscard]] SlipGeometry slip_geometry(const EyeView& view, const std::vector<RigLight>& lights, const EyeShape& shape);
-/// Where the eye's center is in the image (full-sensor px) from the first glint and the pupil:
-/// A + to_center·(q − A) with q = (1 + k)·glint − k·pupil.
-[[nodiscard]] Point eye_center_in_image(const SlipGeometry& g, const Point& glint, const Point& pupil);
 
 /// What an eye's camera gives the calibrations (PLUGINS-SPEC 8.9): the camera seen from that eye,
 /// the size of a pixel at the eye (at the default eye model's pupil), and how far the camera is.

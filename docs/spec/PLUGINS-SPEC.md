@@ -2583,7 +2583,7 @@ the calibration should take head into account to adjust the centers".
   200 of them, evenly spread: one frame's center wobbles a little as the eye turns. A step that gives
   `oi/eye/center` itself (the DPI plugin's `dpi.center`, from P1 and P4, which its calibration keeps
   as `center_seen_px`) is read in place of q when the profile has one.
-- **k and the map from the rig** (`slip_geometry`, `eye_model.hpp`): the eye's shape (the eye
+- **k and the map from the rig** (`slip_geometry`, `slip.hpp`): the eye's shape (the eye
   model's, else the default's) where the head model has this eye (else a typical head's), moved
   through its camera's pinhole, with the nearest light's reflection. The 3D eye model's grid fits
   each eye's k, the one that keeps the center still across its targets, and keeps it as the
