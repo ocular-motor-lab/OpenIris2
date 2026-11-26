@@ -106,6 +106,9 @@ class SyntheticEyeSource : public FrameSource {
   [[nodiscard]] std::vector<CameraInfo> cameras() const override;
   [[nodiscard]] Capabilities capabilities() const override;
   [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override;
+  /// What each simulated camera applies: the exposure and gain it draws with, the window it cut (the sensor
+  /// limits it), and a note where it limited the window or the frame rate.
+  [[nodiscard]] std::optional<CameraReport> report(int camera) const override;
 
   void declare_settings(Settings& settings) override;
   /// Drawn as an eye seen through a mirror, straight ahead, at 150 px per unit sine of a 10.4 mm
@@ -126,9 +129,9 @@ class SyntheticEyeSource : public FrameSource {
   }
 
  private:
-  void refresh_params();
+  void refresh_params() const;
 
-  SyntheticParams params_;
+  mutable SyntheticParams params_;  // read from the settings when they change (params_mutex_ held)
   mutable std::mutex params_mutex_;
   std::array<std::uint64_t, 2> seen_version_{0, 0};
   Settings* settings_ = nullptr;

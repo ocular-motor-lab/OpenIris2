@@ -2491,6 +2491,22 @@ std::vector<CameraInfo> RenderedEyeSource::cameras() const {
   return out;
 }
 
+std::optional<CameraReport> RenderedEyeSource::report(int camera) const {
+  const auto cams = cameras();
+  if (camera < 0 || camera >= static_cast<int>(cams.size())) return std::nullopt;
+  const RenderedEyeParams p = params();
+  const auto& cam = p.cameras[static_cast<std::size_t>(camera)];
+  CameraReport r;
+  r.device = cams[static_cast<std::size_t>(camera)].name;
+  r.sensor_width = p.width;
+  r.sensor_height = p.height;
+  r.roi = rendered_roi(p, camera);
+  r.exposure_ms = cam.exposure_ms;
+  r.gain_db = cam.gain_db;
+  r.note = simulated_camera_note(cam.roi, r.roi, p.frame_rate, 1.0 / rendered_period(p));
+  return r;
+}
+
 Capabilities RenderedEyeSource::capabilities() const {
   Capabilities c;
   c.hardware_timestamps = true;
@@ -2938,6 +2954,8 @@ bool RenderedEyeSource::grab_full_frame(int camera, Frame& frame) {
   info.role = FrameRole::Eye;
   info.roi = sensor;
   info.source_position = -1;
+  info.exposure_ms = p.cameras[static_cast<std::size_t>(camera)].exposure_ms;  // what it simulates
+  info.gain_db = p.cameras[static_cast<std::size_t>(camera)].gain_db;
   return true;
 }
 
@@ -3085,6 +3103,8 @@ bool RenderedEyeSource::grab(int camera, Frame& frame) {
   subject_.frame_at(f->time);
   info.roi = roi;
   info.source_position = -1;
+  info.exposure_ms = p.cameras[c].exposure_ms;  // what it simulates
+  info.gain_db = p.cameras[c].gain_db;
   return true;
 }
 

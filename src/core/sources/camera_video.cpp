@@ -1086,6 +1086,8 @@ std::map<int, std::vector<RecordedFrameRow>> read_frames_tsv(const fs::path& fil
     r.info.roi = Rect{static_cast<int>(integer("roi_x", 0)), static_cast<int>(integer("roi_y", 0)),
                       static_cast<int>(integer("width", 0)), static_cast<int>(integer("height", 0))};
     r.info.lines = static_cast<std::int32_t>(integer("lines", -1));
+    r.info.exposure_ms = real("exposure_ms");  // NaN, written or blank: the camera couldn't say
+    r.info.gain_db = real("gain_db");
     r.width = static_cast<int>(integer("width", 0));
     r.height = static_cast<int>(integer("height", 0));
     out[r.info.camera].push_back(r);

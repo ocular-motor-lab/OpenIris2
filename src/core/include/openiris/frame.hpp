@@ -12,6 +12,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <span>
@@ -65,6 +66,12 @@ struct FrameInfo {
   /// The camera's digital input lines at the end of exposure, bit i = line i (Spinnaker cameras:
   /// line 0 is free for a sync signal); -1 if the camera doesn't report them.
   std::int32_t lines = -1;
+  /// What the camera actually used for this frame, not what was asked for (PLUGINS-SPEC 8.15):
+  /// the exposure time in ms and the gain in dB. NaN: the camera can't say (never the setting in its
+  /// place, so a camera that limits a request is seen doing it). A source that simulates a camera
+  /// gives what it simulates.
+  double exposure_ms = std::numeric_limits<double>::quiet_NaN();
+  double gain_db = std::numeric_limits<double>::quiet_NaN();
 };
 
 /// A camera's mounting (CameraRig::rotation): the size of a `width` × `height` image once turned clockwise by

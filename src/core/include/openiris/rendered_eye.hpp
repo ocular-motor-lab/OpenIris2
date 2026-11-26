@@ -292,6 +292,9 @@ class RenderedEyeSource : public FrameSource {
   [[nodiscard]] std::string rig_key() const override;
   [[nodiscard]] std::vector<CameraInfo> cameras() const override;
   [[nodiscard]] Capabilities capabilities() const override;
+  /// What each simulated camera applies: its exposure and gain, the window it cut (the sensor limits it), and a
+  /// note where it limited the window or the frame rate.
+  [[nodiscard]] std::optional<CameraReport> report(int camera) const override;
   [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override;
   /// Each camera's eyes; a camera that sees both gives each eye its half (within its ROI).
   [[nodiscard]] std::vector<EyeRegion> views() const override;

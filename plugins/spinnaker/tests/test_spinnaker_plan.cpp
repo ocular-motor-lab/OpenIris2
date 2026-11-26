@@ -23,6 +23,23 @@
 using namespace oi;
 using namespace oi::spinnaker;
 
+TEST_CASE("spinnaker: the exposure asked for, and the note where the camera applied something else") {
+  // 0 asks for as long as the frame rate allows: the period less 0.5 ms; no exposure is longer than the period less 0.1 ms.
+  CHECK(exposure_us_asked(0, 500) == 1500.0);
+  CHECK(exposure_us_asked(1.0, 500) == 1000.0);
+  CHECK(exposure_us_asked(5.0, 500) == 1900.0);
+  // What the camera applied is what it is: no note where it is what was asked, to its steps.
+  CHECK(applied_note(1.0, 1.001, 500, 9.0, 9.0).empty());
+  CHECK(applied_note(0, 1.5, 500, 9.0, 9.0).empty());           // 0: as long as the rate allows, nothing asked of it
+  CHECK(applied_note(1.0, kNaN, 500, 9.0, kNaN).empty());       // it couldn't say: no note made of nothing
+  // An exposure longer than the frame rate allows is cut, and it says why.
+  CHECK(applied_note(5.0, 1.9, 500, 9.0, 9.0) == "exposure limited by the frame rate");
+  // One inside the period that the camera still cut: its own range.
+  CHECK(applied_note(0.001, 0.0275, 500, 9.0, 9.0) == "exposure limited to the camera's range");
+  CHECK(applied_note(1.0, 1.0, 500, 60.0, 48.0) == "gain limited to the camera's range");
+  CHECK(applied_note(5.0, 1.9, 500, 60.0, 48.0) == "exposure limited by the frame rate; gain limited to the camera's range");
+}
+
 TEST_CASE("spinnaker: as many cameras as a frame set holds, any of them the leader") {
   REQUIRE(kMaxSpinCameras == kMaxCameras);
   const auto choices = leader_choices();

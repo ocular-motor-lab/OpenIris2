@@ -434,6 +434,17 @@ Used for:
   than the longest exposure), so this works before real cameras exist. Every camera source names
   these settings the same way: `source.<name>.camera<N>.roi.x|y|width|height`, `.exposure` (ms),
   `.gain` (dB).
+  **A setting is what was requested; what the camera applied is beside it** (PLUGINS-SPEC
+  [8.15](PLUGINS-SPEC.md#815-the-rig-is-settings-sources-deliver-frames-draft), step 0). The camera's report
+  (`source.describe`'s `report`, `FrameSource::report`) gives the exposure and gain it applied, and when
+  one isn't what was asked (the camera cut it to its range or its steps, or the frame rate cut the
+  exposure) the row has a dim line under it, *applied 1.9 ms*, with the reason on hover; the frame
+  size above is the ROI as the camera sent it, and a note under the controls says where the camera
+  cut the window or the frame rate. Nothing is shown where they agree, or where the camera can't say
+  (a webcam, a file: no report, nothing invented). The camera's name and serial number are on
+  hover over *Camera N*. The frames carry the same (`exposure_ms`, `gain_db` in the frames file,
+  [file-formats.md](../file-formats.md#frame-timing-_framestsv)); an automatic exposure, which a
+  camera that has one reports, is therefore recorded as it varied.
 - **What the steps found, on each camera:** the marks the steps declare
   ([8.2](#82-subject-parameters)), drawn on the whole sensor: the frame's (a face, on the camera
   it names), and each view's on its camera (the pupil, the glints, the iris), with the square a

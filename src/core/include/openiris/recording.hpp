@@ -22,6 +22,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -95,7 +96,10 @@ class OividWriter : public FrameWriter {
 };
 
 /// Reads a camera's recorded frames: an .oivid, or an uncompressed .avi (AviWriter's), whose
-/// frames' info (frame number, timestamps, size) comes from the session's _frames.tsv.
+/// frames' info (frame number, timestamps, size) comes from the session's _frames.tsv. An .oivid's
+/// records hold the frame's number, times, region and size; the rest of what a frame carries (the
+/// camera's input lines, the exposure and gain it used) is in the session's _frames.tsv, read once
+/// when the first frame is: row i of the camera is frame i.
 class OividReader {
  public:
   /// Opens a file and indexes its frames (a truncated last frame is ignored).
@@ -108,6 +112,18 @@ class OividReader {
   void read(std::size_t i, Frame& frame);
 
  private:
+  /// What _frames.tsv has of a frame that its .oivid record doesn't.
+  struct RowFacts {
+    std::uint64_t frame_number = 0;
+    std::int32_t lines = -1;
+    double exposure_ms = std::numeric_limits<double>::quiet_NaN();
+    double gain_db = std::numeric_limits<double>::quiet_NaN();
+  };
+  void read_rows();  ///< The camera's rows of _frames.tsv beside the file, once; none outside a session folder.
+
+  std::filesystem::path file_;
+  std::vector<RowFacts> rows_;
+  bool rows_read_ = false;
   std::ifstream in_;
   OividHeader header_;
   std::vector<OividRecord> records_;

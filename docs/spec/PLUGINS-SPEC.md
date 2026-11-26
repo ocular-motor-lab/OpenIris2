@@ -3292,7 +3292,7 @@ calibration: the PI, *"maybe the main role of the iris size was camera calibrati
 
 ### 8.15 The rig is settings, sources deliver frames (draft)
 
-**Status:** rewritten 2026-11-26 after the PI's direction; **nothing built.** A larger design written the same day (the rig
+**Status:** rewritten 2026-11-26 after the PI's direction; **step 0 is built** (2026-11-26, below), steps 1 to 3 are not. A larger design written the same day (the rig
 primary, a factory building the source from it, each camera's device settings moved into its rig entry) was read against
 the code by an independent reviewer: sound, but it reached Settings, the tracker, playback and every source type at once. It is
 **not taken** (last paragraph). This is the smaller one.
@@ -3397,7 +3397,8 @@ camera *actually* used, and never the request in its place. The frame has its RO
 adds `exposure_ms` and `gain_db` (NaN: the camera can't say; a column each in `_frames.tsv`, 16 bytes, no allocation). The core
 never models auto: in auto the delivered value varies. A source says what it applied in its **report** (`CameraReport`, asked
 for, not per frame: the device, the sensor's size, the ROI, exposure and gain applied, a note when they differ), shown beside
-the request in the Cameras tab. Today the Spinnaker source clamps a request and says nothing, and `applied_` stores the request.
+the request in the Cameras tab. Before step 0 the Spinnaker source clamped a request and said nothing, and what it kept as
+`applied_` was the request.
 
 **Order of work** (one worktree of its own, `rig-settings`, from `main` once the source-layout move has landed, merged by a
 merge commit; each step builds, passes the tests, updates the docs and this section, is checked in the app, and is committed)
@@ -3417,6 +3418,55 @@ merge commit; each step builds, passes the tests, updates the docs and this sect
    `sync_rig` and the rig's part of `kept_through_reset` go; `sees` follows the profile. **The rendered eyes draw the rig's
    cameras and lights** (the largest piece; the synthetic eyes first, since they have no geometry).
 3. **Delete the offers** and their overrides (about 26, in 10 source classes, and 5 test sources), `rig.origin`.
+
+**Step 0, as built (2026-11-26).** Everything the step names, and nothing of steps 1 to 3; no setting was renamed.
+
+- **The frame:** `FrameInfo::exposure_ms` and `gain_db`, default NaN (the pool resets a frame's info, so a source that
+  doesn't fill them gives NaN); two doubles, no allocation. Filled by the synthetic and rendered eyes (with `grab_full_frame`
+  too) from each camera's `exposure` and `gain` settings, the values they draw with; by the Spinnaker source from the camera
+  (below); NaN from Varjo, the webcam and the file sources (video, samples, recording, OMLab).
+- **`_frames.tsv`:** `exposure_ms` and `gain_db` after `lines`. A value the camera can't say is written **`NaN`**, as the samples file
+  writes a missing value, never blank, never 0; `read_frames_tsv` reads by name and takes a blank cell, `NaN` and an absent
+  column alike as NaN (no code for old files: that is how it already read). **An `.oivid` holds a frame's number, times,
+  region and size, not `lines`, exposure or gain**: a recording's `OividReader` takes those three from the session's
+  `_frames.tsv` the first time a frame is read (row i of the camera, when its frame number is the record's, else the frame
+  plays without them). `lines` therefore plays back from an `.oivid` recording now; before, only from an `.avi` or a standard
+  video. The `.oivid` format is unchanged; `docs/file-formats.md` has the columns. Checked for other readers: `clients/` has none;
+  `openiris2-convert` goes through `read_frames_tsv` (a session converted from a standard video to `.oivid` keeps its
+  `_frames.tsv`, from which the values play); the examples in `docs/file-formats.md` read by name.
+- **The report:** `CameraReport` (device, serial, sensor size, ROI, exposure and gain applied, note) and
+  `FrameSource::report(camera)`, default none, in `source.hpp`; `source.describe` gives it as each camera's `report` (a value
+  the camera can't say is `null`; ENGINE-SPEC 5.7, `docs/remote.md`). The synthetic and rendered eyes fill it from their own
+  settings, read as they are when it is asked (a small shared `simulated_camera_note`); the Spinnaker source keeps a copy
+  under `report_mutex_`, a lock of its own, written only by the camera's own thread between frames and by `open()`, so a report
+  never waits for `mutex_`, which `open()` holds while the cameras open.
+- **What the simulators limit:** the window (at least 16 px, inside the sensor) and the frame rate (never above 1 / the
+  longest exposure); each says so in its note ("window cut to fit the sensor", "frame rate limited by the exposure"). They
+  limit neither exposure nor gain: Settings refuses a value out of the declared range, so what they apply is what was asked.
+  The test for a limited exposure therefore uses a test camera that cuts it (`LimitedCameras`), through `source.describe` and
+  its frames.
+- **Spinnaker, built on this computer and never run on a camera.** The SDK is installed here, so the plugin compiles and links,
+  with no warning from the changed files; no FLIR camera was at hand. **What it sends per frame:** the source now enables the
+  chunks `ExposureTime` and `Gain` (as it does `OffsetX/Y` and the line status) and reads them with each frame; the SDK defines both
+  chunk selectors, but **whether the BFS-U3-04S2M and BFS-U3-16S2M-CS firmware sends them is not known**: if a model refuses, it
+  logs once (*doesn't send its exposure or gain with each frame*) and the frame carries what was **read back from the camera** after it
+  was set (`ExposureTime.GetValue()`, `Gain.GetValue()`, after `SetValue` and the frame rate, at open and on each live change; the
+  camera's automatic exposure and gain are off, so that holds until the source changes it), never the request. The request was
+  and still is clamped to the camera's range, and the exposure to the frame period less 0.1 ms (`exposure_us_asked`, now in
+  `spinnaker_plan.hpp` with the note it gives, `applied_note`, tested on every computer: "exposure limited by the frame rate",
+  "…to the camera's range", "gain limited…", "window position set to the camera's steps and range"). `applied_` is now `asked_`:
+  it was the request, as its name now says. To check on the cameras: that `chunk.GetExposureTime()` and `GetGain()` don't throw, and
+  that the read-back exposure follows the frame rate.
+- **The Cameras tab:** under the exposure and gain rows of a camera whose report differs from the request, a dim line,
+  *applied 1.9 ms* or *applied 48 dB*, with the note on hover; the note under the controls; the device and serial on hover
+  over *Camera N* (UI-SPEC 5.2). The ROI was already shown as the camera sent it (the frame's size beside the sensor's), so
+  its row is unchanged. The rule for "differs" is one pair of functions (`exposure_differs`, `gain_differs`, `source.hpp`) the
+  app and the Spinnaker note share.
+- **Tests** (`tests/test_camera_report.cpp`, and the plan test): a synthetic recording keeps each camera's exposure and gain on
+  every row and plays them back (through `OividReader` and through the playing source, paused at three positions); a source that
+  can't say records `NaN` and plays `NaN`; `_frames.tsv` is read by name (a blank cell, `NaN`, a short row); the report in
+  `source.describe` (none for a source that gives none; the applied value and the note for a camera that limits; the synthetic
+  window and frame-rate limits; the rendered eyes'); the two simulators' frames carry what they simulate.
 
 **What it costs.** Mostly deletion, and one piece of work: the rendered eyes take their cameras from the rig. The deletion: the sync (about 70 lines of `tracker.cpp` and four members), four virtuals and their
 overrides, `rig.origin`. Added: a template per type that offered a geometry (mostly the existing offer code moved) and one
@@ -3914,6 +3964,7 @@ Decisions taken while a section was drafted are listed in that section too, with
 | 2026-11-26 | **One box for the slip: the slip estimator** ([8.12](#812-the-eyes-places-parallax-and-the-head), part 2; the PI: "that center name is very confusing. I kinda want one box that gets whatever info it can and determines if the head has slipped", and *Slip estimator* for its name). `head.slip` works each eye's center out itself from the pupil and the first glint of the frames before, and takes its median over its own `window` (2 s): the core's `eye.center` step and `oi/eye/center` as the core's output are gone, three boxes with the head step become two. A step that gives `oi/eye/center` (the DPI plugin's `dpi.center`) is read in its place; a DPI variant of the estimator waits for the DPI plugin's glint work to land. The slip is slow by design (the PI: "slip has to be slow, quite slow"); depth in it only as far as the eyes' distance can tell, as in a drift correction, is not built. Agreed, not built: the slip is booked by the camera's mounting, in the head's pose for cameras on the world (`head.fixed` adds it) and as an offset of the head-fixed rig for cameras on the head (the globe applies it), and a third mounting, fixed to nothing (a handheld phone), with the head's pose in the camera's frame measured every frame and no slip. |
 | 2026-11-26 | **P4 has its own level, relative to the pupil's brightness** ([8.5.3](#853-the-eye-model-in-3d-through-the-cameras-lens); [DPI-SPEC 7](DPI-SPEC.md); the PI: *"I think it should be some threshold over the average pixel value of the p4 search area (only pixels within the pupil)"*): P4 no longer reads `pipeline.pupil.threshold` as its background level (Ryan's way: one number for the pupil's edge and for P4, so P4's level broke whenever the pupil's brightness moved with the room's light, the exposure or the gain). `dpi.p4` declares a setting of its own, `pipeline.dpi.p4.threshold` (*P4 threshold*, per eye, gray levels, 0 to 255, default 20): P4's level for a frame is the mean of the smoothed image over the pixels it is searched in (the pupil shrunk by the edge margin, P1's disk left out), worked out every frame, plus the setting. An offset, not a ratio, and the mean, not the median (the PI's words, the design agreed in conversation). The level replaces the background everywhere in P4 (no P4 when the brightest searched pixel is not above it; the spot is the pixels above it joined to the brightest; the centroid and second-moment weights are the brightness above it); `P4Params::background` and the pupil threshold's declaration in `dpi.p4` are gone, no alias, and the pupil threshold is the pupil's alone. **The default is for the rendered DPI eyes** (the realistic profile's pupil averages about 10 gray, so the level is about 30, what the pupil threshold's 30 was for P4; the rendered goggles' pupil is about 29 gray, so about 49 where 60 was), **and real DPI images have not been checked**: none exist yet. The three DPI profiles leave it at the default (the basic synthetic profile's pupil is 25 gray: P4 within 0.08 px at 20, where its old level was the pupil threshold's default 60, 35 above). The Eyes tab shows it as a subject slider with a new **zoom** preview ([UI-SPEC 8.2](UI-SPEC.md#82-subject-parameters); the PI: *"the overlay for this is a zoomed in version of the box that contains p4 drawn in a corner of the eye image"*, then *"it shows that the threshold works pretty well"*): a window 1.5 mm across around P4, or around where it should be when none is found, magnified in the corner of the image farthest from it, the pixels above the level tinted and the level printed. A plain tint couldn't: its level is a setting, and P4's moves with the frame's mean. So the stage gives the level it used as a new field of its output, `dpi/p4`'s `level` (also on a frame with no P4; NaN without a pupil or P1; a recording column), and the interface draws that number, not one worked out of its own (`Preview::Kind::Zoom`, `Preview::zoom`; the catalog JSON `{"zoom": …}`). **And why no P4 was found** (the PI: *"not sure why most of the time it did not find p4 there. Not sure what other criteria it has"*; asked: *"Yes, add it"*): `dpi/p4` has a label field `why` (*No pupil*, *No P1*, *No search area*, *Nothing above the level*, *Spot reaches the pupil's edge*, *Spot too wide (P3)*, *Spot too narrow*; when spots were set aside, the last one's), set when no P4 is found, and the zoom prints its text above the level (`Preview::note_field`). `find_p4` gives it in `Workspace::miss` as `P4Miss`. On the realistic and basic profiles P4 was found on every frame of runs of 12 to 90 s, so the PI's sighting was not reproduced there; the reason will say what it was. The test with the pupil at 5 to 100 gray levels finds the same P4 within 0.1 px at each. |
 | 2026-11-26 | **P4: a resampled centroid, three tries, the excluded pixels shaded in the zoom; the P3 limit stays** ([DPI-SPEC 7](DPI-SPEC.md); the PI, on the zoom: *"Is this step on the original resolution or is the image resampled at all? I think we can get more precision from a resampled image. But I could be wrong."*, *"it would be nice if it highlighted the excluded pixels within the square"*, *"I don't think we need the p3 criteria"*, *"Probably 8 is too many, no? most often there will be 2 or 3 patches"*). **Resampled:** the step ran on the pixel grid; measured at 64 sub-pixel phases of a Gaussian P4 (σ 1.5 px) its centroid was off by 0.026 px (0.058 worst) with no noise, the grid's pull toward pixel centers; on the smoothed image resampled four times finer (bicubic: `Smoothed::sample`, `measure_spot`'s `up`) 0.003 px (0.006), and with 3 gray levels of noise 0.043 (0.107) to 0.031 (0.064). The PI was right. On the rendered goggles the worst error went from 0.080 to 0.077 px: other things set the floor there. The spot is still found and judged on the pixels (a single hot pixel stays too narrow); only its position is measured finer. P1 is left on the grid (the same pull; `measure_spot` takes `up` for it too). **Tries:** 3, not 8 (`kMaxP4Tries`). **Shading:** the zoom veils blue the pixels the search leaves out, beyond the pupil shrunk by the edge margin and P1's disk, from `Preview::leaving_out` (an ellipse output and a setting to shrink it by, a point output and a setting for the radius) and the interface's own reading of the sample. **The P3 limit** (`max_diameter`) was removed to try and **breaks the realistic profile**, so it stays: P3 is as bright as P4 there and the brightest spot in the search circle on some frames, and `gaze.dpi`'s calibration goes from 0.12° (max 0.24°) to 1.6–1.95° at the targets (max 4.7–5.7°), the eye model against the regression from 0.24° to 1.96°. What could replace it (the spot nearest where P4 should be, a narrower search circle) is for the PI to say. |
+| 2026-11-26 | **Step 0 of 8.15 built: what a camera used is on its frame, and it reports what it applied** ([8.15](#815-the-rig-is-settings-sources-deliver-frames-draft), step 0; the PI, 2026-11-24: *"if the spinnaker cameras are using autoexposure they should record that"*): `FrameInfo::exposure_ms` and `gain_db` (NaN where the camera can't say, never the setting in its place), two columns in `_frames.tsv` (`NaN` written, as the samples file writes it), played back from an `.oivid` recording through `OividReader` (which also gives `lines` back now), and `CameraReport` in `source.describe`; the Cameras tab shows the applied value under the request where they differ. The simulators limit the window and the frame rate, not exposure or gain; the Teledyne source is unrun on a camera. |
 
 ## 15. Open questions
 

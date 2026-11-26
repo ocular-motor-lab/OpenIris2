@@ -321,7 +321,9 @@ without a gap in the samples: the camera threads and the sync thread never stop.
 stop (the live thread first processes what is queued, as a stop does), the data is made again from the steps as they are, and the
 threads start; meanwhile sync **holds** each frame set it makes (it sets `holding_` under the lock it puts sets under, so a set is
 either the old live thread's or held, never lost), and the new live thread begins with the held sets in order, then takes what sync
-delivers. Every frame set becomes a sample, in order, with its sequence number; the rebuild only delays them by the time it takes
+delivers. **Changing the steps again while it still replays** (as a change a moment after another does) stops the replay where it
+is: the sets it hasn't taken go back in front of those held since, in order, to the next live thread. Offline, with cameras faster
+than the steps, a replay would otherwise never find none held, and the change would wait for it for as long as the run lasts. Every frame set becomes a sample, in order, with its sequence number; the rebuild only delays them by the time it takes
 (milliseconds on the synthetic source; a step that loads a network takes what loading takes, and the cameras' frames wait in the
 ingest queue and the held sets meanwhile). A frame says by which rotation it was turned; a set with a frame of another mounting is
 dropped (a rotation change is the one change that drops, by what the images are). Not while recording or while a calibration runs

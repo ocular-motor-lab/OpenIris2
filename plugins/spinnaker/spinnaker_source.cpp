@@ -15,8 +15,10 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <mutex>
+#include <optional>
 
 #include "Spinnaker.h"
 #include "SpinGenApi/SpinnakerGenApi.h"
@@ -120,6 +122,15 @@ class SpinnakerSource : public FrameSource {
                      get<int>(p + "roi.width", 720), get<int>(p + "roi.height", 450), rate});
     }
     return out;
+  }
+
+  /// What each camera applied of what was asked (read back from it after it was set), from a copy under a
+  /// lock of its own: open() holds mutex_ for as long as the cameras take to open, and this never waits.
+  [[nodiscard]] std::optional<CameraReport> report(int camera) const override {
+    if (camera < 0 || camera >= kMaxSpinCameras) return std::nullopt;
+    std::lock_guard lock(report_mutex_);
+    if (!reported_[static_cast<std::size_t>(camera)]) return std::nullopt;
+    return reports_[static_cast<std::size_t>(camera)];
   }
 
   [[nodiscard]] Capabilities capabilities() const override {
@@ -309,6 +320,9 @@ class SpinnakerSource : public FrameSource {
       info.source_position = -1;
       int ox = roi_now_[c][0], oy = roi_now_[c][1];
       std::int64_t lines = -1;
+      // What the camera used: with the frame if it sends it, else what was read back from it when it was last
+      // set (auto exposure and gain are off, so that holds until the source changes it); NaN if neither.
+      double exposure_ms = actual_[c][0], gain_db = actual_[c][1];
       try {
         const Spinnaker::ChunkData& chunk = image->GetChunkData();
         if (roi_chunks_[c]) {
@@ -316,10 +330,14 @@ class SpinnakerSource : public FrameSource {
           oy = static_cast<int>(chunk.GetOffsetY());
         }
         if (line_chunks_[c]) lines = chunk.GetExposureEndLineStatusAll();
+        if (exposure_chunks_[c]) exposure_ms = chunk.GetExposureTime() * 1e-3;  // µs
+        if (gain_chunks_[c]) gain_db = chunk.GetGain();
       } catch (const Spinnaker::Exception&) {
       }
       info.roi = Rect{ox, oy, w, h};
       info.lines = static_cast<std::int32_t>(lines);
+      info.exposure_ms = exposure_ms;
+      info.gain_db = gain_db;
       image->Release();
       return true;
     }
@@ -328,7 +346,7 @@ class SpinnakerSource : public FrameSource {
 
  private:
   struct CamInfo {
-    std::string name;
+    std::string name, model, serial;
     int sensor_w = 0, sensor_h = 0;
   };
 
@@ -401,10 +419,33 @@ class SpinnakerSource : public FrameSource {
     return out;
   }
 
-  double exposure_us(int c) const {
-    const double period_us = 1e6 / frame_rate_;
-    const double want = cfg_[static_cast<std::size_t>(c)].exposure_ms * 1000.0;
-    return want > 0 ? std::min(want, period_us - 100.0) : period_us - 500.0;
+  double exposure_us(int c) const { return spinnaker::exposure_us_asked(cfg_[static_cast<std::size_t>(c)].exposure_ms, frame_rate_); }
+
+  // What the camera has now, read back from it: the request is cut to the camera's range and rounded to its
+  // steps, and its exposure to what the frame rate allows. Then the camera's report says it. NaN where it can't
+  // be read (a model without the node): never the request in its place.
+  void read_back(int c) {
+    const auto cc = static_cast<std::size_t>(c);
+    Spinnaker::CameraPtr cam = cams_[cc];
+    double exposure_ms = std::numeric_limits<double>::quiet_NaN(), gain_db = exposure_ms;
+    try_node("read exposure back", [&] { exposure_ms = cam->ExposureTime.GetValue() * 1e-3; });
+    try_node("read gain back", [&] { gain_db = cam->Gain.GetValue(); });
+    actual_[cc] = {exposure_ms, gain_db};
+    CameraReport r;
+    r.device = info_[cc].model;
+    r.serial = info_[cc].serial;
+    r.sensor_width = info_[cc].sensor_w;
+    r.sensor_height = info_[cc].sensor_h;
+    r.roi = Rect{roi_now_[cc][0], roi_now_[cc][1], cfg_[cc].width, cfg_[cc].height};
+    r.exposure_ms = exposure_ms;
+    r.gain_db = gain_db;
+    r.note = spinnaker::applied_note(cfg_[cc].exposure_ms, exposure_ms, frame_rate_, cfg_[cc].gain_db, gain_db);
+    if (roi_asked_[cc][0] != roi_now_[cc][0] || roi_asked_[cc][1] != roi_now_[cc][1]) {
+      r.note += (r.note.empty() ? "" : "; ") + std::string("window position set to the camera's steps and range");
+    }
+    std::lock_guard lock(report_mutex_);
+    reports_[cc] = std::move(r);
+    reported_[cc] = true;
   }
 
   // Everything that can only be set while the camera isn't acquiring.
@@ -420,6 +461,8 @@ class SpinnakerSource : public FrameSource {
     const std::string serial = text_of(cam->DeviceSerialNumber.GetValue());
     const std::string firmware = text_of(cam->DeviceFirmwareVersion.GetValue());
     info_[cc].name = model + " " + serial;
+    info_[cc].model = model;
+    info_[cc].serial = serial;
     log_info("spinnaker", "camera " + std::to_string(c) + ": " + model + ", serial " + serial + ", firmware " + firmware +
                               (count_ > 1 ? (c == leader_ ? " (leader)" : " (follower)") : ""));
     if (settings_ && cfg_[cc].serial != serial) {
@@ -453,6 +496,7 @@ class SpinnakerSource : public FrameSource {
     // Where the window sits: centered unless set, rounded to the camera's steps.
     if (s.roi_x < 0) s.roi_x = (sw - s.width) / 2;
     if (s.roi_y < 0) s.roi_y = (sh - s.height) / 2;
+    roi_asked_[cc] = {s.roi_x, s.roi_y};
     set_offset(c, s.roi_x, s.roi_y);
     if (settings_) {
       const std::string p = "source.spinnaker.camera" + std::to_string(c) + ".roi.";
@@ -478,6 +522,21 @@ class SpinnakerSource : public FrameSource {
       cam->ChunkSelector.FromString("Timestamp");
       cam->ChunkEnable.SetValue(true);
     });
+    // What the camera used for the frame, if the model sends it (to check on ours: the SDK has the chunks, a model
+    // may not): otherwise the values read back from the camera when it is set (read_back()).
+    exposure_chunks_[cc] = try_node("Chunk ExposureTime", [&] {
+      cam->ChunkSelector.FromString("ExposureTime");
+      cam->ChunkEnable.SetValue(true);
+    });
+    gain_chunks_[cc] = try_node("Chunk Gain", [&] {
+      cam->ChunkSelector.FromString("Gain");
+      cam->ChunkEnable.SetValue(true);
+    });
+    if (!exposure_chunks_[cc] || !gain_chunks_[cc]) {
+      log_info("spinnaker", "camera " + std::to_string(c) + " (firmware " + firmware +
+                                ") doesn't send its exposure or gain with each frame: they are what the camera reports after "
+                                "they are set");
+    }
     roi_chunks_[cc] = try_node("Chunk OffsetX/Y", [&] {
       cam->ChunkSelector.FromString("OffsetX");
       cam->ChunkEnable.SetValue(true);
@@ -530,7 +589,8 @@ class SpinnakerSource : public FrameSource {
     }
     cam->ExposureTime.SetValue(std::clamp(exposure_us(c), cam->ExposureTime.GetMin(), cam->ExposureTime.GetMax()));
     cam->AcquisitionFrameRate.SetValue(frame_rate_);
-    applied_[cc] = {s.exposure_ms, s.gain_db};
+    asked_[cc] = {s.exposure_ms, s.gain_db};
+    read_back(c);
     have_first_[cc] = false;
   }
 
@@ -626,20 +686,26 @@ class SpinnakerSource : public FrameSource {
     Spinnaker::CameraPtr cam = cams_[cc];
     const int x = get<int>(p + "roi.x", roi_now_[cc][0]);
     const int y = get<int>(p + "roi.y", roi_now_[cc][1]);
+    bool changed = false;
     if (x >= 0 && y >= 0 && (x != roi_now_[cc][0] || y != roi_now_[cc][1])) {
+      roi_asked_[cc] = {x, y};
       try_node("move ROI", [&] { set_offset(c, x, y); });
+      changed = true;
     }
     auto& s = cfg_[cc];
     s.exposure_ms = get<double>(p + "exposure", s.exposure_ms);
     s.gain_db = get<double>(p + "gain", s.gain_db);
-    if (s.exposure_ms != applied_[cc][0]) {
+    if (s.exposure_ms != asked_[cc][0]) {
       try_node("exposure", [&] { cam->ExposureTime.SetValue(std::clamp(exposure_us(c), cam->ExposureTime.GetMin(), cam->ExposureTime.GetMax())); });
-      applied_[cc][0] = s.exposure_ms;
+      asked_[cc][0] = s.exposure_ms;
+      changed = true;
     }
-    if (s.gain_db != applied_[cc][1]) {
+    if (s.gain_db != asked_[cc][1]) {
       try_node("gain", [&] { cam->Gain.SetValue(std::clamp(s.gain_db, cam->Gain.GetMin(), cam->Gain.GetMax())); });
-      applied_[cc][1] = s.gain_db;
+      asked_[cc][1] = s.gain_db;
+      changed = true;
     }
+    if (changed) read_back(c);  // what the camera did with it
   }
 
   void release_cameras() {
@@ -664,6 +730,11 @@ class SpinnakerSource : public FrameSource {
       cam = Spinnaker::CameraPtr();
     }
     link_.fill(UsbLink{});
+    {
+      std::lock_guard lock(report_mutex_);  // no camera, no report
+      reported_.fill(false);
+    }
+    actual_.fill({std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN()});
     count_ = 0;
     list_.Clear();
     system_.reset();
@@ -677,7 +748,14 @@ class SpinnakerSource : public FrameSource {
   std::array<CamInfo, kMaxSpinCameras> info_{};
   std::array<CameraSettings, kMaxSpinCameras> cfg_{};
   std::array<std::array<int, 2>, kMaxSpinCameras> roi_now_{};
-  std::array<std::array<double, 2>, kMaxSpinCameras> applied_{};  // exposure, gain in effect
+  std::array<std::array<double, 2>, kMaxSpinCameras> asked_{};  // exposure, gain last asked of the camera (the request, as set)
+  std::array<std::array<int, 2>, kMaxSpinCameras> roi_asked_{};  // the window's position last asked of it
+  std::array<std::array<double, 2>, kMaxSpinCameras> actual_{};  // exposure (ms), gain (dB) it has: read back from it
+  std::array<bool, kMaxSpinCameras> exposure_chunks_{};
+  std::array<bool, kMaxSpinCameras> gain_chunks_{};
+  mutable std::mutex report_mutex_;  // the reports below; never held with mutex_, nor while talking to a camera
+  std::array<CameraReport, kMaxSpinCameras> reports_{};
+  std::array<bool, kMaxSpinCameras> reported_{};
   std::array<std::uint64_t, kMaxSpinCameras> seen_version_{};
   std::array<bool, kMaxSpinCameras> roi_chunks_{};
   std::array<bool, kMaxSpinCameras> line_chunks_{};
