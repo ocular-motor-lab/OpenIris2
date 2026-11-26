@@ -3350,7 +3350,7 @@ or set to see nothing, never removed, so the indices of the samples, the per-vie
 records and the recordings never shift. **All eight entries are always declared** and `rig.cameras` says how many count: `make_rig`
 counts it (it counts the declared entries today), and nothing depends on the order a profile's keys are read in
 (`rig.camera0.*` sorts before `rig.cameras`). Code that finds a camera's settings by the prefix `rig.camera` must test it and a
-digit (`calibration_file.cpp`): `rig.cameras` starts with it too. **The factory** (`SourceRegistry::create`, as now) is given the
+digit (`calibration/calibration_file.cpp`): `rig.cameras` starts with it too. **The factory** (`SourceRegistry::create`, as now) is given the
 count as a value, from the profile's rig (a bad profile still leaves the setup untouched, as `load_profile` does by making the
 source first), and builds the source with that many cameras; hardware refuses to start with fewer found (today's *"need N
 cameras, M connected"*); a file's cameras are the file's, and its rig comes with it. The source's per-camera device settings stay
@@ -3364,7 +3364,7 @@ eyes', the simulated Varjo headset's, the webcam's, a file reader's (OMLab: by t
 one, once* (*New profile*, or *Start from…* in the Rig tab; a command, logged as an edit); nothing applies it again. The
 built-in profiles are generated from templates once and checked in, so they hold the rig's values as the user's do; a
 recording's rig is its sidecar's. `rendered_camera_rig()` and `rig_shared()` already build a rig from a rendered setup: they
-become templates, and the tools that draw without a tracker (`eye_portrait.cpp`, `render.cpp`) keep using them.
+become templates, and the tools that draw without a tracker (`eye_model/eye_portrait.cpp`, `tools/render.cpp`) keep using them.
 
 **What a simulator is** (the PI, 2026-11-26: *"simulators should just be things that can get an type of eye model from the
 settings, a camera pose with the lights and render images. Nothing else."*). Its eye comes from the settings: the eye population
@@ -3403,7 +3403,7 @@ the request in the Cameras tab. Today the Spinnaker source clamps a request and 
 merge commit; each step builds, passes the tests, updates the docs and this section, is checked in the app, and is committed)
 
 0. **Per-frame facts and the camera report:** `FrameInfo::exposure_ms` and `gain_db`; the two columns in `_frames.tsv`
-   (`recording.cpp` writes, `read_frames_tsv` reads by name), `docs/file-formats.md`; the synthetic and rendered eyes fill them
+   (`recording/recording.cpp` writes, `read_frames_tsv` in `sources/camera_video.cpp` reads by name), `docs/file-formats.md`; the synthetic and rendered eyes fill them
    with what they simulate, Spinnaker with what the camera applied (read back after setting it, or chunk data: to check on the
    cameras), the others NaN; `CameraReport` in `source.describe`; the Cameras tab shows the actual beside the request. Tests: a
    recording keeps each frame's values and plays them back; a source that can't say records NaN; a limited request reports the
