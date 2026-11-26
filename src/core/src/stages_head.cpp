@@ -24,6 +24,7 @@
 #include "openiris/head_angles.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/rig.hpp"
+#include "openiris/stats.hpp"
 
 namespace oi {
 
@@ -31,13 +32,6 @@ using Json = nlohmann::json;
 
 namespace {
 
-
-double median_of(std::vector<double> v) {
-  if (v.empty()) return kNaN;
-  const auto mid = v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2);
-  std::nth_element(v.begin(), mid, v.end());
-  return *mid;
-}
 
 /// Where a rotation's forward axis points about up: right-hand, + to the left (deg).
 double heading_of(const Quaternion& q) {
@@ -219,14 +213,14 @@ class HeadReferenceCalibration : public Calibration {
       result.message = "no head tracker: no head reference to set";
       return result;
     }
-    const double h = median_of(heading);
+    const double h = median(heading);
     double spread = 0;
     for (const double v : heading) spread = std::max(spread, std::abs(wrap180(v - h)));
     Model m;
     m.id = rest_model_.id();
     m.source = "reference";
     m.by = "head.reference";
-    m.values = {{"yaw_deg", h}, {"position_mm", {median_of(x), median_of(y), median_of(z)}}};
+    m.values = {{"yaw_deg", h}, {"position_mm", {median(x), median(y), median(z)}}};
     m.quality = {{"spread_deg", spread}, {"samples", heading.size()}};
     char buf[120];
     std::snprintf(buf, sizeof buf, "head at rest: heading %.1f° (it moved %.1f° while collecting)", h, spread);

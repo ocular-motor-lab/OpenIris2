@@ -19,6 +19,7 @@
 #include "openiris/rendered_eye.hpp"
 #include "openiris/rig.hpp"
 #include "openiris/tracker.hpp"
+#include "openiris/stats.hpp"
 #include "rendered_support.hpp"
 
 using namespace oi;
@@ -36,12 +37,6 @@ bool wait_for(const std::function<bool()>& done, double seconds) {
 
 void set(Tracker& t, const std::string& path, const Json& value) {
   t.commands().invoke("settings.set", {{"path", path}, {"value", value}});
-}
-
-double median(std::vector<double> v) {
-  if (v.empty()) return kNaN;
-  std::nth_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2), v.end());
-  return v[v.size() / 2];
 }
 
 double percentile(std::vector<double> v, double p) {

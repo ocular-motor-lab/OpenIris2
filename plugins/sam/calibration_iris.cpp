@@ -16,6 +16,7 @@
 #include "openiris/calibration.hpp"
 #include "openiris/eye_model.hpp"
 #include "openiris/outputs.hpp"
+#include "openiris/stats.hpp"
 #include "sam.hpp"
 #include "sam/outputs.hpp"  // the plugin's own outputs (PLUGINS-SPEC 18.10)
 #include "sam_plugin.hpp"
@@ -58,13 +59,6 @@ bool skin_of(const Output<out::sam::Skin>& sk, HeadPlace& c) {
 /// What gives the head's place: names kept in the model.
 enum class HeadFrom { None, Skin, Corners };
 const char* head_name(HeadFrom f) { return f == HeadFrom::Skin ? "skin" : "eye corners"; }
-
-double median(std::vector<double> v) {
-  if (v.empty()) return kNaN;
-  const auto mid = v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2);
-  std::nth_element(v.begin(), mid, v.end());
-  return *mid;
-}
 
 }  // namespace
 

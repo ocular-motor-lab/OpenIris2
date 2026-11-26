@@ -12,6 +12,7 @@
 
 #include "openiris/clock.hpp"
 #include "openiris/tracker.hpp"
+#include "openiris/stats.hpp"
 
 namespace oi {
 
@@ -20,12 +21,6 @@ namespace oi {
 // ---------------------------------------------------------------------------------------------
 
 namespace {
-
-double median_of(std::vector<double> v) {
-  if (v.empty()) return 0;
-  std::nth_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2), v.end());
-  return v[v.size() / 2];
-}
 
 double percentile_of(std::vector<double> v, double p) {
   if (v.empty()) return 0;
@@ -78,7 +73,7 @@ LatencyResult analyze_latency(const LatencyTrace& tr, double max_lag) {
   }
   r.updates = delays.size();
   if (!delays.empty()) {
-    r.median = median_of(delays);
+    r.median = median(delays);
     r.mean = std::accumulate(delays.begin(), delays.end(), 0.0) / static_cast<double>(delays.size());
     double ss = 0;
     for (double d : delays) ss += (d - r.mean) * (d - r.mean);
@@ -89,7 +84,7 @@ LatencyResult analyze_latency(const LatencyTrace& tr, double max_lag) {
   // Resample both traces on a uniform grid for the other two analyses.
   std::vector<double> dts;
   for (std::size_t i = 1; i < n; ++i) dts.push_back(tr.t[i] - tr.t[i - 1]);
-  const double dt = std::max(1e-4, median_of(dts));
+  const double dt = std::max(1e-4, median(dts));
   std::vector<double> g1, g2;
   for (double x = tr.t.front(); x <= tr.t.back(); x += dt) {
     g1.push_back(interp(tr.t, tr.y1, x));
@@ -148,7 +143,7 @@ LatencyResult analyze_latency(const LatencyTrace& tr, double max_lag) {
       if (std::abs(v) < 1e-6) continue;
       lat.push_back(std::abs((s2[i] - s1[i]) / v));
     }
-    r.velocity_median = median_of(lat);
+    r.velocity_median = lat.empty() ? 0.0 : median(lat);
   }
   return r;
 }
@@ -357,7 +352,7 @@ double LatencySimulationSource::true_latency(double skip, double* mean) const {
     if (s.truth > 0 && s.show_time > state_->t0 + skip) t.push_back(s.truth);
   }
   if (mean) *mean = t.empty() ? 0.0 : std::accumulate(t.begin(), t.end(), 0.0) / static_cast<double>(t.size());
-  return median_of(t);
+  return t.empty() ? 0.0 : median(t);
 }
 
 std::vector<double> LatencySimulationSource::true_latencies(double skip) const {

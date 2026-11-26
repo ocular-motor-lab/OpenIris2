@@ -18,19 +18,13 @@
 #include "openiris/pipeline.hpp"
 #include "openiris/rig.hpp"
 #include "openiris/slip.hpp"
+#include "openiris/stats.hpp"
 
 namespace oi {
 
 using Json = nlohmann::json;
 
 namespace {
-
-double median_of(std::vector<double> v) {
-  if (v.empty()) return kNaN;
-  const auto mid = v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2);
-  std::nth_element(v.begin(), mid, v.end());
-  return *mid;
-}
 
 class SlipEstimatorStage : public FrameSetStage {
  public:
@@ -131,7 +125,7 @@ class SlipEstimatorStage : public FrameSetStage {
           ys_.push_back(center.y);
         }
         Vec3 now;
-        if (xs_.empty() || !eye_center_from_image(eye_camera_[i], median_of(xs_), median_of(ys_), places_[i].x, now)) continue;
+        if (xs_.empty() || !eye_center_from_image(eye_camera_[i], median(xs_), median(ys_), places_[i].x, now)) continue;
         moved[i] = Vec3{.x = 0, .y = now.y - then_[i].y, .z = now.z - then_[i].z};
         if (std::isfinite(newest_quality)) quality = std::min(quality, newest_quality);
       }

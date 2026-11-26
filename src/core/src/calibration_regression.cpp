@@ -17,6 +17,7 @@
 #include "openiris/log.hpp"
 #include "openiris/model_files.hpp"
 #include "openiris/outputs.hpp"
+#include "openiris/stats.hpp"
 
 namespace oi {
 
@@ -724,13 +725,6 @@ FitResult GazeRegression::one_target(const std::vector<TaggedSample>& samples, c
 
 namespace {
 
-double median_of(std::vector<double> v) {
-  if (v.empty()) return kNaN;
-  const auto mid = v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2);
-  std::nth_element(v.begin(), mid, v.end());
-  return *mid;
-}
-
 }  // namespace
 
 /// Before a grid: an average eye's linear map (degrees per pixel at the view's pixel size, from its
@@ -802,7 +796,7 @@ FitResult GazeRegression::average_map(const std::vector<TaggedSample>& samples, 
     (void)eye_view_of(samples, *rig, g, view);  // the defaults if the eye has no view
     // The subject's iris width, or the models' in effect (PLUGINS-SPEC 8.13).
     const double iris_mm = iris_width(models, g);
-    const double mm_per_px = from_iris ? iris_mm / median_of(iris) : view.mm_per_px;
+    const double mm_per_px = from_iris ? iris_mm / median(iris) : view.mm_per_px;
     std::array<double, 4> a{};
     if (!average_eye_map(view.camera_place, setup_.average_radius_mm, mm_per_px, a)) {
       note(std::string(group_key(g)) + ": the camera can't see the eye (check the rig's camera in Settings, Rig)");
@@ -812,7 +806,7 @@ FitResult GazeRegression::average_map(const std::vector<TaggedSample>& samples, 
     f.ok = true;
     f.inputs = static_cast<int>(columns.size());
     f.intercept = true;
-    for (const auto& c : columns) f.mean.push_back(median_of(c));
+    for (const auto& c : columns) f.mean.push_back(median(c));
     f.scale.assign(columns.size(), 1.0);
     for (double w : weights) {
       f.coef_h.insert(f.coef_h.end(), {w * a[0], w * a[1]});

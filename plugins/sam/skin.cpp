@@ -8,6 +8,7 @@
 #include <opencv2/imgproc.hpp>
 
 #include "openiris/measures.hpp"
+#include "openiris/stats.hpp"
 #include "sam.hpp"
 
 namespace oi {
@@ -67,13 +68,6 @@ Similarity compose_inverse(const Similarity& p, const Similarity& d) {
   r.tx = pa * itx - pb * ity + p.tx;
   r.ty = pb * itx + pa * ity + p.ty;
   return r;
-}
-
-double median_of(std::vector<float>& v) {
-  if (v.empty()) return 0.0;
-  const auto mid = v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2);
-  std::nth_element(v.begin(), mid, v.end());
-  return *mid;
 }
 
 }  // namespace
@@ -235,7 +229,7 @@ bool SkinPatch::find(const std::uint8_t* gray, int w, int h, int stride, Similar
             if (in[k]) abs_e.push_back(std::abs(e[k]));
           }
           // The residuals' robust spread, at least half a gray level (an image matched to itself).
-          const double sigma = std::max(0.5, 1.4826 * median_of(abs_e));
+          const double sigma = std::max(0.5, 1.4826 * median_in_place(abs_e));
           const double c = 1.0 / (kTukey * sigma);
           for (std::size_t k = 0; k < n; ++k) {
             const double r = e[k] * c;

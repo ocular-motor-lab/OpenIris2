@@ -7,6 +7,7 @@
 #include <numeric>
 
 #include "openiris/measures.hpp"
+#include "openiris/stats.hpp"
 #include "sam.hpp"
 
 namespace oi {
@@ -161,13 +162,6 @@ void geometric(const std::vector<Pt>& p, const std::vector<double>& wts, double&
   }
 }
 
-double median_of(std::vector<double> v) {
-  if (v.empty()) return 0.0;
-  const auto mid = v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2);
-  std::nth_element(v.begin(), mid, v.end());
-  return *mid;
-}
-
 }  // namespace
 
 /// The circle through three points; false if they're (nearly) on a line.
@@ -231,7 +225,7 @@ bool robust_circle(const std::vector<Pt>& p, Circle& out) {
       res[i] = std::hypot(p[i].x - cx, p[i].y - cy) - r;
       absres.push_back(std::abs(res[i]));
     }
-    const double scale = 1.4826 * median_of(absres) + 0.2;
+    const double scale = 1.4826 * median(absres) + 0.2;
     int kept = 0;
     for (std::size_t i = 0; i < p.size(); ++i) {
       const double u = res[i] / (4.685 * scale);
@@ -289,7 +283,7 @@ bool robust_center(const std::vector<Pt>& p, double R, Pt start, Circle& out) {
       if (wts[i] > 0) absres.push_back(std::abs(res[i]));
     }
     if (absres.size() < 12) return false;
-    const double scale = 1.4826 * median_of(absres) + 0.2;
+    const double scale = 1.4826 * median(absres) + 0.2;
     int kept = 0;
     for (std::size_t i = 0; i < p.size(); ++i) {
       const double u = res[i] / (4.685 * scale);

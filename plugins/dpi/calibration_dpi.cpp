@@ -18,6 +18,7 @@
 #include "openiris/eye_model_signal.hpp"
 #include "openiris/glint_pattern.hpp"
 #include "openiris/outputs.hpp"
+#include "openiris/stats.hpp"
 #include "dpi/outputs.hpp"  // the plugin's own outputs (PLUGINS-SPEC 18.10)
 
 namespace oi {
@@ -29,13 +30,6 @@ using Json = nlohmann::json;
 /// How firmly w stays at 1 on a grid: what 1 px at a target costs, against w this far from 1.
 constexpr double kWeightWidth = 0.02;
 constexpr double kTargetPx = 0.1;
-
-double median_of(std::vector<double> v) {
-  if (v.empty()) return kNaN;
-  const auto mid = v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2);
-  std::nth_element(v.begin(), mid, v.end());
-  return *mid;
-}
 
 /// Solves the small normal equations a x = b (n × n, row-major), in place. False if singular.
 bool solve(std::vector<double> a, std::vector<double> b, int n, std::vector<double>& x) {
@@ -160,7 +154,7 @@ class DpiSignal : public EyeModelSignal {
         zx.push_back(v[2] - radius * u[k].x - weight * v[0]);
         zy.push_back(v[3] - radius * u[k].y - weight * v[1]);
       }
-      zero = {median_of(zx), median_of(zy)};
+      zero = {median(zx), median(zy)};
     }
     values = {{"zero_px", {zero.x, zero.y}}, {"radius_mm", radius}, {"p1_weight", weight}};
     return true;

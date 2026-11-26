@@ -12,15 +12,11 @@
 #include "openiris/iris_limbus.hpp"
 #include "openiris/rendered_eye.hpp"
 #include "openiris/rig.hpp"
+#include "openiris/stats.hpp"
 
 using namespace oi;
 
 namespace {
-
-double median_of(std::vector<double> v) {
-  std::sort(v.begin(), v.end());
-  return v.empty() ? kNaN : v[v.size() / 2];
-}
 
 }  // namespace
 
@@ -75,7 +71,7 @@ TEST_CASE("the limbus found on rendered eyes, against the truth", "[rendered]") 
     std::vector<double> sizes;
     for (const double e : errors) sizes.push_back(std::abs(e));
     WARN(to_string(eye) << " eye: the limbus found on " << found << " of " << tried << " gazes; its width off the truth's by "
-                        << 100 * median_of(errors) << " % (median), " << 100 * median_of(sizes) << " % (median size), "
+                        << 100 * median(errors) << " % (median), " << 100 * median(sizes) << " % (median size), "
                         << 100 * (sizes.empty() ? kNaN : *std::max_element(sizes.begin(), sizes.end())) << " % at worst");
     // Measured 2026-11-22 (the realistic goggles, a camera 10° below each eye; gazes ±20° × ±15°; rays
     // from just past the pupil to six pupil radii, the size expected not trusted): found on 24 of 25
@@ -86,7 +82,7 @@ TEST_CASE("the limbus found on rendered eyes, against the truth", "[rendered]") 
     const auto close = std::count_if(sizes.begin(), sizes.end(), [](double e) { return e < 0.01; });
     CHECK(found >= 24);
     CHECK(close == found);
-    CHECK(median_of(sizes) < 0.003);
+    CHECK(median(sizes) < 0.003);
   }
 }
 

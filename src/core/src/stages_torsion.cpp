@@ -40,7 +40,6 @@ namespace {
 
 constexpr double kGlintMargin = 2;   // px around each glint masked, beyond its radius (its halo)
 
-const char* eye_key(Eye e) { return e == Eye::Left ? "left" : "right"; }
 
 
 
@@ -246,8 +245,8 @@ class TorsionIrisStage : public Stage {
     decoded_eye_model_ = eye_model;
     has_reference_ = false;
     reread_ = false;
-    if (!ref || !eye_model || !ref->values.contains(eye_key(eye))) return;
-    const nlohmann::json& r = ref->values[eye_key(eye)];
+    if (!ref || !eye_model || !ref->values.contains(eye_key(index(eye)))) return;
+    const nlohmann::json& r = ref->values[eye_key(index(eye))];
     const bool same_eye_model = eye_model->fitted_at == ref->fitted_at && eye_model->by == ref->by;
     if (same_eye_model && r.value("rings", 0) == rings_n_ && r.value("angles", 0) == angles_n_ && r.contains("pattern") &&
         r["pattern"].is_array() && r["pattern"].size() == reference_.size()) {
@@ -262,7 +261,7 @@ class TorsionIrisStage : public Stage {
     const nlohmann::json image = r.value("image", nlohmann::json());
     const nlohmann::json roi = image.value("roi", nlohmann::json());
     const nlohmann::json pupil = r.value("pupil", nlohmann::json());
-    if (!eye_model->values.contains(eye_key(eye)) || !eye_3d_from_model(eye_model->values[eye_key(eye)], calibrated) ||
+    if (!eye_model->values.contains(eye_key(index(eye))) || !eye_3d_from_model(eye_model->values[eye_key(index(eye))], calibrated) ||
         !roi.is_array() || roi.size() != 4 || !pupil.is_array() || pupil.size() != 2) {
       return;
     }

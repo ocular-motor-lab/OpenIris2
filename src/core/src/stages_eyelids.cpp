@@ -37,6 +37,7 @@
 #include "openiris/globe.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/rig.hpp"
+#include "openiris/stats.hpp"
 
 namespace oi {
 
@@ -60,13 +61,6 @@ constexpr double kPastMs = 2000;   // the window of the past: the eye's corners 
 constexpr int kMedianSamples = 200;  // the past's medians use at most this many samples
 // Sizes in pixels tuned on the sample videos (an iris radius of about 80 px), scaled with the iris.
 constexpr double kRefIris = 80.0;
-
-double median_of(std::vector<double>& v) {
-  if (v.empty()) return kNaN;
-  const auto mid = v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2);
-  std::nth_element(v.begin(), mid, v.end());
-  return *mid;
-}
 
 /// A lid as an arch in its band's frame: the outward offset from the pupil's center at u px from the
 /// pupil's column, s(u) = a + b u + c u².
@@ -322,7 +316,7 @@ class EyelidsEdgesStage : public Stage {
       const auto s = past.at(k)->get(size_, v.view);
       if (s.good() && std::isfinite(s->diameter)) diam.push_back(s->diameter);
     }
-    const double usual_d = median_of(diam);
+    const double usual_d = median_in_place(diam);
     auto reliable = [&](const Output<out::PupilCenter>& c, const Output<out::PupilSize>& s) {
       if (!c.good() || !s.good() || !std::isfinite(s->diameter)) return false;
       const double q = c.header->quality;
@@ -395,7 +389,7 @@ class EyelidsEdgesStage : public Stage {
         for (int x = static_cast<int>(cx + rp + 6); x < static_cast<int>(cx + 0.72 * ri); ++x) row.push_back(px(x, y));
       }
       if (!row.empty()) {
-        const double m = median_of(row);
+        const double m = median_in_place(row);
         iris_level_ = std::isfinite(iris_level_) ? iris_level_ + alpha * (m - iris_level_) : m;
         // And its brightest texture (its 95th percentile): what's brighter than that isn't iris.
         const auto at95 = row.begin() + static_cast<std::ptrdiff_t>(0.95 * static_cast<double>(row.size() - 1));
@@ -547,7 +541,7 @@ class EyelidsEdgesStage : public Stage {
           for (int k = 0; k < kColumns; ++k) outer.push_back(prof_[static_cast<std::size_t>(k * len + s)]);
         }
         if (!outer.empty() && std::isfinite(iris_level_)) {
-          const double om = median_of(outer);
+          const double om = median_in_place(outer);
           if (om < iris_level_) {
             sk = om;
             skin = true;
@@ -708,8 +702,8 @@ class EyelidsEdgesStage : public Stage {
       v.write(landmarks_, Status::Failed);
       return;
     }
-    const Point left{median_of(lx), median_of(ly)};
-    const Point right{median_of(rx_), median_of(ry_)};
+    const Point left{median_in_place(lx), median_in_place(ly)};
+    const Point right{median_in_place(rx_), median_in_place(ry_)};
     // Each lid's extreme: its parabola's vertex, between the corners.
     auto extreme = [&](const Arch& arch) {
       double uu = arch.c < 0 ? -arch.b / (2 * arch.c) : 0.0;

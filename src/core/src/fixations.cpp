@@ -7,19 +7,13 @@
 #include <tuple>
 
 #include "openiris/eye_model.hpp"
+#include "openiris/stats.hpp"
 
 namespace oi {
 
 namespace {
 
 bool has_gaze(const GazePoint& p) { return std::isfinite(p.t) && std::isfinite(p.h) && std::isfinite(p.v); }
-
-double median_of(std::vector<double> v) {
-  if (v.empty()) return kNaN;
-  const auto mid = v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2);
-  std::nth_element(v.begin(), mid, v.end());
-  return *mid;
-}
 
 }  // namespace
 
@@ -33,7 +27,7 @@ double fixation_spread(const std::vector<GazePoint>& points, const FixationSetti
     steps.push_back(std::abs(points[k].h - points[k - 1].h));
     steps.push_back(std::abs(points[k].v - points[k - 1].v));
   }
-  const double noise = steps.size() < 20 ? 0.0 : median_of(std::move(steps)) / 0.954;
+  const double noise = steps.size() < 20 ? 0.0 : median(std::move(steps)) / 0.954;
   return std::max(s.spread_deg, 3.5 * noise);
 }
 

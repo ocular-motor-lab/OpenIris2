@@ -15,16 +15,11 @@
 #include "openiris/eye_model.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/rendered_eye.hpp"
+#include "openiris/stats.hpp"
 
 using namespace oi;
 
 namespace {
-
-double median(std::vector<double> v) {
-  if (v.empty()) return kNaN;
-  std::nth_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2), v.end());
-  return v[v.size() / 2];
-}
 
 }  // namespace
 

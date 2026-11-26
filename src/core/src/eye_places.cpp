@@ -2,6 +2,7 @@
 
 #include <cmath>
 
+#include "openiris/eye_model.hpp"
 #include "openiris/measures.hpp"
 
 namespace oi {
@@ -84,6 +85,23 @@ bool eye_to_screen(double h_deg, double v_deg, const Vec3& place, double distanc
   x -= place.y;  // the eye is place.y to the subject's left: −place.y to the right
   y += place.z;
   return true;
+}
+
+/// The Fick angles (deg) of the direction `d` (unit).
+Target fick_of(const Vec3& d) {
+  return {.h = std::atan2(-d.y, d.x) / kRadPerDeg, .v = std::asin(std::clamp(d.z, -1.0, 1.0)) / kRadPerDeg};
+}
+
+/// A direction (Fick, deg) in the rig's frame, in the axes of the head `rig_from_head`.
+Target turned_into(const Target& t, const Pose& rig_from_head) {
+  return fick_of(inverse(rig_from_head).turn(fick_direction(t.h, t.v)));
+}
+
+/// A target shown at `at` (Fick, from the point between the eyes, on the screen at `distance`), as
+/// an eye at `place` (the rig's frame) sees it in the frame of a head at `head` (PLUGINS-SPEC 8.12
+/// parts 3 and 5): the eye's own direction to it, turned into the head's axes, as gaze is measured.
+Target target_in_head(const Target& at, const Vec3& place, double distance, const Pose& head) {
+  return turned_into(eye_target(at, place, distance), head);
 }
 
 }  // namespace oi

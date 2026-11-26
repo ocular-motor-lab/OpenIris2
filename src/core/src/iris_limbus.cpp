@@ -1,5 +1,6 @@
 // The limbus found on an image (PLUGINS-SPEC 8.13).
 #include "openiris/iris_limbus.hpp"
+#include "openiris/stats.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -24,13 +25,6 @@ constexpr double kInlierShare = 0.025;  // a step within this share of the radiu
 // 20° off). A circle through one side's limbus and a lid's or a corner's step on the other sits further
 // off (0.12 to 0.19 on the demo videos' right eye).
 constexpr double kPupilOffCenter = 0.12;
-
-double median_of(std::vector<double> v) {
-  if (v.empty()) return kNaN;
-  const auto mid = v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2);
-  std::nth_element(v.begin(), mid, v.end());
-  return *mid;
-}
 
 struct Step {
   Point at{kNaN, kNaN};  // full-sensor px
@@ -240,8 +234,8 @@ bool find_limbus(const GrayView& image, const Point& pupil, double inner, double
       out.points.push_back(st->at);
     }
     out.agree = static_cast<int>(f.chosen.size());
-    out.spread = 1.4826 * median_of(off) / f.c.r;
-    out.contrast = median_of(heights);
+    out.spread = 1.4826 * median(off) / f.c.r;
+    out.contrast = median(heights);
     out.center = {pupil.x + f.c.cx * f.ca - f.c.cy * f.ratio * f.sa, pupil.y + f.c.cx * f.sa + f.c.cy * f.ratio * f.ca};
     out.angle_deg = f.angle, out.aspect = f.ratio;
     const bool centered = std::hypot(f.c.cx, f.c.cy) <= kPupilOffCenter * f.c.r;

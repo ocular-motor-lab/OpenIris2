@@ -9,6 +9,7 @@
 #include <optional>
 
 #include "openiris/frameset.hpp"
+#include "openiris/geometry.hpp"
 #include "openiris/output_types.hpp"
 
 namespace oi {
@@ -72,6 +73,14 @@ bool head_move_from_eyes(const EyePlaces& places, const std::array<std::optional
 /// angles `at` from the point between the eyes, on the screen at `distance` mm: the eye's own
 /// direction to it (parallax: at 600 mm, the center target is about 3° nasal for each eye).
 [[nodiscard]] Target eye_target(const Target& at, const Vec3& place, double distance);
+/// The Fick angles (deg) of the direction `d` (unit).
+[[nodiscard]] Target fick_of(const Vec3& d);
+/// A direction (Fick, deg) in the rig's frame, in the axes of the head `rig_from_head`.
+[[nodiscard]] Target turned_into(const Target& t, const Pose& rig_from_head);
+/// A target shown at `at` (Fick, from the point between the eyes, on the screen at `distance`), as an eye at
+/// `place` (the rig's frame) sees it in the frame of a head at `head`: the eye's own direction to it, turned
+/// into the head's axes, as gaze is measured.
+[[nodiscard]] Target target_in_head(const Target& at, const Vec3& place, double distance, const Pose& head);
 /// Where the line of sight from an eye at `place`, at Fick angles (h, v), meets the screen at
 /// `distance`: x right, y up, from its center, mm. False when it doesn't reach the screen.
 bool eye_to_screen(double h_deg, double v_deg, const Vec3& place, double distance, double& x, double& y);

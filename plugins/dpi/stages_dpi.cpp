@@ -23,6 +23,7 @@
 #include "dpi/outputs.hpp"  // the plugin's own outputs (PLUGINS-SPEC 18.10)
 #include "openiris/pupil.hpp"
 #include "openiris/rig.hpp"
+#include "openiris/stats.hpp"
 
 namespace oi {
 
@@ -454,18 +455,12 @@ class DpiCenterStage : public Stage {
         ys_.push_back(c->center.y);
       }
     }
-    v.set(center_, {.center = center, .steady = {median(xs_), median(ys_)}}, Status::Good,
+    v.set(center_, {.center = center, .steady = {median_in_place(xs_), median_in_place(ys_)}}, Status::Good,
           std::min(glints.header->quality, p4.header->quality));
   }
 
  private:
   static constexpr int kMedianSamples = 200;  // the steady center's median uses at most this many of the past
-
-  static double median(std::vector<double>& v) {
-    const auto mid = v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2);
-    std::nth_element(v.begin(), mid, v.end());
-    return *mid;
-  }
 
   In<out::Glints> glints_;
   In<out::dpi::P4> p4_;

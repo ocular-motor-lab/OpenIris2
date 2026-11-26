@@ -397,6 +397,49 @@ bool eye_center_from_image(const Camera& camera, double x, double y, double forw
 /// The camera seen from an eye whose center is at `center`: its direction (Fick, deg, + to the
 /// subject's right and up) and distance (mm).
 void camera_seen_from(const Camera& camera, const Vec3& center, double& azimuth, double& elevation, double& distance);
+/// The camera seen from the eye along `toward` (unit, from the eye to the camera), its image's right along
+/// `right` (any part along `toward` doesn't count), through a mirror unless `direct`: what eye_camera_axes
+/// gives back.
+[[nodiscard]] EyeCamera camera_seen_along(const Vec3& toward, const Vec3& right, bool direct);
+/// `v` turned as the axes `from` turned into `to` (each the camera's toward, right and down, one handedness):
+/// to · fromᵀ · v, a proper rotation.
+[[nodiscard]] Vec3 turned_as(const EyeCameraAxes& from, const EyeCameraAxes& to, const Vec3& v);
+/// The camera at `camera` seen from a globe at `globe`, both in one frame (the head's, PLUGINS-SPEC 8.12
+/// part 5): its direction, distance and roll, so that eye_camera_axes gives back the pose's own image axes,
+/// a mirror's included. The one way the fits and the globe each frame see the camera. False when they coincide.
+bool camera_from_globe(const Camera& camera, const Vec3& globe, bool direct, EyeCamera& out, double& distance);
+
+/// The eye's values in the eye model (PLUGINS-SPEC 8.5.3): the eye and the camera as the model has
+/// it, in the head's frame as its calibration found it.
+[[nodiscard]] nlohmann::json eye_3d_json(const Eye3D& eye);
+
+/// The lights the glints are from, in the eye's frame: the rig's; none, a light at the camera.
+[[nodiscard]] std::vector<Vec3> lights_or_camera(std::vector<Vec3> lights, const Camera& camera);
+
+/// The first glint as the eye shows it with the pupil's axis `axis` (head frame): of the lights'
+/// reflections, the nearest to (gx, gy), the glint seen. False when none reaches the camera (or, with `cap`,
+/// is on the cornea).
+bool nearest_glint(const Eye3D& eye, const Vec3& axis, const std::vector<Vec3>& lights, double gx, double gy, double& x, double& y, bool cap = true);
+
+/// The pupil's axis (head frame, unit) whose pupil and first glint show the pupil-to-glint vector
+/// seen (the pupil at (px, py), the glint at (gx, gy)): Newton's method from the pupil's own axis, the
+/// light the glint's the one nearest it there. False when it doesn't settle.
+bool pupil_axis_from_vector(const Eye3D& eye, const std::vector<Vec3>& lights, double px, double py, double gx, double gy, Vec3& axis);
+
+/// The eye's orientation (head frame) from its pupil's axis (head frame): kappa fixed in it,
+/// Listing's law's about the line of sight, and the torsion measured, when it is, in the camera's
+/// frame (the head's as it stood against the camera at the calibration, `turn` from there to now;
+/// PLUGINS-SPEC 8.5.1) turned into the head's.
+[[nodiscard]] Quaternion orientation_from_axis(const Vec3& axis, const Eye3D& eye, double torsion, const Quaternion& turn);
+
+/// Turns the camera about the eye's center so that the line of sight straight ahead shows the pupil
+/// at (x, y): a placement's zero (PLUGINS-SPEC 8.8.1). The camera's direction as seen from the eye
+/// (azimuth, elevation) is what turns, its roll as seen from there kept; the eye's center stays where
+/// it shows. Newton's method; false if no direction does.
+bool aim_at_zero(Eye3D& eye, double x, double y);
+
+/// "left" or "right": an eye's key in a model's values (oi/model/eye, oi/model/head, …).
+[[nodiscard]] inline const char* eye_key(int eye) { return eye == 0 ? "left" : "right"; }
 
 /// What an eye's camera gives the calibrations (PLUGINS-SPEC 8.9): the camera seen from that eye,
 /// the size of a pixel at the eye (at the default eye model's pupil), and how far the camera is.

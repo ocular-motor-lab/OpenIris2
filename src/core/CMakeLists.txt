@@ -87,6 +87,13 @@ add_library(openiris_core ${OI_CORE_LIBRARY_TYPE}
   src/calibration_background.cpp
   src/eye_population.cpp
   src/eye_places.cpp
+  eye_model/eye_image.cpp
+  eye_model/eye_model.cpp
+  eye_model/eye_model_fit.cpp
+  eye_model/eye_projection.cpp
+  eye_model/eye_shape.cpp
+  eye_model/eye_view.cpp
+  eye_model/globe.cpp
   src/calibration_eye.cpp
   src/stages_head.cpp
   src/calibration_regression.cpp
