@@ -8,7 +8,7 @@
 
 namespace oi {
 
-const char* to_string(Eye eye) { return eye == Eye::Left ? "left" : "right"; }
+const char* to_string(Eye eye) { return eye_key(index(eye)); }
 
 Rect Corners::bounding_box() const {
   double x0 = xy[0], x1 = xy[0], y0 = xy[1], y1 = xy[1];

@@ -197,10 +197,10 @@ TEST_CASE("the head in the rig: each eye's place, the head's roll and the eyes' 
     REQUIRE(model);
     for (int e = 0; e < kEyeCount; ++e) {
       Vec3 found;
-      INFO(after << ", " << (e == 0 ? "left" : "right") << " eye: " << model->values.dump());
+      INFO(after << ", " << eye_key(e) << " eye: " << model->values.dump());
       REQUIRE(model_eye_place(model->values, e, found));
       const Vec3& want = truth[static_cast<std::size_t>(e)];
-      WARN(after << ", " << (e == 0 ? "left" : "right") << " eye at (" << found.y << ", " << found.z << ") mm, truth ("
+      WARN(after << ", " << eye_key(e) << " eye at (" << found.y << ", " << found.z << ") mm, truth ("
                  << want.y << ", " << want.z << ")");
       CHECK_THAT(found.y, WithinAbs(want.y, tolerance_mm));
       CHECK_THAT(found.z, WithinAbs(want.z, tolerance_mm));

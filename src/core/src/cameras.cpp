@@ -173,7 +173,7 @@ std::string target_problem(const DotGridFound& grid, bool mirror, int eye) {
                     "Rig";
   }
   if (eye >= 0 && grid.eye != eye) {
-    return std::string("it sees the ") + (grid.eye == 0 ? "left" : "right") +
+    return std::string("it sees the ") + eye_key(grid.eye) +
            " eye's grid: are the cameras swapped (or the page upside down)?";
   }
   return {};

@@ -279,7 +279,7 @@ Fitted fit_demo(const std::vector<std::string>& files, const std::array<std::vec
   out.placed = start["placed"];
   const auto refs = iris_reference_frames(frames);
   for (int e = 0; e < kEyeCount; ++e) {
-    const char* key = e == 0 ? "left" : "right";
+    const char* key = eye_key(e);
     const auto ei = static_cast<std::size_t>(e);
     REQUIRE(eye_3d_from_model(start["eyes"][key], out.before[ei]));
     const Eye3D& base = out.before[ei];
@@ -1022,7 +1022,7 @@ TEST_CASE("the eye model fitted jointly, both eyes rigid in 3D, on the rendered 
     std::sort(err.begin(), err.end());
     char b[300];
     std::snprintf(b, sizeof b, "  %s globe by the iris: off by (%+.2f, %+.2f) px and %+.2f mm deep (± %.2f, %.2f, %.2f by its sandwich); torsion measured on %zu of %zu frames, median error %.3f°\n",
-                  e == 0 ? "left" : "right", in.iris[e].at.u - truth.u, in.iris[e].at.v - truth.v, in.iris[e].at.z - truth.z, std::sqrt(in.iris[e].cov[0][0]),
+                  eye_key(e), in.iris[e].at.u - truth.u, in.iris[e].at.v - truth.v, in.iris[e].at.z - truth.z, std::sqrt(in.iris[e].cov[0][0]),
                   std::sqrt(in.iris[e].cov[1][1]), std::sqrt(in.iris[e].cov[2][2]), err.size(), frames[e].size(), err.empty() ? kNaN : err[err.size() / 2]);
     truth_report += b;
   }
@@ -1085,7 +1085,7 @@ TEST_CASE("the eye model fitted jointly, both eyes rigid in 3D, on the demo vide
     const auto measured = std::count_if(in.torsion[e].begin(), in.torsion[e].end(), [](double v) { return std::isfinite(v); });
     char b[320];
     std::snprintf(b, sizeof b, "  %s globe by the iris: at (%.1f, %.1f) px, %.1f mm in front of the camera (the rig: %.1f), ± (%.2f, %.2f, %.2f) by its sandwich%s; mean correlation %.3f; torsion on %td of %zu frames\n",
-                  e == 0 ? "left" : "right", in.iris[e].at.u, in.iris[e].at.v, in.iris[e].at.z, in.rig_z[e], std::sqrt(in.iris[e].cov[0][0]),
+                  eye_key(e), in.iris[e].at.u, in.iris[e].at.v, in.iris[e].at.z, in.rig_z[e], std::sqrt(in.iris[e].cov[0][0]),
                   std::sqrt(in.iris[e].cov[1][1]), std::sqrt(in.iris[e].cov[2][2]), in.iris[e].known ? "" : " (at the depth's bound)", in.iris[e].score,
                   measured, frames[e].size());
     report += b;
@@ -1120,7 +1120,7 @@ TEST_CASE("the distortion around the iris on the demo videos, against references
   std::ostringstream report;
   report << std::fixed << std::setprecision(2);
   for (std::size_t e = 0; e < kEyeCount; ++e) {
-    const char* key = e == 0 ? "left" : "right";
+    const char* key = eye_key(e);
     Eye3D eye;
     REQUIRE(eye_3d_from_model(models[key], eye));
     const auto& mine = frames[e];
@@ -1187,7 +1187,7 @@ TEST_CASE("the eye model fitted by the iris on the rendered eyes: what moves the
       std::sort(px.begin(), px.end());
       std::sort(py.begin(), py.end());
       const EyeInCamera start{px[px.size() / 2], py[py.size() / 2], rig_z};
-      report << (e == 0 ? "left" : "right") << " eye (the start " << start.u - truth.u << ", " << start.v - truth.v
+      report << eye_key(e) << " eye (the start " << start.u - truth.u << ", " << start.v - truth.v
              << " px off): kappa, cameras: off by (u, v) px, z mm | mean correlation at the fit, at the truth\n";
       for (const bool true_kappa : {false, true}) {
         for (const bool true_rig : {false, true}) {

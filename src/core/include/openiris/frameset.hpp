@@ -14,6 +14,8 @@ inline constexpr int kEyeCount = 2;
 inline constexpr std::array<Eye, kEyeCount> kEyes{Eye::Left, Eye::Right};
 const char* to_string(Eye eye);
 inline int index(Eye eye) { return static_cast<int>(eye); }
+/// "left" or "right": an eye's key in a model's values and in JSON (0 the left eye).
+[[nodiscard]] inline const char* eye_key(int eye) { return eye == 0 ? "left" : "right"; }
 
 inline constexpr int kMaxCameras = 8;
 /// Views a frame set can hold: each eye as each camera sees it (PLUGINS-SPEC 4.1, 19).

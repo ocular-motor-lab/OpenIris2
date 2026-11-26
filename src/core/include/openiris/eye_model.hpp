@@ -438,8 +438,6 @@ bool pupil_axis_from_vector(const Eye3D& eye, const std::vector<Vec3>& lights, d
 /// it shows. Newton's method; false if no direction does.
 bool aim_at_zero(Eye3D& eye, double x, double y);
 
-/// "left" or "right": an eye's key in a model's values (oi/model/eye, oi/model/head, …).
-[[nodiscard]] inline const char* eye_key(int eye) { return eye == 0 ? "left" : "right"; }
 
 /// What an eye's camera gives the calibrations (PLUGINS-SPEC 8.9): the camera seen from that eye,
 /// the size of a pixel at the eye (at the default eye model's pupil), and how far the camera is.

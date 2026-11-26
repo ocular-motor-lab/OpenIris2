@@ -7,6 +7,7 @@
 #include <numeric>
 
 #include "openiris/measures.hpp"
+#include "openiris/geometry.hpp"
 #include "openiris/stats.hpp"
 #include "sam.hpp"
 
@@ -272,10 +273,10 @@ bool robust_center(const std::vector<Pt>& p, double R, Pt start, Circle& out) {
         gx += wts[i] * jx * r;
         gy += wts[i] * jy * r;
       }
-      const double det = a * c - b * b;
-      if (std::abs(det) < 1e-12) return false;
-      cx -= (c * gx - b * gy) / det;
-      cy -= (a * gy - b * gx) / det;
+      double dx = 0, dy = 0;
+      if (!solve_2x2(a, b, b, c, gx, gy, dx, dy)) return false;
+      cx -= dx;
+      cy -= dy;
     }
     absres.clear();
     for (std::size_t i = 0; i < p.size(); ++i) {

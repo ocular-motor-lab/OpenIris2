@@ -902,7 +902,7 @@ class EyelidsEdgesStage : public Stage {
     fit_phase_ = FitPhase::Collecting;
     fit_frames_.clear();
     fit_last_t_ = -std::numeric_limits<double>::infinity();
-    const char* key = v.eye() == Eye::Left ? "left" : "right";
+    const char* key = to_string(v.eye());
     if (!m || !m->values.contains(key)) return;
     const nlohmann::json& e = m->values[key];
     auto listed = [&](const char* k) { return e.contains(k) && e[k].is_array() && !e[k].empty(); };

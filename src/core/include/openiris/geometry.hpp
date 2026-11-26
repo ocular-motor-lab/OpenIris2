@@ -9,6 +9,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 #include "openiris/output_types.hpp"
@@ -151,5 +152,25 @@ struct Camera {
   /// The same camera seen in another frame: `to_from_frame` takes its frame to that one.
   [[nodiscard]] Camera in(const Pose& to_from_frame) const { return {to_from_frame * frame_from_camera, lens}; }
 };
+
+/// Solves the 2 × 2 system [a b; c d] (x, y) = (r0, r1): a Newton step, or the normal equations of a least
+/// squares with two unknowns. False, x and y left as they were, when the determinant is not above `min_det`
+/// in magnitude (or is NaN).
+inline bool solve_2x2(double a, double b, double c, double d, double r0, double r1, double& x, double& y,
+                      double min_det = 1e-12) {
+  const double det = a * d - b * c;
+  if (!(std::abs(det) > min_det)) return false;
+  x = (d * r0 - b * r1) / det;
+  y = (-c * r0 + a * r1) / det;
+  return true;
+}
+/// The inverse of [a b; c d], row-major. False, `inverse` left as it was, when the determinant is not above
+/// `min_det` in magnitude (or is NaN).
+inline bool invert_2x2(double a, double b, double c, double d, std::array<double, 4>& inverse, double min_det = 1e-12) {
+  const double det = a * d - b * c;
+  if (!(std::abs(det) > min_det)) return false;
+  inverse = {d / det, -b / det, -c / det, a / det};
+  return true;
+}
 
 }  // namespace oi

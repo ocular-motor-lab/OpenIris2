@@ -30,7 +30,7 @@ bool globe_setup(const SampleBlock& sample, const Rig& rig, const Model* model, 
   out.model_camera = eye_view_of(sample, rig, eye, first) && first.camera == camera;
   out.rig = rig.camera(camera);
   // The eye model in effect, when a calibration found this eye; else the default's.
-  const char* key = eye == 0 ? "left" : "right";
+  const char* key = eye_key(eye);
   ModelEye m;
   out.calibrated = model && model->values.contains(key) && model_eye(model->values[key], m);
   out.eye = m.eye;  // without a calibration, the default eye's shape: placed below

@@ -190,7 +190,7 @@ class IrisCalibration : public Calibration {
           if (el.good() && el->ellipse.major > 0) diameters.push_back(scale * el->ellipse.major);
         }
       }
-      const char* eye = e == 0 ? "left" : "right";
+      const char* eye = eye_key(e);
       if (xs.size() < 3 || diameters.size() < 3) {
         if (!xs.empty() || !diameters.empty())
           message += std::string(message.empty() ? "" : "; ") + eye + ": too few frames with the iris";
@@ -327,7 +327,7 @@ class IrisCalibration : public Calibration {
       g = EyeFit{};
       if (!model) continue;
       const auto& v = model->values;
-      const char* eye = e == 0 ? "left" : "right";
+      const char* eye = eye_key(e);
       if (!v.contains(eye)) continue;
       const auto& j = v[eye];
       EyeGeometry geo;

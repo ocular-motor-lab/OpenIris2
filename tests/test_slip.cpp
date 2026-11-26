@@ -286,7 +286,7 @@ TEST_CASE("tracking the slip: the eye model's grid measures each eye's cornea, n
   REQUIRE(model);
   t.commands().invoke("tracking.stop");
   for (const Eye eye : kEyes) {
-    const char* key = eye == Eye::Left ? "left" : "right";
+    const char* key = to_string(eye);
     INFO(key << ": " << model->values[key].dump());
     const Json& fitted = model->values[key]["fitted"];
     CHECK(std::find(fitted.begin(), fitted.end(), Json("cornea")) != fitted.end());

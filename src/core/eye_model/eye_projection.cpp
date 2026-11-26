@@ -326,10 +326,8 @@ bool pupil_axis_from_vector(const Eye3D& eye, const std::vector<Vec3>& lights, d
     double vx = 0, vy = 0, ax = 0, ay = 0, bx = 0, by = 0;
     if (!vector_at(a, b, vx, vy) || !vector_at(a + kStep, b, ax, ay) || !vector_at(a, b + kStep, bx, by)) return false;
     const double j00 = (ax - vx) / kStep, j01 = (bx - vx) / kStep, j10 = (ay - vy) / kStep, j11 = (by - vy) / kStep;
-    const double det = j00 * j11 - j01 * j10;
-    if (!(std::abs(det) > 1e-12)) return false;
-    const double rx = wx - vx, ry = wy - vy;
-    const double da = (j11 * rx - j01 * ry) / det, db = (-j10 * rx + j00 * ry) / det;
+    double da = 0, db = 0;
+    if (!solve_2x2(j00, j01, j10, j11, wx - vx, wy - vy, da, db)) return false;
     a += da;
     b += db;
     if (std::hypot(da, db) < 1e-10) break;
@@ -380,10 +378,10 @@ bool aim_at_zero(Eye3D& eye, double x, double y) {
       return true;
     }
     const double j00 = (ax - px) / kStep, j01 = (bx - px) / kStep, j10 = (ay - py) / kStep, j11 = (by - py) / kStep;
-    const double det = j00 * j11 - j01 * j10;
-    if (!(std::abs(det) > 1e-12)) return false;
-    a += (j11 * rx - j01 * ry) / det;
-    b += (-j10 * rx + j00 * ry) / det;
+    double da = 0, db = 0;
+    if (!solve_2x2(j00, j01, j10, j11, rx, ry, da, db)) return false;
+    a += da;
+    b += db;
   }
   return false;
 }

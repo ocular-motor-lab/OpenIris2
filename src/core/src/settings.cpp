@@ -150,7 +150,7 @@ nlohmann::json describe(const ParamDesc& d) {
   if (!d.file_types.empty()) j["file_types"] = d.file_types;
   if (!d.base.empty()) {
     j["base"] = d.base;
-    j["eye"] = d.eye == 0 ? "left" : "right";
+    j["eye"] = eye_key(d.eye);
   }
   if (d.typed) j["typed"] = true;
   if (!d.points.empty()) j["points"] = d.points;
@@ -163,7 +163,7 @@ nlohmann::json describe(const ParamDesc& d) {
                          {"parts", std::move(parts)}};
     if (!g.base.empty()) gj["base"] = g.base;
     if (g.camera >= 0) gj["camera"] = g.camera;
-    if (g.eye_camera >= 0) gj["eye_camera"] = g.eye_camera == 0 ? "left" : "right";
+    if (g.eye_camera >= 0) gj["eye_camera"] = eye_key(g.eye_camera);
     if (!g.named.empty()) gj["named"] = named_to_json(g.named);
     j["group"] = std::move(gj);
     j["part"] = d.part;

@@ -65,10 +65,7 @@ bool average_eye_map(const EyeCamera& camera, double radius_mm, double mm_per_px
   if (!eye_project(g, 0, 0, x0, y0) || !eye_project(g, kStep, 0, xh, yh) || !eye_project(g, 0, kStep, xv, yv)) return false;
   // px per degree, then its inverse.
   const double a = (xh - x0) / kStep, b = (xv - x0) / kStep, c = (yh - y0) / kStep, d = (yv - y0) / kStep;
-  const double det = a * d - b * c;
-  if (std::abs(det) < 1e-12) return false;
-  deg_per_px = {d / det, -b / det, -c / det, a / det};
-  return true;
+  return invert_2x2(a, b, c, d, deg_per_px);
 }
 
 bool model_eye(const nlohmann::json& eye_values, ModelEye& out) {
@@ -164,9 +161,9 @@ bool center_for(const Point& target, const Point& start, const std::function<boo
     Point rx, ry;
     if (!off({c.x + kStep, c.y}, rx) || !off({c.x, c.y + kStep}, ry)) return false;
     const double a = (rx.x - r.x) / kStep, b = (ry.x - r.x) / kStep, cc = (rx.y - r.y) / kStep, d = (ry.y - r.y) / kStep;
-    const double det = a * d - b * cc;
-    if (!(std::abs(det) > 1e-12)) return false;
-    const Point step{-(d * r.x - b * r.y) / det, -(-cc * r.x + a * r.y) / det};
+    double sx = 0, sy = 0;
+    if (!solve_2x2(a, b, cc, d, r.x, r.y, sx, sy)) return false;
+    const Point step{-sx, -sy};
     // Halved until it brings what's seen nearer.
     bool better = false;
     for (double f = 1.0; f > 1e-3 && !better; f /= 2) {

@@ -1090,10 +1090,10 @@ bool solve_pixel(F residual, double& u, double& v, double tolerance = 1e-9) {
     }
     const double j00 = (a[0] - b[0]) / (2 * h), j10 = (a[1] - b[1]) / (2 * h);
     const double j01 = (c[0] - d[0]) / (2 * h), j11 = (c[1] - d[1]) / (2 * h);
-    const double det = j00 * j11 - j01 * j10;
-    if (std::abs(det) < 1e-300) return false;
-    double du = -(j11 * r[0] - j01 * r[1]) / det;
-    double dv = -(-j10 * r[0] + j00 * r[1]) / det;
+    double du = 0, dv = 0;
+    if (!solve_2x2(j00, j01, j10, j11, r[0], r[1], du, dv, 1e-300)) return false;
+    du = -du;
+    dv = -dv;
     const double step = std::hypot(du, dv);
     if (step > 40) {
       du *= 40 / step;

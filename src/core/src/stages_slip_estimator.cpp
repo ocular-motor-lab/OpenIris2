@@ -176,7 +176,7 @@ class SlipEstimatorStage : public FrameSetStage {
     for (int e = 0; e < kEyeCount; ++e) {
       const auto i = static_cast<std::size_t>(e);
       const bool placed = model_eye_place(head->values, e, places_[i]);
-      const char* key = e == 0 ? "left" : "right";
+      const char* key = eye_key(e);
       const Json& ev = model->values.contains(key) ? model->values[key] : Json::object();
       ModelEye m;
       EyeView first;

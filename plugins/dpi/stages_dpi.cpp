@@ -434,7 +434,7 @@ class DpiCenterStage : public Stage {
     if (model != decoded_model_) {
       decoded_model_ = model;
       shape_ = EyeShape{};
-      const char* key = v.eye() == Eye::Left ? "left" : "right";
+      const char* key = to_string(v.eye());
       if (ModelEye m; model && model->values.contains(key) && model_eye(model->values[key], m)) shape_ = m.eye.shape;
     }
     const Point center = dpi::eye_center_from_p1_p4(p1_at, p4->p4, shape_, purkinje_of_(v.settings));

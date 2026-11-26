@@ -180,7 +180,7 @@ TEST_CASE("debug images: torsion's iris on the demo videos") {
   // The reference's is the model's pattern.
   const auto held = t.models().get("oi/model/torsion_reference");
   REQUIRE(held);
-  const Json& model = held->values[eye == Eye::Left ? "left" : "right"];
+  const Json& model = held->values[to_string(eye)];
   for (std::size_t i = 0; i < reference->pixels.size(); i += 37) {
     if (model["pattern"][i].is_number()) CHECK(std::abs(reference->pixels[i] - model["pattern"][i].get<float>()) < 1e-6f);
     else CHECK_FALSE(std::isfinite(reference->pixels[i]));

@@ -538,7 +538,7 @@ TEST_CASE("the pupil's size term: a calibration that moves the pupil's size at e
     const auto m = bench.models.get("oi/model/eye");
     REQUIRE(m);
     for (int e = 0; e < 2; ++e) {
-      const char* key = e == 0 ? "left" : "right";
+      const char* key = eye_key(e);
       INFO(key << ": " << m->values[key]["priors"].dump());
       const Json& fitted = m->values[key]["fitted"];
       CHECK(std::find(fitted.begin(), fitted.end(), Json("pupil_size")) != fitted.end());
@@ -663,7 +663,7 @@ TEST_CASE("one target doesn't read the iris: the eye's depth is the rig's, whate
     REQUIRE(m);
     for (int e = 0; e < kEyeCount; ++e) {
       Eye3D fitted;
-      REQUIRE(eye_3d_from_model(m->values[e == 0 ? "left" : "right"], fitted));
+      REQUIRE(eye_3d_from_model(m->values[eye_key(e)], fitted));
       CHECK(std::isnan(fitted.iris_px));
       CHECK_THAT(fitted.iris_mm, WithinAbs(11.7, 1e-9));  // the population's, 2 x a fraction x the scale: equal to rounding
     }
@@ -1173,7 +1173,7 @@ Json placement_of(const std::array<Eye3D, 2>& eyes, bool zero = false) {
   Json placed = {{"zero", zero}};
   for (std::size_t e = 0; e < 2; ++e) {
     const Point c = center_px(eyes[e]);
-    placed[e == 0 ? "left" : "right"] = {{"center", {c.x, c.y}},
+    placed[eye_key(e)] = {{"center", {c.x, c.y}},
                                          {"mm_per_px", pupil_mm_per_px(eyes[e])},
                                          {"shape", eye_shape_json(EyeShape{})},
                                          {"kappa_deg", {eyes[e].kappa_h, eyes[e].kappa_v}}};
@@ -1795,7 +1795,7 @@ TEST_CASE("a grid on rendered eyes, the iris not read: the typical eye's size, t
   REQUIRE(result["ok"] == true);
   CHECK(result["message"].get<std::string>().find("iris") == std::string::npos);  // not read (the PI, 2026-11-23)
   const std::string run = result["run"].get<std::string>();
-  auto pupil_distance = [](const Json& eye_model, int e) { return eye_model["values"][e == 0 ? "left" : "right"]["pupil_distance_mm"].get<double>(); };
+  auto pupil_distance = [](const Json& eye_model, int e) { return eye_model["values"][eye_key(e)]["pupil_distance_mm"].get<double>(); };
 
   // The camera's calibration exact (the rendered eyes'), the eye where the rig puts it: the typical
   // eye's size, the truth's (Le Grand's entrance pupil, 10.4 mm), its typical iris, the truth's gaze.
@@ -1805,7 +1805,7 @@ TEST_CASE("a grid on rendered eyes, the iris not read: the typical eye's size, t
     INFO("eye " << e);
     pd[static_cast<std::size_t>(e)] = pupil_distance(first, e);
     CHECK_THAT(pd[static_cast<std::size_t>(e)], WithinAbs(10.4, 0.3));
-    CHECK_THAT(first["values"][e == 0 ? "left" : "right"]["iris_mm"].get<double>(), WithinAbs(kTypicalIrisMm, 1e-9));
+    CHECK_THAT(first["values"][eye_key(e)]["iris_mm"].get<double>(), WithinAbs(kTypicalIrisMm, 1e-9));
   }
   double worst = 0;
   for (const Target at : {Target{6, -4}, Target{-8, 5}}) worst = std::max(worst, gaze_error(t, *source, at));

@@ -2778,7 +2778,7 @@ class App {
       const oi::EyeView v = oi::eye_view(c.rig, e);
       char buf[160];
       std::snprintf(buf, sizeof buf, "%s%s eye: %.0f mm away, a pixel is %.4f mm", out.empty() ? "" : "; ",
-                    e == 0 ? "left" : "right", v.distance, v.mm_per_px);
+                    oi::eye_key(e), v.distance, v.mm_per_px);
       out += buf;
     }
     return out;
@@ -9884,7 +9884,7 @@ class App {
       if (ImGui::BeginPopup("##copymenu")) {
         for (oi::Eye from : shown) {
           const oi::Eye to = from == oi::Eye::Left ? oi::Eye::Right : oi::Eye::Left;
-          const std::string item = std::string(eye_name(from)) + " to " + (to == oi::Eye::Left ? "left" : "right");
+          const std::string item = std::string(eye_name(from)) + " to " + oi::to_string(to);
           if (ImGui::MenuItem(item.c_str())) copy_subject_parameters(from, to);
         }
         ImGui::EndPopup();
@@ -10234,8 +10234,8 @@ class App {
       if (!all_changed_only_ && all_filter_[0] == 0) {
         for (int k = 0; k < 2; ++k) {
           const oi::Eye from = shown[k], to = shown[1 - k];
-          const std::string label = std::string("Copy ") + (from == oi::Eye::Left ? "left" : "right") + " eye to " +
-                                    (to == oi::Eye::Left ? "left" : "right");
+          const std::string label = std::string("Copy ") + oi::to_string(from) + " eye to " +
+                                    oi::to_string(to);
           if (k > 0) ImGui::SameLine();
           ImGui::PushID(k);
           if (ui::icon_button("copy", Icon::None, label.c_str(), Tone::Ghost)) copy_subject_parameters(from, to);
@@ -12869,7 +12869,7 @@ class App {
         ++n;
       }
     }
-    notify(std::to_string(n) + " parameters copied to the " + (eye == oi::Eye::Left ? "left" : "right") + " eye's other cameras.");
+    notify(std::to_string(n) + " parameters copied to the " + oi::to_string(eye) + " eye's other cameras.");
   }
 
   /// The setting --preview names, on an eye: a setting's path, or the first subject setting in use
@@ -13631,7 +13631,7 @@ class App {
       for (int e = 0; e < 2; ++e) {
         bool has = false, shown = false;
         for (const auto& l : lines) {
-          if (l.eye != (e == 0 ? "left" : "right")) continue;
+          if (l.eye != oi::eye_key(e)) continue;
           has = true;
           shown = shown || !hidden(l.label);
         }

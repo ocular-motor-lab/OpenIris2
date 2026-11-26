@@ -61,9 +61,8 @@ SlipGeometry slip_geometry(const EyeView& view, const std::vector<RigLight>& lig
   // q's move per mm, inverted: the center's move for q's.
   std::array<double, 4> q{};
   for (std::size_t i = 0; i < 4; ++i) q[i] = (1 + g.k) * g.glint_per_mm[i] - g.k * g.pupil_per_mm[i];
-  const double det = q[0] * q[3] - q[1] * q[2];
-  if (!(std::abs(det) > 1e-9)) return g;
-  const std::array<double, 4> inv = {q[3] / det, -q[1] / det, -q[2] / det, q[0] / det};
+  std::array<double, 4> inv{};
+  if (!invert_2x2(q[0], q[1], q[2], q[3], inv, 1e-9)) return g;
   const auto& m = g.center_per_mm;
   g.to_center = {m[0] * inv[0] + m[1] * inv[2], m[0] * inv[1] + m[1] * inv[3], m[2] * inv[0] + m[3] * inv[2],
                  m[2] * inv[1] + m[3] * inv[3]};

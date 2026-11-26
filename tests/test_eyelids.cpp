@@ -103,7 +103,7 @@ TEST_CASE("eyelids.edges on the sample videos: both lids found through the eye's
   }
   for (int e = 0; e < 2; ++e) {
     const auto n = numbers(rows, e);
-    INFO((e == 0 ? "left" : "right") << " eye: upper lid found " << n.upper_found << ", lower " << n.lower_found
+    INFO(eye_key(e) << " eye: upper lid found " << n.upper_found << ", lower " << n.lower_found
                                       << ", median frame-to-frame change " << n.jitter << " px, jumps over 10 px "
                                       << n.jumps << "; pipeline per frame set " << process_median * 1e3 << " ms");
     // The prototype on these videos (24.6): upper 98.6 to 100 %, lower 96 %, 0.27 to 0.35 px, 18 to 26 jumps.
@@ -259,7 +259,7 @@ TEST_CASE("eyelids.edges on the sample videos, on their eye models: the lids thr
                                                          rows[i].inner[e].y - rows[i - 1].inner[e].y));
       }
     }
-    WARN((e == 0 ? "left" : "right") << " eye on its eye model, from frame " << rows[first].frame << ": upper lid found "
+    WARN(eye_key(e) << " eye on its eye model, from frame " << rows[first].frame << ": upper lid found "
                                      << n.upper_found * 100 << " %, lower " << n.lower_found * 100
                                      << " %, median change " << n.jitter << " px, moves over 10 px " << n.jumps
                                      << "; the corners at (" << rows[first].inner[e].x << ", " << rows[first].inner[e].y

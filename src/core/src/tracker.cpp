@@ -2074,7 +2074,7 @@ Json Tracker::cameras_by_target(const Json& p) {
       double lo = views[0].position_mm, hi = lo;
       for (const TargetView& v : views) lo = std::min(lo, v.position_mm), hi = std::max(hi, v.position_mm);
       r.update({{"grid", printed_grids()[static_cast<std::size_t>(fit.grid)].name},
-                {"grid_eye", fit.eye == 0 ? "left" : "right"},
+                {"grid_eye", eye_key(fit.eye)},
                 {"dots", fit.dots},
                 {"distance_measured", fit.distance_measured},
                 {"rms_px", fit.rms_px},
@@ -2631,7 +2631,7 @@ Json pupil_sizes_covered(const std::vector<TaggedSample>& samples, const Setting
     if (mm.size() < 10) continue;
     std::sort(mm.begin(), mm.end());
     auto at = [&](double q) { return mm[static_cast<std::size_t>(q * static_cast<double>(mm.size() - 1))]; };
-    out[e == 0 ? "left" : "right"] = {{"n", mm.size()}, {"min_mm", mm.front()}, {"p5_mm", at(0.05)}, {"p95_mm", at(0.95)}, {"max_mm", mm.back()},
+    out[eye_key(e)] = {{"n", mm.size()}, {"min_mm", mm.front()}, {"p5_mm", at(0.05)}, {"p95_mm", at(0.95)}, {"max_mm", mm.back()},
                                       {"range_mm", at(0.95) - at(0.05)}};
   }
   return out;

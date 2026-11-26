@@ -76,10 +76,10 @@ bool eye_pupil_axis_through_cornea(const Eye3D& eye, double x, double y, Vec3& a
     const Vec3 jh = (mh - m) / kStep, jv = (mv - m) / kStep;
     // Least squares: the 2 × 2 normal equations.
     const double a11 = dot(jh, jh), a12 = dot(jh, jv), a22 = dot(jv, jv), b1 = -dot(jh, m), b2 = -dot(jv, m);
-    const double det = a11 * a22 - a12 * a12;
-    if (!(std::abs(det) > 1e-18)) return false;
-    h += (a22 * b1 - a12 * b2) / det;
-    v += (a11 * b2 - a12 * b1) / det;
+    double step_h = 0, step_v = 0;
+    if (!solve_2x2(a11, a12, a12, a22, b1, b2, step_h, step_v, 1e-18)) return false;
+    h += step_h;
+    v += step_v;
     if (it == 19) return false;
   }
   axis = axis_of(h, v);
@@ -126,9 +126,8 @@ bool eye_show_through_cornea(const Eye3D& eye, const Vec3& axis, const Vec3& p, 
     if (!meets(x, y + hy, qy) && !meets(x, y + (hy = -kStep), qy)) return false;
     const Vec3 jx = (qx - q) / hx, jy = (qy - q) / hy;
     const double a11 = dot(jx, jx), a12 = dot(jx, jy), a22 = dot(jy, jy), b1 = dot(jx, r), b2 = dot(jy, r);
-    const double det = a11 * a22 - a12 * a12;
-    if (!(std::abs(det) > 1e-18)) return false;
-    double dx = (a22 * b1 - a12 * b2) / det, dy = (a11 * b2 - a12 * b1) / det;
+    double dx = 0, dy = 0;
+    if (!solve_2x2(a11, a12, a12, a22, b1, b2, dx, dy, 1e-18)) return false;
     // A step to a ray that misses the sphere, or lands no nearer: halved until it doesn't (far off
     // the camera's axis a whole step can overshoot the sphere's outline). The point it lands on is
     // the next step's start.
