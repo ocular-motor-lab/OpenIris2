@@ -267,14 +267,19 @@ bool segmented(const char* id, const char* const* labels, int count, int* curren
 bool turns(const char* id, const int* degrees, int count, int* current, float height) {
   using namespace color;
   if (height <= 0) height = ImGui::GetFrameHeight();
-  const float pad = 10.0f, arrow = height * 0.85f;
+  const float arrow = height * 0.85f;
   char text[8][16];
   count = std::min(count, 8);
-  float total = 0;
+  float full = 0;
   for (int i = 0; i < count; ++i) {
     std::snprintf(text[i], sizeof text[i], "%d°", degrees[i]);
-    total += pad + arrow + 4.0f + ImGui::CalcTextSize(text[i]).x + pad;
+    full += 10.0f + arrow + 4.0f + ImGui::CalcTextSize(text[i]).x + 10.0f;
   }
+  // In a narrow column the degrees are left out (the arrows say it; the tooltip has them): never wider than the room.
+  const bool compact = full + 4 > ImGui::GetContentRegionAvail().x;
+  const float pad = compact ? 6.0f : 10.0f;
+  float total = 0;
+  for (int i = 0; i < count; ++i) total += pad + arrow + (compact ? 0.0f : 4.0f + ImGui::CalcTextSize(text[i]).x) + pad;
   const ImVec2 a = ImGui::GetCursorScreenPos();
   ImDrawList* dl = ImGui::GetWindowDrawList();
   const float rounding = ImGui::GetStyle().FrameRounding;
@@ -284,7 +289,7 @@ bool turns(const char* id, const int* degrees, int count, int* current, float he
   ImGui::PushID(id);
   for (int i = 0; i < count; ++i) {
     const ImVec2 ts = ImGui::CalcTextSize(text[i]);
-    const float w = pad + arrow + 4.0f + ts.x + pad;
+    const float w = pad + arrow + (compact ? 0.0f : 4.0f + ts.x) + pad;
     ImGui::SetCursorScreenPos(ImVec2(x, a.y));
     ImGui::PushID(i);
     if (ImGui::InvisibleButton("##turn", ImVec2(w, height))) {
@@ -292,7 +297,10 @@ bool turns(const char* id, const int* degrees, int count, int* current, float he
       *current = i;
     }
     const bool hovered = ImGui::IsItemHovered();
-    if (hovered) ui::tooltip("%s", degrees[i] == 0 ? "Not turned." : "Turned this many degrees clockwise: the arrow is where the top of the camera's sensor ends up.");
+    if (hovered) {
+      if (degrees[i] == 0) ui::tooltip("0°: not turned.");
+      else ui::tooltip("%d° clockwise: the arrow is where the top of the camera's sensor ends up.", degrees[i]);
+    }
     ImGui::PopID();
     const bool selected = *current == i;
     if (selected) {
@@ -311,7 +319,7 @@ bool turns(const char* id, const int* degrees, int count, int* current, float he
     dl->AddLine(tail, base, ink, 2.0f);
     dl->AddTriangleFilled(tip, ImVec2(base.x + n.x * head * 0.75f, base.y + n.y * head * 0.75f),
                           ImVec2(base.x - n.x * head * 0.75f, base.y - n.y * head * 0.75f), ink);
-    dl->AddText(ImVec2(x + pad + arrow + 4.0f, a.y + (height - ts.y) * 0.5f), ink, text[i]);
+    if (!compact) dl->AddText(ImVec2(x + pad + arrow + 4.0f, a.y + (height - ts.y) * 0.5f), ink, text[i]);
     x += w;
   }
   ImGui::PopID();
