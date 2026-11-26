@@ -291,6 +291,9 @@ struct OverlayMark {
   /// An output of the whole frame (a face): the number field that says on which camera's image it
   /// is ("camera"); empty: the first camera's. An eye's output is on its view's image.
   std::string camera;
+  /// A list's mark: a label field of each item ("glints.purkinje", "glints.source"), written beside its spot: the value's name when the definition lists them ("P1"), else its
+  /// number; nothing for an item without one (an unlabeled glint).
+  std::string item_label;
   /// Words shown on the image when the output isn't measured on a frame ("No face"); empty: none.
   std::string missing;
   /// Eye: the model drawn ("oi/model/eye"), the setting that says whether it follows the head and

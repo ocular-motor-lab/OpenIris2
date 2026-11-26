@@ -330,6 +330,7 @@ TEST_CASE("glints are found where the synthetic glint is, to a fraction of a pix
     for (double t = 0; t < 5.0; t += 0.0731) {
       render(r, p, t);
       const auto g = measure_glints(r);
+      INFO("noise " << noise << ", t " << t << ": glint at " << r.truth.glint_x << ", " << r.truth.glint_y << ", pupil at " << r.truth.centroid_x << ", " << r.truth.centroid_y);
       REQUIRE(g.count == 1);
       worst = std::max(worst, std::hypot(g.items[0].x - r.truth.glint_x, g.items[0].y - r.truth.glint_y));
       REQUIRE(g.items[0].size > 1.0);

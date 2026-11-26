@@ -8,7 +8,7 @@
   "pipeline": {
     "eye": [
       "pupil.centroid.approx",
-      "glints.p1",
+      "glints.blob",
       "pupil.centroid",
       "dpi.p4"
     ]
@@ -22,11 +22,13 @@
     "pipeline.dpi.p4.p1_exclusion": 8.0,
     "pipeline.dpi.p4.roi_radius": 6.0,
     "pipeline.dpi.p4.search": "anywhere",
-    "pipeline.glints.p1.min_diameter": 1.0,
-    "pipeline.glints.p1.roi_radius": 8.0,
-    "pipeline.glints.p1.pick": "largest",
-    "pipeline.glints.p1.search": "pupil",
-    "pipeline.glints.p1.search_radius": 5.5,
+    "pipeline.glints.blob.blur": 1,
+    "pipeline.glints.blob.max_count": 1,
+    "pipeline.glints.blob.min_diameter": 1.0,
+    "pipeline.glints.blob.pick": "largest",
+    "pipeline.glints.blob.roi_radius": 8.0,
+    "pipeline.glints.blob.search": "pupil",
+    "pipeline.glints.blob.search_radius": 5.5,
     "pipeline.glints.threshold": 200.0,
     "source.synthetic.frame_rate": 500.0,
     "source.synthetic.p4": true

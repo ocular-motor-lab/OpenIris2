@@ -1,10 +1,11 @@
-// Dual Purkinje imaging (docs/spec/DPI-SPEC.md): P1 (glints.p1), P4 and the DPI signal P4 − P1
+// Dual Purkinje imaging (docs/spec/DPI-SPEC.md): P4 and the DPI signal P4 − P1 (P1 is the core's glints.blob: the center of the glints' pattern)
 // (dpi.p4, in the pupil the core's pupil.centroid finds) and the eye's center from them (dpi.center).
 // The method is Ryan Ressmeyer's, from his OpenIrisDPI plugin for OpenIris
 // (github.com/ryan-ressmeyer/OpenIrisDPI; Ressmeyer et al., J. Neurosci. Methods 2026, 110693);
 // this is a new implementation written from a reading of it, with no code copied. DPI-SPEC 7 says
 // what differs and why.
 #include "dpi.hpp"
+#include "openiris/glint_pattern.hpp"
 #include "openiris/glint_search.hpp"
 
 #include <algorithm>
@@ -29,12 +30,6 @@ namespace dpi {
 
 namespace {
 
-/// With P1 looked for where the lights put it: a region needs this share of the most light near
-/// there to be P1 (a lit fleck of skin or iris has a fifth of a saturated P1's or less).
-constexpr double kFirstLight = 0.25;
-/// Bright blocks this many apart (or closer) are one region for P1: 2, a dark block between them
-/// (a lash across the lit skin).
-constexpr int kLashGap = 2;
 /// How many spots P4's search tries (setting aside those reaching outside the pupil, or too wide)
 /// before giving up.
 constexpr int kMaxP4Tries = 8;
@@ -56,213 +51,7 @@ Rect square(double x, double y, int r, const Rect& bounds) {
 
 bool finite(const Point& p) { return std::isfinite(p.x) && std::isfinite(p.y); }
 
-/// Brightness above `level` in `rect` of the smoothed image, where `use` says so: centroid and
-/// second moments (Ryan's spot measure). Failed when nothing is above the level or the spot's
-/// narrowest width is below `min_diameter`.
-template <class Use>
-Spot measure_spot(const Smoothed& s, const Rect& rect, double level, double min_diameter, Use use) {
-  Spot spot;
-  // Sums about the rectangle's center, so the second moments don't lose precision.
-  const double ox = rect.x + 0.5 * (rect.width - 1);
-  const double oy = rect.y + 0.5 * (rect.height - 1);
-  double m = 0, mx = 0, my = 0, mxx = 0, myy = 0, mxy = 0;
-  for (int y = rect.y; y < rect.y + rect.height; ++y) {
-    const double dy = y - oy;
-    for (int x = rect.x; x < rect.x + rect.width; ++x) {
-      const double w = s.at(x, y) - level;
-      if (w <= 0 || !use(x, y)) continue;
-      const double dx = x - ox;
-      m += w;
-      mx += w * dx;
-      my += w * dy;
-      mxx += w * dx * dx;
-      myy += w * dy * dy;
-      mxy += w * dx * dy;
-    }
-  }
-  if (m <= 0) {
-    spot.status = Status::Failed;
-    return spot;
-  }
-  const double cx = mx / m;
-  const double cy = my / m;
-  const Ellipse e = moment_ellipse(ox + cx, oy + cy, mxx / m - cx * cx, myy / m - cy * cy, mxy / m - cx * cy);
-  spot.x = e.center.x;
-  spot.y = e.center.y;
-  spot.major = e.major;
-  spot.minor = e.minor;
-  spot.angle = e.angle;
-  spot.size = std::sqrt(e.major * e.minor);
-  spot.mass = m;
-  spot.status = e.minor >= min_diameter ? Status::Good : Status::Failed;
-  return spot;
-}
-
 }  // namespace
-
-Spot find_p1(const EyeImage& image, Point around, const P1Params& p, Workspace& w, Point predicted) {
-  Spot failed;
-  failed.status = Status::Failed;
-  const Rect region = eye_region(image);
-  using Rough = P1Params::Rough;
-  // lights: around where the light puts P1; with no prediction, as largest.
-  const bool near_light = p.rough == Rough::Lights && finite(predicted);
-  const Rough rule = p.rough == Rough::Lights && !near_light ? Rough::Largest : p.rough;
-  const Point c0 = near_light ? predicted : around;
-  const bool circle = finite(c0);
-  const double R = std::max(1.0, near_light ? p.predicted_radius : p.search_radius);
-  // The square the bright regions are found in: around the circle, and wider by the widest P1, so
-  // a region reaching into the circle is seen whole (or seen wider than P1).
-  const int half = static_cast<int>(std::ceil(R + std::max(0.0, p.max_diameter))) + 1;
-  const Rect window = circle ? square(c0.x, c0.y, half, region) : region;
-  if (window.empty()) return failed;
-
-  // Rough position, from the bright blocks of the smoothed image (Ryan's downsampling: blocks
-  // search_radius / 100 px wide, 2 × 2 at the default radius of 200, the pupil's scale). Smoothing
-  // first, as his does, keeps a single noisy pixel from counting.
-  w.smoothed.compute(image, window, p.blur);
-  const Smoothed& sm = w.smoothed;
-  const Rect area = sm.area();  // a copy: P1's measurement smooths another part
-  const int step = std::max(1, static_cast<int>(std::lround(std::max(1.0, p.search_radius) / 100.0)));
-  const double block_threshold = p.threshold * step * step;
-  const int gw = area.width / step;
-  const int gh = area.height / step;
-  if (gw <= 0 || gh <= 0) return failed;
-  // Which blocks are bright: 0 dark; -1 bright, inside the search circle, and -2 beyond it (not
-  // yet in a region); then the region's number. Over the whole square around the circle, so a
-  // region the circle cuts (the lit skin) is seen whole.
-  constexpr int kInCircle = -1, kBeyond = -2;
-  w.cells.assign(static_cast<std::size_t>(gw) * static_cast<std::size_t>(gh), 0);
-  w.light.resize(w.cells.size());  // read only where bright
-  auto cell = [&](int gx, int gy) -> int& {
-    return w.cells[static_cast<std::size_t>(gy) * static_cast<std::size_t>(gw) + static_cast<std::size_t>(gx)];
-  };
-  auto center_x = [&](int gx) { return area.x + gx * step + 0.5 * (step - 1); };
-  auto center_y = [&](int gy) { return area.y + gy * step + 0.5 * (step - 1); };
-  for (int gy = 0; gy < gh; ++gy) {
-    const int by = area.y + gy * step;
-    const double cy = center_y(gy);
-    for (int gx = 0; gx < gw; ++gx) {
-      const int bx = area.x + gx * step;
-      const double cx = center_x(gx);
-      double sum = 0;
-      for (int yy = by; yy < by + step; ++yy) {
-        for (int xx = bx; xx < bx + step; ++xx) sum += sm.at(xx, yy);
-      }
-      if (sum < block_threshold) continue;
-      const bool in = !circle || (cx - c0.x) * (cx - c0.x) + (cy - c0.y) * (cy - c0.y) <= R * R;
-      cell(gx, gy) = in ? kInCircle : kBeyond;
-      w.light[static_cast<std::size_t>(gy) * static_cast<std::size_t>(gw) + static_cast<std::size_t>(gx)] =
-          static_cast<float>(sum - block_threshold);
-    }
-  }
-
-  // The bright regions: groups of bright blocks touching or one block apart, so the lashes
-  // crossing the lit skin don't cut it into pieces as small as P1. Only those reaching into the
-  // search circle can be P1. One wider than the widest P1 (the lid's skin or the sclera, lit by
-  // the light) isn't P1. Of the others, P1 is:
-  // - lights: the nearest where the rig's light puts it (the circle's center), of those with at
-  //   least kFirstLight of the most light there (a fleck of skin or iris barely passes the
-  //   threshold; P1 saturates);
-  // - largest (and lights with no prediction): the one with the most light above the threshold
-  //   (P1 is the biggest reflection);
-  // - all: all of them (Ryan's rule).
-  w.chosen.assign(1, 0);  // by region number; 0 is no region
-  w.regions.clear();
-  double best = -1, best_x = 0, best_y = 0;
-  int best_label = 0;
-  double sx = 0, sy = 0, n = 0;
-  int label = 0;
-  for (int gy = 0; gy < gh; ++gy) {
-    for (int gx = 0; gx < gw; ++gx) {
-      if (cell(gx, gy) >= 0) continue;
-      ++label;
-      double count = 0, rx = 0, ry = 0, light = 0;
-      bool in = cell(gx, gy) == kInCircle;
-      int x0 = gx, x1 = gx, y0 = gy, y1 = gy;
-      w.stack.clear();
-      w.stack.push_back(gy * gw + gx);
-      cell(gx, gy) = label;
-      while (!w.stack.empty()) {
-        const int k = w.stack.back();
-        w.stack.pop_back();
-        const int kx = k % gw, ky = k / gw;
-        count += 1;
-        light += w.light[static_cast<std::size_t>(k)];
-        rx += center_x(kx);
-        ry += center_y(ky);
-        x0 = std::min(x0, kx);
-        x1 = std::max(x1, kx);
-        y0 = std::min(y0, ky);
-        y1 = std::max(y1, ky);
-        for (int dy = -kLashGap; dy <= kLashGap; ++dy) {
-          for (int dx = -kLashGap; dx <= kLashGap; ++dx) {
-            const int nx = kx + dx, ny = ky + dy;
-            if (nx < 0 || ny < 0 || nx >= gw || ny >= gh || cell(nx, ny) >= 0) continue;
-            in = in || cell(nx, ny) == kInCircle;
-            cell(nx, ny) = label;
-            w.stack.push_back(ny * gw + nx);
-          }
-        }
-      }
-      const bool candidate = in && std::max(x1 - x0 + 1, y1 - y0 + 1) * step <= p.max_diameter;
-      w.chosen.push_back(candidate && rule == Rough::All ? 1 : 0);
-      if (!candidate) continue;
-      const double cx = rx / count, cy = ry / count;
-      if (rule == Rough::Lights) {
-        w.regions.push_back({.x = cx, .y = cy, .light = light, .off = std::hypot(cx - c0.x, cy - c0.y), .label = label});
-        continue;
-      }
-      sx += rx;
-      sy += ry;
-      n += count;
-      if (light > best) {
-        best = light;
-        best_x = cx;
-        best_y = cy;
-        best_label = label;
-      }
-    }
-  }
-  if (rule == Rough::Lights) {
-    double most = 0;
-    for (const auto& r : w.regions) most = std::max(most, r.light);
-    const Workspace::Region* nearest = nullptr;
-    for (const auto& r : w.regions) {
-      if (r.light >= kFirstLight * most && (!nearest || r.off < nearest->off)) nearest = &r;
-    }
-    if (!nearest) return failed;
-    best_x = nearest->x;
-    best_y = nearest->y;
-    best_label = nearest->label;
-    n = 1;
-  }
-  if (n == 0) return failed;
-  if (rule != Rough::All) w.chosen[static_cast<std::size_t>(best_label)] = 1;
-  const Point rough = rule == Rough::All ? Point{sx / n, sy / n} : Point{best_x, best_y};
-
-  // Measured in a square around it, on the smoothed image, on P1's own pixels: those of its
-  // region's blocks and of the blocks touching them (P1's rim, below the block threshold, still
-  // has bright pixels). Nothing else bright in the square counts (the lit skin, a bright fleck of
-  // the iris).
-  auto block_of = [&](int d) { return d >= 0 ? d / step : -((step - 1 - d) / step); };  // rounded down
-  auto own = [&](int x, int y) {
-    const int gx = block_of(x - area.x);
-    const int gy = block_of(y - area.y);
-    for (int ny = std::max(0, gy - 1); ny <= std::min(gh - 1, gy + 1); ++ny) {
-      for (int nx = std::max(0, gx - 1); nx <= std::min(gw - 1, gx + 1); ++nx) {
-        if (w.chosen[static_cast<std::size_t>(cell(nx, ny))]) return true;
-      }
-    }
-    return false;
-  };
-  const int r = std::max(1, static_cast<int>(std::lround(p.roi_radius)));
-  const Rect box = square(rough.x, rough.y, r, region);
-  w.smoothed.compute(image, box, p.blur);
-  Spot spot = measure_spot(w.smoothed, w.smoothed.area(), p.threshold, p.min_diameter, own);
-  if (spot.good() && spot.major > p.max_diameter) spot.status = Status::Failed;
-  return spot;
-}
 
 Point p4_predicted(Point p1, Point pupil, Point center, const EyeShape& shape, const Purkinje& purkinje) {
   if (!purkinje.valid()) return {kNaN, kNaN};
@@ -446,172 +235,7 @@ Param<double> declare_diameter(Settings& s, const std::string& path, const char*
   return Param<double>{s.declare(std::move(d))};
 }
 
-/// P1's size range (UI-SPEC 13.3), per eye: the narrowest and widest a bright spot can be to be
-/// P1. Its previews draw both around P1.
-std::pair<EyeParam<double>, EyeParam<double>> declare_p1_size(Settings& s, const std::string& prefix) {
-  using Size = Preview::Size;
-  auto part = [&](const char* name, const char* label, double def, double min, const char* help, Preview preview) {
-    ParamDesc d;
-    d.path = prefix + name;
-    d.label = label;
-    d.type = ParamType::Double;
-    d.default_value = def;
-    d.min = min;
-    d.max = 100;
-    d.units = "px";
-    d.help = help;
-    d.preview = std::move(preview);
-    return s.declare_per_eye_param<double>(std::move(d));
-  };
-  auto smallest = part("min_diameter", "Smallest P1", 5, 0, "A bright spot narrower than this isn't P1 (0: any).",
-                       Preview::range({{}, Size::Diameter}, {"max_diameter", Size::Diameter}, "dpi/p1"));
-  auto largest = part("max_diameter", "Largest P1", 40, 1,
-                      "A bright region or spot wider than this isn't P1: the lid's skin or the sclera, lit by the "
-                      "light.",
-                      Preview::range({"min_diameter", Size::Diameter}, {{}, Size::Diameter}, "dpi/p1"));
-  GroupDesc size;  // one range, drawn as one slider with two handles
-  size.path = prefix + "size";
-  size.kind = GroupKind::Range;
-  size.label = "P1 size";
-  size.help = "The narrowest and widest a bright spot can be to be P1.";
-  size.parts = {{"min", prefix + "min_diameter"}, {"max", prefix + "max_diameter"}};
-  s.declare_group(std::move(size));
-  return {smallest, largest};
-}
-
 constexpr const char* kCredit = "After Ryan Ressmeyer's OpenIrisDPI (DPI-SPEC).";
-
-// ---- Slot 3: P1, the corneal reflection ----
-
-class GlintP1Stage : public Stage {
- public:
-  [[nodiscard]] std::string name() const override { return "glints.p1"; }
-
-  void declare(Declarations& d) override {
-    d.describe("P1 (corneal reflection, DPI)", "P1, the light's reflection on the cornea",
-               "Finds P1, the bright reflection of the light on the cornea, for a dual Purkinje (DPI) tracker, and "
-               "gives it as the eye's glint too. Ryan Ressmeyer's method (OpenIrisDPI).",
-               std::string("Rough position: on the smoothed image, the blocks at least as bright as the glint threshold "
-                           "(blocks a hundredth of the search circle's diameter wide), in groups of blocks touching or one "
-                           "block apart (a lash doesn't cut the lit skin into pieces); groups reaching into the search "
-                           "circle and no wider than max_diameter (the lid's skin and the sclera are wider). The search "
-                           "is the core's, the same as glints.blob's (glint_search.hpp): search = model: the circle is "
-                           "search_radius (mm, turned into pixels by the globe's scale) around where the rig's light nearest "
-                           "the eye puts P1 (dpi/p1_predicted: the light's reflection on the cornea, by the law of "
-                           "reflection, of the eye in 3D whose pupil shows at the rough center: the eye model's, or before a "
-                           "calibration the default eye's, where the head and the slip have put it, GlobeOf and eye_glint; "
-                           "none beyond the cornea's edge, or without a light or a camera pose in the rig), else around the "
-                           "rough pupil center; search = pupil: around the pupil; search = anywhere (or without a pupil or "
-                           "a scale): in the eye's whole region. pick = nearest: P1 is the group nearest the center of those "
-                           "with a quarter of the most light there (the group with the most light when the search is around "
-                           "the pupil); pick = largest: the group with the most light above the threshold; pick = all: the "
-                           "centroid of all of them (Ryan's rule). Then, "
-                           "in a square of half-width roi_radius around it, on that group's pixels only (and its "
-                           "rim), the centroid and second moments of the smoothed brightness above the threshold. "
-                           "Failed when nothing is bright enough in the circle, or the spot's narrowest width is "
-                           "below min_diameter or its widest above max_diameter. ") +
-                   kCredit);
-    Settings& s = d.settings();
-    threshold_ = declare_glint_threshold(s);
-    search_ = declare_glint_search(s, d.prefix(), "model", "P1", "dpi/p1_predicted");
-    blur_ = declare_blur(s);
-    roi_ = declare_radius(s, d.prefix() + "roi_radius", "P1 measuring radius", 40, 1, 200,
-                          "Where P1 is measured, not where it is looked for (that is the search radius): a square of this half-width around its rough position, larger "
-                          "than P1 and its halo.",
-                          "dpi/p1");
-    std::tie(min_diameter_, max_diameter_) = declare_p1_size(s, d.prefix());
-    pick_ = Param<std::string>{s.declare_choice(
-        d.prefix() + "pick", "nearest", {"nearest", "largest", "all"},
-        "Which of the bright regions in the search is P1. nearest: the one nearest where the search is centered (the model's prediction, or the pupil) of those with "
-        "a quarter of the most light there, as largest when the search is around the pupil and the model gave no prediction. largest: the one with the most light "
-        "above the glint threshold, so another bright reflection (a saturated P4, a second light, a lit fleck of skin) can't pull it off P1. all: the centroid of "
-        "all of them, as Ryan's plugin does.")};
-    (void)d.require<out::Image>("The eye's image.");
-    approx_ = d.can_use<out::PupilApproxCenter>("Where the pupil is roughly: the eye a light's P1 is predicted on, or "
-                                                "where to search; without it, anywhere in the eye's region.");
-    head_.declare(d, "Where the eye's globe is, for where the light puts P1 (PLUGINS-SPEC 8.12 part 4).");
-    p1_ = d.provide<out::dpi::P1>("Position and size of P1.");
-    predicted_ = d.provide<out::dpi::P1Predicted>("Where the rig's light puts P1: where it's searched (rough = lights).");
-    glints_ = d.provide<out::Glints>("P1 as the eye's one glint, labeled P1.");
-    d.overlay({.kind = OverlayMark::Kind::Spot, .output = "dpi/p1", .field = "p1", .size = "size", .color = 0xA855F7E6u,
-               .label = "P1", .missing = "P1 not found"});
-    d.overlay({.kind = OverlayMark::Kind::Cross, .output = "dpi/p1_predicted", .field = "position",
-               .color = 0xA855F799u});
-    // The search around it, drawn as a circle of its diameter.
-    d.overlay({.kind = OverlayMark::Kind::Spot, .output = "dpi/p1_predicted", .field = "position", .size = "search",
-               .color = 0xA855F766u});
-  }
-
-  void process(ViewContext& v) override {
-    const int e = index(v.eye());
-    dpi::P1Params p;
-    p.threshold = v.settings.get(threshold_[e]);
-    p.roi_radius = v.settings.get(roi_[e]);
-    p.min_diameter = v.settings.get(min_diameter_[e]);
-    p.max_diameter = v.settings.get(max_diameter_[e]);
-    p.blur = v.settings.get(blur_);
-    const std::string& pick = v.settings.get(pick_);
-    p.rough = pick == "all" ? dpi::P1Params::Rough::All
-              : pick == "largest" ? dpi::P1Params::Rough::Largest
-                                  : dpi::P1Params::Rough::Lights;
-    // Where to look (the core's search, as glints.blob's): around the glint the eye model puts, else around the pupil, within the size in mm turned into
-    // pixels; or the whole region. Where the light puts P1: its reflection on the cornea (eye_glint), none beyond the cornea's cap, or without a light or
-    // a camera pose in the rig (then P1 is searched around the pupil, as the largest).
-    Point around;  // NaN: anywhere
-    if (const auto a = v.get(approx_); a.good()) around = a->center;
-    const Point pupil = around;
-    const GlintSearch where = glint_search(v, globe_of_, head_, search_, around);
-    Point predicted{kNaN, kNaN};
-    if (where.kind == GlintSearchKind::Model) predicted = where.predicted;
-    if (where.kind != GlintSearchKind::Anywhere) {
-      around = where.center;
-      p.search_radius = where.radius_px;
-      p.predicted_radius = where.radius_px;
-    } else {
-      around = Point{kNaN, kNaN};
-    }
-    if (where.prediction == Status::Good) {
-      v.set(predicted_, {.position = predicted, .search = 2.0 * where.radius_px}, Status::Good);
-    } else {
-      v.write(predicted_, where.prediction);
-    }
-    dpi::Spot spot = dpi::find_p1(v.image, around, p, work_, predicted);
-    // The prediction is a first try (as in the core's glint stage): a head that moved since, or a typical eye before a calibration, can put it farther off than
-    // the search is wide; with no P1 there, the pupil's neighborhood is looked at, as it is when the model has no prediction.
-    if (!spot.good() && where.kind == GlintSearchKind::Model && dpi::finite(pupil)) {
-      spot = dpi::find_p1(v.image, pupil, p, work_, Point{kNaN, kNaN});
-    }
-    auto& g = v.write(glints_, Status::Good);
-    if (!spot.good()) {
-      v.write(p1_, spot.status);
-      g.glints.count = 0;
-      return;
-    }
-    v.set(p1_, {.p1 = {spot.x, spot.y}, .size = spot.size}, Status::Good);
-    g.glints.count = 1;
-    auto& item = g.glints.items[0];
-    item.position = {spot.x, spot.y};
-    item.size = spot.size;
-    item.source = kNoLabel;
-    item.purkinje = 0;  // "P1", the first of the definition's values
-  }
-
- private:
-  EyeParam<double> threshold_;
-  GlintSearchParams search_;
-  Param<int> blur_;
-  EyeParam<double> roi_;
-  EyeParam<double> min_diameter_;
-  EyeParam<double> max_diameter_;
-  Param<std::string> pick_;
-  In<out::PupilApproxCenter> approx_;
-  Out<out::dpi::P1> p1_;
-  Out<out::dpi::P1Predicted> predicted_;
-  Out<out::Glints> glints_;
-  dpi::Workspace work_;
-  GlobeInputs head_;
-  GlobeOf globe_of_;
-};
 
 // ---- Extras: P4, and the DPI signal ----
 
@@ -660,7 +284,7 @@ class DpiP4Stage : public Stage {
     // the size in mm (what 40 px was, at the DPI camera's scale: about 1.2 mm; 1.5 here).
     search_ = declare_glint_search(s, d.prefix(), "model", "P4", "dpi/p4_predicted", 1.5);
     (void)d.require<out::Image>("The eye's image.");
-    p1_ = d.require<out::dpi::P1>("What to leave out; without P1, no P4.");
+    glints_ = d.require<out::Glints>("The center of the glints' pattern (P1: with one light, its one reflection's center): what to leave out, and where P4 should be; without it, no P4.");
     center_ = d.require<out::PupilCenter>("Where P4 can be: inside the pupil.");
     size_ = d.require<out::PupilSize>("The pupil's extent, when there's no ellipse.");
     ellipse_ = d.can_use<out::PupilEllipse>("The pupil's shape, when a pupil stage gives one.");
@@ -687,15 +311,19 @@ class DpiP4Stage : public Stage {
     p.p1_exclusion = v.settings.get(p1_exclusion_);
     p.blur = v.settings.get(blur_);
 
-    const auto p1 = v.get(p1_);
+    // P1 is the center of the glints' pattern, from the core's glint step (glints.blob).
+    const auto glints = v.get(glints_);
+    const Point p1_center = glints.good() ? glints_center(*glints) : Point{kNaN, kNaN};
+    const bool p1_found = dpi::finite(p1_center);
+    const Point p1_at = p1_center;
     const auto center = v.get(center_);
     // Where P4 should be, from where the eye's globe shows (an error there moves it only about 0.16
     // times as much).
     Point predicted;
     const GlobeInView& globe = globe_of_(v, head_);
     const Purkinje& purkinje = purkinje_of_(v.settings);
-    const bool predicts = p1.good() && center.good() && globe.known && purkinje.valid();
-    if (predicts) predicted = dpi::p4_predicted(p1->p1, center->center, globe.image, globe_of_.setup().eye.shape, purkinje);
+    const bool predicts = p1_found && center.good() && globe.known && purkinje.valid();
+    if (predicts) predicted = dpi::p4_predicted(p1_at, center->center, globe.image, globe_of_.setup().eye.shape, purkinje);
     // Where to look (the core's search, as P1's): around where P1 and the pupil put it, else around the pupil, within the size in mm turned into pixels; or the whole
     // pupil. P4 is the brightest pixel there.
     const GlintSearch where = search_near(v, globe_of_, head_, search_, center.good() ? center->center : Point{kNaN, kNaN}, predicted);
@@ -709,7 +337,7 @@ class DpiP4Stage : public Stage {
     dpi::Spot spot;
     if (!center.good()) {
       spot.status = center.status() == Status::NotMeasured ? Status::NoPupil : center.status();
-    } else if (!p1.good()) {
+    } else if (!p1_found) {
       spot.status = Status::Failed;  // Ryan's rule: P1 not found could be taken for P4
     } else {
       Ellipse pupil;
@@ -721,15 +349,15 @@ class DpiP4Stage : public Stage {
         pupil.major = pupil.minor = size.good() ? size->diameter : kNaN;
         pupil.angle = 0;
       }
-      spot = dpi::find_p4(v.image, pupil, p1->p1, p, work_, anywhere ? Point{kNaN, kNaN} : where.center);
+      spot = dpi::find_p4(v.image, pupil, p1_at, p, work_, anywhere ? Point{kNaN, kNaN} : where.center);
     }
     if (!spot.good()) {
       v.write(p4_, spot.status);
-      v.write(signal_, p1.good() ? spot.status : (p1.status() == Status::NotMeasured ? Status::Failed : p1.status()));
+      v.write(signal_, p1_found ? spot.status : (glints.status() == Status::Good || glints.status() == Status::NotMeasured ? Status::Failed : glints.status()));
       return;
     }
     v.set(p4_, {.p4 = {spot.x, spot.y}, .size = spot.size}, Status::Good);
-    v.set(signal_, {.p4_p1 = {spot.x - p1->p1.x, spot.y - p1->p1.y}}, Status::Good);
+    v.set(signal_, {.p4_p1 = {spot.x - p1_at.x, spot.y - p1_at.y}}, Status::Good);
   }
 
  private:
@@ -741,7 +369,7 @@ class DpiP4Stage : public Stage {
   Param<double> edge_margin_;
   Param<double> p1_exclusion_;
   GlintSearchParams search_;
-  In<out::dpi::P1> p1_;
+  In<out::Glints> glints_;
   In<out::PupilCenter> center_;
   In<out::PupilSize> size_;
   In<out::PupilEllipse> ellipse_;
@@ -777,7 +405,7 @@ class DpiCenterStage : public Stage {
         window, 2000.0, 0.0, 30000.0, "ms",
         "How far back the steady center looks: the median of the centers over this long. Longer is steadier while "
         "the eye looks around, and follows a slip later. 0: this frame's center. Read when tracking starts.", Live::Idle);
-    p1_ = d.require<out::dpi::P1>("P1.");
+    glints_ = d.require<out::Glints>("The center of the glints' pattern: P1.");
     p4_ = d.require<out::dpi::P4>("P4.");
     eye_model_ = d.can_use<out::ModelEye>("The eye's shape: its cornea, and P4 − P1's sphere in proportion to its size.");
     d.reads_past_setting(window, "This eye's centers over the window, for the steady one.");
@@ -787,10 +415,12 @@ class DpiCenterStage : public Stage {
   }
 
   void process(ViewContext& v) override {
-    const auto p1 = v.get(p1_);
+    const auto glints = v.get(glints_);
     const auto p4 = v.get(p4_);
-    if (!p1.good() || !p4.good()) {
-      v.write(center_, !p1.good() ? (p1 ? p1.status() : Status::NotMeasured) : p4.status());
+    const Point p1_at = glints.good() ? glints_center(*glints) : Point{kNaN, kNaN};
+    const bool p1_found = dpi::finite(p1_at);
+    if (!p1_found || !p4.good()) {
+      v.write(center_, !p1_found ? (glints && !glints.good() ? glints.status() : Status::NotMeasured) : p4.status());
       return;
     }
     const auto model = v.models.get(eye_model_);
@@ -800,7 +430,7 @@ class DpiCenterStage : public Stage {
       const char* key = v.eye() == Eye::Left ? "left" : "right";
       if (ModelEye m; model && model->values.contains(key) && model_eye(model->values[key], m)) shape_ = m.eye.shape;
     }
-    const Point center = dpi::eye_center_from_p1_p4(p1->p1, p4->p4, shape_, purkinje_of_(v.settings));
+    const Point center = dpi::eye_center_from_p1_p4(p1_at, p4->p4, shape_, purkinje_of_(v.settings));
     if (!dpi::finite(center)) {  // the lens gives no P4, or P4 − P1 does not turn with the eye: no center from it
       v.write(center_, Status::NotMeasured);
       return;
@@ -819,7 +449,7 @@ class DpiCenterStage : public Stage {
       }
     }
     v.set(center_, {.center = center, .steady = {median(xs_), median(ys_)}}, Status::Good,
-          std::min(p1.header->quality, p4.header->quality));
+          std::min(glints.header->quality, p4.header->quality));
   }
 
  private:
@@ -831,7 +461,7 @@ class DpiCenterStage : public Stage {
     return *mid;
   }
 
-  In<out::dpi::P1> p1_;
+  In<out::Glints> glints_;
   In<out::dpi::P4> p4_;
   ModelIn eye_model_;
   Out<out::EyeCenter> center_;
@@ -845,8 +475,6 @@ class DpiCenterStage : public Stage {
 
 void register_dpi_stages() {
   auto& r = StageRegistry::instance();
-  r.add({"glints.p1", "P1 for dual Purkinje (DPI) tracking (Ryan Ressmeyer's method).",
-         [] { return std::make_unique<GlintP1Stage>(); }});
   r.add({"dpi.p4", "P4 and P4 − P1 for DPI tracking (Ryan Ressmeyer's method).",
          [] { return std::make_unique<DpiP4Stage>(); }});
   r.add({"dpi.center", "The eye's center from P1 and P4, for the slip (DPI).",

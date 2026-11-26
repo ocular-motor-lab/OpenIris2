@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "openiris/eye_model_signal.hpp"
+#include "openiris/glint_pattern.hpp"
 #include "openiris/outputs.hpp"
 #include "dpi/outputs.hpp"  // the plugin's own outputs (PLUGINS-SPEC 18.10)
 
@@ -75,17 +76,19 @@ class DpiSignal : public EyeModelSignal {
                "grid: zero, R and w by linear least squares, w held at 1 within ±0.02 against 0.1 px per target "
                "(P1 and P4 moving together isn't gaze). Under "
                "the slip, the zero moves by (1 − w) times the globe's shift.");
-    p1_ = d.require<out::dpi::P1>("Per eye: P1, one of the two inputs.");
+    glints_ = d.require<out::Glints>("Per eye: the center of the glints' pattern, P1 (with one light, its one reflection's center), one of the two inputs.");
     p4_ = d.require<out::dpi::P4>("Per eye: P4, the other.");
   }
 
   bool read(const SampleBlock& s, int eye, std::vector<double>& values) const override {
     const int view = s.layout().view_of(static_cast<Eye>(eye));
     if (view < 0) return false;
-    const auto p1 = s.get(p1_, view);
+    const auto glints = s.get(glints_, view);
     const auto p4 = s.get(p4_, view);
-    if (!p1.good() || !p4.good()) return false;
-    values.assign({p1->p1.x, p1->p1.y, p4->p4.x, p4->p4.y});
+    if (!glints.good() || !p4.good()) return false;
+    const Point p1 = glints_center(*glints);
+    if (!std::isfinite(p1.x) || !std::isfinite(p1.y)) return false;
+    values.assign({p1.x, p1.y, p4->p4.x, p4->p4.y});
     return true;
   }
 
@@ -199,7 +202,7 @@ class DpiSignal : public EyeModelSignal {
     return eye_project(g, h, v, u.x, u.y);
   }
 
-  In<out::dpi::P1> p1_;
+  In<out::Glints> glints_;
   In<out::dpi::P4> p4_;
 };
 

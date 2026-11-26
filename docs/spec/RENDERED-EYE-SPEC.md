@@ -366,7 +366,7 @@ shared among all cores (`threads`, 0 = all).
 The Purkinje positions are the images of the **centers** of the LEDs (the chief rays). The
 measured spot is the image of the whole disc, whose centroid is a little off that (the image of a
 disc in a curved mirror isn't exactly centered on the image of its center): the tests say by how
-much. The truth for P1 matches what the DPI stages measure (`dpi/p1`, the centroid of the saturated
+much. The truth for P1 matches what the glint stage measures (P1, the first of `oi/glints`: the centroid of the saturated
 spot) and P4 their `dpi/p4` (the centroid of the spot above the pupil's level).
 
 The source keeps the state of its last frames, so a test (or anything else) can ask for the truth

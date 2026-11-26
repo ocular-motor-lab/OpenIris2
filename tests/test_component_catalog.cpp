@@ -104,11 +104,11 @@ TEST_CASE("settings that are one thing are declared as groups; numbers that name
   CHECK(region->kind == GroupKind::Rectangle);
   CHECK(region->eye_camera == 0);
   CHECK(region->named.at(0).words == "Automatic");
-  const GroupDesc* size = group_of("pipeline.glints.blob.max_area");
+  const GroupDesc* size = group_of("pipeline.glints.blob.max_diameter.left");
   REQUIRE(size);
-  CHECK(size->path == "pipeline.glints.blob.area");
+  CHECK(size->path == "pipeline.glints.blob.size.left");
   CHECK(size->kind == GroupKind::Range);
-  CHECK(size->parts.front().second == "pipeline.glints.blob.min_area");
+  CHECK(size->parts.front().second == "pipeline.glints.blob.min_diameter.left");
   const GroupDesc* roi = group_of("source.synthetic.camera1.roi.x");
   REQUIRE(roi);
   CHECK(roi->camera == 1);

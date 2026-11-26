@@ -1,5 +1,5 @@
 // The dpi plugin (docs/spec/DPI-SPEC.md): dual Purkinje imaging. The algorithms of its stages
-// ("glints.p1", "dpi.p4"), exposed for its tests, and its registration. The pupil is the core's
+// ("dpi.p4", "dpi.center"), exposed for its tests, and its registration. The pupil is the core's
 // (pupil.centroid).
 //
 // The method is Ryan Ressmeyer's, from his OpenIrisDPI plugin for OpenIris
@@ -13,6 +13,7 @@
 
 #include "openiris/eye_model.hpp"
 #include "openiris/eye_population.hpp"
+#include "openiris/glint_find.hpp"
 #include "openiris/output_types.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/smoothing.hpp"
@@ -61,38 +62,7 @@ class PurkinjeOf {
 }
 
 /// A reflection measured by its brightness above a background level (DPI-SPEC 4).
-struct Spot {
-  Status status = Status::NotMeasured;
-  double x = kNaN;  ///< Brightness-weighted centroid, full-sensor px.
-  double y = kNaN;
-  double major = kNaN;  ///< Full axes of the moment ellipse (4√λ), px.
-  double minor = kNaN;
-  double angle = kNaN;  ///< Of the major axis, deg, from +x toward +y.
-  double size = kNaN;   ///< √(major × minor): a uniform disk's diameter, 4σ for a Gaussian.
-  double mass = 0;      ///< Summed brightness above the background (gray levels × px).
-  [[nodiscard]] bool good() const { return status == Status::Good; }
-};
-
-struct P1Params {
-  double threshold = 245;      ///< Gray level; brighter can be P1 (pipeline.glints.threshold).
-  double search_radius = 200;  ///< px around the rough pupil center.
-  double roi_radius = 40;      ///< Half-width of the square where P1 is measured, px.
-  double min_diameter = 5;     ///< Narrowest width of a real P1, px.
-  /// Widest P1, px. A bright region or spot wider than this (the lid's skin or the sclera, lit by
-  /// the light) isn't P1.
-  double max_diameter = 40;
-  int blur = 2;
-  /// Where the rough position is (pipeline.glints.p1.rough). Lights: in the bright region nearest
-  /// where the rig's light puts P1 (find_p1's `predicted`), of those reaching within
-  /// predicted_radius of it and with at least a quarter of the most light there; Largest without a
-  /// prediction. Largest: in the largest bright region (the most light above the threshold), so
-  /// another bright reflection (a saturated P4, a second light, a lit fleck of skin) can't pull it
-  /// off P1. All: the centroid of every bright region, as Ryan's plugin does. Largest and All
-  /// search within search_radius of the rough pupil center.
-  enum class Rough : std::uint8_t { Lights, Largest, All };
-  Rough rough = Rough::Lights;
-  double predicted_radius = 100;  ///< px: P1 is searched this close to where the light puts it (Lights).
-};
+using Spot = GlintSpot;  // P4 is measured as a glint is (glint_find.hpp)
 
 struct P4Params {
   double background = 30;    ///< Brightness above this counts (the pupil threshold).
@@ -112,30 +82,10 @@ struct P4Params {
 /// Working memory of one stage instance: nothing is allocated per frame once warmed up.
 struct Workspace {
   Smoothed smoothed;
-  std::vector<int> cells;  ///< P1's coarse grid: which bright region each bright block is in.
-  std::vector<float> light;  ///< P1's coarse grid: each bright block's brightness above the threshold.
-  struct Region {
-    double x = 0, y = 0;  ///< Centroid of its blocks.
-    double light = 0;     ///< Brightness above the threshold, summed.
-    double off = 0;       ///< Distance to where the light puts P1, px.
-    int label = 0;        ///< Its number in `cells`.
-  };
-  std::vector<Region> regions;  ///< P1: the regions near where the lights put it.
-  std::vector<std::uint8_t> chosen;  ///< P1: which bright regions are P1's, by their number in `cells`.
   std::vector<std::uint8_t> place;  ///< P4: each pixel's place (outside the pupil, inside, searched, left out).
   std::vector<int> stack;
 };
 
-/// P1 (DPI-SPEC 2, step 4, 7): the bright blocks, in regions of blocks touching or one block
-/// apart; those reaching into the search circle and no wider than max_diameter can be P1. With
-/// rough = lights and a prediction (`predicted`, where the light puts P1), the circle is
-/// predicted_radius around it and P1 is the region nearest it of those with a quarter of the most
-/// light there. Otherwise the circle is search_radius around `around` (anywhere in the eye's
-/// region when `around` is NaN) and P1 is the region with the most light above the threshold
-/// (largest, or lights with no prediction), or all of them (as Ryan's). Then measured in a square
-/// around it on that one's or those regions' pixels. Failed when nothing is bright enough in the
-/// circle, or the spot's narrowest width is below min_diameter or its widest above max_diameter.
-Spot find_p1(const EyeImage& image, Point around, const P1Params& p, Workspace& w, Point predicted = {});
 
 /// Where P4 shows (DPI-SPEC 7), px, from P1, the pupil and where the eye's center of rotation
 /// shows (each px), in an eye of shape `shape` with the lens `purkinje` gives: P4 − P1 turns on its sphere

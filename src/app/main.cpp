@@ -14314,10 +14314,26 @@ class App {
       const oi::FieldDef* size_list = nullptr;
       const oi::FieldDef* item_size = m.contains("size") ? oi::find_field(*def, m.value("size", ""), &size_list) : nullptr;
       if (size_list != list) item_size = nullptr;
+      // Each item's own label, when the mark names a label field of the items: its name (P1) or its number; none for an item without one.
+      const oi::FieldDef* item_label = nullptr;
+      if (m.contains("item_label")) {
+        const oi::FieldDef* label_list = nullptr;
+        item_label = oi::find_field(*def, m.value("item_label", ""), &label_list);
+        if (label_list != list) item_label = nullptr;
+      }
       std::int32_t count = 0;
       std::memcpy(&count, value->data + list->offset + list->count_offset, sizeof count);
+      const std::string base_label = label;
       for (int i = 0; i < std::min<int>(count, list->capacity); ++i) {
         const std::byte* item = value->data + list->offset + list->data_offset + static_cast<std::size_t>(i) * list->item_size;
+        if (item_label) {
+          std::int32_t v = oi::kNoLabel;
+          std::memcpy(&v, item + item_label->offset, sizeof v);
+          label = base_label;
+          if (v != oi::kNoLabel) {
+            label += v >= 0 && static_cast<std::size_t>(v) < item_label->values.size() ? item_label->values[static_cast<std::size_t>(v)] : std::to_string(v);
+          }
+        }
         spot(point_at(item, *f), item_size ? double_at(item, *item_size) : oi::kNaN);
       }
       return;

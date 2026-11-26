@@ -11,6 +11,7 @@
 #include <random>
 
 #include "dpi.hpp"
+#include "glint_as_p1.hpp"
 #include "openiris/eye_places.hpp"
 #include "openiris/monitor.hpp"
 #include "openiris/pupil.hpp"
@@ -186,7 +187,7 @@ struct Pipeline1 {
   }
 };
 
-const std::vector<std::string> kDpiStages = {"pupil.centroid.approx", "glints.p1", "pupil.centroid", "dpi.p4"};
+const std::vector<std::string> kDpiStages = {"pupil.centroid.approx", "glints.blob", "pupil.centroid", "dpi.p4"};
 
 }  // namespace
 
@@ -575,15 +576,13 @@ TEST_CASE("the DPI stages run as a pipeline and write their outputs") {
   REQUIRE(sample->read<out::PupilEllipse>(view)->ellipse.major == Approx(2 * s.pupil_a).margin(1.0));
   REQUIRE(sample->read<out::PupilSize>(view)->area == Approx(kPi * s.pupil_a * s.pupil_b).epsilon(0.01));
 
-  const auto p1 = sample->read<out::dpi::P1>(view);
-  REQUIRE(p1.good());
-  REQUIRE(distance(p1->p1.x, p1->p1.y, s.p1_x, s.p1_y) < 0.05);
-  // P1 is the eye's glint too, labeled P1.
+  // P1 is the eye's glint, the first, labeled P1; its center, with one light, is the center of the pattern.
   const auto glints = sample->read<out::Glints>(view);
   REQUIRE(glints.good());
   REQUIRE(glints->glints.count == 1);
-  REQUIRE(glints->glints.items[0].position.x == p1->p1.x);
-  REQUIRE(glints->glints.items[0].size == p1->size);
+  const Point p1_at = glints_center(*glints);
+  REQUIRE(distance(p1_at.x, p1_at.y, s.p1_x, s.p1_y) < 0.05);
+  REQUIRE(glints->glints.items[0].position.x == p1_at.x);
   REQUIRE(glints->glints.items[0].purkinje == 0);  // "P1"
   REQUIRE(out::Glints::def().fields[0].items[3].values[0] == "P1");
 
@@ -592,8 +591,8 @@ TEST_CASE("the DPI stages run as a pipeline and write their outputs") {
   REQUIRE(distance(p4->p4.x, p4->p4.y, s.p4_x, s.p4_y) < 0.08);
   const auto signal = sample->read<out::dpi::P4P1>(view);
   REQUIRE(signal.good());
-  REQUIRE(signal->p4_p1.x == p4->p4.x - p1->p1.x);
-  REQUIRE(signal->p4_p1.y == p4->p4.y - p1->p1.y);
+  REQUIRE(signal->p4_p1.x == p4->p4.x - p1_at.x);
+  REQUIRE(signal->p4_p1.y == p4->p4.y - p1_at.y);
 }
 
 TEST_CASE("without P1 there's no P4 (Ryan's rule), and without a pupil neither") {
@@ -606,7 +605,6 @@ TEST_CASE("without P1 there's no P4 (Ryan's rule), and without a pupil neither")
     r.render(s);
     const auto sample = pl.run(r.image());
     REQUIRE(sample->read<out::PupilCenter>(view).good());
-    REQUIRE(sample->read<out::dpi::P1>(view).status() == Status::Failed);
     REQUIRE(sample->read<out::Glints>(view)->glints.count == 0);
     REQUIRE(sample->read<out::dpi::P4>(view).status() == Status::Failed);
     REQUIRE(sample->read<out::dpi::P4P1>(view).status() == Status::Failed);
@@ -618,7 +616,7 @@ TEST_CASE("without P1 there's no P4 (Ryan's rule), and without a pupil neither")
     r.render(s);
     const auto sample = pl.run(r.image());
     REQUIRE(sample->read<out::PupilCenter>(view).status() == Status::NoPupil);
-    REQUIRE(sample->read<out::dpi::P1>(view).good());  // P1 is searched anywhere without a pupil
+    REQUIRE(sample->read<out::Glints>(view)->glints.count == 1);  // P1 is searched anywhere without a pupil
     REQUIRE(sample->read<out::dpi::P4>(view).status() == Status::NoPupil);
     REQUIRE(sample->read<out::dpi::P4P1>(view).status() == Status::NoPupil);
   }
@@ -641,7 +639,7 @@ TEST_CASE("P4 is searched in the pupil step's ellipse") {
   REQUIRE(distance(p4->p4.x, p4->p4.y, s.p4_x, s.p4_y) < 0.08);
 }
 
-TEST_CASE("P4 needs P1 and a pupil before it: the layout check says so") {
+TEST_CASE("P4 needs the glints (P1 is the center of their pattern) and a pupil before it: the layout check says so") {
   load_plugins();
   Settings settings;
   auto p4 = StageRegistry::instance().create("dpi.p4");
@@ -656,7 +654,7 @@ TEST_CASE("P4 needs P1 and a pupil before it: the layout check says so") {
     auto mentions = [&](const std::string& id) {
       return std::any_of(problems.begin(), problems.end(), [&](const std::string& p) { return p.find(id) != std::string::npos; });
     };
-    REQUIRE(mentions("dpi/p1"));
+    REQUIRE(mentions("oi/glints"));  // P1: the center of the glints' pattern, from whichever step finds them
     REQUIRE(mentions("oi/pupil/center"));
   }
 }
@@ -683,22 +681,25 @@ TEST_CASE("the DPI stages are in components.describe, with their outputs and set
   };
   auto has = [](const std::vector<std::string>& v, const std::string& x) { return std::find(v.begin(), v.end(), x) != v.end(); };
 
-  const Json p1 = find("glints.p1");
-  CHECK(ids(p1["outputs"]) == std::vector<std::string>{"dpi/p1", "dpi/p1_predicted", "oi/glints"});
-  CHECK(has(settings(p1), "pipeline.glints.threshold"));
-  CHECK(has(settings(p1), "pipeline.glints.p1.roi_radius"));
-  CHECK(has(settings(p1), "pipeline.glints.p1.min_diameter"));
-  CHECK(has(settings(p1), "pipeline.glints.p1.max_diameter"));
-  CHECK(has(settings(p1), "pipeline.glints.p1.search"));
-  CHECK(has(settings(p1), "pipeline.glints.p1.search_radius"));
-  CHECK(has(settings(p1), "pipeline.glints.p1.pick"));
-  CHECK(p1["developer"].get<std::string>().find("Ressmeyer") != std::string::npos);
-
+  // P1 is the core's glint detector: one stage for the core and DPI, with all of P1's options.
+  const Json glint = find("glints.blob");
+  CHECK(ids(glint["outputs"]) == std::vector<std::string>{"oi/glints"});
+  CHECK(has(settings(glint), "pipeline.glints.threshold"));
+  CHECK(has(settings(glint), "pipeline.glints.blob.blur"));
+  CHECK(has(settings(glint), "pipeline.glints.blob.roi_radius"));
+  CHECK(has(settings(glint), "pipeline.glints.blob.min_diameter"));
+  CHECK(has(settings(glint), "pipeline.glints.blob.max_diameter"));
+  CHECK(has(settings(glint), "pipeline.glints.blob.search"));
+  CHECK(has(settings(glint), "pipeline.glints.blob.search_radius"));
+  CHECK(has(settings(glint), "pipeline.glints.blob.pick"));
+  CHECK(has(settings(glint), "pipeline.glints.blob.max_count"));
+  CHECK(glint["developer"].get<std::string>().find("Ressmeyer") != std::string::npos);
+  CHECK_FALSE(std::any_of(all.begin(), all.end(), [](const Json& c) { return c["id"] == "glints.p1"; }));  // gone: there is one glint detector
 
   const Json p4 = find("dpi.p4");
   CHECK(ids(p4["outputs"]) == std::vector<std::string>{"dpi/p4", "dpi/p4_predicted", "dpi/p4_p1"});
   const auto in = ids(p4["inputs"]);
-  CHECK(has(in, "dpi/p1"));
+  CHECK(has(in, "oi/glints"));
   CHECK(has(in, "oi/pupil/center"));
   CHECK(has(settings(p4), "pipeline.dpi.p4.roi_radius"));
   CHECK(has(settings(p4), "pipeline.dpi.p4.edge_margin"));
@@ -754,7 +755,7 @@ TEST_CASE("synthetic eyes with P4: the DPI profile's stages follow the truth as 
   {
     const double mm_per_px = eye_view(camera_rig(*pl.settings.snapshot(), 0), 0).mm_per_px;
     REQUIRE(mm_per_px > 0);
-    REQUIRE(pl.settings.set("pipeline.glints.p1.search_radius", 80.0 * mm_per_px).empty());
+    REQUIRE(pl.settings.set("pipeline.glints.blob.search_radius", 80.0 * mm_per_px).empty());
   }
 
   FramePool pool{1, sp.width, sp.height};
@@ -772,15 +773,17 @@ TEST_CASE("synthetic eyes with P4: the DPI profile's stages follow the truth as 
     const auto sample = pl.run(EyeImage{frame.get(), Eye::Left, {}, {}});
     INFO("t = " << t << ", pupil " << truth.cx << "," << truth.cy << " r " << truth.radius << ", glint " << truth.glint_x << "," << truth.glint_y << ", p4 " << truth.p4_x << "," << truth.p4_y);
     const auto pupil = sample->read<out::PupilCenter>(view);
-    const auto p1 = sample->read<out::dpi::P1>(view);
+    const auto glints = sample->read<out::Glints>(view);
     const auto p4 = sample->read<out::dpi::P4>(view);
     const auto signal = sample->read<out::dpi::P4P1>(view);
     REQUIRE(pupil.good());
-    REQUIRE(p1.good());
+    REQUIRE(glints.good());
+    REQUIRE(glints->glints.count >= 1);
+    const Point p1_at = glints_center(*glints);
     REQUIRE(p4.good());
     REQUIRE(signal.good());
     max_pupil = std::max(max_pupil, distance(pupil->center.x, pupil->center.y, truth.centroid_x, truth.centroid_y));
-    const double e1 = distance(p1->p1.x, p1->p1.y, truth.glint_x, truth.glint_y);
+    const double e1 = distance(p1_at.x, p1_at.y, truth.glint_x, truth.glint_y);
     const double e4 = distance(p4->p4.x, p4->p4.y, truth.p4_x, truth.p4_y);
     max_p1 = std::max(max_p1, e1);
     max_p4 = std::max(max_p4, e4);
@@ -821,11 +824,10 @@ TEST_CASE("DPI stages: time per eye image", "[.timing]") {
   WARN("DPI pipeline on " << s.width << " x " << s.height << ", search radius 200 px: " << ms << " ms per eye image");
 }
 
-TEST_CASE("the glint stage and DPI's P1 look for a glint the same way: one search, the same options (the PI, 2026-11-25)") {
-  // The core's glints.blob and the plugin's glints.p1 both declare `search` (model, pupil or anywhere) and `search_radius` (mm at the eye) through
-  // glint_search.hpp: the same type, choices, default, range and units.
+TEST_CASE("P1 is the glint stage, and P4 looks for itself the same way: one search, the same options (the PI, 2026-11-25)") {
+  // The glint stage and dpi.p4 declare `search` (model, pupil or anywhere) and `search_radius` (mm at the eye) through glint_search.hpp: the same type, choices, range and units.
   Pipeline1 blob({"pupil.centroid.approx", "glints.blob", "pupil.centroid"});
-  Pipeline1 p1({"pupil.centroid.approx", "glints.p1", "pupil.centroid"});
+  Pipeline1 four({"pupil.centroid.approx", "glints.blob", "pupil.centroid", "dpi.p4"});
   auto find = [](const Pipeline1& pl, const std::string& path) {
     for (const auto& d : pl.settings.descriptors()) {
       if (d.path == path) return d;
@@ -833,26 +835,11 @@ TEST_CASE("the glint stage and DPI's P1 look for a glint the same way: one searc
     FAIL("no setting " << path);
     return ParamDesc{};
   };
+  // P4 looks for itself the same way (the PI: "window and search radius for P4 but not for P1"): the same options, its own default size, and each says what it
+  // looks for in its label; the measuring windows are called that, not "window".
   for (const char* name : {"search", "search_radius"}) {
     INFO(name);
     const std::string eye = std::string(name) == "search_radius" ? ".left" : "";  // the radius is per eye, as every radius is
-    const ParamDesc a = find(blob, std::string("pipeline.glints.blob.") + name + eye);
-    const ParamDesc b = find(p1, std::string("pipeline.glints.p1.") + name + eye);
-    CHECK(a.type == b.type);
-    if (std::string(name) == "search_radius") CHECK(a.default_value == b.default_value);  // the mode's default is each step's own, below
-    CHECK(a.min == b.min);
-    CHECK(a.max == b.max);
-    CHECK(a.units == b.units);
-    CHECK(a.choices == b.choices);
-    CHECK(a.help == b.help);
-    CHECK(a.preview.kind == b.preview.kind);  // both draw a circle round where they look (the Eyes tab lists them)
-  }
-  // P4 looks for itself the same way (the PI: "window and search radius for P4 but not for P1"): the same options, its own default size, and each says what it
-  // looks for in its label; the measuring windows are called that, not "window".
-  Pipeline1 four({"pupil.centroid.approx", "glints.p1", "pupil.centroid", "dpi.p4"});
-  for (const char* name : {"search", "search_radius"}) {
-    INFO(name);
-    const std::string eye = std::string(name) == "search_radius" ? ".left" : "";
     const ParamDesc a = find(blob, std::string("pipeline.glints.blob.") + name + eye);
     const ParamDesc c = find(four, std::string("pipeline.dpi.p4.") + name + eye);
     CHECK(a.type == c.type);
@@ -860,21 +847,20 @@ TEST_CASE("the glint stage and DPI's P1 look for a glint the same way: one searc
     CHECK(a.max == c.max);
     CHECK(a.units == c.units);
     CHECK(a.choices == c.choices);
-    CHECK(a.preview.kind == c.preview.kind);
+    CHECK(a.preview.kind == c.preview.kind);  // both draw a circle round where they look (the Eyes tab lists them)
   }
   CHECK(find(four, "pipeline.dpi.p4.search_radius.left").label == "P4 search radius");
-  CHECK(find(p1, "pipeline.glints.p1.search_radius.left").label == "P1 search radius");
   CHECK(find(blob, "pipeline.glints.blob.search_radius.left").label == "Glint search radius");
   CHECK(find(four, "pipeline.dpi.p4.roi_radius.left").label == "P4 measuring radius");
-  CHECK(find(p1, "pipeline.glints.p1.roi_radius.left").label == "P1 measuring radius");
+  CHECK(find(blob, "pipeline.glints.blob.roi_radius.left").label == "Glint measuring radius");
+  CHECK(find(blob, "pipeline.glints.blob.min_diameter.left").label == "Smallest glint");
+  CHECK(find(blob, "pipeline.glints.blob.max_diameter.left").label == "Largest glint");
   const ParamDesc radius = find(blob, "pipeline.glints.blob.search_radius.left");
   CHECK(radius.units == "mm");
   const ParamDesc mode = find(blob, "pipeline.glints.blob.search");
   CHECK(mode.choices == std::vector<std::string>{"model", "pupil", "anywhere"});
-  // The core's stage around the pupil, DPI's P1 around where the light puts it, until the lights' glints are found together (PLUGINS-SPEC 8.5.3).
+  // The glint stage looks around the pupil by default (the lights' glints are found together by the model's arrangement with `model`, PLUGINS-SPEC 8.5.3); DPI's profiles say `model`.
   CHECK(std::get<std::string>(mode.default_value) == "pupil");
-  CHECK(std::get<std::string>(find(p1, "pipeline.glints.p1.search").default_value) == "model");
-  // No setting of either is in pixels or pupil radii any more.
+  // No setting is in pixels or pupil radii where it is a distance at the eye.
   for (const auto& d : blob.settings.descriptors()) CHECK(d.units != "pupil radii");
-  for (const auto& d : p1.settings.descriptors()) CHECK(d.path != "pipeline.dpi.search_radius");
 }

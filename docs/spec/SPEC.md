@@ -1759,8 +1759,8 @@ Each list is the source; this is an index, as of 2026-11-15.
 - **The engine** ([ENGINE-SPEC 13](ENGINE-SPEC.md#13-open-questions)): interface choices per
   computer rather than in profiles; a lighter app for remote use; the presenters' messages
   (targets shown by another program).
-- **DPI** ([DPI-SPEC 9](DPI-SPEC.md#9-open-questions)): whether `dpi/p1` should exist beside a
-  glint labelled P1; a monocular DPI profile; drawing P4's search regions.
+- **DPI** ([DPI-SPEC 9](DPI-SPEC.md#9-open-questions)): a monocular DPI profile; drawing P4's
+  search regions.
 - **OMLab Mobile** ([OMLAB-SPEC 6](OMLAB-SPEC.md#6-questions)), questions 2 to 5: the app's zip,
   which of its data with each frame, rows whose picture the phone dropped, targets from a
   computer's messages.

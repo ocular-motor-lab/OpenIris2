@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "dpi.hpp"
+#include "glint_as_p1.hpp"
 
 #include "openiris/calibration.hpp"
 #include "openiris/eye_model.hpp"
@@ -81,7 +82,7 @@ bool look_at(Tracker& t, double h, double v) {
   }, 60.0);
 }
 
-/// The rig the rendered source gives, as glints.p1 and dpi.p4 read it: its camera with the
+/// The rig the rendered source gives, as glints.blob and dpi.p4 read it: its camera with the
 /// sensor's size (so its pose), its LEDs from the eye, and where the eye's center of rotation shows.
 struct RigView {
   EyeView view;
@@ -117,9 +118,9 @@ TEST_CASE("dpi on rendered eyes: the tracker with its profile follows P1 and P4"
   REQUIRE(t.stats().live_processed >= 20);
   REQUIRE(SourceRegistry::instance().plugin_of("rendered") == "core");
   const RenderedEyeParams p = dpi_setup();
-  const double search_mm = std::get<double>(t.settings().snapshot()->value(t.settings().index_of("pipeline.glints.p1.search_radius.left")));
+  const double search_mm = std::get<double>(t.settings().snapshot()->value(t.settings().index_of("pipeline.dpi.p4.search_radius.left")));
   int compared = 0;
-  double worst_pupil = 0, worst1 = 0, worst4 = 0, worst1_predicted = 0, worst4_predicted = 0;
+  double worst_pupil = 0, worst1 = 0, worst4 = 0, worst4_predicted = 0;
   for (int k = 0; k < 12; ++k) {
     const auto s = t.latest_sample();
     REQUIRE(s);
@@ -133,15 +134,17 @@ TEST_CASE("dpi on rendered eyes: the tracker with its profile follows P1 and P4"
       if (truth.pupil_edge_visible < 1.0 || !t1.visible || !t4.visible) continue;  // a blink, a lash
       INFO(to_string(eye) << " eye, frame " << vi.frame_number);
       const auto pupil = s->read<out::PupilCenter>(eye);
-      const auto p1 = s->read<out::dpi::P1>(eye);
+      const auto glints = s->read<out::Glints>(eye);
       const auto p4 = s->read<out::dpi::P4>(eye);
       const auto signal = s->read<out::dpi::P4P1>(eye);
       REQUIRE(pupil.good());
-      REQUIRE(p1.good());
+      REQUIRE(glints.good());
+      REQUIRE(glints->glints.count >= 1);
       REQUIRE(p4.good());
       REQUIRE(signal.good());
+      const Point p1_at = glints_center(*glints);  // P1: with the one light, its one reflection's center
       const double ep = std::hypot(pupil->center.x - truth.pupil_x, pupil->center.y - truth.pupil_y);
-      const double e1 = std::hypot(p1->p1.x - t1.x, p1->p1.y - t1.y);
+      const double e1 = std::hypot(p1_at.x - t1.x, p1_at.y - t1.y);
       const double e4 = std::hypot(p4->p4.x - t4.x, p4->p4.y - t4.y);
       INFO("pupil " << ep << " px, P1 " << e1 << " px, P4 " << e4 << " px from the truth");
       CHECK(ep < 1.0);
@@ -150,18 +153,13 @@ TEST_CASE("dpi on rendered eyes: the tracker with its profile follows P1 and P4"
       worst_pupil = std::max(worst_pupil, ep);
       worst1 = std::max(worst1, e1);
       worst4 = std::max(worst4, e4);
-      const auto p1_predicted = s->read<out::dpi::P1Predicted>(eye);
       const auto p4_predicted = s->read<out::dpi::P4Predicted>(eye);
-      REQUIRE(p1_predicted.good());
       REQUIRE(p4_predicted.good());
-      const double e1p = std::hypot(p1_predicted->position.x - t1.x, p1_predicted->position.y - t1.y) * truth.mm_per_px;
       const double e4p = std::hypot(p4_predicted->position.x - t4.x, p4_predicted->position.y - t4.y) * truth.mm_per_px;
-      CHECK(e1p < 0.5);
       CHECK(e4p < 0.3);
-      // The search around it is the setting's size in mm (the profile's 3 mm: the same search as every glint step's), at the scale the globe in view gives: a
-      // circle of twice that across at the eye, within a few percent of the truth's pixel size.
-      CHECK_THAT(p1_predicted->search * truth.mm_per_px, WithinRel(2.0 * search_mm, 0.05));
-      worst1_predicted = std::max(worst1_predicted, e1p);
+      // The search around it is the setting's size in mm (P4's 1.5 mm: the same search as the glint step's), at the scale the globe in view gives: a circle of twice
+      // that across at the eye, within a few percent of the truth's pixel size.
+      CHECK_THAT(p4_predicted->search * truth.mm_per_px, WithinRel(2.0 * search_mm, 0.05));
       worst4_predicted = std::max(worst4_predicted, e4p);
       ++compared;
     }
@@ -171,9 +169,7 @@ TEST_CASE("dpi on rendered eyes: the tracker with its profile follows P1 and P4"
   REQUIRE(compared >= 12);
   WARN("rendered DPI eyes, tracked with their profile: pupil within " << worst_pupil << " px, P1 within " << worst1
                                                                        << " px, P4 within " << worst4
-                                                                       << " px of the truth; where they're looked for, from "
-                                                                          "the default eye model: P1 within "
-                                                                       << worst1_predicted << " mm, P4 within "
+                                                                       << " px of the truth; where P4 is looked for, from the default eye model: within "
                                                                        << worst4_predicted << " mm");
 }
 
@@ -328,7 +324,7 @@ TEST_CASE("dpi on the goggles' rendered eyes: P1 isn't the lit skin, P4 isn't P1
     // which lets patches of lit skin through by size.
     const RigView rig = rig_view(p, camera, eye);
     mm_per_px = rig.view.mm_per_px;
-    // The rig's default eye, its pupil at the rough center (glints.p1's dpi/p1_predicted).
+    // The rig's default eye, its pupil at the rough center (what glints.blob's search = model predicts).
     const Eye3D on_rig{.rest_center = rig.view.place, .shape = {}, .kappa_h = 0.0, .kappa_v = 0.0, .camera = rig.view.rig_camera};
     Vec3 axis;
     Point predicted;
@@ -448,9 +444,8 @@ TEST_CASE("dpi: where P1 and the pupil put P4 (p4_predicted), against the render
 TEST_CASE("dpi on the goggles' rendered eyes, tracked: P1 and P4 found where they should be", "[rendered]") {
   // The stages themselves, in the tracker: the rig the rendered source gives (its cameras, with the
   // sensor's size, and its LEDs, one per camera, each also in front of the other eye), the whole
-  // 640 x 480 image (the lit skin below the lids in view), and the stages' defaults (P1 size 5-40 px,
-  // rough = lights, searched within 100 px of where the light puts it; P4 within 40 px of where P1
-  // and the pupil put it).
+  // 640 x 480 image (the lit skin below the lids in view), and the stages' defaults (P1, the glint step's, size 5-40 px,
+  // search = model, within 3 mm of where the lights put it; P4 within 1.5 mm of where P1 and the pupil put it).
   Tracker t;
   REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
   for (int c = 0; c < 2; ++c) {
@@ -460,7 +455,10 @@ TEST_CASE("dpi on the goggles' rendered eyes, tracked: P1 and P4 found where the
     REQUIRE(t.settings().set(cam + "width", 640).empty());
     REQUIRE(t.settings().set(cam + "height", 480).empty());
   }
-  t.set_pipeline(Json{{"eye", Json::array({"pupil.centroid.approx", "glints.p1", "pupil.centroid", "dpi.p4"})}});
+  t.set_pipeline(Json{{"eye", Json::array({"pupil.centroid.approx", "glints.blob", "pupil.centroid", "dpi.p4"})}});
+  REQUIRE(t.settings().set("pipeline.glints.blob.search", std::string("model")).empty());
+  REQUIRE(t.settings().set("pipeline.glints.blob.min_diameter", 5.0).empty());  // P1 is about 10 px across here, a speck is not
+  REQUIRE(t.settings().set("pipeline.glints.blob.max_count", 1).empty());
   // No torsion step: the eye model alone.
   t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model"})}});
   INFO(Json(t.plugin_problems()).dump());
@@ -470,7 +468,7 @@ TEST_CASE("dpi on the goggles' rendered eyes, tracked: P1 and P4 found where the
   RenderedEyeParams p;  // the profile's: goggles, one LED per camera
   p.frame_rate = 60;
   int compared = 0, compared4 = 0;
-  double worst = 0, worst_predicted = 0, worst4 = 0, worst4_predicted = 0;
+  double worst = 0, worst4 = 0, worst4_predicted = 0;
   for (int k = 0; k < 12; ++k) {
     const auto s = t.latest_sample();
     REQUIRE(s);
@@ -482,18 +480,14 @@ TEST_CASE("dpi on the goggles' rendered eyes, tracked: P1 and P4 found where the
       const PurkinjeImage& t1 = truth.purkinje[0][0];
       if (!t1.visible) continue;
       INFO(to_string(eye) << " eye, frame " << vi.frame_number << ": P1 at " << t1.x << ", " << t1.y);
-      const auto p1 = s->read<out::dpi::P1>(eye);
-      const auto predicted = s->read<out::dpi::P1Predicted>(eye);
-      REQUIRE(p1.good());
-      REQUIRE(predicted.good());
-      INFO("found at " << p1->p1.x << ", " << p1->p1.y << "; the light puts it at " << predicted->position.x << ", "
-                       << predicted->position.y);
-      const double e = std::hypot(p1->p1.x - t1.x, p1->p1.y - t1.y);
-      const double ep = std::hypot(predicted->position.x - t1.x, predicted->position.y - t1.y) * truth.mm_per_px;
+      const auto glints = s->read<out::Glints>(eye);
+      REQUIRE(glints.good());
+      REQUIRE(glints->glints.count == 1);
+      const Point p1_at = glints_center(*glints);
+      INFO("found at " << p1_at.x << ", " << p1_at.y);
+      const double e = std::hypot(p1_at.x - t1.x, p1_at.y - t1.y);
       CHECK(e < 1.0);
-      CHECK(ep < 1.0);
       worst = std::max(worst, e);
-      worst_predicted = std::max(worst_predicted, ep);
       ++compared;
       // P4, where it shows well inside the pupil (near the edge it may be left out, never misplaced).
       const PurkinjeImage& t4 = truth.purkinje[0][3];
@@ -516,8 +510,7 @@ TEST_CASE("dpi on the goggles' rendered eyes, tracked: P1 and P4 found where the
   t.commands().invoke("tracking.stop");
   REQUIRE(compared >= 12);
   CHECK(compared4 >= 6);
-  WARN("goggles, tracked: P1 within " << worst << " px of the truth, where the light puts it within " << worst_predicted
-                                      << " mm; P4 within " << worst4 << " px on " << compared4
+  WARN("goggles, tracked: P1 within " << worst << " px of the truth; P4 within " << worst4 << " px on " << compared4
                                       << " frames, where it should be within " << worst4_predicted << " mm");
 }
 
@@ -570,11 +563,13 @@ TEST_CASE("dpi on rendered eyes: P1 and P4 looked for where the eye model, the h
       const PurkinjeImage& t1 = truth.purkinje[0][0];
       const PurkinjeImage& t4 = truth.purkinje[0][3];
       if (!t1.visible || !t4.visible) continue;
-      const auto p1 = s->read<out::dpi::P1Predicted>(eye);
+      const auto glints = s->read<out::Glints>(eye);
       const auto p4 = s->read<out::dpi::P4Predicted>(eye);
-      REQUIRE(p1.good());
+      REQUIRE(glints.good());
+      REQUIRE(glints->glints.count >= 1);
       REQUIRE(p4.good());
-      worst1 = std::max(worst1, std::hypot(p1->position.x - t1.x, p1->position.y - t1.y) * truth.mm_per_px);
+      const Point p1_at = glints_center(*glints);
+      worst1 = std::max(worst1, std::hypot(p1_at.x - t1.x, p1_at.y - t1.y) * truth.mm_per_px);
       worst4 = std::max(worst4, std::hypot(p4->position.x - t4.x, p4->position.y - t4.y) * truth.mm_per_px);
       ++compared;
     }
@@ -583,14 +578,14 @@ TEST_CASE("dpi on rendered eyes: P1 and P4 looked for where the eye model, the h
   t.commands().invoke("tracking.stop");
   WARN("the DPI camera, the head drifted 1.5 mm left and 1 mm down after one target: the slip " << slip_left << ", "
                                                                                                 << slip_up
-                                                                                                << " mm; P1 looked for within "
+                                                                                                << " mm; P1 found within "
                                                                                                 << worst1 << " mm, P4 within "
                                                                                                 << worst4 << " mm; gaze within "
                                                                                                 << worst_gaze << "°");
   REQUIRE(compared >= 10);
   CHECK(std::abs(slip_left - 1.5) < 0.1);
   CHECK(std::abs(slip_up + 1.0) < 0.1);
-  CHECK(worst1 < 0.15);  // without the slip step: 0.80 mm off (measured 2026-11-17)
+  CHECK(worst1 < 0.05);  // found where it is (the search is where the slip puts the globe, else the pupil's neighborhood); P4's prediction below is the model's, measured:
   CHECK(worst4 < 0.2);   // and 0.31 mm
   CHECK(worst_gaze < 0.5);  // one target: an average eye
 }
@@ -603,7 +598,7 @@ namespace {
 GazeRegressionSetup dpi_regression_setup() {
   GazeRegressionSetup s;
   s.model = &out::ModelGazePupil::def();  // the profile has no gaze.pupil to fit it too
-  s.inputs = {{"p1", &out::dpi::P1::def(), false, true}, {"p4", &out::dpi::P4::def(), false, true}};
+  s.inputs = {{"p1", &out::Glints::def(), false, true}, {"p4", &out::dpi::P4::def(), false, true}};
   s.amplitude = 8;
   s.invariance_mm = 3;
   s.average_radius_mm = le_grand().turn_radius_mm;
@@ -619,17 +614,18 @@ class DpiRegression : public GazeRegression {
  protected:
   void declare_inputs(Declarations& d) override {
     d.describe("Regression (DPI, for tests)", "For tests", "The regression gaze.dpi was.", "For tests.");
-    p1_ = d.require<out::dpi::P1>("Per eye.");
+    glints_ = d.require<out::Glints>("Per eye: P1 is the center of their pattern.");
     p4_ = d.require<out::dpi::P4>("Per eye.");
   }
   bool read(const SampleBlock& s, int group, int k, std::vector<double>& x, double& quality) const override {
     const int view = tracked_view(s, group);
     if (view < 0) return false;
     if (k == 0) {
-      const auto p = s.get(p1_, view);
-      if (!good(p, quality)) return false;
-      x.push_back(p->p1.x);
-      x.push_back(p->p1.y);
+      const auto p = s.get(glints_, view);
+      if (!good(p, quality) || p->glints.count < 1) return false;
+      const Point at = glints_center(*p);
+      x.push_back(at.x);
+      x.push_back(at.y);
       return true;
     }
     const auto p = s.get(p4_, view);
@@ -640,7 +636,7 @@ class DpiRegression : public GazeRegression {
   }
 
  private:
-  In<out::dpi::P1> p1_;
+  In<out::Glints> glints_;
   In<out::dpi::P4> p4_;
 };
 

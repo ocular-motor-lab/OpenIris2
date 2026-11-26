@@ -1,19 +1,24 @@
-// Glint detection (spec 10.3), slot 3: bright reflections near the pupil.
+// Glint detection (spec 10.3), slot 3: the bright reflections of the lights near the pupil; DPI's P1 too (the PI, 2026-11-25: one detector).
 //
-// 1. Search a window around where the eye model predicts the glint, else around the approximate pupil, within the same size in mm (glint_search.hpp), or
-//    the whole eye region (as the settings say, or without a pupil or a scale).
-// 2. Find connected regions of pixels at least as bright as the glint threshold.
-// 3. Keep regions of plausible size, measure each one's center weighted by brightness above the
-//    local background (sub-pixel), and its size (equivalent diameter of the bright region).
-// 4. Keep the ones closest to the pupil, up to the maximum count.
-//
-// Labels (source, purkinje) stay unknown here: assigning them needs the illuminator geometry.
+// 1. Where to look (glint_search.hpp): round where the eye model predicts each of the rig's lights' glints, else round the approximate pupil, within the same
+//    size in mm, or the whole eye region (as the settings say, or without a pupil or a scale).
+// 2. The bright regions there (glint_find.hpp, Ryan Ressmeyer's P1 method): the smoothed image's bright blocks, grouped a lash apart, those reaching into the
+//    search no wider than the widest glint.
+// 3. Which are the glints: with the prediction for several lights, the lights' glints together (glint_pattern.hpp): the arrangement laid on the regions, one shift
+//    for the whole pattern, each region that fits labeled with its light (source) and as P1, first, in the lights' order. Otherwise the first glint by `pick`: the
+//    nearest where the search is centered (of those with a quarter of the most light), the largest, or all of them (the centroid, Ryan's rule).
+// 4. Each glint measured on its own region's pixels (centroid and second moments); then the other bright regions, unlabeled, nearest the pupil first, up to the
+//    maximum count (the labeled ones are not counted against it): what the masks of torsion and the lids read.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <numbers>
+#include <span>
 #include <vector>
 
+#include "openiris/glint_find.hpp"
+#include "openiris/glint_pattern.hpp"
 #include "openiris/glint_search.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/pupil.hpp"
@@ -36,206 +41,172 @@ EyeParam<double> declare_glint_threshold(Settings& s) {
 
 namespace {
 
-/// The share of the brightest spot's light a spot needs to be the first glint (P1): P2 to P4 have far
-/// less; another light's own reflection may have as little as 5 % on the rendered goggles, and stays
-/// a glint, just not the first.
-constexpr double kFirstLight = 0.25;
-
-struct Blob {
-  double x = 0;
-  double y = 0;
-  double size = 0;
-  double distance = 0;
-  double light = 0;  ///< How much light: the brightness above the floor, summed over the spot.
-};
+bool known(const Point& p) { return std::isfinite(p.x) && std::isfinite(p.y); }
 
 class GlintBlobStage : public Stage {
  public:
   [[nodiscard]] std::string name() const override { return "glints.blob"; }
 
   void declare(Declarations& d) override {
-    d.describe("Glints (bright spots)", "The reflections of the lights on the eye",
-               "Finds the bright reflections of the lights on the eye, near the pupil.",
-               "Bright connected regions reaching into the search radius (mm) around where the eye model puts the reflection of "
-               "the rig's light nearest the eye (else around the approximate pupil), seen whole, filtered by area, with sub-pixel "
-               "centers, closest to that point first. The first, the one a pupil-to-glint vector uses, is "
-               "the closest of the spots with at least a quarter of the brightest's light: the cornea's (P1), not the "
-               "lens's (P2 to P4, far dimmer). The same search as DPI's glints.p1.");
+    d.describe("Glints (bright spots)", "The reflections of the lights on the eye, P1 for DPI",
+               "Finds the bright reflections of the lights on the eye, near the pupil: the corneal reflections (P1), for the pupil-to-glint vector, the slip, and DPI.",
+               "Ryan Ressmeyer's P1 method (OpenIrisDPI), for every glint: the image smoothed, its bright blocks grouped into regions a lash apart, those reaching "
+               "into the search radius (mm) around where the eye model puts the reflection of each of the rig's lights (else around the approximate pupil) and no wider "
+               "than the widest glint (the lid's skin and the sclera are wider) kept, each glint measured on its own region's pixels by centroid and second moments. "
+               "With the model's prediction (search = model) the lights' glints are found together: the model's arrangement is laid on the regions, the whole pattern "
+               "shifted as far as the eye or the head is from where the model has it (a head that moved since moves every glint the same); each region that fits "
+               "is labeled with its light and as P1, in the lights' order, a light with none has no glint, and the other bright regions follow, unlabeled. "
+               "Otherwise the first glint is chosen by pick: the nearest where the search is centered (the model's prediction, or the pupil) of the regions with a quarter "
+               "of the most light there, the largest, or all of them (their centroid, as Ryan's plugin does). The pattern's center, for a step that wants one point, "
+               "is the mean of the labeled glints, else the first (with one light, its one reflection's center).");
     Settings& s = d.settings();
     threshold_ = declare_glint_threshold(s);
-    min_area_ = Param<double>{s.declare_double(d.prefix() + "min_area", 2, 1, 1000, "px²",
-                                               "Smallest bright region accepted as a glint.")};
-    max_area_ = Param<double>{s.declare_double(d.prefix() + "max_area", 300, 1, 10000, "px²",
-                                               "Largest bright region accepted as a glint.")};
-    GroupDesc size;  // one range (UI-SPEC 13.3)
-    size.path = d.prefix() + "area";
-    size.kind = GroupKind::Range;
-    size.label = "Glint size";
-    size.help = "The smallest and largest bright regions accepted as glints.";
-    size.parts = {{"min", d.prefix() + "min_area"}, {"max", d.prefix() + "max_area"}};
-    s.declare_group(std::move(size));
+    blur_ = Param<int>{s.declare_int(d.prefix() + "blur", 0, 0, kMaxBlur, "px",
+                                     "Smoothing before the threshold: the radius of a binomial kernel (about a Gaussian of σ = √(radius / 2) px). 0: none (a small glint is a few pixels; smoothing "
+                                     "takes its peak below the threshold). Ryan's plugin smooths by 2, as DPI's real rig does.")};
+    roi_ = declare_radius(s, d.prefix() + "roi_radius", "Glint measuring radius", 40, 1, 200,
+                          "Where a glint is measured, not where it is looked for (that is the search radius): a square of this half-width around its rough position, "
+                          "larger than the glint and its halo.");
+    std::tie(min_diameter_, max_diameter_) = declare_glint_size(s, d.prefix());
     max_count_ = Param<int>{s.declare_int(d.prefix() + "max_count", 2, 0, kMaxGlints, "",
-                                          "How many glints to keep (the first, then the closest to the pupil).")};
+                                          "How many glints to keep (the first, then the closest to the pupil). The ones labeled with their light are all kept, and "
+                                          "count toward it. 1: P1 alone, as DPI needs it.")};
+    pick_ = Param<std::string>{s.declare_choice(
+        d.prefix() + "pick", "nearest", {"nearest", "largest", "all"},
+        "Which of the bright regions in the search is the first glint (when the lights' glints are not found together by the model's arrangement). nearest: the one "
+        "nearest where the search is centered (the model's prediction, or the pupil) of those with a quarter of the most light there. largest: the one with the most "
+        "light above the glint threshold, so another bright reflection (a saturated P4, a second light, a lit fleck of skin) can't pull it off P1. all: the centroid of "
+        "all of them, as Ryan's plugin does.")};
     search_ = declare_glint_search(s, d.prefix(), "pupil", "Glint", "oi/pupil_approx/center");
     (void)d.require<out::Image>("The eye's image.");
     approx_ = d.can_use<out::PupilApproxCenter>("Limits the search to around the pupil; the whole image otherwise.");
-    head_.declare(d, "Where the eye's globe is, for where the light puts the glint and for the scale in mm (PLUGINS-SPEC 8.12 part 4).");
-    glints_ = d.provide<out::Glints>("Position and size of each glint.");
+    head_.declare(d, "Where the eye's globe is, for where the lights put the glints and for the scale in mm (PLUGINS-SPEC 8.12 part 4).");
+    glints_ = d.provide<out::Glints>("Position and size of each glint; the ones the model's arrangement fits labeled with their light and as P1.");
+    // Each glint a ring its size; the ones the model's arrangement fits, and the first, labeled P1 (the others are bright spots the masks read).
     d.overlay({.kind = OverlayMark::Kind::Spot, .output = "oi/glints", .field = "glints.position", .size = "glints.size",
-               .color = 0xA855F7E6u});  // violet: yellow barely showed on a bright glint (the PI)
+               .color = 0xA855F7E6u, .item_label = "glints.purkinje", .missing = "No glint"});  // violet: yellow barely showed on a bright glint (the PI)
   }
 
   void process(ViewContext& v) override {
     const EyeImage& image = v.image;
     const SettingsSnapshot& s = v.settings;
+    const int e = index(image.eye);
     GlintsMeasure out;
-    const double threshold = s.get(threshold_[index(image.eye)]);
-    const double min_area = s.get(min_area_);
-    const double max_area = s.get(max_area_);
+    GlintFindParams p;
+    p.threshold = s.get(threshold_[e]);
+    p.roi_radius = s.get(roi_[e]);
+    p.min_diameter = s.get(min_diameter_[e]);
+    p.max_diameter = s.get(max_diameter_[e]);
+    p.blur = s.get(blur_);
     const int max_count = s.get(max_count_);
-    const Rect region = eye_region(image);
-
-    // Where to look: around where the model puts the glint, else the pupil, within the search size; or the whole region. The model's prediction is a
-    // first try: a head that moved since, or a typical eye before a calibration, can put it farther off than the search is wide, and P1 is the very thing
-    // the slip and the eye's center are found from, so with no glint there the pupil's neighborhood is looked at too. Distances, for the order the glints come
-    // in, are from the pupil (the region's center without one): the first, P1, is the nearest the pupil of the bright ones, as it has always been.
-    double cx = region.x + region.width / 2.0;
-    double cy = region.y + region.height / 2.0;
-    Point pupil{kNaN, kNaN};
-    if (const auto a = v.get(approx_); a.good()) {
-      pupil = a->center;
-      cx = pupil.x;
-      cy = pupil.y;
-    }
-    const GlintSearch where = glint_search(v, globe_of_, head_, search_, pupil);
-    auto window_around = [&](Point c, double radius_px) {
-      const double radius = std::max(5.0, radius_px);
-      const int x0 = std::max(region.x, static_cast<int>(c.x - radius));
-      const int y0 = std::max(region.y, static_cast<int>(c.y - radius));
-      const int x1 = std::min(region.x + region.width, static_cast<int>(c.x + radius) + 1);
-      const int y1 = std::min(region.y + region.height, static_cast<int>(c.y + radius) + 1);
-      return Rect{x0, y0, std::max(0, x1 - x0), std::max(0, y1 - y0)};
-    };
-    // A glint reaching into the circle is seen whole, whichever side of its edge its center is on (a window that ended at the circle cut a glint there and
-    // gave the piece inside it, its center on the window's edge: found on the demo videos, where every frame the two finders differed by more than 3 px had the
-    // glint 44 px or more from the pupil, the window's size): the window is wider than the circle by the widest glint, and a region counts when any of its
-    // pixels is in the circle.
-    struct Look {
-      Rect window;
-      bool circle = false;
-      Point center{kNaN, kNaN};
-      double radius = 0.0;
-    };
-    const double widest = 2.0 * std::sqrt(max_area / kPi) + 2.0;
-    auto look_around = [&](Point c, double radius_px) {
-      const double radius = std::max(5.0, radius_px);
-      return Look{.window = window_around(c, radius + widest), .circle = true, .center = c, .radius = radius};
-    };
-    std::vector<Look> looks;
-    if (where.kind == GlintSearchKind::Anywhere) {
-      looks.push_back({.window = region});
-    } else {
-      looks.push_back(look_around(where.center, where.radius_px));
-      if (where.kind == GlintSearchKind::Model) looks.push_back(look_around(pupil, where.radius_px));
-    }
+    const std::string& pick = s.get(pick_);
     if (max_count == 0) {
       out.status = Status::Good;
       write(v, out);
       return;
     }
 
-    std::vector<Blob> blobs;
-    for (const Look& look : looks) {
-      const Rect& w = look.window;
-      if (w.empty()) continue;
-      // Connected bright regions (4-connected), by flood fill over the window.
-      const auto W = static_cast<std::size_t>(w.width);
-      const auto H = static_cast<std::size_t>(w.height);
-      labels_.assign(W * H, 0);
-      int next_label = 0;
-      for (int y = 0; y < w.height; ++y) {
-        for (int x = 0; x < w.width; ++x) {
-          const std::size_t i = static_cast<std::size_t>(y) * W + static_cast<std::size_t>(x);
-          if (labels_[i] || image.at(w.x + x, w.y + y) < threshold) continue;
-          ++next_label;
-          stack_.clear();
-          stack_.push_back({x, y});
-          labels_[i] = next_label;
-          int area = 0;
-          int min_x = x, max_x = x, min_y = y, max_y = y;
-          double nearest2 = std::numeric_limits<double>::infinity();  // the region's nearest pixel to the circle's center
-          while (!stack_.empty()) {
-            const auto [px, py] = stack_.back();
-            stack_.pop_back();
-            ++area;
-            if (look.circle) nearest2 = std::min(nearest2, (w.x + px - look.center.x) * (w.x + px - look.center.x) + (w.y + py - look.center.y) * (w.y + py - look.center.y));
-            min_x = std::min(min_x, px);
-            max_x = std::max(max_x, px);
-            min_y = std::min(min_y, py);
-            max_y = std::max(max_y, py);
-            constexpr int dx[4] = {1, -1, 0, 0};
-            constexpr int dy[4] = {0, 0, 1, -1};
-            for (int k = 0; k < 4; ++k) {
-              const int nx = px + dx[k];
-              const int ny = py + dy[k];
-              if (nx < 0 || ny < 0 || nx >= w.width || ny >= w.height) continue;
-              const std::size_t j = static_cast<std::size_t>(ny) * W + static_cast<std::size_t>(nx);
-              if (labels_[j] || image.at(w.x + nx, w.y + ny) < threshold) continue;
-              labels_[j] = next_label;
-              stack_.push_back({nx, ny});
-            }
+    Point pupil{kNaN, kNaN};
+    if (const auto a = v.get(approx_); a.good()) pupil = a->center;
+    // Where to look: around where the model puts each light's glint, else the pupil, within the search size; or the whole region. The model's prediction is a first
+    // try: a head that moved since, or a typical eye before a calibration, can put it farther off than the search is wide, and P1 is the very thing the slip and the
+    // eye's center are found from, so with no glint there the pupil's neighborhood is looked at too.
+    const GlintSearch where = glint_search(v, globe_of_, head_, search_, pupil);
+    std::array<Point, kMaxGlints> circles{};
+    int n_circles = 0;
+    bool by_pattern = false;
+    if (where.kind == GlintSearchKind::Model && where.lights > 0) {
+      for (int k = 0; k < where.lights; ++k) {
+        if (known(where.pattern[static_cast<std::size_t>(k)])) circles[static_cast<std::size_t>(n_circles++)] = where.pattern[static_cast<std::size_t>(k)];
+      }
+      by_pattern = n_circles > 0;
+    } else if (where.kind != GlintSearchKind::Anywhere) {
+      circles[0] = where.center;
+      n_circles = 1;
+    }
+    const std::span<const Point> look(circles.data(), static_cast<std::size_t>(n_circles));
+    std::vector<GlintRegion> regions = finder_.find(image, look, where.radius_px, p);
+    bool from_pattern = by_pattern;
+    if (regions.empty() && where.kind == GlintSearchKind::Model && known(pupil)) {
+      const Point around[1] = {pupil};
+      regions = finder_.find(image, around, where.radius_px, p);
+      from_pattern = false;
+    }
+    if (regions.empty()) {
+      out.status = Status::Good;
+      write(v, out);
+      return;
+    }
+    // Measured as it comes: each glint's position in the smoothed image's own pixels.
+    auto add = [&](const GlintSpot& spot, int source, int purkinje) {
+      if (!spot.good() || out.count >= kMaxGlints) return false;
+      Glint& g = out.items[static_cast<std::size_t>(out.count++)];
+      g.x = spot.x;
+      g.y = spot.y;
+      g.size = spot.size;
+      g.source = source;
+      g.purkinje = purkinje;
+      return true;
+    };
+    std::vector<bool> used(regions.size(), false);
+    auto measure_region = [&](std::size_t i) {
+      const int label[1] = {regions[i].label};
+      return finder_.measure(image, label, regions[i].at, p);
+    };
+    // The lights' glints together, when the model placed several and the regions came from round those places: the arrangement laid on the bright regions.
+    int placed = 0;
+    for (int k = 0; k < where.lights; ++k) placed += known(where.pattern[static_cast<std::size_t>(k)]) ? 1 : 0;
+    bool labeled = false;
+    if (from_pattern && placed >= 2) {
+      std::vector<PatternSpot> spots;
+      spots.reserve(regions.size());
+      for (const GlintRegion& r : regions) spots.push_back({.at = r.at, .light = r.light, .size = r.size_px});
+      const PatternMatch match = match_pattern(std::span<const Point>(where.pattern.data(), static_cast<std::size_t>(where.lights)), spots, std::max(5.0, where.radius_px));
+      if (match.matched > 0) {
+        for (int k = 0; k < where.lights; ++k) {
+          const int j = match.spot_of_light[static_cast<std::size_t>(k)];
+          if (j < 0) continue;
+          if (add(measure_region(static_cast<std::size_t>(j)), k, 1)) {  // a light's reflection on the cornea: P1
+            used[static_cast<std::size_t>(j)] = true;
+            labeled = true;
           }
-          if (area < min_area || area > max_area) continue;
-          if (look.circle && nearest2 > look.radius * look.radius) continue;  // not in the circle: not this search's
-
-          // Sub-pixel center: brightness above a level just below the threshold, over the region
-          // plus a margin. Only the glint's bright core counts: where the glint fades into its
-          // surroundings, the background shows through, and a glint straddling the pupil's edge
-          // (dark on one side, iris on the other) would be pulled toward the brighter side.
-          const int margin = 2;
-          const int bx0 = std::max(0, min_x - margin);
-          const int by0 = std::max(0, min_y - margin);
-          const int bx1 = std::min(w.width - 1, max_x + margin);
-          const int by1 = std::min(w.height - 1, max_y + margin);
-          const double floor_level = threshold - 30.0;
-          double sw = 0, sx = 0, sy = 0;
-          for (int yy = by0; yy <= by1; ++yy) {
-            for (int xx = bx0; xx <= bx1; ++xx) {
-              const double above = image.at(w.x + xx, w.y + yy) - floor_level;
-              if (above <= 0) continue;
-              sw += above;
-              sx += above * (w.x + xx);
-              sy += above * (w.y + yy);
-            }
-          }
-          if (sw <= 0) continue;
-          Blob b;
-          b.x = sx / sw;
-          b.y = sy / sw;
-          b.size = 2.0 * std::sqrt(area / kPi);
-          b.distance = std::hypot(b.x - cx, b.y - cy);
-          b.light = sw;
-          blobs.push_back(b);
         }
       }
-      if (!blobs.empty()) break;  // found in this one: the prediction's, if the model made one
     }
-    // Nearest the pupil first. But the first, what the pupil-to-glint vector and the eye's center
-    // use, must be the cornea's (P1): the nearest of the spots with at least kFirstLight of the
-    // brightest's light. The lens's reflections (P2 to P4) are far dimmer, and one inside the pupil
-    // would be nearest; a bright spot on the lid or the sclera is farther (PLUGINS-SPEC 8.12).
-    std::sort(blobs.begin(), blobs.end(), [](const Blob& a, const Blob& b) { return a.distance < b.distance; });
-    double brightest = 0;
-    for (const auto& b : blobs) brightest = std::max(brightest, b.light);
-    const auto first =
-        std::find_if(blobs.begin(), blobs.end(), [&](const Blob& b) { return b.light >= kFirstLight * brightest; });
-    if (first != blobs.end()) std::rotate(blobs.begin(), first, first + 1);
-    out.count = std::min(static_cast<int>(blobs.size()), max_count);
-    for (int k = 0; k < out.count; ++k) {
-      auto& g = out.items[static_cast<std::size_t>(k)];
-      g.x = blobs[static_cast<std::size_t>(k)].x;
-      g.y = blobs[static_cast<std::size_t>(k)].y;
-      g.size = blobs[static_cast<std::size_t>(k)].size;
+    int first = -1;  // the region of the first glint, when none was labeled
+    if (!labeled) {
+      // The first glint, by pick: the region nearest where the search is centered of those with a quarter of the most light there (the largest when nothing says
+      // where), the one with the most light, or every region's centroid as one glint.
+      const Point center = where.kind == GlintSearchKind::Anywhere ? Point{kNaN, kNaN} : where.center;
+      first = choose_glint(regions, center, pick == "largest" ? GlintPick::Largest : GlintPick::Nearest);
+      if (pick == "all") {
+        std::vector<int> labels;
+        double sx = 0, sy = 0;
+        for (const GlintRegion& r : regions) {
+          labels.push_back(r.label);
+          sx += r.at.x;
+          sy += r.at.y;
+        }
+        const Point rough{sx / static_cast<double>(regions.size()), sy / static_cast<double>(regions.size())};
+        (void)add(finder_.measure(image, labels, rough, p), -1, 1);
+        std::fill(used.begin(), used.end(), true);
+      } else if (first >= 0 && add(measure_region(static_cast<std::size_t>(first)), -1, 1)) {  // the first glint is the cornea's: P1, whichever light
+        used[static_cast<std::size_t>(first)] = true;
+      }
+    }
+    // The other bright regions: unlabeled, nearest the pupil first (the region's center without one), up to the maximum count.
+    const Point from = known(pupil) ? pupil : Point{kNaN, kNaN};
+    std::vector<std::size_t> others;
+    for (std::size_t i = 0; i < regions.size(); ++i) {
+      if (!used[i]) others.push_back(i);
+    }
+    std::sort(others.begin(), others.end(), [&](std::size_t a, std::size_t b) {
+      const auto off = [&](std::size_t i) { return known(from) ? std::hypot(regions[i].at.x - from.x, regions[i].at.y - from.y) : -regions[i].light; };
+      return off(a) < off(b);
+    });
+    for (const std::size_t i : others) {
+      if (out.count >= std::min(kMaxGlints, max_count)) break;
+      (void)add(measure_region(i), -1, 0);
     }
     out.status = Status::Good;
     write(v, out);
@@ -255,24 +226,67 @@ class GlintBlobStage : public Stage {
     }
   }
 
+  /// A radius round a point, per eye, drawn round the first glint while it changes (the Eyes tab).
+  static EyeParam<double> declare_radius(Settings& s, const std::string& path, const char* label, double def, double min, double max, const char* help) {
+    ParamDesc d;
+    d.path = path;
+    d.label = label;
+    d.type = ParamType::Double;
+    d.default_value = def;
+    d.min = min;
+    d.max = max;
+    d.units = "px";
+    d.help = help;
+    d.preview = Preview::circle_of(Preview::Size::Radius, "oi/glints");
+    return s.declare_per_eye_param<double>(std::move(d));
+  }
+
+  /// The glints' size range (UI-SPEC 13.3), per eye: the narrowest and widest a bright spot can be to be a glint. Its previews draw both round the first glint.
+  static std::pair<EyeParam<double>, EyeParam<double>> declare_glint_size(Settings& s, const std::string& prefix) {
+    using Size = Preview::Size;
+    auto part = [&](const char* name, const char* label, double def, double min, const char* help, Preview preview) {
+      ParamDesc d;
+      d.path = prefix + name;
+      d.label = label;
+      d.type = ParamType::Double;
+      d.default_value = def;
+      d.min = min;
+      d.max = 100;
+      d.units = "px";
+      d.help = help;
+      d.preview = std::move(preview);
+      return s.declare_per_eye_param<double>(std::move(d));
+    };
+    auto smallest = part("min_diameter", "Smallest glint", 1.5, 0, "A bright spot narrower than this isn't a glint (0: any).",
+                         Preview::range({{}, Size::Diameter}, {"max_diameter", Size::Diameter}, "oi/glints"));
+    auto largest = part("max_diameter", "Largest glint", 40, 1,
+                        "A bright region or spot wider than this isn't a glint: the lid's skin or the sclera, lit by the light. Regions a lash apart count as one.",
+                        Preview::range({"min_diameter", Size::Diameter}, {{}, Size::Diameter}, "oi/glints"));
+    GroupDesc size;  // one range, drawn as one slider with two handles
+    size.path = prefix + "size";
+    size.kind = GroupKind::Range;
+    size.label = "Glint size";
+    size.help = "The narrowest and widest a bright spot can be to be a glint.";
+    size.parts = {{"min", prefix + "min_diameter"}, {"max", prefix + "max_diameter"}};
+    s.declare_group(std::move(size));
+    return {smallest, largest};
+  }
+
   In<out::PupilApproxCenter> approx_;
   GlobeInputs head_;
   GlobeOf globe_of_;
   Out<out::Glints> glints_;
-  EyeParam<double> threshold_;
-  Param<double> min_area_;
-  Param<double> max_area_;
-  Param<int> max_count_;
+  EyeParam<double> threshold_, roi_, min_diameter_, max_diameter_;
+  Param<int> blur_, max_count_;
+  Param<std::string> pick_;
   GlintSearchParams search_;
-  // Reused between frames (one stage per eye): no allocation per frame once warmed up.
-  std::vector<int> labels_;
-  std::vector<std::pair<int, int>> stack_;
+  GlintFinder finder_;  // reused between frames (one stage per eye): no allocation per frame once warmed up
 };
 
 }  // namespace
 
 void register_glint_stages() {
-  StageRegistry::instance().add({"glints.blob", "Bright blobs near the pupil, sub-pixel centers.",
+  StageRegistry::instance().add({"glints.blob", "The glints: the bright reflections of the lights on the eye (P1), found with Ryan Ressmeyer's method.",
                                  [] { return std::make_unique<GlintBlobStage>(); }});
 }
 

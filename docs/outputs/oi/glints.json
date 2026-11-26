@@ -5,7 +5,7 @@
   "scope": "view",
   "status": "proposed",
   "user": "The bright reflections of the lights on the eye.",
-  "developer": "Reflections found in the image: position and size, with optional labels. A glint is identified by both labels together: several LEDs give several P1s (SPEC 10.3). Labels fixed for a session go in the sidecar instead of columns.",
+  "developer": "Reflections found in the image: position and size, with optional labels. A glint is identified by both labels together: several LEDs give several P1s (SPEC 10.3). Labels fixed for a session go in the sidecar instead of columns. When the eye model predicts where each light's reflection shows (glints.blob with search = model), the lights' glints are found together, the model's arrangement laid on the spots (PLUGINS-SPEC 8.5.3): the ones that fit come first in the lights' order, labeled with their light (source) and as P1, and the other bright spots after them, unlabeled. The pattern's center, which a step that wants one glint reads (`glints_center`, glint_pattern.hpp), is the mean of the labeled glints' positions; without labels (a search around the pupil, or no light the model can place) it is the first glint, which is the nearest the pupil of the bright ones. With one light it is that one reflection's center.",
   "fields": [
     {
       "id": "glints",

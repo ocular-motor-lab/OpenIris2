@@ -849,6 +849,20 @@ std::optional<Point> read_point_at(const SampleBlock& block, std::string_view id
   std::memcpy(&h, p, sizeof h);
   if (h.status != Status::Good) return std::nullopt;
   for (const FieldDef& f : def->fields) {
+    if (f.type == FieldType::List) {
+      // A list's first item's point (the glints': the first glint, P1), if the list has one.
+      const std::byte* list = p + sizeof(SlotHeader) + f.offset;
+      std::int32_t count = 0;
+      std::memcpy(&count, list + f.count_offset, sizeof count);
+      if (count < 1) continue;
+      for (const FieldDef& item : f.items) {
+        if (item.type != FieldType::Point) continue;
+        Point point;
+        std::memcpy(&point, list + f.data_offset + item.offset, sizeof point);
+        return point;
+      }
+      continue;
+    }
     if (f.type != FieldType::Point && f.type != FieldType::Ellipse) continue;
     Point point;  // an ellipse starts with its center
     std::memcpy(&point, p + sizeof(SlotHeader) + f.offset, sizeof point);
@@ -927,6 +941,7 @@ nlohmann::json to_json(const OverlayMark& m) {
   if (!m.label.empty()) j["label"] = m.label;
   if (!m.angle.empty()) j["angle"] = m.angle;
   if (!m.value.empty()) j["value"] = m.value;
+  if (!m.item_label.empty()) j["item_label"] = m.item_label;
   if (!m.camera.empty()) j["camera"] = m.camera;
   if (!m.missing.empty()) j["missing"] = m.missing;
   if (!m.model.empty()) j["model"] = m.model;

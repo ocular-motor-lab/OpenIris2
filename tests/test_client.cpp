@@ -186,14 +186,14 @@ TEST_CASE("settings commands: describe, edits, reset to the profile's value, and
 
   // Several values as one change (a group's parts, UI-SPEC 13.3), and a group's reset: one version each.
   const auto before = t.settings().snapshot()->version();
-  t.commands().invoke("settings.set", {{"values", {{"pipeline.glints.blob.min_area", 10.0}, {"pipeline.glints.blob.max_area", 60.0}}}});
+  t.commands().invoke("settings.set", {{"values", {{"pipeline.glints.blob.min_diameter", 10.0}, {"pipeline.glints.blob.max_diameter", 60.0}}}});
   CHECK(t.settings().snapshot()->version() == before + 1);
-  CHECK(t.settings().to_json()["pipeline.glints.blob.max_area"] == 60.0);
-  CHECK_THROWS_AS(t.commands().invoke("settings.set", {{"values", {{"pipeline.glints.blob.min_area", 90.0}}}}), CommandError);
-  const Json reset = t.commands().invoke("settings.reset", {{"path", "pipeline.glints.blob.area"}})["values"];
-  CHECK(reset.size() == 2);
+  CHECK(t.settings().to_json()["pipeline.glints.blob.max_diameter.left"] == 60.0);
+  CHECK_THROWS_AS(t.commands().invoke("settings.set", {{"values", {{"pipeline.glints.blob.min_diameter", 90.0}}}}), CommandError);
+  const Json reset = t.commands().invoke("settings.reset", {{"path", "pipeline.glints.blob.size"}})["values"];
+  CHECK(reset.size() == 4);  // both parts, both eyes
   CHECK(t.settings().snapshot()->version() == before + 2);
-  CHECK(t.settings().to_json()["pipeline.glints.blob.min_area"] == 2.0);
+  CHECK(t.settings().to_json()["pipeline.glints.blob.min_diameter.left"] == 1.5);
 
   // Interactive edits.
   t.commands().invoke("settings.begin_edit", {{"path", "pipeline.pupil.threshold.left"}});

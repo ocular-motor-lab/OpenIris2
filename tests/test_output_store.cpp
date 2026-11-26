@@ -378,6 +378,22 @@ TEST_CASE("steps write and read through their handles; a sample starts empty") {
   REQUIRE(b.info.frame_number == 0);
 }
 
+TEST_CASE("a list output reads by ID as its first item's point (the glints': P1, the one a preview is centered on)") {
+  Pipeline p;
+  const auto b = SampleBlock::make(p.layout);
+  REQUIRE_FALSE(read_point(*b, "oi/glints", Eye::Right));  // not measured
+  auto& g = b->write(p.glints, 1, Status::Good);
+  REQUIRE_FALSE(read_point(*b, "oi/glints", Eye::Right));  // measured, none found
+  g.glints.count = 2;
+  g.glints.items[0].position = {30.5, 40};
+  g.glints.items[1].position = {99, 99};
+  const auto first = read_point(*b, "oi/glints", Eye::Right);
+  REQUIRE(first);
+  REQUIRE(first->x == 30.5);
+  REQUIRE(first->y == 40);
+  REQUIRE_FALSE(read_point(*b, "oi/glints", Eye::Left));  // the other eye's view
+}
+
 TEST_CASE("a point output reads by ID, for an eye, when measured") {
   Pipeline p;
   const auto b = SampleBlock::make(p.layout);

@@ -1,5 +1,6 @@
 #include "openiris/glint_search.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 #include "openiris/eye_model.hpp"
@@ -98,6 +99,13 @@ GlintSearch glint_search(ViewContext& v, GlobeOf& globe, const GlobeInputs& head
     if (predicted) {
       out.kind = GlintSearchKind::Model;
       out.center = out.predicted;
+      // Every light's reflection, for finding them together: the rig's lights in their own order.
+      out.lights = static_cast<int>(std::min<std::size_t>(g.lights.size(), out.pattern.size()));
+      for (int k = 0; k < out.lights; ++k) {
+        Point at{kNaN, kNaN};
+        if (!eye_glint(eye, axis, eye.rest_center + g.lights[static_cast<std::size_t>(k)], at.x, at.y)) at = {kNaN, kNaN};
+        out.pattern[static_cast<std::size_t>(k)] = at;
+      }
     } else {
       out.predicted = {kNaN, kNaN};
     }

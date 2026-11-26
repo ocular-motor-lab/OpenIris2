@@ -1,5 +1,8 @@
 # OpenIris 2: dual Purkinje imaging (DPI)
 
+> **2026-11-26: P1 is the core's glint detector.** `glints.p1`, `dpi/p1` and `dpi/p1_predicted` are gone: `glints.blob` is Ryan's P1 method, kept whole and generalized to every light's glint (smoothing, regions a lash apart, wide regions set aside, the measure on its own region's pixels, the options `blur`, `roi_radius`, `min_diameter`/`max_diameter`, `pick`, `search`, `search_radius`), and `dpi.p4`, `dpi.center` and `gaze.dpi` read P1 as the center of its pattern (`glints_center`: with the one light DPI has, that reflection's center). The settings are `pipeline.glints.blob.*`.
+
+
 **Status:** draft, 2026-11-09. Not yet checked on real DPI images (none are available yet).
 
 **Credit.** The method is **Ryan Ressmeyer's**: the OpenIrisDPI plugin for OpenIris
@@ -68,17 +71,17 @@ they run:
 | Step | Ryan's step | Requires (can use) | Provides |
 |---|---|---|---|
 | `pupil.centroid.approx` (the core's) | 2. rough center | — | `oi/pupil_approx/center`, `oi/pupil_approx/size` |
-| **`glints.p1`** | 4. P1 | (`oi/pupil_approx/center`) | **`dpi/p1`**, **`dpi/p1_predicted`**, `oi/glints` (P1, labeled) |
+| **`glints.blob`** (the core's; P1 was a DPI stage until 2026-11-26) | 4. P1 | (`oi/pupil_approx/center`) | `oi/glints` (P1, the first, labeled; `glints_center` is P1) |
 | `pupil.centroid` (the core's) | 3. pupil fit | (`oi/pupil_approx/center`, `oi/pupil_approx/size`) | `oi/pupil/center`, `oi/pupil/size`, `oi/pupil/ellipse`, `oi/pupil/contour` |
-| **`dpi.p4`** | 5. P4 | `dpi/p1`, `oi/pupil/center`, `oi/pupil/size` (`oi/pupil/ellipse`) | **`dpi/p4`**, **`dpi/p4_predicted`**, **`dpi/p4_p1`** |
+| **`dpi.p4`** | 5. P4 | `oi/glints` (P1: `glints_center`), `oi/pupil/center`, `oi/pupil/size` (`oi/pupil/ellipse`) | **`dpi/p4`**, **`dpi/p4_predicted`**, **`dpi/p4_p1`** |
 
 - **The rough center** is the existing first-pass stage: the same idea (centroid of dark pixels on
   a coarse grid), and it shares the pupil threshold.
-- **P1 is a glint,** found before the refined pupil (neither reads the other, so the profile's
-  order decides). It searches around where the rig's light puts it, or around the rough pupil
-  center instead of the fitted one (7). It also writes P1 as an ordinary glint
-  (`oi/glints`, one item, labeled `P1`), so everything that knows glints works with no
-  change: the app draws it, and a pupil-to-glint calibration can use it.
+- **P1 is a glint,** found by the core's `glints.blob` (Ryan's P1 method, see 7), before the refined pupil (neither reads the other, so the profile's
+  order decides). It searches around where the rig's light puts it, or around the rough pupil center instead of the fitted one
+  (7). It is the first of `oi/glints`, labeled `P1`, so everything that knows glints works with no change: the app draws it, and
+  a pupil-to-glint calibration can use it. `dpi.p4`, `dpi.center` and `gaze.dpi` read it as the center of the glints' pattern
+  (`glints_center`; with the one light a DPI rig has, that light's reflection).
 - **The pupil** is the core's pupil step (2026-11-17; it was Ryan's convex-hull method as a step of
   its own, `pupil.hull`). The core's took his idea: the pupil is convex, so a ray to its edge that
   stops well inside the convex hull of the others met a reflection over the pupil, and that edge
@@ -99,15 +102,13 @@ outputs ([PLUGINS-SPEC 3.2](PLUGINS-SPEC.md#32-images)).
 ## 4. The `dpi/` outputs
 
 Definitions in [plugins/dpi/outputs/dpi/](../../plugins/dpi/outputs/dpi/), generated with the
-plugin (`dpi/outputs.hpp`: `oi::out::dpi::P1`, `P4` and `P4P1`) and registered when its module
+plugin (`dpi/outputs.hpp`: `oi::out::dpi::P4`, `P4Predicted` and `P4P1`) and registered when its module
 loads; recordings and calibration records carry them, so they read without the plugin
 ([PLUGINS-SPEC 18.10](PLUGINS-SPEC.md#1810-output-definitions-load-with-their-module)). All per
 view, in image pixels. `gaze.dpi` gives the eye model's own model, `oi/model/eye` (9).
 
 | ID | Fields | Status |
 |---|---|---|
-| `dpi/p1` | `p1` (point, px), `size` (px) | `good`; `failed` when no spot is big enough, or none is near where the light puts it |
-| `dpi/p1_predicted` | `position` (point, px): where the rig's light puts P1, where it's searched (7) | `good`; `not_measured` without lights in the rig or a rough pupil center, or with `search` = `pupil` or `anywhere`; `failed` when the light doesn't face the cornea (beyond the cornea's cap) |
 | `dpi/p4` | `p4` (point, px), `size` (px) | `good`; `failed` when no spot, or P1 missing; the pupil's status (`no_pupil`…) without a pupil |
 | `dpi/p4_predicted` | `position` (point, px): where P1 and the pupil put P4, where it's searched (7) | `good`; `not_measured` without P1 or a pupil |
 | `dpi/p4_p1` | `p4_p1` (point, px): P4 minus P1 | `good` when both are; else the first one's problem |
@@ -118,7 +119,7 @@ view, in image pixels. `gaze.dpi` gives the eye model's own model, `oi/model/eye
 - **Size:** the diameter of the disk with the area of the spot's moment ellipse,
   √(major × minor), where each axis is 4 √λ of the brightness-weighted second moments. For a
   uniform disk this is its diameter; for a Gaussian spot of width σ, 4σ.
-- Recording columns: `left_dpi_p1_x`, `left_dpi_p1_size`, `left_dpi_p4_x`, `left_dpi_p4_p1_x`…
+- Recording columns: `left_dpi_p4_x`, `left_dpi_p4_p1_x`… (P1 is the first of the glints', in their columns)
 - Ryan's spot angle and elongation are not kept (nothing used them); a later facet can add them.
 
 ## 5. Settings
@@ -129,14 +130,9 @@ every view's scale). **Subject** settings are per eye and shown in the Eyes tab;
 | Setting | Ryan's | Default | Role | Used by |
 |---|---|---|---|---|
 | `pipeline.pupil.threshold` | PupilThreshold | 60 (profile: 30) | subject | approx, `pupil.centroid`, `dpi.p4` (P4's background) |
-| `pipeline.glints.threshold` | P1Threshold | 230 (profile: 245) | subject | `glints.p1` (shared with `glints.blob`) |
-| `pipeline.dpi.blur` | BlurRadius | 2 px | advanced | all three |
-| `pipeline.glints.p1.roi_radius` | P1RoiRadius | 40 px | subject | `glints.p1`: where P1 is measured, labeled *P1 measuring radius* (the search is another setting: *P1 search radius*) |
-| `pipeline.glints.p1.min_diameter` | P1MinDiameter | 5 px | subject | `glints.p1`: with `max_diameter`, one range, *P1 size* |
-| `pipeline.glints.p1.max_diameter` | (new) | 40 px | subject | `glints.p1`: a wider region or spot isn't P1 (7) |
-| `pipeline.glints.p1.search` | (new; was `rough`) | model | advanced | `glints.p1`: where P1 is looked for: around where the light puts it (`model`), around the pupil, or anywhere: the core's glint search, the same as `glints.blob`'s (7) |
-| `pipeline.glints.p1.search_radius` | PupilSearchRadius (was 200 px, and 100 px with `lights`) | 3 mm (synthetic profile: 5.5; realistic: 3) | subject, per eye | `glints.p1`: how far from where the light puts P1, or from the pupil, P1 is looked for, in mm at the eye; the same setting as `glints.blob`'s and `dpi.p4`'s, with a circle in the Eyes tab (7) |
-| `pipeline.glints.p1.pick` | (new; was what `rough` also said) | nearest (synthetic profile: largest) | advanced | `glints.p1`: which bright region is P1: nearest the search's center, the largest, or the centroid of all (Ryan's) (7) |
+| `pipeline.glints.threshold` | P1Threshold | 230 (profile: 245) | subject | `glints.blob` (P1) |
+| `pipeline.glints.blob.*` (`blur`, `roi_radius`, `min_diameter`, `max_diameter`, `max_count`, `pick`, `search`, `search_radius`) | P1RoiRadius, P1MinDiameter… | as [plugins.md](../plugins.md#glintsblob) | subject: roi, size, search radius | `glints.blob`: Ryan's P1 settings, the core's (7); DPI's profiles: `max_count` 1, `search` model; the real rig's: `blur` 2, as Ryan's (the core's is 0) |
+| `pipeline.dpi.blur` | BlurRadius | 2 px | advanced | `dpi.p4` (P1's is `pipeline.glints.blob.blur`) |
 | `pipeline.dpi.p4.roi_radius` | P4RoiRadius | 15 px | subject | `dpi.p4`: where P4 is measured, labeled *P4 measuring radius* |
 | `pipeline.dpi.p4.min_diameter` | P4MinDiameter | 0.5 px | advanced | `dpi.p4` |
 | `pipeline.dpi.p4.max_diameter` | (new) | 0 (none) | advanced | `dpi.p4`: a wider spot (P3) isn't P4 (7) |
@@ -162,7 +158,7 @@ module and are listed with the built-in profiles while it's on
 - **Source:** Teledyne cameras (Spinnaker), 500 Hz, one camera per eye (Ryan's "Spinnaker Dual
   Camera"). Which camera is which eye: `source.spinnaker.camera0.serial` and `camera1.serial`
   (empty: the order Spinnaker lists them); set them and save the profile under your own name.
-- **Pipeline:** `head.fixed` before the eyes; `pupil.centroid.approx` → `glints.p1` → `pupil.centroid` →
+- **Pipeline:** `head.fixed` before the eyes; `pupil.centroid.approx` → `glints.blob` → `pupil.centroid` →
   `dpi.p4`. The slip's steps (`dpi.center`, `head.slip`, the slip estimator) are there to add, off by default.
 - **Settings:** Ryan's defaults (pupil threshold 30, P1 threshold 245, the rest as in 5).
 - **Calibration:** `gaze.dpi`: the 3D eye model with P1 and P4 (9), 9 targets at ±8°; no correction
@@ -199,35 +195,31 @@ P4 needs P1.
 Changed, on purpose:
 
 - **Split into stages** (3), each reading the others through outputs.
-- **P1 is searched where the rig's light puts it** (`pipeline.glints.p1.search` = `model`, the
-  default, was `rough` = `lights`; 2026-11-17), not around the pupil. The search is the core's, the same as `glints.blob`'s (2026-11-25, `glint_search.hpp`, PLUGINS-SPEC 8.5.3): the model's prediction, with the cornea's cap deciding whether there is one, and a search size in millimeters at the eye, `pipeline.glints.p1.search_radius` (3 mm; was 100 px around the prediction and 200 px around the pupil), turned into pixels by the globe's scale; which region is P1 is `pipeline.glints.p1.pick` (nearest, the old `lights`; largest; all, Ryan's). When the rig gives the lights (the rendered eyes'
-  source does; a real rig once they're entered in Rig), the light nearest the eye (P1 is its
-  reflection; the eye's center step takes the same one) puts P1 where its reflection on the cornea
-  shows, by the law of reflection, on the eye in 3D whose pupil shows at the rough pupil center
-  (`eye_glint`, PLUGINS-SPEC 8.5.3; 2026-11-20). The eye, its camera and the light are where the
-  eye's globe is (`GlobeOf::eye_now`, PLUGINS-SPEC 8.12 part 4): the eye model's when a calibration
-  found the eye, by hand included; before one, the default eye model (a typical eye where the rig
-  says eyes usually are), never the rig's eye on its own; without the camera's pose, no place (as
-  `largest`); a rough center beyond the eye's pupil sphere, none either. The globe is where the head is this frame
-  (the setup's head step, `head.fixed` or `head.sensor`) moved by the slip predicted for it
-  (`head.slip`), when the profile has those steps; else where the calibration found the head. The
-  search circle is `pipeline.glints.p1.search_radius` (mm) around that place, and P1 is the
-  bright region reaching into it nearest the place, of those with at least a quarter of the most
-  light there; none there, P1 isn't found. The place is its own output, `dpi/p1_predicted`, kept
-  when P1 isn't found: the app draws it as a faint cross, and the search radius's circle around it
-  while the radius is set. No lights in the rig: as `largest`, around the rough pupil center
-  (`pipeline.dpi.search_radius`, as Ryan's). On the rendered goggles the place is within 0.3 mm of
-  the true P1, and P1 is found on every frame at the default P1 size (5–40 px), where the largest
-  region at that size is a patch of lit skin on a quarter of them. The synthetic profile keeps
-  `largest`: its eyes are drawn, not traced, so their P1 follows no light. A rig that doesn't match
-  the images (lights or a camera entered wrong) shows as "P1 not found", away from the cross.
-- **P1's rough position can be in the largest bright region** (`largest`), not the centroid of
-  every bright pixel (`all`, Ryan's rule, still a choice). Any
-  other reflection above the P1 threshold (a saturated P4, a second light) pulls Ryan's centroid
-  away from P1, and the square where P1 is measured then misses it or cuts it (a synthetic eye
-  with a saturated P4 and a 15 px square shows it). P1 is the largest reflection unless another
-  saturates over a larger area: then nothing tells them apart by brightness, and the image should
-  be darker (as on a real rig, where only P1 saturates).
+- **P1 is the core's glint detector** (2026-11-26; the PI: "I want DPI to just use the same glint detector. There is no reason for them to be different").
+  It was a stage of this plugin, `glints.p1`, with its own outputs `dpi/p1` and `dpi/p1_predicted`; its method is now `glints.blob`'s, kept whole and
+  generalized to every light's glint ([plugins.md](../plugins.md#glintsblob), PLUGINS-SPEC 8.5.3). What differs from Ryan's, as it was and is:
+  - **Searched where the rig's light puts it** (`pipeline.glints.blob.search` = `model`; DPI's profiles say so; the core's own default is `pupil`), not
+    around the pupil: the eye model predicts the reflection of each of the rig's lights on the cornea (`eye_glint`, the law of reflection toward the
+    camera through its pinhole; PLUGINS-SPEC 8.5.3), on the eye in 3D whose pupil shows at the rough pupil center, where the globe is (the model's when a
+    calibration found the eye, by hand included; before one, the default eye model; moved by the head and the slip when the profile has those steps).
+    The search circle is `pipeline.glints.blob.search_radius` (mm at the eye, the globe's scale; 3 mm) around that place, and P1 is the region reaching
+    into it nearest the place (`pick` = `nearest`: of those with a quarter of the most light there); none there, it looks around the pupil too. With
+    several lights the arrangement of the lights' reflections is laid on the regions together and each fitting one is labeled with its light; P1 is
+    the first. On the rendered goggles the place is within 0.3 mm of the true P1. A rig that doesn't match the images (lights or a camera entered
+    wrong) shows as P1 not found where the model says. The synthetic basic profile's eyes are drawn, not traced, so their P1 follows no light: it
+    keeps `search` at `pupil`. No lights in the rig: around the rough pupil center. The prediction is no output now; the interface works it out where
+    it draws.
+  - **The first glint can be the largest region** (`pick` = `largest`), not the centroid of every bright pixel (`all`, Ryan's rule, still a choice):
+    any other reflection above the threshold (a saturated P4, a second light) pulls Ryan's centroid away from P1, and the square where P1 is measured
+    then misses it or cuts it. By light, not by blocks: P1 saturates, where a lit fleck of skin or iris barely passes the threshold.
+  - **A size range** (`min_diameter`, `max_diameter`, per eye, one range on the Eyes tab: *Glint size*). Ryan's has only the smallest. On a camera that
+    sees the lids (the goggles; phone videos) the light saturates the skin and patches of the sclera, the largest bright regions near the pupil, and P1
+    was taken there: a region wider than the largest glint isn't one. The regions are seen whole: blocks a lash apart join, and blocks beyond the search
+    circle count (a region it cuts isn't judged by its part inside). On the rendered goggles P1 is about 10 px across and lit skin up to 30, so 20 px
+    finds P1 on every frame without the lights' help (40 px misses some); with them, 40 px does.
+  - **Measured on its own pixels:** in the square, only those of its region's blocks and of the blocks touching them (its rim). Ryan's measures
+    everything bright in the square, which assumes P1 is alone there; with the lids and the sclera in view, lit flecks in the square made P1 wider than
+    it is. With `pick` = `all`, all the regions that can be P1 are measured, as his.
 - **The pupil is the core's** (`pupil.centroid`, 2026-11-17), with his idea in it: the convex
   hull, here of the rays' ends, sets aside a ray stopped by a reflection over the pupil (more than
   1 px, or 3 % of the radius, inside the hull of the others), and the edge behind it is unseen. The
@@ -238,26 +230,6 @@ Changed, on purpose:
   none.
 - **Second moments** use the standard eigenvalues; Ryan's formula drops a factor of 4 on the cross
   term, which only matters for tilted, elongated spots.
-- **P1 has a size range** (`pipeline.glints.p1.min_diameter` and `max_diameter`, per eye, one
-  range on the Eyes tab: *P1 size*; 2026-11-17). Ryan's has only the smallest. On a camera that sees
-  the lids (the goggles of the rendered eyes; phone videos), the light saturates the skin below the
-  lower lid and patches of the sclera, the largest bright regions near the pupil, and P1 was taken
-  there. A bright region wider than the largest P1 isn't P1; the measured spot must be within the
-  range too. The regions are seen whole: blocks one block apart join (a lash across the lit skin
-  doesn't cut it into pieces as small as P1), and the bright blocks beyond the search circle count
-  (a region it cuts isn't judged by its part inside); only regions reaching into the circle can be
-  P1. The default largest (40 px) is P1's window. Without the rig's lights, set it for the camera:
-  on the rendered goggles P1 is about 10 px across and lit patches of skin and sclera up to 30, so
-  20 px finds P1 on every frame (40 px misses some, no limit nearly all); with them, 40 px does.
-- **P1 is the region with the most light** above the threshold (with `rough` = `largest`), not
-  the most bright blocks: P1 saturates, where a lit fleck of skin or iris barely
-  passes the threshold (on the rendered goggles, a fleck by the lower lid had more blocks than P1
-  and a fifth of its light).
-- **P1 is measured on its own pixels:** in the square, only those of its region's blocks and of the
-  blocks touching them (its rim, where blocks fall below the threshold but pixels don't). Ryan's
-  measures everything bright in the square, which assumes P1 is alone there; with the lids and the
-  sclera in view, lit flecks in the square made P1 wider than it is. With `rough` = `all`, all the
-  regions that can be P1 are measured, as his.
 - **P4's mask** is the pupil ellipse shrunk by the edge margin, not the eroded hull polygon (the
   stage reads only outputs); P1 is excluded as a disk of `p1_exclusion` around P1, not a square.
 - **P4 must lie inside the pupil** (2026-11-17). Its spot, the pixels of the smoothed image above
@@ -285,7 +257,7 @@ Changed, on purpose:
   its eyes are drawn by their own rule, not traced).
 - **No pupil, no P4:** with no pupil found, P4 takes the pupil's status (`no_pupil`…). Ryan's
   searched the whole circle instead.
-- **No pupil, P1 anyway:** without a rough pupil center, P1 is searched in the whole eye region.
+- **No pupil, P1 anyway:** without a rough pupil center, P1 is searched in the whole eye region (`glints.blob`: search anywhere).
 - **P4 can have a maximum width** (`pipeline.dpi.p4.max_diameter`, 0 by default: none, as
   Ryan's). Ryan's P4 is the brightest pixel in the pupil, and his wiki warns that anything brighter
   is taken for P4. P3, the reflection from the front of the lens, is larger than P4: with a maximum
@@ -433,13 +405,11 @@ On the rendered DPI eyes:
 
 ## 10. Open questions
 
-1. Whether `dpi/p1` should exist at all, given P1 is also written as a glint labeled `P1`
-   (`oi/glints`). Kept for now: DPI consumers get a pair of facets with the same fields, and
-   recordings get clear columns.
+1. (Answered 2026-11-26: it does not; P1 is the first glint, `oi/glints`, and `glints_center` is what the DPI stages read.)
 2. Whether a DPI rig wants a monocular profile (one camera, one eye).
 3. The interface: drawing P4 and its search regions (see the hand-over notes for the UI session).
    *Partly answered* (2026-11-14, steps declare their overlays,
    [PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-component-can-declare)): the pupil step draws its
-   outline and center, `glints.p1` and `dpi.p4` their spots, labelled P1 and P4, in every view.
+   outline and center, `glints.blob` and `dpi.p4` their spots, labelled P1 and P4, in every view.
    **[open]** Drawing the search regions (P1's square, P4's area inside the pupil): they aren't
    outputs, and a step's marks come only from its outputs.

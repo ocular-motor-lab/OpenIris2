@@ -1,14 +1,13 @@
 # dpi: dual Purkinje imaging
 
-Three eye stages for a dual Purkinje (DPI) tracker, after **Ryan Ressmeyer's** OpenIrisDPI plugin
+Two eye stages for a dual Purkinje (DPI) tracker, after **Ryan Ressmeyer's** OpenIrisDPI plugin
 for OpenIris ([github.com/ryan-ressmeyer/OpenIrisDPI](https://github.com/ryan-ressmeyer/OpenIrisDPI);
 Ressmeyer et al., *J. Neurosci. Methods* 2026, 110693), re-implemented from a reading of it with no
 code copied:
 
 | Stage | Gives |
 |---|---|
-| `glints.p1` | P1, the corneal reflection (`dpi/p1`), searched where the rig's light puts it (`dpi/p1_predicted`), also as the eye's glint labeled P1 |
-| `dpi.p4` | P4, the reflection from the back of the lens (`dpi/p4`), searched where P1 and the pupil put it (`dpi/p4_predicted`), and the DPI signal P4 − P1 (`dpi/p4_p1`) |
+| `dpi.p4` | P4, the reflection from the back of the lens (`dpi/p4`), searched where P1 and the pupil put it (`dpi/p4_predicted`), and the DPI signal P4 − P1 (`dpi/p4_p1`); P1 is the core's `glints.blob` (Ryan's P1 method, kept whole: the plugin reads the center of the glints' pattern, `glints_center`) |
 | `dpi.center` | the eye's center from P1 and P4 (`oi/eye/center`), which the core's slip estimator (`head.slip`) reads when it is there |
 
 The pupil comes from the core's `pupil.centroid`, which took the idea of Ryan's pupil step: the
@@ -29,9 +28,9 @@ The method, its settings and what differs from Ryan's plugin are in
 | File | |
 |---|---|
 | `plugin.cpp` | the registration |
-| `dpi.hpp`, `stages_dpi.cpp` | the algorithms and the three stages |
+| `dpi.hpp`, `stages_dpi.cpp` | the algorithms and the stages |
 | `calibration_dpi.cpp` | `gaze.dpi` |
-| `outputs/dpi/` | the definitions of `dpi/p1`, `dpi/p1_predicted`, `dpi/p4`, `dpi/p4_predicted`, `dpi/p4_p1` (generated with the plugin, registered when it loads, PLUGINS-SPEC 18.10) |
+| `outputs/dpi/` | the definitions of `dpi/p4`, `dpi/p4_predicted`, `dpi/p4_p1` (generated with the plugin, registered when it loads, PLUGINS-SPEC 18.10) |
 | `profiles/` | its three profiles, one file each (PLUGINS-SPEC 22.4) |
 | `tests/test_dpi.cpp` | tests on synthetic DPI images with known positions |
 | `tests/test_dpi_gaze.cpp` | `gaze.dpi` calibrated in the tracker on the synthetic eyes with P4 |

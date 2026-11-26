@@ -193,7 +193,7 @@ TEST_CASE("rendered eyes: where placing starts from the glints, against the glob
 }
 
 TEST_CASE("rendered eyes: where the lights put P1, against the truth (eye_glint)", "[rendered]") {
-  // Where glints.p1 looks for P1 (PLUGINS-SPEC 8.5.3): the eye in 3D whose pupil shows where it
+  // Where the glint stage looks for P1 (PLUGINS-SPEC 8.5.3): the eye in 3D whose pupil shows where it
   // does, and each light's reflection on its cornea by the law of reflection. The eye where the
   // truth puts it, and where the rig says eyes usually are (the subject's head 2 mm off it); the
   // goggles' one light and a light at the camera.

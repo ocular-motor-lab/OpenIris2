@@ -1,4 +1,4 @@
-// The dpi plugin (docs/spec/DPI-SPEC.md, PLUGINS-SPEC 17): dual Purkinje imaging. glints.p1 finds P1,
+// The dpi plugin (docs/spec/DPI-SPEC.md, PLUGINS-SPEC 17): dual Purkinje imaging. P1 is the core's glints.blob (one glint detector for the core and DPI);
 // dpi.p4 finds P4 and the DPI signal P4 − P1 (in the pupil the core's pupil.centroid finds), dpi.center the
 // eye's center, and gaze.dpi turns them into gaze.
 // The method is Ryan Ressmeyer's, from his OpenIrisDPI plugin for OpenIris, re-implemented. Its

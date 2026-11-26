@@ -11,7 +11,7 @@
     ],
     "eye": [
       "pupil.centroid.approx",
-      "glints.p1",
+      "glints.blob",
       "pupil.centroid",
       "dpi.p4"
     ]
@@ -21,6 +21,10 @@
   ],
   "settings": {
     "calibration.gaze.dpi.amplitude": 8.0,
+    "pipeline.glints.blob.blur": 2,
+    "pipeline.glints.blob.max_count": 1,
+    "pipeline.glints.blob.min_diameter": 5.0,
+    "pipeline.glints.blob.search": "model",
     "pipeline.glints.threshold": 245.0,
     "pipeline.pupil.threshold": 30.0,
     "source.spinnaker.frame_rate": 500.0
