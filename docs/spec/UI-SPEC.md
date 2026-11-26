@@ -917,7 +917,8 @@ without knowing the stage:
   boxed on the image. The place is a point output the preview names (P4), else a second one (where P4 should be, on a frame that has none: when the level is
   most wanted); no place, nothing is drawn. The pixels above a level are tinted, the level a number a step gives for the frame (`dpi/p4`'s `level`), read from
   the sample, not worked out in the interface, so a level that follows the frame's brightness is drawn as the step used it; the image is smoothed as the
-  step smooths it (the preview's smoothing setting), and the level is printed in the window. The window's size is given in mm at the eye
+  step smooths it (the preview's smoothing setting), and the level is printed in the window, with, above it, the text of a label field of the same output
+  when it is set (P4's `why`: why no P4 was found). The window's size is given in mm at the eye
   (half its side, 0.75 mm for P4), at the rig's scale; its size on the screen, 30 % of the image's shorter side. A tint can't do this
   one's job: its level is a setting, and P4's moves with the frame's mean.
 

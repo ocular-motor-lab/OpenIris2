@@ -149,7 +149,7 @@ TEST_CASE("previews: primitives, shorthands, siblings made full paths, as JSON")
   z.path = "p.p4_threshold";
   z.type = ParamType::Double;
   z.default_value = 20.0;
-  z.preview = Preview::zoom("dpi/p4", "dpi/p4_predicted", "dpi/p4", "level", 0.75).smoothed_by("p.blur");
+  z.preview = Preview::zoom("dpi/p4", "dpi/p4_predicted", "dpi/p4", "level", "why", 0.75).smoothed_by("p.blur");
   const int zoomed = s.declare(z);
   const Preview zoom = s.descriptors()[static_cast<std::size_t>(zoomed)].preview;
   REQUIRE(zoom.kind == Preview::Kind::Zoom);
@@ -157,10 +157,11 @@ TEST_CASE("previews: primitives, shorthands, siblings made full paths, as JSON")
   REQUIRE(zoom.fallback == "dpi/p4_predicted");
   REQUIRE(zoom.level_output == "dpi/p4");
   REQUIRE(zoom.level_field == "level");
+  REQUIRE(zoom.note_field == "why");
   REQUIRE(zoom.window_mm == 0.75);
   REQUIRE(zoom.blur == "p.blur");
   const auto zoom_json = to_json(zoom);
-  REQUIRE(zoom_json == nlohmann::json{{"zoom", {{"window_mm", 0.75}, {"fallback", "dpi/p4_predicted"}, {"level", {{"output", "dpi/p4"}, {"field", "level"}}}}},
+  REQUIRE(zoom_json == nlohmann::json{{"zoom", {{"window_mm", 0.75}, {"fallback", "dpi/p4_predicted"}, {"level", {{"output", "dpi/p4"}, {"field", "level"}, {"note", "why"}}}}},
                                       {"blur", "p.blur"},
                                       {"center", "dpi/p4"},
                                       {"color", "#FFD60A96"}});

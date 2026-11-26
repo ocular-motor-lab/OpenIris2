@@ -13027,9 +13027,16 @@ class App {
     const int side = 2 * half + 1;
     const oi::Rect win{static_cast<int>(std::lround(at->x)) - half, static_cast<int>(std::lround(at->y)) - half, side, side};
     double level = oi::kNaN;
+    std::string note;  // why the step found nothing, when it says
     if (const auto out = oi::read_output_of_view(*sample, pv.level_output, view, false)) {
       const oi::FieldDef* nf = oi::find_field(*out->def, pv.level_field);
       if (nf && nf->type == oi::FieldType::Number) std::memcpy(&level, out->data + nf->offset, sizeof level);
+      const oi::FieldDef* wf = pv.note_field.empty() ? nullptr : oi::find_field(*out->def, pv.note_field);
+      if (wf && wf->type == oi::FieldType::Label) {
+        oi::Label k = oi::kNoLabel;
+        std::memcpy(&k, out->data + wf->offset, sizeof k);
+        if (k >= 0 && static_cast<std::size_t>(k) < wf->values.size()) note = wf->values[static_cast<std::size_t>(k)];
+      }
     }
     const bool smooth = blur >= 1;
     if (smooth) tint_smoothed_.compute(oi::EyeImage{&f, eye, r, {}}, win, static_cast<int>(blur));
@@ -13078,6 +13085,13 @@ class App {
     if (std::isnan(level)) std::snprintf(text, sizeof text, "No level");
     else std::snprintf(text, sizeof text, "Level %.1f", level);
     chip(ImVec2(q0.x + 6, q1.y - 32), text, color | IM_COL32_A_MASK);
+    if (!note.empty()) {
+      // The reason is longer than the window: ending with it, not past it, and always on the image.
+      ImGui::PushFont(ui::fonts().small);
+      const float width = ImGui::CalcTextSize(note.c_str()).x + 14.0f + 16.0f;
+      ImGui::PopFont();
+      chip(ImVec2(std::max(p0.x + 4.0f, std::min(q0.x + 6.0f, q1.x - 6.0f - width)), q1.y - 64), note.c_str(), col::kWarn);
+    }
   }
 
   // ---- The Cameras tab (UI-SPEC 5.2) ----

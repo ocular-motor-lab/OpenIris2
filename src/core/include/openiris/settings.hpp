@@ -73,9 +73,10 @@ struct Preview {
   /// Zoom: a window onto the image, magnified in the corner of it farthest from the window, around the place `center` names (else `fallback`'s: where a spot should be
   /// on a frame that has none), `window_mm` the half of its side at the eye. The pixels above a level are tinted: the number a step gives (field `level_field` of the
   /// output `level_output`, as the step worked it out for the frame, so a level that follows the frame's brightness is drawn as it is used), on the image
-  /// smoothed by `blur` as the step does. P4's threshold is one (DPI-SPEC 7).
+  /// smoothed by `blur` as the step does; `note_field`, a label field of the same output, has its value's text printed above the level when it is set (why a spot
+  /// isn't found). P4's threshold is one (DPI-SPEC 7).
   std::string fallback;
-  std::string level_output, level_field;
+  std::string level_output, level_field, note_field;
   double window_mm = 0;
   std::uint32_t color = 0;  ///< 0xRRGGBBAA.
 
@@ -99,8 +100,9 @@ struct Preview {
     return p;
   }
   static Preview circle_of(Size size, std::string center = {}, std::uint32_t color = kCyan, std::string setting = {});
-  /// A magnified window around `center` (else `fallback`), `window_mm` half its side, the pixels above the number `level_output`'s `level_field` gives tinted.
-  static Preview zoom(std::string center, std::string fallback, std::string level_output, std::string level_field, double window_mm,
+  /// A magnified window around `center` (else `fallback`), `window_mm` half its side, the pixels above the number `level_output`'s `level_field` gives tinted,
+  /// and the text of its label `note_field` (empty: none) when it is set.
+  static Preview zoom(std::string center, std::string fallback, std::string level_output, std::string level_field, std::string note_field, double window_mm,
                       std::uint32_t color = with_alpha(kYellow, 150));
   static Preview range(Circle min, Circle max, std::string center = {}, std::uint32_t color = kBlue);
 
@@ -115,7 +117,7 @@ const char* to_string(Preview::Size size);
 /// As JSON for the component catalog, settings named by path, this setting's omitted: {"tint":
 /// "below", "blur": "pipeline.pupil.blur"}, {"tint": "band", "level": "pipeline.pupil.threshold"}, {"circle": {"size":
 /// "diameter"}, "center": "oi/pupil/center"}, {"range": {"min": {…}, "max": {…}}}, {"zoom": {"window_mm": 0.75, "fallback": "dpi/p4_predicted",
-/// "level": {"output": "dpi/p4", "field": "level"}}, "center": "dpi/p4", "blur": "pipeline.dpi.blur"}; "color" as "#RRGGBBAA". Null when empty.
+/// "level": {"output": "dpi/p4", "field": "level", "note": "why"}}, "center": "dpi/p4", "blur": "pipeline.dpi.blur"}; "color" as "#RRGGBBAA". Null when empty.
 nlohmann::json to_json(const Preview& p);
 /// The opposite, for a remote interface: a preview from that JSON (empty for null).
 Preview preview_from_json(const nlohmann::json& j);
