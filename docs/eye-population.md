@@ -22,7 +22,7 @@ source.** The tags:
 
 ## 1. The entry
 
-**In the program** (2026-11-24): this is the `human` population (`src/core/src/eye_population.cpp`), the default of the setting
+**In the program** (2026-11-24): this is the `human` population (`src/core/eye_model/eye_population.cpp`), the default of the setting
 `subject.population`; `le-grand` is the schematic eye with one center of rotation that the rendered and synthetic eyes are drawn from. A source
 that draws eyes says which, and the setting follows it. Plugins add more (`EyePopulations::instance().add`).
 

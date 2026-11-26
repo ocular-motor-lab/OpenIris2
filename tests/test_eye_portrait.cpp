@@ -1,4 +1,4 @@
-// A kind of eye drawn (src/core/src/eye_portrait.cpp; PLUGINS-SPEC 8.5.4, the Eye model tab): both eyes from the front, looking at infinity, a light just below
+// A kind of eye drawn (src/core/eye_model/eye_portrait.cpp; PLUGINS-SPEC 8.5.4, the Eye model tab): both eyes from the front, looking at infinity, a light just below
 // the camera.
 #include <catch2/catch_test_macros.hpp>
 
