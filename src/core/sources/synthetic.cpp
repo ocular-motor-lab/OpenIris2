@@ -248,6 +248,8 @@ bool SyntheticEyeSource::grab_full_frame(int camera, Frame& frame) {
   info.role = FrameRole::Eye;
   info.roi = sensor;
   info.source_position = -1;
+  info.exposure_ms = cam.exposure_ms;  // what it simulates
+  info.gain_db = cam.gain_db;
   return true;
 }
 
@@ -286,6 +288,22 @@ Capabilities SyntheticEyeSource::capabilities() const {
   c.movable_roi = true;
   c.exposure_control = true;
   return c;
+}
+
+std::optional<CameraReport> SyntheticEyeSource::report(int camera) const {
+  if (camera < 0 || camera > 1) return std::nullopt;
+  std::lock_guard lock(params_mutex_);
+  refresh_params();  // as the settings are now: what the next frame is drawn with
+  const auto& cam = params_.cameras[static_cast<std::size_t>(camera)];
+  CameraReport r;
+  r.device = camera == 0 ? "synthetic left" : "synthetic right";
+  r.sensor_width = params_.width;
+  r.sensor_height = params_.height;
+  r.roi = synthetic_roi(params_, camera);
+  r.exposure_ms = cam.exposure_ms;
+  r.gain_db = cam.gain_db;
+  r.note = simulated_camera_note(cam.roi, r.roi, params_.frame_rate, 1.0 / synthetic_period(params_));
+  return r;
 }
 
 std::array<EyeRegion, kEyeCount> SyntheticEyeSource::eye_mapping() const {
@@ -352,7 +370,7 @@ void SyntheticEyeSource::declare_settings(Settings& settings) {
   }
 }
 
-void SyntheticEyeSource::refresh_params() {
+void SyntheticEyeSource::refresh_params() const {
   if (!settings_) return;
   auto snap = settings_->snapshot();
   auto get = [&](const char* path, double& out) {
@@ -457,6 +475,8 @@ bool SyntheticEyeSource::grab(int camera, Frame& frame) {
   info.host_timestamp = now();
   info.roi = roi;
   info.source_position = -1;
+  info.exposure_ms = cam.exposure_ms;  // what it simulates
+  info.gain_db = cam.gain_db;
   return true;
 }
 

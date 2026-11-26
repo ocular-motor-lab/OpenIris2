@@ -176,7 +176,7 @@ int camera_of(const fs::path& file) {
 
 }  // namespace
 
-OividReader::OividReader(const fs::path& file) : in_(file, std::ios::binary) {
+OividReader::OividReader(const fs::path& file) : file_(file), in_(file, std::ios::binary) {
   if (!in_) throw std::runtime_error("can't open " + file.string());
   std::uint8_t h[kHeaderSize];
   if (in_.read(reinterpret_cast<char*>(h), 4) && std::memcmp(h, "RIFF", 4) == 0) {
@@ -275,6 +275,20 @@ OividReader::OividReader(const fs::path& file) : in_(file, std::ios::binary) {
 
 OividReader::~OividReader() { ZSTD_freeDCtx(static_cast<ZSTD_DCtx*>(dctx_)); }
 
+void OividReader::read_rows() {
+  rows_read_ = true;
+  try {
+    const fs::path folder = file_.parent_path();
+    auto all = read_frames_tsv(folder / (session_name(folder) + "_frames.tsv"));
+    const auto mine = all.find(header_.camera);
+    if (mine == all.end()) return;
+    rows_.reserve(mine->second.size());
+    for (const auto& r : mine->second) rows_.push_back({r.info.frame_number, r.info.lines, r.info.exposure_ms, r.info.gain_db});
+  } catch (const std::exception&) {
+    // Not in a session folder, or no _frames.tsv: the camera's lines, exposure and gain are not known.
+  }
+}
+
 void OividReader::read(std::size_t i, Frame& frame) {
   const OividRecord& r = records_.at(i);
   if (avi_) {
@@ -296,6 +310,15 @@ void OividReader::read(std::size_t i, Frame& frame) {
                                             buffer_.data(), buffer_.size());
   if (ZSTD_isError(n) || n != raw) throw std::runtime_error("corrupt frame in recording");
   frame.mutable_info() = r.info;
+  // What the record doesn't hold: from the camera's row i, if it is this frame's (a recording cut
+  // short, or a row lost, leaves the frame as the record says: no lines, exposure and gain unknown).
+  if (!rows_read_) read_rows();
+  if (i < rows_.size() && rows_[i].frame_number == r.info.frame_number) {
+    FrameInfo& info = frame.mutable_info();
+    info.lines = rows_[i].lines;
+    info.exposure_ms = rows_[i].exposure_ms;
+    info.gain_db = rows_[i].gain_db;
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -884,7 +907,7 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
     samples_ << header << '\n';
   }
   events_ << "host_time\thappened_time\tframe_number\tsource\ttype\tmessage\tdata\n";
-  frames_tsv_ << "camera\tframe_number\tsource_position\thw_timestamp\thost_time\troi_x\troi_y\twidth\theight\tlines\n";
+  frames_tsv_ << "camera\tframe_number\tsource_position\thw_timestamp\thost_time\troi_x\troi_y\twidth\theight\tlines\texposure_ms\tgain_db\n";
 
   if (config_.shapes && !table_->shapes().empty()) {
     shapes_.open(path("_shapes.bin"), std::ios::binary);
@@ -1168,10 +1191,18 @@ void Recorder::pipeline_write() {
 }
 
 void Recorder::write_frame_lines(int camera, const FrameInfo& i, int width, int height) {
-  char buf[256];
-  std::snprintf(buf, sizeof buf, "%d\t%llu\t%lld\t%.6f\t%.6f\t%d\t%d\t%d\t%d\t%d\n", camera,
+  // What the camera used for the frame, `NaN` where it can't say (as the samples file writes a missing value).
+  auto number = [](char* out, std::size_t size, double v) {
+    if (std::isnan(v)) std::snprintf(out, size, "NaN");
+    else std::snprintf(out, size, "%.6f", v);
+  };
+  char exposure[32], gain[32];
+  number(exposure, sizeof exposure, i.exposure_ms);
+  number(gain, sizeof gain, i.gain_db);
+  char buf[320];
+  std::snprintf(buf, sizeof buf, "%d\t%llu\t%lld\t%.6f\t%.6f\t%d\t%d\t%d\t%d\t%d\t%s\t%s\n", camera,
                 static_cast<unsigned long long>(i.frame_number), static_cast<long long>(i.source_position),
-                i.hw_timestamp, i.host_timestamp, i.roi.x, i.roi.y, width, height, static_cast<int>(i.lines));
+                i.hw_timestamp, i.host_timestamp, i.roi.x, i.roi.y, width, height, static_cast<int>(i.lines), exposure, gain);
   frames_tsv_ << buf;
 }
 

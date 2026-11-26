@@ -1445,6 +1445,23 @@ std::array<EyeRegion, kEyeCount> Tracker::eye_mapping() const {
 
 std::string Tracker::default_camera_view(int camera) const { return camera_view_of(*source_, camera); }
 
+namespace {
+
+/// A camera's report as source.describe gives it: a value the camera can't say is null.
+Json camera_report_json(const CameraReport& r) {
+  auto number = [](double v) { return std::isfinite(v) ? Json(v) : Json(nullptr); };
+  Json out = {{"device", r.device},
+              {"sensor", {{"width", r.sensor_width}, {"height", r.sensor_height}}},
+              {"exposure_ms", number(r.exposure_ms)},
+              {"gain_db", number(r.gain_db)}};
+  if (!r.serial.empty()) out["serial"] = r.serial;
+  if (!r.roi.empty()) out["roi"] = {{"x", r.roi.x}, {"y", r.roi.y}, {"width", r.roi.width}, {"height", r.roi.height}};
+  if (!r.note.empty()) out["note"] = r.note;
+  return out;
+}
+
+}  // namespace
+
 Json Tracker::source_contract() const {
   // What the source's step gives (PLUGINS-SPEC 9.1): its own outputs and the cameras' model, as
   // declared. Read first, so the profile's lock is never taken under the source's.
@@ -1469,13 +1486,16 @@ Json Tracker::source_contract() const {
     }
     const CameraInfo& cam = cams[static_cast<std::size_t>(c)];
     // What an interface needs to draw it (ENGINE-SPEC 5.7): its sensor's size, its rate, its role.
-    out["cameras"].push_back({{"name", cam.name},
-                              {"sees", view},
-                              {"role", to_string(cam.role)},
-                              {"width", cam.width},
-                              {"height", cam.height},
-                              {"frame_rate", cam.frame_rate},
-                              {"color", cam.color}});
+    Json entry = {{"name", cam.name},
+                  {"sees", view},
+                  {"role", to_string(cam.role)},
+                  {"width", cam.width},
+                  {"height", cam.height},
+                  {"frame_rate", cam.frame_rate},
+                  {"color", cam.color}};
+    // What the camera says it applied of what was asked (PLUGINS-SPEC 8.15); a camera that can't say has none.
+    if (const auto report = source_->report(c)) entry["report"] = camera_report_json(*report);
+    out["cameras"].push_back(std::move(entry));
   }
   // The cameras' images as each camera sees now (a camera's view changed while idle shows at once;
   // the step declares them again when tracking starts), then the rest.
@@ -6563,7 +6583,9 @@ void Tracker::register_commands() {
                  }});
   commands_.add({"source.describe",
                  "What the source produces, from its cameras and what each sees: {\"id\", \"outputs\", \"cameras\" "
-                 "(name, sees, role, sensor width and height, frame rate), \"capabilities\", \"views\" (every view: its "
+                 "(name, sees, role, sensor width and height, frame rate, and the camera's own `report` when it gives "
+                 "one: device, serial, sensor, roi, exposure_ms and gain_db as it applied them, null where it can't "
+                 "say, and a note where they differ from what was asked), \"capabilities\", \"views\" (every view: its "
                  "eye, camera and region, corners when a stage gives them; the left eye's first, each eye's in camera "
                  "order), \"eyes\" (each eye's first view; camera -1 when no camera sees it)}.",
                  StateSet::all(), [this](const Json&) {

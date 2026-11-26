@@ -333,7 +333,12 @@ The interface lists what the **engine's** build has, never its own:
   eye is (`eyes`: camera, region, corners). It replaces `source()->cameras()` and `eye_mapping()`.
   *As built,* a camera's hardware ROI isn't in it: each camera has its name, what it sees, its
   role, sensor size, frame rate and whether it gives color; the views have each eye's region and
-  corners.
+  corners. A camera also has its **`report`** when its source gives one
+  ([PLUGINS-SPEC 8.15](PLUGINS-SPEC.md#815-the-rig-is-settings-sources-deliver-frames-draft),
+  `FrameSource::report`, not blocking): `device`, `serial` (where there is one), `sensor` (width, height),
+  `roi` (the window it sends now), `exposure_ms` and `gain_db` as it applied them (`null` where it can't
+  say), and a `note` where they differ from what was asked ("exposure limited by the frame rate"). The
+  settings stay what was requested; each frame carries the same two values (`FrameInfo`).
 
 ### 5.8 Images and samples for display
 

@@ -1122,6 +1122,28 @@ class App {
     }
     return out;
   }
+  /// What each camera says it applied (source.describe's `report`, PLUGINS-SPEC 8.15), in camera order; none for a
+  /// camera that gives no report. A value it can't say is NaN.
+  [[nodiscard]] std::vector<std::optional<oi::CameraReport>> camera_reports() {
+    std::vector<std::optional<oi::CameraReport>> out;
+    const auto source = client_->query("source.describe");
+    for (const auto& c : source->at("cameras")) {
+      if (!c.contains("report") || !c["report"].is_object()) {
+        out.emplace_back();
+        continue;
+      }
+      const auto& j = c["report"];
+      auto number = [&](const char* key) { return j.contains(key) && j[key].is_number() ? j[key].get<double>() : oi::kNaN; };
+      oi::CameraReport r;
+      r.device = j.value("device", std::string());
+      r.serial = j.value("serial", std::string());
+      r.exposure_ms = number("exposure_ms");
+      r.gain_db = number("gain_db");
+      r.note = j.value("note", std::string());
+      out.push_back(std::move(r));
+    }
+    return out;
+  }
   /// Every view (source.describe): its eye, camera and region; the left eye's first, each eye's in
   /// camera order, as the samples have them (PLUGINS-SPEC 19.4).
   [[nodiscard]] std::vector<oi::EyeRegion> views_list() {
@@ -13093,6 +13115,7 @@ class App {
     const auto views = views_list();
     const auto mapping = first_views(views);
     const auto cams = cameras();
+    const auto reports = camera_reports();
     // Every camera: its whole sensor, the frame where its ROI is, the eye regions on it. Up to
     // three in a row (six cameras: two rows).
     const std::size_t n = frames.size();
@@ -13228,6 +13251,10 @@ class App {
       ImGui::SetCursorScreenPos(ImVec2(cell0.x, p0.y + sz.y + 8));
       ImGui::AlignTextToFramePadding();
       ImGui::Text("Camera %zu", c);
+      const std::optional<oi::CameraReport>& report = c < reports.size() ? reports[c] : std::nullopt;
+      if (report && !report->device.empty() && ImGui::IsItemHovered()) {
+        ui::tooltip("%s%s%s", report->device.c_str(), report->serial.empty() ? "" : ", serial ", report->serial.c_str());
+      }
       ImGui::SameLine(0, 10);
       ImGui::TextColored(col::vec(col::kTextDim), "sees");
       ImGui::SameLine();
@@ -13262,6 +13289,8 @@ class App {
                       "stimulus computer. Recorded in the frames file (lines column). Wiring: docs/hardware.md.");
         }
       }
+      // Where the camera cut what was asked (the exposure by the frame rate, a window by the sensor): what it says.
+      if (report && !report->note.empty()) ui::caption("%s", report->note.c_str());
       const oi::Value turn = value_of(oi::camera_rig_prefix(static_cast<int>(c)) + "rotation");
       const bool turned = std::holds_alternative<std::string>(turn) && std::get<std::string>(turn) != "0";
       if (has_roi && turned) {
@@ -13285,6 +13314,7 @@ class App {
           for (const int i : mine) {
             const auto& d = descs[static_cast<std::size_t>(i)];
             draw_setting_row(d, snap->value(i), humanize(d.path.substr(d.path.rfind('.') + 1)));
+            if (report) draw_applied_beside(d, snap->value(i), *report);
           }
           ImGui::EndTable();
         }
@@ -13316,6 +13346,24 @@ class App {
     std::size_t k = at + 7, e = k;
     while (e < path.size() && std::isdigit(static_cast<unsigned char>(path[e]))) ++e;
     return e > k && e < path.size() && path[e] == '.' ? std::stoi(path.substr(k, e - k)) : -1;
+  }
+
+  /// Under the row of a camera's exposure or gain (the source's setting, what was requested): what the camera
+  /// applied, when it isn't that (PLUGINS-SPEC 8.15). Nothing where the camera can't say or applied what was asked.
+  void draw_applied_beside(const oi::ParamDesc& d, const oi::Value& requested, const oi::CameraReport& report) {
+    const bool exposure = d.path.size() > 9 && d.path.compare(d.path.size() - 9, 9, ".exposure") == 0;
+    const bool gain = d.path.size() > 5 && d.path.compare(d.path.size() - 5, 5, ".gain") == 0;
+    const double* asked = std::get_if<double>(&requested);
+    if (!(exposure || gain) || !asked || d.path.rfind("source.", 0) != 0) return;
+    const double applied = exposure ? report.exposure_ms : report.gain_db;
+    if (!(exposure ? oi::exposure_differs(*asked, applied) : oi::gain_differs(*asked, applied))) return;
+    ImGui::TableNextRow();
+    ImGui::TableNextColumn();
+    ImGui::TableNextColumn();
+    ImGui::TextColored(col::vec(col::kTextDim), "applied %.3g %s", applied, exposure ? "ms" : "dB");
+    if (ImGui::IsItemHovered()) {
+      ui::tooltip("What the camera used, which isn't what was requested above%s%s.", report.note.empty() ? "" : ": ", report.note.c_str());
+    }
   }
 
   /// The current source's hardware ROI on a camera: the rectangle group it declares on it.

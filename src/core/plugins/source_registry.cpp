@@ -1,3 +1,6 @@
+#include <cstdio>
+#include <string>
+
 #include <nlohmann/json.hpp>
 
 #include "openiris/plugin_loader.hpp"
@@ -5,6 +8,21 @@
 #include "openiris/source.hpp"
 
 namespace oi {
+
+std::string simulated_camera_note(const Rect& asked_roi, const Rect& roi, double asked_rate, double rate) {
+  std::string note;
+  if (!asked_roi.empty() && !(asked_roi == roi)) {
+    note = "window cut to fit the sensor: " + std::to_string(roi.width) + " x " + std::to_string(roi.height) + " at " +
+           std::to_string(roi.x) + ", " + std::to_string(roi.y) + " (asked " + std::to_string(asked_roi.width) + " x " +
+           std::to_string(asked_roi.height) + " at " + std::to_string(asked_roi.x) + ", " + std::to_string(asked_roi.y) + ")";
+  }
+  if (rate > 0 && asked_rate > 0 && rate < asked_rate * (1 - 1e-9)) {
+    char buf[96];
+    std::snprintf(buf, sizeof buf, "frame rate limited by the exposure: %.4g Hz (asked %.4g Hz)", rate, asked_rate);
+    note += (note.empty() ? "" : "; ") + std::string(buf);
+  }
+  return note;
+}
 
 std::vector<EyeRegion> FrameSource::views() const {
   std::vector<EyeRegion> out;

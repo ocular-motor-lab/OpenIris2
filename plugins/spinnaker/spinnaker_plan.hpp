@@ -4,12 +4,14 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "openiris/frameset.hpp"
+#include "openiris/source.hpp"
 
 namespace oi::spinnaker {
 
@@ -19,6 +21,29 @@ inline constexpr int kMaxSpinCameras = kMaxCameras;
 /// What one USB 3 host controller carries, at most (bytes per second): about 320 to 380 MB/s
 /// depending on the controller, of USB 3's 5 Gb/s. Cameras on one controller share it.
 inline constexpr double kUsb3ControllerBytesPerSecond = 380e6;
+
+/// The exposure a camera is asked for, in µs, before its own range limits it: `asked_ms` 0 asks for as long as
+/// the frame rate allows (the frame period less 0.5 ms); no exposure is longer than the period less 0.1 ms.
+inline double exposure_us_asked(double asked_ms, double frame_rate) {
+  const double period_us = 1e6 / frame_rate;
+  const double want = asked_ms * 1000.0;
+  return want > 0 ? std::min(want, period_us - 100.0) : period_us - 500.0;
+}
+
+/// The note of a camera's report (CameraReport::note) where what it applied differs from what was asked,
+/// empty where it doesn't: an exposure the frame rate or the camera's range cut, a gain its range cut.
+/// `asked_exposure_ms` 0 asks for the longest the frame rate allows: no note for that. A value the camera
+/// couldn't read back (NaN) says nothing.
+inline std::string applied_note(double asked_exposure_ms, double applied_exposure_ms, double frame_rate, double asked_gain_db,
+                                double applied_gain_db) {
+  std::string note;
+  if (asked_exposure_ms > 0 && exposure_differs(asked_exposure_ms, applied_exposure_ms)) {
+    const bool by_rate = exposure_us_asked(asked_exposure_ms, frame_rate) < asked_exposure_ms * 1000.0;
+    note = by_rate ? "exposure limited by the frame rate" : "exposure limited to the camera's range";
+  }
+  if (gain_differs(asked_gain_db, applied_gain_db)) note += (note.empty() ? "" : "; ") + std::string("gain limited to the camera's range");
+  return note;
+}
 
 /// "camera 0" … "camera 7": the choices of source.spinnaker.leader.
 inline std::vector<std::string> leader_choices() {

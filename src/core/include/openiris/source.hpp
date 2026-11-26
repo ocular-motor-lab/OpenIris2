@@ -12,9 +12,12 @@
 // re-processes it (spec 16).
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -53,6 +56,36 @@ struct CameraInfo {
   bool color = false;
 };
 
+/// What a camera says of itself (PLUGINS-SPEC 8.15), asked for with FrameSource::report(), not sent with
+/// each frame (a frame carries FrameInfo's exposure and gain): the device, and what it applied of what
+/// was asked of it. A setting stays what was requested; this is what the camera did with it.
+struct CameraReport {
+  std::string device;  ///< What the device is, for people ("Blackfly S BFS-U3-16S2M", "synthetic left").
+  std::string serial;  ///< Its serial number; empty where a device has none.
+  int sensor_width = 0;   ///< The whole sensor's size (0: not known).
+  int sensor_height = 0;
+  Rect roi;            ///< The window of the sensor it sends now; empty: not known.
+  double exposure_ms = std::numeric_limits<double>::quiet_NaN();  ///< Applied; NaN: it can't say.
+  double gain_db = std::numeric_limits<double>::quiet_NaN();      ///< Applied; NaN: it can't say.
+  /// Why the window, exposure, gain or frame rate differ from what was asked, for people ("exposure
+  /// limited by the frame rate"); empty when they don't.
+  std::string note;
+};
+
+/// Whether the exposure (ms) or gain (dB) a camera applied is not what was asked. A camera rounds to its steps, so
+/// a few µs or hundredths of a dB are no difference; a value it can't say (NaN) is none.
+[[nodiscard]] inline bool exposure_differs(double asked_ms, double applied_ms) {
+  return std::isfinite(applied_ms) && std::abs(applied_ms - asked_ms) > std::max(0.005, 0.005 * asked_ms);
+}
+[[nodiscard]] inline bool gain_differs(double asked_db, double applied_db) {
+  return std::isfinite(applied_db) && std::abs(applied_db - asked_db) > 0.05;
+}
+
+/// The note of a simulated camera's report (CameraReport::note): what it limited of what was asked,
+/// a window the sensor can't give or a frame rate the exposure doesn't allow, joined by "; ". `asked_roi`
+/// empty: the whole sensor was asked for.
+[[nodiscard]] std::string simulated_camera_note(const Rect& asked_roi, const Rect& roi, double asked_rate, double rate);
+
 /// The fixed list of capabilities (spec 12.2).
 struct Capabilities {
   bool seekable = false;
@@ -82,6 +115,11 @@ class FrameSource {
   [[nodiscard]] virtual std::vector<EyeRegion> views() const;
   /// The eye camera `camera` sees (0 left, 1 right), as its views say; −1 when it sees both, or none.
   [[nodiscard]] int eye_seen_by(int camera) const;
+  /// Optional (PLUGINS-SPEC 8.15): what camera `camera` is and what it applied of what was asked of it
+  /// (source.describe gives it to interfaces). Called from any thread, while the source runs or is
+  /// being opened: it must not block, so a source whose own lock is held through open() keeps the
+  /// report under another. Default: none (a camera or file that can't say).
+  [[nodiscard]] virtual std::optional<CameraReport> report(int camera) const { return std::nullopt; }
 
   /// Declares the source's own settings (under "source.<name>.").
   virtual void declare_settings(Settings& settings) {}

@@ -38,6 +38,7 @@ add_executable(openiris_tests
   test_pupil.cpp
   test_profiles.cpp
   test_recording.cpp
+  test_camera_report.cpp
   test_regression.cpp
   test_rendered_eye.cpp
   test_eye_surfaces.cpp

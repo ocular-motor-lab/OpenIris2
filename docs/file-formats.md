@@ -214,8 +214,8 @@ its maximum), `interrupted` (tracking stopped, or the samples jumped: a seek).
 ## Frame timing: `_frames.tsv`
 
 One row per camera per recorded frame: `camera`, `frame_number`, `source_position`,
-`hw_timestamp`, `host_time`, `roi_x`, `roi_y`, `width`, `height`, `lines`. Row i of a camera is
-frame i of its video.
+`hw_timestamp`, `host_time`, `roi_x`, `roi_y`, `width`, `height`, `lines`, `exposure_ms`,
+`gain_db`. Row i of a camera is frame i of its video.
 
 **Lost frames.** `frame_number` is the camera's own count (with FLIR cameras, the frame ID the
 camera gives each exposure, counted from the first frame the session saw), so every frame the
@@ -231,6 +231,22 @@ in `frame_number`.
 `lines` is the state of the camera's digital input lines at the end
 of the exposure, bit i for line i (Teledyne cameras; line 0 is free for a sync signal, see
 [hardware.md](hardware.md)), or -1 if the camera doesn't report them.
+
+`exposure_ms` and `gain_db` are what the camera **actually used** for the frame: its exposure time in
+milliseconds and its gain in dB, **not what was asked** (the profile's `source.<name>.camera<N>.exposure`
+and `.gain` stay what was requested; a camera cuts a request to its range, its steps and the frame
+rate). The same as a frame's region (`roi_x`, `roi_y`, `width`, `height`) is what the camera sent,
+whatever was asked for. **`NaN` is written where the camera can't say**, as in the samples file; never
+the setting, nor 0, in its place. A Teledyne camera gives what it reports (with each frame if the model
+sends it, else what it reports after the value was set; its automatic exposure and gain are off); the
+synthetic and rendered eyes give what they simulate; a webcam, a headset, a video file and a recording of
+a source that didn't say give `NaN`. A file from before these columns has no such cells: they read as `NaN`,
+as a blank cell does (a program reading it should take both as a missing value: pandas and MATLAB's
+`readtable` do).
+
+An `.oivid` holds each frame's number, times, region and size, not these three: a recording plays them
+back from this file (row i of the camera is frame i; a frame whose row is missing or isn't its own plays
+with `lines` -1 and `NaN`).
 
 ## Shapes: `_shapes.bin`
 
