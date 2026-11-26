@@ -288,8 +288,7 @@ TEST_CASE("dpi on the goggles' rendered eyes: P1 isn't the lit skin, P4 isn't P1
   p1p.max_diameter = 20;  // P1 size set for this camera: P1 is about 10 px across, patches of lit skin 30
   dpi::P1Params unlimited = p1p;
   unlimited.max_diameter = 1000;
-  dpi::P4Params p4p;
-  p4p.background = 60;  // the pupil threshold's default
+  dpi::P4Params p4p;  // the default threshold: 20 gray levels above the pupil's average (about 29 here, P4's level 49)
   int on_skin = 0, on_edge = 0, p4_near_edge = 0, frames = 0, default_size_wrong = 0;
   double worst_p1 = 0, worst_p4 = 0, worst_prediction = 0, worst_lights = 0, worst_p4_prediction = 0, worst_p4_near = 0;
   double mm_per_px = 0, pupil_radius = 0;

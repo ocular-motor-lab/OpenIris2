@@ -141,7 +141,7 @@ Ellipse ellipse_of(const PupilMeasure& m) { return moment_ellipse(m.cx, m.cy, m.
 dpi::P1Params p1_params() { return {}; }
 dpi::P4Params p4_params() {
   dpi::P4Params p;
-  p.background = 70;
+  p.threshold = 50;  // the scenes' pupil is 20 gray: P4's level is 70, halfway to the iris
   return p;
 }
 
@@ -440,7 +440,7 @@ TEST_CASE("P4 is searched around where it should be: a dim P4 is found by a brig
   Rendered r;
   dpi::Workspace w;
   Scene s;
-  s.p4_amplitude = 90;  // dim: about 12 above the background once smoothed, the fleck 50
+  s.p4_amplitude = 90;  // dim: about 12 above P4's level once smoothed, the fleck 50
   s.fleck_amplitude = 150;
   r.render(s);
   Ellipse pupil;
@@ -460,6 +460,36 @@ TEST_CASE("P4 is searched around where it should be: a dim P4 is found by a brig
     const auto any = dpi::find_p4(r.image(), pupil, {s.p1_x, s.p1_y}, p, w, where);
     REQUIRE(any.good());
     CHECK(distance(any.x, any.y, s.fleck_x, s.fleck_y) < 0.1);
+  }
+}
+
+TEST_CASE("P4's level follows the pupil's brightness: the same P4 is found over a dark or a bright pupil") {
+  // The level is the pupil's average plus the setting (20 gray levels by default), worked out every frame: a pupil that brightens (the room's light, the exposure,
+  // the gain) takes it along. A level fixed at 70 would have all of a pupil of 80 or 100 above it.
+  Rendered r;
+  dpi::Workspace w;
+  const dpi::P4Params p;  // the defaults
+  for (const double pupil_level : {5.0, 20.0, 50.0, 80.0, 100.0}) {
+    Scene s;
+    s.pupil_level = pupil_level;
+    s.iris_level = 160;  // brighter than every pupil here
+    r.render(s);
+    Ellipse pupil;
+    pupil.center = {s.pupil_x, s.pupil_y};
+    pupil.major = 2 * s.pupil_a;
+    pupil.minor = 2 * s.pupil_b;
+    pupil.angle = s.pupil_angle;
+    const auto p4 = dpi::find_p4(r.image(), pupil, {s.p1_x, s.p1_y}, p, w);
+    INFO("pupil at " << pupil_level << " gray levels");
+    REQUIRE(p4.good());
+    CHECK(distance(p4.x, p4.y, s.p4_x, s.p4_y) < 0.1);
+    CHECK(p4.size > 1);
+    CHECK(p4.size < 6);
+    // The setting is the offset above the average: P4 is about 76 gray levels over the pupil once smoothed (110 × 1.5² / (1.5² + 1)), so a threshold above that
+    // leaves nothing above the level, over a dark pupil as over a bright one.
+    dpi::P4Params high = p;
+    high.threshold = 90;
+    CHECK(dpi::find_p4(r.image(), pupil, {s.p1_x, s.p1_y}, high, w).status == Status::Failed);
   }
 }
 
@@ -490,7 +520,7 @@ TEST_CASE("P4's spot must lie inside the pupil: one that reaches outside it at a
     s.p4_x = at.x;
     s.p4_y = at.y;
     s.p4_sigma = 3;
-    s.p4_amplitude = 200;  // 3 px inside the edge, still well above the background
+    s.p4_amplitude = 200;  // 3 px inside the edge, still well above P4's level
     r.render(s);
     CHECK(dpi::find_p4(r.image(), pupil, {s.p1_x, s.p1_y}, p4_params(), w).status == Status::Failed);
   }
@@ -703,7 +733,8 @@ TEST_CASE("the DPI stages are in components.describe, with their outputs and set
   CHECK_FALSE(has(settings(p4), "pipeline.dpi.p4.roi_radius"));  // nor is P4
   CHECK(has(settings(p4), "pipeline.dpi.p4.edge_margin"));
   CHECK(has(settings(p4), "pipeline.dpi.p4.search_radius"));
-  CHECK(has(settings(p4), "pipeline.pupil.threshold"));  // P4's background, shared with the pupil
+  CHECK(has(settings(p4), "pipeline.dpi.p4.threshold"));  // P4's own: gray levels above the pupil's average
+  CHECK_FALSE(has(settings(p4), "pipeline.pupil.threshold"));  // not the pupil's
 }
 
 TEST_CASE("the DPI rig profile's stages fit together, with Ryan's settings") {

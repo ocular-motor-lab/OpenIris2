@@ -99,6 +99,8 @@ Spot find_p4(const EyeImage& image, const Ellipse& pupil, Point p1, const P4Para
     return static_cast<std::size_t>(y - box.y) * static_cast<std::size_t>(box.width) + static_cast<std::size_t>(x - box.x);
   };
   bool any_searched = false;
+  double searched_sum = 0;  // the smoothed brightness over the searched pixels, for P4's level
+  long searched_count = 0;
   for (int y = box.y; y < box.y + box.height; ++y) {
     for (int x = box.x; x < box.x + box.width; ++x) {
       const double dx = x - pupil.center.x;
@@ -111,6 +113,8 @@ Spot find_p4(const EyeImage& image, const Ellipse& pupil, Point p1, const P4Para
       } else if ((u * u) / (a * a) + (v * v) / (b * b) <= 1.0) {
         place = kSearched;
         any_searched = true;
+        searched_sum += sm.at(x, y);
+        ++searched_count;
       } else if ((u * u) / (A * A) + (v * v) / (B * B) <= 1.0) {
         place = kInside;
       }
@@ -118,6 +122,9 @@ Spot find_p4(const EyeImage& image, const Ellipse& pupil, Point p1, const P4Para
     }
   }
   if (!any_searched) return failed;
+  // P4's level: the average brightness of the pupil pixels it is searched in, plus the setting. Worked out every frame, so it follows the pupil's brightness
+  // (the light, the exposure, the gain), not a fixed gray level.
+  const double level = searched_sum / static_cast<double>(searched_count) + p.threshold;
   auto in_mask = [&](int x, int y) { return w.place[index(x, y)] == kSearched; };
   // Where the brightest pixel can be: near where P4 is predicted, else anywhere searched. Only the
   // brightest pixel: P4 is measured on all the pupil's pixels around it, so a P4 near the circle's
@@ -144,9 +151,9 @@ Spot find_p4(const EyeImage& image, const Ellipse& pupil, Point p1, const P4Para
         }
       }
     }
-    if (best <= p.background) return failed;  // nothing brighter than the background
+    if (best <= level) return failed;  // nothing brighter than the level
 
-    // Its spot: the pixels brighter than the background connected to it (8-connected), P1's left
+    // Its spot: the pixels brighter than the level connected to it (8-connected), P1's left
     // out. P4 is seen through the pupil: a spot that reaches outside it at all is something else
     // (the iris at the pupil's edge, a reflection half on the iris). All of it is set aside. On
     // the smoothed image, so a set-aside spot takes its halo with it; a P4 within about the
@@ -170,7 +177,7 @@ Spot find_p4(const EyeImage& image, const Ellipse& pupil, Point p1, const P4Para
           const int nx = x + dx, ny = y + dy;
           if (!box.contains(nx, ny)) continue;
           const std::size_t j = index(nx, ny);
-          if ((w.place[j] & kSeen) || w.place[j] == kLeftOut || sm.at(nx, ny) <= p.background) continue;
+          if ((w.place[j] & kSeen) || w.place[j] == kLeftOut || sm.at(nx, ny) <= level) continue;
           w.place[j] |= kSeen;
           w.stack.push_back(static_cast<int>(j));
         }
@@ -186,7 +193,7 @@ Spot find_p4(const EyeImage& image, const Ellipse& pupil, Point p1, const P4Para
       const std::uint8_t place = w.place[index(x, y)];
       return (place & kSeen) && (place & ~kSeen) == kSearched;
     };
-    Spot spot = measure_spot(sm, Rect{sx0, sy0, sx1 - sx0 + 1, sy1 - sy0 + 1}, p.background, p.min_diameter, in_spot);
+    Spot spot = measure_spot(sm, Rect{sx0, sy0, sx1 - sx0 + 1, sy1 - sy0 + 1}, level, p.min_diameter, in_spot);
     for (const int k : w.stack) w.place[static_cast<std::size_t>(k)] &= static_cast<std::uint8_t>(~kSeen);
     if (!spot.good() || p.max_diameter <= 0 || spot.major <= p.max_diameter) return spot;
     // Too wide for P4 (P3): leave it out, with a margin, and look again.
@@ -247,14 +254,27 @@ class DpiP4Stage : public Stage {
                            "ellipse, or a circle of its diameter) shrunk by edge_margin, leaving out p1_exclusion "
                            "around P1, and within search_radius (mm at the eye) of where it should be, or of the pupil, or anywhere in it, as search says: the "
                            "brightest smoothed pixel, then the centroid and second moments of the brightness above "
-                           "the pupil threshold of its spot (the pixels above it connected to it, no others). The spot "
+                           "its level of its spot (the pixels above it connected to it, no others): the level is the "
+                           "average of the smoothed pupil pixels searched, worked out every frame, plus the P4 "
+                           "threshold, so it follows the pupil's brightness. The spot "
                            "must lie inside the pupil: one that "
                            "reaches outside it at all is set aside and the next brightest tried. Failed when the "
                            "spot's narrowest width is below min_diameter, or without P1 (P1 could be taken for P4). "
                            "With max_diameter, a wider spot (P3) is set aside too. ") +
                    kCredit);
     Settings& s = d.settings();
-    background_ = declare_pupil_threshold(s);
+    ParamDesc t;
+    t.path = d.prefix() + "threshold";
+    t.label = "P4 threshold";
+    t.type = ParamType::Double;
+    t.default_value = 20.0;
+    t.min = 0;
+    t.max = 255;
+    t.units = "gray level";
+    t.help = "How far above the average brightness of the pupil pixels P4 is searched in a pixel must be to be P4: the pixels brighter than that level, joined to the "
+             "brightest, are P4, and its weights are their brightness above it. The average is worked out every frame, so the level follows the pupil's brightness (the "
+             "light, the exposure, the gain). The default (20) is what the rendered DPI eyes (a pupil about 10 gray) need; real DPI images haven't been checked.";
+    threshold_ = s.declare_per_eye_param<double>(std::move(t));
     blur_ = declare_blur(s);
     min_diameter_ = declare_diameter(s, d.prefix() + "min_diameter", "Smallest P4", 0.5, 50,
                                      "A spot narrower than this isn't P4 (0: any).");
@@ -291,7 +311,7 @@ class DpiP4Stage : public Stage {
   void process(ViewContext& v) override {
     const int e = index(v.eye());
     dpi::P4Params p;
-    p.background = v.settings.get(background_[e]);
+    p.threshold = v.settings.get(threshold_[e]);
     p.min_diameter = v.settings.get(min_diameter_);
     p.max_diameter = v.settings.get(max_diameter_);
     p.edge_margin = v.settings.get(edge_margin_);
@@ -348,7 +368,7 @@ class DpiP4Stage : public Stage {
   }
 
  private:
-  EyeParam<double> background_;
+  EyeParam<double> threshold_;
   Param<int> blur_;
   Param<double> min_diameter_;
   Param<double> max_diameter_;

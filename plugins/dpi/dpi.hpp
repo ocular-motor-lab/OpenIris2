@@ -61,11 +61,13 @@ class PurkinjeOf {
   return {p1.x - k * (p4.x - p1.x), p1.y - k * (p4.y - p1.y)};
 }
 
-/// A reflection measured by its brightness above a background level (DPI-SPEC 4).
+/// A reflection measured by its brightness above a level (DPI-SPEC 4).
 using Spot = GlintSpot;  // P4 is measured as a glint is (glint_find.hpp)
 
 struct P4Params {
-  double background = 30;    ///< Brightness above this counts (the pupil threshold).
+  /// P4's level, in gray levels above the average of the smoothed pupil pixels it is searched in (find_p4 works the average out every frame): relative, so it
+  /// follows the pupil's brightness when the light, the exposure or the gain change.
+  double threshold = 20;
   double min_diameter = 0.5; ///< Narrowest width of a real P4, px.
   /// Widest P4, px (0: no limit, Ryan's rule). A brighter spot that's wider (P3, the reflection
   /// from the front of the lens, is larger than P4) is set aside and the next brightest tried.
@@ -96,11 +98,13 @@ struct Workspace {
 /// P4 (DPI-SPEC 2, step 5): the brightest smoothed pixel inside `pupil` shrunk by the edge margin,
 /// away from `p1` (ignored when NaN) and within search_radius of `predicted` (anywhere when NaN or
 /// the radius is 0), then measured in a square around it on the pixels of that same mask, the
-/// search circle aside. Its spot, the pixels brighter than the background connected to it, must
+/// search circle aside. P4's level is the mean of the smoothed image over the pixels searched
+/// (the pupil shrunk by the edge margin, P1's disk left out) plus `threshold`. Its spot, the
+/// pixels brighter than the level connected to it, must
 /// lie inside the pupil: one that reaches outside it at all (the iris at the edge, a reflection
 /// half on the iris) is set aside and the next brightest tried. So is, with a maximum diameter, a
 /// spot wider than it (a few times in all). Failed when nothing searched is brighter than the
-/// background, or its narrowest width is below min_diameter.
+/// level, or its narrowest width is below min_diameter.
 Spot find_p4(const EyeImage& image, const Ellipse& pupil, Point p1, const P4Params& p, Workspace& w,
              Point predicted = {});
 

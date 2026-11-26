@@ -113,8 +113,8 @@ view, in image pixels. `gaze.dpi` gives the eye model's own model, `oi/model/eye
 | `dpi/p4_predicted` | `position` (point, px): where P1 and the pupil put P4, where it's searched (7) | `good`; `not_measured` without P1 or a pupil |
 | `dpi/p4_p1` | `p4_p1` (point, px): P4 minus P1 | `good` when both are; else the first one's problem |
 
-- **Position:** the centroid of the spot's brightness above the background level (P1's threshold
-  for P1, the pupil threshold for P4), sub-pixel. Image coordinates, pixel centers at integers
+- **Position:** the centroid of the spot's brightness above its level (for P1 the glint threshold; for P4 the average brightness of the smoothed
+  pupil pixels it is searched in plus the P4 threshold, worked out every frame, 7), sub-pixel. Image coordinates, pixel centers at integers
   ([SPEC 9.1](SPEC.md)).
 - **Size:** the diameter of the disk with the area of the spot's moment ellipse,
   √(major × minor), where each axis is 4 √λ of the brightness-weighted second moments. For a
@@ -129,9 +129,10 @@ every view's scale). **Subject** settings are per eye and shown in the Eyes tab;
 
 | Setting | Ryan's | Default | Role | Used by |
 |---|---|---|---|---|
-| `pipeline.pupil.threshold` | PupilThreshold | 60 (profile: 30) | subject | approx, `pupil.centroid`, `dpi.p4` (P4's background) |
+| `pipeline.pupil.threshold` | PupilThreshold | 60 (profile: 30) | subject | approx, `pupil.centroid` (the pupil's only: P4 has its own, below) |
 | `pipeline.glints.threshold` | P1Threshold | 230 (profile: 245) | subject | `glints.blob` (P1) |
 | `pipeline.glints.blob.*` (`blur`, `min_diameter`, `max_diameter`, `max_count`, `pick`, `search`, `search_radius`) | P1MinDiameter… | as [plugins.md](../plugins.md#glintsblob) | subject: size, search radius | `glints.blob`: Ryan's P1 settings, the core's (7); DPI's profiles: `max_count` 1, `search` model; the real rig's: `blur` 2, as Ryan's (the core's is 0) |
+| `pipeline.dpi.p4.threshold` | (new; 2026-11-26; was the pupil threshold) | 20 gray level | per eye, on the Eyes tab under *Show all settings* | `dpi.p4`: P4's level, gray levels above the average of the smoothed pupil pixels it is searched in, worked out every frame (7) |
 | `pipeline.dpi.blur` | BlurRadius | 2 px | advanced | `dpi.p4` (P1's is `pipeline.glints.blob.blur`) |
 | `pipeline.dpi.p4.min_diameter` | P4MinDiameter | 0.5 px | advanced | `dpi.p4` |
 | `pipeline.dpi.p4.max_diameter` | (new) | 0 (none) | advanced | `dpi.p4`: a wider spot (P3) isn't P4 (7) |
@@ -140,8 +141,10 @@ every view's scale). **Subject** settings are per eye and shown in the Eyes tab;
 | `pipeline.dpi.p4.search` | (new; 2026-11-25) | model (synthetic profile: anywhere) | advanced | `dpi.p4`: where P4 is looked for, the core's search as P1's: around where P1 and the pupil put it (`model`), around the pupil, or anywhere in the pupil (7) |
 | `pipeline.dpi.p4.search_radius` | (new; was 40 px, 0 = anywhere, per eye) | 1.5 mm | subject, per eye | `dpi.p4`: P4 is searched this close to where P1 and the pupil put it (or to the pupil), in mm at the eye; the same setting as P1's (7) |
 
-Shared paths are one setting: the pupil threshold the user tunes for the pupil is also P4's
-background level, as in Ryan's plugin. Five of the subject settings are the five sliders of Ryan's
+The pupil threshold is the pupil's alone since 2026-11-26 (in Ryan's plugin it is also P4's background level; 7 says why that went). **The default of the P4
+threshold, 20, is for the rendered DPI eyes** (the realistic profile's pupil averages about 10 gray, so P4's level is about 30, what the pupil threshold was for
+P4 before) and **has not been checked on real DPI images**, which don't exist yet (8): the value for a real rig is still to be found, and the profiles leave it at the
+default. Five of the subject settings are the five sliders of Ryan's
 quick settings; the others are P1's size range (2026-11-17), for cameras that see the lids, where
 the light saturates the skin, and P1's and P4's search radii around where they should be, each
 drawn around its place on the Eyes tab while it's set.
@@ -159,7 +162,8 @@ module and are listed with the built-in profiles while it's on
   (empty: the order Spinnaker lists them); set them and save the profile under your own name.
 - **Pipeline:** `head.fixed` before the eyes; `pupil.centroid.approx` → `glints.blob` → `pupil.centroid` →
   `dpi.p4`. The slip's steps (`dpi.center`, `head.slip`, the slip estimator) are there to add, off by default.
-- **Settings:** Ryan's defaults (pupil threshold 30, P1 threshold 245, the rest as in 5).
+- **Settings:** Ryan's defaults (pupil threshold 30, P1 threshold 245, the rest as in 5). P4's threshold is left at its default (20 above the pupil's average),
+  not checked on real images.
 - **Calibration:** `gaze.dpi`: the 3D eye model with P1 and P4 (9), 9 targets at ±8°; no correction
   unless chosen (PLUGINS-SPEC 8.5).
 - **Monitor:** P4 − P1 (`dpi/p4_p1`) and the pupil.
@@ -179,7 +183,8 @@ lens as in a real eye, and the eyes look at calibration targets. 100 Hz on a 432
 per eye, which holds the pupil (about 190 px across) wherever it moves, at ±8° too.
 At the renderer's default exposure (0.8 ms) P3 and P4 saturate in their centers, which Ryan's
 method doesn't expect, so the profile halves it (0.4 ms): only P1 saturates, P4 peaks at about
-150 gray levels, the iris is about 55 and the pupil about 10 (pupil threshold 30, Ryan's default).
+150 gray levels, the iris is about 55 and the pupil about 10 (pupil threshold 30, Ryan's default; P4's level is the pupil's average, about 10, plus the P4 threshold's
+default 20: about 30).
 Search radius 110 px (P1's, without the light). P3 stays as
 bright as P4 and wanders across the pupil with the gaze, closer to P1 than P4 on some frames and
 farther on others, so no P1 exclusion separates them; it's wider than P4 (about 10 px against 5), so P4's maximum
@@ -219,7 +224,7 @@ Changed, on purpose:
     where they are. Ryan's measures everything bright in a square of half-width `P1RoiRadius` (40 px), which assumes P1 is alone there (the square is what kept the
     rest out, and cut a glint larger than itself); with the lids and the sclera in view, lit flecks in the square made P1 wider than it is. The region
     already says which pixels are the glint's, and `max_diameter` how wide one can be, so the setting went (no alias). With `pick` = `all`, all the regions that
-    can be P1 are measured together, as his. P4 the same: its own connected spot (the pixels above the pupil threshold joined to its brightest pixel, inside the
+    can be P1 are measured together, as his. P4 the same: its own connected spot (the pixels above its level joined to its brightest pixel, inside the
     searched part of the pupil), not a square of half-width `P4RoiRadius` (15 px) around it, so a P3 or a stray bright pixel nearby that isn't joined to it doesn't
     count; a P3 that is joined makes a spot wider than `max_diameter` and is set aside, as before. On the rendered eyes P4 is within 0.06 px of the truth, P1 within 0.15.
 - **The pupil is the core's** (`pupil.centroid`, 2026-11-17), with his idea in it: the convex
@@ -235,7 +240,7 @@ Changed, on purpose:
 - **P4's mask** is the pupil ellipse shrunk by the edge margin, not the eroded hull polygon (the
   stage reads only outputs); P1 is excluded as a disk of `p1_exclusion` around P1, not a square.
 - **P4 must lie inside the pupil** (2026-11-17). Its spot, the pixels of the smoothed image above
-  the background connected to its brightest pixel (P1's disk left out), must not reach outside the
+  its level connected to its brightest pixel (P1's disk left out), must not reach outside the
   pupil at all: one that does is the iris at the pupil's edge or a reflection half on the iris (P1
   on the pupil's edge, when P1 was found elsewhere), and was taken for P4 over the iris. It's set
   aside, all of it, and the next brightest tried. Ryan's edge margin alone doesn't do this: a
@@ -243,6 +248,19 @@ Changed, on purpose:
   its halo with it (on the image as it is, the halo stayed and was measured as P4); the price is
   that a P4 within about the smoothing of the edge joins it and is left out, where the edge margin
   would cut it anyway.
+- **P4 has its own level, relative to the pupil's brightness** (`pipeline.dpi.p4.threshold`, 2026-11-26; the PI: *"I think it should be some threshold over the
+  average pixel value of the p4 search area (only pixels within the pupil)"*). Ryan's P4 reads the pupil threshold as its background level: one number for two
+  jobs. The pupil threshold is tuned for the pupil's edge (between the pupil and the iris), so P4's level broke whenever the pupil's brightness moved (the room's light,
+  the exposure, the gain). P4's level is now the mean of the smoothed image over the pixels P4 is searched in (the pupil shrunk by the edge margin, P1's disk left
+  out: the same pixels `kSearched` marks), worked out every frame, plus the setting, in gray levels above it. An offset, not a ratio, and the mean, not the median
+  (the PI's words). The level replaces the background everywhere in P4: nothing above it, no P4; the spot is the pixels above it joined to the brightest; the
+  centroid and second-moment weights are the brightness above it. `pipeline.pupil.threshold` is the pupil's alone, and `dpi.p4` no longer declares it (no alias).
+  **The default, 20, is for the rendered DPI eyes**, whose pupil averages about 10 gray (the realistic profile at 0.4 ms), so P4's level there is about 30, what the
+  pupil threshold's 30 was for P4; on the rendered goggles (pupil about 29 gray) it is about 49, where the pupil threshold's default 60 was. **Real DPI
+  images haven't been checked**: none exist yet (8). The mean includes P4's own pixels, a spot of a few pixels in a pupil of thousands, which moves it by a
+  tenth of a gray level at most. The Eyes tab shows the setting under *Show all settings*, not among the subject sliders: those draw a preview on the image, and a
+  tint can only show a fixed gray level, not a level that moves with the frame's mean. The test with the pupil at 5 to 100 gray levels (`test_dpi.cpp`) finds the same
+  P4 within 0.1 px at each, where a level fixed at 70 has the whole of a pupil of 80 or 100 above it.
 - **P4 is searched where it should be** (`pipeline.dpi.p4.search_radius`, 1.5 mm; 40 px until 2026-11-25, when P4 got P1's search: `search` model, pupil or anywhere, the size in mm; 2026-11-17), not
   anywhere in the pupil: P4 is dim, and anything brighter in the pupil was taken for it. In a
   typical eye (Le Grand's, as the rendered eyes trace it), P4 − P1 turns on a sphere of 6.4 mm as
