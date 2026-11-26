@@ -12967,7 +12967,7 @@ class App {
       return;
     }
     if (pv.kind == Kind::Zoom) {
-      draw_zoom(dl, f, r, p0, scale, eye, view, sample, pv, color, pv.blur.empty() ? 0 : value(pv.blur));
+      draw_zoom(dl, f, r, p0, scale, eye, view, sample, pv, color, value);
       return;
     }
     if (pv.kind != Kind::Circle && pv.kind != Kind::Range) return;
@@ -13031,9 +13031,11 @@ class App {
   /// A zoom preview (UI-SPEC 8.2): the window of the image around the place the preview names (else its fallback's), magnified in the corner of the image farthest
   /// from it, the pixels above the level the step gave for this frame tinted, on the image smoothed as the step smooths it. The level is read from the sample, not
   /// worked out here, so a level that follows the frame's brightness is drawn as the step used it.
+  template <class Value>
   void draw_zoom(ImDrawList* dl, const oi::Frame& f, const oi::Rect& r, ImVec2 p0, float scale, oi::Eye eye, int view, const oi::SampleRef& sample,
-                 const oi::Preview& pv, ImU32 color, double blur) {
+                 const oi::Preview& pv, ImU32 color, const Value& value) {
     if (!sample || !(pv.window_mm > 0)) return;
+    const double blur = pv.blur.empty() ? 0.0 : value(pv.blur);
     auto at = oi::read_point_of_view(*sample, pv.center, view);
     if (!at && !pv.fallback.empty()) at = oi::read_point_of_view(*sample, pv.fallback, view);
     if (!at) return;
@@ -13060,6 +13062,31 @@ class App {
         if (k >= 0 && static_cast<std::size_t>(k) < wf->values.size()) note = wf->values[static_cast<std::size_t>(k)];
       }
     }
+    // The pixels the step leaves out of its search, shaded: beyond the ellipse it gives (the pupil's) shrunk by its margin, and the disk around its point (P1's).
+    oi::Ellipse keep;
+    bool has_keep = false;
+    if (!pv.keep_output.empty()) {
+      if (const auto out = oi::read_output_of_view(*sample, pv.keep_output, view)) {
+        for (const oi::FieldDef& fd : out->def->fields) {
+          if (fd.type != oi::FieldType::Ellipse) continue;
+          std::memcpy(&keep, out->data + fd.offset, sizeof keep);
+          has_keep = std::isfinite(keep.center.x) && std::isfinite(keep.center.y) && std::isfinite(keep.major) && std::isfinite(keep.minor);
+          break;
+        }
+      }
+    }
+    const double shrink = pv.keep_shrink.empty() ? 0.0 : value(pv.keep_shrink);
+    const double keep_a = 0.5 * keep.major - shrink, keep_b = 0.5 * keep.minor - shrink;
+    const double keep_c = std::cos((std::isfinite(keep.angle) ? keep.angle : 0.0) * oi::kRadPerDeg), keep_s = std::sin((std::isfinite(keep.angle) ? keep.angle : 0.0) * oi::kRadPerDeg);
+    const std::optional<oi::Point> drop = pv.drop_center.empty() ? std::nullopt : oi::read_point_of_view(*sample, pv.drop_center, view);
+    const double drop_radius = pv.drop_radius.empty() ? 0.0 : value(pv.drop_radius);
+    auto left_out = [&](int ix, int iy) {
+      if (drop && (ix - drop->x) * (ix - drop->x) + (iy - drop->y) * (iy - drop->y) <= drop_radius * drop_radius) return true;
+      if (!has_keep) return false;
+      const double dx = ix - keep.center.x, dy = iy - keep.center.y;
+      const double u = dx * keep_c + dy * keep_s, w = -dx * keep_s + dy * keep_c;
+      return !(keep_a > 0 && keep_b > 0) || (u * u) / (keep_a * keep_a) + (w * w) / (keep_b * keep_b) > 1.0;
+    };
     const bool smooth = blur >= 1;
     if (smooth) tint_smoothed_.compute(oi::EyeImage{&f, eye, r, {}}, win, static_cast<int>(blur));
     // The window as a texture, one pixel a pixel (drawn magnified, nearest): the image's gray, the tint blended over the pixels above the level; black outside the picture.
@@ -13076,9 +13103,18 @@ class App {
         const double raw = f.row(iy - roi.y)[ix - roi.x];
         const double v = smooth ? tint_smoothed_.at(ix, iy) : raw;
         const double a = v > level ? c.w : 0.0;  // not above a NaN level: no tint
-        px[0] = static_cast<std::uint8_t>(raw * (1 - a) + c.x * 255 * a);
-        px[1] = static_cast<std::uint8_t>(raw * (1 - a) + c.y * 255 * a);
-        px[2] = static_cast<std::uint8_t>(raw * (1 - a) + c.z * 255 * a);
+        double red = raw * (1 - a) + c.x * 255 * a;
+        double green = raw * (1 - a) + c.y * 255 * a;
+        double blue = raw * (1 - a) + c.z * 255 * a;
+        if (left_out(ix, iy)) {  // a blue veil over what the search doesn't look at
+          constexpr double kVeil = 0.55;
+          red = red * (1 - kVeil) + 76 * kVeil;
+          green = green * (1 - kVeil) + 141 * kVeil;
+          blue = blue * (1 - kVeil) + 255 * kVeil;
+        }
+        px[0] = static_cast<std::uint8_t>(red);
+        px[1] = static_cast<std::uint8_t>(green);
+        px[2] = static_cast<std::uint8_t>(blue);
       }
     }
     t.upload(side, side);

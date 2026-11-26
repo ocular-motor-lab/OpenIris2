@@ -114,8 +114,8 @@ view, in image pixels. `gaze.dpi` gives the eye model's own model, `oi/model/eye
 | `dpi/p4_p1` | `p4_p1` (point, px): P4 minus P1 | `good` when both are; else the first one's problem |
 
 - **Position:** the centroid of the spot's brightness above its level (for P1 the glint threshold; for P4 the average brightness of the smoothed
-  pupil pixels it is searched in plus the P4 threshold, worked out every frame, 7), sub-pixel. Image coordinates, pixel centers at integers
-  ([SPEC 9.1](SPEC.md)).
+  pupil pixels it is searched in plus the P4 threshold, worked out every frame, 7), sub-pixel; P4's on the smoothed image resampled four times finer (7).
+  Image coordinates, pixel centers at integers ([SPEC 9.1](SPEC.md)).
 - **Size:** the diameter of the disk with the area of the spot's moment ellipse,
   √(major × minor), where each axis is 4 √λ of the brightness-weighted second moments. For a
   uniform disk this is its diameter; for a Gaussian spot of width σ, 4σ.
@@ -260,7 +260,9 @@ Changed, on purpose:
   images haven't been checked**: none exist yet (8). The mean includes P4's own pixels, a spot of a few pixels in a pupil of thousands, which moves it by a
   tenth of a gray level at most. The Eyes tab shows it as a subject slider with a **zoom** preview (UI-SPEC 8.2; the PI: *"the overlay for this is a zoomed in version of the box that
   contains p4 drawn in a corner of the eye image"*): a window 1.5 mm across around P4, or around where it should be when none is found, magnified in the corner
-  of the image farthest from it, the pixels above the level tinted. A plain tint couldn't: its level is a setting, and P4's moves with the frame's mean, so the
+  of the image farthest from it, the pixels above the level tinted and the pixels the search leaves out veiled blue (the PI: *"it would be nice if it highlighted
+  the excluded pixels within the square"*): beyond the pupil shrunk by the edge margin, and P1's disk, read from the pupil's ellipse, P1 and the two settings the
+  preview names (not the spots set aside, which depend on the frame; and P1 as the first glint, which is the pattern's center with one light). A plain tint couldn't: its level is a setting, and P4's moves with the frame's mean, so the
   level is given by the stage, as `dpi/p4`'s `level` (also on a frame with no P4; NaN without a pupil or P1), and the interface draws that number, not
   one of its own. Beside it the stage says **why no P4 was found** (the PI: *"not sure why most of the time it did not find p4 there. Not sure what other
   criteria it has"*), as the label `why`, printed above the level in the window: *No pupil*; *No P1* (Ryan's rule); *No search area* (a pupil too small
@@ -288,8 +290,22 @@ Changed, on purpose:
 - **P4 can have a maximum width** (`pipeline.dpi.p4.max_diameter`, 0 by default: none, as
   Ryan's). Ryan's P4 is the brightest pixel in the pupil, and his wiki warns that anything brighter
   is taken for P4. P3, the reflection from the front of the lens, is larger than P4: with a maximum
-  width, a brightest spot wider than it is set aside and the next brightest tried (up to eight
-  tries in all, with those reaching outside the pupil). On the rendered eyes, where P3 is as bright as P4, this is what makes P4 reliable.
+  width, a brightest spot wider than it is set aside and the next brightest tried (up to three
+  tries in all, with those reaching outside the pupil: a pupil has two or three bright patches; eight until 2026-11-26, the PI: *"Probably 8 is too many, no?
+  most often there will be 2 or 3 patches"*). On the rendered eyes, where P3 is as bright as P4, this is what makes P4 reliable.
+  **Removing it was tried and breaks the realistic profile** (2026-11-26; the PI: *"I don't think we need the p3 criteria"*): without the 7 px limit, P3 is the
+  brightest spot in the search circle on some frames and is taken for P4, and `gaze.dpi`'s calibration from P1 and P4 goes from 0.12° (max 0.24°) to 1.6–1.95° at
+  the targets (max 4.7–5.7°), and the test of the eye model against the regression from 0.24° to 1.96°. Not removed; what could replace it (the spot nearest where
+  P4 should be, not the brightest; a narrower search circle) is the PI's to say.
+- **P4's position is measured on a resampled image** (2026-11-26; the PI: *"I think we can get more precision from a resampled image. But I could be wrong"*;
+  he was right). Measured on the pixel grid, the centroid of a spot a few pixels across is pulled toward the pixel centers by an amount that depends on where the
+  spot falls in a pixel: on the tests' P4 (a Gaussian of σ 1.5 px at 64 sub-pixel phases, through the same smoothing) 0.026 px on average and 0.058 px at worst, with no
+  noise. On the smoothed image resampled four times finer (bicubic, Catmull-Rom: `Smoothed::sample`; `measure_spot`'s `up`) it is 0.003 px and 0.006 (×2: 0.007 and
+  0.014; ×8: 0.002 and 0.005); with 3 gray levels of sensor noise, 0.043 px (0.107 at worst) falls to 0.031 (0.064), noise being then what is left. On the rendered
+  goggles the worst error of P4 went from 0.080 to 0.077 px: there the optics' own shapes, not the grid, set the floor. The spot is still found and judged on the
+  pixels (its connected pixels above the level, its size, `min_diameter`: a single hot pixel is a bump 1.3 px wide once resampled, and would pass), and only its
+  position is measured finer, over the sub-samples of the pixels of the spot and those next to them (the edge between pixels reaches into those). P1, which
+  `measure_spot` measures too, is left on the pixel grid, with the same pull.
 - **Smoothing:** a binomial kernel of the same width (radius 2: [1 4 6 4 1]/16, σ = 1 px against
   OpenCV's 1.1 px), with no OpenCV needed. P1's rough search uses block averages of the smoothed
   image, as his downsampling does: without the smoothing, one noisy pixel at the threshold pulled the

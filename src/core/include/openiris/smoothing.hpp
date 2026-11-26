@@ -31,6 +31,9 @@ class Smoothed {
     return values_[static_cast<std::size_t>(y - area_.y) * static_cast<std::size_t>(area_.width) +
                    static_cast<std::size_t>(x - area_.x)];
   }
+  /// The smoothed image between pixels (pixel centers at integers): bicubic (Catmull-Rom) through the 4 × 4 pixels around (x, y), the area's edge repeated beyond it.
+  /// Where a spot's centroid is measured finer than the pixel grid, which has none of the grid's pull toward the pixel centers.
+  [[nodiscard]] double sample(double x, double y) const;
 
  private:
   Rect area_;

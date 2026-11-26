@@ -103,14 +103,14 @@ struct Workspace {
 
 /// P4 (DPI-SPEC 2, step 5): the brightest smoothed pixel inside `pupil` shrunk by the edge margin,
 /// away from `p1` (ignored when NaN) and within search_radius of `predicted` (anywhere when NaN or
-/// the radius is 0), then measured in a square around it on the pixels of that same mask, the
-/// search circle aside. P4's level is the mean of the smoothed image over the pixels searched
+/// the radius is 0). P4's level is the mean of the smoothed image over the pixels searched
 /// (the pupil shrunk by the edge margin, P1's disk left out) plus `threshold`. Its spot, the
-/// pixels brighter than the level connected to it, must
-/// lie inside the pupil: one that reaches outside it at all (the iris at the edge, a reflection
-/// half on the iris) is set aside and the next brightest tried. So is, with a maximum diameter, a
-/// spot wider than it (a few times in all). Failed when nothing searched is brighter than the
-/// level, or its narrowest width is below min_diameter.
+/// pixels brighter than the level connected to it, must lie inside the pupil: one that reaches
+/// outside it at all (the iris at the edge, a reflection half on the iris) is set aside and the
+/// next brightest tried (up to three in all); so is, with a maximum diameter, a spot wider than it
+/// (P3). The spot's position is the centroid of its brightness above the level on the image
+/// resampled finer than its pixels. Failed when nothing searched is brighter than the level, or its
+/// narrowest width is below min_diameter.
 Spot find_p4(const EyeImage& image, const Ellipse& pupil, Point p1, const P4Params& p, Workspace& w,
              Point predicted = {});
 

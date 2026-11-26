@@ -32,7 +32,7 @@ th,td{text-align:left;padding:4px 8px;border-bottom:1px solid var(--line);vertic
 th{color:var(--mute);font-weight:600}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 code,.mono{font-family:ui-monospace,Menlo,monospace;font-size:12px}
 .chip{display:inline-block;padding:1px 8px;border-radius:10px;background:var(--chip);font-size:11px;white-space:nowrap}
-.chip.active{background:var(--accent);color:#111}.chip.blocked{background:var(--warn);color:#fff}.chip.done{background:var(--ok);color:#fff}.chip.parked{opacity:.6}
+.chip.active{background:var(--accent);color:#111}.chip.blocked{background:var(--warn);color:#fff}.chip.done{background:var(--ok);color:#fff}.chip.parked,.chip.todo{opacity:.75}.chip.decision{background:#fbca04;color:#111}.chip.bug{background:var(--bad);color:#fff}
 .bar{height:8px;background:var(--chip);border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--accent)}
 .ctl{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin-bottom:10px;font-size:12.5px}
 .ctl input[type=search]{padding:3px 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink)}
@@ -153,14 +153,14 @@ function bars(sel,e){const svg=d3.select(sel);svg.selectAll('*').remove();const 
 (function(){
  const el=$('#roadmap');
  const lim=P.wip_limit, gauge=`<div class="gauge" title="active features vs limit">${Array.from({length:Math.max(lim,active.length)},(_,i)=>`<i class="${i<active.length?(i>=lim?'over':'on'):''}"></i>`).join('')}</div>`;
- const ms=P.milestones.map(m=>{const real=m.features.filter(f=>f.status!=='parked'),dn=real.filter(f=>f.status==='done').length;
+ const ms=P.milestones.map(m=>{const real=m.features,dn=real.filter(f=>f.status==='done').length;
   return `<div class="card ms"><h4>${esc(m.title)}</h4><div class="goal">${esc(m.goal)}${m.target?` · target ${esc(m.target)}`:''}</div>
   <div class="bar"><i style="width:${real.length?100*dn/real.length:0}%"></i></div><div class="note" style="margin:3px 0 8px">${dn} of ${real.length} done${m.features.length>real.length?` · ${m.features.length-real.length} parked`:''}</div>
-  ${m.features.map(f=>`<div class="feat"><span class="chip ${f.status}">${f.status}</span><span class="t">${esc(f.title)}${f.roadmap?` <span class="note">(Next ${f.roadmap}${f.size?', '+f.size:''})</span>`:''}${f.note?`<div class="note">${esc(f.note)}</div>`:''}</span>${f.branch?`<code>${esc(f.branch)}</code>`:''}</div>`).join('')}</div>`}).join('');
+  ${m.features.map(f=>`<div class="feat"><span class="chip ${f.status}">${f.status}</span><span class="t">${f.url?`<a href="${esc(f.url)}" style="color:inherit">#${f.n}</a> `:''}${esc(f.title)}${f.roadmap?` <span class="note">(Next ${f.roadmap}${f.size?', '+f.size:''})</span>`:''}${f.note?`<div class="note">${esc(f.note)}</div>`:''}</span>${f.branch?`<code>${esc(f.branch)}</code>`:''}</div>`).join('')}</div>`}).join('');
  const bl=Object.entries(R.backlog||{}).map(([k,v])=>`<tr><td>${esc(k)}</td><td class="n">${v.length}</td></tr>`).join('');
  el.innerHTML=`<div class="card" style="margin-bottom:12px"><h3>Work in progress: ${active.length} active, limit ${lim}</h3>
   <div>${active.length?active.map(f=>`<span class="chip active">${esc(f.title)}</span>`).join(' '):'nothing marked active'}</div>${gauge}
-  <p class="note">The rule to try: finish or park one before starting another. The limit and every status live in <code>docs/milestones.json</code> (a draft, edit it); the dashboard only reads it.</p></div>
+  <p class="note">The rule to try: finish or park one before starting another. The plan lives in GitHub issues: milestones, the <code>active</code> label, <code>bug</code>/<code>decision</code> labels. Edit there, then re-run the dashboard; it only reads.</p></div>
   <div class="grid two">${ms}</div>
   <div class="grid two" style="margin-top:12px">
    <div class="card"><h3>Roadmap's Next table</h3><table>${R.next.map(n=>`<tr><td class="n">${n.n}</td><td>${esc(n.title)}</td><td>${esc(n.size)}</td></tr>`).join('')}</table></div>

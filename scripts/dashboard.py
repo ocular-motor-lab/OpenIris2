@@ -5,7 +5,7 @@ and milestones, and what is in flight (branches, worktrees, the working tree).
     python3 scripts/dashboard.py            # writes build/dashboard/index.html
     python3 scripts/dashboard.py --open     # and opens it
 
-Standard library only. Reads git, the sources and docs/roadmap.md, docs/milestones.json. The
+Standard library only. Reads git, the sources and docs/roadmap.md and, through gh, the repo's issues and milestones. The
 numbers are heuristics (a regex-level C++ reader, not a compiler): good for trends and for
 spotting what is big, tangled or in a cycle; not exact. Run it again to refresh; history is cached
 by commit in build/dashboard/history-cache.json.
@@ -504,9 +504,34 @@ def git_state():
     return {"worktrees": work, "branches": branches, "tree": tree and dict(tree), "commits_per_week": dict(sorted(commits.items()))}
 
 
-def milestones():
-    p = os.path.join(ROOT, "docs", "milestones.json")
-    return json.load(open(p)) if os.path.exists(p) else {"milestones": [], "wip_limit": 3}
+def github_plan():
+    """The plan lives in GitHub issues and milestones (labels: enhancement, bug, decision, active)."""
+    raw = git_gh("issue", "list", "--state", "all", "--limit", "500", "--json",
+                 "number,title,state,labels,milestone,url")
+    ms = git_gh("api", "repos/:owner/:repo/milestones?state=all&per_page=100")
+    if raw is None:
+        return {"error": "gh not available or not logged in", "milestones": [], "wip_limit": 3}
+    def status(i):
+        names = [l["name"] for l in i["labels"]]
+        return ("done" if i["state"] == "CLOSED" else "active" if "active" in names
+                else "decision" if "decision" in names else "bug" if "bug" in names else "todo")
+    by = collections.OrderedDict((m["title"], {"id": m["number"], "title": m["title"], "goal": m.get("description") or "",
+                                               "features": []}) for m in (ms or []))
+    by["Unplanned"] = {"id": 0, "title": "Unplanned (no milestone)", "goal": "Backlog, bugs and decisions not yet given a milestone: drag them in on GitHub.", "features": []}
+    for i in sorted(raw, key=lambda i: i["number"]):
+        key = i["milestone"]["title"] if i.get("milestone") else "Unplanned"
+        by.setdefault(key, {"id": -1, "title": key, "goal": "", "features": []})["features"].append(
+            {"n": i["number"], "title": i["title"], "status": status(i), "url": i["url"],
+             "note": ", ".join(l["name"] for l in i["labels"] if l["name"].startswith("area:"))})
+    return {"wip_limit": 3, "milestones": list(by.values())}
+
+
+def git_gh(*args):
+    try:
+        r = subprocess.run(["gh", *args], cwd=ROOT, capture_output=True, text=True, timeout=60)
+        return json.loads(r.stdout) if r.returncode == 0 else None
+    except Exception:
+        return None
 
 
 def main():
@@ -521,7 +546,7 @@ def main():
     payload = {"generated": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
                "commit": git("rev-parse", "--short", "HEAD").strip(),
                "code": code, "history": history(a.samples), "roadmap": parse_roadmap(),
-               "state": git_state(), "plan": milestones()}
+               "state": git_state(), "plan": github_plan()}
     tpl = open(os.path.join(ROOT, "scripts", "dashboard.html")).read()
     html = tpl.replace("/*DATA*/null", json.dumps(payload, separators=(",", ":")))
     path = os.path.join(OUT, "index.html")

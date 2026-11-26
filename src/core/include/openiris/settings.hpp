@@ -77,6 +77,9 @@ struct Preview {
   /// isn't found). P4's threshold is one (DPI-SPEC 7).
   std::string fallback;
   std::string level_output, level_field, note_field;
+  /// Zoom: the pixels the step leaves out of its search are shaded: those outside the ellipse the output `keep_output` gives (its ellipse field: the pupil's), shrunk
+  /// by the setting `keep_shrink` (px), and those within the setting `drop_radius` (px) of the point output `drop_center` (its first point: P1). Each is optional.
+  std::string keep_output, keep_shrink, drop_center, drop_radius;
   double window_mm = 0;
   std::uint32_t color = 0;  ///< 0xRRGGBBAA.
 
@@ -92,6 +95,15 @@ struct Preview {
   /// The pixels within this setting (or `width`) of `around`.
   static Preview tint_band(std::string around, std::string width = {}) {
     return tint(Test::Band, std::move(around), std::move(width), with_alpha(kCyan, 150));
+  }
+  /// A zoom with the pixels a search leaves out shaded (see `keep_output`).
+  [[nodiscard]] Preview leaving_out(std::string keep_output, std::string keep_shrink, std::string drop_center, std::string drop_radius) const {
+    Preview p = *this;
+    p.keep_output = std::move(keep_output);
+    p.keep_shrink = std::move(keep_shrink);
+    p.drop_center = std::move(drop_center);
+    p.drop_radius = std::move(drop_radius);
+    return p;
   }
   /// The same tint (a zoom's too), on the image smoothed by the radius `setting` gives.
   [[nodiscard]] Preview smoothed_by(std::string setting) const {
@@ -117,7 +129,8 @@ const char* to_string(Preview::Size size);
 /// As JSON for the component catalog, settings named by path, this setting's omitted: {"tint":
 /// "below", "blur": "pipeline.pupil.blur"}, {"tint": "band", "level": "pipeline.pupil.threshold"}, {"circle": {"size":
 /// "diameter"}, "center": "oi/pupil/center"}, {"range": {"min": {…}, "max": {…}}}, {"zoom": {"window_mm": 0.75, "fallback": "dpi/p4_predicted",
-/// "level": {"output": "dpi/p4", "field": "level", "note": "why"}}, "center": "dpi/p4", "blur": "pipeline.dpi.blur"}; "color" as "#RRGGBBAA". Null when empty.
+/// "level": {"output": "dpi/p4", "field": "level", "note": "why"}, "keep": {"output": "oi/pupil/ellipse", "shrink": "pipeline.dpi.p4.edge_margin"}, "drop": {"center":
+/// "oi/glints", "radius": "pipeline.dpi.p4.p1_exclusion"}}, "center": "dpi/p4", "blur": "pipeline.dpi.blur"}; "color" as "#RRGGBBAA". Null when empty.
 nlohmann::json to_json(const Preview& p);
 /// The opposite, for a remote interface: a preview from that JSON (empty for null).
 Preview preview_from_json(const nlohmann::json& j);

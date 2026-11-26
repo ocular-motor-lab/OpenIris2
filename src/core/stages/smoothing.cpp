@@ -36,6 +36,29 @@ std::array<float, 2 * kMaxBlur + 1> binomial_kernel(int radius) {
   return k;
 }
 
+namespace {
+// Catmull-Rom through four equally spaced values, t from the second to the third.
+double cubic(double t, double p0, double p1, double p2, double p3) {
+  return p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
+}
+}  // namespace
+
+double Smoothed::sample(double x, double y) const {
+  const int ix = static_cast<int>(std::floor(x));
+  const int iy = static_cast<int>(std::floor(y));
+  const double tx = x - ix;
+  const double ty = y - iy;
+  auto value = [&](int px, int py) {
+    return static_cast<double>(at(std::clamp(px, area_.x, area_.x + area_.width - 1), std::clamp(py, area_.y, area_.y + area_.height - 1)));
+  };
+  double column[4];
+  for (int j = 0; j < 4; ++j) {
+    const int py = iy - 1 + j;
+    column[j] = cubic(tx, value(ix - 1, py), value(ix, py), value(ix + 1, py), value(ix + 2, py));
+  }
+  return cubic(ty, column[0], column[1], column[2], column[3]);
+}
+
 void Smoothed::compute(const EyeImage& image, const Rect& area, int radius) {
   const Rect region = eye_region(image);
   area_ = clip(area, region);

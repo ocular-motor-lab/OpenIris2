@@ -30,27 +30,40 @@ struct GlintSpot {
   [[nodiscard]] bool good() const { return status == Status::Good; }
 };
 
-/// Brightness above `level` in `rect` of the smoothed image, where `use` says so: centroid and second moments. Failed when nothing is above the level or the spot's
-/// narrowest width is below `min_diameter`.
+/// Brightness above `level` in `rect` of the smoothed image, where `use` says so (per pixel): centroid and second moments. Failed when nothing is above the level or the
+/// spot's narrowest width is below `min_diameter`. With `up` above 1, on the image resampled `up` times finer (Smoothed::sample, bicubic): the spot's edge is then
+/// found between pixels, not at their centers, which takes the pull of the pixel grid out of the centroid (about 0.03 px on a spot a few pixels across, in the
+/// plugin's tests, to 0.003 px at 4; a part of what noise leaves is not). A pixel's sub-samples all follow `use` of the pixel.
 template <class Use>
-GlintSpot measure_spot(const Smoothed& s, const Rect& rect, double level, double min_diameter, Use use) {
+GlintSpot measure_spot(const Smoothed& s, const Rect& rect, double level, double min_diameter, Use use, int up = 1) {
   GlintSpot spot;
   // Sums about the rectangle's center, so the second moments don't lose precision.
   const double ox = rect.x + 0.5 * (rect.width - 1);
   const double oy = rect.y + 0.5 * (rect.height - 1);
+  const int n = std::max(1, up);
+  const double share = 1.0 / (static_cast<double>(n) * n);  // each sub-sample's part of its pixel: the mass stays in gray levels × px
   double m = 0, mx = 0, my = 0, mxx = 0, myy = 0, mxy = 0;
   for (int y = rect.y; y < rect.y + rect.height; ++y) {
-    const double dy = y - oy;
     for (int x = rect.x; x < rect.x + rect.width; ++x) {
-      const double w = s.at(x, y) - level;
-      if (w <= 0 || !use(x, y)) continue;
-      const double dx = x - ox;
-      m += w;
-      mx += w * dx;
-      my += w * dy;
-      mxx += w * dx * dx;
-      myy += w * dy * dy;
-      mxy += w * dx * dy;
+      if (n == 1 && !(s.at(x, y) > level)) continue;  // the pixel's own value says so first: `use` can cost more
+      if (!use(x, y)) continue;
+      // The pixel's n × n sub-samples at the centers of equal squares of it: the pixel itself when n is 1.
+      for (int j = 0; j < n; ++j) {
+        const double fy = y - 0.5 + (j + 0.5) / n;
+        for (int i = 0; i < n; ++i) {
+          const double fx = x - 0.5 + (i + 0.5) / n;
+          const double w = (n == 1 ? s.at(x, y) : s.sample(fx, fy)) - level;
+          if (w <= 0) continue;
+          const double dx = fx - ox, dy = fy - oy;
+          const double wp = w * share;
+          m += wp;
+          mx += wp * dx;
+          my += wp * dy;
+          mxx += wp * dx * dx;
+          myy += wp * dy * dy;
+          mxy += wp * dx * dy;
+        }
+      }
     }
   }
   if (m <= 0) {

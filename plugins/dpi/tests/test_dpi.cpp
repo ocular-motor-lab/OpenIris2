@@ -322,6 +322,37 @@ TEST_CASE("P1 and P4 are found at their true positions") {
   REQUIRE(max_p4 < 0.08);
 }
 
+TEST_CASE("P4's centroid isn't pulled toward the pixel centers: noise-free, within 0.01 px at every sub-pixel phase") {
+  // Measured on the pixel grid, a spot a few pixels across is off by up to 0.06 px (0.026 mean) depending on where it falls in a pixel; resampled four times finer
+  // (kP4Resample), by 0.006 (0.003 mean). The scene's P4 is a Gaussian (σ 1.5 px) seen through the same smoothing, at 64 phases of the pixel.
+  Rendered r;
+  dpi::Workspace w;
+  double worst = 0, sum = 0;
+  int n = 0;
+  for (int a = 0; a < 8; ++a) {
+    for (int b = 0; b < 8; ++b) {
+      Scene s;
+      s.p4_x += a / 8.0;
+      s.p4_y += b / 8.0;
+      r.render(s);
+      Ellipse pupil;
+      pupil.center = {s.pupil_x, s.pupil_y};
+      pupil.major = 2 * s.pupil_a;
+      pupil.minor = 2 * s.pupil_b;
+      pupil.angle = s.pupil_angle;
+      const auto p4 = dpi::find_p4(r.image(), pupil, {s.p1_x, s.p1_y}, p4_params(), w);
+      REQUIRE(p4.good());
+      const double e = distance(p4.x, p4.y, s.p4_x, s.p4_y);
+      worst = std::max(worst, e);
+      sum += e;
+      ++n;
+    }
+  }
+  INFO("mean error " << sum / n << " px, worst " << worst << " px");
+  CHECK(worst < 0.01);
+  CHECK(sum / n < 0.005);
+}
+
 TEST_CASE("with sensor noise, the pupil, P1 and P4 stay sub-pixel") {
   Rendered r;
   dpi::Workspace w;
