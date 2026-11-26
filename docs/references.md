@@ -37,6 +37,28 @@ recognition off-axis, with its parameters in one table (Table 1, left eye). **Wh
 Not in it: the center of rotation, the lens, kappa, the eyes' distance. Its bibliography lists the sources it took the cornea and anterior chamber from
 (below).
 
+### Hooge ITC, Niehorster DC, Hessels RS, Cleveland D, Nyström M. *The pupil-size artefact (PSA) across time, viewing direction, and different eye trackers.* Behav Res Methods 2021;53:1986–2006 (doi 10.3758/s13428-020-01512-2; open access, CC BY 4.0)
+
+**In folder:** `hooge-2021-pupil-size-artefact.pdf`. **Read 2026-11-25** (the text, 21 pages; the simulation's parameter appendix not read).
+
+What it is: six experiments with an EyeLink 1000 (Plus), a Tobii Pro Spectrum and a self-built tracker on the **pupil-size artefact** (PSA), the gaze deviation a pupil-minus-CR tracker reports when
+the pupil changes size and the eye does not turn, with the background going slowly black → white → black (0.125 Hz). **What it settles for us:**
+
+- **It is a pupil-signal problem, not a glint one.** The CR is a reflection from the cornea's front and is not moved by refraction through it, so P1 (and P4) gaze, DPI's, does not have it; pupil-based gaze does.
+- **Size.** The horizontal PSA slope at viewing direction 0° is **from −0.055 °/mm (one participant) to −0.674 °/mm (another)**, four participants, left eye, self-built tracker; −0.567 °/mm is another's
+  (Fig. 12 caption), each mm of pupil diameter. Earlier reports: Wyatt 2010 mean 0.81°, largest 1.22° (7 participants); Drewes et al. 2014 up to 5° (39 participants), the two eyes of one person differing by 0.1° to 3.0°.
+  Over a 2 to 6 mm pupil that is roughly 0.1° to 2.7°, against a tracker's 0.2° to 0.5°.
+- **It is stable.** Within an hour, over 11 days and over about a year (7 of 8 participants), and **an eye has its own**: it differs between people and between the two eyes of one person. A *recalibration* shifted the gaze by
+  as much as the PSA itself (the participant cannot refixate the grid exactly): so compare PSA curves within one calibration.
+- **Two components** (Choe et al. 2016, supported here): an **idiosyncratic** one, the pupil's center moving within the eye as the iris muscles dilate and constrict (the slope at 0°), and a **viewing-direction** one: the slope **falls with the angle between the eye and the camera axis**
+  in all four participants over −12° to 12° (eight targets, 3° steps, 80 s each), mirrored when the camera is moved 18° to the other side. The second is why a PSA belongs to a *setup*, not only to an eye.
+- **Not refraction.** Their one-dimensional model of the cornea, and Aguirre's 2019 model without its decentration, give a viewing-direction PSA **10 to 40 times smaller** than measured (and Aguirre's in the opposite direction): the cornea's optics are a small part of it. That agrees with our estimate that a
+  pupil center off by a few tenths of a mm changes the refraction of the iris edge by a few thousandths of a mm: the shift matters for gaze, not for the refraction model.
+- **Compensation that exists** (all by calibrating under varying light, or regressing on pupil size): Merchant et al. 1974 (a table of null vectors by pupil diameter), Cleveland 2003 (a patent: calibrate under varying scene light, build a pupil-shift curve), Wyatt 2010 (up to 45 % of it),
+  Drewes et al. 2014 (offline calibration under different lighting, **up to 74 %**; they note that a calibration with pupil size **and** viewing direction as variables could in principle prevent it), Choe et al. 2016 (regress pupil size out during fixation).
+  The authors ask for a calibration that gives that mapping in less time.
+- **For us:** the second stage's pupil term is **per eye, with an interaction with the gaze direction relative to the camera's axis**, and the calibration should **vary the background's luminance** (a setting, with a sweep) so the pupil spans its working range; see the shared notes' `second-stage-design.md`.
+
 ## To get (cited by the paper above, relevant to our decisions)
 
 | Paper | May settle for us |
@@ -46,6 +68,10 @@ Not in it: the center of rotation, the lens, kappa, the eyes' distance. Its bibl
 | Escudero-Sanz I, Navarro R. Off-axis aberrations of a wide-angle schematic eye model. *JOSA A* 1999;16(8):1881–1891 | the same family of schematic eyes |
 | Vurgese S, Panda-Jonas S, Jonas JB. Scleral thickness in human eyes. *PLoS ONE* 2012;7(1):e29692 | the sclera: its thickness, for whether the globe's sphere is the outer or the inner surface |
 | Hashemi H, Mehravaran S, Rezvan F. Changes in corneal thickness, curvature, and anterior chamber depth during the menstrual cycle. *Can J Ophthalmol* 2010;45(1):67–70 | the spread of the cornea's thickness, curvature and anterior chamber depth: the pupil offset's width |
+| Drewes J, Zhu W, Hu Y, Hu X. Smaller is better: drift in gaze measurements due to pupil dynamics. *PLoS ONE* 2014;9 | the compensation by calibrating under different lighting (up to 74 %), 39 participants: the design our calibration's luminance option follows |
+| Choe KW, Blake R, Lee SH. Pupil size dynamics during fixation impact the accuracy and precision of video-based gaze estimation. *Vision Res* 2016;118:48–59 | the two components of the PSA, and regressing pupil size out |
+| Wyatt HJ. The human pupil and the use of video-based eyetrackers. *Vision Res* 2010;50:1982–1988; and The form of the human pupil. *Vision Res* 1995;35:2021–2036 | the pupil's shape and decentration with its size; the first measurement of the PSA in a tracker |
+| Wildenmann U, Schaeffel F. Variations of pupil centration and their effects on video eye tracking. *Ophthalmic Physiol Opt* 2013;33:634–641 | the pupil's displacement against pupil size, measured with a tracker we can read |
 | Aguirre GK. The entrance pupil of the human eye. *Sci Rep* 2019 ([PMC6597540](https://pmc.ncbi.nlm.nih.gov/articles/PMC6597540/)) | how far the entrance pupil is from the apex, and how it moves (the pupil offset) |
 | Ohlendorf A, Schaeffel F, Wahl S. Positions of the horizontal and vertical centre of rotation in eyes with different refractive errors. *Ophthalmic Physiol Opt* 2022;42:376 ([PMC9303901](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC9303901/)) | the two centers of rotation and the reach ratio (docs/eye-population.md, section 2) |
 
