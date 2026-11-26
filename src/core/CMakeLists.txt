@@ -88,6 +88,7 @@ add_library(openiris_core ${OI_CORE_LIBRARY_TYPE}
   src/stages_head.cpp
   src/calibration_regression.cpp
   src/calibration_file.cpp
+  src/stages_slip_estimator.cpp
   src/fixations.cpp
   src/state.cpp
   src/steps.cpp

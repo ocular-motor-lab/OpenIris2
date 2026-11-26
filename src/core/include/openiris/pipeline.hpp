@@ -247,10 +247,12 @@ class FrameSetStageRegistry : public Registry<FrameSetStageInfo> {
   [[nodiscard]] FrameSetStagePtr create(const std::string& name) const;  ///< nullptr if unknown.
 };
 
-/// The head's frame-set steps (PLUGINS-SPEC 8.12 part 4): "head.fixed" (a head-fixed setup's head),
-/// "head.sensor" (a head-free setup's, from a tracker or the face) and "head.slip" (how far the head
-/// moved against its cameras, from the frames before); and the calibration "head.reference" (a
-/// tracker's rest), in stages_head.cpp.
+/// The head's frame-set steps (PLUGINS-SPEC 8.12 part 4): "head.fixed" (a head-fixed setup's head) and
+/// "head.sensor" (a head-free setup's, from a tracker or the face); and the calibration "head.reference"
+/// (a tracker's rest), in stages_head.cpp.
 void register_head_stages();
+/// The slip estimator, "head.slip" (PLUGINS-SPEC 8.12 parts 2b and 4): how far the head moved against its
+/// cameras, from the frames before, in stages_slip_estimator.cpp.
+void register_slip_estimator_stages();
 
 }  // namespace oi

@@ -1311,6 +1311,7 @@ void register_builtin_stages() {
   register_torsion_stages();
   register_eyelid_stages();
   register_head_stages();
+  register_slip_estimator_stages();
 }
 
 }  // namespace oi
