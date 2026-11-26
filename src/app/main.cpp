@@ -8040,6 +8040,7 @@ class App {
         e.shown_iris_mm = NAN;
         e.why = r.ok ? "" : r.error;
         if (!r.ok) continue;
+        try {
         const oi::Json shown = r.result.value("eyes", oi::Json::object()).value(e.key, oi::Json::object());
         e.why = shown.value("why", std::string());
         oi::Eye3D eye;
@@ -8052,6 +8053,10 @@ class App {
         }
         e.shown = oi::eye_in_image(eye, q, e.drawn);
         if (!e.shown && e.why.empty()) e.why = "it doesn't show through the camera";
+        } catch (const oi::Json::exception& ex) {  // a reply not shaped as calibration.preview says: shown, with the reply
+          e.why = std::string("calibration.preview gave a reply that can't be read: ") + ex.what();
+          oi::log_error("app", e.why + " (reply: " + r.result.dump().substr(0, 2000) + ")");
+        }
       }
     });
   }
@@ -15282,6 +15287,7 @@ void save_screenshot(const std::string& path, int w, int h) {
 //   --connect A   control the engine at A (host:port, or host for port 9010) instead of running one
 int main(int argc, char** argv) {
   oi::start_log(oi::default_log_folder(), "openiris2");  // logs/openiris2_<date>_<time>.jsonl
+  oi::tell_user_on_crash();
   double smoke = 0;
   bool videos = false;
   bool stay_idle = false;

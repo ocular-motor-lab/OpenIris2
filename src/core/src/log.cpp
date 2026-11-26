@@ -84,6 +84,45 @@ void crash_write(const char* text) {
 #endif
 }
 
+// An app (not a server) tells the user when it has to close: a dialog at once for an exception, and
+// at the next start for a crash that can't show one (a signal: only async-signal-safe calls).
+bool g_tell_user = false;
+volatile bool g_told = false;  // the dialog was shown: the marker isn't needed
+char g_marker[1024] = "";      // <log folder>/crashed: written by a crash, holds the log's path
+char g_log_text[1024] = "";    // the log's path, for the marker
+
+/// A text for a command line or a dialog: no quotes, backslashes or newlines.
+std::string plain(std::string text) {
+  for (char& c : text)
+    if (c == '"' || c == '\'' || c == '\\' || c == '$' || c == '`' || c == '\n') c = ' ';
+  return text;
+}
+
+/// A dialog that tells the user why the program has to close, and waits for OK.
+void show_dialog(const std::string& title, const std::string& message) {
+  const std::string t = plain(title), m = plain(message);
+#if defined(_WIN32)
+  MessageBoxA(nullptr, m.c_str(), t.c_str(), MB_OK | MB_ICONERROR | MB_TOPMOST);
+#elif defined(__APPLE__)
+  const std::string cmd = "osascript -e 'display alert \"" + t + "\" message \"" + m + "\" as critical' >/dev/null 2>&1";
+  (void)!std::system(cmd.c_str());
+#else
+  const std::string cmd = "zenity --error --title=\"" + t + "\" --text=\"" + m + "\" >/dev/null 2>&1";
+  (void)!std::system(cmd.c_str());
+#endif
+}
+
+/// Leaves the log's path for the next start (async-signal-safe).
+void write_marker() {
+#if !defined(_WIN32)
+  if (!g_marker[0] || g_told) return;
+  const int fd = ::open(g_marker, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  if (fd < 0) return;
+  (void)!::write(fd, g_log_text, std::strlen(g_log_text));
+  ::close(fd);
+#endif
+}
+
 void write_backtrace() {
 #if !defined(_WIN32)
   void* frames[64];
@@ -108,6 +147,7 @@ void on_fatal_signal(int sig) {
   crash_write("\nBacktrace:\n");
   write_backtrace();
   crash_write("*** end of crash report\n");
+  write_marker();
   // Let the system finish the job (and write its own crash report).
   std::signal(sig, SIG_DFL);
   std::raise(sig);
@@ -183,6 +223,9 @@ LONG WINAPI on_unhandled_exception(EXCEPTION_POINTERS* info) {
   crash_write("Backtrace:\n");
   write_windows_backtrace(info);
   crash_write("*** end of crash report\n");
+  if (g_tell_user)
+    show_dialog("OpenIris 2 has to close", "OpenIris 2 hit an error it can't recover from and has to close.\n\nThe log has the details: " +
+                                               std::string(g_log_text));
   return EXCEPTION_CONTINUE_SEARCH;
 }
 #endif
@@ -201,6 +244,12 @@ void on_terminate() {
   }
   const std::string text = "\n*** CRASH: terminate (" + what + ") in thread " + current_thread_name() + "\n";
   crash_write(text.c_str());
+  if (g_tell_user) {
+    show_dialog("OpenIris 2 has to close",
+                "OpenIris 2 hit an error it can't recover from and has to close.\n\n" + what + "\n\nThe log has the details: " +
+                    std::string(g_log_text));
+    g_told = true;
+  }
   std::abort();  // the SIGABRT handler adds the backtrace
 }
 
@@ -260,8 +309,28 @@ void start_log(const fs::path& folder, const std::string& program, int keep) {
     return;
   }
   prune(folder, program, keep);
+  std::snprintf(g_log_text, sizeof g_log_text, "%s", path.string().c_str());
+  std::snprintf(g_marker, sizeof g_marker, "%s", (folder / "crashed").string().c_str());
   install_crash_handlers();
   log_info("log", program + " " + build_id() + " started; log " + path.string());
+}
+
+void tell_user_on_crash() {
+  g_tell_user = true;
+  if (!g_marker[0]) return;
+  std::error_code ec;
+  const fs::path marker = g_marker;
+  if (!fs::exists(marker, ec)) return;
+  std::string previous;
+  if (std::FILE* f = std::fopen(marker.string().c_str(), "r")) {
+    char buf[1024] = "";
+    if (std::fgets(buf, sizeof buf, f)) previous = buf;
+    std::fclose(f);
+  }
+  fs::remove(marker, ec);
+  log_warning("log", "the last run ended in a crash; its log: " + previous);
+  show_dialog("OpenIris 2 closed unexpectedly",
+              "OpenIris 2 crashed the last time it ran.\n\nThe log has the details: " + previous);
 }
 
 fs::path log_path() {
