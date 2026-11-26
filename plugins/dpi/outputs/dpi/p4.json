@@ -5,7 +5,7 @@
   "scope": "view",
   "status": "draft",
   "user": "The fourth Purkinje image: the dim reflection of the light on the back of the lens, seen through the pupil. With P1, it gives the eye's rotation in a dual Purkinje (DPI) tracker.",
-  "developer": "Brightest point inside the pupil (shrunk by an edge margin, P1's surroundings left out), refined as the centroid of brightness above its level, on its own connected spot of the smoothed image (DPI-SPEC 2, 4, 7): the level is the average of the pupil pixels it is searched in plus the P4 threshold. Image coordinates, pixel centers at integers (SPEC 9.1). Without a pupil, the pupil's status (no_pupil…); failed when no spot at least min_diameter across is found, or when P1 wasn't found (P1 could be taken for P4); the level is given when it was worked out, also when no P4 is found (the Eyes tab's zoom on P4 draws it). Method: Ryan Ressmeyer's OpenIrisDPI.",
+  "developer": "Brightest point inside the pupil (shrunk by an edge margin, P1's surroundings left out), refined as the centroid of brightness above its level, on its own connected spot of the smoothed image (DPI-SPEC 2, 4, 7): the level is the average of the pupil pixels it is searched in plus the P4 threshold. Image coordinates, pixel centers at integers (SPEC 9.1). Without a pupil, the pupil's status (no_pupil…); failed when no spot at least min_diameter across is found, or when P1 wasn't found (P1 could be taken for P4); the level is given when it was worked out, also when no P4 is found, and `why` says what stopped the search (the Eyes tab's zoom on P4 draws both). Method: Ryan Ressmeyer's OpenIrisDPI.",
   "fields": [
     {
       "id": "p4",
@@ -27,6 +27,21 @@
       "type": "number",
       "units": "gray level",
       "help": "The gray level the frame's P4 is above: the average of the smoothed pupil pixels it is searched in plus the P4 threshold. Worked out every frame, so it follows the pupil's brightness. NaN without a pupil or P1."
+    },
+    {
+      "id": "why",
+      "name": "Why no P4",
+      "type": "label",
+      "help": "Why no P4 was found on this frame; empty when one was. When spots were set aside, the last one's reason: nothing else was left above the level.",
+      "values": [
+        "No pupil",
+        "No P1",
+        "No search area",
+        "Nothing above the level",
+        "Spot reaches the pupil's edge",
+        "Spot too wide (P3)",
+        "Spot too narrow"
+      ]
     }
   ]
 }

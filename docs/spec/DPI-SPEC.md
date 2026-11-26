@@ -109,7 +109,7 @@ view, in image pixels. `gaze.dpi` gives the eye model's own model, `oi/model/eye
 
 | ID | Fields | Status |
 |---|---|---|
-| `dpi/p4` | `p4` (point, px), `size` (px), `level` (gray level: P4's level for the frame, also with no P4 found, 7) | `good`; `failed` when no spot, or P1 missing; the pupil's status (`no_pupil`…) without a pupil |
+| `dpi/p4` | `p4` (point, px), `size` (px), `level` (gray level: P4's level for the frame, also with no P4 found, 7), `why` (label: why no P4 was found, empty when one was, 7) | `good`; `failed` when no spot, or P1 missing; the pupil's status (`no_pupil`…) without a pupil |
 | `dpi/p4_predicted` | `position` (point, px): where P1 and the pupil put P4, where it's searched (7) | `good`; `not_measured` without P1 or a pupil |
 | `dpi/p4_p1` | `p4_p1` (point, px): P4 minus P1 | `good` when both are; else the first one's problem |
 
@@ -262,7 +262,11 @@ Changed, on purpose:
   contains p4 drawn in a corner of the eye image"*): a window 1.5 mm across around P4, or around where it should be when none is found, magnified in the corner
   of the image farthest from it, the pixels above the level tinted. A plain tint couldn't: its level is a setting, and P4's moves with the frame's mean, so the
   level is given by the stage, as `dpi/p4`'s `level` (also on a frame with no P4; NaN without a pupil or P1), and the interface draws that number, not
-  one of its own. The test with the pupil at 5 to 100 gray levels (`test_dpi.cpp`) finds the same
+  one of its own. Beside it the stage says **why no P4 was found** (the PI: *"not sure why most of the time it did not find p4 there. Not sure what other
+  criteria it has"*), as the label `why`, printed above the level in the window: *No pupil*; *No P1* (Ryan's rule); *No search area* (a pupil too small
+  for the edge margin, or none left in the search circle); *Nothing above the level*; *Spot reaches the pupil's edge*; *Spot too wide (P3)*; *Spot too narrow*
+  (under `min_diameter`). When spots were set aside, the last one's reason is given: nothing else was left above the level. On the realistic and the basic
+  profiles P4 was found on every frame of runs of 12 to 90 s (the P3 set aside first on a few), so none of these shows there unless a setting is moved. The test with the pupil at 5 to 100 gray levels (`test_dpi.cpp`) finds the same
   P4 within 0.1 px at each, where a level fixed at 70 has the whole of a pupil of 80 or 100 above it.
 - **P4 is searched where it should be** (`pipeline.dpi.p4.search_radius`, 1.5 mm; 40 px until 2026-11-25, when P4 got P1's search: `search` model, pupil or anywhere, the size in mm; 2026-11-17), not
   anywhere in the pupil: P4 is dim, and anything brighter in the pupil was taken for it. In a
