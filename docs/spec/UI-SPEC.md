@@ -916,7 +916,10 @@ without knowing the stage:
   window of the image around a place, magnified in the corner of the image farthest from it, one pixel a square (nearest, not smoothed), with its place
   boxed on the image. The place is a point output the preview names (P4), else a second one (where P4 should be, on a frame that has none: when the level is
   most wanted); no place, nothing is drawn. The pixels above a level are tinted, the level a number a step gives for the frame (`dpi/p4`'s `level`), read from
-  the sample, not worked out in the interface, so a level that follows the frame's brightness is drawn as the step used it; the image is smoothed as the
+  the sample, not worked out in the interface, so a level that follows the frame's brightness is drawn as the step used it; the pixels the step leaves out of
+  its search are veiled blue (the PI: *"it would be nice if it highlighted the excluded pixels within the square"*), from what the preview names: beyond an
+  ellipse an output gives (the pupil's) shrunk by a setting, and within a setting's radius of a point output's first point (P1's), the two settings the step
+  searches by; the image is smoothed as the
   step smooths it (the preview's smoothing setting), and the level is printed in the window, with, above it, the text of a label field of the same output
   when it is set (P4's `why`: why no P4 was found). The window's size is given in mm at the eye
   (half its side, 0.75 mm for P4), at the rig's scale; its size on the screen, 30 % of the image's shorter side. A tint can't do this

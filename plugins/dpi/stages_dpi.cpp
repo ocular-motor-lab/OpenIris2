@@ -31,9 +31,12 @@ namespace dpi {
 
 namespace {
 
-/// How many spots P4's search tries (setting aside those reaching outside the pupil, or too wide)
-/// before giving up.
-constexpr int kMaxP4Tries = 8;
+/// How many spots P4's search tries (setting aside those reaching outside the pupil, or too wide) before giving up: a pupil has two or three bright patches at most.
+constexpr int kMaxP4Tries = 3;
+
+/// P4's centroid is measured on the smoothed image resampled this many times finer than the pixel grid (bicubic): at 1 the grid pulls it toward the pixel centers by
+/// 0.03 px (mean; 0.06 worst) on a spot like P4's, noise-free; at 4, 0.003 px (DPI-SPEC 7).
+constexpr int kP4Resample = 4;
 
 Rect clip(const Rect& r, const Rect& bounds) {
   const int x0 = std::max(r.x, bounds.x);
@@ -196,13 +199,28 @@ Spot find_p4(const EyeImage& image, const Ellipse& pupil, Point p1, const P4Para
       for (const int k : w.stack) w.place[static_cast<std::size_t>(k)] = kLeftOut;
       continue;
     }
-    // Measured on its own pixels, those of the spot inside the searched part of the pupil (not the edge margin): a P3 or a stray bright pixel nearby that isn't
-    // joined to it doesn't count, so there is no window to size.
+    // Measured on its own pixels, those of the spot inside the searched part of the pupil (not the edge margin), and the ones next to them: a P3 or a stray bright
+    // pixel nearby that isn't joined to it doesn't count, so there is no window to size.
     auto in_spot = [&](int x, int y) {
-      const std::uint8_t place = w.place[index(x, y)];
-      return (place & kSeen) && (place & ~kSeen) == kSearched;
+      if ((w.place[index(x, y)] & ~kSeen) != kSearched) return false;
+      for (int dy = -1; dy <= 1; ++dy) {
+        for (int dx = -1; dx <= 1; ++dx) {
+          if (box.contains(x + dx, y + dy) && (w.place[index(x + dx, y + dy)] & kSeen)) return true;
+        }
+      }
+      return false;
     };
-    Spot spot = measure_spot(sm, Rect{sx0, sy0, sx1 - sx0 + 1, sy1 - sy0 + 1}, level, p.min_diameter, in_spot);
+    const Rect around = clip(Rect{sx0 - 1, sy0 - 1, sx1 - sx0 + 3, sy1 - sy0 + 3}, box);
+    // Its size, and whether it is wide enough to be P4 (a single hot pixel isn't), on the pixels: a resampled one is as wide as the interpolation makes it. Its position
+    // on the image resampled kP4Resample times finer, so its edge is found between pixels, not at their centers, which is what pulls the centroid otherwise.
+    Spot spot = measure_spot(sm, around, level, p.min_diameter, in_spot);
+    if (spot.good()) {
+      const Spot fine = measure_spot(sm, around, level, p.min_diameter, in_spot, kP4Resample);
+      if (fine.mass > 0) {
+        spot.x = fine.x;
+        spot.y = fine.y;
+      }
+    }
     for (const int k : w.stack) w.place[static_cast<std::size_t>(k)] &= static_cast<std::uint8_t>(~kSeen);
     if (!spot.good()) {
       w.miss = P4Miss::TooNarrow;
@@ -293,7 +311,10 @@ class DpiP4Stage : public Stage {
              "brightest, are P4, and its weights are their brightness above it. The average is worked out every frame, so the level follows the pupil's brightness (the "
              "light, the exposure, the gain). The default (20) is what the rendered DPI eyes (a pupil about 10 gray) need; real DPI images haven't been checked.";
     // Watching P4: a magnified window around it, the pixels above its level tinted (where P4 should be when none is found).
-    t.preview = Preview::zoom("dpi/p4", "dpi/p4_predicted", "dpi/p4", "level", "why", 0.75).smoothed_by("pipeline.dpi.blur");
+    // The pixels left out are shaded: beyond the pupil shrunk by the edge margin, and P1's disk.
+    t.preview = Preview::zoom("dpi/p4", "dpi/p4_predicted", "dpi/p4", "level", "why", 0.75)
+                    .smoothed_by("pipeline.dpi.blur")
+                    .leaving_out("oi/pupil/ellipse", d.prefix() + "edge_margin", "oi/glints", d.prefix() + "p1_exclusion");
     threshold_ = s.declare_per_eye_param<double>(std::move(t));
     blur_ = declare_blur(s);
     min_diameter_ = declare_diameter(s, d.prefix() + "min_diameter", "Smallest P4", 0.5, 50,
