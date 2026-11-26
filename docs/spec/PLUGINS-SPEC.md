@@ -5109,7 +5109,7 @@ set would go. **The future only when reprocessing:** live and reprocessed would 
 
 ## 24. Infrared eyelids: the first step that reads over time
 
-`eyelids.edges`, a core eye step (`src/core/src/stages_eyelids.cpp`, no settings), finds both lids
+`eyelids.edges`, a core eye step (`src/core/stages/stages_eyelids.cpp`, no settings), finds both lids
 and the eye's corners on infrared cameras in every frame, through lashes and blinks. The PI: "any
 way to do eyelids tracking in sub-ms timing?"; "but eyelashes complicate that a lot"; "it is also a
 test of the [steps] that use a window of time."
