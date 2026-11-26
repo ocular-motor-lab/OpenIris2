@@ -109,7 +109,7 @@ view, in image pixels. `gaze.dpi` gives the eye model's own model, `oi/model/eye
 
 | ID | Fields | Status |
 |---|---|---|
-| `dpi/p4` | `p4` (point, px), `size` (px) | `good`; `failed` when no spot, or P1 missing; the pupil's status (`no_pupil`…) without a pupil |
+| `dpi/p4` | `p4` (point, px), `size` (px), `level` (gray level: P4's level for the frame, also with no P4 found, 7) | `good`; `failed` when no spot, or P1 missing; the pupil's status (`no_pupil`…) without a pupil |
 | `dpi/p4_predicted` | `position` (point, px): where P1 and the pupil put P4, where it's searched (7) | `good`; `not_measured` without P1 or a pupil |
 | `dpi/p4_p1` | `p4_p1` (point, px): P4 minus P1 | `good` when both are; else the first one's problem |
 
@@ -119,7 +119,7 @@ view, in image pixels. `gaze.dpi` gives the eye model's own model, `oi/model/eye
 - **Size:** the diameter of the disk with the area of the spot's moment ellipse,
   √(major × minor), where each axis is 4 √λ of the brightness-weighted second moments. For a
   uniform disk this is its diameter; for a Gaussian spot of width σ, 4σ.
-- Recording columns: `left_dpi_p4_x`, `left_dpi_p4_p1_x`… (P1 is the first of the glints', in their columns)
+- Recording columns: `left_dpi_p4_x`, `left_dpi_p4_level`, `left_dpi_p4_p1_x`… (P1 is the first of the glints', in their columns)
 - Ryan's spot angle and elongation are not kept (nothing used them); a later facet can add them.
 
 ## 5. Settings
@@ -132,7 +132,7 @@ every view's scale). **Subject** settings are per eye and shown in the Eyes tab;
 | `pipeline.pupil.threshold` | PupilThreshold | 60 (profile: 30) | subject | approx, `pupil.centroid` (the pupil's only: P4 has its own, below) |
 | `pipeline.glints.threshold` | P1Threshold | 230 (profile: 245) | subject | `glints.blob` (P1) |
 | `pipeline.glints.blob.*` (`blur`, `min_diameter`, `max_diameter`, `max_count`, `pick`, `search`, `search_radius`) | P1MinDiameter… | as [plugins.md](../plugins.md#glintsblob) | subject: size, search radius | `glints.blob`: Ryan's P1 settings, the core's (7); DPI's profiles: `max_count` 1, `search` model; the real rig's: `blur` 2, as Ryan's (the core's is 0) |
-| `pipeline.dpi.p4.threshold` | (new; 2026-11-26; was the pupil threshold) | 20 gray level | per eye, on the Eyes tab under *Show all settings* | `dpi.p4`: P4's level, gray levels above the average of the smoothed pupil pixels it is searched in, worked out every frame (7) |
+| `pipeline.dpi.p4.threshold` | (new; 2026-11-26; was the pupil threshold) | 20 gray level | subject, per eye (zoom on P4) | `dpi.p4`: P4's level, gray levels above the average of the smoothed pupil pixels it is searched in, worked out every frame (7) |
 | `pipeline.dpi.blur` | BlurRadius | 2 px | advanced | `dpi.p4` (P1's is `pipeline.glints.blob.blur`) |
 | `pipeline.dpi.p4.min_diameter` | P4MinDiameter | 0.5 px | advanced | `dpi.p4` |
 | `pipeline.dpi.p4.max_diameter` | (new) | 0 (none) | advanced | `dpi.p4`: a wider spot (P3) isn't P4 (7) |
@@ -258,8 +258,11 @@ Changed, on purpose:
   **The default, 20, is for the rendered DPI eyes**, whose pupil averages about 10 gray (the realistic profile at 0.4 ms), so P4's level there is about 30, what the
   pupil threshold's 30 was for P4; on the rendered goggles (pupil about 29 gray) it is about 49, where the pupil threshold's default 60 was. **Real DPI
   images haven't been checked**: none exist yet (8). The mean includes P4's own pixels, a spot of a few pixels in a pupil of thousands, which moves it by a
-  tenth of a gray level at most. The Eyes tab shows the setting under *Show all settings*, not among the subject sliders: those draw a preview on the image, and a
-  tint can only show a fixed gray level, not a level that moves with the frame's mean. The test with the pupil at 5 to 100 gray levels (`test_dpi.cpp`) finds the same
+  tenth of a gray level at most. The Eyes tab shows it as a subject slider with a **zoom** preview (UI-SPEC 8.2; the PI: *"the overlay for this is a zoomed in version of the box that
+  contains p4 drawn in a corner of the eye image"*): a window 1.5 mm across around P4, or around where it should be when none is found, magnified in the corner
+  of the image farthest from it, the pixels above the level tinted. A plain tint couldn't: its level is a setting, and P4's moves with the frame's mean, so the
+  level is given by the stage, as `dpi/p4`'s `level` (also on a frame with no P4; NaN without a pupil or P1), and the interface draws that number, not
+  one of its own. The test with the pupil at 5 to 100 gray levels (`test_dpi.cpp`) finds the same
   P4 within 0.1 px at each, where a level fixed at 70 has the whole of a pupil of 80 or 100 above it.
 - **P4 is searched where it should be** (`pipeline.dpi.p4.search_radius`, 1.5 mm; 40 px until 2026-11-25, when P4 got P1's search: `search` model, pupil or anywhere, the size in mm; 2026-11-17), not
   anywhere in the pupil: P4 is dim, and anything brighter in the pupil was taken for it. In a

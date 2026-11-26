@@ -69,6 +69,7 @@ Point p4_predicted(Point p1, Point pupil, Point center, const EyeShape& shape, c
 Spot find_p4(const EyeImage& image, const Ellipse& pupil, Point p1, const P4Params& p, Workspace& w, Point predicted) {
   Spot failed;
   failed.status = Status::Failed;
+  w.level = kNaN;
   const double A = 0.5 * pupil.major;  // the pupil's semi-axes
   const double B = 0.5 * pupil.minor;
   const double a = A - p.edge_margin;  // the searched part's
@@ -126,6 +127,7 @@ Spot find_p4(const EyeImage& image, const Ellipse& pupil, Point p1, const P4Para
   // P4's level: the average brightness of the pupil pixels it is searched in, plus the setting. Worked out every frame, so it follows the pupil's brightness
   // (the light, the exposure, the gain), not a fixed gray level.
   const double level = searched_sum / static_cast<double>(searched_count) + p.threshold;
+  w.level = level;
   auto in_mask = [&](int x, int y) { return w.place[index(x, y)] == kSearched; };
   // Where the brightest pixel can be: near where P4 is predicted, else anywhere searched. Only the
   // brightest pixel: P4 is measured on all the pupil's pixels around it, so a P4 near the circle's
@@ -275,6 +277,8 @@ class DpiP4Stage : public Stage {
     t.help = "How far above the average brightness of the pupil pixels P4 is searched in a pixel must be to be P4: the pixels brighter than that level, joined to the "
              "brightest, are P4, and its weights are their brightness above it. The average is worked out every frame, so the level follows the pupil's brightness (the "
              "light, the exposure, the gain). The default (20) is what the rendered DPI eyes (a pupil about 10 gray) need; real DPI images haven't been checked.";
+    // Watching P4: a magnified window around it, the pixels above its level tinted (where P4 should be when none is found).
+    t.preview = Preview::zoom("dpi/p4", "dpi/p4_predicted", "dpi/p4", "level", 0.75).smoothed_by("pipeline.dpi.blur");
     threshold_ = s.declare_per_eye_param<double>(std::move(t));
     blur_ = declare_blur(s);
     min_diameter_ = declare_diameter(s, d.prefix() + "min_diameter", "Smallest P4", 0.5, 50,
@@ -343,6 +347,7 @@ class DpiP4Stage : public Stage {
       v.write(predicted_, Status::NotMeasured);
     }
     dpi::Spot spot;
+    double level = kNaN;  // P4's level, once worked out: given also when no P4 is found, for the Eyes tab's zoom
     if (!center.good()) {
       spot.status = center.status() == Status::NotMeasured ? Status::NoPupil : center.status();
     } else if (!p1_found) {
@@ -358,13 +363,14 @@ class DpiP4Stage : public Stage {
         pupil.angle = 0;
       }
       spot = dpi::find_p4(v.image, pupil, p1_at, p, work_, anywhere ? Point{kNaN, kNaN} : where.center);
+      level = work_.level;
     }
     if (!spot.good()) {
-      v.write(p4_, spot.status);
+      v.set(p4_, {.p4 = {kNaN, kNaN}, .size = kNaN, .level = level}, spot.status);
       v.write(signal_, p1_found ? spot.status : (glints.status() == Status::Good || glints.status() == Status::NotMeasured ? Status::Failed : glints.status()));
       return;
     }
-    v.set(p4_, {.p4 = {spot.x, spot.y}, .size = spot.size}, Status::Good);
+    v.set(p4_, {.p4 = {spot.x, spot.y}, .size = spot.size, .level = level}, Status::Good);
     v.set(signal_, {.p4_p1 = {spot.x - p1_at.x, spot.y - p1_at.y}}, Status::Good);
   }
 

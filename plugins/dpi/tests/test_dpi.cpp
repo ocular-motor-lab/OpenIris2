@@ -482,6 +482,7 @@ TEST_CASE("P4's level follows the pupil's brightness: the same P4 is found over 
     const auto p4 = dpi::find_p4(r.image(), pupil, {s.p1_x, s.p1_y}, p, w);
     INFO("pupil at " << pupil_level << " gray levels");
     REQUIRE(p4.good());
+    CHECK(w.level == Approx(pupil_level + p.threshold).margin(0.5));  // the level it gives: the pupil's average plus the setting
     CHECK(distance(p4.x, p4.y, s.p4_x, s.p4_y) < 0.1);
     CHECK(p4.size > 1);
     CHECK(p4.size < 6);
@@ -618,10 +619,36 @@ TEST_CASE("the DPI stages run as a pipeline and write their outputs") {
   const auto p4 = sample->read<out::dpi::P4>(view);
   REQUIRE(p4.good());
   REQUIRE(distance(p4->p4.x, p4->p4.y, s.p4_x, s.p4_y) < 0.08);
+  CHECK(p4->level == Approx(s.pupil_level + 20.0).margin(0.5));  // P4's level, as the Eyes tab's zoom draws it: the pupil's average plus the setting's default
   const auto signal = sample->read<out::dpi::P4P1>(view);
   REQUIRE(signal.good());
   REQUIRE(signal->p4_p1.x == p4->p4.x - p1_at.x);
   REQUIRE(signal->p4_p1.y == p4->p4.y - p1_at.y);
+}
+
+TEST_CASE("P4's level is given on a frame with no P4, where the zoom on it is most wanted; not without a pupil or P1") {
+  Pipeline1 pl(kDpiStages);
+  Rendered r;
+  const int view = pl.layout->view_of(Eye::Left);
+  {
+    Scene s;
+    s.p4 = false;
+    r.render(s);
+    const auto sample = pl.run(r.image());
+    const auto p4 = sample->read<out::dpi::P4>(view);
+    CHECK(p4.status() == Status::Failed);
+    CHECK(p4->level == Approx(s.pupil_level + 20.0).margin(0.5));
+    CHECK(std::isnan(p4->p4.x));
+  }
+  {
+    Scene s;
+    s.p1 = false;  // Ryan's rule: no P1, no P4, and no level worked out
+    r.render(s);
+    const auto sample = pl.run(r.image());
+    const auto p4 = sample->read<out::dpi::P4>(view);
+    CHECK(p4.status() == Status::Failed);
+    CHECK(std::isnan(p4->level));
+  }
 }
 
 TEST_CASE("without P1 there's no P4 (Ryan's rule), and without a pupil neither") {

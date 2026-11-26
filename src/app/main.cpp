@@ -12944,6 +12944,10 @@ class App {
       dl->AddImage(t.im(), p0, ImVec2(p0.x + static_cast<float>(r.width) * scale, p0.y + static_cast<float>(r.height) * scale));
       return;
     }
+    if (pv.kind == Kind::Zoom) {
+      draw_zoom(dl, f, r, p0, scale, eye, view, sample, pv, color, pv.blur.empty() ? 0 : value(pv.blur));
+      return;
+    }
     if (pv.kind != Kind::Circle && pv.kind != Kind::Range) return;
     // Circles: around the point output it names (the pupil), and none while it isn't measured (a
     // circle around a place means nothing elsewhere); around the image's center when it names none.
@@ -13000,6 +13004,80 @@ class App {
       const bool mine = end->setting.empty();
       circle(*end, mine ? color : faint, mine ? 2.5f : 1.2f);
     }
+  }
+
+  /// A zoom preview (UI-SPEC 8.2): the window of the image around the place the preview names (else its fallback's), magnified in the corner of the image farthest
+  /// from it, the pixels above the level the step gave for this frame tinted, on the image smoothed as the step smooths it. The level is read from the sample, not
+  /// worked out here, so a level that follows the frame's brightness is drawn as the step used it.
+  void draw_zoom(ImDrawList* dl, const oi::Frame& f, const oi::Rect& r, ImVec2 p0, float scale, oi::Eye eye, int view, const oi::SampleRef& sample,
+                 const oi::Preview& pv, ImU32 color, double blur) {
+    if (!sample || !(pv.window_mm > 0)) return;
+    auto at = oi::read_point_of_view(*sample, pv.center, view);
+    if (!at && !pv.fallback.empty()) at = oi::read_point_of_view(*sample, pv.fallback, view);
+    if (!at) return;
+    // The window's half side in pixels: its size at the eye, at the rig's scale for this camera (as a circle in mm).
+    double mm_per_px = 0.0;
+    if (view >= 0 && view < static_cast<int>(sample->info.views.size())) {
+      if (const auto rig = client_->settings()->snapshot()->rig_ptr(); rig) {
+        mm_per_px = oi::eye_view(rig->camera(sample->info.views[static_cast<std::size_t>(view)].camera), oi::index(eye)).mm_per_px;
+      }
+    }
+    if (!(mm_per_px > 0)) return;
+    const int half = std::max(2, static_cast<int>(std::lround(pv.window_mm / mm_per_px)));
+    const int side = 2 * half + 1;
+    const oi::Rect win{static_cast<int>(std::lround(at->x)) - half, static_cast<int>(std::lround(at->y)) - half, side, side};
+    double level = oi::kNaN;
+    if (const auto out = oi::read_output_of_view(*sample, pv.level_output, view, false)) {
+      const oi::FieldDef* nf = oi::find_field(*out->def, pv.level_field);
+      if (nf && nf->type == oi::FieldType::Number) std::memcpy(&level, out->data + nf->offset, sizeof level);
+    }
+    const bool smooth = blur >= 1;
+    if (smooth) tint_smoothed_.compute(oi::EyeImage{&f, eye, r, {}}, win, static_cast<int>(blur));
+    // The window as a texture, one pixel a pixel (drawn magnified, nearest): the image's gray, the tint blended over the pixels above the level; black outside the picture.
+    Texture& t = tints_[static_cast<std::size_t>(std::clamp(view, 0, oi::kMaxViews - 1)) * kTintsPerView + static_cast<std::size_t>(tint_slot_)];
+    t.rgba.assign(static_cast<std::size_t>(side) * static_cast<std::size_t>(side) * 4, 0);
+    const oi::Rect& roi = f.info().roi;
+    const ImVec4 c = ImGui::ColorConvertU32ToFloat4(color);
+    for (int y = 0; y < side; ++y) {
+      for (int x = 0; x < side; ++x) {
+        std::uint8_t* px = t.rgba.data() + (static_cast<std::size_t>(y) * static_cast<std::size_t>(side) + static_cast<std::size_t>(x)) * 4;
+        px[3] = 255;
+        const int ix = win.x + x, iy = win.y + y;
+        if (!r.contains(ix, iy)) continue;
+        const double raw = f.row(iy - roi.y)[ix - roi.x];
+        const double v = smooth ? tint_smoothed_.at(ix, iy) : raw;
+        const double a = v > level ? c.w : 0.0;  // not above a NaN level: no tint
+        px[0] = static_cast<std::uint8_t>(raw * (1 - a) + c.x * 255 * a);
+        px[1] = static_cast<std::uint8_t>(raw * (1 - a) + c.y * 255 * a);
+        px[2] = static_cast<std::uint8_t>(raw * (1 - a) + c.z * 255 * a);
+      }
+    }
+    t.upload(side, side);
+    // Where the window is on the image, and where it is magnified: the corner farthest from it, below the eye's label at the top.
+    const ImVec2 w0(p0.x + static_cast<float>(win.x - r.x) * scale, p0.y + static_cast<float>(win.y - r.y) * scale);
+    const ImVec2 w1(w0.x + static_cast<float>(side) * scale, w0.y + static_cast<float>(side) * scale);
+    dl->AddRect(w0, w1, color | IM_COL32_A_MASK, 0, 0, 1.0f);
+    const float img_w = static_cast<float>(r.width) * scale, img_h = static_cast<float>(r.height) * scale;
+    const float size = 0.3f * std::min(img_w, img_h);
+    const float margin = 10.0f, top = 46.0f;
+    const ImVec2 wc((w0.x + w1.x) * 0.5f, (w0.y + w1.y) * 0.5f);
+    ImVec2 q0(p0.x + margin, p0.y + top);
+    float farthest = -1;
+    for (int k = 0; k < 4; ++k) {
+      const ImVec2 corner((k & 1) ? p0.x + img_w - margin - size : p0.x + margin, (k & 2) ? p0.y + img_h - margin - size : p0.y + top);
+      const float d = std::hypot(corner.x + size * 0.5f - wc.x, corner.y + size * 0.5f - wc.y);
+      if (d > farthest) {
+        farthest = d;
+        q0 = corner;
+      }
+    }
+    const ImVec2 q1(q0.x + size, q0.y + size);
+    dl->AddImage(t.im(), q0, q1);
+    dl->AddRect(q0, q1, color | IM_COL32_A_MASK, 0, 0, 1.5f);
+    char text[48];
+    if (std::isnan(level)) std::snprintf(text, sizeof text, "No level");
+    else std::snprintf(text, sizeof text, "Level %.1f", level);
+    chip(ImVec2(q0.x + 6, q1.y - 32), text, color | IM_COL32_A_MASK);
   }
 
   // ---- The Cameras tab (UI-SPEC 5.2) ----

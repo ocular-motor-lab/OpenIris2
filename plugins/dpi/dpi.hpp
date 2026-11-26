@@ -85,6 +85,7 @@ struct Workspace {
   Smoothed smoothed;
   std::vector<std::uint8_t> place;  ///< P4: each pixel's place (outside the pupil, inside, searched, left out).
   std::vector<int> stack;
+  double level = kNaN;  ///< P4: the level find_p4 worked out for the frame (the mean of the searched pixels plus the threshold); NaN when there was no pupil to search.
 };
 
 

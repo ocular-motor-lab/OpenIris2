@@ -144,6 +144,28 @@ TEST_CASE("previews: primitives, shorthands, siblings made full paths, as JSON")
                                            {"center", "oi/pupil/center"},
                                            {"color", "#4C8DFFFF"}});
 
+  // A zoom: a window around a place (else another), the pixels above a number an output gives tinted, on the image smoothed as its step smooths it.
+  ParamDesc z;
+  z.path = "p.p4_threshold";
+  z.type = ParamType::Double;
+  z.default_value = 20.0;
+  z.preview = Preview::zoom("dpi/p4", "dpi/p4_predicted", "dpi/p4", "level", 0.75).smoothed_by("p.blur");
+  const int zoomed = s.declare(z);
+  const Preview zoom = s.descriptors()[static_cast<std::size_t>(zoomed)].preview;
+  REQUIRE(zoom.kind == Preview::Kind::Zoom);
+  REQUIRE(zoom.center == "dpi/p4");
+  REQUIRE(zoom.fallback == "dpi/p4_predicted");
+  REQUIRE(zoom.level_output == "dpi/p4");
+  REQUIRE(zoom.level_field == "level");
+  REQUIRE(zoom.window_mm == 0.75);
+  REQUIRE(zoom.blur == "p.blur");
+  const auto zoom_json = to_json(zoom);
+  REQUIRE(zoom_json == nlohmann::json{{"zoom", {{"window_mm", 0.75}, {"fallback", "dpi/p4_predicted"}, {"level", {{"output", "dpi/p4"}, {"field", "level"}}}}},
+                                      {"blur", "p.blur"},
+                                      {"center", "dpi/p4"},
+                                      {"color", "#FFD60A96"}});
+  REQUIRE(preview_from_json(zoom_json) == zoom);  // the same from a remote interface's JSON
+
   // Full paths stay as they are; every shorthand is a primitive.
   REQUIRE(Preview::tint_below("a.b").resolved("p.x").level == "a.b");
   REQUIRE(Preview("threshold-below") == Preview::tint_below());

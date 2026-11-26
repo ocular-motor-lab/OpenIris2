@@ -44,7 +44,7 @@ using Value = std::variant<bool, std::int64_t, double, std::string>;
 /// named by its base path and read for the eye shown. Circles are centered on a point output
 /// (`center`, its first point or ellipse field), else on the image's center.
 struct Preview {
-  enum class Kind : std::uint8_t { None, Tint, Circle, Range };
+  enum class Kind : std::uint8_t { None, Tint, Circle, Range, Zoom };
   enum class Test : std::uint8_t { Below, Above, Band };
   enum class Size : std::uint8_t { Radius, Diameter, Area };
   /// A circle's size: a setting (empty: the setting itself), and what it is of the circle.
@@ -69,7 +69,14 @@ struct Preview {
   std::string blur;
   Circle circle;            ///< Circle.
   Circle min, max;          ///< Range.
-  std::string center;       ///< Circle, Range: a point output's ID ("oi/pupil/center"); empty: the image's center.
+  std::string center;       ///< Circle, Range, Zoom: a point output's ID ("oi/pupil/center"); empty: the image's center (Zoom: none, nothing is drawn).
+  /// Zoom: a window onto the image, magnified in the corner of it farthest from the window, around the place `center` names (else `fallback`'s: where a spot should be
+  /// on a frame that has none), `window_mm` the half of its side at the eye. The pixels above a level are tinted: the number a step gives (field `level_field` of the
+  /// output `level_output`, as the step worked it out for the frame, so a level that follows the frame's brightness is drawn as it is used), on the image
+  /// smoothed by `blur` as the step does. P4's threshold is one (DPI-SPEC 7).
+  std::string fallback;
+  std::string level_output, level_field;
+  double window_mm = 0;
   std::uint32_t color = 0;  ///< 0xRRGGBBAA.
 
   Preview() = default;
@@ -85,13 +92,16 @@ struct Preview {
   static Preview tint_band(std::string around, std::string width = {}) {
     return tint(Test::Band, std::move(around), std::move(width), with_alpha(kCyan, 150));
   }
-  /// The same tint, on the image smoothed by the radius `setting` gives.
+  /// The same tint (a zoom's too), on the image smoothed by the radius `setting` gives.
   [[nodiscard]] Preview smoothed_by(std::string setting) const {
     Preview p = *this;
     p.blur = std::move(setting);
     return p;
   }
   static Preview circle_of(Size size, std::string center = {}, std::uint32_t color = kCyan, std::string setting = {});
+  /// A magnified window around `center` (else `fallback`), `window_mm` half its side, the pixels above the number `level_output`'s `level_field` gives tinted.
+  static Preview zoom(std::string center, std::string fallback, std::string level_output, std::string level_field, double window_mm,
+                      std::uint32_t color = with_alpha(kYellow, 150));
   static Preview range(Circle min, Circle max, std::string center = {}, std::uint32_t color = kBlue);
 
   [[nodiscard]] bool empty() const { return kind == Kind::None; }
@@ -104,8 +114,8 @@ const char* to_string(Preview::Test test);
 const char* to_string(Preview::Size size);
 /// As JSON for the component catalog, settings named by path, this setting's omitted: {"tint":
 /// "below", "blur": "pipeline.pupil.blur"}, {"tint": "band", "level": "pipeline.pupil.threshold"}, {"circle": {"size":
-/// "diameter"}, "center": "oi/pupil/center"}, {"range": {"min": {…}, "max": {…}}}; "color" as
-/// "#RRGGBBAA". Null when empty.
+/// "diameter"}, "center": "oi/pupil/center"}, {"range": {"min": {…}, "max": {…}}}, {"zoom": {"window_mm": 0.75, "fallback": "dpi/p4_predicted",
+/// "level": {"output": "dpi/p4", "field": "level"}}, "center": "dpi/p4", "blur": "pipeline.dpi.blur"}; "color" as "#RRGGBBAA". Null when empty.
 nlohmann::json to_json(const Preview& p);
 /// The opposite, for a remote interface: a preview from that JSON (empty for null).
 Preview preview_from_json(const nlohmann::json& j);

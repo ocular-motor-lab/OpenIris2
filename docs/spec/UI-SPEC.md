@@ -912,6 +912,14 @@ without knowing the stage:
 - **Circle:** the setting as a circle's radius, diameter or area.
 - **Range:** the smallest and largest circles of a range set by two settings, each a radius,
   diameter or area. The end being changed is bold, the other faint.
+- **Zoom** (2026-11-26; the PI: *"the overlay for this is a zoomed in version of the box that contains p4 drawn in a corner of the eye image"*): a
+  window of the image around a place, magnified in the corner of the image farthest from it, one pixel a square (nearest, not smoothed), with its place
+  boxed on the image. The place is a point output the preview names (P4), else a second one (where P4 should be, on a frame that has none: when the level is
+  most wanted); no place, nothing is drawn. The pixels above a level are tinted, the level a number a step gives for the frame (`dpi/p4`'s `level`), read from
+  the sample, not worked out in the interface, so a level that follows the frame's brightness is drawn as the step used it; the image is smoothed as the
+  step smooths it (the preview's smoothing setting), and the level is printed in the window. The window's size is given in mm at the eye
+  (half its side, 0.75 mm for P4), at the rig's scale; its size on the screen, 30 % of the image's shorter side. A tint can't do this
+  one's job: its level is a setting, and P4's moves with the frame's mean.
 
 Circles are centered on a point output the preview names (`oi/pupil/center`), and not drawn while
 it isn't measured (a circle around a place means nothing elsewhere); one that names none is
