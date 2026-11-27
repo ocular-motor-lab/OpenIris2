@@ -432,11 +432,13 @@ struct Lids {
 
 struct Light {
   V3 h, o;         // center, head frame and optical frame
-  V3 normal_o;     // facing the eye
-  V3 axis_h;       // the beam's axis (toward the eye's center), head frame
+  V3 normal_o;     // the disc's normal: along its axis, optical frame
+  V3 axis_h;       // the beam's axis (the rig's direction; a rendered setup's, toward the eye's center), head frame
+  double beam_n = 3.0;   // the falloff: cos^n about the axis, half at the beam's angle (cos^3: 37°)
+  double reach = 1.0;    // the beam's factor toward the eye's center: what its reflections are scaled by
   double intensity = 0;  // gray levels × mm²: irradiance × distance²
   double r2 = 0;
-  double radiance = 0;   // gray levels
+  double radiance = 0;   // gray levels (with `reach`)
 };
 
 struct Camera {
@@ -509,11 +511,11 @@ struct Scene {
     }
     return e;
   }
-  /// The LED's beam: half its intensity 37° off its axis (aimed at the eye's center).
+  /// The LED's beam: cos^n about its axis, half its intensity at the beam's angle (37° and cos³ by default).
   static double beam(const Light& l, V3 p_h) {
     const double c = dot(normalize(p_h - l.h), l.axis_h);
     if (c <= 0) return 0.0;
-    return c * c * c;  // cos³: 0.5 at 37°
+    return l.beam_n == 3.0 ? c * c * c : std::pow(c, l.beam_n);
   }
 
   /// How much of the pixel at (u, v) the lashes cover: within a lash the most any of its segments
@@ -1041,22 +1043,30 @@ Scene make_scene(const RenderedEyeParams& p, int camera, Eye eye, const Rendered
     double dist = 0;
     if (p.given) {
       // In the rig's frame; the eye's own frame has the subject's eye at its origin. No nearer than the lids' sphere.
-      const Vec3& at_rig = p.light_at[static_cast<std::size_t>(j)];
+      const RigLight& at_rig = p.light[static_cast<std::size_t>(j)];
       V3 h = V3{at_rig.x - at.x, at_rig.y - at.y, at_rig.z - at.z};
       const double n = norm(h);
       dist = std::max(n, sc.geo.lid_r + sc.geo.s);
       l.h = unroll * (n > 0 ? (dist / n) * h : V3{dist, 0, 0});
+      // Its own axis and beam, fixed in the rig: not turned toward this eye.
+      const Vec3 axis = light_axis(at_rig);
+      l.axis_h = unroll * V3{axis.x, axis.y, axis.z};
+      l.normal_o = sc.R_oh * l.axis_h;
+      l.beam_n = std::log(0.5) / std::log(std::cos(std::clamp(at_rig.beam, 1.0, 89.0) * kRadPerDeg));
     } else {
       const RenderedLed& led = rig.led[static_cast<std::size_t>(j)];
       dist = std::max(led.distance, sc.geo.lid_r + sc.geo.s);
       l.h = unroll * (origin + dist * fick_dir(led.azimuth, led.elevation) - off);
     }
     l.o = sc.R_oh * (l.h - sc.shift);
-    l.normal_o = sc.R_oh * normalize(-l.h);
-    l.axis_h = normalize(-l.h);
+    if (!p.given) {
+      l.normal_o = sc.R_oh * normalize(-l.h);
+      l.axis_h = normalize(-l.h);
+    }
     l.intensity = p.led_power / sc.nleds * kE0 * dist * dist;  // led_power: all the LEDs together
     l.r2 = rig.led_radius * rig.led_radius;
-    l.radiance = l.intensity / l.r2;
+    if (p.given) l.reach = Scene::beam(l, sc.shift);  // its reflections in this eye are as bright as its beam is toward it
+    l.radiance = l.intensity / l.r2 * l.reach;
   }
   // The fundus seen through the pupil: dark, unless a light is near the camera's direction.
   {
@@ -1537,7 +1547,7 @@ RigPreviewImage rendered_rig_preview(const RigPreviewRequest& q) {
   cam.roi = {};
   for (const auto& l : q.shared.lights) {
     if (p.given_lights >= kRenderedMaxLights) break;
-    p.light_at[static_cast<std::size_t>(p.given_lights++)] = Vec3{.x = l.x, .y = l.y, .z = l.z};
+    p.light[static_cast<std::size_t>(p.given_lights++)] = l;
   }
   // Each eye looks at the display's center, straight ahead from the point between the eyes.
   std::array<RenderedEyeState, kEyeCount> states{};
@@ -1565,24 +1575,43 @@ std::optional<RigShared> RenderedEyeSource::rig_shared() const {
   const RenderedEyeParams p = params();
   RigShared shared;
   if (p.given) {
-    for (int j = 0; j < p.given_lights; ++j) shared.lights.push_back({p.light_at[static_cast<std::size_t>(j)].x, p.light_at[static_cast<std::size_t>(j)].y, p.light_at[static_cast<std::size_t>(j)].z});
+    for (int j = 0; j < p.given_lights; ++j) shared.lights.push_back(p.light[static_cast<std::size_t>(j)]);
     return shared;
   }
   shared.lights_head_fixed = !on_world(p);
+  // Each LED is aimed at the eye of the camera it belonged to (the point between the eyes for a camera that sees both): an LED two cameras
+  // share is one light, aimed at the nearer of their eyes.
+  auto nearer = [](const RigLight& l, const Vec3& a, const Vec3& b) {
+    auto d2 = [&](const Vec3& e) { return (e.x - l.x) * (e.x - l.x) + (e.y - l.y) * (e.y - l.y) + (e.z - l.z) * (e.z - l.z); };
+    return d2(b) < d2(a) ? b : a;
+  };
+  std::vector<Vec3> aimed;
   for (int c = 0; c < rendered_camera_count(p); ++c) {
     const RenderedRig g = rendered_rig(p, c);
     const auto eyes = rendered_eyes_of(p, c);
     // Each LED is placed from the eye its camera sees, or from the point between the eyes.
     const double side = eyes.size() == 1 ? (eyes[0].eye == Eye::Left ? 0.5 : -0.5) * p.ipd : 0.0;
+    const Vec3 target{.x = 0.0, .y = side, .z = 0.0};
     for (int k = 0; k < g.leds; ++k) {
       const auto& l = g.led[static_cast<std::size_t>(k)];
       const double ch = std::cos(l.azimuth * kRadPerDeg), sh = std::sin(l.azimuth * kRadPerDeg);
       const double cv = std::cos(l.elevation * kRadPerDeg), sv = std::sin(l.elevation * kRadPerDeg);
       // Rounded to a tenth of a mm: the same LED seen by two cameras is one light.
       auto r1 = [](double v) { return std::round(v * 10.0) / 10.0; };
-      const RigLight light{r1(l.distance * cv * ch), r1(side - l.distance * cv * sh), r1(l.distance * sv)};
-      if (std::find(shared.lights.begin(), shared.lights.end(), light) == shared.lights.end()) shared.lights.push_back(light);
+      RigLight light{r1(l.distance * cv * ch), r1(side - l.distance * cv * sh), r1(l.distance * sv)};
+      const auto same = std::find_if(shared.lights.begin(), shared.lights.end(), [&](const RigLight& o) { return o.x == light.x && o.y == light.y && o.z == light.z; });
+      if (same == shared.lights.end()) {
+        shared.lights.push_back(light);
+        aimed.push_back(target);
+      } else {
+        Vec3& was = aimed[static_cast<std::size_t>(same - shared.lights.begin())];
+        was = nearer(light, was, target);
+      }
     }
+  }
+  for (std::size_t i = 0; i < shared.lights.size(); ++i) {
+    const RigLight& l = shared.lights[i];
+    shared.lights[i] = light_aimed_at(l.x, l.y, l.z, aimed[i]);
   }
   return shared;
 }
@@ -1875,6 +1904,7 @@ RenderedEyeTruth rendered_eye_truth(const RenderedEyeParams& p, int camera, Eye 
   // The Purkinje images.
   t.leds = sc.nleds;
   for (int j = 0; j < sc.nleds; ++j) {
+    if (!(sc.leds[static_cast<std::size_t>(j)].reach > 0)) continue;  // the eye is behind its axis: none of its light arrives
     for (int k = 0; k < 4; ++k) {
       PurkinjeImage& pi = t.purkinje[static_cast<std::size_t>(j)][static_cast<std::size_t>(k)];
       double x = 0, y = 0;
@@ -1885,7 +1915,7 @@ RenderedEyeTruth rendered_eye_truth(const RenderedEyeParams& p, int camera, Eye 
       pi.found = true;
       pi.x = x;
       pi.y = y;
-      pi.reflectance = purkinje_weight(sc, k, x, y, through_pupil ? sc.pupil_r : sc.no_iris());
+      pi.reflectance = purkinje_weight(sc, k, x, y, through_pupil ? sc.pupil_r : sc.no_iris()) * sc.leds[static_cast<std::size_t>(j)].reach;
       pi.visible = through_pupil && x >= -0.5 && y >= -0.5 && x <= sc.width - 0.5 && y <= sc.height - 0.5 && open_at(sc, x, y);
     }
   }
@@ -2089,6 +2119,7 @@ std::vector<Spot> spots_of(const Scene& sc) {
   const double depth = dot(sc.R_ho * V3{sc.geo.c1 + sc.geo.r1, 0, 0} + sc.shift - sc.cam.pos, sc.cam.fwd);  // the corneal apex's
   for (int j = 0; j < sc.nleds; ++j) {
     const Light& l = sc.leds[static_cast<std::size_t>(j)];
+    if (!(l.reach > 0)) continue;
     for (int k = 0; k < 4; ++k) {
       double u = 0, v = 0;
       if (!solve_purkinje(sc, k, j, u, v, sc.pupil_r, false)) continue;
@@ -2549,7 +2580,7 @@ void RenderedEyeSource::hand_rig() {
   params_.given_lights = static_cast<int>(rig.shared.lights.size());
   for (int j = 0; j < params_.given_lights; ++j) {
     const RigLight& l = rig.shared.lights[static_cast<std::size_t>(j)];
-    params_.light_at[static_cast<std::size_t>(j)] = Vec3{.x = l.x, .y = l.y, .z = l.z};
+    params_.light[static_cast<std::size_t>(j)] = l;
   }
 }
 

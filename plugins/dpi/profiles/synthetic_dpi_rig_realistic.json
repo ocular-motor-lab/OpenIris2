@@ -49,7 +49,7 @@
     "rig.camera1.x": 380.0,
     "rig.camera1.y": -31.5,
     "rig.camera1.yaw": -180.0,
-    "rig.lights": "277.2 111 -82.7; 277.2 -111 -82.7",
+    "rig.lights": "277.2 111 -82.7 163.997 16.0018 37; 277.2 -111 -82.7 -163.997 16.0018 37",
     "rig.lights_fixed_to": "world",
     "source.rendered.camera0.exposure": 0.4,
     "source.rendered.camera0.roi.height": 336,

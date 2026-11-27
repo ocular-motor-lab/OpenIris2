@@ -37,7 +37,7 @@
     "rig.camera1.y": -45.922922076326756,
     "rig.camera1.yaw": -124.08172241980648,
     "rig.camera1.z": -3.3444639018650784,
-    "rig.lights": "4.7 40.9 -4.7; 4.7 -40.9 -4.7",
+    "rig.lights": "4.7 40.9 -4.7 116.565 24.0948 37; 4.7 -40.9 -4.7 -116.565 24.0948 37",
     "source.rendered.camera0.roi.height": 300,
     "source.rendered.camera0.roi.width": 320,
     "source.rendered.camera0.roi.x": 140,

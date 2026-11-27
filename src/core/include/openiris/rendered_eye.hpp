@@ -152,13 +152,14 @@ struct RenderedEyeParams {
   double eyes_wider = 0.0;
   std::array<RenderedCameraParams, kRenderedMaxCameras> cameras;
   /// The rig given (PLUGINS-SPEC 8.15), the cameras and the lights as a value: `given_cameras` cameras, each `posed` where the rig puts it with its
-  /// lens (`focal_length` over `pixel_size`), mirror, sensor and `sees_left|right`, and `given_lights` lights in the rig's frame, mm (forward, left,
-  /// up), every one drawn by every camera. The rendered setup, rig and lights above are then not read: the source gives the rig it is handed at
-  /// Start; the tools and tests that draw without a tracker give a setup (or this) in their params.
+  /// lens (`focal_length` over `pixel_size`), mirror, sensor and `sees_left|right`, and `given_lights` lights as the rig has them (their places in
+  /// mm, the head's frame from the point between the eyes, and each one's own axis and beam), every one drawn by every camera. The rendered setup,
+  /// rig and lights above are then not read: the source gives the rig it is handed at Start; the tools and tests that draw without a tracker
+  /// give a setup (or this) in their params.
   bool given = false;
   int given_cameras = 0;
   int given_lights = 0;
-  std::array<Vec3, kRenderedMaxLights> light_at{};
+  std::array<RigLight, kRenderedMaxLights> light{};
 
   RenderedEyeParams();
 };

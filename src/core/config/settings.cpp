@@ -154,6 +154,7 @@ nlohmann::json describe(const ParamDesc& d) {
   }
   if (d.typed) j["typed"] = true;
   if (!d.points.empty()) j["points"] = d.points;
+  if (!d.point_units.empty()) j["point_units"] = d.point_units;
   if (!d.named.empty()) j["named"] = named_to_json(d.named);
   if (d.group) {
     const GroupDesc& g = *d.group;
@@ -226,6 +227,7 @@ ParamDesc param_from_json(const nlohmann::json& j) {
   }
   d.typed = j.value("typed", false);
   if (j.contains("points") && j["points"].is_array()) d.points = j["points"].get<std::vector<std::string>>();
+  if (j.contains("point_units") && j["point_units"].is_array()) d.point_units = j["point_units"].get<std::vector<std::string>>();
   if (j.contains("named")) d.named = named_from_json(j["named"], d.type);
   if (j.contains("group") && j["group"].is_object()) {
     const auto& gj = j["group"];

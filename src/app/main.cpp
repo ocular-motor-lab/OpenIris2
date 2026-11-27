@@ -2627,7 +2627,11 @@ class App {
     std::vector<P3> pts = {left_eye, right_eye, {-160, 0, 0}, {0, 0, 85}, {0, 0, -85}};
     for (const auto& q : screen) pts.push_back(q);
     for (const auto& c : cams) pts.push_back(P3{c.rig.x, c.rig.y, c.rig.z});
-    for (const auto& l : shared.lights) pts.push_back({l.x, l.y, l.z});
+    for (const auto& l : shared.lights) {
+      const oi::Vec3 a = oi::light_axis(l);
+      pts.push_back({l.x, l.y, l.z});
+      pts.push_back({l.x + 25 * a.x, l.y + 25 * a.y, l.z + 25 * a.z});
+    }
     float minx = 1e9f, maxx = -1e9f, miny = 1e9f, maxy = -1e9f;
     for (const auto& q : pts) {
       const ImVec2 v = view(q);
@@ -2742,6 +2746,29 @@ class App {
     // The lights, head-fixed or world-fixed as the rig says.
     for (const auto& l : shared.lights) {
       const ImVec2 q = to_screen({l.x, l.y, l.z});
+      // Where it points (its axis, 25 mm) and its beam (the faint lines at the half-intensity angle, in the horizontal and the vertical plane
+      // of the axis): its yaw, pitch and beam, as a camera's yaw and pitch show where it points.
+      {
+        const oi::Vec3 a = oi::light_axis(l);
+        const ImVec2 tip = to_screen({l.x + 25 * a.x, l.y + 25 * a.y, l.z + 25 * a.z});
+        const oi::Vec3 side = {-a.y, a.x, 0.0};  // across the axis, level
+        const double sn = std::sqrt(side.x * side.x + side.y * side.y);
+        const double up_x = -a.x * a.z, up_y = -a.y * a.z, up_z = a.x * a.x + a.y * a.y;  // across it, up in its plane
+        const double un = std::sqrt(up_x * up_x + up_y * up_y + up_z * up_z);
+        const double cb = std::cos(l.beam * oi::kRadPerDeg), sb = std::sin(l.beam * oi::kRadPerDeg);
+        for (const double sign : {1.0, -1.0}) {
+          if (sn > 1e-9) {
+            const P3 e{l.x + 25 * (cb * a.x + sign * sb * side.x / sn), l.y + 25 * (cb * a.y + sign * sb * side.y / sn), l.z + 25 * (cb * a.z)};
+            dl->AddLine(q, to_screen(e), col::alpha(col::kCalibration, 90), 1.0f);
+          }
+          if (un > 1e-9) {
+            const P3 e{l.x + 25 * (cb * a.x + sign * sb * up_x / un), l.y + 25 * (cb * a.y + sign * sb * up_y / un), l.z + 25 * (cb * a.z + sign * sb * up_z / un)};
+            dl->AddLine(q, to_screen(e), col::alpha(col::kCalibration, 90), 1.0f);
+          }
+        }
+        dl->AddLine(q, tip, col::kCalibration, 2.0f);
+        dl->AddCircleFilled(tip, 2.5f, col::kCalibration);
+      }
       dl->AddCircleFilled(q, 3.5f, col::kCalibration);
       if (!shared.lights_head_fixed) dl->AddCircle(q, 6.0f, col::kWarn, 16, 1.0f);
     }
@@ -2763,7 +2790,7 @@ class App {
     // What the cameras' angles mean (SPEC 9.3: Fick, the subject's signs, as the camera's own).
     dl->AddText(small, small_px, ImVec2(p0.x + 8, ly - small_px - 4), col::kTextDim,
                 "A camera: yaw + toward the subject's right, pitch + up (yaw 180 faces the subject), roll + clockwise as it "
-                "sees; a line shows where it points, a tick its image's up.");
+                "sees; a line shows where it points, a tick its image's up. A light points the same way: a line, and its beam in faint lines.");
     key(col::kLeft, false, "lines of sight");
   }
 
@@ -5409,7 +5436,11 @@ class App {
     if (points->empty()) ui::caption("None.");
     bool changed = false;
     int remove = -1;
-    const std::string fmt = "%.6g" + (d.units.empty() ? std::string() : " " + literal(d.units));
+    // Each field's unit: its own where they differ (a light's place in mm, its aim in degrees), else the setting's.
+    auto format = [&](std::size_t f) {
+      const std::string& unit = d.point_units.size() == nf ? d.point_units[f] : d.units;
+      return "%.6g" + (unit.empty() ? std::string() : " " + literal(unit));
+    };
     for (std::size_t k = 0; k < points->size(); ++k) {
       ImGui::PushID(static_cast<int>(k));
       ImGui::SetCursorPosX(x0);
@@ -5420,7 +5451,7 @@ class App {
         ImGui::SetCursorPosX(x0 + number_w + gap + static_cast<float>(f) * (box + gap));
         ImGui::SetNextItemWidth(box);
         ImGui::PushID(static_cast<int>(f));
-        changed = ImGui::DragScalar("##f", ImGuiDataType_Double, &(*points)[k][f], 0.5f, nullptr, nullptr, fmt.c_str()) || changed;
+        changed = ImGui::DragScalar("##f", ImGuiDataType_Double, &(*points)[k][f], 0.5f, nullptr, nullptr, format(f).c_str()) || changed;
         if (ImGui::IsItemActivated()) client_->begin_edit(d.path);
         if (ImGui::IsItemDeactivated()) client_->end_edit(d.path);
         engaged = engaged || ImGui::IsItemHovered() || ImGui::IsItemActive();
@@ -5442,6 +5473,16 @@ class App {
     if (ui::icon_button("add", Icon::Plus, "Add", Tone::Neutral)) {
       // A copy of the last one, to change: lights usually come in pairs, mirrored.
       points->push_back(points->empty() ? std::vector<double>(nf, 0.0) : points->back());
+      if (d.path == oi::kRigLights && nf == 6) {
+        // A light is aimed too: a new one points at the nearer of the eyes' usual places (the one at its side), with the beam of the last.
+        auto& added = points->back();
+        if (points->size() == 1) added = {oi::RigLight{}.x, oi::RigLight{}.y, oi::RigLight{}.z, 0, 0, oi::kDefaultLightBeamDeg};
+        const double beam = added[5];
+        const oi::RigLight aimed = oi::light_aimed_at_nearest_eye(added[0], added[1], added[2]);
+        added[3] = aimed.yaw;
+        added[4] = aimed.pitch;
+        added[5] = beam;
+      }
       changed = true;
     }
     // Greyed while tracking (a setting read when tracking starts): the setting's tooltip says so.

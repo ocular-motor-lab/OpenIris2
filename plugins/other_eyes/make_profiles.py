@@ -23,6 +23,7 @@ IPD_MM = 63.0  # the rig's eyes (kTypicalEyeDistanceMm): the cameras' places are
 CAMERA_BELOW_DEG = 10.0  # the goggles' camera, below the eye
 LED_OFFSET_DEG = 14.0  # the goggles' LED, below and temporal of the camera, as the eye sees them
 LED_DISTANCE = 0.6  # of the camera's distance
+BEAM_DEG = 37  # a light's beam: the half-intensity half-angle, as every light has by default
 
 TITLES = {
     "rhesus-macaque": "rhesus macaque", "common-marmoset": "common marmoset", "domestic-cat": "domestic cat",
@@ -48,13 +49,19 @@ def camera_rig(side, azimuth_deg, distance, entrance_pupil_x):
 
 
 def light(side, azimuth_deg, distance):
-    """The LED of the eye at `side`, in the rig's frame, to a tenth of a mm (the rig's lights are in mm: forward, left, up)."""
+    """The LED of the eye at `side`, in the rig's frame, to a tenth of a mm (the rig's lights are in mm: forward, left, up), aimed at that eye with
+    the default beam: its yaw and pitch as a camera's (yaw + to the subject's right, pitch + up, 180 and 0 facing the subject)."""
     d = fick_dir(azimuth_deg, -CAMERA_BELOW_DEG - LED_OFFSET_DEG)
-    return tuple(round(v, 1) for v in (distance * d[0], side + distance * d[1], distance * d[2]))
+    x, y, z = (round(v, 1) for v in (distance * d[0], side + distance * d[1], distance * d[2]))
+    fx, fy, fz = 0.0 - x, side - y, 0.0 - z
+    n = math.sqrt(fx * fx + fy * fy + fz * fz)
+    yaw = math.degrees(math.atan2(-fy, fx))
+    pitch = math.degrees(math.asin(max(-1.0, min(1.0, fz / n))))
+    return (x, y, z, yaw, pitch, BEAM_DEG)
 
 
 def number_text(v):
-    """As the rig writes a light: the shortest text of the number (-0 as 0)."""
+    """As the rig writes a light: six significant digits, the shortest text of the number (-0 as 0)."""
     return f"{v:g}" if v != 0 else "0"
 
 

@@ -754,7 +754,10 @@ TEST_CASE("rendered eyes: the five cameras stand on a bar below the eyes and sha
   const auto shared = source.rig_shared();
   REQUIRE(shared);
   REQUIRE(shared->lights.size() == 1);
-  CHECK(shared->lights[0] == RigLight{std::round(forward * 10) / 10, 0.0, std::round((50 - below) * 10) / 10});
+  CHECK(shared->lights[0].x == std::round(forward * 10) / 10);
+  CHECK(shared->lights[0].y == 0.0);
+  CHECK(shared->lights[0].z == std::round((50 - below) * 10) / 10);
+  CHECK(shared->lights[0].beam == kDefaultLightBeamDeg);
   CHECK_FALSE(shared->lights_head_fixed);
   for (int c = 0; c < 5; ++c) {
     INFO("camera " << c);
@@ -869,7 +872,7 @@ TEST_CASE("rendered eyes: a camera added to the rig is drawn at the next Start; 
   CHECK(std::isfinite(truth_x(t, *source, 2, Eye::Left)));
   t.commands().invoke("tracking.stop");
   std::string many;
-  for (int k = 0; k < kRenderedMaxLights + 1; ++k) many += (k ? "; " : "") + std::to_string(40 + k) + " 20 -10";
+  for (int k = 0; k < kRenderedMaxLights + 1; ++k) many += (k ? "; " : "") + std::to_string(40 + k) + " 20 -10 180 0 37";
   REQUIRE(t.settings().set("rig.lights", many).empty());
   try {
     t.commands().invoke("tracking.start");

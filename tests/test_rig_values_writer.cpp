@@ -7,6 +7,10 @@
 //
 //   openiris_tests "[.write_rig_values]"
 //
+// The lights: with OPENIRIS_WRITE_RIG_LIGHTS set (and nothing else), a profile's lights in the old form (x y z only) are rewritten with each aimed at the
+// nearer eye's usual place and the default beam, which is what a light added by hand starts as; the rendered eyes' presets are no longer settings, so
+// the offers no longer say which camera a light belonged to.
+//
 // With OPENIRIS_WRITE_RIG_FOLDER set to a folder of user profiles, it writes into those (the same way) in place of the built-in ones: copy
 // the folder first, and compare.
 #include <catch2/catch_test_macros.hpp>
@@ -18,6 +22,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -83,6 +88,25 @@ bool settings_span(const std::string& text, std::size_t& open, std::size_t& clos
   return false;
 }
 
+/// The old form of the lights' text, "x y z; x y z", read: each aimed at the nearer eye's usual place with the default beam. Empty: not that form.
+std::string upgraded_lights(const std::string& text) {
+  std::vector<RigLight> lights;
+  std::stringstream all(text);
+  for (std::string one; std::getline(all, one, ';');) {
+    std::stringstream in(one);
+    double x, y, z;
+    if (!(in >> x)) {
+      if (one.find_first_not_of(" \t") == std::string::npos) continue;
+      return {};
+    }
+    if (!(in >> y >> z)) return {};
+    std::string more;
+    if (in >> more) return {};  // already has its direction
+    lights.push_back(light_aimed_at_nearest_eye(x, y, z));
+  }
+  return lights.empty() ? std::string() : lights_text(lights);
+}
+
 bool is_rig_value(const std::string& path) { return path == kRigCameras || is_camera_rig_path(path) || rig_shared_path(path) || path == kSubjectPopulation; }
 
 }  // namespace
@@ -117,6 +141,26 @@ TEST_CASE("write the rig values of the built-in profiles into their files", "[.w
     in.close();
     const Json profile = Json::parse(text);
     const std::string name = profile.at("name");
+    if (std::getenv("OPENIRIS_WRITE_RIG_LIGHTS") != nullptr) {
+      const std::string old = profile.contains("settings") && profile["settings"].contains(kRigLights) && profile["settings"][kRigLights].is_string()
+                                  ? profile["settings"][kRigLights].get<std::string>()
+                                  : std::string();
+      const std::string upgraded = upgraded_lights(old);
+      if (upgraded.empty()) continue;
+      std::size_t open = 0, close = 0;
+      REQUIRE(settings_span(text, open, close));
+      OrderedJson settings = OrderedJson::parse(text.substr(open, close - open + 1));
+      settings[kRigLights] = upgraded;
+      std::string body = "{";
+      std::size_t i = 0;
+      for (const auto& [k, v] : settings.items()) body += (i++ ? ",\n    " : "\n    ") + OrderedJson(k).dump() + ": " + v.dump();
+      body += "\n  }";
+      text.replace(open, close - open + 1, body);
+      std::ofstream out(file);
+      out << text;
+      std::printf("%-60s lights upgraded\n", fs::relative(file, folder != nullptr ? fs::path(folder) : root).string().c_str());
+      continue;
+    }
 
     Tracker t;
     if (folder != nullptr) t.settings().set("profiles.folder", std::string(folder));
