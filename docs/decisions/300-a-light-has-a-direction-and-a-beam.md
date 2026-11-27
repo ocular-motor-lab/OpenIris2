@@ -29,16 +29,17 @@ a light that shows an eye re-aims it. So no setting holds a choice, the rig is d
 - The engine's glint prediction is as it was: it predicts every light and a light with no spot has no glint. A test of whether a light reaches an eye belongs to the glint
   work (#12), which is the next piece.
 
-**What the directions did to the rendered tests (the beam 37° the profiles have).** Sixteen tests that passed with every light equally bright on every eye fail, all on the
-rendered goggles or the DPI bench: the eye model's grid and what is built on it (*a grid on rendered eyes, the iris not read*, *the head in the rig*, *parallax*, *tracking the slip*,
-*drift correction*, *the eye model placed by hand*), the three torsion tests, `camera.center_roi`, `eyelids.edges` (a timeout), the glint stage's several-lights and interface tests and the three DPI
-tests that calibrate or track. The cause is the other eye's light. Aimed at its own eye, it reaches this eye 49° off its axis in the goggles (0.27 of its intensity) and 11° off
-in the DPI bench (0.95): a second reflection that is dimmer, which the glint step finds in some frames and not in others, and a face lit unequally. Before, each light was turned toward every eye and the
-pair was equal. The DPI P4 is the brightness-weighted center of its spots, so a pair that is not equal moves it: with the DPI bench's two lights aimed at the point between the eyes,
-which lights each eye equally, the DPI calibration tests pass.
+**What the directions did to the rendered tests (the beam 37° the profiles have).** With the default pupil threshold of 60, sixteen tests that passed with every light equally
+bright on every eye fail, all on the rendered goggles or the DPI bench: the eye model's grid and what is built on it (*a grid on rendered eyes, the iris not read*, *the head in the rig*,
+*parallax*, *tracking the slip*, *drift correction*, *the eye model placed by hand*), the three torsion tests, `camera.center_roi`, `eyelids.edges` (a timeout), the glint stage's
+several-lights and interface tests and three DPI tests that calibrate or track. Two causes, told apart by changing one thing at a time:
+- **The pupil threshold, for the goggles (all of them but the DPI bench's: fourteen, with the DPI goggles test).** With every light lighting every eye, even indirectly, the picture is brighter and the shaded lids join the pupil's dark disc
+  at 60. With the threshold at 40 in the goggles profiles (as the three-camera and five-camera rendered profiles have it; the other eyes' profiles are made from the first) and the beam at 37°,
+  they pass again, the DPI goggles test at its original 12 frames. Choosing the threshold from the picture is issue #77.
+- **The pair of lights not being equal, for the DPI bench.** The bench's pupil threshold is 30 already. Aimed at its own eye, the other eye's light reaches this eye 11° off its axis
+  (0.95 of its intensity), and the DPI P4 is the brightness-weighted center of its spots, so a pair that is not equal moves it: *gaze.dpi calibrates* and *the eye model against the regression it replaced* fail
+  every time, and *one target and an average eye* and *P1 and P4 looked for where the eye model puts them* in some runs. With both lights aimed at the point between the eyes (each eye lit alike) the
+  calibration tests pass; that is not applied.
 
-A light's beam is the LED's, and how near it is to the eye matters, so the beam was varied alone (every light of every profile and the default set to the value; nothing else changed) over the
-tests that failed at 37°: at 15°, 13 of the 17 still fail; at 60°, 5 (torsion with the goggles rolled far, the eye model placed by hand, the DPI one-target test, the DPI goggles' tracked test, the DPI
-eye model against the regression it replaced); at 89°, 2 (the glint stage's several-lights test, the DPI eye model). The whole suite at 60° has those 5 and the ones that fail without these changes
-(the crash-log pair, *following the head*, the omlab one). The threshold-bound tests (`camera.center_roi`, the torsion ones with lids) pass at 60° and at 89° with no
-change to the pupil threshold. The default stays 37° and the profiles carry it until the beam is chosen.
+The beam alone was also varied (every light of every profile and the default set to the value, the threshold at 60) over the sixteen: at 15°, 13 of the 17 that first failed still fail; at 60°, 5 (torsion with the
+goggles rolled far, the eye model by hand, and three DPI tests); at 89°, 2. A wider beam makes the pair more equal and brightens the face: it also answers some of the threshold's cases.
