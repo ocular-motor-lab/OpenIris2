@@ -6,7 +6,6 @@ export const S = {
   status: {},            // the engine's status
   profiles: [],          // profile.list
   plugins: [],           // engine.describe's plugins (name, title)
-  cameraTypes: [],       // engine.describe's camera types, for New
   profile: {},           // profile.status
   source: null,          // source.describe
   missing: [],           // pipeline.list's missing steps
@@ -17,6 +16,14 @@ export const S = {
 };
 
 const handlers = new Map();
+// This browser's own choices about what it shows (never in the engine or a profile): the steps whose
+// overlays are hidden, and the subject parameters whose previews stay drawn.
+const kept = (k) => new Set(JSON.parse(localStorage.getItem(k) || "[]"));
+export const prefs = {
+  hidden: kept("openiris2.overlays_hidden"), pinned: kept("openiris2.previews_pinned"),
+  save() { localStorage.setItem("openiris2.overlays_hidden", JSON.stringify([...this.hidden])); localStorage.setItem("openiris2.previews_pinned", JSON.stringify([...this.pinned])); },
+};
+
 export const bus = {
   on(name, fn) { (handlers.get(name) ?? handlers.set(name, []).get(name)).push(fn); },
   emit(name, data) { for (const fn of handlers.get(name) ?? []) fn(data); },

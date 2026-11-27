@@ -36,7 +36,7 @@ export async function loadSettings() {
 
 // One control of a setting. The drawer has one for each setting; the Eyes tab has its own for the
 // subject parameters: a setting keeps all its controls (s.ctls) and they follow its value together.
-export function settingRow(s, { filterable = false, hover = null } = {}) {
+export function settingRow(s, { filterable = false, hover = null, showEye = false } = {}) {
   const num = s.type === "int" || s.type === "double", slider = num && !!s.range;
   const units = h("span", { class: "u", textContent: s.units || "" });
   let inp;
@@ -48,7 +48,7 @@ export function settingRow(s, { filterable = false, hover = null } = {}) {
   const reset = h("button", { class: "reset", textContent: "↺", hidden: true, title: "Back to the profile's value", onclick: () => rpc.call("settings.reset", { path: s.path }).catch((e) => toast(e.message)) });
   const row = h("div", { class: "setting", title: s.help || "", "data-key": (s.path + " " + (s.label || "")).toLowerCase(),
     onmouseenter: () => hover?.(s), onmouseleave: () => hover?.(null) },
-    h("label", { textContent: s.eye && filterable ? `${s.label} (${s.eye})` : (s.label || s.path) }), inp, units, reset);
+    h("label", { textContent: s.eye && (filterable || showEye) ? `${s.label} (${s.eye})` : (s.label || s.path) }), inp, units, reset);
   const ctl = { input: inp, row, units, reset, filterable }; s.ctls.push(ctl);
   const send = (v) => rpc.call("settings.set", { path: s.path, value: v }).catch((e) => { toast(e.message); showValue(s, s.value); });
   const read = () => s.type === "bool" ? inp.checked : num ? Number(inp.value) : inp.value;

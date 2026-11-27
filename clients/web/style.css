@@ -60,9 +60,6 @@ canvas { display:block; width:100%; background:var(--bg); border-radius:4px; }
 .setting.changed label { color:var(--accent); }
 .group { margin:12px 0 2px; font-weight:600; }
 
-dialog.ask { background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:10px; min-width:340px; padding:16px; }
-dialog.ask::backdrop { background:#0008; } dialog.ask h3 { margin:0 0 10px; } dialog.ask label { display:block; margin:8px 0 2px; color:var(--mute); }
-dialog.ask input, dialog.ask select { width:100%; } .buttons { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
 
 /* Monitor */
 .toolbar { display:flex; align-items:center; gap:8px; justify-content:flex-end; margin-bottom:8px; color:var(--mute); }
@@ -78,3 +75,6 @@ dialog.ask input, dialog.ask select { width:100%; } .buttons { display:flex; jus
 .eyecol { display:flex; flex-direction:column; gap:6px; } .eyecol .params { padding-top:4px; } .eyecol .copy { align-self:flex-start; margin-top:6px; }
 .recpill { background:var(--bad); color:#fff; border-radius:12px; padding:2px 12px; display:inline-block; margin-bottom:10px; font-size:12px; font-weight:600; }
 .eyecol .setting { grid-template-columns:minmax(140px,1fr) minmax(0,1.5fr) 84px 22px; }
+
+.popup { top:calc(100% + 4px); bottom:auto; right:0; left:auto; } .popup .item { gap:8px; justify-content:flex-start; } .toolbar .addwrap { margin:0; }
+.allsettings { margin-top:6px; } .cols2 { display:grid; grid-template-columns:repeat(auto-fill,minmax(380px,1fr)); column-gap:24px; } .switch { cursor:pointer; }

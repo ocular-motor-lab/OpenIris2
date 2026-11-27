@@ -1,7 +1,7 @@
-// Setup, shown while idle: the profile (one dropdown, New, Copy, Edit), its source, and Start.
+// Setup, shown while idle: the profile (one dropdown: a remote interface only loads one, it doesn't
+// make, copy or edit them), its source, and Start.
 import { S, rpc, bus } from "./state.js";
-import { $, h, ask, toast } from "./ui.js";
-import { openDrawer } from "./drawer.js";
+import { $, h, toast } from "./ui.js";
 import { loadMarks } from "./sample.js";
 
 const KEY = "openiris2.profile_starts";   // starts by profile name, on this browser
@@ -31,7 +31,7 @@ export function initSetup(el) {
 
 export async function loadProfiles() {
   const [list, e] = await Promise.all([rpc.call("profile.list"), rpc.call("engine.describe")]);
-  S.profiles = list; S.plugins = e.plugins || []; S.cameraTypes = e.capabilities?.camera_types || [];
+  S.profiles = list; S.plugins = e.plugins || [];
   bus.emit("profiles"); 
 }
 
@@ -43,10 +43,7 @@ function render() {
   const srcLine = src ? `${src.title}, ${S.source.cameras?.length ?? 0} camera${S.source.cameras?.length === 1 ? "" : "s"}` : "";
   card.replaceChildren(
     h("div", { class: "row" },
-      h("div", { class: "picker" }, picker, menu),
-      h("button", { textContent: "New", onclick: newProfile }),
-      h("button", { textContent: "Copy", disabled: !current(), onclick: copyProfile }),
-      h("button", { textContent: "Edit", onclick: () => openDrawer("settings") })),
+      h("div", { class: "picker" }, picker, menu)),
     h("div", { class: "desc", textContent: cur?.description || "" }),
     srcLine ? h("div", { class: "src", textContent: "Source: " + srcLine }) : "",
     ...problems.map((p) => h("div", { class: "problem", textContent: `${p.component} isn't available${p.why ? ": " + p.why : ""}` })),
@@ -101,22 +98,4 @@ export async function refresh() {
   S.profile = p; S.source = src; S.pipeline = pl; S.missing = pl.missing || [];
   await loadMarks().catch(() => {});
   bus.emit("profile");
-}
-
-async function newProfile() {
-  const name = h("input", { type: "text", placeholder: "Name" });
-  const type = h("select", {}, S.cameraTypes.map((t) => h("option", { value: t.name, textContent: t.title, title: t.summary })));
-  const r = await ask("New profile", h("div", {}, h("label", { textContent: "Name" }), name, h("label", { textContent: "Camera type" }), type),
-    [{ label: "Cancel", value: "no" }, { label: "Create", value: "yes", primary: true }]);
-  if (r !== "yes" || !name.value.trim()) return;
-  try { await rpc.call("profile.new", { name: name.value.trim(), type: type.value }); await loadProfiles(); await refresh(); openDrawer("settings", "pipeline"); }
-  catch (e) { toast(e.message); }
-}
-async function copyProfile() {
-  const name = h("input", { type: "text", value: `${current()}, mine` });
-  const r = await ask("Copy profile", h("div", {}, h("label", { textContent: "Name of the copy" }), name),
-    [{ label: "Cancel", value: "no" }, { label: "Copy", value: "yes", primary: true }]);
-  if (r !== "yes" || !name.value.trim()) return;
-  try { await rpc.call("profile.save", { name: name.value.trim(), description: entry(current())?.description || "" }); await loadProfiles(); await refresh(); }
-  catch (e) { toast(e.message); }
 }

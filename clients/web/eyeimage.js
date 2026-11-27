@@ -2,7 +2,7 @@
 // steps run) and, while a subject parameter is in use, its preview. The image is the engine's gray
 // pixels; the marks are drawn on a canvas of the screen's resolution over it. A coordinate names a
 // pixel's center: pixel (i, j) is camera pixel (x + i*step, y + j*step).
-import { S } from "./state.js";
+import { S, prefs } from "./state.js";
 import { h } from "./ui.js";
 import { decode, layoutFor } from "./sample.js";
 
@@ -16,8 +16,8 @@ export class EyeImage {
     this.eye = eye; this.image = h("canvas"); this.over = h("canvas", { class: "over" }); this.pix = null; this.last = null;
     this.root = h("figure", { "data-eye": eye }, h("div", { class: "stack" }, this.image, this.over), h("figcaption", {}, caption ?? `${eye} eye`));
   }
-  // `preview`: what the setting in use draws, or null.
-  async update(e, m, preview = null) {
+  // `previews`: the settings whose previews to draw: the one in use, and the pinned ones.
+  async update(e, m, previews = []) {
     const n = e.columns * e.rows, bin = atob(e.data), img = new ImageData(e.columns, e.rows);
     this.pix = new Uint8Array(n);
     for (let i = 0; i < n; i++) { const v = bin.charCodeAt(i); this.pix[i] = v; img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = v; img.data[i * 4 + 3] = 255; }
@@ -28,9 +28,9 @@ export class EyeImage {
       const l = await layoutFor(m.sample.layout).catch(() => null);
       if (l) found = { values: decode(m.sample, l), views: l.views, layout: l };
     }
-    this.found = found; this.paint(preview);
+    this.found = found; this.paint(previews);
   }
-  paint(preview) {
+  paint(previews = []) {
     if (!this.last) return;
     const { e } = this.last, dpr = devicePixelRatio || 1, w = this.over.clientWidth || e.columns, hh = w * e.rows / e.columns;
     if (this.over.width !== Math.round(w * dpr)) { this.over.width = Math.round(w * dpr); this.over.height = Math.round(hh * dpr); }
@@ -39,9 +39,9 @@ export class EyeImage {
     const at = (px, py) => [((px - e.x) / e.step + 0.5) * k, ((py - e.y) / e.step + 0.5) * k];
     const inst = this.found ? this.found.views.indexOf(this.eye) : -1;
     const get = (output, field) => { const i = this.found?.values[output]?.[inst]; return i ? (field ? i.fields[field] : i) : undefined; };
-    if (preview) drawPreview(g, preview, this, e, k, at, get);
+    for (const p of previews) drawPreview(g, p, this, e, k, at, get);
     const missing = [];
-    for (const mark of S.marks || []) if (inst >= 0) drawMark(g, mark, get, at, k / e.step, missing, this.found.layout);
+    for (const mark of S.marks || []) if (inst >= 0 && !prefs.hidden.has(mark.step)) drawMark(g, mark, get, at, k / e.step, missing, this.found.layout);
     g.font = `${12 * dpr}px system-ui`; g.fillStyle = "#e8e8e8";
     missing.forEach((t, i) => g.fillText(t, 8 * dpr, (18 + i * 16) * dpr));
   }
@@ -80,6 +80,18 @@ function drawMark(g, mark, get, at, scale, missing, layout) {
     const el = get(owner, field); if (!el || Number.isNaN(el.x) || Number.isNaN(el.major) || Number.isNaN(el.minor)) return;
     const [x, y] = at(el.x, el.y);
     stroke(g, color, 2 * dpr, () => { g.beginPath(); g.ellipse(x, y, el.major / 2 * scale, el.minor / 2 * scale, (Number.isNaN(el.angle) ? 0 : el.angle) * Math.PI / 180, 0, 2 * Math.PI); });
+  } else if (mark.mark === "outline") {   // a closed polygon, its label above its first point (a face's score)
+    const poly = (get(owner, field) || []).filter((q) => !Number.isNaN(q.x) && !Number.isNaN(q.y));
+    if (poly.length < 3) { if (mark.missing && get(owner)) missing.push(mark.missing); return; }
+    const pts = poly.map((q) => at(q.x, q.y));
+    stroke(g, color, 1.5 * dpr, () => { g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); });
+    if (mark.label) { g.font = `${12 * dpr}px system-ui`; g.fillStyle = rgba(color); g.fillText(mark.label, pts[0][0], pts[0][1] - 8 * dpr); }
+  } else if (mark.mark === "square") {   // a turned square: its center, its side and its turn (radians) from the outputs
+    const c = get(owner, field), side = mark.size ? get(owner, mark.size) : NaN, turn = mark.angle ? get(owner, mark.angle) : 0;
+    if (!c || Number.isNaN(c.x) || Number.isNaN(side)) return;
+    const co = side * Math.cos(Number.isNaN(turn) ? 0 : turn), si = side * Math.sin(Number.isNaN(turn) ? 0 : turn);
+    const pts = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]].map(([u, v]) => at(co * u - si * v + c.x, si * u + co * v + c.y));
+    g.strokeStyle = rgba(color); g.lineWidth = dpr; g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.stroke();
   } else if (mark.mark === "spot") {   // a ring the reflection's size, with its label beside it
     const [listId, itemField] = field.includes(".") ? field.split(".") : [null, field];
     const spots = listId ? (get(owner, listId) || []).map((it) => ({ p: it[itemField], it })) : [{ p: get(owner, field), it: null }];
@@ -97,7 +109,7 @@ function drawMark(g, mark, get, at, scale, missing, layout) {
       if (text) { g.font = `${12 * dpr}px system-ui`; g.fillStyle = rgba(color); g.fillText(text, x + r + 3 * dpr, y + 4 * dpr); }
     }
   }
-  // Other marks (an outline, a square, the lights, the 3D eye) aren't drawn by this page yet.
+  // The lights and the 3D eye aren't drawn by this page: the engine works their places out from the rig and the models.
 }
 
 // ---- previews: what a subject parameter shows while it is in use -----------------------------

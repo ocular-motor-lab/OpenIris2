@@ -22,15 +22,3 @@ export function toast(text, bad = true) {
   const t = $("toast"); t.textContent = text; t.className = "show" + (bad ? " bad" : "");
   clearTimeout(toast.t); toast.t = setTimeout(() => (t.className = ""), 6000);
 }
-
-// A small dialog: fields and buttons, resolved with the button chosen (or null).
-export function ask(title, body, buttons) {
-  return new Promise((resolve) => {
-    const dlg = h("dialog", { class: "ask" }, h("h3", {}, title), body,
-      h("div", { class: "buttons" }, buttons.map((b) => h("button", {
-        class: b.primary ? "primary" : "", textContent: b.label, onclick: () => { dlg.close(b.value); },
-      }))));
-    dlg.onclose = () => { resolve(dlg.returnValue || null); dlg.remove(); };
-    document.body.append(dlg); dlg.showModal();
-  });
-}

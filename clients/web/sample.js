@@ -12,6 +12,8 @@ const COMMON = 3;
 function count(f) {   // numbers of a field; null when this page doesn't know the type
   if (f.type === "list") { const per = f.items.map(count); return per.includes(null) ? null : 1 + f.capacity * per.reduce((a, b) => a + b, 0); }
   if (f.type === "radial") return 3 + f.capacity;   // origin, count, radii
+  if (f.type === "polygon") return 1 + 2 * f.capacity;   // count, points
+  if (f.type === "vector") return 1 + f.capacity;        // count, values
   return SIZE[f.type] ?? null;
 }
 const prepare = (l) => ({ ...l, defs: new Map(l.definitions.map((d) => [d.id, d])) });
@@ -33,6 +35,8 @@ function read(f, a, at) {
     case "point": return { x: a[at], y: a[at + 1] };
     case "ellipse": return { x: a[at], y: a[at + 1], major: a[at + 2], minor: a[at + 3], angle: a[at + 4] };
     case "radial": { const n = Math.max(0, Math.min(f.capacity, a[at + 2])); return { x: a[at], y: a[at + 1], n, radii: Array.from(a.subarray(at + 3, at + 3 + n)) }; }
+    case "polygon": { const n = Math.max(0, Math.min(f.capacity, a[at])); return Array.from({ length: n }, (_, i) => ({ x: a[at + 1 + 2 * i], y: a[at + 2 + 2 * i] })); }
+    case "vector": { const n = Math.max(0, Math.min(f.capacity, a[at])); return Array.from(a.subarray(at + 1, at + 1 + n)); }
     case "list": {
       const per = f.items.map(count).reduce((s, k) => s + k, 0), n = Math.max(0, Math.min(f.capacity, a[at]));
       return Array.from({ length: n }, (_, i) => { let p = at + 1 + i * per; const item = {}; for (const it of f.items) { item[it.id] = read(it, a, p); p += count(it); } return item; });
@@ -66,5 +70,5 @@ let components = null;
 export async function loadMarks() {
   components ??= new Map((await rpc.call("components.describe")).components.map((c) => [c.id, c]));
   const p = S.pipeline;
-  S.marks = !p ? [] : (p.order || []).flatMap((id) => (components.get(p.steps?.[id]?.component)?.overlay || []));
+  S.marks = !p ? [] : (p.order || []).flatMap((id) => (components.get(p.steps?.[id]?.component)?.overlay || []).map((m) => ({ ...m, step: id })));
 }
