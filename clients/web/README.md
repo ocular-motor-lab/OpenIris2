@@ -1,12 +1,18 @@
 # OpenIris 2 web client
 
-A page that watches and controls an engine from a browser: status, start and stop tracking, the
-Monitor's traces, the eyes' images with the measured pupil, every setting (live, with the same
-begin/end edits as the app's sliders), the calibration state and the events.
+The app's shape, in a browser: **Setup** while idle (the profile dropdown with search, the most
+used and all profiles grouped by who brings them, New, Copy and Edit, the source, a big Start), and
+while tracking the tabs **Cameras**, **Eyes**, **Calibrate** and **Monitor**, with the app's dark
+theme and lime accent (UI-SPEC 3, 4, 9). The ☰ menu opens every setting (live) and the events.
 
-**Not built:** recording, calibration control, profile saving, the other views of the app. The
-engine speaks JSON-RPC over TCP only, so `bridge.py` carries it over WebSocket
-([ENGINE-SPEC 9](../../docs/spec/ENGINE-SPEC.md), step 11, WebSocket in the engine, replaces it).
+**Built:** Setup, Cameras (whole frames), Eyes (the images and the pupil), Monitor (the eyes small,
+the profile's trace panels), settings, events. **Not built:** the Monitor's panel keys, adding,
+moving and axes; the Eyes' subject parameters and overlays; Calibrate's procedures (it shows the
+engine's calibration state); recording. Play and Process are local only (SPEC 16.6), so Setup has
+neither. The start counts of the profile dropdown are kept in this browser.
+
+The engine speaks JSON-RPC over TCP only, so `bridge.py` carries it over WebSocket until the engine
+does ([ENGINE-SPEC 9](../../docs/spec/ENGINE-SPEC.md), step 11).
 
 ```bash
 python3 clients/web/bridge.py --engine 127.0.0.1:9010   # then open http://127.0.0.1:8080/
@@ -16,5 +22,7 @@ The bridge serves the page, opens one TCP connection to the engine per browser c
 refuses a WebSocket from a page of another origin. It listens on `127.0.0.1`: anyone who can reach
 it controls the tracker.
 
-The page is plain ES modules, no build step: `rpc.js` (JSON-RPC over a WebSocket), `app.js`.
-Eye images use the `raw` format (the `delta-zstd` one needs a zstd decoder in the browser).
+The page is plain ES modules, no build step: `rpc.js` (JSON-RPC over a WebSocket), `state.js`
+(what the pages share), `app.js` (top bar, tabs), `setup.js`, `cameras.js`, `eyes.js`,
+`calibrate.js`, `monitor.js`, `drawer.js` (settings, events), `images.js`. Eye images use the `raw`
+format; `vendor/fzstd.mjs` (MIT) is for the full samples that the overlays will use.
