@@ -35,6 +35,7 @@ they measure glints:
   with the nearest light; in some frames the step returns none with a light showing, and the test fails there. Not retuned.
 - *`camera.center_roi` on rendered eyes* and *torsion with the goggles rolled far* do not measure a glint: with two lights the picture is lit
   differently (the face is darker, a second reflection lies on the iris), and the pupil search from the full frame lands on the lashes, and the iris
-  torsion's error is 0.38 deg where it was under 0.15. With the camera's own light alone `center_roi` is exact. They fail; nothing was loosened.
+  torsion's error is 0.38 deg where it was under 0.15. With the camera's own light alone `center_roi` is exact. They fail; nothing was loosened. The lights'
+  directions ([D300](300-a-light-has-a-direction-and-a-beam.md)) do not bring them back at the default beam, and what they do to these and other tests is there.
 
 When the glint work (#12) gives each camera the list of lights it sees, those are indices into the one list.

@@ -1543,7 +1543,7 @@ ANALYSIS STEPS
   the naming every camera source uses, [5.2](#52-cameras-view)). Last in the block, **Place and
   lens:** the camera's rig numbers (`rig.camera<N>.*`: what it's fixed to, the mirror, its place,
   the lens), as in its card in Rig (the PI). Then **Lights** (the lights and what they're fixed
-  to, `rig.lights`, `rig.lights_fixed_to`; where the eyes are is the head model's, PLUGINS-SPEC 8.14) and the **Screen** the calibration targets are shown on
+  to, `rig.lights` (each with its yaw, pitch and beam), `rig.lights_fixed_to`; where the eyes are is the head model's, PLUGINS-SPEC 8.14) and the **Screen** the calibration targets are shown on
   (`rig.screen.*`).
 - **Calibration:** each calibration step in use, with its short line
   ([13.4](#134-adding-to-the-data-pipeline)). A step's settings in a folder of their own, two or
@@ -1610,9 +1610,15 @@ Settings view follows.
 - **Lists of points** (2026-11-14, the PI: the lights were one line of numbers to type): a text
   that holds points, "40 -14 -24; 40 46 -24", declares its fields (`ParamDesc::points`: forward,
   left, up) and its units; the row shows the fields' names, a row of number boxes per point, each
-  with a button that removes it, and **Add** (a copy of the last, to change: lights come in
-  pairs). It's still stored as that text: profiles, scripts and the remote API are unchanged.
-  The rig's lights are the one so far.
+  with a button that removes it, and **Add** (a copy of the last, to change). It's still stored as that text: profiles, scripts and the remote API are unchanged.
+  No setting declares one now: the rig's lights are a list of their own (the next item).
+- **The rig's lights** are a list of their own: per light its place (forward, left, up, in mm) and its **beam** in degrees, a button that removes it, and under them its
+  **Aim**; then **Add**, which adds a light at the last one's place, pointing at the nearer eye, with the last one's beam, and says so in its tooltip. The Aim
+  is one control (`draw_aim_control`), shared so that a camera's orientation can use it (not used there yet): a choice of *At the left eye*, *At the right eye*, *At the
+  point between the eyes* and *Custom angle* over the stored yaw and pitch. Choosing an eye writes the yaw and pitch that point at it from the light's place; *Custom* shows the two
+  numbers. The choice shown is the one the stored angles match (within a quarter of a degree), else Custom, so nothing but the angles is stored; a light that shows an eye
+  keeps pointing at it when its place is edited, and a custom one keeps its angles. The rig's 3D view draws each light's axis, and its beam as faint lines about it, as it draws a
+  camera's axis. Stored as the setting's text, "40 -14 -24 160 -20 37; 40 46 -24 -160 -20 37" (PLUGINS-SPEC 8.9.1).
 - **Labels** are the declared labels, in words. Under a camera's block, a camera's settings are
   labelled without the camera: *ROI*, not *Camera0 roi x*.
 

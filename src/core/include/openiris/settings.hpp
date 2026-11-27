@@ -238,8 +238,6 @@ struct ParamDesc {
   /// interface shows a row of number boxes per point, with Add and Remove (UI-SPEC 13.3). Empty:
   /// not a list.
   std::vector<std::string> points;
-  /// The unit of each of those fields, where they differ (the lights': mm for the place, degrees for the aim); empty: `units` for all.
-  std::vector<std::string> point_units;
   /// The group it's a part of (Settings::declare_group), and which part; null if none.
   std::shared_ptr<const GroupDesc> group;
   std::string part;

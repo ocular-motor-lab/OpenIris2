@@ -350,3 +350,4 @@ in the spec and the code. Quotes of the PI in italics. "Revises [D12](012-slug.m
 | [D297](297-latency-test-is-a-tool-not-a-profile.md) | 2026-11-26 | The latency test is a tool in the main menu, not a profile; plugins can add tools | 21.1; 22.4; 22.8; 7 |
 | [D298](298-sync-cut-rig-is-the-profiles.md) | 2026-11-26 | The sync is cut: the rig is the profile's, what a camera sees has declared defaults, a file's reader gives its file's rig | 8.15; 8.9 |
 | [D299](299-rendered-eyes-draw-the-rigs-cameras.md) | 2026-11-26 | The rendered eyes draw the rig's cameras and lights, handed to them at Start; every camera draws every light | 8.15 |
+| [D300](300-a-light-has-a-direction-and-a-beam.md) | 2026-11-27 | A light has a direction and a beam, like a camera (the aim options are the interface's); no per-camera light lists | 8.9.1; 8.14; 8.15 |

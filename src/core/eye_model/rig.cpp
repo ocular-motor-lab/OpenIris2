@@ -260,7 +260,7 @@ void declare_rig_cameras(Settings& s) {
 
 void declare_rig_shared(Settings& s) {
   {
-    // A list of points: a row of boxes per light in an interface (UI-SPEC 13.3).
+    // The interface has a list of its own for the lights (UI-SPEC 13.3); the fields are what a client reads of it.
     ParamDesc lights;
     lights.path = kRigLights;
     lights.type = ParamType::Text;
@@ -269,10 +269,10 @@ void declare_rig_shared(Settings& s) {
     lights.help = "The lights (the LEDs whose reflections are the glints): each in mm from the point between the eyes, "
                   "forward, to the subject's left and up, where it points (yaw and pitch, as a camera's: yaw + to the subject's right, "
                   "pitch + up, 180 and 0 facing the subject) and its beam, the angle about that axis where its intensity is half "
-                  "(1 to 89 degrees): \"40 -14 -24 160 -20 37; 40 46 -24 -160 -20 37\". A light reaches an eye by how near the eye is to its axis.";
+                  "(1 to 89 degrees): \"40 -14 -24 160 -20 37; 40 46 -24 -160 -20 37\". A light reaches an eye by how near the eye is to its axis. "
+                  "The Rig tab fills in the angles for \"at the left eye\", \"at the right eye\" or \"at the point between the eyes\".";
     lights.live = kRigLive;  // added, moved or removed while tracking (the PI, 2026-11-25): the steps read the lights from the rig as it is
     lights.points = {"forward", "left", "up", "yaw", "pitch", "beam"};
-    lights.point_units = {"mm", "mm", "mm", "deg", "deg", "deg"};
     s.declare(std::move(lights));
   }
   s.declare_choice(kRigLightsFixedTo, "head", {"head", "world"},
@@ -426,32 +426,62 @@ Vec3 light_axis(const RigLight& l) {
   return {.x = std::cos(p) * std::cos(y), .y = -std::cos(p) * std::sin(y), .z = std::sin(p)};
 }
 
+Vec3 aim_place(AimAt target) {
+  const EyePlaces eyes = usual_eye_places();
+  switch (target) {
+    case AimAt::LeftEye: return eyes[0];
+    case AimAt::RightEye: return eyes[1];
+    case AimAt::Between: break;
+  }
+  return Vec3{.x = 0.0, .y = 0.0, .z = 0.0};
+}
+
+AimAngles aim_angles(const Vec3& from, const Vec3& at) {
+  AimAngles a;
+  const double fx = at.x - from.x, fy = at.y - from.y, fz = at.z - from.z;
+  const double n = std::sqrt(fx * fx + fy * fy + fz * fz);
+  if (!(n > 0)) return a;
+  a.yaw = std::atan2(-fy, fx) / kRadPerDeg;  // the subject's right is -y
+  a.pitch = std::asin(std::clamp(fz / n, -1.0, 1.0)) / kRadPerDeg;
+  return a;
+}
+
+AimAt nearer_eye(const Vec3& from) {
+  auto d2 = [&](const Vec3& e) { return (e.x - from.x) * (e.x - from.x) + (e.y - from.y) * (e.y - from.y) + (e.z - from.z) * (e.z - from.z); };
+  return d2(aim_place(AimAt::RightEye)) < d2(aim_place(AimAt::LeftEye)) ? AimAt::RightEye : AimAt::LeftEye;
+}
+
+std::optional<AimAt> aim_target_of(const Vec3& from, double yaw, double pitch, double tolerance_deg) {
+  RigLight probe;
+  probe.yaw = yaw;
+  probe.pitch = pitch;
+  const Vec3 axis = light_axis(probe);
+  for (const AimAt target : {AimAt::LeftEye, AimAt::RightEye, AimAt::Between}) {
+    RigLight want;
+    const AimAngles a = aim_angles(from, aim_place(target));
+    want.yaw = a.yaw;
+    want.pitch = a.pitch;
+    const Vec3 w = light_axis(want);
+    const double c = std::clamp(axis.x * w.x + axis.y * w.y + axis.z * w.z, -1.0, 1.0);
+    if (std::acos(c) <= tolerance_deg * kRadPerDeg) return target;
+  }
+  return std::nullopt;
+}
+
 RigLight light_aimed_at(double x, double y, double z, const Vec3& target, double beam) {
   RigLight l;
   l.x = x;
   l.y = y;
   l.z = z;
   l.beam = beam;
-  const double fx = target.x - x, fy = target.y - y, fz = target.z - z;
-  const double n = std::sqrt(fx * fx + fy * fy + fz * fz);
-  if (!(n > 0)) return l;
-  l.yaw = std::atan2(-fy, fx) / kRadPerDeg;
-  l.pitch = std::asin(std::clamp(fz / n, -1.0, 1.0)) / kRadPerDeg;
+  const AimAngles a = aim_angles({.x = x, .y = y, .z = z}, target);
+  l.yaw = a.yaw;
+  l.pitch = a.pitch;
   return l;
 }
 
 RigLight light_aimed_at_nearest_eye(double x, double y, double z) {
-  const EyePlaces eyes = usual_eye_places();
-  const Vec3* nearest = &eyes[0];
-  double best = 1e300;
-  for (const Vec3& e : eyes) {
-    const double d = (e.x - x) * (e.x - x) + (e.y - y) * (e.y - y) + (e.z - z) * (e.z - z);
-    if (d < best) {
-      best = d;
-      nearest = &e;
-    }
-  }
-  return light_aimed_at(x, y, z, *nearest);
+  return light_aimed_at(x, y, z, aim_place(nearer_eye({.x = x, .y = y, .z = z})));
 }
 
 std::string lights_text(const std::vector<RigLight>& lights) {

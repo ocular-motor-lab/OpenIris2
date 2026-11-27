@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -50,6 +51,24 @@ struct RigLight {
 
 /// The light's axis in the rig's frame, a unit vector (a camera's forward for the same yaw and pitch).
 [[nodiscard]] Vec3 light_axis(const RigLight& light);
+
+/// Where the interface points something without typing angles (a light's aim now, a camera's later): the typical head's left eye, its right eye or the point
+/// between the eyes (the rig's origin), never this subject's measured eyes. It is how the interface fills in yaw and pitch: what is stored is the angles.
+enum class AimAt : std::uint8_t { LeftEye, RightEye, Between };
+/// A direction as a camera's yaw and pitch (deg; SPEC 9.3).
+struct AimAngles {
+  double yaw = 180.0;
+  double pitch = 0.0;
+};
+/// The typical head's place for a target (the rig's frame).
+[[nodiscard]] Vec3 aim_place(AimAt target);
+/// The yaw and pitch that point from `from` toward `at` (180 and 0 if they coincide).
+[[nodiscard]] AimAngles aim_angles(const Vec3& from, const Vec3& at);
+/// The nearer of the two eyes' usual places, from `from`.
+[[nodiscard]] AimAt nearer_eye(const Vec3& from);
+/// The target a direction from `from` points at, within `tolerance_deg` (so angles written rounded still read as it); none for any other: a custom angle.
+[[nodiscard]] std::optional<AimAt> aim_target_of(const Vec3& from, double yaw, double pitch, double tolerance_deg = 0.25);
+
 /// The light at (x, y, z) aimed at `target` (the rig's frame), with `beam`.
 [[nodiscard]] RigLight light_aimed_at(double x, double y, double z, const Vec3& target, double beam = kDefaultLightBeamDeg);
 /// A light at (x, y, z) aimed at the nearer of the eyes' usual places, with the default beam: what a light added by hand starts as.

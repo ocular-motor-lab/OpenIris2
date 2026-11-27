@@ -275,7 +275,7 @@ distortion), its **sensor** (`sensor_width`, `sensor_height`; `source.rendered.w
 eyes it draws** (`rig.camera<N>.sees`: the left eye, the right eye, both eyes, the left on the right half of its image; a camera that sees
 anything else shows the sensor's noise on black). The eyes are the subject's: `subject.population` and the `source.rendered.*` eye, look and
 movement settings, `ipd` and the head's place, so the subject sits where its eyes are in the rig whatever the rig expected. **Every camera
-draws every light of the rig** (`rig.lights`, up to 8, discs of `led_radius`, the lights' power `led_power` shared among them), where the
+draws every light of the rig** (`rig.lights`, up to 8, discs of `led_radius`, the lights' power `led_power` shared among them, each light with its own axis (its yaw and pitch) and beam fixed in the rig: what it lights, and the brightness of its reflections, follow the angle to its axis, cos^n with half at the beam, 37° by default, and none behind it), where the
 presets above give each camera its own; the rig has at most 8 cameras and 8 lights, and a rig with more lights is refused at Start with
 the number. What the rig calls fixed to the head or the world is the engine's belief and doesn't move the simulation. The camera's own
 settings (`source.rendered.camera<N>.roi.*`, `exposure`, `gain`), the frame rate, the noise and the blur stay the source's. The preview

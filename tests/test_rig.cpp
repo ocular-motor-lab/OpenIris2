@@ -106,6 +106,33 @@ TEST_CASE("rig: a light points as a camera does, and a light added by hand is ai
   }
 }
 
+TEST_CASE("rig: the interface's aim options are angles: what they fill in, and which one stored angles read as") {
+  const Vec3 at{.x = 40, .y = 46, .z = -24};
+  // Each option is the yaw and pitch that point from the place at the typical head's left eye, right eye, or the point between the eyes.
+  const EyePlaces usual = usual_eye_places();
+  CHECK(aim_place(AimAt::LeftEye).y == usual[0].y);
+  CHECK(aim_place(AimAt::RightEye).y == usual[1].y);
+  CHECK(aim_place(AimAt::Between).x == 0);
+  for (const AimAt target : {AimAt::LeftEye, AimAt::RightEye, AimAt::Between}) {
+    const AimAngles a = aim_angles(at, aim_place(target));
+    // What is stored is these two numbers, and reading them back finds the option, also when they were written rounded or a turn apart.
+    CHECK(aim_target_of(at, a.yaw, a.pitch) == target);
+    CHECK(aim_target_of(at, std::round(a.yaw * 100) / 100, std::round(a.pitch * 100) / 100) == target);
+    CHECK(aim_target_of(at, a.yaw - 360, a.pitch) == target);
+  }
+  // Another angle is a custom one, and so is the same angle from another place (moving the light changes what it points at).
+  const AimAngles left = aim_angles(at, aim_place(AimAt::LeftEye));
+  CHECK_FALSE(aim_target_of(at, left.yaw + 3, left.pitch).has_value());
+  CHECK_FALSE(aim_target_of({.x = 40, .y = 0, .z = -24}, left.yaw, left.pitch).has_value());
+  // Nearer: a light on the left of the head is at the left eye, one on the right at the right eye.
+  CHECK(nearer_eye({.x = 35, .y = 40, .z = -16}) == AimAt::LeftEye);
+  CHECK(nearer_eye({.x = 35, .y = -40, .z = -16}) == AimAt::RightEye);
+  // Facing the target from where it is: the angles a camera has with no direction (180 and 0).
+  const AimAngles here = aim_angles(aim_place(AimAt::Between), aim_place(AimAt::Between));
+  CHECK(here.yaw == 180);
+  CHECK(here.pitch == 0);
+}
+
 TEST_CASE("rig: a camera's pose, seen from each eye: its own side and distance (PLUGINS-SPEC 8.14)") {
   // On the midline, 550 mm from the point between the eyes, 15° below, facing it: as the rendered
   // eyes' camera for both eyes, a 30 mm lens on 5.5 µm pixels.

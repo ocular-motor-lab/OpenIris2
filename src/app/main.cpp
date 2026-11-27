@@ -5401,6 +5401,163 @@ class App {
     return out;
   }
 
+  /// Where something points (UI-SPEC 13.3; a light's now, a camera's later): the stored yaw and pitch, with a choice over them. The combo shows the option the
+  /// angles match (the typical head's left eye, right eye or the point between the eyes, from `at`), else *Custom angle*, which has the two numbers; choosing an
+  /// eye writes the angles that point at it from `at`. Nothing is kept but the angles (and a bit of this window's state: Custom picked while the angles match an
+  /// eye). `path` is the setting the angles belong to, for the drag's undo bracket. True when they changed.
+  bool draw_aim_control(const char* id, const std::string& path, double& yaw, double& pitch, const oi::Vec3& at, float width, bool& engaged) {
+    static const char* const kNames[] = {"At the left eye", "At the right eye", "At the point between the eyes", "Custom angle"};
+    ImGui::PushID(id);
+    ImGuiStorage* const store = ImGui::GetStateStorage();
+    const ImGuiID picked_custom = ImGui::GetID("custom");
+    const std::optional<oi::AimAt> matched = oi::aim_target_of(at, yaw, pitch);
+    const bool custom = !matched || store->GetInt(picked_custom, 0) != 0;
+    bool changed = false;
+    const float gap = ImGui::GetStyle().ItemSpacing.x;
+    const float combo_w = custom ? std::max(120.0f, width * 0.42f) : width;
+    ImGui::SetNextItemWidth(combo_w);
+    if (ImGui::BeginCombo("##aim", kNames[custom ? 3 : static_cast<int>(*matched)])) {
+      for (int k = 0; k < 4; ++k) {
+        if (!ImGui::Selectable(kNames[k], (k == 3) == custom && (k == 3 || static_cast<int>(*matched) == k))) continue;
+        store->SetInt(picked_custom, k == 3 ? 1 : 0);
+        if (k < 3) {
+          const oi::AimAngles a = oi::aim_angles(at, oi::aim_place(static_cast<oi::AimAt>(k)));
+          yaw = a.yaw;
+          pitch = a.pitch;
+          changed = true;
+        }
+      }
+      ImGui::EndCombo();
+    }
+    engaged = engaged || ImGui::IsItemHovered();
+    if (ImGui::IsItemHovered()) {
+      ui::tooltip("%s", "Fills in the yaw and pitch for the typical head's left eye, right eye or the point between the eyes (not this subject's measured eyes), "
+                        "or lets you type them: yaw + toward the subject's right, pitch + up, 180 and 0 facing the subject, as a camera's.");
+    }
+    if (custom) {
+      const float box = std::max(44.0f, (width - combo_w - 2 * gap) / 2);
+      for (double* angle : {&yaw, &pitch}) {
+        ImGui::SameLine(0, gap);
+        ImGui::SetNextItemWidth(box);
+        ImGui::PushID(angle);
+        changed = ImGui::DragScalar("##angle", ImGuiDataType_Double, angle, 0.5f, nullptr, nullptr, angle == &yaw ? "yaw %.4g deg" : "pitch %.4g deg") || changed;
+        if (ImGui::IsItemActivated()) client_->begin_edit(path);
+        if (ImGui::IsItemDeactivated()) client_->end_edit(path);
+        engaged = engaged || ImGui::IsItemHovered() || ImGui::IsItemActive();
+        ImGui::PopID();
+      }
+    }
+    ImGui::PopID();
+    return changed;
+  }
+
+  /// The rig's lights (UI-SPEC 13.3): per light its place (forward, left, up), its beam, with a button to remove it, and under them where it points (the
+  /// Aim control, over the stored yaw and pitch), then Add. Written back as the text it's stored as, as one change.
+  bool draw_lights_control(const oi::ParamDesc& d, const std::string& text, bool locked, bool modified, const oi::Value& reset) {
+    ImGui::PushID(d.path.c_str());
+    const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+    const float avail = ImGui::GetContentRegionAvail().x - ui::reset_button_width();
+    std::vector<oi::RigLight> lights;
+    bool engaged = false;
+    ImGui::BeginDisabled(locked);
+    if (!oi::parse_lights(text, lights)) {
+      // Not a list it can read: the text, to fix by hand.
+      char buf[512];
+      std::snprintf(buf, sizeof buf, "%s", text.c_str());
+      ImGui::SetNextItemWidth(avail);
+      if (ImGui::InputText("##text", buf, sizeof buf, ImGuiInputTextFlags_EnterReturnsTrue)) set_setting(d.path, oi::Value(std::string(buf)));
+      ImGui::EndDisabled();
+      ui::caption("Not a list of lights: \"x y z yaw pitch beam; x y z yaw pitch beam\".");
+      ImGui::PopID();
+      return ImGui::IsItemHovered();
+    }
+    const float gap = ImGui::GetStyle().ItemSpacing.x;
+    const float number_w = ImGui::CalcTextSize("00").x + 4;
+    const float remove_w = ImGui::GetFrameHeight();
+    const float x0 = ImGui::GetCursorPosX();
+    const float box = std::max(44.0f, (avail - number_w - remove_w - gap * 5) / 4);  // forward, left, up and the beam
+    const char* const names[3] = {"forward", "left", "up"};
+    for (int f = 0; f < 3; ++f) {
+      if (f > 0) ImGui::SameLine(0, 0);
+      ImGui::SetCursorPosX(x0 + number_w + gap + static_cast<float>(f) * (box + gap));
+      ImGui::TextColored(col::vec(col::kTextDim), "%s", names[f]);
+    }
+    if (lights.empty()) ui::caption("None.");
+    bool changed = false;
+    int remove = -1;
+    for (std::size_t k = 0; k < lights.size(); ++k) {
+      ImGui::PushID(static_cast<int>(k));
+      oi::RigLight& l = lights[k];
+      ImGui::SetCursorPosX(x0);
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextColored(col::vec(col::kTextDim), "%zu", k + 1);
+      double* place[3] = {&l.x, &l.y, &l.z};
+      // A light that points at an eye keeps pointing at it when it is moved; a custom angle is left as it is.
+      ImGui::PushID("aim");
+      const bool picked_custom = ImGui::GetStateStorage()->GetInt(ImGui::GetID("custom"), 0) != 0;
+      ImGui::PopID();
+      const std::optional<oi::AimAt> pointed = picked_custom ? std::nullopt : oi::aim_target_of({l.x, l.y, l.z}, l.yaw, l.pitch);
+      bool moved = false;
+      for (int f = 0; f < 3; ++f) {
+        ImGui::SameLine(0, 0);
+        ImGui::SetCursorPosX(x0 + number_w + gap + static_cast<float>(f) * (box + gap));
+        ImGui::SetNextItemWidth(box);
+        ImGui::PushID(f);
+        moved = ImGui::DragScalar("##p", ImGuiDataType_Double, place[f], 0.5f, nullptr, nullptr, "%.6g mm") || moved;
+        if (ImGui::IsItemActivated()) client_->begin_edit(d.path);
+        if (ImGui::IsItemDeactivated()) client_->end_edit(d.path);
+        engaged = engaged || ImGui::IsItemHovered() || ImGui::IsItemActive();
+        ImGui::PopID();
+      }
+      if (moved && pointed) {
+        const oi::AimAngles a = oi::aim_angles({l.x, l.y, l.z}, oi::aim_place(*pointed));
+        l.yaw = a.yaw;
+        l.pitch = a.pitch;
+      }
+      changed = changed || moved;
+      ImGui::SameLine(0, gap);
+      ImGui::SetNextItemWidth(box);
+      changed = ImGui::DragScalar("##beam", ImGuiDataType_Double, &l.beam, 0.25f, nullptr, nullptr, "beam %.4g deg") || changed;
+      l.beam = std::clamp(l.beam, 1.0, 89.0);
+      if (ImGui::IsItemActivated()) client_->begin_edit(d.path);
+      if (ImGui::IsItemDeactivated()) client_->end_edit(d.path);
+      if (ImGui::IsItemHovered()) ui::tooltip("%s", "Its beam: the angle about its axis where its intensity is half.");
+      engaged = engaged || ImGui::IsItemHovered() || ImGui::IsItemActive();
+      ImGui::SameLine(0, gap);
+      if (ui::icon_button("remove", Icon::Close, nullptr, Tone::Ghost, true, remove_w)) remove = static_cast<int>(k);
+      if (ImGui::IsItemHovered()) ui::tooltip("Remove this one.");
+      // Where it points, under its place.
+      ImGui::SetCursorPosX(x0 + number_w + gap);
+      changed = draw_aim_control("aim", d.path, l.yaw, l.pitch, {l.x, l.y, l.z}, avail - number_w - gap, engaged) || changed;
+      ImGui::PopID();
+    }
+    if (remove >= 0) {
+      lights.erase(lights.begin() + remove);
+      changed = true;
+    }
+    ImGui::SetCursorPosX(x0);
+    if (ui::icon_button("add", Icon::Plus, "Add", Tone::Neutral)) {
+      // A copy of the last one's place and beam, to change: lights usually come in pairs, mirrored. It points at the nearer of the two eyes.
+      oi::RigLight added = lights.empty() ? oi::RigLight{} : lights.back();
+      const oi::RigLight aimed = oi::light_aimed_at_nearest_eye(added.x, added.y, added.z);
+      added.yaw = aimed.yaw;
+      added.pitch = aimed.pitch;
+      lights.push_back(added);
+      changed = true;
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ui::tooltip("%s", "Adds a light where the last one is, pointing at the nearer eye (the left or the right, as it is placed), with the last one's beam. "
+                        "Greyed while tracking (a setting read when tracking starts): the setting's tooltip says so.");
+    }
+    ImGui::EndDisabled();
+    if (changed) set_setting(d.path, oi::Value(oi::lights_text(lights)));
+    const std::string help = "Reset to " + (std::get<std::string>(reset).empty() ? std::string("none") : std::get<std::string>(reset));
+    if (ui::reset_button("##reset", modified && !locked, help.c_str(), ui::reset_spacing(right))) reset_setting(d.path);
+    ImGui::PopID();
+    if (engaged) engaged_path_ = d.path;
+    return engaged;
+  }
+
   /// A list of points (UI-SPEC 13.3): the fields' names above, a row of number boxes per point with
   /// a button to remove it, then Add. Written back as the text it's stored as, as one change.
   bool draw_points_control(const oi::ParamDesc& d, const std::string& text, bool locked, bool modified, const oi::Value& reset) {
@@ -5436,11 +5593,7 @@ class App {
     if (points->empty()) ui::caption("None.");
     bool changed = false;
     int remove = -1;
-    // Each field's unit: its own where they differ (a light's place in mm, its aim in degrees), else the setting's.
-    auto format = [&](std::size_t f) {
-      const std::string& unit = d.point_units.size() == nf ? d.point_units[f] : d.units;
-      return "%.6g" + (unit.empty() ? std::string() : " " + literal(unit));
-    };
+    const std::string fmt = "%.6g" + (d.units.empty() ? std::string() : " " + literal(d.units));
     for (std::size_t k = 0; k < points->size(); ++k) {
       ImGui::PushID(static_cast<int>(k));
       ImGui::SetCursorPosX(x0);
@@ -5451,7 +5604,7 @@ class App {
         ImGui::SetCursorPosX(x0 + number_w + gap + static_cast<float>(f) * (box + gap));
         ImGui::SetNextItemWidth(box);
         ImGui::PushID(static_cast<int>(f));
-        changed = ImGui::DragScalar("##f", ImGuiDataType_Double, &(*points)[k][f], 0.5f, nullptr, nullptr, format(f).c_str()) || changed;
+        changed = ImGui::DragScalar("##f", ImGuiDataType_Double, &(*points)[k][f], 0.5f, nullptr, nullptr, fmt.c_str()) || changed;
         if (ImGui::IsItemActivated()) client_->begin_edit(d.path);
         if (ImGui::IsItemDeactivated()) client_->end_edit(d.path);
         engaged = engaged || ImGui::IsItemHovered() || ImGui::IsItemActive();
@@ -5473,16 +5626,6 @@ class App {
     if (ui::icon_button("add", Icon::Plus, "Add", Tone::Neutral)) {
       // A copy of the last one, to change: lights usually come in pairs, mirrored.
       points->push_back(points->empty() ? std::vector<double>(nf, 0.0) : points->back());
-      if (d.path == oi::kRigLights && nf == 6) {
-        // A light is aimed too: a new one points at the nearer of the eyes' usual places (the one at its side), with the beam of the last.
-        auto& added = points->back();
-        if (points->size() == 1) added = {oi::RigLight{}.x, oi::RigLight{}.y, oi::RigLight{}.z, 0, 0, oi::kDefaultLightBeamDeg};
-        const double beam = added[5];
-        const oi::RigLight aimed = oi::light_aimed_at_nearest_eye(added[0], added[1], added[2]);
-        added[3] = aimed.yaw;
-        added[4] = aimed.pitch;
-        added[5] = beam;
-      }
       changed = true;
     }
     // Greyed while tracking (a setting read when tracking starts): the setting's tooltip says so.
@@ -5513,6 +5656,9 @@ class App {
 
   bool draw_setting_control(const oi::ParamDesc& d, const oi::Value& v, bool locked, bool modified, const oi::Value& reset) {
     if (d.group) return draw_group_control(*d.group);
+    if (d.path == oi::kRigLights && std::holds_alternative<std::string>(v)) {
+      return draw_lights_control(d, std::get<std::string>(v), locked, modified, reset);
+    }
     if (d.type == oi::ParamType::Text && !d.points.empty() && std::holds_alternative<std::string>(v)) {
       return draw_points_control(d, std::get<std::string>(v), locked, modified, reset);
     }

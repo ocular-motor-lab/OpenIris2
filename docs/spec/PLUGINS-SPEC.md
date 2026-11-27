@@ -2022,9 +2022,16 @@ procedures, by the iris and with the printed dot grid (the old OpenIris's camera
 
 #### 8.9.1 The lights
 
-The lights are the rig's, not each camera's: `rig.lights`, each in mm from
-the point between the eyes (x forward, y left, z up), all fixed to what `rig.lights_fixed_to`
-says, the head or the world. The 3D eye model reads them: to place the globe by hand from the
+The lights are the rig's, not each camera's: `rig.lights`, each "x y z yaw pitch beam": in mm from
+the point between the eyes (x forward, y left, z up), where it points (yaw and pitch, as a camera's: Fick angles with the subject's
+signs, yaw + to the subject's right, pitch + up, 180 and 0 facing the subject) and its beam (the angle about that
+axis at which its intensity is half, 1 to 89 degrees, 37 by default), all fixed to what `rig.lights_fixed_to`
+says, the head or the world. A light reaches an eye by how near the eye is to its axis, cos^n with half at the beam, and
+not at all behind it: the other eye's light lights this eye dimly or not at all. Only the numbers are stored. **The Rig tab's Aim control fills them in**
+(`AimAt`, `aim_angles`, `aim_target_of`, `rig.hpp`): *at the left eye*, *at the right eye* or *at the point between the eyes* write the yaw and pitch that point
+from the light's place at the typical head's eye or the rig's origin, never the subject's measured eyes; *custom* shows the two numbers; the control shows the option the
+stored angles match (within a quarter of a degree), else custom; a light that points at an eye keeps pointing at it when it is moved there. A light added by hand
+starts pointing at the nearer eye. [D300](../decisions/300-a-light-has-a-direction-and-a-beam.md) The 3D eye model reads the lights' places: to place the globe by hand from the
 glints ([8.8.1](#881-the-eye-model-placed-by-hand)), for the cornea's center the slip
 follows (8.12), and for where DPI looks for P1 (`eye_glint`, [DPI-SPEC 7](DPI-SPEC.md)).
 [D78](../decisions/078-lights-are-the-rigs-not-cameras.md), [D201](../decisions/201-the-lights-stay-the-rigs.md)
@@ -2033,7 +2040,10 @@ follows (8.12), and for where DPI looks for P1 (`eye_glint`, [DPI-SPEC 7](DPI-SP
 The steps read the lights from the rig in the snapshot, which is decoded again when a rig setting changes, so they follow at the
 next frame. A fit on the glints (the eye model with `use_glints`, DPI's) was made with the other lights: it is forgotten when a
 *person* changes them (the interface or a remote client; a source's own sync is not a person), and a fit on the pupil alone is
-not. The glint steps' expected count does not follow the number of lights yet (their `Max count` is a setting).
+not. The glint steps' expected count does not follow the number of lights yet (their `Max count` is a setting). The engine's
+prediction of where each light's glint is uses the lights' places and predicts every light, a light that no spot answers has no
+glint (the pattern matcher takes it so); using a light's direction to say which lights reach an eye is the glint work's
+(issue #12).
 [D277](../decisions/277-lights-change-while-tracking.md)
 
 ### 8.10 What a calibration reads
@@ -2708,7 +2718,8 @@ its own (a setting of that source: the simulated truth). [D181](../decisions/181
 **The lights** are typed once, `rig.lights` and `rig.lights_fixed_to` (8.9.1: the lights are the
 rig's), each light already from the point between the eyes; the rig puts them all in each camera's
 part, so a step reads its camera's lights from there. Which lights make glints in which camera
-isn't said: every camera has every light. [D201](../decisions/201-the-lights-stay-the-rigs.md)
+isn't said: every camera has every light, and each light's own direction and beam (8.9.1) say how much of it reaches an eye.
+[D201](../decisions/201-the-lights-stay-the-rigs.md)
 
 **The calibration** measures the head model. Before one: the cameras from the rig, the typical
 head, the head where the head step puts it, give each eye's usual place (the default eye model, the
@@ -2968,7 +2979,9 @@ factory's, as for every source (a profile's `rig.cameras`, else 2). Each camera 
 `rendered_rig_preview`, is the same path: it hands one camera and the rig's lights), with its focal length in pixels on the renderer's pixels,
 **its own sensor** (`rig.camera<N>.sensor_width|height`; `source.rendered.width|height` for a camera that gives none), **the eyes it draws** (its
 `sees`: one eye on the whole sensor, both eyes the left on the right half, anything else the sensor's noise on black) and **every light of the
-rig**: up to 8 cameras and 8 lights, and a rig with more lights is refused at Start with the number. The subject's eyes are the world's (`ipd`,
+rig**, each with its own axis (its yaw and pitch, 8.9.1) and beam, fixed in the rig and not turned toward the eye drawn: the light's disc faces along its axis, the
+surfaces it lights are lit by its beam at the angle they make with it, and its reflections in the cornea and the lens are as bright as its beam
+is toward the eye (none when the eye is behind its axis). Up to 8 cameras and 8 lights, and a rig with more lights is refused at Start with the number. The subject's eyes are the world's (`ipd`,
 `eyes_wider`, the head's place and roll), so `ipd` places no camera: a wider subject sits differently in the rig. What the rig says a camera is fixed
 to is the engine's belief and moves nothing in the simulation; the principal point and the distortion are not drawn. The source has no setting
 for a setup, a rig preset, the eye of a one-eye rig, a light preset, or a custom camera or LED. Its world's settings are `led_radius` (the profiles
@@ -2977,9 +2990,10 @@ whose lights have other discs than 1.5 mm carry it: the five-camera bar's 5 mm, 
 tracker (`rendered_camera_rig()`, `rig_shared()`, the portraits, the render tool and the tests), and the built-in profiles' rig values were made
 from them. [D299](../decisions/299-rendered-eyes-draw-the-rigs-cameras.md)
 
-**Lights: one list.** `rig.lights` and `rig.lights_fixed_to` are the only list of where the lights are: typed, a profile's, or
-calibrated. A light is a position; a simulator's light also has a radius and a power, which are the world's
-(`source.rendered.led_radius`, `led_power`).
+**Lights: one list.** `rig.lights` and `rig.lights_fixed_to` are the only list of where the lights are and where they point: typed, a
+profile's, or calibrated. A light is a position, a direction and a beam, like a camera's pose and lens; a simulator's light also has a radius
+and a power, which are the world's (`source.rendered.led_radius`, `led_power`). The Rig tab draws a light's axis and its beam as it draws a
+camera's axis. [D300](../decisions/300-a-light-has-a-direction-and-a-beam.md)
 
 **A camera's own pose; slip per camera.** No rig pose and no rig-fixed step. A camera already has its pose in 3D, and
 `fixed_to` stays per camera. The slip correction could later apply to each camera, each moving on its own: a direction, not
