@@ -8,6 +8,7 @@ import { initCameras, showCameras } from "./cameras.js";
 import { initEyes, showEyes } from "./eyes.js";
 import { initCalibrate, showCalibrate, runFirst, stopRun, calibrating } from "./calibrate.js";
 import { initMonitor, loadPanels, showMonitor } from "./monitor.js";
+import { initRecord } from "./record.js";
 
 const TABS = [["cameras", "Cameras", showCameras], ["eyes", "Eyes", showEyes], ["calibrate", "Calibrate", showCalibrate], ["monitor", "Monitor", showMonitor]];
 const views = {};
@@ -50,6 +51,7 @@ function update() {
     h("span", {}, "Latency ", h("b", { class: "mono", textContent: `${fmt(lat.median, 2)} ms` }), ` (p99 ${fmt(lat.p99, 2)})`),
     h("span", {}, "Frames ", h("b", { class: "mono", textContent: s.live_processed ?? "–" })),
     h("span", {}, "Clients ", h("b", { textContent: s.clients ?? "–" })),
+    ...(s.recording ? recordingBar(s) : []),
     h("span", { class: "grow" }),
     h("span", { textContent: S.hello ? `${S.hello.host} · ${S.hello.openiris?.version ?? ""}` : "" }));
   if (s.error) toast(s.error);
@@ -68,8 +70,20 @@ $("menu").onclick = () => ($("drawer").hidden ? openDrawer("settings") : ($("dra
 addEventListener("keydown", (e) => {   // Enter, and Space too when no file plays, start and stop tracking
   if (/input|select|textarea|button/i.test(e.target.tagName) && e.key === " ") return;
   if (/input|select|textarea/i.test(e.target.tagName)) return;
+  if (e.key === "r" && !e.metaKey && !e.ctrlKey && !$("rec").hidden && !document.querySelector("dialog[open]")) { $("rec").querySelector("button.rec").click(); return; }
   if ((e.key === "Enter" || e.key === " ") && !$("toggle").disabled && !document.querySelector("dialog[open]")) { e.preventDefault(); $("toggle").click(); }
 });
+
+// While recording: where, how much, and the disk (a recording falls behind when its queue fills).
+function recordingBar(s) {
+  const r = s.recorder || {}, left = s.disk?.seconds_left, folder = (s.recording_folder || "").split("/").filter(Boolean).pop();
+  const behind = r.queue_capacity > 0 && r.queue_depth > 0.8 * r.queue_capacity, lost = (r.dropped || 0) + (r.data_dropped || 0);
+  return [h("span", {}, h("b", { style: { color: "var(--bad)" }, textContent: "● " }), folder || "recording", " ", h("b", { class: "mono", textContent: r.written ?? "" })),
+    typeof left === "number" ? h("span", { style: { color: left < 15 * 60 ? "var(--warn)" : "" } }, "Disk: ", h("b", { textContent: `${Math.floor(left / 60)} min left` })) : "",
+    behind ? h("span", { style: { color: "var(--bad)" }, textContent: "Recording falling behind" }) : "",
+    lost > 0 ? h("span", { style: { color: "var(--bad)" } }, "Not recorded: ", h("b", { textContent: lost })) : "",
+    r.video_failed ? h("span", { style: { color: "var(--bad)" }, textContent: "Videos not saved" }) : ""];
+}
 
 // ---- tabs ---------------------------------------------------------------------------------
 function openTab(id) {
@@ -87,7 +101,7 @@ const recpill = h("div", { class: "recpill", hidden: true, textContent: "Recordi
 $("tracking").prepend(recpill);
 const showPill = () => (recpill.hidden = !(S.status.recording && (S.tab === "cameras" || S.tab === "eyes")));
 bus.on("status", showPill);
-initSetup($("setup")); initDrawer();
+initSetup($("setup")); initDrawer(); initRecord();
 initCameras(views.cameras); initEyes(views.eyes); initCalibrate(views.calibrate); initMonitor(views.monitor);
 
 // ---- what changed in the engine -------------------------------------------------------------
