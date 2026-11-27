@@ -61,45 +61,10 @@ class RemoteServer {
   std::unique_ptr<Impl> impl_;
 };
 
-/// The legacy adapter (spec 14.2): OpenIris's text protocol, so existing scripts keep working.
-/// One command per line on TCP (port 9002 by default), one per datagram on UDP (9003), as
-/// "COMMAND" or "COMMAND|data":
-///   STARTRECORDING, STOPRECORDING           no reply
-///   SETSESSIONNAME|name                     no reply
-///   RECORDEVENT|message                     replies with the current frame number
-///   GETDATA                                 replies with the latest data as JSON (OpenIris layout)
-///   WAITFORDATA                             the same, for the next new sample
-///   CALIBRATION|message                     replies "ack" (calibration arrives in milestone 3)
-///   TESEMPTY                                replies "D"
-/// Unknown commands are ignored, as in OpenIris.
-struct LegacyConfig {
-  std::string bind = "127.0.0.1";
-  std::uint16_t tcp_port = 9002;  ///< 0 picks a free port
-  std::uint16_t udp_port = 9003;  ///< 0 picks a free port
-};
-
-class LegacyServer {
- public:
-  LegacyServer(Tracker& tracker, LegacyConfig config);
-  ~LegacyServer();
-  LegacyServer(const LegacyServer&) = delete;
-  LegacyServer& operator=(const LegacyServer&) = delete;
-  [[nodiscard]] std::uint16_t tcp_port() const;
-  [[nodiscard]] std::uint16_t udp_port() const;
-
- private:
-  class Impl;
-  std::unique_ptr<Impl> impl_;
-};
-
-/// The reply OpenIris gave to GETDATA, for a sample (exposed for tests); nulls without one.
-nlohmann::json legacy_data_json(const SampleBlock* s);
-
-/// Declares remote.enabled, remote.bind and remote.port, and reads them back.
+/// Declares remote.enabled, remote.shm, remote.bind and remote.port, and reads them back.
 class Settings;
 void declare_remote_settings(Settings& settings);
 RemoteConfig remote_config(const Settings& settings, bool* enabled = nullptr);
-LegacyConfig legacy_config(const Settings& settings, bool* enabled = nullptr);
 
 
 }  // namespace oi

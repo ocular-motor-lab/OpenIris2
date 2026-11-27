@@ -321,7 +321,6 @@ TEST_CASE("state commands: the profile, the panels, the outputs, the columns, th
     ChannelOptions o;
     o.json_rpc = false;
     o.shm = false;
-    o.legacy = false;
     return o;
   }());
   LocalClient c(e);

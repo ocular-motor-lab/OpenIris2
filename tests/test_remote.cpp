@@ -454,62 +454,6 @@ TEST_CASE("remote: the Python client works end to end") {
 }
 #endif
 
-TEST_CASE("legacy: OpenIris's text protocol works over TCP and UDP") {
-  Tracker t;
-  t.settings().set("source.synthetic.frame_rate", 500.0);
-  LegacyConfig config;
-  config.tcp_port = 0;
-  config.udp_port = 0;
-  LegacyServer legacy(t, config);
-
-  asio::io_context io;
-  tcp::socket sock(io);
-  sock.connect(tcp::endpoint(asio::ip::make_address("127.0.0.1"), legacy.tcp_port()));
-  auto ask = [&](const std::string& command, bool expect_reply = true) {
-    asio::write(sock, asio::buffer(command + "\n"));
-    if (!expect_reply) return std::string();
-    std::array<char, 65536> buf{};
-    const std::size_t n = sock.read_some(asio::buffer(buf));
-    return std::string(buf.data(), n);
-  };
-  // TCP may deliver a long reply in pieces: read until it's complete JSON.
-  auto ask_json = [&](const std::string& command) {
-    std::string reply = ask(command);
-    while (!Json::accept(reply)) {
-      std::array<char, 65536> buf{};
-      reply.append(buf.data(), sock.read_some(asio::buffer(buf)));
-    }
-    return Json::parse(reply);
-  };
-
-  REQUIRE(ask("TESEMPTY") == "D");
-  ask("SETSESSIONNAME|legacy_test", false);
-  t.commands().invoke("tracking.start");
-  for (int i = 0; i < 100 && !t.latest_sample(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(20 * static_cast<int>(time_scale())));
-  REQUIRE(t.latest_sample());
-  const std::string frame = ask("RECORDEVENT|old script was here");
-  REQUIRE(std::stoull(frame) > 0);
-  const Json data = ask_json("GETDATA");
-  REQUIRE(data["Left"]["Pupil"]["Center"]["X"].is_number());
-  REQUIRE(data["Right"]["FrameNumber"].get<std::uint64_t>() > 0);
-  const Json next = ask_json("WAITFORDATA");
-  REQUIRE(next["Left"]["FrameNumber"].get<std::uint64_t>() >= data["Left"]["FrameNumber"].get<std::uint64_t>());
-  REQUIRE(t.settings().to_json()["recording.session_name"] == "legacy_test");
-
-  // UDP: one command per datagram, reply to the sender.
-  udp::socket u(io, udp::endpoint(asio::ip::make_address("127.0.0.1"), 0));
-  const udp::endpoint server(asio::ip::make_address("127.0.0.1"), legacy.udp_port());
-  u.send_to(asio::buffer(std::string("GETDATA")), server);
-  std::array<char, 65536> buf{};
-  udp::endpoint from;
-  const std::size_t n = u.receive_from(asio::buffer(buf), from);
-  REQUIRE(Json::parse(std::string(buf.data(), n))["Left"]["Pupil"]["Center"]["Y"].is_number());
-
-  ask("UNKNOWNCOMMAND", false);  // ignored, as in OpenIris
-  REQUIRE(ask("TESEMPTY") == "D");
-  t.stop();
-}
-
 TEST_CASE("remote: garbage, broken JSON, huge lines and connection storms don't hurt the server") {
   Tracker t;
   RemoteServer server(t, any_port());

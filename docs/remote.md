@@ -10,7 +10,6 @@ opens JSON-RPC.
 | JSON-RPC 2.0 over TCP | Commands, replies, notifications | `127.0.0.1:9010` |
 | UDP push | Live samples to another computer | off until a client asks |
 | Shared memory | Live samples on this computer, microseconds | `openiris2_samples` |
-| OpenIris text protocol | Existing OpenIris scripts | TCP `9002`, UDP `9003` |
 | Lab Streaming Layer | Synchronizing with EEG and other devices | run `openiris2-lsl` |
 
 Everything listens on `127.0.0.1` by default: anyone who can connect controls the tracker, so
@@ -323,23 +322,6 @@ one. A reader still attached to the old object keeps reading it, but nothing new
 attaches again, as after any restart. While another tracker is running with the same name, the
 second one runs without shared memory and says so (`openiris2-serve` when it starts, the app in
 its list of remote channels).
-
-## OpenIris text protocol
-
-For existing OpenIris scripts, including OpenIris's MATLAB client, which was tested unchanged. One
-command per line (TCP) or per datagram (UDP), as `COMMAND` or `COMMAND|data`, any case:
-
-| Command | Reply |
-|---|---|
-| `STARTRECORDING`, `STOPRECORDING` | none |
-| `SETSESSIONNAME|name` | none |
-| `RECORDEVENT|message` | the current frame number |
-| `GETDATA` | the latest data, in OpenIris's JSON layout (`Left.Pupil.Center.X`…) |
-| `WAITFORDATA` | the same, for the next new sample |
-| `CALIBRATION|message` | `ack`, and nothing else: calibrate with `calibration.start` over JSON-RPC |
-| `TESEMPTY` | `D` |
-
-Unknown commands are ignored, as in OpenIris.
 
 ## Lab Streaming Layer
 
