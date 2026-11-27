@@ -11,7 +11,6 @@
 #include <vector>
 
 #include "openiris/frameset.hpp"
-#include "openiris/rendered_eye.hpp"
 #include "openiris/source.hpp"
 
 namespace oi::spinnaker {
@@ -166,48 +165,6 @@ inline std::string camera_list(const std::vector<int>& cameras) {
     out += std::to_string(cameras[i]);
   }
   return out;
-}
-
-/// The arrangements of the cameras this plugin's profiles are made for (PLUGINS-SPEC 8.15): one per eye, one for both eyes, one on one
-/// eye, five on a bar. The cameras are the lab's own and are not known, so each has the rig's default placement for the eye it sees, not
-/// calibrated, and no sensor size (the camera says it); the five on a bar are placed as the realistic synthetic eyes' five-camera rig,
-/// as the profile says. The first is the default.
-inline std::vector<RigTemplate> templates() {
-  auto camera = [](int eye) { return default_camera_rig(eye); };
-  RigTemplate per_eye;
-  per_eye.name = "One per eye";
-  per_eye.description = "Two cameras, camera 0 on the left eye and camera 1 on the right, wired so camera 0 triggers camera 1";
-  per_eye.cameras = {camera(0), camera(1)};
-  per_eye.sees = {"left eye", "right eye"};
-  RigTemplate both;
-  both.name = "One camera for both eyes";
-  both.description = "One camera seeing both eyes, as a desktop tracker does";
-  both.cameras = {camera(-1)};
-  both.sees = {"both eyes"};
-  RigTemplate one;
-  one.name = "One eye";
-  one.description = "One camera on the right eye: a monocular tracker";
-  one.cameras = {camera(1)};
-  one.sees = {"right eye"};
-  // Five cameras on a bar 50 cm in front of the eyes and 15° below them: camera 0 in the middle sees both eyes, 1 and 2 zoom in on the
-  // left and right pupil, 3 and 4 see the whole left and right eye from 10° temporal.
-  RenderedEyeParams bar;
-  bar.rig = RenderedCameraRig::Five;
-  RigTemplate five;
-  five.name = "Five on a bar";
-  five.description = "Five cameras on a bar 50 cm in front of the eyes and 15° below them: camera 0 sees both eyes, 1 and 2 zoom in on "
-                     "the left and right pupil, 3 and 4 see the whole left and right eye; camera 0 triggers the others";
-  five.sees = {"both eyes", "left eye", "right eye", "left eye", "right eye"};
-  for (int c = 0; c < 5; ++c) {
-    CameraRig r = rendered_camera_rig(bar, c);
-    r.calibration = CameraKnown::None;  // real cameras: not the rendered ones' exact numbers
-    r.sensor_width = r.sensor_height = 0;
-    five.cameras.push_back(r);
-  }
-  const RigShared lights = rendered_rig_shared(bar);
-  five.lights = lights.lights;
-  five.lights_head_fixed = lights.lights_head_fixed;
-  return {per_eye, both, one, five};
 }
 
 }  // namespace oi::spinnaker

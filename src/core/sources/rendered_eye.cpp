@@ -1536,9 +1536,8 @@ RigPreviewImage rendered_rig_preview(const RigPreviewRequest& q) {
   return out;
 }
 
-std::optional<RigShared> RenderedEyeSource::rig_shared() const { return rendered_rig_shared(params()); }
-
-RigShared rendered_rig_shared(const RenderedEyeParams& p) {
+std::optional<RigShared> RenderedEyeSource::rig_shared() const {
+  const RenderedEyeParams p = params();
   RigShared shared;
   shared.lights_head_fixed = !on_world(p);
   for (int c = 0; c < rendered_camera_count(p); ++c) {
@@ -1559,37 +1558,6 @@ RigShared rendered_rig_shared(const RenderedEyeParams& p) {
   return shared;
 }
 
-
-std::vector<RigTemplate> rendered_rig_templates() {
-  // Each setup with each arrangement of cameras (RENDERED-EYE-SPEC 6), read from what the source gives for them: the first is
-  // the default. The five cameras' bar is its own setup, whatever the setup says.
-  static constexpr struct {
-    RenderedSetup setup;
-    const char* name;
-  } kSetups[] = {{RenderedSetup::Goggles, "Goggles"}, {RenderedSetup::Headset, "Headset"}, {RenderedSetup::Desk, "Desk"}, {RenderedSetup::Dpi, "DPI"}};
-  static constexpr struct {
-    RenderedCameraRig rig;
-    const char* name;
-  } kRigs[] = {{RenderedCameraRig::OnePerEye, "one per eye"}, {RenderedCameraRig::OneEye, "one eye"},
-               {RenderedCameraRig::BothEyes, "both eyes"}, {RenderedCameraRig::ThreePerEye, "three per eye"}};
-  std::vector<RigTemplate> out;
-  for (const auto& setup : kSetups) {
-    for (const auto& rig : kRigs) {
-      RenderedEyeParams p;
-      p.setup = setup.setup;
-      p.rig = rig.rig;
-      out.push_back(rig_template_of(std::string(setup.name) + ", " + rig.name,
-                                    std::string("The ") + to_string(setup.setup) + " setup, " + rig.name + ": " +
-                                        std::to_string(rendered_camera_count(p)) + (rendered_camera_count(p) == 1 ? " camera" : " cameras"),
-                                    RenderedEyeSource(p)));
-    }
-  }
-  RenderedEyeParams bar;
-  bar.rig = RenderedCameraRig::Five;
-  out.push_back(rig_template_of("Five cameras on a bar", "Five cameras 50 cm in front of the eyes and 15° below them: one for both, a close one and a wide one for each eye",
-                                RenderedEyeSource(bar)));
-  return out;
-}
 
 std::string RenderedEyeSource::rig_key() const {
   const RenderedEyeParams p = params();
@@ -2512,7 +2480,7 @@ void RenderedEyeSource::open() {
   const int own = rendered_camera_count(p);
   if (n != nullptr && *n != own) {
     throw std::runtime_error("the rig has " + std::to_string(*n) + (*n == 1 ? " camera" : " cameras") + ", the simulated setup '" +
-                             to_string(p.rig) + "' has " + std::to_string(own) + ": start from its template or change the setup");
+                             to_string(p.rig) + "' has " + std::to_string(own) + ": change the rig's cameras or the setup");
   }
 }
 

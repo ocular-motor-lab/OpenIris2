@@ -89,9 +89,6 @@ struct FileReaderInfo {
   /// The seekable source. With `recorded_timing` (reprocessing, SPEC 16.5): from start to end once,
   /// each frame with the file's own frame number and times; otherwise numbered as delivered.
   std::function<FrameSourcePtr(const std::filesystem::path&, bool loop, bool recorded_timing)> open;
-  /// The arrangements of the rig its files can start from (PLUGINS-SPEC 8.15), the first the default: the files bring no rig of their own
-  /// (an OpenIris recording does: its sidecar's). The count is the file's, so a template's must be it.
-  std::vector<RigTemplate> templates;
 };
 
 /// The file readers of the plugins that are on (registry.hpp).

@@ -149,8 +149,5 @@ struct Look {
 /// (source.varjo.input), with the head's pose and Varjo's gaze as its own outputs. Opens nothing
 /// until tracking starts.
 FrameSourcePtr make_source();
-/// The simulated headset's camera for eye `eye` (0 left, 1 right) as the rig has it (PLUGINS-SPEC 8.14): 50 mm in front of its eye,
-/// facing it, at the synthetic eyes' scale, exact: the camera that draws them.
-[[nodiscard]] CameraRig simulated_camera_rig(int eye);
 
 }  // namespace oi::varjo

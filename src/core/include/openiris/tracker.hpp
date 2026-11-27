@@ -249,8 +249,8 @@ class Tracker {
   std::vector<std::string> load_profile(const std::string& name);
   /// Saves the current source, pipeline and settings as a user profile.
   std::string save_profile(const std::string& name, const std::string& description = {});
-  /// A new profile from scratch (UI-SPEC 4), loaded and saved as yours: the camera type `type`, its default template's rig (PLUGINS-SPEC
-  /// 8.15), no steps, every other setting its default; nothing of the setup in use carries over. Returns its file.
+  /// A new profile from scratch (UI-SPEC 4), loaded and saved as yours: the camera type `type`, the rig that type gives when it is chosen,
+  /// no steps, every other setting its default; nothing of the setup in use carries over. Returns its file.
   std::string new_profile(const std::string& name, const std::string& type);
   /// Deletes a user profile (built-in ones can't be).
   void delete_profile(const std::string& name);
@@ -547,18 +547,15 @@ class Tracker {
   void install_source(FrameSourcePtr source, bool keep_camera_views, bool reset_rig = true);
   /// The rig has `cameras` cameras (PLUGINS-SPEC 8.15), idle only, not while a file plays: the source of the profile's type is made again
   /// with that many (refused, with the reason, when the type can't), the cameras there were keep their rig and what they see, one added
-  /// takes the type's default placement. rig.add_camera, rig.remove_camera, rig.template and settings.set of rig.cameras come here.
+  /// takes the type's default placement. settings.set and settings.load of rig.cameras come here.
   void set_camera_count(int cameras);
-  /// The templates the rig can start from now (not read unless `with_templates`: they can mean making sources), with the title of what they
-  /// are the templates of and the limits of its cameras: the profile's type's, or the reader's of the file playing.
-  struct TemplatesNow {
+  /// The camera type of the profile's source (or of the file playing) and how many cameras it can have: what the Rig tab names and
+  /// limits its Add camera and Remove camera by; source.describe's camera_type.
+  struct CameraTypeNow {
     std::string type, title;
     int min_cameras = 1, max_cameras = 8;
-    std::vector<RigTemplate> templates;
   };
-  [[nodiscard]] TemplatesNow rig_templates_now(bool with_templates = true) const;
-  /// rig.template: applies one (idle only): rig.cameras, each camera's place and what it sees, the lights.
-  Json apply_rig_template(const std::string& name);
+  [[nodiscard]] CameraTypeNow camera_type_now() const;
   /// Loads a profile's content (load_profile finds it): the steps, the source made with the profile's count, its settings.
   std::vector<std::string> load_profile_content(const Json& profile, const std::string& name, const std::filesystem::path& profile_file);
   /// Declares what camera `camera` sees (rig.camera<N>.sees, UI-SPEC 5.2), starting as `def`.

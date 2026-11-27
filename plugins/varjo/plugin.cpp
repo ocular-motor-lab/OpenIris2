@@ -20,19 +20,5 @@ OI_PLUGIN(varjo, OI_CORE_VERSION, OI_PLUGIN_DESCRIPTION) {
                                       : "Simulated here: this build has no Varjo SDK (Windows only)",
        {},
        2,  // a headset has an eye camera for each eye
-       2,
-       [](const nlohmann::json&) {
-         // A real headset's cameras aren't known yet (VARJO-SPEC question 6): the rig's defaults, not calibrated; the simulated one's
-         // are exact.
-         oi::RigTemplate real;
-         real.name = "Varjo headset";
-         real.description = "An eye camera for each eye, 50 mm in front of it: the rig's defaults, not calibrated";
-         real.cameras = {oi::default_camera_rig(0), oi::default_camera_rig(1)};
-         real.sees = {"left eye", "right eye"};
-         oi::RigTemplate simulated = real;
-         simulated.name = "Simulated Varjo headset";
-         simulated.description = "The simulated headset's cameras, exactly as it draws them";
-         simulated.cameras = {oi::varjo::simulated_camera_rig(0), oi::varjo::simulated_camera_rig(1)};
-         return std::vector<oi::RigTemplate>{real, simulated};
-       }});
+       2});
 }

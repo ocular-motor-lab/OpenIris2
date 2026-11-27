@@ -43,7 +43,12 @@ class VarjoSource : public FrameSource {
   /// headset's cameras aren't known yet (VARJO-SPEC question 6): the rig's defaults.
   [[nodiscard]] std::optional<CameraRig> camera_rig(int camera) const override {
     if (!simulated()) return std::nullopt;
-    return simulated_camera_rig(eye_seen_by(camera));
+    // 50 mm in front of its eye, facing it, the synthetic eyes' scale.
+    CameraRig r = default_camera_rig(eye_seen_by(camera), EyeShape{}.pupil_distance_mm / 150.0);
+    r.sensor_width = kWidth;  // the synthetic eyes, drawn at the image's center
+    r.sensor_height = kHeight;
+    r.calibration = CameraKnown::Typed;  // exact: the camera that draws them (PLUGINS-SPEC 8.14 (d))
+    return r;
   }
   /// The simulated headset and a real one each have their own rig.
   [[nodiscard]] std::string camera_key(int camera) const override {
@@ -423,13 +428,5 @@ SimulatedTruth simulated_truth(double t, const SimulatedParams& p, const Look& l
 }
 
 FrameSourcePtr make_source() { return std::make_unique<VarjoSource>(); }
-
-CameraRig simulated_camera_rig(int eye) {
-  CameraRig r = default_camera_rig(eye, EyeShape{}.pupil_distance_mm / 150.0);  // 50 mm in front of its eye, the synthetic eyes' scale
-  r.sensor_width = kWidth;  // the synthetic eyes, drawn at the image's center
-  r.sensor_height = kHeight;
-  r.calibration = CameraKnown::Typed;  // exact: the camera that draws them (PLUGINS-SPEC 8.14 (d))
-  return r;
-}
 
 }  // namespace oi::varjo

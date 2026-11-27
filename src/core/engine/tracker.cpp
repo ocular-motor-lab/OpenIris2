@@ -3246,24 +3246,18 @@ void Tracker::set_camera_count(int cameras) {
   }
 }
 
-Tracker::TemplatesNow Tracker::rig_templates_now(bool with_templates) const {
-  TemplatesNow out;
+Tracker::CameraTypeNow Tracker::camera_type_now() const {
+  CameraTypeNow out;
   Json spec;
-  std::string kind, title;
   {
     std::lock_guard lock(profile_mutex_);
     spec = source_spec_;
     if (playback_ && playback_->kind != "videos") {  // a recording, or a file a reader reads: its cameras are the file's
-      kind = playback_->kind;
-      title = playback_->title;
+      out.type = playback_->kind;
+      out.title = playback_->title;
+      out.min_cameras = out.max_cameras = static_cast<int>(settings_.snapshot()->rig().cameras.size());
+      return out;
     }
-  }
-  if (!kind.empty()) {
-    out.type = kind;
-    out.title = title;
-    out.min_cameras = out.max_cameras = static_cast<int>(settings_.snapshot()->rig().cameras.size());
-    if (const auto reader = FileReaderRegistry::instance().find(kind); reader && with_templates) out.templates = reader->templates;
-    return out;
   }
   const auto info = source_type(spec.value("type", "synthetic"));
   if (!info) return out;
@@ -3271,45 +3265,9 @@ Tracker::TemplatesNow Tracker::rig_templates_now(bool with_templates) const {
   out.title = info->title.empty() ? info->name : info->title;
   out.min_cameras = info->min_cameras;
   out.max_cameras = info->max_cameras;
-  {
-    std::lock_guard lock(profile_mutex_);
-    if (playback_) out.min_cameras = out.max_cameras = static_cast<int>(settings_.snapshot()->rig().cameras.size());  // videos stand in for them
-  }
-  if (info->templates && with_templates) out.templates = info->templates(spec);
+  std::lock_guard lock(profile_mutex_);
+  if (playback_) out.min_cameras = out.max_cameras = static_cast<int>(settings_.snapshot()->rig().cameras.size());  // videos stand in for them
   return out;
-}
-
-Json Tracker::apply_rig_template(const std::string& name) {
-  std::lock_guard lifecycle(lifecycle_mutex_);
-  const TemplatesNow now = rig_templates_now();
-  const auto it = std::find_if(now.templates.begin(), now.templates.end(), [&](const RigTemplate& t) { return t.name == name; });
-  if (it == now.templates.end()) {
-    std::string names;
-    for (const auto& t : now.templates) names += (names.empty() ? "" : ", ") + std::string("\"") + t.name + "\"";
-    throw CommandError("no template \"" + name + "\" for " + (now.title.empty() ? "this source" : now.title) +
-                       (names.empty() ? ": it has none" : ": " + names));
-  }
-  const int cameras = static_cast<int>(it->cameras.size());
-  const int have = static_cast<int>(settings_.snapshot()->rig().cameras.size());
-  bool playing = false;
-  {
-    std::lock_guard lock(profile_mutex_);
-    playing = playback_.has_value();
-  }
-  if (playing && cameras != have) {
-    throw CommandError("a file is playing: its " + std::to_string(have) + (have == 1 ? " camera is" : " cameras are") + " the file's, and \"" +
-                       name + "\" has " + std::to_string(cameras));
-  }
-  if (!playing) set_camera_count(cameras);
-  for (int c = 0; c < cameras; ++c) {
-    if (settings_.index_of(camera_sees_path(c)) < 0) declare_camera_sees(c, "nothing");
-  }
-  // One change, a person's edit (a template is applied once; the rig's settings hold its values from then on): the cameras' place and
-  // what each sees, and the lights. Never a device's setting (source.<type>.*).
-  if (const std::string err = settings_.set(setting_values(rig_template_values(*it)), CommandRegistry::caller().origin); !err.empty()) {
-    throw CommandError(err);
-  }
-  return Json{{"template", it->name}, {"cameras", cameras}};
 }
 
 void Tracker::declare_camera_sees(int camera, const std::string& def) {
@@ -6407,13 +6365,12 @@ std::string Tracker::new_profile(const std::string& name, const std::string& typ
   for (const auto& p : profiles()) {
     if (!p.built_in && p.name == name) throw CommandError("a profile named \"" + name + "\" already exists");
   }
-  // From scratch (UI-SPEC 4): the camera type, no steps, every setting its default; then its rig, the type's default template.
+  // From scratch (UI-SPEC 4): the camera type, no steps, every setting its default, and the rig the type gives when it is chosen.
   // Nothing of the setup in use is carried over.
   const Json empty = {{"openiris2_profile", 1}, {"name", name}, {"description", ""}, {"source", {{"type", type}}},
                       {"pipeline", {{"frameset", Json::array()}, {"eye", Json::array()}}},
                       {"calibration", Json::array()}, {"analysis", Json::array()}};
   (void)load_profile_content(empty, name, {});
-  if (const TemplatesNow now = rig_templates_now(); !now.templates.empty()) (void)apply_rig_template(now.templates.front().name);
   return save_profile(name, "");
 }
 
@@ -6780,7 +6737,7 @@ void Tracker::register_commands() {
                    out["eyes"] = std::move(eyes);
                    out["playback"] = playback();  // what plays in place of the cameras (SPEC 16)
                    // The camera type (PLUGINS-SPEC 8.15): what the Rig tab names, and how many cameras it can have.
-                   const TemplatesNow type = rig_templates_now(false);
+                   const CameraTypeNow type = camera_type_now();
                    out["camera_type"] = {{"type", type.type}, {"title", type.title}, {"min_cameras", type.min_cameras},
                                          {"max_cameras", type.max_cameras}};
                    return out;
@@ -6838,25 +6795,6 @@ void Tracker::register_commands() {
                    reset_rig(p.contains("camera") ? p["camera"].get<int>() : -1);
                    return Json::object();
                  }});
-  commands_.add({"rig.templates",
-                 "The arrangements of the rig the camera type can start from (PLUGINS-SPEC 8.15): {\"type\", \"title\" (what the "
-                 "templates are of: the camera type, or the file playing), \"min_cameras\", \"max_cameras\" (how many cameras it can "
-                 "have), \"templates\": [{\"name\", \"description\", \"cameras\" (how many), \"default\" (the first)}]}.",
-                 StateSet::all(), [this](const Json&) {
-                   const TemplatesNow now = rig_templates_now();
-                   Json list = Json::array();
-                   for (std::size_t i = 0; i < now.templates.size(); ++i) {
-                     const RigTemplate& t = now.templates[i];
-                     list.push_back({{"name", t.name}, {"description", t.description}, {"cameras", t.cameras.size()}, {"default", i == 0}});
-                   }
-                   return Json{{"type", now.type}, {"title", now.title}, {"min_cameras", now.min_cameras},
-                               {"max_cameras", now.max_cameras}, {"templates", list}};
-                 }});
-  commands_.add({"rig.template",
-                 "Start the rig from one of the camera type's templates (rig.templates): {\"name\": ...}. Sets rig.cameras, each "
-                 "camera's place and what it sees, and the lights (not the camera type's own settings), as the person's edit; "
-                 "applied once, not followed. Not while tracking. While a file plays, only a template with its cameras.",
-                 idle, [this](const Json& p) { return apply_rig_template(p.at("name").get<std::string>()); }});
   commands_.add({"rig.preview",
                  "What a camera would see with the rig as it is, of a typical subject's eyes looking at the display's "
                  "center: {\"camera\": N, \"width\": px (320)} → {\"width\", \"height\", \"pixels\" (base64, 8-bit "
@@ -7082,8 +7020,8 @@ void Tracker::register_commands() {
                  idle, [this](const Json& p) { return Json{{"problems", load_profile(p.at("name").get<std::string>())}}; }});
   commands_.add({"profile.new",
                  "Make a new profile from scratch and load it: {\"name\": ..., \"type\": a camera type, as engine.describe's "
-                 "camera_types list them}. It has the camera type, its default template's rig (rig.templates, the first), "
-                 "no steps, and every other setting at its default; nothing of the setup in use. Saved at once, as yours.",
+                 "camera_types list them}. It has the camera type, the rig that type gives when it is chosen, no steps, and "
+                 "every other setting at its default; nothing of the setup in use. Saved at once, as yours.",
                  idle, [this](const Json& p) {
                    return Json{{"file", new_profile(p.at("name").get<std::string>(), p.at("type").get<std::string>())}};
                  }});

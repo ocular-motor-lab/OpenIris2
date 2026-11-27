@@ -1,6 +1,6 @@
 // The core's own kinds of source, as the registry has a plugin's (PLUGINS-SPEC 8.15): synthetic eyes, the sample videos, videos,
 // recordings and webcams. A profile names one by its type; each makes its source from the profile's source object and the rig's
-// count, says how many cameras it can have and which templates of the rig it starts from. They are built by name, with no command
+// count, and says how many cameras it can have. They are built by name, with no command
 // of their own to choose them (source.synthetic, source.samples and source.webcam are the engine's), so they are not in the
 // registry the plugins add to.
 #include <string>
@@ -37,11 +37,6 @@ SourceInfo synthetic_type() {
   s.description = "Use synthetic eyes (known ground truth).";
   s.max_cameras = 2;  // camera 0 draws the left eye and camera 1 the right
   s.create = [](const Json&, int cameras) { return std::make_unique<SyntheticEyeSource>(SyntheticParams{}, cameras > 0 ? cameras : 2); };
-  s.templates = [](const Json&) {
-    return std::vector<RigTemplate>{
-        rig_template_of("One per eye", "Two cameras, the left eye's and the right's, as they are drawn", SyntheticEyeSource(SyntheticParams{}, 2)),
-        rig_template_of("Left eye only", "One camera, the left eye's", SyntheticEyeSource(SyntheticParams{}, 1))};
-  };
   return s;
 }
 
@@ -59,14 +54,6 @@ SourceInfo samples_type() {
     check_count(*source, cameras, "the sample videos");
     return source;
   };
-  s.templates = [](const Json& spec) {
-    std::vector<RigTemplate> out;
-    const auto files = spec.contains("files") ? spec.at("files").get<std::vector<std::string>>() : find_sample_videos();
-    if (files.empty() || !video_files_supported()) return out;
-    const FrameSourcePtr source = make_sample_loop_source(files);  // reads each file's size and rate only
-    out.push_back(rig_template_of("Demo video", "The demo videos' cameras, each calibrated by its eye's iris", *source));
-    return out;
-  };
   return s;
 }
 
@@ -82,13 +69,6 @@ SourceInfo video_type() {
     check_count(*source, cameras, "these videos");
     return source;
   };
-  s.templates = [](const Json& spec) {
-    std::vector<RigTemplate> out;
-    if (!spec.contains("files") || !video_files_supported()) return out;
-    const FrameSourcePtr source = make_video_source(spec.at("files").get<std::vector<std::string>>());
-    out.push_back(rig_template_of("One camera per video", "The first video the left eye's, the second the right's; any more see nothing", *source));
-    return out;
-  };
   return s;
 }
 
@@ -99,7 +79,7 @@ SourceInfo recording_type() {
   s.summary = "Play it back or reprocess it, as recorded or with other steps";
   s.description = "Play a recorded session as the cameras.";
   s.files = true;
-  // Its rig is its own, the sidecar's: no templates.
+  // Its rig is its own, the sidecar's.
   s.create = [](const Json& spec, int cameras) {
     FrameSourcePtr source = make_recording_source(spec.at("folder").get<std::string>(), spec.value("loop", true));
     check_count(*source, cameras, "this recording");
@@ -116,13 +96,6 @@ SourceInfo webcam_type() {
   s.description = "Use a webcam.";
   s.max_cameras = 1;
   s.create = [](const Json&, int) { return make_webcam_source(0); };  // which camera, and its size: the source's settings
-  s.templates = [](const Json&) {
-    std::vector<RigTemplate> out;
-    if (!video_files_supported()) return out;  // no OpenCV: no webcam
-    const FrameSourcePtr source = make_webcam_source(0);  // not opened until Start
-    out.push_back(rig_template_of("Webcam", "Facing the subject, on the world, about 60 cm away", *source));
-    return out;
-  };
   return s;
 }
 

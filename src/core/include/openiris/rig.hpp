@@ -8,8 +8,7 @@
 // all kMaxCameras of them declared, and rig.lights and rig.lights_fixed_to. They belong to the setup
 // and are saved with the profile (the PI, 2026-11-23: "calibrate once and keep with the profile"),
 // started from what the source knows of its geometry (the rendered eyes, a headset) where the
-// profile gives none, or from one of its type's templates (RigTemplate), and copied into every
-// recording and calibration record's runs. Steps read them through the settings' snapshot (`SettingsSnapshot::rig()`):
+// profile gives none, and copied into every recording and calibration record's runs. Steps read them through the settings' snapshot (`SettingsSnapshot::rig()`):
 // the rig decoded from the rig.* settings whenever one changes, a part per camera with the lights
 // copied in, so what a step reads is what the settings say, and nothing else keeps it in step.
 #pragma once
@@ -208,24 +207,6 @@ struct Rig {
   /// then what a calibration reads of the cameras is there (PLUGINS-SPEC 8.14 (d)).
   [[nodiscard]] bool known(int count) const;
 };
-
-/// A named arrangement of the rig that a kind of source registers (PLUGINS-SPEC 8.15): how many cameras, where each is and what it
-/// sees, and the lights. A person applies one, once (a new profile, or Start from… in the Rig tab: the command rig.template), and
-/// the rig's settings hold the values from then on; nothing applies it again. It never sets a device's setting
-/// (source.<type>.*). A type's first template is its default.
-struct RigTemplate {
-  std::string name;         ///< For people: "One per eye".
-  std::string description;  ///< One line under it; empty: none.
-  std::vector<CameraRig> cameras;  ///< Each camera's place and lens; the count is its size, 1 to kMaxCameras.
-  std::vector<std::string> sees;   ///< What each camera sees ("left eye", "right eye", "both eyes", "face"…), as `cameras`.
-  std::vector<RigLight> lights;    ///< rig.lights; empty: none.
-  bool lights_head_fixed = true;   ///< rig.lights_fixed_to: the head (goggles), or the world (a desk).
-  /// The eye population the type draws, by name (`subject.population`), for a simulator; empty: the profile's stays.
-  std::string population;
-};
-/// The settings' values for `t`, {path: value}: rig.cameras, each camera's placement and what it sees, the lights, and the
-/// subject's population when it gives one.
-[[nodiscard]] nlohmann::json rig_template_values(const RigTemplate& t);
 
 /// The rig the settings say: the first rig.cameras cameras, each as camera_rig() has it with the lights, and what they share.
 /// The settings' snapshot holds it (SettingsSnapshot::rig).

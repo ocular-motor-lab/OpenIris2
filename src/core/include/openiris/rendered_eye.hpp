@@ -166,14 +166,6 @@ RenderedRig rendered_rig(const RenderedEyeParams& p, int camera);
 /// gives as its cameras' rig (FrameSource::camera_rig).
 CameraRig rendered_camera_rig(const RenderedEyeParams& p, int camera);
 
-/// What the lights of the rendered setup are (each LED of each camera, once): the rig's lights and what they are fixed to
-/// (PLUGINS-SPEC 8.14). What the source gives as what its cameras share (FrameSource::rig_shared).
-RigShared rendered_rig_shared(const RenderedEyeParams& p);
-/// The rendered eyes' templates (PLUGINS-SPEC 8.15): each setup (goggles, a headset, a desk, DPI's bench) with each arrangement of
-/// cameras (one per eye, one eye, both eyes, three per eye), and the five cameras' bar; the first, goggles with one per eye, is
-/// the default.
-std::vector<RigTemplate> rendered_rig_templates();
-
 /// An eye a camera sees, and the sensor's columns it fills: [x0, x1).
 struct RenderedEyeView {
   Eye eye = Eye::Left;

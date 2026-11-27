@@ -62,25 +62,6 @@ TEST_CASE("spinnaker: as many cameras as a frame set holds, any of them the lead
   CHECK_THROWS_AS(leader_index("camera 9", 5), std::runtime_error);
 }
 
-TEST_CASE("spinnaker: the templates are the arrangements its profiles are made for (PLUGINS-SPEC 8.15)") {
-  const auto all = templates();
-  REQUIRE(all.size() == 4);
-  CHECK(all[0].name == "One per eye");  // the default
-  CHECK(all[0].cameras.size() == 2);
-  CHECK(all[0].sees == std::vector<std::string>{"left eye", "right eye"});
-  CHECK(all[1].cameras.size() == 1);
-  CHECK(all[1].sees == std::vector<std::string>{"both eyes"});
-  CHECK(all[2].sees == std::vector<std::string>{"right eye"});
-  REQUIRE(all[3].cameras.size() == 5);
-  CHECK(all[3].sees == std::vector<std::string>{"both eyes", "left eye", "right eye", "left eye", "right eye"});
-  CHECK_FALSE(all[3].lights.empty());
-  CHECK_FALSE(all[3].lights_head_fixed);  // a bar in front of the subject: the world's
-  for (const auto& t : all) {
-    CHECK(t.cameras.size() == t.sees.size());
-    for (const auto& c : t.cameras) CHECK(c.calibration == CameraKnown::None);  // real cameras: not known exactly
-  }
-}
-
 TEST_CASE("spinnaker: every follower starts before the leader, so all first frames are its first exposure") {
   CHECK(start_order(1, 0) == std::vector<int>{0});
   CHECK(start_order(2, 0) == std::vector<int>{1, 0});

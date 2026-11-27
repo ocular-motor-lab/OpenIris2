@@ -115,9 +115,9 @@ width of the card:
   list is all of them at once. Typing in the search field shows every match, grouped. A profile of
   yours the app can no longer read (a format that's gone) isn't listed. Settings · Profile in
   Settings groups them the same way.
-- **New** beside it: a name and a camera type, then a profile of yours made from scratch: that camera type, its default template's
-  rig ([PLUGINS-SPEC 8.15](PLUGINS-SPEC.md#815-the-rig-is-settings-sources-deliver-frames-draft)), no steps, every other setting its
-  default, nothing of the profile in use; and Settings opens on its Data pipeline to add the steps. **Copy**: a name, then a copy of the
+- **New** beside it: a name and a camera type, then a profile of yours made from scratch: that camera type with the rig it gives when
+  it is chosen ([PLUGINS-SPEC 8.15](PLUGINS-SPEC.md#815-the-rig-is-settings-sources-deliver-frames-draft)), no steps, every other setting
+  its default, nothing of the profile in use; and Settings opens on its Data pipeline to add the steps. **Copy**: a name, then a copy of the
   profile in use under it, yours, and Settings opens on its Data pipeline to change its source and steps. A name already used is
   refused. **Edit**
   opens Settings on the profile in use, on its Data pipeline, built in or yours (the PI,
@@ -221,9 +221,7 @@ on it. Settings that are one thing (a rectangle, a range) are one row
   the **Camera type** (the profile's type's title, read only: one type for all the cameras, chosen with the profile), how many
   cameras there are, **Add camera** (one more, the last, at the type's default placement) and **Remove camera** (the last; the others keep
   their numbers), both off while tracking and while a file plays (its cameras are the file's) and at the type's limits (the synthetic eyes
-  two, a headset two, a webcam one), with the reason on hover; and **Start from…**, a list of the camera type's templates (name, how many
-  cameras, a line), each giving the rig that arrangement now: its cameras' places and what each sees, and the lights, never a camera's
-  device settings. Then a card per camera: the distance and the
+  two, a headset two, a webcam one), with the reason on hover. To start from another rig, copy its profile. Then a card per camera: the distance and the
   size of a pixel at each eye it sees, then its settings (what it's fixed to, the mirror, its rotation, its place,
   the lens; the lens's center and distortion folded); then the eyes and the lights (the
   distance between the eyes, the lights and what they're fixed to: the rig's, not a camera's); then

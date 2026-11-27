@@ -3360,7 +3360,7 @@ left eye, camera 1 the right), a headset exactly 2, a webcam exactly 1, Spinnake
 leader choice and `planned_cameras()` read the given count), the rendered eyes 1 to 6. Hardware refuses to start with fewer
 cameras found (*"need N cameras, M connected"*). A source whose cameras are files' (the demo videos, videos, a recording) refuses a count
 that is not the files'. **A running setup changes its count through one function,** `Tracker::set_camera_count`, which `settings.set`
-of `rig.cameras`, the Rig tab's *Add camera* and *Remove camera* and a template come to: it makes the profile's source again with the
+of `rig.cameras` and the Rig tab's *Add camera* and *Remove camera* come to: it makes the profile's source again with the
 new count (refused, with the reason, before anything changes; idle only, not while a file plays), the cameras there were keep their
 rig and what they see (the rig is not given again from the source's offers), and a camera added takes the type's default placement.
 **A file playing brings its own cameras:** `rig.cameras` follows an installed source (a file, or an object a test gives with
@@ -3368,39 +3368,24 @@ rig and what they see (the rig is not given again from the source's offers), and
 and videos in place of the cameras keep the profile's count (loading a profile with another is refused while they are open). **Start
 refuses a rig whose count is not the source's.** **The rendered eyes still draw their own arrangement** (`source.rendered.setup` and
 `rig`) until step 2: a rig of another count refuses to start in the rendered source's `open()`, naming the setup (*"the rig has 3
-cameras, the simulated setup 'five cameras' has 5: start from its template or change the setup"*). **The Rig tab's *Cameras* card**
+cameras, the simulated setup 'five cameras' has 5: change the rig's cameras or the setup"*). **The Rig tab's *Cameras* card**
 has the *Camera type* (the profile's type's title, read only: one type for all the cameras, chosen with the profile and never changed
 in the Data pipeline), the count with *Add camera* and *Remove camera* (idle only, not while a file plays, within the type's
-limits, `source.describe`'s `camera_type`), and *Start from…*.
+limits, `source.describe`'s `camera_type`).
 
-**Templates replace the offers.** What a source type knew of its geometry becomes a **template**, a function the type
-registers that gives a named arrangement as rig values (each camera's placement and `sees`, and the lights): the rendered
-eyes' setups and camera rigs (goggles, headset, desk, DPI × one per eye, both eyes, three per eye, five cameras), the synthetic
-eyes', the simulated Varjo headset's, the webcam's, a file reader's (OMLab: by the phone model, a face camera). *A person applies
-one, once* (*New profile*, or *Start from…* in the Rig tab; a command, logged as an edit); nothing applies it again. The
-built-in profiles are generated from templates once and checked in, so they hold the rig's values as the user's do; a
-recording's rig is its sidecar's. `rendered_camera_rig()` and `rig_shared()` already build a rig from a rendered setup: they
-become templates, and the tools that draw without a tracker (`eye_model/eye_portrait.cpp`, `tools/render.cpp`) keep using them.
+**A profile is a rig.** What a source type knew of its geometry is, from step 2, in the
+built-in profiles' rig values: written once from the offers' code (`rendered_camera_rig()`, `rig_shared()`, the other offers) and
+checked in, so they hold the rig's values as a user's profiles do. A person who wants a rig like one copies its profile (*Copy*); a
+recording's rig is its sidecar's. `rendered_camera_rig()` and `rig_shared()` build a rig from a rendered setup and stay, since the tools
+that draw without a tracker (`eye_model/eye_portrait.cpp`, `tools/render.cpp`) use them.
 
-**How the templates work.** A template is a `RigTemplate` (`rig.hpp`): a name and a line for people, each camera's `CameraRig` and `sees`
-(the count is their number), the lights and what they are fixed to, and the eye population a simulator draws. A type registers
-`SourceInfo::templates(spec)` (the profile's source object is given: the videos' count is their files'); the first is the type's
-default. A file reader registers `FileReaderInfo::templates` (OMLab Mobile: one, the phone's front camera as the rig's default, since a
-phone model's own placement is not known). The five core types (synthetic eyes, the demo videos, videos, recordings, webcam) are in a
-table, `core_source_types()`, with a title, a summary, their limits and their templates, rather than in the registry: the registry
-adds a command and an entry in the source list for each of its types, and the core's are built by name. `source_type(name)` finds a
-type in either. While the offers last, a template is read from what the source gives for its arrangement (`rig_template_of`), so the
-two agree; Spinnaker, which offered nothing, gives *One per eye*, *One camera for both eyes*, *One eye* and *Five on a bar*, the
-cameras' default placement for the eye each sees, not calibrated, the bar placed as the rendered five-camera rig is; the rendered
-eyes give each setup (goggles, headset, desk, DPI) with each of one per eye, one eye, both eyes and three per eye, and the five
-cameras' bar (17 in all, goggles with one per eye the default); the simulated Varjo headset gives its two cameras exactly, the real
-one the defaults. **`rig.templates`** lists the current type's (while a file plays, the reader's; a recording has none: its rig is its
-sidecar's) with the type's title and limits; **`rig.template {name}`** applies one, idle only: it makes the source again for the
-template's count, then sets `rig.cameras`, each camera's place and `sees`, the lights, and `subject.population` where it gives one, as
-one change by the caller, and never a device's setting (`source.<type>.*`). While a file plays, only a template with its count. **`profile.new {name, type}`** is a
-new profile from scratch (*New* on the start screen; *Copy* is the copy of the profile in use): the camera type, no steps and every
-other setting at its default, then the type's default template applied, saved and loaded as the person's; a type that names files (the
-videos, a recording) is not one to start a profile from.
+**New profile.** `profile.new {name, type}` makes a profile from scratch (*New* on the start screen; *Copy* is the copy of the profile in
+use): the camera type, no steps and every other setting at its default, and the rig the type gives when it is chosen (today the source's
+offers; once they go, the declared defaults). A type that names files (the videos, a recording) is not one to start a profile from.
+`engine.describe` lists the camera types a profile can start from (`camera_types`). The five core types (synthetic eyes, the demo videos,
+videos, recordings, webcam) are in a table, `core_source_types()`, with a title, a summary, their limits and how they make their source,
+rather than in the registry: the registry adds a command and an entry in the source list for each of its types, and the core's are
+built by name; `source_type(name)` finds a type in either. `source.describe` gives the profile's `camera_type` (its title and limits).
 
 **What a simulator is** (the PI, 2026-11-26: *"simulators should just be things that can get an type of eye model from the
 settings, a camera pose with the lights and render images. Nothing else."*). Its eye comes from the settings: the eye population
@@ -3410,15 +3395,15 @@ noise, blur, exposure, gain, ROI), as any camera source does. **It keeps no arra
 LEDs, since the rig says how many cameras there are and where the lights are, and a simulator that kept its own would have a
 second copy to disagree. Changing the rig while tracking then moves what the engine believes and never what the camera sees
 (a test that wants truth and belief apart sets the rig, starts, then changes it). The rendered eyes' setups, camera rigs and
-light presets go as settings and become templates, and so do their custom cameras and LEDs. The basic synthetic eyes are the
-exception: they draw in 2D from constants, for speed (two cameras at most), use no pose and no lights, and their template is
-their belief. This is the largest piece of the work. The preview's posed camera (`rendered_rig_preview`) shows the way; what it
+light presets go as settings, and so do their custom cameras and LEDs. The basic synthetic eyes are the
+exception: they draw in 2D from constants, for speed (two cameras at most), use no pose and no lights, and the rig their profiles
+have is their belief. This is the largest piece of the work. The preview's posed camera (`rendered_rig_preview`) shows the way; what it
 does not cover must be: each camera's own width and height (its `sensor_width|height`), six cameras against the rig's eight,
 which eyes a camera draws (its `sees`), `ipd` placing the cameras (the subject's eyes stay the world's), and the lights: a
 camera draws every light, where each simulated camera draws its own four today (the cap goes; when the glint work gives each
 camera the list of lights it sees, those are indices into the one list).
 
-**Lights: one list.** `rig.lights` and `rig.lights_fixed_to` are the only list of where the lights are: typed, a template's, or
+**Lights: one list.** `rig.lights` and `rig.lights_fixed_to` are the only list of where the lights are: typed, a profile's, or
 calibrated. A light is a position; a simulator's light also has a radius and a power, which are the world's
 (`source.rendered.led_radius`, `led_power`).
 
@@ -3445,13 +3430,12 @@ merge commit; each step builds, passes the tests, updates the docs and this sect
    cameras), the others NaN; `CameraReport` in `source.describe`; the Cameras tab shows the actual beside the request. Tests: a
    recording keeps each frame's values and plays them back; a source that can't say records NaN; a limited request reports the
    value applied.
-1. **Templates and the count (built):** each type that offered a geometry registers its templates (the offers stay for now);
-   `rig.templates` and `rig.template`; *Start from…* in the Rig tab; *New profile* from scratch, which applies its camera type's default
-   template (`profile.new`), and *Copy* for a copy of the profile in use. `rig.cameras` as a setting (the eight entries, `make_rig`, the
-   digit test), the factory given it, add and remove camera in the Rig tab, *Camera type* in the Rig tab; `source.spinnaker.cameras` is
-   gone.
-2. **Cut the sync:** the built-in profiles' rig values generated from the templates (the rendered ones, DPI's and the other
-   eyes'); the tests that relied on a source's offers apply a template (7 test files, and the DPI plugin's `test_dpi_rendered.cpp`);
+1. **The count (built):** `rig.cameras` as a setting (the eight entries, `make_rig`, the digit test), the factory given it, each type's
+   limits, add and remove camera in the Rig tab, *Camera type* in the Rig tab; `source.spinnaker.cameras` is gone. *New profile* from
+   scratch (`profile.new`) and *Copy* for a copy of the profile in use. The offers stay for now.
+2. **Cut the sync:** the built-in profiles' rig values written once from the offers' code (the rendered ones, DPI's and the other
+   eyes'); the tests that relied on a source's offers get their rig from a profile or set it (7 test files, and the DPI plugin's
+   `test_dpi_rendered.cpp`);
    `sync_rig` and the rig's part of `kept_through_reset` go; `sees` follows the profile. **The rendered eyes draw the rig's
    cameras and lights** (the largest piece; the synthetic eyes first, since they have no geometry).
 3. **Delete the offers** and their overrides (about 26, in 10 source classes, and 5 test sources), `rig.origin`.
@@ -3506,10 +3490,9 @@ merge commit; each step builds, passes the tests, updates the docs and this sect
   window and frame-rate limits; the rendered eyes'); the two simulators' frames carry what they simulate.
 
 **What it costs.** Mostly deletion, and one piece of work: the rendered eyes take their cameras from the rig. The deletion: the sync (about 70 lines of `tracker.cpp` and four members), four virtuals and their
-overrides, `rig.origin`. Added: a template per type that offered a geometry (mostly the existing offer code moved) and one
-command. No setting is renamed (so no coordination with ROI following), no plugin interface change beyond fewer virtuals (plugins
+overrides, `rig.origin`. Added: the rig values in the built-in profiles (written once from the offer code). No setting is renamed (so no coordination with ROI following), no plugin interface change beyond fewer virtuals (plugins
 are rebuilt per version, as always). Nothing per frame. Concepts: one removed (*the source offers a rig*, with its keys and its
-given-or-typed inference), one added (*a template*).
+given-or-typed inference), none added (a profile already is a rig).
 
 **The duplication that remains, and why**
 

@@ -12,7 +12,6 @@
 
 #include "openiris/calibration.hpp"
 #include "openiris/eye_model.hpp"
-#include "openiris/eye_population.hpp"
 #include "openiris/frameset.hpp"
 #include "openiris/output_store.hpp"
 #include "openiris/outputs.hpp"
@@ -542,18 +541,6 @@ bool Rig::known(int count) const {
     if (static_cast<std::size_t>(c) >= cameras.size() || cameras[static_cast<std::size_t>(c)].calibration == CameraKnown::None) return false;
   }
   return true;
-}
-
-Json rig_template_values(const RigTemplate& t) {
-  Json out = {{kRigCameras, static_cast<std::int64_t>(t.cameras.size())},
-              {kRigLights, lights_text(t.lights)},
-              {kRigLightsFixedTo, t.lights_head_fixed ? "head" : "world"}};
-  for (std::size_t c = 0; c < t.cameras.size(); ++c) {
-    out.update(camera_rig_values(static_cast<int>(c), t.cameras[c]));
-    if (c < t.sees.size()) out[camera_sees_path(static_cast<int>(c))] = t.sees[c];
-  }
-  if (!t.population.empty()) out[kSubjectPopulation] = t.population;
-  return out;
 }
 
 std::shared_ptr<const Rig> make_rig(const SettingsSnapshot& s) {

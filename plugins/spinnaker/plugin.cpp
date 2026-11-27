@@ -42,6 +42,5 @@ OI_PLUGIN(spinnaker, OI_CORE_VERSION, OI_PLUGIN_DESCRIPTION) {
        "Spinnaker: one camera, or several triggered together",
        {},
        1,
-       oi::spinnaker::kMaxSpinCameras,
-       [](const json&) { return oi::spinnaker::templates(); }});
+       oi::spinnaker::kMaxSpinCameras});
 }

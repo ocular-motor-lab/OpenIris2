@@ -477,7 +477,7 @@ Targets need a screen the subject faces. They go through a **presenter**
 | | `profile.list`, `.load`, `.save`, `.rename`, `.delete` | exist |
 | Components | `components.describe`, `pipeline.list`, `analysis.list`, `calibration.list` | exist |
 | | `plugins.list`, `plugins.set` ([PLUGINS-SPEC 21](PLUGINS-SPEC.md#21-turning-plugins-on-and-off)) | built |
-| Rig | `rig.reset`, `rig.preview`, `rig.templates`, `rig.template` ([PLUGINS-SPEC 8.9](PLUGINS-SPEC.md#89-the-camera-calibration)); the rig itself is settings (`rig.*`) | built |
+| Rig | `rig.reset`, `rig.preview` ([PLUGINS-SPEC 8.9](PLUGINS-SPEC.md#89-the-camera-calibration)); the rig itself is settings (`rig.*`) | built |
 | Outputs | `outputs.describe`, `outputs.produced`, `recording.columns`, `samples.layout` | built |
 | Source | `source.describe` | built |
 | Images | `remote.subscribe` `images` with `cameras` and `sample: "full"` | built |

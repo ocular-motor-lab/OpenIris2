@@ -878,9 +878,8 @@ class App {
   void show_play_popup() { open_play_popup_ = true; }
   void close_settings() { show_settings_ = false; }  // as its close button does (smoke runs)
   void show_main_menu() { open_main_menu_ = true; }
-  /// For screenshots: the start screen's New profile, and the Rig tab's Start from…, opened.
+  /// For screenshots: the start screen's New profile, opened.
   void show_new_profile() { open_new_profile_ = true; }
-  void show_start_from() { open_start_from_ = true; }
   /// For screenshots: the playback bar's Reprocess, asked.
   void show_reprocess_dialog() { ask_reprocess({{"name", "reprocessed"}}, {}, true); }
   /// Selects a box in the Data pipeline (--step, for screenshots).
@@ -2225,14 +2224,14 @@ class App {
     ImGui::EndPopup();
   }
 
-  /// New profile (UI-SPEC 4): from scratch, a name and a camera type (PLUGINS-SPEC 8.15): the profile has that type, its default
-  /// template's rig, no steps and every other setting at its default, nothing of the profile in use; then Settings on its Data
+  /// New profile (UI-SPEC 4): from scratch, a name and a camera type (PLUGINS-SPEC 8.15): the profile has that type with the rig it
+  /// gives when it is chosen, no steps and every other setting at its default, nothing of the profile in use; then Settings on its Data
   /// pipeline, to add the steps.
   void draw_new_profile_popup(const std::vector<oi::ProfileInfo>& list) {
     if (!ImGui::BeginPopup("New profile")) return;
     ImGui::TextUnformatted("New profile");
-    ui::caption("%s", "An empty profile: the camera type's default arrangement of cameras and lights (Start from… in the Rig changes it), no steps "
-                      "(add them in the Data pipeline).");
+    ui::caption("%s", "An empty profile: the camera type with the cameras and lights it gives when it is chosen, no steps (add them in the "
+                      "Data pipeline). To start from a rig you have, copy its profile.");
     ImGui::SetNextItemWidth(320);
     if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
     const bool enter = ImGui::InputText("##name", profile_name_, sizeof profile_name_, ImGuiInputTextFlags_EnterReturnsTrue);
@@ -3589,9 +3588,9 @@ class App {
     ImGui::EndChild();
   }
 
-  /// The rig's cameras (PLUGINS-SPEC 8.15): the camera type (one for all of them, the profile's), how many there are (one added is the
-  /// last and takes the type's default placement; the last is the one removed; the type has its own limits), and starting the rig from one
-  /// of the type's templates. Not while tracking, nor while a file plays: its cameras are the file's.
+  /// The rig's cameras (PLUGINS-SPEC 8.15): the camera type (one for all of them, the profile's), and how many there are (one added is the
+  /// last and takes the type's default placement; the last is the one removed; the type has its own limits). Not while tracking, nor
+  /// while a file plays: its cameras are the file's.
   void draw_rig_cameras_card() {
     const auto snap = client_->settings()->snapshot();
     int count = 0;
@@ -3633,47 +3632,6 @@ class App {
                         : count <= fewest ? (title + " has at least " + std::to_string(fewest) + (fewest == 1 ? " camera." : " cameras.")).c_str()
                                           : ("Removes camera " + std::to_string(count - 1) + ", the last: the others keep their numbers.").c_str());
     }
-    ImGui::SameLine();
-    const bool start_from_clicked =
-        ui::icon_button("startfrom", Icon::Down, "Start from…", Tone::Neutral, can_edit || (playing && idle() && !busy_));
-    const ImVec2 below_start_from(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y + 4);
-    if (start_from_clicked || std::exchange(open_start_from_, false)) {
-      try {
-        rig_templates_ = client_->call("rig.templates");
-      } catch (const std::exception& e) {
-        rig_templates_ = oi::Json::object();
-        notify(e.what(), true);
-      }
-      ImGui::OpenPopup("##rigtemplates");
-    }
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-      ui::tooltip("%s", idle() ? "Give the rig one of the camera type's arrangements: how many cameras, where each is and what it sees, "
-                                 "and the lights. It never changes a camera's own settings (its serial, ROI, exposure)."
-                               : "Stop tracking first.");
-    }
-    ImGui::SetNextWindowPos(below_start_from, ImGuiCond_Appearing);
-    ImGui::SetNextWindowSizeConstraints(ImVec2(380, 0), ImVec2(560, 460));
-    if (ImGui::BeginPopup("##rigtemplates")) {
-      ImGui::TextUnformatted("Start the rig from");
-      const oi::Json templates = rig_templates_.value("templates", oi::Json::array());
-      ui::caption("%s", templates.empty() ? (rig_templates_.value("title", std::string("This camera type")) + " has no templates.").c_str()
-                                          : "It replaces the cameras' places, what each sees and the lights now; change them after.");
-      ImGui::Separator();
-      for (std::size_t i = 0; i < templates.size(); ++i) {
-        const oi::Json& t = templates[i];
-        const std::string name = t.value("name", std::string());
-        ImGui::PushID(static_cast<int>(i));
-        if (ImGui::Selectable(name.c_str())) {
-          if (run("rig.template", {{"name", name}})) notify("The rig starts from \"" + name + "\".");
-          ImGui::CloseCurrentPopup();
-        }
-        const int n = t.value("cameras", 0);
-        ui::caption("%d %s%s%s%s", n, n == 1 ? "camera" : "cameras", t.value("default", false) ? ", the default" : "",
-                    t.value("description", std::string()).empty() ? "" : ": ", t.value("description", std::string()).c_str());
-        ImGui::PopID();
-      }
-      ImGui::EndPopup();
-    }
     ui::end_card();
     ImGui::Spacing();
   }
@@ -3692,8 +3650,8 @@ class App {
                       "every subject, part of the profile (save it to keep a change; a built-in profile, Save as…). The "
                       "eyes are drawn where they usually are: no subject's sit exactly there. Each eye's direction to "
                       "a target is worked out from here, and the eye model fits where this subject's eye is in its "
-                      "camera, starting from here. Start from… gives the rig one of the camera type's arrangements "
-                      "(the rendered and synthetic eyes, a headset, a bar of five cameras…) to change.");
+                      "camera, starting from here. A source that knows its geometry (the rendered and synthetic eyes) "
+                      "gives it to start with.");
     ImGui::PopTextWrapPos();
     ImGui::Spacing();
     const ImVec2 avail = ImGui::GetContentRegionAvail();
@@ -15504,7 +15462,6 @@ class App {
     std::string name, title, summary;
     bool lists = false;  // it lists its devices (<name>.list)
   };
-  oi::Json rig_templates_;  // rig.templates, as the Rig tab's Start from… was opened
   std::vector<PluginSource> camera_types_;  // from engine.describe: what a new profile can start from (name, title, summary)
   int new_profile_type_ = 0;                // New profile: the camera type chosen (an index of camera_types_)
   std::vector<PluginSource> plugin_sources_;  // from engine.describe: the sources of the plugins that are on
@@ -15563,7 +15520,6 @@ class App {
   bool open_play_popup_ = false;    // the start screen's Play, opened (smoke runs)
   bool open_main_menu_ = false;     // the ☰ menu, opened (smoke runs)
   bool open_new_profile_ = false;   // the start screen's New profile, opened (smoke runs)
-  bool open_start_from_ = false;    // the Rig tab's Start from…, opened (smoke runs)
   bool play_popup_placed_ = false;  // Play/Process: where it opens, decided when it opens
   bool play_popup_above_ = false;
   int settings_tab_request_ = -1;
@@ -15741,7 +15697,6 @@ int main(int argc, char** argv) {
   std::vector<std::pair<std::string, std::string>> thens;  // --then COMMAND JSON
   bool quit_dialog = false;
   bool new_profile = false;  // --new-profile
-  bool start_from = false;   // --start-from
   bool profile_list = false;
   bool play_popup = false;
   bool close_settings = false;
@@ -15784,7 +15739,6 @@ int main(int argc, char** argv) {
     }
     else if (a == "--quit-dialog") quit_dialog = true;
     else if (a == "--new-profile") new_profile = true;
-    else if (a == "--start-from") start_from = true;
     else if (a == "--profile-list") profile_list = true;
     else if (a == "--play-popup") play_popup = true;
     else if (a == "--close-settings") close_settings = true;
@@ -15950,7 +15904,6 @@ int main(int argc, char** argv) {
           }
           if (quit_dialog) app.show_quit_dialog();
           if (new_profile) app.show_new_profile();
-          if (start_from) app.show_start_from();
           if (profile_list) app.show_profile_list();
           if (play_popup) app.show_play_popup();
           if (close_settings) app.close_settings();

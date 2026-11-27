@@ -56,23 +56,6 @@ std::string camera_view_of(const FrameSource& source, int camera) {
   return "nothing";
 }
 
-RigTemplate rig_template_of(std::string name, std::string description, const FrameSource& source) {
-  RigTemplate t;
-  t.name = std::move(name);
-  t.description = std::move(description);
-  const int n = static_cast<int>(source.cameras().size());
-  for (int c = 0; c < n; ++c) {
-    t.cameras.push_back(source.camera_rig(c).value_or(default_camera_rig(source.eye_seen_by(c))));
-    t.sees.push_back(camera_view_of(source, c));
-  }
-  if (const auto shared = source.rig_shared()) {
-    t.lights = shared->lights;
-    t.lights_head_fixed = shared->lights_head_fixed;
-  }
-  t.population = source.eye_population();
-  return t;
-}
-
 int FrameSource::eye_seen_by(int camera) const {
   int eye = -1, seen = 0;
   for (const EyeRegion& r : views()) {
@@ -103,8 +86,7 @@ void register_builtin_sources() {
        "A ray-traced eye: refraction, Purkinje images, iris, lids; exact ground truth",
        &rendered_rig_preview,
        1,
-       kRenderedMaxCameras,
-       [](const nlohmann::json&) { return rendered_rig_templates(); }});
+       kRenderedMaxCameras});
 }
 
 
