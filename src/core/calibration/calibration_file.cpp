@@ -482,15 +482,11 @@ Refit refit_calibration(const RunRecord& run, const Json& overrides) {
   Declarations d(settings, prefix, name, 1);
   calibration->declare(d);
   ComponentDeclaration declared = d.take();
-  // What the cameras share (the screen, the head's tolerance) and the subject's population, as the run had them.
-  declare_rig_shared(settings);
+  // The rig it used (PLUGINS-SPEC 8.9): its count, every camera, and what they share (the screen, the head's tolerance); and the
+  // subject's population, as the run had them.
+  declare_rig_cameras(settings);
   declare_subject(settings);
-  // The rig it used, for the cameras the run names (PLUGINS-SPEC 8.9).
   const Json run_settings = head.value("settings", Json::object());
-  for (const auto& [path, value] : run_settings.items()) {
-    constexpr std::string_view kCam = "rig.camera";
-    if (path.rfind(kCam, 0) == 0) declare_camera_rig(settings, std::atoi(path.c_str() + kCam.size()));
-  }
   settings.load_json(run_settings, ChangeOrigin::Code);
   if (overrides.is_object()) {
     for (const auto& [path, value] : overrides.items()) {

@@ -4,11 +4,11 @@
 // are is the head model's (PLUGINS-SPEC 8.14), a typical head's until a calibration finds this
 // subject's.
 //
-// Typed in as settings, rig.camera<N>.*, declared with the source's cameras, and rig.lights and
-// rig.lights_fixed_to. They belong to the setup and are saved with the profile (the PI, 2026-11-23:
-// "calibrate once and keep with the profile"), started from what the source knows of its geometry
-// (the rendered eyes, a headset) where the profile gives none, and copied into every recording and
-// calibration record's runs. Steps read them through the settings' snapshot (`SettingsSnapshot::rig()`):
+// Typed in as settings: rig.cameras, how many cameras there are (PLUGINS-SPEC 8.15), rig.camera<N>.*,
+// all kMaxCameras of them declared, and rig.lights and rig.lights_fixed_to. They belong to the setup
+// and are saved with the profile (the PI, 2026-11-23: "calibrate once and keep with the profile"),
+// started from what the source knows of its geometry (the rendered eyes, a headset) where the
+// profile gives none, and copied into every recording and calibration record's runs. Steps read them through the settings' snapshot (`SettingsSnapshot::rig()`):
 // the rig decoded from the rig.* settings whenever one changes, a part per camera with the lights
 // copied in, so what a step reads is what the settings say, and nothing else keeps it in step.
 #pragma once
@@ -142,8 +142,13 @@ void set_camera_orientation(CameraRig& rig, const Vec3& forward, const Vec3& rig
 /// model's): a source that knows its images' scale, not its lens.
 [[nodiscard]] CameraRig default_camera_rig(int eye, double mm_per_px);
 
+/// How many cameras the rig has (PLUGINS-SPEC 8.15): the profile's, 1 to kMaxCameras (frameset.hpp), changed while idle. The cameras'
+/// settings, rig.camera0 to rig.camera7, are always all declared: this says how many count, so no profile depends on the order its keys are read in.
+inline constexpr const char* kRigCameras = "rig.cameras";
 /// "rig.camera0.": the settings of camera `camera`.
 [[nodiscard]] std::string camera_rig_prefix(int camera);
+/// Whether `path` is one camera's setting, "rig.camera" and its number then a dot; not rig.cameras, which starts the same.
+[[nodiscard]] bool is_camera_rig_path(const std::string& path);
 /// "rig.camera0.sees": what camera `camera` sees (UI-SPEC 5.2): "left eye", "right eye", "both eyes",
 /// "face"… A choice the source's cameras give (Tracker), not one of the camera's measured numbers.
 [[nodiscard]] std::string camera_sees_path(int camera);
@@ -163,6 +168,8 @@ inline constexpr const char* kRigHeadTolerance = "rig.head_tolerance.";  // + x,
 
 /// Declares camera `camera`'s settings (rig.camera<N>.*, again: the same), and the shared ones.
 void declare_camera_rig(Settings& settings, int camera);
+/// Declares rig.cameras and the settings of all kMaxCameras cameras (and the shared ones).
+void declare_rig_cameras(Settings& settings);
 /// Declares the shared settings: rig.lights, rig.lights_fixed_to.
 void declare_rig_shared(Settings& settings);
 /// What was refused, as Settings::load_json says it (the lights can't change while tracking: Live::Idle).
@@ -201,8 +208,8 @@ struct Rig {
   [[nodiscard]] bool known(int count) const;
 };
 
-/// The rig the settings say: the cameras declared in a row from camera 0, each as camera_rig() has
-/// it with the lights, and what they share. The settings' snapshot holds it (SettingsSnapshot::rig).
+/// The rig the settings say: the first rig.cameras cameras, each as camera_rig() has it with the lights, and what they share.
+/// The settings' snapshot holds it (SettingsSnapshot::rig).
 [[nodiscard]] std::shared_ptr<const Rig> make_rig(const SettingsSnapshot& settings);
 
 }  // namespace oi

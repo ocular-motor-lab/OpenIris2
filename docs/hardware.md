@@ -113,7 +113,7 @@ with every frame (the `lines` column of `_frames.tsv`, bit 0 for line 0; see
 
 ### Settings
 
-`source.spinnaker.*`: the number of cameras (1 to 8), the frame rate, which camera leads (one of
+`source.spinnaker.*`: the frame rate, which camera leads (one of
 the cameras used: Start says so otherwise), and per camera its serial number (filled in when it
 first opens, so each camera stays put), the image size read from the sensor (applies at Start), its
 position on the sensor (moves while tracking, and `camera.center_roi` centers it on the eye),

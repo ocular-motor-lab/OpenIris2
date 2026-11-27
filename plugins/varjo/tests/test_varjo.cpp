@@ -7,6 +7,7 @@
 // time.
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -337,6 +338,19 @@ TEST_CASE("varjo: the plugin gives the source, which gives the head and Varjo's 
     }
     CHECK(t.state() == State::Idle);
   }
+}
+
+TEST_CASE("varjo: a headset has two cameras, and a rig of another count is refused (PLUGINS-SPEC 8.15)") {
+  Tracker t;
+  t.commands().invoke("source.varjo");
+  CHECK(t.source()->cameras().size() == 2);
+  CHECK_THROWS_WITH(t.commands().invoke("settings.set", {{"path", "rig.cameras"}, {"value", 3}}), Catch::Matchers::ContainsSubstring("exactly 2 cameras"));
+  CHECK_THROWS_WITH(t.commands().invoke("settings.set", {{"path", "rig.cameras"}, {"value", 1}}), Catch::Matchers::ContainsSubstring("exactly 2 cameras"));
+  CHECK(t.settings().to_json().at("rig.cameras") == 2);
+  const Json type = t.commands().invoke("source.describe").at("camera_type");
+  CHECK(type.at("title") == "Varjo headset");
+  CHECK(type.at("min_cameras") == 2);
+  CHECK(type.at("max_cameras") == 2);
 }
 
 TEST_CASE("varjo: each frame's head pose is that frame's own, and Varjo's gaze is the eyes'") {

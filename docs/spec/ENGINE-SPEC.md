@@ -338,7 +338,10 @@ The interface lists what the **engine's** build has, never its own:
   `FrameSource::report`, not blocking): `device`, `serial` (where there is one), `sensor` (width, height),
   `roi` (the window it sends now), `exposure_ms` and `gain_db` as it applied them (`null` where it can't
   say), and a `note` where they differ from what was asked ("exposure limited by the frame rate"). The
-  settings stay what was requested; each frame carries the same two values (`FrameInfo`).
+  settings stay what was requested; each frame carries the same two values (`FrameInfo`). `source.describe` also
+  gives the profile's **`camera_type`** (`type`, `title`, and how many cameras the type can have, `min_cameras` and
+  `max_cameras`): what the Rig tab names, and the limits of its *Add camera* and *Remove camera*; the count itself is the setting
+  `rig.cameras` ([PLUGINS-SPEC 8.15](PLUGINS-SPEC.md#815-the-rig-is-settings-sources-deliver-frames-draft)).
 
 ### 5.8 Images and samples for display
 

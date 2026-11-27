@@ -300,6 +300,8 @@ class RenderedEyeSource : public FrameSource {
   [[nodiscard]] std::vector<EyeRegion> views() const override;
 
   void declare_settings(Settings& settings) override;
+  /// Refuses a start whose rig has other cameras than the setup draws (until it draws the rig's: PLUGINS-SPEC 8.15, step 2).
+  void open() override;
   void start(Pacing pacing) override;
   void stop() override;
   /// In real time the rig's cameras are triggered together (RENDERED-EYE-SPEC 10.1): when the

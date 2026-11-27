@@ -12,6 +12,7 @@
 #include "openiris/plugin.hpp"
 #include "openiris/source.hpp"
 #include "spinnaker.hpp"
+#include "spinnaker_plan.hpp"
 
 OI_PLUGIN(spinnaker, OI_CORE_VERSION, OI_PLUGIN_DESCRIPTION) {
   using nlohmann::json;
@@ -29,7 +30,7 @@ OI_PLUGIN(spinnaker, OI_CORE_VERSION, OI_PLUGIN_DESCRIPTION) {
       {"spinnaker",
        "Use Teledyne cameras (Spinnaker SDK): one, or several wired so one triggers all the others. Their settings "
        "are source.spinnaker.*; the cameras open when tracking starts.",
-       [](const json&) { return oi::make_spinnaker_source(); },
+       [](const json&, int cameras) { return oi::make_spinnaker_source(cameras); },
        [] {
          json devices = json::array();
          for (const auto& c : oi::list_spinnaker_cameras()) {
@@ -38,5 +39,8 @@ OI_PLUGIN(spinnaker, OI_CORE_VERSION, OI_PLUGIN_DESCRIPTION) {
          return json{{"available", oi::spinnaker_available()}, {"devices", devices}};
        },
        "Teledyne cameras",
-       "Spinnaker: one camera, or several triggered together"});
+       "Spinnaker: one camera, or several triggered together",
+       {},
+       1,
+       oi::spinnaker::kMaxSpinCameras});
 }

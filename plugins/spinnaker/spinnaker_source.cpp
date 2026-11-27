@@ -96,7 +96,8 @@ struct CameraSettings {
 
 class SpinnakerSource : public FrameSource {
  public:
-  SpinnakerSource() = default;
+  /// `cameras`: how many the rig has (PLUGINS-SPEC 8.15), given as a value; 0: two, with one the leader.
+  explicit SpinnakerSource(int cameras) : want_(cameras > 0 ? std::clamp(cameras, 1, kMaxSpinCameras) : 2) {}
   ~SpinnakerSource() override { close(); }
 
   [[nodiscard]] std::string name() const override { return "spinnaker"; }
@@ -164,10 +165,6 @@ class SpinnakerSource : public FrameSource {
 
   void declare_settings(Settings& settings) override {
     settings_ = &settings;
-    settings.declare_int("source.spinnaker.cameras", 2, 1, kMaxSpinCameras, "",
-                         "How many cameras: with more than one, they're wired so that one (the leader) triggers all the "
-                         "others (docs/hardware.md).",
-                         Live::Idle);
     settings.declare_double("source.spinnaker.frame_rate", 500, 1, 2000, "Hz",
                             "Frames per second of every camera. Smaller images, shorter ones especially, allow more.", Live::Idle);
     settings.declare_choice("source.spinnaker.leader", "camera 0", spinnaker::leader_choices(),
@@ -364,11 +361,10 @@ class SpinnakerSource : public FrameSource {
     return fallback;
   }
 
-  // How many cameras the settings ask for (before they open).
-  [[nodiscard]] int planned_cameras() const { return std::clamp(get<int>("source.spinnaker.cameras", 2), 1, kMaxSpinCameras); }
+  // How many cameras the rig has (before they open): the source was made with that many.
+  [[nodiscard]] int planned_cameras() const { return want_; }
 
   void read_settings() {
-    want_ = std::clamp(get<int>("source.spinnaker.cameras", 2), 1, kMaxSpinCameras);
     frame_rate_ = get<double>("source.spinnaker.frame_rate", 500);
     leader_ = spinnaker::leader_index(get<std::string>("source.spinnaker.leader", "camera 0"), want_);
     for (int c = 0; c < kMaxSpinCameras; ++c) {
@@ -766,7 +762,7 @@ class SpinnakerSource : public FrameSource {
   std::array<UsbLink, kMaxSpinCameras> link_{};
   std::atomic<bool> stopping_{false};
   int count_ = 0;  // cameras opened
-  int want_ = 2;
+  const int want_;  // the rig's cameras: with more than one, they're wired so that one (the leader) triggers all the others (docs/hardware.md)
   int leader_ = 0;
   double frame_rate_ = 500;
 };
@@ -775,7 +771,7 @@ class SpinnakerSource : public FrameSource {
 
 bool spinnaker_available() { return true; }
 
-FrameSourcePtr make_spinnaker_source() { return std::make_unique<SpinnakerSource>(); }
+FrameSourcePtr make_spinnaker_source(int cameras) { return std::make_unique<SpinnakerSource>(cameras); }
 
 std::vector<SpinnakerCameraInfo> list_spinnaker_cameras() {
   std::vector<SpinnakerCameraInfo> out;

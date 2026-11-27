@@ -149,7 +149,7 @@ TEST_CASE("spinnaker: up to eight cameras set up while stopped, without opening 
   auto set = [&](const std::string& path, const nlohmann::json& v) {
     t.commands().invoke("settings.set", {{"path", path}, {"value", v}});
   };
-  set("source.spinnaker.cameras", 5);
+  set("rig.cameras", 5);
   const auto cams = t.source()->cameras();
   REQUIRE(cams.size() == 5);
   for (const auto& c : cams) CHECK(c.frame_rate == 500.0);
@@ -162,14 +162,14 @@ TEST_CASE("spinnaker: up to eight cameras set up while stopped, without opening 
     CHECK(all.contains(p + "exposure"));
     CHECK(all.contains(p + "gain"));
   }
-  CHECK_THROWS(set("source.spinnaker.cameras", kMaxCameras + 1));
+  CHECK_THROWS(set("rig.cameras", kMaxCameras + 1));
   // Cameras 0 and 1 see the eyes until told otherwise; the others nothing.
   CHECK(t.default_camera_view(0) == "left eye");
   CHECK(t.default_camera_view(1) == "right eye");
   CHECK(t.default_camera_view(4) == "nothing");
   // A leader beyond the cameras used: Start says so before any camera is touched.
   set("source.spinnaker.leader", "camera 4");
-  set("source.spinnaker.cameras", 3);
+  set("rig.cameras", 3);
   try {
     t.start();
     FAIL("started three cameras led by camera 4");

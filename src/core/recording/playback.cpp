@@ -158,6 +158,7 @@ Json as_recorded_profile(const RecordedSession& session, const Json& source) {
       bool skip = false;
       for (const char* p : kNotProcessing) skip = skip || path.rfind(p, 0) == 0;
       skip = skip || is_camera_sees_path(path);  // what each camera saw: the source's
+      skip = skip || path == kRigCameras;        // how many cameras it had: the file's, not the processing's
       if (!skip) settings[path] = value;
     }
   }

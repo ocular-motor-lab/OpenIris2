@@ -58,7 +58,7 @@ OI_PLUGIN(TEST_PLUGIN_NAME, "1.2.3", "A plugin for the loader's tests") {
   oi::StageRegistry::instance().add(
       {"test.module_stage", "A stage from a module (tests).", [] { return std::make_unique<ExtraStage>(); }});
   oi::SourceRegistry::instance().add({"test_source", "Synthetic eyes, from a module (tests).",
-                                      [](const nlohmann::json&) { return std::make_unique<oi::SyntheticEyeSource>(); },
+                                      [](const nlohmann::json&, int cameras) { return std::make_unique<oi::SyntheticEyeSource>(oi::SyntheticParams{}, cameras > 0 ? cameras : 2); },
                                       [] { return nlohmann::json{{"devices", {"one"}}}; },
                                       "Test source",
                                       "From a module (tests)"});

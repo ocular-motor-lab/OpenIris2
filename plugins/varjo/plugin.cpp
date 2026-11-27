@@ -13,9 +13,12 @@ OI_PLUGIN(varjo, OI_CORE_VERSION, OI_PLUGIN_DESCRIPTION) {
        "Use a Varjo headset's eye cameras (Windows, Varjo Base running), giving the head's pose from the headset's "
        "tracking with each frame, and Varjo's own gaze and pupil; or a simulated headset, on any computer "
        "(source.varjo.input). Its settings are source.varjo.*; the headset opens when tracking starts.",
-       [](const nlohmann::json&) { return oi::varjo::make_source(); },
+       [](const nlohmann::json&, int) { return oi::varjo::make_source(); },
        [] { return nlohmann::json{{"headset", oi::varjo::headset_supported()}, {"simulated", true}}; },
        "Varjo headset",
        oi::varjo::headset_supported() ? "The eye cameras of a Varjo headset, with the head's pose; or a simulated one"
-                                      : "Simulated here: this build has no Varjo SDK (Windows only)"});
+                                      : "Simulated here: this build has no Varjo SDK (Windows only)",
+       {},
+       2,  // a headset has an eye camera for each eye
+       2});
 }

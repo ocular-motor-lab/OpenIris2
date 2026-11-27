@@ -100,7 +100,8 @@ struct SyntheticLevels {
 /// Two cameras, one eye each, at up to 1000 Hz or more.
 class SyntheticEyeSource : public FrameSource {
  public:
-  explicit SyntheticEyeSource(SyntheticParams params = {});
+  /// `cameras`: one (the left eye's) or two (one per eye), the rig's count (PLUGINS-SPEC 8.15).
+  explicit SyntheticEyeSource(SyntheticParams params = {}, int cameras = 2);
 
   [[nodiscard]] std::string name() const override { return "synthetic"; }
   [[nodiscard]] std::vector<CameraInfo> cameras() const override;
@@ -131,6 +132,7 @@ class SyntheticEyeSource : public FrameSource {
  private:
   void refresh_params() const;
 
+  int cameras_ = 2;
   mutable SyntheticParams params_;  // read from the settings when they change (params_mutex_ held)
   mutable std::mutex params_mutex_;
   std::array<std::uint64_t, 2> seen_version_{0, 0};

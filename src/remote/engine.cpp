@@ -61,11 +61,21 @@ Engine::Engine() {
                                                       {"description", s.description},
                                                       {"lists", static_cast<bool>(s.list)}});
                              }
+                             // The camera types a new profile starts from (PLUGINS-SPEC 8.15): the core's and the plugins' that are on,
+                             // not the ones that name files.
+                             Json camera_types = Json::array();
+                             auto add_type = [&](const SourceInfo& s) {
+                               if (s.files) return;
+                               camera_types.push_back({{"name", s.name}, {"title", s.title.empty() ? s.name : s.title}, {"summary", s.summary}});
+                             };
+                             for (const auto& s : core_source_types()) add_type(s);
+                             for (const auto& s : SourceRegistry::instance().all()) add_type(s);
                              return Json{{"capabilities",
                                           {{"video_files", video_files_supported()},
                                            {"sample_videos", find_sample_videos()},
                                            {"plugin_sources", sources},
-                                           {"plugin_source_info", source_info}}},
+                                           {"plugin_source_info", source_info},
+                                           {"camera_types", camera_types}}},
                                          {"plugins", plugin_modules_json()},
                                          {"camera_views", camera_views()},
                                          {"folders",

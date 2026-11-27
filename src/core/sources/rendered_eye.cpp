@@ -2468,6 +2468,22 @@ double rendered_period(const RenderedEyeParams& p) {
 
 RenderedEyeSource::RenderedEyeSource(RenderedEyeParams params) : params_(params) {}
 
+void RenderedEyeSource::open() {
+  // TEMPORARY (PLUGINS-SPEC 8.15, step 2 removes it): the rig says how many cameras there are, but the renderer still draws its own
+  // arrangement (source.rendered.setup and rig), so a count that is not its own is refused here, clearly, until it draws the rig's
+  // cameras (it is then given the count, as every source is).
+  if (!settings_) return;
+  const auto snap = settings_->snapshot();
+  const int i = snap->index_of(kRigCameras);
+  const auto* n = i >= 0 ? std::get_if<std::int64_t>(&snap->value(i)) : nullptr;
+  const RenderedEyeParams p = params();
+  const int own = rendered_camera_count(p);
+  if (n != nullptr && *n != own) {
+    throw std::runtime_error("the rig has " + std::to_string(*n) + (*n == 1 ? " camera" : " cameras") + ", the simulated setup '" +
+                             to_string(p.rig) + "' has " + std::to_string(own) + ": change the rig's cameras or the setup");
+  }
+}
+
 RenderedEyeParams RenderedEyeSource::params() const {
   std::lock_guard lock(params_mutex_);
   refresh_params();

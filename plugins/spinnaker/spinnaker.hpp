@@ -24,8 +24,8 @@ namespace oi {
 /// True: the plugin is loaded only where the SDK is.
 [[nodiscard]] bool spinnaker_available();
 
-/// The Spinnaker source. Opens no camera until tracking starts (open()).
-FrameSourcePtr make_spinnaker_source();
+/// The Spinnaker source, for `cameras` cameras (the rig's count; 0: two). Opens no camera until tracking starts (open()).
+FrameSourcePtr make_spinnaker_source(int cameras);
 
 struct SpinnakerCameraInfo {
   std::string serial;

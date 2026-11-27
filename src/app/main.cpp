@@ -444,6 +444,10 @@ class App {
       if (name.empty()) continue;
       plugin_sources_.push_back({name, s.value("title", name), s.value("summary", ""), s.value("lists", false)});
     }
+    camera_types_.clear();
+    for (const auto& t : caps.value("camera_types", oi::Json::array())) {
+      camera_types_.push_back({t.value("name", ""), t.value("title", ""), t.value("summary", ""), false});
+    }
     const auto samples = caps.value("sample_videos", std::vector<std::string>{});
     sample_videos_ = samples;
     have_samples_ = samples.size() == 2 && video_files_;
@@ -874,6 +878,8 @@ class App {
   void show_play_popup() { open_play_popup_ = true; }
   void close_settings() { show_settings_ = false; }  // as its close button does (smoke runs)
   void show_main_menu() { open_main_menu_ = true; }
+  /// For screenshots: the start screen's New profile, opened.
+  void show_new_profile() { open_new_profile_ = true; }
   /// For screenshots: the playback bar's Reprocess, asked.
   void show_reprocess_dialog() { ask_reprocess({{"name", "reprocessed"}}, {}, true); }
   /// Selects a box in the Data pipeline (--step, for screenshots).
@@ -2192,11 +2198,11 @@ class App {
     }
   }
 
-  /// New profile (UI-SPEC 4): a copy of the one selected under a new name, made a profile of yours,
-  /// then Settings on its Data pipeline, to change its source and steps.
-  void draw_new_profile_popup(const std::vector<oi::ProfileInfo>& list, const std::string& from) {
-    if (!ImGui::BeginPopup("New profile")) return;
-    ImGui::TextUnformatted("New profile");
+  /// Copy (UI-SPEC 4): a copy of the profile in use under a new name, made a profile of yours, then Settings on its Data
+  /// pipeline, to change its source and steps.
+  void draw_copy_profile_popup(const std::vector<oi::ProfileInfo>& list, const std::string& from) {
+    if (!ImGui::BeginPopup("Copy profile")) return;
+    ImGui::TextUnformatted("Copy profile");
     ui::caption("A copy of %s, to change in Settings.", from.c_str());
     ImGui::SetNextItemWidth(320);
     if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
@@ -2205,9 +2211,50 @@ class App {
     for (const auto& p : list) taken = taken || p.name == profile_name_;
     if (taken) ui::caption("A profile has that name.");
     const bool ok = profile_name_[0] != 0 && !taken;
-    if (ui::icon_button("create", Icon::None, "Create", Tone::Primary, ok) || (enter && ok)) {
+    if (ui::icon_button("create", Icon::None, "Copy", Tone::Primary, ok) || (enter && ok)) {
       const std::string name = profile_name_;
       if (run("profile.save", {{"name", name}})) {
+        notify("Profile created: " + name);
+        open_settings(static_cast<int>(Tab::Processing));
+      }
+      ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine();
+    if (ui::icon_button("cancel", Icon::None, "Cancel", Tone::Ghost)) ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+  }
+
+  /// New profile (UI-SPEC 4): from scratch, a name and a camera type (PLUGINS-SPEC 8.15): the profile has that type with the rig it
+  /// gives when it is chosen, no steps and every other setting at its default, nothing of the profile in use; then Settings on its Data
+  /// pipeline, to add the steps.
+  void draw_new_profile_popup(const std::vector<oi::ProfileInfo>& list) {
+    if (!ImGui::BeginPopup("New profile")) return;
+    ImGui::TextUnformatted("New profile");
+    ui::caption("%s", "An empty profile: the camera type with the cameras and lights it gives when it is chosen, no steps (add them in the "
+                      "Data pipeline). To start from a rig you have, copy its profile.");
+    ImGui::SetNextItemWidth(320);
+    if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+    const bool enter = ImGui::InputText("##name", profile_name_, sizeof profile_name_, ImGuiInputTextFlags_EnterReturnsTrue);
+    bool taken = false;
+    for (const auto& p : list) taken = taken || p.name == profile_name_;
+    if (taken) ui::caption("A profile has that name.");
+    ImGui::Spacing();
+    ImGui::TextUnformatted("Camera type");
+    new_profile_type_ = std::clamp(new_profile_type_, 0, std::max(0, static_cast<int>(camera_types_.size()) - 1));
+    for (std::size_t i = 0; i < camera_types_.size(); ++i) {
+      ImGui::PushID(static_cast<int>(i));
+      if (ImGui::RadioButton(camera_types_[i].title.c_str(), new_profile_type_ == static_cast<int>(i))) new_profile_type_ = static_cast<int>(i);
+      if (!camera_types_[i].summary.empty()) {
+        ImGui::SameLine(0, 10);
+        ui::caption("%s", camera_types_[i].summary.c_str());
+      }
+      ImGui::PopID();
+    }
+    const bool ok = profile_name_[0] != 0 && !taken && !camera_types_.empty();
+    ImGui::Spacing();
+    if (ui::icon_button("create", Icon::None, "Create", Tone::Primary, ok) || (enter && ok)) {
+      const std::string name = profile_name_;
+      if (run("profile.new", {{"name", name}, {"type", camera_types_[static_cast<std::size_t>(new_profile_type_)].name}})) {
         notify("Profile created: " + name);
         open_settings(static_cast<int>(Tab::Processing));
       }
@@ -2237,13 +2284,20 @@ class App {
     // One list (UI-SPEC 4, the PI 2026-11-15), and beside it New and Edit (2026-11-16: in place of
     // Settings at the bottom).
     const float new_w = ImGui::CalcTextSize("New").x + ImGui::GetFrameHeight() + 26;
+    const float copy_w = ImGui::CalcTextSize("Copy").x + 32;
     const float edit_w = ImGui::CalcTextSize("Edit").x + 32;
     const float gap = ImGui::GetStyle().ItemSpacing.x;
-    draw_profile_picker("##profiles", list, selected, ImGui::GetContentRegionAvail().x - new_w - edit_w - 2 * gap, true);
+    draw_profile_picker("##profiles", list, selected, ImGui::GetContentRegionAvail().x - new_w - copy_w - edit_w - 3 * gap, true);
     ImGui::SameLine();
-    if (ui::icon_button("newprofile", Icon::Plus, "New", Tone::Neutral, true, 0, new_w)) {
+    if (ui::icon_button("newprofile", Icon::Plus, "New", Tone::Neutral, true, 0, new_w) || std::exchange(open_new_profile_, false)) {
       std::snprintf(profile_name_, sizeof profile_name_, "%s", "My profile");
       ImGui::OpenPopup("New profile");
+    }
+    if (ImGui::IsItemHovered()) ui::tooltip("A new, empty profile: choose its camera type, then add its steps in Settings");
+    ImGui::SameLine();
+    if (ui::icon_button("copyprofile", Icon::None, "Copy", Tone::Neutral, true, 0, copy_w)) {
+      std::snprintf(profile_name_, sizeof profile_name_, "%s", "My profile");
+      ImGui::OpenPopup("Copy profile");
     }
     if (ImGui::IsItemHovered()) ui::tooltip("A copy of this profile under a new name, to change in Settings");
     ImGui::SameLine();
@@ -2256,7 +2310,8 @@ class App {
       open_settings(static_cast<int>(missing.empty() ? Tab::Rig : Tab::Processing));  // else the Rig first (the PI, 2026-11-24)
     }
     if (ImGui::IsItemHovered()) ui::tooltip("Change this profile: its source, steps and settings (Settings)");
-    draw_new_profile_popup(list, selected.empty() ? std::string("the default setup") : selected);
+    draw_new_profile_popup(list);
+    draw_copy_profile_popup(list, selected.empty() ? std::string("the default setup") : selected);
     draw_profile_needs_popup(list);
     ImGui::EndDisabled();
     for (const auto& p : list) {
@@ -3533,6 +3588,54 @@ class App {
     ImGui::EndChild();
   }
 
+  /// The rig's cameras (PLUGINS-SPEC 8.15): the camera type (one for all of them, the profile's), and how many there are (one added is the
+  /// last and takes the type's default placement; the last is the one removed; the type has its own limits). Not while tracking, nor
+  /// while a file plays: its cameras are the file's.
+  void draw_rig_cameras_card() {
+    const auto snap = client_->settings()->snapshot();
+    int count = 0;
+    if (const int i = snap->index_of(oi::kRigCameras); i >= 0) {
+      if (const auto* n = std::get_if<std::int64_t>(&snap->value(i))) count = static_cast<int>(*n);
+    }
+    const auto described = client_->query("source.describe");
+    const oi::Json type = described ? described->value("camera_type", oi::Json::object()) : oi::Json::object();
+    const std::string title = type.value("title", std::string());
+    const int fewest = type.value("min_cameras", 1), most = type.value("max_cameras", oi::kMaxCameras);
+    const bool playing = !stats_.playback.empty();
+    const bool can_edit = idle() && !busy_ && !playing;
+    ui::begin_card("rigcameras");
+    ImGui::PushFont(ui::fonts().title);
+    ImGui::TextUnformatted("Cameras");
+    ImGui::PopFont();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Camera type");
+    ImGui::SameLine(0, 10);
+    ImGui::TextColored(col::vec(col::kAccent), "%s", title.empty() ? "none" : title.c_str());
+    ui::caption("%s", "One type for all the cameras, chosen with the profile (the start screen's list has a profile for each type).");
+    ImGui::Text("%d %s", count, count == 1 ? "camera" : "cameras");
+    const std::string why_not = playing ? "A file is playing: its cameras are the file's."
+                                        : !idle() ? "Stop tracking to change the cameras." : std::string();
+    if (ui::icon_button("addcam", Icon::Plus, "Add camera", Tone::Neutral, can_edit && count < most)) {
+      (void)run("settings.set", {{"path", oi::kRigCameras}, {"value", count + 1}});
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ui::tooltip("%s", !why_not.empty() ? why_not.c_str()
+                        : count >= most  ? (title + " has at most " + std::to_string(most) + (most == 1 ? " camera." : " cameras.")).c_str()
+                                         : ("Adds camera " + std::to_string(count) + ", the last, at the camera type's default placement.").c_str());
+    }
+    ImGui::SameLine();
+    if (ui::icon_button("removecam", Icon::Close, "Remove camera", Tone::Neutral, can_edit && count > fewest)) {
+      (void)run("settings.set", {{"path", oi::kRigCameras}, {"value", count - 1}});
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ui::tooltip("%s", !why_not.empty() ? why_not.c_str()
+                        : count <= fewest ? (title + " has at least " + std::to_string(fewest) + (fewest == 1 ? " camera." : " cameras.")).c_str()
+                                          : ("Removes camera " + std::to_string(count - 1) + ", the last: the others keep their numbers.").c_str());
+    }
+    ui::end_card();
+    ImGui::Spacing();
+  }
+
   /// Settings, Rig: each camera's place, lens and mirror, and what they share (the lights, the
   /// eyes' distance), part of the profile (PLUGINS-SPEC 8.9); the screen the targets are shown on;
   /// and what each camera would see, drawn.
@@ -3603,6 +3706,7 @@ class App {
       }
       ImGui::EndTable();
     };
+    draw_rig_cameras_card();
     draw_rig_calibration(cams);
     for (const auto& c : cams) {
       ImGui::PushID(c.n);
@@ -3741,7 +3845,7 @@ class App {
       std::snprintf(profile_name_, sizeof profile_name_, "%s", "My profile");
       ImGui::OpenPopup("New profile");
     }
-    if (ImGui::IsItemHovered()) ui::tooltip("A copy of this profile under a new name");
+    if (ImGui::IsItemHovered()) ui::tooltip("A new, empty profile: choose its camera type");
     ImGui::SameLine();
     if (ui::icon_button("save", Icon::None, "Save", Tone::Neutral, yours, 0, width_of("Save", false))) {
       if (run("profile.save", {{"name", current}})) notify("Profile saved: " + current);
@@ -3811,7 +3915,7 @@ class App {
       if (ui::icon_button("no", Icon::None, "Cancel", Tone::Ghost)) ImGui::CloseCurrentPopup();
       ImGui::EndPopup();
     }
-    draw_new_profile_popup(list, selected.empty() ? std::string("the default setup") : selected);
+    draw_new_profile_popup(list);
     draw_profile_needs_popup(list);
 
     // Its three views (the PI: "inside the options to see the rig or to see the data pipeline").
@@ -15358,6 +15462,8 @@ class App {
     std::string name, title, summary;
     bool lists = false;  // it lists its devices (<name>.list)
   };
+  std::vector<PluginSource> camera_types_;  // from engine.describe: what a new profile can start from (name, title, summary)
+  int new_profile_type_ = 0;                // New profile: the camera type chosen (an index of camera_types_)
   std::vector<PluginSource> plugin_sources_;  // from engine.describe: the sources of the plugins that are on
   View view_ = View::Eyes;
   float rig_yaw_ = 35.0f, rig_pitch_ = 20.0f;  // Settings, Rig: how the drawing is turned
@@ -15413,6 +15519,7 @@ class App {
   bool profile_list_all_ = false;   // the start screen's list: every profile shown, not only the ones used most
   bool open_play_popup_ = false;    // the start screen's Play, opened (smoke runs)
   bool open_main_menu_ = false;     // the ☰ menu, opened (smoke runs)
+  bool open_new_profile_ = false;   // the start screen's New profile, opened (smoke runs)
   bool play_popup_placed_ = false;  // Play/Process: where it opens, decided when it opens
   bool play_popup_above_ = false;
   int settings_tab_request_ = -1;
@@ -15589,6 +15696,7 @@ int main(int argc, char** argv) {
   std::vector<std::pair<std::string, std::string>> runs;  // --run COMMAND JSON
   std::vector<std::pair<std::string, std::string>> thens;  // --then COMMAND JSON
   bool quit_dialog = false;
+  bool new_profile = false;  // --new-profile
   bool profile_list = false;
   bool play_popup = false;
   bool close_settings = false;
@@ -15630,6 +15738,7 @@ int main(int argc, char** argv) {
       i += 2;
     }
     else if (a == "--quit-dialog") quit_dialog = true;
+    else if (a == "--new-profile") new_profile = true;
     else if (a == "--profile-list") profile_list = true;
     else if (a == "--play-popup") play_popup = true;
     else if (a == "--close-settings") close_settings = true;
@@ -15794,6 +15903,7 @@ int main(int argc, char** argv) {
             app.command("settings.set", {{"path", kv.substr(0, eq)}, {"value", value}});
           }
           if (quit_dialog) app.show_quit_dialog();
+          if (new_profile) app.show_new_profile();
           if (profile_list) app.show_profile_list();
           if (play_popup) app.show_play_popup();
           if (close_settings) app.close_settings();
