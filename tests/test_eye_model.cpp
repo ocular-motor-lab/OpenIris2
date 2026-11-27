@@ -15,6 +15,7 @@
 #include <thread>
 #include <tuple>
 
+#include "rig_support.hpp"
 #include "openiris/calibration.hpp"
 #include "openiris/calibration_file.hpp"
 #include "openiris/clock.hpp"
@@ -864,6 +865,7 @@ TEST_CASE("a grid fits the eye, the camera where the rig says, and one target re
 
 TEST_CASE("the eye model on synthetic eyes: one target, then a grid") {
   Tracker t;
+  test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model"})}});
   // The synthetic eyes' rig gives the pixel size: 150 px per unit sine of a typical eye.
   CHECK_THAT(eye_view(camera_rig(*t.settings().snapshot(), 0), 0).mm_per_px, WithinAbs(10.4 / 150, 1e-9));
@@ -1012,6 +1014,7 @@ TEST_CASE("the iris's width: no setting, the typical width assumed (PLUGINS-SPEC
 TEST_CASE("the eye model's iris width: a run keeps it, and loading the run brings it back (PLUGINS-SPEC 8.13)") {
   const fs::path data = fs::temp_directory_path() / ("openiris2-test-iris-width-" + std::to_string(std::random_device{}()));
   Tracker t;
+  test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   t.commands().invoke("settings.set", {{"path", "recording.folder"}, {"value", data.string()}});
   t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model"})}});
   t.commands().invoke("settings.set", {{"path", "calibration.gaze.eye_model.settle"}, {"value", 0.1}});
@@ -1641,9 +1644,8 @@ TEST_CASE("the eye model's grid: straight looking at the camera, turned by torsi
 TEST_CASE("the eye model placed by hand through the commands, on synthetic eyes") {
   const fs::path data = fs::temp_directory_path() / ("openiris2-test-by-hand-" + std::to_string(std::random_device{}()));
   Tracker t;
+  test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   t.commands().invoke("settings.set", {{"path", "recording.folder"}, {"value", data.string()}});
-  // The synthetic cameras' own rig, whatever an earlier test kept for them on this computer.
-  for (int c = 0; c < kEyeCount; ++c) t.commands().invoke("rig.reset", {{"camera", c}});
   t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model"})}});
   // No glints: the synthetic eyes' glint isn't a cornea's reflection, so placing would start the globe
   // from where it isn't; without them it starts from typical values, as one target places them.
@@ -1833,6 +1835,7 @@ struct EyesBench {
   Tracker t;
 
   EyesBench() {
+    test::use_rig_of_source(t);
     set("recording.folder", data.string());
     t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model"})}});
     set("calibration.gaze.eye_model.settle", 0.3);

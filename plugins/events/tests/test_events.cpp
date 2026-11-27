@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <thread>
 
+#include "rig_support.hpp"
 #include "openiris/analysis.hpp"
 #include "openiris/plugin_loader.hpp"
 #include "openiris/synthetic.hpp"
@@ -262,6 +263,7 @@ TEST_CASE("every saccade or blink that started ends, and says why when it was cu
 
 TEST_CASE("live analysis: the tracker reports saccades as events while tracking, once gaze is calibrated") {
   Tracker t;
+  test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   REQUIRE(t.analysis_config().size() == 2);
   t.settings().set("source.synthetic.frame_rate", 500.0);
   // The synthetic eyes' rig: 150 px per unit sine of an average eye (10.4 mm): 0.0693 mm per pixel.

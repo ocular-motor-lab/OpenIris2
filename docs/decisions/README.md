@@ -560,3 +560,6 @@ in the spec and the code. Quotes of the PI in italics. "Revises [D12](012-slug.m
 | [D506](506-live-side-made-again-sync-never-stops.md) | 2026-11-25 | While tracking, the steps are changed by making the live side's data again; the sync thread never stops and holds the frame sets meanwhile | SPEC 7.3; UI-SPEC 4 |
 | [D507](507-engine-drops-the-old-text-protocol.md) | 2026-11-26 | The engine drops the old OpenIris text protocol; a translator on the client side is a later, separate piece | SPEC 14.2; SPEC 21; SPEC 5; ENGINE-SPEC 4; ENGINE-SPEC 7.1 |
 | [D508](508-face-outputs-are-not-core.md) | 2026-11-27 | The face's outputs are not core: `oi/face/*` becomes `face/*`, a library of its own compiled into the core | 3.6; 3.10; SPEC 10.1 |
+| [D509](509-sync-cut-rig-is-the-profiles.md) | 2026-11-26 | The sync is cut: the rig is the profile's, what a camera sees has declared defaults, a file's reader gives its file's rig | 8.15; 8.9 |
+| [D510](510-rendered-eyes-draw-the-rigs-cameras.md) | 2026-11-26 | The rendered eyes draw the rig's cameras and lights, handed to them at Start; every camera draws every light | 8.15 |
+| [D511](511-a-light-has-a-direction-and-a-beam.md) | 2026-11-27 | A light has a direction and a beam, like a camera (the aim options are the interface's); no per-camera light lists | 8.9.1; 8.14; 8.15 |

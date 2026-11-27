@@ -654,7 +654,8 @@ copy. Per camera, `rig.camera<N>.`:
 | `k1`, `k2`, `k3`, `p1`, `p2` | 0 |  | The lens's distortion, as OpenCV's (the printed dot grid fits k1; nothing reads it yet). |
 
 And what the cameras share: `rig.lights`, the LEDs, each in mm from the point between the eyes, forward, to the
-subject's left and up ("40 -14 -24; 40 46 -24"); `rig.lights_fixed_to` (head or world). The size
+subject's left and up, then where it points (yaw and pitch, as a camera's: 180 and 0 face the subject) and its beam, the angle about its axis where its
+intensity is half, 1 to 89 degrees ("40 -14 -24 160 -20 37; 40 46 -24 -160 -20 37"; the Rig tab can fill in the angles for an eye or the point between them); `rig.lights_fixed_to` (head or world). The size
 of a pixel at the eye is `pixel_size × (distance − pupil distance) / focal_length`: a pinhole's, at the
 pupil, the eye's pupil distance in front of its center (the eye model's; 10.4 mm, the default eye's). `rig.reset {"camera": N}` forgets what's kept for a
 camera, `rig.reset {}` for what they share; `rig.preview {"camera": N}` draws what a camera would
@@ -968,7 +969,7 @@ what its source gave, from its samples file.
 | Source | Command | Produces | Capabilities |
 |---|---|---|---|
 | Basic synthetic eyes | `source.synthetic` | two cameras with exact ground truth (pupil, glint, and P4 with `source.synthetic.p4`, for DPI) | movable ROI, exposure control, hardware timestamps |
-| Realistic synthetic eyes, the core's ([profiles](../src/core/profiles/README.md)) | `source.rendered` | two cameras by default (`source.rendered.rig`: one per eye, one eye, one camera for both eyes, three per eye, five cameras): a physical eye model ray traced, or with `source.rendered.model` = simple drawn as flat shapes fast enough for several cameras at 500 Hz, with exact ground truth ([RENDERED-EYE-SPEC](spec/RENDERED-EYE-SPEC.md)); settings `source.rendered.*` | movable ROI, exposure control, hardware timestamps |
+| Realistic synthetic eyes, the core's ([profiles](../src/core/profiles/README.md)) | `source.rendered` | the rig's cameras and lights, handed to it at Start (the profiles carry rigs of one per eye, one eye, one camera for both eyes, three per eye, five cameras): a physical eye model ray traced, or with `source.rendered.model` = simple drawn as flat shapes fast enough for several cameras at 500 Hz, with exact ground truth ([RENDERED-EYE-SPEC](spec/RENDERED-EYE-SPEC.md)); settings `source.rendered.*` | movable ROI, exposure control, hardware timestamps |
 | Demo video | `source.samples` | the OpenIris sample videos as two live cameras, looping | — |
 | Video files | `playback.videos` (local only) | one video per camera of the setup, in its place (SPEC 16.1) | seekable |
 | Recorded session | `playback.open` (local only) | the recording's cameras (SPEC 16.2), and, as its own outputs, what the recorded source gave besides its images, read from the samples file by frame number (a frame skipped live: not measured) | seekable, hardware timestamps |

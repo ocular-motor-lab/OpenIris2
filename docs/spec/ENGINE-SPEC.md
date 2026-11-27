@@ -258,7 +258,7 @@ again. A rejected value is an error reply, shown as a notice, as now.
   "pipeline.pupil.threshold.left"], "adjust": [paths], "monitor_panels": ["horizontal",
   "vertical"], "values": {…}}`. `adjust` lists the subject parameters the steps declare (profiles
   don't add or hide any, UI-SPEC 8.3, [D374](../decisions/374-profiles-no-longer-choose-the-adjust.md)); `values` is what
-  reset goes back to: the profile's values, and the source's rig numbers.
+  reset goes back to: the profile's values.
 - **`monitor.panels {panels, axes}`** sets the panels for the session (saved with the profile), as
   `set_monitor_panels`, and their y axes (`{panel: {"span": fixed range, "center": fixed
   middle}}`, either or both; a panel not listed fits its data; checked, `monitor_axes_problem`);

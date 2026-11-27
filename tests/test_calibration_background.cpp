@@ -9,6 +9,7 @@
 #include <functional>
 #include <thread>
 
+#include "rig_support.hpp"
 #include "openiris/calibration_background.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/tracker.hpp"
@@ -61,6 +62,7 @@ TEST_CASE("calibration background: off it stays where it is; a sweep goes from t
 
 TEST_CASE("calibration background: a run sweeps it during each target, collects a whole cycle, and keeps it with the pupil sizes covered") {
   Tracker t;
+  test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil"})}});
   set(t, "calibration.gaze.pupil.settle", 0.3);
   set(t, "calibration.gaze.pupil.collect", 0.25);
@@ -105,6 +107,7 @@ TEST_CASE("calibration background: a run sweeps it during each target, collects 
 
 TEST_CASE("calibration background: off by default it is the one level, and the run still keeps it") {
   Tracker t;
+  test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil"})}});
   set(t, "calibration.gaze.pupil.settle", 0.3);
   set(t, "calibration.gaze.pupil.collect", 0.25);

@@ -12,6 +12,7 @@
 
 #include "openiris/calibration.hpp"
 #include "openiris/eye_model.hpp"
+#include "openiris/eye_places.hpp"
 #include "openiris/frameset.hpp"
 #include "openiris/output_store.hpp"
 #include "openiris/outputs.hpp"
@@ -127,11 +128,9 @@ CameraRig camera_facing(CameraRig rig, const Vec3& eye, double distance, double 
   rig.y = eye.y - distance * ce * sa;
   rig.z = eye.z + distance * se;
   // Its axis on that eye's pupil, looking straight ahead.
-  const double fx = eye.x + EyeShape{}.pupil_distance_mm - rig.x, fy = eye.y - rig.y, fz = eye.z - rig.z;
-  const double n = std::sqrt(fx * fx + fy * fy + fz * fz);
-  if (!(n > 0)) return rig;
-  rig.pitch = std::asin(std::clamp(fz / n, -1.0, 1.0)) / kRadPerDeg;
-  rig.yaw = std::atan2(-fy, fx) / kRadPerDeg;
+  const AimAngles aim = aim_angles({.x = rig.x, .y = rig.y, .z = rig.z}, {.x = eye.x + EyeShape{}.pupil_distance_mm, .y = eye.y, .z = eye.z});
+  rig.yaw = aim.yaw;
+  rig.pitch = aim.pitch;
   return rig;
 }
 
@@ -259,16 +258,19 @@ void declare_rig_cameras(Settings& s) {
 
 void declare_rig_shared(Settings& s) {
   {
-    // A list of points: a row of boxes per light in an interface (UI-SPEC 13.3).
+    // The interface has a list of its own for the lights (UI-SPEC 13.3); the fields are what a client reads of it.
     ParamDesc lights;
     lights.path = kRigLights;
     lights.type = ParamType::Text;
     lights.default_value = std::string();
     lights.units = "mm";
     lights.help = "The lights (the LEDs whose reflections are the glints): each in mm from the point between the eyes, "
-                  "forward, to the subject's left and up: \"40 -14 -24; 40 46 -24\".";
+                  "forward, to the subject's left and up, where it points (yaw and pitch, as a camera's: yaw + to the subject's right, "
+                  "pitch + up, 180 and 0 facing the subject) and its beam, the angle about that axis where its intensity is half "
+                  "(1 to 89 degrees): \"40 -14 -24 160 -20 37; 40 46 -24 -160 -20 37\". A light reaches an eye by how near the eye is to its axis. "
+                  "The Rig tab fills in the angles for \"at the left eye\", \"at the right eye\" or \"at the point between the eyes\".";
     lights.live = kRigLive;  // added, moved or removed while tracking (the PI, 2026-11-25): the steps read the lights from the rig as it is
-    lights.points = {"forward", "left", "up"};
+    lights.points = {"forward", "left", "up", "yaw", "pitch", "beam"};
     s.declare(std::move(lights));
   }
   s.declare_choice(kRigLightsFixedTo, "head", {"head", "world"},
@@ -417,10 +419,76 @@ CameraRig camera_rig(const SettingsSnapshot& s, int camera) {
 }
 
 
+Vec3 light_axis(const RigLight& l) {
+  const double y = l.yaw * kRadPerDeg, p = l.pitch * kRadPerDeg;  // the camera's convention: the subject's right is -y
+  return {.x = std::cos(p) * std::cos(y), .y = -std::cos(p) * std::sin(y), .z = std::sin(p)};
+}
+
+Vec3 aim_place(AimAt target) {
+  // The pupil of the typical eye looking straight ahead, as camera_facing() aims at it.
+  const EyePlaces eyes = usual_eye_places();
+  const double pupil = EyeShape{}.pupil_distance_mm;
+  switch (target) {
+    case AimAt::LeftEye: return Vec3{.x = eyes[0].x + pupil, .y = eyes[0].y, .z = eyes[0].z};
+    case AimAt::RightEye: return Vec3{.x = eyes[1].x + pupil, .y = eyes[1].y, .z = eyes[1].z};
+    case AimAt::Between: break;
+  }
+  return Vec3{.x = pupil, .y = 0.0, .z = 0.0};
+}
+
+AimAngles aim_angles(const Vec3& from, const Vec3& at) {
+  AimAngles a;
+  const double fx = at.x - from.x, fy = at.y - from.y, fz = at.z - from.z;
+  const double n = std::sqrt(fx * fx + fy * fy + fz * fz);
+  if (!(n > 0)) return a;
+  a.yaw = std::atan2(-fy, fx) / kRadPerDeg;  // the subject's right is -y
+  a.pitch = std::asin(std::clamp(fz / n, -1.0, 1.0)) / kRadPerDeg;
+  return a;
+}
+
+AimAt nearer_eye(const Vec3& from) {
+  auto d2 = [&](const Vec3& e) { return (e.x - from.x) * (e.x - from.x) + (e.y - from.y) * (e.y - from.y) + (e.z - from.z) * (e.z - from.z); };
+  return d2(aim_place(AimAt::RightEye)) < d2(aim_place(AimAt::LeftEye)) ? AimAt::RightEye : AimAt::LeftEye;
+}
+
+std::optional<AimAt> aim_target_of(const Vec3& from, double yaw, double pitch, double tolerance_deg) {
+  RigLight probe;
+  probe.yaw = yaw;
+  probe.pitch = pitch;
+  const Vec3 axis = light_axis(probe);
+  for (const AimAt target : {AimAt::LeftEye, AimAt::RightEye, AimAt::Between}) {
+    RigLight want;
+    const AimAngles a = aim_angles(from, aim_place(target));
+    want.yaw = a.yaw;
+    want.pitch = a.pitch;
+    const Vec3 w = light_axis(want);
+    const double c = std::clamp(axis.x * w.x + axis.y * w.y + axis.z * w.z, -1.0, 1.0);
+    if (std::acos(c) <= tolerance_deg * kRadPerDeg) return target;
+  }
+  return std::nullopt;
+}
+
+RigLight light_aimed_at(double x, double y, double z, const Vec3& target, double beam) {
+  RigLight l;
+  l.x = x;
+  l.y = y;
+  l.z = z;
+  l.beam = beam;
+  const AimAngles a = aim_angles({.x = x, .y = y, .z = z}, target);
+  l.yaw = a.yaw;
+  l.pitch = a.pitch;
+  return l;
+}
+
+RigLight light_aimed_at_nearest_eye(double x, double y, double z) {
+  return light_aimed_at(x, y, z, aim_place(nearer_eye({.x = x, .y = y, .z = z})));
+}
+
 std::string lights_text(const std::vector<RigLight>& lights) {
   std::ostringstream out;
   for (std::size_t i = 0; i < lights.size(); ++i) {
-    out << (i ? "; " : "") << lights[i].x << " " << lights[i].y << " " << lights[i].z;
+    const RigLight& l = lights[i];
+    out << (i ? "; " : "") << l.x << " " << l.y << " " << l.z << " " << l.yaw << " " << l.pitch << " " << l.beam;
   }
   return out.str();
 }
@@ -435,7 +503,10 @@ bool parse_lights(const std::string& text, std::vector<RigLight>& lights) {
       if (one.find_first_not_of(" \t") == std::string::npos) continue;  // an empty entry
       return false;
     }
-    if (!(in >> l.y >> l.z)) return false;
+    if (!(in >> l.y >> l.z >> l.yaw >> l.pitch >> l.beam)) return false;
+    if (!(l.beam >= 1.0 && l.beam <= 89.0)) return false;
+    std::string more;
+    if (in >> more) return false;  // seven numbers: not a light
     out.push_back(l);
   }
   lights = std::move(out);
@@ -495,7 +566,7 @@ bool from_json(const Json& j, CameraRig& r) {
 
 Json to_json(const RigShared& r) {
   Json lights = Json::array();
-  for (const auto& l : r.lights) lights.push_back({l.x, l.y, l.z});
+  for (const auto& l : r.lights) lights.push_back({l.x, l.y, l.z, l.yaw, l.pitch, l.beam});
   return {{"lights", lights},
           {"lights_fixed_to", r.lights_head_fixed ? "head" : "world"},
           {"screen", {{"monitor", r.screen_monitor}, {"distance_mm", r.screen_distance_mm}, {"width_mm", r.screen_width_mm}}},
@@ -510,7 +581,9 @@ bool from_json(const Json& j, RigShared& r) {
   if (const auto it = j.find("lights"); it != j.end() && it->is_array()) {
     out.lights.clear();
     for (const auto& l : *it) {
-      if (l.is_array() && l.size() == 3) out.lights.push_back({l[0].get<double>(), l[1].get<double>(), l[2].get<double>()});
+      if (l.is_array() && l.size() == 6) {
+        out.lights.push_back({l[0].get<double>(), l[1].get<double>(), l[2].get<double>(), l[3].get<double>(), l[4].get<double>(), l[5].get<double>()});
+      }
     }
   }
   if (const auto it = j.find("screen"); it != j.end() && it->is_object()) {

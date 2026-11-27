@@ -79,8 +79,8 @@ void register_builtin_sources() {
       {"rendered",
        "Use realistic synthetic eyes: a physical eye model (Le Grand's eye, iris, lids, lashes), ray traced, with "
        "exact ground truth (RENDERED-EYE-SPEC). Their settings are source.rendered.*.",
-       // It draws its own arrangement until it draws the rig's (PLUGINS-SPEC 8.15, step 2): the count it is given is checked at Start.
-       [](const nlohmann::json&, int) { return std::make_unique<RenderedEyeSource>(); },
+       // It draws the rig's cameras and lights, handed to it at Start (PLUGINS-SPEC 8.15): the count it is given is the rig's.
+       [](const nlohmann::json&, int cameras) { return std::make_unique<RenderedEyeSource>(RenderedEyeParams{}, cameras); },
        {},
        "Realistic synthetic eyes",
        "A ray-traced eye: refraction, Purkinje images, iris, lids; exact ground truth",
