@@ -1579,19 +1579,22 @@ std::optional<RigShared> RenderedEyeSource::rig_shared() const {
     return shared;
   }
   shared.lights_head_fixed = !on_world(p);
-  // Each LED is aimed at the eye of the camera it belonged to (the point between the eyes for a camera that sees both): an LED two cameras
-  // share is one light, aimed at the nearer of their eyes.
-  auto nearer = [](const RigLight& l, const Vec3& a, const Vec3& b) {
-    auto d2 = [&](const Vec3& e) { return (e.x - l.x) * (e.x - l.x) + (e.y - l.y) * (e.y - l.y) + (e.z - l.z) * (e.z - l.z); };
+  // Each LED is aimed at the eye of the camera it belonged to (the point between the eyes for a camera that sees both), as the Rig tab's Aim options
+  // aim (the typical head's pupils): an LED two cameras share is one light, aimed at the nearer of their eyes.
+  auto nearer = [](const RigLight& l, AimAt a, AimAt b) {
+    auto d2 = [&](AimAt t) {
+      const Vec3 e = aim_place(t);
+      return (e.x - l.x) * (e.x - l.x) + (e.y - l.y) * (e.y - l.y) + (e.z - l.z) * (e.z - l.z);
+    };
     return d2(b) < d2(a) ? b : a;
   };
-  std::vector<Vec3> aimed;
+  std::vector<AimAt> aimed;
   for (int c = 0; c < rendered_camera_count(p); ++c) {
     const RenderedRig g = rendered_rig(p, c);
     const auto eyes = rendered_eyes_of(p, c);
     // Each LED is placed from the eye its camera sees, or from the point between the eyes.
     const double side = eyes.size() == 1 ? (eyes[0].eye == Eye::Left ? 0.5 : -0.5) * p.ipd : 0.0;
-    const Vec3 target{.x = 0.0, .y = side, .z = 0.0};
+    const AimAt target = eyes.size() == 1 ? (eyes[0].eye == Eye::Left ? AimAt::LeftEye : AimAt::RightEye) : AimAt::Between;
     for (int k = 0; k < g.leds; ++k) {
       const auto& l = g.led[static_cast<std::size_t>(k)];
       const double ch = std::cos(l.azimuth * kRadPerDeg), sh = std::sin(l.azimuth * kRadPerDeg);
@@ -1604,14 +1607,14 @@ std::optional<RigShared> RenderedEyeSource::rig_shared() const {
         shared.lights.push_back(light);
         aimed.push_back(target);
       } else {
-        Vec3& was = aimed[static_cast<std::size_t>(same - shared.lights.begin())];
+        AimAt& was = aimed[static_cast<std::size_t>(same - shared.lights.begin())];
         was = nearer(light, was, target);
       }
     }
   }
   for (std::size_t i = 0; i < shared.lights.size(); ++i) {
     const RigLight& l = shared.lights[i];
-    shared.lights[i] = light_aimed_at(l.x, l.y, l.z, aimed[i]);
+    shared.lights[i] = light_aimed_at(l.x, l.y, l.z, aim_place(aimed[i]));
   }
   return shared;
 }

@@ -128,11 +128,9 @@ CameraRig camera_facing(CameraRig rig, const Vec3& eye, double distance, double 
   rig.y = eye.y - distance * ce * sa;
   rig.z = eye.z + distance * se;
   // Its axis on that eye's pupil, looking straight ahead.
-  const double fx = eye.x + EyeShape{}.pupil_distance_mm - rig.x, fy = eye.y - rig.y, fz = eye.z - rig.z;
-  const double n = std::sqrt(fx * fx + fy * fy + fz * fz);
-  if (!(n > 0)) return rig;
-  rig.pitch = std::asin(std::clamp(fz / n, -1.0, 1.0)) / kRadPerDeg;
-  rig.yaw = std::atan2(-fy, fx) / kRadPerDeg;
+  const AimAngles aim = aim_angles({.x = rig.x, .y = rig.y, .z = rig.z}, {.x = eye.x + EyeShape{}.pupil_distance_mm, .y = eye.y, .z = eye.z});
+  rig.yaw = aim.yaw;
+  rig.pitch = aim.pitch;
   return rig;
 }
 
@@ -427,13 +425,15 @@ Vec3 light_axis(const RigLight& l) {
 }
 
 Vec3 aim_place(AimAt target) {
+  // The pupil of the typical eye looking straight ahead, as camera_facing() aims at it.
   const EyePlaces eyes = usual_eye_places();
+  const double pupil = EyeShape{}.pupil_distance_mm;
   switch (target) {
-    case AimAt::LeftEye: return eyes[0];
-    case AimAt::RightEye: return eyes[1];
+    case AimAt::LeftEye: return Vec3{.x = eyes[0].x + pupil, .y = eyes[0].y, .z = eyes[0].z};
+    case AimAt::RightEye: return Vec3{.x = eyes[1].x + pupil, .y = eyes[1].y, .z = eyes[1].z};
     case AimAt::Between: break;
   }
-  return Vec3{.x = 0.0, .y = 0.0, .z = 0.0};
+  return Vec3{.x = pupil, .y = 0.0, .z = 0.0};
 }
 
 AimAngles aim_angles(const Vec3& from, const Vec3& at) {

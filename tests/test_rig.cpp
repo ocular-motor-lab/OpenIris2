@@ -93,11 +93,10 @@ TEST_CASE("rig: a light points as a camera does, and a light added by hand is ai
   CHECK_THAT(axis.y, WithinAbs(dy / n, 1e-9));
   CHECK_THAT(axis.z, WithinAbs(dz / n, 1e-9));
   CHECK(aimed.beam == kDefaultLightBeamDeg);
-  // One added by hand: at the nearer of the eyes' usual places (the left eye is at +y).
-  const EyePlaces usual = usual_eye_places();
+  // One added by hand: at the nearer of the eyes' usual pupils (the left eye is at +y).
   for (const double y : {40.0, -40.0}) {
     const RigLight added = light_aimed_at_nearest_eye(35, y, -16);
-    const Vec3& eye = y > 0 ? usual[0] : usual[1];
+    const Vec3 eye = aim_place(y > 0 ? AimAt::LeftEye : AimAt::RightEye);
     const Vec3 a = light_axis(added);
     const double ex = eye.x - 35, ey = eye.y - y, ez = eye.z + 16, en = std::sqrt(ex * ex + ey * ey + ez * ez);
     CHECK_THAT(a.x, WithinAbs(ex / en, 1e-9));
@@ -112,7 +111,8 @@ TEST_CASE("rig: the interface's aim options are angles: what they fill in, and w
   const EyePlaces usual = usual_eye_places();
   CHECK(aim_place(AimAt::LeftEye).y == usual[0].y);
   CHECK(aim_place(AimAt::RightEye).y == usual[1].y);
-  CHECK(aim_place(AimAt::Between).x == 0);
+  CHECK(aim_place(AimAt::Between).x == EyeShape{}.pupil_distance_mm);  // the pupils', as a camera facing an eye aims
+  CHECK(aim_place(AimAt::LeftEye).x == EyeShape{}.pupil_distance_mm);
   for (const AimAt target : {AimAt::LeftEye, AimAt::RightEye, AimAt::Between}) {
     const AimAngles a = aim_angles(at, aim_place(target));
     // What is stored is these two numbers, and reading them back finds the option, also when they were written rounded or a turn apart.
@@ -127,6 +127,15 @@ TEST_CASE("rig: the interface's aim options are angles: what they fill in, and w
   // Nearer: a light on the left of the head is at the left eye, one on the right at the right eye.
   CHECK(nearer_eye({.x = 35, .y = 40, .z = -16}) == AimAt::LeftEye);
   CHECK(nearer_eye({.x = 35, .y = -40, .z = -16}) == AimAt::RightEye);
+  // A camera facing an eye (camera_facing, what a camera starts as) reads as that option, and its aim is the same computation.
+  for (const int eye : {0, 1, 2}) {
+    const CameraRig r = default_camera_rig(eye);
+    const AimAt want = eye == 0 ? AimAt::LeftEye : eye == 1 ? AimAt::RightEye : AimAt::Between;
+    CHECK(aim_target_of({.x = r.x, .y = r.y, .z = r.z}, r.yaw, r.pitch) == want);
+  }
+  const CameraRig below = camera_facing(CameraRig{}, usual_eye_places()[0], 70, 20, -15);
+  CHECK(aim_target_of({.x = below.x, .y = below.y, .z = below.z}, below.yaw, below.pitch) == AimAt::LeftEye);
+  CHECK(aim_target_of({.x = CameraRig{}.x, .y = CameraRig{}.y, .z = CameraRig{}.z}, CameraRig{}.yaw, CameraRig{}.pitch) == AimAt::Between);
   // Facing the target from where it is: the angles a camera has with no direction (180 and 0).
   const AimAngles here = aim_angles(aim_place(AimAt::Between), aim_place(AimAt::Between));
   CHECK(here.yaw == 180);

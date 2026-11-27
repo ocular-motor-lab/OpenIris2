@@ -3780,6 +3780,8 @@ class App {
       const std::string p = oi::camera_rig_prefix(c.n);
       const size_t cut = p.size();
       rows("##place", {p + "fixed_to", p + "mirror", p + "rotation", p + "x", p + "y", p + "z", p + "yaw", p + "pitch", p + "roll"}, cut);
+      const int yaw_row = snap->index_of(p + "yaw");
+      draw_camera_aim_row(c, p, yaw_row >= 0 && yaw_row < static_cast<int>(descs.size()) && setting_locked(descs[static_cast<std::size_t>(yaw_row)]));
       rows("##lens", {p + "focal_px", p + "sensor_width", p + "sensor_height"}, cut);
       if (ImGui::TreeNode("Lens center and distortion")) {
         rows("##distortion", {p + "principal_x", p + "principal_y", p + "k1", p + "k2", p + "k3", p + "p1", p + "p2"}, cut);
@@ -5049,11 +5051,33 @@ class App {
   }
   /// Changes a group's parts as one change.
   void set_group(const oi::GroupDesc& g, const std::vector<oi::Value>& values) {
+    std::vector<oi::Value> next = values;
+    if (g.kind == oi::GroupKind::Place && g.camera >= 0) reaim_moved_camera(g, next);
     std::vector<std::pair<std::string, oi::Value>> list;
-    for (std::size_t k = 0; k < g.parts.size() && k < values.size(); ++k) list.emplace_back(g.parts[k].second, values[k]);
+    for (std::size_t k = 0; k < g.parts.size() && k < next.size(); ++k) list.emplace_back(g.parts[k].second, next[k]);
     client_->set_together(list, [this](const oi::Client::Reply& r) {
       if (!r.ok) notify(r.error, true);
     });
+  }
+  /// A camera that points at an eye (its yaw and pitch are what the Aim control gives from where it is) keeps pointing at it when its place is edited (UI-SPEC
+  /// 13.3): `next`, a Pose group's six values (x, y, z, yaw, pitch, roll) as asked for, gets its yaw and pitch aimed again when x, y or z changed and the angles
+  /// did not. A camera that points elsewhere keeps its angles. Only an edit here does it: a calibration that moves a camera is the engine's.
+  void reaim_moved_camera(const oi::GroupDesc& g, std::vector<oi::Value>& next) {
+    if (g.parts.size() != 6 || next.size() != 6) return;
+    const auto snap = client_->settings()->snapshot();
+    std::array<double, 6> was{}, now{};
+    for (std::size_t k = 0; k < 6; ++k) {
+      const int i = snap->index_of(g.parts[k].second);
+      if (i < 0) return;
+      was[k] = as_number(snap->value(i));
+      now[k] = as_number(next[k]);
+    }
+    if ((now[0] == was[0] && now[1] == was[1] && now[2] == was[2]) || now[3] != was[3] || now[4] != was[4]) return;
+    const std::optional<oi::AimAt> pointed = oi::aim_target_of({was[0], was[1], was[2]}, was[3], was[4]);
+    if (!pointed) return;
+    const oi::AimAngles a = oi::aim_angles({now[0], now[1], now[2]}, oi::aim_place(*pointed));
+    next[3] = a.yaw;
+    next[4] = a.pitch;
   }
   static std::string units_shown(const std::string& units) { return units == "deg" ? "\xC2\xB0" : units; }
 
@@ -5427,11 +5451,13 @@ class App {
     return out;
   }
 
-  /// Where something points (UI-SPEC 13.3; a light's now, a camera's later): the stored yaw and pitch, with a choice over them. The combo shows the option the
-  /// angles match (the typical head's left eye, right eye or the point between the eyes, from `at`), else *Custom angle*, which has the two numbers; choosing an
-  /// eye writes the angles that point at it from `at`. Nothing is kept but the angles (and a bit of this window's state: Custom picked while the angles match an
-  /// eye). `path` is the setting the angles belong to, for the drag's undo bracket. True when they changed.
-  bool draw_aim_control(const char* id, const std::string& path, double& yaw, double& pitch, const oi::Vec3& at, float width, bool& engaged) {
+  /// Where something points (UI-SPEC 13.3; a light's and a camera's): the stored yaw and pitch, with a choice over them. The combo shows the option the
+  /// angles match (the typical head's left eye, right eye or the point between the eyes, from `at`), else *Custom angle*, which has the two numbers (unless
+  /// `with_angles` is false: the caller has them in rows of their own); choosing an eye writes the angles that point at it from `at`. Nothing is kept but the
+  /// angles (and a bit of this window's state: Custom picked while the angles match an eye). `path` is the setting the angles belong to, for the drag's undo
+  /// bracket. True when they changed.
+  bool draw_aim_control(const char* id, const std::string& path, double& yaw, double& pitch, const oi::Vec3& at, float width, bool& engaged,
+                        bool with_angles = true) {
     static const char* const kNames[] = {"At the left eye", "At the right eye", "At the point between the eyes", "Custom angle"};
     ImGui::PushID(id);
     ImGuiStorage* const store = ImGui::GetStateStorage();
@@ -5440,7 +5466,8 @@ class App {
     const bool custom = !matched || store->GetInt(picked_custom, 0) != 0;
     bool changed = false;
     const float gap = ImGui::GetStyle().ItemSpacing.x;
-    const float combo_w = custom ? std::max(120.0f, width * 0.42f) : width;
+    const bool numbers = custom && with_angles;
+    const float combo_w = numbers ? std::max(120.0f, width * 0.42f) : width;
     ImGui::SetNextItemWidth(combo_w);
     if (ImGui::BeginCombo("##aim", kNames[custom ? 3 : static_cast<int>(*matched)])) {
       for (int k = 0; k < 4; ++k) {
@@ -5460,7 +5487,7 @@ class App {
       ui::tooltip("%s", "Fills in the yaw and pitch for the typical head's left eye, right eye or the point between the eyes (not this subject's measured eyes), "
                         "or lets you type them: yaw + toward the subject's right, pitch + up, 180 and 0 facing the subject, as a camera's.");
     }
-    if (custom) {
+    if (numbers) {
       const float box = std::max(44.0f, (width - combo_w - 2 * gap) / 2);
       for (double* angle : {&yaw, &pitch}) {
         ImGui::SameLine(0, gap);
@@ -5475,6 +5502,28 @@ class App {
     }
     ImGui::PopID();
     return changed;
+  }
+
+  /// A camera's Aim, a row under its Pose (UI-SPEC 13.3): the combo over its yaw and pitch, which the Pose row has, written together when an eye is chosen.
+  void draw_camera_aim_row(const RigCamera& c, const std::string& prefix, bool locked) {
+    if (!ImGui::BeginTable("##aim", 2, ImGuiTableFlags_SizingStretchProp)) return;
+    ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.46f);
+    ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.54f);
+    ImGui::TableNextRow();
+    ImGui::TableSetColumnIndex(0);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Aim");
+    ImGui::TableSetColumnIndex(1);
+    double yaw = c.rig.yaw, pitch = c.rig.pitch;
+    bool engaged = false;
+    ImGui::BeginDisabled(locked);
+    if (draw_aim_control("camera-aim", prefix + "yaw", yaw, pitch, {c.rig.x, c.rig.y, c.rig.z}, ImGui::GetContentRegionAvail().x, engaged, false)) {
+      client_->set_together({{prefix + "yaw", yaw}, {prefix + "pitch", pitch}}, [this](const oi::Client::Reply& r) {
+        if (!r.ok) notify(r.error, true);
+      });
+    }
+    ImGui::EndDisabled();
+    ImGui::EndTable();
   }
 
   /// The rig's lights (UI-SPEC 13.3): per light its place (forward, left, up), its beam, with a button to remove it, and under them where it points (the

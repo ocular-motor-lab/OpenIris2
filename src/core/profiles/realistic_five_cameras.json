@@ -82,7 +82,7 @@
     "rig.camera4.yaw": -169.7845096282084,
     "rig.camera4.z": -129.40952255126038,
     "rig.cameras": 5,
-    "rig.lights": "483 0 -79.4 180 9.33531 37",
+    "rig.lights": "483 0 -79.4 -180 9.53701 37",
     "rig.lights_fixed_to": "world",
     "source.rendered.camera0.roi.height": 160,
     "source.rendered.camera0.roi.width": 640,

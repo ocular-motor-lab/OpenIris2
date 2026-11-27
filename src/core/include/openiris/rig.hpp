@@ -52,8 +52,9 @@ struct RigLight {
 /// The light's axis in the rig's frame, a unit vector (a camera's forward for the same yaw and pitch).
 [[nodiscard]] Vec3 light_axis(const RigLight& light);
 
-/// Where the interface points something without typing angles (a light's aim now, a camera's later): the typical head's left eye, its right eye or the point
-/// between the eyes (the rig's origin), never this subject's measured eyes. It is how the interface fills in yaw and pitch: what is stored is the angles.
+/// Where the interface points something without typing angles (a light's or a camera's aim): the pupil of the typical head's left eye, of its right eye, or the point
+/// between them, the eyes looking straight ahead as camera_facing() aims at them, never this subject's measured eyes. It is how the interface fills in yaw and pitch:
+/// what is stored is the angles.
 enum class AimAt : std::uint8_t { LeftEye, RightEye, Between };
 /// A direction as a camera's yaw and pitch (deg; SPEC 9.3).
 struct AimAngles {
