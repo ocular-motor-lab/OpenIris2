@@ -1,9 +1,10 @@
 // Monitor (UI-SPEC 6): the eyes small on the left; on the right the trace panels, each with its
 // key, its y axis (Range, Zero), up, down and remove, one time window, saccades and blinks shaded
-// and other programs' events as ticks. The panels and the axes belong to the engine
-// (`monitor.panels`), so a remote interface and the app show the same.
+// and other programs' events as ticks. The layout (the panels, their axes, the hidden lines) is this
+// browser's own, kept in localStorage by profile: it starts as the profile's panels and is never
+// written to the engine, so it never ends up in a profile.
 import { S, rpc, bus, isIdle, engineNow } from "./state.js";
-import { h, fmt, css, toast } from "./ui.js";
+import { h, fmt, css } from "./ui.js";
 import { drawImage, setImages } from "./images.js";
 
 const WINDOWS = [2, 5, 10];
@@ -12,7 +13,7 @@ let windowS = Number(localStorage.getItem(WINDOW)) || 10;
 const hidden = new Set(JSON.parse(localStorage.getItem(HIDDEN) || "[]"));
 
 let thumbsHost, panelsHost, addHost; const thumbs = {};
-let kinds = [], panels = [], lines = {}, axes = {}, produced = [];
+let kinds = [], panels = [], lines = {}, axes = {}, produced = [], profileLines = {};
 let charts = [], traces = null; const lastView = {}, evs = [];
 
 export function initMonitor(el) {
@@ -37,22 +38,31 @@ export function initMonitor(el) {
 }
 
 // ---- what the engine says of the panels ------------------------------------------------------
-function apply(m) {
-  if (m.kinds) kinds = m.kinds;
-  panels = m.panels || panels; axes = m.axes || {}; lines = m.lines || {};
-  build();
+const layoutKey = () => "openiris2.monitor_layout." + (S.profile.current || "");
+const saveLayout = () => { localStorage.setItem(layoutKey(), JSON.stringify({ panels, axes })); build(); };
+// The lines a panel plots: a kind's, from its declaration (`{eye}` is each eye), else the engine's for a
+// panel the profile itself has (an output by its ID).
+function linesOf(id) {
+  const k = kinds.find((x) => x.id === id);
+  if (!k) return profileLines[id] || [];
+  return k.lines.flatMap((l) => (l.eye === "" ? ["left", "right"] : [l.eye]).map((eye) => ({
+    column: l.column.replace("{eye}", eye), eye, label: l.label || (eye === "left" ? "Left eye" : "Right eye") })));
 }
 export async function loadPanels() {
   const [m, o] = await Promise.all([rpc.call("monitor.panels"), rpc.call("outputs.produced").catch(() => ({ outputs: [] }))]);
-  produced = o.outputs || []; apply(m);
+  produced = o.outputs || []; kinds = m.kinds || []; profileLines = m.lines || {};
+  let mine = null; try { mine = JSON.parse(localStorage.getItem(layoutKey())); } catch { /* none kept */ }
+  panels = mine?.panels || m.panels || []; axes = mine?.axes || (mine ? {} : m.axes || {});
+  lines = Object.fromEntries(panels.map((id) => [id, linesOf(id)]));
+  build();
 }
 export async function showMonitor() {
   setImages({ rate: 5, format: "raw", eyes: ["left", "right"] });
   try { const r = await rpc.call("events.recent", {}); evs.length = 0; evs.push(...(r.events || [])); } catch { /* the stream fills it */ }
   build();
 }
-const setPanels = (list) => rpc.call("monitor.panels", { panels: list }).then(apply).catch((e) => toast(e.message));
-const setAxes = (all) => rpc.call("monitor.panels", { axes: all }).then(apply).catch(() => {});
+const setPanels = (list) => { panels = list; lines = Object.fromEntries(panels.map((id) => [id, linesOf(id)])); axes = Object.fromEntries(Object.entries(axes).filter(([id]) => panels.includes(id))); saveLayout(); };
+const setAxes = (all) => { axes = all; saveLayout(); };
 
 // ---- the panels --------------------------------------------------------------------------------
 const kindOf = (id) => kinds.find((k) => k.id === id) || { id, title: id, units: "", help: "" };
@@ -102,10 +112,8 @@ function axis(c, part) {   // on: keep what is shown now; off: back to fitting t
 }
 function zoom(c, f) { const all = { ...axes }; all[c.id] = { ...all[c.id], span: all[c.id].span * f }; setAxes(all); }
 
-function buildAdd() {   // the kinds whose measure is being produced, then any other output by its ID
-  const covered = new Set(kinds.map((k) => k.output));
-  const kindItems = kinds.filter((k) => produced.includes(k.output) && !panels.includes(k.id));
-  const others = produced.filter((o) => o !== "image" && !covered.has(o) && !panels.includes(o));
+function buildAdd() {   // the kinds whose measure is being produced (an output by its ID needs the engine to name its lines: not yet)
+  const kindItems = kinds.filter((k) => produced.includes(k.output) && !panels.includes(k.id)), others = [];
   const menu = h("div", { class: "addmenu", hidden: true },
     kindItems.map((k) => h("div", { class: "item", title: k.help, onclick: () => add(k.id) }, h("span", { textContent: k.title }), h("small", { textContent: k.units }))),
     others.length ? h("div", { class: "groupname", textContent: "Other outputs" }) : "",
