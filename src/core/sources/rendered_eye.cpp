@@ -479,7 +479,7 @@ struct Scene {
   /// optical frame's origin moves.
   V3 shift{0, 0, 0};
   int nleds = 0;
-  std::array<Light, 4> leds{};
+  std::array<Light, kRenderedMaxLights> leds{};
   double pupil_r = 2;
   Lids lids;
   double ambient = 0;
@@ -977,8 +977,8 @@ Scene make_scene(const RenderedEyeParams& p, int camera, Eye eye, const Rendered
   // The orbit opens toward the temporal side by orbit_h and up by orbit_v: the lids and the face are in its frame, Le Grand's straight ahead.
   sc.orbit = fick_matrix(-sc.nasal_sign * p.geometry.orbit_h, p.geometry.orbit_v, 0.0);
   sc.orbit_t = sc.orbit.t();
-  sc.width = p.width;
-  sc.height = p.height;
+  sc.width = rendered_camera_width(p, camera);
+  sc.height = rendered_camera_height(p, camera);
   // Where the rig is placed from, in this eye's frame: its center of rotation, or for a camera
   // that sees both eyes, the point midway between them (toward the nose: the subject's right, −y,
   // for the left eye).
@@ -1005,8 +1005,8 @@ Scene make_scene(const RenderedEyeParams& p, int camera, Eye eye, const Rendered
   c.right = unroll * c.right;
   c.down = unroll * c.down;
   c.f = rig.focal_length / (rig.pixel_size * 1e-3);
-  c.cx = (p.width - 1) / 2.0;
-  c.cy = (p.height - 1) / 2.0;
+  c.cx = (sc.width - 1) / 2.0;
+  c.cy = (sc.height - 1) / 2.0;
 
   // The eye's orientation: Listing's law or Fick, then kappa to the optical axis.
   if (s.listing) {
@@ -1034,13 +1034,23 @@ Scene make_scene(const RenderedEyeParams& p, int camera, Eye eye, const Rendered
   sc.lids.lower_mid = s.lower_lid;
   sc.ambient = kAmbient * kE0 * p.led_power;
 
-  // The lights.
-  sc.nleds = std::clamp(rig.leds, 0, 4);
+  // The lights: the rig's, all of them (given), or this camera's own (a rendered setup's).
+  sc.nleds = std::clamp(p.given ? p.given_lights : rig.leds, 0, kRenderedMaxLights);
   for (int j = 0; j < sc.nleds; ++j) {
-    const RenderedLed& led = rig.led[static_cast<std::size_t>(j)];
     Light& l = sc.leds[static_cast<std::size_t>(j)];
-    const double dist = std::max(led.distance, sc.geo.lid_r + sc.geo.s);
-    l.h = unroll * (origin + dist * fick_dir(led.azimuth, led.elevation) - off);
+    double dist = 0;
+    if (p.given) {
+      // In the rig's frame; the eye's own frame has the subject's eye at its origin. No nearer than the lids' sphere.
+      const Vec3& at_rig = p.light_at[static_cast<std::size_t>(j)];
+      V3 h = V3{at_rig.x - at.x, at_rig.y - at.y, at_rig.z - at.z};
+      const double n = norm(h);
+      dist = std::max(n, sc.geo.lid_r + sc.geo.s);
+      l.h = unroll * (n > 0 ? (dist / n) * h : V3{dist, 0, 0});
+    } else {
+      const RenderedLed& led = rig.led[static_cast<std::size_t>(j)];
+      dist = std::max(led.distance, sc.geo.lid_r + sc.geo.s);
+      l.h = unroll * (origin + dist * fick_dir(led.azimuth, led.elevation) - off);
+    }
     l.o = sc.R_oh * (l.h - sc.shift);
     l.normal_o = sc.R_oh * normalize(-l.h);
     l.axis_h = normalize(-l.h);
@@ -1370,7 +1380,17 @@ const char* to_string(RenderedCameraRig r) {
 
 const char* to_string(RenderedModel m) { return m == RenderedModel::Simple ? "simple" : "ray traced"; }
 
+int rendered_camera_width(const RenderedEyeParams& p, int camera) {
+  const int w = p.given && camera >= 0 && camera < kRenderedMaxCameras ? p.cameras[static_cast<std::size_t>(camera)].width : 0;
+  return w > 0 ? w : p.width;
+}
+int rendered_camera_height(const RenderedEyeParams& p, int camera) {
+  const int h = p.given && camera >= 0 && camera < kRenderedMaxCameras ? p.cameras[static_cast<std::size_t>(camera)].height : 0;
+  return h > 0 ? h : p.height;
+}
+
 int rendered_camera_count(const RenderedEyeParams& p) {
+  if (p.given) return p.given_cameras;
   switch (p.rig) {
     case RenderedCameraRig::OnePerEye: return 2;
     case RenderedCameraRig::OneEye: return 1;
@@ -1383,7 +1403,14 @@ int rendered_camera_count(const RenderedEyeParams& p) {
 
 std::vector<RenderedEyeView> rendered_eyes_of(const RenderedEyeParams& p, int camera) {
   if (camera < 0 || camera >= rendered_camera_count(p)) return {};
-  const int w = p.width;
+  const int w = rendered_camera_width(p, camera);
+  if (p.given) {
+    const auto& cam = p.cameras[static_cast<std::size_t>(camera)];
+    if (cam.sees_left && cam.sees_right) return {{Eye::Left, w / 2, w}, {Eye::Right, 0, w / 2}};
+    if (cam.sees_left) return {{Eye::Left, 0, w}};
+    if (cam.sees_right) return {{Eye::Right, 0, w}};
+    return {};
+  }
   switch (p.rig) {
     case RenderedCameraRig::OnePerEye: return {{camera == 0 ? Eye::Left : Eye::Right, 0, w}};
     case RenderedCameraRig::OneEye: return {{p.rig_eye, 0, w}};
@@ -1463,56 +1490,54 @@ CameraRig rendered_camera_rig(const RenderedEyeParams& p, int camera) {
   const double m = g.mirror ? -1.0 : 1.0;
   set_camera_orientation(r, g.forward, Vec3{.x = m * g.right.x, .y = m * g.right.y, .z = m * g.right.z});
   r.focal_px = g.focal_length / (g.pixel_size * 1e-3);
-  r.sensor_width = p.width;  // the lens's axis at its center, as make_scene draws
-  r.sensor_height = p.height;
+  r.sensor_width = rendered_camera_width(p, camera);  // the lens's axis at its center, as make_scene draws
+  r.sensor_height = rendered_camera_height(p, camera);
   r.calibration = CameraKnown::Typed;  // exact: the camera that draws them (PLUGINS-SPEC 8.14 (d))
   return r;
 }
 
+namespace {
+/// A pose's axes as the rendered camera draws them (the rig's image axes, a mirror's included).
+void pose_camera(RenderedCameraParams& cam, const CameraRig& rig) {
+  const oi::Camera c = rig_camera(rig);
+  cam.posed = true;
+  cam.position = c.position();
+  cam.forward = c.forward();
+  cam.right = c.image_right();
+  cam.down = c.down();
+  cam.mirror = rig.mirror;
+  cam.pixel_size = 6.0;  // a lens in pixels: its focal length on the pixels the renderer takes
+  cam.focal_length = rig.focal_px * cam.pixel_size * 1e-3;
+  cam.width = rig.sensor_width;
+  cam.height = rig.sensor_height;
+}
+}  // namespace
+
 RigPreviewImage rendered_rig_preview(const RigPreviewRequest& q) {
   RigPreviewImage out;
   if (!q.left && !q.right) return out;
+  // One camera of the rig, given as the source is given it: where its pose puts it and aimed where it points (PLUGINS-SPEC 8.14), the
+  // eye in its image wherever that puts it, and every light of the rig.
   RenderedEyeParams p;
   p.width = std::clamp(q.width, 16, 2048);
   p.height = std::clamp(q.height, 16, 2048);
-  p.setup = RenderedSetup::Custom;
-  p.lights = RenderedLights::Custom;
   p.noise = 0;
   p.motion = 0;
   p.blinks = 0;
   p.samples = 2;
   p.ipd = kTypicalEyeDistanceMm;  // the preview's eyes: a typical head's (PLUGINS-SPEC 8.14)
-  const bool both = q.left && q.right;
-  if (both) {
-    p.rig = RenderedCameraRig::BothEyes;
-  } else {
-    p.rig = RenderedCameraRig::OneEye;
-    p.rig_eye = q.left ? Eye::Left : Eye::Right;
-  }
+  p.given = true;
+  p.given_cameras = 1;
   auto& cam = p.cameras[0];
-  const double side = both ? 0.0 : (q.left ? 0.5 : -0.5) * p.ipd;
-  // The camera where its pose puts it, aimed where its pose points (PLUGINS-SPEC 8.14): the eye in
-  // its image wherever that puts it.
-  {
-    const oi::Camera c = rig_camera(q.camera);
-    cam.posed = true;
-    cam.position = c.position();
-    cam.forward = c.forward();
-    cam.right = c.image_right();
-    cam.down = c.down();
-    cam.distance = std::sqrt(q.camera.x * q.camera.x + (q.camera.y - side) * (q.camera.y - side) + q.camera.z * q.camera.z);
-  }
-  cam.mirror = q.camera.mirror;
-  cam.focal_length = q.camera.focal_px * cam.pixel_size * 1e-3;  // the rig's, on the rendered camera's pixels
+  pose_camera(cam, q.camera);
+  cam.width = p.width;  // the image the preview asked for (the camera's lens is scaled to it)
+  cam.height = p.height;
+  cam.sees_left = q.left;
+  cam.sees_right = q.right;
   cam.roi = {};
-  // The rig's lights, seen from the eye this camera sees (or the point between the eyes), at most 4.
-  cam.leds = 0;
   for (const auto& l : q.shared.lights) {
-    if (cam.leds >= 4) break;
-    const double x = l.x, y = l.y - side, z = l.z;
-    const double d = std::sqrt(x * x + y * y + z * z);
-    if (!(d > 1)) continue;
-    cam.led[static_cast<std::size_t>(cam.leds++)] = {std::atan2(-y, x) * kDegPerRad, std::asin(std::clamp(z / d, -1.0, 1.0)) * kDegPerRad, d};
+    if (p.given_lights >= kRenderedMaxLights) break;
+    p.light_at[static_cast<std::size_t>(p.given_lights++)] = Vec3{.x = l.x, .y = l.y, .z = l.z};
   }
   // Each eye looks at the display's center, straight ahead from the point between the eyes.
   std::array<RenderedEyeState, kEyeCount> states{};
@@ -1539,6 +1564,10 @@ RigPreviewImage rendered_rig_preview(const RigPreviewRequest& q) {
 std::optional<RigShared> RenderedEyeSource::rig_shared() const {
   const RenderedEyeParams p = params();
   RigShared shared;
+  if (p.given) {
+    for (int j = 0; j < p.given_lights; ++j) shared.lights.push_back({p.light_at[static_cast<std::size_t>(j)].x, p.light_at[static_cast<std::size_t>(j)].y, p.light_at[static_cast<std::size_t>(j)].z});
+    return shared;
+  }
   shared.lights_head_fixed = !on_world(p);
   for (int c = 0; c < rendered_camera_count(p); ++c) {
     const RenderedRig g = rendered_rig(p, c);
@@ -1571,6 +1600,20 @@ std::string RenderedEyeSource::camera_key(int camera) const {
 
 RenderedRig rendered_rig(const RenderedEyeParams& p, int camera) {
   RenderedRig r;
+  if (p.given) {
+    // The rig's camera (PLUGINS-SPEC 8.15): where its pose puts it, its lens and its mirror; the lights are the rig's, in the params.
+    const auto& cam = p.cameras[static_cast<std::size_t>(std::clamp(camera, 0, kRenderedMaxCameras - 1))];
+    r.mirror = cam.mirror;
+    r.focal_length = cam.focal_length;
+    r.pixel_size = cam.pixel_size;
+    r.leds = 0;
+    r.led_radius = p.led_radius;
+    r.position = cam.position;
+    r.forward = cam.forward;
+    r.right = cam.right;
+    r.down = cam.down;
+    return r;
+  }
   const auto eyes = rendered_eyes_of(p, camera);
   const bool both = eyes.size() > 1;
   // The temporal side's azimuth sign (a camera that sees both eyes: the subject's right).
@@ -2249,7 +2292,9 @@ void render_rendered_camera(Frame& frame, const RenderedEyeParams& p, int camera
   for (const auto& view : rendered_eyes_of(p, camera)) {
     parts.push_back({make_scene(p, camera, view.eye, states[static_cast<std::size_t>(index(view.eye))]), view.x0, view.x1});
   }
-  if (parts.empty()) parts.push_back({make_scene(p, camera, first_eye(p, camera), states[0]), 0, p.width});
+  // A camera that sees no eye (the rig's, which sees something else) shows the sensor's noise on black.
+  const bool dark = parts.empty() && p.given;
+  if (parts.empty() && !dark) parts.push_back({make_scene(p, camera, first_eye(p, camera), states[0]), 0, rendered_camera_width(p, camera)});
   if (p.model == RenderedModel::Simple) {
     std::vector<SimplePart> simple;
     for (const Part& part : parts) {
@@ -2284,7 +2329,7 @@ void render_rendered_camera(Frame& frame, const RenderedEyeParams& p, int camera
   ids.assign(n, 0u);
 
   // One ray per pixel.
-  parallel_rows(h, threads, [&](int y0, int y1) {
+  if (!dark) parallel_rows(h, threads, [&](int y0, int y1) {
     for (int y = y0; y < y1; ++y) {
       for (int x = 0; x < w; ++x) {
         const Sample smp = shade(scene(roi.x + x), roi.x + x, roi.y + y);
@@ -2297,7 +2342,7 @@ void render_rendered_camera(Frame& frame, const RenderedEyeParams& p, int camera
 
   // Edges and small reflections: more rays.
   const int ns = std::clamp(p.samples, 1, 8);
-  if (ns > 1) {
+  if (ns > 1 && !dark) {
     std::vector<Rect> windows;
     for (const Part& part : parts) {
       const Scene& sc = part.sc;
@@ -2449,40 +2494,66 @@ void render_rendered_camera(Frame& frame, const RenderedEyeParams& p, int camera
 
 Rect rendered_roi(const RenderedEyeParams& p, int camera) {
   const Rect& r = p.cameras[static_cast<std::size_t>(std::clamp(camera, 0, kRenderedMaxCameras - 1))].roi;
-  if (r.width <= 0 || r.height <= 0) return Rect{0, 0, p.width, p.height};
+  const int sw = rendered_camera_width(p, camera), sh = rendered_camera_height(p, camera);
+  if (r.width <= 0 || r.height <= 0) return Rect{0, 0, sw, sh};
   constexpr int kMin = 16;
-  const int w = std::clamp(r.width, kMin, p.width);
-  const int h = std::clamp(r.height, kMin, p.height);
-  const int x = std::clamp(r.x, 0, p.width - w);
-  const int y = std::clamp(r.y, 0, p.height - h);
+  const int w = std::clamp(r.width, kMin, sw);
+  const int h = std::clamp(r.height, kMin, sh);
+  const int x = std::clamp(r.x, 0, sw - w);
+  const int y = std::clamp(r.y, 0, sh - h);
   return Rect{x, y, w, h};
 }
 
-double rendered_period(const RenderedEyeParams& p) {
+namespace {
+/// The frame period of `cameras` cameras: 1 / frame_rate, never shorter than the longest exposure.
+double period_of(const RenderedEyeParams& p, int cameras) {
   double period = 1.0 / p.frame_rate;
-  for (int c = 0; c < rendered_camera_count(p); ++c) period = std::max(period, p.cameras[static_cast<std::size_t>(c)].exposure_ms / 1000.0);
+  for (int c = 0; c < std::min(cameras, kRenderedMaxCameras); ++c) period = std::max(period, p.cameras[static_cast<std::size_t>(c)].exposure_ms / 1000.0);
   return period;
 }
+}  // namespace
+
+double rendered_period(const RenderedEyeParams& p) { return period_of(p, rendered_camera_count(p)); }
 
 // ---- The source ----
 
-RenderedEyeSource::RenderedEyeSource(RenderedEyeParams params) : params_(params) {}
+RenderedEyeSource::RenderedEyeSource(RenderedEyeParams params, int cameras)
+    : params_(params), cameras_(cameras > 0 ? std::min(cameras, kRenderedMaxCameras) : rendered_camera_count(params)) {}
 
-void RenderedEyeSource::open() {
-  // TEMPORARY (PLUGINS-SPEC 8.15, step 2 removes it): the rig says how many cameras there are, but the renderer still draws its own
-  // arrangement (source.rendered.setup and rig), so a count that is not its own is refused here, clearly, until it draws the rig's
-  // cameras (it is then given the count, as every source is).
+void RenderedEyeSource::hand_rig() {
   if (!settings_) return;
   const auto snap = settings_->snapshot();
-  const int i = snap->index_of(kRigCameras);
-  const auto* n = i >= 0 ? std::get_if<std::int64_t>(&snap->value(i)) : nullptr;
-  const RenderedEyeParams p = params();
-  const int own = rendered_camera_count(p);
-  if (n != nullptr && *n != own) {
-    throw std::runtime_error("the rig has " + std::to_string(*n) + (*n == 1 ? " camera" : " cameras") + ", the simulated setup '" +
-                             to_string(p.rig) + "' has " + std::to_string(own) + ": change the rig's cameras or the setup");
+  const Rig& rig = snap->rig();
+  const int n = static_cast<int>(rig.cameras.size());
+  if (n < 1 || n > kRenderedMaxCameras) {
+    throw std::runtime_error("the rig has " + std::to_string(n) + " cameras, the rendered eyes draw 1 to " + std::to_string(kRenderedMaxCameras));
+  }
+  if (rig.shared.lights.size() > static_cast<std::size_t>(kRenderedMaxLights)) {
+    throw std::runtime_error("the rig has " + std::to_string(rig.shared.lights.size()) + " lights, the rendered eyes draw at most " +
+                             std::to_string(kRenderedMaxLights) + " (every camera draws all of them): remove some in the rig");
+  }
+  std::lock_guard lock(params_mutex_);
+  refresh_params();
+  params_.given = true;
+  params_.given_cameras = n;
+  for (int c = 0; c < n; ++c) {
+    auto& cam = params_.cameras[static_cast<std::size_t>(c)];
+    pose_camera(cam, rig.cameras[static_cast<std::size_t>(c)]);
+    cam.sees_left = cam.sees_right = false;
+    const int i = settings_->index_of(camera_sees_path(c));
+    const auto* sees = i >= 0 ? std::get_if<std::string>(&snap->value(i)) : nullptr;
+    const std::string view = sees ? *sees : std::string();
+    cam.sees_left = view == "left eye" || view == "both eyes";
+    cam.sees_right = view == "right eye" || view == "both eyes";
+  }
+  params_.given_lights = static_cast<int>(rig.shared.lights.size());
+  for (int j = 0; j < params_.given_lights; ++j) {
+    const RigLight& l = rig.shared.lights[static_cast<std::size_t>(j)];
+    params_.light_at[static_cast<std::size_t>(j)] = Vec3{.x = l.x, .y = l.y, .z = l.z};
   }
 }
+
+void RenderedEyeSource::open() { hand_rig(); }
 
 RenderedEyeParams RenderedEyeSource::params() const {
   std::lock_guard lock(params_mutex_);
@@ -2490,19 +2561,22 @@ RenderedEyeParams RenderedEyeSource::params() const {
   return params_;
 }
 
+int RenderedEyeSource::camera_count(const RenderedEyeParams& p) const { return p.given ? p.given_cameras : cameras_; }
+
 std::vector<CameraInfo> RenderedEyeSource::cameras() const {
   const RenderedEyeParams p = params();
-  const double rate = 1.0 / rendered_period(p);
+  const int n = camera_count(p);
+  const double rate = 1.0 / period_of(p, n);
   std::vector<CameraInfo> out;
-  const int n = rendered_camera_count(p);
   for (int c = 0; c < n; ++c) {
     const auto eyes = rendered_eyes_of(p, c);
     std::string name = "rendered ";
-    if (eyes.size() > 1) name += "both eyes";
+    if (eyes.empty()) name += "camera " + std::to_string(c);
+    else if (eyes.size() > 1) name += "both eyes";
     else name += to_string(eyes[0].eye);
-    if (p.rig == RenderedCameraRig::ThreePerEye) name += " " + std::to_string(c % 3 + 1);
-    if (p.rig == RenderedCameraRig::Five && c > 0) name += c <= 2 ? " close-up" : " side";
-    out.push_back({name, FrameRole::Eye, p.width, p.height, rate});
+    if (p.rig == RenderedCameraRig::ThreePerEye && !p.given) name += " " + std::to_string(c % 3 + 1);
+    if (p.rig == RenderedCameraRig::Five && !p.given && c > 0) name += c <= 2 ? " close-up" : " side";
+    out.push_back({name, FrameRole::Eye, rendered_camera_width(p, c), rendered_camera_height(p, c), rate});
   }
   return out;
 }
@@ -2514,12 +2588,12 @@ std::optional<CameraReport> RenderedEyeSource::report(int camera) const {
   const auto& cam = p.cameras[static_cast<std::size_t>(camera)];
   CameraReport r;
   r.device = cams[static_cast<std::size_t>(camera)].name;
-  r.sensor_width = p.width;
-  r.sensor_height = p.height;
+  r.sensor_width = rendered_camera_width(p, camera);
+  r.sensor_height = rendered_camera_height(p, camera);
   r.roi = rendered_roi(p, camera);
   r.exposure_ms = cam.exposure_ms;
   r.gain_db = cam.gain_db;
-  r.note = simulated_camera_note(cam.roi, r.roi, p.frame_rate, 1.0 / rendered_period(p));
+  r.note = simulated_camera_note(cam.roi, r.roi, p.frame_rate, 1.0 / period_of(p, camera_count(p)));
   return r;
 }
 
@@ -2581,27 +2655,18 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
                           "Frame rate of the rendered cameras. Rendering takes milliseconds per frame: above what the "
                           "computer can render, frames are dropped (offline processing gets them all).",
                           Live::Idle);
-  settings.declare_int(p + "width", d.width, 64, 2048, "px", "Sensor width.", Live::Idle);
-  settings.declare_int(p + "height", d.height, 64, 2048, "px", "Sensor height.", Live::Idle);
+  settings.declare_int(p + "width", d.width, 64, 2048, "px", "Sensor width of a camera whose rig entry gives none (rig.camera<N>.sensor_width 0).", Live::Idle);
+  settings.declare_int(p + "height", d.height, 64, 2048, "px", "Sensor height of a camera whose rig entry gives none.", Live::Idle);
   GroupDesc sensor;
   sensor.path = p + "sensor";
   sensor.kind = GroupKind::Size;
   sensor.label = "Sensor";
-  sensor.help = "Each camera's sensor, in pixels.";
+  sensor.help = "The sensor of a camera whose rig entry gives none, in pixels.";
   sensor.parts = {{"width", p + "width"}, {"height", p + "height"}};
   settings.declare_group(std::move(sensor));
-  settings.declare_choice(p + "rig", to_string(d.rig), {"one per eye", "one eye", "both eyes", "three per eye", "five cameras"},
-                          "The cameras. one per eye: two cameras (camera0 the left eye, camera1 the right). one eye: one "
-                          "camera, on the eye chosen below. both eyes: one camera on the midline, 55 cm away, that sees "
-                          "both eyes (the left eye on the right half of its image; the setup applies only when custom). "
-                          "three per eye: six cameras (camera0-2 the left eye, camera3-5 the right), the setup's and one "
-                          "20° to each side of it. five cameras: a bar 50 cm away and 15° below the eyes, one LED above its "
-                          "middle; camera0 in the middle sees both eyes, camera1 and 2 in front of the left and "
-                          "right eye zoom in on the pupil, camera3 and 4 10° temporal of the left and right eye see the "
-                          "whole eye (the setup and the lights apply only when custom).", Live::Idle);
-  settings.declare_choice(p + "eye", to_string(d.rig_eye), {"left", "right"}, "The eye a one-eye rig sees.", Live::Idle);
   settings.declare_double(p + "ipd", d.ipd, 40, 80, "mm",
-                          "Distance between the eyes' centers of rotation, for a camera that sees both.", Live::Idle);
+                          "Distance between the subject's eyes' centers of rotation. The rig's cameras and lights stay where the rig puts them, so a wider "
+                          "or narrower subject sits differently in them.", Live::Idle);
   // The subject in the rig (PLUGINS-SPEC 8.12): the cameras and lights stay where the rig puts them.
   Settings::section("Subject's head");
   settings.declare_double(p + "head_x", d.head_x, -50, 50, "mm", "The subject's head, forward of where the rig expects it.");
@@ -2620,16 +2685,6 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
                           "The subject's head rolled (right ear down +): one eye higher than the other.");
   settings.declare_double(p + "eyes_wider", d.eyes_wider, -20, 20, "mm",
                           "How much farther apart the subject's eyes are than ipd, where the rig expects them.");
-  Settings::section("Setup");
-  settings.declare_choice(p + "setup", to_string(d.setup), {"goggles", "headset", "desk", "dpi", "custom"},
-                          "Where the camera is. goggles: through a hot mirror, 10° below, 70 mm from the eye (mirrored "
-                          "image). headset: directly, from 30° below and 20° temporal, 45 mm away. desk: a camera per eye "
-                          "50 cm away (chin rest). dpi: straight ahead, 38 cm, high magnification for dual Purkinje "
-                          "imaging. custom: the camera<N> settings.");
-  settings.declare_choice(p + "lights", to_string(d.lights), {"one", "two", "ring", "coaxial", "custom"},
-                          "Which infrared LEDs. one: below and temporal of the camera (one P1, one P4). two: below, "
-                          "nasal and temporal. ring: four around the camera. coaxial: beside the lens, a bright pupil. "
-                          "custom: the camera<N>.led settings.");
   Settings::section("Image");
   settings.declare_double(p + "noise", d.noise, 0, 30, "gray levels", "Standard deviation of the sensor noise.");
   settings.declare_double(p + "blur", d.blur, 0, 5, "px", "Blur of the camera's optics (Gaussian σ).");
@@ -2692,44 +2747,11 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
   settings.declare_double(p + "led_power", d.led_power, 0, 20, "",
                           "Brightness of the LEDs (1: the sclera at about 190 gray levels at 0.8 ms).");
   settings.declare_double(p + "led_radius", d.led_radius, 0.1, 20, "mm",
-                          "Radius of each LED's disc, with custom lights or a custom setup.");
-  Settings::section("Custom cameras and lights");
+                          "Radius of each light's disc (the lights are the rig's).");
+  // The cameras' own controls (UI-SPEC 5.2): the device's. Where the cameras are, their lenses and the lights are the rig's.
   for (int c = 0; c < kRenderedMaxCameras; ++c) {
     const std::string cp = p + "camera" + std::to_string(c) + ".";
     const auto& cam = d.cameras[static_cast<std::size_t>(c)];
-    settings.declare_bool(cp + "mirror", cam.mirror, "Custom setup: the camera sees the eye through a mirror.");
-    settings.declare_double(cp + "distance", cam.distance, 5, 2000, "mm",
-                            "Custom setup: distance from the eye's center of rotation (with a mirror, the virtual camera's).");
-    settings.declare_double(cp + "azimuth", cam.azimuth, -80, 80, "deg",
-                            "Custom setup: where the camera is, seen from the eye: + to the subject's right.");
-    settings.declare_double(cp + "elevation", cam.elevation, -80, 80, "deg", "Custom setup: + above the eye.");
-    settings.declare_double(cp + "roll", cam.roll, -180, 180, "deg", "Custom setup: the image turned clockwise.");
-    settings.declare_double(cp + "focal_length", cam.focal_length, 0.5, 500, "mm", "Custom setup: the lens's focal length.");
-    settings.declare_double(cp + "pixel_size", cam.pixel_size, 0.5, 30, "µm", "Custom setup: the sensor's pixel size.");
-    settings.declare_int(cp + "leds", cam.leds, 0, 4, "", "Custom lights: how many LEDs.");
-    GroupDesc place;  // one place, as the rig's (UI-SPEC 13.3)
-    place.path = cp + "place";
-    place.kind = GroupKind::Place;
-    place.label = "Place";
-    place.help = "Custom setup: where the camera is, seen from the eye's center of rotation, and its image's turn.";
-    place.parts = {{"azimuth", cp + "azimuth"}, {"elevation", cp + "elevation"}, {"distance", cp + "distance"},
-                   {"roll", cp + "roll"}};
-    settings.declare_group(std::move(place));
-    for (int k = 0; k < 4; ++k) {
-      const std::string lp = cp + "led" + std::to_string(k + 1) + ".";
-      const auto& led = cam.led[static_cast<std::size_t>(k)];
-      settings.declare_double(lp + "azimuth", led.azimuth, -90, 90, "deg",
-                              "Custom lights: where the LED is, seen from the eye: + to the subject's right.");
-      settings.declare_double(lp + "elevation", led.elevation, -90, 90, "deg", "Custom lights: + above the eye.");
-      settings.declare_double(lp + "distance", led.distance, 5, 2000, "mm", "Custom lights: from the eye's center of rotation.");
-      GroupDesc light;
-      light.path = lp + "place";
-      light.kind = GroupKind::Place;
-      light.label = "LED " + std::to_string(k + 1);
-      light.help = "Custom lights: where the LED is, seen from the eye's center of rotation.";
-      light.parts = {{"azimuth", lp + "azimuth"}, {"elevation", lp + "elevation"}, {"distance", lp + "distance"}};
-      settings.declare_group(std::move(light));
-    }
     // Camera controls, named as every camera source names them (UI-SPEC 5.2): the device's, not the simulation's.
     Settings::AsDevice device;
     settings.declare_int(cp + "roi.x", cam.roi.x, 0, 100000, "px", "Hardware region of interest: left edge on the sensor.");
@@ -2793,28 +2815,12 @@ void RenderedEyeSource::refresh_params() const {
   get_d(p + "frame_rate", params_.frame_rate);
   get_i(p + "width", params_.width);
   get_i(p + "height", params_.height);
-  const std::string rig = get_s(p + "rig");
-  for (auto r : {RenderedCameraRig::OnePerEye, RenderedCameraRig::OneEye, RenderedCameraRig::BothEyes, RenderedCameraRig::ThreePerEye,
-                 RenderedCameraRig::Five}) {
-    if (rig == to_string(r)) params_.rig = r;
-  }
-  const std::string eye = get_s(p + "eye");
-  if (eye == "left") params_.rig_eye = Eye::Left;
-  if (eye == "right") params_.rig_eye = Eye::Right;
   get_d(p + "ipd", params_.ipd);
   get_d(p + "head_x", params_.head_x);
   get_d(p + "head_y", params_.head_y);
   get_d(p + "head_z", params_.head_z);
   get_d(p + "head_roll", params_.head_roll);
   get_d(p + "eyes_wider", params_.eyes_wider);
-  const std::string setup = get_s(p + "setup");
-  for (auto s : {RenderedSetup::Goggles, RenderedSetup::Headset, RenderedSetup::Desk, RenderedSetup::Dpi, RenderedSetup::Custom}) {
-    if (setup == to_string(s)) params_.setup = s;
-  }
-  const std::string lights = get_s(p + "lights");
-  for (auto l : {RenderedLights::One, RenderedLights::Two, RenderedLights::Ring, RenderedLights::Coaxial, RenderedLights::Custom}) {
-    if (lights == to_string(l)) params_.lights = l;
-  }
   get_d(p + "noise", params_.noise);
   get_d(p + "blur", params_.blur);
   get_i(p + "samples", params_.samples);
@@ -2845,21 +2851,6 @@ void RenderedEyeSource::refresh_params() const {
   for (int c = 0; c < kRenderedMaxCameras; ++c) {
     const std::string cp = p + "camera" + std::to_string(c) + ".";
     auto& cam = params_.cameras[static_cast<std::size_t>(c)];
-    get_b(cp + "mirror", cam.mirror);
-    get_d(cp + "distance", cam.distance);
-    get_d(cp + "azimuth", cam.azimuth);
-    get_d(cp + "elevation", cam.elevation);
-    get_d(cp + "roll", cam.roll);
-    get_d(cp + "focal_length", cam.focal_length);
-    get_d(cp + "pixel_size", cam.pixel_size);
-    get_i(cp + "leds", cam.leds);
-    for (int k = 0; k < 4; ++k) {
-      const std::string lp = cp + "led" + std::to_string(k + 1) + ".";
-      auto& led = cam.led[static_cast<std::size_t>(k)];
-      get_d(lp + "azimuth", led.azimuth);
-      get_d(lp + "elevation", led.elevation);
-      get_d(lp + "distance", led.distance);
-    }
     get_i(cp + "roi.x", cam.roi.x);
     get_i(cp + "roi.y", cam.roi.y);
     get_i(cp + "roi.width", cam.roi.width);
@@ -2959,11 +2950,26 @@ std::optional<RenderedEyeTruth> RenderedEyeSource::truth(int camera, std::uint64
 }
 
 bool RenderedEyeSource::grab_full_frame(int camera, Frame& frame) {
+  // Idle, before any Start: the rig is handed now, the first time a picture is wanted (and again at each Start).
+  if (settings_) {
+    bool handed = false;
+    {
+      std::lock_guard lock(params_mutex_);
+      handed = params_.given;
+    }
+    if (!handed) {
+      try {
+        hand_rig();
+      } catch (const std::exception&) {
+        return false;
+      }
+    }
+  }
   const RenderedEyeParams p = params();
   if (!camera_in_rig(p, camera)) return false;
   const double t = std::max(0.0, now() - t0_.load());
-  const Rect sensor{0, 0, p.width, p.height};
-  frame.resize(p.width, p.height);
+  const Rect sensor{0, 0, rendered_camera_width(p, camera), rendered_camera_height(p, camera)};
+  frame.resize(sensor.width, sensor.height);
   render_rendered_camera(frame, p, camera, states_at(t, p), sensor, 1);
   auto& info = frame.mutable_info();
   info.camera = camera;

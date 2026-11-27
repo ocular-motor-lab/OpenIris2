@@ -355,7 +355,7 @@ excluded), P4 is still P4, never P1. Looked for where the light puts it, at the 
 (5–40 px): within 0.55 px on all 20, the place within 0.3 mm of the truth; the largest region at
 that size is wrong on 5. P4 searched where P1 and the pupil put it (the default 40 px): the place
 within 0.03 mm of the truth, P4 within 0.1 px, on the same frames as anywhere in the pupil.
-Through the tracker (the stages reading the rig the rendered source gives, the whole 640 × 480
+Through the tracker (the stages reading the rig, which the rendered source draws, the whole 640 × 480
 image, before any calibration: the default eye model): P1 within 0.65 px, its place within
 0.25 mm; P4 within 0.1 px, its place within 0.03 mm. On the DPI camera, fixed to the world, through
 the tracker with its profile and the eyes looking around: P1's place within 0.03 mm, P4's within

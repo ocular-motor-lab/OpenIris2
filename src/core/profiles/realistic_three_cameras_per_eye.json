@@ -103,7 +103,6 @@
     "source.rendered.camera5.roi.x": 180,
     "source.rendered.camera5.roi.y": 150,
     "source.rendered.frame_rate": 30.0,
-    "source.rendered.rig": "three per eye",
     "subject.population": "le-grand"
   }
 }

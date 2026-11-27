@@ -538,12 +538,14 @@ TEST_CASE("rendered eyes: the source gives frames, their truth, and its settings
     REQUIRE(std::hypot(m.cx - truth->pupil_x, m.cy - truth->pupil_y) < 1.5);
   }
   REQUIRE_FALSE(source.truth(0, 999999));
-  // Presets: a choice of setup changes the camera.
-  settings.set("source.rendered.setup", std::string("dpi"));
-  source.start(Pacing::AsFastAsPossible);
+  // The arrangement a source draws is a value it is given: a rendered setup in its params (the tools', the tests'), or the rig at Start.
+  RenderedEyeParams bench;
+  bench.setup = RenderedSetup::Dpi;
+  RenderedEyeSource dpi_source(bench);
+  dpi_source.start(Pacing::AsFastAsPossible);
   FrameRef ref = pool.acquire();
-  REQUIRE(source.grab(0, *ref.writable()));
-  const auto dpi = source.truth(0, ref->info().frame_number);
+  REQUIRE(dpi_source.grab(0, *ref.writable()));
+  const auto dpi = dpi_source.truth(0, ref->info().frame_number);
   REQUIRE(dpi);
   REQUIRE(dpi->mm_per_px < 0.03);  // high magnification
 }
@@ -554,27 +556,30 @@ TEST_CASE("rendered eyes: in real time a rig's cameras lose the same frames when
   // together do: the same frames, so whatever frame one camera keeps, the others have too, and
   // the frame sets stay complete.
   Settings settings;
-  RenderedEyeSource source;
+  RenderedEyeParams six;
+  six.rig = RenderedCameraRig::ThreePerEye;
+  constexpr int cameras = 6;
+  REQUIRE(rendered_camera_count(six) == cameras);
+  RenderedEyeSource source(six);
   source.declare_settings(settings);
-  settings.set("source.rendered.rig", std::string("three per eye"));
   settings.set("source.rendered.frame_rate", 100.0);
-  for (int c = 0; c < kRenderedMaxCameras; ++c) {  // tiny images: the time is the host's, not the renderer's
+  for (int c = 0; c < cameras; ++c) {  // tiny images: the time is the host's, not the renderer's
     const std::string roi = "source.rendered.camera" + std::to_string(c) + ".roi.";
     settings.set(roi + "x", std::int64_t{300});
     settings.set(roi + "y", std::int64_t{220});
     settings.set(roi + "width", std::int64_t{32});
     settings.set(roi + "height", std::int64_t{32});
   }
-  REQUIRE(source.cameras().size() == static_cast<std::size_t>(kRenderedMaxCameras));
+  REQUIRE(source.cameras().size() == static_cast<std::size_t>(cameras));
   source.start(Pacing::RealTime);
   struct Got {
     std::uint64_t number;
     double time;
   };
-  std::array<std::vector<Got>, kRenderedMaxCameras> got;
+  std::array<std::vector<Got>, cameras> got;
   std::vector<std::thread> threads;
   const double end = now() + 2.0;
-  for (int c = 0; c < kRenderedMaxCameras; ++c) {
+  for (int c = 0; c < cameras; ++c) {
     threads.emplace_back([&, c] {
       FramePool pool(1, 32, 32);
       while (now() < end) {
@@ -769,6 +774,145 @@ TEST_CASE("rendered eyes: the five cameras stand on a bar below the eyes and sha
   CHECK(middle == 2);
 }
 
+namespace {
+/// A still, noiseless subject on the profile's rendered eyes, so what a camera sees is its geometry alone.
+void still_noiseless(Tracker& t) {
+  for (const char* off : {"source.rendered.motion", "source.rendered.torsion", "source.rendered.noise", "source.rendered.pupil_variation"}) {
+    REQUIRE(t.settings().set(off, 0.0).empty());
+  }
+  REQUIRE(t.settings().set("source.rendered.frame_rate", 30.0).empty());
+}
+double truth_x(Tracker& t, RenderedEyeSource& source, int camera, Eye eye) {
+  const auto sample = t.latest_sample();
+  REQUIRE(sample);
+  const auto truth = source.truth(camera, eye, sample->info.frame_number);
+  REQUIRE(truth);
+  return truth->pupil_x;
+}
+}  // namespace
+
+TEST_CASE("rendered eyes: the cameras are the rig's as of Start; changing the rig while tracking never moves what a camera sees", "[rendered]") {
+  Tracker t;
+  REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
+  still_noiseless(t);
+  t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
+  REQUIRE(wait_until([&] { return t.stats().live_processed > 5; }, 60.0));
+  auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
+  REQUIRE(source);
+  const double seen = truth_x(t, *source, 0, Eye::Left);
+  REQUIRE(std::isfinite(seen));
+  // The rig moves (the engine's belief: a camera calibration, a person typing): the camera's pictures don't.
+  const double was = t.settings().to_json().at("rig.camera0.x").get<double>();
+  REQUIRE(t.settings().set("rig.camera0.x", was + 25.0).empty());
+  const std::uint64_t from = t.latest_sample()->info.frame_number + 5;
+  REQUIRE(wait_until([&] { return t.latest_sample()->info.frame_number >= from; }, 60.0));
+  CHECK(t.settings().to_json().at("rig.camera0.x").get<double>() == was + 25.0);
+  CHECK_THAT(truth_x(t, *source, 0, Eye::Left), Catch::Matchers::WithinAbs(seen, 1e-9));
+  t.commands().invoke("tracking.stop");
+  // The next Start hands the rig as it is then: the camera is where the rig says.
+  t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
+  REQUIRE(wait_until([&] { return t.stats().live_processed > 5; }, 60.0));
+  CHECK(std::abs(truth_x(t, *source, 0, Eye::Left) - seen) > 5.0);
+  t.commands().invoke("tracking.stop");
+}
+
+TEST_CASE("rendered eyes: every camera draws every light of the rig, at its own sensor, and a camera that sees no eye shows the noise on black", "[rendered]") {
+  Tracker t;
+  REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
+  still_noiseless(t);
+  const int lights = static_cast<int>(t.settings().snapshot()->rig().shared.lights.size());
+  REQUIRE(lights == 2);  // one by each eye's camera: each camera drew its own one
+  // Camera 1: its own, smaller sensor, and it sees something else than an eye.
+  REQUIRE(t.settings().set("rig.camera1.sensor_width", std::int64_t{320}).empty());
+  REQUIRE(t.settings().set("rig.camera1.sensor_height", std::int64_t{240}).empty());
+  REQUIRE(t.settings().set("rig.camera1.sees", std::string("scene")).empty());
+  t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
+  REQUIRE(wait_until([&] { return t.stats().live_processed > 3; }, 60.0));
+  t.commands().invoke("tracking.stop");
+  auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
+  REQUIRE(source);
+  const auto cameras = source->cameras();
+  REQUIRE(cameras.size() == 2);
+  CHECK(cameras[0].width == 640);
+  CHECK(cameras[1].width == 320);
+  CHECK(cameras[1].height == 240);
+  FramePool pool(2, 640, 480);
+  FrameRef seen = pool.acquire(), none = pool.acquire();
+  REQUIRE(source->grab_full_frame(0, *seen.writable()));
+  REQUIRE(source->grab_full_frame(1, *none.writable()));
+  CHECK(none->width() == 320);
+  CHECK(none->height() == 240);
+  int brightest = 0;
+  for (int y = 0; y < none->height(); ++y) {
+    for (int x = 0; x < none->width(); ++x) brightest = std::max<int>(brightest, none->at(x, y));
+  }
+  CHECK(brightest == 0);  // no noise, nothing to see
+  // Camera 0 has both lights' reflections in its truth.
+  const auto truth = rendered_eye_truth(source->params(), 0, Eye::Left, rendered_eye_looking(Eye::Left, 0.0, 0.0, 0.0, source->params()));
+  CHECK(truth.leds == lights);
+  CHECK(truth.purkinje[0][0].found);
+  CHECK(truth.purkinje[1][0].found);
+}
+
+TEST_CASE("rendered eyes: a camera added to the rig is drawn at the next Start; more lights than it draws are refused", "[rendered]") {
+  Tracker t;
+  REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
+  still_noiseless(t);
+  t.commands().invoke("settings.set", {{"path", "rig.cameras"}, {"value", 3}});
+  REQUIRE(t.settings().set("rig.camera2.sees", std::string("left eye")).empty());
+  t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
+  REQUIRE(wait_until([&] { return t.stats().live_processed > 3; }, 60.0));
+  auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
+  REQUIRE(source);
+  CHECK(source->cameras().size() == 3);
+  CHECK(t.latest_sample()->layout().view_count() == 3);  // camera 2 is a view of the left eye
+  CHECK(std::isfinite(truth_x(t, *source, 2, Eye::Left)));
+  t.commands().invoke("tracking.stop");
+  std::string many;
+  for (int k = 0; k < kRenderedMaxLights + 1; ++k) many += (k ? "; " : "") + std::to_string(40 + k) + " 20 -10";
+  REQUIRE(t.settings().set("rig.lights", many).empty());
+  try {
+    t.commands().invoke("tracking.start");
+    FAIL("started with more lights than the rendered eyes draw");
+  } catch (const std::exception& e) {
+    CHECK(std::string(e.what()).find("at most " + std::to_string(kRenderedMaxLights)) != std::string::npos);
+  }
+  CHECK(t.state() != State::Tracking);
+}
+
+TEST_CASE("rendered eyes: a copied profile keeps the rig, and the copy's cameras draw it", "[rendered]") {
+  namespace fs = std::filesystem;
+  const fs::path dir = fs::temp_directory_path() / ("openiris2-test-copy-rig-" + std::to_string(static_cast<long long>(now() * 1e6)));
+  fs::create_directories(dir);
+  Json lights, cameras;
+  {
+    Tracker t;
+    REQUIRE(t.settings().set("profiles.folder", dir.string()).empty());
+    REQUIRE(t.load_profile("Simple synthetic eyes, five cameras, 500 Hz").empty());
+    t.save_profile("Copy of the bar", "");  // what Copy does: the profile in use, under a name of its own
+    lights = t.settings().to_json().at("rig.lights");
+    cameras = t.settings().to_json().at("rig.cameras");
+  }
+  Tracker t;
+  REQUIRE(t.settings().set("profiles.folder", dir.string()).empty());
+  REQUIRE(t.load_profile("Copy of the bar").empty());
+  CHECK(t.settings().to_json().at("rig.cameras") == cameras);
+  CHECK(t.settings().to_json().at("rig.cameras") == 5);
+  CHECK(t.settings().to_json().at("rig.lights") == lights);
+  CHECK(t.settings().to_json().at("rig.camera0.sees") == "both eyes");
+  still_noiseless(t);
+  t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
+  REQUIRE(wait_until([&] { return t.stats().live_processed > 3; }, 60.0));
+  auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
+  REQUIRE(source);
+  CHECK(source->cameras().size() == 5);
+  CHECK(t.latest_sample()->layout().view_count() == 6);  // the bar's six views
+  CHECK(std::isfinite(truth_x(t, *source, 0, Eye::Left)));
+  t.commands().invoke("tracking.stop");
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+}
+
 TEST_CASE("rendered eyes: changing the rig by hand changes the cameras and what each sees", "[rendered]") {
   Tracker t;
   REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
@@ -784,11 +928,8 @@ TEST_CASE("rendered eyes: changing the rig by hand changes the cameras and what 
     t.commands().invoke("tracking.stop");
     return n;
   };
-  // The renderer still draws its own arrangement (until it draws the rig's cameras, PLUGINS-SPEC 8.15), so the setup is chosen and the
-  // rig's cameras made as many: a rig with other cameras than the setup draws refuses to start. What each camera sees is the rig's,
-  // set by hand.
-  auto arrange = [&](const char* setup, int cameras, const std::vector<const char*>& sees_each) {
-    REQUIRE(t.settings().set("source.rendered.rig", std::string(setup)).empty());
+  // The rendered eyes draw the rig's cameras (PLUGINS-SPEC 8.15): how many, and what each sees, are the rig's, set by hand.
+  auto arrange = [&](int cameras, const std::vector<const char*>& sees_each) {
     t.commands().invoke("settings.set", {{"path", "rig.cameras"}, {"value", cameras}});
     for (std::size_t c = 0; c < sees_each.size(); ++c) {
       REQUIRE(t.settings().set(camera_sees_path(static_cast<int>(c)), std::string(sees_each[c])).empty());
@@ -796,7 +937,7 @@ TEST_CASE("rendered eyes: changing the rig by hand changes the cameras and what 
   };
   REQUIRE(sees(1) == "right eye");
   // Six cameras: camera1 is the left eye's second, camera2 to camera5 are new.
-  arrange("three per eye", 6, {"left eye", "left eye", "left eye", "right eye", "right eye", "right eye"});
+  arrange(6, {"left eye", "left eye", "left eye", "right eye", "right eye", "right eye"});
   REQUIRE(views_when_tracking() == 6);
   REQUIRE(sees(1) == "left eye");
   REQUIRE(sees(5) == "right eye");
@@ -805,11 +946,11 @@ TEST_CASE("rendered eyes: changing the rig by hand changes the cameras and what 
   REQUIRE(views_when_tracking() == 5);
   REQUIRE(sees(4) == "nothing");
   // Back to one per eye.
-  arrange("one per eye", 2, {"left eye", "right eye"});
+  arrange(2, {"left eye", "right eye"});
   REQUIRE(views_when_tracking() == 2);
   REQUIRE(sees(1) == "right eye");
   // The camera for both eyes: one camera, both views on it.
-  arrange("both eyes", 1, {"both eyes"});
+  arrange(1, {"both eyes"});
   REQUIRE(views_when_tracking() == 2);
   REQUIRE(sees(0) == "both eyes");
 }

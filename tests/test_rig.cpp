@@ -359,7 +359,7 @@ TEST_CASE("settings: a simulator's world is flagged and sectioned, its camera's 
     }
     return Json();
   };
-  for (const char* world : {"source.rendered.noise", "source.rendered.kappa", "source.rendered.head_x", "source.rendered.setup", "source.rendered.lashes"}) {
+  for (const char* world : {"source.rendered.noise", "source.rendered.kappa", "source.rendered.head_x", "source.rendered.ipd", "source.rendered.lashes"}) {
     INFO(world);
     const Json s = find(world);
     REQUIRE(s.is_object());

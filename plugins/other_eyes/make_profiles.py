@@ -6,8 +6,9 @@
 One profile per species: the core's "Realistic synthetic eyes, one camera per eye" with the species' population selected, its kappa and the geometric
 middle of its pupil's range, and the goggles' rig at the eye's scale (the camera 70 s mm away, its LED and the camera's pixels the same, so the image is the
 human's image of a smaller or larger eye and every threshold in pixels of the core's profile holds), each camera facing its eye's pupil (kappa to the side).
-The rig is written as the rig's values (PLUGINS-SPEC 8.15): each camera's pose, rig.camera<N>.x, y, z, yaw and pitch, and the one light by each eye,
-rig.lights, from the same geometry as the renderer's goggles (a camera on the eye's temporal side at 10 degrees below, aimed at the entrance pupil).
+The rig is the profile's (PLUGINS-SPEC 8.15), written as the rig's values: each camera's pose, rig.camera<N>.x, y, z, yaw and pitch, and the one light by
+each eye, rig.lights, from the geometry of the renderer's goggles (a camera on the eye's temporal side at 10 degrees below, aimed at the entrance pupil);
+the rendered eyes draw what the rig says, at Start.
 Nothing here is typed by hand per species: it is the file's numbers (SPECIES-SPEC 4). Run it again when species.json changes.
 """
 import json
@@ -82,18 +83,12 @@ def main():
             "subject.population": name,
             "source.rendered.kappa": kappa,
             "source.rendered.pupil_diameter": round(pupil, 3),
-            "source.rendered.setup": "custom",
             "source.rendered.led_radius": round(1.5 * s, 4),
         })
         # camera 0 sees the left eye, camera 1 the right; each faces its pupil: the temporal side's azimuth is the pupil's direction
         entrance_pupil_x = R * (math.sqrt(1.0 - e["iris_radius"]["mean"] ** 2) - e["pupil_offset"]["mean"])  # the cornea meets the globe at the limbus
         lights = []
         for cam, temporal in ((0, -1.0), (1, 1.0)):
-            c = f"source.rendered.camera{cam}."
-            settings.update({
-                c + "mirror": True, c + "distance": round(70.0 * s, 4), c + "azimuth": temporal * kappa, c + "elevation": -10.0,
-                c + "roll": 0.0, c + "focal_length": 8.0, c + "pixel_size": 6.0,
-            })
             side = (0.5 if cam == 0 else -0.5) * IPD_MM
             pose = camera_rig(side, temporal * kappa, round(70.0 * s, 4), entrance_pupil_x)
             for key, value in pose.items():

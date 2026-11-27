@@ -62,8 +62,7 @@
     "source.rendered.camera1.roi.x": 116,
     "source.rendered.camera1.roi.y": 64,
     "source.rendered.frame_rate": 100.0,
-    "source.rendered.lights": "one",
-    "source.rendered.setup": "dpi",
+    "source.rendered.led_radius": 5.0,
     "subject.population": "le-grand"
   },
   "monitor": {

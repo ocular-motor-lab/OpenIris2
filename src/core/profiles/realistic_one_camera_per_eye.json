@@ -46,7 +46,6 @@
     "source.rendered.camera1.roi.x": 180,
     "source.rendered.camera1.roi.y": 90,
     "source.rendered.frame_rate": 60.0,
-    "source.rendered.rig": "one per eye",
     "subject.population": "le-grand"
   }
 }

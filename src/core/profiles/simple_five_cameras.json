@@ -97,8 +97,8 @@
     "source.rendered.camera4.roi.x": 104,
     "source.rendered.camera4.roi.y": 120,
     "source.rendered.frame_rate": 500.0,
+    "source.rendered.led_radius": 5.0,
     "source.rendered.model": "simple",
-    "source.rendered.rig": "five cameras",
     "subject.population": "le-grand"
   }
 }

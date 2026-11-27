@@ -342,7 +342,6 @@ TEST_CASE("where an eye's globe is and shows: the eye model, the head's pose and
     INFO(setup);
     Tracker t;
     REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
-    set(t, "source.rendered.setup", setup);
     RenderedEyeParams chosen;
     chosen.setup = std::string(setup) == "desk" ? RenderedSetup::Desk : RenderedSetup::Goggles;
     test::use_rig_of(t, RenderedEyeSource(chosen));  // the rig is the profile's: the setup's cameras and lights, by hand

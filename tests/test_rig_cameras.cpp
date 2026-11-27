@@ -151,7 +151,7 @@ TEST_CASE("rig count: a profile's count is given to the factory, a profile that 
   fs::remove_all(dir, ec);
 }
 
-TEST_CASE("rig count: the rig's count and the source's are the same at Start; the rendered eyes still draw their own arrangement and refuse a rig of another") {
+TEST_CASE("rig count: the rig's count and the source's are the same at Start; the rendered eyes draw the rig's cameras, however many") {
   {
     Tracker t;
     // rig.cameras changed without making the source again (not through the command): Start refuses, and says so.
@@ -160,11 +160,15 @@ TEST_CASE("rig count: the rig's count and the source's are the same at Start; th
   }
   Tracker t;
   REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
-  set_cameras(t, 3);
-  CHECK_THROWS_WITH(t.commands().invoke("tracking.start"),
-                    ContainsSubstring("the rig has 3 cameras, the simulated setup 'one per eye' has 2: change the rig's cameras or the setup"));
-  CHECK(t.state() != State::Tracking);
-  // The setup that draws what the rig has: five cameras.
+  set_cameras(t, 3);  // the rendered eyes are made with the rig's count and draw it: three cameras
+  t.commands().invoke("tracking.start");
+  CHECK(source_cameras(t) == 3);
+  t.commands().invoke("tracking.stop");
+  set_cameras(t, 8);  // as many as a rig has
+  t.commands().invoke("tracking.start");
+  CHECK(source_cameras(t) == 8);
+  t.commands().invoke("tracking.stop");
+  // A profile with five cameras.
   REQUIRE(t.load_profile("Simple synthetic eyes, five cameras, 500 Hz").empty());
   CHECK(rig_cameras(t) == 5);
   t.commands().invoke("tracking.start");

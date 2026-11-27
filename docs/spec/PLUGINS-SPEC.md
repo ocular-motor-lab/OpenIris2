@@ -3291,7 +3291,7 @@ calibration: the PI, *"maybe the main role of the iris size was camera calibrati
 
 ### 8.15 The rig is settings, sources deliver frames (draft)
 
-**Status:** rewritten 2026-11-26 after the PI's direction; **steps 0 and 1 and the first half of step 2 (the sync is cut) are built** (below), the rendered eyes drawing the rig and step 3 are not. A larger design written the same day (the rig
+**Status:** rewritten 2026-11-26 after the PI's direction; **steps 0, 1 and 2 are built** (below: the sync is cut and the rendered eyes draw the rig), step 3 is not. A larger design written the same day (the rig
 primary, a factory building the source from it, each camera's device settings moved into its rig entry) was read against
 the code by an independent reviewer: sound, but it reached Settings, the tracker, playback and every source type at once. It is
 **not taken** (last paragraph). This is the smaller one.
@@ -3334,8 +3334,8 @@ sees. Nothing is copied between them.
   left eye for camera 0, the right for camera 1, nothing for the others: all eight are declared with the constructor); the tracker no
   longer follows the source's idea of what a camera sees (`camera_view_defaults_` and `sync_camera_views` are gone, and
   `Tracker::default_camera_view`). `eye_mapping()` stays for the regions an object has of its own.
-- **The source's own count:** `source.spinnaker.cameras`, the rendered `rig` preset's count, the synthetic eyes' fixed two. The
-  rig says how many (next).
+- **The source's own count:** `source.spinnaker.cameras` and the rendered `rig` preset's count are gone, and the synthetic eyes'
+  fixed two is their limit, not their choice. The rig says how many (next).
 
 **What does not change:** a source's device settings and its live handling of them (Spinnaker applies ROI, exposure and gain
 between frames, and still writes the serial and the centered ROI back: `Tracker::views()` cuts regions from the requested ROI
@@ -3361,7 +3361,7 @@ many cameras. `load_profile` makes the source first, so a bad profile leaves the
 `min_cameras` and `max_cameras`, checked by `make_source` before anything changes with a refusal that says them (`Settings` keeps the
 first declaration of a path, so they cannot be the range of the shared `rig.cameras`): the synthetic eyes 1 to 2 (camera 0 draws the
 left eye, camera 1 the right), a headset exactly 2, a webcam exactly 1, Spinnaker 1 to 8 (`source.spinnaker.cameras` is gone: its
-leader choice and `planned_cameras()` read the given count), the rendered eyes 1 to 6. Hardware refuses to start with fewer
+leader choice and `planned_cameras()` read the given count), the rendered eyes 1 to 8. Hardware refuses to start with fewer
 cameras found (*"need N cameras, M connected"*). A source whose cameras are files' (the demo videos, videos, a recording) refuses a count
 that is not the files'. **A running setup changes its count through one function,** `Tracker::set_camera_count`, which `settings.set`
 of `rig.cameras` and the Rig tab's *Add camera* and *Remove camera* come to: it makes the profile's source again with the
@@ -3370,9 +3370,7 @@ rig and what they see (the rig is not given again from the source's offers), and
 **A file playing brings its own cameras:** `rig.cameras` follows an installed source (a file, or an object a test gives with
 `use_source`), the profile's comes back with its cameras when the file closes (it is among the settings set aside, `describes_source`),
 and videos in place of the cameras keep the profile's count (loading a profile with another is refused while they are open). **Start
-refuses a rig whose count is not the source's.** **The rendered eyes still draw their own arrangement** (`source.rendered.setup` and
-`rig`) until step 2: a rig of another count refuses to start in the rendered source's `open()`, naming the setup (*"the rig has 3
-cameras, the simulated setup 'five cameras' has 5: change the rig's cameras or the setup"*). **The Rig tab's *Cameras* card**
+refuses a rig whose count is not the source's.** **The rendered eyes are given the rig's count** like every source, and draw the rig's cameras (below). **The Rig tab's *Cameras* card**
 has the *Camera type* (the profile's type's title, read only: one type for all the cameras, chosen with the profile and never changed
 in the Data pipeline), the count with *Add camera* and *Remove camera* (idle only, not while a file plays, within the type's
 limits, `source.describe`'s `camera_type`).
@@ -3403,14 +3401,27 @@ lights come from the rig, **as of Start**, handed to it once as a value. It rend
 noise, blur, exposure, gain, ROI), as any camera source does. **It keeps no arrangement of its own:** no count, no placements, no
 LEDs, since the rig says how many cameras there are and where the lights are, and a simulator that kept its own would have a
 second copy to disagree. Changing the rig while tracking then moves what the engine believes and never what the camera sees
-(a test that wants truth and belief apart sets the rig, starts, then changes it). The rendered eyes' setups, camera rigs and
-light presets go as settings, and so do their custom cameras and LEDs. The basic synthetic eyes are the
+(a test that wants truth and belief apart sets the rig, starts, then changes it). The basic synthetic eyes are the
 exception: they draw in 2D from constants, for speed (two cameras at most), use no pose and no lights, and the rig their profiles
-have is their belief. This is the largest piece of the work. The preview's posed camera (`rendered_rig_preview`) shows the way; what it
-does not cover must be: each camera's own width and height (its `sensor_width|height`), six cameras against the rig's eight,
-which eyes a camera draws (its `sees`), `ipd` placing the cameras (the subject's eyes stay the world's), and the lights: a
-camera draws every light, where each simulated camera draws its own four today (the cap goes; when the glint work gives each
-camera the list of lights it sees, those are indices into the one list).
+have is their belief.
+
+**How the rendered eyes draw the rig** (built). The way of handing it over is the source's `open()`, which Start already calls: the
+source reads the rig from the settings (`hand_rig`: `SettingsSnapshot::rig()` for each camera's pose, lens, mirror and sensor, the lights,
+and `rig.camera<N>.sees`) into its parameters, once, and draws from those until the next Start. A source that has not been opened and is asked
+for a picture (an idle *Center eye*) takes the rig the first time it is asked. The count is the factory's, as for every source (a profile's
+`rig.cameras`, else 2). Each camera is drawn at its pose (the preview's posed camera, `rendered_rig_preview`, is the same path now: it
+hands one camera and the rig's lights), with its focal length in pixels on the renderer's pixels, **its own sensor**
+(`rig.camera<N>.sensor_width|height`, else `source.rendered.width|height`, which are what a camera that gives none draws), **the eyes
+it draws** (its `sees`: one eye on the whole sensor, both eyes the left on the right half, anything else the sensor's noise on black), and
+**every light of the rig** (each camera used to draw its own, at most four): up to 8 lights, 8 cameras (the renderer's limit was 6),
+and a rig with more lights is refused at Start with the number. The subject's eyes stay the world's (`ipd`, `eyes_wider`, the head's place
+and roll), so `ipd` no longer places the cameras: a wider subject sits differently in the rig. What the rig says a camera is fixed to
+is the engine's belief and moves nothing in the simulation; the principal point and the distortion are not drawn. The rendered eyes'
+setups, camera rigs and light presets are no longer settings (`source.rendered.setup`, `rig`, `eye`, `lights` and the custom cameras'
+and LEDs' about 120 settings are gone), and the world's stay: `led_radius` (the profiles whose presets had other discs than 1.5 mm
+carry it: the five-camera bar's 5 mm, the camera for both eyes' 6 mm, the DPI bench's 5 mm) and `led_power`, the subject, each camera's
+`roi.*`, `exposure` and `gain`. The presets stay in code for what draws without a tracker (`rendered_camera_rig()`, `rig_shared()`, the
+portraits and the render tool, and the tests), and the profiles' rig values were made from them.
 
 **Lights: one list.** `rig.lights` and `rig.lights_fixed_to` are the only list of where the lights are: typed, a profile's, or
 calibrated. A light is a position; a simulator's light also has a radius and a power, which are the world's
@@ -3442,11 +3453,11 @@ merge commit; each step builds, passes the tests, updates the docs and this sect
 1. **The count (built):** `rig.cameras` as a setting (the eight entries, `make_rig`, the digit test), the factory given it, each type's
    limits, add and remove camera in the Rig tab, *Camera type* in the Rig tab; `source.spinnaker.cameras` is gone. *New profile* from
    scratch (`profile.new`) and *Copy* for a copy of the profile in use. The offers stay for now.
-2. **Cut the sync (built):** the built-in profiles' rig values written once from the offers' code (every built-in profile, not only the
+2. **Cut the sync, and the rendered eyes draw the rig (built):** the built-in profiles' rig values written once from the offers' code (every built-in profile, not only the
    rendered ones); the tests that relied on a source's offers get their rig from a profile or set it by hand through `tests/rig_support.hpp`;
    `sync_rig` and the rig's part of `kept_through_reset` are gone; `sees` follows the profile; a file reader gives its file's rig in its
-   session's settings, as a recording's sidecar does. **The rendered eyes draw the rig's cameras and lights** (the largest piece;
-   not built: the synthetic eyes have no geometry and draw in 2D).
+   session's settings, as a recording's sidecar does. **The rendered eyes draw the rig's cameras and lights** (the largest piece; the
+   synthetic eyes have no geometry and draw in 2D).
 3. **Delete the offers** and their overrides (about 26, in 10 source classes, and 5 test sources), `rig.origin`.
 
 **Step 0, as built (2026-11-26).** Everything the step names, and nothing of steps 1 to 3; no setting was renamed.
@@ -4959,7 +4970,7 @@ and [DPI-SPEC](DPI-SPEC.md), with its profiles and tests in its folder. What it 
 core's, for any plugin: the pupil and glint thresholds (`declare_pupil_threshold()`,
 `declare_glint_threshold()`), the 3D eye model `gaze.dpi` computes gaze with
 ([8.8.2](#882-a-signal-the-eye-model-computes-gaze-from)), the synthetic eyes' P4
-(`source.synthetic.p4`) and the rendered eyes' DPI camera (`source.rendered.setup` = `dpi`).
+(`source.synthetic.p4`) and the rendered eyes' DPI camera (the DPI plugin's rendered profile: its rig is the DPI bench's).
 
 ### 22.6 Building a plugin outside OpenIris 2
 

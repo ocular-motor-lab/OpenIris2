@@ -35,9 +35,7 @@
     "source.rendered.camera0.roi.x": 0,
     "source.rendered.camera0.roi.y": 120,
     "source.rendered.frame_rate": 60.0,
-    "source.rendered.height": 480,
-    "source.rendered.rig": "both eyes",
-    "source.rendered.width": 1280,
+    "source.rendered.led_radius": 6.0,
     "subject.population": "le-grand"
   }
 }

@@ -1666,11 +1666,10 @@ Settings view follows.
 | `eyes.<eye>` | `x`, `y`, `width`, `height` | rectangle; all 0: automatic |
 | `source.<name>.camera<N>.roi` (synthetic, rendered, Spinnaker) | `x`, `y`, `width`, `height` | rectangle in the sensor; Spinnaker's x and y −1: centered |
 | `source.webcam` | `width`, `height` | size; default 1280 × 720 (below) |
-| `source.rendered` | `width`, `height` (the sensor) | size |
+| `source.rendered` | `width`, `height` (the sensor of a camera whose rig gives none) | size |
 | `pipeline.head.skin` | `opening_width`, `opening_height` | size |
 | `rig.camera<N>` | `principal_x`, `principal_y` | point |
 | `rig.camera<N>` | `x`, `y`, `z`, `yaw`, `pitch`, `roll` | place (the pose) |
-| `source.rendered.camera<N>`, and its `led<K>` | `azimuth`, `elevation`, `distance` (the camera's also `roll`) | place |
 | `source.varjo.simulated` | `rest_yaw`, `rest_pitch`, `rest_roll` | angles |
 | `pipeline.glints.blob` | `min_area`, `max_area` | range |
 | the blinks step (`blinks.status`) | `min_duration`, `max_duration` | range |

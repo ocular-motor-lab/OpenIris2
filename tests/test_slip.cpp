@@ -140,7 +140,6 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
     INFO(c.setup << (c.glints ? ", pupil-to-glint vector" : ", pupil"));
     Tracker t;
     REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
-    set(t, "source.rendered.setup", c.setup);
     RenderedEyeParams where;  // the setup's: where its cameras show the eyes
     where.setup = std::string(c.setup) == "desk" ? RenderedSetup::Desk : RenderedSetup::Goggles;
     test::use_rig_of(t, RenderedEyeSource(where));  // the rig is the profile's: the setup's cameras and lights, by hand
