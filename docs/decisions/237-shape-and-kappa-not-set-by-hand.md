@@ -1,0 +1,11 @@
+# D237. The eye's shape and kappa are not set by hand; Advanced shows them to type in
+
+- **Date:** 2026-11-22
+- **Who:** the PI
+- **Spec:** [PLUGINS-SPEC 8.8.1](../spec/PLUGINS-SPEC.md#881-the-eye-model-placed-by-hand)
+
+The PI, on *Calibrate by hand*: *"I think corneas center and pupil distance should not be possible to edit by hand. I don't think there is any way to do that"*, and *"globe cernter and size, iris size and corners. Maybe an advanced toggle could let you see all the other parameters of the model in case someone did have the info and wanted to enter it by hand. but it will not be the normal use"*.
+
+Until then (the first decision, [D117](117-by-hand-places-globe-cornea-and-kappa.md)) the cornea carried an o at its sphere's center through the lens; sliding the o along the pupil's axis to where the glints show it set the cornea's center (`cornea_offset_mm`: its share of the pupil's distance, between where the pupil stays inside the cornea's sphere and the pupil itself), the pupil's distance (the eye's size, the gain) was typed, and the cornea followed it in proportion; kappa was typed (5° nasal). Now the hand sets the globe's center and width, the iris's width and the corners; the cornea's o that slid along the pupil's axis went; *Advanced* (off each time) shows the three numbers a grid fits (the eye's size as the pupil's distance, the cornea's center, kappa) to type in, not the normal use; the cornea's radius, a fixed share of the eye's size that nothing fits, isn't one. The shape and kappa are otherwise the eye model in effect's, else the typical eye's.
+
+The PI had been asked first why the globe grew with the cornea's center: the globe drawn was the sphere through the limbus, which the cornea's center carries, so sliding the o also grew or shrank the globe (12.34 to 12.78 mm in radius for the cornea's center 5.7 to 6.2 mm). (Since then `R` is the sclera's sphere and changes only when typed, [D270](270-r-is-the-globes-radius-the.md), [D274](274-r-changes-only-when-r-is.md), and the globe's size by hand is its radius, [D286](286-calibrate-by-hand-the-globes-size.md).) Revises [D117](117-by-hand-places-globe-cornea-and-kappa.md) in what the hand sets; kappa stays typed in only ([D120](120-kappa-typed-in-by-hand-only.md)), now under *Advanced*. Built in the commit of 2026-11-23 (0b64ceb).

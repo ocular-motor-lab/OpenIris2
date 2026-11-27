@@ -44,7 +44,7 @@ Not ordered within a group. When one moves to Next it gets a row above.
 ### Calibration and gaze
 
 - **The eye model's own both-eyes gaze,** from where the two lines of sight cross, instead of the
-  mean ([PLUGINS-SPEC 20.6](spec/PLUGINS-SPEC.md#206-decisions-2026-11-10), question 3: which is
+  mean ([PLUGINS-SPEC 20.3](spec/PLUGINS-SPEC.md#203-who-gives-what), the open question: which is
   the better default for near targets).
 - **Phoria:** where the covered eye points while the other fixates, as a measure of its own (after
   Next 1).
@@ -147,7 +147,7 @@ Not ordered within a group. When one moves to Next it gets a row above.
 - **The tests on every platform** again (the GitHub workflow is switched off).
 - **Deploying and installing:** packages for each platform, and an installer that asks what the
   computer is mostly for (infrared cameras, webcams, a headset, testing) and turns on the plugins
-  that needs ([PLUGINS-SPEC 21.10](spec/PLUGINS-SPEC.md#2110-decisions-2026-11-11), decision 4).
+  that needs ([D99](decisions/099-few-plugins-on-at-first.md)).
 - **A headless tracker on a small board** (Raspberry Pi 5, NVIDIA Jetson Orin Nano;
   [SPEC 22.2](spec/SPEC.md#222-embedded-linux-boards)): `openiris2-serve` with only the core's
   infrared path, run from the app on another computer. Nothing in the code is x86-only, and ONNX

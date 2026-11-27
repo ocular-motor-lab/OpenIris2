@@ -1,0 +1,7 @@
+# D292. No measuring radii: a glint and P4 are measured on their own pixels
+
+- **Date:** 2026-11-26
+- **Who:** the PI
+- **Spec:** [PLUGINS-SPEC 8.5.3](../spec/PLUGINS-SPEC.md#853-the-eye-model-in-3d-through-the-cameras-lens)
+
+**No measuring radii: a glint and P4 are measured on their own pixels** ([8.5.3](../spec/PLUGINS-SPEC.md#853-the-eye-model-in-3d-through-the-cameras-lens); the PI: *"what are the measuring radius supposed to do? I wonder if we really need them on top of the search"*): `pipeline.glints.blob.roi_radius` (*Glint measuring radius*) and `pipeline.dpi.p4.roi_radius` (*P4 measuring radius*) are removed, with their previews and profile entries (no alias). They were Ryan's way to isolate a spot (everything bright in a square counts, so the square had to hold the glint and leave the rest out). A glint is now read from its own region's blocks and the rim touching them, where they are (`GlintRegion::box`; `GlintFinder::measure` takes the regions, no window, and no longer re-smooths: it reads what `find` smoothed); P4 from its own connected spot, the pixels above the pupil threshold joined to its brightest pixel inside the searched part of the pupil, so a P3 or stray pixel nearby that is not joined to it no longer counts, and one that is joined makes a spot wider than `max_diameter` and is set aside as before. One radius per spot remains, the search. On the rendered eyes P4 is within 0.06 px of the truth and P1 within 0.15.

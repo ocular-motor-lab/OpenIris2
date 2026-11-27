@@ -1,0 +1,16 @@
+# D257. The whole body moves with the gaze, from the start, not the pupil alone
+
+- **Date:** 2026-11-24
+- **Who:** the PI
+- **Spec:** [PLUGINS-SPEC 8.5.3](../spec/PLUGINS-SPEC.md#853-the-eye-model-in-3d-through-the-cameras-lens)
+
+With the second center ([D256](256-two-centers-as-one-reach-ratio.md)) the choice was to move only the pupil (on an ellipsoid) or the whole body of the eye (globe, cornea, limbus, glints) with the gaze. The PI: *"it would be better to think of a nice way to do the whole body version first"*; and *"this implies that the center of the eye effectively translates a bit when looking in one direction relative to the other"*, to which the answer was yes: the globe's center is a function of where the eye looks, here sideways for a turn aside and not at all for a turn up or down. So there was no pupil-only first version.
+
+What it changed in the design, as planned:
+
+- **The kinematics in one place.** `Eye3D::center` became `rest_center` (where the eye is in the head at the primary position: placement, the head model, the lids, the depth prior), and the eye's parts take their place from the gaze: `center_at(axis)` (the globe's center) and `on_axis(axis, mm)` (`center_at(axis) + mm × axis`: the pupil, the cornea's center and apex, the limbus). Built as the free functions `eye_center_at(eye, axis)` and `eye_on_axis(eye, axis, mm)`. Renaming the field made the compiler list the readers (about 55), each deciding whether its point is attached to the eye (it turns with the gaze: the pupil, the cornea, the limbus and the iris's plane, the globe's outline and grids, the glints) or to the head (it doesn't: the lids, the eye's place, the head model, the slip's reference). `ρ` = 1 makes the two the same, so every test stayed as it was.
+- **The inverse** (the gaze from a pupil seen) was planned closed-form under the law: the camera's ray meets the pupil's ellipsoid, and the axis is read from the point. A head-fixed sphere (the lids') takes `rest_center`, as before. As built, with the law about the visual axis ([D263](263-kinematics-about-the-visual-axis.md)), the ellipsoid in closed form is the first guess, then the ray against the pupil's sphere about the center at that gaze until it settles (a few rounds); the two ways agree to 1e-9° over 200 random gazes, ρ = 0.8, with kappa, in both mirror modes.
+- **One law for the truth and the model:** the rendered eye (`rendered_eye.cpp`, then about one fixed center) and the synthetic sources move their eye by the same function, so a subject drawn with `ρ` < 1 is the test of the fit's `ρ`, and the glints it renders are the test of the cornea's move. Built as `RenderedEyeParams::reach_ratio`, the source setting `reach_ratio`. Against the rendered eye the eye model with the same ratio puts the pupil within 3 px (with one center: 21 px, 6.5° off) and its axis back within 0.9°, as with one center.
+- **The slip.** The eye's center seen in the image (inside `head.slip`; `dpi.center`) is the rest center plus what the gaze moves it: then, a turn aside read as slip, up to `d · sin ψ` (0.34 mm at 20°, about 15 px at the default camera); with the law in the model, the slip step takes it out.
+
+The law that moves the body: [D258](258-globe-center-follows-the-horizontal-gaze.md). Part of [D271](271-the-eyes-priors-as-ratios-the.md).

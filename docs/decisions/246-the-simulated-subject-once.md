@@ -1,0 +1,7 @@
+# D246. The simulated subject, once
+
+- **Date:** 2026-11-22
+- **Who:** the PI
+- **Spec:** [PLUGINS-SPEC 8.12](../spec/PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head)
+
+**The simulated subject, once** ([8.12](../spec/PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head)): the PI, on how far calibration and the simulated eyes sit from each other: "Probably not a clean interface"; and that this is where their VisiomLab eye movement simulator (realistic saccades and such) could come in later, not now. Who looks at a calibration's target was written three times (the rendered, synthetic and Varjo sources, each with its own reaction, tremor and "since when"), reached through a no-op `show_target` on every `FrameSource`. Now `SimulatedSubject` (`simulated_subject.hpp`) holds the target, the 0.15 s, the tremor and the frames' clock once; a source says where its eyes are and draws what it answers; `FrameSource::subject()` replaces `show_target`. The head's geometry (`eye_target`, `usual_eye_places`, `HeadMove`, the screen) leaves `calibration.hpp` for `eye_places.hpp`, so a source no longer includes calibration; `saccade_offset` and `mix` once. One tremor (0.01°) for all three: the synthetic eyes' was 0.15 px (0.06°), Varjo's 0.02°. *Not done:* the eye still jumps to a target in one frame, 0.15 s after it shows, not in a saccade: that needs each source's free gaze in the target's units, and changes what a calibration settles on.
