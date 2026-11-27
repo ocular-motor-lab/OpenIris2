@@ -39,11 +39,23 @@ A **mark** is `stable` or `changing`, and the default is `changing`. Where each 
 | Item | Where the mark is set |
 |---|---|
 | Command | `commands_.set_stable({...})` in `src/core/engine/tracker.cpp`: one list, the scripts' API. Reported by `remote.commands` as `mark`. |
+| Setting | `settings.mark("recording.", Mark::Stable)`, by path prefix, next to the declarations; the longest prefix wins, so one setting can stay changing inside a stable block. Reported by `settings.describe` as `mark`. |
+| Component | `d.mark(Mark::Stable)` in its `declare()`: the component (its ID, what it reads and gives) and every setting under its prefix. Reported by `components.describe` as `mark`. |
 | Output definition | the file's `status` ([outputs/README.md](outputs/README.md)): `stable` is stable, `draft` and `proposed` count as changing. |
 
-A **fact** is the smallest thing that can be added or taken away, for example `command  tracking.start`
-or `command  tracking.start  state  idle`. `promised.txt` holds the facts of the stable items, and
-the test compares it with the engine in two ways:
+A **fact** is the smallest thing that can be added or taken away, one line, the fields separated by two
+spaces. A stable item promises these:
+
+| Item | Facts |
+|---|---|
+| Command | its name, each state it is allowed in, whether it is a query (`command  tracking.start  state  idle`) |
+| Setting | its name, type, units, each choice, and whether it is per eye (stored as `<name>.left` and `<name>.right`); not its default, range or help: a default may change, and the release notes say when |
+| Component | its ID, kind, each output it reads and each it gives (`component  pupil.centroid  provides  oi/pupil/center`); its settings are settings |
+| Output | its ID, kind and scope, and each field's type, units, allowed values and size (`output  oi/pupil/center  field  center  point  px`) |
+
+Only the core's items are promised here; a plugin's start as changing (a plugin's own promise is its
+own). `promised.txt` holds the facts of the stable items, and the test compares it with the engine in
+two ways:
 
 - A fact in the file that the engine no longer has is a **break**: the test fails. Restore it, or, for a
   break the project decides on, give the change a new integer version (rule 2) and edit the file by hand.
@@ -93,14 +105,22 @@ later builds must still open ([#63](https://github.com/ocular-motor-lab/OpenIris
 | Surface | Version | Spec | User doc | Mark | Fixture |
 |---|---|---|---|---|---|
 | Calibration record `<name>_calibration.json` | `openiris2-calibration` 5 (`calibration_file.cpp`; any other is refused) | [PLUGINS-SPEC 8.7](spec/PLUGINS-SPEC.md#87-the-calibration-record) | [file-formats.md](file-formats.md#the-calibration-record-json) | changing (the rig keys wait for #72, #73) | #63 |
-| Profile (`openiris2_profile`): the source, the step lists, the settings by path | `openiris2_profile` 1 (checked when a profile loads) | [SPEC 13.1](spec/SPEC.md#131-profiles) | not written yet | changing (the rig keys wait for #72, #73; the step lists are candidates, #92) | #63 |
+| Profile (`openiris2_profile`): the source, the step lists, the settings by path | `openiris2_profile` 1 (required when a profile loads; its value is not checked yet, #63) | [SPEC 13.1](spec/SPEC.md#131-profiles) | not written yet | changing (the rig keys wait for #72, #73; the step lists are candidates, #92) | #63 |
 | Settings file of `settings.save` and `settings.load` | `openiris2_settings` 1 (not checked on load) | [SPEC 13.1](spec/SPEC.md#131-profiles) | [remote.md](remote.md#json-rpc-over-tcp) | changing | #63 |
 | Eye model database `populations/*.json`, and a plugin's | `openiris2_eye_models` 2 (version 1 is refused) | [PLUGINS-SPEC 8.5.4](spec/PLUGINS-SPEC.md) | [populations/README.md](../populations/README.md) | changing | #63 |
+
+### The clients
+
+| Surface | Version | Spec | User doc | Mark | Fixture |
+|---|---|---|---|---|---|
+| `clients/python/openiris2.py` (JSON-RPC, UDP, shared memory) | none: follows `api` and shared memory 2 | [SPEC 14.2](spec/SPEC.md#142-protocols) | [remote.md](remote.md#json-rpc-over-tcp) | changing (thin wrappers) | none |
+| `clients/matlab/OpenIris.m` | none: follows `api` | [SPEC 14.2](spec/SPEC.md#142-protocols) | [remote.md](remote.md#json-rpc-over-tcp) | changing (thin wrapper) | none |
+| `clients/c/openiris2_shm.h` (shared memory) | 2 (`OISHM002`) | [SPEC 14.2](spec/SPEC.md#142-protocols) | [remote.md](remote.md#shared-memory) | changing (follows shared memory) | none |
 
 ### What plugins declare, and what the numbers mean
 
 | Surface | Version | Spec | User doc | Mark | Fixture |
 |---|---|---|---|---|---|
-| Output definitions: `docs/outputs/**.json` and a plugin's `outputs/` | none per file; each has a `status` | [PLUGINS-SPEC 11.1](spec/PLUGINS-SPEC.md#111-output-definitions) | [outputs/README.md](outputs/README.md) | each file's `status`; none is stable yet | #63 |
+| Output definitions: `docs/outputs/**.json` and a plugin's `outputs/` | none per file; each has a `status` | [PLUGINS-SPEC 11.1](spec/PLUGINS-SPEC.md#111-output-definitions) | [outputs/README.md](outputs/README.md) | changing, a file at a time: each file's `status` says stable (none yet) | #63 |
 | Components: ID, what it reads, produces and signals, its settings | none | [PLUGINS-SPEC 18](spec/PLUGINS-SPEC.md) | [plugins.md](plugins.md) | changing (one list of steps, #7; 18.12) | none |
 | Meaning: units, axes, signs, the clock, the status names, the event types (the sidecar's `conventions`) | none | [SPEC 9](spec/SPEC.md#9-coordinate-conventions) | [file-formats.md](file-formats.md) | changing (#85, #57) | none |

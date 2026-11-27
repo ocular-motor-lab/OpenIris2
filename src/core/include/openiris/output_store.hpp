@@ -29,6 +29,7 @@
 
 #include "openiris/debug_image.hpp"
 #include "openiris/frameset.hpp"
+#include "openiris/mark.hpp"
 #include "openiris/outputs.hpp"  // generated from docs/outputs/oi
 #include "openiris/sample.hpp"   // StageTimes
 
@@ -509,10 +510,7 @@ class Declarations {
   /// Promises this step's contract (docs/interfaces.md): marks the component and every setting
   /// under prefix(). Settings it declares elsewhere (shared with other steps) are marked by their
   /// own prefix, with Settings::mark.
-  void mark(Mark mark) {
-    declaration_.mark = mark;
-    settings_.mark(prefix_, mark);
-  }
+  void mark(Mark mark);
 
   [[nodiscard]] const ComponentDeclaration& declaration() const { return declaration_; }
   [[nodiscard]] ComponentDeclaration take() { return std::move(declaration_); }

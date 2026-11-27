@@ -161,7 +161,7 @@ definitions, [5.9](#59-overlays-samples-in-full)).
   whose role is `interface` makes its setting changes count as changes from the interface
   (`ChangeOrigin::Ui`), as the app's are today; other connections' stay remote changes.
   [D438](../decisions/438-a-connection-says-it-is-an-interface.md)
-  **As built:** the reply has `protocol`, `openiris` (the build), `host`, `system`, `now`, the
+  **As built:** the reply has `protocol`, `api` (the scripts' API, [8](#8-versions-and-compatibility)), `openiris` (the build), `host`, `system`, `now`, the
   connection's `client` number and its `role`; not the hash of the output definitions (each
   output's hash comes in `samples.layout`), and the app sends no `version` and doesn't check the
   protocol's ([8](#8-versions-and-compatibility)).
@@ -698,6 +698,10 @@ the data at the end**. The remote API lets it download a session's files (*not b
 - `remote.hello` replies with the **protocol version**, an integer that goes up when a change would
   break existing clients (adding commands or fields doesn't). The app refuses another version with a
   message naming both. *Not built:* the reply says `protocol` (1); the app doesn't check it yet.
+- It also replies with **`api`**, the integer of the scripts' API (the commands marked stable, the
+  notifications and the data channels, [interfaces.md](../interfaces.md)): it goes up only for a
+  change that breaks what is promised, and a script can require a minimum. `protocol` is the app's
+  and the engine's, `api` the scripts'.
 - The **output definitions hash** tells the client which outputs it can rebuild
   ([5.9](#59-overlays-samples-in-full)). Plugins the interface's build doesn't have are still
   listed and described: their descriptions come from the engine. *As built,* there's no such hash:

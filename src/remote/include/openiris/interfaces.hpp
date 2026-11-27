@@ -32,13 +32,28 @@ struct InterfaceItem {
   Mark mark = Mark::Changing;
   std::string area;    ///< For the counts: a command's or setting's first path part, an output's library, a component's kind.
   std::string source;  ///< "core", or the plugin that brings it. Only the core's facts are promised here.
+  std::string detail;  ///< For the inventory, a few words: a setting's type and units, an output's status, a command's help.
   std::vector<std::string> facts;  ///< What it promises if stable, sorted, each starting with surface and name.
 };
 
 /// Items from what the commands give: remote.commands' list.
 std::vector<InterfaceItem> command_items(const nlohmann::json& commands);
 
-/// The engine's own items (the core's and those of the plugins loaded), in the order surface, name.
+/// Items from what the settings give, as `settings.describe` lists them (path, type, units, choices, `mark`, and `base` for a
+/// per-eye setting, which is then one item under its base path) or a component's settings in components.describe (`per_eye`).
+/// An entry may name its plugin in `source`.
+std::vector<InterfaceItem> setting_items(const nlohmann::json& settings);
+
+/// Items from what components.describe gives: its ID, kind, what it reads and what it produces; its `mark`, and `plugin` as the source.
+/// Its settings are items of their own (setting_items).
+std::vector<InterfaceItem> component_items(const nlohmann::json& components);
+
+/// Items from what outputs.describe gives: the definition files as written. The mark is the file's `status`: stable is stable,
+/// draft and proposed are changing. Its facts are its ID, kind and scope, and each field's place, type, units, values and size.
+std::vector<InterfaceItem> output_items(const nlohmann::json& definitions);
+
+/// The engine's own items (the core's and those of the plugins loaded), in the order surface, name: its commands, every setting
+/// (the engine's, every component's and every kind of source's), every output definition and every component.
 std::vector<InterfaceItem> describe_interfaces(Engine& engine);
 
 /// The facts of the core's stable items: sorted, one per line, ending in a newline.

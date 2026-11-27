@@ -1,3 +1,132 @@
 # What the engine promises, one fact per line: the facts of the items marked stable (docs/interfaces.md).
 # Checked by tests/test_interfaces.cpp: a line the engine no longer has is a break (#80); a stable fact
 # not listed here is new. OI_UPDATE_GOLDEN=1 build/bin/openiris_tests "interfaces*" adds lines, never removes one.
+command  calibration.load
+command  calibration.load  state  calibrating
+command  calibration.load  state  error
+command  calibration.load  state  idle
+command  calibration.load  state  starting
+command  calibration.load  state  stopping
+command  calibration.load  state  tracking
+command  calibration.save
+command  calibration.save  state  calibrating
+command  calibration.save  state  error
+command  calibration.save  state  idle
+command  calibration.save  state  recording
+command  calibration.save  state  starting
+command  calibration.save  state  stopping
+command  calibration.save  state  tracking
+command  calibration.start
+command  calibration.start  state  calibrating
+command  calibration.start  state  error
+command  calibration.start  state  idle
+command  calibration.start  state  starting
+command  calibration.start  state  stopping
+command  calibration.start  state  tracking
+command  calibration.status
+command  calibration.status  query
+command  calibration.status  state  calibrating
+command  calibration.status  state  error
+command  calibration.status  state  idle
+command  calibration.status  state  recording
+command  calibration.status  state  starting
+command  calibration.status  state  stopping
+command  calibration.status  state  tracking
+command  calibration.stop
+command  calibration.stop  state  calibrating
+command  calibration.stop  state  error
+command  calibration.stop  state  idle
+command  calibration.stop  state  recording
+command  calibration.stop  state  starting
+command  calibration.stop  state  stopping
+command  calibration.stop  state  tracking
+command  event.add
+command  event.add  state  calibrating
+command  event.add  state  error
+command  event.add  state  idle
+command  event.add  state  recording
+command  event.add  state  starting
+command  event.add  state  stopping
+command  event.add  state  tracking
+command  profile.delete
+command  profile.delete  state  calibrating
+command  profile.delete  state  error
+command  profile.delete  state  idle
+command  profile.delete  state  recording
+command  profile.delete  state  starting
+command  profile.delete  state  stopping
+command  profile.delete  state  tracking
+command  profile.list
+command  profile.list  query
+command  profile.list  state  calibrating
+command  profile.list  state  error
+command  profile.list  state  idle
+command  profile.list  state  recording
+command  profile.list  state  starting
+command  profile.list  state  stopping
+command  profile.list  state  tracking
+command  profile.load
+command  profile.load  state  error
+command  profile.load  state  idle
+command  profile.rename
+command  profile.rename  state  calibrating
+command  profile.rename  state  error
+command  profile.rename  state  idle
+command  profile.rename  state  recording
+command  profile.rename  state  starting
+command  profile.rename  state  stopping
+command  profile.rename  state  tracking
+command  profile.save
+command  profile.save  state  calibrating
+command  profile.save  state  error
+command  profile.save  state  idle
+command  profile.save  state  recording
+command  profile.save  state  starting
+command  profile.save  state  stopping
+command  profile.save  state  tracking
+command  recording.start
+command  recording.start  state  tracking
+command  recording.stop
+command  recording.stop  state  recording
+command  settings.get
+command  settings.get  state  calibrating
+command  settings.get  state  error
+command  settings.get  state  idle
+command  settings.get  state  recording
+command  settings.get  state  starting
+command  settings.get  state  stopping
+command  settings.get  state  tracking
+command  settings.set
+command  settings.set  state  calibrating
+command  settings.set  state  error
+command  settings.set  state  idle
+command  settings.set  state  recording
+command  settings.set  state  starting
+command  settings.set  state  stopping
+command  settings.set  state  tracking
+command  status
+command  status  query
+command  status  state  calibrating
+command  status  state  error
+command  status  state  idle
+command  status  state  recording
+command  status  state  starting
+command  status  state  stopping
+command  status  state  tracking
+command  tracking.start
+command  tracking.start  state  idle
+command  tracking.stop
+command  tracking.stop  state  calibrating
+command  tracking.stop  state  error
+command  tracking.stop  state  recording
+command  tracking.stop  state  starting
+command  tracking.stop  state  tracking
+command  version
+command  version  query
+command  version  state  calibrating
+command  version  state  error
+command  version  state  idle
+command  version  state  recording
+command  version  state  starting
+command  version  state  stopping
+command  version  state  tracking

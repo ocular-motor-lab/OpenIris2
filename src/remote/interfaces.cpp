@@ -6,8 +6,12 @@
 #include <sstream>
 
 #include "openiris/commands.hpp"
+#include "openiris/component_catalog.hpp"
 #include "openiris/engine.hpp"
+#include "openiris/output_store.hpp"
 #include "openiris/remote.hpp"
+#include "openiris/settings.hpp"
+#include "openiris/source.hpp"
 #include "openiris/version.hpp"
 
 namespace oi {
@@ -37,6 +41,22 @@ std::vector<std::string> split(const std::string& text, const std::string& separ
 }
 
 std::string before(const std::string& text, char c) { return text.substr(0, text.find(c)); }
+
+/// A number as text, whole when it is.
+std::string number_text(const Json& n) { return n.is_number_integer() ? std::to_string(n.get<long long>()) : n.dump(); }
+
+/// "1 field", "2 fields".
+std::string count_of(std::size_t n, const std::string& noun) { return std::to_string(n) + " " + noun + (n == 1 ? "" : "s"); }
+
+/// The first sentence of a help text, short enough for a list.
+std::string first_sentence(const std::string& text) {
+  std::string out = text.substr(0, text.find(". "));
+  if (!out.empty() && out.back() == '.') out.pop_back();
+  if (out.size() > 110) out = out.substr(0, 107) + "...";
+  return out;
+}
+
+Mark mark_from(const Json& j) { return j.value("mark", "changing") == "stable" ? Mark::Stable : Mark::Changing; }
 
 void finish(InterfaceItem& item) {
   std::sort(item.facts.begin(), item.facts.end());
@@ -68,9 +88,10 @@ std::vector<InterfaceItem> command_items(const Json& commands) {
     InterfaceItem item;
     item.surface = "command";
     item.name = c.at("name").get<std::string>();
-    item.mark = c.value("mark", "changing") == "stable" ? Mark::Stable : Mark::Changing;
+    item.mark = mark_from(c);
     item.area = before(item.name, '.');
     item.source = "core";
+    item.detail = first_sentence(c.value("help", ""));
     // The states it is allowed in may grow, never shrink; a query stays a query.
     item.facts.push_back(fact("command", item.name));
     for (const auto& state : split(c.value("allowed", ""), ", ")) item.facts.push_back(fact("command", item.name, {"state", state}));
@@ -81,8 +102,187 @@ std::vector<InterfaceItem> command_items(const Json& commands) {
   return items;
 }
 
+std::vector<InterfaceItem> setting_items(const Json& settings) {
+  std::vector<InterfaceItem> items;
+  for (const auto& j : settings) {
+    InterfaceItem item;
+    item.surface = "setting";
+    // A per-eye setting is one item: its base path, stored as base.left and base.right.
+    const std::string path = j.at("path").get<std::string>();
+    const bool per_eye = j.contains("base") || j.value("per_eye", false);
+    item.name = j.contains("base") ? j["base"].get<std::string>() : path;
+    item.mark = mark_from(j);
+    item.area = before(item.name, '.');
+    item.source = j.value("source", "core");
+    const std::string type = j.at("type").get<std::string>();
+    const std::string units = j.value("units", "");
+    // The names, types, units and choices are the promise; a default, a range and a help text may change.
+    item.facts.push_back(fact("setting", item.name));
+    item.facts.push_back(fact("setting", item.name, {"type", type}));
+    if (!units.empty()) item.facts.push_back(fact("setting", item.name, {"units", units}));
+    if (per_eye) item.facts.push_back(fact("setting", item.name, {"per_eye"}));
+    std::string choices;
+    for (const auto& c : j.value("choices", Json::array())) {
+      item.facts.push_back(fact("setting", item.name, {"choice", c.get<std::string>()}));
+      choices += (choices.empty() ? "" : ", ") + c.get<std::string>();
+    }
+    item.detail = type + (units.empty() ? "" : " " + units) + (per_eye ? ", per eye" : "") + (choices.empty() ? "" : ": " + choices);
+    finish(item);
+    items.push_back(std::move(item));
+  }
+  return items;
+}
+
+std::vector<InterfaceItem> component_items(const Json& components) {
+  std::vector<InterfaceItem> items;
+  for (const auto& c : components) {
+    InterfaceItem item;
+    item.surface = "component";
+    item.name = c.at("id").get<std::string>();
+    const std::string kind = c.value("kind", "");
+    item.mark = mark_from(c);
+    item.area = kind;
+    item.source = c.value("plugin", "core");
+    // What it reads and gives is what a profile's connections and a recording's columns follow from.
+    item.facts.push_back(fact("component", item.name));
+    item.facts.push_back(fact("component", item.name, {"kind", kind}));
+    const Json none = Json::array();
+    for (const auto& in : c.value("inputs", none)) item.facts.push_back(fact("component", item.name, {"reads", in.at("id").get<std::string>()}));
+    for (const auto& out : c.value("outputs", none)) {
+      item.facts.push_back(fact("component", item.name, {"provides", out.at("id").get<std::string>()}));
+    }
+    item.detail = kind + ": reads " + std::to_string(c.value("inputs", none).size()) + ", gives " +
+                  std::to_string(c.value("outputs", none).size()) + ", " + count_of(c.value("settings", none).size(), "setting");
+    finish(item);
+    items.push_back(std::move(item));
+  }
+  return items;
+}
+
+namespace {
+
+/// A field's facts, and those of the fields in its list items (their path joined by a dot): its place, type and units, the values a
+/// label may have, how many entries a list or vector may hold (the columns it makes), and the Euler angles' signs, axes and the setting
+/// that picks the sequence. A default (of the size, of the sequence) is not promised.
+void field_facts(const std::string& output, const std::string& parent, const Json& fields, std::vector<std::string>& facts) {
+  for (const auto& f : fields) {
+    const std::string path = parent + f.at("id").get<std::string>();
+    std::vector<std::string> rest = {"field", path, f.value("type", "")};
+    if (const std::string units = f.value("units", ""); !units.empty()) rest.push_back(units);
+    facts.push_back(fact("output", output, rest));
+    for (const auto& v : f.value("values", Json::array())) facts.push_back(fact("output", output, {"field", path, "value", v.get<std::string>()}));
+    // A size is a number, or {setting, default, capacity}: the capacity is what the columns are made for.
+    for (const char* key : {"max", "length"}) {
+      if (!f.contains(key)) continue;
+      const Json& size = f[key];
+      if (size.is_number()) {
+        facts.push_back(fact("output", output, {"field", path, key, number_text(size)}));
+      } else {
+        if (size.contains("capacity")) facts.push_back(fact("output", output, {"field", path, key, number_text(size["capacity"])}));
+        if (size.contains("setting")) facts.push_back(fact("output", output, {"field", path, std::string(key) + "_setting", size["setting"].get<std::string>()}));
+      }
+    }
+    if (f.contains("sequence") && f["sequence"].contains("setting")) {
+      facts.push_back(fact("output", output, {"field", path, "sequence_setting", f["sequence"]["setting"].get<std::string>()}));
+    }
+    if (f.contains("signs")) facts.push_back(fact("output", output, {"field", path, "signs", f["signs"].get<std::string>()}));
+    if (f.contains("axis_names")) {
+      for (const auto& [axis, name] : f["axis_names"].items()) facts.push_back(fact("output", output, {"field", path, "axis", axis, name.get<std::string>()}));
+    }
+    if (f.contains("item")) field_facts(output, path + ".", f["item"], facts);
+  }
+}
+
+}  // namespace
+
+std::vector<InterfaceItem> output_items(const Json& definitions) {
+  std::vector<InterfaceItem> items;
+  for (const auto& d : definitions) {
+    InterfaceItem item;
+    item.surface = "output";
+    item.name = d.at("id").get<std::string>();
+    const std::string status = d.value("status", "draft");
+    item.mark = status == "stable" ? Mark::Stable : Mark::Changing;
+    item.area = before(item.name, '/');
+    item.source = d.value("source", "core");
+    item.facts.push_back(fact("output", item.name));
+    for (const char* key : {"kind", "scope"}) {
+      if (d.contains(key)) item.facts.push_back(fact("output", item.name, {key, d[key].get<std::string>()}));
+    }
+    field_facts(item.name, "", d.value("fields", Json::array()), item.facts);
+    item.detail = status + ", " + d.value("kind", "") + (d.contains("scope") ? ", per " + d["scope"].get<std::string>() : "") + ", " +
+                  count_of(d.value("fields", Json::array()).size(), "field");
+    finish(item);
+    items.push_back(std::move(item));
+  }
+  return items;
+}
+
+namespace {
+
+/// The settings the engine has: as settings.describe lists them, with each one's mark.
+Json engine_settings(const Settings& settings) {
+  Json list = Json::array();
+  for (const auto& d : settings.descriptors()) {
+    Json j = describe(d);
+    j["mark"] = to_string(settings.mark_of(d.path));
+    list.push_back(std::move(j));
+  }
+  return list;
+}
+
+/// The settings of every kind of source, not only the one in use: each declared by a source made for it and not opened. A kind that
+/// names files (the videos, a recording) can't be made without them and gives none. Marked as the engine's settings are, by prefix.
+Json source_settings(const Settings& engine) {
+  Json list = Json::array();
+  std::vector<SourceInfo> kinds = core_source_types();
+  for (const auto& kind : SourceRegistry::instance().all()) kinds.push_back(kind);
+  for (const auto& kind : kinds) {
+    FrameSourcePtr source;
+    try {
+      source = kind.create({{"type", kind.name}}, 0);
+    } catch (const std::exception&) {
+      continue;
+    }
+    if (!source) continue;
+    Settings scratch;
+    source->declare_settings(scratch);
+    const std::string plugin = SourceRegistry::instance().plugin_of(kind.name);
+    for (const auto& d : scratch.descriptors()) {
+      Json j = describe(d);
+      j["mark"] = to_string(engine.mark_of(d.path));
+      j["source"] = plugin.empty() ? "core" : plugin;
+      list.push_back(std::move(j));
+    }
+  }
+  return list;
+}
+
+/// Adds the items whose names are not there yet.
+void add_new(std::vector<InterfaceItem>& items, std::vector<InterfaceItem> more) {
+  std::set<std::pair<std::string, std::string>> have;
+  for (const auto& i : items) have.insert({i.surface, i.name});
+  for (auto& i : more) {
+    if (have.insert({i.surface, i.name}).second) items.push_back(std::move(i));
+  }
+}
+
+}  // namespace
+
 std::vector<InterfaceItem> describe_interfaces(Engine& engine) {
+  const Settings& settings = engine.tracker().settings();
   std::vector<InterfaceItem> items = command_items(describe_commands(engine.tracker().commands()));
+  // A setting is one item however many places declare it: the engine's own, a component's, a kind of source's.
+  add_new(items, setting_items(engine_settings(settings)));
+  const Json components = describe_components();
+  for (const auto& c : components) {
+    Json list = c.value("settings", Json::array());
+    for (auto& s : list) s["source"] = c.value("plugin", "core");
+    add_new(items, setting_items(list));
+  }
+  add_new(items, setting_items(source_settings(settings)));
+  add_new(items, output_items(output_definitions()));
+  add_new(items, component_items(components));
   std::stable_sort(items.begin(), items.end(), [](const InterfaceItem& a, const InterfaceItem& b) {
     return a.surface != b.surface ? a.surface < b.surface : a.name < b.name;
   });
@@ -104,7 +304,9 @@ std::string inventory_text(const std::vector<InterfaceItem>& items) {
   std::ostringstream out;
   out << "# Interface inventory\n\nMade by `openiris2-serve --interfaces` from the engine of build " << build_id()
       << ". Every item has a mark: stable (it only grows, #80) or changing. The hand-written part (file formats and wire "
-         "channels) is in docs/interfaces.md.\n\n";
+         "channels) is in docs/interfaces.md. Settings are those of the engine, of every component and of every kind of source "
+         "that can be made without files (the videos and a recording name theirs, so their settings are not listed); a "
+         "per-eye setting is one item.\n\n";
 
   struct Count {
     int stable = 0, changing = 0;
@@ -131,7 +333,7 @@ std::string inventory_text(const std::vector<InterfaceItem>& items) {
           << " changing)\n\n";
       for (const InterfaceItem* i : list) {
         out << "- " << (i->mark == Mark::Stable ? "**stable** " : "") << "`" << i->name << "`"
-            << (i->source == "core" ? "" : " (" + i->source + ")") << "\n";
+            << (i->source == "core" ? "" : " (" + i->source + ")") << (i->detail.empty() ? "" : ": " + i->detail) << "\n";
       }
     }
   }
