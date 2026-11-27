@@ -1,4 +1,4 @@
-# D509. The rendered eyes draw the rig's cameras and lights, handed to them at Start; every camera draws every light
+# D510. The rendered eyes draw the rig's cameras and lights, handed to them at Start; every camera draws every light
 
 - **Date:** 2026-11-26
 - **Who:** the PI ([D289](289-simulators-take-eye-and-rig-from-settings.md)); Claude for the choices below that 8.15 did not make, for the PI to confirm (issue #72)

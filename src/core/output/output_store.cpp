@@ -165,6 +165,11 @@ Declarations::Declarations(Settings& settings, std::string prefix, std::string s
   declaration_.analysis = analysis;
 }
 
+void Declarations::mark(Mark mark) {
+  declaration_.mark = mark;
+  settings_.mark(prefix_, mark);
+}
+
 namespace {
 
 std::string join_lines(const std::vector<std::string>& lines) {

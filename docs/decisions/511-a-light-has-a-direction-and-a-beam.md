@@ -1,4 +1,4 @@
-# D510. A light has a direction and a beam, like a camera; no per-camera light lists
+# D511. A light has a direction and a beam, like a camera; no per-camera light lists
 
 - **Date:** 2026-11-27
 - **Who:** the PI; Claude for the choices below that were left open (issue #72)

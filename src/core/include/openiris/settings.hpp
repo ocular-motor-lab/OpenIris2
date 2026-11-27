@@ -21,6 +21,7 @@
 
 #include <nlohmann/json_fwd.hpp>
 
+#include "openiris/mark.hpp"
 #include "openiris/rig.hpp"
 
 namespace oi {
@@ -447,6 +448,16 @@ class Settings {
   [[nodiscard]] SettingsSnapshotPtr snapshot() const;
   [[nodiscard]] std::vector<ParamDesc> descriptors() const;
 
+  /// What the settings whose path starts with `prefix` promise (docs/interfaces.md): `Mark::Stable`
+  /// for names, types, units and choices that only grow (#80); the default is `Changing`. By
+  /// prefix, so a block decided together is one call, next to its declarations; the longest prefix
+  /// wins, so one setting can stay changing inside a stable block. Before or after they are declared.
+  void mark(const std::string& prefix, Mark mark);
+  /// A setting's mark: that of the longest prefix marked that starts its path, else `Changing`.
+  [[nodiscard]] Mark mark_of(const std::string& path) const;
+  /// Every prefix marked, in the order they were marked.
+  [[nodiscard]] std::vector<std::pair<std::string, Mark>> marks() const;
+
   void set_event_sink(EventSink sink);
   void set_state_gate(StateGate gate);
   /// What a person's change brings with it (from the interface or a remote client: ChangeOrigin::Ui,
@@ -483,6 +494,7 @@ class Settings {
   void notify(const SettingsChange& change);
 
   mutable std::mutex mutex_;
+  std::vector<std::pair<std::string, Mark>> marks_;  // mark() calls
   std::shared_ptr<const std::vector<ParamDesc>> descs_;
   std::vector<Value> values_;
   std::uint64_t version_ = 0;

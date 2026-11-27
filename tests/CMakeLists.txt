@@ -15,6 +15,7 @@ add_executable(openiris_tests
   test_gaze_regression.cpp
   test_calibration_file.cpp
   test_golden.cpp
+  test_interfaces.cpp
   test_log.cpp
   test_model_files.cpp
   test_latency.cpp

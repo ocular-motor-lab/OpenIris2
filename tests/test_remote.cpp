@@ -509,7 +509,8 @@ TEST_CASE("remote: an interface says so; its setting changes are the interface's
     Client ui(server.port());
     Client watcher(server.port());
     const Json hello = ui.call("remote.hello", {{"client", "test"}, {"role", "interface"}})["result"];
-    CHECK(hello["protocol"] == 1);
+    CHECK(hello["protocol"] == kProtocolVersion);
+    CHECK(hello["api"] == kApiVersion);
     CHECK(hello["role"] == "interface");
     CHECK(hello["now"].is_number());
     CHECK(hello.contains("openiris"));

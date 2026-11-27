@@ -2,6 +2,7 @@
 // An engine (ENGINE-SPEC 7.1) and nothing else.
 //
 //   openiris2-serve [--port 9010] [--bind 127.0.0.1] [--profile NAME] [--seconds S]
+//   openiris2-serve --interfaces
 //
 // Runs until Ctrl-C (or for S seconds). Clients connect with JSON-RPC over TCP (see
 // clients/python/openiris2.py). The channels follow the remote.* settings, after the profile if
@@ -17,6 +18,7 @@
 
 #include "openiris/clock.hpp"
 #include "openiris/engine.hpp"
+#include "openiris/interfaces.hpp"
 #include "openiris/log.hpp"
 
 namespace {
@@ -30,14 +32,16 @@ int main(int argc, char** argv) {
   channels.json_rpc = true;
   std::string profile;
   double seconds = 0;
+  bool list_interfaces = false;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
-    if (a == "--port" && i + 1 < argc) channels.port = static_cast<std::uint16_t>(std::atoi(argv[++i]));
+    if (a == "--interfaces") list_interfaces = true;  // print the interface inventory and quit (#62)
+    else if (a == "--port" && i + 1 < argc) channels.port = static_cast<std::uint16_t>(std::atoi(argv[++i]));
     else if (a == "--bind" && i + 1 < argc) channels.bind = argv[++i];
     else if (a == "--profile" && i + 1 < argc) profile = argv[++i];
     else if (a == "--seconds" && i + 1 < argc) seconds = std::atof(argv[++i]);
     else {
-      std::fprintf(stderr, "usage: %s [--port P] [--bind ADDRESS] [--profile NAME] [--seconds S]\n", argv[0]);
+      std::fprintf(stderr, "usage: %s [--port P] [--bind ADDRESS] [--profile NAME] [--seconds S] | --interfaces\n", argv[0]);
       return 2;
     }
   }
@@ -45,6 +49,10 @@ int main(int argc, char** argv) {
   std::signal(SIGTERM, on_signal);
   try {
     oi::Engine engine;
+    if (list_interfaces) {
+      std::fputs(oi::inventory_text(oi::describe_interfaces(engine)).c_str(), stdout);
+      return 0;
+    }
     if (!profile.empty()) {
       for (const auto& problem : engine.tracker().load_profile(profile)) {
         std::fprintf(stderr, "profile %s: %s\n", profile.c_str(), problem.c_str());

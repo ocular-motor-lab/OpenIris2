@@ -120,6 +120,9 @@ TEST_CASE("the catalog has the core's measures first, then the plugins' when the
   }
   REQUIRE(OutputCatalog::instance().find("oi/pupil/center") == &out::PupilCenter::def());
   REQUIRE(OutputCatalog::instance().find("oi/nothing") == nullptr);
+  // The face's outputs are MediaPipe's, a library of their own compiled into the core (D508): no oi/ alias.
+  REQUIRE(OutputCatalog::instance().find("face/detection") == &out::face::Detection::def());
+  REQUIRE(OutputCatalog::instance().find("oi/face/detection") == nullptr);
 }
 
 TEST_CASE("an output ID means one thing: the same definition again is the same output, another is refused") {

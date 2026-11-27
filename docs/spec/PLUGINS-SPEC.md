@@ -215,7 +215,8 @@ measures, images and models, which other components can read, and events, which 
 
 Some outputs are **core**: defined by OpenIris 2 in the `oi/` library, one file per facet in
 [docs/outputs/oi/](../outputs/README.md). Calibration and analysis can rely on them; other outputs
-(`dpi/p4`…) are read only by components that require them. Otherwise they're like any output: recorded
+(`dpi/p4`…, and the face's `face/detection` and `face/landmarks`, MediaPipe's:
+[D508](../decisions/508-face-outputs-are-not-core.md)) are read only by components that require them. Otherwise they're like any output: recorded
 when a step makes them and the record list names them
 ([3.8](#38-consumers-recording-streams-remote-clients)), drawn through the marks steps declare.
 Whether core outputs should always be columns, `NaN` when nothing produces them, is **[open]**
@@ -231,7 +232,7 @@ OpenIris's data to them.
 | `oi/torsion`, `oi/eye` | `angle` (raw, in the image); `center` (the eye's center of rotation in the image) |
 | `oi/head` | `orientation`, `position`, `slip`, `tracker_pose`, `camera_pose` |
 | `oi/gaze` | per eye `angles`, `eye_orientation`, `direction`, `screen_point`, `world`; both eyes `conjugate_angles`, `conjugate_screen_point`, `vergence`, `reference` ([20](#20-gaze-each-eye-both-together-and-vergence)) |
-| others | `oi/face/detection`, `oi/face/landmarks`, `oi/eyes/embedding`, `oi/target`, the models (`oi/model/…`) |
+| others | `oi/eyes/embedding`, `oi/target`, the models (`oi/model/…`) |
 
 ### 3.7 Geometry types
 
@@ -324,7 +325,8 @@ it. Sources, stages, calibration and analysis declare the same way.
 
 **Generated types.** The build turns each definition file ([11.1](#111-output-definitions)) into a
 C++ struct in `oi::out` (`src/core/gen/outputs_gen.cpp`), as ROS does with its message files; a
-plugin's own library (`dpi/…`) is its `outputs/` folder. A model's type has no members: the core
+plugin's own library (`dpi/…`) is its `outputs/` folder; a library that several plugins read
+(`face/…`, MediaPipe's) is in `docs/outputs`, compiled into the core, in `oi::out::face`. A model's type has no members: the core
 keeps the model as JSON. The JSON files stay the one source.
 
 ```cpp
@@ -462,7 +464,7 @@ after the steps it reads, otherwise in the profile's order ([18.4](#184-the-orde
 | Scope | one view | frame set |
 | Uses | `image` (luminance, any camera) | `frame/face` |
 | Requires / can use | can use `oi/pupil_approx/center` and `size` (else its own first pass), `oi/model/eye` | — |
-| Provides | `oi/pupil/center`, `size`, `ellipse`, `contour` | `oi/face/detection`, `oi/face/landmarks`, `oi/head/camera_pose` |
+| Provides | `oi/pupil/center`, `size`, `ellipse`, `contour` | `face/detection`, `face/landmarks`, `oi/head/camera_pose` |
 | Settings | threshold, smoothing (blur), smallest radius (per eye)… | the minimum score, the field of view |
 | Overlay marks | the pupil contour, the center | the face's outline and score, where the mesh searched |
 
@@ -2031,7 +2033,7 @@ not at all behind it: the other eye's light lights this eye dimly or not at all.
 (`AimAt`, `aim_angles`, `aim_target_of`, `rig.hpp`): *at the left eye*, *at the right eye* or *at the point between the eyes* write the yaw and pitch that point
 from the light's place at the typical head's eye or the rig's origin, never the subject's measured eyes; *custom* shows the two numbers; the control shows the option the
 stored angles match (within a quarter of a degree), else custom; a light that points at an eye keeps pointing at it when it is moved there. A light added by hand
-starts pointing at the nearer eye. [D510](../decisions/510-a-light-has-a-direction-and-a-beam.md) The 3D eye model reads the lights' places: to place the globe by hand from the
+starts pointing at the nearer eye. [D511](../decisions/511-a-light-has-a-direction-and-a-beam.md) The 3D eye model reads the lights' places: to place the globe by hand from the
 glints ([8.8.1](#881-the-eye-model-placed-by-hand)), for the cornea's center the slip
 follows (8.12), and for where DPI looks for P1 (`eye_glint`, [DPI-SPEC 7](DPI-SPEC.md)).
 [D78](../decisions/078-lights-are-the-rigs-not-cameras.md), [D201](../decisions/201-the-lights-stay-the-rigs.md)
@@ -2898,7 +2900,7 @@ sees. Nothing is copied between them.
   them into `rig.*` when a source is installed, a profile is loaded or tracking starts (there is no `Tracker::sync_rig`, no
   `rig.origin` in `calibration.list`), and a profile's `subject.population` says the kind of eye. They are read **once, explicitly**, by
   *New* (`profile.new`), by a camera added in the Rig tab (`Tracker::give_rig_from_offers`), by the tool that writes the built-in
-  profiles' rig values and by the test helper (`tests/rig_support.hpp`); step 3 removes them with those readers. [D508](../decisions/508-sync-cut-rig-is-the-profiles.md)
+  profiles' rig values and by the test helper (`tests/rig_support.hpp`); step 3 removes them with those readers. [D509](../decisions/509-sync-cut-rig-is-the-profiles.md)
 - **The rig and a profile load:** the rig is the profile's and resets with it (`reset_to_defaults` keeps only the machine's
   settings). `rig.camera<N>.sees` is the profile's value, else its declared default (the left eye for camera 0, the right for camera 1,
   nothing for the others: all eight are declared when the tracker is made); the tracker does not follow the source's idea of what a
@@ -2989,12 +2991,12 @@ for a setup, a rig preset, the eye of a one-eye rig, a light preset, or a custom
 whose lights have other discs than 1.5 mm carry it: the five-camera bar's 5 mm, the camera for both eyes' 6 mm, the DPI bench's 5 mm) and
 `led_power`, the subject's, and each camera's device settings (`roi.*`, `exposure`, `gain`). The presets stay in code for what draws without a
 tracker (`rendered_camera_rig()`, `rig_shared()`, the portraits, the render tool and the tests), and the built-in profiles' rig values were made
-from them. [D509](../decisions/509-rendered-eyes-draw-the-rigs-cameras.md)
+from them. [D510](../decisions/510-rendered-eyes-draw-the-rigs-cameras.md)
 
 **Lights: one list.** `rig.lights` and `rig.lights_fixed_to` are the only list of where the lights are and where they point: typed, a
 profile's, or calibrated. A light is a position, a direction and a beam, like a camera's pose and lens; a simulator's light also has a radius
 and a power, which are the world's (`source.rendered.led_radius`, `led_power`). The Rig tab draws a light's axis and its beam as it draws a
-camera's axis. [D510](../decisions/510-a-light-has-a-direction-and-a-beam.md)
+camera's axis. [D511](../decisions/511-a-light-has-a-direction-and-a-beam.md)
 
 **A camera's own pose; slip per camera.** No rig pose and no rig-fixed step. A camera already has its pose in 3D, and
 `fixed_to` stays per camera. The slip correction could later apply to each camera, each moving on its own: a direction, not
@@ -3024,7 +3026,7 @@ merge commit; each step builds, passes the tests, updates the docs and this sect
    code (every built-in profile); the tests that need a source's geometry give the rig by hand (`tests/rig_support.hpp`) or load a profile
    that has it; there is no `sync_rig`, and nothing of the rig is kept through a profile load; `sees` follows the profile; a file reader gives
    its file's rig in its session's settings, as a recording's sidecar does. **The rendered eyes draw the rig's cameras and lights** (the
-   largest piece; the synthetic eyes have no geometry and draw in 2D). [D509](../decisions/509-rendered-eyes-draw-the-rigs-cameras.md)
+   largest piece; the synthetic eyes have no geometry and draw in 2D). [D510](../decisions/510-rendered-eyes-draw-the-rigs-cameras.md)
 3. **Delete the offers** and their overrides (about 26, in 10 source classes, and 5 test sources), and what reads them once.
 
 **Step 0 (built).** Everything the step names, and nothing of steps 1 to 3; no setting was renamed.
@@ -3407,8 +3409,7 @@ Numbered as other documents cite them; a number is not reused.
 4. **Auxiliary sensors** (IMU, DAQ): streams at their own rates, and how steps and analysis
    components use them. Drafted in [9.2](#92-sensors-are-sources-draft) (sensors are sources) and
    [23](#23-time-streams-and-steps-that-read-over-time-draft) (streams).
-5. **The core facets** in [docs/outputs/oi/](../outputs/README.md): a review of each, and whether
-   the face's box and landmarks become core.
+5. **The core facets** in [docs/outputs/oi/](../outputs/README.md): a review of each.
 6. **Variable counts:** glints are a variable number of items per frame, recorded as numbered
    columns up to a declared maximum. Is that enough for every case (a list of blobs from an ML
    detector)?

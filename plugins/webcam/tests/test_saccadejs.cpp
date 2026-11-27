@@ -170,8 +170,8 @@ TEST_CASE("eyes.saccadejs turns a face photo into 128 numbers and a usability ra
     FrameSetContext context{.set = set, .settings = *snap, .sample = *sample};
     face->process(context);
   }
-  REQUIRE(sample->read<out::FaceLandmarks>().good());
-  REQUIRE(sample->read<out::FaceLandmarks>()->points.count == 468);
+  REQUIRE(sample->read<out::face::Landmarks>().good());
+  REQUIRE(sample->read<out::face::Landmarks>()->points.count == 468);
   {
     FrameSetContext context{.set = set, .settings = *snap, .sample = *sample};
     eyes->process(context);
