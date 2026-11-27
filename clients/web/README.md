@@ -1,7 +1,7 @@
 # OpenIris 2 web client
 
 The app's shape, in a browser: **Setup** while idle (the profile dropdown with search, the most
-used and all profiles grouped by who brings them, New, Copy and Edit, the source, a big Start), and
+used and all profiles grouped by who brings them, the source, a big Start; a remote interface only loads a profile), and
 while tracking the tabs **Cameras**, **Eyes**, **Calibrate** and **Monitor**, with the app's dark
 theme and lime accent (UI-SPEC 3, 4, 9). The ☰ menu opens every setting (live) and the events.
 
