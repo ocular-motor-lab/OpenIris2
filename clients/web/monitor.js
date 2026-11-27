@@ -1,14 +1,26 @@
-// Monitor: the eyes small on the left, the trace panels of the profile on the right.
-import { S, rpc, bus, isIdle } from "./state.js";
-import { h, fmt, css, eyeColor } from "./ui.js";
+// Monitor (UI-SPEC 6): the eyes small on the left; on the right the trace panels, each with its
+// key, its y axis (Range, Zero), up, down and remove, one time window, saccades and blinks shaded
+// and other programs' events as ticks. The panels and the axes belong to the engine
+// (`monitor.panels`), so a remote interface and the app show the same.
+import { S, rpc, bus, isIdle, engineNow } from "./state.js";
+import { h, fmt, css, toast } from "./ui.js";
 import { drawImage, setImages } from "./images.js";
 
-const WINDOW_S = 10;
-let panelsHost, thumbsHost, charts = [], kinds = [], axes = {}; const thumbs = {};
+const WINDOWS = [2, 5, 10];
+const HIDDEN = "openiris2.monitor_hidden", WINDOW = "openiris2.monitor_window";
+let windowS = Number(localStorage.getItem(WINDOW)) || 10;
+const hidden = new Set(JSON.parse(localStorage.getItem(HIDDEN) || "[]"));
+
+let thumbsHost, panelsHost, addHost; const thumbs = {};
+let kinds = [], panels = [], lines = {}, axes = {}, produced = [];
+let charts = [], traces = null; const lastView = {}, evs = [];
 
 export function initMonitor(el) {
-  thumbsHost = h("div", { class: "thumbs" }); panelsHost = h("div");
-  el.append(h("h2", {}, "Monitor"), h("div", { class: "cols" }, thumbsHost, panelsHost));
+  thumbsHost = h("div", { class: "thumbs" }); panelsHost = h("div"); addHost = h("div", { class: "addwrap" });
+  const win = h("select", { title: "How much time the panels show", onchange: (e) => { windowS = Number(e.target.value); localStorage.setItem(WINDOW, windowS); redraw(); } },
+    WINDOWS.map((w) => h("option", { value: w, textContent: `${w} s`, selected: w === windowS })));
+  el.append(h("h2", {}, "Monitor"), h("div", { class: "cols" }, thumbsHost,
+    h("div", {}, h("div", { class: "toolbar" }, "Time window", win), panelsHost, addHost)));
   bus.on("images", (m) => {
     if (S.tab !== "monitor") return;
     for (const e of m.eyes || []) {
@@ -20,69 +32,185 @@ export function initMonitor(el) {
       drawImage(thumbs[e.eye], e, m.sample, e.eye);
     }
   });
-  bus.on("profile", build);
+  bus.on("event", (e) => { evs.push(e); if (evs.length > 1500) evs.shift(); });
   poll();
 }
-export async function loadPanels() {
-  const m = await rpc.call("monitor.panels"); kinds = m.kinds || []; axes = m.axes || {}; build();
-}
-export const showMonitor = () => { build(); setImages({ rate: 5, format: "raw", eyes: ["left", "right"] }); };
 
-// A line names its trace column; `{eye}` stands for each eye, "both" and one eye's are fixed.
-function panelLines(kind) {
-  return kind.lines.flatMap((l) => (l.eye === "" ? ["left", "right"] : [l.eye]).map((eye) => ({
-    column: l.column.replace("{eye}", eye), eye })));
+// ---- what the engine says of the panels ------------------------------------------------------
+function apply(m) {
+  if (m.kinds) kinds = m.kinds;
+  panels = m.panels || panels; axes = m.axes || {}; lines = m.lines || {};
+  build();
+}
+export async function loadPanels() {
+  const [m, o] = await Promise.all([rpc.call("monitor.panels"), rpc.call("outputs.produced").catch(() => ({ outputs: [] }))]);
+  produced = o.outputs || []; apply(m);
+}
+export async function showMonitor() {
+  setImages({ rate: 5, format: "raw", eyes: ["left", "right"] });
+  try { const r = await rpc.call("events.recent", {}); evs.length = 0; evs.push(...(r.events || [])); } catch { /* the stream fills it */ }
+  build();
+}
+const setPanels = (list) => rpc.call("monitor.panels", { panels: list }).then(apply).catch((e) => toast(e.message));
+const setAxes = (all) => rpc.call("monitor.panels", { axes: all }).then(apply).catch(() => {});
+
+// ---- the panels --------------------------------------------------------------------------------
+const kindOf = (id) => kinds.find((k) => k.id === id) || { id, title: id, units: "", help: "" };
+
+// Colors say whose a line is: an eye's own (its second number lighter), both eyes white, every
+// other line teal, pink and violet in turn.
+function colorLines(list) {
+  const seen = { left: 0, right: 0 }; let other = 0;
+  return list.map((l) => ({ ...l, color: l.eye === "left" || l.eye === "right"
+    ? css(`--${l.eye}${seen[l.eye]++ % 2 ? "-light" : ""}`) : l.eye === "both" ? css("--both") : css(["--teal", "--pink", "--violet"][other++ % 3]) }));
 }
 function build() {
   panelsHost.replaceChildren(); charts = [];
-  for (const id of S.profile.monitor_panels || []) {
-    const kind = kinds.find((k) => k.id === id) || { id, title: id, units: "", lines: [{ column: id, eye: "", label: "" }] };
-    const canvas = h("canvas"), head = h("small", { textContent: `${kind.title}${kind.units ? " (" + kind.units + ")" : ""}` });
-    panelsHost.append(h("div", { class: "panel" }, head, canvas));
-    charts.push({ kind, canvas, lines: panelLines(kind) });
-  }
+  panels.forEach((id, i) => {
+    const kind = kindOf(id), ls = colorLines(lines[id] || []);
+    const c = { id, kind, lines: ls, canvas: h("canvas"), head: h("div", { class: "phead" }) };
+    panelsHost.append(h("div", { class: "panel" }, c.head, c.canvas)); charts.push(c); head(c, i);
+  });
+  buildAdd();
 }
+function head(c, i) {
+  const ax = axes[c.id] || {}, key = [];
+  for (const l of c.lines) if (!key.some((k) => k.label === l.label)) key.push(l);   // a name once, e.g. two lines of Velocity
+  const toggle = (label, text, on, fn, tip) => h("button", { class: "mini" + (on ? " on" : ""), textContent: text, title: tip, onclick: fn });
+  c.head.replaceChildren(
+    h("span", { class: "title", textContent: c.kind.title, title: c.kind.help || "" }), h("span", { class: "units", textContent: c.kind.units || "" }),
+    h("span", { class: "key" }, key.map((l) => h("button", { class: hidden.has(l.label) ? "off" : "", title: "Hide or show on every panel", onclick: () => flip(l.label) },
+      h("i", { style: { borderColor: l.color } }), l.label))),
+    h("span", { class: "grow" }),
+    toggle("range", "Range", ax.span != null, () => axis(c, "span"), "Keep the span shown: the middle follows the data"),
+    toggle("zero", "Zero", ax.center != null, () => axis(c, "center"), "Keep the middle shown: the span fits the data"),
+    ...(ax.span != null ? [h("button", { class: "mini", textContent: "−", title: "Zoom out", onclick: () => zoom(c, 1.5) }), h("button", { class: "mini", textContent: "+", title: "Zoom in", onclick: () => zoom(c, 1 / 1.5) })] : []),
+    h("button", { class: "mini", textContent: "▲", disabled: i === 0, title: "Move up", onclick: () => move(i, -1) }),
+    h("button", { class: "mini", textContent: "▼", disabled: i === panels.length - 1, title: "Move down", onclick: () => move(i, 1) }),
+    h("button", { class: "mini", textContent: "✕", title: "Remove", onclick: () => setPanels(panels.filter((_, j) => j !== i)) }));
+}
+function flip(label) {
+  hidden.has(label) ? hidden.delete(label) : hidden.add(label);
+  localStorage.setItem(HIDDEN, JSON.stringify([...hidden]));
+  charts.forEach((c, i) => head(c, i)); redraw();
+}
+function move(i, d) { const l = [...panels]; [l[i], l[i + d]] = [l[i + d], l[i]]; setPanels(l); }
+function axis(c, part) {   // on: keep what is shown now; off: back to fitting the data
+  const all = { ...axes }, a = { ...(all[c.id] || {}) }, v = lastView[c.id];
+  if (a[part] != null) delete a[part]; else if (v) a[part] = part === "span" ? v.hi - v.lo : (v.hi + v.lo) / 2;
+  Object.keys(a).length ? (all[c.id] = a) : delete all[c.id]; setAxes(all);
+}
+function zoom(c, f) { const all = { ...axes }; all[c.id] = { ...all[c.id], span: all[c.id].span * f }; setAxes(all); }
+
+function buildAdd() {   // the kinds whose measure is being produced, then any other output by its ID
+  const covered = new Set(kinds.map((k) => k.output));
+  const kindItems = kinds.filter((k) => produced.includes(k.output) && !panels.includes(k.id));
+  const others = produced.filter((o) => o !== "image" && !covered.has(o) && !panels.includes(o));
+  const menu = h("div", { class: "addmenu", hidden: true },
+    kindItems.map((k) => h("div", { class: "item", title: k.help, onclick: () => add(k.id) }, h("span", { textContent: k.title }), h("small", { textContent: k.units }))),
+    others.length ? h("div", { class: "groupname", textContent: "Other outputs" }) : "",
+    others.map((o) => h("div", { class: "item", onclick: () => add(o) }, h("span", { class: "mono", textContent: o }))));
+  const add = (id) => { menu.hidden = true; setPanels([...panels, id]); };
+  addHost.replaceChildren(menu, h("button", { textContent: "+ Add panel", disabled: !kindItems.length && !others.length,
+    onclick: (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; } }));
+}
+document.addEventListener("click", () => { const m = document.querySelector(".addmenu"); if (m) m.hidden = true; });
+
+// ---- traces and events -----------------------------------------------------------------------------
 async function poll() {
   if (S.tab === "monitor" && charts.length && !isIdle() && !document.hidden) {
     const cols = [...new Set(charts.flatMap((c) => c.lines.map((l) => l.column)))];
-    try {
-      const t = await rpc.call("traces.recent", { max_points: 800, columns: cols });
-      for (const c of charts) draw(c, t);
-    } catch { /* the next poll tries again */ }
+    try { traces = await rpc.call("traces.recent", { since: engineNow() - windowS - 1, max_points: 2000, columns: cols }); redraw(); }
+    catch { /* the next poll tries again */ }
   }
   setTimeout(poll, 250);
 }
-function series(c, line, t) {
-  if (c.kind.id === "velocity") {   // speed from the position columns
-    const x = t.columns[`${line.eye}_pupil_center_x`], y = t.columns[`${line.eye}_pupil_center_y`];
-    if (!x || !y) return [];
-    return t.t.map((tt, i) => (i && x[i] != null && x[i - 1] != null && y[i] != null && y[i - 1] != null && tt > t.t[i - 1])
-      ? Math.hypot(x[i] - x[i - 1], y[i] - y[i - 1]) / (tt - t.t[i - 1]) : null);
+const redraw = () => charts.forEach((c, i) => drawChart(c, i === charts.length - 1));
+
+// Saccades and blinks from their start and end events; what is still going lasts to now, but a start
+// whose end never came (the pupil was lost, the video looped) is dropped after a while.
+function collect(now) {
+  const spans = [], ticks = [], open = [NaN, NaN, NaN, NaN];   // saccade L, R, blink L, R
+  for (const ev of evs) {
+    const when = ev.happened ?? ev.time;
+    if (when < now - windowS - 2) continue;
+    const saccade = ev.type?.startsWith("saccade_"), blink = ev.type?.startsWith("blink_");
+    if (saccade || blink) {
+      if (!ev.data || typeof ev.data !== "object") continue;
+      const eye = ev.data.eye === "right" ? 1 : 0, slot = (blink ? 2 : 0) + eye;
+      if (ev.type.endsWith("_start")) open[slot] = when;
+      else { spans.push({ t0: Number.isNaN(open[slot]) ? when - (ev.data.duration_s || 0) : open[slot], t1: when, blink, eye }); open[slot] = NaN; }
+      continue;
+    }
+    if (["state", "settings", "command", "core"].includes(ev.source) || ev.source.includes(".")) continue;   // the engine's own bookkeeping, analysis steps
+    ticks.push({ t: when, text: ev.message });
   }
-  return t.columns[line.column] || [];
+  open.forEach((t, i) => { if (!Number.isNaN(t) && now - t < (i >= 2 ? 2 : 0.5)) spans.push({ t0: t, t1: now, blink: i >= 2, eye: i % 2 }); });
+  return { spans, ticks };
 }
-function draw(c, t) {
-  const cv = c.canvas, dpr = devicePixelRatio || 1, w = cv.clientWidth, hh = 110;
-  if (cv.width !== w * dpr || cv.height !== hh * dpr) { cv.width = w * dpr; cv.height = hh * dpr; cv.style.height = hh + "px"; cv.style.aspectRatio = "auto"; }
+
+// Velocity is each eye's speed, from its position lines (the app does the same, by the panel's id).
+function values(c, line) {
+  const T = traces.t, col = (n) => traces.columns[n];
+  if (c.id !== "velocity") return col(line.column) || [];
+  const xy = c.lines.filter((l) => l.eye === line.eye).map((l) => col(l.column));
+  if (xy.length < 2 || !xy[0] || !xy[1]) return [];
+  return T.map((t, i) => (i && xy[0][i] != null && xy[0][i - 1] != null && xy[1][i] != null && xy[1][i - 1] != null && t > T[i - 1])
+    ? Math.hypot(xy[0][i] - xy[0][i - 1], xy[1][i] - xy[1][i - 1]) / (t - T[i - 1]) : null);
+}
+function drawChart(c, bottom) {
+  const cv = c.canvas, dpr = devicePixelRatio || 1, w = cv.clientWidth, hh = bottom ? 132 : 110;   // the bottom one is taller by the time axis
+  if (cv.width !== Math.round(w * dpr) || cv.height !== hh * dpr) { cv.width = Math.round(w * dpr); cv.height = hh * dpr; cv.style.height = hh + "px"; cv.style.aspectRatio = "auto"; }
   const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, hh);
-  if (!t?.t?.length) return;
-  const tmax = t.t[t.t.length - 1], tmin = tmax - WINDOW_S;
-  const lines = (c.kind.id === "velocity" ? ["left", "right"].map((e) => ({ eye: e, column: e })) : c.lines).map((l) => ({ l, y: series(c, l, t) }));
-  let lo = Infinity, hi = -Infinity;
-  for (const { y } of lines) y.forEach((v, i) => { if (v != null && t.t[i] >= tmin) { lo = Math.min(lo, v); hi = Math.max(hi, v); } });
-  if (!isFinite(lo)) return;
-  const ax = axes[c.kind.id];
-  if (ax?.span) { const mid = ax.center ?? (lo + hi) / 2; lo = mid - ax.span / 2; hi = mid + ax.span / 2; }
-  else if (hi - lo < 1e-9) { lo -= 1; hi += 1; } else { const p = (hi - lo) * 0.08; lo -= p; hi += p; }
-  const X = (tt) => ((tt - tmin) / WINDOW_S) * (w - 40) + 38, Y = (v) => hh - 4 - ((v - lo) / (hi - lo)) * (hh - 10);
+  if (!traces?.t?.length) return;
+  const now = engineNow(), t0 = now - windowS, L = 44, plotH = bottom ? hh - 22 : hh;
+  const X = (t) => L + ((t - t0) / windowS) * (w - L - 4);
+  const shown = [...new Map(c.lines.filter((l) => !hidden.has(l.label)).map((l) => [`${c.id === "velocity" ? l.label : l.column}`, l])).values()];
+  const ser = shown.map((l) => ({ l, y: values(c, l) }));
+  const inView = (i) => traces.t[i] >= t0;
+  const data = ser.flatMap(({ y }) => y.filter((v, i) => v != null && inView(i)));
+  const ax = axes[c.id] || {};
+  let lo, hi;
+  if (data.length) {
+    const sorted = [...data].sort((a, b) => a - b), median = sorted[sorted.length >> 1];
+    let mid = ax.center, span = ax.span;
+    if (span == null) {   // fits the data (around the fixed middle, if there is one)
+      const dlo = sorted[0], dhi = sorted[sorted.length - 1];
+      span = mid != null ? 2 * Math.max(Math.abs(dhi - mid), Math.abs(mid - dlo)) * 1.08 : (dhi - dlo) * 1.16;
+    }
+    if (mid == null) mid = ax.span != null ? median : (sorted[0] + sorted[sorted.length - 1]) / 2;
+    if (!(span > 1e-9)) span = 2;
+    lo = mid - span / 2; hi = mid + span / 2; lastView[c.id] = { lo, hi };
+  } else if (lastView[c.id]) ({ lo, hi } = lastView[c.id]); else return;
+  const Y = (v) => plotH - 4 - ((v - lo) / (hi - lo)) * (plotH - 10);
   g.font = "10px system-ui"; g.fillStyle = css("--mute"); g.strokeStyle = css("--line"); g.lineWidth = 1;
-  for (const v of [lo, (lo + hi) / 2, hi]) { g.beginPath(); g.moveTo(38, Y(v)); g.lineTo(w, Y(v)); g.stroke(); g.fillText(fmt(v, Math.abs(hi - lo) < 10 ? 1 : 0), 2, Y(v) + 3); }
-  for (const { l, y } of lines) {
-    g.strokeStyle = eyeColor(l.eye); g.lineWidth = 1.4; g.beginPath(); let pen = false;
+  const dec = Math.abs(hi - lo) < 10 ? 1 : 0;
+  for (const v of [lo, (lo + hi) / 2, hi]) { g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(w, Y(v)); g.stroke(); g.fillText(fmt(v, dec), 2, Y(v) + 3); }
+  // Saccades and blinks as shaded spans, unless every line of that eye here is hidden; events as ticks.
+  const { spans, ticks } = collect(now);
+  const eyeShaded = [0, 1].map((e) => { const mine = c.lines.filter((l) => l.eye === (e ? "right" : "left")); return !mine.length || mine.some((l) => !hidden.has(l.label)); });
+  for (const sp of spans) {
+    if (!eyeShaded[sp.eye]) continue;
+    const x0 = X(sp.t0), x1 = Math.max(x0 + 1, X(sp.t1));
+    g.fillStyle = sp.blink ? "rgba(0,0,0,.35)" : "rgba(255,255,255,.07)"; g.fillRect(Math.max(L, x0), 0, x1 - Math.max(L, x0), plotH);
+  }
+  for (const tk of ticks) {
+    const x = X(tk.t); if (x < L || x > w) continue;
+    g.strokeStyle = "rgba(245,165,36,.7)"; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, plotH); g.stroke();
+    if (c === charts[0]) { g.fillStyle = "#f5a524"; g.fillText(tk.text, x + 4, 12); }
+  }
+  for (const { l, y } of ser) {
+    g.strokeStyle = l.color; g.lineWidth = 1.4; g.beginPath(); let pen = false;
     y.forEach((v, i) => {
-      if (v == null || t.t[i] < tmin) { pen = false; return; }
-      pen ? g.lineTo(X(t.t[i]), Y(v)) : g.moveTo(X(t.t[i]), Y(v)); pen = true;
+      if (v == null || !inView(i)) { pen = false; return; }
+      pen ? g.lineTo(X(traces.t[i]), Y(v)) : g.moveTo(X(traces.t[i]), Y(v)); pen = true;
     });
     g.stroke();
+  }
+  if (bottom) {   // the time axis, labeled once, under the last panel: 0 is now
+    g.fillStyle = css("--mute"); g.textAlign = "center";
+    const step = windowS <= 2 ? 0.5 : windowS <= 5 ? 1 : 2;
+    for (let s = 0; s <= windowS + 1e-9; s += step) g.fillText(s === windowS ? "0 s" : `−${fmt(windowS - s, step < 1 ? 1 : 0)}`, X(t0 + s), hh - 6);
+    g.textAlign = "start";
   }
 }

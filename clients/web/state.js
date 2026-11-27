@@ -22,4 +22,7 @@ export const bus = {
   emit(name, data) { for (const fn of handlers.get(name) ?? []) fn(data); },
 };
 
+// The engine's clock now: its last status, plus the time since (every time in samples, events and
+// traces is on it).
+export const engineNow = () => S.clock ? S.clock.now + (performance.now() - S.clock.at) / 1000 : 0;
 export const isIdle = () => (S.status.state ?? "idle") === "idle";

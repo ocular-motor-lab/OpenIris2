@@ -5,9 +5,7 @@ used and all profiles grouped by who brings them, New, Copy and Edit, the source
 while tracking the tabs **Cameras**, **Eyes**, **Calibrate** and **Monitor**, with the app's dark
 theme and lime accent (UI-SPEC 3, 4, 9). The ☰ menu opens every setting (live) and the events.
 
-**Built:** Setup, Cameras (whole frames), Eyes (the images and the pupil), Monitor (the eyes small,
-the profile's trace panels), settings, events. **Not built:** the Monitor's panel keys, adding,
-moving and axes; the Eyes' subject parameters and overlays; Calibrate's procedures (it shows the
+**Built:** Setup, Cameras (whole frames), Eyes (the images and the pupil), Monitor (the eyes small, the trace panels with their keys, Range and Zero, up, down, remove, *+ Add panel*, a time window of 2, 5 or 10 s, saccades and blinks shaded, other programs' events as ticks), settings, events. **Not built:** the Monitor's panels saved with the profile (they last for the session, as `monitor.panels` sets them), its playback of files; the Eyes' subject parameters and overlays; Calibrate's procedures (it shows the
 engine's calibration state); recording. Play and Process are local only (SPEC 16.6), so Setup has
 neither. The start counts of the profile dropdown are kept in this browser.
 

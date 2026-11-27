@@ -1,5 +1,5 @@
 :root { color-scheme: dark; --bg:#1b1819; --card:#262223; --raise:#302b2c; --line:#3d3738; --ink:#ece8e4; --mute:#a39b99;
-        --accent:#D7DF23; --on-accent:#231F20; --good:#5fd068; --bad:#ff5d52; --warn:#e8a317; --left:#5aa0ff; --right:#ff9340; }
+        --accent:#D7DF23; --on-accent:#231F20; --good:#5fd068; --bad:#ff5d52; --warn:#e8a317; --left:#5aa0ff; --right:#ff9340; --left-light:#a9ccff; --right-light:#ffc59c; --both:#ffffff; --teal:#2dd4bf; --pink:#f472b6; --violet:#a78bfa; }
 * { box-sizing:border-box; }
 html, body { height:100%; }
 body { margin:0; display:flex; flex-direction:column; font:14px/1.4 system-ui, sans-serif; background:var(--bg); color:var(--ink); accent-color:var(--accent); }
@@ -63,3 +63,12 @@ canvas { display:block; width:100%; background:var(--bg); border-radius:4px; }
 dialog.ask { background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:10px; min-width:340px; padding:16px; }
 dialog.ask::backdrop { background:#0008; } dialog.ask h3 { margin:0 0 10px; } dialog.ask label { display:block; margin:8px 0 2px; color:var(--mute); }
 dialog.ask input, dialog.ask select { width:100%; } .buttons { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
+
+/* Monitor */
+.toolbar { display:flex; align-items:center; gap:8px; justify-content:flex-end; margin-bottom:8px; color:var(--mute); }
+.phead { display:flex; align-items:center; gap:8px; flex-wrap:wrap; min-height:26px; }
+.phead .title { font-weight:600; } .phead .units { color:var(--mute); font-size:12px; }
+.key { display:flex; gap:10px; flex-wrap:wrap; margin-left:6px; } .key button { border:0; background:none; padding:0 2px; display:flex; align-items:center; gap:5px; font-size:12px; }
+.key button i { width:16px; height:0; border-top:3px solid; display:inline-block; } .key button.off { opacity:.4; text-decoration:line-through; }
+.mini { padding:0 7px; font-size:11px; line-height:20px; border-radius:4px; } .mini.on { background:var(--accent); border-color:var(--accent); color:var(--on-accent); }
+.addwrap { position:relative; margin-top:10px; } .addmenu { position:absolute; z-index:6; bottom:calc(100% + 4px); left:0; min-width:260px; max-height:50vh; overflow:auto; background:var(--raise); border:1px solid var(--line); border-radius:8px; padding:6px; box-shadow:0 8px 24px #0008; }

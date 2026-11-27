@@ -33,7 +33,7 @@ async function connect() {
 
 // ---- top bar ------------------------------------------------------------------------------
 function setState(kind, text) { $("dot").className = "dot " + kind; $("state").textContent = text; }
-bus.on("status", (s) => { S.status = s; update(); });
+bus.on("status", (s) => { S.status = s; if (s.now != null) S.clock = { now: s.now, at: performance.now() }; update(); });
 function update() {
   const s = S.status, st = s.state;
   if (!st) return;
