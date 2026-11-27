@@ -26,6 +26,10 @@
 
 namespace oi {
 
+/// `openiris2_profile` of a profile file: the version of its format (docs/interfaces.md). A profile
+/// of another version is refused (validate_profile).
+inline constexpr int kProfileVersion = 1;
+
 struct ProfileInfo {
   std::string name;
   std::string description;

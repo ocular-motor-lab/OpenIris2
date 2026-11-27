@@ -105,7 +105,7 @@ later builds must still open ([#63](https://github.com/ocular-motor-lab/OpenIris
 | Surface | Version | Spec | User doc | Mark | Fixture |
 |---|---|---|---|---|---|
 | Calibration record `<name>_calibration.json` | `openiris2-calibration` 5 (`calibration_file.cpp`; any other is refused) | [PLUGINS-SPEC 8.7](spec/PLUGINS-SPEC.md#87-the-calibration-record) | [file-formats.md](file-formats.md#the-calibration-record-json) | changing (the rig keys wait for #72, #73) | #63 |
-| Profile (`openiris2_profile`): the source, the step lists, the settings by path | `openiris2_profile` 1 (required when a profile loads; its value is not checked yet, #63) | [SPEC 13.1](spec/SPEC.md#131-profiles) | not written yet | changing (the rig keys wait for #72, #73; the step lists are candidates, #92) | #63 |
+| Profile (`openiris2_profile`): the source, the step lists, the settings by path | `openiris2_profile` 1 (required when a profile loads; a profile of another version is refused) | [SPEC 13.1](spec/SPEC.md#131-profiles) | not written yet | changing (the rig keys wait for #72, #73; the step lists are candidates, #92) | #63 |
 | Settings file of `settings.save` and `settings.load` | `openiris2_settings` 1 (not checked on load) | [SPEC 13.1](spec/SPEC.md#131-profiles) | [remote.md](remote.md#json-rpc-over-tcp) | changing | #63 |
 | Eye model database `populations/*.json`, and a plugin's | `openiris2_eye_models` 2 (version 1 is refused) | [PLUGINS-SPEC 8.5.4](spec/PLUGINS-SPEC.md) | [populations/README.md](../populations/README.md) | changing | #63 |
 

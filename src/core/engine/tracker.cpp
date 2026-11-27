@@ -6331,7 +6331,7 @@ std::string Tracker::save_profile(const std::string& name, const std::string& de
   const fs::path folder = std::get<std::string>(snap->value(settings_.index_of("profiles.folder")));
   fs::create_directories(folder);
   const Json content = profile_content();
-  Json profile = {{"openiris2_profile", 1}, {"name", name}, {"description", description}};
+  Json profile = {{"openiris2_profile", kProfileVersion}, {"name", name}, {"description", description}};
   for (const auto& [key, value] : content.items()) profile[key] = value;
   {
     std::lock_guard lock(profile_mutex_);
@@ -6367,7 +6367,7 @@ std::string Tracker::new_profile(const std::string& name, const std::string& typ
   }
   // From scratch (UI-SPEC 4): the camera type, no steps, every setting its default, and the rig the type gives when it is chosen.
   // Nothing of the setup in use is carried over.
-  const Json empty = {{"openiris2_profile", 1}, {"name", name}, {"description", ""}, {"source", {{"type", type}}},
+  const Json empty = {{"openiris2_profile", kProfileVersion}, {"name", name}, {"description", ""}, {"source", {{"type", type}}},
                       {"pipeline", {{"frameset", Json::array()}, {"eye", Json::array()}}},
                       {"calibration", Json::array()}, {"analysis", Json::array()}};
   (void)load_profile_content(empty, name, {});

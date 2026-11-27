@@ -227,6 +227,15 @@ TEST_CASE("the Adjust parameters are what the steps declare; profiles choose the
   remove_folder(folder);
 }
 
+TEST_CASE("a profile of a version this build does not read is refused") {
+  CHECK(validate_profile(nlohmann::json::parse(R"({"openiris2_profile":1,"name":"x"})")).empty());
+  const auto newer = validate_profile(nlohmann::json::parse(R"({"openiris2_profile":2,"name":"x"})"));
+  REQUIRE(newer.size() == 1);
+  CHECK(newer[0].find("this build reads version 1") != std::string::npos);
+  CHECK(validate_profile(nlohmann::json::parse(R"({"openiris2_profile":"one","name":"x"})")).size() == 1);
+  CHECK(validate_profile(nlohmann::json::parse(R"({"name":"x"})")).size() == 1);  // missing
+}
+
 TEST_CASE("a profile with an adjust list, or a malformed monitor section, is refused") {
   const auto problems = validate_profile(nlohmann::json::parse(R"({"openiris2_profile":1,"name":"x","adjust":{"add":["a"]}})"));
   REQUIRE(problems.size() == 1);
