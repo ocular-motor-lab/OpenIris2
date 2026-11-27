@@ -1458,8 +1458,8 @@ recorded traces is the latency of the whole loop: camera, processing, transmissi
 display. No extra hardware is needed, but a real camera is.
 
 **As built:** the paper's three analyses, run on a simulated loop whose true latency is known
-(`openiris2-latency`, and the app's Latency test window): they recover it within 0.1 ms, and added
-delays show up as in the paper's validation; the latency test profile. Not built: the test on a
+(`openiris2-latency`, and the Latency test tool in the app's main menu): they recover it within
+0.1 ms, and added delays show up as in the paper's validation. Not built: the test on a
 real camera, either mode below, the breakdown, saving the result with recordings, and a command
 for it ([ENGINE-SPEC 9](ENGINE-SPEC.md#9-steps): the app runs it directly, on its own engine
 only).
@@ -1473,7 +1473,6 @@ only).
 - **The paper's analyses, built in:** matching each display update (gives the distribution),
   cross-correlation (one robust number), and the velocity-based estimate for tracker rates close to
   the display rate.
-- **A latency test profile:** pupil only, centroid, no filtering.
 - **The breakdown:** the end-to-end result minus OpenIris's internal stage times gives the part
   outside OpenIris (exposure, transfer, rendering, display).
 - The last result is saved with each recording, for methods sections.

@@ -5,7 +5,7 @@ Each file is a profile the core brings (PLUGINS-SPEC 22.4), compiled in by
 file names. A plugin's profiles are in its own `profiles/` folder. Why their settings are what they
 are:
 
-## Basic synthetic eyes, the demo video and the latency test
+## Basic synthetic eyes and the demo video
 
 - **Basic synthetic eyes:** the rig is the synthetic eyes' own (PLUGINS-SPEC 8.9). The noisy one
   is a harder case: a lower rate, strong sensor noise, large eye movements.
@@ -13,8 +13,6 @@ are:
   its source's files' folder: beside the sample videos, the eye models first (made by the test
   tagged `[.sample-eye-models]`), then 1 target over the steadiest look, which sets gaze's zero and
   the torsion reference read through them (`[.demo-calibration]`).
-- **Latency test:** pupil only, and no analysis: there's no gaze, so there would be no saccades
-  (they read it), and nothing beside the pupil, for the latency.
 
 ## Realistic synthetic eyes (`realistic_*`)
 

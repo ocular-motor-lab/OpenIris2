@@ -62,7 +62,7 @@ frame goes through them, then its profiles.
 | [`gaze.eye_model`](#gazeeye_model) | calibration | pupil (or pupil-glint), the rig (and its screen for the targets), or a frame placed on by hand | gaze angles, direction, eye orientation; the torsion reference |
 | [`gaze.pupil`](#gazepupil) | calibration | pupil (and a glint, if there), the rig (and its screen for the targets) | gaze angles, screen point |
 | [`head.reference`](#headreference) | calibration | a head tracker's pose | the head at rest (its heading and position), with a gaze calibration's one target |
-| [Profiles](../src/core/profiles/README.md): basic synthetic eyes (two), realistic synthetic eyes (five rigs), the demo video, the latency test | profiles | | |
+| [Profiles](../src/core/profiles/README.md): basic synthetic eyes (two), realistic synthetic eyes (five rigs), the demo video | profiles | | |
 | **DPI** ([`dpi`](../plugins/dpi/README.md)) · off at first | | | |
 | [`dpi.p4`](#dual-purkinje-imaging-dpi) | eye stage | eye image, P1, pupil | P4 (`dpi/p4`), where it should be (`dpi/p4_predicted`), P4 − P1 (`dpi/p4_p1`) |
 | [`dpi.center`](#dual-purkinje-imaging-dpi) | eye stage | P1, P4 (and the eye model, if there) | the eye's center in the image from P1 and P4: the slip |

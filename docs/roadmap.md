@@ -173,8 +173,6 @@ Not code: answers that unblock code.
   face's outputs become core.
 - **Lists in samples:** whether numbered columns up to a maximum are enough for every list (an ML
   detector's blobs) ([PLUGINS-SPEC 15, question 6](spec/PLUGINS-SPEC.md#15-open-questions)).
-- **The latency test, and tools as plugins:** whether the profile or the window goes, and whether
-  a plugin can be a tool, off at first ([PLUGINS-SPEC 22.8](spec/PLUGINS-SPEC.md#228-open-questions), question 5).
 - **The Windows and Linux reference machine.**
 - **The head's roll and the head's frame:** whether gaze relative to the head takes out a roll
   found from the eyes' places ([PLUGINS-SPEC 8.12](spec/PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head), question 5).
