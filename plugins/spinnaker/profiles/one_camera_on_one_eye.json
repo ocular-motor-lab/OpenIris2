@@ -21,7 +21,7 @@
   ],
   "settings": {
     "rig.camera0.sees": "right eye",
-    "source.spinnaker.cameras": 1,
+    "rig.cameras": 1,
     "source.spinnaker.frame_rate": 500.0
   },
   "monitor": {

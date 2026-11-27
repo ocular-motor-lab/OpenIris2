@@ -238,15 +238,26 @@ struct RigPreviewImage {
   std::vector<std::uint8_t> pixels;  ///< 8-bit gray, rows packed.
 };
 
+/// What camera `camera` of `source` sees, as the rig's `sees` says it ("left eye", "right eye", "both eyes", "face", "scene",
+/// "retina", "nothing"): from its role and its views.
+[[nodiscard]] std::string camera_view_of(const FrameSource& source, int camera);
+
+/// A template (PLUGINS-SPEC 8.15) read from what `source` knows of its cameras: how many it has, each one's place (the rig a source
+/// gives, camera_rig(), else the default for the eye it sees) and what it sees, the lights it gives, and the eye population it draws.
+/// How a kind of source gave its geometry before templates; a template built from it is what a person applies.
+[[nodiscard]] RigTemplate rig_template_of(std::string name, std::string description, const FrameSource& source);
+
 /// A kind of source added by a plugin (PLUGINS-SPEC 17), or the core's rendered eyes: a profile's
 /// source type, and the command source.<name> that chooses it. The core's other sources (synthetic,
-/// samples, video, recording, webcam) are built into the engine.
+/// samples, video, recording, webcam) are in core_source_types(), with no command of their own to choose them.
 struct SourceInfo {
   std::string name;         ///< "spinnaker": the profile's source type.
   std::string description;  ///< The help of source.<name>.
-  /// Makes the source from the profile's source object ({"type": name, …}). Opens no device
-  /// (FrameSource::open() does); throws with a clear message if it can't be made.
-  std::function<FrameSourcePtr(const nlohmann::json& spec)> create;
+  /// Makes the source from the profile's source object ({"type": name, …}) with `cameras` cameras (PLUGINS-SPEC 8.15): the rig's
+  /// count, given as a value. 0: the type's own count. Opens no device (FrameSource::open() does); throws with a clear message if it
+  /// can't be made. A count outside min_cameras to max_cameras never reaches it; a source whose cameras are a file's (the
+  /// videos, the samples) checks the count against the file's.
+  std::function<FrameSourcePtr(const nlohmann::json& spec, int cameras)> create;
   /// Optional: the devices connected now, for the command <name>.list: {"devices": [{"title":
   /// "Blackfly S BFS-U3-16S2M", "detail": "serial 12345", …}]}, each with its own fields too; an
   /// interface shows the title and the detail.
@@ -255,7 +266,22 @@ struct SourceInfo {
   std::string summary;  ///< One line under the title: what it is. Empty: none.
   /// Optional, for a source that simulates eyes: draws what a camera of a rig would see (rig.preview).
   std::function<RigPreviewImage(const RigPreviewRequest&)> preview;
+  /// How many cameras this kind of source can have: the rig's count must be in this range, and a profile that asks for another doesn't
+  /// load, with the reason (the synthetic eyes two at most, a headset two, a webcam one).
+  int min_cameras = 1;
+  int max_cameras = kMaxCameras;
+  /// Its templates (PLUGINS-SPEC 8.15), given the profile's source object: the arrangements of the rig it knows, named for people;
+  /// the first is the default. Empty (or unset): it has none.
+  std::function<std::vector<RigTemplate>(const nlohmann::json& spec)> templates;
+  /// Its source object names files (the videos, a recording): not a camera type a new profile starts from, whose files are the person's.
+  bool files = false;
 };
+
+/// The core's own sources, built by name, with no command to choose them: synthetic, samples, video, recording and webcam,
+/// as the registry's entries are (their title, summary, limits and templates).
+[[nodiscard]] const std::vector<SourceInfo>& core_source_types();
+/// The kind of source named `name`: the core's or a plugin's that is on.
+[[nodiscard]] std::optional<SourceInfo> source_type(const std::string& name);
 
 /// The sources of the plugins that are on (registry.hpp), and the core's own that draw rig
 /// previews: the rendered eyes.

@@ -784,9 +784,15 @@ TEST_CASE("rendered eyes: changing the rig by hand changes the cameras and what 
     t.commands().invoke("tracking.stop");
     return n;
   };
+  // The renderer still draws its own arrangement (until it draws the rig's cameras, PLUGINS-SPEC 8.15), so the setup is chosen and the
+  // rig started from its template: a rig with other cameras than the setup draws refuses to start.
+  auto arrange = [&](const char* setup, const char* template_name) {
+    REQUIRE(t.settings().set("source.rendered.rig", std::string(setup)).empty());
+    t.commands().invoke("rig.template", {{"name", template_name}});
+  };
   REQUIRE(sees(1) == "right eye");
   // Six cameras: camera1 is the left eye's second, camera2 to camera5 are new.
-  REQUIRE(t.settings().set("source.rendered.rig", std::string("three per eye")).empty());
+  arrange("three per eye", "Goggles, three per eye");
   REQUIRE(views_when_tracking() == 6);
   REQUIRE(sees(1) == "left eye");
   REQUIRE(sees(5) == "right eye");
@@ -795,11 +801,11 @@ TEST_CASE("rendered eyes: changing the rig by hand changes the cameras and what 
   REQUIRE(views_when_tracking() == 5);
   REQUIRE(sees(4) == "nothing");
   // Back to one per eye.
-  REQUIRE(t.settings().set("source.rendered.rig", std::string("one per eye")).empty());
+  arrange("one per eye", "Goggles, one per eye");
   REQUIRE(views_when_tracking() == 2);
   REQUIRE(sees(1) == "right eye");
   // The camera for both eyes: one camera, both views on it.
-  REQUIRE(t.settings().set("source.rendered.rig", std::string("both eyes")).empty());
+  arrange("both eyes", "Goggles, both eyes");
   REQUIRE(views_when_tracking() == 2);
   REQUIRE(sees(0) == "both eyes");
 }

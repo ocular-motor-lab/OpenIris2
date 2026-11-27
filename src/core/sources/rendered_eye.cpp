@@ -1536,8 +1536,9 @@ RigPreviewImage rendered_rig_preview(const RigPreviewRequest& q) {
   return out;
 }
 
-std::optional<RigShared> RenderedEyeSource::rig_shared() const {
-  const RenderedEyeParams p = params();
+std::optional<RigShared> RenderedEyeSource::rig_shared() const { return rendered_rig_shared(params()); }
+
+RigShared rendered_rig_shared(const RenderedEyeParams& p) {
   RigShared shared;
   shared.lights_head_fixed = !on_world(p);
   for (int c = 0; c < rendered_camera_count(p); ++c) {
@@ -1558,6 +1559,37 @@ std::optional<RigShared> RenderedEyeSource::rig_shared() const {
   return shared;
 }
 
+
+std::vector<RigTemplate> rendered_rig_templates() {
+  // Each setup with each arrangement of cameras (RENDERED-EYE-SPEC 6), read from what the source gives for them: the first is
+  // the default. The five cameras' bar is its own setup, whatever the setup says.
+  static constexpr struct {
+    RenderedSetup setup;
+    const char* name;
+  } kSetups[] = {{RenderedSetup::Goggles, "Goggles"}, {RenderedSetup::Headset, "Headset"}, {RenderedSetup::Desk, "Desk"}, {RenderedSetup::Dpi, "DPI"}};
+  static constexpr struct {
+    RenderedCameraRig rig;
+    const char* name;
+  } kRigs[] = {{RenderedCameraRig::OnePerEye, "one per eye"}, {RenderedCameraRig::OneEye, "one eye"},
+               {RenderedCameraRig::BothEyes, "both eyes"}, {RenderedCameraRig::ThreePerEye, "three per eye"}};
+  std::vector<RigTemplate> out;
+  for (const auto& setup : kSetups) {
+    for (const auto& rig : kRigs) {
+      RenderedEyeParams p;
+      p.setup = setup.setup;
+      p.rig = rig.rig;
+      out.push_back(rig_template_of(std::string(setup.name) + ", " + rig.name,
+                                    std::string("The ") + to_string(setup.setup) + " setup, " + rig.name + ": " +
+                                        std::to_string(rendered_camera_count(p)) + (rendered_camera_count(p) == 1 ? " camera" : " cameras"),
+                                    RenderedEyeSource(p)));
+    }
+  }
+  RenderedEyeParams bar;
+  bar.rig = RenderedCameraRig::Five;
+  out.push_back(rig_template_of("Five cameras on a bar", "Five cameras 50 cm in front of the eyes and 15° below them: one for both, a close one and a wide one for each eye",
+                                RenderedEyeSource(bar)));
+  return out;
+}
 
 std::string RenderedEyeSource::rig_key() const {
   const RenderedEyeParams p = params();
@@ -2467,6 +2499,22 @@ double rendered_period(const RenderedEyeParams& p) {
 // ---- The source ----
 
 RenderedEyeSource::RenderedEyeSource(RenderedEyeParams params) : params_(params) {}
+
+void RenderedEyeSource::open() {
+  // TEMPORARY (PLUGINS-SPEC 8.15, step 2 removes it): the rig says how many cameras there are, but the renderer still draws its own
+  // arrangement (source.rendered.setup and rig), so a count that is not its own is refused here, clearly, until it draws the rig's
+  // cameras (it is then given the count, as every source is).
+  if (!settings_) return;
+  const auto snap = settings_->snapshot();
+  const int i = snap->index_of(kRigCameras);
+  const auto* n = i >= 0 ? std::get_if<std::int64_t>(&snap->value(i)) : nullptr;
+  const RenderedEyeParams p = params();
+  const int own = rendered_camera_count(p);
+  if (n != nullptr && *n != own) {
+    throw std::runtime_error("the rig has " + std::to_string(*n) + (*n == 1 ? " camera" : " cameras") + ", the simulated setup '" +
+                             to_string(p.rig) + "' has " + std::to_string(own) + ": start from its template or change the setup");
+  }
+}
 
 RenderedEyeParams RenderedEyeSource::params() const {
   std::lock_guard lock(params_mutex_);

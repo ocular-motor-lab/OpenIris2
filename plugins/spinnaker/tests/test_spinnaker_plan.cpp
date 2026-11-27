@@ -62,6 +62,25 @@ TEST_CASE("spinnaker: as many cameras as a frame set holds, any of them the lead
   CHECK_THROWS_AS(leader_index("camera 9", 5), std::runtime_error);
 }
 
+TEST_CASE("spinnaker: the templates are the arrangements its profiles are made for (PLUGINS-SPEC 8.15)") {
+  const auto all = templates();
+  REQUIRE(all.size() == 4);
+  CHECK(all[0].name == "One per eye");  // the default
+  CHECK(all[0].cameras.size() == 2);
+  CHECK(all[0].sees == std::vector<std::string>{"left eye", "right eye"});
+  CHECK(all[1].cameras.size() == 1);
+  CHECK(all[1].sees == std::vector<std::string>{"both eyes"});
+  CHECK(all[2].sees == std::vector<std::string>{"right eye"});
+  REQUIRE(all[3].cameras.size() == 5);
+  CHECK(all[3].sees == std::vector<std::string>{"both eyes", "left eye", "right eye", "left eye", "right eye"});
+  CHECK_FALSE(all[3].lights.empty());
+  CHECK_FALSE(all[3].lights_head_fixed);  // a bar in front of the subject: the world's
+  for (const auto& t : all) {
+    CHECK(t.cameras.size() == t.sees.size());
+    for (const auto& c : t.cameras) CHECK(c.calibration == CameraKnown::None);  // real cameras: not known exactly
+  }
+}
+
 TEST_CASE("spinnaker: every follower starts before the leader, so all first frames are its first exposure") {
   CHECK(start_order(1, 0) == std::vector<int>{0});
   CHECK(start_order(2, 0) == std::vector<int>{1, 0});
@@ -149,7 +168,7 @@ TEST_CASE("spinnaker: up to eight cameras set up while stopped, without opening 
   auto set = [&](const std::string& path, const nlohmann::json& v) {
     t.commands().invoke("settings.set", {{"path", path}, {"value", v}});
   };
-  set("source.spinnaker.cameras", 5);
+  set("rig.cameras", 5);
   const auto cams = t.source()->cameras();
   REQUIRE(cams.size() == 5);
   for (const auto& c : cams) CHECK(c.frame_rate == 500.0);
@@ -162,14 +181,14 @@ TEST_CASE("spinnaker: up to eight cameras set up while stopped, without opening 
     CHECK(all.contains(p + "exposure"));
     CHECK(all.contains(p + "gain"));
   }
-  CHECK_THROWS(set("source.spinnaker.cameras", kMaxCameras + 1));
+  CHECK_THROWS(set("rig.cameras", kMaxCameras + 1));
   // Cameras 0 and 1 see the eyes until told otherwise; the others nothing.
   CHECK(t.default_camera_view(0) == "left eye");
   CHECK(t.default_camera_view(1) == "right eye");
   CHECK(t.default_camera_view(4) == "nothing");
   // A leader beyond the cameras used: Start says so before any camera is touched.
   set("source.spinnaker.leader", "camera 4");
-  set("source.spinnaker.cameras", 3);
+  set("rig.cameras", 3);
   try {
     t.start();
     FAIL("started three cameras led by camera 4");

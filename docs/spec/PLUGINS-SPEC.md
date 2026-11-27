@@ -3292,7 +3292,7 @@ calibration: the PI, *"maybe the main role of the iris size was camera calibrati
 
 ### 8.15 The rig is settings, sources deliver frames (draft)
 
-**Status:** rewritten 2026-11-26 after the PI's direction; **step 0 is built** (2026-11-26, below), steps 1 to 3 are not. A larger design written the same day (the rig
+**Status:** rewritten 2026-11-26 after the PI's direction; **steps 0 and 1 are built** (below), steps 2 and 3 are not. A larger design written the same day (the rig
 primary, a factory building the source from it, each camera's device settings moved into its rig entry) was read against
 the code by an independent reviewer: sound, but it reached Settings, the tracker, playback and every source type at once. It is
 **not taken** (last paragraph). This is the smaller one.
@@ -3337,25 +3337,41 @@ sees. Nothing is copied between them.
 between frames, and still writes the serial and the centered ROI back: `Tracker::views()` cuts regions from the requested ROI
 and depends on that); `eye_mapping()` for the regions an object has of its
 own (the latency test's half images, a recording's); `use_source(object)`; **the registry that makes the source from the
-profile** (`SourceRegistry`, with the five core types built by name in `make_source`): that is the factory, and nothing new is
+profile** (`SourceRegistry`, and `core_source_types()` for the five core types): that is the factory, and no other is
 added; recordings, calibration records, and the steps, which read `SettingsSnapshot::rig()`.
 
 **The rig's values** are the profile's, else the declared defaults. Nothing is copied from a source at install, load, Start or
 reset. `rig.reset` puts back the profile's values, as now.
 
-**How many cameras: the rig.** `rig.cameras` is the count (1 to `kMaxCameras`, 8, and the type's own limit: two for the synthetic
-eyes, six for the rendered), changed while idle. A camera is a position in that list, `rig.camera<N>`, N from 0; the Rig tab adds
+**How many cameras: the rig.** `rig.cameras` is the count (1 to `kMaxCameras`, 8, and the type's own limit, below), changed while idle,
+the profile's: a profile that gives none has its type's own count, and `kept_through_reset` keeps the rest of `rig.*` through a
+profile load but not this. A camera is a position in that list, `rig.camera<N>`, N from 0; the Rig tab adds
 one (it appends, with the type's default placement) and removes the last; a camera in the middle is re-pointed at another device
 or set to see nothing, never removed, so the indices of the samples, the per-view settings, the eye regions, the calibration
-records and the recordings never shift. **All eight entries are always declared** and `rig.cameras` says how many count: `make_rig`
-counts it (it counts the declared entries today), and nothing depends on the order a profile's keys are read in
-(`rig.camera0.*` sorts before `rig.cameras`). Code that finds a camera's settings by the prefix `rig.camera` must test it and a
-digit (`calibration/calibration_file.cpp`): `rig.cameras` starts with it too. **The factory** (`SourceRegistry::create`, as now) is given the
-count as a value, from the profile's rig (a bad profile still leaves the setup untouched, as `load_profile` does by making the
-source first), and builds the source with that many cameras; hardware refuses to start with fewer found (today's *"need N
-cameras, M connected"*); a file's cameras are the file's, and its rig comes with it. The source's per-camera device settings stay
-the source's (declared for up to eight, used for the first N). **The Rig tab calls the source selection *Camera type*:** one type
-for all the cameras, chosen when the profile is made, never changed in the Data pipeline.
+records and the recordings never shift. **All eight entries are always declared** (`declare_rig_cameras`) and `rig.cameras` says how
+many count: `make_rig` counts it, and nothing depends on the order a profile's keys are read in (`rig.camera0.*` sorts before
+`rig.cameras`). Code that finds a camera's settings by the prefix `rig.camera` tests for the digit that follows (`is_camera_rig_path`):
+`rig.cameras` starts with it too. **The factory** is `SourceInfo::create(spec, cameras)`, reached by `Tracker::make_source`: it is given the
+count as a value, from the profile's `rig.cameras` (else 0: the type's own; never the live settings), and builds the source with that
+many cameras. `load_profile` makes the source first, so a bad profile leaves the setup untouched. A type's own limits are its
+`min_cameras` and `max_cameras`, checked by `make_source` before anything changes with a refusal that says them (`Settings` keeps the
+first declaration of a path, so they cannot be the range of the shared `rig.cameras`): the synthetic eyes 1 to 2 (camera 0 draws the
+left eye, camera 1 the right), a headset exactly 2, a webcam exactly 1, Spinnaker 1 to 8 (`source.spinnaker.cameras` is gone: its
+leader choice and `planned_cameras()` read the given count), the rendered eyes 1 to 6. Hardware refuses to start with fewer
+cameras found (*"need N cameras, M connected"*). A source whose cameras are files' (the demo videos, videos, a recording) refuses a count
+that is not the files'. **A running setup changes its count through one function,** `Tracker::set_camera_count`, which `settings.set`
+of `rig.cameras`, the Rig tab's *Add camera* and *Remove camera* and a template come to: it makes the profile's source again with the
+new count (refused, with the reason, before anything changes; idle only, not while a file plays), the cameras there were keep their
+rig and what they see (the rig is not given again from the source's offers), and a camera added takes the type's default placement.
+**A file playing brings its own cameras:** `rig.cameras` follows an installed source (a file, or an object a test gives with
+`use_source`), the profile's comes back with its cameras when the file closes (it is among the settings set aside, `describes_source`),
+and videos in place of the cameras keep the profile's count (loading a profile with another is refused while they are open). **Start
+refuses a rig whose count is not the source's.** **The rendered eyes still draw their own arrangement** (`source.rendered.setup` and
+`rig`) until step 2: a rig of another count refuses to start in the rendered source's `open()`, naming the setup (*"the rig has 3
+cameras, the simulated setup 'five cameras' has 5: start from its template or change the setup"*). **The Rig tab's *Cameras* card**
+has the *Camera type* (the profile's type's title, read only: one type for all the cameras, chosen with the profile and never changed
+in the Data pipeline), the count with *Add camera* and *Remove camera* (idle only, not while a file plays, within the type's
+limits, `source.describe`'s `camera_type`), and *Start from…*.
 
 **Templates replace the offers.** What a source type knew of its geometry becomes a **template**, a function the type
 registers that gives a named arrangement as rig values (each camera's placement and `sees`, and the lights): the rendered
@@ -3365,6 +3381,26 @@ one, once* (*New profile*, or *Start from…* in the Rig tab; a command, logged 
 built-in profiles are generated from templates once and checked in, so they hold the rig's values as the user's do; a
 recording's rig is its sidecar's. `rendered_camera_rig()` and `rig_shared()` already build a rig from a rendered setup: they
 become templates, and the tools that draw without a tracker (`eye_model/eye_portrait.cpp`, `tools/render.cpp`) keep using them.
+
+**How the templates work.** A template is a `RigTemplate` (`rig.hpp`): a name and a line for people, each camera's `CameraRig` and `sees`
+(the count is their number), the lights and what they are fixed to, and the eye population a simulator draws. A type registers
+`SourceInfo::templates(spec)` (the profile's source object is given: the videos' count is their files'); the first is the type's
+default. A file reader registers `FileReaderInfo::templates` (OMLab Mobile: one, the phone's front camera as the rig's default, since a
+phone model's own placement is not known). The five core types (synthetic eyes, the demo videos, videos, recordings, webcam) are in a
+table, `core_source_types()`, with a title, a summary, their limits and their templates, rather than in the registry: the registry
+adds a command and an entry in the source list for each of its types, and the core's are built by name. `source_type(name)` finds a
+type in either. While the offers last, a template is read from what the source gives for its arrangement (`rig_template_of`), so the
+two agree; Spinnaker, which offered nothing, gives *One per eye*, *One camera for both eyes*, *One eye* and *Five on a bar*, the
+cameras' default placement for the eye each sees, not calibrated, the bar placed as the rendered five-camera rig is; the rendered
+eyes give each setup (goggles, headset, desk, DPI) with each of one per eye, one eye, both eyes and three per eye, and the five
+cameras' bar (17 in all, goggles with one per eye the default); the simulated Varjo headset gives its two cameras exactly, the real
+one the defaults. **`rig.templates`** lists the current type's (while a file plays, the reader's; a recording has none: its rig is its
+sidecar's) with the type's title and limits; **`rig.template {name}`** applies one, idle only: it makes the source again for the
+template's count, then sets `rig.cameras`, each camera's place and `sees`, the lights, and `subject.population` where it gives one, as
+one change by the caller, and never a device's setting (`source.<type>.*`). While a file plays, only a template with its count. **`profile.new {name, type}`** is a
+new profile from scratch (*New* on the start screen; *Copy* is the copy of the profile in use): the camera type, no steps and every
+other setting at its default, then the type's default template applied, saved and loaded as the person's; a type that names files (the
+videos, a recording) is not one to start a profile from.
 
 **What a simulator is** (the PI, 2026-11-26: *"simulators should just be things that can get an type of eye model from the
 settings, a camera pose with the lights and render images. Nothing else."*). Its eye comes from the settings: the eye population
@@ -3409,10 +3445,11 @@ merge commit; each step builds, passes the tests, updates the docs and this sect
    cameras), the others NaN; `CameraReport` in `source.describe`; the Cameras tab shows the actual beside the request. Tests: a
    recording keeps each frame's values and plays them back; a source that can't say records NaN; a limited request reports the
    value applied.
-1. **Templates and the count:** each type that offered a geometry registers its templates (the offers stay for now);
-   `rig.template`; *Start from…* in the Rig tab; New profile applies the type's default. `rig.cameras` as a setting (the eight
-   entries, `make_rig`, the prefix test), the factory given it, add and remove camera in the Rig tab, *Camera type* in place of
-   *Source*; `source.spinnaker.cameras` goes.
+1. **Templates and the count (built):** each type that offered a geometry registers its templates (the offers stay for now);
+   `rig.templates` and `rig.template`; *Start from…* in the Rig tab; *New profile* from scratch, which applies its camera type's default
+   template (`profile.new`), and *Copy* for a copy of the profile in use. `rig.cameras` as a setting (the eight entries, `make_rig`, the
+   digit test), the factory given it, add and remove camera in the Rig tab, *Camera type* in the Rig tab; `source.spinnaker.cameras` is
+   gone.
 2. **Cut the sync:** the built-in profiles' rig values generated from the templates (the rendered ones, DPI's and the other
    eyes'); the tests that relied on a source's offers apply a template (7 test files, and the DPI plugin's `test_dpi_rendered.cpp`);
    `sync_rig` and the rig's part of `kept_through_reset` go; `sees` follows the profile. **The rendered eyes draw the rig's

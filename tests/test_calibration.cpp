@@ -319,8 +319,8 @@ struct HeadBench {
     REQUIRE(sensor);
     REQUIRE(fixed);
     REQUIRE(reference);
+    declare_rig_cameras(settings);  // the rig's count (2, the default) and every camera's settings
     for (const int c : {0, 1}) {
-      declare_camera_rig(settings, c);
       CameraRig rig;
       rig.head_fixed = cameras_on_head;
       set_camera_rig(settings, c, rig, ChangeOrigin::Code);

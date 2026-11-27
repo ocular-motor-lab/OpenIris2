@@ -29,7 +29,7 @@
     "pipeline.pupil.min_radius.left_3": 15.0,
     "pipeline.pupil.min_radius.right_2": 40.0,
     "pipeline.pupil.min_radius.right_3": 15.0,
-    "source.spinnaker.cameras": 5,
+    "rig.cameras": 5,
     "source.spinnaker.frame_rate": 500.0,
     "source.spinnaker.leader": "camera 0"
   },

@@ -77,8 +77,8 @@ struct Bench {
     layout = SampleLayout::build({stage.take(), eye.take()}, {Eye::Left, Eye::Right});
     // A camera on each eye (0 left, 1 right): the rig's defaults, at 0.07 mm per pixel, its sensor
     // 320 × 240.
+    declare_rig_cameras(settings);  // the rig's count (2, the default) and every camera's settings
     for (int c = 0; c < kEyeCount; ++c) {
-      declare_camera_rig(settings, c);
       CameraRig rig = default_camera_rig(c, 0.07);  // 50 mm in front of its eye, facing it
       rig.sensor_width = 320;
       rig.sensor_height = 240;
@@ -1077,8 +1077,8 @@ struct HandBench {
     layout = SampleLayout::build({stage.take(), m.take()}, {Eye::Left, Eye::Right});
     // A camera on each eye (0 left, 1 right): the rig's defaults (straight ahead, through a
     // mirror), at 0.07 mm per pixel, its sensor 320 × 240.
+    declare_rig_cameras(settings);  // the rig's count (2, the default) and every camera's settings
     for (int c = 0; c < kEyeCount; ++c) {
-      declare_camera_rig(settings, c);
       CameraRig rig = default_camera_rig(c, 0.07);  // 50 mm in front of its eye, facing it
       rig.sensor_width = 320;
       rig.sensor_height = 240;

@@ -52,6 +52,7 @@ add_executable(openiris_tests
   test_cameras.cpp
   test_camera_target.cpp
   test_rig.cpp
+  test_rig_cameras.cpp
   test_remote.cpp
   test_remote_client.cpp
   test_tracker.cpp

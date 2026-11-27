@@ -1,5 +1,6 @@
 #include "openiris/rig.hpp"
 
+#include <cctype>
 #include <cstdlib>
 #include <string_view>
 #include <algorithm>
@@ -11,6 +12,8 @@
 
 #include "openiris/calibration.hpp"
 #include "openiris/eye_model.hpp"
+#include "openiris/eye_population.hpp"
+#include "openiris/frameset.hpp"
 #include "openiris/output_store.hpp"
 #include "openiris/outputs.hpp"
 #include "openiris/settings.hpp"
@@ -149,6 +152,10 @@ CameraRig default_camera_rig(int eye, double mm_per_px) {
 }
 
 std::string camera_rig_prefix(int camera) { return "rig.camera" + std::to_string(camera) + "."; }
+bool is_camera_rig_path(const std::string& path) {
+  constexpr std::size_t kPrefix = 10;  // "rig.camera"
+  return path.rfind("rig.camera", 0) == 0 && path.size() > kPrefix && std::isdigit(static_cast<unsigned char>(path[kPrefix]));
+}
 std::string camera_sees_path(int camera) { return camera_rig_prefix(camera) + "sees"; }
 bool is_camera_sees_path(const std::string& path) {
   return path.rfind("rig.camera", 0) == 0 && path.size() > 5 && path.compare(path.size() - 5, 5, ".sees") == 0;
@@ -241,6 +248,14 @@ void declare_camera_rig(Settings& s, int camera) {
     s.declare_double(p + k, 0.0, -10, 10, "", "Tangential distortion, as OpenCV's (0: none).", kRigLive);
   }
   declare_rig_shared(s);
+}
+
+void declare_rig_cameras(Settings& s) {
+  s.declare_int(kRigCameras, 2, 1, kMaxCameras, "",
+                "How many cameras the rig has, 1 to " + std::to_string(kMaxCameras) + ": the profile's, with the camera type, which has its own "
+                "limit (the synthetic eyes two, a headset two, a webcam one). The cameras are numbered from 0 and never renumbered: one added "
+                "is the last, and the last is the one removed.", Live::Idle);
+  for (int c = 0; c < kMaxCameras; ++c) declare_camera_rig(s, c);
 }
 
 void declare_rig_shared(Settings& s) {
@@ -529,10 +544,23 @@ bool Rig::known(int count) const {
   return true;
 }
 
+Json rig_template_values(const RigTemplate& t) {
+  Json out = {{kRigCameras, static_cast<std::int64_t>(t.cameras.size())},
+              {kRigLights, lights_text(t.lights)},
+              {kRigLightsFixedTo, t.lights_head_fixed ? "head" : "world"}};
+  for (std::size_t c = 0; c < t.cameras.size(); ++c) {
+    out.update(camera_rig_values(static_cast<int>(c), t.cameras[c]));
+    if (c < t.sees.size()) out[camera_sees_path(static_cast<int>(c))] = t.sees[c];
+  }
+  if (!t.population.empty()) out[kSubjectPopulation] = t.population;
+  return out;
+}
+
 std::shared_ptr<const Rig> make_rig(const SettingsSnapshot& s) {
   auto rig = std::make_shared<Rig>();
   rig->shared = rig_shared(s);
-  for (int c = 0; s.index_of(camera_rig_prefix(c) + "x") >= 0; ++c) {
+  const int count = std::clamp(static_cast<int>(number(s, kRigCameras, 0.0)), 0, kMaxCameras);
+  for (int c = 0; c < count; ++c) {
     CameraRig part = camera_rig(s, c);
     part.lights = rig->shared.lights;  // every camera has every light (PLUGINS-SPEC 8.14, decision 2)
     part.lights_head_fixed = rig->shared.lights_head_fixed;

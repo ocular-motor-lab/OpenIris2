@@ -103,6 +103,18 @@ std::vector<std::string> split_tabs(const std::string& line) {
 
 }  // namespace
 
+TEST_CASE("omlab: the reader's template is the phone's front camera, one camera that sees the face (PLUGINS-SPEC 8.15)") {
+  load_plugins();
+  const auto reader = FileReaderRegistry::instance().find("omlab");
+  REQUIRE(reader.has_value());
+  REQUIRE(reader->templates.size() == 1);
+  const RigTemplate& t = reader->templates[0];
+  CHECK(t.name == "Phone front camera");
+  REQUIRE(t.cameras.size() == 1);
+  CHECK(t.sees == std::vector<std::string>{"face"});
+  CHECK(t.cameras[0] == default_camera_rig(-1));  // what the source gave before templates: the rig's default for a camera that sees both
+}
+
 TEST_CASE("omlab: reads the app's folder: rows, messages, targets") {
   REQUIRE(omlab::is_recording(kFolder));
   CHECK_FALSE(omlab::is_recording(kFolder.parent_path()));

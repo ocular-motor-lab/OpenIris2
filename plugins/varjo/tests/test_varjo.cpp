@@ -7,6 +7,7 @@
 // time.
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -337,6 +338,26 @@ TEST_CASE("varjo: the plugin gives the source, which gives the head and Varjo's 
     }
     CHECK(t.state() == State::Idle);
   }
+}
+
+TEST_CASE("varjo: a headset has two cameras, its templates give them, and a rig of another count is refused (PLUGINS-SPEC 8.15)") {
+  Tracker t;
+  t.commands().invoke("source.varjo");
+  const Json listed = t.commands().invoke("rig.templates");
+  CHECK(listed["title"] == "Varjo headset");
+  CHECK(listed["min_cameras"] == 2);
+  CHECK(listed["max_cameras"] == 2);
+  REQUIRE(listed["templates"].size() == 2);
+  CHECK(listed["templates"][0]["name"] == "Varjo headset");
+  CHECK(listed["templates"][1]["name"] == "Simulated Varjo headset");
+  // The simulated headset's cameras are exact: the rig the source gave when it was the simulated one.
+  t.commands().invoke("rig.template", {{"name", "Simulated Varjo headset"}});
+  CHECK(t.settings().snapshot()->rig().camera(0).calibration == CameraKnown::Typed);
+  CHECK(t.settings().snapshot()->rig().camera(1) == varjo::simulated_camera_rig(1));
+  CHECK(t.settings().to_json().at("rig.camera1.sees") == "right eye");
+  CHECK_THROWS_WITH(t.commands().invoke("settings.set", {{"path", "rig.cameras"}, {"value", 3}}), Catch::Matchers::ContainsSubstring("exactly 2 cameras"));
+  CHECK_THROWS_WITH(t.commands().invoke("settings.set", {{"path", "rig.cameras"}, {"value", 1}}), Catch::Matchers::ContainsSubstring("exactly 2 cameras"));
+  CHECK(t.settings().to_json().at("rig.cameras") == 2);
 }
 
 TEST_CASE("varjo: each frame's head pose is that frame's own, and Varjo's gaze is the eyes'") {

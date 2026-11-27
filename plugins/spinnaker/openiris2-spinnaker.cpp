@@ -76,7 +76,7 @@ int main(int argc, char** argv) {
     t.commands().invoke("source.spinnaker");
     auto set = [&](const std::string& path, const Json& v) { t.commands().invoke("settings.set", {{"path", path}, {"value", v}}); };
     const int n = cameras > 0 ? cameras : std::min(static_cast<int>(found.size()), spinnaker::kMaxSpinCameras);
-    set("source.spinnaker.cameras", n);
+    set("rig.cameras", n);
     if (leader >= 0) set("source.spinnaker.leader", "camera " + std::to_string(leader));
     if (rate > 0) set("source.spinnaker.frame_rate", rate);
     for (int c = 0; c < n; ++c) {

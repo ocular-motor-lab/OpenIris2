@@ -121,8 +121,6 @@ struct TrackerStats {
 /// before sources are created).
 std::vector<std::string> camera_views();
 void register_camera_view(const std::string& name);
-/// What a source's camera sees by default: as the source maps the eyes, else its frame role.
-std::string camera_view_of(const FrameSource& source, int camera);
 /// An image the source's cameras give (PLUGINS-SPEC 3.2), and which cameras give it, for people.
 struct CameraImage {
   std::string id;    ///< "image", "frame/face", "color"
@@ -251,6 +249,9 @@ class Tracker {
   std::vector<std::string> load_profile(const std::string& name);
   /// Saves the current source, pipeline and settings as a user profile.
   std::string save_profile(const std::string& name, const std::string& description = {});
+  /// A new profile from scratch (UI-SPEC 4), loaded and saved as yours: the camera type `type`, its default template's rig (PLUGINS-SPEC
+  /// 8.15), no steps, every other setting its default; nothing of the setup in use carries over. Returns its file.
+  std::string new_profile(const std::string& name, const std::string& type);
   /// Deletes a user profile (built-in ones can't be).
   void delete_profile(const std::string& name);
   /// Renames a user profile (and its file).
@@ -541,7 +542,27 @@ class Tracker {
   void open_read_file(const FileReaderInfo& reader, const std::string& path, bool loop);
   /// Installs a source (lifecycle held, idle). With `keep_camera_views`, what each camera sees
   /// stays as set (videos standing in for the cameras); otherwise it starts as the source says.
-  void install_source(FrameSourcePtr source, bool keep_camera_views);
+  /// `reset_rig` false: the rig stays as it is (the source made again for another count), see sync_rig. rig.cameras follows the
+  /// source installed (a file's, an object a test gives); a source made from the profile's count is given it back by its caller.
+  void install_source(FrameSourcePtr source, bool keep_camera_views, bool reset_rig = true);
+  /// The rig has `cameras` cameras (PLUGINS-SPEC 8.15), idle only, not while a file plays: the source of the profile's type is made again
+  /// with that many (refused, with the reason, when the type can't), the cameras there were keep their rig and what they see, one added
+  /// takes the type's default placement. rig.add_camera, rig.remove_camera, rig.template and settings.set of rig.cameras come here.
+  void set_camera_count(int cameras);
+  /// The templates the rig can start from now (not read unless `with_templates`: they can mean making sources), with the title of what they
+  /// are the templates of and the limits of its cameras: the profile's type's, or the reader's of the file playing.
+  struct TemplatesNow {
+    std::string type, title;
+    int min_cameras = 1, max_cameras = 8;
+    std::vector<RigTemplate> templates;
+  };
+  [[nodiscard]] TemplatesNow rig_templates_now(bool with_templates = true) const;
+  /// rig.template: applies one (idle only): rig.cameras, each camera's place and what it sees, the lights.
+  Json apply_rig_template(const std::string& name);
+  /// Loads a profile's content (load_profile finds it): the steps, the source made with the profile's count, its settings.
+  std::vector<std::string> load_profile_content(const Json& profile, const std::string& name, const std::filesystem::path& profile_file);
+  /// Declares what camera `camera` sees (rig.camera<N>.sees, UI-SPEC 5.2), starting as `def`.
+  void declare_camera_sees(int camera, const std::string& def);
   /// What each camera sees (rig.camera<N>.sees, UI-SPEC 5.2): declared for every camera the source
   /// has now (a rig may add cameras), and following what the source says unless someone chose
   /// otherwise. `reset`: everything as the source says.
@@ -579,7 +600,9 @@ class Tracker {
   void set_source_spec(Json spec);
   /// Sets the webcam settings from a source spec or command ("index", "width", "height", "fps").
   void apply_webcam_params(const Json& p);
-  [[nodiscard]] FrameSourcePtr make_source(const Json& spec) const;
+  /// The source `spec` names, with `cameras` cameras (the rig's count, PLUGINS-SPEC 8.15; 0: the type's own). Refuses a count the type
+  /// can't have, with the reason; opens no device.
+  [[nodiscard]] FrameSourcePtr make_source(const Json& spec, int cameras) const;
   std::string create_recorder(const std::string& name);
   void build_pipelines();
   void build_analysis();
@@ -821,7 +844,6 @@ class Tracker {
   mutable std::mutex rig_mutex_;
   Json rig_given_ = Json::object();
   bool rig_given_by_source_ = false;
-  std::atomic<int> rig_cameras_{0};       // the cameras the rig was set for
   std::vector<std::string> camera_view_defaults_;     // what the source said each camera sees, when last set from it
   std::vector<FrameSetStagePtr> frameset_stages_;  // run on the live thread, before the eyes
   // The steps' declarations and the samples' layout (PLUGINS-SPEC 3.10); guarded by

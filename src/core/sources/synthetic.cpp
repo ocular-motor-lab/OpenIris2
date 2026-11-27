@@ -230,7 +230,7 @@ void render_synthetic_eye(Frame& frame, const SyntheticTruth& s, double noise, s
 }
 
 bool SyntheticEyeSource::grab_full_frame(int camera, Frame& frame) {
-  if (camera < 0 || camera > 1) return false;
+  if (camera < 0 || camera >= cameras_) return false;
   SyntheticParams p;
   {
     std::lock_guard lock(params_mutex_);
@@ -270,16 +270,16 @@ double synthetic_period(const SyntheticParams& p) {
   return period;
 }
 
-SyntheticEyeSource::SyntheticEyeSource(SyntheticParams params) : params_(params) {}
+SyntheticEyeSource::SyntheticEyeSource(SyntheticParams params, int cameras) : cameras_(std::clamp(cameras, 1, 2)), params_(params) {}
 
 std::vector<CameraInfo> SyntheticEyeSource::cameras() const {
   std::lock_guard lock(params_mutex_);
   // The sensor size, and the rate the exposure allows.
   const double rate = 1.0 / synthetic_period(params_);
-  return {
-      {"synthetic left", FrameRole::Eye, params_.width, params_.height, rate},
-      {"synthetic right", FrameRole::Eye, params_.width, params_.height, rate},
-  };
+  std::vector<CameraInfo> out = {{"synthetic left", FrameRole::Eye, params_.width, params_.height, rate},
+                                 {"synthetic right", FrameRole::Eye, params_.width, params_.height, rate}};
+  out.resize(static_cast<std::size_t>(cameras_));
+  return out;
 }
 
 Capabilities SyntheticEyeSource::capabilities() const {
@@ -291,7 +291,7 @@ Capabilities SyntheticEyeSource::capabilities() const {
 }
 
 std::optional<CameraReport> SyntheticEyeSource::report(int camera) const {
-  if (camera < 0 || camera > 1) return std::nullopt;
+  if (camera < 0 || camera >= cameras_) return std::nullopt;
   std::lock_guard lock(params_mutex_);
   refresh_params();  // as the settings are now: what the next frame is drawn with
   const auto& cam = params_.cameras[static_cast<std::size_t>(camera)];
@@ -307,7 +307,8 @@ std::optional<CameraReport> SyntheticEyeSource::report(int camera) const {
 }
 
 std::array<EyeRegion, kEyeCount> SyntheticEyeSource::eye_mapping() const {
-  return {EyeRegion{0, {}, {}}, EyeRegion{1, {}, {}}};
+  // Camera 0 draws the left eye and camera 1 the right: with one camera, the right eye has none.
+  return {EyeRegion{0, {}, {}}, EyeRegion{cameras_ > 1 ? 1 : -1, {}, {}}};
 }
 
 std::optional<CameraRig> SyntheticEyeSource::camera_rig(int camera) const {
@@ -421,7 +422,7 @@ void SyntheticEyeSource::start(Pacing pacing) {
 
 bool SyntheticEyeSource::grab(int camera, Frame& frame) {
   if (stopping_) return false;
-  if (camera < 0 || camera > 1) return false;
+  if (camera < 0 || camera >= cameras_) return false;
   // Settings may change while running (noise, motion...). Reading them is cheap.
   SyntheticParams p;
   {

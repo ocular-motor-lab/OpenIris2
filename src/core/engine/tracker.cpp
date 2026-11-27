@@ -197,9 +197,9 @@ Tracker::Tracker() {
   settings_.declare_text("recording.session_name", "", "Name of the next session (a date and time is added); empty: \"session\".");
   settings_.declare_text("recording.participant", "",
                          "Who is recorded (an ID such as P012). Starts the recording's folder name, and is saved with it.");
-  // What the cameras share, the lights and the screen the targets are shown on (PLUGINS-SPEC 8.2,
-  // 8.14): the rig's, whatever the source.
-  declare_rig_shared(settings_);
+  // The rig's count and every camera's settings (all kMaxCameras), and what the cameras share, the lights and the screen the
+  // targets are shown on (PLUGINS-SPEC 8.2, 8.14, 8.15): the rig's, whatever the source.
+  declare_rig_cameras(settings_);
   // The subject's kind of eye (PLUGINS-SPEC 8.5.4): the fit's priors and where it starts.
   declare_subject(settings_);
   // Which eyes see a procedure's targets (PLUGINS-SPEC 20.4): one choice for the whole run.
@@ -289,7 +289,7 @@ Tracker::Tracker() {
       if (path.rfind("recording.", 0) == 0) add("recording");
       // A camera's mounting (CameraRig::rotation) is what its frames are turned by: the live side follows (rotate_camera).
       // Its mirror says what its image is: what was fitted to the other is forgotten when a person changes it.
-      if (path.rfind("rig.camera", 0) == 0) {
+      if (is_camera_rig_path(path)) {
         const int camera = std::atoi(path.c_str() + 10);
         const bool by_person = c.origin == ChangeOrigin::Ui || c.origin == ChangeOrigin::Remote;
         if (path == camera_rig_prefix(camera) + "rotation" && std::holds_alternative<std::string>(value)) {
@@ -1536,26 +1536,6 @@ std::vector<CameraImage> camera_images(const FrameSource& source, const Settings
   return out;
 }
 
-std::string camera_view_of(const FrameSource& source, int camera) {
-  const auto cams0 = source.cameras();
-  if (camera < static_cast<int>(cams0.size()) && cams0[static_cast<std::size_t>(camera)].role == FrameRole::Face) return "face";
-  bool left = false, right = false;
-  for (const auto& v : source.views()) {
-    if (v.camera != camera) continue;
-    left = left || v.eye == Eye::Left;
-    right = right || v.eye == Eye::Right;
-  }
-  if (left && right) return "both eyes";
-  if (left) return "left eye";
-  if (right) return "right eye";
-  const auto cams = source.cameras();
-  if (camera < static_cast<int>(cams.size())) {
-    if (cams[static_cast<std::size_t>(camera)].role == FrameRole::Scene) return "scene";
-    if (cams[static_cast<std::size_t>(camera)].role == FrameRole::Retina) return "retina";
-  }
-  return "nothing";
-}
-
 namespace {
 std::mutex& views_mutex() {
   static std::mutex m;
@@ -1852,7 +1832,7 @@ HeldFrame Tracker::held_frame() {
 
 Json Tracker::cameras_status() const {
   const auto snap = settings_.snapshot();
-  const auto n = static_cast<std::size_t>(std::max(0, rig_cameras_.load()));
+  const auto n = snap->rig().cameras.size();
   std::shared_lock lock(source_mutex_);
   Json out = Json::array();
   for (std::size_t c = 0; c < n; ++c) {
@@ -3122,14 +3102,12 @@ void Tracker::sync_rig(const FrameSource& source, bool reset) {
     settings_.set(kSubjectPopulation, population, ChangeOrigin::Code);
   }
   // What the cameras share: the lights, where the eyes are.
-  declare_rig_shared(settings_);
   if (const std::string key = source.rig_key(); !key.empty() && (reset || key != rig_shared_key_)) {
     // A refusal (recording, calibrating) leaves the key as it was, so the next time round puts them in.
     if (set_rig_shared(settings_, source.rig_shared().value_or(RigShared{}), ChangeOrigin::Code).empty()) rig_shared_key_ = key;
   }
   bool given = source.rig_shared().has_value();
   for (int c = 0; c < n; ++c) {
-    declare_camera_rig(settings_, c);
     given = given || source.camera_rig(c).has_value();
     const std::string key = source.camera_key(c);
     if (key.empty()) continue;  // a file in place of the cameras: their rig, or its own (a recording)
@@ -3146,13 +3124,13 @@ void Tracker::sync_rig(const FrameSource& source, bool reset) {
     rig_given_ = rig_values_of(source);
     rig_given_by_source_ = given;
   }
-  rig_cameras_ = n;
 }
 
 bool Tracker::rig_known() const {
   // The Cameras stage's gate (PLUGINS-SPEC 8.14 (d)): every camera of the source says how it's known;
   // else nothing that needs the cameras runs.
-  return settings_.snapshot()->rig().known(rig_cameras_.load());
+  const auto snap = settings_.snapshot();
+  return snap->rig().known(static_cast<int>(snap->rig().cameras.size()));
 }
 
 std::string Tracker::rig_origin() const {
@@ -3210,7 +3188,7 @@ void Tracker::reset_rig(int camera) {
     std::lock_guard lock(profile_mutex_);
     if (playback_) throw CommandError("a file is playing: its rig is its own");
   }
-  if (camera >= rig_cameras_.load()) throw CommandError("no camera " + std::to_string(camera));
+  if (camera >= static_cast<int>(settings_.snapshot()->rig().cameras.size())) throw CommandError("no camera " + std::to_string(camera));
   // As the profile has it, the source's where it gives none (profile_value): a camera's own, or
   // what the cameras share.
   const std::string prefix = camera < 0 ? std::string() : camera_rig_prefix(camera);
@@ -3222,6 +3200,122 @@ void Tracker::reset_rig(int camera) {
     if (Json v = profile_value(path); !v.is_null()) values[path] = std::move(v);
   }
   (void)settings_.load_json(values, ChangeOrigin::Code);  // the cameras' model follows (on_change)
+}
+
+namespace {
+/// A command's values as settings take them: {path: value}, each a bool, a whole number, a number or a text.
+std::vector<std::pair<std::string, Value>> setting_values(const Json& values) {
+  if (!values.is_object()) throw CommandError("values must be an object of paths and values");
+  std::vector<std::pair<std::string, Value>> list;
+  for (const auto& [path, v] : values.items()) {
+    if (v.is_boolean()) list.emplace_back(path, v.get<bool>());
+    else if (v.is_number_integer()) list.emplace_back(path, v.get<std::int64_t>());
+    else if (v.is_number()) list.emplace_back(path, v.get<double>());
+    else if (v.is_string()) list.emplace_back(path, v.get<std::string>());
+    else throw CommandError(path + ": unsupported value");
+  }
+  return list;
+}
+}  // namespace
+
+void Tracker::set_camera_count(int cameras) {
+  std::lock_guard lifecycle(lifecycle_mutex_);
+  if (const State s = states_.state(); s != State::Idle && s != State::Error) {
+    throw CommandError("stop tracking before changing the rig's cameras");
+  }
+  Json spec;
+  {
+    std::lock_guard lock(profile_mutex_);
+    if (playback_) throw CommandError("a file is playing: its cameras are the file's");
+    spec = source_spec_;
+  }
+  const auto was = static_cast<int>(settings_.snapshot()->rig().cameras.size());
+  if (cameras == was && static_cast<int>(camera_infos().size()) == cameras) return;
+  // The source is made first, with the count a value: a type that can't have it refuses, and nothing has changed.
+  FrameSourcePtr source = make_source(spec, cameras);
+  install_source(std::move(source), true, false);  // what each camera sees and the rig stay as they are
+  const ChangeOrigin origin = CommandRegistry::caller().origin;
+  (void)settings_.set(kRigCameras, static_cast<std::int64_t>(cameras), origin);
+  std::shared_lock lock(source_mutex_);
+  const auto have = static_cast<int>(source_->cameras().size());
+  for (int c = was; c < cameras; ++c) {
+    // One added is the last, and takes the type's default placement; a camera the source does not draw yet (the rendered eyes draw
+    // their own arrangement) sees nothing until it does.
+    set_camera_rig(settings_, c, source_->camera_rig(c).value_or(default_camera_rig(source_->eye_seen_by(c))), origin);
+    if (c >= have && settings_.index_of(camera_sees_path(c)) < 0) declare_camera_sees(c, "nothing");
+  }
+}
+
+Tracker::TemplatesNow Tracker::rig_templates_now(bool with_templates) const {
+  TemplatesNow out;
+  Json spec;
+  std::string kind, title;
+  {
+    std::lock_guard lock(profile_mutex_);
+    spec = source_spec_;
+    if (playback_ && playback_->kind != "videos") {  // a recording, or a file a reader reads: its cameras are the file's
+      kind = playback_->kind;
+      title = playback_->title;
+    }
+  }
+  if (!kind.empty()) {
+    out.type = kind;
+    out.title = title;
+    out.min_cameras = out.max_cameras = static_cast<int>(settings_.snapshot()->rig().cameras.size());
+    if (const auto reader = FileReaderRegistry::instance().find(kind); reader && with_templates) out.templates = reader->templates;
+    return out;
+  }
+  const auto info = source_type(spec.value("type", "synthetic"));
+  if (!info) return out;
+  out.type = info->name;
+  out.title = info->title.empty() ? info->name : info->title;
+  out.min_cameras = info->min_cameras;
+  out.max_cameras = info->max_cameras;
+  {
+    std::lock_guard lock(profile_mutex_);
+    if (playback_) out.min_cameras = out.max_cameras = static_cast<int>(settings_.snapshot()->rig().cameras.size());  // videos stand in for them
+  }
+  if (info->templates && with_templates) out.templates = info->templates(spec);
+  return out;
+}
+
+Json Tracker::apply_rig_template(const std::string& name) {
+  std::lock_guard lifecycle(lifecycle_mutex_);
+  const TemplatesNow now = rig_templates_now();
+  const auto it = std::find_if(now.templates.begin(), now.templates.end(), [&](const RigTemplate& t) { return t.name == name; });
+  if (it == now.templates.end()) {
+    std::string names;
+    for (const auto& t : now.templates) names += (names.empty() ? "" : ", ") + std::string("\"") + t.name + "\"";
+    throw CommandError("no template \"" + name + "\" for " + (now.title.empty() ? "this source" : now.title) +
+                       (names.empty() ? ": it has none" : ": " + names));
+  }
+  const int cameras = static_cast<int>(it->cameras.size());
+  const int have = static_cast<int>(settings_.snapshot()->rig().cameras.size());
+  bool playing = false;
+  {
+    std::lock_guard lock(profile_mutex_);
+    playing = playback_.has_value();
+  }
+  if (playing && cameras != have) {
+    throw CommandError("a file is playing: its " + std::to_string(have) + (have == 1 ? " camera is" : " cameras are") + " the file's, and \"" +
+                       name + "\" has " + std::to_string(cameras));
+  }
+  if (!playing) set_camera_count(cameras);
+  for (int c = 0; c < cameras; ++c) {
+    if (settings_.index_of(camera_sees_path(c)) < 0) declare_camera_sees(c, "nothing");
+  }
+  // One change, a person's edit (a template is applied once; the rig's settings hold its values from then on): the cameras' place and
+  // what each sees, and the lights. Never a device's setting (source.<type>.*).
+  if (const std::string err = settings_.set(setting_values(rig_template_values(*it)), CommandRegistry::caller().origin); !err.empty()) {
+    throw CommandError(err);
+  }
+  return Json{{"template", it->name}, {"cameras", cameras}};
+}
+
+void Tracker::declare_camera_sees(int camera, const std::string& def) {
+  settings_.declare_choice(camera_sees_path(camera), def, camera_views(),
+                           "What this camera sees. Eyes are tracked; other views (scene, retina…) are recorded, and "
+                           "plugins can add views of their own.", Live::Tracking);
 }
 
 void Tracker::sync_camera_views(bool reset) {
@@ -3239,9 +3333,7 @@ void Tracker::sync_camera_views(bool reset) {
     std::string& followed = camera_view_defaults_[static_cast<std::size_t>(c)];
     const int i = settings_.index_of(path);
     if (i < 0) {
-      settings_.declare_choice(path, def, camera_views(),
-                               "What this camera sees. Eyes are tracked; other views (scene, retina…) are recorded, and "
-                               "plugins can add views of their own.", Live::Tracking);
+      declare_camera_sees(c, def);
       settings_.set(path, def, ChangeOrigin::Code);
     } else {
       const auto* now = std::get_if<std::string>(&snap->value(i));
@@ -3252,8 +3344,11 @@ void Tracker::sync_camera_views(bool reset) {
   }
 }
 
-void Tracker::install_source(FrameSourcePtr source, bool keep_camera_views) {
+void Tracker::install_source(FrameSourcePtr source, bool keep_camera_views, bool reset_rig) {
   source->declare_settings(settings_);
+  // The rig's count follows the source installed (PLUGINS-SPEC 8.15): a file's, an object a test gives. A source made for the profile's
+  // count was given it, and its caller sets the rig's back.
+  (void)settings_.set(kRigCameras, static_cast<std::int64_t>(source->cameras().size()), ChangeOrigin::Code);
   {
     // What each camera sees (UI-SPEC 5.2): starts as the new source says, unless videos stand in
     // for the cameras (SPEC 16.1): they see what the cameras saw.
@@ -3262,14 +3357,12 @@ void Tracker::install_source(FrameSourcePtr source, bool keep_camera_views) {
     for (int c = 0; c < static_cast<int>(cams.size()); ++c) {
       const std::string path = camera_sees_path(c);
       const std::string def = camera_view_of(*source, c);
-      settings_.declare_choice(path, def, camera_views(),
-                               "What this camera sees. Eyes are tracked; other views (scene, retina…) are recorded, and "
-                               "plugins can add views of their own.", Live::Tracking);
+      declare_camera_sees(c, def);
       if (!keep_camera_views) settings_.set(path, def, ChangeOrigin::Code);
       camera_view_defaults_[static_cast<std::size_t>(c)] = def;
     }
   }
-  sync_rig(*source, true);
+  sync_rig(*source, reset_rig);
   {
     std::lock_guard lock(data_mutex_);
     latest_frames_.clear();
@@ -3493,11 +3586,13 @@ void Tracker::close_playback() {
   if (st != State::Idle && st != State::Error) throw CommandError("stop tracking before closing the file");
   stop_procedure();  // fixations found on the file waiting for their targets (PLUGINS-SPEC 8.8.3) go with it
   Json spec;
+  int count = 0;  // the profile's, set aside when the file opened (describes_source); 0: it gave none, the type's own
   {
     std::lock_guard lock(profile_mutex_);
     spec = source_spec_;
+    if (playback_ && playback_->aside.contains(kRigCameras)) count = playback_->aside[kRigCameras].get<int>();
   }
-  FrameSourcePtr cameras = make_source(spec);  // the profile's: opened only when tracking starts
+  FrameSourcePtr cameras = make_source(spec, count);  // the profile's: opened only when tracking starts
   std::optional<PlaybackState> pb;
   {
     std::lock_guard lock(profile_mutex_);
@@ -3828,6 +3923,19 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
     const auto cams = camera_infos();
     if (cams.empty()) throw std::runtime_error("the source has no cameras");
     if (static_cast<int>(cams.size()) > kMaxCameras) throw std::runtime_error("too many cameras");
+    {
+      // The rig says how many cameras there are, and the source was made with that many (PLUGINS-SPEC 8.15); a file's are its own.
+      bool file = false;
+      {
+        std::lock_guard lock(profile_mutex_);
+        file = playback_.has_value();
+      }
+      const auto rig_cameras = static_cast<int>(settings_.snapshot()->rig().cameras.size());
+      if (!file && rig_cameras != static_cast<int>(cams.size())) {
+        throw std::runtime_error("the rig has " + std::to_string(rig_cameras) + (rig_cameras == 1 ? " camera" : " cameras") + " and the source " +
+                                 std::to_string(cams.size()) + ": set the rig's cameras (rig.cameras) again");
+      }
+    }
     // Every camera is part of one synchronized group (spec 7.3): the sync thread waits for a frame
     // from each, so they must run at the same rate. Otherwise most frames of the faster cameras
     // would be thrown away as unmatched: refuse instead. (Rates a camera doesn't report, 0, aren't
@@ -5883,25 +5991,20 @@ Json Tracker::stats_json() const {
   };
 }
 
-FrameSourcePtr Tracker::make_source(const Json& spec) const {
+FrameSourcePtr Tracker::make_source(const Json& spec, int cameras) const {
   const std::string type = spec.value("type", "synthetic");
-  if (type == "synthetic") return std::make_unique<SyntheticEyeSource>();
-  if (type == "video") return make_video_source(spec.at("files").get<std::vector<std::string>>(), spec.value("loop", true));
-  if (type == "samples") {
-    // Without files: the sample videos, wherever they are.
-    auto files = spec.contains("files") ? spec.at("files").get<std::vector<std::string>>() : find_sample_videos();
-    if (files.empty()) {
-      throw CommandError("sample videos not found: set OPENIRIS_SAMPLE_VIDEOS to the OpenIris sample-videos folder");
-    }
-    return make_sample_loop_source(files, spec.value("frame_rate", 0.0));
+  const auto info = source_type(type);  // the core's, or a plugin's that is on (PLUGINS-SPEC 17)
+  if (!info) throw CommandError("unknown source type \"" + type + "\"" + not_loaded_hint(type));
+  // The rig's count must be one the type can have (PLUGINS-SPEC 8.15), before a profile changes anything.
+  if (cameras != 0 && (cameras < info->min_cameras || cameras > info->max_cameras)) {
+    const std::string title = info->title.empty() ? info->name : info->title;
+    const std::string limit = info->min_cameras == info->max_cameras ? "exactly " + std::to_string(info->max_cameras)
+                              : cameras > info->max_cameras         ? "at most " + std::to_string(info->max_cameras)
+                                                                    : "at least " + std::to_string(info->min_cameras);
+    throw CommandError(title + " has " + limit + (info->max_cameras == 1 ? " camera" : " cameras") + ", not " + std::to_string(cameras) +
+                       ": the rig's cameras (rig.cameras) are the profile's");
   }
-  if (type == "recording") return make_recording_source(spec.at("folder").get<std::string>(), spec.value("loop", true));
-  if (type == "webcam") {
-    return make_webcam_source(0);  // which camera, and its size: the source's settings
-  }
-  // A plugin's (PLUGINS-SPEC 17): Spinnaker cameras, for example.
-  if (const auto component = SourceRegistry::instance().find(type)) return component->create(spec);
-  throw CommandError("unknown source type \"" + type + "\"" + not_loaded_hint(type));
+  return info->create(spec, cameras);
 }
 
 void Tracker::add_source_commands() {
@@ -5913,7 +6016,7 @@ void Tracker::add_source_commands() {
     if (commands_.available("source." + type)) continue;
     commands_.add({"source." + type, info.description, idle, [this, type](const Json&) {
                      const Json spec = {{"type", type}};
-                     use_source(make_source(spec));
+                     use_source(make_source(spec, 0));
                      set_source_spec(spec);
                      return Json{{"source", type}};
                    }});
@@ -6002,8 +6105,10 @@ bool is_machine_setting(const std::string& path) {
 }
 
 // What a profile's defaults don't reset: the machine's, and the rig, which the source gives
-// (sync_rig) before the profile's own goes over it.
-bool kept_through_reset(const std::string& path) { return is_machine_setting(path) || path.rfind("rig.", 0) == 0; }
+// (sync_rig) before the profile's own goes over it. Not the rig's count: the profile's, else its type's (PLUGINS-SPEC 8.15).
+bool kept_through_reset(const std::string& path) {
+  return is_machine_setting(path) || (path.rfind("rig.", 0) == 0 && path != kRigCameras);
+}
 }  // namespace
 
 std::vector<ProfileInfo> Tracker::profiles() const {
@@ -6069,11 +6174,30 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
     }
   }
   if (profile.is_null()) throw CommandError("no profile named \"" + name + "\"");
+  return load_profile_content(profile, name, profile_file);
+}
+
+std::vector<std::string> Tracker::load_profile_content(const Json& profile, const std::string& name, const fs::path& profile_file) {
+  std::lock_guard lifecycle(lifecycle_mutex_);
+  std::optional<PlaybackState> playing;  // while a file plays, the profile's source is kept for when it closes (SPEC 16)
+  {
+    std::lock_guard lock(profile_mutex_);
+    playing = playback_;
+  }
   if (auto problems = validate_profile(profile); !problems.empty()) throw CommandError("invalid profile: " + problems[0]);
 
   // Build what can fail first, so a bad profile leaves the current setup untouched.
   const Json spec = profile.value("source", Json{{"type", "synthetic"}});
-  FrameSourcePtr source = make_source(spec);
+  // How many cameras: the profile's rig.cameras, else its type's own, never what the settings say now (PLUGINS-SPEC 8.15).
+  int count = 0;
+  if (const Json given = profile.value("settings", Json::object()); given.is_object() && given.contains(kRigCameras)) {
+    const Json& n = given[kRigCameras];
+    if (!n.is_number_integer() || n.get<int>() < 1 || n.get<int>() > kMaxCameras) {
+      throw CommandError("profile \"" + name + "\": rig.cameras is a whole number of cameras, 1 to " + std::to_string(kMaxCameras));
+    }
+    count = n.get<int>();
+  }
+  FrameSourcePtr source = make_source(spec, count);
   if (playing && playing->kind == "videos" && source->cameras().size() != playing->files.size()) {
     throw CommandError("close the videos first: " + std::to_string(playing->files.size()) + " videos replace the cameras, and \"" +
                        name + "\" has " + std::to_string(source->cameras().size()) + " cameras");
@@ -6150,24 +6274,24 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
   }
   // What each camera sees, and an eye's other views' own settings (".left_2"…), exist once the
   // profile's settings have made the cameras and the views: each is loaded after them.
-  // The rig of a camera the profile's own settings make (a source whose rig is a setting: three cameras
-  // per eye) is declared once those are in: its settings, too, are loaded after them.
-  auto is_camera_rig_path = [](const std::string& path) {
-    constexpr std::size_t kPrefix = 10;  // "rig.camera"
-    return path.rfind("rig.camera", 0) == 0 && path.size() > kPrefix && std::isdigit(static_cast<unsigned char>(path[kPrefix]));
-  };
+  // The cameras' rig (rig.camera<N>.*) is loaded after the source has given its own to the cameras it has now (a source whose
+  // arrangement is a setting: three cameras per eye), so the profile's goes over the source's.
   Json first = Json::object(), cameras_see = Json::object(), views_own = Json::object(), cameras_rig = Json::object();
   for (const auto& [path, v] : values.items()) {
     if (is_camera_sees_path(path)) cameras_see[path] = v;
     else if (Settings::is_other_view_path(path)) views_own[path] = v;
-    else if (is_camera_rig_path(path) && settings_.index_of(path) < 0) cameras_rig[path] = v;
+    else if (is_camera_rig_path(path)) cameras_rig[path] = v;
     else first[path] = v;
   }
   auto problems = settings_.load_json(first, ChangeOrigin::Profile);
+  // A profile that gives no count has its type's own: what the source it made has (a file playing brings its own, set above).
+  if (!playing && !values.contains(kRigCameras)) {
+    (void)settings_.set(kRigCameras, static_cast<std::int64_t>(camera_infos().size()), ChangeOrigin::Code);
+  }
   {
     // What each camera sees starts as the source says (with the profile's settings: a rig may have
     // more cameras), unless the profile says otherwise (the reset above gave every camera the first
-    // source's default); the rig of the cameras it made is the profile's over the source's.
+    // source's default); the rig of the cameras is the profile's over the source's.
     sync_camera_views(true);
     for (auto& problem : settings_.load_json(cameras_rig, ChangeOrigin::Profile)) problems.push_back(std::move(problem));
     for (auto& problem : settings_.load_json(cameras_see, ChangeOrigin::Profile)) problems.push_back(std::move(problem));
@@ -6264,6 +6388,33 @@ std::string Tracker::save_profile(const std::string& name, const std::string& de
   add_event("core", "profile saved: " + name);
   changed({"profile"});
   return file.string();
+}
+
+std::string Tracker::new_profile(const std::string& name, const std::string& type) {
+  std::lock_guard lifecycle(lifecycle_mutex_);
+  if (const State s = states_.state(); s != State::Idle && s != State::Error) throw CommandError("stop tracking before making a new profile");
+  {
+    std::lock_guard lock(profile_mutex_);
+    if (playback_) throw CommandError("close the file first: a new profile starts from cameras");
+  }
+  const auto info = source_type(type);
+  if (!info || info->files) throw CommandError("no camera type \"" + type + "\"" + (info ? "" : not_loaded_hint(type)));
+  for (const auto& p : built_in_profiles()) {
+    if (p["name"] == name) throw CommandError("\"" + name + "\" is a built-in profile: choose another name");
+  }
+  if (name == kAsRecordedProfile) throw CommandError("\"" + name + "\" is a recording's own profile: choose another name");
+  if (profile_file_name(name).empty()) throw CommandError("a profile name can't be empty or contain / \\ or :");
+  for (const auto& p : profiles()) {
+    if (!p.built_in && p.name == name) throw CommandError("a profile named \"" + name + "\" already exists");
+  }
+  // From scratch (UI-SPEC 4): the camera type, no steps, every setting its default; then its rig, the type's default template.
+  // Nothing of the setup in use is carried over.
+  const Json empty = {{"openiris2_profile", 1}, {"name", name}, {"description", ""}, {"source", {{"type", type}}},
+                      {"pipeline", {{"frameset", Json::array()}, {"eye", Json::array()}}},
+                      {"calibration", Json::array()}, {"analysis", Json::array()}};
+  (void)load_profile_content(empty, name, {});
+  if (const TemplatesNow now = rig_templates_now(); !now.templates.empty()) (void)apply_rig_template(now.templates.front().name);
+  return save_profile(name, "");
 }
 
 void Tracker::delete_profile(const std::string& name) {
@@ -6552,7 +6703,7 @@ void Tracker::register_commands() {
 
   commands_.add({"source.synthetic", "Use synthetic eyes (known ground truth).", idle, [this](const Json&) {
                    const Json spec = {{"type", "synthetic"}};
-                   use_source(make_source(spec));
+                   use_source(make_source(spec, 0));
                    set_source_spec(spec);
                    return Json{{"source", "synthetic"}};
                  }});
@@ -6588,12 +6739,13 @@ void Tracker::register_commands() {
                  idle, [this](const Json& p) {
                    Json spec = {{"type", "samples"}, {"frame_rate", p.value("frame_rate", 0.0)}};
                    if (p.contains("files")) spec["files"] = p.at("files");
-                   use_source(make_source(spec));
+                   use_source(make_source(spec, 0));
                    set_source_spec(spec);
                    return Json{{"source", "samples"}};
                  }});
   commands_.add({"source.describe",
-                 "What the source produces, from its cameras and what each sees: {\"id\", \"outputs\", \"cameras\" "
+                 "What the source produces, from its cameras and what each sees: {\"id\", \"camera_type\" (the profile's: "
+                 "\"type\", \"title\", and how many cameras it can have, \"min_cameras\" and \"max_cameras\"), \"outputs\", \"cameras\" "
                  "(name, sees, role, sensor width and height, frame rate, and the camera's own `report` when it gives "
                  "one: device, serial, sensor, roi, exposure_ms and gain_db as it applied them, null where it can't "
                  "say, and a note where they differ from what was asked), \"capabilities\", \"views\" (every view: its "
@@ -6627,6 +6779,10 @@ void Tracker::register_commands() {
                    out["views"] = std::move(views);
                    out["eyes"] = std::move(eyes);
                    out["playback"] = playback();  // what plays in place of the cameras (SPEC 16)
+                   // The camera type (PLUGINS-SPEC 8.15): what the Rig tab names, and how many cameras it can have.
+                   const TemplatesNow type = rig_templates_now(false);
+                   out["camera_type"] = {{"type", type.type}, {"title", type.title}, {"min_cameras", type.min_cameras},
+                                         {"max_cameras", type.max_cameras}};
                    return out;
                  }});
   commands_.add({"source.webcam",
@@ -6634,7 +6790,7 @@ void Tracker::register_commands() {
                  "and fps; {\"index\", \"width\", \"height\", \"fps\"} (optional) set them too.",
                  idle, [this](const Json& p) {
                    const Json spec = {{"type", "webcam"}};
-                   use_source(make_source(spec));
+                   use_source(make_source(spec, 0));
                    set_source_spec(spec);
                    apply_webcam_params(p);
                    return Json{{"source", "webcam"}};
@@ -6682,6 +6838,25 @@ void Tracker::register_commands() {
                    reset_rig(p.contains("camera") ? p["camera"].get<int>() : -1);
                    return Json::object();
                  }});
+  commands_.add({"rig.templates",
+                 "The arrangements of the rig the camera type can start from (PLUGINS-SPEC 8.15): {\"type\", \"title\" (what the "
+                 "templates are of: the camera type, or the file playing), \"min_cameras\", \"max_cameras\" (how many cameras it can "
+                 "have), \"templates\": [{\"name\", \"description\", \"cameras\" (how many), \"default\" (the first)}]}.",
+                 StateSet::all(), [this](const Json&) {
+                   const TemplatesNow now = rig_templates_now();
+                   Json list = Json::array();
+                   for (std::size_t i = 0; i < now.templates.size(); ++i) {
+                     const RigTemplate& t = now.templates[i];
+                     list.push_back({{"name", t.name}, {"description", t.description}, {"cameras", t.cameras.size()}, {"default", i == 0}});
+                   }
+                   return Json{{"type", now.type}, {"title", now.title}, {"min_cameras", now.min_cameras},
+                               {"max_cameras", now.max_cameras}, {"templates", list}};
+                 }});
+  commands_.add({"rig.template",
+                 "Start the rig from one of the camera type's templates (rig.templates): {\"name\": ...}. Sets rig.cameras, each "
+                 "camera's place and what it sees, and the lights (not the camera type's own settings), as the person's edit; "
+                 "applied once, not followed. Not while tracking. While a file plays, only a template with its cameras.",
+                 idle, [this](const Json& p) { return apply_rig_template(p.at("name").get<std::string>()); }});
   commands_.add({"rig.preview",
                  "What a camera would see with the rig as it is, of a typical subject's eyes looking at the display's "
                  "center: {\"camera\": N, \"width\": px (320)} → {\"width\", \"height\", \"pixels\" (base64, 8-bit "
@@ -6905,6 +7080,13 @@ void Tracker::register_commands() {
                  }});
   commands_.add({"profile.load", "Load a profile: {\"name\": ...}. Settings it doesn't set return to their defaults.",
                  idle, [this](const Json& p) { return Json{{"problems", load_profile(p.at("name").get<std::string>())}}; }});
+  commands_.add({"profile.new",
+                 "Make a new profile from scratch and load it: {\"name\": ..., \"type\": a camera type, as engine.describe's "
+                 "camera_types list them}. It has the camera type, its default template's rig (rig.templates, the first), "
+                 "no steps, and every other setting at its default; nothing of the setup in use. Saved at once, as yours.",
+                 idle, [this](const Json& p) {
+                   return Json{{"file", new_profile(p.at("name").get<std::string>(), p.at("type").get<std::string>())}};
+                 }});
   commands_.add({"profile.save", "Save the current setup as a user profile: {\"name\": ..., \"description\": ...}.",
                  StateSet::all(), [this](const Json& p) {
                    return Json{{"file", save_profile(p.at("name").get<std::string>(), p.value("description", std::string()))}};
@@ -6992,19 +7174,23 @@ void Tracker::register_commands() {
   // script's (ENGINE-SPEC 5.3, 5.5).
   commands_.add({"settings.set",
                  "Change a setting: {\"path\": ..., \"value\": ...}; or several as one change (a group's parts): "
-                 "{\"values\": {path: value, ...}}, all applied or none.",
+                 "{\"values\": {path: value, ...}}, all applied or none. rig.cameras, the rig's count, first makes the "
+                 "source again with that many cameras (idle only; a camera type's own limit refuses with the reason).",
                  StateSet::all(), [this](const Json& p) {
                    const Json values = p.contains("values") ? p.at("values") : Json{{p.at("path").get<std::string>(), p.at("value")}};
-                   if (!values.is_object()) throw CommandError("values must be an object of paths and values");
-                   std::vector<std::pair<std::string, Value>> list;
-                   for (const auto& [path, v] : values.items()) {
-                     if (v.is_boolean()) list.emplace_back(path, v.get<bool>());
-                     else if (v.is_number_integer()) list.emplace_back(path, v.get<std::int64_t>());
-                     else if (v.is_number()) list.emplace_back(path, v.get<double>());
-                     else if (v.is_string()) list.emplace_back(path, v.get<std::string>());
-                     else throw CommandError(path + ": unsupported value");
+                   auto list = setting_values(values);
+                   // The rig's count makes the source again, with that many cameras (PLUGINS-SPEC 8.15): refused, with the reason,
+                   // before any other value changes.
+                   if (const auto n = std::find_if(list.begin(), list.end(), [](const auto& e) { return e.first == kRigCameras; }); n != list.end()) {
+                     if (!std::holds_alternative<std::int64_t>(n->second)) throw CommandError("rig.cameras is a whole number of cameras");
+                     const auto cameras = static_cast<int>(std::get<std::int64_t>(n->second));
+                     list.erase(n);
+                     if (cameras < 1 || cameras > kMaxCameras) throw CommandError("rig.cameras is 1 to " + std::to_string(kMaxCameras));
+                     set_camera_count(cameras);
                    }
-                   if (const std::string err = settings_.set(list, CommandRegistry::caller().origin); !err.empty()) throw CommandError(err);
+                   if (!list.empty()) {
+                     if (const std::string err = settings_.set(list, CommandRegistry::caller().origin); !err.empty()) throw CommandError(err);
+                   }
                    return Json::object();
                  }});
   commands_.add({"settings.describe",
@@ -7102,7 +7288,16 @@ void Tracker::register_commands() {
                    std::ifstream in(p.at("file").get<std::string>());
                    if (!in) throw CommandError("can't read the file");
                    Json j = Json::parse(in);
-                   auto problems = settings_.load_json(j.contains("values") ? j["values"] : j, ChangeOrigin::Profile);
+                   Json values = j.contains("values") ? j["values"] : j;
+                   // The rig's count first, as settings.set does: it makes the source again with that many cameras.
+                   if (values.is_object() && values.contains(kRigCameras)) {
+                     if (!values[kRigCameras].is_number_integer()) throw CommandError("rig.cameras is a whole number of cameras");
+                     const int cameras = values[kRigCameras].get<int>();
+                     values.erase(kRigCameras);
+                     if (cameras < 1 || cameras > kMaxCameras) throw CommandError("rig.cameras is 1 to " + std::to_string(kMaxCameras));
+                     set_camera_count(cameras);
+                   }
+                   auto problems = settings_.load_json(values, ChangeOrigin::Profile);
                    return Json{{"problems", problems}};
                  }});
   commands_.add({"processing.run",
