@@ -512,7 +512,8 @@ TEST_CASE("dpi on the goggles' rendered eyes, tracked: P1 and P4 found where the
   const RenderedEyeParams p = source->params();  // the rig it was handed: both lights, every camera draws them
   int compared = 0, compared4 = 0;
   double worst = 0, worst4 = 0, worst4_predicted = 0;
-  for (int k = 0; k < 12; ++k) {
+  // Two lights show in each picture, so the frames where every P4 shows are fewer than with one: twice as many are sampled.
+  for (int k = 0; k < 24; ++k) {
     const auto s = t.latest_sample();
     REQUIRE(s);
     for (const Eye eye : kEyes) {
@@ -529,7 +530,6 @@ TEST_CASE("dpi on the goggles' rendered eyes, tracked: P1 and P4 found where the
       std::vector<int> lights;
       for (int g = 0; g < glints->glints.count; ++g) {
         const auto& item = glints->glints.items[static_cast<std::size_t>(g)];
-        if (item.source == kNoLabel) continue;
         int near = -1;
         double nearest = std::numeric_limits<double>::infinity();
         for (int j = 0; j < truth.leds; ++j) {

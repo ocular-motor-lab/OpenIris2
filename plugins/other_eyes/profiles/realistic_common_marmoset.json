@@ -18,6 +18,7 @@
     "gaze.eye_model"
   ],
   "settings": {
+    "pipeline.pupil.threshold": 40.0,
     "rig.camera0.calibration": "typed",
     "rig.camera0.focal_px": 1333.3333333333333,
     "rig.camera0.pitch": 11.657758200526931,
