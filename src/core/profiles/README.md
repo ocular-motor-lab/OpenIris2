@@ -18,8 +18,6 @@ are:
 
 The rendered eyes ([RENDERED-EYE-SPEC](../../../docs/spec/RENDERED-EYE-SPEC.md)), one profile per rig.
 
-Every camera draws every light of the rig, so the picture is lit by all of them: the pupil threshold is 40 in the profiles that do not set another (60, the step's default, lets the shaded lids join the pupil; choosing it from the picture is issue #77).
-
 - **One camera per eye:** a 320 × 240 region on each eye, 4 times faster to render. The rig, and so
   where the calibration starts, is the goggles' geometry, in the profile's `rig.*` values, which the rendered eyes draw (PLUGINS-SPEC 8.15).
 - **One camera for both eyes:** a 1280 × 480 sensor, a band 240 px tall across both eyes. At 0.1 mm

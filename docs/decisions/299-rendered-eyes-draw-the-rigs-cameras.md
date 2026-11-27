@@ -32,12 +32,9 @@ they measure glints:
   their P4s), as the eye model does (`glints_center`): *the tracker with its profile follows P1 and P4* and *P1 and P4 looked for where the eye model
   puts them* pass at their original tolerances (P1 within 0.08 px, P4 within 0.05 px).
 - *DPI on the goggles' rendered eyes, tracked* sets the glint step to keep one glint (`max_count` 1, the glint work's, #12) and compares each glint found
-  with the nearest light, over twice as many frames (two lights leave fewer frames where every P4 shows).
-- *`camera.center_roi` on rendered eyes* and *torsion with the goggles rolled far* do not measure a glint. With two lights the picture is lit
-  differently (the face is darker around the lids), and the pupil threshold of 60, which the profiles without one had, let the shaded lids join the
-  pupil's dark disc: the pupil search landed on the lashes and the iris torsion's error was 0.38 deg. **The pupil threshold of the profiles that had
-  none (one camera per eye, one camera on one eye, and the other eyes' profiles made from the first) is 40**, as the three-camera and five-camera
-  rendered profiles have it: `center_roi` finds the pupil and the torsion is back to 0.04 deg (95th percentile 0.13 deg). Choosing the threshold
-  from the picture is issue #77.
+  with the nearest light; in some frames the step returns none with a light showing, and the test fails there. Not retuned.
+- *`camera.center_roi` on rendered eyes* and *torsion with the goggles rolled far* do not measure a glint: with two lights the picture is lit
+  differently (the face is darker, a second reflection lies on the iris), and the pupil search from the full frame lands on the lashes, and the iris
+  torsion's error is 0.38 deg where it was under 0.15. With the camera's own light alone `center_roi` is exact. They fail; nothing was loosened.
 
 When the glint work (#12) gives each camera the list of lights it sees, those are indices into the one list.
