@@ -26,8 +26,6 @@ std::string unique_shm_name() {
 ChannelOptions private_channels() {
   ChannelOptions o;
   o.port = 0;
-  o.legacy_tcp_port = 0;
-  o.legacy_udp_port = 0;
   o.shm_name = unique_shm_name();
   return o;
 }
@@ -54,7 +52,7 @@ Json call(std::uint16_t port, const std::string& method) {
 
 TEST_CASE("engine: declares the channels' settings and opens no channel until asked") {
   Engine e;
-  for (const char* path : {"remote.enabled", "remote.bind", "remote.port", "remote.shm", "remote.legacy"}) {
+  for (const char* path : {"remote.enabled", "remote.bind", "remote.port", "remote.shm"}) {
     CHECK(e.tracker().settings().index_of(path) >= 0);
   }
   CHECK(e.endpoints().empty());
@@ -65,7 +63,7 @@ TEST_CASE("engine: declares the channels' settings and opens no channel until as
 TEST_CASE("engine: opens the channels the settings turn on, and closes them") {
   Engine e;
   e.start_channels(private_channels());
-  REQUIRE(e.endpoints().size() == 3);
+  REQUIRE(e.endpoints().size() == 2);
   for (const auto& ep : e.endpoints()) CHECK(ep.ok);
   REQUIRE(e.port() != 0);
   CHECK(find(e, "JSON-RPC (TCP)")->address == "127.0.0.1:" + std::to_string(e.port()));
@@ -81,7 +79,7 @@ TEST_CASE("engine: opens the channels the settings turn on, and closes them") {
 
   // Opening again closes what was open first.
   e.start_channels(private_channels());
-  CHECK(e.endpoints().size() == 3);
+  CHECK(e.endpoints().size() == 2);
   CHECK(e.port() != 0);
 
   e.stop_channels();
@@ -94,7 +92,6 @@ TEST_CASE("engine: the settings turn channels off, and options take precedence")
   auto& s = e.tracker().settings();
   REQUIRE(s.set("remote.enabled", false).empty());
   REQUIRE(s.set("remote.shm", false).empty());
-  REQUIRE(s.set("remote.legacy", false).empty());
 
   e.start_channels(private_channels());
   const auto eps = e.endpoints();
@@ -110,7 +107,6 @@ TEST_CASE("engine: the settings turn channels off, and options take precedence")
   e.start_channels(o);
   CHECK(e.port() != 0);
   CHECK(!find(e, "Shared memory"));
-  CHECK(!find(e, "OpenIris protocol"));
 }
 
 TEST_CASE("engine: a channel that can't open is listed as unavailable; the others open") {
@@ -127,8 +123,6 @@ TEST_CASE("engine: a channel that can't open is listed as unavailable; the other
   CHECK_FALSE(rpc->ok);
   CHECK(rpc->address.rfind("unavailable: ", 0) == 0);
   CHECK(e.port() == 0);
-  REQUIRE(find(e, "OpenIris protocol").has_value());
-  CHECK(find(e, "OpenIris protocol")->ok);
   REQUIRE(find(e, "Shared memory").has_value());
   CHECK(find(e, "Shared memory")->ok);
 }

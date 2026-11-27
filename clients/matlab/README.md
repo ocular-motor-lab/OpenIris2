@@ -21,11 +21,6 @@ A sample is a struct named like the recording's samples file: `s.frame_number`,
 measured). By default a stream carries the pupil's center and size, the gaze angles and the head's
 orientation; name other outputs by ID: `oi.startSamples(0, ["oi/pupil/*", "oi/glints"])`.
 
-**Existing OpenIris scripts** using `OpenIris.OpenIrisClient` (the client in the OpenIris
-repository) keep working with OpenIris 2 through its compatibility layer for OpenIris's text
-protocol (TCP 9002, UDP 9003): starting and stopping recordings, events, current data and waiting
-for new data were tested with that client, unchanged.
-
 Testing against a running server:
 
 ```bash

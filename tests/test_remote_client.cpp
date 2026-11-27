@@ -41,7 +41,6 @@ ChannelOptions json_rpc_only(std::uint16_t port = 0) {
   o.json_rpc = true;
   o.port = port;
   o.shm = false;
-  o.legacy = false;
   return o;
 }
 

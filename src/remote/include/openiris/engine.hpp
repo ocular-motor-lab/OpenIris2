@@ -1,6 +1,6 @@
 // The engine (ENGINE-SPEC 7.1): a tracker and the channels other programs reach it through, the
-// things that run where the cameras are. JSON-RPC over TCP, shared memory and OpenIris's text
-// protocol (spec 14.2) are opened from the remote.* settings, which the engine declares.
+// things that run where the cameras are. JSON-RPC over TCP and shared memory (spec 14.2) are
+// opened from the remote.* settings, which the engine declares.
 //
 // The app creates one when it runs its own engine (the default); openiris2-serve is one and nothing
 // else. Interfaces talk to the tracker it owns, through the command registry (spec 14.1).
@@ -23,12 +23,11 @@
 namespace oi {
 
 class RemoteServer;
-class LegacyServer;
 class ShmWriter;
 
 /// A channel and where it listens, for the interface to show.
 struct Endpoint {
-  std::string name;     ///< "JSON-RPC (TCP)", "Shared memory", "OpenIris protocol"
+  std::string name;     ///< "JSON-RPC (TCP)", "Shared memory"
   std::string address;  ///< "127.0.0.1:9010", "off", or "unavailable: <why>"
   bool ok = false;      ///< Open.
 };
@@ -38,11 +37,8 @@ struct Endpoint {
 struct ChannelOptions {
   std::optional<bool> json_rpc;  ///< On or off, whatever remote.enabled says.
   std::optional<bool> shm;       ///< remote.shm
-  std::optional<bool> legacy;    ///< remote.legacy
   std::optional<std::string> bind;    ///< Every channel's address (remote.bind).
   std::optional<std::uint16_t> port;  ///< JSON-RPC (remote.port); 0 picks a free port.
-  std::uint16_t legacy_tcp_port = 9002;  ///< 0 picks a free port.
-  std::uint16_t legacy_udp_port = 9003;  ///< 0 picks a free port.
   std::string shm_name = "openiris2_samples";
 };
 
@@ -83,7 +79,6 @@ class Engine {
   Tracker tracker_;  // first: the channels hold a reference to it, and close before it goes
   std::unique_ptr<RemoteServer> remote_;
   std::atomic<const RemoteServer*> rpc_{nullptr};  // remote_, for "status" on other threads
-  std::unique_ptr<LegacyServer> legacy_;
   std::unique_ptr<ShmWriter> shm_;
   mutable std::mutex endpoints_mutex_;  // engine.describe reads them on the server's thread
   std::vector<Endpoint> endpoints_;

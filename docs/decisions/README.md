@@ -480,3 +480,4 @@ in the spec and the code. Quotes of the PI in italics. "Revises [D12](012-slug.m
 | [D426](426-the-head-models-lines-in-models.md) | 2026-11-25 | The head model's lines in Models in effect | UI-SPEC 12; 8.11 |
 | [D427](427-the-rotation-as-buttons-with-arrows.md) | 2026-11-25 | The rotation as buttons with arrows | UI-SPEC 5.2; UI-SPEC 13.3 |
 | [D428](428-the-source-is-not-changed-in.md) | 2026-11-25 | The source is not changed in the Data pipeline; one population; lights live; a simulator's world in the Rig, folded | UI-SPEC 4; UI-SPEC 13.2; 8.5.4; 8.9.1; 8.15 |
+| [D507](507-engine-drops-the-old-text-protocol.md) | 2026-11-26 | The engine drops the old OpenIris text protocol; a translator on the client side is a later, separate piece | SPEC 14.2; SPEC 21; SPEC 5; ENGINE-SPEC 4; ENGINE-SPEC 7.1 |
