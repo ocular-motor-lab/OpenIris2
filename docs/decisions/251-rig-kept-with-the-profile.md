@@ -15,3 +15,5 @@ Recordings and calibration records keep a copy of the rig as before (a recording
 The draft 8.15 would end the source's part in this: the source stops offering a rig, and the rig is the profile's values ([D296](296-step-0-of-8-15-built.md) built its first step).
 
 Revises [D82](082-rig-saved-with-the-cameras.md).
+
+Revises [D371](371-rig-every-cameras-view-together.md) (a rig number's reset went back to the source's number).
