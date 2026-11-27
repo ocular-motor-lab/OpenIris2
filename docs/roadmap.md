@@ -52,7 +52,7 @@ Not ordered within a group. When one moves to Next it gets a row above.
   occluder the app controls): for now only a separate program can.
 - **Free head:** pupil and glints with the head moving, the fixate-and-move block
   ([PLUGINS-SPEC 8.6](spec/PLUGINS-SPEC.md#86-one-regression-for-gaze)).
-- **Fitting again from a recording** of a calibration ([SPEC 23, question 6](spec/SPEC.md#23-open-questions)).
+- **Fitting again from a recording** of a calibration ([SPEC 23, question 5](spec/SPEC.md#23-open-questions)).
 - **An eye model backtracked from a regression's fit** ([PLUGINS-SPEC 15, question 9](spec/PLUGINS-SPEC.md#15-open-questions)).
 - **The iris's outline from the eye model** ([PLUGINS-SPEC 8.13.1](spec/PLUGINS-SPEC.md#8131-the-iriss-outline-from-the-eye-model-draft),
   draft 2026-11-16): a basic iris step that puts the iris where the eye model shows it, which
@@ -125,8 +125,7 @@ Not ordered within a group. When one moves to Next it gets a row above.
   [PLUGINS-SPEC 23](spec/PLUGINS-SPEC.md#23-time-streams-and-steps-that-read-over-time-draft):
   one pipeline clock, streams beside it, steps that declare a window of past and lookahead.
 - **Analysis again on recorded samples,** without tracking again ([SPEC 16](spec/SPEC.md#16-offline-processing)).
-- **Settings edits applied when replaying *As recorded*** (SPEC 23, question 6).
-- **The shapes file's format** ([SPEC 23, question 3](spec/SPEC.md#23-open-questions)).
+- **Settings edits applied when replaying *As recorded*** (SPEC 23, question 5).
 
 ### App
 

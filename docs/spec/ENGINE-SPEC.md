@@ -654,7 +654,7 @@ the data at the end**. The remote API lets it download a session's files (*not b
 | Command | Returns |
 |---|---|
 | `recording.list` | The sessions in the recordings folder, newest first: folder name, when, how long, size, and whether it's being recorded |
-| `recording.files {folder}` | A session's files: name, kind (samples, events, sidecar, shapes, video, log), size |
+| `recording.files {folder}` | A session's files: name, kind (samples, events, sidecar, video, log), size |
 | `files.read {folder, file, offset, length}` | A piece of a file: `{"data": base64, "bytes", "size", "eof"}`, at most 4 MB per call |
 
 - **Only sessions in the recordings folder.** `folder` is a session's name from `recording.list`,
@@ -662,7 +662,7 @@ the data at the end**. The remote API lets it download a session's files (*not b
   being recorded can't be read until it stops.
 - **In pieces,** so a large file never holds the connection: other replies and notifications go
   out between pieces.
-- **For the data, not the videos.** Samples, events, the sidecar and the shapes file are small
+- **For the data, not the videos.** Samples, events and the sidecar are small
   (megabytes for an hour). Raw eye videos (gigabytes) can come the same way, slowly, but aren't the
   aim: the clients leave them out unless asked, and videos are better copied another way (a shared
   folder, a disk).

@@ -49,7 +49,7 @@ namespace {
 constexpr const char* kCamerasNotCalibrated = "The cameras aren't calibrated: calibrate them first (Calibrate, Cameras).";
 
 constexpr double kHistorySeconds = 10.0;
-// What a recording writes besides the camera videos (samples, events, frame lists, shapes): a
+// What a recording writes besides the camera videos (samples, events, frame lists): a
 // generous bound, bytes per second.
 constexpr double kRecordingDataRate = 200e3;
 // Kept free while recording, besides recording.keep_free_mb: this long at the rate written (the disk
@@ -233,9 +233,6 @@ Tracker::Tracker() {
                            "but 2 to 7 times the disk space of oivid. mkv: FFV1, lossless and standard (Python, VLC). mp4: "
                            "H.264, lossy, opens everywhere (MATLAB, QuickTime). mkv and mp4 need ffmpeg and must keep up "
                            "with the cameras; openiris2-convert converts afterwards.");
-  settings_.declare_bool("recording.shapes", true,
-                         "Record the recorded outputs' shapes (contours, outlines, embeddings) in "
-                         "their own file.");
   settings_.declare_int("recording.compression_level", 1, -7, 19, "",
                         "zstd level for .oivid raw frames: 1 is the fastest that compresses well; below 0 faster still, "
                         "for noisy images at high rates, with bigger files.");
@@ -4277,7 +4274,6 @@ std::string Tracker::create_recorder(const std::string& name_arg) {
   // A reprocessed session has no raw video: it's the original's (SPEC 16.5).
   cfg.raw_video = flag("recording.raw_video") && !reprocessing_;
   cfg.video_format = parse_video_format(text("recording.video_format")).value_or(VideoFormat::Oivid);
-  cfg.shapes = flag("recording.shapes");
   cfg.outputs = record_outputs();
   {
     std::lock_guard lock(profile_mutex_);

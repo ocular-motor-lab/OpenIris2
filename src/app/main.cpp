@@ -10538,8 +10538,8 @@ class App {
   // Components declare what they read and produce by ID (PLUGINS-SPEC 2), so the connections follow
   // from which components are in use: nobody draws them by hand.
 
-  /// The outputs a recording can keep or leave out (PLUGINS-SPEC 3.8): every measure (columns, and
-  /// geometry in the shapes file), and the views' corners. Events and models are always kept.
+  /// The outputs a recording can keep or leave out (PLUGINS-SPEC 3.8): every measure (columns), and
+  /// the views' corners. Events and models are always kept.
   bool recordable(const std::string& id) {
     if (id == "views") return true;
     const oi::Json* d = output_definition(id);
@@ -10578,8 +10578,7 @@ class App {
   static const std::vector<Sink>& sinks() {
     static const std::vector<Sink> s = {
         {"recording", "Samples file", col::kRecord,
-         "A recording's samples: one row per frame, a column per measure kept (and the pupil outlines in the "
-         "shapes file)."},
+         "A recording's samples: one row per frame, a column per measure kept."},
         {"events", "Events file", col::rgb(0xFF6FB5),
          "A recording's events, in their own file with their time: saccades, blinks, calibration steps, commands, "
          "settings changes, and what stimulus programs send. Always kept."},
@@ -11637,7 +11636,6 @@ class App {
             const bool video_setting = d.path == "recording.raw_video" || d.path == "recording.video_format" ||
                                        d.path == "recording.compression_level";
             if (video != video_setting) continue;
-            if (d.path == "recording.shapes") continue;  // it's the Pupil contour switch above
             draw_setting_row(d, snap->value(i), humanize(d.path.substr(10)));
           }
           ImGui::EndTable();

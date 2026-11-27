@@ -3,12 +3,11 @@
 // A session is a folder:
 //   <name>_samples.tsv     one row per tracked frame: timing, then the recorded outputs' columns,
 //                          named from their IDs (PLUGINS-SPEC 3.10)
-//   <name>_samples.json    sidecar: columns, shapes, units, conventions, settings, source, summary
+//   <name>_samples.json    sidecar: columns, units, conventions, settings, source, summary
 //   <name>_events.tsv      what the pipeline found (saccades, blinks…), the types the record list has
 //   <name>_log.jsonl       the program's log while recording: messages, marks, commands, settings
 //                          edits, calibration, one JSON object a line (log.hpp)
 //   <name>_frames.tsv      timing of every recorded frame, per camera
-//   <name>_shapes.bin      geometry (contours, outlines), when enabled
 //   <name>_cam<i>.oivid    raw frames, one file per camera (or .avi, .mkv, .mp4: recording.video_format)
 //
 // Raw video is by default an OpenIris frame file (.oivid): each frame compressed on its own with zstd
@@ -159,25 +158,14 @@ std::string column_name(const OutputDef& output, int eye, const std::string& fie
 /// and scripts look for) and the others' columns end in "__<step>" (PLUGINS-SPEC 18.8).
 std::string column_safe(const std::string& step);
 
-/// A geometry field (radial, profile, polygon) of a recorded output instance: written to the
-/// shapes file, not as columns (PLUGINS-SPEC 3.7).
-struct ShapeField {
-  int index = 0;     ///< Its number in the shapes file's records.
-  std::string name;  ///< Named as a column would be: "left_pupil_contour".
-  std::string output;
-  std::string field;
-  int eye = -1;
-  FieldType type = FieldType::Radial;
-  std::string units;
-  std::size_t offset = 0;  ///< Of the field in the block.
-  const FieldDef* def = nullptr;
-};
-
 /// The samples file of a profile (PLUGINS-SPEC 3.8, 3.10): its columns, from the layout's field
-/// table and the record list, and its shapes. Timing columns first; then, for each recorded
-/// output instance, its status ("held" when repeated, "not_tracked" when its view has no frame),
-/// its quality when the definition says what it means, and its fields. A list has as many items
-/// as the setting that sizes it says (`settings`: the flat {path: value} of the settings).
+/// table and the record list. Timing columns first; then, for each recorded output instance, its
+/// status ("held" when repeated, "not_tracked" when its view has no frame), its quality when the
+/// definition says what it means, and its fields. A list, a radial, a vector or a polygon has as
+/// many items as the setting that sizes it says, else its capacity (`settings`: the flat
+/// {path: value} of the settings): numbered columns, NaN beyond its count. A radial, a vector or
+/// a polygon (tens to hundreds of columns) is there only when the record list names its output by
+/// its ID: a wildcard doesn't carry it.
 class SampleTable {
  public:
   /// `view_corners`: a stage gives the views (a face stage): their corners get columns too,
@@ -186,7 +174,6 @@ class SampleTable {
               bool view_corners = false);
 
   [[nodiscard]] const std::vector<Column>& columns() const { return columns_; }
-  [[nodiscard]] const std::vector<ShapeField>& shapes() const { return shapes_; }
   /// One tab-separated row (no newline).
   void row(const SampleBlock& sample, std::string& out) const;
   /// One flat JSON object, keyed by the column names, NaN as null (remote clients, PLUGINS-SPEC
@@ -200,8 +187,6 @@ class SampleTable {
   /// (held: good, marked held; not tracked: not measured), a label from its index; NaN writes
   /// nothing for a status. Timing and view-corner columns are the core's: not written.
   void write(std::size_t k, double number, SampleBlock& sample) const;
-  /// The sample's shapes, as records of the shapes file (docs/file-formats.md).
-  void write_shapes(const SampleBlock& sample, std::ostream& out) const;
 
  private:
   struct Value {
@@ -218,12 +203,12 @@ class SampleTable {
   struct Cell {
     Kind kind = Kind::Number;
     FieldColumn column;
+    int element = 0;  ///< Of the column's array (a radius, a vector's value, a point's x or y).
     int decimals = 4;
     int view = -1;  ///< Status: the view whose frame it needs.
   };
   std::vector<Column> columns_;
   std::vector<Cell> cells_;
-  std::vector<ShapeField> shapes_;
   std::vector<std::string> json_keys_;  // "\"name\":" per column
 };
 
@@ -238,6 +223,9 @@ const std::vector<std::string>& default_stream_outputs();
 
 /// Whether an output is on a record list: IDs, or prefixes ending in "*" ("oi/pupil/*", "*").
 [[nodiscard]] bool record_list_has(const std::vector<std::string>& list, const std::string& output);
+/// Whether the list names the output by its ID, not through a wildcard: what its geometry
+/// (radial, vector, polygon) needs to be recorded.
+[[nodiscard]] bool record_list_names(const std::vector<std::string>& list, const std::string& output);
 
 /// Samples and events waiting to be written: 10 s at 1000 Hz. The samples are the live path's own
 /// (shared), so its pool has room for a full queue.
@@ -270,7 +258,6 @@ struct RecorderConfig {
   /// The camera videos' format: .oivid, or a standard video written through ffmpeg.
   VideoFormat video_format = VideoFormat::Oivid;
   std::filesystem::path ffmpeg;  ///< Empty: find_ffmpeg().
-  bool shapes = true;
   /// The outputs recorded (the profile's record list, PLUGINS-SPEC 3.8): only their columns are
   /// written. Timing columns always are.
   std::vector<std::string> outputs = {"*"};
@@ -341,7 +328,7 @@ class Recorder {
   RecorderConfig config_;
   nlohmann::json sidecar_;
   std::vector<std::unique_ptr<FrameWriter>> writers_;
-  std::optional<SampleTable> table_;  // the samples file's columns and shapes
+  std::optional<SampleTable> table_;  // the samples file's columns
   BoundedQueue<FrameSet> frames_;
   struct DataItem {
     bool is_event = false;
@@ -354,7 +341,6 @@ class Recorder {
   std::ofstream events_;
   std::unique_ptr<SessionLog> log_;  // this session's copy of the log
   std::ofstream frames_tsv_;
-  std::ofstream shapes_;
   std::thread video_thread_;
   std::thread data_thread_;
   // The sequence of the first frame set given (none yet: the largest), so every sample row is of a

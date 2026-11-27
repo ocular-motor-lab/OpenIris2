@@ -7,13 +7,12 @@ rewritten with a summary when it stops.
 ```
 <participant>_<name>_<date-time>/
   <name>_samples.tsv     one row per tracked frame set
-  <name>_samples.json    sidecar: software, plugins, source, columns, shapes, outputs, conventions,
+  <name>_samples.json    sidecar: software, plugins, source, columns, outputs, conventions,
                          settings, the analysis steps, the calibration record's name and hash, summary
   <name>_events.tsv      what the pipeline found: saccades, blinks… (the types the record list has)
   <name>_log.jsonl       the log while recording: marks, settings edits, calibration, the program's
                          own lines (one JSON object a line)
   <name>_frames.tsv      timing of every recorded frame, per camera
-  <name>_shapes.bin      geometry: contours, outlines (optional, recording.shapes)
   <name>_cam0.oivid      raw frames of camera 0 (one file per camera)
   <name>_cam1.oivid
   <name>_cam0.avi        or uncompressed AVI (recording.video_format avi): opens everywhere
@@ -39,9 +38,9 @@ All binary values are little-endian (every supported platform is).
 | `session`, `started`, `finished` | The session's name; local times it started and stopped. A recording cut short (a crash) has no `finished` |
 | `conventions` | Units, axes and signs ([SPEC 9](spec/SPEC.md#9-coordinate-conventions)) |
 | `source` | Its `name`, `cameras` (each one's `index`, `name`, `role`, `width`, `height`, `frame_rate`), `eyes`, `views` and `capabilities` |
-| `columns`, `column_names`, `shapes` | The samples file's columns, how they're named, and the shapes file's shapes (below) |
+| `columns`, `column_names` | The samples file's columns and how they're named |
 | `settings` | Every setting's value when recording started |
-| `files` | The data files' names (`shapes` null when there's none) and the camera videos' format (`raw_video_format`) |
+| `files` | The data files' names and the camera videos' format (`raw_video_format`) |
 | `record`, `outputs` | The record list (`record.outputs`) and the definition of every output recorded |
 | `pacing`, `profile` | `real_time` or `as_fast_as_possible`; the profile in use |
 | `analysis` | The profile's analysis steps (its pipeline and calibration steps are in the calibration record) |
@@ -127,7 +126,17 @@ each column (`step`).
   covered), or `average` (an average eye placed by one target, no grid yet). Both eyes together
   take the worse of the two.
   Empty without gaze.
-- Geometry (contours, outlines) goes to the shapes file, not to columns.
+- **Geometry** (a contour, an outline, a feature vector) is numbered columns of its declared length,
+  only when the record list names its output by its ID (`oi/pupil/contour`): a wildcard (`*`,
+  `oi/pupil/*`) gives the output's status and numbers, not its geometry. A *radial* (the pupil's
+  r(θ)) is `…_origin_x`, `…_origin_y`, `…_count` (the angles in use), then the radii
+  `…_radii_1`…: radius i at θᵢ = 2π (i − 1) / count, from +x toward +y, `NaN` where the edge wasn't
+  seen, so the edge point is (x₀ + rᵢ cos θᵢ, y₀ + rᵢ sin θᵢ). A *polygon* is `…_count` and `…_1_x`,
+  `…_1_y`, `…_2_x`… (the points), a *vector* is `…_count` and `…_1`, `…_2`… (its values), `NaN` beyond
+  the count: `left_pupil_contour_radii_4`, `left_eyelids_outline_3_y`, `eyes_embedding_values_17`.
+  The length is the setting that sizes it (`pipeline.pupil.angles`, 32 by default), else the
+  definition's. What isn't named is not recorded: reprocessing the recording (its videos, settings
+  and calibration) makes it again.
 - With a face stage, each eye's region as four corners: `left_view_x0`, `left_view_y0` … `left_view_x3`,
   `left_view_y3` (the top-left, top-right, bottom-right and bottom-left of the eye image).
 - Head angles are right-hand Euler angles about the axes of SPEC 9.2 (`euler_z` is yaw, positive
@@ -247,29 +256,6 @@ as a blank cell does (a program reading it should take both as a missing value: 
 An `.oivid` holds each frame's number, times, region and size, not these three: a recording plays them
 back from this file (row i of the camera is frame i; a frame whose row is missing or isn't its own plays
 with `lines` -1 and `NaN`).
-
-## Shapes: `_shapes.bin`
-
-Geometry fields of the recorded outputs (PLUGINS-SPEC 3.7): radial contours (the pupil's r(θ)),
-profiles, polygons (an eye's outline), and vectors (a network's embedding). The sidecar's `shapes` lists them: each with its `index`,
-`name` (as a column would be named, `left_pupil_contour`), `output`, `field`, `eye`, `type`,
-`units` and what its values are. A record is written for each shape whose count isn't 0.
-
-```
-header:  8 bytes  "OISHP002"
-         uint32   version (2)
-records: uint64   frame_number
-         uint16   shape (index in the sidecar's shapes)
-         uint16   N, the number of values
-         float32  values[N]
-```
-
-- **Radial:** origin x, origin y, then the radii at equally spaced angles: radius i at θᵢ = 2π i /
-  (N − 2), from +x toward +y, `NaN` where the edge wasn't seen. The edge point is
-  (x₀ + rᵢ cos θᵢ, y₀ + rᵢ sin θᵢ).
-- **Profile:** the heights at the profile's fixed columns.
-- **Polygon:** x, y of each point.
-- **Vector:** the values, in order.
 
 ## Raw frames: `.oivid`
 

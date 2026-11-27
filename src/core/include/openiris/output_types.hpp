@@ -73,7 +73,7 @@ struct Radial {
 };
 
 /// Up to N numbers with no geometry of their own: a feature vector, such as a network's embedding
-/// (PLUGINS-SPEC 16.3). `count` are in use. Recorded in the shapes file.
+/// (PLUGINS-SPEC 16.3). `count` are in use.
 template <int N>
 struct Vector {
   std::int32_t count = 0;
