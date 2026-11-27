@@ -5550,7 +5550,7 @@ class App {
     const float number_w = ImGui::CalcTextSize("00").x + 4;
     const float remove_w = ImGui::GetFrameHeight();
     const float x0 = ImGui::GetCursorPosX();
-    const float box = std::max(44.0f, (avail - number_w - remove_w - gap * 5) / 4);  // forward, left, up and the beam
+    const float box = std::max(44.0f, (avail - number_w - remove_w - gap * 4) / 3);  // forward, left, up; the remove button ends the row
     const char* const names[3] = {"forward", "left", "up"};
     for (int f = 0; f < 3; ++f) {
       if (f > 0) ImGui::SameLine(0, 0);
@@ -5591,6 +5591,10 @@ class App {
       }
       changed = changed || moved;
       ImGui::SameLine(0, gap);
+      if (ui::icon_button("remove", Icon::Close, nullptr, Tone::Ghost, true, remove_w)) remove = static_cast<int>(k);
+      if (ImGui::IsItemHovered()) ui::tooltip("Remove this one.");
+      // Its beam and where it points, under its place.
+      ImGui::SetCursorPosX(x0 + number_w + gap);
       ImGui::SetNextItemWidth(box);
       changed = ImGui::DragScalar("##beam", ImGuiDataType_Double, &l.beam, 0.25f, nullptr, nullptr, "beam %.4g deg") || changed;
       l.beam = std::clamp(l.beam, 1.0, 89.0);
@@ -5599,11 +5603,7 @@ class App {
       if (ImGui::IsItemHovered()) ui::tooltip("%s", "Its beam: the angle about its axis where its intensity is half.");
       engaged = engaged || ImGui::IsItemHovered() || ImGui::IsItemActive();
       ImGui::SameLine(0, gap);
-      if (ui::icon_button("remove", Icon::Close, nullptr, Tone::Ghost, true, remove_w)) remove = static_cast<int>(k);
-      if (ImGui::IsItemHovered()) ui::tooltip("Remove this one.");
-      // Where it points, under its place.
-      ImGui::SetCursorPosX(x0 + number_w + gap);
-      changed = draw_aim_control("aim", d.path, l.yaw, l.pitch, {l.x, l.y, l.z}, avail - number_w - gap, engaged) || changed;
+      changed = draw_aim_control("aim", d.path, l.yaw, l.pitch, {l.x, l.y, l.z}, avail - number_w - box - gap * 2, engaged) || changed;
       ImGui::PopID();
     }
     if (remove >= 0) {
