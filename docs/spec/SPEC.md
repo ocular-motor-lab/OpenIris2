@@ -132,9 +132,8 @@ These settle most design arguments.
     ([12.4](#124-building-and-loading)). [D116](../decisions/116-plugin-interface-favors-performance.md)
 12. **No backward compatibility until OpenIris 2 is in use.** While it's being built, a renamed
     setting, command or output keeps no old name, and older profiles and recordings aren't
-    converted; a change that breaks them says so. Compatibility with the old OpenIris (its text
-    protocol, and a converter for its data files) is another matter, and stays
-    ([21](#21-compatibility-and-code)). [D63](../decisions/063-no-backward-compatibility.md)
+    converted; a change that breaks them says so. Compatibility with the old OpenIris (a converter
+    for its data files) is another matter, and stays ([21](#21-compatibility-and-code)). [D63](../decisions/063-no-backward-compatibility.md)
 
 ## 3. Users
 
@@ -196,7 +195,7 @@ everything except camera drivers.
 | Milestone | Contents | Where it stands (2026-11-15) |
 |---|---|---|
 | **Milestone 1** | **No camera hardware.** Frame sources are **synthetic eyes** (known ground truth) and **sample videos played in a loop**. Includes the core (frame pool, live and recording paths, state machine, settings, command registry), a simple pupil pipeline, **recordings**, offline processing, and the **user interface**. Runs on **Windows, Linux and macOS**. | Built on macOS; Windows builds and runs; Linux isn't built yet |
-| **Milestone 2** | **Spinnaker and webcams.** The remote API (JSON-RPC, shared memory, UDP, LSL) with MATLAB and Python clients. The latency test, which needs a real camera. | Built, with a C client, the old OpenIris's text protocol and the app controlling a remote engine. The latency test's analyses run on a simulated loop, not yet on a real camera |
+| **Milestone 2** | **Spinnaker and webcams.** The remote API (JSON-RPC, shared memory, UDP, LSL) with MATLAB and Python clients. The latency test, which needs a real camera. | Built, with a C client and the app controlling a remote engine. The latency test's analyses run on a simulated loop, not yet on a real camera |
 | **Milestone 3** | Calibration (3D eye model), glints, torsion, DPI, analysis components. | Built in a first form and tested on simulated and ray-traced eyes, not yet on real eyes |
 
 Much came on top: webcams with face tracking and gaze from learned models, the rig, ray-traced
@@ -991,7 +990,6 @@ reading traces, events and the log).
 | **Shared memory** | Live samples on the same computer, written by the live thread: self-describing (the field names in its header, a record of 64-bit numbers per sample, a counter that says when the fields change); readers check a counter before and after copying, so they never block the writer or accept a torn record. Python and C readers. Microseconds of latency. |
 | **UDP push** | Live samples over the network, one datagram per sample, as flat JSON keyed like the samples file's columns. Events too: *not built*, they go as JSON-RPC notifications |
 | **LSL** | Logging and sync with other devices. Not for gaze-contingent control. A separate program, `openiris2-lsl`, reads the shared-memory channel (and the events over JSON-RPC) and publishes them: liblsl bundles its own copy of the networking library, and the two copies crash in one program. [D430](../decisions/430-lsl-is-a-program-of-its-own.md) |
-| **Legacy adapter** | Translates OpenIris's text protocol (`STARTRECORDING`…, TCP 9002 and UDP 9003) so existing scripts keep working |
 
 The details of each channel as built are in [docs/remote.md](../remote.md).
 
@@ -1564,7 +1562,7 @@ use ([2](#2-principles), principle 12).
 - OpenIris 2 doesn't re-process OpenIris videos and doesn't write the old data layout. OpenIris
   itself stays available for old work. (The OpenIris sample videos play as a source of their own,
   [16.7](#167-commands).)
-- The legacy remote protocol is supported through an adapter (see [14.2](#142-protocols)).
+- The engine doesn't speak the old OpenIris's text protocol (TCP 9002, UDP 9003). A client-side translator for old scripts is a possible later piece, outside the engine and its interface ([D507](../decisions/507-engine-drops-the-old-text-protocol.md)).
 - **Code is written fresh from this specification.** Specific proven algorithms (for example the
   pupil, glint and torsion tracking of OpenIris) may be ported later, case by case, with the
   agreement of their copyright holders where needed. Plugins that redo another lab's or program's

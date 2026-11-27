@@ -558,3 +558,4 @@ in the spec and the code. Quotes of the PI in italics. "Revises [D12](012-slug.m
 | [D504](504-species-numbers-re-read-and-loaded.md) | 2026-11-24 | The species pages' numbers were re-read by an independent reader and the entries loaded with the real loader | SPECIES-SPEC 9; SPECIES-SPEC 2 |
 | [D505](505-species-numbers-on-b-and-version-2.md) | 2026-11-24 | The species' numbers follow the core's eye model: the rest center B, version 2, R as typed | SPECIES-SPEC 9; SPECIES-SPEC 2; 8.5.4 |
 | [D506](506-live-side-made-again-sync-never-stops.md) | 2026-11-25 | While tracking, the steps are changed by making the live side's data again; the sync thread never stops and holds the frame sets meanwhile | SPEC 7.3; UI-SPEC 4 |
+| [D507](507-engine-drops-the-old-text-protocol.md) | 2026-11-26 | The engine drops the old OpenIris text protocol; a translator on the client side is a later, separate piece | SPEC 14.2; SPEC 21; SPEC 5; ENGINE-SPEC 4; ENGINE-SPEC 7.1 |

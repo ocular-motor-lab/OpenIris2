@@ -137,24 +137,6 @@ void Engine::start_channels(const ChannelOptions& options) {
     }
   }
 
-  // OpenIris's text protocol, for existing scripts.
-  bool legacy_on = false;
-  LegacyConfig legacy = legacy_config(settings, &legacy_on);
-  if (options.legacy) legacy_on = *options.legacy;
-  if (options.bind) legacy.bind = *options.bind;
-  legacy.tcp_port = options.legacy_tcp_port;
-  legacy.udp_port = options.legacy_udp_port;
-  if (legacy_on) {
-    try {
-      legacy_ = std::make_unique<LegacyServer>(tracker_, legacy);
-      push_endpoint({"OpenIris protocol",
-                            "TCP " + std::to_string(legacy_->tcp_port()) + ", UDP " + std::to_string(legacy_->udp_port()),
-                            true});
-    } catch (const std::exception& e) {
-      push_endpoint({"OpenIris protocol", std::string("unavailable: ") + e.what(), false});
-    }
-  }
-
   tracker_.changed({"engine"});
   for (const auto& e : endpoints()) {
     if (e.ok) log_info("remote", e.name + ": " + e.address);
@@ -164,7 +146,6 @@ void Engine::start_channels(const ChannelOptions& options) {
 
 void Engine::stop_channels() {
   // The opposite order of opening: each stops listening to the tracker before it goes.
-  legacy_.reset();
   shm_.reset();
   rpc_.store(nullptr);  // before it goes: "status" may be reading it on another thread
   remote_.reset();

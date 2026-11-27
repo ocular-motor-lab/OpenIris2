@@ -57,7 +57,7 @@ The remote API as built is in [docs/remote.md](../remote.md).
 | Term | Meaning |
 |---|---|
 | **core** | The library `openiris::core`, as today: the tracker, plugins, recording. |
-| **engine** | A running tracker with its channels: one `oi::Tracker`, the JSON-RPC server, shared memory, the OpenIris protocol, its log and its clock. `openiris2-serve` is an engine and nothing else; the app can start one in its own process. |
+| **engine** | A running tracker with its channels: one `oi::Tracker`, the JSON-RPC server, shared memory, its log and its clock. `openiris2-serve` is an engine and nothing else; the app can start one in its own process. |
 | **interface** | Whatever shows an engine to a person and lets them control it. The app is one. |
 | **client** | The C++ object an interface talks to: **local** (the engine is in this process) or **remote** (JSON-RPC to an engine elsewhere, or on this computer in another process). |
 | **interface protocol** | The commands and notifications an interface needs. Part of the remote API: every command is in the registry, so scripts get them too. |
@@ -84,7 +84,7 @@ eye images (`remote.subscribe`).
 ```
 ┌──────────────── engine: the app's process, or openiris2-serve ────────────────┐
 │  Tracker ── command registry ── change notices ── sample and frame listeners  │
-│  channels: JSON-RPC · shared memory · UDP · OpenIris protocol · log           │
+│  channels: JSON-RPC · shared memory · UDP · log                               │
 └──────┬───────────────────────────────────────────────────┬────────────────────┘
        │ local client: calls, shared references             │ remote client: JSON-RPC over TCP
        ▼                                                    ▼
@@ -590,7 +590,7 @@ The local client holds the engine and reads the tracker directly underneath:
 
 `oi::Engine` (`src/remote/include/openiris/engine.hpp`) owns everything that runs where
 the cameras are: the `Tracker`, the remote settings (`declare_remote_settings`), the channels
-opened from them (JSON-RPC, shared memory, the OpenIris protocol), and the list of endpoints with
+opened from them (JSON-RPC, shared memory), and the list of endpoints with
 what failed to open. The log stays the program's ([SPEC 19.1](SPEC.md#191-log)): one per process,
 however many engines it runs. [D447](../decisions/447-an-engine-object-owns-the-tracker.md)
 
