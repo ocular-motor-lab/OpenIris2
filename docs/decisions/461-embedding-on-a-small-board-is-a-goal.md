@@ -1,0 +1,7 @@
+# D461. Embedding the engine, on a small board by the setup, is a goal, not only a door kept open
+
+- **Date:** 2026-11-11
+- **Who:** the PI
+- **Spec:** [SPEC 1](../spec/SPEC.md#1-mission-and-goals), [SPEC 22](../spec/SPEC.md#22-doors-kept-open), [SPEC 22.2](../spec/SPEC.md#222-embedded-linux-boards)
+
+Until 2026-11-11 the embedded Linux boards (Jetson Orin, Raspberry Pi 5, RK3588) were one of the *doors kept open* of SPEC 22: "These aren't goals for now. The design must not close them off: each one rests on a small decision taken now that costs little", and 22.2 said the boards "could run the core as a headless tracker". On 2026-11-11 the README gained two goals, remote control (every command from another program, the samples streamed out) and embedding (the engine without the interface: in another program, as a headless server, or on a small computer by the setup, controlled from the app on another one; commit a34549b). When the main specification was reviewed against the code on 2026-11-15 (commit 37d6ea8) its goals became the README's six, the sixth being **Embeddable**, and its scope said that embedding on a small board is a goal now. SPEC 22 then names the other doors (smart cameras, scene cameras, retinal images) as the ones that are not goals for now, and says small boards are goal 6, not yet built; the constraints of 22.2 (no desktop dependencies in the core, no x86-only optimizations without an ARM fallback, an arm64 Linux build in CI) are the same, and its *Where it stands* paragraph says what exists and what is missing.

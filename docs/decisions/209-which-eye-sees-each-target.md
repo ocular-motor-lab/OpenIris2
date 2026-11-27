@@ -15,3 +15,5 @@ What follows from the setting: each target says which eyes see it (`TargetEyes`:
 The run says its mode everywhere: the events, `calibration.status`, the result, `calibration.list` and the run file ([file-formats.md](../file-formats.md#calibration-files-calibrationsjson)); a refit reads them. On a file, one frame is taken: monocular with both eyes is refused. Simulated subjects look at every target with both eyes.
 
 From UI-SPEC 10 (UI-SPEC 12, 2026-11-23, the merge of the Varjo work, commit 35644ac): the Varjo work's `calibration.eyes` was drawn beside each *Run* of the procedures there; after the merge, where procedures are buttons and there is no *Run*, it is under *Start calibration*'s *Options*, with the targets it shows. The progress bar says the eye that sees the target.
+
+From VARJO-SPEC 11.1 (decision 3 of the block of 2026-11-20, "Binocular or monocular"): in a headset the eye not shown a target sees the same black field without it.

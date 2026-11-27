@@ -1,21 +1,18 @@
 # OpenIris 2: OMLab Mobile recordings
 
-**Status:** draft, 2026-11-11; the PI agreed to the design the same day ("The rest is good"), and
-to calibrating with ARKit as the teacher ([5.1](#51-arkit-as-the-teacher)).
-**The import (sections 2 to 4) built the same day,** with the drafts' answers to questions 2 to 4
-for now (the PI: "Use the more recent one", taken as the go-ahead); **ARKit as the teacher (5.1)
-built the same evening** ("Yes, build the teacher"), with the drafts' answers to questions 6 to 8:
-"As built" at the end of section 5. Not built: calibrating on the demos' targets (5.2). The questions left are in [section 6](#6-questions), to
-be asked one at a time.
+**Status:** the import (sections 2 to 4) and ARKit as the teacher ([5.1](#51-arkit-as-the-teacher))
+are built, with the draft's answers to questions 2 to 4 and 6 to 8 for now; their implementation is
+described at the end of section 5. Not built: calibrating on the demos' targets (5.2). The
+questions left are in [section 6](#6-questions), to be asked one at a time.
+[D469](../decisions/469-omlab-recordings-import-by-a-plugin.md)
 
-**What for (the PI, 2026-11-11):** "import omlabmobile videos and data for postprocessing with
-webcam saccadejs".
+**What for:** import OMLab Mobile videos and data for postprocessing with the webcam's SaccadeJS.
 
-**Dropped the same day:** tracking one eye at a time, for the cover test, by mirroring one eye into
-the other's place in SaccadeJS's strip. The mirror image turns the opposite way, so the eye moving
-left or right looks like the eyes converging and diverging, which the network never saw (the PI:
-"Left and right is a problem. Forget about it!"). ARKit's own angles for each eye come with every
-frame ([section 4](#4-the-apps-data-with-each-frame)).
+Tracking one eye at a time, for the cover test, by mirroring one eye into the other's place in
+SaccadeJS's strip, is not done: the mirror image turns the opposite way, so the eye moving left or
+right looks like the eyes converging and diverging, which the network never saw. ARKit's own angles
+for each eye come with every frame ([section 4](#4-the-apps-data-with-each-frame)).
+[D470](../decisions/470-omlab-one-eye-at-a-time-dropped.md)
 
 **Related:** files in place of the cameras and reprocessing ([SPEC 16](SPEC.md#16-offline-processing));
 files a plugin reads and reprocessing from the playback bar are drafted there in
@@ -26,12 +23,12 @@ SaccadeJS: [the webcam plugin](../../plugins/webcam/README.md), [PLUGINS-SPEC 16
 ## 1. What OMLab Mobile records
 
 Read from the app's code (`~/Developer/OcularMotorLabMobile`, commit `3feef53`, version 1.1
-build 4) and its `docs/DATA_FORMAT.md`; checked on one recording of 2026-11-11 (iPhone 14 Pro Max,
-`iPhone15,3`, iOS 27.0.1, app 1.1 build 3, 10 s): 1440 × 1080 turned 90° by its track, 613 frames
-for 613 rows, frames 16.7 ms apart (18.3 at most). A second, made with the Saccades demo (12 s, stopped after
-four targets): the video stops 2.8 s before the data, as the fourth target appears (110 rows
-without a picture, after a 0.74 s pause in ARKit's rows); matched by time, each of the 538 frames
-falls on its row to within 0.83 ms, no row twice.
+build 4) and its `docs/DATA_FORMAT.md`. In recordings from an iPhone 14 Pro Max (`iPhone15,3`, iOS
+27.0.1, app 1.1 build 3): 1440 × 1080 turned 90° by its track, 613 frames for 613 rows in a 10 s
+one, frames 16.7 ms apart (18.3 at most). In one made with the Saccades demo (12 s, stopped after
+four targets) the video stops 2.8 s before the data, as the fourth target appears (110 rows without
+a picture, after a 0.74 s pause in ARKit's rows); matched by time, each of the 538 frames falls on
+its row to within 0.83 ms, no row twice. [D469](../decisions/469-omlab-recordings-import-by-a-plugin.md)
 
 - **The app:** ARKit face tracking on an iPhone's or iPad's front (TrueDepth) camera, about 60 Hz.
   Usually a computer drives it over UDP (start, stop, free-text messages) and shows the stimuli
@@ -79,8 +76,9 @@ falls on its row to within 0.83 ms, no row twice.
 - **The recording describes the source, a profile the processing** (as SPEC 16.2): one camera, which
   sees the face; the profile in use processes it: *Webcam (SaccadeJS)* or *Webcam (MediaPipe)*, or
   any profile with one camera.
-- **Made by a plugin, `omlab`**, through the engine's new door for files a plugin reads
+- **Made by a plugin, `omlab`**, through the engine's door for files a plugin reads
   ([SPEC 16.8](SPEC.md#168-files-a-plugin-reads)). It recognizes the folder by its files.
+  [D458](../decisions/458-plugins-add-kinds-of-file-that-play.md)
 - **Without a camera video** (`videoMode` `screen` or `none`, or a build before 1.1) it's refused,
   saying why: "this recording has no camera video (OMLab Mobile's Settings, Video: Camera)".
 
@@ -106,18 +104,18 @@ from the frame's row, so they're in the reprocessed session's samples next to Op
 
 | Output | Fields | From |
 |---|---|---|
-| `oi/gaze/reference` (new, the core's) | ARKit's gaze: left h, v; right h, v; both together h, v (their mean) (degrees, eye in head; h right, v up) | `LeftEyeX/Y`, `RightEyeX/Y` |
-| `oi/head/orientation`, `oi/head/position` | the head's pose | `Head00…33` (ARKit's gravity-aligned world); **not built yet** (as built, below) |
+| `oi/gaze/reference` (the core's) | ARKit's gaze: left h, v; right h, v; both together h, v (their mean) (degrees, eye in head; h right, v up) | `LeftEyeX/Y`, `RightEyeX/Y` |
+| `oi/head/orientation`, `oi/head/position` | the head's pose | `Head00…33` (ARKit's gravity-aligned world); **not built yet** (see [As built: the import](#as-built-the-import)) |
 | `omlab/blend_shapes` | the 14 eye blend shapes (0 to 1) | `eyeBlinkLeft`… |
 | `omlab/look_at` | ARKit's look-at point (meters, face frame) | `lookAtPoint0/1/2` |
-| `oi/target` (new, the core's) | where the target the subject should look at is: h, v (degrees from straight ahead, h right, v up), or none | the demos' `trial` messages (the position, or Pursuit's formula at that time); none between trials |
+| `oi/target` (the core's) | where the target the subject should look at is: h, v (degrees from straight ahead, h right, v up), or none | the demos' `trial` messages (the position, or Pursuit's formula at that time); none between trials |
 
 - **The messages** are replayed at their frames as a recording's are (SPEC 16.2): shown as it plays,
   and written to a new session with their times. So a computer's messages come through even where
   OpenIris can't read targets out of them (question 5).
 - **The screen:** the demos' `screen` message gives the viewing distance; it's this file's, for the
   calibration's targets in degrees.
-- `oi/target` and `oi/gaze/reference` are new and the core's, since a calibration reads them
+- `oi/target` and `oi/gaze/reference` are the core's, since a calibration reads them
   (section 5) and plugin libraries can't define `oi/` outputs. `oi/target`: the target a subject is
   asked to look at, written by whatever knows it (this source; later the core's own procedures and
   the presenters). `oi/gaze/reference`: another tracker's gaze, for comparison and to teach a
@@ -127,18 +125,16 @@ from the frame's row, so they're in the reprocessed session's samples next to Op
 
 SaccadeJS's numbers become gaze only once they're fitted for each person, and OMLab Mobile records
 no calibration: its regression has no default, so *Calibrate, 1 target* is greyed for it
-([PLUGINS-SPEC 8.8](PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start), decision 3). The PI
-wants it for recordings without one, so ARKit teaches it (5.1); the demo's targets serve where there
-are some (5.2).
+([PLUGINS-SPEC 8.8](PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start),
+[D76](../decisions/076-webcam-network-has-no-default-map.md)). For recordings without one, ARKit teaches it (5.1); the
+demo's targets serve where there are some (5.2).
 
 ### 5.1 ARKit as the teacher
 
-**Agreed with the PI, 2026-11-11** ("now you are talking!!!", "I think that should work").
-
 - **SaccadeJS's numbers are fitted to ARKit's own eye angles,** frame by frame, over the recording:
   no targets. The same ridge regression as `gaze.embedding`'s (SaccadeJS's), with ARKit's angles of
-  both eyes together (the mean of the two eyes, eye in head) in place of the targets' positions:
-  every frame one example, weighted by the network's rating.
+  both eyes together (the mean of the two eyes, eye in head) as the targets: every frame one
+  example, weighted by the network's rating. [D471](../decisions/471-arkit-teaches-the-webcam-regression.md)
 - **What it gives:** gaze in degrees, eye in head
   ([PLUGINS-SPEC 8.11](PLUGINS-SPEC.md#811-frames-and-references)).
   - **The scale comes from ARKit:** it's as right as ARKit is on average. ARKit's gain errors carry
@@ -148,12 +144,11 @@ are some (5.2).
     its eye angles. So its saccades may be sharper than ARKit's (onsets, peak speeds), on ARKit's
     scale. To be checked (5.3).
 - **Frames left out of the fit:** ARKit not tracking (its angles missing), blinks (the network's
-  low rating weighs them down), and, in the draft, the eyes moving: only frames where ARKit's angles
-  are still (fixations), so ARKit's smoothing during saccades doesn't blur the fit (question 6).
-  **And the head turned away** (the PI, the same evening: "exclude portions where the head is
-  looking away from the screen"): frames with the head turned more than 20° from facing the camera,
-  from the face stage's head pose.
-- **The teacher is an output:** `oi/gaze/reference` (new, the core's), another tracker's gaze given
+  low rating weighs them down), and the eyes moving: only frames where ARKit's angles are still
+  (fixations), so ARKit's smoothing during saccades doesn't blur the fit (question 6). **And the
+  head turned away from the screen:** frames with the head turned more than 20° from facing the
+  camera, from the face stage's head pose. [D361](../decisions/361-reference-tracker-calibration-runs-on-files.md)
+- **The teacher is an output:** `oi/gaze/reference` (the core's), another tracker's gaze given
   with the frames: here ARKit's, from the OMLab source (section 4). Later, Varjo's own gaze or a
   reference tracker could teach the same way.
 - **The procedure:** *Calibrate on the reference tracker*, a third procedure of `gaze.embedding`,
@@ -193,34 +188,30 @@ ARKit's, and how accurate ARKit is on a phone.
 **Targets that fit the screen.** The demo places its targets in degrees at the measured distance and
 draws them even when they fall off the screen. At 43 cm, an iPhone 14 Pro Max's screen (7.1 ×
 15.4 cm) spans ±4.7° across and ±10.3° along: held upright, the demo's ±5° and ±10° targets to the
-sides are off the screen (the second recording above: ARKit's eyes didn't move for them). The
-check needs targets the subject can see: the phone on a stand, the targets within the screen (or an
-iPad).
+sides are off the screen (in the Saccades recording of section 1, ARKit's eyes didn't move for
+them). The check needs targets the subject can see: the phone on a stand, the targets within the
+screen (or an iPad).
 
-### As built (2026-11-11): the import
+### As built: the import
 
 - **The `omlab` plugin** (`plugins/omlab`, on at first, needs OpenCV's videoio): the file reader
   `omlab` ([SPEC 16.8](SPEC.md#168-files-a-plugin-reads)). It recognizes a folder by its data
   file's header (`Time, RightEyeX…`); `playback.open {path}` and `processing.run {path}` open it;
   the app's *A recording* field and a dropped folder take it.
+  [D469](../decisions/469-omlab-recordings-import-by-a-plugin.md)
 - **Frames:** OpenCV reads the video; the frame times and the rotation come from the MP4's own
   boxes (stts, ctts, tkhd), each frame's row by time within 2 ms, the first frame's ARKit time from
   `firstFrameTimestamp` unless another early row fits the frames better (the phone dropped the
   first picture: ARKit's own gaps tell). OpenCV on macOS turns the frames upright itself and is
   left to; a reader that doesn't is turned by the plugin. Seeking is by the frame's time, just past
   it (OpenCV on macOS takes whole milliseconds, rounded down); reading on checks each frame's time.
-- **Outputs:** `oi/gaze/reference` (ARKit's gaze; checked on a real recording: ARKit's left-eye
-  angle follows its look-out minus look-in blend shapes with r = -1.00, and up minus down with
-  r = +1.00, so the signs are right, and ARKit's angles are computed from its blend shapes),
-  `oi/target`, `omlab/blend_shapes`, `omlab/look_at`. **Not the head's pose yet:** ARKit's camera
-  frame turns with the phone's orientation, which the recording doesn't say (the video's rotation
-  does); to come.
-- **Checked** on the PI's recording `file_2026-11-11_192709` (10 s, iPhone 14 Pro Max) with *Webcam
-  (SaccadeJS)*: all 613 frames reprocessed in 17 s, the face mesh and SaccadeJS's numbers good on
-  every frame, ARKit's gaze on every frame (−25° to +29° across, −13° to +14° up and down), gaze
-  not measured (no calibration yet, as expected); and in the app, played in place of the cameras.
+- **Outputs:** `oi/gaze/reference` (ARKit's gaze: its left-eye angle follows its look-out minus
+  look-in blend shapes with r = -1.00, and up minus down with r = +1.00, so the signs are right,
+  and ARKit's angles are computed from its blend shapes), `oi/target`, `omlab/blend_shapes`,
+  `omlab/look_at`. **Not the head's pose yet:** ARKit's camera frame turns with the phone's
+  orientation, which the recording doesn't say (the video's rotation does); to come.
 
-### As built (2026-11-11): the teacher
+### As built: the teacher
 
 - **The procedure** `reference`, *Calibrate on the reference tracker*, of the regressions whose
   setup says `teachable` (`gaze.embedding` only, for now). `calibration.list` gives it `reference`
@@ -236,37 +227,26 @@ iPad).
   out: no reference; the head turned more than `calibration.gaze.embedding.reference_head` (20°)
   from facing the camera, from `oi/head/orientation` (the angle its forward axis is turned); the
   reference's gaze faster than `reference_speed` (30°/s) to either neighbouring frame. **The
-  left-out error is frame by frame** (a new option of the regression, `loo_by_row`: the RMS over
+  left-out error is frame by frame** (an option of the regression, `loo_by_row`: the RMS over
   every left-out frame of |prediction − its own target|), each fifth of the file left out in turn.
 - **The model** has `taught` (by, what was left out and how many frames, the settings, "agreement
-  with the reference tracker, not accuracy") and each group's `range_deg` (the reference's own range); the gaze's
-  `basis` is `taught`, or `taught, outside` beyond that range (two new values of the label, before
-  `average`).
+  with the reference tracker, not accuracy") and each group's `range_deg` (the reference's own
+  range); the gaze's `basis` is `taught`, or `taught, outside` beyond that range (two values of
+  the label, before `average`; [D77](../decisions/077-one-label-for-how-gaze-was-made.md)).
 - **From a terminal:** `openiris2-process FOLDER --profile "Webcam (SaccadeJS)" --reference` teaches,
   then reprocesses with it.
-- **Checked on the PI's recording** `file_2026-11-11_192709`: 2.64° from ARKit on left-out
-  stretches; 325 of 613 frames used (42 with the head turned more than 20°, 246 with ARKit's gaze
-  faster than 30°/s: the PI moved the eyes a lot); 35 s for the teaching and the reprocessing
-  together. Reprocessed, every frame has gaze, `taught`; against ARKit (mostly frames it was fitted
-  on) r = 0.98 horizontally (RMS 3.3°) and 0.99 vertically (1.1°). **SaccadeJS isn't sharper here:**
-  frame to frame it moves 32°/s at the median (noise) against ARKit's 13°/s, and its fastest
-  movements are no faster than ARKit's. A recording with the Saccades demo's targets (5.3) would say
-  which is closer to the truth. And in the app: the run's progress on the playback bar.
-- **A second recording,** `file_2026-11-11_213409` (12.5 s, the same evening): 2.44° from ARKit on
-  left-out stretches, 460 of 747 frames (9 with the head turned, 278 moving); r = 0.98 both ways;
-  jitter while still 0.25° (SaccadeJS) against 0.06° (ARKit); **no lag** between them (their speeds
-  match best unshifted, in both recordings). The PI: "not much improvement ... if any", and
-  vertically prefers SaccadeJS. At blinks ARKit's vertical angle is dragged down by the lids (−10°
-  to −17° at 5.9 s; SaccadeJS less), and SaccadeJS's own rating falls to 0.1.
-- **Open (the PI: "not now"):** the network's rating doesn't reach the gaze's quality
-  (`GazeRegression::apply` writes the fallback ratio only), so frames in a blink are good gaze;
-  carrying it through would flag them.
+- **On the two recordings made so far** (iPhone 14 Pro Max, no demo targets): about 2.5° from
+  ARKit on left-out stretches. **SaccadeJS isn't sharper than ARKit there:** frame to frame it
+  moves 32°/s at the median (noise) against ARKit's 13°/s, its fastest movements are no faster
+  than ARKit's, and there is no lag between them. At blinks ARKit's vertical angle is dragged down
+  by the lids, and SaccadeJS's own rating falls. A recording with the Saccades demo's targets (5.3)
+  would say which is closer to the truth. [D471](../decisions/471-arkit-teaches-the-webcam-regression.md)
+- **Open:** the network's rating doesn't reach the gaze's quality (`GazeRegression::apply` writes
+  the fallback ratio only), so frames in a blink are good gaze; carrying it through would flag
+  them. [D472](../decisions/472-network-rating-not-in-gaze-quality.md)
 
 ## 6. Questions
 
-1. *Answered (2026-11-11):* the PI's recording `file_2026-11-11_192709` (10 s, no targets), fetched
-   from the phone over its own HTTP server into `~/Downloads/OMLabMobile` (not in the repository).
-   The Saccades recording made with it isn't to be used ("don't use that one").
 2. **Folder, or the app's export zip too** (opened without unpacking it first)?
 3. **The app's data with each frame:** all of section 4, or only ARKit's gaze and the target?
 4. **Rows whose picture the phone dropped:** no sample in OpenIris (draft: the app's file keeps
