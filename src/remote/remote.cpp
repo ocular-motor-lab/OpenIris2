@@ -53,7 +53,6 @@ constexpr std::size_t kMaxQueued = 20000;     // messages waiting for a slow cli
 constexpr double kMaxImageRate = 15.0;        // Hz: images are for seeing, not for measuring
 constexpr int kImageLevel = 1;                // zstd's fastest; with the row differences, about 2:1 on eye images
 constexpr double kImageWait = 0.5;            // s: frames held longer than this for their sample are given up
-constexpr int kProtocolVersion = 1;  // remote.hello: goes up when a change would break existing clients
 #if defined(_WIN32)
 constexpr const char* kSystem = "windows";
 #elif defined(__APPLE__)
@@ -801,6 +800,7 @@ class RemoteServer::Impl {
         asio::error_code ec;
         const std::string host = asio::ip::host_name(ec);
         result = {{"protocol", kProtocolVersion},
+                  {"api", kApiVersion},
                   {"openiris", build_id()},
                   {"host", host},
                   {"system", kSystem},
@@ -810,11 +810,7 @@ class RemoteServer::Impl {
       } else if (method == "remote.udp") {
         result = configure_udp(params);
       } else if (method == "remote.commands") {
-        result = Json::array();
-        for (const auto& c : tracker_.commands().list()) {
-          if (c.local_only) continue;  // playback and reprocessing (SPEC 16.6)
-          result.push_back({{"name", c.name}, {"help", c.help}, {"allowed", c.allowed.describe()}, {"query", c.query}});
-        }
+        result = describe_commands(tracker_.commands());
       } else {
         const Caller caller{session.interface ? ChangeOrigin::Ui : ChangeOrigin::Remote, session.id};
         result = tracker_.commands().invoke(method, params, caller);
@@ -940,6 +936,19 @@ class RemoteServer::Impl {
   int pending_client_ = 0;
   std::thread thread_;
 };
+
+Json describe_commands(const CommandRegistry& commands) {
+  Json list = Json::array();
+  for (const auto& c : commands.list()) {
+    if (c.local_only) continue;  // playback and reprocessing (SPEC 16.6)
+    list.push_back({{"name", c.name},
+                    {"help", c.help},
+                    {"allowed", c.allowed.describe()},
+                    {"query", c.query},
+                    {"mark", to_string(c.mark)}});
+  }
+  return list;
+}
 
 void declare_remote_settings(Settings& settings) {
   settings.declare_bool("remote.shm", true,

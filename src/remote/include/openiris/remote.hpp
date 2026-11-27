@@ -40,6 +40,18 @@
 namespace oi {
 
 class Tracker;
+class CommandRegistry;
+
+/// `protocol` of remote.hello: the conversation between an app and an engine. Goes up with any
+/// change that would break an older app (#81: the app and the engine must have the same one).
+inline constexpr int kProtocolVersion = 1;
+/// `api` of remote.hello: the scripts' API, the commands marked stable and the channels (#81).
+/// Goes up only for a break of what is promised (#80); a script can require a minimum.
+inline constexpr int kApiVersion = 1;
+
+/// What remote.commands lists: every command that runs from a connection, as {name, help, allowed,
+/// query, mark} (CommandDesc::local_only ones are left out).
+nlohmann::json describe_commands(const CommandRegistry& commands);
 
 struct RemoteConfig {
   std::string bind = "127.0.0.1";

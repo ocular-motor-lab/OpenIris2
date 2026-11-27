@@ -109,7 +109,12 @@ std::string profile_file_name(const std::string& name) {
 std::vector<std::string> validate_profile(const nlohmann::json& p) {
   std::vector<std::string> problems;
   if (!p.is_object()) return {"a profile must be a JSON object"};
-  if (!p.contains("openiris2_profile")) problems.emplace_back("missing \"openiris2_profile\" (format version)");
+  if (!p.contains("openiris2_profile")) {
+    problems.emplace_back("missing \"openiris2_profile\" (format version)");
+  } else if (p["openiris2_profile"] != kProfileVersion) {
+    problems.emplace_back("\"openiris2_profile\" is " + p["openiris2_profile"].dump() + ": this build reads version " +
+                          std::to_string(kProfileVersion));
+  }
   if (!p.contains("name") || !p["name"].is_string() || p["name"].get<std::string>().empty()) {
     problems.emplace_back("missing \"name\"");
   }

@@ -29,6 +29,7 @@
 
 #include "openiris/debug_image.hpp"
 #include "openiris/frameset.hpp"
+#include "openiris/mark.hpp"
 #include "openiris/outputs.hpp"  // generated from docs/outputs/oi
 #include "openiris/sample.hpp"   // StageTimes
 
@@ -330,6 +331,9 @@ struct ComponentDeclaration {
   std::string step;       ///< Its step's ID, "glints.blob-2" (in the catalog, the component's own: "glints.blob")
   std::string prefix;     ///< Where its settings are: "pipeline.pupil."
   bool analysis = false;  ///< Runs after the sample is published; its outputs complete it.
+  /// What its contract promises (docs/interfaces.md): its ID, what it reads, gives and signals, and
+  /// its settings. Set with Declarations::mark.
+  Mark mark = Mark::Changing;
   std::string name;       ///< Display name: "Pupil (centroid)"
   /// What it gives, in at most 60 characters, for lists (UI-SPEC 13.4): "Head pose typed in, for a
   /// chin rest or bite bar".
@@ -502,6 +506,11 @@ class Declarations {
     declaration_.ahead_reprocessing_ms = 0.0;
     declaration_.ahead_reprocessing_setting = std::move(path);
   }
+
+  /// Promises this step's contract (docs/interfaces.md): marks the component and every setting
+  /// under prefix(). Settings it declares elsewhere (shared with other steps) are marked by their
+  /// own prefix, with Settings::mark.
+  void mark(Mark mark);
 
   [[nodiscard]] const ComponentDeclaration& declaration() const { return declaration_; }
   [[nodiscard]] ComponentDeclaration take() { return std::move(declaration_); }

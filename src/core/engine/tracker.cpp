@@ -6331,7 +6331,7 @@ std::string Tracker::save_profile(const std::string& name, const std::string& de
   const fs::path folder = std::get<std::string>(snap->value(settings_.index_of("profiles.folder")));
   fs::create_directories(folder);
   const Json content = profile_content();
-  Json profile = {{"openiris2_profile", 1}, {"name", name}, {"description", description}};
+  Json profile = {{"openiris2_profile", kProfileVersion}, {"name", name}, {"description", description}};
   for (const auto& [key, value] : content.items()) profile[key] = value;
   {
     std::lock_guard lock(profile_mutex_);
@@ -6367,7 +6367,7 @@ std::string Tracker::new_profile(const std::string& name, const std::string& typ
   }
   // From scratch (UI-SPEC 4): the camera type, no steps, every setting its default, and the rig the type gives when it is chosen.
   // Nothing of the setup in use is carried over.
-  const Json empty = {{"openiris2_profile", 1}, {"name", name}, {"description", ""}, {"source", {{"type", type}}},
+  const Json empty = {{"openiris2_profile", kProfileVersion}, {"name", name}, {"description", ""}, {"source", {{"type", type}}},
                       {"pipeline", {{"frameset", Json::array()}, {"eye", Json::array()}}},
                       {"calibration", Json::array()}, {"analysis", Json::array()}};
   (void)load_profile_content(empty, name, {});
@@ -7140,6 +7140,7 @@ void Tracker::register_commands() {
                    for (int i = 0; i < snap->size(); ++i) {
                      const ParamDesc& d = snap->desc(i);
                      Json j = describe(d);
+                     j["mark"] = to_string(settings_.mark_of(d.path));
                      j["value"] = Settings::value_to_json(snap->value(i));
                      j["profile"] = profile_value(d.path);
                      list.push_back(std::move(j));
@@ -7358,6 +7359,13 @@ void Tracker::register_commands() {
   // Playback and reprocessing run only on the engine's computer (SPEC 16.6, ENGINE-SPEC 7.3).
   commands_.set_local_only({"playback.videos", "playback.open", "playback.close", "playback.pause",
                             "playback.play", "playback.seek", "playback.step", "processing.run"});
+  // The scripts' API (#81, docs/interfaces.md): what a script may rely on after 0.2. A name here
+  // only gets added to, never renamed or removed (#80); every other command is the app-to-engine
+  // protocol, `changing`. The list is checked against docs/interfaces/promised.txt (test_interfaces.cpp).
+  commands_.set_stable({"status", "version", "tracking.start", "tracking.stop", "recording.start", "recording.stop", "event.add",
+                        "settings.get", "settings.set", "profile.list", "profile.load", "profile.save", "profile.delete",
+                        "profile.rename", "calibration.start", "calibration.stop", "calibration.status", "calibration.save",
+                        "calibration.load"});
 }
 
 }  // namespace oi
