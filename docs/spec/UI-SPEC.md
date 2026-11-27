@@ -203,9 +203,11 @@ on it. Settings that are one thing (a rectangle, a range) are one row
   usually are, no subject's exactly, and this subject's, solid, where the 3D eye model found them,
   PLUGINS-SPEC 8.12; the rig's frame at the point between the eyes, an arrow for each axis toward
   its positive side, +x forward, +y left, +z up (the PI, 2026-11-19: "so we know what's what and what
-  is positive"); each camera at its pose with its line to the eye it sees, dashed through a mirror,
-  where its image in the mirror is, a line where it points and a tick for its image's up, and a line
-  under the drawing saying what its yaw, pitch and roll's signs mean (PLUGINS-SPEC 8.14); the lights; the screen straight
+  is positive"); each camera a small body at its pose with a pyramid for what it sees (its sensor and focal length)
+  and a tab on its top for its image's up, and its line to the eye it sees, dashed through a mirror (the body too),
+  where its image in the mirror is; each light a cone along its axis, its sides at its beam, and an arrow along the axis; the
+  shapes and the signs of the angles are in the drawing's tooltip (PLUGINS-SPEC 8.14), and the text on it is only what is needed: L and R at the eyes, x, y and z
+  on the axes, a camera's number, the screen's distance; the screen straight
   ahead with each eye's line of sight to its center; head-fixed parts in the accent color,
   world-fixed in amber), turned by dragging, zoomed by scrolling, moved by right-dragging,
   double-click to see it all; as tall as the column shows, the wheel over it zooming, never

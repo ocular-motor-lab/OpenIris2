@@ -2597,7 +2597,10 @@ class App {
         rig_pan_ = ImVec2(0, 0);
       }
       ui::tooltip("%s", "Drag to turn it, Ctrl (Cmd) and scroll to zoom, right-drag to move it, double-click to see it all.\nHead-fixed "
-                        "parts move with the head; world-fixed ones stay.");
+                        "parts move with the head; world-fixed ones stay (a ring marks a light fixed to the world).\n\nx forward, y left, z up, from the point between "
+                        "the eyes; L and R the typical head's eyes; the numbered boxes are the cameras (the tab is the image's up, the pyramid what it sees; dashed: "
+                        "its image in a mirror), the cones the lights (their axis, and the angle where their intensity is half).\nA camera's yaw + is toward the subject's "
+                        "right, pitch + up (yaw 180 faces the subject), roll + clockwise as it sees; a light points the same way.");
     }
     const double yaw = rig_yaw_ * oi::kRadPerDeg, pitch = rig_pitch_ * oi::kRadPerDeg;
     struct P3 {
@@ -2657,13 +2660,12 @@ class App {
     // The screen, world-fixed, and each eye's line of sight to its center.
     for (int k = 0; k < 4; ++k) dl->AddLine(to_screen(screen[k]), to_screen(screen[(k + 1) % 4]), col::kWarn, 1.5f);
     char screen_label[64];
-    std::snprintf(screen_label, sizeof screen_label, "screen, %.0f mm away", sd);
+    std::snprintf(screen_label, sizeof screen_label, "screen %.0f mm", sd);
     label(to_screen(screen[0]), col::kWarn, screen_label);
     for (const P3 e : {left_eye, right_eye}) {
       dl->AddLine(to_screen(e), to_screen(screen_center), e.y > 0 ? col::kLeft : col::kRight, 1.5f);
     }
     dl->AddCircleFilled(to_screen(screen_center), 4.0f, col::kWarn);
-    label(to_screen(screen_center), col::kTextDim, "its center");
     // The head and the eyes.
     dl->AddCircle(to_screen({-75, 0, 0}), 85.0f * scale, col::kBorder, 48, 1.5f);
     // The rig's frame (SPEC 9.2, PLUGINS-SPEC 8.14): from the point between the eyes, the head at
@@ -2682,9 +2684,9 @@ class App {
         label(b, color, text);
       };
       constexpr double kLen = 30.0;  // mm
-      axis({kLen, 0, 0}, IM_COL32(229, 83, 75, 255), "+x forward");
-      axis({0, kLen, 0}, IM_COL32(76, 175, 80, 255), "+y left");
-      axis({0, 0, kLen}, IM_COL32(66, 133, 244, 255), "+z up");
+      axis({kLen, 0, 0}, IM_COL32(229, 83, 75, 255), "x");
+      axis({0, kLen, 0}, IM_COL32(76, 175, 80, 255), "y");
+      axis({0, 0, kLen}, IM_COL32(66, 133, 244, 255), "z");
       dl->AddCircleFilled(o, 3.0f, col::kText);
     }
     // Each eye's globe as large as the default eye model makes it (the typical iris).
@@ -2701,8 +2703,8 @@ class App {
       }
       if (r > 0) dashed_polyline(dl, outline, eye == 0 ? col::kLeft : col::kRight, 1.5f);
     }
-    dl->AddText(small, small_px, to_screen({left_eye.x, left_eye.y, left_eye.z - 16}), col::kLeftLight, "left eye");
-    dl->AddText(small, small_px, to_screen({right_eye.x, right_eye.y, right_eye.z - 16}), col::kRightLight, "right eye");
+    dl->AddText(small, small_px, to_screen({left_eye.x, left_eye.y, left_eye.z - 16}), col::kLeftLight, "L");
+    dl->AddText(small, small_px, to_screen({right_eye.x, right_eye.y, right_eye.z - 16}), col::kRightLight, "R");
     // This subject's eyes, solid, where the 3D eye model found them, moved with the head as the
     // sample shown says (PLUGINS-SPEC 8.12 part 4).
     {
@@ -2714,60 +2716,88 @@ class App {
         if (const float r = globe_r; r > 0) dl->AddCircle(to_screen({q.x, q.y, q.z}), r, e == 0 ? col::kLeft : col::kRight, 32, 2.0f);
       }
     }
-    // The cameras.
+    // The cameras, each a small body with a frustum for what it sees and a tab on its top, in its pose (PLUGINS-SPEC 8.14): the camera's frame has x across,
+    // y down and z forward; a camera seen through a mirror (its image in it) has dashed edges.
     for (const auto& c : cams) {
       const ImU32 color = c.rig.head_fixed ? col::kAccent : col::kWarn;
       const P3 from = origin_of(c);
-      const ImVec2 a = to_screen(from), b = to_screen(P3{c.rig.x, c.rig.y, c.rig.z});  // its pose (PLUGINS-SPEC 8.14)
+      const ImVec2 a = to_screen(from), b = to_screen(P3{c.rig.x, c.rig.y, c.rig.z});
       if (c.rig.mirror) {
-        dashed_line(dl, a, b, color, 1.2f);
+        dashed_line(dl, a, b, col::alpha(color, 150), 1.2f);
       } else {
-        dl->AddLine(a, b, color, 1.2f);
+        dl->AddLine(a, b, col::alpha(color, 150), 1.2f);
       }
-      const float r = 7;
-      if (c.rig.mirror) {
-        dashed_rect(dl, ImVec2(b.x - r, b.y - r), ImVec2(b.x + r, b.y + r), color);
-      } else {
-        dl->AddRectFilled(ImVec2(b.x - r, b.y - r), ImVec2(b.x + r, b.y + r), col::alpha(color, 160), 2);
-      }
-      // Where it points (its axis, 25 mm) and its image's up (a tick, 8 mm): its yaw, pitch and roll.
+      const oi::Pose pose = oi::rig_from_camera(c.rig);
+      auto at = [&](double x, double y, double z) {
+        const oi::Vec3 q = pose({.x = x, .y = y, .z = z});
+        return to_screen({q.x, q.y, q.z});
+      };
+      auto edge = [&](ImVec2 p, ImVec2 q, float thickness) {
+        if (c.rig.mirror) {
+          dashed_line(dl, p, q, color, thickness);
+        } else {
+          dl->AddLine(p, q, color, thickness);
+        }
+      };
+      // What it sees: a pyramid from the lens to a rectangle 40 mm ahead, as wide as its sensor and focal length make it (no wider than 1.5 times its depth).
       {
-        const oi::Pose pose = oi::rig_from_camera(c.rig);
-        const oi::Vec3 tip = pose({.x = 0, .y = 0, .z = 25}), tick = pose({.x = 0, .y = -8, .z = 0});
-        const P3 ahead{tip.x, tip.y, tip.z}, up{tick.x, tick.y, tick.z};
-        dl->AddLine(b, to_screen(ahead), color, 2.0f);
-        dl->AddCircleFilled(to_screen(ahead), 2.5f, color);
-        dl->AddLine(b, to_screen(up), color, 1.0f);
+        const double sw = c.rig.sensor_width > 0 ? c.rig.sensor_width : 640.0, sh = c.rig.sensor_height > 0 ? c.rig.sensor_height : 480.0;
+        const double depth = 40.0, tx = std::min(1.5, 0.5 * sw / std::max(1.0, c.rig.focal_px)), ty = std::min(1.5, 0.5 * sh / std::max(1.0, c.rig.focal_px));
+        const ImVec2 far[4] = {at(-depth * tx, -depth * ty, depth), at(depth * tx, -depth * ty, depth), at(depth * tx, depth * ty, depth),
+                               at(-depth * tx, depth * ty, depth)};
+        const ImVec2 lens = at(0, 0, 0);
+        dl->AddConvexPolyFilled(const_cast<ImVec2*>(far), 4, col::alpha(color, 28));
+        for (int k = 0; k < 4; ++k) {
+          edge(lens, far[k], 1.0f);
+          edge(far[k], far[(k + 1) % 4], 1.0f);
+        }
       }
-      char text[96];
-      std::snprintf(text, sizeof text, "camera %d%s", c.n, c.rig.mirror ? " (its image in the mirror)" : "");
+      // The body: a box 12 wide, 9 tall and 14 deep behind the lens, and on its top (the image's up) a tab.
+      {
+        const double hw = 6.0, hh = 4.5, back = -14.0;
+        ImVec2 front[4], rear[4];
+        const double xs[4] = {-hw, hw, hw, -hw}, ys[4] = {-hh, -hh, hh, hh};
+        for (int k = 0; k < 4; ++k) {
+          front[k] = at(xs[k], ys[k], 0);
+          rear[k] = at(xs[k], ys[k], back);
+        }
+        dl->AddConvexPolyFilled(front, 4, col::alpha(color, 90));
+        for (int k = 0; k < 4; ++k) {
+          edge(front[k], front[(k + 1) % 4], 1.5f);
+          edge(rear[k], rear[(k + 1) % 4], 1.0f);
+          edge(front[k], rear[k], 1.0f);
+        }
+        const ImVec2 tab[3] = {at(-3, -hh, back / 2), at(3, -hh, back / 2), at(0, -hh - 4.5, back / 2)};
+        dl->AddTriangleFilled(tab[0], tab[1], tab[2], color);
+      }
+      // Its number beside it; the key says what the rest means.
+      char text[16];
+      std::snprintf(text, sizeof text, "%d", c.n);
       label(b, color, text);
     }
-    // The lights, head-fixed or world-fixed as the rig says.
+    // The lights, head-fixed or world-fixed as the rig says: each a cone along its axis, its sides at the beam (the angle where its intensity is half), 25 mm long.
     for (const auto& l : shared.lights) {
       const ImVec2 q = to_screen({l.x, l.y, l.z});
-      // Where it points (its axis, 25 mm) and its beam (the faint lines at the half-intensity angle, in the horizontal and the vertical plane
-      // of the axis): its yaw, pitch and beam, as a camera's yaw and pitch show where it points.
-      {
-        const oi::Vec3 a = oi::light_axis(l);
-        const ImVec2 tip = to_screen({l.x + 25 * a.x, l.y + 25 * a.y, l.z + 25 * a.z});
-        const oi::Vec3 side = {-a.y, a.x, 0.0};  // across the axis, level
-        const double sn = std::sqrt(side.x * side.x + side.y * side.y);
-        const double up_x = -a.x * a.z, up_y = -a.y * a.z, up_z = a.x * a.x + a.y * a.y;  // across it, up in its plane
-        const double un = std::sqrt(up_x * up_x + up_y * up_y + up_z * up_z);
-        const double cb = std::cos(l.beam * oi::kRadPerDeg), sb = std::sin(l.beam * oi::kRadPerDeg);
-        for (const double sign : {1.0, -1.0}) {
-          if (sn > 1e-9) {
-            const P3 e{l.x + 25 * (cb * a.x + sign * sb * side.x / sn), l.y + 25 * (cb * a.y + sign * sb * side.y / sn), l.z + 25 * (cb * a.z)};
-            dl->AddLine(q, to_screen(e), col::alpha(col::kCalibration, 90), 1.0f);
-          }
-          if (un > 1e-9) {
-            const P3 e{l.x + 25 * (cb * a.x + sign * sb * up_x / un), l.y + 25 * (cb * a.y + sign * sb * up_y / un), l.z + 25 * (cb * a.z + sign * sb * up_z / un)};
-            dl->AddLine(q, to_screen(e), col::alpha(col::kCalibration, 90), 1.0f);
-          }
-        }
-        dl->AddLine(q, tip, col::kCalibration, 2.0f);
-        dl->AddCircleFilled(tip, 2.5f, col::kCalibration);
+      const oi::Vec3 a = oi::light_axis(l);
+      const double ax_h = std::sqrt(a.x * a.x + a.y * a.y);
+      const oi::Vec3 u = ax_h > 1e-9 ? oi::Vec3{-a.y / ax_h, a.x / ax_h, 0.0} : oi::Vec3{0.0, 1.0, 0.0};  // across the axis, level
+      const oi::Vec3 v = {a.y * u.z - a.z * u.y, a.z * u.x - a.x * u.z, a.x * u.y - a.y * u.x};           // across it, in its vertical plane
+      const double len = 25.0, cb = std::cos(l.beam * oi::kRadPerDeg) * len, r = std::sin(l.beam * oi::kRadPerDeg) * len;
+      std::vector<ImVec2> rim;
+      for (int k = 0; k < 24; ++k) {
+        const double t = 6.283185307 * k / 24.0, cu = std::cos(t) * r, cv = std::sin(t) * r;
+        rim.push_back(to_screen({l.x + cb * a.x + cu * u.x + cv * v.x, l.y + cb * a.y + cu * u.y + cv * v.y, l.z + cb * a.z + cu * u.z + cv * v.z}));
+      }
+      dl->AddConvexPolyFilled(rim.data(), static_cast<int>(rim.size()), col::alpha(col::kCalibration, 26));
+      dl->AddPolyline(rim.data(), static_cast<int>(rim.size()), col::alpha(col::kCalibration, 120), ImDrawFlags_Closed, 1.0f);
+      for (int k = 0; k < 24; k += 6) dl->AddLine(q, rim[static_cast<std::size_t>(k)], col::alpha(col::kCalibration, 120), 1.0f);
+      const ImVec2 tip = to_screen({l.x + len * a.x, l.y + len * a.y, l.z + len * a.z});
+      dl->AddLine(q, tip, col::kCalibration, 2.0f);
+      const float dx = tip.x - q.x, dy = tip.y - q.y, n = std::sqrt(dx * dx + dy * dy);
+      if (n > 1.0f) {  // its arrowhead, unless it points at the viewer
+        const float ux = dx / n, uy = dy / n, h = 6.0f;
+        dl->AddTriangleFilled(tip, ImVec2(tip.x - h * ux - 0.5f * h * uy, tip.y - h * uy + 0.5f * h * ux), ImVec2(tip.x - h * ux + 0.5f * h * uy, tip.y - h * uy - 0.5f * h * ux),
+                              col::kCalibration);
       }
       dl->AddCircleFilled(q, 3.5f, col::kCalibration);
       if (!shared.lights_head_fixed) dl->AddCircle(q, 6.0f, col::kWarn, 16, 1.0f);
@@ -2787,10 +2817,6 @@ class App {
     key(col::kAccent, false, "fixed to the head");
     key(col::kWarn, false, "to the world");
     key(col::kCalibration, true, "lights");
-    // What the cameras' angles mean (SPEC 9.3: Fick, the subject's signs, as the camera's own).
-    dl->AddText(small, small_px, ImVec2(p0.x + 8, ly - small_px - 4), col::kTextDim,
-                "A camera: yaw + toward the subject's right, pitch + up (yaw 180 faces the subject), roll + clockwise as it "
-                "sees; a line shows where it points, a tick its image's up. A light points the same way: a line, and its beam in faint lines.");
     key(col::kLeft, false, "lines of sight");
   }
 
