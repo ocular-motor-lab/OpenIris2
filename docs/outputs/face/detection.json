@@ -1,11 +1,11 @@
 {
-  "id": "oi/face/detection",
+  "id": "face/detection",
   "name": "Face",
   "kind": "measure",
   "scope": "frame",
   "status": "draft",
   "user": "Where the face is in the camera image, and how sure the face stage is that it's a face.",
-  "developer": "From a face stage (face.mediapipe): the detection score, the face's outline in the camera image (full-sensor coordinates), and the rotated square it searched in. Shown on the Cameras view. Not decided whether this becomes core (PLUGINS-SPEC 15).",
+  "developer": "From a face stage (face.mediapipe): the detection score, the face's outline in the camera image (full-sensor coordinates), and the rotated square it searched in. Shown on the Cameras view. Not core: the face library is MediaPipe's, so these IDs are not promised with the `oi/` ones (D508).",
   "fields": [
     {
       "id": "camera",

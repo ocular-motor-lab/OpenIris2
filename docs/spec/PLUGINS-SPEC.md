@@ -215,7 +215,8 @@ measures, images and models, which other components can read, and events, which 
 
 Some outputs are **core**: defined by OpenIris 2 in the `oi/` library, one file per facet in
 [docs/outputs/oi/](../outputs/README.md). Calibration and analysis can rely on them; other outputs
-(`dpi/p4`…) are read only by components that require them. Otherwise they're like any output: recorded
+(`dpi/p4`…, and the face's `face/detection` and `face/landmarks`, MediaPipe's:
+[D508](../decisions/508-face-outputs-are-not-core.md)) are read only by components that require them. Otherwise they're like any output: recorded
 when a step makes them and the record list names them
 ([3.8](#38-consumers-recording-streams-remote-clients)), drawn through the marks steps declare.
 Whether core outputs should always be columns, `NaN` when nothing produces them, is **[open]**
@@ -231,7 +232,7 @@ OpenIris's data to them.
 | `oi/torsion`, `oi/eye` | `angle` (raw, in the image); `center` (the eye's center of rotation in the image) |
 | `oi/head` | `orientation`, `position`, `slip`, `tracker_pose`, `camera_pose` |
 | `oi/gaze` | per eye `angles`, `eye_orientation`, `direction`, `screen_point`, `world`; both eyes `conjugate_angles`, `conjugate_screen_point`, `vergence`, `reference` ([20](#20-gaze-each-eye-both-together-and-vergence)) |
-| others | `oi/face/detection`, `oi/face/landmarks`, `oi/eyes/embedding`, `oi/target`, the models (`oi/model/…`) |
+| others | `oi/eyes/embedding`, `oi/target`, the models (`oi/model/…`) |
 
 ### 3.7 Geometry types
 
@@ -324,7 +325,8 @@ it. Sources, stages, calibration and analysis declare the same way.
 
 **Generated types.** The build turns each definition file ([11.1](#111-output-definitions)) into a
 C++ struct in `oi::out` (`src/core/gen/outputs_gen.cpp`), as ROS does with its message files; a
-plugin's own library (`dpi/…`) is its `outputs/` folder. A model's type has no members: the core
+plugin's own library (`dpi/…`) is its `outputs/` folder; a library that several plugins read
+(`face/…`, MediaPipe's) is in `docs/outputs`, compiled into the core, in `oi::out::face`. A model's type has no members: the core
 keeps the model as JSON. The JSON files stay the one source.
 
 ```cpp
@@ -462,7 +464,7 @@ after the steps it reads, otherwise in the profile's order ([18.4](#184-the-orde
 | Scope | one view | frame set |
 | Uses | `image` (luminance, any camera) | `frame/face` |
 | Requires / can use | can use `oi/pupil_approx/center` and `size` (else its own first pass), `oi/model/eye` | — |
-| Provides | `oi/pupil/center`, `size`, `ellipse`, `contour` | `oi/face/detection`, `oi/face/landmarks`, `oi/head/camera_pose` |
+| Provides | `oi/pupil/center`, `size`, `ellipse`, `contour` | `face/detection`, `face/landmarks`, `oi/head/camera_pose` |
 | Settings | threshold, smoothing (blur), smallest radius (per eye)… | the minimum score, the field of view |
 | Overlay marks | the pupil contour, the center | the face's outline and score, where the mesh searched |
 
@@ -3379,8 +3381,7 @@ Numbered as other documents cite them; a number is not reused.
 4. **Auxiliary sensors** (IMU, DAQ): streams at their own rates, and how steps and analysis
    components use them. Drafted in [9.2](#92-sensors-are-sources-draft) (sensors are sources) and
    [23](#23-time-streams-and-steps-that-read-over-time-draft) (streams).
-5. **The core facets** in [docs/outputs/oi/](../outputs/README.md): a review of each, and whether
-   the face's box and landmarks become core.
+5. **The core facets** in [docs/outputs/oi/](../outputs/README.md): a review of each.
 6. **Variable counts:** glints are a variable number of items per frame, recorded as numbered
    columns up to a declared maximum. Is that enough for every case (a list of blobs from an ML
    detector)?
