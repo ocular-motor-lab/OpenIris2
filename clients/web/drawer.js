@@ -16,25 +16,27 @@ const rank = { idle: 0, tracking: 1, recording: 2 };
 // `live` says when a setting can change: idle only, while tracking, or even while recording.
 const editable = (s) => !s.live || s.live === "recording" || (s.live === "tracking" && S.status.state !== "recording")
   || (s.live === "idle" && (S.status.state ?? "idle") === "idle");
-function applyGating() { for (const s of S.settings.values()) if (s.input) s.input.disabled = !editable(s); }
+function applyGating() { for (const s of S.settings.values()) for (const c of s.ctls || []) c.input.disabled = !editable(s); }
 
 export async function loadSettings() {
   const d = await rpc.call("settings.describe");
-  S.settings = new Map(d.settings.map((s) => [s.path, s])); S.schema = d.schema;
+  S.settings = new Map(d.settings.map((s) => [s.path, { ...s, ctls: [] }])); S.schema = d.schema;
   const adjust = new Set(S.profile.adjust || []), sections = new Map(), host = $("settings");
-  for (const s of d.settings) {
+  for (const s of S.settings.values()) {
     const name = adjust.has(s.base) ? "Adjust" : s.path.split(".")[0];
     if (!sections.has(name)) sections.set(name, []);
     sections.get(name).push(s);
   }
   host.replaceChildren();
   for (const name of ["Adjust", ...[...sections.keys()].filter((k) => k !== "Adjust").sort()].filter((n) => sections.has(n))) {
-    host.append(h("div", { class: "group", textContent: name }), ...sections.get(name).map(settingRow));
+    host.append(h("div", { class: "group", textContent: name }), ...sections.get(name).map((s) => settingRow(S.settings.get(s.path), { filterable: true })));
   }
-  applyFilter(); applyGating();
+  applyFilter(); applyGating(); bus.emit("settings.loaded");
 }
 
-function settingRow(s) {
+// One control of a setting. The drawer has one for each setting; the Eyes tab has its own for the
+// subject parameters: a setting keeps all its controls (s.ctls) and they follow its value together.
+export function settingRow(s, { filterable = false, hover = null } = {}) {
   const num = s.type === "int" || s.type === "double", slider = num && !!s.range;
   const units = h("span", { class: "u", textContent: s.units || "" });
   let inp;
@@ -43,9 +45,11 @@ function settingRow(s) {
   else if (slider) inp = h("input", { type: "range", min: s.range[0], max: s.range[1], step: s.type === "int" ? 1 : (s.range[1] - s.range[0]) / 500 });
   else if (num) inp = h("input", { type: "number", step: s.type === "int" ? 1 : "any" });
   else inp = h("input", { type: "text" });
-  const row = h("div", { class: "setting", title: s["help"] || "", "data-key": (s.path + " " + (s.label || "")).toLowerCase() },
-    h("label", { textContent: s.eye ? `${s.label} (${s.eye})` : (s.label || s.path) }), inp, units);
-  Object.assign(s, { input: inp, row, units_el: units });
+  const reset = h("button", { class: "reset", textContent: "↺", hidden: true, title: "Back to the profile's value", onclick: () => rpc.call("settings.reset", { path: s.path }).catch((e) => toast(e.message)) });
+  const row = h("div", { class: "setting", title: s.help || "", "data-key": (s.path + " " + (s.label || "")).toLowerCase(),
+    onmouseenter: () => hover?.(s), onmouseleave: () => hover?.(null) },
+    h("label", { textContent: s.eye && filterable ? `${s.label} (${s.eye})` : (s.label || s.path) }), inp, units, reset);
+  const ctl = { input: inp, row, units, reset, filterable }; s.ctls.push(ctl);
   const send = (v) => rpc.call("settings.set", { path: s.path, value: v }).catch((e) => { toast(e.message); showValue(s, s.value); });
   const read = () => s.type === "bool" ? inp.checked : num ? Number(inp.value) : inp.value;
   if (slider) {   // a dragged slider is one edit: only its start and final value are logged
@@ -53,18 +57,21 @@ function settingRow(s) {
     inp.oninput = () => { units.textContent = `${fmt(inp.value, s.type === "int" ? 0 : 2)} ${s.units || ""}`; send(Number(inp.value)); };
     inp.onchange = () => { S.editing.delete(s.path); rpc.call("settings.end_edit", { path: s.path }).catch(() => {}); };
   } else inp.onchange = () => send(read());
-  showValue(s, s.value);
+  inp.disabled = !editable(s);
+  paint(s, ctl);
   return row;
 }
-function showValue(s, v) {
-  s.value = v; if (!s.input || S.editing.has(s.path)) return;
-  if (s.type === "bool") s.input.checked = !!v; else s.input.value = v ?? "";
-  if (s.input.type === "range") s.units_el.textContent = `${fmt(v, s.type === "int" ? 0 : 2)} ${s.units || ""}`;
-  s.row.classList.toggle("changed", s.profile != null ? v !== s.profile : v !== s.default);
+function paint(s, c) {
+  if (S.editing.has(s.path)) return;
+  if (s.type === "bool") c.input.checked = !!s.value; else c.input.value = s.value ?? "";
+  if (c.input.type === "range") c.units.textContent = `${fmt(s.value, s.type === "int" ? 0 : 2)} ${s.units || ""}`;
+  const differs = s.value !== (s.profile ?? s.default);
+  c.row.classList.toggle("changed", differs); c.reset.hidden = !differs;
 }
+function showValue(s, v) { s.value = v; for (const c of s.ctls) paint(s, c); }
 function applyFilter() {
   const q = $("filter").value.trim().toLowerCase();
-  for (const s of S.settings.values()) if (s.row) s.row.style.display = !q || s.row.dataset.key.includes(q) ? "" : "none";
+  for (const s of S.settings.values()) for (const c of s.ctls) if (c.filterable) c.row.style.display = !q || c.row.dataset.key.includes(q) ? "" : "none";
 }
 
 export function initDrawer() {

@@ -5,7 +5,7 @@ used and all profiles grouped by who brings them, New, Copy and Edit, the source
 while tracking the tabs **Cameras**, **Eyes**, **Calibrate** and **Monitor**, with the app's dark
 theme and lime accent (UI-SPEC 3, 4, 9). The ☰ menu opens every setting (live) and the events.
 
-**Built:** Setup, Cameras (whole frames), Eyes (the images and the pupil), Monitor (the eyes small, the trace panels with their keys, Range and Zero, up, down, remove, *+ Add panel*, a time window of 2, 5 or 10 s, saccades and blinks shaded, other programs' events as ticks), settings, events. **Not built:** playing files (local only, SPEC 16.6); the Eyes' subject parameters and overlays; Calibrate's procedures (it shows the
+**Built:** Setup, Cameras (whole frames), Eyes (each eye's image with the steps' declared overlays drawn from the engine's full samples: the pupil's contour and center, the glints; under it the eye's subject parameters with a reset arrow, a preview drawn on the image while one is hovered or dragged, and *Copy to the other eye*), Monitor (the eyes small, the trace panels with their keys, Range and Zero, up, down, remove, *+ Add panel*, a time window of 2, 5 or 10 s, saccades and blinks shaded, other programs' events as ticks), settings, events. **Not built:** playing files (local only, SPEC 16.6); the Eyes' *Show all settings* and *Overlays* choices, the marks of outline, square, lights and 3D eye, the zoom preview (DPI); Calibrate's procedures (it shows the
 engine's calibration state); recording. Play and Process are local only (SPEC 16.6), so Setup has
 neither. The page's own settings (the Monitor's panels, axes, hidden lines and time window, the profile
 dropdown's start counts) are kept in this browser, never in the engine or a profile.
@@ -24,4 +24,4 @@ it controls the tracker.
 The page is plain ES modules, no build step: `rpc.js` (JSON-RPC over a WebSocket), `state.js`
 (what the pages share), `app.js` (top bar, tabs), `setup.js`, `cameras.js`, `eyes.js`,
 `calibrate.js`, `monitor.js`, `drawer.js` (settings, events), `images.js`. Eye images use the `raw`
-format; `vendor/fzstd.mjs` (MIT) is for the full samples that the overlays will use.
+format; `vendor/fzstd.mjs` (MIT) decodes the full samples (`sample.js` reads them with `samples.layout`: per instance three common numbers, then the fields in order; an output it can't count is skipped), and `eyeimage.js` draws an eye with its marks and previews.

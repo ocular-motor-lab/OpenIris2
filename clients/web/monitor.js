@@ -5,7 +5,8 @@
 // written to the engine, so it never ends up in a profile.
 import { S, rpc, bus, isIdle, engineNow } from "./state.js";
 import { h, fmt, css } from "./ui.js";
-import { drawImage, setImages } from "./images.js";
+import { setImages } from "./images.js";
+import { EyeImage } from "./eyeimage.js";
 
 const WINDOWS = [2, 5, 10];
 const HIDDEN = "openiris2.monitor_hidden", WINDOW = "openiris2.monitor_window";
@@ -26,11 +27,11 @@ export function initMonitor(el) {
     if (S.tab !== "monitor") return;
     for (const e of m.eyes || []) {
       if (!thumbs[e.eye]) {
-        thumbs[e.eye] = h("canvas");
-        thumbsHost.append(h("figure", { "data-eye": e.eye }, thumbs[e.eye], h("figcaption", {}, `${e.eye} eye`)));
+        thumbs[e.eye] = new EyeImage(e.eye);
+        thumbsHost.append(thumbs[e.eye].root);
         [...thumbsHost.children].sort((a, b) => (a.dataset.eye < b.dataset.eye ? 1 : -1)).forEach((n) => thumbsHost.append(n));
       }
-      drawImage(thumbs[e.eye], e, m.sample, e.eye);
+      thumbs[e.eye].update(e, m);
     }
   });
   bus.on("event", (e) => { evs.push(e); if (evs.length > 1500) evs.shift(); });
@@ -57,7 +58,7 @@ export async function loadPanels() {
   build();
 }
 export async function showMonitor() {
-  setImages({ rate: 5, format: "raw", eyes: ["left", "right"] });
+  setImages({ rate: 5, format: "raw", eyes: ["left", "right"], sample: "full" });
   try { const r = await rpc.call("events.recent", {}); evs.length = 0; evs.push(...(r.events || [])); } catch { /* the stream fills it */ }
   build();
 }

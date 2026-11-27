@@ -69,7 +69,7 @@ addEventListener("keydown", (e) => {   // Enter, and Space too when no file play
 
 // ---- tabs ---------------------------------------------------------------------------------
 function openTab(id) {
-  S.tab = id;
+  S.tab = id; showPill();
   for (const [t] of TABS) { views[t].hidden = t !== id; }
   for (const b of $("tabs").children) b.classList.toggle("on", b.dataset.tab === id);
   TABS.find((t) => t[0] === id)[2]();
@@ -78,6 +78,11 @@ for (const [id, label] of TABS) {
   $("tabs").append(h("button", { textContent: label, "data-tab": id, onclick: () => openTab(id) }));
   views[id] = h("div", { hidden: true }); $("tracking").append(views[id]);
 }
+// While recording, Cameras and Eyes remind that changes are logged (UI-SPEC 5.4).
+const recpill = h("div", { class: "recpill", hidden: true, textContent: "Recording: changes are logged" });
+$("tracking").prepend(recpill);
+const showPill = () => (recpill.hidden = !(S.status.recording && (S.tab === "cameras" || S.tab === "eyes")));
+bus.on("status", showPill);
 initSetup($("setup")); initDrawer();
 initCameras(views.cameras); initEyes(views.eyes); initCalibrate(views.calibrate); initMonitor(views.monitor);
 

@@ -2,6 +2,7 @@
 import { S, rpc, bus } from "./state.js";
 import { $, h, ask, toast } from "./ui.js";
 import { openDrawer } from "./drawer.js";
+import { loadMarks } from "./sample.js";
 
 const KEY = "openiris2.profile_starts";   // starts by profile name, on this browser
 const starts = () => JSON.parse(localStorage.getItem(KEY) || "{}");
@@ -97,7 +98,8 @@ async function choose(name) {
 }
 export async function refresh() {
   const [p, src, pl] = await Promise.all([rpc.call("profile.status"), rpc.call("source.describe").catch(() => null), rpc.call("pipeline.list").catch(() => ({ missing: [] }))]);
-  S.profile = p; S.source = src; S.missing = pl.missing || [];
+  S.profile = p; S.source = src; S.pipeline = pl; S.missing = pl.missing || [];
+  await loadMarks().catch(() => {});
   bus.emit("profile");
 }
 
