@@ -6,6 +6,8 @@
 One profile per species: the core's "Realistic synthetic eyes, one camera per eye" with the species' population selected, its kappa and the geometric
 middle of its pupil's range, and the goggles' rig at the eye's scale (the camera 70 s mm away, its LED and the camera's pixels the same, so the image is the
 human's image of a smaller or larger eye and every threshold in pixels of the core's profile holds), each camera facing its eye's pupil (kappa to the side).
+The rig is written as the rig's values (PLUGINS-SPEC 8.15): each camera's pose, rig.camera<N>.x, y, z, yaw and pitch, and the one light by each eye,
+rig.lights, from the same geometry as the renderer's goggles (a camera on the eye's temporal side at 10 degrees below, aimed at the entrance pupil).
 Nothing here is typed by hand per species: it is the file's numbers (SPECIES-SPEC 4). Run it again when species.json changes.
 """
 import json
@@ -16,10 +18,43 @@ HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 LE_GRAND_R = 12.3347  # the renderer's Le Grand globe radius (populations/eye-models.json): the scale s = R / this
 
+IPD_MM = 63.0  # the rig's eyes (kTypicalEyeDistanceMm): the cameras' places are from the point between them
+CAMERA_BELOW_DEG = 10.0  # the goggles' camera, below the eye
+LED_OFFSET_DEG = 14.0  # the goggles' LED, below and temporal of the camera, as the eye sees them
+LED_DISTANCE = 0.6  # of the camera's distance
+
 TITLES = {
     "rhesus-macaque": "rhesus macaque", "common-marmoset": "common marmoset", "domestic-cat": "domestic cat",
     "ferret": "ferret", "mouse": "mouse", "rat": "rat",
 }
+
+
+def fick_dir(azimuth_deg, elevation_deg):
+    """The subject's right is -y (the renderer's fick_dir)."""
+    a, e = math.radians(azimuth_deg), math.radians(elevation_deg)
+    return (math.cos(e) * math.cos(a), -math.cos(e) * math.sin(a), math.sin(e))
+
+
+def camera_rig(side, azimuth_deg, distance, entrance_pupil_x):
+    """A goggles camera as the rig has it: from the point between the eyes, `distance` mm from the eye (at `side`) along (azimuth, -10 deg),
+    aimed at the eye's entrance pupil, its image level (roll 0), through a mirror."""
+    d = fick_dir(azimuth_deg, -CAMERA_BELOW_DEG)
+    pos = (distance * d[0], side + distance * d[1], distance * d[2])
+    f = (entrance_pupil_x - pos[0], side - pos[1], -pos[2])
+    n = math.sqrt(sum(v * v for v in f))
+    f = tuple(v / n for v in f)
+    return {"x": pos[0], "y": pos[1], "z": pos[2], "yaw": math.degrees(math.atan2(-f[1], f[0])), "pitch": math.degrees(math.asin(f[2]))}
+
+
+def light(side, azimuth_deg, distance):
+    """The LED of the eye at `side`, in the rig's frame, to a tenth of a mm (the rig's lights are in mm: forward, left, up)."""
+    d = fick_dir(azimuth_deg, -CAMERA_BELOW_DEG - LED_OFFSET_DEG)
+    return tuple(round(v, 1) for v in (distance * d[0], side + distance * d[1], distance * d[2]))
+
+
+def number_text(v):
+    """As the rig writes a light: the shortest text of the number (-0 as 0)."""
+    return f"{v:g}" if v != 0 else "0"
 
 
 def main():
@@ -51,12 +86,20 @@ def main():
             "source.rendered.led_radius": round(1.5 * s, 4),
         })
         # camera 0 sees the left eye, camera 1 the right; each faces its pupil: the temporal side's azimuth is the pupil's direction
+        entrance_pupil_x = R * (math.sqrt(1.0 - e["iris_radius"]["mean"] ** 2) - e["pupil_offset"]["mean"])  # the cornea meets the globe at the limbus
+        lights = []
         for cam, temporal in ((0, -1.0), (1, 1.0)):
             c = f"source.rendered.camera{cam}."
             settings.update({
                 c + "mirror": True, c + "distance": round(70.0 * s, 4), c + "azimuth": temporal * kappa, c + "elevation": -10.0,
                 c + "roll": 0.0, c + "focal_length": 8.0, c + "pixel_size": 6.0,
             })
+            side = (0.5 if cam == 0 else -0.5) * IPD_MM
+            pose = camera_rig(side, temporal * kappa, round(70.0 * s, 4), entrance_pupil_x)
+            for key, value in pose.items():
+                settings[f"rig.camera{cam}.{key}"] = value
+            lights.append(light(side, temporal * (kappa + LED_OFFSET_DEG), LED_DISTANCE * round(70.0 * s, 4)))
+        settings["rig.lights"] = "; ".join(" ".join(number_text(v) for v in l) for l in lights)
         mostly = "ferret" == name or "rat" == name
         description = (
             f"A physical eye model of the {TITLES[name]} (docs/eye-populations/{name}.md): its globe, cornea, limbus, pupil and kappa from "

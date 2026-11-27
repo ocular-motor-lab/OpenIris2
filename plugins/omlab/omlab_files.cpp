@@ -12,6 +12,7 @@
 #include <stdexcept>
 
 #include "omlab.hpp"
+#include "openiris/rig.hpp"
 #include "openiris/sample.hpp"
 
 namespace oi::omlab {
@@ -446,7 +447,12 @@ RecordedSession read_session(const fs::path& folder) {
   RecordedSession s;
   s.folder = folder;
   s.name = r.name;
-  s.sidecar = Json::object();
+  // The file's rig (PLUGINS-SPEC 8.15), given in the session's settings as a recording's sidecar gives its own: the phone's one camera,
+  // which sees the face, placed as a camera that sees both eyes is by default.
+  Json rig = camera_rig_values(0, default_camera_rig(-1));
+  rig[kRigCameras] = 1;
+  rig[camera_sees_path(0)] = "face";
+  s.sidecar = {{"settings", std::move(rig)}};
   s.replays_models = false;
   s.frame_count = static_cast<std::int64_t>(v.times.size());
   // Each message at the first frame at or after it (one before the first frame: at the first).

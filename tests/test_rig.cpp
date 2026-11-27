@@ -95,15 +95,16 @@ TEST_CASE("rig: a camera's pose, seen from each eye: its own side and distance (
   CHECK_THAT(one.camera_place.elevation, WithinAbs(-15, 1e-9));
 }
 
-TEST_CASE("rig: sources that know their geometry give it") {
+TEST_CASE("rig: the built-in profiles carry the geometry of their camera type") {
   Tracker t;
   // The synthetic eyes: through a mirror, 150 px per unit sine of a 10.4 mm pupil sphere.
+  REQUIRE(t.load_profile("Basic synthetic eyes, 1000 Hz").empty());
   const CameraRig synthetic = camera_rig(*t.settings().snapshot(), 0);
   CHECK(synthetic.mirror);
   CHECK(synthetic.head_fixed);
   CHECK_THAT(eye_view(synthetic, 0).mm_per_px, WithinAbs(10.4 / 150, 1e-9));  // 50 mm in front of the left eye
   // The rendered goggles: through a hot mirror, 70 mm, 10° below, an 8 mm lens on 6 µm pixels.
-  t.load_profile("Realistic synthetic eyes, one camera per eye");
+  REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
   const CameraRig goggles = camera_rig(*t.settings().snapshot(), 0);
   CHECK(goggles.mirror);
   CHECK(goggles.head_fixed);
@@ -115,10 +116,8 @@ TEST_CASE("rig: sources that know their geometry give it") {
   CHECK(lights.lights_head_fixed);
   for (const auto& l : lights.lights) CHECK(l.x > 20);
   CHECK(lights.lights[0].y * lights.lights[1].y < 0);  // one by each eye
-  // The DPI camera's bench (the rendered source's DPI setup): facing the eye, on the world.
-  t.commands().invoke("settings.set", {{"path", "source.rendered.setup"}, {"value", "dpi"}});
-  t.commands().invoke("settings.set", {{"path", "source.rendered.lights"}, {"value", "one"}});
-  t.commands().invoke("source.rendered");  // the source again, with that setup's rig
+  // The DPI camera's bench (the DPI plugin's rendered profile): facing the eye, on the world.
+  REQUIRE(t.load_profile("Synthetic DPI rig (realistic)").empty());
   const CameraRig dpi = camera_rig(*t.settings().snapshot(), 0);
   CHECK_FALSE(dpi.mirror);
   CHECK_FALSE(dpi.head_fixed);
@@ -160,7 +159,7 @@ TEST_CASE("rig: what the cameras share is the profile's, and a preview shows wha
   CHECK_THROWS_AS(t.commands().invoke("rig.preview", {{"camera", 0}}), CommandError);
 }
 
-TEST_CASE("rig: the profile's, saved and loaded with it; where a profile gives none, the source's (PLUGINS-SPEC 8.9)") {
+TEST_CASE("rig: the profile's, saved and loaded with it; where a profile gives none, the declared default (PLUGINS-SPEC 8.15)") {
   const fs::path dir = temp_folder("rig-profiles");
   {
     Tracker t;
@@ -169,10 +168,10 @@ TEST_CASE("rig: the profile's, saved and loaded with it; where a profile gives n
     t.commands().invoke("settings.set", {{"path", "rig.camera0.x"}, {"value", 62.0}});
     const auto changes = t.unsaved_changes();
     CHECK(std::find(changes.begin(), changes.end(), std::string("rig.camera0.x")) != changes.end());
-    // The rig the settings say, in their snapshot; where it came from is listed for the interfaces
-    // (PLUGINS-SPEC 8.14): the profile's.
+    // The rig the settings say, in their snapshot; whether every camera is known is listed for the interfaces (PLUGINS-SPEC 8.14).
     const Json listed = t.calibration_list();
-    CHECK(listed["rig"]["origin"] == "the profile's");
+    CHECK(listed["rig"].contains("known"));
+    CHECK_FALSE(listed["rig"].contains("origin"));
     CHECK_FALSE(listed.contains("given"));
     CHECK(t.settings().snapshot()->rig().camera(0).x == 62.0);
     // Saved with the profile.
@@ -181,10 +180,9 @@ TEST_CASE("rig: the profile's, saved and loaded with it; where a profile gives n
       std::ifstream saved(dir / "Mine.json");
       CHECK(Json::parse(saved)["settings"]["rig.camera0.x"] == 62.0);
     }
-    // A profile with no rig of its own: the source's.
+    // A profile with no value for it: the declared default.
     t.load_profile("Basic synthetic eyes, 250 Hz, noisy");
     CHECK(number(t, "rig.camera0.x") == 50.0);
-    CHECK(t.calibration_list()["rig"]["origin"] == "the source's");
     // Loaded with it.
     t.load_profile("Mine");
     CHECK(number(t, "rig.camera0.x") == 62.0);
@@ -319,38 +317,6 @@ TEST_CASE("rig: a camera's mounting rotation is a setting, kept by the rig, and 
   nlohmann::json bad = oi::to_json(r);
   bad["rotation"] = 45;
   CHECK_FALSE(oi::from_json(bad, back));
-}
-
-TEST_CASE("rig: the lights are the rendered setup's that was chosen before tracking started, the desk's after the goggles' and back",
-          "[rendered]") {
-  // What the cameras share (the lights) can only change while idle. Starting syncs the rig while idle; once it is starting the
-  // lights were refused and a changed setup kept the old ones (2026-11-23 to 2026-11-25: the desk's grid was fitted with the goggles'
-  // lights, 35 mm from the eye instead of 480, and its slip and gaze followed wrong). Nothing is rendered or waited for here.
-  Tracker t;
-  REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
-  std::vector<std::vector<RigLight>> seen;
-  for (const char* setup : {"goggles", "desk", "goggles"}) {
-    INFO(setup);
-    t.commands().invoke("settings.set", {{"path", "source.rendered.setup"}, {"value", setup}});
-    for (const int camera : {0, 1}) t.commands().invoke("rig.reset", {{"camera", camera}});  // each camera's own pose: not the lights
-    t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
-    const auto want = t.source()->rig_shared();
-    REQUIRE(want);
-    REQUIRE_FALSE(want->lights.empty());
-    const RigShared got = rig_shared(*t.settings().snapshot());
-    REQUIRE(got.lights.size() == want->lights.size());
-    for (std::size_t i = 0; i < got.lights.size(); ++i) {
-      CHECK_THAT(got.lights[i].x, WithinAbs(want->lights[i].x, 1e-6));
-      CHECK_THAT(got.lights[i].y, WithinAbs(want->lights[i].y, 1e-6));
-      CHECK_THAT(got.lights[i].z, WithinAbs(want->lights[i].z, 1e-6));
-    }
-    CHECK(got.lights_head_fixed == want->lights_head_fixed);
-    seen.push_back(got.lights);
-    t.commands().invoke("tracking.stop");
-  }
-  // The setups' lights are not the same ones: goggles' at the eyes (about 35 mm), the desk's by its cameras (about 430 mm).
-  CHECK(seen[1].front().x > seen[0].front().x + 100.0);
-  CHECK(seen[2].front().x == seen[0].front().x);
 }
 
 TEST_CASE("rig: the lights change while tracking; a fit on the glints is forgotten when a person changes them, a fit on the pupil is not") {

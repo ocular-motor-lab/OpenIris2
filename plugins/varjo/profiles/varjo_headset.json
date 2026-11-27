@@ -31,7 +31,11 @@
     "eyes.right.y": 48,
     "eyes.right.width": 416,
     "eyes.right.height": 304,
-    "source.varjo.input": "headset"
+    "source.varjo.input": "headset",
+    "rig.camera0.y": 31.5,
+    "rig.camera0.yaw": -180.0,
+    "rig.camera1.y": -31.5,
+    "rig.camera1.yaw": -180.0
   },
   "monitor": {
     "panels": [

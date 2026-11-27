@@ -2208,20 +2208,19 @@ own gaze is orthographic about the globe. *Not used yet:* the distortion (8.10, 
 [8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft), (c)): the `rig.*`
 settings decoded when one changes, a part per camera with the lights copied in, the same object in
 every snapshot until then. `calibration.list` lists, under `rig`, whether every camera is known
-(`known`) and where the rig came from (`origin`: "the profile's", "the source's", "defaults").
+(`known`).
 
 **Kept with the profile** (the PI, 2026-11-23, in place of 8.10's decision 4: *"lets put the rig
 settings in the profile … it does not depend on the user so it is calibrate once and keep with the
 profile. Maybe in the future we'll add ways to export just the rig and copy to other profiles"*): the
 `rig.*` settings are the profile's like any other, saved with it, and a change to them (typed, or a
 camera calibration) is an unsaved change; a built-in profile is kept by *Save as…*. Where the profile
-gives none, the source's geometry (`FrameSource::camera_rig()`, `rig_shared()`: the synthetic and
-rendered eyes, the sample videos, a webcam, a simulated Varjo headset), else the defaults: a profile
-loads the rig the source gives (`sync_rig`), then its own over it. A camera the source names
-differently (`camera_key()`: a FLIR camera's serial found) keeps a rig that was set, and takes the
-source's if it was the source's (**draft [8.15](#815-the-rig-is-settings-sources-deliver-frames-draft)**
-would end this: the source stops offering a rig, and the rig is the profile's values). `rig.reset {"camera": N}` puts a camera's back as the profile has it,
-`rig.reset {}` what they share. Nothing is kept on the computer (`rigs.json` went). **Recordings and
+gives none, the declared defaults: nothing is copied into the rig from a source when it is chosen, when a profile loads or
+at Start ([8.15](#815-the-rig-is-settings-sources-deliver-frames-draft)). The built-in profiles carry the rig of their camera type,
+written once into their files, and a rig is started from one by copying its profile. A profile that is loaded puts the rig back as
+it has it (`reset_to_defaults` resets `rig.*` with the rest). `rig.reset {"camera": N}` puts a camera's back as the profile has it
+(the declared default for a value it gives none), `rig.reset {}` what they share. Nothing is kept on the computer (`rigs.json`
+went). **Recordings and
 calibration records keep a copy:** a recording's rig is the cameras' while it plays (the profile's set
 aside); a calibration record's runs have the `rig.*` settings and each view's camera (`frames.cameras`), and a
 refit uses both.
@@ -3152,11 +3151,11 @@ down before any mirror) and `set_camera_orientation()` back; `rig_camera_pose()`
 eye is (`camera_from_globe()`: its direction, distance and image turn, and the pixel size there,
 `CameraRig::mm_per_px(distance)`), so a camera reads the same with or without the sensor's size.
 `camera_facing()` places a camera at a distance and direction from an eye, aimed at its pupil;
-`camera_seen_as()` places it so an eye sees it as a given `EyeCamera`. The sources: the rendered eyes
-give their cameras' own axes (`rendered_camera_rig()`, from their own `ipd`, so they agree with
+`camera_seen_as()` places it so an eye sees it as a given `EyeCamera`. The built-in profiles' rigs:
+the rendered eyes' cameras' own axes (`rendered_camera_rig()`, from a rendered setup's `ipd`, so they agree with
 their subject whatever it is; the tests read it too), the synthetic eyes, the sample videos and the
-simulated headset 50 mm in front of the eye each camera sees (`FrameSource::eye_seen_by()`), a webcam
-600 mm in front of the point between the eyes; with nothing kept or given, `default_camera_rig()`,
+simulated headset 50 mm in front of the eye each camera sees, a webcam
+600 mm in front of the point between the eyes; with nothing given, `default_camera_rig()`,
 50 mm in front of the eye it sees. Settings · Rig draws the rig's frame at the point between the
 eyes (+x forward, +y left, +z up, as arrows), each camera at its pose with a line where it points
 and a tick for its image's up, and says what the angles' signs mean; its preview renders the camera
@@ -3164,7 +3163,7 @@ where its pose puts it, aimed where it points (*"the rig preview should not assu
 pupil"*: the eye may not be centered; `RenderedCameraParams::posed`). The rendered eyes draw every
 camera from its pose (`RenderedRig`'s `position`, `forward`, `right`, `down`), made once from their
 setup's place (or given, a preview's), and give the same pose as their rig. Rigs kept on this computer in
-the old form go back to the source's or the defaults, with no conversion (*"ok to reset rigs"*).
+the old form go back to the defaults, with no conversion (*"ok to reset rigs"*).
 
 **As built (2026-11-19): (c), the cameras' model.** `oi/model/camera` is the source's step's output
 (every source's: the core declares it beside the source's own outputs), given, not fitted: the core
@@ -3292,7 +3291,7 @@ calibration: the PI, *"maybe the main role of the iris size was camera calibrati
 
 ### 8.15 The rig is settings, sources deliver frames (draft)
 
-**Status:** rewritten 2026-11-26 after the PI's direction; **steps 0 and 1 are built** (below), steps 2 and 3 are not. A larger design written the same day (the rig
+**Status:** rewritten 2026-11-26 after the PI's direction; **steps 0 and 1 and the first half of step 2 (the sync is cut) are built** (below), the rendered eyes drawing the rig and step 3 are not. A larger design written the same day (the rig
 primary, a factory building the source from it, each camera's device settings moved into its rig entry) was read against
 the code by an independent reviewer: sound, but it reached Settings, the tracker, playback and every source type at once. It is
 **not taken** (last paragraph). This is the smaller one.
@@ -3324,12 +3323,17 @@ sees. Nothing is copied between them.
 
 **What goes**
 
-- **The source's offers:** `camera_rig()`, `rig_shared()`, `camera_key()`, `rig_key()`, and `eye_population()` (the profile's
-  `subject.population` says it; to check: every simulator profile sets it). **`Tracker::sync_rig`** with `rig_given_`,
-  `rig_given_by_source_`, `rig_keys_`, `rig_shared_key_`, `rig_origin()` and `rig.origin` in `calibration.list`.
-- **The rig outliving a profile load** (`kept_through_reset`): it was kept because the source gave it back. The rig is the
-  profile's and resets with it. The same for `rig.camera<N>.sees`: the profile's value, else the declared default; the tracker
-  stops following the source's idea of what a camera sees (`camera_view_defaults_`, `sync_camera_views`: to be read).
+- **The source's offers:** `camera_rig()`, `rig_shared()`, `camera_key()`, `rig_key()`, and `eye_population()`. The engine no longer
+  copies them into `rig.*` when a source is installed, a profile is loaded or tracking starts: `Tracker::sync_rig` with `rig_given_`,
+  `rig_given_by_source_`, `rig_keys_`, `rig_shared_key_`, `rig_origin()` and `rig.origin` in `calibration.list` are gone, and a
+  profile's `subject.population` says the kind of eye. They are still read **once, explicitly**, by *New* (`profile.new`) and by a
+  camera added in the Rig tab (`Tracker::give_rig_from_offers`), and by the tool that wrote the built-in profiles' rig values and
+  the test helper (`tests/rig_support.hpp`); step 3 removes them with those readers.
+- **The rig outliving a profile load** (`kept_through_reset`) is gone: the rig is the profile's and resets with it
+  (`reset_to_defaults` keeps only the machine's settings). `rig.camera<N>.sees` is the profile's value, else its declared default (the
+  left eye for camera 0, the right for camera 1, nothing for the others: all eight are declared with the constructor); the tracker no
+  longer follows the source's idea of what a camera sees (`camera_view_defaults_` and `sync_camera_views` are gone, and
+  `Tracker::default_camera_view`). `eye_mapping()` stays for the regions an object has of its own.
 - **The source's own count:** `source.spinnaker.cameras`, the rendered `rig` preset's count, the synthetic eyes' fixed two. The
   rig says how many (next).
 
@@ -3373,9 +3377,14 @@ has the *Camera type* (the profile's type's title, read only: one type for all t
 in the Data pipeline), the count with *Add camera* and *Remove camera* (idle only, not while a file plays, within the type's
 limits, `source.describe`'s `camera_type`).
 
-**A profile is a rig.** What a source type knew of its geometry is, from step 2, in the
+**A profile is a rig.** What a source type knows of its geometry is in the
 built-in profiles' rig values: written once from the offers' code (`rendered_camera_rig()`, `rig_shared()`, the other offers) and
-checked in, so they hold the rig's values as a user's profiles do. A person who wants a rig like one copies its profile (*Copy*); a
+checked in, so they hold the rig's values as a user's profiles do (`rig.cameras` where it is not 2, each camera's `rig.camera<N>.*`
+that differs from the declared default, `rig.lights`, `rig.lights_fixed_to`, `subject.population` of the synthetic eyes). The tool is
+a hidden test, `[.write_rig_values]` (`tests/test_rig_values_writer.cpp`), which loads each profile, takes what its source type offers
+with the profile's own values over them, and writes into the file's `settings` what differs from the declared defaults, changing
+nothing else; with `OPENIRIS_WRITE_RIG_FOLDER` set to a folder of user profiles it does the same there (on a copy, to compare). The
+other eyes' profiles are made by `plugins/other_eyes/make_profiles.py`, which writes their rig the same way (from the species' globe). A person who wants a rig like one copies its profile (*Copy*); a
 recording's rig is its sidecar's. `rendered_camera_rig()` and `rig_shared()` build a rig from a rendered setup and stay, since the tools
 that draw without a tracker (`eye_model/eye_portrait.cpp`, `tools/render.cpp`) use them.
 
@@ -3433,11 +3442,11 @@ merge commit; each step builds, passes the tests, updates the docs and this sect
 1. **The count (built):** `rig.cameras` as a setting (the eight entries, `make_rig`, the digit test), the factory given it, each type's
    limits, add and remove camera in the Rig tab, *Camera type* in the Rig tab; `source.spinnaker.cameras` is gone. *New profile* from
    scratch (`profile.new`) and *Copy* for a copy of the profile in use. The offers stay for now.
-2. **Cut the sync:** the built-in profiles' rig values written once from the offers' code (the rendered ones, DPI's and the other
-   eyes'); the tests that relied on a source's offers get their rig from a profile or set it (7 test files, and the DPI plugin's
-   `test_dpi_rendered.cpp`);
-   `sync_rig` and the rig's part of `kept_through_reset` go; `sees` follows the profile. **The rendered eyes draw the rig's
-   cameras and lights** (the largest piece; the synthetic eyes first, since they have no geometry).
+2. **Cut the sync (built):** the built-in profiles' rig values written once from the offers' code (every built-in profile, not only the
+   rendered ones); the tests that relied on a source's offers get their rig from a profile or set it by hand through `tests/rig_support.hpp`;
+   `sync_rig` and the rig's part of `kept_through_reset` are gone; `sees` follows the profile; a file reader gives its file's rig in its
+   session's settings, as a recording's sidecar does. **The rendered eyes draw the rig's cameras and lights** (the largest piece;
+   not built: the synthetic eyes have no geometry and draw in 2D).
 3. **Delete the offers** and their overrides (about 26, in 10 source classes, and 5 test sources), `rig.origin`.
 
 **Step 0, as built (2026-11-26).** Everything the step names, and nothing of steps 1 to 3; no setting was renamed.

@@ -18,6 +18,25 @@
     "gaze.eye_model"
   ],
   "settings": {
+    "rig.camera0.calibration": "typed",
+    "rig.camera0.focal_px": 1333.3333333333333,
+    "rig.camera0.pitch": 10.557291192736928,
+    "rig.camera0.sensor_height": 480,
+    "rig.camera0.sensor_width": 640,
+    "rig.camera0.x": 7.531980779582171,
+    "rig.camera0.y": 46.942849127078745,
+    "rig.camera0.yaw": 108.19407646060338,
+    "rig.camera0.z": -3.0296050261194,
+    "rig.camera1.calibration": "typed",
+    "rig.camera1.focal_px": 1333.3333333333333,
+    "rig.camera1.pitch": 10.557291192736928,
+    "rig.camera1.sensor_height": 480,
+    "rig.camera1.sensor_width": 640,
+    "rig.camera1.x": 7.531980779582171,
+    "rig.camera1.y": -46.942849127078745,
+    "rig.camera1.yaw": -108.19407646060338,
+    "rig.camera1.z": -3.0296050261194,
+    "rig.lights": "2 40.9 -4.3; 2 -40.9 -4.3",
     "source.rendered.camera0.azimuth": -64.0,
     "source.rendered.camera0.distance": 17.4468,
     "source.rendered.camera0.elevation": -10.0,
@@ -49,12 +68,12 @@
     "source.rendered.led_radius": 0.3739,
     "source.rendered.lower_lashes": 0,
     "source.rendered.lower_lid": -30,
-    "subject.population": "rat",
     "source.rendered.pupil_diameter": 1.291,
     "source.rendered.rig": "one per eye",
     "source.rendered.sclera_albedo": 0.2,
     "source.rendered.setup": "custom",
     "source.rendered.upper_lashes": 0,
-    "source.rendered.upper_lid": 38
+    "source.rendered.upper_lid": 38,
+    "subject.population": "rat"
   }
 }

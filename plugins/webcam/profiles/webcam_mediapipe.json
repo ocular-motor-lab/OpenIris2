@@ -18,7 +18,15 @@
   "calibration": [
     "gaze.pupil"
   ],
-  "settings": {},
+  "settings": {
+    "rig.camera0.fixed_to": "world",
+    "rig.camera0.focal_px": 2000.0,
+    "rig.camera0.mirror": false,
+    "rig.camera0.sees": "face",
+    "rig.camera0.x": 600.0,
+    "rig.camera0.yaw": -180.0,
+    "rig.cameras": 1
+  },
   "monitor": {
     "panels": [
       "horizontal",

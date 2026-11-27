@@ -10,6 +10,7 @@
 #include <functional>
 #include <thread>
 
+#include "rig_support.hpp"
 #include "openiris/calibration.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/outputs.hpp"
@@ -45,6 +46,7 @@ Json run_procedure(Tracker& t, const std::string& plugin, const std::string& pro
 
 TEST_CASE("gaze.pupil: synthetic eyes calibrated in the tracker, then a drift check") {
   Tracker t;
+  test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil"})}});
   set(t, "calibration.gaze.pupil.settle", 0.3);
   set(t, "calibration.gaze.pupil.collect", 0.25);

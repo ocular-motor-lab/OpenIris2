@@ -92,7 +92,8 @@ TEST_CASE("by the iris: a camera placed below the eye stays there, looking up") 
 }
 
 TEST_CASE("the cameras: nothing that needs them runs until they're calibrated; by the iris calibrates them") {
-  Tracker t;  // the synthetic eyes: their cameras exact (typed)
+  Tracker t;
+  REQUIRE(t.load_profile("Basic synthetic eyes, 1000 Hz").empty());  // the synthetic eyes: their cameras exact (typed), the profile's rig
   t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model"})}});
   REQUIRE(t.calibration_list()["rig"]["known"] == true);
   const double exact = camera_rig(*t.settings().snapshot(), 0).focal_px;
@@ -154,9 +155,10 @@ TEST_CASE("the cameras: nothing that needs them runs until they're calibrated; b
   CHECK(std::find(changes.begin(), changes.end(), std::string("rig.camera0.focal_px")) != changes.end());
   {
     Tracker again;
+    REQUIRE(again.load_profile("Basic synthetic eyes, 1000 Hz").empty());
     CHECK(camera_rig(*again.settings().snapshot(), 0).calibration == CameraKnown::Typed);
   }
-  // Back as the profile has it (the source's: the synthetic eyes').
+  // Back as the profile has it (the synthetic eyes').
   t.commands().invoke("rig.reset", {{"camera", 0}});
   t.commands().invoke("rig.reset", {{"camera", 1}});
   CHECK(camera_rig(*t.settings().snapshot(), 0).calibration == CameraKnown::Typed);
@@ -164,7 +166,8 @@ TEST_CASE("the cameras: nothing that needs them runs until they're calibrated; b
 }
 
 TEST_CASE("the cameras: a number a person types types the camera in; forgotten, it isn't calibrated") {
-  Tracker t;  // the synthetic eyes: their cameras exact (typed)
+  Tracker t;
+  REQUIRE(t.load_profile("Basic synthetic eyes, 1000 Hz").empty());  // the synthetic eyes: their cameras exact (typed), the profile's rig
   auto known = [&](int c) { return camera_rig(*t.settings().snapshot(), c).calibration; };
   // Forgotten (Settings, Rig): not calibrated, its numbers kept.
   const double focal = camera_rig(*t.settings().snapshot(), 0).focal_px;

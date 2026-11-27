@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "rig_support.hpp"
 #include "openiris/calibration.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/eye_model.hpp"
@@ -135,9 +136,9 @@ TEST_CASE("drift correction after the head moves: where it lands, and what it re
     Tracker t;
     REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
     set(t, "source.rendered.setup", c.setup);
-    for (const int cam : {0, 1}) t.commands().invoke("rig.reset", {{"camera", cam}});
     RenderedEyeParams where;
     where.setup = std::string(c.setup) == "desk" ? RenderedSetup::Desk : RenderedSetup::Goggles;
+    test::use_rig_of(t, RenderedEyeSource(where));  // the rig is the profile's: the setup's cameras and lights, by hand
     for (const int cam : {0, 1}) REQUIRE(oi::test::window_about_eye(t, where, cam));
     set(t, "source.rendered.frame_rate", 30.0);
     if (c.slip) (void)t.add_step("head.slip");

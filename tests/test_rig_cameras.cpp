@@ -260,8 +260,7 @@ TEST_CASE("profile.new: a profile from scratch, the camera type and the rig it g
   t.commands().invoke("profile.new", {{"name", "Rendered from scratch"}, {"type", "rendered"}});
   CHECK(t.source()->name() == "rendered");
   CHECK(rig_cameras(t) == 2);
-  const RenderedEyeSource rendered;
-  CHECK(camera_rig(*t.settings().snapshot(), 0) == *rendered.camera_rig(0));
+  CHECK(camera_rig(*t.settings().snapshot(), 0) == *t.source()->camera_rig(0));  // what the type offers, taken once
 
   // Refused, with the reason, and nothing changes.
   CHECK_THROWS_WITH(t.commands().invoke("profile.new", {{"name", "From scratch"}, {"type", "synthetic"}}), ContainsSubstring("already exists"));

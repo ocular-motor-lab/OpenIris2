@@ -23,6 +23,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "rig_support.hpp"
 #include "openiris/analysis.hpp"
 #include "openiris/calibration.hpp"
 #include "openiris/calibration_file.hpp"
@@ -296,6 +297,7 @@ TEST_CASE("processing a fixed recording gives the same samples and events as bef
   fs::path out;
   {
     Tracker t;
+    test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
     t.settings().set("recording.folder", data.string());
     // The synthetic eyes' smooth movement reaches about 70°/s: above the default (30°/s), below
     // their saccades.

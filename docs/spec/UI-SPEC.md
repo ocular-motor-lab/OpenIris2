@@ -194,8 +194,7 @@ on it. Settings that are one thing (a rectangle, a range) are one row
   - **The card** at the side, as in Data pipeline: clicking a camera shows its numbers (fixed to
     the world or the head, lens, mirror, place), the screen its size and distance (the same settings as Calibrate's *Targets are
     shown on*), the head the distance between the eyes and where the eyes usually are. Changes
-    redraw at once. Each number says where it came from: typed in, the source (a headset that
-    knows its cameras), or the camera calibration tool, with its date.
+    redraw at once. Each number says where it came from: typed in, or the camera calibration tool, with its date.
   - **Calibrate the cameras…** opens the camera calibration tool (PLUGINS-SPEC 8.9; later), here,
     not in Tools: it measures what this tab shows. (*As built,* the ☰ menu has a greyed *Camera
     calibration (later)*, as 7 says. **[open]** Where the tool opens: here, or the ☰ menu.)
@@ -229,13 +228,11 @@ on it. Settings that are one thing (a rectangle, a range) are one row
   position be added to the rig settings?"*): how far a subject's head may be from where the rig puts it, six rows (forward, left, up in mm;
   yaw, pitch, roll in deg), the width of the eye model's prior on each (`rig.head_tolerance.*`, PLUGINS-SPEC 8.5.3), 0 holding that dimension.
   What's typed here is kept on
-  this computer, for those cameras. **Each number's reset arrow goes back to the source's number**
-  (2026-11-14): the rendered and synthetic eyes know where their cameras and lights are; a webcam or
-  a FLIR camera says nothing, so the defaults. The engine gives it as what reset goes back to
-  (`settings.describe`'s `profile`, `profile.status`'s `values`), as for a profile's values. The
-  buttons that forgot a whole camera's numbers, or the eyes' and lights', at once (*Back to the
-  source's*, then *Use the source's numbers*) are gone: the PI didn't see their point, and on a
-  source without lights one emptied them. `rig.reset` stays a command.
+  this computer, for those cameras. **Each number's reset arrow goes back to the profile's number** (the declared default for one the
+  profile gives none): the rig is the profile's, and nothing in it is the source's (PLUGINS-SPEC 8.15). The engine gives it as what
+  reset goes back to (`settings.describe`'s `profile`, `profile.status`'s `values`), as for a profile's values. There is no button
+  that forgets a whole camera's numbers, or the eyes' and lights', at once: a rig is started from a profile that has one (*Copy*), and
+  `rig.reset` is a command that puts a camera's back as the profile has it.
 - **Data pipeline:** everything from the sources to calibrated data and events, as one **data flow
   diagram** on the left and, at the side, the card of the box selected. Clicking a box selects it
   (outlined in the accent color) and shows its card in the side column; the diagram never moves.
@@ -415,8 +412,8 @@ where the camera's region of interest (ROI) is on the sensor; the rest of the se
 Used for:
 
 - **What each camera sees:** under each camera, a **Sees** dropdown: left eye, right eye, both
-  eyes, face, scene, retina, nothing, or a view a component adds (setting `rig.camera<N>.sees`; it starts as
-  the source says, and follows it when the source's cameras change, unless you chose otherwise).
+  eyes, face, scene, retina, nothing, or a view a component adds (setting `rig.camera<N>.sees`, the profile's: the left eye for camera 0, the right for camera 1, nothing for the others, until the
+  profile says otherwise).
   Which camera tracks which eye follows from it. Each eye's region is a rectangle drawn on its
   camera that you drag and resize; with no region set it's what the source says, all the camera
   sends when it sees one eye, or half of what it sends when it sees both. The region setting is the
