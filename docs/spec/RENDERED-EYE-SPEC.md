@@ -1,12 +1,13 @@
 # OpenIris 2: rendered eyes (a ray-traced synthetic eye)
 
-**Status:** 2026-11-09. Built (`source.rendered`), tested; from 2026-11-10 the plugin `rendered`, and
-since 2026-11-16 in the core again, beside the basic synthetic eyes (`src/core`: `openiris/rendered_eye.hpp`,
-`tests/test_rendered_eye.cpp`; its profiles in `src/core/profiles`, PLUGINS-SPEC 21.2). Choices made by the user: Le Grand's eye, goggles with a hot mirror
-as the default camera, one LED below and temporal as the default light, a realistic iris for
-torsion, eyelids and eyelashes, and presets for other cameras and lights. **The source draws the rig's
-cameras and lights** ([6.2](#62-the-rigs-cameras-and-lights), PLUGINS-SPEC 8.15): the presets below
-are what the tools and the tests draw with, and what the built-in profiles' rig values were made from.
+**Status:** `source.rendered`, tested, in the core beside the basic synthetic eyes (`src/core`:
+`openiris/rendered_eye.hpp`, `tests/test_rendered_eye.cpp`; its profiles in `src/core/profiles`,
+PLUGINS-SPEC 21.2). Its defaults: Le Grand's eye, goggles with a hot mirror as the camera, one LED
+below and temporal as the light, a realistic iris for torsion, eyelids and eyelashes, and presets
+for other cameras and lights. **The source draws the rig's cameras and lights**
+([6.2](#62-the-rigs-cameras-and-lights), PLUGINS-SPEC 8.15): the presets below are what the tools
+and the tests draw with, and what the built-in profiles' rig values were made from.
+[D453](../decisions/453-rendered-eyes-ray-traced-le-grands-eye.md), [D154](../decisions/154-rendered-eyes-in-the-core.md)
 
 The synthetic eyes ([SPEC 20](SPEC.md#20-testing), `source.synthetic`) are flat drawings: a pupil,
 an iris and a sclera at fixed gray levels, and a glint placed by a formula. They are fast (1000 Hz
@@ -23,7 +24,7 @@ CPU. What they give that the synthetic eyes can't:
 - eyelids and eyelashes that hide parts of the pupil and iris, as real ones do;
 - exact ground truth for all of it, per frame.
 
-It is not a game engine (rejected as too heavy): a few analytic surfaces, a pinhole camera and a
+It is not a game engine: a few analytic surfaces, a pinhole camera and a
 short ray tree per pixel, in one C++ file (`src/core/sources/rendered_eye.cpp`).
 
 ![Rendered eyes](../images/rendered-eyes.png)
@@ -95,7 +96,7 @@ optical frame (x along the optical axis, origin at the center of rotation):
 - **Lens:** homogeneous (index 1.42), as in Le Grand's eye, for its refraction. A real lens is a
   gradient index, lower at its surfaces (the cortex) than the 1.42 that gives a uniform lens the
   same power; its two surfaces, which make P3 and P4, reflect with the cortex's index, 1.386
-  (Gullstrand's exact eye). With 1.42 they'd reflect about 2.7 times too much (2026-11-10).
+  (Gullstrand's exact eye). With 1.42 they'd reflect about 2.7 times too much. [D456](../decisions/456-lens-surfaces-reflect-with-cortex-index.md)
 - **Fundus:** a dark pupil, unless a light is close to the camera's axis ([5](#5-lights)).
 
 The anterior chamber between the posterior cornea and the iris is aqueous. A ray that leaves the
@@ -159,12 +160,13 @@ margin in two or three irregular rows, denser in the middle:
   doesn't depend on threads). They come from a fixed seed: the same lashes in every frame.
   `lashes` turns them off; `mascara` makes them about twice as thick, a tenth longer and much darker
   (carbon black absorbs infrared), to test what looks at the lids (PLUGINS-SPEC 24).
+  [D141](../decisions/141-mascara-an-option-of-rendered-eyes.md)
 
 They are as dark as the pupil, as on a real eye, and so are the lid's crease and the shaded
 corners of the eye: a centroid of every dark pixel lands far from the pupil (70 px or more on the
 whole sensor). The pupil's first pass (`pupil.centroid.approx`), a blob detector that erodes the
 thin dark things away and keeps the widest blob, finds the pupil on the whole sensor
-([11](#11-tests-and-what-they-measured)).
+([11](#11-tests-and-what-they-measured)). [D457](../decisions/457-first-pupil-pass-is-a-blob-detector.md)
 
 ## 5. Lights
 
@@ -281,9 +283,9 @@ the number. What the rig calls fixed to the head or the world is the engine's be
 settings (`source.rendered.camera<N>.roi.*`, `exposure`, `gain`), the frame rate, the noise and the blur stay the source's. The preview
 of the Rig tab (`rig.preview`) draws one camera of the rig the same way.
 
-The **five cameras** (2026-11-16, the PI's design) stand on a bar below the eyes, the way a
-remote tracker sits under a display: 15° below them as they see it, the cameras in front of them
-500 mm from their centers of rotation (483 mm ahead, 129 mm down). Identical 640 × 480 cameras of
+The **five cameras** stand on a bar below the eyes, the way a remote tracker sits under a display:
+15° below them as they see it, the cameras in front of them 500 mm from their centers of rotation
+(483 mm ahead, 129 mm down). [D475](../decisions/475-five-rendered-cameras-on-a-bar.md) Identical 640 × 480 cameras of
 4.8 µm pixels with three lenses, and one LED for all of them, 50 mm above the middle camera. Each
 camera aims at the entrance pupil of the eye it sees (the middle one at the point between the
 two), so it sees the eye from 15° below:
@@ -301,8 +303,7 @@ and 9.3° down, 6.8° off its close-up's axis: P1 below the pupil's center and t
 above it, 76 px apart in the close-up at straight-ahead gaze. They meet where the eye's optical
 axis, 5° temporal of the line of sight (kappa), points near the LED: 9 px apart at 10° nasal and
 10° down, just past the eyes' movements here (±7° vertically; 24 px apart at 5° down), where P4
-would be lost in P1. (With the bar at the eyes' height, 40 cm away, they met at 10° nasal and 5° up,
-inside the movements.) A 5 mm disc 500 mm away is small (0.6° across), so P2, P3 and P4 are
+would be lost in P1. A 5 mm disc 500 mm away is small (0.6° across), so P2, P3 and P4 are
 saturated in the close-ups and the side cameras ([5](#5-lights)); in the middle camera, smaller
 than a pixel, P4 is about 50. The setup and the
 lights apply only when custom: then each camera is the custom setup's `camera<N>` (camera0 placed
@@ -329,7 +330,7 @@ Per eye, a function of time only (deterministic):
   (half of `ipd` to its side, or where the subject's head puts it), and stays (with a tiny
   tremor): a target on a screen at 60 cm turns each eye about 3° inward ([PLUGINS-SPEC
   8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head)); a target far away, both
-  along the same line.
+  along the same line. [D246](../decisions/246-the-simulated-subject-once.md)
 
 ## 8. Rendering
 
@@ -405,7 +406,7 @@ gain, `grab_full_frame()` for centering the ROI, `subject()` for calibration (th
 | `width`, `height` | 640, 480 px | The sensor of a camera whose rig entry gives none. Apply at start |
 | `ipd` | 63 mm | Between the subject's eyes' centers of rotation (the rig's cameras and lights stay where the rig puts them) |
 | `head_x`, `head_y`, `head_z` | 0 mm | Where the subject's head sits from where the rig expects it: forward, to the left, up (PLUGINS-SPEC 8.12); the cameras and lights stay put |
-| `head_roll` | 0° | The subject's head rolled, right ear down +, rigidly: one eye higher than the other, and the eyes, their lids and the skin rolled against the rig. The eyes turn in the head's frame (the truth's angles are the head's); one looking at a target turns to it in the head rolled (2026-11-18; until then the roll moved the eyes up and down without rolling them) |
+| `head_roll` | 0° | The subject's head rolled, right ear down +, rigidly: one eye higher than the other, and the eyes, their lids and the skin rolled against the rig. The eyes turn in the head's frame (the truth's angles are the head's); one looking at a target turns to it in the head rolled [D180](../decisions/180-eye-model-one-chain-of-poses.md) |
 | `eyes_wider` | 0 mm | How much farther apart the subject's eyes are than `ipd` |
 | `noise` | 2 gray levels | Sensor noise |
 | `blur` | 0.5 px | The optics' blur, σ |
@@ -459,7 +460,7 @@ changed) and so the eyes in it; offline (`as_fast_as_possible`) every camera ren
 In real time a frame is rendered at its time, and when the computer can't keep up, frames are
 lost, as by a camera whose SDK buffer (50 ms) overflows. The rig's cameras are triggered together,
 so they lose the same frames and every frame one keeps the others have too: the tracker's frame
-sets stay complete (it pairs frames by number).
+sets stay complete (it pairs frames by number). [D476](../decisions/476-rig-cameras-lose-the-same-frames.md)
 
 The rig keeps one list of the frames it takes. The first camera to need a frame after the rig's
 newest decides the next: the next number, or, more than the buffer late, the frame now due. The
@@ -502,59 +503,55 @@ clock, not by frame time).
 
 ### 11.1 Measured
 
-On the development Mac (M2 Pro, 10 cores), 2026-11-09, while other heavy work shared it:
+On the development Mac (M2 Pro, 10 cores), while other heavy work shared it:
 
 | What | Result |
 |---|---|
 | Pupil, refined, against the truth through the cornea | within 0.27 px (no noise) and 0.28 px (noise 2) |
 | How far the cornea moves the pupil's centroid (refracted vs. projected straight) | 1.5 to 6.5 px (0.07 to 0.29 mm), growing with the angle between gaze and camera |
-| The whole tracker (profile, first pass included) against the truth | within 0.75 px (0.44 and 0.73 in two runs) |
-| The first pass on the whole sensor, lashes in view (2026-11-10) | within 0.5 px of the pupil (refined: 0.5 px); a centroid of all dark pixels: 73 px or more |
+| The whole tracker (profile, first pass included) against the truth | within 0.75 px |
+| The first pass on the whole sensor, lashes in view | within 0.5 px of the pupil (refined: 0.5 px); a centroid of all dark pixels: 73 px or more |
 | P1, centroid of the saturated spot | within 0.27 px (the image of a disc in a curved mirror isn't centered on its center's image) |
-| P4, centroid above the pupil's level | within 0.08 px (0.13 px with noise; 0.04 px before P4 was made 2.7 times dimmer) |
-| P2, P3, P4 against P1 (2026-11-10) | reflectances 124, 83 and 78 times dimmer, within 3 % of Fresnel's; in the image P3 and P4 at 1.00 and 0.99 of their reflectances' ratio to P1 |
+| P4, centroid above the pupil's level | within 0.08 px (0.13 px with noise) |
+| P2, P3, P4 against P1 | reflectances 124, 83 and 78 times dimmer, within 3 % of Fresnel's; in the image P3 and P4 at 1.00 and 0.99 of their reflectances' ratio to P1 |
 | P4 − P1 | 31 px horizontally over 10° of gaze; P4 moves almost as much as the pupil, P1 about half |
 | Torsion of 5° and −3° | measured 4.98° and −2.98° in the image (mirror view: same sign) |
 | 640 × 480, all cores | 9 to 10 ms per frame (about 100 frames per second for one camera, 50 for both) |
 | 640 × 480, one core | 56 ms per frame |
 | The first frame of an iris | about 50 ms more (the iris's table is made once per seed) |
-| The five cameras' profile, each of its six views against the truth (2026-11-16, 200 frame sets, the bar 15° below) | within 0.24 px, every view (0.045 mm in the middle camera, 0.004 mm in a close-up) |
+| The five cameras' profile, each of its six views against the truth (200 frame sets, the bar 15° below) | within 0.24 px, every view (0.045 mm in the middle camera, 0.004 mm in a close-up) |
 
 So the rendered eyes run **live** at the profile's 60 Hz (two 320 × 240 ROIs), and at about 50 Hz
 with both full 640 × 480 sensors. Faster rates are for offline processing (`as_fast_as_possible`),
 which gets every frame.
 
-On a busy computer (2026-11-16, 12 busy loops on the 10 cores, with other sessions' work), live,
-frame sets a second and frames a second left without a partner, before (each camera chose its
-own frame when late) and with the rig's frames ([10.1](#101-real-time-the-rigs-cameras-together)):
+On a busy computer (12 busy loops on the 10 cores, with other work), live, the rig's frames
+([10.1](#101-real-time-the-rigs-cameras-together)) give steady frame sets and none without a
+partner:
 
-| Profile | Before | The rig's frames |
-|---|---|---|
-| "…three cameras per eye", 30 Hz, 30 s | 1 frame set in 30 s; 75 without a partner | 12, steady; none without a partner |
-| "Synthetic DPI rig (realistic)", 2 cameras at 100 Hz, 20 s | 7.5, uneven (3 to 12); 43 without a partner | 24, steady; none without a partner |
+| Profile | Frame sets a second, steady |
+|---|---|
+| "…three cameras per eye", 30 Hz | 12 |
+| "Synthetic DPI rig (realistic)", 2 cameras at 100 Hz | 24 |
 
-The cameras lost as many frames either way (the six, 18 of their 30 a second); now they lose the
-same ones. In the slow-computer test, the frames every camera kept: 1 of 106 before, 21 of 21.
+The cameras lose frames (the six, 18 of their 30 a second), the same ones. In the slow-computer
+test, the frames every camera kept: 21 of 21.
 
-The five cameras (2026-11-16, 15 s each, other work on the computer): at the profile's 20 Hz,
-12.9 frame sets a second with the load at 18 to 20, none without a partner (17.5 at a load of 8 to
-13 with the bar at the eyes' height; 13.7 then at 30 Hz). The two whole close-ups are most of a
+The five cameras, 15 s live at the profile's 20 Hz with other work on the computer (load 18 to 20):
+12.9 frame sets a second, none without a partner. The two whole close-ups are most of a
 frame set's rendering: 15 ms each at 640 × 480 at a load of 5, 26 ms at 18 with the lower lid's
 lashes in view.
 
-What the tests showed about the pipeline: the first pupil pass took dark lashes for pupil when they
-were in its region (a centroid of dark pixels); it's now a blob detector that erodes them away
-and keeps the widest blob (2026-11-10, [plugins](../plugins.md#pupilcentroidapprox)). A P1 on the pupil's edge
-costs the refined pupil little (under 0.3 px here). Still needing an eye region or a lower
-threshold: skin wider than the pupil and as dark (the headset preset's far corner, gray 23 against
-the pupil's 26), and an iris shaded to the threshold at 25° gaze away from the LED.
+What the tests show about the pipeline: a P1 on the pupil's edge costs the refined pupil little
+(under 0.3 px here). Still needing an eye region or a lower threshold: skin wider than the pupil
+and as dark (the headset preset's far corner, gray 23 against the pupil's 26), and an iris shaded
+to the threshold at 25° gaze away from the LED.
 
 ## 12. The simple model
 
-**Status:** 2026-11-16, asked by the PI: "the simple could be a bit more complex with just an
-assumption of things falling in a sphere that rotates", to estimate the compute of the five
-cameras at 500 Hz, with the rig window's previews; the first step to one synthetic source with a
-toggle (PLUGINS-SPEC 21.2). Built.
+The simple model draws the five cameras at 500 Hz and the rig window's previews cheaply; it is
+the first step to one synthetic source with a toggle (PLUGINS-SPEC 21.2).
+[D477](../decisions/477-rendered-eyes-simple-model-flat-shapes.md)
 
 `source.rendered.model`: `ray traced` (sections 2 to 9) or `simple`. The simple model draws the same
 scene, from the same parameters: the eyes, their movements, the rigs, cameras and lights, and the

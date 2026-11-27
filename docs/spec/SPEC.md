@@ -129,12 +129,11 @@ These settle most design arguments.
     every convention (units, axes, signs) explicitly, in the docs and in every recording.
 11. **Speed before binary stability.** Plugins use the core's C++ classes directly and are rebuilt
     for each version of the core; a module built for another core is refused, never adapted
-    ([12.4](#124-building-and-loading)).
+    ([12.4](#124-building-and-loading)). [D116](../decisions/116-plugin-interface-favors-performance.md)
 12. **No backward compatibility until OpenIris 2 is in use.** While it's being built, a renamed
     setting, command or output keeps no old name, and older profiles and recordings aren't
-    converted; a change that breaks them says so. Compatibility with the old OpenIris (its text
-    protocol, and a converter for its data files) is another matter, and stays
-    ([21](#21-compatibility-and-code)).
+    converted; a change that breaks them says so. Compatibility with the old OpenIris (a converter
+    for its data files) is another matter, and stays ([21](#21-compatibility-and-code)). [D63](../decisions/063-no-backward-compatibility.md)
 
 ## 3. Users
 
@@ -196,7 +195,7 @@ everything except camera drivers.
 | Milestone | Contents | Where it stands (2026-11-15) |
 |---|---|---|
 | **Milestone 1** | **No camera hardware.** Frame sources are **synthetic eyes** (known ground truth) and **sample videos played in a loop**. Includes the core (frame pool, live and recording paths, state machine, settings, command registry), a simple pupil pipeline, **recordings**, offline processing, and the **user interface**. Runs on **Windows, Linux and macOS**. | Built on macOS; Windows builds and runs; Linux isn't built yet |
-| **Milestone 2** | **Spinnaker and webcams.** The remote API (JSON-RPC, shared memory, UDP, LSL) with MATLAB and Python clients. The latency test, which needs a real camera. | Built, with a C client, the old OpenIris's text protocol and the app controlling a remote engine. The latency test's analyses run on a simulated loop, not yet on a real camera |
+| **Milestone 2** | **Spinnaker and webcams.** The remote API (JSON-RPC, shared memory, UDP, LSL) with MATLAB and Python clients. The latency test, which needs a real camera. | Built, with a C client and the app controlling a remote engine. The latency test's analyses run on a simulated loop, not yet on a real camera |
 | **Milestone 3** | Calibration (3D eye model), glints, torsion, DPI, analysis components. | Built in a first form and tested on simulated and ray-traced eyes, not yet on real eyes |
 
 Much came on top: webcams with face tracking and gaze from learned models, the rig, ray-traced
@@ -298,8 +297,7 @@ skip.
   frames waiting in sync for the slowest camera's partners hold at most half the pool (up to 16
   frames ahead; 6 for six cameras and the smallest pool). The other half is for the slowest camera
   and the frame sets on their way. Otherwise the faster cameras could take every frame while one
-  starts late, and it would wait for a free frame for ever (a six-camera recording that had lost
-  frames, replayed with a 64-frame pool, stalled this way).
+  starts late, and it would wait for a free frame for ever. [D474](../decisions/474-offline-lead-is-half-the-pool.md)
 
 ### 7.3 Paths and threads
 
@@ -314,7 +312,7 @@ skip.
 
 Offline, every thread runs at normal priority.
 
-**Three layers, and the live side made again** (2026-11-25, the PI): a run is *hardware* (the source and its acquisition), *threads*
+**Three layers, and the live side made again:** a run is *hardware* (the source and its acquisition), *threads*
 and *data*. The data is what the steps run on: the steps and their state, the sample layout and its pool, the queues after the
 sync thread, the window of the past. Changing the steps, or a camera's mounting (`rotation`), while tracking makes the data again
 without a gap in the samples: the camera threads and the sync thread never stop. The live, helper, lookahead and analysis threads
@@ -328,9 +326,9 @@ than the steps, a replay would otherwise never find none held, and the change wo
 ingest queue and the held sets meanwhile). A frame says by which rotation it was turned; a set with a frame of another mounting is
 dropped (a rotation change is the one change that drops, by what the images are). Not while recording or while a calibration runs
 (they keep what they run on; refused with why), nor when a step's use of color changes what the cameras send, nor when the steps don't
-fit together (the run goes on as it was). Every step's state starts again (the PI: carrying it over isn't needed). A camera's
+fit together (the run goes on as it was). Every step's state starts again. A camera's
 mounting or mirror changed by a person forgets the models (what was fitted to the other image), and the eyes' regions turn with the
-image.
+image. [D506](../decisions/506-live-side-made-again-sync-never-stops.md), [D425](../decisions/425-steps-and-a-cameras-rotation-change.md)
 
 Rules:
 
@@ -385,10 +383,10 @@ Rules:
   time-constraint threads aren't built.
 - **Spinning before sleeping:** while waiting for a frame, the live threads spin for a short time
   (setting `engine.live_spin`, 2 ms by default) before sleeping. Waking a sleeping thread can take
-  milliseconds when its core has gone idle; milestone 1 measurements showed 99.9th-percentile latency drop
-  from 8.8 ms to under 0.5 ms with spinning. Offline processing doesn't spin, nor do machines with
-  fewer than 6 cores, and spin loops yield the core regularly: on Windows CI (4 cores), spinning
-  high-priority threads starved the others and stopping hung.
+  milliseconds when its core has gone idle; with spinning the 99.9th-percentile latency is under
+  0.5 ms. Offline processing doesn't spin, nor do machines with fewer than 6 cores, and spin loops
+  yield the core regularly, so that spinning high-priority threads don't starve the others.
+  [D429](../decisions/429-live-threads-spin-before-sleeping.md)
 
 ### 7.4 State machine
 
@@ -474,7 +472,7 @@ the common case, stay monochrome and pay nothing for this.
   color camera in gray to save space. *Not built* (as built, below: luminance only).
 - **The interface** shows color frames in color.
 
-**As built (2026-11-12):** frames are `gray8` or `yuv420` (`Frame::format()`), and `data()`,
+**As built:** frames are `gray8` or `yuv420` (`Frame::format()`), and `data()`,
 `row()` and `at()` give the luminance in either. A step says it reads color as any input
 (`can_use<out::Color>()`, or `require`): [`color`](../outputs/color.json) is one of the images
 sources give, like `image` (PLUGINS-SPEC 3.2). When a step of the profile uses it, the engine tells the source at Start
@@ -488,7 +486,7 @@ frame it gets the luminance in all three, so a step that can use color reads any
 way. A step that needs color (`required`) refuses, when the profile loads, a source whose cameras
 give only luminance. `iris.sam` is the first to use it. Not yet: recording color (recordings keep
 the luminance), showing it in the interface, color from cameras added by plugins, from recordings
-or from the sample videos.
+or from the sample videos. [D19](../decisions/019-stages-declare-which-pixels-they-read.md)
 
 ## 9. Coordinate conventions
 
@@ -610,7 +608,7 @@ distorts it, and in patients it can be irregular. So:
     the centroid (a quality check), and harmonic 2 gives ellipticity and orientation.
   - An **ellipse can be derived** from the shape, for legacy analyses or eye models that assume a
     circular pupil, by a step of its own ([PLUGINS-SPEC 3.5](PLUGINS-SPEC.md#35-small-outputs-facets));
-    as built, the pupil step (`pupil.centroid`) gives one too: the ellipse with its area's first
+    the pupil step (`pupil.centroid`) gives one too: the ellipse with its area's first
     and second moments (`oi/pupil/ellipse`).
 - **Convex:** a pupil is convex, so a ray stopped well inside the convex hull of the others met a
   reflection over the pupil, not its edge, and that edge counts as unseen. The largest pupil is the
@@ -666,10 +664,11 @@ Ellipse axes are **full lengths**, not half-axes, stated explicitly since librar
     the lids.
 
 **As built:** only the webcam's iris step (`iris.mediapipe`) gives the eyelids, the opening and
-the outline; and, for infrared cameras, `eyelids.edges` (2026-11-15): the opening, the landmarks
+the outline; and, for infrared cameras, `eyelids.edges`: the opening, the landmarks
 (the eye's corners and the lids' extremes) and the outline, through lashes and blinks, 0.17 ms a frame
 and eye, the first step to read its past through the core's window
 ([PLUGINS-SPEC 24](PLUGINS-SPEC.md#24-infrared-eyelids-the-first-step-that-reads-over-time), 24.9).
+[D136](../decisions/136-an-eyelid-step-under-a-millisecond.md)
 
 **[open]** Which optional eyelid representation, if any, becomes standard.
 
@@ -799,8 +798,8 @@ A short, fixed list:
 
 A source that measures something itself says so by declaring those outputs, not by a capability
 ([22.1](#221-fpgas-and-smart-cameras), [PLUGINS-SPEC 9.1](PLUGINS-SPEC.md#91-a-sources-own-outputs)).
-A *stimulus channel* was once on this list, for calibrations driven by another program; those
-targets go through presenters instead ([PLUGINS-SPEC 8.3](PLUGINS-SPEC.md#83-targets-and-presenters)).
+Calibration targets driven by another program go through presenters
+([PLUGINS-SPEC 8.3](PLUGINS-SPEC.md#83-targets-and-presenters)). [D473](../decisions/473-stimulus-channel-is-not-a-capability.md)
 
 ### 12.3 Rules
 
@@ -822,8 +821,8 @@ targets go through presenters instead ([PLUGINS-SPEC 8.3](PLUGINS-SPEC.md#83-tar
   built as a module that every program loads when it starts
   ([PLUGINS-SPEC 17](PLUGINS-SPEC.md#17-loading-plugins)). Seven ship with OpenIris 2: `dpi`,
   `events` (saccades and blinks), `omlab` (OMLab Mobile's recordings), `sam` (the iris in videos), `spinnaker` (Teledyne cameras), `varjo`
-  (Varjo headsets) and `webcam` (MediaPipe's face, eyes and irises, and SaccadeJS's gaze; one
-  plugin since 2026-11-15).
+  (Varjo headsets) and `webcam` (MediaPipe's face, eyes and irises, and SaccadeJS's gaze).
+  [D105](../decisions/105-spinnaker-on-sam-and-smoothing-off.md)
 - **Turned on and off for each computer** (Settings · Plugins, `plugins.set`): an off plugin isn't
   loaded, and the profiles that need it are hidden
   ([PLUGINS-SPEC 21](PLUGINS-SPEC.md#21-turning-plugins-on-and-off)).
@@ -892,9 +891,10 @@ analysis components and all their settings.
 - **User profiles** start as a copy of another profile, saved whole under a new name. Updates
   improve the built-in profiles without changing anyone's copy.
 - **A profile can load a calibration** with it (`"calibration_files"`: calibration records,
-  loaded in order, [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-the-calibration-record); built 2026-11-16, a
-  list since 2026-11-21). Otherwise loading a profile starts uncalibrated. The *Demo video* profile
-  loads the demo videos' eye models, then their torsion reference. Saving a profile doesn't write one: models belong to the subject.
+  loaded in order, [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-the-calibration-record)). Otherwise loading
+  a profile starts uncalibrated. The *Demo video* profile loads the demo videos' eye models, then
+  their torsion reference. Saving a profile doesn't write one: models belong to the subject.
+  [D145](../decisions/145-saved-calibrations-match-the-steps-in-use.md), [D228](../decisions/228-torsion-only-with-an-eye-model.md)
 - A frame source can name its default profile. *Not built.*
 - Profiles are checked when they load (see [12.3](#123-rules)).
 
@@ -989,8 +989,7 @@ reading traces, events and the log).
 | **JSON-RPC 2.0** over TCP (one message per line; `127.0.0.1:9010` by default) and WebSocket | Commands, replies, and notifications pushed from the server (state changes, settings changes, events, errors); eye images, a few a second (at most 15), for an interface on another computer. *WebSocket isn't built.* |
 | **Shared memory** | Live samples on the same computer, written by the live thread: self-describing (the field names in its header, a record of 64-bit numbers per sample, a counter that says when the fields change); readers check a counter before and after copying, so they never block the writer or accept a torn record. Python and C readers. Microseconds of latency. |
 | **UDP push** | Live samples over the network, one datagram per sample, as flat JSON keyed like the samples file's columns. Events too: *not built*, they go as JSON-RPC notifications |
-| **LSL** | Logging and sync with other devices. Not for gaze-contingent control. A separate program, `openiris2-lsl`, reads the shared-memory channel (and the events over JSON-RPC) and publishes them: liblsl bundles its own copy of the networking library, and the two copies crashed in one program. |
-| **Legacy adapter** | Translates OpenIris's text protocol (`STARTRECORDING`…, TCP 9002 and UDP 9003) so existing scripts keep working |
+| **LSL** | Logging and sync with other devices. Not for gaze-contingent control. A separate program, `openiris2-lsl`, reads the shared-memory channel (and the events over JSON-RPC) and publishes them: liblsl bundles its own copy of the networking library, and the two copies crash in one program. [D430](../decisions/430-lsl-is-a-program-of-its-own.md) |
 
 The details of each channel as built are in [docs/remote.md](../remote.md).
 
@@ -1103,11 +1102,11 @@ and `frames_again` when it's back; the status bar says it after 1 s (`no_frames_
   with its frame number and timestamps. It's lossless, keeps up at 1000 Hz, can be read from any
   frame, and survives a crash up to the last complete frame. Its layout is documented in
   [docs/file-formats.md](../file-formats.md).
-- **Standard videos** (done 2026-11-09): `openiris2-convert` writes FFV1/MKV and H.264/MP4 from the
+- **Standard videos:** `openiris2-convert` writes FFV1/MKV and H.264/MP4 from the
   `.oivid` files (and `.oivid` back from them), and `recording.video_format` records straight to
   either. Both run the ffmpeg program rather than linking its libraries: nothing to build or ship,
   and any ffmpeg build works. A video's frame i is its camera's i-th row in `frames.tsv`. MP4
-  because MATLAB on macOS and QuickTime can't read FFV1.
+  because MATLAB on macOS and QuickTime can't read FFV1. [D431](../decisions/431-standard-videos-by-running-ffmpeg.md)
 - **Frames are recorded in their pixel format** ([8.1](#81-pixels-and-color)): `gray8` as one
   plane, `yuv420` as its three planes, which map directly to the codecs' `gray` and `yuv420p`.
   *Not built:* every format is recorded as its luminance, `gray8`.
@@ -1126,7 +1125,7 @@ and `frames_again` when it's back; the status bar says it after 1 s (`no_frames_
 
 ## 16. Offline processing
 
-Files can stand in for the cameras, and be run in two ways (decided with the user, 2026-11-09):
+Files can stand in for the cameras, and be run in two ways [D354](../decisions/354-videos-and-recordings-play-in-place.md):
 
 | | **Playback** | **Reprocessing** |
 |---|---|---|
@@ -1174,15 +1173,15 @@ computer ([16.6](#166-local-only)).
 - While a recording is open, the profile's camera views, eye regions and models are set aside,
   and come back when it closes. Other settings changed meanwhile are the profile's and stay.
 
-**Calibration.** The recording's models are used, as they were (decided with the user,
-2026-11-09: the recording may not hold the targets needed to fit again).
+**Calibration.** The recording's models are used, as they were: the recording may not hold the
+targets needed to fit again [D432](../decisions/432-replays-use-the-recordings-own-models.md).
 
 - The models in effect when recording started, for every frame: no model changes during a
   recording (nothing runs, loads or resets one while it records,
   [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-the-calibration-record)). The session's calibration record
   (`<name>_calibration.json`, named in the sidecar with its hash) keeps them, the runs they were
   fitted in, frames and all, and the pipeline and calibration steps: it loads as any calibration
-  record.
+  record. [D250](../decisions/250-nothing-changes-while-a-recording-records.md)
 - **Compatibility, by output IDs** like the component check (PLUGINS-SPEC 5): the calibrated data
   the recording's calibration made must come from that calibration. A calibration of the
   processing profile that wasn't in the recording, and makes an output that one of the recording's
@@ -1195,11 +1194,11 @@ computer ([16.6](#166-local-only)).
   stages, so calibrated data may be biased.
 - A recording without models gives what live tracking gives without a calibration: defaults, or
   no calibrated data.
-- No calibration procedures while a file plays: a recorded subject can't look at targets.
+- No target is shown while a file plays: a recorded subject can't look at targets.
   **[open]** Fitting again from a recorded procedure, where the recording holds its targets and
-  timing. **Built ([16.9](#169-reprocessing-what-plays-from-the-playback-bar)):** one target
-  any time, on the next frame; the reference tracker over the whole file; N targets on the subject's
-  fixations in a stretch of the file, the targets typed in
+  timing. **On a file, as [16.9](#169-reprocessing-what-plays-from-the-playback-bar) says:** one
+  target any time, on the next frame; the reference tracker over the whole file; N targets on the
+  subject's fixations in a stretch of the file, the targets typed in
   ([PLUGINS-SPEC 8.8.3](PLUGINS-SPEC.md#883-n-targets-on-a-files-fixations)). **Draft:** N targets
   on a file that gives its targets.
 
@@ -1239,26 +1238,19 @@ analysis found (saccades, blinks): the processing profile's analysis components 
   a changed setting shows at once: tune a pipeline on a hard frame. The frame is read again from
   the file each time (decompressing an `.oivid` frame is fast); a cache can come if a codec needs
   one.
-- **Recording during playback records everything** (decided with the user, 2026-11-09): every
-  processed sample, the repeats of a paused frame included. Each row has its position in the file
-  (`source_position`) and the settings version that made it, so analysis can tell the repeats
-  apart. The sidecar says what was played (`derived_from`).
+- **Recording during playback records everything:** every processed sample, the repeats of a
+  paused frame included. Each row has its position in the file (`source_position`) and the
+  settings version that made it, so analysis can tell the repeats apart. The sidecar says what was
+  played (`derived_from`). [D433](../decisions/433-recording-during-playback-records-everything.md)
 - Frame numbers during playback count the frames delivered (they must keep going up for the frame
   sets to be matched); the position in the file links each sample to the recorded frame.
-- **Several cameras play together** (the PI, 2026-11-17: "when scrolling the images of the two
-  eyes are out of sync"): each camera's file is read on its own thread and the frame sets pair
-  the cameras' n-th frames, so what the n-th frame shows is decided by n, the same for every
-  camera (`PlayTogether`): a seek, a pause or a resume applies from the next frame none has
+- **Several cameras play together:** each camera's file is read on its own thread and the frame
+  sets pair the cameras' n-th frames, so what the n-th frame shows is decided by n, the same for
+  every camera (`PlayTogether`): a seek, a pause or a resume applies from the next frame none has
   delivered, tracking starting again starts every camera from the same frame, and the n-th frame
-  is due at the same time for all. Decided by each camera as it read, each of these split the pair
-  when it came between two cameras' reads of a frame, and every set paired frames a step or more
-  apart in the file until the next seek: a seek (fixed 2026-11-17), a pause or resume (2026-11-21:
-  one camera read on, the other held), a stop with one camera a frame ahead (2026-11-21). Paced on
-  its own, a camera held up for more than half a second (a video's first read after a seek can
-  take that long on a busy computer) started its clock afresh and stayed behind: past 64 frames,
-  the most a frame waits for its partner, no frame set was made again, and the picture froze
-  (2026-11-21). Now a camera behind catches up. A video's seek lands on the frame itself (checked
-  on the sample videos), not a key frame near it.
+  is due at the same time for all, so a camera behind catches up (a video's first read after a
+  seek can take half a second or more on a busy computer). A video's seek lands on the frame
+  itself, not a key frame near it. [D399](../decisions/399-playing-several-cameras-files-they-seek.md)
 
 ### 16.5 Reprocessing
 
@@ -1285,8 +1277,9 @@ analysis found (saccades, blinks): the processing profile's analysis components 
 
 ### 16.6 Local only
 
-Playback and reprocessing run only on the engine's computer (decided with the user, 2026-11-09):
-they read its files, and following a video's frames from another computer isn't worth it. The
+Playback and reprocessing run only on the engine's computer: they read its files, and following a
+video's frames from another computer isn't worth it
+[D434](../decisions/434-playback-and-reprocessing-run-locally-only.md). The
 remote API doesn't list their commands, and refuses them with a message saying they run only on
 the engine's computer ([ENGINE-SPEC 7.3](ENGINE-SPEC.md#73-files-and-paths)). `openiris2-process`
 runs its own engine, so it isn't remote.
@@ -1312,21 +1305,19 @@ reader's name such as `omlab`, the files or folder, the session, its `title`, `r
 
 ### 16.8 Files a plugin reads
 
-**Status:** decided 2026-11-11, for OMLab Mobile's recordings ([OMLAB-SPEC](OMLAB-SPEC.md)); the
-PI agreed to it the same day. **Built the same day**, with the `omlab` plugin; "As built" below.
+The first reader is the `omlab` plugin's, for OMLab Mobile's recordings ([OMLAB-SPEC](OMLAB-SPEC.md)).
 
 - **A plugin may add a kind of file that plays in place of the cameras,** as videos and recordings
   do: a recording another program made. It registers a reader: a name (`omlab`), a title ("OMLab
   Mobile recording"), whether a folder or file is one of its own, and a seekable source made from
   it: its frames and their times, what each camera saw, its own outputs
   ([PLUGINS-SPEC 9.1](PLUGINS-SPEC.md#91-a-sources-own-outputs)) and its messages, replayed as
-  events at their frames.
+  events at their frames. [D458](../decisions/458-plugins-add-kinds-of-file-that-play.md)
 - **Like a recording, it describes the source,** and a profile the processing (16.2). It has no
   calibration models of its own: those in effect are the profile's, as with videos.
 - **One command opens any file but videos:** `playback.open {path, as_recorded}`. The engine asks
   each reader, its own recordings' first; a path none knows is refused, naming the kinds it knows.
-  It replaces `playback.recording` (no second name kept). Videos stay `playback.videos`: one per
-  camera.
+  Videos are opened by `playback.videos`: one per camera.
 - **The rest is as for any file:** playback, reprocessing into a new session with the file's own
   timing, local only. The status's `playback.kind` is the reader's name; the sidecar's
   `derived_from` names it and the path.
@@ -1334,7 +1325,7 @@ PI agreed to it the same day. **Built the same day**, with the `omlab` plugin; "
 **As built:** `FileReaderRegistry` (playback.hpp): a plugin registers a `FileReaderInfo` (name,
 title, `recognizes`, `read` giving a `RecordedSession` with `replays_models` false, `open` giving the
 seekable source); it's taken out with its plugin (PLUGINS-SPEC 21). `Tracker::open_file` opens an
-OpenIris session (`is_recorded_session`: a `<name>_samples.json`) as before, else the first reader
+OpenIris session (`is_recorded_session`: a `<name>_samples.json`), else the first reader
 that recognizes the path; what its cameras see is the source's, the profile's eye regions are set
 aside, its models stay. `processing.run {path}` reprocesses with the file's own frame numbers and
 times (`recorded_timing`); *As recorded* is offered only for OpenIris recordings, and
@@ -1344,96 +1335,73 @@ cameras"). `bgr_to_gray` (video_source.hpp) gives components the core's gray con
 
 ### 16.9 Reprocessing what plays, from the playback bar
 
-**Status:** decided 2026-11-11; the PI agreed to it the same day. **Built the same night,** one
-target as the PI then asked ("do the single target any time and not show the target when video is
-playing, instead just capture the next sample"): "As built" at the end, which replaces the draft
-where they differ. Not built: *N targets* on a file that gives its targets, and the file's own
-target for one target.
+**Status:** *Not built:* *N targets* on a file that gives its targets, and the file's own target
+for one target.
 
-**The workflow (the PI):** play a file to adjust the settings; while it's paused, perhaps
-calibrate on one target; then reprocess the whole file with those settings and that calibration,
-from one button, there.
+**The workflow:** play a file to adjust the settings; while it's paused, perhaps calibrate on one
+target; then reprocess the whole file with those settings and that calibration, from one button,
+there.
 
-- **Reprocess on the playback bar,** at its right end, while the file plays or is paused (not while
-  recording: stop recording first). One click: tracking stops, and the whole file is reprocessed
-  from its first frame into a new session (16.5), with the settings in effect and the calibration
-  in effect now. The bar becomes the progress bar. When it's done, the file is open again, paused
-  where it was (question 3).
-- **The calibration in effect now, for the whole file** (question 1). Models fitted or shifted
-  while the file played apply from the first frame.
-  - Videos and files a plugin reads: nothing new, their models are the ones in effect.
-  - A recording: as recorded (16.2), unless a model was fitted, shifted or reset on it during this
-    playback; then the models in effect now apply to every frame, the recording's own changes
-    aren't applied (not even when it jumps: a reset model stays reset, the PI 2026-11-23), and the
-    new session's sidecar says so.
-- **Procedures on a file** (this replaces 16.2's "no calibration procedures while a file plays";
-  as built, one target runs any time, below):
-  - *Drift correction* runs **on a paused frame**: "in this frame the subject looks at the
-    target". The target is the center, or where the file says its target is (`oi/target`,
-    [OMLAB-SPEC 4](OMLAB-SPEC.md#4-the-apps-data-with-each-frame)) (question 2). The paused frame
-    is processed again and again, so the procedure collects as it does live. While the file plays
-    it's refused: the subject isn't holding still on the target.
-  - *Start calibration* runs only on a file that gives its targets (`oi/target`: OMLab Mobile's
-    demos): no target is shown; it collects while the file plays, at each target the file had,
-    from when it appeared plus the settle time, and fits when the targets end or it's stopped.
-    Elsewhere it runs on the subject's fixations (built 2026-11-19, below).
+- **Reprocess on the playback bar,** at its right end, while the file plays or is paused (greyed
+  while recording: stop recording first). **Every Reprocess asks first:** a dialog says what will
+  happen (every frame, how many; the profile's steps and the settings as they are; which
+  calibration: the recording's own, the one in effect now and its models, or none; the folder of
+  the new session, the original unchanged; and, from the playback bar, that playback stops and
+  comes back paused where it is), with **Reprocess** and **Cancel** (Esc). The keyboard's shortcuts
+  do nothing while it's open. Then tracking stops, and the whole file is reprocessed from its first
+  frame into a new session (16.5), with the settings in effect and the calibration in effect now.
+  The bar becomes the progress bar. When it's done, the app opens the file again, paused where it
+  was. [D356](../decisions/356-every-reprocess-asks-first-in-a-dialog.md)
+- **The command:** `processing.run` is also allowed while a file plays (it stops tracking first;
+  refused while recording). It has no parameter for which models apply: that follows from whether
+  one was fitted on the file while it played (next).
+- **The calibration in effect now, for the whole file.** Models fitted or shifted while the file
+  played apply from the first frame.
+  - Videos and files a plugin reads have no models of their own: the models in effect are the
+    profile's, and nothing changes for them.
+  - A recording: as recorded (16.2), until a model is fitted, shifted or reset on it while it
+    plays (one target, N targets on its fixations, or the reference tracker,
+    [OMLAB-SPEC 5.1](OMLAB-SPEC.md#51-arkit-as-the-teacher)). From then on the models in effect now
+    apply to every frame, and the recording's own models stop being put back, when it plays again,
+    when it jumps (a reset model stays reset) and when reprocessing, until another file opens or it
+    closes (`calibrated_on_file_`). An event says so, and the new session's `derived_from` has
+    `calibration` ("fitted on this file while it played").
+    [D459](../decisions/459-models-in-effect-now-apply-to-the-whole-file.md)
+- **Procedures on a file:**
+  - **One target runs any time, playing or paused; no target is shown;** the next frame processed
+    is the subject looking at the center. The fits take at least three frames against noise live:
+    the one chosen counts three times, so the fit is that frame's; the result says one frame. The
+    app never opens the target window over a file, and Calibrate says so.
+    [D460](../decisions/460-one-target-on-a-file-any-time-no-window.md)
+  - **One target over a stretch of the file:** `calibration.start {component, procedure,
+    "window": [first, last]}` with a procedure of one target runs those frames through as fast as
+    possible (ten seconds of the file at most, 500 frames), each the subject looking at the target,
+    every one kept with the images its component reads; the component fits them as live, the result
+    says the window, and the file plays again paused where it starts. The torsion reference then
+    takes the best of them (PLUGINS-SPEC 8.5.1): the *Demo video* profile's, of frames 190 to 240,
+    the steadiest look. Without a window, the next frame. *Not built:* choosing the stretch in the
+    app (its progress shows there). [D488](../decisions/488-one-target-over-a-stretch-of-a-file.md)
+  - **N targets on the subject's fixations**
+    ([PLUGINS-SPEC 8.8.3](PLUGINS-SPEC.md#883-n-targets-on-a-files-fixations)): on any file,
+    *Start calibration* runs a stretch of it (from the frame shown, a minute at most) as fast as
+    possible, finds where the subject held their gaze, and groups the fixations by target; the
+    person types in each target's angles (the grid's suggested), discards what isn't a target, and
+    the grid's fit runs. The playback bar says "Finding the subject's fixations"; then the file
+    plays again, paused where the stretch starts. Once fitted, its models hold for every frame, as
+    one target's. [D194](../decisions/194-n-targets-on-a-files-fixations.md)
   - A calibration taught by another tracker (`oi/gaze/reference`: ARKit's gaze in OMLab Mobile's
     recordings) runs through the whole file, as fast as possible, writing nothing
     ([OMLAB-SPEC 5.1](OMLAB-SPEC.md#51-arkit-as-the-teacher)).
-- **The command:** `processing.run` is also allowed while a file plays (it stops tracking first;
-  refused while recording), with `"calibration": "now"` (the models in effect, for every frame) or
-  `"as recorded"` (16.2). The playback bar sends `"now"`. *As built:* no such parameter; which
-  models apply follows from whether one was fitted on the file while it played (below).
+  - *Not built:* *Start calibration* on a file that gives its targets (`oi/target`: OMLab Mobile's
+    demos): no target is shown; it collects while the file plays, at each target the file had, from
+    when it appeared plus the settle time, and fits when the targets end or it's stopped. And the
+    file's own target for one target (where the file says its target is: `oi/target`,
+    [OMLAB-SPEC 4](OMLAB-SPEC.md#4-the-apps-data-with-each-frame)).
 
 **Questions**
 
-1. **The calibration for the whole file:** the one in effect now, from the first frame (draft), and
-   for a recording only when it was calibrated on during this playback, its own changes then left
-   out?
-2. **One target on a paused frame:** the center only; the center or the file's target (draft); or a
-   position typed in?
-3. **When it's done:** the file open again, paused where it was (draft), or the new session opened
-   to look at?
-4. **One click (draft), or a small box first** with the new session's name?
-
-**As built (2026-11-11)**
-
-- **One target on a file runs any time, playing or paused; no target is shown;** the next frame
-  processed is the subject looking at the center (the PI). The fits take at least three frames
-  against noise live: the one chosen counts three times, so the fit is that frame's; the result
-  says one frame. The app never opens the target window over a file, and Calibrate says so.
-- **One target over a stretch of the file** (2026-11-21): `calibration.start {component, procedure,
-  "window": [first, last]}` with a procedure of one target runs those frames through as fast as
-  possible (ten seconds of the file at most, 500 frames), each the subject looking at the target,
-  every one kept with the images its component reads; the component fits them as live, the result says
-  the window, and the file plays again paused where it starts. The torsion reference then takes the
-  best of them (PLUGINS-SPEC 8.5.1): the *Demo video* profile's, of frames 190 to 240, the
-  steadiest look (the PI's choice over the one frame after a pause). Without a window, the next
-  frame, as before. *Not built:* choosing the stretch in the app (its progress shows there).
-- **N targets on the subject's fixations** (2026-11-19, [PLUGINS-SPEC 8.8.3](PLUGINS-SPEC.md#883-n-targets-on-a-files-fixations)):
-  on any file, *Start calibration* runs a stretch of it (from the frame shown, a minute at most)
-  as fast as possible, finds where the subject held their gaze, and groups the fixations by target;
-  the person types in each target's angles (the grid's suggested), discards what isn't a target,
-  and the grid's fit runs. The playback bar says "Finding the subject's fixations"; then the file
-  plays again, paused where the stretch starts. Once fitted, its models hold for every frame, as
-  one target's.
-- **The calibration for the whole file** (question 1, the draft's answer): once a model is fitted on
-  the file (one target, or the reference tracker, [OMLAB-SPEC 5.1](OMLAB-SPEC.md#51-arkit-as-the-teacher)),
-  a recording's own models stop being put back, when it plays again and when reprocessing, until another file
-  opens or it closes (`calibrated_on_file_`); an event says so; the new session's `derived_from`
-  has `calibration` ("fitted on this file while it played"). Videos and files a plugin reads have
-  no models of their own: nothing changes for them.
-- **Reprocess on the playback bar,** at its right end, greyed while recording. `processing.run` is
-  allowed while a file plays (not recording): it stops tracking and reprocesses the file from its
-  first frame with the settings and models in effect. When it's done, the app opens the file again,
-  paused where it was (question 3, the draft's answer).
-- **Every Reprocess asks first** (question 4, answered by the PI: "there should be a dialog warning
-  and asking if you want to continue"): a dialog says what will happen (every frame, how many; the
-  profile's steps and the settings as they are; which calibration: the recording's own, the one in
-  effect now and its models, or none; the folder of the new session, the original unchanged; and,
-  from the playback bar, that playback stops and comes back paused where it is), with **Reprocess**
-  and **Cancel** (Esc). The keyboard's shortcuts do nothing while it's open.
-- **Not built:** the file's own target for one target (question 2: the center only, for now).
+2. **One target on a paused frame:** the center only; the center or the file's target; or a
+   position typed in? *As built:* the center only, for now, on the next frame, playing or paused.
 
 ## 17. Timing and latency
 
@@ -1459,7 +1427,8 @@ display. No extra hardware is needed, but a real camera is.
 
 **As built:** the paper's three analyses, run on a simulated loop whose true latency is known
 (`openiris2-latency`, and the Latency test tool in the app's main menu): they recover it within
-0.1 ms, and added delays show up as in the paper's validation. Not built: the test on a
+0.1 ms, and added delays show up as in the paper's validation
+[D297](../decisions/297-latency-test-is-a-tool-not-a-profile.md). Not built: the test on a
 real camera, either mode below, the breakdown, saving the result with recordings, and a command
 for it ([ENGINE-SPEC 9](ENGINE-SPEC.md#9-steps): the app runs it directly, on its own engine
 only).
@@ -1543,12 +1512,13 @@ chooses, [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-the-calibration-record)): `~/Open
 (`%USERPROFILE%\OpenIris2` on Windows), where no cloud service syncs by default; `$OPENIRIS_DATA`,
 when set, instead (the tests set it to a temporary folder). Recordings are large, and a synced folder uploads
 them and may remove them from the disk until opened (iCloud Drive syncs `~/Documents` on many Macs,
-OneDrive on many PCs). A computer whose `~/Documents/OpenIris2` (the default before 2026-11-10)
+OneDrive on many PCs). A computer whose `~/Documents/OpenIris2`
 already holds sessions or profiles keeps using it: nothing is moved (*to remove*: a compatibility
 with an older OpenIris 2, against [principle 12](#2-principles)). When the recordings folder is
 synced, or on a USB drive, the log says so once and the app says so beside the recordings
-folder: a warning only, the folder is the person's to choose (the PI, 2026-11-11: "warning is
-enough"). The app remembers the folders chosen on its computer. It's separate from
+folder: a warning only, the folder is the person's to choose
+[D454](../decisions/454-data-folder-outside-cloud-sync-warning-only.md). The app remembers the folders chosen on its
+computer. It's separate from
 recordings and written whether or not anything is recorded, so what went wrong can be read
 afterwards.
 
@@ -1592,7 +1562,7 @@ use ([2](#2-principles), principle 12).
 - OpenIris 2 doesn't re-process OpenIris videos and doesn't write the old data layout. OpenIris
   itself stays available for old work. (The OpenIris sample videos play as a source of their own,
   [16.7](#167-commands).)
-- The legacy remote protocol is supported through an adapter (see [14.2](#142-protocols)). Built.
+- The engine doesn't speak the old OpenIris's text protocol (TCP 9002, UDP 9003). A client-side translator for old scripts is a possible later piece, outside the engine and its interface ([D507](../decisions/507-engine-drops-the-old-text-protocol.md)).
 - **Code is written fresh from this specification.** Specific proven algorithms (for example the
   pupil, glint and torsion tracking of OpenIris) may be ported later, case by case, with the
   agreement of their copyright holders where needed. Plugins that redo another lab's or program's
@@ -1604,8 +1574,9 @@ use ([2](#2-principles), principle 12).
 ## 22. Doors kept open
 
 Smart cameras (22.1), scene cameras (22.3) and retinal images (22.4) aren't goals for now. Small
-boards (22.2) became one (goal 6, [1](#1-mission-and-goals)), not yet built. The design must not
-close any of them off: each one rests on a small decision taken now that costs little.
+boards (22.2) are goal 6 ([1](#1-mission-and-goals)), not yet built
+[D461](../decisions/461-embedding-on-a-small-board-is-a-goal.md). The design must not close any of them off: each one
+rests on a small decision taken now that costs little.
 
 ### 22.1 FPGAs and smart cameras
 
@@ -1614,9 +1585,10 @@ OpenIris 2 won't target FPGA development, but it can host such devices:
 
 - **A frame source may deliver measures, not just frames.** It declares the outputs it gives (for
   example `pupil` and `glints`), as a step does, and is the step `source` that other steps' inputs
-  connect to ([PLUGINS-SPEC 9.1](PLUGINS-SPEC.md#91-a-sources-own-outputs); built for a
-  Varjo headset's head pose and gaze). Nothing computes them again unless a profile has a step that
-  does; steps that read them (torsion, DPI) can still run, if the source also sends images.
+  connect to ([PLUGINS-SPEC 9.1](PLUGINS-SPEC.md#91-a-sources-own-outputs); a Varjo headset's
+  source gives its head pose and gaze this way). Nothing computes them again unless a profile has a
+  step that does; steps that read them (torsion, DPI) can still run, if the source also sends
+  images.
 - **Images are optional.** A source may send measures only, measures with images at a lower rate,
   or full images. Recording saves whatever arrives.
 - Source-provided measures carry the same timestamps and the same frame accounting as everything
@@ -1714,9 +1686,7 @@ built* where it's described, and planned in the [roadmap](../roadmap.md)). Gathe
 5. **More pixel formats** (`gray16`, `bayer8`): whether and when. See [8.1](#81-pixels-and-color).
 6. **Playback and reprocessing, later:** applying a recording's settings edits when replaying it
    *As recorded*; a setup's other sensors taken from a recording while videos replace its cameras;
-   fitting a calibration again from a recorded procedure. See [16](#16-offline-processing). (The
-   source's own measures given back from the original samples, once in this list, are built:
-   [16.2](#162-replaying-a-recording).)
+   fitting a calibration again from a recorded procedure. See [16](#16-offline-processing).
 7. **One target on a file that gives its targets:** the center only (as built), the file's own
    target, or a position typed in. See [16.9](#169-reprocessing-what-plays-from-the-playback-bar),
    question 2.
@@ -1760,7 +1730,7 @@ Each list is the source; this is an index, as of 2026-11-15.
 - **The engine** ([ENGINE-SPEC 13](ENGINE-SPEC.md#13-open-questions)): interface choices per
   computer rather than in profiles; a lighter app for remote use; the presenters' messages
   (targets shown by another program).
-- **DPI** ([DPI-SPEC 9](DPI-SPEC.md#9-open-questions)): a monocular DPI profile; drawing P4's
+- **DPI** ([DPI-SPEC 10](DPI-SPEC.md#10-open-questions)): a monocular DPI profile; drawing P4's
   search regions.
 - **OMLab Mobile** ([OMLAB-SPEC 6](OMLAB-SPEC.md#6-questions)), questions 2 to 5: the app's zip,
   which of its data with each frame, rows whose picture the phone dropped, targets from a

@@ -2031,7 +2031,7 @@ not at all behind it: the other eye's light lights this eye dimly or not at all.
 (`AimAt`, `aim_angles`, `aim_target_of`, `rig.hpp`): *at the left eye*, *at the right eye* or *at the point between the eyes* write the yaw and pitch that point
 from the light's place at the typical head's eye or the rig's origin, never the subject's measured eyes; *custom* shows the two numbers; the control shows the option the
 stored angles match (within a quarter of a degree), else custom; a light that points at an eye keeps pointing at it when it is moved there. A light added by hand
-starts pointing at the nearer eye. [D300](../decisions/300-a-light-has-a-direction-and-a-beam.md) The 3D eye model reads the lights' places: to place the globe by hand from the
+starts pointing at the nearer eye. [D510](../decisions/510-a-light-has-a-direction-and-a-beam.md) The 3D eye model reads the lights' places: to place the globe by hand from the
 glints ([8.8.1](#881-the-eye-model-placed-by-hand)), for the cornea's center the slip
 follows (8.12), and for where DPI looks for P1 (`eye_glint`, [DPI-SPEC 7](DPI-SPEC.md)).
 [D78](../decisions/078-lights-are-the-rigs-not-cameras.md), [D201](../decisions/201-the-lights-stay-the-rigs.md)
@@ -2287,7 +2287,8 @@ the image (part 5).
 - *Not built:* the presenters' messages carrying points (a place on a screen; a direction and a
   distance in a headset), so a program that leads with its own targets gives each eye's direction
   too (roadmap, Next 1); a headset's targets at 1 m
-  ([VARJO-SPEC 11](VARJO-SPEC.md#11-targets-in-the-headset-draft), decision 2).
+  ([VARJO-SPEC 11](VARJO-SPEC.md#11-targets-in-the-headset-draft),
+  [D467](../decisions/467-one-distance-for-every-headset-target.md)).
 
 **Part 1b: where each eye is, from the eye models**
 
@@ -2897,7 +2898,7 @@ sees. Nothing is copied between them.
   them into `rig.*` when a source is installed, a profile is loaded or tracking starts (there is no `Tracker::sync_rig`, no
   `rig.origin` in `calibration.list`), and a profile's `subject.population` says the kind of eye. They are read **once, explicitly**, by
   *New* (`profile.new`), by a camera added in the Rig tab (`Tracker::give_rig_from_offers`), by the tool that writes the built-in
-  profiles' rig values and by the test helper (`tests/rig_support.hpp`); step 3 removes them with those readers. [D298](../decisions/298-sync-cut-rig-is-the-profiles.md)
+  profiles' rig values and by the test helper (`tests/rig_support.hpp`); step 3 removes them with those readers. [D508](../decisions/508-sync-cut-rig-is-the-profiles.md)
 - **The rig and a profile load:** the rig is the profile's and resets with it (`reset_to_defaults` keeps only the machine's
   settings). `rig.camera<N>.sees` is the profile's value, else its declared default (the left eye for camera 0, the right for camera 1,
   nothing for the others: all eight are declared when the tracker is made); the tracker does not follow the source's idea of what a
@@ -2988,12 +2989,12 @@ for a setup, a rig preset, the eye of a one-eye rig, a light preset, or a custom
 whose lights have other discs than 1.5 mm carry it: the five-camera bar's 5 mm, the camera for both eyes' 6 mm, the DPI bench's 5 mm) and
 `led_power`, the subject's, and each camera's device settings (`roi.*`, `exposure`, `gain`). The presets stay in code for what draws without a
 tracker (`rendered_camera_rig()`, `rig_shared()`, the portraits, the render tool and the tests), and the built-in profiles' rig values were made
-from them. [D299](../decisions/299-rendered-eyes-draw-the-rigs-cameras.md)
+from them. [D509](../decisions/509-rendered-eyes-draw-the-rigs-cameras.md)
 
 **Lights: one list.** `rig.lights` and `rig.lights_fixed_to` are the only list of where the lights are and where they point: typed, a
 profile's, or calibrated. A light is a position, a direction and a beam, like a camera's pose and lens; a simulator's light also has a radius
 and a power, which are the world's (`source.rendered.led_radius`, `led_power`). The Rig tab draws a light's axis and its beam as it draws a
-camera's axis. [D300](../decisions/300-a-light-has-a-direction-and-a-beam.md)
+camera's axis. [D510](../decisions/510-a-light-has-a-direction-and-a-beam.md)
 
 **A camera's own pose; slip per camera.** No rig pose and no rig-fixed step. A camera already has its pose in 3D, and
 `fixed_to` stays per camera. The slip correction could later apply to each camera, each moving on its own: a direction, not
@@ -3023,7 +3024,7 @@ merge commit; each step builds, passes the tests, updates the docs and this sect
    code (every built-in profile); the tests that need a source's geometry give the rig by hand (`tests/rig_support.hpp`) or load a profile
    that has it; there is no `sync_rig`, and nothing of the rig is kept through a profile load; `sees` follows the profile; a file reader gives
    its file's rig in its session's settings, as a recording's sidecar does. **The rendered eyes draw the rig's cameras and lights** (the
-   largest piece; the synthetic eyes have no geometry and draw in 2D). [D299](../decisions/299-rendered-eyes-draw-the-rigs-cameras.md)
+   largest piece; the synthetic eyes have no geometry and draw in 2D). [D509](../decisions/509-rendered-eyes-draw-the-rigs-cameras.md)
 3. **Delete the offers** and their overrides (about 26, in 10 source classes, and 5 test sources), and what reads them once.
 
 **Step 0 (built).** Everything the step names, and nothing of steps 1 to 3; no setting was renamed.
@@ -3120,13 +3121,13 @@ What a source's hardware measures with each frame (the Varjo headset's head pose
 - **Recorded** as any output, the sidecar's `columns` naming their `step` `source`, their
   definitions in its `outputs` ([18.10](#1810-output-definitions-load-with-their-module)). A frame
   set the live path skipped ([SPEC 7.3](SPEC.md#73-paths-and-threads)) has no sample, so its values
-  aren't kept (VARJO-SPEC 10.8, decision 2).
+  aren't kept ([D464](../decisions/464-source-outputs-recorded-in-the-samples-only.md)).
 - **Replayed:** the recording source declares the outputs of those columns
   (`Declarations::provide(const OutputDef&)`, the definition from the sidecar when this build lacks
   it), reads them when it opens, and writes each frame's row, found by camera 0's recorded frame
   number, through `SampleTable::write` (the opposite of `numbers()`): statuses, qualities and values
   as recorded; a frame with no row, *not measured*. The steps connected to `source` run as live.
-- **Per frame set only** (VARJO-SPEC 10.8, decision 3). A stream at its own rate (Varjo's gaze)
+- **Per frame set only** ([D465](../decisions/465-varjos-gaze-stays-one-value-per-frame.md)). A stream at its own rate (Varjo's gaze)
   waits for sensors as sources ([9.2](#92-sensors-are-sources-draft)) and the streams of
   [23](#23-time-streams-and-steps-that-read-over-time-draft).
 
@@ -4423,7 +4424,7 @@ version of the rest. [D134](../decisions/134-one-pipeline-clock-streams-beside-i
   have two times, when it happened and when it was decided ([3.9](#39-events)).
   [D155](../decisions/155-analysis-components-stay-a-kind-apart.md)
 - **Data at other rates has no place yet:** sensors (9.2), Varjo's gaze (one value per frame,
-  [VARJO-SPEC 10.8](VARJO-SPEC.md#108-decisions-2026-11-11), decision 3), cameras that run free
+  [VARJO-SPEC 10.8](VARJO-SPEC.md#108-decisions), [D465](../decisions/465-varjos-gaze-stays-one-value-per-frame.md)), cameras that run free
   ([SPEC 7.3](SPEC.md#73-paths-and-threads)), a retinal tracker's strips, several per frame set
   ([SPEC 22.4](SPEC.md#224-retinal-images)).
 

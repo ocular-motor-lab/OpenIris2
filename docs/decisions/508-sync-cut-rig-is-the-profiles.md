@@ -1,4 +1,4 @@
-# D298. The sync is cut: the rig is the profile's, what a camera sees has declared defaults, a file's reader gives its file's rig
+# D508. The sync is cut: the rig is the profile's, what a camera sees has declared defaults, a file's reader gives its file's rig
 
 - **Date:** 2026-11-26
 - **Who:** the PI (the direction, [D288](288-rig-is-settings-sources-deliver-frames.md)); Claude for the choices below that 8.15 did not make, for the PI to confirm (issue #72)
