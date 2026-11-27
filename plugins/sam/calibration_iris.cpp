@@ -29,14 +29,14 @@ using sam::to_reference;
 namespace {
 
 
-// Each eye's corners in the face mesh's numbering (oi/face/landmarks, MediaPipe's), the one on the
+// Each eye's corners in the face mesh's numbering (face/landmarks, MediaPipe's), the one on the
 // image's left first: the left eye's inner (362) and outer (263), the right eye's outer (33) and
 // inner (133), as eyes.mediapipe cuts the eyes' regions.
 constexpr int kCorners[kEyeCount][2] = {{362, 263}, {33, 133}};
 
 /// Where the head is next to the eye from the face mesh: the eye's corners' midpoint, the angle of
 /// the line through them, and how far apart they are.
-bool corners_of(const Output<out::FaceLandmarks>& lm, int eye, HeadPlace& c) {
+bool corners_of(const Output<out::face::Landmarks>& lm, int eye, HeadPlace& c) {
   if (!lm.good()) return false;
   const int a = kCorners[eye][0], b = kCorners[eye][1];
   if (lm->points.count <= std::max(a, b)) return false;
@@ -84,7 +84,7 @@ class IrisCalibration : public Calibration {
                "is (0, 0). Straight ahead: one target (the frames collected; on a file, the next frame), or the "
                "whole file (every frame; openiris2-process --reference). With head = head, the head's place in the "
                "image: the skin around the eye (sam/skin: where it moved, its roll and scale) if at least half the "
-               "samples with the iris have it, else the eye's corners on the face mesh (oi/face/landmarks: their "
+               "samples with the iris have it, else the eye's corners on the face mesh (face/landmarks: their "
                "midpoint, angle and spacing) if as many do; each iris position (and diameter) is first carried into "
                "the head's median place, roll and size over the samples: the head's shift, roll and distance taken "
                "out (not its yaw or pitch). Frame by frame the corners are smoothed (an exponential average, a "
@@ -97,7 +97,7 @@ class IrisCalibration : public Calibration {
     size_ = d.can_use<out::IrisSize>("The iris's width in the image: the scale at the eye.");
     ellipse_ = d.can_use<out::IrisEllipse>("Its major axis, when no step gives the iris's width.");
     skin_ = d.can_use<out::sam::Skin>("Per eye: the skin around it, where the head is with no face (head = head).");
-    landmarks_ = d.can_use<out::FaceLandmarks>("The eye's corners: where the head is, if no step gives the skin.");
+    landmarks_ = d.can_use<out::face::Landmarks>("The eye's corners: where the head is, if no step gives the skin.");
     d.reads_rig("Each eye's camera: its direction, and whether it sees the eye through a mirror.", true);
     model_ = d.provide<out::sam::ModelGazeIris>("The reference and the scale.");
     angles_ = d.provide<out::GazeAngles>("Fick angles, deg, relative to the reference.");
@@ -362,7 +362,7 @@ class IrisCalibration : public Calibration {
 
   Param<std::string> head_;
   In<out::sam::Skin> skin_;
-  In<out::FaceLandmarks> landmarks_;
+  In<out::face::Landmarks> landmarks_;
   In<out::IrisCenter> center_;
   In<out::IrisSize> size_;
   ModelOut model_;

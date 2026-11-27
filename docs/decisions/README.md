@@ -559,3 +559,4 @@ in the spec and the code. Quotes of the PI in italics. "Revises [D12](012-slug.m
 | [D505](505-species-numbers-on-b-and-version-2.md) | 2026-11-24 | The species' numbers follow the core's eye model: the rest center B, version 2, R as typed | SPECIES-SPEC 9; SPECIES-SPEC 2; 8.5.4 |
 | [D506](506-live-side-made-again-sync-never-stops.md) | 2026-11-25 | While tracking, the steps are changed by making the live side's data again; the sync thread never stops and holds the frame sets meanwhile | SPEC 7.3; UI-SPEC 4 |
 | [D507](507-engine-drops-the-old-text-protocol.md) | 2026-11-26 | The engine drops the old OpenIris text protocol; a translator on the client side is a later, separate piece | SPEC 14.2; SPEC 21; SPEC 5; ENGINE-SPEC 4; ENGINE-SPEC 7.1 |
+| [D508](508-face-outputs-are-not-core.md) | 2026-11-27 | The face's outputs are not core: `oi/face/*` becomes `face/*`, a library of its own compiled into the core | 3.6; 3.10; SPEC 10.1 |

@@ -574,7 +574,6 @@ their own (`oi/pupil/center`), so a step reads exactly what it uses
 | `oi/eye` | `center`: where the eye's center of rotation is in the image | — |
 | `oi/head` | `orientation`, `position` (the head in the world), `slip` (moved against its cameras), `tracker_pose`, `camera_pose` (as a tracker or a camera gives it) | Head model (each eye's place), head reference (a tracker's rest) |
 | `oi/gaze` | Each eye's `angles`, `direction`, `eye_orientation`, `screen_point`, `world`; both eyes' `conjugate_angles`, `conjugate_screen_point`, `vergence`; `reference` (another tracker's gaze) | Eye model, gaze maps |
-| `oi/face` | `detection`, `landmarks` (webcams) | — |
 | `oi/eyes` | `embedding`: a network's numbers for both eyes | — |
 | `oi/target` | Where a file says the subject's target was | — |
 
@@ -588,7 +587,8 @@ Each output also has a **status**, and a **quality** when its definition says wh
 `dpi/p4`, and its calibration reads it. Core outputs promise more: standard columns in every
 recording, built-in support in the interface, and changes only with a new version
 ([PLUGINS-SPEC 3.6](PLUGINS-SPEC.md#36-core-outputs)). **[open]** The review of the proposed core
-facets, and whether the face's outputs are core.
+facets. The face's outputs (`face/detection`, `face/landmarks`) are not core: they are MediaPipe's,
+in a library of their own, compiled into the core ([D508](../decisions/508-face-outputs-are-not-core.md)).
 
 ### 10.2 Pupil
 
@@ -1695,7 +1695,7 @@ built* where it's described, and planned in the [roadmap](../roadmap.md)). Gathe
 9. **Core columns:** always present, NaN when nothing makes them, or only when a step makes them
    and the record list names them (as built). See [15.3](#153-data-files).
 10. **Common terms (goal 4):** the review of the proposed core outputs in
-    [docs/outputs](../outputs/README.md), whether the face's outputs are core, and the check
+    [docs/outputs](../outputs/README.md), and the check
     against the current BIDS eye-tracking specification. See [10.1](#101-core-measures),
     [15.3](#153-data-files).
 
