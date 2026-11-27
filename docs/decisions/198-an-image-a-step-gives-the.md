@@ -1,0 +1,11 @@
+# D198. An image a step gives; the torsion reference one frame's
+
+- **Date:** 2026-11-19
+- **Who:** the PI
+- **Spec:** [PLUGINS-SPEC 3.2](../spec/PLUGINS-SPEC.md#32-images), [PLUGINS-SPEC 8.5.1](../spec/PLUGINS-SPEC.md#851-torsion-from-the-iris-pattern)
+
+**An image a step gives; the torsion reference one frame's** ([3.2](../spec/PLUGINS-SPEC.md#32-images) (b), [8.5.1](../spec/PLUGINS-SPEC.md#851-torsion-from-the-iris-pattern)): `torsion.iris` gives its iris pattern (`oi/torsion/iris_pattern`); a procedure that reads an image holds each collected frame's, pooled, not copied (the PI: "Pooled, held"); *Set torsion reference* keeps the frame with the most iris seen and the roundest pupil (the PI: "most seen and least distorted … looking as close as possible to the camera"). `Models::complete` goes. Built.
+
+From PLUGINS-SPEC 3.2 ("As built (2026-11-19): (b)", part (b) of the three parts of [D186](186-images-between-steps.md)): an image a step gives is a `StepImage` (width × height numbers, NaN where nothing was seen, `flags`, a status): `v.write(ImageOut)` hands the step this frame's buffer, which each view keeps from frame to frame (`StepImages`), and `v.get(ImageIn)` an earlier step's. A procedure whose component reads an image got each frame's with the frame, by reference: the live thread handed the frame's images to it, the analysis thread kept those of the frames it collected (`TaggedSample::images`, read with `image(in, view)`) and let the others go. A view whose last image is still held takes another from its pool (`StepImagePool`), so nothing is copied and nothing allocated once the pool holds what a procedure keeps (the PI: *"Pooled, held"*). Only procedures with targets got images (not a whole file's teaching). `torsion.iris` samples its pattern straight into `oi/torsion/iris_pattern`; its kept patterns and `Models::complete` went.
+
+Since 2026-11-22 no procedure reads a step's image: the torsion reference keeps the camera's crop ([8.5.1](../spec/PLUGINS-SPEC.md#851-torsion-from-the-iris-pattern), see [D244](244-the-torsion-reference-from-the-3d.md)), a run holds the cameras' images of the frames it asks for ([8.1.1](../spec/PLUGINS-SPEC.md#811-calibration-runs), see [D243](243-calibration-runs.md)), and `TaggedSample::images` went.

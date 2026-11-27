@@ -1,0 +1,352 @@
+# Decision log
+
+The specifications ([docs/spec](../spec/)) state the **current design**, in the present tense, with
+no history. This folder keeps the history: **one small file per decision**, saying what was decided,
+when, by whom, what was considered and not taken, and why. It is append-only and read only to answer
+"why is it like this?" or "did we try X?". Everything else is in the specs.
+
+Only PLUGINS-SPEC has been moved so far; the other specifications still carry their own history
+until they are moved (issue #60).
+
+## Finding a decision
+
+- From a spec: a mark such as `D61` after a rule links to the entry that explains it.
+- From the index below, which lists every entry in the order of its number.
+- With `grep -ril "limbus" docs/decisions`. An entry's *Spec* line names the sections it shaped.
+
+## Adding a decision
+
+A decision edits the spec so that it reads as if it had always been so, and adds an entry here, in the
+same commit. A pending question is a GitHub issue labelled `decision`; answering it closes the issue,
+adds the entry and edits the spec, all in one commit.
+
+Do not edit an old entry to change what was decided. A later decision that changes it gets an entry of
+its own, which says "Revises Dn", and the old entry gets a line "Revised by Dn".
+
+- **File:** `NNN-short-slug.md`, the next number, 3 to 6 words in the slug, saying what was decided.
+- **Number:** D1, D2, ... in the order entries were added to the log. The *Date* is the day the decision
+  was taken, so after the first migration the numbers are not strictly in date order.
+- **Pointer in the spec:** `[D61](../decisions/061-short-slug.md)` after the rule it explains, at most one
+  group per paragraph or list item. A rule that needs no provenance gets none.
+
+An entry:
+
+```
+# D61. What was decided, as a short statement
+
+- **Date:** 2026-11-17
+- **Who:** the PI
+- **Spec:** [PLUGINS-SPEC 8.12](../spec/PLUGINS-SPEC.md#812-...), ...
+- **Was cited as:** PLUGINS-SPEC 8.12 decision 16 (before the log)
+
+The decision and its reasons, the options not taken, what was tried and measured, what it changed
+in the spec and the code. Quotes of the PI in italics. "Revises [D12](012-slug.md)." or
+"Revised by [D90](090-slug.md)." as a sentence.
+```
+
+*Was cited as* appears only on entries made from the numbered decisions the specs used to carry
+("decision 16" of section 8.12); other documents and code comments may still cite them that way.
+
+## Index
+
+| D | Date | Decision | Spec |
+|---|---|---|---|
+| [D1](001-any-plugin-can-publish-outputs-that.md) | 2026-11-08 | Any plugin can publish outputs that later plugins require |  |
+| [D2](002-outputs-are-measures-numbers-kept-or.md) | 2026-11-08 | Outputs are measures (numbers, kept) or images (one frame, passed to later stages) |  |
+| [D3](003-events-are-a-fourth-kind-of.md) | 2026-11-08 | Events are a fourth kind of output, only for consumers |  |
+| [D4](004-outputs-are-named-by-what-they.md) | 2026-11-08 | Outputs are named by what they are, not by the plugin |  |
+| [D5](005-outputs-are-small-facets-with-their.md) | 2026-11-08 | Outputs are small facets with their own IDs |  |
+| [D6](006-core-outputs-defined-by-openiris-2.md) | 2026-11-08 | Core outputs, defined by OpenIris 2 with standard columns and built-in support |  |
+| [D7](007-geometry-types-for-fields-point-ellipse.md) | 2026-11-08 | Geometry types for fields (point, ellipse, radial, profile, polygon) |  |
+| [D8](008-orientations-are-a-quaternion-plus-an.md) | 2026-11-08 | Orientations are a quaternion plus an `euler` field |  |
+| [D9](009-outputs-are-defined-once-in-their.md) | 2026-11-08 | Outputs are defined once in their own JSON files, independent of plugins (as in ROS) |  |
+| [D10](010-each-plugin-declares-everything-settings-inputs.md) | 2026-11-08 | Each plugin declares everything in one `declare()` |  |
+| [D11](011-each-plugin-provides-an-overlay-as.md) | 2026-11-08 | Each plugin provides an overlay as drawing commands | 10 |
+| [D12](012-two-levels-of-description-for-users.md) | 2026-11-08 | Two levels of description, for users and for developers |  |
+| [D13](013-follow-the-dataflow-graph-pattern-and.md) | 2026-11-08 | Follow the dataflow-graph pattern and borrow its vocabulary |  |
+| [D14](014-analysis-plugins-run-in-profile-order.md) | 2026-11-08 | Analysis plugins run in profile order, checked when the profile loads | 18.4 |
+| [D15](015-stage-rates-are-internal-to-the.md) | 2026-11-08 | Stage rates are internal to the stage |  |
+| [D16](016-the-unit-of-eye-processing-is.md) | 2026-11-08 | The unit of eye processing is a view (one eye in one camera) |  |
+| [D17](017-a-views-region-is-four-corners.md) | 2026-11-08 | A view's region is four corners in the camera image |  |
+| [D18](018-a-measures-definition-states-where-it.md) | 2026-11-08 | A measure's definition states where it lives: per view, per eye or per frame set |  |
+| [D19](019-stages-declare-which-pixels-they-read.md) | 2026-11-08 | Stages declare which pixels they read |  |
+| [D20](020-settings-are-in-physical-units-mm.md) | 2026-11-08 | Settings are in physical units (mm, mm², deg/s), never pixels |  |
+| [D21](021-calibration-collect-tagged-samples-fit-models.md) | 2026-11-08 | Calibration: collect tagged samples, fit models, apply on every frame |  |
+| [D22](022-models-are-small-and-separate-eye.md) | 2026-11-08 | Models are small and separate (eye, kappa, gaze, reference, display) |  |
+| [D23](023-calibration-targets-go-through-a-presenter.md) | 2026-11-08 | Calibration targets go through a presenter, local or remote (either side may lead) |  |
+| [D24](024-recording-streams-and-remote-clients-are.md) | 2026-11-08 | Recording, streams and remote clients are consumers | 3.8 |
+| [D25](025-outputs-are-held-at-run-time.md) | 2026-11-08 | Outputs are held at run time in a sample laid out when the profile loads |  |
+| [D26](026-a-sample-is-ready-twice-published.md) | 2026-11-08 | A sample is ready twice: published, then complete |  |
+| [D27](027-column-names-come-from-the-output.md) | 2026-11-09 | Column names come from the output IDs: eye, ID without `oi/`, field path |  |
+| [D28](028-every-recorded-output-has-a-status.md) | 2026-11-09 | Every recorded output has a status column (`held`, `not_tracked` included) |  |
+| [D29](029-remote-samples-tcp-and-udp-are.md) | 2026-11-09 | Remote samples are flat JSON objects keyed like the samples file's columns |  |
+| [D30](030-a-stream-that-names-no-outputs.md) | 2026-11-09 | A stream that names no outputs gets a core set |  |
+| [D31](031-shared-memory-is-self-describing-version.md) | 2026-11-09 | Shared memory is self-describing (version 2) |  |
+| [D32](032-two-basic-sets-infrared-head-fixed.md) | 2026-11-09 | Two basic sets, infrared head fixed and webcam (MediaPipe) | 8.5 |
+| [D33](033-a-third-basic-set-head-mounted.md) | 2026-11-09 | A third basic set, head-mounted and VR |  |
+| [D34](034-head-pose-comes-from-one-box.md) | 2026-11-09 | Head pose comes from one box |  |
+| [D35](035-gaze-comes-from-an-eye-model.md) | 2026-11-09 | Gaze comes from an eye model (globe and cornea spheres plus kappa, per eye) |  |
+| [D36](036-calibration-works-in-gaze-angles-in.md) | 2026-11-09 | Calibration works in gaze angles in the head frame |  |
+| [D37](037-the-eye-model-is-the-default.md) | 2026-11-09 | The eye model is the default calibration | 21.10 |
+| [D38](038-torsion-stages-read-the-eye-model.md) | 2026-11-09 | Torsion stages read the eye model, to undo the iris image's distortion |  |
+| [D39](039-the-iriss-width-in-the-image.md) | 2026-11-09 | The iris's width in the image gives the pixel size at the eye | 8.13 |
+| [D40](040-a-settings-preview-is-declared-as.md) | 2026-11-09 | A setting's preview is declared as data |  |
+| [D41](041-calibration-targets-are-shown-in-one.md) | 2026-11-09 | Calibration targets are shown in one of three places | 8.3 |
+| [D42](042-learned-models-run-with-onnx-runtime.md) | 2026-11-09 | Learned models run with ONNX Runtime, the same on every platform | 16 |
+| [D43](043-every-learned-model-file-is-recorded.md) | 2026-11-09 | Every learned model file is recorded with its SHA-256 |  |
+| [D44](044-feature-vectors-a-networks-embedding-are.md) | 2026-11-09 | Feature vectors (a network's embedding) are outputs of a new field type, `vector` |  |
+| [D45](045-webcam-gaze-from-saccadejs-de-leeuw.md) | 2026-11-09 | Webcam gaze from SaccadeJS (de Leeuw et al.), by a ridge map |  |
+| [D46](046-a-learned-models-preprocessing-is-reproduced.md) | 2026-11-09 | A learned model's preprocessing is reproduced exactly |  |
+| [D47](047-a-slow-stage-runs-inline-like.md) | 2026-11-09 | A slow stage runs inline like any other |  |
+| [D48](048-plugins-are-modules-loaded-when-a.md) | 2026-11-10 | Plugins are modules loaded when a program starts | 17; 21.2 |
+| [D49](049-a-module-is-refused-unless-it.md) | 2026-11-10 | A module is refused unless it was built for the same plugin API |  |
+| [D50](050-installed-copies-load-plugins-at-run.md) | 2026-11-10 | Installed copies load plugins at run time | 17.5 |
+| [D51](051-a-plugins-settings-are-named-after.md) | 2026-11-10 | A plugin's settings are named after where it fits and what it is | 18.7 |
+| [D52](052-a-profile-that-names-something-no.md) | 2026-11-10 | A profile that names something no loaded plugin provides fails to load |  |
+| [D53](053-one-calibration-plugin-for-gaze-by.md) | 2026-11-10 | One calibration plugin for gaze by regression, with N inputs named in its settings |  |
+| [D54](054-the-regression-model-ridge-per-output.md) | 2026-11-10 | The regression model: ridge per output coordinate on standardized inputs | 8.10 |
+| [D55](055-head-and-camera-movement-a-declared.md) | 2026-11-10 | Head and camera movement: a declared invariance by default |  |
+| [D56](056-drift-checks-one-target-between-blocks.md) | 2026-11-10 | Drift checks re-zero the map and report how far gaze was off |  |
+| [D57](057-a-missing-optional-input-uses-a.md) | 2026-11-10 | A missing optional input uses a fallback model fitted without it |  |
+| [D58](058-the-regression-outputs-gaze-angles-per.md) | 2026-11-10 | The regression outputs gaze angles, and the screen point for a screen |  |
+| [D59](059-thin-regression-plugins.md) | 2026-11-10 | Thin regression plugins | 8.6 |
+| [D60](060-calibrations-are-saved-the-user-every.md) | 2026-11-10 | Calibrations are saved: every procedure run writes a file | 8.7 |
+| [D61](061-steps-and-connections-no-slots.md) | 2026-11-10 | Steps and connections, no slots | 18 |
+| [D62](062-output-definitions-load-with-their-module.md) | 2026-11-10 | Output definitions load with their module | 18.10 |
+| [D63](063-no-backward-compatibility.md) | 2026-11-10 | No backward compatibility |  |
+| [D64](064-extra-views-numbered-after-the-eye.md) | 2026-11-10 | An eye's other views are numbered after the eye, not named by camera | 19.4; 15 |
+| [D65](065-subject-parameters-are-each-views-own.md) | 2026-11-10 | An eye's subject parameters are each view's own | 19.4; 19.7 |
+| [D66](066-conjugate-names-both-eyes-together.md) | 2026-11-10 | "Conjugate" is the name for both eyes together | 20.2 |
+| [D67](067-vergence-left-minus-right-signs.md) | 2026-11-10 | Vergence is left minus right: h > 0 converging, v > 0 left eye higher | 20.2 |
+| [D68](068-both-together-mean-of-the-eyes.md) | 2026-11-10 | Both together from two eyes: the mean, until the crossing point is shown better | 20.3 |
+| [D69](069-torsional-vergence-inside-the-vergence-output.md) | 2026-11-10 | Torsional vergence is the `t` of `oi/gaze/vergence`, in Fick angles | 20.2; 20.1 |
+| [D70](070-gaze-outputs-of-the-same-calibration.md) | 2026-11-10 | Both together and vergence are outputs of the same calibration, not a separate step | 20.1; 20.3 |
+| [D71](071-saccades-read-the-binocular-gaze.md) | 2026-11-11 | Saccades read the gaze of both eyes together, always | 7 |
+| [D72](072-saccade-threshold-30-degrees-per-second.md) | 2026-11-11 | The saccade threshold is 30 degrees per second by default | 7 |
+| [D73](073-every-calibration-has-a-default-model.md) | 2026-11-11 | Every gaze calibration has a default model, and one target shifts it | 8.8 |
+| [D74](074-pupil-regression-average-eye-gain.md) | 2026-11-11 | The pupil regression's default is a linear map with an average eye's gain | 8.8 |
+| [D75](075-dpi-default-an-average-eyes-gain.md) | 2026-11-11 | DPI's default is an average eye's gain too | 8.8; 8.8.2 |
+| [D76](076-webcam-network-has-no-default-map.md) | 2026-11-11 | The webcam network has no default map | 8.8 |
+| [D77](077-one-label-for-how-gaze-was-made.md) | 2026-11-11 | How each sample's gaze was made is one label, `basis`, not a label and a number | 8.8 |
+| [D78](078-lights-are-the-rigs-not-cameras.md) | 2026-11-11 | The lights are the rig's, not each camera's | 8.9 |
+| [D79](079-the-rig-and-the-subject.md) | 2026-11-11 | The camera calibration is the rig; the eye model is the subject | 8.9; 8.10 |
+| [D80](080-typed-in-first-a-tool-later.md) | 2026-11-11 | Typed in first; a camera calibration tool later, copied from the old OpenIris's | 8.9; 8.10; 8.14 |
+| [D81](081-settings-rig-draws-the-rig-in-3d.md) | 2026-11-11 | Settings · Rig draws the rig in 3D and edits it | 8.9; 8.10 |
+| [D82](082-rig-saved-with-the-cameras.md) | 2026-11-11 | The rig is saved with the cameras, on their computer | 8.9; 8.10 |
+| [D83](083-each-calibration-has-its-own-signals.md) | 2026-11-11 | Each calibration has its own list of the signals it can use | 8.10 |
+| [D84](084-eye-model-roles-are-the-plan.md) | 2026-11-11 | The eye model's roles are the plan, not the next step | 8.10 |
+| [D85](085-no-common-mode-in-a-regression.md) | 2026-11-11 | No common mode: a regression's inputs go in as they are | 8.10 |
+| [D86](086-regression-terms-linear-by-default.md) | 2026-11-11 | A regression's terms: linear by default, more terms as options | 8.6; 8.10 |
+| [D87](087-rig-parts-fixed-to-world-or-head.md) | 2026-11-11 | Each part of the rig is fixed to the world or to the head | 8.9; 8.10; 8.11 |
+| [D88](088-a-still-head-teaches-no-shift.md) | 2026-11-11 | The shifted copies stay, because a still head teaches a fit nothing about a shift | 8.6; 8.10 |
+| [D89](089-lens-full-model-with-defaults.md) | 2026-11-11 | The lens: room for the full model, with defaults | 8.9; 8.10; 8.12 |
+| [D90](090-a-common-shift-is-a-fit-rule.md) | 2026-11-11 | A common shift of an eye image's points isn't gaze: a rule in the fit | 8.6; 8.10 |
+| [D91](091-dpi-reads-p1-and-p4-as-points.md) | 2026-11-11 | DPI's calibration reads P1 and P4 as two points | 8.5.4; 8.8.2; 8.10 |
+| [D92](092-eye-angles-relative-to-the-head.md) | 2026-11-11 | Each eye's angles are relative to the head, in every rig | 8.11 |
+| [D93](093-headset-world-keeps-gravity-up.md) | 2026-11-11 | A headset's world keeps gravity's up and zeroes only the heading at rest | 8.11 |
+| [D94](094-gaze-in-the-world-is-an-output.md) | 2026-11-11 | Gaze in the world is an output whenever the head's pose is measured | 8.11; 8.12 |
+| [D95](095-the-one-target-also-zeroes-the-head.md) | 2026-11-11 | The eye's one target also zeroes the head | 8.1; 8.11; 8.12; 21.9 |
+| [D96](096-plugins-on-and-off-per-computer.md) | 2026-11-11 | Plugins are turned on and off per computer | 21; 21.3 |
+| [D97](097-a-plugin-is-a-set.md) | 2026-11-11 | A plugin is a set, turned on and off as a whole | 21.1 |
+| [D98](098-off-plugin-profiles-hidden-or-marked.md) | 2026-11-11 | A profile that uses an off plugin: built-in ones hidden, the user's marked | 21.4 |
+| [D99](099-few-plugins-on-at-first.md) | 2026-11-11 | Only a few shipped plugins are on at first | 21.3 |
+| [D100](100-the-core-keeps-one-infrared-path.md) | 2026-11-11 | The core keeps one infrared path that tracks and calibrates | 21.2 |
+| [D101](101-infrared-and-webcam-paths-at-first.md) | 2026-11-11 | On at first: one infrared path and one webcam path; off: no headsets, no DPI | 21.2; 21.3 |
+| [D102](102-a-change-takes-effect-at-once.md) | 2026-11-11 | A change of switch takes effect at once, while not tracking | 21.3 |
+| [D103](103-torsion-stays-in-the-core.md) | 2026-11-11 | Torsion stays in the core | 21.2 |
+| [D104](104-saccades-and-blinks-an-analysis-plugin.md) | 2026-11-11 | Saccades and blinks are an analysis plugin, shipped and on at first | 21.2 |
+| [D105](105-spinnaker-on-sam-and-smoothing-off.md) | 2026-11-11 | The rest of what is on at first: spinnaker and omlab on; sam and smoothing off | 21.2; 21.3 |
+| [D106](106-the-default-calibration-is-per-path.md) | 2026-11-11 | The default calibration is per path | 21.2 |
+| [D107](107-sam-image-mode-with-an-iris-circle.md) | 2026-11-12 | The sam plugin runs SAM 2.1 in image mode and fits the iris circle to the sclera's edge | 16.6 |
+| [D108](108-parallax-each-eye-own-direction.md) | 2026-11-14 | Parallax is taken into account: targets from the point between the eyes, each eye fitted on its own direction | 8.12 |
+| [D109](109-head-gaze-zero-is-parallel.md) | 2026-11-14 | Gaze relative to the head: zero is looking parallel, in every rig; gaze on the screen is its own convention | 8.12 |
+| [D110](110-eyes-places-default-from-the-rig.md) | 2026-11-14 | The eyes' places: a strong default from the rig, which some calibration models may change | 8.12 |
+| [D111](111-head-fixed-head-is-the-rigs.md) | 2026-11-14 | A head-fixed setup's head is the rig's: first with no step, then as `head.fixed` | 8.12; 8.5 |
+| [D112](112-the-rigs-eyes-are-approximate.md) | 2026-11-14 | The rig's eyes are approximate; their exact place is calibrated | 8.12 |
+| [D113](113-sensors-are-sources-of-their-own.md) | 2026-11-14 | Sensors are sources, not a plugin type of their own; devices proposed to give them | 9.2; 13 |
+| [D114](114-dpi-ships-with-openiris-2.md) | 2026-11-14 | DPI ships with OpenIris 2, off at first, with its profiles in its own folder | 22.5; 22.4 |
+| [D115](115-dpi-credit-only.md) | 2026-11-14 | DPI: credit only | 22.5 |
+| [D116](116-plugin-interface-favors-performance.md) | 2026-11-14 | The plugin interface favors performance: no stable binary interface | 22; 22.3 |
+| [D117](117-by-hand-places-globe-cornea-and-kappa.md) | 2026-11-15 | A calibration by hand: the globe's center and size dragged, the cornea slid along the axis, kappa typed | 8.8.1 |
+| [D118](118-one-frame-per-eye-placed-by-hand.md) | 2026-11-15 | By hand takes one frame per eye; other frames only to look | 8.8.1 |
+| [D119](119-by-hand-starts-from-the-glints.md) | 2026-11-15 | By hand, with glints, starts from them, checked and moved by hand | 8.8.1 |
+| [D120](120-kappa-typed-in-by-hand-only.md) | 2026-11-15 | By hand, kappa is typed in only, 5° nasal by default | 8.8.1 |
+| [D121](121-one-target-after-by-hand-moves-the-globe.md) | 2026-11-15 | One target after a placement by hand moves the globe and records how far off it was | 8.8.1; 8.8 |
+| [D122](122-by-hand-is-an-alternative-to-the-grid.md) | 2026-11-15 | By hand is an alternative to the 9-target calibration, not something that works with it | 8.8.1 |
+| [D123](123-a-reference-eye-position-with-its-images.md) | 2026-11-15 | A reference eye position, with its images, from the frame placed on | 8.8.1; 8.7 |
+| [D124](124-screen-gaze-in-mm-and-pixels.md) | 2026-11-15 | Gaze on the screen is in the screen's units: mm from its center and pixels, no degrees | 8.12; 9.2 |
+| [D125](125-separate-tolerances-not-one-per-rig.md) | 2026-11-15 | One tolerance per rig or separate numbers: separate, for now | 8.12 |
+| [D126](126-eye-model-alone-places-the-eyes.md) | 2026-11-15 | Only the 3D eye model's calibration places the eyes, by every procedure | 8.12 |
+| [D127](127-an-eyes-place-is-three-numbers.md) | 2026-11-15 | Every eye's place is three numbers, in every rig, and the head's roll is not forgotten | 8.12 |
+| [D128](128-reprocessing-reads-a-sensor-as-live.md) | 2026-11-15 | Reprocessing reads a sensor as live does, for now | 9.2; 23 |
+| [D129](129-varjo-head-pose-is-its-own-source.md) | 2026-11-15 | Varjo's head pose is a source of its own | 9.2; 9.1 |
+| [D130](130-the-first-real-sensor-is-varjo.md) | 2026-11-15 | The first real sensor is the Varjo headset | 9.2 |
+| [D131](131-torsion-reworked-after-its-first-run.md) | 2026-11-15 | Torsion reworked after its first run on real irises | 8.5.1 |
+| [D132](132-profiles-live-in-their-plugins.md) | 2026-11-15 | A profile that uses a plugin comes with that plugin | 22.4 |
+| [D133](133-latency-test-and-tools-as-plugins.md) | 2026-11-15 | The latency test, and tools as plugins: left open | 22.8 |
+| [D134](134-one-pipeline-clock-streams-beside-it.md) | 2026-11-15 | One pipeline clock, streams beside it, and steps that declare their window | 23.3; 23.6 |
+| [D135](135-the-step-declares-its-own-window.md) | 2026-11-15 | The step declares its own window | 23.3 |
+| [D136](136-an-eyelid-step-under-a-millisecond.md) | 2026-11-15 | An eyelid step for infrared cameras, under a millisecond, and the first test of the window of the past | 24; 24.1 |
+| [D137](137-the-lids-shape-as-three-points.md) | 2026-11-15 | The lids' shape is three points each: the two corners and the lid's extreme | 24.2 |
+| [D138](138-lids-found-every-frame-not-matched.md) | 2026-11-15 | Nothing is matched between frames: each lid is found in every frame, by what most columns agree on | 24.3; 24.6 |
+| [D139](139-memory-first-then-the-eyelid-step.md) | 2026-11-15 | The core's window of the past first, then the eyelid step on it | 23.8 |
+| [D140](140-no-eyelid-lookahead-for-now.md) | 2026-11-15 | The eyelid step has no lookahead, when reprocessing either, for now | 24.4; 24.7 |
+| [D141](141-mascara-an-option-of-rendered-eyes.md) | 2026-11-15 | Mascara: thick, dark lashes as an option of the rendered eyes | 24.5; 24.9 |
+| [D142](142-targets-are-fick-angles-not-symmetric.md) | 2026-11-16 | Targets are Fick angles, not angles symmetric in horizontal and vertical | 8.3 |
+| [D143](143-separate-torsion-and-raw-torsion-panels.md) | 2026-11-16 | Separate panels in the Monitor for torsion in 3D and raw torsion | 8.5.2 |
+| [D144](144-reference-away-from-primary-is-discounted.md) | 2026-11-16 | A reference away from primary position is discounted by Listing's law | 8.5.2; 8.5.1 |
+| [D145](145-saved-calibrations-match-the-steps-in-use.md) | 2026-11-16 | A saved calibration is matched to the steps in use, with a choice when they differ | 8.7 |
+| [D146](146-calibrate-by-hand-as-third-procedure.md) | 2026-11-16 | Calibrate by hand is the 3D eye model's third procedure, not a plugin of its own | 8.8.1 |
+| [D147](147-iris-set-in-calibrate-not-eyes.md) | 2026-11-16 | The iris is set in Calibrate, not in the Eyes tab | 8.13 |
+| [D148](148-iris-width-locked-while-calibrated.md) | 2026-11-16 | The iris width was locked while calibrated, then not | 8.13 |
+| [D149](149-torsion-has-no-iris-radius.md) | 2026-11-16 | Torsion has no iris radius of its own | 8.13; 8.5.1; 24.3 |
+| [D150](150-no-iris-size-in-eyes-tab.md) | 2026-11-16 | No iris size in the Eyes tab | 8.13 |
+| [D151](151-a-basic-iris-step-gives-the-outline.md) | 2026-11-16 | A basic iris step gives the iris's outline from the eye model (draft) | 8.13.1 |
+| [D152](152-torsion-rings-around-the-outlines-center.md) | 2026-11-16 | Torsion's rings go around the iris outline's center | 8.13.1; 8.5.1; 8.5.2 |
+| [D153](153-the-iriss-true-width-is-set.md) | 2026-11-16 | The iris's true width is set by hand | 8.13 |
+| [D154](154-rendered-eyes-in-the-core.md) | 2026-11-16 | The rendered eyes are in the core, beside the basic synthetic eyes | 21.2 |
+| [D155](155-analysis-components-stay-a-kind-apart.md) | 2026-11-16 | Analysis components stay a kind of their own, apart from steps with windows | 23.1; 23.8 |
+| [D156](156-lookaheads-live-as-a-declared-delay.md) | 2026-11-16 | Lookaheads live, as a declared delay | 23.3; 23.4 |
+| [D157](157-a-longer-lookahead-only-when-reprocessing.md) | 2026-11-16 | A step may declare a longer lookahead used only when reprocessing | 23.3 |
+| [D158](158-streams-in-their-own-file-and-the-samples.md) | 2026-11-16 | A stream in its own file, and the value each frame set read in the samples file too | 23.3 |
+| [D159](159-streams-reach-remote-clients-at-their-rate.md) | 2026-11-16 | Streams reach remote clients at their own rate, subscribed by name | 23.3 |
+| [D160](160-the-lids-held-to-a-sphere-on-the-model.md) | 2026-11-16 | On an eye model each lid is held to a sphere around the eye and to the corners | 24.10 |
+| [D161](161-the-lid-corners-found-and-moved-by-hand.md) | 2026-11-16 | The eye's corners: found by the step, moved by hand if wrong | 24.10 |
+| [D162](162-one-lid-sphere-bigger-than-the-globe.md) | 2026-11-16 | One lid sphere, a little bigger than the globe | 24.10 |
+| [D163](163-lids-on-the-globe-only-with-a-model.md) | 2026-11-16 | The lids on the globe only with an eye model that was fitted or placed | 24.10 |
+| [D164](164-each-lids-elevation-in-degrees-too.md) | 2026-11-16 | Each lid's elevation in degrees, and the opening, as fields of the opening | 24.10 |
+| [D165](165-sample-videos-eye-models-placed-by-claude.md) | 2026-11-16 | The sample videos' eye models, placed by Claude from their frames | 24.10 |
+| [D166](166-the-corners-looked-worst-test-first.md) | 2026-11-16 | The corners looked worst in the tracking, so they were tested first | 24.10 |
+| [D167](167-corners-beyond-the-image-placed-by-hand.md) | 2026-11-16 | Corners a video does not show are placed by hand, beyond the image's edge | 24.10 |
+| [D168](168-a-fuller-arch-its-fullness-fitted.md) | 2026-11-16 | A fuller arch, its fullness fitted; each lid's peak over where the eye points | 24.10 |
+| [D169](169-the-rig-is-known.md) | 2026-11-17 | The rig is known: what is not known is the head's pose in it | 8.12 |
+| [D170](170-head-distance-yaw-pitch-assumed.md) | 2026-11-17 | The head's distance, yaw and pitch are typed in or assumed | 8.12 |
+| [D171](171-head-place-and-roll-from-eyes.md) | 2026-11-17 | The head's other two translations and its roll come from the eye models; the camera's direction is the rig's | 8.12 |
+| [D172](172-track-slip-first-then-follow-head.md) | 2026-11-17 | Track the slip first, then follow the head: the eye's center in the image, then the eye models moved with it | 8.12 |
+| [D173](173-first-glint-nearest-bright-spot.md) | 2026-11-17 | The first glint is the nearest of the spots with at least a quarter of the brightest's light | 8.12 |
+| [D174](174-build-the-head-pose-simply-first.md) | 2026-11-17 | Build the head pose, even if simple: `head.pose` first, then the head out of the calibrations | 8.12; 8.11 |
+| [D175](175-the-largest-pupil-is-the-iris.md) | 2026-11-17 | The largest pupil is the iris | 8.13; 24.3 |
+| [D176](176-a-profile-with-a-step-whose.md) | 2026-11-17 | A profile with a step whose plugin isn't here loads | 21.4 |
+| [D177](177-torsion-draws-only-its-spoke.md) | 2026-11-17 | Torsion draws only its spoke | 10 |
+| [D178](178-the-globes-in-3d-rigid-with.md) | 2026-11-17 | The globes in 3D, rigid with the head | 8.12 |
+| [D179](179-the-head-is-fixed-or-measured.md) | 2026-11-17 | The head is fixed or measured, never calibrated; only the slip is predicted | 8.12 |
+| [D180](180-eye-model-one-chain-of-poses.md) | 2026-11-18 | The eye model in one chain of poses: the model moved by the poses, not by a linear shift | 8.12 |
+| [D181](181-no-eye-distance-setting-in-the-rig.md) | 2026-11-18 | No eye distance setting in the rig | 8.14; 8.12 |
+| [D182](182-the-head-model-is-its-own-model.md) | 2026-11-18 | The head model is a model of its own | 8.14; 8.12 |
+| [D183](183-eye-distance-slider-for-display-only.md) | 2026-11-18 | An eye-distance slider in Settings · Rig, for display only | 8.14 |
+| [D184](184-a-model-is-an-output-and.md) | 2026-11-18 | A model is an output and an input, as a measure is | 3.3 |
+| [D185](185-the-cameras-models-and-the-head.md) | 2026-11-18 | The cameras' models and the head model, in place of the rig | 8.14; 8.9 |
+| [D186](186-images-between-steps.md) | 2026-11-18 | Images between steps | 3.2 |
+| [D187](187-fixations-rough-gaze-through-an-average-eye.md) | 2026-11-19 | On fixations, the rough gaze is the calibration's, else the pupil through an average eye | 8.8.3 |
+| [D188](188-targets-suggested-from-the-grid.md) | 2026-11-19 | On fixations, the targets typed in start from the grid's targets as suggestions | 8.8.3 |
+| [D189](189-settings-rig-does-not-draw-a-head.md) | 2026-11-19 | Settings · Rig does not draw a head | 8.14 |
+| [D190](190-each-cameras-full-pose.md) | 2026-11-19 | Each camera's full pose | 8.14 |
+| [D191](191-eyelids-in-the-realistic-goggles-profile.md) | 2026-11-19 | Eyelids in the realistic goggles' profile; two unused definitions and a field type go |  |
+| [D192](192-a-calibration-files-steps-only-those.md) | 2026-11-19 | A calibration file's steps: only those that feed what it read count | 8.7 |
+| [D193](193-the-iris-steps-always-give-the.md) | 2026-11-19 | The iris steps always give the pupil's center, the iris's; `iris_as_pupil` and the pupil size they gave go |  |
+| [D194](194-n-targets-on-a-files-fixations.md) | 2026-11-19 | N targets on a file's fixations | 8.8.3 |
+| [D195](195-sinks-connect-as-steps-do-the.md) | 2026-11-19 | Sinks connect as steps do; the Data pipeline still draws them apart, with no lines | 3.8 |
+| [D196](196-kappa-a-turn-fixed-in-the.md) | 2026-11-19 | Kappa a turn fixed in the eye; Listing's law | 8.5; 8.5.1 |
+| [D197](197-torsion-is-the-cameras-the-calibration.md) | 2026-11-19 | Torsion is the camera's; the calibration gives the head's | 8.5.1 |
+| [D198](198-an-image-a-step-gives-the.md) | 2026-11-19 | An image a step gives; the torsion reference one frame's | 3.2; 8.5.1 |
+| [D199](199-images-and-regions-are-inputs-and.md) | 2026-11-19 | Images and regions are inputs and outputs | 3.2 |
+| [D200](200-the-cameras-model-the-sources-output.md) | 2026-11-19 | The cameras' model, the source's output | 8.14 |
+| [D201](201-the-lights-stay-the-rigs.md) | 2026-11-19 | The lights stay the rig's | 8.14 |
+| [D202](202-the-eye-model-owns-its-shape.md) | 2026-11-20 | The eye model owns its shape; the glints measure the cornea; the pixel size follows the depth | 8.5; 8.8.1; 8.12 |
+| [D203](203-the-models-camera-follows-the-head.md) | 2026-11-20 | The model's camera follows the head as one rotation | 8.12 |
+| [D204](204-one-pose-type-one-camera-one.md) | 2026-11-20 | One pose type, one camera, one vector | 8.12 |
+| [D205](205-the-eye-model-in-3d-through.md) | 2026-11-20 | The eye model in 3D, through the camera's lens | 8.5.3 |
+| [D206](206-the-readers-through-the-eye-in.md) | 2026-11-20 | The readers through the eye in 3D | 8.5.3 |
+| [D207](207-the-eyes-corners-are-typical-until.md) | 2026-11-20 | The eye's corners are typical until moved | 24.10 |
+| [D208](208-a-calibrations-targets-in-the-samples.md) | 2026-11-20 | A calibration's targets in the samples' own time | 8 |
+| [D209](209-which-eye-sees-each-target.md) | 2026-11-20 | Which eye sees each target: one run setting, `calibration.eyes` | 20.4 |
+| [D210](210-placing-by-hand-stays-in-2d.md) | 2026-11-21 | Placing by hand stays in the image, in 2D; the 3D is what the typed or default distance gives | 8.5.3; 8.8.1 |
+| [D211](211-calibrate-by-hand-uses-the-live-eye-display.md) | 2026-11-21 | Calibrate by hand uses the same display as the live eye overlay, unclipped, with the corners | 8.8.1; 8.5.3 |
+| [D212](212-fixations-by-center-not-a-dispersion-window.md) | 2026-11-21 | Fixations are found by distance from the running center, not by a dispersion window | 8.8.3 |
+| [D213](213-both-eyes-fitted-as-one-rigid-model.md) | 2026-11-21 | Both eyes fitted together as one rigid 3D model, from the lines of sight meeting | 8.8.4; 8.8.5 |
+| [D214](214-joint-fit-holds-what-data-cannot-tell.md) | 2026-11-21 | The joint fit fits only what the data determine; the rest is held, each globe by its own iris | 8.8.4 |
+| [D215](215-one-fit-several-kinds-of-evidence.md) | 2026-11-21 | One eye model, one fit, with each kind of evidence weighed by its own spread | 8.8.5; 8.8.4 |
+| [D216](216-each-procedure-updates-what-it-determines.md) | 2026-11-21 | Each procedure updates what its evidence determines; the model in effect is the prior for the rest | 8.8.5 |
+| [D217](217-straight-ahead-is-the-median-gaze.md) | 2026-11-21 | Without a target, straight ahead is the eyes' median gaze, along the rig's forward axis | 8.8.5 |
+| [D218](218-one-target-shifts-the-globes.md) | 2026-11-21 | One target shifts the globes, for the head having moved against the cameras | 8.8.5 |
+| [D219](219-pupil-size-as-a-kappa-slope.md) | 2026-11-21 | The pupil's size as a variable kappa angle: a reference kappa plus a slope with size (later) | 8.8.5 |
+| [D220](220-face-position-between-the-eyes.md) | 2026-11-21 | The face's position is the point between the eyes, not the nose tip | 8.12 |
+| [D221](221-the-demo-videos-torsion-reference-the.md) | 2026-11-21 | The demo videos' torsion reference, the best of frames 190 to 240 | 8.5.1 |
+| [D222](222-one-kind-of-calibration-file-a.md) | 2026-11-21 | One kind of calibration file, a run's: its models and the data they were fitted on | 8.7 |
+| [D223](223-the-realistic-profiles-window-shows-both.md) | 2026-11-21 | The realistic profile's window shows both lids; the skin's level from skin | 24.3 |
+| [D224](224-calibrate-by-hand-starts-from-the.md) | 2026-11-21 | Calibrate by hand starts from the first glint and the nearest light | 8.8.1 |
+| [D225](225-gaze-errors-are-angles-one-display.md) | 2026-11-21 | Gaze errors are angles; one display distance |  |
+| [D226](226-one-glint-model-one-set-of.md) | 2026-11-21 | One glint model; one set of constants | 8.5.3; 8.8.1 |
+| [D227](227-a-grids-correction-only-when-chosen.md) | 2026-11-21 | A grid's correction only when chosen | 8.5; 8.8 |
+| [D228](228-torsion-only-with-an-eye-model.md) | 2026-11-21 | Torsion only with an eye model | 8.5.1; 8.5.2; 8.7 |
+| [D229](229-torsion-through-the-cornea-the-eye.md) | 2026-11-21 | Torsion through the cornea; the eye model fitted by the iris, as an experiment | 8.5.1 |
+| [D230](230-the-eye-model-on-the-image.md) | 2026-11-21 | The eye model on the image | 8.5.3; 10 |
+| [D231](231-both-eyes-together-need-every-eye.md) | 2026-11-21 | Both eyes together need every eye calibrated | 20.3 |
+| [D232](232-plugins-and-their-components.md) | 2026-11-21 | Plugins and their components | 18.1; 21.1 |
+| [D233](233-torsions-rings-on-the-iriss-tissue.md) | 2026-11-21 | Torsion's rings on the iris's tissue | 8.5.1 |
+| [D234](234-debug-images-and-debug-mode.md) | 2026-11-21 | Debug images and debug mode | 10; 8.5.1 |
+| [D235](235-the-eye-models-overlay-is-the.md) | 2026-11-21 | The eye model's overlay is the model, not data | 8.5.3; 10 |
+| [D236](236-a-grids-correction-deleted.md) | 2026-11-21 | A grid's correction deleted | 8.5 |
+| [D237](237-shape-and-kappa-not-set-by-hand.md) | 2026-11-22 | The eye's shape and kappa are not set by hand; Advanced shows them to type in | 8.8.1 |
+| [D238](238-iris-fit-from-the-frames-alone.md) | 2026-11-22 | The iris fit's reference comes from the frames alone, and the tests use the app's own steps | 8.8.4; 8.5.1 |
+| [D239](239-iris-circle-stays-on-the-pupil.md) | 2026-11-22 | The iris circle in Calibrate by hand is round and stays on the pupil | 8.13 |
+| [D240](240-an-iris-size-procedure-replaced.md) | 2026-11-22 | An Iris size procedure, built and replaced the same day | 8.13 |
+| [D241](241-the-eyelids-scale-from-the-iriss.md) | 2026-11-22 | The eyelids' scale from the iris's true size, and which corners | 24.3; 24.10 |
+| [D242](242-from-eye-movements-a-procedure.md) | 2026-11-22 | From eye movements, a procedure | 8.8.4 |
+| [D243](243-calibration-runs.md) | 2026-11-22 | Calibration runs | 8.1.1 |
+| [D244](244-the-torsion-reference-from-the-3d.md) | 2026-11-22 | The torsion reference from the 3D eye model | 8.5.1 |
+| [D245](245-the-iris-as-it-looks-in.md) | 2026-11-22 | The iris as it looks, in pixels | 8.13 |
+| [D246](246-the-simulated-subject-once.md) | 2026-11-22 | The simulated subject, once | 8.12 |
+| [D247](247-the-cameras-stage.md) | 2026-11-22 | The Cameras stage | 8.14 |
+| [D248](248-no-typical-iris-setting-the-screen.md) | 2026-11-22 | No typical iris setting; the screen the rig's; how a camera is known read-only | 8.13; 8.14 |
+| [D249](249-with-the-printed-dot-grid.md) | 2026-11-22 | With the printed dot grid | 8.14; 8.9 |
+| [D250](250-nothing-changes-while-a-recording-records.md) | 2026-11-23 | Nothing that defines a recording's data changes while it records | 8.7 |
+| [D251](251-rig-kept-with-the-profile.md) | 2026-11-23 | The rig is kept with the profile, not with the cameras on the computer | 8.9; 8.14; 8.15 |
+| [D252](252-the-fits-do-not-read-the-iris.md) | 2026-11-23 | The fits (1 target, the grid) do not read the iris | 8.13; 8.14 |
+| [D253](253-iris-calibration-changes-only-the-focal-length.md) | 2026-11-23 | The iris calibration of a camera changes only its focal length | 8.14 |
+| [D254](254-camera-calibration-is-for-the-whole-rig.md) | 2026-11-23 | Camera calibration is for the whole rig, not per camera | 8.14 |
+| [D255](255-center-shown-again-first-target-longer.md) | 2026-11-23 | The center is shown again last, and the first target stays longer | 20.4 |
+| [D256](256-two-centers-as-one-reach-ratio.md) | 2026-11-24 | The eye's two centers, as one parameter: the vertical-to-horizontal reach ratio | 8.5.3; 8.5.4 |
+| [D257](257-whole-body-moves-with-the-gaze.md) | 2026-11-24 | The whole body moves with the gaze, from the start, not the pupil alone | 8.5.3 |
+| [D258](258-globe-center-follows-the-horizontal-gaze.md) | 2026-11-24 | The globe's center follows the horizontal part of the gaze: no Fick or Helmholtz chain, no second parameter | 8.5.3 |
+| [D259](259-head-pose-in-six-dimensions-with-widths.md) | 2026-11-24 | The head is a pose in all six dimensions, a width saying which are fitted | 8.5.3 |
+| [D260](260-eyes-distance-is-a-multiple-of-r.md) | 2026-11-24 | The eyes' distance is the eyes' own, a multiple of the eyeball's radius | 8.5.3 |
+| [D261](261-relative-angles-survive-wrong-absolutes.md) | 2026-11-24 | Relative angles survive wrong absolutes; who absorbs what is said where it is reported | 8.5.3 |
+| [D262](262-millimeters-and-pixels-never-ratios.md) | 2026-11-24 | What a person sees is millimeters and pixels, never ratios | 8.5.3; 8.5.4 |
+| [D263](263-kinematics-about-the-visual-axis.md) | 2026-11-24 | The kinematics are about the visual axis | 8.5.3 |
+| [D264](264-head-tolerances-in-the-rig-settings.md) | 2026-11-24 | The head's tolerances are the rig's settings, with a Head card in the Rig tab | 8.5.3 |
+| [D265](265-outlier-groups-left-out-and-reported.md) | 2026-11-24 | Outlier groups are left out of the joint fit, and reported | 8.5.3 |
+| [D266](266-pupil-range-in-the-eye-population.md) | 2026-11-24 | The eye population carries the real pupil's smallest and largest diameter | 8.5.4 |
+| [D267](267-eye-sizes-are-shares-of-the-radius.md) | 2026-11-24 | The sizes an eye has are shares of its radius, not millimeters | 8.5.4 |
+| [D268](268-the-calibration-record.md) | 2026-11-24 | The calibration record | 8.7 |
+| [D269](269-the-rig-on-the-settings-snapshot.md) | 2026-11-24 | The rig on the settings' snapshot; what each camera sees is a rig setting | 8.14 |
+| [D270](270-r-is-the-globes-radius-the.md) | 2026-11-24 | R is the globe's radius; the pupil is in the limbus's plane | 8.5.4 |
+| [D271](271-the-eyes-priors-as-ratios-the.md) | 2026-11-24 | The eye's priors as ratios; the head-level fit; the eye population | 8.5.3; 8.5.4; 8.14 |
+| [D272](272-the-portrait-the-eye-model-tab.md) | 2026-11-24 | The portrait: the Eye model tab renders the kind of eye | 8.5.4 |
+| [D273](273-dpi-reads-the-populations-lens-p1.md) | 2026-11-24 | DPI reads the population's lens: P1 and P4 from the optics | 8.5.4 |
+| [D274](274-r-changes-only-when-r-is.md) | 2026-11-24 | R changes only when R is typed; the cornea's center follows | 8.5.4 |
+| [D275](275-one-target-has-two-names-by-state.md) | 2026-11-25 | One target has two names, by state: Calibrate, 1 target, then Drift correction | 8.8 |
+| [D276](276-a-placed-model-records-drift-too.md) | 2026-11-25 | A model a one target placed records drift too; the head's move is from the calibration | 8.8 |
+| [D277](277-lights-change-while-tracking.md) | 2026-11-25 | The lights can be added and changed while tracking | 8.9 |
+| [D278](278-a-correction-keeps-the-model.md) | 2026-11-25 | A calibration fits a model and takes a reference moment; a correction keeps the model and re-takes the references | 8.11 |
+| [D279](279-head-depth-tolerance-one-variability.md) | 2026-11-25 | The head's depth: one variability, held by a calibration, used by a correction | 8.5.3; 8.11 |
+| [D280](280-a-correction-keeps-a-displacement-sample.md) | 2026-11-25 | A correction keeps a sample of the head's displacement | 8.11; 8.12 |
+| [D281](281-the-corneas-cap-is-for-tracking.md) | 2026-11-25 | The cornea's cap is for tracking, not for the fit | 8.5.3 |
+| [D282](282-one-glint-search-in-millimeters.md) | 2026-11-25 | One glint search, in millimeters | 8.5.3 |
+| [D283](283-the-luminance-behind-the-calibrations-targets.md) | 2026-11-25 | The luminance behind the calibration's targets is a setting, and can vary | 8.4; 8.5.3 |
+| [D284](284-the-pupils-size-is-a-term.md) | 2026-11-25 | The pupil's size is a term of the eye model | 8.5.3 |
+| [D285](285-p4-looks-the-way-p1-and.md) | 2026-11-25 | P4 looks the way P1 and the glint stage do; the search shows in the Eyes tab; "window" is "measuring" | 8.5.3 |
+| [D286](286-calibrate-by-hand-the-globes-size.md) | 2026-11-25 | Calibrate by hand: the globe's size is its radius, the cornea's center following | 8.8.1 |
+| [D287](287-the-lights-glints-found-together-the.md) | 2026-11-25 | The lights' glints found together; the pattern's center is the mean of their glints | 8.5.3 |
+| [D288](288-rig-is-settings-sources-deliver-frames.md) | 2026-11-26 | The rig is settings and sources deliver frames: the smaller design | 8.15; 8.14 |
+| [D289](289-simulators-take-eye-and-rig-from-settings.md) | 2026-11-26 | A simulator is an eye from the settings, a camera pose with the lights, and rendering | 8.15 |
+| [D290](290-one-glint-detector-p1-is-the.md) | 2026-11-26 | One glint detector: P1 is the core's `glints.blob` | 8.5.3 |
+| [D291](291-the-glint-stage-draws-where-the.md) | 2026-11-26 | The glint stage draws where the model expects each glint, as P4 does, from no output | 10 |
+| [D292](292-no-measuring-radii-a-glint-and.md) | 2026-11-26 | No measuring radii: a glint and P4 are measured on their own pixels | 8.5.3 |
+| [D293](293-one-box-for-the-slip-the.md) | 2026-11-26 | One box for the slip: the slip estimator | 8.12 |
+| [D294](294-p4-has-its-own-level-relative.md) | 2026-11-26 | P4 has its own level, relative to the pupil's brightness | 8.5.3 |
+| [D295](295-p4-a-resampled-centroid-three-tries.md) | 2026-11-26 | P4: a resampled centroid, three tries, the excluded pixels shaded in the zoom; the P3 limit stays |  |
+| [D296](296-step-0-of-8-15-built.md) | 2026-11-26 | Step 0 of 8.15 built: what a camera used is on its frame, and it reports what it applied | 8.15 |
+| [D297](297-latency-test-is-a-tool-not-a-profile.md) | 2026-11-26 | The latency test is a tool in the main menu, not a profile; plugins can add tools | 21.1; 22.4; 22.8; 7 |
+| [D298](298-sync-cut-rig-is-the-profiles.md) | 2026-11-26 | The sync is cut: the rig is the profile's, what a camera sees has declared defaults, a file's reader gives its file's rig | 8.15; 8.9 |
+| [D299](299-rendered-eyes-draw-the-rigs-cameras.md) | 2026-11-26 | The rendered eyes draw the rig's cameras and lights, handed to them at Start; every camera draws every light | 8.15 |
