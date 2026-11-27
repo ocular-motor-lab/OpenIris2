@@ -36,10 +36,10 @@ several-lights and interface tests and three DPI tests that calibrate or track. 
 - **The pupil threshold, for the goggles (all of them but the DPI bench's: fourteen, with the DPI goggles test).** With every light lighting every eye, even indirectly, the picture is brighter and the shaded lids join the pupil's dark disc
   at 60. With the threshold at 40 in the goggles profiles (as the three-camera and five-camera rendered profiles have it; the other eyes' profiles are made from the first) and the beam at 37°,
   they pass again, the DPI goggles test at its original 12 frames. Choosing the threshold from the picture is issue #77.
-- **The pair of lights not being equal, for the DPI bench.** The bench's pupil threshold is 30 already. Aimed at its own eye, the other eye's light reaches this eye 11° off its axis
-  (0.95 of its intensity), and the DPI P4 is the brightness-weighted center of its spots, so a pair that is not equal moves it: *gaze.dpi calibrates* and *the eye model against the regression it replaced* fail
-  every time, and *one target and an average eye* and *P1 and P4 looked for where the eye model puts them* in some runs. With both lights aimed at the point between the eyes (each eye lit alike) the
-  calibration tests pass; that is not applied.
+- **The pair of lights not being equal, for the DPI bench.** The bench's pupil threshold is 30 already. Its profile carried the two LEDs of the old per-eye cameras, each aimed at its own eye; the other
+  eye's light reached this eye 11° off its axis (0.95 of its intensity), and the DPI P4 is the brightness-weighted center of its spots, so a pair that is not equal moved it: *gaze.dpi calibrates* and *the eye
+  model against the regression it replaced* failed every time, and *one target and an average eye* and *P1 and P4 looked for where the eye model puts them* in some runs. **The DPI bench has one light** (the PI),
+  on the midline 300 mm away and 16° below the eyes (where the old LEDs were seen from, on the midline), pointing at the point between the eyes: its profile is that light, and the tests pass.
 
 The beam alone was also varied (every light of every profile and the default set to the value, the threshold at 60) over the sixteen: at 15°, 13 of the 17 that first failed still fail; at 60°, 5 (torsion with the
 goggles rolled far, the eye model by hand, and three DPI tests); at 89°, 2. A wider beam makes the pair more equal and brightens the face: it also answers some of the threshold's cases.

@@ -28,8 +28,8 @@ each camera's picture, the other eye's reflected in the cornea too, and the ligh
 the same, shared among them). Tests measured with one light per camera moved; the PI's direction was to update the tests to find both lights where
 they measure glints:
 
-- The DPI tests on rendered eyes compare what the tracker finds with the two lights' pattern in the truth (the mean of the P1s that show, the mean of
-  their P4s), as the eye model does (`glints_center`): *the tracker with its profile follows P1 and P4* and *P1 and P4 looked for where the eye model
+- The DPI tests on rendered eyes compare what the tracker finds with the lights' pattern in the truth (the mean of the P1s that show, the mean of
+  their P4s), as the eye model does (`glints_center`); the DPI bench has one light now (D300), so its pattern is that light's: *the tracker with its profile follows P1 and P4* and *P1 and P4 looked for where the eye model
   puts them* pass at their original tolerances (P1 within 0.08 px, P4 within 0.05 px).
 - *DPI on the goggles' rendered eyes, tracked* sets the glint step to keep one glint (`max_count` 1, the glint work's, #12) and compares each glint found
   with the nearest light; in some frames the step returns none with a light showing, and the test fails there. Not retuned.
