@@ -497,8 +497,7 @@ together** (`oi/gaze/conjugate_angles`, [20](#20-gaze-each-eye-both-together-and
 always. Its threshold is in deg/s, its amplitudes and peak speeds in degrees, its events for both
 eyes (`"eye": "both"`). Every gaze calibration gives that gaze, from one target on
 ([8.8](#88-one-target-and-a-model-from-the-start)); until then there are no saccades. So the
-SaccadeJS profile names `saccades.velocity` alone (it has no pupil for blinks), and the latency
-test, with no gaze calibration, names no analysis. **The threshold is 30°/s by default,** the
+SaccadeJS profile names `saccades.velocity` alone (it has no pupil for blinks). **The threshold is 30°/s by default,** the
 common value for real eyes; the synthetic eyes' smooth movement reaches about 70°/s, so their tests
 set 100°/s. [D71](../decisions/071-saccades-read-the-binocular-gaze.md), [D72](../decisions/072-saccade-threshold-30-degrees-per-second.md)
 
@@ -4084,6 +4083,12 @@ and blinks, where it may want its own) doesn't belong in the core, where it can'
 - **Everything that's a choice comes from a plugin,** as its components ([18.1](#181-the-words)):
   sources, file readers, stages, calibrations, analysis and profiles. The core is the engine, the
   files it plays, the synthetic eyes and one infrared path (21.2).
+- **Tools are not components.** A tool is a window or a command of its own, opened from the main
+  menu, apart from the pipeline. The core has one, the latency test (a window, and
+  `openiris2-latency`: a simulated loop with known delays); there is no latency profile. A plugin
+  can add a tool, off at first, the way the latency test is a tool in the core. *Not built:* a
+  plugin declaring a tool (backlog issue #76: how it is declared, where it shows in the menu,
+  whether the latency test moves into a plugin). [D297](../decisions/297-latency-test-is-a-tool-not-a-profile.md)
 - **Shipped or added:** *shipped* plugins are built from `plugins/` and installed with the program
   ([17.2](#172-built-as-modules-or-built-in)); *added* ones are a lab's own, in the user's plugins
   folder ([17.5](#175-where-plugins-are-looked-for)).
@@ -4281,7 +4286,7 @@ that would cost on every call. [D116](../decisions/116-plugin-interface-favors-p
   ([21.3](#213-on-and-off)). Of two with the same name, the core's come first, then the plugins' in
   the order they load; a later one is left out, with a warning naming both.
 - **The core keeps only the profiles that use only the core** (`src/core/profiles/`): the basic,
-  realistic and simple synthetic eyes, the *Demo video* (torsion on) and the *Latency test*. A
+  realistic and simple synthetic eyes and the *Demo video* (torsion on). A
   profile that uses a plugin comes with it: `webcam`'s two, `sam`'s two, `varjo`'s two, `dpi`'s
   three, `spinnaker`'s four; one that uses two plugins comes with the one it's for. A test checks
   it. Each folder's README says why their settings are what they are (`plugins/dpi/profiles` has
@@ -4322,11 +4327,6 @@ and tests, in seconds.
    question ([SPEC 23.1](SPEC.md#231-in-this-specification) 4).
 4. **Who can build a plugin outside OpenIris 2:** the kit comes from a build, so while OpenIris 2's
    repository is private only people who can get it can use the kit (question 2 would change that).
-5. **The latency test, and tools as plugins.** There are two: the *Latency test* profile and the
-   *Latency test* window (Tools: a simulated loop with known delays, `latency.cpp` in the core, and
-   `openiris2-latency`). Open: whether one goes; whether a plugin can be a **tool** (a window or
-   command of its own, off at first), the latency test the first, its code out of the core. Until
-   then both stay. [D133](../decisions/133-latency-test-and-tools-as-plugins.md)
 
 ### 22.9 Decisions
 

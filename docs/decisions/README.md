@@ -347,3 +347,4 @@ in the spec and the code. Quotes of the PI in italics. "Revises [D12](012-slug.m
 | [D294](294-p4-has-its-own-level-relative.md) | 2026-11-26 | P4 has its own level, relative to the pupil's brightness | 8.5.3 |
 | [D295](295-p4-a-resampled-centroid-three-tries.md) | 2026-11-26 | P4: a resampled centroid, three tries, the excluded pixels shaded in the zoom; the P3 limit stays |  |
 | [D296](296-step-0-of-8-15-built.md) | 2026-11-26 | Step 0 of 8.15 built: what a camera used is on its frame, and it reports what it applied | 8.15 |
+| [D297](297-latency-test-is-a-tool-not-a-profile.md) | 2026-11-26 | The latency test is a tool in the main menu, not a profile; plugins can add tools | 21.1; 22.4; 22.8; 7 |
