@@ -1,11 +1,13 @@
 // Camera videos in standard formats (spec 15.4), next to OpenIris's own frame files (.oivid).
 //
-//   .oivid  OpenIris frame file: lossless, fastest, read by OpenIris (and the readers in
-//           docs/file-formats.md). The default while recording.
 //   .avi    Uncompressed 8-bit gray AVI (OpenDML, any length): lossless, no compression at all, so
 //           written as fast as the disk takes it, with no ffmpeg; about 2 to 7 times larger than
 //           .oivid. Opens in video players (VLC, Windows' Media Player), MATLAB (VideoReader),
-//           Fiji/ImageJ, Python (OpenCV, PyAV) and ffmpeg, and OpenIris plays it back.
+//           Fiji/ImageJ, Python (OpenCV, PyAV) and ffmpeg, and OpenIris plays it back. The default
+//           while recording.
+//   .oivid  OpenIris frame file: lossless and compressed, for cameras faster than the disk can take
+//           uncompressed; read by OpenIris (and the readers in docs/file-formats.md), not promised
+//           to stay as it is.
 //   .mkv    FFV1 in Matroska: lossless and standard. Python (OpenCV, PyAV), VLC, ffmpeg.
 //   .mp4    H.264: lossy (close to the original, not exact), opens everywhere: MATLAB on macOS and
 //           Windows, QuickTime, every player.

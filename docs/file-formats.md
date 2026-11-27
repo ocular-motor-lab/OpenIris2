@@ -13,10 +13,11 @@ rewritten with a summary when it stops.
   <name>_log.jsonl       the log while recording: marks, settings edits, calibration, the program's
                          own lines (one JSON object a line)
   <name>_frames.tsv      timing of every recorded frame, per camera
-  <name>_cam0.oivid      raw frames of camera 0 (one file per camera)
-  <name>_cam1.oivid
-  <name>_cam0.avi        or uncompressed AVI (recording.video_format avi): opens everywhere
-  <name>_cam0.mkv        standard videos of the same frames (optional): FFV1, lossless,
+  <name>_cam0.avi        raw frames of camera 0 (one file per camera): uncompressed AVI, the
+  <name>_cam1.avi          default (recording.video_format avi); opens everywhere
+  <name>_cam0.oivid      or OpenIris's own compressed frames (recording.video_format oivid), for
+                         cameras faster than the disk takes uncompressed; changing (below)
+  <name>_cam0.mkv        or standard videos of the same frames: FFV1, lossless,
   <name>_cam0.mp4          or H.264, for viewing; made by openiris2-convert or while recording
   <name>_calibration.json  the calibration record in effect when it started (the last section)
 ```
@@ -259,10 +260,16 @@ with `lines` -1 and `NaN`).
 
 ## Raw frames: `.oivid`
 
+**Changing: `.oivid` is not promised.** It is a choice (`recording.video_format` `oivid`) for capture
+at rates an uncompressed AVI cannot keep up with, the default being the `.avi` (below); the layout
+here is what this build writes, and no later build owes it a reader. To keep a recording for the long
+term, convert it afterwards (`openiris2-convert`, to `.mkv` or `.mp4`: see
+[below](#camera-videos-avi-the-default-mkv-and-mp4)). It has no pixel-format field.
+
 One file per camera. Each frame is compressed on its own with zstd (lossless), so the file can be
 written fast enough at 1000 Hz, read from any frame, and read up to the last complete frame after
-a crash. Standard videos (`.mkv`, `.mp4`) can be made from it, and it from them: see
-[below](#standard-videos-mkv-and-mp4).
+a crash. Standard videos (`.avi`, `.mkv`, `.mp4`) can be made from it, and it from them: see
+[below](#camera-videos-avi-the-default-mkv-and-mp4).
 
 ```
 header (64 bytes):
@@ -314,10 +321,10 @@ def read_oivid(path):
             yield n, hw, img
 ```
 
-## Standard videos: `.avi`, `.mkv` and `.mp4`
+## Camera videos: `.avi` (the default), `.mkv` and `.mp4`
 
-The same frames as standard video files (spec 15.4), one per camera, for programs that can't read
-`.oivid`:
+The camera videos are standard video files (spec 15.4), one per camera, that other programs read;
+`recording.video_format` is `avi` unless it, or the profile, says otherwise:
 
 | File | What it is | Opens in |
 |---|---|---|
@@ -325,12 +332,14 @@ The same frames as standard video files (spec 15.4), one per camera, for program
 | `<name>_cam0.mkv` | FFV1 in Matroska: **lossless**, every pixel as recorded, about as small as `.oivid` | Python (OpenCV, PyAV), VLC, ffmpeg. *Not* QuickTime or MATLAB on macOS; MATLAB on Windows only with extra codecs |
 | `<name>_cam0.mp4` | H.264: **lossy** (close to the original, not exact), much smaller | Everything: MATLAB on macOS and Windows, QuickTime, VLC, Python |
 
-**Recording straight to `.avi`** (`recording.video_format` `avi`) is the way to have videos that
-open anywhere with no conversion afterwards: OpenIris writes them itself (no ffmpeg) and only
-copies each frame, so it keeps up with fast cameras as long as the disk does. The price is disk
-space. OpenIris plays an `.avi` session back and tracks it again like an `.oivid` one, with each
-frame's number and times from `_frames.tsv` (without it: frames numbered from 0 at the nominal
-rate).
+**Recording to `.avi`** (`recording.video_format` `avi`, the default) gives videos that open
+anywhere with no conversion afterwards: OpenIris writes them itself (no ffmpeg) and only copies each
+frame, so it keeps up with fast cameras as long as the disk does. The price is disk space, and a
+rate: 720×540 at 500 Hz is about 195 MB/s a camera, so a few cameras at that rate need a fast
+internal SSD, and a built-in profile whose cameras need more than a normal drive takes
+(`src/core/profiles/README.md`) records `.oivid` instead. OpenIris plays an `.avi` session back and
+tracks it again, with each frame's number and times from `_frames.tsv` (without it: frames numbered
+from 0 at the nominal rate).
 
 The `.avi` is an OpenDML AVI ("AVI 2.0"): a header with a 256-gray palette (`BI_RGB`, 8 bits),
 rows stored bottom-up and padded to a multiple of 4 bytes, as every AVI reader expects; a new RIFF
@@ -341,16 +350,17 @@ reads the last part by walking its frames, and most players do too.
 Use the `.avi`, `.mkv` (or the `.oivid`) to analyze pixels; the `.mp4` to look at a session, show it, or
 read it in MATLAB when an approximate image is enough.
 
-**Making them.** After recording, `openiris2-convert SESSION_DIR` writes both next to the
-`.oivid` files (`--to mkv` or `--to mp4` for one; `--verify` reads each back and compares it with
+**Making them.** After recording, `openiris2-convert SESSION_DIR` writes `.mkv` and `.mp4` next to the
+videos recorded (`--to mkv` or `--to mp4` for one; `--verify` reads each back and compares it with
 the original, every pixel for `.mkv`; videos already there are kept unless `--overwrite`). Or record straight to one of them with the setting
-`recording.video_format` (`oivid`, `avi`, `mkv`, `mp4`; in the app: the pipeline's Camera videos box): then
-there's no `.oivid`. Both need the ffmpeg program ([building.md](building.md#running)).
-Writing `.mkv` or `.mp4` takes more processor time than `.oivid`: at high frame rates, record
-`.oivid` and convert afterwards, or check first with `openiris2-bench --record DIR --video-format
-mkv` that the recording queue doesn't fill. `openiris2-convert --to oivid` makes `.oivid` files
-from a session recorded as `.mkv` or `.mp4`, so OpenIris can track it again (from `.mp4`, the
-frames are H.264's approximation).
+`recording.video_format` (`avi`, `oivid`, `mkv`, `mp4`; in the app: the pipeline's Camera videos box).
+`.mkv` and `.mp4` need the ffmpeg program ([building.md](building.md#running)).
+Writing `.mkv` or `.mp4` takes more processor time than `.avi` or `.oivid`: at high frame rates, record
+`.avi` (`.oivid` when the disk can't keep up) and convert afterwards, or check first with
+`openiris2-bench --record DIR --video-format mkv` that the recording queue doesn't fill.
+`openiris2-convert --to avi` (or `--to oivid`) makes the files OpenIris plays back from a session
+recorded as `.mkv` or `.mp4`, so it can track it again (from `.mp4`, the frames are H.264's
+approximation).
 
 **Which frame is which.** A camera's video holds that camera's recorded frames in order, and
 nothing else: **frame i of `<name>_cam<c>.mkv` (counting from 0) is camera c's i-th row in

@@ -10583,8 +10583,9 @@ class App {
          "A recording's events, in their own file with their time: saccades, blinks, calibration steps, commands, "
          "settings changes, and what stimulus programs send. Always kept."},
         {"video", "Camera videos", col::rgb(0x2EC4B6),
-         "Each camera's frames, while recording: what lets a session be tracked again. OpenIris's own lossless "
-         "files by default, uncompressed .avi that video players open, or standard videos (.mkv, .mp4) through ffmpeg."},
+         "Each camera's frames, while recording: what lets a session be tracked again. Uncompressed .avi by "
+         "default (lossless, video players open it), OpenIris's own .oivid for cameras faster than the disk, or "
+         "standard videos (.mkv, .mp4) through ffmpeg."},
         {"monitor", "Monitor", col::kGood, "What the Monitor tab's panels plot."},
         {"remote", "Remote clients", col::rgb(0xB17DFF),
          "Programs connected through JSON-RPC or shared memory: every measure and event, as samples and events."},

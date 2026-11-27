@@ -14,6 +14,25 @@ are:
   tagged `[.sample-eye-models]`), then 1 target over the steadiest look, which sets gaze's zero and
   the torsion reference read through them (`[.demo-calibration]`).
 
+## Camera videos: AVI by default, `.oivid` where the disk can't keep up
+
+The camera videos are an uncompressed `.avi` unless a profile says otherwise (`recording.video_format`,
+[file-formats.md](../../../docs/file-formats.md)). Checked with `openiris2-bench --profile NAME --record
+DIR --video-format avi` for 10 s on a MacBook Pro (M2 Pro) whose disk writes 2.1 GB/s:
+
+| Profile | Written as AVI | Result |
+|---|---|---|
+| Basic synthetic eyes, 1000 Hz (2 cameras, 320 × 240) | 150 MB/s | keeps up, queue peak 248 of 2000 frame sets, even with the computer busy with other programs |
+| Basic synthetic eyes, 250 Hz | 38 MB/s | under what the first one did (from its rate and sizes) |
+| The `realistic_*` profiles (20 to 60 Hz) | under 20 MB/s | under what the first one did (from their rates and sizes) |
+| 2 cameras of 720 × 540 at 500 Hz (not a profile, the rate of a real pair) | 360 MB/s | keeps up, queue peak 59 of 1000 |
+| Simple synthetic eyes, five cameras, 500 Hz | 720 MB/s | keeps up while nothing else runs (peak 227 of 2500); with the computer busy, the recording fell behind and lost 1550 frames |
+
+**The simple five cameras profile keeps `oivid`.** At 720 MB/s an uncompressed AVI needs a fast
+internal SSD to itself: a SATA SSD (about 500 MB/s), a USB drive or a network drive cannot take it,
+and frames are lost. `.oivid` writes 2.4 GB where the AVI writes 7.2 GB (3 times less), and kept
+up with the computer busy. Any profile at that rate, with that many cameras, does the same.
+
 ## Realistic synthetic eyes (`realistic_*`)
 
 The rendered eyes ([RENDERED-EYE-SPEC](../../../docs/spec/RENDERED-EYE-SPEC.md)), one profile per rig.

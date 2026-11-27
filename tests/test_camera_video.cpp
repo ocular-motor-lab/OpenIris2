@@ -3,6 +3,7 @@
 // ffmpeg program: skipped without it.
 #include <catch2/catch_test_macros.hpp>
 
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -10,6 +11,7 @@
 #include <random>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -18,6 +20,7 @@
 #include "openiris/output_store.hpp"
 #include "openiris/recording.hpp"
 #include "openiris/synthetic.hpp"
+#include "openiris/tracker.hpp"
 
 using namespace oi;
 namespace fs = std::filesystem;
@@ -453,5 +456,23 @@ TEST_CASE("recording to uncompressed AVI: lossless, played back with its timing,
   done = convert_session(folder, o);
   REQUIRE(done[1].from == VideoFormat::Oivid);
   REQUIRE(done[1].verified);
+  remove_folder(data);
+}
+
+TEST_CASE("a recording that names no video format writes uncompressed AVI") {
+  CHECK(RecorderConfig{}.video_format == VideoFormat::Avi);
+  Tracker t;
+  CHECK(t.settings().to_json()["recording.video_format"] == "avi");
+  const fs::path data = temp_folder("default-format");
+  t.settings().set("recording.folder", data.string());
+  t.commands().invoke("tracking.start");
+  const std::string folder = t.commands().invoke("recording.start", {{"name", "d"}}).at("folder").get<std::string>();
+  for (int i = 0; i < 400 && t.stats().recorder.framesets_written < 20; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  t.commands().invoke("recording.stop");
+  t.commands().invoke("tracking.stop");
+  CHECK(fs::exists(fs::path(folder) / "d_cam0.avi"));
+  CHECK_FALSE(fs::exists(fs::path(folder) / "d_cam0.oivid"));
+  std::ifstream in(fs::path(folder) / "d_samples.json");
+  CHECK(nlohmann::json::parse(in)["files"]["raw_video_format"].get<std::string>().find(".avi") != std::string::npos);
   remove_folder(data);
 }

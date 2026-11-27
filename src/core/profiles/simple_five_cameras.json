@@ -22,6 +22,7 @@
     "pipeline.pupil.min_radius.right_3": 15.0,
     "pipeline.pupil.threshold.left": 40.0,
     "pipeline.pupil.threshold.right": 40.0,
+    "recording.video_format": "oivid",
     "source.rendered.camera0.roi.height": 160,
     "source.rendered.camera0.roi.width": 640,
     "source.rendered.camera0.roi.x": 0,

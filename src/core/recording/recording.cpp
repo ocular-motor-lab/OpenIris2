@@ -1380,8 +1380,8 @@ class RecordingSource : public FrameSource {
       cams_.push_back(std::make_unique<Cam>(f));
     }
     if (cams_.empty()) {
-      throw std::runtime_error("no raw video (.oivid or .avi) in " + folder.string() +
-                               ": a session recorded as .mkv or .mp4 plays after openiris2-convert --to oivid");
+      throw std::runtime_error("no raw video (.avi or .oivid) in " + folder.string() +
+                               ": a session recorded as .mkv or .mp4 plays after openiris2-convert --to avi");
     }
     // Positions follow camera 0's frames; other cameras are matched by frame number.
     for (std::size_t c = 1; c < cams_.size(); ++c) {

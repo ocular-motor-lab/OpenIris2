@@ -227,12 +227,13 @@ Tracker::Tracker() {
                            "finding it. Added to the procedure's own settle.");
   CalibrationBackground::declare(settings_);  // the luminance behind the targets, and its option to vary
   settings_.declare_bool("recording.raw_video", true, "Record the raw frames of every camera.");
-  settings_.declare_choice("recording.video_format", "oivid", {"oivid", "avi", "mkv", "mp4"},
-                           "The camera videos' format. oivid: lossless and compressed, OpenIris's own. avi: lossless and "
-                           "uncompressed, opens in video players, MATLAB, Fiji and Python; no extra work for the computer, "
-                           "but 2 to 7 times the disk space of oivid. mkv: FFV1, lossless and standard (Python, VLC). mp4: "
-                           "H.264, lossy, opens everywhere (MATLAB, QuickTime). mkv and mp4 need ffmpeg and must keep up "
-                           "with the cameras; openiris2-convert converts afterwards.");
+  settings_.declare_choice("recording.video_format", "avi", {"avi", "oivid", "mkv", "mp4"},
+                           "The camera videos' format. avi: lossless and uncompressed, opens in video players, MATLAB, "
+                           "Fiji and Python; no extra work for the computer, but 2 to 7 times the disk space of oivid. "
+                           "oivid: OpenIris's own, lossless and compressed, for cameras faster than the disk can take "
+                           "uncompressed; not promised to stay as it is, so convert it afterwards for keeping. mkv: FFV1, "
+                           "lossless and standard (Python, VLC). mp4: H.264, lossy, opens everywhere (MATLAB, QuickTime). "
+                           "mkv and mp4 need ffmpeg and must keep up with the cameras; openiris2-convert converts afterwards.");
   settings_.declare_int("recording.compression_level", 1, -7, 19, "",
                         "zstd level for .oivid raw frames: 1 is the fastest that compresses well; below 0 faster still, "
                         "for noisy images at high rates, with bigger files.");
@@ -4273,7 +4274,7 @@ std::string Tracker::create_recorder(const std::string& name_arg) {
   for (int n = 2; fs::exists(cfg.folder); ++n) cfg.folder = fs::path(base.string() + "-" + std::to_string(n));
   // A reprocessed session has no raw video: it's the original's (SPEC 16.5).
   cfg.raw_video = flag("recording.raw_video") && !reprocessing_;
-  cfg.video_format = parse_video_format(text("recording.video_format")).value_or(VideoFormat::Oivid);
+  cfg.video_format = parse_video_format(text("recording.video_format")).value_or(VideoFormat::Avi);
   cfg.outputs = record_outputs();
   {
     std::lock_guard lock(profile_mutex_);

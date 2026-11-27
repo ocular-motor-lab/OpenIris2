@@ -8,13 +8,14 @@
 //   <name>_log.jsonl       the program's log while recording: messages, marks, commands, settings
 //                          edits, calibration, one JSON object a line (log.hpp)
 //   <name>_frames.tsv      timing of every recorded frame, per camera
-//   <name>_cam<i>.oivid    raw frames, one file per camera (or .avi, .mkv, .mp4: recording.video_format)
+//   <name>_cam<i>.avi      raw frames, one file per camera (or .oivid, .mkv, .mp4: recording.video_format)
 //
-// Raw video is by default an OpenIris frame file (.oivid): each frame compressed on its own with zstd
-// (lossless and fast enough to keep up with recording), preceded by a small header with its
-// frame number and timestamps. A crash loses at most the frame being written. A recording can
-// also go straight to a standard video (FFV1 .mkv, H.264 .mp4) through ffmpeg, and
-// openiris2-convert converts between them afterwards (camera_video.hpp, spec 15.4).
+// Raw video is by default an uncompressed AVI (.avi): lossless, written as fast as the disk takes
+// it, and opened by every video player. For cameras faster than the disk, an OpenIris frame file
+// (.oivid) compresses each frame on its own with zstd (lossless), preceded by a small header with
+// its frame number and timestamps; it is not promised to stay as it is. A recording can also go
+// straight to a standard video (FFV1 .mkv, H.264 .mp4) through ffmpeg, and openiris2-convert
+// converts between them afterwards (camera_video.hpp, spec 15.4).
 #pragma once
 
 #include <atomic>
@@ -255,8 +256,8 @@ struct RecorderConfig {
   std::filesystem::path folder;  ///< The session folder (created).
   std::string name;              ///< File name prefix.
   bool raw_video = true;
-  /// The camera videos' format: .oivid, or a standard video written through ffmpeg.
-  VideoFormat video_format = VideoFormat::Oivid;
+  /// The camera videos' format: an uncompressed .avi, .oivid, or a standard video written through ffmpeg.
+  VideoFormat video_format = VideoFormat::Avi;
   std::filesystem::path ffmpeg;  ///< Empty: find_ffmpeg().
   /// The outputs recorded (the profile's record list, PLUGINS-SPEC 3.8): only their columns are
   /// written. Timing columns always are.

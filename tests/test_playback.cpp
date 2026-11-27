@@ -300,7 +300,7 @@ TEST_CASE("reprocessing a recording with another stage: a complete new session, 
   const Table orig = read_tsv(original_samples);
   const Table again = read_tsv(fs::path(out) / "reprocessed_samples.tsv");
   REQUIRE(again.rows.size() == recorded);  // every recorded frame set, once
-  CHECK_FALSE(fs::exists(fs::path(out) / "reprocessed_cam0.oivid"));
+  for (const auto& file : fs::directory_iterator(out)) CHECK(file.path().filename().string().find("_cam") == std::string::npos);
   // The recorded frame numbers and host times: camera 0's frames, in order.
   const Table frames = read_tsv(fs::path(folder) / (name + "_frames.tsv"));
   std::vector<std::vector<std::string>> cam0;

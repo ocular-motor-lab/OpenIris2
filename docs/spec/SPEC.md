@@ -1018,8 +1018,8 @@ subject01_20261115-104207/
   subject01_events.tsv      what the pipeline found (saccades, blinks…): the types the record list has
   subject01_log.jsonl       the log while recording: marks, settings edits, calibration, models, the program's own lines
   subject01_frames.tsv      timing of every recorded frame, per camera
-  subject01_cam0.oivid      raw frames, one file per camera (or .mkv or .mp4, 15.4)
-  subject01_cam1.oivid
+  subject01_cam0.avi        raw frames, one file per camera (or .oivid, .mkv or .mp4, 15.4)
+  subject01_cam1.avi
   subject01_calibration.json  the calibration record in effect when it started: its models, the runs
                             behind them with the frames they were fitted on, and the steps
                             (PLUGINS-SPEC 8.7)
@@ -1099,13 +1099,21 @@ and `frames_again` when it's back; the status bar says it after 1 s (`no_frames_
   record lossless when torsion matters.
 - `frames.tsv` holds the frame number and timestamps of every frame. They're never inferred from a
   frame's position in the video.
-- **As built,** raw frames go to an OpenIris frame file (`.oivid`, one per camera): each frame
-  compressed on its own with zstd, on a pool of threads (two per camera, at most half the cores),
-  with its frame number and timestamps. It's lossless, keeps up at 1000 Hz, can be read from any
-  frame, and survives a crash up to the last complete frame. Its layout is documented in
+- **As built,** raw frames go to an uncompressed AVI, one per camera (`recording.video_format`
+  `avi`, the default): lossless, written by OpenIris itself with no compression to wait for, and
+  opened by every video player, MATLAB, Fiji and Python. It is as large as the pixels (720 × 540
+  at 500 Hz is 195 MB/s a camera), so it keeps up as far as the disk does; a built-in profile
+  whose cameras need more than a normal drive takes keeps `.oivid` in its own settings
+  ([the profiles](../../src/core/profiles/README.md)). [D512](../decisions/512-avi-is-the-default-camera-video.md)
+- **`.oivid`** is a choice for capture at rates an uncompressed AVI cannot keep up with: an
+  OpenIris frame file, each frame compressed on its own with zstd, on a pool of threads (two per
+  camera, at most half the cores), with its frame number and timestamps. It's lossless, keeps up at
+  1000 Hz, can be read from any frame, and survives a crash up to the last complete frame. **It is
+  marked changing: not promised** (no later build owes it a reader, it has no pixel-format field),
+  and a recording meant to be kept is converted afterwards. Its layout is documented in
   [docs/file-formats.md](../file-formats.md).
-- **Standard videos:** `openiris2-convert` writes FFV1/MKV and H.264/MP4 from the
-  `.oivid` files (and `.oivid` back from them), and `recording.video_format` records straight to
+- **Standard videos:** `openiris2-convert` writes FFV1/MKV and H.264/MP4 from the camera videos
+  (and `.avi` or `.oivid` back from them), and `recording.video_format` records straight to
   either. Both run the ffmpeg program rather than linking its libraries: nothing to build or ship,
   and any ffmpeg build works. A video's frame i is its camera's i-th row in `frames.tsv`. MP4
   because MATLAB on macOS and QuickTime can't read FFV1. [D431](../decisions/431-standard-videos-by-running-ffmpeg.md)
@@ -1227,8 +1235,8 @@ analysis found (saccades, blinks): the processing profile's analysis components 
 - A video or a recording is a **seekable** frame source: play, pause, seek, step.
 - A video or a recording is processed as it was live: what the source delivered (after its flips,
   eye split, post-processing) is what was recorded, and is what's replayed.
-- A recording plays from its `.oivid` frame files. One recorded as `.mkv` or `.mp4`
-  ([15.4](#154-video)) plays after `openiris2-convert --to oivid`; the message says so.
+- A recording plays from its `.avi` or `.oivid` frame files. One recorded as `.mkv` or `.mp4`
+  ([15.4](#154-video)) plays after `openiris2-convert --to avi`; the message says so.
 - A jump (a seek, a step other than one frame on, a file starting again) resets the stages that
   keep state, and the sample says so.
 
