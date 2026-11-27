@@ -1,0 +1,20 @@
+# D138. Nothing is matched between frames: each lid is found in every frame, by what most columns agree on
+
+- **Date:** 2026-11-15
+- **Who:** the test on the sample videos (the PI was not sure)
+- **Spec:** [PLUGINS-SPEC 24.3](../spec/PLUGINS-SPEC.md#243-how-per-frame-and-view), [PLUGINS-SPEC 24.6](../spec/PLUGINS-SPEC.md#246-tried-on-the-sample-videos-2026-11-15)
+- **Was cited as:** PLUGINS-SPEC 24.8 decision 2; PLUGINS-SPEC 24.8 decision 3 (before the log)
+
+Two questions of the draft: what tracking matches (the anchor's profiles while they match well, else the last frame's; or always the last frame's, with anchoring again to stop the drift), and how often it anchors again (after every blink and at least every 0.5 s while open and steady). The draft's method was to anchor carefully (a robust parabola through one candidate per column) and then track every frame by matching each column's profile against a reference with normalized cross-correlation (torsion's matching on columns instead of rings), the lashes being texture that sharpens the match, anchoring again now and then so tracking does not drift. The PI was not sure; the test answered both.
+
+The same day, 2026-11-15, a Python prototype of 24.3 (steps 1 to 4; step 5 tried separately) was run on the old OpenIris's sample videos (`JorgeLeft.mp4`, `JorgeRight.mp4`: 40 s each, 100 Hz, 320 × 240, infrared, iris radius about 72 px; eye movements in every direction and one full blink), the pupil from `openiris2-process` with the *Demo video* profile. It found the upper lid in 100 and 98.6 % of the frames, the lower in 96.0 % in both, with a median frame-to-frame change of the upper lid of 0.27 px (0.02 mm) and 0.35 px, and 26 and 18 moves of more than 10 px in a frame (the blink's real ones included): the table that is the regression test's bar (24.6). Matching profiles between frames drifted, about 10 px over a few seconds. So nothing is matched between frames and the lid is found in every frame, by what most columns agree on: the decisions 2 and 3.
+
+What the prototype showed:
+
+- **By eye,** on 24 evenly spaced frames of each eye: about 9 lids in 10 on the margin. The rest: the upper lid on the lashes' line when the eye looks down and to the side (the margin's dark line is faint there), and the parabola's ends straying where it is extrapolated beyond the iris. Through the blink both lids follow, the upper lid down to the lashes' line of the closed eye.
+- **What did not work:** the first rise to bright skin as the margin (it lands on the lashes' top, which is why the dark valley is a candidate of its own); the closest curve to last frame's lid instead of the innermost (it stayed on a lash curve once there); matching profiles between frames (drift).
+- **The corners:** where the two parabolas meet lies 2.1 to 2.3 iris radii from the pupil (plausible; the corners themselves are mostly outside these images). One frame's estimate wanders ±0.6 iris radii; held as the median of 2 s they move 0.1 px a frame. Lids fitted through held corners came out about as good: a little smoother, the lower lid found a little less often (93 % and 86 %).
+- **The old OpenIris** looked for Hough lines on four segments of the lids; lashes are lines too.
+- **At 100 Hz** a lid moves up to about 20 px a frame in a blink; at 1000 Hz a tenth of that, which makes the support rule and the narrowed search stronger.
+
+Built the same day on the window of the past ([D139](139-memory-first-then-the-eyelid-step.md)), the step on the sample videos (`test_eyelids.cpp`, 3960 frames each) found the upper lid in 100 and 97.9 % of frames, the lower in 97.7 and 96.9 %; median frame-to-frame change 0.36 and 0.43 px; 17 and 10 moves over 10 px, the blink's included (the prototype: 26 and 18). Within a pixel of the prototype in the median; where they differ by more than 5 px, the built step is more often the one on the margin (the prototype followed the iris's edge). Cost then: 0.17 ms of CPU a frame and eye in the median, 0.31 ms at the 99th percentile; 0.13 and 0.22 ms in 24.3 now. See [D136](136-an-eyelid-step-under-a-millisecond.md).
