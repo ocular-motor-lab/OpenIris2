@@ -4,16 +4,21 @@
 // writes BASE.varjo).
 #include <catch2/catch_test_macros.hpp>
 
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <functional>
 #include <initializer_list>
 #include <sstream>
 #include <string>
+#include <thread>
 
+#include "openiris/clock.hpp"
 #include "openiris/eye_model.hpp"
 #include "openiris/head_angles.hpp"
+#include "openiris/tracker.hpp"
 #include "varjo.hpp"
 
 #ifndef OI_DUMP_NEW_FRAME
@@ -129,4 +134,38 @@ TEST_CASE("the frame table, varjo: the headset's pose and rays in the head's fra
     t.row(n + " eyes", "ang", {s.h[0], s.v[0], s.h[1], s.v[1]});
   }
   std::ofstream(std::string(base) + ".varjo", std::ios::binary) << t.text();
+}
+
+// A simulated headset session, recorded after the calibration's one target took the head's zero (the head
+// at rest turned 40° right, 10° chin up, 5° right ear down in the tracker's space), the head then moving:
+// reprocessed by both builds (openiris2-process FOLDER --as-recorded). OI_FRAME_DUMP_SESSIONS names the folder.
+TEST_CASE("the frame table, varjo: a simulated headset session with the head's zero, recorded", "[.frame-dump-session]") {
+  const char* folder = std::getenv("OI_FRAME_DUMP_SESSIONS");
+  if (!folder) SKIP("OI_FRAME_DUMP_SESSIONS names the folder to record into");
+  auto wait = [](const std::function<bool()>& done, double seconds) {
+    const double end = now() + seconds;
+    while (now() < end) {
+      if (done()) return true;
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return done();
+  };
+  Tracker t;
+  REQUIRE(t.load_profile("Varjo headset (simulated)").empty());
+  REQUIRE(t.settings().set("source.varjo.simulated.rest_yaw", 40.0).empty());
+  REQUIRE(t.settings().set("source.varjo.simulated.rest_pitch", 10.0).empty());
+  REQUIRE(t.settings().set("source.varjo.simulated.rest_roll", 5.0).empty());
+  REQUIRE(t.settings().set("source.varjo.simulated.head", 0.0).empty());
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait([&] { return t.stats().live_processed > 50; }, 10.0));
+  t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "one_point"}});
+  REQUIRE(wait([&] { return t.calibration_status()["active"] == false; }, 20.0));
+  REQUIRE(t.calibration_status()["result"]["ok"] == true);
+  REQUIRE(t.settings().set("source.varjo.simulated.head", 25.0).empty());
+  REQUIRE(t.settings().set("recording.folder", std::string(folder)).empty());
+  const std::string session = t.commands().invoke("recording.start", {{"name", "varjo"}}).at("folder").get<std::string>();
+  REQUIRE(wait([&] { return t.stats().recorder.framesets_written > 300; }, 20.0));
+  t.commands().invoke("recording.stop");
+  t.commands().invoke("tracking.stop");
+  WARN("recorded " << session);
 }
