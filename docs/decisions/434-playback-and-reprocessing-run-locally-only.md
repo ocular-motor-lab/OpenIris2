@@ -1,0 +1,9 @@
+# D434. Playback and reprocessing run only on the engine's computer
+
+- **Date:** 2026-11-09
+- **Who:** the PI
+- **Spec:** [SPEC 16.6](../spec/SPEC.md#166-local-only), [ENGINE-SPEC 7.3](../spec/ENGINE-SPEC.md#73-files-and-paths)
+
+Decided with the user on 2026-11-09 (SPEC 16, commit 9c5a363, and ENGINE-SPEC 7.3): playback and reprocessing read the engine computer's files, and following a video's frames from another computer isn't worth the cost. So the remote API doesn't list their commands, and refuses them with a message saying they run only on the engine's computer; a remote window greys the choice of videos and recordings. `openiris2-process` runs its own engine, so it isn't remote.
+
+From ENGINE-SPEC 7.3 and 12 (decision 23): the engine side was written in the same commit (9c5a363, 2026-11-09, "playback and reprocessing (SPEC 16), local only (ENGINE-SPEC 7.3)"). A command is marked local only where it is declared (`CommandDesc::local_only`); `remote.commands` leaves those out, and the registry refuses them from any connection (`Caller::client` not 0) with "… runs only on the engine's computer (playback and reprocessing are local only)", refused rather than unknown, so a script gets the reason. A remote interface hides *Open videos*, *Open recording* and *Reprocess*; when the engine's own interface plays a file, a remote one shows the status (position, paused) but no controls. Before it (c55727c) the draft listed `source.video` files and the `source.recording` and `processing.run` folders among the paths on the engine's computer, and let a remote interface choose a recording to play back or process from `recording.list`, with typed paths for videos elsewhere; those lines went, and a session downloaded through the remote API is played back or reprocessed on the computer it was downloaded to, with its own engine ([D450](450-recordings-can-be-downloaded-in-pieces.md)).

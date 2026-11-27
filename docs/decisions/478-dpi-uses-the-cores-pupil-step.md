@@ -1,0 +1,15 @@
+# D478. DPI uses the core's pupil step; Ryan's convex-hull idea moves into it
+
+- **Date:** 2026-11-17
+- **Who:** the PI
+- **Spec:** [DPI-SPEC 3](../spec/DPI-SPEC.md#3-in-openiris-2-four-steps), [DPI-SPEC 7](../spec/DPI-SPEC.md#7-differences-from-ryans-plugin), [PLUGINS-SPEC 8.13](../spec/PLUGINS-SPEC.md#813-the-iris-as-it-looks-found-at-calibration-set-by-hand)
+
+The DPI plugin had a pupil step of its own, `pupil.hull`: Ryan Ressmeyer's method as a step (the edge pixels of the dark region in a circle of `PupilSearchRadius` around the rough center, their convex hull, the pupil as the ellipse with the filled hull's moments), beside the core's `pupil.centroid`. The PI, late on 2026-11-17 (commit 9dd2238, dated 2026-11-18): *"i don't think we need a special pupil detector convex hull for dpi. We should merge with the otherone in core and dpi just uses that one... The idea that it needs to be convex is a good one"*.
+
+So there is one pupil step, the core's, and DPI uses it. `pupil.hull`, `find_pupil` and the hull code went from the dpi plugin; its profiles use `pupil.centroid`; its scene tests moved to the core step; `pipeline.dpi.search_radius` became P1's alone. Ryan's idea moved into the core's step: the pupil is convex, so a ray to its edge that stops more than 1 px, or 3 % of the radius, inside the convex hull of the others met a reflection over the pupil, and that edge counts as unseen; a ray passes a glint when the pupil comes back after it (P1 inside the pupil no longer hides the edge); the ellipse comes from the area's moments, as his Moments fit did (the new `oi/pupil/ellipse`).
+
+Measured first on the rendered eyes (goggles, desk, headset and DPI setups, gaze over ±15° × ±10°, pupils 2.5 to 6.5 mm): with a window set a bit above each pupil, the core's centroid was within 1.3 % of the pupil's radius in 95 % of the open-lid frames (0.3 % on DPI), and the hull of the dark pixels in a search circle 4 to 20 times farther, since any dark pixel in the circle widens it. With the window as wide as the iris both failed on small pupils, the core's first pass taking every dark pixel in it; hence the rays start inside what's seen of the pupil and stop at its edge, and how far they may look (the iris, [D175](175-the-largest-pupil-is-the-iris.md)) doesn't move the pupil. With the iris as the reach the accuracy was as before with a hand-set one (0.012, 0.009, 0.048 and 0.003 radii at the 95th percentile), the headset better; with a lid over the pupil every method measures what's seen (0.1 to 0.35 radii off), the merged one a little worse on DPI's heaviest cases.
+
+Faster too: on a synthetic 480 × 400 eye image (a pupil about 200 px across) the DPI steps took 1.1 ms per eye image with the core's pupil, where the hull's step took 1.3 to 1.9 ms in the same runs, on the development Mac, which was busy (`openiris_tests "[.timing]"`). The golden recording followed within 0.004 px in the pupil's center and 0.0015° in gaze.
+
+Not taken: a convex-hull pupil step kept for DPI beside the core's (the PI saw no reason for two). Ryan's `EllipseFit` was not carried over (Moments was his default and the more stable).

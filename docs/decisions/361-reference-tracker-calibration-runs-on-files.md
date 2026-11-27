@@ -25,3 +25,5 @@ The left-out error is taken frame by frame, each fifth of the file left out in t
 
 Checked on the PI's recording (commit 79af663): 2.64° from ARKit on left-out stretches, 325 of the 613
 frames used, every frame's gaze taught, noisier than ARKit from frame to frame; and in the app.
+
+From OMLAB-SPEC 5.1: the frames with the head turned away from the camera were left out of the teacher's fit on the PI's words the same evening as ARKit was agreed as the teacher (2026-11-11): *"exclude portions where the head is looking away from the screen"*. Before it, the draft left out only the frames where ARKit isn't tracking (its angles missing), blinks, and (in the draft) the eyes moving. The rule: frames with the head turned more than 20° from facing the camera, from the face stage's head pose (as built, from `oi/head/orientation`: the angle its forward axis is turned; `calibration.gaze.embedding.reference_head`). In the PI's first recording 42 of the 613 frames were left out for it, and 246 for ARKit's gaze moving faster than 30°/s. The teacher as a whole: [D471](471-arkit-teaches-the-webcam-regression.md).

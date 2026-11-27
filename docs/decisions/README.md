@@ -5,8 +5,8 @@ no history. This folder keeps the history: **one small file per decision**, sayi
 when, by whom, what was considered and not taken, and why. It is append-only and read only to answer
 "why is it like this?" or "did we try X?". Everything else is in the specs.
 
-PLUGINS-SPEC and UI-SPEC have been moved so far; the other specifications still carry their own
-history until they are moved (issue #60).
+All the specifications state the current design only; what each used to carry of its history is in
+this log (issue #60).
 
 ## Finding a decision
 
@@ -480,4 +480,82 @@ in the spec and the code. Quotes of the PI in italics. "Revises [D12](012-slug.m
 | [D426](426-the-head-models-lines-in-models.md) | 2026-11-25 | The head model's lines in Models in effect | UI-SPEC 12; 8.11 |
 | [D427](427-the-rotation-as-buttons-with-arrows.md) | 2026-11-25 | The rotation as buttons with arrows | UI-SPEC 5.2; UI-SPEC 13.3 |
 | [D428](428-the-source-is-not-changed-in.md) | 2026-11-25 | The source is not changed in the Data pipeline; one population; lights live; a simulator's world in the Rig, folded | UI-SPEC 4; UI-SPEC 13.2; 8.5.4; 8.9.1; 8.15 |
+| [D429](429-live-threads-spin-before-sleeping.md) | 2026-11-08 | The live threads spin briefly before sleeping, not on small machines and not offline | SPEC 7.3 |
+| [D430](430-lsl-is-a-program-of-its-own.md) | 2026-11-08 | LSL is a program of its own, not a part of the engine | SPEC 14.2; SPEC 12.5 |
+| [D431](431-standard-videos-by-running-ffmpeg.md) | 2026-11-09 | Standard videos (FFV1/MKV and H.264/MP4) by running the ffmpeg program, not linking it | SPEC 15.4 |
+| [D432](432-replays-use-the-recordings-own-models.md) | 2026-11-09 | A replayed recording uses its own calibration models, as they were | SPEC 16.2; 8.7 |
+| [D433](433-recording-during-playback-records-everything.md) | 2026-11-09 | Recording during playback records everything, the repeats of a paused frame included | SPEC 16.4 |
+| [D434](434-playback-and-reprocessing-run-locally-only.md) | 2026-11-09 | Playback and reprocessing run only on the engine's computer | SPEC 16.6; ENGINE-SPEC 7.3 |
+| [D435](435-the-work-goes-in-steps-in-order.md) | 2026-11-09 | The work goes in steps, in order, each keeping the app working | ENGINE-SPEC 9; ENGINE-SPEC 3 |
+| [D436](436-engine-runs-in-the-app-process.md) | 2026-11-09 | On one computer the engine runs in the app's process by default | ENGINE-SPEC 4 |
+| [D437](437-state-is-mirrored-and-refreshed-on-changes.md) | 2026-11-09 | The client mirrors state and refreshes it on change notices; it does not poll | ENGINE-SPEC 5.1; ENGINE-SPEC 5.2; ENGINE-SPEC 6.2 |
+| [D438](438-a-connection-says-it-is-an-interface.md) | 2026-11-09 | A connection says it is an interface, and its setting changes count as the interface's | ENGINE-SPEC 5.3; ENGINE-SPEC 5.5 |
+| [D439](439-interface-choices-stay-in-profiles.md) | 2026-11-09 | The interface's own choices (ui.*) stay in profiles for now | ENGINE-SPEC 5.5; ENGINE-SPEC 13 |
+| [D440](440-engine-resets-settings-interfaces-declare-ui.md) | 2026-11-09 | The engine resets settings, and interfaces can declare settings under ui. only | ENGINE-SPEC 5.5 |
+| [D441](441-remote-images-stay-at-15-a-second.md) | 2026-11-09 | Images for remote interfaces stay at most 15 a second, base64 in the JSON messages | ENGINE-SPEC 5.8; ENGINE-SPEC 1 |
+| [D442](442-the-live-path-keeps-the-samples-frames.md) | 2026-11-09 | The live path keeps each sample's frames, so overlays are drawn on their own frame | ENGINE-SPEC 5.8; ENGINE-SPEC 6.2 |
+| [D443](443-remote-samples-for-display-come-in-full.md) | 2026-11-09 | Remote samples for display come in full, by the layout's field table | ENGINE-SPEC 5.9; ENGINE-SPEC 5.2 |
+| [D444](444-the-latency-test-command-is-left-for-later.md) | 2026-11-09 | The simulated latency test as an engine command is left for later | ENGINE-SPEC 5.10; ENGINE-SPEC 5.2; ENGINE-SPEC 6.3; ENGINE-SPEC 9 |
+| [D445](445-presenters-register-and-report-in-engine-time.md) | 2026-11-09 | Presenters register with their screens; one on another computer reports in engine time | ENGINE-SPEC 5.11 |
+| [D446](446-the-client-is-a-library-of-its-own.md) | 2026-11-09 | The client is a library of its own that links the core; the app stops including tracker.hpp | ENGINE-SPEC 6.4; ENGINE-SPEC 13 |
+| [D447](447-an-engine-object-owns-the-tracker.md) | 2026-11-09 | An oi::Engine owns the tracker and its channels; an app connected to another engine starts none | ENGINE-SPEC 7.1; ENGINE-SPEC 3 |
+| [D448](448-every-time-in-the-protocol-is-the-engines.md) | 2026-11-09 | Every time in the protocol is the engine's; the client estimates the offset for display | ENGINE-SPEC 7.2; ENGINE-SPEC 5.4 |
+| [D449](449-paths-belong-to-the-engines-computer.md) | 2026-11-09 | Paths are the engine's computer's; a remote interface hides what would use its own files | ENGINE-SPEC 7.3; ENGINE-SPEC 5.1; ENGINE-SPEC 5.5 |
+| [D450](450-recordings-can-be-downloaded-in-pieces.md) | 2026-11-09 | Recordings can be downloaded through the remote API, in pieces, from the recordings folder only | ENGINE-SPEC 7.4; ENGINE-SPEC 1; ENGINE-SPEC 7.3 |
+| [D451](451-connecting-to-an-engine-loads-no-profile.md) | 2026-11-09 | Connecting to a running engine loads no profile | ENGINE-SPEC 7.5 |
+| [D452](452-no-token-on-the-remote-api.md) | 2026-11-09 | No password or token on the remote API | ENGINE-SPEC 7.6 |
+| [D453](453-rendered-eyes-ray-traced-le-grands-eye.md) | 2026-11-09 | The rendered eyes: Le Grand's eye ray traced, with goggles and one LED as the defaults | RENDERED-EYE-SPEC 2; RENDERED-EYE-SPEC 3; RENDERED-EYE-SPEC 4; RENDERED-EYE-SPEC 5; RENDERED-EYE-SPEC 6; RENDERED-EYE-SPEC 11; SPEC 20 |
+| [D454](454-data-folder-outside-cloud-sync-warning-only.md) | 2026-11-10 | The data folder is ~/OpenIris2, away from cloud sync; a synced recordings folder gets a warning only | SPEC 19.1 |
+| [D455](455-headset-head-calibration-is-setting-a-reference.md) | 2026-11-10 | Head calibration with a headset is mostly setting a reference | VARJO-SPEC 5; 8.11; 8.12 |
+| [D456](456-lens-surfaces-reflect-with-cortex-index.md) | 2026-11-10 | The lens's two surfaces reflect with the cortex's index, 1.386, and refract with 1.42 | RENDERED-EYE-SPEC 2; RENDERED-EYE-SPEC 5; RENDERED-EYE-SPEC 11 |
+| [D457](457-first-pupil-pass-is-a-blob-detector.md) | 2026-11-10 | The pupil's first pass is a blob detector that erodes the thin dark things away | RENDERED-EYE-SPEC 4; RENDERED-EYE-SPEC 11 |
+| [D458](458-plugins-add-kinds-of-file-that-play.md) | 2026-11-11 | A plugin can add a kind of file that plays in place of the cameras, opened by one command | SPEC 16.8; OMLAB-SPEC 2; 9.1; 21 |
+| [D459](459-models-in-effect-now-apply-to-the-whole-file.md) | 2026-11-11 | Reprocessing a file uses the models in effect now, for the whole file | SPEC 16.9; SPEC 16.2 |
+| [D460](460-one-target-on-a-file-any-time-no-window.md) | 2026-11-11 | One target on a file runs any time, with no target shown: the next frame is the subject looking at the center | SPEC 16.9; SPEC 16.2; UI-SPEC 12 |
+| [D461](461-embedding-on-a-small-board-is-a-goal.md) | 2026-11-11 | Embedding the engine, on a small board by the setup, is a goal, not only a door kept open | SPEC 1; SPEC 22; SPEC 22.2 |
+| [D462](462-a-recording-gives-back-a-sources-own-measures.md) | 2026-11-11 | A recording gives back a source's own measures from its samples file, by frame number | SPEC 16.2; SPEC 22.1; SPEC 23.1; 9.1 |
+| [D463](463-source-gives-the-head-and-varjos-gaze.md) | 2026-11-11 | The source gives the head's pose and Varjo's gaze and pupil; head.varjo and eyes.varjo go | VARJO-SPEC 10; VARJO-SPEC 3; 9.1; SPEC 22.1 |
+| [D464](464-source-outputs-recorded-in-the-samples-only.md) | 2026-11-11 | A source's outputs are recorded in the samples file only | VARJO-SPEC 10; 9.1; SPEC 7.1 |
+| [D465](465-varjos-gaze-stays-one-value-per-frame.md) | 2026-11-11 | Varjo's gaze stays one value per camera frame | VARJO-SPEC 10; VARJO-SPEC 3; 9.1; 23 |
+| [D466](466-vr-application-draws-the-headset-targets.md) | 2026-11-11 | The VR application draws a headset's calibration targets, as a presenter over the remote API | VARJO-SPEC 11; 8.3; ENGINE-SPEC 5.11; ENGINE-SPEC 13 |
+| [D467](467-one-distance-for-every-headset-target.md) | 2026-11-11 | One distance for every target in a headset; targets at several depths aren't offered | VARJO-SPEC 11; 8.12 |
+| [D468](468-one-eye-at-a-time-in-a-headset.md) | 2026-11-11 | A headset's procedures offer one eye at a time from the start | VARJO-SPEC 11; 20.4 |
+| [D469](469-omlab-recordings-import-by-a-plugin.md) | 2026-11-11 | OMLab Mobile recordings are imported by a plugin, as files that play in place of the cameras | OMLAB-SPEC 1; OMLAB-SPEC 2; OMLAB-SPEC 3; OMLAB-SPEC 4; SPEC 16.8; 9.1 |
+| [D470](470-omlab-one-eye-at-a-time-dropped.md) | 2026-11-11 | Tracking one eye at a time, by mirroring one eye into the other's place in SaccadeJS's strip, is dropped | OMLAB-SPEC 4 |
+| [D471](471-arkit-teaches-the-webcam-regression.md) | 2026-11-11 | ARKit's eye angles teach the webcam regression, where a recording has no calibration | OMLAB-SPEC 5; OMLAB-SPEC 5.1; OMLAB-SPEC 5.2; OMLAB-SPEC 5.3; OMLAB-SPEC 6; SPEC 16.9; 8.8; UI-SPEC 12 |
+| [D472](472-network-rating-not-in-gaze-quality.md) | 2026-11-11 | The webcam network's rating does not reach the gaze's quality yet: not now | OMLAB-SPEC 5.1 |
+| [D473](473-stimulus-channel-is-not-a-capability.md) | 2026-11-15 | The capabilities list has no stimulus channel: calibration targets go through presenters | SPEC 12.2; 8.3 |
+| [D474](474-offline-lead-is-half-the-pool.md) | 2026-11-16 | Offline, no camera runs ahead of the slowest by more than the pool can hold: half the pool for the waiting frames | SPEC 7.2 |
+| [D475](475-five-rendered-cameras-on-a-bar.md) | 2026-11-16 | Five rendered cameras on a bar below the eyes, 15 degrees under them, with one LED | RENDERED-EYE-SPEC 6.1; RENDERED-EYE-SPEC 11; 19 |
+| [D476](476-rig-cameras-lose-the-same-frames.md) | 2026-11-16 | The rendered rig's cameras lose the same frames: the rig keeps one list of frames | RENDERED-EYE-SPEC 10.1; RENDERED-EYE-SPEC 11 |
+| [D477](477-rendered-eyes-simple-model-flat-shapes.md) | 2026-11-16 | The rendered eyes' simple model: the same eyes, rigs and truth as flat shapes | RENDERED-EYE-SPEC 12; 21.2 |
+| [D478](478-dpi-uses-the-cores-pupil-step.md) | 2026-11-17 | DPI uses the core's pupil step; Ryan's convex-hull idea moves into it | DPI-SPEC 3; DPI-SPEC 7; 8.13 |
+| [D479](479-p1-looks-where-the-light-puts-it.md) | 2026-11-17 | P1 is looked for where the rig's light puts it, not around the pupil | DPI-SPEC 7; DPI-SPEC 5; 8.5.3 |
+| [D480](480-p1-size-range-whole-regions-largest.md) | 2026-11-17 | A glint has a size range, regions are seen whole, and the first is the one with the most light | DPI-SPEC 7; DPI-SPEC 5 |
+| [D481](481-p4-must-lie-inside-the-pupil.md) | 2026-11-17 | P4's spot must lie inside the pupil, all of it | DPI-SPEC 7 |
+| [D482](482-p4-searched-where-it-should-be.md) | 2026-11-17 | P4 is searched where P1 and the pupil put it, not anywhere in the pupil | DPI-SPEC 7; DPI-SPEC 4; DPI-SPEC 5; 8.5.4 |
+| [D483](483-dpi-gaze-from-the-eye-model.md) | 2026-11-17 | gaze.dpi is the 3D eye model with P1 and P4 as its signal; the regression goes | DPI-SPEC 9; 8.8.2; 8.6 |
+| [D484](484-dpi-slip-steps-off-by-default.md) | 2026-11-17 | The DPI profiles get head.fixed; the slip's steps are there to add, off by default | DPI-SPEC 9; DPI-SPEC 6; 8.12 |
+| [D485](485-varjos-head-from-its-frame-loop.md) | 2026-11-20 | The headset's head pose comes from Varjo's frame loop, not from the eye camera frames | VARJO-SPEC 8.1; VARJO-SPEC 3; VARJO-SPEC 9; 9.1 |
+| [D486](486-first-xr4-run-of-the-varjo-plugin.md) | 2026-11-20 | First run of the varjo plugin on an XR-4: what it showed | VARJO-SPEC 8.1; VARJO-SPEC 6; VARJO-SPEC 9 |
+| [D487](487-openiris-draws-the-headset-targets-itself.md) | 2026-11-20 | OpenIris draws a headset's targets itself, on a black field over the running application | VARJO-SPEC 11; VARJO-SPEC 11.1; 20.4; 8.3 |
+| [D488](488-one-target-over-a-stretch-of-a-file.md) | 2026-11-21 | One target over a stretch of a file: every frame of it, the subject looking at the target | SPEC 16.9; 8.5.1 |
+| [D489](489-each-frame-waits-for-varjos-gaze-sample.md) | 2026-11-22 | Each frame waits up to 10 ms for its Varjo gaze sample | VARJO-SPEC 8.1; VARJO-SPEC 3; 9.1 |
+| [D490](490-varjo-glints-tracked-but-not-calibrated.md) | 2026-11-23 | The Varjo profiles track the glints but do not calibrate on them | VARJO-SPEC 6; 18.3 |
+| [D491](491-settle-starts-when-headset-shows-target.md) | 2026-11-23 | A run's settle starts when the headset shows the target | VARJO-SPEC 11.1; 20.4 |
+| [D492](492-species-eyes-a-plugin-of-data-and-profiles.md) | 2026-11-24 | Eyes of other species: a plugin of data and profiles that reuses the one renderer | SPECIES-SPEC 1; SPECIES-SPEC 3; SPECIES-SPEC 7; 8.5.4 |
+| [D493](493-species-populations-stay-in-the-cores-folder.md) | 2026-11-24 | The species' populations stay in the core's populations folder, not the plugin's | SPECIES-SPEC 1; SPECIES-SPEC 6 |
+| [D494](494-the-plugin-is-named-other-eyes.md) | 2026-11-24 | The species plugin is named other-eyes (its id other_eyes) | SPECIES-SPEC 1 |
+| [D495](495-other-eyes-plugin-is-off-by-default.md) | 2026-11-24 | The other-eyes plugin is off by default | SPECIES-SPEC 1 |
+| [D496](496-the-renderer-draws-the-populations-lens.md) | 2026-11-24 | The renderer draws the lens from the population's `optics`, so its P3 and P4 agree with DPI's model | SPECIES-SPEC 2; SPECIES-SPEC 5; DPI-SPEC 9; 8.5.4 |
+| [D497](497-the-orbit-orientation-is-a-population-key.md) | 2026-11-24 | The direction the orbit opens is a required key of an eye population, apart from kappa | SPECIES-SPEC 2; 8.5.4 |
+| [D498](498-the-species-look-six-chosen-numbers.md) | 2026-11-24 | A species' look is six chosen numbers in its profile, not in the eye population | SPECIES-SPEC 3; SPECIES-SPEC 5 |
+| [D499](499-scale-the-whole-scene-by-the-globes-radius.md) | 2026-11-24 | Everything not the species' own is scaled by the globe's radius: one rule for the whole scene | SPECIES-SPEC 3; SPECIES-SPEC 2 |
+| [D500](500-all-six-species-get-profiles-with-stand-ins.md) | 2026-11-24 | One profile for each of all six species; the ferret's and the rat's rest on named stand-ins | SPECIES-SPEC 4; SPECIES-SPEC 9 |
+| [D501](501-the-species-rig-is-the-goggles-scaled.md) | 2026-11-24 | A species' rig is the goggles' rig scaled by the same factor as the eye | SPECIES-SPEC 4 |
+| [D502](502-species-laterality-is-just-kappa.md) | 2026-11-24 | A species' laterality is kappa alone, and the line of sight points to infinity | SPECIES-SPEC 4 |
+| [D503](503-species-ranges-widened-for-small-eyes.md) | 2026-11-24 | The rendered source's ranges are widened so a mouse's eye and rig exist | SPECIES-SPEC 6; SPECIES-SPEC 10 |
+| [D504](504-species-numbers-re-read-and-loaded.md) | 2026-11-24 | The species pages' numbers were re-read by an independent reader and the entries loaded with the real loader | SPECIES-SPEC 9; SPECIES-SPEC 2 |
+| [D505](505-species-numbers-on-b-and-version-2.md) | 2026-11-24 | The species' numbers follow the core's eye model: the rest center B, version 2, R as typed | SPECIES-SPEC 9; SPECIES-SPEC 2; 8.5.4 |
+| [D506](506-live-side-made-again-sync-never-stops.md) | 2026-11-25 | While tracking, the steps are changed by making the live side's data again; the sync thread never stops and holds the frame sets meanwhile | SPEC 7.3; UI-SPEC 4 |
 | [D507](507-engine-drops-the-old-text-protocol.md) | 2026-11-26 | The engine drops the old OpenIris text protocol; a translator on the client side is a later, separate piece | SPEC 14.2; SPEC 21; SPEC 5; ENGINE-SPEC 4; ENGINE-SPEC 7.1 |

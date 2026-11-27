@@ -8,6 +8,8 @@
 
 From UI-SPEC 4: until 2026-11-25 (as built then) the source's card in the Data pipeline had a dropdown of synthetic eyes, sample videos, a camera and files in place of the cameras. It is now the profile's source, read only. Files dropped on the window (videos, a recording) are still set up in the card, with **Cancel**.
 
+From SPECIES-SPEC 6, item 3: the species plugin's first form of the setting that selects a population, built on 2026-11-24, was a source setting, `source.rendered.population` (a choice among the populations the program knows, default `le-grand`, idle-only), which set the renderer's `EyeSurfaces` and was what `FrameSource::eye_population()` returned, so the subject's population followed it when the source was chosen. On 2026-11-25 (the PI) it became one setting, the subject's, `subject.population` (and its edited copy, Settings · Eye model), which the renderer reads to set its `EyeSurfaces`: what is calibrated and what is drawn are one choice, changed live. `source.rendered.population` and the renderer's `FrameSource::eye_population()` are gone; a rendered profile says which eye it is (`subject.population`, `le-grand` for the eye the renderer has always drawn); the basic synthetic source, which draws Le Grand's eye only, still says so. Not built: the population's draw by seed for a subject (the mean is drawn). The six species profiles say `subject.population`.
+
 Revises [D333](333-the-source-is-one-dropdown-then.md).
 
 Revises [D349](349-flir-cameras-spinnaker-are-a-source.md).

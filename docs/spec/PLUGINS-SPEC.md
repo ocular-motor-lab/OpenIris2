@@ -2279,7 +2279,8 @@ the image (part 5).
 - *Not built:* the presenters' messages carrying points (a place on a screen; a direction and a
   distance in a headset), so a program that leads with its own targets gives each eye's direction
   too (roadmap, Next 1); a headset's targets at 1 m
-  ([VARJO-SPEC 11](VARJO-SPEC.md#11-targets-in-the-headset-draft), decision 2).
+  ([VARJO-SPEC 11](VARJO-SPEC.md#11-targets-in-the-headset-draft),
+  [D467](../decisions/467-one-distance-for-every-headset-target.md)).
 
 **Part 1b: where each eye is, from the eye models**
 
@@ -3092,13 +3093,13 @@ What a source's hardware measures with each frame (the Varjo headset's head pose
 - **Recorded** as any output, the sidecar's `columns` naming their `step` `source`, their
   definitions in its `outputs` ([18.10](#1810-output-definitions-load-with-their-module)). A frame
   set the live path skipped ([SPEC 7.3](SPEC.md#73-paths-and-threads)) has no sample, so its values
-  aren't kept (VARJO-SPEC 10.8, decision 2).
+  aren't kept ([D464](../decisions/464-source-outputs-recorded-in-the-samples-only.md)).
 - **Replayed:** the recording source declares the outputs of those columns
   (`Declarations::provide(const OutputDef&)`, the definition from the sidecar when this build lacks
   it), reads them when it opens, and writes each frame's row, found by camera 0's recorded frame
   number, through `SampleTable::write` (the opposite of `numbers()`): statuses, qualities and values
   as recorded; a frame with no row, *not measured*. The steps connected to `source` run as live.
-- **Per frame set only** (VARJO-SPEC 10.8, decision 3). A stream at its own rate (Varjo's gaze)
+- **Per frame set only** ([D465](../decisions/465-varjos-gaze-stays-one-value-per-frame.md)). A stream at its own rate (Varjo's gaze)
   waits for sensors as sources ([9.2](#92-sensors-are-sources-draft)) and the streams of
   [23](#23-time-streams-and-steps-that-read-over-time-draft).
 
@@ -4395,7 +4396,7 @@ version of the rest. [D134](../decisions/134-one-pipeline-clock-streams-beside-i
   have two times, when it happened and when it was decided ([3.9](#39-events)).
   [D155](../decisions/155-analysis-components-stay-a-kind-apart.md)
 - **Data at other rates has no place yet:** sensors (9.2), Varjo's gaze (one value per frame,
-  [VARJO-SPEC 10.8](VARJO-SPEC.md#108-decisions-2026-11-11), decision 3), cameras that run free
+  [VARJO-SPEC 10.8](VARJO-SPEC.md#108-decisions), [D465](../decisions/465-varjos-gaze-stays-one-value-per-frame.md)), cameras that run free
   ([SPEC 7.3](SPEC.md#73-paths-and-threads)), a retinal tracker's strips, several per frame set
   ([SPEC 22.4](SPEC.md#224-retinal-images)).
 

@@ -1,12 +1,10 @@
 # OpenIris 2: Varjo headsets
 
-**Status:** draft, 2026-11-10. Built (the `varjo` plugin) and tested on a **simulated headset**
-only: no headset, and no Windows computer, were at hand. Section 8 lists what that leaves
-untested; section 9 the open questions. **Section 10 (2026-11-11, built):** the head's pose and
-Varjo's gaze given by the source itself, instead of by two steps; sections 3, 4, 6 and 8 describe
-it as built. **Section 11:** calibration targets in the headset; decided 2026-11-11 (drawn by the
-VR application), changed 2026-11-20 (drawn by OpenIris's plugin itself, built: 11.1). **Run on an
-XR-4 (2026-11-20):** section 8.1.
+**Status:** draft. The `varjo` plugin is tested on a **simulated headset** and has run on an
+**XR-4** (8.1). Section 8 lists what is tested and what isn't; section 9 the open questions.
+**Section 10:** the head's pose and Varjo's gaze given by the source itself; sections 3, 4, 6 and 8
+describe it. **Section 11:** calibration targets in the headset, drawn by OpenIris's plugin itself
+(11.1).
 
 **Where it comes from.** The lab's plugin for the old OpenIris, `ocular-motor-lab/VarjoOpenIris`
 on GitHub (commit `abef3e2`, August 2025). It's a re-implementation in OpenIris 2's style, from a
@@ -69,13 +67,16 @@ The plugin `varjo` (in `plugins/varjo/`) registers one source (section 10):
   time: the gaze sample nearest the frame's timestamp, within half a frame period; none, and the
   status is *not measured*. They're the plugin's own outputs, not `oi/gaze/…`: OpenIris's gaze is
   measured from the images by the steps that follow; Varjo's is a second opinion, recorded beside it.
+  It is one value per camera frame: the samples between frames aren't kept, and Varjo's gaze at its
+  own rate waits for streams at their own rate beside the samples (the auxiliary sensors of
+  [SPEC 12.1](SPEC.md#121-types)). [D465](../decisions/465-varjos-gaze-stays-one-value-per-frame.md)
 
 These are the source's own outputs ([PLUGINS-SPEC 9.1](PLUGINS-SPEC.md#91-a-sources-own-outputs)):
 the source keeps the pose of each frame it delivered (the last 1024) and Varjo's gaze samples (the
 last 256) in a record of its own, and writes them into each frame's sample before the whole-frame
 steps run. In the Data pipeline they come from the step **Source**, which the head pose reads.
 They're recorded in the samples file, and a recording gives them back when it plays (10.3). With
-another source, nothing gives them, and what needs the head says so.
+another source, nothing gives them, and what needs the head says so. [D463](../decisions/463-source-gives-the-head-and-varjos-gaze.md), [D464](../decisions/464-source-outputs-recorded-in-the-samples-only.md)
 
 The eye steps are the infrared set's ([PLUGINS-SPEC 8.5](PLUGINS-SPEC.md#85-the-basic-sets),
 "head-mounted and VR"): the pupil's first pass, the glints (the headset's ring of LEDs), the pupil.
@@ -103,31 +104,34 @@ The truth for each frame is available to the tests (the head's pose, each eye's 
 
 ## 5. Head calibration: the head's zero
 
-The PI asked (2026-11-10) that head calibration work with the headset: "mostly setting a
-reference". Since 2026-11-17 it's the core's head step, `head.sensor`, with the head at rest set by
-`head.reference`, in both Varjo profiles
-([PLUGINS-SPEC 8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head), parts 3 and
-4):
+Head calibration with the headset is mostly setting a reference. It's the core's head step,
+`head.sensor`, with the head at rest set by `head.reference`, in both Varjo profiles
+([PLUGINS-SPEC 8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head), parts 3 and 4).
+[D455](../decisions/455-headset-head-calibration-is-setting-a-reference.md)
 
 - **The gaze calibration's one target takes the head's zero too** (Calibrate, *Calibrate, 1
   target*): looking at the center target with the head at rest, the median heading and position
   over that run become the zero (`oi/model/head_reference`), beside the eye model. No separate step.
+  [D95](../decisions/095-the-one-target-also-zeroes-the-head.md)
 - Then every frame, `oi/head/orientation` and `oi/head/position`: the head in the world, its turn
   from the heading at rest; its pitch and roll stay relative to gravity, as the headset's tracking
-  gives them (question 9). Exact for any rest posture (applied by quaternions).
+  gives them (Varjo's tracking space is taken to have gravity's up: to check on the headset).
+  Exact for any rest posture (applied by quaternions). [D93](../decisions/093-headset-world-keeps-gravity-up.md)
 - **Gaze in the world,** `oi/gaze/world`: the head's orientation times each eye's line of sight in
-  the head (question 10). OpenIris's gaze, `oi/gaze/angles`, stays relative to the head, which is
-  what the headset's cameras measure.
+  the head, per eye (both eyes together: not built). OpenIris's gaze, `oi/gaze/angles`, stays
+  relative to the head, which is what the headset's cameras measure.
+  [D94](../decisions/094-gaze-in-the-world-is-an-output.md)
 
 ## 6. The built-in profiles
 
 - **Varjo headset:** the source `varjo` (headset), which gives the head and Varjo's gaze; no
   frame-set step `head.sensor` (reading the head from the source); eye steps `pupil.centroid.approx`,
   `glints.blob`, `pupil.centroid`; calibrations `gaze.eye_model` and `head.reference`. The glints are
-  tracked but not calibrated on (the PI, 2026-11-23): `gaze.eye_model`'s `oi/glints` is left
+  tracked but not calibrated on: `gaze.eye_model`'s `oi/glints` is left
   unconnected (`"inputs": {"oi/glints": null}`, [PLUGINS-SPEC 18.3](PLUGINS-SPEC.md#183-connections)),
   as the headset's ring of LEDs isn't in the rig yet; with it connected, a grid fits the cornea from
-  them (even with `use_glints` off) as if from one light at the camera. Monitor: horizontal,
+  them (even with `use_glints` off) as if from one light at the camera.
+  [D490](../decisions/490-varjo-glints-tracked-but-not-calibrated.md) Monitor: horizontal,
   vertical, the head. The pupil's threshold reads the image smoothed (`pipeline.pupil.blur` 4):
   recordings of the lab's headset (2026-11-09, 640 × 480 at 100 Hz) use only every 4th gray level
   (6-bit data, levels 4k + 2), with shot noise of about 0.42 √level gray levels, while the pupil is
@@ -181,25 +185,25 @@ channel is which eye; whether the pose comes with the eye camera's frames and is
 Varjo's gaze, its axes and its timing; dropped frames under load; the Windows build of OpenIris 2
 itself (designed, never built: [PLUGINS-SPEC 17.9](PLUGINS-SPEC.md#179-untested)).
 
-### 8.1 Run on a headset (2026-11-20)
+### 8.1 Run on a headset
 
 An XR-4, Varjo Base 4.16, Varjo's SDK 4.14, Windows 11, Visual Studio 2022:
 
-- **The stream:** both eye cameras, 640 × 480, 8-bit, 200 Hz, both eyes in each frame; no frame
-  lost in 15 s, live or recorded. Upright (the brow at the top). **Only while the headset is
-  worn:** without anyone in it the stream starts and no frame comes.
+- **The stream:** both eye cameras, 640 × 480, 8-bit, 200 Hz, both eyes in each frame. Upright (the
+  brow at the top). **Only while the headset is worn:** without anyone in it the stream starts and
+  no frame comes.
 - **The pose with the frames (question 2):** none; every frame's `hmdPose` is the identity, with or
-  without Varjo's frame loop running. The head's pose is now Varjo's from its frame loop
+  without Varjo's frame loop running. The head's pose is Varjo's from its frame loop
   (`varjo_WaitSync`, `varjo_FrameGetPose`, 75 Hz, worn or not), on a session of its own,
-  interpolated to each frame's time (`varjo_headset.cpp`). Head turns of ±60° follow.
+  interpolated to each frame's time (`varjo_headset.cpp`). [D485](../decisions/485-varjos-head-from-its-frame-loop.md)
 - **Varjo's gaze and the frames (question 4):** a gaze sample has its frame's exact time, and comes
-  2.6 ms (median; at most 4) after the frame: looked up when the frame arrives, it was missing. So
-  each frame now waits for its sample (at most 10 ms; not with `source.varjo.gaze` off), which the
-  PI accepted (2026-11-22): in 10 s, Varjo's gaze on every frame but three blinks (49 of 1995), no
-  frame lost; latency from a frame's arrival 3.1 ms median instead of 0.8 (4.4 at p99.9).
+  2.6 ms (median; at most 4) after the frame, so a lookup when the frame arrives finds none: each
+  frame waits for its sample (at most 10 ms; not with `source.varjo.gaze` off). The latency from a
+  frame's arrival is 3.1 ms median (4.4 at p99.9). [D489](../decisions/489-each-frame-waits-for-varjos-gaze-sample.md)
 - **The profile:** the headset's lens housing is black in both lower corners of each image, the
   widest dark blob, so each eye's region leaves it out; a dark iris is under the default pupil
   threshold, so 30 (`plugins/varjo/profiles/README.md`). Pipeline 0.7 ms per frame set.
+  [D486](../decisions/486-first-xr4-run-of-the-varjo-plugin.md)
 
 ## 9. Open questions
 
@@ -220,128 +224,85 @@ An XR-4, Varjo Base 4.16, Varjo's SDK 4.14, Windows 11, Visual Studio 2022:
    target on the right: `varjo/gaze` h should be positive.
 6. **The images and the eye model:** are they upside down or mirrored; where are the cameras
    relative to the eyes (from below, at what angle)? This sets the eye model's camera direction
-   in the profile, and the 1-point calibration's starting point. Where it goes is decided: the
-   headset's rig, given by the source, its cameras fixed to the head
-   ([PLUGINS-SPEC 8.9](PLUGINS-SPEC.md#89-the-camera-calibration), 8.10 decisions 1, 4 and 9);
-   the numbers are still to measure.
+   in the profile, and the 1-point calibration's starting point. It goes in the headset's rig,
+   given by the source, its cameras fixed to the head
+   ([PLUGINS-SPEC 8.9](PLUGINS-SPEC.md#89-the-camera-calibration);
+   [D79](../decisions/079-the-rig-and-the-subject.md), [D82](../decisions/082-rig-saved-with-the-cameras.md),
+   [D87](../decisions/087-rig-parts-fixed-to-world-or-head.md)); the numbers are still to measure.
 7. **Glint LEDs:** each frame says which LEDs were on. Do they change from frame to frame? If so,
    the glints stage needs it, and it should be recorded.
 8. **Access to the eye cameras:** Varjo may require a setting in Varjo Base, or a license, for the
    eye camera stream. To check on the lab's headset.
-9. *Answered (2026-11-11, [PLUGINS-SPEC 8.11](PLUGINS-SPEC.md#811-frames-and-references),
-   decisions 2 and 4):* the headset's world keeps gravity's up and zeroes only the heading at rest,
-   taken by the eye's one target (`head.reference`), applied by quaternions (exact for any rest
-   posture). Built 2026-11-17 (`head.sensor`, section 5). To check on the headset: that
-   Varjo's tracking space has gravity's up.
-10. *Answered (2026-11-11, PLUGINS-SPEC 8.11, decision 3):* gaze in the world is a core output,
-    per eye and both together, whenever the head's pose is known. Built per eye 2026-11-17
-    (`oi/gaze/world`); both together not yet.
-11. *Answered (2026-11-11, section 11):* the VR application draws them, as a presenter over the
-    remote API; one distance; one eye at a time offered. Waits for the presenters' messages
-    ([ENGINE-SPEC 13, question 3](ENGINE-SPEC.md#13-open-questions)).
 12. **Reprocessing a recording.** The head's pose and Varjo's gaze aren't in the frames: a recording
     keeps them in its samples, but reprocessing it gives *not measured* until the recording source
     gives recorded measures back (SPEC 22.1). Section 10 proposes how (10.3).
 
 ## 10. The head and Varjo's gaze from the source
 
-*Since 2026-11-17 the source's head is `oi/head/tracker_pose`, and the head step (`head.sensor`,
-section 5) reads it, its heading at rest from `head.reference`; the rest stands.*
+*The source's head is `oi/head/tracker_pose`, and the head step (`head.sensor`, section 5) reads
+it, its heading at rest from `head.reference`.*
 
-**Status:** 2026-11-11, agreed (10.8) and built: the core (PLUGINS-SPEC 9.1), the varjo plugin, its
-profiles and tests, the app's Data pipeline (the source's outputs, an input from *Source*). Asked by
-the PI: *"the head from varjo should be a
-source, not a step, varjo eye tracking should be a source too, if it fits the scheme"*. The
-questions are in 10.7. It changes the source contract
-([PLUGINS-SPEC 9.1](PLUGINS-SPEC.md#91-a-sources-own-outputs)).
+The source contract is in [PLUGINS-SPEC 9.1](PLUGINS-SPEC.md#91-a-sources-own-outputs).
 
 ### 10.1 Why
 
 OpenIris doesn't measure the head's pose or Varjo's gaze: the headset sends them along with its
-frames. Today two whole-frame steps, `head.varjo` and `eyes.varjo`, hand them on (section 3).
-They measure nothing themselves, and that causes problems:
-
-- **They can be separated from the source.** A profile can leave them out, and the head is lost.
-  Or it can keep them with another source, and they quietly give *not measured* on every frame.
-- **They get the headset's data through a side door:** a record shared by the whole program, which
-  is why only one Varjo source can run at a time.
-- **A recording can't give them back** (question 12). When a Varjo recording plays, the steps
-  find no headset, so the head and Varjo's gaze are *not measured*, though the samples file has
-  every value. To the core they're steps like any other, to be run again on the images. It can't
-  tell that they came from the hardware and can't be made again from the video.
+frames. They are the source's outputs, not a step's: no profile can leave them out and lose the
+head, or keep them with another source where they would give *not measured* on every frame; and a
+recording gives them back, because they're read from its samples file: no step can make them again
+from the video. [D463](../decisions/463-source-gives-the-head-and-varjos-gaze.md)
 
 ### 10.2 Does it fit the scheme? Yes
 
-The plugin contracts expected this: *"A source may also output measures directly (a smart camera,
-an FPGA): it declares them like a stage"* ([PLUGINS-SPEC 9](PLUGINS-SPEC.md#9-frame-sources),
-[SPEC 22.1](SPEC.md#221-fpgas-and-smart-cameras)). The order of work in each frame already
-starts with the source ([PLUGINS-SPEC 18.4](PLUGINS-SPEC.md#184-the-order-steps-run-in)). And
-the sources' list of capabilities already has *provides measures*, which nothing uses yet.
-
-What's missing is how it's done. Today a source:
-
-- can't say what it gives besides images (it declares only its settings);
-- hands over images, each with its number, times and region, and nothing else;
-- isn't in the step plan: a step's input can only be connected to another step;
-- when it's a recording, gives back the images and replays the calibrations and events, but not
-  the measures.
-
-None of this goes against the scheme. These are just places where it stopped short. The head
-and Varjo's gaze become source outputs exactly as they are now: the same outputs, the same
-names, the same values. The head (`oi/head/orientation`, `oi/head/position`) is one per frame,
-and Varjo's gaze and pupil (`varjo/gaze`, `varjo/pupil`) are one per eye.
+The plugin contracts expect this: *"A source may also output measures directly (a smart camera, an
+FPGA): it declares them like a stage"* ([PLUGINS-SPEC 9](PLUGINS-SPEC.md#9-frame-sources),
+[SPEC 22.1](SPEC.md#221-fpgas-and-smart-cameras)). The order of work in each frame starts with the
+source ([PLUGINS-SPEC 18.4](PLUGINS-SPEC.md#184-the-order-steps-run-in)). The head
+(`oi/head/orientation`, `oi/head/position`) is one per frame, and Varjo's gaze and pupil
+(`varjo/gaze`, `varjo/pupil`) are one per eye.
 
 ### 10.3 The design
 
 **A source can give outputs, beside its images** (PLUGINS-SPEC 9.1):
 
-- It declares them as a step does: which outputs, with their descriptions. Its settings stay
-  `source.<name>.*`.
+- It declares them as a step does: which outputs, with their descriptions. Its settings are
+  `source.<name>.*`. [D463](../decisions/463-source-gives-the-head-and-varjos-gaze.md)
 - **It writes them into each frame's sample.** For every frame, before the whole-frame steps run,
   the source writes what came with that frame: the head's pose, and Varjo's gaze sample nearest it.
 - **In the Data pipeline the source comes first, under the name *Source*.** A step that reads the
   head's orientation (`head.reference`) is connected to it, as it would be to a step. The name
   is the same whatever the source is, so the connection holds when a recording takes the
   headset's place.
-- **They're recorded in the samples file,** in their usual columns, like any output (decision 2).
-  When the computer falls behind, the live path skips a frame now and then; its images are
-  recorded ([SPEC 7.1](SPEC.md#71-overview)), but it has no sample, so its head pose and Varjo's
-  gaze aren't kept. That's rare, and each skip is reported.
+- **They're recorded in the samples file,** in their usual columns, like any output. When the
+  computer falls behind, the live path skips a frame now and then; its images are recorded
+  ([SPEC 7.1](SPEC.md#71-overview)), but it has no sample, so its head pose and Varjo's gaze aren't
+  kept. That's rare, and each skip is reported. [D464](../decisions/464-source-outputs-recorded-in-the-samples-only.md)
 - **A recording gives them back.** When a recording plays or is reprocessed, it reads them from its
   samples file and gives them back frame by frame, under the same name *Source*. What reads them
   works as it did while recording: the head reference, Varjo's gaze in the Monitor. A frame that
-  has no row gives *not measured*. This also settles an open point of
-  [SPEC 16.2](SPEC.md#162-replaying-a-recording): *"measures that came from the source itself
-  can't be made again from video"*.
-- **What it costs:** for the Varjo source, one lookup per frame, where today two steps each do
-  one. Nothing for any other source.
-- The *provides measures* capability goes: what the source declares says what it gives.
+  has no row gives *not measured*.
+- **What it costs:** for the Varjo source, one lookup per frame. Nothing for any other source.
+- There is no *provides measures* capability: what the source declares says what it gives.
 
 **The varjo plugin:**
 
 - The source `varjo` gives the head's orientation and position, from the pose that came with each
   frame, found by the frame's number. It gives Varjo's gaze and pupil from the gaze sample
-  nearest each frame, within half a frame. All as today: the same code, moved.
-- **`head.varjo` and `eyes.varjo` are removed.** The plugin registers only its source.
+  nearest each frame, within half a frame.
+- The plugin registers only its source.
 - `source.varjo.gaze` (on by default) decides whether the source gives Varjo's gaze and pupil at
-  all. Off, they're not in the samples. (Today: leave out the step `eyes.varjo`.)
-- The pose and gaze record becomes the source's own, so there's no "one Varjo source at a time".
+  all. Off, they're not in the samples.
+- The pose and gaze record is the source's own, not one shared by the whole program.
 - The simulated headset gives the same, with its known truth.
-- **Profiles:** no whole-frame steps. `head.reference` reads the head from the source. The rest is
-  unchanged.
+- **Profiles:** no whole-frame steps. `head.reference` reads the head from the source.
 
 **What people see:** in the Data pipeline, the source's card lists what it gives (the head,
-Varjo's gaze and pupil) and the steps that read them. The *Head (Varjo headset)* and *Varjo's eye
-tracking* cards are gone. If the source is changed to one that gives no head, `head.reference`
-says it needs the head's orientation, instead of quietly giving *not measured*.
+Varjo's gaze and pupil) and the steps that read them. If the source is changed to one that gives no
+head, `head.reference` says it needs the head's orientation.
 
 ### 10.4 Other ways considered
 
-- **Keep the steps, tied to their source.** That fixes nothing about recordings, which can't give
-  back what a step made. And the steps would still measure nothing.
-- **Recorded with the frames as well,** in a small file beside the videos, so a frame the live path
-  skipped keeps its head pose and Varjo's gaze like its images. Not chosen (decision 2): skips are
-  rare, and the samples file is simpler.
+The decisions of this section are in the log: [D463](../decisions/463-source-gives-the-head-and-varjos-gaze.md), [D464](../decisions/464-source-outputs-recorded-in-the-samples-only.md).
 
 ### 10.5 What doesn't change
 
@@ -349,10 +310,10 @@ says it needs the head's orientation, instead of quietly giving *not measured*.
 - The outputs' names (IDs) and the samples file's columns.
 - Calibration: the eye model on OpenIris's measures, the head reference on the head.
 
-### 10.6 Tested (2026-11-11)
+### 10.6 Tested
 
-- The varjo tests as now, without the steps: each frame's head pose is its own, Varjo's gaze, the
-  head reference, gaze relative to the head while the head moves.
+- The varjo tests: each frame's head pose is its own, Varjo's gaze, the head reference, gaze
+  relative to the head while the head moves.
 - `head.reference` connected to the source. With another source, it says it needs the head.
 - A simulated headset recorded, then played: the head pose and Varjo's gaze come back frame by
   frame, equal to the recorded values, after a seek too. The head reference set on the recording
@@ -363,27 +324,16 @@ says it needs the head's orientation, instead of quietly giving *not measured*.
 
 ### 10.7 Open questions
 
-1. *Answered (10.8, 1):* yes, this design.
-2. *Answered (10.8, 2):* in the samples file only.
-3. *Answered (10.8, 3):* one per frame.
+None open; the answers are in the log: [D463](../decisions/463-source-gives-the-head-and-varjos-gaze.md), [D464](../decisions/464-source-outputs-recorded-in-the-samples-only.md), [D465](../decisions/465-varjos-gaze-stays-one-value-per-frame.md).
 
-### 10.8 Decisions (2026-11-11)
+### 10.8 Decisions
 
-1. **The source gives the head's pose and Varjo's gaze and pupil** (10.3), and `head.varjo` and
-   `eyes.varjo` are removed. A source can give outputs of its own, under the name *Source* in the
-   step plan (PLUGINS-SPEC 9.1).
-2. **Recorded in the samples file only** (10.3), as any output, and read back from it when a
-   recording plays. A frame the live path skipped keeps its images but not its head pose or
-   Varjo's gaze: rare, and simpler than a file of their own beside the videos.
-3. **Varjo's gaze stays one value per camera frame:** the sample nearest each frame, within half a
-   frame, as now. If Varjo's gaze turns out faster than the cameras, or out of step (question 4),
-   the samples between frames aren't kept. Its own rate waits for streams at their own rate beside
-   the samples (the auxiliary sensors of [SPEC 12.1](SPEC.md#121-types)).
+The decisions of this section are in the log: [D463](../decisions/463-source-gives-the-head-and-varjos-gaze.md), [D464](../decisions/464-source-outputs-recorded-in-the-samples-only.md), [D465](../decisions/465-varjos-gaze-stays-one-value-per-frame.md).
 
 ## 11. Targets in the headset (draft)
 
-**Status:** reviewed 2026-11-11, from the PI (question 11 of section 9); decisions at the end. Not
-built.
+**Status:** the display of 11.1 is built; the presenter path, (a) below, and the package, (c), are
+not built.
 
 **What's there now.** A procedure is led by the engine: it picks the targets (angles from straight
 ahead), shows each for a settling time and then collects for a while, and at each target emits an
@@ -399,84 +349,66 @@ messages aren't (ENGINE-SPEC 13, question 3).
 
 - **The display is fixed to the head** ([PLUGINS-SPEC 8.11](PLUGINS-SPEC.md#811-frames-and-references)):
   a target's direction from each eye comes from where it's drawn, in the head's frame, with no
-  head pose needed. Targets are given as directions in the head's frame, as now.
+  head pose needed. Targets are given as directions in the head's frame.
 - **Depth is free.** On a screen every target is at the screen's distance; in a headset a target
   can be drawn at any distance, and each eye's direction to it differs by the eyes' separation
   (Varjo gives the IPD it's set to). So a headset's target is a direction from between the eyes
-  plus a distance.
+  plus a distance: one distance for every target (`rig.screen.distance`, 11.1); targets at several
+  depths aren't offered. [D467](../decisions/467-one-distance-for-every-headset-target.md)
 - **A target can be shown to one eye** ([PLUGINS-SPEC 20.4](PLUGINS-SPEC.md#204-which-eye-saw-the-target)):
-  a headset draws each eye's image apart.
+  a headset draws each eye's image apart. [D468](../decisions/468-one-eye-at-a-time-in-a-headset.md)
 - **The display's field of view** (per eye, from the headset) bounds the targets, as a screen's
   size does (Calibrate's *Targets that don't fit*). Part of the rig: a head-fixed display
-  (PLUGINS-SPEC 8.10, decision 9).
+  ([PLUGINS-SPEC 8.10](PLUGINS-SPEC.md#810-what-a-calibration-reads)).
+  [D87](../decisions/087-rig-parts-fixed-to-world-or-head.md)
 
-**Who draws the targets** (question 1):
+**Who draws the targets:**
 
 - **(a) The VR application,** told by OpenIris over the remote API (a presenter: it registers,
   draws each target OpenIris asks for and says when it appeared, or leads with its own). Works with
-  any headset and any engine (Unity, Unreal, a custom one); each experiment adds it.
+  any headset and any engine (Unity, Unreal, a custom one); each experiment adds it. [D466](../decisions/466-vr-application-draws-the-headset-targets.md)
 - **(b) OpenIris itself,** drawing the targets as its own layer in the headset through Varjo's SDK,
   over whatever application is running: nothing to add to the experiment, and *Run* in Calibrate
   works as on a desktop. Varjo's compositor combines several applications' layers by priority, so
   this may be possible: to check in the SDK and on the headset (that a second application can draw
-  over the first, and its timing). Varjo only.
+  over the first, and its timing). Varjo only. [D487](../decisions/487-openiris-draws-the-headset-targets-itself.md)
 - **(c) A ready-made package for Unity** (later Unreal) that an experiment adds: it is (a) written
   once, registering as the presenter and drawing OpenIris's targets itself.
 
 **Open questions**
 
-1. *Answered (decision 1, below):* the VR application.
-2. *Answered (decision 2, below):* one distance.
-3. *Answered (decision 3, below):* from the start.
+None open; the answers are in the log: [D466](../decisions/466-vr-application-draws-the-headset-targets.md), [D467](../decisions/467-one-distance-for-every-headset-target.md), [D468](../decisions/468-one-eye-at-a-time-in-a-headset.md).
 
-**Decisions (2026-11-11)**
-
-1. **The VR application draws the targets,** over the remote API, as a presenter (option (a)):
-   it registers with its display (head-fixed, each eye's field of view), draws each target OpenIris
-   asks for and says when it appeared in the engine's time, or leads with its own targets ("target
-   at … now"), as presenters do (PLUGINS-SPEC 8.3). OpenIris doesn't draw into the headset itself,
-   and ships no Unity package for now. So the presenters' messages (ENGINE-SPEC 13, question 3)
-   are what a headset's calibration waits for.
-2. **One distance for every target:** a setting, 1 m by default, the headset's counterpart of a
-   screen's viewing distance, sent with each target; each eye's direction to it follows from the
-   eyes' separation (the IPD Varjo reports). Targets at several depths aren't offered.
-3. **One eye at a time, from the start:** a headset's procedures offer both eyes (the default), left
-   eye only, or right eye only; the application is told which eye sees each target and draws it for
-   that eye alone; each eye's fit uses only the targets it saw, and the covered eye is still
-   recorded (PLUGINS-SPEC 20.4).
-
-**The field behind the target (2026-11-25).** The display's field takes the calibration's `calibration.background` (a fraction of the range, 0 black), and a calibration that varies it
-(`calibration.background_variation`, PLUGINS-SPEC 8.4) changes it as the run asks (`FrameSource::show_background`). The Varjo profiles set it to 0, as the field has been (black);
+**The field behind the target.** The display's field takes the calibration's `calibration.background` (a fraction of the range, 0 black), and a calibration that varies it
+(`calibration.background_variation`, PLUGINS-SPEC 8.4) changes it as the run asks (`FrameSource::show_background`). The Varjo profiles set it to 0 (black);
 the target is a white disc, so over about 0.8 it is hard to see. Written without a Windows build: **not compiled or tried on a headset**.
+[D283](../decisions/283-the-luminance-behind-the-calibrations-targets.md)
 
-### 11.1 Decisions (2026-11-20, the PI), built
+### 11.1 Decisions
 
-1. **OpenIris draws the targets itself** (option (b)), replacing decision 1: the `varjo` plugin,
-   with nothing added to the experiment. *Run* in Calibrate works as on a desktop. The presenter
-   path (a) stays possible later.
-2. **On black:** while a procedure runs, the headset shows a black field with the target, over
-   whatever application is running; when it ends or stops, the application again.
-3. **Binocular or monocular** (`calibration.eyes`, PLUGINS-SPEC 20.4): *Binocular*; *Monocular,
-   both eyes*, each target to the left eye and then to the right; *Monocular, left eye only*;
-   *Monocular, right eye only*. The eye not shown a target sees the same black field without it.
+The decisions of this section are in the log: [D487](../decisions/487-openiris-draws-the-headset-targets-itself.md), [D209](../decisions/209-which-eye-sees-each-target.md).
+
+OpenIris draws the targets itself, in the `varjo` plugin: nothing is added to the experiment, and
+the calibration runs in Calibrate as on a desktop. While a procedure runs, the headset shows a black
+field with the target, over whatever application is running; when it ends or stops, the application
+is back. Which eyes see each target is `calibration.eyes` (PLUGINS-SPEC 20.4): *Binocular*;
+*Monocular, both eyes*, each target to the left eye and then to the right; *Monocular, left eye
+only*; *Monocular, right eye only*. The eye not shown a target sees the same black field without it.
+The presenter path, (a) above, stays possible.
 
 **How** (`varjo_display.cpp`): while targets are up, a Varjo session and thread of their own,
 which Varjo's compositor puts above the applications (`varjo_SessionSetPriority`, 100), running
-Varjo's frame loop; closed when the procedure ends or stops. (A session that stays, even submitting
-nothing, leaves the headset black: seen 2026-11-22.) Direct3D 11 on the compositor's graphics card;
+Varjo's frame loop; closed when the procedure ends or stops (a session that stays, even submitting
+nothing, leaves the headset black). Direct3D 11 on the compositor's graphics card;
 one swap chain with every view side by side at half the headset's resolution; a layer fixed to the
 head (`varjo_SpaceView`), each view's matrix that eye from the head, so a target at its distance
 (`rig.screen.distance`: a flat plane straight ahead that far, the only one of the screen's settings
 the headset uses; Settings · Rig and Calibrate show only it for a source that draws its targets,
 `FrameSource::draws_targets`, and the app shows no target window) is where each eye sees it. The
 target: a white disc 0.4° in radius, a black dot 0.1°, copied into each view whose eye sees it.
-Opening the display takes a moment, so the first target showed late (seen 2026-11-23, its first
-look at the center collected before the subject saw it): each target counts as shown once a frame
-with it is submitted (`TargetDisplay::shown`, `FrameSource::target_shown`), and a run's settle
-starts then.
+Opening the display takes a moment: each target counts as shown once a frame with it is submitted
+(`TargetDisplay::shown`, `FrameSource::target_shown`), and a run's settle starts then.
+[D491](../decisions/491-settle-starts-when-headset-shows-target.md)
 
-**Checked on the XR-4 (2026-11-20),** the drawing on its own (a test program around
-`varjo_display.cpp`): four views (two per eye), the black field over the headset's own view, the target
-center and 10° each way at 1 m for both eyes, then the left eye only, then the right only, as
-meant; the headset's own view back after. **Not yet checked:** over another running application,
-and the target's place against Varjo's own gaze.
+**Not yet checked:** over another running application, and the target's place against Varjo's own
+gaze.
