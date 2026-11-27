@@ -6,7 +6,7 @@ import { initDrawer, loadSettings, openDrawer } from "./drawer.js";
 import { initSetup, loadProfiles, refresh, countStart } from "./setup.js";
 import { initCameras, showCameras } from "./cameras.js";
 import { initEyes, showEyes } from "./eyes.js";
-import { initCalibrate, showCalibrate } from "./calibrate.js";
+import { initCalibrate, showCalibrate, runFirst, stopRun, calibrating } from "./calibrate.js";
 import { initMonitor, loadPanels, showMonitor } from "./monitor.js";
 
 const TABS = [["cameras", "Cameras", showCameras], ["eyes", "Eyes", showEyes], ["calibrate", "Calibrate", showCalibrate], ["monitor", "Monitor", showMonitor]];
@@ -42,7 +42,7 @@ function update() {
   $("toggle").disabled = !!S.loading || (idle && S.missing.length > 0);
   $("toggle").textContent = idle ? "Start" : "Stop";
   $("toggle").title = idle && S.missing.length ? "A step of this profile isn't available" : "";
-  $("setup").hidden = !idle; $("tracking").hidden = idle; $("tabs").hidden = idle;
+  $("setup").hidden = !idle; $("tracking").hidden = idle; $("tabs").hidden = idle; $("calibrate").hidden = idle;
   if (wasIdle !== idle) { wasIdle = idle; if (idle) setImages(false); else openTab("cameras"); }
   const lat = s.latency_ms || {};
   $("bar").replaceChildren(
@@ -60,6 +60,10 @@ $("toggle").onclick = async () => {
     if (isIdle()) { countStart(); await rpc.call("tracking.start", {}); } else await rpc.call("tracking.stop", {});
   } catch (e) { toast(e.message); }
 };
+// Calibrate / Stop calibrating: the first procedure that shows targets, and its tab.
+const calLabel = () => { $("calibrate").textContent = calibrating() ? "Stop calibrating" : "Calibrate"; };
+$("calibrate").onclick = () => { if (calibrating()) stopRun(); else { openTab("calibrate"); runFirst(); } };
+bus.on("calstatus", calLabel);
 $("menu").onclick = () => ($("drawer").hidden ? openDrawer("settings") : ($("drawer").hidden = true));
 addEventListener("keydown", (e) => {   // Enter, and Space too when no file plays, start and stop tracking
   if (/input|select|textarea|button/i.test(e.target.tagName) && e.key === " ") return;
