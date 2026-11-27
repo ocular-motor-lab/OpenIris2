@@ -28,6 +28,8 @@ Json settings_json(const Settings& s) {
     const std::string path = d.base.empty() ? d.path : d.base;
     if (!seen.insert(path).second) continue;
     Json j = {{"path", path},
+              {"type", to_string(d.type)},
+              {"mark", to_string(s.mark_of(path))},
               {"default", value_json(d.default_value)},
               {"units", d.units},
               {"help", d.help},
@@ -70,6 +72,7 @@ Json declaration_json(const std::string& id, const std::string& kind, const std:
   for (const auto& e : d.events) out.push_back(item_json(e, false));
   Json j = {{"id", id},
             {"kind", kind},
+            {"mark", to_string(d.mark)},
             {"description", description},
             {"name", d.name.empty() ? id : d.name},
             {"summary", d.summary},

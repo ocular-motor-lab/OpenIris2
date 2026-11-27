@@ -1,0 +1,3 @@
+# What the engine promises, one fact per line: the facts of the items marked stable (docs/interfaces.md).
+# Checked by tests/test_interfaces.cpp: a line the engine no longer has is a break (#80); a stable fact
+# not listed here is new. OI_UPDATE_GOLDEN=1 build/bin/openiris_tests "interfaces*" adds lines, never removes one.

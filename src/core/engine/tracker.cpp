@@ -7140,6 +7140,7 @@ void Tracker::register_commands() {
                    for (int i = 0; i < snap->size(); ++i) {
                      const ParamDesc& d = snap->desc(i);
                      Json j = describe(d);
+                     j["mark"] = to_string(settings_.mark_of(d.path));
                      j["value"] = Settings::value_to_json(snap->value(i));
                      j["profile"] = profile_value(d.path);
                      list.push_back(std::move(j));
@@ -7358,6 +7359,13 @@ void Tracker::register_commands() {
   // Playback and reprocessing run only on the engine's computer (SPEC 16.6, ENGINE-SPEC 7.3).
   commands_.set_local_only({"playback.videos", "playback.open", "playback.close", "playback.pause",
                             "playback.play", "playback.seek", "playback.step", "processing.run"});
+  // The scripts' API (#81, docs/interfaces.md): what a script may rely on after 0.2. A name here
+  // only gets added to, never renamed or removed (#80); every other command is the app-to-engine
+  // protocol, `changing`. The list is checked against docs/interfaces/promised.txt (test_interfaces.cpp).
+  commands_.set_stable({"status", "version", "tracking.start", "tracking.stop", "recording.start", "recording.stop", "event.add",
+                        "settings.get", "settings.set", "profile.list", "profile.load", "profile.save", "profile.delete",
+                        "profile.rename", "calibration.start", "calibration.stop", "calibration.status", "calibration.save",
+                        "calibration.load"});
 }
 
 }  // namespace oi

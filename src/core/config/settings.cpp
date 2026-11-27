@@ -1001,6 +1001,35 @@ SettingsSnapshotPtr Settings::snapshot() const {
   return snapshot_;
 }
 
+void Settings::mark(const std::string& prefix, Mark mark) {
+  std::lock_guard lock(mutex_);
+  for (auto& m : marks_) {
+    if (m.first == prefix) {
+      m.second = mark;
+      return;
+    }
+  }
+  marks_.emplace_back(prefix, mark);
+}
+
+Mark Settings::mark_of(const std::string& path) const {
+  std::lock_guard lock(mutex_);
+  Mark found = Mark::Changing;
+  std::size_t longest = 0;
+  for (const auto& [prefix, mark] : marks_) {
+    if (prefix.size() >= longest && path.compare(0, prefix.size(), prefix) == 0) {
+      found = mark;
+      longest = prefix.size();
+    }
+  }
+  return found;
+}
+
+std::vector<std::pair<std::string, Mark>> Settings::marks() const {
+  std::lock_guard lock(mutex_);
+  return marks_;
+}
+
 std::vector<ParamDesc> Settings::descriptors() const {
   std::lock_guard lock(mutex_);
   return *descs_;
