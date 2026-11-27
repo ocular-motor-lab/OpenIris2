@@ -5,13 +5,14 @@ no history. This folder keeps the history: **one small file per decision**, sayi
 when, by whom, what was considered and not taken, and why. It is append-only and read only to answer
 "why is it like this?" or "did we try X?". Everything else is in the specs.
 
-Only PLUGINS-SPEC has been moved so far; the other specifications still carry their own history
-until they are moved (issue #60).
+PLUGINS-SPEC and UI-SPEC have been moved so far; the other specifications still carry their own
+history until they are moved (issue #60).
 
 ## Finding a decision
 
 - From a spec: a mark such as `D61` after a rule links to the entry that explains it.
-- From the index below, which lists every entry in the order of its number.
+- From the index below, which lists every entry in the order of its number. In its *Spec* column a bare
+  section number is a PLUGINS-SPEC section; the other specifications are named.
 - With `grep -ril "limbus" docs/decisions`. An entry's *Spec* line names the sections it shaped.
 
 ## Adding a decision
@@ -348,3 +349,134 @@ in the spec and the code. Quotes of the PI in italics. "Revises [D12](012-slug.m
 | [D295](295-p4-a-resampled-centroid-three-tries.md) | 2026-11-26 | P4: a resampled centroid, three tries, the excluded pixels shaded in the zoom; the P3 limit stays |  |
 | [D296](296-step-0-of-8-15-built.md) | 2026-11-26 | Step 0 of 8.15 built: what a camera used is on its frame, and it reports what it applied | 8.15 |
 | [D297](297-latency-test-is-a-tool-not-a-profile.md) | 2026-11-26 | The latency test is a tool in the main menu, not a profile; plugins can add tools | 21.1; 22.4; 22.8; 7 |
+| [D298](298-the-interface-follows-the-session-setup.md) | 2026-11-08 | The interface follows the session: Setup only while idle, then tabs while tracking | UI-SPEC 3 |
+| [D299](299-tabs-switch-freely-at-any-time.md) | 2026-11-08 | Tabs switch freely at any time; recording does not switch them | UI-SPEC 3 |
+| [D300](300-adjust-has-two-views-eyes-and.md) | 2026-11-08 | Adjust has two views, Eyes and Cameras | UI-SPEC 3; UI-SPEC 5.1; UI-SPEC 5.2 |
+| [D301](301-the-eyes-are-shown-as-if.md) | 2026-11-08 | The eyes are shown as if looking at the subject: right eye on the left | UI-SPEC 5.1 |
+| [D302](302-subject-parameters-are-independent-per-eye.md) | 2026-11-08 | Subject parameters are independent per eye, with a copy-to-the-other-eye button | UI-SPEC 5.3 |
+| [D303](303-stages-declare-which-parameters-are-subject.md) | 2026-11-08 | Stages declare which parameters are subject parameters | UI-SPEC 5.3; UI-SPEC 8.2 |
+| [D304](304-subject-parameters-can-be-changed-while.md) | 2026-11-08 | Subject parameters can be changed while recording: logged, with a banner | UI-SPEC 5.4 |
+| [D305](305-the-full-settings-list-opens-in.md) | 2026-11-08 | The full settings list opens in a separate movable window, not a drawer | UI-SPEC 5.5 |
+| [D306](306-monitor-shows-trace-panels-events-on.md) | 2026-11-08 | Monitor shows trace panels, events on them and camera thumbnails | UI-SPEC 6.1; UI-SPEC 6.2 |
+| [D307](307-one-measure-per-trace-panel-panels.md) | 2026-11-08 | One measure per trace panel, panels chosen from the measures available | UI-SPEC 6.1; UI-SPEC 8.3 |
+| [D308](308-no-data-quality-indicator-in-the.md) | 2026-11-08 | No data-quality indicator in the interface | UI-SPEC 6 |
+| [D309](309-no-event-marking-by-hand-events.md) | 2026-11-08 | No event marking by hand; events come through the remote API | UI-SPEC 6.2; UI-SPEC 9 |
+| [D310](310-no-keyboard-shortcuts-for-tabs-and.md) | 2026-11-08 | No keyboard shortcuts for tabs and views | UI-SPEC 3; UI-SPEC 9 |
+| [D311](311-calibration-is-a-third-tab.md) | 2026-11-08 | Calibration is a third tab | UI-SPEC 3; UI-SPEC 12 |
+| [D312](312-the-cameras-view-shows-each-sensor.md) | 2026-11-08 | The Cameras view shows each sensor with its hardware ROI, exposure and gain | UI-SPEC 5.2 |
+| [D313](313-profiles-and-advanced-settings-merge-into.md) | 2026-11-08 | Profiles and Advanced settings merge into one Settings window with tabs | UI-SPEC 4; UI-SPEC 13.1 |
+| [D314](314-the-settings-tabs-follow-the-data.md) | 2026-11-08 | The Settings tabs follow the data | UI-SPEC 4; UI-SPEC 13.1 |
+| [D315](315-webcams-in-the-interface-head-following.md) | 2026-11-08 | Webcams in the interface: head-following eye images, face and eye squares, a Head panel | UI-SPEC 5.1; UI-SPEC 5.2; UI-SPEC 6.1; UI-SPEC 6.2 |
+| [D316](316-a-plugins-help-window-lists-every.md) | 2026-11-08 | A Plugins help window lists every plugin with what it reads and produces | UI-SPEC 7 |
+| [D317](317-only-the-settings-of-what-is.md) | 2026-11-08 | Only the settings of what is in use are shown | UI-SPEC 4; UI-SPEC 13.2 |
+| [D318](318-the-last-profile-loaded-is-remembered.md) | 2026-11-08 | The last profile loaded is remembered and loaded again at start | UI-SPEC 4 |
+| [D319](319-settings-is-reachable-from-any-screen.md) | 2026-11-08 | Settings is reachable from any screen and reopens at the tab last used | UI-SPEC 5.5; UI-SPEC 13.1 |
+| [D320](320-hardware-is-opened-only-when-start.md) | 2026-11-08 | Hardware is opened only when Start is pressed | UI-SPEC 4 |
+| [D321](321-a-recordings-files-are-separate-sinks.md) | 2026-11-08 | A recording's files are separate sinks, each saying what it amounts to | UI-SPEC 4; 3.8 |
+| [D322](322-what-a-recording-keeps-is-chosen.md) | 2026-11-08 | What a recording keeps is chosen per output | UI-SPEC 4; 3.8 |
+| [D323](323-a-live-camera-never-ends-a.md) | 2026-11-08 | A live camera never ends: a failed read is retried | UI-SPEC 4; UI-SPEC 5.1 |
+| [D324](324-fixed-values-are-plugins-head-fixed.md) | 2026-11-08 | Fixed values are plugins: Head fixed and Gaze (fixed gain) | 8.12; 8.8 |
+| [D325](325-while-tracking-the-data-pipeline-says.md) | 2026-11-08 | While tracking, the Data pipeline says steps and the source change when stopped | UI-SPEC 4; UI-SPEC 5.5 |
+| [D326](326-sources-have-contracts-too-drawn-from.md) | 2026-11-08 | Sources have contracts too, drawn from their cameras | UI-SPEC 4; 9.1 |
+| [D327](327-quitting-with-changes-not-saved-in.md) | 2026-11-08 | Quitting with changes not saved in the profile asks to save them | UI-SPEC 4; UI-SPEC 7 |
+| [D328](328-eye-step-cards-have-remove-this.md) | 2026-11-08 | Eye step cards have Remove this step, and show the plugin as Plugin | UI-SPEC 4; 18.5 |
+| [D329](329-the-first-settings-tab-is-profiles.md) | 2026-11-08 | The first Settings tab is Profiles; the menu has one Settings entry | UI-SPEC 7; UI-SPEC 13.1 |
+| [D330](330-settings-tabs-main-data-pipeline-system.md) | 2026-11-08 | Settings tabs: Main, Data pipeline, System | UI-SPEC 4; UI-SPEC 9; UI-SPEC 13.1 |
+| [D331](331-sinks-are-boxes-at-the-end.md) | 2026-11-08 | Sinks are boxes at the end of the pipeline, with a dot per output they take | UI-SPEC 4; 3.8 |
+| [D332](332-settings-tabs-main-data-pipeline-recording.md) | 2026-11-08 | Settings tabs: Main, Data pipeline, Recording, System | UI-SPEC 4; UI-SPEC 13.1 |
+| [D333](333-the-source-is-one-dropdown-then.md) | 2026-11-08 | The source is one dropdown, then the chosen source's own settings | UI-SPEC 4 |
+| [D334](334-calibration-targets-must-fit-the-target.md) | 2026-11-08 | Calibration targets must fit the target screen | UI-SPEC 12 |
+| [D335](335-a-log-window-shows-this-runs.md) | 2026-11-08 | A Log window shows this run's log; a red status item when an error was logged | UI-SPEC 7; SPEC 19.1 |
+| [D336](336-calibrate-is-a-tab-of-the.md) | 2026-11-08 | Calibrate is a tab of the main window | UI-SPEC 3; UI-SPEC 12 |
+| [D337](337-calibration-is-plugins-too-procedures-write.md) | 2026-11-08 | Calibration is plugins too: procedures write models, an every-frame part writes calibrated data | UI-SPEC 4; UI-SPEC 12; 8.1 |
+| [D338](338-the-tracking-tab-opens-with-a.md) | 2026-11-08 | The Tracking tab opens with a data flow diagram, to read and click | UI-SPEC 4; UI-SPEC 13.4 |
+| [D339](339-the-pipeline-is-shown-as-steps.md) | 2026-11-08 | The pipeline is shown as steps (cards), not slots | UI-SPEC 4 |
+| [D340](340-the-top-bar-has-participant-and.md) | 2026-11-08 | The top bar has participant and session boxes, and one menu at the right end | UI-SPEC 7 |
+| [D341](341-every-setting-row-has-a-reset.md) | 2026-11-08 | Every setting row has a reset button, shown when the value differs | UI-SPEC 5.3; UI-SPEC 13.3 |
+| [D342](342-the-start-screen-has-only-the.md) | 2026-11-08 | The start screen has only the profile and Start | UI-SPEC 4 |
+| [D343](343-floating-windows-can-be-moved-out.md) | 2026-11-08 | Floating windows can be moved out of the main window | UI-SPEC 4; UI-SPEC 5.5; UI-SPEC 7 |
+| [D344](344-each-camera-says-what-it-sees.md) | 2026-11-08 | Each camera says what it sees, not each eye its camera | UI-SPEC 5.2 |
+| [D345](345-the-hardware-roi-is-set-by.md) | 2026-11-08 | The hardware ROI is set by arrows and sliders, not dragged; Center eye | UI-SPEC 5.2 |
+| [D346](346-occasional-procedures-go-in-a-tools.md) | 2026-11-08 | Occasional procedures go in a Tools menu, each in its own window | UI-SPEC 7 |
+| [D347](347-with-a-calibration-monitor-shows-calibrated.md) | 2026-11-08 | With a calibration, Monitor shows calibrated data only | UI-SPEC 6.1 |
+| [D348](348-about-openiris-2-in-the-menu.md) | 2026-11-09 | About OpenIris 2 in the menu: version, build, platform, log file, Copy | UI-SPEC 7; SPEC 5.1 |
+| [D349](349-flir-cameras-spinnaker-are-a-source.md) | 2026-11-09 | FLIR cameras (Spinnaker) are a source in the dropdown | UI-SPEC 4; UI-SPEC 5.2 |
+| [D350](350-the-hardware-roi-and-the-eye.md) | 2026-11-09 | The hardware ROI and the eye regions stay separate | UI-SPEC 5.2 |
+| [D351](351-the-target-display-belongs-to-calibration.md) | 2026-11-09 | The target display belongs to calibration, not to the source | UI-SPEC 4; UI-SPEC 12 |
+| [D352](352-the-tracker-is-an-engine-library.md) | 2026-11-09 | The tracker is an engine library; the interface is its client | ENGINE-SPEC 4; ENGINE-SPEC 7.6; UI-SPEC 1 |
+| [D353](353-trace-panels-plot-the-output-they.md) | 2026-11-09 | Trace panels plot the output they name | UI-SPEC 6.1; ENGINE-SPEC 5.10 |
+| [D354](354-videos-and-recordings-play-in-place.md) | 2026-11-09 | Videos and recordings play in place of the cameras | UI-SPEC 4; UI-SPEC 9; SPEC 16 |
+| [D355](355-calibration-gets-a-band-of-its.md) | 2026-11-10 | Calibration gets a band of its own in the Data pipeline; boxes say what they run on | UI-SPEC 4; 19.4 |
+| [D356](356-every-reprocess-asks-first-in-a-dialog.md) | 2026-11-11 | Reprocess sits on the playback bar, and every Reprocess asks first in a dialog | UI-SPEC 9 |
+| [D357](357-the-samples-files-dot-is-only.md) | 2026-11-11 | The samples file's dot is only on what is a column in every sample | UI-SPEC 4 |
+| [D358](358-one-box-per-calibration-in-the.md) | 2026-11-11 | Two boxes per calibration, its procedures together in one | UI-SPEC 4 |
+| [D359](359-calibrate-shows-the-eyes-small-like.md) | 2026-11-11 | Calibrate shows the eyes, small, like Monitor's camera thumbnails | UI-SPEC 12; UI-SPEC 6.2 |
+| [D360](360-path-fields-get-a-folder-button.md) | 2026-11-11 | Path fields get a folder button | UI-SPEC 9; ENGINE-SPEC 5.5 |
+| [D361](361-reference-tracker-calibration-runs-on-files.md) | 2026-11-11 | Calibrate on the reference tracker runs through a file, with its progress on the playback bar | UI-SPEC 12 |
+| [D362](362-the-roi-follows-a-head-estimate.md) | 2026-11-14 | The ROI follows a head estimate, the eye's center on the sensor, not the pupil's slow average | UI-SPEC 5.6; 8.12 |
+| [D363](363-following-uses-a-two-second-median.md) | 2026-11-14 | Following averages the eye's center over 2 s, the pupil alone over 5 s | UI-SPEC 5.6 |
+| [D364](364-following-dead-zone-from-the-framing.md) | 2026-11-14 | The dead zone comes from the framing: half the room left around the pupil and its glints | UI-SPEC 5.6 |
+| [D365](365-following-makes-one-move-back-home.md) | 2026-11-14 | Following makes one move back home, then waits at least 1 s | UI-SPEC 5.6 |
+| [D366](366-lost-eye-pauses-following-and-resumes.md) | 2026-11-14 | A lost eye pauses following after 1 s, and it resumes by itself | UI-SPEC 5.6 |
+| [D367](367-drawn-regions-move-with-the-roi.md) | 2026-11-14 | While following, a drawn eye region moves with the ROI | UI-SPEC 5.2; UI-SPEC 5.6 |
+| [D368](368-no-search-for-a-lost-eye.md) | 2026-11-14 | Following does not search for a lost eye | UI-SPEC 5.6 |
+| [D369](369-following-pauses-past-the-roi-size.md) | 2026-11-14 | Following pauses once it has moved the ROI its own size | UI-SPEC 5.6 |
+| [D370](370-k-fitted-by-eye-model-calibrations.md) | 2026-11-14 | The 1.2 is fitted by calibrations that produce an eye model; typical until then | UI-SPEC 5.6; 8.12 |
+| [D371](371-rig-every-cameras-view-together.md) | 2026-11-14 | Rig: every camera's view together | UI-SPEC 4; UI-SPEC 13.2; UI-SPEC 13.3 |
+| [D372](372-a-webcams-iris-eyelids-and-face.md) | 2026-11-14 | A webcam's iris, eyelids and face are declared marks too | UI-SPEC 8.2; UI-SPEC 5.2; 10 |
+| [D373](373-all-settings-is-renamed-tracking.md) | 2026-11-14 | All settings is renamed Tracking | UI-SPEC 13.1 |
+| [D374](374-profiles-no-longer-choose-the-adjust.md) | 2026-11-14 | Profiles no longer choose the Adjust set | UI-SPEC 8.2; UI-SPEC 8.3; UI-SPEC 5.3; UI-SPEC 13.2 |
+| [D375](375-settings-for-anyone-profiles-plugins-system.md) | 2026-11-14 | Settings for anyone: Profiles, Plugins, System, All settings, Rig, Data pipeline | UI-SPEC 13; UI-SPEC 13.1; UI-SPEC 13.3; UI-SPEC 13.4 |
+| [D376](376-settings-opens-at-profiles-every-time.md) | 2026-11-14 | Settings opens at Profiles every time, not at the tab last used | UI-SPEC 13.1 |
+| [D377](377-a-cameras-rig-numbers-in-its-block.md) | 2026-11-14 | A camera's rig numbers are in its block of the Settings view, under Place and lens | UI-SPEC 13.2 |
+| [D378](378-settings-view-opens-with-groups-open.md) | 2026-11-14 | The Settings view opens with every group open, for now | UI-SPEC 13.2 |
+| [D379](379-typed-numbers-and-sliders-with-minus-plus.md) | 2026-11-14 | Typed numbers for numbers that are names; sliders stay the default, with − and + | UI-SPEC 13.3 |
+| [D380](380-special-values-shown-as-words.md) | 2026-11-14 | A setting can name a special value, shown as words in place of the number | UI-SPEC 13.3 |
+| [D381](381-settings-that-are-one-thing-are-groups.md) | 2026-11-14 | Settings that are one thing are declared as a group, drawn as one row and changed as one | UI-SPEC 13.3; UI-SPEC 13.5 |
+| [D382](382-the-pupils-size-as-two-radii.md) | 2026-11-14 | The pupil's size is two radii: min_radius replaces min_area | UI-SPEC 13.3 |
+| [D383](383-the-webcams-size-is-what-to-ask-for.md) | 2026-11-14 | The webcam's size is what to ask the camera for; the default is 1280 × 720 itself | UI-SPEC 13.3 |
+| [D384](384-the-add-card-by-kind-with-a-search.md) | 2026-11-14 | The Add card shows one kind at a time, with a search and one line per component | UI-SPEC 13.4; UI-SPEC 13.5 |
+| [D385](385-sources-and-sinks-are-add-card-segments.md) | 2026-11-14 | Sources and Sinks are segments of the Add card | UI-SPEC 13.4 |
+| [D386](386-the-plugins-tab-goes-second.md) | 2026-11-14 | The Plugins tab goes second in the Settings tabs | UI-SPEC 13.1 |
+| [D387](387-four-tabs-while-tracking-in-the.md) | 2026-11-15 | Four tabs while tracking, in the order a session goes | UI-SPEC 3; UI-SPEC 5.3 |
+| [D388](388-the-start-screens-profiles-simplified.md) | 2026-11-15 | The start screen lists the most used profiles, the rest by plugin | UI-SPEC 4; 22.4 |
+| [D389](389-the-start-screens-profiles-one-dropdown.md) | 2026-11-15 | The start screen's profiles: one dropdown | UI-SPEC 4 |
+| [D390](390-open-recordings-folder-in-the-menu.md) | 2026-11-16 | Open recordings folder in the ☰ menu | UI-SPEC 7 |
+| [D391](391-built-in-profiles-stay-read-only.md) | 2026-11-16 | Built-in profiles stay read-only, and closing Settings asks | UI-SPEC 4 |
+| [D392](392-settings-profile-plugins-system.md) | 2026-11-16 | Settings: Profile · Plugins · System | UI-SPEC 13.1; UI-SPEC 4 |
+| [D393](393-the-openiris-logos-look.md) | 2026-11-16 | The interface takes the OpenIris logo's look: lime accent, warm grays | UI-SPEC 9 |
+| [D394](394-a-key-on-each-monitor-panel.md) | 2026-11-16 | A key on each Monitor panel | UI-SPEC 6.1 |
+| [D395](395-a-profile-with-a-step-whose-ui.md) | 2026-11-17 | A profile with a step whose plugin isn't here opens | UI-SPEC 4; 21.4; 10 |
+| [D396](396-the-pupil-in-the-logos-colors.md) | 2026-11-17 | The pupil in the logo's colors | UI-SPEC 8.2 |
+| [D397](397-the-monitor-follows-a-file-playing.md) | 2026-11-17 | The Monitor follows a file playing | UI-SPEC 6.1; ENGINE-SPEC 5.10 |
+| [D398](398-the-cameras-view-has-no-step.md) | 2026-11-17 | The Cameras view has no step marks | UI-SPEC 5.2; UI-SPEC 8.2 |
+| [D399](399-playing-several-cameras-files-they-seek.md) | 2026-11-17 | Playing several cameras' files, they seek together | UI-SPEC 6.1; SPEC 16.4 |
+| [D400](400-the-head-under-the-monitors-eye.md) | 2026-11-17 | The head under the Monitor's eye images | UI-SPEC 6.2; 8.12 |
+| [D401](401-a-panels-y-axis-range-and.md) | 2026-11-17 | A panel's y axis: Range and Zero | UI-SPEC 6.1 |
+| [D402](402-rig-drawing-kept-large-wheel-zooms.md) | 2026-11-19 | The Rig's 3D drawing is kept large, as tall as the column shows, the wheel zooming it | UI-SPEC 4 |
+| [D403](403-no-step-numbers-on-boxes.md) | 2026-11-19 | Boxes and cards of the Data pipeline carry no step numbers | UI-SPEC 4 |
+| [D404](404-models-have-their-own-color.md) | 2026-11-19 | Models have their own color in the Data pipeline: a gray leaning to calibration's violet | UI-SPEC 4 |
+| [D405](405-a-calibrations-every-frame-step-is.md) | 2026-11-19 | A calibration's every-frame step is in the top row | UI-SPEC 4 |
+| [D406](406-pupil-smoothing-is-a-subject-parameter.md) | 2026-11-21 | Pupil smoothing is a subject parameter; pupil softness is gone | UI-SPEC 5.3; UI-SPEC 8.2 |
+| [D407](407-calibrate-by-hand-draws-the-eye.md) | 2026-11-21 | Calibrate by hand draws the eye as the overlay does; the eyes beside the gaze | UI-SPEC 12; 8.8.1 |
+| [D408](408-the-globes-size-typed-as-its.md) | 2026-11-22 | The globe's size typed as its width in the image | UI-SPEC 12; 8.8.1 |
+| [D409](409-the-cameras-card-calibrate-by-hand.md) | 2026-11-22 | The Cameras card; Calibrate by hand under Other ways | UI-SPEC 12; 8.14 |
+| [D410](410-start-calibration-and-drift-correction-procedure.md) | 2026-11-22 | Start calibration and Drift correction; procedures as buttons | UI-SPEC 12 |
+| [D411](411-calibrate-in-the-toolbar.md) | 2026-11-22 | Calibrate in the toolbar | UI-SPEC 7; UI-SPEC 12 |
+| [D412](412-the-gaze-field-one-view.md) | 2026-11-22 | The gaze field, one view | UI-SPEC 12 |
+| [D413](413-targets-counted-typed-in-opens-the.md) | 2026-11-22 | The number of targets is the total; Typed in opens the Rig | UI-SPEC 12; 8.14 |
+| [D414](414-the-targets-aspect-ratio.md) | 2026-11-22 | The targets' aspect ratio | UI-SPEC 12 |
+| [D415](415-overlays-chosen-saved-with-the-profile.md) | 2026-11-23 | The Overlays button: what the eye images draw is chosen, and saved with the profile | UI-SPEC 8.2 |
+| [D416](416-scale-bar-on-the-eye-images.md) | 2026-11-24 | A 5 mm scale bar on the eye images, one of the Overlays choices | UI-SPEC 8.2 |
+| [D417](417-the-eye-models-priors-apart.md) | 2026-11-24 | The eye model's priors apart, as widths, in a titled block | UI-SPEC 13.2; 8.5.3 |
+| [D418](418-settings-eye-model.md) | 2026-11-24 | Eye model view: the kind of eye, edited in mm and degrees | UI-SPEC 13.1; 8.5.4 |
+| [D419](419-eye-model-what-depends-on-what.md) | 2026-11-24 | Eye model drawing: fixed scale, named parts, visual and optical axes | UI-SPEC 13.1; 8.5.4 |
+| [D420](420-the-settings-view-is-gone-the.md) | 2026-11-24 | The Settings view is gone; the Data pipeline is Profile's first view | UI-SPEC 13.1; UI-SPEC 4 |
+| [D421](421-rig-and-eyes-details.md) | 2026-11-24 | Edit opens the Rig; Ctrl-wheel zooms its view; Screen in three cases | UI-SPEC 4; UI-SPEC 12; UI-SPEC 13.1 |
+| [D422](422-a-camera-calibration-is-a-change.md) | 2026-11-25 | A camera calibration is a change to the profile, like any other | UI-SPEC 12; UI-SPEC 4; 8.14 |
+| [D423](423-n-marks-the-nose.md) | 2026-11-25 | N marks the nose | UI-SPEC 5.1; UI-SPEC 5.2; UI-SPEC 6.2; UI-SPEC 8.2 |
+| [D424](424-camera-mounting-rotation-and-what-shows.md) | 2026-11-25 | Camera mounting: rotation, and what shows with the image | UI-SPEC 4; UI-SPEC 5.2; 8.14 |
+| [D425](425-steps-and-a-cameras-rotation-change.md) | 2026-11-25 | Steps and a camera's rotation change while tracking | UI-SPEC 4; SPEC 7.3 |
+| [D426](426-the-head-models-lines-in-models.md) | 2026-11-25 | The head model's lines in Models in effect | UI-SPEC 12; 8.11 |
+| [D427](427-the-rotation-as-buttons-with-arrows.md) | 2026-11-25 | The rotation as buttons with arrows | UI-SPEC 5.2; UI-SPEC 13.3 |
+| [D428](428-the-source-is-not-changed-in.md) | 2026-11-25 | The source is not changed in the Data pipeline; one population; lights live; a simulator's world in the Rig, folded | UI-SPEC 4; UI-SPEC 13.2; 8.5.4; 8.9.1; 8.15 |
