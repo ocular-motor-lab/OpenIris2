@@ -23,9 +23,18 @@ Choices 8.15 did not make:
   for both eyes 6 mm, the DPI bench 5 mm).
 - **Camera names** follow what each draws (*rendered left eye*, *rendered camera 3*) rather than the preset's role.
 
-**Every camera draws every light** (8.15): the rig has one list of lights, and a rig that has a light by each eye's camera now has both lights
-in each camera's picture, the other eye's reflected in the cornea too. It changed numbers that were measured with one light per camera, and
-those tests are reported, not retuned: `camera.center_roi` on rendered eyes (with the second light the pupil is found elsewhere; with the
-camera's own light alone it is exact), the torsion test with the goggles rolled far, and the DPI tests on rendered eyes (a tracker that
-follows one glint per eye finds the other eye's light 57 px away). When the glint work (#12) gives each camera the list of the lights it
-sees, those are indices into the one list.
+**Every camera draws every light** (8.15): the rig has one list of lights, and a rig that has a light by each eye's camera has both lights in
+each camera's picture, the other eye's reflected in the cornea too, and the light on the face is different (the power of all the lights together is
+the same, shared among them). Tests measured with one light per camera moved; the PI's direction was to update the tests to find both lights where
+they measure glints:
+
+- The DPI tests on rendered eyes compare what the tracker finds with the two lights' pattern in the truth (the mean of the P1s that show, the mean of
+  their P4s), as the eye model does (`glints_center`): *the tracker with its profile follows P1 and P4* and *P1 and P4 looked for where the eye model
+  puts them* pass at their original tolerances (P1 within 0.08 px, P4 within 0.05 px).
+- *DPI on the goggles' rendered eyes, tracked* sets the glint step to keep one glint (`max_count` 1, the glint work's, #12) and compares each glint found
+  with the nearest light; in some frames the step returns none with a light showing, and the test fails there. Not retuned.
+- *`camera.center_roi` on rendered eyes* and *torsion with the goggles rolled far* do not measure a glint: with two lights the picture is lit
+  differently (the face is darker, a second reflection lies on the iris), and the pupil search from the full frame lands on the lashes, and the iris
+  torsion's error is 0.38 deg where it was under 0.15. With the camera's own light alone `center_roi` is exact. They fail; nothing was loosened.
+
+When the glint work (#12) gives each camera the list of lights it sees, those are indices into the one list.
