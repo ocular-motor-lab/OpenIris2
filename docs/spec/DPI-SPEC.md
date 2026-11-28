@@ -258,7 +258,7 @@ Changed, on purpose:
   of the image farthest from it, the pixels above the level tinted and the pixels the search leaves out veiled blue: beyond the pupil shrunk by the edge margin, and P1's disk, read from the pupil's ellipse, P1 and the two settings the
   preview names (not the spots set aside, which depend on the frame; and P1 as the first glint, which is the pattern's center with one light). A plain tint couldn't: its level is a setting, and P4's moves with the frame's mean, so the
   level is given by the stage, as `dpi/p4`'s `level` (also on a frame with no P4; NaN without a pupil or P1), and the interface draws that number, not
-  one of its own. Why no P4 was found is the status (`no_pupil` without a pupil, `failed` without P1 or a spot): there is no label of the reason (D519). On the realistic and the basic
+  one of its own. Why no P4 was found is the status (`no_pupil` without a pupil, `failed` without P1 or a spot): there is no label of the reason (D520). On the realistic and the basic
   profiles P4 is found on every frame of runs of 12 to 90 s (the P3 set aside first on a few), so none of these shows there unless a setting is moved. The test with the pupil at 5 to 100 gray levels (`test_dpi.cpp`) finds the same
   P4 within 0.1 px at each. [D294](../decisions/294-p4-has-its-own-level-relative.md), [D295](../decisions/295-p4-a-resampled-centroid-three-tries.md)
 - **P4 is searched where it should be** (`pipeline.dpi.p4.search_radius`, 1.5 mm, with P1's search: `search` model, pupil or anywhere, the size in mm), not

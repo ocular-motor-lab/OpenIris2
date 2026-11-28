@@ -79,8 +79,8 @@ struct TargetFit {
 };
 
 /// What keeps a grid found on a camera's image from being a view for it, the camera seeing eye `eye`
-/// (0 left, 1 right; −1 both) and, as its rig says, through a mirror or not: empty when nothing does.
-[[nodiscard]] std::string target_problem(const DotGridFound& grid, bool mirror, int eye);
+/// (0 left, 1 right; −1 both): empty when nothing does.
+[[nodiscard]] std::string target_problem(const DotGridFound& grid, int eye);
 
 /// A camera calibrated with the printed target (PLUGINS-SPEC 8.14 (d)), as the old OpenIris's camera
 /// calibration did it: every view, each at a known position along the head's forward axis, one 3D

@@ -296,15 +296,15 @@ Tracker::Tracker() {
         add("source");
       }
       if (path.rfind("recording.", 0) == 0) add("recording");
-      // A camera's mounting (CameraRig::rotation) is what its frames are turned by: the live side follows (rotate_camera).
-      // Its mirror says what its image is: what was fitted to the other is forgotten when a person changes it.
+      // A camera's mounting (CameraRig::rotation) is what its frames are turned by, its mirror what they are then flipped by, both in
+      // one pass: the live side follows (remount_camera).
       if (is_camera_rig_path(path)) {
         const int camera = std::atoi(path.c_str() + 10);
         const bool by_person = c.origin == ChangeOrigin::Ui || c.origin == ChangeOrigin::Remote;
         if (path == camera_rig_prefix(camera) + "rotation" && std::holds_alternative<std::string>(value)) {
-          rotate_camera(camera, std::atoi(std::get<std::string>(value).c_str()), by_person);
-        } else if (path == camera_rig_prefix(camera) + "mirror" && by_person) {
-          forget_models("", "camera " + std::to_string(camera) + " " + (std::get<bool>(value) ? "sees through a mirror now" : "sees the eye directly now"));
+          remount_camera(camera, std::atoi(std::get<std::string>(value).c_str()), camera_mirror(camera), by_person);
+        } else if (path == camera_rig_prefix(camera) + "mirror" && std::holds_alternative<bool>(value)) {
+          remount_camera(camera, camera_rotation(camera), std::get<bool>(value), by_person);
         }
       }
       // The lights change while tracking: what was fitted on the glints is forgotten when a person changes them (its pupil-to-glint
@@ -1257,6 +1257,10 @@ int Tracker::camera_rotation(int camera) const {
   return camera >= 0 && camera < kMaxCameras ? rotation_[static_cast<std::size_t>(camera)].load(std::memory_order_relaxed) : 0;
 }
 
+bool Tracker::camera_mirror(int camera) const {
+  return camera >= 0 && camera < kMaxCameras && mirror_[static_cast<std::size_t>(camera)].load(std::memory_order_relaxed);
+}
+
 void Tracker::forget_models(const std::string& id, const std::string& why) {
   if (!id.empty()) models_.clear(id);
   else models_.clear_all();
@@ -1280,15 +1284,17 @@ void Tracker::forget_models(const std::string& id, const std::string& why) {
   changed({"calibration"});
 }
 
-void Tracker::rotate_camera(int camera, int degrees, bool by_person) {
+void Tracker::remount_camera(int camera, int degrees, bool mirror, bool by_person) {
   const int was = camera_rotation(camera);
-  if (camera < 0 || camera >= kMaxCameras || degrees == was) return;
+  const bool was_mirror = camera_mirror(camera);
+  if (camera < 0 || camera >= kMaxCameras || (degrees == was && mirror == was_mirror)) return;
   auto apply = [&] {
     rotation_[static_cast<std::size_t>(camera)].store(degrees, std::memory_order_relaxed);
+    mirror_[static_cast<std::size_t>(camera)].store(mirror, std::memory_order_relaxed);
     if (!by_person) return;
-    // A person remounted the camera: its image's axes are new. The eyes' regions turn with the image (the first view
-    // of each eye this camera shows, as views() reads them); what was fitted to the old axes is forgotten, never
-    // carried over (the PI, 2026-11-25: nobody remounts a camera and expects the calibration to hold).
+    // A person remounted the camera or changed its mirror: its image's axes are new. The eyes' regions move with the image (the first
+    // view of each eye this camera shows, as views() reads them); what was fitted to the old axes is forgotten, never carried over (the
+    // PI, 2026-11-25: nobody remounts a camera and expects the calibration to hold).
     int raw_w = 0, raw_h = 0;
     {
       std::shared_lock lock(source_mutex_);
@@ -1300,10 +1306,7 @@ void Tracker::rotate_camera(int camera, int degrees, bool by_person) {
         }
       }
     }
-    const int turn = ((degrees - was) % 360 + 360) % 360;
     if (raw_w > 0 && raw_h > 0) {
-      int old_w = raw_w, old_h = raw_h;
-      rotated_size(old_w, old_h, was);
       const auto mapping = eye_mapping();
       for (Eye e : kEyes) {
         if (mapping[static_cast<std::size_t>(index(e))].camera != camera) continue;
@@ -1315,13 +1318,13 @@ void Tracker::rotate_camera(int camera, int degrees, bool by_person) {
         };
         const Rect region{num("x"), num("y"), num("width"), num("height")};
         if (region.empty()) continue;
-        const Rect moved = rotated_rect(region, old_w, old_h, turn);
+        const Rect moved = corrected_rect(uncorrected_rect(region, raw_w, raw_h, was, was_mirror), raw_w, raw_h, degrees, mirror);
         (void)settings_.set({{p + "x", std::int64_t{moved.x}}, {p + "y", std::int64_t{moved.y}},
                              {p + "width", std::int64_t{moved.width}}, {p + "height", std::int64_t{moved.height}}},
                             ChangeOrigin::Code);
       }
     }
-    forget_models("", "camera " + std::to_string(camera) + " is mounted " + std::to_string(degrees) + "° now");
+    forget_models("", "camera " + std::to_string(camera) + " is mounted " + std::to_string(degrees) + "°" + (mirror ? ", flipped" : "") + " now");
   };
   std::lock_guard lifecycle(lifecycle_mutex_);
   if (states_.state() == State::Tracking) {
@@ -1331,11 +1334,13 @@ void Tracker::rotate_camera(int camera, int degrees, bool by_person) {
   }
 }
 
-void Tracker::sync_rotations() {
+void Tracker::sync_mounting() {
   const auto snap = settings_.snapshot();
   for (int c = 0; c < kMaxCameras; ++c) {
     if (snap->index_of(camera_rig_prefix(c) + "rotation") < 0) break;
-    rotation_[static_cast<std::size_t>(c)].store(oi::camera_rig(*snap, c).rotation, std::memory_order_relaxed);
+    const CameraRig rig = oi::camera_rig(*snap, c);
+    rotation_[static_cast<std::size_t>(c)].store(rig.rotation, std::memory_order_relaxed);
+    mirror_[static_cast<std::size_t>(c)].store(rig.mirror, std::memory_order_relaxed);
   }
 }
 
@@ -1361,14 +1366,14 @@ std::vector<EyeRegion> Tracker::views() const {
     const Rect sensor{0, 0, cam.width, cam.height};
     const std::string p = "source." + source_->name() + ".camera" + std::to_string(c) + ".roi.";
     const Rect roi{num(p + "x"), num(p + "y"), num(p + "width"), num(p + "height")};
-    // In the sensor's own axes; the frames come turned (CameraRig::rotation), so the rectangle does too.
+    // In the sensor's own axes; the frames come turned and flipped (CameraRig::rotation, mirror), so the rectangle does too.
     const int turn = camera_rotation(c);
     int tw = cam.width, th = cam.height;
     rotated_size(tw, th, turn);
     if (roi.width <= 0 || roi.height <= 0 || sensor.width <= 0 || sensor.height <= 0) return Rect{0, 0, tw, th};
     const int w = std::min(roi.width, sensor.width), h = std::min(roi.height, sensor.height);
-    return rotated_rect(Rect{std::clamp(roi.x, 0, sensor.width - w), std::clamp(roi.y, 0, sensor.height - h), w, h},
-                        cam.width, cam.height, turn);
+    return corrected_rect(Rect{std::clamp(roi.x, 0, sensor.width - w), std::clamp(roi.y, 0, sensor.height - h), w, h},
+                          cam.width, cam.height, turn, camera_mirror(c));
   };
   // Every camera that sees an eye gives it a view (PLUGINS-SPEC 19.4); a camera that sees both
   // eyes, or the face, gives both a view, in two regions (or as a frame-set stage finds them).
@@ -1422,8 +1427,9 @@ std::vector<EyeRegion> Tracker::views() const {
         r.region = {};  // the whole image, until a frame-set stage finds the eye
       } else if (src && source_sees == sees) {
         r.region = src->region;  // the source's (a recording's regions, a rendered rig's halves), in its sensor's axes
-        if (const int turn = camera_rotation(c); turn != 0 && !r.region.empty()) {
-          r.region = rotated_rect(r.region, cams[static_cast<std::size_t>(c)].width, cams[static_cast<std::size_t>(c)].height, turn);
+        if (!r.region.empty()) {
+          r.region = corrected_rect(r.region, cams[static_cast<std::size_t>(c)].width, cams[static_cast<std::size_t>(c)].height,
+                                    camera_rotation(c), camera_mirror(c));
         }
         r.corners = src->corners;
       } else if (both) {
@@ -2014,7 +2020,6 @@ Json Tracker::cameras_target(const Json& p) {
     const Vec3 eye_center = eye >= 0 ? usual_eye_places(population_of(*snap).eye_distance_mm())[static_cast<std::size_t>(eye)] : Vec3{.x = 0.0, .y = 0.0, .z = 0.0};
     Json c = {{"camera", im.camera},
               {"eye", eye == 0 ? "left" : eye == 1 ? "right" : "both"},
-              {"mirror", rig.mirror},
               {"to_eye_mm", norm(Vec3{.x = rig.x, .y = rig.y, .z = rig.z} - eye_center)},
               {"roi", {im.roi.x, im.roi.y, im.roi.width, im.roi.height}},
               {"width", im.width},
@@ -2022,7 +2027,7 @@ Json Tracker::cameras_target(const Json& p) {
     DotGridFound g;
     if (find_dot_grid(im.gray.data(), im.width, im.height, im.width, im.roi.x, im.roi.y, g)) {
       c["grid"] = to_json(g);
-      c["problem"] = target_problem(g, rig.mirror, eye);
+      c["problem"] = target_problem(g, eye);
     } else {
       c["problem"] = "no grid in view: more light, better focus, or grid B (bigger dots)";
     }
@@ -3364,9 +3369,11 @@ void Tracker::open_recording(const std::string& folder, bool as_recorded, bool l
         if (describes_source(path)) values[path] = value;
       }
     }
-    // The recorded frames were turned as they were recorded (CameraRig::rotation): played back, they turn no further.
+    // The recorded frames were corrected as they were recorded (CameraRig::rotation, mirror): played back, they turn and flip no further.
     for (auto& [path, value] : values.items()) {
-      if (path.rfind("rig.camera", 0) == 0 && path.size() > 9 && path.compare(path.size() - 9, 9, ".rotation") == 0) value = "0";
+      if (path.rfind("rig.camera", 0) != 0) continue;
+      if (path.size() > 9 && path.compare(path.size() - 9, 9, ".rotation") == 0) value = "0";
+      if (path.size() > 7 && path.compare(path.size() - 7, 7, ".mirror") == 0) value = false;
     }
     apply_values(values);
   }
@@ -3755,7 +3762,7 @@ void Tracker::make_live_side(const SettingsSnapshot& snap, const std::vector<Cam
 
 void Tracker::start(Pacing pacing, const std::string& record_name) {
   std::lock_guard lifecycle(lifecycle_mutex_);
-  sync_rotations();  // how the cameras are mounted, before anything reads the frames' sizes
+  sync_mounting();  // how the cameras are mounted, before anything reads the frames' sizes
   if (!states_.transition(State::Starting)) {
     throw CommandError(std::string("can't start tracking while ") + to_string(states_.state()));
   }
@@ -4602,8 +4609,8 @@ void Tracker::camera_loop(int camera) {
   bool waiting = false;
   bool recording_held_pool = false;
   const int cameras = static_cast<int>(camera_infos().size());
-  // How this camera is mounted (CameraRig::rotation): its frames are turned before anything sees them. Read for
-  // every frame: it changes in a rebuild of the live side (rotate_camera), and the frame says which it was turned by.
+  // How this camera is mounted (CameraRig::rotation, mirror): its frames are turned and flipped before anything sees them. Read for
+  // every frame: it changes in a rebuild of the live side (remount_camera), and the frame says which it was corrected by.
   const CameraInfo raw = source_->cameras().at(static_cast<std::size_t>(camera));
   const std::uint64_t lead = offline_lead(pool_->capacity(), cameras);
   try {
@@ -4652,7 +4659,7 @@ void Tracker::camera_loop(int camera) {
         if (running_ && cameras_active_.fetch_sub(1) == 1) ingest_->close();
         return;
       }
-      f.writable()->rotate(camera_rotation(camera), raw.width, raw.height);
+      f.writable()->correct(camera_rotation(camera), camera_mirror(camera), raw.width, raw.height);
       last_frame_at_[static_cast<std::size_t>(camera)].store(now(), std::memory_order_relaxed);
       const auto n = f->info().frame_number;
       if (have_last && n > last_number + 1) {
@@ -4756,9 +4763,9 @@ void Tracker::sync_loop() {
       FrameRef f = std::move(*item);
       const int cam = f->info().camera;
       if (cam < 0 || cam >= n) continue;
-      // A frame turned by what the camera's mounting was before a rotate_camera() isn't for the data this thread
+      // A frame corrected by what the camera's mounting was before a remount_camera() isn't for the data this thread
       // serves any more.
-      if (f->info().rotation != camera_rotation(cam)) {
+      if (f->info().rotation != camera_rotation(cam) || f->info().mirrored != camera_mirror(cam)) {
         unpaired_.fetch_add(1, std::memory_order_relaxed);
         continue;
       }
@@ -4977,11 +4984,11 @@ void Tracker::live_loop(bool replay_held) {
       }
       if (!set && !replaying) set = pacing_ == Pacing::RealTime ? live_mailbox_->take(spin_seconds_) : live_queue_->pop();
       if (!set) break;
-      // Frames turned by a mounting the camera doesn't have now (it changed in the rebuild) aren't for these steps.
+      // Frames corrected by a mounting the camera doesn't have now (it changed in the rebuild) aren't for these steps.
       bool turned_as_now = true;
       for (int c = 0; c < set->camera_count && turned_as_now; ++c) {
         const FrameRef& f = set->frames[static_cast<std::size_t>(c)];
-        turned_as_now = !f || f->info().rotation == camera_rotation(c);
+        turned_as_now = !f || (f->info().rotation == camera_rotation(c) && f->info().mirrored == camera_mirror(c));
       }
       if (!turned_as_now) {
         live_skipped_.fetch_add(1, std::memory_order_relaxed);
@@ -6148,7 +6155,7 @@ std::vector<std::string> Tracker::load_profile_content(const Json& profile, cons
   if (!playing && !values.contains(kRigCameras)) {
     (void)settings_.set(kRigCameras, static_cast<std::int64_t>(camera_infos().size()), ChangeOrigin::Code);
   }
-  sync_rotations();
+  sync_mounting();
   if (playing) {
     // The profile's own camera views and eye regions wait for the file to close. As recorded is
     // processing only: the cameras' set aside stay as they were.
@@ -6439,7 +6446,7 @@ Json Tracker::center_roi(int camera) {
   if (std::isnan(cx)) {
     const SampleRef s = latest_sample();
     if (const auto c = s ? s->read<out::PupilCenter>(eye) : Output<out::PupilCenter>{}; c.good()) {
-      cx = c->center.x;
+      cx = camera_mirror(camera) ? cams[static_cast<std::size_t>(camera)].width - 1 - c->center.x : c->center.x;  // the sample's image is flipped
       cy = c->center.y;
       how = "last sample";
     }

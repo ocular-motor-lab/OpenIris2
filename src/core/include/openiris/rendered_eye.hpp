@@ -65,7 +65,10 @@ struct RenderedLed {
 
 struct RenderedCameraParams {
   // The camera's geometry when the setup is Custom (defaults: the goggles).
-  bool mirror = true;          ///< Seen through a hot mirror: the image is mirrored.
+  /// Seen through a hot mirror. A camera the source draws from the rig (`given`) draws its picture mirrored, as hardware would, and the
+  /// tracker flips it back (PLUGINS-SPEC 8.9); the presets and the previews draw the picture as the pipeline sees it, and this says
+  /// what rig they make (`rendered_camera_rig`).
+  bool mirror = true;
   double distance = 70.0;      ///< mm from the eye's center of rotation (virtual position, with a mirror).
   double azimuth = 0.0;        ///< deg, where the camera is seen from the eye, + to the subject's right.
   double elevation = -10.0;    ///< deg, + above the eye.
@@ -74,7 +77,7 @@ struct RenderedCameraParams {
   double pixel_size = 6.0;     ///< µm
   /// Set: the camera's pose in the rig's frame (PLUGINS-SPEC 8.14) in place of distance, azimuth,
   /// elevation and roll: where it is from the point between the eyes (the eyes `ipd` apart), and its
-  /// image's axes, a mirror's included. The rig's previews: the camera where its pose puts it, aimed
+  /// image's axes as the picture arrives (mirrored when `mirror`). The rig's previews: the camera where its pose puts it, aimed
   /// where its pose points, the eye centered or not.
   bool posed = false;
   Vec3 position, forward, right, down;
@@ -176,7 +179,7 @@ struct RenderedRig {
   std::array<RenderedLed, 4> led{};
   double led_radius = 1.5;
   /// Its pose in the rig's frame (PLUGINS-SPEC 8.14), from the place above or given (a preview's):
-  /// where it is from the point between the eyes, and its image's axes, a mirror's included.
+  /// where it is from the point between the eyes, and its image's axes as the picture arrives (mirrored when `mirror`).
   Vec3 position, forward, right, down;
 };
 /// Where camera `camera` is. A camera that sees both eyes is placed from the point midway between
@@ -277,7 +280,7 @@ struct RenderedEyeTruth {
 [[nodiscard]] Vec3 rendered_subject_eye(const RenderedEyeParams& p, Eye eye);
 
 /// The ground truth of a frame (RENDERED-EYE-SPEC 9): eye `eye` as camera `camera` sees it,
-/// in the camera's full-sensor pixels.
+/// in the camera's full-sensor pixels, in the picture as the pipeline sees it (a mirrored picture's flip is undone: PLUGINS-SPEC 8.9).
 RenderedEyeTruth rendered_eye_truth(const RenderedEyeParams& p, int camera, Eye eye, const RenderedEyeState& s);
 /// The same for the camera's first eye.
 RenderedEyeTruth rendered_eye_truth(const RenderedEyeParams& p, int camera, const RenderedEyeState& s);

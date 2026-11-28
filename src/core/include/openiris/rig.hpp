@@ -118,19 +118,19 @@ bool camera_measure_path(const std::string& path, int& camera);
 /// calibrated; camera_facing() puts it in front of an eye.
 struct CameraRig {
   bool head_fixed = true;  ///< Fixed to the head (goggles, a headset); false: to the world (a desk tracker, a webcam).
-  bool mirror = true;      ///< Sees the eye through a mirror (a hot mirror), so the image is mirrored.
+  bool mirror = true;      ///< Sees the eye through a mirror (a hot mirror), so its images arrive flipped left to right: they are flipped back with the rotation, in one pass.
   /// deg, 0, 90, 180 or 270: how the camera is mounted (upside down, on its side). Its frames are turned clockwise
-  /// by this much before anything sees them: the views, the steps, the recordings. Every other number of the camera
-  /// (mirror, pose, roll, lens, sensor size) describes the image as turned. `roll` is the small turn a calibration
+  /// by this much (then flipped left to right when `mirror`) before anything sees them: the views, the steps, the recordings.
+  /// Every other number of the camera (pose, roll, lens, sensor size) describes the image as corrected, the camera as if it saw the eye directly. `roll` is the small turn a calibration
   /// finds; it never turns the image.
   int rotation = 0;
   /// Where it is (mm) in the rig's frame, the head's at rest (SPEC 9.2: x forward, y to the subject's
-  /// right, z down), from the point between the eyes; through a mirror, the camera's image in it.
+  /// right, z down), from the point between the eyes (behind a mirror, as if it saw the eye directly).
   double x = 50.0, y = 0.0, z = 0.0;
   /// Its orientation (deg): Fick angles with the subject's signs (SPEC 9.3), as the camera's own:
   /// where its axis points, yaw + to the subject's right and pitch + up (180, 0: facing the
   /// subject), then roll about its axis, + clockwise as the camera sees (its image turns the other
-  /// way). Through a mirror, its image in the mirror's: the image is then mirrored too.
+  /// way).
   double yaw = 180.0, pitch = 0.0, roll = 0.0;
   /// px: the lens's focal length in pixels, what the model uses (a focal length in mm over the
   /// pixel's pitch; a calibration measures it in pixels).
@@ -160,9 +160,9 @@ struct CameraRig {
 };
 
 /// The camera body's pose in the rig's frame (rig_from_camera, the camera's frame x right, y down,
-/// z forward): where it is, and how its yaw, pitch and roll turn it; its right before any mirror.
+/// z forward): where it is, and how its yaw, pitch and roll turn it; its right is its image's.
 [[nodiscard]] Pose rig_from_camera(const CameraRig& rig);
-/// The yaw, pitch and roll that give these axes (forward, and the image's right before any mirror).
+/// The yaw, pitch and roll that give these axes (forward, and the image's right).
 void set_camera_orientation(CameraRig& rig, const Vec3& forward, const Vec3& right);
 /// `rig` placed `distance` mm from an eye's center of rotation at `eye` (the rig's frame), in the
 /// direction (`azimuth`, `elevation`) seen from it (Fick, deg, + to the subject's right and up),

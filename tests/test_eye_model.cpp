@@ -187,13 +187,10 @@ TEST_CASE("the eye model's geometry: a line of sight to the image and back") {
   g.center_y = 120;
   double x = 0, y = 0;
   REQUIRE(eye_project(g, 10, 0, x, y));
-  CHECK_THAT(x, WithinAbs(160 + 150 * std::sin(10 * kRadPerDeg), 1e-9));
+  CHECK_THAT(x, WithinAbs(160 - 150 * std::sin(10 * kRadPerDeg), 1e-9));  // the image as a camera facing the eye has it: its right is the subject's left
   CHECK_THAT(y, WithinAbs(120, 1e-9));
   REQUIRE(eye_project(g, 0, 10, x, y));
   CHECK(y < 120);
-  g.camera.direct_view = true;
-  REQUIRE(eye_project(g, 10, 0, x, y));
-  CHECK(x < 160);
   // Looking away from the camera: nowhere in the image.
   CHECK_FALSE(eye_project(g, 120, 0, x, y));
 
@@ -205,7 +202,7 @@ TEST_CASE("the eye model's geometry: a line of sight to the image and back") {
     r.center_x = 160 + 40 * u(rng);
     r.center_y = 120 + 40 * u(rng);
     r.gain = 150 + 60 * u(rng);
-    r.camera = {.azimuth = 30 * u(rng), .elevation = 30 * u(rng), .roll = 20 * u(rng), .direct_view = u(rng) > 0};
+    r.camera = {.azimuth = 30 * u(rng), .elevation = 30 * u(rng), .roll = 20 * u(rng)};
     r.kappa_h = 6 * u(rng);
     r.kappa_v = 3 * u(rng);
     const double h = 25 * u(rng), v = 25 * u(rng);
@@ -227,12 +224,12 @@ TEST_CASE("the eye model's geometry: a line of sight to the image and back") {
 }
 
 TEST_CASE("the model's camera follows the camera seen from the globe as one rotation, whatever the angles") {
-  // The camera's axes and back, through a mirror and seen directly.
+  // The camera's axes and back.
   std::mt19937 rng(11);
   std::uniform_real_distribution<double> u(-1, 1);
   for (int i = 0; i < 200; ++i) {
-    const EyeCamera c{.azimuth = 80 * u(rng), .elevation = 70 * u(rng), .roll = 170 * u(rng), .direct_view = i % 2 == 0};
-    const EyeCamera back = eye_camera_of_axes(eye_camera_axes(c), c.direct_view);
+    const EyeCamera c{.azimuth = 80 * u(rng), .elevation = 70 * u(rng), .roll = 170 * u(rng)};
+    const EyeCamera back = eye_camera_of_axes(eye_camera_axes(c));
     CHECK_THAT(back.azimuth, WithinAbs(c.azimuth, 1e-9));
     CHECK_THAT(back.elevation, WithinAbs(c.elevation, 1e-9));
     CHECK_THAT(back.roll, WithinAbs(c.roll, 1e-9));
@@ -240,15 +237,14 @@ TEST_CASE("the model's camera follows the camera seen from the globe as one rota
   // The camera seen from the globe at the calibration, 30° below and to the side; the model's camera
   // off it by a turn of its own (a placement's zero). Then the head turns 25° to the side, 15° up and
   // 20° about its forward axis before a camera on the world: the model's camera turns as one with it.
-  for (const bool direct : {false, true}) {
-    INFO((direct ? "seen directly" : "through a mirror"));
-    const EyeCamera from{.azimuth = 25, .elevation = -30, .roll = 4, .direct_view = direct};
-    const EyeCamera model{.azimuth = 33, .elevation = -22, .roll = -6, .direct_view = direct};
+  {
+    const EyeCamera from{.azimuth = 25, .elevation = -30, .roll = 4};
+    const EyeCamera model{.azimuth = 33, .elevation = -22, .roll = -6};
     const Quaternion turn = fick_quaternion(25, 15, 20);
     auto turned = [&](const EyeCameraAxes& a) {
       return EyeCameraAxes{rotate(turn, a.right), rotate(turn, a.down), rotate(turn, a.toward)};
     };
-    const EyeCamera to = eye_camera_of_axes(turned(eye_camera_axes(from)), direct);
+    const EyeCamera to = eye_camera_of_axes(turned(eye_camera_axes(from)));
     const EyeCameraAxes want = turned(eye_camera_axes(model)), got = eye_camera_axes(camera_turned(model, from, to));
     for (const auto& [w, g] : {std::pair{want.right, got.right}, std::pair{want.down, got.down}, std::pair{want.toward, got.toward}}) {
       CHECK_THAT(g.x, WithinAbs(w.x, 1e-9));
@@ -258,7 +254,7 @@ TEST_CASE("the model's camera follows the camera seen from the globe as one rota
     // Adding the angles' differences, as the model followed the head until 2026-11-20, is off.
     const EyeCamera summed{.azimuth = model.azimuth + to.azimuth - from.azimuth,
                            .elevation = model.elevation + to.elevation - from.elevation,
-                           .roll = model.roll + to.roll - from.roll, .direct_view = direct};
+                           .roll = model.roll + to.roll - from.roll};
     const Vec3 s = eye_camera_axes(summed).toward;
     const double off = std::acos(std::clamp(s.x * want.toward.x + s.y * want.toward.y + s.z * want.toward.z, -1.0, 1.0)) * 180 /
                        kPi;
@@ -320,7 +316,7 @@ TEST_CASE("the eye's orientation: Listing's law, kappa a turn fixed in the eye, 
   g.center_x = 320;
   g.center_y = 240;
   g.gain = 160;
-  g.camera = {.azimuth = 8, .elevation = -25, .roll = 3, .direct_view = false};
+  g.camera = {.azimuth = 8, .elevation = -25, .roll = 3};
   g.kappa_h = 5;
   g.kappa_v = 1;
   for (const auto& [h, v] : {std::pair{0.0, 0.0}, std::pair{20.0, 15.0}, std::pair{-25.0, -20.0}}) {
@@ -1386,7 +1382,7 @@ Vec3 ray_on_plane(const Camera& camera, double x, double y, const Vec3& p, const
 
 TEST_CASE("a circle in 3D through the camera's pinhole: exactly an ellipse") {
   Camera camera;
-  camera.lens = {.known = true, .mirrored = false, .f = 800.0, .cx = 320.0, .cy = 240.0};
+  camera.lens = {.known = true, .f = 800.0, .cx = 320.0, .cy = 240.0};
   // Facing the camera on its axis: a circle f r / z wide about the lens's center.
   Ellipse el;
   REQUIRE(circle_in_image(camera, {.x = 0, .y = 0, .z = 50}, {.x = 0, .y = 0, .z = 1}, 5.0, el));
@@ -1394,11 +1390,9 @@ TEST_CASE("a circle in 3D through the camera's pinhole: exactly an ellipse") {
   CHECK_THAT(el.center.y, WithinAbs(240, 1e-9));
   CHECK_THAT(el.major, WithinAbs(2 * 800 * 5.0 / 50, 1e-9));
   CHECK_THAT(el.minor, WithinAbs(el.major, 1e-9));
-  // Tilted and off the axis, the camera turned and moved, direct and through a mirror: the circle's
+  // Tilted and off the axis, the camera turned and moved: the circle's
   // points show on the ellipse, and the camera's rays through the ellipse meet the circle.
-  for (const bool mirrored : {false, true}) {
-    INFO("mirrored " << mirrored);
-    camera.lens.mirrored = mirrored;
+  {
     camera.frame_from_camera = {.rotation = quaternion_about(unit({.x = 0.3, .y = -1, .z = 0.2}), 0.4),
                                 .translation = {.x = 4, .y = -7, .z = 2}};
     const Vec3 c = camera.frame_from_camera({.x = 6, .y = -3, .z = 45});
@@ -1523,7 +1517,7 @@ TEST_CASE("the eye model on the image, drawn from the model and the gaze given: 
     CHECK_THAT(drawn->limbus_deg, WithinAbs(std::atan2(o.limbus_radius_mm, o.limbus_depth_mm) / kRadPerDeg, 1e-12));
     CHECK_THAT(drawn->cornea_cap_deg, WithinAbs(cornea_cap_rad(eye.shape, eye.iris_mm) / kRadPerDeg, 1e-12));
     const GridLens& lens = drawn->lens;
-    CHECK_THAT(lens.fx, WithinAbs(eye.camera.lens.mirrored ? -eye.camera.lens.f : eye.camera.lens.f, 1e-3));
+    CHECK_THAT(lens.fx, WithinAbs(eye.camera.lens.f, 1e-3));
     CHECK_THAT(lens.cx, WithinAbs(eye.camera.lens.cx, 1e-3));
     CHECK_THAT(lens.cx + lens.fx * drawn->globe_center.x / drawn->globe_center.z, WithinAbs(drawn->center.x, 1e-3));
     CHECK_THAT(lens.cy + lens.fy * drawn->globe_center.y / drawn->globe_center.z, WithinAbs(drawn->center.y, 1e-3));
@@ -1554,7 +1548,7 @@ TEST_CASE("the eye model's grid: straight looking at the camera, turned by torsi
   // The eye at the origin, a camera 50 mm in front of it facing it (its image's right the subject's
   // left, down down), kappa 0 so the pupil's axis is the line of sight.
   Eye3D eye;
-  eye.camera.lens = {.known = true, .mirrored = false, .f = 800.0, .cx = 320.0, .cy = 240.0};
+  eye.camera.lens = {.known = true, .f = 800.0, .cx = 320.0, .cy = 240.0};
   eye.camera.frame_from_camera = {.rotation = quaternion_from_axes({.x = 0, .y = 1, .z = 0}, {.x = 0, .y = 0, .z = -1},
                                                                    {.x = -1, .y = 0, .z = 0}),
                                   .translation = {.x = 50, .y = 0, .z = 0}};

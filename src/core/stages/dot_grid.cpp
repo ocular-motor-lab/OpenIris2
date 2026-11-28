@@ -416,8 +416,8 @@ bool from_json(const nlohmann::json& j, DotGridFound& g) {
     const std::string eye = j.value("eye", nlohmann::json()).is_string() ? j["eye"].get<std::string>() : "";
     g.eye = eye == "left" ? 0 : eye == "right" ? 1 : -1;
     g.fiducial = j.value("fiducial", false) && g.grid >= 0 && g.eye >= 0;
-    g.mirrored = j.value("mirrored", false);
     if (const auto& c = j.value("center", nlohmann::json()); c.is_array() && c.size() == 2) g.center = {c[0].get<double>(), c[1].get<double>()};
+    g.mirrored = j.value("mirrored", false);
     g.pitch_px = j.value("pitch_px", 0.0);
   } catch (const nlohmann::json::exception&) {
     return false;

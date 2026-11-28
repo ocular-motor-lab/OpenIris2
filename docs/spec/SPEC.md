@@ -327,8 +327,8 @@ ingest queue and the held sets meanwhile). A frame says by which rotation it was
 dropped (a rotation change is the one change that drops, by what the images are). Not while recording or while a calibration runs
 (they keep what they run on; refused with why), nor when a step's use of color changes what the cameras send, nor when the steps don't
 fit together (the run goes on as it was). Every step's state starts again. A camera's
-mounting or mirror changed by a person forgets the models (what was fitted to the other image), and the eyes' regions turn with the
-image. [D506](../decisions/506-live-side-made-again-sync-never-stops.md), [D425](../decisions/425-steps-and-a-cameras-rotation-change.md)
+mounting or mirror (the frames' turn and flip, one pass) changed by a person forgets the models (what was fitted to the other image), and the eyes' regions
+move with the image; frames record how they were corrected, and a recording stores the corrected frames and plays back with no turn and no flip. [D506](../decisions/506-live-side-made-again-sync-never-stops.md), [D425](../decisions/425-steps-and-a-cameras-rotation-change.md)
 
 Rules:
 
@@ -630,7 +630,7 @@ cornea's front surface (P4 doesn't).
   output). **Slot k is light k** when the stage knows the lights (the eye model's arrangement laid on the
   spots); a light whose glint isn't found leaves its slot NaN, and the slots are not packed. A stage that
   doesn't know which spot is which (`glints.blob` around the pupil) gives the spots nearest the pupil first,
-  carrying no light number. [D519](../decisions/519-the-columns-beside-the-values-record-only-what-needs-the-images.md)
+  carrying no light number. [D520](../decisions/520-the-columns-beside-the-values-record-only-what-needs-the-images.md)
 - Glints are a list of up to a declared number (`pipeline.glints.blob.max_count`, 4 by default).
 
 ### 10.4 Iris
@@ -677,8 +677,8 @@ and eye, the first step to read its past through the core's window
 ### 10.6 Torsion
 
 - **Raw:** the rotation of the iris pattern relative to the reference image, in degrees, **in image
-  coordinates** (positive = clockwise as displayed). The camera may be mirrored, so raw values
-  follow the image.
+  coordinates** (positive = clockwise as displayed). The image is as a camera facing the eye sees it (a mirror's flip is undone in the frames), so
+  raw values follow it.
 - **Calibrated:** part of the eye's orientation (the quaternion) and the Fick T angle, with the
   subject's-view sign (positive = clockwise for the subject).
 - **As built:** `torsion.iris`, against a reference pattern every procedure of the 3D eye model takes
@@ -693,7 +693,7 @@ and eye, the first step to read its past through the core's window
   `statuses`, shared memory): 0 `not_measured`, 1 `good`, 2 `no_pupil`, 3 `blink`, 4 `out_of_roi`,
   5 `failed`, 6 `no_face`, 7 `cut_short`; and in the recorded data 100 `not_tracked` (the eye's camera
   had no frame), which the table makes and no step does. Every word is one a step produces: a word
-  nothing produces is not promised. [D519](../decisions/519-the-columns-beside-the-values-record-only-what-needs-the-images.md)
+  nothing produces is not promised. [D520](../decisions/520-the-columns-beside-the-values-record-only-what-needs-the-images.md)
 - **Quality** from 0 to 1, when the stage can estimate it and the output's definition says what
   it means. Recorded as a column only when the definition says so: the pupil's center (how much of
   its edge was seen), the embedding's, the skin's, and each eye's gaze angles and both together (1,

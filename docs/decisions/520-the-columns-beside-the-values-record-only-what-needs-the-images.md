@@ -1,4 +1,4 @@
-# D519. The columns beside the values: a recording carries only what needs the frame's images; the rest is said once or worked out
+# D520. The columns beside the values: a recording carries only what needs the frame's images; the rest is said once or worked out
 
 - **Date:** 2026-11-27
 - **Who:** the PI

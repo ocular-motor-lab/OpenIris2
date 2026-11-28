@@ -1494,13 +1494,12 @@ CameraRig rendered_camera_rig(const RenderedEyeParams& p, int camera) {
   // a headset: the head.
   r.head_fixed = !(on_world(p) || rendered_eyes_of(p, camera).size() > 1);
   r.mirror = g.mirror;
-  // Its pose, as the rendered rig draws it (PLUGINS-SPEC 8.14): its body's right is its image's,
-  // unmirrored.
+  // Its pose, as the rendered rig draws it (PLUGINS-SPEC 8.14): its body's right is its image's, as the pipeline sees it (the preset draws
+  // that picture; the source draws it mirrored when the rig says `mirror`, which the tracker flips back).
   r.x = g.position.x;
   r.y = g.position.y;
   r.z = g.position.z;
-  const double m = g.mirror ? -1.0 : 1.0;
-  set_camera_orientation(r, g.forward, Vec3{.x = m * g.right.x, .y = m * g.right.y, .z = m * g.right.z});
+  set_camera_orientation(r, g.forward, g.right);
   r.focal_px = g.focal_length / (g.pixel_size * 1e-3);
   r.sensor_width = rendered_camera_width(p, camera);  // the lens's axis at its center, as make_scene draws
   r.sensor_height = rendered_camera_height(p, camera);
@@ -1509,15 +1508,16 @@ CameraRig rendered_camera_rig(const RenderedEyeParams& p, int camera) {
 }
 
 namespace {
-/// A pose's axes as the rendered camera draws them (the rig's image axes, a mirror's included).
-void pose_camera(RenderedCameraParams& cam, const CameraRig& rig) {
+/// A pose's axes as the rendered camera draws them. `arrives`: as the camera's frames arrive (a mirror's flip not yet undone: the picture is
+/// mirrored when the rig says the camera is behind a mirror, which the tracker then flips back); not: as the pipeline sees them.
+void pose_camera(RenderedCameraParams& cam, const CameraRig& rig, bool arrives) {
   const oi::Camera c = rig_camera(rig);
+  cam.mirror = arrives && rig.mirror;
   cam.posed = true;
   cam.position = c.position();
   cam.forward = c.forward();
-  cam.right = c.image_right();
+  cam.right = cam.mirror ? -c.right() : c.right();
   cam.down = c.down();
-  cam.mirror = rig.mirror;
   cam.pixel_size = 6.0;  // a lens in pixels: its focal length on the pixels the renderer takes
   cam.focal_length = rig.focal_px * cam.pixel_size * 1e-3;
   cam.width = rig.sensor_width;
@@ -1546,7 +1546,7 @@ RigPreviewImage rendered_rig_preview(const RigPreviewRequest& q) {
     p.geometry = EyeSurfaces::from_population(q.population);
   }
   auto& cam = p.cameras[0];
-  pose_camera(cam, q.camera);
+  pose_camera(cam, q.camera, false);  // what the app shows later: the picture with the mirror's flip undone
   cam.width = p.width;  // the image the preview asked for (the camera's lens is scaled to it)
   cam.height = p.height;
   cam.sees_left = q.left;
@@ -1756,7 +1756,6 @@ RenderedRig rendered_rig(const RenderedEyeParams& p, int camera) {
     const double cr = std::cos(r.roll * kRadPerDeg), sr = std::sin(r.roll * kRadPerDeg);
     V3 right = cr * right0 - sr * down0;
     const V3 down = sr * right0 + cr * down0;
-    if (r.mirror) right = -right;
     r.position = {.x = pos.x, .y = pos.y, .z = pos.z};
     r.forward = {.x = fwd.x, .y = fwd.y, .z = fwd.z};
     r.right = {.x = right.x, .y = right.y, .z = right.z};
@@ -1795,7 +1794,17 @@ RenderedEyeTruth rendered_eye_truth(const RenderedEyeParams& p, int camera, cons
   return rendered_eye_truth(p, camera, first_eye(p, camera), s);
 }
 
-RenderedEyeTruth rendered_eye_truth(const RenderedEyeParams& p, int camera, Eye eye, const RenderedEyeState& s) {
+RenderedEyeTruth rendered_eye_truth(const RenderedEyeParams& drawn, int camera, Eye eye, const RenderedEyeState& s) {
+  // As the pipeline sees the picture: a camera drawn mirrored (the source's, behind a mirror) has the tracker flip its frames back (PLUGINS-SPEC
+  // 8.9), so the truth is of the picture seen from the same place with the image's right the other way.
+  RenderedEyeParams p = drawn;
+  if (p.given) {
+    auto& cam = p.cameras[static_cast<std::size_t>(std::clamp(camera, 0, kRenderedMaxCameras - 1))];
+    if (cam.mirror) {
+      cam.mirror = false;
+      cam.right = -cam.right;
+    }
+  }
   const Scene sc = make_scene(p, camera, eye, s);
   const bool simple = p.model == RenderedModel::Simple;
   RenderedEyeTruth t;
@@ -2567,7 +2576,7 @@ void RenderedEyeSource::hand_rig() {
   params_.given_cameras = n;
   for (int c = 0; c < n; ++c) {
     auto& cam = params_.cameras[static_cast<std::size_t>(c)];
-    pose_camera(cam, rig.cameras[static_cast<std::size_t>(c)]);
+    pose_camera(cam, rig.cameras[static_cast<std::size_t>(c)], true);
     cam.sees_left = cam.sees_right = false;
     const int i = settings_->index_of(camera_sees_path(c));
     const auto* sees = i >= 0 ? std::get_if<std::string>(&snap->value(i)) : nullptr;

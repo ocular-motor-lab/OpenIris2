@@ -215,8 +215,7 @@ class IrisCalibration : public Calibration {
                        {"camera",
                         {{"azimuth", view.camera_place.azimuth},
                          {"elevation", view.camera_place.elevation},
-                         {"roll", view.camera_place.roll},
-                         {"direct_view", view.camera_place.direct_view}}}};
+                         {"roll", view.camera_place.roll}}}};
       if (head)
         m.values[eye]["head"] = {
             {"from", head_name(from)}, {"x", ref.x}, {"y", ref.y}, {"angle", ref.angle}, {"size", ref.size}};
@@ -342,7 +341,6 @@ class IrisCalibration : public Calibration {
       geo.camera.azimuth = cam.value("azimuth", 0.0);
       geo.camera.elevation = cam.value("elevation", 0.0);
       geo.camera.roll = cam.value("roll", 0.0);
-      geo.camera.direct_view = cam.value("direct_view", false);
       const double mm_per_px = j.value("mm_per_px", 0.0), radius_mm = j.value("radius_mm", 0.0);
       if (!(mm_per_px > 0) || !(radius_mm > 0)) continue;
       geo.gain = radius_mm / mm_per_px;

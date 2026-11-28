@@ -140,7 +140,7 @@ listed as fields. A recording has a status column for each output, and a quality
 whose definition says what their quality means (`quality`).
 
 **A recording carries beside the values only what needs the frame's images or the live run**
-(SPEC 10.7, D519): the status, and a quality that says something. What is fixed for a calibration or
+(SPEC 10.7, D520): the status, and a quality that says something. What is fixed for a calibration or
 a session is said once, in the calibration record or the sidecar, not in every row; what is
 arithmetic on recorded columns, the record or a constant is not recorded (a list's count is its items
 that are not NaN). So a definition does not add a label that repeats a fact of the setup: a label is

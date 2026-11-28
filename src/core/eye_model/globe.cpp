@@ -102,7 +102,7 @@ bool globe_now(const GlobeSetup& setup, const Pose* head, const Pose& slip, Glob
   out.image = {x, y};
   // The camera seen from the globe (camera_from_globe, as the fits see it).
   double d = 0.0;
-  if (!camera_from_globe(camera, out.in_head, !setup.rig.mirror, out.camera, d)) return false;
+  if (!camera_from_globe(camera, out.in_head, out.camera, d)) return false;
   out.camera_distance_mm = d;
   // At the pupil, the eye looking at the camera: the calibration's, measured on the iris, as far as
   // the camera has come nearer or gone since (a pinhole's scale goes with the depth); the rig's

@@ -334,10 +334,11 @@ class Tracker {
   [[nodiscard]] std::vector<EyeRegion> views() const;
   /// The source's cameras as their frames come: the sensors' sizes turned by each camera's rotation (CameraRig::rotation).
   [[nodiscard]] std::vector<CameraInfo> camera_infos() const;
-  /// How each camera is mounted as its frames are turned now (CameraRig::rotation): what the grab threads
-  /// apply and the views and sizes follow. It changes with the setting while idle; while tracking, in the
-  /// rebuild that turns the live path's data with it (rotate_camera).
+  /// How each camera is mounted as its frames are corrected now (CameraRig::rotation, then mirror's flip left to right):
+  /// what the grab threads apply and the views and sizes follow. They change with the settings while idle; while tracking,
+  /// in the rebuild that corrects the live path's data with them (remount_camera).
   [[nodiscard]] int camera_rotation(int camera) const;
+  [[nodiscard]] bool camera_mirror(int camera) const;
   /// The analysis steps (run on live samples), as set_steps keeps them.
   [[nodiscard]] Json analysis_config() const;
   void set_analysis(const Json& steps);  ///< Only while idle.
@@ -689,12 +690,13 @@ class Tracker {
   /// pause_live_side(), `change`, then the data again and the threads. If `change` throws, they run again on what
   /// they had, as `change` left it. Not while recording or calibrating; the caller holds lifecycle_mutex_.
   void with_live_side_paused(const std::function<void()>& change);
-  /// The mounting of camera `camera` changed to `degrees` (rotate_camera's reactions to a change a person made:
-  /// the eyes' regions turn with the image, the models of the camera's geometry are forgotten).
-  void rotate_camera(int camera, int degrees, bool by_person);
-  void sync_rotations();  ///< camera_rotation()'s from the settings, for every camera declared.
+  /// The mounting of camera `camera` changed to `degrees` and `mirror` (remount_camera's reactions to a change a person made:
+  /// the eyes' regions move with the image, the models of the camera's geometry are forgotten).
+  void remount_camera(int camera, int degrees, bool mirror, bool by_person);
+  void sync_mounting();  ///< camera_rotation()'s and camera_mirror()'s from the settings, for every camera declared.
   void forget_models(const std::string& id, const std::string& why);  ///< "" for all of them.
   std::array<std::atomic<int>, kMaxCameras> rotation_{};
+  std::array<std::atomic<bool>, kMaxCameras> mirror_{};
   std::atomic<std::uint64_t> sync_sequence_{0};  ///< The next frame set's sequence: continues across a pause.
   std::atomic<bool> pausing_{false};
   std::mutex held_mutex_;           ///< Guards held_, holding_'s changes, and where sync puts a set (held, or the live path's).

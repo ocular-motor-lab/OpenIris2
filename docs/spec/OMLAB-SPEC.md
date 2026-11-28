@@ -232,7 +232,7 @@ screen (or an iPad).
 - **The model** has `taught` (by, what was left out and how many frames, the settings, "agreement
   with the reference tracker, not accuracy") and each group's `range_deg` (the reference's own
   range); the model's `basis` is `taught`, and a gaze beyond that range is outside it
-  ([D519](../decisions/519-the-columns-beside-the-values-record-only-what-needs-the-images.md)).
+  ([D520](../decisions/520-the-columns-beside-the-values-record-only-what-needs-the-images.md)).
 - **From a terminal:** `openiris2-process FOLDER --profile "Webcam (SaccadeJS)" --reference` teaches,
   then reprocesses with it.
 - **On the two recordings made so far** (iPhone 14 Pro Max, no demo targets): about 2.5° from

@@ -165,13 +165,11 @@ bool iris_on(const HeldImage& image, const Point& pupil, double pupil_radius, st
   return find_limbus(gray, pupil, 1.3 * pupil_radius, 6.0 * pupil_radius, 0.0, 1.0, glints, out);
 }
 
-std::string target_problem(const DotGridFound& grid, bool mirror, int eye) {
+std::string target_problem(const DotGridFound& grid, int eye) {
   if (!grid.fiducial) return "the grid's center (the missing dots) isn't in view, or isn't clear";
-  if (grid.mirrored != mirror) {
-    return mirror ? "the grid doesn't look mirrored, but the rig says this camera sees through a mirror: check Mirror in "
-                    "Settings, Rig"
-                  : "the grid looks mirrored, but the rig says this camera sees the eye directly: check Mirror in Settings, "
-                    "Rig";
+  // The frames are flipped back for a camera behind a mirror: a grid that still looks mirrored says Mirror is set wrong.
+  if (grid.mirrored) {
+    return "the grid looks mirrored in the image the pipeline sees: check Mirror in Settings, Rig (on for a camera behind a mirror, off for one facing the eye)";
   }
   if (eye >= 0 && grid.eye != eye) {
     return std::string("it sees the ") + eye_key(grid.eye) +
@@ -190,7 +188,7 @@ bool camera_by_target(const CameraRig& was, int eye, int sensor_width, int senso
   };
   if (views.empty()) return fail("no views of the target");
   for (const TargetView& v : views) {
-    if (const std::string p = target_problem(v.grid, was.mirror, eye); !p.empty()) return fail(p);
+    if (const std::string p = target_problem(v.grid, eye); !p.empty()) return fail(p);
     if (v.grid.grid != views[0].grid.grid) return fail("use the same grid (A, B or C) in every view");
     if (v.grid.eye != views[0].grid.eye) return fail("every view must be of the same eye's grid");
     if (v.grid.dots.size() < 12 || v.grid.dots.size() != v.grid.at.size()) return fail("too few dots in a view");
@@ -213,7 +211,6 @@ bool camera_by_target(const CameraRig& was, int eye, int sensor_width, int senso
   auto grid_center = [&](double position) { return eye_center + Vec3{.x = options.eye_behind_mm + position, .y = 0.0, .z = 0.0}; };
   auto on_page = [&](const std::array<int, 2>& at) { return Vec3{.x = 0.0, .y = -at[0] * pitch_x, .z = at[1] * pitch_y}; };
   const double cx = (width - 1) / 2.0 + was.principal_x, cy = (height - 1) / 2.0 + was.principal_y;
-  const double sign = was.mirror ? -1.0 : 1.0;  // through a mirror the image is flipped left to right
   double lo = views[0].position_mm, hi = lo;
   for (const TargetView& v : views) {
     lo = std::min(lo, v.position_mm), hi = std::max(hi, v.position_mm);
@@ -255,7 +252,7 @@ bool camera_by_target(const CameraRig& was, int eye, int sensor_width, int senso
     for (std::size_t i = 0; i < best->grid.dots.size(); ++i) {
       const Vec3 p = on_page(best->grid.at[i]);
       plane.push_back({p.y, p.z});
-      rays.push_back({sign * (best->grid.dots[i].x - cx) / f, (best->grid.dots[i].y - cy) / f});
+      rays.push_back({(best->grid.dots[i].x - cx) / f, (best->grid.dots[i].y - cy) / f});
     }
     std::array<double, 9> h{};
     if (!homography(plane, rays, h)) return fail("the dots don't make a view of a flat grid");
@@ -300,7 +297,7 @@ bool camera_by_target(const CameraRig& was, int eye, int sensor_width, int senso
     const Vec3 q = rotate(c.turn, p - c.center);
     if (!(q.z > 1e-6)) return false;
     const double u = q.x / q.z, w = q.y / q.z, k = 1 + c.k1 * (u * u + w * w);
-    x = cx + sign * c.f * u * k;
+    x = cx + c.f * u * k;
     y = cy + c.f * w * k;
     return true;
   };
@@ -353,7 +350,7 @@ bool camera_by_target(const CameraRig& was, int eye, int sensor_width, int senso
   if (project(c, o0, x0, y0) && project(c, o0 + Vec3{.x = 0.0, .y = 0.0, .z = -1.0}, x1, y1)) {
     out.head_up_deg = std::atan2(x1 - x0, -(y1 - y0)) / kRadPerDeg;
   }
-  // The camera: in the rig's frame, its image's right before any mirror (the body's).
+  // The camera: in the rig's frame, its image's right (the body's).
   CameraRig& rig = out.rig;
   rig.mirror = was.mirror;
   rig.head_fixed = was.head_fixed;

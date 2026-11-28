@@ -450,10 +450,10 @@ TEST_CASE("rendered eyes: P4 - P1 follows the eye's rotation", "[rendered]") {
   const double d4 = b.purkinje[0][3].x - a.purkinje[0][3].x;
   const double dp = b.pupil_x - a.pupil_x;
   INFO("over 6 deg: P1 moves " << d1 << " px, P4 " << d4 << " px, the pupil " << dp << " px");
-  // Through a mirror the eye turning to the subject's right moves everything right in the image.
-  REQUIRE(dp > 0);
-  REQUIRE(d1 > 0);
-  REQUIRE(d4 > d1);  // P4 moves almost as much as the pupil, P1 about half as much
+  // The picture as the pipeline sees it is a camera facing the eye's: the eye turning to the subject's right moves everything left in the image.
+  REQUIRE(dp < 0);
+  REQUIRE(d1 < 0);
+  REQUIRE(d4 < d1);  // P4 moves almost as much as the pupil, P1 about half as much
   REQUIRE(std::abs(d4 - d1) > 10);
 }
 
@@ -472,9 +472,9 @@ TEST_CASE("rendered eyes: torsion turns the iris pattern by the true angle", "[r
     const auto a = iris_profile(*ref.frame, t0.pupil_x, t0.pupil_y, 1.3 * rp, 2.1 * rp);
     const auto b = iris_profile(*cur.frame, t1.pupil_x, t1.pupil_y, 1.3 * rp, 2.1 * rp);
     const double measured = rotation(a, b);
-    // Seen through a mirror, the subject's clockwise is clockwise in the image.
+    // Seen by a camera facing the eye, the subject's clockwise is counterclockwise in the image.
     INFO("torsion " << torsion << " deg, measured " << measured << " deg in the image");
-    REQUIRE(std::abs(measured - torsion) < 0.15);
+    REQUIRE(std::abs(measured + torsion) < 0.15);
     WARN("torsion " << torsion << " deg: the iris pattern turned " << measured << " deg in the image");
   }
 }
@@ -1079,8 +1079,8 @@ struct TorsionCase {
 };
 
 /// Rendered eyes tracked with torsion.iris after one target (the eye model and the torsion reference), then the eyes moving: each
-/// frame's torsion against the truth (the goggles see through a mirror: as displayed is as the
-/// subject sees it), the torsion step's, or after a slip the eye orientation's. Returns the errors of
+/// frame's torsion against the truth (the image is a camera facing the eye's: as displayed is the other way from
+/// as the subject sees it), the torsion step's, or after a slip the eye orientation's. Returns the errors of
 /// the frames compared, the pupil's edge all in view.
 std::vector<double> torsion_against_truth(const TorsionCase& c) {
   Tracker t;
@@ -1218,14 +1218,14 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
         // eye's torsion from Listing's law there.
         const double half = c.roll * kPi / 360.0;
         const Quaternion rolled{.w = std::cos(half), .x = std::sin(half), .y = 0.0, .z = 0.0};
-        c.camera_errors->push_back(std::abs(m->angle - listing_torsion(quaternion_product(rolled, truth.orientation))));
+        c.camera_errors->push_back(std::abs(-m->angle - listing_torsion(quaternion_product(rolled, truth.orientation))));
       }
       // The torsion step's is the camera's (PLUGINS-SPEC 8.5.1): once the goggles have slipped and
       // rolled against the head, the eye's in the head is the eye orientation's (the calibration
-      // turns the camera's into the head's), in the same sense through the goggles' mirror.
+      // turns the camera's into the head's), in the other sense: the image is a camera facing the eye's.
       // The torsion step's is the eye's torsion from Listing's law (PLUGINS-SPEC 8.5.1), as the
       // rendered eye's own is.
-      double measured = m->angle;
+      double measured = -m->angle;
       double true_torsion = listing_torsion(truth.orientation);
       if (c.slip) {
         const auto o = s->read<out::EyeOrientation>(eye);
@@ -1369,19 +1369,23 @@ TEST_CASE("rendered eyes: camera.center_roi finds the eye on the whole sensor, p
   REQUIRE(r["from"] == "full-sensor frame");
   RenderedEyeParams p;
   p.motion = 0;
+  // The ROI is in the sensor's axes; the views and the truth are of the frames as corrected (the camera is behind a mirror: flipped).
+  const int sensor_width = t.source()->cameras().at(0).width;
+  const bool flipped = t.camera_mirror(0);
+  const int region_x = flipped ? sensor_width - r["x"].get<int>() - r["width"].get<int>() : r["x"].get<int>();
   // The eye is tracked in the new ROI, and the ROI's middle is on the pupil.
   std::optional<RenderedEyeTruth> truth;
   REQUIRE(wait_until([&] {
     const auto s = t.latest_sample();
     if (!s || !s->read<out::PupilCenter>(Eye::Left).good()) return false;
     const ViewInfo& vi = s->info.views[static_cast<std::size_t>(s->layout().view_of(Eye::Left))];
-    if (vi.region.x != r["x"].get<int>() || vi.region.y != r["y"].get<int>()) return false;
+    if (vi.region.x != region_x || vi.region.y != r["y"].get<int>()) return false;
     truth = truth_of(vi, p);
     return true;
   }, 10.0));
   t.commands().invoke("tracking.stop");
   INFO("ROI " << r.dump() << ", pupil at " << truth->pupil_x << ", " << truth->pupil_y);
-  REQUIRE(std::abs(r["x"].get<int>() + 100 - truth->pupil_x) < 4);
+  REQUIRE(std::abs(region_x + 100 - truth->pupil_x) < 4);
   REQUIRE(std::abs(r["y"].get<int>() + 75 - truth->pupil_y) < 4);
 }
 
@@ -1588,7 +1592,7 @@ TEST_CASE("rendered eyes: a look darkens the sclera, dims and flattens the iris,
   }
 }
 
-TEST_CASE("rig.preview: a camera's mirror flips its image left to right, and nothing else", "[rendered][rig]") {
+TEST_CASE("rig.preview: the preview is what the app shows later, the mirror's flip already undone: a camera's mirror leaves it alone", "[rendered][rig]") {
   RigPreviewRequest q;
   q.camera = default_camera_rig(0);
   q.camera.mirror = false;
@@ -1598,18 +1602,8 @@ TEST_CASE("rig.preview: a camera's mirror flips its image left to right, and not
   q.height = 120;
   const RigPreviewImage plain = rendered_rig_preview(q);
   q.camera.mirror = true;
-  const RigPreviewImage mirrored = rendered_rig_preview(q);
+  const RigPreviewImage behind_mirror = rendered_rig_preview(q);
   REQUIRE(plain.width == 160);
-  REQUIRE(mirrored.width == 160);
-  REQUIRE(plain.pixels.size() == mirrored.pixels.size());
-  REQUIRE(plain.pixels != mirrored.pixels);
-  long off = 0;
-  for (int r = 0; r < plain.height; ++r) {
-    for (int c = 0; c < plain.width; ++c) {
-      const int a = plain.pixels[static_cast<std::size_t>(r) * plain.width + c];
-      const int b = mirrored.pixels[static_cast<std::size_t>(r) * plain.width + (plain.width - 1 - c)];
-      off += std::abs(a - b) > 8;
-    }
-  }
-  CHECK(off < plain.width * plain.height / 100);
+  REQUIRE(behind_mirror.width == 160);
+  CHECK(plain.pixels == behind_mirror.pixels);
 }
