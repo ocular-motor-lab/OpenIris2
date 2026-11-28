@@ -1,5 +1,5 @@
 {
-  "openiris2_profile": 1,
+  "openiris2_profile": 2,
   "name": "Webcam (SaccadeJS)",
   "description": "A webcam filming the face, with SaccadeJS's eye network (de Leeuw et al.): a picture of both eyes becomes 128 numbers, and a calibration on targets maps them to where the subject looks on the screen. No model of the eye: gaze on the screen, for this distance and head position.",
   "source": {
@@ -24,7 +24,7 @@
     "rig.camera0.mirror": false,
     "rig.camera0.sees": "face",
     "rig.camera0.x": 600.0,
-    "rig.camera0.yaw": -180.0,
+    "rig.camera0.yaw": 180.0,
     "rig.cameras": 1
   },
   "monitor": {

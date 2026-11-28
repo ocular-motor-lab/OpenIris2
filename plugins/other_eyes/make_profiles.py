@@ -113,7 +113,7 @@ def main():
             + ("MOSTLY STAND-INS: " if mostly else "Stand-ins (the human's numbers, carried over): ")
             + ", ".join(stands) + f". The lids and the face open {orbit_h:g} deg to the side (the orbit's margin plane from skull measures, minus the human's offset: docs/eye-populations/README.md, the orbit's orientation); their vertical direction (orbit_v) is a stand-in, 0. Torsion from the iris once the 3D eye model is calibrated (Calibrate)."
         )
-        profile = {"openiris2_profile": 1, "name": f"Realistic synthetic eyes, {TITLES[name]}", "description": description,
+        profile = {"openiris2_profile": 2, "name": f"Realistic synthetic eyes, {TITLES[name]}", "description": description,
                    "source": base["source"], "pipeline": base["pipeline"], "calibration": base["calibration"],
                    "settings": dict(sorted(settings.items()))}
         out = HERE / "profiles" / f"realistic_{name.replace('-', '_')}.json"

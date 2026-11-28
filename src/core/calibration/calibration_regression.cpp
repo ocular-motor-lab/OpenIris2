@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "openiris/euler.hpp"
 #include "openiris/eye_model.hpp"
 #include "openiris/log.hpp"
 #include "openiris/model_files.hpp"
@@ -107,7 +108,7 @@ void GazeRegression::declare(Declarations& d) {
     iris_ = d.can_use<out::IrisSize>("The iris's width in the image: the pixel size at the eye, for an average eye's map.");
   }
   if (setup_.teachable) {
-    reference_ = d.can_use<out::GazeReference>(
+    reference_ = d.can_use<out::EyeReference>(
         "Calibrate on the reference tracker: another tracker's gaze with each frame is the target (OMLAB-SPEC 5.1).");
     head_ = d.can_use<out::HeadCameraPose>("Calibrate on the reference tracker: frames with the head turned away from the camera are left out.");
     teach_head_ = Param<double>{s.declare_double(
@@ -138,8 +139,9 @@ void GazeRegression::declare(Declarations& d) {
     both_angles_ = d.provide<out::GazeConjugateAngles>("Both eyes together, deg.");
     both_screen_ = d.provide<out::GazeConjugateScreenPoint>("On the screen, mm from its center.");
   } else {
-    angles_ = d.provide<out::GazeAngles>("Per eye, deg.");
-    screen_ = d.provide<out::GazeScreenPoint>("Per eye, on the screen, mm from its center.");
+    angles_ = d.provide<out::EyeAngles>("Per eye, the eye in the head, deg.");
+    gaze_ = d.provide<out::Gaze>("Per eye, in the world: the head's orientation and the eye's in the head composed.");
+    screen_ = d.provide<out::GazeScreenPoint>("Per eye, on the screen, mm from its center, from its gaze in the world.");
     both_eyes_.declare(d, true);
   }
   std::vector<DeclaredItem> reads;
@@ -157,7 +159,7 @@ void GazeRegression::declare(Declarations& d) {
   if (setup_.teachable) {
     std::vector<DeclaredItem> taught;
     for (const auto& in : setup_.inputs) taught.push_back({in.def->id, "Every frame.", !in.optional});
-    taught.push_back({"oi/gaze/reference", "Another tracker's gaze: each frame's target."});
+    taught.push_back({"oi/eye/reference", "Another tracker's gaze: each frame's target."});
     taught.push_back({"oi/head/camera_pose", "Frames with the head turned away from the camera left out.", false});
     d.procedure({"reference", "Calibrate on the reference tracker",
                  "On a recording that gives another tracker's gaze with each frame (OMLab Mobile's: ARKit's): the whole "
@@ -202,7 +204,7 @@ std::vector<ProcedureInfo> GazeRegression::procedures(const SettingsSnapshot& s)
   taught.name = "Calibrate on the reference tracker";
   taught.description = "No targets: the whole file plays once, as fast as possible, and each frame's target is the "
                        "reference tracker's gaze (an OMLab Mobile recording's ARKit). As right as that tracker on average.";
-  taught.reference = out::GazeReference::kId;
+  taught.reference = out::EyeReference::kId;
   taught.settle_seconds = 0;
   taught.collect_seconds = 0;
   return {grid, one, taught};
@@ -588,7 +590,7 @@ void GazeRegression::apply(SampleBlock& s, const Models& models, const SettingsS
     write(s, g, Status::Good, h, v, q, distance,
           gaze_basis::of(average_, use != &dg.variants.front(), h, v, dg.range, taught_));
   }
-  if (!setup_.binocular) both_eyes_.write(s, eyes_now_);
+  if (!setup_.binocular) both_eyes_.write(s, eyes_now_, head_now_);
 }
 
 void GazeRegression::place_eyes(const SampleBlock& s, const Models& models, const SettingsSnapshot& settings) {
@@ -610,6 +612,7 @@ void GazeRegression::place_eyes(const SampleBlock& s, const Models& models, cons
           view >= 0 && !on_world_rig_->camera(s.info.views[static_cast<std::size_t>(view)].camera).head_fixed;
     }
   }
+  head_now_ = head_for_gaze(s, head_orientation_);
   const auto position = s.get(head_position_, 0);
   const auto orientation = s.get(head_orientation_, 0);
   if (position.good() && orientation.good()) {
@@ -625,22 +628,35 @@ void GazeRegression::place_eyes(const SampleBlock& s, const Models& models, cons
 
 void GazeRegression::write(SampleBlock& s, int g, Status status, double h, double v, double quality, double distance,
                            Label basis) {
-  // Where that line of sight meets the screen straight ahead (gaze angles are Fick's, PLUGINS-SPEC
-  // 8.3): from the eye's place (8.12), or for both eyes together from the point between them.
-  double sx = kNaN, sy = kNaN;
-  if (g == 2) {
-    const Vec3 between{.x = (places_[0].x + places_[1].x) / 2, .y = (places_[0].y + places_[1].y) / 2,
-                       .z = (places_[0].z + places_[1].z) / 2};
-    (void)eye_to_screen(h, v, between, distance, sx, sy);
-  } else {
-    (void)eye_to_screen(h, v, places_[static_cast<std::size_t>(g)], distance, sx, sy);
+  // The line of sight in the world (PLUGINS-SPEC 8.11): the head's orientation and the eye's (h, v, in the head)
+  // composed; where it meets the screen straight ahead (gaze angles are Fick's, PLUGINS-SPEC 8.3): from the eye's place
+  // (8.12), or for both eyes together from the point between them.
+  double wh = kNaN, wv = kNaN, sx = kNaN, sy = kNaN;
+  if (head_now_.ok && std::isfinite(h) && std::isfinite(v)) {
+    angles_of_direction(rotate(head_now_.q, fick_direction(h, v)), wh, wv);
+    if (g == 2) {
+      const Vec3 between{.x = (places_[0].x + places_[1].x) / 2, .y = (places_[0].y + places_[1].y) / 2,
+                         .z = (places_[0].z + places_[1].z) / 2};
+      (void)eye_to_screen(wh, wv, between, distance, sx, sy);
+    } else {
+      (void)eye_to_screen(wh, wv, places_[static_cast<std::size_t>(g)], distance, sx, sy);
+    }
   }
   if (g == 2) {
-    s.set(both_angles_, 0, {.h = h, .v = v, .basis = basis}, status, quality);
+    if (status == Status::Good && !head_now_.ok) {
+      s.write(both_angles_, 0, Status::NotMeasured);
+    } else {
+      s.set(both_angles_, 0, {.h = wh, .v = wv, .t = kNaN, .basis = basis}, status, quality);
+    }
     auto& p = s.write(both_screen_, 0, status, quality);
     p.point = {sx, sy};
   } else {
     s.set(angles_, g, {.h = h, .v = v, .basis = basis}, status, quality);
+    if (status == Status::Good) {
+      write_gaze(s, gaze_, g, head_now_, fick_direction(h, v), quality);
+    } else {
+      s.write(gaze_, g, status, quality);
+    }
     auto& p = s.write(screen_, g, status, quality);
     p.point = {sx, sy};
     p.point_px = {kNaN, kNaN};
@@ -848,8 +864,8 @@ FitResult GazeRegression::teach(const std::vector<TaggedSample>& samples, const 
     return result;
   }
   const SampleLayout& layout = samples.front().sample->layout();
-  if (!provided(layout, &out::GazeReference::def())) {
-    result.message = "nothing gives a reference tracker's gaze (oi/gaze/reference)";
+  if (!provided(layout, &out::EyeReference::def())) {
+    result.message = "nothing gives a reference tracker's gaze (oi/eye/reference)";
     return result;
   }
   std::vector<int> all;
@@ -882,10 +898,17 @@ FitResult GazeRegression::teach(const std::vector<TaggedSample>& samples, const 
     for (std::size_t i = 0; i < n; ++i) {
       const SampleBlock& b = *samples[i].sample;
       t[i] = b.info.hw_timestamp;
-      const auto r = b.get(reference_);
-      if (!r.good()) continue;
-      th[i] = g == 0 ? r->left_h : g == 1 ? r->right_h : r->h;
-      tv[i] = g == 0 ? r->left_v : g == 1 ? r->right_v : r->v;
+      if (g < 2) {
+        const auto r = b.get(reference_, g);
+        if (!r.good()) continue;
+        th[i] = r->h;
+        tv[i] = r->v;
+      } else {  // both eyes: the mean of the two it gives (one eye missing: none)
+        const auto l = b.get(reference_, 0), r = b.get(reference_, 1);
+        if (!l.good() || !r.good()) continue;
+        th[i] = (l->h + r->h) / 2;
+        tv[i] = (l->v + r->v) / 2;
+      }
     }
     int no_reference = 0, turned = 0, moving = 0, no_input = 0;
     std::vector<RegressionRow> rows;
@@ -962,7 +985,7 @@ FitResult GazeRegression::teach(const std::vector<TaggedSample>& samples, const 
                   f.loo_error, rows.size(), n);
     summary += std::string(summary.empty() ? "" : "; ") + line;
   }
-  m.values["taught"] = {{"by", out::GazeReference::kId},
+  m.values["taught"] = {{"by", out::EyeReference::kId},
                         {"left_out", "each fifth of the file in turn, frame by frame"},
                         {"head_deg", head_max},
                         {"speed_deg_s", speed_max},

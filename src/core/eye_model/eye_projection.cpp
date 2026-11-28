@@ -11,7 +11,7 @@
 #include "openiris/calibration.hpp"
 #include "openiris/eye_population.hpp"
 #include "openiris/globe.hpp"
-#include "openiris/head_angles.hpp"
+#include "openiris/euler.hpp"
 #include "openiris/rig.hpp"
 #include "openiris/stats.hpp"
 
@@ -19,11 +19,7 @@ namespace oi {
 
 using Json = nlohmann::json;
 
-Vec3 fick_direction(double h_deg, double v_deg) {
-  const double ch = std::cos(h_deg * kRadPerDeg), sh = std::sin(h_deg * kRadPerDeg);
-  const double cv = std::cos(v_deg * kRadPerDeg), sv = std::sin(v_deg * kRadPerDeg);
-  return {.x = cv * ch, .y = -cv * sh, .z = sv};  // h to the subject's right is -y
-}
+Vec3 fick_direction(double h_deg, double v_deg) { return direction_of_angles(h_deg, v_deg); }
 
 double fick_angle_between(double h1_deg, double v1_deg, double h2_deg, double v2_deg) {
   const Vec3 a = fick_direction(h1_deg, v1_deg), b = fick_direction(h2_deg, v2_deg);
@@ -31,8 +27,8 @@ double fick_angle_between(double h1_deg, double v1_deg, double h2_deg, double v2
 }
 
 Quaternion fick_quaternion(double h_deg, double v_deg, double torsion_deg) {
-  // Right-hand angles about z, then y, then x: to the subject's right is -z, up is -y.
-  return quaternion_from_euler_zyx({.z = -h_deg, .y = -v_deg, .x = torsion_deg});
+  // Fick's angles are the Euler angles about z (down: + to the right), then y (right: + up), then x (forward: + clockwise).
+  return quaternion_from_euler_zyx({.z = h_deg, .y = v_deg, .x = torsion_deg});
 }
 
 namespace {
@@ -51,8 +47,8 @@ constexpr Vec3 kAhead{.x = 1.0, .y = 0.0, .z = 0.0};
 }  // namespace
 
 namespace {
-/// The turn that pitches straight ahead up to Listing's primary position (a turn about y, left).
-Quaternion primary_turn(double primary_pitch_deg) { return turn_about({.x = 0.0, .y = 1.0, .z = 0.0}, -primary_pitch_deg * kRadPerDeg); }
+/// The turn that pitches straight ahead up to Listing's primary position (a turn about y, right: + raises the nose).
+Quaternion primary_turn(double primary_pitch_deg) { return turn_about({.x = 0.0, .y = 1.0, .z = 0.0}, primary_pitch_deg * kRadPerDeg); }
 }  // namespace
 
 Quaternion eye_orientation(const Vec3& line, double torsion_deg, double primary_pitch_deg) {
@@ -122,7 +118,7 @@ Vec3 pupil_size_shift(const Eye3D& eye, const Quaternion& q, const Vec3& axis, d
   const double change = diameter_mm - t.reference_mm;
   const double to_right = (t.shift[0] + t.slope[0][0] * gx + t.slope[0][1] * gy) * change;
   const double up = (t.shift[1] + t.slope[1][0] * gx + t.slope[1][1] * gy) * change;
-  return rotate(q, Vec3{.x = 0.0, .y = -to_right, .z = up});  // the subject's right is -y in the eye's frame
+  return rotate(q, Vec3{.x = 0.0, .y = to_right, .z = -up});  // the subject's right is +y and up is -z in the eye's frame
 }
 }  // namespace
 
@@ -264,8 +260,7 @@ bool eye_unproject(const EyeGeometry& g, double x, double y, double& h_deg, doub
   Vec3 axis;
   if (!eye_pupil_axis(g, x, y, axis)) return false;
   const Vec3 line = line_of_sight(axis, g.kappa_h, g.kappa_v, 0.0);
-  h_deg = std::atan2(-line.y, line.x) / kRadPerDeg;
-  v_deg = std::asin(std::clamp(line.z, -1.0, 1.0)) / kRadPerDeg;
+  angles_of_direction(line, h_deg, v_deg);
   return true;
 }
 
@@ -293,10 +288,11 @@ bool pupil_axis_from_vector(const Eye3D& eye, const std::vector<Vec3>& lights, d
                             double gy, Vec3& axis) {
   if (!eye_pupil_axis(eye, px, py, axis)) axis = unit(eye.camera.position() - eye.rest_center);
   // The axis as two angles (Fick, rad), turned until the vector is the one seen.
-  double a = std::atan2(-axis.y, axis.x), b = std::asin(std::clamp(axis.z, -1.0, 1.0));
-  auto axis_of = [](double h, double v) {
-    return Vec3{.x = std::cos(v) * std::cos(h), .y = -std::cos(v) * std::sin(h), .z = std::sin(v)};
-  };
+  double a = 0, b = 0;
+  angles_of_direction(axis, a, b);
+  a *= kRadPerDeg;
+  b *= kRadPerDeg;
+  auto axis_of = [](double h, double v) { return direction_of_angles(h / kRadPerDeg, v / kRadPerDeg); };
   // Which light: the one whose glint is nearest the glint seen, from where it starts.
   std::vector<Vec3> light;
   {

@@ -58,7 +58,7 @@ struct Pipeline {
   Out<out::Glints> glints;
   Out<out::PupilCenter> center;
   Out<out::PupilContour> contour;
-  Out<out::GazeAngles> gaze;
+  Out<out::EyeAngles> gaze;
   Out<out::HeadOrientation> head;
   In<out::PupilApproxCenter> approx_in;
   In<out::Glints> glints_in;
@@ -83,7 +83,7 @@ struct Pipeline {
     profile.add("gaze.pupil", [&](Declarations& d) {
       center_in = d.require<out::PupilCenter>();
       (void)d.can_use<out::ModelGazePupil>();
-      gaze = d.provide<out::GazeAngles>();
+      gaze = d.provide<out::EyeAngles>();
     });
     layout = SampleLayout::build(profile.plugins, {Eye::Left, Eye::Right});
   }
@@ -115,8 +115,8 @@ TEST_CASE("the catalog has the core's measures first, then the plugins' when the
   }
   for (const auto& id : core) REQUIRE(registered.count(id) == 1);
   // A plugin's own outputs are there once its code is: the varjo plugin's, linked into the tests.
-  if (fs::is_directory(fs::path(OPENIRIS_SOURCE_DIR) / "plugins" / "varjo" / "outputs") && registered.count("varjo/gaze") == 1) {
-    REQUIRE(OutputCatalog::instance().source_of(*OutputCatalog::instance().find("varjo/gaze")) != "core");
+  if (fs::is_directory(fs::path(OPENIRIS_SOURCE_DIR) / "plugins" / "varjo" / "outputs") && registered.count("varjo/eye") == 1) {
+    REQUIRE(OutputCatalog::instance().source_of(*OutputCatalog::instance().find("varjo/eye")) != "core");
   }
   REQUIRE(OutputCatalog::instance().find("oi/pupil/center") == &out::PupilCenter::def());
   REQUIRE(OutputCatalog::instance().find("oi/nothing") == nullptr);
@@ -213,7 +213,7 @@ TEST_CASE("generated types start empty and describe their fields") {
   REQUIRE(std::isnan(c.center.x));
   REQUIRE(std::string(out::PupilCenter::kId) == "oi/pupil/center");
   REQUIRE(out::PupilCenter::kScope == Scope::View);
-  REQUIRE(out::GazeAngles::kScope == Scope::Eye);
+  REQUIRE(out::EyeAngles::kScope == Scope::Eye);
   REQUIRE(out::HeadOrientation::kScope == Scope::Frame);
 
   const out::Glints g;
@@ -240,7 +240,7 @@ TEST_CASE("a layout gives each output a slot per view, per eye or per frame") {
   Pipeline p;
   const SampleLayout& l = *p.layout;
   REQUIRE(l.entry(out::PupilCenter::def().index)->count == 2);
-  REQUIRE(l.entry(out::GazeAngles::def().index)->count == 2);
+  REQUIRE(l.entry(out::EyeAngles::def().index)->count == 2);
   REQUIRE(l.entry(out::HeadOrientation::def().index)->count == 1);
   REQUIRE(l.entry(out::PupilEllipse::def().index) == nullptr);
   REQUIRE(l.entry(out::PupilCenter::def().index)->producer == 3);
@@ -254,7 +254,7 @@ TEST_CASE("a layout gives each output a slot per view, per eye or per frame") {
   // Three views (two cameras on the left eye): view outputs get three slots, eye outputs two.
   const auto three = SampleLayout::build(p.profile.plugins, {Eye::Left, Eye::Left, Eye::Right});
   REQUIRE(three->entry(out::PupilCenter::def().index)->count == 3);
-  REQUIRE(three->entry(out::GazeAngles::def().index)->count == 2);
+  REQUIRE(three->entry(out::EyeAngles::def().index)->count == 2);
 }
 
 TEST_CASE("the load check names every problem in the profile") {
@@ -475,7 +475,7 @@ TEST_CASE("the field table finds every number of every output") {
   REQUIRE(std::isnan(read_number(b, column(l, "oi/pupil_approx/center", 0, "center.x"))));
   // Which eye each instance is about: views by their eye, eye outputs by eye, the frame's none.
   REQUIRE(column(l, "oi/pupil/center", 1, "center.x").eye == 1);
-  REQUIRE(column(l, "oi/gaze/angles", 0, "h").eye == 0);
+  REQUIRE(column(l, "oi/eye/angles", 0, "h").eye == 0);
   REQUIRE(column(l, "oi/head/orientation", 0, "euler.z").eye == -1);
   REQUIRE(column(l, "oi/pupil/center", 0, "center.x").units == "px");
 

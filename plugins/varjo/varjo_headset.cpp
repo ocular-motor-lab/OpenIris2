@@ -32,7 +32,7 @@
 #include <vector>
 
 #include "openiris/clock.hpp"
-#include "openiris/head_angles.hpp"
+#include "openiris/euler.hpp"
 #include "openiris/log.hpp"
 #include "varjo.hpp"
 #include "varjo_display.hpp"
@@ -239,7 +239,7 @@ class VarjoHeadset final : public Headset {
 
   void init_gaze() {
     if (varjo_IsGazeAllowed(session_) != varjo_True) {
-      log_warning("varjo", "Varjo's gaze isn't allowed (Varjo Base's privacy settings): varjo/gaze will be not measured");
+      log_warning("varjo", "Varjo's gaze isn't allowed (Varjo Base's privacy settings): varjo/eye will be not measured");
       gaze_ = false;
       return;
     }
@@ -250,7 +250,7 @@ class VarjoHeadset final : public Headset {
     varjo_GazeInitWithParameters(session_, params, 2);
     const std::string e = varjo_error(session_);
     if (!e.empty()) {
-      log_warning("varjo", "Varjo's gaze couldn't start (" + e + "): varjo/gaze will be not measured");
+      log_warning("varjo", "Varjo's gaze couldn't start (" + e + "): varjo/eye will be not measured");
       gaze_ = false;
     }
   }

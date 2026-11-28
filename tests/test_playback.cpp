@@ -335,7 +335,7 @@ TEST_CASE("reprocessing a recording with another stage: a complete new session, 
   CHECK(again.column("left_pupil_center_x") >= 0);
   CHECK(again.column("left_eyelids_opening_upper_deg") >= 0);
   // Calibrated gaze from the first frame: the recorded model applies to every frame.
-  const int gaze = again.column("left_gaze_angles_h");
+  const int gaze = again.column("left_eye_angles_h");
   REQUIRE(gaze >= 0);
   CHECK(again.rows.front()[static_cast<std::size_t>(gaze)] != "NaN");
   CHECK(again.rows.back()[static_cast<std::size_t>(gaze)] != "NaN");
@@ -432,7 +432,7 @@ TEST_CASE("a calibration that can't use the recording's calibration doesn't run"
   t.set_calibration(Json::array({"gaze.pupil"}));
   const auto problems = t.plugin_problems();
   REQUIRE(problems.size() == 1);
-  CHECK(problems[0].find("gaze.pupil makes oi/gaze") != std::string::npos);
+  CHECK(problems[0].find("gaze.pupil makes oi/eye/angles") != std::string::npos);
   CHECK(problems[0].find("use gaze.eye_model") != std::string::npos);
   REQUIRE_THROWS(t.start(Pacing::AsFastAsPossible));
   // Without it (no calibrated gaze, so no saccades: they read it), it runs.
@@ -995,7 +995,7 @@ TEST_CASE("one target on a recording, playing or paused, held for every frame, t
   const Json side = read_json(fs::path(out) / "again_samples.json");
   CHECK(side["derived_from"].contains("calibration"));
   const Table again = read_tsv(fs::path(out) / "again_samples.tsv");
-  const int gaze = again.column("left_gaze_angles_status");
+  const int gaze = again.column("left_eye_angles_status");
   REQUIRE(gaze >= 0);
   REQUIRE(again.rows.size() > 20);
   CHECK(again.rows.front()[static_cast<std::size_t>(gaze)] == "good");  // from the first frame

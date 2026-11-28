@@ -24,6 +24,7 @@
 
 #include "openiris/calibration_file.hpp"
 #include "openiris/clock.hpp"
+#include "openiris/euler.hpp"
 #include "openiris/eye_model.hpp"
 #include "openiris/frame.hpp"
 #include "openiris/iris_fit.hpp"
@@ -119,8 +120,7 @@ class IrisFrames : public Stage {
       // measured: Listing's alone), kappa fixed in it.
       if (std::isfinite(row.axis.x)) {
         const Vec3 line = line_of_sight(row.axis, eye.kappa_h, eye.kappa_v, std::isfinite(row.torsion) ? row.torsion : 0.0);
-        row.h = std::atan2(-line.y, line.x) * kDegPerRad;
-        row.v = std::asin(std::clamp(line.z, -1.0, 1.0)) * kDegPerRad;
+        angles_of_direction(line, row.h, row.v);
       }
       rows_.push_back(row);
       return;
@@ -383,8 +383,7 @@ std::string agreement(const std::array<std::vector<Stored>, kEyeCount>& frames, 
       ok = eye_pupil_axis_through_cornea(eyes[e], st.pupil.x, st.pupil.y, axis);
       if (!ok) break;
       const Vec3 line = line_of_sight(axis, eyes[e].kappa_h, eyes[e].kappa_v, 0.0);
-      h[e] = std::atan2(-line.y, line.x) * kDegPerRad;
-      v[e] = std::asin(std::clamp(line.z, -1.0, 1.0)) * kDegPerRad;
+      angles_of_direction(line, h[e], v[e]);
     }
     if (ok) dh.push_back(h[0] - h[1]), dv.push_back(v[0] - v[1]);
   }
@@ -400,8 +399,8 @@ std::string agreement(const std::array<std::vector<Stored>, kEyeCount>& frames, 
 
 // ---- The joint fit: both eyes, rigid in 3D ----
 //
-// The head's frame is the eyes' own (OpenIris's: from the point between them, y toward the left
-// eye): the eyes' centers at (0, ±ipd/2, 0). Each camera is where it is against its eye (its globe
+// The head's frame is the eyes' own (OpenIris's: from the point between them, y toward the right
+// eye): the eyes' centers at (0, ∓ipd/2, 0), the left eye's at -y. Each camera is where it is against its eye (its globe
 // where it shows in the image and how far in front: EyeInCamera, what the iris measures) and turned
 // in the head (its rig's orientation, then a turn the fit finds). Each eye's line of sight: its
 // pupil's axis seen through its cornea, the eye turned as Listing's law says and by its torsion as
@@ -660,7 +659,7 @@ JointFit joint_fit(const JointInput& in, const std::array<double, 4>& kappa_star
     std::array<Eye3D, 2> eyes;
     for (std::size_t e = 0; e < 2; ++e) {
       const double side = e == 0 ? 0.5 : -0.5;
-      const Vec3 center{.x = 0.0, .y = e == 0 ? in.ipd / 2 : -in.ipd / 2, .z = 0.0};
+      const Vec3 center{.x = 0.0, .y = e == 0 ? -in.ipd / 2 : in.ipd / 2, .z = 0.0};
       const Vec3 turn{x[9] + side * x[6], x[10] + side * x[7], x[11] + side * x[8]};
       const Quaternion rot = quaternion_product(turn_by(turn), in.rig_rotation[e]);
       const double kh = x[14] + (e == 0 ? x[12] : -x[12]), kv = x[15] + side * x[13];
@@ -684,7 +683,7 @@ JointFit joint_fit(const JointInput& in, const std::array<double, 4>& kappa_star
         ok = eye_pupil_axis_through_cornea(eyes[e], s.pupil.x, s.pupil.y, axis);
         if (!ok) break;
         const Vec3 line = line_of_sight(axis, eyes[e].kappa_h, eyes[e].kappa_v, in.torsion[e][i]);
-        el[e] = std::atan2(line.z, line.x) * kDegPerRad;
+        el[e] = std::atan2(-line.z, line.x) * kDegPerRad;  // up is -z
       }
       if (ok) d[k] = el[0] - el[1];
       else ++failed;
@@ -1080,7 +1079,7 @@ TEST_CASE("the eye model fitted jointly, both eyes rigid in 3D, on the demo vide
     std::sort(x.begin(), x.end());
     std::sort(y.begin(), y.end());
     in.iris[e] = iris_fit(frames[e], refs[e], eye_of, {x[x.size() / 2], y[y.size() / 2], in.rig_z[e]}, 45);
-    by_iris[e] = eye_at({0.0, e == 0 ? in.ipd / 2 : -in.ipd / 2, 0.0}, in.rig_rotation[e], in.lens[e], in.iris[e].at, typical_kappa_h_deg(static_cast<int>(e)), 0.0, kTypicalIrisMm);
+    by_iris[e] = eye_at({0.0, e == 0 ? -in.ipd / 2 : in.ipd / 2, 0.0}, in.rig_rotation[e], in.lens[e], in.iris[e].at, typical_kappa_h_deg(static_cast<int>(e)), 0.0, kTypicalIrisMm);
     in.torsion[e] = torsions(frames[e], in.iris[e].ref, by_iris[e]);
     const auto measured = std::count_if(in.torsion[e].begin(), in.torsion[e].end(), [](double v) { return std::isfinite(v); });
     char b[320];

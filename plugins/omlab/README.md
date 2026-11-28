@@ -23,7 +23,7 @@ as right as ARKit on average. From a terminal, both at once:
   messages. A row whose picture the phone dropped has no sample; the app's file keeps it.
 - **What the app measured, with each frame** (the source's own outputs, PLUGINS-SPEC 9.1):
   ARKit's gaze for each eye and both together, eye in head, right and up positive
-  (`oi/gaze/reference`); the target the phone's demos showed (`oi/target`: Saccades' still targets,
+  (`oi/eye/reference`); the target the phone's demos showed (`oi/target`: Saccades' still targets,
   Pursuit's motion, OKN's fixation; degrees from the screen's center, up positive); ARKit's 14 eye
   blend shapes (`omlab/blend_shapes`) and look-at point in the head (`omlab/look_at`, mm).
 - **The messages** (the events file: a computer's UDP messages, the demos' trial messages) are

@@ -1,0 +1,17 @@
+{
+  "id": "oi/eye/direction",
+  "name": "Eye direction",
+  "kind": "measure",
+  "scope": "eye",
+  "status": "draft",
+  "user": "The direction the eye is pointing, in the head.",
+  "developer": "Unit vector of the eye's line of sight in the head frame (SPEC 9.2: x forward, y right, z down), the same line as oi/eye/angles. DRAFT: depends on the calibration design.",
+  "fields": [
+    {
+      "id": "direction",
+      "name": "Eye direction",
+      "type": "vector3",
+      "help": "Unit vector."
+    }
+  ]
+}

@@ -53,7 +53,7 @@ struct Head {
 
 Head truth_head(const RenderedEyeParams& p) {
   const Vec3 l = rendered_subject_eye(p, Eye::Left), r = rendered_subject_eye(p, Eye::Right);
-  return {(l.y + r.y) / 2, (l.z + r.z) / 2, (l.x + r.x) / 2, std::atan2(l.z - r.z, l.y - r.y) * 180 / kPi,
+  return {-(l.y + r.y) / 2, -(l.z + r.z) / 2, (l.x + r.x) / 2, std::atan2(r.z - l.z, r.y - l.y) * 180 / kPi,
           std::sqrt((l.x - r.x) * (l.x - r.x) + (l.y - r.y) * (l.y - r.y) + (l.z - r.z) * (l.z - r.z))};
 }
 
@@ -87,7 +87,7 @@ After after_now(Tracker& t, RenderedEyeSource& source, int frames) {
     for (const Eye eye : kEyes) {
       const ViewInfo& vi = s->info.views[static_cast<std::size_t>(s->layout().view_of(eye))];
       const auto truth = source.state(vi.camera, eye, vi.frame_number);
-      const auto gaze = s->read<out::GazeAngles>(eye);
+      const auto gaze = s->read<out::EyeAngles>(eye);
       if (!truth || !gaze.good()) {
         both = false;
         break;
@@ -171,8 +171,8 @@ TEST_CASE("drift correction after the head moves: where it lands, and what it re
     }
 
     // The head moves from where it was calibrated, each time; one target; the same again.
-    const std::vector<Move> moves = {{"moved to (2, -1.5, 2°), 3 mm forward", 2.0, -1.5, 2.0, 3.0},
-                                     {"moved to (-1, 1, -1.5°), 2 mm back", -1.0, 1.0, -1.5, -2.0},
+    const std::vector<Move> moves = {{"moved to (-2, 1.5, 2°), 3 mm forward", -2.0, 1.5, 2.0, 3.0},
+                                     {"moved to (1, -1, -1.5°), 2 mm back", 1.0, -1.0, -1.5, -2.0},
                                      {"back to the calibrated (0, 0, 0°)", 0.0, 0.0, 0.0, 0.0}};
     int corrections = 0;
     double previous_x = 0.0;  // the depth at the last fit: the slip step knows nothing of it

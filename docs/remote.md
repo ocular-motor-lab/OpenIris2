@@ -180,17 +180,17 @@ fields, named from the output's ID. `null` for values not measured.
  "left_pupil_center_x": 160.2500, "left_pupil_center_y": 120.7500,
  "right_pupil_center_status": "good", …,
  "left_pupil_size_status": "good", "left_pupil_size_area": 2471.86, "left_pupil_size_diameter": 56.1000, …,
- "left_gaze_angles_status": "good", "left_gaze_angles_h": 2.3100, "left_gaze_angles_v": -0.8400, …}
+ "left_eye_angles_status": "good", "left_eye_angles_h": 2.3100, "left_eye_angles_v": -0.8400, …}
 ```
 
 **Which outputs:** `outputs` in `remote.subscribe` or `remote.udp`, a list of output IDs or
-prefixes ending in `*` (`["oi/gaze/angles", "oi/pupil/*"]`, `["*"]` for everything; `oi/glints/*` includes `oi/glints` itself). Without it,
-the default: `oi/pupil/center`, `oi/pupil/size`, `oi/gaze/angles`, `oi/head/orientation`, those the
+prefixes ending in `*` (`["oi/eye/angles", "oi/pupil/*"]`, `["*"]` for everything; `oi/glints/*` includes `oi/glints` itself). Without it,
+the default: `oi/pupil/center`, `oi/pupil/size`, `oi/eye/angles`, `oi/head/orientation`, those the
 steps in use produce. Statuses are `good`, `no_pupil`, `blink`, `no_face`…, `held` (repeated from
 an earlier frame), `not_tracked` (the eye's camera had no frame), `cut_short` (a step that reads
 over time had less of its window than it declared: a recording's end, a seek). Pupil positions are in
-full-sensor pixels (y down); head angles are right-hand Euler angles about the axes of SPEC 9.2
-(`head_orientation_euler_z` is yaw, positive to the subject's **left**). UDP datagrams are sent
+full-sensor pixels (y down); angles are the plain conversion of the quaternion about the axes of SPEC 9.2
+(`head_orientation_euler_z` is yaw, positive to the subject's **right**). UDP datagrams are sent
 straight from the live thread, one per sample. The outputs of a step that reads ahead (`smoothing/gaze`, PLUGINS-SPEC
 23.3) join a sample after it's sent: in streams they're `null` (not measured) for now; the
 recording has them.

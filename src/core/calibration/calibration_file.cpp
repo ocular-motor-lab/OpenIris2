@@ -30,7 +30,9 @@ namespace {
 
 constexpr const char* kFormat = "openiris2-calibration";
 // 5: the record (models, the runs behind them, the steps); before it a file was one run.
-constexpr int kVersion = 5;
+// 6: the head, world and rig frame is x forward, y right, z down (issue #94): every position, direction and rotation
+// in the models and the runs is in it; the eye and the gaze outputs have their new names (oi/eye/..., oi/gaze).
+constexpr int kVersion = 6;
 
 std::string local_time(const char* format) {
   const auto t = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
@@ -341,7 +343,9 @@ Json read_calibration_record(const fs::path& path) {
   if (j.value("version", 0) != kVersion) {
     throw std::runtime_error(path.filename().string() + " is a calibration record of version " +
                              std::to_string(j.value("version", 0)) + "; this OpenIris 2 reads version " +
-                             std::to_string(kVersion) + " (the models, the runs behind them and the steps)");
+                             std::to_string(kVersion) +
+                             ", where the frame is x forward, y right, z down. An older record has its positions and "
+                             "directions in the earlier frame (y left, z up) and isn't read: calibrate again");
   }
   if (!j.contains("pipeline") || !j["pipeline"].is_object() || !j.contains("calibration") || !j["calibration"].is_array() ||
       !j.contains("models") || !j["models"].is_array() || !j.contains("runs") || !j["runs"].is_array()) {

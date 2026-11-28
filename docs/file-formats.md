@@ -93,8 +93,8 @@ camera on it) adds its number after the eye: `left_2_pupil_center_x`, `left_2_vi
 | `oi/pupil/center`, `center.x` | `left_pupil_center_x` |
 | `oi/pupil/size`, `area` | `left_pupil_size_area` |
 | `oi/glints`, item 2's `position.x` | `left_glints_2_position_x` |
-| `oi/gaze/angles`, `h` | `left_gaze_angles_h` |
-| `oi/gaze/angles`, `basis` (how it was made) | `left_gaze_angles_basis` |
+| `oi/eye/angles`, `h` | `left_eye_angles_h` |
+| `oi/eye/angles`, `basis` (how it was made) | `left_eye_angles_basis` |
 | `oi/gaze/conjugate_angles`, `h` (both eyes together) | `gaze_conjugate_angles_h` |
 | `oi/gaze/vergence`, `h` (left minus right) | `gaze_vergence_h` |
 | `oi/head/orientation`, `euler.z` | `head_orientation_euler_z` |
@@ -120,7 +120,7 @@ each column (`step`).
   values (a glint's Purkinje image) are text, empty when unknown; a label without names is its
   number.
 - **How each sample's gaze was made** ([PLUGINS-SPEC 8.8](spec/PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start)):
-  `left_gaze_angles_basis`, `right_gaze_angles_basis` and `gaze_conjugate_angles_basis`, next to
+  `left_eye_angles_basis`, `right_eye_angles_basis` and `gaze_conjugate_angles_basis`, next to
   h and v: `fitted` (a grid's model), `fitted, outside` (more than 1° beyond its targets),
   `fallback` (its reduced model this frame, a lost glint), `fallback, outside`, `taught` (fitted to
   another tracker's gaze rather than to targets), `taught, outside` (beyond the range that gaze
@@ -140,8 +140,9 @@ each column (`step`).
   and calibration) makes it again.
 - With a face stage, each eye's region as four corners: `left_view_x0`, `left_view_y0` … `left_view_x3`,
   `left_view_y3` (the top-left, top-right, bottom-right and bottom-left of the eye image).
-- Head angles are right-hand Euler angles about the axes of SPEC 9.2 (`euler_z` is yaw, positive
-  to the subject's **left**); the sidecar's conventions say so.
+- Euler angles (the head's, the eyes') are the plain conversion of the quaternion, about the axes of SPEC 9.2
+  (x forward, y right, z down; z yaw or horizontal, positive to the subject's right; y pitch or vertical,
+  positive up; x roll or torsion, positive clockwise); the sidecar's conventions say so.
 
 Reading:
 
@@ -426,7 +427,7 @@ models and runs an item per line, a run's frames a row per line:
 
 | Key | |
 |---|---|
-| `format`, `version` | `"openiris2-calibration"`, 5 |
+| `format`, `version` | `"openiris2-calibration"`, 6 (x forward, y right, z down; version 5 and before are refused) |
 | `time` | local time it was written (`2026-11-24T14:22:33`) |
 | `build`, `model_files` | the program's build (`0.1.0+b427aaf`), and the learned models in use: `component`, `name`, `version`, `sha256` |
 | `pipeline`, `calibration` | the steps in use: the pipeline (`{"frameset": [...], "eye": [...]}`) and the calibration steps, as `pipeline.set` and `calibration.set` take them. Loading compares them with the steps in use |

@@ -4,6 +4,7 @@
 // calibration moves only the offset and names the run it came from.
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -90,12 +91,12 @@ Json run_procedure(Tracker& t, const std::string& plugin, const std::string& pro
 }
 
 /// Gaze of the left eye while the subject looks at (h, v), once the tracker has caught up.
-Output<out::GazeAngles> look(Tracker& t, double h, double v, SampleRef& keep) {
+Output<out::EyeAngles> look(Tracker& t, double h, double v, SampleRef& keep) {
   t.source()->subject()->look_at({h, v}, kFarAway);
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
   keep = t.latest_sample();
   REQUIRE(keep);
-  return keep->read<out::GazeAngles>(Eye::Left);
+  return keep->read<out::EyeAngles>(Eye::Left);
 }
 
 /// A model's values without what a drift check changes (offsets, the checks).
@@ -136,7 +137,7 @@ TEST_CASE("calibration record: a run is kept with its models; saved, loaded, fit
   // Saved: the record holds the models, the run behind them and the steps.
   const fs::path file = data / "cal.json";
   const Json saved = saved_record(t, file);
-  CHECK(saved["version"] == 5);
+  CHECK(saved["version"] == 6);
   CHECK(saved["pipeline"]["eye"].size() == 3);
   REQUIRE(saved["calibration"].size() == 1);
   CHECK(saved["calibration"][0]["step"] == "gaze.pupil");
@@ -433,6 +434,18 @@ TEST_CASE("calibration record: one format, the steps it was made with, and a pro
     out << old.dump();
   }
   CHECK_THROWS_AS(t.commands().invoke("calibration.load", {{"file", (data / "old.json").string()}}), CommandError);
+  // Version 5 had the earlier frame (y left, z up): refused, and the message says why and what to do; nothing reads or
+  // converts it (issue #94).
+  {
+    Json before = content;
+    before["version"] = 5;
+    std::ofstream out(data / "frame5.json");
+    out << before.dump();
+  }
+  CHECK_THROWS_WITH(t.commands().invoke("calibration.load", {{"file", (data / "frame5.json").string()}}),
+                    Catch::Matchers::ContainsSubstring("version 5") && Catch::Matchers::ContainsSubstring("reads version 6") &&
+                        Catch::Matchers::ContainsSubstring("x forward, y right, z down") &&
+                        Catch::Matchers::ContainsSubstring("calibrate again"));
   {
     Json alone = content;
     alone.erase("runs");
@@ -445,7 +458,7 @@ TEST_CASE("calibration record: one format, the steps it was made with, and a pro
   // beside the profile's file.
   fs::create_directories(data / "profiles");
   fs::copy_file(file, data / "profiles" / "cal.json");
-  Json profile = {{"openiris2_profile", 1},
+  Json profile = {{"openiris2_profile", 2},
                   {"name", "With its calibration"},
                   {"source", {{"type", "synthetic"}}},
                   {"pipeline", content["pipeline"]},

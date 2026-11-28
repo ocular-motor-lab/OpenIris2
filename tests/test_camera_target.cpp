@@ -72,9 +72,10 @@ std::vector<std::uint8_t> render(const CameraRig& rig, const Window& w, const Ta
           const double t = (o.x - cam.position().x) / d.x;
           const Vec3 p = cam.position() + t * d;
           const double a = p.y - o.y, b = p.z - o.z;
-          const int col = static_cast<int>(std::lround(a / px)), row = static_cast<int>(std::lround(-b / py));
+          // The page faces the cameras: its columns (to the right as printed) go to the subject's left (-y), its rows down (+z).
+          const int col = static_cast<int>(std::lround(-a / px)), row = static_cast<int>(std::lround(b / py));
           const bool dot = std::abs(col) <= half && std::abs(row) <= half && !grid.missing(eye, col, row) &&
-                           std::hypot(a - col * px, b + row * py) < r;
+                           std::hypot(a + col * px, b - row * py) < r;
           sum += dot ? 40 : 200;
         }
       }
@@ -149,7 +150,7 @@ TEST_CASE("the printed target: the dots found and numbered as printed") {
   // The dot left of the center is where the camera shows it.
   const Vec3 o = usual_eye_places()[0] + Vec3{.x = kEyeBehind, .y = 0.0, .z = 0.0};
   double ex = 0, ey = 0;
-  REQUIRE(rig_camera(rig).project(o + Vec3{.x = 0.0, .y = -a.pitch_mm, .z = 0.0}, ex, ey));
+  REQUIRE(rig_camera(rig).project(o + Vec3{.x = 0.0, .y = a.pitch_mm, .z = 0.0}, ex, ey));  // column -1 is to the subject's right (+y)
   bool found = false;
   for (std::size_t i = 0; i < g.at.size(); ++i) {
     if (g.at[i] != std::array<int, 2>{-1, 0}) continue;

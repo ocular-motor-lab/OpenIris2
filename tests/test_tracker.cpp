@@ -990,7 +990,7 @@ TEST_CASE("steps that don't fit together: tracking doesn't start, and says why (
   // What the plugins produce comes from their declarations.
   const auto produced = t.produced_outputs();
   CHECK(std::find(produced.begin(), produced.end(), "oi/pupil/contour") != produced.end());
-  CHECK(std::find(produced.begin(), produced.end(), "oi/gaze/angles") != produced.end());
+  CHECK(std::find(produced.begin(), produced.end(), "oi/eye/angles") != produced.end());
   CHECK(std::find(produced.begin(), produced.end(), "oi/iris/center") == produced.end());
   REQUIRE(t.declarations().size() == 7);  // the source (the cameras' model), 3 stages, gaze.pupil, saccades, blinks
   t.commands().invoke("tracking.start");
@@ -1283,7 +1283,7 @@ TEST_CASE("the record list chooses which outputs' columns a recording keeps") {
   CHECK(has("left_pupil_size_area"));   // oi/pupil/size
   CHECK_FALSE(has("left_glints_1_position_x"));
   CHECK_FALSE(has("head_orientation_euler_z"));
-  CHECK_FALSE(has("left_gaze_angles_h"));
+  CHECK_FALSE(has("left_eye_angles_h"));
   nlohmann::json side;
   {
     std::ifstream in(fs::path(folder) / "list_samples.json");

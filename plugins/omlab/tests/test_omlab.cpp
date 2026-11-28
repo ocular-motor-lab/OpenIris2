@@ -67,22 +67,22 @@ class EmbeddingFromReference : public FrameSetStage {
   void declare(Declarations& d) override {
     d.describe("Embedding from the reference (tests)", "For tests",
                "The reference tracker's gaze as a network's numbers.", "For tests.");
-    reference_ = d.require<out::GazeReference>();
+    reference_ = d.require<out::EyeReference>();
     embedding_ = d.provide<out::EyesEmbedding>();
   }
   void reset() override {}
   void process(FrameSetContext& c) override {
     SampleBlock& s = c.sample;
-    const auto r = s.get(reference_);
-    if (!r.good() || !std::isfinite(r->h)) return;
+    const auto l = s.get(reference_, 0), r = s.get(reference_, 1);
+    if (!l.good() || !r.good() || !std::isfinite(l->h) || !std::isfinite(r->h)) return;
     auto& e = s.write(embedding_, 0, Status::Good, 1.0);
     e.values.count = 2;
-    e.values.values[0] = r->h;
-    e.values.values[1] = r->v;
+    e.values.values[0] = (l->h + r->h) / 2;  // both eyes' mean, as the taught map's target is
+    e.values.values[1] = (l->v + r->v) / 2;
   }
 
  private:
-  In<out::GazeReference> reference_;
+  In<out::EyeReference> reference_;
   Out<out::EyesEmbedding> embedding_;
 };
 
@@ -265,7 +265,7 @@ TEST_CASE("omlab: opened in place of the cameras and reprocessed, with the app's
     return -1;
   };
   INFO(line);
-  const int fn = column("frame_number"), lh = column("gaze_reference_left_h"), h = column("gaze_reference_h"),
+  const int fn = column("frame_number"), lh = column("left_eye_reference_h"), h = column("right_eye_reference_h"),
             th = column("target_h"), tv = column("target_v"), blink = column("omlab_blend_shapes_left_blink");
   REQUIRE(fn >= 0);
   REQUIRE(lh >= 0);
@@ -282,7 +282,7 @@ TEST_CASE("omlab: opened in place of the cameras and reprocessed, with the app's
     CHECK(rows[i][static_cast<std::size_t>(fn)] == std::to_string(row));
     if (row < 11) {
       CHECK(std::stod(rows[i][static_cast<std::size_t>(lh)]) == row);           // h = -LeftEyeX
-      CHECK(std::stod(rows[i][static_cast<std::size_t>(h)]) == row + 0.5);      // the mean of both eyes
+      CHECK(std::stod(rows[i][static_cast<std::size_t>(h)]) == row + 1.0);      // the right eye's own
       CHECK_THAT(std::stod(rows[i][static_cast<std::size_t>(blink)]), WithinAbs(0.01 * row, 1e-6));
     } else {
       CHECK(rows[i][static_cast<std::size_t>(lh)] == "NaN");  // ARKit lost the eyes: not measured
@@ -332,7 +332,7 @@ TEST_CASE("omlab: calibrated on the reference tracker (ARKit), then reprocessed 
     REQUIRE(list["calibrations"][0]["procedures"].size() == 3);
     const Json& taught = list["calibrations"][0]["procedures"][2];
     CHECK(taught["id"] == "reference");
-    CHECK(taught["reference"] == "oi/gaze/reference");
+    CHECK(taught["reference"] == "oi/eye/reference");
     CHECK(taught["ready"] == true);
     CHECK(taught["targets"].empty());
   }
@@ -349,7 +349,7 @@ TEST_CASE("omlab: calibrated on the reference tracker (ARKit), then reprocessed 
   CHECK(std::string(result["message"]).find("from the reference on left-out stretches (10 of 11 frames)") != std::string::npos);
   const auto model = t.models().get("oi/model/gaze_embedding");
   REQUIRE(model);
-  CHECK(model->values["taught"]["by"] == "oi/gaze/reference");
+  CHECK(model->values["taught"]["by"] == "oi/eye/reference");
   CHECK(model->values["taught"]["frames"]["both"]["frames"] == 10);  // the last frame has no reference
   CHECK(model->quality["both_left_out_deg"].get<double>() < 0.5);
   // The reference's own range, both eyes' gaze: at its farthest (10 + 11) / 2.
@@ -374,16 +374,19 @@ TEST_CASE("omlab: calibrated on the reference tracker (ARKit), then reprocessed 
     return -1;
   };
   const int gh = column("gaze_conjugate_angles_h"), basis = column("gaze_conjugate_angles_basis"),
-            rh = column("gaze_reference_h");
+            rh = column("left_eye_reference_h"), rr = column("right_eye_reference_h");
   REQUIRE(gh >= 0);
   REQUIRE(basis >= 0);
   REQUIRE(rh >= 0);
+  REQUIRE(rr >= 0);
   int compared = 0;
   while (std::getline(in, line)) {
     const auto row = split_tabs(line);
     if (row[static_cast<std::size_t>(rh)] == "NaN") continue;
     INFO(line);
-    CHECK_THAT(std::stod(row[static_cast<std::size_t>(gh)]), WithinAbs(std::stod(row[static_cast<std::size_t>(rh)]), 0.5));
+    // The reference's both-eyes gaze: the mean of the two eyes'.
+    const double reference = (std::stod(row[static_cast<std::size_t>(rh)]) + std::stod(row[static_cast<std::size_t>(rr)])) / 2;
+    CHECK_THAT(std::stod(row[static_cast<std::size_t>(gh)]), WithinAbs(reference, 0.5));
     CHECK(row[static_cast<std::size_t>(basis)] == "taught");
     ++compared;
   }

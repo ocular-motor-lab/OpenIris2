@@ -8,6 +8,7 @@
 #include <deque>
 
 #include "openiris/analysis.hpp"
+#include "openiris/euler.hpp"
 #include "openiris/eye_model.hpp"
 
 namespace oi {
@@ -46,6 +47,9 @@ class SaccadeDetector : public Analysis {
     window_ = Param<double>{s.declare_double(d.prefix() + "window", 0.003, 0.0005, 0.05, "s",
                                              "Time over which speed is measured.")};
     gaze_ = d.require<out::GazeConjugateAngles>("Both eyes together, from the gaze calibration.");
+    eyes_ = d.can_use<out::EyeOrientation>(
+        "Each eye in the head, when the calibration gives it: their half-way rotation is what it reads (the head's turn isn't a "
+        "saccade); without them, the conjugate gaze.");
     d.emits("event/saccade_start", "Live.");
     d.emits("event/saccade_end", "With amplitude and peak speed.");
   }
@@ -69,7 +73,18 @@ class SaccadeDetector : public Analysis {
       st_.speeds.clear();
     }
     st_.last_t = t;
-    const double h = g->h, v = g->v;
+    // The eyes in the head, their half-way rotation, when the calibration gives each eye's orientation; else the
+    // conjugate gaze (a network's, fitted directly).
+    double h = g->h, v = g->v;
+    const auto le = s.get(eyes_, 0), re = s.get(eyes_, 1);
+    if (le.good() && re.good()) {
+      const Quaternion& a = le->quaternion;
+      Quaternion b = re->quaternion;
+      if (a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z < 0) b = {.w = -b.w, .x = -b.x, .y = -b.y, .z = -b.z};
+      const Quaternion sum{.w = a.w + b.w, .x = a.x + b.x, .y = a.y + b.y, .z = a.z + b.z};
+      const double n = std::sqrt(sum.w * sum.w + sum.x * sum.x + sum.y * sum.y + sum.z * sum.z);
+      if (n > 0) angles_of_direction(rotate({.w = sum.w / n, .x = sum.x / n, .y = sum.y / n, .z = sum.z / n}, {.x = 1.0, .y = 0.0, .z = 0.0}), h, v);
+    }
     st_.history.push_back({t, h, v});
     const double window = set.get(window_);
     while (st_.history.size() > 2 && st_.history.front().t < t - window - 1e-9) st_.history.pop_front();
@@ -168,6 +183,7 @@ class SaccadeDetector : public Analysis {
   Param<double> min_duration_;
   Param<double> window_;
   In<out::GazeConjugateAngles> gaze_;
+  In<out::EyeOrientation> eyes_;
 };
 
 // Blink detection from the pupil's status, per eye, causal: the pupil lost for at least a minimum

@@ -1,5 +1,5 @@
 #include "openiris/calibration_background.hpp"
-#include "openiris/head_angles.hpp"
+#include "openiris/euler.hpp"
 #include "openiris/monitor.hpp"
 #include "openiris/sample_codec.hpp"
 #include "openiris/component_catalog.hpp"
@@ -1154,7 +1154,7 @@ void Tracker::plan_traces() {
   plan->layout = layout;
   plan->names = base_trace_columns();
   // The outputs the base columns come from (base_trace_columns), then the panels'.
-  std::vector<std::string> outputs = {"oi/pupil/center", "oi/pupil/size", "oi/gaze/angles", "oi/gaze/conjugate_angles"};
+  std::vector<std::string> outputs = {"oi/pupil/center", "oi/pupil/size", "oi/eye/angles", "oi/gaze/conjugate_angles"};
   for (const auto& panel : panels) {
     const PanelKind* kind = find_panel_kind(panel);
     const std::string output = kind ? kind->output : panel;
@@ -1873,7 +1873,7 @@ Json Tracker::cameras_iris() {
       std::shared_lock lock(source_mutex_);
       if (source_) eye_seen = source_->eye_seen_by(im.camera);
     }
-    const double side = eye_seen == 0 ? 0.5 : eye_seen == 1 ? -0.5 : 0.0;
+    const double side = eye_seen == 0 ? -0.5 : eye_seen == 1 ? 0.5 : 0.0;  // the left eye to -y
     const EyePopulation kind = population_of(*snap);  // the subject's kind of eye: where its eyes are and how far its apex is
     const double distance =
         norm(Vec3{.x = rig.x, .y = rig.y - side * kind.eye_distance_mm(), .z = rig.z}) - kind.shape().apex_mm();
@@ -2802,7 +2802,7 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
           }
           for (const Eye eye : kEyes) {
             if (b->layout().view_of(eye) < 0) continue;
-            if (const auto g = b->read<out::GazeAngles>(eye); g.good()) points[index(eye)].push_back({g->h, g->v});
+            if (const auto g = b->read<out::EyeAngles>(eye); g.good()) points[index(eye)].push_back({g->h, g->v});
           }
           if (const auto g = b->read<out::GazeConjugateAngles>(); g.good()) points[2].push_back({g->h, g->v});
         }
@@ -5234,7 +5234,7 @@ void Tracker::publish(SampleRef block, const FrameSet& set) {
       double head[3] = {NAN, NAN, NAN};
       if (plan->head) {
         if (const auto h = block->read<out::HeadOrientation>(); h.good()) {
-          ypr_from_head_euler(h->euler, head[0], head[1], head[2]);  // as people read them (SPEC 9.3)
+          head[0] = h->euler.z, head[1] = h->euler.y, head[2] = h->euler.x;  // yaw, pitch, roll as people read them (SPEC 9.3)
         }
       }
       for (std::size_t k = 0; k < plan->source.size(); ++k) {

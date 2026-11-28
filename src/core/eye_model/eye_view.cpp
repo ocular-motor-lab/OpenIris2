@@ -11,7 +11,7 @@
 #include "openiris/calibration.hpp"
 #include "openiris/eye_population.hpp"
 #include "openiris/globe.hpp"
-#include "openiris/head_angles.hpp"
+#include "openiris/euler.hpp"
 #include "openiris/rig.hpp"
 #include "openiris/stats.hpp"
 
@@ -23,8 +23,7 @@ using Json = nlohmann::json;
 /// right along `right` (any part along `toward` doesn't count): what camera_axes gives back.
 EyeCamera camera_seen_along(const Vec3& toward, const Vec3& right) {
   EyeCamera c;
-  c.elevation = std::asin(std::clamp(toward.z, -1.0, 1.0)) / kRadPerDeg;
-  c.azimuth = std::atan2(-toward.y, toward.x) / kRadPerDeg;  // to the subject's right is -y
+  angles_of_direction(toward, c.azimuth, c.elevation);
   // Its image's right against a level camera's there, both square to `toward`.
   const EyeCameraAxes level = eye_camera_axes(EyeCamera{c.azimuth, c.elevation, 0.0});
   c.roll = std::atan2(-dot(right, level.down), dot(right, level.right)) / kRadPerDeg;
@@ -57,8 +56,8 @@ EyeCameraAxes eye_camera_axes(const EyeCamera& c) {
   // The rotation that takes straight ahead to the camera's direction, applied to the axes of a
   // camera straight ahead: image right is the subject's left, image down is down.
   const Vec3 toward = fick_direction(c.azimuth, c.elevation);
-  const Vec3 right0{.x = sa, .y = ca, .z = 0.0};
-  const Vec3 down0{.x = se * ca, .y = -se * sa, .z = -ce};
+  const Vec3 right0{.x = sa, .y = -ca, .z = 0.0};
+  const Vec3 down0{.x = se * ca, .y = se * sa, .z = ce};
   // The image turned clockwise as displayed (y down): image right turns toward image down.
   const double cr = std::cos(c.roll * kRadPerDeg), sr = std::sin(c.roll * kRadPerDeg);
   return {.right = cr * right0 - sr * down0, .down = sr * right0 + cr * down0, .toward = toward};
@@ -92,8 +91,7 @@ void camera_seen_from(const Camera& camera, const Vec3& center, double& azimuth,
   const Vec3 rel = camera.position() - center;
   distance = norm(rel);
   if (!(distance > 0)) return;
-  elevation = std::asin(std::clamp(rel.z / distance, -1.0, 1.0)) / kRadPerDeg;
-  azimuth = std::atan2(-rel.y, rel.x) / kRadPerDeg;  // to the subject's right is -y
+  angles_of_direction(rel / distance, azimuth, elevation);
 }
 
 EyeView eye_view(const CameraRig& rig, int eye) {
@@ -143,7 +141,7 @@ Pose calibrated_head(const Json& values) {
   Pose h;
   if (!values.is_object() || !values.contains("head") || !values["head"].is_object()) return h;
   const Json& head = values["head"];
-  h.translation = {.x = head.value("forward_mm", 0.0), .y = head.value("left_mm", 0.0), .z = head.value("up_mm", 0.0)};
+  h.translation = {.x = head.value("forward_mm", 0.0), .y = -head.value("left_mm", 0.0), .z = -head.value("up_mm", 0.0)};  // left is -y, up is -z
   h.rotation = about_forward(head.value("roll_deg", 0.0));
   return h;
 }
@@ -161,7 +159,7 @@ std::array<Vec3, kEyeCount> eyes_with_head_pose(const std::array<Vec3, kEyeCount
 
 Pose head_slipped(const Pose& at, double left_mm, double up_mm, double roll_deg) {
   return {.rotation = quaternion_product(about_forward(roll_deg), at.rotation),
-          .translation = at.translation + Vec3{.x = 0.0, .y = left_mm, .z = up_mm}};
+          .translation = at.translation + Vec3{.x = 0.0, .y = -left_mm, .z = -up_mm}};  // left is -y, up is -z
 }
 
 Pose cameras_slipped(const Pose& found, double left_mm, double up_mm, double roll_deg) {

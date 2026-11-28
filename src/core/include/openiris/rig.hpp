@@ -35,7 +35,7 @@ enum class ChangeOrigin : std::uint8_t;
 inline constexpr double kDefaultLightBeamDeg = 37.0;
 
 /// A light (an LED for the glints): mm from the point between the eyes' centers of rotation, in the
-/// head's frame (x forward, y to the subject's left, z up: SPEC 9.2), and where it points, as a camera does: its axis in
+/// head's frame (x forward, y to the subject's right, z down: SPEC 9.2), and where it points, as a camera does: its axis in
 /// Fick angles with the subject's signs (SPEC 9.3: yaw + to the subject's right, pitch + up, 180 and 0 facing the subject),
 /// and its beam, the angle about that axis at which its intensity is half (deg, 1 to 89): a light reaches an eye by
 /// its intensity at the angle between its axis and the eye, cos^n with half at the beam, and not at all behind it.
@@ -125,7 +125,7 @@ struct CameraRig {
   /// finds; it never turns the image.
   int rotation = 0;
   /// Where it is (mm) in the rig's frame, the head's at rest (SPEC 9.2: x forward, y to the subject's
-  /// left, z up), from the point between the eyes (behind a mirror, as if it saw the eye directly).
+  /// right, z down), from the point between the eyes (behind a mirror, as if it saw the eye directly).
   double x = 50.0, y = 0.0, z = 0.0;
   /// Its orientation (deg): Fick angles with the subject's signs (SPEC 9.3), as the camera's own:
   /// where its axis points, yaw + to the subject's right and pitch + up (180, 0: facing the

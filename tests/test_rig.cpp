@@ -63,42 +63,42 @@ TEST_CASE("rig: the pixel size at the eye comes from the focal length in pixels 
   CHECK_THAT(eye_view(default_camera_rig(0, 0.07), 0).mm_per_px, WithinAbs(0.07, 1e-12));
   // The rig's lights read back as written: mm from the point between the eyes, where each points (yaw and pitch, as a camera's) and its beam.
   std::vector<RigLight> lights;
-  REQUIRE(parse_lights("40 -14 -24 165 -20 37; 40 46 -24 -165 -20 30", lights));
+  REQUIRE(parse_lights("40 14 24 165 -20 37; 40 -46 24 -165 -20 30", lights));
   REQUIRE(lights.size() == 2);
-  CHECK(lights[1].y == 46);
+  CHECK(lights[1].y == -46);
   CHECK(lights[1].beam == 30);
-  CHECK(lights_text(lights) == "40 -14 -24 165 -20 37; 40 46 -24 -165 -20 30");
+  CHECK(lights_text(lights) == "40 14 24 165 -20 37; 40 -46 24 -165 -20 30");
   CHECK_FALSE(parse_lights("1 2", lights));
-  CHECK_FALSE(parse_lights("40 -14 -24", lights));            // a light has its direction and its beam too
-  CHECK_FALSE(parse_lights("40 -14 -24 165 -20 0", lights));  // a beam of 1 to 89 degrees
-  CHECK_FALSE(parse_lights("40 -14 -24 165 -20 90", lights));
-  CHECK_FALSE(parse_lights("40 -14 -24 165 -20 37 1", lights));
+  CHECK_FALSE(parse_lights("40 14 24", lights));            // a light has its direction and its beam too
+  CHECK_FALSE(parse_lights("40 14 24 165 -20 0", lights));  // a beam of 1 to 89 degrees
+  CHECK_FALSE(parse_lights("40 14 24 165 -20 90", lights));
+  CHECK_FALSE(parse_lights("40 14 24 165 -20 37 1", lights));
 }
 
 TEST_CASE("rig: a light points as a camera does, and a light added by hand is aimed at the nearer eye") {
-  // Yaw 180 and pitch 0 face the subject: toward -x; yaw + turns to the subject's right (-y), pitch + up.
+  // Yaw 180 and pitch 0 face the subject: toward -x; yaw + turns to the subject's right (+y), pitch + up (-z).
   RigLight l;
   CHECK_THAT(light_axis(l).x, WithinAbs(-1, 1e-12));
   l.yaw = 90;
-  CHECK_THAT(light_axis(l).y, WithinAbs(-1, 1e-12));
+  CHECK_THAT(light_axis(l).y, WithinAbs(1, 1e-12));
   l.yaw = 180;
   l.pitch = 30;
-  CHECK_THAT(light_axis(l).z, WithinAbs(0.5, 1e-12));
+  CHECK_THAT(light_axis(l).z, WithinAbs(-0.5, 1e-12));
   // Aimed at a point: its axis passes through it.
-  const Vec3 target{.x = 0, .y = 31.5, .z = 0};
-  const RigLight aimed = light_aimed_at(40, 46, -24, target);
+  const Vec3 target{.x = 0, .y = -31.5, .z = 0};
+  const RigLight aimed = light_aimed_at(40, -46, 24, target);
   const Vec3 axis = light_axis(aimed);
-  const double dx = target.x - 40, dy = target.y - 46, dz = target.z + 24, n = std::sqrt(dx * dx + dy * dy + dz * dz);
+  const double dx = target.x - 40, dy = target.y + 46, dz = target.z - 24, n = std::sqrt(dx * dx + dy * dy + dz * dz);
   CHECK_THAT(axis.x, WithinAbs(dx / n, 1e-9));
   CHECK_THAT(axis.y, WithinAbs(dy / n, 1e-9));
   CHECK_THAT(axis.z, WithinAbs(dz / n, 1e-9));
   CHECK(aimed.beam == kDefaultLightBeamDeg);
-  // One added by hand: at the nearer of the eyes' usual pupils (the left eye is at +y).
-  for (const double y : {40.0, -40.0}) {
-    const RigLight added = light_aimed_at_nearest_eye(35, y, -16);
-    const Vec3 eye = aim_place(y > 0 ? AimAt::LeftEye : AimAt::RightEye);
+  // One added by hand: at the nearer of the eyes' usual pupils (the left eye is at -y).
+  for (const double y : {-40.0, 40.0}) {
+    const RigLight added = light_aimed_at_nearest_eye(35, y, 16);
+    const Vec3 eye = aim_place(y < 0 ? AimAt::LeftEye : AimAt::RightEye);
     const Vec3 a = light_axis(added);
-    const double ex = eye.x - 35, ey = eye.y - y, ez = eye.z + 16, en = std::sqrt(ex * ex + ey * ey + ez * ez);
+    const double ex = eye.x - 35, ey = eye.y - y, ez = eye.z - 16, en = std::sqrt(ex * ex + ey * ey + ez * ez);
     CHECK_THAT(a.x, WithinAbs(ex / en, 1e-9));
     CHECK_THAT(a.y, WithinAbs(ey / en, 1e-9));
     CHECK_THAT(a.z, WithinAbs(ez / en, 1e-9));
@@ -106,7 +106,7 @@ TEST_CASE("rig: a light points as a camera does, and a light added by hand is ai
 }
 
 TEST_CASE("rig: the interface's aim options are angles: what they fill in, and which one stored angles read as") {
-  const Vec3 at{.x = 40, .y = 46, .z = -24};
+  const Vec3 at{.x = 40, .y = -46, .z = 24};
   // Each option is the yaw and pitch that point from the place at the typical head's left eye, right eye, or the point between the eyes.
   const EyePlaces usual = usual_eye_places();
   CHECK(aim_place(AimAt::LeftEye).y == usual[0].y);
@@ -123,10 +123,10 @@ TEST_CASE("rig: the interface's aim options are angles: what they fill in, and w
   // Another angle is a custom one, and so is the same angle from another place (moving the light changes what it points at).
   const AimAngles left = aim_angles(at, aim_place(AimAt::LeftEye));
   CHECK_FALSE(aim_target_of(at, left.yaw + 3, left.pitch).has_value());
-  CHECK_FALSE(aim_target_of({.x = 40, .y = 0, .z = -24}, left.yaw, left.pitch).has_value());
+  CHECK_FALSE(aim_target_of({.x = 40, .y = 0, .z = 24}, left.yaw, left.pitch).has_value());
   // Nearer: a light on the left of the head is at the left eye, one on the right at the right eye.
-  CHECK(nearer_eye({.x = 35, .y = 40, .z = -16}) == AimAt::LeftEye);
-  CHECK(nearer_eye({.x = 35, .y = -40, .z = -16}) == AimAt::RightEye);
+  CHECK(nearer_eye({.x = 35, .y = -40, .z = 16}) == AimAt::LeftEye);
+  CHECK(nearer_eye({.x = 35, .y = 40, .z = 16}) == AimAt::RightEye);
   // A camera facing an eye (camera_facing, what a camera starts as) reads as that option, and its aim is the same computation.
   for (const int eye : {0, 1, 2}) {
     const CameraRig r = default_camera_rig(eye);
@@ -148,7 +148,7 @@ TEST_CASE("rig: a camera's pose, seen from each eye: its own side and distance (
   CameraRig r = camera_facing(CameraRig{}, Vec3{.x = 0, .y = 0, .z = 0}, 550, 0, -15);
   r.focal_px = 30 / 5.5e-3;
   CHECK_THAT(r.x, WithinAbs(550 * std::cos(15 * kRadPerDeg), 1e-9));
-  CHECK_THAT(r.z, WithinAbs(-550 * std::sin(15 * kRadPerDeg), 1e-9));
+  CHECK_THAT(r.z, WithinAbs(550 * std::sin(15 * kRadPerDeg), 1e-9));  // 15° below: +z
   CHECK_THAT(std::abs(r.yaw), WithinAbs(180, 1e-9));  // facing the subject
   CHECK(r.pitch > 0);  // looking up at the eyes
   const EyeView left = eye_view(r, 0);
@@ -160,8 +160,8 @@ TEST_CASE("rig: a camera's pose, seen from each eye: its own side and distance (
   CHECK_THAT(left.camera_place.elevation, WithinAbs(-14.97, 0.05));
   CHECK_THAT(left.mm_per_px, WithinAbs(0.0055 * (left.distance - 10.4) / 30, 1e-12));
   // A camera facing the left eye, 550 mm in front of it: the shift in its pose.
-  const CameraRig on_left = camera_facing(r, Vec3{.x = 0, .y = 31.5, .z = 0}, 550, 0, -15);
-  CHECK_THAT(on_left.y, WithinAbs(31.5, 1e-9));
+  const CameraRig on_left = camera_facing(r, Vec3{.x = 0, .y = -31.5, .z = 0}, 550, 0, -15);
+  CHECK_THAT(on_left.y, WithinAbs(-31.5, 1e-9));
   const EyeView one = eye_view(on_left, 0);
   CHECK_THAT(one.distance, WithinAbs(550, 1e-9));
   CHECK_THAT(one.camera_place.azimuth, WithinAbs(0, 1e-9));

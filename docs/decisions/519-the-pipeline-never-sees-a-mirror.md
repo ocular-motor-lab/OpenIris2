@@ -1,4 +1,4 @@
-# D516. The pipeline never sees a mirror: the flip is a correction on the frames, like rotation
+# D519. The pipeline never sees a mirror: the flip is a correction on the frames, like rotation
 
 - **Date:** 2026-11-27
 - **Who:** the PI (the rule); Claude for the details below (issue #98, first step of #97)

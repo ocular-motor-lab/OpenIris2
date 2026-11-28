@@ -426,9 +426,23 @@ TEST_CASE("traces: the base columns, and the lines of a panel naming any output,
   t.commands().invoke("tracking.stop");
 
   // Every line is named and says whose it is (UI-SPEC 6.1): both eyes together on the gaze panels,
-  // the head's angles by name, an output's several numbers by their fields.
+  // the head's angles by name, an output's several numbers by their fields. The eye in the head and the gaze in the
+  // world are two kinds (issue #94).
+  const auto eye_h = panel_lines("eye_h", nullptr, Json::object());
+  REQUIRE(eye_h.size() == 2);
+  CHECK(eye_h[0].column == "left_eye_angles_h");
+  CHECK(eye_h[1].column == "right_eye_angles_h");
+  const auto eye_v = panel_lines("eye_v", nullptr, Json::object());
+  REQUIRE(eye_v.size() == 2);
+  CHECK(eye_v[0].column == "left_eye_angles_v");
+  const auto gaze_v = panel_lines("gaze_v", nullptr, Json::object());
+  REQUIRE(gaze_v.size() == 3);
+  CHECK(gaze_v[0].column == "left_gaze_v");
+  CHECK(gaze_v[2].column == "gaze_conjugate_angles_v");
   const auto gaze = panel_lines("gaze_h", nullptr, Json::object());
   REQUIRE(gaze.size() == 3);
+  CHECK(gaze[0].column == "left_gaze_h");
+  CHECK(gaze[1].column == "right_gaze_h");
   CHECK(gaze[2].column == "gaze_conjugate_angles_h");
   CHECK(gaze[2].label == "Both eyes");
   CHECK(gaze[2].eye == "both");

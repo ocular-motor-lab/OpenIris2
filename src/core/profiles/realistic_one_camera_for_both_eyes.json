@@ -1,5 +1,5 @@
 {
-  "openiris2_profile": 1,
+  "openiris2_profile": 2,
   "name": "Realistic synthetic eyes, one camera for both eyes",
   "description": "The rendered eyes seen by one camera on the midline, 55 cm away and 15° below, as a remote tracker sees them: both eyes in one image, about 0.1 mm per pixel, the left eye on the right half. Each eye is tracked in its half. 60 Hz.",
   "source": {
@@ -26,10 +26,10 @@
     "rig.camera0.sensor_height": 480,
     "rig.camera0.sensor_width": 1280,
     "rig.camera0.x": 531.2592044589876,
-    "rig.camera0.yaw": -180.0,
-    "rig.camera0.z": -142.35047480638642,
+    "rig.camera0.yaw": 180.0,
+    "rig.camera0.z": 142.35047480638642,
     "rig.cameras": 1,
-    "rig.lights": "492.1 -51.7 -189.9 -173.874 21.4041 37",
+    "rig.lights": "492.1 51.7 189.9 -173.874 21.4041 37",
     "source.rendered.camera0.roi.height": 240,
     "source.rendered.camera0.roi.width": 1280,
     "source.rendered.camera0.roi.x": 0,

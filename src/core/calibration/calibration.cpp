@@ -10,7 +10,7 @@
 
 #include "openiris/clock.hpp"
 #include "openiris/eye_model.hpp"
-#include "openiris/head_angles.hpp"
+#include "openiris/euler.hpp"
 #include "openiris/plugin_loader.hpp"
 #include "openiris/rig.hpp"
 
@@ -56,37 +56,78 @@ Label gaze_basis::of(bool average, bool fallback, double h, double v, const Gaze
   return outside ? kFittedOutside : kFitted;
 }
 
+HeadForGaze head_for_gaze(const SampleBlock& s, const In<out::HeadOrientation>& head) {
+  if (!head.declared() || s.layout().input_entry(head.producer(), head.input()) == nullptr) return {};  // no head step: where it is expected
+  const auto h = s.get(head, 0);
+  if (!h.good()) return {.ok = false};
+  return {.ok = true, .q = h->quaternion};
+}
+
+void write_gaze(SampleBlock& s, const Out<out::Gaze>& gaze, int eye, const HeadForGaze& head, const Vec3& direction,
+                double quality) {
+  if (!head.ok) {
+    s.write(gaze, eye, Status::NotMeasured);
+    return;
+  }
+  const Vec3 w = rotate(head.q, direction);
+  double h = 0, v = 0;
+  angles_of_direction(w, h, v);
+  s.set(gaze, eye, {.direction = w, .h = h, .v = v}, Status::Good, quality);
+}
+
 void BothEyesGaze::declare(Declarations& d, bool screen) {
-  angles_ = d.provide<out::GazeConjugateAngles>("Both eyes together: the mean of the eyes it gives gaze for, when all are measured.");
-  vergence_ = d.provide<out::GazeVergence>("Left minus right, when both eyes are measured.");
+  angles_ = d.provide<out::GazeConjugateAngles>("Both eyes together: the half-way rotation of the eyes it gives gaze for, in the world, when all are measured.");
+  vergence_ = d.provide<out::GazeVergence>("The eyes' relative rotation, left against right, when both eyes are measured.");
   screen_on_ = screen;
   if (screen) screen_ = d.provide<out::GazeConjugateScreenPoint>("Both eyes together, on the screen.");
 }
 
-void BothEyesGaze::write(SampleBlock& s, const std::array<EyeGaze, kEyeCount>& eyes) const {
+Quaternion BothEyesGaze::orientation_of(const EyeGaze& e) {
+  if (std::isfinite(e.torsion)) return fick_quaternion(e.h, e.v, e.torsion);
+  return eye_orientation(fick_direction(e.h, e.v), 0.0);
+}
+
+void BothEyesGaze::write(SampleBlock& s, const std::array<EyeGaze, kEyeCount>& eyes, const HeadForGaze& head) const {
   const EyeGaze& l = eyes[0];
   const EyeGaze& r = eyes[1];
   const bool lg = l.status == Status::Good, rg = r.status == Status::Good;
   // Why it's missing: the first eye's reason that isn't "good" (of those it gives gaze for).
   const Status missing = l.calibrated && !lg ? l.status : r.calibrated && !rg ? r.status : !lg ? l.status : r.status;
-  // Both together (PLUGINS-SPEC 20.3): the mean of the eyes the calibration gives gaze for, on a
-  // frame that has them all. With two, none when one is lost: the other alone would jump by half
-  // the vergence (and a saccade detector reading it would see a saccade), and anything standing in
-  // for the lost eye would be a guess.
+  // Both together (PLUGINS-SPEC 20.3): the half-way rotation of the eyes the calibration gives gaze for, on a
+  // frame that has them all. With two, none when one is lost: the other alone would jump by half the vergence
+  // (and a saccade detector reading it would see a saccade), and anything standing in for the lost eye would be
+  // a guess. Exact: the spherical mean of the two orientations (in the head), then the head's.
   const bool all = (l.calibrated || r.calibrated) && (!l.calibrated || lg) && (!r.calibrated || rg);
-  if (all && l.calibrated && r.calibrated) {
-    s.set(angles_, 0, {.h = (l.h + r.h) / 2, .v = (l.v + r.v) / 2, .basis = std::max(l.basis, r.basis)}, Status::Good,
-          std::min(l.quality, r.quality));
-  } else if (all) {
-    const EyeGaze& e = l.calibrated ? l : r;
-    s.set(angles_, 0, {.h = e.h, .v = e.v, .basis = e.basis}, Status::Good, e.quality);
+  if (all && head.ok) {
+    const bool both = l.calibrated && r.calibrated;
+    const EyeGaze& one = l.calibrated ? l : r;
+    Quaternion q;
+    double t = kNaN;
+    if (both) {
+      const Quaternion ql = orientation_of(l);
+      Quaternion qr = orientation_of(r);
+      if (ql.w * qr.w + ql.x * qr.x + ql.y * qr.y + ql.z * qr.z < 0) qr = {.w = -qr.w, .x = -qr.x, .y = -qr.y, .z = -qr.z};
+      const Quaternion sum{.w = ql.w + qr.w, .x = ql.x + qr.x, .y = ql.y + qr.y, .z = ql.z + qr.z};
+      const double n = std::sqrt(sum.w * sum.w + sum.x * sum.x + sum.y * sum.y + sum.z * sum.z);
+      q = {.w = sum.w / n, .x = sum.x / n, .y = sum.y / n, .z = sum.z / n};
+    } else {
+      q = orientation_of(one);
+    }
+    const Euler e = euler_zyx_from_quaternion(quaternion_product(head.q, q));
+    const bool torsion_measured = both ? std::isfinite(l.torsion) && std::isfinite(r.torsion) : std::isfinite(one.torsion);
+    if (torsion_measured) t = e.x;
+    s.set(angles_, 0, {.h = e.z, .v = e.y, .t = t, .basis = both ? std::max(l.basis, r.basis) : one.basis}, Status::Good,
+          both ? std::min(l.quality, r.quality) : one.quality);
   } else {
-    s.write(angles_, 0, missing == Status::Good ? Status::NotMeasured : missing);
+    s.write(angles_, 0, !all ? (missing == Status::Good ? Status::NotMeasured : missing) : Status::NotMeasured);
   }
-  // Left minus right: h > 0 converging, v > 0 left eye higher, t > 0 incyclovergence.
+  // The eyes' relative rotation, left against right, in the head's axes: h > 0 converging, v > 0 left eye higher,
+  // t > 0 incyclovergence.
   if (lg && rg) {
-    const double t = std::isfinite(l.torsion) && std::isfinite(r.torsion) ? l.torsion - r.torsion : kNaN;
-    s.set(vergence_, 0, {.h = l.h - r.h, .v = l.v - r.v, .t = t}, Status::Good, std::min(l.quality, r.quality));
+    const Quaternion relative = quaternion_product(orientation_of(l), quaternion_inverse(orientation_of(r)));
+    const Euler e = euler_zyx_from_quaternion(relative);
+    const double t = std::isfinite(l.torsion) && std::isfinite(r.torsion) ? e.x : kNaN;
+    s.set(vergence_, 0, {.h = e.z, .v = e.y, .t = t}, Status::Good, std::min(l.quality, r.quality));
   } else {
     s.write(vergence_, 0, missing == Status::Good ? Status::NotMeasured : missing);
   }

@@ -41,7 +41,7 @@ SlipGeometry slip_geometry(const EyeView& view, const std::vector<RigLight>& lig
   if (!view.rig_camera.lens.known) return g;
   g.ax = view.rig_camera.lens.cx;
   g.ay = view.rig_camera.lens.cy;
-  // Through the rig's pinhole: the eye moved 1 mm left, then 1 mm up (finite differences over half
+  // Through the rig's pinhole: the eye moved along y, then along z (finite differences over half
   // a mm each way).
   std::array<EyeImagePoints, 4> at{};
   constexpr double kStep = 0.5;  // mm

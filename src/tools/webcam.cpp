@@ -16,7 +16,7 @@
 #include <thread>
 
 #include "openiris/clock.hpp"
-#include "openiris/head_angles.hpp"
+#include "openiris/euler.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/plugin_loader.hpp"
 
@@ -63,7 +63,7 @@ int main(int argc, char** argv) {
       next_print = el + 1;
       double yaw = kNaN, pitch = kNaN, roll = kNaN, right = kNaN, up = kNaN, distance = kNaN;
       if (const auto h = s.read<out::HeadCameraPose>(); h.good()) {
-        ypr_from_head_euler(h->euler, yaw, pitch, roll);
+        yaw = h->euler.z, pitch = h->euler.y, roll = h->euler.x;
         camera_from_head_position(h->position, right, up, distance);
       }
       auto iris = [&](Eye e, double& x, double& y, double& r) {

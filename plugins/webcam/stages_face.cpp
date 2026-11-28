@@ -14,7 +14,7 @@
 
 #include "openiris/app_folders.hpp"
 #include "openiris/clock.hpp"
-#include "openiris/head_angles.hpp"
+#include "openiris/euler.hpp"
 #include "openiris/model_files.hpp"
 #include "openiris/pipeline.hpp"
 
@@ -624,7 +624,7 @@ class FaceMediaPipeStage : public FrameSetStage {
     }
     const HeadMeasure& h = found.head;
     auto& o = sample.write(pose_, 0, h.status);
-    o.euler = head_euler_from_ypr(h.yaw, h.pitch, h.roll);
+    o.euler = {.z = h.yaw, .y = h.pitch, .x = h.roll};
     o.quaternion = quaternion_from_euler_zyx(o.euler);
     o.position = head_position_from_camera(h.x, h.y, h.z);
     o.camera = cam;

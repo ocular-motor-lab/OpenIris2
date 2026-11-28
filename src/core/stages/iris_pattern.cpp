@@ -7,7 +7,7 @@
 #include <limits>
 
 #include "openiris/frame.hpp"
-#include "openiris/head_angles.hpp"
+#include "openiris/euler.hpp"
 #include "openiris/measures.hpp"
 
 namespace oi {
@@ -74,8 +74,8 @@ bool IrisPattern::read(const Eye3D& eye, const GrayView& image, const Point& pup
   // (PLUGINS-SPEC 8.5): the pupil's own frame, its axis, its left u and up w, exactly square.
   const double kh = eye.kappa_h, kv = eye.kappa_v;
   pupil_frame_ = quaternion_product(eye_orientation(line_of_sight(axis, kh, kv, 0.0, eye.primary_pitch_deg), 0.0, eye.primary_pitch_deg), kappa_turn(kh, kv));
-  u_ = rotate(pupil_frame_, Vec3{0, 1, 0});
-  w_ = rotate(pupil_frame_, Vec3{0, 0, 1});
+  u_ = rotate(pupil_frame_, Vec3{0, -1, 0});  // left (the frame's y is the right)
+  w_ = rotate(pupil_frame_, Vec3{0, 0, -1});  // up (the frame's z is down)
   // The rings, mm, on the real iris's plane: the pupil's radius seen at the entrance pupil, smaller
   // by the cornea's magnification.
   const Vec3 entrance = eye_on_axis(eye, axis, eye.shape.pupil_distance_mm);

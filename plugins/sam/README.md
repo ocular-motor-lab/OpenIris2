@@ -65,7 +65,7 @@ with `regions.json` such as
 ```
 
 `--reference` first runs `gaze.iris`'s whole-file procedure (straight ahead = the median iris
-position), then processes the file with it: `left_gaze_angles_h`, `_v` and the others in the
+position), then processes the file with it: `left_eye_angles_h`, `_v` and the others in the
 samples file.
 
 ## What to expect

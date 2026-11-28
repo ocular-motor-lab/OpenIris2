@@ -377,11 +377,11 @@ nlohmann::json conventions() {
       {"image_coordinates",
        "pixels, full-sensor; origin top-left; x right, y down; pixel centers at integers (OpenCV)"},
       {"angles_in_image", "degrees from +x toward +y (clockwise as displayed)"},
-      {"head_frame", "right-handed; x forward, y left, z up; mm (Haslwanter 1995)"},
+      {"head_frame", "right-handed; x forward, y to the subject's right, z down; mm"},
       {"quaternion_order", "w, x, y, z (w first), in the head frame"},
-      {"fick_signs", "positive = rightward, upward, clockwise, from the subject's point of view"},
-      {"right_hand_rule_note",
-       "a right-handed rotation about z (up) moves the gaze to the subject's LEFT; Fick signs differ"},
+      {"euler_angles",
+       "the plain conversion of the quaternion, about z, then y, then x (intrinsic ZYX), degrees: the right-hand rule is the "
+       "subject's: yaw and horizontal + rightward, pitch and vertical + upward, roll and torsion + clockwise (right ear down)"},
       {"radial_shape",
        "pupil radius r(theta) at N equally spaced angles from the area centroid, theta from +x toward +y; "
        "NaN where the edge wasn't seen"},
@@ -759,7 +759,7 @@ void SampleTable::write(std::size_t k, double x, SampleBlock& s) const {
 }
 
 const std::vector<std::string>& default_stream_outputs() {
-  static const std::vector<std::string> outputs{"oi/pupil/center", "oi/pupil/size", "oi/gaze/angles", "oi/head/orientation"};
+  static const std::vector<std::string> outputs{"oi/pupil/center", "oi/pupil/size", "oi/eye/angles", "oi/head/orientation"};
   return outputs;
 }
 

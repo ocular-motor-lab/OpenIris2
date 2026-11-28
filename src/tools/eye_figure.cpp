@@ -344,7 +344,7 @@ int write_eye_model_figure(const std::string& path) {
   // The page: forward to the right, the subject's left up (the right eye's nose up), 15 px a mm.
   const double s = 15.0;
   const P2 origin{420, 365};
-  auto at = [&](const Vec3& v) { return P2{origin.x + s * v.x, origin.y - s * v.y}; };
+  auto at = [&](const Vec3& v) { return P2{origin.x + s * v.x, origin.y + s * v.y}; };  // y is the subject's right: down the page
   Eye3D eye;
   eye.shape = shape;
   eye.kappa_h = kappa_h;
@@ -352,7 +352,7 @@ int write_eye_model_figure(const std::string& path) {
   const Vec3 ahead = fick_direction(0, 0);
   const Vec3 axis = pupil_axis_of(eye, ahead, 0.0);
   const Vec3 u = unit(Vec3{.x = axis.x, .y = axis.y, .z = 0.0});
-  const Vec3 n{.x = -u.y, .y = u.x, .z = 0.0};  // across the axis, toward the nose
+  const Vec3 n{.x = u.y, .y = -u.x, .z = 0.0};  // across the axis, toward the nose (the right eye's: the subject's left, -y)
   auto on = [&](const Vec3& c, double r, double t) { return c + r * (std::cos(t) * u + std::sin(t) * n); };  // around the axis
   auto arc = [&](const Vec3& c, double r, double from, double to, const Vec3& e1, const Vec3& e2) {
     std::vector<P2> pts;

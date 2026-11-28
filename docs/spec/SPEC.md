@@ -509,37 +509,41 @@ The OpenCV convention:
 
 ### 9.2 3D frames (calibrated data)
 
-**Right-handed, x forward, y to the subject's left, z up:** the head-fixed frame of 3D oculomotor
-research (Haslwanter 1995), shared with robotics (ROS).
+**Right-handed, x forward, y to the subject's right, z down:** the aerospace body frame
+([D516](../decisions/516-frame-is-x-forward-y-right-z-down.md)). The right-hand rule is then the subject's rule (see [9.3](#93-rotations)): a turn
+about z (down) is to the right, about y (right) is up, about x (forward) is clockwise as the subject sees.
+Up is −z and the subject's left is −y.
 
 | Frame | Axes | Units | Where it appears |
 |---|---|---|---|
-| **Camera** | OpenCV: x right, y down, z forward (out of the lens) | mm | Only in calibration files (intrinsics, extrinsics) |
-| **Head** | x forward, y left, z up. Origin between the eyes. | mm | All calibrated eye data, **including gaze vectors** |
-| **World/rig** | Same axes as the head at its reference position | mm | Head position and orientation |
-| **Screen** | Origin at screen center, x right, y up | mm, and pixels (origin top-left) | Gaze on the screen. No degrees: the head frame's angles are the degrees ([PLUGINS-SPEC 8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head)). |
+| **Camera** | OpenCV: x right, y down, z forward (out of the lens). A camera that faces forward has its x = the head's y, its y = z, its z = x: a relabeling, no signs | mm | Only in calibration files (intrinsics, extrinsics) |
+| **Head** | x forward, y right, z down. Origin between the eyes. | mm | All calibrated eye data, **including each eye's line of sight** (`oi/eye/direction`) |
+| **World/rig** | Same axes as the head at its reference position (z down is gravity's) | mm | Head position and orientation; **gaze** (`oi/gaze`: the head's orientation times the eye's in the head) |
+| **Screen** | Origin at screen center, x right, y up (like gaze's h and v) | mm, and pixels (origin top-left, y down) | Gaze on the screen. No degrees: the head frame's angles are the degrees ([PLUGINS-SPEC 8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head)). |
+
+Typed numbers follow the frame: `rig.camera<N>.x`, `.y`, `.z` and `rig.lights` are in it (a camera 30 mm
+below the eye is z = +30; to the subject's right of it, y = +); the angles people type (`yaw`, `pitch`,
+`roll`, an azimuth, an elevation) are the subject's own and are the same numbers as the Euler angles.
 
 ### 9.3 Rotations
 
 - **Quaternions** are the primary representation of eye and head orientation: **(w, x, y, z)**,
-  **w first**, in the named frame. They're unambiguous and have no gimbal lock.
-- **Euler angles** in degrees are provided as well, because they're what labs analyze: **Fick by
-  default** (sequence `ZYX`: horizontal, vertical, torsion), or another sequence chosen by the
-  profile (Helmholtz `YZX`…), stated in the sidecar. Each angle is named by the axis it rotates
-  about (z, y, x), never by its place in the order. **Positive = rightward, upward and clockwise,
-  from the subject's point of view.** See [outputs/README.md](../outputs/README.md#euler-angles).
-  **As built:** the eyes' angles are Fick with the subject's signs; no setting chooses another
-  sequence, and the sidecar states the signs but not the sequence. The head's angles
-  (`oi/head/orientation`) follow the right-hand rule instead: `euler_z` is positive to the
-  subject's **left**, as the sidecar says. **[open]** Whether the head's angles take the
-  subject's signs too, so eyes and head read alike.
-- **Gaze direction** is a unit vector in the head frame. There's no separate "up" vector: it follows
+  **w first**, in the named frame. They're unambiguous and have no gimbal lock. A rotation is a
+  quaternion everywhere inside; angles exist only at the edges (settings, columns, plots), through one
+  conversion ([`euler.hpp`](../../src/core/include/openiris/euler.hpp)).
+- **Euler angles** in degrees are provided as well, because they're what labs analyze: **Fick**, always
+  (sequence `ZYX`: horizontal, vertical, torsion), no setting, no other system (the quaternion is always
+  recorded, so anyone can convert). Each angle is named by the axis it rotates about (z, y, x), never by its
+  place in the order. They are the **plain conversion of the quaternion**, for eyes, head, cameras and
+  trackers alike, with no negation: **positive = rightward, upward and clockwise, from the subject's point
+  of view** (z: yaw, horizontal; y: pitch, vertical; x: roll, torsion). See
+  [outputs/README.md](../outputs/README.md#euler-angles).
+  [D517](../decisions/517-angles-from-the-quaternion-one-module.md)
+- **An eye's line of sight** is a unit vector in the head frame (`oi/eye/direction`), and **gaze** is the same line in the world frame
+  (`oi/gaze`), always: the head's orientation times the eye's. There's no separate "up" vector: it follows
   from the quaternion.
 - **Transforms** between frames are 4×4 matrices in calibration files, named by direction, for
   example `camera_left_to_head` and `head_to_world`.
-- **Sign trap, documented explicitly:** the friendly Fick signs don't all match the right-hand rule
-  in the head frame. A right-handed rotation about z (up) moves the gaze to the subject's **left**.
-  The sidecar states both conventions.
 
 ### 9.4 Converters
 
@@ -571,9 +575,9 @@ their own (`oi/pupil/center`), so a step reads exactly what it uses
 | `oi/iris` | `center`, `size`, `ellipse`, `contour` ([10.4](#104-iris)) | — (the true width is set by hand, [10.4](#104-iris)) |
 | `oi/eyelids` | `opening`, `outline`, `profile`, `landmarks` ([10.5](#105-eyelids)) | — |
 | `oi/torsion` | `angle`: raw, in the image ([10.6](#106-torsion)) | Reference pattern |
-| `oi/eye` | `center`: where the eye's center of rotation is in the image | — |
 | `oi/head` | `orientation`, `position` (the head in the world), `slip` (moved against its cameras), `tracker_pose`, `camera_pose` (as a tracker or a camera gives it) | Head model (each eye's place), head reference (a tracker's rest) |
-| `oi/gaze` | Each eye's `angles`, `direction`, `eye_orientation`, `screen_point`, `world`; both eyes' `conjugate_angles`, `conjugate_screen_point`, `vergence`; `reference` (another tracker's gaze) | Eye model, gaze maps |
+| `oi/eye` | Each eye's `angles`, `direction`, `orientation` (and `listing_torsion`) in the head; `reference` (another tracker's gaze, in the head); `center`: where the eye's center of rotation is in the image | Eye model, gaze maps |
+| `oi/gaze` | Each eye's line of sight in the world (`direction`, `h`, `v`), `screen_point`; both eyes' `conjugate_angles`, `conjugate_screen_point`, `vergence` | Eye model, gaze maps |
 | `oi/eyes` | `embedding`: a network's numbers for both eyes | — |
 | `oi/target` | Where a file says the subject's target was | — |
 
@@ -936,7 +940,7 @@ Each setting is declared once, with:
 Each setting has one path (for example `pipeline.pupil.threshold`) used by the UI, profiles, the
 remote API and the logs; a step's own settings are named after the step
 (`pipeline.<step>.`). The UI builds its forms from the declarations. Profiles are saved as JSON,
-with a schema version (`"openiris2_profile": 1`). Until OpenIris 2 is in use, a renamed setting
+with a schema version (`"openiris2_profile": 2`). Until OpenIris 2 is in use, a renamed setting
 has no old name and nothing converts older profiles ([2](#2-principles), principle 12).
 
 ### 13.4 Applying and logging changes
@@ -1050,7 +1054,7 @@ and `frames_again` when it's back; the status bar says it after 1 s (`no_frames_
   `hw_timestamp`, `host_time`, `latency` (arrival to published) and `settings_version`.
 - **A column for each field of each recorded output,** named after the output's ID: the eye, the
   ID without `oi/`, the field, list items numbered from 1 (`left_pupil_center_x`,
-  `left_pupil_size_area`, `left_glints_2_position_x`, `left_gaze_angles_h`,
+  `left_pupil_size_area`, `left_glints_2_position_x`, `left_eye_angles_h`,
   `head_orientation_euler_z`), and for each output a `…_status` column, and a `…_quality` column
   when its definition says what quality means
   ([PLUGINS-SPEC 3.8](PLUGINS-SPEC.md#38-consumers-recording-streams-remote-clients)). Outputs
@@ -1399,7 +1403,7 @@ there.
     the grid's fit runs. The playback bar says "Finding the subject's fixations"; then the file
     plays again, paused where the stretch starts. Once fitted, its models hold for every frame, as
     one target's. [D194](../decisions/194-n-targets-on-a-files-fixations.md)
-  - A calibration taught by another tracker (`oi/gaze/reference`: ARKit's gaze in OMLab Mobile's
+  - A calibration taught by another tracker (`oi/eye/reference`: ARKit's gaze in OMLab Mobile's
     recordings) runs through the whole file, as fast as possible, writing nothing
     ([OMLAB-SPEC 5.1](OMLAB-SPEC.md#51-arkit-as-the-teacher)).
   - *Not built:* *Start calibration* on a file that gives its targets (`oi/target`: OMLab Mobile's
