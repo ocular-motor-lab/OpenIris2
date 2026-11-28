@@ -1,4 +1,4 @@
-# D512. The sources offer no rig: a camera added and a New profile take one declared default
+# D514. The sources offer no rig: a camera added and a New profile take one declared default
 
 - **Date:** 2026-11-27
 - **Who:** the PI (the design in 8.15; the single default at step 3); Claude for the details below (issue #73)
