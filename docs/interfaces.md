@@ -15,8 +15,9 @@ From the 0.2 tag ([#80](https://github.com/ocular-motor-lab/OpenIris2/issues/80)
 3. Everything marked **changing** may change in any build. An undecided surface is marked changing.
 4. The remote API has two tiers
    ([#81](https://github.com/ocular-motor-lab/OpenIris2/issues/81)). The **scripts' API** is stable:
-   tracking, recording, `event.add`, settings get and set, profiles, `calibration.start`, `.stop`,
-   `.status`, `.save`, `.load`, the subscriptions and the data channels. The **app-to-engine
+   tracking, recording, `event.add`, settings get, set, describe, save, load and reset, what recordings
+   keep (`recording.outputs`, `.columns`, `.check`), profiles, `calibration.start`, `.stop`, `.status`,
+   `.save`, `.load`, the subscriptions and the data channels. The **app-to-engine
    protocol** is everything else in `remote.commands` (marked changing): only the `protocol`
    integer of `remote.hello` is promised, and an app and an engine must have the same one.
 5. The plugin binary interface (`OI_PLUGIN_API_VERSION`) is not a surface: plugins are rebuilt for
@@ -64,6 +65,14 @@ two ways:
 
 **To promote** an item: mark it, run the update, and commit the mark together with the lines it added.
 
+**Replies.** A stable command's reply keeps the fields [remote.md](remote.md#json-rpc-over-tcp) gives it
+and only grows (rule 1); `promised.txt` records the command, not its reply's fields. One reply is
+promised in part: `settings.describe` promises, for each setting in its `settings` list, `path`, `type`,
+`units`, `choices` (a choice setting's), `default`, `range` (when it has one) and `live`. The rest of an
+entry (`label`, `help`, `preview`, `typed`, `named`, `group`, `part`, `mark`, `value`, `profile`) and the
+reply's `version`, `schema` and `editing` are the interface's and may change.
+`tests/test_interfaces.cpp` checks those seven.
+
 ## Files and channels
 
 The engine cannot describe these about itself, so this is a ledger. *Version* is the integer the
@@ -106,7 +115,7 @@ later builds must still open ([#63](https://github.com/ocular-motor-lab/OpenIris
 |---|---|---|---|---|---|
 | Calibration record `<name>_calibration.json` | `openiris2-calibration` 5 (`calibration_file.cpp`; any other is refused) | [PLUGINS-SPEC 8.7](spec/PLUGINS-SPEC.md#87-the-calibration-record) | [file-formats.md](file-formats.md#the-calibration-record-json) | changing (the rig keys wait for #72, #73) | #63 |
 | Profile (`openiris2_profile`): the source, the step lists, the settings by path | `openiris2_profile` 1 (required when a profile loads; a profile of another version is refused) | [SPEC 13.1](spec/SPEC.md#131-profiles) | not written yet | changing (the rig keys wait for #72, #73; the step lists are candidates, #92) | #63 |
-| Settings file of `settings.save` and `settings.load` | `openiris2_settings` 1 (not checked on load) | [SPEC 13.1](spec/SPEC.md#131-profiles) | [remote.md](remote.md#json-rpc-over-tcp) | changing | #63 |
+| Settings file of `settings.save` and `settings.load` | `openiris2_settings` 1 (a file of another version is refused; a bare map of values, a profile's `settings`, loads too and has none) | [SPEC 13.1](spec/SPEC.md#131-profiles) | [remote.md](remote.md#json-rpc-over-tcp) | changing | #63 |
 | Eye model database `populations/*.json`, and a plugin's | `openiris2_eye_models` 2 (version 1 is refused) | [PLUGINS-SPEC 8.5.4](spec/PLUGINS-SPEC.md) | [populations/README.md](../populations/README.md) | changing | #63 |
 
 ### The clients

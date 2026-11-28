@@ -95,7 +95,7 @@ TEST_CASE("interfaces: every command says whether it is stable; only the scripts
     CHECK((mark == "stable" || mark == "changing"));
     if (mark == "stable") ++stable;
   }
-  CHECK(stable == 19);  // #81's list; promoting one is a change of this number and of promised.txt
+  CHECK(stable == 26);  // #81's list (19) and the second batch (7); promoting one is a change of this number and of promised.txt
   // Playback runs only on the engine's computer: not a command of a connection.
   for (const auto& c : list) CHECK(c["name"] != "playback.open");
 }
@@ -312,9 +312,9 @@ TEST_CASE("interfaces: the engine describes all four surfaces, each item once, e
   for (const auto& [prefix, mark] : engine.tracker().settings().marks()) {
     CHECK(std::any_of(items.begin(), items.end(), [&](const InterfaceItem& i) { return i.surface == "setting" && i.name.rfind(prefix, 0) == 0; }));
   }
-  // Nothing is promised that the PI hasn't promoted: the 19 commands only (docs/interfaces.md).
+  // Nothing is promised that the PI hasn't promoted: the 26 commands only (docs/interfaces.md); no setting, component or output yet.
   const auto stable = std::count_if(items.begin(), items.end(), [](const InterfaceItem& i) { return i.mark == Mark::Stable; });
-  CHECK(stable == 19);
+  CHECK(stable == 26);
   // The inventory names the stable ones and counts all four surfaces.
   const std::string text = inventory_text(items);
   for (const char* title : {"| Commands |", "| Settings |", "| Outputs |", "| Components |"}) CHECK(text.find(title) != std::string::npos);
@@ -487,6 +487,77 @@ TEST_CASE("interfaces: the versions in the ledger are the ones the code writes")
     CHECK(read_file(fs::path(OPENIRIS_SOURCE_DIR) / client).find("OISHM002") != std::string::npos);
   }
   cell("2 (`OISHM002`");
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+}
+
+// ---- Replies: settings.describe promises the fields a script needs, not the interface's own ----
+
+TEST_CASE("interfaces: settings.describe promises the fields scripts need, and the ledger names them") {
+  Engine engine;
+  const Json reply = engine.tracker().commands().invoke("settings.describe");
+  REQUIRE(reply.at("settings").is_array());
+  REQUIRE(reply["settings"].size() > 100);
+  int choices = 0;
+  int ranged = 0;
+  for (const auto& s : reply["settings"]) {
+    INFO(s.value("path", std::string()));
+    CHECK(s.at("path").is_string());
+    CHECK(s.at("type").is_string());
+    CHECK(s.contains("default"));
+    CHECK(s.at("units").is_string());  // empty when it has none
+    CHECK(s.at("live").is_string());
+    if (s.at("type") == "choice") {  // the choices, wherever the type says there are some
+      CHECK(s.at("choices").is_array());
+      CHECK(!s["choices"].empty());
+      ++choices;
+    }
+    if (s.contains("range")) {  // present when the setting has a range: the two ends
+      CHECK(s["range"].is_array());
+      CHECK(s["range"].size() == 2);
+      ++ranged;
+    }
+  }
+  CHECK(choices > 0);
+  CHECK(ranged > 0);
+
+  // The ledger says which fields those are, and that the others are not promised.
+  const std::string ledger = read_file(kLedger);
+  const std::string marker = "`settings.describe` promises";
+  const auto at = ledger.find(marker);
+  REQUIRE(at != std::string::npos);
+  const std::string sentence = ledger.substr(at, ledger.find("\n\n", at) - at);  // the paragraph
+  for (const char* field : {"path", "type", "units", "choices", "default", "range", "live"}) {
+    INFO(field);
+    CHECK(sentence.find("`" + std::string(field) + "`") != std::string::npos);
+  }
+}
+
+TEST_CASE("interfaces: a settings file of another version is refused; a bare map of values loads") {
+  Engine engine;
+  Tracker& t = engine.tracker();
+  const fs::path dir = temp_folder("settingsfile");
+  const fs::path file = dir / "settings.json";
+  t.commands().invoke("settings.save", {{"file", file.string()}});
+  Json saved = read_json(file);
+  CHECK(saved.at("openiris2_settings") == 1);
+  CHECK(t.commands().invoke("settings.load", {{"file", file.string()}}).at("problems").empty());
+
+  // Another version: refused, with the one this build reads.
+  Json other = saved;
+  other["openiris2_settings"] = 2;
+  std::ofstream(file) << other.dump();
+  std::string message;
+  try {
+    t.commands().invoke("settings.load", {{"file", file.string()}});
+  } catch (const CommandError& e) {
+    message = e.what();
+  }
+  CHECK(message.find("this build reads version 1") != std::string::npos);
+
+  // A profile's `settings`, as `openiris2-process --settings` takes it: a map of values with no version.
+  std::ofstream(file) << saved.at("values").dump();
+  CHECK(t.commands().invoke("settings.load", {{"file", file.string()}}).at("problems").empty());
   std::error_code ec;
   fs::remove_all(dir, ec);
 }
