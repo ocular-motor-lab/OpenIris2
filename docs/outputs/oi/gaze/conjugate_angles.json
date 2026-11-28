@@ -12,19 +12,22 @@
       "id": "h",
       "name": "Conjugate horizontal",
       "type": "number",
-      "units": "deg"
+      "units": "deg",
+      "signs": "+ right"
     },
     {
       "id": "v",
       "name": "Conjugate vertical",
       "type": "number",
-      "units": "deg"
+      "units": "deg",
+      "signs": "+ up"
     },
     {
       "id": "t",
       "name": "Conjugate torsion",
       "type": "number",
-      "units": "deg"
+      "units": "deg",
+      "signs": "+ clockwise"
     }
   ]
 }

@@ -276,8 +276,8 @@ std::vector<CameraInfo> SyntheticEyeSource::cameras() const {
   std::lock_guard lock(params_mutex_);
   // The sensor size, and the rate the exposure allows.
   const double rate = 1.0 / synthetic_period(params_);
-  std::vector<CameraInfo> out = {{"synthetic left", FrameRole::Eye, params_.width, params_.height, rate},
-                                 {"synthetic right", FrameRole::Eye, params_.width, params_.height, rate}};
+  std::vector<CameraInfo> out = {{"synthetic left", FrameRole::Eye, params_.width, params_.height, rate, false, CameraClock::Simulated},
+                                 {"synthetic right", FrameRole::Eye, params_.width, params_.height, rate, false, CameraClock::Simulated}};
   out.resize(static_cast<std::size_t>(cameras_));
   return out;
 }
@@ -329,7 +329,7 @@ void SyntheticEyeSource::declare_settings(Settings& settings) {
   Settings::section("Simulation");
   settings.declare_double("source.synthetic.frame_rate", params_.frame_rate, 1, 5000, "Hz",
                           "Frame rate of the synthetic cameras.", Live::Idle);
-  settings.declare_double("source.synthetic.noise", params_.noise, 0, 30, "gray levels",
+  settings.declare_double("source.synthetic.noise", params_.noise, 0, 30, "gray level",
                           "Standard deviation of the simulated sensor noise.");
   settings.declare_double("source.synthetic.pupil_radius", params_.pupil_radius, 5, 80, "px",
                           "Mean pupil radius.");

@@ -55,6 +55,8 @@ struct CameraInfo {
   /// The camera can give color (yuv420 frames, SPEC 8.1), which it does when a step uses color
   /// (FrameSource::set_color()). False: luminance only (gray8), as infrared cameras give.
   bool color = false;
+  /// What its frames' `hw_timestamp` measures: said in the sidecar, so a reader knows (SPEC 9.5). Every source sets it.
+  CameraClock clock = CameraClock::Hardware;
 };
 
 /// What a camera says of itself (PLUGINS-SPEC 8.15), asked for with FrameSource::report(), not sent with

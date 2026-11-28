@@ -10,13 +10,24 @@
     {
       "id": "quaternion",
       "name": "Head orientation from the camera",
-      "type": "quaternion"
+      "type": "quaternion",
+      "signs": {
+        "w": "none",
+        "x": "+ clockwise (w > 0)",
+        "y": "+ up (w > 0)",
+        "z": "+ right (w > 0)"
+      }
     },
     {
       "id": "euler",
       "name": "Head orientation from the camera, angles",
       "type": "euler",
       "units": "deg",
+      "signs": {
+        "z": "+ right",
+        "y": "+ up",
+        "x": "+ clockwise"
+      },
       "axis_names": {
         "z": "Yaw",
         "y": "Pitch",
@@ -27,12 +38,18 @@
       "id": "position",
       "name": "Head position from the camera",
       "type": "vector3",
-      "units": "mm"
+      "units": "mm",
+      "signs": {
+        "x": "+ forward",
+        "y": "+ right",
+        "z": "+ down"
+      }
     },
     {
       "id": "camera",
       "name": "Camera",
       "type": "number",
+      "signs": "none",
       "help": "Index of the camera that sees the face: whose place in the rig puts the head in the world."
     }
   ]

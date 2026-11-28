@@ -1648,7 +1648,7 @@ Most groups have a path of their own, which `settings.reset` and
 `source.varjo.simulated.rest`, and the glints' and blinks' ranges under their step
 (`…area`, `…duration`); `eyes.<eye>` and the ROIs are as in the table.
 
-**The pupil's size as two radii:** `pipeline.pupil.min_radius` (px), default 4. The pupil stages
+**The pupil's size as two radii:** `pipeline.pupil.min_radius` (mm at the eye, as the globe in view scales it), default 0.1788 (4 px at 0.0447 mm a pixel). The pupil stages
 and Center eye (which finds the eye with them) read it, and the preview shorthands are one range,
 both ends radii. A profile that sets `min_area` reports it as unknown.
 [D382](../decisions/382-the-pupils-size-as-two-radii.md)

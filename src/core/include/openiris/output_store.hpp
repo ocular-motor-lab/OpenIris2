@@ -284,7 +284,7 @@ struct OverlayMark {
   std::string size;
   std::uint32_t color = 0xFFFFFFFFu;  ///< 0xRRGGBBAA.
   std::string label;  ///< Written beside it ("P4"); empty: none.
-  /// Square: a number field with its angle, in radians; empty: not turned.
+  /// Square: a number field with its angle, in degrees, clockwise as displayed; empty: not turned.
   std::string angle;
   /// A number field written after the label ("Face 0.87"), with its units when they're degrees
   /// ("2.3°"); empty: none.
@@ -353,7 +353,7 @@ struct ComponentDeclaration {
   std::vector<DebugImageDef> debug_images;
   /// How far back it reads the samples (PLUGINS-SPEC 23.3), in ms: the core keeps that much of the
   /// past for it (past.hpp). 0: none, a step of one frame. Or, when `past_setting` is set, the value
-  /// of that setting of its own (ms), read when tracking starts.
+  /// of that setting of its own (seconds, like every window setting), read when tracking starts.
   double past_ms = 0.0;
   std::string past_setting;
   std::string past_note;  ///< What it reads the past for, for the help.
@@ -361,13 +361,13 @@ struct ComponentDeclaration {
   /// frame set, and its outputs join the sample later (lookahead.hpp). Set by reads_ahead(), even
   /// for a lookahead of 0 ms (one of its settings may say 0).
   bool reads_ahead = false;
-  /// How far ahead (ms), or, when `ahead_setting` is set, that setting of its own (ms), read when
+  /// How far ahead (ms), or, when `ahead_setting` is set, that setting of its own (seconds), read when
   /// tracking starts.
   double ahead_ms = 0.0;
   std::string ahead_setting;
   std::string ahead_note;  ///< What it reads ahead for, for the help.
   /// A longer lookahead used only when reprocessing a recording (23.7, decision 3), in ms or from a
-  /// setting of its own; 0 and empty: the same as live.
+  /// setting of its own (seconds); 0 and empty: the same as live.
   double ahead_reprocessing_ms = 0.0;
   std::string ahead_reprocessing_setting;
 };
@@ -466,7 +466,7 @@ class Declarations {
     declaration_.past_setting.clear();
     declaration_.past_note = std::move(note);
   }
-  /// The same, as long as one of its own settings says (a number, in ms; its full path), read when
+  /// The same, as long as one of its own settings says (a number, in seconds; its full path), read when
   /// tracking starts (23.7, decision 4: the step declares it).
   void reads_past_setting(std::string path, std::string note = {}) {
     declaration_.past_ms = 0.0;
@@ -483,7 +483,7 @@ class Declarations {
     declaration_.ahead_setting.clear();
     declaration_.ahead_note = std::move(note);
   }
-  /// The same, as far as one of its own settings says (a number, in ms; its full path), read when
+  /// The same, as far as one of its own settings says (a number, in seconds; its full path), read when
   /// tracking starts.
   void reads_ahead_setting(std::string path, std::string note = {}) {
     declaration_.reads_ahead = true;
@@ -555,7 +555,8 @@ struct FieldColumn {
   /// bit that says it's there (SampleBlock::ahead_done). -1: the live path's.
   int ahead = -1;
   std::string path;   ///< "status", "quality", "center.x", "glints[1].position.x", "contour.radii"
-  std::string units;
+  std::string units;  ///< Of this column (the field's part: an ellipse's angle is deg, its center px).
+  std::string signs;  ///< What its sign says (FieldDef::signs): "+ right", "+ clockwise", "none".
   ScalarType scalar = ScalarType::Float64;
   std::size_t offset = 0;  ///< In the block.
   int length = 1;          ///< > 1: an array of that many values (radii, heights, x and y of points).

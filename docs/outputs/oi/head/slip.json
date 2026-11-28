@@ -11,25 +11,29 @@
       "id": "left",
       "name": "Head moved left",
       "type": "number",
-      "units": "mm"
+      "units": "mm",
+      "signs": "+ left"
     },
     {
       "id": "up",
       "name": "Head moved up",
       "type": "number",
-      "units": "mm"
+      "units": "mm",
+      "signs": "+ up"
     },
     {
       "id": "roll",
       "name": "Head rolled",
       "type": "number",
-      "units": "deg"
+      "units": "deg",
+      "signs": "+ clockwise"
     },
     {
       "id": "moved",
       "name": "Farthest eye moved",
       "type": "number",
-      "units": "mm"
+      "units": "mm",
+      "signs": "none"
     }
   ]
 }

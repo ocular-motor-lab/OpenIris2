@@ -12,13 +12,15 @@
       "id": "h",
       "name": "Eye horizontal",
       "type": "number",
-      "units": "deg"
+      "units": "deg",
+      "signs": "+ right"
     },
     {
       "id": "v",
       "name": "Eye vertical",
       "type": "number",
-      "units": "deg"
+      "units": "deg",
+      "signs": "+ up"
     }
   ]
 }

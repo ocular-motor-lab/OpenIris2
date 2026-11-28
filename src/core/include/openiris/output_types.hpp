@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -117,7 +118,16 @@ const char* to_string(FieldType type);
 struct FieldDef {
   std::string id;     ///< "center"
   std::string name;   ///< "Pupil center"
-  std::string units;  ///< "px"
+  /// The unit of every part that has none of its own in `part_units`: "px", "deg", "" (a unit
+  /// vector, a score, a count: no unit).
+  std::string units;
+  /// The units of parts that differ (an ellipse's angle is deg, its axes px), by the part's path in
+  /// the field (`part_of`): "angle", or "center" for both of the center's columns.
+  std::map<std::string, std::string> part_units;
+  /// What each column's sign says, by the part's path in the field ("" for a one-column field, "x",
+  /// "center.y", "points.x"): "+ right" (the value grows toward the right), "+ clockwise", or "none"
+  /// (a size, a count, a rating: no direction). A column's sign is written in the sidecar.
+  std::map<std::string, std::string> signs;
   FieldType type = FieldType::Number;
   std::size_t offset = 0;        ///< In the output (or in a list's item).
   int capacity = 1;              ///< Radial, profile, polygon, list: room for this many.
@@ -130,6 +140,23 @@ struct FieldDef {
   std::size_t item_size = 0;     ///< List: bytes per item.
   std::vector<FieldDef> items;   ///< List: the fields of each item.
   std::vector<std::string> values;  ///< Label: the values it can take, if listed.
+
+  /// The unit of the column at `part` (see `part_units`): the part's own, else its first segment's
+  /// ("center.x" is "center"), else `units`.
+  [[nodiscard]] const std::string& units_of(const std::string& part) const {
+    if (const auto it = part_units.find(part); it != part_units.end()) return it->second;
+    if (const auto dot = part.find('.'); dot != std::string::npos) {
+      if (const auto it = part_units.find(part.substr(0, dot)); it != part_units.end()) return it->second;
+    }
+    return units;
+  }
+  /// The sign of the column at `part` (see `signs`); a count is never signed; empty: the definition
+  /// says none (which the generator refuses for a measure).
+  [[nodiscard]] std::string sign_of(const std::string& part) const {
+    if (part == "count") return "none";
+    const auto it = signs.find(part);
+    return it == signs.end() ? std::string() : it->second;
+  }
 };
 
 struct OutputDef {

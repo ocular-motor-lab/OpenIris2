@@ -1109,7 +1109,7 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
     }
     if (c.follow) {
       (void)t.add_step("head.slip");  // the slip estimator, before the eyes, from the frames before (PLUGINS-SPEC 8.12 part 4)
-      REQUIRE(set.set("pipeline.head.slip.window", 1000.0).empty());  // the steady center over 1 s: waited for below
+      REQUIRE(set.set("pipeline.head.slip.window", 1.0).empty());  // the steady center over 1 s: waited for below
     }
   }
   t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model"})}});

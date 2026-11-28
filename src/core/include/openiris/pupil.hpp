@@ -27,12 +27,14 @@ struct PupilParams {
 struct PupilHandles {
   // Subject parameters, one value per eye (UI-SPEC 5.3).
   EyeParam<double> threshold;
-  EyeParam<double> min_radius;
+  EyeParam<double> min_radius;  ///< mm at the eye
   EyeParam<int> blur;
   EyeParam<double> edge_tolerance;
   Param<int> angles;
   Param<double> glint_level;
-  [[nodiscard]] PupilParams read(const SettingsSnapshot& s, Eye eye) const;
+  /// The settings as the algorithms take them: `min_radius` is in mm at the eye, in pixels by `mm_per_px` (eye_scale: NaN, no scale: 1 px, the
+  /// least it ever was).
+  [[nodiscard]] PupilParams read(const SettingsSnapshot& s, Eye eye, double mm_per_px) const;
 };
 
 /// Settings several stages share, declared the same way by each (the first declaration wins): the

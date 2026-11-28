@@ -11,12 +11,14 @@
       "id": "diameter",
       "name": "Varjo's pupil diameter",
       "type": "number",
-      "units": "mm"
+      "units": "mm",
+      "signs": "none"
     },
     {
       "id": "openness",
       "name": "Varjo's eye openness",
       "type": "number",
+      "signs": "none",
       "help": "1: fully open; 0: closed."
     }
   ]

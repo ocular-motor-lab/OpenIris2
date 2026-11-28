@@ -38,7 +38,7 @@ struct Run {
     Declarations s(settings, "pipeline.gaze.smooth.", "gaze.smooth", 1);
     smooth->declare(s);
     REQUIRE(s.declaration().reads_ahead);
-    settings.set("pipeline.gaze.smooth.window", window_ms);
+    settings.set("pipeline.gaze.smooth.window", window_ms / 1000.0);  // the setting is in seconds
     layout = SampleLayout::build({g.take(), s.take()}, {Eye::Left});
     REQUIRE(layout->ahead_count() == 1);
     pool = std::make_unique<SamplePool>(layout, 4096);
@@ -94,7 +94,7 @@ TEST_CASE("gaze.smooth: a ramp comes through unchanged, no lag; a sine loses its
     const auto s = run.smoothed(i);
     REQUIRE(s.good());
     CHECK(s->samples == 41.0);  // ±20 samples and this one
-    CHECK(s->window == Approx(20.0));
+    CHECK(s->window == Approx(0.020));  // seconds
     CHECK(s->h == Approx(50.0 * t).margin(1e-9));  // no lag
     // The mean of a sine over ±20 ms is the sine times sinc: in phase, slightly smaller; the
     // alternating noise averages to ±0.5/41.
@@ -115,7 +115,7 @@ TEST_CASE("gaze.smooth: at the start and the end the window is cut to the shorte
   CHECK(run.smoothed(0)->samples == 1.0);
   // 5 ms in: ±5 ms.
   CHECK(run.smoothed(5).status() == Status::CutShort);
-  CHECK(run.smoothed(5)->window == Approx(5.0));
+  CHECK(run.smoothed(5)->window == Approx(0.005));
   CHECK(run.smoothed(5)->samples == 11.0);
   CHECK(run.smoothed(5)->h == Approx(50.0 * 0.005).margin(1e-9));  // still no lag
   // Whole windows from 20 ms to 20 ms before the end.
@@ -123,7 +123,7 @@ TEST_CASE("gaze.smooth: at the start and the end the window is cut to the shorte
   CHECK(run.smoothed(179).status() == Status::Good);
   // The end: 3 ms left after sample 196.
   CHECK(run.smoothed(196).status() == Status::CutShort);
-  CHECK(run.smoothed(196)->window == Approx(3.0));
+  CHECK(run.smoothed(196)->window == Approx(0.003));
   CHECK(run.smoothed(196)->h == Approx(50.0 * 0.196).margin(1e-9));
   CHECK(run.smoothed(199)->samples == 1.0);
 }

@@ -5,9 +5,21 @@
   "scope": "frame",
   "status": "draft",
   "user": "Where the target the subject is asked to look at is, in degrees from the center of the screen it's on: horizontal (right positive) and vertical (up positive). Not measured when no target is shown.",
-  "developer": "OMLAB-SPEC 4. Written by whatever knows the stimulus: a source replaying a recording that holds its targets (the omlab plugin, from OMLab Mobile's demo messages), later the core's own procedures and the presenters. In degrees as the stimulus program placed them (OMLab Mobile: tan-based, each axis on its own, from the screen's center at the measured viewing distance).",
+  "developer": "OMLAB-SPEC 4. Written by whatever knows the stimulus: a source replaying a recording that holds its targets (the omlab plugin, from OMLab Mobile's demo messages), later the core's own procedures and the presenters. Fick angles (SPEC 9.3) from the screen's center, as the calibration's targets and gaze are: a stimulus that places a target by its own units is turned into them (OMLab Mobile puts it d·tan(x°) across and d·tan(y°) along, each axis on its own: h = x°, v = atan(tan y° cos x°)).",
   "fields": [
-    {"id": "h", "name": "Target horizontal", "type": "number", "units": "deg"},
-    {"id": "v", "name": "Target vertical", "type": "number", "units": "deg"}
+    {
+      "id": "h",
+      "name": "Target horizontal",
+      "type": "number",
+      "units": "deg",
+      "signs": "+ right"
+    },
+    {
+      "id": "v",
+      "name": "Target vertical",
+      "type": "number",
+      "units": "deg",
+      "signs": "+ up"
+    }
   ]
 }

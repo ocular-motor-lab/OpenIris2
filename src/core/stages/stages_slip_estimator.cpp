@@ -58,7 +58,7 @@ class SlipEstimatorStage : public FrameSetStage {
         "against it): gaze still follows. The step doesn't read it; the output doesn't say.");
     const std::string window = d.prefix() + "window";
     (void)d.settings().declare_double(
-        window, 2000.0, 100.0, 30000.0, "ms",
+        window, 2.0, 0.1, 30.0, "s",
         "How slow the slip is: the median of each eye's center over this long. Longer is steadier while the eyes look "
         "around, and follows a slip later. Read when tracking starts.", Live::Idle);
     d.reads_past_setting(window, "The frames before: each eye's pupil and first glint, for its center over the window.");

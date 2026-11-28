@@ -197,7 +197,7 @@ pupil) still wins: set the eye's region or the threshold to leave it out.
 | | |
 |---|---|
 | **From** | the core |
-| **Reads** | eye image |
+| **Reads** | eye image · the pixel size at the eye (can use: the eye model, the head and the slip; the rig's before a calibration): the smallest pupil is in mm |
 | **Produces** | approximate pupil center and size (`oi/pupil_approx/center`, `oi/pupil_approx/size`) |
 
 | Setting | Default | Range | What it does |
@@ -223,7 +223,7 @@ It also uses the pupil threshold, its smoothing and its smallest radius
 |---|---|---|---|
 | `pipeline.glints.threshold` (**per eye**) | 230 gray level | 1–255 | Pixels at least this bright can be glints. |
 | `pipeline.glints.blob.blur` | 0 px | 0–10 | Smoothing before the threshold (binomial kernel; none by default, a small glint is a few pixels and smoothing takes its peak below the threshold; Ryan's plugin smooths by 2, as DPI's real rig's profile does). |
-| `pipeline.glints.blob.min_diameter`, `max_diameter` (**per eye**, one range: *Glint size*) | 1.5–40 px | 0–100, 1–100 | Narrower spots aren't glints; nor are wider bright regions (the lid's skin, the sclera, lit by the light). P1 on the DPI camera is large (DPI's profiles say 5–40 px or so); the Varjo's are 1 to 3 px. |
+| `pipeline.glints.blob.min_diameter`, `max_diameter` (**per eye**, one range: *Glint size*) | 0.06705–1.788 mm | 0–5, 0.05–5 | Narrower spots aren't glints; nor are wider bright regions (the lid's skin, the sclera, lit by the light). In mm at the eye, as the globe in view scales them (1.5 and 40 px at 0.0447 mm a pixel, the rendered camera's, the scale the defaults were made at). P1 on the DPI camera is large (DPI's profiles say 0.05 to 1.8 mm or so); the Varjo's are 1 to 3 px at its rig's default scale (its profile says 0.026 mm at least: 1.5 px there). |
 | `pipeline.glints.blob.max_count` | 2 | 0–8 | How many glints to keep (the first, then the closest to the pupil); with the lights known the lights' glints all count toward it. 1: P1 alone, as DPI's profiles say. |
 | `pipeline.glints.blob.pick` | nearest | nearest, largest, all | Which bright region is the first glint when the model's arrangement does not place several lights: the nearest where the search is centered (of those with a quarter of the most light there), the largest (the most light, so another bright reflection can't pull it off P1), or the centroid of all of them (Ryan's rule). |
 | `pipeline.glints.blob.search` (*Glint search*) | pupil | model, pupil, anywhere | Where a glint is looked for: around where the eye model puts the reflection of each of the rig's lights (the model's, or before a calibration the default eye's, where the head and the slip have put it), within the search radius of it; where it puts none, or finds nothing there, around the pupil. pupil: around the pupil. anywhere: in the eye's whole region. DPI's profiles say `model`. |
@@ -296,13 +296,13 @@ about 0.05 ms in the first pass and 0.1 ms in the refined pupil for a 400 × 310
 | | |
 |---|---|
 | **From** | the core |
-| **Reads** | eye image · approximate pupil center and size (can use: `oi/pupil_approx/center`, `oi/pupil_approx/size`; without them, the stage makes its own first pass) · the eye model (its pixel size, for the iris's radius) · the rig: the pixel size before a calibration |
+| **Reads** | eye image · approximate pupil center and size (can use: `oi/pupil_approx/center`, `oi/pupil_approx/size`; without them, the stage makes its own first pass) · the eye model (its pixel size, for the iris's radius), the head and the slip (where the globe is: the pixel size at the eye, for the smallest pupil in mm) · the rig: the pixel size before a calibration |
 | **Produces** | pupil center (`oi/pupil/center`), area and diameter (`oi/pupil/size`), ellipse (`oi/pupil/ellipse`), radial contour (`oi/pupil/contour`) |
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
 | `pipeline.pupil.threshold` (**per eye**) | 60 gray level | 0–255 | Pixels darker than this are pupil. |
-| `pipeline.pupil.min_radius` (**per eye**) | 4 px | 1–400 | Smallest pupil radius accepted. The largest is the iris's (above). |
+| `pipeline.pupil.min_radius` (**per eye**) | 0.1788 mm | 0.05–20 | Smallest pupil radius accepted, in mm at the eye (4 px at 0.0447 mm a pixel, the scale the defaults were made at). The largest is the iris's (above). |
 | `pipeline.pupil.angles` | 32 | 4–max | Number of angles of the radial shape. |
 | `pipeline.pupil.glint_level` | 230 gray level | 0–256 | Pixels this bright are glints: the pupil edge behind them is unseen. |
 | `pipeline.pupil.blur` (**per eye**) | 0 px (profile *Varjo headset*: 4) | 0–10 | Smoothing before the pupil threshold, for grainy images: the radius of a binomial kernel (about a Gaussian of σ = √(radius / 2) px). 0: none. Glints are still found on the image as it is. A subject parameter: while it changes, the eye shows what the threshold selects on the image smoothed. |
@@ -497,10 +497,10 @@ follows the eye's rotation and ignores small shifts. The method is **Ryan Ressme
 | `pipeline.glints.threshold` (**per eye**) | 230 (DPI binocular rig: 245) | 1–255 | P1's threshold. |
 | `pipeline.dpi.p4.threshold` (**per eye**: *P4 threshold*) | 20 gray level | 0–255 | P4's level, in gray levels above the average brightness of the pupil pixels P4 is searched in (the smoothed pupil shrunk by the edge margin, P1's disk left out), worked out every frame: it follows the pupil's brightness when the light, the exposure or the gain change, where a fixed level would not. The pixels above it joined to the brightest are P4, weighted by their brightness above it; nothing above it, no P4. While you adjust it, the Eyes tab magnifies the window around P4 (or where it should be, when it isn't found) in a corner of the image, the pixels above the level tinted and the pixels the search leaves out (outside the pupil shrunk by the edge margin, P1's disk) veiled blue, with the level printed; `dpi/p4`'s `level` is the number it draws, and its `why` says why no P4 was found on the frame (*No pupil*, *No P1*, *No search area*, *Nothing above the level*, *Spot reaches the pupil's edge*, *Spot too wide (P3)*, *Spot too narrow*), printed above the level. **20 is for the rendered DPI eyes** (the realistic profile's pupil averages about 10 gray, so the level is about 30, what the pupil threshold was for P4 before); **real DPI images haven't been checked** (there are none yet), so the value for a real rig is still to be found. |
 | `pipeline.dpi.blur` | 2 px | 0–10 | Smoothing before the thresholds (binomial kernel). |
-| `pipeline.dpi.p4.min_diameter` | 0.5 px | 0–50 | Narrower spots aren't P4. |
-| `pipeline.dpi.p4.max_diameter` | 0 px (none) | 0–100 | A brighter spot wider than this isn't P4 (P3 is larger): the next brightest is tried. |
-| `pipeline.dpi.p4.edge_margin` | 3 px | 0–50 | P4 is searched this far inside the pupil's edge. Its spot must lie inside the pupil: one that reaches outside it at all isn't P4, and the next brightest is tried. |
-| `pipeline.dpi.p4.p1_exclusion` | 40 px | 0–200 | Pixels this close to P1 are left out of P4's search. |
+| `pipeline.dpi.p4.min_diameter` | 0.02235 mm | 0–2.5 | Narrower spots aren't P4. In mm at the eye, as the globe in view scales them (0.5 px at 0.0447 mm a pixel, the scale the defaults were made at). |
+| `pipeline.dpi.p4.max_diameter` | 0 mm (none) | 0–5 | A brighter spot wider than this isn't P4 (P3 is larger): the next brightest is tried. |
+| `pipeline.dpi.p4.edge_margin` | 0.1341 mm | 0–2.5 | P4 is searched this far inside the pupil's edge (3 px at 0.0447 mm a pixel). Its spot must lie inside the pupil: one that reaches outside it at all isn't P4, and the next brightest is tried. |
+| `pipeline.dpi.p4.p1_exclusion` | 1.788 mm | 0–10 | What is this close to P1 is left out of P4's search (40 px at 0.0447 mm a pixel). |
 | `pipeline.dpi.p4.search` (*P4 search*) | model | model, pupil, anywhere | Where P4 is looked for, the same options as P1's and the glint stage's: around where P1 and the pupil put it in the eye in 3D (`model`), around the pupil, or anywhere in the pupil (what a search radius of 0 was). |
 | `pipeline.dpi.p4.search_radius` (**per eye**: *P4 search radius*) | 1.5 mm | 0.5–40 | How far from where P1 and the pupil put it (a faint cross; the circle drawn around it, in the Eyes tab too) or from the pupil P4 is looked for, in millimeters at the eye: the same setting as P1's, so a brighter spot elsewhere in the pupil isn't taken for a dim P4. |
 
@@ -508,7 +508,7 @@ follows the eye's rotation and ignores small shifts. The method is **Ryan Ressme
 
 An eye step may read the samples after the one it works on, not only those before
 ([PLUGINS-SPEC 23.3](spec/PLUGINS-SPEC.md#233-the-direction)): it declares how far
-(`Declarations::reads_ahead(ms)`, or `reads_ahead_setting(path)` for one of its own settings, read
+(`Declarations::reads_ahead(ms)`, or `reads_ahead_setting(path)` for one of its own settings, in seconds, read
 when tracking starts), and gets them while it processes a sample (`ViewContext::ahead`; the samples
 before in `ViewContext::past`, as `reads_past` declares). A lookahead is a delay: such a step runs
 that far behind the newest frame, on a thread of its own beside the live path, after the
@@ -525,7 +525,7 @@ seek), `ViewContext::past.cut()` or `ahead.cut()` says so, and its outputs shoul
 
 ### gaze.smooth
 
-**For users:** Each eye's gaze averaged over the samples just before and just after each one: less noise, and no lag, since it looks as far ahead as back. Its outputs come that much later than the others (20 ms by default); nothing else waits for them. A moving average turns a saccade into a ramp as long as the window: for fixations and slow movements, not for saccades' speed. Needs a gaze calibration. From the `smoothing` plugin, off at first.
+**For users:** Each eye's gaze averaged over the samples just before and just after each one: less noise, and no lag, since it looks as far ahead as back. Its outputs come that much later than the others (0.02 s by default); nothing else waits for them. A moving average turns a saccade into a ramp as long as the window: for fixations and slow movements, not for saccades' speed. Needs a gaze calibration. From the `smoothing` plugin, off at first.
 
 **For developers:** PLUGINS-SPEC 23.8, step 3: the first step that reads ahead. The mean of `oi/eye/angles` (h, v) over the samples with good gaze within ±window of the sample's time (a zero-phase moving average). Where the samples stop before the window does (a recording's start or end, a seek), both sides are cut to the shorter one, so it stays zero phase, and the status is `cut_short`. Not measured when the sample's own gaze isn't (its status then the gaze's).
 
@@ -533,11 +533,11 @@ seek), `ViewContext::past.cut()` or `ahead.cut()` says so, and its outputs shoul
 |---|---|
 | **From** | the `smoothing` plugin |
 | **Reads** | `oi/eye/angles`: each eye's gaze · the window's samples, back and ahead |
-| **Produces** | `smoothing/gaze`: each eye's gaze averaged (`h`, `v`, deg), the half-window used (`window`, ms) and how many samples it averaged (`samples`) |
+| **Produces** | `smoothing/gaze`: each eye's gaze averaged (`h`, `v`, deg), the half-window used (`window`, s) and how many samples it averaged (`samples`) |
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
-| `pipeline.gaze.smooth.window` | 20 ms | 1–500 | How far back and how far ahead it averages; its outputs come this much later. Changed only while not tracking. |
+| `pipeline.gaze.smooth.window` | 0.02 s | 0.001–0.5 | How far back and how far ahead it averages; its outputs come this much later. Changed only while not tracking. |
 
 ## Analysis
 
@@ -941,7 +941,7 @@ reference tracker), on `oi/iris/center`.
 | **From** | the core |
 | **Reads** | `oi/pupil/center` of the frames before: each eye's pupil · `oi/glints` of the frames before: each eye's first glint · `oi/eye/center` of the frames before (if a step gives it): each eye's center · `oi/model/head`: where the calibration found each eye · `oi/model/eye`: each eye's center then · the rig: each eye's camera's pose and the lights |
 | **Produces** | `oi/head/slip`: how far the head has moved against its cameras since calibration (left, up, roll; the farthest eye) |
-| **Settings** | `pipeline.head.slip.range` (3 mm, 0.1–20): how far an eye may move before the status bar says to calibrate again (the step doesn't read it): gaze still follows · `pipeline.head.slip.window` (2000 ms, 100–30000): how slow the slip is, the median of each eye's center over this long; longer is steadier while the eyes look around, and follows a slip later; read when tracking starts |
+| **Settings** | `pipeline.head.slip.range` (3 mm, 0.1–20): how far an eye may move before the status bar says to calibrate again (the step doesn't read it): gaze still follows · `pipeline.head.slip.window` (2 s, 0.1–30): how slow the slip is, the median of each eye's center over this long; longer is steadier while the eyes look around, and follows a slip later; read when tracking starts |
 
 ### head.reference
 

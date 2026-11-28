@@ -7,19 +7,89 @@
   "user": "How ARKit sees each eye, from 0 to 1: blinking (closed), looking down, in (toward the nose), out, up, squinting, wide open. Recorded by OMLab Mobile with each frame.",
   "developer": "OMLAB-SPEC 4. ARKit's blend shape coefficients (ARFaceAnchor.blendShapes), as OMLab Mobile's data file has them (eyeBlinkLeft … eyeWideRight); left and right are the subject's. Not measured when the row has none.",
   "fields": [
-    {"id": "left_blink", "name": "Left blink", "type": "number"},
-    {"id": "left_look_down", "name": "Left looks down", "type": "number"},
-    {"id": "left_look_in", "name": "Left looks in", "type": "number"},
-    {"id": "left_look_out", "name": "Left looks out", "type": "number"},
-    {"id": "left_look_up", "name": "Left looks up", "type": "number"},
-    {"id": "left_squint", "name": "Left squint", "type": "number"},
-    {"id": "left_wide", "name": "Left wide", "type": "number"},
-    {"id": "right_blink", "name": "Right blink", "type": "number"},
-    {"id": "right_look_down", "name": "Right looks down", "type": "number"},
-    {"id": "right_look_in", "name": "Right looks in", "type": "number"},
-    {"id": "right_look_out", "name": "Right looks out", "type": "number"},
-    {"id": "right_look_up", "name": "Right looks up", "type": "number"},
-    {"id": "right_squint", "name": "Right squint", "type": "number"},
-    {"id": "right_wide", "name": "Right wide", "type": "number"}
+    {
+      "id": "left_blink",
+      "name": "Left blink",
+      "type": "number",
+      "signs": "none"
+    },
+    {
+      "id": "left_look_down",
+      "name": "Left looks down",
+      "type": "number",
+      "signs": "none"
+    },
+    {
+      "id": "left_look_in",
+      "name": "Left looks in",
+      "type": "number",
+      "signs": "none"
+    },
+    {
+      "id": "left_look_out",
+      "name": "Left looks out",
+      "type": "number",
+      "signs": "none"
+    },
+    {
+      "id": "left_look_up",
+      "name": "Left looks up",
+      "type": "number",
+      "signs": "none"
+    },
+    {
+      "id": "left_squint",
+      "name": "Left squint",
+      "type": "number",
+      "signs": "none"
+    },
+    {
+      "id": "left_wide",
+      "name": "Left wide",
+      "type": "number",
+      "signs": "none"
+    },
+    {
+      "id": "right_blink",
+      "name": "Right blink",
+      "type": "number",
+      "signs": "none"
+    },
+    {
+      "id": "right_look_down",
+      "name": "Right looks down",
+      "type": "number",
+      "signs": "none"
+    },
+    {
+      "id": "right_look_in",
+      "name": "Right looks in",
+      "type": "number",
+      "signs": "none"
+    },
+    {
+      "id": "right_look_out",
+      "name": "Right looks out",
+      "type": "number",
+      "signs": "none"
+    },
+    {
+      "id": "right_look_up",
+      "name": "Right looks up",
+      "type": "number",
+      "signs": "none"
+    },
+    {
+      "id": "right_squint",
+      "name": "Right squint",
+      "type": "number",
+      "signs": "none"
+    },
+    {
+      "id": "right_wide",
+      "name": "Right wide",
+      "type": "number",
+      "signs": "none"
+    }
   ]
 }

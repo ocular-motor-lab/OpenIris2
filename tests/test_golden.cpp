@@ -282,7 +282,8 @@ fs::path write_fixed_session(const fs::path& data) {
   const std::string record = calibration_record_text(Json::object(), Json::array(), StoreContents{{model}, {}});
   std::ofstream(session / "golden_calibration.json", std::ios::binary) << record;
   std::ofstream(session / "golden_samples.json")
-      << Json{{"source", {{"eyes", {{"left", {{"camera", 0}}}, {"right", {{"camera", 1}}}}}}},
+      << Json{{"source", {{"cameras", Json::array({{{"clock", "simulated"}}, {{"clock", "simulated"}}})},  // what each hw_timestamp measures
+                          {"eyes", {{"left", {{"camera", 0}}}, {"right", {{"camera", 1}}}}}}},
               {"settings", {{"rig.camera0.mirror", true}, {"rig.camera1.mirror", true}}},  // recorded behind a mirror: played back with no flip
               {"calibration_record", {{"file", "golden_calibration.json"}, {"sha256", sha256_hex(record.data(), record.size())}}}}
              .dump(2);

@@ -11,6 +11,11 @@
       "id": "direction",
       "name": "Eye direction",
       "type": "vector3",
+      "signs": {
+        "x": "+ forward",
+        "y": "+ right",
+        "z": "+ down"
+      },
       "help": "Unit vector."
     }
   ]

@@ -4,32 +4,36 @@
   "kind": "measure",
   "scope": "eye",
   "status": "draft",
-  "user": "Where the eye looks, in degrees, averaged over the samples just before and just after each one: less noise, and no lag, since it looks as far ahead as back. It comes as late as it looks ahead (20 ms by default).",
+  "user": "Where the eye looks, in degrees, averaged over the samples just before and just after each one: less noise, and no lag, since it looks as far ahead as back. It comes as late as it looks ahead (0.02 s by default).",
   "developer": "The mean of each eye's oi/gaze (h, v: gaze in the world) over the samples within ±window of the sample's time, those with good gaze (a zero-phase moving average). A step that reads ahead (PLUGINS-SPEC 23.3): it runs that far behind the live path. Where the samples stop before the window does (a recording's start or end, a seek), the window is cut to the shorter side, both sides alike, so it stays zero phase, and the status is cut_short. Not measured when the sample's own gaze isn't.",
   "fields": [
     {
       "id": "h",
       "name": "Smoothed gaze horizontal",
       "type": "number",
-      "units": "deg"
+      "units": "deg",
+      "signs": "+ right"
     },
     {
       "id": "v",
       "name": "Smoothed gaze vertical",
       "type": "number",
-      "units": "deg"
+      "units": "deg",
+      "signs": "+ up"
     },
     {
       "id": "window",
       "name": "Smoothing window",
       "type": "number",
-      "units": "ms",
+      "units": "s",
+      "signs": "none",
       "help": "How far back and ahead it averaged on this sample: the window setting, or less where the samples stop (cut_short)."
     },
     {
       "id": "samples",
       "name": "Samples averaged",
       "type": "number",
+      "signs": "none",
       "help": "How many samples with good gaze it averaged, this one included."
     }
   ]

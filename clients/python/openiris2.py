@@ -402,6 +402,16 @@ class Previews:
         except OpenIrisError:
             return self._client.call("settings.get", path=path)
 
+    def mm_per_px(self, image):
+        """How many millimeters a pixel of `image` is at the eye, as the rig says (what the interface draws a size in mm by): the
+        distance from the camera to where the rig expects the eye's pupil, over the lens's focal length in pixels. The engine's own
+        scale is the globe's, which follows the head and the calibration: this is the rig's, as the interface's previews use."""
+        def rig(name):
+            return float(self._client.call("settings.get", path=f"rig.camera{image.camera}.{name}"))
+        side = -31.5 if image.eye == "left" else 31.5  # a typical head's eyes, 63 mm apart, the left one to -y
+        reach = math.sqrt((rig("x") - 10.4) ** 2 + (rig("y") - side) ** 2 + rig("z") ** 2)  # the pupil 10.4 mm in front of the eye's center
+        return reach / rig("focal_px")
+
     def shape(self, path, image, sample=None):
         """What `path`'s preview draws on `image` (an EyeImage), with numbers, for draw_preview:
         {"tint": "below" | "above" | "band", "level", "width", "blur", "color"} or
@@ -423,12 +433,14 @@ class Previews:
                     "width": value(preview.get("width")) if band else 0.0,
                     "blur": value(preview["blur"]) if preview.get("blur") else 0.0, "color": color}
         ends = [preview["circle"]] if "circle" in preview else [preview["range"]["min"], preview["range"]["max"]]
+        # A size in mm at the eye (the setting's units) is drawn in pixels at the rig's scale; the ends of a range share the unit.
+        scale = self.mm_per_px(image) if (self.settings.get(base) or {}).get("units") == "mm" else 1.0
         circles = []
         for end in ends:
             v = value(end.get("setting"))
             size = end.get("size", "radius")
             radius = math.sqrt(v / math.pi) if size == "area" else v / 2 if size == "diameter" else v
-            circles.append((radius, "setting" not in end or "circle" in preview))
+            circles.append((radius / scale, "setting" not in end or "circle" in preview))
         center = point_of(sample or {}, preview["center"], eye) if preview.get("center") else None
         return {"circles": circles, "center": center or image.center(), "color": color}
 

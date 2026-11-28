@@ -11,6 +11,7 @@
 
 #include "openiris/calibration.hpp"
 #include "openiris/eye_model.hpp"
+#include "openiris/glint_search.hpp"
 #include "openiris/globe.hpp"
 #include "openiris/rig.hpp"
 #include "openiris/pipeline.hpp"
@@ -1137,8 +1138,10 @@ EyeParam<double> declare_pupil_subject(Settings& s, const char* path, const char
 /// The smallest pupil accepted: both pupil steps read it. Its preview: a circle that size around the
 /// pupil. (The largest is the iris: the subject's iris width, PLUGINS-SPEC 8.13.)
 EyeParam<double> declare_pupil_min_radius(Settings& s) {
-  return declare_pupil_subject(s, "pipeline.pupil.min_radius", "Smallest pupil radius", 4, 1, 400, "px",
-                               "Smallest pupil radius accepted. The largest is the iris's: the subject's iris width "
+  // In mm at the eye (settings-in-mm): the 4 px it was, at the scale the defaults were made at (kSizeDefaultsMmPerPx).
+  return declare_pupil_subject(s, "pipeline.pupil.min_radius", "Smallest pupil radius", 4 * kSizeDefaultsMmPerPx, 0.05, 20, "mm",
+                               "Smallest pupil radius accepted, in mm at the eye, as the globe in view scales it (the head's pose, the "
+                               "calibration's and the slip's). The largest is the iris's: the subject's iris width "
                                "(set in Calibrate) over the pixel size at the eye.",
                                Preview::circle_of(Preview::Size::Radius, "oi/pupil/center", Preview::kBlue));
 }
@@ -1176,6 +1179,7 @@ class PupilApproxStage : public Stage {
     step_ = Param<int>{d.settings().declare_int(d.prefix() + "step", 4, 1, 16, "px",
                                                 "Grid step of the quick first search.")};
     (void)d.require<out::Image>("The eye's image.");
+    head_.declare(d, "The pixel size at the eye (the smallest pupil is in mm).");
     center_ = d.provide<out::PupilApproxCenter>("Rough center, for the stages after it.");
     size_ = d.provide<out::PupilApproxSize>("Rough size, for the glints' search radius.");
   }
@@ -1183,7 +1187,7 @@ class PupilApproxStage : public Stage {
     PupilParams p;
     const int e = index(v.eye());
     p.threshold = v.settings.get(threshold_[e]);
-    p.min_radius = v.settings.get(min_radius_[e]);
+    p.min_radius = std::max(1.0, px_at_eye(v.settings.get(min_radius_[e]), eye_scale(v, globe_of_, head_)));  // no scale: 1 px
     p.blur = v.settings.get(blur_[e]);
     p.coarse_step = v.settings.get(step_);
     const PupilMeasure m = approximate_pupil(v.image, p);
@@ -1195,6 +1199,8 @@ class PupilApproxStage : public Stage {
   EyeParam<double> threshold_, min_radius_;
   EyeParam<int> blur_;
   Param<int> step_;
+  GlobeInputs head_;
+  GlobeOf globe_of_;
   Out<out::PupilApproxCenter> center_;
   Out<out::PupilApproxSize> size_;
 };
@@ -1227,8 +1233,7 @@ class PupilCentroidStage : public Stage {
                "(for grainy images); the band and the glints read it as it is.");
     declare_pupil_settings(d.settings(), h_);
     (void)d.require<out::Image>("The eye's image.");
-    eye_model_ = d.can_use<out::ModelEye>("The pixel size a calibration measured on the iris: how wide the largest pupil is.");
-    d.reads_rig("The pixel size at the eye before a calibration: how wide the largest pupil is.");
+    head_.declare(d, "The pixel size at the eye: the smallest pupil is in mm, and the eye model's, from the iris it measured, gives how wide the largest is.");
     approx_ = d.can_use<out::PupilApproxCenter>("Where to start looking; without it, the stage makes its own first pass.");
     approx_size_ = d.can_use<out::PupilApproxSize>("How far from it to look first.");
     center_ = d.provide<out::PupilCenter>("Area centroid.");
@@ -1242,7 +1247,7 @@ class PupilCentroidStage : public Stage {
                .missing = "Pupil not found"});
   }
   void process(ViewContext& v) override {
-    PupilParams p = h_.read(v.settings, v.eye());
+    PupilParams p = h_.read(v.settings, v.eye(), eye_scale(v, globe_of_, head_));
     p.max_radius = largest(v);
     PupilMeasure approx;
     if (const auto a = v.get(approx_); a && a.status() != Status::NotMeasured) {
@@ -1268,29 +1273,30 @@ class PupilCentroidStage : public Stage {
   /// The largest pupil this view can show (px): the iris's radius (IrisRadiusOf). Unknown (no iris
   /// width or no pixel size): as far as the eye's region reaches.
   double largest(const ViewContext& v) {
-    if (const double r = iris_px_(v, eye_model_); r > 0) return r;
+    if (const double r = iris_px_(v, head_.eye_model); r > 0) return r;
     const Rect r = eye_region(v.image);
     return std::hypot(r.width, r.height);
   }
 
   PupilHandles h_;
+  GlobeInputs head_;
+  GlobeOf globe_of_;
   In<out::PupilApproxCenter> approx_;
   In<out::PupilApproxSize> approx_size_;
   Out<out::PupilCenter> center_;
   Out<out::PupilSize> size_;
   Out<out::PupilEllipse> ellipse_;
   Out<out::PupilContour> contour_;
-  ModelIn eye_model_;
   IrisRadiusOf iris_px_;
 };
 
 }  // namespace
 
-PupilParams PupilHandles::read(const SettingsSnapshot& s, Eye eye) const {
+PupilParams PupilHandles::read(const SettingsSnapshot& s, Eye eye, double mm_per_px) const {
   const int e = index(eye);
   PupilParams p;
   p.threshold = s.get(threshold[e]);
-  p.min_radius = s.get(min_radius[e]);
+  p.min_radius = std::max(1.0, px_at_eye(s.get(min_radius[e]), mm_per_px));
   p.blur = s.get(blur[e]);
   p.edge_tolerance = s.get(edge_tolerance[e]);
   p.angles = s.get(angles);

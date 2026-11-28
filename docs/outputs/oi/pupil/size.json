@@ -11,13 +11,15 @@
       "id": "area",
       "name": "Pupil area",
       "type": "number",
-      "units": "px²"
+      "units": "px²",
+      "signs": "none"
     },
     {
       "id": "diameter",
       "name": "Pupil diameter",
       "type": "number",
       "units": "px",
+      "signs": "none",
       "help": "Diameter of a circle with the same area."
     }
   ]

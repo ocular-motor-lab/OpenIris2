@@ -229,7 +229,9 @@ TEST_CASE("generated types start empty and describe their fields") {
   const out::PupilContour pc;
   REQUIRE(pc.contour.radii.size() == 128);
   REQUIRE(std::isnan(pc.contour.radii[127]));
-  REQUIRE(out::PupilContour::def().fields[0].units == "px");
+  REQUIRE(out::PupilContour::def().fields[0].units_of("origin.x") == "px");  // by part: the origin and the radii are pixels
+  REQUIRE(out::PupilContour::def().fields[0].sign_of("origin.y") == "+ down");
+  REQUIRE(out::PupilContour::def().fields[0].sign_of("count") == "none");
   // The hash covers the fields and the scope: two different definitions differ.
   REQUIRE(out::PupilCenter::kHash != out::IrisCenter::kHash);
 }

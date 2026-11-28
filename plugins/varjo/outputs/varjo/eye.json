@@ -11,19 +11,26 @@
       "id": "direction",
       "name": "Varjo's eye direction",
       "type": "vector3",
+      "signs": {
+        "x": "+ forward",
+        "y": "+ right",
+        "z": "+ down"
+      },
       "help": "Unit vector in the head frame (x forward, y right, z down)."
     },
     {
       "id": "h",
       "name": "Varjo's eye horizontal",
       "type": "number",
-      "units": "deg"
+      "units": "deg",
+      "signs": "+ right"
     },
     {
       "id": "v",
       "name": "Varjo's eye vertical",
       "type": "number",
-      "units": "deg"
+      "units": "deg",
+      "signs": "+ up"
     }
   ]
 }

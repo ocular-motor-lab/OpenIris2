@@ -410,7 +410,7 @@ gain, `grab_full_frame()` for centering the ROI, `subject()` for calibration (th
 | `head_x`, `head_y`, `head_z` | 0 mm | Where the subject's head sits from where the rig expects it: forward, to the left, up (PLUGINS-SPEC 8.12); the cameras and lights stay put |
 | `head_roll` | 0° | The subject's head rolled, right ear down +, rigidly: one eye higher than the other, and the eyes, their lids and the skin rolled against the rig. The eyes turn in the head's frame (the truth's angles are the head's); one looking at a target turns to it in the head rolled [D180](../decisions/180-eye-model-one-chain-of-poses.md) |
 | `eyes_wider` | 0 mm | How much farther apart the subject's eyes are than `ipd` |
-| `noise` | 2 gray levels | Sensor noise |
+| `noise` | 2 gray level | Sensor noise |
 | `blur` | 0.5 px | The optics' blur, σ |
 | `samples` | 4 | Rays per side at edges (1 to 8) |
 | `threads` | 0 | 0: all cores |

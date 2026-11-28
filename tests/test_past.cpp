@@ -119,7 +119,7 @@ class PastProbe : public Stage {
     d.describe("Past probe (tests)", "For tests", "Reads its own earlier outputs.", "For tests.");
     out_ = d.provide<out::EyelidsOpening>("Its frame's number, in `upper`.");
     if (from_setting_) {
-      d.settings().declare_double(d.prefix() + "window", ms_, 0.0, 1000.0, "ms", "How far back it reads.");
+      d.settings().declare_double(d.prefix() + "window", ms_ / 1000.0, 0.0, 1.0, "s", "How far back it reads (seconds, as every window setting).");
       d.reads_past_setting(d.prefix() + "window", "Its own earlier numbers.");
     } else if (ms_ > 0) {
       d.reads_past(ms_, "Its own earlier numbers.");

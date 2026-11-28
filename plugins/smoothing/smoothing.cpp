@@ -24,15 +24,15 @@ class GazeSmooth : public Stage {
     d.describe("Smoothed gaze", "Gaze averaged around each sample: zero phase, a few ms late",
                "Each eye's gaze averaged over the samples just before and just after each one: less noise, "
                "and no lag, since it reads as far ahead as back. Its outputs come that much later than the "
-               "live path's (20 ms by default); nothing else waits for them. Needs a gaze calibration.",
+               "live path's (0.02 s by default); nothing else waits for them. Needs a gaze calibration.",
                "A zero-phase moving average of oi/gaze (h, v, in the world) over ±window, the samples with good gaze. "
-               "It reads ahead (PLUGINS-SPEC 23.3): the core runs it window ms behind the newest frame set, off "
+               "It reads ahead (PLUGINS-SPEC 23.3): the core runs it `window` behind the newest frame set, off "
                "the live path. Where the samples stop before the window does (a recording's start or end, a "
                "seek), both sides are cut to the shorter one, so it stays zero phase, and the status is "
                "cut_short. Not measured when the sample's own gaze isn't.");
     const std::string window = d.prefix() + "window";
     window_ = Param<double>{d.settings().declare_double(
-        window, 20.0, 1.0, 500.0, "ms",
+        window, 0.02, 0.001, 0.5, "s",
         "How far back and how far ahead it averages each eye's gaze. Its outputs come this much later than "
         "the live path's. Read when tracking starts.", Live::Idle)};
     gaze_ = d.require<out::Gaze>("Each eye's gaze, from the calibration.");
@@ -75,7 +75,7 @@ class GazeSmooth : public Stage {
     auto& o = v.write(out_, cut ? Status::CutShort : Status::Good);
     o.h = h / n;
     o.v = vv / n;
-    o.window = half * 1000.0;
+    o.window = half;
     o.samples = n;
   }
 

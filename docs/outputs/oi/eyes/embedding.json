@@ -12,6 +12,9 @@
       "id": "values",
       "name": "Embedding",
       "type": "vector",
+      "signs": {
+        "values": "none"
+      },
       "length": 256
     }
   ]

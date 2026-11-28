@@ -13471,8 +13471,8 @@ class App {
       if (const auto rig = snap->rig_ptr(); rig) mm_per_px = oi::eye_view(rig->camera(sample->info.views[static_cast<std::size_t>(view)].camera), oi::index(eye)).mm_per_px;
     }
     auto circle = [&](const oi::Preview::Circle& k, ImU32 col, float thickness) {
-      double v = value(k.setting);
-      if (k.setting.empty() && d.units == "mm") {
+      double v = value(k.setting);  // a range's other end is a setting of the same unit
+      if (d.units == "mm") {
         if (!(mm_per_px > 0)) return;
         v /= mm_per_px;
       }
@@ -15054,7 +15054,7 @@ class App {
       const double side = number_of(m.value("size", ""));
       const double turn = m.contains("angle") ? number_of(m.value("angle", "")) : 0.0;
       if (std::isnan(c.x) || std::isnan(side)) return;
-      const oi::RotatedSquare sq{c.x, c.y, side, std::isnan(turn) ? 0.0 : turn};
+      const oi::RotatedSquare sq{c.x, c.y, side, std::isnan(turn) ? 0.0 : turn * oi::kRadPerDeg};  // the field is in degrees
       std::vector<ImVec2> pts;
       for (const auto& k : {std::pair{-0.5, -0.5}, std::pair{0.5, -0.5}, std::pair{0.5, 0.5}, std::pair{-0.5, 0.5}}) {
         const oi::Point2 q = sq.to_image({k.first, k.second}, 1);

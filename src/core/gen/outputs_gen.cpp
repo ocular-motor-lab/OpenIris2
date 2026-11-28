@@ -115,6 +115,66 @@ const char* field_type_enum(const std::string& t) {
   return nullptr;
 }
 
+/// The columns a field of type `t` has, as the paths `units` and `signs` name them: "" for a field of one
+/// column, "x" for a point's, "center.y" for an ellipse's. A radial, a polygon or a list's count is a column
+/// with no unit and no sign, so it is not named. A list has the columns of its items' fields.
+std::vector<std::string> parts_of(const std::string& t) {
+  if (t == "number" || t == "label") return {""};
+  if (t == "point") return {"x", "y"};
+  if (t == "vector3") return {"x", "y", "z"};
+  if (t == "quaternion") return {"w", "x", "y", "z"};
+  if (t == "euler") return {"z", "y", "x"};
+  if (t == "ellipse") return {"center.x", "center.y", "major", "minor", "angle"};
+  if (t == "radial") return {"origin.x", "origin.y", "radii"};
+  if (t == "vector") return {"values"};
+  if (t == "polygon") return {"points.x", "points.y"};
+  return {};
+}
+
+/// What a measure's field must say (docs/outputs/README.md): its `units`, a string for every column or an object by
+/// part, and a `signs` entry for every column, a string for a one-column field or an object by part, each "+ <the
+/// direction the value grows toward>" or "none". Nothing is assumed: a column with no sign is refused, so a sign
+/// can't be left to the reader's guess.
+void check_field(const Definition& d, const Json& f) {
+  const std::string id = f.value("id", "");
+  const std::string t = f.value("type", "");
+  if (t == "list") {
+    for (const auto& i : f.at("item")) check_field(d, i);
+    return;
+  }
+  const auto parts = parts_of(t);
+  auto known = [&](const std::string& key) {
+    return std::find(parts.begin(), parts.end(), key) != parts.end() ||
+           std::any_of(parts.begin(), parts.end(), [&](const std::string& p) { return p.substr(0, p.find('.')) == key; });
+  };
+  if (f.contains("units")) {
+    const Json& u = f["units"];
+    if (u.is_object()) {
+      for (const auto& [key, value] : u.items()) {
+        if (!value.is_string() || !known(key) || key.empty()) fail(d, "field \"" + id + "\": units has \"" + key + "\", which isn't a part of a " + t + " (" + (parts.empty() ? std::string("none") : parts.front()) + "…)");
+      }
+    } else if (!u.is_string()) {
+      fail(d, "field \"" + id + "\": units is a string, or an object by part");
+    }
+  }
+  if (!f.contains("signs")) fail(d, "field \"" + id + "\" needs \"signs\": what each column's sign says (\"+ right\", \"none\")");
+  const Json& sg = f["signs"];
+  auto sign_ok = [&](const Json& v) {
+    return v.is_string() && (v.get<std::string>() == "none" || (v.get<std::string>().rfind("+ ", 0) == 0 && v.get<std::string>().size() > 2));
+  };
+  if (parts.size() == 1 && parts[0].empty()) {
+    if (!sign_ok(sg)) fail(d, "field \"" + id + "\": signs is \"none\" or \"+ <direction>\"");
+    return;
+  }
+  if (!sg.is_object()) fail(d, "field \"" + id + "\": signs is an object with one entry for each of " + std::to_string(parts.size()) + " columns");
+  for (const auto& p : parts) {
+    if (!sg.contains(p) || !sign_ok(sg[p])) fail(d, "field \"" + id + "\": signs needs \"" + p + "\": \"none\" or \"+ <direction>\"");
+  }
+  for (const auto& [key, value] : sg.items()) {
+    if (std::find(parts.begin(), parts.end(), key) == parts.end()) fail(d, "field \"" + id + "\": signs has \"" + key + "\", which isn't a column of a " + t);
+  }
+}
+
 /// The C++ type of a field. Lists declare their item struct first, into `before`.
 std::string cpp_type(const Definition& d, const Json& f, std::string& before, const std::string& indent) {
   const std::string t = f.value("type", "");
@@ -136,7 +196,7 @@ std::string cpp_type(const Definition& d, const Json& f, std::string& before, co
       std::string unused;
       body += indent + "  " + cpp_type(d, i, unused, indent + "  ") + " " + member(d, i.at("id")) +
               (i.value("type", "") == "number" ? " = kNaN" : i.value("type", "") == "label" ? " = kNoLabel" : "") + ";";
-      if (i.contains("units")) body += "  ///< " + i["units"].get<std::string>();
+      if (i.contains("units")) body += "  ///< " + (i["units"].is_string() ? i["units"].get<std::string>() : i["units"].dump());
       body += "\n";
     }
     body += indent + "};\n";
@@ -154,7 +214,22 @@ void describe_field(const Definition& d, const Json& f, const std::string& owner
   out << indent << "FieldDef " << var << ";\n";
   out << indent << var << ".id = " << quoted(f.at("id")) << ";\n";
   out << indent << var << ".name = " << quoted(f.value("name", f.at("id").get<std::string>())) << ";\n";
-  out << indent << var << ".units = " << quoted(f.value("units", "")) << ";\n";
+  if (f.contains("units") && f["units"].is_object()) {
+    for (const auto& [part, unit] : f["units"].items()) {
+      out << indent << var << ".part_units[" << quoted(part) << "] = " << quoted(unit.get<std::string>()) << ";\n";
+    }
+  } else {
+    out << indent << var << ".units = " << quoted(f.value("units", "")) << ";\n";
+  }
+  if (f.contains("signs")) {
+    if (f["signs"].is_object()) {
+      for (const auto& [part, sign] : f["signs"].items()) {
+        out << indent << var << ".signs[" << quoted(part) << "] = " << quoted(sign.get<std::string>()) << ";\n";
+      }
+    } else {
+      out << indent << var << ".signs[\"\"] = " << quoted(f["signs"].get<std::string>()) << ";\n";
+    }
+  }
   out << indent << var << ".type = FieldType::" << field_type_enum(t) << ";\n";
   out << indent << var << ".offset = offsetof(" << owner << ", " << m << ");\n";
   if (t == "radial" || t == "vector" || t == "polygon" || t == "list") {
@@ -263,6 +338,9 @@ int main(int argc, char** argv) {
         const bool fields = d.kind == "Measure";
         const std::string scope = fields ? d.json.value("scope", "") : "frame";
         if (scope != "view" && scope != "eye" && scope != "frame") fail(d, "\"scope\" must be view, eye or frame");
+        if (fields) {
+          for (const auto& f : d.json.at("fields")) check_field(d, f);
+        }
         d.hash = fnv1a(Json{{"fields", d.json.at("fields")}, {"scope", scope}}.dump());
         if (d.text.find(")oijson\"") != std::string::npos) fail(d, "contains the text )oijson\"");
         defs.push_back(std::move(d));
@@ -302,7 +380,7 @@ int main(int argc, char** argv) {
         const std::string t = cpp_type(d, f, nested, "  ");
         members << "  " << t << " " << member(d, f.at("id"))
                 << (f.value("type", "") == "number" ? " = kNaN" : f.value("type", "") == "label" ? " = kNoLabel" : "") << ";";
-        if (f.contains("units")) members << "  ///< " << f["units"].get<std::string>();
+        if (f.contains("units")) members << "  ///< " << (f["units"].is_string() ? f["units"].get<std::string>() : f["units"].dump());
         members << "\n";
       }
       std::string about = d.json.value("user", "");

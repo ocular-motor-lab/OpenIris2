@@ -5,13 +5,17 @@
   "scope": "view",
   "status": "proposed",
   "user": "Where the center of the iris is in the image.",
-  "developer": "Center of the iris, image coordinates (SPEC 10.4).",
+  "developer": "Center of the iris, image coordinates (SPEC 10.4). Positions are pixels of the frame the pipeline sees, turned and flipped by the camera's mounting (SPEC 9.1): x right, y down, the top-left pixel's center (0, 0).",
   "fields": [
     {
       "id": "center",
       "name": "Iris center",
       "type": "point",
-      "units": "px"
+      "units": "px",
+      "signs": {
+        "x": "+ right",
+        "y": "+ down"
+      }
     }
   ]
 }

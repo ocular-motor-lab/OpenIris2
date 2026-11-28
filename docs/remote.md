@@ -131,7 +131,8 @@ After `remote.subscribe`:
 
 Events include commands, settings edits, and state changes (`source: "state"`), and the analysis
 components' events with their `type` and fields (`data`). `time` is when an event was decided,
-`happened` when it happened (host clock): a saccade's start is dated back to its onset. Every
+`happened` when it happened (both on the engine's own clock, `host_time`): a saccade's start is dated back to its onset,
+which `data.onset_t` has on the camera's clock (`hw_timestamp`). Every
 start gets an end; an end cut short says why in `data.ended` (`lost`, `too_long`, `interrupted`).
 
 With `settings: true`, every change of a setting's value, whoever made it:
@@ -171,7 +172,8 @@ With `status: 4`, the `status` command's reply as a `status` notification four t
 
 One flat JSON object per sample, keyed like the recording's samples file
 ([file-formats.md](file-formats.md#samples-_samplestsv)): timing, then each output's status and
-fields, named from the output's ID. `null` for values not measured.
+fields, named from the output's ID. `null` for values not measured. `hw_timestamp` is the camera's own clock (s) and
+`host_time` the engine's own (s since the program started: [SPEC 9.5](spec/SPEC.md#95-clocks)).
 
 ```json
 {"frame_number": 4567, "source_position": -1, "hw_timestamp": 4.567000, "host_time": 1234.567800,

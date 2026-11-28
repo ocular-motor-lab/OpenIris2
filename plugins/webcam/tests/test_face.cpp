@@ -69,6 +69,10 @@ TEST_CASE("head pose: the generic face projected at a known pose comes back") {
   const auto right = project_head({Status::Good, 20, 0, 0, 0, 0, 600}, w, h, fov);
   REQUIRE(ahead[2].x < ahead[0].x);
   REQUIRE(right[0].x - right[2].x < ahead[0].x - ahead[2].x);
+  // The image's center is ((w - 1) / 2, (h - 1) / 2), as everywhere (pixel centers at integers, SPEC 9.1): a frontal face's outer eye corners,
+  // ±45 mm and level with the axis, are symmetric about it.
+  REQUIRE((ahead[2].x + ahead[3].x) / 2 == Approx((w - 1) / 2.0).margin(1e-9));
+  REQUIRE(ahead[2].y == Approx((h - 1) / 2.0).margin(1e-9));
   const auto up = project_head({Status::Good, 0, 15, 0, 0, 0, 600}, w, h, fov);
   REQUIRE(up[0].y - up[2].y < ahead[0].y - ahead[2].y);
 

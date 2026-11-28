@@ -95,8 +95,6 @@ class GlintBlobStage : public Stage {
     GlintsMeasure out;
     GlintFindParams p;
     p.threshold = s.get(threshold_[e]);
-    p.min_diameter = s.get(min_diameter_[e]);
-    p.max_diameter = s.get(max_diameter_[e]);
     p.blur = s.get(blur_);
     const int max_count = s.get(max_count_);
     const std::string& pick = s.get(pick_);
@@ -112,6 +110,10 @@ class GlintBlobStage : public Stage {
     // try: a head that moved since, or a typical eye before a calibration, can put it farther off than the search is wide, and P1 is the very thing the slip and the
     // eye's center are found from, so with no glint there the pupil's neighborhood is looked at too.
     const GlintSearch where = glint_search(v, globe_of_, head_, search_, pupil);
+    // The glint's size range is in mm at the eye, as the globe in view scales it: in pixels of this view's image. With no scale there is no limit.
+    p.min_diameter = std::max(0.0, px_at_eye(s.get(min_diameter_[e]), where.mm_per_px));
+    p.max_diameter = px_at_eye(s.get(max_diameter_[e]), where.mm_per_px);
+    if (!(p.max_diameter > 0)) p.max_diameter = std::hypot(image.frame->width(), image.frame->height());  // no limit: the frame's diagonal
     std::array<Point, kMaxGlints> circles{};
     int n_circles = 0;
     bool by_pattern = false;
@@ -238,23 +240,24 @@ class GlintBlobStage : public Stage {
   /// The glints' size range (UI-SPEC 13.3), per eye: the narrowest and widest a bright spot can be to be a glint. Its previews draw both round the first glint.
   static std::pair<EyeParam<double>, EyeParam<double>> declare_glint_size(Settings& s, const std::string& prefix) {
     using Size = Preview::Size;
-    auto part = [&](const char* name, const char* label, double def, double min, const char* help, Preview preview) {
+    auto part = [&](const char* name, const char* label, double def, double min, double max, const char* help, Preview preview) {
       ParamDesc d;
       d.path = prefix + name;
       d.label = label;
       d.type = ParamType::Double;
       d.default_value = def;
       d.min = min;
-      d.max = 100;
-      d.units = "px";
+      d.max = max;
+      d.units = "mm";
       d.help = help;
       d.preview = std::move(preview);
       return s.declare_per_eye_param<double>(std::move(d));
     };
-    auto smallest = part("min_diameter", "Smallest glint", 1.5, 0, "A bright spot narrower than this isn't a glint (0: any).",
+    // In mm at the eye (settings-in-mm): the sizes the pixels were, 1.5 and 40 px, at the scale the defaults were made at (kSizeDefaultsMmPerPx).
+    auto smallest = part("min_diameter", "Smallest glint", 1.5 * kSizeDefaultsMmPerPx, 0, 5, "A bright spot narrower than this isn't a glint (0: any). In mm at the eye, as the globe in view scales them (the head's pose, the calibration's and the slip's).",
                          Preview::range({{}, Size::Diameter}, {"max_diameter", Size::Diameter}, "oi/glints"));
-    auto largest = part("max_diameter", "Largest glint", 40, 1,
-                        "A bright region or spot wider than this isn't a glint: the lid's skin or the sclera, lit by the light. Regions a lash apart count as one.",
+    auto largest = part("max_diameter", "Largest glint", 40 * kSizeDefaultsMmPerPx, 0.05, 5,
+                        "A bright region or spot wider than this isn't a glint: the lid's skin or the sclera, lit by the light. Regions a lash apart count as one. In mm at the eye, as the globe in view scales them.",
                         Preview::range({"min_diameter", Size::Diameter}, {{}, Size::Diameter}, "oi/glints"));
     GroupDesc size;  // one range, drawn as one slider with two handles
     size.path = prefix + "size";

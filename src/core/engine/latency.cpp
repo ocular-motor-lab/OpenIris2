@@ -226,7 +226,7 @@ LatencySimulationSource::LatencySimulationSource(LatencySimulation sim) : state_
 LatencySimulationSource::~LatencySimulationSource() { detach(); }
 
 std::vector<CameraInfo> LatencySimulationSource::cameras() const {
-  return {{"latency test camera", FrameRole::Eye, state_->sim.width, state_->sim.height, state_->sim.camera_rate}};
+  return {{"latency test camera", FrameRole::Eye, state_->sim.width, state_->sim.height, state_->sim.camera_rate, false, CameraClock::Simulated}};
 }
 
 Capabilities LatencySimulationSource::capabilities() const {

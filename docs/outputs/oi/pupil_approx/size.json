@@ -11,13 +11,15 @@
       "id": "area",
       "name": "Approximate area",
       "type": "number",
-      "units": "px²"
+      "units": "px²",
+      "signs": "none"
     },
     {
       "id": "diameter",
       "name": "Approximate diameter",
       "type": "number",
       "units": "px",
+      "signs": "none",
       "help": "Diameter of a circle with the same area."
     }
   ]

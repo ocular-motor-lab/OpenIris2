@@ -572,3 +572,8 @@ in the spec and the code. Quotes of the PI in italics. "Revises [D12](012-slug.m
 | [D518](518-eye-outputs-by-prefix-gaze-in-the-world.md) | 2026-11-27 | Outputs named by what they say: eye in the head, gaze in the world, exact conjugate and vergence, record version 6 | 20; 8.7; SPEC 10.1; UI-SPEC 6.1 |
 | [D519](519-the-pipeline-never-sees-a-mirror.md) | 2026-11-27 | The pipeline never sees a mirror: the flip is a correction on the frames, like rotation | 8.9; 8.14; 8.15 |
 | [D520](520-the-columns-beside-the-values-record-only-what-needs-the-images.md) | 2026-11-27 | The columns beside the values: a recording carries only what needs the frame's images; the rest is said once or worked out | SPEC 10.7; 8.8; 3.1 |
+| [D521](521-pixels-one-convention-in-the-frame-the-pipeline-sees.md) | 2026-11-27 | Pixel coordinates: one convention, in the frame the pipeline sees | SPEC 9.1 |
+| [D522](522-clocks-two-a-wall-clock-anchor-and-each-cameras-kind.md) | 2026-11-27 | Clocks: the engine's and the camera's, a wall-clock anchor, and each camera's clock kind | SPEC 9.5; 3.9 |
+| [D523](523-settings-units-seconds-mm-at-the-eye-px-for-filters.md) | 2026-11-27 | Units of settings: seconds, millimeters at the eye, pixels for filters, one spelling | 8.12; DPI-SPEC 8 |
+| [D524](524-every-column-says-its-unit-and-its-sign-and-a-test-checks-the-sign.md) | 2026-11-27 | Every column says its unit and its sign, and a test checks the sign | 3.7; outputs README |
+| [D525](525-radians-point-px-target-roll.md) | 2026-11-27 | Four small conventions: degrees everywhere, no `point_px`, a Fick target, a camera's roll is its pose's | SPEC 9.2; 9.3; OMLAB-SPEC 4 |

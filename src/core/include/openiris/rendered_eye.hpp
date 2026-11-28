@@ -72,7 +72,6 @@ struct RenderedCameraParams {
   double distance = 70.0;      ///< mm from the eye's center of rotation (virtual position, with a mirror).
   double azimuth = 0.0;        ///< deg, where the camera is seen from the eye, + to the subject's right.
   double elevation = -10.0;    ///< deg, + above the eye.
-  double roll = 0.0;           ///< deg, the image turned clockwise as displayed.
   double focal_length = 8.0;   ///< mm
   double pixel_size = 6.0;     ///< µm
   /// Set: the camera's pose in the rig's frame (PLUGINS-SPEC 8.14) in place of distance, azimuth,
@@ -174,7 +173,7 @@ int rendered_camera_height(const RenderedEyeParams& p, int camera);
 /// What a camera actually uses once the presets are applied.
 struct RenderedRig {
   bool mirror = true;
-  double distance = 70, azimuth = 0, elevation = -10, roll = 0, focal_length = 8, pixel_size = 6;
+  double distance = 70, azimuth = 0, elevation = -10, focal_length = 8, pixel_size = 6;
   int leds = 1;
   std::array<RenderedLed, 4> led{};
   double led_radius = 1.5;

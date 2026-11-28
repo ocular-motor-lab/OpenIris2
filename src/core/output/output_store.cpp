@@ -396,6 +396,7 @@ struct Flattener {
   FieldColumn base;  // output, instance, eye, analysis
 
   const FieldDef* list = nullptr;  // while flattening a list's items
+  std::string field_path;          // the path of the field being flattened: its columns' paths start with it
 
   void add(const FieldDef& f, const std::string& path, ScalarType scalar, std::size_t at, int length = 1,
            std::ptrdiff_t count_offset = -1, int item = -1) {
@@ -403,7 +404,10 @@ struct Flattener {
     c.list = item >= 0 ? list : nullptr;
     c.field = &f;
     c.path = path;
-    c.units = f.units;
+    // The column's part of its field ("x", "center.y", "" for a one-column field): its unit and its sign.
+    const std::string part = path.size() > field_path.size() ? path.substr(field_path.size() + 1) : std::string();
+    c.units = f.units_of(part);
+    c.signs = f.sign_of(part);
     c.scalar = scalar;
     c.offset = at;
     c.length = length;
@@ -420,6 +424,12 @@ struct Flattener {
   /// One field at block offset `at`. Inside a list, `count_offset` is the list's count and `item`
   /// the item's place.
   void field(const FieldDef& f, const std::string& path, std::size_t at, std::ptrdiff_t count_offset = -1, int item = -1) {
+    struct Restore {
+      std::string& ref;
+      std::string saved;
+      ~Restore() { ref = std::move(saved); }
+    } restore{field_path, field_path};
+    field_path = path;
     switch (f.type) {
       case FieldType::Number: add(f, path, ScalarType::Float64, at, 1, count_offset, item); return;
       case FieldType::Label: add(f, path, ScalarType::Int32, at, 1, count_offset, item); return;
@@ -526,6 +536,8 @@ nlohmann::json field_json(const FieldDef& f) {
   nlohmann::json j = {{"id", f.id},         {"name", f.name},
                       {"units", f.units},   {"type", to_string(f.type)},
                       {"offset", f.offset}, {"capacity", f.capacity}};
+  if (!f.part_units.empty()) j["part_units"] = f.part_units;
+  if (!f.signs.empty()) j["signs"] = f.signs;
   if (!f.size_setting.empty()) {
     j["size_setting"] = f.size_setting;
     j["size_default"] = f.size_default;
@@ -549,6 +561,8 @@ FieldDef field_from_json(const nlohmann::json& j) {
   f.id = j.at("id").get<std::string>();
   f.name = j.value("name", f.id);
   f.units = j.value("units", "");
+  f.part_units = j.value("part_units", std::map<std::string, std::string>{});
+  f.signs = j.value("signs", std::map<std::string, std::string>{});
   f.type = field_type_named(j.at("type").get<std::string>());
   f.offset = j.at("offset").get<std::size_t>();
   f.capacity = j.value("capacity", 1);

@@ -7,6 +7,7 @@
 #include <random>
 #include <vector>
 
+#include "openiris/eye_model.hpp"
 #include "openiris/pupil.hpp"
 #include "openiris/synthetic.hpp"
 
@@ -298,6 +299,10 @@ GlintsMeasure measure_glints(const Rendered& r, int max_count = 2) {
   stage->declare(glints);
   const auto layout = SampleLayout::build({first.take(), glints.take()}, {Eye::Left});
   s.set("pipeline.glints.blob.max_count", std::int64_t{max_count});
+  // The glint's sizes are in mm at the eye (D523), and the drawn eye has no scale of its own: the sizes the pixels were (1.5 and 40 px), at the rig's.
+  const double mm_per_px = eye_view(s.snapshot()->rig_ptr()->camera(0), 0).mm_per_px;
+  REQUIRE(s.set("pipeline.glints.blob.min_diameter", 1.5 * mm_per_px).empty());
+  REQUIRE(s.set("pipeline.glints.blob.max_diameter", 40.0 * mm_per_px).empty());
   const EyeImage img{r.frame.get(), Eye::Left, {}, {}};
   auto sample = SampleBlock::make(layout);
   const PupilMeasure approx = approximate_pupil(img, PupilParams{});

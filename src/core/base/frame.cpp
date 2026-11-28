@@ -17,6 +17,25 @@ const char* to_string(FrameRole role) {
   return "other";
 }
 
+const char* to_string(CameraClock clock) {
+  switch (clock) {
+    case CameraClock::Hardware: return "hardware";
+    case CameraClock::Simulated: return "simulated";
+    case CameraClock::File: return "file";
+    case CameraClock::Arrival: return "arrival";
+    case CameraClock::ARKit: return "arkit";
+    case CameraClock::Varjo: return "varjo";
+  }
+  return "hardware";
+}
+
+CameraClock camera_clock_named(const std::string& name) {
+  for (CameraClock c : {CameraClock::Hardware, CameraClock::Simulated, CameraClock::File, CameraClock::Arrival, CameraClock::ARKit, CameraClock::Varjo}) {
+    if (name == to_string(c)) return c;
+  }
+  throw std::invalid_argument("\"" + name + "\" isn't a camera clock (hardware, simulated, file, arrival, arkit, varjo)");
+}
+
 const char* to_string(PixelFormat format) {
   switch (format) {
     case PixelFormat::Gray8: return "gray8";

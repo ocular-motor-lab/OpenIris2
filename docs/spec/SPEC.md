@@ -497,12 +497,23 @@ for other conventions. Some users will prefer other conventions. The converters 
 
 ### 9.1 Image coordinates (raw data)
 
-The OpenCV convention:
+The OpenCV convention, of the frame the pipeline sees:
 
 - **Units:** pixels, with sub-pixel precision.
-- **Origin:** the top-left corner of the image. **x to the right, y down.**
-- **Pixel centers at integer coordinates:** (0, 0) is the center of the top-left pixel.
-- **Always full-sensor coordinates,** never relative to an ROI. The ROI itself is saved per frame.
+- **Axes:** **x to the right, y down,** from the top-left of the image.
+- **Pixel centers at integer coordinates:** the center of the top-left pixel is (0, 0), so integers are
+  pixel centers and an image `w` × `h` has its center at ((w − 1) / 2, (h − 1) / 2). Every step and plugin
+  uses it, the face's head pose included. [D521](../decisions/521-pixels-one-convention-in-the-frame-the-pipeline-sees.md)
+- **The frame the pipeline sees is the camera's, turned and flipped by its mounting:** clockwise by
+  `rig.camera<N>.rotation`, then left to right when `rig.camera<N>.mirror` (a camera behind a hot mirror), in
+  one pass at the grab ([D519](../decisions/519-the-pipeline-never-sees-a-mirror.md)). A step, a view, a model
+  and a recording never see the sensor's own axes or a mirror. The sidecar's `source.cameras[]` records each
+  camera's `rotation` and `mirror`, so a position maps back to the sensor by undoing the flip, then the turn;
+  a session made from a recording has rotation 0 and no mirror, and the recording's sidecar has them.
+- **Full-sensor coordinates, never relative to an ROI:** a position is on the whole sensor's image as
+  turned and flipped, whatever window the camera sent. The ROI itself is saved per frame, in the same
+  coordinates (`roi_x`, `roi_y` of `_frames.tsv`: the turned frame); the hardware ROI settings of a
+  camera (`source.spinnaker.camera<N>.roi.*`) are in the sensor's own axes.
 - **Per camera:** raw data always names the camera it came from.
 - **Angles** in the image are measured from +x toward +y, which is clockwise as the image is shown
   on screen.
@@ -516,10 +527,10 @@ Up is −z and the subject's left is −y.
 
 | Frame | Axes | Units | Where it appears |
 |---|---|---|---|
-| **Camera** | OpenCV: x right, y down, z forward (out of the lens). A camera that faces forward has its x = the head's y, its y = z, its z = x: a relabeling, no signs | mm | Only in calibration files (intrinsics, extrinsics) |
+| **Camera** | OpenCV: x right, y down, z forward (out of the lens). A camera that faces forward has its x = the head's y, its y = z, its z = x: a relabeling, no signs | mm | Only in calibration files (intrinsics, extrinsics) and the eye model's camera (`oi/model/eye`) |
 | **Head** | x forward, y right, z down. Origin between the eyes. | mm | All calibrated eye data, **including each eye's line of sight** (`oi/eye/direction`) |
 | **World/rig** | Same axes as the head at its reference position (z down is gravity's) | mm | Head position and orientation; **gaze** (`oi/gaze`: the head's orientation times the eye's in the head) |
-| **Screen** | Origin at screen center, x right, y up (like gaze's h and v) | mm, and pixels (origin top-left, y down) | Gaze on the screen. No degrees: the head frame's angles are the degrees ([PLUGINS-SPEC 8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head)). |
+| **Screen** | Origin at screen center, x right, y up (like gaze's h and v) | mm | Gaze on the screen. No degrees: the head frame's angles are the degrees ([PLUGINS-SPEC 8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head)). No pixels: a screen's pixels are the stimulus program's. |
 
 Typed numbers follow the frame: `rig.camera<N>.x`, `.y`, `.z` and `rig.lights` are in it (a camera 30 mm
 below the eye is z = +30; to the subject's right of it, y = +); the angles people type (`yaw`, `pitch`,
@@ -551,6 +562,31 @@ The client and reader libraries convert to common other conventions, for example
 (left-handed, y up), `to_opengl()` (right-handed, y up), and screen coordinates for PsychoPy and
 Psychtoolbox. *Not built:* the clients (Python, MATLAB, C) have no converters yet, and there are
 no reader libraries ([15.3](#153-data-files)).
+
+### 9.5 Clocks
+
+Two clocks, a time of day, and the cameras' own frame numbers
+([D522](../decisions/522-clocks-two-a-wall-clock-anchor-and-each-cameras-kind.md)):
+
+- **`host_time`** is the engine's own clock: seconds since the program started, not since the
+  recording began and not the time of day. Everything the engine stamps is on it, in every file and
+  stream: samples, `_frames.tsv`, events, the log, the calibration record.
+- **`hw_timestamp`** is the camera's own clock, in seconds, and what it measures differs by source;
+  each camera's `clock` in the sidecar's `source.cameras[]` says which: `hardware` (the camera's own
+  counter, free-running on its own epoch: a Teledyne camera's), `simulated` (a simulation's time from 0:
+  the rendered and synthetic eyes), `file` (a frame's place in a video file over its frame rate),
+  `arrival` (when the frame reached the program: a camera with no clock of its own, a webcam), `arkit`
+  (ARKit's: an OMLab Mobile recording), `varjo` (a headset's). A played recording has the clock of the
+  camera that was recorded.
+- **The time of day** is the sidecar's `host_time_zero`: the wall clock with its UTC offset at
+  `host_time` = 0 (`2026-11-27T14:32:07.250-08:00`), so a sample's time of day is `host_time_zero` plus its
+  `host_time`; `started` and `finished` are written the same way.
+- **The camera's frame numbers** stay recorded: `frame_number` is the camera's own count of its frames
+  (a hardware counter where it has one, counted from the first frame the session saw; a gap is frames lost),
+  and `source_position` where the frame is in the file that plays (−1 live), in `_samples.tsv` and, per
+  camera, in `_frames.tsv`.
+- **An event's moment is on both clocks:** `host_time` and `happened_time` are on the engine's,
+  `data.onset_t` on the camera's.
 
 ## 10. Measures
 

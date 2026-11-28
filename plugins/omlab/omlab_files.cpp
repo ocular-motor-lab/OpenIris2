@@ -272,8 +272,11 @@ bool target_at(const std::vector<Trial>& trials, double t, double& h, double& v)
     x += std::cos(tr.direction_deg * kRadPerDeg) * s;
     y += std::sin(tr.direction_deg * kRadPerDeg) * s;
   }
+  // The app puts a target at d·tan(x°) across and d·tan(y°) along from the screen's center, each axis on its own, y down. The Fick angles
+  // of the line of sight to it (SPEC 9.3: horizontal first, then vertical from there; oi/target is Fick, as the calibration's targets
+  // and gaze are): h = x°, and v is y° (up) along the way the target is turned to the side, atan(tan(y°) cos(x°)).
   h = x;
-  v = -y;  // the app's y is down
+  v = std::atan(std::tan(-y * kRadPerDeg) * std::cos(x * kRadPerDeg)) * kDegPerRad;  // the app's y is down
   return true;
 }
 

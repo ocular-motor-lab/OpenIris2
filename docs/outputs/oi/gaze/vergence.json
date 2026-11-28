@@ -11,19 +11,22 @@
       "id": "h",
       "name": "Horizontal vergence",
       "type": "number",
-      "units": "deg"
+      "units": "deg",
+      "signs": "+ converge"
     },
     {
       "id": "v",
       "name": "Vertical vergence",
       "type": "number",
-      "units": "deg"
+      "units": "deg",
+      "signs": "+ left higher"
     },
     {
       "id": "t",
       "name": "Torsional vergence",
       "type": "number",
-      "units": "deg"
+      "units": "deg",
+      "signs": "+ incyclovergence"
     }
   ]
 }

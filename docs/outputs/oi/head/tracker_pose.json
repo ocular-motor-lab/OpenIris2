@@ -10,13 +10,24 @@
     {
       "id": "quaternion",
       "name": "Head orientation, the tracker's",
-      "type": "quaternion"
+      "type": "quaternion",
+      "signs": {
+        "w": "none",
+        "x": "+ clockwise (w > 0)",
+        "y": "+ up (w > 0)",
+        "z": "+ right (w > 0)"
+      }
     },
     {
       "id": "euler",
       "name": "Head orientation, the tracker's, angles",
       "type": "euler",
       "units": "deg",
+      "signs": {
+        "z": "+ right",
+        "y": "+ up",
+        "x": "+ clockwise"
+      },
       "axis_names": {
         "z": "Yaw",
         "y": "Pitch",
@@ -27,7 +38,12 @@
       "id": "position",
       "name": "Head position, the tracker's",
       "type": "vector3",
-      "units": "mm"
+      "units": "mm",
+      "signs": {
+        "x": "+ forward",
+        "y": "+ right",
+        "z": "+ down"
+      }
     }
   ]
 }

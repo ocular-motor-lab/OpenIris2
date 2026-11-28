@@ -97,7 +97,7 @@ PosePoints project_head(const HeadMeasure& pose, int width, int height, double f
     const double X = v[0] - pose.x;
     const double Y = -v[1] - pose.y;
     const double Z = -v[2] + pose.z;
-    out[i] = {f * X / Z + width / 2.0, f * Y / Z + height / 2.0};
+    out[i] = {f * X / Z + (width - 1) / 2.0, f * Y / Z + (height - 1) / 2.0};  // the image's center: pixel centers at integers (SPEC 9.1)
   }
   return out;
 }
@@ -114,7 +114,7 @@ HeadMeasure head_pose(const PosePoints& points, int width, int height, double fo
     image.emplace_back(points[i].x, points[i].y);
   }
   const double f = width / 2.0 / std::tan(fov_deg / kDegPerRad / 2);
-  const cv::Matx33d camera(f, 0, width / 2.0, 0, f, height / 2.0, 0, 0, 1);
+  const cv::Matx33d camera(f, 0, (width - 1) / 2.0, 0, f, (height - 1) / 2.0, 0, 0, 1);  // the image's center: pixel centers at integers (SPEC 9.1)
   cv::Mat rvec, tvec;
   try {
     if (!cv::solvePnP(model, image, camera, cv::noArray(), rvec, tvec, false, cv::SOLVEPNP_ITERATIVE)) return h;
@@ -602,7 +602,7 @@ class FaceMediaPipeStage : public FrameSetStage {
     if (const auto& r = engine_->last_region()) {
       face.search_center = {r->cx + ox, r->cy + oy};
       face.search_size = r->size;
-      face.search_angle = r->angle;
+      face.search_angle = r->angle * kDegPerRad;  // the search square is turned in degrees, as every angle in a sample
     }
     if (!found.found) {
       // No eye regions this frame: the eye stages see no face (face/detection says so).

@@ -1650,28 +1650,28 @@ RenderedRig rendered_rig(const RenderedEyeParams& p, int camera) {
   const auto& cam = p.cameras[static_cast<std::size_t>(std::clamp(camera, 0, kRenderedMaxCameras - 1))];
   switch (p.setup) {
     case RenderedSetup::Goggles:
-      r = {true, 70, 0, -10, 0, 8, 6};
+      r = {true, 70, 0, -10, 8, 6};
       r.led_radius = 1.5;
       break;
     case RenderedSetup::Headset:
-      r = {false, 45, 20 * temporal, -30, 0, 2.5, 3};
+      r = {false, 45, 20 * temporal, -30, 2.5, 3};
       r.led_radius = 1.5;
       offset = 8;
       break;
     case RenderedSetup::Desk:
-      r = {false, 500, 4 * nasal, -15, 0, 50, 5.5};
+      r = {false, 500, 4 * nasal, -15, 50, 5.5};
       r.led_radius = 6;
       light_distance = 480;
       offset = 10;
       break;
     case RenderedSetup::Dpi:
-      r = {false, 380, 0, 0, 0, 50, 3.45};
+      r = {false, 380, 0, 0, 50, 3.45};
       r.led_radius = 5;
       light_distance = 300;
       offset = 16;
       break;
     case RenderedSetup::Custom:
-      r = {cam.mirror, cam.distance, cam.azimuth, cam.elevation, cam.roll, cam.focal_length, cam.pixel_size};
+      r = {cam.mirror, cam.distance, cam.azimuth, cam.elevation, cam.focal_length, cam.pixel_size};
       r.led_radius = p.led_radius;
       light_distance = 0.6 * cam.distance;
       break;
@@ -1679,7 +1679,7 @@ RenderedRig rendered_rig(const RenderedEyeParams& p, int camera) {
   if (both && p.setup != RenderedSetup::Custom) {
     // One camera for both eyes: on the midline, 55 cm away and 15° below, a lens that fits both
     // eyes on the sensor (about 0.1 mm per pixel), its LED beside it.
-    r = {false, 550, 0, -15, 0, 30, 5.5};
+    r = {false, 550, 0, -15, 30, 5.5};
     r.led_radius = 6;
     light_distance = 530;
     offset = 6;
@@ -1697,7 +1697,7 @@ RenderedRig rendered_rig(const RenderedEyeParams& p, int camera) {
     const double forward = kBarDistance * std::cos(kBarBelow * kRadPerDeg);
     const BarPlace at = bar_place(camera <= 2 ? 0.0 : temporal * forward * std::tan(kBarSideAngle * kRadPerDeg), 0.0);
     const double lens = camera == 0 ? 12.5 : camera <= 2 ? 125 : 45;
-    r = {false, at.distance, at.azimuth, at.elevation, 0, lens, kBarPixel};
+    r = {false, at.distance, at.azimuth, at.elevation, lens, kBarPixel};
   }
   const double az = r.azimuth, el = r.elevation;
   switch (p.lights) {
@@ -1739,7 +1739,7 @@ RenderedRig rendered_rig(const RenderedEyeParams& p, int camera) {
   }
   // Its pose in the rig's frame (PLUGINS-SPEC 8.14), the one way it's drawn and read: given (a
   // preview's), or from the place above, seen from the eye it sees `ipd` / 2 to its side (or the
-  // point between the eyes), aimed at that eye's pupil, its image turned by `roll`.
+  // point between the eyes), aimed at that eye's pupil, upright (no roll: a camera that is turned is a rig's, `posed`).
   if (p.setup == RenderedSetup::Custom && cam.posed) {
     r.position = cam.position;
     r.forward = cam.forward;
@@ -1753,13 +1753,10 @@ RenderedRig rendered_rig(const RenderedEyeParams& p, int camera) {
     V3 right0 = V3{0, -1, 0};  // straight up or down: the subject's left
     if (norm(cross(fwd, V3{0, 0, -1})) >= 1e-9) right0 = normalize(cross(fwd, V3{0, 0, -1}));  // level: fwd × up
     const V3 down0 = cross(fwd, right0);
-    const double cr = std::cos(r.roll * kRadPerDeg), sr = std::sin(r.roll * kRadPerDeg);
-    V3 right = cr * right0 - sr * down0;
-    const V3 down = sr * right0 + cr * down0;
     r.position = {.x = pos.x, .y = pos.y, .z = pos.z};
     r.forward = {.x = fwd.x, .y = fwd.y, .z = fwd.z};
-    r.right = {.x = right.x, .y = right.y, .z = right.z};
-    r.down = {.x = down.x, .y = down.y, .z = down.z};
+    r.right = {.x = right0.x, .y = right0.y, .z = right0.z};
+    r.down = {.x = down0.x, .y = down0.y, .z = down0.z};
   }
   return r;
 }
@@ -2614,7 +2611,7 @@ std::vector<CameraInfo> RenderedEyeSource::cameras() const {
     else name += to_string(eyes[0].eye);
     if (p.rig == RenderedCameraRig::ThreePerEye && !p.given) name += " " + std::to_string(c % 3 + 1);
     if (p.rig == RenderedCameraRig::Five && !p.given && c > 0) name += c <= 2 ? " close-up" : " side";
-    out.push_back({name, FrameRole::Eye, rendered_camera_width(p, c), rendered_camera_height(p, c), rate});
+    out.push_back({name, FrameRole::Eye, rendered_camera_width(p, c), rendered_camera_height(p, c), rate, false, CameraClock::Simulated});
   }
   return out;
 }
@@ -2724,8 +2721,9 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
   settings.declare_double(p + "eyes_wider", d.eyes_wider, -20, 20, "mm",
                           "How much farther apart the subject's eyes are than ipd, where the rig expects them.");
   Settings::section("Image");
-  settings.declare_double(p + "noise", d.noise, 0, 30, "gray levels", "Standard deviation of the sensor noise.");
-  settings.declare_double(p + "blur", d.blur, 0, 5, "px", "Blur of the camera's optics (Gaussian σ).");
+  settings.declare_double(p + "noise", d.noise, 0, 30, "gray level", "Standard deviation of the sensor noise.");
+  settings.declare_double(p + "blur", d.blur, 0, 5, "px",
+                          "Blur of the camera's optics: a Gaussian of this σ, in pixels (a filter on the image, so in px, not mm).");
   settings.declare_int(p + "samples", d.samples, 1, 8, "",
                        "Rays per side of a pixel at edges (the pupil's, the lids', the reflections'): 4 gives 16.");
   {

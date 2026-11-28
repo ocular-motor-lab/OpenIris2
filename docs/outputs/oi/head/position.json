@@ -11,7 +11,12 @@
       "id": "position",
       "name": "Head position",
       "type": "vector3",
-      "units": "mm"
+      "units": "mm",
+      "signs": {
+        "x": "+ forward",
+        "y": "+ right",
+        "z": "+ down"
+      }
     }
   ]
 }

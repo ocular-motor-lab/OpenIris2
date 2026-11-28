@@ -5,7 +5,7 @@
   "scope": "view",
   "status": "proposed",
   "user": "The bright reflections of the lights on the eye.",
-  "developer": "Reflections found in the image: position and size. They are all the cornea's reflections of the lights (P1, SPEC 10.3); the dim ones inside the pupil are `dpi/p4`'s. **Slot k is light k** when the eye model's arrangement is laid on the bright spots (glints.blob with search = model, PLUGINS-SPEC 8.5.3): the lights' glints are found together, and a light whose glint isn't found leaves its slot NaN (the slots are not packed), so the number of a slot is the number of the light in the rig's `lights`; the bright spots that fit no light are not given. **With no light known** (a blob search around the pupil, no eye model) the slots are the bright spots by nearness to the pupil, the nearest first, and carry no light number. Which of the two a recording has is its glint step's `search` setting (in the sidecar's settings). The pattern's center, which a step that wants one point reads (`glints_center`, glint_pattern.hpp), is the mean of the glints' positions: the lights', or, with one glint (`max_count` 1, as DPI sets it), that glint's. With one light it is that one reflection's center.",
+  "developer": "Reflections found in the image: position and size. They are all the cornea's reflections of the lights (P1, SPEC 10.3); the dim ones inside the pupil are `dpi/p4`'s. **Slot k is light k** when the eye model's arrangement is laid on the bright spots (glints.blob with search = model, PLUGINS-SPEC 8.5.3): the lights' glints are found together, and a light whose glint isn't found leaves its slot NaN (the slots are not packed), so the number of a slot is the number of the light in the rig's `lights`; the bright spots that fit no light are not given. **With no light known** (a blob search around the pupil, no eye model) the slots are the bright spots by nearness to the pupil, the nearest first, and carry no light number. Which of the two a recording has is its glint step's `search` setting (in the sidecar's settings). The pattern's center, which a step that wants one point reads (`glints_center`, glint_pattern.hpp), is the mean of the glints' positions: the lights', or, with one glint (`max_count` 1, as DPI sets it), that glint's. With one light it is that one reflection's center. Positions are pixels of the frame the pipeline sees, turned and flipped by the camera's mounting (SPEC 9.1): x right, y down, the top-left pixel's center (0, 0).",
   "fields": [
     {
       "id": "glints",
@@ -22,13 +22,18 @@
           "id": "position",
           "name": "Position",
           "type": "point",
-          "units": "px"
+          "units": "px",
+          "signs": {
+            "x": "+ right",
+            "y": "+ down"
+          }
         },
         {
           "id": "size",
           "name": "Size",
           "type": "number",
           "units": "px",
+          "signs": "none",
           "help": "Equivalent diameter of the reflection."
         }
       ]

@@ -5,13 +5,17 @@
   "scope": "view",
   "status": "proposed",
   "user": "The corners of the eye and the highest and lowest points of the lids.",
-  "developer": "Landmarks of the palpebral fissure, image coordinates (SPEC 10.5, optional extension).",
+  "developer": "Landmarks of the palpebral fissure, image coordinates (SPEC 10.5, optional extension). Positions are pixels of the frame the pipeline sees, turned and flipped by the camera's mounting (SPEC 9.1): x right, y down, the top-left pixel's center (0, 0).",
   "fields": [
     {
       "id": "inner_corner",
       "name": "Inner corner",
       "type": "point",
       "units": "px",
+      "signs": {
+        "x": "+ right",
+        "y": "+ down"
+      },
       "help": "Medial canthus."
     },
     {
@@ -19,19 +23,31 @@
       "name": "Outer corner",
       "type": "point",
       "units": "px",
+      "signs": {
+        "x": "+ right",
+        "y": "+ down"
+      },
       "help": "Lateral canthus."
     },
     {
       "id": "upper_extreme",
       "name": "Highest point of the upper lid",
       "type": "point",
-      "units": "px"
+      "units": "px",
+      "signs": {
+        "x": "+ right",
+        "y": "+ down"
+      }
     },
     {
       "id": "lower_extreme",
       "name": "Lowest point of the lower lid",
       "type": "point",
-      "units": "px"
+      "units": "px",
+      "signs": {
+        "x": "+ right",
+        "y": "+ down"
+      }
     }
   ]
 }

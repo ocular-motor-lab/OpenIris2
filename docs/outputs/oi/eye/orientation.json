@@ -10,13 +10,24 @@
     {
       "id": "quaternion",
       "name": "Eye orientation",
-      "type": "quaternion"
+      "type": "quaternion",
+      "signs": {
+        "w": "none",
+        "x": "+ clockwise (w > 0)",
+        "y": "+ up (w > 0)",
+        "z": "+ right (w > 0)"
+      }
     },
     {
       "id": "euler",
       "name": "Eye angles",
       "type": "euler",
       "units": "deg",
+      "signs": {
+        "z": "+ right",
+        "y": "+ up",
+        "x": "+ clockwise"
+      },
       "axis_names": {
         "z": "Horizontal",
         "y": "Vertical",
@@ -28,6 +39,7 @@
       "name": "Listing torsion",
       "type": "number",
       "units": "deg",
+      "signs": "+ clockwise",
       "help": "The eye's torsion as a deviation from Listing's law, clockwise as the subject sees, zero straight ahead along the head's forward axis."
     }
   ]
