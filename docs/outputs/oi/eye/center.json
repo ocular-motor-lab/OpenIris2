@@ -3,7 +3,7 @@
   "name": "Eye's center",
   "kind": "measure",
   "scope": "view",
-  "status": "proposed",
+  "status": "draft",
   "user": "Where the eye's center of rotation is in the image, from a plugin's step that measures it (the DPI plugin's, from P1 and P4). It moves when the eye moves against the camera (the head in a chin rest, goggles or a headset slipping on the head), not when the eye turns: it tracks the slip. The slip estimator reads it when a step gives it.",
   "developer": "PLUGINS-SPEC 8.12, DPI-SPEC 9. Given only by a plugin's step (dpi.center: P1 - k (P4 - P1)); the core works the center out inside the slip estimator (head.slip) from the pupil and the first glint instead, q = (1 + k) glint - k pupil, and has no step of its own for it. Where it is is the center's image up to a constant (the lights' geometry): what tracks the slip is how it moves, against where the calibration saw it (oi/model/eye's center_seen_px). steady: the median over the step's window.",
   "quality": "The pupil's: how much of its edge was seen.",

@@ -15,7 +15,7 @@
 // from the live thread, the lowest-latency channel for gaze-contingent stimulus programs on
 // another computer. Each sample is one flat JSON object keyed like the samples file's columns
 // (decided 2026-11-09): {"frame_number": 1234, "hw_timestamp": 12.3456, ...,
-// "left_pupil_center_status": "good", "left_pupil_center_x": 183.36, "left_gaze_angles_h": 2.31};
+// "left_pupil_center_status": "good", "left_pupil_center_x": 183.36, "left_eye_angles_h": 2.31};
 // NaN is null. Without "outputs", the default stream outputs (default_stream_outputs()).
 //
 // Eye images (docs/remote.md): "remote.subscribe" {"images": {"rate", "eyes", "step", "format"}}

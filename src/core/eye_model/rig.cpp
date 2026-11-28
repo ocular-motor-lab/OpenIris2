@@ -11,6 +11,7 @@
 #include <nlohmann/json.hpp>
 
 #include "openiris/calibration.hpp"
+#include "openiris/euler.hpp"
 #include "openiris/eye_model.hpp"
 #include "openiris/eye_places.hpp"
 #include "openiris/frameset.hpp"
@@ -81,11 +82,11 @@ double CameraRig::focal_px_for(double mm, double depth) { return mm > 0 && depth
 namespace {
 /// The level right (horizontal, its axis × up) and down of a camera looking along `f`.
 void level_axes(const Vec3& f, Vec3& right0, Vec3& down0) {
-  double rx = f.y, ry = -f.x;  // f × up
+  double rx = -f.y, ry = f.x;  // f × up, up being -z
   const double rn = std::sqrt(rx * rx + ry * ry);
   if (rn < 1e-9) {  // straight up or down: the subject's left as its right
     rx = 0.0;
-    ry = 1.0;
+    ry = -1.0;
   } else {
     rx /= rn;
     ry /= rn;
@@ -96,9 +97,7 @@ void level_axes(const Vec3& f, Vec3& right0, Vec3& down0) {
 }  // namespace
 
 Pose rig_from_camera(const CameraRig& rig) {
-  const double cy = std::cos(rig.yaw * kRadPerDeg), sy = std::sin(rig.yaw * kRadPerDeg);
-  const double cp = std::cos(rig.pitch * kRadPerDeg), sp = std::sin(rig.pitch * kRadPerDeg);
-  const Vec3 forward = {.x = cp * cy, .y = -cp * sy, .z = sp};  // the subject's right is −y
+  const Vec3 forward = direction_of_angles(rig.yaw, rig.pitch);  // yaw + to the subject's right (+y), pitch + up (-z)
   Vec3 r0, d0;
   level_axes(forward, r0, d0);
   // Roll, clockwise as the camera sees: its right turns toward its down.
@@ -111,8 +110,7 @@ void set_camera_orientation(CameraRig& rig, const Vec3& forward, const Vec3& rig
   const double n = std::sqrt(forward.x * forward.x + forward.y * forward.y + forward.z * forward.z);
   if (!(n > 0)) return;
   const Vec3 f{.x = forward.x / n, .y = forward.y / n, .z = forward.z / n};
-  rig.pitch = std::asin(std::clamp(f.z, -1.0, 1.0)) / kRadPerDeg;
-  rig.yaw = std::atan2(-f.y, f.x) / kRadPerDeg;
+  angles_of_direction(f, rig.yaw, rig.pitch);
   Vec3 r0, d0;
   level_axes(f, r0, d0);
   const double along = right.x * r0.x + right.y * r0.y + right.z * r0.z;
@@ -121,12 +119,11 @@ void set_camera_orientation(CameraRig& rig, const Vec3& forward, const Vec3& rig
 }
 
 CameraRig camera_facing(CameraRig rig, const Vec3& eye, double distance, double azimuth, double elevation) {
-  // Seen from the eye, toward the camera: Fick, the subject's right is −y.
-  const double ca = std::cos(azimuth * kRadPerDeg), sa = std::sin(azimuth * kRadPerDeg);
-  const double ce = std::cos(elevation * kRadPerDeg), se = std::sin(elevation * kRadPerDeg);
-  rig.x = eye.x + distance * ce * ca;
-  rig.y = eye.y - distance * ce * sa;
-  rig.z = eye.z + distance * se;
+  // Seen from the eye, toward the camera: Fick, + to the subject's right (+y) and above the eye (-z).
+  const Vec3 toward = direction_of_angles(azimuth, elevation);
+  rig.x = eye.x + distance * toward.x;
+  rig.y = eye.y + distance * toward.y;
+  rig.z = eye.z + distance * toward.z;
   // Its axis on that eye's pupil, looking straight ahead.
   const AimAngles aim = aim_angles({.x = rig.x, .y = rig.y, .z = rig.z}, {.x = eye.x + EyeShape{}.pupil_distance_mm, .y = eye.y, .z = eye.z});
   rig.yaw = aim.yaw;
@@ -139,7 +136,7 @@ constexpr double kDefaultDistanceMm = 50.0;  // a default camera from its eye's 
 }  // namespace
 
 CameraRig default_camera_rig(int eye) {
-  const double side = eye == 0 ? 0.5 : eye == 1 ? -0.5 : 0.0;  // the left eye to +y
+  const double side = eye == 0 ? -0.5 : eye == 1 ? 0.5 : 0.0;  // the left eye to -y, the right eye to +y
   return camera_facing(CameraRig{}, Vec3{.x = 0.0, .y = side * kTypicalEyeDistanceMm, .z = 0.0}, kDefaultDistanceMm);
 }
 
@@ -186,11 +183,11 @@ void declare_camera_rig(Settings& s, int camera) {
                      kRigLive);
   }
   s.declare_double(p + "x", d.x, -3000, 3000, "mm",
-                   "Where the camera is: forward of the point between the eyes, the head at rest (through a mirror, "
+                   "Where the camera is: forward (x +) of the point between the eyes, the head at rest (through a mirror, "
                    "the camera's image in it). Where an eye is is the head model's: a typical head's (63 mm apart) "
                    "until a calibration finds this subject's.", kRigLive);
-  s.declare_double(p + "y", d.y, -3000, 3000, "mm", "Where the camera is: to the subject's left of the point between the eyes.", kRigLive);
-  s.declare_double(p + "z", d.z, -3000, 3000, "mm", "Where the camera is: above the point between the eyes.", kRigLive);
+  s.declare_double(p + "y", d.y, -3000, 3000, "mm", "Where the camera is: to the subject's right (y +) of the point between the eyes; to its left, negative.", kRigLive);
+  s.declare_double(p + "z", d.z, -3000, 3000, "mm", "Where the camera is: below (z +) the point between the eyes; above it, negative (the axes are x forward, y right, z down).", kRigLive);
   s.declare_double(p + "yaw", d.yaw, -180, 180, "deg",
                    "Where the camera's axis points: positive to the subject's right; 180 faces the subject.", kRigLive);
   s.declare_double(p + "pitch", d.pitch, -90, 90, "deg",
@@ -265,12 +262,12 @@ void declare_rig_shared(Settings& s) {
     lights.default_value = std::string();
     lights.units = "mm";
     lights.help = "The lights (the LEDs whose reflections are the glints): each in mm from the point between the eyes, "
-                  "forward, to the subject's left and up, where it points (yaw and pitch, as a camera's: yaw + to the subject's right, "
+                  "forward, to the subject's right and down, where it points (yaw and pitch, as a camera's: yaw + to the subject's right, "
                   "pitch + up, 180 and 0 facing the subject) and its beam, the angle about that axis where its intensity is half "
-                  "(1 to 89 degrees): \"40 -14 -24 160 -20 37; 40 46 -24 -160 -20 37\". A light reaches an eye by how near the eye is to its axis. "
+                  "(1 to 89 degrees): \"40 14 24 160 -20 37; 40 -46 24 -160 -20 37\". A light reaches an eye by how near the eye is to its axis. "
                   "The Rig tab fills in the angles for \"at the left eye\", \"at the right eye\" or \"at the point between the eyes\".";
     lights.live = kRigLive;  // added, moved or removed while tracking (the PI, 2026-11-25): the steps read the lights from the rig as it is
-    lights.points = {"forward", "left", "up", "yaw", "pitch", "beam"};
+    lights.points = {"forward", "right", "down", "yaw", "pitch", "beam"};
     s.declare(std::move(lights));
   }
   s.declare_choice(kRigLightsFixedTo, "head", {"head", "world"},
@@ -302,8 +299,8 @@ void declare_rig_shared(Settings& s) {
                    "How far the head may be from where the rig puts it, forward (the depth): ±, a standard deviation. 0 holds it. A "
                    "calibration holds it whatever this says (it can't tell it from the eyes' distance); a correction (one target with a "
                    "calibration in effect) finds it from the eyes' size.", kRigLive);
-  s.declare_double(h + "y", t.y, 0, 200, "mm", "How far the head may be from where the rig puts it, to the subject's left: ±. 0 holds it.", kRigLive);
-  s.declare_double(h + "z", t.z, 0, 200, "mm", "How far the head may be from where the rig puts it, up: ±. 0 holds it.", kRigLive);
+  s.declare_double(h + "y", t.y, 0, 200, "mm", "How far the head may be from where the rig puts it, sideways (y): ±. 0 holds it.", kRigLive);
+  s.declare_double(h + "z", t.z, 0, 200, "mm", "How far the head may be from where the rig puts it, up or down (z): ±. 0 holds it.", kRigLive);
   s.declare_double(h + "yaw", t.yaw, 0, 90, "deg",
                    "How far the head may be turned about the vertical from where the rig puts it: ±. 0 holds it (it moves the "
                    "eyes' depths, not their places in the image; kappa then holds what it turns).", kRigLive);
@@ -420,8 +417,7 @@ CameraRig camera_rig(const SettingsSnapshot& s, int camera) {
 
 
 Vec3 light_axis(const RigLight& l) {
-  const double y = l.yaw * kRadPerDeg, p = l.pitch * kRadPerDeg;  // the camera's convention: the subject's right is -y
-  return {.x = std::cos(p) * std::cos(y), .y = -std::cos(p) * std::sin(y), .z = std::sin(p)};
+  return direction_of_angles(l.yaw, l.pitch);  // the camera's convention: Fick, the subject's signs
 }
 
 Vec3 aim_place(AimAt target) {
@@ -441,8 +437,7 @@ AimAngles aim_angles(const Vec3& from, const Vec3& at) {
   const double fx = at.x - from.x, fy = at.y - from.y, fz = at.z - from.z;
   const double n = std::sqrt(fx * fx + fy * fy + fz * fz);
   if (!(n > 0)) return a;
-  a.yaw = std::atan2(-fy, fx) / kRadPerDeg;  // the subject's right is -y
-  a.pitch = std::asin(std::clamp(fz / n, -1.0, 1.0)) / kRadPerDeg;
+  angles_of_direction({.x = fx / n, .y = fy / n, .z = fz / n}, a.yaw, a.pitch);
   return a;
 }
 

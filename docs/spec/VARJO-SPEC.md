@@ -56,13 +56,13 @@ The plugin `varjo` (in `plugins/varjo/`) registers one source (section 10):
   frame, from the pose that came **with that frame**. The source finds it by the frame's number (and
   checks its timestamp), so the head and the eyes are always the same moment, with no
   interpolation. The pose is turned into OpenIris's axes ([SPEC 9.2](SPEC.md#92-3d-frames-calibrated-data):
-  x forward, y left, z up, mm): forward = −z, left = −x, up = y. The world is Varjo's tracking space:
+  x forward, y right, z down, mm): forward = −z, right = x, down = −y. The world is Varjo's tracking space:
   where yaw 0 points is wherever Varjo's origin faces; the **head step** (`head.sensor`) gives the
   head in the world from it, its heading at rest set by `head.reference` with the calibration's one
   target (section 5).
 - **Varjo's gaze, given by the source** (unless `source.varjo.gaze` is off): Varjo's own eye
   tracking, beside OpenIris's, to compare:
-  `varjo/gaze` (each eye's line of sight in the head frame, as a unit vector and as Fick angles)
+  `varjo/eye` (each eye's line of sight in the head frame, as a unit vector and as Fick angles)
   and `varjo/pupil` (each eye's pupil diameter in mm and openness, 0 to 1). Matched to each frame by
   time: the gaze sample nearest the frame's timestamp, within half a frame period; none, and the
   status is *not measured*. They're the plugin's own outputs, not `oi/gaze/…`: OpenIris's gaze is
@@ -117,8 +117,8 @@ Head calibration with the headset is mostly setting a reference. It's the core's
   from the heading at rest; its pitch and roll stay relative to gravity, as the headset's tracking
   gives them (Varjo's tracking space is taken to have gravity's up: to check on the headset).
   Exact for any rest posture (applied by quaternions). [D93](../decisions/093-headset-world-keeps-gravity-up.md)
-- **Gaze in the world,** `oi/gaze/world`: the head's orientation times each eye's line of sight in
-  the head, per eye (both eyes together: not built). OpenIris's gaze, `oi/gaze/angles`, stays
+- **Gaze in the world,** `oi/gaze`: the head's orientation times each eye's line of sight in
+  the head, per eye (both eyes together: not built). OpenIris's gaze, `oi/eye/angles`, stays
   relative to the head, which is what the headset's cameras measure.
   [D94](../decisions/094-gaze-in-the-world-is-an-output.md)
 
@@ -221,7 +221,7 @@ An XR-4, Varjo Base 4.16, Varjo's SDK 4.14, Windows 11, Visual Studio 2022:
    frame was processed is missing from that sample (live and recorded).
 5. **Varjo's gaze axes.** The SDK doesn't say for gaze rays; the plugin assumes Varjo's documented
    gaze convention, **+z forward** (looking straight ahead gives (0, 0, 1)). Check by looking at a
-   target on the right: `varjo/gaze` h should be positive.
+   target on the right: `varjo/eye` h should be positive.
 6. **The images and the eye model:** are they upside down or mirrored; where are the cameras
    relative to the eyes (from below, at what angle)? This sets the eye model's camera direction
    in the profile, and the 1-point calibration's starting point. It goes in the headset's rig,
@@ -259,7 +259,7 @@ FPGA): it declares them like a stage"* ([PLUGINS-SPEC 9](PLUGINS-SPEC.md#9-frame
 [SPEC 22.1](SPEC.md#221-fpgas-and-smart-cameras)). The order of work in each frame starts with the
 source ([PLUGINS-SPEC 18.4](PLUGINS-SPEC.md#184-the-order-steps-run-in)). The head
 (`oi/head/orientation`, `oi/head/position`) is one per frame, and Varjo's gaze and pupil
-(`varjo/gaze`, `varjo/pupil`) are one per eye.
+(`varjo/eye`, `varjo/pupil`) are one per eye.
 
 ### 10.3 The design
 

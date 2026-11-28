@@ -5,8 +5,8 @@
   "scope": "frame",
   "status": "draft",
   "quality": "1 when every input was there; less when a fallback model without a missing optional input was used (its left-out error relative to the full model's).",
-  "user": "Where the subject looks, both eyes together, in degrees from straight ahead: horizontal (right positive) and vertical (up positive). The mean of the two eyes' gaze when both are measured (none on a frame that lost one: a blink in one eye, its pupil not found), the eye's when only one is calibrated, or fitted directly from a picture of both eyes (a webcam network).",
-  "developer": "PLUGINS-SPEC 20. Fick angles H and V, as oi/gaze/angles. From the calibration that gives each eye's gaze: the mean of the eyes it gives gaze for (a model of the eye, a view of it), on a frame that has them all; not measured, with the lost eye's status, when one of two is missing (the other alone would jump by half the vergence); the one eye's with a monocular rig or one eye calibrated. gaze.embedding fits it directly from oi/eyes/embedding, with no per-eye gaze. Quality: the lowest of the eyes used.",
+  "user": "Where the subject looks, both eyes together, in the world: horizontal (right positive), vertical (up positive) and torsion (clockwise as the subject sees), in degrees. The half-way rotation of the two eyes when both are measured (none on a frame that lost one: a blink in one eye, its pupil not found), the eye's when only one is calibrated, or fitted directly from a picture of both eyes (a webcam network).",
+  "developer": "PLUGINS-SPEC 20. The exact half-way rotation of the two eyes' orientations in the head (their quaternions' spherical mean, not the mean of their angles), composed with the head's orientation for the world frame, as Fick angles H, V and T (T NaN unless torsion is measured in both eyes; a regression has no torsion). From the calibration that gives each eye's gaze: the eyes it gives gaze for, on a frame that has them all; not measured, with the lost eye's status, when one of two is missing (the other alone would jump by half the vergence); the one eye's with a monocular rig or one eye calibrated. gaze.embedding fits it directly from oi/eyes/embedding, with no per-eye gaze. Quality: the lowest of the eyes used.",
   "fields": [
     {
       "id": "h",
@@ -17,6 +17,12 @@
     {
       "id": "v",
       "name": "Conjugate vertical",
+      "type": "number",
+      "units": "deg"
+    },
+    {
+      "id": "t",
+      "name": "Conjugate torsion",
       "type": "number",
       "units": "deg"
     },

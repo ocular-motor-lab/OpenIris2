@@ -100,7 +100,8 @@ class IrisCalibration : public Calibration {
     landmarks_ = d.can_use<out::face::Landmarks>("The eye's corners: where the head is, if no step gives the skin.");
     d.reads_rig("Each eye's camera: its direction, and whether it sees the eye through a mirror.", true);
     model_ = d.provide<out::sam::ModelGazeIris>("The reference and the scale.");
-    angles_ = d.provide<out::GazeAngles>("Fick angles, deg, relative to the reference.");
+    angles_ = d.provide<out::EyeAngles>("Fick angles of the eye, deg, relative to the reference.");
+    gaze_ = d.provide<out::Gaze>("The same in the world: no head is given, the head where it is expected.");
     both_.declare(d, false);
     d.procedure({"straight_ahead",
                  "Straight ahead, now",
@@ -250,12 +251,14 @@ class IrisCalibration : public Calibration {
       if (view < 0) {
         b.status = Status::NotMeasured;
         s.write(angles_, e, b.status);
+        s.write(gaze_, e, b.status);
         continue;
       }
       const auto c = s.get(center_, view);
       if (!c.good()) {
         b.status = c ? c.status() : Status::NotMeasured;
         s.write(angles_, e, b.status);
+        s.write(gaze_, e, b.status);
         continue;
       }
       double x = c->center.x, y = c->center.y;
@@ -266,6 +269,7 @@ class IrisCalibration : public Calibration {
           smooth_[static_cast<std::size_t>(e)].valid = false;
           b.status = Status::NotMeasured;
           s.write(angles_, e, b.status);
+          s.write(gaze_, e, b.status);
           continue;
         }
         to_reference(g.from == HeadFrom::Corners ? smoothed(e, k) : k, g.head, x, y);
@@ -274,9 +278,11 @@ class IrisCalibration : public Calibration {
       if (!eye_unproject(g.geometry, x, y, h, v)) {
         b.status = Status::Failed;
         s.write(angles_, e, b.status);
+        s.write(gaze_, e, b.status);
         continue;
       }
       s.set(angles_, e, {.h = h, .v = v, .basis = gaze_basis::kAverage}, Status::Good);
+      write_gaze(s, gaze_, e, {}, fick_direction(h, v));
       b = {.status = Status::Good, .h = h, .v = v, .basis = gaze_basis::kAverage, .calibrated = true};
     }
     both_.write(s, both);
@@ -367,7 +373,8 @@ class IrisCalibration : public Calibration {
   In<out::IrisSize> size_;
   ModelOut model_;
   In<out::IrisEllipse> ellipse_;
-  Out<out::GazeAngles> angles_;
+  Out<out::EyeAngles> angles_;
+  Out<out::Gaze> gaze_;
   BothEyesGaze both_;
   std::shared_ptr<const Model> decoded_;
   std::array<EyeFit, kEyeCount> eyes_{};

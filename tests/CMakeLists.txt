@@ -10,6 +10,7 @@ add_executable(openiris_tests
   test_eye_model.cpp
   test_eyelids.cpp
   test_fixations.cpp
+  test_axes.cpp
   test_frame.cpp
   test_frameset_stages.cpp
   test_gaze_regression.cpp

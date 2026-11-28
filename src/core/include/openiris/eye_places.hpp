@@ -32,7 +32,7 @@ bool fick_to_screen(double h_deg, double v_deg, double distance, double& x, doub
 void screen_to_fick(double x, double y, double distance, double& h_deg, double& v_deg);
 
 /// Where each eye is (PLUGINS-SPEC 8.12): its center of rotation, mm, in the head's axes (x forward,
-/// y to the subject's left, z up), from the point between where a typical head's eyes are. The
+/// y to the subject's right, z down), from the point between where a typical head's eyes are. The
 /// screen is square to x, at its distance from that point.
 using EyePlaces = std::array<Vec3, kEyeCount>;
 /// A typical head's eyes apart (centers of rotation): the head model's until a calibration finds

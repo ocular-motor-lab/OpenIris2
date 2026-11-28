@@ -29,7 +29,7 @@
 #include "openiris/clock.hpp"
 #include "openiris/eye_model.hpp"
 #include "openiris/globe.hpp"
-#include "openiris/head_angles.hpp"
+#include "openiris/euler.hpp"
 #include "openiris/iris_pattern.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/sample_codec.hpp"

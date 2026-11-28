@@ -16,7 +16,7 @@
 #include "openiris/clock.hpp"
 #include "face.hpp"
 #include "openiris/plugin_loader.hpp"
-#include "openiris/head_angles.hpp"
+#include "openiris/euler.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/profiles.hpp"
 #include "openiris/tracker.hpp"

@@ -11,7 +11,7 @@
 #include "openiris/calibration.hpp"
 #include "openiris/eye_population.hpp"
 #include "openiris/globe.hpp"
-#include "openiris/head_angles.hpp"
+#include "openiris/euler.hpp"
 #include "openiris/rig.hpp"
 #include "openiris/stats.hpp"
 

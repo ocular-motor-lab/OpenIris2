@@ -10,14 +10,14 @@ Standard library only. Copy this file next to your experiment script.
         oi.event("stimulus on")
         with oi.samples() as stream:          # UDP, one datagram per sample
             for s in stream.take(100):
-                print(s["frame_number"], s["left_pupil_center_x"], s["left_gaze_angles_h"])
+                print(s["frame_number"], s["left_pupil_center_x"], s["left_eye_angles_h"])
         oi.call("recording.stop")
         oi.call("tracking.stop")
 
 Commands are the same as in the user interface: oi.commands() lists them.
 
 A sample is a dict keyed like the recording's samples file (frame_number, hw_timestamp,
-host_time, left_pupil_center_status, left_pupil_center_x, left_gaze_angles_h…), None when not
+host_time, left_pupil_center_status, left_pupil_center_x, left_eye_angles_h…), None when not
 measured. Streams carry the pupil's center and size, the gaze angles and the head's orientation
 unless you ask for other outputs by ID: oi.samples(outputs=["oi/pupil/*", "oi/glints"]).
 
@@ -151,7 +151,7 @@ class OpenIris:
     def samples(self, port=0, host=None, outputs=None):
         """Starts a UDP sample stream to this computer and returns it (use with `with`).
 
-        outputs: the output IDs to send ("oi/gaze/angles", "oi/pupil/*"); None: the default set."""
+        outputs: the output IDs to send ("oi/eye/angles", "oi/pupil/*"); None: the default set."""
         return SampleStream(self, port, host, outputs)
 
     def images(self, rate=5.0, eyes=("left", "right"), step=1, outputs=None):

@@ -9,7 +9,7 @@
 
 #include "openiris/calibration.hpp"
 #include "openiris/eye_population.hpp"
-#include "openiris/head_angles.hpp"
+#include "openiris/euler.hpp"
 #include "openiris/prior_fit.hpp"
 #include "openiris/stats.hpp"
 
@@ -43,7 +43,7 @@ bool fit_eyes(const std::array<const FitJob*, kEyeCount>& jobs, const Priors& pr
   }
   if (present.empty()) return false;
   const bool both = present.size() == 2;
-  // The head: x forward (the depth), y left, z up, mm; yaw, pitch, roll, deg; the eyes' distance over the radius.
+  // The head: x forward (the depth), y right, z down, mm; yaw, pitch, roll, deg; the eyes' distance over the radius.
   enum { kX, kY, kZ, kYaw, kPitch, kRoll, kIota, kHead };
   // One eye's own parameters, from `kHead + slot * kOwn`.
   // The globe's radius (the sclera's sphere through the limbus's ring: the cornea's and the iris's make it), the cornea's center and radius and the
@@ -84,7 +84,7 @@ bool fit_eyes(const std::array<const FitJob*, kEyeCount>& jobs, const Priors& pr
     o.use_glints = o.glints && (start.vector || start.shape);
     o.cornea = start.shape && o.glints;
     o.offset = o.use_glints && !start.lights_known;
-    o.side = present[k] == 0 ? 1.0 : -1.0;  // the left eye to +y
+    o.side = present[k] == 0 ? -1.0 : 1.0;  // the left eye to -y, the right eye to +y
     o.depth = start.place.x;
     o.height = start.place.z;
     // One eye: its place's lateral part is its own; two: the midpoint is the pair's, the eyes' distance fills the rest.
@@ -142,7 +142,7 @@ bool fit_eyes(const std::array<const FitJob*, kEyeCount>& jobs, const Priors& pr
     const double rr = v[b + kRadius];
     return EyeShape::from_cornea(v[b + kCorneaAt] * rr, v[b + kCorneaRadius] * rr, 2.0 * own[k].iris_fraction * rr, v[b + kPupilOffset] * rr);
   };
-  // The head's pose, applied: yaw about up, pitch about the line between the ears, roll about forward (+ right ear down).
+  // The head's pose, applied: yaw about down (+ to the right), pitch about the line between the ears (+ up), roll about forward (+ right ear down).
   auto eye_at = [&](const std::vector<double>& v, std::size_t k) {
     const Own& o = own[k];
     double radius_mean = 0.0;

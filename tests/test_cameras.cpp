@@ -32,7 +32,7 @@ TEST_CASE("by the iris: only the focal length, the iris shown as wide as it was 
   // An iris 170 px across: the camera where the rig has it, 36.5 mm from the front of the eye, gets
   // the focal length that shows the default eye's iris (where a typical head has it, looking into the
   // camera) that wide; nothing else of it changes (the PI, 2026-11-23).
-  const Vec3 center{.x = 0.0, .y = 0.5 * kTypicalEyeDistanceMm, .z = 0.0};
+  const Vec3 center{.x = 0.0, .y = -0.5 * kTypicalEyeDistanceMm, .z = 0.0};  // the left eye
   CameraRig was = camera_facing(CameraRig{}, center, 36.5 + EyeShape{}.apex_mm());
   was.mirror = true;
   was.head_fixed = true;
@@ -71,13 +71,13 @@ TEST_CASE("by the iris: a camera placed below the eye stays there, looking up") 
   for (const bool mirror : {true, false}) {
     for (const int e : {0, 1}) {
       INFO((mirror ? "mirrored, " : "") << "eye " << e);
-      const Vec3 center{.x = 0.0, .y = (e == 0 ? 0.5 : -0.5) * kTypicalEyeDistanceMm, .z = 0.0};
+      const Vec3 center{.x = 0.0, .y = (e == 0 ? -0.5 : 0.5) * kTypicalEyeDistanceMm, .z = 0.0};
       CameraRig was = camera_seen_as(default_camera_rig(e), center, 45, EyeCamera{.azimuth = 0.0, .elevation = -20.0, .roll = 0.0});
       was.mirror = mirror;
       CameraRig rig;
       REQUIRE(camera_by_iris(was, e, 640, 480, 170.0, kTypicalIrisMm, rig));
       CHECK((rig.x == was.x && rig.y == was.y && rig.z == was.z && rig.yaw == was.yaw && rig.pitch == was.pitch && rig.roll == was.roll));
-      CHECK(rig.z < 0);  // still below the eye
+      CHECK(rig.z > 0);  // still below the eye (+z)
       Eye3D eye;
       eye.rest_center = center;
       eye.kappa_h = typical_kappa_h_deg(e);

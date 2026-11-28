@@ -13,7 +13,7 @@
 #include "openiris/clock.hpp"
 #include "openiris/eye_model.hpp"
 #include "openiris/eye_places.hpp"
-#include "openiris/head_angles.hpp"
+#include "openiris/euler.hpp"
 #include "openiris/log.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/settings.hpp"
@@ -76,7 +76,7 @@ class VarjoSource : public FrameSource {
                                   "order, the first channel the left eye (VARJO-SPEC 9, question 1). Applies at Start.",
                                   Live::Idle);
     gaze_ = settings.declare_bool("source.varjo.gaze", true,
-                                  "Also give Varjo's own gaze and pupil (varjo/gaze, varjo/pupil), beside OpenIris's: "
+                                  "Also give Varjo's own gaze and pupil (varjo/eye, varjo/pupil), beside OpenIris's: "
                                   "read from Varjo's gaze API, unfiltered, at its highest rate, the sample of each "
                                   "frame. Varjo gives it about 3 ms after the frame, and each frame waits for it: off, "
                                   "they aren't in the samples and the frames come that much sooner. Applies at Start.", Live::Idle);
@@ -115,7 +115,7 @@ class VarjoSource : public FrameSource {
                "The pose that came with each frame (varjo_StreamFrame::hmdPose) if it has one; an XR-4's frames "
                "don't, and then Varjo's head pose from its frame loop (75 Hz, for each display time), interpolated "
                "to the frame's timestamp. Found by the frame's number and checked against its timestamp. Varjo's axes (x right, y up, -z forward, m) become "
-               "SPEC 9.2's (x forward, y left, z up, mm). Varjo's gaze: the sample with the frame's timestamp, which "
+               "SPEC 9.2's (x forward, y right, z down, mm). Varjo's gaze: the sample with the frame's timestamp, which "
                "the headset's frames wait for (it comes about 3 ms after them; at most 10 ms), taken within half a "
                "frame period; none, and it's not measured. Gaze rays become head-frame directions and Fick angles "
                "(VARJO-SPEC 3, 9, 10).");
@@ -124,7 +124,7 @@ class VarjoSource : public FrameSource {
         "(head.sensor) gives the head in the world from it.");
     gives_gaze_ = get_bool(gaze_, true);
     if (gives_gaze_) {
-      gaze_out_ = d.provide<out::varjo::Gaze>("Each eye's line of sight, as Varjo measures it.");
+      gaze_out_ = d.provide<out::varjo::Eye>("Each eye's line of sight, as Varjo measures it.");
       pupil_out_ = d.provide<out::varjo::Pupil>("Each eye's pupil diameter (mm) and openness, as Varjo measures them.");
     }
   }
@@ -315,7 +315,7 @@ class VarjoSource : public FrameSource {
     if (camera == 0) {
       // What Varjo gives with each frame, through Varjo's axes as the headset would.
       double m[16];
-      varjo_matrix_from_head(quaternion_from_euler_zyx(head_euler_from_ypr(truth.yaw, truth.pitch, truth.roll)),
+      varjo_matrix_from_head(quaternion_from_euler_zyx({.z = truth.yaw, .y = truth.pitch, .x = truth.roll}),
                              truth.position, m);
       record_.put_pose(n, t, head_pose_from_varjo(m));
       GazeSample g;
@@ -363,7 +363,7 @@ class VarjoSource : public FrameSource {
   // simulated camera 0), for write() on the live thread. Outlives the headset, which writes it.
   FrameRecord record_;
   Out<out::HeadTrackerPose> pose_;
-  Out<out::varjo::Gaze> gaze_out_;
+  Out<out::varjo::Eye> gaze_out_;
   Out<out::varjo::Pupil> pupil_out_;
   bool gives_gaze_ = true;
   // Varjo's gaze nearest each frame: the frame period, measured (the live thread's).
@@ -394,8 +394,9 @@ SimulatedTruth simulated_truth(double t, const SimulatedParams& p, const Look& l
   s.roll = p.rest_roll + 0.25 * a * std::sin(kTwoPi * 0.11 * t + 2.0);
   // Standing at Varjo's origin, the eyes 1.6 m above the floor, swaying a few cm.
   const double sway = a / 30.0;
-  s.position = {.x = 30.0 * sway * std::sin(kTwoPi * 0.13 * t), .y = 20.0 * sway * std::sin(kTwoPi * 0.19 * t + 0.5),
-                .z = 1600.0 + 10.0 * sway * std::sin(kTwoPi * 0.29 * t)};
+  // z is down: the eyes 1.6 m above the floor are at z = -1600.
+  s.position = {.x = 30.0 * sway * std::sin(kTwoPi * 0.13 * t), .y = -20.0 * sway * std::sin(kTwoPi * 0.19 * t + 0.5),
+                .z = -(1600.0 + 10.0 * sway * std::sin(kTwoPi * 0.29 * t))};
   // The eyes in the head: on their own schedule, converging a little (each 1° inward); or on the
   // target, which moves with the head (the subject's gaze, tremor and all).
   for (std::size_t e = 0; e < 2; ++e) {

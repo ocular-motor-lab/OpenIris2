@@ -8,7 +8,7 @@
 //
 // Axes: Varjo's are right-handed, x right, y up, -z forward, meters (the SDK's convention), and its
 // gaze rays are assumed +z forward (VARJO-SPEC 9, question 5). OpenIris's are SPEC 9.2's: x forward,
-// y left, z up, mm.
+// y right, z down, mm.
 #pragma once
 
 #include <array>
@@ -37,12 +37,12 @@ struct HeadPose {
 /// The inverse, for the simulated headset: the matrix Varjo would give for a head pose.
 void varjo_matrix_from_head(const Quaternion& orientation, const Vec3& position_mm, double (&m)[16]);
 
-/// A Varjo gaze direction (x right, y up, +z forward) in the head frame (x forward, y left, z up),
+/// A Varjo gaze direction (x right, y up, +z forward) in the head frame (x forward, y right, z down),
 /// normalized. NaN if it's zero.
 [[nodiscard]] Vec3 head_direction_from_varjo_gaze(const double (&forward)[3]);
 /// The inverse, for the simulated headset.
 void varjo_gaze_from_head_direction(const Vec3& d, double (&forward)[3]);
-/// The Fick angles (deg, h right, v up: oi/gaze/angles's) of a unit direction in the head frame.
+/// The Fick angles (deg, h right, v up: oi/eye/angles's) of a unit direction in the head frame.
 void fick_angles(const Vec3& d, double& h_deg, double& v_deg);
 
 // ---------------------------------------------------------------------------------------------

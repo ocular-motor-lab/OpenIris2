@@ -9,7 +9,7 @@
 // which turns as Listing's law says.
 //
 // Angles are Fick, in degrees, with the subject's signs (SPEC 9.3): h positive to the subject's
-// right, v up. Directions are in the head frame (SPEC 9.2: x forward, y left, z up).
+// right, v up. Directions are in the head frame (SPEC 9.2: x forward, y right, z down).
 #pragma once
 
 #include <nlohmann/json.hpp>
@@ -200,7 +200,7 @@ struct PupilSizeTerm {
 };
 
 /// One eye as the 3D eye model has it (PLUGINS-SPEC 8.5.3): in the head's frame (x forward, y
-/// left, z up, mm), seen through its camera exactly.
+/// right, z down, mm), seen through its camera exactly.
 struct Eye3D {
   /// Where the eye is in the head at the primary position: the globe's center there. What is fixed to
   /// the head (the eye's place, the head model, the lids, the slip's reference) reads this; what turns
@@ -253,8 +253,8 @@ struct Eye3D {
   if (!(last.set && std::equal(std::begin(key), std::end(key), std::begin(last.key)))) {
     const Vec3 v = line_of_sight(axis, eye.kappa_h, eye.kappa_v, 0.0, eye.primary_pitch_deg, 1e-9);  // 1e-9 rad of the globe's 2 mm: 2e-9 mm
     const double p = eye.primary_pitch_deg * kRadPerDeg, c = std::cos(p), s = std::sin(p);
-    const double along = d * ((c * v.x + s * v.z) - 1.0);  // in Listing's frame, ahead is its x
-    last.move = {.x = c * along, .y = d * v.y, .z = s * along};
+    const double along = d * ((c * v.x - s * v.z) - 1.0);  // in Listing's frame, ahead is its x, pitched up (-z)
+    last.move = {.x = c * along, .y = d * v.y, .z = -s * along};
     std::copy(std::begin(key), std::end(key), std::begin(last.key));
     last.set = true;
   }
@@ -385,7 +385,7 @@ struct Model;
                                     const Model* eye_model, const Rig& rig, int eye, int camera);
 
 /// Camera `rig` as its settings say (PLUGINS-SPEC 8.14): where it is and how it's turned in the
-/// rig's frame (x forward, y left, z up, from the point between the eyes; through a mirror, its
+/// rig's frame (x forward, y right, z down, from the point between the eyes; through a mirror, its
 /// image in it), and its lens, flipped left to right through a mirror; the lens not `known` when the
 /// rig doesn't give the sensor's size.
 [[nodiscard]] Camera rig_camera(const CameraRig& rig);
@@ -477,7 +477,7 @@ struct GlobeInView {
   bool known = false;       ///< Something places it: a calibration, or the rig's camera pose for the default eye.
   bool calibrated = false;  ///< From a calibration (oi/model/eye); false: the default eye model, never the gaze estimate.
   bool in_3d = false;       ///< Its place is known (the camera's pose is): `in_head` and `lights` are set.
-  Vec3 in_head;             ///< mm, the head's frame (x forward, y left, z up, from the point between the eyes).
+  Vec3 in_head;             ///< mm, the head's frame (x forward, y right, z down, from the point between the eyes).
   Point image;              ///< px, where its center shows.
   EyeCamera camera;         ///< The camera's direction from it, and its roll as seen from it.
   double camera_distance_mm = kNaN;
@@ -658,7 +658,7 @@ struct EyeInImage {
   static constexpr int kMaxArcs = 4;
   std::array<Arc, kMaxArcs> iris_seen{};
   int iris_arcs = 1;
-  Quaternion turn;              ///< The eye's own axes, the camera's frame: x its pupil's axis, y its left, z its up.
+  Quaternion turn;              ///< The eye's own axes, the camera's frame: x its pupil's axis, y its right, z its down.
   Vec3 globe_center;            ///< The center of rotation, the camera's frame (mm).
   double globe_radius = 0.0;    ///< mm
   double limbus_deg = 0.0;      ///< The limbus off the pupil's axis, from the globe's center.
@@ -667,7 +667,7 @@ struct EyeInImage {
   double cornea_cap_deg = 0.0;  ///< The limbus off the pupil's axis, from the cornea's center.
   GridLens lens;
 };
-/// For the eye turned to `orientation` (the head's frame, as oi/gaze/eye_orientation: its line of
+/// For the eye turned to `orientation` (the head's frame, as oi/eye/orientation: its line of
 /// sight and torsion; the pupil's axis kappa from it). False when a part doesn't show (the camera
 /// inside a sphere, a circle not wholly in front of the camera) or the lens isn't known.
 bool eye_in_image(const Eye3D& eye, const Quaternion& orientation, EyeInImage& out);

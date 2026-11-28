@@ -116,7 +116,7 @@ class IrisRadiusOf {
 /// (PLUGINS-SPEC 10), from what the sample and the models already hold, nothing of it in the sample:
 /// the eye model's eye (`eye_model`'s) on the view its gaze is from, its camera moved as the head
 /// and the slip have moved it when `follow` (as the step's place_eyes: GlobeOf, with head_now), turned
-/// to `orientation` (oi/gaze/eye_orientation's), through eye_in_image. One per view drawn: it keeps
+/// to `orientation` (oi/eye/orientation's), through eye_in_image. One per view drawn: it keeps
 /// the globe's setup between frames (pointer compares on the rig and the models).
 class EyeModelOnImage {
  public:

@@ -271,7 +271,7 @@ struct OverlayMark {
   /// field's outline, with dots where it's unseen; ellipse: an ellipse field; outline: a polygon
   /// field, closed (eyelids, a face); square: a rotated square, its center a point field, its side and angle number
   /// fields (where a face was searched); eye: the 3D eye model (`model`, PLUGINS-SPEC 8.5.3) on the
-  /// view its gaze is from, turned as a quaternion field says (oi/gaze/eye_orientation's), placed
+  /// view its gaze is from, turned as a quaternion field says (oi/eye/orientation's), placed
   /// as the head and the slip put it when the bool setting `follow` is on: nothing of it is in the
   /// sample, the interface works it out where it draws (EyeModelOnImage); lights: where the eye model puts the reflection of each of the rig's lights (a cross each) and,
   /// when the search is round them, a circle of the search radius round each, worked out where it draws as the eye's is (GlintPlacesOnImage): the same marks as P4's

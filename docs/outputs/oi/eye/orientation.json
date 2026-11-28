@@ -1,0 +1,34 @@
+{
+  "id": "oi/eye/orientation",
+  "name": "Eye orientation",
+  "kind": "measure",
+  "scope": "eye",
+  "status": "draft",
+  "user": "How the eye is turned in the head, as angles: horizontal, vertical and torsion, and the torsion Listing's law doesn't explain.",
+  "developer": "Calibrated eye orientation in the head frame (SPEC 9.2, 9.3), as a unit quaternion (w, x, y, z) and as Euler angles: Fick, the plain conversion of the quaternion (ZYX: horizontal, then vertical, then torsion; positive = rightward, upward, clockwise as the subject sees; no negation). The third angle, torsion, is the Fick torsion of the orientation: it contains the false torsion Listing's law has at oblique gaze. `listing_torsion` is the deviation about the line of sight from Listing's law's orientation there (primary position: straight ahead along the head's forward axis), clockwise as the subject sees: what a tilt of Listing's plane or a measured torsion adds. From the eye model: the eye turned as Listing's law says for its line of sight and by its measured torsion (oi/torsion/angle); without it, Listing's law's alone (PLUGINS-SPEC 8.5). DRAFT: depends on the calibration design.",
+  "fields": [
+    {
+      "id": "quaternion",
+      "name": "Eye orientation",
+      "type": "quaternion"
+    },
+    {
+      "id": "euler",
+      "name": "Eye angles",
+      "type": "euler",
+      "units": "deg",
+      "axis_names": {
+        "z": "Horizontal",
+        "y": "Vertical",
+        "x": "Torsion"
+      }
+    },
+    {
+      "id": "listing_torsion",
+      "name": "Listing torsion",
+      "type": "number",
+      "units": "deg",
+      "help": "The eye's torsion as a deviation from Listing's law, clockwise as the subject sees, zero straight ahead along the head's forward axis."
+    }
+  ]
+}

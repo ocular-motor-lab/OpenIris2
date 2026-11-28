@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "openiris/calibration.hpp"
+#include "openiris/euler.hpp"
 #include "openiris/eye_model.hpp"
 #include "openiris/globe.hpp"
 #include "openiris/pipeline.hpp"
@@ -130,12 +131,9 @@ constexpr double kPeakOffsetMax = 15.0;  // deg: a lid's peak from where the eye
 constexpr double kPeakFollowMax = 1.0;   // how far a lid's peak follows the eye sideways, at most (1: all the way)
 constexpr double kFullnessMin = 0.3, kFullnessMax = 1.2;
 
-/// A direction's Fick angles (deg; h to the subject's right, v up), head frame (x forward, y left,
-/// z up).
-void fick_of(const Vec3& d, double& h, double& v) {
-  h = std::atan2(-d.y, d.x) / kRadPerDeg;
-  v = std::asin(std::clamp(d.z / norm(d), -1.0, 1.0)) / kRadPerDeg;
-}
+/// A direction's Fick angles (deg; h to the subject's right, v up), head frame (x forward, y right,
+/// z down); `d` needn't be a unit vector.
+void fick_of(const Vec3& d, double& h, double& v) { angles_of_direction(d / norm(d), h, v); }
 
 /// The eye as its model has it (PLUGINS-SPEC 8.5.3): head-frame millimeters from the center of
 /// rotation to image pixels, through the camera's lens.
@@ -489,7 +487,7 @@ class EyelidsEdgesStage : public Stage {
     const bool collecting = model_ok_ && fit_phase_ == FitPhase::Collecting;
     if (model_ok_) {  // each lid's peak over where the eye points: its pupil's axis, horizontally
       Vec3 axis;
-      h_eye_ = eye_pupil_axis(mv_.eye, cx, cy, axis) ? std::atan2(-axis.y, axis.x) * kDegPerRad : 0.0;
+      h_eye_ = eye_pupil_axis(mv_.eye, cx, cy, axis) ? std::atan2(axis.y, axis.x) * kDegPerRad : 0.0;
       for (std::size_t i = 0; i < 2; ++i) {
         form_[i] = LidForm{fullness_[i], shape_.s_at(peak_follow_[i] * h_eye_ + peak_offset_[i])};
       }

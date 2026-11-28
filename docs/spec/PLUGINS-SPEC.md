@@ -288,7 +288,7 @@ IDs**, the way a component declares its inputs.
   dropped.
 
 **Remote clients** choose with `outputs` in `remote.subscribe` (TCP) and `remote.udp`, by default
-`oi/pupil/center`, `oi/pupil/size`, `oi/gaze/angles` and `oi/head/orientation`; a sample is one flat
+`oi/pupil/center`, `oi/pupil/size`, `oi/eye/angles` and `oi/head/orientation`; a sample is one flat
 JSON object keyed like the samples file's columns. Shared memory gives that default set (*not
 built:* choosing its outputs), and the LSL bridge reads it, a channel per field. **Each consumer
 gets each sample as soon as every output it chose is there** ([3.10](#310-at-run-time-the-sample)).
@@ -527,7 +527,7 @@ the frames on the analysis thread. Its targets move (settle, then collect) in th
 fast the frames are processed; the source's simulated subject is shown it (`FrameSource::subject()`,
 [8.12](#812-the-eyes-places-parallax-and-the-head): the synthetic and rendered eyes and the simulated
 headset look at it, from their newest frame's time on), and an event is emitted per target, so a stimulus
-program can follow. Calibrated gaze goes to `oi/gaze/angles` and both eyes' outputs
+program can follow. Calibrated gaze goes to `oi/eye/angles` and both eyes' outputs
 ([20](#20-gaze-each-eye-both-together-and-vergence)). The commands:
 `calibration.list/set/start/stop/status/placing/place/fixations/files/load/check/refit`,
 `models.list/reset`.
@@ -691,10 +691,10 @@ in 3D, fixed in the head, seen through the rig's camera exactly ([8.5.3](#853-th
 its pupil through the camera's pinhole, the camera moving around it as the head and the slip move
 it. With `use_glints` it reads the pupil-to-glint vector, the glint the nearest light's reflection
 on the cornea, which follows the camera moving on the head. Every frame it gives the eye's orientation in the head frame
-(`oi/gaze/eye_orientation`, `oi/gaze/direction`, `oi/gaze/angles`): one orientation, built from the
+(`oi/eye/orientation`, `oi/eye/direction`, `oi/eye/angles`): one orientation, built from the
 pupil's axis and the measured torsion in the camera's frame and turned into the head's (8.5.1),
 gaze and the Fick torsion read from it; without torsion, Listing's law's in the head's frame.
-With the cameras on a measured head it gives gaze in the world (`oi/gaze/world`); with
+With the cameras on a measured head it gives gaze in the world (`oi/gaze`); with
 `follow_head` (on by default) each model moves with its globe as the head step and the slip say.
 Its procedures:
 
@@ -786,7 +786,7 @@ the eye model, by its procedures (below). [D228](../decisions/228-torsion-only-w
   model is placed where the eye is now (the head, the slip), so the image is sampled where the iris
   is, but the Fick angles are read in the camera's frame: the head's as it stood against the camera
   at the calibration (the eye's axes turned back by `GlobeInView::camera_turn`, how the camera has
-  turned in the head's frame since). The eye's torsion in the head is `oi/gaze/eye_orientation`'s
+  turned in the head's frame since). The eye's torsion in the head is `oi/eye/orientation`'s
   third angle: `gaze.eye_model`'s every-frame step builds the eye's orientation in the camera's
   frame (its line of sight turned back there, and the torsion), turns it by the same rotation into
   the head's, and reads the Fick angles there (`torsion_in_head()`): exact for any gaze and any
@@ -886,7 +886,7 @@ model; the lids from the eyelids step ([24](#24-infrared-eyelids-the-first-step-
 - **Raw torsion** (`torsion.iris`, `oi/torsion/angle`): the iris read on the eye through the eye
   model, the eye's own twist beyond Listing's law about its line of sight, in the camera's frame, in
   the image's sense. Not measured without an eye model. [D228](../decisions/228-torsion-only-with-an-eye-model.md)
-- **Torsion in 3D** (`gaze.eye_model`, `oi/gaze/eye_orientation`): the eye's orientation in the
+- **Torsion in 3D** (`gaze.eye_model`, `oi/eye/orientation`): the eye's orientation in the
   head, Listing's law for its line of sight and the raw torsion, its third angle the torsion.
 
 In the Monitor, *Torsion* is a panel kind like *Gaze horizontal*: the torsion about the line of
@@ -946,7 +946,7 @@ intrinsic and extrinsic matrices. [D205](../decisions/205-the-eye-model-in-3d-th
   the frame, from what's already there (`EyeModelOnImage`), the eye model in effect, placed as the
   head and the slip put it when the step follows them (`follow_head`: `GlobeOf` with the head and
   the slip read by name, `head_now`, as the step's own `place_eyes`), turned as
-  `oi/gaze/eye_orientation` says (the gaze given, the measured torsion included), on the view its gaze is from (`eye_in_image`). It reads as the model's parts in 3D, in fine lines
+  `oi/eye/orientation` says (the gaze given, the measured torsion included), on the view its gaze is from (`eye_in_image`). It reads as the model's parts in 3D, in fine lines
   with no shadow, clipped to the image in the eye views:
   - the globe's sphere: its outline (where the camera's rays graze the sclera's sphere) and a
     grid fixed in the eye, meridians and parallels every 15° about the pupil's axis from the
@@ -1124,7 +1124,7 @@ centers are six numbers; the images show four of them, each eye's left and up. D
 the size (the image fixes their ratio), the head turned about the line
 through both eyes (its pitch) moves neither, and its yaw is only the eyes' depths differing.
 
-The head is a pose, **all six dimensions**: its position (x forward, y left, z up, mm) and its
+The head is a pose, **all six dimensions**: its position (x forward, y right, z down, mm) and its
 orientation (yaw, pitch, roll, deg, as a camera's, SPEC 9.3) about the point between the eyes, as a
 **deviation from where the head step puts it** (the rig's head when there is none). Each dimension
 is a parameter with a prior mean 0 and a **width, which says whether it is fitted: width 0 holds it**
@@ -1442,7 +1442,7 @@ missing (a lost glint): a **fallback model without it**, fitted with the rest; t
 and `basis` (`fallback`, 8.8) say so. An optional input the profile doesn't produce is left out.
 [D57](../decisions/057-a-missing-optional-input-uses-a.md)
 
-**Outputs:** gaze **angles**, per eye (`oi/gaze/angles`, with both eyes', 20), or for both eyes
+**Outputs:** gaze **angles**, per eye (`oi/eye/angles`, with both eyes', 20), or for both eyes
 (`oi/gaze/conjugate_angles`) for `gaze.embedding`; and the **screen point** in mm
 (`oi/gaze/screen_point`, `oi/gaze/conjugate_screen_point`), where the angles' line of sight from the
 eye's place meets the screen at `rig.screen.distance` (8.3, 8.12). [D58](../decisions/058-the-regression-outputs-gaze-angles-per.md)
@@ -1562,7 +1562,7 @@ target and the drift check are the same thing. [D73](../decisions/073-every-cali
   0.3° of drift when nothing moved.
 
 **How each sample's gaze was made: one label.** `basis`, a
-field of `oi/gaze/angles` and `oi/gaze/conjugate_angles` (a column next to h and v), from best to
+field of `oi/eye/angles` and `oi/gaze/conjugate_angles` (a column next to h and v), from best to
 worst: `fitted` (a grid's model); `fitted, outside` (more than 1° beyond its targets: extrapolating);
 `fallback`, `fallback, outside` (the reduced model, an optional input missing); `taught`,
 `taught, outside` (fitted to another tracker's gaze, OMLAB-SPEC 5.1); `average` (an average eye
@@ -2032,7 +2032,7 @@ procedures, by the iris and with the printed dot grid (the old OpenIris's camera
 #### 8.9.1 The lights
 
 The lights are the rig's, not each camera's: `rig.lights`, each "x y z yaw pitch beam": in mm from
-the point between the eyes (x forward, y left, z up), where it points (yaw and pitch, as a camera's: Fick angles with the subject's
+the point between the eyes (x forward, y right, z down), where it points (yaw and pitch, as a camera's: Fick angles with the subject's
 signs, yaw + to the subject's right, pitch + up, 180 and 0 facing the subject) and its beam (the angle about that
 axis at which its intensity is half, 1 to 89 degrees, 37 by default), all fixed to what `rig.lights_fixed_to`
 says, the head or the world. A light reaches an eye by how near the eye is to its axis, cos^n with half at the beam, and
@@ -2124,7 +2124,7 @@ below). It covers [VARJO-SPEC](VARJO-SPEC.md) questions 9 and 10 and [21.9](#219
 question 8; [8.12](#812-the-eyes-places-parallax-and-the-head) builds on it. [D87](../decisions/087-rig-parts-fixed-to-world-or-head.md)
 
 **The frames are those of [SPEC 9.2](SPEC.md#92-3d-frames-calibrated-data):** the camera's (OpenCV),
-the head's (x forward, y left, z up, origin between the eyes), the world's (the head's axes at its
+the head's (x forward, y right, z down, origin between the eyes), the world's (the head's axes at its
 reference, origin midway between where the rig says the eyes usually are), and the screen's (mm from
 its center, x right, y up; and pixels). The rig says which frame each camera and the lights live in.
 **A head-fixed camera** sees the eye in the head's frame, no head pose needed. **A world-fixed
@@ -2151,17 +2151,17 @@ relative to gravity (what counter-roll and the otoliths care about), yaw relativ
 subject faced at rest. Varjo's tracking space is taken to have gravity's up: to check on a real
 headset. A desktop's world is the rig's: nothing to zero. [D93](../decisions/093-headset-world-keeps-gravity-up.md)
 
-**Relative to:** the head, `oi/gaze/angles`, `direction`, `eye_orientation`
+**Relative to:** the head, `oi/eye/angles`, `direction`, `eye_orientation`
 ([SPEC 9.2](SPEC.md#92-3d-frames-calibrated-data)), in every rig: a world-fixed camera's view has
 the head's pose undone, a head-fixed camera's is already in the head (the 3D eye model's, 8.12 part
 5; *not built:* a regression's gaze in the head's frame, its targets being the rig's). The world:
-`oi/gaze/world`, `oi/head/orientation` and `position`; the screen: `oi/gaze/screen_point`; the
+`oi/gaze`, `oi/head/orientation` and `position`; the screen: `oi/gaze/screen_point`; the
 tracker's own space: `oi/head/tracker_pose`; the camera that sees the face: `oi/head/camera_pose`.
 Gaze on the screen and in the world are their own outputs. [D92](../decisions/092-eye-angles-relative-to-the-head.md)
 
 **Gaze in the world is an output** whenever the head's pose is measured: the head's orientation
 times each eye's in the head; not with a chin rest, where it would equal gaze in the head.
-`oi/gaze/world` (per eye, a unit vector and its Fick angles) is the 3D eye model's, when the eye's
+`oi/gaze` (per eye, a unit vector and its Fick angles) is the 3D eye model's, when the eye's
 camera is on the head and the head is measured. *Not built:* with the cameras on the world (a
 webcam); both eyes together (20.2). [D94](../decisions/094-gaze-in-the-world-is-an-output.md)
 
@@ -2250,7 +2250,7 @@ the code cites (parts 1, 1b, 2a, 2b, 3, 4a to 4e, 5). Its decisions are in the l
 | globe → head | each eye's center of rotation in the head's frame | the 3D eye model's calibration, every procedure: the head model's (`oi/model/head`) `place_mm` through its `head` |
 | screen → world | the display | the rig |
 
-The world is SPEC 9.2's: the head's axes at its reference (x forward, y left, z up), the origin
+The world is SPEC 9.2's: the head's axes at its reference (x forward, y right, z down), the origin
 midway between where the rig says the eyes usually are. The eye's own frame (turning with it:
 cornea, pupil, torsion) stays inside the eye model. The transforms are composed as rotations and
 translations (`into_head`, `pose_in_head`, `head_slipped`, `cameras_slipped`), never as shifts in
@@ -2273,7 +2273,7 @@ the image (part 5).
   (`eye_targets`, [file-formats.md](../file-formats.md#calibration-files-calibrationsjson)).
 - **Each eye's range** (`GazeRange`, 8.8's `basis`) is the lowest and the highest h and v of its own
   targets, which are lopsided: the left eye's ±10° grid at 600 mm is −7° to +13°.
-- **Two conventions.** Gaze relative to the head (`oi/gaze/angles`, `direction`,
+- **Two conventions.** Gaze relative to the head (`oi/eye/angles`, `direction`,
   `eye_orientation`, the conjugate angles, vergence) has zero looking parallel, straight ahead along
   the head's x axis, in every rig. Gaze on the screen (`oi/gaze/screen_point`,
   `conjugate_screen_point`) is where each eye's line of sight from its place meets the screen (both
@@ -2423,7 +2423,7 @@ the image (part 5).
   same frames: the median heading and position over the run, `oi/model/head_reference` (`yaw_deg`,
   `position_mm`; the heading's spread as its quality), said in the run's message. No tracker:
   nothing set. [D179](../decisions/179-the-head-is-fixed-or-measured.md)
-- **Gaze in the world, `oi/gaze/world`** (per eye: a unit vector and its Fick angles), from
+- **Gaze in the world, `oi/gaze`** (per eye: a unit vector and its Fick angles), from
   `gaze.eye_model`: the head's orientation times the eye's line of sight in the head, when the eye's
   camera is on the head and the head is measured this frame. [D94](../decisions/094-gaze-in-the-world-is-an-output.md)
 - **Profiles:** both Varjo profiles have `head.sensor` and `head.reference`; the webcam's (MediaPipe)
@@ -2777,7 +2777,7 @@ their subject whatever it is; the tests read it too), the synthetic eyes, the sa
 simulated headset 50 mm in front of the eye each camera sees, a webcam
 600 mm in front of the point between the eyes; with nothing given, `default_camera_rig()`,
 50 mm in front of the eye it sees. Settings · Rig draws the rig's frame at the point between the
-eyes (+x forward, +y left, +z up, as arrows), each camera at its pose with a line where it points
+eyes (+x forward, +y right, +z down, as arrows), each camera at its pose with a line where it points
 and a tick for its image's up, and says what the angles' signs mean; its preview renders the camera
 where its pose puts it, aimed where it points (the eye may not be centered;
 `RenderedCameraParams::posed`). The rendered eyes draw every camera from its pose as the rig gives it at Start
@@ -3146,7 +3146,7 @@ Head-mounted trackers need this for the head ([8.12](#812-the-eyes-places-parall
 **What's there.** A profile has one source, the cameras tracked together
 ([SPEC 7.3](SPEC.md#73-paths-and-threads)), one frame set per sample. The Varjo headset gives, with
 each frame set (9.1), the head's pose that came with the frame (`oi/head/tracker_pose`, which
-`head.sensor` reads) and Varjo's gaze and pupil nearest the frame (`varjo/gaze`, `varjo/pupil`,
+`head.sensor` reads) and Varjo's gaze and pupil nearest the frame (`varjo/eye`, `varjo/pupil`,
 off with `source.varjo.gaze`). Nothing reads a sensor at its own rate.
 
 **Devices and sources** (proposed, question 1):
@@ -3246,7 +3246,7 @@ the same `declare()` ([3.10](#310-at-run-time-the-sample)):
   field, gaps and faint dots where unseen), **ellipse** (full axes, angle in degrees), **outline**
   (a closed polygon), **square** (a center, its side and turn from number fields: where a step
   searched), and **eye**, the 3D eye model with its pose: its field a quaternion, the eye's
-  orientation (`oi/gaze/eye_orientation`'s), `model` the eye model it draws (`oi/model/eye`), `follow` the step's setting that says whether
+  orientation (`oi/eye/orientation`'s), `model` the eye model it draws (`oi/model/eye`), `follow` the step's setting that says whether
   it follows the head and the slip (`…follow_head`), `step` its grid's spacing; the interface works
   out the rest where it draws, nothing of it in the sample (`EyeModelOnImage` for any interface in
   C++: the models in effect from `calibration.list` and the rig from the settings, the head and the slip
@@ -3994,15 +3994,16 @@ lines of sight cross, a profile's choice of angles. [D68](../decisions/068-both-
 
 | Output | Scope | Fields | What it is |
 |---|---|---|---|
-| `oi/gaze/angles` | eye | h, v, basis | **Each eye's** line of sight. |
-| `oi/gaze/conjugate_angles` | frame | h, v, basis | **Both eyes together:** where the subject looks, as well as what's measured allows; basis the worse eye's. |
-| `oi/gaze/vergence` | frame | h, v, t | **How the eyes differ:** left minus right of their Fick angles (H, V, T: SPEC 9.3); t from each eye's torsion (`oi/gaze/eye_orientation`), NaN unless torsion is measured in both eyes. |
+| `oi/eye/angles` | eye | h, v, basis | **Each eye's** line of sight in the head. |
+| `oi/gaze` | eye | direction, h, v | **Each eye's** line of sight in the world: the eye's in the head, turned by the head (always the gravity-fixed world frame; with no head step the head is taken level at its expected place). |
+| `oi/gaze/conjugate_angles` | frame | h, v, t, basis | **Both eyes together,** in the world: where the subject looks, as well as what's measured allows. The exact half-way rotation of the eyes (the spherical mean of their orientations in the head, not the mean of their angles) turned by the head, as Fick angles H, V, T; t NaN unless torsion is measured in every eye used (a regression has none); basis the worse eye's. |
+| `oi/gaze/vergence` | frame | h, v, t | **How the eyes differ:** the exact relative rotation of the eyes in the head, left against right (q_left · q_right⁻¹), as Fick angles (H, V, T: SPEC 9.3); t NaN unless torsion is measured in both eyes. For small angles it is each eye's angles, left minus right. |
 | `oi/gaze/screen_point` | eye | point, point_px | **Each eye's** point on the screen. |
 | `oi/gaze/conjugate_screen_point` | frame | point | **Both eyes'** point on the screen. No vergence on the screen. |
 
-The eye model also gives each eye's `oi/gaze/direction` and `oi/gaze/eye_orientation`. With h
+The eye model also gives each eye's `oi/eye/direction` and `oi/eye/orientation`. With h
 positive to the subject's right, converging makes left minus right positive without a sign flip:
-h > 0 is converging and v > 0 is the left eye higher. [D66](../decisions/066-conjugate-names-both-eyes-together.md), [D67](../decisions/067-vergence-left-minus-right-signs.md)
+h > 0 is converging and v > 0 is the left eye higher. [D66](../decisions/066-conjugate-names-both-eyes-together.md), [D67](../decisions/067-vergence-left-minus-right-signs.md) [D518](../decisions/518-eye-outputs-by-prefix-gaze-in-the-world.md)
 
 ### 20.3 Who gives what
 
@@ -4017,16 +4018,17 @@ on the screen, the best that what's measured allows.
 | Joint (`gaze.embedding`) | no | fitted directly | no |
 
 The core's `BothEyesGaze` (`calibration.hpp`) does it for every calibration, declared with its
-outputs and filled from its per-eye gaze at the end of `apply()`: both together is the mean of the
-eyes the calibration gives gaze for (a model of the eye, a view of it: `EyeGaze::calibrated`), on a
-frame that has them all (angles and screen points); with one, that eye's. With two, none on a frame
+outputs and filled from its per-eye gaze at the end of `apply()`: both together is the half-way
+rotation of the eyes the calibration gives gaze for (a model of the eye, a view of it:
+`EyeGaze::calibrated`: the normalized sum of the two orientation quaternions, composed with the head's
+for the world), on a frame that has them all (angles and screen points); with one, that eye's. With two, none on a frame
 that lost one: the other alone would jump by half the vergence (about 3° at 60 cm, and a saccade
 detector reading it would see a saccade), and anything standing in for the lost eye would be a
-guess. The vergence is left minus right, none when an eye isn't measured; the quality is the lower
-eye's. *Not built:* a model that knows better (the eye model, from where the lines of sight cross)
+guess. The vergence is the relative rotation of the eyes, left against right (q_left · q_right⁻¹), none when
+an eye isn't measured; the quality is the lower eye's. *Not built:* a model that knows better (the eye model, from where the lines of sight cross)
 giving its own; later, a filter giving a running prediction of binocular gaze in 3D, as its own step
-and output. **[open]** Whether the mean or the crossing point is the better default for both
-together at near targets (now, the mean). [D68](../decisions/068-both-together-mean-of-the-eyes.md), [D231](../decisions/231-both-eyes-together-need-every-eye.md)
+and output. **[open]** Whether the half-way rotation or the crossing point is the better default for
+both together at near targets (now, the half-way rotation). [D68](../decisions/068-both-together-mean-of-the-eyes.md), [D231](../decisions/231-both-eyes-together-need-every-eye.md)
 
 ### 20.4 Which eye saw the target
 

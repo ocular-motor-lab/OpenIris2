@@ -92,7 +92,7 @@ TEST_CASE("gaze.dpi: P1 and P4 on the DPI synthetic eyes") {
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
   const auto s = t.latest_sample();
   REQUIRE(s);
-  const auto gaze = s->read<out::GazeAngles>(Eye::Left);
+  const auto gaze = s->read<out::EyeAngles>(Eye::Left);
   REQUIRE(gaze.good());
   CHECK_THAT(gaze->h, WithinAbs(4.0, 0.5));
   CHECK_THAT(gaze->v, WithinAbs(-3.0, 0.5));

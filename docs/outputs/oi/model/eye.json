@@ -15,7 +15,7 @@
       "id": "center_mm",
       "name": "The eye's center, in the head",
       "type": "object",
-      "help": "Its center of rotation, mm, in the head's frame as the calibration found it (x forward, y left, z up)."
+      "help": "Its center of rotation, mm, in the head's frame as the calibration found it (x forward, y right, z down)."
     },
     {
       "id": "pupil_distance_mm",

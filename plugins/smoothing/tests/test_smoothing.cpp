@@ -23,7 +23,7 @@ namespace {
 struct Run {
   Settings settings;
   StagePtr smooth;
-  Out<out::GazeAngles> gaze;
+  Out<out::Gaze> gaze;
   SampleLayoutPtr layout;
   std::unique_ptr<SamplePool> pool;
   Lookaheads ahead;
@@ -34,7 +34,7 @@ struct Run {
     smooth = StageRegistry::instance().create("gaze.smooth");
     REQUIRE(smooth);
     Declarations g(settings, "test.", "test.gaze", 0);
-    gaze = g.provide<out::GazeAngles>();
+    gaze = g.provide<out::Gaze>();
     Declarations s(settings, "pipeline.gaze.smooth.", "gaze.smooth", 1);
     smooth->declare(s);
     REQUIRE(s.declaration().reads_ahead);

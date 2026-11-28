@@ -144,7 +144,7 @@ struct RenderedEyeParams {
   double ipd = 63.0;             ///< mm between the eyes' centers of rotation (for a camera that sees both).
   /// The subject in the rig (PLUGINS-SPEC 8.12): the rig's cameras and lights are placed from where
   /// eyes usually are (`ipd` apart, straight ahead); the subject's head may sit elsewhere. Its place
-  /// (mm: forward, to the subject's left, up), its roll (deg, right ear down +), and how much farther
+  /// (mm: forward, to the subject's right, down), its roll (deg, right ear down +), and how much farther
   /// apart its eyes are than `ipd` (mm). The eyes turn in the rig's frame: a rolled head moves them,
   /// it doesn't turn them.
   double head_x = 0.0, head_y = 0.0, head_z = 0.0;
@@ -273,7 +273,7 @@ struct RenderedEyeTruth {
 };
 
 /// Where the subject's eye's center of rotation is (PLUGINS-SPEC 8.12): mm in the head's axes (x
-/// forward, y left, z up) from the point midway between where the rig says the eyes usually are.
+/// forward, y right, z down) from the point midway between where the rig says the eyes usually are.
 [[nodiscard]] Vec3 rendered_subject_eye(const RenderedEyeParams& p, Eye eye);
 
 /// The ground truth of a frame (RENDERED-EYE-SPEC 9): eye `eye` as camera `camera` sees it,

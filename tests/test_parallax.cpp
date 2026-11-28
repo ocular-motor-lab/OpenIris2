@@ -15,7 +15,7 @@
 #include "openiris/calibration.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/eye_model.hpp"
-#include "openiris/head_angles.hpp"
+#include "openiris/euler.hpp"
 #include "openiris/outputs.hpp"
 #include "openiris/rendered_eye.hpp"
 #include "openiris/rig.hpp"
@@ -54,8 +54,8 @@ void run(Tracker& t, const std::string& plugin, const std::string& procedure) {
 
 TEST_CASE("parallax: each eye's own direction to a target, and where its line of sight meets the screen") {
   const EyePlaces eyes = usual_eye_places();
-  CHECK(eyes[0].y == 31.5);  // the left eye to the subject's left
-  CHECK(eyes[1].y == -31.5);
+  CHECK(eyes[0].y == -31.5);  // the left eye to the subject's left
+  CHECK(eyes[1].y == 31.5);
   // The center target at 600 mm: each eye turns inward (nasal), the left eye to the subject's right.
   const double inward = std::atan2(31.5, 600.0) * kDegPerRad;
   CHECK_THAT(eye_target({0, 0}, eyes[0], 600).h, WithinAbs(inward, 1e-12));
@@ -82,8 +82,8 @@ TEST_CASE("parallax: each eye's own direction to a target, and where its line of
   // The head rolled 5° (right ear down): the left eye 2.75 mm up, the right one down. Each eye sees
   // the center target a little below or above: 0.26° apart, opposite ways.
   const double up = 31.5 * std::sin(5.0 / kDegPerRad);
-  const Target left = eye_target({0, 0}, {0, 31.5, up}, 600);
-  const Target right = eye_target({0, 0}, {0, -31.5, -up}, 600);
+  const Target left = eye_target({0, 0}, {0, -31.5, -up}, 600);  // up is -z
+  const Target right = eye_target({0, 0}, {0, 31.5, up}, 600);
   CHECK_THAT(left.v, WithinAbs(-std::atan2(up, std::hypot(600.0, 31.5)) * kDegPerRad, 1e-9));
   CHECK_THAT(left.v - right.v, WithinAbs(-0.52, 0.01));
 }
@@ -112,7 +112,7 @@ TEST_CASE("parallax: the pupil regression on synthetic eyes, each eye's gaze and
     const Eye eye = kEyes[static_cast<std::size_t>(e)];
     INFO(to_string(eye) << " eye");
     const Target own = eye_target(at, eyes[static_cast<std::size_t>(e)], 600);
-    const auto gaze = s->read<out::GazeAngles>(eye);
+    const auto gaze = s->read<out::EyeAngles>(eye);
     REQUIRE(gaze.good());
     CHECK_THAT(gaze->h, WithinAbs(own.h, 0.3));
     CHECK_THAT(gaze->v, WithinAbs(own.v, 0.3));
@@ -138,7 +138,7 @@ TEST_CASE("parallax: the pupil regression on synthetic eyes, each eye's gaze and
 
 TEST_CASE("the rig's camera: where an eye shows in its image, and back to where the eye is") {
   // A goggles' camera: 10° below, 70 mm, through a mirror, an 8 mm lens on 6 µm pixels.
-  const Vec3 usual{.x = 0, .y = 31.5, .z = 0};
+  const Vec3 usual{.x = 0, .y = -31.5, .z = 0};  // the left eye
   CameraRig rig = camera_facing(CameraRig{}, usual, 70, 0, -10);
   rig.focal_px = 8 / 6e-3;
   CHECK_FALSE(rig_camera(rig).lens.known);  // no sensor size: where it points isn't known
@@ -149,16 +149,16 @@ TEST_CASE("the rig's camera: where an eye shows in its image, and back to where 
   // It points at the pupil of an eye there looking straight ahead: that shows at the lens's center.
   auto image_of = [&](const Vec3& q, double& x, double& y) { REQUIRE(camera.project(q, x, y)); };
   double x = 0, y = 0;
-  image_of({.x = EyeShape{}.pupil_distance_mm, .y = 31.5, .z = 0}, x, y);
+  image_of({.x = EyeShape{}.pupil_distance_mm, .y = -31.5, .z = 0}, x, y);
   CHECK_THAT(x, WithinAbs(319.5, 1e-9));
   CHECK_THAT(y, WithinAbs(239.5, 1e-9));
   // An eye 2 mm to the left and 1.5 mm down: from its image, back to it.
-  const Vec3 eye{.x = 0, .y = 33.5, .z = -1.5};
+  const Vec3 eye{.x = 0, .y = -33.5, .z = 1.5};  // left is -y, down is +z
   image_of(eye, x, y);
   Vec3 found;
   REQUIRE(eye_center_from_image(camera, x, y, 0.0, found));
-  CHECK_THAT(found.y, WithinAbs(33.5, 1e-9));
-  CHECK_THAT(found.z, WithinAbs(-1.5, 1e-9));
+  CHECK_THAT(found.y, WithinAbs(-33.5, 1e-9));
+  CHECK_THAT(found.z, WithinAbs(1.5, 1e-9));
   // The camera seen from there: to the right (the eye moved left), and less far below (the eye moved
   // down toward it): atan(2 / 70) and atan(1.5 / 70), about.
   double az = 0, el = 0, d = 0;
@@ -172,13 +172,13 @@ TEST_CASE("the head in the rig: each eye's place, the head's roll and the eyes' 
   REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
   // The subject's head 2 mm to the left and 1.5 mm low of where the rig expects it, rolled 3° (right
   // ear down), the eyes 3 mm closer together than the rig says.
-  set(t, "source.rendered.head_y", 2.0);
-  set(t, "source.rendered.head_z", -1.5);
+  set(t, "source.rendered.head_y", -2.0);  // left is -y
+  set(t, "source.rendered.head_z", 1.5);   // low is +z
   set(t, "source.rendered.head_roll", 3.0);
   set(t, "source.rendered.eyes_wider", -3.0);
   RenderedEyeParams where;  // a window about each eye, where this head puts it (tests/rendered_support.hpp)
-  where.head_y = 2.0;
-  where.head_z = -1.5;
+  where.head_y = -2.0;
+  where.head_z = 1.5;
   where.head_roll = 3.0;
   where.eyes_wider = -3.0;
   for (const int c : {0, 1}) REQUIRE(oi::test::window_about_eye(t, where, c));
@@ -246,7 +246,7 @@ TEST_CASE("the head in the rig: each eye's place, the head's roll and the eyes' 
       const ViewInfo& vi = s->info.views[static_cast<std::size_t>(s->layout().view_of(eye))];
       const auto state = source->state(vi.camera, eye, vi.frame_number);
       REQUIRE(state);
-      const auto gaze = s->read<out::GazeAngles>(eye);
+      const auto gaze = s->read<out::EyeAngles>(eye);
       if (!gaze.good()) {
         both = false;
         continue;
@@ -288,8 +288,8 @@ TEST_CASE("the head in the rig from the eye models placed by hand: each globe li
     set(t, p + "height", sensor.height);
   }
   set(t, "source.rendered.motion", 0.0);  // still, looking where it's shown
-  set(t, "source.rendered.head_y", 2.0);
-  set(t, "source.rendered.head_z", -1.5);
+  set(t, "source.rendered.head_y", -2.0);
+  set(t, "source.rendered.head_z", 1.5);
   set(t, "source.rendered.head_roll", 3.0);
   set(t, "source.rendered.eyes_wider", -3.0);
   t.commands().invoke("tracking.start");
@@ -335,7 +335,7 @@ TEST_CASE("where an eye's globe is and shows: the eye model, the head's pose and
   // and the roll of the line through them (right-hand about forward: right ear down +).
   auto head_of = [](const RenderedEyeParams& p) {
     const Vec3 l = rendered_subject_eye(p, Eye::Left), r = rendered_subject_eye(p, Eye::Right);
-    return Pose{.rotation = quaternion_about({.x = 1, .y = 0, .z = 0}, std::atan2(l.z - r.z, l.y - r.y)),
+    return Pose{.rotation = quaternion_about({.x = 1, .y = 0, .z = 0}, std::atan2(r.z - l.z, r.y - l.y)),
                 .translation = 0.5 * (l + r)};
   };
   for (const char* setup : {"goggles", "desk"}) {
@@ -387,8 +387,8 @@ TEST_CASE("where an eye's globe is and shows: the eye model, the head's pose and
     }
 
     // The subject sitting off where the rig expects them; both globes placed by hand where they are.
-    set(t, "source.rendered.head_y", 2.0);
-    set(t, "source.rendered.head_z", -1.5);
+    set(t, "source.rendered.head_y", -2.0);
+    set(t, "source.rendered.head_z", 1.5);
     set(t, "source.rendered.head_roll", 3.0);
     set(t, "source.rendered.eyes_wider", -3.0);
     settle();
@@ -416,8 +416,8 @@ TEST_CASE("where an eye's globe is and shows: the eye model, the head's pose and
 
     // Then the subject moves: 1.5 mm further left, 1 mm up, 2° more roll. On the desk the head moved
     // in the world; in the goggles, against them: the goggles slipped the other way.
-    set(t, "source.rendered.head_y", 3.5);
-    set(t, "source.rendered.head_z", -0.5);
+    set(t, "source.rendered.head_y", -3.5);
+    set(t, "source.rendered.head_z", 0.5);
     set(t, "source.rendered.head_roll", 5.0);
     settle();
     const RenderedEyeParams now = source->params();
@@ -443,7 +443,7 @@ TEST_CASE("where an eye's globe is and shows: the eye model, the head's pose and
       worst = std::max(worst, std::hypot(g.image.x - truth.center_x, g.image.y - truth.center_y));
       // The same from the slip's three numbers (oi/head/slip: the head moved left, up and rolled),
       // as the readers give them.
-      const double left = after.translation.y - before.translation.y, up = after.translation.z - before.translation.z;
+      const double left = before.translation.y - after.translation.y, up = before.translation.z - after.translation.z;  // left is -y, up is -z
       const double roll = 2 * (std::atan2(after.rotation.x, after.rotation.w) -
                                std::atan2(before.rotation.x, before.rotation.w)) * kDegPerRad;
       const Pose moved = head_slipped(before, left, up, roll);
@@ -495,7 +495,7 @@ TEST_CASE("parallax: the 3D eye model on rendered eyes, each eye against its tru
         const ViewInfo& vi = s->info.views[static_cast<std::size_t>(view)];
         const auto truth = source->state(vi.camera, eye, vi.frame_number);
         REQUIRE(truth);
-        const auto gaze = s->read<out::GazeAngles>(eye);
+        const auto gaze = s->read<out::EyeAngles>(eye);
         if (!gaze.good()) {
           both = false;  // a blink
           continue;

@@ -10,7 +10,7 @@
 // The reference, at most: head.reference, a calibration that only sets it (the heading and position
 // at rest, over a gaze calibration's one target), never a fit of the head.
 //
-// The world is SPEC 9.2's: the head's axes at its reference (x forward, y left, z up), the origin
+// The world is SPEC 9.2's: the head's axes at its reference (x forward, y right, z down), the origin
 // midway between where the rig says the eyes usually are.
 #include <algorithm>
 #include <cmath>
@@ -21,7 +21,7 @@
 #include "openiris/calibration.hpp"
 #include "openiris/eye_model.hpp"
 #include "openiris/frameset.hpp"
-#include "openiris/head_angles.hpp"
+#include "openiris/euler.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/rig.hpp"
 #include "openiris/stats.hpp"
@@ -33,7 +33,7 @@ using Json = nlohmann::json;
 namespace {
 
 
-/// Where a rotation's forward axis points about up: right-hand, + to the left (deg).
+/// Where a rotation's forward axis points about down: right-hand, + to the right (deg).
 double heading_of(const Quaternion& q) {
   const Vec3 f = rotate(q, {.x = 1, .y = 0, .z = 0});
   return std::atan2(f.y, f.x) * kDegPerRad;
@@ -75,7 +75,7 @@ class HeadFixedStage : public FrameSetStage {
       if (head && head->values.contains("head") && head->values["head"].is_object()) {
         const Json& h = head->values["head"];
         q_ = quaternion_from_euler_zyx({.z = 0, .y = 0, .x = h.value("roll_deg", 0.0)});
-        p_ = {.x = h.value("forward_mm", 0.0), .y = h.value("left_mm", 0.0), .z = h.value("up_mm", 0.0)};
+        p_ = {.x = h.value("forward_mm", 0.0), .y = -h.value("left_mm", 0.0), .z = -h.value("up_mm", 0.0)};  // left is -y, up is -z
       }
     }
     write_head(c.sample, orientation_, position_, q_, p_);
@@ -139,7 +139,7 @@ class HeadSensorStage : public FrameSetStage {
     heading_zero_ = {.w = 1, .x = 0, .y = 0, .z = 0};
     rest_ = {.x = 0, .y = 0, .z = 0};
     if (zero && zero->values.contains("yaw_deg")) {
-      heading_zero_ = quaternion_about_z(-zero->values["yaw_deg"].get<double>());
+      heading_zero_ = quaternion_from_euler_zyx({.z = -zero->values["yaw_deg"].get<double>(), .y = 0, .x = 0});
       if (const Json& r = zero->values["position_mm"]; r.is_array() && r.size() == 3) {
         rest_ = {.x = r[0].get<double>(), .y = r[1].get<double>(), .z = r[2].get<double>()};
       }
@@ -152,9 +152,9 @@ class HeadSensorStage : public FrameSetStage {
     const int cam = static_cast<int>(c.camera);
     if (!std::isfinite(c.camera) || cam < 0) return false;
     const Camera camera = rig_camera(rig.camera(cam));
-    // The face's frame: x from the head toward the camera, z the image's up, y = z × x; the face's
-    // pose in it, then the camera's in the rig.
-    const Vec3 x = -camera.forward(), z = -camera.down();
+    // The face's frame: x from the head toward the camera, z the image's down, y = z × x (the subject's
+    // right, facing the camera); the face's pose in it, then the camera's in the rig.
+    const Vec3 x = -camera.forward(), z = camera.down();
     if (!std::isfinite(x.x) || !std::isfinite(z.x)) return false;
     const Pose rig_from_face{.rotation = quaternion_from_axes(x, cross(z, x), z), .translation = camera.position()};
     const Pose head = rig_from_face * Pose{.rotation = c.quaternion, .translation = c.position};

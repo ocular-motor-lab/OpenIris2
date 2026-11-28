@@ -1,0 +1,23 @@
+{
+  "id": "oi/eye/reference",
+  "name": "Reference eye angles",
+  "kind": "measure",
+  "scope": "eye",
+  "status": "draft",
+  "user": "Where another eye tracker says this eye looks, given with each frame, in degrees with the eye in the head: horizontal (right positive) and vertical (up positive). To compare with OpenIris's eye angles, and to teach a calibration that has no targets. In an OMLab Mobile recording, ARKit's.",
+  "developer": "OMLAB-SPEC 4 and 5.1. The eye's line of sight in the head frame (SPEC 9.2) as the other tracker gives it, as horizontal and vertical angles (Fick). A source's own output (PLUGINS-SPEC 9.1): the omlab plugin's, from ARKit's eye transforms relative to the face (h = -LeftEyeX, v = LeftEyeY, ARKit's face x pointing to the subject's left). Its accuracy is the other tracker's; not measured when it has none. No mean of the eyes: where both are wanted, the reader takes it.",
+  "fields": [
+    {
+      "id": "h",
+      "name": "Reference horizontal",
+      "type": "number",
+      "units": "deg"
+    },
+    {
+      "id": "v",
+      "name": "Reference vertical",
+      "type": "number",
+      "units": "deg"
+    }
+  ]
+}

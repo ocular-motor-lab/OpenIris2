@@ -25,7 +25,7 @@ class GazeSmooth : public Stage {
                "Each eye's gaze averaged over the samples just before and just after each one: less noise, "
                "and no lag, since it reads as far ahead as back. Its outputs come that much later than the "
                "live path's (20 ms by default); nothing else waits for them. Needs a gaze calibration.",
-               "A zero-phase moving average of oi/gaze/angles (h, v) over ±window, the samples with good gaze. "
+               "A zero-phase moving average of oi/gaze (h, v, in the world) over ±window, the samples with good gaze. "
                "It reads ahead (PLUGINS-SPEC 23.3): the core runs it window ms behind the newest frame set, off "
                "the live path. Where the samples stop before the window does (a recording's start or end, a "
                "seek), both sides are cut to the shorter one, so it stays zero phase, and the status is "
@@ -35,7 +35,7 @@ class GazeSmooth : public Stage {
         window, 20.0, 1.0, 500.0, "ms",
         "How far back and how far ahead it averages each eye's gaze. Its outputs come this much later than "
         "the live path's. Read when tracking starts.", Live::Idle)};
-    gaze_ = d.require<out::GazeAngles>("Each eye's gaze, from the calibration.");
+    gaze_ = d.require<out::Gaze>("Each eye's gaze, from the calibration.");
     out_ = d.provide<out::smoothing::Gaze>("Each eye's gaze, averaged over ±window.");
     d.reads_past_setting(window, "The samples just before: one half of the average.");
     d.reads_ahead_setting(window, "The samples just after: the other half, so the average has no lag (zero phase).");
@@ -81,7 +81,7 @@ class GazeSmooth : public Stage {
 
  private:
   Param<double> window_;
-  In<out::GazeAngles> gaze_;
+  In<out::Gaze> gaze_;
   Out<out::smoothing::Gaze> out_;
 };
 

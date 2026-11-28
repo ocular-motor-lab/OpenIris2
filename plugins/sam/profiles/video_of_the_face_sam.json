@@ -1,5 +1,5 @@
 {
-  "openiris2_profile": 1,
+  "openiris2_profile": 2,
   "name": "Video of the face (SAM)",
   "description": "A video of the whole face in visible light (a phone, a clinical video): the eyes found on the face (MediaPipe), the iris in each with SAM 2.1, and rough angles from the iris. Set the rig (no mirror, the camera's distance). Slow: for processing files.",
   "source": {
@@ -28,7 +28,7 @@
     "rig.camera0.mirror": false,
     "rig.camera0.sees": "face",
     "rig.camera0.x": 600.0,
-    "rig.camera0.yaw": -180.0,
+    "rig.camera0.yaw": 180.0,
     "rig.cameras": 1
   },
   "monitor": {

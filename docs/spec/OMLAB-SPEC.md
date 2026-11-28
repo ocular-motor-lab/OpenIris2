@@ -104,7 +104,7 @@ from the frame's row, so they're in the reprocessed session's samples next to Op
 
 | Output | Fields | From |
 |---|---|---|
-| `oi/gaze/reference` (the core's) | ARKit's gaze: left h, v; right h, v; both together h, v (their mean) (degrees, eye in head; h right, v up) | `LeftEyeX/Y`, `RightEyeX/Y` |
+| `oi/eye/reference` (the core's) | ARKit's gaze: left h, v; right h, v; both together h, v (their mean) (degrees, eye in head; h right, v up) | `LeftEyeX/Y`, `RightEyeX/Y` |
 | `oi/head/orientation`, `oi/head/position` | the head's pose | `Head00…33` (ARKit's gravity-aligned world); **not built yet** (see [As built: the import](#as-built-the-import)) |
 | `omlab/blend_shapes` | the 14 eye blend shapes (0 to 1) | `eyeBlinkLeft`… |
 | `omlab/look_at` | ARKit's look-at point (meters, face frame) | `lookAtPoint0/1/2` |
@@ -115,10 +115,10 @@ from the frame's row, so they're in the reprocessed session's samples next to Op
   OpenIris can't read targets out of them (question 5).
 - **The screen:** the demos' `screen` message gives the viewing distance; it's this file's, for the
   calibration's targets in degrees.
-- `oi/target` and `oi/gaze/reference` are the core's, since a calibration reads them
+- `oi/target` and `oi/eye/reference` are the core's, since a calibration reads them
   (section 5) and plugin libraries can't define `oi/` outputs. `oi/target`: the target a subject is
   asked to look at, written by whatever knows it (this source; later the core's own procedures and
-  the presenters). `oi/gaze/reference`: another tracker's gaze, for comparison and to teach a
+  the presenters). `oi/eye/reference`: another tracker's gaze, for comparison and to teach a
   calibration (5.1).
 
 ## 5. Calibrating
@@ -148,11 +148,11 @@ demo's targets serve where there are some (5.2).
   (fixations), so ARKit's smoothing during saccades doesn't blur the fit (question 6). **And the
   head turned away from the screen:** frames with the head turned more than 20° from facing the
   camera, from the face stage's head pose. [D361](../decisions/361-reference-tracker-calibration-runs-on-files.md)
-- **The teacher is an output:** `oi/gaze/reference` (the core's), another tracker's gaze given
+- **The teacher is an output:** `oi/eye/reference` (the core's), another tracker's gaze given
   with the frames: here ARKit's, from the OMLab source (section 4). Later, Varjo's own gaze or a
   reference tracker could teach the same way.
 - **The procedure:** *Calibrate on the reference tracker*, a third procedure of `gaze.embedding`,
-  offered when something gives `oi/gaze/reference`. It runs through the whole file (question 7)
+  offered when something gives `oi/eye/reference`. It runs through the whole file (question 7)
   from start to end as fast as possible, writing nothing, fits, and leaves the file where it was,
   with the model in effect. Then **Reprocess** (SPEC 16.9).
 - **Its check:** how well it agrees with ARKit on stretches it wasn't fitted on (each fifth of the
@@ -205,7 +205,7 @@ screen (or an iPad).
   first picture: ARKit's own gaps tell). OpenCV on macOS turns the frames upright itself and is
   left to; a reader that doesn't is turned by the plugin. Seeking is by the frame's time, just past
   it (OpenCV on macOS takes whole milliseconds, rounded down); reading on checks each frame's time.
-- **Outputs:** `oi/gaze/reference` (ARKit's gaze: its left-eye angle follows its look-out minus
+- **Outputs:** `oi/eye/reference` (ARKit's gaze: its left-eye angle follows its look-out minus
   look-in blend shapes with r = -1.00, and up minus down with r = +1.00, so the signs are right,
   and ARKit's angles are computed from its blend shapes), `oi/target`, `omlab/blend_shapes`,
   `omlab/look_at`. **Not the head's pose yet:** ARKit's camera frame turns with the phone's
@@ -215,7 +215,7 @@ screen (or an iPad).
 
 - **The procedure** `reference`, *Calibrate on the reference tracker*, of the regressions whose
   setup says `teachable` (`gaze.embedding` only, for now). `calibration.list` gives it `reference`
-  (`oi/gaze/reference`), no targets, and `ready` only on a file that gives that output.
+  (`oi/eye/reference`), no targets, and `ready` only on a file that gives that output.
   `calibration.start` runs it **tracking or not**: the tracker stops, plays the file open from its
   first frame to its last as fast as possible (as reprocessing, `recorded_timing`), records
   nothing, collects every frame (every n-th past 12,000), fits on the last frame (or when the file

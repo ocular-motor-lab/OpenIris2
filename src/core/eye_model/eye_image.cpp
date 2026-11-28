@@ -11,7 +11,7 @@
 #include "openiris/calibration.hpp"
 #include "openiris/eye_population.hpp"
 #include "openiris/globe.hpp"
-#include "openiris/head_angles.hpp"
+#include "openiris/euler.hpp"
 #include "openiris/rig.hpp"
 #include "openiris/stats.hpp"
 
@@ -198,7 +198,7 @@ bool keep_iris(Eye3D& eye) {
 
 bool eye_in_image(const Eye3D& eye, const Quaternion& orientation, EyeInImage& out) {
   const EyeOutline o = eye_outline(eye.shape, eye.iris_mm);
-  // The eye's own axes: forward its pupil's axis, left and up turned with it by kappa.
+  // The eye's own axes: forward its pupil's axis, right and down turned with it by kappa.
   const Quaternion own = quaternion_product(orientation, kappa_turn(eye.kappa_h, eye.kappa_v));
   const Vec3 axis = rotate(own, Vec3{.x = 1.0, .y = 0.0, .z = 0.0});
   double x = kNaN, y = kNaN;

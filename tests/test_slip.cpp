@@ -70,7 +70,7 @@ GazeAfter gaze_after(Tracker& t, RenderedEyeSource& source, int frames) {
     for (const Eye eye : kEyes) {
       const ViewInfo& vi = s->info.views[static_cast<std::size_t>(s->layout().view_of(eye))];
       const auto truth = source.state(vi.camera, eye, vi.frame_number);
-      const auto gaze = s->read<out::GazeAngles>(eye);
+      const auto gaze = s->read<out::EyeAngles>(eye);
       if (!truth || !gaze.good()) {
         both = false;
         break;
@@ -98,12 +98,12 @@ double percentile(std::vector<double> v, double p) {
 }  // namespace
 
 TEST_CASE("following the head: the head's move from each eye's, and back") {
-  const EyePlaces at = {Vec3{.x = 1, .y = 31, .z = 0.5}, Vec3{.x = 0, .y = -32, .z = -0.5}};
+  const EyePlaces at = {Vec3{.x = 1, .y = -31, .z = -0.5}, Vec3{.x = 0, .y = 32, .z = 0.5}};  // the left eye to -y, up is -z
   const HeadMove want{.left_mm = 2.0, .up_mm = -1.5, .roll_deg = 3.0};
   const EyePlaces now = moved_places(at, want);
   // Rolled 3° (right ear down): the left eye up, the right one down, about the point midway.
-  CHECK(now[0].z - at[0].z > want.up_mm + 1.5);
-  CHECK(now[1].z - at[1].z < want.up_mm - 1.5);
+  CHECK(now[0].z - at[0].z < -want.up_mm - 1.5);
+  CHECK(now[1].z - at[1].z > -want.up_mm + 1.5);
   CHECK_THAT(now[0].x, Catch::Matchers::WithinAbs(at[0].x, 1e-12));  // forward and back: not moved
   std::array<std::optional<Vec3>, kEyeCount> moved;
   for (std::size_t i = 0; i < kEyeCount; ++i) moved[i] = Vec3{.x = 0, .y = now[i].y - at[i].y, .z = now[i].z - at[i].z};
@@ -186,8 +186,8 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
     // Then 2 mm to the left, 1.5 mm down and rolled 2° (right ear down): a head drifting in a chin
     // rest, goggles slipping.
     const RenderedEyeParams before = source->params();
-    set(t, "source.rendered.head_y", 2.0);
-    set(t, "source.rendered.head_z", -1.5);
+    set(t, "source.rendered.head_y", -2.0);  // 2 mm to the left
+    set(t, "source.rendered.head_z", 1.5);   // 1.5 mm down
     set(t, "source.rendered.head_roll", 2.0);
     const RenderedEyeParams after = source->params();
     set(t, "pipeline.head.slip.range", 5.0);  // within 5 mm
@@ -250,7 +250,7 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
       REQUIRE(head_at.good());
       REQUIRE(head_turned.good());
       const Vec3 l = rendered_subject_eye(before, Eye::Left), r = rendered_subject_eye(before, Eye::Right);
-      const double true_roll = std::atan2(l.z - r.z, l.y - r.y) * 180 / kPi;
+      const double true_roll = std::atan2(r.z - l.z, r.y - l.y) * 180 / kPi;
       WARN(c.setup << ": the head fixed at (" << head_at->position.y << ", " << head_at->position.z << ") mm, rolled "
                    << head_turned->euler.x << "°; where it was calibrated (" << (l.y + r.y) / 2 << ", "
                    << (l.z + r.z) / 2 << "), " << true_roll << "°");
