@@ -31,7 +31,7 @@ debug images.
 
 | What | Where | Made by |
 |---|---|---|
-| **Everything**, every command, setting, output and component with its mark and counts | `openiris2-serve --interfaces` (printed, not kept) | the engine: what it describes about itself |
+| **Everything**, every command, setting, output, component and file format with its mark and counts | `openiris2-serve --interfaces` (printed, not kept) | the engine: what it describes about itself |
 | **What is promised** by the engine's stable items, one fact per line | [`interfaces/promised.txt`](interfaces/promised.txt) | the engine, checked by `tests/test_interfaces.cpp` |
 | **The stable commands and settings in words** | [`manual/reference`](manual/reference/commands.md) | the engine, checked by `scripts/manual.py check` |
 | **Files and channels**, below | this page | by hand |
@@ -44,6 +44,7 @@ A **mark** is `stable` or `changing`, and the default is `changing`. Where each 
 | Setting | `settings.mark("recording.", Mark::Stable)`, by path prefix, next to the declarations; the longest prefix wins, so one setting can stay changing inside a stable block. Reported by `settings.describe` as `mark`. |
 | Component | `d.mark(Mark::Stable)` in its `declare()`: the component (its ID, what it reads and gives) and every setting under its prefix. Reported by `components.describe` as `mark`. |
 | Output definition | the file's `status` ([outputs/README.md](outputs/README.md)): `stable` is stable, `draft` and `proposed` count as changing. |
+| File format | `format_items()` in `src/remote/interfaces.cpp`: the recording folder's text files, whose version key is promised. |
 
 A **fact** is the smallest thing that can be added or taken away, one line, the fields separated by two
 spaces. A stable item promises these:
@@ -54,6 +55,7 @@ spaces. A stable item promises these:
 | Setting | its name, type, units, each choice, and whether it is per eye (stored as `<name>.left` and `<name>.right`); not its default, range or help: a default may change, and the release notes say when |
 | Component | its ID, kind, each output it reads and each it gives (`component  pupil.centroid  provides  oi/pupil/center`); its settings are settings |
 | Output | its ID, kind and scope, and each field's type, units, allowed values and size (`output  oi/pupil/center  field  center  point  px`) |
+| Format | the recording's text files: the key of their version integer and the file it is in (`format  recording  version_key  openiris2_recording`), not the number: it rises for a break (rule 2) and the key stays |
 
 Only the core's items are promised here; a plugin's start as changing (a plugin's own promise is its
 own). `promised.txt` holds the facts of the stable items, and the test compares it with the engine in
@@ -104,17 +106,24 @@ later builds must still open ([#63](https://github.com/ocular-motor-lab/OpenIris
 
 | Surface | Version | Spec | User doc | Mark | Fixture |
 |---|---|---|---|---|---|
-| Every command not marked stable; the `changed` and `images` notifications | `protocol` 1 (`remote.hello`; the app does not check it yet, #66) | [ENGINE-SPEC 5](spec/ENGINE-SPEC.md#5-the-interface-protocol) | [remote.md](remote.md#notifications) | changing | none |
+| Every command not marked stable; the `changed` and `images` notifications | `protocol` 1 (`remote.hello`; the app compares it with its own before sending anything else and refuses an engine of another, naming both: `RemoteClient`, #66) | [ENGINE-SPEC 5](spec/ENGINE-SPEC.md#5-the-interface-protocol) | [remote.md](remote.md#notifications) | changing | none |
 
 ### What a recording keeps
 
+The five text files have **one version integer between them**, `openiris2_recording`, written once in the sidecar ([file-formats.md](file-formats.md)) and
+1 for the format as it is now (the frame x forward, y right, z down; the conventions of D520-D525). A reader checks it first and refuses a
+number newer than it knows, naming both; one with no number is refused too. As long as the format only grows (a new column, key or
+file) it stays 1; a break raises it and later builds still open the older ones (rule 2). That the key is called
+`openiris2_recording` and is in the sidecar is **stable** (a `format` fact in `promised.txt`); the files themselves stay `changing`
+until each is decided. The binary files keep their own versions (the calibration record, shared memory, `.oivid`).
+
 | Surface | Version | Spec | User doc | Mark | Fixture |
 |---|---|---|---|---|---|
-| `_samples.tsv`: the columns, from the outputs | none | [SPEC 15.3](spec/SPEC.md#153-data-files) | [The recording folder](manual/user/recording-folder.md#the-samples), [file-formats.md](file-formats.md#samples-_samplestsv) | changing (follows the outputs, #53) | #63 |
-| `_samples.json`, the sidecar | none (`software.version` is the program's) | [SPEC 15.3](spec/SPEC.md#153-data-files) | [The recording folder](manual/user/recording-folder.md#the-sidecar), [file-formats.md](file-formats.md) | changing | #63 |
-| `_events.tsv` | none | [SPEC 15.3](spec/SPEC.md#153-data-files) | [The recording folder](manual/user/recording-folder.md#events-and-marks), [file-formats.md](file-formats.md#what-the-pipeline-found-_eventstsv) | changing | #63 |
-| `_frames.tsv` | none | [SPEC 15.2](spec/SPEC.md#152-frame-accounting) | [The recording folder](manual/user/recording-folder.md#frames-and-videos), [file-formats.md](file-formats.md#frame-timing-_framestsv) | changing | #63 |
-| `_log.jsonl` (the keys; the `message` texts are not interface) | none | [SPEC 19.1](spec/SPEC.md#191-log) | [The recording folder](manual/user/recording-folder.md#events-and-marks), [file-formats.md](file-formats.md#the-log-_logjsonl) | changing | #63 |
+| `_samples.tsv`: the columns, from the outputs | `openiris2_recording` 1: the one number of the five text files, in the sidecar | [SPEC 15.3](spec/SPEC.md#153-data-files) | [The recording folder](manual/user/recording-folder.md#the-samples), [file-formats.md](file-formats.md#samples-_samplestsv) | changing (follows the outputs, #53) | #63 |
+| `_samples.json`, the sidecar | `openiris2_recording` 1: **its key is stable** (written once, read first; `software.version` is the program's) | [SPEC 15.3](spec/SPEC.md#153-data-files) | [The recording folder](manual/user/recording-folder.md#the-sidecar), [file-formats.md](file-formats.md) | changing | #63 |
+| `_events.tsv` | the same number (`openiris2_recording`, in the sidecar) | [SPEC 15.3](spec/SPEC.md#153-data-files) | [The recording folder](manual/user/recording-folder.md#events-and-marks), [file-formats.md](file-formats.md#what-the-pipeline-found-_eventstsv) | changing | #63 |
+| `_frames.tsv` | the same number | [SPEC 15.2](spec/SPEC.md#152-frame-accounting) | [The recording folder](manual/user/recording-folder.md#frames-and-videos), [file-formats.md](file-formats.md#frame-timing-_framestsv) | changing | #63 |
+| `_log.jsonl` (the keys; the `message` texts are not interface) | the same number | [SPEC 19.1](spec/SPEC.md#191-log) | [The recording folder](manual/user/recording-folder.md#events-and-marks), [file-formats.md](file-formats.md#the-log-_logjsonl) | changing | #63 |
 | `.oivid`, raw frames (gray 8-bit only) | 1 (`OIVID001`) | [SPEC 15.4](spec/SPEC.md#154-video) | [file-formats.md](file-formats.md#raw-frames-oivid) | changing (#88; AVI is the default, #89) | none |
 | Standard videos `.avi`, `.mkv`, `.mp4` (the rule: frame i is row i of `_frames.tsv`) | none | [SPEC 15.4](spec/SPEC.md#154-video) | [The recording folder](manual/user/recording-folder.md#frames-and-videos), [file-formats.md](file-formats.md#standard-videos-avi-mkv-and-mp4) | changing | #63 |
 | `_shapes.bin` | gone: removed (#40, #87) | | | gone | |

@@ -17,6 +17,7 @@
 #include <zstd.h>
 
 #include "openiris/clock.hpp"
+#include "openiris/remote.hpp"
 #include "openiris/sample_codec.hpp"
 
 namespace oi {
@@ -68,6 +69,7 @@ class RemoteClient::Impl {
       asio::error_code ec;
       socket_.close(ec);
       connected_ = false;
+      verified_ = false;
       fail_pending("the client closed");
     });
     work_.reset();
@@ -212,7 +214,7 @@ class RemoteClient::Impl {
       view_.reset();
     }
     asio::post(io_, [this, j = describe(d)] {
-      if (connected_) send("settings.declare", j, {});
+      if (verified_) send("settings.declare", j, {});  // before that, on_hello sends every one
     });
   }
 
@@ -272,7 +274,7 @@ class RemoteClient::Impl {
       ready.swap(replies_);
     }
     for (auto& [done, reply] : ready) done(reply);
-    if (!connected_) return;
+    if (!verified_) return;
     // What changes all the time, fetched from the interface's rhythm.
     const double t = oi::now();
     if (t - traces_polled_ >= kTracesEvery) {
@@ -344,6 +346,7 @@ class RemoteClient::Impl {
   void lost(const std::string& why) {
     if (!connected_) return;
     connected_ = false;
+    verified_ = false;
     ++generation_;
     out_.clear();
     in_.clear();
@@ -371,7 +374,21 @@ class RemoteClient::Impl {
     asio::error_code ec;
     socket_.set_option(tcp::no_delay(true), ec);
     read();
-    send("remote.hello", {{"client", "openiris2"}, {"role", "interface"}}, {});
+    // The first thing said, and nothing else until the engine's `protocol` is the app's (ENGINE-SPEC 8).
+    send("remote.hello", {{"client", "openiris2"}, {"role", "interface"}}, [this, gen = generation_](const Reply& r) {
+      if (gen == generation_ && !closing_) on_hello(r);  // not the failure of a connection that was lost before the engine answered
+    });
+  }
+
+  /// The engine's answer to remote.hello: an app and an engine must have the same `protocol`. Another is
+  /// refused with a plain message, and nothing more is sent to it.
+  void on_hello(const Reply& r) {
+    const std::string problem = protocol_problem(r);
+    if (!problem.empty()) {
+      refuse(problem);
+      return;
+    }
+    verified_ = true;
     std::vector<ParamDesc> declared;
     {
       std::lock_guard lock(m_);
@@ -379,9 +396,48 @@ class RemoteClient::Impl {
     }
     for (const auto& d : declared) send("settings.declare", describe(d), {});
     send("remote.subscribe", {{"events", true}, {"settings", true}, {"changes", true}, {"status", 4}}, {});
-    send("remote.commands", Json::object(), [this](const Reply& r) {
-      if (r.ok) on_commands(r.result);
+    send("remote.commands", Json::object(), [this](const Reply& c) {
+      if (c.ok) on_commands(c.result);
     });
+  }
+
+  /// Empty when the engine's `protocol` is this app's, else what to say about it.
+  std::string protocol_problem(const Reply& hello) const {
+    const std::string engine = "The engine at " + address();
+    if (!hello.ok) {
+      return engine + " did not answer remote.hello (" + hello.error + "), so the app can't tell which protocol it speaks. This app speaks protocol " +
+             std::to_string(kProtocolVersion) + ".";
+    }
+    const Json& protocol = hello.result.is_object() ? hello.result.value("protocol", Json()) : Json();
+    if (!protocol.is_number_integer()) {
+      return engine + " did not say which protocol it speaks (remote.hello has no `protocol`). This app speaks protocol " +
+             std::to_string(kProtocolVersion) + ".";
+    }
+    if (protocol.get<int>() == kProtocolVersion) return {};
+    const bool engine_newer = protocol.get<int>() > kProtocolVersion;
+    return engine + " speaks protocol " + protocol.dump() + " and this app speaks protocol " + std::to_string(kProtocolVersion) +
+           ": they can't work together. " +
+           (engine_newer ? "Use a newer OpenIris 2 app, the one that came with that engine." : "Use an older OpenIris 2 app, the one that came with that engine.");
+  }
+
+  /// The engine speaks another protocol: say so, stop talking to it, and don't connect again by itself.
+  void refuse(const std::string& why) {
+    connected_ = false;
+    verified_ = false;
+    ++generation_;
+    out_.clear();
+    in_.clear();
+    fail_pending(why);
+    {
+      std::lock_guard lock(m_);
+      in_flight_.clear();
+      images_cameras_ = -1;
+      traces_in_flight_ = false;
+      state_ = Connection::Refused;
+      message_ = why;
+    }
+    asio::error_code ec;
+    socket_.close(ec);
   }
 
   /// The commands and which are queries: fetch every query, the events and the traces; ready once
@@ -446,7 +502,7 @@ class RemoteClient::Impl {
   }
 
   void send(const std::string& method, Json params, std::function<void(const Reply&)> handler) {
-    if (!connected_) {
+    if (!connected_ || (!verified_ && method != "remote.hello")) {
       if (handler) handler(Reply{false, Json(), "not connected to " + address()});
       return;
     }
@@ -483,7 +539,7 @@ class RemoteClient::Impl {
       std::string line = in_.substr(0, n);
       in_.erase(0, n);
       handle(line);
-      read();
+      if (connected_) read();  // not after a refusal: the socket is closed
     });
   }
 
@@ -615,7 +671,7 @@ class RemoteClient::Impl {
 
   /// Images while tracking: every camera's whole frame, with the sample in full (ENGINE-SPEC 5.8).
   void manage_images() {
-    if (!connected_) return;
+    if (!verified_) return;
     int cameras = 0;
     {
       std::lock_guard lock(m_);
@@ -710,7 +766,7 @@ class RemoteClient::Impl {
   }
 
   void fetch_traces() {
-    if (!connected_ || traces_in_flight_) return;
+    if (!verified_ || traces_in_flight_) return;
     double since = 0;
     {
       std::lock_guard lock(m_);
@@ -783,6 +839,7 @@ class RemoteClient::Impl {
 
   // The io thread's alone.
   std::atomic<bool> connected_{false};
+  std::atomic<bool> verified_{false};  // the engine's `protocol` is this app's: only then is anything but remote.hello sent
   bool closing_ = false;
   std::uint64_t generation_ = 0;  // handlers of an older connection do nothing
   int next_id_ = 1;

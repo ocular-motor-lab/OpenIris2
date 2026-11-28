@@ -37,11 +37,19 @@ and what a setting's preview draws on them (UI-SPEC 8.2), with matplotlib:
 
 Images come compressed with zstd when Python can read it (Python 3.14, or `pip install zstandard`),
 uncompressed otherwise. show_preview.py shows them.
+
+A recording folder's text files (samples, sidecar, events, frames, log) have one version number, in the
+sidecar. read_sidecar(folder) reads the sidecar and checks it first, and refuses a recording of a newer
+format than this file reads (docs/file-formats.md):
+
+    sidecar = read_sidecar("P01_session_20261128-101500")
 """
 
 import base64
+import glob
 import json
 import math
+import os
 import socket
 import struct
 import sys
@@ -61,6 +69,39 @@ def _zstd_decompressor():
         return zstandard.ZstdDecompressor().decompress
     except ImportError:
         return None
+
+
+RECORDING_FORMAT = 1
+"""The version of a recording folder's text files this client reads: `openiris2_recording` in the sidecar."""
+
+
+class RecordingFormatError(Exception):
+    """A recording this client does not read: it has no format version, or a newer one than RECORDING_FORMAT."""
+
+
+def read_sidecar(folder):
+    """The sidecar (`<name>_samples.json`) of a recording folder, as a dict, with its version checked first.
+
+    Read the folder's other files only after this. A recording of a newer format than RECORDING_FORMAT, or
+    one with no version, raises RecordingFormatError naming both numbers: use a newer openiris2.py. Inside
+    one version a recording only grows (a new column, key or file), so read what you need by name."""
+    found = sorted(glob.glob(os.path.join(os.fspath(folder), "*_samples.json")))
+    if not found:
+        raise FileNotFoundError(f"no OpenIris 2 recording in {folder}")
+    path = found[0]
+    with open(path, encoding="utf-8") as f:
+        sidecar = json.load(f)
+    reads = f"this client reads recording format version {RECORDING_FORMAT}"
+    version = sidecar.get("openiris2_recording") if isinstance(sidecar, dict) else None
+    if version is None:
+        raise RecordingFormatError(
+            f'{path}: no "openiris2_recording", the version of the recording format; {reads}. '
+            "It was made before recordings had one (or is not an OpenIris 2 recording).")
+    if not isinstance(version, int) or isinstance(version, bool) or version < 1:
+        raise RecordingFormatError(f'{path}: "openiris2_recording" is {json.dumps(version)}, not a version number (a whole number from 1); {reads}.')
+    if version > RECORDING_FORMAT:
+        raise RecordingFormatError(f"{path}: this recording is format version {version}, newer than the version {RECORDING_FORMAT} this client reads. Use a newer openiris2.py.")
+    return sidecar
 
 
 class OpenIrisError(Exception):

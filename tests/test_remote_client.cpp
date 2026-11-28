@@ -3,16 +3,22 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <functional>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <variant>
 
+#include <asio.hpp>
+
 #include "openiris/clock.hpp"
 #include "openiris/engine.hpp"
 #include "openiris/local_client.hpp"
+#include "openiris/remote.hpp"
 #include "openiris/remote_client.hpp"
 
 using namespace oi;
@@ -50,6 +56,82 @@ double number_of(const Value* v) {
   if (const auto* i = std::get_if<std::int64_t>(v)) return static_cast<double>(*i);
   return NAN;
 }
+
+/// An "engine" that is not this build's: it answers remote.hello with the reply it is given (another `protocol`, or none), and
+/// keeps what it was asked and how many times it was connected to.
+class FakeEngine {
+ public:
+  explicit FakeEngine(Json hello) : hello_(std::move(hello)), acceptor_(io_, asio::ip::tcp::endpoint(asio::ip::address_v4::loopback(), 0)) {
+    accept();
+    thread_ = std::thread([this] { io_.run(); });
+  }
+  ~FakeEngine() {
+    asio::post(io_, [this] {
+      asio::error_code ec;
+      acceptor_.close(ec);
+      for (auto& s : sessions_) s->socket.close(ec);
+    });
+    thread_.join();
+  }
+  [[nodiscard]] std::uint16_t port() const { return acceptor_.local_endpoint().port(); }
+  [[nodiscard]] int connections() const { return connections_; }
+  [[nodiscard]] int closed() const { return closed_; }
+  [[nodiscard]] std::vector<std::string> asked() const {
+    std::lock_guard lock(m_);
+    return asked_;
+  }
+
+ private:
+  struct Session {
+    explicit Session(asio::ip::tcp::socket s) : socket(std::move(s)) {}
+    asio::ip::tcp::socket socket;
+    asio::streambuf buffer;
+  };
+
+  void accept() {
+    acceptor_.async_accept([this](const asio::error_code& ec, asio::ip::tcp::socket socket) {
+      if (ec) return;
+      ++connections_;
+      sessions_.push_back(std::make_shared<Session>(std::move(socket)));
+      read(sessions_.back());
+      accept();
+    });
+  }
+
+  void read(const std::shared_ptr<Session>& session) {
+    asio::async_read_until(session->socket, session->buffer, '\n', [this, session](const asio::error_code& ec, std::size_t) {
+      if (ec) {
+        ++closed_;
+        return;
+      }
+      std::istream in(&session->buffer);
+      std::string line;
+      std::getline(in, line);
+      const Json request = Json::parse(line);
+      const std::string method = request.at("method");
+      {
+        std::lock_guard lock(m_);
+        asked_.push_back(method);
+      }
+      Json reply = {{"jsonrpc", "2.0"}, {"id", request.at("id")}};
+      if (method == "remote.hello") reply["result"] = hello_;
+      else reply["error"] = {{"code", -32601}, {"message", "unknown command: " + method}};
+      asio::error_code write_ec;
+      asio::write(session->socket, asio::buffer(reply.dump() + "\n"), write_ec);
+      read(session);
+    });
+  }
+
+  Json hello_;
+  asio::io_context io_;
+  asio::ip::tcp::acceptor acceptor_;
+  std::vector<std::shared_ptr<Session>> sessions_;
+  std::thread thread_;
+  mutable std::mutex m_;
+  std::vector<std::string> asked_;
+  std::atomic<int> connections_{0};
+  std::atomic<int> closed_{0};
+};
 
 }  // namespace
 
@@ -228,4 +310,55 @@ TEST_CASE("remote client: says when the engine goes away, keeps what it had, and
   REQUIRE(e.port() == port);
   CHECK(wait_for(remote, [&] { return remote.connection() == Client::Connection::Ready; }, 10.0));
   CHECK(remote.call("status").at("state") == "idle");
+}
+
+TEST_CASE("remote client: an engine of another protocol is refused with a plain message, and nothing is said to it but hello") {
+  const int other = kProtocolVersion + 1;
+  FakeEngine engine({{"protocol", other}, {"api", kApiVersion}, {"openiris", "a newer build"}, {"role", "interface"}});
+  RemoteClient remote("127.0.0.1", engine.port());
+  REQUIRE(wait_for(remote, [&] { return remote.connection() == Client::Connection::Refused; }));
+
+  // The message names both numbers and the engine.
+  const std::string message = remote.connection_message();
+  INFO(message);
+  CHECK(message.find("127.0.0.1:" + std::to_string(engine.port())) != std::string::npos);
+  CHECK(message.find("speaks protocol " + std::to_string(other)) != std::string::npos);
+  CHECK(message.find("this app speaks protocol " + std::to_string(kProtocolVersion)) != std::string::npos);
+  CHECK(message.find("newer OpenIris 2 app") != std::string::npos);  // the engine's is the newer one
+
+  // It says hello and nothing else, and does not connect again by itself (the retry is every second).
+  std::this_thread::sleep_for(std::chrono::milliseconds(static_cast<int>(2500 * time_scale())));
+  remote.poll();
+  CHECK(remote.connection() == Client::Connection::Refused);
+  CHECK(engine.connections() == 1);
+  CHECK(engine.asked() == std::vector<std::string>{"remote.hello"});
+  CHECK(engine.closed() == 1);  // the app hung up
+  CHECK_THROWS_AS(remote.call("status"), CommandError);
+  CHECK_FALSE(remote.available("tracking.start"));
+}
+
+TEST_CASE("remote client: an engine older than the app says so the other way, and one that names no protocol is refused too") {
+  {
+    FakeEngine engine({{"protocol", kProtocolVersion - 1}});
+    RemoteClient remote("127.0.0.1", engine.port());
+    REQUIRE(wait_for(remote, [&] { return remote.connection() == Client::Connection::Refused; }));
+    CHECK(remote.connection_message().find("older OpenIris 2 app") != std::string::npos);
+    CHECK(remote.connection_message().find("speaks protocol " + std::to_string(kProtocolVersion - 1)) != std::string::npos);
+  }
+  {
+    FakeEngine engine({{"openiris", "no protocol in this reply"}});
+    RemoteClient remote("127.0.0.1", engine.port());
+    REQUIRE(wait_for(remote, [&] { return remote.connection() == Client::Connection::Refused; }));
+    CHECK(remote.connection_message().find("did not say which protocol it speaks") != std::string::npos);
+    CHECK(engine.asked() == std::vector<std::string>{"remote.hello"});
+  }
+}
+
+TEST_CASE("remote client: an engine of this protocol is spoken to: it subscribes and asks for the commands") {
+  FakeEngine engine({{"protocol", kProtocolVersion}, {"api", kApiVersion}, {"role", "interface"}});
+  RemoteClient remote("127.0.0.1", engine.port());
+  // This fake has no commands, so it never gets ready; what counts is what was said after hello.
+  REQUIRE(wait_for(remote, [&] { return engine.asked().size() >= 3; }));
+  CHECK(engine.asked() == std::vector<std::string>{"remote.hello", "remote.subscribe", "remote.commands"});
+  CHECK(remote.connection() != Client::Connection::Refused);
 }

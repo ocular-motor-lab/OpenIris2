@@ -219,9 +219,11 @@ time in the [roadmap](../roadmap.md), towards 1.0: the lab running real experime
   `0.1.0+b427aaf.dirty`. It's in every recording's sidecar (`software`), at the top of every log,
   in the remote API's `remote.hello` and the `version` command, so any dataset can be traced to the
   code that made it. A build from a copy without git says only the version.
-- **File formats and protocols have their own integer versions** (the `.oivid` frame file, the
-  remote protocol), raised only when an older reader couldn't read the new one.
-  Readers check them and refuse versions they don't know.
+- **File formats and protocols have their own integer versions** (the recording's text files, one
+  number between them, `openiris2_recording` in the sidecar; the `.oivid` frame file; the remote
+  protocol, which the app checks), raised only when an older reader couldn't read the new one.
+  Readers check them and refuse versions they don't know, naming both numbers; later builds still
+  open the older ones ([15.3](#153-data-files), [docs/interfaces.md](../interfaces.md)).
 - **Releases** get a git tag (`v0.2.0`) and a short note of what changed. Milestones aren't
   releases: a release can come in the middle of one.
 
@@ -1094,6 +1096,11 @@ and `frames_again` when it's back; the status bar says it after 1 s (`no_frames_
 
 - **TSV** (tab-separated text) with a **JSON sidecar** describing every column. Text can be appended
   while recording, so a crash doesn't lose data. MATLAB and Python read it directly.
+- **One version integer for the text files** (`_samples.tsv`, the sidecar, `_events.tsv`, `_frames.tsv`, `_log.jsonl`), written once,
+  in the sidecar, as `openiris2_recording`: 1 for the format of the 0.2 conventions. A reader checks it first and refuses a number newer
+  than it knows, naming both. As long as the format only grows (a column, a key, a file) it stays; a break raises it and later builds
+  still open the older one. The binary files keep their own versions ([docs/interfaces.md](../interfaces.md)).
+  [D526](../decisions/526-one-version-integer-for-the-recordings-text-files.md), [docs/file-formats.md](../file-formats.md)
 - **Timing columns,** always: `frame_number`, `source_position` (in a file that plays, else −1),
   `hw_timestamp`, `host_time`, `latency` (arrival to published) and `settings_version`.
 - **A column for each field of each recorded output,** named after the output's ID: the eye, the

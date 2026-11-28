@@ -1236,13 +1236,8 @@ std::vector<ConvertedVideo> convert_session(const fs::path& folder, const Conver
     if (opt.log) opt.log(s);
   };
   const std::string name = session_name(folder);
+  nlohmann::json side = read_sidecar(folder);  // its version first
   const auto rows_by_camera = read_frames_tsv(folder / (name + "_frames.tsv"));
-  nlohmann::json side;
-  {
-    std::ifstream in(folder / (name + "_samples.json"));
-    side = nlohmann::json::parse(in, nullptr, false);
-    if (side.is_discarded()) side = nlohmann::json::object();
-  }
   if (!side.contains("finished")) {
     say("note: " + name + " has no end in its sidecar: it is still being recorded, or was cut short");
   }

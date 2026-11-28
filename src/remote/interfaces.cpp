@@ -9,6 +9,7 @@
 #include "openiris/component_catalog.hpp"
 #include "openiris/engine.hpp"
 #include "openiris/output_store.hpp"
+#include "openiris/recording.hpp"
 #include "openiris/remote.hpp"
 #include "openiris/settings.hpp"
 #include "openiris/source.hpp"
@@ -72,11 +73,12 @@ std::set<std::string> fact_lines(const std::string& text) {
   return out;
 }
 
-const char* kSurfaces[] = {"command", "setting", "output", "component"};
+const char* kSurfaces[] = {"command", "setting", "output", "component", "format"};
 const char* surface_title(const std::string& surface) {
   if (surface == "command") return "Commands";
   if (surface == "setting") return "Settings";
   if (surface == "output") return "Outputs";
+  if (surface == "format") return "Formats";
   return "Components";
 }
 
@@ -280,6 +282,22 @@ void add_new(std::vector<InterfaceItem>& items, std::vector<InterfaceItem> more)
 
 }  // namespace
 
+std::vector<InterfaceItem> format_items() {
+  // The recording folder's text files carry one version integer, written once in the sidecar (#63, docs/interfaces.md). What is
+  // promised is where it is and its name; the number is the engine's to raise for a break (#80), and a build still opens the older ones.
+  InterfaceItem recording;
+  recording.surface = "format";
+  recording.name = "recording";
+  recording.mark = Mark::Stable;
+  recording.area = "text files";
+  recording.source = "core";
+  recording.detail = "the version integer of the recording folder's text files (`" + std::string(kRecordingVersionKey) + "` in the sidecar)";
+  recording.facts = {fact("format", "recording"), fact("format", "recording", {"version_key", kRecordingVersionKey}),
+                     fact("format", "recording", {"version_file", "_samples.json"})};
+  std::sort(recording.facts.begin(), recording.facts.end());
+  return {recording};
+}
+
 std::vector<InterfaceItem> describe_interfaces(Engine& engine) {
   const Settings& settings = engine.tracker().settings();
   std::vector<InterfaceItem> items = command_items(describe_commands(engine.tracker().commands()));
@@ -294,6 +312,7 @@ std::vector<InterfaceItem> describe_interfaces(Engine& engine) {
   add_new(items, setting_items(source_settings(settings)));
   add_new(items, output_items(output_definitions()));
   add_new(items, component_items(components));
+  add_new(items, format_items());
   std::stable_sort(items.begin(), items.end(), [](const InterfaceItem& a, const InterfaceItem& b) {
     return a.surface != b.surface ? a.surface < b.surface : a.name < b.name;
   });
