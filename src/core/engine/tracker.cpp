@@ -52,6 +52,8 @@ constexpr double kHistorySeconds = 10.0;
 // What a recording writes besides the camera videos (samples, events, frame lists): a
 // generous bound, bytes per second.
 constexpr double kRecordingDataRate = 200e3;
+// `openiris2_settings` of the file settings.save writes and settings.load reads (docs/interfaces.md).
+constexpr int kSettingsFileVersion = 1;
 // Kept free while recording, besides recording.keep_free_mb: this long at the rate written (the disk
 // is checked every second, and the queue holds about a second of frames).
 constexpr double kDiskReserveSeconds = 10.0;
@@ -7092,7 +7094,7 @@ void Tracker::register_commands() {
                  [this](const Json& p) {
                    std::ofstream out(p.at("file").get<std::string>());
                    if (!out) throw CommandError("can't write the file");
-                   out << Json{{"openiris2_settings", 1}, {"values", settings_.to_json()}}.dump(2) << '\n';
+                   out << Json{{"openiris2_settings", kSettingsFileVersion}, {"values", settings_.to_json()}}.dump(2) << '\n';
                    return Json::object();
                  }});
   commands_.add({"settings.load", "Load settings from a JSON file: {\"file\": path}.", StateSet::all(),
@@ -7100,6 +7102,11 @@ void Tracker::register_commands() {
                    std::ifstream in(p.at("file").get<std::string>());
                    if (!in) throw CommandError("can't read the file");
                    Json j = Json::parse(in);
+                   // A settings file of another version is refused; a bare map of values (a profile's `settings`) has none.
+                   if (j.is_object() && j.contains("openiris2_settings") && j["openiris2_settings"] != kSettingsFileVersion) {
+                     throw CommandError("\"openiris2_settings\" is " + j["openiris2_settings"].dump() + ": this build reads version " +
+                                        std::to_string(kSettingsFileVersion));
+                   }
                    Json values = j.contains("values") ? j["values"] : j;
                    // The rig's count first, as settings.set does: it makes the source again with that many cameras.
                    if (values.is_object() && values.contains(kRigCameras)) {
@@ -7238,7 +7245,10 @@ void Tracker::register_commands() {
   commands_.set_stable({"status", "version", "tracking.start", "tracking.stop", "recording.start", "recording.stop", "event.add",
                         "settings.get", "settings.set", "profile.list", "profile.load", "profile.save", "profile.delete",
                         "profile.rename", "calibration.start", "calibration.stop", "calibration.status", "calibration.save",
-                        "calibration.load"});
+                        "calibration.load",
+                        // The second batch, from the inventory (#62): what a script reads or sets besides tracking.
+                        "settings.describe", "settings.save", "settings.load", "settings.reset", "recording.outputs",
+                        "recording.columns", "recording.check"});
 }
 
 }  // namespace oi
