@@ -190,6 +190,9 @@ command  version  state  recording
 command  version  state  starting
 command  version  state  stopping
 command  version  state  tracking
+format  recording
+format  recording  version_file  _samples.json
+format  recording  version_key  openiris2_recording
 setting  profiles.folder
 setting  profiles.folder  type  text
 setting  recording.folder

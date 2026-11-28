@@ -1,7 +1,40 @@
 """Exercises the Python client against a running OpenIris 2 (used by ctest via openiris2-serve)."""
+import json
 import math
+import os
 import sys
-from openiris2 import OpenIris, OpenIrisError, Previews
+import tempfile
+from openiris2 import RECORDING_FORMAT, OpenIris, OpenIrisError, Previews, RecordingFormatError, read_sidecar
+
+# A recording's text files have one version, in the sidecar, checked first (no engine needed).
+with tempfile.TemporaryDirectory() as folder:
+    def write(sidecar):
+        with open(os.path.join(folder, "r_samples.json"), "w") as f:
+            json.dump(sidecar, f)
+
+    def refused(sidecar, *parts):
+        write(sidecar)
+        try:
+            read_sidecar(folder)
+        except RecordingFormatError as e:
+            assert all(p in str(e) for p in parts), (str(e), parts)
+            return
+        raise SystemExit(f"read_sidecar should have refused {sidecar}")
+
+    assert RECORDING_FORMAT == 1
+    try:
+        read_sidecar(folder)
+        raise SystemExit("no recording here")
+    except FileNotFoundError:
+        pass
+    write({"openiris2_recording": 1, "session": "r", "a_key_of_a_later_build": 1})
+    assert read_sidecar(folder)["session"] == "r"      # a key it does not know is no problem: it only grows
+    refused({"openiris2_recording": 2}, "format version 2", "newer than the version 1", "newer openiris2.py")
+    refused({"session": "r"}, '"openiris2_recording"', "version 1")
+    refused({"openiris2_recording": "1"}, '"1"', "not a version number")
+    refused({"openiris2_recording": 0}, "0", "not a version number")
+    refused({"openiris2_recording": True}, "true", "not a version number")
+    refused([1], '"openiris2_recording"')
 
 port = int(sys.argv[1])
 with OpenIris("127.0.0.1", port) as oi:

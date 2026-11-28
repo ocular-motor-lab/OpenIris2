@@ -27,6 +27,7 @@
 #include "openiris/outputs.hpp"
 #include "openiris/play_together.hpp"
 #include "openiris/playback.hpp"
+#include "openiris/recording.hpp"
 #include "openiris/simulated_subject.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/video_source.hpp"
@@ -419,6 +420,97 @@ TEST_CASE("replaying a recording as recorded gives its own stages and settings b
   CHECK(t.playback().is_null());
   CHECK(t.source()->name() == "synthetic");
   CHECK(t.settings().to_json()["eyes.left.x"] == 10);
+  remove_folder(data);
+}
+
+TEST_CASE("a recording's text files have one version, in the sidecar, and every reader checks it first") {
+  const fs::path data = temp_folder("pb-version");
+  std::string folder;
+  {
+    Tracker t;
+    t.settings().set("source.synthetic.frame_rate", 250.0);
+    t.settings().set("recording.folder", data.string());
+    t.commands().invoke("tracking.start");
+    folder = t.commands().invoke("recording.start", {{"name", "v"}}).at("folder").get<std::string>();
+    REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > 60; }, 5.0));
+    t.commands().invoke("tracking.stop");
+  }
+  const fs::path sidecar = fs::path(folder) / "v_samples.json";
+  const Json written = read_json(sidecar);
+
+  // Written once, in the sidecar: 1 is the format as the 0.2 conventions have it.
+  CHECK(std::string(kRecordingVersionKey) == "openiris2_recording");
+  CHECK(kRecordingVersion == 1);
+  CHECK(written.at("openiris2_recording") == 1);
+  for (const char* other : {"v_samples.tsv", "v_frames.tsv", "v_events.tsv", "v_log.jsonl"}) {
+    std::ifstream in(fs::path(folder) / other);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    INFO(other);
+    CHECK(text.find("openiris2_recording") == std::string::npos);
+  }
+  // The conventions are the version's: 1 is the frame x forward, y right, z down.
+  CHECK(written.at("conventions").dump().find("x forward") != std::string::npos);
+
+  auto set_sidecar = [&](const std::function<void(Json&)>& change) {
+    Json side = written;
+    change(side);
+    std::ofstream(sidecar) << side.dump(2);
+  };
+  // Every reader of the folder, each refusing the same way: a RecordingVersionError, before it reads anything else.
+  auto readers_refuse = [&](const std::vector<std::string>& in_message) {
+    const std::string video = (fs::path(folder) / "v_cam0.avi").string();
+    auto message_of = [&](const std::function<void()>& read) {
+      try {
+        read();
+      } catch (const RecordingVersionError& e) {
+        return std::string(e.what());
+      }
+      return std::string("no error");
+    };
+    const std::vector<std::pair<std::string, std::function<void()>>> readers = {
+        {"read_sidecar", [&] { (void)read_sidecar(folder); }},
+        {"read_recorded_session", [&] { (void)read_recorded_session(folder); }},
+        {"make_recording_source", [&] { (void)make_recording_source(folder); }},
+        {"OividReader (the video in the folder)", [&] { OividReader reader(video); }},
+        {"convert_session", [&] { (void)convert_session(folder, ConvertOptions{}); }},
+    };
+    for (const auto& [name, read] : readers) {
+      INFO(name);
+      const std::string message = message_of(read);
+      for (const auto& part : in_message) CHECK(message.find(part) != std::string::npos);
+    }
+    // Playback, as the commands have it: the message comes through to the person.
+    Tracker t;
+    t.settings().set("recording.folder", data.string());
+    try {
+      t.commands().invoke("playback.open", {{"path", folder}});
+      FAIL("playback.open opened it");
+    } catch (const CommandError& e) {
+      for (const auto& part : in_message) CHECK(std::string(e.what()).find(part) != std::string::npos);
+    }
+  };
+
+  SECTION("version 1 opens") {
+    CHECK_NOTHROW(read_sidecar(folder));
+    CHECK_NOTHROW(read_recorded_session(folder));
+    CHECK_NOTHROW(make_recording_source(folder));
+    Tracker t;
+    t.settings().set("recording.folder", data.string());
+    CHECK_NOTHROW(t.commands().invoke("playback.open", {{"path", folder}}));
+  }
+  SECTION("a newer version is refused, with both numbers") {
+    set_sidecar([](Json& side) { side["openiris2_recording"] = kRecordingVersion + 1; });
+    readers_refuse({"format version " + std::to_string(kRecordingVersion + 1), "newer than the version " + std::to_string(kRecordingVersion),
+                    "newer OpenIris 2"});
+  }
+  SECTION("none, or a value that is no version, is refused too") {
+    set_sidecar([](Json& side) { side.erase("openiris2_recording"); });
+    readers_refuse({"no \"openiris2_recording\"", "reads recording format version 1"});
+    set_sidecar([](Json& side) { side["openiris2_recording"] = "1"; });
+    readers_refuse({"\"openiris2_recording\" is \"1\"", "reads recording format version 1"});
+    set_sidecar([](Json& side) { side["openiris2_recording"] = 0; });
+    readers_refuse({"\"openiris2_recording\" is 0", "reads recording format version 1"});
+  }
   remove_folder(data);
 }
 

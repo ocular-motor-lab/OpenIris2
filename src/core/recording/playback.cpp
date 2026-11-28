@@ -88,11 +88,7 @@ RecordedSession read_recorded_session(const fs::path& folder) {
   std::error_code ec;
   if (!fs::is_directory(folder, ec)) throw std::runtime_error("no folder " + folder.string());
   s.name = session_name(folder);  // throws when it isn't a session
-  {
-    std::ifstream in(folder / (s.name + "_samples.json"));
-    s.sidecar = Json::parse(in, nullptr, false);
-    if (!s.sidecar.is_object()) throw std::runtime_error("the session's sidecar can't be read: " + s.name + "_samples.json");
-  }
+  s.sidecar = read_sidecar(folder);  // its version first: nothing else of the folder is read of a version this build doesn't know
 
   // Positions in the file are camera 0's frames; events say their frame number.
   std::vector<std::uint64_t> numbers;

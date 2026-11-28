@@ -70,8 +70,9 @@ class Client {
 
   /// Whether the engine can be reached: always for one in this process. A remote client is
   /// connecting (nothing fetched yet), ready, or lost (it shows the last state it had, and tries
-  /// again).
-  enum class Connection { Connecting, Ready, Lost };
+  /// again). Refused: the engine answered and speaks another `protocol` (ENGINE-SPEC 8): the client
+  /// says so in connection_message() and does not talk to it, nor try again.
+  enum class Connection { Connecting, Ready, Lost, Refused };
   [[nodiscard]] virtual Connection connection() const { return Connection::Ready; }
   /// Why it's connecting or lost ("connection refused"), for the interface to say.
   [[nodiscard]] virtual std::string connection_message() const { return {}; }
