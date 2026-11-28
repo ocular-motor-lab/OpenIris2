@@ -167,6 +167,18 @@ void OividWriter::close() {
 
 namespace {
 
+/// The sidecar of the session folder a video is in, with its version checked (RecordingVersionError
+/// when it is another); null when the video is not in a session folder.
+nlohmann::json sidecar_beside(const fs::path& file) {
+  try {
+    return read_sidecar(file.parent_path());
+  } catch (const RecordingVersionError&) {
+    throw;
+  } catch (const std::exception&) {
+    return nlohmann::json();
+  }
+}
+
 /// The camera number in a video's name: "<session>_cam<i>.avi" (or .avi.part).
 int camera_of(const fs::path& file) {
   const std::string name = file.filename().string();
@@ -188,13 +200,12 @@ OividReader::OividReader(const fs::path& file) : file_(file), in_(file, std::ios
     header_.max_width = avi_->width();
     header_.max_height = avi_->height();
     const fs::path folder = file.parent_path();
+    const nlohmann::json side = sidecar_beside(file);  // first: a recording of another version is refused, not guessed at
     std::vector<RecordedFrameRow> rows;
     try {
       const std::string name = session_name(folder);
       auto all = read_frames_tsv(folder / (name + "_frames.tsv"));
       rows = std::move(all[header_.camera]);
-      std::ifstream side_in(folder / (name + "_samples.json"));
-      const auto side = nlohmann::json::parse(side_in, nullptr, false);
       if (side.is_object() && side.contains("source") && side["source"].contains("cameras") &&
           side["source"]["cameras"].is_array() && static_cast<int>(side["source"]["cameras"].size()) > header_.camera) {
         const std::string role = side["source"]["cameras"][static_cast<std::size_t>(header_.camera)].value("role", std::string("eye"));
@@ -236,6 +247,7 @@ OividReader::OividReader(const fs::path& file) : file_(file), in_(file, std::ios
   const std::uint8_t* p = h + 8;
   const auto version = get<std::uint32_t>(p);
   if (version != kOividVersion) throw std::runtime_error(file.string() + ": unsupported version");
+  (void)sidecar_beside(file);  // in a session folder, _frames.tsv is read for this camera: the folder's version first
   header_.camera = static_cast<int>(get<std::uint32_t>(p));
   header_.max_width = static_cast<int>(get<std::uint32_t>(p));
   header_.max_height = static_cast<int>(get<std::uint32_t>(p));
@@ -972,6 +984,8 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
     if (c.eye >= 0) columns.back()["eye"] = to_string(static_cast<Eye>(c.eye));
   }
   sidecar_ = {
+      // The version of the folder's text files, once (docs/interfaces.md): a reader checks it first.
+      {kRecordingVersionKey, kRecordingVersion},
       {"software", {{"name", "OpenIris 2"}, {"version", std::string(version())}, {"commit", std::string(git_commit())},
                     {"dirty", built_dirty()}, {"build", build_id()}}},
       {"model_files", model_files_json()},
@@ -1398,6 +1412,35 @@ std::string session_name(const fs::path& folder) {
   throw std::runtime_error("no OpenIris 2 session in " + folder.string());
 }
 
+RecordingVersionError::~RecordingVersionError() = default;
+
+void check_recording_version(const nlohmann::json& sidecar, const fs::path& file) {
+  const std::string key = kRecordingVersionKey;
+  const std::string reads = "this build of OpenIris 2 reads recording format version " + std::to_string(kRecordingVersion);
+  const auto found = sidecar.is_object() ? sidecar.find(key) : sidecar.end();
+  if (found == sidecar.end()) {
+    throw RecordingVersionError(file.string() + ": no \"" + key + "\", the version of the recording format; " + reads +
+                                ". It was made before recordings had one (or is not an OpenIris 2 recording).");
+  }
+  if (!found->is_number_integer() || found->get<std::int64_t>() < 1) {
+    throw RecordingVersionError(file.string() + ": \"" + key + "\" is " + found->dump() + ", not a version number (a whole number from 1); " +
+                                reads + ".");
+  }
+  if (found->get<std::int64_t>() > kRecordingVersion) {
+    throw RecordingVersionError(file.string() + ": this recording is format version " + found->dump() + ", newer than the version " +
+                                std::to_string(kRecordingVersion) + " this build of OpenIris 2 reads. Open it with a newer OpenIris 2.");
+  }
+}
+
+nlohmann::json read_sidecar(const fs::path& folder) {
+  const fs::path file = folder / (session_name(folder) + "_samples.json");
+  std::ifstream in(file);
+  nlohmann::json side = nlohmann::json::parse(in, nullptr, false);
+  if (!side.is_object()) throw std::runtime_error("the session's sidecar can't be read: " + file.string());
+  check_recording_version(side, file);
+  return side;
+}
+
 // ---------------------------------------------------------------------------------------------
 // A recorded session as a seekable source
 // ---------------------------------------------------------------------------------------------
@@ -1408,6 +1451,7 @@ class RecordingSource : public FrameSource {
  public:
   RecordingSource(const fs::path& folder, bool loop, bool recorded_timing) : loop_(loop), recorded_timing_(recorded_timing) {
     const std::string name = session_name(folder);
+    nlohmann::json side = read_sidecar(folder);  // the version, before anything else of the folder is read
     for (int i = 0; i < kMaxCameras; ++i) {
       fs::path f = folder / (name + "_cam" + std::to_string(i) + ".oivid");
       if (!fs::exists(f)) f.replace_extension(".avi");
@@ -1432,8 +1476,6 @@ class RecordingSource : public FrameSource {
     }
     play_ = std::make_unique<PlayTogether>(static_cast<int>(cams_.size()), rate_);
     // The eye mapping is kept in the sidecar; milestone 1 records whole frames, one eye per camera.
-    std::ifstream in(folder / (name + "_samples.json"));
-    nlohmann::json side = nlohmann::json::parse(in, nullptr, false);
     samples_file_ = folder / (name + "_samples.tsv");
     // What each camera's hw_timestamp measures: the recorded camera's own, passed on to a session made from this one.
     for (std::size_t i = 0; i < cams_.size(); ++i) {

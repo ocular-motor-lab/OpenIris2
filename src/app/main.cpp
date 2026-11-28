@@ -464,10 +464,18 @@ class App {
     ImGui::SetNextWindowViewport(vp->ID);
     ImGui::PushStyleColor(ImGuiCol_WindowBg, col::kBackground);
     ImGui::Begin("##connecting", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
-    const std::string title = "Connecting to " + client_->address() + "…";
-    empty_state(title.c_str(), true);
+    // An engine that speaks another protocol is not connected to (ENGINE-SPEC 8): the message says which, plainly.
+    const bool refused = client_->connection() == oi::Client::Connection::Refused;
+    const std::string title = refused ? std::string("This app and the engine are different versions") : "Connecting to " + client_->address() + "…";
+    empty_state(title.c_str(), !refused);
     const std::string why = client_->connection_message();
-    if (!why.empty() && why != "connecting") {
+    if (refused) {
+      const float width = std::min(vp->WorkSize.x * 0.7f, 720.0f);
+      ImGui::SetCursorPos(ImVec2((vp->WorkSize.x - width) * 0.5f, vp->WorkSize.y * 0.55f));
+      ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
+      ImGui::TextColored(col::vec(col::kTextDim), "%s", why.c_str());
+      ImGui::PopTextWrapPos();
+    } else if (!why.empty() && why != "connecting") {
       const ImVec2 ts = ImGui::CalcTextSize(why.c_str());
       ImGui::SetCursorPos(ImVec2((vp->WorkSize.x - ts.x) * 0.5f, vp->WorkSize.y * 0.62f));
       ImGui::TextColored(col::vec(col::kTextDim), "%s", why.c_str());
@@ -15352,7 +15360,9 @@ class App {
     if (!local()) {
       // Where the engine is, and whether it can be reached (ENGINE-SPEC 6.3).
       const bool ready = client_->connection() == oi::Client::Connection::Ready;
-      std::snprintf(buf, sizeof buf, ready ? "Engine: %s" : "Connection lost: %s, reconnecting", client_->address().c_str());
+      const bool refused = client_->connection() == oi::Client::Connection::Refused;
+      std::snprintf(buf, sizeof buf, ready ? "Engine: %s" : refused ? "Engine of another protocol: %s" : "Connection lost: %s, reconnecting",
+                    client_->address().c_str());
       item(ready ? col::kGood : col::kBad, buf,
            ready ? "This window controls an engine on another computer (or in another program)."
                  : client_->connection_message().c_str());

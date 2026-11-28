@@ -163,8 +163,8 @@ definitions, [5.9](#59-overlays-samples-in-full)).
   [D438](../decisions/438-a-connection-says-it-is-an-interface.md)
   **As built:** the reply has `protocol`, `api` (the scripts' API, [8](#8-versions-and-compatibility)), `openiris` (the build), `host`, `system`, `now`, the
   connection's `client` number and its `role`; not the hash of the output definitions (each
-  output's hash comes in `samples.layout`), and the app sends no `version` and doesn't check the
-  protocol's ([8](#8-versions-and-compatibility)).
+  output's hash comes in `samples.layout`), and the app sends no `version`; it checks the
+  `protocol` of the reply before it sends anything else ([8](#8-versions-and-compatibility)).
 - **`engine.describe`:** what this engine can do, for the interface to offer only that:
 
   ```json
@@ -461,7 +461,7 @@ One C++ interface, two implementations. The commands, queries and status are bui
 class Client {
  public:
   [[nodiscard]] virtual bool local() const = 0;  // the engine is in this process
-  [[nodiscard]] virtual Connection connection() const = 0;  // connecting, ready, lost (and why)
+  [[nodiscard]] virtual Connection connection() const = 0;  // connecting, ready, lost, refused: another protocol (and why)
   [[nodiscard]] virtual std::shared_ptr<const Json> engine() const = 0;  // remote.hello + engine.describe
 
   // Commands. run() never waits: the reply comes back through poll(), on the interface's thread.
@@ -554,6 +554,10 @@ The local client holds the engine and reads the tracker directly underneath:
     and it's ready. When the connection drops, the status bar says so in red and the app keeps
     showing the last state; commands fail with a notice until it's back. Its controls stay
     enabled (disabling them is still to do).
+  - An engine of another `protocol` ([8](#8-versions-and-compatibility)): the screen says *This app and
+    the engine are different versions* and what each speaks, and which to use; once it has been
+    reached before, the status bar says *Engine of another protocol*. Nothing but `remote.hello` is
+    sent to it, the connection is closed and not tried again by itself.
   - The settings are a mirror: a `Settings` object declared from `settings.describe` (previews
     included), its values kept by `settings` notifications. A change from this interface applies
     to the mirror at once and is sent; a refused one fetches the engine's values again. The
@@ -697,7 +701,9 @@ the data at the end**. The remote API lets it download a session's files (*not b
 
 - `remote.hello` replies with the **protocol version**, an integer that goes up when a change would
   break existing clients (adding commands or fields doesn't). The app refuses another version with a
-  message naming both. *Not built:* the reply says `protocol` (1); the app doesn't check it yet.
+  message naming both: its client (`RemoteClient`) compares the reply's `protocol` with its own before it
+  sends anything else, says so in `connection_message()` (the connection is then `Refused`), hangs up and
+  doesn't try again by itself; a reply with no `protocol` is refused too.
 - It also replies with **`api`**, the integer of the scripts' API (the commands marked stable, the
   notifications and the data channels, [interfaces.md](../interfaces.md)): it goes up only for a
   change that breaks what is promised, and a script can require a minimum. `protocol` is the app's

@@ -302,7 +302,24 @@ TEST_CASE("interfaces: an output's mark is its status, its facts are its fields 
         "output  oi/pupil/center  kind  measure\noutput  oi/pupil/center  scope  view\n");
 }
 
-TEST_CASE("interfaces: the engine describes all four surfaces, each item once, each with a mark") {
+TEST_CASE("interfaces: the recording folder's text files promise the key of their one version integer, not its number") {
+  const auto items = format_items();
+  REQUIRE(items.size() == 1);
+  const InterfaceItem& recording = items[0];
+  CHECK(recording.surface == "format");
+  CHECK(recording.name == "recording");
+  CHECK(recording.mark == Mark::Stable);
+  CHECK(recording.source == "core");
+  CHECK(recording.facts == std::vector<std::string>{"format  recording", "format  recording  version_file  _samples.json",
+                                                    "format  recording  version_key  openiris2_recording"});
+  // The number is not a fact: it goes up for a break (a new integer version, #80) and nothing is lost; the key stays.
+  for (const auto& fact : recording.facts) CHECK(fact.find(std::to_string(kRecordingVersion)) == std::string::npos);
+  CHECK(promised_facts(items).find("format  recording  version_key  openiris2_recording\n") != std::string::npos);
+  // The key is the sidecar's, where the writer puts it.
+  CHECK(std::string(kRecordingVersionKey) == "openiris2_recording");
+}
+
+TEST_CASE("interfaces: the engine describes all five surfaces, each item once, each with a mark") {
   Engine engine;
   const auto items = describe_interfaces(engine);
   std::set<std::pair<std::string, std::string>> seen;
@@ -317,6 +334,7 @@ TEST_CASE("interfaces: the engine describes all four surfaces, each item once, e
   CHECK(count["setting"] > 200);  // the engine's, every component's and every kind of source's, not only the profile's
   CHECK(count["output"] > 40);
   CHECK(count["component"] >= 10);
+  CHECK(count["format"] == 1);
   // Every setting the engine has is an item, a per-eye one under its base path.
   for (const auto& d : engine.tracker().settings().descriptors()) {
     CHECK(seen.count({"setting", d.base.empty() ? d.path : d.base}) == 1);
@@ -326,16 +344,18 @@ TEST_CASE("interfaces: the engine describes all four surfaces, each item once, e
     CHECK(std::any_of(items.begin(), items.end(), [&](const InterfaceItem& i) { return i.surface == "setting" && i.name.rfind(prefix, 0) == 0; }));
   }
   // Nothing is promised that the PI hasn't promoted (docs/interfaces.md): 26 commands, 9 settings (the recording's folder, session
-  // name, participant and keep-free space, the profiles' folder, the four remote.*), no component or output yet.
+  // name, participant and keep-free space, the profiles' folder, the four remote.*), no component or output yet, and the one
+  // format: the recording's text files (the key of their version).
   std::map<std::string, int> stable;
   for (const auto& i : items) stable[i.surface] += i.mark == Mark::Stable ? 1 : 0;
   CHECK(stable["command"] == 26);
   CHECK(stable["setting"] == 9);
   CHECK(stable["component"] == 0);
   CHECK(stable["output"] == 0);
-  // The inventory names the stable ones and counts all four surfaces.
+  CHECK(stable["format"] == 1);
+  // The inventory names the stable ones and counts all five surfaces.
   const std::string text = inventory_text(items);
-  for (const char* title : {"| Commands |", "| Settings |", "| Outputs |", "| Components |"}) CHECK(text.find(title) != std::string::npos);
+  for (const char* title : {"| Commands |", "| Settings |", "| Outputs |", "| Components |", "| Formats |"}) CHECK(text.find(title) != std::string::npos);
 }
 
 // ---- The ledger: docs/interfaces.md, by hand, for what the engine can't describe about itself ----
@@ -462,6 +482,10 @@ TEST_CASE("interfaces: the versions in the ledger are the ones the code writes")
     std::smatch m;
     REQUIRE(std::regex_search(message, m, std::regex("reads version ([0-9]+)")));
     cell("`openiris2-calibration` " + m[1].str());
+  }
+  {
+    // The recording folder's text files: the integer the sidecar carries (a recording is written in test_playback.cpp).
+    cell("`" + std::string(kRecordingVersionKey) + "` " + std::to_string(kRecordingVersion));
   }
   {
     // The profile and the settings file, as saved.

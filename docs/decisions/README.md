@@ -577,4 +577,5 @@ in the spec and the code. Quotes of the PI in italics. "Revises [D12](012-slug.m
 | [D523](523-settings-units-seconds-mm-at-the-eye-px-for-filters.md) | 2026-11-27 | Units of settings: seconds, millimeters at the eye, pixels for filters, one spelling | 8.12; DPI-SPEC 8 |
 | [D524](524-every-column-says-its-unit-and-its-sign-and-a-test-checks-the-sign.md) | 2026-11-27 | Every column says its unit and its sign, and a test checks the sign | 3.7; outputs README |
 | [D525](525-radians-point-px-target-roll.md) | 2026-11-27 | Four small conventions: degrees everywhere, no `point_px`, a Fick target, a camera's roll is its pose's | SPEC 9.2; 9.3; OMLAB-SPEC 4 |
+| [D526](526-one-version-integer-for-the-recordings-text-files.md) | 2026-11-28 | One version integer for a recording's text files, in the sidecar | 15.3; file-formats.md; interfaces.md |
 | [D528](528-the-glints-are-one-per-light-that-reaches-the-eye-and-their-size-is-an-area.md) | 2026-11-28 | The glints are one per light that reaches the eye (the eye within its beam), numbered by the light, and their size is an area in px² | SPEC 10.3; 8.5.3; outputs README |

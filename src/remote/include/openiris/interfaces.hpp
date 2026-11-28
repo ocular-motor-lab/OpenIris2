@@ -1,5 +1,6 @@
 // The inventory of the external surfaces, made from the engine (#62, docs/interfaces.md): commands,
-// settings, outputs and components describe themselves, so the list cannot drift from the code.
+// settings, outputs and components describe themselves, so the list cannot drift from the code. A fifth,
+// the formats, holds what a file format promises that the engine knows (the recording's version key).
 //
 // Every item has a mark (mark.hpp). What the stable ones promise is written as *facts*, one per
 // line, each the smallest thing that can be added or taken away:
@@ -25,9 +26,9 @@ namespace oi {
 
 class Engine;
 
-/// A command, a setting, an output or a component, and what it promises.
+/// A command, a setting, an output, a component or a file format, and what it promises.
 struct InterfaceItem {
-  std::string surface;  ///< "command", "setting", "output", "component".
+  std::string surface;  ///< "command", "setting", "output", "component", "format".
   std::string name;     ///< Its name: tracking.start, recording.folder, oi/pupil/center, pupil.centroid.
   Mark mark = Mark::Changing;
   std::string area;    ///< For the counts: a command's or setting's first path part, an output's library, a component's kind.
@@ -52,8 +53,11 @@ std::vector<InterfaceItem> component_items(const nlohmann::json& components);
 /// draft and proposed are changing. Its facts are its ID, kind and scope, and each field's place, type, units, values and size.
 std::vector<InterfaceItem> output_items(const nlohmann::json& definitions);
 
+/// The file formats' items: the recording folder's text files, whose version integer (`openiris2_recording` in the sidecar) is promised.
+std::vector<InterfaceItem> format_items();
+
 /// The engine's own items (the core's and those of the plugins loaded), in the order surface, name: its commands, every setting
-/// (the engine's, every component's and every kind of source's), every output definition and every component.
+/// (the engine's, every component's and every kind of source's), every output definition, every component and the file formats.
 std::vector<InterfaceItem> describe_interfaces(Engine& engine);
 
 /// The facts of the core's stable items: sorted, one per line, ending in a newline.

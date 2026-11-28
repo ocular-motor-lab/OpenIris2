@@ -206,8 +206,8 @@ mark: stimulus on
 
 A reply has the `id` of the request and a `result`, or an `error`. A request without an `id` is
 a notification: it runs, and nothing comes back. `remote.hello` says who you are and answers with
-`api` (the scripts' API number, 1) and `protocol` (the app's); a script that needs a certain version
-checks `api` first.
+`api` (the scripts' API number, 1) and `protocol` (the app's, which the app checks and a script does not need); a
+script that needs a certain version checks `api` first.
 
 ## Errors
 

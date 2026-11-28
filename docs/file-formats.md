@@ -31,10 +31,24 @@ reprocessing ([SPEC 16.5](spec/SPEC.md#165-reprocessing)), there are no camera v
 
 All binary values are little-endian (every supported platform is).
 
+**The version of the text files.** The five text files (`_samples.tsv`, the sidecar `_samples.json`, `_events.tsv`,
+`_frames.tsv` and `_log.jsonl`) have **one version integer between them**, written once, in the sidecar, as
+**`openiris2_recording`**. It is 1 for the format described here (the frame x forward, y right, z down, the units and signs per
+column, the two clocks). A reader checks it **before reading anything else of the folder** and refuses a recording whose number is
+newer than it knows, naming both: `this recording is format version 2, newer than the version 1 this build of OpenIris 2 reads`; a
+sidecar with no number is refused too (it is from a build before recordings had one). The rule: as long as the format only **grows**
+(a new column, a new key, a new file, a new status value) the number stays, and a reader ignores what it does not know; a change that
+would break a reader (a column that means something else, a unit that changes, a file that goes) raises it by one, and later builds
+**still open the older one**. The engine's readers (playback, reprocessing, `openiris2-process`, `openiris2-convert`) and the Python
+client's `read_sidecar(folder)` check it. The binary files keep their own versions: the calibration record's, shared memory's and
+`.oivid`'s (the ledger, [docs/interfaces.md](interfaces.md), lists them).
+[D526](decisions/526-one-version-integer-for-the-recordings-text-files.md)
+
 **The sidecar** (`_samples.json`) has these keys:
 
 | Key | |
 |---|---|
+| `openiris2_recording` | The version of the text files, once for all five: a whole number from 1 (above). A reader reads it first |
 | `software`, `plugins`, `model_files` | The build that made the recording, the plugin modules loaded, the learned models in use (below) |
 | `session`, `started`, `finished`, `host_time_zero` | The session's name; the times it started and stopped, and the time of day at `host_time` = 0, each with its UTC offset and milliseconds (`2026-11-27T14:32:07.250-08:00`): a sample's time of day is `host_time_zero` plus its `host_time` ([SPEC 9.5](spec/SPEC.md#95-clocks)). A recording cut short (a crash) has no `finished` |
 | `conventions` | Units, axes, signs and clocks ([SPEC 9](spec/SPEC.md#9-coordinate-conventions)) |

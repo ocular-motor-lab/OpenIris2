@@ -4,13 +4,14 @@ A recording is a folder. Everything the tracker measured, the moments you marked
 read it all again later, are files in it, written as the recording goes: a crash loses at most the last
 moments. This page says what the files are and how to read them from a script.
 
-> **What is promised.** Nothing in a recording is *stable* yet.
-> [What is promised](../../interfaces.md) marks every file of the folder `changing`: the samples file's
-> columns follow the outputs the steps make (still being decided), and the other files are not
-> frozen either. When they are, each file will carry a version number, and later builds will keep
-> opening older recordings ([#63](https://github.com/ocular-motor-lab/OpenIris2/issues/63)). Until then:
-> read columns **by name, never by position**, and keep the sidecar (it says which build wrote the data).
-> A stable surface only grows; a *changing* one may change in any build.
+> **What is promised.** The files of a recording are still `changing` in
+> [What is promised](../../interfaces.md): the samples file's columns follow the outputs the steps make
+> (still being decided), and the other files are not frozen either. What is promised already is **the
+> version number**: the five text files (samples, sidecar, events, frames and log) have one, written once
+> in the sidecar as `openiris2_recording` (1 now), and a build that does not know a recording's number
+> refuses it and says both numbers ([The version](#the-version)). Until the files are frozen: read
+> columns **by name, never by position**, and keep the sidecar (it says which build wrote the data). A stable
+> surface only grows; a *changing* one may change in any build.
 
 ## Make one
 
@@ -140,20 +141,21 @@ two steps that make the same output do to the names.
 keys:
 
 ```python run in=recording
-import json
+from openiris2 import read_sidecar
 
-sidecar = json.load(open("session_samples.json"))
+sidecar = read_sidecar(".")                       # the folder; the version is checked first (below)
 print(" ".join(sorted(sidecar)))
 print(sidecar["software"]["build"] == sidecar["software"]["version"] + ("+" + sidecar["software"]["commit"] if sidecar["software"]["commit"] else ""))
 ```
 
 ```text output
-analysis calibration_record column_names columns conventions files finished host_time_zero model_files outputs pacing plugins profile record session settings software source started summary
+analysis calibration_record column_names columns conventions files finished host_time_zero model_files openiris2_recording outputs pacing plugins profile record session settings software source started summary
 True
 ```
 
 | Key | What it says |
 |---|---|
+| `openiris2_recording` | The version of the text files, once for the five: **1** now ([The version](#the-version)) |
 | `software`, `plugins`, `model_files` | The build that made the recording (`version`, `commit`, `build`), the plugins that were loaded, the learned models used |
 | `session`, `started`, `finished`, `host_time_zero` | The session's name; the times it began and ended and the time of day at `host_time` 0, each with its UTC offset (`2026-11-27T14:32:07.250-08:00`; a recording cut short has no `finished`) |
 | `source` | Where the frames came from: each camera's `name`, `role`, `width`, `height`, `frame_rate`, `rotation`, `mirror` and `clock`, and which eye each sees |
@@ -167,6 +169,41 @@ True
 
 A key may appear only when it applies: `derived_from` (a session made by tracking a file again),
 `lookaheads` (steps that read ahead). Read what you need by name and ignore the rest.
+
+### The version
+
+The five text files of a folder (`_samples.tsv`, the sidecar, `_events.tsv`, `_frames.tsv`, `_log.jsonl`)
+have **one version number between them**: `openiris2_recording` in the sidecar, 1 for the format described on
+this page (x forward, y right, z down; each column's units and signs; the two clocks). Check it before you read
+anything else of the folder. `read_sidecar` does, and says what is wrong:
+
+```python run in=recording
+import json
+import tempfile
+from openiris2 import RecordingFormatError, read_sidecar
+
+print(read_sidecar(".")["openiris2_recording"])
+
+with tempfile.TemporaryDirectory() as newer:          # the same recording, said to be from a later format
+    sidecar = json.load(open("session_samples.json"))
+    sidecar["openiris2_recording"] = 2
+    json.dump(sidecar, open(newer + "/session_samples.json", "w"))
+    try:
+        read_sidecar(newer)
+    except RecordingFormatError as e:
+        print(str(e).split(": ", 1)[1])
+```
+
+```text output
+1
+this recording is format version 2, newer than the version 1 this client reads. Use a newer openiris2.py.
+```
+
+The rule: **as long as the files only grow** (a new column, a new key in the sidecar, a new file, a new status) the
+number stays, and a script that reads by name keeps working. A change that would break one (a column that means
+something else, a unit that changes) raises the number, and later builds still open the older recordings. A recording
+with no number, from a build before there was one, is refused too. The binary files carry their own versions
+(`session_calibration.json`'s, the shared memory's and an `.oivid`'s).
 
 ## Events and marks
 

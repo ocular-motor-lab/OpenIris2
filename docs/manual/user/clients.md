@@ -73,6 +73,10 @@ tracker sees ([remote.md](../../remote.md#eye-images)):
 
 *Made by [eye-tracking.py](../media/eye-tracking.py): `oi.images()` and the pupil's columns of each sample, drawn with Pillow.*
 
+**A recording's sidecar,** with its version checked first: `read_sidecar(folder)` returns it as a dict, and raises
+`RecordingFormatError` for a recording of a newer format than this file reads, naming both numbers
+([the recording folder](recording-folder.md#the-version)). Reading the folder's other files comes after.
+
 ## Shared memory, from C and Python
 
 A stimulus program on the tracking computer can read each sample from shared memory the instant it is made.

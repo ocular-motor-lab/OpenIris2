@@ -3,7 +3,8 @@
 // A session is a folder:
 //   <name>_samples.tsv     one row per tracked frame: timing, then the recorded outputs' columns,
 //                          named from their IDs (PLUGINS-SPEC 3.10)
-//   <name>_samples.json    sidecar: columns, units, conventions, settings, source, summary
+//   <name>_samples.json    sidecar: columns, units, conventions, settings, source, summary; its
+//                          `openiris2_recording` is the version of all the text files (below)
 //   <name>_events.tsv      what the pipeline found (saccades, blinks…), the types the record list has
 //   <name>_log.jsonl       the program's log while recording: messages, marks, commands, settings
 //                          edits, calibration, one JSON object a line (log.hpp)
@@ -26,6 +27,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -378,5 +380,31 @@ FrameSourcePtr make_recording_source(const std::filesystem::path& session_folder
 
 /// Finds the session name (file prefix) in a session folder.
 std::string session_name(const std::filesystem::path& session_folder);
+
+/// `openiris2_recording` of the sidecar: the version of the recording folder's text files together
+/// (`_samples.tsv`, the sidecar, `_events.tsv`, `_frames.tsv`, `_log.jsonl`), written once, in the sidecar
+/// (docs/file-formats.md, docs/interfaces.md). It stays while the format only grows (a new column, key
+/// or file); a change that would break a reader raises it, and later builds still open the older ones
+/// (the reader of a version below this keeps its own way). The binary files carry their own version
+/// (the calibration record, shared memory, `.oivid`). 1 is the format of frame x forward, y right, z down.
+inline constexpr int kRecordingVersion = 1;
+inline constexpr const char* kRecordingVersionKey = "openiris2_recording";
+
+/// A recording this build can't read because of its version: none written, or a newer one.
+class RecordingVersionError : public std::runtime_error {
+ public:
+  using std::runtime_error::runtime_error;
+  // Defined in the core, so the type is the core's in every program and plugin (as CommandError's is).
+  ~RecordingVersionError() override;
+};
+
+/// Checks the version of a sidecar already read (`file` is its path, for the message). Throws
+/// RecordingVersionError, naming this build's number and the recording's, when the recording has none
+/// or a newer one than kRecordingVersion.
+void check_recording_version(const nlohmann::json& sidecar, const std::filesystem::path& file);
+
+/// Reads a session folder's sidecar and checks its version, before anything else of the folder is read.
+/// Throws std::runtime_error when it can't be read and RecordingVersionError when it is of another version.
+nlohmann::json read_sidecar(const std::filesystem::path& session_folder);
 
 }  // namespace oi
