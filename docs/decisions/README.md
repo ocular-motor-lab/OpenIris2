@@ -563,3 +563,5 @@ in the spec and the code. Quotes of the PI in italics. "Revises [D12](012-slug.m
 | [D509](509-sync-cut-rig-is-the-profiles.md) | 2026-11-26 | The sync is cut: the rig is the profile's, what a camera sees has declared defaults, a file's reader gives its file's rig | 8.15; 8.9 |
 | [D510](510-rendered-eyes-draw-the-rigs-cameras.md) | 2026-11-26 | The rendered eyes draw the rig's cameras and lights, handed to them at Start; every camera draws every light | 8.15 |
 | [D511](511-a-light-has-a-direction-and-a-beam.md) | 2026-11-27 | A light has a direction and a beam, like a camera (the aim options are the interface's); no per-camera light lists | 8.9.1; 8.14; 8.15 |
+| [D512](512-no-shapes-file-geometry-is-columns.md) | 2026-11-26 | There is no shapes file: geometry a person wants recorded is numbered columns, named in the record list; the rest is recomputed | SPEC 15.1; SPEC 15.3; 3.7; 3.8; 16.3 |
+| [D513](513-avi-is-the-default-camera-video.md) | 2026-11-26 | AVI is the default camera video format; `.oivid` stays as a choice and is marked changing | SPEC 15.1; SPEC 15.4; SPEC 16.3 |

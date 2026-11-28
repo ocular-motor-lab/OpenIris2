@@ -92,7 +92,7 @@ measures, images and models, which other components can read, and events, which 
 
 - **Numbers that are kept:** recorded, sent to remote clients, plotted, read by other components. A
   measure is a **named list of fields**, each with a name, a type and units (`dpi/p4`: `p4`, a
-  point in px, and its `size`); each becomes a column of the recording, or goes to its shapes file
+  point in px, and its `size`); each becomes columns of the recording
   ([SPEC 15.3](SPEC.md#153-data-files)). Each has a **status** (`good`, `no_pupil`, `blink`,
   `held`… [SPEC 10.7](SPEC.md#107-status-and-quality)) and, when the component can tell, a
   **quality** (0–1).
@@ -220,7 +220,7 @@ Some outputs are **core**: defined by OpenIris 2 in the `oi/` library, one file 
 when a step makes them and the record list names them
 ([3.8](#38-consumers-recording-streams-remote-clients)), drawn through the marks steps declare.
 Whether core outputs should always be columns, `NaN` when nothing produces them, is **[open]**
-([SPEC 23.1](SPEC.md#231-in-this-specification), question 9). *Not built:* a converter from the old
+([SPEC 23.1](SPEC.md#231-in-this-specification), question 8). *Not built:* a converter from the old
 OpenIris's data to them.
 
 | Family | Facets (field types: [3.7](#37-geometry-types)) |
@@ -244,14 +244,21 @@ output made of them without code from the step, and the overlay marks a step dec
 |---|---|---|---|
 | `point` | pupil center, a glint | `_x`, `_y` columns | `cross` or `spot` |
 | `ellipse` | iris, a pupil ellipse | center, full axes, angle (5 columns) | `ellipse` |
-| `radial` (N angles) | pupil or iris contour | N radii around a center, NaN where unseen (shapes file) | `contour` |
-| `profile` (N columns) | eyelid shape | N heights at fixed columns, NaN where unseen (shapes file) | — |
-| `polygon` (up to N points) | eyelid outline, face landmarks | points and a count (shapes file) | `outline` or `line` |
+| `radial` (N angles) | pupil or iris contour | the origin, a count and N radii around it, NaN where unseen: numbered columns | `contour` |
+| `polygon` (up to N points) | eyelid outline, face landmarks | a count and x, y of each point: numbered columns | `outline` or `line` |
 
 Plain types complete the list: `number`, `label`, `vector3`, `quaternion`, `euler` (three angles in
 a declared sequence, such as Fick `ZYX`), `list` (up to a maximum number of items, such as glints)
-and `vector` (up to N numbers, in the shapes file: a network's embedding,
+and `vector` (up to N numbers and a count: a network's embedding,
 [16.3](#163-feature-outputs)). The full table is in [outputs/README.md](../outputs/README.md).
+
+**Geometry is recorded as numbered columns of its declared length** (the setting that sizes it, such
+as the pupil contour's `angles`, else its capacity), with a count of those in use and `NaN` beyond
+it, **only when the record list names its output by its ID** ([3.8](#38-consumers-recording-streams-remote-clients)):
+a radial, a polygon or a vector is tens to hundreds of columns, so a wildcard does not carry it. What
+the list does not name is not recorded: a recording's videos, settings and calibration make it again
+by reprocessing. The types stay for live use (the overlay marks, the remote's full sample).
+[D512](../decisions/512-no-shapes-file-geometry-is-columns.md)
 
 ### 3.8 Consumers: recording, streams, remote clients
 
@@ -270,9 +277,10 @@ IDs**, the way a component declares its inputs.
   definition says what quality means, a quality column; the others are absent, not NaN. The sidecar
   lists each column's output, field and step. *Not built:* a message for a listed output that
   nothing produces. [D24](../decisions/024-recording-streams-and-remote-clients-are.md)
-- **Where each kind goes:** measure fields to the samples file; geometry and vectors to the shapes
-  file (`recording.shapes`); events to the log (and so the session's copy of it); the models in effect at the start to the
-  sidecar, each change to the log as an event.
+- **Where each kind goes:** measure fields to the samples file (geometry too, as numbered columns,
+  when the list names its output by its ID, [3.7](#37-geometry-types)); events to the log (and so
+  the session's copy of it); the models in effect at the start to the sidecar, each change to the
+  log as an event.
 - **Always kept,** whatever the list: frame timing, events and commands, settings changes, the
   models and every calibration run. The camera videos can be turned off (`recording.raw_video`);
   the session then can't be re-tracked offline.
@@ -343,7 +351,7 @@ frame. How many instances follows from the definition's `scope`: per **view** (r
 measures in a camera's image), per **eye** (gaze) or per **frame** set (head); a component writes the
 instances it's responsible for, whatever its own scope ([4.2](#42-scopes)). A slot holds a status,
 `held`, its producer, a quality and the frame it was measured on, then the fields; lists and
-shapes take the room their definition gives (a `capacity`, the size in use set by a setting such as
+geometry takes the room its definition gives (a `capacity`, the size in use set by a setting such as
 the glints' `max_count`). Each frame starts empty: every slot `not_measured`, its fields NaN.
 
 **Handles.** Each declared input and output is a typed **handle**, a position in the block: per
@@ -366,7 +374,7 @@ a sample their full queue can't take is dropped from analysis and counted, not c
 those outputs `skipped`.
 
 **Consumers read through the layout's field table:** every output instance's fields, with name,
-type, units and position. One writer makes the samples file's columns, the shapes and remote
+type, units and position. One writer makes the samples file's columns and remote
 clients' JSON (`SampleTable`); shared memory's header carries the field names, so a reader in
 Python or MATLAB finds fields by name. **A new output reaches every consumer without code in any of
 them.** Models and events stay outside the block ([3.3](#33-models), [3.9](#39-events)).
@@ -3457,7 +3465,7 @@ Model files are in `models/`, each folder with its license and a README saying w
 ### 16.3 Feature outputs
 
 - A network's **embedding** is an output like any other, of the field type `vector` (up to a
-  declared length, with a count; recorded in the shapes file): `oi/eyes/embedding`, 128 numbers
+  declared length, with a count; recorded as columns when the record list names it): `oi/eyes/embedding`, 128 numbers
   per frame for SaccadeJS, with the network's own rating of the frame as its **quality** (0 to 1,
   low in a blink). [D44](../decisions/044-feature-vectors-a-networks-embedding-are.md)
 - **Its meaning depends only on the network.** The same ID from another network is a different
@@ -4354,7 +4362,7 @@ and tests, in seconds.
 3. **Licences [open]:** OpenIris 2's core has no licence yet; a plugin under the GPL that links it
    needs one compatible with the GPL (the old OpenIris's AGPL-3.0 is). DPI's code is written from a
    reading of Ryan's GPL-3.0 plugin. Which licence covers it, and OpenIris 2, is SPEC 19's licence
-   question ([SPEC 23.1](SPEC.md#231-in-this-specification) 4).
+   question ([SPEC 23.1](SPEC.md#231-in-this-specification) 3).
 4. **Who can build a plugin outside OpenIris 2:** the kit comes from a build, so while OpenIris 2's
    repository is private only people who can get it can use the kit (question 2 would change that).
 

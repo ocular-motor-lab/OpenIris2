@@ -1,5 +1,5 @@
 // openiris2-process: reprocesses a recording, or videos replacing the cameras, from start to end, as
-// fast as possible, every frame once, into a new session (samples, events, shapes; no raw video).
+// fast as possible, every frame once, into a new session (samples, events; no raw video).
 // SPEC 16.5. A recording keeps its frame numbers, times, events and calibration models; another
 // program's recording that a plugin reads (an OMLab Mobile folder, SPEC 16.8) keeps its own.
 //

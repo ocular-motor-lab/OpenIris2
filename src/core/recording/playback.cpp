@@ -100,8 +100,8 @@ RecordedSession read_recorded_session(const fs::path& folder) {
     fs::path cam0 = folder / (s.name + "_cam0.oivid");
     if (!fs::exists(cam0)) cam0 = folder / (s.name + "_cam0.avi");
     if (!fs::exists(cam0)) {
-      throw std::runtime_error("no raw video (.oivid or .avi) in " + folder.string() +
-                               ": recorded without it, or as .mkv or .mp4 (those play after openiris2-convert --to oivid)");
+      throw std::runtime_error("no raw video (.avi or .oivid) in " + folder.string() +
+                               ": recorded without it, or as .mkv or .mp4 (those play after openiris2-convert --to avi)");
     }
     OividReader reader(cam0);
     numbers.reserve(reader.size());

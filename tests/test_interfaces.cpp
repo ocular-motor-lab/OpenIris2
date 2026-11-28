@@ -206,11 +206,11 @@ TEST_CASE("interfaces: a setting's mark is its longest marked prefix, and a comp
   Settings s;
   CHECK(s.mark_of("recording.folder") == Mark::Changing);  // nothing is promised by accident
   s.mark("recording.", Mark::Stable);
-  s.mark("recording.shapes", Mark::Changing);  // one setting stays changing inside a stable block
+  s.mark("recording.compression_level", Mark::Changing);  // one setting stays changing inside a stable block
   s.declare_bool("recording.raw_video", true, "");
-  s.declare_bool("recording.shapes", true, "");
+  s.declare_bool("recording.compression_level", true, "");
   CHECK(s.mark_of("recording.raw_video") == Mark::Stable);
-  CHECK(s.mark_of("recording.shapes") == Mark::Changing);
+  CHECK(s.mark_of("recording.compression_level") == Mark::Changing);
   CHECK(s.mark_of("engine.pool_seconds") == Mark::Changing);
   s.mark("recording.", Mark::Changing);  // marking again replaces
   CHECK(s.mark_of("recording.raw_video") == Mark::Changing);

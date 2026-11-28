@@ -468,6 +468,10 @@ std::string column_name(const OutputDef& output, int eye, const std::string& fie
   return name;
 }
 
+bool record_list_names(const std::vector<std::string>& list, const std::string& output) {
+  return std::find(list.begin(), list.end(), output) != list.end();
+}
+
 bool record_list_has(const std::vector<std::string>& list, const std::string& output) {
   for (const auto& p : list) {
     if (p == output) return true;
@@ -494,15 +498,16 @@ SampleTable::SampleTable(const SampleLayout& layout, const std::vector<std::stri
   timing(Kind::Latency, "latency", "s", "From arrival to the sample being published.");
   timing(Kind::SettingsVersion, "settings_version", "", "Version of the settings that produced this row.");
 
-  // How many items a list has: as its size setting says (under its producer's prefix), else all.
-  auto list_size = [&](const FieldDef& list, const std::string& prefix) {
-    int n = list.capacity;
-    if (!list.size_setting.empty()) {
-      n = list.size_default;
-      const auto it = settings.find(prefix + list.size_setting);
+  // How many items a list, radial, vector or polygon has: as its size setting says (under its
+  // producer's prefix), else all.
+  auto size_in_use = [&](const FieldDef& f, const std::string& prefix) {
+    int n = f.capacity;
+    if (!f.size_setting.empty()) {
+      n = f.size_default;
+      const auto it = settings.find(prefix + f.size_setting);
       if (it != settings.end() && it->is_number()) n = it->get<int>();
     }
-    return std::clamp(n, 0, list.capacity);
+    return std::clamp(n, 0, f.capacity);
   };
   // The rank of a view among its eye's views (0: the first), for names when an eye has several.
   auto view_rank = [&](int view) {
@@ -553,16 +558,42 @@ SampleTable::SampleTable(const SampleLayout& layout, const std::vector<std::stri
     } else {
       if (!c.field) continue;
       const FieldType t = c.field->type;
-      if (t == FieldType::Radial || t == FieldType::Vector || t == FieldType::Polygon) continue;  // the shapes file
-      if (c.list && c.item >= list_size(*c.list, prefix)) continue;
-      if (c.length > 1) continue;
-      if (c.scalar == ScalarType::Int32 && t == FieldType::List) {
-        cell.kind = Kind::Count;
-      } else if (t == FieldType::Label) {
+      // A radial, a vector or a polygon is tens to hundreds of columns: only a list that names its output.
+      if ((t == FieldType::Radial || t == FieldType::Vector || t == FieldType::Polygon) &&
+          !record_list_names(record_list, c.output->id)) {
+        continue;
+      }
+      if (c.list && c.item >= size_in_use(*c.list, prefix)) continue;
+      if (t == FieldType::Label) {
         cell.kind = Kind::Label;
+      } else if (c.scalar == ScalarType::Int32) {
+        cell.kind = Kind::Count;
       } else {
         cell.kind = Kind::Number;
         cell.decimals = decimals_for(c.units);
+      }
+      if (c.length > 1) {
+        // The values of a radial (the radii), a vector or a polygon (x, y of each point): numbered
+        // columns up to the length in use, from 1, as a list's items are.
+        const bool polygon = t == FieldType::Polygon;
+        const int used = size_in_use(*c.field, prefix) * (polygon ? 2 : 1);
+        const std::string base = t == FieldType::Radial ? c.path : c.path.substr(0, c.path.rfind('.'));
+        for (int i = 0; i < used; ++i) {
+          const std::string part = polygon ? "[" + std::to_string(i / 2) + "]." + (i % 2 == 0 ? "x" : "y")
+                                           : "[" + std::to_string(i) + "]";
+          Column each = col;
+          each.name = named(column_name(*c.output, c.eye, base + part, rank), *c.output, c.producer);
+          each.field = base + part;
+          each.description = c.output->name + ": " + c.field->name + ", " +
+                             (t == FieldType::Radial ? "radius " : t == FieldType::Vector ? "value " : "point ") +
+                             std::to_string((polygon ? i / 2 : i) + 1) + (polygon ? (i % 2 == 0 ? " x" : " y") : "") +
+                             (c.units.empty() ? "" : ", " + c.units);
+          Cell element = cell;
+          element.element = i;
+          columns_.push_back(std::move(each));
+          cells_.push_back(std::move(element));
+        }
+        continue;
       }
     }
     columns_.push_back(std::move(col));
@@ -593,31 +624,6 @@ SampleTable::SampleTable(const SampleLayout& layout, const std::vector<std::stri
   }
 
   for (const auto& c : columns_) json_keys_.push_back(nlohmann::json(c.name).dump() + ":");
-
-  // Shapes: the geometry fields of the recorded outputs.
-  for (const auto& e : layout.entries()) {
-    if (!record_list_has(record_list, e.def->id)) continue;
-    for (int i = 0; i < e.count; ++i) {
-      const int eye = e.def->scope == Scope::View ? index(layout.view_eye(i)) : e.def->scope == Scope::Eye ? i : -1;
-      const int rank = e.def->scope == Scope::View ? view_rank(i) : 0;
-      for (const FieldDef& f : e.def->fields) {
-        if (f.type != FieldType::Radial && f.type != FieldType::Vector && f.type != FieldType::Polygon) {
-          continue;
-        }
-        ShapeField sf;
-        sf.index = static_cast<int>(shapes_.size());
-        sf.name = named(column_name(*e.def, eye, f.id, rank), *e.def, e.producer);
-        sf.output = e.def->id;
-        sf.field = f.id;
-        sf.eye = eye;
-        sf.type = f.type;
-        sf.units = f.units;
-        sf.offset = e.offset + static_cast<std::size_t>(i) * e.stride + sizeof(SlotHeader) + f.offset;
-        sf.def = &f;
-        shapes_.push_back(std::move(sf));
-      }
-    }
-  }
 }
 
 SampleTable::Value SampleTable::value(std::size_t k, const SampleBlock& s) const {
@@ -657,7 +663,7 @@ SampleTable::Value SampleTable::value(std::size_t k, const SampleBlock& s) const
       v.number = h->held ? kStatusHeld : static_cast<double>(static_cast<std::uint8_t>(h->status));
       break;
     }
-    case Kind::Number: number(read_number(s, c.column), c.decimals); break;
+    case Kind::Number: number(read_number(s, c.column, c.element), c.decimals); break;
     case Kind::Count: integer(read_number(s, c.column)); break;
     case Kind::Label: {
       const double x = read_number(s, c.column);
@@ -747,7 +753,7 @@ void SampleTable::write(std::size_t k, double x, SampleBlock& s) const {
     }
     case Kind::Number:
     case Kind::Count:
-    case Kind::Label: write_number(s, c.column, 0, x); return;
+    case Kind::Label: write_number(s, c.column, c.element, x); return;
     default: return;
   }
 }
@@ -755,49 +761,6 @@ void SampleTable::write(std::size_t k, double x, SampleBlock& s) const {
 const std::vector<std::string>& default_stream_outputs() {
   static const std::vector<std::string> outputs{"oi/pupil/center", "oi/pupil/size", "oi/gaze/angles", "oi/head/orientation"};
   return outputs;
-}
-
-void SampleTable::write_shapes(const SampleBlock& s, std::ostream& out) const {
-  std::vector<float> values;  // reused by the caller's thread only
-  for (const ShapeField& sf : shapes_) {
-    const std::byte* p = s.data() + sf.offset;
-    std::int32_t count = 0;
-    std::memcpy(&count, p + sf.def->count_offset, sizeof count);
-    count = std::clamp(count, 0, sf.def->capacity);
-    if (count == 0) continue;
-    values.clear();
-    if (sf.type == FieldType::Radial) {
-      Point origin;
-      std::memcpy(&origin, p, sizeof origin);  // a radial's origin comes first
-      values.push_back(static_cast<float>(origin.x));
-      values.push_back(static_cast<float>(origin.y));
-      for (int i = 0; i < count; ++i) {
-        float r;
-        std::memcpy(&r, p + sf.def->data_offset + static_cast<std::size_t>(i) * sizeof r, sizeof r);
-        values.push_back(r);
-      }
-    } else if (sf.type == FieldType::Vector) {
-      for (int i = 0; i < count; ++i) {
-        float h;
-        std::memcpy(&h, p + sf.def->data_offset + static_cast<std::size_t>(i) * sizeof h, sizeof h);
-        values.push_back(h);
-      }
-    } else {
-      for (int i = 0; i < count; ++i) {
-        Point q;
-        std::memcpy(&q, p + sf.def->data_offset + static_cast<std::size_t>(i) * sizeof q, sizeof q);
-        values.push_back(static_cast<float>(q.x));
-        values.push_back(static_cast<float>(q.y));
-      }
-    }
-    const std::uint64_t frame = s.info.frame_number;
-    const auto shape = static_cast<std::uint16_t>(sf.index);
-    const auto n = static_cast<std::uint16_t>(values.size());
-    out.write(reinterpret_cast<const char*>(&frame), 8);
-    out.write(reinterpret_cast<const char*>(&shape), 2);
-    out.write(reinterpret_cast<const char*>(&n), 2);
-    out.write(reinterpret_cast<const char*>(values.data()), static_cast<std::streamsize>(values.size() * sizeof(float)));
-  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -909,14 +872,6 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
   events_ << "host_time\thappened_time\tframe_number\tsource\ttype\tmessage\tdata\n";
   frames_tsv_ << "camera\tframe_number\tsource_position\thw_timestamp\thost_time\troi_x\troi_y\twidth\theight\tlines\texposure_ms\tgain_db\n";
 
-  if (config_.shapes && !table_->shapes().empty()) {
-    shapes_.open(path("_shapes.bin"), std::ios::binary);
-    const char magic[8] = {'O', 'I', 'S', 'H', 'P', '0', '0', '2'};
-    shapes_.write(magic, 8);
-    const std::uint32_t version = 2;
-    shapes_.write(reinterpret_cast<const char*>(&version), 4);
-  }
-
   const auto cams = source.cameras();
   nlohmann::json cam_json = nlohmann::json::array();
   for (std::size_t i = 0; i < cams.size(); ++i) {
@@ -983,19 +938,6 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
     }
     if (c.eye >= 0) columns.back()["eye"] = to_string(static_cast<Eye>(c.eye));
   }
-  nlohmann::json shapes = nlohmann::json::array();
-  if (shapes_.is_open()) {
-    for (const auto& sf : table_->shapes()) {
-      const char* values = sf.type == FieldType::Radial    ? "origin x, origin y, then the radii at equally spaced angles from +x toward +y"
-                           : sf.type == FieldType::Vector  ? "the values, in order"
-                                                           : "x, y of each point";
-      nlohmann::json j = {{"index", sf.index}, {"name", sf.name}, {"output", sf.output}, {"field", sf.field},
-                          {"type", to_string(sf.type)}, {"units", sf.units}, {"values", values}};
-      if (sf.eye >= 0) j["eye"] = to_string(static_cast<Eye>(sf.eye));
-      shapes.push_back(std::move(j));
-    }
-  }
-
   sidecar_ = {
       {"software", {{"name", "OpenIris 2"}, {"version", std::string(version())}, {"commit", std::string(git_commit())},
                     {"dirty", built_dirty()}, {"build", build_id()}}},
@@ -1015,14 +957,12 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
       {"column_names",
        "eye, output ID without oi/, field path; a field named like its facet or family left out; list items from 1 "
        "(PLUGINS-SPEC 3.10)"},
-      {"shapes", shapes},
       {"settings", settings},
       {"files",
        {{"samples", config_.name + "_samples.tsv"},
         {"events", config_.name + "_events.tsv"},
         {"log", config_.name + "_log.jsonl"},
         {"frames", config_.name + "_frames.tsv"},
-        {"shapes", shapes_.is_open() ? nlohmann::json(config_.name + "_shapes.bin") : nlohmann::json(nullptr)},
         {"raw_video_format", video_format_description(config_.video_format)}}},
   };
   sidecar_["record"] = {{"outputs", config_.outputs}};
@@ -1322,7 +1262,6 @@ void Recorder::data_loop() {
     const SampleBlock& s = *item->sample;
     table_->row(s, row);
     samples_ << row << '\n';
-    if (shapes_.is_open()) table_->write_shapes(s, shapes_);
     item->sample.reset();  // back to the live path's pool now, not when the slot is reused
     samples_written_.fetch_add(1, std::memory_order_relaxed);
   }
@@ -1355,7 +1294,6 @@ void Recorder::close() {
   events_.close();
   log_->close();
   frames_tsv_.close();
-  if (shapes_.is_open()) shapes_.close();
   write_sidecar(true);
 }
 
@@ -1442,8 +1380,8 @@ class RecordingSource : public FrameSource {
       cams_.push_back(std::make_unique<Cam>(f));
     }
     if (cams_.empty()) {
-      throw std::runtime_error("no raw video (.oivid or .avi) in " + folder.string() +
-                               ": a session recorded as .mkv or .mp4 plays after openiris2-convert --to oivid");
+      throw std::runtime_error("no raw video (.avi or .oivid) in " + folder.string() +
+                               ": a session recorded as .mkv or .mp4 plays after openiris2-convert --to avi");
     }
     // Positions follow camera 0's frames; other cameras are matched by frame number.
     for (std::size_t c = 1; c < cams_.size(); ++c) {

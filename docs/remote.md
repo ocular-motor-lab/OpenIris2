@@ -37,7 +37,7 @@ main ones:
 | `status` | |
 | `version` | (none): `version`, `commit`, `dirty` and `build` of the program running |
 | `tracking.start`, `tracking.stop` | `pacing`: `"real_time"` or `"as_fast_as_possible"` |
-| `recording.start`, `recording.stop` | `name` |
+| `recording.start`, `recording.stop` | `name`; the camera videos are written as `recording.video_format` says (`avi` by default) |
 | `event.add` | `message`, `source` (who says it: a stimulus program's name): a `mark` in the log, on the frame it was made on while tracking, replayed there with the recording |
 | `settings.get`, `settings.set` | `path`, `value`. Subject parameters are per eye: `pipeline.pupil.threshold.left` and `.right`; the path without the eye sets both. Or `values`, `{path: value, …}`: several as one change, all applied or none (a group's parts, such as `eyes.left.x`, `.y`, `.width` and `.height`). `rig.cameras`, how many cameras the rig has, first makes the source again with that many (idle only, not while a file plays; a camera type's own limit refuses, with the reason, before anything changes) |
 | `settings.describe` | every setting as the interface shows it: path, label, type, default, range, units, help, live, preview (a subject parameter has one), per-eye `base` and `eye`, `typed` and `named` values, a group's `part` and its `group` (kind, label, parts), its `value` and the profile's (`profile`, null when the profile doesn't set it); with `version`, `schema` and `editing` |

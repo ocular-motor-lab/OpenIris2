@@ -220,7 +220,7 @@ time in the [roadmap](../roadmap.md), towards 1.0: the lab running real experime
   in the remote API's `remote.hello` and the `version` command, so any dataset can be traced to the
   code that made it. A build from a copy without git says only the version.
 - **File formats and protocols have their own integer versions** (the `.oivid` frame file, the
-  shapes file, the remote protocol), raised only when an older reader couldn't read the new one.
+  remote protocol), raised only when an older reader couldn't read the new one.
   Readers check them and refuse versions they don't know.
 - **Releases** get a git tag (`v0.2.0`) and a short note of what changed. Milestones aren't
   releases: a release can come in the middle of one.
@@ -613,8 +613,8 @@ distorts it, and in patients it can be irregular. So:
 - **Convex:** a pupil is convex, so a ray stopped well inside the convex hull of the others met a
   reflection over the pupil, not its edge, and that edge counts as unseen. The largest pupil is the
   iris (the subject's iris width over the pixel size).
-  - Shapes are stored in their own file ([15.1](#151-session-folder)), when `recording.shapes` is
-    on (the default).
+  - The contour is recorded as numbered columns (origin, count, one radius per angle) when the record
+    list names `oi/pupil/contour` ([15.3](#153-data-files)); a wildcard doesn't carry it.
 
 ### 10.3 Glints
 
@@ -1018,9 +1018,8 @@ subject01_20261115-104207/
   subject01_events.tsv      what the pipeline found (saccades, blinks…): the types the record list has
   subject01_log.jsonl       the log while recording: marks, settings edits, calibration, models, the program's own lines
   subject01_frames.tsv      timing of every recorded frame, per camera
-  subject01_shapes.bin      contours and outlines, when recording.shapes is on (the default)
-  subject01_cam0.oivid      raw frames, one file per camera (or .mkv or .mp4, 15.4)
-  subject01_cam1.oivid
+  subject01_cam0.avi        raw frames, one file per camera (or .oivid, .mkv or .mp4, 15.4)
+  subject01_cam1.avi
   subject01_calibration.json  the calibration record in effect when it started: its models, the runs
                             behind them with the frames they were fitted on, and the steps
                             (PLUGINS-SPEC 8.7)
@@ -1029,9 +1028,6 @@ subject01_20261115-104207/
 Each file's layout is in [docs/file-formats.md](../file-formats.md). *Not built:* a file for each
 auxiliary sensor at its own rate (`subject01_imu.tsv`): there are no sensors yet
 ([PLUGINS-SPEC 9.2](PLUGINS-SPEC.md#92-sensors-are-sources-draft)).
-
-**[open]** The format of the shapes file: as built, a simple documented binary layout (version 2);
-whether it stays so, or becomes Parquet.
 
 ### 15.2 Frame accounting
 
@@ -1065,6 +1061,12 @@ and `frames_again` when it's back; the status bar says it after 1 s (`no_frames_
   wildcards). Core outputs were to be always present, NaN when not measured
   ([PLUGINS-SPEC 3.6](PLUGINS-SPEC.md#36-core-outputs)); *as built,* an output has columns only
   when a step makes it and the record list names it. **[open]** Which of the two.
+- **Geometry** (the pupil's contour, an outline, a network's embedding) is numbered columns of its
+  declared length, with a count of those in use and `NaN` beyond it, when the record list names its
+  output by its ID; a wildcard gives the output's status and numbers, not its geometry. What the
+  list doesn't name isn't recorded: reprocessing the recording makes it again
+  ([PLUGINS-SPEC 3.7](PLUGINS-SPEC.md#37-geometry-types)).
+  [D512](../decisions/512-no-shapes-file-geometry-is-columns.md)
 - **Glint labels** (`left_glints_1_source`, `left_glints_1_purkinje`) are text columns, empty when
   unknown.
 - **Auxiliary sensors** (IMU…) go to their own files at their own rates, not into the samples.
@@ -1097,13 +1099,21 @@ and `frames_again` when it's back; the status bar says it after 1 s (`no_frames_
   record lossless when torsion matters.
 - `frames.tsv` holds the frame number and timestamps of every frame. They're never inferred from a
   frame's position in the video.
-- **As built,** raw frames go to an OpenIris frame file (`.oivid`, one per camera): each frame
-  compressed on its own with zstd, on a pool of threads (two per camera, at most half the cores),
-  with its frame number and timestamps. It's lossless, keeps up at 1000 Hz, can be read from any
-  frame, and survives a crash up to the last complete frame. Its layout is documented in
+- **As built,** raw frames go to an uncompressed AVI, one per camera (`recording.video_format`
+  `avi`, the default): lossless, written by OpenIris itself with no compression to wait for, and
+  opened by every video player, MATLAB, Fiji and Python. It is as large as the pixels (720 × 540
+  at 500 Hz is 195 MB/s a camera), so it keeps up as far as the disk does; a built-in profile
+  whose cameras need more than a normal drive takes keeps `.oivid` in its own settings
+  ([the profiles](../../src/core/profiles/README.md)). [D513](../decisions/513-avi-is-the-default-camera-video.md)
+- **`.oivid`** is a choice for capture at rates an uncompressed AVI cannot keep up with: an
+  OpenIris frame file, each frame compressed on its own with zstd, on a pool of threads (two per
+  camera, at most half the cores), with its frame number and timestamps. It's lossless, keeps up at
+  1000 Hz, can be read from any frame, and survives a crash up to the last complete frame. **It is
+  marked changing: not promised** (no later build owes it a reader, it has no pixel-format field),
+  and a recording meant to be kept is converted afterwards. Its layout is documented in
   [docs/file-formats.md](../file-formats.md).
-- **Standard videos:** `openiris2-convert` writes FFV1/MKV and H.264/MP4 from the
-  `.oivid` files (and `.oivid` back from them), and `recording.video_format` records straight to
+- **Standard videos:** `openiris2-convert` writes FFV1/MKV and H.264/MP4 from the camera videos
+  (and `.avi` or `.oivid` back from them), and `recording.video_format` records straight to
   either. Both run the ffmpeg program rather than linking its libraries: nothing to build or ship,
   and any ffmpeg build works. A video's frame i is its camera's i-th row in `frames.tsv`. MP4
   because MATLAB on macOS and QuickTime can't read FFV1. [D431](../decisions/431-standard-videos-by-running-ffmpeg.md)
@@ -1225,8 +1235,8 @@ analysis found (saccades, blinks): the processing profile's analysis components 
 - A video or a recording is a **seekable** frame source: play, pause, seek, step.
 - A video or a recording is processed as it was live: what the source delivered (after its flips,
   eye split, post-processing) is what was recorded, and is what's replayed.
-- A recording plays from its `.oivid` frame files. One recorded as `.mkv` or `.mp4`
-  ([15.4](#154-video)) plays after `openiris2-convert --to oivid`; the message says so.
+- A recording plays from its `.avi` or `.oivid` frame files. One recorded as `.mkv` or `.mp4`
+  ([15.4](#154-video)) plays after `openiris2-convert --to avi`; the message says so.
 - A jump (a seek, a step other than one frame on, a file starting again) resets the stages that
   keep state, and the sample says so.
 
@@ -1679,22 +1689,20 @@ built* where it's described, and planned in the [roadmap](../roadmap.md)). Gathe
    [6.1](#61-reference-machine).
 2. **Optional eyelid representation:** lid profile, landmarks, or neither. See
    [10.5](#105-eyelids).
-3. **Shapes file format:** the documented binary layout as built, or Parquet. See
-   [15.1](#151-session-folder).
-4. **License,** with IPIRA. See [19](#19-technology), and
+3. **License,** with IPIRA. See [19](#19-technology), and
    [PLUGINS-SPEC 22.8](PLUGINS-SPEC.md#228-open-questions) (question 3) for plugins under the GPL.
-5. **More pixel formats** (`gray16`, `bayer8`): whether and when. See [8.1](#81-pixels-and-color).
-6. **Playback and reprocessing, later:** applying a recording's settings edits when replaying it
+4. **More pixel formats** (`gray16`, `bayer8`): whether and when. See [8.1](#81-pixels-and-color).
+5. **Playback and reprocessing, later:** applying a recording's settings edits when replaying it
    *As recorded*; a setup's other sensors taken from a recording while videos replace its cameras;
    fitting a calibration again from a recorded procedure. See [16](#16-offline-processing).
-7. **One target on a file that gives its targets:** the center only (as built), the file's own
+6. **One target on a file that gives its targets:** the center only (as built), the file's own
    target, or a position typed in. See [16.9](#169-reprocessing-what-plays-from-the-playback-bar),
    question 2.
-8. **The head's angles:** the right-hand signs as built, or the subject's signs like the eyes'.
+7. **The head's angles:** the right-hand signs as built, or the subject's signs like the eyes'.
    See [9.3](#93-rotations).
-9. **Core columns:** always present, NaN when nothing makes them, or only when a step makes them
+8. **Core columns:** always present, NaN when nothing makes them, or only when a step makes them
    and the record list names them (as built). See [15.3](#153-data-files).
-10. **Common terms (goal 4):** the review of the proposed core outputs in
+9. **Common terms (goal 4):** the review of the proposed core outputs in
     [docs/outputs](../outputs/README.md), and the check
     against the current BIDS eye-tracking specification. See [10.1](#101-core-measures),
     [15.3](#153-data-files).

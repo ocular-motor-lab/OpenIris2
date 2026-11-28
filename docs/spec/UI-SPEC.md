@@ -261,7 +261,7 @@ on it. Settings that are one thing (a rectangle, a range) are one row
     the glints is forgotten when a person changes them.
     [D425](../decisions/425-steps-and-a-cameras-rotation-change.md), [D428](../decisions/428-the-source-is-not-changed-in.md)
   - **Sinks** ([PLUGINS-SPEC 3.8](PLUGINS-SPEC.md#38-consumers-recording-streams-remote-clients)):
-    a recording's three files: *Samples file* (red: the measures kept, and the shapes), *Events
+    a recording's three files: *Samples file* (red: the measures kept), *Events
     file* (pink: what the pipeline found, the types the record list has, in `<session>_events.tsv`; the log is always kept, in `<session>_log.jsonl`) and *Camera videos* (teal:
     the frames, with their switch and compression); then *Monitor* (green) and *Remote clients*
     (violet),
@@ -274,7 +274,9 @@ on it. Settings that are one thing (a rectangle, a range) are one row
   - **What a recording keeps** (the profile's `record` list, PLUGINS-SPEC 3.8): the Samples file's card
     has a switch per output it can keep; the red dot on each output is the same switch (filled:
     kept; a ring: could be, isn't; click to change). Only kept outputs get columns in the samples
-    file; the pupil outline is the shapes file. Frame timing, events, commands, settings changes
+    file; an output's geometry (the pupil contour) only when the list names it by its ID, and the
+    switches write the list as IDs, so once one has been used every output kept is named, its
+    geometry too. Frame timing, events, commands, settings changes
     and models are always kept. The dot is only on an output that is a column in every sample:
     models and the rig have none, and hovering one says how a recording keeps it (a model when it
     is fitted, in the session's file as an event; the rig with the recording's settings). Changes

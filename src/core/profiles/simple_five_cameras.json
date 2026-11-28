@@ -22,6 +22,7 @@
     "pipeline.pupil.min_radius.right_3": 15.0,
     "pipeline.pupil.threshold.left": 40.0,
     "pipeline.pupil.threshold.right": 40.0,
+    "recording.video_format": "oivid",
     "rig.camera0.calibration": "typed",
     "rig.camera0.fixed_to": "world",
     "rig.camera0.focal_px": 2604.166666666667,

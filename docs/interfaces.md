@@ -98,7 +98,7 @@ later builds must still open ([#63](https://github.com/ocular-motor-lab/OpenIris
 | `_log.jsonl` (the keys; the `message` texts are not interface) | none | [SPEC 19.1](spec/SPEC.md#191-log) | [file-formats.md](file-formats.md#the-log-_logjsonl) | changing | #63 |
 | `.oivid`, raw frames (gray 8-bit only) | 1 (`OIVID001`) | [SPEC 15.4](spec/SPEC.md#154-video) | [file-formats.md](file-formats.md#raw-frames-oivid) | changing (#88; AVI is the default, #89) | none |
 | Standard videos `.avi`, `.mkv`, `.mp4` (the rule: frame i is row i of `_frames.tsv`) | none | [SPEC 15.4](spec/SPEC.md#154-video) | [file-formats.md](file-formats.md#standard-videos-avi-mkv-and-mp4) | changing | #63 |
-| `_shapes.bin` | gone: removed (#40, work in #87) | | | gone | |
+| `_shapes.bin` | gone: removed (#40, #87) | | | gone | |
 
 ### What a person keeps
 
