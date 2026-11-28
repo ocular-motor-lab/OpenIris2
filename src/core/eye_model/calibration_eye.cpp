@@ -23,7 +23,7 @@
 #include "openiris/clock.hpp"
 #include "openiris/eye_model_fit.hpp"
 #include "openiris/eye_model_signal.hpp"
-#include "openiris/head_angles.hpp"
+#include "openiris/euler.hpp"
 #include "openiris/iris_fit.hpp"
 #include "openiris/iris_limbus.hpp"
 #include "openiris/prior_fit.hpp"
@@ -874,7 +874,8 @@ class EyeModelCalibration : public Calibration {
         orientation = orientation_from_axis(axis, now, torsion, turn_[i]);
       }
       const Vec3 line = rotate(orientation, Vec3{.x = 1.0, .y = 0.0, .z = 0.0});
-      const double h = std::atan2(-line.y, line.x) / kRadPerDeg, v = std::asin(std::clamp(line.z, -1.0, 1.0)) / kRadPerDeg;
+      double h = 0, v = 0;
+      angles_of_direction(line, h, v);
       const double fick_torsion = euler_zyx_from_quaternion(orientation).x;
       const Label basis = m.by_iris   ? gaze_basis::kByIris
                           : m.by_hand ? gaze_basis::kByHand
@@ -930,8 +931,7 @@ class EyeModelCalibration : public Calibration {
     }
     const Vec3 w = rotate(head->quaternion, direction);
     s.set(world_, e,
-          {.direction = w, .h = std::atan2(-w.y, w.x) / kRadPerDeg, .v = std::asin(std::clamp(w.z, -1.0, 1.0)) / kRadPerDeg},
-          Status::Good);
+          {.direction = w, .h = fick_of(w).h, .v = fick_of(w).v}, Status::Good);
   }
 
   /// Each eye where its globe is this frame (PLUGINS-SPEC 8.5.3, 8.12 part 5; GlobeOf): the eye
@@ -1162,8 +1162,8 @@ class EyeModelCalibration : public Calibration {
     } else if (eyes[0] && eyes[1]) {
       const Vec3& l = *eyes[0];
       const Vec3& r = *eyes[1];
-      const double left = (l.y + r.y) / 2, up = (l.z + r.z) / 2;
-      const double roll = std::atan2(l.z - r.z, l.y - r.y) / kRadPerDeg;
+      const double left = -(l.y + r.y) / 2, up = -(l.z + r.z) / 2;  // left is -y, up is -z
+      const double roll = std::atan2(r.z - l.z, r.y - l.y) / kRadPerDeg;  // the line from the left eye to the right one about forward, right ear down +
       const double apart = std::sqrt((l.x - r.x) * (l.x - r.x) + (l.y - r.y) * (l.y - r.y) + (l.z - r.z) * (l.z - r.z));
       const double forward = (l.x + r.x) / 2;  // how far forward the head is: the eyes' depth, the one move the image can tell by their size
       head.values["head"] = {{"left_mm", left}, {"up_mm", up}, {"forward_mm", forward}, {"roll_deg", roll}, {"eye_distance_mm", apart}};

@@ -411,7 +411,7 @@ TEST_CASE("a kind of eye gives the defaults before a calibration: its typical ey
       CHECK_THAT(typical.reach_ratio, WithinAbs(pop.reach_ratio.mean, 1e-12));
     }
     const EyePlaces places = usual_eye_places(pop.eye_distance_mm());
-    CHECK_THAT(places[0].y - places[1].y, WithinAbs(pop.eye_distance_mm(), 1e-12));
+    CHECK_THAT(places[1].y - places[0].y, WithinAbs(pop.eye_distance_mm(), 1e-12));  // the left eye is on the left: -y
     CHECK_THAT(places[0].y + places[1].y, WithinAbs(0.0, 1e-12));
   }
   // The human's and Le Grand's eyes are the 63 mm the head model has always had (to 0.02 mm); a mouse's are not.

@@ -145,7 +145,7 @@ whose definition says what their quality means (`quality`).
 | `point` | x, y | `_x`, `_y` columns |
 | `vector3` | x, y, z | `_x`, `_y`, `_z` columns |
 | `quaternion` | w, x, y, z (unit) | `_w`, `_x`, `_y`, `_z` columns |
-| `euler` | three angles, about the z, y and x axes, applied in the order of the `sequence` | `_z`, `_y`, `_x` columns |
+| `euler` | three angles, about the z, y and x axes, applied in that order (Fick, intrinsic) | `_z`, `_y`, `_x` columns |
 | `ellipse` | center, major and minor axes (full lengths), angle | 5 columns |
 | `radial` | origin and N radii at equally spaced angles, NaN where unseen | the shapes file |
 | `vector` | up to N numbers and a count, no geometry: a feature vector such as a network's embedding, whose meaning comes from the model that made it | the shapes file |
@@ -155,30 +155,20 @@ whose definition says what their quality means (`quality`).
 ### Euler angles
 
 An `euler` field holds three angles, **each named by the axis it rotates about**: `z`, `y`, `x` in
-the frame of SPEC 9.2 (x forward, y left, z up). Never by its place in the order: "the first
+the frame of SPEC 9.2 (x forward, y right, z down). Never by its place in the order: "the first
 angle" means horizontal in one convention and vertical in another.
 
-- **`sequence`** says the order, in the standard notation (SciPy, MATLAB): three axis letters,
-  uppercase for intrinsic rotations (each about the axes after the previous one, like a gimbal),
-  lowercase for extrinsic (about the fixed axes).
-
-  | Convention | `sequence` | Order |
-  |---|---|---|
-  | Fick (default for eyes) | `ZYX` | horizontal (z), then vertical (y), then torsion (x) |
-  | Helmholtz | `YZX` | vertical (y), then horizontal (z), then torsion (x) |
-  | Yaw, pitch, roll (default for heads) | `ZYX` | yaw (z), then pitch (y), then roll (x) |
-
-  The column `_z` is the horizontal angle in both Fick and Helmholtz; only its value differs, at
-  large eccentric positions.
-- A profile can choose the sequence (the setting named in the file); the recording's sidecar
-  states it. The quaternion is always there too, so readers can convert to any other sequence.
-- **`signs`:** `subject` (positive = rightward, upward and clockwise as seen by the subject, SPEC
-  9.3) or `right_hand` (the right-hand rule about each axis). They differ for z and y: a
-  right-handed rotation about z (up) turns the eye to the subject's left.
+- **Fick `ZYX`, always:** horizontal (z), then vertical (y), then torsion (x), applied about the axes after the
+  previous one (intrinsic, like a gimbal). It is the only system: no setting, no Helmholtz, no Hess. The
+  quaternion is always recorded too, so readers can convert to any other sequence.
+- **The plain conversion of the quaternion**, with no negation, for eyes, head, cameras and trackers alike.
+  Because the frame is x forward, y right, z down, the right-hand rule is the subject's: z is positive to the
+  right (yaw, horizontal), y positive up (pitch, vertical), x positive clockwise as the subject sees (right ear
+  down: roll, torsion; SPEC 9.3).
 - **`axis_names`** give the display names, such as Horizontal, Vertical, Torsion, or Yaw, Pitch, Roll.
 
 Sizes and choices that depend on a setting (`length` for radial and vector, `max` for lists and
-polygons, `sequence` for Euler angles) name the setting and its default. A size also gives its
+polygons) name the setting and its default. A size also gives its
 `capacity`, the most a sample has room for (and the size of the generated C++ type):
 `{"setting": "angles", "default": 32, "capacity": 128}`. They're fixed for a whole session.
 

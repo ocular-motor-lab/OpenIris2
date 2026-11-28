@@ -59,7 +59,7 @@
 #include "openiris/eye_portrait.hpp"
 #include "openiris/globe.hpp"
 #include "openiris/glint_search.hpp"
-#include "openiris/head_angles.hpp"
+#include "openiris/euler.hpp"
 #include "openiris/rotated_square.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/latency.hpp"
@@ -2603,11 +2603,12 @@ class App {
     struct P3 {
       double x, y, z;
     };
-    // Head frame: x forward, y left, z up (SPEC 9.2). Seen from in front: the subject's left on the right.
+    // Head frame: x forward, y right, z down (SPEC 9.2). Seen from in front: the subject's left on the right,
+    // and down on the screen.
     auto view = [&](P3 p) {
-      const double x1 = p.x * std::cos(yaw) - p.y * std::sin(yaw), y1 = p.x * std::sin(yaw) + p.y * std::cos(yaw);
-      const double z2 = p.z * std::cos(pitch) - x1 * std::sin(pitch);
-      return ImVec2(static_cast<float>(y1), static_cast<float>(-z2));
+      const double x1 = p.x * std::cos(yaw) + p.y * std::sin(yaw), y1 = p.x * std::sin(yaw) - p.y * std::cos(yaw);
+      const double down = p.z * std::cos(pitch) + x1 * std::sin(pitch);
+      return ImVec2(static_cast<float>(y1), static_cast<float>(down));
     };
     const oi::EyePlaces usual = oi::usual_eye_places();  // a typical head's (PLUGINS-SPEC 8.14)
     const P3 left_eye{usual[0].x, usual[0].y, usual[0].z}, right_eye{usual[1].x, usual[1].y, usual[1].z}, middle{0, 0, 0};
@@ -2621,7 +2622,7 @@ class App {
     const double sd = scr.distance_mm;
     const double sw = scr.width_mm > 0 ? scr.width_mm : 520.0;
     const double sh = scr.size.x > 0 ? sw * scr.size.y / scr.size.x : sw * 0.5625;
-    const P3 screen[4] = {{sd, sw / 2, sh / 2}, {sd, -sw / 2, sh / 2}, {sd, -sw / 2, -sh / 2}, {sd, sw / 2, -sh / 2}};
+    const P3 screen[4] = {{sd, -sw / 2, -sh / 2}, {sd, sw / 2, -sh / 2}, {sd, sw / 2, sh / 2}, {sd, -sw / 2, sh / 2}};  // from the top left
     const P3 screen_center{sd, 0, 0};
     // Fit everything drawn; then the zoom and the pan.
     std::vector<P3> pts = {left_eye, right_eye, {-160, 0, 0}, {0, 0, 85}, {0, 0, -85}};
@@ -2656,7 +2657,7 @@ class App {
     std::snprintf(screen_label, sizeof screen_label, "screen, %.0f mm away", sd);
     label(to_screen(screen[0]), col::kWarn, screen_label);
     for (const P3 e : {left_eye, right_eye}) {
-      dl->AddLine(to_screen(e), to_screen(screen_center), e.y > 0 ? col::kLeft : col::kRight, 1.5f);
+      dl->AddLine(to_screen(e), to_screen(screen_center), e.y < 0 ? col::kLeft : col::kRight, 1.5f);
     }
     dl->AddCircleFilled(to_screen(screen_center), 4.0f, col::kWarn);
     label(to_screen(screen_center), col::kTextDim, "its center");
@@ -2679,8 +2680,8 @@ class App {
       };
       constexpr double kLen = 30.0;  // mm
       axis({kLen, 0, 0}, IM_COL32(229, 83, 75, 255), "+x forward");
-      axis({0, kLen, 0}, IM_COL32(76, 175, 80, 255), "+y left");
-      axis({0, 0, kLen}, IM_COL32(66, 133, 244, 255), "+z up");
+      axis({0, kLen, 0}, IM_COL32(76, 175, 80, 255), "+y right");
+      axis({0, 0, kLen}, IM_COL32(66, 133, 244, 255), "+z down");
       dl->AddCircleFilled(o, 3.0f, col::kText);
     }
     // Each eye's globe as large as the default eye model makes it (the typical iris).
@@ -2697,8 +2698,8 @@ class App {
       }
       if (r > 0) dashed_polyline(dl, outline, eye == 0 ? col::kLeft : col::kRight, 1.5f);
     }
-    dl->AddText(small, small_px, to_screen({left_eye.x, left_eye.y, left_eye.z - 16}), col::kLeftLight, "left eye");
-    dl->AddText(small, small_px, to_screen({right_eye.x, right_eye.y, right_eye.z - 16}), col::kRightLight, "right eye");
+    dl->AddText(small, small_px, to_screen({left_eye.x, left_eye.y, left_eye.z + 16}), col::kLeftLight, "left eye");
+    dl->AddText(small, small_px, to_screen({right_eye.x, right_eye.y, right_eye.z + 16}), col::kRightLight, "right eye");
     // This subject's eyes, solid, where the 3D eye model found them, moved with the head as the
     // sample shown says (PLUGINS-SPEC 8.12 part 4).
     {
@@ -14190,7 +14191,7 @@ class App {
     }
     const bool good = pose.good();
     double yaw = 0, pitch = 0, roll = 0;
-    if (good) oi::ypr_from_head_euler(pose->euler, yaw, pitch, roll);
+    if (good) yaw = pose->euler.z, pitch = pose->euler.y, roll = pose->euler.x;
 
     const float pad = 10, gap = 10;
     const float height = head_pose_height(width);
@@ -14215,7 +14216,7 @@ class App {
     const ImVec2 a(o.x + pad, o.y + pad + line + 6);  // the head
     const ImVec2 b(a.x + side + gap, a.y);              // the bullseye
 
-    // The head in 3D: its axes x forward, y to its left, z up (SPEC 9.2), turned by the pose, seen
+    // The head in 3D: its axes x forward, y to its right, z down (SPEC 9.2), turned by the pose, seen
     // from in front, 30° to its right and 10° above (its left on our right, as the eye images; low,
     // so chin up reads as up), with a little perspective.
     {
@@ -14233,8 +14234,8 @@ class App {
       };
       constexpr double kAz = 30.0 * oi::kRadPerDeg, kEl = 10.0 * oi::kRadPerDeg;
       auto view = [&](const std::array<double, 3>& v) {
-        const double x1 = v[0] * std::cos(kAz) - v[1] * std::sin(kAz), y1 = v[0] * std::sin(kAz) + v[1] * std::cos(kAz);
-        const double depth = x1 * std::cos(kEl) + v[2] * std::sin(kEl), up = v[2] * std::cos(kEl) - x1 * std::sin(kEl);
+        const double x1 = v[0] * std::cos(kAz) + v[1] * std::sin(kAz), y1 = v[0] * std::sin(kAz) - v[1] * std::cos(kAz);
+        const double depth = x1 * std::cos(kEl) - v[2] * std::sin(kEl), up = -v[2] * std::cos(kEl) - x1 * std::sin(kEl);
         const double k = 4.0 / (4.0 - depth);  // the viewer 4 head radii away
         return P{ImVec2(c.x + static_cast<float>(y1 * k) * R, c.y - static_cast<float>(up * k) * R), depth};
       };
@@ -14244,8 +14245,8 @@ class App {
       // A collar under it, which doesn't turn: what the head turns from.
       for (int i = 0; i < kN; ++i) {
         const double t0 = kTau * i / kN, t1 = kTau * (i + 1) / kN;
-        dl->AddLine(view({0.55 * std::cos(t0), 0.95 * std::sin(t0), -1.25}).at,
-                    view({0.55 * std::cos(t1), 0.95 * std::sin(t1), -1.25}).at, col::kBorder, 1.5f);
+        dl->AddLine(view({0.55 * std::cos(t0), 0.95 * std::sin(t0), 1.25}).at,
+                    view({0.55 * std::cos(t1), 0.95 * std::sin(t1), 1.25}).at, col::kBorder, 1.5f);
       }
       // The skull, with circles on it (front to back, round at the eyes, ear to ear), solid in
       // front, faint behind.
@@ -14263,13 +14264,13 @@ class App {
       circle([&](double t) { return project(std::cos(t), 0.0, std::sin(t)); });
       circle([&](double t) { return project(std::cos(t), std::sin(t), 0.0); });
       circle([&](double t) { return project(0.0, std::cos(t), std::sin(t)); });
-      // The eyes in their colors (the left eye on the head's left, +y), and the nose.
+      // The eyes in their colors (the left eye on the head's left, -y), and the nose.
       for (int e = 0; e < 2; ++e) {
-        const P eye = project(0.86, e == 0 ? 0.36 : -0.36, 0.12);
+        const P eye = project(0.86, e == 0 ? -0.36 : 0.36, -0.12);
         const ImU32 color = e == 0 ? col::kLeft : col::kRight;
         dl->AddCircleFilled(eye.at, R * 0.11f, eye.depth > 0 ? color : col::alpha(color, 70), 12);
       }
-      const P nose0 = project(0.97, 0.0, -0.12), nose1 = project(1.45, 0.0, -0.22);
+      const P nose0 = project(0.97, 0.0, 0.12), nose1 = project(1.45, 0.0, 0.22);
       dl->AddLine(nose0.at, nose1.at, nose1.depth > 0 ? col::kAccent : col::alpha(col::kAccent, 90), 2.5f);
     }
     // Pitch and roll: a dot in a bullseye, rings at 10°, 20° and 30°, as seen from in front (chin

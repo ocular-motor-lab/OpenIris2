@@ -3,7 +3,7 @@
 #include <cmath>
 #include <numbers>
 
-#include "openiris/head_angles.hpp"
+#include "openiris/euler.hpp"
 #include "varjo.hpp"
 
 namespace oi::varjo {
@@ -13,9 +13,9 @@ namespace {
 
 using M3 = std::array<std::array<double, 3>, 3>;  // [row][column]
 
-// Varjo's axes in OpenIris's: forward = -z, left = -x, up = y. C maps Varjo coordinates to
+// Varjo's axes in OpenIris's: forward = -z, right = x, down = -y. C maps Varjo coordinates to
 // OpenIris's (a proper rotation: det C = 1).
-constexpr M3 kC{{{0, 0, -1}, {-1, 0, 0}, {0, 1, 0}}};
+constexpr M3 kC{{{0, 0, -1}, {1, 0, 0}, {0, -1, 0}}};
 
 M3 mul(const M3& a, const M3& b) {
   M3 r{};
@@ -85,7 +85,7 @@ HeadPose head_pose_from_varjo(const double (&m)[16]) {
   p.orientation = quaternion_of(r);
   p.euler = euler_zyx_of(r);
   const double t[3] = {m[12], m[13], m[14]};
-  p.position = {.x = -t[2] * 1000.0, .y = -t[0] * 1000.0, .z = t[1] * 1000.0};
+  p.position = {.x = -t[2] * 1000.0, .y = t[0] * 1000.0, .z = -t[1] * 1000.0};
   return p;
 }
 
@@ -94,27 +94,27 @@ void varjo_matrix_from_head(const Quaternion& orientation, const Vec3& position_
   for (int row = 0; row < 4; ++row) {
     for (int col = 0; col < 4; ++col) m[col * 4 + row] = (row < 3 && col < 3) ? rv[row][col] : (row == col ? 1.0 : 0.0);
   }
-  // Varjo's x right = -left, y up = up, z back = -forward; meters.
-  m[12] = -position_mm.y / 1000.0;
-  m[13] = position_mm.z / 1000.0;
+  // Varjo's x right = right, y up = -down, z back = -forward; meters.
+  m[12] = position_mm.y / 1000.0;
+  m[13] = -position_mm.z / 1000.0;
   m[14] = -position_mm.x / 1000.0;
 }
 
 Vec3 head_direction_from_varjo_gaze(const double (&f)[3]) {
   const double n = std::sqrt(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
   if (!(n > 0)) return {};
-  return {.x = f[2] / n, .y = -f[0] / n, .z = f[1] / n};
+  return {.x = f[2] / n, .y = f[0] / n, .z = -f[1] / n};
 }
 
 void varjo_gaze_from_head_direction(const Vec3& d, double (&f)[3]) {
-  f[0] = -d.y;
-  f[1] = d.z;
+  f[0] = d.y;
+  f[1] = -d.z;
   f[2] = d.x;
 }
 
 void fick_angles(const Vec3& d, double& h_deg, double& v_deg) {
-  h_deg = std::atan2(-d.y, d.x) * kDegPerRad;
-  v_deg = std::atan2(d.z, std::hypot(d.x, d.y)) * kDegPerRad;
+  h_deg = std::atan2(d.y, d.x) * kDegPerRad;
+  v_deg = std::atan2(-d.z, std::hypot(d.x, d.y)) * kDegPerRad;
 }
 
 // ---------------------------------------------------------------------------------------------

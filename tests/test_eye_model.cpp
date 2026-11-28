@@ -21,7 +21,7 @@
 #include "openiris/eye_model.hpp"
 #include "openiris/eye_population.hpp"
 #include "openiris/globe.hpp"
-#include "openiris/head_angles.hpp"
+#include "openiris/euler.hpp"
 #include "openiris/rig.hpp"
 #include "openiris/sample_codec.hpp"
 #include "openiris/pipeline.hpp"
@@ -215,9 +215,9 @@ TEST_CASE("the eye model's geometry: a line of sight to the image and back") {
     CHECK_THAT(v2, WithinAbs(v, 1e-9));
   }
 
-  // The orientation turns straight ahead into the line of sight; Fick: right is -y, up is +z.
+  // The orientation turns straight ahead into the line of sight; Fick: right is +y, up is -z.
   const Vec3 right = fick_direction(90, 0);
-  CHECK_THAT(right.y, WithinAbs(-1, 1e-12));
+  CHECK_THAT(right.y, WithinAbs(1, 1e-12));
   const Vec3 d = fick_direction(20, -12);
   const Vec3 turned = rotate(fick_quaternion(20, -12, 0), {.x = 1, .y = 0, .z = 0});
   CHECK_THAT(turned.x, WithinAbs(d.x, 1e-12));
@@ -301,8 +301,8 @@ TEST_CASE("the eye's orientation: Listing's law, kappa a turn fixed in the eye, 
           CHECK(angle_between(line_of_sight(axis, kh, kv, t), line) < 1e-9);
           // Kappa added to the axis's angles instead, the eye obeying Listing's law: off.
           if (t == 0.0) {
-            const double ah = std::atan2(-axis.y, axis.x) * kDegPerRad + kh;
-            const double av = std::asin(axis.z) * kDegPerRad + kv;
+            const double ah = std::atan2(axis.y, axis.x) * kDegPerRad + kh;
+            const double av = std::asin(-axis.z) * kDegPerRad + kv;
             worst_added = std::max(worst_added, angle_between(fick_direction(ah, av), line));
           }
         }
@@ -312,8 +312,8 @@ TEST_CASE("the eye's orientation: Listing's law, kappa a turn fixed in the eye, 
   CHECK(worst_added > 0.5);
   // Straight ahead with no torsion: the pupil's axis kappa away, as its Fick angles say.
   const Vec3 axis = rotate(kappa_turn(5.0, 2.0), ahead);
-  CHECK_THAT(std::atan2(-axis.y, axis.x) * kDegPerRad, WithinAbs(-5.0, 1e-12));
-  CHECK_THAT(std::asin(axis.z) * kDegPerRad, WithinAbs(-2.0, 1e-12));
+  CHECK_THAT(std::atan2(axis.y, axis.x) * kDegPerRad, WithinAbs(-5.0, 1e-12));
+  CHECK_THAT(std::asin(-axis.z) * kDegPerRad, WithinAbs(-2.0, 1e-12));
   // Through the image and back.
   EyeGeometry g;
   g.center_x = 320;
@@ -758,7 +758,7 @@ TEST_CASE("a grid fits the eye, the camera where the rig says, and one target re
       // 50 mm from where a typical head's eye is, seen from it as the subject's camera is
       // (PLUGINS-SPEC 8.14): its direction and its image's turn.
       CameraRig rig = camera_rig(*bench.settings.snapshot(), c);
-      rig = camera_seen_as(rig, Vec3{.x = 0, .y = c == 0 ? 31.5 : -31.5, .z = 0}, 50,
+      rig = camera_seen_as(rig, Vec3{.x = 0, .y = c == 0 ? -31.5 : 31.5, .z = 0}, 50,
                            EyeCamera{.azimuth = az, .elevation = el, .roll = roll});
       set_camera_rig(bench.settings, c, rig, ChangeOrigin::Code);
     }
@@ -805,7 +805,7 @@ TEST_CASE("a grid fits the eye, the camera where the rig says, and one target re
     // measures it here.
     Subject slipped = subject;
     for (auto& e : slipped.eyes) {
-      e.camera.frame_from_camera = Pose{.rotation = kNoTurn, .translation = {.x = 0.0, .y = 1.0, .z = 0.6}} *
+      e.camera.frame_from_camera = Pose{.rotation = kNoTurn, .translation = {.x = 0.0, .y = -1.0, .z = -0.6}} *  // 1 mm left, 0.6 mm up
                                    e.camera.frame_from_camera;
     }
     if (glints) {

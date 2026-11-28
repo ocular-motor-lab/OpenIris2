@@ -54,15 +54,15 @@ Millimeters and degrees. Each camera sees one eye (camera 0 the left eye, camera
 the synthetic source), and each eye is rendered in its own frame:
 
 - **Head frame, centered on the eye** (H): the head frame of [SPEC 9.2](SPEC.md#92-3d-frames-calibrated-data)
-  (x forward, y to the subject's left, z up) with its origin at that eye's **center of rotation**.
+  (x forward, y to the subject's right, z down) with its origin at that eye's **center of rotation**.
   The camera, the lights and the eyelids are fixed in it.
 - **Eye frame** (E): turns with the eye. Its x axis is the **line of sight**. The eye's
   orientation is the rotation H ← E, from Fick angles (h, v, torsion) with the subject's signs
-  ([SPEC 9.3](SPEC.md#93-rotations)): R = Rz(−h) · Ry(−v) · Rx(torsion), the same convention as
+  ([SPEC 9.3](SPEC.md#93-rotations)): R = Rz(h) · Ry(v) · Rx(torsion), the same convention as
   `fick_quaternion()` in `eye_model.hpp`.
 - **Optical frame** (O): also turns with the eye; its x axis is the eye's **optical axis**, the
   axis of the cornea, lens and pupil. It differs from E by kappa ([7](#7-eye-movements)):
-  R_EO = Rz(κh) · Ry(κv). The optics are built along the x axis of O, which keeps every surface a
+  R_EO = Rz(−κh) · Ry(−κv) (the optical axis is kappa temporal of the line of sight). The optics are built along the x axis of O, which keeps every surface a
   sphere or a plane centered on that axis.
 
 ## 2. The eye

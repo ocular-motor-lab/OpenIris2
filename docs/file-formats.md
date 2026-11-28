@@ -130,8 +130,9 @@ each column (`step`).
 - Geometry (contours, outlines) goes to the shapes file, not to columns.
 - With a face stage, each eye's region as four corners: `left_view_x0`, `left_view_y0` … `left_view_x3`,
   `left_view_y3` (the top-left, top-right, bottom-right and bottom-left of the eye image).
-- Head angles are right-hand Euler angles about the axes of SPEC 9.2 (`euler_z` is yaw, positive
-  to the subject's **left**); the sidecar's conventions say so.
+- Euler angles (the head's, the eyes') are the plain conversion of the quaternion, about the axes of SPEC 9.2
+  (x forward, y right, z down; z yaw or horizontal, positive to the subject's right; y pitch or vertical,
+  positive up; x roll or torsion, positive clockwise); the sidecar's conventions say so.
 
 Reading:
 

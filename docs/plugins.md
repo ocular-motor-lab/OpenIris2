@@ -645,7 +645,7 @@ copy. Per camera, `rig.camera<N>.`:
 |---|---|---|---|
 | `fixed_to` | head | head, world | What the camera is fixed to: the head (goggles, a headset) or the world (a desk tracker, a webcam). |
 | `mirror` | on |  | It sees the eye through a mirror (a hot mirror): the image is mirrored. |
-| `x`, `y`, `z` | 50, 0, 0 mm | -3000–3000 | Where the camera is: forward of, to the subject's left of, and above the point between the eyes, the head at rest (through a mirror, the camera's image in it). Without the source's geometry or a kept rig, 50 mm in front of the eye it sees. |
+| `x`, `y`, `z` | 50, 0, 0 mm | -3000–3000 | Where the camera is: forward of (x +), to the subject's right of (y +) and below (z +) the point between the eyes, the head at rest (the axes are x forward, y right, z down) (through a mirror, the camera's image in it). Without the source's geometry or a kept rig, 50 mm in front of the eye it sees. |
 | `yaw`, `pitch` | 180, 0 deg | -180–180, -90–90 | Where the camera's axis points: positive to the subject's right, and up; 180 faces the subject. |
 | `roll` | 0 deg | -180–180 | Turned about its axis: positive clockwise as the camera sees (its image turns the other way). |
 | `focal_length` | 8 mm | 0.5–500 | The lens's focal length. |
@@ -654,7 +654,7 @@ copy. Per camera, `rig.camera<N>.`:
 | `k1`, `k2`, `k3`, `p1`, `p2` | 0 |  | The lens's distortion, as OpenCV's (the printed dot grid fits k1; nothing reads it yet). |
 
 And what the cameras share: `rig.lights`, the LEDs, each in mm from the point between the eyes, forward, to the
-subject's left and up ("40 -14 -24; 40 46 -24"); `rig.lights_fixed_to` (head or world). The size
+subject's right and down ("40 14 24; 40 -46 24"); `rig.lights_fixed_to` (head or world). The size
 of a pixel at the eye is `pixel_size × (distance − pupil distance) / focal_length`: a pinhole's, at the
 pupil, the eye's pupil distance in front of its center (the eye model's; 10.4 mm, the default eye's). `rig.reset {"camera": N}` forgets what's kept for a
 camera, `rig.reset {}` for what they share; `rig.preview {"camera": N}` draws what a camera would

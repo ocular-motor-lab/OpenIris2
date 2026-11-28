@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "openiris/euler.hpp"
 #include "openiris/eye_model.hpp"
 #include "openiris/measures.hpp"
 
@@ -19,7 +20,7 @@ namespace {
 double real_depth(double e, double r) { return kCorneaIndex / ((kCorneaIndex - 1.0) / r + 1.0 / e); }
 
 /// Fick angles (rad) of a unit axis, and back.
-Vec3 axis_of(double h, double v) { return {.x = std::cos(v) * std::cos(h), .y = -std::cos(v) * std::sin(h), .z = std::sin(v)}; }
+Vec3 axis_of(double h, double v) { return direction_of_angles(h / kRadPerDeg, v / kRadPerDeg); }
 
 }  // namespace
 
@@ -57,7 +58,10 @@ bool eye_pupil_axis_through_cornea(const Eye3D& eye, double x, double y, Vec3& a
   Vec3 start;
   if (!eye_pupil_axis(eye, x, y, start)) return false;
   const double real = real_pupil_distance_mm(eye.shape);
-  double h = std::atan2(-start.y, start.x), v = std::asin(std::clamp(start.z, -1.0, 1.0));
+  double h = 0, v = 0;
+  angles_of_direction(start, h, v);
+  h *= kRadPerDeg;
+  v *= kRadPerDeg;
   // How far the real pupil is off the refracted ray (mm), across the ray.
   auto miss = [&](double hh, double vv, Vec3& m) {
     const Vec3 a = axis_of(hh, vv);

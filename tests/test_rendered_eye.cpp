@@ -21,7 +21,7 @@
 
 #include "openiris/clock.hpp"
 #include "openiris/eye_model.hpp"
-#include "openiris/head_angles.hpp"
+#include "openiris/euler.hpp"
 #include "openiris/playback.hpp"
 #include "openiris/pupil.hpp"
 #include "openiris/rendered_eye.hpp"
@@ -749,7 +749,7 @@ TEST_CASE("rendered eyes: the five cameras stand on a bar below the eyes and sha
   const auto shared = source.rig_shared();
   REQUIRE(shared);
   REQUIRE(shared->lights.size() == 1);
-  CHECK(shared->lights[0] == RigLight{std::round(forward * 10) / 10, 0.0, std::round((50 - below) * 10) / 10});
+  CHECK(shared->lights[0] == RigLight{std::round(forward * 10) / 10, 0.0, std::round((below - 50) * 10) / 10});  // z is down: the bar is `below` down, the LED 50 mm up from it
   CHECK_FALSE(shared->lights_head_fixed);
   for (int c = 0; c < 5; ++c) {
     INFO("camera " << c);
@@ -759,7 +759,7 @@ TEST_CASE("rendered eyes: the five cameras stand on a bar below the eyes and sha
     CHECK_FALSE(rig->mirror);
     // On the bar, seen from the eye (or the point between the eyes).
     CHECK(std::abs(rig->x - forward) < 1e-9);
-    CHECK(std::abs(rig->z + below) < 1e-9);
+    CHECK(std::abs(rig->z - below) < 1e-9);
   }
   // Six views: the middle camera gives each eye a half; the others one eye each.
   const auto views = source.views();
@@ -990,8 +990,8 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
   }, 10.0));
   if (c.slip) {
     REQUIRE(oi::test::wait_frame_time(t, 1.3));  // the eye's steady center, where it was calibrated
-    REQUIRE(set.set("source.rendered.head_y", 2.0).empty());
-    REQUIRE(set.set("source.rendered.head_z", -1.5).empty());
+    REQUIRE(set.set("source.rendered.head_y", -2.0).empty());  // 2 mm left
+    REQUIRE(set.set("source.rendered.head_z", 1.5).empty());   // 1.5 mm down
     REQUIRE(set.set("source.rendered.head_roll", c.roll).empty());
     if (c.follow) REQUIRE(set.set("pipeline.head.slip.range", 5.0).empty());
     REQUIRE(oi::test::wait_frame_time(t, 1.3));  // and where it has moved
@@ -1011,8 +1011,8 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
   p.motion = c.motion;
   p.torsion = c.amplitude;
   if (c.slip) {
-    p.head_y = 2.0;
-    p.head_z = -1.5;
+    p.head_y = -2.0;
+    p.head_z = 1.5;
     p.head_roll = c.roll;
   }
   p.upper_lid = c.upper_lid;

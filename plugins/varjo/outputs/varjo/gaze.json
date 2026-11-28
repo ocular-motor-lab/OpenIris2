@@ -11,7 +11,7 @@
       "id": "direction",
       "name": "Varjo's gaze direction",
       "type": "vector3",
-      "help": "Unit vector in the head frame (x forward, y left, z up)."
+      "help": "Unit vector in the head frame (x forward, y right, z down)."
     },
     {
       "id": "h",

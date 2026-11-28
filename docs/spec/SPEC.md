@@ -509,37 +509,39 @@ The OpenCV convention:
 
 ### 9.2 3D frames (calibrated data)
 
-**Right-handed, x forward, y to the subject's left, z up:** the head-fixed frame of 3D oculomotor
-research (Haslwanter 1995), shared with robotics (ROS).
+**Right-handed, x forward, y to the subject's right, z down:** the aerospace body frame (decided
+2026-11-27, issue #94). The right-hand rule is then the subject's rule (see [9.3](#93-rotations)): a turn
+about z (down) is to the right, about y (right) is up, about x (forward) is clockwise as the subject sees.
+Up is −z and the subject's left is −y.
 
 | Frame | Axes | Units | Where it appears |
 |---|---|---|---|
-| **Camera** | OpenCV: x right, y down, z forward (out of the lens) | mm | Only in calibration files (intrinsics, extrinsics) |
-| **Head** | x forward, y left, z up. Origin between the eyes. | mm | All calibrated eye data, **including gaze vectors** |
+| **Camera** | OpenCV: x right, y down, z forward (out of the lens). A camera that faces forward has its x = the head's y, its y = z, its z = x: a relabeling, no signs | mm | Only in calibration files (intrinsics, extrinsics) |
+| **Head** | x forward, y right, z down. Origin between the eyes. | mm | All calibrated eye data, **including gaze vectors** |
 | **World/rig** | Same axes as the head at its reference position | mm | Head position and orientation |
-| **Screen** | Origin at screen center, x right, y up | mm, and pixels (origin top-left) | Gaze on the screen. No degrees: the head frame's angles are the degrees ([PLUGINS-SPEC 8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head)). |
+| **Screen** | Origin at screen center, x right, y up (like gaze's h and v) | mm, and pixels (origin top-left, y down) | Gaze on the screen. No degrees: the head frame's angles are the degrees ([PLUGINS-SPEC 8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head)). |
+
+Typed numbers follow the frame: `rig.camera<N>.x`, `.y`, `.z` and `rig.lights` are in it (a camera 30 mm
+below the eye is z = +30; to the subject's right of it, y = +); the angles people type (`yaw`, `pitch`,
+`roll`, an azimuth, an elevation) are the subject's own and are the same numbers as the Euler angles.
 
 ### 9.3 Rotations
 
 - **Quaternions** are the primary representation of eye and head orientation: **(w, x, y, z)**,
-  **w first**, in the named frame. They're unambiguous and have no gimbal lock.
-- **Euler angles** in degrees are provided as well, because they're what labs analyze: **Fick by
-  default** (sequence `ZYX`: horizontal, vertical, torsion), or another sequence chosen by the
-  profile (Helmholtz `YZX`…), stated in the sidecar. Each angle is named by the axis it rotates
-  about (z, y, x), never by its place in the order. **Positive = rightward, upward and clockwise,
-  from the subject's point of view.** See [outputs/README.md](../outputs/README.md#euler-angles).
-  **As built:** the eyes' angles are Fick with the subject's signs; no setting chooses another
-  sequence, and the sidecar states the signs but not the sequence. The head's angles
-  (`oi/head/orientation`) follow the right-hand rule instead: `euler_z` is positive to the
-  subject's **left**, as the sidecar says. **[open]** Whether the head's angles take the
-  subject's signs too, so eyes and head read alike.
+  **w first**, in the named frame. They're unambiguous and have no gimbal lock. A rotation is a
+  quaternion everywhere inside; angles exist only at the edges (settings, columns, plots), through one
+  conversion ([`euler.hpp`](../../src/core/include/openiris/euler.hpp)).
+- **Euler angles** in degrees are provided as well, because they're what labs analyze: **Fick**, always
+  (sequence `ZYX`: horizontal, vertical, torsion), no setting, no other system (the quaternion is always
+  recorded, so anyone can convert). Each angle is named by the axis it rotates about (z, y, x), never by its
+  place in the order. They are the **plain conversion of the quaternion**, for eyes, head, cameras and
+  trackers alike, with no negation: **positive = rightward, upward and clockwise, from the subject's point
+  of view** (z: yaw, horizontal; y: pitch, vertical; x: roll, torsion). See
+  [outputs/README.md](../outputs/README.md#euler-angles).
 - **Gaze direction** is a unit vector in the head frame. There's no separate "up" vector: it follows
   from the quaternion.
 - **Transforms** between frames are 4×4 matrices in calibration files, named by direction, for
   example `camera_left_to_head` and `head_to_world`.
-- **Sign trap, documented explicitly:** the friendly Fick signs don't all match the right-hand rule
-  in the head frame. A right-handed rotation about z (up) moves the gaze to the subject's **left**.
-  The sidecar states both conventions.
 
 ### 9.4 Converters
 

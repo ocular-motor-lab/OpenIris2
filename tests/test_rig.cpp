@@ -62,10 +62,10 @@ TEST_CASE("rig: the pixel size at the eye comes from the focal length in pixels 
   CHECK_THAT(eye_view(default_camera_rig(0, 0.07), 0).mm_per_px, WithinAbs(0.07, 1e-12));
   // The rig's lights read back as written: mm from the point between the eyes.
   std::vector<RigLight> lights;
-  REQUIRE(parse_lights("40 -14 -24; 40 46 -24", lights));
+  REQUIRE(parse_lights("40 14 24; 40 -46 24", lights));
   REQUIRE(lights.size() == 2);
-  CHECK(lights[1].y == 46);
-  CHECK(lights_text(lights) == "40 -14 -24; 40 46 -24");
+  CHECK(lights[1].y == -46);
+  CHECK(lights_text(lights) == "40 14 24; 40 -46 24");
   CHECK_FALSE(parse_lights("1 2", lights));
 }
 
@@ -75,7 +75,7 @@ TEST_CASE("rig: a camera's pose, seen from each eye: its own side and distance (
   CameraRig r = camera_facing(CameraRig{}, Vec3{.x = 0, .y = 0, .z = 0}, 550, 0, -15);
   r.focal_px = 30 / 5.5e-3;
   CHECK_THAT(r.x, WithinAbs(550 * std::cos(15 * kRadPerDeg), 1e-9));
-  CHECK_THAT(r.z, WithinAbs(-550 * std::sin(15 * kRadPerDeg), 1e-9));
+  CHECK_THAT(r.z, WithinAbs(550 * std::sin(15 * kRadPerDeg), 1e-9));  // 15° below: +z
   CHECK_THAT(std::abs(r.yaw), WithinAbs(180, 1e-9));  // facing the subject
   CHECK(r.pitch > 0);  // looking up at the eyes
   const EyeView left = eye_view(r, 0);
@@ -87,8 +87,8 @@ TEST_CASE("rig: a camera's pose, seen from each eye: its own side and distance (
   CHECK_THAT(left.camera_place.elevation, WithinAbs(-14.97, 0.05));
   CHECK_THAT(left.mm_per_px, WithinAbs(0.0055 * (left.distance - 10.4) / 30, 1e-12));
   // A camera facing the left eye, 550 mm in front of it: the shift in its pose.
-  const CameraRig on_left = camera_facing(r, Vec3{.x = 0, .y = 31.5, .z = 0}, 550, 0, -15);
-  CHECK_THAT(on_left.y, WithinAbs(31.5, 1e-9));
+  const CameraRig on_left = camera_facing(r, Vec3{.x = 0, .y = -31.5, .z = 0}, 550, 0, -15);
+  CHECK_THAT(on_left.y, WithinAbs(-31.5, 1e-9));
   const EyeView one = eye_view(on_left, 0);
   CHECK_THAT(one.distance, WithinAbs(550, 1e-9));
   CHECK_THAT(one.camera_place.azimuth, WithinAbs(0, 1e-9));

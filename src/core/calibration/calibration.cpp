@@ -10,7 +10,7 @@
 
 #include "openiris/clock.hpp"
 #include "openiris/eye_model.hpp"
-#include "openiris/head_angles.hpp"
+#include "openiris/euler.hpp"
 #include "openiris/plugin_loader.hpp"
 #include "openiris/rig.hpp"
 

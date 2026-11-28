@@ -8,7 +8,7 @@
 #include <thread>
 
 #include "openiris/clock.hpp"
-#include "openiris/head_angles.hpp"
+#include "openiris/euler.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/profiles.hpp"
 #include "openiris/rotated_square.hpp"
@@ -55,7 +55,7 @@ class MoveEyesStage : public FrameSetStage {
   void process(FrameSetContext& c) override {
     SampleBlock& s = c.sample;
     if (EyeRegion* left = c.set.first_view(Eye::Left)) left->region = Rect{8, 8, 120, 100};
-    s.write(head_, 0, Status::Good).euler = head_euler_from_ypr(12, 0, 0);
+    s.write(head_, 0, Status::Good).euler = {.z = 12, .y = 0, .x = 0};
     s.set(iris_, s.layout().view_of(Eye::Left), {.center = {5, kNaN}}, Status::Good);
     s.set(iris_, s.layout().view_of(Eye::Right), {.center = {7, kNaN}}, Status::Good);
   }
@@ -102,7 +102,7 @@ TEST_CASE("frame-set stages run before the eyes, can move them, and their measur
   const auto head = s->read<out::HeadOrientation>();
   REQUIRE(head.good());
   double yaw = 0, pitch = 0, roll = 0;
-  ypr_from_head_euler(head->euler, yaw, pitch, roll);
+  yaw = head->euler.z, pitch = head->euler.y, roll = head->euler.x;
   REQUIRE(yaw == 12);
   REQUIRE(s->view_info(Eye::Left)->region == Rect{8, 8, 120, 100});
   REQUIRE(s->read<out::IrisCenter>(Eye::Left)->center.x == 5);

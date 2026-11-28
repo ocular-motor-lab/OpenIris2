@@ -17,12 +17,12 @@
 
 #include "openiris/clock.hpp"
 #include "openiris/eye_model.hpp"
-#include "openiris/head_angles.hpp"
+#include "openiris/euler.hpp"
 #include "openiris/tracker.hpp"
 #include "varjo.hpp"
 
 #ifndef OI_DUMP_NEW_FRAME
-#define OI_DUMP_NEW_FRAME 0
+#define OI_DUMP_NEW_FRAME 1
 #endif
 
 using namespace oi;

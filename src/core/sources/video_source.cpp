@@ -281,7 +281,7 @@ class SampleLoopSource : public FrameSource {
       }
     }
     // In front of the eye, 36.5 mm from its cornea; its focal length from the iris there.
-    const Vec3 center{.x = 0.0, .y = (eye == 0 ? 0.5 : -0.5) * kTypicalEyeDistanceMm, .z = 0.0};
+    const Vec3 center{.x = 0.0, .y = (eye == 0 ? -0.5 : 0.5) * kTypicalEyeDistanceMm, .z = 0.0};
     CameraRig r;
     if (!camera_by_iris(camera_facing(CameraRig{}, center, 36.5 + EyeShape{}.apex_mm()), eye, width, height,
                         eye == 0 ? 172.5 : 169.0, kTypicalIrisMm, r)) {

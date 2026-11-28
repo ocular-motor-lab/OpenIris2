@@ -32,14 +32,14 @@
 #include "openiris/clock.hpp"
 #include "openiris/frame.hpp"
 #include "openiris/eye_places.hpp"
-#include "openiris/head_angles.hpp"
+#include "openiris/euler.hpp"
 #include "openiris/rendered_eye.hpp"
 #include "openiris/rig.hpp"
 #include "openiris/tracker.hpp"
 #include "rendered_support.hpp"
 
 #ifndef OI_DUMP_NEW_FRAME
-#define OI_DUMP_NEW_FRAME 0
+#define OI_DUMP_NEW_FRAME 1
 #endif
 
 using namespace oi;
@@ -187,7 +187,7 @@ void rigs(Table& t) {
     for (const double az : {0.0, 10.0, -20.0}) {
       for (const double el : {0.0, -15.0, 25.0}) {
         const Vec3 eye_at = usual_eye_places()[static_cast<std::size_t>(eye)];
-        const CameraRig facing = camera_facing(default_camera_rig(eye), in(eye_at), 55.0, az, el);
+        const CameraRig facing = camera_facing(default_camera_rig(eye), eye_at, 55.0, az, el);  // usual_eye_places() is already the frame's own
         t.vec(label((n + ".camera_facing position").c_str(), az, el, 0), Vec3{.x = facing.x, .y = facing.y, .z = facing.z});
         t.ang(label((n + ".camera_facing angles").c_str(), az, el, 0), {facing.yaw, facing.pitch, facing.roll});
       }
@@ -260,8 +260,8 @@ void rendered(Table& t) {
       p.setup = setup;
       p.rig = rig;
       p.model = RenderedModel::Simple;
-      p.head_y = 2.0;
-      p.head_z = -1.5;
+      p.head_y = in(Vec3{.x = 0, .y = 2.0, .z = 0}).y;  // 2 mm to the left
+      p.head_z = in(Vec3{.x = 0, .y = 0, .z = -1.5}).z;  // 1.5 mm up
       p.head_roll = 2.0;
       const std::string n = std::string("rendered ") + std::string(to_string(setup)) + " " + std::to_string(static_cast<int>(rig));
       for (const Eye eye : kEyes) t.vec(n + " subject_eye " + std::string(to_string(eye)), rendered_subject_eye(p, eye));
@@ -329,8 +329,8 @@ void pictures(Table& t) {
           for (const bool moved : {false, true}) {
             if (moved) {
               p.head_x = 1.0;
-              p.head_y = 2.0;
-              p.head_z = -1.5;
+              p.head_y = in(Vec3{.x = 0, .y = 2.0, .z = 0}).y;
+              p.head_z = in(Vec3{.x = 0, .y = 0, .z = -1.5}).z;
               p.head_roll = 2.0;
               p.eyes_wider = 1.5;
             }

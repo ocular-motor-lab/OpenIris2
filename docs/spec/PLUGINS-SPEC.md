@@ -1116,7 +1116,7 @@ centers are six numbers; the images show four of them, each eye's left and up. D
 the size (the image fixes their ratio), the head turned about the line
 through both eyes (its pitch) moves neither, and its yaw is only the eyes' depths differing.
 
-The head is a pose, **all six dimensions**: its position (x forward, y left, z up, mm) and its
+The head is a pose, **all six dimensions**: its position (x forward, y right, z down, mm) and its
 orientation (yaw, pitch, roll, deg, as a camera's, SPEC 9.3) about the point between the eyes, as a
 **deviation from where the head step puts it** (the rig's head when there is none). Each dimension
 is a parameter with a prior mean 0 and a **width, which says whether it is fitted: width 0 holds it**
@@ -2027,7 +2027,7 @@ procedures, by the iris and with the printed dot grid (the old OpenIris's camera
 #### 8.9.1 The lights
 
 The lights are the rig's, not each camera's: `rig.lights`, each in mm from
-the point between the eyes (x forward, y left, z up), all fixed to what `rig.lights_fixed_to`
+the point between the eyes (x forward, y right, z down), all fixed to what `rig.lights_fixed_to`
 says, the head or the world. The 3D eye model reads them: to place the globe by hand from the
 glints ([8.8.1](#881-the-eye-model-placed-by-hand)), for the cornea's center the slip
 follows (8.12), and for where DPI looks for P1 (`eye_glint`, [DPI-SPEC 7](DPI-SPEC.md)).
@@ -2109,7 +2109,7 @@ below). It covers [VARJO-SPEC](VARJO-SPEC.md) questions 9 and 10 and [21.9](#219
 question 8; [8.12](#812-the-eyes-places-parallax-and-the-head) builds on it. [D87](../decisions/087-rig-parts-fixed-to-world-or-head.md)
 
 **The frames are those of [SPEC 9.2](SPEC.md#92-3d-frames-calibrated-data):** the camera's (OpenCV),
-the head's (x forward, y left, z up, origin between the eyes), the world's (the head's axes at its
+the head's (x forward, y right, z down, origin between the eyes), the world's (the head's axes at its
 reference, origin midway between where the rig says the eyes usually are), and the screen's (mm from
 its center, x right, y up; and pixels). The rig says which frame each camera and the lights live in.
 **A head-fixed camera** sees the eye in the head's frame, no head pose needed. **A world-fixed
@@ -2235,7 +2235,7 @@ the code cites (parts 1, 1b, 2a, 2b, 3, 4a to 4e, 5). Its decisions are in the l
 | globe → head | each eye's center of rotation in the head's frame | the 3D eye model's calibration, every procedure: the head model's (`oi/model/head`) `place_mm` through its `head` |
 | screen → world | the display | the rig |
 
-The world is SPEC 9.2's: the head's axes at its reference (x forward, y left, z up), the origin
+The world is SPEC 9.2's: the head's axes at its reference (x forward, y right, z down), the origin
 midway between where the rig says the eyes usually are. The eye's own frame (turning with it:
 cornea, pupil, torsion) stays inside the eye model. The transforms are composed as rotations and
 translations (`into_head`, `pose_in_head`, `head_slipped`, `cameras_slipped`), never as shifts in
@@ -2761,7 +2761,7 @@ their subject whatever it is; the tests read it too), the synthetic eyes, the sa
 simulated headset 50 mm in front of the eye each camera sees (`FrameSource::eye_seen_by()`), a webcam
 600 mm in front of the point between the eyes; with nothing kept or given, `default_camera_rig()`,
 50 mm in front of the eye it sees. Settings · Rig draws the rig's frame at the point between the
-eyes (+x forward, +y left, +z up, as arrows), each camera at its pose with a line where it points
+eyes (+x forward, +y right, +z down, as arrows), each camera at its pose with a line where it points
 and a tick for its image's up, and says what the angles' signs mean; its preview renders the camera
 where its pose puts it, aimed where it points (the eye may not be centered;
 `RenderedCameraParams::posed`). The rendered eyes draw every camera from its pose (`RenderedRig`'s

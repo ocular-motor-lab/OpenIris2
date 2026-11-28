@@ -32,7 +32,7 @@
 #include <vector>
 
 #include "openiris/clock.hpp"
-#include "openiris/head_angles.hpp"
+#include "openiris/euler.hpp"
 #include "openiris/log.hpp"
 #include "varjo.hpp"
 #include "varjo_display.hpp"

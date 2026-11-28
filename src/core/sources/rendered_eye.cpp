@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "openiris/clock.hpp"
+#include "openiris/euler.hpp"
 #include "openiris/eye_places.hpp"
 #include "openiris/mix.hpp"
 #include "openiris/settings.hpp"
@@ -94,15 +95,15 @@ M3 axis_angle(V3 n, double a) {
              {k * n.z * n.x - s * n.y, k * n.z * n.y + s * n.x, c + k * n.z * n.z}}};
 }
 
-/// The unit vector of a Fick direction (deg, h + to the subject's right, v up), head frame.
+/// The unit vector of a Fick direction (deg, h + to the subject's right, v up), head frame (x forward, y right, z down).
 V3 fick_dir(double h_deg, double v_deg) {
   const double ch = std::cos(h_deg * kRadPerDeg), sh = std::sin(h_deg * kRadPerDeg);
   const double cv = std::cos(v_deg * kRadPerDeg), sv = std::sin(v_deg * kRadPerDeg);
-  return {cv * ch, -cv * sh, sv};
+  return {cv * ch, cv * sh, -sv};
 }
-/// Fick angles (deg) → rotation: Rz(−h) Ry(−v) Rx(t), as fick_quaternion() in eye_model.hpp.
+/// Fick angles (deg) → rotation: Rz(h) Ry(v) Rx(t), as fick_quaternion() in eye_model.hpp.
 M3 fick_matrix(double h_deg, double v_deg, double t_deg) {
-  return rot_z(-h_deg * kRadPerDeg) * rot_y(-v_deg * kRadPerDeg) * rot_x(t_deg * kRadPerDeg);
+  return rot_z(h_deg * kRadPerDeg) * rot_y(v_deg * kRadPerDeg) * rot_x(t_deg * kRadPerDeg);
 }
 
 Quaternion to_quaternion(const M3& r) {
@@ -142,6 +143,12 @@ struct Rng {
     return std::sqrt(-2.0 * std::log(u1)) * std::cos(kTwoPi * u2);
   }
 };
+
+/// Where the skin's and the sclera's noise is looked up for a point of the head's or the eye's frame: on its own
+/// (forward, left, up) coordinates, as every picture the renderer has drawn since its first: the textures are
+/// laid out on the face as they always were (a noise has no axes of its own), so the pictures stay the same,
+/// byte for byte, whatever the frame is called.
+V3 texture_at(V3 p) { return {p.x, -p.y, -p.z}; }
 
 /// Value noise in 3D, about −1..1, smooth at the scale of 1 unit.
 double value_noise(V3 p, std::uint64_t seed) {
@@ -581,8 +588,8 @@ LidHit trace_lids(const Scene& sc, V3 o_head, V3 d_head) {
   }
   h.pl = o + tl * d;
   h.p = sc.orbit * h.pl;
-  const double alpha = sc.nasal_sign * std::atan2(-h.pl.y, h.pl.x) / kRadPerDeg;
-  h.eps = std::asin(std::clamp(h.pl.z / sc.geo.lid_r, -1.0, 1.0)) / kRadPerDeg;
+  const double alpha = sc.nasal_sign * std::atan2(h.pl.y, h.pl.x) / kRadPerDeg;
+  h.eps = std::asin(std::clamp(-h.pl.z / sc.geo.lid_r, -1.0, 1.0)) / kRadPerDeg;
   h.s = Lids::s_of(alpha);
   const bool open = h.s > 0 && h.s < 1 && h.eps < sc.lids.upper(h.s) && h.eps > sc.lids.lower(h.s);
   h.kind = open ? LidKind::Open : LidKind::Skin;
@@ -763,13 +770,14 @@ Sample shade(const Scene& sc, double u, double v) {
   // The skin: the same texture on the lids and the face, so the seam between them doesn't show.
   auto skin = [&](V3 q) {
     q = q + sc.face_shift;
-    double albedo = 1.0 + 0.06 * value_noise(0.8 * q, sc.face_seed) + 0.03 * value_noise(3.0 * q, sc.face_seed + 1);
+    const V3 qt = texture_at(q);
+    double albedo = 1.0 + 0.06 * value_noise(0.8 * qt, sc.face_seed) + 0.03 * value_noise(3.0 * qt, sc.face_seed + 1);
     if (sc.look.fur > 0.0) {
       // Fur: short hairs, all running one way across the face (down and back from the eye, 30 deg from the vertical of the orbit's frame), as a mouse's lie.
       // Noise on the orbit's plane, in units of the eye's size (a hair is as long and as thick against the eye whatever its size, the scene's one rule): a
       // coarse and a fine layer, narrow across the hair and long along it; bright hairs on a darker coat.
       const V3 o = sc.orbit_t * q;
-      const double across = (o.y * std::cos(0.52) + o.z * std::sin(0.52)) / sc.geo.s, along = (-o.y * std::sin(0.52) + o.z * std::cos(0.52)) / sc.geo.s;
+      const double across = (-o.y * std::cos(0.52) - o.z * std::sin(0.52)) / sc.geo.s, along = (o.y * std::sin(0.52) - o.z * std::cos(0.52)) / sc.geo.s;  // y is the right, z down: the orbit's left and up are -y and -z
       const double coarse = value_noise(V3{across * 3.0, along / 3.0, 0.5}, sc.face_seed + 5);
       const double fine = value_noise(V3{across * 9.0, along / 1.2, 1.5}, sc.face_seed + 6);
       albedo *= (1.0 - 0.2 * sc.look.fur) * (1.0 + sc.look.fur * (0.9 * std::max(0.0, coarse - 0.2) + 0.5 * std::max(0.0, fine - 0.1)));
@@ -816,7 +824,7 @@ Sample shade(const Scene& sc, double u, double v) {
       L = sc.canthus;
       break;
     case kSclera: {
-      const double tex = 1.0 + 0.04 * value_noise(1.5 * e.p, sc.skin_seed + 2);
+      const double tex = 1.0 + 0.04 * value_noise(1.5 * texture_at(e.p), sc.skin_seed + 2);
       L = sc.look.sclera_albedo * tex * sc.irradiance(e.p, e.n, true);
       if (e.sclera_reflection) specular(4, e.p, e.sd, e.sw);
       break;
@@ -826,7 +834,7 @@ Sample shade(const Scene& sc, double u, double v) {
       break;
     case kIris: {
       const double r = std::sqrt(e.inner.y * e.inner.y + e.inner.z * e.inner.z);
-      const double theta = std::atan2(e.inner.z, e.inner.y);
+      const double theta = std::atan2(-e.inner.z, -e.inner.y);  // from the eye's left toward its up (y is its right, z down)
       const double rho = (r - sc.pupil_r) / (sc.geo.iris_r - sc.pupil_r);
       const double mean = sc.iris->mean;
       const double albedo = std::max(0.02, sc.look.iris_albedo * (mean + sc.look.iris_contrast * (sc.iris->at(theta, rho) - mean)));
@@ -855,7 +863,7 @@ void add_lashes(Scene& sc, std::uint64_t seed, bool mascara) {
   // little down, then curls up, more toward its tip; a lower lash points forward and down. Thick at
   // the root, tapering to a fine tip; neighbors grow in small clumps that point the same way.
   Rng rng{seed * 31 + 7};
-  const V3 up_axis{0, 0, 1};
+  const V3 up_axis{0, 0, -1};  // up: z is down
   // Mascara: lashes about twice as thick, a little longer, and much darker (its pigment, carbon
   // black, absorbs infrared).
   const double thick = mascara ? 2.2 : 1.0, longer = mascara ? 1.1 : 1.0, darker = mascara ? 0.3 : 1.0;
@@ -881,7 +889,7 @@ void add_lashes(Scene& sc, std::uint64_t seed, bool mascara) {
       const double eps = margin + (upper ? 1.0 : -1.0) * (0.4 + 0.8 * row);
       const V3 root = (sc.geo.lid_r + (0.1 + 0.4 * row) * sc.geo.s) * sc.lid_dir(alpha, eps);
       const V3 nrm = normalize(root);
-      const V3 up = normalize(up_axis - nrm.z * nrm);
+      const V3 up = normalize(up_axis - dot(up_axis, nrm) * nrm);
       const V3 side = normalize(sc.lid_dir(alpha + 0.5, eps) - sc.lid_dir(alpha - 0.5, eps));  // toward the nose
       const V3 fwd = normalize(0.75 * sc.orbit_axis() + 0.25 * nrm);
       double length, beta0, curl, r0;
@@ -961,8 +969,8 @@ bool sees_both(const RenderedEyeParams& p, int camera) { return rendered_eyes_of
 }  // namespace
 
 Vec3 rendered_subject_eye(const RenderedEyeParams& p, Eye eye) {
-  const double side = (eye == Eye::Left ? 0.5 : -0.5) * (p.ipd + p.eyes_wider);
-  const double r = p.head_roll * kRadPerDeg;  // right ear down: the left eye (+y) goes up
+  const double side = (eye == Eye::Left ? -0.5 : 0.5) * (p.ipd + p.eyes_wider);  // the left eye to -y
+  const double r = p.head_roll * kRadPerDeg;  // right ear down: the right eye (+y) goes down (+z)
   return {.x = p.head_x, .y = side * std::cos(r) + p.head_y, .z = side * std::sin(r) + p.head_z};
 }
 
@@ -980,19 +988,19 @@ Scene make_scene(const RenderedEyeParams& p, int camera, Eye eye, const Rendered
   sc.width = p.width;
   sc.height = p.height;
   // Where the rig is placed from, in this eye's frame: its center of rotation, or for a camera
-  // that sees both eyes, the point midway between them (toward the nose: the subject's right, −y,
+  // that sees both eyes, the point midway between them (toward the nose: the subject's right, +y,
   // for the left eye).
-  const V3 origin = sees_both(p, camera) ? V3{0, sc.nasal_sign * -0.5 * p.ipd, 0} : V3{0, 0, 0};
+  const V3 origin = sees_both(p, camera) ? V3{0, sc.nasal_sign * 0.5 * p.ipd, 0} : V3{0, 0, 0};
   // The subject's eye may sit off where the rig expects it (PLUGINS-SPEC 8.12): in the eye's frame
   // the rig, its cameras and lights, sit off the other way.
   const Vec3 at = rendered_subject_eye(p, eye);
-  const V3 off{at.x, at.y - sc.nasal_sign * 0.5 * p.ipd, at.z};
+  const V3 off{at.x, at.y + sc.nasal_sign * 0.5 * p.ipd, at.z};  // the usual place of the left eye (nasal_sign +1) is -ipd / 2
 
   // The camera.
   Camera& c = sc.cam;
   // Where its pose puts it in the rig's frame, this eye `ipd` / 2 to its side of the point between
   // the eyes, and aimed where its pose points (PLUGINS-SPEC 8.14).
-  c.pos = V3{rig.position.x, rig.position.y - sc.nasal_sign * 0.5 * p.ipd, rig.position.z} - off;
+  c.pos = V3{rig.position.x, rig.position.y + sc.nasal_sign * 0.5 * p.ipd, rig.position.z} - off;
   c.fwd = normalize(V3{rig.forward.x, rig.forward.y, rig.forward.z});
   c.right = V3{rig.right.x, rig.right.y, rig.right.z};
   c.down = V3{rig.down.x, rig.down.y, rig.down.z};
@@ -1019,7 +1027,7 @@ Scene make_scene(const RenderedEyeParams& p, int camera, Eye eye, const Rendered
     sc.R_he = fick_matrix(s.h, s.v, s.torsion);
   }
   const double kappa_h = sc.nasal_sign * p.kappa;  // line of sight minus optical axis, Fick
-  sc.R_ho = sc.R_he * (rot_z(kappa_h * kRadPerDeg));
+  sc.R_ho = sc.R_he * (rot_z(-kappa_h * kRadPerDeg));  // the optical axis is kappa to the temporal side of the line of sight
   sc.R_oh = sc.R_ho.t();
   {
     // The globe follows the horizontal part of the visual axis: rest + d P_h (v - e_x), d = s (1/rho - 1), v the line
@@ -1490,7 +1498,7 @@ RigPreviewImage rendered_rig_preview(const RigPreviewRequest& q) {
     p.rig_eye = q.left ? Eye::Left : Eye::Right;
   }
   auto& cam = p.cameras[0];
-  const double side = both ? 0.0 : (q.left ? 0.5 : -0.5) * p.ipd;
+  const double side = both ? 0.0 : (q.left ? -0.5 : 0.5) * p.ipd;
   // The camera where its pose puts it, aimed where its pose points (PLUGINS-SPEC 8.14): the eye in
   // its image wherever that puts it.
   {
@@ -1512,13 +1520,15 @@ RigPreviewImage rendered_rig_preview(const RigPreviewRequest& q) {
     const double x = l.x, y = l.y - side, z = l.z;
     const double d = std::sqrt(x * x + y * y + z * z);
     if (!(d > 1)) continue;
-    cam.led[static_cast<std::size_t>(cam.leds++)] = {std::atan2(-y, x) * kDegPerRad, std::asin(std::clamp(z / d, -1.0, 1.0)) * kDegPerRad, d};
+    double azimuth = 0, elevation = 0;
+    angles_of_direction({.x = x / d, .y = y / d, .z = z / d}, azimuth, elevation);
+    cam.led[static_cast<std::size_t>(cam.leds++)] = {azimuth, elevation, d};
   }
   // Each eye looks at the display's center, straight ahead from the point between the eyes.
   std::array<RenderedEyeState, kEyeCount> states{};
   for (Eye e : kEyes) {
-    const double y = (e == Eye::Left ? 0.5 : -0.5) * p.ipd;
-    const double h = std::atan2(y, std::max(1.0, q.display_distance)) * kDegPerRad;  // to the subject's right: toward the middle for the left eye
+    const double toward_middle = (e == Eye::Left ? 0.5 : -0.5) * p.ipd;  // the left eye is half the distance to the left of the middle
+    const double h = std::atan2(toward_middle, std::max(1.0, q.display_distance)) * kDegPerRad;  // to the subject's right: toward the middle for the left eye
     states[static_cast<std::size_t>(index(e))] = rendered_eye_looking(e, 0.0, h, 0.0, p);
   }
   FramePool pool(1, p.width, p.height);
@@ -1544,14 +1554,13 @@ std::optional<RigShared> RenderedEyeSource::rig_shared() const {
     const RenderedRig g = rendered_rig(p, c);
     const auto eyes = rendered_eyes_of(p, c);
     // Each LED is placed from the eye its camera sees, or from the point between the eyes.
-    const double side = eyes.size() == 1 ? (eyes[0].eye == Eye::Left ? 0.5 : -0.5) * p.ipd : 0.0;
+    const double side = eyes.size() == 1 ? (eyes[0].eye == Eye::Left ? -0.5 : 0.5) * p.ipd : 0.0;
     for (int k = 0; k < g.leds; ++k) {
       const auto& l = g.led[static_cast<std::size_t>(k)];
-      const double ch = std::cos(l.azimuth * kRadPerDeg), sh = std::sin(l.azimuth * kRadPerDeg);
-      const double cv = std::cos(l.elevation * kRadPerDeg), sv = std::sin(l.elevation * kRadPerDeg);
+      const V3 d = l.distance * fick_dir(l.azimuth, l.elevation);
       // Rounded to a tenth of a mm: the same LED seen by two cameras is one light.
       auto r1 = [](double v) { return std::round(v * 10.0) / 10.0; };
-      const RigLight light{r1(l.distance * cv * ch), r1(side - l.distance * cv * sh), r1(l.distance * sv)};
+      const RigLight light{r1(d.x), r1(side + d.y), r1(d.z)};
       if (std::find(shared.lights.begin(), shared.lights.end(), light) == shared.lights.end()) shared.lights.push_back(light);
     }
   }
@@ -1676,12 +1685,12 @@ RenderedRig rendered_rig(const RenderedEyeParams& p, int camera) {
     r.right = cam.right;
     r.down = cam.down;
   } else {
-    const double side = eyes.size() == 1 ? (eyes[0].eye == Eye::Left ? 0.5 : -0.5) * p.ipd : 0.0;
+    const double side = eyes.size() == 1 ? (eyes[0].eye == Eye::Left ? -0.5 : 0.5) * p.ipd : 0.0;
     const V3 origin{0, side, 0};
     const V3 pos = origin + r.distance * fick_dir(r.azimuth, r.elevation);
     const V3 fwd = normalize(origin + V3{p.geometry.entrance_pupil_x, 0, 0} - pos);
-    V3 right0 = V3{0, 1, 0};
-    if (norm(cross(fwd, V3{0, 0, 1})) >= 1e-9) right0 = normalize(cross(fwd, V3{0, 0, 1}));
+    V3 right0 = V3{0, -1, 0};  // straight up or down: the subject's left
+    if (norm(cross(fwd, V3{0, 0, -1})) >= 1e-9) right0 = normalize(cross(fwd, V3{0, 0, -1}));  // level: fwd × up
     const V3 down0 = cross(fwd, right0);
     const double cr = std::cos(r.roll * kRadPerDeg), sr = std::sin(r.roll * kRadPerDeg);
     V3 right = cr * right0 - sr * down0;
@@ -1732,8 +1741,8 @@ RenderedEyeTruth rendered_eye_truth(const RenderedEyeParams& p, int camera, Eye 
   // Gaze.
   {
     const auto& m = sc.R_he.m;
-    t.h = std::atan2(-m[1][0], m[0][0]) / kRadPerDeg;
-    t.v = std::asin(std::clamp(m[2][0], -1.0, 1.0)) / kRadPerDeg;
+    t.h = std::atan2(m[1][0], m[0][0]) / kRadPerDeg;
+    t.v = std::asin(std::clamp(-m[2][0], -1.0, 1.0)) / kRadPerDeg;
     t.torsion = std::atan2(m[2][1], m[2][2]) / kRadPerDeg;
     const V3 g = sc.R_he * V3{1, 0, 0}, a = sc.R_ho * V3{1, 0, 0};
     t.gaze = {g.x, g.y, g.z};
@@ -2605,8 +2614,8 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
   // The subject in the rig (PLUGINS-SPEC 8.12): the cameras and lights stay where the rig puts them.
   Settings::section("Subject's head");
   settings.declare_double(p + "head_x", d.head_x, -50, 50, "mm", "The subject's head, forward of where the rig expects it.");
-  settings.declare_double(p + "head_y", d.head_y, -50, 50, "mm", "To the subject's left of where the rig expects it.");
-  settings.declare_double(p + "head_z", d.head_z, -50, 50, "mm", "Above where the rig expects it.");
+  settings.declare_double(p + "head_y", d.head_y, -50, 50, "mm", "To the subject's right of where the rig expects it (y +; to the left, negative).");
+  settings.declare_double(p + "head_z", d.head_z, -50, 50, "mm", "Below where the rig expects it (z +; above, negative).");
   {
     GroupDesc head;  // one row (UI-SPEC 13.3)
     head.path = p + "head";
@@ -2916,8 +2925,7 @@ std::array<RenderedEyeState, kEyeCount> RenderedEyeSource::states_at(double t, c
     Target at = (*looking)[e];
     if (p.head_roll != 0.0) {
       const V3 h = axis_angle(V3{1, 0, 0}, -p.head_roll * kRadPerDeg) * fick_dir(at.h, at.v);
-      at.h = std::atan2(-h.y, h.x) / kRadPerDeg;
-      at.v = std::asin(std::clamp(h.z, -1.0, 1.0)) / kRadPerDeg;
+      angles_of_direction({.x = h.x, .y = h.y, .z = h.z}, at.h, at.v);
     }
     out[e] = rendered_eye_looking(eyes[e], t, at.h, at.v, p);
   }

@@ -15,7 +15,7 @@
 #include <thread>
 
 #include "openiris/calibration.hpp"
-#include "openiris/head_angles.hpp"
+#include "openiris/euler.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/component_catalog.hpp"
 #include "openiris/rig.hpp"
@@ -296,7 +296,7 @@ TEST_CASE("a procedure can be stopped, and nothing is fitted") {
 
 namespace {
 
-Quaternion head_q(double yaw, double pitch, double roll) { return quaternion_from_euler_zyx(head_euler_from_ypr(yaw, pitch, roll)); }
+Quaternion head_q(double yaw, double pitch, double roll) { return quaternion_from_euler_zyx({.z = yaw, .y = pitch, .x = roll}); }
 
 /// The head's steps (PLUGINS-SPEC 8.12 part 4) declared after a test step that provides what they
 /// read: head.sensor, head.fixed, and head.reference's fit.
@@ -344,7 +344,7 @@ struct HeadBench {
     auto b = blank();
     auto& o = b->write(tracker, 0, Status::Good);
     o.quaternion = head_q(yaw, pitch, roll);
-    o.euler = head_euler_from_ypr(yaw, pitch, roll);
+    o.euler = {.z = yaw, .y = pitch, .x = roll};
     o.position = at;
     return b;
   }
@@ -374,7 +374,7 @@ TEST_CASE("the head from a tracker: its reference set by a gaze calibration's on
   REQUIRE(r.ok);
   REQUIRE(r.models.size() == 1);
   CHECK(r.models[0].id == "oi/model/head_reference");
-  CHECK_THAT(r.models[0].values["yaw_deg"].get<double>(), Catch::Matchers::WithinAbs(-40, 1e-9));  // right-hand: + left
+  CHECK_THAT(r.models[0].values["yaw_deg"].get<double>(), Catch::Matchers::WithinAbs(40, 1e-9));  // right-hand about down: + to the right
   for (auto& m : r.models) bench.models.set(m);
   // Then turned 50° right, 10 mm along the tracker's x: in the world, 10° right of the heading at
   // rest; pitch and roll still from gravity; the move turned into the head's axes at rest.
@@ -385,12 +385,12 @@ TEST_CASE("the head from a tracker: its reference set by a gaze calibration's on
   REQUIRE(o.good());
   REQUIRE(p.good());
   double yaw = 0, pitch = 0, roll = 0;
-  ypr_from_head_euler(o->euler, yaw, pitch, roll);
+  yaw = o->euler.z, pitch = o->euler.y, roll = o->euler.x;
   CHECK_THAT(yaw, Catch::Matchers::WithinAbs(10, 1e-9));
   CHECK_THAT(pitch, Catch::Matchers::WithinAbs(-5, 1e-9));
   CHECK_THAT(roll, Catch::Matchers::WithinAbs(2, 1e-9));
   CHECK_THAT(p->position.x, Catch::Matchers::WithinAbs(10 * std::cos(40 * kRadPerDeg), 1e-9));
-  CHECK_THAT(p->position.y, Catch::Matchers::WithinAbs(10 * std::sin(40 * kRadPerDeg), 1e-9));
+  CHECK_THAT(p->position.y, Catch::Matchers::WithinAbs(-10 * std::sin(40 * kRadPerDeg), 1e-9));  // y is the right: the move turned left
   CHECK_THAT(p->position.z, Catch::Matchers::WithinAbs(0, 1e-9));
   // No tracker and no face: the head isn't measured.
   s = bench.blank();
@@ -407,7 +407,7 @@ TEST_CASE("the head from a webcam's view of the face, through where the rig says
   set_camera_rig(bench.settings, 0, webcam, ChangeOrigin::Code);
   auto s = bench.blank();
   auto& c = s->write(bench.camera, 0, Status::Good);
-  c.euler = head_euler_from_ypr(0, 0, 0);  // facing the camera
+  c.euler = {.z = 0, .y = 0, .x = 0};  // facing the camera
   c.quaternion = head_q(0, 0, 0);
   c.position = head_position_from_camera(0, 0, 600);  // on its axis, 600 mm away
   c.camera = 0;
@@ -417,7 +417,7 @@ TEST_CASE("the head from a webcam's view of the face, through where the rig says
   REQUIRE(o.good());
   REQUIRE(p.good());
   double yaw = 0, pitch = 0, roll = 0;
-  ypr_from_head_euler(o->euler, yaw, pitch, roll);
+  yaw = o->euler.z, pitch = o->euler.y, roll = o->euler.x;
   INFO("yaw " << yaw << " pitch " << pitch << " roll " << roll << "; at " << p->position.x << ", " << p->position.y
               << ", " << p->position.z);
   // Facing a camera 15° below: chin 15° down (the camera aims 10.4 mm in front of the head: 0.3°).
@@ -455,8 +455,8 @@ TEST_CASE("the head fixed: where the rig puts it, as the eye model's calibration
   o = s->read<out::HeadOrientation>();
   p = s->read<out::HeadPosition>();
   REQUIRE(o.good());
-  CHECK_THAT(p->position.y, Catch::Matchers::WithinAbs(2, 1e-12));
-  CHECK_THAT(p->position.z, Catch::Matchers::WithinAbs(-1, 1e-12));
+  CHECK_THAT(p->position.y, Catch::Matchers::WithinAbs(-2, 1e-12));  // 2 mm left: -y
+  CHECK_THAT(p->position.z, Catch::Matchers::WithinAbs(1, 1e-12));   // 1 mm down: +z
   CHECK_THAT(o->euler.x, Catch::Matchers::WithinAbs(3, 1e-9));
 }
 

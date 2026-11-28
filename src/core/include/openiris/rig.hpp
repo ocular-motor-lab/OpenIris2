@@ -31,7 +31,7 @@ class SettingsSnapshot;
 enum class ChangeOrigin : std::uint8_t;
 
 /// A light (an LED for the glints): mm from the point between the eyes' centers of rotation, in the
-/// head's frame (x forward, y to the subject's left, z up: SPEC 9.2).
+/// head's frame (x forward, y to the subject's right, z down: SPEC 9.2).
 struct RigLight {
   double x = 40.0;
   double y = 0.0;
@@ -89,7 +89,7 @@ struct CameraRig {
   /// finds; it never turns the image.
   int rotation = 0;
   /// Where it is (mm) in the rig's frame, the head's at rest (SPEC 9.2: x forward, y to the subject's
-  /// left, z up), from the point between the eyes; through a mirror, the camera's image in it.
+  /// right, z down), from the point between the eyes; through a mirror, the camera's image in it.
   double x = 50.0, y = 0.0, z = 0.0;
   /// Its orientation (deg): Fick angles with the subject's signs (SPEC 9.3), as the camera's own:
   /// where its axis points, yaw + to the subject's right and pitch + up (180, 0: facing the

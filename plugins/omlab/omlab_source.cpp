@@ -140,8 +140,8 @@ class OmlabSource : public FrameSource {
     const double ax = val(cols_[4]), ay = val(cols_[5]), az = val(cols_[6]);
     if (std::isfinite(ax) && std::isfinite(ay) && std::isfinite(az)) {
       // The face's frame (x to the subject's left, y up, z out of the face), m, to the head's (SPEC
-      // 9.2: x forward, y left, z up), mm.
-      sample.write(look_at_, 0, Status::Good).point = {.x = az * 1000.0, .y = ax * 1000.0, .z = ay * 1000.0};
+      // 9.2: x forward, y right, z down), mm.
+      sample.write(look_at_, 0, Status::Good).point = {.x = az * 1000.0, .y = -ax * 1000.0, .z = -ay * 1000.0};
     }
   }
 

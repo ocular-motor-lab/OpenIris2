@@ -56,7 +56,7 @@ The plugin `varjo` (in `plugins/varjo/`) registers one source (section 10):
   frame, from the pose that came **with that frame**. The source finds it by the frame's number (and
   checks its timestamp), so the head and the eyes are always the same moment, with no
   interpolation. The pose is turned into OpenIris's axes ([SPEC 9.2](SPEC.md#92-3d-frames-calibrated-data):
-  x forward, y left, z up, mm): forward = −z, left = −x, up = y. The world is Varjo's tracking space:
+  x forward, y right, z down, mm): forward = −z, right = x, down = −y. The world is Varjo's tracking space:
   where yaw 0 points is wherever Varjo's origin faces; the **head step** (`head.sensor`) gives the
   head in the world from it, its heading at rest set by `head.reference` with the calibration's one
   target (section 5).

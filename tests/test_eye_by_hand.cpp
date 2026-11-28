@@ -12,6 +12,7 @@
 #include <string>
 
 #include "openiris/clock.hpp"
+#include "openiris/euler.hpp"
 #include "openiris/eye_model.hpp"
 #include "openiris/eye_population.hpp"
 #include "openiris/rig.hpp"
@@ -152,9 +153,7 @@ TEST_CASE("rendered eyes: where placing starts from the glints, against the glob
     std::vector<Vec3> from_eye;
     for (int k = 0; k < rig.leds; ++k) {
       const auto& l = rig.led[static_cast<std::size_t>(k)];
-      const double ch = std::cos(l.azimuth * kRadPerDeg), sh = std::sin(l.azimuth * kRadPerDeg);
-      const double cv = std::cos(l.elevation * kRadPerDeg), sv = std::sin(l.elevation * kRadPerDeg);
-      from_eye.push_back({.x = l.distance * cv * ch, .y = -l.distance * cv * sh, .z = l.distance * sv});
+      from_eye.push_back(l.distance * direction_of_angles(l.azimuth, l.elevation));
     }
     double worst = 0, straight = 0, mm = 0;
     int refused = 0, tried = 0;  // a start the glint's model can't give: placing starts straight ahead
@@ -202,7 +201,7 @@ TEST_CASE("rendered eyes: where the lights put P1, against the truth (eye_glint)
     p.motion = 0;
     p.torsion = 0;
     p.lights = lights;
-    p.head_y = 2.0;
+    p.head_y = -2.0;  // 2 mm to the left
     const RenderedRig rig = rendered_rig(p, 0);
     const EyeView view = eye_view(rendered_camera_rig(p, 0), 0);  // with the sensor's size: the camera's pose
     REQUIRE(view.rig_camera.lens.known);
@@ -212,9 +211,7 @@ TEST_CASE("rendered eyes: where the lights put P1, against the truth (eye_glint)
     std::vector<Vec3> from_eye;
     for (int k = 0; k < rig.leds; ++k) {
       const auto& l = rig.led[static_cast<std::size_t>(k)];
-      const double ch = std::cos(l.azimuth * kRadPerDeg), sh = std::sin(l.azimuth * kRadPerDeg);
-      const double cv = std::cos(l.elevation * kRadPerDeg), sv = std::sin(l.elevation * kRadPerDeg);
-      from_eye.push_back({.x = l.distance * cv * ch, .y = -l.distance * cv * sh, .z = l.distance * sv});
+      from_eye.push_back(l.distance * direction_of_angles(l.azimuth, l.elevation));
     }
     // P1 of light `k` on `eye`, its pupil at (px, py); NaN where it doesn't show.
     auto p1_of = [&](const Eye3D& eye, double px, double py, int k) {

@@ -190,7 +190,7 @@ on it. Settings that are one thing (a rectangle, a range) are one row
   on the left (the head and the eyes, dashed, where eyes
   usually are, no subject's exactly, and this subject's, solid, where the 3D eye model found them,
   PLUGINS-SPEC 8.12; the rig's frame at the point between the eyes, an arrow for each axis toward
-  its positive side, +x forward, +y left, +z up; each camera at its pose with its line to the eye it sees, dashed through a mirror,
+  its positive side, +x forward, +y right, +z down; each camera at its pose with its line to the eye it sees, dashed through a mirror,
   where its image in the mirror is, a line where it points and a tick for its image's up, and a line
   under the drawing saying what its yaw, pitch and roll's signs mean (PLUGINS-SPEC 8.14); the lights; the screen straight
   ahead with each eye's line of sight to its center; head-fixed parts in the accent color,

@@ -26,7 +26,7 @@
 
 #include "openiris/clock.hpp"
 #include "openiris/eye_model.hpp"
-#include "openiris/head_angles.hpp"
+#include "openiris/euler.hpp"
 #include "openiris/outputs.hpp"
 #include "openiris/profiles.hpp"
 #include "openiris/tracker.hpp"
@@ -71,7 +71,7 @@ void varjo_rotation(int axis, double deg, const std::array<double, 3>& t, double
   m[14] = t[2];
 }
 
-void ypr(const Euler& e, double& yaw, double& pitch, double& roll) { ypr_from_head_euler(e, yaw, pitch, roll); }
+void ypr(const Euler& e, double& yaw, double& pitch, double& roll) { yaw = e.z, pitch = e.y, roll = e.x; }
 
 /// What a test keeps of each sample: copied in the listener, so no sample is held.
 struct Row {
@@ -197,8 +197,8 @@ TEST_CASE("varjo: Varjo's axes become OpenIris's") {
   varjo::HeadPose p = varjo::head_pose_from_varjo(m);
   CHECK_THAT(p.orientation.w, WithinAbs(1, 1e-12));
   CHECK_THAT(p.position.x, WithinAbs(500, 1e-9));    // forward
-  CHECK_THAT(p.position.y, WithinAbs(-100, 1e-9));   // left: the head is to the right
-  CHECK_THAT(p.position.z, WithinAbs(1600, 1e-9));   // up
+  CHECK_THAT(p.position.y, WithinAbs(100, 1e-9));    // right: the head is to the right
+  CHECK_THAT(p.position.z, WithinAbs(-1600, 1e-9));  // up is -z
 
   // Turned about Varjo's y (up), right-handed: to the subject's left, yaw -30.
   varjo_rotation(1, 30, {0, 0, 0}, m);
@@ -222,7 +222,7 @@ TEST_CASE("varjo: Varjo's axes become OpenIris's") {
   // There and back for any pose, and the quaternion agrees with the angles.
   for (int k = 0; k < 20; ++k) {
     const double y0 = -170 + 17.3 * k, p0 = -40 + 4.1 * k, r0 = 25 - 2.6 * k;
-    const Quaternion q = quaternion_from_euler_zyx(head_euler_from_ypr(y0, p0, r0));
+    const Quaternion q = quaternion_from_euler_zyx({.z = y0, .y = p0, .x = r0});
     varjo::varjo_matrix_from_head(q, {.x = 1.0 * k, .y = -2.0 * k, .z = 1500.0 + k}, m);
     const varjo::HeadPose back = varjo::head_pose_from_varjo(m);
     ypr(back.euler, yaw, pitch, roll);
@@ -454,7 +454,7 @@ TEST_CASE("varjo: the calibration's one target takes the head's zero; the head i
   CHECK(t.calibration_status()["result"]["message"].get<std::string>().find("head at rest") != std::string::npos);
   const auto model = t.models().get("oi/model/head_reference");
   REQUIRE(model);
-  CHECK_THAT(model->values.value("yaw_deg", 0.0), WithinAbs(-40, 1e-9));  // right-hand: + to the left
+  CHECK_THAT(model->values.value("yaw_deg", 0.0), WithinAbs(40, 1e-9));  // right-hand about down: + to the right
   REQUIRE(t.models().get("oi/model/eye"));  // the eyes placed by the same run
 
   // Now the head moves around its rest posture: in the world, its turn from the heading at rest.
@@ -517,14 +517,15 @@ TEST_CASE("varjo: gaze stays relative to the head while the head moves", "[realt
     head_max = std::max(head_max, truth.yaw);
     // Gaze in the world (PLUGINS-SPEC 8.11, decision 3): the head's orientation times the eye's. No
     // zero taken (a grid only): the world is the tracker's space.
-    const Quaternion head = quaternion_from_euler_zyx(head_euler_from_ypr(truth.yaw, truth.pitch, truth.roll));
+    const Quaternion head = quaternion_from_euler_zyx({.z = truth.yaw, .y = truth.pitch, .x = truth.roll});
     for (std::size_t e = 0; e < 2; ++e) {
       if (!r.gaze[e]) continue;
       worst = std::max({worst, std::abs(r.h[e] - truth.h[e]), std::abs(r.v[e] - truth.v[e])});
       ++compared;
       REQUIRE(r.world[e]);
       const Vec3 d = rotate(head, fick_direction(truth.h[e], truth.v[e]));
-      const double wh = std::atan2(-d.y, d.x) * 180 / kPi, wv = std::asin(d.z) * 180 / kPi;
+      double wh = 0, wv = 0;
+      angles_of_direction(d, wh, wv);
       worst_world = std::max({worst_world, std::abs(r.world_h[e] - wh), std::abs(r.world_v[e] - wv)});
     }
   }

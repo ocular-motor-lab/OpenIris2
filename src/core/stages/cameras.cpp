@@ -7,6 +7,7 @@
 #include <limits>
 #include <vector>
 
+#include "openiris/euler.hpp"
 #include "openiris/eye_model.hpp"
 #include "openiris/eye_places.hpp"
 #include "openiris/measures.hpp"
@@ -128,7 +129,7 @@ bool camera_by_iris(const CameraRig& was, int eye, int sensor_width, int sensor_
     for (const int e : {0, 1}) {
       if (eye >= 0 && e != eye) continue;
       Eye3D one;
-      one.rest_center = {.x = 0.0, .y = (e == 0 ? 0.5 : -0.5) * kTypicalEyeDistanceMm, .z = 0.0};
+      one.rest_center = {.x = 0.0, .y = (e == 0 ? -0.5 : 0.5) * kTypicalEyeDistanceMm, .z = 0.0};
       one.kappa_h = typical_kappa_h_deg(e);
       one.iris_mm = iris_mm;
       one.camera = rig_camera(out);
@@ -203,14 +204,14 @@ bool camera_by_target(const CameraRig& was, int eye, int sensor_width, int senso
   const TargetGrid& grid = printed_grids()[static_cast<std::size_t>(views[0].grid.grid)];
   out.grid = views[0].grid.grid;
   out.eye = views[0].grid.eye;
-  // The rig's frame (x forward, y to the subject's left, z up): the eye's center where the head model
+  // The rig's frame (x forward, y to the subject's right, z down): the eye's center where the head model
   // has it; the grid's center `eye_behind` in front of it at position 0. The page faces the cameras,
-  // so its columns (to the right as printed) go to the subject's left, its rows down.
+  // so its columns (to the right as printed) go to the subject's left (-y), its rows down (+z).
   const Vec3 eye_center = usual_eye_places()[static_cast<std::size_t>(out.eye)];
   const double pitch_x = grid.pitch_mm * options.ruler_x_mm / kTargetRulerMm;
   const double pitch_y = grid.pitch_mm * options.ruler_y_mm / kTargetRulerMm;
   auto grid_center = [&](double position) { return eye_center + Vec3{.x = options.eye_behind_mm + position, .y = 0.0, .z = 0.0}; };
-  auto on_page = [&](const std::array<int, 2>& at) { return Vec3{.x = 0.0, .y = at[0] * pitch_x, .z = -at[1] * pitch_y}; };
+  auto on_page = [&](const std::array<int, 2>& at) { return Vec3{.x = 0.0, .y = -at[0] * pitch_x, .z = at[1] * pitch_y}; };
   const double cx = (width - 1) / 2.0 + was.principal_x, cy = (height - 1) / 2.0 + was.principal_y;
   const double sign = was.mirror ? -1.0 : 1.0;  // through a mirror the image is flipped left to right
   double lo = views[0].position_mm, hi = lo;
@@ -270,13 +271,15 @@ bool camera_by_target(const CameraRig& was, int eye, int sensor_width, int senso
   // The camera's place as seen from the eye: its distance and direction (Fick, + to the subject's
   // right and up, as camera_seen_from()), and a turn δ (the camera's frame) after turn0.
   const Vec3 rel = center0 - eye_center;
+  double azimuth0 = 0, elevation0 = 0;
+  angles_of_direction(rel, azimuth0, elevation0);
   constexpr double kNoPrior = std::numeric_limits<double>::infinity();  // left to the data
   std::vector<PriorParameter> params{
       {.name = "focal_px", .value = f, .mean = f, .width = out.distance_measured ? kNoPrior : 0.0, .step = 1e-2, .lo = 1.0},
       {.name = "k1", .value = 0.0, .mean = 0.0, .width = options.k1 ? kNoPrior : 0.0, .step = 1e-5},
       {.name = "distance", .value = norm(rel), .mean = 0.0, .step = 1e-4, .lo = 1.0},
-      {.name = "azimuth", .value = std::atan2(-rel.y, rel.x), .mean = 0.0, .step = 1e-7},
-      {.name = "elevation", .value = std::asin(std::clamp(rel.z / norm(rel), -1.0, 1.0)), .mean = 0.0, .step = 1e-7},
+      {.name = "azimuth", .value = azimuth0 * kRadPerDeg, .mean = 0.0, .step = 1e-7},
+      {.name = "elevation", .value = elevation0 * kRadPerDeg, .mean = 0.0, .step = 1e-7},
       {.name = "turn_x", .value = 0.0, .mean = 0.0, .step = 1e-7},
       {.name = "turn_y", .value = 0.0, .mean = 0.0, .step = 1e-7},
       {.name = "turn_z", .value = 0.0, .mean = 0.0, .step = 1e-7}};
@@ -287,7 +290,7 @@ bool camera_by_target(const CameraRig& was, int eye, int sensor_width, int senso
   };
   auto camera_of = [&](const std::vector<double>& v) {
     const double d = v[2], az = v[3], el = v[4];
-    const Vec3 at = eye_center + d * Vec3{.x = std::cos(el) * std::cos(az), .y = -std::cos(el) * std::sin(az), .z = std::sin(el)};
+    const Vec3 at = eye_center + d * direction_of_angles(az / kRadPerDeg, el / kRadPerDeg);
     const Vec3 delta{.x = v[5], .y = v[6], .z = v[7]};
     const double angle = norm(delta);
     const Quaternion turn = angle > 0 ? quaternion_product(quaternion_about(delta / angle, angle), turn0) : turn0;
@@ -343,11 +346,11 @@ bool camera_by_target(const CameraRig& was, int eye, int sensor_width, int senso
   out.elevation_deg = values[4] / kRadPerDeg;
   out.elevation_spread_deg = params[4].spread * sigma / kRadPerDeg;
   out.roll_spread_deg = params[7].spread * sigma / kRadPerDeg;
-  // At the grid's center at position 0: pixels per mm, and which way the head's up shows.
+  // At the grid's center at position 0: pixels per mm, and which way the head's up (-z) shows.
   const Vec3 o0 = grid_center(0.0);
   out.px_per_mm = c.f / rotate(c.turn, o0 - c.center).z;
   double x0 = 0, y0 = 0, x1 = 0, y1 = 0;
-  if (project(c, o0, x0, y0) && project(c, o0 + Vec3{.x = 0.0, .y = 0.0, .z = 1.0}, x1, y1)) {
+  if (project(c, o0, x0, y0) && project(c, o0 + Vec3{.x = 0.0, .y = 0.0, .z = -1.0}, x1, y1)) {
     out.head_up_deg = std::atan2(x1 - x0, -(y1 - y0)) / kRadPerDeg;
   }
   // The camera: in the rig's frame, its image's right before any mirror (the body's).
