@@ -2829,6 +2829,7 @@ class App {
     std::vector<std::uint8_t> gray;
     int width = 0, height = 0;
     bool fresh = false;   // gray changed: upload it
+    std::uint64_t asked = 0;  // when it was last asked for (a count), so the one waiting longest goes next
     std::string by, error;
   };
 
@@ -2846,7 +2847,7 @@ class App {
       for (const auto& c : cams) {
         RigPreview& pv = rig_previews_[c.n];
         pv.wanted = oi::to_json(c.rig).dump() + oi::to_json(shared).dump() + c.sees + std::to_string(display);
-        if (pv.wanted != pv.fetched && next < 0) next = c.n;
+        if (pv.wanted != pv.fetched && (next < 0 || pv.asked < rig_previews_[next].asked)) next = c.n;
       }
       for (auto& [n, pv] : rig_previews_) {
         if (pv.fresh) {
@@ -2868,6 +2869,7 @@ class App {
     {
       std::lock_guard lock(rig_preview_mutex_);
       wanted = rig_previews_[next].wanted;
+      rig_previews_[next].asked = ++rig_preview_asks_;
     }
     rig_preview_thread_ = std::thread([this, next, wanted] {
       std::vector<std::uint8_t> gray;
@@ -15734,6 +15736,7 @@ class App {
   std::mutex rig_preview_mutex_;
   std::map<int, RigPreview> rig_previews_;  // by camera
   std::atomic<bool> rig_preview_busy_{false};
+  std::uint64_t rig_preview_asks_ = 0;  // guarded by rig_preview_mutex_
   std::thread rig_preview_thread_;
   // Settings, Eye model: the kind of eye drawn by the ray tracer, from the front, drawn again in the background when its numbers change.
   struct EyePortraitView {
