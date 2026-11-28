@@ -1592,7 +1592,7 @@ TEST_CASE("rendered eyes: a look darkens the sclera, dims and flattens the iris,
   }
 }
 
-TEST_CASE("rig.preview: a camera's mirror flips its image left to right, and nothing else", "[rendered][rig]") {
+TEST_CASE("rig.preview: a camera's mirror leaves its preview alone: the preview is the picture the pipeline sees", "[rendered][rig]") {
   RigPreviewRequest q;
   q.camera = default_camera_rig(0);
   q.camera.mirror = false;
@@ -1602,18 +1602,9 @@ TEST_CASE("rig.preview: a camera's mirror flips its image left to right, and not
   q.height = 120;
   const RigPreviewImage plain = rendered_rig_preview(q);
   q.camera.mirror = true;
-  const RigPreviewImage mirrored = rendered_rig_preview(q);
+  const RigPreviewImage behind_mirror = rendered_rig_preview(q);
   REQUIRE(plain.width == 160);
-  REQUIRE(mirrored.width == 160);
-  REQUIRE(plain.pixels.size() == mirrored.pixels.size());
-  REQUIRE(plain.pixels != mirrored.pixels);
-  long off = 0;
-  for (int r = 0; r < plain.height; ++r) {
-    for (int c = 0; c < plain.width; ++c) {
-      const int a = plain.pixels[static_cast<std::size_t>(r) * plain.width + c];
-      const int b = mirrored.pixels[static_cast<std::size_t>(r) * plain.width + (plain.width - 1 - c)];
-      off += std::abs(a - b) > 8;
-    }
-  }
-  CHECK(off < plain.width * plain.height / 100);
+  REQUIRE(behind_mirror.width == 160);
+  // A mirror's flip is undone in the frames before anything sees them (PLUGINS-SPEC 8.9), so the preview of the same pose is the same picture.
+  CHECK(plain.pixels == behind_mirror.pixels);
 }
