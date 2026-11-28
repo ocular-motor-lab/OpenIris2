@@ -657,12 +657,15 @@ TEST_CASE("the DPI stages run as a pipeline and write their outputs") {
 
   const auto p4 = sample->read<out::dpi::P4>(view);
   REQUIRE(p4.good());
-  REQUIRE(distance(p4->p4.x, p4->p4.y, s.p4_x, s.p4_y) < 0.08);
+  REQUIRE(distance(p4->position.x, p4->position.y, s.p4_x, s.p4_y) < 0.08);
   CHECK(p4->level == Approx(s.pupil_level + 20.0).margin(0.5));  // P4's level, as the Eyes tab's zoom draws it: the pupil's average plus the setting's default
+  // Its size is an area, px² of the frame, as a glint's: a spot 1 to 6 px across (the diameters the stage's own spot is checked to above) is π/4 of that squared.
+  CHECK(p4->size > std::numbers::pi / 4 * 1.0);
+  CHECK(p4->size < std::numbers::pi / 4 * 36.0);
   const auto signal = sample->read<out::dpi::P4P1>(view);
   REQUIRE(signal.good());
-  REQUIRE(signal->p4_p1.x == p4->p4.x - p1_at.x);
-  REQUIRE(signal->p4_p1.y == p4->p4.y - p1_at.y);
+  REQUIRE(signal->p4_p1.x == p4->position.x - p1_at.x);
+  REQUIRE(signal->p4_p1.y == p4->position.y - p1_at.y);
 }
 
 TEST_CASE("P4's level is given on a frame with no P4, where the zoom on it is most wanted; not without a pupil or P1") {
@@ -677,7 +680,7 @@ TEST_CASE("P4's level is given on a frame with no P4, where the zoom on it is mo
     const auto p4 = sample->read<out::dpi::P4>(view);
     CHECK(p4.status() == Status::Failed);
     CHECK(p4->level == Approx(s.pupil_level + 20.0).margin(0.5));
-    CHECK(std::isnan(p4->p4.x));
+    CHECK(std::isnan(p4->position.x));
   }
   {
     Scene s;
@@ -731,7 +734,7 @@ TEST_CASE("P4 is searched in the pupil step's ellipse") {
   CHECK(ellipse->ellipse.minor == Approx(2 * s.pupil_b).margin(1.0));
   const auto p4 = sample->read<out::dpi::P4>(view);
   REQUIRE(p4.good());
-  REQUIRE(distance(p4->p4.x, p4->p4.y, s.p4_x, s.p4_y) < 0.08);
+  REQUIRE(distance(p4->position.x, p4->position.y, s.p4_x, s.p4_y) < 0.08);
 }
 
 TEST_CASE("P4 needs the glints (P1 is the center of their pattern) and a pupil before it: the layout check says so") {
@@ -885,7 +888,7 @@ TEST_CASE("synthetic eyes with P4: the DPI profile's stages follow the truth as 
     REQUIRE(signal.good());
     max_pupil = std::max(max_pupil, distance(pupil->center.x, pupil->center.y, truth.centroid_x, truth.centroid_y));
     const double e1 = distance(p1_at.x, p1_at.y, truth.glint_x, truth.glint_y);
-    const double e4 = distance(p4->p4.x, p4->p4.y, truth.p4_x, truth.p4_y);
+    const double e4 = distance(p4->position.x, p4->position.y, truth.p4_x, truth.p4_y);
     max_p1 = std::max(max_p1, e1);
     max_p4 = std::max(max_p4, e4);
     sum_p1 += e1;

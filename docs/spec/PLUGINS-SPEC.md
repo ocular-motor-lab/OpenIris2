@@ -92,7 +92,7 @@ measures, images and models, which other components can read, and events, which 
 
 - **Numbers that are kept:** recorded, sent to remote clients, plotted, read by other components. A
   measure is a **named list of fields**, each with a name, a type, units and a sign for each column
-  (`dpi/p4`: `p4`, a point in px, + right and + down, and its `size`, in px, no sign: a size has no direction);
+  (`dpi/p4`: `position`, a point in px, + right and + down, and its `size`, in px², no sign: a size has no direction; a glint's format);
   each becomes columns of the recording
   ([SPEC 15.3](SPEC.md#153-data-files)). Each has a **status** (`good`, `no_pupil`, `blink`…
   [SPEC 10.7](SPEC.md#107-status-and-quality)) and, when the component can tell, a
