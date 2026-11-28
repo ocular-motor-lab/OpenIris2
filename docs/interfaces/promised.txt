@@ -84,10 +84,46 @@ command  profile.save  state  recording
 command  profile.save  state  starting
 command  profile.save  state  stopping
 command  profile.save  state  tracking
+command  recording.check
+command  recording.check  query
+command  recording.check  state  calibrating
+command  recording.check  state  error
+command  recording.check  state  idle
+command  recording.check  state  recording
+command  recording.check  state  starting
+command  recording.check  state  stopping
+command  recording.check  state  tracking
+command  recording.columns
+command  recording.columns  query
+command  recording.columns  state  calibrating
+command  recording.columns  state  error
+command  recording.columns  state  idle
+command  recording.columns  state  recording
+command  recording.columns  state  starting
+command  recording.columns  state  stopping
+command  recording.columns  state  tracking
+command  recording.outputs
+command  recording.outputs  query
+command  recording.outputs  state  calibrating
+command  recording.outputs  state  error
+command  recording.outputs  state  idle
+command  recording.outputs  state  recording
+command  recording.outputs  state  starting
+command  recording.outputs  state  stopping
+command  recording.outputs  state  tracking
 command  recording.start
 command  recording.start  state  tracking
 command  recording.stop
 command  recording.stop  state  recording
+command  settings.describe
+command  settings.describe  query
+command  settings.describe  state  calibrating
+command  settings.describe  state  error
+command  settings.describe  state  idle
+command  settings.describe  state  recording
+command  settings.describe  state  starting
+command  settings.describe  state  stopping
+command  settings.describe  state  tracking
 command  settings.get
 command  settings.get  state  calibrating
 command  settings.get  state  error
@@ -96,6 +132,30 @@ command  settings.get  state  recording
 command  settings.get  state  starting
 command  settings.get  state  stopping
 command  settings.get  state  tracking
+command  settings.load
+command  settings.load  state  calibrating
+command  settings.load  state  error
+command  settings.load  state  idle
+command  settings.load  state  recording
+command  settings.load  state  starting
+command  settings.load  state  stopping
+command  settings.load  state  tracking
+command  settings.reset
+command  settings.reset  state  calibrating
+command  settings.reset  state  error
+command  settings.reset  state  idle
+command  settings.reset  state  recording
+command  settings.reset  state  starting
+command  settings.reset  state  stopping
+command  settings.reset  state  tracking
+command  settings.save
+command  settings.save  state  calibrating
+command  settings.save  state  error
+command  settings.save  state  idle
+command  settings.save  state  recording
+command  settings.save  state  starting
+command  settings.save  state  stopping
+command  settings.save  state  tracking
 command  settings.set
 command  settings.set  state  calibrating
 command  settings.set  state  error
@@ -130,3 +190,22 @@ command  version  state  recording
 command  version  state  starting
 command  version  state  stopping
 command  version  state  tracking
+setting  profiles.folder
+setting  profiles.folder  type  text
+setting  recording.folder
+setting  recording.folder  type  text
+setting  recording.keep_free_mb
+setting  recording.keep_free_mb  type  int
+setting  recording.keep_free_mb  units  MB
+setting  recording.participant
+setting  recording.participant  type  text
+setting  recording.session_name
+setting  recording.session_name  type  text
+setting  remote.bind
+setting  remote.bind  type  text
+setting  remote.enabled
+setting  remote.enabled  type  bool
+setting  remote.port
+setting  remote.port  type  int
+setting  remote.shm
+setting  remote.shm  type  bool

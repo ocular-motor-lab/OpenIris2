@@ -52,6 +52,10 @@ constexpr double kHistorySeconds = 10.0;
 // What a recording writes besides the camera videos (samples, events, frame lists): a
 // generous bound, bytes per second.
 constexpr double kRecordingDataRate = 200e3;
+// `openiris2_settings` of the file settings.save writes and settings.load reads (docs/interfaces.md).
+constexpr int kSettingsFileVersion = 1;
+// What `MB` is in a setting's units: 1,048,576 bytes (the PI, #62; docs/interfaces.md).
+constexpr double kBytesPerMB = 1048576.0;
 // Kept free while recording, besides recording.keep_free_mb: this long at the rate written (the disk
 // is checked every second, and the queue holds about a second of frames).
 constexpr double kDiskReserveSeconds = 10.0;
@@ -241,7 +245,12 @@ Tracker::Tracker() {
                         "for noisy images at high rates, with bigger files.");
   settings_.declare_int("recording.keep_free_mb", 1000, 0, 100000000, "MB",
                         "A recording stops by itself when its disk has less free than this (or than ten seconds of "
-                        "recording), so its files close whole instead of being cut off by a full disk.");
+                        "recording), so its files close whole instead of being cut off by a full disk. MB is 1,048,576 bytes.");
+  // The settings promised (#62, docs/interfaces.md): their names, types, units and choices only grow.
+  for (const char* path : {"recording.folder", "recording.session_name", "recording.participant", "recording.keep_free_mb",
+                           "profiles.folder"}) {
+    settings_.mark(path, Mark::Stable);
+  }
 
   settings_.set_state_gate([this] {
     switch (states_.state()) {
@@ -4294,7 +4303,7 @@ void Tracker::check_disk_while_recording() {
   disk_free_.store(free < 0 ? kNaN : free);
   if (free < 0) return;
   const auto snap = settings_.snapshot();
-  const double keep = 1e6 * static_cast<double>(std::get<std::int64_t>(snap->value(settings_.index_of("recording.keep_free_mb"))));
+  const double keep = kBytesPerMB * static_cast<double>(std::get<std::int64_t>(snap->value(settings_.index_of("recording.keep_free_mb"))));
   const double rate = disk_rate_.load();
   if (free < std::max(keep, std::isnan(rate) ? 0.0 : kDiskReserveSeconds * rate)) stop_recording_for_disk(free);
 }
@@ -4353,7 +4362,7 @@ Json Tracker::recording_check() {
   const std::string folder = text("recording.folder");
   const std::string format = text("recording.video_format");
   const bool raw_video = std::get<bool>(snap->value(settings_.index_of("recording.raw_video")));
-  const double keep = 1e6 * static_cast<double>(std::get<std::int64_t>(snap->value(settings_.index_of("recording.keep_free_mb"))));
+  const double keep = kBytesPerMB * static_cast<double>(std::get<std::int64_t>(snap->value(settings_.index_of("recording.keep_free_mb"))));
   const bool recording = states_.state() == State::Recording;
 
   // Bytes per second: measured while recording; else the cameras' pixels per second over how much
@@ -5671,7 +5680,7 @@ TrackerStats Tracker::stats() const {
     st.recording_bytes_per_second = disk_rate_.load();
     if (!std::isnan(st.disk_free_bytes) && st.recording_bytes_per_second > 0) {
       const auto snap = settings_.snapshot();
-      const double keep = 1e6 * static_cast<double>(std::get<std::int64_t>(snap->value(settings_.index_of("recording.keep_free_mb"))));
+      const double keep = kBytesPerMB * static_cast<double>(std::get<std::int64_t>(snap->value(settings_.index_of("recording.keep_free_mb"))));
       const double limit = std::max(keep, kDiskReserveSeconds * st.recording_bytes_per_second);
       st.disk_seconds_left = std::max(0.0, st.disk_free_bytes - limit) / st.recording_bytes_per_second;
     }
@@ -7092,7 +7101,7 @@ void Tracker::register_commands() {
                  [this](const Json& p) {
                    std::ofstream out(p.at("file").get<std::string>());
                    if (!out) throw CommandError("can't write the file");
-                   out << Json{{"openiris2_settings", 1}, {"values", settings_.to_json()}}.dump(2) << '\n';
+                   out << Json{{"openiris2_settings", kSettingsFileVersion}, {"values", settings_.to_json()}}.dump(2) << '\n';
                    return Json::object();
                  }});
   commands_.add({"settings.load", "Load settings from a JSON file: {\"file\": path}.", StateSet::all(),
@@ -7100,6 +7109,11 @@ void Tracker::register_commands() {
                    std::ifstream in(p.at("file").get<std::string>());
                    if (!in) throw CommandError("can't read the file");
                    Json j = Json::parse(in);
+                   // A settings file of another version is refused; a bare map of values (a profile's `settings`) has none.
+                   if (j.is_object() && j.contains("openiris2_settings") && j["openiris2_settings"] != kSettingsFileVersion) {
+                     throw CommandError("\"openiris2_settings\" is " + j["openiris2_settings"].dump() + ": this build reads version " +
+                                        std::to_string(kSettingsFileVersion));
+                   }
                    Json values = j.contains("values") ? j["values"] : j;
                    // The rig's count first, as settings.set does: it makes the source again with that many cameras.
                    if (values.is_object() && values.contains(kRigCameras)) {
@@ -7238,7 +7252,10 @@ void Tracker::register_commands() {
   commands_.set_stable({"status", "version", "tracking.start", "tracking.stop", "recording.start", "recording.stop", "event.add",
                         "settings.get", "settings.set", "profile.list", "profile.load", "profile.save", "profile.delete",
                         "profile.rename", "calibration.start", "calibration.stop", "calibration.status", "calibration.save",
-                        "calibration.load"});
+                        "calibration.load",
+                        // The second batch, from the inventory (#62): what a script reads or sets besides tracking.
+                        "settings.describe", "settings.save", "settings.load", "settings.reset", "recording.outputs",
+                        "recording.columns", "recording.check"});
 }
 
 }  // namespace oi

@@ -1583,7 +1583,7 @@ Settings view follows.
   point between the eyes* and *Custom angle* over the stored yaw and pitch. Choosing an eye writes the yaw and pitch that point at it from the light's place; *Custom* shows the two
   numbers. The choice shown is the one the stored angles match (within a quarter of a degree), else Custom, so nothing but the angles is stored; a light that shows an eye
   keeps pointing at it when its place is edited, and a custom one keeps its angles. The rig's 3D view draws each light's axis, and its beam as faint lines about it, as it draws a
-  camera's axis. Stored as the setting's text, "40 -14 -24 160 -20 37; 40 46 -24 -160 -20 37" (PLUGINS-SPEC 8.9.1).
+  camera's axis. A camera has the same **Aim** row under its Pose, writing its yaw and pitch together ([D515](../decisions/515-the-cameras-aim-row-and-the-rigs-3d-shapes.md)). Stored as the setting's text, "40 -14 -24 160 -20 37; 40 46 -24 -160 -20 37" (PLUGINS-SPEC 8.9.1).
 - **Labels** are the declared labels, in words. Under a camera's block, a camera's settings are
   labelled without the camera: *ROI*, not *Camera0 roi x*.
 

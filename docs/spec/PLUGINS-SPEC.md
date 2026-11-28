@@ -4003,7 +4003,7 @@ lines of sight cross, a profile's choice of angles. [D68](../decisions/068-both-
 
 The eye model also gives each eye's `oi/eye/direction` and `oi/eye/orientation`. With h
 positive to the subject's right, converging makes left minus right positive without a sign flip:
-h > 0 is converging and v > 0 is the left eye higher. [D66](../decisions/066-conjugate-names-both-eyes-together.md), [D67](../decisions/067-vergence-left-minus-right-signs.md) [D517](../decisions/517-eye-outputs-by-prefix-gaze-in-the-world.md)
+h > 0 is converging and v > 0 is the left eye higher. [D66](../decisions/066-conjugate-names-both-eyes-together.md), [D67](../decisions/067-vergence-left-minus-right-signs.md) [D518](../decisions/518-eye-outputs-by-prefix-gaze-in-the-world.md)
 
 ### 20.3 Who gives what
 
