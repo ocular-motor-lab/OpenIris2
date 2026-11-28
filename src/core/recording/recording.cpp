@@ -359,29 +359,26 @@ std::string clean_text(std::string s) {
   return s;
 }
 
-std::string iso_now() {
-  const auto t = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
-  std::tm tm{};
-#if defined(_WIN32)
-  localtime_s(&tm, &t);
-#else
-  localtime_r(&t, &tm);
-#endif
-  std::ostringstream s;
-  s << std::put_time(&tm, "%Y-%m-%dT%H:%M:%S");
-  return s.str();
-}
-
 nlohmann::json conventions() {
   return {
       {"image_coordinates",
-       "pixels, full-sensor; origin top-left; x right, y down; pixel centers at integers (OpenCV)"},
+       "pixels of the frame the pipeline saw, which is the camera's turned clockwise by source.cameras[].rotation and then flipped left "
+       "to right when its mirror is true (undo both to get to the sensor); x right, y down; the top-left pixel's center is (0, 0), so "
+       "integers are pixel centers (OpenCV)"},
       {"angles_in_image", "degrees from +x toward +y (clockwise as displayed)"},
       {"head_frame", "right-handed; x forward, y to the subject's right, z down; mm"},
       {"quaternion_order", "w, x, y, z (w first), in the head frame"},
       {"euler_angles",
        "the plain conversion of the quaternion, about z, then y, then x (intrinsic ZYX), degrees: the right-hand rule is the "
        "subject's: yaw and horizontal + rightward, pitch and vertical + upward, roll and torsion + clockwise (right ear down)"},
+      {"clocks",
+       "host_time: the engine's own clock, in seconds since the program started (not since the recording began, not the time of "
+       "day): the time of day is host_time_zero plus host_time. hw_timestamp: each camera's own clock, in seconds; "
+       "source.cameras[].clock says what it measures. frame_number: the camera's own count of its frames (a hardware counter where it "
+       "has one); source_position: where the frame is in the file that plays, -1 live"},
+      {"units_and_signs",
+       "each column's units and signs are in columns[]: signs is \"+ <the direction the value grows toward>\" (+ right, + up, + "
+       "clockwise as the subject sees, + clockwise as displayed for an angle in an image) or \"none\" (a size, a count, a time, no direction)"},
       {"radial_shape",
        "pupil radius r(theta) at N equally spaced angles from the area centroid, theta from +x toward +y; "
        "NaN where the edge wasn't seen"},
@@ -491,10 +488,15 @@ SampleTable::SampleTable(const SampleLayout& layout, const std::vector<std::stri
     cell.kind = kind;
     cells_.push_back(cell);
   };
-  timing(Kind::FrameNumber, "frame_number", "", "Frame number from the camera(s); gaps are dropped frames.");
-  timing(Kind::SourcePosition, "source_position", "", "Position in the played file, -1 when live.");
-  timing(Kind::HwTimestamp, "hw_timestamp", "s", "Camera clock.");
-  timing(Kind::HostTime, "host_time", "s", "Host clock when the frames arrived.");
+  timing(Kind::FrameNumber, "frame_number", "",
+         "The camera's own count of its frames (its hardware counter where it has one, from the first frame the session saw; "
+         "else the source's); a gap is frames lost.");
+  timing(Kind::SourcePosition, "source_position", "", "Where the frame is in the file that plays, from 0; -1 when live.");
+  timing(Kind::HwTimestamp, "hw_timestamp", "s",
+         "The camera's own clock, in seconds; what it measures differs by source (the sidecar's source.cameras[].clock says).");
+  timing(Kind::HostTime, "host_time", "s",
+         "The engine's own clock when the frames arrived, in seconds since the program started: not since the recording "
+         "began, not the time of day (the sidecar's host_time_zero is the time of day at 0).");
   timing(Kind::Latency, "latency", "s", "From arrival to the sample being published.");
   timing(Kind::SettingsVersion, "settings_version", "", "Version of the settings that produced this row.");
 
@@ -542,18 +544,20 @@ SampleTable::SampleTable(const SampleLayout& layout, const std::vector<std::stri
     Cell cell;
     cell.column = c;
     Column col{named(column_name(*c.output, c.eye, c.path, rank), *c.output, c.producer), c.units, describe(c),
-               c.output->id, c.path, c.eye, layout.producers().at(static_cast<std::size_t>(c.producer)), c.ahead};
+               c.output->id, c.path, c.eye, layout.producers().at(static_cast<std::size_t>(c.producer)), c.ahead, c.signs};
     if (c.path == "status") {
       cell.kind = Kind::Status;
       cell.view = c.output->scope == Scope::View ? c.instance
                   : c.output->scope == Scope::Eye ? layout.view_of(static_cast<Eye>(c.instance))
                                                   : -1;
       col.description = c.output->name + ": status (good, no_pupil, blink, not_tracked…)";
+      col.signs = "none";  // a word
     } else if (c.path == "quality") {
       if (c.output->quality.empty()) continue;
       cell.kind = Kind::Number;
       cell.decimals = 3;
       col.description = c.output->name + ": quality. " + c.output->quality;
+      col.signs = "none";  // a rating, 0 to 1
     } else {
       if (!c.field) continue;
       const FieldType t = c.field->type;
@@ -584,6 +588,7 @@ SampleTable::SampleTable(const SampleLayout& layout, const std::vector<std::stri
           Column each = col;
           each.name = named(column_name(*c.output, c.eye, base + part, rank), *c.output, c.producer);
           each.field = base + part;
+          if (polygon) each.signs = c.field->sign_of(i % 2 == 0 ? "points.x" : "points.y");
           each.description = c.output->name + ": " + c.field->name + ", " +
                              (t == FieldType::Radial ? "radius " : t == FieldType::Vector ? "value " : "point ") +
                              std::to_string((polygon ? i / 2 : i) + 1) + (polygon ? (i % 2 == 0 ? " x" : " y") : "") +
@@ -612,8 +617,8 @@ SampleTable::SampleTable(const SampleLayout& layout, const std::vector<std::stri
         if (rank > 0) name += "_" + std::to_string(rank + 1);
         columns_.push_back({name + "_view_" + part, "px",
                             std::string("Eye region corner ") + std::to_string(i / 2) + " (" + kCorner[i / 2] +
-                                " of the eye image), full-sensor pixels, outer pixel edges; NaN unless a stage set it.",
-                            "views", part, eye});
+                                " of the eye image), pixels of the frame as turned, outer pixel edges; NaN unless a stage set it.",
+                            "views", part, eye, std::string(), -1, i % 2 == 0 ? "+ right" : "+ down"});
         Cell cell;
         cell.kind = Kind::ViewCorner;
         cell.view = v;
@@ -866,12 +871,21 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
   const auto cams = source.cameras();
   nlohmann::json cam_json = nlohmann::json::array();
   for (std::size_t i = 0; i < cams.size(); ++i) {
+    // The camera's mounting (the rig's rotation, clockwise, then mirror, a flip left to right): the frames are turned and
+    // flipped by them before anything sees them, so a position in a recording maps back to the sensor by undoing them
+    // (SPEC 9.1). And what its hw_timestamp measures.
+    const std::string rig = "rig.camera" + std::to_string(i) + ".";
+    const auto rotation = settings.find(rig + "rotation");  // a choice: "0", "90", "180", "270"
+    const auto mirror = settings.find(rig + "mirror");
     cam_json.push_back({{"index", i},
                         {"name", cams[i].name},
                         {"role", to_string(cams[i].role)},
                         {"width", cams[i].width},
                         {"height", cams[i].height},
-                        {"frame_rate", cams[i].frame_rate}});
+                        {"frame_rate", cams[i].frame_rate},
+                        {"rotation", rotation != settings.end() && rotation->is_string() ? std::atoi(rotation->get<std::string>().c_str()) : 0},
+                        {"mirror", mirror != settings.end() && mirror->is_boolean() && mirror->get<bool>()},
+                        {"clock", to_string(cams[i].clock)}});
     if (config_.raw_video && config_.video_format == VideoFormat::Oivid) {
       OividHeader h;
       h.camera = static_cast<int>(i);
@@ -921,7 +935,7 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
 
   nlohmann::json columns = nlohmann::json::array();
   for (const auto& c : table_->columns()) {
-    columns.push_back({{"name", c.name}, {"units", c.units}, {"description", c.description}});
+    columns.push_back({{"name", c.name}, {"units", c.units}, {"signs", c.signs}, {"description", c.description}});
     if (!c.output.empty()) {
       columns.back()["output"] = c.output;
       columns.back()["field"] = c.field;
@@ -936,7 +950,9 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
       // The plugin modules loaded (PLUGINS-SPEC 17.7): each one's version and the core it was built for.
       {"plugins", plugins_json()},
       {"session", config_.name},
-      {"started", iso_now()},
+      // The time of day with its UTC offset: when recording started, and at host_time 0, so any sample's host_time is a time of day (SPEC 9.5).
+      {"started", wall_clock_text(now())},
+      {"host_time_zero", wall_clock_text(0.0)},
       {"conventions", conventions()},
       {"source",
        {{"name", source.name()},
@@ -1311,7 +1327,7 @@ RecorderStats Recorder::stats() const {
 void Recorder::write_sidecar(bool final) {
   if (final) {
     const auto st = stats();
-    sidecar_["finished"] = iso_now();
+    sidecar_["finished"] = wall_clock_text(now());
     sidecar_["model_files"] = model_files_json();  // networks loaded on the first frames, after the start
     sidecar_["summary"] = {
         {"framesets_recorded", st.framesets_written},
@@ -1391,6 +1407,15 @@ class RecordingSource : public FrameSource {
     std::ifstream in(folder / (name + "_samples.json"));
     nlohmann::json side = nlohmann::json::parse(in, nullptr, false);
     samples_file_ = folder / (name + "_samples.tsv");
+    // What each camera's hw_timestamp measures: the recorded camera's own, passed on to a session made from this one.
+    for (std::size_t i = 0; i < cams_.size(); ++i) {
+      const bool listed = side.is_object() && side.contains("source") && side["source"].contains("cameras") &&
+                          side["source"]["cameras"].is_array() && side["source"]["cameras"].size() > i;
+      if (!listed || !side["source"]["cameras"][i].contains("clock")) {
+        throw std::runtime_error((folder / (name + "_samples.json")).string() + ": camera " + std::to_string(i) + " has no clock in source.cameras");
+      }
+      clocks_.push_back(camera_clock_named(side["source"]["cameras"][i]["clock"].get<std::string>()));
+    }
     read_given(side);
     for (Eye e : kEyes) {
       auto& r = mapping_[static_cast<std::size_t>(index(e))];
@@ -1449,9 +1474,10 @@ class RecordingSource : public FrameSource {
 
   [[nodiscard]] std::vector<CameraInfo> cameras() const override {
     std::vector<CameraInfo> out;
-    for (const auto& c : cams_) {
+    for (std::size_t i = 0; i < cams_.size(); ++i) {
+      const auto& c = cams_[i];
       out.push_back({"recorded camera " + std::to_string(c->reader.header().camera), c->reader.header().role,
-                     c->reader.header().max_width, c->reader.header().max_height, rate_});
+                     c->reader.header().max_width, c->reader.header().max_height, rate_, false, clocks_[i]});
     }
     return out;
   }
@@ -1674,6 +1700,7 @@ class RecordingSource : public FrameSource {
     std::int64_t position = 0;
   };
   std::vector<std::unique_ptr<Cam>> cams_;
+  std::vector<CameraClock> clocks_;  // each camera's, from the sidecar
   std::unique_ptr<PlayTogether> play_;
   std::array<EyeRegion, kEyeCount> mapping_{};
   std::vector<EyeRegion> views_;  // from the sidecar, when it lists them

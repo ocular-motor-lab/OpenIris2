@@ -162,14 +162,21 @@ std::vector<InterfaceItem> component_items(const Json& components) {
 namespace {
 
 /// A field's facts, and those of the fields in its list items (their path joined by a dot): its place, type and units, the values a
-/// label may have, how many entries a list or vector may hold (the columns it makes), and the Euler angles' signs, axes and the setting
-/// that picks the sequence. A default (of the size, of the sequence) is not promised.
+/// label may have, how many entries a list or vector may hold (the columns it makes), and the columns' signs (by part, when a field has
+/// several) and the Euler angles' axes. A default (of the size) is not promised.
 void field_facts(const std::string& output, const std::string& parent, const Json& fields, std::vector<std::string>& facts) {
   for (const auto& f : fields) {
     const std::string path = parent + f.at("id").get<std::string>();
     std::vector<std::string> rest = {"field", path, f.value("type", "")};
-    if (const std::string units = f.value("units", ""); !units.empty()) rest.push_back(units);
+    // Units: one for every part of the field, or by part (an ellipse's angle is deg, its axes px).
+    const bool units_by_part = f.contains("units") && f["units"].is_object();
+    if (!units_by_part) {
+      if (const std::string units = f.value("units", ""); !units.empty()) rest.push_back(units);
+    }
     facts.push_back(fact("output", output, rest));
+    if (units_by_part) {
+      for (const auto& [part, unit] : f["units"].items()) facts.push_back(fact("output", output, {"field", path, "units", part, unit.get<std::string>()}));
+    }
     for (const auto& v : f.value("values", Json::array())) facts.push_back(fact("output", output, {"field", path, "value", v.get<std::string>()}));
     // A size is a number, or {setting, default, capacity}: the capacity is what the columns are made for.
     for (const char* key : {"max", "length"}) {
@@ -182,10 +189,14 @@ void field_facts(const std::string& output, const std::string& parent, const Jso
         if (size.contains("setting")) facts.push_back(fact("output", output, {"field", path, std::string(key) + "_setting", size["setting"].get<std::string>()}));
       }
     }
-    if (f.contains("sequence") && f["sequence"].contains("setting")) {
-      facts.push_back(fact("output", output, {"field", path, "sequence_setting", f["sequence"]["setting"].get<std::string>()}));
+    // Signs: one entry for a field of one column, else one for each column by its part.
+    if (f.contains("signs")) {
+      if (f["signs"].is_object()) {
+        for (const auto& [part, sign] : f["signs"].items()) facts.push_back(fact("output", output, {"field", path, "signs", part, sign.get<std::string>()}));
+      } else {
+        facts.push_back(fact("output", output, {"field", path, "signs", f["signs"].get<std::string>()}));
+      }
     }
-    if (f.contains("signs")) facts.push_back(fact("output", output, {"field", path, "signs", f["signs"].get<std::string>()}));
     if (f.contains("axis_names")) {
       for (const auto& [axis, name] : f["axis_names"].items()) facts.push_back(fact("output", output, {"field", path, "axis", axis, name.get<std::string>()}));
     }

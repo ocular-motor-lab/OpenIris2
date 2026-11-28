@@ -5,13 +5,21 @@
   "scope": "view",
   "status": "proposed",
   "user": "The outline of the pupil, with gaps where it was hidden.",
-  "developer": "Radial function r(θ) around the area centroid at N equally spaced angles, θ from +x toward +y; NaN where the edge wasn't seen (eyelid, glint, image border). Harmonics are computed by reader libraries, not stored (SPEC 10.2).",
+  "developer": "Radial function r(θ) around the area centroid at N equally spaced angles, θ from +x toward +y; NaN where the edge wasn't seen (eyelid, glint, image border). Harmonics are computed by reader libraries, not stored (SPEC 10.2). Positions are pixels of the frame the pipeline sees, turned and flipped by the camera's mounting (SPEC 9.1): x right, y down, the top-left pixel's center (0, 0).",
   "fields": [
     {
       "id": "contour",
       "name": "Pupil contour",
       "type": "radial",
-      "units": "px",
+      "units": {
+        "origin": "px",
+        "radii": "px"
+      },
+      "signs": {
+        "origin.x": "+ right",
+        "origin.y": "+ down",
+        "radii": "none"
+      },
       "help": "Origin and radii; NaN where not seen.",
       "length": {
         "setting": "angles",

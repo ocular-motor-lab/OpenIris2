@@ -146,7 +146,7 @@ TEST_CASE("drift correction after the head moves: where it lands, and what it re
     set(t, "calibration.gaze.eye_model.use_glints", c.glints);
     set(t, "calibration.gaze.eye_model.settle", 0.4);
     set(t, "calibration.gaze.eye_model.collect", 0.3);
-    if (c.slip) set(t, "pipeline.head.slip.window", 1000.0);
+    if (c.slip) set(t, "pipeline.head.slip.window", 1.0);
     t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
     REQUIRE(wait_for([&] { return t.stats().live_processed > 30; }, 60.0));
     auto* source = dynamic_cast<RenderedEyeSource*>(t.source());

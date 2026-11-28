@@ -51,12 +51,18 @@ double scale_at_eye(ViewContext& v, GlobeOf& globe, const GlobeInputs& head, con
 }
 }  // namespace
 
+double eye_scale(ViewContext& v, GlobeOf& globe, const GlobeInputs& head) {
+  const GlobeInView* in_view = nullptr;
+  return scale_at_eye(v, globe, head, in_view);
+}
+
 GlintSearch search_near(ViewContext& v, GlobeOf& globe, const GlobeInputs& head, const GlintSearchParams& params, Point pupil, Point predicted) {
   GlintSearch out;
   const std::string& mode = v.settings.get(params.mode);
-  if (mode == "anywhere") return out;
   const GlobeInView* g = nullptr;
   const double mm_per_px = scale_at_eye(v, globe, head, g);
+  out.mm_per_px = mm_per_px;
+  if (mode == "anywhere") return out;
   const bool have_prediction = std::isfinite(predicted.x) && std::isfinite(predicted.y);
   const bool have_pupil = std::isfinite(pupil.x) && std::isfinite(pupil.y);
   if (!(mm_per_px > 0) || !(have_pupil || (mode == "model" && have_prediction))) return out;
@@ -76,9 +82,10 @@ GlintSearch search_near(ViewContext& v, GlobeOf& globe, const GlobeInputs& head,
 GlintSearch glint_search(ViewContext& v, GlobeOf& globe, const GlobeInputs& head, const GlintSearchParams& params, Point pupil) {
   GlintSearch out;
   const std::string& mode = v.settings.get(params.mode);
-  if (mode == "anywhere") return out;
   const GlobeInView* in_view = nullptr;
   const double mm_per_px = scale_at_eye(v, globe, head, in_view);
+  out.mm_per_px = mm_per_px;
+  if (mode == "anywhere") return out;
   const GlobeInView& g = *in_view;
   // Nothing to look around, or no scale to say how far: the whole region, not a guess.
   if (!std::isfinite(pupil.x) || !std::isfinite(pupil.y) || !(mm_per_px > 0)) return out;

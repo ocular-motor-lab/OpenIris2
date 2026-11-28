@@ -120,14 +120,24 @@ TEST_CASE("omlab: reads the app's folder: rows, messages, targets") {
   double h = 0, v = 0;
   CHECK_FALSE(omlab::target_at(r.trials, 1000.04, h, v));
   REQUIRE(omlab::target_at(r.trials, 1000.06, h, v));
+  // The app's 5° across and 3° up are tan-based, each axis on its own: the Fick angles of that line are h 5° and v atan(tan 3° cos 5°).
   CHECK(h == 5.0);
-  CHECK(v == 3.0);
+  CHECK_THAT(v, WithinAbs(std::atan(std::tan(3.0 * kRadPerDeg) * std::cos(5.0 * kRadPerDeg)) * kDegPerRad, 1e-12));
+  CHECK(v < 3.0);  // not the 3° it is on the screen's own axis
   // Pursuit: 10° at 1 Hz, from its peak (phase 90°), to the right; the experiment's end ends it.
   REQUIRE(omlab::target_at(r.trials, 1000.099 + 0.25, h, v) == false);
   REQUIRE(omlab::target_at(r.trials, 1000.099 + 0.05, h, v));
   CHECK_THAT(h, WithinAbs(10.0 * std::cos(kTwoPi * 0.05), 1e-9));
   CHECK_THAT(v, WithinAbs(0.0, 1e-12));
   CHECK_FALSE(omlab::target_at(r.trials, 1000.175, h, v));
+  // Off the axes the two differ (0.1° at 10° across and 7.5° up): the target is at the Fick angles of the line to it.
+  const std::vector<omlab::Trial> far = {{.number = 1, .start = 0.0, .end = 1.0, .x_deg = 10.0, .y_deg = -7.5}};
+  REQUIRE(omlab::target_at(far, 0.5, h, v));
+  CHECK_THAT(h, WithinAbs(10.0, 1e-12));
+  CHECK_THAT(v, WithinAbs(7.388, 1e-3));
+  const Vec3 line = fick_direction(h, v);  // the line to the screen point (d tan 10° across, d tan 7.5° up): its right and up over its forward
+  CHECK_THAT(line.y / line.x, WithinAbs(std::tan(10.0 * kRadPerDeg), 1e-9));
+  CHECK_THAT(-line.z / line.x, WithinAbs(std::tan(7.5 * kRadPerDeg), 1e-9));
 }
 
 TEST_CASE("omlab: the video's frame times and rotation from its own tables") {
@@ -289,7 +299,9 @@ TEST_CASE("omlab: opened in place of the cameras and reprocessed, with the app's
     }
   }
   CHECK(std::stod(rows[3][static_cast<std::size_t>(th)]) == 5.0);
-  CHECK(std::stod(rows[3][static_cast<std::size_t>(tv)]) == 3.0);
+  // The app's 3° up on the screen's own axis, 5° across: Fick, written to 6 decimals.
+  CHECK_THAT(std::stod(rows[3][static_cast<std::size_t>(tv)]),
+             WithinAbs(std::atan(std::tan(3.0 * kRadPerDeg) * std::cos(5.0 * kRadPerDeg)) * kDegPerRad, 1e-5));
   CHECK(rows[0][static_cast<std::size_t>(th)] == "NaN");  // no target yet
   // The sidecar says where it came from.
   std::ifstream side_in(fs::path(out) / "omlab_samples.json");

@@ -5,13 +5,25 @@
   "scope": "view",
   "status": "proposed",
   "user": "The outline of the iris as an ellipse.",
-  "developer": "The iris is a rigid flat circle seen at an angle, so an ellipse is the right model (SPEC 10.4). Full-length axes; angle from +x toward +y. The fit uses only the visible edge; quality says how much was visible.",
+  "developer": "The iris is a rigid flat circle seen at an angle, so an ellipse is the right model (SPEC 10.4). Full-length axes; angle from +x toward +y. The fit uses only the visible edge; quality says how much was visible. Positions are pixels of the frame the pipeline sees, turned and flipped by the camera's mounting (SPEC 9.1): x right, y down, the top-left pixel's center (0, 0).",
   "fields": [
     {
       "id": "ellipse",
       "name": "Iris ellipse",
       "type": "ellipse",
-      "units": "px"
+      "units": {
+        "center": "px",
+        "major": "px",
+        "minor": "px",
+        "angle": "deg"
+      },
+      "signs": {
+        "center.x": "+ right",
+        "center.y": "+ down",
+        "major": "none",
+        "minor": "none",
+        "angle": "+ clockwise"
+      }
     }
   ]
 }

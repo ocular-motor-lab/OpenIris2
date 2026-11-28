@@ -251,7 +251,7 @@ Param<double> declare_diameter(Settings& s, const std::string& path, const char*
   d.default_value = def;
   d.min = 0;
   d.max = max;
-  d.units = "px";
+  d.units = "mm";
   d.help = help;
   return Param<double>{s.declare(std::move(d))};
 }
@@ -303,18 +303,20 @@ class DpiP4Stage : public Stage {
                     .leaving_out("oi/pupil/ellipse", d.prefix() + "edge_margin", "oi/glints", d.prefix() + "p1_exclusion");
     threshold_ = s.declare_per_eye_param<double>(std::move(t));
     blur_ = declare_blur(s);
-    min_diameter_ = declare_diameter(s, d.prefix() + "min_diameter", "Smallest P4", 0.5, 50,
-                                     "A spot narrower than this isn't P4 (0: any).");
+    // The sizes are in mm at the eye (settings-in-mm), as the globe in view scales them: the pixels they were (0.5, 3 and 40) at the rendered
+    // camera's scale, 0.0447 mm a pixel (6 µm pixels, an 8 mm lens, 59.6 mm to the pupil): 0.022, 0.13 and 1.8 mm.
+    min_diameter_ = declare_diameter(s, d.prefix() + "min_diameter", "Smallest P4", 0.022, 2.5,
+                                     "A spot narrower than this isn't P4 (0: any). In mm at the eye.");
     max_diameter_ = declare_diameter(
-        s, d.prefix() + "max_diameter", "Largest P4", 0, 100,
+        s, d.prefix() + "max_diameter", "Largest P4", 0, 5,
         "A brighter spot wider than this isn't P4 (P3, the reflection from the front of the lens, is larger): it's "
-        "set aside and the next brightest tried. 0: no limit, the brightest is P4 (Ryan's rule).");
+        "set aside and the next brightest tried. 0: no limit, the brightest is P4 (Ryan's rule). In mm at the eye.");
     edge_margin_ = Param<double>{
-        s.declare_double(d.prefix() + "edge_margin", 3, 0, 50, "px",
-                         "P4 is searched this far inside the pupil's edge, so bright iris pixels there don't count.")};
-    p1_exclusion_ = Param<double>{s.declare_double(d.prefix() + "p1_exclusion", 40, 0, 200, "px",
+        s.declare_double(d.prefix() + "edge_margin", 0.13, 0, 2.5, "mm",
+                         "P4 is searched this far inside the pupil's edge, so bright iris pixels there don't count. In mm at the eye.")};
+    p1_exclusion_ = Param<double>{s.declare_double(d.prefix() + "p1_exclusion", 1.8, 0, 10, "mm",
                                                    "Pixels this close to P1 are left out, so P1 and its halo aren't "
-                                                   "taken for P4.")};
+                                                   "taken for P4. In mm at the eye.")};
     // The same search as P1's and the glint stage's (PLUGINS-SPEC 8.5.3): where P1 and the pupil put it (model), around the pupil, or the whole pupil, within
     // the size in mm (what 40 px was, at the DPI camera's scale: about 1.2 mm; 1.5 here).
     search_ = declare_glint_search(s, d.prefix(), "model", "P4", "dpi/p4_predicted", 1.5);
@@ -339,10 +341,6 @@ class DpiP4Stage : public Stage {
     const int e = index(v.eye());
     dpi::P4Params p;
     p.threshold = v.settings.get(threshold_[e]);
-    p.min_diameter = v.settings.get(min_diameter_);
-    p.max_diameter = v.settings.get(max_diameter_);
-    p.edge_margin = v.settings.get(edge_margin_);
-    p.p1_exclusion = v.settings.get(p1_exclusion_);
     p.blur = v.settings.get(blur_);
 
     // P1 is the center of the glints' pattern, from the core's glint step (glints.blob).
@@ -363,6 +361,11 @@ class DpiP4Stage : public Stage {
     const GlintSearch where = search_near(v, globe_of_, head_, search_, center.good() ? center->center : Point{kNaN, kNaN}, predicted);
     const bool anywhere = where.kind == GlintSearchKind::Anywhere;
     p.search_radius = anywhere ? 0.0 : where.radius_px;
+    // The sizes are in mm at the eye: in this view's pixels by the globe's scale. With none, no size is a limit.
+    p.min_diameter = std::max(0.0, px_at_eye(v.settings.get(min_diameter_), where.mm_per_px));
+    p.max_diameter = std::max(0.0, px_at_eye(v.settings.get(max_diameter_), where.mm_per_px));
+    p.edge_margin = std::max(0.0, px_at_eye(v.settings.get(edge_margin_), where.mm_per_px));
+    p.p1_exclusion = std::max(0.0, px_at_eye(v.settings.get(p1_exclusion_), where.mm_per_px));
     if (predicts) {
       v.set(predicted_, {.position = predicted, .search = anywhere ? kNaN : 2.0 * where.radius_px}, Status::Good);
     } else {
@@ -437,7 +440,7 @@ class DpiCenterStage : public Stage {
                "without P1 or P4.");
     const std::string window = d.prefix() + "window";
     (void)d.settings().declare_double(
-        window, 2000.0, 0.0, 30000.0, "ms",
+        window, 2.0, 0.0, 30.0, "s",
         "How far back the steady center looks: the median of the centers over this long. Longer is steadier while "
         "the eye looks around, and follows a slip later. 0: this frame's center. Read when tracking starts.", Live::Idle);
     glints_ = d.require<out::Glints>("The center of the glints' pattern: P1.");

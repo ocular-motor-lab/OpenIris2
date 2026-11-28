@@ -151,7 +151,7 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
     set(t, "calibration.gaze.eye_model.use_glints", c.glints);
     set(t, "calibration.gaze.eye_model.settle", 0.4);
     set(t, "calibration.gaze.eye_model.collect", 0.3);
-    set(t, "pipeline.head.slip.window", 1000.0);  // the steady center over 1 s (2 by default): waited for below
+    set(t, "pipeline.head.slip.window", 1.0);  // the steady center over 1 s (2 by default): waited for below
     // As fast as the frames render, in their own time (tests/rendered_support.hpp).
     t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
     REQUIRE(wait_for([&] { return t.stats().live_processed > 30; }, 60.0));

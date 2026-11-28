@@ -23,7 +23,7 @@
     "calibration.gaze.dpi.amplitude": 8.0,
     "pipeline.glints.blob.blur": 2,
     "pipeline.glints.blob.max_count": 1,
-    "pipeline.glints.blob.min_diameter": 5.0,
+    "pipeline.glints.blob.min_diameter": 0.085,
     "pipeline.glints.blob.search": "model",
     "pipeline.glints.threshold": 245.0,
     "pipeline.pupil.threshold": 30.0,

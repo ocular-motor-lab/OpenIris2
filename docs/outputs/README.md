@@ -45,14 +45,14 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 | [`oi/eye/direction`](oi/eye/direction.json) | Eye direction | direction (unit vector): the eye in the head *(draft)* |
 | [`oi/eye/orientation`](oi/eye/orientation.json) | Eye orientation | quaternion; Euler angles (Fick, plain); Listing torsion: the eye in the head *(draft)* |
 | [`oi/gaze`](oi/gaze.json) | Gaze | direction (unit vector), h, v (deg): each eye in the world, the head and the eye composed *(draft)* |
-| [`oi/gaze/screen_point`](oi/gaze/screen_point.json) | Gaze on the screen | point in mm and px *(draft)* |
+| [`oi/gaze/screen_point`](oi/gaze/screen_point.json) | Gaze on the screen | point in mm *(draft)* |
 | [`oi/eyes/embedding`](oi/eyes/embedding.json) | Eye embedding | values (vector, up to 256): a network's feature vector, both eyes; quality = the frame's usability *(draft)* |
 | [`oi/gaze/conjugate_angles`](oi/gaze/conjugate_angles.json) | Conjugate gaze | h, v, t (deg): both eyes' half-way rotation, in the world; quality: the lowest of the eyes' *(draft)* |
 | [`oi/torsion/iris_pattern`](oi/torsion/iris_pattern.json) | Iris pattern | an image (one frame, never in the sample): the iris unwrapped around the pupil, as torsion compares it; what a torsion reference is made of *(draft)* |
 | [`oi/model/gaze_pupil`](oi/model/gaze_pupil.json) | Gaze from the pupil (model) | gaze.pupil's inputs, fits per eye (with the glint and without), drift checks *(draft)* |
 | [`oi/model/gaze_embedding`](oi/model/gaze_embedding.json) | Gaze from the eye embedding (model) | gaze.embedding's fit for both eyes, the network it belongs to, drift checks *(draft)* |
 | [`oi/eye/reference`](oi/eye/reference.json) | Reference eye angles | h, v (deg, eye in head), per eye: another eye tracker's, given with each frame (OMLab Mobile: ARKit's), to compare and to teach a calibration that has no targets *(draft)* |
-| [`oi/target`](oi/target.json) | Target | h, v (deg from the screen's center): the target the subject is asked to look at, from a stimulus that recorded it *(draft)* |
+| [`oi/target`](oi/target.json) | Target | h, v (Fick deg from the screen's center, as the calibration's targets and gaze are): the target the subject is asked to look at, from a stimulus that recorded it *(draft)* |
 | [`oi/gaze/conjugate_screen_point`](oi/gaze/conjugate_screen_point.json) | Gaze on the screen (both eyes) | point (mm from the screen's center), from a map with no eye model *(draft)* |
 | [`oi/gaze/vergence`](oi/gaze/vergence.json) | Vergence | h, v, t (deg): the eyes' relative rotation, left minus right, in head axes *(draft)* |
 
@@ -133,7 +133,7 @@ shows calibration targets. The diagram in Settings · Data pipeline draws them l
 | `status` | `draft` (still being designed), `proposed` (ready for review), `stable` (in use; fields frozen). |
 | `user` | What it is, in plain words, for users. |
 | `developer` | The exact definition, conventions and references, for plugin authors. |
-| `fields` | The data, each with `id`, `name`, `type`, and optional `units` and `help`. |
+| `fields` | The data, each with `id`, `name`, `type`, `units` (one for every column, or by part: below), `signs` (one for each column: below) and optionally `help`. |
 
 **Every output also has a status and a quality** (SPEC 10.7), added by the core; they're not
 listed as fields. A recording has a status column for each output, and a quality column for those
@@ -146,6 +146,26 @@ arithmetic on recorded columns, the record or a constant is not recorded (a list
 that are not NaN). So a definition does not add a label that repeats a fact of the setup: a label is
 for what the images decide, and none of the core's outputs has one. A label's values, when it has
 them, are lowercase snake_case.
+
+### Units and signs
+
+Every column of a measure says what it is in, and what its sign means: the definition says it, the sidecar's `columns` carry it,
+and a test checks it ([D524](../decisions/524-every-column-says-its-unit-and-its-sign-and-a-test-checks-the-sign.md)).
+
+- **`units`** is a string (`px`, `px²`, `mm`, `deg`, `s`, `gray level`, or none for a unit vector, a score, a count), or an object by part when
+  a field's columns differ: an `ellipse` is `{"center": "px", "major": "px", "minor": "px", "angle": "deg"}`, a `radial`
+  `{"origin": "px", "radii": "px"}`. The parts are named as the columns are (below).
+- **`signs`** has an entry for every column: `"+ <the direction the value grows toward>"` or `"none"`. A string for a field of one column
+  (`"+ right"`), an object by part for the others (`{"x": "+ right", "y": "+ down"}`). The words after the `+` are the subject's own for an
+  eye, the head, a camera and the world (`right`, `up`, `down`, `forward`, `clockwise`: right ear down, SPEC 9.3), the image's for a position or an angle
+  in an image (`right`, `down`, `clockwise` as displayed, SPEC 9.1), the screen's (`right`, `up`), or a word for what grows
+  (`converge`, `open`, `left higher`, `incyclovergence`). `none` is a size, a count, a time or a rating: no direction. A count (a radial's,
+  a vector's or a polygon's) is never signed.
+- **The parts** of a field, as `units` and `signs` name them: `x`, `y` (a point; a vector's `z`); `w`, `x`, `y`, `z` (a quaternion: the
+  turn about each axis, when `w` is positive); `z`, `y`, `x` (Euler: yaw or horizontal, pitch or vertical, roll or torsion); `center.x`,
+  `center.y`, `major`, `minor`, `angle` (an ellipse); `origin.x`, `origin.y`, `radii` (a radial); `values` (a vector); `points.x`, `points.y`
+  (a polygon). A list's fields are its items' own.
+- **A definition without them is refused when the build generates its type**, a plugin's too: no sign is left to the reader's guess.
 
 ### Field types
 

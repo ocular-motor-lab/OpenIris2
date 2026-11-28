@@ -1506,7 +1506,8 @@ Json Tracker::source_contract() const {
                   {"width", cam.width},
                   {"height", cam.height},
                   {"frame_rate", cam.frame_rate},
-                  {"color", cam.color}};
+                  {"color", cam.color},
+                  {"clock", to_string(cam.clock)}};
     // What the camera says it applied of what was asked (PLUGINS-SPEC 8.15); a camera that can't say has none.
     if (const auto report = source_->report(c)) entry["report"] = camera_report_json(*report);
     out["cameras"].push_back(std::move(entry));
@@ -1612,16 +1613,17 @@ std::vector<std::string> Tracker::produced_outputs() const {
 }
 
 namespace {
-/// A window a step declared (PLUGINS-SPEC 23.3, 23.7 decision 4): its ms, or one of its own
-/// settings' (a number in ms), as `settings` has it. 0 when neither says a positive length.
+/// A window a step declared (PLUGINS-SPEC 23.3, 23.7 decision 4), in ms: the ms it gave, or one of its own
+/// settings' (a number in seconds, like every window setting), as `settings` has it. 0 when neither says a
+/// positive length.
 double window_ms(double ms, const std::string& setting, const SettingsSnapshot& settings) {
   double w = ms;
   if (!setting.empty()) {
     w = 0.0;
     if (const int i = settings.index_of(setting); i >= 0) {
       const Value& v = settings.value(i);
-      if (std::holds_alternative<double>(v)) w = std::get<double>(v);
-      if (std::holds_alternative<std::int64_t>(v)) w = static_cast<double>(std::get<std::int64_t>(v));
+      if (std::holds_alternative<double>(v)) w = std::get<double>(v) * 1000.0;
+      if (std::holds_alternative<std::int64_t>(v)) w = static_cast<double>(std::get<std::int64_t>(v)) * 1000.0;
     }
   }
   return std::isfinite(w) && w > 0 ? w : 0.0;
@@ -6431,9 +6433,15 @@ Json Tracker::center_roi(int camera) {
     if (f && source_->grab_full_frame(camera, *f.writable())) {
       PupilParams pp;
       pp.threshold = num("pipeline.pupil.threshold" + suffix);
-      pp.min_radius = num("pipeline.pupil.min_radius" + suffix);
+      pp.min_radius = num("pipeline.pupil.min_radius" + suffix);  // mm at the eye: in pixels at the rig's scale for this camera
       pp.blur = static_cast<int>(num("pipeline.pupil.blur" + suffix));
-      if (pp.min_radius <= 0) pp = PupilParams{};  // no pupil step: its defaults
+      if (pp.min_radius <= 0) {
+        pp = PupilParams{};  // no pupil step: its defaults
+      } else {
+        const auto rig = snap->rig_ptr();
+        const double mm_per_px = rig ? eye_view(rig->camera(camera), index(eye)).mm_per_px : 0.0;
+        pp.min_radius = mm_per_px > 0 ? std::max(1.0, pp.min_radius / mm_per_px) : 1.0;
+      }
       const EyeImage image{f.get(), eye, f->info().roi, {}};
       const PupilMeasure m = approximate_pupil(image, pp);
       if (m.good()) {

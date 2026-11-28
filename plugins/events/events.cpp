@@ -50,8 +50,10 @@ class SaccadeDetector : public Analysis {
     eyes_ = d.can_use<out::EyeOrientation>(
         "Each eye in the head, when the calibration gives it: their half-way rotation is what it reads (the head's turn isn't a "
         "saccade); without them, the conjugate gaze.");
-    d.emits("event/saccade_start", "Live.");
-    d.emits("event/saccade_end", "With amplitude and peak speed.");
+    // An event's moment is on two clocks (SPEC 9.5): `host_time` and `happened_time` are the engine's own (the onset, dated back from the frame's
+    // arrival), and `data.onset_t` is the same moment on the camera's (the frames' hw_timestamp).
+    d.emits("event/saccade_start", "Live. host_time and happened_time: the engine's clock; data.onset_t: the same moment on the camera's clock.");
+    d.emits("event/saccade_end", "With amplitude and peak speed. Its times are on the engine's clock.");
   }
   void reset() override { st_ = {}; }
 
@@ -209,8 +211,8 @@ class BlinkDetector : public Analysis {
     duration.parts = {{"min", d.prefix() + "min_duration"}, {"max", d.prefix() + "max_duration"}};
     s.declare_group(std::move(duration));
     center_ = d.require<out::PupilCenter>("Its status, per eye.");
-    d.emits("event/blink_start");
-    d.emits("event/blink_end");
+    d.emits("event/blink_start", "host_time and happened_time: the engine's clock; data.onset_t: the same moment on the camera's clock.");
+    d.emits("event/blink_end", "Its times are on the engine's clock.");
   }
   void reset() override { eyes_ = {}; }
 

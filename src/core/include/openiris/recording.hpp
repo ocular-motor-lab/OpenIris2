@@ -146,6 +146,9 @@ struct Column {
   std::string step;   ///< The step that produced it (PLUGINS-SPEC 18); empty for timing columns.
   /// Made by a step that reads ahead (PLUGINS-SPEC 23.3): its place among them; -1: the live path's.
   int ahead = -1;
+  /// What the column's sign says (FieldDef::signs): "+ right", "+ clockwise", or "none": every column states
+  /// one, the timing, status and quality columns "none".
+  std::string signs = "none";
 };
 
 /// The column name of an output's field (PLUGINS-SPEC 3.10, decided 2026-11-09): the eye (for

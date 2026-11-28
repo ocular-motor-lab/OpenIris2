@@ -7,6 +7,16 @@
   "user": "The point ARKit says both eyes look at, in mm in the head (x forward, y right, z down). Recorded by OMLab Mobile with each frame.",
   "developer": "OMLAB-SPEC 4. ARFaceAnchor.lookAtPoint (lookAtPoint0/1/2, meters, the face's frame: x to the subject's left, y up, z out of the face), turned into the head frame of SPEC 9.2 (x = z, y = -x, z = -y) in mm.",
   "fields": [
-    {"id": "point", "name": "Look-at point", "type": "vector3", "units": "mm"}
+    {
+      "id": "point",
+      "name": "Look-at point",
+      "type": "vector3",
+      "units": "mm",
+      "signs": {
+        "x": "+ forward",
+        "y": "+ right",
+        "z": "+ down"
+      }
+    }
   ]
 }

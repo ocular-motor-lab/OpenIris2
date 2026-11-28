@@ -108,7 +108,7 @@ from the frame's row, so they're in the reprocessed session's samples next to Op
 | `oi/head/orientation`, `oi/head/position` | the head's pose | `Head00…33` (ARKit's gravity-aligned world); **not built yet** (see [As built: the import](#as-built-the-import)) |
 | `omlab/blend_shapes` | the 14 eye blend shapes (0 to 1) | `eyeBlinkLeft`… |
 | `omlab/look_at` | ARKit's look-at point (meters, face frame) | `lookAtPoint0/1/2` |
-| `oi/target` (the core's) | where the target the subject should look at is: h, v (degrees from straight ahead, h right, v up), or none | the demos' `trial` messages (the position, or Pursuit's formula at that time); none between trials |
+| `oi/target` (the core's) | where the target the subject should look at is: h, v (Fick degrees from straight ahead, h right, v up, as the calibration's targets and gaze are), or none | the demos' `trial` messages (the position, or Pursuit's formula at that time), turned from the app's own: it puts a target at d·tan(x°) across and d·tan(y°) along from the screen's center, each axis on its own, so h = x° and v = atan(tan y° · cos x°) [D525](../decisions/525-radians-point-px-target-roll.md); none between trials |
 
 - **The messages** are replayed at their frames as a recording's are (SPEC 16.2): shown as it plays,
   and written to a new session with their times. So a computer's messages come through even where

@@ -16,6 +16,7 @@
 #include <memory>
 #include <mutex>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -26,6 +27,21 @@ namespace oi {
 enum class FrameRole : std::uint8_t { Eye, Scene, Retina, Other, Face };
 
 const char* to_string(FrameRole role);
+
+/// What a camera's `hw_timestamp` measures (SPEC 9.5): a frame's own time differs by source, so each camera says which one it
+/// has, in the sidecar's `source.cameras[].clock`. A played recording has the clock of the camera that was recorded.
+enum class CameraClock : std::uint8_t {
+  Hardware,   ///< The camera's own counter, free-running on its own epoch (a Teledyne camera's, in ns).
+  Simulated,  ///< A simulation's time, from 0 (the rendered and the synthetic eyes).
+  File,       ///< The frame's place in a video file over the file's frame rate, from 0.
+  Arrival,    ///< When the frame reached the program: a camera with no clock of its own (a webcam).
+  ARKit,      ///< ARKit's (an OMLab Mobile recording's).
+  Varjo,      ///< Varjo's (a headset's).
+};
+
+const char* to_string(CameraClock clock);  ///< "hardware", "simulated", "file", "arrival", "arkit", "varjo"
+/// The clock `to_string` names; throws std::invalid_argument for any other word.
+CameraClock camera_clock_named(const std::string& name);
 
 /// How a frame's pixels are stored (SPEC 8.1).
 enum class PixelFormat : std::uint8_t {
@@ -57,9 +73,9 @@ struct Rect {
 struct FrameInfo {
   int camera = 0;                ///< Index of the camera in its source.
   FrameRole role = FrameRole::Eye;
-  std::uint64_t frame_number = 0;  ///< From the camera; gaps mean dropped frames.
-  double hw_timestamp = 0.0;     ///< Camera clock, seconds.
-  double host_timestamp = 0.0;   ///< Host steady clock when the frame arrived, seconds.
+  std::uint64_t frame_number = 0;  ///< The camera's own count of its frames (a hardware counter where it has one): a gap is frames lost.
+  double hw_timestamp = 0.0;     ///< The camera's own clock, in seconds; what it measures differs by source (CameraClock).
+  double host_timestamp = 0.0;   ///< The engine's own clock when the frame arrived, in seconds since the program started (now()).
   Rect roi;                      ///< Where this image sits on the sensor.
   int rotation = 0;              ///< Degrees it was turned clockwise at the grab (CameraRig::rotation): 0, 90, 180 or 270.
   bool mirrored = false;         ///< It was then flipped left to right at the grab (CameraRig::mirror): a camera behind a hot mirror.

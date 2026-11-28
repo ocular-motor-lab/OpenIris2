@@ -10,13 +10,24 @@
     {
       "id": "quaternion",
       "name": "Head orientation",
-      "type": "quaternion"
+      "type": "quaternion",
+      "signs": {
+        "w": "none",
+        "x": "+ clockwise (w > 0)",
+        "y": "+ up (w > 0)",
+        "z": "+ right (w > 0)"
+      }
     },
     {
       "id": "euler",
       "name": "Head angles",
       "type": "euler",
       "units": "deg",
+      "signs": {
+        "z": "+ right",
+        "y": "+ up",
+        "x": "+ clockwise"
+      },
       "axis_names": {
         "z": "Yaw",
         "y": "Pitch",

@@ -91,8 +91,9 @@ measures, images and models, which other components can read, and events, which 
 ### 3.1 Measures
 
 - **Numbers that are kept:** recorded, sent to remote clients, plotted, read by other components. A
-  measure is a **named list of fields**, each with a name, a type and units (`dpi/p4`: `p4`, a
-  point in px, and its `size`); each becomes columns of the recording
+  measure is a **named list of fields**, each with a name, a type, units and a sign for each column
+  (`dpi/p4`: `p4`, a point in px, + right and + down, and its `size`, in px, no sign: a size has no direction);
+  each becomes columns of the recording
   ([SPEC 15.3](SPEC.md#153-data-files)). Each has a **status** (`good`, `no_pupil`, `blink`…
   [SPEC 10.7](SPEC.md#107-status-and-quality)) and, when the component can tell, a
   **quality** (0–1).
@@ -246,10 +247,16 @@ output made of them without code from the step, and the overlay marks a step dec
 | `radial` (N angles) | pupil or iris contour | the origin, a count and N radii around it, NaN where unseen: numbered columns | `contour` |
 | `polygon` (up to N points) | eyelid outline, face landmarks | a count and x, y of each point: numbered columns | `outline` or `line` |
 
-Plain types complete the list: `number`, `label`, `vector3`, `quaternion`, `euler` (three angles in
-a declared sequence, such as Fick `ZYX`), `list` (up to a maximum number of items, such as glints)
+Plain types complete the list: `number`, `label`, `vector3`, `quaternion`, `euler` (three angles, Fick
+`ZYX`), `list` (up to a maximum number of items, such as glints)
 and `vector` (up to N numbers and a count: a network's embedding,
 [16.3](#163-feature-outputs)). The full table is in [outputs/README.md](../outputs/README.md).
+
+**Every column says its unit and its sign** ([outputs/README.md](../outputs/README.md#units-and-signs)): a field's `units` is one
+string, or an object by part when its columns differ (an ellipse's center and axes are px, its angle deg), and its `signs` has an
+entry for each column, "+ right", "+ clockwise", or "none" for a size or a count. A definition without them is refused when its
+type is generated, a plugin's too, and a test checks the signs of the core's against the code that writes them.
+[D524](../decisions/524-every-column-says-its-unit-and-its-sign-and-a-test-checks-the-sign.md)
 
 **Geometry is recorded as numbered columns of its declared length** (the setting that sizes it, such
 as the pupil contour's `angles`, else its capacity), with a count of those in use and `NaN` beyond
@@ -300,10 +307,12 @@ what it takes, with no lines. *Not built:* the consumers' inputs connected this 
 ### 3.9 Events
 
 **Events record that something happened:** a saccade started, a blink ended, a calibration target
-appeared. Unlike measures, they're **sparse**, and they have **two times,** both on the host clock:
-when it happened (a saccade's onset, dated back by how long before the deciding sample it was on
-the camera's clock) and when it was decided, once the detector was sure. The difference is the
-detection latency, which matters for gaze-contingent experiments. Its frame number is the sample
+appeared. Unlike measures, they're **sparse**, and they have **two times,** both on the engine's own clock
+(`host_time`, [SPEC 9.5](SPEC.md#95-clocks)):
+when it happened (`happened_time`: a saccade's onset, dated back by how long before the deciding sample it was on
+the camera's clock) and when it was decided (`host_time`), once the detector was sure. The difference is the
+detection latency, which matters for gaze-contingent experiments. The moment it happened is also in the event's
+`data.onset_t`, on the camera's clock (`hw_timestamp`): one moment, the two clocks. Its frame number is the sample
 that decided it. A component declares its events by name (`emits("event/saccade_start")`); their
 fields are free JSON (`data`), kept all the way. *Not built:* event definitions in
 [docs/outputs](../outputs/README.md), and spans as a start and an end sharing an ID.
@@ -714,7 +723,7 @@ placed from `oi/model/viewing` (a screen and the head's pose, so a webcam's subj
 display's or scene camera's geometry; or angles directly: a laser grid), and **the screen
 projection**, an apply stage in the profile only when there is a screen: from each eye's direction,
 its globe, the head's pose and the screen's geometry, where each line of sight meets the screen
-(`oi/gaze/screen_point`, mm and pixels); likewise a display's or a scene camera's. Gaze in angles
+(`oi/gaze/screen_point`, mm from the screen's center); likewise a display's or a scene camera's. Gaze in angles
 never depends on them. The regressions write their screen point themselves (8.6).
 
 **Torsion** needs the eye model: the iris pattern turns with the eye, but its image is also
@@ -2363,7 +2372,7 @@ the image (part 5).
   k·pupil, with the first glint (the one the eye model's pupil-to-glint vector uses), mapped about
   the lens's center to the center's image by a 2 × 2 map (`SlipGeometry::to_center`; a single scale
   when the rig doesn't give its sensor's size), for each of the frames before. The steady center is
-  the median over `pipeline.head.slip.window` (2000 ms, slow by design: a head sensor, not the slip
+  the median over `pipeline.head.slip.window` (2 s, slow by design: a head sensor, not the slip
   box, measures fast head movements) of at most 200 of them, evenly spread: one frame's center
   wobbles a little as the eye turns. A step that gives `oi/eye/center` itself (the DPI plugin's
   `dpi.center`, from P1 and P4, which its calibration keeps as `center_seen_px`) is read in place of
@@ -2769,9 +2778,11 @@ targets (`place_eye_targets`), the app's gaze dots. `head.reference`'s model, th
 
 **Each camera's pose** is a full pose from the point between the eyes, the shift included (a
 goggle's camera has its 31.5 mm or so to the side in its place): `x`, `y`, `z` (mm, the rig's frame)
-and its orientation, Fick angles with the subject's signs as the camera's own (SPEC 9.3): `yaw` and
-`pitch` of its axis (yaw + to the subject's right, pitch + up; 180 faces the subject), then `roll`
-about it, + clockwise as the camera sees. Roll is part of the orientation like the other two. An eye's distance, direction and image turn from its
+and its orientation in the world frame, the Euler angles of the camera's own axes (its axis, its image's right and down) as
+Fick angles (SPEC 9.3): `yaw` and `pitch` of its axis (yaw + to the subject's right, pitch + up; 180 faces the subject), then `roll`
+about it, + clockwise seen from behind the camera (its image turns the other way). Roll is part of the orientation like the other two, not a
+quantity of its own: the setting's help and every other text say it so
+([D525](../decisions/525-radians-point-px-target-roll.md)). An eye's distance, direction and image turn from its
 camera are worked out from the pose. `CameraRig` holds `x`, `y`, `z`, `yaw`, `pitch` and `roll`
 (`rig.camera<N>.*`, kept so in `rigs.json`: `position`, `yaw`, `pitch`, `roll`).
 `camera_body_axes()` turns the angles into the camera body's axes (its axis, its image's right and
@@ -3235,15 +3246,17 @@ the same `declare()` ([3.10](#310-at-run-time-the-sample)):
     rectangle, a range, a place), drawn as one row and changed as one, checked as a whole; the parts
     stay settings with their own paths, and per-eye parts make a group per eye.
 - **Settings are in physical units, never pixels** (mm, mm², deg/s): a pixel count breaks whenever
-  the camera, lens, distance or a view's resampling changes. To convert, **every view carries its
+  the camera, lens, distance or a view's resampling changes. A **duration or a window is in seconds** (exposure and `live_spin`
+  stay in ms); a **size at the eye is in mm**, by the scale of the globe in view; only an **image filter's kernel is in px**
+  (it suppresses the sensor's noise, which is per pixel). [D523](../decisions/523-settings-units-seconds-mm-at-the-eye-px-for-filters.md) To convert, **every view carries its
   scale** (mm per pixel at the eye), frame by frame, like its corners ([4.1](#41-views)), given by
   whoever defines the view: per camera from the source or measured once; per frame by a face stage
   (from the face's size, or better the iris); derived for a resampled view. A starting value per
   camera, `cameras.N.mm_per_px`, defaults by role. Stages convert their settings with it every
   frame; approximate is enough. Measures stay in image coordinates (px).
-  [D20](../decisions/020-settings-are-in-physical-units-mm.md) *Not built:* many
-  settings are still in pixels (the pupil's smallest radius and smoothing, the glints' areas, DPI's
-  margins); views carry no scale and there's no `cameras.N.mm_per_px`. The pixel size at the eye
+  [D20](../decisions/020-settings-are-in-physical-units-mm.md) *Not built:* some
+  settings are still in pixels (the pupil's step, `pipeline.pupil.centroid.approx.step`, and the networks' input sizes); views carry no scale
+  and there's no `cameras.N.mm_per_px`. The pixel size at the eye
   comes from the rig ([8.9](#89-the-camera-calibration)) or how wide the iris looks
   ([8.13](#813-the-iris-as-it-looks-found-at-calibration-set-by-hand)), read by the calibrations and the pupil
   step's reach. **[open]** How a stage that keeps state in pixels across frames handles a scale
@@ -3333,7 +3346,7 @@ settings in `declare_settings()`. [D10](../decisions/010-each-plugin-declares-ev
   "user": "Where the center of the pupil is in the image.",
   "developer": "Area centroid of the pupil region, defined for any shape (SPEC 10.2), image coordinates (SPEC 9.1).",
   "quality": "The fraction of the pupil's edge that was seen, 0 to 1: lower when an eyelid or a reflection hides part of it.",
-  "fields": [{"id": "center", "name": "Pupil center", "type": "point", "units": "px"}]
+  "fields": [{"id": "center", "name": "Pupil center", "type": "point", "units": "px", "signs": {"x": "+ right", "y": "+ down"}}]
 }
 ```
 
@@ -4010,7 +4023,7 @@ lines of sight cross, a profile's choice of angles. [D68](../decisions/068-both-
 | `oi/gaze` | eye | direction, h, v | **Each eye's** line of sight in the world: the eye's in the head, turned by the head (always the gravity-fixed world frame; with no head step the head is taken level at its expected place). |
 | `oi/gaze/conjugate_angles` | frame | h, v, t | **Both eyes together,** in the world: where the subject looks, as well as what's measured allows. The exact half-way rotation of the eyes (the spherical mean of their orientations in the head, not the mean of their angles) turned by the head, as Fick angles H, V, T; t NaN unless torsion is measured in every eye used (a regression has none); its quality the lowest of the eyes'. |
 | `oi/gaze/vergence` | frame | h, v, t | **How the eyes differ:** the exact relative rotation of the eyes in the head, left against right (q_left · q_right⁻¹), as Fick angles (H, V, T: SPEC 9.3); t NaN unless torsion is measured in both eyes. For small angles it is each eye's angles, left minus right. |
-| `oi/gaze/screen_point` | eye | point, point_px | **Each eye's** point on the screen. |
+| `oi/gaze/screen_point` | eye | point | **Each eye's** point on the screen. |
 | `oi/gaze/conjugate_screen_point` | frame | point | **Both eyes'** point on the screen. No vergence on the screen. |
 
 The eye model also gives each eye's `oi/eye/direction` and `oi/eye/orientation`. With h
@@ -4470,8 +4483,9 @@ live and reprocessed; the live path's latency unchanged.
    [D158](../decisions/158-streams-in-their-own-file-and-the-samples.md), [D159](../decisions/159-streams-reach-remote-clients-at-their-rate.md)
 3. **Steps declare a window:** how far back they read (the past) and how far ahead (a lookahead),
    in ms; a step of one frame has both at zero. The step's declaration sets it ([D135](../decisions/135-the-step-declares-its-own-window.md)):
-   `Declarations::reads_past(ms, note)` and `reads_ahead(ms, note)`, or `reads_past_setting(path,
-   note)` and `reads_ahead_setting(path, note)` for one of its own settings, read at Start.
+   `Declarations::reads_past(ms, note)` and `reads_ahead(ms, note)` (the declaration is in ms), or `reads_past_setting(path,
+   note)` and `reads_ahead_setting(path, note)` for one of its own settings, read at Start (a window setting is in seconds, like every
+   duration setting: [D523](../decisions/523-settings-units-seconds-mm-at-the-eye-px-for-filters.md)).
    `components.describe` gives each step's `past` and `ahead`.
    - **The past is handed over.** Eye steps and frame-set steps may declare one. When tracking
      starts the core sizes a ring of the last samples for the longest window of the live path, at
@@ -4508,7 +4522,7 @@ live and reprocessed; the live path's latency unchanged.
 | The pupil, glints, gaze: one frame | 0 | 0 |
 | The infrared eyelids ([24](#24-infrared-eyelids-the-first-step-that-reads-over-time)) | 2 s | 0 |
 | The slip estimator (`head.slip`): each eye's steady center and the slip | 2 s (`window`) | 0 |
-| Smoothing gaze, zero phase (`gaze.smooth`) | 20 ms (`window`) | the same |
+| Smoothing gaze, zero phase (`gaze.smooth`) | 0.02 s (`window`) | the same |
 | *Not built:* a sensor at the frame set's time: newest before; interpolated | one sensor period | 0; one sensor period |
 | *Not built:* saccades; filling a blink's gap | its window | its decision delay; the longest blink |
 
@@ -4553,7 +4567,7 @@ The decisions of this section are in the log: [D155](../decisions/155-analysis-c
    [D139](../decisions/139-memory-first-then-the-eyelid-step.md)
 3. Lookaheads: the sample ready in stages, the delay along connections, the delay shown,
    and the first step that reads ahead, `gaze.smooth` in the `smoothing` plugin (off at first):
-   each eye's gaze averaged over ±`window` ms (20), zero phase, as `smoothing/gaze`; cut short,
+   each eye's gaze averaged over ±`window` (0.02 s), zero phase, as `smoothing/gaze`; cut short,
    both sides to the shorter one. *Not built:* interpolating sensors (it waits for step 1). Tests:
    `test_lookahead.cpp`, `plugins/smoothing/tests/test_smoothing.cpp`.
 4. Analysis components as steps: not done; they stay a kind of their own. [D155](../decisions/155-analysis-components-stay-a-kind-apart.md)

@@ -81,7 +81,7 @@ class VideoSource : public FrameSource {
   [[nodiscard]] std::string name() const override { return "video"; }
   [[nodiscard]] std::vector<CameraInfo> cameras() const override {
     std::vector<CameraInfo> out;
-    for (const auto& c : cams_) out.push_back({c->name, c->role, c->width, c->height, c->rate, true});
+    for (const auto& c : cams_) out.push_back({c->name, c->role, c->width, c->height, c->rate, true, CameraClock::File});
     return out;
   }
 
@@ -257,7 +257,7 @@ class SampleLoopSource : public FrameSource {
   [[nodiscard]] std::vector<CameraInfo> cameras() const override {
     std::lock_guard lock(cams_mutex_);
     std::vector<CameraInfo> out;
-    for (const auto& c : cams_) out.push_back({c.file, FrameRole::Eye, c.width, c.height, rate_});
+    for (const auto& c : cams_) out.push_back({c.file, FrameRole::Eye, c.width, c.height, rate_, false, CameraClock::File});
     return out;
   }
 
@@ -457,7 +457,7 @@ class WebcamSource : public FrameSource {
 
   [[nodiscard]] std::string name() const override { return "webcam"; }
   [[nodiscard]] std::vector<CameraInfo> cameras() const override {
-    return {{"webcam " + std::to_string(index_), FrameRole::Face, width_, height_, rate_, true}};
+    return {{"webcam " + std::to_string(index_), FrameRole::Face, width_, height_, rate_, true, CameraClock::Arrival}};
   }
   void set_color(bool color) override { color_ = color; }
   // A webcam films the face: both eyes, found in every frame by a face stage (face.mediapipe).

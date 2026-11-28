@@ -5,18 +5,20 @@
   "scope": "frame",
   "status": "draft",
   "user": "Where the face is in the camera image, and how sure the face stage is that it's a face.",
-  "developer": "From a face stage (face.mediapipe): the detection score, the face's outline in the camera image (full-sensor coordinates), and the rotated square it searched in. Shown on the Cameras view. Not core: the face library is MediaPipe's, so these IDs are not promised with the `oi/` ones (D508).",
+  "developer": "From a face stage (face.mediapipe): the detection score, the face's outline in the camera image (full-sensor coordinates), and the rotated square it searched in. Shown on the Cameras view. Not core: the face library is MediaPipe's, so these IDs are not promised with the `oi/` ones (D508). Positions are pixels of the frame the pipeline sees, turned and flipped by the camera's mounting (SPEC 9.1): x right, y down, the top-left pixel's center (0, 0).",
   "fields": [
     {
       "id": "camera",
       "name": "Camera",
       "type": "number",
+      "signs": "none",
       "help": "Index of the camera that sees the face."
     },
     {
       "id": "score",
       "name": "Score",
       "type": "number",
+      "signs": "none",
       "help": "0 to 1: how sure the detector is that there's a face."
     },
     {
@@ -24,33 +26,44 @@
       "name": "Face outline",
       "type": "polygon",
       "units": "px",
+      "signs": {
+        "points.x": "+ right",
+        "points.y": "+ down"
+      },
       "max": 64
     },
     {
       "id": "search_center",
       "name": "Search center",
       "type": "point",
-      "units": "px"
+      "units": "px",
+      "signs": {
+        "x": "+ right",
+        "y": "+ down"
+      }
     },
     {
       "id": "search_size",
       "name": "Search size",
       "type": "number",
       "units": "px",
+      "signs": "none",
       "help": "Side of the square the face was searched in."
     },
     {
       "id": "search_angle",
       "name": "Search angle",
       "type": "number",
-      "units": "rad",
-      "help": "Rotation of that square."
+      "units": "deg",
+      "signs": "+ clockwise",
+      "help": "Rotation of that square, in degrees, clockwise as the image is shown."
     },
     {
       "id": "process_time",
       "name": "Time",
       "type": "number",
       "units": "ms",
+      "signs": "none",
       "help": "Time spent finding the face and the eyes in this frame."
     }
   ]

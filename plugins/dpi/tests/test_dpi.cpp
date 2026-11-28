@@ -175,6 +175,16 @@ struct Pipeline1 {
     layout = SampleLayout::build(declared, {Eye::Left, Eye::Right});  // throws if they don't fit
     REQUIRE(settings.set("pipeline.pupil.threshold", 70.0).empty());
     REQUIRE(settings.set("pipeline.glints.threshold", 245.0).empty());
+    // The sizes are in mm at the eye (D523) and the drawn eyes have no scale of their own: the sizes the pixels were, at the rig's.
+    const double mm_per_px = eye_view(settings.snapshot()->rig_ptr()->camera(0), 0).mm_per_px;
+    for (const auto& [path, px] : {std::pair<const char*, double>{"pipeline.glints.blob.min_diameter", 1.5},
+                                   {"pipeline.glints.blob.max_diameter", 40.0},
+                                   {"pipeline.pupil.min_radius", 4.0},
+                                   {"pipeline.dpi.p4.min_diameter", 0.5},
+                                   {"pipeline.dpi.p4.edge_margin", 3.0},
+                                   {"pipeline.dpi.p4.p1_exclusion", 40.0}}) {
+      (void)settings.set(path, px * mm_per_px);  // a stage the list doesn't have has no such setting
+    }
   }
 
   std::unique_ptr<SampleBlock> run(const EyeImage& image) {
@@ -842,6 +852,11 @@ TEST_CASE("synthetic eyes with P4: the DPI profile's stages follow the truth as 
     const double mm_per_px = eye_view(camera_rig(*pl.settings.snapshot(), 0), 0).mm_per_px;
     REQUIRE(mm_per_px > 0);
     REQUIRE(pl.settings.set("pipeline.glints.blob.search_radius", 80.0 * mm_per_px).empty());
+    // The sizes the profile sets are in mm too, at its source's 0.0693 mm a pixel: the same pixels here.
+    for (const char* path : {"pipeline.glints.blob.min_diameter", "pipeline.glints.blob.max_diameter", "pipeline.dpi.p4.p1_exclusion"}) {
+      if (!(*it)["settings"].contains(path)) continue;
+      REQUIRE(pl.settings.set(path, (*it)["settings"][path].get<double>() / (10.4 / 150.0) * mm_per_px).empty());
+    }
   }
 
   FramePool pool{1, sp.width, sp.height};

@@ -218,7 +218,7 @@ class IrisCalibration : public Calibration {
                          {"roll", view.camera_place.roll}}}};
       if (head)
         m.values[eye]["head"] = {
-            {"from", head_name(from)}, {"x", ref.x}, {"y", ref.y}, {"angle", ref.angle}, {"size", ref.size}};
+            {"from", head_name(from)}, {"x", ref.x}, {"y", ref.y}, {"angle", ref.angle * kDegPerRad}, {"size", ref.size}};  // the model's angle is in degrees
       m.quality[eye] = {{"frames", xs.size()}, {"spread_px", median(dev)}};
       char buf[200];
       std::snprintf(buf, sizeof buf, "%s: iris %.1f px (%.3f mm/px), %zu frames, %s", eye, diameter, mm_per_px,
@@ -355,7 +355,7 @@ class IrisCalibration : public Calibration {
       if (j.contains("head")) {
         const auto& k = j["head"];
         const std::string from = k.value("from", std::string());
-        g.head = {k.value("x", 0.0), k.value("y", 0.0), k.value("angle", 0.0), k.value("size", 0.0)};
+        g.head = {k.value("x", 0.0), k.value("y", 0.0), k.value("angle", 0.0) * kRadPerDeg, k.value("size", 0.0)};  // degrees in the model, radians here
         if (g.head.size > 0) {
           if (from == head_name(HeadFrom::Skin)) g.from = HeadFrom::Skin;
           if (from == head_name(HeadFrom::Corners)) g.from = HeadFrom::Corners;

@@ -71,7 +71,7 @@ class OmlabSource : public FrameSource {
   [[nodiscard]] std::vector<CameraInfo> cameras() const override {
     const std::string device = rec_.info.is_object() ? rec_.info.value("deviceModel", std::string()) : std::string();
     return {{"OMLab Mobile front camera" + (device.empty() ? std::string() : " (" + device + ")"), FrameRole::Face, width_,
-             height_, rate_}};
+             height_, rate_, false, CameraClock::ARKit}};
   }
   [[nodiscard]] Capabilities capabilities() const override {
     Capabilities caps;

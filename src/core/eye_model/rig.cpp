@@ -190,13 +190,17 @@ void declare_camera_rig(Settings& s, int camera) {
                    "until a calibration finds this subject's.", kRigLive);
   s.declare_double(p + "y", d.y, -3000, 3000, "mm", "Where the camera is: to the subject's right (y +) of the point between the eyes; to its left, negative.", kRigLive);
   s.declare_double(p + "z", d.z, -3000, 3000, "mm", "Where the camera is: below (z +) the point between the eyes; above it, negative (the axes are x forward, y right, z down).", kRigLive);
+  // The camera's pose in the world frame (x forward, y right, z down), its orientation as Fick angles about z, then y, then x, of the camera's
+  // own axes (x its axis, y its image's right, z its image's down): one pose, so one description for the three (SPEC 9.3).
   s.declare_double(p + "yaw", d.yaw, -180, 180, "deg",
-                   "Where the camera's axis points: positive to the subject's right; 180 faces the subject.", kRigLive);
+                   "The camera's orientation in the world, as Euler angles (Fick, SPEC 9.3): yaw, about the vertical (z), positive to the "
+                   "subject's right; 180 faces the subject. With pitch and roll.", kRigLive);
   s.declare_double(p + "pitch", d.pitch, -90, 90, "deg",
-                   "Where the camera's axis points: positive up (a camera below the eye, looking up at it, is "
-                   "positive).", kRigLive);
+                   "The camera's orientation in the world, as Euler angles: pitch, about the subject's right (y), positive up (a camera below the "
+                   "eye, looking up at it, is positive). With yaw and roll.", kRigLive);
   s.declare_double(p + "roll", d.roll, -180, 180, "deg",
-                   "Turned about its axis: positive clockwise as the camera sees (its image turns the other way).", kRigLive);
+                   "The camera's orientation in the world, as Euler angles: roll, about the camera's own axis, positive clockwise seen from behind "
+                   "the camera (its image turns the other way). With yaw and pitch.", kRigLive);
   s.declare_double(p + "focal_px", d.focal_px, 1, 1e6, "px",
                    "The lens's focal length in pixels (a focal length in mm over the pixel's pitch in mm). With "
                    "the distance, the size of a pixel at the eye.", kRigLive);

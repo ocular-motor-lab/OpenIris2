@@ -12,6 +12,7 @@
       "name": "Upper lid",
       "type": "number",
       "units": "px",
+      "signs": "+ down",
       "help": "y of the upper lid at the pupil's column."
     },
     {
@@ -19,6 +20,7 @@
       "name": "Lower lid",
       "type": "number",
       "units": "px",
+      "signs": "+ down",
       "help": "y of the lower lid at the pupil's column."
     },
     {
@@ -26,6 +28,7 @@
       "name": "Eye opening",
       "type": "number",
       "units": "px",
+      "signs": "+ open",
       "help": "lower − upper."
     },
     {
@@ -33,6 +36,7 @@
       "name": "Upper lid, elevation",
       "type": "number",
       "units": "deg",
+      "signs": "+ up",
       "help": "The upper lid's peak (its highest point), up from the eye's center as seen from it (+ up): on an eye model only."
     },
     {
@@ -40,6 +44,7 @@
       "name": "Lower lid, elevation",
       "type": "number",
       "units": "deg",
+      "signs": "+ up",
       "help": "The lower lid's peak (its lowest point), up from the eye's center as seen from it (+ up, so usually negative): on an eye model only."
     },
     {
@@ -47,6 +52,7 @@
       "name": "Eye opening, degrees",
       "type": "number",
       "units": "deg",
+      "signs": "+ open",
       "help": "upper_deg − lower_deg: on an eye model only."
     }
   ]

@@ -11,19 +11,26 @@
       "id": "direction",
       "name": "Gaze direction",
       "type": "vector3",
+      "signs": {
+        "x": "+ forward",
+        "y": "+ right",
+        "z": "+ down"
+      },
       "help": "Unit vector in the world frame."
     },
     {
       "id": "h",
       "name": "Gaze horizontal",
       "type": "number",
-      "units": "deg"
+      "units": "deg",
+      "signs": "+ right"
     },
     {
       "id": "v",
       "name": "Gaze vertical",
       "type": "number",
-      "units": "deg"
+      "units": "deg",
+      "signs": "+ up"
     }
   ]
 }

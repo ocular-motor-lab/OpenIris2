@@ -21,6 +21,7 @@
   ],
   "settings": {
     "calibration.background": 0.0,
+    "pipeline.glints.blob.min_diameter": 0.026,
     "pipeline.pupil.blur": 4,
     "pipeline.pupil.threshold": 30.0,
     "eyes.left.x": 80,

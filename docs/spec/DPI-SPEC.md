@@ -130,10 +130,10 @@ every view's scale). **Subject** settings are per eye and shown in the Eyes tab;
 | `pipeline.glints.blob.*` (`blur`, `min_diameter`, `max_diameter`, `max_count`, `pick`, `search`, `search_radius`) | P1MinDiameter… | as [plugins.md](../plugins.md#glintsblob) | subject: size, search radius | `glints.blob`: Ryan's P1 settings, the core's (7); DPI's profiles: `max_count` 1, `search` model; the real rig's: `blur` 2, as Ryan's (the core's is 0) |
 | `pipeline.dpi.p4.threshold` | (new) | 20 gray level | subject, per eye (zoom on P4) | `dpi.p4`: P4's level, gray levels above the average of the smoothed pupil pixels it is searched in, worked out every frame (7) |
 | `pipeline.dpi.blur` | BlurRadius | 2 px | advanced | `dpi.p4` (P1's is `pipeline.glints.blob.blur`) |
-| `pipeline.dpi.p4.min_diameter` | P4MinDiameter | 0.5 px | advanced | `dpi.p4` |
+| `pipeline.dpi.p4.min_diameter` | P4MinDiameter | 0.022 mm | advanced | `dpi.p4` |
 | `pipeline.dpi.p4.max_diameter` | (new) | 0 (none) | advanced | `dpi.p4`: a wider spot (P3) isn't P4 (7) |
-| `pipeline.dpi.p4.edge_margin` | PupilMaskErodeRadius | 3 px | advanced | `dpi.p4` |
-| `pipeline.dpi.p4.p1_exclusion` | (P1RoiRadius) | 40 px | advanced | `dpi.p4` |
+| `pipeline.dpi.p4.edge_margin` | PupilMaskErodeRadius | 0.13 mm | advanced | `dpi.p4` |
+| `pipeline.dpi.p4.p1_exclusion` | (P1RoiRadius) | 1.8 mm | advanced | `dpi.p4` |
 | `pipeline.dpi.p4.search` | (new) | model (synthetic profile: anywhere) | advanced | `dpi.p4`: where P4 is looked for, the core's search as P1's: around where P1 and the pupil put it (`model`), around the pupil, or anywhere in the pupil (7) |
 | `pipeline.dpi.p4.search_radius` | (new) | 1.5 mm | subject, per eye | `dpi.p4`: P4 is searched this close to where P1 and the pupil put it (or to the pupil), in mm at the eye; the same setting as P1's (7) |
 
@@ -214,8 +214,9 @@ Changed, on purpose:
   - **A size range** (`min_diameter`, `max_diameter`, per eye, one range on the Eyes tab: *Glint size*). Ryan's has only the smallest. On a camera that
     sees the lids (the goggles; phone videos) the light saturates the skin and patches of the sclera, the largest bright regions near the pupil, so a
     region wider than the largest glint isn't one. The regions are seen whole: blocks a lash apart join, and blocks beyond the search
-    circle count (a region it cuts isn't judged by its part inside). On the rendered goggles P1 is about 10 px across and lit skin up to 30, so 20 px
-    finds P1 on every frame without the lights' help (40 px misses some); with them, 40 px does. [D480](../decisions/480-p1-size-range-whole-regions-largest.md)
+    circle count (a region it cuts isn't judged by its part inside). On the rendered goggles P1 is about 10 px (0.45 mm) across and lit skin up to 30 (1.3 mm), so 20 px
+    (0.9 mm) finds P1 on every frame without the lights' help (40 px, 1.8 mm, misses some); with them, 40 px does. The sizes are settings in mm at the eye, as the
+    globe in view scales them; the pixels here are at the rendered camera's 0.0447 mm. [D480](../decisions/480-p1-size-range-whole-regions-largest.md)
   - **Measured on its own pixels, with no measuring window:** only those of its region's blocks and of the blocks touching them (its rim), read
     where they are. Ryan's measures everything bright in a square of half-width `P1RoiRadius` (40 px), which assumes P1 is alone there (the square is what kept the
     rest out, and cut a glint larger than itself); with the lids and the sclera in view, lit flecks in the square make P1 wider than it is. The region

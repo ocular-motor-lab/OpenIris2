@@ -654,7 +654,6 @@ void GazeRegression::write(SampleBlock& s, int g, Status status, double h, doubl
     }
     auto& p = s.write(screen_, g, status, quality);
     p.point = {sx, sy};
-    p.point_px = {kNaN, kNaN};
     eyes_now_[static_cast<std::size_t>(g)] = {.status = status, .h = h, .v = v, .x = sx, .y = sy, .quality = quality,
                                               .calibrated = s.layout().view_of(static_cast<Eye>(g)) >= 0};
   }

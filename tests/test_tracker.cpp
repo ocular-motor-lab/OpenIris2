@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <fstream>
 #include <random>
+#include <regex>
 #include <set>
 #include <stdexcept>
 #include <sstream>
@@ -253,6 +254,33 @@ TEST_CASE("a recording keeps every frame set and plays back as a seekable source
     REQUIRE_FALSE(names.count("left_iris_center_x"));
   }
   REQUIRE(side["conventions"].contains("quaternion_order"));
+  // Pixels, clocks and signs (#96, SPEC 9.1, 9.5): each camera's mounting and what its hw_timestamp is, the time of day at host_time 0, a sign for every column.
+  {
+    REQUIRE(side["source"]["cameras"].size() == 2);
+    for (const auto& cam : side["source"]["cameras"]) {
+      CHECK(cam["rotation"] == 0);  // the rig's rotation: the frames turned this much clockwise before anything saw them
+      CHECK(cam["mirror"].is_boolean());
+      CHECK(cam["clock"] == "simulated");  // the synthetic eyes' time from 0
+    }
+    // "2026-11-27T14:32:07.250-08:00": the time of day with milliseconds and its UTC offset, at host_time = 0, and the times it started and stopped on the same form.
+    const std::regex time_of_day(R"(^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}[+-]\d\d:\d\d$)");
+    for (const char* key : {"started", "finished", "host_time_zero"}) {
+      INFO(key << " = " << side[key]);
+      REQUIRE(side[key].is_string());
+      CHECK(std::regex_match(side[key].get<std::string>(), time_of_day));
+    }
+    CHECK(side["started"].get<std::string>() >= side["host_time_zero"].get<std::string>());  // the program started before the recording did
+    for (const auto& c : side["columns"]) {
+      INFO(c["name"]);
+      CHECK(c.contains("signs"));
+      CHECK(c.contains("units"));
+    }
+    for (const auto& c : side["columns"]) {
+      if (c["name"] == "left_pupil_center_x") CHECK(c["signs"] == "+ right");
+      if (c["name"] == "left_pupil_center_y") CHECK(c["signs"] == "+ down");
+      if (c["name"] == "host_time") CHECK(c["units"] == "s");
+    }
+  }
 
   // frames.tsv: a header and one line per camera per recorded frame set.
   REQUIRE(count_lines(fs::path(folder) / "test_frames.tsv") == 1 + 2 * written);
@@ -271,6 +299,7 @@ TEST_CASE("a recording keeps every frame set and plays back as a seekable source
   t.commands().invoke("playback.open", {{"path", folder}, {"loop", false}});
   REQUIRE(t.source()->capabilities().seekable);
   REQUIRE(t.source()->frame_count() == static_cast<std::int64_t>(written));
+  CHECK(t.source()->cameras()[0].clock == CameraClock::Simulated);  // a played recording's camera has the clock it was recorded with
   std::atomic<std::uint64_t> good{0};
   t.on_sample([&](const SampleRef& s) {
     if (s->read<out::PupilCenter>(Eye::Left).good() && s->read<out::PupilCenter>(Eye::Right).good()) good.fetch_add(1);

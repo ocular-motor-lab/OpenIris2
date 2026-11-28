@@ -108,7 +108,7 @@ class SpinnakerSource : public FrameSource {
     if (count_ > 0) {
       for (int c = 0; c < count_; ++c) {
         const auto& cam = info_[static_cast<std::size_t>(c)];
-        out.push_back({cam.name, FrameRole::Eye, cam.sensor_w, cam.sensor_h, frame_rate_});
+        out.push_back({cam.name, FrameRole::Eye, cam.sensor_w, cam.sensor_h, frame_rate_, false, CameraClock::Hardware});
       }
       return out;
     }
@@ -120,7 +120,7 @@ class SpinnakerSource : public FrameSource {
       const std::string p = "source.spinnaker.camera" + std::to_string(c) + ".";
       const std::string serial = get<std::string>(p + "serial", "");
       out.push_back({"Teledyne camera " + std::to_string(c) + (serial.empty() ? "" : " " + serial), FrameRole::Eye,
-                     get<int>(p + "roi.width", 720), get<int>(p + "roi.height", 450), rate});
+                     get<int>(p + "roi.width", 720), get<int>(p + "roi.height", 450), rate, false, CameraClock::Hardware});
     }
     return out;
   }

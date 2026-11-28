@@ -46,7 +46,18 @@ struct GlintSearch {
   std::array<Point, kMaxGlints> pattern{};
   int lights = 0;
   Status prediction = Status::NotMeasured;  ///< Good: predicted; Failed: the model could not (beyond the cornea's cap, the light's reflection misses the camera); NotMeasured: not asked or nothing to ask.
+  /// How many millimeters a pixel is at the eye this frame (the globe in view's, else the rig's where it expects the eye; NaN: none): the scale every size a step
+  /// has in mm turns into pixels by, with `px_at_eye`.
+  double mm_per_px = kNaN;
 };
+
+/// A size at the eye in millimeters (a setting) in this view's pixels, by `mm_per_px` (GlintSearch::mm_per_px, eye_scale): NaN where there is no scale, which a
+/// step reads as no limit, never as a guess.
+[[nodiscard]] inline double px_at_eye(double mm, double mm_per_px) { return mm_per_px > 0 ? mm / mm_per_px : kNaN; }
+
+/// How many millimeters a pixel is at the eye in `v` this frame: the globe in view's (the head's pose, the calibration's, the slip's), else the rig's where it expects
+/// the eye; NaN when nothing says. For a step whose sizes are in mm and that looks for no glint (the pupil's).
+[[nodiscard]] double eye_scale(ViewContext& v, GlobeOf& globe, const GlobeInputs& head);
 
 /// Where the eye in 3D `eye`, its pupil showing at `pupil` (px), puts the reflection of each of the globe's lights `g.lights`, in the rig's order (the glints' `source`
 /// labels): `at[k]` is NaN for a light it has no place for (beyond the cornea's edge, its reflection missing the camera); `nearest` is the place of the light nearest the

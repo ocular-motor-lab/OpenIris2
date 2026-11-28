@@ -498,7 +498,7 @@ TEST_CASE("dpi on the goggles' rendered eyes, tracked: P1 and P4 found where the
   }
   t.set_pipeline(Json{{"eye", Json::array({"pupil.centroid.approx", "glints.blob", "pupil.centroid", "dpi.p4"})}});
   REQUIRE(t.settings().set("pipeline.glints.blob.search", std::string("model")).empty());
-  REQUIRE(t.settings().set("pipeline.glints.blob.min_diameter", 5.0).empty());  // P1 is about 10 px across here, a speck is not
+  REQUIRE(t.settings().set("pipeline.glints.blob.min_diameter", 0.22).empty());  // mm at the eye: 5 px at the goggles' 0.0447 mm a pixel; P1 is about 10 px across here, a speck is not
   REQUIRE(t.settings().set("pipeline.glints.blob.max_count", 1).empty());
   // No torsion step: the eye model alone.
   t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model"})}});

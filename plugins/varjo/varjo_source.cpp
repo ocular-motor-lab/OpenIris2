@@ -47,8 +47,9 @@ class VarjoSource : public FrameSource {
       if (headset_ && !sim) s = headset_->stream();
     }
     const std::string prefix = sim ? "Simulated Varjo, " : "Varjo, ";
-    return {{prefix + "left eye camera", FrameRole::Eye, s.width, s.height, s.frame_rate},
-            {prefix + "right eye camera", FrameRole::Eye, s.width, s.height, s.frame_rate}};
+    const CameraClock clock = sim ? CameraClock::Simulated : CameraClock::Varjo;
+    return {{prefix + "left eye camera", FrameRole::Eye, s.width, s.height, s.frame_rate, false, clock},
+            {prefix + "right eye camera", FrameRole::Eye, s.width, s.height, s.frame_rate, false, clock}};
   }
 
   [[nodiscard]] Capabilities capabilities() const override {
@@ -84,7 +85,7 @@ class VarjoSource : public FrameSource {
                                     "Simulated headset: how far the head turns (yaw; pitch and roll less), as slow sines.");
     eyes_ = settings.declare_double("source.varjo.simulated.eyes", 12, 0, 30, "deg",
                                     "Simulated headset: how far the eyes move in the head when there's no target.");
-    noise_ = settings.declare_double("source.varjo.simulated.noise", 2, 0, 30, "",
+    noise_ = settings.declare_double("source.varjo.simulated.noise", 2, 0, 30, "gray level",
                                      "Simulated headset: sensor noise, standard deviation in gray levels.");
     rest_[0] = settings.declare_double("source.varjo.simulated.rest_yaw", 0, -180, 180, "deg",
                                        "Simulated headset: the head's rest posture in Varjo's tracking space, yaw (+ to "
