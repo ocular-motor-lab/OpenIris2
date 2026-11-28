@@ -39,7 +39,7 @@ extern "C" {
 #endif
 
 #define OI2_NAME_SIZE 64
-#define OI2_MAX_FIELDS 256 /* the most fields a record has: room for a record's values */
+#define OI2_MAX_FIELDS 512 /* the most fields a record has: room for a record's values (the glints of a rig with 32 lights, in each eye, and more) */
 
 /* Status codes. */
 #define OI2_STATUS_NOT_MEASURED 0

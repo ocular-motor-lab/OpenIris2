@@ -42,8 +42,11 @@ std::vector<std::string> split(const std::string& text, const std::string& separ
 
 std::string before(const std::string& text, char c) { return text.substr(0, text.find(c)); }
 
-/// A number as text, whole when it is.
-std::string number_text(const Json& n) { return n.is_number_integer() ? std::to_string(n.get<long long>()) : n.dump(); }
+/// A number as text, whole when it is; a word (a capacity of "lights", the rig's limit) as it is.
+std::string number_text(const Json& n) {
+  if (n.is_string()) return n.get<std::string>();
+  return n.is_number_integer() ? std::to_string(n.get<long long>()) : n.dump();
+}
 
 /// "1 field", "2 fields".
 std::string count_of(std::size_t n, const std::string& noun) { return std::to_string(n) + " " + noun + (n == 1 ? "" : "s"); }
@@ -178,7 +181,7 @@ void field_facts(const std::string& output, const std::string& parent, const Jso
       for (const auto& [part, unit] : f["units"].items()) facts.push_back(fact("output", output, {"field", path, "units", part, unit.get<std::string>()}));
     }
     for (const auto& v : f.value("values", Json::array())) facts.push_back(fact("output", output, {"field", path, "value", v.get<std::string>()}));
-    // A size is a number, or {setting, default, capacity}: the capacity is what the columns are made for.
+    // A size is a number, or {setting, default, capacity}: the capacity is what the columns are made for (a number, or "lights": the rig's).
     for (const char* key : {"max", "length"}) {
       if (!f.contains(key)) continue;
       const Json& size = f[key];
@@ -188,6 +191,11 @@ void field_facts(const std::string& output, const std::string& parent, const Jso
         if (size.contains("capacity")) facts.push_back(fact("output", output, {"field", path, key, number_text(size["capacity"])}));
         if (size.contains("setting")) facts.push_back(fact("output", output, {"field", path, std::string(key) + "_setting", size["setting"].get<std::string>()}));
       }
+    }
+    // A list with an item per light: the producing step's setting and its value that say the lights are known.
+    if (f.contains("by_light")) {
+      facts.push_back(fact("output", output, {"field", path, "by_light_setting", f["by_light"].value("setting", "")}));
+      facts.push_back(fact("output", output, {"field", path, "by_light_value", f["by_light"].value("value", "")}));
     }
     // Signs: one entry for a field of one column, else one for each column by its part.
     if (f.contains("signs")) {

@@ -279,7 +279,7 @@ struct OverlayMark {
   std::string output;  ///< "dpi/p4"
   /// The field drawn, by name: "p4"; in a list, "glints.position" (each item).
   std::string field;
-  /// Spot: a number field with its diameter, in px ("size", "glints.size"); empty: a fixed spot.
+  /// Spot: a number field with its diameter in px, or its area in px² (the glints'), of the disk it is ("size", "glints.size"); empty: a fixed spot.
   /// Square: its side.
   std::string size;
   std::uint32_t color = 0xFFFFFFFFu;  ///< 0xRRGGBBAA.

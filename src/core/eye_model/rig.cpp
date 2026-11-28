@@ -270,7 +270,8 @@ void declare_rig_shared(Settings& s) {
     lights.help = "The lights (the LEDs whose reflections are the glints): each in mm from the point between the eyes, "
                   "forward, to the subject's right and down, where it points (yaw and pitch, as a camera's: yaw + to the subject's right, "
                   "pitch + up, 180 and 0 facing the subject) and its beam, the angle about that axis where its intensity is half "
-                  "(1 to 89 degrees): \"40 14 24 160 -20 37; 40 -46 24 -160 -20 37\". A light reaches an eye by how near the eye is to its axis. "
+                  "(1 to 89 degrees): \"40 14 24 160 -20 37; 40 -46 24 -160 -20 37\", at most " + std::to_string(kMaxLights) + " lights. A light reaches an eye by how near the eye is to its axis: "
+                  "the eye is within its beam, where its intensity is half (an eye has glints for the lights that reach it, and no others). "
                   "The Rig tab fills in the angles for \"at the left eye\", \"at the right eye\" or \"at the point between the eyes\".";
     lights.live = kRigLive;  // added, moved or removed while tracking (the PI, 2026-11-25): the steps read the lights from the rig as it is
     lights.points = {"forward", "right", "down", "yaw", "pitch", "beam"};
@@ -438,6 +439,24 @@ Vec3 aim_place(AimAt target) {
   return Vec3{.x = pupil, .y = 0.0, .z = 0.0};
 }
 
+double light_angle_to(const RigLight& light, const Vec3& at) {
+  const Vec3 axis = light_axis(light);
+  const double fx = at.x - light.x, fy = at.y - light.y, fz = at.z - light.z;
+  const double n = std::sqrt(fx * fx + fy * fy + fz * fz);
+  if (!(n > 0)) return 180.0;
+  const double c = std::clamp((axis.x * fx + axis.y * fy + axis.z * fz) / n, -1.0, 1.0);
+  return std::acos(c) * kDegPerRad;
+}
+
+std::vector<int> lights_reaching(const std::vector<RigLight>& lights, int eye) {
+  const Vec3 at = usual_eye_places()[static_cast<std::size_t>(eye == 0 ? 0 : 1)];
+  std::vector<int> out;
+  for (std::size_t k = 0; k < lights.size(); ++k) {
+    if (light_angle_to(lights[k], at) <= lights[k].beam) out.push_back(static_cast<int>(k));
+  }
+  return out;
+}
+
 AimAngles aim_angles(const Vec3& from, const Vec3& at) {
   AimAngles a;
   const double fx = at.x - from.x, fy = at.y - from.y, fz = at.z - from.z;
@@ -508,6 +527,7 @@ bool parse_lights(const std::string& text, std::vector<RigLight>& lights) {
     if (!(l.beam >= 1.0 && l.beam <= 89.0)) return false;
     std::string more;
     if (in >> more) return false;  // seven numbers: not a light
+    if (out.size() >= static_cast<std::size_t>(kMaxLights)) return false;  // the glints have room for an item per light
     out.push_back(l);
   }
   lights = std::move(out);

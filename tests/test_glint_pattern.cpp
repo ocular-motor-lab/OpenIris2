@@ -2,6 +2,8 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <map>
@@ -12,6 +14,7 @@
 #include "openiris/glint_pattern.hpp"
 #include "openiris/glint_search.hpp"
 #include "openiris/rendered_eye.hpp"
+#include "openiris/rig.hpp"
 #include "openiris/tracker.hpp"
 
 using namespace oi;
@@ -106,6 +109,21 @@ TEST_CASE("the glint stage on rendered eyes with several lights: the model's pat
     auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
     REQUIRE(source);
     const RenderedEyeParams p = source->params();
+    // Which of the rig's lights reach each eye (its beam holds the eye): the others are not looked for, and an eye has columns for these only, numbered as the lights are.
+    const auto rig = t.settings().snapshot()->rig_ptr();
+    REQUIRE(rig);
+    const std::array<std::vector<int>, kEyeCount> reach = {lights_reaching(rig->shared.lights, 0), lights_reaching(rig->shared.lights, 1)};
+    REQUIRE(rig->shared.lights.size() == 2);
+    CHECK(reach[0] == std::vector<int>{0});  // each eye's own LED: the other's is outside its beam
+    CHECK(reach[1] == std::vector<int>{1});
+    t.commands().invoke("recording.outputs", {{"outputs", {"oi/glints"}}});
+    const Json columns = t.commands().invoke("recording.columns", Json::object())["columns"];
+    const auto has_name = [&](const std::string& name) { return std::find(columns.begin(), columns.end(), name) != columns.end(); };
+    CHECK(has_name("left_glints_1_position_x"));
+    CHECK(has_name("left_glints_1_size"));
+    CHECK_FALSE(has_name("left_glints_2_position_x"));  // light 2 doesn't reach the left eye
+    CHECK(has_name("right_glints_2_position_x"));       // the right eye's first column is light 2
+    CHECK_FALSE(has_name("right_glints_1_position_x"));
     // Which of the renderer's LEDs a rig light is, for each eye: the rig's order is its own (a camera's lights are the goggles' both, the other eye's first for
     // one of them), so a label is right when it is always the same LED's real glint.
     std::map<std::pair<int, int>, std::map<int, int>> led_of;  // (eye, source) -> LED -> frames
@@ -133,6 +151,9 @@ TEST_CASE("the glint stage on rendered eyes with several lights: the model's pat
         for (int k = 0; k < g->glints.count; ++k) {
           const auto& item = g->glints.items[static_cast<std::size_t>(k)];
           if (!std::isfinite(item.position.x)) continue;  // slot k is light k: a light with no glint leaves its slot NaN
+          CHECK(std::find(reach[static_cast<std::size_t>(index(eye))].begin(), reach[static_cast<std::size_t>(index(eye))].end(), k) !=
+                reach[static_cast<std::size_t>(index(eye))].end());  // only a light that reaches the eye has a glint
+          CHECK(item.size > 1.0);  // its area, px²: a few pixels across
           ++labeled;
           mx += item.position.x;
           my += item.position.y;

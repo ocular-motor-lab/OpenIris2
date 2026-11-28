@@ -53,15 +53,17 @@ struct PupilMeasure {
 struct Glint {
   double x = kNaN;
   double y = kNaN;
-  double size = kNaN;
+  double size = kNaN;  ///< Its area, px² of the sensor's frame (after the camera's rotation and flip).
 };
 
-inline constexpr int kMaxGlints = 8;
+/// The most lights a rig has (`rig.lights` refuses more). The one limit the glints have: their list has room for an item per light, so the room is
+/// the rig's, not a number of the output's (a definition says `"capacity": "lights"`).
+inline constexpr int kMaxLights = 32;
 
 struct GlintsMeasure {
   Status status = Status::NotMeasured;
-  int count = 0;
-  std::array<Glint, kMaxGlints> items{};
+  int count = 0;  ///< The highest slot with a glint, plus one: slot k is light k (the slots aren't packed).
+  std::array<Glint, kMaxLights> items{};
 };
 
 /// Iris (spec 10.4): center and radius, full-sensor image coordinates.

@@ -607,7 +607,7 @@ their own (`oi/pupil/center`), so a step reads exactly what it uses
 |---|---|---|
 | `oi/pupil_approx` | `center`, `size`: a quick first pass, for the steps after it | — |
 | `oi/pupil` | `center` (area centroid), `size` (area, equivalent diameter), `contour` (radial shape), `ellipse` ([10.2](#102-pupil)) | — |
-| `oi/glints` | A list: position, size, labels ([10.3](#103-glints)) | — |
+| `oi/glints` | A list: position, size (area), one for each light that reaches the eye ([10.3](#103-glints)) | — |
 | `oi/iris` | `center`, `size`, `ellipse`, `contour` ([10.4](#104-iris)) | — (the true width is set by hand, [10.4](#104-iris)) |
 | `oi/eyelids` | `opening`, `outline`, `profile`, `landmarks` ([10.5](#105-eyelids)) | — |
 | `oi/torsion` | `angle`: raw, in the image ([10.6](#106-torsion)) | Reference pattern |
@@ -661,13 +661,17 @@ distorts it, and in patients it can be irregular. So:
 "Glint" replaces OpenIris's "CR" (corneal reflection): not every bright reflection comes from the
 cornea's front surface (P4 doesn't).
 
-- A glint has a **position** (x, y) and a **size**.
+- A glint has a **position** (x, y) and a **size**: the **area** of the reflection in px² of the sensor's frame (after the camera's rotation and
+  flip), the same unit and meaning as the pupil's area; measured in a resampled image, the number is multiplied by the square of the resampling factor.
 - It has **no labels**: they are all the cornea's reflections of the lights (P1; P4 is `dpi/p4`'s own
   output). **Slot k is light k** when the stage knows the lights (the eye model's arrangement laid on the
   spots); a light whose glint isn't found leaves its slot NaN, and the slots are not packed. A stage that
   doesn't know which spot is which (`glints.blob` around the pupil) gives the spots nearest the pupil first,
   carrying no light number. [D520](../decisions/520-the-columns-beside-the-values-record-only-what-needs-the-images.md)
-- Glints are a list of up to a declared number (`pipeline.glints.blob.max_count`, 4 by default).
+- **An eye has a glint for each light that reaches it, and no other:** a light reaches an eye when the eye is within its beam (the angle about its axis where its
+  intensity is half). A light that doesn't is not looked for and not recorded, so an eye's columns keep the lights' own numbers and may begin with light 3.
+  The number of glints is the number of lights, however many (the rig has at most 32), not a fixed capacity; where no light is known the stage keeps
+  `pipeline.glints.blob.max_count` bright spots (2 by default).
 
 ### 10.4 Iris
 

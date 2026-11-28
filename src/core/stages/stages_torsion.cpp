@@ -28,6 +28,7 @@
 #include "openiris/calibration.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/eye_model.hpp"
+#include "openiris/glint_pattern.hpp"
 #include "openiris/globe.hpp"
 #include "openiris/euler.hpp"
 #include "openiris/iris_pattern.hpp"
@@ -325,7 +326,7 @@ class TorsionIrisStage : public Stage {
     for (std::int32_t i = 0; i < g->glints.count; ++i) {
       const auto& it = g->glints.items[static_cast<std::size_t>(i)];
       if (!std::isfinite(it.position.x) || !std::isfinite(it.position.y)) continue;
-      const double r = (std::isfinite(it.size) ? it.size / 2 : 0.0) + kGlintMargin;
+      const double r = glint_radius(it.size) + kGlintMargin;
       masks_.push_back({.x = it.position.x, .y = it.position.y, .r2 = r * r});
     }
   }

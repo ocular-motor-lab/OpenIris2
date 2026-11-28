@@ -197,7 +197,7 @@ TEST_CASE("a definition goes to JSON and back, and the one read lays out without
       REQUIRE(std::isnan(x));
       ++checked;
     }
-    if (c.path == "glints[7].size") {
+    if (c.path == "glints[" + std::to_string(kMaxLights - 1) + "].size") {
       double size = 0;
       std::memcpy(&size, block->data() + c.offset, sizeof size);
       REQUIRE(std::isnan(size));
@@ -217,12 +217,16 @@ TEST_CASE("generated types start empty and describe their fields") {
 
   const out::Glints g;
   REQUIRE(g.glints.count == 0);
-  REQUIRE(std::isnan(g.glints.items[7].size));
+  REQUIRE(std::isnan(g.glints.items[kMaxLights - 1].size));
   REQUIRE(std::isnan(g.glints.items[0].position.x));
   const OutputDef& gd = out::Glints::def();
   REQUIRE(gd.fields.size() == 1);
   REQUIRE(gd.fields[0].type == FieldType::List);
-  REQUIRE(gd.fields[0].capacity == 8);
+  REQUIRE(gd.fields[0].capacity == kMaxLights);  // an item per light, the rig's limit: not a number of the definition's own
+  REQUIRE(gd.fields[0].size_setting == "max_count");
+  REQUIRE(gd.fields[0].by_light_setting == "search");
+  REQUIRE(gd.fields[0].by_light_value == "model");
+  REQUIRE(gd.fields[0].items[1].units == "px²");  // the size is the area
   REQUIRE(gd.fields[0].item_size == sizeof(out::Glints::GlintsItem));
   REQUIRE(gd.fields[0].items.size() == 2);
 
@@ -471,6 +475,8 @@ TEST_CASE("the field table finds every number of every output") {
   REQUIRE(read_number(b, column(l, "oi/glints", 0, "glints[0].size")) == 3);
   REQUIRE(std::isnan(read_number(b, column(l, "oi/glints", 0, "glints[1].position.x"))));
   REQUIRE(column(l, "oi/glints", 0, "glints[7].size").item == 7);
+  REQUIRE(column(l, "oi/glints", 0, "glints[7].size").units == "px²");
+  REQUIRE(column(l, "oi/glints", 0, "glints[" + std::to_string(kMaxLights - 1) + "].size").item == kMaxLights - 1);
 
   // Arrays: one column with a length; values beyond the count are unused.
   auto& c = b.write(p.contour, 0, Status::Good);

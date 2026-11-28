@@ -204,7 +204,7 @@ Changed, on purpose:
     calibration found the eye, by hand included; before one, the default eye model; moved by the head and the slip when the profile has those steps).
     The search circle is `pipeline.glints.blob.search_radius` (mm at the eye, the globe's scale; 3 mm) around that place, and P1 is the region reaching
     into it nearest the place (`pick` = `nearest`: of those with a quarter of the most light there); none there, it looks around the pupil too. With
-    several lights the arrangement of the lights' reflections is laid on the regions together and each fitting one is in the slot of its light (slot k is light k); P1 is
+    several lights that reach the eye the arrangement of their reflections is laid on the regions together and each fitting one is in the slot of its light (slot k is light k); P1 is
     their pattern's center. On the rendered goggles the place is within 0.3 mm of the true P1. A rig that doesn't match the images (lights or a camera entered
     wrong) shows as P1 not found where the model says. The synthetic basic profile's eyes are drawn, not traced, so their P1 follows no light: it
     keeps `search` at `pupil`. No lights in the rig: around the rough pupil center. The prediction is no output; the interface works it out where

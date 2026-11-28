@@ -6,6 +6,7 @@
 // else is bright in the square.
 #pragma once
 
+#include <numbers>
 #include <span>
 #include <vector>
 
@@ -26,6 +27,10 @@ struct GlintSpot {
   double minor = kNaN;
   double angle = kNaN;  ///< Of the major axis, deg, from +x toward +y.
   double size = kNaN;   ///< √(major × minor): a uniform disk's diameter, 4σ for a Gaussian.
+  /// The area of the moment ellipse, π/4 × major × minor, px² of the image it was measured in: a uniform disk's own area, π/4 × size². The glints' `size`
+  /// (oi/glints) is this, in px² of the sensor's frame: the image measured is that frame's pixels (the stage reads the frame as it is, only smoothed), so
+  /// nothing is rescaled; a step that measures a resampled image multiplies it by the square of the factor (original pixels per measured pixel).
+  double area = kNaN;
   double mass = 0;      ///< Summed brightness above the background (gray levels × px).
   [[nodiscard]] bool good() const { return status == Status::Good; }
 };
@@ -79,6 +84,7 @@ GlintSpot measure_spot(const Smoothed& s, const Rect& rect, double level, double
   spot.minor = e.minor;
   spot.angle = e.angle;
   spot.size = std::sqrt(e.major * e.minor);
+  spot.area = std::numbers::pi / 4.0 * e.major * e.minor;
   spot.mass = m;
   spot.status = e.minor >= min_diameter ? Status::Good : Status::Failed;
   return spot;

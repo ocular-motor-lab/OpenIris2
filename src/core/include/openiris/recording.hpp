@@ -171,7 +171,9 @@ std::string column_safe(const std::string& step);
 /// definition says what it means, and its fields. A list, a radial, a vector or a polygon has as
 /// many items as the setting that sizes it says, else its capacity (`settings`: the flat
 /// {path: value} of the settings): numbered columns, NaN beyond its count (a list's count isn't a
-/// column: it is the number of its items that aren't NaN). A radial, a vector or
+/// column: it is the number of its items that aren't NaN). A list with an item per light
+/// (`FieldDef::by_light_setting`, the glints'), while its producer's setting says the lights are known, has the columns of the rig's
+/// lights (`rig.lights` in `settings`) that reach each eye (lights_reaching), numbered as the lights are: an eye's first column can be light 3. A radial, a vector or
 /// a polygon (tens to hundreds of columns) is there only when the record list names its output by
 /// its ID: a wildcard doesn't carry it.
 class SampleTable {
