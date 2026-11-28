@@ -640,7 +640,6 @@ class EyeModelCalibration : public Calibration {
                  {{"azimuth", view.camera_place.azimuth},
                   {"elevation", view.camera_place.elevation},
                   {"roll", view.camera_place.roll},
-                  {"direct_view", view.camera_place.direct_view},
                   {"mm_per_px", view.mm_per_px}}}};
     // What was found on the frame.
     double px = kNaN, py = kNaN;
@@ -829,11 +828,11 @@ class EyeModelCalibration : public Calibration {
       b.calibrated = s.layout().view_of(static_cast<Eye>(e)) >= 0;
       // The eye's torsion as the torsion step gives it (PLUGINS-SPEC 8.5.1): its deviation from
       // Listing's law in the camera's frame (the head's as it stood against the camera at the
-      // calibration), clockwise as displayed; clockwise as the subject sees it: the same through a
-      // mirror, the other way when the camera faces the eye. NaN: not measured.
+      // calibration), clockwise as displayed; clockwise as the subject sees it: the other way, the image being a camera
+      // facing the eye's. NaN: not measured.
       double torsion = kNaN;
       if (const int view = s.layout().view_of(static_cast<Eye>(e)); view >= 0) {
-        if (const auto t = s.get(torsion_, view); t.good()) torsion = m.eye.camera.lens.mirrored ? t->angle : -t->angle;
+        if (const auto t = s.get(torsion_, view); t.good()) torsion = -t->angle;
       }
       const bool measured_torsion = std::isfinite(torsion);
       // The eye's orientation in the head's frame: from its pupil's axis there, the camera where the
@@ -2632,7 +2631,7 @@ class EyeModelCalibration : public Calibration {
         what.push_back("zero");
         double d = 0;
         EyeCamera seen;
-        (void)camera_from_globe(placed_eye.camera, placed_eye.rest_center, !placed_eye.camera.lens.mirrored, seen, d);
+        (void)camera_from_globe(placed_eye.camera, placed_eye.rest_center, seen, d);
         std::snprintf(buf, sizeof buf, "%s: zero on its frame, the camera %.1f° azimuth, %.1f° elevation from the eye",
                       eye.c_str(), seen.azimuth, seen.elevation);
         note(buf);

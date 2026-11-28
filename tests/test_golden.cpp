@@ -230,18 +230,20 @@ fs::path write_fixed_session(const fs::path& data) {
       info.hw_timestamp = t;
       info.host_timestamp = t;
       info.roi = roi;
+      frame.correct(0, true, sp.width, sp.height);  // the camera is behind a mirror (the rig's): a recording stores the frames corrected
       w.write(frame);
     }
     w.close();
   }
   // A 3D eye model in effect, as if recorded, so the session has gaze and saccades (they read both
   // eyes' gaze, PLUGINS-SPEC 7): each eye a typical one where a typical head's is, seen as the
-  // synthetic eyes are (50 mm away through a mirror, 150 px per unit sine at the pupil), its lens
+  // synthetic eyes are (50 mm away, 150 px per unit sine at the pupil), its lens
   // centered where they put the pupil looking straight ahead; no kappa.
   Json eye = {{"drift", Json::array()}};
   for (Eye e : kEyes) {
     double x = 0, y = 0;
     synthetic_gaze_position(e, 0, 0, sp, x, y);
+    x = sp.width - 1 - x;  // as the frames are stored: flipped back
     Eye3D m;
     m.rest_center = usual_eye_places()[static_cast<std::size_t>(index(e))];
     CameraRig rig = default_camera_rig(index(e), EyeShape{}.pupil_distance_mm / 150.0);
@@ -266,8 +268,7 @@ fs::path write_fixed_session(const fs::path& data) {
                           {{"position_mm", {at.x, at.y, at.z}},
                            {"rotation", {q.w, q.x, q.y, q.z}},
                            {"focal_px", m.camera.lens.f},
-                           {"center_px", {m.camera.lens.cx, m.camera.lens.cy}},
-                           {"mirrored", m.camera.lens.mirrored}}},
+                           {"center_px", {m.camera.lens.cx, m.camera.lens.cy}}}},
                          {"lights_mm", Json::array({{at.x, at.y, at.z}})},
                          {"kappa_deg", {{"h", 0.0}, {"v", 0.0}}},
                          {"fitted", Json::array({"center"})}};
@@ -282,6 +283,7 @@ fs::path write_fixed_session(const fs::path& data) {
   std::ofstream(session / "golden_calibration.json", std::ios::binary) << record;
   std::ofstream(session / "golden_samples.json")
       << Json{{"source", {{"eyes", {{"left", {{"camera", 0}}}, {"right", {{"camera", 1}}}}}}},
+              {"settings", {{"rig.camera0.mirror", true}, {"rig.camera1.mirror", true}}},  // recorded behind a mirror: played back with no flip
               {"calibration_record", {{"file", "golden_calibration.json"}, {"sha256", sha256_hex(record.data(), record.size())}}}}
              .dump(2);
   return session;

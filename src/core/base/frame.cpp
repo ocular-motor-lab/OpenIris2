@@ -42,7 +42,9 @@ void Frame::resize(int width, int height, PixelFormat format) {
   stride_ = width;
 }
 
-Rect rotated_rect(Rect r, int width, int height, int degrees) {
+namespace {
+/// `r` of a `width` × `height` image once turned clockwise by `degrees`.
+Rect turned_rect(Rect r, int width, int height, int degrees) {
   switch (degrees) {
     case 90: return {height - (r.y + r.height), r.x, r.height, r.width};
     case 180: return {width - (r.x + r.width), height - (r.y + r.height), r.width, r.height};
@@ -50,43 +52,61 @@ Rect rotated_rect(Rect r, int width, int height, int degrees) {
     default: return r;
   }
 }
+}  // namespace
+
+Rect corrected_rect(Rect r, int width, int height, int degrees, bool mirror) {
+  r = turned_rect(r, width, height, degrees);
+  if (mirror) r.x = (degrees == 90 || degrees == 270 ? height : width) - (r.x + r.width);
+  return r;
+}
+
+Rect uncorrected_rect(Rect r, int width, int height, int degrees, bool mirror) {
+  if (mirror) r.x = (degrees == 90 || degrees == 270 ? height : width) - (r.x + r.width);
+  int turned_width = width, turned_height = height;
+  rotated_size(turned_width, turned_height, degrees);
+  return turned_rect(r, turned_width, turned_height, (360 - degrees) % 360);
+}
 
 namespace {
-/// One plane of `w` × `h` bytes (rows `stride` apart) turned clockwise into `out` (packed).
-void turn_plane(const std::uint8_t* in, int w, int h, int stride, int degrees, std::uint8_t* out) {
+/// One plane of `w` × `h` bytes (rows `stride` apart) turned clockwise into `out` (packed), then flipped left to right if `flip`.
+void turn_plane(const std::uint8_t* in, int w, int h, int stride, int degrees, bool flip, std::uint8_t* out) {
+  const int nw = degrees == 90 || degrees == 270 ? h : w;
   for (int y = 0; y < h; ++y) {
     const std::uint8_t* row = in + static_cast<std::ptrdiff_t>(y) * stride;
     for (int x = 0; x < w; ++x) {
-      std::size_t at = 0;
+      int dx = x, dy = y;
       switch (degrees) {
-        case 90: at = static_cast<std::size_t>(x) * h + (h - 1 - y); break;
-        case 180: at = static_cast<std::size_t>(h - 1 - y) * w + (w - 1 - x); break;
-        default: at = static_cast<std::size_t>(w - 1 - x) * h + y; break;  // 270
+        case 90: dx = h - 1 - y; dy = x; break;
+        case 180: dx = w - 1 - x; dy = h - 1 - y; break;
+        case 270: dx = y; dy = w - 1 - x; break;
+        default: break;
       }
-      out[at] = row[x];
+      if (flip) dx = nw - 1 - dx;
+      out[static_cast<std::size_t>(dy) * nw + dx] = row[x];
     }
   }
 }
 }  // namespace
 
-void Frame::rotate(int degrees, int sensor_width, int sensor_height) {
+void Frame::correct(int degrees, bool mirror, int sensor_width, int sensor_height) {
   info_.rotation = degrees;
-  if (degrees == 0) return;
+  info_.mirrored = mirror;
+  if (degrees == 0 && !mirror) return;
   const int w = width_, h = height_;
   thread_local std::vector<std::uint8_t> out;  // one per camera thread: no allocation once it has grown
   out.resize(frame_bytes(w, h, format_));
-  turn_plane(data_, w, h, stride_, degrees, out.data());
+  turn_plane(data_, w, h, stride_, degrees, mirror, out.data());
   const bool swap = degrees == 90 || degrees == 270;
   const int nw = swap ? h : w, nh = swap ? w : h;
   if (color()) {
     const int cw = chroma_width(), ch = chroma_height();
     std::size_t at = static_cast<std::size_t>(nw) * nh;
     for (const std::uint8_t* plane : {u_plane(), v_plane()}) {
-      turn_plane(plane, cw, ch, cw, degrees, out.data() + at);
+      turn_plane(plane, cw, ch, cw, degrees, mirror, out.data() + at);
       at += static_cast<std::size_t>(cw) * ch;
     }
   }
-  const Rect roi = rotated_rect(info_.roi, sensor_width, sensor_height, degrees);
+  const Rect roi = corrected_rect(info_.roi, sensor_width, sensor_height, degrees, mirror);
   resize(nw, nh, format_);
   std::copy(out.begin(), out.end(), data_);
   info_.roi = roi;

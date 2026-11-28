@@ -66,28 +66,25 @@ TEST_CASE("by the iris: only the focal length, the iris shown as wide as it was 
 }
 
 TEST_CASE("by the iris: a camera placed below the eye stays there, looking up") {
-  // The rig's camera 20° below each eye (a headset's), through a mirror or not: by the iris it stays
+  // The rig's camera 20° below each eye (a headset's): by the iris it stays
   // where it is and points where it points; its iris shows as wide as marked from there.
-  for (const bool mirror : {true, false}) {
-    for (const int e : {0, 1}) {
-      INFO((mirror ? "mirrored, " : "") << "eye " << e);
-      const Vec3 center{.x = 0.0, .y = (e == 0 ? -0.5 : 0.5) * kTypicalEyeDistanceMm, .z = 0.0};
-      CameraRig was = camera_seen_as(default_camera_rig(e), center, 45, EyeCamera{.azimuth = 0.0, .elevation = -20.0, .roll = 0.0});
-      was.mirror = mirror;
-      CameraRig rig;
-      REQUIRE(camera_by_iris(was, e, 640, 480, 170.0, kTypicalIrisMm, rig));
-      CHECK((rig.x == was.x && rig.y == was.y && rig.z == was.z && rig.yaw == was.yaw && rig.pitch == was.pitch && rig.roll == was.roll));
-      CHECK(rig.z > 0);  // still below the eye (+z)
-      Eye3D eye;
-      eye.rest_center = center;
-      eye.kappa_h = typical_kappa_h_deg(e);
-      eye.camera = rig_camera(rig);
-      eye.iris_mm = kTypicalIrisMm;
-      const Vec3 to_camera = eye.camera.position() - eye.rest_center;
-      Ellipse limbus;
-      REQUIRE(limbus_in_image(eye, eye_orientation(to_camera / norm(to_camera), 0.0), limbus));  // looking into it
-      CHECK_THAT(limbus.major, WithinRel(170.0, 1e-9));
-    }
+  for (const int e : {0, 1}) {
+    INFO("eye " << e);
+    const Vec3 center{.x = 0.0, .y = (e == 0 ? -0.5 : 0.5) * kTypicalEyeDistanceMm, .z = 0.0};
+    const CameraRig was = camera_seen_as(default_camera_rig(e), center, 45, EyeCamera{.azimuth = 0.0, .elevation = -20.0, .roll = 0.0});
+    CameraRig rig;
+    REQUIRE(camera_by_iris(was, e, 640, 480, 170.0, kTypicalIrisMm, rig));
+    CHECK((rig.x == was.x && rig.y == was.y && rig.z == was.z && rig.yaw == was.yaw && rig.pitch == was.pitch && rig.roll == was.roll));
+    CHECK(rig.z > 0);  // still below the eye (+z)
+    Eye3D eye;
+    eye.rest_center = center;
+    eye.kappa_h = typical_kappa_h_deg(e);
+    eye.camera = rig_camera(rig);
+    eye.iris_mm = kTypicalIrisMm;
+    const Vec3 to_camera = eye.camera.position() - eye.rest_center;
+    Ellipse limbus;
+    REQUIRE(limbus_in_image(eye, eye_orientation(to_camera / norm(to_camera), 0.0), limbus));  // looking into it
+    CHECK_THAT(limbus.major, WithinRel(170.0, 1e-9));
   }
 }
 

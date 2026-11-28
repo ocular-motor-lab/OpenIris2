@@ -493,12 +493,12 @@ int write_eye_model_figure(const std::string& path) {
 
   // The same eye as the eye model has it: the default eye at the rendered eye's center, through the
   // rendered camera as the rig gives it, its nearest light the rig's.
+  const CameraRig rig = rendered_camera_rig(p, camera);
   Eye3D model;
   model.rest_center = rendered_subject_eye(p, Eye::Right);
   model.shape = shape;
   model.kappa_h = kappa_h;
   model.iris_mm = iris_mm;
-  const CameraRig rig = rendered_camera_rig(p, camera);
   model.camera = rig_camera(rig);
   Vec3 light = model.camera.position();
   std::size_t lights = 0;

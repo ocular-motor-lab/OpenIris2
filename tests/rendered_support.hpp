@@ -42,7 +42,7 @@ inline bool wait_frame_time(Tracker& t, double seconds) {
 }
 
 /// Camera `camera`'s window on the sensor, 400 × 320 px (the realistic profiles' is 320 × 240),
-/// about where it shows its eye looking straight ahead with `p` (its setup): room for the eye
+/// about where it shows its eye looking straight ahead with `p` (its setup; on the sensor itself, whatever the picture's flip): room for the eye
 /// looking ±12° (about 50 px) and the head moving 2 mm against the camera (about 45 px on the
 /// goggles). False when a setting is refused.
 inline bool window_about_eye(Tracker& t, const RenderedEyeParams& p, int camera) {
@@ -52,8 +52,10 @@ inline bool window_about_eye(Tracker& t, const RenderedEyeParams& p, int camera)
   const RenderedEyeTruth straight = rendered_eye_truth(p, camera, eye, rendered_eye_looking(eye, 0, 0, 0, p));
   if (!std::isfinite(straight.pupil_x) || !std::isfinite(straight.pupil_y)) return false;
   constexpr int kWidth = 400, kHeight = 320;
+  // The window is in the sensor's axes, the truth in the picture as the pipeline sees it: a camera behind a mirror has it flipped.
+  const double pupil_x = t.camera_mirror(camera) ? p.width - 1 - straight.pupil_x : straight.pupil_x;
   const std::string roi = "source.rendered.camera" + std::to_string(camera) + ".roi.";
-  const auto x = static_cast<std::int64_t>(std::clamp(static_cast<int>(std::lround(straight.pupil_x)) - kWidth / 2, 0, p.width - kWidth));
+  const auto x = static_cast<std::int64_t>(std::clamp(static_cast<int>(std::lround(pupil_x)) - kWidth / 2, 0, p.width - kWidth));
   const auto y = static_cast<std::int64_t>(std::clamp(static_cast<int>(std::lround(straight.pupil_y)) - kHeight / 2, 0, p.height - kHeight));
   auto& s = t.settings();
   return s.set(roi + "x", x).empty() && s.set(roi + "y", y).empty() && s.set(roi + "width", std::int64_t{kWidth}).empty() &&

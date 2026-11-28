@@ -41,11 +41,10 @@ GrayImage render_eye_portrait(const EyePopulation& population, int width) {
   p.pupil_variation = 0;
   p.led_radius = kLightRadius * p.ipd;
 
-  // One camera on the midline in front of the eyes, looking back at them, its image unmirrored: the subject's left eye on its right (the
+  // One camera on the midline in front of the eyes, looking back at them, its image as a camera facing them has it: the subject's left eye on its right (the
   // rig's frame: x forward, y to the subject's right, z down).
   RenderedCameraParams& cam = p.cameras[0];
   const double distance = kCameraDistance * p.ipd;
-  cam.mirror = false;
   cam.posed = true;
   cam.position = {.x = distance, .y = 0.0, .z = 0.0};
   cam.forward = {.x = -1.0, .y = 0.0, .z = 0.0};

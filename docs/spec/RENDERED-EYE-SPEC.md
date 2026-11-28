@@ -226,7 +226,9 @@ pixel size. Image coordinates as everywhere ([SPEC 9.1](SPEC.md#91-image-coordin
 pixel centers at integers, x right, y down, the principal point at the sensor's center. A camera
 seeing the eye through a **hot mirror** sees a mirrored image: it is rendered as a camera at the
 mirror image of its position (its virtual position, in front of the eye), with the image flipped
-left to right. No lens distortion.
+left to right, as hardware would give it, when the source draws the rig's camera (a given camera); the tracker flips it back before anything sees it (PLUGINS-SPEC 8.9),
+and the ground truth is of the picture as the pipeline sees it. The presets and the tools draw that picture directly (the Rig tab's previews too: what the app shows later), and the rig a preset makes says `mirror` where its camera
+would be behind one. No lens distortion.
 
 **Presets** (`RenderedEyeParams::setup`, for the tools and tests that draw without a tracker; the source draws the rig's cameras, [6.2](#62-the-rigs-cameras-and-lights)); azimuth and elevation are where the camera is, as seen from
 the eye (the calibration's `calibration.eye.camera_azimuth` and `camera_elevation`), distance from
@@ -515,7 +517,7 @@ On the development Mac (M2 Pro, 10 cores), while other heavy work shared it:
 | P4, centroid above the pupil's level | within 0.08 px (0.13 px with noise) |
 | P2, P3, P4 against P1 | reflectances 124, 83 and 78 times dimmer, within 3 % of Fresnel's; in the image P3 and P4 at 1.00 and 0.99 of their reflectances' ratio to P1 |
 | P4 − P1 | 31 px horizontally over 10° of gaze; P4 moves almost as much as the pupil, P1 about half |
-| Torsion of 5° and −3° | measured 4.98° and −2.98° in the image (mirror view: same sign) |
+| Torsion of 5° and −3° | measured 4.98° and −2.98° in the image as it is drawn (mirrored; after the tracker's flip, the other sign) |
 | 640 × 480, all cores | 9 to 10 ms per frame (about 100 frames per second for one camera, 50 for both) |
 | 640 × 480, one core | 56 ms per frame |
 | The first frame of an iris | about 50 ms more (the iris's table is made once per seed) |

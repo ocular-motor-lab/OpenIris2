@@ -381,7 +381,6 @@ TEST_CASE("where an eye's globe is and shows: the eye model, the head's pose and
         CHECK_THAT(g.camera.azimuth, WithinAbs(view.camera_place.azimuth, 1e-6));
         CHECK_THAT(g.camera.elevation, WithinAbs(view.camera_place.elevation, 1e-6));
         CHECK_THAT(g.camera.roll, WithinAbs(view.camera_place.roll, 0.5));  // it points at the pupil, not the center
-        CHECK(g.camera.direct_view == view.camera_place.direct_view);
         CHECK_THAT(g.mm_per_px, WithinAbs(view.mm_per_px, 1e-12));
       }
     }

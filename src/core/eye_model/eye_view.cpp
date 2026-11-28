@@ -20,14 +20,12 @@ namespace oi {
 using Json = nlohmann::json;
 
 /// The camera seen from the eye along `toward` (unit, from the eye to the camera), its image's
-/// right along `right` (any part along `toward` doesn't count), through a mirror unless `direct`:
-/// what camera_axes gives back.
-EyeCamera camera_seen_along(const Vec3& toward, const Vec3& right, bool direct) {
+/// right along `right` (any part along `toward` doesn't count): what camera_axes gives back.
+EyeCamera camera_seen_along(const Vec3& toward, const Vec3& right) {
   EyeCamera c;
-  c.direct_view = direct;
   angles_of_direction(toward, c.azimuth, c.elevation);
   // Its image's right against a level camera's there, both square to `toward`.
-  const EyeCameraAxes level = eye_camera_axes(EyeCamera{c.azimuth, c.elevation, 0.0, direct});
+  const EyeCameraAxes level = eye_camera_axes(EyeCamera{c.azimuth, c.elevation, 0.0});
   c.roll = std::atan2(-dot(right, level.down), dot(right, level.right)) / kRadPerDeg;
   return c;
 }
@@ -41,14 +39,14 @@ Vec3 turned_as(const EyeCameraAxes& from, const EyeCameraAxes& to, const Vec3& v
 /// The camera at `camera` seen from a globe at `globe`, both in one frame (the head's, PLUGINS-SPEC
 /// 8.12 part 5): its direction (Fick, deg, + to the subject's right and up), its distance (mm), and
 /// its roll, from its image's right squared to the line to it against a level camera's there
-/// (camera_axes), so that camera_axes gives back the pose's own image axes, a mirror's included.
+/// (camera_axes), so that camera_axes gives back the pose's own image axes.
 /// The one way the fits and the globe each frame see the camera. False when they coincide.
-bool camera_from_globe(const Camera& camera, const Vec3& globe, bool direct, EyeCamera& out, double& distance) {
+bool camera_from_globe(const Camera& camera, const Vec3& globe, EyeCamera& out, double& distance) {
   const Vec3 rel = camera.position() - globe;
   const double d = norm(rel);
   if (!(d > 0)) return false;
   distance = d;
-  out = camera_seen_along(rel / d, camera.image_right(), direct);
+  out = camera_seen_along(rel / d, camera.right());
   return true;
 }
 
@@ -56,11 +54,9 @@ EyeCameraAxes eye_camera_axes(const EyeCamera& c) {
   const double ca = std::cos(c.azimuth * kRadPerDeg), sa = std::sin(c.azimuth * kRadPerDeg);
   const double ce = std::cos(c.elevation * kRadPerDeg), se = std::sin(c.elevation * kRadPerDeg);
   // The rotation that takes straight ahead to the camera's direction, applied to the axes of a
-  // camera straight ahead: image right is the subject's left (or right, through a mirror), image
-  // down is down.
+  // camera straight ahead: image right is the subject's left, image down is down.
   const Vec3 toward = fick_direction(c.azimuth, c.elevation);
-  const double s = c.direct_view ? 1.0 : -1.0;
-  const Vec3 right0{.x = s * sa, .y = -s * ca, .z = 0.0};
+  const Vec3 right0{.x = sa, .y = -ca, .z = 0.0};
   const Vec3 down0{.x = se * ca, .y = se * sa, .z = ce};
   // The image turned clockwise as displayed (y down): image right turns toward image down.
   const double cr = std::cos(c.roll * kRadPerDeg), sr = std::sin(c.roll * kRadPerDeg);
@@ -70,7 +66,6 @@ EyeCameraAxes eye_camera_axes(const EyeCamera& c) {
 Camera rig_camera(const CameraRig& rig) {
   Camera c;
   c.frame_from_camera = rig_from_camera(rig);
-  c.lens.mirrored = rig.mirror;  // through a mirror, the image flipped left to right
   if (!(rig.focal_px > 0)) return c;
   c.lens.f = rig.focal_px;
   if (rig.sensor_width > 0 && rig.sensor_height > 0) {
@@ -109,9 +104,8 @@ EyeView eye_view(const CameraRig& rig, const Vec3& place) {
   v.rig_camera = rig_camera(rig);
   // The camera seen from this eye (PLUGINS-SPEC 8.14): its direction, distance and image's turn from
   // where the eye usually is, all worked out from the camera's pose, never typed.
-  v.camera_place.direct_view = !rig.mirror;
   double d = 0.0;
-  if (camera_from_globe(v.rig_camera, v.place, !rig.mirror, v.camera_place, d)) v.distance = d;
+  if (camera_from_globe(v.rig_camera, v.place, v.camera_place, d)) v.distance = d;
   v.mm_per_px = rig.mm_per_px(v.distance - EyeShape{}.pupil_distance_mm);  // at the default eye's pupil
   return v;
 }
@@ -173,13 +167,13 @@ Pose cameras_slipped(const Pose& found, double left_mm, double up_mm, double rol
   return inverse(head_slipped(found, left_mm, up_mm, roll_deg)) * found;
 }
 
-EyeCamera eye_camera_of_axes(const EyeCameraAxes& a, bool direct) {
-  return camera_seen_along({a.toward.x, a.toward.y, a.toward.z}, {a.right.x, a.right.y, a.right.z}, direct);
+EyeCamera eye_camera_of_axes(const EyeCameraAxes& a) {
+  return camera_seen_along({a.toward.x, a.toward.y, a.toward.z}, {a.right.x, a.right.y, a.right.z});
 }
 
 EyeCamera camera_turned(const EyeCamera& model, const EyeCamera& from, const EyeCamera& to) {
   const EyeCameraAxes f = eye_camera_axes(from), t = eye_camera_axes(to), m = eye_camera_axes(model);
-  return camera_seen_along(turned_as(f, t, m.toward), turned_as(f, t, m.right), model.direct_view);
+  return camera_seen_along(turned_as(f, t, m.toward), turned_as(f, t, m.right));
 }
 
 CameraRig camera_seen_as(CameraRig rig, const Vec3& eye, double distance, const EyeCamera& seen) {
@@ -187,11 +181,8 @@ CameraRig camera_seen_as(CameraRig rig, const Vec3& eye, double distance, const 
   rig.x = eye.x + distance * a.toward.x;
   rig.y = eye.y + distance * a.toward.y;
   rig.z = eye.z + distance * a.toward.z;
-  rig.mirror = !seen.direct_view;
-  // Looking at the eye's center; its body's right is its image's, unmirrored.
-  const double m = seen.direct_view ? 1.0 : -1.0;
-  set_camera_orientation(rig, Vec3{.x = -a.toward.x, .y = -a.toward.y, .z = -a.toward.z},
-                         Vec3{.x = m * a.right.x, .y = m * a.right.y, .z = m * a.right.z});
+  // Looking at the eye's center; its body's right is its image's.
+  set_camera_orientation(rig, Vec3{.x = -a.toward.x, .y = -a.toward.y, .z = -a.toward.z}, a.right);
   return rig;
 }
 

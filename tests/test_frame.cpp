@@ -184,18 +184,18 @@ TEST_CASE("a frame turned by a camera's mounting: pixels, size, color and the RO
     for (int x = 0; x < 4; ++x) fr.mutable_row(y)[x] = static_cast<std::uint8_t>(10 * y + x);
   }
   fr.mutable_info().roi = Rect{1, 0, 2, 2};
-  fr.rotate(90, 4, 2);  // clockwise: the top row becomes the right column
+  fr.correct(90, false, 4, 2);  // clockwise: the top row becomes the right column
   REQUIRE(fr.width() == 2);
   REQUIRE(fr.height() == 4);
   CHECK(fr.at(1, 0) == 0);   // the old top left corner is the new top right
   CHECK(fr.at(0, 0) == 10);  // the old bottom left, the new top left
   CHECK(fr.at(1, 3) == 3);   // the old top right, the new bottom right
   CHECK(fr.info().roi == Rect{0, 1, 2, 2});
-  fr.rotate(270, 2, 4);  // back
+  fr.correct(270, false, 2, 4);  // back
   REQUIRE(fr.width() == 4);
   CHECK(fr.at(3, 1) == 13);
   CHECK(fr.info().roi == Rect{1, 0, 2, 2});
-  fr.rotate(180, 4, 2);
+  fr.correct(180, false, 4, 2);
   CHECK(fr.at(0, 0) == 13);
   CHECK(fr.info().roi == Rect{1, 0, 2, 2});
 
@@ -210,10 +210,35 @@ TEST_CASE("a frame turned by a camera's mounting: pixels, size, color and the RO
   cf.mutable_u_row(0)[1] = 2;
   cf.mutable_v_row(0)[0] = 3;
   cf.mutable_v_row(0)[1] = 4;
-  cf.rotate(90, 4, 2);
+  cf.correct(90, false, 4, 2);
   REQUIRE(cf.chroma_width() == 1);
   REQUIRE(cf.chroma_height() == 2);
   CHECK(cf.u_row(0)[0] == 1);
   CHECK(cf.u_row(1)[0] == 2);
   CHECK(cf.v_row(1)[0] == 4);
+}
+
+TEST_CASE("a frame is flipped left to right, after the turn, in the same pass (CameraRig::mirror)") {
+  FramePool pool(1, 4, 2);
+  FrameRef f = pool.acquire();
+  Frame& fr = *f.writable();
+  for (int y = 0; y < 2; ++y) {
+    for (int x = 0; x < 4; ++x) fr.mutable_row(y)[x] = static_cast<std::uint8_t>(10 * y + x);
+  }
+  fr.mutable_info().roi = Rect{0, 0, 1, 2};
+  fr.correct(0, true, 4, 2);
+  CHECK(fr.info().mirrored);
+  CHECK(fr.at(0, 0) == 3);
+  CHECK(fr.at(3, 1) == 10);
+  CHECK(fr.info().roi == Rect{3, 0, 1, 2});
+  fr.correct(0, true, 4, 2);  // flipped back
+  CHECK(fr.at(0, 0) == 0);
+  CHECK(fr.info().roi == Rect{0, 0, 1, 2});
+  // Turned a quarter, then flipped: the top row (0 1 2 3) is the right column, top to bottom, and the flip puts it on the left.
+  fr.correct(90, true, 4, 2);
+  REQUIRE(fr.width() == 2);
+  CHECK(fr.at(0, 0) == 0);
+  CHECK(fr.at(0, 3) == 3);
+  CHECK(fr.at(1, 0) == 10);
+  CHECK(fr.info().roi == Rect{0, 0, 2, 1});  // the roi's column 0 is the top row once turned; the flip keeps a full-width roi where it was
 }

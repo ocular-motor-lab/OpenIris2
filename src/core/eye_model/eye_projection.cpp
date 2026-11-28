@@ -343,14 +343,13 @@ Quaternion orientation_from_axis(const Vec3& axis, const Eye3D& eye, double tors
 
 bool aim_at_zero(Eye3D& eye, double x, double y) {
   const Eye3D start = eye;
-  const bool direct = !start.camera.lens.mirrored;
   EyeCamera seen0;
   double distance = 0;
-  if (!camera_from_globe(start.camera, start.rest_center, direct, seen0, distance)) return false;
+  if (!camera_from_globe(start.camera, start.rest_center, seen0, distance)) return false;
   const EyeCameraAxes from = eye_camera_axes(seen0);
   auto turned = [&](double azimuth, double elevation) {
     // The rotation that takes the camera as seen from the eye to that direction: to · fromᵀ.
-    const EyeCameraAxes to = eye_camera_axes(EyeCamera{azimuth, elevation, seen0.roll, direct});
+    const EyeCameraAxes to = eye_camera_axes(EyeCamera{azimuth, elevation, seen0.roll});
     const Quaternion q = quaternion_from_axes(turned_as(from, to, {.x = 1.0, .y = 0.0, .z = 0.0}),
                                               turned_as(from, to, {.x = 0.0, .y = 1.0, .z = 0.0}),
                                               turned_as(from, to, {.x = 0.0, .y = 0.0, .z = 1.0}));

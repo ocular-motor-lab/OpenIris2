@@ -62,6 +62,7 @@ struct FrameInfo {
   double host_timestamp = 0.0;   ///< Host steady clock when the frame arrived, seconds.
   Rect roi;                      ///< Where this image sits on the sensor.
   int rotation = 0;              ///< Degrees it was turned clockwise at the grab (CameraRig::rotation): 0, 90, 180 or 270.
+  bool mirrored = false;         ///< It was then flipped left to right at the grab (CameraRig::mirror): a camera behind a hot mirror.
   std::int64_t source_position = -1;  ///< Position in a file (videos, recordings); -1 if live.
   /// The camera's digital input lines at the end of exposure, bit i = line i (Spinnaker cameras:
   /// line 0 is free for a sync signal); -1 if the camera doesn't report them.
@@ -74,9 +75,12 @@ struct FrameInfo {
   double gain_db = std::numeric_limits<double>::quiet_NaN();
 };
 
-/// A camera's mounting (CameraRig::rotation): the size of a `width` × `height` image once turned clockwise by
-/// `degrees` (0, 90, 180 or 270), and where a rectangle of it goes.
-[[nodiscard]] Rect rotated_rect(Rect r, int width, int height, int degrees);
+/// A camera's mounting (CameraRig::rotation, then CameraRig::mirror's flip left to right): where a rectangle of a
+/// `width` × `height` sensor image goes once the frame is turned clockwise by `degrees` (0, 90, 180 or 270) and flipped
+/// when `mirror`, and where a rectangle of the corrected image was on the sensor.
+[[nodiscard]] Rect corrected_rect(Rect r, int width, int height, int degrees, bool mirror);
+[[nodiscard]] Rect uncorrected_rect(Rect r, int width, int height, int degrees, bool mirror);
+/// The size of a `width` × `height` image once turned by `degrees` (the flip leaves it).
 inline void rotated_size(int& width, int& height, int degrees) {
   if (degrees == 90 || degrees == 270) std::swap(width, height);
 }
@@ -121,9 +125,10 @@ class Frame {
   /// Sets the image size and format, up to the pool's capacity (frame_bytes()). Rows stay tightly
   /// packed (stride = width), the color planes after the luminance.
   void resize(int width, int height, PixelFormat format = PixelFormat::Gray8);
-  /// Turns the image clockwise by `degrees` (0, 90, 180, 270), its colors too, and `info().roi` with it
-  /// (on a sensor of `sensor_width` × `sensor_height` as it was). Only the source filling a frame may.
-  void rotate(int degrees, int sensor_width, int sensor_height);
+  /// Corrects the image for how its camera is mounted, in one pass: turns it clockwise by `degrees` (0, 90, 180, 270), then flips
+  /// it left to right when `mirror`, its colors too, and `info().roi` with it (on a sensor of `sensor_width` × `sensor_height`
+  /// as it was). Only the source filling a frame may.
+  void correct(int degrees, bool mirror, int sensor_width, int sensor_height);
 
  private:
   friend class FramePool;

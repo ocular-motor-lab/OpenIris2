@@ -1953,8 +1953,16 @@ long, what to ask the subject).
 
 ### 8.9 The camera calibration
 
+**The pipeline never sees a mirror.** Every image the views, the steps, the recordings and the models see is as if a virtual
+camera saw the eye directly. A camera behind a hot mirror gets its frames flipped left to right before anything sees them, in the same
+pass as its `rotation` (`Frame::correct`: turned, then flipped, one copy; the frame says both in its `FrameInfo`), so no model, step or
+overlay has a mirrored branch: the pupil moves left in the image when the eye turns to the subject's right, the subject's left is the image's
+right, the torsion is clockwise as displayed in that image, and the nasal corner of the left eye is the image's left. A camera's pose and lens
+describe the corrected image: the stored numbers are the plain camera's (its body's right is its image's right); where a mirror puts a
+virtual camera is #97's. [D519](../decisions/519-the-pipeline-never-sees-a-mirror.md)
+
 **The rig is the setup's; the eye model is the subject's.** The **rig**: each camera's lens, whether
-it sees the eye through a mirror, where it is relative to where an eye usually is, what it's fixed to
+its frames arrive flipped (it sees the eye through a mirror), where it is relative to where an eye usually is, what it's fixed to
 (the head or the world), and the lights; the same for every subject, typed in once or the source's.
 The **eye model**, fitted each session: where this subject's eye is relative to the camera (so the
 pixel size at the eye and the camera's direction seen from it), the globe, the cornea and kappa,
@@ -1962,9 +1970,8 @@ starting from where the rig says an eye usually is. The iris's true width is the
 (the typical width, [8.13](#813-the-iris-as-it-looks-found-at-calibration-set-by-hand)). [D79](../decisions/079-the-rig-and-the-subject.md)
 
 **The settings** (`rig.hpp`), declared with the source's cameras: for each camera, `rig.camera<N>.*`,
-`fixed_to` (`head` or `world`), `mirror`, `rotation` (0, 90, 180 or 270°: how the camera is mounted. The engine turns its frames clockwise by it before anything sees them: the views, the steps, the recordings (a recording plays back with 0: its frames are already turned). Every other number of the camera, the mirror, the pose, the roll, the lens and the sensor's size, describes the image as turned; `roll` is the small turn a calibration finds and never turns the image. While tracking it changes the data the steps run on (SPEC 7.3); not while recording. A rotated camera's hardware ROI stays in its sensor's axes, so it can't be moved from the Cameras view, and *Center eye* is off for it), its pose in the rig's frame (`x`, `y`, `z`: mm forward, to
-the subject's left and up from the point between the eyes, the head at rest; through a mirror, the
-camera's image in it; `yaw`, `pitch`: where its axis points, Fick angles with the subject's signs,
+`fixed_to` (`head` or `world`), `mirror` (the frames arrive flipped left to right: the engine flips them back, in the pass that applies the rotation, before anything sees them; a recording plays back with it off: its frames are already flipped back), `rotation` (0, 90, 180 or 270°: how the camera is mounted. The engine turns its frames clockwise by it before anything sees them: the views, the steps, the recordings (a recording plays back with 0: its frames are already turned). Every other number of the camera, the pose, the roll, the lens and the sensor's size, describes the image as turned and flipped back; `roll` is the small turn a calibration finds and never turns the image. While tracking, a change of either changes the data the steps run on (SPEC 7.3) and forgets the models; not while recording. A rotated or flipped camera's hardware ROI stays in its sensor's axes, so it can't be moved from the Cameras view, and *Center eye* is off for a rotated one), its pose in the rig's frame (`x`, `y`, `z`: mm forward, to
+the subject's left and up from the point between the eyes, the head at rest; `yaw`, `pitch`: where its axis points, Fick angles with the subject's signs,
 SPEC 9.3, yaw 180 facing the subject; `roll`, the image's turn,
 [8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft)), its lens (`focal_length`, `pixel_size`, `principal_x`,
 `principal_y`, `k1`, `k2`, `k3`, `p1`, `p2`, as OpenCV's, at their defaults (no distortion, the
@@ -1979,7 +1986,7 @@ Each eye sees a camera from its own side and distance, worked out from the camer
 the eye is (a typical head's, else the head model's): nothing typed is from an eye. The rendered
 eyes' presets place their cameras facing the eye they see, aimed at its pupil looking straight
 ahead (`camera_facing()`); with nothing kept or given, a camera faces the eye it sees (a typical
-head's) at 50 mm through a mirror, an 8 mm lens on 3.45 µm pixels (`default_camera_rig()`). **The
+head's) at 50 mm, its frames flipped (a mirror), an 8 mm lens on 3.45 µm pixels (`default_camera_rig()`). **The
 pixel size at the eye** is a pinhole's at the pupil, `pixel_size × (distance − pupil distance) /
 focal_length` (`CameraRig::mm_per_px(depth)`), `distance` from the camera to that eye's center
 and the pupil's distance the eye's (the eye model's; the default eye's, 10.4 mm, where eyes usually
@@ -2026,8 +2033,8 @@ procedures, by the iris and with the printed dot grid (the old OpenIris's camera
 *Not built:*
 
 - **From the device:** a headset's own calibration of its cameras ([VARJO-SPEC](VARJO-SPEC.md)
-  question 6). **The mirror checked by a grid:** the pupil moving left or right as the eye turns to
-  the subject's right says it. Neither asked for yet.
+  question 6). **The mirror checked by the images:** the pupil moving right in the corrected image as the eye turns to
+  the subject's right says the setting is wrong; the printed grid does check it: a grid that looks mirrored in the corrected image says Mirror is set wrong. Neither asked for yet.
 
 #### 8.9.1 The lights
 
@@ -2510,8 +2517,8 @@ A camera, the head and an eye are each a pose and position, all related by matri
 - **One representation** (`geometry.hpp`): every rigid transform is a `Pose`, a
   rotation (a unit quaternion) and a translation, named by the frames it joins (`a_from_b`), composed
   by product and inverted, nothing else turning or moving a point; each camera is a `Camera`, its
-  pose and its `Intrinsics` (a pinhole with square pixels: the focal length in px, the lens's center,
-  and whether the image is mirrored); one vector type, `Vec3`, with its arithmetic. The head's pose,
+  pose and its `Intrinsics` (a pinhole with square pixels: the focal length in px and the lens's center, in the image as the
+  pipeline sees it); one vector type, `Vec3`, with its arithmetic. The head's pose,
   the slip of what's on the head, the rig's cameras (`rig_camera`, `rig_from_camera`) and the head
   from a face's pose are all of them. Angles are only where
   a person types them (the rig's yaw, pitch and roll) or reads them (Fick gaze, torsion, the slip's
@@ -2525,7 +2532,7 @@ A camera, the head and an eye are each a pose and position, all related by matri
   the rig, moved by the slip; head ← globe where the calibration put it.
 - **The camera seen from the globe** (its direction, roll and distance) is one function,
   `camera_from_globe`, from the camera's pose in the head's frame, for the fits and for the globe
-  each frame. Its roll comes from the pose's own image axes, a mirror's included.
+  each frame. Its roll comes from the pose's own image axes (its body's right is its image's right: the frames are flipped back).
 - **The fits in the head's frame** (`in_head`): each eye's targets (its own direction to each) and
   its camera seen from it are turned into the axes of the head the calibration finds. That head
   comes from both eyes' places, so a fit runs in the head the last calibration found (else where
@@ -2761,12 +2768,11 @@ targets (`place_eye_targets`), the app's gaze dots. `head.reference`'s model, th
 goggle's camera has its 31.5 mm or so to the side in its place): `x`, `y`, `z` (mm, the rig's frame)
 and its orientation, Fick angles with the subject's signs as the camera's own (SPEC 9.3): `yaw` and
 `pitch` of its axis (yaw + to the subject's right, pitch + up; 180 faces the subject), then `roll`
-about it, + clockwise as the camera sees. Roll is part of the orientation like the other two;
-through a mirror the image is then mirrored. An eye's distance, direction and image turn from its
+about it, + clockwise as the camera sees. Roll is part of the orientation like the other two. An eye's distance, direction and image turn from its
 camera are worked out from the pose. `CameraRig` holds `x`, `y`, `z`, `yaw`, `pitch` and `roll`
 (`rig.camera<N>.*`, kept so in `rigs.json`: `position`, `yaw`, `pitch`, `roll`).
 `camera_body_axes()` turns the angles into the camera body's axes (its axis, its image's right and
-down before any mirror) and `set_camera_orientation()` back; `rig_camera_pose()` adds the mirror.
+down) and `set_camera_orientation()` back.
 `eye_view()` works out everything an eye sees of its camera from the pose and where a typical head's
 eye is (`camera_from_globe()`: its direction, distance and image turn, and the pixel size there,
 `CameraRig::mm_per_px(distance)`), so a camera reads the same with or without the sensor's size.
@@ -2835,7 +2841,7 @@ procedures were run. [D247](../decisions/247-the-cameras-stage.md)
   `OpenIris-calibration-targets.pdf` on its website (`kTargetPdfUrl`, `dot_grid.hpp`): three sizes
   of grid (A 1 mm pitch, B 1.5 mm, C 0.75 mm), each a pair for the two eyes 63 mm apart, missing
   dots at each grid's center (where the pupil goes) saying which grid and whose, so swapped cameras
-  and a mirror the rig doesn't say are caught, and two 150 mm rulers for the printer's scale.
+  and a Mirror set wrong (the grid looks mirrored in the corrected image) are caught, and two 150 mm rulers for the printer's scale.
   **Its view** takes the gaze field's place, in three steps. *What's needed*: the old manual's
   page, the PDF's link, the rulers as measured, the eye's center behind the page (10 mm), and the
   distance from the camera to the page, assumed only when every view is at one position (the rig's
@@ -2845,7 +2851,7 @@ procedures were run. [D247](../decisions/247-the-cameras-stage.md)
   where the head model has it), fitted at once (`camera_by_target`, `fit_with_priors`): the focal
   length (held at what the dots' size gives at the distance assumed with one position), k1, the
   camera's distance and direction from the eye's center, and its turn; kept, the lens's center and
-  the pixels' shape (square), which a view this narrow can't measure, the mirror, what it's fixed
+  the pixels' shape (square), which a view this narrow can't measure, the mirror setting, what it's fixed
   to and the sensor's size. Shown with their error: the fit's RMS (px, and µm at the page), each
   view's, and each number's standard error from the residuals (each dot's error independent: a lower
   bound). *Apply* sets every camera, `board`, all or none, in the profile's rig and logged, and
@@ -2853,7 +2859,7 @@ procedures were run. [D247](../decisions/247-the-cameras-stage.md)
   round blobs, each center weighted by its darkness, numbered by walking the lattice) and the fit
   are the core's. k1 is kept in the rig; nothing reads the distortion yet. On grids ray-traced
   through a known camera, blurred and noisy (`test_camera_target.cpp`): the focal length within
-  0.01 %, the distance within 0.01 mm, the direction within 0.002°, through a mirror or not. Not yet
+  0.01 %, the distance within 0.01 mm, the direction within 0.002°. Not yet
   tried on a printed page. [D249](../decisions/249-with-the-printed-dot-grid.md)
 - **How it's known is read, not typed:** Settings · Rig says it in words ("Calibration typed in",
   "approximated by the iris's size", "with the printed dot grid", "Not calibrated"), for the whole
@@ -2979,7 +2985,10 @@ have is their belief. [D289](../decisions/289-simulators-take-eye-and-rig-from-s
 
 **How the rendered eyes draw the rig.** The source is handed the rig in `open()`, which Start calls: it reads each camera's pose, lens, mirror and
 sensor, the lights and `rig.camera<N>.sees` from the settings' snapshot (`hand_rig`) into its parameters, once, and draws from those until the next
-Start. A source that has not been opened and is asked for a picture (an idle *Center eye*) takes the rig the first time it is asked. The count is the
+Start. **A camera behind a mirror gets a mirrored picture**, the world as the rig says it at Start, as hardware would give it; the tracker's live flip
+(`rig.camera<N>.mirror`, 8.9) corrects it, so a change of `mirror` while tracking shows in the pipeline at once and in the picture the source draws
+only at the next Start, like any rig change in a simulation (a mismatch shows until restart). The Rig tab's previews (`rendered_rig_preview`) show
+the picture the app shows later, the mirror's flip already undone (nobody looks at the raw one), so a change of Mirror does not change the preview. A source that has not been opened and is asked for a picture (an idle *Center eye*) takes the rig the first time it is asked. The count is the
 factory's, as for every source (a profile's `rig.cameras`, else 2). Each camera is drawn at its pose (the preview's posed camera,
 `rendered_rig_preview`, is the same path: it hands one camera and the rig's lights), with its focal length in pixels on the renderer's pixels,
 **its own sensor** (`rig.camera<N>.sensor_width|height`; `source.rendered.width|height` for a camera that gives none), **the eyes it draws** (its
@@ -4567,7 +4576,7 @@ Per view:
 - `oi/eyelids/opening` ([SPEC 10.5](SPEC.md#105-eyelids)): each lid's y at the pupil's column and
   the opening, px (closed, the gap the lashes leave); on an eye model, in degrees too (24.10).
 - `oi/eyelids/landmarks`: **the lids' shape as three points each:** the eye's two corners, shared
-  (which is inner follows the eye and the rig's mirror), and the upper lid's highest point and the
+  (which is inner follows the eye: the image is a camera facing it), and the upper lid's highest point and the
   lower lid's lowest. The corners are where the lids' parabolas meet, held as their median over 2 s,
   since they're fixed on the head while one frame's estimate wanders; outside the image, they're
   extrapolated. [D137](../decisions/137-the-lids-shape-as-three-points.md)
