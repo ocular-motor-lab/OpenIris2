@@ -26,6 +26,7 @@
 
 #include <nlohmann/json_fwd.hpp>
 
+#include "openiris/eye_population.hpp"
 #include "openiris/frame.hpp"
 #include "openiris/frameset.hpp"
 #include "openiris/registry.hpp"
@@ -209,6 +210,8 @@ struct RigPreviewRequest {
   CameraRig camera;  ///< Its lens, mirror and place (focal_px: in an image pixel's, once scaled).
   RigShared shared;  ///< The lights, where the eyes are.
   bool left = false, right = false;  ///< The eyes it sees.
+  std::string population_name;       ///< The subject's kind of eye (`subject.population`), drawn in the preview.
+  EyePopulation population;          ///< Its globe, with the subject's edits (`population_of`).
   double display_distance = kDefaultDisplayDistanceMm;  ///< mm: where the eyes look, straight ahead.
   int width = 320, height = 240;     ///< The image: the camera's sensor, scaled.
 };

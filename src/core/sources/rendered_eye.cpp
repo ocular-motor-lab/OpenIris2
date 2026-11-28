@@ -1532,6 +1532,11 @@ RigPreviewImage rendered_rig_preview(const RigPreviewRequest& q) {
   p.ipd = kTypicalEyeDistanceMm;  // the preview's eyes: a typical head's (PLUGINS-SPEC 8.14)
   p.given = true;
   p.given_cameras = 1;
+  // The eye drawn is the subject's, as the live source draws it.
+  if (!q.population_name.empty()) {
+    p.population = q.population_name;
+    p.geometry = EyeSurfaces::from_population(q.population);
+  }
   auto& cam = p.cameras[0];
   pose_camera(cam, q.camera, false);
   cam.width = p.width;  // the image the preview asked for (the camera's lens is scaled to it)

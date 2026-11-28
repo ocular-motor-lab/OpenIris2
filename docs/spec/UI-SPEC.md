@@ -208,7 +208,7 @@ on it. Settings that are one thing (a rectangle, a range) are one row
   the **Camera type** (the profile's type's title, read only: one type for all the cameras, chosen with the profile), how many
   cameras there are, **Add camera** (one more, the last, as the declared default camera: 50 mm in front of its eye, through a mirror) and **Remove camera** (the last; the others keep
   their numbers), both off while tracking and while a file plays (its cameras are the file's) and at the type's limits (the synthetic eyes
-  two, a headset two, a webcam one), with the reason on hover. To start from another rig, copy its profile. Then a **Camera calibration** card: how the
+  two, a headset two, a webcam one), with the reason on hover. To start from another rig, copy its profile. The Rig tab's text says that a camera or a light that sees the eye through a mirror is placed at its virtual position (the mirror's image of it). Then a **Camera calibration** card: how the
   cameras are known, said for the whole rig, the two ways to calibrate every camera at once (*By
   the iris*, *With the printed dot grid*, [12](#12-calibrate)) and **Forget**; when tracking is
   stopped, a way starts tracking itself and opens in Calibrate once a frame is in (the eye
@@ -961,7 +961,7 @@ without knowing the stage:
 - **Circle:** the setting as a circle's radius, diameter or area.
 - **Range:** the smallest and largest circles of a range set by two settings, each a radius,
   diameter or area. The end being changed is bold, the other faint.
-- **Zoom:** a window of the image around a place, magnified in the corner of the image farthest from it, one pixel a square (nearest, not smoothed), with its place
+- **Zoom:** a window of the image around a place, magnified in the image's bottom right corner (always, so it does not jump about), one pixel a square (nearest, not smoothed), with its place
   boxed on the image. The place is a point output the preview names (P4), else a second one (where P4 should be, on a frame that has none: when the level is
   most wanted); no place, nothing is drawn. The pixels above a level are tinted, the level a number a step gives for the frame (`dpi/p4`'s `level`), read from
   the sample, not worked out in the interface, so a level that follows the frame's brightness is drawn as the step used it; the pixels the step leaves out of

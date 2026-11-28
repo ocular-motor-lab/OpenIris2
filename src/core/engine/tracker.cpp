@@ -3118,6 +3118,10 @@ Json Tracker::rig_preview(int camera, int width) const {
   q.camera = camera_rig(*snap, camera);
   q.shared = rig_shared(*snap);
   q.display_distance = target_distance(*snap);
+  if (const int i = snap->index_of(kSubjectPopulation); i >= 0) {
+    if (const auto* t = std::get_if<std::string>(&snap->value(i))) q.population_name = *t;
+  }
+  q.population = population_of(*snap);
   // The sensor, scaled to the width asked for: each image pixel is that many sensor pixels.
   const double scale = std::clamp(width, 32, 1024) / static_cast<double>(sensor_w);
   q.width = std::max(16, static_cast<int>(std::lround(sensor_w * scale)));

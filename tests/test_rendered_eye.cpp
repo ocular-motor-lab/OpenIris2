@@ -1591,3 +1591,29 @@ TEST_CASE("rendered eyes: a look darkens the sclera, dims and flattens the iris,
     CHECK(pixels(*a.frame) != base);
   }
 }
+
+TEST_CASE("rig.preview: a camera's mirror flips its image left to right, and nothing else", "[rendered][rig]") {
+  RigPreviewRequest q;
+  q.camera = default_camera_rig(0);
+  q.camera.mirror = false;
+  q.camera.focal_px = 400;
+  q.left = true;
+  q.width = 160;
+  q.height = 120;
+  const RigPreviewImage plain = rendered_rig_preview(q);
+  q.camera.mirror = true;
+  const RigPreviewImage mirrored = rendered_rig_preview(q);
+  REQUIRE(plain.width == 160);
+  REQUIRE(mirrored.width == 160);
+  REQUIRE(plain.pixels.size() == mirrored.pixels.size());
+  REQUIRE(plain.pixels != mirrored.pixels);
+  long off = 0;
+  for (int r = 0; r < plain.height; ++r) {
+    for (int c = 0; c < plain.width; ++c) {
+      const int a = plain.pixels[static_cast<std::size_t>(r) * plain.width + c];
+      const int b = mirrored.pixels[static_cast<std::size_t>(r) * plain.width + (plain.width - 1 - c)];
+      off += std::abs(a - b) > 8;
+    }
+  }
+  CHECK(off < plain.width * plain.height / 100);
+}
