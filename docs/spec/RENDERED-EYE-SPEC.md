@@ -227,7 +227,7 @@ pixel centers at integers, x right, y down, the principal point at the sensor's 
 seeing the eye through a **hot mirror** sees a mirrored image: it is rendered as a camera at the
 mirror image of its position (its virtual position, in front of the eye), with the image flipped
 left to right, as hardware would give it, when the source draws the rig's camera (a given camera); the tracker flips it back before anything sees it (PLUGINS-SPEC 8.9),
-and the ground truth is of the picture as the pipeline sees it. The presets, the tools and the previews draw that picture directly, and the rig a preset makes says `mirror` where its camera
+and the ground truth is of the picture as the pipeline sees it. The presets and the tools draw that picture directly (the Rig tab's previews too: what the app shows later), and the rig a preset makes says `mirror` where its camera
 would be behind one. No lens distortion.
 
 **Presets** (`RenderedEyeParams::setup`, for the tools and tests that draw without a tracker; the source draws the rig's cameras, [6.2](#62-the-rigs-cameras-and-lights)); azimuth and elevation are where the camera is, as seen from

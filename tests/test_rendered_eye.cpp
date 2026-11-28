@@ -1592,7 +1592,7 @@ TEST_CASE("rendered eyes: a look darkens the sclera, dims and flattens the iris,
   }
 }
 
-TEST_CASE("rig.preview: a camera's mirror leaves its preview alone: the preview is the picture the pipeline sees", "[rendered][rig]") {
+TEST_CASE("rig.preview: the preview is what the app shows later, the mirror's flip already undone: a camera's mirror leaves it alone", "[rendered][rig]") {
   RigPreviewRequest q;
   q.camera = default_camera_rig(0);
   q.camera.mirror = false;
@@ -1605,6 +1605,5 @@ TEST_CASE("rig.preview: a camera's mirror leaves its preview alone: the preview 
   const RigPreviewImage behind_mirror = rendered_rig_preview(q);
   REQUIRE(plain.width == 160);
   REQUIRE(behind_mirror.width == 160);
-  // A mirror's flip is undone in the frames before anything sees them (PLUGINS-SPEC 8.9), so the preview of the same pose is the same picture.
   CHECK(plain.pixels == behind_mirror.pixels);
 }

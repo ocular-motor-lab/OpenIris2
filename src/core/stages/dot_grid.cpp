@@ -374,6 +374,10 @@ bool find_dot_grid(const std::uint8_t* gray, int width, int height, int stride, 
       const Index d = sub(i, f->h);
       i = {dot(d, f->u), -dot(d, f->v)};
     }
+    // Printed right and up in the image (y down): right × up is negative unless it's mirrored.
+    const Point right{steps.a.x * f->u[0] + steps.b.x * f->u[1], steps.a.y * f->u[0] + steps.b.y * f->u[1]};
+    const Point up{steps.a.x * f->v[0] + steps.b.x * f->v[1], steps.a.y * f->v[0] + steps.b.y * f->v[1]};
+    out.mirrored = right.x * up.y - right.y * up.x > 0;
     out.fiducial = true;
     out.grid = f->grid;
     out.eye = f->eye;
@@ -393,6 +397,7 @@ nlohmann::json to_json(const DotGridFound& g) {
   return {{"grid", g.grid >= 0 ? nlohmann::json(kGrids[static_cast<std::size_t>(g.grid)].name) : nlohmann::json()},
           {"eye", g.eye == 0 ? nlohmann::json("left") : g.eye == 1 ? nlohmann::json("right") : nlohmann::json()},
           {"fiducial", g.fiducial},
+          {"mirrored", g.mirrored},
           {"center", {g.center.x, g.center.y}},
           {"pitch_px", g.pitch_px},
           {"dots", std::move(dots)}};
@@ -412,6 +417,7 @@ bool from_json(const nlohmann::json& j, DotGridFound& g) {
     g.eye = eye == "left" ? 0 : eye == "right" ? 1 : -1;
     g.fiducial = j.value("fiducial", false) && g.grid >= 0 && g.eye >= 0;
     if (const auto& c = j.value("center", nlohmann::json()); c.is_array() && c.size() == 2) g.center = {c[0].get<double>(), c[1].get<double>()};
+    g.mirrored = j.value("mirrored", false);
     g.pitch_px = j.value("pitch_px", 0.0);
   } catch (const nlohmann::json::exception&) {
     return false;

@@ -238,7 +238,7 @@ TEST_CASE("the printed target: every view at one position assumes the distance")
   CHECK(fit.rig.sensor_width == kSensorW);  // the frame's, the rig not saying
 }
 
-TEST_CASE("the printed target: swapped cameras and mixed grids noticed") {
+TEST_CASE("the printed target: swapped cameras, a mirror set wrong and mixed grids noticed") {
   const CameraRig left = true_camera(0);
   std::string why;
   TargetFit fit;
@@ -248,6 +248,20 @@ TEST_CASE("the printed target: swapped cameras and mixed grids noticed") {
     const std::vector<TargetView> views{view(true_camera(1), printed_grids()[0], 1, 0.0)};
     CHECK_FALSE(camera_by_target(was, 0, kSensorW, kSensorH, views, TargetOptions{}, fit, why));
     CHECK_THAT(why, ContainsSubstring("swapped"));
+  }
+  // The image mirrored after the rig's flip: Mirror is set wrong, and the grid says so.
+  {
+    const Window w;
+    auto gray = render(true_camera(0), w, printed_grids()[0], 0, 0.0);
+    for (int r = 0; r < w.height; ++r) std::reverse(gray.begin() + r * w.width, gray.begin() + (r + 1) * w.width);
+    TargetView flipped;
+    REQUIRE(find_dot_grid(gray.data(), w.width, w.height, w.width, w.x, w.y, flipped.grid));
+    CHECK(flipped.grid.mirrored);
+    CHECK_THAT(target_problem(flipped.grid, 0), ContainsSubstring("Mirror"));
+    CHECK_FALSE(view(left, printed_grids()[0], 0, 0.0).grid.mirrored);
+    const std::vector<TargetView> views{flipped};
+    CHECK_FALSE(camera_by_target(was, 0, kSensorW, kSensorH, views, TargetOptions{}, fit, why));
+    CHECK_THAT(why, ContainsSubstring("Mirror"));
   }
   // A and B in the views of one camera.
   {

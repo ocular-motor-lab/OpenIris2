@@ -1501,7 +1501,7 @@ CameraRig rendered_camera_rig(const RenderedEyeParams& p, int camera) {
 
 namespace {
 /// A pose's axes as the rendered camera draws them. `arrives`: as the camera's frames arrive (a mirror's flip not yet undone: the picture is
-/// mirrored when the rig says the camera is behind a mirror, which the tracker then flips back); not: as the pipeline sees them (a preview).
+/// mirrored when the rig says the camera is behind a mirror, which the tracker then flips back); not: as the pipeline sees them.
 void pose_camera(RenderedCameraParams& cam, const CameraRig& rig, bool arrives) {
   const oi::Camera c = rig_camera(rig);
   cam.mirror = arrives && rig.mirror;
@@ -1538,7 +1538,7 @@ RigPreviewImage rendered_rig_preview(const RigPreviewRequest& q) {
     p.geometry = EyeSurfaces::from_population(q.population);
   }
   auto& cam = p.cameras[0];
-  pose_camera(cam, q.camera, false);
+  pose_camera(cam, q.camera, false);  // what the app shows later: the picture with the mirror's flip undone
   cam.width = p.width;  // the image the preview asked for (the camera's lens is scaled to it)
   cam.height = p.height;
   cam.sees_left = q.left;

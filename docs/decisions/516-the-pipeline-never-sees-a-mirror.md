@@ -9,7 +9,7 @@ directly. A camera behind a hot mirror gets its frames flipped left to right in 
 one copy), so `rig.camera<N>.mirror` is read by the tracker's grab loop and nothing else in the pipeline. The model's mirrored branches are deleted:
 `Camera::lens.mirrored`, `image_right()`, `EyeCamera::direct_view` and the `direct` argument of `camera_from_globe`, `camera_seen_along` and
 `eye_camera_of_axes`, the `mirrored` key of the eye model's camera, the torsion's sign by mirror, the eyelids' nasal side by mirror, the dot grid's
-`mirrored` and the check against the rig, the mirror of the nose in the views.
+the check of the grid against the rig's `mirror` input (it stays, as a check of the setting: below), the mirror of the nose in the views.
 
 Details Claude chose:
 
@@ -23,8 +23,9 @@ Details Claude chose:
   frame corrected by what the camera no longer has is dropped. A recording stores the corrected frames and plays back with `rotation` 0 and `mirror` off.
 - **The rendered eyes draw the world as the rig says at Start** (a camera with `mirror` gets a mirrored picture, as hardware would), and the tracker's
   flip corrects it; a mismatch after a live change shows until restart, like any rig change in a simulation (8.15). The Rig tab's previews draw the
-  corrected picture, what the pipeline sees.
-- **The printed grid no longer says "the grid looks mirrored".** That check compared the image with the rig's mirror; with the flip in the frames it
-  has nothing left to compare, and a mismatch shows as the N on the wrong side (the nose overlay) and as a poor fit. The Rig tab's 3D graphic still
-  draws a camera behind a mirror dashed: it is the physical rig, which #97 replaces by real mirror positions.
+  picture the app shows later, the flip already undone (the PI, 2026-11-27: nobody looks at the raw picture).
+- **The printed grid still catches a wrong Mirror.** `DotGridFound::mirrored` stays and `target_problem` no longer takes the rig's mirror: in the
+  corrected image the grid must not look mirrored, so one that does says "check Mirror in Settings, Rig" (on for a camera behind a mirror, off for one
+  facing the eye). The nose overlay says the same by its side. The Rig tab's 3D graphic still draws a camera behind a mirror dashed: it is the
+  physical rig, which #97 replaces by real mirror positions.
 - Not here: real mirror positions, the virtual-camera function, lights behind the mirror, the 3D path (#97).

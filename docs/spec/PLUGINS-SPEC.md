@@ -2034,7 +2034,7 @@ procedures, by the iris and with the printed dot grid (the old OpenIris's camera
 
 - **From the device:** a headset's own calibration of its cameras ([VARJO-SPEC](VARJO-SPEC.md)
   question 6). **The mirror checked by the images:** the pupil moving right in the corrected image as the eye turns to
-  the subject's right says the setting is wrong; the printed grid's check of it is gone with the model's mirrored branch. Neither asked for yet.
+  the subject's right says the setting is wrong; the printed grid does check it: a grid that looks mirrored in the corrected image says Mirror is set wrong. Neither asked for yet.
 
 #### 8.9.1 The lights
 
@@ -2841,7 +2841,7 @@ procedures were run. [D247](../decisions/247-the-cameras-stage.md)
   `OpenIris-calibration-targets.pdf` on its website (`kTargetPdfUrl`, `dot_grid.hpp`): three sizes
   of grid (A 1 mm pitch, B 1.5 mm, C 0.75 mm), each a pair for the two eyes 63 mm apart, missing
   dots at each grid's center (where the pupil goes) saying which grid and whose, so swapped cameras
-  are caught, and two 150 mm rulers for the printer's scale.
+  and a Mirror set wrong (the grid looks mirrored in the corrected image) are caught, and two 150 mm rulers for the printer's scale.
   **Its view** takes the gaze field's place, in three steps. *What's needed*: the old manual's
   page, the PDF's link, the rulers as measured, the eye's center behind the page (10 mm), and the
   distance from the camera to the page, assumed only when every view is at one position (the rig's
@@ -2988,7 +2988,7 @@ sensor, the lights and `rig.camera<N>.sees` from the settings' snapshot (`hand_r
 Start. **A camera behind a mirror gets a mirrored picture**, the world as the rig says it at Start, as hardware would give it; the tracker's live flip
 (`rig.camera<N>.mirror`, 8.9) corrects it, so a change of `mirror` while tracking shows in the pipeline at once and in the picture the source draws
 only at the next Start, like any rig change in a simulation (a mismatch shows until restart). The Rig tab's previews (`rendered_rig_preview`) show
-the corrected picture: what the pipeline sees. A source that has not been opened and is asked for a picture (an idle *Center eye*) takes the rig the first time it is asked. The count is the
+the picture the app shows later, the mirror's flip already undone (nobody looks at the raw one), so a change of Mirror does not change the preview. A source that has not been opened and is asked for a picture (an idle *Center eye*) takes the rig the first time it is asked. The count is the
 factory's, as for every source (a profile's `rig.cameras`, else 2). Each camera is drawn at its pose (the preview's posed camera,
 `rendered_rig_preview`, is the same path: it hands one camera and the rig's lights), with its focal length in pixels on the renderer's pixels,
 **its own sensor** (`rig.camera<N>.sensor_width|height`; `source.rendered.width|height` for a camera that gives none), **the eyes it draws** (its

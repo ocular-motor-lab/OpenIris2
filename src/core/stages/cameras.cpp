@@ -166,6 +166,10 @@ bool iris_on(const HeldImage& image, const Point& pupil, double pupil_radius, st
 
 std::string target_problem(const DotGridFound& grid, int eye) {
   if (!grid.fiducial) return "the grid's center (the missing dots) isn't in view, or isn't clear";
+  // The frames are flipped back for a camera behind a mirror: a grid that still looks mirrored says Mirror is set wrong.
+  if (grid.mirrored) {
+    return "the grid looks mirrored in the image the pipeline sees: check Mirror in Settings, Rig (on for a camera behind a mirror, off for one facing the eye)";
+  }
   if (eye >= 0 && grid.eye != eye) {
     return std::string("it sees the ") + eye_key(grid.eye) +
            " eye's grid: are the cameras swapped (or the page upside down)?";
