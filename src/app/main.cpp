@@ -2608,7 +2608,7 @@ class App {
         ui::tooltip("%s", "Drag to turn it, Ctrl (Cmd) and scroll to zoom, right-drag to move it, double-click to see it all.\nHead-fixed "
                         "parts move with the head; world-fixed ones stay (a ring marks a light fixed to the world).\n\nx forward, y left, z up, from the point between "
                         "the eyes; L and R the typical head's eyes; the numbered boxes are the cameras (the tab is the image's up, the pyramid what it sees; dashed: "
-                        "its image in a mirror), the cones the lights (their axis, and the angle where their intensity is half).\nA camera's yaw + is toward the subject's "
+                        "its image in a mirror: place a camera or a light behind a mirror at its virtual position), the cones the lights (their axis, and the angle where their intensity is half).\nA camera's yaw + is toward the subject's "
                         "right, pitch + up (yaw 180 faces the subject), roll + clockwise as it sees; a light points the same way.");
       }
     }
@@ -3721,7 +3721,9 @@ class App {
                       "every subject, part of the profile (save it to keep a change; a built-in profile, Save as…). The "
                       "eyes are drawn where they usually are: no subject's sit exactly there. Each eye's direction to "
                       "a target is worked out from here, and the eye model fits where this subject's eye is in its "
-                      "camera, starting from here. To start from a rig like another, copy its profile.");
+                      "camera, starting from here. A camera or a light that sees the eye through a mirror is placed where it "
+                      "appears to be, its virtual position (the mirror's image of it), not where it really is. To start "
+                      "from a rig like another, copy its profile.");
     ImGui::PopTextWrapPos();
     ImGui::Spacing();
     const ImVec2 avail = ImGui::GetContentRegionAvail();
