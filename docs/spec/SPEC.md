@@ -510,7 +510,7 @@ The OpenCV convention:
 ### 9.2 3D frames (calibrated data)
 
 **Right-handed, x forward, y to the subject's right, z down:** the aerospace body frame
-([D514](../decisions/514-frame-is-x-forward-y-right-z-down.md)). The right-hand rule is then the subject's rule (see [9.3](#93-rotations)): a turn
+([D515](../decisions/515-frame-is-x-forward-y-right-z-down.md)). The right-hand rule is then the subject's rule (see [9.3](#93-rotations)): a turn
 about z (down) is to the right, about y (right) is up, about x (forward) is clockwise as the subject sees.
 Up is −z and the subject's left is −y.
 
@@ -538,7 +538,7 @@ below the eye is z = +30; to the subject's right of it, y = +); the angles peopl
   trackers alike, with no negation: **positive = rightward, upward and clockwise, from the subject's point
   of view** (z: yaw, horizontal; y: pitch, vertical; x: roll, torsion). See
   [outputs/README.md](../outputs/README.md#euler-angles).
-  [D515](../decisions/515-angles-from-the-quaternion-one-module.md)
+  [D516](../decisions/516-angles-from-the-quaternion-one-module.md)
 - **An eye's line of sight** is a unit vector in the head frame (`oi/eye/direction`), and **gaze** is the same line in the world frame
   (`oi/gaze`), always: the head's orientation times the eye's. There's no separate "up" vector: it follows
   from the quaternion.
@@ -913,7 +913,7 @@ the computer's own, beside them: the rig, the folders, the plugins turned on, de
   built-in one.
 - **Rig** settings belong to the computer and its cameras, never to a profile: each camera's lens,
   mirror, place and lights, kept for each camera on this computer (Teledyne cameras by serial),
-  from the source when it knows its geometry, else defaults
+  from the declared defaults until set
   ([PLUGINS-SPEC 8.9](PLUGINS-SPEC.md#89-the-camera-calibration)). One profile works on every rig
   of the same type. So do the recordings and profiles folders, and which plugins are on.
 - **Debug mode** (`debug.mode`, off), a system setting of this computer's: while it's on, the

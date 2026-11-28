@@ -68,11 +68,6 @@ class OmlabSource : public FrameSource {
   }
 
   [[nodiscard]] std::string name() const override { return "omlab"; }
-  /// The phone's camera: kept by its model, as a webcam's (the rig, PLUGINS-SPEC 8.9).
-  [[nodiscard]] std::string camera_key(int) const override {
-    return "omlab/" + (rec_.info.is_object() ? rec_.info.value("deviceModel", std::string("phone")) : std::string("phone"));
-  }
-
   [[nodiscard]] std::vector<CameraInfo> cameras() const override {
     const std::string device = rec_.info.is_object() ? rec_.info.value("deviceModel", std::string()) : std::string();
     return {{"OMLab Mobile front camera" + (device.empty() ? std::string() : " (" + device + ")"), FrameRole::Face, width_,

@@ -3065,16 +3065,13 @@ void Tracker::use_source(FrameSourcePtr source) {
   if (pb) restore_aside(*pb, false);
 }
 
-void Tracker::give_rig_from_offers(const FrameSource& source, int from_camera, bool shared, ChangeOrigin origin) {
+void Tracker::give_default_cameras(const FrameSource& source, int from_camera) {
+  // The one declared default (PLUGINS-SPEC 8.15): a camera 50 mm in front of its eye, through a mirror, not calibrated. What it sees is the source's own
+  // fact. Not a person's change: typing a camera's numbers types it in (set_brings), and a default is not typed.
   const int n = static_cast<int>(source.cameras().size());
-  if (shared) {
-    // The eyes a source draws are of a population (PLUGINS-SPEC 8.5.4); one that draws none leaves the setting as it is.
-    if (const std::string population = source.eye_population(); !population.empty()) settings_.set(kSubjectPopulation, population, origin);
-    (void)set_rig_shared(settings_, source.rig_shared().value_or(RigShared{}), origin);
-  }
   for (int c = from_camera; c < n; ++c) {
-    set_camera_rig(settings_, c, source.camera_rig(c).value_or(default_camera_rig(source.eye_seen_by(c))), origin);
-    settings_.set(camera_sees_path(c), camera_view_of(source, c), origin);
+    set_camera_rig(settings_, c, default_camera_rig(source.eye_seen_by(c)), ChangeOrigin::Code);
+    settings_.set(camera_sees_path(c), camera_view_of(source, c), ChangeOrigin::Code);
   }
 }
 
@@ -3177,9 +3174,9 @@ void Tracker::set_camera_count(int cameras) {
   install_source(std::move(source));  // what each camera sees and the rig stay as they are
   const ChangeOrigin origin = CommandRegistry::caller().origin;
   (void)settings_.set(kRigCameras, static_cast<std::int64_t>(cameras), origin);
-  // A camera added is the last, and takes what the type offers for it, once (step 3: the declared defaults).
+  // A camera added is the last, and takes the declared default.
   std::shared_lock lock(source_mutex_);
-  give_rig_from_offers(*source_, was, false, origin);
+  give_default_cameras(*source_, was);
 }
 
 Tracker::CameraTypeNow Tracker::camera_type_now() const {
@@ -6250,16 +6247,15 @@ std::string Tracker::new_profile(const std::string& name, const std::string& typ
   for (const auto& p : profiles()) {
     if (!p.built_in && p.name == name) throw CommandError("a profile named \"" + name + "\" already exists");
   }
-  // From scratch (UI-SPEC 4): the camera type, no steps, every setting its default, and the rig the type offers.
+  // From scratch (UI-SPEC 4): the camera type, no steps, every setting its default, and the declared default camera for each of the type's.
   // Nothing of the setup in use is carried over.
   const Json empty = {{"openiris2_profile", kProfileVersion}, {"name", name}, {"description", ""}, {"source", {{"type", type}}},
                       {"pipeline", {{"frameset", Json::array()}, {"eye", Json::array()}}},
                       {"calibration", Json::array()}, {"analysis", Json::array()}};
   (void)load_profile_content(empty, name, {});
   {
-    // The rig the type gives, once (step 3 of PLUGINS-SPEC 8.15 makes it the declared defaults).
     std::shared_lock lock(source_mutex_);
-    give_rig_from_offers(*source_, 0, true, ChangeOrigin::Code);
+    give_default_cameras(*source_, 0);
   }
   return save_profile(name, "");
 }

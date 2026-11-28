@@ -637,8 +637,7 @@ What the calibrations know about each camera, apart from the subject ([PLUGINS-S
 its lens, whether it sees the eye through a mirror, where it is relative to where an eye usually
 is, its lights, and what it's fixed to. In **Settings · Rig**, drawn in 3D. Kept for each camera on
 this computer (`rigs.json` in the preferences folder: Teledyne cameras by serial number), so every
-profile that uses the camera gets it; a source that knows its geometry (the basic and realistic
-synthetic eyes, a simulated Varjo headset) gives it to start with. Recordings and calibration records keep a
+profile that uses the camera gets it; a camera starts from the declared defaults. Recordings and calibration records keep a
 copy. Per camera, `rig.camera<N>.`:
 
 | Setting | Default | Range | What it does |

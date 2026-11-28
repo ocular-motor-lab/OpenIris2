@@ -1487,12 +1487,6 @@ RenderedEyeParams::RenderedEyeParams() {
   }
 }
 
-std::optional<CameraRig> RenderedEyeSource::camera_rig(int camera) const {
-  const RenderedEyeParams p = params();
-  if (camera < 0 || camera >= rendered_camera_count(p)) return std::nullopt;
-  return rendered_camera_rig(p, camera);
-}
-
 CameraRig rendered_camera_rig(const RenderedEyeParams& p, int camera) {
   const RenderedRig g = rendered_rig(p, camera);
   CameraRig r;
@@ -1579,8 +1573,7 @@ RigPreviewImage rendered_rig_preview(const RigPreviewRequest& q) {
   return out;
 }
 
-std::optional<RigShared> RenderedEyeSource::rig_shared() const {
-  const RenderedEyeParams p = params();
+RigShared rendered_rig_shared(const RenderedEyeParams& p) {
   RigShared shared;
   if (p.given) {
     for (int j = 0; j < p.given_lights; ++j) shared.lights.push_back(p.light[static_cast<std::size_t>(j)]);
@@ -1626,16 +1619,6 @@ std::optional<RigShared> RenderedEyeSource::rig_shared() const {
   return shared;
 }
 
-
-std::string RenderedEyeSource::rig_key() const {
-  const RenderedEyeParams p = params();
-  return std::string("rendered/") + to_string(p.setup) + "/" + to_string(p.rig);
-}
-
-std::string RenderedEyeSource::camera_key(int camera) const {
-  const RenderedEyeParams p = params();
-  return std::string("rendered/") + to_string(p.setup) + "/" + to_string(p.rig) + "/" + std::to_string(camera);
-}
 
 RenderedRig rendered_rig(const RenderedEyeParams& p, int camera) {
   RenderedRig r;

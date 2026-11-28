@@ -502,10 +502,10 @@ int write_eye_model_figure(const std::string& path) {
   model.camera = rig_camera(rig);
   Vec3 light = model.camera.position();
   std::size_t lights = 0;
-  if (const auto shared = RenderedEyeSource(p).rig_shared(); shared && !shared->lights.empty()) {
-    lights = shared->lights.size();
+  if (const RigShared shared = rendered_rig_shared(p); !shared.lights.empty()) {
+    lights = shared.lights.size();
     double nearest = 1e300;
-    for (const RigLight& l : shared->lights) {
+    for (const RigLight& l : shared.lights) {
       const Vec3 v{.x = l.x, .y = l.y, .z = l.z};
       if (norm(v - model.rest_center) < nearest) nearest = norm(v - model.rest_center), light = v;
     }

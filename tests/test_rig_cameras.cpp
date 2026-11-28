@@ -84,23 +84,23 @@ TEST_CASE("rig count: the source is made with the count, and a type that can't h
   CHECK(rig_cameras(t) == 1);
 }
 
-TEST_CASE("rig count: a camera added is the last and takes the type's default placement; the last is removed; nothing is renumbered") {
+TEST_CASE("rig count: a camera added is the last and takes the declared default; the last is removed; nothing is renumbered") {
   Tracker t;
   set_cameras(t, 1);
-  const CameraRig offered = *SyntheticEyeSource(SyntheticParams{}, 2).camera_rig(1);
+  const CameraRig declared = default_camera_rig(SyntheticEyeSource(SyntheticParams{}, 2).eye_seen_by(1));
   t.commands().invoke("settings.set", {{"path", "rig.camera0.x"}, {"value", 77.0}});
   t.commands().invoke("settings.set", {{"path", "rig.camera0.sees"}, {"value", "right eye"}});
   set_cameras(t, 2);
   CHECK(number(t, "rig.camera0.x") == 77.0);  // the camera there was keeps its rig and what it sees
   CHECK(text(t, "rig.camera0.sees") == "right eye");
-  CHECK(camera_rig(*t.settings().snapshot(), 1) == offered);  // the new one, the source's default for it
+  CHECK(camera_rig(*t.settings().snapshot(), 1) == declared);  // the new one, the declared default for its eye
   // Removed, and added again: it starts from the default again, not from what was typed in it.
   t.commands().invoke("settings.set", {{"path", "rig.camera1.x"}, {"value", 99.0}});
   set_cameras(t, 1);
   CHECK(rig_cameras(t) == 1);
   CHECK(number(t, "rig.camera0.x") == 77.0);
   set_cameras(t, 2);
-  CHECK(camera_rig(*t.settings().snapshot(), 1) == offered);
+  CHECK(camera_rig(*t.settings().snapshot(), 1) == declared);
   CHECK(number(t, "rig.camera0.x") == 77.0);
 }
 
@@ -190,7 +190,10 @@ TEST_CASE("rig count: the camera type and its limits are in source.describe, the
   REQUIRE(t.load_profile("Basic synthetic eyes, 250 Hz, noisy").empty());
   CHECK(text(t, "rig.camera0.sees") == "left eye");
   CHECK(text(t, "rig.camera1.sees") == "right eye");
-  CHECK(camera_rig(*t.settings().snapshot(), 1) == *SyntheticEyeSource().camera_rig(1));
+  {
+    const auto cams = SyntheticEyeSource().cameras();  // the profile's own rig values are the synthetic eyes' camera
+    CHECK(camera_rig(*t.settings().snapshot(), 1) == synthetic_camera_rig(1, cams[1].width, cams[1].height));
+  }
   set_cameras(t, 1);
   CHECK(text(t, "rig.camera0.sees") == "left eye");
 }
@@ -241,8 +244,8 @@ TEST_CASE("profile.new: a profile from scratch, the camera type and the rig it g
   CHECK(t.unsaved_changes().empty());  // saved: it is what is in use
   CHECK(text(t, "rig.camera0.sees") == "left eye");
   CHECK(rig_cameras(t) == 2);
-  CHECK(number(t, "rig.camera0.x") == 50.0);  // the type's own, not the 90 of the profile that was in use
-  CHECK(camera_rig(*t.settings().snapshot(), 1) == *SyntheticEyeSource().camera_rig(1));
+  CHECK(number(t, "rig.camera0.x") == 50.0);  // the declared default, not the 90 of the profile that was in use
+  CHECK(camera_rig(*t.settings().snapshot(), 1) == default_camera_rig(1));
   CHECK(number(t, "source.synthetic.noise") == 2.0);  // a default
   const Json steps = t.commands().invoke("pipeline.list");
   CHECK(steps.at("order").size() == 1);  // the source alone
@@ -260,11 +263,12 @@ TEST_CASE("profile.new: a profile from scratch, the camera type and the rig it g
   REQUIRE(t.load_profile("From scratch").empty());
   CHECK(rig_cameras(t) == 2);
 
-  // A camera type with another default: the rendered eyes' (goggles, one per eye), through its own source.
+  // The rendered eyes: the same declared default, with what each camera sees from its own source.
   t.commands().invoke("profile.new", {{"name", "Rendered from scratch"}, {"type", "rendered"}});
   CHECK(t.source()->name() == "rendered");
   CHECK(rig_cameras(t) == 2);
-  CHECK(camera_rig(*t.settings().snapshot(), 0) == *t.source()->camera_rig(0));  // what the type offers, taken once
+  CHECK(camera_rig(*t.settings().snapshot(), 0) == default_camera_rig(t.source()->eye_seen_by(0)));
+  CHECK(rig_shared(*t.settings().snapshot()).lights.empty());  // no lights until the profile gives them
 
   // Refused, with the reason, and nothing changes.
   CHECK_THROWS_WITH(t.commands().invoke("profile.new", {{"name", "From scratch"}, {"type", "synthetic"}}), ContainsSubstring("already exists"));

@@ -97,6 +97,10 @@ struct SyntheticLevels {
   static constexpr int p4_rise = 80;  ///< P4's peak above the pupil.
 };
 
+/// The camera the synthetic eyes are drawn by, for the eye it sees: an eye seen through a mirror, straight ahead, at 150 px per unit sine of a
+/// 10.4 mm pupil sphere (0.0693 mm per pixel at the pupil), at the image's center, exact. Where a test wants the rig of these eyes.
+CameraRig synthetic_camera_rig(int eye, int width, int height);
+
 /// Two cameras, one eye each, at up to 1000 Hz or more.
 class SyntheticEyeSource : public FrameSource {
  public:
@@ -112,10 +116,6 @@ class SyntheticEyeSource : public FrameSource {
   [[nodiscard]] std::optional<CameraReport> report(int camera) const override;
 
   void declare_settings(Settings& settings) override;
-  /// Drawn as an eye seen through a mirror, straight ahead, at 150 px per unit sine of a 10.4 mm
-  /// pupil sphere: 0.0693 mm per pixel at the pupil (PLUGINS-SPEC 8.9).
-  [[nodiscard]] std::optional<CameraRig> camera_rig(int camera) const override;
-  [[nodiscard]] std::string eye_population() const override { return "le-grand"; }  // the typical eye it draws
   void start(Pacing pacing) override;
   void stop() override { stopping_ = true; }
   bool grab(int camera, Frame& frame) override;

@@ -751,23 +751,21 @@ TEST_CASE("rendered eyes: the five cameras stand on a bar below the eyes and sha
   const double forward = 500 * std::cos(15 * kRadPerDeg), below = 500 * std::sin(15 * kRadPerDeg);
   // Every camera's LED, placed from the eye it sees or the point between the eyes, is one light:
   // on the midline, 50 mm above the bar (in tenths of a mm).
-  const auto shared = source.rig_shared();
-  REQUIRE(shared);
-  REQUIRE(shared->lights.size() == 1);
-  CHECK(shared->lights[0].x == std::round(forward * 10) / 10);
-  CHECK(shared->lights[0].y == 0.0);
-  CHECK(shared->lights[0].z == std::round((below - 50) * 10) / 10);  // z is down: the bar is `below` down, the LED 50 mm up from it
-  CHECK(shared->lights[0].beam == kDefaultLightBeamDeg);
-  CHECK_FALSE(shared->lights_head_fixed);
+  const RigShared shared = rendered_rig_shared(p);
+  REQUIRE(shared.lights.size() == 1);
+  CHECK(shared.lights[0].x == std::round(forward * 10) / 10);
+  CHECK(shared.lights[0].y == 0.0);
+  CHECK(shared.lights[0].z == std::round((below - 50) * 10) / 10);  // z is down: the bar is `below` down, the LED 50 mm up from it
+  CHECK(shared.lights[0].beam == kDefaultLightBeamDeg);
+  CHECK_FALSE(shared.lights_head_fixed);
   for (int c = 0; c < 5; ++c) {
     INFO("camera " << c);
-    const auto rig = source.camera_rig(c);
-    REQUIRE(rig);
-    CHECK_FALSE(rig->head_fixed);
-    CHECK_FALSE(rig->mirror);
+    const CameraRig rig = rendered_camera_rig(p, c);
+    CHECK_FALSE(rig.head_fixed);
+    CHECK_FALSE(rig.mirror);
     // On the bar, seen from the eye (or the point between the eyes).
-    CHECK(std::abs(rig->x - forward) < 1e-9);
-    CHECK(std::abs(rig->z - below) < 1e-9);
+    CHECK(std::abs(rig.x - forward) < 1e-9);
+    CHECK(std::abs(rig.z - below) < 1e-9);
   }
   // Six views: the middle camera gives each eye a half; the others one eye each.
   const auto views = source.views();

@@ -29,7 +29,7 @@ the same, shared among them). Tests measured with one light per camera moved; th
 they measure glints:
 
 - The DPI tests on rendered eyes compare what the tracker finds with the lights' pattern in the truth (the mean of the P1s that show, the mean of
-  their P4s), as the eye model does (`glints_center`); the DPI bench has one light now (D300), so its pattern is that light's: *the tracker with its profile follows P1 and P4* and *P1 and P4 looked for where the eye model
+  their P4s), as the eye model does (`glints_center`); the DPI bench has one light now (D511), so its pattern is that light's: *the tracker with its profile follows P1 and P4* and *P1 and P4 looked for where the eye model
   puts them* pass at their original tolerances (P1 within 0.08 px, P4 within 0.05 px).
 - *DPI on the goggles' rendered eyes, tracked* sets the glint step to keep one glint (`max_count` 1, the glint work's, #12) and compares each glint found
   with the nearest light; in some frames the step returns none with a light showing, and the test fails there. Not retuned.
@@ -38,6 +38,6 @@ they measure glints:
   lids join the pupil's dark disc: the pupil search from the full frame lands on the lashes, and the iris torsion's error is 0.38 deg where it was under 0.15.
   **The pupil threshold of the profiles that had none (one camera per eye, one camera on one eye, and the other eyes' profiles made from the first) is 40**,
   as the three-camera and five-camera rendered profiles have it; choosing the threshold from the picture is issue #77. What the lights' directions
-  ([D300](300-a-light-has-a-direction-and-a-beam.md)) did to these and other tests is there.
+  ([D511](511-a-light-has-a-direction-and-a-beam.md)) did to these and other tests is there.
 
 When the glint work (#12) gives each camera the list of lights it sees, those are indices into the one list.

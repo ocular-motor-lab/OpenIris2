@@ -565,6 +565,7 @@ in the spec and the code. Quotes of the PI in italics. "Revises [D12](012-slug.m
 | [D511](511-a-light-has-a-direction-and-a-beam.md) | 2026-11-27 | A light has a direction and a beam, like a camera (the aim options are the interface's); no per-camera light lists | 8.9.1; 8.14; 8.15 |
 | [D512](512-no-shapes-file-geometry-is-columns.md) | 2026-11-26 | There is no shapes file: geometry a person wants recorded is numbered columns, named in the record list; the rest is recomputed | SPEC 15.1; SPEC 15.3; 3.7; 3.8; 16.3 |
 | [D513](513-avi-is-the-default-camera-video.md) | 2026-11-26 | AVI is the default camera video format; `.oivid` stays as a choice and is marked changing | SPEC 15.1; SPEC 15.4; SPEC 16.3 |
-| [D514](514-frame-is-x-forward-y-right-z-down.md) | 2026-11-27 | The head, world and rig frame is x forward, y right, z down; the right-hand rule is the subject's | SPEC 9.2; SPEC 9.3; 8.11; 8.12 |
-| [D515](515-angles-from-the-quaternion-one-module.md) | 2026-11-27 | Angles are the plain conversion of the quaternion through one module: Fick only, with a Listing torsion column | SPEC 9.3; SPEC 9.4; 8.5.3 |
-| [D516](516-eye-outputs-by-prefix-gaze-in-the-world.md) | 2026-11-27 | Outputs named by what they say: eye in the head, gaze in the world, exact conjugate and vergence, record version 6 | 20; 8.7; SPEC 10.1; UI-SPEC 6.1 |
+| [D514](514-the-sources-offer-no-rig.md) | 2026-11-27 | The sources offer no rig: a camera added and a New profile take one declared default | 8.15; 8.9 |
+| [D515](515-frame-is-x-forward-y-right-z-down.md) | 2026-11-27 | The head, world and rig frame is x forward, y right, z down; the right-hand rule is the subject's | SPEC 9.2; SPEC 9.3; 8.11; 8.12 |
+| [D516](516-angles-from-the-quaternion-one-module.md) | 2026-11-27 | Angles are the plain conversion of the quaternion through one module: Fick only, with a Listing torsion column | SPEC 9.3; SPEC 9.4; 8.5.3 |
+| [D517](517-eye-outputs-by-prefix-gaze-in-the-world.md) | 2026-11-27 | Outputs named by what they say: eye in the head, gaze in the world, exact conjugate and vergence, record version 6 | 20; 8.7; SPEC 10.1; UI-SPEC 6.1 |

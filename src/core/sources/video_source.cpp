@@ -46,7 +46,7 @@ void to_gray(const cv::Mat& image, cv::Mat& gray) {
 class VideoSource : public FrameSource {
  public:
   VideoSource(const std::vector<std::string>& files, bool loop, const std::vector<CameraInfo>& stand_in_for)
-      : loop_(loop), stands_in_(!stand_in_for.empty()) {
+      : loop_(loop) {
     const std::size_t most = stand_in_for.empty() ? 2 : static_cast<std::size_t>(kMaxCameras);
     if (files.empty() || files.size() > most) {
       throw std::invalid_argument(stand_in_for.empty() ? "video source: give one or two files"
@@ -79,12 +79,6 @@ class VideoSource : public FrameSource {
   }
 
   [[nodiscard]] std::string name() const override { return "video"; }
-  /// Videos in place of the cameras keep their rig: they're what those cameras saw (SPEC 16.1).
-  [[nodiscard]] std::string camera_key(int camera) const override {
-    return stands_in_ ? std::string() : FrameSource::camera_key(camera);
-  }
-  [[nodiscard]] std::string rig_key() const override { return stands_in_ ? std::string() : FrameSource::rig_key(); }
-
   [[nodiscard]] std::vector<CameraInfo> cameras() const override {
     std::vector<CameraInfo> out;
     for (const auto& c : cams_) out.push_back({c->name, c->role, c->width, c->height, c->rate, true});
@@ -199,7 +193,6 @@ class VideoSource : public FrameSource {
   double rate_ = 30.0;
   double t0_ = 0.0;
   bool loop_ = true;
-  bool stands_in_ = false;  // in place of the profile's cameras (SPEC 16.1)
   std::atomic<bool> color_{false};  // yuv420 frames: a step uses color
   std::atomic<bool> stopping_{false};
   std::atomic<std::int64_t> position_{0};
@@ -261,36 +254,6 @@ class SampleLoopSource : public FrameSource {
   void close() override {}
 
   [[nodiscard]] std::string name() const override { return "samples"; }
-  /// The old OpenIris's sample videos: an eye seen through a mirror at about 0.07 mm per pixel.
-  [[nodiscard]] std::optional<CameraRig> camera_rig(int camera) const override {
-    // The demo videos' cameras, calibrated by the iris once (PLUGINS-SPEC 8.14 (d)), 2026-11-22: the
-    // iris found 172.5 px wide on the left eye's video and 169.0 px on the right's (the median over
-    // frames 190 to 240, the subject looking at the center), the front of the eye taken 36.5 mm from
-    // the camera (the 50 mm to the eye's center the old rig assumed), through a mirror; each turned
-    // so its eye's center shows where the demo's eye models put it, (172.3, 111.6) and (121.6, 95.7)
-    // px (the subject never looks into these cameras, so no pupil says it). Their files say nothing of
-    // their cameras; this is their setup's calibration, as a source of synthetic eyes gives its exact
-    // one.
-    const int eye = eye_seen_by(camera);
-    int width = 0, height = 0;
-    {
-      std::lock_guard lock(cams_mutex_);
-      if (camera >= 0 && camera < static_cast<int>(cams_.size())) {
-        width = cams_[static_cast<std::size_t>(camera)].width;
-        height = cams_[static_cast<std::size_t>(camera)].height;
-      }
-    }
-    // In front of the eye, 36.5 mm from its cornea; its focal length from the iris there.
-    const Vec3 center{.x = 0.0, .y = (eye == 0 ? -0.5 : 0.5) * kTypicalEyeDistanceMm, .z = 0.0};
-    CameraRig r;
-    if (!camera_by_iris(camera_facing(CameraRig{}, center, 36.5 + EyeShape{}.apex_mm()), eye, width, height,
-                        eye == 0 ? 172.5 : 169.0, kTypicalIrisMm, r)) {
-      return default_camera_rig(eye);  // its frames not read yet: not calibrated
-    }
-    (void)aim_camera(r, center, eye == 0 ? Point{172.3, 111.6} : Point{121.6, 95.7});
-    return r;
-  }
-
   [[nodiscard]] std::vector<CameraInfo> cameras() const override {
     std::lock_guard lock(cams_mutex_);
     std::vector<CameraInfo> out;
@@ -493,25 +456,6 @@ class WebcamSource : public FrameSource {
   void close() override { capture_.release(); }
 
   [[nodiscard]] std::string name() const override { return "webcam"; }
-  /// A webcam: on the world (the screen), facing the subject directly, about 60 cm away.
-  [[nodiscard]] std::optional<CameraRig> camera_rig(int) const override {
-    CameraRig r = camera_facing(CameraRig{}, Vec3{.x = 0, .y = 0, .z = 0}, 600.0);  // facing the point between the eyes
-    r.head_fixed = false;
-    r.mirror = false;
-    r.focal_px = 4.0 / 2.0e-3;  // a 4 mm lens on 2 µm pixels, guessed: not calibrated
-    return r;
-  }
-  /// The webcam by its index: another webcam has its own rig.
-  [[nodiscard]] std::string camera_key(int) const override {
-    int index = index_;
-    if (settings_) {
-      const auto snap = settings_->snapshot();
-      if (const int i = snap->index_of("source.webcam.camera"); i >= 0) {
-        if (const auto* v = std::get_if<std::int64_t>(&snap->value(i))) index = static_cast<int>(*v);
-      }
-    }
-    return "webcam/" + std::to_string(index);
-  }
   [[nodiscard]] std::vector<CameraInfo> cameras() const override {
     return {{"webcam " + std::to_string(index_), FrameRole::Face, width_, height_, rate_, true}};
   }
