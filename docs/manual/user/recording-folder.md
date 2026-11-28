@@ -157,7 +157,7 @@ True
 | `software`, `plugins`, `model_files` | The build that made the recording (`version`, `commit`, `build`), the plugins that were loaded, the learned models used |
 | `session`, `started`, `finished`, `host_time_zero` | The session's name; the times it began and ended and the time of day at `host_time` 0, each with its UTC offset (`2026-11-27T14:32:07.250-08:00`; a recording cut short has no `finished`) |
 | `source` | Where the frames came from: each camera's `name`, `role`, `width`, `height`, `frame_rate`, `rotation`, `mirror` and `clock`, and which eye each sees |
-| `columns`, `column_names` | The samples file's columns: for each, its `name`, `output`, `field`, `eye`, `units`, `signs` and a `description`; and how they are named |
+| `columns`, `column_names` | The samples file's columns: for each, its `name`, `output`, `field`, `eye`, `units`, `signs`, `decimals` (what the number is rounded to) and a `description`; and how they are named |
 | `outputs`, `record` | The definition of every output recorded, and the list of what was kept (`record.outputs`; the default is everything) |
 | `settings` | The value of every setting when recording started |
 | `profile`, `pacing`, `analysis` | The profile in use (empty when none), `real_time` or `as_fast_as_possible`, and the analysis steps |

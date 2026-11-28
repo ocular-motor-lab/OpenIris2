@@ -343,12 +343,13 @@ void append_integer(std::string& out, long long v) {
   out += buf;
 }
 
-/// Decimals worth writing for a unit: a hundredth of a pixel is noise; microseconds matter.
+/// Decimals worth writing for a unit: a hundredth of a pixel is noise; microseconds matter. Stated in file-formats.md, not promised.
 int decimals_for(const std::string& units) {
   if (units == "px") return 4;
   if (units == "px\u00b2" || units == "mm\u00b2") return 2;
   if (units == "deg") return 4;
   if (units == "mm" || units == "ms") return 3;
+  if (units == "s") return 6;  // a microsecond
   return 6;
 }
 
@@ -482,8 +483,9 @@ bool record_list_has(const std::vector<std::string>& list, const std::string& ou
 SampleTable::SampleTable(const SampleLayout& layout, const std::vector<std::string>& record_list,
                          const nlohmann::json& settings, bool view_corners) {
   // Timing: every recording has it.
-  auto timing = [&](Kind kind, const char* name, const char* units, const char* description) {
+  auto timing = [&](Kind kind, const char* name, const char* units, const char* description, int decimals = -1) {
     columns_.push_back({name, units, description, "", "", -1});
+    columns_.back().decimals = decimals;
     Cell cell;
     cell.kind = kind;
     cells_.push_back(cell);
@@ -493,11 +495,11 @@ SampleTable::SampleTable(const SampleLayout& layout, const std::vector<std::stri
          "else the source's); a gap is frames lost.");
   timing(Kind::SourcePosition, "source_position", "", "Where the frame is in the file that plays, from 0; -1 when live.");
   timing(Kind::HwTimestamp, "hw_timestamp", "s",
-         "The camera's own clock, in seconds; what it measures differs by source (the sidecar's source.cameras[].clock says).");
+         "The camera's own clock, in seconds; what it measures differs by source (the sidecar's source.cameras[].clock says).", 6);
   timing(Kind::HostTime, "host_time", "s",
          "The engine's own clock when the frames arrived, in seconds since the program started: not since the recording "
-         "began, not the time of day (the sidecar's host_time_zero is the time of day at 0).");
-  timing(Kind::Latency, "latency", "s", "From arrival to the sample being published.");
+         "began, not the time of day (the sidecar's host_time_zero is the time of day at 0).", 6);
+  timing(Kind::Latency, "latency", "s", "From arrival to the sample being published.", 6);
   timing(Kind::SettingsVersion, "settings_version", "", "Version of the settings that produced this row.");
 
   // How many items a list, radial, vector or polygon has: as its size setting says (under its
@@ -556,6 +558,7 @@ SampleTable::SampleTable(const SampleLayout& layout, const std::vector<std::stri
       if (c.output->quality.empty()) continue;
       cell.kind = Kind::Number;
       cell.decimals = 3;
+      col.decimals = cell.decimals;
       col.description = c.output->name + ": quality. " + c.output->quality;
       col.signs = "none";  // a rating, 0 to 1
     } else {
@@ -575,6 +578,7 @@ SampleTable::SampleTable(const SampleLayout& layout, const std::vector<std::stri
       } else {
         cell.kind = Kind::Number;
         cell.decimals = decimals_for(c.units);
+        col.decimals = cell.decimals;
       }
       if (c.length > 1) {
         // The values of a radial (the radii), a vector or a polygon (x, y of each point): numbered
@@ -618,7 +622,7 @@ SampleTable::SampleTable(const SampleLayout& layout, const std::vector<std::stri
         columns_.push_back({name + "_view_" + part, "px",
                             std::string("Eye region corner ") + std::to_string(i / 2) + " (" + kCorner[i / 2] +
                                 " of the eye image), pixels of the frame as turned, outer pixel edges; NaN unless a stage set it.",
-                            "views", part, eye, std::string(), -1, i % 2 == 0 ? "+ right" : "+ down"});
+                            "views", part, eye, std::string(), -1, i % 2 == 0 ? "+ right" : "+ down", 2});
         Cell cell;
         cell.kind = Kind::ViewCorner;
         cell.view = v;
@@ -936,6 +940,7 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
   nlohmann::json columns = nlohmann::json::array();
   for (const auto& c : table_->columns()) {
     columns.push_back({{"name", c.name}, {"units", c.units}, {"signs", c.signs}, {"description", c.description}});
+    if (c.decimals >= 0) columns.back()["decimals"] = c.decimals;  // the file is rounded to it (file-formats.md)
     if (!c.output.empty()) {
       columns.back()["output"] = c.output;
       columns.back()["field"] = c.field;

@@ -279,6 +279,8 @@ TEST_CASE("a recording keeps every frame set and plays back as a seekable source
       if (c["name"] == "left_pupil_center_x") CHECK(c["signs"] == "+ right");
       if (c["name"] == "left_pupil_center_y") CHECK(c["signs"] == "+ down");
       if (c["name"] == "host_time") CHECK(c["units"] == "s");
+      if (c["name"] == "left_pupil_center_x") CHECK(c["decimals"] == 4);  // px: what the file is rounded to
+      if (c["name"] == "left_pupil_center_status") CHECK_FALSE(c.contains("decimals"));
     }
   }
 

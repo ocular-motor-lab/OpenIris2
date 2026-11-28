@@ -161,6 +161,12 @@ each column (`step`).
   `+ open`), or `none` for a size, a count, a time or a rating, which have no direction. A quaternion's `x`, `y` and `z` carry
   the sign of the turn about that axis when `w` is positive (`q` and `-q` are one rotation). An ellipse's angle is in degrees and its
   center and axes in pixels: the unit is that of the column, not of the field.
+- **Precision.** The samples file holds **rounded numbers, not the exact doubles**: each column is written with a fixed number of
+  decimals set by its unit: `px` 4, `deg` 4, `px²` and `mm²` 2, `mm` and `ms` 3, `s` 6 (a microsecond), a rating (a quality) 3, a view's
+  corner 2, and 6 for everything else (a unit vector, a quaternion, a score). A status, a label, a count and a frame number have none:
+  they are text or integers. The sidecar's `columns[].decimals` says each number column's. The decimals are **stated, not promised**: a later build
+  may write more or fewer, so read the column's `decimals` rather than assuming; the quaternion columns (6 decimals) are the
+  record to convert angles from.
 
 Reading:
 
