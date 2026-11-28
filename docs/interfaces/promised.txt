@@ -190,3 +190,22 @@ command  version  state  recording
 command  version  state  starting
 command  version  state  stopping
 command  version  state  tracking
+setting  profiles.folder
+setting  profiles.folder  type  text
+setting  recording.folder
+setting  recording.folder  type  text
+setting  recording.keep_free_mb
+setting  recording.keep_free_mb  type  int
+setting  recording.keep_free_mb  units  MB
+setting  recording.participant
+setting  recording.participant  type  text
+setting  recording.session_name
+setting  recording.session_name  type  text
+setting  remote.bind
+setting  remote.bind  type  text
+setting  remote.enabled
+setting  remote.enabled  type  bool
+setting  remote.port
+setting  remote.port  type  int
+setting  remote.shm
+setting  remote.shm  type  bool

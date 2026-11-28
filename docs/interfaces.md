@@ -73,6 +73,9 @@ entry (`label`, `help`, `preview`, `typed`, `named`, `group`, `part`, `mark`, `v
 reply's `version`, `schema` and `editing` are the interface's and may change.
 `tests/test_interfaces.cpp` checks those seven.
 
+**Units.** `MB` in a setting's units is 1,048,576 bytes (`recording.keep_free_mb`). The other units are
+defined with [#96](https://github.com/ocular-motor-lab/OpenIris2/issues/96).
+
 ## Files and channels
 
 The engine cannot describe these about itself, so this is a ledger. *Version* is the integer the

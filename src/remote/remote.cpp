@@ -970,6 +970,7 @@ void declare_remote_settings(Settings& settings) {
     port.typed = true;
     settings.declare(std::move(port));
   }
+  settings.mark("remote.", Mark::Stable);  // promised (#62, docs/interfaces.md): names, types, units and choices only grow
 }
 
 RemoteConfig remote_config(const Settings& settings, bool* enabled) {

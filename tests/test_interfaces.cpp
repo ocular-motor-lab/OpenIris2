@@ -312,9 +312,14 @@ TEST_CASE("interfaces: the engine describes all four surfaces, each item once, e
   for (const auto& [prefix, mark] : engine.tracker().settings().marks()) {
     CHECK(std::any_of(items.begin(), items.end(), [&](const InterfaceItem& i) { return i.surface == "setting" && i.name.rfind(prefix, 0) == 0; }));
   }
-  // Nothing is promised that the PI hasn't promoted: the 26 commands only (docs/interfaces.md); no setting, component or output yet.
-  const auto stable = std::count_if(items.begin(), items.end(), [](const InterfaceItem& i) { return i.mark == Mark::Stable; });
-  CHECK(stable == 26);
+  // Nothing is promised that the PI hasn't promoted (docs/interfaces.md): 26 commands, 9 settings (the recording's folder, session
+  // name, participant and keep-free space, the profiles' folder, the four remote.*), no component or output yet.
+  std::map<std::string, int> stable;
+  for (const auto& i : items) stable[i.surface] += i.mark == Mark::Stable ? 1 : 0;
+  CHECK(stable["command"] == 26);
+  CHECK(stable["setting"] == 9);
+  CHECK(stable["component"] == 0);
+  CHECK(stable["output"] == 0);
   // The inventory names the stable ones and counts all four surfaces.
   const std::string text = inventory_text(items);
   for (const char* title : {"| Commands |", "| Settings |", "| Outputs |", "| Components |"}) CHECK(text.find(title) != std::string::npos);
@@ -560,4 +565,14 @@ TEST_CASE("interfaces: a settings file of another version is refused; a bare map
   CHECK(t.commands().invoke("settings.load", {{"file", file.string()}}).at("problems").empty());
   std::error_code ec;
   fs::remove_all(dir, ec);
+}
+
+TEST_CASE("interfaces: MB in a setting's units is 1,048,576 bytes") {
+  Engine engine;
+  Tracker& t = engine.tracker();
+  REQUIRE(t.settings().set("recording.keep_free_mb", std::int64_t{3}).empty());
+  const Json check = t.commands().invoke("recording.check");
+  CHECK(check.at("keep_free_bytes").get<double>() == 3.0 * 1048576.0);
+  const std::string ledger = read_file(kLedger);
+  CHECK(ledger.find("`MB` in a setting's units is 1,048,576 bytes") != std::string::npos);
 }
