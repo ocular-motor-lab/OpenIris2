@@ -192,7 +192,7 @@ class TorsionIrisStage : public Stage {
     const Quaternion about_axis{.w = std::cos(half), .x = std::sin(half), .y = 0.0, .z = 0.0};
     const Quaternion turned = quaternion_product(quaternion_product(iris_.pupil_frame(), about_axis),
                                                  quaternion_inverse(kappa_turn(eye_.kappa_h, eye_.kappa_v)));
-    const double angle = eye_.camera.lens.mirrored ? listing_torsion(turned) : -listing_torsion(turned);
+    const double angle = -listing_torsion(turned);
     out::TorsionAngle t{.angle = angle};
     // The ring read.
     auto edge = [&](auto& polygon, double rho) {

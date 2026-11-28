@@ -111,7 +111,7 @@ class IrisFrames : public Stage {
           const Quaternion about{.w = std::cos(half), .x = std::sin(half), .y = 0.0, .z = 0.0};
           const Quaternion turned = quaternion_product(quaternion_product(iris_.pupil_frame(), about),
                                                        quaternion_inverse(kappa_turn(eye.kappa_h, eye.kappa_v)));
-          row.angle = eye.camera.lens.mirrored ? listing_torsion(turned) : -listing_torsion(turned);
+          row.angle = -listing_torsion(turned);
           row.torsion = listing_torsion(turned);
         }
       }
@@ -334,10 +334,10 @@ Metrics torsion_with(const std::vector<std::string>& files, const std::array<std
   // OI_IRIS_FIT_OUT=prefix writes every frame's, prefix_<label>.tsv, for a closer look.
   if (const char* out = std::getenv("OI_IRIS_FIT_OUT"); out && *out) {
     if (std::FILE* f = std::fopen((std::string(out) + "_" + label + ".tsv").c_str(), "w")) {
-      std::fprintf(f, "frame\teye\tpeak\ttorsion\th\tv\tax\tay\taz\tmirrored\n");
+      std::fprintf(f, "frame\teye\tpeak\ttorsion\th\tv\tax\tay\taz\n");
       for (const Row& r : rows) {
-        std::fprintf(f, "%llu\t%d\t%.4f\t%.4f\t%.3f\t%.3f\t%.6f\t%.6f\t%.6f\t%d\n", static_cast<unsigned long long>(r.frame), r.eye, r.peak,
-                     r.angle, r.h, r.v, r.axis.x, r.axis.y, r.axis.z, eyes[static_cast<std::size_t>(r.eye)].camera.lens.mirrored ? 1 : 0);
+        std::fprintf(f, "%llu\t%d\t%.4f\t%.4f\t%.3f\t%.3f\t%.6f\t%.6f\t%.6f\n", static_cast<unsigned long long>(r.frame), r.eye, r.peak,
+                     r.angle, r.h, r.v, r.axis.x, r.axis.y, r.axis.z);
       }
       std::fclose(f);
     }
@@ -432,7 +432,7 @@ Eye3D eye_at(const Vec3& center, const Quaternion& rotation, const Intrinsics& l
   e.kappa_v = kappa_v;
   e.iris_mm = iris_mm;
   e.camera.lens = lens;
-  const Vec3 in_camera = g.z * Vec3{.x = (g.u - lens.cx) / (lens.mirrored ? -lens.f : lens.f), .y = (g.v - lens.cy) / lens.f, .z = 1.0};
+  const Vec3 in_camera = g.z * Vec3{.x = (g.u - lens.cx) / lens.f, .y = (g.v - lens.cy) / lens.f, .z = 1.0};
   e.camera.frame_from_camera = Pose{.rotation = rotation, .translation = center - rotate(rotation, in_camera)};
   return e;
 }

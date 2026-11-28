@@ -8275,7 +8275,7 @@ class App {
         pe.iris_points.emplace_back(static_cast<float>(q[0].get<double>()), static_cast<float>(q[1].get<double>()));
       }
       const oi::Json rig = e.value("rig", oi::Json::object());
-      pe.rig = {rig.value("azimuth", 0.0), rig.value("elevation", 0.0), rig.value("roll", 0.0), rig.value("direct_view", false)};
+      pe.rig = {rig.value("azimuth", 0.0), rig.value("elevation", 0.0), rig.value("roll", 0.0)};
       pe.start = e.value("start", oi::Json::object());
       pe.from = e.value("from", std::string());
       pe.start_corners = e.value("corners", oi::Json());
@@ -9957,7 +9957,7 @@ class App {
   /// long at the pupil's distance, as the rig gives the pixel's size (oi::eye_view_in), for eye `eye`
   /// (-1: the first eye camera `camera` shows); left out when the rig doesn't say or the bar wouldn't
   /// fit. The nose (the PI, 2026-11-25: so mirrored or not is never in doubt): the point between the
-  /// eyes projected through the camera as the rig has it (pose, lens, mirror) says which side of the
+  /// eyes projected through the camera as the rig has it (pose, lens) says which side of the
   /// image it is on; the bar sits in that bottom corner, with a faint N at the edge. Without the rig's
   /// word, the left, and no N. Each is one of the Overlays' choices ("scale", "nose"), hidden or not
   /// in the profile.
@@ -9972,8 +9972,7 @@ class App {
     bool nose_known = false, right = false, vertical = false, top = false;
     const oi::Vec3 nose3 = oi::inverse(oi::rig_from_camera(cr))(oi::Vec3{.x = 0.0, .y = 0.0, .z = 0.0});
     if (nose3.z > 1.0 && cr.focal_px > 0 && cr.sensor_width > 0 && cr.sensor_height > 0) {
-      double u = cr.focal_px * nose3.x / nose3.z;
-      if (cr.mirror) u = -u;  // through a mirror, the image is mirrored (CameraRig::mirror)
+      const double u = cr.focal_px * nose3.x / nose3.z;  // the image as the views show it: a mirror's flip is undone in the frames
       const double v = cr.focal_px * nose3.y / nose3.z;
       const ImVec2 at = to_screen(0.5 * cr.sensor_width + cr.principal_x + u, 0.5 * cr.sensor_height + cr.principal_y + v);
       nose_known = true;

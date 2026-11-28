@@ -127,9 +127,6 @@ struct EyeCamera {
   double azimuth = 0.0;    ///< deg, + to the subject's right.
   double elevation = 0.0;  ///< deg, + above the eye (a camera below, looking up: negative).
   double roll = 0.0;       ///< deg, the image turned clockwise as displayed.
-  /// The camera sees the eye directly, not through a mirror: the pupil moves left in the image when
-  /// the eye turns to the subject's right.
-  bool direct_view = false;
 };
 
 /// One eye's model, as the image shows it.
@@ -353,15 +350,14 @@ struct EyeCameraAxes {
   Vec3 right, down, toward;
 };
 [[nodiscard]] EyeCameraAxes eye_camera_axes(const EyeCamera& c);
-/// The camera whose axes are `axes` (`toward` unit; any part of `right` along it doesn't count),
-/// through a mirror unless `direct`: eye_camera_axes the other way.
-[[nodiscard]] EyeCamera eye_camera_of_axes(const EyeCameraAxes& axes, bool direct);
-/// The camera `model` turned as the camera seen from the eye turned from `from` to `to` (one
-/// mirror): its axes turned by the one rotation that takes `from`'s to `to`'s, whatever the angles
+/// The camera whose axes are `axes` (`toward` unit; any part of `right` along it doesn't count):
+/// eye_camera_axes the other way.
+[[nodiscard]] EyeCamera eye_camera_of_axes(const EyeCameraAxes& axes);
+/// The camera `model` turned as the camera seen from the eye turned from `from` to `to`: its axes turned by the one rotation that takes `from`'s to `to`'s, whatever the angles
 /// (PLUGINS-SPEC 8.12 part 5). `to` when `model` is `from`; `model` when `from` is `to`.
 [[nodiscard]] EyeCamera camera_turned(const EyeCamera& model, const EyeCamera& from, const EyeCamera& to);
 /// `rig` placed so that an eye at `eye` (the rig's frame) sees it as `seen`: `distance` mm away in that
-/// direction, looking at the eye's center, its image turned as `seen` says (a mirror's included).
+/// direction, looking at the eye's center, its image turned as `seen` says.
 /// What camera_from_globe gives back from its pose.
 [[nodiscard]] CameraRig camera_seen_as(CameraRig rig, const Vec3& eye, double distance, const EyeCamera& seen);
 
@@ -385,9 +381,9 @@ struct Model;
                                     const Model* eye_model, const Rig& rig, int eye, int camera);
 
 /// Camera `rig` as its settings say (PLUGINS-SPEC 8.14): where it is and how it's turned in the
-/// rig's frame (x forward, y left, z up, from the point between the eyes; through a mirror, its
-/// image in it), and its lens, flipped left to right through a mirror; the lens not `known` when the
-/// rig doesn't give the sensor's size.
+/// rig's frame (x forward, y left, z up, from the point between the eyes), and its lens; the lens not
+/// `known` when the rig doesn't give the sensor's size. Its image is the frames' as the pipeline sees
+/// them: a mirror's flip is undone in them (PLUGINS-SPEC 8.9), so the camera is a plain one.
 [[nodiscard]] Camera rig_camera(const CameraRig& rig);
 /// Where an eye's center of rotation is, in the frame `camera` is in, from where it shows in the
 /// camera's image (full-sensor px): on that line of sight, as far forward as `forward_x` (the
@@ -398,16 +394,15 @@ bool eye_center_from_image(const Camera& camera, double x, double y, double forw
 /// subject's right and up) and distance (mm).
 void camera_seen_from(const Camera& camera, const Vec3& center, double& azimuth, double& elevation, double& distance);
 /// The camera seen from the eye along `toward` (unit, from the eye to the camera), its image's right along
-/// `right` (any part along `toward` doesn't count), through a mirror unless `direct`: what eye_camera_axes
-/// gives back.
-[[nodiscard]] EyeCamera camera_seen_along(const Vec3& toward, const Vec3& right, bool direct);
+/// `right` (any part along `toward` doesn't count): what eye_camera_axes gives back.
+[[nodiscard]] EyeCamera camera_seen_along(const Vec3& toward, const Vec3& right);
 /// `v` turned as the axes `from` turned into `to` (each the camera's toward, right and down, one handedness):
 /// to · fromᵀ · v, a proper rotation.
 [[nodiscard]] Vec3 turned_as(const EyeCameraAxes& from, const EyeCameraAxes& to, const Vec3& v);
 /// The camera at `camera` seen from a globe at `globe`, both in one frame (the head's, PLUGINS-SPEC 8.12
 /// part 5): its direction, distance and roll, so that eye_camera_axes gives back the pose's own image axes,
-/// a mirror's included. The one way the fits and the globe each frame see the camera. False when they coincide.
-bool camera_from_globe(const Camera& camera, const Vec3& globe, bool direct, EyeCamera& out, double& distance);
+/// The one way the fits and the globe each frame see the camera. False when they coincide.
+bool camera_from_globe(const Camera& camera, const Vec3& globe, EyeCamera& out, double& distance);
 
 /// The eye's values in the eye model (PLUGINS-SPEC 8.5.3): the eye and the camera as the model has
 /// it, in the head's frame as its calibration found it.
@@ -613,7 +608,7 @@ bool circle_in_image(const Camera& camera, const Vec3& center, const Vec3& norma
 bool sphere_in_image(const Camera& camera, const Vec3& center, double radius, Ellipse& out);
 
 /// A pinhole as a sphere overlay mark has it: a point (x, y, z) of the camera's frame (x right, y
-/// down, z forward) shows at (cx + fx x/z, cy + fy y/z); fx is negative through a mirror.
+/// down, z forward) shows at (cx + fx x/z, cy + fy y/z).
 struct GridLens {
   double fx = 0.0, fy = 0.0, cx = 0.0, cy = 0.0;
 };

@@ -34,11 +34,10 @@ constexpr double kFocal = 1400;  // 20 px/mm at 70 mm
 constexpr double kEyeBehind = 10;
 constexpr double kDistance = 70;  // the camera from the eye's center
 
-/// The camera for eye `eye`: 70 mm from its center, 15° below straight ahead, rolled 5°; through a
-/// mirror or not.
-CameraRig true_camera(int eye, bool mirror) {
+/// The camera for eye `eye`: 70 mm from its center, 15° below straight ahead, rolled 5°. Its image is the pipeline's: a mirror's flip
+/// is undone in the frames, so the camera is a plain one.
+CameraRig true_camera(int eye) {
   CameraRig r;
-  r.mirror = mirror;
   r = camera_facing(r, usual_eye_places()[static_cast<std::size_t>(eye)], kDistance, 0.0, -15.0);
   r.roll += 5.0;
   r.focal_px = kFocal;
@@ -136,11 +135,10 @@ bool wait_for(const std::function<bool()>& done, double seconds) {
 
 TEST_CASE("the printed target: the dots found and numbered as printed") {
   const TargetGrid& a = printed_grids()[0];
-  const CameraRig rig = true_camera(0, false);
+  const CameraRig rig = true_camera(0);
   const TargetView v = view(rig, a, 0, 0.0);
   const DotGridFound& g = v.grid;
   REQUIRE(g.fiducial);
-  CHECK_FALSE(g.mirrored);
   CHECK(g.grid == 0);
   CHECK(g.eye == 0);
   // The window sees about 36 × 22 mm of the 30 mm grid.
@@ -174,28 +172,24 @@ TEST_CASE("the printed target: which grid of the page, and whose") {
   for (std::size_t n = 0; n < printed_grids().size(); ++n) {
     for (const int eye : {0, 1}) {
       INFO("grid " << printed_grids()[n].name << ", eye " << eye);
-      const TargetView v = view(true_camera(eye, false), printed_grids()[n], eye, 0.0);
+      const TargetView v = view(true_camera(eye), printed_grids()[n], eye, 0.0);
       CHECK(v.grid.fiducial);
       CHECK(v.grid.grid == static_cast<int>(n));
       CHECK(v.grid.eye == eye);
-      CHECK(target_problem(v.grid, false, eye).empty());
+      CHECK(target_problem(v.grid, eye).empty());
     }
   }
 }
 
 TEST_CASE("the printed target: the camera recovered from the page moved in steps, the print scaled") {
-  // About what a printer does: 1 mm off over the 150 mm rulers, differently each way. Through a mirror
-  // or not.
+  // About what a printer does: 1 mm off over the 150 mm rulers, differently each way.
   constexpr double kScaleX = 1.0067, kScaleY = 0.995;
-  for (const bool mirror : {false, true}) {
-    INFO((mirror ? "through a mirror" : "direct"));
-    const CameraRig truth = true_camera(1, mirror);
+  {
+    const CameraRig truth = true_camera(1);
     std::vector<TargetView> views;
     unsigned seed = 1;
     for (const double z : {-1.5, 0.0, 1.5}) views.push_back(view(truth, printed_grids()[0], 1, z, kScaleX, kScaleY, seed++));
-    CHECK(views[0].grid.mirrored == mirror);
-    CameraRig was;  // what the rig said before: only the mirror, what it's fixed to, the sensor and lens center kept
-    was.mirror = mirror;
+    CameraRig was;  // what the rig said before: only what it's fixed to, the sensor and lens center kept
     was.sensor_width = kSensorW;
     was.sensor_height = kSensorH;
     TargetOptions options;
@@ -211,7 +205,6 @@ TEST_CASE("the printed target: the camera recovered from the page moved in steps
                   << fit.k1_spread << "; " << fit.px_per_mm << " px/mm");
     CHECK(fit.distance_measured);
     CHECK(fit.rig.calibration == CameraKnown::Board);
-    CHECK(fit.rig.mirror == mirror);
     CHECK(fit.rms_px < 0.3);
     CHECK(fit.view_rms_px.size() == 3);
     CHECK_THAT(fit.rig.focal_px, WithinRel(kFocal, 0.02));
@@ -230,10 +223,9 @@ TEST_CASE("the printed target: the camera recovered from the page moved in steps
 }
 
 TEST_CASE("the printed target: every view at one position assumes the distance") {
-  const CameraRig truth = true_camera(0, false);
+  const CameraRig truth = true_camera(0);
   const std::vector<TargetView> views{view(truth, printed_grids()[0], 0, 0.0, 1, 1, 1), view(truth, printed_grids()[0], 0, 0.0, 1, 1, 2)};
   CameraRig was;
-  was.mirror = false;
   TargetOptions options;
   options.distance_mm = 60;  // assumed, not the true 60.3 to the page
   TargetFit fit;
@@ -246,30 +238,16 @@ TEST_CASE("the printed target: every view at one position assumes the distance")
   CHECK(fit.rig.sensor_width == kSensorW);  // the frame's, the rig not saying
 }
 
-TEST_CASE("the printed target: swapped cameras, a mirror the rig doesn't say, and mixed grids noticed") {
-  const CameraRig left = true_camera(0, false);
+TEST_CASE("the printed target: swapped cameras and mixed grids noticed") {
+  const CameraRig left = true_camera(0);
   std::string why;
   TargetFit fit;
   CameraRig was;
-  was.mirror = false;
   // The camera the source says sees the left eye faces the right one, and sees its grid.
   {
-    const std::vector<TargetView> views{view(true_camera(1, false), printed_grids()[0], 1, 0.0)};
+    const std::vector<TargetView> views{view(true_camera(1), printed_grids()[0], 1, 0.0)};
     CHECK_FALSE(camera_by_target(was, 0, kSensorW, kSensorH, views, TargetOptions{}, fit, why));
     CHECK_THAT(why, ContainsSubstring("swapped"));
-  }
-  // The image mirrored, the rig saying it isn't (and the other way).
-  {
-    const std::vector<TargetView> views{view(true_camera(0, true), printed_grids()[0], 0, 0.0)};
-    REQUIRE(views[0].grid.mirrored);
-    CHECK(views[0].grid.eye == 0);
-    CHECK_FALSE(camera_by_target(was, 0, kSensorW, kSensorH, views, TargetOptions{}, fit, why));
-    CHECK_THAT(why, ContainsSubstring("mirrored"));
-    CameraRig mirrored = was;
-    mirrored.mirror = true;
-    const std::vector<TargetView> direct{view(left, printed_grids()[0], 0, 0.0)};
-    CHECK_FALSE(camera_by_target(mirrored, 0, kSensorW, kSensorH, direct, TargetOptions{}, fit, why));
-    CHECK_THAT(why, ContainsSubstring("Mirror"));
   }
   // A and B in the views of one camera.
   {
@@ -307,7 +285,7 @@ TEST_CASE("the cameras with the printed target: the commands calibrate the camer
       DotGridFound g;
       REQUIRE(find_dot_grid(gray.data(), w.width, w.height, w.width, 0, 0, g));
       INFO("camera " << c << ": " << g.dots.size() << " dots, " << g.pitch_px << " px apart");
-      REQUIRE(target_problem(g, rig.mirror, eye).empty());
+      REQUIRE(target_problem(g, eye).empty());
       cams.push_back({{"camera", c}, {"frames", 1}, {"grid", to_json(g)}});
     }
     views.push_back({{"position_mm", z}, {"cameras", cams}});

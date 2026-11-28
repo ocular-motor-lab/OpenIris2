@@ -67,10 +67,8 @@ bool circle_in_image(const Camera& camera, const Vec3& center, const Vec3& norma
   for (int i = 0; i < 3; ++i) {
     for (int j = 0; j < 3; ++j) m[i][j] = (i == j ? nc * nc : 0.0) - nc * (nv[i] * cv[j] + cv[i] * nv[j]) + cc * nv[i] * nv[j];
   }
-  // In px: q = A (x, y, 1), A's rows (1/fx, 0, −cx/fx), (0, 1/f, −cy/f), (0, 0, 1), fx = −f through a
-  // mirror (Intrinsics::project); the conic is Aᵀ M A.
-  const double fx = lens.mirrored ? -lens.f : lens.f;
-  const double a[3][3] = {{1.0 / fx, 0.0, -lens.cx / fx}, {0.0, 1.0 / lens.f, -lens.cy / lens.f}, {0.0, 0.0, 1.0}};
+  // In px: q = A (x, y, 1), A's rows (1/f, 0, −cx/f), (0, 1/f, −cy/f), (0, 0, 1) (Intrinsics::project); the conic is Aᵀ M A.
+  const double a[3][3] = {{1.0 / lens.f, 0.0, -lens.cx / lens.f}, {0.0, 1.0 / lens.f, -lens.cy / lens.f}, {0.0, 0.0, 1.0}};
   double ma[3][3] = {}, q[3][3] = {};
   for (int i = 0; i < 3; ++i) {
     for (int j = 0; j < 3; ++j) {
@@ -296,7 +294,7 @@ bool eye_in_image(const Eye3D& eye, const Quaternion& orientation, EyeInImage& o
   out.cornea_radius = eye.shape.cornea_radius_mm;
   out.cornea_cap_deg = cornea_cap_rad(eye.shape, eye.iris_mm) / kRadPerDeg;
   const Intrinsics& lens = eye.camera.lens;
-  out.lens = {.fx = lens.mirrored ? -lens.f : lens.f, .fy = lens.f, .cx = lens.cx, .cy = lens.cy};
+  out.lens = {.fx = lens.f, .fy = lens.f, .cx = lens.cx, .cy = lens.cy};
   return true;
 }
 

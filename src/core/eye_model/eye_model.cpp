@@ -121,7 +121,7 @@ bool eye_3d_from_model(const nlohmann::json& v, Eye3D& eye) {
   eye.camera.frame_from_camera = {
       .rotation = {.w = q[0].get<double>(), .x = q[1].get<double>(), .y = q[2].get<double>(), .z = q[3].get<double>()},
       .translation = at};
-  eye.camera.lens = {.known = true, .mirrored = c.value("mirrored", false), .f = c["focal_px"].get<double>(),
+  eye.camera.lens = {.known = true, .f = c["focal_px"].get<double>(),
                      .cx = center[0].get<double>(), .cy = center[1].get<double>()};
   return true;
 }
@@ -129,7 +129,7 @@ bool eye_3d_from_model(const nlohmann::json& v, Eye3D& eye) {
 EyeGeometry orthographic_view(const Eye3D& eye, double& mm_per_px) {
   EyeGeometry g;
   double distance = 0;
-  (void)camera_from_globe(eye.camera, eye.rest_center, !eye.camera.lens.mirrored, g.camera, distance);
+  (void)camera_from_globe(eye.camera, eye.rest_center, g.camera, distance);
   // The pixel size at the pupil, the eye looking at the camera: its depth over the focal length.
   const Vec3 facing = unit(eye.camera.position() - eye.rest_center);
   const Vec3 pupil = eye_on_axis(eye, facing, eye.shape.pupil_distance_mm);
@@ -204,8 +204,7 @@ Json eye_3d_json(const Eye3D& eye) {
              {{"position_mm", {at.x, at.y, at.z}},
               {"rotation", {q.w, q.x, q.y, q.z}},
               {"focal_px", c.lens.f},
-              {"center_px", {c.lens.cx, c.lens.cy}},
-              {"mirrored", c.lens.mirrored}}},
+              {"center_px", {c.lens.cx, c.lens.cy}}}},
             {"iris_mm", eye.iris_mm}};
   if (std::isfinite(eye.iris_px)) v["iris_px"] = eye.iris_px;  // how the iris looks: what iris_mm comes from
   if (const PupilSizeTerm& t = eye.pupil_size; t.fitted()) {

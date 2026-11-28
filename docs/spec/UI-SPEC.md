@@ -213,8 +213,8 @@ on it. Settings that are one thing (a rectangle, a range) are one row
   the iris*, *With the printed dot grid*, [12](#12-calibrate)) and **Forget**; when tracking is
   stopped, a way starts tracking itself and opens in Calibrate once a frame is in (the eye
   calibration still needs tracking started first, to set the eyes up). Then a card per camera: the distance and the
-  size of a pixel at each eye it sees, then its settings (what it's fixed to, the mirror, its rotation (0, 90, 180 or 270°: it turns the
-  frames before anything sees them, PLUGINS-SPEC 8.14), its place,
+  size of a pixel at each eye it sees, then its settings (what it's fixed to, the mirror (it flips the frames back) and its rotation (0, 90, 180 or 270°: it turns the
+  frames before anything sees them, in the same pass, PLUGINS-SPEC 8.9), its place,
   the lens; the lens's center and distortion folded); then the eyes and the lights (the
   distance between the eyes, the lights and what they're fixed to: the rig's, not a camera's); then
   the **Screen** (the same numbers as Calibrate's *Targets are shown on*), in three cases. A display
@@ -942,8 +942,8 @@ subtle, at the bottom left of the eye images, the Cameras view's and the Monitor
 left out when the rig doesn't say or the bar wouldn't fit. *Nose side (N)* is the second: an **N**
 at the edge of the image the nose lies toward (left or right; top or bottom for a camera on its
 side), on the same images as the scale. The nose is the point between the eyes projected through
-the camera as the rig has it (pose, lens, mirror), so the N says what the *rig* believes: on the
-wrong side of the picture, the rig's mirror flag or the camera's pose disagrees with the images.
+the camera as the rig has it (pose, lens), on the image as the pipeline sees it (the mirror's flip is undone), so the N says what the *rig* believes: on the
+wrong side of the picture, the rig's mirror flag, rotation or the camera's pose disagrees with the images.
 Without the rig's word, no N.
 [D415](../decisions/415-overlays-chosen-saved-with-the-profile.md), [D416](../decisions/416-scale-bar-on-the-eye-images.md), [D423](../decisions/423-n-marks-the-nose.md)
 

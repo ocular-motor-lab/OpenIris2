@@ -176,18 +176,20 @@ void declare_camera_rig(Settings& s, int camera) {
   {
     Settings::WithImage with_image;  // the mounting shows with the camera's image (the Cameras tab)
     s.declare_bool(p + "mirror", d.mirror,
-                   "The camera sees the eye through a mirror (a hot mirror), so its image is mirrored: the pupil moves "
-                   "right in the image when the eye turns to the subject's right.", kRigLive);
+                   "The camera sees the eye through a mirror (a hot mirror), so its images arrive flipped left to right: they are flipped "
+                   "back, with the rotation, before anything sees them, so every view, step and recording has the eye as a camera facing it "
+                   "would see it (the pupil moves left in the image when the eye turns to the subject's right). The pose and the lens below "
+                   "describe that image. While tracking, the steps are made again for it and what was fitted is forgotten.", kRigLive);
     Settings::AsTurns as_turns;  // buttons side by side, each an up arrow turned by it
     s.declare_choice(p + "rotation", "0", {"0", "90", "180", "270"},
                      "How the camera is mounted: its images are turned clockwise by this many degrees (upside down: 180; on "
                      "its side: 90 or 270) before anything sees them, so every view, step and recording has the eye upright. "
-                     "The mirror, the pose and the lens below describe the image as turned. While tracking, the steps are made again for it and what was fitted is forgotten.",
+                     "The pose and the lens below describe the image as turned. While tracking, the steps are made again for it and what was fitted is forgotten.",
                      kRigLive);
   }
   s.declare_double(p + "x", d.x, -3000, 3000, "mm",
-                   "Where the camera is: forward of the point between the eyes, the head at rest (through a mirror, "
-                   "the camera's image in it). Where an eye is is the head model's: a typical head's (63 mm apart) "
+                   "Where the camera is: forward of the point between the eyes, the head at rest. "
+                   "Where an eye is is the head model's: a typical head's (63 mm apart) "
                    "until a calibration finds this subject's.", kRigLive);
   s.declare_double(p + "y", d.y, -3000, 3000, "mm", "Where the camera is: to the subject's left of the point between the eyes.", kRigLive);
   s.declare_double(p + "z", d.z, -3000, 3000, "mm", "Where the camera is: above the point between the eyes.", kRigLive);
@@ -225,7 +227,7 @@ void declare_camera_rig(Settings& s, int camera) {
   place.path = p + "place";
   place.kind = GroupKind::Place;
   place.label = "Pose";
-  place.help = "Where the camera is from the point between the eyes (through a mirror, its image), where its axis "
+  place.help = "Where the camera is from the point between the eyes (behind a mirror, as if it saw the eye directly), where its axis "
                "points, and its image's turn.";
   place.parts = {{"x", p + "x"},     {"y", p + "y"},         {"z", p + "z"},
                  {"yaw", p + "yaw"}, {"pitch", p + "pitch"}, {"roll", p + "roll"}};

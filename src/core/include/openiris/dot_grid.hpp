@@ -8,7 +8,7 @@
 // left and right eye, 63 mm apart, and two 150 mm rulers for the printer's scale. Each grid has a
 // fiducial of missing dots at its center, where the eye goes: the center, some dots to its right and
 // some above it. How many says which grid and which eye; the arms' different lengths give the dots'
-// numbering, the grid's orientation and whether the image is mirrored. The PDF is the old OpenIris's
+// numbering, the grid's orientation. The PDF is the old OpenIris's
 // (tools/make-calibration-target.py there), published on its website: keep both in step.
 #pragma once
 
@@ -62,7 +62,6 @@ struct DotGridFound {
   /// down); from some dot only when the fiducial wasn't found.
   std::vector<std::array<int, 2>> at;
   bool fiducial = false;  ///< The fiducial was found: the numbering is the printed one.
-  bool mirrored = false;  ///< The grid looks mirrored in the image (as through a mirror).
   int grid = -1;          ///< Which of printed_grids(), from the fiducial; −1 when it wasn't found.
   int eye = -1;           ///< Whose grid it is (0 left, 1 right), from the fiducial; −1 when it wasn't found.
   Point center;           ///< Where the fiducial's center is (where the eye goes), px.
@@ -76,7 +75,7 @@ struct DotGridFound {
 /// by the image's edge are left out. False when fewer than 12 dots are found.
 bool find_dot_grid(const std::uint8_t* gray, int width, int height, int stride, double x0, double y0, DotGridFound& out);
 
-/// As a command gives it: {"grid": "A", "eye": "left", "fiducial", "mirrored", "center": [x, y],
+/// As a command gives it: {"grid": "A", "eye": "left", "fiducial", "center": [x, y],
 /// "pitch_px", "dots": [[x, y, column, row], …]} ("grid" and "eye" null when the fiducial wasn't found).
 nlohmann::json to_json(const DotGridFound& grid);
 /// False when it isn't one.

@@ -112,24 +112,23 @@ struct Pose {
 
 /// A camera's lens, a pinhole with square pixels (PLUGINS-SPEC 8.14): a point (x, y, z) in the
 /// camera's own frame (x right, y down, z forward, as the camera's body has them) shows at
-/// (cx ± f·x/z, cy + f·y/z), full-sensor px, the image flipped left to right (−) when the camera
-/// sees through a mirror. Not `known` when the rig doesn't give the focal length, the pixel's size
-/// and the sensor's size; whether it's mirrored is known regardless.
+/// (cx + f·x/z, cy + f·y/z), full-sensor px, in the image as the pipeline sees it (a mirror's flip is
+/// already undone in the frames: PLUGINS-SPEC 8.9). Not `known` when the rig doesn't give the focal
+/// length, the pixel's size and the sensor's size.
 struct Intrinsics {
   bool known = false;
-  bool mirrored = false;
   double f = 0.0;             ///< px, the focal length over the pixel's size
   double cx = 0.0, cy = 0.0;  ///< px, the lens's center on the full sensor
   /// Where `p` (the camera's frame) shows. False behind the camera.
   bool project(const Vec3& p, double& x, double& y) const {
     if (!(p.z > 1e-9)) return false;
-    x = cx + (mirrored ? -f : f) * p.x / p.z;
+    x = cx + f * p.x / p.z;
     y = cy + f * p.y / p.z;
     return true;
   }
   /// The direction (camera's frame, unit) of the line of sight through (x, y).
   [[nodiscard]] Vec3 ray(double x, double y) const {
-    return unit(Vec3{.x = (x - cx) / (mirrored ? -f : f), .y = (y - cy) / f, .z = 1.0});
+    return unit(Vec3{.x = (x - cx) / f, .y = (y - cy) / f, .z = 1.0});
   }
 };
 
@@ -142,8 +141,6 @@ struct Camera {
   [[nodiscard]] Vec3 forward() const { return frame_from_camera.turn({.x = 0.0, .y = 0.0, .z = 1.0}); }
   [[nodiscard]] Vec3 right() const { return frame_from_camera.turn({.x = 1.0, .y = 0.0, .z = 0.0}); }
   [[nodiscard]] Vec3 down() const { return frame_from_camera.turn({.x = 0.0, .y = 1.0, .z = 0.0}); }
-  /// Its image's right: the body's, the other way through a mirror.
-  [[nodiscard]] Vec3 image_right() const { return lens.mirrored ? -right() : right(); }
   /// Where the point `p` (its frame) shows in the image. False behind the camera, or when the lens
   /// isn't known.
   bool project(const Vec3& p, double& x, double& y) const {

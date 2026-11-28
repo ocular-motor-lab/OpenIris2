@@ -567,3 +567,4 @@ in the spec and the code. Quotes of the PI in italics. "Revises [D12](012-slug.m
 | [D513](513-avi-is-the-default-camera-video.md) | 2026-11-26 | AVI is the default camera video format; `.oivid` stays as a choice and is marked changing | SPEC 15.1; SPEC 15.4; SPEC 16.3 |
 | [D514](514-the-sources-offer-no-rig.md) | 2026-11-27 | The sources offer no rig: a camera added and a New profile take one declared default | 8.15; 8.9 |
 | [D515](515-the-cameras-aim-row-and-the-rigs-3d-shapes.md) | 2026-11-27 | A camera has an Aim row like a light; the Rig graphic draws oriented shapes; the pupil threshold is its own work | 13.3; 8.15 |
+| [D516](516-the-pipeline-never-sees-a-mirror.md) | 2026-11-27 | The pipeline never sees a mirror: the flip is a correction on the frames, like rotation | 8.9; 8.14; 8.15 |

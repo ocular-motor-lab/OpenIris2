@@ -712,10 +712,9 @@ class EyelidsEdgesStage : public Stage {
     const double uu_up = extreme(up), uu_lo = extreme(lo);
     const Point upper_ex{cx + uu_up, y_upper(uu_up)};
     const Point lower_ex{cx + uu_lo, y_lower(uu_lo)};
-    // Which corner is the inner one: the nasal side, from the eye and whether the camera sees it
-    // through a mirror (the rig).
-    const bool mirror = v.info.camera >= 0 ? v.settings.rig().camera(v.info.camera).mirror : true;
-    const bool nasal_right = (v.eye() == Eye::Left) == mirror;  // left eye: the subject's right, mirrored to the image's right
+    // Which corner is the inner one: the nasal side, from the eye. The image is as a camera facing the eye sees it (a
+    // mirror's flip is undone in the frame): the subject's left is the image's right.
+    const bool nasal_right = v.eye() == Eye::Right;
     {
       auto& lm = v.write(landmarks_, Status::Good, std::min(agreement[0], agreement[1]));
       lm.inner_corner = nasal_right ? right : left;

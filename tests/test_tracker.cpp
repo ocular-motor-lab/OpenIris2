@@ -398,6 +398,8 @@ TEST_CASE("processing a recording tracks every frame set into a new session and 
   }
   Tracker t;
   t.settings().set("recording.folder", data.string());
+  // A recording plays back with no flip (its frames are flipped back already): the rig it opens with.
+  for (int c = 0; c < 8; ++c) REQUIRE(t.settings().set("rig.camera" + std::to_string(c) + ".mirror", false).empty());
   const std::uint64_t version = t.settings().snapshot()->version();
   const std::string out = t.commands().invoke("processing.run", {{"path", folder}, {"name", "proc"}}).at("folder").get<std::string>();
   REQUIRE(t.wait_until_finished(30.0 * time_scale()));
@@ -604,6 +606,7 @@ TEST_CASE("one camera seeing both eyes: halves by default, regions when set, kep
     REQUIRE(h[1].region.x == 0);
     // A source that maps both eyes itself keeps its regions.
     t.use_source(std::make_unique<LatencySimulationSource>());
+    REQUIRE(t.settings().set("rig.camera0.mirror", false).empty());  // not behind a mirror: its halves are as it draws them
     REQUIRE(t.settings().to_json()["rig.camera0.sees"] == "both eyes");
     const auto m = t.eye_mapping();
     REQUIRE(m[0].camera == 0);
@@ -1552,6 +1555,53 @@ TEST_CASE("a camera's mounting changes while tracking: the frames turn, the numb
   CHECK(t.latest_frames()[0]->width() == width);
   t.commands().invoke("tracking.stop");
   REQUIRE(t.state() == State::Idle);
+}
+
+TEST_CASE("a camera's mirror changes while tracking: the frames flip at once, the numbering goes on, the models are forgotten; a recording stores them flipped back") {
+  const fs::path data = temp_folder("mirror");
+  std::string folder;
+  {
+    Tracker t;
+    Watchdog dog(t, 90);
+    t.settings().set("source.synthetic.frame_rate", 200.0);
+    t.settings().set("recording.folder", data.string());
+    REQUIRE(t.settings().to_json()["rig.camera0.mirror"] == true);
+    t.commands().invoke("tracking.start");
+    REQUIRE(wait_for([&] { return t.stats().live_processed > 50; }, 5.0));
+    // Behind a mirror (the rig's default): the synthetic eye's picture arrives mirrored and the grab flips it back, so the pupil of the
+    // left eye is where the corrected image has it: the flipped x of where it is drawn.
+    std::uint64_t before = 0;
+    {
+      const auto frames = t.latest_frames();
+      REQUIRE(!frames.empty());
+      CHECK(frames[0]->info().mirrored);
+      before = frames[0]->info().frame_number;
+    }
+    REQUIRE(t.settings().set("rig.camera0.mirror", false, ChangeOrigin::Ui).empty());
+    REQUIRE(t.state() == State::Tracking);
+    CHECK_FALSE(t.camera_mirror(0));
+    const std::uint64_t processed = t.stats().live_processed;
+    REQUIRE(wait_for([&] { return t.stats().live_processed > processed + 50; }, 5.0));
+    {
+      const auto frames = t.latest_frames();
+      REQUIRE(!frames.empty());
+      CHECK_FALSE(frames[0]->info().mirrored);
+      CHECK(frames[0]->info().frame_number > before);  // the cameras never stopped
+    }
+    // And back; this time recorded.
+    REQUIRE(t.settings().set("rig.camera0.mirror", true, ChangeOrigin::Ui).empty());
+    const std::uint64_t again = t.stats().live_processed;
+    REQUIRE(wait_for([&] { return t.stats().live_processed > again + 20; }, 5.0));
+    folder = t.start_recording("flipped");
+    REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > 20; }, 5.0));
+    t.commands().invoke("tracking.stop");
+  }
+  // Played back, the camera is not behind a mirror: the recorded frames are flipped back already, so they flip no further.
+  Tracker t;
+  t.commands().invoke("playback.open", {{"path", folder}});
+  CHECK(t.settings().to_json()["rig.camera0.mirror"] == false);
+  CHECK(t.settings().to_json()["rig.camera0.rotation"] == "0");
+  remove_folder(data);
 }
 
 TEST_CASE("the steps change while tracking: a step removed is gone from the next samples, a bad change leaves the run as it was") {

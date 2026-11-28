@@ -327,8 +327,8 @@ ingest queue and the held sets meanwhile). A frame says by which rotation it was
 dropped (a rotation change is the one change that drops, by what the images are). Not while recording or while a calibration runs
 (they keep what they run on; refused with why), nor when a step's use of color changes what the cameras send, nor when the steps don't
 fit together (the run goes on as it was). Every step's state starts again. A camera's
-mounting or mirror changed by a person forgets the models (what was fitted to the other image), and the eyes' regions turn with the
-image. [D506](../decisions/506-live-side-made-again-sync-never-stops.md), [D425](../decisions/425-steps-and-a-cameras-rotation-change.md)
+mounting or mirror (the frames' turn and flip, one pass) changed by a person forgets the models (what was fitted to the other image), and the eyes' regions
+move with the image; frames record how they were corrected, and a recording stores the corrected frames and plays back with no turn and no flip. [D506](../decisions/506-live-side-made-again-sync-never-stops.md), [D425](../decisions/425-steps-and-a-cameras-rotation-change.md)
 
 Rules:
 
@@ -675,8 +675,8 @@ and eye, the first step to read its past through the core's window
 ### 10.6 Torsion
 
 - **Raw:** the rotation of the iris pattern relative to the reference image, in degrees, **in image
-  coordinates** (positive = clockwise as displayed). The camera may be mirrored, so raw values
-  follow the image.
+  coordinates** (positive = clockwise as displayed). The image is as a camera facing the eye sees it (a mirror's flip is undone in the frames), so
+  raw values follow it.
 - **Calibrated:** part of the eye's orientation (the quaternion) and the Fick T angle, with the
   subject's-view sign (positive = clockwise for the subject).
 - **As built:** `torsion.iris`, against a reference pattern every procedure of the 3D eye model takes
