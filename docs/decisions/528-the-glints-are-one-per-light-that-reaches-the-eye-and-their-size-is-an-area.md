@@ -29,5 +29,8 @@ The PI, 2026-11-28, before `oi/glints` is promoted (#53): *"Size is area in px2 
   the pupil, or no light reaches) the bright spots by nearness to the pupil, `max_count` of them (2 by default), numbered 1, 2 in that order, as before. The sidecar's column description says "light 3" or "item 2".
 - **Kept, and said:** where the model cannot place the lights in a frame, or none of the arrangement fits a bright spot, the stage still gives the nearest bright spots (P1 is what the slip and the eye's center are
   found from), now in the columns of the lights that reach the eye from the first, one for each, claiming no light. The definition says so; it is what the stage did (slot 0), written down.
+- **P4 mirrors the glint's format** (the PI, after the above): `dpi/p4`'s point is `position` (it was `p4`), as a glint's and `dpi/p4_predicted`'s, and its `size` is the area in px² of
+  the sensor's frame, π/4 × major × minor (it was the equivalent diameter in px). The spot is measured on the frame's own pixels (the four times finer resampling is for its position only), so
+  nothing is rescaled. The columns are `left_dpi_p4_position_x`, `left_dpi_p4_size`; `dpi/p4` is still a draft.
 - **Not done:** the eye model's fit and the calibrations (`nearest_glint`, `GlobeInView::lights`) still take every light of the rig as a candidate for the reflection they predict, including one that does not
   reach the eye. In the shipped profiles that light's reflection is 0.25 of its axis's brightness or less at 51° and does not show above the threshold; a profile that wants the fit to leave it out is a follow-up.
