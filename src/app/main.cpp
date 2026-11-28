@@ -2596,11 +2596,21 @@ class App {
         rig_zoom_ = 1;
         rig_pan_ = ImVec2(0, 0);
       }
-      ui::tooltip("%s", "Drag to turn it, Ctrl (Cmd) and scroll to zoom, right-drag to move it, double-click to see it all.\nHead-fixed "
+    }
+    // The explanation is a "?" in the drawing's top right corner, shown only when the pointer is on it (it was a large tip over the whole drawing).
+    {
+      const ImVec2 c(p0.x + size.x - 16.0f, p0.y + 16.0f);
+      const bool on = ImGui::IsMouseHoveringRect(ImVec2(c.x - 11, c.y - 11), ImVec2(c.x + 11, c.y + 11));
+      dl->AddCircle(c, 9.0f, ImGui::GetColorU32(ImGuiCol_TextDisabled, on ? 1.0f : 0.7f), 0, 1.2f);
+      const ImVec2 ts = ImGui::CalcTextSize("?");
+      dl->AddText(ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f), ImGui::GetColorU32(ImGuiCol_TextDisabled, on ? 1.0f : 0.7f), "?");
+      if (on) {
+        ui::tooltip("%s", "Drag to turn it, Ctrl (Cmd) and scroll to zoom, right-drag to move it, double-click to see it all.\nHead-fixed "
                         "parts move with the head; world-fixed ones stay (a ring marks a light fixed to the world).\n\nx forward, y left, z up, from the point between "
                         "the eyes; L and R the typical head's eyes; the numbered boxes are the cameras (the tab is the image's up, the pyramid what it sees; dashed: "
                         "its image in a mirror), the cones the lights (their axis, and the angle where their intensity is half).\nA camera's yaw + is toward the subject's "
                         "right, pitch + up (yaw 180 faces the subject), roll + clockwise as it sees; a light points the same way.");
+      }
     }
     const double yaw = rig_yaw_ * oi::kRadPerDeg, pitch = rig_pitch_ * oi::kRadPerDeg;
     struct P3 {
@@ -2829,15 +2839,22 @@ class App {
     std::vector<std::uint8_t> gray;
     int width = 0, height = 0;
     bool fresh = false;   // gray changed: upload it
+    std::uint64_t asked = 0;  // when it was last asked for (a count), so the one waiting longest goes next
     std::string by, error;
   };
 
   void request_rig_previews(const std::vector<RigCamera>& cams, const oi::RigShared& shared) {
     double display = 600;
+    std::string eye;  // the subject's kind of eye and its edits: the preview draws them
     {
       const auto snap = client_->settings()->snapshot();
       if (const int i = snap->index_of(oi::kRigScreenDistance); i >= 0) {
         if (const auto* d = std::get_if<double>(&snap->value(i))) display = *d;
+      }
+      for (const char* path : {oi::kSubjectPopulation, oi::kSubjectPopulationEdited}) {
+        if (const int i = snap->index_of(path); i >= 0) {
+          if (const auto* t = std::get_if<std::string>(&snap->value(i))) eye += *t + '|';
+        }
       }
     }
     int next = -1;
@@ -2845,8 +2862,8 @@ class App {
       std::lock_guard lock(rig_preview_mutex_);
       for (const auto& c : cams) {
         RigPreview& pv = rig_previews_[c.n];
-        pv.wanted = oi::to_json(c.rig).dump() + oi::to_json(shared).dump() + c.sees + std::to_string(display);
-        if (pv.wanted != pv.fetched && next < 0) next = c.n;
+        pv.wanted = oi::to_json(c.rig).dump() + oi::to_json(shared).dump() + c.sees + std::to_string(display) + eye;
+        if (pv.wanted != pv.fetched && (next < 0 || pv.asked < rig_previews_[next].asked)) next = c.n;
       }
       for (auto& [n, pv] : rig_previews_) {
         if (pv.fresh) {
@@ -2868,6 +2885,7 @@ class App {
     {
       std::lock_guard lock(rig_preview_mutex_);
       wanted = rig_previews_[next].wanted;
+      rig_previews_[next].asked = ++rig_preview_asks_;
     }
     rig_preview_thread_ = std::thread([this, next, wanted] {
       std::vector<std::uint8_t> gray;
@@ -13392,8 +13410,8 @@ class App {
     }
   }
 
-  /// A zoom preview (UI-SPEC 8.2): the window of the image around the place the preview names (else its fallback's), magnified in the corner of the image farthest
-  /// from it, the pixels above the level the step gave for this frame tinted, on the image smoothed as the step smooths it. The level is read from the sample, not
+  /// A zoom preview (UI-SPEC 8.2): the window of the image around the place the preview names (else its fallback's), magnified in the image's bottom right corner
+  /// always, the pixels above the level the step gave for this frame tinted, on the image smoothed as the step smooths it. The level is read from the sample, not
   /// worked out here, so a level that follows the frame's brightness is drawn as the step used it.
   template <class Value>
   void draw_zoom(ImDrawList* dl, const oi::Frame& f, const oi::Rect& r, ImVec2 p0, float scale, oi::Eye eye, int view, const oi::SampleRef& sample,
@@ -13482,24 +13500,14 @@ class App {
       }
     }
     t.upload(side, side);
-    // Where the window is on the image, and where it is magnified: the corner farthest from it, below the eye's label at the top.
+    // Where the window is on the image, and where it is magnified: always the bottom right corner, so it does not move about.
     const ImVec2 w0(p0.x + static_cast<float>(win.x - r.x) * scale, p0.y + static_cast<float>(win.y - r.y) * scale);
     const ImVec2 w1(w0.x + static_cast<float>(side) * scale, w0.y + static_cast<float>(side) * scale);
     dl->AddRect(w0, w1, color | IM_COL32_A_MASK, 0, 0, 1.0f);
     const float img_w = static_cast<float>(r.width) * scale, img_h = static_cast<float>(r.height) * scale;
     const float size = 0.3f * std::min(img_w, img_h);
-    const float margin = 10.0f, top = 46.0f;
-    const ImVec2 wc((w0.x + w1.x) * 0.5f, (w0.y + w1.y) * 0.5f);
-    ImVec2 q0(p0.x + margin, p0.y + top);
-    float farthest = -1;
-    for (int k = 0; k < 4; ++k) {
-      const ImVec2 corner((k & 1) ? p0.x + img_w - margin - size : p0.x + margin, (k & 2) ? p0.y + img_h - margin - size : p0.y + top);
-      const float d = std::hypot(corner.x + size * 0.5f - wc.x, corner.y + size * 0.5f - wc.y);
-      if (d > farthest) {
-        farthest = d;
-        q0 = corner;
-      }
-    }
+    const float margin = 10.0f;
+    const ImVec2 q0(p0.x + img_w - margin - size, p0.y + img_h - margin - size);
     const ImVec2 q1(q0.x + size, q0.y + size);
     dl->AddImage(t.im(), q0, q1);
     dl->AddRect(q0, q1, color | IM_COL32_A_MASK, 0, 0, 1.5f);
@@ -15734,6 +15742,7 @@ class App {
   std::mutex rig_preview_mutex_;
   std::map<int, RigPreview> rig_previews_;  // by camera
   std::atomic<bool> rig_preview_busy_{false};
+  std::uint64_t rig_preview_asks_ = 0;  // guarded by rig_preview_mutex_
   std::thread rig_preview_thread_;
   // Settings, Eye model: the kind of eye drawn by the ray tracer, from the front, drawn again in the background when its numbers change.
   struct EyePortraitView {
