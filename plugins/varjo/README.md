@@ -12,7 +12,7 @@ Eye tracking in a Varjo headset from its own eye cameras, with the head's moveme
   frame's moment: the pose that comes with the frame if there is one, otherwise (an XR-4: its frames
   come with none) Varjo's head pose from its frame loop, 75 Hz, interpolated to the frame's time (the
   head step `head.sensor` gives the head in the world from it); and Varjo's own gaze and pupil size per eye
-  (`varjo/gaze`, `varjo/pupil`, this plugin's outputs, in `outputs/`), beside OpenIris's, to
+  (`varjo/eye`, `varjo/pupil`, this plugin's outputs, in `outputs/`), beside OpenIris's, to
   compare (off with `source.varjo.gaze`). A recording gives them back when it plays.
 - **A simulated headset** (`source.varjo.input` = `simulated`): synthetic eyes, a moving head and
   Varjo's gaze, with known truth, on any computer.
@@ -43,5 +43,5 @@ VARJO-SPEC 9: which channel is which eye, the pose's timing against a head shake
 | `varjo_headset.hpp`, `varjo_headset.cpp` | the real headset through Varjo's SDK (built only with the SDK) |
 | `varjo_display.hpp`, `varjo_display.cpp` | the calibration targets, drawn in the headset (Direct3D 11; built only with the SDK) |
 | `varjo_headset_none.cpp` | without the SDK: says so |
-| `outputs/varjo/` | `varjo/gaze`, `varjo/pupil` |
+| `outputs/varjo/` | `varjo/eye`, `varjo/pupil` |
 | `tests/test_varjo.cpp` | the axes, the frame record, each frame's pose against the truth, gaze relative to the head after a calibration, the head reference, a recording giving the head and Varjo's gaze back |

@@ -110,7 +110,7 @@ TEST_CASE("parallax: the pupil regression on synthetic eyes, each eye's gaze and
     const Eye eye = kEyes[static_cast<std::size_t>(e)];
     INFO(to_string(eye) << " eye");
     const Target own = eye_target(at, eyes[static_cast<std::size_t>(e)], 600);
-    const auto gaze = s->read<out::GazeAngles>(eye);
+    const auto gaze = s->read<out::EyeAngles>(eye);
     REQUIRE(gaze.good());
     CHECK_THAT(gaze->h, WithinAbs(own.h, 0.3));
     CHECK_THAT(gaze->v, WithinAbs(own.v, 0.3));
@@ -244,7 +244,7 @@ TEST_CASE("the head in the rig: each eye's place, the head's roll and the eyes' 
       const ViewInfo& vi = s->info.views[static_cast<std::size_t>(s->layout().view_of(eye))];
       const auto state = source->state(vi.camera, eye, vi.frame_number);
       REQUIRE(state);
-      const auto gaze = s->read<out::GazeAngles>(eye);
+      const auto gaze = s->read<out::EyeAngles>(eye);
       if (!gaze.good()) {
         both = false;
         continue;
@@ -492,7 +492,7 @@ TEST_CASE("parallax: the 3D eye model on rendered eyes, each eye against its tru
         const ViewInfo& vi = s->info.views[static_cast<std::size_t>(view)];
         const auto truth = source->state(vi.camera, eye, vi.frame_number);
         REQUIRE(truth);
-        const auto gaze = s->read<out::GazeAngles>(eye);
+        const auto gaze = s->read<out::EyeAngles>(eye);
         if (!gaze.good()) {
           both = false;  // a blink
           continue;

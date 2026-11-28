@@ -8820,8 +8820,8 @@ class App {
       float gaze_v[3];
     };
     std::vector<TrailPoint> trail(traces.t.size(), TrailPoint{{NAN, NAN, NAN}, {NAN, NAN, NAN}});
-    static const char* const kH[] = {"left_gaze_angles_h", "right_gaze_angles_h", "gaze_conjugate_angles_h"};
-    static const char* const kV[] = {"left_gaze_angles_v", "right_gaze_angles_v", "gaze_conjugate_angles_v"};
+    static const char* const kH[] = {"left_eye_angles_h", "right_eye_angles_h", "gaze_conjugate_angles_h"};
+    static const char* const kV[] = {"left_eye_angles_v", "right_eye_angles_v", "gaze_conjugate_angles_v"};
     for (int e = 0; e < 3; ++e) {
       const auto* h = traces.column(kH[e]);
       const auto* v = traces.column(kV[e]);
@@ -9298,7 +9298,7 @@ class App {
       double x = 0, y = 0;
       if (const auto p = sample->read<oi::out::GazeScreenPoint>(eye); p.good()) {
         dots.push_back({at_mm(p->point.x, p->point.y), eye_color(eye)});
-      } else if (const auto a = sample->read<oi::out::GazeAngles>(eye);
+      } else if (const auto a = sample->read<oi::out::EyeAngles>(eye);
                  a.good() && oi::eye_to_screen(a->h, a->v, places[static_cast<std::size_t>(oi::index(eye))],
                                                screen.distance_mm, x, y)) {
         dots.push_back({at_mm(x, y), eye_color(eye)});  // the eye's line of sight, from its place, on the screen

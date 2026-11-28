@@ -92,7 +92,7 @@ class VarjoSource : public FrameSource {
                                   "order, the first channel the left eye (VARJO-SPEC 9, question 1). Applies at Start.",
                                   Live::Idle);
     gaze_ = settings.declare_bool("source.varjo.gaze", true,
-                                  "Also give Varjo's own gaze and pupil (varjo/gaze, varjo/pupil), beside OpenIris's: "
+                                  "Also give Varjo's own gaze and pupil (varjo/eye, varjo/pupil), beside OpenIris's: "
                                   "read from Varjo's gaze API, unfiltered, at its highest rate, the sample of each "
                                   "frame. Varjo gives it about 3 ms after the frame, and each frame waits for it: off, "
                                   "they aren't in the samples and the frames come that much sooner. Applies at Start.", Live::Idle);
@@ -140,7 +140,7 @@ class VarjoSource : public FrameSource {
         "(head.sensor) gives the head in the world from it.");
     gives_gaze_ = get_bool(gaze_, true);
     if (gives_gaze_) {
-      gaze_out_ = d.provide<out::varjo::Gaze>("Each eye's line of sight, as Varjo measures it.");
+      gaze_out_ = d.provide<out::varjo::Eye>("Each eye's line of sight, as Varjo measures it.");
       pupil_out_ = d.provide<out::varjo::Pupil>("Each eye's pupil diameter (mm) and openness, as Varjo measures them.");
     }
   }
@@ -379,7 +379,7 @@ class VarjoSource : public FrameSource {
   // simulated camera 0), for write() on the live thread. Outlives the headset, which writes it.
   FrameRecord record_;
   Out<out::HeadTrackerPose> pose_;
-  Out<out::varjo::Gaze> gaze_out_;
+  Out<out::varjo::Eye> gaze_out_;
   Out<out::varjo::Pupil> pupil_out_;
   bool gives_gaze_ = true;
   // Varjo's gaze nearest each frame: the frame period, measured (the live thread's).

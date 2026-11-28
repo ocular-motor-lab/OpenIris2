@@ -55,7 +55,7 @@ struct GazeRegressionSetup {
   /// P4 − P1: {−1, +1}).
   std::vector<double> average_weights{1.0};
   /// Offers "Calibrate on the reference tracker" (OMLAB-SPEC 5.1): fitted to another tracker's gaze
-  /// given with the frames (oi/gaze/reference), every frame a target, instead of to targets.
+  /// given with the frames (oi/eye/reference), every frame a target, instead of to targets.
   bool teachable = false;
 };
 
@@ -122,7 +122,7 @@ class GazeRegression : public Calibration {
   /// the left-out error by fifths of the file, frame by frame.
   FitResult teach(const std::vector<TaggedSample>& samples, const SettingsSnapshot& s);
   bool taught_ = false;  // the model in effect was taught, not fitted on targets
-  In<out::GazeReference> reference_;
+  In<out::EyeReference> reference_;
   In<out::HeadCameraPose> head_;
   Param<double> teach_head_, teach_speed_;
 
@@ -146,7 +146,9 @@ class GazeRegression : public Calibration {
   void place_eyes(const SampleBlock& s, const Models& models, const SettingsSnapshot& settings);
   std::string amplitude_path_, aspect_path_;
   In<out::IrisSize> iris_;
-  Out<out::GazeAngles> angles_;
+  Out<out::EyeAngles> angles_;
+  Out<out::Gaze> gaze_;
+  HeadForGaze head_now_;  // this frame's head, for gaze in the world
   Out<out::GazeScreenPoint> screen_;
   Out<out::GazeConjugateAngles> both_angles_;
   Out<out::GazeConjugateScreenPoint> both_screen_;

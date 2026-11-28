@@ -739,9 +739,11 @@ For running the experiment. The traces are large; the cameras are small.
 
   **As built:** the panel kinds are Horizontal and Vertical (the pupil's center in pixels,
   calibrated or not), Pupil size, Velocity (pixels per second from the pupil, no threshold drawn),
-  Gaze horizontal and Gaze vertical (degrees, each eye and *Both eyes*: their mean when both are
-  measured, a gap when one is lost, the eye's when only one is calibrated, PLUGINS-SPEC 20.3), Torsion (degrees, each eye: the 3D eye model's orientation's
-  third angle, `oi/gaze/eye_orientation`, Listing's law and the torsion measured together, as the
+  Eye horizontal and Eye vertical (degrees, each eye in the head, `oi/eye/angles`), Gaze horizontal
+  and Gaze vertical (degrees in the world, each eye's `oi/gaze` and *Both eyes*: their half-way
+  rotation when both are measured, a gap when one is lost, the eye's when only one is calibrated,
+  PLUGINS-SPEC 20.3), Torsion (degrees, each eye: the 3D eye model's orientation's
+  third angle, `oi/eye/orientation`, Listing's law and the torsion measured together, as the
   subject sees it) and Head; the torsion measured, *Raw torsion* (`oi/torsion/angle`, the iris
   turned in the image against the reference), vergence and anything else are *Any measure*
   (*Add panel*, *Other outputs*: `oi/torsion/angle`, `oi/gaze/vergence`). There's no Glints or Retinal motion panel.
@@ -1362,7 +1364,7 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
   set otherwise), a white disk that shrinks while the eye gets there and holds while samples are
   collected, with a black center (on a bright background, a black disk with a white center); Esc
   stops.
-- **Monitor** can show calibrated gaze (Gaze horizontal, Gaze vertical panels). Showing only
+- **Monitor** can show calibrated gaze (Eye horizontal and vertical in the head, Gaze horizontal and vertical in the world). Showing only
   calibrated data once calibrated is not done yet ([6.1](#61-trace-panels)).
   [D347](../decisions/347-with-a-calibration-monitor-shows-calibrated.md)
 

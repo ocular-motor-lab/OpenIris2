@@ -28,6 +28,7 @@
 #include <nlohmann/json.hpp>
 
 #include "openiris/eye_places.hpp"
+#include "openiris/geometry.hpp"
 #include "openiris/frameset.hpp"
 #include "openiris/output_store.hpp"
 #include "openiris/output_types.hpp"
@@ -157,7 +158,7 @@ struct ProcedureInfo {
     std::string on_without_model;
   } option;
   /// Learned from every frame of a file, not from targets: the output it learns from, which the
-  /// file or the profile's steps must give (another tracker's gaze, "oi/gaze/reference", OMLAB-SPEC
+  /// file or the profile's steps must give (another tracker's gaze, "oi/eye/reference", OMLAB-SPEC
   /// 5.1; or a measure, as gaze.iris's straight ahead, the median "oi/iris/center"). No targets; on
   /// a file, every frame of it from start to end, as fast as possible, nothing recorded. Empty: a
   /// procedure with targets.
@@ -240,7 +241,7 @@ struct GazeRange {
   [[nodiscard]] static GazeRange from_json(const nlohmann::json& j);
 };
 
-/// How each sample's gaze was made (PLUGINS-SPEC 8.8): the `basis` label of oi/gaze/angles and
+/// How each sample's gaze was made (PLUGINS-SPEC 8.8): the `basis` label of oi/eye/angles and
 /// oi/gaze/conjugate_angles, its definitions' values in order, from best to worst.
 namespace gaze_basis {
 inline constexpr Label kFitted = 0;            ///< A grid's model.
@@ -260,16 +261,31 @@ inline constexpr double kOutsideDeg = 1.0;
 [[nodiscard]] Label of(bool average, bool fallback, double h, double v, const GazeRange& range, bool taught = false);
 }  // namespace gaze_basis
 
-/// What a calibration gives for both eyes from its per-eye gaze (PLUGINS-SPEC 20): the conjugate
-/// gaze (the mean of the eyes it gives gaze for, on a frame that has them all: with two, none when
-/// one is lost) and the vergence (left minus right of their Fick angles). A calibration that gives each eye's gaze declares it with its own outputs
-/// and writes it at the end of apply(), so every calibration gives all of them, the same way.
+/// The head for gaze in the world (PLUGINS-SPEC 8.11, decision 3; issue #94): gaze is always in the gravity-fixed world
+/// frame, the head's orientation composed with the eye's. With no head step in the profile the head is where it is
+/// expected (level, the identity); with a head step that doesn't measure it this frame, gaze can't be put in the world.
+struct HeadForGaze {
+  bool ok = true;              ///< False: a head step gives the head and doesn't measure it this frame.
+  Quaternion q = kNoTurn;      ///< The head's orientation in the world.
+};
+/// The head's orientation as the sample has it, read through `head` (a calibration's optional input).
+[[nodiscard]] HeadForGaze head_for_gaze(const SampleBlock& s, const In<out::HeadOrientation>& head);
+/// Writes eye `eye`'s gaze in the world: `direction`, a unit vector in the head (the eye's line of sight), turned by the
+/// head; not measured when the head isn't.
+void write_gaze(SampleBlock& s, const Out<out::Gaze>& gaze, int eye, const HeadForGaze& head, const Vec3& direction,
+                double quality = 1.0);
+
+/// What a calibration gives for both eyes from its per-eye gaze (PLUGINS-SPEC 20): the conjugate gaze (the exact
+/// half-way rotation of the eyes it gives gaze for, on a frame that has them all: with two, none when one is lost,
+/// composed with the head for the world) and the vergence (the exact relative rotation of the eyes, left against
+/// right, in head axes), both as Fick angles. A calibration that gives each eye's gaze declares it with its own
+/// outputs and writes it at the end of apply(), so every calibration gives all of them, the same way.
 class BothEyesGaze {
  public:
-  /// An eye's gaze this frame, as the calibration found it.
+  /// An eye's gaze this frame, as the calibration found it, in the head.
   struct EyeGaze {
     Status status = Status::NotMeasured;  ///< Good: h and v are measured.
-    double h = kNaN, v = kNaN;            ///< Fick angles, deg (as oi/gaze/angles).
+    double h = kNaN, v = kNaN;            ///< Fick angles, deg (as oi/eye/angles).
     double torsion = kNaN;                ///< Fick T, deg, clockwise as seen by the subject; NaN: not measured.
     double x = kNaN, y = kNaN;            ///< On the screen, mm (as oi/gaze/screen_point); NaN: not given.
     double quality = 1.0;
@@ -280,8 +296,11 @@ class BothEyesGaze {
   };
   /// `screen`: the calibration gives each eye's point on the screen, so it gives both eyes' too.
   void declare(Declarations& d, bool screen);
-  /// Writes the conjugate gaze, the vergence and (if declared) the conjugate point on the screen.
-  void write(SampleBlock& s, const std::array<EyeGaze, kEyeCount>& eyes) const;
+  /// Writes the conjugate gaze (in the world, with `head`), the vergence and (if declared) the conjugate point on
+  /// the screen.
+  void write(SampleBlock& s, const std::array<EyeGaze, kEyeCount>& eyes, const HeadForGaze& head = {}) const;
+  /// An eye's orientation in the head from its angles: its Fick angles when torsion is measured, else Listing's law's.
+  [[nodiscard]] static Quaternion orientation_of(const EyeGaze& e);
 
  private:
   Out<out::GazeConjugateAngles> angles_;

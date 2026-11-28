@@ -1,0 +1,29 @@
+{
+  "id": "oi/gaze",
+  "name": "Gaze",
+  "kind": "measure",
+  "scope": "eye",
+  "status": "draft",
+  "user": "Where each eye looks in the world (the room, or a headset's virtual space): the head's orientation combined with the eye's in the head. Always in the gravity-fixed world frame (down is +z), with the head at its expected position at the start; with no head step in the profile, the head is taken to be there, level.",
+  "developer": "PLUGINS-SPEC 8.11, 8.12 parts 3 and 4, 20 (D511). oi/head/orientation times the eye's line of sight in the head (oi/eye/direction): a unit vector in the world frame of SPEC 9.2, and its Fick angles (the subject's signs, as oi/eye/angles). Given by every calibration that gives each eye's gaze: the 3D eye model (gaze.eye_model, gaze.dpi's model), the regressions (gaze.pupil, gaze.dpi: fitted in the head's frame, then composed with the head), the iris (gaze.iris). When a head step gives the head and does not measure it this frame, gaze is not measured; with no head step, the head is at its expected position (the identity).",
+  "fields": [
+    {
+      "id": "direction",
+      "name": "Gaze direction",
+      "type": "vector3",
+      "help": "Unit vector in the world frame."
+    },
+    {
+      "id": "h",
+      "name": "Gaze horizontal",
+      "type": "number",
+      "units": "deg"
+    },
+    {
+      "id": "v",
+      "name": "Gaze vertical",
+      "type": "number",
+      "units": "deg"
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 # smoothing: gaze smoothed with zero phase
 
-One eye step, **`gaze.smooth`**: each eye's gaze (`oi/gaze/angles`) averaged over the samples within
+One eye step, **`gaze.smooth`**: each eye's gaze (`oi/eye/angles`) averaged over the samples within
 ±`pipeline.gaze.smooth.window` ms of each one (20 ms by default), as `smoothing/gaze` (its own
 output: `h`, `v`, the window it used and how many samples it averaged). Less noise, and no lag,
 since it reads as far ahead as back.

@@ -16,6 +16,7 @@
 
 #include "openiris/calibration.hpp"
 #include "openiris/euler.hpp"
+#include "openiris/eye_model.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/component_catalog.hpp"
 #include "openiris/rig.hpp"
@@ -158,7 +159,7 @@ TEST_CASE("a 9-point gaze calibration on synthetic eyes gives gaze in degrees") 
   {
     const auto s = t.latest_sample();
     REQUIRE(s);
-    CHECK_FALSE(s->read<out::GazeAngles>(Eye::Left).good());
+    CHECK_FALSE(s->read<out::EyeAngles>(Eye::Left).good());
   }
 
   const Json started = t.commands().invoke("calibration.start", {{"component", "gaze.pupil"}, {"procedure", "grid"}});
@@ -186,7 +187,7 @@ TEST_CASE("a 9-point gaze calibration on synthetic eyes gives gaze in degrees") 
   REQUIRE(s);
   for (int e = 0; e < kEyeCount; ++e) {
     INFO("eye " << e);
-    const auto gaze = s->read<out::GazeAngles>(kEyes[static_cast<std::size_t>(e)]);
+    const auto gaze = s->read<out::EyeAngles>(kEyes[static_cast<std::size_t>(e)]);
     REQUIRE(gaze.good());
     CHECK_THAT(gaze->h, Catch::Matchers::WithinAbs(6.0, 0.5));
     CHECK_THAT(gaze->v, Catch::Matchers::WithinAbs(-4.0, 0.5));
@@ -212,6 +213,7 @@ TEST_CASE("a 9-point gaze calibration on synthetic eyes gives gaze in degrees") 
 
 TEST_CASE("both eyes together and the vergence, from a calibration's per-eye gaze") {
   // PLUGINS-SPEC 20: what every per-eye calibration gives, through BothEyesGaze.
+  using Catch::Matchers::WithinAbs;
   Settings settings;
   Declarations d(settings, "calibration.test.", "test", 0);
   BothEyesGaze both;
@@ -224,15 +226,32 @@ TEST_CASE("both eyes together and the vergence, from a calibration's per-eye gaz
     auto s = SampleBlock::make(layout);
     both.write(*s, {G{.status = Status::Good, .h = 3, .v = 1.5, .torsion = 1, .x = 30, .y = 10, .calibrated = true},
                     G{.status = Status::Good, .h = -1, .v = 0.5, .torsion = -1, .x = -10, .y = 6, .calibrated = true}});
+    // Exactly: the half-way rotation of the two eyes' orientations (their Fick angles' quaternions), and the
+    // relative rotation left against right in head axes (issue #94), as Fick angles; close to the means and the
+    // differences of the angles, which they're not.
+    const Quaternion ql = fick_quaternion(3, 1.5, 1), qr = fick_quaternion(-1, 0.5, -1);
+    const Quaternion sum{.w = ql.w + qr.w, .x = ql.x + qr.x, .y = ql.y + qr.y, .z = ql.z + qr.z};
+    const double n = std::sqrt(sum.w * sum.w + sum.x * sum.x + sum.y * sum.y + sum.z * sum.z);
+    const Euler half = euler_zyx_from_quaternion({.w = sum.w / n, .x = sum.x / n, .y = sum.y / n, .z = sum.z / n});
+    const Euler relative = euler_zyx_from_quaternion(quaternion_product(ql, quaternion_inverse(qr)));
     const auto c = s->read<out::GazeConjugateAngles>();
     REQUIRE(c.good());
-    CHECK(c->h == 1.0);
-    CHECK(c->v == 1.0);
+    CHECK_THAT(c->h, WithinAbs(half.z, 1e-9));
+    CHECK_THAT(c->v, WithinAbs(half.y, 1e-9));
+    CHECK_THAT(c->t, WithinAbs(half.x, 1e-9));
+    // The same, computed apart (the quaternions' sum, normalized, as Fick angles; a script outside the build): close
+    // to the means of the angles (1, 1, 0), and not the same.
+    CHECK_THAT(c->h, WithinAbs(0.995482192, 1e-6));
+    CHECK_THAT(c->v, WithinAbs(1.017452456, 1e-6));
+    CHECK_THAT(c->t, WithinAbs(-0.008805770, 1e-6));
     const auto v = s->read<out::GazeVergence>();
     REQUIRE(v.good());
-    CHECK(v->h == 4.0);  // left minus right: converging is positive
-    CHECK(v->v == 1.0);  // the left eye higher is positive
-    CHECK(v->t == 2.0);  // incyclovergence is positive
+    CHECK_THAT(v->h, WithinAbs(relative.z, 1e-9));
+    CHECK_THAT(v->v, WithinAbs(relative.y, 1e-9));
+    CHECK_THAT(v->t, WithinAbs(relative.x, 1e-9));
+    CHECK_THAT(v->h, WithinAbs(3.982080666, 1e-6));  // left against right: converging is positive (4 by the angles)
+    CHECK_THAT(v->v, WithinAbs(0.965261259, 1e-6));  // the left eye higher is positive (1)
+    CHECK_THAT(v->t, WithinAbs(2.016763612, 1e-6));  // incyclovergence is positive (2)
     const auto p = s->read<out::GazeConjugateScreenPoint>();
     REQUIRE(p.good());
     CHECK(p->point.x == 10.0);
@@ -254,7 +273,8 @@ TEST_CASE("both eyes together and the vergence, from a calibration's per-eye gaz
     auto s = SampleBlock::make(layout);
     both.write(*s, {G{}, G{.status = Status::Good, .h = -1, .v = 0.5, .x = -10, .y = 6, .calibrated = true}});
     REQUIRE(s->read<out::GazeConjugateAngles>().good());
-    CHECK(s->read<out::GazeConjugateAngles>()->h == -1.0);
+    CHECK_THAT(s->read<out::GazeConjugateAngles>()->h, WithinAbs(-1.0, 1e-9));
+    CHECK_THAT(s->read<out::GazeConjugateAngles>()->v, WithinAbs(0.5, 1e-9));
     CHECK(s->read<out::GazeConjugateScreenPoint>()->point.x == -10.0);
     CHECK(s->read<out::GazeVergence>().status() == Status::NotMeasured);
   }
@@ -272,6 +292,53 @@ TEST_CASE("both eyes together and the vergence, from a calibration's per-eye gaz
     both.write(*s, {G{.status = Status::NotMeasured}, G{.status = Status::NoPupil}});
     CHECK_FALSE(s->read<out::GazeConjugateAngles>().good());
     CHECK_FALSE(s->read<out::GazeVergence>().good());
+  }
+}
+
+TEST_CASE("gaze in the world: the eye's line of sight turned by the head, always the world frame (issue #94)") {
+  using Catch::Matchers::WithinAbs;
+  Settings settings;
+  Declarations d(settings, "calibration.test.", "test", 0);
+  const Out<out::Gaze> gaze = d.provide<out::Gaze>();
+  const auto layout = SampleLayout::build({d.take()}, {Eye::Left, Eye::Right});
+  const Vec3 ahead = fick_direction(0, 0);
+  {
+    // No head step in the profile: the head is where it is expected (level, straight), the world frame is the head's.
+    auto s = SampleBlock::make(layout);
+    const HeadForGaze none = head_for_gaze(*s, In<out::HeadOrientation>{});
+    CHECK(none.ok);
+    write_gaze(*s, gaze, 0, none, fick_direction(10, -5));
+    const auto g = s->read<out::Gaze>(Eye::Left);
+    REQUIRE(g.good());
+    CHECK_THAT(g->h, WithinAbs(10.0, 1e-9));
+    CHECK_THAT(g->v, WithinAbs(-5.0, 1e-9));
+    CHECK_THAT(g->direction.x, WithinAbs(std::cos((5.0 * kRadPerDeg)) * std::cos((10.0 * kRadPerDeg)), 1e-12));
+    CHECK_THAT(g->direction.y, WithinAbs(std::cos((5.0 * kRadPerDeg)) * std::sin((10.0 * kRadPerDeg)), 1e-12));  // right is +y
+    CHECK_THAT(g->direction.z, WithinAbs(std::sin((5.0 * kRadPerDeg)), 1e-12));                             // down is +z
+  }
+  {
+    // The head turned 30 deg to the subject's right and 10 deg up; the eye 5 deg to the right of the head's forward.
+    // The world's horizontal angle is the eye's in the head plus the head's (the same axis, a yaw), the vertical angle
+    // is the head's pitch when the eye is straight ahead of it.
+    auto s = SampleBlock::make(layout);
+    const HeadForGaze head{.ok = true, .q = fick_quaternion(30, 10, 0)};
+    write_gaze(*s, gaze, 1, head, ahead);
+    const auto g = s->read<out::Gaze>(Eye::Right);
+    REQUIRE(g.good());
+    CHECK_THAT(g->h, WithinAbs(30.0, 1e-9));
+    CHECK_THAT(g->v, WithinAbs(10.0, 1e-9));
+    write_gaze(*s, gaze, 0, {.ok = true, .q = fick_quaternion(90, 0, 0)}, ahead);  // the head turned right: looking right
+    const auto r = s->read<out::Gaze>(Eye::Left);
+    CHECK_THAT(r->direction.x, WithinAbs(0.0, 1e-12));
+    CHECK_THAT(r->direction.y, WithinAbs(1.0, 1e-12));
+    CHECK_THAT(r->h, WithinAbs(90.0, 1e-9));
+  }
+  {
+    // A head step that doesn't measure the head this frame: no gaze in the world (not the head's frame by default).
+    auto s = SampleBlock::make(layout);
+    write_gaze(*s, gaze, 0, {.ok = false}, ahead);
+    CHECK_FALSE(s->read<out::Gaze>(Eye::Left).good());
+    CHECK(s->read<out::Gaze>(Eye::Left).status() == Status::NotMeasured);
   }
 }
 
@@ -487,7 +554,7 @@ TEST_CASE("gaze.pupil before a grid: one target places an average eye's map (PLU
     REQUIRE(s);
     for (int e = 0; e < kEyeCount; ++e) {
       INFO("eye " << e << " looking at " << h << ", " << v);
-      const auto gaze = s->read<out::GazeAngles>(kEyes[static_cast<std::size_t>(e)]);
+      const auto gaze = s->read<out::EyeAngles>(kEyes[static_cast<std::size_t>(e)]);
       REQUIRE(gaze.good());
       CHECK_THAT(gaze->h, Catch::Matchers::WithinAbs(h, 0.3));
       CHECK_THAT(gaze->v, Catch::Matchers::WithinAbs(v, 0.3));
@@ -517,7 +584,7 @@ TEST_CASE("gaze.pupil before a grid: one target places an average eye's map (PLU
     return out;
   };
   const auto names = cells(header), values = cells(row);
-  for (const char* column : {"left_gaze_angles_basis", "right_gaze_angles_basis", "gaze_conjugate_angles_basis"}) {
+  for (const char* column : {"left_eye_angles_basis", "right_eye_angles_basis", "gaze_conjugate_angles_basis"}) {
     INFO(column);
     const auto it = std::find(names.begin(), names.end(), column);
     REQUIRE(it != names.end());
@@ -652,7 +719,7 @@ TEST_CASE("the gaze basis: how each sample's gaze was made, its values as the de
   CHECK(of(false, false, -8.5, 0, left) == kFittedOutside);
   CHECK(of(false, false, 13.5, 0, left) == kFitted);
   // The constants are the definitions' values, in order, for each eye and both together.
-  for (const OutputDef* def : {&out::GazeAngles::def(), &out::GazeConjugateAngles::def()}) {
+  for (const OutputDef* def : {&out::EyeAngles::def(), &out::GazeConjugateAngles::def()}) {
     INFO(def->id);
     const FieldDef* basis = nullptr;
     for (const auto& f : def->fields) {

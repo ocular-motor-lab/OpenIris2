@@ -288,7 +288,7 @@ TEST_CASE("plugins: with every shipped plugin off, the core alone tracks and cal
   std::this_thread::sleep_for(std::chrono::milliseconds(300));
   const auto sample = t.latest_sample();
   REQUIRE(sample);
-  const auto gaze = sample->read<out::GazeAngles>(Eye::Left);
+  const auto gaze = sample->read<out::EyeAngles>(Eye::Left);
   REQUIRE(gaze.good());
   CHECK(std::abs(gaze->h - 5.0) < 1.5);
   CHECK(std::abs(gaze->v + 3.0) < 1.5);

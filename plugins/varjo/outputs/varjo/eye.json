@@ -1,6 +1,6 @@
 {
-  "id": "varjo/gaze",
-  "name": "Varjo's gaze",
+  "id": "varjo/eye",
+  "name": "Varjo's eye",
   "kind": "measure",
   "scope": "eye",
   "status": "draft",
@@ -9,19 +9,19 @@
   "fields": [
     {
       "id": "direction",
-      "name": "Varjo's gaze direction",
+      "name": "Varjo's eye direction",
       "type": "vector3",
       "help": "Unit vector in the head frame (x forward, y right, z down)."
     },
     {
       "id": "h",
-      "name": "Varjo's gaze horizontal",
+      "name": "Varjo's eye horizontal",
       "type": "number",
       "units": "deg"
     },
     {
       "id": "v",
-      "name": "Varjo's gaze vertical",
+      "name": "Varjo's eye vertical",
       "type": "number",
       "units": "deg"
     }

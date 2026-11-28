@@ -667,7 +667,7 @@ struct EyeInImage {
   double cornea_cap_deg = 0.0;  ///< The limbus off the pupil's axis, from the cornea's center.
   GridLens lens;
 };
-/// For the eye turned to `orientation` (the head's frame, as oi/gaze/eye_orientation: its line of
+/// For the eye turned to `orientation` (the head's frame, as oi/eye/orientation: its line of
 /// sight and torsion; the pupil's axis kappa from it). False when a part doesn't show (the camera
 /// inside a sphere, a circle not wholly in front of the camera) or the lens isn't known.
 bool eye_in_image(const Eye3D& eye, const Quaternion& orientation, EyeInImage& out);

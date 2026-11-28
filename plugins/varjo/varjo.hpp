@@ -42,7 +42,7 @@ void varjo_matrix_from_head(const Quaternion& orientation, const Vec3& position_
 [[nodiscard]] Vec3 head_direction_from_varjo_gaze(const double (&forward)[3]);
 /// The inverse, for the simulated headset.
 void varjo_gaze_from_head_direction(const Vec3& d, double (&forward)[3]);
-/// The Fick angles (deg, h right, v up: oi/gaze/angles's) of a unit direction in the head frame.
+/// The Fick angles (deg, h right, v up: oi/eye/angles's) of a unit direction in the head frame.
 void fick_angles(const Vec3& d, double& h_deg, double& v_deg);
 
 // ---------------------------------------------------------------------------------------------

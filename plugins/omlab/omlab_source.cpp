@@ -93,11 +93,11 @@ class OmlabSource : public FrameSource {
                "gaze, to compare with OpenIris's and to teach a calibration), the target its demos showed, ARKit's "
                "blink and look values and its look-at point.",
                "OMLAB-SPEC 4. Each frame's row of the data file, found by time (the frame's presentation time plus the "
-               "first frame's ARKit time, within 2 ms). oi/gaze/reference: h = -LeftEyeX, v = LeftEyeY (ARKit's face x "
-               "to the subject's left), both eyes the mean. oi/target: the demos' trial messages (Saccades' still "
+               "first frame's ARKit time, within 2 ms). oi/eye/reference: h = -LeftEyeX, v = LeftEyeY (ARKit's face x "
+               "to the subject's left), each eye's own. oi/target: the demos' trial messages (Saccades' still "
                "targets, Pursuit's motion, OKN's fixation), h right and v up from the screen's center. A frame with no "
                "row: not measured.");
-    reference_ = d.provide<out::GazeReference>("ARKit's gaze for each eye and both, eye in head.");
+    reference_ = d.provide<out::EyeReference>("ARKit's angles for each eye, eye in head.");
     target_ = d.provide<out::Target>("The target the app's demo showed, from the screen's center.");
     shapes_ = d.provide<out::omlab::BlendShapes>("ARKit's eye blend shapes (0 to 1).");
     look_at_ = d.provide<out::omlab::LookAt>("ARKit's look-at point, mm in the head.");
@@ -121,15 +121,8 @@ class OmlabSource : public FrameSource {
     arkit_eye_angles(val(cols_[0]), val(cols_[1]), lh, lv);
     arkit_eye_angles(val(cols_[2]), val(cols_[3]), rh, rv);
     const bool left = std::isfinite(lh) && std::isfinite(lv), right = std::isfinite(rh) && std::isfinite(rv);
-    if (left || right) {
-      auto& g = sample.write(reference_, 0, Status::Good);
-      g.left_h = left ? lh : kNaN;
-      g.left_v = left ? lv : kNaN;
-      g.right_h = right ? rh : kNaN;
-      g.right_v = right ? rv : kNaN;
-      g.h = left && right ? (lh + rh) / 2 : left ? lh : rh;
-      g.v = left && right ? (lv + rv) / 2 : left ? lv : rv;
-    }
+    if (left) sample.set(reference_, 0, {.h = lh, .v = lv}, Status::Good);
+    if (right) sample.set(reference_, 1, {.h = rh, .v = rv}, Status::Good);
     if (std::all_of(shape_cols_.begin(), shape_cols_.end(), [](int c) { return c >= 0; }) && std::isfinite(val(shape_cols_[0]))) {
       auto& s = sample.write(shapes_, 0, Status::Good);
       double* f[14] = {&s.left_blink,  &s.left_look_down,  &s.left_look_in,  &s.left_look_out,  &s.left_look_up,
@@ -292,7 +285,7 @@ class OmlabSource : public FrameSource {
   std::atomic<bool> paused_{false};
   std::atomic<std::int64_t> position_{0};
 
-  Out<out::GazeReference> reference_;
+  Out<out::EyeReference> reference_;
   Out<out::Target> target_;
   Out<out::omlab::BlendShapes> shapes_;
   Out<out::omlab::LookAt> look_at_;

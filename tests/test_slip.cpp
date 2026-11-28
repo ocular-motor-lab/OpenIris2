@@ -69,7 +69,7 @@ GazeAfter gaze_after(Tracker& t, RenderedEyeSource& source, int frames) {
     for (const Eye eye : kEyes) {
       const ViewInfo& vi = s->info.views[static_cast<std::size_t>(s->layout().view_of(eye))];
       const auto truth = source.state(vi.camera, eye, vi.frame_number);
-      const auto gaze = s->read<out::GazeAngles>(eye);
+      const auto gaze = s->read<out::EyeAngles>(eye);
       if (!truth || !gaze.good()) {
         both = false;
         break;

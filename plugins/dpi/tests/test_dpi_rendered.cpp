@@ -200,7 +200,7 @@ TEST_CASE("dpi on rendered eyes: gaze.dpi calibrates from P1 and P4 with the pro
   REQUIRE(s);
   for (const Eye eye : kEyes) {
     INFO(to_string(eye) << " eye");
-    const auto gaze = s->read<out::GazeAngles>(eye);
+    const auto gaze = s->read<out::EyeAngles>(eye);
     REQUIRE(gaze.good());
     INFO("gaze " << gaze->h << ", " << gaze->v << " deg");
     CHECK(std::abs(gaze->h - 4.0) < 0.5);
@@ -264,7 +264,7 @@ TEST_CASE("dpi on rendered eyes: before a grid, one target and an average eye (P
     REQUIRE(s);
     for (const Eye eye : kEyes) {
       INFO(to_string(eye) << " eye looking at " << h << ", " << v);
-      const auto gaze = s->read<out::GazeAngles>(eye);
+      const auto gaze = s->read<out::EyeAngles>(eye);
       REQUIRE(gaze.good());
       INFO("gaze " << gaze->h << ", " << gaze->v << " deg");
       CHECK(std::abs(gaze->h - h) < 0.5);
@@ -551,7 +551,7 @@ TEST_CASE("dpi on rendered eyes: P1 and P4 looked for where the eye model, the h
     }
     for (const Eye eye : kEyes) {
       // Gaze, from P1 and P4 with one target's average eye, where the eyes look after the drift.
-      const auto gaze = s->read<out::GazeAngles>(eye);
+      const auto gaze = s->read<out::EyeAngles>(eye);
       REQUIRE(gaze.good());
       worst_gaze = std::max(worst_gaze, std::hypot(gaze->h - 3, gaze->v + 2));
       const ViewInfo& vi = s->info.views[static_cast<std::size_t>(s->layout().view_of(eye))];
@@ -685,7 +685,7 @@ TEST_CASE("dpi on rendered eyes: the eye model with P1 and P4 against the regres
         const auto s = t.latest_sample();
         REQUIRE(s);
         for (const Eye eye : kEyes) {
-          const auto gaze = s->read<out::GazeAngles>(eye);
+          const auto gaze = s->read<out::EyeAngles>(eye);
           if (!gaze.good()) continue;  // P4 behind the iris
           (points == &inside ? out.inside : out.beyond).push_back(std::hypot(gaze->h - h, gaze->v - v));
         }

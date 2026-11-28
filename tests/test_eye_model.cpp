@@ -113,9 +113,9 @@ struct Bench {
   }
 
   /// Gaze for a sample, per eye.
-  std::array<Output<out::GazeAngles>, 2> gaze(SampleBlock& s) {
+  std::array<Output<out::EyeAngles>, 2> gaze(SampleBlock& s) {
     plugin->apply(s, Models(&models), *settings.snapshot());
-    return {s.read<out::GazeAngles>(Eye::Left), s.read<out::GazeAngles>(Eye::Right)};
+    return {s.read<out::EyeAngles>(Eye::Left), s.read<out::EyeAngles>(Eye::Right)};
   }
 };
 
@@ -596,8 +596,8 @@ TEST_CASE("one target places a typical eye: exact when the eye is typical") {
     CHECK_THAT(g->v, WithinAbs(-7, 1e-6));
   }
   // Direction and orientation agree with the angles.
-  const auto dir = s->read<out::GazeDirection>(Eye::Left);
-  const auto ori = s->read<out::GazeEyeOrientation>(Eye::Left);
+  const auto dir = s->read<out::EyeDirection>(Eye::Left);
+  const auto ori = s->read<out::EyeOrientation>(Eye::Left);
   REQUIRE(dir.good());
   REQUIRE(ori.good());
   const Vec3 turned = rotate(ori->quaternion, {.x = 1, .y = 0, .z = 0});
@@ -606,6 +606,7 @@ TEST_CASE("one target places a typical eye: exact when the eye is typical") {
   // No torsion measured: the eye as Listing's law turns it (PLUGINS-SPEC 8.5), whose Fick torsion
   // at an oblique gaze isn't zero.
   CHECK_THAT(listing_torsion(ori->quaternion), WithinAbs(0, 1e-9));
+  CHECK_THAT(ori->listing_torsion, WithinAbs(0, 1e-9));  // the column that says it: what Listing's law doesn't explain
   CHECK_THAT(ori->euler.x, WithinAbs(euler_zyx_from_quaternion(eye_orientation(fick_direction(12, -7), 0.0)).x, 1e-6));
 }
 
@@ -879,7 +880,7 @@ TEST_CASE("the eye model on synthetic eyes: one target, then a grid") {
     REQUIRE(s);
     for (int e = 0; e < kEyeCount; ++e) {
       INFO("eye " << e << " looking at " << h << ", " << v);
-      const auto gaze = s->read<out::GazeAngles>(kEyes[static_cast<std::size_t>(e)]);
+      const auto gaze = s->read<out::EyeAngles>(kEyes[static_cast<std::size_t>(e)]);
       REQUIRE(gaze.good());
       CHECK_THAT(gaze->h, WithinAbs(h, tolerance));
       CHECK_THAT(gaze->v, WithinAbs(v, tolerance));
@@ -893,7 +894,7 @@ TEST_CASE("the eye model on synthetic eyes: one target, then a grid") {
   // Typical values only: the synthetic eye isn't quite a sphere seen from the front (its
   // camera is tilted), so roughly right; the data says it's an average eye.
   look(6, -4, 0.5);
-  CHECK(t.latest_sample()->read<out::GazeAngles>(Eye::Left)->basis == gaze_basis::kAverage);
+  CHECK(t.latest_sample()->read<out::EyeAngles>(Eye::Left)->basis == gaze_basis::kAverage);
 
   const Json started = t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "grid"}});
   CHECK(started["targets"] == 10);  // the 9, and the center again last
@@ -952,13 +953,13 @@ TEST_CASE("the eye model on synthetic eyes: one target, then a grid") {
     CHECK(grid->quality["error_deg"][eye].get<double>() < 0.3);
   }
   look(6, -4, 0.3);
-  CHECK(t.latest_sample()->read<out::GazeAngles>(Eye::Left)->basis == gaze_basis::kFitted);
+  CHECK(t.latest_sample()->read<out::EyeAngles>(Eye::Left)->basis == gaze_basis::kFitted);
   look(-8, 7, 0.3);
   // Beyond the grid's targets by more than 1°: the model extrapolates, and the data says so. Each
   // eye's own targets (PLUGINS-SPEC 8.12): at 600 mm the left eye's ±10° grid goes to about +13°.
   t.source()->subject()->look_at({16, 0}, kFarAway);
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
-  CHECK(t.latest_sample()->read<out::GazeAngles>(Eye::Left)->basis == gaze_basis::kFittedOutside);
+  CHECK(t.latest_sample()->read<out::EyeAngles>(Eye::Left)->basis == gaze_basis::kFittedOutside);
 
   // One target after the grid (PLUGINS-SPEC 8.8): the drift, how far the fitted model was off at
   // the target before placing the eye again. Nothing moved, so it's small, and gaze stays right.
@@ -1114,9 +1115,9 @@ struct HandBench {
   }
 
   /// Gaze for a sample, per eye, from the model in effect.
-  std::array<Output<out::GazeAngles>, 2> gaze(SampleBlock& s) {
+  std::array<Output<out::EyeAngles>, 2> gaze(SampleBlock& s) {
     model->apply(s, Models(&models), *settings.snapshot());
-    return {s.read<out::GazeAngles>(Eye::Left), s.read<out::GazeAngles>(Eye::Right)};
+    return {s.read<out::EyeAngles>(Eye::Left), s.read<out::EyeAngles>(Eye::Right)};
   }
 };
 
@@ -1439,7 +1440,7 @@ TEST_CASE("the eye model on the image, drawn from the model and the gaze given: 
   auto s = typical.sample(bench, 0, 0);
   (void)bench.gaze(*s);
   EyeInImage none;
-  CHECK_FALSE(s->read<out::GazeEyeOrientation>(Eye::Left).good());
+  CHECK_FALSE(s->read<out::EyeOrientation>(Eye::Left).good());
   CHECK_FALSE(draw(*s, 0, kNoTurn, none));
   // One target places the typical eye exactly: the model on the image is the eye's, through its
   // camera (the rig's, through a mirror), the eye turned 12° and −7°.
@@ -1453,7 +1454,7 @@ TEST_CASE("the eye model on the image, drawn from the model and the gaze given: 
     (void)bench.gaze(*s);
     INFO("eye " << e << ", turned " << h << "° and " << v << "°");
     const Eye3D& eye = typical.eyes[static_cast<std::size_t>(e)];
-    const auto orientation = s->read<out::GazeEyeOrientation>(static_cast<Eye>(e));
+    const auto orientation = s->read<out::EyeOrientation>(static_cast<Eye>(e));
     REQUIRE(orientation.good());
     EyeInImage drawn_value;
     REQUIRE(draw(*s, e, orientation->quaternion, drawn_value));
@@ -1543,7 +1544,7 @@ TEST_CASE("the eye model on the image, drawn from the model and the gaze given: 
   // No pupil: no gaze, so nothing to turn it by: not drawn.
   s = bench.sample({{{kNaN, kNaN}, {kNaN, kNaN}}});
   (void)bench.gaze(*s);
-  CHECK_FALSE(s->read<out::GazeEyeOrientation>(Eye::Left).good());
+  CHECK_FALSE(s->read<out::EyeOrientation>(Eye::Left).good());
 }
 
 TEST_CASE("the eye model's grid: straight looking at the camera, turned by torsion, bent when the eye turns") {
@@ -1723,7 +1724,7 @@ TEST_CASE("the eye model placed by hand through the commands, on synthetic eyes"
   const auto s = t.latest_sample();
   REQUIRE(s);
   for (const Eye eye : kEyes) {
-    const auto gaze = s->read<out::GazeAngles>(eye);
+    const auto gaze = s->read<out::EyeAngles>(eye);
     REQUIRE(gaze.good());
     CHECK_THAT(gaze->h, WithinAbs(6.0, 0.5));
     CHECK_THAT(gaze->v, WithinAbs(-4.0, 0.5));
@@ -1761,7 +1762,7 @@ double gaze_error(Tracker& t, RenderedEyeSource& source, const Target& at) {
     const ViewInfo& vi = s->info.views[static_cast<std::size_t>(view)];
     const auto truth = source.truth(vi.camera, eye, vi.frame_number);
     REQUIRE(truth);
-    const auto gaze = s->read<out::GazeAngles>(eye);
+    const auto gaze = s->read<out::EyeAngles>(eye);
     if (!gaze.good()) continue;  // a blink
     worst = std::max({worst, std::abs(gaze->h - truth->h), std::abs(gaze->v - truth->v)});
   }
@@ -1874,7 +1875,7 @@ struct EyesBench {
     REQUIRE(s);
     for (int e = 0; e < kEyeCount; ++e) {
       INFO("eye " << e);
-      const auto gaze = s->read<out::GazeAngles>(kEyes[static_cast<std::size_t>(e)]);
+      const auto gaze = s->read<out::EyeAngles>(kEyes[static_cast<std::size_t>(e)]);
       REQUIRE(gaze.good());
       CHECK_THAT(gaze->h, WithinAbs(h, tolerance));
       CHECK_THAT(gaze->v, WithinAbs(v, tolerance));

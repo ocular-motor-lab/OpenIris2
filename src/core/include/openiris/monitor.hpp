@@ -15,7 +15,7 @@ class SampleLayout;
 /// A line a panel plots: a trace column, what its key calls it, and whose it is, so the interface
 /// names and colors it without knowing the panel.
 struct PanelLine {
-  /// Named like the samples file's columns ("left_gaze_angles_h"), or the head's angles as people
+  /// Named like the samples file's columns ("left_eye_angles_h"), or the head's angles as people
   /// read them ("head_yaw"). In a kind, "{eye}" stands for "left" and "right": one line each.
   std::string column;
   /// "Left eye", "Both eyes", "Yaw", "Horizontal vergence". In a kind, empty for an "{eye}" line:

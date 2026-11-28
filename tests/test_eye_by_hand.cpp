@@ -316,7 +316,7 @@ TEST_CASE("rendered eyes: the eye model placed by hand, through the commands, ag
       const auto s = t.latest_sample();
       REQUIRE(s);
       for (const Eye eye : kEyes) {
-        const auto g = s->read<out::GazeAngles>(eye);
+        const auto g = s->read<out::EyeAngles>(eye);
         REQUIRE(g.good());
         CHECK(g->basis == gaze_basis::kByHand);
         worst = std::max(worst, std::hypot(g->h - h, g->v - v));

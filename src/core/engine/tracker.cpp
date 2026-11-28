@@ -1145,7 +1145,7 @@ void Tracker::plan_traces() {
   plan->layout = layout;
   plan->names = base_trace_columns();
   // The outputs the base columns come from (base_trace_columns), then the panels'.
-  std::vector<std::string> outputs = {"oi/pupil/center", "oi/pupil/size", "oi/gaze/angles", "oi/gaze/conjugate_angles"};
+  std::vector<std::string> outputs = {"oi/pupil/center", "oi/pupil/size", "oi/eye/angles", "oi/gaze/conjugate_angles"};
   for (const auto& panel : panels) {
     const PanelKind* kind = find_panel_kind(panel);
     const std::string output = kind ? kind->output : panel;
@@ -2790,7 +2790,7 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
           }
           for (const Eye eye : kEyes) {
             if (b->layout().view_of(eye) < 0) continue;
-            if (const auto g = b->read<out::GazeAngles>(eye); g.good()) points[index(eye)].push_back({g->h, g->v});
+            if (const auto g = b->read<out::EyeAngles>(eye); g.good()) points[index(eye)].push_back({g->h, g->v});
           }
           if (const auto g = b->read<out::GazeConjugateAngles>(); g.good()) points[2].push_back({g->h, g->v});
         }

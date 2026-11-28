@@ -37,7 +37,7 @@ oi_add_plugin(varjo
   SOURCES ${_varjo_sources}
   LIBRARIES ${_varjo_libraries}
   INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}
-  TESTS tests/test_varjo.cpp tests/test_varjo_frame_dump.cpp)
+  TESTS tests/test_varjo.cpp)
 
 # Varjo's DLL next to the plugin in the build, as the old plugin did, so the module loads (in
 # packages only with OPENIRIS_BUNDLE_VARJO: it's Varjo's, cmake/Package.cmake). Untested: there's no

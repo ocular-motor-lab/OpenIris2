@@ -370,7 +370,7 @@ code to work unchanged on a remote sample, the remote client rebuilds the same s
   it has several, the field; the Monitor offers the outputs being produced.
   [D353](../decisions/353-trace-panels-plot-the-output-they.md)
   - **`traces.recent {since, max_points}`** returns that history:
-    `{"t": [...], "file_t": [...], "position": [...], "columns": {"left_gaze_angles_h": [...], …}}`, thinned evenly
+    `{"t": [...], "file_t": [...], "position": [...], "columns": {"left_eye_angles_h": [...], …}}`, thinned evenly
     like `trace_since`. A remote interface calls it when it connects.
   - **A file playing** (SPEC 16): each row also has its frame's time in the file (`file_t`, the
     frame's timestamp; null for live cameras) and its frame (`position`, -1 live), and a frame processed again (paused: the frame shown

@@ -5,7 +5,7 @@
  *
  *   oi2_shm shm;
  *   if (oi2_shm_open(&shm, "openiris2_samples") != 0) { ... OpenIris 2 isn't running ... }
- *   int h = oi2_shm_field(&shm, "left_gaze_angles_h");      // -1 if it isn't there
+ *   int h = oi2_shm_field(&shm, "left_eye_angles_h");      // -1 if it isn't there
  *   double values[OI2_MAX_FIELDS];
  *   if (h >= 0 && oi2_shm_latest(&shm, values)) printf("%f\n", values[h]);
  *   oi2_shm_close(&shm);

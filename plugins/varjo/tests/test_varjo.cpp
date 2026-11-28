@@ -109,7 +109,7 @@ struct Collector {
       if (r.relative) r.rel = rel->euler;
       for (const Eye eye : kEyes) {
         const auto i = static_cast<std::size_t>(index(eye));
-        const auto vg = s->read<out::varjo::Gaze>(eye);
+        const auto vg = s->read<out::varjo::Eye>(eye);
         r.varjo[i] = vg.good();
         if (r.varjo[i]) {
           r.varjo_h[i] = vg->h;
@@ -117,13 +117,13 @@ struct Collector {
         }
         const auto vp = s->read<out::varjo::Pupil>(eye);
         r.pupil[i] = vp.good() ? vp->diameter : kNaN;
-        const auto g = s->read<out::GazeAngles>(eye);
+        const auto g = s->read<out::EyeAngles>(eye);
         r.gaze[i] = g.good();
         if (r.gaze[i]) {
           r.h[i] = g->h;
           r.v[i] = g->v;
         }
-        const auto w = s->read<out::GazeWorld>(eye);
+        const auto w = s->read<out::Gaze>(eye);
         r.world[i] = w.good();
         if (r.world[i]) {
           r.world_h[i] = w->h;
@@ -309,7 +309,7 @@ TEST_CASE("varjo: the plugin gives the source, which gives the head and Varjo's 
   {
     const auto ids = gives();
     CHECK(has(ids, "oi/head/tracker_pose"));  // the headset's own, in its tracking space
-    CHECK(has(ids, "varjo/gaze"));
+    CHECK(has(ids, "varjo/eye"));
     CHECK(has(ids, "varjo/pupil"));
     const Json listing = t.commands().invoke("pipeline.list");
     REQUIRE(listing["order"][0] == "source");  // the first producer (PLUGINS-SPEC 9.1)
@@ -322,7 +322,7 @@ TEST_CASE("varjo: the plugin gives the source, which gives the head and Varjo's 
   {
     const auto ids = gives();
     CHECK(has(ids, "oi/head/tracker_pose"));
-    CHECK_FALSE(has(ids, "varjo/gaze"));
+    CHECK_FALSE(has(ids, "varjo/eye"));
     CHECK_FALSE(has(ids, "varjo/pupil"));
   }
   REQUIRE(t.settings().set("source.varjo.gaze", true).empty());
@@ -428,7 +428,7 @@ TEST_CASE("varjo: the profiles load, the headset's and the simulated one", "[rea
   CHECK(s->read<out::HeadOrientation>().good());  // the head in the world: the tracker's space until zeroed
   CHECK(s->read<out::PupilCenter>(Eye::Left).good());
   CHECK(s->read<out::PupilCenter>(Eye::Right).good());
-  CHECK(s->read<out::varjo::Gaze>(Eye::Left).good());
+  CHECK(s->read<out::varjo::Eye>(Eye::Left).good());
   t.commands().invoke("tracking.stop");
 }
 

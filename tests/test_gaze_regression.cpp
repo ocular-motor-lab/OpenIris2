@@ -70,7 +70,7 @@ TEST_CASE("gaze.pupil: synthetic eyes calibrated in the tracker, then a drift ch
   REQUIRE(s);
   for (const Eye eye : kEyes) {
     INFO(to_string(eye));
-    const auto gaze = s->read<out::GazeAngles>(eye);
+    const auto gaze = s->read<out::EyeAngles>(eye);
     REQUIRE(gaze.good());
     CHECK_THAT(gaze->h, WithinAbs(6.0, 0.5));
     CHECK_THAT(gaze->v, WithinAbs(-4.0, 0.5));
@@ -148,18 +148,18 @@ TEST_CASE("gaze.pupil: a camera slip isn't gaze, a lost glint falls back, and no
   auto s = SampleBlock::make(layout);
   eye(*s, 4, -3, 15, -10, true);
   plugin->apply(*s, Models(&models), *snap);
-  auto gaze = s->read<out::GazeAngles>(Eye::Left);
+  auto gaze = s->read<out::EyeAngles>(Eye::Left);
   REQUIRE(gaze.good());
   CHECK_THAT(gaze->h, WithinAbs(4.0, 0.3));
   CHECK_THAT(gaze->v, WithinAbs(-3.0, 0.3));
-  CHECK(s->read<out::GazeAngles>(Eye::Left).header->quality == 1.0f);
+  CHECK(s->read<out::EyeAngles>(Eye::Left).header->quality == 1.0f);
   CHECK(gaze->basis == gaze_basis::kFitted);  // a grid's model, inside its targets (PLUGINS-SPEC 8.8)
 
   // The glint lost, no slip: the fallback model without it, marked by a lower quality.
   auto lost = SampleBlock::make(layout);
   eye(*lost, 4, -3, 0, 0, false);
   plugin->apply(*lost, Models(&models), *snap);
-  gaze = lost->read<out::GazeAngles>(Eye::Left);
+  gaze = lost->read<out::EyeAngles>(Eye::Left);
   REQUIRE(gaze.good());
   CHECK_THAT(gaze->h, WithinAbs(4.0, 0.3));
   CHECK(gaze.header->quality < 1.0f);
@@ -169,16 +169,16 @@ TEST_CASE("gaze.pupil: a camera slip isn't gaze, a lost glint falls back, and no
   auto far = SampleBlock::make(layout);
   eye(*far, 15, 0, 0, 0, true);
   plugin->apply(*far, Models(&models), *snap);
-  CHECK(far->read<out::GazeAngles>(Eye::Left)->basis == gaze_basis::kFittedOutside);
+  CHECK(far->read<out::EyeAngles>(Eye::Left)->basis == gaze_basis::kFittedOutside);
   auto far_lost = SampleBlock::make(layout);
   eye(*far_lost, 15, 0, 0, 0, false);
   plugin->apply(*far_lost, Models(&models), *snap);
-  CHECK(far_lost->read<out::GazeAngles>(Eye::Left)->basis == gaze_basis::kFallbackOutside);
+  CHECK(far_lost->read<out::EyeAngles>(Eye::Left)->basis == gaze_basis::kFallbackOutside);
 
   // No pupil (required): no gaze.
   auto none = SampleBlock::make(layout);
   plugin->apply(*none, Models(&models), *snap);
-  CHECK_FALSE(none->read<out::GazeAngles>(Eye::Left).good());
+  CHECK_FALSE(none->read<out::EyeAngles>(Eye::Left).good());
 
   // A profile with no glint stage: the pupil alone, one fit, at full quality.
   Settings plain_settings;
@@ -215,7 +215,7 @@ TEST_CASE("gaze.pupil: a camera slip isn't gaze, a lost glint falls back, and no
     look->set(plain_pupil, view, {.center = {320 + 12 * 4.0, 240 + 12 * 3.0}}, Status::Good, 1.0);
   }
   plain->apply(*look, Models(&plain_models), *plain_snap);
-  gaze = look->read<out::GazeAngles>(Eye::Left);
+  gaze = look->read<out::EyeAngles>(Eye::Left);
   REQUIRE(gaze.good());
   CHECK_THAT(gaze->h, WithinAbs(4.0, 0.1));
   CHECK_THAT(gaze->v, WithinAbs(-3.0, 0.1));
