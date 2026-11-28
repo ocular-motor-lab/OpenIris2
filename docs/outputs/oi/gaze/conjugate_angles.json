@@ -6,7 +6,7 @@
   "status": "draft",
   "quality": "1 when every input was there; less when a fallback model without a missing optional input was used (its left-out error relative to the full model's).",
   "user": "Where the subject looks, both eyes together, in the world: horizontal (right positive), vertical (up positive) and torsion (clockwise as the subject sees), in degrees. The half-way rotation of the two eyes when both are measured (none on a frame that lost one: a blink in one eye, its pupil not found), the eye's when only one is calibrated, or fitted directly from a picture of both eyes (a webcam network).",
-  "developer": "PLUGINS-SPEC 20. The exact half-way rotation of the two eyes' orientations in the head (their quaternions' spherical mean, not the mean of their angles), composed with the head's orientation for the world frame, as Fick angles H, V and T (T NaN unless torsion is measured in both eyes; a regression has no torsion). From the calibration that gives each eye's gaze: the eyes it gives gaze for, on a frame that has them all; not measured, with the lost eye's status, when one of two is missing (the other alone would jump by half the vergence); the one eye's with a monocular rig or one eye calibrated. gaze.embedding fits it directly from oi/eyes/embedding, with no per-eye gaze. Quality: the lowest of the eyes used.",
+  "developer": "PLUGINS-SPEC 20. The exact half-way rotation of the two eyes' orientations in the head (their quaternions' spherical mean, not the mean of their angles), composed with the head's orientation for the world frame, as Fick angles H, V and T (T NaN unless torsion is measured in both eyes; a regression has no torsion). From the calibration that gives each eye's gaze: the eyes it gives gaze for, on a frame that has them all; not measured, with the lost eye's status, when one of two is missing (the other alone would jump by half the vergence); the one eye's with a monocular rig or one eye calibrated. gaze.embedding fits it directly from oi/eyes/embedding, with no per-eye gaze. Quality: the lowest of the eyes used. How it was made is not in the samples: its provenance is once per calibration in the calibration record (oi/eye/angles), and whether it is outside the targets follows from the angles and the models' range (`range_deg` in the calibration record, and 1°), as for each eye's (oi/eye/angles). A fallback shows in the quality.",
   "fields": [
     {
       "id": "h",
@@ -25,23 +25,6 @@
       "name": "Conjugate torsion",
       "type": "number",
       "units": "deg"
-    },
-    {
-      "id": "basis",
-      "name": "Gaze basis",
-      "type": "label",
-      "help": "How this gaze was made (PLUGINS-SPEC 8.8): from a grid's model (fitted), more than 1° beyond its targets (outside), from its reduced model when an optional input is missing (fallback), fitted to another tracker's gaze rather than to targets (taught; outside: beyond the range that gaze covered), from an average eye placed by one target (average), from an eye model placed by hand on a frame, which no grid has checked (by hand, PLUGINS-SPEC 8.8.1), or from one placed by the iris from the eyes' own movements, which no target has checked either (by the iris, PLUGINS-SPEC 8.8.4). Empty without gaze. Both eyes together: the worse of the eyes they come from.",
-      "values": [
-        "fitted",
-        "fitted, outside",
-        "fallback",
-        "fallback, outside",
-        "taught",
-        "taught, outside",
-        "average",
-        "by hand",
-        "by the iris"
-      ]
     }
   ]
 }

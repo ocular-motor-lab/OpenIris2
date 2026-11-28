@@ -548,7 +548,7 @@ TEST_CASE("gaze.pupil before a grid: one target places an average eye's map (PLU
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
   const auto model = t.models().get("oi/model/gaze_pupil");
   REQUIRE(model);
-  CHECK(model->values["default"] == true);
+  CHECK(model->values["basis"] == "average");  // an average eye placed by one target: said once, in the record (PLUGINS-SPEC 8.8)
   CHECK(model->values["drift"].empty());  // nothing to compare with yet
   // The truth: where the synthetic eyes look.
   for (const auto& [h, v] : std::vector<std::pair<double, double>>{{6.0, -4.0}, {-8.0, 5.0}}) {
@@ -562,13 +562,11 @@ TEST_CASE("gaze.pupil before a grid: one target places an average eye's map (PLU
       REQUIRE(gaze.good());
       CHECK_THAT(gaze->h, Catch::Matchers::WithinAbs(h, 0.3));
       CHECK_THAT(gaze->v, Catch::Matchers::WithinAbs(v, 0.3));
-      CHECK(gaze->basis == gaze_basis::kAverage);  // said in the data (PLUGINS-SPEC 8.8)
     }
     const auto both = s->read<out::GazeConjugateAngles>();
     REQUIRE(both.good());
-    CHECK(both->basis == gaze_basis::kAverage);
   }
-  // And in the data file: the word, in its column next to h and v.
+  // And in the data file: no column says it; each eye's quality does for a fallback.
   const std::filesystem::path data =
       std::filesystem::temp_directory_path() / ("openiris2-test-basis-" + std::to_string(std::random_device{}()));
   t.settings().set("recording.folder", data.string());
@@ -590,11 +588,15 @@ TEST_CASE("gaze.pupil before a grid: one target places an average eye's map (PLU
   const auto names = cells(header), values = cells(row);
   for (const char* column : {"left_eye_angles_basis", "right_eye_angles_basis", "gaze_conjugate_angles_basis"}) {
     INFO(column);
+    CHECK(std::find(names.begin(), names.end(), column) == names.end());
+  }
+  for (const char* column : {"left_eye_angles_quality", "right_eye_angles_quality", "gaze_conjugate_angles_quality"}) {
+    INFO(column);
     const auto it = std::find(names.begin(), names.end(), column);
     REQUIRE(it != names.end());
     const auto i = static_cast<std::size_t>(it - names.begin());
     REQUIRE(i < values.size());
-    CHECK(values[i] == "average");
+    CHECK(values[i] == "1.000");  // every input was there
   }
   std::error_code ec;
   std::filesystem::remove_all(data, ec);
@@ -697,49 +699,17 @@ TEST_CASE("the traces carry the gaze for both eyes, for the Calibrate tab's plot
   CHECK(h.back() == 3.0f);
 }
 
-TEST_CASE("the gaze basis: how each sample's gaze was made, its values as the definitions list them (PLUGINS-SPEC 8.8)") {
-  using namespace gaze_basis;
+TEST_CASE("the gaze's range is kept in the record and the basis is not a column; the definitions say how to read both (PLUGINS-SPEC 8.8)") {
   GazeRange grid;  // a ±10° grid
   grid.add(-10, -10);
   grid.add(10, 10);
   CHECK(grid.to_json() == Json{{"h", {-10.0, 10.0}}, {"v", {-10.0, 10.0}}});
-  CHECK(GazeRange::from_json(grid.to_json()).h_max == 10);
   const GazeRange none;
   CHECK(none.to_json().is_null());
-  CHECK(of(true, false, 0, 0, none) == kAverage);
-  CHECK(of(true, true, 30, 0, grid) == kAverage);  // an average eye has no range
-  CHECK(of(false, false, 10.9, -10.9, grid) == kFitted);
-  CHECK(of(false, false, 11.1, 0, grid) == kFittedOutside);
-  CHECK(of(false, false, 0, -11.1, grid) == kFittedOutside);
-  CHECK(of(false, true, 0, 0, grid) == kFallback);
-  CHECK(of(false, true, 0, 20, grid) == kFallbackOutside);
-  CHECK(of(false, false, 40, 40, none) == kFitted);  // no range recorded: never outside
-  CHECK(of(false, false, 5, 5, grid, true) == kTaught);  // fitted to another tracker's gaze
-  CHECK(of(false, false, 12, 0, grid, true) == kTaughtOutside);
-  // An eye's own targets are lopsided (PLUGINS-SPEC 8.12): the left eye's on a ±10° grid at 600 mm
-  // go from about −7° to +13°: outside at −8.5° already, not at +13.5°.
-  GazeRange left;
-  left.add(-7.06, -10);
-  left.add(12.89, 10);
-  CHECK(of(false, false, -8.5, 0, left) == kFittedOutside);
-  CHECK(of(false, false, 13.5, 0, left) == kFitted);
-  // The constants are the definitions' values, in order, for each eye and both together.
+  // Neither each eye's angles nor both together has a basis, and each eye's has a quality that says what a fallback is.
   for (const OutputDef* def : {&out::EyeAngles::def(), &out::GazeConjugateAngles::def()}) {
     INFO(def->id);
-    const FieldDef* basis = nullptr;
-    for (const auto& f : def->fields) {
-      if (f.id == "basis") basis = &f;
-    }
-    REQUIRE(basis);
-    REQUIRE(basis->values.size() == 9);
-    CHECK(basis->values[kFitted] == "fitted");
-    CHECK(basis->values[kFittedOutside] == "fitted, outside");
-    CHECK(basis->values[kFallback] == "fallback");
-    CHECK(basis->values[kFallbackOutside] == "fallback, outside");
-    CHECK(basis->values[kTaught] == "taught");
-    CHECK(basis->values[kTaughtOutside] == "taught, outside");
-    CHECK(basis->values[kAverage] == "average");
-    CHECK(basis->values[kByHand] == "by hand");
-    CHECK(basis->values[kByIris] == "by the iris");
+    for (const auto& f : def->fields) CHECK(f.id != "basis");
+    CHECK_FALSE(def->quality.empty());
   }
 }

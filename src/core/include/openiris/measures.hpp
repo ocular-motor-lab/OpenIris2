@@ -24,7 +24,7 @@ inline constexpr double kDegPerRad = 180.0 / kPi;
 /// Status of a measure (spec 10.7).
 /// CutShort: measured, but over a shorter window than the step declared, because the samples stop
 /// there: a recording's end, or a seek (PLUGINS-SPEC 23.4).
-enum class Status : std::uint8_t { NotMeasured, Good, NoPupil, Blink, OutOfRoi, Skipped, Failed, NoFace, CutShort };
+enum class Status : std::uint8_t { NotMeasured, Good, NoPupil, Blink, OutOfRoi, Failed, NoFace, CutShort };
 const char* to_string(Status status);
 
 inline constexpr int kMaxRadialAngles = 128;
@@ -49,13 +49,11 @@ struct PupilMeasure {
   [[nodiscard]] double angle(int i) const { return kTwoPi * i / angles; }
 };
 
-/// A glint (spec 10.3): a bright reflection, with optional labels.
+/// A glint (spec 10.3): a bright reflection.
 struct Glint {
   double x = kNaN;
   double y = kNaN;
   double size = kNaN;
-  int source = -1;   ///< Illuminator index, -1 if unknown.
-  int purkinje = 0;  ///< 1 to 4, or 0 if unknown.
 };
 
 inline constexpr int kMaxGlints = 8;

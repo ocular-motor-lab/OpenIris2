@@ -491,13 +491,13 @@ class SharedMemorySamples:
             s = shm.latest()
             print(s["frame_number"], s["left_pupil_center_x"], s["left_pupil_center_status"])
 
-    Statuses come back as names ("good", "held", "not_tracked"…); values not measured as None.
+    Statuses come back as names ("good", "no_pupil", "not_tracked"…); values not measured as None.
     """
 
     _HEADER = struct.Struct("<8sIIIIQQdQQ")  # 64 bytes, see openiris/shm.hpp
     _NAME_SIZE = 64
-    _STATUS = {0: "not_measured", 1: "good", 2: "no_pupil", 3: "blink", 4: "out_of_roi", 5: "skipped",
-               6: "failed", 7: "no_face", 8: "cut_short", 100: "held", 101: "not_tracked"}
+    _STATUS = {0: "not_measured", 1: "good", 2: "no_pupil", 3: "blink", 4: "out_of_roi", 5: "failed",
+               6: "no_face", 7: "cut_short", 100: "not_tracked"}
 
     def __init__(self, name="openiris2_samples"):
         from multiprocessing import shared_memory

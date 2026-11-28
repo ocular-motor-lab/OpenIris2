@@ -13,7 +13,6 @@ const char* to_string(Status status) {
     case Status::NoPupil: return "no_pupil";
     case Status::Blink: return "blink";
     case Status::OutOfRoi: return "out_of_roi";
-    case Status::Skipped: return "skipped";
     case Status::Failed: return "failed";
     case Status::NoFace: return "no_face";
     case Status::CutShort: return "cut_short";

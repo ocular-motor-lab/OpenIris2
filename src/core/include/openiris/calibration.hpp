@@ -231,34 +231,25 @@ void keep_unseen_eye(FitResult& fit, TargetEyes eyes, const ModelStore& before);
 
 /// How far the targets a model was fitted on went (PLUGINS-SPEC 8.8): the lowest and the highest h
 /// and v, deg; beyond them the model extrapolates. Each eye's own: with parallax an eye's targets
-/// are lopsided (8.12: at 600 mm a ±10° grid is −7° to +13° for the left eye). Empty: none.
+/// are lopsided (8.12: at 600 mm a ±10° grid is −7° to +13° for the left eye). Empty: none. Kept in
+/// the calibration record (`range_deg`); readers work out which samples are outside it (oi/eye/angles).
 struct GazeRange {
   double h_min = kNaN, h_max = kNaN, v_min = kNaN, v_max = kNaN;
   void add(double h, double v);
   [[nodiscard]] bool empty() const { return !(h_min <= h_max); }
   /// {"h": [min, max], "v": [min, max]}; null when empty.
   [[nodiscard]] nlohmann::json to_json() const;
-  [[nodiscard]] static GazeRange from_json(const nlohmann::json& j);
 };
 
-/// How each sample's gaze was made (PLUGINS-SPEC 8.8): the `basis` label of oi/eye/angles and
-/// oi/gaze/conjugate_angles, its definitions' values in order, from best to worst.
+/// How a gaze model was made (PLUGINS-SPEC 8.8): the `basis` key of a regression's values and of each
+/// eye's values of the eye model, written once with the model into the calibration record, not in
+/// every sample.
 namespace gaze_basis {
-inline constexpr Label kFitted = 0;            ///< A grid's model.
-inline constexpr Label kFittedOutside = 1;     ///< More than kOutsideDeg beyond its targets.
-inline constexpr Label kFallback = 2;          ///< A grid's reduced model: an optional input missing.
-inline constexpr Label kFallbackOutside = 3;
-inline constexpr Label kTaught = 4;            ///< Fitted to another tracker's gaze, not to targets (OMLAB-SPEC 5.1).
-inline constexpr Label kTaughtOutside = 5;     ///< Beyond the range that tracker's gaze covered.
-inline constexpr Label kAverage = 6;           ///< An average eye placed by one target, no grid yet.
-inline constexpr Label kByHand = 7;            ///< An eye model placed by hand (PLUGINS-SPEC 8.8.1).
-inline constexpr Label kByIris = 8;            ///< An eye model placed by the iris, from eye movements (PLUGINS-SPEC 8.8.4).
-/// Beyond the outermost targets of a grid by more than this (deg, h or v): outside.
-inline constexpr double kOutsideDeg = 1.0;
-/// The label for gaze (h, v): from an average eye, or a grid's model (its reduced one when
-/// `fallback`) fitted on targets over `range`, or a model `taught` by another tracker over that
-/// range; an empty range is never outside.
-[[nodiscard]] Label of(bool average, bool fallback, double h, double v, const GazeRange& range, bool taught = false);
+inline constexpr const char* kFitted = "fitted";      ///< A grid's model.
+inline constexpr const char* kTaught = "taught";      ///< Fitted to another tracker's gaze, not to targets (OMLAB-SPEC 5.1).
+inline constexpr const char* kAverage = "average";    ///< An average eye placed by one target, no grid yet.
+inline constexpr const char* kByHand = "by_hand";     ///< An eye model placed by hand (PLUGINS-SPEC 8.8.1).
+inline constexpr const char* kByTheIris = "by_the_iris";  ///< An eye model placed by the iris, from eye movements (8.8.4).
 }  // namespace gaze_basis
 
 /// The head for gaze in the world (PLUGINS-SPEC 8.11, decision 3; issue #94): gaze is always in the gravity-fixed world
@@ -289,7 +280,6 @@ class BothEyesGaze {
     double torsion = kNaN;                ///< Fick T, deg, clockwise as seen by the subject; NaN: not measured.
     double x = kNaN, y = kNaN;            ///< On the screen, mm (as oi/gaze/screen_point); NaN: not given.
     double quality = 1.0;
-    Label basis = kNoLabel;  ///< How it was made (gaze_basis); both eyes take the worse.
     /// The calibration gives this eye's gaze (a model of it, and the setup a view of it), measured
     /// on this frame or not: conjugate gaze needs every such eye.
     bool calibrated = false;

@@ -4,7 +4,6 @@
   "kind": "measure",
   "scope": "frame",
   "status": "draft",
-  "quality": "The lowest of the two eyes'.",
   "user": "How differently the two eyes point: the left eye minus the right eye, in degrees. Horizontal: positive when the eyes converge. Vertical: positive when the left eye is higher. Torsional: positive when the tops of the eyes turn toward each other (incyclovergence), when torsion is measured in both eyes. Only when both eyes are measured.",
   "developer": "PLUGINS-SPEC 20.2. The exact relative rotation of the eyes in the head, q_left · q_right⁻¹ (head axes), as Fick angles: h and v from the eyes' orientations (oi/eye/orientation's quaternions; a regression's, Listing's law's from its angles), t the third angle (T, clockwise as seen by the subject, so the left eye's incyclotorsion and the right eye's are opposite and add), NaN unless torsion is measured in both eyes. For small angles this is each eye's H, V, T from oi/eye/angles and oi/eye/orientation, left minus right. Status: not good when either eye isn't measured. Each eye's angles are toward the targets from where that eye is: the head model's (oi/model/head, found by the eye model's calibration with a typical head as its prior), else a typical head's (63 mm apart). Without a head model (gaze.pupil alone) the horizontal vergence at the calibration's distance is that typical head's by construction, not measured; only its change from there is.",
   "fields": [

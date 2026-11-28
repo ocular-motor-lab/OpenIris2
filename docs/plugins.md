@@ -217,14 +217,14 @@ It also uses the pupil threshold, its smoothing and its smallest radius
 |---|---|
 | **From** | the core |
 | **Reads** | eye image · approximate pupil center, to limit the search (`oi/pupil_approx/center`) · the eye model (the globe), the head and the slip (can use) · the rig's lights and camera |
-| **Produces** | glints: position, size, light and P1 label (`oi/glints`) |
+| **Produces** | glints: position and size, slot k the k-th light's when the model's arrangement is used (`oi/glints`) |
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
 | `pipeline.glints.threshold` (**per eye**) | 230 gray level | 1–255 | Pixels at least this bright can be glints. |
 | `pipeline.glints.blob.blur` | 0 px | 0–10 | Smoothing before the threshold (binomial kernel; none by default, a small glint is a few pixels and smoothing takes its peak below the threshold; Ryan's plugin smooths by 2, as DPI's real rig's profile does). |
 | `pipeline.glints.blob.min_diameter`, `max_diameter` (**per eye**, one range: *Glint size*) | 1.5–40 px | 0–100, 1–100 | Narrower spots aren't glints; nor are wider bright regions (the lid's skin, the sclera, lit by the light). P1 on the DPI camera is large (DPI's profiles say 5–40 px or so); the Varjo's are 1 to 3 px. |
-| `pipeline.glints.blob.max_count` | 2 | 0–8 | How many glints to keep (the first, then the closest to the pupil); the ones labeled with their light all count toward it. 1: P1 alone, as DPI's profiles say. |
+| `pipeline.glints.blob.max_count` | 2 | 0–8 | How many glints to keep (the first, then the closest to the pupil); with the lights known the lights' glints all count toward it. 1: P1 alone, as DPI's profiles say. |
 | `pipeline.glints.blob.pick` | nearest | nearest, largest, all | Which bright region is the first glint when the model's arrangement does not place several lights: the nearest where the search is centered (of those with a quarter of the most light there), the largest (the most light, so another bright reflection can't pull it off P1), or the centroid of all of them (Ryan's rule). |
 | `pipeline.glints.blob.search` (*Glint search*) | pupil | model, pupil, anywhere | Where a glint is looked for: around where the eye model puts the reflection of each of the rig's lights (the model's, or before a calibration the default eye's, where the head and the slip have put it), within the search radius of it; where it puts none, or finds nothing there, around the pupil. pupil: around the pupil. anywhere: in the eye's whole region. DPI's profiles say `model`. |
 | `pipeline.glints.blob.search_radius` (**per eye**: *Glint search radius*) | 3 mm | 0.5–40 | How far from there a glint is looked for, in millimeters at the eye (the globe's scale: the head's pose, the calibration's and the slip's; the rig's pixel size where nothing places it). The Eyes tab draws it as a circle round the pupil. |
@@ -489,7 +489,7 @@ follows the eye's rotation and ignores small shifts. The method is **Ryan Ressme
 
 | Stage | Reads | Produces |
 |---|---|---|
-| `dpi.p4` | eye image · `oi/glints` (required: P1 is the center of the glints' pattern, `glints_center`: the labeled glints' mean, the first glint without labels, with one light its one reflection's center; from `glints.blob`), `oi/pupil/center`, `oi/pupil/size` (required) · `oi/pupil/ellipse` (can use) · the eye model (the globe), the head and the slip (can use) · the rig's camera | `dpi/p4` · `dpi/p4_predicted` (where P1 and the pupil put P4) · `dpi/p4_p1` |
+| `dpi.p4` | eye image · `oi/glints` (required: P1 is the center of the glints' pattern, `glints_center`: the mean of the glints found (the lights', with the model's arrangement; with `max_count` 1 the one glint), with one light its one reflection's center; from `glints.blob`), `oi/pupil/center`, `oi/pupil/size` (required) · `oi/pupil/ellipse` (can use) · the eye model (the globe), the head and the slip (can use) · the rig's camera | `dpi/p4` · `dpi/p4_predicted` (where P1 and the pupil put P4) · `dpi/p4_p1` |
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
@@ -622,12 +622,11 @@ type in each one's angles, discard what isn't a target, and it fits as the grid 
   The webcam network has no average eye: its one target waits for a grid (the button says so).
 - *Start calibration* (or as many as the grid has): fits the model to the subject.
 
-**Every sample says how its gaze was made:** `basis`, a label next to h and v in the gaze angles
-(`left_eye_angles_basis` in the samples file): `fitted`, `fitted, outside` (more than 1° beyond
-the grid's targets: the model extrapolates), `fallback` (a reduced model this frame, a lost glint),
-`fallback, outside`, `taught` (fitted to another tracker's gaze; `taught, outside` beyond its
-range), `average` (one target on an average eye, no grid yet), or `by hand` (an eye model placed by
-hand, which no grid has checked).
+**The calibration record says how a gaze was made, once:** `basis` on each model: `fitted` (a grid's), `taught`
+(fitted to another tracker's gaze), `average` (one target on an average eye, no grid yet), `by_hand` (an eye model
+placed by hand) or `by_the_iris`; the last three no grid has checked. The samples don't repeat it. A gaze
+more than 1° beyond the model's `range_deg` (its targets) is extrapolating: worked out from h and v. A reduced
+model standing in for a lost glint (a fallback) shows in each eye's quality, below 1.
 
 The 3D eye model's procedures also set torsion's reference ([`gaze.eye_model`](#gazeeye_model)); a gaze calibration's *Drift correction* also sets the head at rest when a tracker gives the head ([`head.reference`](#headreference)).
 
@@ -758,7 +757,7 @@ moment as the reference (both pupils steady and round), and ends when the globes
 having turned at least 10° across each way); then it fits again from two other moments and says how well
 each globe is known. While it runs, Calibrate shows each eye with the model so far and its score
 round by round; *Use it now* ends it sooner. Like a placement by hand, nothing has checked it against
-a target: its gaze is labelled *by the iris*, its zero where the rig puts the camera, and the
+a target: its gaze's basis in the calibration record is `by_the_iris`, its zero where the rig puts the camera, and the
 reference moment moves each globe by a few pixels (PLUGINS-SPEC 8.8.4). It needs the pupil's ellipse
 (`pupil.centroid` gives it).
 
@@ -850,7 +849,7 @@ settings as [`gaze.pupil`](#gazepupil) (`calibration.gaze.embedding.*`), without
 (always linear) and the shift rule (its numbers aren't points in an image). On a recording that
 gives another tracker's gaze with each frame (an OMLab Mobile recording: ARKit's), **Calibrate on
 the reference tracker** fits it with no targets: that gaze is every frame's target. Its gaze is then
-as right as that tracker on average, labelled `taught` ([OMLAB-SPEC 5.1](spec/OMLAB-SPEC.md#51-arkit-as-the-teacher)).
+as right as that tracker on average, its basis in the calibration record `taught` ([OMLAB-SPEC 5.1](spec/OMLAB-SPEC.md#51-arkit-as-the-teacher)).
 
 **For developers:** PLUGINS-SPEC 8.6, 16.4. SaccadeJS's ridge regression: no intercept, the
 network's raw numbers, every frame weighted by the network's rating (+ 10⁻⁷), λ 3. Fitted in
@@ -941,8 +940,8 @@ reference tracker), on `oi/iris/center`.
 |---|---|
 | **From** | the core |
 | **Reads** | `oi/pupil/center` of the frames before: each eye's pupil · `oi/glints` of the frames before: each eye's first glint · `oi/eye/center` of the frames before (if a step gives it): each eye's center · `oi/model/head`: where the calibration found each eye · `oi/model/eye`: each eye's center then · the rig: each eye's camera's pose and the lights |
-| **Produces** | `oi/head/slip`: how far the head has moved against its cameras since calibration (left, up, roll; the farthest eye; what moved; within or beyond the range) |
-| **Settings** | `pipeline.head.slip.range` (3 mm, 0.1–20): how far an eye may move before it's flagged, beyond: gaze still follows, but calibrating again is better · `pipeline.head.slip.window` (2000 ms, 100–30000): how slow the slip is, the median of each eye's center over this long; longer is steadier while the eyes look around, and follows a slip later; read when tracking starts |
+| **Produces** | `oi/head/slip`: how far the head has moved against its cameras since calibration (left, up, roll; the farthest eye) |
+| **Settings** | `pipeline.head.slip.range` (3 mm, 0.1–20): how far an eye may move before the status bar says to calibrate again (the step doesn't read it): gaze still follows · `pipeline.head.slip.window` (2000 ms, 100–30000): how slow the slip is, the median of each eye's center over this long; longer is steadier while the eyes look around, and follows a slip later; read when tracking starts |
 
 ### head.reference
 

@@ -144,7 +144,6 @@ TEST_CASE("column names follow the output IDs") {
   CHECK(std::find(base_trace_columns().begin(), base_trace_columns().end(), "gaze_conjugate_angles_v") !=
         base_trace_columns().end());
   CHECK(column_name(Glints::def(), 0, "glints[1].position.x") == "left_glints_2_position_x");
-  CHECK(column_name(Glints::def(), 0, "glints.count") == "left_glints_count");
   CHECK(column_name(IrisEllipse::def(), 0, "ellipse.major") == "left_iris_ellipse_major");
   CHECK(column_name(EyelidsOpening::def(), 0, "opening") == "left_eyelids_opening");
   CHECK(column_name(EyelidsOpening::def(), 0, "upper") == "left_eyelids_opening_upper");
@@ -222,7 +221,9 @@ TEST_CASE("the record list, list sizes, and what the status says") {
   const SampleTable t(*layout, {"*"}, {{"pipeline.glints.blob.max_count", 3}});
   CHECK(has_column(t, "left_glints_3_position_x"));
   CHECK_FALSE(has_column(t, "left_glints_4_position_x"));
-  CHECK(has_column(t, "left_glints_1_purkinje"));
+  CHECK_FALSE(has_column(t, "left_glints_count"));  // the items that aren't NaN: not recorded (#95)
+  CHECK_FALSE(has_column(t, "left_glints_1_purkinje"));
+  CHECK_FALSE(has_column(t, "left_glints_1_source"));
 
   auto first = SampleBlock::make(layout);
   first->info.frame_number = 10;
@@ -231,7 +232,6 @@ TEST_CASE("the record list, list sizes, and what the status says") {
   auto& g = first->write(points, 0, Status::Good);
   g.glints.count = 1;
   g.glints.items[0].position = {3, 4};
-  g.glints.items[0].purkinje = 0;
   std::string row;
   t.row(*first, row);
   auto c = cells(row);
@@ -239,19 +239,15 @@ TEST_CASE("the record list, list sizes, and what the status says") {
   CHECK(c[column_index(t, "left_pupil_center_x")] == "1.5000");
   CHECK(c[column_index(t, "left_pupil_center_quality")] == "0.750");
   CHECK(c[column_index(t, "right_pupil_center_status")] == "not_tracked");
-  CHECK(c[column_index(t, "left_glints_count")] == "1");
-  CHECK(c[column_index(t, "left_glints_1_purkinje")] == "P1");
-  CHECK(c[column_index(t, "left_glints_1_source")].empty());  // no label
+  CHECK(c[column_index(t, "left_glints_1_position_x")] == "3.0000");
   CHECK(c[column_index(t, "left_glints_2_position_x")] == "NaN");  // beyond the count
 
   auto second = SampleBlock::make(layout);
   second->info.frame_number = 11;
   second->info.views[0].tracked = true;
-  second->hold(center, 0, *first);
   t.row(*second, row);
   c = cells(row);
-  CHECK(c[column_index(t, "left_pupil_center_status")] == "held");
-  CHECK(c[column_index(t, "left_pupil_center_x")] == "1.5000");
+  CHECK(c[column_index(t, "left_pupil_center_status")] == "not_measured");  // nothing written on this frame
 
   // The contour: named by its ID, it is origin x, origin y, its count, then the radii.
   const SampleTable named(*layout, {"oi/pupil/*", "oi/pupil/contour"}, {{"pipeline.pupil.angles", 4}});

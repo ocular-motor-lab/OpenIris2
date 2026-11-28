@@ -528,6 +528,7 @@ TEST_CASE("dpi on the goggles' rendered eyes, tracked: P1 and P4 found where the
       std::vector<int> lights;
       for (int g = 0; g < glints->glints.count; ++g) {
         const auto& item = glints->glints.items[static_cast<std::size_t>(g)];
+        if (!std::isfinite(item.position.x)) continue;  // slot k is light k: a light with no glint leaves its slot NaN
         int near = -1;
         double nearest = std::numeric_limits<double>::infinity();
         for (int j = 0; j < truth.leds; ++j) {

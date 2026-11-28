@@ -637,21 +637,18 @@ TEST_CASE("the DPI stages run as a pipeline and write their outputs") {
   REQUIRE(sample->read<out::PupilEllipse>(view)->ellipse.major == Approx(2 * s.pupil_a).margin(1.0));
   REQUIRE(sample->read<out::PupilSize>(view)->area == Approx(kPi * s.pupil_a * s.pupil_b).epsilon(0.01));
 
-  // P1 is the eye's glint, the first, labeled P1; its center, with one light, is the center of the pattern.
+  // P1 is the eye's glint, the first; its center, with one light, is the center of the pattern.
   const auto glints = sample->read<out::Glints>(view);
   REQUIRE(glints.good());
   REQUIRE(glints->glints.count == 1);
   const Point p1_at = glints_center(*glints);
   REQUIRE(distance(p1_at.x, p1_at.y, s.p1_x, s.p1_y) < 0.05);
   REQUIRE(glints->glints.items[0].position.x == p1_at.x);
-  REQUIRE(glints->glints.items[0].purkinje == 0);  // "P1"
-  REQUIRE(out::Glints::def().fields[0].items[3].values[0] == "P1");
 
   const auto p4 = sample->read<out::dpi::P4>(view);
   REQUIRE(p4.good());
   REQUIRE(distance(p4->p4.x, p4->p4.y, s.p4_x, s.p4_y) < 0.08);
   CHECK(p4->level == Approx(s.pupil_level + 20.0).margin(0.5));  // P4's level, as the Eyes tab's zoom draws it: the pupil's average plus the setting's default
-  CHECK(p4->why == kNoLabel);  // found: no reason
   const auto signal = sample->read<out::dpi::P4P1>(view);
   REQUIRE(signal.good());
   REQUIRE(signal->p4_p1.x == p4->p4.x - p1_at.x);
@@ -670,7 +667,6 @@ TEST_CASE("P4's level is given on a frame with no P4, where the zoom on it is mo
     const auto p4 = sample->read<out::dpi::P4>(view);
     CHECK(p4.status() == Status::Failed);
     CHECK(p4->level == Approx(s.pupil_level + 20.0).margin(0.5));
-    CHECK(p4->why == static_cast<Label>(dpi::P4Miss::NothingAbove));  // and why
     CHECK(std::isnan(p4->p4.x));
   }
   {
@@ -696,7 +692,6 @@ TEST_CASE("without P1 there's no P4 (Ryan's rule), and without a pupil neither")
     REQUIRE(sample->read<out::PupilCenter>(view).good());
     REQUIRE(sample->read<out::Glints>(view)->glints.count == 0);
     REQUIRE(sample->read<out::dpi::P4>(view).status() == Status::Failed);
-    CHECK(sample->read<out::dpi::P4>(view)->why == static_cast<Label>(dpi::P4Miss::NoP1));
     REQUIRE(sample->read<out::dpi::P4P1>(view).status() == Status::Failed);
     REQUIRE(std::isnan(sample->read<out::dpi::P4P1>(view)->p4_p1.x));
   }
@@ -708,89 +703,7 @@ TEST_CASE("without P1 there's no P4 (Ryan's rule), and without a pupil neither")
     REQUIRE(sample->read<out::PupilCenter>(view).status() == Status::NoPupil);
     REQUIRE(sample->read<out::Glints>(view)->glints.count == 1);  // P1 is searched anywhere without a pupil
     REQUIRE(sample->read<out::dpi::P4>(view).status() == Status::NoPupil);
-    CHECK(sample->read<out::dpi::P4>(view)->why == static_cast<Label>(dpi::P4Miss::NoPupil));
     REQUIRE(sample->read<out::dpi::P4P1>(view).status() == Status::NoPupil);
-  }
-}
-
-TEST_CASE("P4 says why it isn't found: the reason the search stopped, the last spot set aside's when it set some aside") {
-  // The labels of dpi/p4's `why` are the enum's values, in order: the Eyes tab's zoom prints the text.
-  const auto& why = out::dpi::P4::def().fields[3];
-  REQUIRE(why.id == "why");
-  REQUIRE(why.type == FieldType::Label);
-  REQUIRE(why.values.size() == 7);
-  CHECK(why.values[static_cast<std::size_t>(dpi::P4Miss::NoPupil)] == "No pupil");
-  CHECK(why.values[static_cast<std::size_t>(dpi::P4Miss::NoP1)] == "No P1");
-  CHECK(why.values[static_cast<std::size_t>(dpi::P4Miss::NoArea)] == "No search area");
-  CHECK(why.values[static_cast<std::size_t>(dpi::P4Miss::NothingAbove)] == "Nothing above the level");
-  CHECK(why.values[static_cast<std::size_t>(dpi::P4Miss::ReachesEdge)] == "Spot reaches the pupil's edge");
-  CHECK(why.values[static_cast<std::size_t>(dpi::P4Miss::TooWide)] == "Spot too wide (P3)");
-  CHECK(why.values[static_cast<std::size_t>(dpi::P4Miss::TooNarrow)] == "Spot too narrow");
-
-  Rendered r;
-  dpi::Workspace w;
-  Scene base;
-  Ellipse pupil;
-  pupil.center = {base.pupil_x, base.pupil_y};
-  pupil.major = 2 * base.pupil_a;
-  pupil.minor = 2 * base.pupil_b;
-  pupil.angle = base.pupil_angle;
-  auto find = [&](const Scene& s, const dpi::P4Params& p, const Ellipse& e) { return dpi::find_p4(r.image(), e, {s.p1_x, s.p1_y}, p, w); };
-  SECTION("found: no reason") {
-    r.render(base);
-    REQUIRE(find(base, p4_params(), pupil).good());
-    CHECK_FALSE(w.miss.has_value());
-  }
-  SECTION("nothing above the level") {
-    Scene s;
-    s.p4 = false;
-    r.render(s);
-    CHECK(find(s, p4_params(), pupil).status == Status::Failed);
-    CHECK(w.miss == dpi::P4Miss::NothingAbove);
-    // A threshold above P4's height, on a P4 that is there.
-    r.render(base);
-    dpi::P4Params high = p4_params();
-    high.threshold = 200;
-    CHECK(find(base, high, pupil).status == Status::Failed);
-    CHECK(w.miss == dpi::P4Miss::NothingAbove);
-  }
-  SECTION("the spot reaches the pupil's edge: the only spot, set aside") {
-    Scene s;
-    const Point at = s.edge(120);
-    s.p4_x = at.x;
-    s.p4_y = at.y;
-    s.p4_sigma = 3;
-    s.p4_amplitude = 200;
-    r.render(s);
-    CHECK(find(s, p4_params(), pupil).status == Status::Failed);
-    CHECK(w.miss == dpi::P4Miss::ReachesEdge);
-  }
-  SECTION("too wide (P3): the only spot, set aside") {
-    Scene s;
-    s.p4_sigma = 3;  // about 12 px across
-    s.p4_amplitude = 200;
-    r.render(s);
-    dpi::P4Params p = p4_params();
-    p.max_diameter = 4;
-    CHECK(find(s, p, pupil).status == Status::Failed);
-    CHECK(w.miss == dpi::P4Miss::TooWide);
-  }
-  SECTION("too narrow: one bright pixel") {
-    Scene s;
-    s.p4 = false;
-    r.render(s);
-    r.frame.writable()->mutable_row(static_cast<int>(std::lround(s.p4_y)))[static_cast<int>(std::lround(s.p4_x))] = 250;
-    dpi::P4Params p = p4_params();
-    p.blur = 0;
-    CHECK(find(s, p, pupil).status == Status::Failed);
-    CHECK(w.miss == dpi::P4Miss::TooNarrow);
-  }
-  SECTION("no search area: a pupil too small for the edge margin") {
-    r.render(base);
-    Ellipse tiny = pupil;
-    tiny.major = tiny.minor = 4;
-    CHECK(find(base, p4_params(), tiny).status == Status::Failed);
-    CHECK(w.miss == dpi::P4Miss::NoArea);
   }
 }
 

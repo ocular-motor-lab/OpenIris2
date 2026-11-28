@@ -5,7 +5,7 @@
   "scope": "view",
   "status": "proposed",
   "user": "How open the eye is.",
-  "developer": "Upper and lower lid positions at the column of the pupil center, and their distance (SPEC 10.5). On an eye model (PLUGINS-SPEC 24.10), each lid's elevation as seen from the eye's center, and the opening in degrees.",
+  "developer": "Upper and lower lid positions at the column of the pupil center, and their distance (SPEC 10.5). On an eye model (PLUGINS-SPEC 24.10), each lid's elevation as seen from the eye's center, and the opening in degrees. The corners the degrees rest on, the typical ones or placed by a person, are part of the eye model (its `lids.placed`, in the calibration record), not of the samples.",
   "fields": [
     {
       "id": "upper",
@@ -48,16 +48,6 @@
       "type": "number",
       "units": "deg",
       "help": "upper_deg − lower_deg: on an eye model only."
-    },
-    {
-      "id": "corners",
-      "name": "Eye corners",
-      "type": "label",
-      "help": "The eye's corners the degrees rest on (PLUGINS-SPEC 24.10): the typical ones (typical_corners) or placed by a person (Calibrate by hand). Empty without an eye model.",
-      "values": [
-        "typical",
-        "placed"
-      ]
     }
   ]
 }

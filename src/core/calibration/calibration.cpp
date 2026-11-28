@@ -34,28 +34,6 @@ nlohmann::json GazeRange::to_json() const {
   return {{"h", {h_min, h_max}}, {"v", {v_min, v_max}}};
 }
 
-GazeRange GazeRange::from_json(const nlohmann::json& j) {
-  GazeRange r;
-  if (!j.is_object() || !j.contains("h") || !j.contains("v") || !j["h"].is_array() || !j["v"].is_array() ||
-      j["h"].size() != 2 || j["v"].size() != 2) {
-    return r;
-  }
-  r.h_min = j["h"][0].get<double>();
-  r.h_max = j["h"][1].get<double>();
-  r.v_min = j["v"][0].get<double>();
-  r.v_max = j["v"][1].get<double>();
-  return r;
-}
-
-Label gaze_basis::of(bool average, bool fallback, double h, double v, const GazeRange& range, bool taught) {
-  if (average) return kAverage;
-  const bool outside = !range.empty() && (h < range.h_min - kOutsideDeg || h > range.h_max + kOutsideDeg ||
-                                          v < range.v_min - kOutsideDeg || v > range.v_max + kOutsideDeg);
-  if (taught) return outside ? kTaughtOutside : kTaught;
-  if (fallback) return outside ? kFallbackOutside : kFallback;
-  return outside ? kFittedOutside : kFitted;
-}
-
 HeadForGaze head_for_gaze(const SampleBlock& s, const In<out::HeadOrientation>& head) {
   if (!head.declared() || s.layout().input_entry(head.producer(), head.input()) == nullptr) return {};  // no head step: where it is expected
   const auto h = s.get(head, 0);
@@ -116,7 +94,7 @@ void BothEyesGaze::write(SampleBlock& s, const std::array<EyeGaze, kEyeCount>& e
     const Euler e = euler_zyx_from_quaternion(quaternion_product(head.q, q));
     const bool torsion_measured = both ? std::isfinite(l.torsion) && std::isfinite(r.torsion) : std::isfinite(one.torsion);
     if (torsion_measured) t = e.x;
-    s.set(angles_, 0, {.h = e.z, .v = e.y, .t = t, .basis = both ? std::max(l.basis, r.basis) : one.basis}, Status::Good,
+    s.set(angles_, 0, {.h = e.z, .v = e.y, .t = t}, Status::Good,
           both ? std::min(l.quality, r.quality) : one.quality);
   } else {
     s.write(angles_, 0, !all ? (missing == Status::Good ? Status::NotMeasured : missing) : Status::NotMeasured);
@@ -127,7 +105,7 @@ void BothEyesGaze::write(SampleBlock& s, const std::array<EyeGaze, kEyeCount>& e
     const Quaternion relative = quaternion_product(orientation_of(l), quaternion_inverse(orientation_of(r)));
     const Euler e = euler_zyx_from_quaternion(relative);
     const double t = std::isfinite(l.torsion) && std::isfinite(r.torsion) ? e.x : kNaN;
-    s.set(vergence_, 0, {.h = e.z, .v = e.y, .t = t}, Status::Good, std::min(l.quality, r.quality));
+    s.set(vergence_, 0, {.h = e.z, .v = e.y, .t = t}, Status::Good);
   } else {
     s.write(vergence_, 0, missing == Status::Good ? Status::NotMeasured : missing);
   }

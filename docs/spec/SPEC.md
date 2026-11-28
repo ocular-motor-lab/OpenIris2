@@ -626,13 +626,11 @@ distorts it, and in patients it can be irregular. So:
 cornea's front surface (P4 doesn't).
 
 - A glint has a **position** (x, y) and a **size**.
-- It has two optional **labels**:
-  - **`source`:** which illuminator (LED) produced it;
-  - **`purkinje`:** which Purkinje image it is (P1, P2, P3 or P4).
-- A glint is identified by **both labels together**: with several LEDs there can be several P1s
-  and several P4s, each a distinct glint.
-- A stage that doesn't know which spot is which leaves the labels empty (`glints.blob` does; DPI
-  labels its P1).
+- It has **no labels**: they are all the cornea's reflections of the lights (P1; P4 is `dpi/p4`'s own
+  output). **Slot k is light k** when the stage knows the lights (the eye model's arrangement laid on the
+  spots); a light whose glint isn't found leaves its slot NaN, and the slots are not packed. A stage that
+  doesn't know which spot is which (`glints.blob` around the pupil) gives the spots nearest the pupil first,
+  carrying no light number. [D519](../decisions/519-the-columns-beside-the-values-record-only-what-needs-the-images.md)
 - Glints are a list of up to a declared number (`pipeline.glints.blob.max_count`, 4 by default).
 
 ### 10.4 Iris
@@ -691,13 +689,23 @@ and eye, the first step to read its past through the core's window
 
 ### 10.7 Status and quality
 
-- **Status per eye and per output**, from a fixed list: `good`, `no_pupil`, `blink`,
-  `out_of_roi`, `no_face`, `failed`, `not_measured`; and in the recorded data `held` (a value
-  repeated from an earlier frame) and `not_tracked` (the eye's camera had no frame). The code's
-  list also has `skipped`, which nothing sets: a step's rate is its own business
-  ([11.3](#113-rates-and-state)).
+- **Status per eye and per output**, from a fixed list, each with its code (the calibration record's
+  `statuses`, shared memory): 0 `not_measured`, 1 `good`, 2 `no_pupil`, 3 `blink`, 4 `out_of_roi`,
+  5 `failed`, 6 `no_face`, 7 `cut_short`; and in the recorded data 100 `not_tracked` (the eye's camera
+  had no frame), which the table makes and no step does. Every word is one a step produces: a word
+  nothing produces is not promised. [D519](../decisions/519-the-columns-beside-the-values-record-only-what-needs-the-images.md)
 - **Quality** from 0 to 1, when the stage can estimate it and the output's definition says what
-  it means.
+  it means. Recorded as a column only when the definition says so: the pupil's center (how much of
+  its edge was seen), the embedding's, the skin's, and each eye's gaze angles and both together (1,
+  or less when a reduced model stood in for a missing input).
+- **What a recording carries beside the values** (the columns that are not measurements: status,
+  quality, labels, counts) follows one rule. **Recorded:** only what needs the frame's images or the
+  live run, so a reader cannot rebuild it: status and the qualities above. **Once, not in every row:** what
+  is fixed per calibration or session goes into the calibration record or the sidecar (how a gaze model
+  was made, `basis`, is on the model in the calibration record). **Not recorded:** arithmetic on recorded
+  columns, the sidecar, the record or a constant (a list's count is its items that are not NaN; whether
+  a gaze is outside its model's range follows from h, v, the range and 1°). Data columns, even one that is
+  arithmetic on others, stay: the record list chooses them by output.
 - A frame can have a good pupil and a failed torsion.
 
 ## 11. Pipelines
@@ -745,8 +753,8 @@ source → frame-set steps → eye steps, for each view → calibrations → ana
 ### 11.3 Rates and state
 
 - **A step's rate is its own:** the core runs every step on every frame set; a step too slow for
-  every frame decides by itself when to work, and on the other frames repeats its outputs marked
-  `held` ([PLUGINS-SPEC 6.3](PLUGINS-SPEC.md#63-rates-are-internal)). As built, no step does yet.
+  every frame decides by itself when to work ([PLUGINS-SPEC 6.3](PLUGINS-SPEC.md#63-rates-are-internal)).
+  As built, no step does yet, and what the other frames carry is decided when one needs it.
   A slow step runs inline like any other: when the pipeline is slower than the camera, the live
   path skips frame sets (counted) and the recording keeps every frame.
 - On the live path, each eye's frames go through in order, so a step can keep state across frames

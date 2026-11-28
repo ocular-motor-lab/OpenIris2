@@ -63,6 +63,7 @@ TEST_CASE("gaze.pupil: synthetic eyes calibrated in the tracker, then a drift ch
     CHECK(model->quality[std::string(eye) + "_left_out_deg"].get<double>() < 0.5);
     CHECK(model->values["groups"][eye]["variants"].size() == 2);  // with the glint, and without
   }
+  CHECK(model->values["basis"] == "fitted");  // a grid's model: said once, in the record (PLUGINS-SPEC 8.8)
   CHECK(model->values["inputs"][0]["output"] == "oi/pupil/center");
   CHECK(model->values["inputs"][1]["output"] == "oi/glints");
 
@@ -76,7 +77,6 @@ TEST_CASE("gaze.pupil: synthetic eyes calibrated in the tracker, then a drift ch
     REQUIRE(gaze.good());
     CHECK_THAT(gaze->h, WithinAbs(6.0, 0.5));
     CHECK_THAT(gaze->v, WithinAbs(-4.0, 0.5));
-    CHECK(gaze->basis == gaze_basis::kFitted);
     const auto screen = s->read<out::GazeScreenPoint>(eye);
     REQUIRE(screen.good());
     // The Fick angles' line of sight on the screen at 600 mm (PLUGINS-SPEC 8.3), from the eye's
@@ -143,6 +143,7 @@ TEST_CASE("gaze.pupil: a camera slip isn't gaze, a lost glint falls back, and no
   REQUIRE(r.ok);
   WARN("gaze.pupil with a glint: " << r.message);
   REQUIRE(r.models[0].values["invariance"]["applied"] == true);
+  CHECK(r.models[0].values["basis"] == "fitted");
   REQUIRE(r.models[0].values["groups"]["left"]["variants"].size() == 2);  // with the glint, and without
   models.set(r.models[0]);
 
@@ -155,7 +156,6 @@ TEST_CASE("gaze.pupil: a camera slip isn't gaze, a lost glint falls back, and no
   CHECK_THAT(gaze->h, WithinAbs(4.0, 0.3));
   CHECK_THAT(gaze->v, WithinAbs(-3.0, 0.3));
   CHECK(s->read<out::EyeAngles>(Eye::Left).header->quality == 1.0f);
-  CHECK(gaze->basis == gaze_basis::kFitted);  // a grid's model, inside its targets (PLUGINS-SPEC 8.8)
 
   // The glint lost, no slip: the fallback model without it, marked by a lower quality.
   auto lost = SampleBlock::make(layout);
@@ -165,17 +165,9 @@ TEST_CASE("gaze.pupil: a camera slip isn't gaze, a lost glint falls back, and no
   REQUIRE(gaze.good());
   CHECK_THAT(gaze->h, WithinAbs(4.0, 0.3));
   CHECK(gaze.header->quality < 1.0f);
-  CHECK(gaze->basis == gaze_basis::kFallback);
 
-  // Beyond the grid's targets (±10°) by more than 1°: outside, with the glint and without.
-  auto far = SampleBlock::make(layout);
-  eye(*far, 15, 0, 0, 0, true);
-  plugin->apply(*far, Models(&models), *snap);
-  CHECK(far->read<out::EyeAngles>(Eye::Left)->basis == gaze_basis::kFittedOutside);
-  auto far_lost = SampleBlock::make(layout);
-  eye(*far_lost, 15, 0, 0, 0, false);
-  plugin->apply(*far_lost, Models(&models), *snap);
-  CHECK(far_lost->read<out::EyeAngles>(Eye::Left)->basis == gaze_basis::kFallbackOutside);
+  // Beyond the grid's targets (±10°) by more than 1° is outside: the record has the range, so a reader works it out.
+  CHECK(r.models[0].values["groups"]["left"]["range_deg"]["h"][1].get<double>() >= 10.0);
 
   // No pupil (required): no gaze.
   auto none = SampleBlock::make(layout);

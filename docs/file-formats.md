@@ -94,7 +94,7 @@ camera on it) adds its number after the eye: `left_2_pupil_center_x`, `left_2_vi
 | `oi/pupil/size`, `area` | `left_pupil_size_area` |
 | `oi/glints`, item 2's `position.x` | `left_glints_2_position_x` |
 | `oi/eye/angles`, `h` | `left_eye_angles_h` |
-| `oi/eye/angles`, `basis` (how it was made) | `left_eye_angles_basis` |
+| `oi/eye/angles`, its quality | `left_eye_angles_quality` |
 | `oi/gaze/conjugate_angles`, `h` (both eyes together) | `gaze_conjugate_angles_h` |
 | `oi/gaze/vergence`, `h` (left minus right) | `gaze_vergence_h` |
 | `oi/head/orientation`, `euler.z` | `head_orientation_euler_z` |
@@ -109,24 +109,25 @@ each column (`step`).
 
 - Timing, always: `frame_number`, `source_position`, `hw_timestamp` (camera clock, s), `host_time`
   (host clock when the frames arrived, s), `latency` (arrival to published, s), `settings_version`.
-- For each output and eye: `…_status` (`good`, `no_pupil`, `blink`, `no_face`…; `held` when the
-  value is repeated from an earlier frame; `not_tracked` when the eye's camera had no frame;
+- For each output and eye: `…_status` (`good`, `no_pupil`, `blink`, `no_face`…; `not_tracked` when the
+  eye's camera had no frame;
   `cut_short` when a step that reads over time had less of its window than it declared, at a
   recording's end or after a seek, PLUGINS-SPEC 23.4), then
   `…_quality` when the output's definition says what its quality means (the pupil center: the
-  fraction of its edge seen), then its fields, in the units of its definition.
-- Lists (glints) have as many items as their step's size setting says
-  (`pipeline.glints.blob.max_count`), `…_count` items in use, the others `NaN`. Labels with named
-  values (a glint's Purkinje image) are text, empty when unknown; a label without names is its
-  number.
-- **How each sample's gaze was made** ([PLUGINS-SPEC 8.8](spec/PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start)):
-  `left_eye_angles_basis`, `right_eye_angles_basis` and `gaze_conjugate_angles_basis`, next to
-  h and v: `fitted` (a grid's model), `fitted, outside` (more than 1° beyond its targets),
-  `fallback` (its reduced model this frame, a lost glint), `fallback, outside`, `taught` (fitted to
-  another tracker's gaze rather than to targets), `taught, outside` (beyond the range that gaze
-  covered), or `average` (an average eye placed by one target, no grid yet). Both eyes together
-  take the worse of the two.
-  Empty without gaze.
+  fraction of its edge seen; each eye's angles and both together: 1, below 1 with a fallback model, a
+  lost glint), then its fields, in the units of its definition.
+- **What a recording carries beside the values** is only what needs the frame's images or the live run
+  ([SPEC 10.7](spec/SPEC.md#107-status-and-quality)). Not columns: a list's count (the items that are not
+  `NaN`), the slip's `what` and `range`, which gaze models were made how and whether a gaze is outside
+  their targets. Lists (glints) have as many items as their step's size setting says
+  (`pipeline.glints.blob.max_count`); an item with no glint is `NaN`, and with the lights known item k
+  is light k ([`oi/glints`](outputs/oi/glints.json)). A label with named values would be text in
+  lowercase snake_case (`no_pupil`: no spaces, commas, hyphens, capitals or brackets), empty when unknown;
+  a label without names is its number. No output of the core has one now.
+- **How a gaze was made** ([PLUGINS-SPEC 8.8](spec/PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start)) is not a
+  column: it is `basis` on the model in the calibration record, once (`fitted`, `taught`, `average`, `by_hand`,
+  `by_the_iris`). Whether a gaze is outside its model's targets follows from h, v, the eye's
+  `range_deg` in the record and 1°.
 - **Geometry** (a contour, an outline, a feature vector) is numbered columns of its declared length,
   only when the record list names its output by its ID (`oi/pupil/contour`): a wildcard (`*`,
   `oi/pupil/*`) gives the output's status and numbers, not its geometry. A *radial* (the pupil's
@@ -431,8 +432,8 @@ models and runs an item per line, a run's frames a row per line:
 | `time` | local time it was written (`2026-11-24T14:22:33`) |
 | `build`, `model_files` | the program's build (`0.1.0+b427aaf`), and the learned models in use: `component`, `name`, `version`, `sha256` |
 | `pipeline`, `calibration` | the steps in use: the pipeline (`{"frameset": [...], "eye": [...]}`) and the calibration steps, as `pipeline.set` and `calibration.set` take them. Loading compares them with the steps in use |
-| `statuses` | the status codes' names: `{"0": "not_measured", "1": "good", …}` |
-| `models` | the models in effect: `id`, `source`, `by`, `fitted_at` (host seconds, `null` if not fitted here), `time`, `values`, `quality`, and `run` (the id of the run in `runs` that fitted it) |
+| `statuses` | the status codes' names: `{"0": "not_measured", "1": "good", …, "7": "cut_short"}` (the table's `not_tracked` is 100, in shared memory) |
+| `models` | the models in effect: `id`, `source`, `by`, `fitted_at` (host seconds, `null` if not fitted here), `time`, `values` (a gaze model's `basis`: how it was made, once; `range_deg`: how far its targets went), `quality`, and `run` (the id of the run in `runs` that fitted it) |
 | `runs` | the runs behind the models (one that fitted none isn't kept), below |
 
 A run:

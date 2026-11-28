@@ -78,10 +78,10 @@ class GlintBlobStage : public Stage {
     (void)d.require<out::Image>("The eye's image.");
     approx_ = d.can_use<out::PupilApproxCenter>("Limits the search to around the pupil; the whole image otherwise.");
     head_.declare(d, "Where the eye's globe is, for where the lights put the glints and for the scale in mm (PLUGINS-SPEC 8.12 part 4).");
-    glints_ = d.provide<out::Glints>("Position and size of each glint; the ones the model's arrangement fits labeled with their light and as P1.");
+    glints_ = d.provide<out::Glints>("Position and size of each glint: with the model's arrangement, slot k is light k (NaN when its glint isn't found); else the bright spots nearest the pupil first.");
     // Each glint a ring its size; the ones the model's arrangement fits, and the first, labeled P1 (the others are bright spots the masks read).
     d.overlay({.kind = OverlayMark::Kind::Spot, .output = "oi/glints", .field = "glints.position", .size = "glints.size",
-               .color = 0xA855F7E6u, .item_label = "glints.purkinje", .missing = "No glint"});  // violet: yellow barely showed on a bright glint (the PI)
+               .color = 0xA855F7E6u, .missing = "No glint"});  // violet: yellow barely showed on a bright glint (the PI)
     // Where the eye model puts each light's glint, and the search round it: the marks P4 draws for where it should be and its search (dpi.p4), the same alphas, from no
     // output (the interface works them out, as it does the eye model's).
     d.overlay({.kind = OverlayMark::Kind::Lights, .output = "oi/glints", .field = "glints.position", .color = 0xA855F799u, .model = "oi/model/eye",
@@ -137,15 +137,15 @@ class GlintBlobStage : public Stage {
       write(v, out);
       return;
     }
-    // Measured as it comes: each glint's position in the smoothed image's own pixels.
-    auto add = [&](const GlintSpot& spot, int source, int purkinje) {
-      if (!spot.good() || out.count >= kMaxGlints) return false;
-      Glint& g = out.items[static_cast<std::size_t>(out.count++)];
+    // Measured as it comes: each glint's position in the smoothed image's own pixels, in slot `slot` (a light's number when the lights are known; slots
+    // before it that no glint was put in stay NaN: they aren't packed).
+    auto add = [&](const GlintSpot& spot, int slot) {
+      if (!spot.good() || slot >= kMaxGlints) return false;
+      Glint& g = out.items[static_cast<std::size_t>(slot)];
       g.x = spot.x;
       g.y = spot.y;
       g.size = spot.size;
-      g.source = source;
-      g.purkinje = purkinje;
+      out.count = std::max(out.count, slot + 1);
       return true;
     };
     std::vector<bool> used(regions.size(), false);
@@ -154,8 +154,12 @@ class GlintBlobStage : public Stage {
       return finder_.measure(label, p);
     };
     // The lights' glints together, when the model placed several and the regions came from round those places: the arrangement laid on the bright regions.
-    int placed = 0;
-    for (int k = 0; k < where.lights; ++k) placed += known(where.pattern[static_cast<std::size_t>(k)]) ? 1 : 0;
+    int placed = 0, only_light = 0;  // the lights the model has a place for, and which one when there is just one
+    for (int k = 0; k < where.lights; ++k) {
+      if (!known(where.pattern[static_cast<std::size_t>(k)])) continue;
+      ++placed;
+      only_light = k;
+    }
     bool labeled = false;
     if (from_pattern && placed >= 2) {
       std::vector<PatternSpot> spots;
@@ -166,15 +170,23 @@ class GlintBlobStage : public Stage {
         for (int k = 0; k < where.lights; ++k) {
           const int j = match.spot_of_light[static_cast<std::size_t>(k)];
           if (j < 0) continue;
-          if (add(measure_region(static_cast<std::size_t>(j)), k, 1)) {  // a light's reflection on the cornea: P1
+          if (add(measure_region(static_cast<std::size_t>(j)), k)) {  // slot k is light k
             used[static_cast<std::size_t>(j)] = true;
             labeled = true;
           }
         }
       }
     }
-    int first = -1;  // the region of the first glint, when none was labeled
-    if (!labeled) {
+    if (labeled) {  // the lights' glints, and only them: a bright spot that fits no light isn't a glint
+      out.status = Status::Good;
+      write(v, out);
+      return;
+    }
+    // One light the model places: its glint is that light's, whichever of the rig's. No light known, or none of the arrangement's matched: the first glint is
+    // the nearest bright spot, in slot 0, and claims no light.
+    const int first_slot = from_pattern && placed == 1 ? only_light : 0;
+    int first = -1;  // the region of the first glint
+    {
       // The first glint, by pick: the region nearest where the search is centered of those with a quarter of the most light there (the largest when nothing says
       // where), the one with the most light, or every region's centroid as one glint.
       const Point center = where.kind == GlintSearchKind::Anywhere ? Point{kNaN, kNaN} : where.center;
@@ -182,13 +194,18 @@ class GlintBlobStage : public Stage {
       if (pick == "all") {
         std::vector<int> labels;
         for (const GlintRegion& r : regions) labels.push_back(r.label);
-        (void)add(finder_.measure(labels, p), -1, 1);
+        (void)add(finder_.measure(labels, p), first_slot);
         std::fill(used.begin(), used.end(), true);
-      } else if (first >= 0 && add(measure_region(static_cast<std::size_t>(first)), -1, 1)) {  // the first glint is the cornea's: P1, whichever light
+      } else if (first >= 0 && add(measure_region(static_cast<std::size_t>(first)), first_slot)) {  // the first glint
         used[static_cast<std::size_t>(first)] = true;
       }
     }
-    // The other bright regions: unlabeled, nearest the pupil first (the region's center without one), up to the maximum count.
+    // The other bright regions after it, no light known: nearest the pupil first (the region's center without one), up to the maximum count.
+    if (from_pattern && placed == 1) {  // the one light's glint is all there is
+      out.status = Status::Good;
+      write(v, out);
+      return;
+    }
     const Point from = known(pupil) ? pupil : Point{kNaN, kNaN};
     std::vector<std::size_t> others;
     for (std::size_t i = 0; i < regions.size(); ++i) {
@@ -200,7 +217,7 @@ class GlintBlobStage : public Stage {
     });
     for (const std::size_t i : others) {
       if (out.count >= std::min(kMaxGlints, max_count)) break;
-      (void)add(measure_region(i), -1, 0);
+      (void)add(measure_region(i), out.count);
     }
     out.status = Status::Good;
     write(v, out);
@@ -215,8 +232,6 @@ class GlintBlobStage : public Stage {
       auto& to = g.glints.items[static_cast<std::size_t>(k)];
       to.position = {from.x, from.y};
       to.size = from.size;
-      to.source = from.source;
-      to.purkinje = from.purkinje > 0 ? from.purkinje - 1 : kNoLabel;  // P1-P4 are values 0-3
     }
   }
 

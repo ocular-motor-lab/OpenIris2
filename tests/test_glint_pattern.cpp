@@ -132,12 +132,10 @@ TEST_CASE("the glint stage on rendered eyes with several lights: the model's pat
         std::set<int> leds_used;
         for (int k = 0; k < g->glints.count; ++k) {
           const auto& item = g->glints.items[static_cast<std::size_t>(k)];
-          if (item.source < 0) continue;
-          CHECK(k == labeled);  // the labeled come first
+          if (!std::isfinite(item.position.x)) continue;  // slot k is light k: a light with no glint leaves its slot NaN
           ++labeled;
           mx += item.position.x;
           my += item.position.y;
-          CHECK(item.purkinje == 0);  // P1
           int led = -1;
           for (int l = 0; l < truth.leds; ++l) {
             const PurkinjeImage& pi = truth.purkinje[static_cast<std::size_t>(l)][0];
@@ -147,14 +145,12 @@ TEST_CASE("the glint stage on rendered eyes with several lights: the model's pat
             ++not_a_glint;
             continue;
           }
-          ++led_of[{index(eye), item.source}][led];
+          ++led_of[{index(eye), k}][led];
           if (!leds_used.insert(led).second) ++twice;
         }
         if (labeled > 0) {
           ++with_labels;
           worst_center = std::max(worst_center, std::hypot(glints_center(*g).x - mx / labeled, glints_center(*g).y - my / labeled));
-        } else if (g->glints.count > 0) {
-          CHECK_THAT(glints_center(*g).x, WithinAbs(g->glints.items[0].position.x, 1e-9));  // no labels: the first glint
         }
       }
     }
@@ -231,8 +227,8 @@ TEST_CASE("the interface works out where the model puts each light's glint, as t
       if (!g.good()) continue;
       for (int k = 0; k < g->glints.count; ++k) {
         const auto& item = g->glints.items[static_cast<std::size_t>(k)];
-        if (item.source < 0 || item.source >= places.lights.lights) continue;
-        const Point place = places.lights.at[static_cast<std::size_t>(item.source)];
+        if (!std::isfinite(item.position.x) || k >= places.lights.lights) continue;  // slot k is light k
+        const Point place = places.lights.at[static_cast<std::size_t>(k)];
         if (std::isnan(place.x)) continue;
         ++labeled;
         const double d = std::hypot(item.position.x - place.x, item.position.y - place.y);

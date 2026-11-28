@@ -161,10 +161,11 @@ std::string column_safe(const std::string& step);
 
 /// The samples file of a profile (PLUGINS-SPEC 3.8, 3.10): its columns, from the layout's field
 /// table and the record list. Timing columns first; then, for each recorded output instance, its
-/// status ("held" when repeated, "not_tracked" when its view has no frame), its quality when the
+/// status ("not_tracked" when its view has no frame), its quality when the
 /// definition says what it means, and its fields. A list, a radial, a vector or a polygon has as
 /// many items as the setting that sizes it says, else its capacity (`settings`: the flat
-/// {path: value} of the settings): numbered columns, NaN beyond its count. A radial, a vector or
+/// {path: value} of the settings): numbered columns, NaN beyond its count (a list's count isn't a
+/// column: it is the number of its items that aren't NaN). A radial, a vector or
 /// a polygon (tens to hundreds of columns) is there only when the record list names its output by
 /// its ID: a wildcard doesn't carry it.
 class SampleTable {
@@ -180,12 +181,12 @@ class SampleTable {
   /// One flat JSON object, keyed by the column names, NaN as null (remote clients, PLUGINS-SPEC
   /// 3.8). Reuses `out`'s memory: no allocation once it has grown.
   void json(const SampleBlock& sample, std::string& out) const;
-  /// The row as numbers, one per column (shared memory): a status as its code (kStatusHeld,
-  /// kStatusNotTracked), a label as its index; NaN when missing.
+  /// The row as numbers, one per column (shared memory): a status as its code (kStatusNotTracked
+  /// too), a label as its index; NaN when missing.
   void numbers(const SampleBlock& sample, double* out) const;
   /// The opposite, for one column (a recording giving back what its source gave, PLUGINS-SPEC
   /// 9.1): writes column k's number into a sample of this table's layout. A status from its code
-  /// (held: good, marked held; not tracked: not measured), a label from its index; NaN writes
+  /// (not tracked: not measured), a label from its index; NaN writes
   /// nothing for a status. Timing and view-corner columns are the core's: not written.
   void write(std::size_t k, double number, SampleBlock& sample) const;
 
@@ -214,9 +215,9 @@ class SampleTable {
 };
 
 /// Status codes where a status is a number (shared memory): the Status values (0 not_measured,
-/// 1 good, 2 no_pupil, 3 blink, 4 out_of_roi, 5 skipped, 6 failed, 7 no_face, 8 cut_short), and these two.
-inline constexpr double kStatusHeld = 100;
-inline constexpr double kStatusNotTracked = 101;
+/// 1 good, 2 no_pupil, 3 blink, 4 out_of_roi, 5 failed, 6 no_face, 7 cut_short), and this one, which the table
+/// makes and no step does.
+inline constexpr double kStatusNotTracked = 100;
 
 /// What a stream sends when its client names no outputs (decided 2026-11-09): the pupil's center
 /// and size, the gaze angles, the head's orientation, when the components produce them.

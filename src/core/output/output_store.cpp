@@ -509,8 +509,7 @@ void init_from_fields(const OutputDef& def, std::byte* value) {
           std::memcpy(p + static_cast<std::size_t>(i) * sizeof v, &v, sizeof v);
           break;
         }
-        case ScalarType::Status:
-        case ScalarType::Bool: break;
+        case ScalarType::Status: break;
       }
     }
   }
@@ -647,7 +646,6 @@ void SampleLayout::make_field_table() {
         field_table_.push_back(std::move(c));
       };
       header("status", ScalarType::Status, offsetof(SlotHeader, status));
-      header("held", ScalarType::Bool, offsetof(SlotHeader, held));
       header("quality", ScalarType::Float32, offsetof(SlotHeader, quality));
       Flattener flat{field_table_, base, nullptr};
       for (const FieldDef& f : e.def->fields) flat.field(f, f.id, at + sizeof(SlotHeader) + f.offset);
@@ -669,14 +667,6 @@ std::byte* SampleBlock::slot(int index, int producer, int output, int instance) 
     throw std::logic_error(e->def->id + " has no instance " + std::to_string(instance));
   }
   return data_ + e->offset + static_cast<std::size_t>(instance) * e->stride;
-}
-
-void SampleBlock::hold_slot(int index, int producer, int output, int instance, const SampleBlock& earlier) {
-  if (earlier.layout_ != layout_) throw std::logic_error("hold: the earlier sample has another layout");
-  std::byte* p = slot(index, producer, output, instance);
-  const std::size_t offset = static_cast<std::size_t>(p - data_);
-  std::memcpy(p, earlier.data_ + offset, layout_->output_entry(producer, output)->stride);
-  std::launder(reinterpret_cast<SlotHeader*>(p))->held = true;
 }
 
 std::unique_ptr<SampleBlock> SampleBlock::make(SampleLayoutPtr layout) {
@@ -796,7 +786,6 @@ void write_number(SampleBlock& block, const FieldColumn& c, int i, double value)
       return;
     }
     case ScalarType::Status: data[c.offset] = static_cast<std::byte>(std::isnan(value) ? 0 : static_cast<int>(value)); return;
-    case ScalarType::Bool: data[c.offset] = static_cast<std::byte>(!std::isnan(value) && value != 0 ? 1 : 0); return;
   }
 }
 
@@ -832,7 +821,6 @@ double read_number(const SampleBlock& block, const FieldColumn& c, int i) {
       return v;
     }
     case ScalarType::Status: return static_cast<double>(static_cast<std::uint8_t>(data[c.offset]));
-    case ScalarType::Bool: return data[c.offset] != std::byte{0} ? 1.0 : 0.0;
   }
   return kNaN;
 }
@@ -947,7 +935,6 @@ nlohmann::json to_json(const OverlayMark& m) {
   if (!m.label.empty()) j["label"] = m.label;
   if (!m.angle.empty()) j["angle"] = m.angle;
   if (!m.value.empty()) j["value"] = m.value;
-  if (!m.item_label.empty()) j["item_label"] = m.item_label;
   if (!m.camera.empty()) j["camera"] = m.camera;
   if (!m.missing.empty()) j["missing"] = m.missing;
   if (!m.model.empty()) j["model"] = m.model;

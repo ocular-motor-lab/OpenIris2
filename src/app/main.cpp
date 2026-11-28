@@ -999,6 +999,7 @@ class App {
   /// when the cameras slipped on the head. `found`: which the eye model found.
   [[nodiscard]] oi::EyePlaces eyes_now(const oi::Json& list, std::array<bool, oi::kEyeCount>* found = nullptr) {
     oi::EyePlaces places = eye_places_now(list, found);
+    const std::array<bool, oi::kEyeCount> on_world = eyes_on_world();
     const oi::SampleRef sample = client_->display().sample;
     if (!sample) return places;
     const auto position = sample->read<oi::out::HeadPosition>();
@@ -1008,20 +1009,24 @@ class App {
       for (const auto& m : list.value("models", oi::Json::array())) {
         if (m.value("id", "") == oi::out::ModelHead::kId && m.contains("values")) as_found = oi::calibrated_head(m["values"]);
       }
-      const auto snap = client_->settings()->snapshot();
-      const auto mapping = eye_mapping();
-      std::array<bool, oi::kEyeCount> on_world{};
-      for (std::size_t e = 0; e < on_world.size(); ++e) {
-        const int camera = mapping[e].camera;
-        on_world[e] = camera >= 0 && !oi::camera_rig(*snap, camera).head_fixed;
-      }
       places = oi::eyes_with_head_pose(places, as_found,
                                        {.rotation = orientation->quaternion, .translation = position->position}, on_world);
     }
     const auto m = sample->read<oi::out::HeadSlip>();
     if (!m.good()) return places;
     return oi::eyes_in_world(
-        places, {.left_mm = m->left, .up_mm = m->up, .roll_deg = m->roll, .cameras_on_head = m->what == 1});
+        places, {.left_mm = m->left, .up_mm = m->up, .roll_deg = m->roll, .cameras_on_head = oi::cameras_on_head(on_world)});
+  }
+  /// Which eyes' cameras the rig fixes to the world (`rig.camera<N>.fixed_to`), not to the head.
+  [[nodiscard]] std::array<bool, oi::kEyeCount> eyes_on_world() {
+    const auto snap = client_->settings()->snapshot();
+    const auto mapping = eye_mapping();
+    std::array<bool, oi::kEyeCount> on_world{};
+    for (std::size_t e = 0; e < on_world.size(); ++e) {
+      const int camera = mapping[e].camera;
+      on_world[e] = camera >= 0 && !oi::camera_rig(*snap, camera).head_fixed;
+    }
+    return on_world;
   }
   [[nodiscard]] oi::Json calibration_status() { return *client_->query("calibration.status"); }
   [[nodiscard]] oi::Json source_contract() { return *client_->query("source.describe"); }
@@ -13436,16 +13441,9 @@ class App {
     const int side = 2 * half + 1;
     const oi::Rect win{static_cast<int>(std::lround(at->x)) - half, static_cast<int>(std::lround(at->y)) - half, side, side};
     double level = oi::kNaN;
-    std::string note;  // why the step found nothing, when it says
     if (const auto out = oi::read_output_of_view(*sample, pv.level_output, view, false)) {
       const oi::FieldDef* nf = oi::find_field(*out->def, pv.level_field);
       if (nf && nf->type == oi::FieldType::Number) std::memcpy(&level, out->data + nf->offset, sizeof level);
-      const oi::FieldDef* wf = pv.note_field.empty() ? nullptr : oi::find_field(*out->def, pv.note_field);
-      if (wf && wf->type == oi::FieldType::Label) {
-        oi::Label k = oi::kNoLabel;
-        std::memcpy(&k, out->data + wf->offset, sizeof k);
-        if (k >= 0 && static_cast<std::size_t>(k) < wf->values.size()) note = wf->values[static_cast<std::size_t>(k)];
-      }
     }
     // The pixels the step leaves out of its search, shaded: beyond the ellipse it gives (the pupil's) shrunk by its margin, and the disk around its point (P1's).
     oi::Ellipse keep;
@@ -13518,13 +13516,6 @@ class App {
     if (std::isnan(level)) std::snprintf(text, sizeof text, "No level");
     else std::snprintf(text, sizeof text, "Level %.1f", level);
     chip(ImVec2(q0.x + 6, q1.y - 32), text, color | IM_COL32_A_MASK);
-    if (!note.empty()) {
-      // The reason is longer than the window: ending with it, not past it, and always on the image.
-      ImGui::PushFont(ui::fonts().small);
-      const float width = ImGui::CalcTextSize(note.c_str()).x + 14.0f + 16.0f;
-      ImGui::PopFont();
-      chip(ImVec2(std::max(p0.x + 4.0f, std::min(q0.x + 6.0f, q1.x - 6.0f - width)), q1.y - 64), note.c_str(), col::kWarn);
-    }
   }
 
   // ---- The Cameras tab (UI-SPEC 5.2) ----
@@ -14891,26 +14882,10 @@ class App {
       const oi::FieldDef* size_list = nullptr;
       const oi::FieldDef* item_size = m.contains("size") ? oi::find_field(*def, m.value("size", ""), &size_list) : nullptr;
       if (size_list != list) item_size = nullptr;
-      // Each item's own label, when the mark names a label field of the items: its name (P1) or its number; none for an item without one.
-      const oi::FieldDef* item_label = nullptr;
-      if (m.contains("item_label")) {
-        const oi::FieldDef* label_list = nullptr;
-        item_label = oi::find_field(*def, m.value("item_label", ""), &label_list);
-        if (label_list != list) item_label = nullptr;
-      }
       std::int32_t count = 0;
       std::memcpy(&count, value->data + list->offset + list->count_offset, sizeof count);
-      const std::string base_label = label;
       for (int i = 0; i < std::min<int>(count, list->capacity); ++i) {
         const std::byte* item = value->data + list->offset + list->data_offset + static_cast<std::size_t>(i) * list->item_size;
-        if (item_label) {
-          std::int32_t v = oi::kNoLabel;
-          std::memcpy(&v, item + item_label->offset, sizeof v);
-          label = base_label;
-          if (v != oi::kNoLabel) {
-            label += v >= 0 && static_cast<std::size_t>(v) < item_label->values.size() ? item_label->values[static_cast<std::size_t>(v)] : std::to_string(v);
-          }
-        }
         spot(point_at(item, *f), item_size ? double_at(item, *item_size) : oi::kNaN);
       }
       return;
@@ -15381,12 +15356,13 @@ class App {
       // PLUGINS-SPEC 8.12, parts 2b and 4), when the slip step measures it: amber beyond its range.
       if (const oi::SampleRef sample = client_->display().sample) {
         if (const auto m = sample->read<oi::out::HeadSlip>(); m.good()) {
-          const bool beyond = m->range == 1;
+          // How far is too far: the slip step's range setting against the farthest eye's move (the output carries neither).
+          const bool beyond = m->moved > number("pipeline.head.slip.range");
           const oi::Value follow = value_of("calibration.gaze.eye_model.follow_head");
           const bool following = !std::holds_alternative<bool>(follow) || std::get<bool>(follow);
           // The rig says which moved (the eyes' cameras' fixed_to): the head in front of cameras on
           // the world, or cameras on the head slipping on it.
-          const bool slipped = m->what == 1;
+          const bool slipped = oi::cameras_on_head(eyes_on_world());
           std::snprintf(buf, sizeof buf, "%s %.1f mm%s", slipped ? "Cameras slipped" : "Head moved", m->moved,
                         beyond ? ": calibrate again" : "");
           char help[600];

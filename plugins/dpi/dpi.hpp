@@ -65,9 +65,6 @@ class PurkinjeOf {
 /// A reflection measured by its brightness above a level (DPI-SPEC 4).
 using Spot = GlintSpot;  // P4 is measured as a glint is (glint_find.hpp)
 
-/// Why P4 isn't found: the values of `dpi/p4`'s label `why`, in its order. When spots were set aside the last one's, since nothing else was left above the level.
-enum class P4Miss : std::int32_t { NoPupil, NoP1, NoArea, NothingAbove, ReachesEdge, TooWide, TooNarrow };
-
 struct P4Params {
   /// P4's level, in gray levels above the average of the smoothed pupil pixels it is searched in (find_p4 works the average out every frame): relative, so it
   /// follows the pupil's brightness when the light, the exposure or the gain change.
@@ -90,7 +87,6 @@ struct Workspace {
   std::vector<std::uint8_t> place;  ///< P4: each pixel's place (outside the pupil, inside, searched, left out).
   std::vector<int> stack;
   double level = kNaN;  ///< P4: the level find_p4 worked out for the frame (the mean of the searched pixels plus the threshold); NaN when there was no pupil to search.
-  std::optional<P4Miss> miss;  ///< P4: why find_p4 found nothing (none when it found P4).
 };
 
 

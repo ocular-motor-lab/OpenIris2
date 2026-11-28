@@ -100,16 +100,14 @@ concept OutputType = requires {
 };
 
 /// What the core keeps with every output instance in a sample, before its value.
-struct SlotHeader {
+struct alignas(8) SlotHeader {
   Status status = Status::NotMeasured;
-  bool held = false;           ///< Repeated from an earlier frame (PLUGINS-SPEC 3.1).
   std::uint16_t producer = kNoProducer;  ///< The step that wrote it (its place in the layout).
   float quality = std::numeric_limits<float>::quiet_NaN();  ///< 0 to 1, when the step can tell.
-  std::uint64_t source_frame = 0;  ///< The frame the value was measured on (an earlier one when held).
 
   static constexpr std::uint16_t kNoProducer = 0xFFFF;
 };
-static_assert(sizeof(SlotHeader) == 16, "the slot header is 16 bytes");
+static_assert(sizeof(SlotHeader) == 8, "the slot header is 8 bytes");
 
 /// A step's right to write an output: given only by Declarations::provide(). Its producer
 /// (the step's place in the order steps run) and which of its outputs it is.
@@ -294,9 +292,6 @@ struct OverlayMark {
   /// An output of the whole frame (a face): the number field that says on which camera's image it
   /// is ("camera"); empty: the first camera's. An eye's output is on its view's image.
   std::string camera;
-  /// A list's mark: a label field of each item ("glints.purkinje", "glints.source"), written beside its spot: the value's name when the definition lists them ("P1"), else its
-  /// number; nothing for an item without one (an unlabeled glint).
-  std::string item_label;
   /// Words shown on the image when the output isn't measured on a frame ("No face"); empty: none.
   std::string missing;
   /// Eye: the model drawn ("oi/model/eye"), the setting that says whether it follows the head and
@@ -546,7 +541,7 @@ class LayoutError : public std::runtime_error {
 };
 
 /// How a value is stored, for consumers that read fields without knowing their type.
-enum class ScalarType : std::uint8_t { Float64, Float32, Int32, Status, Bool };
+enum class ScalarType : std::uint8_t { Float64, Float32, Int32, Status };
 
 /// One field of one output instance, down to its numbers: a row of the layout's field table.
 struct FieldColumn {
@@ -794,23 +789,14 @@ class SampleBlock {
     std::byte* p = slot(T::def().index, out.producer(), out.output(), instance);
     auto* h = std::launder(reinterpret_cast<SlotHeader*>(p));
     h->status = status;
-    h->held = false;
     h->producer = static_cast<std::uint16_t>(out.producer());
     h->quality = static_cast<float>(quality);
-    h->source_frame = info.frame_number;
     return *std::launder(reinterpret_cast<T*>(p + sizeof(SlotHeader)));
   }
   template <OutputType T>
   void set(Out<T> out, int instance, const T& value, Status status, double quality = kNaN) {
     write(out, instance, status, quality) = value;
   }
-  /// Repeats an output instance from an earlier sample of the same layout, marked held, with the
-  /// frame it was measured on (PLUGINS-SPEC 3.1, 6.3).
-  template <OutputType T>
-  void hold(Out<T> out, int instance, const SampleBlock& earlier) {
-    hold_slot(T::def().index, out.producer(), out.output(), instance, earlier);
-  }
-
   /// Back to empty: every slot not measured, every field NaN, the info reset.
   void clear();
 
@@ -834,7 +820,6 @@ class SampleBlock {
   friend class SampleRef;
   friend void write_number(SampleBlock& block, const FieldColumn& column, int i, double value);
   std::byte* slot(int index, int producer, int output, int instance);
-  void hold_slot(int index, int producer, int output, int instance, const SampleBlock& earlier);
 
   SampleLayoutPtr layout_;
   std::byte* data_ = nullptr;

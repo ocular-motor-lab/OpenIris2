@@ -15,6 +15,7 @@
 #include "openiris/calibration.hpp"
 #include "openiris/eye_model.hpp"
 #include "openiris/frameset.hpp"
+#include "openiris/glint_pattern.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/rig.hpp"
 #include "openiris/slip.hpp"
@@ -49,12 +50,12 @@ class SlipEstimatorStage : public FrameSetStage {
                "eyes' moves as one (head_move_from_eyes: left, up, roll), one eye's alone with the roll held; none in "
                "the window: the last slip, held. When a step of the profile gives each eye's center (oi/eye/center: "
                "the DPI plugin's, from P1 and P4, as its calibration kept where it saw it), those are used in place "
-               "of q. What moved, from the rig: the head (cameras on the world) or the cameras (on the head). "
-               "Flagged beyond `range`.");
-    range_ = Param<double>{d.settings().declare_double(
+               "of q. What moved is the rig's to say (cameras on the world: the head; on the head: the cameras), and "
+               "beyond `range` is `moved` against it: the output carries neither.");
+    (void)d.settings().declare_double(
         d.prefix() + "range", 3.0, 0.1, 20, "mm",
-        "How far an eye may move since calibration before it's flagged (beyond): gaze still follows, but calibrating "
-        "again is better.")};
+        "How far an eye may move since calibration before the status bar says to calibrate again (the slip's `moved` "
+        "against it): gaze still follows. The step doesn't read it; the output doesn't say.");
     const std::string window = d.prefix() + "window";
     (void)d.settings().declare_double(
         window, 2000.0, 100.0, 30000.0, "ms",
@@ -89,7 +90,6 @@ class SlipEstimatorStage : public FrameSetStage {
       held_roll_ = 0.0;
     }
     std::array<std::optional<Vec3>, kEyeCount> moved;
-    double quality = 1.0;
     const int count = c.past.count();
     if (count > 0) {
       const SampleBlock& newest = *c.past.at(1);
@@ -102,32 +102,28 @@ class SlipEstimatorStage : public FrameSetStage {
         // This eye's center in each earlier frame (the newest first), and the median of them: the steady one.
         xs_.clear();
         ys_.clear();
-        double newest_quality = kNaN;
         for (int k = 1; k <= count; k += stride) {
           const SampleBlock& before = *c.past.at(k);
           Point center;
-          double center_quality = kNaN;
           if (given_) {  // a step gives it (the DPI plugin's): the same one the calibration kept as where it saw it
             const auto given = before.get(center_, view);
             if (!given.good()) continue;
             center = given->center;
-            center_quality = static_cast<double>(given.header->quality);
           } else {
             const auto pupil = before.get(pupil_, view);
             if (!pupil.good()) continue;
             const auto glints = before.get(glints_, view);
-            if (!glints.good() || glints->glints.count < 1) continue;
-            center = eye_center_in_image(geometry_[i], glints->glints.items[0].position, pupil->center);
-            center_quality = static_cast<double>(pupil.header->quality);
+            if (!glints.good()) continue;
+            const Point first = first_glint(*glints);
+            if (!std::isfinite(first.x)) continue;
+            center = eye_center_in_image(geometry_[i], first, pupil->center);
           }
-          if (xs_.empty()) newest_quality = center_quality;
           xs_.push_back(center.x);
           ys_.push_back(center.y);
         }
         Vec3 now;
         if (xs_.empty() || !eye_center_from_image(eye_camera_[i], median(xs_), median(ys_), places_[i].x, now)) continue;
         moved[i] = Vec3{.x = 0, .y = now.y - then_[i].y, .z = now.z - then_[i].z};
-        if (std::isfinite(newest_quality)) quality = std::min(quality, newest_quality);
       }
     }
     HeadMove m;
@@ -135,7 +131,6 @@ class SlipEstimatorStage : public FrameSetStage {
       if (moved[0] && moved[1]) held_roll_ = m.roll_deg;
       last_ = m;
       have_ = true;
-      last_quality_ = quality;
     }
     if (!on_ || !have_) {
       c.sample.write(slip_, 0, Status::NotMeasured);
@@ -146,20 +141,10 @@ class SlipEstimatorStage : public FrameSetStage {
     for (std::size_t i = 0; i < kEyeCount; ++i) {
       if (seen_[i]) farthest = std::max(farthest, std::hypot(now[i].y - places_[i].y, now[i].z - places_[i].z));
     }
-    c.sample.set(slip_, 0,
-                 {.left = last_.left_mm,
-                  .up = last_.up_mm,
-                  .roll = last_.roll_deg,
-                  .moved = farthest,
-                  .what = cameras_on_head_ ? kCameras : kHead,
-                  .range = farthest > c.settings.get(range_) ? kBeyond : kWithin},
-                 Status::Good, last_quality_);
+    c.sample.set(slip_, 0, {.left = last_.left_mm, .up = last_.up_mm, .roll = last_.roll_deg, .moved = farthest}, Status::Good);
   }
 
  private:
-  static constexpr Label kWithin = 0, kBeyond = 1;  // oi/head/slip's range
-  static constexpr Label kHead = 0, kCameras = 1;   // and what moved
-
   /// Where the calibration found each eye, and where its center seen then puts it, through each
   /// camera's pose: worked out again when the cameras' model or the eye model change.
   void decode(const SampleBlock& s, const std::shared_ptr<const Rig>& rig, const std::shared_ptr<const Model>& model,
@@ -169,7 +154,6 @@ class SlipEstimatorStage : public FrameSetStage {
     rig_ = rig;
     given_ = s.layout().input_entry(center_.producer(), center_.input()) != nullptr;
     on_ = false;
-    cameras_on_head_ = false;
     seen_ = {};
     places_ = usual_eye_places();
     if (!model || !head) return;
@@ -195,8 +179,6 @@ class SlipEstimatorStage : public FrameSetStage {
       }
       eye_camera_[i] = view.rig_camera;
       geometry_[i] = geometry;
-      // Every followed eye's camera on the head: they slipped; any on the world: the head moved.
-      cameras_on_head_ = (!on_ || cameras_on_head_) && rig->camera(view.camera).head_fixed;
       seen_[i] = true;
       on_ = true;
     }
@@ -204,7 +186,6 @@ class SlipEstimatorStage : public FrameSetStage {
 
   static constexpr int kMedianSamples = 200;  // the steady center's median uses at most this many of the past
 
-  Param<double> range_;
   In<out::PupilCenter> pupil_;
   In<out::Glints> glints_;
   In<out::EyeCenter> center_;
@@ -214,7 +195,6 @@ class SlipEstimatorStage : public FrameSetStage {
   std::shared_ptr<const Rig> rig_;
   bool given_ = false;            // a step of the profile gives each eye's center (oi/eye/center), not worked out here
   bool on_ = false;               // some eye can be followed
-  bool cameras_on_head_ = false;  // the followed eyes' cameras are fixed to the head
   EyePlaces places_{};            // where the calibration found the eyes (else the rig's)
   std::array<bool, kEyeCount> seen_{};
   std::array<Vec3, kEyeCount> then_{};  // where each eye's center seen puts it
@@ -224,7 +204,6 @@ class SlipEstimatorStage : public FrameSetStage {
   HeadMove last_;                 // the last slip measured: held through frames with no eye's center
   bool have_ = false;
   double held_roll_ = 0.0;        // the roll when both eyes were last seen
-  double last_quality_ = 1.0;
 };
 
 }  // namespace

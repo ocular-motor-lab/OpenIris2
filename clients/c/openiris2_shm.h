@@ -47,11 +47,10 @@ extern "C" {
 #define OI2_STATUS_NO_PUPIL 2
 #define OI2_STATUS_BLINK 3
 #define OI2_STATUS_OUT_OF_ROI 4
-#define OI2_STATUS_SKIPPED 5
-#define OI2_STATUS_FAILED 6
-#define OI2_STATUS_NO_FACE 7
-#define OI2_STATUS_HELD 100        /* repeated from an earlier frame */
-#define OI2_STATUS_NOT_TRACKED 101 /* the eye's camera had no frame */
+#define OI2_STATUS_FAILED 5
+#define OI2_STATUS_NO_FACE 6
+#define OI2_STATUS_CUT_SHORT 7     /* averaged over less than its window: the recording's end, a seek */
+#define OI2_STATUS_NOT_TRACKED 100 /* the eye's camera had no frame */
 
 #pragma pack(push, 1)
 typedef struct {

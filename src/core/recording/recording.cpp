@@ -543,13 +543,12 @@ SampleTable::SampleTable(const SampleLayout& layout, const std::vector<std::stri
     cell.column = c;
     Column col{named(column_name(*c.output, c.eye, c.path, rank), *c.output, c.producer), c.units, describe(c),
                c.output->id, c.path, c.eye, layout.producers().at(static_cast<std::size_t>(c.producer)), c.ahead};
-    if (c.path == "held") continue;  // shown in the status
     if (c.path == "status") {
       cell.kind = Kind::Status;
       cell.view = c.output->scope == Scope::View ? c.instance
                   : c.output->scope == Scope::Eye ? layout.view_of(static_cast<Eye>(c.instance))
                                                   : -1;
-      col.description = c.output->name + ": status (good, no_pupil, blink, held, not_tracked…)";
+      col.description = c.output->name + ": status (good, no_pupil, blink, not_tracked…)";
     } else if (c.path == "quality") {
       if (c.output->quality.empty()) continue;
       cell.kind = Kind::Number;
@@ -558,6 +557,7 @@ SampleTable::SampleTable(const SampleLayout& layout, const std::vector<std::stri
     } else {
       if (!c.field) continue;
       const FieldType t = c.field->type;
+      if (t == FieldType::List) continue;  // its count: the items that aren't NaN, so no column (the metadata rule, #95)
       // A radial, a vector or a polygon is tens to hundreds of columns: only a list that names its output.
       if ((t == FieldType::Radial || t == FieldType::Vector || t == FieldType::Polygon) &&
           !record_list_names(record_list, c.output->id)) {
@@ -659,8 +659,8 @@ SampleTable::Value SampleTable::value(std::size_t k, const SampleBlock& s) const
         break;
       }
       const auto* h = reinterpret_cast<const SlotHeader*>(s.data() + c.column.offset);
-      v.text = h->held ? "held" : to_string(h->status);
-      v.number = h->held ? kStatusHeld : static_cast<double>(static_cast<std::uint8_t>(h->status));
+      v.text = to_string(h->status);
+      v.number = static_cast<double>(static_cast<std::uint8_t>(h->status));
       break;
     }
     case Kind::Number: number(read_number(s, c.column, c.element), c.decimals); break;
@@ -739,16 +739,7 @@ void SampleTable::write(std::size_t k, double x, SampleBlock& s) const {
   switch (c.kind) {
     case Kind::Status: {
       if (std::isnan(x)) return;
-      FieldColumn held = c.column;  // the slot header's `held`, next to its status
-      held.offset += offsetof(SlotHeader, held);
-      held.scalar = ScalarType::Bool;
-      held.length = 1;
-      const bool is_held = x == kStatusHeld;
-      const double status = is_held ? static_cast<double>(Status::Good)
-                            : x == kStatusNotTracked ? static_cast<double>(Status::NotMeasured)
-                                                     : x;
-      write_number(s, c.column, 0, status);
-      write_number(s, held, 0, is_held ? 1.0 : 0.0);
+      write_number(s, c.column, 0, x == kStatusNotTracked ? static_cast<double>(Status::NotMeasured) : x);
       return;
     }
     case Kind::Number:
@@ -1568,7 +1559,6 @@ class RecordingSource : public FrameSource {
     if (text.empty()) return kNaN;
     const std::string& field = given_.fields[j];
     if (field == "status") {
-      if (text == "held") return kStatusHeld;
       if (text == "not_tracked") return kStatusNotTracked;
       for (int i = 0; i <= static_cast<int>(Status::CutShort); ++i) {
         if (text == to_string(static_cast<Status>(i))) return i;
