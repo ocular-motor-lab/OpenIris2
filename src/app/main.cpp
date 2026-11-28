@@ -2835,10 +2835,16 @@ class App {
 
   void request_rig_previews(const std::vector<RigCamera>& cams, const oi::RigShared& shared) {
     double display = 600;
+    std::string eye;  // the subject's kind of eye and its edits: the preview draws them
     {
       const auto snap = client_->settings()->snapshot();
       if (const int i = snap->index_of(oi::kRigScreenDistance); i >= 0) {
         if (const auto* d = std::get_if<double>(&snap->value(i))) display = *d;
+      }
+      for (const char* path : {oi::kSubjectPopulation, oi::kSubjectPopulationEdited}) {
+        if (const int i = snap->index_of(path); i >= 0) {
+          if (const auto* t = std::get_if<std::string>(&snap->value(i))) eye += *t + '|';
+        }
       }
     }
     int next = -1;
@@ -2846,7 +2852,7 @@ class App {
       std::lock_guard lock(rig_preview_mutex_);
       for (const auto& c : cams) {
         RigPreview& pv = rig_previews_[c.n];
-        pv.wanted = oi::to_json(c.rig).dump() + oi::to_json(shared).dump() + c.sees + std::to_string(display);
+        pv.wanted = oi::to_json(c.rig).dump() + oi::to_json(shared).dump() + c.sees + std::to_string(display) + eye;
         if (pv.wanted != pv.fetched && (next < 0 || pv.asked < rig_previews_[next].asked)) next = c.n;
       }
       for (auto& [n, pv] : rig_previews_) {
@@ -13394,8 +13400,8 @@ class App {
     }
   }
 
-  /// A zoom preview (UI-SPEC 8.2): the window of the image around the place the preview names (else its fallback's), magnified in the corner of the image farthest
-  /// from it, the pixels above the level the step gave for this frame tinted, on the image smoothed as the step smooths it. The level is read from the sample, not
+  /// A zoom preview (UI-SPEC 8.2): the window of the image around the place the preview names (else its fallback's), magnified in the image's bottom right corner
+  /// always, the pixels above the level the step gave for this frame tinted, on the image smoothed as the step smooths it. The level is read from the sample, not
   /// worked out here, so a level that follows the frame's brightness is drawn as the step used it.
   template <class Value>
   void draw_zoom(ImDrawList* dl, const oi::Frame& f, const oi::Rect& r, ImVec2 p0, float scale, oi::Eye eye, int view, const oi::SampleRef& sample,
@@ -13484,24 +13490,14 @@ class App {
       }
     }
     t.upload(side, side);
-    // Where the window is on the image, and where it is magnified: the corner farthest from it, below the eye's label at the top.
+    // Where the window is on the image, and where it is magnified: always the bottom right corner, so it does not move about.
     const ImVec2 w0(p0.x + static_cast<float>(win.x - r.x) * scale, p0.y + static_cast<float>(win.y - r.y) * scale);
     const ImVec2 w1(w0.x + static_cast<float>(side) * scale, w0.y + static_cast<float>(side) * scale);
     dl->AddRect(w0, w1, color | IM_COL32_A_MASK, 0, 0, 1.0f);
     const float img_w = static_cast<float>(r.width) * scale, img_h = static_cast<float>(r.height) * scale;
     const float size = 0.3f * std::min(img_w, img_h);
-    const float margin = 10.0f, top = 46.0f;
-    const ImVec2 wc((w0.x + w1.x) * 0.5f, (w0.y + w1.y) * 0.5f);
-    ImVec2 q0(p0.x + margin, p0.y + top);
-    float farthest = -1;
-    for (int k = 0; k < 4; ++k) {
-      const ImVec2 corner((k & 1) ? p0.x + img_w - margin - size : p0.x + margin, (k & 2) ? p0.y + img_h - margin - size : p0.y + top);
-      const float d = std::hypot(corner.x + size * 0.5f - wc.x, corner.y + size * 0.5f - wc.y);
-      if (d > farthest) {
-        farthest = d;
-        q0 = corner;
-      }
-    }
+    const float margin = 10.0f;
+    const ImVec2 q0(p0.x + img_w - margin - size, p0.y + img_h - margin - size);
     const ImVec2 q1(q0.x + size, q0.y + size);
     dl->AddImage(t.im(), q0, q1);
     dl->AddRect(q0, q1, color | IM_COL32_A_MASK, 0, 0, 1.5f);
