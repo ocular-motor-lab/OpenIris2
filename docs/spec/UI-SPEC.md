@@ -208,7 +208,7 @@ on it. Settings that are one thing (a rectangle, a range) are one row
   the **Camera type** (the profile's type's title, read only: one type for all the cameras, chosen with the profile), how many
   cameras there are, **Add camera** (one more, the last, as the declared default camera: 50 mm in front of its eye, through a mirror) and **Remove camera** (the last; the others keep
   their numbers), both off while tracking and while a file plays (its cameras are the file's) and at the type's limits (the synthetic eyes
-  two, a headset two, a webcam one), with the reason on hover. To start from another rig, copy its profile. Then a **Camera calibration** card: how the
+  two, a headset two, a webcam one), with the reason on hover. To start from another rig, copy its profile. The Rig tab's text says that a camera or a light that sees the eye through a mirror is placed at its virtual position (the mirror's image of it). Then a **Camera calibration** card: how the
   cameras are known, said for the whole rig, the two ways to calibrate every camera at once (*By
   the iris*, *With the printed dot grid*, [12](#12-calibrate)) and **Forget**; when tracking is
   stopped, a way starts tracking itself and opens in Calibrate once a frame is in (the eye
