@@ -116,10 +116,11 @@ good = T(T.left_pupil_center_status == "good", :);
 
 What the columns are:
 
-- **Timing, always:** `frame_number` (the camera's count), `hw_timestamp` (the camera's clock, seconds),
-  `host_time` (the engine's clock when the frames arrived, seconds: **the clock of every sample, event and
-  log line**), `latency` (from the frames' arrival to the sample, seconds), `settings_version` (changes
-  when a setting does).
+- **Timing, always:** `frame_number` (the camera's own count of its frames), `hw_timestamp` (the camera's own
+  clock, seconds), `host_time` (the engine's own clock when the frames arrived, seconds since the program
+  started: **the clock of every sample, event and log line**), `latency` (from the frames' arrival to the
+  sample, seconds), `settings_version` (changes when a setting does). [Units, axes and clocks](#units-axes-and-clocks)
+  says what each clock is and how to get the time of day.
 - **A measure** has a column for its **status** and one for each of its values: `left_pupil_center_status`,
   `left_pupil_center_x`, `left_pupil_center_y`. The name is the eye (`left_`, `right_`), the output's ID
   without `oi/`, and the field: `oi/pupil/center` field `center.x` is `left_pupil_center_x`.
@@ -128,8 +129,8 @@ What the columns are:
   `not_tracked` (that eye's camera had no frame); `cut_short` (a step that looks over time had less than
   its window, at the end of a recording). A value that was not measured is `NaN`.
 
-Where a column comes from, what it means, and its units are in the sidecar's `columns`, made from the same
-definitions as the file, so they always agree.
+Where a column comes from, what it means, its units and what its sign means are in the sidecar's `columns`, made
+from the same definitions as the file, so they always agree.
 [file-formats.md](../../file-formats.md#samples-_samplestsv) has the naming rules in full, including what
 two steps that make the same output do to the names.
 
@@ -147,16 +148,16 @@ print(sidecar["software"]["build"] == sidecar["software"]["version"] + ("+" + si
 ```
 
 ```text output
-analysis calibration_record column_names columns conventions files finished model_files outputs pacing plugins profile record session settings software source started summary
+analysis calibration_record column_names columns conventions files finished host_time_zero model_files outputs pacing plugins profile record session settings software source started summary
 True
 ```
 
 | Key | What it says |
 |---|---|
 | `software`, `plugins`, `model_files` | The build that made the recording (`version`, `commit`, `build`), the plugins that were loaded, the learned models used |
-| `session`, `started`, `finished` | The session's name; the local times it began and ended (a recording cut short has no `finished`) |
-| `source` | Where the frames came from: each camera's `name`, `role`, `width`, `height`, `frame_rate`, and which eye each sees |
-| `columns`, `column_names` | The samples file's columns: for each, its `name`, `output`, `field`, `eye`, `units` and a `description`; and how they are named |
+| `session`, `started`, `finished`, `host_time_zero` | The session's name; the times it began and ended and the time of day at `host_time` 0, each with its UTC offset (`2026-11-27T14:32:07.250-08:00`; a recording cut short has no `finished`) |
+| `source` | Where the frames came from: each camera's `name`, `role`, `width`, `height`, `frame_rate`, `rotation`, `mirror` and `clock`, and which eye each sees |
+| `columns`, `column_names` | The samples file's columns: for each, its `name`, `output`, `field`, `eye`, `units`, `signs` and a `description`; and how they are named |
 | `outputs`, `record` | The definition of every output recorded, and the list of what was kept (`record.outputs`; the default is everything) |
 | `settings` | The value of every setting when recording started |
 | `profile`, `pacing`, `analysis` | The profile in use (empty when none), `real_time` or `as_fast_as_possible`, and the analysis steps |
@@ -259,13 +260,26 @@ here. It is what lets the recording be tracked again exactly as it was.
 
 ## Units, axes and clocks
 
-> **To complete (#96).** The units, signs, axes and clocks of every column are being fixed with
-> [#96](https://github.com/ocular-motor-lab/OpenIris2/issues/96); this section follows it.
+The recording says what it uses in its sidecar's `conventions`, in words, and each column's own units and sign
+in `columns` (`units`, `signs`). In short:
 
-Until then, the recording says what it uses in its sidecar's `conventions`, in words: pixels are of the full
-sensor, origin top left, x right and y down; angles are in degrees; the head's frame has x forward, y to the
-subject's right, z down; a value not measured is `NaN`. A column's own units are in the sidecar's `columns`
-(`units`).
+- **Pixels** are x right, y down, and the center of the top-left pixel is (0, 0): integers are pixel centers. They
+  are in the frame the pipeline saw, which is the camera's turned clockwise by `source.cameras[].rotation` and
+  then flipped left to right when its `mirror` is true: undo the flip, then the turn, to get to the sensor.
+  `roi_x` and `roi_y` in `_frames.tsv` are in that same frame.
+- **The head's frame** has x forward, y to the subject's right, z down. Angles are in degrees, the plain conversion of
+  the quaternion: yaw and horizontal are positive to the right, pitch and vertical positive up, roll and torsion
+  positive clockwise as the subject sees (right ear down). An angle in an image is positive from x toward y,
+  clockwise as displayed.
+- **Signs, per column:** `signs` is `+ right`, `+ down`, `+ up`, `+ forward`, `+ clockwise`… (the direction a positive
+  value is in), or `none` for a size, a count or a time. An ellipse's center and axes are pixels and its angle degrees:
+  a column has the unit of its own part.
+- **Two clocks and the time of day:** `host_time` is the engine's own clock, in seconds since the program started
+  (not since the recording began); `hw_timestamp` is the camera's own, in seconds, and what it measures depends on the
+  source: `source.cameras[].clock` says (`hardware`, `simulated`, `file`, `arrival`, `arkit`, `varjo`). The time of
+  day of a sample is the sidecar's `host_time_zero` plus its `host_time`. An event's `host_time` and
+  `happened_time` are on the engine's clock; `data.onset_t` is the same moment on the camera's.
+- A value that was not measured is `NaN`.
 
 ## Reading it again
 
