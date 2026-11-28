@@ -1,5 +1,5 @@
 {
-  "id": "oi/face/landmarks",
+  "id": "face/landmarks",
   "name": "Face landmarks",
   "kind": "measure",
   "scope": "frame",

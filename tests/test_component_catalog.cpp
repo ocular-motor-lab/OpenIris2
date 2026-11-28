@@ -282,10 +282,10 @@ TEST_CASE("overlays: each mark draws a field of an output its step gives, of a t
   CHECK(to_json(OverlayMark{.kind = OverlayMark::Kind::Spot, .output = "dpi/p4", .field = "p4", .size = "size",
                             .color = 0xFF5FD7FFu, .label = "P4"}) ==
         Json{{"mark", "spot"}, {"output", "dpi/p4"}, {"field", "p4"}, {"size", "size"}, {"color", "#FF5FD7FF"}, {"label", "P4"}});
-  CHECK(to_json(OverlayMark{.kind = OverlayMark::Kind::Outline, .output = "oi/face/detection", .field = "outline",
+  CHECK(to_json(OverlayMark{.kind = OverlayMark::Kind::Outline, .output = "face/detection", .field = "outline",
                             .color = 0x34D399DCu, .label = "Face", .value = "score", .camera = "camera",
                             .missing = "No face"}) == Json{{"mark", "outline"},
-                                                           {"output", "oi/face/detection"},
+                                                           {"output", "face/detection"},
                                                            {"field", "outline"},
                                                            {"color", "#34D399DC"},
                                                            {"label", "Face"},

@@ -14,6 +14,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "rig_support.hpp"
 #include "openiris/app_folders.hpp"
 #include "openiris/calibration.hpp"
 #include "openiris/model_files.hpp"
@@ -169,8 +170,8 @@ TEST_CASE("eyes.saccadejs turns a face photo into 128 numbers and a usability ra
     FrameSetContext context{.set = set, .settings = *snap, .sample = *sample};
     face->process(context);
   }
-  REQUIRE(sample->read<out::FaceLandmarks>().good());
-  REQUIRE(sample->read<out::FaceLandmarks>()->points.count == 468);
+  REQUIRE(sample->read<out::face::Landmarks>().good());
+  REQUIRE(sample->read<out::face::Landmarks>()->points.count == 468);
   {
     FrameSetContext context{.set = set, .settings = *snap, .sample = *sample};
     eyes->process(context);
@@ -293,6 +294,7 @@ TEST_CASE("gaze.embedding learns a map from embeddings to the screen, checked on
 
 TEST_CASE("gaze.embedding: one target needs a grid first (PLUGINS-SPEC 8.8)") {
   Tracker t;
+  test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.embedding"})}});
   const Json list = t.calibration_list();
   bool seen = false;

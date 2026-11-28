@@ -19,6 +19,7 @@
 #include <thread>
 #include <vector>
 
+#include "rig_support.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/video_source.hpp"
 
@@ -74,6 +75,7 @@ TEST_CASE("torsion on the demo videos: the two eyes agree") {
   const auto files = find_sample_videos();
   if (!video_files_supported() || files.size() != 2) SKIP("needs OpenCV and the sample videos");
   Tracker t;
+  test::use_rig_of_source(t);  // the rig is the profile's: the synthetic eyes' cameras, which the videos stand in for
   t.commands().invoke("pipeline.set", {{"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid", "torsion.iris"}}});
   t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model"})}});
   t.commands().invoke("playback.videos", {{"files", files}, {"loop", false}});

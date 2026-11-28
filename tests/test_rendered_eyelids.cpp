@@ -128,7 +128,6 @@ TEST_CASE("rendered eyes: eyelids.edges on the eye model: the typical corners, t
   for (int c = 0; c < 2; ++c) {
     const std::string roi = "source.rendered.camera" + std::to_string(c) + ".roi.";
     for (const char* k : {"x", "y", "width", "height"}) set.set(roi + k, std::int64_t{0});  // the whole sensor
-    t.commands().invoke("rig.reset", {{"camera", c}});  // the rig the eyes are rendered with
   }
   t.add_step("eyelids.edges");
   t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model"})}});

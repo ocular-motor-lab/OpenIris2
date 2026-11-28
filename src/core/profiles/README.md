@@ -7,7 +7,7 @@ are:
 
 ## Basic synthetic eyes and the demo video
 
-- **Basic synthetic eyes:** the rig is the synthetic eyes' own (PLUGINS-SPEC 8.9). The noisy one
+- **Basic synthetic eyes:** the rig, in the profile's `rig.*` values, is the synthetic eyes' own (PLUGINS-SPEC 8.9). The noisy one
   is a harder case: a lower rate, strong sensor noise, large eye movements.
 - **Demo video:** its `calibration_files` are relative, and a built-in profile's relative path is
   its source's files' folder: beside the sample videos, the eye models first (made by the test
@@ -37,8 +37,10 @@ up with the computer busy. Any profile at that rate, with that many cameras, doe
 
 The rendered eyes ([RENDERED-EYE-SPEC](../../../docs/spec/RENDERED-EYE-SPEC.md)), one profile per rig.
 
+Every camera draws every light of the rig, so the picture is lit by all of them: the pupil threshold is 40 in the profiles that do not set another (60, the step's default, lets the shaded lids join the pupil; choosing it from the picture is issue #77).
+
 - **One camera per eye:** a 320 × 240 region on each eye, 4 times faster to render. The rig, and so
-  where the calibration starts, is the goggles' geometry, from the source (PLUGINS-SPEC 8.9).
+  where the calibration starts, is the goggles' geometry, in the profile's `rig.*` values, which the rendered eyes draw (PLUGINS-SPEC 8.15).
 - **One camera for both eyes:** a 1280 × 480 sensor, a band 240 px tall across both eyes. At 0.1 mm
   per pixel the lashes are thick and dark (40 to 55 gray levels), below the default pupil threshold,
   so it's 32 (the pupil is about 20).

@@ -200,6 +200,8 @@ Tracker::Tracker() {
   // The rig's count and every camera's settings (all kMaxCameras), and what the cameras share, the lights and the screen the
   // targets are shown on (PLUGINS-SPEC 8.2, 8.14, 8.15): the rig's, whatever the source.
   declare_rig_cameras(settings_);
+  // What each camera sees (UI-SPEC 5.2), the rig's too: the left eye, the right, then nothing, unless the profile says otherwise.
+  for (int c = 0; c < kMaxCameras; ++c) declare_camera_sees(c, c == 0 ? "left eye" : c == 1 ? "right eye" : "nothing");
   // The subject's kind of eye (PLUGINS-SPEC 8.5.4): the fit's priors and where it starts.
   declare_subject(settings_);
   // Which eyes see a procedure's targets (PLUGINS-SPEC 20.4): one choice for the whole run.
@@ -1366,7 +1368,7 @@ std::vector<EyeRegion> Tracker::views() const {
   const int given = views_given_.load();
   for (int c = 0; c < static_cast<int>(cams.size()); ++c) {
     const int i = settings_.index_of(camera_sees_path(c));
-    const std::string sees = i < 0 ? default_camera_view(c) : std::get<std::string>(snap->value(i));
+    const std::string sees = std::get<std::string>(snap->value(i));
     // A camera that sees the face gives the views its frame-set steps give (PLUGINS-SPEC 19.4):
     // each eye's (eye regions), one of both eyes together (a strip), or none.
     const bool face = sees == "face";
@@ -1441,8 +1443,6 @@ std::array<EyeRegion, kEyeCount> Tracker::eye_mapping() const {
   }
   return m;
 }
-
-std::string Tracker::default_camera_view(int camera) const { return camera_view_of(*source_, camera); }
 
 namespace {
 
@@ -1796,7 +1796,7 @@ Json Tracker::calibration_list() const {
   }
   return {{"calibrations", calibrations},
           {"models", models},
-          {"rig", {{"known", cameras_known}, {"origin", rig_origin()}}},
+          {"rig", {{"known", cameras_known}}},
           {"cameras", cameras_status()},
           {"eyes", eyes},
           {"drawn_by_source", drawn}};
@@ -2297,7 +2297,7 @@ void Tracker::start_procedure(const std::string& component, const std::string& p
     // stops (stop(), as after reprocessing).
     stop();
     std::lock_guard lifecycle(lifecycle_mutex_);
-    install_source(playback_source(*pb, true), true);
+    install_source(playback_source(*pb, true));
     source_->seek(core->first_frame);
     finished_ = false;  // started again where the window starts, not from the file's beginning
     reprocessing_ = true;
@@ -2343,7 +2343,7 @@ void Tracker::start_procedure(const std::string& component, const std::string& p
       recorded_timing_ = false;
       std::lock_guard lifecycle(lifecycle_mutex_);
       if (states_.state() == State::Error) states_.transition(State::Idle);
-      install_source(playback_source(*pb, false), true);
+      install_source(playback_source(*pb, false));
       throw;
     }
   }
@@ -3061,66 +3061,20 @@ void Tracker::use_source(FrameSourcePtr source) {
     std::lock_guard lock(profile_mutex_);
     pb.swap(playback_);
   }
-  install_source(std::move(source), false);
+  install_source(std::move(source));
   if (pb) restore_aside(*pb, false);
 }
 
-namespace {
-/// The rig a source gives, {path: value}: its cameras' and what they share, the defaults where it
-/// says nothing.
-Json rig_values_of(const FrameSource& source) {
-  Json out = rig_shared_values(source.rig_shared().value_or(RigShared{}));
+void Tracker::give_rig_from_offers(const FrameSource& source, int from_camera, bool shared, ChangeOrigin origin) {
   const int n = static_cast<int>(source.cameras().size());
-  for (int c = 0; c < n; ++c) {
-    out.update(camera_rig_values(c, source.camera_rig(c).value_or(default_camera_rig(source.eye_seen_by(c)))));
+  if (shared) {
+    // The eyes a source draws are of a population (PLUGINS-SPEC 8.5.4); one that draws none leaves the setting as it is.
+    if (const std::string population = source.eye_population(); !population.empty()) settings_.set(kSubjectPopulation, population, origin);
+    (void)set_rig_shared(settings_, source.rig_shared().value_or(RigShared{}), origin);
   }
-  return out;
-}
-
-/// Whether every one of `values` is as `given` has it.
-bool as_given(const Json& values, const Json& given) {
-  for (const auto& [path, v] : values.items()) {
-    if (!given.contains(path) || given[path] != v) return false;
-  }
-  return true;
-}
-}  // namespace
-
-void Tracker::sync_rig(const FrameSource& source, bool reset) {
-  const int n = static_cast<int>(source.cameras().size());
-  if (rig_keys_.size() < static_cast<std::size_t>(n)) rig_keys_.resize(static_cast<std::size_t>(n));
-  Json before;
-  {
-    std::lock_guard lock(rig_mutex_);
-    before = rig_given_;
-  }
-  // The eyes a source draws are of a population (PLUGINS-SPEC 8.5.4): the subject's follows it.
-  // A source that draws none leaves the setting as it is (a camera sees whoever it sees: the person's choice holds).
-  if (const std::string population = source.eye_population(); !population.empty()) {
-    settings_.set(kSubjectPopulation, population, ChangeOrigin::Code);
-  }
-  // What the cameras share: the lights, where the eyes are.
-  if (const std::string key = source.rig_key(); !key.empty() && (reset || key != rig_shared_key_)) {
-    // A refusal (recording, calibrating) leaves the key as it was, so the next time round puts them in.
-    if (set_rig_shared(settings_, source.rig_shared().value_or(RigShared{}), ChangeOrigin::Code).empty()) rig_shared_key_ = key;
-  }
-  bool given = source.rig_shared().has_value();
-  for (int c = 0; c < n; ++c) {
-    given = given || source.camera_rig(c).has_value();
-    const std::string key = source.camera_key(c);
-    if (key.empty()) continue;  // a file in place of the cameras: their rig, or its own (a recording)
-    auto& was = rig_keys_[static_cast<std::size_t>(c)];
-    if (!reset && was == key) continue;
-    // Named differently now (a serial found, another rendered setup): what the profile or a person
-    // set stays; a rig that was the source's follows the source.
-    const bool set = !reset && !was.empty() && !as_given(camera_rig_values(c, camera_rig(*settings_.snapshot(), c)), before);
-    if (!set) set_camera_rig(settings_, c, source.camera_rig(c).value_or(default_camera_rig(source.eye_seen_by(c))), ChangeOrigin::Code);
-    was = key;
-  }
-  {
-    std::lock_guard lock(rig_mutex_);
-    rig_given_ = rig_values_of(source);
-    rig_given_by_source_ = given;
+  for (int c = from_camera; c < n; ++c) {
+    set_camera_rig(settings_, c, source.camera_rig(c).value_or(default_camera_rig(source.eye_seen_by(c))), origin);
+    settings_.set(camera_sees_path(c), camera_view_of(source, c), origin);
   }
 }
 
@@ -3129,17 +3083,6 @@ bool Tracker::rig_known() const {
   // else nothing that needs the cameras runs.
   const auto snap = settings_.snapshot();
   return snap->rig().known(static_cast<int>(snap->rig().cameras.size()));
-}
-
-std::string Tracker::rig_origin() const {
-  // The profile's (or a person's, a calibration's) wherever the rig differs from what the source gave.
-  const auto snap = settings_.snapshot();
-  std::lock_guard lock(rig_mutex_);
-  for (const auto& [path, v] : rig_given_.items()) {
-    const int i = snap->index_of(path);
-    if (i >= 0 && Settings::value_to_json(snap->value(i)) != v) return "the profile's";
-  }
-  return rig_given_by_source_ ? "the source's" : "defaults";
 }
 
 Json Tracker::rig_preview(int camera, int width) const {
@@ -3187,15 +3130,15 @@ void Tracker::reset_rig(int camera) {
     if (playback_) throw CommandError("a file is playing: its rig is its own");
   }
   if (camera >= static_cast<int>(settings_.snapshot()->rig().cameras.size())) throw CommandError("no camera " + std::to_string(camera));
-  // As the profile has it, the source's where it gives none (profile_value): a camera's own, or
-  // what the cameras share.
+  // As the profile has it, the declared default where it gives none (profile_value): a camera's own, or what the cameras share.
   const std::string prefix = camera < 0 ? std::string() : camera_rig_prefix(camera);
   const auto snap = settings_.snapshot();
   Json values = Json::object();
   for (int i = 0; i < snap->size(); ++i) {
     const std::string& path = snap->desc(i).path;
     if (camera < 0 ? !rig_shared_path(path) : path.rfind(prefix, 0) != 0) continue;
-    if (Json v = profile_value(path); !v.is_null()) values[path] = std::move(v);
+    Json v = profile_value(path);
+    values[path] = v.is_null() ? Settings::value_to_json(snap->desc(i).default_value) : std::move(v);
   }
   (void)settings_.load_json(values, ChangeOrigin::Code);  // the cameras' model follows (on_change)
 }
@@ -3231,17 +3174,12 @@ void Tracker::set_camera_count(int cameras) {
   if (cameras == was && static_cast<int>(camera_infos().size()) == cameras) return;
   // The source is made first, with the count a value: a type that can't have it refuses, and nothing has changed.
   FrameSourcePtr source = make_source(spec, cameras);
-  install_source(std::move(source), true, false);  // what each camera sees and the rig stay as they are
+  install_source(std::move(source));  // what each camera sees and the rig stay as they are
   const ChangeOrigin origin = CommandRegistry::caller().origin;
   (void)settings_.set(kRigCameras, static_cast<std::int64_t>(cameras), origin);
+  // A camera added is the last, and takes what the type offers for it, once (step 3: the declared defaults).
   std::shared_lock lock(source_mutex_);
-  const auto have = static_cast<int>(source_->cameras().size());
-  for (int c = was; c < cameras; ++c) {
-    // One added is the last, and takes the type's default placement; a camera the source does not draw yet (the rendered eyes draw
-    // their own arrangement) sees nothing until it does.
-    set_camera_rig(settings_, c, source_->camera_rig(c).value_or(default_camera_rig(source_->eye_seen_by(c))), origin);
-    if (c >= have && settings_.index_of(camera_sees_path(c)) < 0) declare_camera_sees(c, "nothing");
-  }
+  give_rig_from_offers(*source_, was, false, origin);
 }
 
 Tracker::CameraTypeNow Tracker::camera_type_now() const {
@@ -3274,51 +3212,11 @@ void Tracker::declare_camera_sees(int camera, const std::string& def) {
                            "plugins can add views of their own.", Live::Tracking);
 }
 
-void Tracker::sync_camera_views(bool reset) {
-  std::shared_lock lock(source_mutex_);
-  if (!source_) return;
-  sync_rotations();
-  // The rig set from the source when it was chosen, the profile's over it: only cameras new since.
-  sync_rig(*source_, false);
-  const auto snap = settings_.snapshot();
-  const int n = static_cast<int>(camera_infos().size());
-  camera_view_defaults_.resize(std::max<std::size_t>(camera_view_defaults_.size(), static_cast<std::size_t>(n)));
-  for (int c = 0; c < n; ++c) {
-    const std::string path = camera_sees_path(c);
-    const std::string def = camera_view_of(*source_, c);
-    std::string& followed = camera_view_defaults_[static_cast<std::size_t>(c)];
-    const int i = settings_.index_of(path);
-    if (i < 0) {
-      declare_camera_sees(c, def);
-      settings_.set(path, def, ChangeOrigin::Code);
-    } else {
-      const auto* now = std::get_if<std::string>(&snap->value(i));
-      // Unless someone chose otherwise: what the source says now (a rig changed its cameras).
-      if (reset || (now && *now == followed && *now != def)) settings_.set(path, def, ChangeOrigin::Code);
-    }
-    followed = def;
-  }
-}
-
-void Tracker::install_source(FrameSourcePtr source, bool keep_camera_views, bool reset_rig) {
+void Tracker::install_source(FrameSourcePtr source) {
   source->declare_settings(settings_);
   // The rig's count follows the source installed (PLUGINS-SPEC 8.15): a file's, an object a test gives. A source made for the profile's
-  // count was given it, and its caller sets the rig's back.
+  // count was given it, and its caller sets the rig's back. The rest of the rig is the profile's: installing a source leaves it as it is.
   (void)settings_.set(kRigCameras, static_cast<std::int64_t>(source->cameras().size()), ChangeOrigin::Code);
-  {
-    // What each camera sees (UI-SPEC 5.2): starts as the new source says, unless videos stand in
-    // for the cameras (SPEC 16.1): they see what the cameras saw.
-    const auto cams = source->cameras();
-    camera_view_defaults_.assign(cams.size(), std::string());
-    for (int c = 0; c < static_cast<int>(cams.size()); ++c) {
-      const std::string path = camera_sees_path(c);
-      const std::string def = camera_view_of(*source, c);
-      declare_camera_sees(c, def);
-      if (!keep_camera_views) settings_.set(path, def, ChangeOrigin::Code);
-      camera_view_defaults_[static_cast<std::size_t>(c)] = def;
-    }
-  }
-  sync_rig(*source, reset_rig);
   {
     std::lock_guard lock(data_mutex_);
     latest_frames_.clear();
@@ -3395,7 +3293,7 @@ void Tracker::open_videos(const std::vector<std::string>& files, bool loop) {
     std::string list;
     for (std::size_t c = 0; c < cams.size(); ++c) {
       const int i = settings_.index_of(camera_sees_path(c));
-      const std::string sees = i < 0 ? default_camera_view(static_cast<int>(c)) : std::get<std::string>(snap->value(i));
+      const std::string sees = std::get<std::string>(snap->value(i));
       list += (c ? ", camera " : "camera ") + std::to_string(c) + " sees " + (sees == "nothing" ? "nothing" : "the " + sees);
     }
     const std::string n = std::to_string(cams.size());
@@ -3414,7 +3312,7 @@ void Tracker::open_videos(const std::vector<std::string>& files, bool loop) {
     std::lock_guard lock(profile_mutex_);
     playback_ = std::move(pb);
   }
-  install_source(std::move(source), true);
+  install_source(std::move(source));
   std::string names;
   for (const auto& f : files) names += (names.empty() ? "" : ", ") + fs::path(f).filename().string();
   add_event("core", "videos replace the cameras: " + names);
@@ -3441,7 +3339,7 @@ void Tracker::open_recording(const std::string& folder, bool as_recorded, bool l
     std::lock_guard lock(profile_mutex_);
     playback_ = pb;
   }
-  install_source(std::move(source), false);
+  install_source(std::move(source));
   // What each camera saw and the eye regions, as recorded (SPEC 16.2).
   {
     const auto snap = settings_.snapshot();
@@ -3519,14 +3417,23 @@ void Tracker::open_read_file(const FileReaderInfo& reader, const std::string& pa
     std::lock_guard lock(profile_mutex_);
     playback_ = pb;
   }
-  install_source(std::move(source), false);
-  // What its cameras saw is the file's (install_source); the profile's eye regions are set aside.
+  install_source(std::move(source));
+  // The profile's eye regions are set aside, and the file's rig, which its reader gives in the session's settings, as a recording's
+  // sidecar does, takes the rig's place: the cameras it has, what each sees.
   {
     const auto snap = settings_.snapshot();
     for (int i = 0; i < snap->size(); ++i) {
       const ParamDesc& d = snap->desc(i);
       if (d.path.rfind("eyes.", 0) == 0) (void)settings_.set_json(d.path, Settings::value_to_json(d.default_value), ChangeOrigin::Code);
     }
+    const Json& given = pb.session->sidecar.contains("settings") ? pb.session->sidecar["settings"] : Json::object();
+    Json values = Json::object();
+    if (given.is_object()) {
+      for (const auto& [path, value] : given.items()) {
+        if (describes_source(path)) values[path] = value;
+      }
+    }
+    apply_values(values);
   }
   add_event("core", reader.title + " opened: " + path);
   changed({"source", "calibration", "profile"});
@@ -3554,7 +3461,7 @@ void Tracker::close_playback() {
     std::lock_guard lock(profile_mutex_);
     pb.swap(playback_);
   }
-  install_source(std::move(cameras), false);
+  install_source(std::move(cameras));
   restore_aside(*pb, true);
   calibrated_on_file_ = false;
   add_event("core", "back to the cameras");
@@ -3612,7 +3519,7 @@ std::string Tracker::reprocess(const Json& p) {
     pb = *playback_;
   }
   // From start to end, no loop; a recording keeps its recorded frame numbers and times.
-  install_source(playback_source(pb, true), true);
+  install_source(playback_source(pb, true));
   // No raw video (the recorder leaves it out while reprocessing), and no setting changes for it:
   // the samples carry the settings' version from before the first frame.
   reprocessing_ = true;
@@ -3623,7 +3530,7 @@ std::string Tracker::reprocess(const Json& p) {
     reprocessing_ = false;
     recorded_timing_ = false;
     if (states_.state() == State::Error) states_.transition(State::Idle);
-    install_source(playback_source(pb, false), true);
+    install_source(playback_source(pb, false));
     throw;
   }
   std::lock_guard lock(recorder_mutex_);
@@ -3839,9 +3746,6 @@ void Tracker::make_live_side(const SettingsSnapshot& snap, const std::vector<Cam
 void Tracker::start(Pacing pacing, const std::string& record_name) {
   std::lock_guard lifecycle(lifecycle_mutex_);
   sync_rotations();  // how the cameras are mounted, before anything reads the frames' sizes
-  // The cameras the source has now (a rig's settings may have changed them), their rig and what each sees: while idle, when what
-  // the cameras share (the lights) can still change; once starting it can't, and a source changed since would keep the old lights.
-  if (const State now = states_.state(); now == State::Idle || now == State::Error) sync_camera_views(false);
   if (!states_.transition(State::Starting)) {
     throw CommandError(std::string("can't start tracking while ") + to_string(states_.state()));
   }
@@ -4239,7 +4143,7 @@ void Tracker::stop() {
     }
     if (pb) {
       try {
-        install_source(playback_source(*pb, false), true);
+        install_source(playback_source(*pb, false));
       } catch (const std::exception& e) {
         log_warning("playback", std::string("the file can't be played again: ") + e.what());
       }
@@ -4816,7 +4720,7 @@ void Tracker::sync_loop() {
     face_cameras = 0;
     for (int c = 0; c < n && c < 32; ++c) {
       const int i = settings_.index_of(camera_sees_path(c));
-      const std::string sees = i < 0 ? default_camera_view(c) : std::get<std::string>(snap->value(i));
+      const std::string sees = std::get<std::string>(snap->value(i));
       if (sees == "face") face_cameras |= 1u << c;
     }
     for (auto& v : mapping) {
@@ -6054,16 +5958,11 @@ void Tracker::set_source_spec(Json spec) {
 
 namespace {
 // Machine settings: where things are on this computer. Profiles neither set nor reset them. The rig
-// is the profile's (PLUGINS-SPEC 8.9, the PI 2026-11-23).
+// is the profile's (PLUGINS-SPEC 8.9, 8.15): it resets with the rest.
 bool is_machine_setting(const std::string& path) {
   return path == "recording.folder" || path == "profiles.folder" || path == kDebugMode;
 }
 
-// What a profile's defaults don't reset: the machine's, and the rig, which the source gives
-// (sync_rig) before the profile's own goes over it. Not the rig's count: the profile's, else its type's (PLUGINS-SPEC 8.15).
-bool kept_through_reset(const std::string& path) {
-  return is_machine_setting(path) || (path.rfind("rig.", 0) == 0 && path != kRigCameras);
-}
 }  // namespace
 
 std::vector<ProfileInfo> Tracker::profiles() const {
@@ -6201,8 +6100,8 @@ std::vector<std::string> Tracker::load_profile_content(const Json& profile, cons
   }
   // The camera views and eye regions of the file playing stay (SPEC 16.1, 16.2).
   const Json playing_values = playing ? describes_source_values() : Json();
-  // Layers (spec 13.2): defaults (the rig the source's, use_source), then the profile.
-  settings_.reset_to_defaults(kept_through_reset);
+  // Layers (spec 13.2): the declared defaults, then the profile (the rig is the profile's too: PLUGINS-SPEC 8.15).
+  settings_.reset_to_defaults(is_machine_setting);
   Json values = profile.value("settings", Json::object());
   for (auto it = values.begin(); it != values.end();) {
     if (is_machine_setting(it.key())) it = values.erase(it);
@@ -6227,15 +6126,11 @@ std::vector<std::string> Tracker::load_profile_content(const Json& profile, cons
     std::lock_guard lock(profile_mutex_);
     missing_values_ = std::move(kept);
   }
-  // What each camera sees, and an eye's other views' own settings (".left_2"…), exist once the
-  // profile's settings have made the cameras and the views: each is loaded after them.
-  // The cameras' rig (rig.camera<N>.*) is loaded after the source has given its own to the cameras it has now (a source whose
-  // arrangement is a setting: three cameras per eye), so the profile's goes over the source's.
-  Json first = Json::object(), cameras_see = Json::object(), views_own = Json::object(), cameras_rig = Json::object();
+  // An eye's other views' own settings (".left_2"…) exist once the profile's settings have made the cameras and the views: each
+  // is loaded after them. The rig's cameras, and what each sees, are declared for every camera: they load with the rest.
+  Json first = Json::object(), views_own = Json::object();
   for (const auto& [path, v] : values.items()) {
-    if (is_camera_sees_path(path)) cameras_see[path] = v;
-    else if (Settings::is_other_view_path(path)) views_own[path] = v;
-    else if (is_camera_rig_path(path)) cameras_rig[path] = v;
+    if (Settings::is_other_view_path(path)) views_own[path] = v;
     else first[path] = v;
   }
   auto problems = settings_.load_json(first, ChangeOrigin::Profile);
@@ -6243,14 +6138,7 @@ std::vector<std::string> Tracker::load_profile_content(const Json& profile, cons
   if (!playing && !values.contains(kRigCameras)) {
     (void)settings_.set(kRigCameras, static_cast<std::int64_t>(camera_infos().size()), ChangeOrigin::Code);
   }
-  {
-    // What each camera sees starts as the source says (with the profile's settings: a rig may have
-    // more cameras), unless the profile says otherwise (the reset above gave every camera the first
-    // source's default); the rig of the cameras is the profile's over the source's.
-    sync_camera_views(true);
-    for (auto& problem : settings_.load_json(cameras_rig, ChangeOrigin::Profile)) problems.push_back(std::move(problem));
-    for (auto& problem : settings_.load_json(cameras_see, ChangeOrigin::Profile)) problems.push_back(std::move(problem));
-  }
+  sync_rotations();
   if (playing) {
     // The profile's own camera views and eye regions wait for the file to close. As recorded is
     // processing only: the cameras' set aside stay as they were.
@@ -6328,7 +6216,7 @@ std::string Tracker::save_profile(const std::string& name, const std::string& de
   const fs::path folder = std::get<std::string>(snap->value(settings_.index_of("profiles.folder")));
   fs::create_directories(folder);
   const Json content = profile_content();
-  Json profile = {{"openiris2_profile", 1}, {"name", name}, {"description", description}};
+  Json profile = {{"openiris2_profile", kProfileVersion}, {"name", name}, {"description", description}};
   for (const auto& [key, value] : content.items()) profile[key] = value;
   {
     std::lock_guard lock(profile_mutex_);
@@ -6362,12 +6250,17 @@ std::string Tracker::new_profile(const std::string& name, const std::string& typ
   for (const auto& p : profiles()) {
     if (!p.built_in && p.name == name) throw CommandError("a profile named \"" + name + "\" already exists");
   }
-  // From scratch (UI-SPEC 4): the camera type, no steps, every setting its default, and the rig the type gives when it is chosen.
+  // From scratch (UI-SPEC 4): the camera type, no steps, every setting its default, and the rig the type offers.
   // Nothing of the setup in use is carried over.
-  const Json empty = {{"openiris2_profile", 1}, {"name", name}, {"description", ""}, {"source", {{"type", type}}},
+  const Json empty = {{"openiris2_profile", kProfileVersion}, {"name", name}, {"description", ""}, {"source", {{"type", type}}},
                       {"pipeline", {{"frameset", Json::array()}, {"eye", Json::array()}}},
                       {"calibration", Json::array()}, {"analysis", Json::array()}};
   (void)load_profile_content(empty, name, {});
+  {
+    // The rig the type gives, once (step 3 of PLUGINS-SPEC 8.15 makes it the declared defaults).
+    std::shared_lock lock(source_mutex_);
+    give_rig_from_offers(*source_, 0, true, ChangeOrigin::Code);
+  }
   return save_profile(name, "");
 }
 
@@ -6607,11 +6500,6 @@ void Tracker::set_monitor_axes(Json axes) {
   changed({"profile"});
 }
 
-Json Tracker::source_rig_values() const {
-  std::shared_lock lock(source_mutex_);
-  return source_ ? rig_values_of(*source_) : Json::object();
-}
-
 Json Tracker::profile_value(const std::string& path) const {
   {
     std::lock_guard lock(profile_mutex_);
@@ -6624,20 +6512,12 @@ Json Tracker::profile_value(const std::string& path) const {
       }
     }
   }
-  // A rig the profile doesn't give is the source's (PLUGINS-SPEC 8.9).
-  if (path.rfind("rig.", 0) == 0) {
-    const Json rig = source_rig_values();
-    const auto it = rig.find(path);
-    return it == rig.end() ? Json() : *it;
-  }
   return nullptr;
 }
 
 Json Tracker::profile_values() const {
-  Json out = source_rig_values();
   std::lock_guard lock(profile_mutex_);
-  out.update(profile_settings_);
-  return out;
+  return profile_settings_;
 }
 
 Json Tracker::pipeline_config() const {
@@ -7137,6 +7017,7 @@ void Tracker::register_commands() {
                    for (int i = 0; i < snap->size(); ++i) {
                      const ParamDesc& d = snap->desc(i);
                      Json j = describe(d);
+                     j["mark"] = to_string(settings_.mark_of(d.path));
                      j["value"] = Settings::value_to_json(snap->value(i));
                      j["profile"] = profile_value(d.path);
                      list.push_back(std::move(j));
@@ -7355,6 +7236,13 @@ void Tracker::register_commands() {
   // Playback and reprocessing run only on the engine's computer (SPEC 16.6, ENGINE-SPEC 7.3).
   commands_.set_local_only({"playback.videos", "playback.open", "playback.close", "playback.pause",
                             "playback.play", "playback.seek", "playback.step", "processing.run"});
+  // The scripts' API (#81, docs/interfaces.md): what a script may rely on after 0.2. A name here
+  // only gets added to, never renamed or removed (#80); every other command is the app-to-engine
+  // protocol, `changing`. The list is checked against docs/interfaces/promised.txt (test_interfaces.cpp).
+  commands_.set_stable({"status", "version", "tracking.start", "tracking.stop", "recording.start", "recording.stop", "event.add",
+                        "settings.get", "settings.set", "profile.list", "profile.load", "profile.save", "profile.delete",
+                        "profile.rename", "calibration.start", "calibration.stop", "calibration.status", "calibration.save",
+                        "calibration.load"});
 }
 
 }  // namespace oi

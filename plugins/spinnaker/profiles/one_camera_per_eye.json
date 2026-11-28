@@ -21,7 +21,11 @@
   ],
   "settings": {
     "rig.camera0.sees": "left eye",
+    "rig.camera0.y": 31.5,
+    "rig.camera0.yaw": -180.0,
     "rig.camera1.sees": "right eye",
+    "rig.camera1.y": -31.5,
+    "rig.camera1.yaw": -180.0,
     "rig.cameras": 2,
     "source.spinnaker.frame_rate": 500.0,
     "source.spinnaker.leader": "camera 0"

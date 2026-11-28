@@ -4,12 +4,14 @@
 
 #include <functional>
 #include <mutex>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 #include <nlohmann/json.hpp>
 
+#include "openiris/mark.hpp"
 #include "openiris/settings.hpp"
 #include "openiris/state.hpp"
 
@@ -37,6 +39,8 @@ struct CommandDesc {
   /// Runs only on the engine's computer (playback and reprocessing, SPEC 16.6): refused from a
   /// connection (Caller::client not 0), and left out of remote.commands.
   bool local_only = false;
+  /// Whether scripts may rely on it (docs/interfaces.md). Set with CommandRegistry::set_stable.
+  Mark mark = Mark::Changing;
 };
 
 /// Who runs a command (ENGINE-SPEC 5.3): an interface, or another program, and which connection.
@@ -61,10 +65,14 @@ class CommandRegistry {
   [[nodiscard]] bool available(const std::string& name) const;
   /// Whether a command exists and is a query (CommandDesc::query).
   [[nodiscard]] bool is_query(const std::string& name) const;
-  /// Marks commands already added as queries.
+  /// Marks commands already added as queries. This and the two below throw std::invalid_argument
+  /// for a name that is not a command, so a rename cannot silently drop what a list says of it.
   void set_queries(const std::vector<std::string>& names);
   /// Marks commands already added as local only (CommandDesc::local_only).
   void set_local_only(const std::vector<std::string>& names);
+  /// Marks commands already added as stable (CommandDesc::mark): the scripts' API. A command added
+  /// again later under one of these names stays stable.
+  void set_stable(const std::vector<std::string>& names);
   [[nodiscard]] std::vector<CommandDesc> list() const;
   void set_logger(Logger logger);
 
@@ -72,6 +80,7 @@ class CommandRegistry {
   const StateMachine& states_;
   mutable std::mutex mutex_;
   std::vector<CommandDesc> commands_;
+  std::set<std::string> stable_;
   Logger logger_;
 };
 

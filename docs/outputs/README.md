@@ -9,8 +9,9 @@ each sample, from these files ([PLUGINS-SPEC 3.10](../spec/PLUGINS-SPEC.md#310-a
 recordings take their column descriptions from them. The outputs marked `draft` may still change
 with the calibration design.
 
-**Where they are:** the core's library (`oi/`) and the images and regions the sources and the face
-steps hand on (`frame/`, `image`, `color`, `views`) are here, compiled into the core. A plugin's own outputs,
+**Where they are:** the core's library (`oi/`), the face's (`face/`: MediaPipe's, read by two plugins) and
+the images and regions the sources and the face steps hand on (`frame/`, `image`, `color`, `views`) are
+here, compiled into the core. A plugin's own outputs,
 in a library of its own that no other plugin shares, go in its folder,
 `plugins/<name>/outputs/<library>/…`: the build generates their C++ types with the plugin
 (`<name>/outputs.hpp`), and the module registers them when it loads. A module whose definition
@@ -43,8 +44,6 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 | [`oi/gaze/eye_orientation`](oi/gaze/eye_orientation.json) | Eye orientation | quaternion; Euler angles (Fick by default) *(draft)* |
 | [`oi/gaze/direction`](oi/gaze/direction.json) | Gaze direction | direction (unit vector) *(draft)* |
 | [`oi/gaze/screen_point`](oi/gaze/screen_point.json) | Gaze on the screen | point in mm and px *(draft)* |
-| [`oi/face/detection`](oi/face/detection.json) | Face | camera, score, outline (polygon), search region, time *(draft)* |
-| [`oi/face/landmarks`](oi/face/landmarks.json) | Face landmarks | points (polygon, up to 478, MediaPipe's numbering) *(draft)* |
 | [`oi/eyes/embedding`](oi/eyes/embedding.json) | Eye embedding | values (vector, up to 256): a network's feature vector, both eyes; quality = the frame's usability *(draft)* |
 | [`oi/gaze/conjugate_angles`](oi/gaze/conjugate_angles.json) | Gaze (both eyes) | h, v (deg), from gaze.embedding *(draft)* |
 | [`oi/torsion/iris_pattern`](oi/torsion/iris_pattern.json) | Iris pattern | an image (one frame, never in the sample): the iris unwrapped around the pupil, as torsion compares it; what a torsion reference is made of *(draft)* |
@@ -53,6 +52,19 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 | [`oi/gaze/reference`](oi/gaze/reference.json) | Reference gaze | left h, v; right h, v; both h, v (deg, eye in head): another eye tracker's gaze given with each frame (OMLab Mobile: ARKit's), to compare and to teach a calibration *(draft)* |
 | [`oi/target`](oi/target.json) | Target | h, v (deg from the screen's center): the target the subject is asked to look at, from a stimulus that recorded it *(draft)* |
 | [`oi/gaze/conjugate_screen_point`](oi/gaze/conjugate_screen_point.json) | Gaze on the screen (both eyes) | point (mm from the screen's center), from a map with no eye model *(draft)* |
+
+## Face (`face/`)
+
+Not core: MediaPipe's, so not among the `oi/` IDs that are promised as standard columns
+([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-outputs), D508). A library of its own that two
+plugins read, `webcam` (which makes them) and `sam` (which reads them), so it is here and not in either
+plugin's folder: compiled into the core like `frame/` and `views`, generated into `oi::out::face`
+(`out::face::Detection`, `out::face::Landmarks`). Marked `draft`: they may change.
+
+| ID | Name | Fields |
+|---|---|---|
+| [`face/detection`](face/detection.json) | Face | camera, score, outline (polygon), search region, time *(draft)* |
+| [`face/landmarks`](face/landmarks.json) | Face landmarks | points (polygon, up to 478, MediaPipe's numbering) *(draft)* |
 
 ## Dual Purkinje imaging (`dpi/`)
 
@@ -184,6 +196,5 @@ keeps the plain names and the others' end in their step
 
 ## Not here yet
 
-- **Face**: `oi/face/detection` is a draft for the webcam case; not decided whether it, or face landmarks, become core.
 - **Images** (masks, eye crops) and **models** (calibration, eye model, torsion reference):
   their definition format comes later.

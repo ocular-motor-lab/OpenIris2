@@ -1,4 +1,4 @@
-# D512. AVI is the default camera video format; `.oivid` stays as a choice and is marked changing
+# D513. AVI is the default camera video format; `.oivid` stays as a choice and is marked changing
 
 - **Date:** 2026-11-26
 - **Who:** the PI

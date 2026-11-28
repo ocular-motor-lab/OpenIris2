@@ -21,6 +21,7 @@
 #include <thread>
 #include <vector>
 
+#include "rig_support.hpp"
 #include "openiris/app_folders.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/outputs.hpp"
@@ -107,6 +108,7 @@ std::vector<Json> read_jsonl(const fs::path& file) {
 // while recording), another message. Returns its folder.
 std::string record_session(const fs::path& data) {
   Tracker t;
+  test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   t.settings().set("source.synthetic.frame_rate", 250.0);
   t.settings().set("recording.folder", data.string());
   t.settings().set("calibration.gaze.eye_model.settle", 0.1);
@@ -1011,6 +1013,7 @@ TEST_CASE("N targets on a recording's fixations: each target typed in where the 
   std::string folder;
   {
     Tracker t;
+    test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
     t.settings().set("source.synthetic.frame_rate", 250.0);
     t.settings().set("recording.folder", data.string());
     const double distance = target_distance(*t.settings().snapshot());

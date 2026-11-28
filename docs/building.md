@@ -132,7 +132,7 @@ python3 scripts/check-links.py                  # the links in the documentation
 (`--video-format mkv` or `mp4` to check recording straight to a standard video).
 `openiris2-process` accepts `--settings FILE.json` (from `settings.save` or a profile's values).
 
-Standard video files (`.mkv`, `.mp4`; [file-formats.md](file-formats.md#camera-videos-avi-the-default-mkv-and-mp4))
+Standard video files (`.mkv`, `.mp4`; [file-formats.md](file-formats.md#standard-videos-avi-mkv-and-mp4))
 are written by the **ffmpeg** program, 5.1 or later, which OpenIris runs but doesn't include:
 `brew install ffmpeg` (macOS), `winget install ffmpeg` (Windows), the `ffmpeg` package (Linux). It's
 looked for in `OPENIRIS_FFMPEG`, next to the OpenIris programs, on the `PATH`, then where those

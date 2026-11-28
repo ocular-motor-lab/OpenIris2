@@ -163,10 +163,10 @@ TEST_CASE("spinnaker: up to eight cameras set up while stopped, without opening 
     CHECK(all.contains(p + "gain"));
   }
   CHECK_THROWS(set("rig.cameras", kMaxCameras + 1));
-  // Cameras 0 and 1 see the eyes until told otherwise; the others nothing.
-  CHECK(t.default_camera_view(0) == "left eye");
-  CHECK(t.default_camera_view(1) == "right eye");
-  CHECK(t.default_camera_view(4) == "nothing");
+  // Cameras 0 and 1 see the eyes until told otherwise (the rig's declared defaults); the others nothing.
+  CHECK(all.at("rig.camera0.sees") == "left eye");
+  CHECK(all.at("rig.camera1.sees") == "right eye");
+  CHECK(all.at("rig.camera4.sees") == "nothing");
   // A leader beyond the cameras used: Start says so before any camera is touched.
   set("source.spinnaker.leader", "camera 4");
   set("rig.cameras", 3);

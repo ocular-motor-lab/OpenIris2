@@ -22,6 +22,18 @@
   "settings": {
     "calibration.background": 0.0,
     "pipeline.pupil.blur": 4,
+    "rig.camera0.calibration": "typed",
+    "rig.camera0.focal_px": 571.1538461538462,
+    "rig.camera0.sensor_height": 480,
+    "rig.camera0.sensor_width": 640,
+    "rig.camera0.y": 31.5,
+    "rig.camera0.yaw": -180.0,
+    "rig.camera1.calibration": "typed",
+    "rig.camera1.focal_px": 571.1538461538462,
+    "rig.camera1.sensor_height": 480,
+    "rig.camera1.sensor_width": 640,
+    "rig.camera1.y": -31.5,
+    "rig.camera1.yaw": -180.0,
     "source.varjo.input": "simulated"
   },
   "monitor": {

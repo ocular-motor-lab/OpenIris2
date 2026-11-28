@@ -287,14 +287,8 @@ class Tracker {
   /// Those values, {path: value}: the settings the profile sets (a per-eye setting may be set by its
   /// base path), and the source's rig numbers.
   [[nodiscard]] Json profile_values() const;
-  /// The source's rig numbers, {path: value}: its cameras' and what they share, or the defaults
-  /// where it says nothing (rig_values_of the source in use).
-  [[nodiscard]] Json source_rig_values() const;
-
   /// Moves a camera's hardware ROI so the eye is in its middle (command camera.center_roi).
   Json center_roi(int camera);
-  /// What a camera sees when the settings don't say otherwise: as the source maps the eyes.
-  [[nodiscard]] std::string default_camera_view(int camera) const;
   /// What the source produces, like a component's contract (PLUGINS-SPEC 2): from its cameras and
   /// what each sees (rig.camera<N>.sees). A camera that sees an eye gives "image" (the eye's image); one
   /// that sees the face, the scene or anything else gives "frame/<view>" (the whole frame); every
@@ -540,11 +534,9 @@ class Tracker {
   void open_recording(const std::string& folder, bool as_recorded, bool loop);
   /// A file a plugin reads (SPEC 16.8): as a recording, but the profile's models stay.
   void open_read_file(const FileReaderInfo& reader, const std::string& path, bool loop);
-  /// Installs a source (lifecycle held, idle). With `keep_camera_views`, what each camera sees
-  /// stays as set (videos standing in for the cameras); otherwise it starts as the source says.
-  /// `reset_rig` false: the rig stays as it is (the source made again for another count), see sync_rig. rig.cameras follows the
+  /// Installs a source (lifecycle held, idle). The rig is the profile's and stays as it is (PLUGINS-SPEC 8.15): rig.cameras follows the
   /// source installed (a file's, an object a test gives); a source made from the profile's count is given it back by its caller.
-  void install_source(FrameSourcePtr source, bool keep_camera_views, bool reset_rig = true);
+  void install_source(FrameSourcePtr source);
   /// The rig has `cameras` cameras (PLUGINS-SPEC 8.15), idle only, not while a file plays: the source of the profile's type is made again
   /// with that many (refused, with the reason, when the type can't), the cameras there were keep their rig and what they see, one added
   /// takes the type's default placement. settings.set and settings.load of rig.cameras come here.
@@ -560,21 +552,14 @@ class Tracker {
   std::vector<std::string> load_profile_content(const Json& profile, const std::string& name, const std::filesystem::path& profile_file);
   /// Declares what camera `camera` sees (rig.camera<N>.sees, UI-SPEC 5.2), starting as `def`.
   void declare_camera_sees(int camera, const std::string& def);
-  /// What each camera sees (rig.camera<N>.sees, UI-SPEC 5.2): declared for every camera the source
-  /// has now (a rig may add cameras), and following what the source says unless someone chose
-  /// otherwise. `reset`: everything as the source says.
-  void sync_camera_views(bool reset);
-  /// Each camera's rig from the source (PLUGINS-SPEC 8.9): what it knows, else the defaults; the
-  /// profile's rig, loaded after, goes over it. `reset`: every camera (a source chosen); else only
-  /// those the source names differently now (a camera found again by its serial keeps its rig).
-  void sync_rig(const FrameSource& source, bool reset);
-  /// Where the rig comes from: "the profile's" (set by the profile, a person or a calibration),
-  /// "the source's", or "defaults".
-  [[nodiscard]] std::string rig_origin() const;
+  /// What the source offers of the rig, once, explicitly (PLUGINS-SPEC 8.15; step 3 replaces it with the declared defaults): each
+  /// camera from `from_camera` on its place and lens (what it knows, else the defaults) and what it sees, and, with `shared`, the
+  /// lights, the screen and the eyes' population. A New profile (`profile.new`) and a camera added with `set_camera_count` take it.
+  void give_rig_from_offers(const FrameSource& source, int from_camera, bool shared, ChangeOrigin origin);
   /// rig.preview: what camera `camera` would see with the rig as it is (a source that simulates eyes draws it).
   [[nodiscard]] Json rig_preview(int camera, int width) const;
   /// A camera's rig, or what the cameras share (`camera` -1), back as the profile has it, the
-  /// source's where it gives none (rig.reset).
+  /// declared default where it gives none (rig.reset).
   void reset_rig(int camera);
   /// Whether every camera of the source says how it's known (PLUGINS-SPEC 8.14 (d)): what a calibration
   /// that needs the cameras waits for.
@@ -834,14 +819,6 @@ class Tracker {
   std::vector<std::unique_ptr<Pipeline>> pipelines_;  // one per view (PLUGINS-SPEC 19.5); at least one, to declare
   std::vector<EyeRegion> run_views_;                  // the views: fixed while tracking, set by make_pipelines
   std::atomic<int> views_given_{0};                   // the frame-set steps' views on a face camera: 1 each eye, 2 both eyes
-  std::vector<std::string> rig_keys_;     // each camera's name when its rig was last set from the source (camera_key)
-  std::string rig_shared_key_;            // the rig's name when what its cameras share was last set from it
-  // What the source gave the rig when last set from it (rig_values_of), and whether it said any of it
-  // (else the defaults): rig_origin() compares the rig with it. Read from any thread.
-  mutable std::mutex rig_mutex_;
-  Json rig_given_ = Json::object();
-  bool rig_given_by_source_ = false;
-  std::vector<std::string> camera_view_defaults_;     // what the source said each camera sees, when last set from it
   std::vector<FrameSetStagePtr> frameset_stages_;  // run on the live thread, before the eyes
   // The steps' declarations and the samples' layout (PLUGINS-SPEC 3.10); guarded by
   // profile_mutex_, replaced only while idle.

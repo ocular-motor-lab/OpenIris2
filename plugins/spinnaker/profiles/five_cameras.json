@@ -31,7 +31,14 @@
     "pipeline.pupil.min_radius.right_3": 15.0,
     "rig.cameras": 5,
     "source.spinnaker.frame_rate": 500.0,
-    "source.spinnaker.leader": "camera 0"
+    "source.spinnaker.leader": "camera 0",
+    "rig.camera0.y": 31.5,
+    "rig.camera0.yaw": -180.0,
+    "rig.camera1.y": -31.5,
+    "rig.camera1.yaw": -180.0,
+    "rig.camera2.yaw": -180.0,
+    "rig.camera3.yaw": -180.0,
+    "rig.camera4.yaw": -180.0
   },
   "monitor": {
     "panels": [

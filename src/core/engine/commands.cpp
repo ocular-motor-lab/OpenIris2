@@ -9,6 +9,7 @@ CommandError::~CommandError() = default;
 
 void CommandRegistry::add(CommandDesc desc) {
   std::lock_guard lock(mutex_);
+  if (stable_.count(desc.name) != 0) desc.mark = Mark::Stable;  // replaced under a name already promised
   auto it = std::find_if(commands_.begin(), commands_.end(), [&](const auto& c) { return c.name == desc.name; });
   if (it != commands_.end()) {
     *it = std::move(desc);
@@ -71,8 +72,19 @@ bool CommandRegistry::is_query(const std::string& name) const {
   return it != commands_.end() && it->query;
 }
 
+namespace {
+/// Throws for a name in `names` that no command has.
+void require_commands(const char* what, const std::vector<CommandDesc>& commands, const std::vector<std::string>& names) {
+  for (const auto& name : names) {
+    const bool found = std::any_of(commands.begin(), commands.end(), [&](const auto& c) { return c.name == name; });
+    if (!found) throw std::invalid_argument(std::string(what) + ": no command is called " + name);
+  }
+}
+}  // namespace
+
 void CommandRegistry::set_local_only(const std::vector<std::string>& names) {
   std::lock_guard lock(mutex_);
+  require_commands("set_local_only", commands_, names);
   for (auto& c : commands_) {
     if (std::find(names.begin(), names.end(), c.name) != names.end()) c.local_only = true;
   }
@@ -80,9 +92,19 @@ void CommandRegistry::set_local_only(const std::vector<std::string>& names) {
 
 void CommandRegistry::set_queries(const std::vector<std::string>& names) {
   std::lock_guard lock(mutex_);
+  require_commands("set_queries", commands_, names);
   for (auto& c : commands_) {
     if (std::find(names.begin(), names.end(), c.name) != names.end()) c.query = true;
   }
+}
+
+void CommandRegistry::set_stable(const std::vector<std::string>& names) {
+  std::lock_guard lock(mutex_);
+  require_commands("set_stable", commands_, names);
+  for (auto& c : commands_) {
+    if (std::find(names.begin(), names.end(), c.name) != names.end()) c.mark = Mark::Stable;
+  }
+  stable_.insert(names.begin(), names.end());
 }
 
 bool CommandRegistry::available(const std::string& name) const {

@@ -190,9 +190,11 @@ on it. Settings that are one thing (a rectangle, a range) are one row
   on the left (the head and the eyes, dashed, where eyes
   usually are, no subject's exactly, and this subject's, solid, where the 3D eye model found them,
   PLUGINS-SPEC 8.12; the rig's frame at the point between the eyes, an arrow for each axis toward
-  its positive side, +x forward, +y left, +z up; each camera at its pose with its line to the eye it sees, dashed through a mirror,
-  where its image in the mirror is, a line where it points and a tick for its image's up, and a line
-  under the drawing saying what its yaw, pitch and roll's signs mean (PLUGINS-SPEC 8.14); the lights; the screen straight
+  its positive side, +x forward, +y left, +z up; each camera a small body at its pose with a pyramid for what it sees (its sensor and focal length)
+  and a tab on its top for its image's up, and its line to the eye it sees, dashed through a mirror (the body too),
+  where its image in the mirror is; each light a cone along its axis, its sides at its beam, and an arrow along the axis; the
+  shapes and the signs of the angles are in the drawing's tooltip (PLUGINS-SPEC 8.14), and the text on it is only what is needed: L and R at the eyes, x, y and z
+  on the axes, a camera's number, the screen's distance; the screen straight
   ahead with each eye's line of sight to its center; head-fixed parts in the accent color,
   world-fixed in amber), turned by dragging, zoomed with Ctrl (Cmd) and the wheel, moved by
   right-dragging, double-click to see it all, with buttons over its corner for the view to look
@@ -226,12 +228,11 @@ on it. Settings that are one thing (a rectangle, a range) are one row
   targets*). Then a **Head** card: how far a subject's head may be from where the rig puts it, six rows (forward, left, up in mm;
   yaw, pitch, roll in deg), the width of the eye model's prior on each (`rig.head_tolerance.*`, PLUGINS-SPEC 8.5.3), 0 holding that dimension.
   What's typed here is part of the profile: saved with it, an unsaved change until then (a built-in
-  profile: *Save as…*). **Each number's reset arrow goes back to the profile's number**: where the
-  profile gives none, the source's geometry (the rendered and synthetic eyes know where their
-  cameras and lights are; a webcam or a FLIR camera says nothing, so the defaults). The engine gives it as what reset goes back to
-  (`settings.describe`'s `profile`, `profile.status`'s `values`), as for a profile's values. There
-  is no button that resets a whole camera's numbers, or the eyes' and lights', at once;
-  `rig.reset` is a command.
+  profile: *Save as…*). **Each number's reset arrow goes back to the profile's number** (the declared default for one the
+  profile gives none): the rig is the profile's, and nothing in it is the source's (PLUGINS-SPEC 8.15). The engine gives it as what
+  reset goes back to (`settings.describe`'s `profile`, `profile.status`'s `values`), as for a profile's values. There is no button
+  that resets a whole camera's numbers, or the eyes' and lights', at once: a rig is started from a profile that has one (*Copy*), and
+  `rig.reset` is a command that puts a camera's back as the profile has it.
   [D81](../decisions/081-settings-rig-draws-the-rig-in-3d.md), [D189](../decisions/189-settings-rig-does-not-draw-a-head.md), [D402](../decisions/402-rig-drawing-kept-large-wheel-zooms.md), [D371](../decisions/371-rig-every-cameras-view-together.md), [D264](../decisions/264-head-tolerances-in-the-rig-settings.md), [D421](../decisions/421-rig-and-eyes-details.md), [D251](../decisions/251-rig-kept-with-the-profile.md), [D424](../decisions/424-camera-mounting-rotation-and-what-shows.md)
   - *Not built:* a scene camera's and a chin rest's outlines in the drawing; each number saying
     where it came from (typed in, the source, a headset that knows its cameras, or the camera
@@ -431,8 +432,8 @@ where the camera's region of interest (ROI) is on the sensor; the rest of the se
 Used for:
 
 - **What each camera sees:** under each camera, a **Sees** dropdown: left eye, right eye, both
-  eyes, face, scene, retina, nothing, or a view a component adds (setting `rig.camera<N>.sees`; it starts as
-  the source says, and follows it when the source's cameras change, unless you chose otherwise).
+  eyes, face, scene, retina, nothing, or a view a component adds (setting `rig.camera<N>.sees`, the profile's: the left eye for camera 0, the right for camera 1, nothing for the others, until the
+  profile says otherwise).
   Which camera tracks which eye follows from it. Each eye's region is a rectangle drawn on its
   camera that you drag and resize; with no region set it's what the source says, all the camera
   sends when it sees one eye, or half of what it sends when it sees both. The region setting is the
@@ -1497,7 +1498,7 @@ ANALYSIS STEPS
   for that camera (`source.<name>.camera<N>.*`, the naming every camera source uses,
   [5.2](#52-cameras-view)). Last in the block, **Place and lens:** the camera's rig numbers
   (`rig.camera<N>.*`: what it's fixed to, the mirror, its place, the lens), as in its card in Rig.
-  Then **Lights** (the lights and what they're fixed to, `rig.lights`, `rig.lights_fixed_to`; where
+  Then **Lights** (the lights and what they're fixed to, `rig.lights` (each with its yaw, pitch and beam), `rig.lights_fixed_to`; where
   the eyes are is the head model's, PLUGINS-SPEC 8.14) and the **Screen** the calibration targets
   are shown on (`rig.screen.*`). [D377](../decisions/377-a-cameras-rig-numbers-in-its-block.md), [D374](../decisions/374-profiles-no-longer-choose-the-adjust.md)
 - **Calibration:** each calibration step in use, with its short line
@@ -1572,8 +1573,15 @@ Settings view follows.
 - **Lists of points:** a text that holds points, "40 -14 -24; 40 46 -24", declares its fields
   (`ParamDesc::points`: forward, left, up) and its units; the row shows the fields' names, a row of
   number boxes per point, each with a button that removes it, and **Add** (a copy of the last, to
-  change: lights come in pairs). It's stored as that text, which is what profiles, scripts and the
-  remote API see. The rig's lights are the one so far. [D374](../decisions/374-profiles-no-longer-choose-the-adjust.md)
+  change). It's stored as that text, which is what profiles, scripts and the
+  remote API see. No setting declares one now: the rig's lights are a list of their own (the next item). [D374](../decisions/374-profiles-no-longer-choose-the-adjust.md)
+- **The rig's lights** are a list of their own: per light its place (forward, left, up, in mm) and its **beam** in degrees, a button that removes it, and under them its
+  **Aim**; then **Add**, which adds a light at the last one's place, pointing at the nearer eye, with the last one's beam, and says so in its tooltip. The Aim
+  is one control (`draw_aim_control`), shared so that a camera's orientation uses it too: a choice of *At the left eye*, *At the right eye*, *At the
+  point between the eyes* and *Custom angle* over the stored yaw and pitch. Choosing an eye writes the yaw and pitch that point at it from the light's place; *Custom* shows the two
+  numbers. The choice shown is the one the stored angles match (within a quarter of a degree), else Custom, so nothing but the angles is stored; a light that shows an eye
+  keeps pointing at it when its place is edited, and a custom one keeps its angles. The rig's 3D view draws each light's axis, and its beam as faint lines about it, as it draws a
+  camera's axis. Stored as the setting's text, "40 -14 -24 160 -20 37; 40 46 -24 -160 -20 37" (PLUGINS-SPEC 8.9.1).
 - **Labels** are the declared labels, in words. Under a camera's block, a camera's settings are
   labelled without the camera: *ROI*, not *Camera0 roi x*.
 
@@ -1625,11 +1633,10 @@ Settings view follows.
 | `eyes.<eye>` | `x`, `y`, `width`, `height` | rectangle; all 0: automatic |
 | `source.<name>.camera<N>.roi` (synthetic, rendered, Spinnaker) | `x`, `y`, `width`, `height` | rectangle in the sensor; Spinnaker's x and y −1: centered |
 | `source.webcam` | `width`, `height` | size; default 1280 × 720 (below) |
-| `source.rendered` | `width`, `height` (the sensor) | size |
+| `source.rendered` | `width`, `height` (the sensor of a camera whose rig gives none) | size |
 | `pipeline.head.skin` | `opening_width`, `opening_height` | size |
 | `rig.camera<N>` | `principal_x`, `principal_y` | point |
 | `rig.camera<N>` | `x`, `y`, `z`, `yaw`, `pitch`, `roll` | place (the pose) |
-| `source.rendered.camera<N>`, and its `led<K>` | `azimuth`, `elevation`, `distance` (the camera's also `roll`) | place |
 | `source.varjo.simulated` | `rest_yaw`, `rest_pitch`, `rest_roll` | angles |
 | `pipeline.glints.blob` | `min_area`, `max_area` | range |
 | the blinks step (`blinks.status`) | `min_duration`, `max_duration` | range |

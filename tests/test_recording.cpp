@@ -149,6 +149,7 @@ TEST_CASE("column names follow the output IDs") {
   CHECK(column_name(EyelidsOpening::def(), 0, "opening") == "left_eyelids_opening");
   CHECK(column_name(EyelidsOpening::def(), 0, "upper") == "left_eyelids_opening_upper");
   CHECK(column_name(GazeAngles::def(), 1, "h") == "right_gaze_angles_h");
+  CHECK(column_name(face::Detection::def(), -1, "score") == "face_detection_score");  // only a leading oi/ is dropped
   CHECK(column_name(HeadOrientation::def(), -1, "euler.z") == "head_orientation_euler_z");
   // The Torsion panel: the 3D eye model's orientation's third angle, each eye.
   const auto torsion = panel_lines("torsion", nullptr, nlohmann::json::object());

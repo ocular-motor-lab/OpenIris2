@@ -264,12 +264,12 @@ with `lines` -1 and `NaN`).
 at rates an uncompressed AVI cannot keep up with, the default being the `.avi` (below); the layout
 here is what this build writes, and no later build owes it a reader. To keep a recording for the long
 term, convert it afterwards (`openiris2-convert`, to `.mkv` or `.mp4`: see
-[below](#camera-videos-avi-the-default-mkv-and-mp4)). It has no pixel-format field.
+[below](#standard-videos-avi-mkv-and-mp4)). It has no pixel-format field.
 
 One file per camera. Each frame is compressed on its own with zstd (lossless), so the file can be
 written fast enough at 1000 Hz, read from any frame, and read up to the last complete frame after
 a crash. Standard videos (`.avi`, `.mkv`, `.mp4`) can be made from it, and it from them: see
-[below](#camera-videos-avi-the-default-mkv-and-mp4).
+[below](#standard-videos-avi-mkv-and-mp4).
 
 ```
 header (64 bytes):
@@ -321,7 +321,7 @@ def read_oivid(path):
             yield n, hw, img
 ```
 
-## Camera videos: `.avi` (the default), `.mkv` and `.mp4`
+## Standard videos: `.avi`, `.mkv` and `.mp4`
 
 The camera videos are standard video files (spec 15.4), one per camera, that other programs read;
 `recording.video_format` is `avi` unless it, or the profile, says otherwise:

@@ -100,10 +100,10 @@ Remote-only methods:
 
 | Method | Parameters | Effect |
 |---|---|---|
-| `remote.hello` | `client` (a name), `role` (`"interface"` for a user interface) | Says who connects. An interface's setting changes count as the interface's, other programs' as remote changes; both are always logged. Replies with `protocol` (1), `openiris` (the build: version and commit, as the `version` command gives them), `host`, `system`, `now` (the engine's clock), `client` (this connection's number, as notifications name it) and `role` (`interface` or `program`) |
+| `remote.hello` | `client` (a name), `role` (`"interface"` for a user interface) | Says who connects. An interface's setting changes count as the interface's, other programs' as remote changes; both are always logged. Replies with `protocol` (1: app and engine, [docs/interfaces.md](interfaces.md)), `api` (1: the scripts' API, which a script can require), `openiris` (the build: version and commit, as the `version` command gives them), `host`, `system`, `now` (the engine's clock), `client` (this connection's number, as notifications name it) and `role` (`interface` or `program`) |
 | `remote.subscribe` | `events`, `samples`, `settings`, `changes` (booleans), `status` (per second, 0 to 30), `decimate`, `outputs` (output IDs), `images` (see [Eye images](#eye-images)) | Notifications on this connection |
 | `remote.udp` | `host`, `port`, `outputs` (output IDs), or `enabled: false` | UDP sample push |
-| `remote.commands` | | The command list |
+| `remote.commands` | | The command list: for each, `name`, `help`, `allowed` (the states), `query` and `mark` (`stable`: the scripts' API, [docs/interfaces.md](interfaces.md); `changing`: any build may change it) |
 
 `outputs` are output IDs. When several steps produce one (two glint finders), a sample has each
 one's fields: the first step's with the plain names, the others' named after their step, as in

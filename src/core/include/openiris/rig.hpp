@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -30,14 +31,49 @@ class Settings;
 class SettingsSnapshot;
 enum class ChangeOrigin : std::uint8_t;
 
+/// A light's beam, the half-intensity half-angle (deg) a new light has: 37, a cos^3 falloff about the axis.
+inline constexpr double kDefaultLightBeamDeg = 37.0;
+
 /// A light (an LED for the glints): mm from the point between the eyes' centers of rotation, in the
-/// head's frame (x forward, y to the subject's left, z up: SPEC 9.2).
+/// head's frame (x forward, y to the subject's left, z up: SPEC 9.2), and where it points, as a camera does: its axis in
+/// Fick angles with the subject's signs (SPEC 9.3: yaw + to the subject's right, pitch + up, 180 and 0 facing the subject),
+/// and its beam, the angle about that axis at which its intensity is half (deg, 1 to 89): a light reaches an eye by
+/// its intensity at the angle between its axis and the eye, cos^n with half at the beam, and not at all behind it.
 struct RigLight {
   double x = 40.0;
   double y = 0.0;
   double z = 0.0;
+  double yaw = 180.0;
+  double pitch = 0.0;
+  double beam = kDefaultLightBeamDeg;
   friend bool operator==(const RigLight&, const RigLight&) = default;
 };
+
+/// The light's axis in the rig's frame, a unit vector (a camera's forward for the same yaw and pitch).
+[[nodiscard]] Vec3 light_axis(const RigLight& light);
+
+/// Where the interface points something without typing angles (a light's or a camera's aim): the pupil of the typical head's left eye, of its right eye, or the point
+/// between them, the eyes looking straight ahead as camera_facing() aims at them, never this subject's measured eyes. It is how the interface fills in yaw and pitch:
+/// what is stored is the angles.
+enum class AimAt : std::uint8_t { LeftEye, RightEye, Between };
+/// A direction as a camera's yaw and pitch (deg; SPEC 9.3).
+struct AimAngles {
+  double yaw = 180.0;
+  double pitch = 0.0;
+};
+/// The typical head's place for a target (the rig's frame).
+[[nodiscard]] Vec3 aim_place(AimAt target);
+/// The yaw and pitch that point from `from` toward `at` (180 and 0 if they coincide).
+[[nodiscard]] AimAngles aim_angles(const Vec3& from, const Vec3& at);
+/// The nearer of the two eyes' usual places, from `from`.
+[[nodiscard]] AimAt nearer_eye(const Vec3& from);
+/// The target a direction from `from` points at, within `tolerance_deg` (so angles written rounded still read as it); none for any other: a custom angle.
+[[nodiscard]] std::optional<AimAt> aim_target_of(const Vec3& from, double yaw, double pitch, double tolerance_deg = 0.25);
+
+/// The light at (x, y, z) aimed at `target` (the rig's frame), with `beam`.
+[[nodiscard]] RigLight light_aimed_at(double x, double y, double z, const Vec3& target, double beam = kDefaultLightBeamDeg);
+/// A light at (x, y, z) aimed at the nearer of the eyes' usual places, with the default beam: what a light added by hand starts as.
+[[nodiscard]] RigLight light_aimed_at_nearest_eye(double x, double y, double z);
 
 /// The screen's distance from the subject's eyes until one is set (rig.screen.distance), mm.
 inline constexpr double kDefaultDisplayDistanceMm = 600.0;
@@ -185,8 +221,8 @@ void set_camera_rig(Settings& settings, int camera, const CameraRig& rig, Change
 /// Camera `camera`'s rig as the settings say; the defaults where they aren't declared.
 [[nodiscard]] CameraRig camera_rig(const SettingsSnapshot& settings, int camera);
 
-/// The lights as a setting's text, "x y z; x y z" (mm, the head's frame from the point between the
-/// eyes), and back (false if it doesn't read).
+/// The lights as a setting's text, "x y z yaw pitch beam; x y z yaw pitch beam" (mm, the head's frame from the point between the
+/// eyes; deg), and back (false if it doesn't read: each light has all six numbers, the beam in 1 to 89).
 [[nodiscard]] std::string lights_text(const std::vector<RigLight>& lights);
 bool parse_lights(const std::string& text, std::vector<RigLight>& lights);
 

@@ -27,6 +27,10 @@
     "pipeline.glints.blob.search": "model",
     "pipeline.glints.threshold": 245.0,
     "pipeline.pupil.threshold": 30.0,
+    "rig.camera0.y": 31.5,
+    "rig.camera0.yaw": -180.0,
+    "rig.camera1.y": -31.5,
+    "rig.camera1.yaw": -180.0,
     "source.spinnaker.frame_rate": 500.0
   },
   "monitor": {

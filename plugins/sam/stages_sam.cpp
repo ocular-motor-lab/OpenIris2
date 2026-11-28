@@ -176,7 +176,7 @@ class IrisSamStage : public Stage {
     (void)d.can_use<out::Color>(
         "The eye's colors, when the camera gives them (video files, webcams): SAM tells a dark iris from the lashes far "
         "better in color.");
-    face_ = d.can_use<out::FaceDetection>("Whether a face was found: without one, this stage's outputs say so.");
+    face_ = d.can_use<out::face::Detection>("Whether a face was found: without one, this stage's outputs say so.");
     center_ = d.provide<out::IrisCenter>("The center of the circle through the iris's edge.");
     ellipse_ = d.provide<out::IrisEllipse>("That circle (major = minor = its diameter), when this frame measured it.");
     size_ = d.provide<out::IrisSize>("The circle's diameter: the pixel size at the eye, for calibrations.");
@@ -575,7 +575,7 @@ class IrisSamStage : public Stage {
   Param<int> threads_;
   Param<std::string> runtime_, encoder_file_, decoder_file_;
   Param<double> max_rms_;
-  In<out::FaceDetection> face_;
+  In<out::face::Detection> face_;
   Out<out::IrisCenter> center_;
   Out<out::IrisEllipse> ellipse_;
   Out<out::IrisSize> size_;

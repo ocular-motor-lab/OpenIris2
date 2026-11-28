@@ -116,7 +116,7 @@ camera that sees the face.
 |---|---|
 | **From** | the [webcam](../plugins/webcam/README.md) plugin |
 | **Reads** | the whole frame of the camera that sees the face |
-| **Produces** | face: detection score, outline, search region · the face mesh's 468 landmarks (`oi/face/landmarks`) · the head relative to the camera: yaw, pitch, roll, position (`oi/head/camera_pose`; [`head.sensor`](#headsensor) puts it in the world) |
+| **Produces** | face: detection score, outline, search region · the face mesh's 468 landmarks (`face/landmarks`) · the head relative to the camera: yaw, pitch, roll, position (`oi/head/camera_pose`; [`head.sensor`](#headsensor) puts it in the world) |
 | **Settings** | see below |
 
 | Setting | Default | Range | What it does |
@@ -163,7 +163,7 @@ threads on an M2 Pro (PLUGINS-SPEC 16).
 | | |
 |---|---|
 | **From** | the [webcam](../plugins/webcam/README.md) plugin |
-| **Reads** | the whole frame of the face camera, `oi/face/landmarks` |
+| **Reads** | the whole frame of the face camera, `face/landmarks` |
 | **Produces** | `oi/eyes/embedding`: 128 numbers per frame (both eyes together), with the network's rating of the frame (0 to 1, low in a blink) as its quality |
 
 | Setting | Default | Range | What it does |
@@ -654,7 +654,8 @@ copy. Per camera, `rig.camera<N>.`:
 | `k1`, `k2`, `k3`, `p1`, `p2` | 0 |  | The lens's distortion, as OpenCV's (the printed dot grid fits k1; nothing reads it yet). |
 
 And what the cameras share: `rig.lights`, the LEDs, each in mm from the point between the eyes, forward, to the
-subject's left and up ("40 -14 -24; 40 46 -24"); `rig.lights_fixed_to` (head or world). The size
+subject's left and up, then where it points (yaw and pitch, as a camera's: 180 and 0 face the subject) and its beam, the angle about its axis where its
+intensity is half, 1 to 89 degrees ("40 -14 -24 160 -20 37; 40 46 -24 -160 -20 37"; the Rig tab can fill in the angles for an eye or the point between them); `rig.lights_fixed_to` (head or world). The size
 of a pixel at the eye is `pixel_size × (distance − pupil distance) / focal_length`: a pinhole's, at the
 pupil, the eye's pupil distance in front of its center (the eye model's; 10.4 mm, the default eye's). `rig.reset {"camera": N}` forgets what's kept for a
 camera, `rig.reset {}` for what they share; `rig.preview {"camera": N}` draws what a camera would
@@ -882,7 +883,7 @@ width the models in effect were made with; recorded in the model as `iris_mm`, P
 over the median iris diameter of the samples (`oi/iris/size`, else `oi/iris/ellipse`'s major axis); straight ahead = their median iris
 center. With `head` = head, the head's place in the image: the skin around the eye (`sam/skin`:
 where it moved, its roll and scale) if at least half the samples with the iris have it, else the
-eye's corners on the face mesh (`oi/face/landmarks`: the left eye's 362 and 263, the right eye's 33
+eye's corners on the face mesh (`face/landmarks`: the left eye's 362 and 263, the right eye's 33
 and 133, MediaPipe's numbering, as `eyes.mediapipe` cuts the eyes, their midpoint, angle and
 spacing) if as many do. Each iris position (and diameter) is first carried into the head's median
 place, roll and size over the samples: the head's shift, roll and distance taken out (not its yaw
@@ -900,7 +901,7 @@ reference tracker), on `oi/iris/center`.
 | | |
 |---|---|
 | **From** | the [sam](../plugins/sam/README.md) plugin |
-| **Reads** | `oi/iris/center` · `oi/iris/size` or `oi/iris/ellipse` · `sam/skin` or `oi/face/landmarks` (if there) · the rig: each eye's camera's direction and mirror · `sam/model/gaze_iris` |
+| **Reads** | `oi/iris/center` · `oi/iris/size` or `oi/iris/ellipse` · `sam/skin` or `face/landmarks` (if there) · the rig: each eye's camera's direction and mirror · `sam/model/gaze_iris` |
 | **Produces** | `oi/gaze/angles` per eye · `oi/gaze/conjugate_angles`, `oi/gaze/vergence` |
 | **Procedures** | Straight ahead, now (`straight_ahead`): one target at the center · Straight ahead, the middle of the file (`whole_file`): every frame of a file, as fast as possible, nothing recorded |
 | **Settings** | `calibration.gaze.iris.head`: head (default: the eye in the head when a step gives the skin or the eye's corners) or camera |
@@ -968,7 +969,7 @@ what its source gave, from its samples file.
 | Source | Command | Produces | Capabilities |
 |---|---|---|---|
 | Basic synthetic eyes | `source.synthetic` | two cameras with exact ground truth (pupil, glint, and P4 with `source.synthetic.p4`, for DPI) | movable ROI, exposure control, hardware timestamps |
-| Realistic synthetic eyes, the core's ([profiles](../src/core/profiles/README.md)) | `source.rendered` | two cameras by default (`source.rendered.rig`: one per eye, one eye, one camera for both eyes, three per eye, five cameras): a physical eye model ray traced, or with `source.rendered.model` = simple drawn as flat shapes fast enough for several cameras at 500 Hz, with exact ground truth ([RENDERED-EYE-SPEC](spec/RENDERED-EYE-SPEC.md)); settings `source.rendered.*` | movable ROI, exposure control, hardware timestamps |
+| Realistic synthetic eyes, the core's ([profiles](../src/core/profiles/README.md)) | `source.rendered` | the rig's cameras and lights, handed to it at Start (the profiles carry rigs of one per eye, one eye, one camera for both eyes, three per eye, five cameras): a physical eye model ray traced, or with `source.rendered.model` = simple drawn as flat shapes fast enough for several cameras at 500 Hz, with exact ground truth ([RENDERED-EYE-SPEC](spec/RENDERED-EYE-SPEC.md)); settings `source.rendered.*` | movable ROI, exposure control, hardware timestamps |
 | Demo video | `source.samples` | the OpenIris sample videos as two live cameras, looping | — |
 | Video files | `playback.videos` (local only) | one video per camera of the setup, in its place (SPEC 16.1) | seekable |
 | Recorded session | `playback.open` (local only) | the recording's cameras (SPEC 16.2), and, as its own outputs, what the recorded source gave besides its images, read from the samples file by frame number (a frame skipped live: not measured) | seekable, hardware timestamps |

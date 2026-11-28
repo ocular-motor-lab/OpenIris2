@@ -307,7 +307,7 @@ class SaccadeJsStage : public FrameSetStage {
                                                     "OpenIris 2). Another file must take the same input.", Live::Idle)};
     (void)d.require<out::FrameFace>("The whole frame of the camera that sees the face.");
     (void)d.provide<out::Views>("One image of both eyes: the strip the network sees, in the camera image.");
-    landmarks_ = d.require<out::FaceLandmarks>("Where to cut the strip: mesh points around the eyes.");
+    landmarks_ = d.require<out::face::Landmarks>("Where to cut the strip: mesh points around the eyes.");
     embedding_ = d.provide<out::EyesEmbedding>("128 numbers per frame, and the frame's usability (0 to 1) as quality.");
   }
 
@@ -420,7 +420,7 @@ class SaccadeJsStage : public FrameSetStage {
 
   Param<int> threads_;
   Param<std::string> runtime_, model_file_;
-  In<out::FaceLandmarks> landmarks_;
+  In<out::face::Landmarks> landmarks_;
   Out<out::EyesEmbedding> embedding_;
   std::unique_ptr<Ort::Session> session_;
   Ort::MemoryInfo memory_ = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);

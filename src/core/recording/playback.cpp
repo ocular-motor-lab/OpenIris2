@@ -10,6 +10,7 @@
 
 #include "openiris/calibration_file.hpp"
 #include "openiris/model_files.hpp"
+#include "openiris/profiles.hpp"
 #include "openiris/recording.hpp"
 #include "openiris/rig.hpp"
 
@@ -162,7 +163,7 @@ Json as_recorded_profile(const RecordedSession& session, const Json& source) {
       if (!skip) settings[path] = value;
     }
   }
-  Json p = {{"openiris2_profile", 1},
+  Json p = {{"openiris2_profile", kProfileVersion},
             {"name", kAsRecordedProfile},
             {"description", "The steps and settings \"" + session.name + "\" was recorded with."},
             {"source", source},

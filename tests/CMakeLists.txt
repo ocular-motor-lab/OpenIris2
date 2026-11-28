@@ -15,6 +15,7 @@ add_executable(openiris_tests
   test_gaze_regression.cpp
   test_calibration_file.cpp
   test_golden.cpp
+  test_interfaces.cpp
   test_log.cpp
   test_model_files.cpp
   test_latency.cpp
@@ -53,6 +54,7 @@ add_executable(openiris_tests
   test_camera_target.cpp
   test_rig.cpp
   test_rig_cameras.cpp
+  test_rig_values_writer.cpp
   test_remote.cpp
   test_remote_client.cpp
   test_tracker.cpp
@@ -92,6 +94,8 @@ if(TARGET openiris_test_plugins)
     OPENIRIS_MODULE_SUFFIX="${OPENIRIS2_MODULE_SUFFIX}")
 endif()
 
+# The plugins' tests share the tests' own headers (rendered_support.hpp, rig_support.hpp).
+target_include_directories(openiris_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(openiris_tests PRIVATE OPENIRIS_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
   OPENIRIS_TESTS_EXE="$<TARGET_FILE:openiris_tests>")  # a test starts it again (test_plugins_on.cpp)
 
