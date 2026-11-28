@@ -27,12 +27,13 @@ From the 0.2 tag ([#80](https://github.com/ocular-motor-lab/OpenIris2/issues/80)
 Not interface: the app's screens, the texts of the log's `message` fields, the settings under `ui.`,
 debug images.
 
-## Three places to look
+## Four places to look
 
 | What | Where | Made by |
 |---|---|---|
 | **Everything**, every command, setting, output and component with its mark and counts | `openiris2-serve --interfaces` (printed, not kept) | the engine: what it describes about itself |
 | **What is promised** by the engine's stable items, one fact per line | [`interfaces/promised.txt`](interfaces/promised.txt) | the engine, checked by `tests/test_interfaces.cpp` |
+| **The stable commands and settings in words** | [`manual/reference`](manual/reference/commands.md) | the engine, checked by `scripts/manual.py check` |
 | **Files and channels**, below | this page | by hand |
 
 A **mark** is `stable` or `changing`, and the default is `changing`. Where each is set:
@@ -92,12 +93,12 @@ later builds must still open ([#63](https://github.com/ocular-motor-lab/OpenIris
 
 | Surface | Version | Spec | User doc | Mark | Fixture |
 |---|---|---|---|---|---|
-| JSON-RPC 2.0 over TCP: the framing, `remote.hello`, `remote.subscribe`, `remote.udp`, `remote.commands`, the error codes | `api` 1 (`remote.hello`) | [SPEC 14.2](spec/SPEC.md#142-protocols), [ENGINE-SPEC 5.3](spec/ENGINE-SPEC.md#53-hello-and-what-the-engine-is) | [remote.md](remote.md#json-rpc-over-tcp) | stable | #63 |
-| The commands marked stable | by name: [`promised.txt`](interfaces/promised.txt) | [SPEC 14.1](spec/SPEC.md#141-one-command-registry) | [remote.md](remote.md#json-rpc-over-tcp) | stable | #63 |
-| Notifications `event`, `sample`, `settings`, `status` | `api` 1 | [SPEC 14.2](spec/SPEC.md#142-protocols) | [remote.md](remote.md#notifications) | stable | #63 |
-| UDP: one JSON object per sample, keyed like the samples file's columns | none | [SPEC 14.2](spec/SPEC.md#142-protocols) | [remote.md](remote.md#samples-udp-and-notifications) | stable (the keys follow the outputs' marks) | #63 |
-| Shared memory `openiris2_samples` | 2 (`OISHM002`, read by the C header and the LSL bridge) | [SPEC 14.2](spec/SPEC.md#142-protocols) | [remote.md](remote.md#shared-memory) | stable | #63 |
-| Lab Streaming Layer, `openiris2-lsl` | none | [SPEC 14.2](spec/SPEC.md#142-protocols) | [remote.md](remote.md#lab-streaming-layer) | stable | #63 |
+| JSON-RPC 2.0 over TCP: the framing, `remote.hello`, `remote.subscribe`, `remote.udp`, `remote.commands`, the error codes | `api` 1 (`remote.hello`) | [SPEC 14.2](spec/SPEC.md#142-protocols), [ENGINE-SPEC 5.3](spec/ENGINE-SPEC.md#53-hello-and-what-the-engine-is) | [Script the engine](manual/user/script-the-engine.md), [remote.md](remote.md#json-rpc-over-tcp) | stable | #63 |
+| The commands marked stable | by name: [`promised.txt`](interfaces/promised.txt) | [SPEC 14.1](spec/SPEC.md#141-one-command-registry) | [the commands](manual/reference/commands.md), [Script the engine](manual/user/script-the-engine.md) | stable | #63 |
+| Notifications `event`, `sample`, `settings`, `status` | `api` 1 | [SPEC 14.2](spec/SPEC.md#142-protocols) | [Script the engine](manual/user/script-the-engine.md#the-data-live), [remote.md](remote.md#notifications) | stable | #63 |
+| UDP: one JSON object per sample, keyed like the samples file's columns | none | [SPEC 14.2](spec/SPEC.md#142-protocols) | [the clients](manual/user/clients.md#python), [remote.md](remote.md#samples-udp-and-notifications) | stable (the keys follow the outputs' marks) | #63 |
+| Shared memory `openiris2_samples` | 2 (`OISHM002`, read by the C header and the LSL bridge) | [SPEC 14.2](spec/SPEC.md#142-protocols) | [the clients](manual/user/clients.md#shared-memory-from-c-and-python), [remote.md](remote.md#shared-memory) | stable | #63 |
+| Lab Streaming Layer, `openiris2-lsl` | none | [SPEC 14.2](spec/SPEC.md#142-protocols) | [the clients](manual/user/clients.md#lab-streaming-layer), [remote.md](remote.md#lab-streaming-layer) | stable | #63 |
 
 ### The app-to-engine protocol (only `protocol` is promised)
 
@@ -109,20 +110,20 @@ later builds must still open ([#63](https://github.com/ocular-motor-lab/OpenIris
 
 | Surface | Version | Spec | User doc | Mark | Fixture |
 |---|---|---|---|---|---|
-| `_samples.tsv`: the columns, from the outputs | none | [SPEC 15.3](spec/SPEC.md#153-data-files) | [file-formats.md](file-formats.md#samples-_samplestsv) | changing (follows the outputs, #53) | #63 |
-| `_samples.json`, the sidecar | none (`software.version` is the program's) | [SPEC 15.3](spec/SPEC.md#153-data-files) | [file-formats.md](file-formats.md) | changing | #63 |
-| `_events.tsv` | none | [SPEC 15.3](spec/SPEC.md#153-data-files) | [file-formats.md](file-formats.md#what-the-pipeline-found-_eventstsv) | changing | #63 |
-| `_frames.tsv` | none | [SPEC 15.2](spec/SPEC.md#152-frame-accounting) | [file-formats.md](file-formats.md#frame-timing-_framestsv) | changing | #63 |
-| `_log.jsonl` (the keys; the `message` texts are not interface) | none | [SPEC 19.1](spec/SPEC.md#191-log) | [file-formats.md](file-formats.md#the-log-_logjsonl) | changing | #63 |
+| `_samples.tsv`: the columns, from the outputs | none | [SPEC 15.3](spec/SPEC.md#153-data-files) | [The recording folder](manual/user/recording-folder.md#the-samples), [file-formats.md](file-formats.md#samples-_samplestsv) | changing (follows the outputs, #53) | #63 |
+| `_samples.json`, the sidecar | none (`software.version` is the program's) | [SPEC 15.3](spec/SPEC.md#153-data-files) | [The recording folder](manual/user/recording-folder.md#the-sidecar), [file-formats.md](file-formats.md) | changing | #63 |
+| `_events.tsv` | none | [SPEC 15.3](spec/SPEC.md#153-data-files) | [The recording folder](manual/user/recording-folder.md#events-and-marks), [file-formats.md](file-formats.md#what-the-pipeline-found-_eventstsv) | changing | #63 |
+| `_frames.tsv` | none | [SPEC 15.2](spec/SPEC.md#152-frame-accounting) | [The recording folder](manual/user/recording-folder.md#frames-and-videos), [file-formats.md](file-formats.md#frame-timing-_framestsv) | changing | #63 |
+| `_log.jsonl` (the keys; the `message` texts are not interface) | none | [SPEC 19.1](spec/SPEC.md#191-log) | [The recording folder](manual/user/recording-folder.md#events-and-marks), [file-formats.md](file-formats.md#the-log-_logjsonl) | changing | #63 |
 | `.oivid`, raw frames (gray 8-bit only) | 1 (`OIVID001`) | [SPEC 15.4](spec/SPEC.md#154-video) | [file-formats.md](file-formats.md#raw-frames-oivid) | changing (#88; AVI is the default, #89) | none |
-| Standard videos `.avi`, `.mkv`, `.mp4` (the rule: frame i is row i of `_frames.tsv`) | none | [SPEC 15.4](spec/SPEC.md#154-video) | [file-formats.md](file-formats.md#standard-videos-avi-mkv-and-mp4) | changing | #63 |
+| Standard videos `.avi`, `.mkv`, `.mp4` (the rule: frame i is row i of `_frames.tsv`) | none | [SPEC 15.4](spec/SPEC.md#154-video) | [The recording folder](manual/user/recording-folder.md#frames-and-videos), [file-formats.md](file-formats.md#standard-videos-avi-mkv-and-mp4) | changing | #63 |
 | `_shapes.bin` | gone: removed (#40, #87) | | | gone | |
 
 ### What a person keeps
 
 | Surface | Version | Spec | User doc | Mark | Fixture |
 |---|---|---|---|---|---|
-| Calibration record `<name>_calibration.json` | `openiris2-calibration` 6 (`calibration_file.cpp`; any other is refused; 5 had the earlier frame) | [PLUGINS-SPEC 8.7](spec/PLUGINS-SPEC.md#87-the-calibration-record) | [file-formats.md](file-formats.md#the-calibration-record-json) | changing (the rig keys wait for #72, #73) | #63 |
+| Calibration record `<name>_calibration.json` | `openiris2-calibration` 6 (`calibration_file.cpp`; any other is refused; 5 had the earlier frame) | [PLUGINS-SPEC 8.7](spec/PLUGINS-SPEC.md#87-the-calibration-record) | [The recording folder](manual/user/recording-folder.md#the-calibration), [file-formats.md](file-formats.md#the-calibration-record-json) | changing (the rig keys wait for #72, #73) | #63 |
 | Profile (`openiris2_profile`): the source, the step lists, the settings by path | `openiris2_profile` 2 (required when a profile loads; a profile of another version is refused; 1 had its rig in the earlier frame) | [SPEC 13.1](spec/SPEC.md#131-profiles) | not written yet | changing (the rig keys wait for #72, #73; the step lists are candidates, #92) | #63 |
 | Settings file of `settings.save` and `settings.load` | `openiris2_settings` 1 (a file of another version is refused; a bare map of values, a profile's `settings`, loads too and has none) | [SPEC 13.1](spec/SPEC.md#131-profiles) | [remote.md](remote.md#json-rpc-over-tcp) | changing | #63 |
 | Eye model database `populations/*.json`, and a plugin's | `openiris2_eye_models` 2 (version 1 is refused) | [PLUGINS-SPEC 8.5.4](spec/PLUGINS-SPEC.md) | [populations/README.md](../populations/README.md) | changing | #63 |
@@ -131,9 +132,9 @@ later builds must still open ([#63](https://github.com/ocular-motor-lab/OpenIris
 
 | Surface | Version | Spec | User doc | Mark | Fixture |
 |---|---|---|---|---|---|
-| `clients/python/openiris2.py` (JSON-RPC, UDP, shared memory) | none: follows `api` and shared memory 2 | [SPEC 14.2](spec/SPEC.md#142-protocols) | [remote.md](remote.md#json-rpc-over-tcp) | changing (thin wrappers) | none |
-| `clients/matlab/OpenIris.m` | none: follows `api` | [SPEC 14.2](spec/SPEC.md#142-protocols) | [remote.md](remote.md#json-rpc-over-tcp) | changing (thin wrapper) | none |
-| `clients/c/openiris2_shm.h` (shared memory) | 2 (`OISHM002`) | [SPEC 14.2](spec/SPEC.md#142-protocols) | [remote.md](remote.md#shared-memory) | changing (follows shared memory) | none |
+| `clients/python/openiris2.py` (JSON-RPC, UDP, shared memory) | none: follows `api` and shared memory 2 | [SPEC 14.2](spec/SPEC.md#142-protocols) | [the clients](manual/user/clients.md#python), [remote.md](remote.md#json-rpc-over-tcp) | changing (thin wrappers) | none |
+| `clients/matlab/OpenIris.m` | none: follows `api` | [SPEC 14.2](spec/SPEC.md#142-protocols) | [the clients](manual/user/clients.md#matlab), [remote.md](remote.md#json-rpc-over-tcp) | changing (thin wrapper) | none |
+| `clients/c/openiris2_shm.h` (shared memory) | 2 (`OISHM002`) | [SPEC 14.2](spec/SPEC.md#142-protocols) | [the clients](manual/user/clients.md#shared-memory-from-c-and-python), [remote.md](remote.md#shared-memory) | changing (follows shared memory) | none |
 
 ### What plugins declare, and what the numbers mean
 

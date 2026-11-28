@@ -1,0 +1,227 @@
+# The OpenIris 2 manuals: structure, sources, checks and media
+
+**A proposal for the PI** ([#61](https://github.com/ocular-motor-lab/OpenIris2/issues/61), the public
+documentation; its first pages are [#63](https://github.com/ocular-motor-lab/OpenIris2/issues/63), the
+freeze; the SDK is [#100](https://github.com/ocular-motor-lab/OpenIris2/issues/100)). The pages marked
+*written* below exist and are tested; everything else is the plan for 0.6. Nothing here is decided until the PI says
+so: the questions are at the end.
+
+**In one paragraph.** Two manuals, one for the researcher who uses the app and one for the plugin author, written as
+plain markdown in this folder. What the engine can say about itself (every command, setting, output and
+component, with its text) is **generated from the engine's declarations**, so the app's help and the website show
+the same words; what only a person can say (the introductions, the tutorials, the why) is written by hand
+and never repeats a fact the engine owns. **Tests keep it true:** the generated pages must be current, the names in the
+text must exist, and **every example runs**, against an engine of its own, in `ctest`. Movies and gifs are
+**made by recipes** that drive the engine, are kept small in the repository, and are listed in a manifest that says when the code has moved on
+from them.
+
+## The two manuals
+
+### The user manual: for a researcher using the app
+
+| Part | Pages | State |
+|---|---|---|
+| Start here | What OpenIris 2 is, what it needs, [what is promised](../interfaces.md) | 0.6 |
+| Install | Packages, building from source (from [building.md](../building.md)) | 0.6 |
+| Getting started | The first run with no camera (synthetic eyes, the demo video): track, record, open the folder. **First movie** | 0.6 |
+| Set up an experiment | Source and cameras, the eyes and their settings, the steps (one page for each, generated), profiles | 0.6 |
+| Calibrate and record | The calibration procedures and the targets, recording, marks, the disk check | 0.6 |
+| **Read the data** | [The recording folder](user/recording-folder.md): its files, the samples, the sidecar, events and marks, frames and videos, the calibration. Units, axes and clocks (after [#96](https://github.com/ocular-motor-lab/OpenIris2/issues/96) lands). Reprocessing | *written*, one section to complete |
+| **Script it** | [Script the engine](user/script-the-engine.md) (the remote API). [The clients](user/clients.md): Python, MATLAB, C shared memory, UDP, LSL. Recipes: a stimulus program, gaze-contingent control, EEG | *written*; recipes 0.6 |
+| Reference | [The stable commands](reference/commands.md) and [the stable settings](reference/settings.md), *generated*. Outputs, steps, built-in profiles: generated; each page appears when its first item is promised, all of them at 0.6 | 2 *generated*; the rest 0.6 |
+| Troubleshooting, glossary | | 0.6 |
+
+### The SDK manual: for a plugin author
+
+The reader writes C++ against the plugin kit ([PLUGINS-SPEC 22](../spec/PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2)).
+Plugins are C++ modules; a model trained in Python is exported to ONNX and run by a C++ step; there are no Python plugins
+([#100](https://github.com/ocular-motor-lab/OpenIris2/issues/100)).
+
+| Part | Pages |
+|---|---|
+| What a plugin is | The architecture: the core, plugins, components, steps and outputs; what runs in what order; on and off. **The version policy, stated first:** the C++ interface is *not promised*, a plugin is rebuilt for each OpenIris 2 version (performance first, [D116](../decisions/116-plugin-interface-favors-performance.md)), while what a plugin *declares as data* (outputs, settings, components, profiles) follows the marks of [what is promised](../interfaces.md) and starts as `changing` |
+| Get the kit | An installed OpenIris 2 that carries it, or a build folder; the compiler; `find_package(OpenIris2)`; building, installing and finding the plugin in the app |
+| The first plugin | The example plugin ([`tests/kit`](../../tests/kit/CMakeLists.txt)) read line by line |
+| Write a step | A frame-set or eye stage: what it reads and gives, settings, the per-frame function, the rules that keep it fast, a model through ONNX |
+| Write a source | Cameras, files, a headset: frames, the rig, the clock |
+| Write a calibration | Procedures, targets, models, the calibration record |
+| Write an analysis | Events, steps that read over time or ahead |
+| Outputs and profiles as data | Output definitions (fields, units, signs, status), profile files, settings with their marks and texts |
+| Test, package, install | Testing against the rendered eyes' truth, Windows, the license ([#51](https://github.com/ocular-motor-lab/OpenIris2/issues/51)) |
+| Reference | The components' `developer` text, the definition format, the kit's CMake functions: *generated* |
+
+Every code block of an SDK page is a **verbatim excerpt of the example plugin**, which the kit's test builds and
+loads, so the guide cannot show code that no longer compiles. The check (an excerpt block says `from=FILE` and the
+tool verifies it is in the file) is built with the first SDK page; none exists yet.
+
+## Where the facts come from
+
+| Source | Gives | Becomes |
+|---|---|---|
+| **The engine's declarations** (`remote.commands`, `settings.describe`, `outputs.describe`, `components.describe`) | Each command's help, states and mark; each setting's path, type, units, default, range, help and mark; each output's definition; each component's `user` and `developer` text, what it reads and gives | The *reference* pages, generated; the app's help pages, read straight from the same declarations |
+| **The ledger** [interfaces.md](../interfaces.md) and `interfaces/promised.txt` | What is stable and what is changing | The "What is promised" box at the top of a page, and which items the reference lists |
+| **The files and examples of the repository** | The example plugin, the clients, a recording the examples make | The code blocks of the pages |
+| **A person** | Why, in what order, for whom; what to do first | Everything else: introductions, tutorials, recipes, explanations |
+
+**Why the app's help and the website cannot differ.** Both are made from the declarations: the app reads them, the
+site generator reads the pages generated from them, and a test fails when a committed page is not what the engine says
+now. The text is one; what each does with it (the app draws it in its own window, the site as a page) is theirs. The
+hand-written pages never repeat a default, a range or a help text: they link to the generated page, where it is
+always current.
+
+**What the reference lists.** Only what is promised: today the 26 commands and 9 settings the ledger marks stable. A
+committed page changes when something is promoted, not each time anyone adds a setting, so the check does not make
+every other change wait on the docs. At 0.6 the website is built with a generate step that takes everything, `changing`
+items marked as such.
+
+**A limit worth knowing.** The declarations' texts were written for us. Many command `help` strings cite spec
+sections (`PLUGINS-SPEC 20.4`) and the first-time reader cannot follow them. The generator shows them as they are, so
+the gap is visible; the cure is to rewrite the declarations' text for the reader before 0.6, once, in the code, where the
+app's help gets it too.
+
+## Where the text lives, and the format
+
+**In this repository, in `docs/manual/`.** A change to the engine and to its page then go in one commit, `ctest`
+checks them together, and the manuals have the history of the code. The website, when there is one, is built from
+this folder: it has no copy of its own.
+
+```
+docs/manual/
+  README.md            this page: later the manuals' front page and table of contents
+  user/                the user manual's hand-written pages
+  sdk/                 the SDK manual's hand-written pages
+  reference/           generated: never edited by hand
+  media/               recipes (.py), the small media they make, manifest.tsv
+scripts/manual.py      generate, check, examples, media
+```
+
+**A page is plain markdown that a site generator and the app's help can both read** (GitHub's, nothing else):
+
+1. One `#` title, first. A generated page starts with a comment that says so, then the title.
+2. Headings, paragraphs, bullet and numbered lists, tables, `inline code`, emphasis, links, images, fenced code blocks, and
+   `>` quotes for a boxed note. **No raw HTML**, no footnotes, no extensions of any generator.
+3. Every code block says its language: `python`, `bash`, `matlab`, `c`, `cpp`, `cmake`, `json`, `text`…
+4. Every image has alt text, and is in `media/`.
+5. A link to another page is relative and ends in `.md` with an anchor where it points into the page. `check` follows each one.
+6. A page about an interface opens with a **What is promised** box (the mark from the ledger, in words), and says
+   which facts are stable and which changing, never both under one word.
+7. Titles and the first paragraph say what the page is for in the reader's words. The page does not retell the specs: it links.
+
+## How a page is checked against the code
+
+`python3 scripts/manual.py check` (and `ctest`, "manual: the reference is current…"), against an engine it starts in a
+home folder of its own (it touches nothing of the person's):
+
+| Check | Fails when |
+|---|---|
+| **The reference is current** | a generated page is not what the engine says: a command's help changed, a setting was promoted, a default changed. `manual.py generate` writes it again; the diff is the change |
+| **The names exist** | a `` `command.name` `` or `` `setting.path` `` or `` `oi/output/id` `` in a page's text is not one of the engine's: a rename that left a page behind |
+| **The page rules hold** | a page breaks the format above |
+| **The links lead somewhere** | a link or image points to a file or a heading that is gone |
+
+`python3 scripts/manual.py examples` (and `ctest`, "manual: every example of every page runs") runs the examples,
+below. Between them, a fact in a page is checked when it is a *name*, a *list the engine owns* (the example that
+prints the sidecar's keys shows them in the page, so a new key fails it) or something an example *does*. A sentence
+about how it works, or why, is not checked; that is the page's author's, and a release's checklist reads every page again.
+
+## Examples that run as tests
+
+A code block marked `run` is run; a `text output` block right after it is what it must print, line by line, where `…`
+stands for anything:
+
+~~~text
+```python run
+from openiris2 import OpenIris
+with OpenIris() as oi:
+    print(oi.status()["state"])
+```
+
+```text output
+idle
+```
+~~~
+
+- **An engine of its own.** Each page gets a fresh `openiris2-serve` on a free port in an empty home folder. The page
+  says port 9010 and the test replaces it (and the Python client's default) with the engine's, so the example the
+  reader copies is the one that ran. What one block of a page does to the engine, the next sees.
+- **`in=recording`** (`` ```bash run in=recording ``) runs inside the newest recording the page's earlier examples made, so a
+  page makes a recording once and reads it many ways.
+- **Languages:** Python (standard library, or a package the machine has), `bash` (with `jq` and the like when installed),
+  and C (compiled against `clients/c`). An example that needs something the machine lacks is *not run* and the test says
+  so; it is never silently passed.
+- **Not run: MATLAB** (no MATLAB on the test machine): `clients/matlab/test_client.m` does the same by hand, and the page
+  says so.
+- **Cost:** about ten seconds for all of them, serial (they use the shared-memory name). Examples use 100 Hz synthetic
+  eyes and a second or two of recording.
+
+## Media: movies and gifs
+
+**Made by recipes, never by hand.** A recipe is a script in `media/` (`NAME.py`) that starts from nothing and drives the
+engine through the Python client: it sets the settings, tracks, asks for the eye images and the samples, and draws
+or plots what it got. `python3 scripts/manual.py media NAME` runs it against an engine of its own and writes the file. Two
+exist, and are in the pages:
+
+| Media | Recipe | In |
+|---|---|---|
+| ![Both synthetic eyes, with the pupil the tracker found drawn on each](media/eye-tracking.gif) | [eye-tracking.py](media/eye-tracking.py): 4 s of both synthetic eyes with the pupil's circle and center from each frame's sample, 192 kB | [clients](user/clients.md) |
+| ![A pupil position trace with two marks](media/samples-and-events.png) | [samples-and-events.py](media/samples-and-events.py): records, marks two moments, reads the folder back, plots it, 39 kB | [the recording folder](user/recording-folder.md) |
+
+**Regenerating when the app changes.** A synthetic run is not byte-identical (the eyes move in real time, a GIF encoder differs by version),
+so the check is not "the same bytes". `media/manifest.tsv` has, for each file, its recipe, the commit it was made at,
+and the paths its picture depends on (`depends:` in the recipe's header). `manual.py media --stale` lists each file
+with commits on those paths since, and the release checklist regenerates them: *a command and a diff, then look at it*.
+`manual.py media --check` (in `ctest`) fails for a file without a recipe or a manifest row, a recipe whose file is
+missing, a page that shows an image that is not there, or a size over the limit.
+
+**Where they are kept, by size.**
+
+| What | Kept | Limit |
+|---|---|---|
+| A gif, a still (png, svg) | **In the repository**, beside its recipe | 1 MB a file, 10 MB all; 640 px wide or less, 12 pictures a second or fewer, a few seconds; no sensor noise (it costs a GIF 3 MB: the recipe turns it off, and says so) |
+| A movie (mp4) of the app, or a long run | **Outside it**, with the website; the page shows a small gif or still in the repository as its poster and links to the movie; the manifest has the URL | none in git |
+| A real recording | **Never in the repository**: they live in `~/Developer/OpenIris2-recordings`. A recipe may use one only if it skips cleanly when it is absent | |
+
+**Which pages need one first.** *Getting started* (a movie: the app tracking the synthetic eyes, then recording); the
+calibration page (the targets, the eye following them); *the recording folder* and *the clients* (done: the two above);
+and each step's help page (the setting's preview moving on an eye).
+
+**What I cannot script today: the app's own screens in motion.** The headless engine and the Python client give
+everything the app *measures*; the app's windows are another matter. `OpenIris2 --smoke N --screenshot /absolute/path.ppm` writes one
+still of the app's own window (`--view`, `--settings`, `--step` and the other flags open a screen first), which a recipe can call, but a movie of a calibration or a dragged slider needs
+the app to save its own frames, which it does not. Options, for the PI to choose: (a) stills only from the app, motion
+only from the engine's gifs; (b) a small app option that saves frames as it runs (`--record-frames DIR`), then
+`ffmpeg` makes the movie: reproducible, and a change in the app, so not done here; (c) screen recordings by hand, kept outside
+the repository: not reproducible, so only for a first release. I suggest (a) now and (b) before 0.6.
+
+**People.** Video of a real participant's eye or face is *data of a person*: a public page only shows synthetic eyes, or
+a recording of a person who has agreed to be shown, and the manifest says which.
+
+## What is built, and what is next
+
+| | State |
+|---|---|
+| This proposal | written |
+| `scripts/manual.py`: generate, check, examples, media | built; three `ctest` entries ("manual: …") |
+| The reference: 26 commands, 9 settings | generated, current |
+| User pages: the recording folder, script the engine, the clients | written; their examples run (MATLAB's are shown, not run) |
+| Two media | made by recipes |
+| [interfaces.md](../interfaces.md): each surface's *User doc* column | points at these pages (and, for what they do not say, at [remote.md](../remote.md) and [file-formats.md](../file-formats.md)) |
+| The profile's user doc (the ledger says *not written yet*) | next: "Profiles and settings files" |
+| Units, axes and clocks | after #96 lands: one section of the recording page and its examples |
+| Everything marked 0.6 above, the SDK manual, the site | milestone 0.6 |
+
+## Questions for the PI
+
+1. **Movies:** where do they live (a website's media folder, release assets of the repository, a bucket)? I suggest the
+   website's, linked from the manifest; the repository only ever holds posters under 1 MB.
+2. **The app's motion** (above): (a) now and (b) before 0.6?
+3. **The old reference pages.** [remote.md](../remote.md), [file-formats.md](../file-formats.md),
+   [plugins.md](../plugins.md) and [building.md](../building.md) are the lab's reference as it grew. I did not touch
+   them: other branches change them now ([#96](https://github.com/ocular-motor-lab/OpenIris2/issues/96)). In 0.6 I would
+   fold each into the manual (the command table becomes the generated reference; the file formats become the recording
+   page's reference part; `plugins.md` becomes the generated steps), so that **each fact has one home**. Agreed?
+4. **The site generator.** The format is plain GitHub markdown, so any will read it (MkDocs, Docusaurus, Jekyll). I would
+   choose when the 0.6 pages exist, not now.
+5. **Real recordings in public pages:** the rule above (synthetic, or a consenting person, said in the manifest). OK?
+6. **The license** ([#51](https://github.com/ocular-motor-lab/OpenIris2/issues/51)) is needed before the SDK manual is
+   published, for the plugin authors it is written for.

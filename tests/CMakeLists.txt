@@ -117,6 +117,25 @@ if(Python3_Interpreter_FOUND)
     OPENIRIS_PYTHON_CLIENT_DIR="${CMAKE_SOURCE_DIR}/clients/python")
 endif()
 
+# The manual (docs/manual): its reference pages are made from the engine's own declarations and must
+# be current; the names it uses must exist; every example in it runs, against an engine of its own
+# (scripts/manual.py). Serial: the examples use the shared-memory channel's default name, and the
+# engines they start should not compete with the other tests for the machine.
+if(Python3_Interpreter_FOUND)
+  foreach(_step "check|the reference is current, the names and rules hold, the links lead somewhere"
+                "examples|every example of every page runs"
+                "media --check|the media follow their rules")
+    string(REPLACE "|" ";" _step "${_step}")
+    list(GET _step 0 _what)
+    list(GET _step 1 _title)
+    separate_arguments(_what)
+    add_test(NAME "manual: ${_title}"
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/manual.py ${_what}
+                     --serve $<TARGET_FILE:openiris2-serve>)
+    set_tests_properties("manual: ${_title}" PROPERTIES RUN_SERIAL TRUE TIMEOUT 600)
+  endforeach()
+endif()
+
 include(${catch2_SOURCE_DIR}/extras/Catch.cmake)
 # Two kinds of tests run alone (CTest gives each all the parallel level it runs at): those on the
 # rendered eyes, which ray trace on every core, and those that run in real time ([realtime]: frames
