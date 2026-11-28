@@ -48,8 +48,8 @@ with OpenIris("127.0.0.1", port) as oi:
         oi.call("settings.set", path="pipeline.pupil.blur.right", value=0)  # as it was: the test runs twice
         size = previews.shape("pipeline.pupil.min_radius", right, frame.sample)
         assert size["center"] == center, size
-        (radius, bold), = size["circles"]  # the smallest pupil, 0.18 mm at the eye, in pixels at the rig's scale; the largest is the iris
-        assert bold and abs(radius * previews.mm_per_px(right) - 0.18) < 1e-9, size
+        (radius, bold), = size["circles"]  # the smallest pupil, 4 px at 0.0447 mm a pixel = 0.1788 mm at the eye, drawn in pixels at the rig's scale; the largest is the iris
+        assert bold and abs(radius * previews.mm_per_px(right) - 4 * 0.0447) < 1e-9, size
         assert previews.shape("pipeline.pupil.min_radius", right, {})["center"] == right.center()
         assert previews.shape("source.synthetic.noise", right) is None
     oi.event("python client was here")
