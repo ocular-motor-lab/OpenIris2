@@ -963,7 +963,7 @@ without knowing the stage:
 - **Circle:** the setting as a circle's radius, diameter or area.
 - **Range:** the smallest and largest circles of a range set by two settings, each a radius,
   diameter or area. The end being changed is bold, the other faint.
-- **Zoom:** a window of the image around a place, magnified in the corner of the image farthest from it, one pixel a square (nearest, not smoothed), with its place
+- **Zoom:** a window of the image around a place, magnified in the image's bottom right corner (always, so it does not jump about), one pixel a square (nearest, not smoothed), with its place
   boxed on the image. The place is a point output the preview names (P4), else a second one (where P4 should be, on a frame that has none: when the level is
   most wanted); no place, nothing is drawn. The pixels above a level are tinted, the level a number a step gives for the frame (`dpi/p4`'s `level`), read from
   the sample, not worked out in the interface, so a level that follows the frame's brightness is drawn as the step used it; the pixels the step leaves out of
