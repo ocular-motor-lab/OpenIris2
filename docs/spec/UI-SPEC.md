@@ -206,7 +206,7 @@ on it. Settings that are one thing (a rectangle, a range) are one row
   labelled ("Camera 3 · right eye"); in one row when they fit, else a row per eye. Clicking one
   scrolls to its camera's card and marks it. On the right, first, a **Cameras** card ([PLUGINS-SPEC 8.15](PLUGINS-SPEC.md#815-the-rig-is-settings-sources-deliver-frames-draft)):
   the **Camera type** (the profile's type's title, read only: one type for all the cameras, chosen with the profile), how many
-  cameras there are, **Add camera** (one more, the last, at the type's default placement) and **Remove camera** (the last; the others keep
+  cameras there are, **Add camera** (one more, the last, as the declared default camera: 50 mm in front of its eye, through a mirror) and **Remove camera** (the last; the others keep
   their numbers), both off while tracking and while a file plays (its cameras are the file's) and at the type's limits (the synthetic eyes
   two, a headset two, a webcam one), with the reason on hover. To start from another rig, copy its profile. Then a **Camera calibration** card: how the
   cameras are known, said for the whole rig, the two ways to calibrate every camera at once (*By

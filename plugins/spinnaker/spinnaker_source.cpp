@@ -150,19 +150,6 @@ class SpinnakerSource : public FrameSource {
     return {EyeRegion{0, {}, {}}, EyeRegion{-1, {}, {}}};
   }
 
-  /// A camera by its serial (filled in when it first opens), else by its place (PLUGINS-SPEC 8.9):
-  /// its rig follows it from one profile to another.
-  [[nodiscard]] std::string camera_key(int camera) const override {
-    std::string serial;
-    if (settings_) {
-      const auto snap = settings_->snapshot();
-      if (const int i = snap->index_of("source.spinnaker.camera" + std::to_string(camera) + ".serial"); i >= 0) {
-        if (const auto* s = std::get_if<std::string>(&snap->value(i))) serial = *s;
-      }
-    }
-    return "spinnaker/" + (serial.empty() ? std::to_string(camera) : serial);
-  }
-
   void declare_settings(Settings& settings) override {
     settings_ = &settings;
     settings.declare_double("source.spinnaker.frame_rate", 500, 1, 2000, "Hz",

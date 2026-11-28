@@ -124,25 +124,6 @@ class FrameSource {
   /// Declares the source's own settings (under "source.<name>.").
   virtual void declare_settings(Settings& settings) {}
 
-  // The offers (PLUGINS-SPEC 8.15): what a source type knows of its geometry. The rig is the profile's and nothing copies an offer into
-  // it when a source is installed, loaded or started; the offers are read once, when a profile is made with New (`profile.new`) and
-  // when a camera is added in the Rig tab, and by the tool that wrote the built-in profiles' rig values. Step 3 removes them.
-
-  /// The eye population the source draws its eyes from (PLUGINS-SPEC 8.5.4), by name: the synthetic eyes' is the
-  /// schematic eye. A camera that sees a real subject says none.
-  [[nodiscard]] virtual std::string eye_population() const { return {}; }
-
-  /// What the source knows of camera `camera`'s place and lens (PLUGINS-SPEC 8.9): the rendered
-  /// eyes and the synthetic eyes know theirs exactly, a headset may. None: the rig's defaults.
-  [[nodiscard]] virtual std::optional<CameraRig> camera_rig(int camera) const { return std::nullopt; }
-  /// What names camera `camera` ("spinnaker/12345678" by serial, "synthetic/0" by its place). No longer read by the engine.
-  [[nodiscard]] virtual std::string camera_key(int camera) const { return name() + "/" + std::to_string(camera); }
-  /// What the source knows of what its cameras share: the lights, where the eyes are. None: the
-  /// defaults (no lights, 63 mm between the eyes).
-  [[nodiscard]] virtual std::optional<RigShared> rig_shared() const { return std::nullopt; }
-  /// What names the rig, for what its cameras share. No longer read by the engine.
-  [[nodiscard]] virtual std::string rig_key() const { return name(); }
-
   /// Optional (PLUGINS-SPEC 9.1): the outputs the source gives besides its images, declared as a
   /// frame-set step declares them (provide<T>(), describe()). Called whenever the pipeline is built
   /// (a profile loading, a source chosen, Start), so what it gives may follow settings that apply

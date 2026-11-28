@@ -311,13 +311,13 @@ std::array<EyeRegion, kEyeCount> SyntheticEyeSource::eye_mapping() const {
   return {EyeRegion{0, {}, {}}, EyeRegion{cameras_ > 1 ? 1 : -1, {}, {}}};
 }
 
-std::optional<CameraRig> SyntheticEyeSource::camera_rig(int camera) const {
+CameraRig synthetic_camera_rig(int eye, int width, int height) {
   // 50 mm in front of its eye, facing it; the synthetic eye draws the default eye's pupil sphere
   // 150 px in radius.
-  CameraRig r = default_camera_rig(eye_seen_by(camera), synthetic_mm_per_px());
+  CameraRig r = default_camera_rig(eye, synthetic_mm_per_px());
   r.mirror = true;  // the pupil moves right in the image when the eye turns to the subject's right
-  r.sensor_width = params_.width;  // an eye where eyes usually are, at the image's center
-  r.sensor_height = params_.height;
+  r.sensor_width = width;  // an eye where eyes usually are, at the image's center
+  r.sensor_height = height;
   r.calibration = CameraKnown::Typed;  // exact: the camera that draws them (PLUGINS-SPEC 8.14 (d))
   return r;
 }
