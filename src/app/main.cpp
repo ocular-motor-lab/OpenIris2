@@ -2596,11 +2596,21 @@ class App {
         rig_zoom_ = 1;
         rig_pan_ = ImVec2(0, 0);
       }
-      ui::tooltip("%s", "Drag to turn it, Ctrl (Cmd) and scroll to zoom, right-drag to move it, double-click to see it all.\nHead-fixed "
+    }
+    // The explanation is a "?" in the drawing's top right corner, shown only when the pointer is on it (it was a large tip over the whole drawing).
+    {
+      const ImVec2 c(p0.x + size.x - 16.0f, p0.y + 16.0f);
+      const bool on = ImGui::IsMouseHoveringRect(ImVec2(c.x - 11, c.y - 11), ImVec2(c.x + 11, c.y + 11));
+      dl->AddCircle(c, 9.0f, ImGui::GetColorU32(ImGuiCol_TextDisabled, on ? 1.0f : 0.7f), 0, 1.2f);
+      const ImVec2 ts = ImGui::CalcTextSize("?");
+      dl->AddText(ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f), ImGui::GetColorU32(ImGuiCol_TextDisabled, on ? 1.0f : 0.7f), "?");
+      if (on) {
+        ui::tooltip("%s", "Drag to turn it, Ctrl (Cmd) and scroll to zoom, right-drag to move it, double-click to see it all.\nHead-fixed "
                         "parts move with the head; world-fixed ones stay (a ring marks a light fixed to the world).\n\nx forward, y left, z up, from the point between "
                         "the eyes; L and R the typical head's eyes; the numbered boxes are the cameras (the tab is the image's up, the pyramid what it sees; dashed: "
                         "its image in a mirror), the cones the lights (their axis, and the angle where their intensity is half).\nA camera's yaw + is toward the subject's "
                         "right, pitch + up (yaw 180 faces the subject), roll + clockwise as it sees; a light points the same way.");
+      }
     }
     const double yaw = rig_yaw_ * oi::kRadPerDeg, pitch = rig_pitch_ * oi::kRadPerDeg;
     struct P3 {
