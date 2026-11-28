@@ -11,8 +11,10 @@
 // every frame is repeatable, and the ground truth comes from the same tracer as the image: the
 // pupil's center as seen through the cornea, P1–P4 of every LED, gaze and torsion. The cameras
 // come in rigs (RENDERED-EYE-SPEC 6.1): one per eye, one for one eye, one that sees both eyes,
-// three per eye, or five on a bar (both eyes, a close-up of each pupil, each eye from the side); an
-// eye looks the same from each camera (its iris, its lids, its lashes).
+// three per eye, or five on a bar (both eyes, a close-up of each pupil, each eye from the side), as
+// a rendered setup draws them for the tools and the tests, or as the rig says (PLUGINS-SPEC 8.15): the
+// rig's cameras and lights, given to the source once, as of Start; an eye looks the same from each
+// camera (its iris, its lids, its lashes).
 #pragma once
 
 #include <array>
@@ -26,6 +28,7 @@
 #include <vector>
 
 #include "openiris/eye_surfaces.hpp"
+#include "openiris/frameset.hpp"
 #include "openiris/measures.hpp"
 #include "openiris/output_types.hpp"
 #include "openiris/simulated_subject.hpp"
@@ -49,8 +52,9 @@ const char* to_string(RenderedLights l);
 const char* to_string(RenderedCameraRig r);
 const char* to_string(RenderedModel m);
 
-/// The most cameras a rig has (three per eye).
-constexpr int kRenderedMaxCameras = 6;
+/// The most cameras a rig has (the rig's most), and the most lights every camera draws.
+constexpr int kRenderedMaxCameras = kMaxCameras;
+constexpr int kRenderedMaxLights = 8;
 
 /// An LED as seen from the eye's center of rotation.
 struct RenderedLed {
@@ -74,6 +78,10 @@ struct RenderedCameraParams {
   /// where its pose points, the eye centered or not.
   bool posed = false;
   Vec3 position, forward, right, down;
+  /// The rig's camera (RenderedEyeParams::given): its sensor, 0 for the params' own, and which eyes it draws (`sees_left`, `sees_right`: both is
+  /// the left on the right half of its image, none a camera that sees something else).
+  int width = 0, height = 0;
+  bool sees_left = false, sees_right = false;
   // The lights when the lights are Custom (defaults: the One preset for this eye).
   int leds = 1;
   std::array<RenderedLed, 4> led{};
@@ -136,16 +144,29 @@ struct RenderedEyeParams {
   double ipd = 63.0;             ///< mm between the eyes' centers of rotation (for a camera that sees both).
   /// The subject in the rig (PLUGINS-SPEC 8.12): the rig's cameras and lights are placed from where
   /// eyes usually are (`ipd` apart, straight ahead); the subject's head may sit elsewhere. Its place
-  /// (mm: forward, to the subject's left, up), its roll (deg, right ear down +), and how much farther
+  /// (mm: forward, to the subject's right, down), its roll (deg, right ear down +), and how much farther
   /// apart its eyes are than `ipd` (mm). The eyes turn in the rig's frame: a rolled head moves them,
   /// it doesn't turn them.
   double head_x = 0.0, head_y = 0.0, head_z = 0.0;
   double head_roll = 0.0;
   double eyes_wider = 0.0;
   std::array<RenderedCameraParams, kRenderedMaxCameras> cameras;
+  /// The rig given (PLUGINS-SPEC 8.15), the cameras and the lights as a value: `given_cameras` cameras, each `posed` where the rig puts it with its
+  /// lens (`focal_length` over `pixel_size`), mirror, sensor and `sees_left|right`, and `given_lights` lights as the rig has them (their places in
+  /// mm, the head's frame from the point between the eyes, and each one's own axis and beam), every one drawn by every camera. The rendered setup,
+  /// rig and lights above are then not read: the source gives the rig it is handed at Start; the tools and tests that draw without a tracker
+  /// give a setup (or this) in their params.
+  bool given = false;
+  int given_cameras = 0;
+  int given_lights = 0;
+  std::array<RigLight, kRenderedMaxLights> light{};
 
   RenderedEyeParams();
 };
+
+/// Camera `camera`'s sensor: the rig's own (a given camera's), else the params'.
+int rendered_camera_width(const RenderedEyeParams& p, int camera);
+int rendered_camera_height(const RenderedEyeParams& p, int camera);
 
 /// What a camera actually uses once the presets are applied.
 struct RenderedRig {
@@ -277,10 +298,13 @@ Rect rendered_roi(const RenderedEyeParams& p, int camera);
 /// The frame period: 1 / frame_rate, never shorter than the longest exposure.
 double rendered_period(const RenderedEyeParams& p);
 
-/// Rendered cameras: two, one per eye, unless the rig says otherwise.
+/// Rendered cameras: `cameras` of them (the rig's count, given to the factory; 0: two, one per eye). The rig's cameras (their places, lenses,
+/// mirrors, sensors and what each sees) and its lights are handed to the source once, as a value, when it is opened (Start): it draws them, and
+/// changing the rig while tracking moves what the engine believes and never what the cameras see. A source built from params alone (a tool, a
+/// test) draws those params.
 class RenderedEyeSource : public FrameSource {
  public:
-  explicit RenderedEyeSource(RenderedEyeParams params = {});
+  explicit RenderedEyeSource(RenderedEyeParams params = {}, int cameras = 0);
 
   [[nodiscard]] std::string name() const override { return "rendered"; }
   /// Exactly where each camera and light is, and its lens (PLUGINS-SPEC 8.9): as rendered.
@@ -300,7 +324,7 @@ class RenderedEyeSource : public FrameSource {
   [[nodiscard]] std::vector<EyeRegion> views() const override;
 
   void declare_settings(Settings& settings) override;
-  /// Refuses a start whose rig has other cameras than the setup draws (until it draws the rig's: PLUGINS-SPEC 8.15, step 2).
+  /// Takes the rig's cameras and lights from the settings, as they are now (PLUGINS-SPEC 8.15); refuses a rig with more lights than it draws.
   void open() override;
   void start(Pacing pacing) override;
   void stop() override;
@@ -325,6 +349,10 @@ class RenderedEyeSource : public FrameSource {
  private:
   /// Reads the settings into params_ when they changed (params_mutex_ held).
   void refresh_params() const;
+  /// Gives params_ the rig the settings say now: the cameras' places, lenses, mirrors, sensors and what each sees, and the lights.
+  void hand_rig();
+  /// How many cameras: the rig's once handed, else the factory's (or the params').
+  [[nodiscard]] int camera_count(const RenderedEyeParams& p) const;
   [[nodiscard]] std::array<RenderedEyeState, kEyeCount> states_at(double t, const RenderedEyeParams& p) const;
 
   /// A frame the rig takes, every camera at once: its number and its time since t0.
@@ -342,6 +370,7 @@ class RenderedEyeSource : public FrameSource {
   std::array<RenderedEyeState, kEyeCount> rig_states(const RigFrame& f, const RenderedEyeParams& p);
 
   mutable RenderedEyeParams params_;
+  int cameras_ = 2;  ///< How many cameras, until a rig is handed: the factory's, else the params' (a rendered setup's).
   mutable std::mutex params_mutex_;
   mutable std::uint64_t seen_version_ = 0;
   mutable std::string population_key_;  // the subject's population and its edited copy, as last drawn

@@ -92,7 +92,7 @@ measures, images and models, which other components can read, and events, which 
 
 - **Numbers that are kept:** recorded, sent to remote clients, plotted, read by other components. A
   measure is a **named list of fields**, each with a name, a type and units (`dpi/p4`: `p4`, a
-  point in px, and its `size`); each becomes a column of the recording, or goes to its shapes file
+  point in px, and its `size`); each becomes columns of the recording
   ([SPEC 15.3](SPEC.md#153-data-files)). Each has a **status** (`good`, `no_pupil`, `blink`,
   `held`… [SPEC 10.7](SPEC.md#107-status-and-quality)) and, when the component can tell, a
   **quality** (0–1).
@@ -220,7 +220,7 @@ Some outputs are **core**: defined by OpenIris 2 in the `oi/` library, one file 
 when a step makes them and the record list names them
 ([3.8](#38-consumers-recording-streams-remote-clients)), drawn through the marks steps declare.
 Whether core outputs should always be columns, `NaN` when nothing produces them, is **[open]**
-([SPEC 23.1](SPEC.md#231-in-this-specification), question 9). *Not built:* a converter from the old
+([SPEC 23.1](SPEC.md#231-in-this-specification), question 8). *Not built:* a converter from the old
 OpenIris's data to them.
 
 | Family | Facets (field types: [3.7](#37-geometry-types)) |
@@ -244,14 +244,21 @@ output made of them without code from the step, and the overlay marks a step dec
 |---|---|---|---|
 | `point` | pupil center, a glint | `_x`, `_y` columns | `cross` or `spot` |
 | `ellipse` | iris, a pupil ellipse | center, full axes, angle (5 columns) | `ellipse` |
-| `radial` (N angles) | pupil or iris contour | N radii around a center, NaN where unseen (shapes file) | `contour` |
-| `profile` (N columns) | eyelid shape | N heights at fixed columns, NaN where unseen (shapes file) | — |
-| `polygon` (up to N points) | eyelid outline, face landmarks | points and a count (shapes file) | `outline` or `line` |
+| `radial` (N angles) | pupil or iris contour | the origin, a count and N radii around it, NaN where unseen: numbered columns | `contour` |
+| `polygon` (up to N points) | eyelid outline, face landmarks | a count and x, y of each point: numbered columns | `outline` or `line` |
 
 Plain types complete the list: `number`, `label`, `vector3`, `quaternion`, `euler` (three angles in
 a declared sequence, such as Fick `ZYX`), `list` (up to a maximum number of items, such as glints)
-and `vector` (up to N numbers, in the shapes file: a network's embedding,
+and `vector` (up to N numbers and a count: a network's embedding,
 [16.3](#163-feature-outputs)). The full table is in [outputs/README.md](../outputs/README.md).
+
+**Geometry is recorded as numbered columns of its declared length** (the setting that sizes it, such
+as the pupil contour's `angles`, else its capacity), with a count of those in use and `NaN` beyond
+it, **only when the record list names its output by its ID** ([3.8](#38-consumers-recording-streams-remote-clients)):
+a radial, a polygon or a vector is tens to hundreds of columns, so a wildcard does not carry it. What
+the list does not name is not recorded: a recording's videos, settings and calibration make it again
+by reprocessing. The types stay for live use (the overlay marks, the remote's full sample).
+[D512](../decisions/512-no-shapes-file-geometry-is-columns.md)
 
 ### 3.8 Consumers: recording, streams, remote clients
 
@@ -270,9 +277,10 @@ IDs**, the way a component declares its inputs.
   definition says what quality means, a quality column; the others are absent, not NaN. The sidecar
   lists each column's output, field and step. *Not built:* a message for a listed output that
   nothing produces. [D24](../decisions/024-recording-streams-and-remote-clients-are.md)
-- **Where each kind goes:** measure fields to the samples file; geometry and vectors to the shapes
-  file (`recording.shapes`); events to the log (and so the session's copy of it); the models in effect at the start to the
-  sidecar, each change to the log as an event.
+- **Where each kind goes:** measure fields to the samples file (geometry too, as numbered columns,
+  when the list names its output by its ID, [3.7](#37-geometry-types)); events to the log (and so
+  the session's copy of it); the models in effect at the start to the sidecar, each change to the
+  log as an event.
 - **Always kept,** whatever the list: frame timing, events and commands, settings changes, the
   models and every calibration run. The camera videos can be turned off (`recording.raw_video`);
   the session then can't be re-tracked offline.
@@ -343,7 +351,7 @@ frame. How many instances follows from the definition's `scope`: per **view** (r
 measures in a camera's image), per **eye** (gaze) or per **frame** set (head); a component writes the
 instances it's responsible for, whatever its own scope ([4.2](#42-scopes)). A slot holds a status,
 `held`, its producer, a quality and the frame it was measured on, then the fields; lists and
-shapes take the room their definition gives (a `capacity`, the size in use set by a setting such as
+geometry takes the room its definition gives (a `capacity`, the size in use set by a setting such as
 the glints' `max_count`). Each frame starts empty: every slot `not_measured`, its fields NaN.
 
 **Handles.** Each declared input and output is a typed **handle**, a position in the block: per
@@ -366,7 +374,7 @@ a sample their full queue can't take is dropped from analysis and counted, not c
 those outputs `skipped`.
 
 **Consumers read through the layout's field table:** every output instance's fields, with name,
-type, units and position. One writer makes the samples file's columns, the shapes and remote
+type, units and position. One writer makes the samples file's columns and remote
 clients' JSON (`SampleTable`); shared memory's header carries the field names, so a reader in
 Python or MATLAB finds fields by name. **A new output reaches every consumer without code in any of
 them.** Models and events stay outside the block ([3.3](#33-models), [3.9](#39-events)).
@@ -1984,17 +1992,15 @@ own gaze is orthographic about the globe. *Not used yet:* the distortion. [D89](
 [8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft)): the `rig.*`
 settings decoded when one changes, a part per camera with the lights copied in, the same object in
 every snapshot until then. `calibration.list` lists, under `rig`, whether every camera is known
-(`known`) and where the rig came from (`origin`: "the profile's", "the source's", "defaults").
+(`known`).
 [D269](../decisions/269-the-rig-on-the-settings-snapshot.md)
 
 **Kept with the profile:** the `rig.*` settings are the profile's like any other, saved with it, and
 a change to them (typed, or a camera calibration) is an unsaved change; a built-in profile is kept by *Save as…*. Where the profile
-gives none, the source's geometry (`FrameSource::camera_rig()`, `rig_shared()`: the synthetic and
-rendered eyes, the sample videos, a webcam, a simulated Varjo headset), else the defaults: a profile
-loads the rig the source gives (`sync_rig`), then its own over it. A camera the source names
-differently (`camera_key()`: a FLIR camera's serial found) keeps a rig that was set, and takes the
-source's if it was the source's (**draft [8.15](#815-the-rig-is-settings-sources-deliver-frames-draft)**
-would end this: the source stops offering a rig, and the rig is the profile's values). `rig.reset {"camera": N}` puts a camera's back as the profile has it,
+gives none, the declared defaults: nothing is copied into the rig from a source when it is chosen, when a profile loads or at Start
+([8.15](#815-the-rig-is-settings-sources-deliver-frames-draft)). The built-in profiles carry the rig of their camera type, and a rig is
+started from one by copying its profile. A profile that is loaded puts the rig back as it has it (`reset_to_defaults` resets `rig.*` with
+the rest). `rig.reset {"camera": N}` puts a camera's back as the profile has it (the declared default for a value it gives none),
 `rig.reset {}` what they share. Nothing is kept on the computer. **Recordings and
 calibration records keep a copy:** a recording's rig is the cameras' while it plays (the profile's set
 aside); a calibration record's runs have the `rig.*` settings and each view's camera (`frames.cameras`), and a
@@ -2026,9 +2032,16 @@ procedures, by the iris and with the printed dot grid (the old OpenIris's camera
 
 #### 8.9.1 The lights
 
-The lights are the rig's, not each camera's: `rig.lights`, each in mm from
-the point between the eyes (x forward, y right, z down), all fixed to what `rig.lights_fixed_to`
-says, the head or the world. The 3D eye model reads them: to place the globe by hand from the
+The lights are the rig's, not each camera's: `rig.lights`, each "x y z yaw pitch beam": in mm from
+the point between the eyes (x forward, y right, z down), where it points (yaw and pitch, as a camera's: Fick angles with the subject's
+signs, yaw + to the subject's right, pitch + up, 180 and 0 facing the subject) and its beam (the angle about that
+axis at which its intensity is half, 1 to 89 degrees, 37 by default), all fixed to what `rig.lights_fixed_to`
+says, the head or the world. A light reaches an eye by how near the eye is to its axis, cos^n with half at the beam, and
+not at all behind it: the other eye's light lights this eye dimly or not at all. Only the numbers are stored. **The Rig tab's Aim control fills them in**
+(`AimAt`, `aim_angles`, `aim_target_of`, `rig.hpp`): *at the left eye*, *at the right eye* or *at the point between the eyes* write the yaw and pitch that point
+from the light's place at the typical head's eye or the rig's origin, never the subject's measured eyes; *custom* shows the two numbers; the control shows the option the
+stored angles match (within a quarter of a degree), else custom; a light that points at an eye keeps pointing at it when it is moved there. A light added by hand
+starts pointing at the nearer eye. [D511](../decisions/511-a-light-has-a-direction-and-a-beam.md) The 3D eye model reads the lights' places: to place the globe by hand from the
 glints ([8.8.1](#881-the-eye-model-placed-by-hand)), for the cornea's center the slip
 follows (8.12), and for where DPI looks for P1 (`eye_glint`, [DPI-SPEC 7](DPI-SPEC.md)).
 [D78](../decisions/078-lights-are-the-rigs-not-cameras.md), [D201](../decisions/201-the-lights-stay-the-rigs.md)
@@ -2037,7 +2050,10 @@ follows (8.12), and for where DPI looks for P1 (`eye_glint`, [DPI-SPEC 7](DPI-SP
 The steps read the lights from the rig in the snapshot, which is decoded again when a rig setting changes, so they follow at the
 next frame. A fit on the glints (the eye model with `use_glints`, DPI's) was made with the other lights: it is forgotten when a
 *person* changes them (the interface or a remote client; a source's own sync is not a person), and a fit on the pupil alone is
-not. The glint steps' expected count does not follow the number of lights yet (their `Max count` is a setting).
+not. The glint steps' expected count does not follow the number of lights yet (their `Max count` is a setting). The engine's
+prediction of where each light's glint is uses the lights' places and predicts every light, a light that no spot answers has no
+glint (the pattern matcher takes it so); using a light's direction to say which lights reach an eye is the glint work's
+(issue #12).
 [D277](../decisions/277-lights-change-while-tracking.md)
 
 ### 8.10 What a calibration reads
@@ -2713,7 +2729,8 @@ its own (a setting of that source: the simulated truth). [D181](../decisions/181
 **The lights** are typed once, `rig.lights` and `rig.lights_fixed_to` (8.9.1: the lights are the
 rig's), each light already from the point between the eyes; the rig puts them all in each camera's
 part, so a step reads its camera's lights from there. Which lights make glints in which camera
-isn't said: every camera has every light. [D201](../decisions/201-the-lights-stay-the-rigs.md)
+isn't said: every camera has every light, and each light's own direction and beam (8.9.1) say how much of it reaches an eye.
+[D201](../decisions/201-the-lights-stay-the-rigs.md)
 
 **The calibration** measures the head model. Before one: the cameras from the rig, the typical
 head, the head where the head step puts it, give each eye's usual place (the default eye model, the
@@ -2755,18 +2772,18 @@ down before any mirror) and `set_camera_orientation()` back; `rig_camera_pose()`
 eye is (`camera_from_globe()`: its direction, distance and image turn, and the pixel size there,
 `CameraRig::mm_per_px(distance)`), so a camera reads the same with or without the sensor's size.
 `camera_facing()` places a camera at a distance and direction from an eye, aimed at its pupil;
-`camera_seen_as()` places it so an eye sees it as a given `EyeCamera`. The sources: the rendered eyes
-give their cameras' own axes (`rendered_camera_rig()`, from their own `ipd`, so they agree with
+`camera_seen_as()` places it so an eye sees it as a given `EyeCamera`. The built-in profiles' rigs:
+the rendered eyes' cameras' own axes (`rendered_camera_rig()`, from a rendered setup's `ipd`, so they agree with
 their subject whatever it is; the tests read it too), the synthetic eyes, the sample videos and the
-simulated headset 50 mm in front of the eye each camera sees (`FrameSource::eye_seen_by()`), a webcam
-600 mm in front of the point between the eyes; with nothing kept or given, `default_camera_rig()`,
+simulated headset 50 mm in front of the eye each camera sees, a webcam
+600 mm in front of the point between the eyes; with nothing given, `default_camera_rig()`,
 50 mm in front of the eye it sees. Settings · Rig draws the rig's frame at the point between the
 eyes (+x forward, +y right, +z down, as arrows), each camera at its pose with a line where it points
 and a tick for its image's up, and says what the angles' signs mean; its preview renders the camera
 where its pose puts it, aimed where it points (the eye may not be centered;
-`RenderedCameraParams::posed`). The rendered eyes draw every camera from its pose (`RenderedRig`'s
-`position`, `forward`, `right`, `down`), made once from their setup's place (or given, a preview's),
-and give the same pose as their rig. [D190](../decisions/190-each-cameras-full-pose.md)
+`RenderedCameraParams::posed`). The rendered eyes draw every camera from its pose as the rig gives it at Start
+([8.15](#815-the-rig-is-settings-sources-deliver-frames-draft)); what draws without a tracker takes a camera's pose from a rendered setup's
+place (`RenderedRig`'s `position`, `forward`, `right`, `down`) and gives the same pose as its rig. [D190](../decisions/190-each-cameras-full-pose.md)
 
 **The rig on the settings' snapshot, no cameras' model.** `SettingsSnapshot::rig()` is the rig,
 decoded by the settings when a `rig.*` value changes and the same object in every snapshot until
@@ -2869,7 +2886,7 @@ by a step. [D189](../decisions/189-settings-rig-does-not-draw-a-head.md), [D183]
 
 ### 8.15 The rig is settings, sources deliver frames (draft)
 
-**Status:** **steps 0 and 1 are built** (below), steps 2 and 3 are not. The rig is in the settings and
+**Status:** **steps 0, 1 and 2 are built** (below), step 3 is not. The rig is in the settings and
 not in the live object class; the source stays the source of frames. [D288](../decisions/288-rig-is-settings-sources-deliver-frames.md)
 
 **One owner per fact**
@@ -2887,14 +2904,17 @@ sees. Nothing is copied between them.
 
 **What goes**
 
-- **The source's offers:** `camera_rig()`, `rig_shared()`, `camera_key()`, `rig_key()`, and `eye_population()` (the profile's
-  `subject.population` says it; to check: every simulator profile sets it). **`Tracker::sync_rig`** with `rig_given_`,
-  `rig_given_by_source_`, `rig_keys_`, `rig_shared_key_`, `rig_origin()` and `rig.origin` in `calibration.list`.
-- **The rig outliving a profile load** (`kept_through_reset`): it was kept because the source gave it back. The rig is the
-  profile's and resets with it. The same for `rig.camera<N>.sees`: the profile's value, else the declared default; the tracker
-  stops following the source's idea of what a camera sees (`camera_view_defaults_`, `sync_camera_views`: to be read).
-- **The source's own count:** `source.spinnaker.cameras`, the rendered `rig` preset's count, the synthetic eyes' fixed two. The
-  rig says how many (next).
+- **The source's offers:** `camera_rig()`, `rig_shared()`, `camera_key()`, `rig_key()`, and `eye_population()`. The engine does not copy
+  them into `rig.*` when a source is installed, a profile is loaded or tracking starts (there is no `Tracker::sync_rig`, no
+  `rig.origin` in `calibration.list`), and a profile's `subject.population` says the kind of eye. They are read **once, explicitly**, by
+  *New* (`profile.new`), by a camera added in the Rig tab (`Tracker::give_rig_from_offers`), by the tool that writes the built-in
+  profiles' rig values and by the test helper (`tests/rig_support.hpp`); step 3 removes them with those readers. [D509](../decisions/509-sync-cut-rig-is-the-profiles.md)
+- **The rig and a profile load:** the rig is the profile's and resets with it (`reset_to_defaults` keeps only the machine's
+  settings). `rig.camera<N>.sees` is the profile's value, else its declared default (the left eye for camera 0, the right for camera 1,
+  nothing for the others: all eight are declared when the tracker is made); the tracker does not follow the source's idea of what a
+  camera sees. `eye_mapping()` stays for the regions an object has of its own.
+- **The source's own count:** there is no `source.spinnaker.cameras` and no rendered `rig` preset's count, and the synthetic eyes' fixed
+  two is their limit, not their choice. The rig says how many (next).
 
 **What does not change:** a source's device settings and its live handling of them (Spinnaker applies ROI, exposure and gain
 between frames, and still writes the serial and the centered ROI back: `Tracker::views()` cuts regions from the requested ROI
@@ -2907,8 +2927,7 @@ added; recordings, calibration records, and the steps, which read `SettingsSnaps
 reset. `rig.reset` puts back the profile's values, as now.
 
 **How many cameras: the rig.** `rig.cameras` is the count (1 to `kMaxCameras`, 8, and the type's own limit, below), changed while idle,
-the profile's: a profile that gives none has its type's own count, and `kept_through_reset` keeps the rest of `rig.*` through a
-profile load but not this. A camera is a position in that list, `rig.camera<N>`, N from 0; the Rig tab adds
+the profile's: a profile that gives none has its type's own count. A camera is a position in that list, `rig.camera<N>`, N from 0; the Rig tab adds
 one (it appends, with the type's default placement) and removes the last; a camera in the middle is re-pointed at another device
 or set to see nothing, never removed, so the indices of the samples, the per-view settings, the eye regions, the calibration
 records and the recordings never shift. **All eight entries are always declared** (`declare_rig_cameras`) and `rig.cameras` says how
@@ -2920,7 +2939,7 @@ many cameras. `load_profile` makes the source first, so a bad profile leaves the
 `min_cameras` and `max_cameras`, checked by `make_source` before anything changes with a refusal that says them (`Settings` keeps the
 first declaration of a path, so they cannot be the range of the shared `rig.cameras`): the synthetic eyes 1 to 2 (camera 0 draws the
 left eye, camera 1 the right), a headset exactly 2, a webcam exactly 1, Spinnaker 1 to 8 (`source.spinnaker.cameras` is gone: its
-leader choice and `planned_cameras()` read the given count), the rendered eyes 1 to 6. Hardware refuses to start with fewer
+leader choice and `planned_cameras()` read the given count), the rendered eyes 1 to 8. Hardware refuses to start with fewer
 cameras found (*"need N cameras, M connected"*). A source whose cameras are files' (the demo videos, videos, a recording) refuses a count
 that is not the files'. **A running setup changes its count through one function,** `Tracker::set_camera_count`, which `settings.set`
 of `rig.cameras` and the Rig tab's *Add camera* and *Remove camera* come to: it makes the profile's source again with the
@@ -2929,16 +2948,19 @@ rig and what they see (the rig is not given again from the source's offers), and
 **A file playing brings its own cameras:** `rig.cameras` follows an installed source (a file, or an object a test gives with
 `use_source`), the profile's comes back with its cameras when the file closes (it is among the settings set aside, `describes_source`),
 and videos in place of the cameras keep the profile's count (loading a profile with another is refused while they are open). **Start
-refuses a rig whose count is not the source's.** **The rendered eyes still draw their own arrangement** (`source.rendered.setup` and
-`rig`) until step 2: a rig of another count refuses to start in the rendered source's `open()`, naming the setup (*"the rig has 3
-cameras, the simulated setup 'five cameras' has 5: change the rig's cameras or the setup"*). **The Rig tab's *Cameras* card**
+refuses a rig whose count is not the source's.** **The rendered eyes are given the rig's count** like every source, and draw the rig's cameras (below). **The Rig tab's *Cameras* card**
 has the *Camera type* (the profile's type's title, read only: one type for all the cameras, chosen with the profile and never changed
 in the Data pipeline), the count with *Add camera* and *Remove camera* (idle only, not while a file plays, within the type's
 limits, `source.describe`'s `camera_type`).
 
-**A profile is a rig.** What a source type knew of its geometry is, from step 2, in the
+**A profile is a rig.** What a source type knows of its geometry is in the
 built-in profiles' rig values: written once from the offers' code (`rendered_camera_rig()`, `rig_shared()`, the other offers) and
-checked in, so they hold the rig's values as a user's profiles do. A person who wants a rig like one copies its profile (*Copy*); a
+checked in, so they hold the rig's values as a user's profiles do (`rig.cameras` where it is not 2, each camera's `rig.camera<N>.*`
+that differs from the declared default, `rig.lights`, `rig.lights_fixed_to`, `subject.population` of the synthetic eyes). The tool is
+a hidden test, `[.write_rig_values]` (`tests/test_rig_values_writer.cpp`), which loads each profile, takes what its source type offers
+with the profile's own values over them, and writes into the file's `settings` what differs from the declared defaults, changing
+nothing else; with `OPENIRIS_WRITE_RIG_FOLDER` set to a folder of user profiles it does the same there (on a copy, to compare). The
+other eyes' profiles are made by `plugins/other_eyes/make_profiles.py`, which writes their rig the same way (from the species' globe). A person who wants a rig like one copies its profile (*Copy*); a
 recording's rig is its sidecar's. `rendered_camera_rig()` and `rig_shared()` build a rig from a rendered setup and stay, since the tools
 that draw without a tracker (`eye_model/eye_portrait.cpp`, `tools/render.cpp`) use them.
 
@@ -2957,18 +2979,32 @@ lights come from the rig, **as of Start**, handed to it once as a value. It rend
 noise, blur, exposure, gain, ROI), as any camera source does. **It keeps no arrangement of its own:** no count, no placements, no
 LEDs, since the rig says how many cameras there are and where the lights are, and a simulator that kept its own would have a
 second copy to disagree. Changing the rig while tracking then moves what the engine believes and never what the camera sees
-(a test that wants truth and belief apart sets the rig, starts, then changes it). The rendered eyes' setups, camera rigs and
-light presets go as settings, and so do their custom cameras and LEDs. The basic synthetic eyes are the
+(a test that wants truth and belief apart sets the rig, starts, then changes it). The basic synthetic eyes are the
 exception: they draw in 2D from constants, for speed (two cameras at most), use no pose and no lights, and the rig their profiles
-have is their belief. This is the largest piece of the work. The preview's posed camera (`rendered_rig_preview`) shows the way; what it
-does not cover must be: each camera's own width and height (its `sensor_width|height`), six cameras against the rig's eight,
-which eyes a camera draws (its `sees`), `ipd` placing the cameras (the subject's eyes stay the world's), and the lights: a
-camera draws every light, where each simulated camera draws its own four today (the cap goes; when the glint work gives each
-camera the list of lights it sees, those are indices into the one list). [D289](../decisions/289-simulators-take-eye-and-rig-from-settings.md)
+have is their belief. [D289](../decisions/289-simulators-take-eye-and-rig-from-settings.md)
 
-**Lights: one list.** `rig.lights` and `rig.lights_fixed_to` are the only list of where the lights are: typed, a profile's, or
-calibrated. A light is a position; a simulator's light also has a radius and a power, which are the world's
-(`source.rendered.led_radius`, `led_power`).
+**How the rendered eyes draw the rig.** The source is handed the rig in `open()`, which Start calls: it reads each camera's pose, lens, mirror and
+sensor, the lights and `rig.camera<N>.sees` from the settings' snapshot (`hand_rig`) into its parameters, once, and draws from those until the next
+Start. A source that has not been opened and is asked for a picture (an idle *Center eye*) takes the rig the first time it is asked. The count is the
+factory's, as for every source (a profile's `rig.cameras`, else 2). Each camera is drawn at its pose (the preview's posed camera,
+`rendered_rig_preview`, is the same path: it hands one camera and the rig's lights), with its focal length in pixels on the renderer's pixels,
+**its own sensor** (`rig.camera<N>.sensor_width|height`; `source.rendered.width|height` for a camera that gives none), **the eyes it draws** (its
+`sees`: one eye on the whole sensor, both eyes the left on the right half, anything else the sensor's noise on black) and **every light of the
+rig**, each with its own axis (its yaw and pitch, 8.9.1) and beam, fixed in the rig and not turned toward the eye drawn: the light's disc faces along its axis, the
+surfaces it lights are lit by its beam at the angle they make with it, and its reflections in the cornea and the lens are as bright as its beam
+is toward the eye (none when the eye is behind its axis). Up to 8 cameras and 8 lights, and a rig with more lights is refused at Start with the number. The subject's eyes are the world's (`ipd`,
+`eyes_wider`, the head's place and roll), so `ipd` places no camera: a wider subject sits differently in the rig. What the rig says a camera is fixed
+to is the engine's belief and moves nothing in the simulation; the principal point and the distortion are not drawn. The source has no setting
+for a setup, a rig preset, the eye of a one-eye rig, a light preset, or a custom camera or LED. Its world's settings are `led_radius` (the profiles
+whose lights have other discs than 1.5 mm carry it: the five-camera bar's 5 mm, the camera for both eyes' 6 mm, the DPI bench's 5 mm) and
+`led_power`, the subject's, and each camera's device settings (`roi.*`, `exposure`, `gain`). The presets stay in code for what draws without a
+tracker (`rendered_camera_rig()`, `rig_shared()`, the portraits, the render tool and the tests), and the built-in profiles' rig values were made
+from them. [D510](../decisions/510-rendered-eyes-draw-the-rigs-cameras.md)
+
+**Lights: one list.** `rig.lights` and `rig.lights_fixed_to` are the only list of where the lights are and where they point: typed, a
+profile's, or calibrated. A light is a position, a direction and a beam, like a camera's pose and lens; a simulator's light also has a radius
+and a power, which are the world's (`source.rendered.led_radius`, `led_power`). The Rig tab draws a light's axis and its beam as it draws a
+camera's axis. [D511](../decisions/511-a-light-has-a-direction-and-a-beam.md)
 
 **A camera's own pose; slip per camera.** No rig pose and no rig-fixed step. A camera already has its pose in 3D, and
 `fixed_to` stays per camera. The slip correction could later apply to each camera, each moving on its own: a direction, not
@@ -2994,12 +3030,12 @@ merge commit; each step builds, passes the tests, updates the docs and this sect
 1. **The count (built):** `rig.cameras` as a setting (the eight entries, `make_rig`, the digit test), the factory given it, each type's
    limits, add and remove camera in the Rig tab, *Camera type* in the Rig tab; `source.spinnaker.cameras` is gone. *New profile* from
    scratch (`profile.new`) and *Copy* for a copy of the profile in use. The offers stay for now.
-2. **Cut the sync:** the built-in profiles' rig values written once from the offers' code (the rendered ones, DPI's and the other
-   eyes'); the tests that relied on a source's offers get their rig from a profile or set it (7 test files, and the DPI plugin's
-   `test_dpi_rendered.cpp`);
-   `sync_rig` and the rig's part of `kept_through_reset` go; `sees` follows the profile. **The rendered eyes draw the rig's
-   cameras and lights** (the largest piece; the synthetic eyes first, since they have no geometry).
-3. **Delete the offers** and their overrides (about 26, in 10 source classes, and 5 test sources), `rig.origin`.
+2. **Cut the sync, and the rendered eyes draw the rig (built):** the built-in profiles carry their rig values, written once from the offers'
+   code (every built-in profile); the tests that need a source's geometry give the rig by hand (`tests/rig_support.hpp`) or load a profile
+   that has it; there is no `sync_rig`, and nothing of the rig is kept through a profile load; `sees` follows the profile; a file reader gives
+   its file's rig in its session's settings, as a recording's sidecar does. **The rendered eyes draw the rig's cameras and lights** (the
+   largest piece; the synthetic eyes have no geometry and draw in 2D). [D510](../decisions/510-rendered-eyes-draw-the-rigs-cameras.md)
+3. **Delete the offers** and their overrides (about 26, in 10 source classes, and 5 test sources), and what reads them once.
 
 **Step 0 (built).** Everything the step names, and nothing of steps 1 to 3; no setting was renamed.
 
@@ -3429,7 +3465,7 @@ Model files are in `models/`, each folder with its license and a README saying w
 ### 16.3 Feature outputs
 
 - A network's **embedding** is an output like any other, of the field type `vector` (up to a
-  declared length, with a count; recorded in the shapes file): `oi/eyes/embedding`, 128 numbers
+  declared length, with a count; recorded as columns when the record list names it): `oi/eyes/embedding`, 128 numbers
   per frame for SaccadeJS, with the network's own rating of the frame as its **quality** (0 to 1,
   low in a blink). [D44](../decisions/044-feature-vectors-a-networks-embedding-are.md)
 - **Its meaning depends only on the network.** The same ID from another network is a different
@@ -3972,7 +4008,7 @@ lines of sight cross, a profile's choice of angles. [D68](../decisions/068-both-
 
 The eye model also gives each eye's `oi/eye/direction` and `oi/eye/orientation`. With h
 positive to the subject's right, converging makes left minus right positive without a sign flip:
-h > 0 is converging and v > 0 is the left eye higher. [D66](../decisions/066-conjugate-names-both-eyes-together.md), [D67](../decisions/067-vergence-left-minus-right-signs.md) [D511](../decisions/511-eye-outputs-by-prefix-gaze-in-the-world.md)
+h > 0 is converging and v > 0 is the left eye higher. [D66](../decisions/066-conjugate-names-both-eyes-together.md), [D67](../decisions/067-vergence-left-minus-right-signs.md) [D516](../decisions/516-eye-outputs-by-prefix-gaze-in-the-world.md)
 
 ### 20.3 Who gives what
 
@@ -4307,7 +4343,7 @@ folder and its tests in its folder. What it builds on is the
 core's, for any plugin: the pupil and glint thresholds (`declare_pupil_threshold()`,
 `declare_glint_threshold()`), the 3D eye model `gaze.dpi` computes gaze with
 ([8.8.2](#882-a-signal-the-eye-model-computes-gaze-from)), the synthetic eyes' P4
-(`source.synthetic.p4`) and the rendered eyes' DPI camera (`source.rendered.setup` = `dpi`).
+(`source.synthetic.p4`) and the rendered eyes' DPI camera (the DPI plugin's rendered profile: its rig is the DPI bench's).
 [D114](../decisions/114-dpi-ships-with-openiris-2.md), [D115](../decisions/115-dpi-credit-only.md)
 
 ### 22.6 Building a plugin outside OpenIris 2
@@ -4328,7 +4364,7 @@ and tests, in seconds.
 3. **Licences [open]:** OpenIris 2's core has no licence yet; a plugin under the GPL that links it
    needs one compatible with the GPL (the old OpenIris's AGPL-3.0 is). DPI's code is written from a
    reading of Ryan's GPL-3.0 plugin. Which licence covers it, and OpenIris 2, is SPEC 19's licence
-   question ([SPEC 23.1](SPEC.md#231-in-this-specification) 4).
+   question ([SPEC 23.1](SPEC.md#231-in-this-specification) 3).
 4. **Who can build a plugin outside OpenIris 2:** the kit comes from a build, so while OpenIris 2's
    repository is private only people who can get it can use the kit (question 2 would change that).
 

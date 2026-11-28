@@ -161,7 +161,7 @@ definitions, [5.9](#59-overlays-samples-in-full)).
   whose role is `interface` makes its setting changes count as changes from the interface
   (`ChangeOrigin::Ui`), as the app's are today; other connections' stay remote changes.
   [D438](../decisions/438-a-connection-says-it-is-an-interface.md)
-  **As built:** the reply has `protocol`, `openiris` (the build), `host`, `system`, `now`, the
+  **As built:** the reply has `protocol`, `api` (the scripts' API, [8](#8-versions-and-compatibility)), `openiris` (the build), `host`, `system`, `now`, the
   connection's `client` number and its `role`; not the hash of the output definitions (each
   output's hash comes in `samples.layout`), and the app sends no `version` and doesn't check the
   protocol's ([8](#8-versions-and-compatibility)).
@@ -258,7 +258,7 @@ again. A rejected value is an error reply, shown as a notice, as now.
   "pipeline.pupil.threshold.left"], "adjust": [paths], "monitor_panels": ["horizontal",
   "vertical"], "values": {…}}`. `adjust` lists the subject parameters the steps declare (profiles
   don't add or hide any, UI-SPEC 8.3, [D374](../decisions/374-profiles-no-longer-choose-the-adjust.md)); `values` is what
-  reset goes back to: the profile's values, and the source's rig numbers.
+  reset goes back to: the profile's values.
 - **`monitor.panels {panels, axes}`** sets the panels for the session (saved with the profile), as
   `set_monitor_panels`, and their y axes (`{panel: {"span": fixed range, "center": fixed
   middle}}`, either or both; a panel not listed fits its data; checked, `monitor_axes_problem`);
@@ -654,7 +654,7 @@ the data at the end**. The remote API lets it download a session's files (*not b
 | Command | Returns |
 |---|---|
 | `recording.list` | The sessions in the recordings folder, newest first: folder name, when, how long, size, and whether it's being recorded |
-| `recording.files {folder}` | A session's files: name, kind (samples, events, sidecar, shapes, video, log), size |
+| `recording.files {folder}` | A session's files: name, kind (samples, events, sidecar, video, log), size |
 | `files.read {folder, file, offset, length}` | A piece of a file: `{"data": base64, "bytes", "size", "eof"}`, at most 4 MB per call |
 
 - **Only sessions in the recordings folder.** `folder` is a session's name from `recording.list`,
@@ -662,7 +662,7 @@ the data at the end**. The remote API lets it download a session's files (*not b
   being recorded can't be read until it stops.
 - **In pieces,** so a large file never holds the connection: other replies and notifications go
   out between pieces.
-- **For the data, not the videos.** Samples, events, the sidecar and the shapes file are small
+- **For the data, not the videos.** Samples, events and the sidecar are small
   (megabytes for an hour). Raw eye videos (gigabytes) can come the same way, slowly, but aren't the
   aim: the clients leave them out unless asked, and videos are better copied another way (a shared
   folder, a disk).
@@ -698,6 +698,10 @@ the data at the end**. The remote API lets it download a session's files (*not b
 - `remote.hello` replies with the **protocol version**, an integer that goes up when a change would
   break existing clients (adding commands or fields doesn't). The app refuses another version with a
   message naming both. *Not built:* the reply says `protocol` (1); the app doesn't check it yet.
+- It also replies with **`api`**, the integer of the scripts' API (the commands marked stable, the
+  notifications and the data channels, [interfaces.md](../interfaces.md)): it goes up only for a
+  change that breaks what is promised, and a script can require a minimum. `protocol` is the app's
+  and the engine's, `api` the scripts'.
 - The **output definitions hash** tells the client which outputs it can rebuild
   ([5.9](#59-overlays-samples-in-full)). Plugins the interface's build doesn't have are still
   listed and described: their descriptions come from the engine. *As built,* there's no such hash:

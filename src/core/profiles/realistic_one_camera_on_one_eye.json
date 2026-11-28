@@ -1,5 +1,5 @@
 {
-  "openiris2_profile": 1,
+  "openiris2_profile": 2,
   "name": "Realistic synthetic eyes, one camera on one eye",
   "description": "The rendered eyes with a single camera, on the right eye: a monocular tracker. The left eye isn't tracked. 60 Hz.",
   "source": {
@@ -16,13 +16,24 @@
     "gaze.eye_model"
   ],
   "settings": {
+    "pipeline.pupil.threshold": 40.0,
+    "rig.camera0.calibration": "typed",
+    "rig.camera0.focal_px": 1333.3333333333333,
+    "rig.camera0.pitch": 11.731003677229657,
+    "rig.camera0.sees": "right eye",
+    "rig.camera0.sensor_height": 480,
+    "rig.camera0.sensor_width": 640,
+    "rig.camera0.x": 68.93654271085457,
+    "rig.camera0.y": 31.5,
+    "rig.camera0.yaw": 180.0,
+    "rig.camera0.z": 12.155372436685123,
+    "rig.cameras": 1,
+    "rig.lights": "35.5 40.3 16.3 -160.679 31.5012 37",
     "source.rendered.camera0.roi.height": 240,
     "source.rendered.camera0.roi.width": 320,
     "source.rendered.camera0.roi.x": 180,
     "source.rendered.camera0.roi.y": 150,
-    "source.rendered.eye": "right",
     "source.rendered.frame_rate": 60.0,
-    "source.rendered.rig": "one eye",
     "subject.population": "le-grand"
   }
 }

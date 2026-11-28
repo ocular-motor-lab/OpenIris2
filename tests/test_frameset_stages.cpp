@@ -165,7 +165,7 @@ TEST_CASE("a frame-set stage reads the past and the models, as an eye stage does
 }
 
 TEST_CASE("a profile's frame-set stages are a list of names") {
-  Json p = {{"openiris2_profile", 1}, {"name", "x"}, {"pipeline", {{"frameset", {"face.mediapipe"}}}}};
+  Json p = {{"openiris2_profile", 2}, {"name", "x"}, {"pipeline", {{"frameset", {"face.mediapipe"}}}}};
   REQUIRE(validate_profile(p).empty());
   p["pipeline"]["frameset"] = "face.mediapipe";
   REQUIRE_FALSE(validate_profile(p).empty());

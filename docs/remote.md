@@ -37,7 +37,7 @@ main ones:
 | `status` | |
 | `version` | (none): `version`, `commit`, `dirty` and `build` of the program running |
 | `tracking.start`, `tracking.stop` | `pacing`: `"real_time"` or `"as_fast_as_possible"` |
-| `recording.start`, `recording.stop` | `name` |
+| `recording.start`, `recording.stop` | `name`; the camera videos are written as `recording.video_format` says (`avi` by default) |
 | `event.add` | `message`, `source` (who says it: a stimulus program's name): a `mark` in the log, on the frame it was made on while tracking, replayed there with the recording |
 | `settings.get`, `settings.set` | `path`, `value`. Subject parameters are per eye: `pipeline.pupil.threshold.left` and `.right`; the path without the eye sets both. Or `values`, `{path: value, …}`: several as one change, all applied or none (a group's parts, such as `eyes.left.x`, `.y`, `.width` and `.height`). `rig.cameras`, how many cameras the rig has, first makes the source again with that many (idle only, not while a file plays; a camera type's own limit refuses, with the reason, before anything changes) |
 | `settings.describe` | every setting as the interface shows it: path, label, type, default, range, units, help, live, preview (a subject parameter has one), per-eye `base` and `eye`, `typed` and `named` values, a group's `part` and its `group` (kind, label, parts), its `value` and the profile's (`profile`, null when the profile doesn't set it); with `version`, `schema` and `editing` |
@@ -100,10 +100,10 @@ Remote-only methods:
 
 | Method | Parameters | Effect |
 |---|---|---|
-| `remote.hello` | `client` (a name), `role` (`"interface"` for a user interface) | Says who connects. An interface's setting changes count as the interface's, other programs' as remote changes; both are always logged. Replies with `protocol` (1), `openiris` (the build: version and commit, as the `version` command gives them), `host`, `system`, `now` (the engine's clock), `client` (this connection's number, as notifications name it) and `role` (`interface` or `program`) |
+| `remote.hello` | `client` (a name), `role` (`"interface"` for a user interface) | Says who connects. An interface's setting changes count as the interface's, other programs' as remote changes; both are always logged. Replies with `protocol` (1: app and engine, [docs/interfaces.md](interfaces.md)), `api` (1: the scripts' API, which a script can require), `openiris` (the build: version and commit, as the `version` command gives them), `host`, `system`, `now` (the engine's clock), `client` (this connection's number, as notifications name it) and `role` (`interface` or `program`) |
 | `remote.subscribe` | `events`, `samples`, `settings`, `changes` (booleans), `status` (per second, 0 to 30), `decimate`, `outputs` (output IDs), `images` (see [Eye images](#eye-images)) | Notifications on this connection |
 | `remote.udp` | `host`, `port`, `outputs` (output IDs), or `enabled: false` | UDP sample push |
-| `remote.commands` | | The command list |
+| `remote.commands` | | The command list: for each, `name`, `help`, `allowed` (the states), `query` and `mark` (`stable`: the scripts' API, [docs/interfaces.md](interfaces.md); `changing`: any build may change it) |
 
 `outputs` are output IDs. When several steps produce one (two glint finders), a sample has each
 one's fields: the first step's with the plain names, the others' named after their step, as in

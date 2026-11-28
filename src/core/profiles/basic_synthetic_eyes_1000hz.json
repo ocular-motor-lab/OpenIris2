@@ -1,5 +1,5 @@
 {
-  "openiris2_profile": 1,
+  "openiris2_profile": 2,
   "name": "Basic synthetic eyes, 1000 Hz",
   "description": "Two synthetic cameras with exact ground truth, at the headline rate.",
   "source": {
@@ -16,7 +16,20 @@
     "gaze.eye_model"
   ],
   "settings": {
+    "rig.camera0.calibration": "typed",
+    "rig.camera0.focal_px": 571.1538461538462,
+    "rig.camera0.sensor_height": 240,
+    "rig.camera0.sensor_width": 320,
+    "rig.camera0.y": -31.5,
+    "rig.camera0.yaw": 180.0,
+    "rig.camera1.calibration": "typed",
+    "rig.camera1.focal_px": 571.1538461538462,
+    "rig.camera1.sensor_height": 240,
+    "rig.camera1.sensor_width": 320,
+    "rig.camera1.y": 31.5,
+    "rig.camera1.yaw": 180.0,
     "source.synthetic.frame_rate": 1000.0,
-    "source.synthetic.noise": 2.0
+    "source.synthetic.noise": 2.0,
+    "subject.population": "le-grand"
   }
 }

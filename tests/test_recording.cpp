@@ -169,11 +169,27 @@ TEST_CASE("every output's columns have names of their own") {
     INFO(c.name);
     REQUIRE(names.insert(c.name).second);
   }
-  for (const auto& sf : t.shapes()) REQUIRE(names.insert(sf.name).second);
   CHECK(has_column(t, "left_pupil_center_quality"));     // the pupil center says what its quality means
   CHECK_FALSE(has_column(t, "left_pupil_size_quality"));  // the size doesn't
-  CHECK_FALSE(has_column(t, "left_pupil_contour_radii"));  // geometry goes to the shapes file
-  CHECK(t.shapes().size() >= 2);
+  CHECK(has_column(t, "left_pupil_contour_status"));
+  CHECK_FALSE(has_column(t, "left_pupil_contour_radii_1"));  // a wildcard doesn't carry geometry
+
+  // Naming every output by its ID: geometry too, in columns of their own.
+  std::vector<std::string> named;
+  for (const OutputDef* d : OutputCatalog::instance().all()) named.push_back(d->id);
+  const SampleTable all(*layout, named, nlohmann::json::object());
+  std::set<std::string> all_names;
+  for (const auto& c : all.columns()) {
+    INFO(c.name);
+    REQUIRE(all_names.insert(c.name).second);
+  }
+  CHECK(has_column(all, "left_pupil_contour_radii_1"));
+  CHECK(has_column(all, "left_pupil_contour_radii_32"));
+  CHECK_FALSE(has_column(all, "left_pupil_contour_radii_33"));  // 32 angles, its setting's default
+  CHECK(has_column(all, "left_eyelids_outline_32_y"));          // a polygon: x and y of each point
+  CHECK(has_column(all, "eyes_embedding_values_256"));          // a vector: its values
+  CHECK(has_column(all, "left_pupil_contour_count"));
+  CHECK(has_column(all, "left_pupil_contour_origin_x"));
 }
 
 TEST_CASE("every sample row has one value per column") {
@@ -237,20 +253,35 @@ TEST_CASE("the record list, list sizes, and what the status says") {
   CHECK(c[column_index(t, "left_pupil_center_status")] == "held");
   CHECK(c[column_index(t, "left_pupil_center_x")] == "1.5000");
 
-  // Shapes: the contour, as origin x, origin y, then the radii.
+  // The contour: named by its ID, it is origin x, origin y, its count, then the radii.
+  const SampleTable named(*layout, {"oi/pupil/*", "oi/pupil/contour"}, {{"pipeline.pupil.angles", 4}});
+  CHECK_FALSE(has_column(only_pupil, "left_pupil_contour_radii_1"));  // "oi/pupil/*": not its radii
+  CHECK(has_column(named, "left_pupil_contour_radii_4"));
+  CHECK_FALSE(has_column(named, "left_pupil_contour_radii_5"));  // its setting says 4 angles
   auto& r = first->write(contour, 0, Status::Good);
   r.contour.origin = {50, 60};
   r.contour.count = 4;
   for (int i = 0; i < 4; ++i) r.contour.radii[static_cast<std::size_t>(i)] = 10.0F + static_cast<float>(i);
-  std::ostringstream shapes;
-  t.write_shapes(*first, shapes);
-  const std::string bytes = shapes.str();
-  REQUIRE(bytes.size() == 8 + 2 + 2 + 6 * sizeof(float));
-  std::uint16_t n = 0;
-  std::memcpy(&n, bytes.data() + 10, 2);
-  CHECK(n == 6);
-  float values[6];
-  std::memcpy(values, bytes.data() + 12, sizeof values);
-  CHECK(values[0] == 50.0F);
-  CHECK(values[5] == 13.0F);
+  named.row(*first, row);
+  c = cells(row);
+  CHECK(c[column_index(named, "left_pupil_contour_origin_x")] == "50.0000");
+  CHECK(c[column_index(named, "left_pupil_contour_origin_y")] == "60.0000");
+  CHECK(c[column_index(named, "left_pupil_contour_count")] == "4");
+  CHECK(c[column_index(named, "left_pupil_contour_radii_1")] == "10.0000");
+  CHECK(c[column_index(named, "left_pupil_contour_radii_4")] == "13.0000");
+  CHECK(c[column_index(named, "right_pupil_contour_radii_1")] == "NaN");  // not written
+
+  // And back: a recording gives its numbers to the sample (PLUGINS-SPEC 9.1).
+  auto again = SampleBlock::make(layout);
+  for (std::size_t k = 0; k < named.columns().size(); ++k) {
+    const std::string& name = named.columns()[k].name;
+    if (name == "left_pupil_contour_origin_x") named.write(k, 7, *again);
+    if (name == "left_pupil_contour_count") named.write(k, 2, *again);
+    if (name == "left_pupil_contour_radii_2") named.write(k, 9.5, *again);
+  }
+  named.row(*again, row);
+  c = cells(row);
+  CHECK(c[column_index(named, "left_pupil_contour_origin_x")] == "7.0000");
+  CHECK(c[column_index(named, "left_pupil_contour_radii_2")] == "9.5000");
+  CHECK(c[column_index(named, "left_pupil_contour_radii_3")] == "NaN");  // beyond the count
 }

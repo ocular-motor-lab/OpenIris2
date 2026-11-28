@@ -6,7 +6,7 @@
   "status": "draft",
   "quality": "How usable the frame is, 0 to 1, as the network rates it: low in a blink or when the eyes are hidden. Calibration weights frames by it.",
   "user": "Numbers a trained network computes from a picture of both eyes. They mean nothing by themselves; a calibration turns them into where the subject looks.",
-  "developer": "A feature vector (PLUGINS-SPEC 16.3): its meaning depends only on the network that made it, named by its file's SHA-256 in the sidecar's model_files and in the calibration model fitted on it, which refuses another network's numbers. From eyes.saccadejs (SaccadeJS eye-embedding 1.0.0: 128 numbers from a 144 x 36 strip spanning both eyes). Both eyes together, so one per frame set. Recorded in the shapes file.",
+  "developer": "A feature vector (PLUGINS-SPEC 16.3): its meaning depends only on the network that made it, named by its file's SHA-256 in the sidecar's model_files and in the calibration model fitted on it, which refuses another network's numbers. From eyes.saccadejs (SaccadeJS eye-embedding 1.0.0: 128 numbers from a 144 x 36 strip spanning both eyes). Both eyes together, so one per frame set. Recorded as numbered columns only when the record list names this output by its ID.",
   "fields": [
     {
       "id": "values",

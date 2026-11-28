@@ -1,5 +1,5 @@
 {
-  "openiris2_profile": 1,
+  "openiris2_profile": 2,
   "name": "Realistic synthetic eyes, one camera per eye",
   "description": "A physical eye model (Le Grand's eye, iris, lids, lashes) seen through goggles under an infrared LED, ray traced, with exact ground truth: the pupil through the cornea, P1 to P4, torsion. A camera on each eye, 60 Hz. Torsion from the iris once the 3D eye model is calibrated (Calibrate), and the lids.",
   "source": {
@@ -18,6 +18,26 @@
     "gaze.eye_model"
   ],
   "settings": {
+    "pipeline.pupil.threshold": 40.0,
+    "rig.camera0.calibration": "typed",
+    "rig.camera0.focal_px": 1333.3333333333333,
+    "rig.camera0.pitch": 11.731003677229657,
+    "rig.camera0.sensor_height": 480,
+    "rig.camera0.sensor_width": 640,
+    "rig.camera0.x": 68.93654271085457,
+    "rig.camera0.y": -31.5,
+    "rig.camera0.yaw": 180.0,
+    "rig.camera0.z": 12.155372436685123,
+    "rig.camera1.calibration": "typed",
+    "rig.camera1.focal_px": 1333.3333333333333,
+    "rig.camera1.pitch": 11.731003677229657,
+    "rig.camera1.sensor_height": 480,
+    "rig.camera1.sensor_width": 640,
+    "rig.camera1.x": 68.93654271085457,
+    "rig.camera1.y": 31.5,
+    "rig.camera1.yaw": 180.0,
+    "rig.camera1.z": 12.155372436685123,
+    "rig.lights": "35.5 -40.3 16.3 160.679 31.5012 37; 35.5 40.3 16.3 -160.679 31.5012 37",
     "source.rendered.camera0.roi.height": 300,
     "source.rendered.camera0.roi.width": 320,
     "source.rendered.camera0.roi.x": 140,
@@ -27,7 +47,6 @@
     "source.rendered.camera1.roi.x": 180,
     "source.rendered.camera1.roi.y": 90,
     "source.rendered.frame_rate": 60.0,
-    "source.rendered.rig": "one per eye",
     "subject.population": "le-grand"
   }
 }

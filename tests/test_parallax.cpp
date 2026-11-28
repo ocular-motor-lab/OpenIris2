@@ -11,6 +11,7 @@
 #include <functional>
 #include <thread>
 
+#include "rig_support.hpp"
 #include "openiris/calibration.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/eye_model.hpp"
@@ -89,6 +90,7 @@ TEST_CASE("parallax: each eye's own direction to a target, and where its line of
 
 TEST_CASE("parallax: the pupil regression on synthetic eyes, each eye's gaze and its point on the screen") {
   Tracker t;
+  test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil"})}});
   set(t, "calibration.gaze.pupil.settle", 0.3);
   set(t, "calibration.gaze.pupil.collect", 0.25);
@@ -340,8 +342,9 @@ TEST_CASE("where an eye's globe is and shows: the eye model, the head's pose and
     INFO(setup);
     Tracker t;
     REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
-    set(t, "source.rendered.setup", setup);
-    for (const int c : {0, 1}) t.commands().invoke("rig.reset", {{"camera", c}});  // the setup's cameras
+    RenderedEyeParams chosen;
+    chosen.setup = std::string(setup) == "desk" ? RenderedSetup::Desk : RenderedSetup::Goggles;
+    test::use_rig_of(t, RenderedEyeSource(chosen));  // the rig is the profile's: the setup's cameras and lights, by hand
     const RenderedEyeParams sensor;
     for (const int c : {0, 1}) {
       const std::string p = "source.rendered.camera" + std::to_string(c) + ".roi.";

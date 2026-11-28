@@ -4,7 +4,10 @@
 `openiris/rendered_eye.hpp`, `tests/test_rendered_eye.cpp`; its profiles in `src/core/profiles`,
 PLUGINS-SPEC 21.2). Its defaults: Le Grand's eye, goggles with a hot mirror as the camera, one LED
 below and temporal as the light, a realistic iris for torsion, eyelids and eyelashes, and presets
-for other cameras and lights. [D453](../decisions/453-rendered-eyes-ray-traced-le-grands-eye.md), [D154](../decisions/154-rendered-eyes-in-the-core.md)
+for other cameras and lights. **The source draws the rig's cameras and lights**
+([6.2](#62-the-rigs-cameras-and-lights), PLUGINS-SPEC 8.15): the presets below are what the tools
+and the tests draw with, and what the built-in profiles' rig values were made from.
+[D453](../decisions/453-rendered-eyes-ray-traced-le-grands-eye.md), [D154](../decisions/154-rendered-eyes-in-the-core.md)
 
 The synthetic eyes ([SPEC 20](SPEC.md#20-testing), `source.synthetic`) are flat drawings: a pupil,
 an iris and a sclera at fixed gray levels, and a glint placed by a formula. They are fast (1000 Hz
@@ -201,7 +204,7 @@ elevation and distance.
   the fundus's 7 % plus 1.1 × exp(−(γ / 2.5°)²) of the light, γ that angle (about 220 gray levels
   with *coaxial*). The other presets keep the pupil dark (about 20).
 
-**Presets** (`source.rendered.lights`). Offsets are from the camera's direction as seen from the eye,
+**Presets** (`RenderedEyeParams::lights`, for the tools and tests that draw without a tracker; the source draws the rig's lights, [6.2](#62-the-rigs-cameras-and-lights)). Offsets are from the camera's direction as seen from the eye,
 by an angle *a* that depends on the setup (goggles 14°, headset 8°, desk 10°, DPI 16°), mirrored
 between the eyes so "temporal" stays temporal. The distance and the disc are the setup's too:
 goggles and headset 40 mm and 1.5 mm, desk 480 mm and 6 mm (beside the camera), DPI 300 mm and
@@ -213,7 +216,7 @@ goggles and headset 40 mm and 1.5 mm, desk 480 mm and 6 mm (beside the camera), 
 | `two` | 2 | *a* below the camera, *a* nasal and *a* temporal |
 | `ring` | 4 | 1.07 *a* above, below, nasal and temporal of the camera |
 | `coaxial` | 1 | 1.5° below the camera, at its distance, beside the lens: a bright pupil |
-| `custom` | 0–4 | `source.rendered.camera<N>.led<k>.azimuth`, `.elevation`, `.distance`, and `.leds`, discs of `led_radius` |
+| `custom` | 0–4 | each camera's `RenderedCameraParams::led` and `leds`, discs of `led_radius` |
 
 ## 6. Camera
 
@@ -225,7 +228,7 @@ seeing the eye through a **hot mirror** sees a mirrored image: it is rendered as
 mirror image of its position (its virtual position, in front of the eye), with the image flipped
 left to right. No lens distortion.
 
-**Presets** (`source.rendered.setup`); azimuth and elevation are where the camera is, as seen from
+**Presets** (`RenderedEyeParams::setup`, for the tools and tests that draw without a tracker; the source draws the rig's cameras, [6.2](#62-the-rigs-cameras-and-lights)); azimuth and elevation are where the camera is, as seen from
 the eye (the calibration's `calibration.eye.camera_azimuth` and `camera_elevation`), distance from
 the center of rotation:
 
@@ -235,32 +238,50 @@ the center of rotation:
 | `headset` | direct, from below | 45 mm | −30° | 20° temporal | 2.5 mm | 3 µm | ≈ 22 px/mm |
 | `desk` | direct (chin rest) | 500 mm | −15° | 4° nasal | 50 mm | 5.5 µm | ≈ 18 px/mm |
 | `dpi` | direct, straight ahead | 380 mm | 0° | 0° | 50 mm | 3.45 µm | ≈ 39 px/mm |
-| `custom` | `camera<N>.mirror` | `camera<N>.distance` | `.elevation` | `.azimuth` | `.focal_length` | `.pixel_size` | |
+| `custom` | `RenderedCameraParams::mirror` | `.distance` | `.elevation` | `.azimuth` | `.focal_length` | `.pixel_size` | |
 
-The sensor is 640 × 480 by default (`width`, `height`), with a hardware ROI, exposure and gain
+The sensor is 640 × 480 by default (`width`, `height`; the rig's `sensor_width` and `sensor_height` give a camera its own), with a hardware ROI, exposure and gain
 per camera as in the synthetic source.
 
 ### 6.1 Rigs
 
-How many cameras, and which eyes each sees (`source.rendered.rig`), for trying the tracker's
-views ([PLUGINS-SPEC 19](PLUGINS-SPEC.md)) on every arrangement it has to handle:
+How many cameras, and which eyes each sees (`RenderedEyeParams::rig` and `rig_eye`, for the tools and tests; the rig's `rig.cameras` and `sees` in a tracker),
+for trying the tracker's views ([PLUGINS-SPEC 19](PLUGINS-SPEC.md)) on every arrangement it has to handle:
 
 | Rig | Cameras | What each sees |
 |---|---|---|
 | `one per eye` (default) | 2 | camera0 the left eye, camera1 the right, placed by the setup |
-| `one eye` | 1 | the eye `source.rendered.eye` says (default right), placed by the setup |
+| `one eye` | 1 | the eye `rig_eye` says (default right), placed by the setup |
 | `both eyes` | 1 | both eyes, the subject's left eye on the right half of the image (the camera faces the subject) |
 | `three per eye` | 6 | camera0–2 the left eye, camera3–5 the right: the setup's camera, one 20° temporal of it and one 20° nasal |
 | `five cameras` | 5 | on a bar 50 cm away and 15° below the eyes, one LED above its middle: camera0 in the middle sees both eyes; camera1 and camera2 in front of the left and right eye, close-ups of the pupil; camera3 and camera4 10° temporal of the left and right eye, the whole eye. Six views |
 
 A camera that sees **both eyes** is placed from the point midway between the eyes' centers of
-rotation (`source.rendered.ipd` apart, 63 mm by default) instead of from one eye: on the midline,
+rotation (`ipd` apart, 63 mm by default) instead of from one eye: on the midline,
 55 cm away, 15° below, a 30 mm lens on 5.5 µm pixels (about 0.1 mm per pixel: both eyes fit on a
 1280-pixel sensor), its lights beside it (the `custom` setup and lights apply as for the other
 rigs, from the midpoint). It is rendered as two scenes on one sensor: each half of the image is
 traced in its eye's frame, so each eye is exact and the halves meet at the midline, where there
 is only skin; the face's texture is continuous across. Each eye's iris, lids and lashes are its
 own whatever camera sees it, so the three cameras of an eye see the same eye.
+
+### 6.2 The rig's cameras and lights
+
+A tracker's rendered source keeps no arrangement of its own (PLUGINS-SPEC 8.15). The rig's settings (`rig.*`: the profile's) say how many
+cameras there are and where the lights are, and the source is **handed them once, as a value, when it is opened (Start)**
+(`RenderedEyeSource::open`, `hand_rig`); it draws what it was given until the next Start, so changing the rig while tracking moves what
+the engine believes and never what the cameras see (a test that wants truth and belief apart sets the rig, starts, then changes it). Each
+camera is drawn from its **pose** (`rig.camera<N>.x`, `y`, `z`, `yaw`, `pitch`, `roll` and the mirror: where it is in the rig's frame, from the
+point between the eyes), its **lens** (`focal_px` on the renderer's 6 µm pixel; the principal point is the sensor's center and there is no
+distortion), its **sensor** (`sensor_width`, `sensor_height`; `source.rendered.width` and `height` for a camera that gives none), and **which
+eyes it draws** (`rig.camera<N>.sees`: the left eye, the right eye, both eyes, the left on the right half of its image; a camera that sees
+anything else shows the sensor's noise on black). The eyes are the subject's: `subject.population` and the `source.rendered.*` eye, look and
+movement settings, `ipd` and the head's place, so the subject sits where its eyes are in the rig whatever the rig expected. **Every camera
+draws every light of the rig** (`rig.lights`, up to 8, discs of `led_radius`, the lights' power `led_power` shared among them, each light with its own axis (its yaw and pitch) and beam fixed in the rig: what it lights, and the brightness of its reflections, follow the angle to its axis, cos^n with half at the beam, 37° by default, and none behind it), where the
+presets above give each camera its own; the rig has at most 8 cameras and 8 lights, and a rig with more lights is refused at Start with
+the number. What the rig calls fixed to the head or the world is the engine's belief and doesn't move the simulation. The camera's own
+settings (`source.rendered.camera<N>.roi.*`, `exposure`, `gain`), the frame rate, the noise and the blur stay the source's. The preview
+of the Rig tab (`rig.preview`) draws one camera of the rig the same way.
 
 The **five cameras** stand on a bar below the eyes, the way a remote tracker sits under a display:
 15° below them as they see it, the cameras in front of them 500 mm from their centers of rotation
@@ -375,23 +396,18 @@ of a frame it received: `RenderedEyeSource::truth(camera, frame_number)`.
 ## 10. The source and its settings
 
 `source.rendered` (command and profile source type `rendered`, the core's), class
-`RenderedEyeSource`. Two
-cameras, one eye each, unless the rig says otherwise ([6.1](#61-rigs)): its views give a camera
-that sees both eyes a half each. Like the synthetic source: hardware timestamps, a movable ROI, exposure and
+`RenderedEyeSource`. As many cameras as the rig has, drawn as the rig says ([6.2](#62-the-rigs-cameras-and-lights)); two, one eye each, when it
+is made with no count: its views give a camera that sees both eyes a half each. Like the synthetic source: hardware timestamps, a movable ROI, exposure and
 gain, `grab_full_frame()` for centering the ROI, `subject()` for calibration (the simulated subject the targets are shown to).
 
 | Setting (`source.rendered.`) | Default | |
 |---|---|---|
 | `frame_rate` | 60 Hz | Applies at start |
-| `width`, `height` | 640, 480 px | The sensor. Apply at start |
-| `rig` | `one per eye` | The cameras ([6.1](#61-rigs)). Applies at start |
-| `eye` | `right` | The eye of a `one eye` rig |
-| `ipd` | 63 mm | Between the eyes' centers of rotation, for a camera that sees both |
+| `width`, `height` | 640, 480 px | The sensor of a camera whose rig entry gives none. Apply at start |
+| `ipd` | 63 mm | Between the subject's eyes' centers of rotation (the rig's cameras and lights stay where the rig puts them) |
 | `head_x`, `head_y`, `head_z` | 0 mm | Where the subject's head sits from where the rig expects it: forward, to the left, up (PLUGINS-SPEC 8.12); the cameras and lights stay put |
 | `head_roll` | 0° | The subject's head rolled, right ear down +, rigidly: one eye higher than the other, and the eyes, their lids and the skin rolled against the rig. The eyes turn in the head's frame (the truth's angles are the head's); one looking at a target turns to it in the head rolled [D180](../decisions/180-eye-model-one-chain-of-poses.md) |
 | `eyes_wider` | 0 mm | How much farther apart the subject's eyes are than `ipd` |
-| `setup` | `goggles` | Camera preset ([6](#6-camera)) |
-| `lights` | `one` | Light preset ([5](#5-lights)) |
 | `noise` | 2 gray levels | Sensor noise |
 | `blur` | 0.5 px | The optics' blur, σ |
 | `samples` | 4 | Rays per side at edges (1 to 8) |
@@ -407,16 +423,16 @@ gain, `grab_full_frame()` for centering the ROI, `subject()` for calibration (th
 | `blinks` | 0 per minute | |
 | `lashes` | on | |
 | `iris_seed` | 1 | Which iris |
-| `led_power`, `led_radius` | 1, 1.5 mm | Brightness of all the LEDs together; the discs' size for custom lights or a custom setup |
-| `camera<N>.mirror`, `.distance`, `.azimuth`, `.elevation`, `.roll`, `.focal_length`, `.pixel_size` | the goggles | Used when `setup` is `custom` |
-| `camera<N>.leds`, `.led<k>.azimuth`, `.elevation`, `.distance` | the `one` preset | Used when `lights` is `custom` |
-| `camera<N>.roi.*`, `.exposure`, `.gain` | whole sensor, 0.8 ms, 0 dB | As every camera source |
+| `led_power`, `led_radius` | 1, 1.5 mm | Brightness of all the lights together; the discs' size |
+| `camera<N>.roi.*`, `.exposure`, `.gain` | whole sensor, 0.8 ms, 0 dB | As every camera source, for each of the rig's up to 8 cameras |
 
-Changing the setup or the lights is a choice among presets; their geometry is in code
-(`rendered_rig()`), and the `camera<N>.*` settings apply only when the choice is `custom`.
+The cameras' places and lenses and the lights are not settings of the source: they are the rig's ([6.2](#62-the-rigs-cameras-and-lights)).
+The presets' geometry is in code (`rendered_rig()`, `rendered_camera_rig()`, `RenderedEyeSource::rig_shared()`), for the tools and the tests.
 
 **Built-in profiles**, one per rig, with the standard infrared pipeline (`pupil.centroid.approx`,
-`glints.blob`, `pupil.centroid`) and the eye-model calibration started from the camera's geometry:
+`glints.blob`, `pupil.centroid`) and the eye-model calibration started from the camera's geometry; each carries its rig's values
+(`rig.cameras`, `rig.camera<N>.*`, `rig.lights`), written once from the presets of the table's rig, and `led_radius` where the preset's
+discs are not 1.5 mm:
 
 | Profile | Rig | Rate | Hardware ROI | Calibration starts at |
 |---|---|---|---|---|

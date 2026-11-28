@@ -16,6 +16,7 @@
 #include <nlohmann/json.hpp>
 
 #include "openiris/eye_model.hpp"
+#include "openiris/eye_places.hpp"
 #include "openiris/playback.hpp"
 #include "openiris/component_catalog.hpp"
 #include "openiris/rig.hpp"
@@ -60,13 +61,85 @@ TEST_CASE("rig: the pixel size at the eye comes from the focal length in pixels 
   s.focal_px = CameraRig::focal_px_for(0.0693, 40);
   CHECK_THAT(s.mm_per_px(40), WithinAbs(0.0693, 1e-12));
   CHECK_THAT(eye_view(default_camera_rig(0, 0.07), 0).mm_per_px, WithinAbs(0.07, 1e-12));
-  // The rig's lights read back as written: mm from the point between the eyes.
+  // The rig's lights read back as written: mm from the point between the eyes, where each points (yaw and pitch, as a camera's) and its beam.
   std::vector<RigLight> lights;
-  REQUIRE(parse_lights("40 14 24; 40 -46 24", lights));
+  REQUIRE(parse_lights("40 14 24 165 -20 37; 40 -46 24 -165 -20 30", lights));
   REQUIRE(lights.size() == 2);
   CHECK(lights[1].y == -46);
-  CHECK(lights_text(lights) == "40 14 24; 40 -46 24");
+  CHECK(lights[1].beam == 30);
+  CHECK(lights_text(lights) == "40 14 24 165 -20 37; 40 -46 24 -165 -20 30");
   CHECK_FALSE(parse_lights("1 2", lights));
+  CHECK_FALSE(parse_lights("40 14 24", lights));            // a light has its direction and its beam too
+  CHECK_FALSE(parse_lights("40 14 24 165 -20 0", lights));  // a beam of 1 to 89 degrees
+  CHECK_FALSE(parse_lights("40 14 24 165 -20 90", lights));
+  CHECK_FALSE(parse_lights("40 14 24 165 -20 37 1", lights));
+}
+
+TEST_CASE("rig: a light points as a camera does, and a light added by hand is aimed at the nearer eye") {
+  // Yaw 180 and pitch 0 face the subject: toward -x; yaw + turns to the subject's right (+y), pitch + up (-z).
+  RigLight l;
+  CHECK_THAT(light_axis(l).x, WithinAbs(-1, 1e-12));
+  l.yaw = 90;
+  CHECK_THAT(light_axis(l).y, WithinAbs(1, 1e-12));
+  l.yaw = 180;
+  l.pitch = 30;
+  CHECK_THAT(light_axis(l).z, WithinAbs(-0.5, 1e-12));
+  // Aimed at a point: its axis passes through it.
+  const Vec3 target{.x = 0, .y = -31.5, .z = 0};
+  const RigLight aimed = light_aimed_at(40, -46, 24, target);
+  const Vec3 axis = light_axis(aimed);
+  const double dx = target.x - 40, dy = target.y + 46, dz = target.z - 24, n = std::sqrt(dx * dx + dy * dy + dz * dz);
+  CHECK_THAT(axis.x, WithinAbs(dx / n, 1e-9));
+  CHECK_THAT(axis.y, WithinAbs(dy / n, 1e-9));
+  CHECK_THAT(axis.z, WithinAbs(dz / n, 1e-9));
+  CHECK(aimed.beam == kDefaultLightBeamDeg);
+  // One added by hand: at the nearer of the eyes' usual pupils (the left eye is at -y).
+  for (const double y : {-40.0, 40.0}) {
+    const RigLight added = light_aimed_at_nearest_eye(35, y, 16);
+    const Vec3 eye = aim_place(y < 0 ? AimAt::LeftEye : AimAt::RightEye);
+    const Vec3 a = light_axis(added);
+    const double ex = eye.x - 35, ey = eye.y - y, ez = eye.z - 16, en = std::sqrt(ex * ex + ey * ey + ez * ez);
+    CHECK_THAT(a.x, WithinAbs(ex / en, 1e-9));
+    CHECK_THAT(a.y, WithinAbs(ey / en, 1e-9));
+    CHECK_THAT(a.z, WithinAbs(ez / en, 1e-9));
+  }
+}
+
+TEST_CASE("rig: the interface's aim options are angles: what they fill in, and which one stored angles read as") {
+  const Vec3 at{.x = 40, .y = -46, .z = 24};
+  // Each option is the yaw and pitch that point from the place at the typical head's left eye, right eye, or the point between the eyes.
+  const EyePlaces usual = usual_eye_places();
+  CHECK(aim_place(AimAt::LeftEye).y == usual[0].y);
+  CHECK(aim_place(AimAt::RightEye).y == usual[1].y);
+  CHECK(aim_place(AimAt::Between).x == EyeShape{}.pupil_distance_mm);  // the pupils', as a camera facing an eye aims
+  CHECK(aim_place(AimAt::LeftEye).x == EyeShape{}.pupil_distance_mm);
+  for (const AimAt target : {AimAt::LeftEye, AimAt::RightEye, AimAt::Between}) {
+    const AimAngles a = aim_angles(at, aim_place(target));
+    // What is stored is these two numbers, and reading them back finds the option, also when they were written rounded or a turn apart.
+    CHECK(aim_target_of(at, a.yaw, a.pitch) == target);
+    CHECK(aim_target_of(at, std::round(a.yaw * 100) / 100, std::round(a.pitch * 100) / 100) == target);
+    CHECK(aim_target_of(at, a.yaw - 360, a.pitch) == target);
+  }
+  // Another angle is a custom one, and so is the same angle from another place (moving the light changes what it points at).
+  const AimAngles left = aim_angles(at, aim_place(AimAt::LeftEye));
+  CHECK_FALSE(aim_target_of(at, left.yaw + 3, left.pitch).has_value());
+  CHECK_FALSE(aim_target_of({.x = 40, .y = 0, .z = 24}, left.yaw, left.pitch).has_value());
+  // Nearer: a light on the left of the head is at the left eye, one on the right at the right eye.
+  CHECK(nearer_eye({.x = 35, .y = -40, .z = 16}) == AimAt::LeftEye);
+  CHECK(nearer_eye({.x = 35, .y = 40, .z = 16}) == AimAt::RightEye);
+  // A camera facing an eye (camera_facing, what a camera starts as) reads as that option, and its aim is the same computation.
+  for (const int eye : {0, 1, 2}) {
+    const CameraRig r = default_camera_rig(eye);
+    const AimAt want = eye == 0 ? AimAt::LeftEye : eye == 1 ? AimAt::RightEye : AimAt::Between;
+    CHECK(aim_target_of({.x = r.x, .y = r.y, .z = r.z}, r.yaw, r.pitch) == want);
+  }
+  const CameraRig below = camera_facing(CameraRig{}, usual_eye_places()[0], 70, 20, -15);
+  CHECK(aim_target_of({.x = below.x, .y = below.y, .z = below.z}, below.yaw, below.pitch) == AimAt::LeftEye);
+  CHECK(aim_target_of({.x = CameraRig{}.x, .y = CameraRig{}.y, .z = CameraRig{}.z}, CameraRig{}.yaw, CameraRig{}.pitch) == AimAt::Between);
+  // Facing the target from where it is: the angles a camera has with no direction (180 and 0).
+  const AimAngles here = aim_angles(aim_place(AimAt::Between), aim_place(AimAt::Between));
+  CHECK(here.yaw == 180);
+  CHECK(here.pitch == 0);
 }
 
 TEST_CASE("rig: a camera's pose, seen from each eye: its own side and distance (PLUGINS-SPEC 8.14)") {
@@ -95,15 +168,16 @@ TEST_CASE("rig: a camera's pose, seen from each eye: its own side and distance (
   CHECK_THAT(one.camera_place.elevation, WithinAbs(-15, 1e-9));
 }
 
-TEST_CASE("rig: sources that know their geometry give it") {
+TEST_CASE("rig: the built-in profiles carry the geometry of their camera type") {
   Tracker t;
   // The synthetic eyes: through a mirror, 150 px per unit sine of a 10.4 mm pupil sphere.
+  REQUIRE(t.load_profile("Basic synthetic eyes, 1000 Hz").empty());
   const CameraRig synthetic = camera_rig(*t.settings().snapshot(), 0);
   CHECK(synthetic.mirror);
   CHECK(synthetic.head_fixed);
   CHECK_THAT(eye_view(synthetic, 0).mm_per_px, WithinAbs(10.4 / 150, 1e-9));  // 50 mm in front of the left eye
   // The rendered goggles: through a hot mirror, 70 mm, 10° below, an 8 mm lens on 6 µm pixels.
-  t.load_profile("Realistic synthetic eyes, one camera per eye");
+  REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
   const CameraRig goggles = camera_rig(*t.settings().snapshot(), 0);
   CHECK(goggles.mirror);
   CHECK(goggles.head_fixed);
@@ -115,10 +189,8 @@ TEST_CASE("rig: sources that know their geometry give it") {
   CHECK(lights.lights_head_fixed);
   for (const auto& l : lights.lights) CHECK(l.x > 20);
   CHECK(lights.lights[0].y * lights.lights[1].y < 0);  // one by each eye
-  // The DPI camera's bench (the rendered source's DPI setup): facing the eye, on the world.
-  t.commands().invoke("settings.set", {{"path", "source.rendered.setup"}, {"value", "dpi"}});
-  t.commands().invoke("settings.set", {{"path", "source.rendered.lights"}, {"value", "one"}});
-  t.commands().invoke("source.rendered");  // the source again, with that setup's rig
+  // The DPI camera's bench (the DPI plugin's rendered profile): facing the eye, on the world.
+  REQUIRE(t.load_profile("Synthetic DPI rig (realistic)").empty());
   const CameraRig dpi = camera_rig(*t.settings().snapshot(), 0);
   CHECK_FALSE(dpi.mirror);
   CHECK_FALSE(dpi.head_fixed);
@@ -131,13 +203,13 @@ TEST_CASE("rig: sources that know their geometry give it") {
 TEST_CASE("rig: what the cameras share is the profile's, and a preview shows what a camera would see") {
   {
     Tracker t;
-    t.commands().invoke("settings.set", {{"path", kRigLights}, {"value", "45 30 -20; 45 -30 -20"}});
+    t.commands().invoke("settings.set", {{"path", kRigLights}, {"value", "45 30 -20 180 0 37; 45 -30 -20 180 0 37"}});
     CHECK(rig_shared(*t.settings().snapshot()).lights.size() == 2);
     const auto changes = t.unsaved_changes();
     CHECK(std::find(changes.begin(), changes.end(), std::string(kRigLights)) != changes.end());
     t.commands().invoke("rig.reset");  // as the profile has it: none
     CHECK(rig_shared(*t.settings().snapshot()).lights.empty());
-    t.commands().invoke("settings.set", {{"path", kRigLights}, {"value", "45 30 -20; 45 -30 -20"}});
+    t.commands().invoke("settings.set", {{"path", kRigLights}, {"value", "45 30 -20 180 0 37; 45 -30 -20 180 0 37"}});
   }
   Tracker t;
   CHECK(rig_shared(*t.settings().snapshot()).lights.empty());  // nothing kept on this computer
@@ -160,7 +232,7 @@ TEST_CASE("rig: what the cameras share is the profile's, and a preview shows wha
   CHECK_THROWS_AS(t.commands().invoke("rig.preview", {{"camera", 0}}), CommandError);
 }
 
-TEST_CASE("rig: the profile's, saved and loaded with it; where a profile gives none, the source's (PLUGINS-SPEC 8.9)") {
+TEST_CASE("rig: the profile's, saved and loaded with it; where a profile gives none, the declared default (PLUGINS-SPEC 8.15)") {
   const fs::path dir = temp_folder("rig-profiles");
   {
     Tracker t;
@@ -169,10 +241,10 @@ TEST_CASE("rig: the profile's, saved and loaded with it; where a profile gives n
     t.commands().invoke("settings.set", {{"path", "rig.camera0.x"}, {"value", 62.0}});
     const auto changes = t.unsaved_changes();
     CHECK(std::find(changes.begin(), changes.end(), std::string("rig.camera0.x")) != changes.end());
-    // The rig the settings say, in their snapshot; where it came from is listed for the interfaces
-    // (PLUGINS-SPEC 8.14): the profile's.
+    // The rig the settings say, in their snapshot; whether every camera is known is listed for the interfaces (PLUGINS-SPEC 8.14).
     const Json listed = t.calibration_list();
-    CHECK(listed["rig"]["origin"] == "the profile's");
+    CHECK(listed["rig"].contains("known"));
+    CHECK_FALSE(listed["rig"].contains("origin"));
     CHECK_FALSE(listed.contains("given"));
     CHECK(t.settings().snapshot()->rig().camera(0).x == 62.0);
     // Saved with the profile.
@@ -181,10 +253,9 @@ TEST_CASE("rig: the profile's, saved and loaded with it; where a profile gives n
       std::ifstream saved(dir / "Mine.json");
       CHECK(Json::parse(saved)["settings"]["rig.camera0.x"] == 62.0);
     }
-    // A profile with no rig of its own: the source's.
+    // A profile with no value for it: the declared default.
     t.load_profile("Basic synthetic eyes, 250 Hz, noisy");
     CHECK(number(t, "rig.camera0.x") == 50.0);
-    CHECK(t.calibration_list()["rig"]["origin"] == "the source's");
     // Loaded with it.
     t.load_profile("Mine");
     CHECK(number(t, "rig.camera0.x") == 62.0);
@@ -260,7 +331,7 @@ TEST_CASE("rig: the settings' snapshot holds the rig, decoded again only when a 
   const Json outputs = t.source_contract()["outputs"];
   CHECK_FALSE(std::any_of(outputs.begin(), outputs.end(), [](const Json& o) { return o["id"] == "oi/model/camera"; }));
   // A part per camera, the lights copied into each.
-  t.settings().set(kRigLights, std::string("40 -14 -24; 40 46 -24"));
+  t.settings().set(kRigLights, std::string("40 -14 -24 180 0 37; 40 46 -24 180 0 37"));
   const auto first = t.settings().snapshot();
   const Rig& rig = first->rig();
   REQUIRE(rig.cameras.size() == 2);
@@ -321,44 +392,12 @@ TEST_CASE("rig: a camera's mounting rotation is a setting, kept by the rig, and 
   CHECK_FALSE(oi::from_json(bad, back));
 }
 
-TEST_CASE("rig: the lights are the rendered setup's that was chosen before tracking started, the desk's after the goggles' and back",
-          "[rendered]") {
-  // What the cameras share (the lights) can only change while idle. Starting syncs the rig while idle; once it is starting the
-  // lights were refused and a changed setup kept the old ones (2026-11-23 to 2026-11-25: the desk's grid was fitted with the goggles'
-  // lights, 35 mm from the eye instead of 480, and its slip and gaze followed wrong). Nothing is rendered or waited for here.
-  Tracker t;
-  REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
-  std::vector<std::vector<RigLight>> seen;
-  for (const char* setup : {"goggles", "desk", "goggles"}) {
-    INFO(setup);
-    t.commands().invoke("settings.set", {{"path", "source.rendered.setup"}, {"value", setup}});
-    for (const int camera : {0, 1}) t.commands().invoke("rig.reset", {{"camera", camera}});  // each camera's own pose: not the lights
-    t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
-    const auto want = t.source()->rig_shared();
-    REQUIRE(want);
-    REQUIRE_FALSE(want->lights.empty());
-    const RigShared got = rig_shared(*t.settings().snapshot());
-    REQUIRE(got.lights.size() == want->lights.size());
-    for (std::size_t i = 0; i < got.lights.size(); ++i) {
-      CHECK_THAT(got.lights[i].x, WithinAbs(want->lights[i].x, 1e-6));
-      CHECK_THAT(got.lights[i].y, WithinAbs(want->lights[i].y, 1e-6));
-      CHECK_THAT(got.lights[i].z, WithinAbs(want->lights[i].z, 1e-6));
-    }
-    CHECK(got.lights_head_fixed == want->lights_head_fixed);
-    seen.push_back(got.lights);
-    t.commands().invoke("tracking.stop");
-  }
-  // The setups' lights are not the same ones: goggles' at the eyes (about 35 mm), the desk's by its cameras (about 430 mm).
-  CHECK(seen[1].front().x > seen[0].front().x + 100.0);
-  CHECK(seen[2].front().x == seen[0].front().x);
-}
-
 TEST_CASE("rig: the lights change while tracking; a fit on the glints is forgotten when a person changes them, a fit on the pupil is not") {
   Tracker t;
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 10.0));
   // Live (the PI, 2026-11-25): two lights where one was, while frames come.
-  CHECK(t.settings().set("rig.lights", Value{std::string("35 40 -16; 35 -40 -16")}, ChangeOrigin::Code).empty());
+  CHECK(t.settings().set("rig.lights", Value{std::string("35 40 -16 180 0 37; 35 -40 -16 180 0 37")}, ChangeOrigin::Code).empty());
   CHECK(t.settings().snapshot()->rig().shared.lights.size() == 2);
   CHECK(t.settings().set("rig.lights_fixed_to", Value{std::string("world")}, ChangeOrigin::Code).empty());
   CHECK_FALSE(t.settings().snapshot()->rig().shared.lights_head_fixed);
@@ -370,15 +409,15 @@ TEST_CASE("rig: the lights change while tracking; a fit on the glints is forgott
   };
   // Fitted on the pupil alone: it doesn't depend on the lights.
   eye_model_with("pupil");
-  CHECK(t.settings().set("rig.lights", Value{std::string("35 40 -16")}, ChangeOrigin::Ui).empty());
+  CHECK(t.settings().set("rig.lights", Value{std::string("35 40 -16 180 0 37")}, ChangeOrigin::Ui).empty());
   CHECK(t.models().get(out::ModelEye::kId));
   // Fitted on the pupil-to-glint vector, made with the other lights: forgotten, said in the events.
   eye_model_with("pupil-glint");
-  CHECK(t.settings().set("rig.lights", Value{std::string("35 40 -16; 35 -40 -16")}, ChangeOrigin::Ui).empty());
+  CHECK(t.settings().set("rig.lights", Value{std::string("35 40 -16 180 0 37; 35 -40 -16 180 0 37")}, ChangeOrigin::Ui).empty());
   CHECK_FALSE(t.models().get(out::ModelEye::kId));
   // A source's own change (Code) isn't a person's: nothing is forgotten.
   eye_model_with("pupil-glint");
-  CHECK(t.settings().set("rig.lights", Value{std::string("35 40 -16")}, ChangeOrigin::Code).empty());
+  CHECK(t.settings().set("rig.lights", Value{std::string("35 40 -16 180 0 37")}, ChangeOrigin::Code).empty());
   CHECK(t.models().get(out::ModelEye::kId));
   t.commands().invoke("tracking.stop");
 }
@@ -393,7 +432,7 @@ TEST_CASE("settings: a simulator's world is flagged and sectioned, its camera's 
     }
     return Json();
   };
-  for (const char* world : {"source.rendered.noise", "source.rendered.kappa", "source.rendered.head_x", "source.rendered.setup", "source.rendered.lashes"}) {
+  for (const char* world : {"source.rendered.noise", "source.rendered.kappa", "source.rendered.head_x", "source.rendered.ipd", "source.rendered.lashes"}) {
     INFO(world);
     const Json s = find(world);
     REQUIRE(s.is_object());

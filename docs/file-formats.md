@@ -7,17 +7,17 @@ rewritten with a summary when it stops.
 ```
 <participant>_<name>_<date-time>/
   <name>_samples.tsv     one row per tracked frame set
-  <name>_samples.json    sidecar: software, plugins, source, columns, shapes, outputs, conventions,
+  <name>_samples.json    sidecar: software, plugins, source, columns, outputs, conventions,
                          settings, the analysis steps, the calibration record's name and hash, summary
   <name>_events.tsv      what the pipeline found: saccades, blinks… (the types the record list has)
   <name>_log.jsonl       the log while recording: marks, settings edits, calibration, the program's
                          own lines (one JSON object a line)
   <name>_frames.tsv      timing of every recorded frame, per camera
-  <name>_shapes.bin      geometry: contours, outlines (optional, recording.shapes)
-  <name>_cam0.oivid      raw frames of camera 0 (one file per camera)
-  <name>_cam1.oivid
-  <name>_cam0.avi        or uncompressed AVI (recording.video_format avi): opens everywhere
-  <name>_cam0.mkv        standard videos of the same frames (optional): FFV1, lossless,
+  <name>_cam0.avi        raw frames of camera 0 (one file per camera): uncompressed AVI, the
+  <name>_cam1.avi          default (recording.video_format avi); opens everywhere
+  <name>_cam0.oivid      or OpenIris's own compressed frames (recording.video_format oivid), for
+                         cameras faster than the disk takes uncompressed; changing (below)
+  <name>_cam0.mkv        or standard videos of the same frames: FFV1, lossless,
   <name>_cam0.mp4          or H.264, for viewing; made by openiris2-convert or while recording
   <name>_calibration.json  the calibration record in effect when it started (the last section)
 ```
@@ -39,9 +39,9 @@ All binary values are little-endian (every supported platform is).
 | `session`, `started`, `finished` | The session's name; local times it started and stopped. A recording cut short (a crash) has no `finished` |
 | `conventions` | Units, axes and signs ([SPEC 9](spec/SPEC.md#9-coordinate-conventions)) |
 | `source` | Its `name`, `cameras` (each one's `index`, `name`, `role`, `width`, `height`, `frame_rate`), `eyes`, `views` and `capabilities` |
-| `columns`, `column_names`, `shapes` | The samples file's columns, how they're named, and the shapes file's shapes (below) |
+| `columns`, `column_names` | The samples file's columns and how they're named |
 | `settings` | Every setting's value when recording started |
-| `files` | The data files' names (`shapes` null when there's none) and the camera videos' format (`raw_video_format`) |
+| `files` | The data files' names and the camera videos' format (`raw_video_format`) |
 | `record`, `outputs` | The record list (`record.outputs`) and the definition of every output recorded |
 | `pacing`, `profile` | `real_time` or `as_fast_as_possible`; the profile in use |
 | `analysis` | The profile's analysis steps (its pipeline and calibration steps are in the calibration record) |
@@ -127,7 +127,17 @@ each column (`step`).
   covered), or `average` (an average eye placed by one target, no grid yet). Both eyes together
   take the worse of the two.
   Empty without gaze.
-- Geometry (contours, outlines) goes to the shapes file, not to columns.
+- **Geometry** (a contour, an outline, a feature vector) is numbered columns of its declared length,
+  only when the record list names its output by its ID (`oi/pupil/contour`): a wildcard (`*`,
+  `oi/pupil/*`) gives the output's status and numbers, not its geometry. A *radial* (the pupil's
+  r(θ)) is `…_origin_x`, `…_origin_y`, `…_count` (the angles in use), then the radii
+  `…_radii_1`…: radius i at θᵢ = 2π (i − 1) / count, from +x toward +y, `NaN` where the edge wasn't
+  seen, so the edge point is (x₀ + rᵢ cos θᵢ, y₀ + rᵢ sin θᵢ). A *polygon* is `…_count` and `…_1_x`,
+  `…_1_y`, `…_2_x`… (the points), a *vector* is `…_count` and `…_1`, `…_2`… (its values), `NaN` beyond
+  the count: `left_pupil_contour_radii_4`, `left_eyelids_outline_3_y`, `eyes_embedding_values_17`.
+  The length is the setting that sizes it (`pipeline.pupil.angles`, 32 by default), else the
+  definition's. What isn't named is not recorded: reprocessing the recording (its videos, settings
+  and calibration) makes it again.
 - With a face stage, each eye's region as four corners: `left_view_x0`, `left_view_y0` … `left_view_x3`,
   `left_view_y3` (the top-left, top-right, bottom-right and bottom-left of the eye image).
 - Euler angles (the head's, the eyes') are the plain conversion of the quaternion, about the axes of SPEC 9.2
@@ -249,35 +259,18 @@ An `.oivid` holds each frame's number, times, region and size, not these three: 
 back from this file (row i of the camera is frame i; a frame whose row is missing or isn't its own plays
 with `lines` -1 and `NaN`).
 
-## Shapes: `_shapes.bin`
-
-Geometry fields of the recorded outputs (PLUGINS-SPEC 3.7): radial contours (the pupil's r(θ)),
-profiles, polygons (an eye's outline), and vectors (a network's embedding). The sidecar's `shapes` lists them: each with its `index`,
-`name` (as a column would be named, `left_pupil_contour`), `output`, `field`, `eye`, `type`,
-`units` and what its values are. A record is written for each shape whose count isn't 0.
-
-```
-header:  8 bytes  "OISHP002"
-         uint32   version (2)
-records: uint64   frame_number
-         uint16   shape (index in the sidecar's shapes)
-         uint16   N, the number of values
-         float32  values[N]
-```
-
-- **Radial:** origin x, origin y, then the radii at equally spaced angles: radius i at θᵢ = 2π i /
-  (N − 2), from +x toward +y, `NaN` where the edge wasn't seen. The edge point is
-  (x₀ + rᵢ cos θᵢ, y₀ + rᵢ sin θᵢ).
-- **Profile:** the heights at the profile's fixed columns.
-- **Polygon:** x, y of each point.
-- **Vector:** the values, in order.
-
 ## Raw frames: `.oivid`
+
+**Changing: `.oivid` is not promised.** It is a choice (`recording.video_format` `oivid`) for capture
+at rates an uncompressed AVI cannot keep up with, the default being the `.avi` (below); the layout
+here is what this build writes, and no later build owes it a reader. To keep a recording for the long
+term, convert it afterwards (`openiris2-convert`, to `.mkv` or `.mp4`: see
+[below](#standard-videos-avi-mkv-and-mp4)). It has no pixel-format field.
 
 One file per camera. Each frame is compressed on its own with zstd (lossless), so the file can be
 written fast enough at 1000 Hz, read from any frame, and read up to the last complete frame after
-a crash. Standard videos (`.mkv`, `.mp4`) can be made from it, and it from them: see
-[below](#standard-videos-mkv-and-mp4).
+a crash. Standard videos (`.avi`, `.mkv`, `.mp4`) can be made from it, and it from them: see
+[below](#standard-videos-avi-mkv-and-mp4).
 
 ```
 header (64 bytes):
@@ -331,8 +324,8 @@ def read_oivid(path):
 
 ## Standard videos: `.avi`, `.mkv` and `.mp4`
 
-The same frames as standard video files (spec 15.4), one per camera, for programs that can't read
-`.oivid`:
+The camera videos are standard video files (spec 15.4), one per camera, that other programs read;
+`recording.video_format` is `avi` unless it, or the profile, says otherwise:
 
 | File | What it is | Opens in |
 |---|---|---|
@@ -340,12 +333,14 @@ The same frames as standard video files (spec 15.4), one per camera, for program
 | `<name>_cam0.mkv` | FFV1 in Matroska: **lossless**, every pixel as recorded, about as small as `.oivid` | Python (OpenCV, PyAV), VLC, ffmpeg. *Not* QuickTime or MATLAB on macOS; MATLAB on Windows only with extra codecs |
 | `<name>_cam0.mp4` | H.264: **lossy** (close to the original, not exact), much smaller | Everything: MATLAB on macOS and Windows, QuickTime, VLC, Python |
 
-**Recording straight to `.avi`** (`recording.video_format` `avi`) is the way to have videos that
-open anywhere with no conversion afterwards: OpenIris writes them itself (no ffmpeg) and only
-copies each frame, so it keeps up with fast cameras as long as the disk does. The price is disk
-space. OpenIris plays an `.avi` session back and tracks it again like an `.oivid` one, with each
-frame's number and times from `_frames.tsv` (without it: frames numbered from 0 at the nominal
-rate).
+**Recording to `.avi`** (`recording.video_format` `avi`, the default) gives videos that open
+anywhere with no conversion afterwards: OpenIris writes them itself (no ffmpeg) and only copies each
+frame, so it keeps up with fast cameras as long as the disk does. The price is disk space, and a
+rate: 720×540 at 500 Hz is about 195 MB/s a camera, so a few cameras at that rate need a fast
+internal SSD, and a built-in profile whose cameras need more than a normal drive takes
+(`src/core/profiles/README.md`) records `.oivid` instead. OpenIris plays an `.avi` session back and
+tracks it again, with each frame's number and times from `_frames.tsv` (without it: frames numbered
+from 0 at the nominal rate).
 
 The `.avi` is an OpenDML AVI ("AVI 2.0"): a header with a 256-gray palette (`BI_RGB`, 8 bits),
 rows stored bottom-up and padded to a multiple of 4 bytes, as every AVI reader expects; a new RIFF
@@ -356,16 +351,17 @@ reads the last part by walking its frames, and most players do too.
 Use the `.avi`, `.mkv` (or the `.oivid`) to analyze pixels; the `.mp4` to look at a session, show it, or
 read it in MATLAB when an approximate image is enough.
 
-**Making them.** After recording, `openiris2-convert SESSION_DIR` writes both next to the
-`.oivid` files (`--to mkv` or `--to mp4` for one; `--verify` reads each back and compares it with
+**Making them.** After recording, `openiris2-convert SESSION_DIR` writes `.mkv` and `.mp4` next to the
+videos recorded (`--to mkv` or `--to mp4` for one; `--verify` reads each back and compares it with
 the original, every pixel for `.mkv`; videos already there are kept unless `--overwrite`). Or record straight to one of them with the setting
-`recording.video_format` (`oivid`, `avi`, `mkv`, `mp4`; in the app: the pipeline's Camera videos box): then
-there's no `.oivid`. Both need the ffmpeg program ([building.md](building.md#running)).
-Writing `.mkv` or `.mp4` takes more processor time than `.oivid`: at high frame rates, record
-`.oivid` and convert afterwards, or check first with `openiris2-bench --record DIR --video-format
-mkv` that the recording queue doesn't fill. `openiris2-convert --to oivid` makes `.oivid` files
-from a session recorded as `.mkv` or `.mp4`, so OpenIris can track it again (from `.mp4`, the
-frames are H.264's approximation).
+`recording.video_format` (`avi`, `oivid`, `mkv`, `mp4`; in the app: the pipeline's Camera videos box).
+`.mkv` and `.mp4` need the ffmpeg program ([building.md](building.md#running)).
+Writing `.mkv` or `.mp4` takes more processor time than `.avi` or `.oivid`: at high frame rates, record
+`.avi` (`.oivid` when the disk can't keep up) and convert afterwards, or check first with
+`openiris2-bench --record DIR --video-format mkv` that the recording queue doesn't fill.
+`openiris2-convert --to avi` (or `--to oivid`) makes the files OpenIris plays back from a session
+recorded as `.mkv` or `.mp4`, so it can track it again (from `.mp4`, the frames are H.264's
+approximation).
 
 **Which frame is which.** A camera's video holds that camera's recorded frames in order, and
 nothing else: **frame i of `<name>_cam<c>.mkv` (counting from 0) is camera c's i-th row in

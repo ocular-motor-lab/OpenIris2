@@ -406,7 +406,7 @@ TEST_CASE("processing a recording tracks every frame set into a new session and 
   REQUIRE(t.state() == State::Idle);
   // One sample per recorded frame set, and no raw video in the processed session.
   REQUIRE(count_lines(fs::path(out) / "proc_samples.tsv") == 1 + recorded);
-  REQUIRE_FALSE(fs::exists(fs::path(out) / "proc_cam0.oivid"));
+  for (const auto& file : fs::directory_iterator(out)) REQUIRE(file.path().filename().string().find("_cam") == std::string::npos);
   // Processing leaves the settings alone: the raw video setting as it was, and every sample made
   // with the settings from before it started.
   REQUIRE(t.settings().to_json()["recording.raw_video"] == true);
@@ -500,6 +500,7 @@ TEST_CASE("a recording can be read while it's still being written") {
   Watchdog dog(t, 90);
   t.settings().set("source.synthetic.frame_rate", 500.0);
   t.settings().set("recording.folder", data.string());
+  t.settings().set("recording.video_format", "oivid");  // read below with OividReader
   t.commands().invoke("tracking.start");
   const std::string folder = t.commands().invoke("recording.start", {{"name", "lr"}}).at("folder").get<std::string>();
   REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > 200; }, 5.0));

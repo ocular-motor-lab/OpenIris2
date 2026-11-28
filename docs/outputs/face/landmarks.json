@@ -5,7 +5,7 @@
   "scope": "frame",
   "status": "draft",
   "user": "Points on the face (eye corners, lids, nose, mouth, outline) found by the face stage.",
-  "developer": "MediaPipe's face mesh, in its own numbering (468 points; 478 with the iris points of MediaPipe's Face Landmarker), camera image coordinates (full-sensor pixels). Stages that cut out a region by fixed landmarks read these (eyes.saccadejs: points 226, 446, 27, 257, 23, 253). Recorded in the shapes file.",
+  "developer": "MediaPipe's face mesh, in its own numbering (468 points; 478 with the iris points of MediaPipe's Face Landmarker), camera image coordinates (full-sensor pixels). Stages that cut out a region by fixed landmarks read these (eyes.saccadejs: points 226, 446, 27, 257, 23, 253). Recorded (956 columns) only when the record list names this output by its ID; reprocessing makes it again.",
   "fields": [
     {
       "id": "points",

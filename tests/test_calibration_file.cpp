@@ -15,6 +15,7 @@
 #include <random>
 #include <thread>
 
+#include "rig_support.hpp"
 #include "openiris/calibration_file.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/model_files.hpp"
@@ -111,6 +112,7 @@ TEST_CASE("calibration record: a run is kept with its models; saved, loaded, fit
   REQUIRE(kTestData);
   const fs::path data = temp_folder("calfiles");
   Tracker t;
+  test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   set(t, "recording.folder", data.string());
   set(t, "recording.participant", "P01");
   t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil"})}});
@@ -258,6 +260,7 @@ TEST_CASE("calibration record: a run is kept with its models; saved, loaded, fit
 TEST_CASE("calibration record: which eyes saw each target, saved and fitted again so (PLUGINS-SPEC 20.4)") {
   const fs::path data = temp_folder("caleyes");
   Tracker t;
+  test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   set(t, "recording.folder", data.string());
   t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil"})}});
   set(t, "calibration.gaze.pupil.settle", 0.3);
@@ -311,6 +314,7 @@ TEST_CASE("calibration record: which eyes saw each target, saved and fitted agai
 TEST_CASE("calibration record: a failed run is not kept; the models only go with the runs that made them") {
   const fs::path data = temp_folder("calfail");
   Tracker t;
+  test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   set(t, "recording.folder", data.string());
   t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil"})}});
   set(t, "calibration.gaze.pupil.settle", 0.2);
@@ -454,7 +458,7 @@ TEST_CASE("calibration record: one format, the steps it was made with, and a pro
   // beside the profile's file.
   fs::create_directories(data / "profiles");
   fs::copy_file(file, data / "profiles" / "cal.json");
-  Json profile = {{"openiris2_profile", 1},
+  Json profile = {{"openiris2_profile", 2},
                   {"name", "With its calibration"},
                   {"source", {{"type", "synthetic"}}},
                   {"pipeline", content["pipeline"]},
@@ -489,6 +493,7 @@ TEST_CASE("calibration record: one format, the steps it was made with, and a pro
 TEST_CASE("calibration record: a recording keeps it as one file in its folder, named in the sidecar with its hash; no run starts while it records") {
   const fs::path data = temp_folder("calrec");
   Tracker t;
+  test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   set(t, "recording.folder", data.string());
   t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil"})}});
   set(t, "calibration.gaze.pupil.settle", 0.1);

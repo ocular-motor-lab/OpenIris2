@@ -2597,7 +2597,10 @@ class App {
         rig_pan_ = ImVec2(0, 0);
       }
       ui::tooltip("%s", "Drag to turn it, Ctrl (Cmd) and scroll to zoom, right-drag to move it, double-click to see it all.\nHead-fixed "
-                        "parts move with the head; world-fixed ones stay.");
+                        "parts move with the head; world-fixed ones stay (a ring marks a light fixed to the world).\n\nx forward, y left, z up, from the point between "
+                        "the eyes; L and R the typical head's eyes; the numbered boxes are the cameras (the tab is the image's up, the pyramid what it sees; dashed: "
+                        "its image in a mirror), the cones the lights (their axis, and the angle where their intensity is half).\nA camera's yaw + is toward the subject's "
+                        "right, pitch + up (yaw 180 faces the subject), roll + clockwise as it sees; a light points the same way.");
     }
     const double yaw = rig_yaw_ * oi::kRadPerDeg, pitch = rig_pitch_ * oi::kRadPerDeg;
     struct P3 {
@@ -2628,7 +2631,11 @@ class App {
     std::vector<P3> pts = {left_eye, right_eye, {-160, 0, 0}, {0, 0, 85}, {0, 0, -85}};
     for (const auto& q : screen) pts.push_back(q);
     for (const auto& c : cams) pts.push_back(P3{c.rig.x, c.rig.y, c.rig.z});
-    for (const auto& l : shared.lights) pts.push_back({l.x, l.y, l.z});
+    for (const auto& l : shared.lights) {
+      const oi::Vec3 a = oi::light_axis(l);
+      pts.push_back({l.x, l.y, l.z});
+      pts.push_back({l.x + 25 * a.x, l.y + 25 * a.y, l.z + 25 * a.z});
+    }
     float minx = 1e9f, maxx = -1e9f, miny = 1e9f, maxy = -1e9f;
     for (const auto& q : pts) {
       const ImVec2 v = view(q);
@@ -2654,13 +2661,12 @@ class App {
     // The screen, world-fixed, and each eye's line of sight to its center.
     for (int k = 0; k < 4; ++k) dl->AddLine(to_screen(screen[k]), to_screen(screen[(k + 1) % 4]), col::kWarn, 1.5f);
     char screen_label[64];
-    std::snprintf(screen_label, sizeof screen_label, "screen, %.0f mm away", sd);
+    std::snprintf(screen_label, sizeof screen_label, "screen %.0f mm", sd);
     label(to_screen(screen[0]), col::kWarn, screen_label);
     for (const P3 e : {left_eye, right_eye}) {
       dl->AddLine(to_screen(e), to_screen(screen_center), e.y < 0 ? col::kLeft : col::kRight, 1.5f);
     }
     dl->AddCircleFilled(to_screen(screen_center), 4.0f, col::kWarn);
-    label(to_screen(screen_center), col::kTextDim, "its center");
     // The head and the eyes.
     dl->AddCircle(to_screen({-75, 0, 0}), 85.0f * scale, col::kBorder, 48, 1.5f);
     // The rig's frame (SPEC 9.2, PLUGINS-SPEC 8.14): from the point between the eyes, the head at
@@ -2679,9 +2685,9 @@ class App {
         label(b, color, text);
       };
       constexpr double kLen = 30.0;  // mm
-      axis({kLen, 0, 0}, IM_COL32(229, 83, 75, 255), "+x forward");
-      axis({0, kLen, 0}, IM_COL32(76, 175, 80, 255), "+y right");
-      axis({0, 0, kLen}, IM_COL32(66, 133, 244, 255), "+z down");
+      axis({kLen, 0, 0}, IM_COL32(229, 83, 75, 255), "x");
+      axis({0, kLen, 0}, IM_COL32(76, 175, 80, 255), "y");
+      axis({0, 0, kLen}, IM_COL32(66, 133, 244, 255), "z");
       dl->AddCircleFilled(o, 3.0f, col::kText);
     }
     // Each eye's globe as large as the default eye model makes it (the typical iris).
@@ -2698,8 +2704,8 @@ class App {
       }
       if (r > 0) dashed_polyline(dl, outline, eye == 0 ? col::kLeft : col::kRight, 1.5f);
     }
-    dl->AddText(small, small_px, to_screen({left_eye.x, left_eye.y, left_eye.z + 16}), col::kLeftLight, "left eye");
-    dl->AddText(small, small_px, to_screen({right_eye.x, right_eye.y, right_eye.z + 16}), col::kRightLight, "right eye");
+    dl->AddText(small, small_px, to_screen({left_eye.x, left_eye.y, left_eye.z + 16}), col::kLeftLight, "L");
+    dl->AddText(small, small_px, to_screen({right_eye.x, right_eye.y, right_eye.z + 16}), col::kRightLight, "R");
     // This subject's eyes, solid, where the 3D eye model found them, moved with the head as the
     // sample shown says (PLUGINS-SPEC 8.12 part 4).
     {
@@ -2711,38 +2717,89 @@ class App {
         if (const float r = globe_r; r > 0) dl->AddCircle(to_screen({q.x, q.y, q.z}), r, e == 0 ? col::kLeft : col::kRight, 32, 2.0f);
       }
     }
-    // The cameras.
+    // The cameras, each a small body with a frustum for what it sees and a tab on its top, in its pose (PLUGINS-SPEC 8.14): the camera's frame has x across,
+    // y down and z forward; a camera seen through a mirror (its image in it) has dashed edges.
     for (const auto& c : cams) {
       const ImU32 color = c.rig.head_fixed ? col::kAccent : col::kWarn;
       const P3 from = origin_of(c);
-      const ImVec2 a = to_screen(from), b = to_screen(P3{c.rig.x, c.rig.y, c.rig.z});  // its pose (PLUGINS-SPEC 8.14)
+      const ImVec2 a = to_screen(from), b = to_screen(P3{c.rig.x, c.rig.y, c.rig.z});
       if (c.rig.mirror) {
-        dashed_line(dl, a, b, color, 1.2f);
+        dashed_line(dl, a, b, col::alpha(color, 150), 1.2f);
       } else {
-        dl->AddLine(a, b, color, 1.2f);
+        dl->AddLine(a, b, col::alpha(color, 150), 1.2f);
       }
-      const float r = 7;
-      if (c.rig.mirror) {
-        dashed_rect(dl, ImVec2(b.x - r, b.y - r), ImVec2(b.x + r, b.y + r), color);
-      } else {
-        dl->AddRectFilled(ImVec2(b.x - r, b.y - r), ImVec2(b.x + r, b.y + r), col::alpha(color, 160), 2);
-      }
-      // Where it points (its axis, 25 mm) and its image's up (a tick, 8 mm): its yaw, pitch and roll.
+      const oi::Pose pose = oi::rig_from_camera(c.rig);
+      auto at = [&](double x, double y, double z) {
+        const oi::Vec3 q = pose({.x = x, .y = y, .z = z});
+        return to_screen({q.x, q.y, q.z});
+      };
+      auto edge = [&](ImVec2 p, ImVec2 q, float thickness) {
+        if (c.rig.mirror) {
+          dashed_line(dl, p, q, color, thickness);
+        } else {
+          dl->AddLine(p, q, color, thickness);
+        }
+      };
+      // What it sees: a pyramid from the lens to a rectangle 40 mm ahead, as wide as its sensor and focal length make it (no wider than 1.5 times its depth).
       {
-        const oi::Pose pose = oi::rig_from_camera(c.rig);
-        const oi::Vec3 tip = pose({.x = 0, .y = 0, .z = 25}), tick = pose({.x = 0, .y = -8, .z = 0});
-        const P3 ahead{tip.x, tip.y, tip.z}, up{tick.x, tick.y, tick.z};
-        dl->AddLine(b, to_screen(ahead), color, 2.0f);
-        dl->AddCircleFilled(to_screen(ahead), 2.5f, color);
-        dl->AddLine(b, to_screen(up), color, 1.0f);
+        const double sw = c.rig.sensor_width > 0 ? c.rig.sensor_width : 640.0, sh = c.rig.sensor_height > 0 ? c.rig.sensor_height : 480.0;
+        const double depth = 40.0, tx = std::min(1.5, 0.5 * sw / std::max(1.0, c.rig.focal_px)), ty = std::min(1.5, 0.5 * sh / std::max(1.0, c.rig.focal_px));
+        const ImVec2 far[4] = {at(-depth * tx, -depth * ty, depth), at(depth * tx, -depth * ty, depth), at(depth * tx, depth * ty, depth),
+                               at(-depth * tx, depth * ty, depth)};
+        const ImVec2 lens = at(0, 0, 0);
+        dl->AddConvexPolyFilled(const_cast<ImVec2*>(far), 4, col::alpha(color, 28));
+        for (int k = 0; k < 4; ++k) {
+          edge(lens, far[k], 1.0f);
+          edge(far[k], far[(k + 1) % 4], 1.0f);
+        }
       }
-      char text[96];
-      std::snprintf(text, sizeof text, "camera %d%s", c.n, c.rig.mirror ? " (its image in the mirror)" : "");
+      // The body: a box 12 wide, 9 tall and 14 deep behind the lens, and on its top (the image's up) a tab.
+      {
+        const double hw = 6.0, hh = 4.5, back = -14.0;
+        ImVec2 front[4], rear[4];
+        const double xs[4] = {-hw, hw, hw, -hw}, ys[4] = {-hh, -hh, hh, hh};
+        for (int k = 0; k < 4; ++k) {
+          front[k] = at(xs[k], ys[k], 0);
+          rear[k] = at(xs[k], ys[k], back);
+        }
+        dl->AddConvexPolyFilled(front, 4, col::alpha(color, 90));
+        for (int k = 0; k < 4; ++k) {
+          edge(front[k], front[(k + 1) % 4], 1.5f);
+          edge(rear[k], rear[(k + 1) % 4], 1.0f);
+          edge(front[k], rear[k], 1.0f);
+        }
+        const ImVec2 tab[3] = {at(-3, -hh, back / 2), at(3, -hh, back / 2), at(0, -hh - 4.5, back / 2)};
+        dl->AddTriangleFilled(tab[0], tab[1], tab[2], color);
+      }
+      // Its number beside it; the key says what the rest means.
+      char text[16];
+      std::snprintf(text, sizeof text, "%d", c.n);
       label(b, color, text);
     }
-    // The lights, head-fixed or world-fixed as the rig says.
+    // The lights, head-fixed or world-fixed as the rig says: each a cone along its axis, its sides at the beam (the angle where its intensity is half), 25 mm long.
     for (const auto& l : shared.lights) {
       const ImVec2 q = to_screen({l.x, l.y, l.z});
+      const oi::Vec3 a = oi::light_axis(l);
+      const double ax_h = std::sqrt(a.x * a.x + a.y * a.y);
+      const oi::Vec3 u = ax_h > 1e-9 ? oi::Vec3{-a.y / ax_h, a.x / ax_h, 0.0} : oi::Vec3{0.0, 1.0, 0.0};  // across the axis, level
+      const oi::Vec3 v = {a.y * u.z - a.z * u.y, a.z * u.x - a.x * u.z, a.x * u.y - a.y * u.x};           // across it, in its vertical plane
+      const double len = 25.0, cb = std::cos(l.beam * oi::kRadPerDeg) * len, r = std::sin(l.beam * oi::kRadPerDeg) * len;
+      std::vector<ImVec2> rim;
+      for (int k = 0; k < 24; ++k) {
+        const double t = 6.283185307 * k / 24.0, cu = std::cos(t) * r, cv = std::sin(t) * r;
+        rim.push_back(to_screen({l.x + cb * a.x + cu * u.x + cv * v.x, l.y + cb * a.y + cu * u.y + cv * v.y, l.z + cb * a.z + cu * u.z + cv * v.z}));
+      }
+      dl->AddConvexPolyFilled(rim.data(), static_cast<int>(rim.size()), col::alpha(col::kCalibration, 26));
+      dl->AddPolyline(rim.data(), static_cast<int>(rim.size()), col::alpha(col::kCalibration, 120), ImDrawFlags_Closed, 1.0f);
+      for (int k = 0; k < 24; k += 6) dl->AddLine(q, rim[static_cast<std::size_t>(k)], col::alpha(col::kCalibration, 120), 1.0f);
+      const ImVec2 tip = to_screen({l.x + len * a.x, l.y + len * a.y, l.z + len * a.z});
+      dl->AddLine(q, tip, col::kCalibration, 2.0f);
+      const float dx = tip.x - q.x, dy = tip.y - q.y, n = std::sqrt(dx * dx + dy * dy);
+      if (n > 1.0f) {  // its arrowhead, unless it points at the viewer
+        const float ux = dx / n, uy = dy / n, h = 6.0f;
+        dl->AddTriangleFilled(tip, ImVec2(tip.x - h * ux - 0.5f * h * uy, tip.y - h * uy + 0.5f * h * ux), ImVec2(tip.x - h * ux + 0.5f * h * uy, tip.y - h * uy - 0.5f * h * ux),
+                              col::kCalibration);
+      }
       dl->AddCircleFilled(q, 3.5f, col::kCalibration);
       if (!shared.lights_head_fixed) dl->AddCircle(q, 6.0f, col::kWarn, 16, 1.0f);
     }
@@ -2761,10 +2818,6 @@ class App {
     key(col::kAccent, false, "fixed to the head");
     key(col::kWarn, false, "to the world");
     key(col::kCalibration, true, "lights");
-    // What the cameras' angles mean (SPEC 9.3: Fick, the subject's signs, as the camera's own).
-    dl->AddText(small, small_px, ImVec2(p0.x + 8, ly - small_px - 4), col::kTextDim,
-                "A camera: yaw + toward the subject's right, pitch + up (yaw 180 faces the subject), roll + clockwise as it "
-                "sees; a line shows where it points, a tick its image's up.");
     key(col::kLeft, false, "lines of sight");
   }
 
@@ -3728,6 +3781,8 @@ class App {
       const std::string p = oi::camera_rig_prefix(c.n);
       const size_t cut = p.size();
       rows("##place", {p + "fixed_to", p + "mirror", p + "rotation", p + "x", p + "y", p + "z", p + "yaw", p + "pitch", p + "roll"}, cut);
+      const int yaw_row = snap->index_of(p + "yaw");
+      draw_camera_aim_row(c, p, yaw_row >= 0 && yaw_row < static_cast<int>(descs.size()) && setting_locked(descs[static_cast<std::size_t>(yaw_row)]));
       rows("##lens", {p + "focal_px", p + "sensor_width", p + "sensor_height"}, cut);
       if (ImGui::TreeNode("Lens center and distortion")) {
         rows("##distortion", {p + "principal_x", p + "principal_y", p + "k1", p + "k2", p + "k3", p + "p1", p + "p2"}, cut);
@@ -4997,11 +5052,33 @@ class App {
   }
   /// Changes a group's parts as one change.
   void set_group(const oi::GroupDesc& g, const std::vector<oi::Value>& values) {
+    std::vector<oi::Value> next = values;
+    if (g.kind == oi::GroupKind::Place && g.camera >= 0) reaim_moved_camera(g, next);
     std::vector<std::pair<std::string, oi::Value>> list;
-    for (std::size_t k = 0; k < g.parts.size() && k < values.size(); ++k) list.emplace_back(g.parts[k].second, values[k]);
+    for (std::size_t k = 0; k < g.parts.size() && k < next.size(); ++k) list.emplace_back(g.parts[k].second, next[k]);
     client_->set_together(list, [this](const oi::Client::Reply& r) {
       if (!r.ok) notify(r.error, true);
     });
+  }
+  /// A camera that points at an eye (its yaw and pitch are what the Aim control gives from where it is) keeps pointing at it when its place is edited (UI-SPEC
+  /// 13.3): `next`, a Pose group's six values (x, y, z, yaw, pitch, roll) as asked for, gets its yaw and pitch aimed again when x, y or z changed and the angles
+  /// did not. A camera that points elsewhere keeps its angles. Only an edit here does it: a calibration that moves a camera is the engine's.
+  void reaim_moved_camera(const oi::GroupDesc& g, std::vector<oi::Value>& next) {
+    if (g.parts.size() != 6 || next.size() != 6) return;
+    const auto snap = client_->settings()->snapshot();
+    std::array<double, 6> was{}, now{};
+    for (std::size_t k = 0; k < 6; ++k) {
+      const int i = snap->index_of(g.parts[k].second);
+      if (i < 0) return;
+      was[k] = as_number(snap->value(i));
+      now[k] = as_number(next[k]);
+    }
+    if ((now[0] == was[0] && now[1] == was[1] && now[2] == was[2]) || now[3] != was[3] || now[4] != was[4]) return;
+    const std::optional<oi::AimAt> pointed = oi::aim_target_of({was[0], was[1], was[2]}, was[3], was[4]);
+    if (!pointed) return;
+    const oi::AimAngles a = oi::aim_angles({now[0], now[1], now[2]}, oi::aim_place(*pointed));
+    next[3] = a.yaw;
+    next[4] = a.pitch;
   }
   static std::string units_shown(const std::string& units) { return units == "deg" ? "\xC2\xB0" : units; }
 
@@ -5375,6 +5452,188 @@ class App {
     return out;
   }
 
+  /// Where something points (UI-SPEC 13.3; a light's and a camera's): the stored yaw and pitch, with a choice over them. The combo shows the option the
+  /// angles match (the typical head's left eye, right eye or the point between the eyes, from `at`), else *Custom angle*, which has the two numbers (unless
+  /// `with_angles` is false: the caller has them in rows of their own); choosing an eye writes the angles that point at it from `at`. Nothing is kept but the
+  /// angles (and a bit of this window's state: Custom picked while the angles match an eye). `path` is the setting the angles belong to, for the drag's undo
+  /// bracket. True when they changed.
+  bool draw_aim_control(const char* id, const std::string& path, double& yaw, double& pitch, const oi::Vec3& at, float width, bool& engaged,
+                        bool with_angles = true) {
+    static const char* const kNames[] = {"At the left eye", "At the right eye", "At the point between the eyes", "Custom angle"};
+    ImGui::PushID(id);
+    ImGuiStorage* const store = ImGui::GetStateStorage();
+    const ImGuiID picked_custom = ImGui::GetID("custom");
+    const std::optional<oi::AimAt> matched = oi::aim_target_of(at, yaw, pitch);
+    const bool custom = !matched || store->GetInt(picked_custom, 0) != 0;
+    bool changed = false;
+    const float gap = ImGui::GetStyle().ItemSpacing.x;
+    const bool numbers = custom && with_angles;
+    const float combo_w = numbers ? std::max(120.0f, width * 0.42f) : width;
+    ImGui::SetNextItemWidth(combo_w);
+    if (ImGui::BeginCombo("##aim", kNames[custom ? 3 : static_cast<int>(*matched)])) {
+      for (int k = 0; k < 4; ++k) {
+        if (!ImGui::Selectable(kNames[k], (k == 3) == custom && (k == 3 || static_cast<int>(*matched) == k))) continue;
+        store->SetInt(picked_custom, k == 3 ? 1 : 0);
+        if (k < 3) {
+          const oi::AimAngles a = oi::aim_angles(at, oi::aim_place(static_cast<oi::AimAt>(k)));
+          yaw = a.yaw;
+          pitch = a.pitch;
+          changed = true;
+        }
+      }
+      ImGui::EndCombo();
+    }
+    engaged = engaged || ImGui::IsItemHovered();
+    if (ImGui::IsItemHovered()) {
+      ui::tooltip("%s", "Fills in the yaw and pitch for the typical head's left eye, right eye or the point between the eyes (not this subject's measured eyes), "
+                        "or lets you type them: yaw + toward the subject's right, pitch + up, 180 and 0 facing the subject, as a camera's.");
+    }
+    if (numbers) {
+      const float box = std::max(44.0f, (width - combo_w - 2 * gap) / 2);
+      for (double* angle : {&yaw, &pitch}) {
+        ImGui::SameLine(0, gap);
+        ImGui::SetNextItemWidth(box);
+        ImGui::PushID(angle);
+        changed = ImGui::DragScalar("##angle", ImGuiDataType_Double, angle, 0.5f, nullptr, nullptr, angle == &yaw ? "yaw %.4g deg" : "pitch %.4g deg") || changed;
+        if (ImGui::IsItemActivated()) client_->begin_edit(path);
+        if (ImGui::IsItemDeactivated()) client_->end_edit(path);
+        engaged = engaged || ImGui::IsItemHovered() || ImGui::IsItemActive();
+        ImGui::PopID();
+      }
+    }
+    ImGui::PopID();
+    return changed;
+  }
+
+  /// A camera's Aim, a row under its Pose (UI-SPEC 13.3): the combo over its yaw and pitch, which the Pose row has, written together when an eye is chosen.
+  void draw_camera_aim_row(const RigCamera& c, const std::string& prefix, bool locked) {
+    if (!ImGui::BeginTable("##aim", 2, ImGuiTableFlags_SizingStretchProp)) return;
+    ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.46f);
+    ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.54f);
+    ImGui::TableNextRow();
+    ImGui::TableSetColumnIndex(0);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Aim");
+    ImGui::TableSetColumnIndex(1);
+    double yaw = c.rig.yaw, pitch = c.rig.pitch;
+    bool engaged = false;
+    ImGui::BeginDisabled(locked);
+    if (draw_aim_control("camera-aim", prefix + "yaw", yaw, pitch, {c.rig.x, c.rig.y, c.rig.z}, ImGui::GetContentRegionAvail().x, engaged, false)) {
+      client_->set_together({{prefix + "yaw", yaw}, {prefix + "pitch", pitch}}, [this](const oi::Client::Reply& r) {
+        if (!r.ok) notify(r.error, true);
+      });
+    }
+    ImGui::EndDisabled();
+    ImGui::EndTable();
+  }
+
+  /// The rig's lights (UI-SPEC 13.3): per light its place (forward, left, up), its beam, with a button to remove it, and under them where it points (the
+  /// Aim control, over the stored yaw and pitch), then Add. Written back as the text it's stored as, as one change.
+  bool draw_lights_control(const oi::ParamDesc& d, const std::string& text, bool locked, bool modified, const oi::Value& reset) {
+    ImGui::PushID(d.path.c_str());
+    const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+    const float avail = ImGui::GetContentRegionAvail().x - ui::reset_button_width();
+    std::vector<oi::RigLight> lights;
+    bool engaged = false;
+    ImGui::BeginDisabled(locked);
+    if (!oi::parse_lights(text, lights)) {
+      // Not a list it can read: the text, to fix by hand.
+      char buf[512];
+      std::snprintf(buf, sizeof buf, "%s", text.c_str());
+      ImGui::SetNextItemWidth(avail);
+      if (ImGui::InputText("##text", buf, sizeof buf, ImGuiInputTextFlags_EnterReturnsTrue)) set_setting(d.path, oi::Value(std::string(buf)));
+      ImGui::EndDisabled();
+      ui::caption("Not a list of lights: \"x y z yaw pitch beam; x y z yaw pitch beam\".");
+      ImGui::PopID();
+      return ImGui::IsItemHovered();
+    }
+    const float gap = ImGui::GetStyle().ItemSpacing.x;
+    const float number_w = ImGui::CalcTextSize("00").x + 4;
+    const float remove_w = ImGui::GetFrameHeight();
+    const float x0 = ImGui::GetCursorPosX();
+    const float box = std::max(44.0f, (avail - number_w - remove_w - gap * 4) / 3);  // forward, left, up; the remove button ends the row
+    const char* const names[3] = {"forward", "left", "up"};
+    for (int f = 0; f < 3; ++f) {
+      if (f > 0) ImGui::SameLine(0, 0);
+      ImGui::SetCursorPosX(x0 + number_w + gap + static_cast<float>(f) * (box + gap));
+      ImGui::TextColored(col::vec(col::kTextDim), "%s", names[f]);
+    }
+    if (lights.empty()) ui::caption("None.");
+    bool changed = false;
+    int remove = -1;
+    for (std::size_t k = 0; k < lights.size(); ++k) {
+      ImGui::PushID(static_cast<int>(k));
+      oi::RigLight& l = lights[k];
+      ImGui::SetCursorPosX(x0);
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextColored(col::vec(col::kTextDim), "%zu", k + 1);
+      double* place[3] = {&l.x, &l.y, &l.z};
+      // A light that points at an eye keeps pointing at it when it is moved; a custom angle is left as it is.
+      ImGui::PushID("aim");
+      const bool picked_custom = ImGui::GetStateStorage()->GetInt(ImGui::GetID("custom"), 0) != 0;
+      ImGui::PopID();
+      const std::optional<oi::AimAt> pointed = picked_custom ? std::nullopt : oi::aim_target_of({l.x, l.y, l.z}, l.yaw, l.pitch);
+      bool moved = false;
+      for (int f = 0; f < 3; ++f) {
+        ImGui::SameLine(0, 0);
+        ImGui::SetCursorPosX(x0 + number_w + gap + static_cast<float>(f) * (box + gap));
+        ImGui::SetNextItemWidth(box);
+        ImGui::PushID(f);
+        moved = ImGui::DragScalar("##p", ImGuiDataType_Double, place[f], 0.5f, nullptr, nullptr, "%.6g mm") || moved;
+        if (ImGui::IsItemActivated()) client_->begin_edit(d.path);
+        if (ImGui::IsItemDeactivated()) client_->end_edit(d.path);
+        engaged = engaged || ImGui::IsItemHovered() || ImGui::IsItemActive();
+        ImGui::PopID();
+      }
+      if (moved && pointed) {
+        const oi::AimAngles a = oi::aim_angles({l.x, l.y, l.z}, oi::aim_place(*pointed));
+        l.yaw = a.yaw;
+        l.pitch = a.pitch;
+      }
+      changed = changed || moved;
+      ImGui::SameLine(0, gap);
+      if (ui::icon_button("remove", Icon::Close, nullptr, Tone::Ghost, true, remove_w)) remove = static_cast<int>(k);
+      if (ImGui::IsItemHovered()) ui::tooltip("Remove this one.");
+      // Its beam and where it points, under its place.
+      ImGui::SetCursorPosX(x0 + number_w + gap);
+      ImGui::SetNextItemWidth(box);
+      changed = ImGui::DragScalar("##beam", ImGuiDataType_Double, &l.beam, 0.25f, nullptr, nullptr, "beam %.4g deg") || changed;
+      l.beam = std::clamp(l.beam, 1.0, 89.0);
+      if (ImGui::IsItemActivated()) client_->begin_edit(d.path);
+      if (ImGui::IsItemDeactivated()) client_->end_edit(d.path);
+      if (ImGui::IsItemHovered()) ui::tooltip("%s", "Its beam: the angle about its axis where its intensity is half.");
+      engaged = engaged || ImGui::IsItemHovered() || ImGui::IsItemActive();
+      ImGui::SameLine(0, gap);
+      changed = draw_aim_control("aim", d.path, l.yaw, l.pitch, {l.x, l.y, l.z}, avail - number_w - box - gap * 2, engaged) || changed;
+      ImGui::PopID();
+    }
+    if (remove >= 0) {
+      lights.erase(lights.begin() + remove);
+      changed = true;
+    }
+    ImGui::SetCursorPosX(x0);
+    if (ui::icon_button("add", Icon::Plus, "Add", Tone::Neutral)) {
+      // A copy of the last one's place and beam, to change: lights usually come in pairs, mirrored. It points at the nearer of the two eyes.
+      oi::RigLight added = lights.empty() ? oi::RigLight{} : lights.back();
+      const oi::RigLight aimed = oi::light_aimed_at_nearest_eye(added.x, added.y, added.z);
+      added.yaw = aimed.yaw;
+      added.pitch = aimed.pitch;
+      lights.push_back(added);
+      changed = true;
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ui::tooltip("%s", "Adds a light where the last one is, pointing at the nearer eye (the left or the right, as it is placed), with the last one's beam. "
+                        "Greyed while tracking (a setting read when tracking starts): the setting's tooltip says so.");
+    }
+    ImGui::EndDisabled();
+    if (changed) set_setting(d.path, oi::Value(oi::lights_text(lights)));
+    const std::string help = "Reset to " + (std::get<std::string>(reset).empty() ? std::string("none") : std::get<std::string>(reset));
+    if (ui::reset_button("##reset", modified && !locked, help.c_str(), ui::reset_spacing(right))) reset_setting(d.path);
+    ImGui::PopID();
+    if (engaged) engaged_path_ = d.path;
+    return engaged;
+  }
+
   /// A list of points (UI-SPEC 13.3): the fields' names above, a row of number boxes per point with
   /// a button to remove it, then Add. Written back as the text it's stored as, as one change.
   bool draw_points_control(const oi::ParamDesc& d, const std::string& text, bool locked, bool modified, const oi::Value& reset) {
@@ -5473,6 +5732,9 @@ class App {
 
   bool draw_setting_control(const oi::ParamDesc& d, const oi::Value& v, bool locked, bool modified, const oi::Value& reset) {
     if (d.group) return draw_group_control(*d.group);
+    if (d.path == oi::kRigLights && std::holds_alternative<std::string>(v)) {
+      return draw_lights_control(d, std::get<std::string>(v), locked, modified, reset);
+    }
     if (d.type == oi::ParamType::Text && !d.points.empty() && std::holds_alternative<std::string>(v)) {
       return draw_points_control(d, std::get<std::string>(v), locked, modified, reset);
     }
@@ -10539,8 +10801,8 @@ class App {
   // Components declare what they read and produce by ID (PLUGINS-SPEC 2), so the connections follow
   // from which components are in use: nobody draws them by hand.
 
-  /// The outputs a recording can keep or leave out (PLUGINS-SPEC 3.8): every measure (columns, and
-  /// geometry in the shapes file), and the views' corners. Events and models are always kept.
+  /// The outputs a recording can keep or leave out (PLUGINS-SPEC 3.8): every measure (columns), and
+  /// the views' corners. Events and models are always kept.
   bool recordable(const std::string& id) {
     if (id == "views") return true;
     const oi::Json* d = output_definition(id);
@@ -10579,14 +10841,14 @@ class App {
   static const std::vector<Sink>& sinks() {
     static const std::vector<Sink> s = {
         {"recording", "Samples file", col::kRecord,
-         "A recording's samples: one row per frame, a column per measure kept (and the pupil outlines in the "
-         "shapes file)."},
+         "A recording's samples: one row per frame, a column per measure kept."},
         {"events", "Events file", col::rgb(0xFF6FB5),
          "A recording's events, in their own file with their time: saccades, blinks, calibration steps, commands, "
          "settings changes, and what stimulus programs send. Always kept."},
         {"video", "Camera videos", col::rgb(0x2EC4B6),
-         "Each camera's frames, while recording: what lets a session be tracked again. OpenIris's own lossless "
-         "files by default, uncompressed .avi that video players open, or standard videos (.mkv, .mp4) through ffmpeg."},
+         "Each camera's frames, while recording: what lets a session be tracked again. Uncompressed .avi by "
+         "default (lossless, video players open it), OpenIris's own .oivid for cameras faster than the disk, or "
+         "standard videos (.mkv, .mp4) through ffmpeg."},
         {"monitor", "Monitor", col::kGood, "What the Monitor tab's panels plot."},
         {"remote", "Remote clients", col::rgb(0xB17DFF),
          "Programs connected through JSON-RPC or shared memory: every measure and event, as samples and events."},
@@ -11638,7 +11900,6 @@ class App {
             const bool video_setting = d.path == "recording.raw_video" || d.path == "recording.video_format" ||
                                        d.path == "recording.compression_level";
             if (video != video_setting) continue;
-            if (d.path == "recording.shapes") continue;  // it's the Pupil contour switch above
             draw_setting_row(d, snap->value(i), humanize(d.path.substr(10)));
           }
           ImGui::EndTable();

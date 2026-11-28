@@ -1,0 +1,492 @@
+// The interface inventory (#62, docs/interfaces.md): what the engine says is stable against what
+// docs/interfaces/promised.txt records. "Only grows" (#80) is checked here, not just reviewed:
+//
+//   - a recorded fact the engine no longer has is a BREAK: restore it, or, for a break the PI
+//     wants, follow #80 (a new integer version) and edit promised.txt by hand;
+//   - a stable fact the file doesn't have is NEW: record it with
+//       OI_UPDATE_GOLDEN=1 build/bin/openiris_tests "interfaces*"
+//     which only adds lines, never takes one away.
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <cctype>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <random>
+#include <regex>
+#include <set>
+#include <sstream>
+#include <stdexcept>
+
+#include <nlohmann/json.hpp>
+
+#include "openiris/calibration_file.hpp"
+#include "openiris/commands.hpp"
+#include "openiris/engine.hpp"
+#include "openiris/interfaces.hpp"
+#include "openiris/output_store.hpp"
+#include "openiris/recording.hpp"
+#include "openiris/remote.hpp"
+#include "openiris/settings.hpp"
+#include "openiris/state.hpp"
+
+using namespace oi;
+namespace fs = std::filesystem;
+
+namespace {
+
+const fs::path kPromised = fs::path(OPENIRIS_SOURCE_DIR) / "docs" / "interfaces" / "promised.txt";
+
+std::string read_file(const fs::path& p) {
+  std::ifstream in(p, std::ios::binary);
+  std::stringstream s;
+  s << in.rdbuf();
+  return s.str();
+}
+
+const InterfaceItem& item_named(const std::vector<InterfaceItem>& items, const std::string& surface, const std::string& name) {
+  for (const auto& i : items) {
+    if (i.surface == surface && i.name == name) return i;
+  }
+  FAIL("no " << surface << " " << name);
+  throw std::logic_error("unreachable");
+}
+
+bool has_fact(const InterfaceItem& item, const std::string& fact) {
+  return std::find(item.facts.begin(), item.facts.end(), fact) != item.facts.end();
+}
+
+std::string lines_of(const std::vector<std::string>& v) {
+  std::string out;
+  for (const auto& s : v) out += "\n    " + s;
+  return out;
+}
+
+}  // namespace
+
+TEST_CASE("interfaces: what is promised only grows") {
+  Engine engine;
+  const std::string current = promised_facts(describe_interfaces(engine));
+  const std::string recorded = read_file(kPromised);
+
+  if (std::getenv("OI_UPDATE_GOLDEN")) {
+    std::ofstream(kPromised, std::ios::binary) << merge_facts(recorded, current);
+  }
+  const FactsDiff diff = compare_facts(read_file(kPromised), current);
+  INFO("BREAKING, promised in docs/interfaces/promised.txt and gone (restore it, or follow #80: a new integer version):"
+       << lines_of(diff.broken));
+  CHECK(diff.broken.empty());
+  INFO("NEW, stable now and not recorded (OI_UPDATE_GOLDEN=1 records it; it only adds):" << lines_of(diff.added));
+  CHECK(diff.added.empty());
+}
+
+TEST_CASE("interfaces: every command says whether it is stable; only the scripts' API is") {
+  Engine engine;
+  const Json list = describe_commands(engine.tracker().commands());
+  REQUIRE(list.size() > 70);
+  int stable = 0;
+  for (const auto& c : list) {
+    REQUIRE(c.contains("mark"));
+    const std::string mark = c["mark"];
+    CHECK((mark == "stable" || mark == "changing"));
+    if (mark == "stable") ++stable;
+  }
+  CHECK(stable == 19);  // #81's list; promoting one is a change of this number and of promised.txt
+  // Playback runs only on the engine's computer: not a command of a connection.
+  for (const auto& c : list) CHECK(c["name"] != "playback.open");
+}
+
+TEST_CASE("interfaces: a name in a command list that is no command throws") {
+  StateMachine states;
+  CommandRegistry reg(states);
+  reg.add({"a.one", "", StateSet::all(), [](const Json&) { return Json::object(); }});
+  CHECK_NOTHROW(reg.set_stable({"a.one"}));
+  CHECK_NOTHROW(reg.set_queries({"a.one"}));
+  CHECK_NOTHROW(reg.set_local_only({"a.one"}));
+  CHECK_THROWS_AS(reg.set_stable({"a.two"}), std::invalid_argument);
+  CHECK_THROWS_AS(reg.set_queries({"a.one", "a.two"}), std::invalid_argument);
+  CHECK_THROWS_AS(reg.set_local_only({"a.two"}), std::invalid_argument);
+}
+
+TEST_CASE("interfaces: a command added again under a promised name stays stable") {
+  StateMachine states;
+  CommandRegistry reg(states);
+  reg.add({"status", "first", StateSet::all(), [](const Json&) { return Json::object(); }});
+  reg.add({"other", "", StateSet::all(), [](const Json&) { return Json::object(); }});
+  reg.set_stable({"status"});
+  reg.add({"status", "second", StateSet::all(), [](const Json&) { return Json::object(); }});
+  for (const auto& c : reg.list()) CHECK((c.mark == Mark::Stable) == (c.name == "status"));
+}
+
+TEST_CASE("interfaces: a stable command's facts are its name, its states and whether it is a query") {
+  const Json commands = Json::array({{{"name", "tracking.start"}, {"help", ""}, {"allowed", "idle, error"}, {"query", false}, {"mark", "stable"}},
+                                     {{"name", "status"}, {"help", ""}, {"allowed", "idle"}, {"query", true}, {"mark", "stable"}},
+                                     {{"name", "calibration.placing"}, {"help", ""}, {"allowed", "idle"}, {"query", true}, {"mark", "changing"}}});
+  const auto items = command_items(commands);
+  REQUIRE(items.size() == 3);
+  CHECK(items[0].area == "tracking");
+  CHECK(items[0].facts == std::vector<std::string>{"command  tracking.start", "command  tracking.start  state  error",
+                                                   "command  tracking.start  state  idle"});
+  CHECK(items[1].facts == std::vector<std::string>{"command  status", "command  status  query", "command  status  state  idle"});
+  // Only the stable ones are promised.
+  CHECK(promised_facts(items) ==
+        "command  status\ncommand  status  query\ncommand  status  state  idle\n"
+        "command  tracking.start\ncommand  tracking.start  state  error\ncommand  tracking.start  state  idle\n");
+}
+
+TEST_CASE("interfaces: a fact that is gone is a break, one that is new is recorded and nothing is ever taken away") {
+  const std::string recorded = "# header\ncommand  a\ncommand  a  state  idle\n";
+  // Growth: a state is added.
+  const std::string grown = "command  a\ncommand  a  state  idle\ncommand  a  state  tracking\n";
+  const FactsDiff grow = compare_facts(recorded, grown);
+  CHECK(grow.broken.empty());
+  CHECK(grow.added == std::vector<std::string>{"command  a  state  tracking"});
+  // A break: the command is renamed (the old facts are gone, the new ones are new).
+  const std::string renamed = "command  b\ncommand  b  state  idle\n";
+  const FactsDiff rename = compare_facts(recorded, renamed);
+  CHECK(rename.broken == std::vector<std::string>{"command  a", "command  a  state  idle"});
+  CHECK(rename.added.size() == 2);
+  // The update adds what is new, keeps the header, and keeps what was promised even when it is gone.
+  CHECK(merge_facts(recorded, grown) == "# header\ncommand  a\ncommand  a  state  idle\ncommand  a  state  tracking\n");
+  CHECK(merge_facts(recorded, renamed) ==
+        "# header\ncommand  a\ncommand  a  state  idle\ncommand  b\ncommand  b  state  idle\n");
+  CHECK(compare_facts(merge_facts(recorded, renamed), renamed).broken.size() == 2);
+}
+
+TEST_CASE("interfaces: the inventory counts what is stable and what is changing") {
+  const auto items = command_items(Json::array({{{"name", "tracking.start"}, {"allowed", "idle"}, {"mark", "stable"}},
+                                                {{"name", "tracking.stop"}, {"allowed", "idle"}, {"mark", "changing"}}}));
+  const std::string text = inventory_text(items);
+  CHECK(text.find("| Commands | 2 | 1 | 1 |") != std::string::npos);
+  CHECK(text.find("- **stable** `tracking.start`") != std::string::npos);
+  CHECK(text.find("- `tracking.stop`") != std::string::npos);
+}
+
+TEST_CASE("interfaces: a setting's facts are its name, type, units and choices; its default, range and help may change") {
+  const Json settings = Json::array(
+      {{{"path", "recording.video_format"}, {"type", "choice"}, {"units", ""}, {"default", "oivid"}, {"choices", {"oivid", "avi"}}, {"mark", "stable"}},
+       {{"path", "pipeline.pupil.threshold.left"}, {"base", "pipeline.pupil.threshold"}, {"eye", "left"}, {"type", "int"}, {"units", "gray"},
+        {"default", 40}, {"range", {0, 255}}, {"mark", "stable"}},
+       {{"path", "pipeline.pupil.threshold.right"}, {"base", "pipeline.pupil.threshold"}, {"eye", "right"}, {"type", "int"}, {"units", "gray"},
+        {"default", 40}, {"mark", "stable"}},
+       {{"path", "engine.live_spin"}, {"type", "double"}, {"units", "ms"}, {"default", 2.0}, {"mark", "changing"}}});
+  const auto items = setting_items(settings);
+  REQUIRE(items.size() == 4);  // the two eyes' settings are items of their own here: the engine lists them apart (describe_interfaces folds them)
+  const auto& format = item_named(items, "setting", "recording.video_format");
+  CHECK(format.area == "recording");
+  CHECK(format.mark == Mark::Stable);
+  CHECK(format.facts == std::vector<std::string>{"setting  recording.video_format", "setting  recording.video_format  choice  avi",
+                                                 "setting  recording.video_format  choice  oivid", "setting  recording.video_format  type  choice"});
+  // Per eye: one item under its base path, however it is stored (.left and .right).
+  const auto& threshold = item_named(items, "setting", "pipeline.pupil.threshold");
+  CHECK(has_fact(threshold, "setting  pipeline.pupil.threshold  per_eye"));
+  CHECK(has_fact(threshold, "setting  pipeline.pupil.threshold  units  gray"));
+  for (const auto& fact : threshold.facts) CHECK(fact.find("40") == std::string::npos);  // no default, no range
+  // Only what is marked stable is promised.
+  const std::string promised = promised_facts(items);
+  CHECK(promised.find("setting  recording.video_format  choice  avi\n") != std::string::npos);
+  CHECK(promised.find("engine.live_spin") == std::string::npos);
+  // A choice taken away is a break; one added is new.
+  Json fewer = settings;
+  fewer[0]["choices"] = Json::array({"avi"});
+  CHECK(compare_facts(promised, promised_facts(setting_items(fewer))).broken ==
+        std::vector<std::string>{"setting  recording.video_format  choice  oivid"});
+  Json more = settings;
+  more[0]["choices"].push_back("mkv");
+  const FactsDiff grown = compare_facts(promised, promised_facts(setting_items(more)));
+  CHECK(grown.broken.empty());
+  CHECK(grown.added == std::vector<std::string>{"setting  recording.video_format  choice  mkv"});
+}
+
+TEST_CASE("interfaces: a setting's mark is its longest marked prefix, and a component's declaration marks its own") {
+  Settings s;
+  CHECK(s.mark_of("recording.folder") == Mark::Changing);  // nothing is promised by accident
+  s.mark("recording.", Mark::Stable);
+  s.mark("recording.compression_level", Mark::Changing);  // one setting stays changing inside a stable block
+  s.declare_bool("recording.raw_video", true, "");
+  s.declare_bool("recording.compression_level", true, "");
+  CHECK(s.mark_of("recording.raw_video") == Mark::Stable);
+  CHECK(s.mark_of("recording.compression_level") == Mark::Changing);
+  CHECK(s.mark_of("engine.pool_seconds") == Mark::Changing);
+  s.mark("recording.", Mark::Changing);  // marking again replaces
+  CHECK(s.mark_of("recording.raw_video") == Mark::Changing);
+  CHECK(s.marks().size() == 2);
+
+  // A component: its own mark and everything under its prefix, whether its settings are declared before or after.
+  Declarations d(s, "pipeline.pupil.centroid.", "pupil.centroid", 0);
+  CHECK(d.declaration().mark == Mark::Changing);
+  d.mark(Mark::Stable);
+  s.declare_double("pipeline.pupil.centroid.threshold", 40, 0, 255, "", "");
+  CHECK(d.declaration().mark == Mark::Stable);
+  CHECK(s.mark_of("pipeline.pupil.centroid.threshold") == Mark::Stable);
+  CHECK(s.mark_of("pipeline.pupil.other.threshold") == Mark::Changing);
+}
+
+TEST_CASE("interfaces: a component's facts are its ID, kind, what it reads and what it gives; a plugin's are not promised") {
+  const Json components = Json::array(
+      {{{"id", "pupil.centroid"}, {"kind", "eye_stage"}, {"mark", "stable"}, {"plugin", "core"},
+        {"inputs", {{{"id", "image"}, {"required", true}}, {{"id", "oi/pupil_approx/center"}, {"required", false}}}},
+        {"outputs", {{{"id", "oi/pupil/center"}}, {{"id", "pupil.found"}}}}, {"settings", Json::array({1, 2, 3})}},
+       {{"id", "face.mediapipe"}, {"kind", "frame_set_stage"}, {"mark", "stable"}, {"plugin", "webcam"}, {"inputs", Json::array()},
+        {"outputs", {{{"id", "oi/face/detection"}}}}}});
+  const auto items = component_items(components);
+  REQUIRE(items.size() == 2);
+  const auto& centroid = item_named(items, "component", "pupil.centroid");
+  CHECK(centroid.area == "eye_stage");
+  CHECK(centroid.mark == Mark::Stable);
+  CHECK(centroid.facts == std::vector<std::string>{"component  pupil.centroid", "component  pupil.centroid  kind  eye_stage",
+                                                   "component  pupil.centroid  provides  oi/pupil/center",
+                                                   "component  pupil.centroid  provides  pupil.found",
+                                                   "component  pupil.centroid  reads  image",
+                                                   "component  pupil.centroid  reads  oi/pupil_approx/center"});
+  CHECK(item_named(items, "component", "face.mediapipe").source == "webcam");
+  // Stable, but a plugin's: its facts are not the core's to promise.
+  const std::string promised = promised_facts(items);
+  CHECK(promised.find("pupil.centroid") != std::string::npos);
+  CHECK(promised.find("face.mediapipe") == std::string::npos);
+}
+
+TEST_CASE("interfaces: an output's mark is its status, its facts are its fields as defined") {
+  const Json definitions = Json::array(
+      {{{"id", "oi/pupil/center"}, {"kind", "measure"}, {"scope", "view"}, {"status", "stable"},
+        {"fields", {{{"id", "center"}, {"type", "point"}, {"units", "px"}}}}},
+       {{"id", "oi/glints"}, {"kind", "measure"}, {"scope", "view"}, {"status", "proposed"},
+        {"fields", {{{"id", "glints"},
+                     {"type", "list"},
+                     {"max", {{"setting", "max_count"}, {"default", 4}, {"capacity", 8}}},
+                     {"item", {{{"id", "position"}, {"type", "point"}, {"units", "px"}},
+                               {{"id", "purkinje"}, {"type", "label"}, {"values", {"P1", "P2"}}}}}}}}},
+       {{"id", "oi/head/orientation"}, {"kind", "measure"}, {"status", "draft"},
+        {"fields", {{{"id", "euler"}, {"type", "euler"}, {"sequence", {{"setting", "euler_sequence"}, {"default", "ZYX"}}},
+                     {"signs", "right_hand"}, {"axis_names", {{"z", "Yaw"}, {"y", "Pitch"}}}}}}},
+       {{"id", "dpi/p4"}, {"kind", "measure"}, {"status", "stable"}, {"source", "dpi"}, {"fields", Json::array()}}});
+  const auto items = output_items(definitions);
+  REQUIRE(items.size() == 4);
+  const auto& center = item_named(items, "output", "oi/pupil/center");
+  CHECK(center.mark == Mark::Stable);
+  CHECK(center.area == "oi");
+  CHECK(center.facts == std::vector<std::string>{"output  oi/pupil/center", "output  oi/pupil/center  field  center  point  px",
+                                                 "output  oi/pupil/center  kind  measure", "output  oi/pupil/center  scope  view"});
+  const auto& glints = item_named(items, "output", "oi/glints");
+  CHECK(glints.mark == Mark::Changing);  // proposed
+  CHECK(has_fact(glints, "output  oi/glints  field  glints  list"));
+  CHECK(has_fact(glints, "output  oi/glints  field  glints  max  8"));  // the capacity, not the default
+  CHECK(has_fact(glints, "output  oi/glints  field  glints  max_setting  max_count"));
+  CHECK(has_fact(glints, "output  oi/glints  field  glints.position  point  px"));  // an item of a list
+  CHECK(has_fact(glints, "output  oi/glints  field  glints.purkinje  value  P2"));
+  CHECK(item_named(items, "output", "oi/head/orientation").mark == Mark::Changing);  // draft
+  const auto& head = item_named(items, "output", "oi/head/orientation");
+  CHECK(has_fact(head, "output  oi/head/orientation  field  euler  sequence_setting  euler_sequence"));
+  CHECK(has_fact(head, "output  oi/head/orientation  field  euler  signs  right_hand"));
+  CHECK(has_fact(head, "output  oi/head/orientation  field  euler  axis  z  Yaw"));
+  // Only a stable one of the core's is promised.
+  CHECK(promised_facts(items) ==
+        "output  oi/pupil/center\noutput  oi/pupil/center  field  center  point  px\n"
+        "output  oi/pupil/center  kind  measure\noutput  oi/pupil/center  scope  view\n");
+}
+
+TEST_CASE("interfaces: the engine describes all four surfaces, each item once, each with a mark") {
+  Engine engine;
+  const auto items = describe_interfaces(engine);
+  std::set<std::pair<std::string, std::string>> seen;
+  std::map<std::string, int> count;
+  for (const auto& i : items) {
+    CHECK(seen.insert({i.surface, i.name}).second);  // one item per name
+    CHECK(!i.facts.empty());
+    CHECK(!i.source.empty());
+    ++count[i.surface];
+  }
+  CHECK(count["command"] > 70);
+  CHECK(count["setting"] > 200);  // the engine's, every component's and every kind of source's, not only the profile's
+  CHECK(count["output"] > 40);
+  CHECK(count["component"] >= 10);
+  // Every setting the engine has is an item, a per-eye one under its base path.
+  for (const auto& d : engine.tracker().settings().descriptors()) {
+    CHECK(seen.count({"setting", d.base.empty() ? d.path : d.base}) == 1);
+  }
+  // A prefix that was marked matches some setting: a rename can't leave a promise behind (a mark that matched nothing is silent otherwise).
+  for (const auto& [prefix, mark] : engine.tracker().settings().marks()) {
+    CHECK(std::any_of(items.begin(), items.end(), [&](const InterfaceItem& i) { return i.surface == "setting" && i.name.rfind(prefix, 0) == 0; }));
+  }
+  // Nothing is promised that the PI hasn't promoted: the 19 commands only (docs/interfaces.md).
+  const auto stable = std::count_if(items.begin(), items.end(), [](const InterfaceItem& i) { return i.mark == Mark::Stable; });
+  CHECK(stable == 19);
+  // The inventory names the stable ones and counts all four surfaces.
+  const std::string text = inventory_text(items);
+  for (const char* title : {"| Commands |", "| Settings |", "| Outputs |", "| Components |"}) CHECK(text.find(title) != std::string::npos);
+}
+
+// ---- The ledger: docs/interfaces.md, by hand, for what the engine can't describe about itself ----
+
+namespace {
+
+const fs::path kLedger = fs::path(OPENIRIS_SOURCE_DIR) / "docs" / "interfaces.md";
+
+fs::path temp_folder(const std::string& name) {
+  static std::mt19937_64 rng(std::random_device{}());
+  fs::path p = fs::temp_directory_path() / ("openiris2-test-" + name + "-" + std::to_string(rng()));
+  fs::create_directories(p);
+  return p;
+}
+
+Json read_json(const fs::path& file) {
+  std::ifstream in(file);
+  return Json::parse(in);
+}
+
+/// The cells of a table row ("| a | b |"), trimmed.
+std::vector<std::string> cells_of(const std::string& row) {
+  std::vector<std::string> cells;
+  std::size_t from = row.find('|') + 1;
+  while (from < row.size()) {
+    const auto to = row.find('|', from);
+    if (to == std::string::npos) break;
+    std::string cell = row.substr(from, to - from);
+    cell.erase(0, cell.find_first_not_of(' '));
+    cell.erase(cell.find_last_not_of(' ') + 1);
+    cells.push_back(cell);
+    from = to + 1;
+  }
+  return cells;
+}
+
+/// How GitHub names a heading's anchor: lower case, without punctuation, spaces as hyphens.
+std::string slug_of(const std::string& heading) {
+  std::string out;
+  for (const char c : heading) {
+    if (c == '`') continue;
+    if (std::isalnum(static_cast<unsigned char>(c)) != 0) out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    else if (c == ' ' || c == '-') out += '-';
+    else if (c == '_') out += '_';
+  }
+  return out;
+}
+
+bool has_heading(const fs::path& file, const std::string& anchor) {
+  std::ifstream in(file);
+  std::string line;
+  while (std::getline(in, line)) {
+    if (line.rfind("#", 0) != 0) continue;
+    const auto text = line.find(' ');
+    if (text != std::string::npos && slug_of(line.substr(text + 1)) == anchor) return true;
+  }
+  return false;
+}
+
+}  // namespace
+
+TEST_CASE("interfaces: every table of the ledger has its columns, and every mark is stable, changing or gone") {
+  const std::string text = read_file(kLedger);
+  REQUIRE(!text.empty());
+  std::istringstream in(text);
+  std::string line;
+  int rows = 0;
+  bool files_and_channels = false;
+  while (std::getline(in, line)) {
+    if (line.rfind("## ", 0) == 0) files_and_channels = line == "## Files and channels";
+    if (!files_and_channels || line.rfind("| ", 0) != 0) continue;
+    const auto cells = cells_of(line);
+    if (cells[0] == "Surface" || cells[0].rfind("---", 0) == 0) continue;  // the header and its rule
+    ++rows;
+    INFO(line);
+    REQUIRE(cells.size() == 6);  // surface, version, spec, user doc, mark, fixture
+    const std::string mark = cells[4].substr(0, cells[4].find_first_of(" (,"));
+    CHECK((mark == "stable" || mark == "changing" || mark == "gone"));
+    // What is promised has a user doc: a stable surface without one is not finished (#63).
+    if (mark == "stable") CHECK(!cells[3].empty());
+  }
+  CHECK(rows >= 25);
+}
+
+TEST_CASE("interfaces: every link of the ledger leads to a file, and to a heading when it names one") {
+  const std::string text = read_file(kLedger);
+  const std::regex link(R"(\]\(([^)\s]+)\))");
+  int checked = 0;
+  for (std::sregex_iterator it(text.begin(), text.end(), link), end; it != end; ++it) {
+    const std::string target = (*it)[1];
+    if (target.rfind("http", 0) == 0) continue;  // the issues: not checked here
+    const std::string path = target.substr(0, target.find('#'));
+    INFO("link " << target);
+    const fs::path file = kLedger.parent_path() / path;
+    REQUIRE(fs::exists(file));
+    if (const auto hash = target.find('#'); hash != std::string::npos) CHECK(has_heading(file, target.substr(hash + 1)));
+    ++checked;
+  }
+  CHECK(checked >= 30);
+}
+
+TEST_CASE("interfaces: the versions in the ledger are the ones the code writes") {
+  const std::string text = read_file(kLedger);
+  auto cell = [&](const std::string& expected) {
+    INFO("the ledger should say: " << expected);
+    CHECK(text.find(expected) != std::string::npos);
+  };
+
+  // The remote API: the two integers of remote.hello.
+  cell("`api` " + std::to_string(kApiVersion) + " (`remote.hello`)");
+  cell("`protocol` " + std::to_string(kProtocolVersion) + " (`remote.hello`");
+
+  const fs::path dir = temp_folder("ledger");
+  {
+    // The calibration record: what the reader says it reads, of a record of no version.
+    const fs::path file = dir / "none_calibration.json";
+    std::ofstream(file) << R"({"format": "openiris2-calibration", "version": 0})";
+    std::string message;
+    try {
+      (void)read_calibration_record(file);
+    } catch (const std::exception& e) {
+      message = e.what();
+    }
+    std::smatch m;
+    REQUIRE(std::regex_search(message, m, std::regex("reads version ([0-9]+)")));
+    cell("`openiris2-calibration` " + m[1].str());
+  }
+  {
+    // The profile and the settings file, as saved.
+    Engine engine;
+    Tracker& t = engine.tracker();
+    REQUIRE(t.settings().set("profiles.folder", (dir / "profiles").string()).empty());
+    const Json profile = read_json(t.save_profile("Ledger", ""));
+    cell("`openiris2_profile` " + std::to_string(profile.at("openiris2_profile").get<int>()));
+    const fs::path settings = dir / "settings.json";
+    t.commands().invoke("settings.save", {{"file", settings.string()}});
+    const Json saved = read_json(settings);
+    cell("`openiris2_settings` " + std::to_string(saved.at("openiris2_settings").get<int>()));
+  }
+  {
+    // The raw frame file: its magic and its version, after the first eight bytes.
+    const fs::path file = dir / "cam0.oivid";
+    {
+      OividWriter w(file, OividHeader{0, 64, 48, FrameRole::Eye});
+    }
+    std::ifstream in(file, std::ios::binary);
+    char head[12] = {};
+    REQUIRE(in.read(head, sizeof head));
+    std::uint32_t version = 0;
+    std::memcpy(&version, head + 8, 4);
+    cell(std::to_string(version) + " (`" + std::string(head, 8) + "`)");
+  }
+  {
+    // The eye model databases: the integer each file carries.
+    int files = 0;
+    for (const auto& entry : fs::directory_iterator(fs::path(OPENIRIS_SOURCE_DIR) / "populations")) {
+      if (entry.path().extension() != ".json") continue;
+      const Json db = read_json(entry.path());
+      cell("`openiris2_eye_models` " + std::to_string(db.at("openiris2_eye_models").get<int>()));
+      ++files;
+    }
+    CHECK(files >= 1);
+  }
+  // Shared memory: the magic the clients check (the writer's is checked with them in test_shm.cpp).
+  for (const char* client : {"clients/c/openiris2_shm.h", "clients/python/openiris2.py"}) {
+    INFO(client);
+    CHECK(read_file(fs::path(OPENIRIS_SOURCE_DIR) / client).find("OISHM002") != std::string::npos);
+  }
+  cell("2 (`OISHM002`");
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+}

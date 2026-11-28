@@ -84,7 +84,9 @@ struct FileReaderInfo {
   /// True if the folder or file is one of its own. Cheap: looks at names and at most a header.
   std::function<bool(const std::filesystem::path&)> recognizes;
   /// What to replay: its name (`name`), frame count and messages (`events`, at their positions in
-  /// the file), with `replays_models` false. Throws std::runtime_error with a message for people.
+  /// the file), with `replays_models` false, and its rig: the values of `rig.cameras` and each
+  /// `rig.camera<N>.*` in the session's `sidecar["settings"]`, as a recording's sidecar has them
+  /// (PLUGINS-SPEC 8.15). Throws std::runtime_error with a message for people.
   std::function<RecordedSession(const std::filesystem::path&)> read;
   /// The seekable source. With `recorded_timing` (reprocessing, SPEC 16.5): from start to end once,
   /// each frame with the file's own frame number and times; otherwise numbered as delivered.

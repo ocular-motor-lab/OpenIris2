@@ -168,6 +168,7 @@ class LimitedCameras : public PlainCameras {
 /// Records `framesets` frame sets of the tracker's source, in a folder of `data` named `name`; its path.
 std::string record(Tracker& t, const fs::path& data, const std::string& name, std::uint64_t framesets) {
   t.settings().set("recording.folder", data.string());
+  t.settings().set("recording.video_format", "oivid");  // the tests read the frames with OividReader
   t.commands().invoke("tracking.start");
   const std::string folder = t.commands().invoke("recording.start", {{"name", name}}).at("folder").get<std::string>();
   REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > framesets; }, 10.0));

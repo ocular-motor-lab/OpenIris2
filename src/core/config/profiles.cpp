@@ -109,7 +109,15 @@ std::string profile_file_name(const std::string& name) {
 std::vector<std::string> validate_profile(const nlohmann::json& p) {
   std::vector<std::string> problems;
   if (!p.is_object()) return {"a profile must be a JSON object"};
-  if (!p.contains("openiris2_profile")) problems.emplace_back("missing \"openiris2_profile\" (format version)");
+  if (!p.contains("openiris2_profile")) {
+    problems.emplace_back("missing \"openiris2_profile\" (format version)");
+  } else if (p["openiris2_profile"] != kProfileVersion) {
+    problems.emplace_back("\"openiris2_profile\" is " + p["openiris2_profile"].dump() + ": this build reads version " +
+                          std::to_string(kProfileVersion) +
+                          (p["openiris2_profile"] == 1 ? ", where the rig (the cameras' places, the lights) is in the frame x forward, y right, z down; "
+                                                         "a version 1 profile has it in the earlier frame (y left, z up) and isn't read: make the rig again"
+                                                       : ""));
+  }
   if (!p.contains("name") || !p["name"].is_string() || p["name"].get<std::string>().empty()) {
     problems.emplace_back("missing \"name\"");
   }

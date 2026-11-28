@@ -281,7 +281,8 @@ TEST_CASE("the printed target: swapped cameras, a mirror the rig doesn't say, an
 }
 
 TEST_CASE("the cameras with the printed target: the commands calibrate the cameras, kept and logged") {
-  Tracker t;  // the synthetic eyes: their cameras exact (typed)
+  Tracker t;
+  REQUIRE(t.load_profile("Basic synthetic eyes, 1000 Hz").empty());  // the synthetic eyes: their cameras exact (typed), the profile's rig
   // The frame held: the synthetic eyes show no grid, so each camera says so.
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 10; }, 5.0));
@@ -343,6 +344,7 @@ TEST_CASE("the cameras with the printed target: the commands calibrate the camer
     t.save_profile("Cameras by the printed dot grid", "");
     CHECK(t.commands().invoke("profile.status")["unsaved"].empty());
     Tracker again;
+    REQUIRE(again.load_profile("Basic synthetic eyes, 1000 Hz").empty());
     CHECK(camera_rig(*again.settings().snapshot(), 0).calibration == CameraKnown::Typed);  // not kept by itself: it is the profile's
     REQUIRE(again.settings().set("profiles.folder", folder.string()).empty());
     for (const auto& problem : again.load_profile("Cameras by the printed dot grid")) UNSCOPED_INFO(problem);

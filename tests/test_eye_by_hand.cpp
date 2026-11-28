@@ -11,6 +11,7 @@
 #include <random>
 #include <string>
 
+#include "rig_support.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/euler.hpp"
 #include "openiris/eye_model.hpp"
@@ -268,7 +269,6 @@ TEST_CASE("rendered eyes: the eye model placed by hand, through the commands, ag
   REQUIRE(set.set("recording.folder", data.string()).empty());
   REQUIRE(set.set("source.rendered.motion", 0.0).empty());  // still, looking where it's shown
   REQUIRE(set.set("source.rendered.torsion", 0.0).empty());
-  for (int c = 0; c < kEyeCount; ++c) t.commands().invoke("rig.reset", {{"camera", c}});
   t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model"})}});
   INFO(Json(t.plugin_problems()).dump());
   REQUIRE(t.plugin_problems().empty());
@@ -421,7 +421,7 @@ TEST_CASE("Calibrate by hand: the globe's size is its radius, the cornea's cente
   // Through the commands, on a frame held: with the iris's width in the image set, a different pixel size (the eye nearer or farther, as dragging the globe's
   // edge once did) draws the globe as wide as before, its iris at the width set; a shape with another globe radius draws it that much wider.
   Tracker t;
-  for (int c = 0; c < kEyeCount; ++c) t.commands().invoke("rig.reset", {{"camera", c}});
+  test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model"})}});
   t.commands().invoke("pipeline.set", {{"eye", {"pupil.centroid.approx", "pupil.centroid"}}});
   t.commands().invoke("tracking.start");

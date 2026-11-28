@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <limits>
 #include <string>
 #include <utility>
 #include <vector>
@@ -52,6 +53,46 @@ RenderedEyeParams dpi_setup() {
 RenderedEyeTruth truth_of(const ViewInfo& vi, const RenderedEyeParams& p) {
   const Eye eye = vi.camera == 0 ? Eye::Left : Eye::Right;
   return rendered_eye_truth(p, vi.camera, rendered_eye_state(eye, vi.hw_timestamp, p));
+}
+
+/// The rig's lights are every camera's (PLUGINS-SPEC 8.15): a camera's picture has the reflections of all of them, and the glint step finds them all,
+/// each labelled by its light, and gives their center (`glints_center`: the mean of their positions). What the truth says to compare with is the same
+/// mean over the lights whose P1 shows, and the mean of those lights' P4.
+struct Pattern {
+  Point p1{kNaN, kNaN};
+  Point p4{kNaN, kNaN};
+  int lights = 0;   ///< Those with P1 showing.
+  int with_p4 = 0;  ///< Those with P4 showing too.
+};
+
+Pattern pattern_of(const RenderedEyeTruth& truth) {
+  Pattern out;
+  double x1 = 0, y1 = 0, x4 = 0, y4 = 0;
+  for (int j = 0; j < truth.leds; ++j) {
+    const PurkinjeImage& q1 = truth.purkinje[static_cast<std::size_t>(j)][0];
+    const PurkinjeImage& q4 = truth.purkinje[static_cast<std::size_t>(j)][3];
+    if (!q1.visible) continue;
+    x1 += q1.x;
+    y1 += q1.y;
+    ++out.lights;
+    if (!q4.visible) continue;
+    x4 += q4.x;
+    y4 += q4.y;
+    ++out.with_p4;
+  }
+  if (out.lights > 0) out.p1 = {x1 / out.lights, y1 / out.lights};
+  if (out.with_p4 > 0) out.p4 = {x4 / out.with_p4, y4 / out.with_p4};
+  return out;
+}
+
+/// How far `found` is from the nearest light's P4 (the stage keeps one P4: the nearest to where the pattern's center puts it), px.
+double nearest_p4(const RenderedEyeTruth& truth, const Point& found) {
+  double nearest = std::numeric_limits<double>::infinity();
+  for (int j = 0; j < truth.leds; ++j) {
+    const PurkinjeImage& q4 = truth.purkinje[static_cast<std::size_t>(j)][3];
+    if (q4.visible) nearest = std::min(nearest, std::hypot(found.x - q4.x, found.y - q4.y));
+  }
+  return nearest;
 }
 
 bool wait_for(const std::function<bool()>& done, double seconds) {
@@ -116,7 +157,9 @@ TEST_CASE("dpi on rendered eyes: the tracker with its profile follows P1 and P4"
   while (t.stats().live_processed < 20 && now() - start < 60) sleep_until(now() + 0.05);
   REQUIRE(t.stats().live_processed >= 20);
   REQUIRE(SourceRegistry::instance().plugin_of("rendered") == "core");
-  const RenderedEyeParams p = dpi_setup();
+  auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
+  REQUIRE(source);
+  const RenderedEyeParams p = source->params();  // the rig it was handed: both lights, every camera draws them
   const double search_mm = std::get<double>(t.settings().snapshot()->value(t.settings().index_of("pipeline.dpi.p4.search_radius.left")));
   int compared = 0;
   double worst_pupil = 0, worst1 = 0, worst4 = 0, worst4_predicted = 0;
@@ -128,9 +171,8 @@ TEST_CASE("dpi on rendered eyes: the tracker with its profile follows P1 and P4"
       REQUIRE(view >= 0);
       const ViewInfo& vi = s->info.views[static_cast<std::size_t>(view)];
       const RenderedEyeTruth truth = truth_of(vi, p);
-      const PurkinjeImage& t1 = truth.purkinje[0][0];
-      const PurkinjeImage& t4 = truth.purkinje[0][3];
-      if (truth.pupil_edge_visible < 1.0 || !t1.visible || !t4.visible) continue;  // a blink, a lash
+      const Pattern pattern = pattern_of(truth);
+      if (truth.pupil_edge_visible < 1.0 || pattern.lights != truth.leds || pattern.with_p4 != truth.leds) continue;  // a blink, a lash: not every light shows
       INFO(to_string(eye) << " eye, frame " << vi.frame_number);
       const auto pupil = s->read<out::PupilCenter>(eye);
       const auto glints = s->read<out::Glints>(eye);
@@ -141,10 +183,11 @@ TEST_CASE("dpi on rendered eyes: the tracker with its profile follows P1 and P4"
       REQUIRE(glints->glints.count >= 1);
       REQUIRE(p4.good());
       REQUIRE(signal.good());
-      const Point p1_at = glints_center(*glints);  // P1: with the one light, its one reflection's center
+      REQUIRE(glints->glints.count == truth.leds);  // every light's reflection, found
+      const Point p1_at = glints_center(*glints);   // P1: the pattern's center, the mean of the lights' reflections
       const double ep = std::hypot(pupil->center.x - truth.pupil_x, pupil->center.y - truth.pupil_y);
-      const double e1 = std::hypot(p1_at.x - t1.x, p1_at.y - t1.y);
-      const double e4 = std::hypot(p4->p4.x - t4.x, p4->p4.y - t4.y);
+      const double e1 = std::hypot(p1_at.x - pattern.p1.x, p1_at.y - pattern.p1.y);
+      const double e4 = nearest_p4(truth, p4->p4);
       INFO("pupil " << ep << " px, P1 " << e1 << " px, P4 " << e4 << " px from the truth");
       CHECK(ep < 1.0);
       CHECK(e1 < 0.5);
@@ -154,7 +197,7 @@ TEST_CASE("dpi on rendered eyes: the tracker with its profile follows P1 and P4"
       worst4 = std::max(worst4, e4);
       const auto p4_predicted = s->read<out::dpi::P4Predicted>(eye);
       REQUIRE(p4_predicted.good());
-      const double e4p = std::hypot(p4_predicted->position.x - t4.x, p4_predicted->position.y - t4.y) * truth.mm_per_px;
+      const double e4p = std::hypot(p4_predicted->position.x - pattern.p4.x, p4_predicted->position.y - pattern.p4.y) * truth.mm_per_px;
       CHECK(e4p < 0.3);
       // The search around it is the setting's size in mm (P4's 1.5 mm: the same search as the glint step's), at the scale the globe in view gives: a circle of twice
       // that across at the eye, within a few percent of the truth's pixel size.
@@ -463,8 +506,9 @@ TEST_CASE("dpi on the goggles' rendered eyes, tracked: P1 and P4 found where the
   REQUIRE(t.plugin_problems().empty());
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 60.0));
-  RenderedEyeParams p;  // the profile's: goggles, one LED per camera
-  p.frame_rate = 60;
+  auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
+  REQUIRE(source);
+  const RenderedEyeParams p = source->params();  // the rig it was handed: both lights, every camera draws them
   int compared = 0, compared4 = 0;
   double worst = 0, worst4 = 0, worst4_predicted = 0;
   for (int k = 0; k < 12; ++k) {
@@ -475,29 +519,51 @@ TEST_CASE("dpi on the goggles' rendered eyes, tracked: P1 and P4 found where the
       REQUIRE(view >= 0);
       const ViewInfo& vi = s->info.views[static_cast<std::size_t>(view)];
       const RenderedEyeTruth truth = truth_of(vi, p);
-      const PurkinjeImage& t1 = truth.purkinje[0][0];
-      if (!t1.visible) continue;
-      INFO(to_string(eye) << " eye, frame " << vi.frame_number << ": P1 at " << t1.x << ", " << t1.y);
+      const Pattern pattern = pattern_of(truth);
+      if (pattern.lights == 0) continue;
       const auto glints = s->read<out::Glints>(eye);
       REQUIRE(glints.good());
-      REQUIRE(glints->glints.count == 1);
-      const Point p1_at = glints_center(*glints);
-      INFO("found at " << p1_at.x << ", " << p1_at.y);
-      const double e = std::hypot(p1_at.x - t1.x, p1_at.y - t1.y);
-      CHECK(e < 1.0);
-      worst = std::max(worst, e);
+      REQUIRE(glints->glints.count >= 1);
+      // Each reflection found is one of the lights' P1 (the step may keep one or both: the test keeps one at most, and one light may be hidden).
+      std::vector<int> lights;
+      for (int g = 0; g < glints->glints.count; ++g) {
+        const auto& item = glints->glints.items[static_cast<std::size_t>(g)];
+        int near = -1;
+        double nearest = std::numeric_limits<double>::infinity();
+        for (int j = 0; j < truth.leds; ++j) {
+          const PurkinjeImage& q1 = truth.purkinje[static_cast<std::size_t>(j)][0];
+          if (!q1.visible) continue;
+          if (const double d = std::hypot(item.position.x - q1.x, item.position.y - q1.y); d < nearest) {
+            nearest = d;
+            near = j;
+          }
+        }
+        INFO(to_string(eye) << " eye, frame " << vi.frame_number << ": glint " << g << " found at " << item.position.x << ", " << item.position.y);
+        REQUIRE(near >= 0);
+        CHECK(nearest < 1.0);
+        worst = std::max(worst, nearest);
+        lights.push_back(near);
+      }
+      REQUIRE_FALSE(lights.empty());
       ++compared;
-      // P4, where it shows well inside the pupil (near the edge it may be left out, never misplaced).
-      const PurkinjeImage& t4 = truth.purkinje[0][3];
+      // P4, where it shows well inside the pupil (near the edge it may be left out, never misplaced): the mean of the P4s of the lights found.
       const auto p4 = s->read<out::dpi::P4>(eye);
       const auto p4_predicted = s->read<out::dpi::P4Predicted>(eye);
       REQUIRE(p4_predicted.good());
-      if (!t4.visible) continue;
-      const double e4p = std::hypot(p4_predicted->position.x - t4.x, p4_predicted->position.y - t4.y) * truth.mm_per_px;
+      bool all_show = true;
+      double x4 = 0, y4 = 0;
+      for (const int j : lights) {
+        const PurkinjeImage& q4 = truth.purkinje[static_cast<std::size_t>(j)][3];
+        all_show = all_show && q4.visible;
+        x4 += q4.x / static_cast<double>(lights.size());
+        y4 += q4.y / static_cast<double>(lights.size());
+      }
+      if (!all_show) continue;
+      const double e4p = std::hypot(p4_predicted->position.x - x4, p4_predicted->position.y - y4) * truth.mm_per_px;
       CHECK(e4p < 0.5);
       worst4_predicted = std::max(worst4_predicted, e4p);
       if (p4.good()) {
-        const double e4 = std::hypot(p4->p4.x - t4.x, p4->p4.y - t4.y);
+        const double e4 = nearest_p4(truth, p4->p4);
         CHECK(e4 < 1.0);
         worst4 = std::max(worst4, e4);
         ++compared4;
@@ -558,17 +624,16 @@ TEST_CASE("dpi on rendered eyes: P1 and P4 looked for where the eye model, the h
       const auto seen = source->truth(vi.camera, eye, vi.frame_number);  // as the source rendered that frame
       if (!seen) continue;
       const RenderedEyeTruth& truth = *seen;
-      const PurkinjeImage& t1 = truth.purkinje[0][0];
-      const PurkinjeImage& t4 = truth.purkinje[0][3];
-      if (!t1.visible || !t4.visible) continue;
+      const Pattern pattern = pattern_of(truth);
+      if (pattern.lights != truth.leds || pattern.with_p4 != truth.leds) continue;
       const auto glints = s->read<out::Glints>(eye);
       const auto p4 = s->read<out::dpi::P4Predicted>(eye);
       REQUIRE(glints.good());
-      REQUIRE(glints->glints.count >= 1);
+      REQUIRE(glints->glints.count == truth.leds);  // every light's reflection, found
       REQUIRE(p4.good());
-      const Point p1_at = glints_center(*glints);
-      worst1 = std::max(worst1, std::hypot(p1_at.x - t1.x, p1_at.y - t1.y) * truth.mm_per_px);
-      worst4 = std::max(worst4, std::hypot(p4->position.x - t4.x, p4->position.y - t4.y) * truth.mm_per_px);
+      const Point p1_at = glints_center(*glints);  // the pattern's center, the mean of the lights' reflections
+      worst1 = std::max(worst1, std::hypot(p1_at.x - pattern.p1.x, p1_at.y - pattern.p1.y) * truth.mm_per_px);
+      worst4 = std::max(worst4, std::hypot(p4->position.x - pattern.p4.x, p4->position.y - pattern.p4.y) * truth.mm_per_px);
       ++compared;
     }
     sleep_until(now() + 0.05);

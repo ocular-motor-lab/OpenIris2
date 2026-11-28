@@ -150,9 +150,9 @@ whose definition says what their quality means (`quality`).
 | `quaternion` | w, x, y, z (unit) | `_w`, `_x`, `_y`, `_z` columns |
 | `euler` | three angles, about the z, y and x axes, applied in that order (Fick, intrinsic) | `_z`, `_y`, `_x` columns |
 | `ellipse` | center, major and minor axes (full lengths), angle | 5 columns |
-| `radial` | origin and N radii at equally spaced angles, NaN where unseen | the shapes file |
-| `vector` | up to N numbers and a count, no geometry: a feature vector such as a network's embedding, whose meaning comes from the model that made it | the shapes file |
-| `polygon` | up to N points and a count | the shapes file |
+| `radial` | origin and N radii at equally spaced angles, NaN where unseen | `_origin_x`, `_origin_y`, `_count` and N numbered columns `_radii_1`…, when the record list names the output |
+| `vector` | up to N numbers and a count, no geometry: a feature vector such as a network's embedding, whose meaning comes from the model that made it | `_count` and N numbered columns, when the record list names the output |
+| `polygon` | up to N points and a count | `_count` and `_1_x`, `_1_y`, `_2_x`… for N points, when the record list names the output |
 | `list` | up to `max` items, each with the `item` fields | numbered columns (`glint1_x`…), NaN when unused |
 
 ### Euler angles

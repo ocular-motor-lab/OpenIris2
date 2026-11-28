@@ -14,6 +14,7 @@
 #include <sstream>
 #include <thread>
 
+#include "rig_support.hpp"
 #include "openiris/calibration.hpp"
 #include "openiris/euler.hpp"
 #include "openiris/eye_model.hpp"
@@ -148,6 +149,7 @@ TEST_CASE("a procedure needs tracking, and its calibration in use") {
 
 TEST_CASE("a 9-point gaze calibration on synthetic eyes gives gaze in degrees") {
   Tracker t;
+  test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil"})}});
   // Short phases, so the test is quick: the synthetic subject gets to a target in 0.15 s.
   t.commands().invoke("settings.set", {{"path", "calibration.gaze.pupil.settle"}, {"value", 0.3}});
@@ -350,6 +352,7 @@ TEST_CASE("the eye model is the default calibration") {
 
 TEST_CASE("a procedure can be stopped, and nothing is fitted") {
   Tracker t;
+  test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 50; }, 5.0));
   t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "grid"}});
@@ -529,6 +532,7 @@ TEST_CASE("the head fixed: where the rig puts it, as the eye model's calibration
 
 TEST_CASE("gaze.pupil before a grid: one target places an average eye's map (PLUGINS-SPEC 8.8)") {
   Tracker t;
+  test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil"})}});
   // The synthetic eyes' rig: 150 px per unit sine of an average eye (10.4 mm): 0.0693 mm per pixel.
   t.commands().invoke("tracking.start");
@@ -598,6 +602,7 @@ TEST_CASE("gaze.pupil before a grid: one target places an average eye's map (PLU
 
 TEST_CASE("one target is Calibrate, 1 target until a model is in effect, then Drift correction (UI-SPEC 12)") {
   Tracker t;
+  test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil"})}});
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
