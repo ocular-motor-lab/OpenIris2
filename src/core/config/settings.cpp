@@ -294,15 +294,14 @@ Preview Preview::circle_of(Size size, std::string center, std::uint32_t color, s
   return p;
 }
 
-Preview Preview::zoom(std::string center, std::string fallback, std::string level_output, std::string level_field, std::string note_field,
-                      double window_mm, std::uint32_t color) {
+Preview Preview::zoom(std::string center, std::string fallback, std::string level_output, std::string level_field, double window_mm,
+                      std::uint32_t color) {
   Preview p;
   p.kind = Kind::Zoom;
   p.center = std::move(center);
   p.fallback = std::move(fallback);
   p.level_output = std::move(level_output);
   p.level_field = std::move(level_field);
-  p.note_field = std::move(note_field);
   p.window_mm = window_mm;
   p.color = color;
   return p;
@@ -367,7 +366,6 @@ nlohmann::json to_json(const Preview& p) {
     case Preview::Kind::Range: j["range"] = {{"min", circle(p.min)}, {"max", circle(p.max)}}; break;
     case Preview::Kind::Zoom:
       j["zoom"] = {{"window_mm", p.window_mm}, {"level", {{"output", p.level_output}, {"field", p.level_field}}}};
-      if (!p.note_field.empty()) j["zoom"]["level"]["note"] = p.note_field;
       if (!p.keep_output.empty()) j["zoom"]["keep"] = {{"output", p.keep_output}, {"shrink", p.keep_shrink}};
       if (!p.drop_center.empty()) j["zoom"]["drop"] = {{"center", p.drop_center}, {"radius", p.drop_radius}};
       if (!p.fallback.empty()) j["zoom"]["fallback"] = p.fallback;
@@ -417,7 +415,6 @@ Preview preview_from_json(const nlohmann::json& j) {
     if (z.contains("level") && z["level"].is_object()) {
       p.level_output = z["level"].value("output", std::string());
       p.level_field = z["level"].value("field", std::string());
-      p.note_field = z["level"].value("note", std::string());
     }
     if (z.contains("keep") && z["keep"].is_object()) {
       p.keep_output = z["keep"].value("output", std::string());

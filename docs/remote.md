@@ -186,8 +186,7 @@ fields, named from the output's ID. `null` for values not measured.
 **Which outputs:** `outputs` in `remote.subscribe` or `remote.udp`, a list of output IDs or
 prefixes ending in `*` (`["oi/eye/angles", "oi/pupil/*"]`, `["*"]` for everything; `oi/glints/*` includes `oi/glints` itself). Without it,
 the default: `oi/pupil/center`, `oi/pupil/size`, `oi/eye/angles`, `oi/head/orientation`, those the
-steps in use produce. Statuses are `good`, `no_pupil`, `blink`, `no_face`…, `held` (repeated from
-an earlier frame), `not_tracked` (the eye's camera had no frame), `cut_short` (a step that reads
+steps in use produce. Statuses are `good`, `no_pupil`, `blink`, `no_face`…, `not_tracked` (the eye's camera had no frame), `cut_short` (a step that reads
 over time had less of its window than it declared: a recording's end, a seek). Pupil positions are in
 full-sensor pixels (y down); angles are the plain conversion of the quaternion about the axes of SPEC 9.2
 (`head_orientation_euler_z` is yaw, positive to the subject's **right**). UDP datagrams are sent
@@ -309,7 +308,7 @@ A named object `openiris2_samples` (`/openiris2_samples` on POSIX), version 2, s
 64-byte header, a table of field names (64 bytes each, named like the samples file's columns), and
 a ring of records, one float64 per field. The fields are the default outputs above (the writer can
 be given others). A status is a number: 0 not measured, 1 good, 2 no pupil, 3 blink, 4 out of ROI,
-5 skipped, 6 failed, 7 no face, 100 held, 101 not tracked; NaN when not measured. The layout is in
+5 failed, 6 no face, 7 cut short, 100 not tracked; NaN when not measured. The layout is in
 [openiris2_shm.h](../clients/c/openiris2_shm.h) and [shm.hpp](../src/remote/include/openiris/shm.hpp).
 
 The writer fills record `i % capacity`, then stores `write_count = i + 1`. A reader copies a record

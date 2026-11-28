@@ -93,14 +93,13 @@ measures, images and models, which other components can read, and events, which 
 - **Numbers that are kept:** recorded, sent to remote clients, plotted, read by other components. A
   measure is a **named list of fields**, each with a name, a type and units (`dpi/p4`: `p4`, a
   point in px, and its `size`); each becomes columns of the recording
-  ([SPEC 15.3](SPEC.md#153-data-files)). Each has a **status** (`good`, `no_pupil`, `blink`,
-  `held`… [SPEC 10.7](SPEC.md#107-status-and-quality)) and, when the component can tell, a
+  ([SPEC 15.3](SPEC.md#153-data-files)). Each has a **status** (`good`, `no_pupil`, `blink`…
+  [SPEC 10.7](SPEC.md#107-status-and-quality)) and, when the component can tell, a
   **quality** (0–1).
-- **Every measure is available on every frame.** A stage that doesn't update a measure on some
-  frames ([6.3](#63-rates-are-internal)) repeats its last value marked **`held`**, with the frame
-  it came from, so analysis can tell a repeated value from a new one; the files write it as the
-  status `held`. *Not built:* no stage holds a value; one that doesn't run on a frame leaves its
-  outputs `not_measured`.
+- **Every measure is available on every frame.** One that a stage doesn't give on a frame is
+  `not_measured`. A stage slower than the frames ([6.3](#63-rates-are-internal)) would have to say
+  what its other frames carry: no stage is, so nothing is decided (a value repeated from an earlier
+  frame is not a status: `held` was dropped, [D520](../decisions/520-the-columns-beside-the-values-record-only-what-needs-the-images.md)).
 
 ### 3.2 Images
 
@@ -226,7 +225,7 @@ OpenIris's data to them.
 | Family | Facets (field types: [3.7](#37-geometry-types)) |
 |---|---|
 | `oi/pupil` | `center` (point), `size` (area, diameter), `contour` (radial), `ellipse`; `oi/pupil_approx`: a first pass's `center`, `size` |
-| `oi/glints` | one output: a list of glints, each with a position, a size, its light and its Purkinje image |
+| `oi/glints` | one output: a list of glints, each with a position and a size; slot k is light k when the lights are known |
 | `oi/eyelids` | `opening` (each lid at the pupil's column), `outline` (polygon), `landmarks` (corners, lid extremes), `profile` (no step gives it yet) |
 | `oi/iris` | `center`, `size` (diameter), `ellipse`, `contour` (radial; no step gives it yet) |
 | `oi/torsion`, `oi/eye` | `angle` (raw, in the image); `center` (the eye's center of rotation in the image) |
@@ -350,7 +349,7 @@ gives each output instance of each step that provides it a **slot** in one block
 frame. How many instances follows from the definition's `scope`: per **view** (raw
 measures in a camera's image), per **eye** (gaze) or per **frame** set (head); a component writes the
 instances it's responsible for, whatever its own scope ([4.2](#42-scopes)). A slot holds a status,
-`held`, its producer, a quality and the frame it was measured on, then the fields; lists and
+its producer and a quality, then the fields; lists and
 geometry takes the room its definition gives (a `capacity`, the size in use set by a setting such as
 the glints' `max_count`). Each frame starts empty: every slot `not_measured`, its fields NaN.
 
@@ -371,7 +370,7 @@ and a listener that names outputs (`Tracker::on_sample`) wait for those they tak
 it when it's published. Nobody waits for what it didn't ask for, and nobody joins two streams.
 *Not built:* the sample **complete** with the analysis components' outputs ([7](#7-analysis-components));
 a sample their full queue can't take is dropped from analysis and counted, not completed with
-those outputs `skipped`.
+those outputs (which stay `not_measured`).
 
 **Consumers read through the layout's field table:** every output instance's fields, with name,
 type, units and position. One writer makes the samples file's columns and remote
@@ -482,8 +481,7 @@ can't work without requires it. *Not built:* traces declared by a step.
 ### 6.3 Rates are internal
 
 The core doesn't schedule stages at different rates. A stage that is too slow for every frame (a
-torsion or ML stage, face detection on a large frame) decides by itself when to work, and on the
-other frames repeats its measures as `held` ([3.1](#31-measures)); offline it can work on every
+torsion or ML stage, face detection on a large frame) decides by itself when to work ([3.1](#31-measures)); offline it can work on every
 frame. *Not built:* every stage runs on every frame; a slow step makes the live path skip frame
 sets, counted ([16.1](#161-running-networks)).
 
@@ -1439,7 +1437,7 @@ full refit. [D55](../decisions/055-head-and-camera-movement-a-declared.md), [D56
 
 **Missing inputs.** A required input missing on a frame: no gaze (`not_measured`). An optional one
 missing (a lost glint): a **fallback model without it**, fitted with the rest; the sample's quality
-and `basis` (`fallback`, 8.8) say so. An optional input the profile doesn't produce is left out.
+(below 1, 8.8) says so. An optional input the profile doesn't produce is left out.
 [D57](../decisions/057-a-missing-optional-input-uses-a.md)
 
 **Outputs:** gaze **angles**, per eye (`oi/eye/angles`, with both eyes', 20), or for both eyes
@@ -1561,15 +1559,17 @@ target and the drift check are the same thing. [D73](../decisions/073-every-cali
   eyes, DPI within 0.5° on rendered eyes; after a grid, the 3D eye model's one target finds under
   0.3° of drift when nothing moved.
 
-**How each sample's gaze was made: one label.** `basis`, a
-field of `oi/eye/angles` and `oi/gaze/conjugate_angles` (a column next to h and v), from best to
-worst: `fitted` (a grid's model); `fitted, outside` (more than 1° beyond its targets: extrapolating);
-`fallback`, `fallback, outside` (the reduced model, an optional input missing); `taught`,
-`taught, outside` (fitted to another tracker's gaze, OMLAB-SPEC 5.1); `average` (an average eye
-placed by one target); `by hand` (8.8.1). Both eyes together take the worse; empty without gaze.
-Quality stays in every output's header; the label says why. A grid's model records its range
-(`range_deg`, `{"h": [min, max], "v": [min, max]}`), each eye's on its own targets (lopsided with
-parallax, 8.12), kept when one target moves it. [D77](../decisions/077-one-label-for-how-gaze-was-made.md)
+**How a gaze was made: once, with its model.** Not a column of the samples (a recording says it where it is fixed,
+once, [SPEC 10.7](SPEC.md#107-status-and-quality)). The model's values in the calibration record carry `basis`
+(a regression's, and each eye's of the 3D eye model): `fitted` (a grid's model), `taught` (fitted to another
+tracker's gaze, OMLAB-SPEC 5.1), `average` (an average eye placed by one target), `by_hand` (8.8.1), `by_the_iris`
+(8.8.4); the last three have been checked against no target. Two things that changed per sample are not labels:
+**outside** (extrapolating) is worked out from the angles: h or v more than 1° beyond the model's `range_deg`
+(`{"h": [min, max], "v": [min, max]}`, each eye's on its own targets, lopsided with parallax, 8.12, kept when one
+target moves it), for a fitted or taught model; an average, by-hand or by-the-iris model has no range. And
+**fallback** (a reduced model standing in for an optional input that is missing) is the **quality** of
+`oi/eye/angles` and of both eyes together: 1 with every input, below 1 with a fallback (its left-out error
+relative to the full model's). [D520](../decisions/520-the-columns-beside-the-values-record-only-what-needs-the-images.md) (revises [D77](../decisions/077-one-label-for-how-gaze-was-made.md))
 
 
 **The portrait** (`render_eye_portrait`, `eye_portrait.hpp`; the Eye model tab shows it under the drawing): both eyes of the population from the front, drawn by the
@@ -1650,7 +1650,7 @@ a shape no eye has (`EyeShape::plausible`) is refused; none given, the default e
 **The model** is `oi/model/eye` with the grid's fields, so whatever reads it works as it is.
 `source` `by hand`, `fitted` empty, `placed` per eye (`center`, `scale`, `shape`,
 `kappa`, `zero`, `corners`); a grid's correction is taken out of effect (`FitResult::cleared`); its
-gaze's `basis` is `by hand`. Its file holds `placed`, and fitting again rebuilds the model from it.
+model's `basis` is `by_hand`. Its file holds `placed`, and fitting again rebuilds the model from it.
 One target afterwards moves the globe, keeps the rest, and records the drift: how good
 the placement was. A grid afterwards starts from typical values. [D121](../decisions/121-one-target-after-by-hand-moves-the-globe.md)
 
@@ -1797,8 +1797,8 @@ one, its run the eye model's own ([8.1.1](#811-calibration-runs)):
   the start's shape, kappa and corners, and the torsion reference from its reference moment
   ([8.5.1](#851-torsion-from-the-iris-pattern)). The model's `source` is "by the iris", each eye's
   `placed_by` "iris", its quality `by_iris` (per eye the sets, the reference frame, the score, how
-  far the eye turned, the spread); its gaze's basis **by the iris**, a label of its own after *by
-  hand*: no target has checked it.
+  far the eye turned, the spread); its `basis` **by_the_iris**, a value of its own after `by_hand`:
+  no target has checked it.
 - **Measured** (the hidden tests `[.iris-fit]` and the app): on the demo videos playing,
   done on its own in 49 s, the left globe at (172.7, 111.7) px, within 3.5 px and 2.4 % with other
   reference moments, the right at (120.4, 92.9) px, within 2.2 px and 3.2 %; another run in the app,
@@ -2089,7 +2089,7 @@ A component can give the eye model a signal of its own
 regresses gaze on it. It learns their combination itself: given the pupil and a glint it finds
 weights near 1 and −1, a little different where the system is a little nonlinear. The inputs go in
 as they are, points or embeddings, their average not subtracted. It also fits without each optional
-input; gaze from such a fit is labelled `fallback` (8.8). [D85](../decisions/085-no-common-mode-in-a-regression.md)
+input; gaze from such a fit has a quality below 1 (8.8). [D85](../decisions/085-no-common-mode-in-a-regression.md)
 
 **A regression's terms:** linear by default; quadratic, cubic and interaction terms are options,
 off by default (`RegressionTerms`; `calibration.<component>.quadratic`, `.cubic`, `.interactions`,
@@ -2278,7 +2278,7 @@ the image (part 5).
   targets, its range, one target's drift, an average eye's map) use them; a fit of both eyes
   together (the webcam network's) uses the target as shown. The calibration record's runs keep both
   (`eye_targets`, [file-formats.md](../file-formats.md#calibration-files-calibrationsjson)).
-- **Each eye's range** (`GazeRange`, 8.8's `basis`) is the lowest and the highest h and v of its own
+- **Each eye's range** (`GazeRange`, `range_deg`; 8.8's outside) is the lowest and the highest h and v of its own
   targets, which are lopsided: the left eye's ±10° grid at 600 mm is −7° to +13°.
 - **Two conventions.** Gaze relative to the head (`oi/eye/angles`, `direction`,
   `eye_orientation`, the conjugate angles, vergence) has zero looking parallel, straight ahead along
@@ -2374,9 +2374,10 @@ the image (part 5).
   each eye's k, the one that keeps the center still across its targets, and keeps it as the
   cornea's center it measures (8.5); k comes back from the shape, the same, and later one-target
   runs keep the shape.
-- **Which glint is the cornea's:** P1 is much brighter. `glints.blob`'s first glint is the nearest
+- **Which glint is the cornea's:** P1 is much brighter. With no light known, `glints.blob`'s first glint is the nearest
   to the pupil of the spots with at least a quarter of the brightest's light; the others follow,
-  nearest first. Telling the glints apart is open (the roadmap's *Which glint is which*).
+  nearest first, and no slot says which light. With the model's arrangement laid on the spots, slot k is
+  light k (NaN when its glint isn't found; the slots aren't packed) and a spot that fits no light is not given. Telling the glints apart is open (the roadmap's *Which glint is which*).
   [D173](../decisions/173-first-glint-nearest-bright-spot.md)
 - **Where the head was:** each fit, a grid or one target, keeps per eye where the slip estimator
   puts the eye's center while it collected (`center_seen_px`, the median, with the shape the model
@@ -2390,10 +2391,12 @@ the image (part 5).
   line between them turning (right ear down +). One eye
   seen: its move, with the roll held from when both were; none in the window: the last slip, held;
   a new calibration starts from no slip. Fields: `left`, `up`, `roll`, `moved` (how far the eye
-  that moved most has moved), `what` and `range` (beyond `pipeline.head.slip.range`, 3 mm: the
-  warning, a number of its own, apart from a regression's invariance range). Not measured without
+  that moved most has moved); no quality, no label of what moved, no flag of beyond the range:
+  the rig says what moved (below) and `moved` against `pipeline.head.slip.range` (3 mm: the warning, a
+  number of its own, apart from a regression's invariance range) says beyond, for whoever reads it. Not measured without
   the head model's `place_mm` and the eye model's `center_seen_px`. [D125](../decisions/125-separate-tolerances-not-one-per-rig.md), [D179](../decisions/179-the-head-is-fixed-or-measured.md)
-- **What moved, from the rig** (`what`, from the eyes' cameras' `fixed_to`): cameras on the world (a
+- **What moved, from the rig** (the eyes' cameras' `fixed_to`, read where it is needed: the regression, the
+  globe, the status bar; `cameras_on_head`, `eye_places.hpp`): cameras on the world (a
   desk, a chin rest), the head moved, and the eyes with it against a screen; cameras on the head
   (goggles, a headset), the cameras slipped on it.
 - **Gaze follows it** (`calibration.gaze.eye_model.follow_head`, on): the eye model moves with the
@@ -4003,9 +4006,9 @@ lines of sight cross, a profile's choice of angles. [D68](../decisions/068-both-
 
 | Output | Scope | Fields | What it is |
 |---|---|---|---|
-| `oi/eye/angles` | eye | h, v, basis | **Each eye's** line of sight in the head. |
+| `oi/eye/angles` | eye | h, v | **Each eye's** line of sight in the head. Quality: 1, or less when a reduced model stood in for a missing input (8.6). |
 | `oi/gaze` | eye | direction, h, v | **Each eye's** line of sight in the world: the eye's in the head, turned by the head (always the gravity-fixed world frame; with no head step the head is taken level at its expected place). |
-| `oi/gaze/conjugate_angles` | frame | h, v, t, basis | **Both eyes together,** in the world: where the subject looks, as well as what's measured allows. The exact half-way rotation of the eyes (the spherical mean of their orientations in the head, not the mean of their angles) turned by the head, as Fick angles H, V, T; t NaN unless torsion is measured in every eye used (a regression has none); basis the worse eye's. |
+| `oi/gaze/conjugate_angles` | frame | h, v, t | **Both eyes together,** in the world: where the subject looks, as well as what's measured allows. The exact half-way rotation of the eyes (the spherical mean of their orientations in the head, not the mean of their angles) turned by the head, as Fick angles H, V, T; t NaN unless torsion is measured in every eye used (a regression has none); its quality the lowest of the eyes'. |
 | `oi/gaze/vergence` | frame | h, v, t | **How the eyes differ:** the exact relative rotation of the eyes in the head, left against right (q_left · q_right⁻¹), as Fick angles (H, V, T: SPEC 9.3); t NaN unless torsion is measured in both eyes. For small angles it is each eye's angles, left minus right. |
 | `oi/gaze/screen_point` | eye | point, point_px | **Each eye's** point on the screen. |
 | `oi/gaze/conjugate_screen_point` | frame | point | **Both eyes'** point on the screen. No vergence on the screen. |
@@ -4103,7 +4106,7 @@ set 0 (black). [D283](../decisions/283-the-luminance-behind-the-calibrations-tar
   added by its output (*Add panel*, `oi/gaze/vergence`).
 - **Calibrate:** the plot shows each eye and both together (white); the overlay on the screen is
   one dot per eye, both together only when no eye has its own (a webcam network).
-- **Recordings:** `gaze_conjugate_angles_h`, `_v`, `_basis` and `gaze_vergence_h`, `_v`, `_t`.
+- **Recordings:** `gaze_conjugate_angles_h`, `_v`, `_quality` and `gaze_vergence_h`, `_v`, `_t`.
 
 ### 20.6 Decisions
 

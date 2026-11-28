@@ -68,7 +68,7 @@ they run:
 | Step | Ryan's step | Requires (can use) | Provides |
 |---|---|---|---|
 | `pupil.centroid.approx` (the core's) | 2. rough center | — | `oi/pupil_approx/center`, `oi/pupil_approx/size` |
-| **`glints.blob`** (the core's) | 4. P1 | (`oi/pupil_approx/center`) | `oi/glints` (P1, the first, labeled; `glints_center` is P1) |
+| **`glints.blob`** (the core's) | 4. P1 | (`oi/pupil_approx/center`) | `oi/glints` (P1, the first; `glints_center` is P1) |
 | `pupil.centroid` (the core's) | 3. pupil fit | (`oi/pupil_approx/center`, `oi/pupil_approx/size`) | `oi/pupil/center`, `oi/pupil/size`, `oi/pupil/ellipse`, `oi/pupil/contour` |
 | **`dpi.p4`** | 5. P4 | `oi/glints` (P1: `glints_center`), `oi/pupil/center`, `oi/pupil/size` (`oi/pupil/ellipse`) | **`dpi/p4`**, **`dpi/p4_predicted`**, **`dpi/p4_p1`** |
 
@@ -76,7 +76,7 @@ they run:
   a coarse grid), and it shares the pupil threshold.
 - **P1 is a glint,** found by the core's `glints.blob` (Ryan's P1 method, see 7), before the refined pupil (neither reads the other, so the profile's
   order decides). It searches around where the rig's light puts it, or around the rough pupil center instead of the fitted one
-  (7). It is the first of `oi/glints`, labeled `P1`, so everything that knows glints works with no change: the app draws it, and
+  (7). It is the first of `oi/glints` (all its glints are P1s), so everything that knows glints works with no change: the app draws it, and
   a pupil-to-glint calibration can use it. `dpi.p4`, `dpi.center` and `gaze.dpi` read it as the center of the glints' pattern
   (`glints_center`; with the one light a DPI rig has, that light's reflection). [D290](../decisions/290-one-glint-detector-p1-is-the.md)
 - **The pupil** is the core's pupil step, with Ryan's idea in it: the pupil is convex, so a ray to
@@ -105,7 +105,7 @@ view, in image pixels. `gaze.dpi` gives the eye model's own model, `oi/model/eye
 
 | ID | Fields | Status |
 |---|---|---|
-| `dpi/p4` | `p4` (point, px), `size` (px), `level` (gray level: P4's level for the frame, also with no P4 found, 7), `why` (label: why no P4 was found, empty when one was, 7) | `good`; `failed` when no spot, or P1 missing; the pupil's status (`no_pupil`…) without a pupil |
+| `dpi/p4` | `p4` (point, px), `size` (px), `level` (gray level: P4's level for the frame, also with no P4 found, 7) | `good`; `failed` when no spot, or P1 missing; the pupil's status (`no_pupil`…) without a pupil |
 | `dpi/p4_predicted` | `position` (point, px): where P1 and the pupil put P4, where it's searched (7) | `good`; `not_measured` without P1 or a pupil |
 | `dpi/p4_p1` | `p4_p1` (point, px): P4 minus P1 | `good` when both are; else the first one's problem |
 
@@ -204,8 +204,8 @@ Changed, on purpose:
     calibration found the eye, by hand included; before one, the default eye model; moved by the head and the slip when the profile has those steps).
     The search circle is `pipeline.glints.blob.search_radius` (mm at the eye, the globe's scale; 3 mm) around that place, and P1 is the region reaching
     into it nearest the place (`pick` = `nearest`: of those with a quarter of the most light there); none there, it looks around the pupil too. With
-    several lights the arrangement of the lights' reflections is laid on the regions together and each fitting one is labeled with its light; P1 is
-    the first. On the rendered goggles the place is within 0.3 mm of the true P1. A rig that doesn't match the images (lights or a camera entered
+    several lights the arrangement of the lights' reflections is laid on the regions together and each fitting one is in the slot of its light (slot k is light k); P1 is
+    their pattern's center. On the rendered goggles the place is within 0.3 mm of the true P1. A rig that doesn't match the images (lights or a camera entered
     wrong) shows as P1 not found where the model says. The synthetic basic profile's eyes are drawn, not traced, so their P1 follows no light: it
     keeps `search` at `pupil`. No lights in the rig: around the rough pupil center. The prediction is no output; the interface works it out where
     it draws. [D479](../decisions/479-p1-looks-where-the-light-puts-it.md)
@@ -258,9 +258,7 @@ Changed, on purpose:
   of the image farthest from it, the pixels above the level tinted and the pixels the search leaves out veiled blue: beyond the pupil shrunk by the edge margin, and P1's disk, read from the pupil's ellipse, P1 and the two settings the
   preview names (not the spots set aside, which depend on the frame; and P1 as the first glint, which is the pattern's center with one light). A plain tint couldn't: its level is a setting, and P4's moves with the frame's mean, so the
   level is given by the stage, as `dpi/p4`'s `level` (also on a frame with no P4; NaN without a pupil or P1), and the interface draws that number, not
-  one of its own. Beside it the stage says **why no P4 was found**, as the label `why`, printed above the level in the window: *No pupil*; *No P1* (Ryan's rule); *No search area* (a pupil too small
-  for the edge margin, or none left in the search circle); *Nothing above the level*; *Spot reaches the pupil's edge*; *Spot too wide (P3)*; *Spot too narrow*
-  (under `min_diameter`). When spots were set aside, the last one's reason is given: nothing else was left above the level. On the realistic and the basic
+  one of its own. Why no P4 was found is the status (`no_pupil` without a pupil, `failed` without P1 or a spot): there is no label of the reason (D520). On the realistic and the basic
   profiles P4 is found on every frame of runs of 12 to 90 s (the P3 set aside first on a few), so none of these shows there unless a setting is moved. The test with the pupil at 5 to 100 gray levels (`test_dpi.cpp`) finds the same
   P4 within 0.1 px at each. [D294](../decisions/294-p4-has-its-own-level-relative.md), [D295](../decisions/295-p4-a-resampled-centroid-three-tries.md)
 - **P4 is searched where it should be** (`pipeline.dpi.p4.search_radius`, 1.5 mm, with P1's search: `search` model, pupil or anywhere, the size in mm), not
@@ -429,7 +427,7 @@ On the rendered DPI eyes:
 3. The interface: drawing P4 and its search regions (see the hand-over notes for the UI session).
    *Partly answered:* steps declare their overlays
    ([PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-component-can-declare)): the pupil step draws its
-   outline and center, `glints.blob` and `dpi.p4` their spots, labelled P1 and P4, in every view.
+   outline and center, `glints.blob` and `dpi.p4` their spots in every view.
    [D11](../decisions/011-each-plugin-provides-an-overlay-as.md)
    **[open]** Drawing the search regions (P1's square, P4's area inside the pupil): they aren't
    outputs, and a step's marks come only from its outputs.

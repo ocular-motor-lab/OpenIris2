@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "openiris/euler.hpp"
+#include "openiris/glint_pattern.hpp"
 #include "openiris/eye_model.hpp"
 #include "openiris/log.hpp"
 #include "openiris/model_files.hpp"
@@ -383,7 +384,8 @@ FitResult GazeRegression::fit(const std::string& procedure, const std::vector<Ta
   m.id = setup_.model->id;
   m.source = "fitted";
   m.by = name();
-  m.values = {{"inputs", inputs_json(layout, all)},
+  m.values = {{"basis", gaze_basis::kFitted},
+              {"inputs", inputs_json(layout, all)},
               {"invariance",
                {{"mm", invariance_mm},
                 {"applied", invariance_mm > 0 && positions >= 2},
@@ -484,12 +486,8 @@ void GazeRegression::decode(const std::shared_ptr<const Model>& model) {
   decoded_ = model;
   valid_ = false;
   for (auto& g : decoded_groups_) g = {};
-  average_ = false;
-  taught_ = false;
   if (!model) return;
   const Json& v = model->values;
-  average_ = v.value("default", false);
-  taught_ = v.contains("taught");
   // The inputs must be the ones fitted on: unchanged definitions, the same networks.
   for (const auto& r : v.value("inputs", Json::array())) {
     const std::string input = r.value("name", "");
@@ -528,7 +526,6 @@ void GazeRegression::decode(const std::shared_ptr<const Model>& model) {
     }
     const auto off = gj.value("offset", std::vector<double>{0, 0});
     if (off.size() == 2) d.offset = {off[0], off[1]};
-    d.range = GazeRange::from_json(gj.value("range_deg", Json()));
     for (const auto& var : d.variants) max_values = std::max(max_values, static_cast<std::size_t>(var.fit.inputs));
   }
   // Buffers sized now, so apply() doesn't allocate.
@@ -587,8 +584,7 @@ void GazeRegression::apply(SampleBlock& s, const Models& models, const SettingsS
       const double full = dg.variants.front().fit.loo_error, mine = use->fit.loo_error;
       q = std::isnan(full) || std::isnan(mine) || mine <= 0 ? 0.5 : std::min(kFallbackBest, full / mine);
     }
-    write(s, g, Status::Good, h, v, q, distance,
-          gaze_basis::of(average_, use != &dg.variants.front(), h, v, dg.range, taught_));
+    write(s, g, Status::Good, h, v, q, distance);
   }
   if (!setup_.binocular) both_eyes_.write(s, eyes_now_, head_now_);
 }
@@ -619,15 +615,14 @@ void GazeRegression::place_eyes(const SampleBlock& s, const Models& models, cons
     places_ = eyes_with_head_pose(places_, found, {.rotation = orientation->quaternion, .translation = position->position},
                                   on_world_);
   }
-  // Then the slip: moved with the head when the cameras are on the world; where they were, on the head.
+  // Then the slip: moved with the head when the cameras are on the world; where they were, on the head (the rig says).
   if (const auto slip = s.get(slip_, 0); slip.good()) {
     places_ = eyes_in_world(places_, {.left_mm = slip->left, .up_mm = slip->up, .roll_deg = slip->roll,
-                                      .cameras_on_head = slip->what == 1});
+                                      .cameras_on_head = cameras_on_head(on_world_)});
   }
 }
 
-void GazeRegression::write(SampleBlock& s, int g, Status status, double h, double v, double quality, double distance,
-                           Label basis) {
+void GazeRegression::write(SampleBlock& s, int g, Status status, double h, double v, double quality, double distance) {
   // The line of sight in the world (PLUGINS-SPEC 8.11): the head's orientation and the eye's (h, v, in the head)
   // composed; where it meets the screen straight ahead (gaze angles are Fick's, PLUGINS-SPEC 8.3): from the eye's place
   // (8.12), or for both eyes together from the point between them.
@@ -646,12 +641,12 @@ void GazeRegression::write(SampleBlock& s, int g, Status status, double h, doubl
     if (status == Status::Good && !head_now_.ok) {
       s.write(both_angles_, 0, Status::NotMeasured);
     } else {
-      s.set(both_angles_, 0, {.h = wh, .v = wv, .t = kNaN, .basis = basis}, status, quality);
+      s.set(both_angles_, 0, {.h = wh, .v = wv, .t = kNaN}, status, quality);
     }
     auto& p = s.write(both_screen_, 0, status, quality);
     p.point = {sx, sy};
   } else {
-    s.set(angles_, g, {.h = h, .v = v, .basis = basis}, status, quality);
+    s.set(angles_, g, {.h = h, .v = v}, status, quality);
     if (status == Status::Good) {
       write_gaze(s, gaze_, g, head_now_, fick_direction(h, v), quality);
     } else {
@@ -661,7 +656,7 @@ void GazeRegression::write(SampleBlock& s, int g, Status status, double h, doubl
     p.point = {sx, sy};
     p.point_px = {kNaN, kNaN};
     eyes_now_[static_cast<std::size_t>(g)] = {.status = status, .h = h, .v = v, .x = sx, .y = sy, .quality = quality,
-                                              .basis = basis, .calibrated = s.layout().view_of(static_cast<Eye>(g)) >= 0};
+                                              .calibrated = s.layout().view_of(static_cast<Eye>(g)) >= 0};
   }
 }
 
@@ -767,7 +762,7 @@ FitResult GazeRegression::average_map(const std::vector<TaggedSample>& samples, 
   m.source = "fitted";
   m.by = name() + ": " + kOneTargetCalibrates;
   m.wall_time = wall_time_now();
-  m.values = {{"default", true},
+  m.values = {{"basis", gaze_basis::kAverage},
               {"average_eye", {{"radius_mm", setup_.average_radius_mm}}},
               {"inputs", inputs_json(layout, used)},
               {"groups", Json::object()},
@@ -886,7 +881,7 @@ FitResult GazeRegression::teach(const std::vector<TaggedSample>& samples, const 
   m.id = setup_.model->id;
   m.source = "fitted";
   m.by = name();
-  m.values = {{"inputs", inputs_json(layout, all)}, {"groups", Json::object()}, {"drift", Json::array()}};
+  m.values = {{"basis", gaze_basis::kTaught}, {"inputs", inputs_json(layout, all)}, {"groups", Json::object()}, {"drift", Json::array()}};
   m.quality = Json::object();
   std::string summary;
   bool any = false;
@@ -1042,9 +1037,11 @@ class GazePupil : public GazeRegression {
       return true;
     }
     const auto g = s.get(glints_, view);
-    if (!g || !good(g, quality) || g->glints.count < 1) return false;
-    x.push_back(g->glints.items[0].position.x);
-    x.push_back(g->glints.items[0].position.y);
+    if (!g || !good(g, quality)) return false;
+    const Point first = first_glint(*g);
+    if (!std::isfinite(first.x)) return false;
+    x.push_back(first.x);
+    x.push_back(first.y);
     return true;
   }
 

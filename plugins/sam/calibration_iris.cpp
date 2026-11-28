@@ -88,7 +88,7 @@ class IrisCalibration : public Calibration {
                "midpoint, angle and spacing) if as many do; each iris position (and diameter) is first carried into "
                "the head's median place, roll and size over the samples: the head's shift, roll and distance taken "
                "out (not its yaw or pitch). Frame by frame the corners are smoothed (an exponential average, a "
-               "quarter new each frame), the skin not. Gaze basis: average.");
+               "quarter new each frame), the skin not. Basis (in the calibration record): average.");
     head_ = Param<std::string>{d.settings().declare_choice(
         d.prefix() + "head", "head", {"head", "camera"},
         "What the angles are relative to: the head, from the skin around the eye or the eye's corners on the face "
@@ -205,7 +205,8 @@ class IrisCalibration : public Calibration {
       const double x0 = median(xs), y0 = median(ys);
       std::vector<double> dev;
       for (std::size_t i = 0; i < xs.size(); ++i) dev.push_back(std::hypot(xs[i] - x0, ys[i] - y0));
-      m.values[eye] = {{"x", x0},
+      m.values[eye] = {{"basis", gaze_basis::kAverage},  // an average eye, placed by straight ahead
+                       {"x", x0},
                        {"y", y0},
                        {"mm_per_px", mm_per_px},
                        {"iris_mm", iris_mm},
@@ -280,9 +281,9 @@ class IrisCalibration : public Calibration {
         s.write(gaze_, e, b.status);
         continue;
       }
-      s.set(angles_, e, {.h = h, .v = v, .basis = gaze_basis::kAverage}, Status::Good);
+      s.set(angles_, e, {.h = h, .v = v}, Status::Good, 1.0);
       write_gaze(s, gaze_, e, {}, fick_direction(h, v));
-      b = {.status = Status::Good, .h = h, .v = v, .basis = gaze_basis::kAverage, .calibrated = true};
+      b = {.status = Status::Good, .h = h, .v = v, .calibrated = true};
     }
     both_.write(s, both);
   }

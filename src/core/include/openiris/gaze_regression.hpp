@@ -96,9 +96,7 @@ class GazeRegression : public Calibration {
   struct Decoded {
     std::vector<Variant> variants;  ///< The full fit first.
     std::array<double, 2> offset{0, 0};
-    GazeRange range;  ///< How far this group's targets went (its own: each eye's, PLUGINS-SPEC 8.12).
   };
-  bool average_ = false;  // the model is an average eye's map (no grid)
 
   [[nodiscard]] std::vector<int> groups() const;
   [[nodiscard]] RegressionOptions options(const SettingsSnapshot& s) const;
@@ -111,8 +109,7 @@ class GazeRegression : public Calibration {
                                                             double r_px) const;
   [[nodiscard]] nlohmann::json inputs_json(const SampleLayout& layout, const std::vector<int>& used) const;
   void decode(const std::shared_ptr<const Model>& model);
-  void write(SampleBlock& s, int group, Status status, double h, double v, double quality, double distance,
-             Label basis = kNoLabel);
+  void write(SampleBlock& s, int group, Status status, double h, double v, double quality, double distance);
   /// One target: the drift after a grid (re-zeroes the fitted map, and records how far off it was),
   /// or an average eye's map (average_map()) before one.
   FitResult one_target(const std::vector<TaggedSample>& samples, const Models& models, const SettingsSnapshot& s);
@@ -121,7 +118,6 @@ class GazeRegression : public Calibration {
   /// reference's gaze, frames with the head turned away or the reference's eyes moving left out;
   /// the left-out error by fifths of the file, frame by frame.
   FitResult teach(const std::vector<TaggedSample>& samples, const SettingsSnapshot& s);
-  bool taught_ = false;  // the model in effect was taught, not fitted on targets
   In<out::EyeReference> reference_;
   In<out::HeadCameraPose> head_;
   Param<double> teach_head_, teach_speed_;

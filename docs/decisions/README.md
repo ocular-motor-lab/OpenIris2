@@ -571,3 +571,4 @@ in the spec and the code. Quotes of the PI in italics. "Revises [D12](012-slug.m
 | [D517](517-angles-from-the-quaternion-one-module.md) | 2026-11-27 | Angles are the plain conversion of the quaternion through one module: Fick only, with a Listing torsion column | SPEC 9.3; SPEC 9.4; 8.5.3 |
 | [D518](518-eye-outputs-by-prefix-gaze-in-the-world.md) | 2026-11-27 | Outputs named by what they say: eye in the head, gaze in the world, exact conjugate and vergence, record version 6 | 20; 8.7; SPEC 10.1; UI-SPEC 6.1 |
 | [D519](519-the-pipeline-never-sees-a-mirror.md) | 2026-11-27 | The pipeline never sees a mirror: the flip is a correction on the frames, like rotation | 8.9; 8.14; 8.15 |
+| [D520](520-the-columns-beside-the-values-record-only-what-needs-the-images.md) | 2026-11-27 | The columns beside the values: a recording carries only what needs the frame's images; the rest is said once or worked out | SPEC 10.7; 8.8; 3.1 |

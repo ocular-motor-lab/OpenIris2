@@ -250,7 +250,7 @@ TEST_CASE("remote: samples stream over TCP (decimated) and UDP") {
     REQUIRE(s["right_pupil_center_x"].is_number());
     REQUIRE(s["left_pupil_size_diameter"].is_number());
     REQUIRE(s.contains("left_eye_angles_h"));  // the eye model is in use: null without a model
-    REQUIRE_FALSE(s.contains("left_glints_count"));  // not a default output
+    REQUIRE_FALSE(s.contains("left_glints_1_position_x"));  // not a default output
     REQUIRE(s["frame_number"].get<std::uint64_t>() >= last_frame);
     last_frame = s["frame_number"];
     ++datagrams;
@@ -264,7 +264,7 @@ TEST_CASE("remote: samples stream over TCP (decimated) and UDP") {
     REQUIRE(m);
     if ((*m)["method"] != "sample") continue;
     const Json& p = (*m)["params"];
-    REQUIRE(p["left_glints_count"].is_number());
+    REQUIRE(p.contains("left_glints_1_position_x"));
     REQUIRE(p.contains("frame_number"));
     REQUIRE_FALSE(p.contains("left_pupil_center_x"));
     ++tcp_samples;

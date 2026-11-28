@@ -32,7 +32,7 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 | [`oi/pupil/size`](oi/pupil/size.json) | Pupil size | area, diameter |
 | [`oi/pupil/contour`](oi/pupil/contour.json) | Pupil contour | contour (radial, 32 angles) |
 | [`oi/pupil/ellipse`](oi/pupil/ellipse.json) | Pupil ellipse | ellipse |
-| [`oi/glints`](oi/glints.json) | Glints | list of: position, size, light, Purkinje image |
+| [`oi/glints`](oi/glints.json) | Glints | list of: position, size (slot k is light k when the lights are known) |
 | [`oi/eyelids/opening`](oi/eyelids/opening.json) | Eye opening | upper, lower, opening |
 | [`oi/eyelids/outline`](oi/eyelids/outline.json) | Eye outline | outline (polygon), width, height |
 | [`oi/eyelids/landmarks`](oi/eyelids/landmarks.json) | Eye landmarks | inner and outer corner, lid extremes (points) |
@@ -41,13 +41,13 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 | [`oi/torsion/angle`](oi/torsion/angle.json) | Torsion | angle (raw, image coordinates) |
 | [`oi/head/orientation`](oi/head/orientation.json) | Head orientation | quaternion; Euler angles (yaw, pitch, roll) |
 | [`oi/head/position`](oi/head/position.json) | Head position | position (vector) |
-| [`oi/eye/angles`](oi/eye/angles.json) | Eye angles | h, v (deg), basis: the eye in the head *(draft)* |
+| [`oi/eye/angles`](oi/eye/angles.json) | Eye angles | h, v (deg): the eye in the head; quality: 1, below 1 with a fallback model *(draft)* |
 | [`oi/eye/direction`](oi/eye/direction.json) | Eye direction | direction (unit vector): the eye in the head *(draft)* |
 | [`oi/eye/orientation`](oi/eye/orientation.json) | Eye orientation | quaternion; Euler angles (Fick, plain); Listing torsion: the eye in the head *(draft)* |
 | [`oi/gaze`](oi/gaze.json) | Gaze | direction (unit vector), h, v (deg): each eye in the world, the head and the eye composed *(draft)* |
 | [`oi/gaze/screen_point`](oi/gaze/screen_point.json) | Gaze on the screen | point in mm and px *(draft)* |
 | [`oi/eyes/embedding`](oi/eyes/embedding.json) | Eye embedding | values (vector, up to 256): a network's feature vector, both eyes; quality = the frame's usability *(draft)* |
-| [`oi/gaze/conjugate_angles`](oi/gaze/conjugate_angles.json) | Conjugate gaze | h, v, t (deg): both eyes' half-way rotation, in the world *(draft)* |
+| [`oi/gaze/conjugate_angles`](oi/gaze/conjugate_angles.json) | Conjugate gaze | h, v, t (deg): both eyes' half-way rotation, in the world; quality: the lowest of the eyes' *(draft)* |
 | [`oi/torsion/iris_pattern`](oi/torsion/iris_pattern.json) | Iris pattern | an image (one frame, never in the sample): the iris unwrapped around the pupil, as torsion compares it; what a torsion reference is made of *(draft)* |
 | [`oi/model/gaze_pupil`](oi/model/gaze_pupil.json) | Gaze from the pupil (model) | gaze.pupil's inputs, fits per eye (with the glint and without), drift checks *(draft)* |
 | [`oi/model/gaze_embedding`](oi/model/gaze_embedding.json) | Gaze from the eye embedding (model) | gaze.embedding's fit for both eyes, the network it belongs to, drift checks *(draft)* |
@@ -139,12 +139,20 @@ shows calibration targets. The diagram in Settings · Data pipeline draws them l
 listed as fields. A recording has a status column for each output, and a quality column for those
 whose definition says what their quality means (`quality`).
 
+**A recording carries beside the values only what needs the frame's images or the live run**
+(SPEC 10.7, D520): the status, and a quality that says something. What is fixed for a calibration or
+a session is said once, in the calibration record or the sidecar, not in every row; what is
+arithmetic on recorded columns, the record or a constant is not recorded (a list's count is its items
+that are not NaN). So a definition does not add a label that repeats a fact of the setup: a label is
+for what the images decide, and none of the core's outputs has one. A label's values, when it has
+them, are lowercase snake_case.
+
 ### Field types
 
 | Type | Contents | Recorded as |
 |---|---|---|
 | `number` | one value | one column |
-| `label` | a short text from an optional list of `values` | one column, or the sidecar when fixed for the session |
+| `label` | a short text from an optional list of `values`, lowercase snake_case like the status words (`no_pupil`: no spaces, commas, hyphens, capitals or brackets) | one column |
 | `point` | x, y | `_x`, `_y` columns |
 | `vector3` | x, y, z | `_x`, `_y`, `_z` columns |
 | `quaternion` | w, x, y, z (unit) | `_w`, `_x`, `_y`, `_z` columns |

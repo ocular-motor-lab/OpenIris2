@@ -970,8 +970,7 @@ without knowing the stage:
   its search are veiled blue, from what the preview names: beyond an
   ellipse an output gives (the pupil's) shrunk by a setting, and within a setting's radius of a point output's first point (P1's), the two settings the step
   searches by; the image is smoothed as the
-  step smooths it (the preview's smoothing setting), and the level is printed in the window, with, above it, the text of a label field of the same output
-  when it is set (P4's `why`: why no P4 was found). The window's size is given in mm at the eye
+  step smooths it (the preview's smoothing setting), and the level is printed in the window. The window's size is given in mm at the eye
   (half its side, 0.75 mm for P4), at the rig's scale; its size on the screen, 30 % of the image's shorter side. A tint can't do this
   one's job: its level is a setting, and P4's moves with the frame's mean.
   [D294](../decisions/294-p4-has-its-own-level-relative.md), [D295](../decisions/295-p4-a-resampled-centroid-three-tries.md)

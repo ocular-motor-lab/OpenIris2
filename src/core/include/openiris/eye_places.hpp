@@ -57,6 +57,9 @@ struct HeadMove {
   /// the head moved.
   bool cameras_on_head = false;
 };
+/// The eyes' cameras are all fixed to the head (the rig's `fixed_to`; `on_world`: per eye, its camera is fixed to the world):
+/// what moved is then the cameras, slipping on the head, and not the head, which the slip's output doesn't say.
+[[nodiscard]] inline bool cameras_on_head(const std::array<bool, kEyeCount>& on_world) { return !on_world[0] && !on_world[1]; }
 /// The eyes found at `places`, moved with the head: where they are against the cameras.
 [[nodiscard]] EyePlaces moved_places(const EyePlaces& places, const HeadMove& move);
 /// Where the eyes are against the world, and so against a screen in it: moved with the head when the

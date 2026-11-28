@@ -46,7 +46,6 @@ namespace {
 
 constexpr int kColumns = 16;
 constexpr int kMaxCandidates = 6;
-constexpr Label kCornersTypical = 0, kCornersPlaced = 1;  // oi/eyelids/opening's corners
 // Sizes in iris radii, tuned on the sample videos when the iris's radius was taken as 2.4 pupil
 // radii (72 px), 0.9 of its true radius there (80 px): re-expressed in true radii (2026-11-22).
 constexpr double kSpan = 0.405;    // columns across ±0.405 iris radii around the pupil's column
@@ -651,7 +650,6 @@ class EyelidsEdgesStage : public Stage {
       o.lower = lo.found() ? y_lower(0) : kNaN;
       o.opening = up.found() && lo.found() ? o.lower - o.upper : kNaN;
       o.upper_deg = o.lower_deg = o.opening_deg = kNaN;  // on the eye model only
-      o.corners = kNoLabel;
     }
     if (!up.found() || !lo.found()) {
       v.write(outline_, Status::Failed);
@@ -915,7 +913,6 @@ class EyelidsEdgesStage : public Stage {
       sh = LidShape{k.outer_h, k.outer_v, k.inner_h, k.inner_v, k.radius_mm};
     }
     shape_ = sh;
-    corners_placed_ = k.placed;
     model_read_ = true;
   }
 
@@ -1017,7 +1014,6 @@ class EyelidsEdgesStage : public Stage {
       o.upper_deg = up ? m[0] : kNaN;
       o.lower_deg = lo ? m[1] : kNaN;
       o.opening_deg = up && lo ? m[0] - m[1] : kNaN;
-      o.corners = corners_placed_ ? kCornersPlaced : kCornersTypical;
     }
     if (!up || !lo) {
       v.write(outline_, Status::Failed);
@@ -1236,7 +1232,6 @@ class EyelidsEdgesStage : public Stage {
   // starts again.
   std::shared_ptr<const Model> model_;
   bool model_read_ = false;  // the eye model as calibrated, with its corners
-  bool corners_placed_ = false;  // and whether a person put them (else the typical ones)
   bool model_ok_ = false;    // and placed this frame (place_model)
   GlobeInputs head_;
   GlobeOf globe_;

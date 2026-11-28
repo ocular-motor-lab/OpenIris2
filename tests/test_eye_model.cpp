@@ -782,6 +782,7 @@ TEST_CASE("a grid fits the eye, the camera where the rig says, and one target re
     for (const char* eye : {"left", "right"}) {
       INFO(eye);
       CHECK(model->quality["error_deg"][eye].get<double>() < 0.1);  // the model's own, at the targets
+      CHECK(model->values[eye]["basis"] == "fitted");  // a grid's: said once, in the record
     }
     auto check = [&](const Subject& now, double within) {
       double worst = 0;
@@ -790,7 +791,6 @@ TEST_CASE("a grid fits the eye, the camera where the rig says, and one target re
         auto s = now.sample(bench, h, v);
         for (const auto& g : bench.gaze(*s)) {
           REQUIRE(g.good());
-          CHECK(g->basis == gaze_basis::kFitted);
           worst = std::max(worst, std::hypot(g->h - h, g->v - v));
         }
       }
@@ -892,7 +892,7 @@ TEST_CASE("the eye model on synthetic eyes: one target, then a grid") {
   // Typical values only: the synthetic eye isn't quite a sphere seen from the front (its
   // camera is tilted), so roughly right; the data says it's an average eye.
   look(6, -4, 0.5);
-  CHECK(t.latest_sample()->read<out::EyeAngles>(Eye::Left)->basis == gaze_basis::kAverage);
+  CHECK(t.models().get("oi/model/eye")->values["left"]["basis"] == "average");
 
   const Json started = t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "grid"}});
   CHECK(started["targets"] == 10);  // the 9, and the center again last
@@ -951,13 +951,13 @@ TEST_CASE("the eye model on synthetic eyes: one target, then a grid") {
     CHECK(grid->quality["error_deg"][eye].get<double>() < 0.3);
   }
   look(6, -4, 0.3);
-  CHECK(t.latest_sample()->read<out::EyeAngles>(Eye::Left)->basis == gaze_basis::kFitted);
+  CHECK(grid->values["left"]["basis"] == "fitted");
   look(-8, 7, 0.3);
   // Beyond the grid's targets by more than 1°: the model extrapolates, and the data says so. Each
   // eye's own targets (PLUGINS-SPEC 8.12): at 600 mm the left eye's ±10° grid goes to about +13°.
   t.source()->subject()->look_at({16, 0}, kFarAway);
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
-  CHECK(t.latest_sample()->read<out::EyeAngles>(Eye::Left)->basis == gaze_basis::kFittedOutside);
+  CHECK(t.latest_sample()->read<out::EyeAngles>(Eye::Left)->h > grid->values["left"]["range_deg"]["h"][1].get<double>() + 1.0);  // outside, as a reader works it out from the record
 
   // One target after the grid (PLUGINS-SPEC 8.8): the drift, how far the fitted model was off at
   // the target before placing the eye again. Nothing moved, so it's small, and gaze stays right.
@@ -1196,13 +1196,13 @@ TEST_CASE("the eye model placed by hand: exact when the globe is put where it is
   CHECK(m->source == "by hand");
   CHECK(m->values["left"]["placed"] == Json::array({"center", "scale", "shape", "kappa"}));
   CHECK(m->values["left"]["fitted"].empty());
+  CHECK(m->values["left"]["basis"] == "by_hand");  // no grid has checked it
   auto s = bench.sample(pupils_of(eyes, 12, -7));
   const auto gaze = bench.gaze(*s);
   for (const auto& g : gaze) {
     REQUIRE(g.good());
     CHECK_THAT(g->h, WithinAbs(12, 1e-6));
     CHECK_THAT(g->v, WithinAbs(-7, 1e-6));
-    CHECK(g->basis == gaze_basis::kByHand);  // no grid has checked it
   }
   // Torsion reads the same model (model_eye).
   ModelEye read;
@@ -1347,7 +1347,7 @@ TEST_CASE("one target after a placement by hand moves the globe and says how far
   const auto gaze = bench.gaze(*s);
   REQUIRE(gaze[0].good());
   CHECK_THAT(gaze[0]->h, WithinAbs(-9, 1e-3));
-  CHECK(gaze[0]->basis == gaze_basis::kByHand);
+  CHECK(m->values["left"]["basis"] == "by_hand");  // and a drift correction keeps it so
 }
 
 TEST_CASE("the eye's outline: the limbus where the cornea is as wide as the iris, the globe through it") {
@@ -1724,8 +1724,8 @@ TEST_CASE("the eye model placed by hand through the commands, on synthetic eyes"
     REQUIRE(gaze.good());
     CHECK_THAT(gaze->h, WithinAbs(6.0, 0.5));
     CHECK_THAT(gaze->v, WithinAbs(-4.0, 0.5));
-    CHECK(gaze->basis == gaze_basis::kByHand);
   }
+  CHECK(t.models().get("oi/model/eye")->values["left"]["basis"] == "by_hand");
   // Fitted again from the run: the same model.
   const Json refit = t.commands().invoke("calibration.refit", {{"run", run_id}});
   INFO(refit.dump());

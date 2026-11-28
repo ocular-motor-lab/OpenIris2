@@ -51,10 +51,9 @@ namespace {
 struct GazeAfter {
   std::vector<double> error;
   std::vector<double> left, up, roll, moved;
-  int beyond = 0;   // frames flagged beyond the range
-  int slipped = 0;  // frames that say the cameras slipped on the head (not the head moving)
+  int beyond = 0;   // frames whose `moved` is beyond the range given (the setting: readers compare, the output doesn't say)
 };
-GazeAfter gaze_after(Tracker& t, RenderedEyeSource& source, int frames) {
+GazeAfter gaze_after(Tracker& t, RenderedEyeSource& source, int frames, double range) {
   GazeAfter out;
   std::uint64_t after = 0;
   if (const auto s0 = t.latest_sample()) after = s0->info.frame_number + 8;  // frames on their way have the old head
@@ -84,8 +83,7 @@ GazeAfter gaze_after(Tracker& t, RenderedEyeSource& source, int frames) {
     out.up.push_back(m->up);
     out.roll.push_back(m->roll);
     out.moved.push_back(m->moved);
-    if (m->range == 1) ++out.beyond;
-    if (m->what == 1) ++out.slipped;
+    if (m->moved > range) ++out.beyond;
   }
   return out;
 }
@@ -182,7 +180,7 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
 
     // The head where it was calibrated, the eyes moving on their own (±12°).
     REQUIRE(oi::test::wait_frame_time(t, 1.3));  // the steady center's window
-    const GazeAfter still = gaze_after(t, *source, 40);
+    const GazeAfter still = gaze_after(t, *source, 40, 3.0);
     // Then 2 mm to the left, 1.5 mm down and rolled 2° (right ear down): a head drifting in a chin
     // rest, goggles slipping.
     const RenderedEyeParams before = source->params();
@@ -192,14 +190,14 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
     const RenderedEyeParams after = source->params();
     set(t, "pipeline.head.slip.range", 5.0);  // within 5 mm
     REQUIRE(oi::test::wait_frame_time(t, 1.3));
-    const GazeAfter followed = gaze_after(t, *source, 40);
+    const GazeAfter followed = gaze_after(t, *source, 40, 5.0);
     const auto head_sample = t.latest_sample();
     REQUIRE(head_sample);
     const auto head_at = head_sample->read<out::HeadPosition>();
     const auto head_turned = head_sample->read<out::HeadOrientation>();
     set(t, "pipeline.head.slip.range", 1.0);  // flagged beyond 1 mm
     set(t, "calibration.gaze.eye_model.follow_head", false);
-    const GazeAfter not_followed = gaze_after(t, *source, 40);
+    const GazeAfter not_followed = gaze_after(t, *source, 40, 1.0);
     t.commands().invoke("tracking.stop");
 
     REQUIRE(still.error.size() >= 30);
@@ -241,7 +239,15 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
     // What moved, from the rig: the goggles' cameras are on the head (they slipped), the desk's on
     // the world (the head moved).
     const bool on_head = std::string(c.setup) == "goggles";
-    CHECK(followed.slipped == (on_head ? static_cast<int>(followed.error.size()) : 0));
+    {
+      const auto snap = t.settings().snapshot();
+      std::array<bool, kEyeCount> on_world{};
+      for (const Eye eye : kEyes) {
+        const ViewInfo& vi = head_sample->info.views[static_cast<std::size_t>(head_sample->layout().view_of(eye))];
+        on_world[static_cast<std::size_t>(index(eye))] = !camera_rig(*snap, vi.camera).head_fixed;
+      }
+      CHECK(cameras_on_head(on_world) == on_head);
+    }
     // The head (PLUGINS-SPEC 8.12 part 4): on the desk, head.fixed, where the calibration found it
     // (the move since is the slip, above); on the goggles, no head step and no sensor: no head.
     if (on_head) {

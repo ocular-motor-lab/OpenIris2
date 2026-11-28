@@ -167,9 +167,8 @@ TEST_CASE("a definition goes to JSON and back, and the one read lays out without
   REQUIRE(back.size == sizeof(out::Glints));
   REQUIRE(back.init == nullptr);
   REQUIRE(back.fields.size() == 1);
-  REQUIRE(back.fields[0].items.size() == 4);
+  REQUIRE(back.fields[0].items.size() == 2);
   REQUIRE(back.fields[0].item_size == sizeof(out::Glints::GlintsItem));
-  REQUIRE(back.fields[0].items[3].values == std::vector<std::string>{"P1", "P2", "P3", "P4"});
   REQUIRE_THROWS_AS(output_def_from_json(nlohmann::json::object()), std::invalid_argument);
 
   // Registered under a library of its own, as a recording of a module's output would bring it:
@@ -192,10 +191,10 @@ TEST_CASE("a definition goes to JSON and back, and the one read lays out without
   int checked = 0;
   for (const FieldColumn& c : layout->field_table()) {
     if (c.output != d || c.instance != 0) continue;
-    if (c.path == "glints[0].source") {
-      std::int32_t label = 0;
-      std::memcpy(&label, block->data() + c.offset, sizeof label);
-      REQUIRE(label == kNoLabel);
+    if (c.path == "glints[0].position.x") {
+      double x = 0;
+      std::memcpy(&x, block->data() + c.offset, sizeof x);
+      REQUIRE(std::isnan(x));
       ++checked;
     }
     if (c.path == "glints[7].size") {
@@ -219,14 +218,13 @@ TEST_CASE("generated types start empty and describe their fields") {
   const out::Glints g;
   REQUIRE(g.glints.count == 0);
   REQUIRE(std::isnan(g.glints.items[7].size));
-  REQUIRE(g.glints.items[0].source == kNoLabel);
+  REQUIRE(std::isnan(g.glints.items[0].position.x));
   const OutputDef& gd = out::Glints::def();
   REQUIRE(gd.fields.size() == 1);
   REQUIRE(gd.fields[0].type == FieldType::List);
   REQUIRE(gd.fields[0].capacity == 8);
   REQUIRE(gd.fields[0].item_size == sizeof(out::Glints::GlintsItem));
-  REQUIRE(gd.fields[0].items.size() == 4);
-  REQUIRE(gd.fields[0].items[3].values == std::vector<std::string>{"P1", "P2", "P3", "P4"});
+  REQUIRE(gd.fields[0].items.size() == 2);
 
   const out::PupilContour pc;
   REQUIRE(pc.contour.radii.size() == 128);
@@ -356,9 +354,7 @@ TEST_CASE("steps write and read through their handles; a sample starts empty") {
   REQUIRE(a->center.x == 10.5);
   REQUIRE(a->center.y == 20.25);
   REQUIRE(a.header->producer == 1);
-  REQUIRE(a.header->source_frame == 1000);
   REQUIRE(a.header->quality == Catch::Approx(0.9));
-  REQUIRE_FALSE(a.header->held);
   REQUIRE_FALSE(b.get(p.approx_in, 1).good());  // the other view is untouched
 
   auto& g = b.write(p.glints, 1, Status::Good);
@@ -413,23 +409,6 @@ TEST_CASE("a point output reads by ID, for an eye, when measured") {
   REQUIRE_FALSE(read_point(*b, "no/such/output", Eye::Right));
 }
 
-TEST_CASE("a held value repeats an earlier frame's, marked held") {
-  Pipeline p;
-  SamplePool pool(p.layout, 2);
-  SampleRef first = pool.acquire();
-  first.writable()->info.frame_number = 10;
-  first.writable()->set(p.center, 1, {.center = {5, 6}}, Status::Good, 0.5);
-  SampleRef second = pool.acquire();
-  second.writable()->info.frame_number = 11;
-  second.writable()->hold(p.center, 1, *first);
-  const auto c = second->get(p.center_in, 1);
-  REQUIRE(c.good());
-  REQUIRE(c.header->held);
-  REQUIRE(c.header->source_frame == 10);
-  REQUIRE(c->center.x == 5);
-  REQUIRE_FALSE(second->get(p.center_in, 0).header->held);  // only the instance held
-}
-
 TEST_CASE("samples come from a pool, are shared by reference, and come back empty") {
   Pipeline p;
   SamplePool pool(p.layout, 2);
@@ -460,7 +439,7 @@ TEST_CASE("the field table finds every number of every output") {
   SampleRef ref = pool.acquire();
   SampleBlock& b = *ref.writable();
 
-  // Every instance has its status, held and quality, then its fields.
+  // Every instance has its status and quality, then its fields.
   int statuses = 0;
   for (const auto& c : l.field_table()) statuses += c.path == "status";
   int instances = 0;
@@ -483,11 +462,11 @@ TEST_CASE("the field table finds every number of every output") {
   auto& g = b.write(p.glints, 0, Status::Good);
   g.glints.count = 1;
   g.glints.items[0].position = {1.5, 2.5};
-  g.glints.items[0].purkinje = 0;
+  g.glints.items[0].size = 3;
   g.glints.items[1].position = {9, 9};  // beyond the count: unused
   REQUIRE(read_number(b, column(l, "oi/glints", 0, "glints.count")) == 1);
   REQUIRE(read_number(b, column(l, "oi/glints", 0, "glints[0].position.x")) == 1.5);
-  REQUIRE(read_number(b, column(l, "oi/glints", 0, "glints[0].purkinje")) == 0);
+  REQUIRE(read_number(b, column(l, "oi/glints", 0, "glints[0].size")) == 3);
   REQUIRE(std::isnan(read_number(b, column(l, "oi/glints", 0, "glints[1].position.x"))));
   REQUIRE(column(l, "oi/glints", 0, "glints[7].size").item == 7);
 

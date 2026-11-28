@@ -349,6 +349,7 @@ TEST_CASE("omlab: calibrated on the reference tracker (ARKit), then reprocessed 
   CHECK(std::string(result["message"]).find("from the reference on left-out stretches (10 of 11 frames)") != std::string::npos);
   const auto model = t.models().get("oi/model/gaze_embedding");
   REQUIRE(model);
+  CHECK(model->values["basis"] == "taught");  // fitted to the reference's gaze, not to targets: said once, in the record
   CHECK(model->values["taught"]["by"] == "oi/eye/reference");
   CHECK(model->values["taught"]["frames"]["both"]["frames"] == 10);  // the last frame has no reference
   CHECK(model->quality["both_left_out_deg"].get<double>() < 0.5);
@@ -359,7 +360,7 @@ TEST_CASE("omlab: calibrated on the reference tracker (ARKit), then reprocessed 
   // No session recorded: only the calibration's file (PLUGINS-SPEC 8.7).
   for (const auto& e : fs::directory_iterator(data)) CHECK(e.path().filename() == "calibrations");
 
-  // Reprocessed with it: the reference's gaze back, labelled taught.
+  // Reprocessed with it: the reference's gaze back.
   const std::string out = t.commands().invoke("processing.run", {{"name", "taught"}}).at("folder").get<std::string>();
   REQUIRE(t.wait_until_finished(30.0));
   t.commands().invoke("tracking.stop");
@@ -373,10 +374,10 @@ TEST_CASE("omlab: calibrated on the reference tracker (ARKit), then reprocessed 
     }
     return -1;
   };
-  const int gh = column("gaze_conjugate_angles_h"), basis = column("gaze_conjugate_angles_basis"),
+  const int gh = column("gaze_conjugate_angles_h"),
             rh = column("left_eye_reference_h"), rr = column("right_eye_reference_h");
   REQUIRE(gh >= 0);
-  REQUIRE(basis >= 0);
+  CHECK(column("gaze_conjugate_angles_basis") < 0);  // not a column: the model says it once
   REQUIRE(rh >= 0);
   REQUIRE(rr >= 0);
   int compared = 0;
@@ -387,7 +388,6 @@ TEST_CASE("omlab: calibrated on the reference tracker (ARKit), then reprocessed 
     // The reference's both-eyes gaze: the mean of the two eyes'.
     const double reference = (std::stod(row[static_cast<std::size_t>(rh)]) + std::stod(row[static_cast<std::size_t>(rr)])) / 2;
     CHECK_THAT(std::stod(row[static_cast<std::size_t>(gh)]), WithinAbs(reference, 0.5));
-    CHECK(row[static_cast<std::size_t>(basis)] == "taught");
     ++compared;
   }
   CHECK(compared == 10);

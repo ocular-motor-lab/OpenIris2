@@ -6,6 +6,7 @@
 #pragma once
 
 #include <array>
+#include <cmath>
 #include <span>
 
 #include "openiris/outputs.hpp"
@@ -44,24 +45,34 @@ struct PatternMatch {
 /// rests on a strong spot. At most kMaxGlints lights.
 [[nodiscard]] PatternMatch match_pattern(std::span<const Point> predicted, std::span<const PatternSpot> spots, double gate_px, double shift_weight = 1.0);
 
-/// The center of an eye's glints' pattern, for a step that wants one point: the mean of the positions of the glints labeled with their light (`source`), and with none
-/// labeled the first glint (the nearest the pupil of the bright ones). With one light, the center of its one reflection (the PI, 2026-11-25: "if there is only
-/// one light, that is the center of the one reflection"). NaN without a glint. The mean of the glints' image positions is not the reflection of a light at the
-/// lights' mean position: the glint is a nonlinear function of the light's place, and the two differ by a fraction of a pixel to a few as the lights spread and the eye turns,
-/// so what predicts it (the eye model) must average the same lights' glints, the labels say which.
+/// The first glint of an eye, for a step that wants one: the first slot that has one. The slots aren't packed: with the lights known, slot k is light k and a light
+/// whose glint wasn't found leaves its slot NaN, so the first with a glint may be a later light's; with no light known, the slots are the bright spots by nearness
+/// to the pupil and this is the nearest. NaN without a glint.
+[[nodiscard]] inline Point first_glint(const out::Glints& g) {
+  for (int k = 0; k < g.glints.count; ++k) {
+    const Point& at = g.glints.items[static_cast<std::size_t>(k)].position;
+    if (std::isfinite(at.x) && std::isfinite(at.y)) return at;
+  }
+  return {kNaN, kNaN};
+}
+
+/// The center of an eye's glints' pattern, for a step that wants one point: the mean of the positions of the glints found. With the lights known (the model's
+/// arrangement laid on the spots) they are the lights' own; with one light, the center of its one reflection (the PI, 2026-11-25: "if there is only one light, that
+/// is the center of the one reflection"); with no light known and one glint (`max_count` 1, as DPI's profiles set it) that glint. NaN without a glint. The mean of the
+/// glints' image positions is not the reflection of a light at the lights' mean position: the glint is a nonlinear function of the light's place, and the two differ
+/// by a fraction of a pixel to a few as the lights spread and the eye turns, so what predicts it (the eye model) must average the same lights' glints: the slots'
+/// numbers say which.
 [[nodiscard]] inline Point glints_center(const out::Glints& g) {
   double sx = 0, sy = 0;
   int n = 0;
   for (int k = 0; k < g.glints.count; ++k) {
-    const auto& item = g.glints.items[static_cast<std::size_t>(k)];
-    if (item.source == kNoLabel) continue;
-    sx += item.position.x;
-    sy += item.position.y;
+    const Point& at = g.glints.items[static_cast<std::size_t>(k)].position;
+    if (!std::isfinite(at.x) || !std::isfinite(at.y)) continue;
+    sx += at.x;
+    sy += at.y;
     ++n;
   }
-  if (n > 0) return {sx / n, sy / n};
-  if (g.glints.count > 0) return g.glints.items[0].position;
-  return {kNaN, kNaN};
+  return n > 0 ? Point{sx / n, sy / n} : Point{kNaN, kNaN};
 }
 
 }  // namespace oi

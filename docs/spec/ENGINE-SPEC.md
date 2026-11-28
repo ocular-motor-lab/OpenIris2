@@ -341,7 +341,7 @@ code to work unchanged on a remote sample, the remote client rebuilds the same s
   `SampleLayout` from its own generated output types: the same definitions give the same layout.
 - **A full sample** is `{"info": {…}, "fields": "…"}`: `info` the sample's frame number, times,
   settings version and views (tracked, camera, region, corners, display size); `fields` the layout's
-  field table (status, held, quality, then every field, arrays included, PLUGINS-SPEC 3.10) as
+  field table (status, quality, then every field, arrays included, PLUGINS-SPEC 3.10) as
   float64 in table order, zstd-compressed and base64, as shared memory does for its fields. The
   client writes the numbers back into a block of its own.
 - An output whose definition the interface's build doesn't have, or has with another hash, is left

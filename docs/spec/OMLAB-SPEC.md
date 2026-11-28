@@ -158,9 +158,9 @@ demo's targets serve where there are some (5.2).
 - **Its check:** how well it agrees with ARKit on stretches it wasn't fitted on (each fifth of the
   recording left out in turn). An agreement, not an accuracy: the model and the Calibrate tab say
   so.
-- **The label:** the gaze's `basis` ([PLUGINS-SPEC 8.8](PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start))
-  says `taught` (fitted to another tracker, not to targets), and `taught, outside` beyond the range
-  ARKit's angles covered (question 8).
+- **The provenance:** the model's `basis` in the calibration record ([PLUGINS-SPEC 8.8](PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start))
+  says `taught` (fitted to another tracker, not to targets); a gaze more than 1° beyond the range
+  ARKit's angles covered (`range_deg`) is outside it, worked out from h and v (question 8).
 
 ### 5.2 The demo's targets, where there are some
 
@@ -231,8 +231,8 @@ screen (or an iPad).
   every left-out frame of |prediction − its own target|), each fifth of the file left out in turn.
 - **The model** has `taught` (by, what was left out and how many frames, the settings, "agreement
   with the reference tracker, not accuracy") and each group's `range_deg` (the reference's own
-  range); the gaze's `basis` is `taught`, or `taught, outside` beyond that range (two values of
-  the label, before `average`; [D77](../decisions/077-one-label-for-how-gaze-was-made.md)).
+  range); the model's `basis` is `taught`, and a gaze beyond that range is outside it
+  ([D520](../decisions/520-the-columns-beside-the-values-record-only-what-needs-the-images.md)).
 - **From a terminal:** `openiris2-process FOLDER --profile "Webcam (SaccadeJS)" --reference` teaches,
   then reprocesses with it.
 - **On the two recordings made so far** (iPhone 14 Pro Max, no demo targets): about 2.5° from

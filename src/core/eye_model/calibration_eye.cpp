@@ -24,6 +24,7 @@
 #include "openiris/eye_model_fit.hpp"
 #include "openiris/eye_model_signal.hpp"
 #include "openiris/euler.hpp"
+#include "openiris/glint_pattern.hpp"
 #include "openiris/iris_fit.hpp"
 #include "openiris/iris_limbus.hpp"
 #include "openiris/prior_fit.hpp"
@@ -52,6 +53,14 @@ bool grid_fitted(const Json& eye_values) {
          std::find(f.begin(), f.end(), Json("kappa")) != f.end();
 }
 
+/// How an eye's model was made (gaze_basis, PLUGINS-SPEC 8.8), from what its values say: placed by hand (by the
+/// iris when placed from the eyes' movements), fitted by a grid, else an average eye placed by one target. Written
+/// into the values once, with the model, as `basis`: the samples don't carry it.
+const char* basis_of(const Json& eye_values) {
+  if (placed_by_hand(eye_values)) return eye_values.value("placed_by", "") == "iris" ? gaze_basis::kByTheIris : gaze_basis::kByHand;
+  return grid_fitted(eye_values) ? gaze_basis::kFitted : gaze_basis::kAverage;
+}
+
 /// The pupil and the first glint of an eye on a sample, px; the glint NaN when there's none. False
 /// without a pupil; `tracked` says whether the eye's view had a frame.
 bool pupil_and_glint(const SampleBlock& s, const In<out::PupilCenter>& center, const In<out::Glints>& glints_in, int eye,
@@ -64,9 +73,10 @@ bool pupil_and_glint(const SampleBlock& s, const In<out::PupilCenter>& center, c
   if (!c.good() || std::isnan(c->center.x) || std::isnan(c->center.y)) return false;
   px = c->center.x;
   py = c->center.y;
-  if (const auto g = s.get(glints_in, view); g && g->glints.count >= 1) {
-    gx = g->glints.items[0].position.x;
-    gy = g->glints.items[0].position.y;
+  if (const auto g = s.get(glints_in, view)) {
+    const Point first = first_glint(*g);
+    gx = first.x;
+    gy = first.y;
   }
   return true;
 }
@@ -332,6 +342,12 @@ class EyeModelCalibration : public Calibration {
       result = in_head(placed, [&](const Pose& head) { return fit_grid(samples, models, s, head); });
     }
     if (result.ok) add_torsion_reference(procedure, samples, models, s, result);
+    for (Model& m : result.models) {
+      if (m.id != eye_model_.id()) continue;
+      for (int e = 0; e < kEyeCount; ++e) {
+        if (m.values.contains(eye_key(e))) m.values[eye_key(e)]["basis"] = basis_of(m.values[eye_key(e)]);
+      }
+    }
     return result;
   }
 
@@ -876,16 +892,13 @@ class EyeModelCalibration : public Calibration {
       double h = 0, v = 0;
       angles_of_direction(line, h, v);
       const double fick_torsion = euler_zyx_from_quaternion(orientation).x;
-      const Label basis = m.by_iris   ? gaze_basis::kByIris
-                          : m.by_hand ? gaze_basis::kByHand
-                                      : gaze_basis::of(m.average, false, h, v, m.range);
-      s.set(angles_, e, {.h = h, .v = v, .basis = basis}, Status::Good);
+      s.set(angles_, e, {.h = h, .v = v}, Status::Good, 1.0);  // quality 1: this model has no reduced variants
       s.set(direction_, e, {.direction = line}, Status::Good);
       write_gaze(s, gaze_, e, head, line);
       s.set(orientation_, e,
             {.quaternion = orientation, .euler = {.z = h, .y = v, .x = fick_torsion}, .listing_torsion = listing_torsion(orientation)},
             Status::Good);
-      b = {.status = Status::Good, .h = h, .v = v, .torsion = measured_torsion ? fick_torsion : kNaN, .basis = basis, .calibrated = true};
+      b = {.status = Status::Good, .h = h, .v = v, .torsion = measured_torsion ? fick_torsion : kNaN, .calibrated = true};
     }
     both_.write(s, both, head);  // both eyes together, and the vergence (PLUGINS-SPEC 20)
   }
@@ -894,10 +907,6 @@ class EyeModelCalibration : public Calibration {
   struct Decoded {
     bool valid = false;
     bool glints = false;
-    bool average = true;  // placed by one target only: no grid fitted it
-    bool by_hand = false;  // placed by hand (PLUGINS-SPEC 8.8.1)
-    bool by_iris = false;  // placed by the iris, from eye movements (PLUGINS-SPEC 8.8.4)
-    GazeRange range;  // how far the grid's targets went, this eye's own
     Eye3D eye;        // in the head's frame as the calibration found it, the camera as the model has it
     Point glint_offset{0.0, 0.0};  // what the glints seen are off where the lights taken put them
     EyeGeometry ortho;  // seen orthographically about where it is: for a plugin's signal
@@ -998,10 +1007,6 @@ class EyeModelCalibration : public Calibration {
           d.signal = true;
           d.signal_values = ev["signal"];
         }
-        d.average = !grid_fitted(ev);
-        d.by_hand = placed_by_hand(ev);
-        d.by_iris = d.by_hand && ev.value("placed_by", "") == "iris";
-        if (ev.contains("range_deg")) d.range = GazeRange::from_json(ev["range_deg"]);
         // The lights as calibrated (the head's frame): where they are when nothing moves them.
         std::vector<Vec3> lights;
         for (const auto& l : ev.value("lights_mm", Json::array())) {
@@ -1043,8 +1048,10 @@ class EyeModelCalibration : public Calibration {
       if (v < 0 || !t.sample->info.views[static_cast<std::size_t>(v)].tracked) continue;
       const auto c = t.sample->get(center_, v);
       const auto gl = t.sample->get(glints_, v);
-      if (!c.good() || !gl.good() || gl->glints.count < 1) continue;
-      const Point q = eye_center_in_image(g, gl->glints.items[0].position, c->center);
+      if (!c.good() || !gl.good()) continue;
+      const Point first = first_glint(*gl);
+      if (!std::isfinite(first.x)) continue;
+      const Point q = eye_center_in_image(g, first, c->center);
       xs.push_back(q.x);
       ys.push_back(q.y);
     }
@@ -1475,6 +1482,7 @@ class EyeModelCalibration : public Calibration {
       if (from_model && was.contains("range_deg")) m.values[eye_key(e)]["range_deg"] = was["range_deg"];
       if (by_hand) {
         if (was.contains("placed")) m.values[eye_key(e)]["placed"] = was["placed"];
+        if (was.contains("placed_by")) m.values[eye_key(e)]["placed_by"] = was["placed_by"];  // by the iris stays so
       }
     }
     if (m.values.size() <= 1) {  // only the drift list: no eye placed

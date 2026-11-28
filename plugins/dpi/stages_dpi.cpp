@@ -73,7 +73,6 @@ Spot find_p4(const EyeImage& image, const Ellipse& pupil, Point p1, const P4Para
   Spot failed;
   failed.status = Status::Failed;
   w.level = kNaN;
-  w.miss = P4Miss::NoArea;  // until it finds P4 or says why not
   const double A = 0.5 * pupil.major;  // the pupil's semi-axes
   const double B = 0.5 * pupil.minor;
   const double a = A - p.edge_margin;  // the searched part's
@@ -144,7 +143,6 @@ Spot find_p4(const EyeImage& image, const Ellipse& pupil, Point p1, const P4Para
     return !near || (x - predicted.x) * (x - predicted.x) + (y - predicted.y) * (y - predicted.y) <= near2;
   };
 
-  P4Miss why = P4Miss::NothingAbove;  // the last reason a spot was set aside, else that nothing is above the level
   for (int attempt = 0; attempt < kMaxP4Tries; ++attempt) {
     // Rough position: the brightest pixel left.
     float best = -1;
@@ -159,10 +157,7 @@ Spot find_p4(const EyeImage& image, const Ellipse& pupil, Point p1, const P4Para
         }
       }
     }
-    if (best <= level) {  // nothing (else) brighter than the level
-      w.miss = why;
-      return failed;
-    }
+    if (best <= level) return failed;  // nothing (else) brighter than the level
 
     // Its spot: the pixels brighter than the level connected to it (8-connected), P1's left
     // out. P4 is seen through the pupil: a spot that reaches outside it at all is something else
@@ -195,7 +190,6 @@ Spot find_p4(const EyeImage& image, const Ellipse& pupil, Point p1, const P4Para
       }
     }
     if (outside) {
-      why = P4Miss::ReachesEdge;
       for (const int k : w.stack) w.place[static_cast<std::size_t>(k)] = kLeftOut;
       continue;
     }
@@ -222,16 +216,9 @@ Spot find_p4(const EyeImage& image, const Ellipse& pupil, Point p1, const P4Para
       }
     }
     for (const int k : w.stack) w.place[static_cast<std::size_t>(k)] &= static_cast<std::uint8_t>(~kSeen);
-    if (!spot.good()) {
-      w.miss = P4Miss::TooNarrow;
-      return spot;
-    }
-    if (p.max_diameter <= 0 || spot.major <= p.max_diameter) {
-      w.miss.reset();
-      return spot;
-    }
+    if (!spot.good()) return spot;
+    if (p.max_diameter <= 0 || spot.major <= p.max_diameter) return spot;
     // Too wide for P4 (P3): leave it out, with a margin, and look again.
-    why = P4Miss::TooWide;
     const double R = 0.5 * spot.major + 2.0;
     const Rect disc = square(spot.x, spot.y, static_cast<int>(std::ceil(R)), box);
     for (int y = disc.y; y < disc.y + disc.height; ++y) {
@@ -240,7 +227,6 @@ Spot find_p4(const EyeImage& image, const Ellipse& pupil, Point p1, const P4Para
       }
     }
   }
-  w.miss = why;
   return failed;
 }
 
@@ -312,7 +298,7 @@ class DpiP4Stage : public Stage {
              "light, the exposure, the gain). The default (20) is what the rendered DPI eyes (a pupil about 10 gray) need; real DPI images haven't been checked.";
     // Watching P4: a magnified window around it, the pixels above its level tinted (where P4 should be when none is found).
     // The pixels left out are shaded: beyond the pupil shrunk by the edge margin, and P1's disk.
-    t.preview = Preview::zoom("dpi/p4", "dpi/p4_predicted", "dpi/p4", "level", "why", 0.75)
+    t.preview = Preview::zoom("dpi/p4", "dpi/p4_predicted", "dpi/p4", "level", 0.75)
                     .smoothed_by("pipeline.dpi.blur")
                     .leaving_out("oi/pupil/ellipse", d.prefix() + "edge_margin", "oi/glints", d.prefix() + "p1_exclusion");
     threshold_ = s.declare_per_eye_param<double>(std::move(t));
@@ -384,12 +370,9 @@ class DpiP4Stage : public Stage {
     }
     dpi::Spot spot;
     double level = kNaN;  // P4's level, once worked out: given also when no P4 is found, for the Eyes tab's zoom
-    std::optional<dpi::P4Miss> miss;  // and why it isn't found
     if (!center.good()) {
-      miss = dpi::P4Miss::NoPupil;
       spot.status = center.status() == Status::NotMeasured ? Status::NoPupil : center.status();
     } else if (!p1_found) {
-      miss = dpi::P4Miss::NoP1;
       spot.status = Status::Failed;  // Ryan's rule: P1 not found could be taken for P4
     } else {
       Ellipse pupil;
@@ -403,10 +386,9 @@ class DpiP4Stage : public Stage {
       }
       spot = dpi::find_p4(v.image, pupil, p1_at, p, work_, anywhere ? Point{kNaN, kNaN} : where.center);
       level = work_.level;
-      miss = work_.miss;
     }
     if (!spot.good()) {
-      v.set(p4_, {.p4 = {kNaN, kNaN}, .size = kNaN, .level = level, .why = miss ? static_cast<Label>(*miss) : kNoLabel}, spot.status);
+      v.set(p4_, {.p4 = {kNaN, kNaN}, .size = kNaN, .level = level}, spot.status);
       v.write(signal_, p1_found ? spot.status : (glints.status() == Status::Good || glints.status() == Status::NotMeasured ? Status::Failed : glints.status()));
       return;
     }
@@ -501,8 +483,7 @@ class DpiCenterStage : public Stage {
         ys_.push_back(c->center.y);
       }
     }
-    v.set(center_, {.center = center, .steady = {median_in_place(xs_), median_in_place(ys_)}}, Status::Good,
-          std::min(glints.header->quality, p4.header->quality));
+    v.set(center_, {.center = center, .steady = {median_in_place(xs_), median_in_place(ys_)}}, Status::Good);
   }
 
  private:
