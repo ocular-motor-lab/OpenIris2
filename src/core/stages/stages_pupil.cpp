@@ -1138,9 +1138,8 @@ EyeParam<double> declare_pupil_subject(Settings& s, const char* path, const char
 /// The smallest pupil accepted: both pupil steps read it. Its preview: a circle that size around the
 /// pupil. (The largest is the iris: the subject's iris width, PLUGINS-SPEC 8.13.)
 EyeParam<double> declare_pupil_min_radius(Settings& s) {
-  // In mm at the eye (settings-in-mm): the 4 px it was, at the rendered camera's scale, 0.0447 mm a pixel (6 µm pixels, an 8 mm lens,
-  // 59.6 mm to the pupil): 0.18 mm.
-  return declare_pupil_subject(s, "pipeline.pupil.min_radius", "Smallest pupil radius", 0.18, 0.05, 20, "mm",
+  // In mm at the eye (settings-in-mm): the 4 px it was, at the scale the defaults were made at (kSizeDefaultsMmPerPx).
+  return declare_pupil_subject(s, "pipeline.pupil.min_radius", "Smallest pupil radius", 4 * kSizeDefaultsMmPerPx, 0.05, 20, "mm",
                                "Smallest pupil radius accepted, in mm at the eye, as the globe in view scales it (the head's pose, the "
                                "calibration's and the slip's). The largest is the iris's: the subject's iris width "
                                "(set in Calibrate) over the pixel size at the eye.",

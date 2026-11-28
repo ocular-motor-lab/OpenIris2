@@ -51,6 +51,10 @@ struct GlintSearch {
   double mm_per_px = kNaN;
 };
 
+/// The pixel size, in mm at the eye, the defaults of the sizes at the eye were made at (D523): the rendered source's camera, 6 µm pixels, an 8 mm lens, 59.6 mm to the
+/// pupil. A default is the pixels it was times this (the largest glint 40 px, 1.788 mm); a profile's camera has its own scale, which is what the setting follows.
+inline constexpr double kSizeDefaultsMmPerPx = 0.006 * 59.6 / 8.0;
+
 /// A size at the eye in millimeters (a setting) in this view's pixels, by `mm_per_px` (GlintSearch::mm_per_px, eye_scale): NaN where there is no scale, which a
 /// step reads as no limit, never as a guess.
 [[nodiscard]] inline double px_at_eye(double mm, double mm_per_px) { return mm_per_px > 0 ? mm / mm_per_px : kNaN; }

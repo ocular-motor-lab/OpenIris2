@@ -303,18 +303,18 @@ class DpiP4Stage : public Stage {
                     .leaving_out("oi/pupil/ellipse", d.prefix() + "edge_margin", "oi/glints", d.prefix() + "p1_exclusion");
     threshold_ = s.declare_per_eye_param<double>(std::move(t));
     blur_ = declare_blur(s);
-    // The sizes are in mm at the eye (settings-in-mm), as the globe in view scales them: the pixels they were (0.5, 3 and 40) at the rendered
-    // camera's scale, 0.0447 mm a pixel (6 µm pixels, an 8 mm lens, 59.6 mm to the pupil): 0.022, 0.13 and 1.8 mm.
-    min_diameter_ = declare_diameter(s, d.prefix() + "min_diameter", "Smallest P4", 0.022, 2.5,
+    // The sizes are in mm at the eye (settings-in-mm), as the globe in view scales them: the pixels they were (0.5, 3 and 40), at the scale the
+    // defaults were made at (kSizeDefaultsMmPerPx).
+    min_diameter_ = declare_diameter(s, d.prefix() + "min_diameter", "Smallest P4", 0.5 * kSizeDefaultsMmPerPx, 2.5,
                                      "A spot narrower than this isn't P4 (0: any). In mm at the eye.");
     max_diameter_ = declare_diameter(
         s, d.prefix() + "max_diameter", "Largest P4", 0, 5,
         "A brighter spot wider than this isn't P4 (P3, the reflection from the front of the lens, is larger): it's "
         "set aside and the next brightest tried. 0: no limit, the brightest is P4 (Ryan's rule). In mm at the eye.");
     edge_margin_ = Param<double>{
-        s.declare_double(d.prefix() + "edge_margin", 0.13, 0, 2.5, "mm",
+        s.declare_double(d.prefix() + "edge_margin", 3 * kSizeDefaultsMmPerPx, 0, 2.5, "mm",
                          "P4 is searched this far inside the pupil's edge, so bright iris pixels there don't count. In mm at the eye.")};
-    p1_exclusion_ = Param<double>{s.declare_double(d.prefix() + "p1_exclusion", 1.8, 0, 10, "mm",
+    p1_exclusion_ = Param<double>{s.declare_double(d.prefix() + "p1_exclusion", 40 * kSizeDefaultsMmPerPx, 0, 10, "mm",
                                                    "Pixels this close to P1 are left out, so P1 and its halo aren't "
                                                    "taken for P4. In mm at the eye.")};
     // The same search as P1's and the glint stage's (PLUGINS-SPEC 8.5.3): where P1 and the pupil put it (model), around the pupil, or the whole pupil, within

@@ -253,11 +253,10 @@ class GlintBlobStage : public Stage {
       d.preview = std::move(preview);
       return s.declare_per_eye_param<double>(std::move(d));
     };
-    // In mm at the eye (settings-in-mm): the sizes the pixels were, 1.5 and 40 px, at the rendered camera's scale, 0.0447 mm a pixel
-    // (6 µm pixels, an 8 mm lens, 59.6 mm to the pupil): 0.067 and 1.8 mm.
-    auto smallest = part("min_diameter", "Smallest glint", 0.067, 0, 5, "A bright spot narrower than this isn't a glint (0: any). In mm at the eye, as the globe in view scales them (the head's pose, the calibration's and the slip's).",
+    // In mm at the eye (settings-in-mm): the sizes the pixels were, 1.5 and 40 px, at the scale the defaults were made at (kSizeDefaultsMmPerPx).
+    auto smallest = part("min_diameter", "Smallest glint", 1.5 * kSizeDefaultsMmPerPx, 0, 5, "A bright spot narrower than this isn't a glint (0: any). In mm at the eye, as the globe in view scales them (the head's pose, the calibration's and the slip's).",
                          Preview::range({{}, Size::Diameter}, {"max_diameter", Size::Diameter}, "oi/glints"));
-    auto largest = part("max_diameter", "Largest glint", 1.8, 0.05, 5,
+    auto largest = part("max_diameter", "Largest glint", 40 * kSizeDefaultsMmPerPx, 0.05, 5,
                         "A bright region or spot wider than this isn't a glint: the lid's skin or the sclera, lit by the light. Regions a lash apart count as one. In mm at the eye, as the globe in view scales them.",
                         Preview::range({"min_diameter", Size::Diameter}, {{}, Size::Diameter}, "oi/glints"));
     GroupDesc size;  // one range, drawn as one slider with two handles
