@@ -184,8 +184,11 @@ struct RenderedRig {
 RenderedRig rendered_rig(const RenderedEyeParams& p, int camera);
 /// Camera `camera` as the rig says it (PLUGINS-SPEC 8.14): its pose from the point between the eyes
 /// (the eye it sees `ipd` / 2 to its side), its lens and sensor, what it's fixed to. What the source
-/// gives as its cameras' rig (FrameSource::camera_rig).
+/// is what the tools and the tests draw with.
 CameraRig rendered_camera_rig(const RenderedEyeParams& p, int camera);
+/// The lights of the presets: every camera's LEDs, where they are in the head, each aimed at the eye of the camera it belonged to (the nearer
+/// of two), and the eyes' distance. What the tools and the tests draw with.
+RigShared rendered_rig_shared(const RenderedEyeParams& p);
 
 /// An eye a camera sees, and the sensor's columns it fills: [x0, x1).
 struct RenderedEyeView {
@@ -307,13 +310,6 @@ class RenderedEyeSource : public FrameSource {
   explicit RenderedEyeSource(RenderedEyeParams params = {}, int cameras = 0);
 
   [[nodiscard]] std::string name() const override { return "rendered"; }
-  /// Exactly where each camera and light is, and its lens (PLUGINS-SPEC 8.9): as rendered.
-  [[nodiscard]] std::optional<CameraRig> camera_rig(int camera) const override;
-  /// The setup and the rig name the geometry: "rendered/goggles/one per eye/0".
-  [[nodiscard]] std::string camera_key(int camera) const override;
-  /// Every camera's LEDs, where they are in the head, and the eyes' distance.
-  [[nodiscard]] std::optional<RigShared> rig_shared() const override;
-  [[nodiscard]] std::string rig_key() const override;
   [[nodiscard]] std::vector<CameraInfo> cameras() const override;
   [[nodiscard]] Capabilities capabilities() const override;
   /// What each simulated camera applies: its exposure and gain, the window it cut (the sensor limits it), and a

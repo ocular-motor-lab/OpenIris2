@@ -3642,7 +3642,7 @@ class App {
   }
 
   /// The rig's cameras (PLUGINS-SPEC 8.15): the camera type (one for all of them, the profile's), and how many there are (one added is the
-  /// last and takes the type's default placement; the last is the one removed; the type has its own limits). Not while tracking, nor
+  /// last and takes the declared default camera; the last is the one removed; the type has its own limits). Not while tracking, nor
   /// while a file plays: its cameras are the file's.
   void draw_rig_cameras_card() {
     const auto snap = client_->settings()->snapshot();
@@ -3674,7 +3674,7 @@ class App {
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
       ui::tooltip("%s", !why_not.empty() ? why_not.c_str()
                         : count >= most  ? (title + " has at most " + std::to_string(most) + (most == 1 ? " camera." : " cameras.")).c_str()
-                                         : ("Adds camera " + std::to_string(count) + ", the last, at the camera type's default placement.").c_str());
+                                         : ("Adds camera " + std::to_string(count) + ", the last, as the default camera: 50 mm in front of its eye, through a mirror.").c_str());
     }
     ImGui::SameLine();
     if (ui::icon_button("removecam", Icon::Close, "Remove camera", Tone::Neutral, can_edit && count > fewest)) {
@@ -3703,8 +3703,7 @@ class App {
                       "every subject, part of the profile (save it to keep a change; a built-in profile, Save as…). The "
                       "eyes are drawn where they usually are: no subject's sit exactly there. Each eye's direction to "
                       "a target is worked out from here, and the eye model fits where this subject's eye is in its "
-                      "camera, starting from here. A source that knows its geometry (the rendered and synthetic eyes) "
-                      "gives it to start with.");
+                      "camera, starting from here. To start from a rig like another, copy its profile.");
     ImGui::PopTextWrapPos();
     ImGui::Spacing();
     const ImVec2 avail = ImGui::GetContentRegionAvail();

@@ -4,7 +4,7 @@
 - **Who:** the PI; Claude for the choices below that were left open (issue #72)
 - **Spec:** [PLUGINS-SPEC 8.9.1](../spec/PLUGINS-SPEC.md#891-the-lights), [PLUGINS-SPEC 8.14](../spec/PLUGINS-SPEC.md#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft), [PLUGINS-SPEC 8.15](../spec/PLUGINS-SPEC.md#815-the-rig-is-settings-sources-deliver-frames-draft), [RENDERED-EYE-SPEC 6.2](../spec/RENDERED-EYE-SPEC.md#62-the-rigs-cameras-and-lights), [UI-SPEC 13.3](../spec/UI-SPEC.md)
 
-Answers what [D299](299-rendered-eyes-draw-the-rigs-cameras.md) found: with every camera drawing every light and each light turned toward the eye drawn, the
+Answers what [D510](510-rendered-eyes-draw-the-rigs-cameras.md) found: with every camera drawing every light and each light turned toward the eye drawn, the
 other eye's light lit this eye as an eye's own light does (a second reflection, a differently lit face), and five tests measured with one light per camera
 moved. The PI: *"lights need a direction! like the cameras"*, and not a list of lights per camera.
 

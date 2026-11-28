@@ -909,7 +909,7 @@ the computer's own, beside them: the rig, the folders, the plugins turned on, de
   built-in one.
 - **Rig** settings belong to the computer and its cameras, never to a profile: each camera's lens,
   mirror, place and lights, kept for each camera on this computer (Teledyne cameras by serial),
-  from the source when it knows its geometry, else defaults
+  from the declared defaults until set
   ([PLUGINS-SPEC 8.9](PLUGINS-SPEC.md#89-the-camera-calibration)). One profile works on every rig
   of the same type. So do the recordings and profiles folders, and which plugins are on.
 - **Debug mode** (`debug.mode`, off), a system setting of this computer's: while it's on, the

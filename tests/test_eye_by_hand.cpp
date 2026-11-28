@@ -149,7 +149,7 @@ TEST_CASE("rendered eyes: where placing starts from the glints, against the glob
       out.rest_center = cam.position() + (depth / dot(ray, cam.forward())) * ray;
       return true;
     };
-    // Each light from the eye's center, as the rig keeps them (the rendered source's rig_shared()).
+    // Each light from the eye's center, as the rig keeps them (`rendered_rig_shared`).
     std::vector<Vec3> from_eye;
     for (int k = 0; k < rig.leds; ++k) {
       const auto& l = rig.led[static_cast<std::size_t>(k)];

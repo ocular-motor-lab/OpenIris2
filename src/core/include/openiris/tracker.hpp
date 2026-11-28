@@ -552,10 +552,9 @@ class Tracker {
   std::vector<std::string> load_profile_content(const Json& profile, const std::string& name, const std::filesystem::path& profile_file);
   /// Declares what camera `camera` sees (rig.camera<N>.sees, UI-SPEC 5.2), starting as `def`.
   void declare_camera_sees(int camera, const std::string& def);
-  /// What the source offers of the rig, once, explicitly (PLUGINS-SPEC 8.15; step 3 replaces it with the declared defaults): each
-  /// camera from `from_camera` on its place and lens (what it knows, else the defaults) and what it sees, and, with `shared`, the
-  /// lights, the screen and the eyes' population. A New profile (`profile.new`) and a camera added with `set_camera_count` take it.
-  void give_rig_from_offers(const FrameSource& source, int from_camera, bool shared, ChangeOrigin origin);
+  /// The declared default camera (PLUGINS-SPEC 8.15) for each camera from `from_camera` on, and what it sees (the source's own fact). A
+  /// New profile (`profile.new`) and a camera added with `set_camera_count` take it.
+  void give_default_cameras(const FrameSource& source, int from_camera);
   /// rig.preview: what camera `camera` would see with the rig as it is (a source that simulates eyes draws it).
   [[nodiscard]] Json rig_preview(int camera, int width) const;
   /// A camera's rig, or what the cameras share (`camera` -1), back as the profile has it, the
