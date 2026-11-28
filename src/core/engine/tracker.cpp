@@ -54,6 +54,8 @@ constexpr double kHistorySeconds = 10.0;
 constexpr double kRecordingDataRate = 200e3;
 // `openiris2_settings` of the file settings.save writes and settings.load reads (docs/interfaces.md).
 constexpr int kSettingsFileVersion = 1;
+// What `MB` is in a setting's units: 1,048,576 bytes (the PI, #62; docs/interfaces.md).
+constexpr double kBytesPerMB = 1048576.0;
 // Kept free while recording, besides recording.keep_free_mb: this long at the rate written (the disk
 // is checked every second, and the queue holds about a second of frames).
 constexpr double kDiskReserveSeconds = 10.0;
@@ -243,7 +245,12 @@ Tracker::Tracker() {
                         "for noisy images at high rates, with bigger files.");
   settings_.declare_int("recording.keep_free_mb", 1000, 0, 100000000, "MB",
                         "A recording stops by itself when its disk has less free than this (or than ten seconds of "
-                        "recording), so its files close whole instead of being cut off by a full disk.");
+                        "recording), so its files close whole instead of being cut off by a full disk. MB is 1,048,576 bytes.");
+  // The settings promised (#62, docs/interfaces.md): their names, types, units and choices only grow.
+  for (const char* path : {"recording.folder", "recording.session_name", "recording.participant", "recording.keep_free_mb",
+                           "profiles.folder"}) {
+    settings_.mark(path, Mark::Stable);
+  }
 
   settings_.set_state_gate([this] {
     switch (states_.state()) {
@@ -4296,7 +4303,7 @@ void Tracker::check_disk_while_recording() {
   disk_free_.store(free < 0 ? kNaN : free);
   if (free < 0) return;
   const auto snap = settings_.snapshot();
-  const double keep = 1e6 * static_cast<double>(std::get<std::int64_t>(snap->value(settings_.index_of("recording.keep_free_mb"))));
+  const double keep = kBytesPerMB * static_cast<double>(std::get<std::int64_t>(snap->value(settings_.index_of("recording.keep_free_mb"))));
   const double rate = disk_rate_.load();
   if (free < std::max(keep, std::isnan(rate) ? 0.0 : kDiskReserveSeconds * rate)) stop_recording_for_disk(free);
 }
@@ -4355,7 +4362,7 @@ Json Tracker::recording_check() {
   const std::string folder = text("recording.folder");
   const std::string format = text("recording.video_format");
   const bool raw_video = std::get<bool>(snap->value(settings_.index_of("recording.raw_video")));
-  const double keep = 1e6 * static_cast<double>(std::get<std::int64_t>(snap->value(settings_.index_of("recording.keep_free_mb"))));
+  const double keep = kBytesPerMB * static_cast<double>(std::get<std::int64_t>(snap->value(settings_.index_of("recording.keep_free_mb"))));
   const bool recording = states_.state() == State::Recording;
 
   // Bytes per second: measured while recording; else the cameras' pixels per second over how much
@@ -5673,7 +5680,7 @@ TrackerStats Tracker::stats() const {
     st.recording_bytes_per_second = disk_rate_.load();
     if (!std::isnan(st.disk_free_bytes) && st.recording_bytes_per_second > 0) {
       const auto snap = settings_.snapshot();
-      const double keep = 1e6 * static_cast<double>(std::get<std::int64_t>(snap->value(settings_.index_of("recording.keep_free_mb"))));
+      const double keep = kBytesPerMB * static_cast<double>(std::get<std::int64_t>(snap->value(settings_.index_of("recording.keep_free_mb"))));
       const double limit = std::max(keep, kDiskReserveSeconds * st.recording_bytes_per_second);
       st.disk_seconds_left = std::max(0.0, st.disk_free_bytes - limit) / st.recording_bytes_per_second;
     }
