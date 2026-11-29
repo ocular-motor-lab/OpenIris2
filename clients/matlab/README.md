@@ -21,9 +21,19 @@ A sample is a struct named like the recording's samples file: `s.frame_number`,
 measured). By default a stream carries the pupil's center and size, the eye's angles and the head's
 angles; name other outputs by ID: `oi.startSamples(0, ["oi/pupil/*", "oi/glints"])`.
 
+## Arume
+
+`arume/+ArumeHardware/@VOG/VOG.m` replaces Arume's `VOG` class (the one that called OpenIris's .NET
+client): the same methods (`Connect`, `StartRecording`, `RecordEvent`, `GetCurrentData`,
+`DownloadFile`…), so Arume's experiment designs run on OpenIris 2 unchanged. Put this folder
+(`clients/matlab`, for `OpenIris.m`) on the path and use `arume/+ArumeHardware/@VOG` in place of Arume's;
+start OpenIris 2 and tracking first. `DownloadFile` gives the paths of the recording's samples,
+calibration and log files; `GetCurrentData` the newest sample as a struct. Test: `arume/test_vog.m`.
+
 Testing against a running server:
 
 ```bash
 build/bin/openiris2-serve --port 19010 &
 matlab -batch "port=19010; cd('clients/matlab'); run('test_client.m')"
+matlab -batch "port=19010; cd('clients/matlab/arume'); run('test_vog.m')"
 ```
