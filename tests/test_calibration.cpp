@@ -205,6 +205,14 @@ TEST_CASE("a 9-point gaze calibration on synthetic eyes gives gaze in degrees") 
   CHECK_THAT(vergence->h, Catch::Matchers::WithinAbs(0.0, 0.5));
   CHECK_THAT(vergence->v, Catch::Matchers::WithinAbs(0.0, 0.5));
   CHECK(std::isnan(vergence->t));  // no torsion measured
+  CHECK(std::isnan(vergence->listing_torsion));
+  CHECK(std::isnan(both->t));  // a regression has no torsion
+  CHECK(std::isnan(both->listing_torsion));
+  for (int e = 0; e < kEyeCount; ++e) {
+    const auto gaze = s->read<out::EyeAngles>(kEyes[static_cast<std::size_t>(e)]);
+    CHECK(std::isnan(gaze->t));
+    CHECK(std::isnan(gaze->listing_torsion));
+  }
   CHECK(s->read<out::GazeConjugateScreenPoint>().good());
 
   // Forgetting the model stops the calibrated data.
@@ -234,7 +242,8 @@ TEST_CASE("both eyes together and the vergence, from a calibration's per-eye gaz
     const Quaternion ql = fick_quaternion(3, 1.5, 1), qr = fick_quaternion(-1, 0.5, -1);
     const Quaternion sum{.w = ql.w + qr.w, .x = ql.x + qr.x, .y = ql.y + qr.y, .z = ql.z + qr.z};
     const double n = std::sqrt(sum.w * sum.w + sum.x * sum.x + sum.y * sum.y + sum.z * sum.z);
-    const Euler half = euler_zyx_from_quaternion({.w = sum.w / n, .x = sum.x / n, .y = sum.y / n, .z = sum.z / n});
+    const Quaternion half_q{.w = sum.w / n, .x = sum.x / n, .y = sum.y / n, .z = sum.z / n};
+    const Euler half = euler_zyx_from_quaternion(half_q);
     const Euler relative = euler_zyx_from_quaternion(quaternion_product(ql, quaternion_inverse(qr)));
     const auto c = s->read<out::GazeConjugateAngles>();
     REQUIRE(c.good());
@@ -246,6 +255,8 @@ TEST_CASE("both eyes together and the vergence, from a calibration's per-eye gaz
     CHECK_THAT(c->h, WithinAbs(0.995482192, 1e-6));
     CHECK_THAT(c->v, WithinAbs(1.017452456, 1e-6));
     CHECK_THAT(c->t, WithinAbs(-0.008805770, 1e-6));
+    // The Listing torsion of the half-way rotation itself, and the vergence's the left eye's minus the right's.
+    CHECK_THAT(c->listing_torsion, WithinAbs(listing_torsion(half_q), 1e-9));
     const auto v = s->read<out::GazeVergence>();
     REQUIRE(v.good());
     CHECK_THAT(v->h, WithinAbs(relative.z, 1e-9));
@@ -254,6 +265,7 @@ TEST_CASE("both eyes together and the vergence, from a calibration's per-eye gaz
     CHECK_THAT(v->h, WithinAbs(3.982080666, 1e-6));  // left against right: converging is positive (4 by the angles)
     CHECK_THAT(v->v, WithinAbs(0.965261259, 1e-6));  // the left eye higher is positive (1)
     CHECK_THAT(v->t, WithinAbs(2.016763612, 1e-6));  // incyclovergence is positive (2)
+    CHECK_THAT(v->listing_torsion, WithinAbs(listing_torsion(ql) - listing_torsion(qr), 1e-9));
     const auto p = s->read<out::GazeConjugateScreenPoint>();
     REQUIRE(p.good());
     CHECK(p->point.x == 10.0);
@@ -283,9 +295,14 @@ TEST_CASE("both eyes together and the vergence, from a calibration's per-eye gaz
   {
     // Torsion in one eye only: h and v vergence, no torsional.
     auto s = SampleBlock::make(layout);
-    both.write(*s, {G{.status = Status::Good, .h = 1, .v = 0, .torsion = 3}, G{.status = Status::Good, .h = 0, .v = 0}});
+    both.write(*s, {G{.status = Status::Good, .h = 1, .v = 0, .torsion = 3, .calibrated = true},
+                    G{.status = Status::Good, .h = 0, .v = 0, .calibrated = true}});
     REQUIRE(s->read<out::GazeVergence>().good());
     CHECK(std::isnan(s->read<out::GazeVergence>()->t));
+    CHECK(std::isnan(s->read<out::GazeVergence>()->listing_torsion));
+    REQUIRE(s->read<out::GazeConjugateAngles>().good());
+    CHECK(std::isnan(s->read<out::GazeConjugateAngles>()->t));  // not measured in both eyes
+    CHECK(std::isnan(s->read<out::GazeConjugateAngles>()->listing_torsion));
     CHECK_FALSE(s->read<out::GazeConjugateScreenPoint>().good());  // no screen points given
   }
   {
@@ -297,50 +314,105 @@ TEST_CASE("both eyes together and the vergence, from a calibration's per-eye gaz
   }
 }
 
-TEST_CASE("gaze in the world: the eye's line of sight turned by the head, always the world frame (issue #94)") {
+namespace {
+
+/// An eye looking along Fick angles (h, v) with `listing` degrees of torsion beyond Listing's law, as a calibration gives it to
+/// BothEyesGaze: its Fick angles, the torsion measured.
+BothEyesGaze::EyeGaze eye_with_listing_torsion(double h, double v, double listing) {
+  const HeadAngles a = head_angles(eye_orientation(fick_direction(h, v), listing));
+  return {.status = Status::Good, .h = a.h, .v = a.v, .torsion = a.t, .calibrated = true};
+}
+
+}  // namespace
+
+TEST_CASE("the Listing torsion of the eyes together and of the vergence, from known rotations (issue #102)") {
+  // The conjugate's is that of the half-way rotation itself; the vergence's the left eye's minus the right's. Checked
+  // against rotations whose Listing torsion is known by construction (eye_orientation: Listing's law, then so many degrees
+  // about the line of sight), and values computed apart (a script outside the build).
   using Catch::Matchers::WithinAbs;
   Settings settings;
   Declarations d(settings, "calibration.test.", "test", 0);
-  const Out<out::Gaze> gaze = d.provide<out::Gaze>();
+  BothEyesGaze both;
+  both.declare(d, false);
   const auto layout = SampleLayout::build({d.take()}, {Eye::Left, Eye::Right});
-  const Vec3 ahead = fick_direction(0, 0);
-  {
-    // No head step in the profile: the head is where it is expected (level, straight), the world frame is the head's.
+  auto write = [&](const BothEyesGaze::EyeGaze& left, const BothEyesGaze::EyeGaze& right) {
     auto s = SampleBlock::make(layout);
-    const HeadForGaze none = head_for_gaze(*s, In<out::HeadOrientation>{});
-    CHECK(none.ok);
-    write_gaze(*s, gaze, 0, none, fick_direction(10, -5));
-    const auto g = s->read<out::Gaze>(Eye::Left);
-    REQUIRE(g.good());
-    CHECK_THAT(g->h, WithinAbs(10.0, 1e-9));
-    CHECK_THAT(g->v, WithinAbs(-5.0, 1e-9));
-    CHECK_THAT(g->direction.x, WithinAbs(std::cos((5.0 * kRadPerDeg)) * std::cos((10.0 * kRadPerDeg)), 1e-12));
-    CHECK_THAT(g->direction.y, WithinAbs(std::cos((5.0 * kRadPerDeg)) * std::sin((10.0 * kRadPerDeg)), 1e-12));  // right is +y
-    CHECK_THAT(g->direction.z, WithinAbs(std::sin((5.0 * kRadPerDeg)), 1e-12));                             // down is +z
+    both.write(*s, {left, right});
+    REQUIRE(s->read<out::GazeConjugateAngles>().good());
+    REQUIRE(s->read<out::GazeVergence>().good());
+    return s;
+  };
+  {
+    // The same orientation in both eyes: that eye's angles and Listing torsion, no vergence at all.
+    const auto s = write(eye_with_listing_torsion(5, 0, 3), eye_with_listing_torsion(5, 0, 3));
+    const auto c = s->read<out::GazeConjugateAngles>();
+    CHECK_THAT(c->h, WithinAbs(5.0, 1e-9));
+    CHECK_THAT(c->v, WithinAbs(0.0, 1e-9));
+    CHECK_THAT(c->t, WithinAbs(3.0, 1e-9));
+    CHECK_THAT(c->listing_torsion, WithinAbs(3.0, 1e-9));
+    const auto v = s->read<out::GazeVergence>();
+    CHECK_THAT(v->h, WithinAbs(0.0, 1e-9));
+    CHECK_THAT(v->t, WithinAbs(0.0, 1e-9));
+    CHECK_THAT(v->listing_torsion, WithinAbs(0.0, 1e-9));
   }
   {
-    // The head turned 30 deg to the subject's right and 10 deg up; the eye 5 deg to the right of the head's forward.
-    // The world's horizontal angle is the eye's in the head plus the head's (the same axis, a yaw), the vertical angle
-    // is the head's pitch when the eye is straight ahead of it.
-    auto s = SampleBlock::make(layout);
-    const HeadForGaze head{.ok = true, .q = fick_quaternion(30, 10, 0)};
-    write_gaze(*s, gaze, 1, head, ahead);
-    const auto g = s->read<out::Gaze>(Eye::Right);
-    REQUIRE(g.good());
-    CHECK_THAT(g->h, WithinAbs(30.0, 1e-9));
-    CHECK_THAT(g->v, WithinAbs(10.0, 1e-9));
-    write_gaze(*s, gaze, 0, {.ok = true, .q = fick_quaternion(90, 0, 0)}, ahead);  // the head turned right: looking right
-    const auto r = s->read<out::Gaze>(Eye::Left);
-    CHECK_THAT(r->direction.x, WithinAbs(0.0, 1e-12));
-    CHECK_THAT(r->direction.y, WithinAbs(1.0, 1e-12));
-    CHECK_THAT(r->h, WithinAbs(90.0, 1e-9));
+    // The same line of sight, the eyes turned 2° each way about it (the left clockwise as the subject sees): their half-way
+    // rotation is Listing's law's, no deviation; the vergence's is the two together, 4° of incyclovergence.
+    const auto s = write(eye_with_listing_torsion(0, 10, 2), eye_with_listing_torsion(0, 10, -2));
+    const auto c = s->read<out::GazeConjugateAngles>();
+    CHECK_THAT(c->h, WithinAbs(0.0, 1e-9));
+    CHECK_THAT(c->v, WithinAbs(10.0, 1e-9));
+    CHECK_THAT(c->listing_torsion, WithinAbs(0.0, 1e-9));
+    CHECK_THAT(s->read<out::GazeVergence>()->listing_torsion, WithinAbs(4.0, 1e-9));
   }
   {
-    // A head step that doesn't measure the head this frame: no gaze in the world (not the head's frame by default).
+    // Both eyes converged 10° each, 20° up, turned as Listing's law says (no torsion beyond it). Each eye's Fick torsion is
+    // not zero there (Listing's law's false torsion, opposite in the two eyes), so the Fick torsional vergence is 3.28°; the
+    // Listing torsion, which does not have that, says there is none; and the half-way rotation has none either.
+    const auto s = write(eye_with_listing_torsion(10, 20, 0), eye_with_listing_torsion(-10, 20, 0));
+    const auto c = s->read<out::GazeConjugateAngles>();
+    CHECK_THAT(c->h, WithinAbs(0.0, 1e-9));
+    CHECK_THAT(c->v, WithinAbs(20.145265, 1e-5));
+    CHECK_THAT(c->t, WithinAbs(0.0, 1e-9));
+    CHECK_THAT(c->listing_torsion, WithinAbs(0.0, 1e-9));
+    const auto v = s->read<out::GazeVergence>();
+    CHECK_THAT(v->h, WithinAbs(18.775032, 1e-5));
+    CHECK_THAT(v->t, WithinAbs(3.277512, 1e-5));
+    CHECK_THAT(v->listing_torsion, WithinAbs(0.0, 1e-9));
+  }
+  {
+    // The eyes' own turns about their lines of sight that Listing's law does not explain, +4° and -4°, 25° up and 4° each way:
+    // the half-way rotation has none, the vergence's is the difference, 8°.
+    const auto s = write(eye_with_listing_torsion(4, 25, 4), eye_with_listing_torsion(-4, 25, -4));
+    CHECK_THAT(s->read<out::GazeConjugateAngles>()->listing_torsion, WithinAbs(0.0, 1e-9));
+    CHECK_THAT(s->read<out::GazeVergence>()->listing_torsion, WithinAbs(8.0, 1e-9));
+    // Both turned +2° the same way: the half-way rotation's is 2°, the vergence's none.
+    const auto t = write(eye_with_listing_torsion(4, 25, 2), eye_with_listing_torsion(-4, 25, 2));
+    CHECK_THAT(t->read<out::GazeConjugateAngles>()->listing_torsion, WithinAbs(2.0, 1e-9));
+    CHECK_THAT(t->read<out::GazeVergence>()->listing_torsion, WithinAbs(0.0, 1e-9));
+  }
+  {
+    // Different lines of sight and different torsions: the vergence's is exactly 3 − (−2.5); the half-way rotation's is
+    // near the mean of the two (0.25) but not the mean, the second-order difference of rotations.
+    const auto s = write(eye_with_listing_torsion(12, 8, 3), eye_with_listing_torsion(-4, 8.5, -2.5));
+    const auto c = s->read<out::GazeConjugateAngles>();
+    CHECK_THAT(c->h, WithinAbs(4.009893, 1e-5));
+    CHECK_THAT(c->v, WithinAbs(8.479735, 1e-5));
+    CHECK_THAT(c->t, WithinAbs(0.541143, 1e-5));
+    CHECK_THAT(c->listing_torsion, WithinAbs(0.243749, 1e-5));
+    const auto v = s->read<out::GazeVergence>();
+    CHECK_THAT(v->h, WithinAbs(14.99487, 1e-5));
+    CHECK_THAT(v->listing_torsion, WithinAbs(5.5, 1e-9));
+  }
+  {
+    // One eye calibrated (a monocular rig): both together is that eye's, Listing torsion included.
     auto s = SampleBlock::make(layout);
-    write_gaze(*s, gaze, 0, {.ok = false}, ahead);
-    CHECK_FALSE(s->read<out::Gaze>(Eye::Left).good());
-    CHECK(s->read<out::Gaze>(Eye::Left).status() == Status::NotMeasured);
+    both.write(*s, {BothEyesGaze::EyeGaze{}, eye_with_listing_torsion(-6, 3, 2.5)});
+    const auto c = s->read<out::GazeConjugateAngles>();
+    REQUIRE(c.good());
+    CHECK_THAT(c->h, WithinAbs(-6.0, 1e-9));
+    CHECK_THAT(c->listing_torsion, WithinAbs(2.5, 1e-9));
+    CHECK_FALSE(s->read<out::GazeVergence>().good());
   }
 }
 

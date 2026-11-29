@@ -4,9 +4,10 @@
 
 Recipe (docs/manual/README.md, Media): `python3 scripts/manual.py media eye-tracking` starts an engine and
 runs this with its port and the file to write. Only what a script can do: the Python client asks for the
-eye images and, with each, the sample of that frame; the pupil's center and diameter come from the
+eye images and, with each, the sample of that frame; the pupil's center and area come from the
 sample, drawn here. Needs Pillow. Synthetic eyes, so no one's face is in it.
 """
+import math
 import sys
 import time
 
@@ -37,7 +38,7 @@ with OpenIris("127.0.0.1", port) as oi:
                 x, y = sample[f"{eye}_pupil_center_x"], sample[f"{eye}_pupil_center_y"]
                 if sample[f"{eye}_pupil_center_status"] == "good" and x is not None:
                     x, y = x - image.x, y - image.y             # the image is a region of the sensor
-                    r = sample[f"{eye}_pupil_size_diameter"] / 2
+                    r = math.sqrt(sample[f"{eye}_pupil_size_area"] / math.pi)   # the radius of a circle of the pupil's area
                     draw.ellipse((x - r, y - r, x + r, y + r), outline=TEAL, width=2)
                     draw.line((x - 6, y, x + 6, y), fill=TEAL, width=2)
                     draw.line((x, y - 6, x, y + 6), fill=TEAL, width=2)

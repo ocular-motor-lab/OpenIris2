@@ -65,7 +65,7 @@ The plugin `varjo` (in `plugins/varjo/`) registers one source (section 10):
   `varjo/eye` (each eye's line of sight in the head frame, as a unit vector and as Fick angles)
   and `varjo/pupil` (each eye's pupil diameter in mm and openness, 0 to 1). Matched to each frame by
   time: the gaze sample nearest the frame's timestamp, within half a frame period; none, and the
-  status is *not measured*. They're the plugin's own outputs, not `oi/gaze/…`: OpenIris's gaze is
+  status is *not measured*. They're the plugin's own outputs, not `oi/eye/…`: OpenIris's eye angles are
   measured from the images by the steps that follow; Varjo's is a second opinion, recorded beside it.
   It is one value per camera frame: the samples between frames aren't kept, and Varjo's gaze at its
   own rate waits for streams at their own rate beside the samples (the auxiliary sensors of
@@ -117,10 +117,9 @@ Head calibration with the headset is mostly setting a reference. It's the core's
   from the heading at rest; its pitch and roll stay relative to gravity, as the headset's tracking
   gives them (Varjo's tracking space is taken to have gravity's up: to check on the headset).
   Exact for any rest posture (applied by quaternions). [D93](../decisions/093-headset-world-keeps-gravity-up.md)
-- **Gaze in the world,** `oi/gaze`: the head's orientation times each eye's line of sight in
-  the head, per eye (both eyes together: not built). OpenIris's gaze, `oi/eye/angles`, stays
-  relative to the head, which is what the headset's cameras measure.
-  [D94](../decisions/094-gaze-in-the-world-is-an-output.md)
+- **No gaze in the world** is an output: OpenIris's angles, `oi/eye/angles`, are the eye in the
+  head, which is what the headset's cameras measure; the head's orientation times them is the head's turn
+  and the eye's in it, for whoever needs it. [D529](../decisions/529-the-eye-position-outputs-simplified-before-the-first-batch-is-promoted.md)
 
 ## 6. The built-in profiles
 

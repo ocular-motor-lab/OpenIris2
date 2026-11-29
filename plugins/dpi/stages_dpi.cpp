@@ -384,7 +384,7 @@ class DpiP4Stage : public Stage {
       } else {
         const auto size = v.get(size_);
         pupil.center = center->center;
-        pupil.major = pupil.minor = size.good() ? size->diameter : kNaN;
+        pupil.major = pupil.minor = size.good() ? equivalent_diameter(size->area) : kNaN;
         pupil.angle = 0;
       }
       spot = dpi::find_p4(v.image, pupil, p1_at, p, work_, anywhere ? Point{kNaN, kNaN} : where.center);

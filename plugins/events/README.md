@@ -3,7 +3,8 @@
 Two analysis steps on the samples ([PLUGINS-SPEC 7](../../docs/spec/PLUGINS-SPEC.md#7-analysis-components)),
 live, on their own thread, so they never delay tracking:
 
-- **`saccades.velocity`**: a saccade starts when the speed of both eyes' gaze passes a threshold
+- **`saccades.velocity`**: a saccade starts when the speed of both eyes together in the head (the conjugate angles: the
+  head's own turn isn't a saccade) passes a threshold
   (30°/s) and ends when it falls back below it; shorter ones are noise. The start is sent at once,
   for saccade-contingent experiments; the end with the amplitude (deg), the duration and the peak
   speed. It reads calibrated gaze, so there are no saccades until a calibration gives gaze (one

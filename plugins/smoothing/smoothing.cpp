@@ -1,4 +1,4 @@
-// "gaze.smooth": each eye's gaze averaged over the samples within ±window of each one, a
+// "gaze.smooth": each eye's angles in the head averaged over the samples within ±window of each one, a
 // zero-phase moving average. The first step that reads ahead (PLUGINS-SPEC 23.3): it declares how
 // far back and ahead it reads (one setting, both sides), and the core runs it that far behind the
 // live path, beside it, handing it the samples before and after (ViewContext::past, ahead).
@@ -21,22 +21,22 @@ class GazeSmooth : public Stage {
   [[nodiscard]] std::string name() const override { return "gaze.smooth"; }
 
   void declare(Declarations& d) override {
-    d.describe("Smoothed gaze", "Gaze averaged around each sample: zero phase, a few ms late",
-               "Each eye's gaze averaged over the samples just before and just after each one: less noise, "
+    d.describe("Smoothed gaze", "Eye angles averaged around each sample: zero phase",
+               "Each eye's angles in the head, horizontal and vertical, averaged over the samples just before and just after each one: less noise, "
                "and no lag, since it reads as far ahead as back. Its outputs come that much later than the "
                "live path's (0.02 s by default); nothing else waits for them. Needs a gaze calibration.",
-               "A zero-phase moving average of oi/gaze (h, v, in the world) over ±window, the samples with good gaze. "
+               "A zero-phase moving average of oi/eye/angles (h and v, the eye in the head; not the torsion) over ±window, the samples with good angles. "
                "It reads ahead (PLUGINS-SPEC 23.3): the core runs it `window` behind the newest frame set, off "
                "the live path. Where the samples stop before the window does (a recording's start or end, a "
                "seek), both sides are cut to the shorter one, so it stays zero phase, and the status is "
-               "cut_short. Not measured when the sample's own gaze isn't.");
+               "cut_short. Not measured when the sample's own angles aren't.");
     const std::string window = d.prefix() + "window";
     window_ = Param<double>{d.settings().declare_double(
         window, 0.02, 0.001, 0.5, "s",
         "How far back and how far ahead it averages each eye's gaze. Its outputs come this much later than "
         "the live path's. Read when tracking starts.", Live::Idle)};
-    gaze_ = d.require<out::Gaze>("Each eye's gaze, from the calibration.");
-    out_ = d.provide<out::smoothing::Gaze>("Each eye's gaze, averaged over ±window.");
+    gaze_ = d.require<out::EyeAngles>("Each eye's angles in the head, from the calibration.");
+    out_ = d.provide<out::smoothing::Gaze>("Each eye's angles, averaged over ±window.");
     d.reads_past_setting(window, "The samples just before: one half of the average.");
     d.reads_ahead_setting(window, "The samples just after: the other half, so the average has no lag (zero phase).");
   }
@@ -44,7 +44,7 @@ class GazeSmooth : public Stage {
   void process(ViewContext& v) override {
     const auto here = v.get(gaze_);
     if (!here.good()) {
-      // Its own gaze isn't measured (a blink, no calibration yet): neither is the average.
+      // Its own angles aren't measured (a blink, no calibration yet): neither is the average.
       v.write(out_, here ? here.status() : Status::NotMeasured);
       return;
     }
@@ -81,7 +81,7 @@ class GazeSmooth : public Stage {
 
  private:
   Param<double> window_;
-  In<out::Gaze> gaze_;
+  In<out::EyeAngles> gaze_;
   Out<out::smoothing::Gaze> out_;
 };
 
@@ -89,7 +89,7 @@ class GazeSmooth : public Stage {
 
 void register_smoothing_steps() {
   StageRegistry::instance().add(
-      {"gaze.smooth", "Gaze averaged around each sample: zero phase, a few ms late", [] { return std::make_unique<GazeSmooth>(); }});
+      {"gaze.smooth", "Eye angles averaged around each sample: zero phase", [] { return std::make_unique<GazeSmooth>(); }});
 }
 
 }  // namespace oi

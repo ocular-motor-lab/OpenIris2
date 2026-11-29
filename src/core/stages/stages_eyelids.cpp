@@ -309,17 +309,17 @@ class EyelidsEdgesStage : public Stage {
     std::vector<double>& diam = scratch_;
     diam.clear();
     const auto size_now = v.get(size_);
-    if (size_now.good() && std::isfinite(size_now->diameter)) diam.push_back(size_now->diameter);
+    if (size_now.good() && std::isfinite(size_now->area)) diam.push_back(equivalent_diameter(size_now->area));
     for (int k = 1; k <= past.count(); k += stride) {
       const auto s = past.at(k)->get(size_, v.view);
-      if (s.good() && std::isfinite(s->diameter)) diam.push_back(s->diameter);
+      if (s.good() && std::isfinite(s->area)) diam.push_back(equivalent_diameter(s->area));
     }
     const double usual_d = median_in_place(diam);
     auto reliable = [&](const Output<out::PupilCenter>& c, const Output<out::PupilSize>& s) {
-      if (!c.good() || !s.good() || !std::isfinite(s->diameter)) return false;
+      if (!c.good() || !s.good() || !std::isfinite(s->area)) return false;
       const double q = c.header->quality;
       if (std::isfinite(q) && q < 0.5) return false;
-      return !std::isfinite(usual_d) || s->diameter >= std::sqrt(0.5) * usual_d;
+      return !std::isfinite(usual_d) || equivalent_diameter(s->area) >= std::sqrt(0.5) * usual_d;
     };
     // Where the bands go: this frame's pupil, or the last reliable one in the window.
     const auto center_now = v.get(pupil_);
@@ -559,7 +559,7 @@ class EyelidsEdgesStage : public Stage {
       const double span = std::abs(skin_l - iris_l);
       const double level = iris_l + dir * kRise * span;
       // The pupil's own edge isn't a lid (a lid over the pupil cuts it inside its circle).
-      const double rp_now = reliable_now ? size_now->diameter / 2.0 : rp;
+      const double rp_now = reliable_now ? equivalent_diameter(size_now->area) / 2.0 : rp;
       const double edge_tol = std::max(2.0, 0.1 * rp_now);
 
       // Candidates per column, as outward offsets (px) from the pupil's center.

@@ -181,7 +181,7 @@ fields, named from the output's ID. `null` for values not measured. `hw_timestam
  "left_pupil_center_status": "good", "left_pupil_center_quality": 0.969,
  "left_pupil_center_x": 160.2500, "left_pupil_center_y": 120.7500,
  "right_pupil_center_status": "good", …,
- "left_pupil_size_status": "good", "left_pupil_size_area": 2471.86, "left_pupil_size_diameter": 56.1000, …,
+ "left_pupil_size_status": "good", "left_pupil_size_area": 2471.86, …,
  "left_eye_angles_status": "good", "left_eye_angles_h": 2.3100, "left_eye_angles_v": -0.8400, …}
 ```
 

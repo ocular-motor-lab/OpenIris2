@@ -13,3 +13,5 @@
 - **The Monitor's kinds:** *Eye horizontal*, *Eye vertical* (in the head), *Gaze horizontal*, *Gaze vertical* (in the world), *Torsion*, *Head*; the Calibrate tab's trail and the always-kept trace columns follow the eye in the head. Saccades and fixations keep reading the eyes in the head.
 
 **Not taken.** An alias for each old ID, for a release: the rebuild takes none ([D63](063-no-backward-compatibility.md)). Gaze in the head's frame when there is no head step: two meanings in one output.
+
+Revised by [D529](529-the-eye-position-outputs-simplified-before-the-first-batch-is-promoted.md): no gaze in the world (`oi/gaze`) and no world-frame conjugate; the conjugate and the vergence are in the head and have a Listing torsion; `oi/eye/direction` and the orientation's `euler` and `listing_torsion` are gone (the angles are `oi/eye/angles`); the Monitor has no *Gaze* kinds.

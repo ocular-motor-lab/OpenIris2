@@ -222,13 +222,11 @@ class EyeModelCalibration : public Calibration {
     position_ = d.can_use<out::HeadPosition>(
         "Following the head: where it is this frame (head.fixed, head.sensor): with its orientation and the slip, "
         "where each eye's globe is, so its model moves with it.");
-    angles_ = d.provide<out::EyeAngles>("Fick angles of the eye's line of sight in the head, per eye, deg.");
-    direction_ = d.provide<out::EyeDirection>("The eye's line of sight, a unit vector in the head frame.");
-    orientation_ = d.provide<out::EyeOrientation>("The eye's orientation in the head frame, and its Listing torsion.");
+    angles_ = d.provide<out::EyeAngles>("The eye's Fick angles in the head, per eye, deg, and its Listing torsion.");
+    orientation_ = d.provide<out::EyeOrientation>("The eye's orientation in the head frame, a quaternion.");
     head_ = d.can_use<out::HeadOrientation>(
-        "The head's orientation in the world (a head step's): gaze in the world is the head's orientation and the eye's "
-        "in the head composed; with no head step, the head is where it is expected.");
-    gaze_ = d.provide<out::Gaze>("Each eye's line of sight in the world: the head's orientation composed with the eye's in the head.");
+        "The head's orientation in the world (a head step's): with its position and the slip, where each eye's globe is "
+        "this frame.");
     // On the eye, all the time (PLUGINS-SPEC 10): the model itself, in 3D (the PI: "a special new type
     // of overlay that is a 3D model with pose … It is important enough"; "it is never data"). The
     // interface draws it from the eye model and the gaze given, in one color, fine lines with no
@@ -834,7 +832,6 @@ class EyeModelCalibration : public Calibration {
     const auto rig = settings.rig_ptr();
     if (eye != decoded_eye_) decode(eye);
     place_eyes(s, settings, models, rig);
-    const HeadForGaze head = head_for_gaze(s, head_);  // gaze is always in the world frame
     std::array<BothEyesGaze::EyeGaze, kEyeCount> both{};
     for (int e = 0; e < kEyeCount; ++e) {
       const auto i = static_cast<std::size_t>(e);
@@ -888,19 +885,12 @@ class EyeModelCalibration : public Calibration {
         }
         orientation = orientation_from_axis(axis, now, torsion, turn_[i]);
       }
-      const Vec3 line = rotate(orientation, Vec3{.x = 1.0, .y = 0.0, .z = 0.0});
-      double h = 0, v = 0;
-      angles_of_direction(line, h, v);
-      const double fick_torsion = euler_zyx_from_quaternion(orientation).x;
-      s.set(angles_, e, {.h = h, .v = v}, Status::Good, 1.0);  // quality 1: this model has no reduced variants
-      s.set(direction_, e, {.direction = line}, Status::Good);
-      write_gaze(s, gaze_, e, head, line);
-      s.set(orientation_, e,
-            {.quaternion = orientation, .euler = {.z = h, .y = v, .x = fick_torsion}, .listing_torsion = listing_torsion(orientation)},
-            Status::Good);
-      b = {.status = Status::Good, .h = h, .v = v, .torsion = measured_torsion ? fick_torsion : kNaN, .calibrated = true};
+      const HeadAngles a = head_angles(orientation);
+      s.set(angles_, e, {.h = a.h, .v = a.v, .t = a.t, .listing_torsion = a.listing_torsion}, Status::Good, 1.0);  // quality 1: this model has no reduced variants
+      s.set(orientation_, e, {.quaternion = orientation}, Status::Good);
+      b = {.status = Status::Good, .h = a.h, .v = a.v, .torsion = measured_torsion ? a.t : kNaN, .calibrated = true};
     }
-    both_.write(s, both, head);  // both eyes together, and the vergence (PLUGINS-SPEC 20)
+    both_.write(s, both);  // both eyes together, and the vergence (PLUGINS-SPEC 20)
   }
 
  private:
@@ -917,9 +907,7 @@ class EyeModelCalibration : public Calibration {
 
   void not_measured(SampleBlock& s, int e, Status status) {
     s.write(angles_, e, status);
-    s.write(direction_, e, status);
     s.write(orientation_, e, status);
-    s.write(gaze_, e, status);
   }
 
   /// Each eye where its globe is this frame (PLUGINS-SPEC 8.5.3, 8.12 part 5; GlobeOf): the eye
@@ -985,7 +973,7 @@ class EyeModelCalibration : public Calibration {
     const double scale = pupil_scale_[static_cast<std::size_t>(e)];
     if (view < 0 || !(scale > 0)) return kNaN;
     const auto size = s.get(size_, view);
-    return size.good() && size->diameter > 0 ? size->diameter * scale : kNaN;
+    return size.good() && size->area > 0 ? equivalent_diameter(size->area) * scale : kNaN;
   }
 
   // Reads the models once per model (not per sample).
@@ -1264,7 +1252,7 @@ class EyeModelCalibration : public Calibration {
       if (!pupil_and_glint(*t.sample, center_, glints_, e, x, y, gx, gy, tracked)) continue;
       Frame f{.x = x, .y = y, .gx = gx, .gy = gy};
       if (const int view = t.sample->layout().view_of(static_cast<Eye>(e)); view >= 0 && mm_per_px > 0) {
-        if (const auto size = t.sample->get(size_, view); size.good() && size->diameter > 0) f.d = size->diameter * mm_per_px;
+        if (const auto size = t.sample->get(size_, view); size.good() && size->area > 0) f.d = equivalent_diameter(size->area) * mm_per_px;
       }
       if (std::isfinite(f.d)) sizes.push_back(f.d);
       per_target[t.target].push_back(f);
@@ -1701,10 +1689,8 @@ class EyeModelCalibration : public Calibration {
   In<out::PupilEllipse> ellipse_;
   In<out::PupilSize> size_;
   Out<out::EyeAngles> angles_;
-  Out<out::EyeDirection> direction_;
   Out<out::EyeOrientation> orientation_;
   In<out::HeadOrientation> head_;
-  Out<out::Gaze> gaze_;
   BothEyesGaze both_;
   std::shared_ptr<const Model> decoded_eye_;
   std::array<Decoded, kEyeCount> eyes_{};

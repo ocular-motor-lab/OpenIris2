@@ -20,6 +20,9 @@ inline constexpr double kPi = 3.14159265358979323846;
 inline constexpr double kTwoPi = 2.0 * kPi;
 inline constexpr double kRadPerDeg = kPi / 180.0;
 inline constexpr double kDegPerRad = 180.0 / kPi;
+/// The diameter of the circle whose area is `area` (any unit squared): 2 √(area / π). A size is an area (oi/pupil/size); a diameter is
+/// arithmetic on it.
+[[nodiscard]] inline double equivalent_diameter(double area) { return 2.0 * std::sqrt(area / kPi); }
 
 /// Status of a measure (spec 10.7).
 /// CutShort: measured, but over a shorter window than the step declared, because the samples stop

@@ -1228,9 +1228,9 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
       double measured = -m->angle;
       double true_torsion = listing_torsion(truth.orientation);
       if (c.slip) {
-        const auto o = s->read<out::EyeOrientation>(eye);
+        const auto o = s->read<out::EyeAngles>(eye);
         if (!o.good()) continue;
-        measured = o->euler.x;
+        measured = o->t;
         true_torsion = truth.torsion;  // the eye orientation's Fick torsion, in the head
       }
       const double err = std::abs(measured - true_torsion);
@@ -1242,7 +1242,7 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
     // With the eye model, torsion is the third angle of each eye's orientation, and the two eyes'
     // (turning together here) give a torsional vergence near zero.
     {
-      const auto o = s->read<out::EyeOrientation>(Eye::Left);
+      const auto o = s->read<out::EyeAngles>(Eye::Left);
       const auto v = s->read<out::GazeVergence>();
       if (o.good() && v.good() && std::isfinite(v->t)) {
         if (std::isfinite(c.per_frame_limit)) CHECK(std::abs(v->t) < c.per_frame_limit);

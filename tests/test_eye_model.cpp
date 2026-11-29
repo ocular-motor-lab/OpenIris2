@@ -38,6 +38,9 @@ namespace fs = std::filesystem;
 
 namespace {
 
+/// The area (px²) of a pupil of diameter `diameter_px`: the size a pupil step records.
+double pupil_area_px(double diameter_px) { return kPi / 4.0 * diameter_px * diameter_px; }
+
 bool wait_for(const std::function<bool()>& done, double seconds) {
   const char* s = std::getenv("OI_TEST_TIME_SCALE");
   const double end = now() + seconds * (s ? std::max(1.0, std::atof(s)) : 1.0);
@@ -493,7 +496,7 @@ TEST_CASE("the pupil's size term: a calibration that moves the pupil's size at e
           b->write(bench.center, view, Status::Good).center = {px, py};
           auto& g = b->write(bench.glints, view, Status::Good);
           g.glints.count = 0;
-          if (with_size) b->set(bench.size, view, {.diameter = d / eye_view(rig->camera(e), e).mm_per_px}, Status::Good);
+          if (with_size) b->set(bench.size, view, {.area = pupil_area_px(d / eye_view(rig->camera(e), e).mm_per_px)}, Status::Good);
         }
         samples.push_back({static_cast<int>(k), targets[k], b});
         samples.back().eyes = lines;
@@ -516,7 +519,7 @@ TEST_CASE("the pupil's size term: a calibration that moves the pupil's size at e
         b->info.views[static_cast<std::size_t>(view)].camera = e;
         b->write(bench.center, view, Status::Good).center = {px, py};
         b->write(bench.glints, view, Status::Good).glints.count = 0;
-        if (with_size) b->set(bench.size, view, {.diameter = d / eye_view(rig->camera(e), e).mm_per_px}, Status::Good);
+        if (with_size) b->set(bench.size, view, {.area = pupil_area_px(d / eye_view(rig->camera(e), e).mm_per_px)}, Status::Good);
       }
       for (const auto& g : bench.gaze(*b)) {
         REQUIRE(g.good());
@@ -592,19 +595,23 @@ TEST_CASE("one target places a typical eye: exact when the eye is typical") {
     CHECK_THAT(g->h, WithinAbs(12, 1e-6));
     CHECK_THAT(g->v, WithinAbs(-7, 1e-6));
   }
-  // Direction and orientation agree with the angles.
-  const auto dir = s->read<out::EyeDirection>(Eye::Left);
+  // The orientation and the angles agree: the angles are the quaternion's Fick angles and its Listing torsion.
+  const auto ang = s->read<out::EyeAngles>(Eye::Left);
   const auto ori = s->read<out::EyeOrientation>(Eye::Left);
-  REQUIRE(dir.good());
+  REQUIRE(ang.good());
   REQUIRE(ori.good());
   const Vec3 turned = rotate(ori->quaternion, {.x = 1, .y = 0, .z = 0});
-  CHECK_THAT(turned.y, WithinAbs(dir->direction.y, 1e-9));
-  CHECK_THAT(ori->euler.z, WithinAbs(12, 1e-6));
+  const Vec3 line = fick_direction(ang->h, ang->v);
+  CHECK_THAT(turned.x, WithinAbs(line.x, 1e-9));
+  CHECK_THAT(turned.y, WithinAbs(line.y, 1e-9));
+  CHECK_THAT(turned.z, WithinAbs(line.z, 1e-9));
+  CHECK_THAT(ang->h, WithinAbs(12, 1e-6));
+  CHECK_THAT(ang->t, WithinAbs(euler_zyx_from_quaternion(ori->quaternion).x, 1e-9));
   // No torsion measured: the eye as Listing's law turns it (PLUGINS-SPEC 8.5), whose Fick torsion
   // at an oblique gaze isn't zero.
   CHECK_THAT(listing_torsion(ori->quaternion), WithinAbs(0, 1e-9));
-  CHECK_THAT(ori->listing_torsion, WithinAbs(0, 1e-9));  // the column that says it: what Listing's law doesn't explain
-  CHECK_THAT(ori->euler.x, WithinAbs(euler_zyx_from_quaternion(eye_orientation(fick_direction(12, -7), 0.0)).x, 1e-6));
+  CHECK_THAT(ang->listing_torsion, WithinAbs(0, 1e-9));  // the column that says it: what Listing's law doesn't explain
+  CHECK_THAT(ang->t, WithinAbs(euler_zyx_from_quaternion(eye_orientation(fick_direction(12, -7), 0.0)).x, 1e-6));
 }
 
 TEST_CASE("one target doesn't read the iris: the eye's depth is the rig's, whatever the iris shows") {

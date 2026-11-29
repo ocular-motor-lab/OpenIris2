@@ -530,9 +530,9 @@ Up is −z and the subject's left is −y.
 | Frame | Axes | Units | Where it appears |
 |---|---|---|---|
 | **Camera** | OpenCV: x right, y down, z forward (out of the lens). A camera that faces forward has its x = the head's y, its y = z, its z = x: a relabeling, no signs | mm | Only in calibration files (intrinsics, extrinsics) and the eye model's camera (`oi/model/eye`) |
-| **Head** | x forward, y right, z down. Origin between the eyes. | mm | All calibrated eye data, **including each eye's line of sight** (`oi/eye/direction`) |
-| **World/rig** | Same axes as the head at its reference position (z down is gravity's) | mm | Head position and orientation; **gaze** (`oi/gaze`: the head's orientation times the eye's in the head) |
-| **Screen** | Origin at screen center, x right, y up (like gaze's h and v) | mm | Gaze on the screen. No degrees: the head frame's angles are the degrees ([PLUGINS-SPEC 8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head)). No pixels: a screen's pixels are the stimulus program's. |
+| **Head** | x forward, y right, z down. Origin between the eyes. | mm | All calibrated eye data: **each eye's orientation** (`oi/eye/orientation`, `oi/eye/angles`), both eyes' angles (`oi/gaze/conjugate_angles`, `oi/gaze/vergence`) |
+| **World/rig** | Same axes as the head at its reference position (z down is gravity's) | mm | Head position and orientation, and the display a line of sight meets (no output is gaze in the world) |
+| **Screen** | Origin at screen center, x right, y up (like gaze's h and v) | mm | Gaze on the screen (`oi/gaze/screen_point`, `oi/gaze/conjugate_screen_point`), where a line of sight (in the world, worked out inside) meets it. No degrees: the head frame's angles are the degrees ([PLUGINS-SPEC 8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head)). No pixels in an output: a screen's pixels are the stimulus program's (the app may show the pixel under the gaze from the display's resolution it knows). |
 
 Typed numbers follow the frame: `rig.camera<N>.x`, `.y`, `.z` and `rig.lights` are in it (a camera 30 mm
 below the eye is z = +30; to the subject's right of it, y = +); the angles people type (`yaw`, `pitch`,
@@ -552,9 +552,13 @@ below the eye is z = +30; to the subject's right of it, y = +); the angles peopl
   of view** (z: yaw, horizontal; y: pitch, vertical; x: roll, torsion). See
   [outputs/README.md](../outputs/README.md#euler-angles).
   [D517](../decisions/517-angles-from-the-quaternion-one-module.md)
-- **An eye's line of sight** is a unit vector in the head frame (`oi/eye/direction`), and **gaze** is the same line in the world frame
-  (`oi/gaze`), always: the head's orientation times the eye's. There's no separate "up" vector: it follows
-  from the quaternion.
+- **An eye's orientation** is a quaternion in the head frame (`oi/eye/orientation`), its **line of sight** the forward axis it
+  turns (the unit vector (cos v cos h, cos v sin h, −sin v) of its Fick angles), its angles `oi/eye/angles`: horizontal `h`,
+  vertical `v`, torsion `t` and the **Listing torsion** (the deviation about the line of sight from Listing's law's orientation
+  there). The same four angles describe both eyes together (the half-way rotation, `oi/gaze/conjugate_angles`) and the
+  vergence (the relative rotation, `oi/gaze/vergence`), all in the head frame; **no output is gaze in the world** (the head's
+  orientation times the eye's is worked out inside where a screen needs it). There's no separate "up" vector: it follows
+  from the quaternion. [D529](../decisions/529-the-eye-position-outputs-simplified-before-the-first-batch-is-promoted.md)
 - **Transforms** between frames are 4×4 matrices in calibration files, named by direction, for
   example `camera_left_to_head` and `head_to_world`.
 
@@ -608,14 +612,14 @@ their own (`oi/pupil/center`), so a step reads exactly what it uses
 | Family | Facets, per frame | Fixed (in a model) |
 |---|---|---|
 | `oi/pupil_approx` | `center`, `size`: a quick first pass, for the steps after it | — |
-| `oi/pupil` | `center` (area centroid), `size` (area, equivalent diameter), `contour` (radial shape), `ellipse` ([10.2](#102-pupil)) | — |
+| `oi/pupil` | `center` (area centroid), `size` (area), `contour` (radial shape), `ellipse` ([10.2](#102-pupil)) | — |
 | `oi/glints` | A list: position, size (area), one for each light that reaches the eye ([10.3](#103-glints)) | — |
 | `oi/iris` | `center`, `size`, `ellipse`, `contour` ([10.4](#104-iris)) | — (the true width is set by hand, [10.4](#104-iris)) |
 | `oi/eyelids` | `opening`, `outline`, `profile`, `landmarks` ([10.5](#105-eyelids)) | — |
 | `oi/torsion` | `angle`: raw, in the image ([10.6](#106-torsion)) | Reference pattern |
 | `oi/head` | `orientation`, `position` (the head in the world), `slip` (moved against its cameras), `tracker_pose`, `camera_pose` (as a tracker or a camera gives it) | Head model (each eye's place), head reference (a tracker's rest) |
-| `oi/eye` | Each eye's `angles`, `direction`, `orientation` (and `listing_torsion`) in the head; `reference` (another tracker's gaze, in the head); `center`: where the eye's center of rotation is in the image | Eye model, gaze maps |
-| `oi/gaze` | Each eye's line of sight in the world (`direction`, `h`, `v`), `screen_point`; both eyes' `conjugate_angles`, `conjugate_screen_point`, `vergence` | Eye model, gaze maps |
+| `oi/eye` | Each eye's `angles` (h, v, t and the Listing torsion) and `orientation` (a quaternion) in the head; `reference` (another tracker's angles, in the head); `center`: where the eye's center of rotation is in the image | Eye model, gaze maps |
+| `oi/gaze` | Each eye's `screen_point`; both eyes' `conjugate_angles` (in the head), `conjugate_screen_point`, `vergence` | Eye model, gaze maps |
 | `oi/eyes` | `embedding`: a network's numbers for both eyes | — |
 | `oi/target` | Where a file says the subject's target was | — |
 
@@ -638,8 +642,9 @@ The pupil isn't assumed to be an ellipse. Eyelids cut it off, glints overlap its
 distorts it, and in patients it can be irregular. So:
 
 - **Position:** the **area centroid** of the pupil region, defined for any shape.
-- **Size:** the **area** (px²) and the **equivalent diameter** (the diameter of a circle with the
-  same area), in px raw and in mm when calibrated.
+- **Size:** the **area**, in px² of the original image (a step that measures a resampled image gives the
+  area in the original's pixels). Only the area is recorded: the diameter of a circle with the same area is
+  arithmetic on it, 2·√(area/π), in mm through the rig's pixel size at the eye.
 - **Shape: a radial function.** The radius r(θ) at **N equally spaced angles** (default **32**,
   `pipeline.pupil.angles`, 4 to 128), in px.
   - The origin is the area centroid. θ follows the image convention (from +x toward +y).
@@ -721,7 +726,8 @@ and eye, the first step to read its past through the core's window
 - **Raw:** the rotation of the iris pattern relative to the reference image, in degrees, **in image
   coordinates** (positive = clockwise as displayed). The image is as a camera facing the eye sees it (a mirror's flip is undone in the frames), so
   raw values follow it.
-- **Calibrated:** part of the eye's orientation (the quaternion) and the Fick T angle, with the
+- **Calibrated:** part of the eye's orientation (the quaternion, `oi/eye/orientation`), as the Fick T angle and the Listing
+  torsion of `oi/eye/angles` (T has the false torsion Listing's law has at oblique gaze, the Listing torsion has not), with the
   subject's-view sign (positive = clockwise for the subject).
 - **As built:** `torsion.iris`, against a reference pattern every procedure of the 3D eye model takes
   with the model (1 target when there's none, or by its switch): on the
@@ -738,7 +744,7 @@ and eye, the first step to read its past through the core's window
   nothing produces is not promised. [D520](../decisions/520-the-columns-beside-the-values-record-only-what-needs-the-images.md)
 - **Quality** from 0 to 1, when the stage can estimate it and the output's definition says what
   it means. Recorded as a column only when the definition says so: the pupil's center (how much of
-  its edge was seen), the embedding's, the skin's, and each eye's gaze angles and both together (1,
+  its edge was seen), the embedding's, the skin's, and each eye's angles and both together (1,
   or less when a reduced model stood in for a missing input).
 - **What a recording carries beside the values** (the columns that are not measurements: status,
   quality, labels, counts) follows one rule. **Recorded:** only what needs the frame's images or the
@@ -1255,7 +1261,7 @@ targets needed to fit again [D432](../decisions/432-replays-use-the-recordings-o
   the recording's calibration made must come from that calibration. A calibration of the
   processing profile that wasn't in the recording, and makes an output that one of the recording's
   calibrations (one that fitted models) made, can't run: tracking won't start, and the
-  problem names what would work ("gaze.pupil makes oi/gaze/…, which this recording's calibration
+  problem names what would work ("gaze.pupil makes oi/eye/angles, which this recording's calibration
   made (oi/model/eye, by gaze.eye_model): use gaze.eye_model, or take gaze.pupil out to reprocess
   without it").
 - **Other stages may change** (another pupil stage): the calibration reads the same outputs, by ID,

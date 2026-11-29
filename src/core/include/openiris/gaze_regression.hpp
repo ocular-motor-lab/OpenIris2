@@ -143,8 +143,7 @@ class GazeRegression : public Calibration {
   std::string amplitude_path_, aspect_path_;
   In<out::IrisSize> iris_;
   Out<out::EyeAngles> angles_;
-  Out<out::Gaze> gaze_;
-  HeadForGaze head_now_;  // this frame's head, for gaze in the world
+  HeadForGaze head_now_;  // this frame's head: the screen is in the world
   Out<out::GazeScreenPoint> screen_;
   Out<out::GazeConjugateAngles> both_angles_;
   Out<out::GazeConjugateScreenPoint> both_screen_;

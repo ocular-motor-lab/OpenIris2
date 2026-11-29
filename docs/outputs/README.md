@@ -29,7 +29,7 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 | [`oi/pupil_approx/center`](oi/pupil_approx/center.json) | Approximate pupil center | center (point) |
 | [`oi/pupil_approx/size`](oi/pupil_approx/size.json) | Approximate pupil size | area, diameter |
 | [`oi/pupil/center`](oi/pupil/center.json) | Pupil center | center (point) |
-| [`oi/pupil/size`](oi/pupil/size.json) | Pupil size | area, diameter |
+| [`oi/pupil/size`](oi/pupil/size.json) | Pupil size | area (px² of the original image) |
 | [`oi/pupil/contour`](oi/pupil/contour.json) | Pupil contour | contour (radial, 32 angles) |
 | [`oi/pupil/ellipse`](oi/pupil/ellipse.json) | Pupil ellipse | ellipse |
 | [`oi/glints`](oi/glints.json) | Glints | list of: position, size (area, px²); one for each light that reaches the eye, slot k is light k when the lights are known |
@@ -41,20 +41,18 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 | [`oi/torsion/angle`](oi/torsion/angle.json) | Torsion | angle (raw, image coordinates) |
 | [`oi/head/orientation`](oi/head/orientation.json) | Head orientation | quaternion; Euler angles (yaw, pitch, roll) |
 | [`oi/head/position`](oi/head/position.json) | Head position | position (vector) |
-| [`oi/eye/angles`](oi/eye/angles.json) | Eye angles | h, v (deg): the eye in the head; quality: 1, below 1 with a fallback model *(draft)* |
-| [`oi/eye/direction`](oi/eye/direction.json) | Eye direction | direction (unit vector): the eye in the head *(draft)* |
-| [`oi/eye/orientation`](oi/eye/orientation.json) | Eye orientation | quaternion; Euler angles (Fick, plain); Listing torsion: the eye in the head *(draft)* |
-| [`oi/gaze`](oi/gaze.json) | Gaze | direction (unit vector), h, v (deg): each eye in the world, the head and the eye composed *(draft)* |
-| [`oi/gaze/screen_point`](oi/gaze/screen_point.json) | Gaze on the screen | point in mm *(draft)* |
+| [`oi/eye/angles`](oi/eye/angles.json) | Eye angles | h, v, t (Fick, deg), listing_torsion (deg): the eye in the head; quality: 1, below 1 with a fallback model *(draft)* |
+| [`oi/eye/orientation`](oi/eye/orientation.json) | Eye orientation | quaternion: the eye in the head *(draft)* |
+| [`oi/gaze/screen_point`](oi/gaze/screen_point.json) | Gaze on the screen | point in mm from the screen's center, x right, y up *(draft)* |
 | [`oi/eyes/embedding`](oi/eyes/embedding.json) | Eye embedding | values (vector, up to 256): a network's feature vector, both eyes; quality = the frame's usability *(draft)* |
-| [`oi/gaze/conjugate_angles`](oi/gaze/conjugate_angles.json) | Conjugate gaze | h, v, t (deg): both eyes' half-way rotation, in the world; quality: the lowest of the eyes' *(draft)* |
+| [`oi/gaze/conjugate_angles`](oi/gaze/conjugate_angles.json) | Conjugate angles | h, v, t (Fick, deg), listing_torsion (deg): both eyes' half-way rotation, in the head; quality: the lowest of the eyes' *(draft)* |
 | [`oi/torsion/iris_pattern`](oi/torsion/iris_pattern.json) | Iris pattern | an image (one frame, never in the sample): the iris unwrapped around the pupil, as torsion compares it; what a torsion reference is made of *(draft)* |
 | [`oi/model/gaze_pupil`](oi/model/gaze_pupil.json) | Gaze from the pupil (model) | gaze.pupil's inputs, fits per eye (with the glint and without), drift checks *(draft)* |
 | [`oi/model/gaze_embedding`](oi/model/gaze_embedding.json) | Gaze from the eye embedding (model) | gaze.embedding's fit for both eyes, the network it belongs to, drift checks *(draft)* |
 | [`oi/eye/reference`](oi/eye/reference.json) | Reference eye angles | h, v (deg, eye in head), per eye: another eye tracker's, given with each frame (OMLab Mobile: ARKit's), to compare and to teach a calibration that has no targets *(draft)* |
 | [`oi/target`](oi/target.json) | Target | h, v (Fick deg from the screen's center, as the calibration's targets and gaze are): the target the subject is asked to look at, from a stimulus that recorded it *(draft)* |
 | [`oi/gaze/conjugate_screen_point`](oi/gaze/conjugate_screen_point.json) | Gaze on the screen (both eyes) | point (mm from the screen's center), from a map with no eye model *(draft)* |
-| [`oi/gaze/vergence`](oi/gaze/vergence.json) | Vergence | h, v, t (deg): the eyes' relative rotation, left minus right, in head axes *(draft)* |
+| [`oi/gaze/vergence`](oi/gaze/vergence.json) | Vergence | h, v, t (Fick, deg), listing_torsion (deg): the eyes' relative rotation, left against right, in head axes *(draft)* |
 
 ## Face (`face/`)
 

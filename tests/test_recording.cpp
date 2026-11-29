@@ -151,11 +151,14 @@ TEST_CASE("column names follow the output IDs") {
   CHECK(column_name(EyeAngles::def(), 1, "h") == "right_eye_angles_h");
   CHECK(column_name(face::Detection::def(), -1, "score") == "face_detection_score");  // only a leading oi/ is dropped
   CHECK(column_name(HeadOrientation::def(), -1, "euler.z") == "head_orientation_euler_z");
-  // The Torsion panel: the 3D eye model's orientation's third angle, each eye.
+  // The Torsion panel: the eye's third Fick angle, each eye.
   const auto torsion = panel_lines("torsion", nullptr, nlohmann::json::object());
   REQUIRE(torsion.size() == 2);
-  CHECK(torsion[0].column == column_name(EyeOrientation::def(), 0, "euler.x"));
-  CHECK(torsion[1].column == column_name(EyeOrientation::def(), 1, "euler.x"));
+  CHECK(torsion[0].column == column_name(EyeAngles::def(), 0, "t"));
+  CHECK(torsion[1].column == column_name(EyeAngles::def(), 1, "t"));
+  CHECK(column_name(EyeAngles::def(), 0, "listing_torsion") == "left_eye_angles_listing_torsion");
+  CHECK(column_name(GazeVergence::def(), -1, "listing_torsion") == "gaze_vergence_listing_torsion");
+  CHECK(column_name(EyeOrientation::def(), 1, "quaternion.w") == "right_eye_orientation_quaternion_w");
   CHECK(column_name(HeadPosition::def(), -1, "position.x") == "head_position_x");
   CHECK(column_name(HeadTrackerPose::def(), -1, "position.x") == "head_tracker_pose_position_x");
   CHECK(column_name(PupilCenter::def(), 0, "center.x", 1) == "left_2_pupil_center_x");  // a second view of the eye

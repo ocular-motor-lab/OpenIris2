@@ -1237,7 +1237,7 @@ class PupilCentroidStage : public Stage {
     approx_ = d.can_use<out::PupilApproxCenter>("Where to start looking; without it, the stage makes its own first pass.");
     approx_size_ = d.can_use<out::PupilApproxSize>("How far from it to look first.");
     center_ = d.provide<out::PupilCenter>("Area centroid.");
-    size_ = d.provide<out::PupilSize>("Area and equivalent diameter.");
+    size_ = d.provide<out::PupilSize>("Area.");
     ellipse_ = d.provide<out::PupilEllipse>("The ellipse with the area's first and second moments.");
     contour_ = d.provide<out::PupilContour>("Radial shape, NaN where unseen.");
     // On the eye all the time (UI-SPEC 8.2): the outline in the logo's lime, dots where unseen,
@@ -1261,7 +1261,7 @@ class PupilCentroidStage : public Stage {
     }
     const PupilMeasure m = refine_pupil(v.image, approx, p);
     v.set(center_, {.center = {m.cx, m.cy}}, m.status, m.quality);
-    v.set(size_, {.area = m.area, .diameter = m.diameter}, m.status, m.quality);
+    v.set(size_, {.area = m.area}, m.status, m.quality);
     v.set(ellipse_, {.ellipse = moment_ellipse(m.cx, m.cy, m.mu20, m.mu02, m.mu11)}, m.status, m.quality);
     auto& c = v.write(contour_, m.status, m.quality);
     c.contour.origin = {m.cx, m.cy};
