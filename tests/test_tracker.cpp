@@ -250,7 +250,8 @@ TEST_CASE("a recording keeps every frame set and plays back as a seekable source
     REQUIRE(names.count("frame_number"));
     REQUIRE(names.count("left_pupil_center_x"));
     REQUIRE(names.count("left_glints_1_position_x"));
-    REQUIRE_FALSE(names.count("head_orientation_euler_z"));
+    REQUIRE_FALSE(names.count("head_orientation_quaternion_w"));
+    REQUIRE_FALSE(names.count("head_angles_h"));
     REQUIRE_FALSE(names.count("left_iris_center_x"));
   }
   REQUIRE(side["conventions"].contains("quaternion_order"));
@@ -1313,7 +1314,8 @@ TEST_CASE("the record list chooses which outputs' columns a recording keeps") {
   CHECK(has("left_pupil_center_x"));    // oi/pupil/center
   CHECK(has("left_pupil_size_area"));   // oi/pupil/size
   CHECK_FALSE(has("left_glints_1_position_x"));
-  CHECK_FALSE(has("head_orientation_euler_z"));
+  CHECK_FALSE(has("head_orientation_quaternion_w"));
+  CHECK_FALSE(has("head_angles_h"));
   CHECK_FALSE(has("left_eye_angles_h"));
   nlohmann::json side;
   {

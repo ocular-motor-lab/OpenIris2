@@ -104,9 +104,9 @@ struct Collector {
         r.q = head->quaternion;
         r.position = head->position;
       }
-      const auto rel = s->read<out::HeadOrientation>();  // the head in the world
+      const auto rel = s->read<out::HeadAngles>();  // the head in the world
       r.relative = rel.good();
-      if (r.relative) r.rel = rel->euler;
+      if (r.relative) r.rel = {.z = rel->h, .y = rel->v, .x = rel->t};
       for (const Eye eye : kEyes) {
         const auto i = static_cast<std::size_t>(index(eye));
         const auto vg = s->read<out::varjo::Eye>(eye);

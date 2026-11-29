@@ -15,8 +15,8 @@ class SampleLayout;
 /// A line a panel plots: a trace column, what its key calls it, and whose it is, so the interface
 /// names and colors it without knowing the panel.
 struct PanelLine {
-  /// Named like the samples file's columns ("left_eye_angles_h"), or the head's angles as people
-  /// read them ("head_yaw"). In a kind, "{eye}" stands for "left" and "right": one line each.
+  /// Named like the samples file's columns ("left_eye_angles_h"). In a kind, "{eye}" stands for
+  /// "left" and "right": one line each.
   std::string column;
   /// "Left eye", "Both eyes", "Yaw", "Horizontal vergence". In a kind, empty for an "{eye}" line:
   /// "Left eye" and "Right eye".
@@ -50,10 +50,6 @@ std::vector<std::string> panel_columns(const std::string& panel, const SampleLay
 /// The columns the trace history always keeps, whatever the panels: the pupil's position and size
 /// and the gaze per eye, and the head's angles (the default panels, and the Calibrate tab's trail).
 const std::vector<std::string>& base_trace_columns();
-
-/// The head's angles as people read them (SPEC 9.3), the derived trace columns: yaw (+ toward the
-/// subject's right), pitch (chin up), roll (right ear down). Index 0, 1, 2, or -1.
-int head_angle_index(const std::string& column);
 
 /// The kinds as JSON, for monitor.panels: [{"id", "title", "units", "help", "output", "lines"}].
 nlohmann::json panel_kinds_json();

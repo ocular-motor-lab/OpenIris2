@@ -794,7 +794,7 @@ void SampleTable::write(std::size_t k, double x, SampleBlock& s) const {
 }
 
 const std::vector<std::string>& default_stream_outputs() {
-  static const std::vector<std::string> outputs{"oi/pupil/center", "oi/pupil/size", "oi/eye/angles", "oi/head/orientation"};
+  static const std::vector<std::string> outputs{"oi/pupil/center", "oi/pupil/size", "oi/eye/angles", "oi/head/angles"};
   return outputs;
 }
 

@@ -916,7 +916,7 @@ reference tracker), on `oi/iris/center`.
 |---|---|
 | **From** | the core |
 | **Reads** | `oi/model/head` (if there): where the calibration found the head |
-| **Produces** | `oi/head/orientation`: the head's orientation in the world · `oi/head/position`: the point between the eyes in the world, mm |
+| **Produces** | `oi/head/orientation`: the head's orientation in the world (a quaternion) · `oi/head/angles`: its yaw, pitch and roll, deg · `oi/head/position`: the point between the eyes in the world, mm |
 
 ### head.sensor
 
@@ -928,7 +928,7 @@ reference tracker), on `oi/iris/center`.
 |---|---|
 | **From** | the core |
 | **Reads** | `oi/head/tracker_pose` (if there): a head tracker's pose · `oi/head/camera_pose` (if there): the face's pose from a camera · `oi/model/head_reference` (if there): a tracker's heading and position at rest · the rig: where the camera that sees the face is |
-| **Produces** | `oi/head/orientation`: the head's orientation in the world · `oi/head/position`: the point between the eyes in the world, mm |
+| **Produces** | `oi/head/orientation`: the head's orientation in the world (a quaternion) · `oi/head/angles`: its yaw, pitch and roll, deg · `oi/head/position`: the point between the eyes in the world, mm |
 
 ### head.slip
 

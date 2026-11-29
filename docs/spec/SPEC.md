@@ -559,6 +559,12 @@ below the eye is z = +30; to the subject's right of it, y = +); the angles peopl
   vergence (the relative rotation, `oi/gaze/vergence`), all in the head frame; **no output is gaze in the world** (the head's
   orientation times the eye's is worked out inside where a screen needs it). There's no separate "up" vector: it follows
   from the quaternion. [D529](../decisions/529-the-eye-position-outputs-simplified-before-the-first-batch-is-promoted.md)
+- **The head's orientation** is a quaternion in the world frame (`oi/head/orientation`; the identity is the head at its reference),
+  its angles `oi/head/angles`, as the eye's are of the eye's: the same field names, `h` (yaw: + to the subject's right), `v` (pitch: + up)
+  and `t` (roll: + clockwise as the subject sees, the right ear down), in degrees, the plain conversion of the quaternion and nothing
+  else (no Listing torsion: Listing's law is the eye's). A tracker's and a camera's pose (`oi/head/tracker_pose`,
+  `oi/head/camera_pose`) change with the rig and the headsets, and keep an `euler` beside their quaternion.
+  [D530](../decisions/530-the-head-outputs-follow-the-eyes-quaternion-and-angles-apart.md)
 - **Transforms** between frames are 4×4 matrices in calibration files, named by direction, for
   example `camera_left_to_head` and `head_to_world`.
 
@@ -617,7 +623,7 @@ their own (`oi/pupil/center`), so a step reads exactly what it uses
 | `oi/iris` | `center`, `size`, `ellipse`, `contour` ([10.4](#104-iris)) | — (the true width is set by hand, [10.4](#104-iris)) |
 | `oi/eyelids` | `opening`, `outline`, `profile`, `landmarks` ([10.5](#105-eyelids)) | — |
 | `oi/torsion` | `angle`: raw, in the image ([10.6](#106-torsion)) | Reference pattern |
-| `oi/head` | `orientation`, `position` (the head in the world), `slip` (moved against its cameras), `tracker_pose`, `camera_pose` (as a tracker or a camera gives it) | Head model (each eye's place), head reference (a tracker's rest) |
+| `oi/head` | `orientation` (a quaternion) and `angles` (yaw, pitch, roll as `h`, `v`, `t`), `position` (the head in the world), `slip` (moved against its cameras), `tracker_pose`, `camera_pose` (as a tracker or a camera gives it) | Head model (each eye's place), head reference (a tracker's rest) |
 | `oi/eye` | Each eye's `angles` (h, v, t and the Listing torsion) and `orientation` (a quaternion) in the head; `reference` (another tracker's angles, in the head); `center`: where the eye's center of rotation is in the image | Eye model, gaze maps |
 | `oi/gaze` | Each eye's `screen_point`; both eyes' `conjugate_angles` (in the head), `conjugate_screen_point`, `vergence` | Eye model, gaze maps |
 | `oi/eyes` | `embedding`: a network's numbers for both eyes | — |
@@ -1116,7 +1122,7 @@ and `frames_again` when it's back; the status bar says it after 1 s (`no_frames_
 - **A column for each field of each recorded output,** named after the output's ID: the eye, the
   ID without `oi/`, the field, list items numbered from 1 (`left_pupil_center_x`,
   `left_pupil_size_area`, `left_glints_2_position_x`, `left_eye_angles_h`,
-  `head_orientation_euler_z`), and for each output a `…_status` column, and a `…_quality` column
+  `head_angles_h`), and for each output a `…_status` column, and a `…_quality` column
   when its definition says what quality means
   ([PLUGINS-SPEC 3.8](PLUGINS-SPEC.md#38-consumers-recording-streams-remote-clients)). Outputs
   defined by a plugin (`dpi/p4`) are recorded the same way. The sidecar gives each column's units,

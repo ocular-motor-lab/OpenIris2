@@ -417,7 +417,7 @@ TEST_CASE("traces: the base columns, and the lines of a panel naming any output,
   CHECK(measured("left_pupil_center_x"));
   CHECK(measured("right_pupil_size_area"));
   CHECK(measured(approx.front()));
-  CHECK_FALSE(measured("head_yaw"));  // nothing tracks the head here
+  CHECK_FALSE(measured("head_angles_h"));  // nothing tracks the head here
   CHECK(tr.column("no_such_column") == nullptr);
 
   // A panel changed while tracking: its channel starts over (no other column's history in it).
@@ -462,12 +462,12 @@ TEST_CASE("history commands: traces.recent, events.recent, monitor.panels") {
   const double before = c.now();
   c.call("event.add", {{"message", "stimulus on"}});
 
-  const Json tr = c.call("traces.recent", {{"max_points", 50}, {"columns", {"left_pupil_center_x", "head_yaw"}}});
+  const Json tr = c.call("traces.recent", {{"max_points", 50}, {"columns", {"left_pupil_center_x", "head_angles_h"}}});
   REQUIRE(tr["t"].size() > 0);
   CHECK(tr["t"].size() <= 51);
   CHECK(tr["columns"].size() == 2);
   CHECK(tr["columns"]["left_pupil_center_x"].size() == tr["t"].size());
-  CHECK(tr["columns"]["head_yaw"][0].is_null());  // not measured: null
+  CHECK(tr["columns"]["head_angles_h"][0].is_null());  // not measured: null
 
   const Json ev = c.call("events.recent", {{"since", before}});
   bool stimulus = false;

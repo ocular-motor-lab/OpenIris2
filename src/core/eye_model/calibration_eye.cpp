@@ -887,7 +887,7 @@ class EyeModelCalibration : public Calibration {
       }
       // The torsion angles are there only when torsion is measured: without it the orientation is Listing's law's (in the quaternion), an
       // assumption and not a measure, so the third Fick angle and the Listing torsion are NaN.
-      const HeadAngles a = head_angles(orientation);
+      const OrientationAngles a = orientation_angles(orientation);
       const double t = measured_torsion ? a.t : kNaN, listing = measured_torsion ? a.listing_torsion : kNaN;
       s.set(angles_, e, {.h = a.h, .v = a.v, .t = t, .listing_torsion = listing}, Status::Good, 1.0);  // quality 1: this model has no reduced variants
       s.set(orientation_, e, {.quaternion = orientation}, Status::Good);

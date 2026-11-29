@@ -194,7 +194,7 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
     const auto head_sample = t.latest_sample();
     REQUIRE(head_sample);
     const auto head_at = head_sample->read<out::HeadPosition>();
-    const auto head_turned = head_sample->read<out::HeadOrientation>();
+    const auto head_turned = head_sample->read<out::HeadAngles>();
     set(t, "pipeline.head.slip.range", 1.0);  // flagged beyond 1 mm
     set(t, "calibration.gaze.eye_model.follow_head", false);
     const GazeAfter not_followed = gaze_after(t, *source, 40, 1.0);
@@ -258,11 +258,11 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
       const Vec3 l = rendered_subject_eye(before, Eye::Left), r = rendered_subject_eye(before, Eye::Right);
       const double true_roll = std::atan2(r.z - l.z, r.y - l.y) * 180 / kPi;
       WARN(c.setup << ": the head fixed at (" << head_at->position.y << ", " << head_at->position.z << ") mm, rolled "
-                   << head_turned->euler.x << "°; where it was calibrated (" << (l.y + r.y) / 2 << ", "
+                   << head_turned->t << "°; where it was calibrated (" << (l.y + r.y) / 2 << ", "
                    << (l.z + r.z) / 2 << "), " << true_roll << "°");
       CHECK_THAT(head_at->position.y, Catch::Matchers::WithinAbs((l.y + r.y) / 2, 0.15));
       CHECK_THAT(head_at->position.z, Catch::Matchers::WithinAbs((l.z + r.z) / 2, 0.15));
-      CHECK_THAT(head_turned->euler.x, Catch::Matchers::WithinAbs(true_roll, 0.3));
+      CHECK_THAT(head_turned->t, Catch::Matchers::WithinAbs(true_roll, 0.3));
     }
     // Gaze, followed, nearly as good as before the move. Measured 2026-11-18, the head's roll rigid (the
     // eyes rolled with it) and each eye's model moved by the poses (PLUGINS-SPEC 8.12 part 5), each

@@ -265,11 +265,11 @@ struct HeadForGaze {
 
 /// An orientation in the head as every angle output has it (oi/eye/angles, oi/gaze/conjugate_angles, oi/gaze/vergence): its
 /// Fick angles (SPEC 9.3, deg) and its Listing torsion, the deviation about its line of sight from Listing's law's orientation there.
-struct HeadAngles {
+struct OrientationAngles {
   double h = kNaN, v = kNaN, t = kNaN, listing_torsion = kNaN;
 };
 /// The four angles of `orientation`, in the head's axes.
-[[nodiscard]] HeadAngles head_angles(const Quaternion& orientation);
+[[nodiscard]] OrientationAngles orientation_angles(const Quaternion& orientation);
 
 /// What a calibration gives for both eyes from its per-eye angles (PLUGINS-SPEC 20): the conjugate angles (the exact
 /// half-way rotation of the eyes it gives angles for, on a frame that has them all: with two, none when one is lost) and the

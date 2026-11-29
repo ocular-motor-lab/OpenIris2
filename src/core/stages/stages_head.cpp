@@ -41,11 +41,30 @@ double heading_of(const Quaternion& q) {
 
 double wrap180(double deg) { return std::remainder(deg, 360.0); }
 
-void write_head(SampleBlock& s, const Out<out::HeadOrientation>& orientation, const Out<out::HeadPosition>& position,
-                const Quaternion& q, const Vec3& p) {
-  s.set(orientation, 0, {.quaternion = q, .euler = euler_zyx_from_quaternion(q)}, Status::Good);
-  s.set(position, 0, {.position = p}, Status::Good);
-}
+/// What the head step gives: the orientation (a quaternion), its angles (the plain conversion of it, as the eye's
+/// are of the eye's) and the position, of one frame.
+struct HeadOuts {
+  Out<out::HeadOrientation> orientation;
+  Out<out::HeadAngles> angles;
+  Out<out::HeadPosition> position;
+
+  void declare(Declarations& d) {
+    orientation = d.provide<out::HeadOrientation>("The head's orientation in the world.");
+    angles = d.provide<out::HeadAngles>("The head's yaw, pitch and roll in the world, deg: its orientation as Fick angles.");
+    position = d.provide<out::HeadPosition>("The point between the eyes in the world, mm.");
+  }
+  void write(SampleBlock& s, const Quaternion& q, const Vec3& p) const {
+    const Euler e = euler_zyx_from_quaternion(q);
+    s.set(orientation, 0, {.quaternion = q}, Status::Good);
+    s.set(angles, 0, {.h = e.z, .v = e.y, .t = e.x}, Status::Good);
+    s.set(position, 0, {.position = p}, Status::Good);
+  }
+  void not_measured(SampleBlock& s) const {
+    s.write(orientation, 0, Status::NotMeasured);
+    s.write(angles, 0, Status::NotMeasured);
+    s.write(position, 0, Status::NotMeasured);
+  }
+};
 
 // ---- head.fixed ----
 
@@ -62,8 +81,7 @@ class HeadFixedStage : public FrameSetStage {
                "roll_deg: where the calibration found the head, from both eyes' places); without it, where the rig "
                "expects the head (the origin, level). Forward, yaw and pitch 0 (decision 11).");
     head_model_ = d.can_use<out::ModelHead>("Where the calibration found the head (its head); without it, level at the origin.");
-    orientation_ = d.provide<out::HeadOrientation>("The head's orientation in the world.");
-    position_ = d.provide<out::HeadPosition>("The point between the eyes in the world, mm.");
+    out_.declare(d);
   }
 
   void process(FrameSetContext& c) override {
@@ -78,12 +96,11 @@ class HeadFixedStage : public FrameSetStage {
         p_ = {.x = h.value("forward_mm", 0.0), .y = -h.value("left_mm", 0.0), .z = -h.value("up_mm", 0.0)};  // left is -y, up is -z
       }
     }
-    write_head(c.sample, orientation_, position_, q_, p_);
+    out_.write(c.sample, q_, p_);
   }
 
  private:
-  Out<out::HeadOrientation> orientation_;
-  Out<out::HeadPosition> position_;
+  HeadOuts out_;
   ModelIn head_model_;
   std::shared_ptr<const Model> decoded_;
   Quaternion q_{.w = 1, .x = 0, .y = 0, .z = 0};
@@ -112,8 +129,7 @@ class HeadSensorStage : public FrameSetStage {
     camera_ = d.can_use<out::HeadCameraPose>("The face's pose from a camera (a webcam): through the camera's place.");
     rest_model_ = d.can_use<out::ModelHeadReference>("A tracker's heading and position at rest (head.reference).");
     d.reads_rig("The camera that sees the face: where it is (PLUGINS-SPEC 8.14).");
-    orientation_ = d.provide<out::HeadOrientation>("The head's orientation in the world.");
-    position_ = d.provide<out::HeadPosition>("The point between the eyes in the world, mm.");
+    out_.declare(d);
   }
 
   void process(FrameSetContext& c) override {
@@ -126,11 +142,10 @@ class HeadSensorStage : public FrameSetStage {
       q = quaternion_product(heading_zero_, t->quaternion);
       p = rotate(heading_zero_, {.x = t->position.x - rest_.x, .y = t->position.y - rest_.y, .z = t->position.z - rest_.z});
     } else if (const auto f = s.get(camera_, 0); !(f.good() && from_camera(c.settings.rig(), *f, q, p))) {
-      s.write(orientation_, 0, Status::NotMeasured);
-      s.write(position_, 0, Status::NotMeasured);
+      out_.not_measured(s);
       return;
     }
-    write_head(s, orientation_, position_, q, p);
+    out_.write(s, q, p);
   }
 
  private:
@@ -165,8 +180,7 @@ class HeadSensorStage : public FrameSetStage {
 
   In<out::HeadTrackerPose> tracker_;
   In<out::HeadCameraPose> camera_;
-  Out<out::HeadOrientation> orientation_;
-  Out<out::HeadPosition> position_;
+  HeadOuts out_;
   ModelIn rest_model_;
   std::shared_ptr<const Model> decoded_;
   Quaternion heading_zero_{.w = 1, .x = 0, .y = 0, .z = 0};

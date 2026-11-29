@@ -263,7 +263,7 @@ TEST_CASE("interfaces: an output's mark is its status, its facts are its fields 
                                {{"id", "purkinje"}, {"type", "label"}, {"values", {"P1", "P2"}}}}}},
                     {{"id", "blobs"}, {"type", "list"}, {"max", {{"setting", "blob_count"}, {"default", 2}, {"capacity", 8}}},
                      {"item", {{{"id", "size"}, {"type", "number"}, {"units", "px²"}}}}}}}},
-       {{"id", "oi/head/orientation"}, {"kind", "measure"}, {"status", "draft"},
+       {{"id", "oi/head/camera_pose"}, {"kind", "measure"}, {"status", "draft"},
         {"fields", {{{"id", "euler"}, {"type", "euler"}, {"units", "deg"},
                      {"signs", {{"z", "+ right"}, {"y", "+ up"}, {"x", "+ clockwise"}}}, {"axis_names", {{"z", "Yaw"}, {"y", "Pitch"}}}}}}},
        {{"id", "oi/pupil/ellipse"}, {"kind", "measure"}, {"scope", "view"}, {"status", "proposed"},  // units by part
@@ -288,14 +288,14 @@ TEST_CASE("interfaces: an output's mark is its status, its facts are its fields 
   CHECK(has_fact(glints, "output  oi/glints  field  blobs.size  number  px²"));
   CHECK(has_fact(glints, "output  oi/glints  field  glints.position  point  px"));  // an item of a list
   CHECK(has_fact(glints, "output  oi/glints  field  glints.purkinje  value  P2"));
-  CHECK(item_named(items, "output", "oi/head/orientation").mark == Mark::Changing);  // draft
-  const auto& head = item_named(items, "output", "oi/head/orientation");
-  CHECK(has_fact(head, "output  oi/head/orientation  field  euler  euler  deg"));
-  CHECK(has_fact(head, "output  oi/head/orientation  field  euler  signs  z  + right"));  // a sign for each column
-  CHECK(has_fact(head, "output  oi/head/orientation  field  euler  signs  x  + clockwise"));
+  CHECK(item_named(items, "output", "oi/head/camera_pose").mark == Mark::Changing);  // draft
+  const auto& head = item_named(items, "output", "oi/head/camera_pose");
+  CHECK(has_fact(head, "output  oi/head/camera_pose  field  euler  euler  deg"));
+  CHECK(has_fact(head, "output  oi/head/camera_pose  field  euler  signs  z  + right"));  // a sign for each column
+  CHECK(has_fact(head, "output  oi/head/camera_pose  field  euler  signs  x  + clockwise"));
   const auto& ellipse = item_named(items, "output", "oi/pupil/ellipse");
   CHECK(has_fact(ellipse, "output  oi/pupil/ellipse  field  ellipse  units  angle  deg"));  // units by part
-  CHECK(has_fact(head, "output  oi/head/orientation  field  euler  axis  z  Yaw"));
+  CHECK(has_fact(head, "output  oi/head/camera_pose  field  euler  axis  z  Yaw"));
   // Only a stable one of the core's is promised.
   CHECK(promised_facts(items) ==
         "output  oi/pupil/center\noutput  oi/pupil/center  field  center  point  px\n"

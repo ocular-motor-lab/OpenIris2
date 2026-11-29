@@ -48,21 +48,21 @@ class MoveEyesStage : public FrameSetStage {
   [[nodiscard]] std::string name() const override { return "test.move_eyes"; }
   void declare(Declarations& d) override {
     d.describe("Move eyes (tests)", "For tests", "Moves the left eye's region; measures a head and each eye's iris.", "For tests.");
-    head_ = d.provide<out::HeadOrientation>();
+    head_ = d.provide<out::HeadAngles>();
     iris_ = d.provide<out::IrisCenter>();
   }
   void reset() override { ++resets; }
   void process(FrameSetContext& c) override {
     SampleBlock& s = c.sample;
     if (EyeRegion* left = c.set.first_view(Eye::Left)) left->region = Rect{8, 8, 120, 100};
-    s.write(head_, 0, Status::Good).euler = {.z = 12, .y = 0, .x = 0};
+    s.write(head_, 0, Status::Good).h = 12;
     s.set(iris_, s.layout().view_of(Eye::Left), {.center = {5, kNaN}}, Status::Good);
     s.set(iris_, s.layout().view_of(Eye::Right), {.center = {7, kNaN}}, Status::Good);
   }
   static inline int resets = 0;
 
  private:
-  Out<out::HeadOrientation> head_;
+  Out<out::HeadAngles> head_;
   Out<out::IrisCenter> iris_;
 };
 
@@ -99,11 +99,9 @@ TEST_CASE("frame-set stages run before the eyes, can move them, and their measur
   const auto s = t.latest_sample();
   t.commands().invoke("tracking.stop");
   REQUIRE(s);
-  const auto head = s->read<out::HeadOrientation>();
+  const auto head = s->read<out::HeadAngles>();
   REQUIRE(head.good());
-  double yaw = 0, pitch = 0, roll = 0;
-  yaw = head->euler.z, pitch = head->euler.y, roll = head->euler.x;
-  REQUIRE(yaw == 12);
+  REQUIRE(head->h == 12);
   REQUIRE(s->view_info(Eye::Left)->region == Rect{8, 8, 120, 100});
   REQUIRE(s->read<out::IrisCenter>(Eye::Left)->center.x == 5);
   REQUIRE(s->read<out::IrisCenter>(Eye::Right)->center.x == 7);

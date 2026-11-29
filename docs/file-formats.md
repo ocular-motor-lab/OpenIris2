@@ -123,7 +123,8 @@ camera on it) adds its number after the eye: `left_2_pupil_center_x`, `left_2_vi
 | `oi/gaze/conjugate_angles`, `h` (both eyes together, in the head) | `gaze_conjugate_angles_h` |
 | `oi/gaze/vergence`, `h` (left against right) | `gaze_vergence_h` |
 | `oi/gaze/vergence`, `listing_torsion` | `gaze_vergence_listing_torsion` |
-| `oi/head/orientation`, `euler.z` | `head_orientation_euler_z` |
+| `oi/head/orientation`, `quaternion.w` | `head_orientation_quaternion_w` |
+| `oi/head/angles`, `h` (the head's yaw, in the world) | `head_angles_h` |
 
 **When several steps produce an output** (two glint finders,
 [PLUGINS-SPEC 18.6](spec/PLUGINS-SPEC.md#186-several-steps-producing-the-same-output)), the first

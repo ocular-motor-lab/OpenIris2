@@ -1131,14 +1131,13 @@ struct Tracker::TracePlan {
   std::vector<std::string> names;  // channel k's column
   SampleLayoutPtr layout;          // the layout `table` was made for
   std::optional<SampleTable> table;
-  std::vector<int> source;  // channel k: a column of `table`, or -1 - i for the head's angle i, or kNone
-  bool head = false;        // some channel is a head angle
+  std::vector<int> source;  // channel k: a column of `table`, or kNone
   mutable std::vector<double> scratch;  // the table's numbers: the live thread's alone
   // The channels whose column a step that reads ahead makes (PLUGINS-SPEC 23.3): filled in later,
   // by that step's thread (fill_late_traces), with numbers of its own.
   std::vector<int> late;
   mutable std::vector<double> late_scratch;
-  static constexpr int kNone = -100;
+  static constexpr int kNone = -1;
 };
 
 void Tracker::plan_traces() {
@@ -1155,7 +1154,7 @@ void Tracker::plan_traces() {
   plan->layout = layout;
   plan->names = base_trace_columns();
   // The outputs the base columns come from (base_trace_columns), then the panels'.
-  std::vector<std::string> outputs = {"oi/pupil/center", "oi/pupil/size", "oi/eye/angles", "oi/gaze/conjugate_angles"};
+  std::vector<std::string> outputs = {"oi/pupil/center", "oi/pupil/size", "oi/eye/angles", "oi/gaze/conjugate_angles", "oi/head/angles"};
   for (const auto& panel : panels) {
     const PanelKind* kind = find_panel_kind(panel);
     const std::string output = kind ? kind->output : panel;
@@ -1171,10 +1170,7 @@ void Tracker::plan_traces() {
   }
   for (const auto& name : plan->names) {
     int src = TracePlan::kNone;
-    if (const int h = head_angle_index(name); h >= 0) {
-      src = -1 - h;
-      plan->head = true;
-    } else if (plan->table) {
+    if (plan->table) {
       const auto& cols = plan->table->columns();
       for (std::size_t i = 0; i < cols.size(); ++i) {
         if (cols[i].name == name) src = static_cast<int>(i);
@@ -5234,16 +5230,9 @@ void Tracker::publish(SampleRef block, const FrameSet& set) {
     if (plan) {
       const bool same_layout = plan->table && plan->layout == block->layout_ptr();
       if (same_layout) plan->table->numbers(*block, plan->scratch.data());
-      double head[3] = {NAN, NAN, NAN};
-      if (plan->head) {
-        if (const auto h = block->read<out::HeadOrientation>(); h.good()) {
-          head[0] = h->euler.z, head[1] = h->euler.y, head[2] = h->euler.x;  // yaw, pitch, roll as people read them (SPEC 9.3)
-        }
-      }
       for (std::size_t k = 0; k < plan->source.size(); ++k) {
         const int src = plan->source[k];
         if (src >= 0 && same_layout) row.v[k] = static_cast<float>(plan->scratch[static_cast<std::size_t>(src)]);
-        else if (src < 0 && src > TracePlan::kNone) row.v[k] = static_cast<float>(head[-1 - src]);
       }
     }
   }

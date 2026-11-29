@@ -319,7 +319,7 @@ namespace {
 /// An eye looking along Fick angles (h, v) with `listing` degrees of torsion beyond Listing's law, as a calibration gives it to
 /// BothEyesGaze: its Fick angles, the torsion measured.
 BothEyesGaze::EyeGaze eye_with_listing_torsion(double h, double v, double listing) {
-  const HeadAngles a = head_angles(eye_orientation(fick_direction(h, v), listing));
+  const OrientationAngles a = orientation_angles(eye_orientation(fick_direction(h, v), listing));
   return {.status = Status::Good, .h = a.h, .v = a.v, .torsion = a.t, .calibrated = true};
 }
 
@@ -523,14 +523,19 @@ TEST_CASE("the head from a tracker: its reference set by a gaze calibration's on
   auto s = bench.with_tracker(50, -5, 2, {.x = 110, .y = 50, .z = 20});
   bench.run(*bench.sensor, *s);
   const auto o = s->read<out::HeadOrientation>();
+  const auto a = s->read<out::HeadAngles>();
   const auto p = s->read<out::HeadPosition>();
   REQUIRE(o.good());
+  REQUIRE(a.good());
   REQUIRE(p.good());
-  double yaw = 0, pitch = 0, roll = 0;
-  yaw = o->euler.z, pitch = o->euler.y, roll = o->euler.x;
-  CHECK_THAT(yaw, Catch::Matchers::WithinAbs(10, 1e-9));
-  CHECK_THAT(pitch, Catch::Matchers::WithinAbs(-5, 1e-9));
-  CHECK_THAT(roll, Catch::Matchers::WithinAbs(2, 1e-9));
+  CHECK_THAT(a->h, Catch::Matchers::WithinAbs(10, 1e-9));  // yaw
+  CHECK_THAT(a->v, Catch::Matchers::WithinAbs(-5, 1e-9));  // pitch
+  CHECK_THAT(a->t, Catch::Matchers::WithinAbs(2, 1e-9));   // roll
+  // The angles are the plain conversion of the quaternion, through the one Euler module.
+  const Euler of_quaternion = euler_zyx_from_quaternion(o->quaternion);
+  CHECK(a->h == of_quaternion.z);
+  CHECK(a->v == of_quaternion.y);
+  CHECK(a->t == of_quaternion.x);
   CHECK_THAT(p->position.x, Catch::Matchers::WithinAbs(10 * std::cos(40 * kRadPerDeg), 1e-9));
   CHECK_THAT(p->position.y, Catch::Matchers::WithinAbs(-10 * std::sin(40 * kRadPerDeg), 1e-9));  // y is the right: the move turned left
   CHECK_THAT(p->position.z, Catch::Matchers::WithinAbs(0, 1e-9));
@@ -538,6 +543,7 @@ TEST_CASE("the head from a tracker: its reference set by a gaze calibration's on
   s = bench.blank();
   bench.run(*bench.sensor, *s);
   CHECK_FALSE(s->read<out::HeadOrientation>().good());
+  CHECK_FALSE(s->read<out::HeadAngles>().good());
 }
 
 TEST_CASE("the head from a webcam's view of the face, through where the rig says the camera is") {
@@ -554,12 +560,12 @@ TEST_CASE("the head from a webcam's view of the face, through where the rig says
   c.position = head_position_from_camera(0, 0, 600);  // on its axis, 600 mm away
   c.camera = 0;
   bench.run(*bench.sensor, *s);
-  const auto o = s->read<out::HeadOrientation>();
+  const auto a = s->read<out::HeadAngles>();
   const auto p = s->read<out::HeadPosition>();
-  REQUIRE(o.good());
+  REQUIRE(s->read<out::HeadOrientation>().good());
+  REQUIRE(a.good());
   REQUIRE(p.good());
-  double yaw = 0, pitch = 0, roll = 0;
-  yaw = o->euler.z, pitch = o->euler.y, roll = o->euler.x;
+  const double yaw = a->h, pitch = a->v, roll = a->t;
   INFO("yaw " << yaw << " pitch " << pitch << " roll " << roll << "; at " << p->position.x << ", " << p->position.y
               << ", " << p->position.z);
   // Facing a camera 15° below: chin 15° down (the camera aims 10.4 mm in front of the head: 0.3°).
@@ -580,12 +586,13 @@ TEST_CASE("the head fixed: where the rig puts it, as the eye model's calibration
   FrameSetContext c{.set = bench.set, .settings = *snap, .sample = *s, .models = Models(&bench.models)};
   bench.fixed->process(c);
   // No calibration yet: where the rig expects the head, level.
-  auto o = s->read<out::HeadOrientation>();
+  auto o = s->read<out::HeadAngles>();
   auto p = s->read<out::HeadPosition>();
+  REQUIRE(s->read<out::HeadOrientation>().good());
   REQUIRE(o.good());
   REQUIRE(p.good());
   CHECK_THAT(p->position.y, Catch::Matchers::WithinAbs(0, 1e-12));
-  CHECK_THAT(o->euler.x, Catch::Matchers::WithinAbs(0, 1e-12));
+  CHECK_THAT(o->t, Catch::Matchers::WithinAbs(0, 1e-12));
   // Where the calibration found it: 2 mm left, 1 mm down, rolled 3° (right ear down).
   Model head;
   head.id = out::ModelHead::kId;
@@ -594,12 +601,12 @@ TEST_CASE("the head fixed: where the rig puts it, as the eye model's calibration
   s = SampleBlock::make(layout);
   FrameSetContext again{.set = bench.set, .settings = *snap, .sample = *s, .models = Models(&bench.models)};
   bench.fixed->process(again);
-  o = s->read<out::HeadOrientation>();
+  o = s->read<out::HeadAngles>();
   p = s->read<out::HeadPosition>();
   REQUIRE(o.good());
   CHECK_THAT(p->position.y, Catch::Matchers::WithinAbs(-2, 1e-12));  // 2 mm left: -y
   CHECK_THAT(p->position.z, Catch::Matchers::WithinAbs(1, 1e-12));   // 1 mm down: +z
-  CHECK_THAT(o->euler.x, Catch::Matchers::WithinAbs(3, 1e-9));
+  CHECK_THAT(o->t, Catch::Matchers::WithinAbs(3, 1e-9));
 }
 
 TEST_CASE("gaze.pupil before a grid: one target places an average eye's map (PLUGINS-SPEC 8.8)") {

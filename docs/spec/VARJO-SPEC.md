@@ -113,7 +113,7 @@ Head calibration with the headset is mostly setting a reference. It's the core's
   target*): looking at the center target with the head at rest, the median heading and position
   over that run become the zero (`oi/model/head_reference`), beside the eye model. No separate step.
   [D95](../decisions/095-the-one-target-also-zeroes-the-head.md)
-- Then every frame, `oi/head/orientation` and `oi/head/position`: the head in the world, its turn
+- Then every frame, `oi/head/orientation` (with its angles, `oi/head/angles`) and `oi/head/position`: the head in the world, its turn
   from the heading at rest; its pitch and roll stay relative to gravity, as the headset's tracking
   gives them (Varjo's tracking space is taken to have gravity's up: to check on the headset).
   Exact for any rest posture (applied by quaternions). [D93](../decisions/093-headset-world-keeps-gravity-up.md)
@@ -257,7 +257,7 @@ The plugin contracts expect this: *"A source may also output measures directly (
 FPGA): it declares them like a stage"* ([PLUGINS-SPEC 9](PLUGINS-SPEC.md#9-frame-sources),
 [SPEC 22.1](SPEC.md#221-fpgas-and-smart-cameras)). The order of work in each frame starts with the
 source ([PLUGINS-SPEC 18.4](PLUGINS-SPEC.md#184-the-order-steps-run-in)). The head
-(`oi/head/orientation`, `oi/head/position`) is one per frame, and Varjo's gaze and pupil
+(`oi/head/orientation`, `oi/head/angles`, `oi/head/position`) is one per frame, and Varjo's gaze and pupil
 (`varjo/eye`, `varjo/pupil`) are one per eye.
 
 ### 10.3 The design
