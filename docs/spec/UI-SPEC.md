@@ -745,8 +745,8 @@ For running the experiment. The traces are large; the cameras are small.
   Eye horizontal and Eye vertical (degrees, each eye in the head, `oi/eye/angles`, and *Both eyes*:
   their half-way rotation when both are measured, a gap when one is lost, the eye's when only one is
   calibrated, `oi/gaze/conjugate_angles`, PLUGINS-SPEC 20.3), Torsion (degrees, each eye: the third
-  Fick angle of the 3D eye model's orientation, `oi/eye/angles`' `t`, Listing's law and the torsion
-  measured together, as the subject sees it) and Head; there is no gaze in the world; the torsion measured, *Raw torsion* (`oi/torsion/angle`, the iris
+  Fick angle of the 3D eye model's orientation, `oi/eye/angles`' `t`, there when torsion is measured
+  (a gap without), as the subject sees it) and Head; there is no gaze in the world; the torsion measured, *Raw torsion* (`oi/torsion/angle`, the iris
   turned in the image against the reference), vergence and anything else are *Any measure*
   (*Add panel*, *Other outputs*: `oi/torsion/angle`, `oi/gaze/vergence`). There's no Glints or Retinal motion panel.
   [D353](../decisions/353-trace-panels-plot-the-output-they.md), [D143](../decisions/143-separate-torsion-and-raw-torsion-panels.md),

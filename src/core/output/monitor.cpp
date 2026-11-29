@@ -25,8 +25,8 @@ const std::vector<PanelKind>& panel_kinds() {
        "oi/eye/angles", {{"{eye}_eye_angles_v"}, {"gaze_conjugate_angles_v", "Both eyes", "both"}}},
       {"torsion", "Torsion", "deg",
        "How much each eye has turned about its line of sight (+ clockwise as the subject sees it), from the 3D eye "
-       "model's orientation in the head: the third of its Fick angles, what Listing's law gives and the torsion "
-       "measured together. Raw torsion is the measured one alone, in the image.",
+       "model's orientation in the head: the third of its Fick angles, there when torsion is measured. Raw torsion is the "
+       "measured one alone, in the image.",
        "oi/eye/angles", {{"{eye}_eye_angles_t"}}},
       {"head", "Head", "deg",
        "Head rotation, from a camera that sees the face: yaw (+ toward the subject's right), pitch (chin up), roll "

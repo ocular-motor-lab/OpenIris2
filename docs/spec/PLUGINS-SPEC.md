@@ -896,7 +896,7 @@ model; the lids from the eyelids step ([24](#24-infrared-eyelids-the-first-step-
   the image's sense. Not measured without an eye model. [D228](../decisions/228-torsion-only-with-an-eye-model.md)
 - **Torsion in 3D** (`gaze.eye_model`, `oi/eye/orientation` and its angles `oi/eye/angles`): the eye's orientation in the
   head, Listing's law for its line of sight and the raw torsion, its third angle (`t`) the torsion, and the part Listing's law
-  doesn't explain `listing_torsion`.
+  doesn't explain `listing_torsion`; both are NaN without the torsion step, the quaternion keeping Listing's law's orientation.
 
 In the Monitor, *Torsion* is a panel kind like *Eye horizontal*: the torsion about the line of
 sight in degrees, each eye, the third Fick angle of the eye orientation (`oi/eye/angles`). The raw angle is a panel of its own (*Any
@@ -4032,7 +4032,7 @@ Listing's law has at oblique gaze and `listing_torsion` has not), then the scree
 | Output | Scope | Fields | What it is |
 |---|---|---|---|
 | `oi/eye/orientation` | eye | quaternion | **Each eye's** orientation in the head, as one rotation (3D eye model only). |
-| `oi/eye/angles` | eye | h, v, t, listing_torsion | **Each eye's** angles in the head. A regression gives h and v (t and the Listing torsion NaN: it has no torsion), the 3D eye model all four from its orientation. Quality: 1, or less when a reduced model stood in for a missing input (8.6). |
+| `oi/eye/angles` | eye | h, v, t, listing_torsion | **Each eye's** angles in the head. h and v from a regression or from the 3D eye model's orientation; t and the Listing torsion only when torsion is measured (a regression has none; the eye model has it with the torsion step), else NaN, the eye model's orientation then being Listing's law's, an assumption that stays in the quaternion. Quality: 1, or less when a reduced model stood in for a missing input (8.6). |
 | `oi/gaze/conjugate_angles` | frame | h, v, t, listing_torsion | **Both eyes together,** in the head: where the subject looks, as well as what's measured allows. The exact half-way rotation of the eyes (the spherical mean of their orientations in the head, not the mean of their angles), as Fick angles H, V, T; its Listing torsion is that of the half-way rotation itself; t and the Listing torsion NaN unless torsion is measured in every eye used (a regression has none); its quality the lowest of the eyes'. |
 | `oi/gaze/vergence` | frame | h, v, t, listing_torsion | **How the eyes differ:** the exact relative rotation of the eyes in the head, left against right (q_left · q_right⁻¹), as Fick angles (H, V, T: SPEC 9.3), h > 0 converging; its Listing torsion is the left eye's minus the right's (each a deviation about its own line of sight from Listing's law: the cyclovergence beyond Listing's law); t and the Listing torsion NaN unless torsion is measured in both eyes. For small angles it is each eye's angles, left minus right. |
 | `oi/gaze/screen_point` | eye | point | **Each eye's** point on the screen, in mm from its center (x right, y up): where its line of sight in the world, worked out inside, meets the screen. |
