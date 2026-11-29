@@ -5951,8 +5951,8 @@ Json Tracker::set_plugin(const std::string& name, bool on) {
 void Tracker::apply_webcam_params(const Json& p) {
   // The source.webcam command's parameters, as the webcam's settings.
   static const std::pair<const char*, const char*> kParams[] = {
-      {"index", "source.webcam.camera"}, {"width", "source.webcam.width"}, {"height", "source.webcam.height"},
-      {"fps", "source.webcam.fps"}};
+      {"device", "source.webcam.device"}, {"width", "source.webcam.width"}, {"height", "source.webcam.height"},
+      {"frame_rate", "source.webcam.frame_rate"}};
   for (const auto& [key, path] : kParams) {
     if (!p.contains(key)) continue;
     const std::string err = settings_.set_json(path, p[key], ChangeOrigin::Code);
@@ -6634,8 +6634,8 @@ void Tracker::register_commands() {
                    return out;
                  }});
   commands_.add({"source.webcam",
-                 "Use a webcam. Which camera and its size are the settings source.webcam.camera, width, height "
-                 "and fps; {\"index\", \"width\", \"height\", \"fps\"} (optional) set them too.",
+                 "Use a webcam. Which camera and its size are the settings source.webcam.device, width, height "
+                 "and frame_rate; {\"device\", \"width\", \"height\", \"frame_rate\"} (optional) set them too.",
                  idle, [this](const Json& p) {
                    const Json spec = {{"type", "webcam"}};
                    use_source(make_source(spec, 0));

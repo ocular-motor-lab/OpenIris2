@@ -383,7 +383,8 @@ class WebcamSource : public FrameSource {
   void declare_settings(Settings& settings) override {
     settings_ = &settings;
     ParamDesc camera;  // a camera's number names it: typed, not a slider (UI-SPEC 13.3)
-    camera.path = "source.webcam.camera";
+    camera.path = "source.webcam.device";
+    camera.label = "Camera";
     camera.type = ParamType::Int;
     camera.default_value = std::int64_t{index_};
     camera.min = 0;
@@ -397,7 +398,7 @@ class WebcamSource : public FrameSource {
                          "Image width to ask the camera for: it gives the nearest it has.", Live::Idle);
     settings.declare_int("source.webcam.height", want_height_, 16, 4320, "px",
                          "Image height to ask the camera for: it gives the nearest it has.", Live::Idle);
-    settings.declare_double("source.webcam.fps", want_fps_, 1, 1000, "Hz",
+    settings.declare_double("source.webcam.frame_rate", want_fps_, 1, 1000, "Hz",
                             "Frame rate to ask the camera for: it gives the nearest it has.", Live::Idle);
     GroupDesc size;
     size.path = "source.webcam.size";
@@ -421,10 +422,10 @@ class WebcamSource : public FrameSource {
         if (const auto* n = std::get_if<std::int64_t>(&v)) return static_cast<double>(*n);
         return fallback;
       };
-      index_ = static_cast<int>(num("source.webcam.camera", index_));
+      index_ = static_cast<int>(num("source.webcam.device", index_));
       want_width_ = static_cast<int>(num("source.webcam.width", want_width_));
       want_height_ = static_cast<int>(num("source.webcam.height", want_height_));
-      want_fps_ = num("source.webcam.fps", want_fps_);
+      want_fps_ = num("source.webcam.frame_rate", want_fps_);
     }
     const int index = index_;
     const int width = want_width_;
