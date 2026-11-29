@@ -27,6 +27,7 @@
 #include "openiris/glint_pattern.hpp"
 #include "openiris/iris_fit.hpp"
 #include "openiris/iris_limbus.hpp"
+#include "openiris/log.hpp"
 #include "openiris/prior_fit.hpp"
 #include "openiris/calibration_run.hpp"
 #include "openiris/rig.hpp"
@@ -703,7 +704,7 @@ class EyeModelCalibration : public Calibration {
     if (std::isfinite(iris_px)) eye["iris_px"] = iris_px;
     // Where the drawing starts: the globe's center in the image, the pixel size, the eye's shape and
     // kappa; the eye in 3D placed as placing by hand puts it (place_eye) with its center there.
-    const auto& rig_lights = rig->camera(view.camera).lights;
+    const auto rig_lights = reaching_lights(rig->camera(view.camera).lights, e);  // the lights that reach this eye (D531)
     EyeShape shape = pop.shape();
     double reach_ratio = pop.reach_ratio.mean, kappa_h = pop.kappa_h_of(e), kappa_v = pop.kappa_v_deg;
     Point center{kNaN, kNaN};
@@ -947,8 +948,16 @@ class EyeModelCalibration : public Calibration {
       turn_[i] = where.camera_moved.rotation;
       // The pupil's size in the rig's unit as the head has moved it nearer or farther since the calibration.
       if (where.calibrated && where.mm_per_px > 0 && m.ortho_mm > 0) pupil_scale_[i] *= where.mm_per_px / m.ortho_mm;
+      // Only the lights that reach this eye (D531), the set the glint step looks for; the calibration was fitted on the set it stored, and a rig whose set has changed since is said, once.
       lights_[i].clear();
-      for (const Vec3& l : where.lights) lights_[i].push_back(m.eye.rest_center + l);
+      const std::vector<int> reaching = lights_reaching(rig->shared.lights, e);
+      for (const int k : reaching) {
+        if (k >= 0 && static_cast<std::size_t>(k) < where.lights.size()) lights_[i].push_back(m.eye.rest_center + where.lights[static_cast<std::size_t>(k)]);
+      }
+      if (m.glints && !lights_at_calibration_[i].empty() && lights_[i].size() != lights_at_calibration_[i].size() && lights_set_said_[i] != lights_[i].size()) {
+        lights_set_said_[i] = lights_[i].size();
+        log_lights_changed(e, lights_at_calibration_[i].size(), lights_[i].size());
+      }
       lights_[i] = lights_or_camera(std::move(lights_[i]), now_[i].camera);
       EyeGeometry g;
       double mm_per_px = 0.0;
@@ -958,6 +967,11 @@ class EyeModelCalibration : public Calibration {
         ortho_mm_[i] = mm_per_px;
       }
     }
+  }
+
+  static void log_lights_changed(int e, std::size_t fitted, std::size_t now) {
+    log_warning("eye_model", std::string(e == 0 ? "left" : "right") + " eye: the calibration was fitted with " + std::to_string(fitted) + " light(s) reaching it, the rig has " +
+                                 std::to_string(now) + " now; the glint vector takes the lights now (D531)");
   }
 
   /// The rig's pixel size at eye `e` (mm): the unit the pupil's size is in (`PupilSizeTerm`), the same as the fit's. NaN without a view or a rig.
@@ -1031,7 +1045,7 @@ class EyeModelCalibration : public Calibration {
     }
     EyeView first;
     if (!eye_view_of(samples, rig, e, first)) return false;
-    const SlipGeometry g = slip_geometry(eye_view(rig.camera(first.camera), place), rig.camera(first.camera).lights, shape);
+    const SlipGeometry g = slip_geometry(eye_view(rig.camera(first.camera), place), reaching_lights(rig.camera(first.camera).lights, e), shape);
     std::vector<double> xs, ys;
     for (const auto& t : samples) {
       if (!sees(t.seen_by, e)) continue;
@@ -1393,8 +1407,8 @@ class EyeModelCalibration : public Calibration {
       st.eye.rest_center = inverse(head)(here);
       st.place = st.eye.rest_center;
       st.kappa_h = st.eye.kappa_h;
-      st.lights = lights_for(*rig, view, head, st.eye.camera);
-      st.lights_known = !rig->camera(view.camera).lights.empty();
+      st.lights = lights_for(*rig, e, view, head, st.eye.camera);
+      st.lights_known = !lights_reaching(rig->camera(view.camera).lights, e).empty();
       st.vector = glints;
       if (from_model && glints) {
         const Json g = was.value("glint_offset_px", Json::array({0.0, 0.0}));
@@ -1548,8 +1562,8 @@ class EyeModelCalibration : public Calibration {
       st.eye.reach_ratio = pr.pop.reach_ratio.mean;
       st.eye.kappa_h = st.kappa_h;
       st.eye.kappa_v = pr.pop.kappa_v_deg;
-      st.lights = lights_for(*rig, view, head, st.eye.camera);
-      st.lights_known = !rig->camera(view.camera).lights.empty();
+      st.lights = lights_for(*rig, e, view, head, st.eye.camera);
+      st.lights_known = !lights_reaching(rig->camera(view.camera).lights, e).empty();
       st.vector = glints;
       // A typical iris, kept to draw it and for torsion; the fit doesn't use the iris (the PI, 2026-11-23).
       st.eye.iris_mm = pr.pop.iris_mm();
@@ -1708,6 +1722,7 @@ class EyeModelCalibration : public Calibration {
   std::array<Eye3D, kEyeCount> now_{};               // each eye, its camera where it is this frame
   std::array<std::vector<Vec3>, kEyeCount> lights_;  // the lights there, the eye's frame
   std::array<std::vector<Vec3>, kEyeCount> lights_at_calibration_;
+  std::array<std::size_t, kEyeCount> lights_set_said_{std::numeric_limits<std::size_t>::max(), std::numeric_limits<std::size_t>::max()};  // the count of lights last said to differ from the calibration's
   std::array<Quaternion, kEyeCount> turn_{};         // how its camera has turned in the head's frame
   std::array<EyeGeometry, kEyeCount> ortho_now_{};   // seen orthographically there, for a plugin's signal
   std::array<double, kEyeCount> ortho_mm_{};
@@ -2665,7 +2680,7 @@ class EyeModelCalibration : public Calibration {
           note(eye + ": the corners need both, inner and outer");
         }
       }
-      m.values[eye] = eye_values(placed_eye, lights_for(*rig, view, head, placed_eye.camera), Point{0.0, 0.0}, false,
+      m.values[eye] = eye_values(placed_eye, lights_for(*rig, e, view, head, placed_eye.camera), Point{0.0, 0.0}, false,
                                  Json::array(), Json::object(), corners);
       // With a signal (PLUGINS-SPEC 8.8.2): its part from the frame, gazing where the pupil says.
       if (signal_) {

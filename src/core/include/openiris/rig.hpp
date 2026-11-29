@@ -77,6 +77,9 @@ struct AimAngles {
 /// light's axis and the eye is within the beam, the angle where the intensity is half. Their indices in `lights`, in order. A light beyond its beam still lights the eye dimly (cos^n has no edge), but this
 /// says which lights it is made for: the glints of an eye are the ones that reach it (PLUGINS-SPEC 8.5.3, oi/glints).
 [[nodiscard]] std::vector<int> lights_reaching(const std::vector<RigLight>& lights, int eye);
+/// The lights that reach eye `eye` themselves (lights_reaching, in the lights' order), for what takes a list of lights and does not number them: the eye model's fit and the
+/// calibrations predict an eye's glints from these only, the set the glint step looks for and the recording has columns for (D531).
+[[nodiscard]] std::vector<RigLight> reaching_lights(const std::vector<RigLight>& lights, int eye);
 
 /// The light at (x, y, z) aimed at `target` (the rig's frame), with `beam`.
 [[nodiscard]] RigLight light_aimed_at(double x, double y, double z, const Vec3& target, double beam = kDefaultLightBeamDeg);
