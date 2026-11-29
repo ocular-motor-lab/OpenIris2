@@ -19,6 +19,7 @@
 // converts between them afterwards (camera_video.hpp, spec 15.4).
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
@@ -389,6 +390,32 @@ std::string session_name(const std::filesystem::path& session_folder);
 /// (the calibration record, shared memory, `.oivid`). 1 is the format of frame x forward, y right, z down.
 inline constexpr int kRecordingVersion = 1;
 inline constexpr const char* kRecordingVersionKey = "openiris2_recording";
+
+/// What the folder's text files promise from the 0.2 freeze (docs/interfaces.md, D535): each only grows. The writers and the
+/// inventory (`format_items`) use these lists, so the file and its promise cannot differ.
+/// The sidecar's keys (`finished` and `summary` are written when the recording stops cleanly).
+inline constexpr std::array<const char*, 13> kSidecarStableKeys = {
+    "openiris2_recording", "software", "session",  "started",          "finished",       "host_time_zero", "conventions",
+    "source",              "columns",  "record",   "outputs",          "calibration_record", "summary"};
+/// The samples file's timing columns, always there, and the one first (the camera's count of its frames).
+inline constexpr std::array<const char*, 6> kTimingColumns = {"frame_number", "source_position", "hw_timestamp",
+                                                              "host_time",    "latency",         "settings_version"};
+/// `_events.tsv`'s columns, in order.
+inline constexpr std::array<const char*, 7> kEventColumns = {"host_time", "happened_time", "frame_number", "source",
+                                                             "type",      "message",       "data"};
+/// `_frames.tsv`'s columns, in order.
+inline constexpr std::array<const char*, 12> kFrameColumns = {"camera",    "frame_number", "source_position", "hw_timestamp",
+                                                              "host_time", "roi_x",        "roi_y",           "width",
+                                                              "height",    "lines",        "exposure_ms",     "gain_db"};
+/// `_log.jsonl`'s keys: the first five on every line, `frame` and `host_time` on the data's timeline, `data` when it has fields.
+inline constexpr std::array<const char*, 8> kLogKeys = {"time", "level", "category", "thread", "message", "frame", "host_time", "data"};
+/// A header line from a list of column names, tab-separated, with its newline.
+template <typename Names>
+std::string tab_header(const Names& names) {
+  std::string line;
+  for (const char* n : names) line += (line.empty() ? "" : "\t") + std::string(n);
+  return line + "\n";
+}
 
 /// A recording this build can't read because of its version: none written, or a newer one.
 class RecordingVersionError : public std::runtime_error {

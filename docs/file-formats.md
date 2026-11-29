@@ -44,6 +44,15 @@ client's `read_sidecar(folder)` check it. The binary files keep their own versio
 `.oivid`'s (the ledger, [docs/interfaces.md](interfaces.md), lists them).
 [D526](decisions/526-one-version-integer-for-the-recordings-text-files.md)
 
+**What is promised** ([D535](decisions/535-the-recordings-text-files-promise-their-keys-and-columns.md); the ledger,
+[docs/interfaces.md](interfaces.md), marks it): from the 0.2 freeze these only grow, and a reader ignores what it does not know.
+The sidecar's keys `openiris2_recording`, `software`, `session`, `started`, `finished`, `host_time_zero`, `conventions`, `source`, `columns`,
+`record`, `outputs`, `calibration_record` and `summary` (the last two on a recording that stopped cleanly; what is inside `source`
+beyond `cameras` and inside `software` beyond its keys is not). The samples file's form and its timing columns. `_events.tsv`'s and
+`_frames.tsv`'s columns, in order. `_log.jsonl`'s keys. **Not promised:** the sidecar's other keys (`plugins`, `model_files`, `files`, `settings`, `pacing`,
+`profile`, `analysis`, `lookaheads`, `derived_from`), the contents of `data` in an event or a log line, the names of the log's categories, the
+event types, every `message` text, the number of decimals, and the columns of outputs that are not stable.
+
 **The sidecar** (`_samples.json`) has these keys:
 
 | Key | |
@@ -85,8 +94,8 @@ is written once they're there, so it has them all, with the sample's own time. W
 stop before a step's window does (the first and last moments of a recording, a seek), its outputs
 there say `cut_short`.
 
-The sidecar's `pipeline`, `calibration` and `analysis` are the profile's steps, each with its
-connections ([PLUGINS-SPEC 18.8](spec/PLUGINS-SPEC.md#188-files-names-and-commands)). `outputs`
+The sidecar's `analysis` is the profile's analysis steps, with their connections (the pipeline's and the calibration's are in the
+calibration record, [PLUGINS-SPEC 18.8](spec/PLUGINS-SPEC.md#188-files-names-and-commands)). `outputs`
 holds the definition of every recorded output: `id`, `name`, `scope`, `hash`, `fields` and where
 each field is (`size`, `offset`…), so the files read without the plugin modules that made them
 ([PLUGINS-SPEC 18.10](spec/PLUGINS-SPEC.md#1810-output-definitions-load-with-their-module)).
@@ -297,9 +306,8 @@ whatever was asked for. **`NaN` is written where the camera can't say**, as in t
 the setting, nor 0, in its place. A Teledyne camera gives what it reports (with each frame if the model
 sends it, else what it reports after the value was set; its automatic exposure and gain are off); the
 synthetic and rendered eyes give what they simulate; a webcam, a headset, a video file and a recording of
-a source that didn't say give `NaN`. A file from before these columns has no such cells: they read as `NaN`,
-as a blank cell does (a program reading it should take both as a missing value: pandas and MATLAB's
-`readtable` do).
+a source that didn't say give `NaN`. A blank cell reads as `NaN` too (pandas and MATLAB's `readtable` take both as a
+missing value). The engine refuses a `_frames.tsv` that lacks one of the columns above.
 
 An `.oivid` holds each frame's number, times, region and size, not these three: a recording plays them
 back from this file (row i of the camera is frame i; a frame whose row is missing or isn't its own plays

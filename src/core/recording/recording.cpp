@@ -904,8 +904,8 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
     }
     samples_ << header << '\n';
   }
-  events_ << "host_time\thappened_time\tframe_number\tsource\ttype\tmessage\tdata\n";
-  frames_tsv_ << "camera\tframe_number\tsource_position\thw_timestamp\thost_time\troi_x\troi_y\twidth\theight\tlines\texposure_ms\tgain_db\n";
+  events_ << tab_header(kEventColumns);
+  frames_tsv_ << tab_header(kFrameColumns);
 
   const auto cams = source.cameras();
   nlohmann::json cam_json = nlohmann::json::array();

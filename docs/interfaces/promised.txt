@@ -193,6 +193,57 @@ command  version  state  tracking
 format  recording
 format  recording  version_file  _samples.json
 format  recording  version_key  openiris2_recording
+format  recording.events
+format  recording.events  column  1  host_time
+format  recording.events  column  2  happened_time
+format  recording.events  column  3  frame_number
+format  recording.events  column  4  source
+format  recording.events  column  5  type
+format  recording.events  column  6  message
+format  recording.events  column  7  data
+format  recording.frames
+format  recording.frames  column  1  camera
+format  recording.frames  column  10  lines
+format  recording.frames  column  11  exposure_ms
+format  recording.frames  column  12  gain_db
+format  recording.frames  column  2  frame_number
+format  recording.frames  column  3  source_position
+format  recording.frames  column  4  hw_timestamp
+format  recording.frames  column  5  host_time
+format  recording.frames  column  6  roi_x
+format  recording.frames  column  7  roi_y
+format  recording.frames  column  8  width
+format  recording.frames  column  9  height
+format  recording.log
+format  recording.log  key  category
+format  recording.log  key  data
+format  recording.log  key  frame
+format  recording.log  key  host_time
+format  recording.log  key  level
+format  recording.log  key  message
+format  recording.log  key  thread
+format  recording.log  key  time
+format  recording.samples
+format  recording.samples  timing_column  frame_number
+format  recording.samples  timing_column  host_time
+format  recording.samples  timing_column  hw_timestamp
+format  recording.samples  timing_column  latency
+format  recording.samples  timing_column  settings_version
+format  recording.samples  timing_column  source_position
+format  recording.sidecar
+format  recording.sidecar  key  calibration_record
+format  recording.sidecar  key  columns
+format  recording.sidecar  key  conventions
+format  recording.sidecar  key  finished
+format  recording.sidecar  key  host_time_zero
+format  recording.sidecar  key  openiris2_recording
+format  recording.sidecar  key  outputs
+format  recording.sidecar  key  record
+format  recording.sidecar  key  session
+format  recording.sidecar  key  software
+format  recording.sidecar  key  source
+format  recording.sidecar  key  started
+format  recording.sidecar  key  summary
 output  oi/eye/angles
 output  oi/eye/angles  field  h  number  deg
 output  oi/eye/angles  field  h  signs  + right
