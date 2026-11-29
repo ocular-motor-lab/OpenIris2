@@ -885,10 +885,13 @@ class EyeModelCalibration : public Calibration {
         }
         orientation = orientation_from_axis(axis, now, torsion, turn_[i]);
       }
+      // The torsion angles are there only when torsion is measured: without it the orientation is Listing's law's (in the quaternion), an
+      // assumption and not a measure, so the third Fick angle and the Listing torsion are NaN.
       const HeadAngles a = head_angles(orientation);
-      s.set(angles_, e, {.h = a.h, .v = a.v, .t = a.t, .listing_torsion = a.listing_torsion}, Status::Good, 1.0);  // quality 1: this model has no reduced variants
+      const double t = measured_torsion ? a.t : kNaN, listing = measured_torsion ? a.listing_torsion : kNaN;
+      s.set(angles_, e, {.h = a.h, .v = a.v, .t = t, .listing_torsion = listing}, Status::Good, 1.0);  // quality 1: this model has no reduced variants
       s.set(orientation_, e, {.quaternion = orientation}, Status::Good);
-      b = {.status = Status::Good, .h = a.h, .v = a.v, .torsion = measured_torsion ? a.t : kNaN, .calibrated = true};
+      b = {.status = Status::Good, .h = a.h, .v = a.v, .torsion = t, .calibrated = true};
     }
     both_.write(s, both);  // both eyes together, and the vergence (PLUGINS-SPEC 20)
   }

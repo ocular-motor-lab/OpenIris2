@@ -728,7 +728,7 @@ and eye, the first step to read its past through the core's window
   raw values follow it.
 - **Calibrated:** part of the eye's orientation (the quaternion, `oi/eye/orientation`), as the Fick T angle and the Listing
   torsion of `oi/eye/angles` (T has the false torsion Listing's law has at oblique gaze, the Listing torsion has not), with the
-  subject's-view sign (positive = clockwise for the subject).
+  subject's-view sign (positive = clockwise for the subject). Without a torsion measurement they are NaN: the quaternion keeps Listing's law's orientation, an assumption and not a measure.
 - **As built:** `torsion.iris`, against a reference pattern every procedure of the 3D eye model takes
   with the model (1 target when there's none, or by its switch): on the
   ray-traced eyes a median error of 0.02° to 0.07° (95 % within 0.04° to 0.22°, the eyes far off

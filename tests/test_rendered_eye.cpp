@@ -1231,6 +1231,10 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
         const auto o = s->read<out::EyeAngles>(eye);
         if (!o.good()) continue;
         measured = o->t;
+        // Torsion is measured here, so the angles' torsion is a number, and the Listing torsion is the quaternion's.
+        const auto q = s->read<out::EyeOrientation>(eye);
+        REQUIRE(q.good());
+        CHECK_THAT(o->listing_torsion, Catch::Matchers::WithinAbs(listing_torsion(q->quaternion), 1e-9));
         true_torsion = truth.torsion;  // the eye orientation's Fick torsion, in the head
       }
       const double err = std::abs(measured - true_torsion);

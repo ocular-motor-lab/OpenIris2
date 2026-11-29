@@ -595,7 +595,7 @@ TEST_CASE("one target places a typical eye: exact when the eye is typical") {
     CHECK_THAT(g->h, WithinAbs(12, 1e-6));
     CHECK_THAT(g->v, WithinAbs(-7, 1e-6));
   }
-  // The orientation and the angles agree: the angles are the quaternion's Fick angles and its Listing torsion.
+  // The orientation and the angles agree: h and v are the quaternion's Fick angles.
   const auto ang = s->read<out::EyeAngles>(Eye::Left);
   const auto ori = s->read<out::EyeOrientation>(Eye::Left);
   REQUIRE(ang.good());
@@ -606,12 +606,14 @@ TEST_CASE("one target places a typical eye: exact when the eye is typical") {
   CHECK_THAT(turned.y, WithinAbs(line.y, 1e-9));
   CHECK_THAT(turned.z, WithinAbs(line.z, 1e-9));
   CHECK_THAT(ang->h, WithinAbs(12, 1e-6));
-  CHECK_THAT(ang->t, WithinAbs(euler_zyx_from_quaternion(ori->quaternion).x, 1e-9));
-  // No torsion measured: the eye as Listing's law turns it (PLUGINS-SPEC 8.5), whose Fick torsion
-  // at an oblique gaze isn't zero.
+  // No torsion measured: the quaternion is the eye as Listing's law turns it (PLUGINS-SPEC 8.5), whose Fick torsion at an oblique gaze isn't
+  // zero, an assumption and not a measure: the torsion angles are NaN, and so are the conjugate's and the vergence's.
   CHECK_THAT(listing_torsion(ori->quaternion), WithinAbs(0, 1e-9));
-  CHECK_THAT(ang->listing_torsion, WithinAbs(0, 1e-9));  // the column that says it: what Listing's law doesn't explain
-  CHECK_THAT(ang->t, WithinAbs(euler_zyx_from_quaternion(eye_orientation(fick_direction(12, -7), 0.0)).x, 1e-6));
+  CHECK(std::isnan(ang->t));
+  CHECK(std::isnan(ang->listing_torsion));
+  CHECK_THAT(euler_zyx_from_quaternion(ori->quaternion).x, WithinAbs(euler_zyx_from_quaternion(eye_orientation(fick_direction(12, -7), 0.0)).x, 1e-6));
+  CHECK(std::isnan(s->read<out::GazeConjugateAngles>()->t));
+  CHECK(std::isnan(s->read<out::GazeVergence>()->listing_torsion));
 }
 
 TEST_CASE("one target doesn't read the iris: the eye's depth is the rig's, whatever the iris shows") {
