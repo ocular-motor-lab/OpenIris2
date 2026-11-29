@@ -199,10 +199,10 @@ measures, images and models, which other components can read, and events, which 
 ### 3.5 Small outputs: facets
 
 **Outputs are small and specific.** The pupil is several **facets**, each with its own ID:
-`oi/pupil/center`, `oi/pupil/size`, `oi/pupil/contour`, `oi/pupil/ellipse`.
+`oi/pupil/center`, `oi/pupil/size`, `oi/pupil/contour`, `oi/pupil/ellipse`, `oi/pupil/shape`.
 
 - **Consumers require exactly what they use; producers provide what they compute**
-  (`pupil.centroid` all four, an ML segmenter perhaps only a contour), never fields filled with NaN.
+  (`pupil.centroid` all five, an ML segmenter perhaps only a contour or the shape), never fields filled with NaN.
   Each facet has its own status and quality, and may come from a different step on the same frame.
 - **Small outputs rarely change,** so a new ID for a changed definition costs little: a center is a
   point, forever. Something new is a new facet (`oi/pupil/center_3d`).
@@ -225,7 +225,7 @@ OpenIris's data to them.
 
 | Family | Facets (field types: [3.7](#37-geometry-types)) |
 |---|---|
-| `oi/pupil` | `center` (point), `size` (area), `contour` (radial), `ellipse`; `oi/pupil_approx`: a first pass's `center`, `size` |
+| `oi/pupil` | `center` (point), `size` (area), `contour` (radial), `ellipse`, `shape` (center, radius, harmonics, gap); `oi/pupil_approx`: a first pass's `center`, `size` |
 | `oi/glints` | one output: a list of glints, each with a position and a size (the area, px²); an item for each light that reaches the eye, and slot k is light k when the lights are known |
 | `oi/eyelids` | `opening` (each lid at the pupil's column), `outline` (polygon), `landmarks` (corners, lid extremes), `profile` (no step gives it yet) |
 | `oi/iris` | `center`, `size` (diameter), `ellipse`, `contour` (radial; no step gives it yet) |

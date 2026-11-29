@@ -76,6 +76,18 @@ function drawMark(g, mark, get, at, scale, missing, layout) {
       const mean = seen.reduce((s, [r]) => s + r, 0) / seen.length; g.fillStyle = "rgba(248,113,113,.63)";
       for (const [r, a] of pts) if (Number.isNaN(r)) { const [x, y] = at(c.x + mean * Math.cos(a), c.y + mean * Math.sin(a)); g.beginPath(); g.arc(x, y, 1.2 * dpr, 0, 7); g.fill(); }
     }
+  } else if (mark.mark === "shape") {   // the fitted pupil shape: r(θ) = radius + Σ (cosines cos kθ + sines sin kθ), orders 2 up, closed about its center
+    const c = get(owner, field), r0 = get(owner, mark.size), ca = get(owner, mark.cosines), sa = get(owner, mark.sines);
+    if (!c || Number.isNaN(c.x) || Number.isNaN(c.y) || r0 === undefined || Number.isNaN(r0) || !ca || !sa) return;
+    stroke(g, color, 2 * dpr, () => {
+      g.beginPath();
+      for (let i = 0; i <= 96; ++i) {
+        const t = i * 2 * Math.PI / 96; let r = r0;
+        for (let k = 0; k < Math.min(ca.length, sa.length); ++k) r += ca[k] * Math.cos((k + 2) * t) + sa[k] * Math.sin((k + 2) * t);
+        const [x, y] = at(c.x + r * Math.cos(t), c.y + r * Math.sin(t));
+        if (i) g.lineTo(x, y); else g.moveTo(x, y);
+      }
+    });
   } else if (mark.mark === "ellipse") {
     const el = get(owner, field); if (!el || Number.isNaN(el.x) || Number.isNaN(el.major) || Number.isNaN(el.minor)) return;
     const [x, y] = at(el.x, el.y);

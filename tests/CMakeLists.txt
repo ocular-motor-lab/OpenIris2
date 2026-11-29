@@ -39,6 +39,8 @@ add_executable(openiris_tests
   test_plugins.cpp
   test_plugins_on.cpp
   test_pupil.cpp
+  test_pupil_shape.cpp
+  test_pupil_shape_rendered.cpp
   test_profiles.cpp
   test_recording.cpp
   test_camera_report.cpp

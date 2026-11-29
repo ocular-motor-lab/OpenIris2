@@ -273,8 +273,8 @@ struct OverlayMark {
   /// as the head and the slip put it when the bool setting `follow` is on: nothing of it is in the
   /// sample, the interface works it out where it draws (EyeModelOnImage); lights: where the eye model puts the reflection of each of the rig's lights (a cross each) and,
   /// when the search is round them, a circle of the search radius round each, worked out where it draws as the eye's is (GlintPlacesOnImage): the same marks as P4's
-  /// predicted place and its search circle, from no output.
-  enum class Kind : std::uint8_t { Spot, Cross, Contour, Ellipse, Outline, Square, Eye, Lights };
+  /// predicted place and its search circle, from no output; shape: the closed curve of harmonics around a center (oi/pupil/shape).
+  enum class Kind : std::uint8_t { Spot, Cross, Contour, Ellipse, Outline, Square, Eye, Lights, Shape };
   Kind kind = Kind::Spot;
   std::string output;  ///< "dpi/p4"
   /// The field drawn, by name: "p4"; in a list, "glints.position" (each item).
@@ -286,6 +286,10 @@ struct OverlayMark {
   std::string label;  ///< Written beside it ("P4"); empty: none.
   /// Square: a number field with its angle, in degrees, clockwise as displayed; empty: not turned.
   std::string angle;
+  /// Shape: the two vector fields of the harmonics (cosine and sine terms, orders 2 up), the radius's number field is `size`, the
+  /// center the point field `field`: the closed curve r(θ) = size + Σ (cosines cos kθ + sines sin kθ), drawn about the center.
+  std::string cosines;
+  std::string sines;
   /// A number field written after the label ("Face 0.87"), with its units when they're degrees
   /// ("2.3°"); empty: none.
   std::string value;
@@ -306,7 +310,7 @@ struct OverlayMark {
   std::string radius;
   std::string mode;
 };
-/// "spot", "cross", "contour", "ellipse", "outline", "square", "eye", "lights".
+/// "spot", "cross", "contour", "ellipse", "outline", "square", "eye", "lights", "shape".
 const char* to_string(OverlayMark::Kind kind);
 /// {"mark": "spot", "output": "dpi/p4", "field": "p4", "size": "size", "color": "#RRGGBBAA", "label": "P4"}.
 nlohmann::json to_json(const OverlayMark& mark);

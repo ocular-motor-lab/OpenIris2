@@ -176,7 +176,7 @@ std::map<std::string, Witness> witnesses() {
 std::map<std::string, std::string> unwitnessed() {
   const std::string pixels = "an image position: x right, y down, as the pupil's center is checked above (the same convention in every step)";
   std::map<std::string, std::string> u;
-  for (const char* f : {"oi/pupil/center|center", "oi/glints|position", "oi/iris/center|center", "oi/eye/center|center", "oi/eye/center|steady",
+  for (const char* f : {"oi/pupil/center|center", "oi/pupil/shape|center", "oi/glints|position", "oi/iris/center|center", "oi/eye/center|center", "oi/eye/center|steady",
                         "oi/eyelids/landmarks|inner_corner", "oi/eyelids/landmarks|outer_corner", "oi/eyelids/landmarks|upper_extreme",
                         "oi/eyelids/landmarks|lower_extreme", "dpi/p4|position", "dpi/p4_p1|p4_p1", "dpi/p4_predicted|position", "sam/skin|center",
                         "face/detection|search_center"}) {
@@ -193,6 +193,8 @@ std::map<std::string, std::string> unwitnessed() {
     u[std::string(f) + ".x"] = pixels;
     u[std::string(f) + ".y"] = pixels;
   }
+  u["oi/pupil/shape|cosines|values"] = "a positive cosine term lengthens the radius toward +x, right (θ = 0): test_pupil_shape.cpp, \"the signs of the harmonics\"";
+  u["oi/pupil/shape|sines|values"] = "a positive sine term lengthens the radius toward the +y side, down (θ from +x toward +y): test_pupil_shape.cpp, \"the signs of the harmonics\"";
   u["oi/eyelids/opening|upper|"] = "the lid's y in the image, down: checked on a rendered eye in test_eyelids.cpp";
   u["oi/eyelids/opening|lower|"] = u["oi/eyelids/opening|upper|"];
   u["oi/eyelids/opening|opening|"] = "lower minus upper, positive when open: test_eyelids.cpp";

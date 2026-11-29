@@ -167,6 +167,7 @@ each column (`step`).
   seen, so the edge point is (x₀ + rᵢ cos θᵢ, y₀ + rᵢ sin θᵢ). A *polygon* is `…_count` and `…_1_x`,
   `…_1_y`, `…_2_x`… (the points), a *vector* is `…_count` and `…_1`, `…_2`… (its values), `NaN` beyond
   the count: `left_pupil_contour_radii_4`, `left_eyelids_outline_3_y`, `eyes_embedding_values_17`.
+  A vector that says it is `small` (the pupil shape's harmonics, `oi/pupil/shape`: `…_cosines_1`…, `…_sines_1`…, orders 2 up) is carried by a wildcard too.
   The length is the setting that sizes it (`pipeline.pupil.angles`, 32 by default), else the
   definition's. What isn't named is not recorded: reprocessing the recording (its videos, settings
   and calibration) makes it again.

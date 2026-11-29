@@ -297,13 +297,16 @@ about 0.05 ms in the first pass and 0.1 ms in the refined pupil for a 400 × 310
 |---|---|
 | **From** | the core |
 | **Reads** | eye image · approximate pupil center and size (can use: `oi/pupil_approx/center`, `oi/pupil_approx/size`; without them, the stage makes its own first pass) · the eye model (its pixel size, for the iris's radius), the head and the slip (where the globe is: the pixel size at the eye, for the smallest pupil in mm) · the rig: the pixel size before a calibration |
-| **Produces** | pupil center (`oi/pupil/center`), area (`oi/pupil/size`), ellipse (`oi/pupil/ellipse`), radial contour (`oi/pupil/contour`) |
+| **Produces** | pupil center (`oi/pupil/center`), area (`oi/pupil/size`), ellipse (`oi/pupil/ellipse`), radial contour (`oi/pupil/contour`), fitted shape (`oi/pupil/shape`) |
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
 | `pipeline.pupil.threshold` (**per eye**) | 60 gray level | 0–255 | Pixels darker than this are pupil. |
 | `pipeline.pupil.min_radius` (**per eye**) | 0.1788 mm | 0.05–20 | Smallest pupil radius accepted, in mm at the eye (4 px at 0.0447 mm a pixel, the scale the defaults were made at). The largest is the iris's (above). |
 | `pipeline.pupil.angles` | 32 | 4–max | Number of angles of the radial shape. |
+| `pipeline.pupil.harmonics` | 3 | 1–7 | Harmonics of the pupil's fitted shape after the center's: orders 2 up to this +1 (2: the ellipse, 3: an egg shape, 4: squarer). More follow the edge closer and ask more of it. |
+| `pipeline.pupil.harmonics_prior` | 0.8 | 0–1000 | How strongly the fitted shape is pulled toward round: the weight on the ellipse (order 2), against 1 for each ray that saw the edge (per 32 angles). Higher orders weigh more, by `harmonics_decay`. The center and the size are not pulled. 0: no pull. |
+| `pipeline.pupil.harmonics_decay` | 4 | 0–12 | How fast the pull toward round grows with the order: the weight at order 2 times (order / 2) to this power. 4: the spread each order may have falls as 1 / order², the most a convex curve allows; 0: every order pulled alike. |
 | `pipeline.pupil.glint_level` | 230 gray level | 0–256 | Pixels this bright are glints: the pupil edge behind them is unseen. |
 | `pipeline.pupil.blur` (**per eye**) | 0 px (profile *Varjo headset*: 4) | 0–10 | Smoothing before the pupil threshold, for grainy images: the radius of a binomial kernel (about a Gaussian of σ = √(radius / 2) px). 0: none. Glints are still found on the image as it is. A subject parameter: while it changes, the eye shows what the threshold selects on the image smoothed. |
 

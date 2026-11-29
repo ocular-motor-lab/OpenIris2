@@ -16,6 +16,7 @@
 #include "openiris/rig.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/pupil.hpp"
+#include "openiris/pupil_shape.hpp"
 #include "openiris/smoothing.hpp"
 
 namespace oi {
@@ -1158,6 +1159,18 @@ void declare_pupil_settings(Settings& s, PupilHandles& h) {
   h.edge_tolerance = declare_pupil_edge_tolerance(s);
   h.angles = Param<int>{s.declare_int("pipeline.pupil.angles", 32, 4, kMaxRadialAngles, "",
                                       "Number of angles of the radial shape.")};
+  h.harmonics = Param<int>{s.declare_int("pipeline.pupil.harmonics", 3, 1, kMaxShapeTerms, "",
+                                         "Harmonics of the pupil's fitted shape after the center's: orders 2 up to this +1 "
+                                         "(2: the ellipse, 3: an egg shape, 4: squarer). More follow the edge closer and "
+                                         "ask more of it.")};
+  h.harmonics_prior = Param<double>{s.declare_double("pipeline.pupil.harmonics_prior", PupilShapePrior{}.order2, 0.0, 1000.0, "",
+                                                     "How strongly the fitted shape is pulled toward round: the weight on the ellipse (order 2), "
+                                                     "against 1 for each ray that saw the edge (per 32 angles). Higher orders weigh more, by "
+                                                     "pipeline.pupil.harmonics_decay. The center and the size are not pulled. 0: no pull.")};
+  h.harmonics_decay = Param<double>{s.declare_double("pipeline.pupil.harmonics_decay", PupilShapePrior{}.exponent, 0.0, 12.0, "",
+                                                     "How fast the pull toward round grows with the order: it is the weight at order 2 times "
+                                                     "(order / 2) to this power. 4: the spread each order may have falls as 1 / order², the "
+                                                     "most a convex curve allows; 0: every order pulled alike.")};
   h.glint_level = Param<double>{s.declare_double("pipeline.pupil.glint_level", 230, 0, 256, "gray level",
                                                  "Pixels this bright are glints: the pupil edge behind them is unseen.")};
 }
@@ -1240,9 +1253,12 @@ class PupilCentroidStage : public Stage {
     size_ = d.provide<out::PupilSize>("Area.");
     ellipse_ = d.provide<out::PupilEllipse>("The ellipse with the area's first and second moments.");
     contour_ = d.provide<out::PupilContour>("Radial shape, NaN where unseen.");
+    shape_ = d.provide<out::PupilShape>("A few harmonics of the radius about a fitted center: the edge as a smooth closed curve.");
     // On the eye all the time (UI-SPEC 8.2): the outline in the logo's lime, dots where unseen,
     // and the center in its red (the PI, 2026-11-17).
     d.overlay({.kind = OverlayMark::Kind::Contour, .output = "oi/pupil/contour", .field = "contour", .color = 0xD7DF23FFu});
+    d.overlay({.kind = OverlayMark::Kind::Shape, .output = "oi/pupil/shape", .field = "center", .size = "radius", .color = 0x4FC3F7FFu,
+               .cosines = "cosines", .sines = "sines"});
     d.overlay({.kind = OverlayMark::Kind::Cross, .output = "oi/pupil/center", .field = "center", .color = 0xE53935FFu,
                .missing = "Pupil not found"});
   }
@@ -1267,6 +1283,20 @@ class PupilCentroidStage : public Stage {
     c.contour.origin = {m.cx, m.cy};
     c.contour.count = std::clamp(m.angles, 0, static_cast<int>(c.contour.radii.size()));
     std::copy_n(m.radii.begin(), c.contour.count, c.contour.radii.begin());
+    // The shape fitted to those radii (D534). Measured where the pupil was and enough of its edge was seen.
+    const PupilShapeFit fit = m.good() ? fit_pupil_shape(m.cx, m.cy, m.radii.data(), m.angles, p.harmonics, p.shape_prior) : PupilShapeFit{};
+    auto& s = v.write(shape_, m.good() && !fit.fitted ? Status::Failed : m.status, m.quality);
+    if (fit.fitted) {
+      s.center = fit.center;
+      s.radius = fit.radius;
+      s.gap = fit.gap;
+      const int used = std::clamp(fit.terms, 0, static_cast<int>(s.cosines.values.size()));
+      s.cosines.count = s.sines.count = used;
+      for (int k = 0; k < used; ++k) {
+        s.cosines.values[static_cast<std::size_t>(k)] = static_cast<float>(fit.a[static_cast<std::size_t>(k)]);
+        s.sines.values[static_cast<std::size_t>(k)] = static_cast<float>(fit.b[static_cast<std::size_t>(k)]);
+      }
+    }
   }
 
  private:
@@ -1287,6 +1317,7 @@ class PupilCentroidStage : public Stage {
   Out<out::PupilSize> size_;
   Out<out::PupilEllipse> ellipse_;
   Out<out::PupilContour> contour_;
+  Out<out::PupilShape> shape_;
   IrisRadiusOf iris_px_;
 };
 
@@ -1300,6 +1331,8 @@ PupilParams PupilHandles::read(const SettingsSnapshot& s, Eye eye, double mm_per
   p.blur = s.get(blur[e]);
   p.edge_tolerance = s.get(edge_tolerance[e]);
   p.angles = s.get(angles);
+  p.harmonics = s.get(harmonics);
+  p.shape_prior = {.order2 = s.get(harmonics_prior), .exponent = s.get(harmonics_decay)};
   p.glint_level = s.get(glint_level);
   return p;
 }

@@ -3,6 +3,7 @@
 
 #include "openiris/measures.hpp"
 #include "openiris/pipeline.hpp"
+#include "openiris/pupil_shape.hpp"
 
 namespace oi {
 
@@ -11,6 +12,8 @@ struct PupilParams {
   double min_radius = 4;  ///< px: the smallest pupil accepted
   double max_radius = 80; ///< px: how far the rays look (the pupil step: the iris's radius, iris_radius_px)
   int angles = 32;        ///< Radial shape angles.
+  int harmonics = 3;      ///< Harmonics of the fitted shape after the center's: orders 2 to harmonics + 1 (pupil_shape.hpp).
+  PupilShapePrior shape_prior;  ///< Their prior: the weight at order 2 and how it grows with the order.
   double glint_level = 230;
   int coarse_step = 4;    ///< Grid step of the approximate search.
   /// Smoothing before the threshold: a binomial kernel's radius, px (smoothing.hpp); 0: none. The
@@ -31,6 +34,9 @@ struct PupilHandles {
   EyeParam<int> blur;
   EyeParam<double> edge_tolerance;
   Param<int> angles;
+  Param<int> harmonics;
+  Param<double> harmonics_prior;
+  Param<double> harmonics_decay;
   Param<double> glint_level;
   /// The settings as the algorithms take them: `min_radius` is in mm at the eye, in pixels by `mm_per_px` (eye_scale: NaN, no scale: 1 px, the
   /// least it ever was).

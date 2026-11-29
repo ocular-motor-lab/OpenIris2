@@ -31,6 +31,7 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 | [`oi/pupil/center`](oi/pupil/center.json) | Pupil center | center (point) *(stable)* |
 | [`oi/pupil/size`](oi/pupil/size.json) | Pupil size | area (px² of the original image) *(stable)* |
 | [`oi/pupil/contour`](oi/pupil/contour.json) | Pupil contour | contour (radial, 32 angles) |
+| [`oi/pupil/shape`](oi/pupil/shape.json) | Pupil shape | center (point), radius, cosines and sines (vectors: harmonics of the radius, orders 2 up), gap (deg): the edge fitted as a closed curve, D534 |
 | [`oi/pupil/ellipse`](oi/pupil/ellipse.json) | Pupil ellipse | ellipse |
 | [`oi/glints`](oi/glints.json) | Glints | list of: position, size (area, px²); one for each light that reaches the eye, slot k is light k when the lights are known *(stable)* |
 | [`oi/eyelids/opening`](oi/eyelids/opening.json) | Eye opening | upper, lower, opening |
@@ -178,7 +179,7 @@ and a test checks it ([D524](../decisions/524-every-column-says-its-unit-and-its
 | `euler` | three angles, about the z, y and x axes, applied in that order (Fick, intrinsic) | `_z`, `_y`, `_x` columns |
 | `ellipse` | center, major and minor axes (full lengths), angle | 5 columns |
 | `radial` | origin and N radii at equally spaced angles, NaN where unseen | `_origin_x`, `_origin_y`, `_count` and N numbered columns `_radii_1`…, when the record list names the output |
-| `vector` | up to N numbers and a count, no geometry: a feature vector such as a network's embedding, whose meaning comes from the model that made it | `_count` and N numbered columns, when the record list names the output |
+| `vector` | up to N numbers and a count, no geometry: a feature vector such as a network's embedding, whose meaning comes from the model that made it | `_count` and N numbered columns, when the record list names the output; a vector that says `"small": true` (the pupil shape's harmonics, up to 7 numbers) goes with a wildcard too |
 | `polygon` | up to N points and a count | `_count` and `_1_x`, `_1_y`, `_2_x`… for N points, when the record list names the output |
 | `list` | up to `max` items, each with the `item` fields | numbered columns (`glints_1_position_x`…), NaN when unused |
 

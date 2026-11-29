@@ -15063,6 +15063,34 @@ class App {
         if (!std::isnan(radii[static_cast<std::size_t>(i)])) continue;
         dl->AddCircleFilled(map.to_screen(o.x + r * std::cos(angle(i)), o.y + r * std::sin(angle(i))), 1.2f, unseen);
       }
+    } else if (kind == "shape" && f->type == oi::FieldType::Point) {
+      // The fitted pupil shape (oi/pupil/shape): r(θ) = radius + Σ (cosines cos kθ + sines sin kθ), orders 2 up, drawn closed about its center.
+      const oi::Point o = point_at(value->data, *f);
+      const double r0 = number_of(m.value("size", ""));
+      auto terms_of = [&](const std::string& name) {
+        std::vector<float> t;
+        const oi::FieldDef* vf = name.empty() ? nullptr : oi::find_field(*def, name);
+        if (!vf || vf->type != oi::FieldType::Vector) return t;
+        std::int32_t k = 0;
+        std::memcpy(&k, value->data + vf->offset + vf->count_offset, sizeof k);
+        t.resize(static_cast<std::size_t>(std::clamp<std::int32_t>(k, 0, vf->capacity)));
+        std::memcpy(t.data(), value->data + vf->offset + vf->data_offset, sizeof(float) * t.size());
+        return t;
+      };
+      const std::vector<float> ca = terms_of(m.value("cosines", "")), sa = terms_of(m.value("sines", ""));
+      if (std::isnan(o.x) || std::isnan(o.y) || std::isnan(r0)) return;
+      constexpr int kAngles = 96;
+      std::vector<ImVec2> pts;
+      for (int i = 0; i < kAngles; ++i) {
+        const double t = oi::kTwoPi * i / kAngles;
+        double r = r0;
+        for (std::size_t k = 0; k < std::min(ca.size(), sa.size()); ++k) {
+          const double order = static_cast<double>(k + 2);
+          r += ca[k] * std::cos(order * t) + sa[k] * std::sin(order * t);
+        }
+        pts.push_back(map.to_screen(o.x + r * std::cos(t), o.y + r * std::sin(t)));
+      }
+      closed(pts);
     } else if (kind == "ellipse" && f->type == oi::FieldType::Ellipse) {
       oi::Ellipse el;
       std::memcpy(&el, value->data + f->offset, sizeof el);
