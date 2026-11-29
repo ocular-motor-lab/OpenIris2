@@ -16,6 +16,7 @@
 #include <nlohmann/json.hpp>
 
 #include "openiris/eye_model.hpp"
+#include "openiris/eye_model_fit.hpp"
 #include "openiris/eye_places.hpp"
 #include "openiris/playback.hpp"
 #include "openiris/component_catalog.hpp"
@@ -152,6 +153,39 @@ TEST_CASE("rig: a light reaches an eye when the eye is within its beam; an eye's
   // None, and the numbers are the lights' own, not their order among those that reach: the first light of the right eye above is light 1.
   CHECK(lights_reaching({}, 0).empty());
   CHECK(lights_reaching(lights, 1).front() == 1);
+}
+
+TEST_CASE("rig: what predicts an eye's glints (the fit, the calibrations) takes the lights that reach that eye, the set the glint step looks for (D531)") {
+  const std::vector<RigLight> lights = {light_aimed_at(40, -40, 10, aim_place(AimAt::LeftEye)), light_aimed_at(40, 40, 10, aim_place(AimAt::RightEye)),
+                                        light_aimed_at(300, 0, 80, aim_place(AimAt::Between))};
+  // The lights themselves, in the rig's order, are those lights_reaching numbers.
+  for (const int eye : {0, 1}) {
+    const std::vector<int> numbers = lights_reaching(lights, eye);
+    const std::vector<RigLight> own = reaching_lights(lights, eye);
+    REQUIRE(own.size() == numbers.size());
+    for (std::size_t n = 0; n < own.size(); ++n) CHECK(own[n] == lights[static_cast<std::size_t>(numbers[n])]);
+  }
+  CHECK(reaching_lights({}, 0).empty());
+  // The fit's lights for an eye: the right eye's light is not one of the left eye's.
+  Rig rig;
+  rig.cameras.resize(1);
+  rig.shared.lights = lights;
+  rig.cameras[0].lights = lights;
+  EyeView view = eye_view(rig.camera(0), 0);
+  view.camera = 0;
+  EyeView right_view = eye_view(rig.camera(0), 1);
+  right_view.camera = 0;
+  const Pose head;
+  const std::vector<Vec3> left = eye_fit::lights_for(rig, 0, view, head, view.rig_camera);
+  const std::vector<Vec3> right = eye_fit::lights_for(rig, 1, right_view, head, view.rig_camera);
+  CHECK(left.size() == 2);   // lights 1 and 3
+  CHECK(right.size() == 2);  // lights 2 and 3
+  CHECK_THAT(left[0].y, WithinAbs(-40, 1e-9));
+  CHECK_THAT(right[0].y, WithinAbs(40, 1e-9));
+  // No light reaches the eye: a light at the camera, as with no lights.
+  rig.cameras[0].lights = {lights[1]};
+  rig.shared.lights = {lights[1]};
+  CHECK(eye_fit::lights_for(rig, 0, view, head, view.rig_camera).size() == 1);
 }
 
 TEST_CASE("rig: a rig has at most kMaxLights lights, the room the glints have") {

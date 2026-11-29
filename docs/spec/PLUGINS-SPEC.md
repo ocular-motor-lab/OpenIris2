@@ -2079,7 +2079,10 @@ not. The glint step's number of glints follows the lights: an eye has one for ea
 expects it, is within the light's beam, the angle about its axis where its intensity is half), however many lights the rig has (at most 32), and a light
 that doesn't reach the eye is not looked for in the pattern and not recorded (its `max_count` is the number of bright spots kept only where no light is known).
 The engine's prediction of where each of those lights' glint is uses the lights' places; a light that no spot answers has no glint (the pattern matcher takes it
-so). *Not done:* the eye model's fit and the calibrations still take every light of the rig as a candidate for the glint they predict.
+so). The eye model's fit and the calibrations take the same lights, those that reach the eye, as candidates for the glint they predict (`reaching_lights`), and the
+eye model keeps the lights it was fitted with (`lights_mm`); while following the head, a step that finds the set now differs in number from the calibration's says so once in the log.
+The set belongs to the rig: worked out when the rig changes (profile load, any `rig.*`), from the typical head's eye centers, never from a frame's head pose; a rig edited while
+tracking changes the columns of the next recording and the field list of a stream when it restarts, never a recording under way ([D531](../decisions/531-the-lights-that-reach-an-eye-are-the-rigs-and-fixed-for-a-recording.md)).
 [D277](../decisions/277-lights-change-while-tracking.md)
 
 ### 8.10 What a calibration reads

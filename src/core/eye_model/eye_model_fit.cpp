@@ -381,10 +381,10 @@ bool gaze_of(const Eye3D& eye, const std::vector<Vec3>& lights, bool glints, con
 
 Camera camera_for(const EyeView& view, const Pose& head) { return view.rig_camera.in(inverse(head)); }
 
-std::vector<Vec3> lights_for(const Rig& rig, const EyeView& view, const Pose& head, const Camera& camera) {
+std::vector<Vec3> lights_for(const Rig& rig, int eye, const EyeView& view, const Pose& head, const Camera& camera) {
   std::vector<Vec3> lights;
   const Pose head_from_rig = inverse(head);
-  for (const RigLight& l : rig.camera(view.camera).lights) lights.push_back(head_from_rig(Vec3{.x = l.x, .y = l.y, .z = l.z}));
+  for (const RigLight& l : reaching_lights(rig.camera(view.camera).lights, eye)) lights.push_back(head_from_rig(Vec3{.x = l.x, .y = l.y, .z = l.z}));
   return lights_or_camera(std::move(lights), camera);
 }
 

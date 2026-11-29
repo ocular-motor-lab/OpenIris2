@@ -171,7 +171,7 @@ class SlipEstimatorStage : public FrameSetStage {
       // As the eye model follows it: the eye where the calibration found it, through the rig's pinhole.
       EyeView view = eye_view(rig->camera(first.camera), places_[i]);
       view.camera = first.camera;
-      const SlipGeometry geometry = slip_geometry(view, rig->camera(view.camera).lights, m.eye.shape);
+      const SlipGeometry geometry = slip_geometry(view, reaching_lights(rig->camera(view.camera).lights, static_cast<int>(i)), m.eye.shape);
       if (!geometry.exact) continue;
       const Json& seen = ev["center_seen_px"];
       if (!eye_center_from_image(view.rig_camera, seen.value("x", kNaN), seen.value("y", kNaN), places_[i].x, then_[i])) {

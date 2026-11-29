@@ -475,6 +475,12 @@ std::vector<int> lights_reaching(const std::vector<RigLight>& lights, int eye) {
   return out;
 }
 
+std::vector<RigLight> reaching_lights(const std::vector<RigLight>& lights, int eye) {
+  std::vector<RigLight> out;
+  for (const int k : lights_reaching(lights, eye)) out.push_back(lights[static_cast<std::size_t>(k)]);
+  return out;
+}
+
 AimAngles aim_angles(const Vec3& from, const Vec3& at) {
   AimAngles a;
   const double fx = at.x - from.x, fy = at.y - from.y, fz = at.z - from.z;

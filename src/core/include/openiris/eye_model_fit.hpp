@@ -132,8 +132,8 @@ bool gaze_of(const Eye3D& eye, const std::vector<Vec3>& lights, bool glints, con
 /// rig's (its lens never fitted: PLUGINS-SPEC 8.14).
 Camera camera_for(const EyeView& view, const Pose& head);
 
-/// The lights (the rig's), in the frame of the head at `head`; none: a light at the camera.
-[[nodiscard]] std::vector<Vec3> lights_for(const Rig& rig, const EyeView& view, const Pose& head, const Camera& camera);
+/// The lights that reach eye `eye` (the rig's, reaching_lights: the set the glint step searches for), in the frame of the head at `head`; none: a light at the camera.
+[[nodiscard]] std::vector<Vec3> lights_for(const Rig& rig, int eye, const EyeView& view, const Pose& head, const Camera& camera);
 
 /// The eye of the model in effect for eye `e` (the head's frame as its calibration found it), if
 /// it has one on the same input.
