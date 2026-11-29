@@ -354,6 +354,8 @@ setting  recording.keep_free_mb  type  int
 setting  recording.keep_free_mb  units  MB
 setting  recording.participant
 setting  recording.participant  type  text
+setting  recording.raw_video
+setting  recording.raw_video  type  bool
 setting  recording.session_name
 setting  recording.session_name  type  text
 setting  remote.bind

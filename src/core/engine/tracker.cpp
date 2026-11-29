@@ -249,7 +249,7 @@ Tracker::Tracker() {
                         "recording), so its files close whole instead of being cut off by a full disk. MB is 1,048,576 bytes.");
   // The settings promised (#62, docs/interfaces.md): their names, types, units and choices only grow.
   for (const char* path : {"recording.folder", "recording.session_name", "recording.participant", "recording.keep_free_mb",
-                           "profiles.folder"}) {
+                           "profiles.folder", "recording.raw_video"}) {
     settings_.mark(path, Mark::Stable);
   }
 

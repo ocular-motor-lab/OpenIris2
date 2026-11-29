@@ -2,7 +2,7 @@
 
 # The stable settings
 
-These 9 settings are **stable**: a later version keeps their name, type and units ([what is promised](../../interfaces.md)). Their *default*, *range* and *help* may change, and the release notes say when. Every other setting is `changing`: a profile that sets one may need an update after an upgrade. Set and read them with `settings.set` and `settings.get` ([Script the engine](../user/script-the-engine.md)); `settings.describe` lists every setting with its mark.
+These 10 settings are **stable**: a later version keeps their name, type and units ([what is promised](../../interfaces.md)). Their *default*, *range* and *help* may change, and the release notes say when. Every other setting is `changing`: a profile that sets one may need an update after an upgrade. Set and read them with `settings.set` and `settings.get` ([Script the engine](../user/script-the-engine.md)); `settings.describe` lists every setting with its mark.
 
 | Setting | Type | Units | Default | Can change | What it does |
 |---|---|---|---|---|---|
@@ -10,6 +10,7 @@ These 9 settings are **stable**: a later version keeps their name, type and unit
 | `recording.folder` | text | – | `~/OpenIris2` | at any time | Where sessions are saved. |
 | `recording.keep_free_mb` | int | MB | `1000` | at any time | A recording stops by itself when its disk has less free than this (or than ten seconds of recording), so its files close whole instead of being cut off by a full disk. MB is 1,048,576 bytes. Range 0 to 100000000. |
 | `recording.participant` | text | – | `""` | at any time | Who is recorded (an ID such as P012). Starts the recording's folder name, and is saved with it. |
+| `recording.raw_video` | bool | – | `true` | at any time | Record the raw frames of every camera. |
 | `recording.session_name` | text | – | `""` | at any time | Name of the next session (a date and time is added); empty: "session". |
 | `remote.bind` | text | – | `127.0.0.1` | only while idle (nothing running) | Address to listen on. 127.0.0.1: this computer only. 0.0.0.0: every network interface (anyone who can connect controls the tracker). |
 | `remote.enabled` | bool | – | `true` | only while idle (nothing running) | Accept remote control (JSON-RPC over TCP). |
