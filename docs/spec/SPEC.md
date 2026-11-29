@@ -744,8 +744,8 @@ and eye, the first step to read its past through the core's window
   nothing produces is not promised. [D520](../decisions/520-the-columns-beside-the-values-record-only-what-needs-the-images.md)
 - **Quality** from 0 to 1, when the stage can estimate it and the output's definition says what
   it means. Recorded as a column only when the definition says so: the pupil's center (how much of
-  its edge was seen), the embedding's, the skin's, and each eye's angles and both together (1,
-  or less when a reduced model stood in for a missing input).
+  its edge was seen), the embedding's, the skin's, and both eyes' angles together (1, or less when a reduced model
+  stood in for a missing input: the lowest of the eyes').
 - **What a recording carries beside the values** (the columns that are not measurements: status,
   quality, labels, counts) follows one rule. **Recorded:** only what needs the frame's images or the
   live run, so a reader cannot rebuild it: status and the qualities above. **Once, not in every row:** what
