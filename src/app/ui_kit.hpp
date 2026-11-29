@@ -46,6 +46,8 @@ inline constexpr ImU32 kRightLight = rgb(0xFFC496);
 inline constexpr ImU32 kBoth = rgb(0xF2F2F2);
 // A panel's other lines (the head's angles, an output's numbers), in turn: none an eye's color.
 inline constexpr ImU32 kLines[] = {rgb(0x2DD4BF), rgb(0xF472B6), rgb(0xA78BFA)};  // teal, pink, violet
+// The rig's lights (the cameras are kGood, the green).
+inline constexpr ImU32 kLight = rgb(0xFFD43B);
 // Calibration's steps and procedures in the Data pipeline (UI-SPEC 4).
 inline constexpr ImU32 kCalibration = rgb(0xA78BFA);  // violet: the accent is the logo's lime
 // Models in the Data pipeline (the PI, 2026-11-19: "a slightly different color"): their ports,
