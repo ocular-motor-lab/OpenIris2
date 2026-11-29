@@ -662,7 +662,7 @@ TEST_CASE("gaze.pupil before a grid: one target places an average eye's map (PLU
     INFO(column);
     CHECK(std::find(names.begin(), names.end(), column) == names.end());
   }
-  for (const char* column : {"left_eye_angles_quality", "right_eye_angles_quality", "gaze_conjugate_angles_quality"}) {
+  for (const char* column : {"gaze_conjugate_angles_quality"}) {
     INFO(column);
     const auto it = std::find(names.begin(), names.end(), column);
     REQUIRE(it != names.end());
@@ -778,10 +778,11 @@ TEST_CASE("the gaze's range is kept in the record and the basis is not a column;
   CHECK(grid.to_json() == Json{{"h", {-10.0, 10.0}}, {"v", {-10.0, 10.0}}});
   const GazeRange none;
   CHECK(none.to_json().is_null());
-  // Neither each eye's angles nor both together has a basis, and each eye's has a quality that says what a fallback is.
+  // Neither each eye's angles nor both together has a basis; both together has a quality that says what a fallback is, each eye's none (no more columns).
   for (const OutputDef* def : {&out::EyeAngles::def(), &out::GazeConjugateAngles::def()}) {
     INFO(def->id);
     for (const auto& f : def->fields) CHECK(f.id != "basis");
-    CHECK_FALSE(def->quality.empty());
   }
+  CHECK(out::EyeAngles::def().quality.empty());
+  CHECK_FALSE(out::GazeConjugateAngles::def().quality.empty());
 }

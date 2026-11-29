@@ -118,7 +118,7 @@ camera on it) adds its number after the eye: `left_2_pupil_center_x`, `left_2_vi
 | `oi/eye/angles`, `h` | `left_eye_angles_h` |
 | `oi/eye/angles`, `t` (the third Fick angle) | `left_eye_angles_t` |
 | `oi/eye/angles`, `listing_torsion` | `left_eye_angles_listing_torsion` |
-| `oi/eye/angles`, its quality | `left_eye_angles_quality` |
+| `oi/gaze/conjugate_angles`, its quality (1, below 1 with a fallback) | `gaze_conjugate_angles_quality` |
 | `oi/eye/orientation`, `quaternion.w` | `left_eye_orientation_quaternion_w` |
 | `oi/gaze/conjugate_angles`, `h` (both eyes together, in the head) | `gaze_conjugate_angles_h` |
 | `oi/gaze/vergence`, `h` (left against right) | `gaze_vergence_h` |
@@ -143,7 +143,7 @@ each column (`step`).
   `cut_short` when a step that reads over time had less of its window than it declared, at a
   recording's end or after a seek, PLUGINS-SPEC 23.4), then
   `…_quality` when the output's definition says what its quality means (the pupil center: the
-  fraction of its edge seen; each eye's angles and both together: 1, below 1 with a fallback model, a
+  fraction of its edge seen; both eyes' angles together: 1, below 1 with a fallback model, a
   lost glint), then its fields, in the units of its definition.
 - **What a recording carries beside the values** is only what needs the frame's images or the live run
   ([SPEC 10.7](spec/SPEC.md#107-status-and-quality)). Not columns: a list's count (the items that are not

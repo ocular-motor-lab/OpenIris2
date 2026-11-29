@@ -1579,8 +1579,9 @@ tracker's gaze, OMLAB-SPEC 5.1), `average` (an average eye placed by one target)
 (`{"h": [min, max], "v": [min, max]}`, each eye's on its own targets, lopsided with parallax, 8.12, kept when one
 target moves it), for a fitted or taught model; an average, by-hand or by-the-iris model has no range. And
 **fallback** (a reduced model standing in for an optional input that is missing) is the **quality** of
-`oi/eye/angles` and of both eyes together: 1 with every input, below 1 with a fallback (its left-out error
-relative to the full model's). [D520](../decisions/520-the-columns-beside-the-values-record-only-what-needs-the-images.md) (revises [D77](../decisions/077-one-label-for-how-gaze-was-made.md))
+both eyes together (`oi/gaze/conjugate_angles`, the lowest of the eyes'): 1 with every input, below 1 with a
+fallback (its left-out error relative to the full model's). Each eye's own quality stays in the sample for the
+steps and is not a column. [D520](../decisions/520-the-columns-beside-the-values-record-only-what-needs-the-images.md) (revises [D77](../decisions/077-one-label-for-how-gaze-was-made.md))
 
 
 **The portrait** (`render_eye_portrait`, `eye_portrait.hpp`; the Eye model tab shows it under the drawing): both eyes of the population from the front, drawn by the
