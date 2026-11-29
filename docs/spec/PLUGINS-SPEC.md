@@ -2934,6 +2934,31 @@ not in the live object class; the source stays the source of frames. [D288](../d
 A camera has two branches on purpose: `source.<type>.camera<N>.*` is the device, `rig.camera<N>.*` is where it is and how it
 sees. Nothing is copied between them.
 
+**Standard settings** ([D538](../decisions/538-standard-settings-the-core-declares-what-components-share.md)). What every camera of
+every source has is declared by the core (`standard_settings.hpp`), not by each source: a source says which it offers and its limits
+(`FrameSource::frame_rate_limits()`, `camera_controls(camera)`; `declare_source_settings` declares them beside the source's own extras
+from `declare_settings`), and the core reads the values back (`read_camera_values`, `read_frame_rate`). A setting declared from a
+standard says which (`ParamDesc::standard`, in `settings.describe`) and is `stable`: what is common to a kind of component is what is
+promised. The name, type, units, help and named values are the core's; the range and the default are the source's.
+
+| Standard | Setting | Type, units | Named value |
+|---|---|---|---|
+| `source.frame_rate` | `source.<type>.frame_rate` | double, Hz | 0: the source's own rate |
+| `camera.device` | `source.<type>.camera<N>.device` | int | none: the device's number in the system's list, from 0 (camera N starts at N) |
+| `camera.roi.x`, `.y`, `.width`, `.height` | `...camera<N>.roi.x` ... | int, px | x, y −1: centered; width, height 0: the whole sensor |
+| `camera.size.width`, `.height` | `...camera<N>.size.width` ... | int, px | none: what to ask for, the camera gives the nearest |
+| `camera.exposure` | `...camera<N>.exposure` | double, ms | 0: as long as the frame rate allows |
+| `camera.gain` | `...camera<N>.gain` | double, dB | none |
+
+A named value is offered where the source's range reaches it. A camera offers a window (Spinnaker, the simulators), a size (a webcam), both
+or neither. **A serial number is an extra** of a source whose devices have one (`source.spinnaker.camera<N>.serial`): when it is not empty
+it names the physical device and wins; the source writes `device` to match the camera it found, and a person's change of `device`
+(from the app or a remote client) clears the serial, so a number never disagrees with a serial left behind. The webcam is a camera like
+the others (`source.webcam.camera0.device`, `.size.width|height`, `source.webcam.frame_rate`). **The calibrations' grid is a standard
+too** (`calibration_grid.hpp`): `targets`, `amplitude`, `aspect`, `settle` and `collect`, under each calibration component's prefix, which
+gives the counts it can fit on and its defaults, and also `stable`. Stages and analysis have none: nothing there shares a meaning; a test
+holds the convention that a `blur` is an int in px.
+
 **What goes**
 
 - **The source's offers:** there are none. `FrameSource` has no `camera_rig()`, `rig_shared()`, `camera_key()`, `rig_key()` or

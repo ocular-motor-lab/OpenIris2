@@ -13566,13 +13566,6 @@ class App {
 
   // ---- The Cameras tab (UI-SPEC 5.2) ----
 
-  /// Where a camera's controls live, if the source has them (UI-SPEC 5.2):
-  /// source.<name>.camera<N>.roi.x|y|width|height, .exposure, .gain.
-  std::string camera_prefix(int camera) {
-    const std::string p = "source." + stats_.source + ".camera" + std::to_string(camera) + ".";
-    return client_->settings()->index_of(p + "roi.x") >= 0 || client_->settings()->index_of(p + "exposure") >= 0 ? p : std::string();
-  }
-
   void draw_cameras_view(const std::vector<oi::FrameRef>& frames, const oi::SampleRef& sample) {
     const auto views = views_list();
     const auto mapping = first_views(views);
@@ -13598,7 +13591,6 @@ class App {
       const int sensor_w = c < cams.size() && cams[c].width > 0 ? cams[c].width : roi.x + roi.width;
       const int sensor_h = c < cams.size() && cams[c].height > 0 ? cams[c].height : roi.y + roi.height;
       const oi::Rect sensor{0, 0, sensor_w, sensor_h};
-      const std::string prefix = camera_prefix(static_cast<int>(c));
       const auto roi_g = roi_group(static_cast<int>(c));  // the source's rectangle on this camera
       const bool has_roi = roi_g != nullptr;
       if (c % per_row != 0) ImGui::SameLine(0, gap);
@@ -13780,7 +13772,7 @@ class App {
           }
           ImGui::EndTable();
         }
-        if (prefix.empty()) ui::caption("%s", fs::path(c < cams.size() ? cams[c].name : "").filename().string().c_str());
+        if (mine.empty() && !has_roi) ui::caption("%s", fs::path(c < cams.size() ? cams[c].name : "").filename().string().c_str());
       }
       ImGui::PopID();
       ImGui::EndGroup();
@@ -13813,10 +13805,10 @@ class App {
   /// Under the row of a camera's exposure or gain (the source's setting, what was requested): what the camera
   /// applied, when it isn't that (PLUGINS-SPEC 8.15). Nothing where the camera can't say or applied what was asked.
   void draw_applied_beside(const oi::ParamDesc& d, const oi::Value& requested, const oi::CameraReport& report) {
-    const bool exposure = d.path.size() > 9 && d.path.compare(d.path.size() - 9, 9, ".exposure") == 0;
-    const bool gain = d.path.size() > 5 && d.path.compare(d.path.size() - 5, 5, ".gain") == 0;
+    const bool exposure = d.standard == "camera.exposure";  // the standards, D538: any source's
+    const bool gain = d.standard == "camera.gain";
     const double* asked = std::get_if<double>(&requested);
-    if (!(exposure || gain) || !asked || d.path.rfind("source.", 0) != 0) return;
+    if (!(exposure || gain) || !asked) return;
     const double applied = exposure ? report.exposure_ms : report.gain_db;
     if (!(exposure ? oi::exposure_differs(*asked, applied) : oi::gain_differs(*asked, applied))) return;
     ImGui::TableNextRow();

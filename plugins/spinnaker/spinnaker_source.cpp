@@ -89,6 +89,7 @@ class SystemHandle {
 
 struct CameraSettings {
   std::string serial;
+  int device = 0;  // its number in the list Spinnaker gives; the serial wins when it is not empty
   int roi_x = -1, roi_y = -1, width = 720, height = 450;
   double exposure_ms = 0;  // 0: as long as the frame rate allows
   double gain_db = 9;
@@ -119,8 +120,9 @@ class SpinnakerSource : public FrameSource {
     for (int c = 0; c < planned_cameras(); ++c) {
       const std::string p = "source.spinnaker.camera" + std::to_string(c) + ".";
       const std::string serial = get<std::string>(p + "serial", "");
+      const int w = get<int>(p + "roi.width", 720), h = get<int>(p + "roi.height", 450);  // 0: the whole sensor, known when it opens
       out.push_back({"Teledyne camera " + std::to_string(c) + (serial.empty() ? "" : " " + serial), FrameRole::Eye,
-                     get<int>(p + "roi.width", 720), get<int>(p + "roi.height", 450), rate, false, CameraClock::Hardware});
+                     w > 0 ? w : 720, h > 0 ? h : 450, rate, false, CameraClock::Hardware});
     }
     return out;
   }
@@ -150,50 +152,31 @@ class SpinnakerSource : public FrameSource {
     return {EyeRegion{0, {}, {}}, EyeRegion{-1, {}, {}}};
   }
 
+  // The extras: which camera leads, and each camera's serial number. The frame rate and each camera's device, window, exposure and gain
+  // are the standards (D538), said below.
   void declare_settings(Settings& settings) override {
     settings_ = &settings;
-    settings.declare_double("source.spinnaker.frame_rate", 500, 1, 2000, "Hz",
-                            "Frames per second of every camera. Smaller images, shorter ones especially, allow more.", Live::Idle);
     settings.declare_choice("source.spinnaker.leader", "camera 0", spinnaker::leader_choices(),
                             "With several cameras: the one that runs on its own clock and triggers all the others (any "
                             "camera can, they're wired the same). One of the cameras used.",
                             Live::Idle);
     for (int c = 0; c < kMaxSpinCameras; ++c) {
-      const std::string p = "source.spinnaker.camera" + std::to_string(c) + ".";
-      settings.declare_text(p + "serial", "",
-                            "Serial number of this camera (empty: the order Spinnaker lists them; filled in when it opens).");
-      for (const char* edge : {"x", "y"}) {
-        ParamDesc e;
-        e.path = p + "roi." + edge;
-        e.type = ParamType::Int;
-        e.default_value = std::int64_t{-1};
-        e.min = -1;
-        e.max = 10000;
-        e.units = "px";
-        e.help = std::string("Hardware region of interest: ") + (edge[0] == 'x' ? "left" : "top") +
-                 " edge on the sensor (-1: centered). Moves while tracking.";
-        e.named = {{std::int64_t{-1}, "centered"}};
-        settings.declare(std::move(e));
-      }
-      settings.declare_int(p + "roi.width", 720, 8, 10000, "px",
-                           "Image width read from the sensor (the camera sets the step, e.g. 4). Applies at Start.");
-      settings.declare_int(p + "roi.height", 450, 8, 10000, "px",
-                           "Image height read from the sensor: shorter images allow higher frame rates. Applies at Start.");
-      GroupDesc roi;  // one rectangle (UI-SPEC 13.3)
-      roi.path = p + "roi";
-      roi.kind = GroupKind::Rectangle;
-      roi.label = "ROI";
-      roi.help = "Hardware region of interest: what the sensor sends. Smaller images allow higher frame rates.";
-      roi.parts = {{"x", p + "roi.x"}, {"y", p + "roi.y"}, {"width", p + "roi.width"}, {"height", p + "roi.height"}};
-      roi.camera = c;
-      settings.declare_group(std::move(roi));
-      {
-        Settings::WithImage with_image;  // shown with the camera's image (the Cameras tab)
-      settings.declare_double(p + "exposure", 0, 0, 1000, "ms",
-                              "Exposure time (0: as long as the frame rate allows, minus 0.5 ms).");
-      settings.declare_double(p + "gain", 9, 0, 48, "dB", "Gain: brighter, but noisier.");
-      }
+      settings.declare_text("source.spinnaker.camera" + std::to_string(c) + ".serial", "",
+                            "Serial number of this camera: it wins over the device number when it is not empty (empty: the device "
+                            "number says which; filled in when it opens). Changing the device number clears it.");
     }
+  }
+
+  [[nodiscard]] std::optional<NumberLimits> frame_rate_limits() const override { return NumberLimits{1, 2000, 500}; }
+
+  [[nodiscard]] std::optional<CameraControls> camera_controls(int camera) const override {
+    if (camera < 0 || camera >= kMaxSpinCameras) return std::nullopt;
+    CameraControls c;
+    c.device = IntLimits{0, 99, camera};
+    c.window = CameraWindow{{-1, 10000, -1}, {-1, 10000, -1}, {0, 10000, 720}, {0, 10000, 450}};
+    c.exposure_ms = NumberLimits{0, 1000, 0};
+    c.gain_db = NumberLimits{0, 48, 9};
+    return c;
   }
 
   void open() override {
@@ -215,17 +198,25 @@ class SpinnakerSource : public FrameSource {
     try {
       // The cameras by serial number when given, else in the order Spinnaker lists them.
       std::vector<std::string> wanted, connected;
-      for (int c = 0; c < want_; ++c) wanted.push_back(cfg_[static_cast<std::size_t>(c)].serial);
+      std::vector<int> numbers;
+      for (int c = 0; c < want_; ++c) {
+        wanted.push_back(cfg_[static_cast<std::size_t>(c)].serial);
+        numbers.push_back(cfg_[static_cast<std::size_t>(c)].device);
+      }
       for (int i = 0; i < found; ++i) {
         connected.push_back(text_of(list_.GetByIndex(static_cast<unsigned>(i))->TLDevice.DeviceSerialNumber.GetValue()));
       }
-      const auto assigned = spinnaker::assign_cameras(wanted, connected);
+      const auto assigned = spinnaker::assign_cameras(wanted, numbers, connected);
       for (const auto& note : assigned.notes) log_warning("spinnaker", note);
       for (int c = 0; c < want_; ++c) {
         const int i = assigned.connected[static_cast<std::size_t>(c)];
         cams_[static_cast<std::size_t>(c)] = list_.GetByIndex(static_cast<unsigned>(i));
         const auto link = links.find(connected[static_cast<std::size_t>(i)]);
         link_[static_cast<std::size_t>(c)] = link == links.end() ? UsbLink{} : link->second;
+        // Where it was found, whichever way: the device number follows the camera that was found (the serial is written in configure()).
+        if (settings_ && cfg_[static_cast<std::size_t>(c)].device != i) {
+          (void)settings_->set(camera_setting_path("spinnaker", c, "device"), static_cast<std::int64_t>(i), ChangeOrigin::Code);
+        }
       }
       count_ = want_;
       for (int c = 0; c < count_; ++c) configure(c);
@@ -355,15 +346,21 @@ class SpinnakerSource : public FrameSource {
     frame_rate_ = get<double>("source.spinnaker.frame_rate", 500);
     leader_ = spinnaker::leader_index(get<std::string>("source.spinnaker.leader", "camera 0"), want_);
     for (int c = 0; c < kMaxSpinCameras; ++c) {
-      const std::string p = "source.spinnaker.camera" + std::to_string(c) + ".";
       auto& s = cfg_[static_cast<std::size_t>(c)];
-      s.serial = get<std::string>(p + "serial", "");
-      s.roi_x = get<int>(p + "roi.x", -1);
-      s.roi_y = get<int>(p + "roi.y", -1);
-      s.width = get<int>(p + "roi.width", 720);
-      s.height = get<int>(p + "roi.height", 450);
-      s.exposure_ms = get<double>(p + "exposure", 0);
-      s.gain_db = get<double>(p + "gain", 9);
+      s.serial = get<std::string>("source.spinnaker.camera" + std::to_string(c) + ".serial", "");
+      CameraValues v;
+      v.device = c;
+      v.roi = Rect{-1, -1, 720, 450};
+      v.exposure_ms = 0;
+      v.gain_db = 9;
+      if (settings_) read_camera_values(*settings_->snapshot(), "spinnaker", c, v);
+      s.device = v.device;
+      s.roi_x = v.roi.x;
+      s.roi_y = v.roi.y;
+      s.width = v.roi.width;
+      s.height = v.roi.height;
+      s.exposure_ms = v.exposure_ms;
+      s.gain_db = v.gain_db;
     }
     if (settings_) seen_version_.fill(settings_->snapshot()->version());
   }
@@ -466,6 +463,8 @@ class SpinnakerSource : public FrameSource {
     info_[cc].sensor_w = sw;
     info_[cc].sensor_h = sh;
     auto& s = cfg_[cc];
+    if (s.width <= 0) s.width = sw;  // 0: the whole sensor
+    if (s.height <= 0) s.height = sh;
     const auto wi = cam->Width.GetInc(), hi = cam->Height.GetInc();
     if (s.width < cam->Width.GetMin() || s.width > sw || s.width % wi != 0 || s.height < cam->Height.GetMin() || s.height > sh ||
         s.height % hi != 0) {

@@ -89,10 +89,12 @@ struct Assignment {
   std::vector<std::string> notes;
 };
 
-/// Each camera by its serial when it's given and connected, else the next connected camera not
-/// taken, in the order Spinnaker lists them. `wanted` has a serial (or "") per camera; `connected`
-/// the serials Spinnaker lists, at least as many. A serial given for two cameras is the first's.
-inline Assignment assign_cameras(const std::vector<std::string>& wanted, const std::vector<std::string>& connected) {
+/// Each camera by its serial when it's given and connected, else by its device number (its place in the order Spinnaker lists
+/// them) when that camera is not taken, else the next connected camera not taken. `wanted` has a serial (or "") per camera, `numbers` the
+/// device number of each (out of range: none); `connected` the serials Spinnaker lists, at least as many. A serial given for two cameras
+/// is the first's.
+inline Assignment assign_cameras(const std::vector<std::string>& wanted, const std::vector<int>& numbers,
+                                 const std::vector<std::string>& connected) {
   if (connected.size() < wanted.size()) {
     throw std::runtime_error("need " + std::to_string(wanted.size()) + " cameras, " + std::to_string(connected.size()) +
                              " connected");
@@ -113,6 +115,13 @@ inline Assignment assign_cameras(const std::vector<std::string>& wanted, const s
       taken[i] = true;
       a.connected[c] = static_cast<int>(i);
     }
+  }
+  for (std::size_t c = 0; c < wanted.size(); ++c) {
+    if (a.connected[c] >= 0 || !wanted[c].empty() || c >= numbers.size()) continue;
+    const int n = numbers[c];
+    if (n < 0 || n >= static_cast<int>(connected.size()) || taken[static_cast<std::size_t>(n)]) continue;
+    taken[static_cast<std::size_t>(n)] = true;
+    a.connected[c] = n;
   }
   for (auto& slot : a.connected) {
     if (slot >= 0) continue;

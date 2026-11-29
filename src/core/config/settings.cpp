@@ -141,6 +141,7 @@ nlohmann::json describe(const ParamDesc& d) {
   if (d.min < d.max) j["range"] = {d.min, d.max};
   if (d.internal) j["internal"] = true;
   if (d.with_image) j["with_image"] = true;
+  if (!d.standard.empty()) j["standard"] = d.standard;
   if (d.turns) j["turns"] = true;
   if (d.simulation) j["simulation"] = true;
   if (!d.section.empty()) j["section"] = d.section;
@@ -191,6 +192,7 @@ ParamDesc param_from_json(const nlohmann::json& j) {
   d.help = j.value("help", std::string());
   d.internal = j.value("internal", false);
   d.with_image = j.value("with_image", false);
+  d.standard = j.value("standard", std::string());
   d.turns = j.value("turns", false);
   d.simulation = j.value("simulation", false);
   d.section = j.value("section", std::string());
@@ -475,7 +477,7 @@ Settings::~Settings() = default;
 namespace {
 thread_local bool scope_with_image = false;  // Settings::WithImage
 thread_local bool scope_turns = false;       // Settings::AsTurns
-thread_local bool scope_simulation = false;  // Settings::AsSimulation (off inside Settings::AsDevice)
+thread_local bool scope_simulation = false;  // Settings::AsSimulation
 thread_local std::string scope_section;      // Settings::section
 }  // namespace
 
@@ -486,6 +488,8 @@ int Settings::declare(ParamDesc desc) {
   }
   // The preview's sibling names, as full paths (under the base path's prefix if per eye).
   desc.preview = desc.preview.resolved(desc.base.empty() ? desc.path : desc.base);
+  const bool standard = !desc.standard.empty();
+  const std::string standard_path = standard ? desc.path : std::string();
   if (scope_with_image) desc.with_image = true;
   if (scope_turns && desc.type == ParamType::Choice) desc.turns = true;
   if (scope_simulation && !desc.with_image) {
@@ -523,6 +527,8 @@ int Settings::declare(ParamDesc desc) {
     change.schema = true;
   }
   lock.unlock();
+  // What the core declares as common to a kind of component is what it promises (D538): a standard's settings are stable.
+  if (standard) mark(standard_path, Mark::Stable);
   notify(change);
   return index;
 }
@@ -545,8 +551,6 @@ Settings::AsSimulation::~AsSimulation() {
   scope_section = was_section_;
 }
 void Settings::section(const std::string& name) { scope_section = name; }
-Settings::AsDevice::AsDevice() : was_(scope_simulation) { scope_simulation = false; }
-Settings::AsDevice::~AsDevice() { scope_simulation = was_; }
 
 Settings::ViewScope::ViewScope(int eye, int rank) : eye_(scope_eye), rank_(scope_rank) {
   scope_eye = eye;

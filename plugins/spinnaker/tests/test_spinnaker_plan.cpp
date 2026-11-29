@@ -83,35 +83,49 @@ TEST_CASE("spinnaker: every follower starts before the leader, so all first fram
 TEST_CASE("spinnaker: each camera by its serial when it's connected, else the next one in Spinnaker's order") {
   const std::vector<std::string> connected = {"A", "B", "C", "D", "E"};
   SECTION("no serials: Spinnaker's order") {
-    const auto a = assign_cameras({"", "", "", "", ""}, connected);
+    const auto a = assign_cameras({"", "", "", "", ""}, {0, 1, 2, 3, 4}, connected);
     CHECK(a.connected == std::vector<int>{0, 1, 2, 3, 4});
     CHECK(a.notes.empty());
   }
   SECTION("every serial: whatever order Spinnaker lists them in") {
-    const auto a = assign_cameras({"E", "C", "A", "D", "B"}, connected);
+    const auto a = assign_cameras({"E", "C", "A", "D", "B"}, {0, 1, 2, 3, 4}, connected);
     CHECK(a.connected == std::vector<int>{4, 2, 0, 3, 1});
     CHECK(a.notes.empty());
   }
   SECTION("some serials: the others fill in, in order, with the cameras not taken") {
-    const auto a = assign_cameras({"", "D", "", "A"}, connected);
+    const auto a = assign_cameras({"", "D", "", "A"}, {0, 1, 2, 3}, connected);
     CHECK(a.connected == std::vector<int>{1, 3, 2, 0});
     CHECK(a.notes.empty());
   }
   SECTION("a serial not connected: said, and the next camera found") {
-    const auto a = assign_cameras({"B", "Z", "C"}, connected);
+    const auto a = assign_cameras({"B", "Z", "C"}, {0, 1, 2}, connected);
     CHECK(a.connected == std::vector<int>{1, 0, 2});
     REQUIRE(a.notes.size() == 1);
     CHECK(a.notes[0].find("camera 1") != std::string::npos);
     CHECK(a.notes[0].find("Z") != std::string::npos);
   }
   SECTION("a serial given twice: the first camera's, said for the second") {
-    const auto a = assign_cameras({"C", "C", ""}, connected);
+    const auto a = assign_cameras({"C", "C", ""}, {0, 1, 2}, connected);
     CHECK(a.connected == std::vector<int>{2, 0, 1});
     REQUIRE(a.notes.size() == 1);
     CHECK(a.notes[0].find("camera 1") != std::string::npos);
   }
+  SECTION("no serials: the device numbers choose, so 0 and 1 swap the cameras") {
+    const auto a = assign_cameras({"", "", ""}, {1, 0, 2}, connected);
+    CHECK(a.connected == std::vector<int>{1, 0, 2});
+    CHECK(a.notes.empty());
+  }
+  SECTION("a serial wins over the device number, and the numbers of the others keep to the cameras not taken") {
+    const auto a = assign_cameras({"B", "", ""}, {3, 1, 0}, connected);
+    CHECK(a.connected == std::vector<int>{1, 2, 0});  // camera 1 asks for 1, taken by the serial: the next free
+    CHECK(a.notes.empty());
+  }
+  SECTION("a device number beyond the cameras found: the next one") {
+    const auto a = assign_cameras({"", ""}, {9, 0}, connected);
+    CHECK(a.connected == std::vector<int>{1, 0});
+  }
   SECTION("fewer connected than wanted") {
-    CHECK_THROWS_AS(assign_cameras({"", "", ""}, {"A", "B"}), std::runtime_error);
+    CHECK_THROWS_AS(assign_cameras({"", "", ""}, {0, 1, 2}, {"A", "B"}), std::runtime_error);
   }
 }
 
@@ -158,6 +172,7 @@ TEST_CASE("spinnaker: up to eight cameras set up while stopped, without opening 
   for (int c = 0; c < kMaxCameras; ++c) {
     const std::string p = "source.spinnaker.camera" + std::to_string(c) + ".";
     CHECK(all.contains(p + "serial"));
+    CHECK(all.contains(p + "device"));
     CHECK(all.contains(p + "roi.width"));
     CHECK(all.contains(p + "exposure"));
     CHECK(all.contains(p + "gain"));

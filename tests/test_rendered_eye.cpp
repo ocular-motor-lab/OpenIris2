@@ -514,7 +514,7 @@ TEST_CASE("rendered eyes: every camera setup and light preset renders an eye wit
 TEST_CASE("rendered eyes: the source gives frames, their truth, and its settings", "[rendered]") {
   Settings settings;
   RenderedEyeSource source;
-  source.declare_settings(settings);
+  declare_source_settings(settings, source);
   settings.set("source.rendered.noise", 0.0);
   settings.set("source.rendered.camera1.roi.x", std::int64_t{160});
   settings.set("source.rendered.camera1.roi.y", std::int64_t{120});
@@ -561,7 +561,7 @@ TEST_CASE("rendered eyes: in real time a rig's cameras lose the same frames when
   constexpr int cameras = 6;
   REQUIRE(rendered_camera_count(six) == cameras);
   RenderedEyeSource source(six);
-  source.declare_settings(settings);
+  declare_source_settings(settings, source);
   settings.set("source.rendered.frame_rate", 100.0);
   for (int c = 0; c < cameras; ++c) {  // tiny images: the time is the host's, not the renderer's
     const std::string roi = "source.rendered.camera" + std::to_string(c) + ".roi.";

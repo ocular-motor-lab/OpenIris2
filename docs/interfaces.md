@@ -41,7 +41,7 @@ A **mark** is `stable` or `changing`, and the default is `changing`. Where each 
 | Item | Where the mark is set |
 |---|---|
 | Command | `commands_.set_stable({...})` in `src/core/engine/tracker.cpp`: one list, the scripts' API. Reported by `remote.commands` as `mark`. |
-| Setting | `settings.mark("recording.", Mark::Stable)`, by path prefix, next to the declarations; the longest prefix wins, so one setting can stay changing inside a stable block. Reported by `settings.describe` as `mark`. |
+| Setting | `settings.mark("recording.", Mark::Stable)`, by path prefix, next to the declarations; the longest prefix wins, so one setting can stay changing inside a stable block. A setting declared from a **standard** (`ParamDesc::standard`: the sources' frame rate and each camera's device, window, size, exposure and gain, and the calibrations' target grid, [D538](decisions/538-standard-settings-the-core-declares-what-components-share.md)) is marked stable by its declaration: what the core declares as common to a kind of component is what is promised. Reported by `settings.describe` as `mark`. |
 | Component | `d.mark(Mark::Stable)` in its `declare()`: the component (its ID, what it reads and gives) and every setting under its prefix. Reported by `components.describe` as `mark`. |
 | Output definition | the file's `status` ([outputs/README.md](outputs/README.md)): `stable` is stable, `draft` and `proposed` count as changing. |
 | File format | `format_items()` in `src/remote/interfaces.cpp`: the recording folder's text files, whose version key is promised. |

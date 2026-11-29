@@ -322,6 +322,8 @@ class RenderedEyeSource : public FrameSource {
   [[nodiscard]] std::vector<EyeRegion> views() const override;
 
   void declare_settings(Settings& settings) override;
+  [[nodiscard]] std::optional<NumberLimits> frame_rate_limits() const override;
+  [[nodiscard]] std::optional<CameraControls> camera_controls(int camera) const override;
   /// Takes the rig's cameras and lights from the settings, as they are now (PLUGINS-SPEC 8.15); refuses a rig with more lights than it draws.
   void open() override;
   void start(Pacing pacing) override;

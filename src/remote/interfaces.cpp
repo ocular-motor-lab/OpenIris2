@@ -267,11 +267,12 @@ Json source_settings(const Settings& engine) {
     }
     if (!source) continue;
     Settings scratch;
-    source->declare_settings(scratch);
+    declare_source_settings(scratch, *source);
     const std::string plugin = SourceRegistry::instance().plugin_of(kind.name);
     for (const auto& d : scratch.descriptors()) {
       Json j = describe(d);
-      j["mark"] = to_string(engine.mark_of(d.path));
+      // Marked by the engine's prefixes, or by the standard it is declared from (D538).
+      j["mark"] = to_string(scratch.mark_of(d.path) == Mark::Stable ? Mark::Stable : engine.mark_of(d.path));
       j["source"] = plugin.empty() ? "core" : plugin;
       list.push_back(std::move(j));
     }

@@ -264,9 +264,14 @@ Tracker::Tracker() {
   settings_.set_event_sink([this](const std::string& m) { add_event("settings", m); });
   // A camera's measured number a person types (its pose, its lens) types the camera in, as one change,
   // unless the same change says how it's known (PLUGINS-SPEC 8.14 (d)).
-  settings_.set_brings([](const std::vector<std::pair<std::string, Value>>& changed) {
+  settings_.set_brings([this](const std::vector<std::pair<std::string, Value>>& changed) {
     std::vector<std::pair<std::string, Value>> out;
     for (const auto& [path, v] : changed) {
+      // A camera's device number a person changes clears its serial, which wins when it is not empty (D538).
+      if (const std::string serial = serial_path_of_device(path); !serial.empty() && settings_.index_of(serial) >= 0) {
+        const bool said = std::any_of(changed.begin(), changed.end(), [&](const auto& pv) { return pv.first == serial; });
+        if (!said) out.emplace_back(serial, std::string());
+      }
       int c = -1;
       if (!camera_measure_path(path, c)) continue;
       const std::string known = camera_rig_prefix(c) + "calibration";
@@ -3238,7 +3243,7 @@ void Tracker::declare_camera_sees(int camera, const std::string& def) {
 }
 
 void Tracker::install_source(FrameSourcePtr source) {
-  source->declare_settings(settings_);
+  declare_source_settings(settings_, *source);
   // The rig's count follows the source installed (PLUGINS-SPEC 8.15): a file's, an object a test gives. A source made for the profile's
   // count was given it, and its caller sets the rig's back. The rest of the rig is the profile's: installing a source leaves it as it is.
   (void)settings_.set(kRigCameras, static_cast<std::int64_t>(source->cameras().size()), ChangeOrigin::Code);
@@ -5962,8 +5967,8 @@ Json Tracker::set_plugin(const std::string& name, bool on) {
 void Tracker::apply_webcam_params(const Json& p) {
   // The source.webcam command's parameters, as the webcam's settings.
   static const std::pair<const char*, const char*> kParams[] = {
-      {"device", "source.webcam.device"}, {"width", "source.webcam.width"}, {"height", "source.webcam.height"},
-      {"frame_rate", "source.webcam.frame_rate"}};
+      {"device", "source.webcam.camera0.device"}, {"width", "source.webcam.camera0.size.width"},
+      {"height", "source.webcam.camera0.size.height"}, {"frame_rate", "source.webcam.frame_rate"}};
   for (const auto& [key, path] : kParams) {
     if (!p.contains(key)) continue;
     const std::string err = settings_.set_json(path, p[key], ChangeOrigin::Code);
@@ -6644,7 +6649,7 @@ void Tracker::register_commands() {
                    return out;
                  }});
   commands_.add({"source.webcam",
-                 "Use a webcam. Which camera and its size are the settings source.webcam.device, width, height "
+                 "Use a webcam. Which camera and its size are the settings source.webcam.camera0.device, size.width, size.height "
                  "and frame_rate; {\"device\", \"width\", \"height\", \"frame_rate\"} (optional) set them too.",
                  idle, [this](const Json& p) {
                    const Json spec = {{"type", "webcam"}};

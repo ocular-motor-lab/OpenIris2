@@ -2,6 +2,7 @@
 // and the core's thin component gaze.pupil (the pupil center; a glint when there is one). The others
 // are their plugins': gaze.dpi in plugins/dpi, gaze.embedding (a webcam network's numbers) in
 // plugins/webcam.
+#include "openiris/calibration_grid.hpp"
 #include "openiris/eye_population.hpp"
 #include "openiris/gaze_regression.hpp"
 
@@ -81,24 +82,24 @@ void GazeRegression::declare(Declarations& d) {
   }
   lambda_ = Param<double>{s.declare_double(p + "lambda", setup_.lambda, 0, 1e6, "",
                                            "Ridge penalty (0: chosen by left-out targets).")};
-  targets_path_ = p + "targets";
-  // Of calibration_targets' counts, those its map can be fitted on: its terms (a constant, each input
-  // and its square) and the left-out targets that choose the ridge penalty need more than 5.
-  targets_ = Param<std::string>{s.declare_choice(targets_path_, std::to_string(setup_.targets), {"9", "13"},
-                                                 "How many targets: 9 in a 3 x 3 grid, or 13, the 9 and one in the "
-                                                 "middle of each quadrant. Fewer can't fit the map.")};
-  amplitude_path_ = p + "amplitude";
-  amplitude_ = Param<double>{s.declare_double(amplitude_path_, setup_.amplitude, 1, 40, "deg",
-                                              "How far the outer targets are from the center, horizontally "
-                                              "(vertically, that over the aspect ratio).")};
-  aspect_path_ = p + "aspect";
-  aspect_ = Param<std::string>{s.declare_choice(aspect_path_, "4:3", calibration_target_aspects(),
-                                                "The targets' width to their height: 4:3 puts the top and bottom ones "
-                                                "at three quarters of the sides' distance, as most screens are wider "
-                                                "than tall.")};
-  settle_ = Param<double>{s.declare_double(p + "settle", setup_.settle, 0.05, 5, "s",
-                                           "After a target appears, before collecting.")};
-  collect_ = Param<double>{s.declare_double(p + "collect", setup_.collect, 0.05, 10, "s", "Collected per target.")};
+  // Of calibration_target_counts(), those its map can be fitted on: its terms (a constant, each input and its square) and the
+  // left-out targets that choose the ridge penalty need more than 5.
+  TargetGridLimits limits;
+  limits.counts = {"9", "13"};
+  limits.count = std::to_string(setup_.targets);
+  limits.amplitude = setup_.amplitude;
+  limits.settle = setup_.settle;
+  limits.collect = setup_.collect;
+  limits.counts_note = "Fewer can't fit the map.";
+  const TargetGridSettings grid = declare_target_grid(s, p, limits);
+  targets_path_ = grid.targets_path;
+  amplitude_path_ = grid.amplitude_path;
+  aspect_path_ = grid.aspect_path;
+  targets_ = grid.targets;
+  amplitude_ = grid.amplitude;
+  aspect_ = grid.aspect;
+  settle_ = grid.settle;
+  collect_ = grid.collect;
   if (setup_.invariance_mm > 0) {
     invariance_ = Param<double>{s.declare_double(p + "invariance", setup_.invariance_mm, 0, 20, "mm",
                                                  "A rule in the fit: all the eye image's points moving together by up "

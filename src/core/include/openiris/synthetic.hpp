@@ -116,6 +116,8 @@ class SyntheticEyeSource : public FrameSource {
   [[nodiscard]] std::optional<CameraReport> report(int camera) const override;
 
   void declare_settings(Settings& settings) override;
+  [[nodiscard]] std::optional<NumberLimits> frame_rate_limits() const override;
+  [[nodiscard]] std::optional<CameraControls> camera_controls(int camera) const override;
   void start(Pacing pacing) override;
   void stop() override { stopping_ = true; }
   bool grab(int camera, Frame& frame) override;

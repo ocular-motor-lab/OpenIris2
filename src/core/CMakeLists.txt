@@ -66,6 +66,7 @@ add_library(openiris_core ${OI_CORE_LIBRARY_TYPE}
   recording/recording.cpp
   sources/rendered_eye.cpp
   config/settings.cpp
+  config/standard_settings.cpp
   eye_model/slip.cpp
   stages/smoothing.cpp
   stages/stages_glints.cpp
