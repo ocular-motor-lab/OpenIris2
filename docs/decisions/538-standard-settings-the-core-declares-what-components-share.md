@@ -13,13 +13,13 @@
 | Standard | Path | Type, units | Named values (defined once) |
 |---|---|---|---|
 | frame rate | `source.<type>.frame_rate` | double, Hz | 0: the source's own rate |
-| device | `source.<type>.camera<N>.device` | text | empty: in the order the system lists them. A serial number, a device number: what the source takes; `<name>.list` shows the choices |
+| device | `source.<type>.camera<N>.device` | int | none: the device's number in the list the system gives, from 0 (camera N starts at N; the webcam's at 0). `<name>.list` shows what each is |
 | window | `.roi.x`, `.y`, `.width`, `.height` (a rectangle group) | int, px | x, y −1: centered; width, height 0: the whole sensor |
 | size | `.size.width`, `.height` (a size group) | int, px | none: the size asked for, the camera gives the nearest (D383) |
 | exposure | `.exposure` | double, ms | 0: as long as the frame rate allows |
 | gain | `.gain` | double, dB | none |
 
-A camera offers window, size, both or neither: Spinnaker the window, the webcam the size, the simulators the window. The webcam is a camera like the others: it has a `camera0` level (D537 renamed `camera` to `device` so that it did not read as a rig camera; `camera0.device` says which device camera 0 uses). The core sets what the interface needs from the standard (`with_image` for exposure and gain, the device's place outside the simulation), so sources no longer open `Settings::WithImage` or `AsDevice`. The rig/source split of 8.15 stays: the rig's branch (`rig.camera<N>.*`) is already declared once by the core, and this is the source branch's twin.
+A camera offers window, size, both or neither: Spinnaker the window, the webcam the size, the simulators the window. A device that has a serial number keeps it as an extra, `source.<type>.camera<N>.serial` (Spinnaker's, as now): it names the physical device and wins when it is not empty, and the source writes `device` to match where it found it (it writes the serial back when it was empty, today). Changing `device` from an interface or a remote client clears the serial, as a change that brings another (`Settings::set_brings`), so "use the second camera" is a number and never disagrees with a serial left behind. With no serials, `device` alone orders the cameras: the user swaps 0 and 1. The webcam is a camera like the others: it has a `camera0` level (D537 renamed `camera` to `device` so that it did not read as a rig camera; `camera0.device` says which device camera 0 uses). The core sets what the interface needs from the standard (`with_image` for exposure and gain, the device's place outside the simulation), so sources no longer open `Settings::WithImage` or `AsDevice`. The rig/source split of 8.15 stays: the rig's branch (`rig.camera<N>.*`) is already declared once by the core, and this is the source branch's twin.
 
 **Calibration.** `targets`, `amplitude`, `aspect`, `settle` and `collect` were declared twice, with the same names and units. One core helper declares them under the component's prefix; a component overrides the default (the DPI calibration's 8°, the embedding's 13 targets), the range and the target counts it can fit on. The values stay per component: one shared value would give all calibrations one default, which they do not have. Paths do not change. These stay `changing` with their components.
 
@@ -29,7 +29,7 @@ A camera offers window, size, both or neither: Spinnaker the window, the webcam 
 - *The webcam left flat* (my first reading of D537), withdrawn: a webcam is a camera.
 - *Aliases* ([D63](063-no-backward-compatibility.md)).
 
-**What it breaks.** `source.spinnaker.camera<N>.serial` is `.device`; `source.webcam.device`, `width` and `height` are `source.webcam.camera0.device`, `camera0.size.width` and `camera0.size.height` (the `source.webcam` command's arguments keep their names); the synthetic and rendered windows gain the named values (x, y −1; width, height 0), Spinnaker's width and height gain 0 for the whole sensor; and the profiles and tests that name them. The camera paths for exposure, gain and window do not change.
+**What it breaks.** Spinnaker gains `device` and keeps `serial`; `source.webcam.device`, `width` and `height` are `source.webcam.camera0.device`, `camera0.size.width` and `camera0.size.height` (the `source.webcam` command's arguments keep their names); the synthetic and rendered windows gain the named values (x, y −1; width, height 0), Spinnaker's width and height gain 0 for the whole sensor; and the profiles and tests that name them. The camera paths for exposure, gain and window do not change.
 
 **What it removes and adds** (estimate, not measured): the copies of the window, exposure and gain declarations in the three camera sources and their readers, the scope handling, the app's suffix matching and one copy of the target grid, about 300 lines, against about 250 for the core's standards, `camera_controls()` and the `standard` field.
 
