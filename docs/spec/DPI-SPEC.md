@@ -105,17 +105,17 @@ view, in image pixels. `gaze.dpi` gives the eye model's own model, `oi/model/eye
 
 | ID | Fields | Status |
 |---|---|---|
-| `dpi/p4` | `p4` (point, px), `size` (px), `level` (gray level: P4's level for the frame, also with no P4 found, 7) | `good`; `failed` when no spot, or P1 missing; the pupil's status (`no_pupil`…) without a pupil |
+| `dpi/p4` | `position` (point, px), `size` (area, px²), the format of a glint's (`oi/glints`), and `level` (gray level: P4's level for the frame, also with no P4 found, 7) | `good`; `failed` when no spot, or P1 missing; the pupil's status (`no_pupil`…) without a pupil |
 | `dpi/p4_predicted` | `position` (point, px): where P1 and the pupil put P4, where it's searched (7) | `good`; `not_measured` without P1 or a pupil |
 | `dpi/p4_p1` | `p4_p1` (point, px): P4 minus P1 | `good` when both are; else the first one's problem |
 
 - **Position:** the centroid of the spot's brightness above its level (for P1 the glint threshold; for P4 the average brightness of the smoothed
   pupil pixels it is searched in plus the P4 threshold, worked out every frame, 7), sub-pixel; P4's on the smoothed image resampled four times finer (7).
   Image coordinates, pixel centers at integers ([SPEC 9.1](SPEC.md)).
-- **Size:** the diameter of the disk with the area of the spot's moment ellipse,
-  √(major × minor), where each axis is 4 √λ of the brightness-weighted second moments. For a
-  uniform disk this is its diameter; for a Gaussian spot of width σ, 4σ.
-- Recording columns: `left_dpi_p4_x`, `left_dpi_p4_level`, `left_dpi_p4_p1_x`… (P1 is the first of the glints', in their columns)
+- **Size:** the area of the spot's moment ellipse, π/4 × major × minor, in px² of the sensor's frame (as a glint's `size`, `oi/glints`, and the pupil's
+  area), where each axis is 4 √λ of the brightness-weighted second moments. For a uniform disk this is its own area; for a Gaussian spot of width σ,
+  4π σ². Measured on the frame's own pixels (the finer resampling is for the position only), so nothing is rescaled.
+- Recording columns: `left_dpi_p4_position_x`, `left_dpi_p4_size`, `left_dpi_p4_level`, `left_dpi_p4_p1_x`… (P1 is the first of the glints', in their columns)
 - Ryan's spot angle and elongation are not kept (nothing used them); a later facet can add them.
 
 ## 5. Settings
@@ -204,7 +204,7 @@ Changed, on purpose:
     calibration found the eye, by hand included; before one, the default eye model; moved by the head and the slip when the profile has those steps).
     The search circle is `pipeline.glints.blob.search_radius` (mm at the eye, the globe's scale; 3 mm) around that place, and P1 is the region reaching
     into it nearest the place (`pick` = `nearest`: of those with a quarter of the most light there); none there, it looks around the pupil too. With
-    several lights the arrangement of the lights' reflections is laid on the regions together and each fitting one is in the slot of its light (slot k is light k); P1 is
+    several lights that reach the eye the arrangement of their reflections is laid on the regions together and each fitting one is in the slot of its light (slot k is light k); P1 is
     their pattern's center. On the rendered goggles the place is within 0.3 mm of the true P1. A rig that doesn't match the images (lights or a camera entered
     wrong) shows as P1 not found where the model says. The synthetic basic profile's eyes are drawn, not traced, so their P1 follows no light: it
     keeps `search` at `pupil`. No lights in the rig: around the rough pupil center. The prediction is no output; the interface works it out where

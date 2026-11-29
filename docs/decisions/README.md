@@ -579,3 +579,4 @@ in the spec and the code. Quotes of the PI in italics. "Revises [D12](012-slug.m
 | [D525](525-radians-point-px-target-roll.md) | 2026-11-27 | Four small conventions: degrees everywhere, no `point_px`, a Fick target, a camera's roll is its pose's | SPEC 9.2; 9.3; OMLAB-SPEC 4 |
 | [D526](526-one-version-integer-for-the-recordings-text-files.md) | 2026-11-28 | One version integer for a recording's text files, in the sidecar | 15.3; file-formats.md; interfaces.md |
 | [D527](527-the-rigs-distances-are-shown-from-the-corneas-tip.md) | 2026-11-28 | The rig's distances are shown from the cornea's tip and kept from the eyes' centers (`shown_offset`) | 8.14 |
+| [D528](528-the-glints-are-one-per-light-that-reaches-the-eye-and-their-size-is-an-area.md) | 2026-11-28 | The glints are one per light that reaches the eye (the eye within its beam), numbered by the light, and their size is an area in px² | SPEC 10.3; 8.5.3; outputs README |

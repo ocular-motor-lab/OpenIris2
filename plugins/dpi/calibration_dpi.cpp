@@ -82,7 +82,7 @@ class DpiSignal : public EyeModelSignal {
     if (!glints.good() || !p4.good()) return false;
     const Point p1 = glints_center(*glints);
     if (!std::isfinite(p1.x) || !std::isfinite(p1.y)) return false;
-    values.assign({p1.x, p1.y, p4->p4.x, p4->p4.y});
+    values.assign({p1.x, p1.y, p4->position.x, p4->position.y});
     return true;
   }
 

@@ -70,6 +70,14 @@ struct AimAngles {
 /// The target a direction from `from` points at, within `tolerance_deg` (so angles written rounded still read as it); none for any other: a custom angle.
 [[nodiscard]] std::optional<AimAt> aim_target_of(const Vec3& from, double yaw, double pitch, double tolerance_deg = 0.25);
 
+/// The light's angle to an eye `at` (the rig's frame), deg: between its axis and the direction from the light to `at`. 180 when they coincide.
+[[nodiscard]] double light_angle_to(const RigLight& light, const Vec3& at);
+/// The lights that reach eye `eye` (0 left, 1 right): those whose beam holds the eye where the rig expects it, the center of the typical head's eye
+/// (usual_eye_places, EyeView::place: what a light is aimed at in a rig made by hand or by a generator, within a few degrees of the pupil's): the angle between the
+/// light's axis and the eye is within the beam, the angle where the intensity is half. Their indices in `lights`, in order. A light beyond its beam still lights the eye dimly (cos^n has no edge), but this
+/// says which lights it is made for: the glints of an eye are the ones that reach it (PLUGINS-SPEC 8.5.3, oi/glints).
+[[nodiscard]] std::vector<int> lights_reaching(const std::vector<RigLight>& lights, int eye);
+
 /// The light at (x, y, z) aimed at `target` (the rig's frame), with `beam`.
 [[nodiscard]] RigLight light_aimed_at(double x, double y, double z, const Vec3& target, double beam = kDefaultLightBeamDeg);
 /// A light at (x, y, z) aimed at the nearer of the eyes' usual places, with the default beam: what a light added by hand starts as.
@@ -227,7 +235,7 @@ void set_camera_rig(Settings& settings, int camera, const CameraRig& rig, Change
 [[nodiscard]] CameraRig camera_rig(const SettingsSnapshot& settings, int camera);
 
 /// The lights as a setting's text, "x y z yaw pitch beam; x y z yaw pitch beam" (mm, the head's frame from the point between the
-/// eyes; deg), and back (false if it doesn't read: each light has all six numbers, the beam in 1 to 89).
+/// eyes; deg), and back (false if it doesn't read: each light has all six numbers, the beam in 1 to 89, at most kMaxLights lights).
 [[nodiscard]] std::string lights_text(const std::vector<RigLight>& lights);
 bool parse_lights(const std::string& text, std::vector<RigLight>& lights);
 

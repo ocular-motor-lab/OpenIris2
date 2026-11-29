@@ -26,6 +26,7 @@
 #include "openiris/clock.hpp"
 #include "openiris/log.hpp"
 #include "openiris/play_together.hpp"
+#include "openiris/rig.hpp"
 
 namespace oi {
 
@@ -525,13 +526,35 @@ SampleTable::SampleTable(const SampleLayout& layout, const std::vector<std::stri
     }
     return std::clamp(n, 0, f.capacity);
   };
+  // A list with an item per light (by_light, the glints): while its producer's setting says the lights are known, the items an eye has are the rig's lights that
+  // reach it (lights_reaching, from the rig's lights in the settings), numbered as the lights are; otherwise the setting that sizes it says how many, as for any list.
+  std::vector<RigLight> rig_lights;
+  if (const auto it = settings.find(kRigLights); it != settings.end() && it->is_string()) (void)parse_lights(it->get<std::string>(), rig_lights);
+  std::array<std::optional<std::vector<int>>, kEyeCount> reaching;
+  auto lights_of_eye = [&](int eye) -> const std::vector<int>& {
+    auto& r = reaching.at(static_cast<std::size_t>(eye));
+    if (!r) r = lights_reaching(rig_lights, eye);
+    return *r;
+  };
+  // The lights an eye's list is made of, when it is by light and the lights are known (else empty: no light is known, the list is sized by its setting).
+  auto lights_of_list = [&](const FieldDef& f, const std::string& prefix, int eye) -> const std::vector<int>* {
+    if (f.by_light_setting.empty() || eye < 0 || eye >= kEyeCount) return nullptr;
+    const auto it = settings.find(prefix + f.by_light_setting);
+    if (it == settings.end() || !it->is_string() || it->get<std::string>() != f.by_light_value) return nullptr;
+    const std::vector<int>& lights = lights_of_eye(eye);
+    return lights.empty() ? nullptr : &lights;
+  };
+  auto item_in_use = [&](const FieldColumn& c, const std::string& prefix) {
+    if (const auto* lights = lights_of_list(*c.list, prefix, c.eye)) return std::find(lights->begin(), lights->end(), c.item) != lights->end();
+    return c.item < size_in_use(*c.list, prefix);
+  };
   // The rank of a view among its eye's views (0: the first), for names when an eye has several.
   auto view_rank = [&](int view) {
     int rank = 0;
     for (int v = 0; v < view; ++v) rank += layout.view_eye(v) == layout.view_eye(view) ? 1 : 0;
     return rank;
   };
-  auto describe = [](const FieldColumn& c) {
+  auto describe = [&](const FieldColumn& c) {
     std::string d = c.output->name;
     if (!c.field) return d;
     d += ": " + c.field->name;
@@ -539,7 +562,7 @@ SampleTable::SampleTable(const SampleLayout& layout, const std::vector<std::stri
     if (const auto dot = c.path.rfind('.'); dot != std::string::npos && c.path.substr(dot + 1) != c.field->id) {
       d += " (" + c.path.substr(dot + 1) + ")";
     }
-    if (c.item >= 0) d += ", item " + std::to_string(c.item + 1);
+    if (c.item >= 0) d += (c.list && lights_of_list(*c.list, layout.producer_prefixes().at(static_cast<std::size_t>(c.producer)), c.eye) ? ", light " : ", item ") + std::to_string(c.item + 1);
     if (!c.field->units.empty() && c.field->type == FieldType::Number) d += ", " + c.field->units;
     return d;
   };
@@ -582,7 +605,7 @@ SampleTable::SampleTable(const SampleLayout& layout, const std::vector<std::stri
           !record_list_names(record_list, c.output->id)) {
         continue;
       }
-      if (c.list && c.item >= size_in_use(*c.list, prefix)) continue;
+      if (c.list && !item_in_use(c, prefix)) continue;
       if (t == FieldType::Label) {
         cell.kind = Kind::Label;
       } else if (c.scalar == ScalarType::Int32) {

@@ -92,7 +92,7 @@ measures, images and models, which other components can read, and events, which 
 
 - **Numbers that are kept:** recorded, sent to remote clients, plotted, read by other components. A
   measure is a **named list of fields**, each with a name, a type, units and a sign for each column
-  (`dpi/p4`: `p4`, a point in px, + right and + down, and its `size`, in px, no sign: a size has no direction);
+  (`dpi/p4`: `position`, a point in px, + right and + down, and its `size`, in px², no sign: a size has no direction; a glint's format);
   each becomes columns of the recording
   ([SPEC 15.3](SPEC.md#153-data-files)). Each has a **status** (`good`, `no_pupil`, `blink`…
   [SPEC 10.7](SPEC.md#107-status-and-quality)) and, when the component can tell, a
@@ -226,7 +226,7 @@ OpenIris's data to them.
 | Family | Facets (field types: [3.7](#37-geometry-types)) |
 |---|---|
 | `oi/pupil` | `center` (point), `size` (area, diameter), `contour` (radial), `ellipse`; `oi/pupil_approx`: a first pass's `center`, `size` |
-| `oi/glints` | one output: a list of glints, each with a position and a size; slot k is light k when the lights are known |
+| `oi/glints` | one output: a list of glints, each with a position and a size (the area, px²); an item for each light that reaches the eye, and slot k is light k when the lights are known |
 | `oi/eyelids` | `opening` (each lid at the pupil's column), `outline` (polygon), `landmarks` (corners, lid extremes), `profile` (no step gives it yet) |
 | `oi/iris` | `center`, `size` (diameter), `ellipse`, `contour` (radial; no step gives it yet) |
 | `oi/torsion`, `oi/eye` | `angle` (raw, in the image); `center` (the eye's center of rotation in the image) |
@@ -360,7 +360,8 @@ measures in a camera's image), per **eye** (gaze) or per **frame** set (head); a
 instances it's responsible for, whatever its own scope ([4.2](#42-scopes)). A slot holds a status,
 its producer and a quality, then the fields; lists and
 geometry takes the room its definition gives (a `capacity`, the size in use set by a setting such as
-the glints' `max_count`). Each frame starts empty: every slot `not_measured`, its fields NaN.
+a radial's `angles`; the glints' list has room for an item per light of the rig, `"capacity": "lights"`, at most `kMaxLights` = 32, the rig's limit, and its size in use is the
+lights that reach the eye, or `max_count` with none known). Each frame starts empty: every slot `not_measured`, its fields NaN.
 
 **Handles.** Each declared input and output is a typed **handle**, a position in the block: per
 frame there are no names to look up, no locks and no allocation. **A component can write only the
@@ -982,7 +983,7 @@ intrinsic and extrinsic matrices. [D205](../decisions/205-the-eye-model-in-3d-th
   refraction), only where an interface shows the eye. Where the drawn iris sits off the iris, the
   model is off: its place, its size, or the subject's iris width. Only on that view: another camera
   of the same eye shows none. [D235](../decisions/235-the-eye-models-overlay-is-the.md), [D230](../decisions/230-the-eye-model-on-the-image.md)
-- **Glints** (with `use_glints`): the first glint is the nearest light's reflection on the cornea by
+- **Glints** (with `use_glints`; an eye's glints are those of the rig's lights that reach it, below): the first glint is the nearest light's reflection on the cornea by
   the law of reflection (the rig's lights; none: a light at the camera), and gaze is the eye's
   orientation whose pupil and glint show the vector seen, solved each frame. The cornea is its
   sphere out to the limbus: a reflection whose normal is farther from the axis than the iris's edge
@@ -2072,10 +2073,11 @@ follows (8.12), and for where DPI looks for P1 (`eye_glint`, [DPI-SPEC 7](DPI-SP
 The steps read the lights from the rig in the snapshot, which is decoded again when a rig setting changes, so they follow at the
 next frame. A fit on the glints (the eye model with `use_glints`, DPI's) was made with the other lights: it is forgotten when a
 *person* changes them (the interface or a remote client; a source's own sync is not a person), and a fit on the pupil alone is
-not. The glint steps' expected count does not follow the number of lights yet (their `Max count` is a setting). The engine's
-prediction of where each light's glint is uses the lights' places and predicts every light, a light that no spot answers has no
-glint (the pattern matcher takes it so); using a light's direction to say which lights reach an eye is the glint work's
-(issue #12).
+not. The glint step's number of glints follows the lights: an eye has one for each light that reaches it (`lights_reaching`: the eye, where the rig
+expects it, is within the light's beam, the angle about its axis where its intensity is half), however many lights the rig has (at most 32), and a light
+that doesn't reach the eye is not looked for in the pattern and not recorded (its `max_count` is the number of bright spots kept only where no light is known).
+The engine's prediction of where each of those lights' glint is uses the lights' places; a light that no spot answers has no glint (the pattern matcher takes it
+so). *Not done:* the eye model's fit and the calibrations still take every light of the rig as a candidate for the glint they predict.
 [D277](../decisions/277-lights-change-while-tracking.md)
 
 ### 8.10 What a calibration reads
@@ -2392,8 +2394,10 @@ the image (part 5).
   runs keep the shape.
 - **Which glint is the cornea's:** P1 is much brighter. With no light known, `glints.blob`'s first glint is the nearest
   to the pupil of the spots with at least a quarter of the brightest's light; the others follow,
-  nearest first, and no slot says which light. With the model's arrangement laid on the spots, slot k is
-  light k (NaN when its glint isn't found; the slots aren't packed) and a spot that fits no light is not given. Telling the glints apart is open (the roadmap's *Which glint is which*).
+  nearest first, up to `max_count`, and no slot says which light. With the model's arrangement of the lights that reach the eye laid on the spots, slot k is
+  light k (NaN when its glint isn't found; the slots aren't packed), an eye has columns only for the lights that reach it, and a spot that fits no light is not given
+  (when the model can't place the lights in a frame, or none of the arrangement fits a spot, the nearest spots by nearness fill that frame's columns from the first, one for each light
+  that reaches the eye, and claim no light). Telling the glints apart is open (the roadmap's *Which glint is which*).
   [D173](../decisions/173-first-glint-nearest-bright-spot.md)
 - **Where the head was:** each fit, a grid or one target, keeps per eye where the slip estimator
   puts the eye's center while it collected (`center_seen_px`, the median, with the shape the model
@@ -2754,7 +2758,8 @@ its own (a setting of that source: the simulated truth). [D181](../decisions/181
 **The lights** are typed once, `rig.lights` and `rig.lights_fixed_to` (8.9.1: the lights are the
 rig's), each light already from the point between the eyes; the rig puts them all in each camera's
 part, so a step reads its camera's lights from there. Which lights make glints in which camera
-isn't said: every camera has every light, and each light's own direction and beam (8.9.1) say how much of it reaches an eye.
+isn't said: every camera has every light, and each light's own direction and beam (8.9.1) say which reach an eye: the eye is within the beam (`lights_reaching`),
+and an eye has glints only for those.
 [D201](../decisions/201-the-lights-stay-the-rigs.md)
 
 **The calibration** measures the head model. Before one: the cameras from the rig, the typical
@@ -3273,7 +3278,7 @@ the same `declare()` ([3.10](#310-at-run-time-the-sample)):
   from the sample, a remote one too. Marks are drawn in the order the steps run, in image
   coordinates, so they go wherever the image is drawn (a crop, the whole sensor, an image resampled
   from a tilted square). Kinds:
-  **spot** (a point, optionally a ring its diameter field gives; each item of a list, or each point
+  **spot** (a point, optionally a ring its diameter field gives, or its area field in px², the diameter of that disk; each item of a list, or each point
   of a polygon with its diameter from a vector field), **cross** (a center), **contour** (a radial
   field, gaps and faint dots where unseen), **ellipse** (full axes, angle in degrees), **outline**
   (a closed polygon), **square** (a center, its side and turn from number fields: where a step
@@ -3284,7 +3289,7 @@ the same `declare()` ([3.10](#310-at-run-time-the-sample)):
   C++: the models in effect from `calibration.list` and the rig from the settings, the head and the slip
   read by name), and draws it in the kind's own look, fine lines with no shadow
   ([8.5.3](#853-the-eye-model-in-3d-through-the-cameras-lens)). **Lights** is the other
-  one worked out where it draws: a cross where the eye model puts the reflection of each of the rig's lights and, when the
+  one worked out where it draws: a cross where the eye model puts the reflection of each of the rig's lights that reaches the eye and, when the
   search is by the model, a circle of the search radius round it (`radius`: the per-eye setting in mm, `mode`: the choice
   setting, `model`: the eye model), from the rough pupil's center, the models and the head and slip by name
   (`GlintPlacesOnImage`), whether or not a glint was found; the glint stage's, as P4's predicted place and search circle
@@ -3445,8 +3450,8 @@ Numbered as other documents cite them; a number is not reused.
    components use them. Drafted in [9.2](#92-sensors-are-sources-draft) (sensors are sources) and
    [23](#23-time-streams-and-steps-that-read-over-time-draft) (streams).
 5. **The core facets** in [docs/outputs/oi/](../outputs/README.md): a review of each.
-6. **Variable counts:** glints are a variable number of items per frame, recorded as numbered
-   columns up to a declared maximum. Is that enough for every case (a list of blobs from an ML
+6. **Variable counts:** glints are a variable number of items per frame (one for each light that reaches the eye), recorded as numbered
+   columns up to a declared maximum, or the rig's lights. Is that enough for every case (a list of blobs from an ML
    detector)?
 7. **The Debug tab** in [UI-SPEC](UI-SPEC.md): image outputs, debug images and plugin panels.
    Debug images are specified ([10](#10-what-every-component-can-declare), [UI-SPEC 14](UI-SPEC.md#14-debug),

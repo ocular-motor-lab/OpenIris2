@@ -90,14 +90,18 @@ std::string quoted(const std::string& s) {
   return Json(s).dump();  // a valid C++ string literal for plain text (escapes quotes and backslashes)
 }
 
-/// The room a sized field has: a number, or {"setting", "default", "capacity"}.
-int capacity(const Definition& d, const Json& field, const char* key) {
+/// The room a sized field has, as C++ text: a number, or {"setting", "default", "capacity"}, the capacity a number or "lights" (the rig's
+/// limit, kMaxLights: a list with an item per light).
+std::string capacity_text(const Definition& d, const Json& field, const char* key) {
   if (!field.contains(key)) fail(d, "field \"" + field.value("id", "") + "\" needs \"" + key + "\"");
   const Json& v = field[key];
-  if (v.is_number_integer()) return v.get<int>();
-  if (v.is_object() && v.contains("capacity") && v["capacity"].is_number_integer()) return v["capacity"].get<int>();
+  if (v.is_number_integer()) return std::to_string(v.get<int>());
+  if (v.is_object() && v.contains("capacity")) {
+    if (v["capacity"].is_number_integer()) return std::to_string(v["capacity"].get<int>());
+    if (v["capacity"].is_string() && v["capacity"].get<std::string>() == "lights") return "kMaxLights";
+  }
   fail(d, "field \"" + field.value("id", "") + "\": \"" + key +
-              "\" set by a setting needs a \"capacity\": the most a sample has room for");
+              "\" set by a setting needs a \"capacity\": the most a sample has room for (a number, or \"lights\")");
 }
 
 const char* field_type_enum(const std::string& t) {
@@ -185,9 +189,9 @@ std::string cpp_type(const Definition& d, const Json& f, std::string& before, co
   if (t == "quaternion") return "Quaternion";
   if (t == "euler") return "Euler";
   if (t == "ellipse") return "Ellipse";
-  if (t == "radial") return "Radial<" + std::to_string(capacity(d, f, "length")) + ">";
-  if (t == "vector") return "Vector<" + std::to_string(capacity(d, f, "length")) + ">";
-  if (t == "polygon") return "Polygon<" + std::to_string(capacity(d, f, "max")) + ">";
+  if (t == "radial") return "Radial<" + capacity_text(d, f, "length") + ">";
+  if (t == "vector") return "Vector<" + capacity_text(d, f, "length") + ">";
+  if (t == "polygon") return "Polygon<" + capacity_text(d, f, "max") + ">";
   if (t == "list") {
     const std::string item = camel(f.at("id").get<std::string>()) + "Item";
     std::string body = indent + "struct " + item + " {\n";
@@ -201,7 +205,7 @@ std::string cpp_type(const Definition& d, const Json& f, std::string& before, co
     }
     body += indent + "};\n";
     before += body;
-    return "List<" + item + ", " + std::to_string(capacity(d, f, "max")) + ">";
+    return "List<" + item + ", " + capacity_text(d, f, "max") + ">";
   }
   fail(d, "field \"" + f.value("id", "") + "\" has type \"" + t + "\", which a measure can't have");
 }
@@ -239,10 +243,23 @@ void describe_field(const Definition& d, const Json& f, const std::string& owner
                        : t == "polygon" ? "points"
                                         : "items";
     const char* size_key = t == "radial" || t == "vector" ? "length" : "max";
-    out << indent << var << ".capacity = " << capacity(d, f, size_key) << ";\n";
+    out << indent << var << ".capacity = " << capacity_text(d, f, size_key) << ";\n";
     if (f[size_key].is_object() && f[size_key].contains("setting")) {
       out << indent << var << ".size_setting = " << quoted(f[size_key]["setting"].get<std::string>()) << ";\n";
-      out << indent << var << ".size_default = " << f[size_key].value("default", capacity(d, f, size_key)) << ";\n";
+      if (f[size_key].contains("default")) {
+        out << indent << var << ".size_default = " << f[size_key]["default"].get<int>() << ";\n";
+      } else {
+        out << indent << var << ".size_default = " << var << ".capacity;\n";
+      }
+    }
+    if (f.contains("by_light")) {
+      if (t != "list") fail(d, "field \"" + f.at("id").get<std::string>() + "\": \"by_light\" is for a list");
+      const Json& b = f["by_light"];
+      if (!b.is_object() || !b.contains("setting") || !b.contains("value") || !f[size_key].is_object() || !f[size_key].contains("setting")) {
+        fail(d, "field \"" + f.at("id").get<std::string>() + "\": \"by_light\" is {\"setting\", \"value\"} (the setting of the producing step that says the lights are known) and the list's \"max\" is set by a setting");
+      }
+      out << indent << var << ".by_light_setting = " << quoted(b["setting"].get<std::string>()) << ";\n";
+      out << indent << var << ".by_light_value = " << quoted(b["value"].get<std::string>()) << ";\n";
     }
     out << indent << var << ".count_offset = offsetof(" << ft << ", count);\n";
     out << indent << var << ".data_offset = offsetof(" << ft << ", " << data << ");\n";

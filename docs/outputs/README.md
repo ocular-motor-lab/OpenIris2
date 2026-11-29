@@ -32,7 +32,7 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 | [`oi/pupil/size`](oi/pupil/size.json) | Pupil size | area, diameter |
 | [`oi/pupil/contour`](oi/pupil/contour.json) | Pupil contour | contour (radial, 32 angles) |
 | [`oi/pupil/ellipse`](oi/pupil/ellipse.json) | Pupil ellipse | ellipse |
-| [`oi/glints`](oi/glints.json) | Glints | list of: position, size (slot k is light k when the lights are known) |
+| [`oi/glints`](oi/glints.json) | Glints | list of: position, size (area, px²); one for each light that reaches the eye, slot k is light k when the lights are known |
 | [`oi/eyelids/opening`](oi/eyelids/opening.json) | Eye opening | upper, lower, opening |
 | [`oi/eyelids/outline`](oi/eyelids/outline.json) | Eye outline | outline (polygon), width, height |
 | [`oi/eyelids/landmarks`](oi/eyelids/landmarks.json) | Eye landmarks | inner and outer corner, lid extremes (points) |
@@ -78,7 +78,7 @@ live with the `dpi` plugin, in `plugins/dpi/outputs/`, generated with it into `o
 
 | ID | Name | Fields |
 |---|---|---|
-| [`dpi/p4`](../../plugins/dpi/outputs/dpi/p4.json) | P4 (lens back reflection) | p4 (point), size *(draft)* |
+| [`dpi/p4`](../../plugins/dpi/outputs/dpi/p4.json) | P4 (lens back reflection) | position (point), size (area, px²: a glint's format), level *(draft)* |
 | [`dpi/p4_p1`](../../plugins/dpi/outputs/dpi/p4_p1.json) | P4 − P1 | p4_p1 (point): the DPI signal *(draft)* |
 
 ## Iris in videos (`sam/`)
@@ -181,7 +181,7 @@ and a test checks it ([D524](../decisions/524-every-column-says-its-unit-and-its
 | `radial` | origin and N radii at equally spaced angles, NaN where unseen | `_origin_x`, `_origin_y`, `_count` and N numbered columns `_radii_1`…, when the record list names the output |
 | `vector` | up to N numbers and a count, no geometry: a feature vector such as a network's embedding, whose meaning comes from the model that made it | `_count` and N numbered columns, when the record list names the output |
 | `polygon` | up to N points and a count | `_count` and `_1_x`, `_1_y`, `_2_x`… for N points, when the record list names the output |
-| `list` | up to `max` items, each with the `item` fields | numbered columns (`glint1_x`…), NaN when unused |
+| `list` | up to `max` items, each with the `item` fields | numbered columns (`glints_1_position_x`…), NaN when unused |
 
 ### Euler angles
 
@@ -203,12 +203,20 @@ polygons) name the setting and its default. A size also gives its
 `capacity`, the most a sample has room for (and the size of the generated C++ type):
 `{"setting": "angles", "default": 32, "capacity": 128}`. They're fixed for a whole session.
 
+**A list with an item per light** (`oi/glints`) has no number of its own for its capacity: `"capacity": "lights"` is the rig's limit, the most lights a rig
+has (`kMaxLights`, 32: `rig.lights` takes no more), since a sample has room for an item per light. Its `by_light` says which setting of the producing
+step tells that the lights are known, and its value: `{"setting": "search", "value": "model"}`. While the step's setting has that value, the list has an
+item for each light of the rig that **reaches the eye** (the eye is within the light's beam: `lights_reaching` in `rig.hpp`): the item numbered *n* in the columns is
+the *n*-th light of `rig.lights` (the first is 1), so an eye's first column can be light 3, and a light that doesn't reach the eye has no column;
+the `max` setting does not apply. Otherwise the items are the ones the `max` setting says (`{"setting": "max_count", "default": 2, ...}`), numbered 1, 2, 3…
+in the order the producer gives them.
+
 ### Columns
 
 In recordings, a field's columns are named from its output's ID (decided 2026-11-09): the eye
 (`left_`, `right_`) for per-view and per-eye outputs, the ID without `oi/`, then the field and its
 part; a field named like its facet or family is left out, list items are numbered from 1:
-`left_pupil_center_x`, `left_pupil_size_area`, `left_glints_2_position_x`,
+`left_pupil_center_x`, `left_pupil_size_area`, `left_glints_2_position_x` (an item of a list is numbered from 1: for `oi/glints` with the lights known, light 2),
 `head_orientation_euler_z`. When several steps produce an output, the first in the order they run
 keeps the plain names and the others' end in their step
 (`left_glints_1_position_x__glints_blob_2`). See

@@ -257,9 +257,12 @@ TEST_CASE("interfaces: an output's mark is its status, its facts are its fields 
        {{"id", "oi/glints"}, {"kind", "measure"}, {"scope", "view"}, {"status", "proposed"},
         {"fields", {{{"id", "glints"},
                      {"type", "list"},
-                     {"max", {{"setting", "max_count"}, {"default", 4}, {"capacity", 8}}},
+                     {"max", {{"setting", "max_count"}, {"default", 4}, {"capacity", "lights"}}},  // an item per light: the rig's limit
+                     {"by_light", {{"setting", "search"}, {"value", "model"}}},
                      {"item", {{{"id", "position"}, {"type", "point"}, {"units", "px"}},
-                               {{"id", "purkinje"}, {"type", "label"}, {"values", {"P1", "P2"}}}}}}}}},
+                               {{"id", "purkinje"}, {"type", "label"}, {"values", {"P1", "P2"}}}}}},
+                    {{"id", "blobs"}, {"type", "list"}, {"max", {{"setting", "blob_count"}, {"default", 2}, {"capacity", 8}}},
+                     {"item", {{{"id", "size"}, {"type", "number"}, {"units", "px²"}}}}}}}},
        {{"id", "oi/head/orientation"}, {"kind", "measure"}, {"status", "draft"},
         {"fields", {{{"id", "euler"}, {"type", "euler"}, {"units", "deg"},
                      {"signs", {{"z", "+ right"}, {"y", "+ up"}, {"x", "+ clockwise"}}}, {"axis_names", {{"z", "Yaw"}, {"y", "Pitch"}}}}}}},
@@ -277,8 +280,12 @@ TEST_CASE("interfaces: an output's mark is its status, its facts are its fields 
   const auto& glints = item_named(items, "output", "oi/glints");
   CHECK(glints.mark == Mark::Changing);  // proposed
   CHECK(has_fact(glints, "output  oi/glints  field  glints  list"));
-  CHECK(has_fact(glints, "output  oi/glints  field  glints  max  8"));  // the capacity, not the default
+  CHECK(has_fact(glints, "output  oi/glints  field  glints  max  lights"));  // the capacity, not the default: the rig's, for a list with an item per light
   CHECK(has_fact(glints, "output  oi/glints  field  glints  max_setting  max_count"));
+  CHECK(has_fact(glints, "output  oi/glints  field  glints  by_light_setting  search"));
+  CHECK(has_fact(glints, "output  oi/glints  field  glints  by_light_value  model"));
+  CHECK(has_fact(glints, "output  oi/glints  field  blobs  max  8"));  // a number for any other list
+  CHECK(has_fact(glints, "output  oi/glints  field  blobs.size  number  px²"));
   CHECK(has_fact(glints, "output  oi/glints  field  glints.position  point  px"));  // an item of a list
   CHECK(has_fact(glints, "output  oi/glints  field  glints.purkinje  value  P2"));
   CHECK(item_named(items, "output", "oi/head/orientation").mark == Mark::Changing);  // draft

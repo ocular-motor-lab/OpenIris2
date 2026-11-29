@@ -9,6 +9,7 @@
 
 #include "openiris/monitor.hpp"
 #include "openiris/recording.hpp"
+#include "openiris/rig.hpp"
 #include "openiris/settings.hpp"
 #include "openiris/synthetic.hpp"
 
@@ -201,6 +202,42 @@ TEST_CASE("every sample row has one value per column") {
   REQUIRE(cells(row).size() == t.columns().size());
   REQUIRE(row.rfind("7\t", 0) == 0);
   REQUIRE(row.find("NaN") != std::string::npos);
+}
+
+TEST_CASE("a list with an item per light: an eye's columns are the lights that reach it, numbered as the lights are; with no light known, max_count of them") {
+  Settings settings;
+  Declarations glints(settings, "pipeline.glints.blob.", "test.glints", 0);
+  (void)glints.provide<out::Glints>();
+  const auto layout = SampleLayout::build({glints.take()}, {Eye::Left, Eye::Right});
+  // A light aimed at each eye from in front of it, and one aimed at the point between the eyes from far away: the left eye has lights 1 and 3, the right eye 2 and 3.
+  const std::vector<RigLight> lights = {light_aimed_at(40, -40, 10, aim_place(AimAt::LeftEye)), light_aimed_at(40, 40, 10, aim_place(AimAt::RightEye)),
+                                        light_aimed_at(300, 0, 80, aim_place(AimAt::Between))};
+  nlohmann::json known = {{"rig.lights", lights_text(lights)}, {"pipeline.glints.blob.search", "model"}, {"pipeline.glints.blob.max_count", 1}};
+  const SampleTable t(*layout, {"*"}, known);
+  for (const char* name : {"left_glints_1_position_x", "left_glints_3_position_y", "left_glints_3_size", "right_glints_2_position_x", "right_glints_3_size"}) CHECK(has_column(t, name));
+  for (const char* name : {"left_glints_2_position_x", "left_glints_4_position_x", "right_glints_1_position_x", "right_glints_1_size", "right_glints_4_size"}) CHECK_FALSE(has_column(t, name));
+  // max_count does not size it while the lights are known, and the columns say which light and what the size is.
+  const std::size_t light3 = column_index(t, "right_glints_3_size");
+  CHECK(t.columns()[light3].units == "px²");
+  CHECK(t.columns()[light3].signs == "none");
+  CHECK(t.columns()[light3].description.find("light 3") != std::string::npos);
+  CHECK(t.columns()[light3].field == "glints[2].size");
+  // Another search: no light known, the bright spots by nearness to the pupil, as many as max_count, numbered 1, 2…
+  known["pipeline.glints.blob.search"] = "pupil";
+  known["pipeline.glints.blob.max_count"] = 2;
+  const SampleTable by_nearness(*layout, {"*"}, known);
+  for (const char* name : {"left_glints_1_position_x", "left_glints_2_size", "right_glints_1_position_x", "right_glints_2_size"}) CHECK(has_column(by_nearness, name));
+  CHECK_FALSE(has_column(by_nearness, "left_glints_3_position_x"));
+  CHECK(by_nearness.columns()[column_index(by_nearness, "left_glints_2_size")].description.find("item 2") != std::string::npos);
+  // The model with no light that reaches an eye knows no light for it either: its columns are max_count's too.
+  known["pipeline.glints.blob.search"] = "model";
+  known["rig.lights"] = lights_text({lights[1]});  // only the right eye's light
+  const SampleTable one_eye(*layout, {"*"}, known);
+  CHECK(has_column(one_eye, "right_glints_1_position_x"));  // the right eye's light is light 1 here
+  CHECK_FALSE(has_column(one_eye, "right_glints_2_position_x"));
+  CHECK(has_column(one_eye, "left_glints_1_position_x"));  // no light reaches the left eye: max_count of them (2) by nearness
+  CHECK(has_column(one_eye, "left_glints_2_position_x"));
+  CHECK_FALSE(has_column(one_eye, "left_glints_3_position_x"));
 }
 
 TEST_CASE("the record list, list sizes, and what the status says") {

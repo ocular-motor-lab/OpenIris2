@@ -542,6 +542,7 @@ nlohmann::json field_json(const FieldDef& f) {
     j["size_setting"] = f.size_setting;
     j["size_default"] = f.size_default;
   }
+  if (!f.by_light_setting.empty()) j["by_light"] = {{"setting", f.by_light_setting}, {"value", f.by_light_value}};
   if (f.count_offset != 0 || f.data_offset != 0) {
     j["count_offset"] = f.count_offset;
     j["data_offset"] = f.data_offset;
@@ -568,6 +569,10 @@ FieldDef field_from_json(const nlohmann::json& j) {
   f.capacity = j.value("capacity", 1);
   f.size_setting = j.value("size_setting", "");
   f.size_default = j.value("size_default", 0);
+  if (const auto it = j.find("by_light"); it != j.end()) {
+    f.by_light_setting = it->value("setting", "");
+    f.by_light_value = it->value("value", "");
+  }
   f.count_offset = j.value("count_offset", std::size_t{0});
   f.data_offset = j.value("data_offset", std::size_t{0});
   f.item_size = j.value("item_size", std::size_t{0});

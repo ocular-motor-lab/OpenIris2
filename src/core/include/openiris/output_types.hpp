@@ -130,11 +130,17 @@ struct FieldDef {
   std::map<std::string, std::string> signs;
   FieldType type = FieldType::Number;
   std::size_t offset = 0;        ///< In the output (or in a list's item).
-  int capacity = 1;              ///< Radial, profile, polygon, list: room for this many.
+  int capacity = 1;              ///< Radial, profile, polygon, list: room for this many (a list of one item per light: kMaxLights).
   /// When a setting of the producing component says how many are used (the glints' max_count): its
   /// name, under the component's prefix, and its default. Empty: always `capacity`.
   std::string size_setting;
   int size_default = 0;
+  /// A list with one item per light (`"by_light"` in the definition): while the producing component's setting `by_light_setting`
+  /// (under its prefix) has the value `by_light_value`, the list has an item for each of the rig's lights that reaches the eye
+  /// (lights_reaching), item k the light with index k (numbered from 1 in the columns), and `size_setting` does not apply; otherwise
+  /// `size_setting` says how many items. Empty: the list is sized as any other.
+  std::string by_light_setting;
+  std::string by_light_value;
   std::size_t count_offset = 0;  ///< Radial, profile, polygon, list: of the count, within the field.
   std::size_t data_offset = 0;   ///< Of the radii, heights, points or items, within the field.
   std::size_t item_size = 0;     ///< List: bytes per item.

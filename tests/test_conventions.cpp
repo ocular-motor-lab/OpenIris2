@@ -172,7 +172,7 @@ std::map<std::string, std::string> unwitnessed() {
   std::map<std::string, std::string> u;
   for (const char* f : {"oi/pupil/center|center", "oi/glints|position", "oi/iris/center|center", "oi/eye/center|center", "oi/eye/center|steady",
                         "oi/eyelids/landmarks|inner_corner", "oi/eyelids/landmarks|outer_corner", "oi/eyelids/landmarks|upper_extreme",
-                        "oi/eyelids/landmarks|lower_extreme", "dpi/p4|p4", "dpi/p4_p1|p4_p1", "dpi/p4_predicted|position", "sam/skin|center",
+                        "oi/eyelids/landmarks|lower_extreme", "dpi/p4|position", "dpi/p4_p1|p4_p1", "dpi/p4_predicted|position", "sam/skin|center",
                         "face/detection|search_center"}) {
     u[std::string(f) + "|x"] = pixels;
     u[std::string(f) + "|y"] = pixels;

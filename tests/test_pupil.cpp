@@ -8,6 +8,8 @@
 #include <vector>
 
 #include "openiris/eye_model.hpp"
+#include "openiris/glint_find.hpp"
+#include "openiris/glint_pattern.hpp"
 #include "openiris/pupil.hpp"
 #include "openiris/synthetic.hpp"
 
@@ -345,6 +347,39 @@ TEST_CASE("glints are found where the synthetic glint is, to a fraction of a pix
     // (pupil or iris), which limits any centroid to about 0.2 px.
     REQUIRE(worst < (noise == 0 ? 0.25 : 0.3));
   }
+}
+
+TEST_CASE("a glint's size is its area in px²: a disk of radius r is π r², measured on the pixels or on a finer sampling of them") {
+  // The area is in the sensor's own pixels whatever the sampling the spot is measured at (`up` sub-samples each pixel; the stage reads the frame itself, so it has no other
+  // factor): a bright disk on a dark frame, as big as a few glints are.
+  FramePool pool{1, 128, 128};
+  FrameRef frame = pool.acquire();
+  frame.writable()->resize(128, 128);
+  frame.writable()->mutable_info().roi = Rect{0, 0, 128, 128};
+  const EyeImage img{frame.get(), Eye::Left, {}, {}};
+  for (const double radius : {4.0, 6.5, 10.0}) {
+    const double cx = 64.3, cy = 63.8;
+    for (int y = 0; y < 128; ++y) {
+      std::uint8_t* row = frame.writable()->mutable_row(y);
+      for (int x = 0; x < 128; ++x) row[x] = std::hypot(x - cx, y - cy) <= radius ? 255 : 10;
+    }
+    Smoothed smoothed;
+    smoothed.compute(img, Rect{0, 0, 128, 128}, 0);
+    const double truth = std::numbers::pi * radius * radius;
+    double last = 0;
+    for (const int up : {1, 3}) {
+      const GlintSpot spot = measure_spot(smoothed, smoothed.area(), 230.0, 1.0, [](int, int) { return true; }, up);
+      INFO("radius " << radius << ", sampled " << up << " times finer: area " << spot.area << " against " << truth);
+      REQUIRE(spot.good());
+      CHECK(std::abs(spot.area - truth) / truth < 0.1);
+      CHECK(std::abs(spot.area - std::numbers::pi / 4 * spot.size * spot.size) < 1e-9 * spot.area);  // a uniform disk's, π/4 of the equivalent diameter's square
+      CHECK(std::hypot(spot.x - cx, spot.y - cy) < 0.2);
+      CHECK(std::abs(glint_radius(spot.area) - radius) < 0.1 * radius);  // what the masks of the torsion and the lids take of it
+      if (up > 1) CHECK(std::abs(spot.area - last) / last < 0.12);  // the same number in original pixels, not in the finer ones'
+      last = spot.area;
+    }
+  }
+  CHECK(glint_radius(kNaN) == 0.0);
 }
 
 TEST_CASE("no glint, no glints; and max_count 0 keeps none") {

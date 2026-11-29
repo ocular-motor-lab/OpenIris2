@@ -114,7 +114,7 @@ camera on it) adds its number after the eye: `left_2_pupil_center_x`, `left_2_vi
 |---|---|
 | `oi/pupil/center`, `center.x` | `left_pupil_center_x` |
 | `oi/pupil/size`, `area` | `left_pupil_size_area` |
-| `oi/glints`, item 2's `position.x` | `left_glints_2_position_x` |
+| `oi/glints`, item 2's `position.x` (light 2 with the lights known) | `left_glints_2_position_x` |
 | `oi/eye/angles`, `h` | `left_eye_angles_h` |
 | `oi/eye/angles`, its quality | `left_eye_angles_quality` |
 | `oi/gaze/conjugate_angles`, `h` (both eyes together) | `gaze_conjugate_angles_h` |
@@ -144,9 +144,10 @@ each column (`step`).
 - **What a recording carries beside the values** is only what needs the frame's images or the live run
   ([SPEC 10.7](spec/SPEC.md#107-status-and-quality)). Not columns: a list's count (the items that are not
   `NaN`), the slip's `what` and `range`, which gaze models were made how and whether a gaze is outside
-  their targets. Lists (glints) have as many items as their step's size setting says
-  (`pipeline.glints.blob.max_count`); an item with no glint is `NaN`, and with the lights known item k
-  is light k ([`oi/glints`](outputs/oi/glints.json)). A label with named values would be text in
+  their targets. Lists (glints): with the lights known (`pipeline.glints.blob.search` is `model` and the rig has lights that reach the eye) a list
+  has an item for each light that reaches the eye, however many, and item k is light k, so an eye's first column can be light 3 (a light whose eye is outside its
+  beam has none); otherwise it has as many items as the step's size setting says (`pipeline.glints.blob.max_count`), the bright spots nearest the pupil first;
+  an item with no glint is `NaN` ([`oi/glints`](outputs/oi/glints.json)). A glint's `size` is its area, px² of the sensor's frame. A label with named values would be text in
   lowercase snake_case (`no_pupil`: no spaces, commas, hyphens, capitals or brackets), empty when unknown;
   a label without names is its number. No output of the core has one now.
 - **How a gaze was made** ([PLUGINS-SPEC 8.8](spec/PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start)) is not a
