@@ -1644,7 +1644,7 @@ use ([2](#2-principles), principle 12).
 - OpenIris 2 doesn't re-process OpenIris videos and doesn't write the old data layout. OpenIris
   itself stays available for old work. (The OpenIris sample videos play as a source of their own,
   [16.7](#167-commands).)
-- The engine doesn't speak the old OpenIris's text protocol (TCP 9002, UDP 9003). A client-side translator for old scripts is a possible later piece, outside the engine and its interface ([D507](../decisions/507-engine-drops-the-old-text-protocol.md)).
+- The engine doesn't speak the old OpenIris's text protocol (TCP 9002, UDP 9003). No client speaks it either: Arume's eye tracker class (`VOG`) has a version for OpenIris 2 in `clients/matlab/arume` ([D507](../decisions/507-engine-drops-the-old-text-protocol.md), [D532](../decisions/532-arume-gets-a-vog-class-for-openiris-2-not-a-text-protocol-translator.md)).
 - **Code is written fresh from this specification.** Specific proven algorithms (for example the
   pupil, glint and torsion tracking of OpenIris) may be ported later, case by case, with the
   agreement of their copyright holders where needed. Plugins that redo another lab's or program's
