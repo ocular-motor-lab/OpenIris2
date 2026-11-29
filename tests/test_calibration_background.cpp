@@ -60,7 +60,7 @@ TEST_CASE("calibration background: off it stays where it is; a sweep goes from t
   CHECK_THAT(steps.at(6.1), WithinAbs(0.0, 1e-12));  // again
 }
 
-TEST_CASE("calibration background: a run sweeps it during each target, collects a whole cycle, and keeps it with the pupil sizes covered") {
+TEST_CASE("calibration background: a run sweeps it during each target, collects a whole cycle, and keeps it with the pupil sizes covered", "[slow]") {
   Tracker t;
   test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil"})}});

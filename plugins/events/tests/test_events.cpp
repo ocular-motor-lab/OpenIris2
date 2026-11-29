@@ -261,7 +261,7 @@ TEST_CASE("every saccade or blink that started ends, and says why when it was cu
   }
 }
 
-TEST_CASE("live analysis: the tracker reports saccades as events while tracking, once gaze is calibrated") {
+TEST_CASE("live analysis: the tracker reports saccades as events while tracking, once gaze is calibrated", "[slow]") {
   Tracker t;
   test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   REQUIRE(t.analysis_config().size() == 2);

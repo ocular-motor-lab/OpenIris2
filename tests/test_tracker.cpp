@@ -363,7 +363,7 @@ TEST_CASE("starting and stopping many times never hangs or leaks frames") {
   REQUIRE(st.pool_in_use <= 2);
 }
 
-TEST_CASE("the live helper hands every frame set back (no lost wakeups)") {
+TEST_CASE("the live helper hands every frame set back (no lost wakeups)", "[slow]") {
   Tracker t;
   Watchdog dog(t, 90);
   std::atomic<std::uint64_t> both{0};
@@ -477,7 +477,7 @@ TEST_CASE("a non-looping source in real time also finishes") {
   remove_folder(data);
 }
 
-TEST_CASE("random commands from several threads never crash, hang or leak") {
+TEST_CASE("random commands from several threads never crash, hang or leak", "[slow]") {
   const fs::path data = temp_folder("fuzz");
   {
     Tracker t;

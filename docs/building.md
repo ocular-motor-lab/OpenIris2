@@ -313,12 +313,26 @@ OI_TEST_TIME_SCALE=15 ctest --test-dir build-tsan --output-on-failure
 
 ## Running the tests
 
-`ctest --test-dir build -j8` runs them in parallel, about a minute. Two kinds run alone, each with
-the machine to itself (`tests/CMakeLists.txt`): those tagged `[rendered]`, which ray trace on
-every core, and those tagged `[realtime]`, which check something in real time (frames per second,
-a calibration's settling and collecting) and would otherwise measure how busy the machine is
-rather than the code. A new test that does either gets the tag. Elsewhere, a test's time limit
-only bounds a failure: make it generous, so a busy moment doesn't look like one.
+Two sets (`tests/CMakeLists.txt`). The **quick** set is for before every commit; the **full** set,
+which is every test, for before a merge.
+
+```bash
+ctest --test-dir build -L quick -j8     # the quick set
+ctest --test-dir build -j8              # every test
+```
+
+The quick set is every test that is none of: tagged `[rendered]`, tagged `[realtime]`, tagged
+`[slow]`, the manual's examples, the plugin kit. Those make the rest, labeled `full`:
+
+- `[rendered]` ray trace on every core, and `[realtime]` check something in real time (frames per
+  second, a calibration's settling and collecting) and would otherwise measure how busy the machine
+  is rather than the code: each of these runs alone, with the machine to itself.
+- `[slow]` takes over about 3 s on its own (a calibration in real time, the demo videos tracked
+  through): it runs beside the others, and is only not in the quick set.
+
+A new test that traces rendered eyes or checks real time gets its tag; one that takes over 3 s gets
+`[slow]`. Elsewhere, a test's time limit only bounds a failure: make it generous, so a busy moment
+doesn't look like one.
 
 ## A minimal OpenCV from source
 

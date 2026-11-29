@@ -869,7 +869,7 @@ TEST_CASE("a grid fits the eye, the camera where the rig says, and one target re
   }
 }
 
-TEST_CASE("the eye model on synthetic eyes: one target, then a grid") {
+TEST_CASE("the eye model on synthetic eyes: one target, then a grid", "[slow]") {
   Tracker t;
   test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model"})}});
@@ -1891,7 +1891,7 @@ struct EyesBench {
 
 }  // namespace
 
-TEST_CASE("one eye only (PLUGINS-SPEC 20.4): its model fitted from its targets, the other eye's kept") {
+TEST_CASE("one eye only (PLUGINS-SPEC 20.4): its model fitted from its targets, the other eye's kept", "[slow]") {
   EyesBench b;
   const auto [both, both_file] = b.run("binocular", "grid", 10);  // the 9, and the center again last
   CHECK(both_file["target_eyes"] == Json(std::vector<std::string>(10, "both")));
@@ -1927,7 +1927,7 @@ TEST_CASE("one eye only (PLUGINS-SPEC 20.4): its model fitted from its targets, 
 
 TEST_CASE(
     "monocular, both eyes (PLUGINS-SPEC 20.4): each target to the left eye then the right, each eye fitted from its "
-    "own") {
+    "own", "[slow]") {
   EyesBench b;
   const auto [result, file] = b.run("monocular", "grid", 20);
   // Each place twice in a row: to the left eye, then to the right; the center again last.

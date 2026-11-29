@@ -246,7 +246,7 @@ TEST_CASE("a ray stopped short by something else is marked unseen") {
   }
 }
 
-TEST_CASE("accuracy holds over a long sequence with glint, noise and saccades") {
+TEST_CASE("accuracy holds over a long sequence with glint, noise and saccades", "[slow]") {
   SyntheticParams p;  // defaults: glint on, noise 2, motion 1
   Rendered r;
   double worst = 0;

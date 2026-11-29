@@ -42,7 +42,7 @@ Json run_procedure(Tracker& t, const std::string& plugin, const std::string& pro
 
 }  // namespace
 
-TEST_CASE("gaze.dpi: P1 and P4 on the DPI synthetic eyes") {
+TEST_CASE("gaze.dpi: P1 and P4 on the DPI synthetic eyes", "[slow]") {
   Tracker t;
   REQUIRE(t.load_profile("Synthetic DPI rig (basic)").empty());  // calibrated by gaze.dpi
   REQUIRE(t.plugin_problems().empty());

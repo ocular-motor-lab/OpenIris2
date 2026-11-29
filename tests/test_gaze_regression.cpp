@@ -44,7 +44,7 @@ Json run_procedure(Tracker& t, const std::string& plugin, const std::string& pro
 
 }  // namespace
 
-TEST_CASE("gaze.pupil: synthetic eyes calibrated in the tracker, then a drift check") {
+TEST_CASE("gaze.pupil: synthetic eyes calibrated in the tracker, then a drift check", "[slow]") {
   Tracker t;
   test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil"})}});

@@ -147,7 +147,7 @@ TEST_CASE("a procedure needs tracking, and its calibration in use") {
   t.commands().invoke("tracking.stop");
 }
 
-TEST_CASE("a 9-point gaze calibration on synthetic eyes gives gaze in degrees") {
+TEST_CASE("a 9-point gaze calibration on synthetic eyes gives gaze in degrees", "[slow]") {
   Tracker t;
   test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil"})}});
@@ -609,7 +609,7 @@ TEST_CASE("the head fixed: where the rig puts it, as the eye model's calibration
   CHECK_THAT(o->t, Catch::Matchers::WithinAbs(3, 1e-9));
 }
 
-TEST_CASE("gaze.pupil before a grid: one target places an average eye's map (PLUGINS-SPEC 8.8)") {
+TEST_CASE("gaze.pupil before a grid: one target places an average eye's map (PLUGINS-SPEC 8.8)", "[slow]") {
   Tracker t;
   test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil"})}});
@@ -681,7 +681,7 @@ TEST_CASE("gaze.pupil before a grid: one target places an average eye's map (PLU
   std::filesystem::remove_all(data, ec);
 }
 
-TEST_CASE("one target is Calibrate, 1 target until a model is in effect, then Drift correction (UI-SPEC 12)") {
+TEST_CASE("one target is Calibrate, 1 target until a model is in effect, then Drift correction (UI-SPEC 12)", "[slow]") {
   Tracker t;
   test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil"})}});

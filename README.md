@@ -49,9 +49,9 @@ real setups are next.
 | **Plugins** | Eight shipped (DPI, saccades and blinks, OMLab Mobile recordings, realistic synthetic eyes (ray traced), SAM 2.1, Teledyne cameras, Varjo headsets, webcams: MediaPipe and SaccadeJS), each a module loaded at start; turned on and off for each computer in Settings · Plugins; a lab's own built outside OpenIris 2 with its plugin kit and added the same way | |
 | **Platforms** | macOS (Apple Silicon); Windows builds and runs (Teledyne cameras, webcams, MediaPipe) | Linux, not built yet |
 
-Reliability: about 295 tests, also run under ThreadSanitizer and AddressSanitizer + UBSan. The
+Reliability: about 590 tests, also run under ThreadSanitizer and AddressSanitizer + UBSan. The
 workflow that runs them on Windows, Linux and macOS (`.github/workflows`) is switched off for now:
-run `ctest` before committing.
+run `ctest -L quick` before committing, and `ctest` (every test) before a merge (docs/building.md).
 
 ## Project layout
 
