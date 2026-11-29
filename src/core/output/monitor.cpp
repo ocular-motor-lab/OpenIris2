@@ -81,6 +81,15 @@ std::vector<PanelLine> panel_lines(const std::string& panel, const SampleLayout*
   for (const auto& c : table.columns()) {
     if (c.output != panel || c.field == "status" || c.field == "quality") continue;
     if (c.field.size() >= 5 && c.field.compare(c.field.size() - 5, 5, "count") == 0) continue;
+    // A field of many numbers (a ring, a radial outline, a vector of weights) is a drawing, not a
+    // trace: it has no line (torsion's 12 wedges and two rings of 36 points would fill the panel).
+    if (def) {
+      const std::string id = c.field.substr(0, c.field.find_first_of(".["));
+      const auto f = std::find_if(def->fields.begin(), def->fields.end(), [&](const auto& x) { return x.id == id; });
+      if (f != def->fields.end() &&
+          (f->type == FieldType::Polygon || f->type == FieldType::Vector || f->type == FieldType::Radial))
+        continue;
+    }
     columns.push_back(&c);
   }
   // Named by the eye; by the field too when there are several, by its part alone when they share it.

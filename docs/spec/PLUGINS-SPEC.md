@@ -3352,7 +3352,7 @@ the same `declare()` ([3.10](#310-at-run-time-the-sample)):
   ([SPEC 14](SPEC.md#14-commands-and-remote-control)), and **one optional panel** with its own draw
   function, in the Debug or Monitor tab, for what the declarations can't show (a torsion polar
   plot). Everything else in the interface is drawn from the declarations. *Not built:* all three.
-  The Monitor offers any output by its ID, a line per number field; only a source kind adds
+  The Monitor offers any output by its ID, a line per number field (a polygon, radial or vector field is a drawing: no line); only a source kind adds
   commands (`source.<name>`, and `<name>.list` for one that lists its devices).
 
 `declare()` also gives its descriptions (`describe`, 11.2), the events it emits (`emits`), its
