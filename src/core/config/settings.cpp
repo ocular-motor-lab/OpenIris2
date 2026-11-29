@@ -165,6 +165,7 @@ nlohmann::json describe(const ParamDesc& d) {
                          {"parts", std::move(parts)}};
     if (!g.base.empty()) gj["base"] = g.base;
     if (g.camera >= 0) gj["camera"] = g.camera;
+    if (!g.aim.empty()) gj["aim"] = g.aim;
     if (g.eye_camera >= 0) gj["eye_camera"] = eye_key(g.eye_camera);
     if (!g.named.empty()) gj["named"] = named_to_json(g.named);
     j["group"] = std::move(gj);
@@ -243,6 +244,7 @@ ParamDesc param_from_json(const nlohmann::json& j) {
       for (const auto& p : gj["parts"]) g->parts.emplace_back(p.value("part", std::string()), p.value("path", std::string()));
     }
     g->camera = gj.value("camera", -1);
+    g->aim = gj.value("aim", std::string());
     if (gj.contains("eye_camera")) g->eye_camera = gj["eye_camera"] == "right" ? 1 : 0;
     // A group's named values are in its parts' type (they're all numbers of one type).
     if (gj.contains("named")) g->named = named_from_json(gj["named"], d.type);
@@ -708,7 +710,7 @@ void Settings::declare_group(GroupDesc group) {
     // The same group declared again (each step that shares the settings declares it): nothing new.
     auto same = [](const GroupDesc& a, const GroupDesc& b) {
       return a.path == b.path && a.kind == b.kind && a.label == b.label && a.help == b.help && a.parts == b.parts &&
-             a.camera == b.camera && a.eye_camera == b.eye_camera && a.named == b.named;
+             a.camera == b.camera && a.eye_camera == b.eye_camera && a.aim == b.aim && a.named == b.named;
     };
     bool changed = false;
     int complete = 0;

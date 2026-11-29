@@ -60,6 +60,9 @@ def light(side, azimuth_deg, distance):
     return (x, y, z, yaw, pitch, BEAM_DEG)
 
 
+LIGHT_DEFAULTS = {"x": 40.0, "y": 0.0, "z": 0.0, "yaw": 180.0, "pitch": 0.0, "beam": 37.0}  # a light's declared defaults (rig.light<N>.*)
+
+
 def number_text(v):
     """As the rig writes a light: six significant digits, the shortest text of the number (-0 as 0)."""
     return f"{v:g}" if v != 0 else "0"
@@ -101,7 +104,11 @@ def main():
             for key, value in pose.items():
                 settings[f"rig.camera{cam}.{key}"] = value
             lights.append(light(side, temporal * (kappa + LED_OFFSET_DEG), LED_DISTANCE * round(70.0 * s, 4)))
-        settings["rig.lights"] = "; ".join(" ".join(number_text(v) for v in l) for l in lights)
+        settings["rig.lights"] = len(lights)
+        for n, l in enumerate(lights, 1):
+            for key, v in zip(("x", "y", "z", "yaw", "pitch", "beam"), l):
+                if v != LIGHT_DEFAULTS[key]:
+                    settings[f"rig.light{n}.{key}"] = json.loads(number_text(v))  # as the rig writes a number: 2, not 2.0
         mostly = "ferret" == name or "rat" == name
         description = (
             f"A physical eye model of the {TITLES[name]} (docs/eye-populations/{name}.md): its globe, cornea, limbus, pupil and kappa from "

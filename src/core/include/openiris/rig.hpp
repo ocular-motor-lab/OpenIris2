@@ -206,8 +206,14 @@ inline constexpr const char* kRigCameras = "rig.cameras";
 [[nodiscard]] std::string camera_sees_path(int camera);
 /// Whether `path` is one camera's `sees`.
 [[nodiscard]] bool is_camera_sees_path(const std::string& path);
-/// The rig's lights, as text (lights_text()), and what they're fixed to ("head" or "world").
+/// How many lights the rig has (PLUGINS-SPEC 8.15 as the cameras'): 0 to kMaxLights. The lights' settings, rig.light1 to rig.light32, are always all declared
+/// (like the cameras'): this says how many count. Numbered from 1, as the glints' columns are, and never renumbered: one added is the last, and the last is the
+/// one removed. And what they're fixed to ("head" or "world").
 inline constexpr const char* kRigLights = "rig.lights";
+/// "rig.light1.": the settings of light `light` (from 1): x, y, z, yaw, pitch, beam.
+[[nodiscard]] std::string light_rig_prefix(int light);
+/// Whether `path` is one light's setting, "rig.light" and its number then a dot; not rig.lights, which starts the same.
+[[nodiscard]] bool is_light_rig_path(const std::string& path);
 inline constexpr const char* kRigLightsFixedTo = "rig.lights_fixed_to";
 /// The screen the targets are shown on (the display model, PLUGINS-SPEC 8.2): which, how far from the
 /// eyes, how wide (mm).
@@ -222,12 +228,17 @@ inline constexpr const char* kRigHeadTolerance = "rig.head_tolerance.";  // + x,
 void declare_camera_rig(Settings& settings, int camera);
 /// Declares rig.cameras and the settings of all kMaxCameras cameras (and the shared ones).
 void declare_rig_cameras(Settings& settings);
-/// Declares the shared settings: rig.lights, rig.lights_fixed_to.
+/// Declares the shared settings: rig.lights and the settings of all kMaxLights lights, rig.lights_fixed_to, the screen and the head's tolerance.
+void declare_rig_lights(Settings& settings);
 void declare_rig_shared(Settings& settings);
 /// What was refused, as Settings::load_json says it (the lights can't change while tracking: Live::Idle).
 std::vector<std::string> set_rig_shared(Settings& settings, const RigShared& shared, ChangeOrigin origin);
+/// The lights' settings for `lights`: rig.lights and every light's, {path: value} (the declared defaults for the lights beyond them, so they replace what was).
+[[nodiscard]] nlohmann::json rig_lights_values(const std::vector<RigLight>& lights);
 /// Those settings' values for `shared`, {path: value}.
 [[nodiscard]] nlohmann::json rig_shared_values(const RigShared& shared);
+/// The lights as settings given as JSON ({path: value}, a recording's) say: rig.lights of them, the declared defaults for what is missing.
+[[nodiscard]] std::vector<RigLight> rig_lights(const nlohmann::json& settings);
 /// As the settings say; the defaults where they aren't declared.
 [[nodiscard]] RigShared rig_shared(const SettingsSnapshot& settings);
 /// Sets them all.
@@ -236,11 +247,6 @@ void set_camera_rig(Settings& settings, int camera, const CameraRig& rig, Change
 [[nodiscard]] nlohmann::json camera_rig_values(int camera, const CameraRig& rig);
 /// Camera `camera`'s rig as the settings say; the defaults where they aren't declared.
 [[nodiscard]] CameraRig camera_rig(const SettingsSnapshot& settings, int camera);
-
-/// The lights as a setting's text, "x y z yaw pitch beam; x y z yaw pitch beam" (mm, the head's frame from the point between the
-/// eyes; deg), and back (false if it doesn't read: each light has all six numbers, the beam in 1 to 89, at most kMaxLights lights).
-[[nodiscard]] std::string lights_text(const std::vector<RigLight>& lights);
-bool parse_lights(const std::string& text, std::vector<RigLight>& lights);
 
 nlohmann::json to_json(const CameraRig& rig);
 /// False if it isn't a camera's rig. Fields not given keep `rig`'s.

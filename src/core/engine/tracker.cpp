@@ -315,7 +315,7 @@ Tracker::Tracker() {
       }
       // The lights change while tracking: what was fitted on the glints is forgotten when a person changes them (its pupil-to-glint
       // vector was made with the other lights); a fit on the pupil alone doesn't depend on them.
-      if ((path == kRigLights || path == kRigLightsFixedTo) && (c.origin == ChangeOrigin::Ui || c.origin == ChangeOrigin::Remote)) {
+      if ((path == kRigLights || is_light_rig_path(path) || path == kRigLightsFixedTo) && (c.origin == ChangeOrigin::Ui || c.origin == ChangeOrigin::Remote)) {
         if (const auto eye = models_.get(out::ModelEye::kId); eye) {
           bool glints = false;
           for (const char* key : {"left", "right"}) {
