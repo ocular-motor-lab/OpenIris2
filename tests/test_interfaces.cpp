@@ -95,7 +95,7 @@ TEST_CASE("interfaces: every command says whether it is stable; only the scripts
     CHECK((mark == "stable" || mark == "changing"));
     if (mark == "stable") ++stable;
   }
-  CHECK(stable == 26);  // #81's list (19) and the second batch (7); promoting one is a change of this number and of promised.txt
+  CHECK(stable == 28);  // #81's list (19) and the second batch (7) and the third (2); promoting one is a change of this number and of promised.txt
   // Playback runs only on the engine's computer: not a command of a connection.
   for (const auto& c : list) CHECK(c["name"] != "playback.open");
 }
@@ -349,13 +349,13 @@ TEST_CASE("interfaces: the engine describes all five surfaces, each item once, e
   for (const auto& [prefix, mark] : engine.tracker().settings().marks()) {
     CHECK(std::any_of(items.begin(), items.end(), [&](const InterfaceItem& i) { return i.surface == "setting" && i.name.rfind(prefix, 0) == 0; }));
   }
-  // Nothing is promised that the PI hasn't promoted (docs/interfaces.md): 26 commands, 9 settings (the recording's folder, session
+  // Nothing is promised that the PI hasn't promoted (docs/interfaces.md): 28 commands, 9 settings (the recording's folder, session
   // name, participant and keep-free space, the profiles' folder, the four remote.*), 10 outputs (the pupil's center and size, the
   // glints, the iris's center, the eye's quaternion and angles, the conjugate angles, the vergence, the screen points), no component yet, and the 6
   // formats: the recording's text files (the key of their version, the sidecar's keys, the samples' timing columns, the events', frames' and log's).
   std::map<std::string, int> stable;
   for (const auto& i : items) stable[i.surface] += i.mark == Mark::Stable ? 1 : 0;
-  CHECK(stable["command"] == 26);
+  CHECK(stable["command"] == 28);
   CHECK(stable["setting"] == 9);
   CHECK(stable["component"] == 0);
   CHECK(stable["output"] == 10);

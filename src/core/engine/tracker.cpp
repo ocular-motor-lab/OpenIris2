@@ -7251,7 +7251,7 @@ void Tracker::register_commands() {
                          "calibration.placing", "calibration.preview", "calibration.refining", "calibration.fixations", "models.list",
                          "profile.list", "recording.outputs", "source.describe", "components.describe", "plugins.list",
                          "settings.describe", "profile.status", "monitor.panels", "outputs.describe",
-                         "outputs.produced", "recording.columns", "samples.layout"});
+                         "outputs.produced", "recording.columns", "samples.layout", "log.recent"});
   // Playback and reprocessing run only on the engine's computer (SPEC 16.6, ENGINE-SPEC 7.3).
   commands_.set_local_only({"playback.videos", "playback.open", "playback.close", "playback.pause",
                             "playback.play", "playback.seek", "playback.step", "processing.run"});
@@ -7264,7 +7264,9 @@ void Tracker::register_commands() {
                         "calibration.load",
                         // The second batch, from the inventory (#62): what a script reads or sets besides tracking.
                         "settings.describe", "settings.save", "settings.load", "settings.reset", "recording.outputs",
-                        "recording.columns", "recording.check"});
+                        "recording.columns", "recording.check",
+                        // The third batch (#62): the profile in use and the log's last lines.
+                        "profile.status", "log.recent"});
 }
 
 }  // namespace oi

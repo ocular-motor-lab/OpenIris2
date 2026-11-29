@@ -48,6 +48,15 @@ command  event.add  state  recording
 command  event.add  state  starting
 command  event.add  state  stopping
 command  event.add  state  tracking
+command  log.recent
+command  log.recent  query
+command  log.recent  state  calibrating
+command  log.recent  state  error
+command  log.recent  state  idle
+command  log.recent  state  recording
+command  log.recent  state  starting
+command  log.recent  state  stopping
+command  log.recent  state  tracking
 command  profile.delete
 command  profile.delete  state  calibrating
 command  profile.delete  state  error
@@ -84,6 +93,15 @@ command  profile.save  state  recording
 command  profile.save  state  starting
 command  profile.save  state  stopping
 command  profile.save  state  tracking
+command  profile.status
+command  profile.status  query
+command  profile.status  state  calibrating
+command  profile.status  state  error
+command  profile.status  state  idle
+command  profile.status  state  recording
+command  profile.status  state  starting
+command  profile.status  state  stopping
+command  profile.status  state  tracking
 command  recording.check
 command  recording.check  query
 command  recording.check  state  calibrating
