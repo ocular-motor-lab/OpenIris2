@@ -108,7 +108,7 @@ Json without_offsets(Json values) {
 
 }  // namespace
 
-TEST_CASE("calibration record: a run is kept with its models; saved, loaded, fitted again; a drift check names its run") {
+TEST_CASE("calibration record: a run is kept with its models; saved, loaded, fitted again; a drift check names its run", "[slow]") {
   REQUIRE(kTestData);
   const fs::path data = temp_folder("calfiles");
   Tracker t;
@@ -257,7 +257,7 @@ TEST_CASE("calibration record: a run is kept with its models; saved, loaded, fit
   fs::remove_all(data, ec);
 }
 
-TEST_CASE("calibration record: which eyes saw each target, saved and fitted again so (PLUGINS-SPEC 20.4)") {
+TEST_CASE("calibration record: which eyes saw each target, saved and fitted again so (PLUGINS-SPEC 20.4)", "[slow]") {
   const fs::path data = temp_folder("caleyes");
   Tracker t;
   test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
@@ -490,7 +490,7 @@ TEST_CASE("calibration record: one format, the steps it was made with, and a pro
   fs::remove_all(data, ec);
 }
 
-TEST_CASE("calibration record: a recording keeps it as one file in its folder, named in the sidecar with its hash; no run starts while it records") {
+TEST_CASE("calibration record: a recording keeps it as one file in its folder, named in the sidecar with its hash; no run starts while it records", "[slow]") {
   const fs::path data = temp_folder("calrec");
   Tracker t;
   test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own

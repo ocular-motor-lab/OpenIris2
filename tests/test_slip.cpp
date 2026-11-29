@@ -177,6 +177,17 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
     INFO(model->values.dump());
     REQUIRE(model->values["left"].contains("center_seen_px"));
     REQUIRE(model->values["right"].contains("center_seen_px"));
+    // The grid measures each eye's cornea from the glints (the slip estimator's k): the rendered eyes are Le Grand's, the
+    // cornea's center 5.7 mm in front of the center of rotation.
+    for (const Eye eye : kEyes) {
+      const char* key = to_string(eye);
+      INFO(key << ": " << model->values[key].dump());
+      const Json& fitted = model->values[key]["fitted"];
+      CHECK(std::find(fitted.begin(), fitted.end(), Json("cornea")) != fitted.end());
+      ModelEye m;
+      REQUIRE(model_eye(model->values[key], m));
+      CHECK_THAT(m.eye.shape.cornea_offset_mm, Catch::Matchers::WithinAbs(5.7, 0.4));
+    }
 
     // The head where it was calibrated, the eyes moving on their own (±12°).
     REQUIRE(oi::test::wait_frame_time(t, 1.3));  // the steady center's window
@@ -273,33 +284,5 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
     // is the same for all.
     CHECK(median(followed.error) < 0.45);
     CHECK(median(not_followed.error) > 2.0);
-  }
-}
-
-TEST_CASE("tracking the slip: the eye model's grid measures each eye's cornea, near the rendered eye's", "[rendered]") {
-  // The slip estimator's k, fitted on the glints at the targets, gives where the cornea's center is: the
-  // rendered eyes are Le Grand's, the cornea's center 5.7 mm in front of the center of rotation.
-  Tracker t;
-  REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
-  set(t, "calibration.gaze.eye_model.settle", 0.4);
-  set(t, "calibration.gaze.eye_model.collect", 0.3);
-  t.commands().invoke("tracking.start");
-  REQUIRE(wait_for([&] { return t.stats().live_processed > 30; }, 60.0));
-  t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "grid"}});
-  REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 120.0));
-  REQUIRE(t.calibration_status()["result"]["ok"] == true);
-  const auto model = t.models().get("oi/model/eye");
-  REQUIRE(model);
-  t.commands().invoke("tracking.stop");
-  for (const Eye eye : kEyes) {
-    const char* key = to_string(eye);
-    INFO(key << ": " << model->values[key].dump());
-    const Json& fitted = model->values[key]["fitted"];
-    CHECK(std::find(fitted.begin(), fitted.end(), Json("cornea")) != fitted.end());
-    ModelEye m;
-    REQUIRE(model_eye(model->values[key], m));
-    WARN(key << " eye: the cornea's center " << m.eye.shape.cornea_offset_mm << " mm, the pupil " << m.eye.shape.pupil_distance_mm
-              << " mm");
-    CHECK_THAT(m.eye.shape.cornea_offset_mm, Catch::Matchers::WithinAbs(5.7, 0.4));
   }
 }

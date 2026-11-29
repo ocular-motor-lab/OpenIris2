@@ -1295,14 +1295,11 @@ TEST_CASE("rendered eyes: torsion when the goggles roll far, the eyes away from 
   const auto head = error_summary(torsion_against_truth({.motion = 2.0, .amplitude = 3.0,
                                                          .per_frame_limit = kNaN, .slip = true, .follow = true,
                                                          .roll = 8.0, .whole_sensor = true, .camera_errors = &camera}));
-  const auto still = error_summary(torsion_against_truth(
-      {.motion = 2.0, .amplitude = 3.0, .per_frame_limit = kNaN, .slip = false}));
   REQUIRE(camera.size() >= 40);
   const auto cam = error_summary(camera);
   WARN("torsion after the goggles rolled 8°, the eyes moving twice as far, median / 95th percentile / worst: the "
        "camera's " << cam[0] << " / " << cam[1] << " / " << cam[2] << " deg; the head's " << head[0] << " / " << head[1]
-       << " / " << head[2] << " deg; the same eyes without a slip " << still[0] << " / " << still[1] << " / " << still[2]
-       << " deg");
+       << " / " << head[2] << " deg");
   CHECK(cam[0] < 0.15);
   CHECK(cam[1] < 0.65);
   CHECK(head[0] < 0.5);

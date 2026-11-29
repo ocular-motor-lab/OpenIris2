@@ -88,7 +88,7 @@ TEST_CASE("parallax: each eye's own direction to a target, and where its line of
   CHECK_THAT(left.v - right.v, WithinAbs(-0.52, 0.01));
 }
 
-TEST_CASE("parallax: the pupil regression on synthetic eyes, each eye's gaze and its point on the screen") {
+TEST_CASE("parallax: the pupil regression on synthetic eyes, each eye's gaze and its point on the screen", "[slow]") {
   Tracker t;
   test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil"})}});

@@ -27,7 +27,7 @@ class SlowPlugin : public Analysis {
 };
 }  // namespace
 
-TEST_CASE("a slow analysis never delays the live path: it runs on its own thread and misses samples instead") {
+TEST_CASE("a slow analysis never delays the live path: it runs on its own thread and misses samples instead", "[slow]") {
   static const bool added = [] {
     AnalysisRegistry::instance().add({"test.slow", "Sleeps 5 ms per sample (tests).", [] { return std::make_unique<SlowPlugin>(); }});
     return true;

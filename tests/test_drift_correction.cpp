@@ -116,15 +116,13 @@ struct Case {
   bool slip;    // head.slip
 };
 
-void report(const Case& c, const char* what, Tracker& t, const RenderedEyeParams& truth_params, const After& before,
-            const After& after) {
+void report(const Case& c, const char* what, Tracker& t, const RenderedEyeParams& truth_params, const After& after) {
   const Head truth = truth_head(truth_params), got = model_head(t);
   WARN(c.setup << (c.glints ? ", vector" : ", pupil") << (c.slip ? ", slip" : ", no slip") << " | " << what
                 << ": head found left " << got.left << " up " << got.up << " forward " << got.forward << " roll " << got.roll << " apart " << got.apart
                 << " | truth " << truth.left << ", " << truth.up << ", " << truth.forward << ", " << truth.roll << ", " << truth.apart
                 << " | error " << got.left - truth.left << " mm, " << got.up - truth.up << " mm, " << got.roll - truth.roll
-                << "° | gaze error median/95th before " << median(before.error) << "/" << percentile(before.error, 0.95)
-                << "° after " << median(after.error) << "/" << percentile(after.error, 0.95) << "° | slip after "
+                << "° | gaze error median/95th after " << median(after.error) << "/" << percentile(after.error, 0.95) << "° | slip after "
                 << median(after.left) << ", " << median(after.up) << ", " << median(after.roll));
 }
 
@@ -164,12 +162,6 @@ TEST_CASE("drift correction after the head moves: where it lands, and what it re
     const Json at_calibration = t.models().get("oi/model/head")->values["at_calibration"];
     CHECK_THAT(found.left, Catch::Matchers::WithinAbs(truth_head(calibrated).left, 0.05));
     CHECK_THAT(found.up, Catch::Matchers::WithinAbs(truth_head(calibrated).up, 0.05));
-    {
-      REQUIRE(oi::test::wait_frame_time(t, 1.3));
-      const After still = after_now(t, *source, 30);
-      report(c, "after the grid", t, calibrated, still, still);
-    }
-
     // The head moves from where it was calibrated, each time; one target; the same again.
     const std::vector<Move> moves = {{"moved to (-2, 1.5, 2°), 3 mm forward", -2.0, 1.5, 2.0, 3.0},
                                      {"moved to (1, -1, -1.5°), 2 mm back", 1.0, -1.0, -1.5, -2.0},
@@ -187,8 +179,7 @@ TEST_CASE("drift correction after the head moves: where it lands, and what it re
       previous_x = mx;
       set(t, "source.rendered.head_x", mx);
       const RenderedEyeParams now_params = source->params();
-      REQUIRE(oi::test::wait_frame_time(t, 1.3));
-      const After before = after_now(t, *source, 30);
+      REQUIRE(oi::test::wait_frame_time(t, 1.3));  // the slip step's window sees the new head before the correction
       t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "one_point"}});
       REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 120.0));
       const Json result = t.calibration_status()["result"];
@@ -201,7 +192,7 @@ TEST_CASE("drift correction after the head moves: where it lands, and what it re
       }
       REQUIRE(oi::test::wait_frame_time(t, 1.3));
       const After after = after_now(t, *source, 30);
-      report(c, m.name, t, now_params, before, after);
+      report(c, m.name, t, now_params, after);
       // The head found, as the truth: measured 2026-11-25 within 0.01 mm and 0.06°.
       const Head got = model_head(t), truth = truth_head(now_params);
       CHECK_THAT(got.left, Catch::Matchers::WithinAbs(truth.left, 0.05));

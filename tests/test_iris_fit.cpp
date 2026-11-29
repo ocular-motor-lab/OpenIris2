@@ -1242,7 +1242,7 @@ void start_movements_on_demo(Tracker& t) {
 
 }  // namespace
 
-TEST_CASE("From eye movements on the demo videos: it refines as the frames come, and Use it now makes the eye model by the iris") {
+TEST_CASE("From eye movements on the demo videos: it refines as the frames come, and Use it now makes the eye model by the iris", "[slow]") {
   const auto files = find_sample_videos();
   if (!video_files_supported() || files.size() != 2) SKIP("needs OpenCV and the sample videos");
   Tracker t;

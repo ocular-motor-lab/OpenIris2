@@ -40,7 +40,7 @@ TEST_CASE("video: a missing file is refused clearly") {
   REQUIRE(t.source()->name() == "synthetic");
 }
 
-TEST_CASE("video: played start to end as fast as possible, every frame pair is tracked") {
+TEST_CASE("video: played start to end as fast as possible, every frame pair is tracked", "[slow]") {
   if (!have_videos()) SKIP("needs OpenCV and the sample videos");
   Tracker t;
   t.commands().invoke("playback.videos", {{"files", files()}, {"loop", false}});

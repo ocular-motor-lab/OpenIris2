@@ -71,7 +71,7 @@ double robust_sd(std::vector<double> x) {
 
 }  // namespace
 
-TEST_CASE("torsion on the demo videos: the two eyes agree") {
+TEST_CASE("torsion on the demo videos: the two eyes agree", "[slow]") {
   const auto files = find_sample_videos();
   if (!video_files_supported() || files.size() != 2) SKIP("needs OpenCV and the sample videos");
   Tracker t;
@@ -175,7 +175,7 @@ TEST_CASE("torsion on the demo videos: the two eyes agree") {
 
 // The Demo video profile loads its calibration (PLUGINS-SPEC 8.7): the torsion reference is in
 // effect from the first frame, and the reference's own frames read zero.
-TEST_CASE("torsion on the demo videos: the Demo video profile loads its reference") {
+TEST_CASE("torsion on the demo videos: the Demo video profile loads its reference", "[slow]") {
   const auto files = find_sample_videos();
   if (!video_files_supported() || files.size() != 2) SKIP("needs OpenCV and the sample videos");
   if (!fs::exists(fs::path(files[0]).parent_path() / kDemoOneTarget)) SKIP("needs the demo videos' calibration beside them");

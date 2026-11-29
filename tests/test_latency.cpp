@@ -38,7 +38,7 @@ TEST_CASE("latency analyses recover a known lag on clean staircase traces") {
   REQUIRE(std::abs(r.velocity_median - expected) < 0.004);
 }
 
-TEST_CASE("the simulated loop's measured latency matches its true latency, and added delays add up") {
+TEST_CASE("the simulated loop's measured latency matches its true latency, and added delays add up", "[slow]") {
   // A real-time accuracy test: under sanitizers (5–15x slower) a 1000 Hz loop can't run.
   if (const char* scale = std::getenv("OI_TEST_TIME_SCALE"); scale && std::atof(scale) > 1.0) {
     SKIP("real-time test, skipped in slow (sanitizer) builds");
