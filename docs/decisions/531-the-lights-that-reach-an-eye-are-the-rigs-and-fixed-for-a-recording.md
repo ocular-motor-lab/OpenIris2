@@ -3,7 +3,7 @@
 - **Date:** 2026-11-28
 - **Who:** the PI (#103: accepted Claude's recommendation); the reach rule itself is D528
 - **Spec:** [SPEC 10.3](../spec/SPEC.md#103-glints), [PLUGINS-SPEC 8.9.1](../spec/PLUGINS-SPEC.md#891-the-lights), [D250](250-nothing-changes-while-a-recording-records.md), [D528](528-the-glints-are-one-per-light-that-reaches-the-eye-and-their-size-is-an-area.md)
-- **Status:** built (#103). The fit's and the calibrations' lights are `reaching_lights`; the head-following step takes the reaching lights and says once when their number differs from the calibration's. The sample table, the recording's columns and the shared-memory field list already followed the rig, and the tests say so.
+- **Status:** built (#103). The fit's and the calibrations' lights are `reaching_lights`; the head-following step takes the reaching lights and says once when their number differs from the calibration's. The sample table and the recording's columns already followed the rig (tested); the shared-memory field list follows the layout, which any setting change rebuilds (read in the code, not tested on its own).
 
 #103 asked what the pipeline does when the set of lights that reach an eye changes. One rule answers it: **the set belongs to the rig, not to a frame.**
 
