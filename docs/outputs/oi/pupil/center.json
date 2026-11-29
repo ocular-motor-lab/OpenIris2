@@ -3,7 +3,7 @@
   "name": "Pupil center",
   "kind": "measure",
   "scope": "view",
-  "status": "proposed",
+  "status": "stable",
   "user": "Where the center of the pupil is in the image.",
   "developer": "Area centroid of the pupil region, defined for any shape (SPEC 10.2), image coordinates (SPEC 9.1). Positions are pixels of the frame the pipeline sees, turned and flipped by the camera's mounting (SPEC 9.1): x right, y down, the top-left pixel's center (0, 0).",
   "quality": "The fraction of the pupil's edge that was seen, 0 to 1: lower when an eyelid or a reflection hides part of it.",
