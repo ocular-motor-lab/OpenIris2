@@ -16,6 +16,13 @@
   "calibration": [
     "gaze.dpi"
   ],
+  "record": {
+    "outputs": [
+      "oi/*",
+      "dpi/p4",
+      "dpi/p4_p1"
+    ]
+  },
   "settings": {
     "calibration.gaze.dpi.amplitude": 8.0,
     "pipeline.dpi.blur": 1,
