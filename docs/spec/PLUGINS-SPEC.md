@@ -723,7 +723,7 @@ placed from `oi/model/viewing` (a screen and the head's pose, so a webcam's subj
 display's or scene camera's geometry; or angles directly: a laser grid), and **the screen
 projection**, an apply stage in the profile only when there is a screen: from each eye's direction,
 its globe, the head's pose and the screen's geometry, where each line of sight meets the screen
-(`oi/gaze/screen_point`, the display's pixels); likewise a display's or a scene camera's. Gaze in angles
+(`oi/gaze/screen_point`, mm from the screen's center); likewise a display's or a scene camera's. Gaze in angles
 never depends on them. The regressions write their screen point themselves (8.6).
 
 **Torsion** needs the eye model: the iris pattern turns with the eye, but its image is also
@@ -1451,9 +1451,9 @@ missing (a lost glint): a **fallback model without it**, fitted with the rest; t
 [D57](../decisions/057-a-missing-optional-input-uses-a.md)
 
 **Outputs:** gaze **angles**, per eye (`oi/eye/angles`, with both eyes', 20), or for both eyes
-(`oi/gaze/conjugate_angles`) for `gaze.embedding`; and the **screen point** in the display's pixels
-(`oi/gaze/screen_point`, `oi/gaze/conjugate_screen_point`), where the angles' line of sight from the
-eye's place meets the screen at `rig.screen.distance` (8.3, 8.12), with the rig's screen resolution and width (none without them). [D58](../decisions/058-the-regression-outputs-gaze-angles-per.md)
+(`oi/gaze/conjugate_angles`) for `gaze.embedding`; and the **screen point** in mm
+(`oi/gaze/screen_point`, `oi/gaze/conjugate_screen_point`), where the angles' line of sight (in the world: the head's orientation composed, inside) from the
+eye's place meets the screen at `rig.screen.distance` (8.3, 8.12). [D58](../decisions/058-the-regression-outputs-gaze-angles-per.md)
 
 **The model** (`oi/model/gaze_pupil`, `oi/model/gaze_embedding`) records each input by name and
 output ID with its definition's hash (and a network's SHA-256), the terms and λ, the errors, the
@@ -2298,14 +2298,12 @@ the image (part 5).
   targets, which are lopsided: the left eye's ±10° grid at 600 mm is −7° to +13°.
 - **Two conventions.** Gaze relative to the head (`oi/eye/angles`, `oi/eye/orientation`, the conjugate angles, vergence) has zero looking parallel, straight ahead along
   the head's x axis, in every rig. Gaze on the screen (`oi/gaze/screen_point`,
-  `conjugate_screen_point`) is where each eye's line of sight from its place meets the display (both
-  eyes together: from the point between them), in the display's **pixels**, x right and y down from the top-left pixel's center
-  (0, 0) like an image (SPEC 9.1), with no degrees (the head's angles are the degrees) and no mm: the rig's screen settings say
-  the display's resolution (`rig.screen.width_px`, `height_px`) and its visible width (`rig.screen.width`, mm; square pixels), and
-  with either missing (0) there is no point. The line meets the display's plane square to straight ahead at
-  `rig.screen.distance`, in mm from its center (x = d·tan H, y = d·tan V / cos H, up), which the pixels follow. The converters
-  ([SPEC 9.4](SPEC.md#94-converters)) give a stimulus program's own units. The app's gaze dots are drawn the same way.
-  [D92](../decisions/092-eye-angles-relative-to-the-head.md), [D109](../decisions/109-head-gaze-zero-is-parallel.md), [D529](../decisions/529-the-eye-position-outputs-simplified-before-the-first-batch-is-promoted.md), which revises [D124](../decisions/124-screen-gaze-in-mm-and-pixels.md)
+  `conjugate_screen_point`) is where each eye's line of sight from its place meets the screen (both
+  eyes together: from the point between them), in mm from the screen's center (x right, y up), with no degrees: the head's angles
+  are the degrees, and the converters ([SPEC 9.4](SPEC.md#94-converters)) give a stimulus program's own units from mm. The line
+  of sight is the world's (the head's orientation and the eye's in the head composed, worked out inside: no output is gaze in the world). The
+  app's gaze dots are drawn the same way, and may show the pixel under the gaze from the display's resolution it knows (not an output).
+  [D92](../decisions/092-eye-angles-relative-to-the-head.md), [D109](../decisions/109-head-gaze-zero-is-parallel.md), [D124](../decisions/124-screen-gaze-in-mm-and-pixels.md), [D529](../decisions/529-the-eye-position-outputs-simplified-before-the-first-batch-is-promoted.md)
 - **Simulated eyes converge, as one subject.** A source that simulates eyes gives its
   `SimulatedSubject` (`FrameSource::subject()`, `simulated_subject.hpp`; a camera or a recording has
   none: its subject sees the targets on their own). A target is shown to it with its distance
@@ -4032,8 +4030,8 @@ Listing's law has at oblique gaze and `listing_torsion` has not), then the scree
 | `oi/eye/angles` | eye | h, v, t, listing_torsion | **Each eye's** angles in the head. A regression gives h and v (t and the Listing torsion NaN: it has no torsion), the 3D eye model all four from its orientation. Quality: 1, or less when a reduced model stood in for a missing input (8.6). |
 | `oi/gaze/conjugate_angles` | frame | h, v, t, listing_torsion | **Both eyes together,** in the head: where the subject looks, as well as what's measured allows. The exact half-way rotation of the eyes (the spherical mean of their orientations in the head, not the mean of their angles), as Fick angles H, V, T; its Listing torsion is that of the half-way rotation itself; t and the Listing torsion NaN unless torsion is measured in every eye used (a regression has none); its quality the lowest of the eyes'. |
 | `oi/gaze/vergence` | frame | h, v, t, listing_torsion | **How the eyes differ:** the exact relative rotation of the eyes in the head, left against right (q_left · q_right⁻¹), as Fick angles (H, V, T: SPEC 9.3), h > 0 converging; its Listing torsion is the left eye's minus the right's (each a deviation about its own line of sight from Listing's law: the cyclovergence beyond Listing's law); t and the Listing torsion NaN unless torsion is measured in both eyes. For small angles it is each eye's angles, left minus right. |
-| `oi/gaze/screen_point` | eye | point | **Each eye's** point on the display, in the display's pixels. |
-| `oi/gaze/conjugate_screen_point` | frame | point | **Both eyes'** point on the display. No vergence on the display. |
+| `oi/gaze/screen_point` | eye | point | **Each eye's** point on the screen, in mm from its center (x right, y up): where its line of sight in the world, worked out inside, meets the screen. |
+| `oi/gaze/conjugate_screen_point` | frame | point | **Both eyes'** point on the screen, in mm. No vergence on the screen. |
 
 With h positive to the subject's right, converging makes left minus right positive without a sign flip:
 h > 0 is converging and v > 0 is the left eye higher. The Listing torsion of the two together is the half-way rotation's own,

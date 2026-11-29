@@ -199,8 +199,8 @@ std::map<std::string, std::string> unwitnessed() {
   u["oi/gaze/vergence|v|"] = "the left eye higher is positive: test_calibration.cpp";
   u["oi/gaze/vergence|t|"] = "incyclovergence is positive: test_calibration.cpp";
   u["oi/gaze/vergence|listing_torsion|"] = "the left eye's Listing torsion minus the right's, incyclovergence positive: test_calibration.cpp, \"the Listing torsion of the eyes together\"";
-  u["oi/gaze/screen_point|point|x"] = "x = d·tan H from the eye's place, right, in the display's pixels: test_gaze_regression.cpp";
-  u["oi/gaze/screen_point|point|y"] = "y = d·tan V / cos H up in mm, down in pixels like an image's: test_gaze_regression.cpp";
+  u["oi/gaze/screen_point|point|x"] = "x = d·tan H from the eye's place, right: test_gaze_regression.cpp";
+  u["oi/gaze/screen_point|point|y"] = "y = d·tan V / cos H, up: test_gaze_regression.cpp";
   u["oi/gaze/conjugate_screen_point|point|x"] = u["oi/gaze/screen_point|point|x"];
   u["oi/gaze/conjugate_screen_point|point|y"] = u["oi/gaze/screen_point|point|y"];
   u["oi/torsion/angle|angle|"] = "positive clockwise as displayed, which the pipeline's frame makes the subject's: test_rendered_eye.cpp (torsion against the truth)";

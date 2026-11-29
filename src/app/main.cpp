@@ -3873,13 +3873,11 @@ class App {
                    ? "The source draws the calibration's targets itself, on a flat plane straight ahead: how far it is, so how much the eyes "
                      "converge on them, and how wide it is, so the angles they cover. Part of the profile, with the rig."
                    : "Where the calibration's targets are shown: straight ahead, at this distance, on a display of this width (0: as the "
-                     "display reports it) and resolution (0: not known; with both, where the eyes look on it, in its pixels). Part of the "
-                     "profile, with the rig.");
+                     "display reports it). Part of the profile, with the rig.");
     if (source_draws_targets()) {
       rows("##screen", {oi::kRigScreenDistance, oi::kRigScreenWidth}, std::string("rig.screen.").size());
     } else {
-      rows("##screen", {oi::kRigScreenMonitor, oi::kRigScreenDistance, oi::kRigScreenWidth, oi::kRigScreenWidthPx, oi::kRigScreenHeightPx},
-           std::string("rig.screen.").size());
+      rows("##screen", {oi::kRigScreenMonitor, oi::kRigScreenDistance, oi::kRigScreenWidth}, std::string("rig.screen.").size());
       draw_display_info();
     }
     ui::end_card();
@@ -9531,17 +9529,6 @@ class App {
     ImGui::PopTextWrapPos();
     if (ui::icon_button("identify", Icon::None, "Identify displays", Tone::Ghost)) identify_until_ = ImGui::GetTime() + 2.5;
     if (ImGui::IsItemHovered()) ui::tooltip("Flash each display's number on it, to choose one.");
-    ImGui::SameLine();
-    if (ui::icon_button("usedisplay", Icon::None, "Use its resolution and width", Tone::Ghost, can("settings.set"))) {
-      // The rig's screen settings, the numbers the engine puts the gaze on the display in pixels from: what the display says (or what is typed).
-      set_setting(oi::kRigScreenWidthPx, static_cast<std::int64_t>(std::lround(scr.pixels.x)));
-      set_setting(oi::kRigScreenHeightPx, static_cast<std::int64_t>(std::lround(scr.pixels.y)));
-      set_setting(oi::kRigScreenWidth, scr.width_mm);
-    }
-    if (ImGui::IsItemHovered()) {
-      ui::tooltip("Puts this display's resolution and width in the rig's screen settings, where the engine reads them to give where the eyes "
-                  "look on the display in its pixels.");
-    }
   }
 
   /// The numbers flashed on each display by Identify displays: big, on a dark tile, the one the
@@ -9664,13 +9651,6 @@ class App {
       return ImVec2(screen.pos.x + screen.size.x * 0.5f + static_cast<float>(x * px_per_mm),
                     screen.pos.y + screen.size.y * 0.5f - static_cast<float>(y * px_per_mm));
     };
-    // A point in the display's pixels (oi/gaze/screen_point: the rig's resolution; the top-left pixel's center is (0, 0)): the pixel's
-    // middle is half a pixel in.
-    const double resolution_x = number(oi::kRigScreenWidthPx), resolution_y = number(oi::kRigScreenHeightPx);
-    auto at_px = [&](double x, double y) {
-      return ImVec2(screen.pos.x + static_cast<float>((x + 0.5) / resolution_x) * screen.size.x,
-                    screen.pos.y + static_cast<float>((y + 0.5) / resolution_y) * screen.size.y);
-    };
     struct Dot {
       ImVec2 at;
       ImU32 color;
@@ -9680,7 +9660,7 @@ class App {
     for (oi::Eye eye : oi::kEyes) {
       double x = 0, y = 0;
       if (const auto p = sample->read<oi::out::GazeScreenPoint>(eye); p.good()) {
-        dots.push_back({at_px(p->point.x, p->point.y), eye_color(eye)});
+        dots.push_back({at_mm(p->point.x, p->point.y), eye_color(eye)});
       } else if (const auto a = sample->read<oi::out::EyeAngles>(eye);
                  a.good() && oi::eye_to_screen(a->h, a->v, places[static_cast<std::size_t>(oi::index(eye))],
                                                screen.distance_mm, x, y)) {
@@ -9689,7 +9669,7 @@ class App {
     }
     // One dot per eye (as asked); both eyes together only when no eye has its own (a webcam network).
     if (const auto b = sample->read<oi::out::GazeConjugateScreenPoint>(); dots.empty() && b.good()) {
-      dots.push_back({at_px(b->point.x, b->point.y), col::kBoth});
+      dots.push_back({at_mm(b->point.x, b->point.y), col::kBoth});
     }
     if (dots.empty()) return;
     // Its own platform window: never merged into the app's, no inputs (clicks go through), on top,

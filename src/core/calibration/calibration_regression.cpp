@@ -138,10 +138,10 @@ void GazeRegression::declare(Declarations& d) {
       true);
   if (setup_.binocular) {
     both_angles_ = d.provide<out::GazeConjugateAngles>("Both eyes together, deg.");
-    both_screen_ = d.provide<out::GazeConjugateScreenPoint>("On the screen, in the display's pixels.");
+    both_screen_ = d.provide<out::GazeConjugateScreenPoint>("On the screen, mm from its center.");
   } else {
     angles_ = d.provide<out::EyeAngles>("Per eye, the eye in the head, deg.");
-    screen_ = d.provide<out::GazeScreenPoint>("Per eye, on the screen, in the display's pixels, from its line of sight in the world.");
+    screen_ = d.provide<out::GazeScreenPoint>("Per eye, on the screen, mm from its center, from its line of sight in the world.");
     both_eyes_.declare(d, true);
   }
   std::vector<DeclaredItem> reads;
@@ -608,7 +608,6 @@ void GazeRegression::place_eyes(const SampleBlock& s, const Models& models, cons
     }
   }
   head_now_ = head_for_gaze(s, head_orientation_);
-  display_ = screen_geometry_of(on_world_rig_->shared);
   const auto position = s.get(head_position_, 0);
   const auto orientation = s.get(head_orientation_, 0);
   if (position.good() && orientation.good()) {
@@ -626,8 +625,7 @@ void GazeRegression::write(SampleBlock& s, int g, Status status, double h, doubl
   // The angles are the eye's in the head (a regression has no torsion). Where the line of sight meets the screen (PLUGINS-SPEC
   // 8.3): the screen is in the world, so the head's orientation and the eye's (h, v, in the head) are composed (8.11),
   // inside, no output; gaze angles are Fick's; from the eye's place (8.12), or for both eyes together from the point
-  // between them. In mm from the screen's center, then in the display's pixels, which the rig's screen settings give (not
-  // known: no point).
+  // between them, in mm from the screen's center (x right, y up).
   double wh = kNaN, wv = kNaN, sx = kNaN, sy = kNaN;
   if (head_now_.ok && std::isfinite(h) && std::isfinite(v)) {
     angles_of_direction(rotate(head_now_.q, fick_direction(h, v)), wh, wv);
@@ -639,7 +637,7 @@ void GazeRegression::write(SampleBlock& s, int g, Status status, double h, doubl
       (void)eye_to_screen(wh, wv, places_[static_cast<std::size_t>(g)], distance, sx, sy);
     }
   }
-  display_.to_pixels(sx, sy, sx, sy);
+  // No point where the head isn't measured this frame or the line doesn't reach the screen.
   const Status on_screen = status == Status::Good && !(std::isfinite(sx) && std::isfinite(sy)) ? Status::NotMeasured : status;
   if (g == 2) {
     s.set(both_angles_, 0, {.h = h, .v = v, .t = kNaN, .listing_torsion = kNaN}, status, quality);

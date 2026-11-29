@@ -43,7 +43,7 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 | [`oi/head/position`](oi/head/position.json) | Head position | position (vector) |
 | [`oi/eye/angles`](oi/eye/angles.json) | Eye angles | h, v, t (Fick, deg), listing_torsion (deg): the eye in the head; quality: 1, below 1 with a fallback model *(draft)* |
 | [`oi/eye/orientation`](oi/eye/orientation.json) | Eye orientation | quaternion: the eye in the head *(draft)* |
-| [`oi/gaze/screen_point`](oi/gaze/screen_point.json) | Gaze on the screen | point (px: the display's pixels, x right, y down) *(draft)* |
+| [`oi/gaze/screen_point`](oi/gaze/screen_point.json) | Gaze on the screen | point in mm from the screen's center, x right, y up *(draft)* |
 | [`oi/eyes/embedding`](oi/eyes/embedding.json) | Eye embedding | values (vector, up to 256): a network's feature vector, both eyes; quality = the frame's usability *(draft)* |
 | [`oi/gaze/conjugate_angles`](oi/gaze/conjugate_angles.json) | Conjugate angles | h, v, t (Fick, deg), listing_torsion (deg): both eyes' half-way rotation, in the head; quality: the lowest of the eyes' *(draft)* |
 | [`oi/torsion/iris_pattern`](oi/torsion/iris_pattern.json) | Iris pattern | an image (one frame, never in the sample): the iris unwrapped around the pupil, as torsion compares it; what a torsion reference is made of *(draft)* |
@@ -51,7 +51,7 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 | [`oi/model/gaze_embedding`](oi/model/gaze_embedding.json) | Gaze from the eye embedding (model) | gaze.embedding's fit for both eyes, the network it belongs to, drift checks *(draft)* |
 | [`oi/eye/reference`](oi/eye/reference.json) | Reference eye angles | h, v (deg, eye in head), per eye: another eye tracker's, given with each frame (OMLab Mobile: ARKit's), to compare and to teach a calibration that has no targets *(draft)* |
 | [`oi/target`](oi/target.json) | Target | h, v (Fick deg from the screen's center, as the calibration's targets and gaze are): the target the subject is asked to look at, from a stimulus that recorded it *(draft)* |
-| [`oi/gaze/conjugate_screen_point`](oi/gaze/conjugate_screen_point.json) | Gaze on the screen (both eyes) | point (px: the display's pixels, x right, y down) *(draft)* |
+| [`oi/gaze/conjugate_screen_point`](oi/gaze/conjugate_screen_point.json) | Gaze on the screen (both eyes) | point (mm from the screen's center), from a map with no eye model *(draft)* |
 | [`oi/gaze/vergence`](oi/gaze/vergence.json) | Vergence | h, v, t (Fick, deg), listing_torsion (deg): the eyes' relative rotation, left against right, in head axes *(draft)* |
 
 ## Face (`face/`)
@@ -156,7 +156,7 @@ and a test checks it ([D524](../decisions/524-every-column-says-its-unit-and-its
 - **`signs`** has an entry for every column: `"+ <the direction the value grows toward>"` or `"none"`. A string for a field of one column
   (`"+ right"`), an object by part for the others (`{"x": "+ right", "y": "+ down"}`). The words after the `+` are the subject's own for an
   eye, the head, a camera and the world (`right`, `up`, `down`, `forward`, `clockwise`: right ear down, SPEC 9.3), the image's for a position or an angle
-  in an image (`right`, `down`, `clockwise` as displayed, SPEC 9.1), the display's (`right`, `down`: pixels), or a word for what grows
+  in an image (`right`, `down`, `clockwise` as displayed, SPEC 9.1), the screen's (`right`, `up`), or a word for what grows
   (`converge`, `open`, `left higher`, `incyclovergence`). `none` is a size, a count, a time or a rating: no direction. A count (a radial's,
   a vector's or a polygon's) is never signed.
 - **The parts** of a field, as `units` and `signs` name them: `x`, `y` (a point; a vector's `z`); `w`, `x`, `y`, `z` (a quaternion: the

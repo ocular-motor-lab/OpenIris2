@@ -218,11 +218,9 @@ on it. Settings that are one thing (a rectangle, a range) are one row
   the lens; the lens's center and distortion folded); then the eyes and the lights (the
   distance between the eyes, the lights and what they're fixed to: the rig's, not a camera's); then
   the **Screen** (the same numbers as Calibrate's *Targets are shown on*), in three cases. A display
-  of this computer: the display to choose, the distance, the width (0: as the display reports
-  it) and the resolution in pixels (`rig.screen.width_px`, `height_px`: 0 not known, and then there is no gaze on the display in pixels), and
-  under them what the display chosen is (its resolution, its size and where the size comes from), with
-  **Identify displays**, which flashes each display's number, the targets' marked, and **Use its resolution and width**, which puts the display's
-  numbers in those three settings. A source that
+  of this computer: the display to choose, the distance and the width (0: as the display reports
+  it), and under them the display's resolution, its size and where the size comes from, with
+  **Identify displays**, which flashes each display's number, the targets' marked. A source that
   draws the targets itself (a headset): no display and no resolution, still the distance and the
   width. *Not built:* a remote display (a connected client serves as the display, with an error and
   a reminder to connect one when none is; the API lists the displays and their resolutions, and
@@ -1332,10 +1330,9 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
   tracking under the subject). [D334](../decisions/334-calibration-targets-must-fit-the-target.md)
 - **Targets are shown on** the screen of the rig (Settings · Rig, *Screen*, which *Options* read and
   open), to place targets in degrees, in three cases. **A local display:** the display to choose (0:
-  a second display if there is one), the viewing distance, the display's width (0: as the display
-  reports it) and its resolution in pixels (0: not known: then there is no gaze on it in pixels), and under them what the
-  display chosen is (its resolution, its size and where the size comes from), with **Identify displays**, which flashes each display's
-  number on it, the targets' marked, and **Use its resolution and width**, which puts the display's numbers in those settings.
+  a second display if there is one), the viewing distance and the display's width (0: as the display
+  reports it), and under them the display's resolution, its size and where the size comes from,
+  with **Identify displays**, which flashes each display's number on it, the targets' marked.
   **A source that draws the targets itself** (a headset): no display and no resolution, but still
   the distance and the width. **A remote display:** to come (a connected client would serve as the
   display: an error and a reminder to connect one if none is, and an API to list the displays, their

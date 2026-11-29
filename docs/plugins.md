@@ -807,7 +807,7 @@ when they change.
 |---|---|
 | **From** | the core |
 | **Reads** | `oi/pupil/center` (per eye) · `oi/glints` (can use: the first glint) · `oi/iris/size` (can use: the pixel size at the eye, for an average eye's map) · the rig: what each eye's camera is fixed to, and the pixel size at the eye · `oi/model/gaze_pupil` |
-| **Produces** | `oi/eye/angles` · `oi/gaze/screen_point` (the display's pixels, from `rig.screen.distance`, `width`, `width_px` and `height_px`) · `oi/gaze/conjugate_angles`, `oi/gaze/conjugate_screen_point`, `oi/gaze/vergence` |
+| **Produces** | `oi/eye/angles` · `oi/gaze/screen_point` (mm from the screen's center, at `rig.screen.distance`) · `oi/gaze/conjugate_angles`, `oi/gaze/conjugate_screen_point`, `oi/gaze/vergence` |
 | **Procedures** | Calibrate, 1 target, then Drift correction (`one_point`): an average eye's map before a grid, the drift after one · Start calibration (`grid`): 9 or 13 targets |
 
 The settings of the three, each under its own name (`calibration.gaze.dpi.*`,

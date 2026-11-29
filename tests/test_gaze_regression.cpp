@@ -50,9 +50,6 @@ TEST_CASE("gaze.pupil: synthetic eyes calibrated in the tracker, then a drift ch
   t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil"})}});
   set(t, "calibration.gaze.pupil.settle", 0.3);
   set(t, "calibration.gaze.pupil.collect", 0.25);
-  set(t, "rig.screen.width", 520.0);  // the display: 1920 × 1080 px, 520 mm wide, 0.2708 mm a pixel
-  set(t, "rig.screen.width_px", 1920);
-  set(t, "rig.screen.height_px", 1080);
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
   const Json result = run_procedure(t, "gaze.pupil", "grid");
@@ -88,25 +85,9 @@ TEST_CASE("gaze.pupil: synthetic eyes calibrated in the tracker, then a drift ch
     const double hr = gaze->h * kRadPerDeg, vr = gaze->v * kRadPerDeg;
     const double side = eye == Eye::Left ? -31.5 : 31.5;  // its x on the screen: right is +x
     const double distance = 600.0 + typical_cornea_tip_mm();
-    // In the display's pixels: x right, y down, the top-left pixel's center (0, 0); its middle is (959.5, 539.5).
-    const double pitch = 520.0 / 1920.0;
-    CHECK_THAT(screen->point.x, WithinAbs(959.5 + (side + distance * std::tan(hr)) / pitch, 1e-6));
-    CHECK_THAT(screen->point.y, WithinAbs(539.5 - distance * std::tan(vr) / std::cos(hr) / pitch, 1e-6));
+    CHECK_THAT(screen->point.x, WithinAbs(side + distance * std::tan(hr), 1e-6));
+    CHECK_THAT(screen->point.y, WithinAbs(distance * std::tan(vr) / std::cos(hr), 1e-6));
   }
-
-  // Without the display's resolution there is no point on it (the rig's screen settings may change while tracking); the angles stay.
-  set(t, "rig.screen.width_px", 0);
-  std::this_thread::sleep_for(std::chrono::milliseconds(400));
-  s = t.latest_sample();
-  REQUIRE(s);
-  for (const Eye eye : kEyes) {
-    CHECK(s->read<out::EyeAngles>(eye).good());
-    CHECK_FALSE(s->read<out::GazeScreenPoint>(eye).good());
-    CHECK(s->read<out::GazeScreenPoint>(eye).status() == Status::NotMeasured);
-  }
-  CHECK_FALSE(s->read<out::GazeConjugateScreenPoint>().good());
-  CHECK(s->read<out::GazeConjugateAngles>().good());
-  set(t, "rig.screen.width_px", 1920);
 
   // A drift check: one look at the center re-zeroes the map and records how far off it was.
   const Json drift = run_procedure(t, "gaze.pupil", "one_point");
