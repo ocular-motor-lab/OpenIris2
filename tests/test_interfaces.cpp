@@ -344,14 +344,15 @@ TEST_CASE("interfaces: the engine describes all five surfaces, each item once, e
     CHECK(std::any_of(items.begin(), items.end(), [&](const InterfaceItem& i) { return i.surface == "setting" && i.name.rfind(prefix, 0) == 0; }));
   }
   // Nothing is promised that the PI hasn't promoted (docs/interfaces.md): 26 commands, 9 settings (the recording's folder, session
-  // name, participant and keep-free space, the profiles' folder, the four remote.*), no component or output yet, and the one
+  // name, participant and keep-free space, the profiles' folder, the four remote.*), 9 outputs (the pupil's center and size, the
+  // glints, the eye's quaternion and angles, the conjugate angles, the vergence, the screen points), no component yet, and the one
   // format: the recording's text files (the key of their version).
   std::map<std::string, int> stable;
   for (const auto& i : items) stable[i.surface] += i.mark == Mark::Stable ? 1 : 0;
   CHECK(stable["command"] == 26);
   CHECK(stable["setting"] == 9);
   CHECK(stable["component"] == 0);
-  CHECK(stable["output"] == 0);
+  CHECK(stable["output"] == 9);
   CHECK(stable["format"] == 1);
   // The inventory names the stable ones and counts all five surfaces.
   const std::string text = inventory_text(items);

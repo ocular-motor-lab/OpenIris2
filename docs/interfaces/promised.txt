@@ -193,6 +193,83 @@ command  version  state  tracking
 format  recording
 format  recording  version_file  _samples.json
 format  recording  version_key  openiris2_recording
+output  oi/eye/angles
+output  oi/eye/angles  field  h  number  deg
+output  oi/eye/angles  field  h  signs  + right
+output  oi/eye/angles  field  listing_torsion  number  deg
+output  oi/eye/angles  field  listing_torsion  signs  + clockwise
+output  oi/eye/angles  field  t  number  deg
+output  oi/eye/angles  field  t  signs  + clockwise
+output  oi/eye/angles  field  v  number  deg
+output  oi/eye/angles  field  v  signs  + up
+output  oi/eye/angles  kind  measure
+output  oi/eye/angles  scope  eye
+output  oi/eye/orientation
+output  oi/eye/orientation  field  quaternion  quaternion
+output  oi/eye/orientation  field  quaternion  signs  w  none
+output  oi/eye/orientation  field  quaternion  signs  x  + clockwise (w > 0)
+output  oi/eye/orientation  field  quaternion  signs  y  + up (w > 0)
+output  oi/eye/orientation  field  quaternion  signs  z  + right (w > 0)
+output  oi/eye/orientation  kind  measure
+output  oi/eye/orientation  scope  eye
+output  oi/gaze/conjugate_angles
+output  oi/gaze/conjugate_angles  field  h  number  deg
+output  oi/gaze/conjugate_angles  field  h  signs  + right
+output  oi/gaze/conjugate_angles  field  listing_torsion  number  deg
+output  oi/gaze/conjugate_angles  field  listing_torsion  signs  + clockwise
+output  oi/gaze/conjugate_angles  field  t  number  deg
+output  oi/gaze/conjugate_angles  field  t  signs  + clockwise
+output  oi/gaze/conjugate_angles  field  v  number  deg
+output  oi/gaze/conjugate_angles  field  v  signs  + up
+output  oi/gaze/conjugate_angles  kind  measure
+output  oi/gaze/conjugate_angles  scope  frame
+output  oi/gaze/conjugate_screen_point
+output  oi/gaze/conjugate_screen_point  field  point  point  mm
+output  oi/gaze/conjugate_screen_point  field  point  signs  x  + right
+output  oi/gaze/conjugate_screen_point  field  point  signs  y  + up
+output  oi/gaze/conjugate_screen_point  kind  measure
+output  oi/gaze/conjugate_screen_point  scope  frame
+output  oi/gaze/screen_point
+output  oi/gaze/screen_point  field  point  point  mm
+output  oi/gaze/screen_point  field  point  signs  x  + right
+output  oi/gaze/screen_point  field  point  signs  y  + up
+output  oi/gaze/screen_point  kind  measure
+output  oi/gaze/screen_point  scope  eye
+output  oi/gaze/vergence
+output  oi/gaze/vergence  field  h  number  deg
+output  oi/gaze/vergence  field  h  signs  + converge
+output  oi/gaze/vergence  field  listing_torsion  number  deg
+output  oi/gaze/vergence  field  listing_torsion  signs  + incyclovergence
+output  oi/gaze/vergence  field  t  number  deg
+output  oi/gaze/vergence  field  t  signs  + incyclovergence
+output  oi/gaze/vergence  field  v  number  deg
+output  oi/gaze/vergence  field  v  signs  + left higher
+output  oi/gaze/vergence  kind  measure
+output  oi/gaze/vergence  scope  frame
+output  oi/glints
+output  oi/glints  field  glints  by_light_setting  search
+output  oi/glints  field  glints  by_light_value  model
+output  oi/glints  field  glints  list
+output  oi/glints  field  glints  max  lights
+output  oi/glints  field  glints  max_setting  max_count
+output  oi/glints  field  glints.position  point  px
+output  oi/glints  field  glints.position  signs  x  + right
+output  oi/glints  field  glints.position  signs  y  + down
+output  oi/glints  field  glints.size  number  px²
+output  oi/glints  field  glints.size  signs  none
+output  oi/glints  kind  measure
+output  oi/glints  scope  view
+output  oi/pupil/center
+output  oi/pupil/center  field  center  point  px
+output  oi/pupil/center  field  center  signs  x  + right
+output  oi/pupil/center  field  center  signs  y  + down
+output  oi/pupil/center  kind  measure
+output  oi/pupil/center  scope  view
+output  oi/pupil/size
+output  oi/pupil/size  field  area  number  px²
+output  oi/pupil/size  field  area  signs  none
+output  oi/pupil/size  kind  measure
+output  oi/pupil/size  scope  view
 setting  profiles.folder
 setting  profiles.folder  type  text
 setting  recording.folder

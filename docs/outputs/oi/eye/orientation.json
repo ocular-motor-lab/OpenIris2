@@ -3,9 +3,9 @@
   "name": "Eye orientation",
   "kind": "measure",
   "scope": "eye",
-  "status": "draft",
+  "status": "stable",
   "user": "How the eye is turned in the head, as one rotation: a quaternion. Its angles are in `oi/eye/angles`.",
-  "developer": "The eye's orientation in the head's own frame (SPEC 9.2: x forward, y right, z down, the frame that moves with the head), as a unit quaternion (w, x, y, z): the identity is the eye looking straight ahead along the head's forward axis, with no twist. The head's pose in the world is `oi/head/orientation`. From the eye model: the eye turned as Listing's law says for its line of sight and by its measured torsion (oi/torsion/angle); without the torsion, Listing's law's alone (PLUGINS-SPEC 8.5): an assumption, which the quaternion keeps while the torsion angles of `oi/eye/angles` are NaN. Its Fick angles and its Listing torsion are `oi/eye/angles`. DRAFT: depends on the calibration design.",
+  "developer": "The eye's orientation in the head's own frame (SPEC 9.2: x forward, y right, z down, the frame that moves with the head), as a unit quaternion (w, x, y, z): the identity is the eye looking straight ahead along the head's forward axis, with no twist. The head's pose in the world is `oi/head/orientation`. From the eye model: the eye turned as Listing's law says for its line of sight and by its measured torsion (oi/torsion/angle); without the torsion, Listing's law's alone (PLUGINS-SPEC 8.5): an assumption, which the quaternion keeps while the torsion angles of `oi/eye/angles` are NaN. Its Fick angles and its Listing torsion are `oi/eye/angles`.",
   "fields": [
     {
       "id": "quaternion",

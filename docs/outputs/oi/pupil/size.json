@@ -3,7 +3,7 @@
   "name": "Pupil size",
   "kind": "measure",
   "scope": "view",
-  "status": "proposed",
+  "status": "stable",
   "user": "How big the pupil is: the area it covers in the image.",
   "developer": "Area of the pupil region (SPEC 10.2), in px² of the original image: a step that measures a resampled image gives the area in the original's pixels (numbers rescaled). Only the area: the diameter of a circle with the same area is arithmetic on it, 2·√(area/π), and no step needs it recorded. In mm² only through the rig's pixel size at the eye.",
   "fields": [

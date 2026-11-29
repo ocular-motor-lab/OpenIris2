@@ -54,7 +54,7 @@ spaces. A stable item promises these:
 | Command | its name, each state it is allowed in, whether it is a query (`command  tracking.start  state  idle`) |
 | Setting | its name, type, units, each choice, and whether it is per eye (stored as `<name>.left` and `<name>.right`); not its default, range or help: a default may change, and the release notes say when |
 | Component | its ID, kind, each output it reads and each it gives (`component  pupil.centroid  provides  oi/pupil/center`); its settings are settings |
-| Output | its ID, kind and scope, and each field's type, units, allowed values and size (`output  oi/pupil/center  field  center  point  px`) |
+| Output | its ID, kind and scope, and each field's type, units, allowed values and size (`output  oi/pupil/center  field  center  point  px`); the definition's words (what it means, its signs) are promised with them, not that a build or a recording has it |
 | Format | the recording's text files: the key of their version integer and the file it is in (`format  recording  version_key  openiris2_recording`), not the number: it rises for a break (rule 2) and the key stays |
 
 Only the core's items are promised here; a plugin's start as changing (a plugin's own promise is its
@@ -149,6 +149,6 @@ until each is decided. The binary files keep their own versions (the calibration
 
 | Surface | Version | Spec | User doc | Mark | Fixture |
 |---|---|---|---|---|---|
-| Output definitions: `docs/outputs/**.json` and a plugin's `outputs/` | none per file; each has a `status` | [PLUGINS-SPEC 11.1](spec/PLUGINS-SPEC.md#111-output-definitions) | [outputs/README.md](outputs/README.md) | changing, a file at a time: each file's `status` says stable (none yet) | #63 |
+| Output definitions: `docs/outputs/**.json` and a plugin's `outputs/` | none per file; each has a `status` | [PLUGINS-SPEC 11.1](spec/PLUGINS-SPEC.md#111-output-definitions) | [outputs/README.md](outputs/README.md) | changing, a file at a time: each file's `status` says stable ([outputs/README.md](outputs/README.md) tags them) | #63 |
 | Components: ID, what it reads, produces and signals, its settings | none | [PLUGINS-SPEC 18](spec/PLUGINS-SPEC.md) | [plugins.md](plugins.md) | changing (one list of steps, #7; 18.12) | none |
 | Meaning: units, axes, signs, the clock, the status names, the event types (the sidecar's `conventions`) | none | [SPEC 9](spec/SPEC.md#9-coordinate-conventions) | [file-formats.md](file-formats.md) | changing (#85, #57) | none |
