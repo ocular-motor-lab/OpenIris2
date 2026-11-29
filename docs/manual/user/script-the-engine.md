@@ -8,7 +8,7 @@ takes you from nothing to a recording made from a script, and says what you can 
 > only adds to them (a parameter, a field in a reply), and a change that would break a script gets a new
 > number, `api` (it is 1 now). The other commands, the ones only the app uses, are **changing**: do not
 > script them. [The 28 stable commands](../reference/commands.md) and
-> [the 12 stable settings](../reference/settings.md) are listed from the engine itself, so they cannot
+> [the stable settings](../reference/settings.md) are listed from the engine itself, so they cannot
 > be out of date.
 
 ## What you need

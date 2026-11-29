@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "openiris/calibration.hpp"
+#include "openiris/calibration_grid.hpp"
 #include "openiris/commands.hpp"
 #include "openiris/calibration_file.hpp"
 #include "openiris/clock.hpp"
@@ -172,22 +173,15 @@ class EyeModelCalibration : public Calibration {
     use_glints_ =Param<bool>{s.declare_bool(d.prefix() + "use_glints", false,
                                              "Use the pupil-to-glint vector instead of the pupil: follows the camera "
                                              "moving relative to the head (a headset slipping).")};
-    targets_path_ = d.prefix() + "targets";
-    targets_ = Param<std::string>{s.declare_choice(targets_path_, "9", calibration_target_counts(),
-                                                   "How many targets: 3 in a row, 5 in a cross, 9 in a 3 x 3 grid, or 13, "
-                                                   "the 9 and one in the middle of each quadrant.")};
-    amplitude_path_ = d.prefix() + "amplitude";
-    amplitude_ = Param<double>{s.declare_double(amplitude_path_, 10, 1, 40, "deg",
-                                                "How far the outer targets are from the center, horizontally "
-                                                "(vertically, that over the aspect ratio).")};
-    aspect_path_ = d.prefix() + "aspect";
-    aspect_ = Param<std::string>{s.declare_choice(aspect_path_, "4:3", calibration_target_aspects(),
-                                                  "The targets' width to their height: 4:3 puts the top and bottom "
-                                                  "ones at three quarters of the sides' distance, as most screens are "
-                                                  "wider than tall.")};
-    settle_ = Param<double>{s.declare_double(d.prefix() + "settle", 0.6, 0.05, 5, "s",
-                                             "After a target appears, time for the eye to get there before collecting.")};
-    collect_ = Param<double>{s.declare_double(d.prefix() + "collect", 0.8, 0.05, 10, "s", "Collected per target.")};
+    const TargetGridSettings grid = declare_target_grid(s, d.prefix(), TargetGridLimits{});
+    targets_path_ = grid.targets_path;
+    amplitude_path_ = grid.amplitude_path;
+    aspect_path_ = grid.aspect_path;
+    targets_ = grid.targets;
+    amplitude_ = grid.amplitude;
+    aspect_ = grid.aspect;
+    settle_ = grid.settle;
+    collect_ = grid.collect;
     center_ = d.require<out::PupilCenter>("Per eye.");
     glints_ = d.can_use<out::Glints>("With use_glints: the pupil-to-glint vector.");
     torsion_ = d.can_use<out::TorsionAngle>(

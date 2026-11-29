@@ -465,8 +465,10 @@ Used for:
   moved here, and a note says so. Smaller frames let the camera go faster. The synthetic cameras simulate all three (brightness scales
   with exposure × gain and saturates; gain amplifies noise; the frame period is never shorter
   than the longest exposure), so this works before real cameras exist. Every camera source names
-  these settings the same way: `source.<name>.camera<N>.roi.x|y|width|height`, `.exposure` (ms),
-  `.gain` (dB).
+  these settings the same way, because the core declares them (PLUGINS-SPEC 8.15, standard settings):
+  `source.<name>.camera<N>.device`, `.roi.x|y|width|height`, `.size.width|height`, `.exposure` (ms) and
+  `.gain` (dB), and `source.<name>.frame_rate`; a source offers the ones its cameras have, with its own
+  limits, and the app finds them by `ParamDesc::standard`, not by their paths.
   **A setting is what was requested; what the camera applied is beside it** (PLUGINS-SPEC
   [8.15](PLUGINS-SPEC.md#815-the-rig-is-settings-sources-deliver-frames-draft), step 0). The camera's report
   (`source.describe`'s `report`, `FrameSource::report`) gives the exposure and gain it applied, and when
@@ -1557,7 +1559,7 @@ Settings view follows.
   webcam (0, 1, 2), which monitor, a random seed. Nobody drags a slider to find port 9010, and the
   number next to one isn't "a bit more" of it. These are declared as typed (`ParamDesc::typed`) and
   shown as a box to type in, with − and + at its ends as a slider has them. So far: `remote.port`,
-  `source.webcam.device`, `rig.screen.monitor`, the rendered eyes' `iris_seed`; a
+  `source.webcam.camera0.device`, `rig.screen.monitor`, the rendered eyes' `iris_seed`; a
   component's own are declared the same way as they come. A number without a range is a box
   already.
 - **Named values:** a setting can name a value that means something special, shown as words in
@@ -1631,8 +1633,8 @@ Settings view follows.
 | Group | Parts | Kind |
 |---|---|---|
 | `eyes.<eye>` | `x`, `y`, `width`, `height` | rectangle; all 0: automatic |
-| `source.<name>.camera<N>.roi` (synthetic, rendered, Spinnaker) | `x`, `y`, `width`, `height` | rectangle in the sensor; Spinnaker's x and y −1: centered |
-| `source.webcam` | `width`, `height` | size; default 1280 × 720 (below) |
+| `source.<name>.camera<N>.roi` (synthetic, rendered, Spinnaker) | `x`, `y`, `width`, `height` | rectangle in the sensor; x and y −1: centered, width and height 0: the whole sensor, where the source offers them |
+| `source.<name>.camera<N>.size` (webcam) | `width`, `height` | size; default 1280 × 720 (below) |
 | `source.rendered` | `width`, `height` (the sensor of a camera whose rig gives none) | size |
 | `pipeline.head.skin` | `opening_width`, `opening_height` | size |
 | `rig.camera<N>` | `principal_x`, `principal_y` | point |

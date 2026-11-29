@@ -210,7 +210,7 @@ TEST_CASE("the simulated cameras give each frame the exposure and gain they simu
   SECTION("synthetic eyes") {
     Settings settings;
     SyntheticEyeSource source;
-    source.declare_settings(settings);
+    declare_source_settings(settings, source);
     settings.set("source.synthetic.camera0.exposure", 1.5);
     settings.set("source.synthetic.camera0.gain", 3.0);
     settings.set("source.synthetic.camera1.exposure", 2.5);
@@ -230,7 +230,7 @@ TEST_CASE("the simulated cameras give each frame the exposure and gain they simu
   SECTION("rendered eyes") {
     Settings settings;
     RenderedEyeSource source;
-    source.declare_settings(settings);
+    declare_source_settings(settings, source);
     settings.set("source.rendered.camera0.exposure", 1.25);
     settings.set("source.rendered.camera0.gain", 4.5);
     settings.set("source.rendered.camera1.exposure", 3.0);
@@ -429,7 +429,7 @@ TEST_CASE("source.describe gives a camera's report; a source that can't give one
   SECTION("the rendered eyes report as the synthetic ones do") {
     Settings settings;
     RenderedEyeSource source;
-    source.declare_settings(settings);
+    declare_source_settings(settings, source);
     settings.set("source.rendered.camera0.exposure", 1.25);
     settings.set("source.rendered.camera0.gain", 4.5);
     const auto r = source.report(0);

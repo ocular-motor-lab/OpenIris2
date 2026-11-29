@@ -266,23 +266,16 @@ class SampleLoopSource : public FrameSource {
     return {EyeRegion{0, {}, {}}, EyeRegion{1, {}, {}}};
   }
 
-  void declare_settings(Settings& settings) override {
-    settings_ = &settings;
-    settings.declare_double("source.samples.frame_rate", requested_rate_, 0, 5000, "Hz",
-                            "Frame rate the sample videos play at, as if from a camera this fast. "
-                            "0 plays them at their own rate.",
-                            Live::Idle);
-  }
+  void declare_settings(Settings& settings) override { settings_ = &settings; }
+  // The rate the sample videos play at, as if from a camera this fast; 0 plays them at their own rate.
+  [[nodiscard]] std::optional<NumberLimits> frame_rate_limits() const override { return NumberLimits{0, 5000, requested_rate_}; }
 
   void start(Pacing pacing) override {
     open();  // the engine has opened it already; anyone else starting it directly hasn't
     FrameSource::start(pacing);
     if (settings_) {
-      const int i = settings_->index_of("source.samples.frame_rate");
-      if (i >= 0) {
-        const double r = std::get<double>(settings_->snapshot()->value(i));
-        rate_ = r > 0 ? r : file_rate_;
-      }
+      const double r = read_frame_rate(*settings_->snapshot(), "samples", requested_rate_);
+      rate_ = r > 0 ? r : file_rate_;
     }
     stopping_ = false;
     t0_ = now() + 0.01;
@@ -378,54 +371,31 @@ class WebcamSource : public FrameSource {
     rate_ = fps;
   }
 
-  // Which camera and what to ask it for are settings (UI-SPEC 4: a source's own settings), read
-  // when the camera is opened. The constructor's values are the defaults.
-  void declare_settings(Settings& settings) override {
-    settings_ = &settings;
-    ParamDesc camera;  // a camera's number names it: typed, not a slider (UI-SPEC 13.3)
-    camera.path = "source.webcam.device";
-    camera.label = "Camera";
-    camera.type = ParamType::Int;
-    camera.default_value = std::int64_t{index_};
-    camera.min = 0;
-    camera.max = 99;
-    camera.help = "Which camera: 0 is the first the system lists (usually the built-in one).";
-    camera.live = Live::Idle;
-    camera.typed = true;
-    settings.declare(std::move(camera));
-    // What to ask for: the camera gives the size and rate it has nearest (UI-SPEC 13.3).
-    settings.declare_int("source.webcam.width", want_width_, 16, 7680, "px",
-                         "Image width to ask the camera for: it gives the nearest it has.", Live::Idle);
-    settings.declare_int("source.webcam.height", want_height_, 16, 4320, "px",
-                         "Image height to ask the camera for: it gives the nearest it has.", Live::Idle);
-    settings.declare_double("source.webcam.frame_rate", want_fps_, 1, 1000, "Hz",
-                            "Frame rate to ask the camera for: it gives the nearest it has.", Live::Idle);
-    GroupDesc size;
-    size.path = "source.webcam.size";
-    size.kind = GroupKind::Size;
-    size.label = "Size";
-    size.help = "The image size to ask the camera for: it gives the nearest it has. 1280 × 720 is the common HD size.";
-    size.parts = {{"width", "source.webcam.width"}, {"height", "source.webcam.height"}};
-    size.camera = 0;
-    settings.declare_group(std::move(size));
+  // Which device and what to ask it for are the standard camera settings (D538): `camera0.device` and `camera0.size`, and the
+  // source's `frame_rate`; the camera gives the size and rate it has nearest (UI-SPEC 13.3). The webcam has no extras.
+  void declare_settings(Settings& settings) override { settings_ = &settings; }
+  [[nodiscard]] std::optional<NumberLimits> frame_rate_limits() const override { return NumberLimits{1, 1000, want_fps_}; }
+  [[nodiscard]] std::optional<CameraControls> camera_controls(int camera) const override {
+    if (camera != 0) return std::nullopt;
+    CameraControls c;
+    c.device = IntLimits{0, 99, index_};
+    c.size = CameraSize{{16, 7680, want_width_}, {16, 4320, want_height_}};
+    return c;
   }
 
   void open() override {
     if (capture_.isOpened()) return;
     if (settings_) {
       const auto snap = settings_->snapshot();
-      auto num = [&](const char* path, double fallback) {
-        const int i = settings_->index_of(path);
-        if (i < 0) return fallback;
-        const Value v = snap->value(i);
-        if (const auto* d = std::get_if<double>(&v)) return *d;
-        if (const auto* n = std::get_if<std::int64_t>(&v)) return static_cast<double>(*n);
-        return fallback;
-      };
-      index_ = static_cast<int>(num("source.webcam.device", index_));
-      want_width_ = static_cast<int>(num("source.webcam.width", want_width_));
-      want_height_ = static_cast<int>(num("source.webcam.height", want_height_));
-      want_fps_ = num("source.webcam.frame_rate", want_fps_);
+      CameraValues v;
+      v.device = index_;
+      v.width = want_width_;
+      v.height = want_height_;
+      read_camera_values(*snap, "webcam", 0, v);
+      index_ = v.device;
+      want_width_ = v.width;
+      want_height_ = v.height;
+      want_fps_ = read_frame_rate(*snap, "webcam", want_fps_);
     }
     const int index = index_;
     const int width = want_width_;

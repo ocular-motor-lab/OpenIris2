@@ -327,8 +327,6 @@ void SyntheticEyeSource::declare_settings(Settings& settings) {
   // The simulated world: the interface keeps these in the Rig, folded (a camera's own controls are the device's).
   Settings::AsSimulation simulation;
   Settings::section("Simulation");
-  settings.declare_double("source.synthetic.frame_rate", params_.frame_rate, 1, 5000, "Hz",
-                          "Frame rate of the synthetic cameras.", Live::Idle);
   settings.declare_double("source.synthetic.noise", params_.noise, 0, 30, "gray level",
                           "Standard deviation of the simulated sensor noise.");
   settings.declare_double("source.synthetic.pupil_radius", params_.pupil_radius, 5, 80, "px",
@@ -341,34 +339,19 @@ void SyntheticEyeSource::declare_settings(Settings& settings) {
   settings.declare_bool("source.synthetic.p4", params_.p4,
                         "Also draw P4, the dim reflection from the back of the lens, inside the pupil (for dual "
                         "Purkinje tracking). P4 − P1 follows the eye's rotation.");
-  // Camera controls, named as every camera source names them (UI-SPEC 5.2):
-  // source.<name>.camera<N>.roi.x|y|width|height, .exposure, .gain.
-  for (int c = 0; c < 2; ++c) {
-    Settings::AsDevice device;
-    const std::string p = "source.synthetic.camera" + std::to_string(c) + ".";
-    const auto& cam = params_.cameras[static_cast<std::size_t>(c)];
-    settings.declare_int(p + "roi.x", cam.roi.x, 0, 100000, "px", "Hardware region of interest: left edge on the sensor.");
-    settings.declare_int(p + "roi.y", cam.roi.y, 0, 100000, "px", "Hardware region of interest: top edge on the sensor.");
-    settings.declare_int(p + "roi.width", cam.roi.width, 0, 100000, "px",
-                         "Hardware region of interest: width (0: the whole sensor). Smaller frames are faster.");
-    settings.declare_int(p + "roi.height", cam.roi.height, 0, 100000, "px",
-                         "Hardware region of interest: height (0: the whole sensor).");
-    GroupDesc roi;
-    roi.path = p + "roi";
-    roi.kind = GroupKind::Rectangle;
-    roi.label = "ROI";
-    roi.help = "Hardware region of interest: what the sensor sends. Smaller frames are faster.";
-    roi.parts = {{"x", p + "roi.x"}, {"y", p + "roi.y"}, {"width", p + "roi.width"}, {"height", p + "roi.height"}};
-    roi.camera = c;
-    roi.named = {{std::int64_t{0}, "Whole sensor"}};
-    settings.declare_group(std::move(roi));
-    {
-      Settings::WithImage with_image;  // shown with the camera's image (the Cameras tab)
-    settings.declare_double(p + "exposure", cam.exposure_ms, 0.02, 20, "ms",
-                            "Exposure time: longer is brighter, and the frame rate can't exceed 1 / exposure.");
-    settings.declare_double(p + "gain", cam.gain_db, 0, 24, "dB", "Gain: brighter, but the noise grows with it.");
-    }
-  }
+}
+
+std::optional<NumberLimits> SyntheticEyeSource::frame_rate_limits() const { return NumberLimits{1, 5000, params_.frame_rate}; }
+
+// The cameras' controls are the standards (D538), the device's and not the simulation's: the window (0: the whole sensor), exposure and gain.
+std::optional<CameraControls> SyntheticEyeSource::camera_controls(int camera) const {
+  if (camera < 0 || camera >= 2) return std::nullopt;
+  const auto& cam = params_.cameras[static_cast<std::size_t>(camera)];
+  CameraControls c;
+  c.window = CameraWindow{{0, 100000, cam.roi.x}, {0, 100000, cam.roi.y}, {0, 100000, cam.roi.width}, {0, 100000, cam.roi.height}};
+  c.exposure_ms = NumberLimits{0.02, 20, cam.exposure_ms};
+  c.gain_db = NumberLimits{0, 24, cam.gain_db};
+  return c;
 }
 
 void SyntheticEyeSource::refresh_params() const {
@@ -378,30 +361,23 @@ void SyntheticEyeSource::refresh_params() const {
     int i = settings_->index_of(path);
     if (i >= 0) out = std::get<double>(snap->value(i));
   };
-  get("source.synthetic.frame_rate", params_.frame_rate);
+  params_.frame_rate = read_frame_rate(*snap, "synthetic", params_.frame_rate);
   get("source.synthetic.noise", params_.noise);
   get("source.synthetic.pupil_radius", params_.pupil_radius);
   get("source.synthetic.irregularity", params_.irregularity);
   get("source.synthetic.motion", params_.motion);
   if (int i = settings_->index_of("source.synthetic.glint"); i >= 0) params_.glint = std::get<bool>(snap->value(i));
   if (int i = settings_->index_of("source.synthetic.p4"); i >= 0) params_.p4 = std::get<bool>(snap->value(i));
-  auto get_int = [&](const std::string& path, int& out) {
-    int i = settings_->index_of(path);
-    if (i >= 0) out = static_cast<int>(std::get<std::int64_t>(snap->value(i)));
-  };
-  auto get_d = [&](const std::string& path, double& out) {
-    int i = settings_->index_of(path);
-    if (i >= 0) out = std::get<double>(snap->value(i));
-  };
   for (int c = 0; c < 2; ++c) {
-    const std::string p = "source.synthetic.camera" + std::to_string(c) + ".";
     auto& cam = params_.cameras[static_cast<std::size_t>(c)];
-    get_int(p + "roi.x", cam.roi.x);
-    get_int(p + "roi.y", cam.roi.y);
-    get_int(p + "roi.width", cam.roi.width);
-    get_int(p + "roi.height", cam.roi.height);
-    get_d(p + "exposure", cam.exposure_ms);
-    get_d(p + "gain", cam.gain_db);
+    CameraValues v;
+    v.roi = cam.roi;
+    v.exposure_ms = cam.exposure_ms;
+    v.gain_db = cam.gain_db;
+    read_camera_values(*snap, "synthetic", c, v);
+    cam.roi = v.roi;
+    cam.exposure_ms = v.exposure_ms;
+    cam.gain_db = v.gain_db;
   }
 }
 

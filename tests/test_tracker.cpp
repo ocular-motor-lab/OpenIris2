@@ -1282,8 +1282,8 @@ TEST_CASE("a webcam's camera and image size are settings, set by the command or 
   Tracker t;
   t.commands().invoke("source.webcam", {{"device", 2}, {"width", 640}});
   const auto snap = t.settings().snapshot();
-  CHECK(std::get<std::int64_t>(snap->value(t.settings().index_of("source.webcam.device"))) == 2);
-  CHECK(std::get<std::int64_t>(snap->value(t.settings().index_of("source.webcam.width"))) == 640);
+  CHECK(std::get<std::int64_t>(snap->value(t.settings().index_of("source.webcam.camera0.device"))) == 2);
+  CHECK(std::get<std::int64_t>(snap->value(t.settings().index_of("source.webcam.camera0.size.width"))) == 640);
   // Choosing the webcam doesn't open it: no camera is touched until tracking starts.
   CHECK(t.state() == State::Idle);
 }
@@ -1338,10 +1338,10 @@ TEST_CASE("unsaved changes: what differs from the profile as loaded or saved") {
   // The session's name and participant change every recording: not a change to the profile.
   t.commands().invoke("settings.set", {{"path", "recording.participant"}, {"value", "S01"}});
   CHECK(t.unsaved_changes().empty());
-  t.commands().invoke("settings.set", {{"path", "source.webcam.device"}, {"value", 1}});
+  t.commands().invoke("settings.set", {{"path", "source.webcam.camera0.device"}, {"value", 1}});
   const auto changes = t.unsaved_changes();
   REQUIRE(changes.size() == 1);
-  CHECK(changes[0] == "source.webcam.device");
+  CHECK(changes[0] == "source.webcam.camera0.device");
   // Choosing the webcam again changes nothing.
   t.commands().invoke("source.webcam");
   INFO(Json(t.unsaved_changes()).dump());
@@ -1352,7 +1352,7 @@ TEST_CASE("unsaved changes: what differs from the profile as loaded or saved") {
   t.load_profile("Webcam (MediaPipe)");
   t.load_profile("My webcam");
   CHECK(t.unsaved_changes().empty());
-  CHECK(t.commands().invoke("settings.get", {{"path", "source.webcam.device"}}) == 1);
+  CHECK(t.commands().invoke("settings.get", {{"path", "source.webcam.camera0.device"}}) == 1);
   t.commands().invoke("pipeline.remove", {{"step", "iris.mediapipe"}});
   // The steps that read its outputs aren't connected to it any more: changed too.
   CHECK(t.unsaved_changes() == std::vector<std::string>{"analysis", "calibration", "pipeline"});

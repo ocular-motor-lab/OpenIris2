@@ -208,6 +208,10 @@ struct ParamDesc {
   /// A camera's setting that is adjusted watching its image, in the Cameras tab (as `preview` is for the eye's,
   /// in the Eyes tab): its exposure and gain, how it is mounted. The setting's path says which camera.
   bool with_image = false;
+  /// The standard this setting is declared from (standard_settings.hpp, D538): "camera.exposure", "source.frame_rate"; empty: the component's own.
+  /// What the core declares as common to a kind of component is what it promises: declaring one marks the setting stable.
+  /// An interface or a script finds a camera's exposure by it, whatever the source.
+  std::string standard;
   /// For Choice: its values are clockwise turns in degrees ("0", "90", "180", "270"). The interface draws them as buttons side by
   /// side, each an up arrow turned by it, in place of a drop-down.
   bool turns = false;
@@ -356,17 +360,6 @@ class Settings {
   };
   /// The section the simulation settings declared next are grouped under (see AsSimulation).
   static void section(const std::string& name);
-  /// A simulator's camera controls, declared inside AsSimulation, are the device's: not simulation settings.
-  class AsDevice {
-   public:
-    AsDevice();
-    ~AsDevice();
-    AsDevice(const AsDevice&) = delete;
-    AsDevice& operator=(const AsDevice&) = delete;
-
-   private:
-    bool was_;
-  };
   /// Choices declared while one exists on this thread are ParamDesc::turns (a camera's rotation).
   class AsTurns {
    public:

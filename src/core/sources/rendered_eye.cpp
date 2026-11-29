@@ -2686,10 +2686,6 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
                           "shading, lashes and P1 to P4 (milliseconds a frame). simple: the same eyes, rigs, lights "
                           "and truth as flat shapes: the globe, the iris and the pupil projected straight (no "
                           "cornea), the lids, P1 to P4 as spots; fast enough for several cameras at hundreds of Hz.");
-  settings.declare_double(p + "frame_rate", d.frame_rate, 1, 2000, "Hz",
-                          "Frame rate of the rendered cameras. Rendering takes milliseconds per frame: above what the "
-                          "computer can render, frames are dropped (offline processing gets them all).",
-                          Live::Idle);
   settings.declare_int(p + "width", d.width, 64, 2048, "px", "Sensor width of a camera whose rig entry gives none (rig.camera<N>.sensor_width 0).", Live::Idle);
   settings.declare_int(p + "height", d.height, 64, 2048, "px", "Sensor height of a camera whose rig entry gives none.", Live::Idle);
   GroupDesc sensor;
@@ -2784,34 +2780,20 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
                           "Brightness of the LEDs (1: the sclera at about 190 gray levels at 0.8 ms).");
   settings.declare_double(p + "led_radius", d.led_radius, 0.1, 20, "mm",
                           "Radius of each light's disc (the lights are the rig's).");
-  // The cameras' own controls (UI-SPEC 5.2): the device's. Where the cameras are, their lenses and the lights are the rig's.
-  for (int c = 0; c < kRenderedMaxCameras; ++c) {
-    const std::string cp = p + "camera" + std::to_string(c) + ".";
-    const auto& cam = d.cameras[static_cast<std::size_t>(c)];
-    // Camera controls, named as every camera source names them (UI-SPEC 5.2): the device's, not the simulation's.
-    Settings::AsDevice device;
-    settings.declare_int(cp + "roi.x", cam.roi.x, 0, 100000, "px", "Hardware region of interest: left edge on the sensor.");
-    settings.declare_int(cp + "roi.y", cam.roi.y, 0, 100000, "px", "Hardware region of interest: top edge on the sensor.");
-    settings.declare_int(cp + "roi.width", cam.roi.width, 0, 100000, "px",
-                         "Hardware region of interest: width (0: the whole sensor). Smaller frames are faster.");
-    settings.declare_int(cp + "roi.height", cam.roi.height, 0, 100000, "px",
-                         "Hardware region of interest: height (0: the whole sensor).");
-    GroupDesc roi;
-    roi.path = cp + "roi";
-    roi.kind = GroupKind::Rectangle;
-    roi.label = "ROI";
-    roi.help = "Hardware region of interest: what the sensor sends. Smaller frames are faster.";
-    roi.parts = {{"x", cp + "roi.x"}, {"y", cp + "roi.y"}, {"width", cp + "roi.width"}, {"height", cp + "roi.height"}};
-    roi.camera = c;
-    roi.named = {{std::int64_t{0}, "Whole sensor"}};
-    settings.declare_group(std::move(roi));
-    {
-      Settings::WithImage with_image;  // shown with the camera's image (the Cameras tab)
-    settings.declare_double(cp + "exposure", cam.exposure_ms, 0.02, 20, "ms",
-                            "Exposure time: longer is brighter, and the frame rate can't exceed 1 / exposure.");
-    settings.declare_double(cp + "gain", cam.gain_db, 0, 24, "dB", "Gain: brighter, but the noise grows with it.");
-    }
-  }
+}
+
+// Rendering takes milliseconds per frame: above what the computer can render, frames are dropped (offline processing gets them all).
+std::optional<NumberLimits> RenderedEyeSource::frame_rate_limits() const { return NumberLimits{1, 2000, params_.frame_rate}; }
+
+// The cameras' own controls are the standards (D538), the device's: where the cameras are, their lenses and the lights are the rig's.
+std::optional<CameraControls> RenderedEyeSource::camera_controls(int camera) const {
+  if (camera < 0 || camera >= kRenderedMaxCameras) return std::nullopt;
+  const auto& cam = params_.cameras[static_cast<std::size_t>(camera)];
+  CameraControls c;
+  c.window = CameraWindow{{0, 100000, cam.roi.x}, {0, 100000, cam.roi.y}, {0, 100000, cam.roi.width}, {0, 100000, cam.roi.height}};
+  c.exposure_ms = NumberLimits{0.02, 20, cam.exposure_ms};
+  c.gain_db = NumberLimits{0, 24, cam.gain_db};
+  return c;
 }
 
 void RenderedEyeSource::refresh_params() const {
@@ -2848,7 +2830,7 @@ void RenderedEyeSource::refresh_params() const {
       params_.geometry = EyeSurfaces::from_population(population_of(*snap));
     }
   }
-  get_d(p + "frame_rate", params_.frame_rate);
+  params_.frame_rate = read_frame_rate(*snap, "rendered", params_.frame_rate);
   get_i(p + "width", params_.width);
   get_i(p + "height", params_.height);
   get_d(p + "ipd", params_.ipd);
@@ -2885,14 +2867,15 @@ void RenderedEyeSource::refresh_params() const {
   get_d(p + "led_power", params_.led_power);
   get_d(p + "led_radius", params_.led_radius);
   for (int c = 0; c < kRenderedMaxCameras; ++c) {
-    const std::string cp = p + "camera" + std::to_string(c) + ".";
     auto& cam = params_.cameras[static_cast<std::size_t>(c)];
-    get_i(cp + "roi.x", cam.roi.x);
-    get_i(cp + "roi.y", cam.roi.y);
-    get_i(cp + "roi.width", cam.roi.width);
-    get_i(cp + "roi.height", cam.roi.height);
-    get_d(cp + "exposure", cam.exposure_ms);
-    get_d(cp + "gain", cam.gain_db);
+    CameraValues v;
+    v.roi = cam.roi;
+    v.exposure_ms = cam.exposure_ms;
+    v.gain_db = cam.gain_db;
+    read_camera_values(*snap, "rendered", c, v);
+    cam.roi = v.roi;
+    cam.exposure_ms = v.exposure_ms;
+    cam.gain_db = v.gain_db;
   }
 }
 

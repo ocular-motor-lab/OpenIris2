@@ -31,6 +31,7 @@
 #include "openiris/frameset.hpp"
 #include "openiris/registry.hpp"
 #include "openiris/rig.hpp"
+#include "openiris/standard_settings.hpp"
 
 namespace oi {
 
@@ -124,8 +125,15 @@ class FrameSource {
   /// report under another. Default: none (a camera or file that can't say).
   [[nodiscard]] virtual std::optional<CameraReport> report(int camera) const { return std::nullopt; }
 
-  /// Declares the source's own settings (under "source.<name>.").
+  /// Declares the source's own settings, the extras (under "source.<name>."). The standards it offers are the core's
+  /// (D538, standard_settings.hpp): frame_rate_limits() and camera_controls() say which, with their limits, and
+  /// declare_source_settings() declares both.
   virtual void declare_settings(Settings& settings) {}
+  /// The standard `source.<name>.frame_rate` (Hz) and its limits; none: the source has no rate of its own to set.
+  [[nodiscard]] virtual std::optional<NumberLimits> frame_rate_limits() const { return std::nullopt; }
+  /// What camera `camera` offers of the standard per-camera settings, `source.<name>.camera<N>.*`; none: the source has no such
+  /// camera slot. Asked for each of kMaxCameras slots, whatever the rig's count.
+  [[nodiscard]] virtual std::optional<CameraControls> camera_controls(int camera) const { return std::nullopt; }
 
   /// Optional (PLUGINS-SPEC 9.1): the outputs the source gives besides its images, declared as a
   /// frame-set step declares them (provide<T>(), describe()). Called whenever the pipeline is built
