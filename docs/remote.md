@@ -187,11 +187,11 @@ fields, named from the output's ID. `null` for values not measured. `hw_timestam
 
 **Which outputs:** `outputs` in `remote.subscribe` or `remote.udp`, a list of output IDs or
 prefixes ending in `*` (`["oi/eye/angles", "oi/pupil/*"]`, `["*"]` for everything; `oi/glints/*` includes `oi/glints` itself). Without it,
-the default: `oi/pupil/center`, `oi/pupil/size`, `oi/eye/angles`, `oi/head/orientation`, those the
+the default: `oi/pupil/center`, `oi/pupil/size`, `oi/eye/angles`, `oi/head/angles`, those the
 steps in use produce. Statuses are `good`, `no_pupil`, `blink`, `no_face`…, `not_tracked` (the eye's camera had no frame), `cut_short` (a step that reads
 over time had less of its window than it declared: a recording's end, a seek). Pupil positions are in
 full-sensor pixels (y down); angles are the plain conversion of the quaternion about the axes of SPEC 9.2
-(`head_orientation_euler_z` is yaw, positive to the subject's **right**). UDP datagrams are sent
+(`head_angles_h` is the head's yaw, positive to the subject's **right**). UDP datagrams are sent
 straight from the live thread, one per sample. The outputs of a step that reads ahead (`smoothing/gaze`, PLUGINS-SPEC
 23.3) join a sample after it's sent: in streams they're `null` (not measured) for now; the
 recording has them.

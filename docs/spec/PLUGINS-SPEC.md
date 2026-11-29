@@ -231,7 +231,7 @@ OpenIris's data to them.
 | `oi/iris` | `center`, `size` (diameter), `ellipse`, `contour` (radial; no step gives it yet) |
 | `oi/torsion` | `angle` (raw, in the image) |
 | `oi/eye` | per eye `angles` (the Fick angles h, v, t and the Listing torsion, in the head), `orientation` (a quaternion, in the head), `reference` (another tracker's angles); `center` (the eye's center of rotation in the image) |
-| `oi/head` | `orientation`, `position`, `slip`, `tracker_pose`, `camera_pose` |
+| `oi/head` | `orientation` (a quaternion, in the world), `angles` (the Fick yaw, pitch and roll, `h`, `v`, `t`), `position`, `slip`, `tracker_pose`, `camera_pose` (the last three change; a tracker's and a camera's keep an `euler`) |
 | `oi/gaze` | per eye `screen_point`; both eyes `conjugate_angles` (in the head), `conjugate_screen_point`, `vergence` ([20](#20-gaze-each-eye-both-together-and-vergence)); no gaze in the world |
 | others | `oi/eyes/embedding`, `oi/target`, the models (`oi/model/…`) |
 
@@ -295,7 +295,7 @@ IDs**, the way a component declares its inputs.
   dropped.
 
 **Remote clients** choose with `outputs` in `remote.subscribe` (TCP) and `remote.udp`, by default
-`oi/pupil/center`, `oi/pupil/size`, `oi/eye/angles` and `oi/head/orientation`; a sample is one flat
+`oi/pupil/center`, `oi/pupil/size`, `oi/eye/angles` and `oi/head/angles`; a sample is one flat
 JSON object keyed like the samples file's columns. Shared memory gives that default set (*not
 built:* choosing its outputs), and the LSL bridge reads it, a channel per field. **Each consumer
 gets each sample as soon as every output it chose is there** ([3.10](#310-at-run-time-the-sample)).
@@ -2181,7 +2181,7 @@ headset. A desktop's world is the rig's: nothing to zero. [D93](../decisions/093
 ([SPEC 9.2](SPEC.md#92-3d-frames-calibrated-data)), in every rig: a world-fixed camera's view has
 the head's pose undone, a head-fixed camera's is already in the head (the 3D eye model's, 8.12 part
 5; *not built:* a regression's gaze in the head's frame, its targets being the rig's). The world:
-`oi/head/orientation` and `position`; the display: `oi/gaze/screen_point`; the
+`oi/head/orientation` (a quaternion), `oi/head/angles` and `oi/head/position`; the display: `oi/gaze/screen_point`; the
 tracker's own space: `oi/head/tracker_pose`; the camera that sees the face: `oi/head/camera_pose`.
 [D92](../decisions/092-eye-angles-relative-to-the-head.md)
 
@@ -2437,7 +2437,7 @@ the image (part 5).
 - **Who measures the head keeps their own pose:** a head tracker's in its tracking space,
   `oi/head/tracker_pose` (the Varjo source's; later an IMU's), and a camera's view of the face,
   `oi/head/camera_pose` (`face.mediapipe`'s, with the camera's index). The head in the world is
-  `oi/head/orientation` and `oi/head/position`. [D95](../decisions/095-the-one-target-also-zeroes-the-head.md), [D174](../decisions/174-build-the-head-pose-simply-first.md)
+  `oi/head/orientation` (a quaternion), its angles `oi/head/angles` and `oi/head/position`. [D95](../decisions/095-the-one-target-also-zeroes-the-head.md), [D174](../decisions/174-build-the-head-pose-simply-first.md)
 - **`head.sensor`**, a head-free setup's head step, gives the head in the world every frame, from
   the first there is:
   - a tracker: Rz(−heading at rest) times its pose, its position less the one at rest turned the
@@ -2480,7 +2480,7 @@ the image (part 5).
   the head (a chin rest or a bite bar, facing the screen), as the eye model's calibration found it
   (sideways, up, roll), forward, yaw and pitch 0, level at the origin before a calibration. Head
   free: `head.sensor`, this frame, before the eyes. Everything reads `oi/head/position` and
-  `oi/head/orientation`; no step means no head. [D111](../decisions/111-head-fixed-head-is-the-rigs.md), [D170](../decisions/170-head-distance-yaw-pitch-assumed.md), [D171](../decisions/171-head-place-and-roll-from-eyes.md), [D179](../decisions/179-the-head-is-fixed-or-measured.md)
+  `oi/head/orientation` (the angles `oi/head/angles` are for people and files: the same rotation); no step means no head. [D111](../decisions/111-head-fixed-head-is-the-rigs.md), [D170](../decisions/170-head-distance-yaw-pitch-assumed.md), [D171](../decisions/171-head-place-and-roll-from-eyes.md), [D179](../decisions/179-the-head-is-fixed-or-measured.md)
 - **The slip, predicted:** the one thing the eyes measure about where the head
   is against its cameras, from the past frames' eyes (`head.slip`, part 2), for the search aids and
   the calibrated data alike. With cameras on the world it moves the head against them

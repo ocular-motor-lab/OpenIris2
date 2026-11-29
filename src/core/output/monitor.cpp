@@ -29,9 +29,9 @@ const std::vector<PanelKind>& panel_kinds() {
        "measured one alone, in the image.",
        "oi/eye/angles", {{"{eye}_eye_angles_t"}}},
       {"head", "Head", "deg",
-       "Head rotation, from a camera that sees the face: yaw (+ toward the subject's right), pitch (chin up), roll "
-       "(right ear down).",
-       "oi/head/orientation", {{"head_yaw", "Yaw"}, {"head_pitch", "Pitch"}, {"head_roll", "Roll"}}},
+       "Head rotation in the world, from a camera that sees the face or a head tracker: yaw (+ toward the subject's "
+       "right), pitch (chin up), roll (right ear down).",
+       "oi/head/angles", {{"head_angles_h", "Yaw"}, {"head_angles_v", "Pitch"}, {"head_angles_t", "Roll"}}},
   };
   return kinds;
 }
@@ -121,18 +121,11 @@ const std::vector<std::string>& base_trace_columns() {
   static const std::vector<std::string> columns = {
       "left_pupil_center_x",  "right_pupil_center_x",  "left_pupil_center_y", "right_pupil_center_y",
       "left_pupil_size_area", "right_pupil_size_area", "left_eye_angles_h", "right_eye_angles_h",
-      "left_eye_angles_v",   "right_eye_angles_v",   "head_yaw",            "head_pitch",
-      "head_roll",
+      "left_eye_angles_v",   "right_eye_angles_v",   "head_angles_h",       "head_angles_v",
+      "head_angles_t",
       // One gaze for both eyes (a webcam network's, gaze.embedding): the Calibrate tab plots it.
       "gaze_conjugate_angles_h", "gaze_conjugate_angles_v"};
   return columns;
-}
-
-int head_angle_index(const std::string& column) {
-  if (column == "head_yaw") return 0;
-  if (column == "head_pitch") return 1;
-  if (column == "head_roll") return 2;
-  return -1;
 }
 
 nlohmann::json panel_kinds_json() {

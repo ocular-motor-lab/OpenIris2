@@ -18,8 +18,8 @@ oi.call("tracking.stop");
 
 A sample is a struct named like the recording's samples file: `s.frame_number`,
 `s.left_pupil_center_status`, `s.left_pupil_center_x`, `s.left_eye_angles_h`… (`[]` when not
-measured). By default a stream carries the pupil's center and size, the gaze angles and the head's
-orientation; name other outputs by ID: `oi.startSamples(0, ["oi/pupil/*", "oi/glints"])`.
+measured). By default a stream carries the pupil's center and size, the eye's angles and the head's
+angles; name other outputs by ID: `oi.startSamples(0, ["oi/pupil/*", "oi/glints"])`.
 
 Testing against a running server:
 

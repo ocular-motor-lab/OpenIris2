@@ -135,9 +135,13 @@ using Witness = std::function<std::string()>;
 std::map<std::string, Witness> witnesses() {
   std::map<std::string, Witness> w;
   auto key = [](const std::string& id, const std::string& field, const std::string& part) { return id + "|" + field + "|" + part; };
-  for (const char* id : {"oi/head/orientation", "oi/head/camera_pose", "oi/head/tracker_pose"}) {
+  for (const char* id : {"oi/head/camera_pose", "oi/head/tracker_pose"}) {
     for (const char* part : {"z", "y", "x"}) w[key(id, "euler", part)] = [p = std::string(part)] { return euler_sign(p); };
   }
+  // The head's angles are the plain conversion of its quaternion, named as the eye's: h about z (yaw), v about y (pitch), t about x (roll).
+  w[key("oi/head/angles", "h", "")] = [] { return euler_sign("z"); };
+  w[key("oi/head/angles", "v", "")] = [] { return euler_sign("y"); };
+  w[key("oi/head/angles", "t", "")] = [] { return euler_sign("x"); };
   for (const char* id : {"oi/eye/orientation", "oi/head/orientation", "oi/head/camera_pose", "oi/head/tracker_pose"}) {
     for (const char* part : {"x", "y", "z"}) w[key(id, "quaternion", part)] = [p = std::string(part)] { return quaternion_sign(p); };  // w says none
   }
@@ -236,9 +240,10 @@ TEST_CASE("every column says its unit and its sign, and the units are spelled on
   CHECK(column_named(t, "left_pupil_contour_radii_1").signs == "none");
   CHECK(column_named(t, "left_eyelids_outline_3_x").signs == "+ right");  // a polygon's points: x right, y down
   CHECK(column_named(t, "left_eyelids_outline_3_y").signs == "+ down");
-  CHECK(column_named(t, "head_orientation_euler_z").signs == "+ right");
-  CHECK(column_named(t, "head_orientation_euler_y").signs == "+ up");
-  CHECK(column_named(t, "head_orientation_euler_x").signs == "+ clockwise");
+  CHECK(column_named(t, "head_angles_h").signs == "+ right");
+  CHECK(column_named(t, "head_angles_v").signs == "+ up");
+  CHECK(column_named(t, "head_angles_t").signs == "+ clockwise");
+  CHECK(column_named(t, "head_angles_h").units == "deg");
   CHECK(column_named(t, "head_position_z").signs == "+ down");
   CHECK(column_named(t, "left_eye_angles_h").signs == "+ right");
   CHECK(column_named(t, "left_eye_angles_v").signs == "+ up");

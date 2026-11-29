@@ -14523,7 +14523,7 @@ class App {
     ImGui::EndChild();
   }
 
-  /// The head's pose (oi/head/orientation), small, under the Monitor's eye images (UI-SPEC 6.2;
+  /// The head's pose (oi/head/orientation and oi/head/angles), small, under the Monitor's eye images (UI-SPEC 6.2;
   /// the PI, 2026-11-17: first beside the eyes, then "better in the monitor… more consistent"):
   /// the head in 3D, facing us as the eye images do, and its pitch and roll as a dot in a
   /// bullseye, side by side, with the angles. The head in the world (the setup's head step,
@@ -14556,8 +14556,11 @@ class App {
       }
     }
     const bool good = pose.good();
+    // Yaw, pitch and roll as people read them: the head's angles (oi/head/angles), from the same pose.
     double yaw = 0, pitch = 0, roll = 0;
-    if (good) yaw = pose->euler.z, pitch = pose->euler.y, roll = pose->euler.x;
+    if (const auto angles = sample ? sample->read<oi::out::HeadAngles>() : oi::Output<oi::out::HeadAngles>{}; good && angles.good()) {
+      yaw = angles->h, pitch = angles->v, roll = angles->t;
+    }
 
     const float pad = 10, gap = 10;
     const float height = head_pose_height(width);

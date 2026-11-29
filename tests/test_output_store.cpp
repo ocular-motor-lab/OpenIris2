@@ -461,7 +461,7 @@ TEST_CASE("the field table finds every number of every output") {
   // Which eye each instance is about: views by their eye, eye outputs by eye, the frame's none.
   REQUIRE(column(l, "oi/pupil/center", 1, "center.x").eye == 1);
   REQUIRE(column(l, "oi/eye/angles", 0, "h").eye == 0);
-  REQUIRE(column(l, "oi/head/orientation", 0, "euler.z").eye == -1);
+  REQUIRE(column(l, "oi/head/orientation", 0, "quaternion.w").eye == -1);
   REQUIRE(column(l, "oi/pupil/center", 0, "center.x").units == "px");
 
   // List items: in use while their index is below the count.
@@ -491,9 +491,9 @@ TEST_CASE("the field table finds every number of every output") {
   REQUIRE(std::isnan(read_number(b, radii, 32)));
   REQUIRE(read_number(b, column(l, "oi/pupil/contour", 0, "contour.origin.y")) == 60);
 
-  b.set(p.head, 0, {.quaternion = {}, .euler = {.z = 10, .y = 20, .x = 30}}, Status::Good);
-  REQUIRE(read_number(b, column(l, "oi/head/orientation", 0, "euler.z")) == 10);
-  REQUIRE(read_number(b, column(l, "oi/head/orientation", 0, "euler.x")) == 30);
+  b.set(p.head, 0, {.quaternion = {.w = 0.5, .x = 0.25, .y = 0.125, .z = 0.0625}}, Status::Good);
+  REQUIRE(read_number(b, column(l, "oi/head/orientation", 0, "quaternion.w")) == 0.5);
+  REQUIRE(read_number(b, column(l, "oi/head/orientation", 0, "quaternion.z")) == 0.0625);
 }
 
 TEST_CASE("declarations keep what the help shows") {

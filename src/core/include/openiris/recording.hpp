@@ -230,7 +230,7 @@ class SampleTable {
 inline constexpr double kStatusNotTracked = 100;
 
 /// What a stream sends when its client names no outputs (decided 2026-11-09): the pupil's center
-/// and size, the gaze angles, the head's orientation, when the components produce them.
+/// and size, the eye's angles, the head's angles, when the components produce them.
 const std::vector<std::string>& default_stream_outputs();
 
 /// Whether an output is on a record list: IDs, or prefixes ending in "*" ("oi/pupil/*", "*").

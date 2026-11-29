@@ -41,7 +41,7 @@ HeadForGaze head_for_gaze(const SampleBlock& s, const In<out::HeadOrientation>& 
   return {.ok = true, .q = h->quaternion};
 }
 
-HeadAngles head_angles(const Quaternion& orientation) {
+OrientationAngles orientation_angles(const Quaternion& orientation) {
   const Euler e = euler_zyx_from_quaternion(orientation);
   return {.h = e.z, .v = e.y, .t = e.x, .listing_torsion = listing_torsion(orientation)};
 }
@@ -83,7 +83,7 @@ void BothEyesGaze::write(SampleBlock& s, const std::array<EyeGaze, kEyeCount>& e
     } else {
       q = orientation_of(one);
     }
-    const HeadAngles a = head_angles(q);
+    const OrientationAngles a = orientation_angles(q);
     const bool torsion_measured = both ? std::isfinite(l.torsion) && std::isfinite(r.torsion) : std::isfinite(one.torsion);
     s.set(angles_, 0,
           {.h = a.h, .v = a.v, .t = torsion_measured ? a.t : kNaN, .listing_torsion = torsion_measured ? a.listing_torsion : kNaN},
@@ -96,7 +96,7 @@ void BothEyesGaze::write(SampleBlock& s, const std::array<EyeGaze, kEyeCount>& e
   // of sight from Listing's law).
   if (lg && rg) {
     const Quaternion ql = orientation_of(l), qr = orientation_of(r);
-    const HeadAngles a = head_angles(quaternion_product(ql, quaternion_inverse(qr)));
+    const OrientationAngles a = orientation_angles(quaternion_product(ql, quaternion_inverse(qr)));
     const bool torsion_measured = std::isfinite(l.torsion) && std::isfinite(r.torsion);
     s.set(vergence_, 0,
           {.h = a.h, .v = a.v, .t = torsion_measured ? a.t : kNaN,

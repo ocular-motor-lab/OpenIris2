@@ -115,7 +115,7 @@ struct SimulatedParams {
   int height = 480;
   double frame_rate = 200.0;
   double head = 30.0;  ///< How far the head turns (yaw; pitch and roll less), deg.
-  /// The posture the head moves around: people's yaw, pitch and roll (head_angles.hpp), deg.
+  /// The posture the head moves around: people's yaw, pitch and roll (euler.hpp), deg.
   double rest_yaw = 0.0, rest_pitch = 0.0, rest_roll = 0.0;
   double eyes = 12.0;  ///< How far the eyes move in the head, deg.
   double noise = 2.0;  ///< Sensor noise, gray levels.
@@ -123,7 +123,7 @@ struct SimulatedParams {
 
 /// The simulated subject at one moment: the head in the world, each eye in the head.
 struct SimulatedTruth {
-  double yaw = 0, pitch = 0, roll = 0;  ///< People's head angles (head_angles.hpp), deg.
+  double yaw = 0, pitch = 0, roll = 0;  ///< People's head angles (euler.hpp), deg.
   Vec3 position;                         ///< SPEC 9.2, mm.
   std::array<double, 2> h{}, v{};        ///< Each eye's line of sight in the head, Fick, deg.
   std::array<double, 2> pupil_mm{};

@@ -39,7 +39,8 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 | [`oi/iris/center`](oi/iris/center.json) | Iris center | center (point) |
 | [`oi/iris/ellipse`](oi/iris/ellipse.json) | Iris ellipse | ellipse |
 | [`oi/torsion/angle`](oi/torsion/angle.json) | Torsion | angle (raw, image coordinates) |
-| [`oi/head/orientation`](oi/head/orientation.json) | Head orientation | quaternion; Euler angles (yaw, pitch, roll) |
+| [`oi/head/orientation`](oi/head/orientation.json) | Head orientation | quaternion: the head in the world *(draft)* |
+| [`oi/head/angles`](oi/head/angles.json) | Head angles | h, v, t (Fick, deg: yaw, pitch, roll): the head in the world *(draft)* |
 | [`oi/head/position`](oi/head/position.json) | Head position | position (vector) |
 | [`oi/eye/angles`](oi/eye/angles.json) | Eye angles | h, v, t (Fick, deg), listing_torsion (deg): the eye in the head *(stable)* |
 | [`oi/eye/orientation`](oi/eye/orientation.json) | Eye orientation | quaternion: the eye in the head *(stable)* |
@@ -215,7 +216,7 @@ In recordings, a field's columns are named from its output's ID (decided 2026-11
 (`left_`, `right_`) for per-view and per-eye outputs, the ID without `oi/`, then the field and its
 part; a field named like its facet or family is left out, list items are numbered from 1:
 `left_pupil_center_x`, `left_pupil_size_area`, `left_glints_2_position_x` (an item of a list is numbered from 1: for `oi/glints` with the lights known, light 2),
-`head_orientation_euler_z`. When several steps produce an output, the first in the order they run
+`head_angles_h`. When several steps produce an output, the first in the order they run
 keeps the plain names and the others' end in their step
 (`left_glints_1_position_x__glints_blob_2`). See
 [file-formats.md](../file-formats.md#samples-_samplestsv).

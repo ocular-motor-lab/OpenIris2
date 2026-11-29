@@ -16,8 +16,8 @@ classdef OpenIris < handle
     % Commands are the same as in the user interface: oi.commands() lists them.
     % A sample is a struct with the samples file's column names (frame_number, hw_timestamp,
     % left_pupil_center_status, left_pupil_center_x, left_eye_angles_h...); [] when not
-    % measured. Streams carry the pupil's center and size, the gaze angles and the head's
-    % orientation, unless you name other outputs: oi.startSamples(0, ["oi/pupil/*", "oi/glints"]).
+    % measured. Streams carry the pupil's center and size, the eye's angles and the head's
+    % angles, unless you name other outputs: oi.startSamples(0, ["oi/pupil/*", "oi/glints"]).
     % Needs MATLAB R2020b or later (tcpclient, udpport).
 
     properties (SetAccess = private)

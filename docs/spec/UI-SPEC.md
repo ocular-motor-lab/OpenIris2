@@ -792,7 +792,7 @@ For running the experiment. The traces are large; the cameras are small.
   or three columns when one doesn't fit. Clicking one opens Eyes.
   Calibrate shows the same, on its right, after the procedures and the gaze.
   [D394](../decisions/394-a-key-on-each-monitor-panel.md), [D359](../decisions/359-calibrate-shows-the-eyes-small-like.md)
-- **The head, under the eye images**, when a step gives the head's pose (`oi/head/orientation`: the setup's
+- **The head, under the eye images**, when a step gives the head's pose (`oi/head/orientation` for the head drawn, `oi/head/angles` for the numbers: the setup's
   head step, `head.sensor` from a headset or a face camera, or `head.fixed` in a chin rest). Side by side: the head in 3D turned by its pose (seen from in front, a
   little to its right and above, its left on our right as the eye images; its eyes in their
   colors, its nose; a collar under it that doesn't turn), and its pitch and roll as a dot in a
