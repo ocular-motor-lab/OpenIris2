@@ -10,7 +10,7 @@ Each entry is what the engine says about the command (`remote.commands`): where 
 
 **Allowed while:** idle, starting, tracking, calibrating, stopping, error. **Changes something.**
 
-Put a calibration record's models and runs back in effect: {"file": path}. One made with other steps (calibration.check) also needs {"pipeline": "use"} to change to its steps first (not while tracking), or "keep" to keep the steps in use. Not while recording.
+Put a calibration record's models and runs back in effect: {"file": path}. It loads when the calibration in use has the component that made its models and the steps give what it was fitted on (calibration.check) (otherwise it says what is missing), with a note when other steps fed it; {"pipeline": "use"} changes to its steps first (not while tracking). Not while recording.
 
 ## `calibration.save`
 

@@ -82,7 +82,7 @@ TEST_CASE("torsion on the demo videos: the two eyes agree") {
   REQUIRE(t.plugin_problems().empty());
   // The eye models first: the iris is read through them.
   t.commands().invoke("calibration.load",
-                      {{"file", (fs::path(files[0]).parent_path() / kDemoEyeModels).string()}, {"pipeline", "keep"}});
+                      {{"file", (fs::path(files[0]).parent_path() / kDemoEyeModels).string()}});
   REQUIRE(t.models().get("oi/model/eye"));
   set_steady_reference(t);
   struct Row {

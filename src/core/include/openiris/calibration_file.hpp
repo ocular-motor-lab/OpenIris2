@@ -69,13 +69,17 @@ nlohmann::json read_calibration_record(const std::filesystem::path& path);
 /// The models and the runs of a record read by read_calibration_record.
 StoreContents contents_of_record(const nlohmann::json& record);
 
-/// How a record's steps differ from the ones in use, a sentence each; none when they match. Of the
-/// pipeline's two lists, the steps that feed what the calibration read (its models' components'
-/// inputs, and the runs' own lists: a step that makes one, or feeds a step that does) must be the same
-/// components in the same order; the calibration in use must have the component of every model in
-/// the record (a model's `by` starts with it) and of every run.
-std::vector<std::string> calibration_pipeline_differences(const nlohmann::json& record, const nlohmann::json& pipeline,
-                                                          const nlohmann::json& calibration);
+/// Why a record's models can't be used by the pipeline and the calibration in use, a sentence each; none when they can (PLUGINS-SPEC 8.7,
+/// D537): the component that made each model (a model's `by` starts with it, and every run's) must be in the calibration in use, and
+/// every input a run kept must be an output some step in use gives. Which step gives it is not asked.
+std::vector<std::string> calibration_problems(const nlohmann::json& record, const nlohmann::json& pipeline,
+                                              const nlohmann::json& calibration);
+/// How the record differs from what is in use, a sentence each; none when it matches. Notes, not problems: an input defined
+/// differently since the run (its hash), and how the steps that fed what the calibration read differ from the ones in use (the same
+/// outputs from other steps are the same outputs). Of the pipeline's two lists, the steps that feed
+/// what it read (its models' components' inputs, and the runs' own lists: a step that makes one, or feeds a step that does) are
+/// compared as components in order.
+std::vector<std::string> calibration_pipeline_differences(const nlohmann::json& record, const nlohmann::json& pipeline);
 
 /// A fit again from a run's frames, by a new instance of its component, with the run's settings and
 /// `overrides` ({path: value}). Throws std::runtime_error when the component isn't loaded, a setting

@@ -152,3 +152,32 @@ TEST_CASE("the prior's exponent: a steeper one leaves less in the high orders", 
   };
   CHECK(high(steep) < high(soft));
 }
+
+TEST_CASE("rays that stop on a lid are hidden, those on the pupil's edge are not", "[pupil][shape]") {
+  // A round pupil of radius 30 at (0, 0); the eye's opening a box from y = −20 (the upper lid, up in the image) to y = +45, wide.
+  const std::vector<Point> opening = {{-80, 45}, {80, 45}, {80, -20}, {-80, -20}};
+  std::vector<float> radii = ellipse_radii(30, 30, 0.0, 0.0, 0.0);
+  // The upper lid cuts the pupil at y = −20: the rays up there end on the lid, at y = −20 (r = 20 / sin(angle)) not 30.
+  for (int i = 0; i < kRays; ++i) {
+    const double t = kTwoPi * i / kRays, y = 30 * std::sin(t);
+    if (y < -20) radii[static_cast<std::size_t>(i)] = static_cast<float>(-20.0 / std::sin(t));
+  }
+  int cut = 0;
+  for (int i = 0; i < kRays; ++i) cut += 30 * std::sin(kTwoPi * i / kRays) < -20 ? 1 : 0;
+  REQUIRE(cut > 3);
+  const int hidden = hide_rays_at_lids(0.0, 0.0, radii.data(), kRays, opening.data(), static_cast<int>(opening.size()), 2.0);
+  // The rays that end on the lid, and the ones within 2 px of it; not those that end on the pupil's edge.
+  CHECK(hidden >= cut);
+  CHECK(hidden <= cut + 2);
+  int hidden_below = 0;
+  for (int i = 0; i < kRays; ++i) {
+    if (std::sin(kTwoPi * i / kRays) > 0 && std::isnan(radii[static_cast<std::size_t>(i)])) ++hidden_below;
+  }
+  CHECK(hidden_below == 0);
+  // The fit then fills what the lid hid, and says how long: the round pupil comes back.
+  const PupilShapeFit fit = fit_pupil_shape(0.0, 0.0, radii.data(), kRays, 3);
+  REQUIRE(fit.fitted);
+  CHECK_THAT(fit.radius, WithinAbs(30.0, 1.0));
+  CHECK_THAT(fit.center.y, WithinAbs(0.0, 1.0));
+  CHECK(fit.gap > 60.0);
+}

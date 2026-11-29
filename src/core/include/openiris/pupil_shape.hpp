@@ -50,4 +50,10 @@ struct PupilShapePrior {
 /// 1 … kMaxShapeTerms.
 [[nodiscard]] PupilShapeFit fit_pupil_shape(double cx, double cy, const float* radii, int n, int terms, const PupilShapePrior& prior = {});
 
+/// The rays whose edge point is on a lid, not on the pupil: those whose end (cx + r cos θ, cy + r sin θ) lies outside
+/// the polygon of the eye's opening (`outline`, `count` points, closed) or within `margin` px of its boundary (the lid's
+/// margin is a bright-to-dark edge as much as the pupil's: a ray stops on it as on the pupil's edge). They are set to NaN,
+/// unseen, as a glint's are; returns how many were. Rays already unseen stay so.
+int hide_rays_at_lids(double cx, double cy, float* radii, int n, const Point* outline, int count, double margin);
+
 }  // namespace oi

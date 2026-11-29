@@ -1171,6 +1171,13 @@ void declare_pupil_settings(Settings& s, PupilHandles& h) {
                                                      "How fast the pull toward round grows with the order: it is the weight at order 2 times "
                                                      "(order / 2) to this power. 4: the spread each order may have falls as 1 / order², the "
                                                      "most a convex curve allows; 0: every order pulled alike.")};
+  h.use_lids = Param<bool>{s.declare_bool("pipeline.pupil.use_lids", false,
+                                          "Read the eyelids' outline (the eyelids step's, from the frame before) and take the rays that stop on a "
+                                          "lid for hidden: unseen for the pupil's shape, which the lid does not decide. Off: they count as the "
+                                          "pupil's edge. Needs the eyelids step.")};
+  h.lid_margin = Param<double>{s.declare_double("pipeline.pupil.lid_margin", 0.1, 0.0, 2.0, "mm",
+                                                "With the eyelids read: a ray whose end is this close to the lid's margin, in mm at the "
+                                                "eye, or beyond it, is on the lid.")};
   h.glint_level = Param<double>{s.declare_double("pipeline.pupil.glint_level", 230, 0, 256, "gray level",
                                                  "Pixels this bright are glints: the pupil edge behind them is unseen.")};
 }
@@ -1218,6 +1225,9 @@ class PupilApproxStage : public Stage {
   Out<out::PupilApproxSize> size_;
 };
 
+// How far back the eyelids' outline may come from (ms): the last frame's, and a few more if it had none.
+constexpr double kLidWindowMs = 100.0;
+
 class PupilCentroidStage : public Stage {
  public:
   [[nodiscard]] std::string name() const override { return "pupil.centroid"; }
@@ -1253,6 +1263,10 @@ class PupilCentroidStage : public Stage {
     size_ = d.provide<out::PupilSize>("Area.");
     ellipse_ = d.provide<out::PupilEllipse>("The ellipse with the area's first and second moments.");
     contour_ = d.provide<out::PupilContour>("Radial shape, NaN where unseen.");
+    // The eyelids of the frame before (the eyelids step reads this frame's pupil, so this frame's are not there yet): the margin
+    // moves slowly against a frame, a blink's closing in a few px.
+    d.reads_past(kLidWindowMs, "The eyelids' outline of the frame before, to tell a ray that stopped on a lid from one on the pupil's edge.");
+    lids_ = d.reads_from_past<out::EyelidsOutline>("The eyes' opening: where a lid hides the pupil's edge (pipeline.pupil.use_lids).");
     shape_ = d.provide<out::PupilShape>("A few harmonics of the radius about a fitted center: the edge as a smooth closed curve.");
     // On the eye all the time (UI-SPEC 8.2): the outline in the logo's lime, dots where unseen,
     // and the center in its red (the PI, 2026-11-17).
@@ -1275,17 +1289,32 @@ class PupilCentroidStage : public Stage {
     } else {
       approx = approximate_pupil(v.image, p);
     }
-    const PupilMeasure m = refine_pupil(v.image, approx, p);
+    PupilMeasure m = refine_pupil(v.image, approx, p);
     v.set(center_, {.center = {m.cx, m.cy}}, m.status, m.quality);
     v.set(size_, {.area = m.area}, m.status, m.quality);
     v.set(ellipse_, {.ellipse = moment_ellipse(m.cx, m.cy, m.mu20, m.mu02, m.mu11)}, m.status, m.quality);
-    auto& c = v.write(contour_, m.status, m.quality);
+    // The rays that stopped on a lid, not on the pupil (when asked: pipeline.pupil.use_lids): unseen for the contour and the shape. The area,
+    // the center and the ellipse are as measured.
+    double shape_quality = m.quality;
+    if (p.use_lids && m.good()) {
+      for (int k = 1; k <= v.past.count(); ++k) {
+        const auto lids = v.past.at(k)->get(lids_, v.view);
+        if (!lids.good()) continue;
+        if (hide_rays_at_lids(m.cx, m.cy, m.radii.data(), m.angles, lids->outline.points.data(), lids->outline.count, p.lid_margin) > 0) {
+          int seen = 0;
+          for (int i = 0; i < m.angles; ++i) seen += std::isnan(m.radii[static_cast<std::size_t>(i)]) ? 0 : 1;
+          shape_quality = static_cast<double>(seen) / m.angles;
+        }
+        break;  // the newest outline there is
+      }
+    }
+    auto& c = v.write(contour_, m.status, shape_quality);
     c.contour.origin = {m.cx, m.cy};
     c.contour.count = std::clamp(m.angles, 0, static_cast<int>(c.contour.radii.size()));
     std::copy_n(m.radii.begin(), c.contour.count, c.contour.radii.begin());
     // The shape fitted to those radii (D534). Measured where the pupil was and enough of its edge was seen.
     const PupilShapeFit fit = m.good() ? fit_pupil_shape(m.cx, m.cy, m.radii.data(), m.angles, p.harmonics, p.shape_prior) : PupilShapeFit{};
-    auto& s = v.write(shape_, m.good() && !fit.fitted ? Status::Failed : m.status, m.quality);
+    auto& s = v.write(shape_, m.good() && !fit.fitted ? Status::Failed : m.status, shape_quality);
     if (fit.fitted) {
       s.center = fit.center;
       s.radius = fit.radius;
@@ -1318,6 +1347,7 @@ class PupilCentroidStage : public Stage {
   Out<out::PupilEllipse> ellipse_;
   Out<out::PupilContour> contour_;
   Out<out::PupilShape> shape_;
+  In<out::EyelidsOutline> lids_;
   IrisRadiusOf iris_px_;
 };
 
@@ -1332,6 +1362,8 @@ PupilParams PupilHandles::read(const SettingsSnapshot& s, Eye eye, double mm_per
   p.edge_tolerance = s.get(edge_tolerance[e]);
   p.angles = s.get(angles);
   p.harmonics = s.get(harmonics);
+  p.use_lids = s.get(use_lids);
+  if (const double m = px_at_eye(s.get(lid_margin), mm_per_px); std::isfinite(m)) p.lid_margin = m;  // no scale: 2 px
   p.shape_prior = {.order2 = s.get(harmonics_prior), .exponent = s.get(harmonics_decay)};
   p.glint_level = s.get(glint_level);
   return p;

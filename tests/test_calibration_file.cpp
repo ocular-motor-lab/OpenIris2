@@ -397,33 +397,68 @@ TEST_CASE("calibration record: one format, the steps it was made with, and a pro
   }
   CHECK_THROWS_AS(t.commands().invoke("calibration.load", {{"file", (data / "other.json").string()}}), CommandError);
 
-  // A step that feeds nothing it read (the lids: no gaze calibration reads them) makes no
-  // difference (PLUGINS-SPEC 8.7, the PI 2026-11-19).
+  // Steps added, other steps giving the same outputs: a note at most, never a problem (PLUGINS-SPEC 8.7, D537). The calibration
+  // can be used when the component that made it is there and the steps give what it was fitted on.
   {
     Json eye = t.pipeline_config()["eye"];
     eye.push_back("eyelids.edges");
     t.commands().invoke("pipeline.set", {{"eye", eye}});
-    CHECK(t.commands().invoke("calibration.check", {{"file", file.string()}})["differences"].empty());
+    CHECK(t.commands().invoke("calibration.check", {{"file", file.string()}})["problems"].empty());
   }
-  // Made with other steps: the check says how, and loading needs a choice.
   t.commands().invoke("pipeline.set", {{"eye", Json::array({"pupil.centroid.approx", "pupil.centroid"})}});
   const Json check = t.commands().invoke("calibration.check", {{"file", file.string()}});
-  REQUIRE(check["differences"].size() == 1);
+  CHECK(check["problems"].empty());
+  REQUIRE(check["differences"].size() == 1);  // a note: fewer steps fed it
   CHECK(check["differences"][0].get<std::string>().find("eye steps") != std::string::npos);
-  CHECK_THROWS_AS(t.commands().invoke("calibration.load", {{"file", file.string()}}), CommandError);
-  // Keep: the steps in use stay, with a warning.
   t.models().clear_all();
-  const Json kept = t.commands().invoke("calibration.load", {{"file", file.string()}, {"pipeline", "keep"}});
-  CHECK(kept.contains("warning"));
+  const Json noted = t.commands().invoke("calibration.load", {{"file", file.string()}});  // loads, with the note
+  CHECK(noted.contains("note"));
   CHECK(t.models().get("oi/model/gaze_pupil"));
-  CHECK(t.commands().invoke("calibration.check", {{"file", file.string()}})["differences"].size() == 1);
-  // Use: its pipeline and its calibration first. The calibration in use lacking its models'
-  // plugins is a difference too.
+  // What it was fitted on: each input a run kept is an output some step in use gives.
+  {
+    Json ins = Json::array();
+    const OutputDef* center = OutputCatalog::instance().find("oi/pupil/center");
+    REQUIRE(center);
+    ins.push_back({{"id", "oi/pupil/center"}, {"hash", center->hash}});
+    Json kept = content;
+    kept["runs"][0]["inputs"] = ins;
+    auto write = [&](const char* name) { std::ofstream(data / name) << kept.dump(); };
+    write("inputs.json");
+    CHECK(t.commands().invoke("calibration.check", {{"file", (data / "inputs.json").string()}})["problems"].empty());
+    // A step that gives it from nothing else is as good as another; none that gives it is a problem, said and refused.
+    ins[0] = {{"id", "oi/pupil/ellipse"}, {"hash", OutputCatalog::instance().find("oi/pupil/ellipse")->hash}};  // pupil.centroid gives it too
+    ins.push_back({{"id", "oi/glints"}, {"hash", OutputCatalog::instance().find("oi/glints")->hash}});  // glints.blob: not in these steps
+    kept["runs"][0]["inputs"] = ins;
+    write("inputs2.json");
+    const Json absent = t.commands().invoke("calibration.check", {{"file", (data / "inputs2.json").string()}});
+    INFO(absent["problems"].dump());
+    REQUIRE(absent["problems"].size() == 1);
+    CHECK(absent["problems"][0].get<std::string>().find("oi/glints") != std::string::npos);
+    t.models().clear_all();
+    CHECK_THROWS_AS(t.commands().invoke("calibration.load", {{"file", (data / "inputs2.json").string()}}), CommandError);
+    CHECK_FALSE(t.models().get("oi/model/gaze_pupil"));
+    // An input defined differently from when it was fitted.
+    ins = Json::array();
+    ins.push_back({{"id", "oi/pupil/center"}, {"hash", center->hash + 1}});
+    kept["runs"][0]["inputs"] = ins;
+    write("inputs3.json");
+    // (a note: a field added to a stable output changes its hash too, and the sample calibrations of the profiles are older than most)
+    const Json changed = t.commands().invoke("calibration.check", {{"file", (data / "inputs3.json").string()}});
+    CHECK(changed["problems"].empty());
+    bool noted = false;
+    for (const auto& d : changed["differences"]) noted = noted || d.get<std::string>().find("defined differently") != std::string::npos;
+    CHECK(noted);
+  }
+  // The calibration in use lacking the component that made its models is a problem: loading says so, and "use" changes to its steps.
   t.commands().invoke("calibration.set", {{"steps", Json::array()}});
-  CHECK(t.commands().invoke("calibration.check", {{"file", file.string()}})["differences"].size() == 2);
+  CHECK(t.commands().invoke("calibration.check", {{"file", file.string()}})["problems"].size() == 1);
+  CHECK_THROWS_AS(t.commands().invoke("calibration.load", {{"file", file.string()}}), CommandError);
   const Json used = t.commands().invoke("calibration.load", {{"file", file.string()}, {"pipeline", "use"}});
-  CHECK_FALSE(used.contains("warning"));
+  CHECK_FALSE(used.contains("note"));
+  CHECK(t.commands().invoke("calibration.check", {{"file", file.string()}})["problems"].empty());
   CHECK(t.commands().invoke("calibration.check", {{"file", file.string()}})["differences"].empty());
+  // "keep" and the like are no longer a choice.
+  CHECK_THROWS_AS(t.commands().invoke("calibration.load", {{"file", file.string()}, {"pipeline", "keep"}}), CommandError);
   CHECK_THROWS_AS(t.commands().invoke("calibration.load", {{"file", file.string()}, {"pipeline", "other"}}), CommandError);
 
   // A record of another version, or without its runs, is refused.

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <vector>
 
 namespace oi {
@@ -202,6 +203,32 @@ PupilShapeFit fit_pupil_shape(double cx, double cy, const float* radii, int n, i
     check_curve(stored, orders, out.positive, out.convex);
   }
   return out;
+}
+
+int hide_rays_at_lids(double cx, double cy, float* radii, int n, const Point* outline, int count, double margin) {
+  if (count < 3) return 0;
+  int hidden = 0;
+  for (int i = 0; i < n; ++i) {
+    if (std::isnan(radii[i])) continue;
+    const double t = kTwoPi * i / n;
+    const double x = cx + radii[i] * std::cos(t), y = cy + radii[i] * std::sin(t);
+    bool inside = false;
+    double nearest = std::numeric_limits<double>::infinity();
+    for (int a = 0, b = count - 1; a < count; b = a++) {
+      const Point& p = outline[a];
+      const Point& q = outline[b];
+      if ((p.y > y) != (q.y > y) && x < (q.x - p.x) * (y - p.y) / (q.y - p.y) + p.x) inside = !inside;
+      // The distance to the segment p q.
+      const double dx = q.x - p.x, dy = q.y - p.y, len2 = dx * dx + dy * dy;
+      const double u = len2 > 0 ? std::clamp(((x - p.x) * dx + (y - p.y) * dy) / len2, 0.0, 1.0) : 0.0;
+      nearest = std::min(nearest, std::hypot(x - (p.x + u * dx), y - (p.y + u * dy)));
+    }
+    if (!inside || nearest < margin) {
+      radii[i] = std::numeric_limits<float>::quiet_NaN();
+      ++hidden;
+    }
+  }
+  return hidden;
 }
 
 }  // namespace oi

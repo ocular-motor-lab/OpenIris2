@@ -13,6 +13,8 @@ struct PupilParams {
   double max_radius = 80; ///< px: how far the rays look (the pupil step: the iris's radius, iris_radius_px)
   int angles = 32;        ///< Radial shape angles.
   int harmonics = 3;      ///< Harmonics of the fitted shape after the center's: orders 2 to harmonics + 1 (pupil_shape.hpp).
+  bool use_lids = false;  ///< Read the eyelids' outline: rays that stop on a lid are unseen for the shape.
+  double lid_margin = 2.0;  ///< px: a ray's end this near the lid's margin is on the lid.
   PupilShapePrior shape_prior;  ///< Their prior: the weight at order 2 and how it grows with the order.
   double glint_level = 230;
   int coarse_step = 4;    ///< Grid step of the approximate search.
@@ -35,6 +37,8 @@ struct PupilHandles {
   EyeParam<double> edge_tolerance;
   Param<int> angles;
   Param<int> harmonics;
+  Param<bool> use_lids;
+  Param<double> lid_margin;  ///< mm at the eye
   Param<double> harmonics_prior;
   Param<double> harmonics_decay;
   Param<double> glint_level;
