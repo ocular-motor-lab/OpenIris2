@@ -685,7 +685,7 @@ cornea's front surface (P4 doesn't).
   intensity is half). A light that doesn't is not looked for and not recorded, so an eye's columns keep the lights' own numbers and may begin with light 3.
   The number of glints is the number of lights, however many (the rig has at most 32), not a fixed capacity; where no light is known the stage keeps
   `pipeline.glints.blob.max_count` bright spots (2 by default).
-  Which lights reach an eye belongs to the rig, not to a frame: it is worked out when the rig changes, from the typical head's eye centers, and a recording keeps the one set it started with ([D531](decisions/531-the-lights-that-reach-an-eye-are-the-rigs-and-fixed-for-a-recording.md)).
+  Which lights reach an eye belongs to the rig, not to a frame: it is worked out when the rig changes, from the typical head's eye centers, and a recording keeps the one set it started with ([D531](../decisions/531-the-lights-that-reach-an-eye-are-the-rigs-and-fixed-for-a-recording.md)).
 
 ### 10.4 Iris
 

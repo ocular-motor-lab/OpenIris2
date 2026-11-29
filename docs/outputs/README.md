@@ -36,7 +36,7 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 | [`oi/eyelids/opening`](oi/eyelids/opening.json) | Eye opening | upper, lower, opening |
 | [`oi/eyelids/outline`](oi/eyelids/outline.json) | Eye outline | outline (polygon), width, height |
 | [`oi/eyelids/landmarks`](oi/eyelids/landmarks.json) | Eye landmarks | inner and outer corner, lid extremes (points) |
-| [`oi/iris/center`](oi/iris/center.json) | Iris center | center (point) |
+| [`oi/iris/center`](oi/iris/center.json) | Iris center | center (point) *(stable)* |
 | [`oi/iris/ellipse`](oi/iris/ellipse.json) | Iris ellipse | ellipse |
 | [`oi/torsion/angle`](oi/torsion/angle.json) | Torsion | angle (raw, image coordinates) |
 | [`oi/head/orientation`](oi/head/orientation.json) | Head orientation | quaternion: the head in the world *(draft)* |

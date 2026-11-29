@@ -259,6 +259,12 @@ output  oi/glints  field  glints.size  number  px²
 output  oi/glints  field  glints.size  signs  none
 output  oi/glints  kind  measure
 output  oi/glints  scope  view
+output  oi/iris/center
+output  oi/iris/center  field  center  point  px
+output  oi/iris/center  field  center  signs  x  + right
+output  oi/iris/center  field  center  signs  y  + down
+output  oi/iris/center  kind  measure
+output  oi/iris/center  scope  view
 output  oi/pupil/center
 output  oi/pupil/center  field  center  point  px
 output  oi/pupil/center  field  center  signs  x  + right
