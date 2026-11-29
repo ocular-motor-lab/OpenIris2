@@ -2134,6 +2134,7 @@ class App {
       open_profile_list_ = false;
     }
     const std::string shown_name = selected.empty() ? std::string("Default setup (synthetic eyes)") : selected;
+    ImGui::SetNextWindowSizeConstraints(ImVec2(std::max(width, 30 * ImGui::GetFontSize()), 0), ImVec2(FLT_MAX, FLT_MAX));  // the list wider than the closed box: names are long
     if (ImGui::BeginCombo(id, shown_name.c_str(), ImGuiComboFlags_HeightLargest)) {
       const auto top = frequent_profiles(list, selected);
       // Search: by name or description, as you type (the field has the keys when the list opens).
@@ -2146,39 +2147,36 @@ class App {
       ImGui::InputTextWithHint("##search", "Search profiles", profile_search_, sizeof profile_search_);
       ImFont* small = ui::fonts().small;
       const float small_px = small->FontSize * ImGui::GetIO().FontGlobalScale;
-      // A profile: its name (and what it needs that's off), a note on the right ("12 starts").
+      // A profile: its name (and what it needs that's off), a note on the right ("12 starts"); what it is, in the help.
       auto row = [&](const oi::ProfileInfo& p, const std::string& note, int section) {
         ImGui::PushID(section);
         ImGui::PushID(p.name.c_str());
-        const std::string label = p.needs.empty() ? p.name : p.name + "  (needs " + needs_text(p.needs) + ")";
-        // The name, and under it what the profile is, on one line in small dim type (the whole text while the pointer is on it).
+        const std::string needs = p.needs.empty() ? std::string() : "  (needs " + needs_text(p.needs) + ")";
+        // One line: the name (shorter, with a …, when it doesn't fit; the "(needs …)" kept whole after it) and a note on the right ("12 starts").
+        // What the profile is, is in the help on the pointer.
         const bool described = !p.description.empty();
-        const float line_h = ImGui::GetTextLineHeight();
-        if (ImGui::Selectable("##profile", p.name == selected, 0, ImVec2(0, described ? line_h + small_px + 3 : 0)) && p.name != selected) {
-          choose_profile(p);
-        }
-        if (ImGui::IsItemHovered() && described) ui::tooltip("%s", p.description.c_str());
+        if (ImGui::Selectable("##profile", p.name == selected) && p.name != selected) choose_profile(p);
         const ImVec2 r1 = ImGui::GetItemRectMax(), r0 = ImGui::GetItemRectMin();
-        ImGui::GetWindowDrawList()->AddText(ImVec2(r0.x + ImGui::GetStyle().FramePadding.x, r0.y), col::kText, label.c_str());
-        if (described) {
-          std::string line = p.description;
-          const float note_w = note.empty() ? 0.0f : small->CalcTextSizeA(small_px, FLT_MAX, 0, note.c_str()).x + 12;
-          const float room = r1.x - r0.x - 2 * ImGui::GetStyle().FramePadding.x - 8 - note_w;
-          if (small->CalcTextSizeA(small_px, FLT_MAX, 0, line.c_str()).x > room) {
-            // Shorter by a character at a time (a character is a lead byte and its continuation bytes) until it and the … fit.
-            while (!line.empty() && small->CalcTextSizeA(small_px, FLT_MAX, 0, (line + "…").c_str()).x > room) {
-              while (!line.empty() && (static_cast<unsigned char>(line.back()) & 0xC0) == 0x80) line.pop_back();
-              if (!line.empty()) line.pop_back();
-            }
-            line += "…";
+        const float note_w = note.empty() ? 0.0f : small->CalcTextSizeA(small_px, FLT_MAX, 0, note.c_str()).x + 12;
+        std::string name = p.name;
+        const float name_room = r1.x - r0.x - 2 * ImGui::GetStyle().FramePadding.x - ImGui::CalcTextSize(needs.c_str()).x - note_w;
+        const bool cut = ImGui::CalcTextSize(name.c_str()).x > name_room;
+        if (cut) {
+          while (!name.empty() && ImGui::CalcTextSize((name + "…").c_str()).x > name_room) {
+            while (!name.empty() && (static_cast<unsigned char>(name.back()) & 0xC0) == 0x80) name.pop_back();
+            if (!name.empty()) name.pop_back();
           }
-          ImGui::GetWindowDrawList()->AddText(small, small_px, ImVec2(r0.x + ImGui::GetStyle().FramePadding.x, r0.y + line_h + 1),
-                                              col::kTextFaint, line.c_str());
+          name += "…";
         }
+        if (ImGui::IsItemHovered() && (described || cut)) {
+          ui::tooltip("%s", (cut ? p.name + (described ? "\n" + p.description : std::string()) : p.description).c_str());
+        }
+        // Centered in the row: its rectangle reaches half the spacing past the text, above as below.
+        const float text_y = (r0.y + r1.y - ImGui::GetTextLineHeight()) * 0.5f;
+        ImGui::GetWindowDrawList()->AddText(ImVec2(r0.x + ImGui::GetStyle().FramePadding.x, text_y), col::kText, (name + needs).c_str());
         if (!note.empty()) {
           const float w = small->CalcTextSizeA(small_px, FLT_MAX, 0, note.c_str()).x;
-          ImGui::GetWindowDrawList()->AddText(small, small_px, ImVec2(r1.x - w - 6, described ? r0.y + line_h + 1 : r0.y + (line_h - small_px) * 0.5f), col::kTextFaint,
-                                              note.c_str());
+          ImGui::GetWindowDrawList()->AddText(small, small_px, ImVec2(r1.x - w - 6, (r0.y + r1.y - small_px) * 0.5f), col::kTextFaint, note.c_str());
         }
         ImGui::PopID();
         ImGui::PopID();
@@ -2230,32 +2228,6 @@ class App {
       }
       ImGui::EndCombo();
     }
-  }
-
-  /// Copy (UI-SPEC 4): a copy of the profile in use under a new name, made a profile of yours, then Settings on its Data
-  /// pipeline, to change its source and steps.
-  void draw_copy_profile_popup(const std::vector<oi::ProfileInfo>& list, const std::string& from) {
-    if (!ImGui::BeginPopup("Copy profile")) return;
-    ImGui::TextUnformatted("Copy profile");
-    ui::caption("A copy of %s, to change in Settings.", from.c_str());
-    ImGui::SetNextItemWidth(320);
-    if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
-    const bool enter = ImGui::InputText("##name", profile_name_, sizeof profile_name_, ImGuiInputTextFlags_EnterReturnsTrue);
-    bool taken = false;
-    for (const auto& p : list) taken = taken || p.name == profile_name_;
-    if (taken) ui::caption("A profile has that name.");
-    const bool ok = profile_name_[0] != 0 && !taken;
-    if (ui::icon_button("create", Icon::None, "Copy", Tone::Primary, ok) || (enter && ok)) {
-      const std::string name = profile_name_;
-      if (run("profile.save", {{"name", name}})) {
-        notify("Profile created: " + name);
-        open_settings(static_cast<int>(Tab::Processing));
-      }
-      ImGui::CloseCurrentPopup();
-    }
-    ImGui::SameLine();
-    if (ui::icon_button("cancel", Icon::None, "Cancel", Tone::Ghost)) ImGui::CloseCurrentPopup();
-    ImGui::EndPopup();
   }
 
   /// New profile (UI-SPEC 4): from scratch, a name and a camera type (PLUGINS-SPEC 8.15): the profile has that type with the rig it
@@ -2315,37 +2287,24 @@ class App {
     const std::string current = current_profile();
     const std::string selected = !loading_profile_.empty() ? loading_profile_ : current;
     ImGui::BeginDisabled(busy_);
-    // One list (UI-SPEC 4, the PI 2026-11-15), and beside it New and Edit (2026-11-16: in place of
-    // Settings at the bottom).
-    const float new_w = ImGui::CalcTextSize("New").x + ImGui::GetFrameHeight() + 26;
-    const float copy_w = ImGui::CalcTextSize("Copy").x + 32;
-    const float edit_w = ImGui::CalcTextSize("Edit").x + 32;
+    // One list (UI-SPEC 4, the PI 2026-11-15), and beside it one button, …, which opens Settings on its Profile tab (the PI, 2026-11-29: New, Copy
+    // and Edit are there, not three buttons here).
+    const float more_w = ImGui::GetFrameHeight() + 8;
     const float gap = ImGui::GetStyle().ItemSpacing.x;
-    draw_profile_picker("##profiles", list, selected, ImGui::GetContentRegionAvail().x - new_w - copy_w - edit_w - 3 * gap, true);
+    draw_profile_picker("##profiles", list, selected, ImGui::GetContentRegionAvail().x - more_w - gap, true);
     ImGui::SameLine();
-    if (ui::icon_button("newprofile", Icon::Plus, "New", Tone::Neutral, true, 0, new_w) || std::exchange(open_new_profile_, false)) {
+    if (ui::icon_button("profilemore", Icon::None, "…", Tone::Neutral, true, 0, more_w)) {
+      // A step whose component isn't here: straight to it, in the Data pipeline; else the Profile tab.
+      const auto missing = missing_steps();
+      if (!missing.empty()) selected_step_ = missing.front().id;
+      open_settings(static_cast<int>(missing.empty() ? Tab::Main : Tab::Processing));
+    }
+    if (ImGui::IsItemHovered()) ui::tooltip("This profile's settings, and a new or a copied profile (Settings)");
+    if (std::exchange(open_new_profile_, false)) {
       std::snprintf(profile_name_, sizeof profile_name_, "%s", "My profile");
       ImGui::OpenPopup("New profile");
     }
-    if (ImGui::IsItemHovered()) ui::tooltip("A new, empty profile: choose its camera type, then add its steps in Settings");
-    ImGui::SameLine();
-    if (ui::icon_button("copyprofile", Icon::None, "Copy", Tone::Neutral, true, 0, copy_w)) {
-      std::snprintf(profile_name_, sizeof profile_name_, "%s", "My profile");
-      ImGui::OpenPopup("Copy profile");
-    }
-    if (ImGui::IsItemHovered()) ui::tooltip("A copy of this profile under a new name, to change in Settings");
-    ImGui::SameLine();
-    // Edit opens Settings on the profile (the PI, 2026-11-16); closing it asks to save what changed,
-    // as a new profile when it's built in (watch_settings_closing).
-    if (ui::icon_button("editprofile", Icon::None, "Edit", Tone::Neutral, true, 0, edit_w)) {
-      // A step whose component isn't here: straight to it, in the Data pipeline; else the Rig.
-      const auto missing = missing_steps();
-      if (!missing.empty()) selected_step_ = missing.front().id;
-      open_settings(static_cast<int>(missing.empty() ? Tab::Rig : Tab::Processing));  // else the Rig first (the PI, 2026-11-24)
-    }
-    if (ImGui::IsItemHovered()) ui::tooltip("Change this profile: its source, steps and settings (Settings)");
     draw_new_profile_popup(list);
-    draw_copy_profile_popup(list, selected.empty() ? std::string("the default setup") : selected);
     draw_profile_needs_popup(list);
     ImGui::EndDisabled();
     for (const auto& p : list) {
@@ -2617,8 +2576,7 @@ class App {
   }
 
   /// The rig in 3D, from in front of the subject: the head and the eyes; each camera with its line
-  /// to the eye (dashed through a mirror: its image in the mirror), head-fixed parts in the accent
-  /// color, world-fixed in amber; the lights; the screen the targets are shown on, with each eye's
+  /// to the eye (dashed through a mirror: its image in the mirror), the cameras green and the lights yellow; the screen the targets are shown on, with each eye's
   /// line of sight to its center. Millimetres, orthographic. Drag to turn it, Ctrl (Cmd) and scroll to zoom, drag
   /// with the right button to move it, double-click to see everything again.
   void draw_rig_3d(const std::vector<RigCamera>& cams, const oi::RigShared& shared, ImVec2 size) {
@@ -2630,23 +2588,15 @@ class App {
       rig_yaw_ += io.MouseDelta.x * 0.4f;
       rig_pitch_ = std::clamp(rig_pitch_ + io.MouseDelta.y * 0.4f, -89.0f, 89.0f);
     }
-    if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Right)) {
-      rig_pan_.x += io.MouseDelta.x;
-      rig_pan_.y += io.MouseDelta.y;
-    }
-    if (ImGui::IsItemHovered()) {
-      // Ctrl (Cmd on a Mac) and the wheel zoom; the wheel alone scrolls the page, as everywhere (the PI,
-      // 2026-11-24). Dear ImGui doesn't scroll windows while Ctrl is down, so the two never both happen.
-      if (io.MouseWheel != 0 && io.KeyCtrl) rig_zoom_ = std::clamp(rig_zoom_ * std::pow(1.15f, io.MouseWheel), 0.2f, 40.0f);
-      if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-        rig_zoom_ = 1;
-        rig_pan_ = ImVec2(0, 0);
-      }
-    }
+    // The pan, the zoom and the reset are applied below, once the fit is known: the view is an orbit camera, turning about `rig_target_`, the
+    // world point at the middle of the drawing, which the pan and the zoom (toward the pointer) move.
+    const bool panning = ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Right);
+    const bool zooming = ImGui::IsItemHovered() && io.MouseWheel != 0 && io.KeyCtrl;  // Dear ImGui doesn't scroll windows while Ctrl is down
+    const bool reset = ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
     corner_help(p0, size.x, "Drag to turn it, Ctrl (Cmd) and scroll to zoom, right-drag to move it, double-click to see it all.\nHead-fixed "
-                        "parts move with the head; world-fixed ones stay (a ring marks a light fixed to the world).\n\nx forward, y left, z up, the axes drawn from the point between the tips "
-                        "of the typical eyes' corneas, which the distances and the cameras' and lights' numbers are shown from (kept from the point between the eyes' centers, 13.5 mm behind it); L and R the typical head's eyes; the numbered boxes are the cameras (the tab is the image's up, the pyramid what it sees; dashed: "
-                        "its image in a mirror: place a camera or a light behind a mirror at its virtual position), the cones the lights (their axis, and the angle where their intensity is half).\nA camera's yaw + is toward the subject's "
+                        "parts move with the head; world-fixed ones stay.\n\nx forward, y left, z up, the axes drawn from the point between the tips "
+                        "of the typical eyes' corneas, which the distances and the cameras' and lights' numbers are shown from (kept from the point between the eyes' centers, 13.5 mm behind it); L and R the typical head's eyes; the numbered boxes are the cameras, green (the tab is the image's up, the pyramid what it sees; dashed: "
+                        "its image in a mirror: place a camera or a light behind a mirror at its virtual position), the cones the lights, yellow (their axis, and the angle where their intensity is half).\nA camera's yaw + is toward the subject's "
                         "right, pitch + up (yaw 180 faces the subject), roll + clockwise as it sees; a light points the same way.\n\n"
                         "The rig is where each camera is, relative to where an eye usually is, its lens, and the lights: the same for every subject, part of the profile "
                         "(save it to keep a change; a built-in profile, Save as…). The eyes are drawn where they usually are: no subject's sit exactly there. Each eye's "
@@ -2686,16 +2636,42 @@ class App {
       pts.push_back({l.x, l.y, l.z});
       pts.push_back({l.x + 25 * a.x, l.y + 25 * a.y, l.z + 25 * a.z});
     }
-    float minx = 1e9f, maxx = -1e9f, miny = 1e9f, maxy = -1e9f;
+    // The fit doesn't depend on how it is turned (a turn changes neither the scale nor the middle): the middle of the box around everything, and the
+    // radius that holds it.
+    P3 lo{1e9, 1e9, 1e9}, hi{-1e9, -1e9, -1e9};
     for (const auto& q : pts) {
-      const ImVec2 v = view(q);
-      minx = std::min(minx, v.x), maxx = std::max(maxx, v.x), miny = std::min(miny, v.y), maxy = std::max(maxy, v.y);
+      lo = {std::min(lo.x, q.x), std::min(lo.y, q.y), std::min(lo.z, q.z)};
+      hi = {std::max(hi.x, q.x), std::max(hi.y, q.y), std::max(hi.z, q.z)};
     }
+    const P3 mid{(lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2};
+    double radius = 1;
+    for (const auto& q : pts) radius = std::max(radius, std::hypot(q.x - mid.x, std::hypot(q.y - mid.y, q.z - mid.z)));
     const float margin = 40;
-    const float scale = rig_zoom_ * std::min((size.x - 2 * margin) / std::max(1.0f, maxx - minx),
-                                             (size.y - 2 * margin) / std::max(1.0f, maxy - miny));
-    const ImVec2 center(p0.x + size.x * 0.5f + rig_pan_.x - scale * (minx + maxx) * 0.5f,
-                        p0.y + size.y * 0.5f + rig_pan_.y - scale * (miny + maxy) * 0.5f);
+    const float fit = static_cast<float>(std::max(1.0f, std::min(size.x, size.y) - 2 * margin) / (2 * radius));
+    if (reset || !rig_target_set_) {
+      rig_target_[0] = mid.x, rig_target_[1] = mid.y, rig_target_[2] = mid.z;
+      rig_target_set_ = true;
+      if (reset) rig_zoom_ = 1;
+    }
+    // The screen's right and down as world directions (what `view` gives them): the pan and the pointer's place move the target along them.
+    const double rx = std::sin(yaw), ry = -std::cos(yaw), rz = 0;
+    const double ux = std::cos(yaw) * std::sin(pitch), uy = std::sin(yaw) * std::sin(pitch), uz = std::cos(pitch);
+    const ImVec2 middle_px(p0.x + size.x * 0.5f, p0.y + size.y * 0.5f);
+    float scale = fit * rig_zoom_;
+    if (panning) {
+      const double sx = io.MouseDelta.x / scale, sy = io.MouseDelta.y / scale;
+      rig_target_[0] -= sx * rx + sy * ux, rig_target_[1] -= sx * ry + sy * uy, rig_target_[2] -= sx * rz + sy * uz;
+    }
+    if (zooming) {  // the point under the pointer stays under it
+      const double sx = (io.MousePos.x - middle_px.x) / scale, sy = (io.MousePos.y - middle_px.y) / scale;
+      const double qx = rig_target_[0] + sx * rx + sy * ux, qy = rig_target_[1] + sx * ry + sy * uy, qz = rig_target_[2] + sx * rz + sy * uz;
+      rig_zoom_ = std::clamp(rig_zoom_ * std::pow(1.15f, io.MouseWheel), 0.2f, 40.0f);
+      scale = fit * rig_zoom_;
+      const double nx = (io.MousePos.x - middle_px.x) / scale, ny = (io.MousePos.y - middle_px.y) / scale;
+      rig_target_[0] = qx - nx * rx - ny * ux, rig_target_[1] = qy - nx * ry - ny * uy, rig_target_[2] = qz - nx * rz - ny * uz;
+    }
+    const ImVec2 tv = view({rig_target_[0], rig_target_[1], rig_target_[2]});
+    const ImVec2 center(middle_px.x - scale * tv.x, middle_px.y - scale * tv.y);
     auto to_screen = [&](P3 q) {
       const ImVec2 v = view(q);
       return ImVec2(center.x + v.x * scale, center.y + v.y * scale);
@@ -2772,7 +2748,7 @@ class App {
     // The cameras, each a small body with a frustum for what it sees and a tab on its top, in its pose (PLUGINS-SPEC 8.14): the camera's frame has x across,
     // y down and z forward; a camera seen through a mirror (its image in it) has dashed edges.
     for (const auto& c : cams) {
-      const ImU32 color = c.rig.head_fixed ? col::kAccent : col::kWarn;
+      const ImU32 color = col::kGood;  // cameras green, lights yellow: the same whether fixed to the head or the world
       const P3 from = origin_of(c);
       const ImVec2 a = to_screen(from), b = to_screen(P3{c.rig.x, c.rig.y, c.rig.z});
       if (c.rig.mirror) {
@@ -2841,19 +2817,18 @@ class App {
         const double t = 6.283185307 * k / 24.0, cu = std::cos(t) * r, cv = std::sin(t) * r;
         rim.push_back(to_screen({l.x + cb * a.x + cu * u.x + cv * v.x, l.y + cb * a.y + cu * u.y + cv * v.y, l.z + cb * a.z + cu * u.z + cv * v.z}));
       }
-      dl->AddConvexPolyFilled(rim.data(), static_cast<int>(rim.size()), col::alpha(col::kCalibration, 26));
-      dl->AddPolyline(rim.data(), static_cast<int>(rim.size()), col::alpha(col::kCalibration, 120), ImDrawFlags_Closed, 1.0f);
-      for (int k = 0; k < 24; k += 6) dl->AddLine(q, rim[static_cast<std::size_t>(k)], col::alpha(col::kCalibration, 120), 1.0f);
+      dl->AddConvexPolyFilled(rim.data(), static_cast<int>(rim.size()), col::alpha(col::kLight, 26));
+      dl->AddPolyline(rim.data(), static_cast<int>(rim.size()), col::alpha(col::kLight, 120), ImDrawFlags_Closed, 1.0f);
+      for (int k = 0; k < 24; k += 6) dl->AddLine(q, rim[static_cast<std::size_t>(k)], col::alpha(col::kLight, 120), 1.0f);
       const ImVec2 tip = to_screen({l.x + len * a.x, l.y + len * a.y, l.z + len * a.z});
-      dl->AddLine(q, tip, col::kCalibration, 2.0f);
+      dl->AddLine(q, tip, col::kLight, 2.0f);
       const float dx = tip.x - q.x, dy = tip.y - q.y, n = std::sqrt(dx * dx + dy * dy);
       if (n > 1.0f) {  // its arrowhead, unless it points at the viewer
         const float ux = dx / n, uy = dy / n, h = 6.0f;
         dl->AddTriangleFilled(tip, ImVec2(tip.x - h * ux - 0.5f * h * uy, tip.y - h * uy + 0.5f * h * ux), ImVec2(tip.x - h * ux + 0.5f * h * uy, tip.y - h * uy - 0.5f * h * ux),
-                              col::kCalibration);
+                              col::kLight);
       }
-      dl->AddCircleFilled(q, 3.5f, col::kCalibration);
-      if (!shared.lights_head_fixed) dl->AddCircle(q, 6.0f, col::kWarn, 16, 1.0f);
+      dl->AddCircleFilled(q, 3.5f, col::kLight);
     }
     dl->PopClipRect();
     const float ly = p0.y + size.y - small_px - 8;
@@ -2867,9 +2842,8 @@ class App {
       dl->AddText(small, small_px, ImVec2(x + 12, ly), col::kTextDim, text);
       x += 12 + small->CalcTextSizeA(small_px, FLT_MAX, 0, text).x + 16;
     };
-    key(col::kAccent, false, "fixed to the head");
-    key(col::kWarn, false, "to the world");
-    key(col::kCalibration, true, "lights");
+    key(col::kGood, false, "cameras");
+    key(col::kLight, true, "lights");
     key(col::kLeft, false, "lines of sight");
   }
 
@@ -3794,7 +3768,7 @@ class App {
           rig_yaw_ = v.yaw;
           rig_pitch_ = v.pitch;
           rig_zoom_ = 1;  // each one shows all of it
-          rig_pan_ = ImVec2(0, 0);
+          rig_target_set_ = false;
         }
         if (ImGui::IsItemHovered()) ui::tooltip("%s", v.tip);
         ImGui::PopID();
@@ -5528,9 +5502,8 @@ class App {
     const bool custom = !matched || store->GetInt(picked_custom, 0) != 0;
     bool changed = false;
     const float gap = ImGui::GetStyle().ItemSpacing.x;
-    const bool numbers = custom && with_angles;
-    const float combo_w = numbers ? std::max(120.0f, width * 0.42f) : width;
-    ImGui::SetNextItemWidth(combo_w);
+    const bool numbers = with_angles;
+    ImGui::SetNextItemWidth(width);
     if (ImGui::BeginCombo("##aim", kNames[custom ? 3 : static_cast<int>(*matched)])) {
       for (int k = 0; k < 4; ++k) {
         if (!ImGui::Selectable(kNames[k], (k == 3) == custom && (k == 3 || static_cast<int>(*matched) == k))) continue;
@@ -5547,17 +5520,27 @@ class App {
     engaged = engaged || ImGui::IsItemHovered();
     if (ImGui::IsItemHovered()) {
       ui::tooltip("%s", "Fills in the yaw and pitch for the typical head's left eye, right eye or the point between the eyes (not this subject's measured eyes), "
-                        "or lets you type them: yaw + toward the subject's right, pitch + up, 180 and 0 facing the subject, as a camera's.");
+                        "or the angles typed below (which pick Custom): yaw + toward the subject's right, pitch + up, 180 and 0 facing the subject, as a camera's.");
     }
     if (numbers) {
-      const float box = std::max(44.0f, (width - combo_w - 2 * gap) / 2);
+      // Always shown, on a row of their own in the table the control is in (the light's): a label like Place's, and bare numbers in the boxes; editing one picks Custom.
+      ImGui::TableNextRow();
+      ImGui::TableNextColumn();
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextColored(col::vec(col::kTextDim), "Angles (yaw pitch, deg)");
+      ImGui::TableNextColumn();
+      const float box = (ImGui::GetContentRegionAvail().x - gap) / 2;
       for (double* angle : {&yaw, &pitch}) {
-        ImGui::SameLine(0, gap);
+        if (angle == &pitch) ImGui::SameLine(0, gap);
         ImGui::SetNextItemWidth(box);
         ImGui::PushID(angle);
-        changed = ImGui::DragScalar("##angle", ImGuiDataType_Double, angle, 0.5f, nullptr, nullptr, angle == &yaw ? "yaw %.4g deg" : "pitch %.4g deg") || changed;
+        if (ImGui::DragScalar("##angle", ImGuiDataType_Double, angle, 0.5f, nullptr, nullptr, "%.6g")) {
+          store->SetInt(picked_custom, 1);  // typing the angles is choosing Custom
+          changed = true;
+        }
         if (ImGui::IsItemActivated()) client_->begin_edit(path);
         if (ImGui::IsItemDeactivated()) client_->end_edit(path);
+        if (ImGui::IsItemHovered()) ui::tooltip("%s", angle == &yaw ? "Yaw, in degrees: + toward the subject's right, 180 facing the subject." : "Pitch, in degrees: + up.");
         engaged = engaged || ImGui::IsItemHovered() || ImGui::IsItemActive();
         ImGui::PopID();
       }
@@ -15850,7 +15833,8 @@ class App {
   int rig_selected_ = -1;   // Settings, Rig: the camera whose view was clicked
   int rig_scroll_to_ = -1;  // its card, to scroll to
   float rig_zoom_ = 1.0f;
-  ImVec2 rig_pan_{0, 0};
+  double rig_target_[3] = {0, 0, 0};  // the world point at the middle of the drawing: what it turns about
+  bool rig_target_set_ = false;
   std::mutex rig_preview_mutex_;
   std::map<int, RigPreview> rig_previews_;  // by camera
   std::atomic<bool> rig_preview_busy_{false};
