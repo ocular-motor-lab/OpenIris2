@@ -203,10 +203,10 @@ polygons) name the setting and its default. A size also gives its
 `{"setting": "angles", "default": 32, "capacity": 128}`. They're fixed for a whole session.
 
 **A list with an item per light** (`oi/glints`) has no number of its own for its capacity: `"capacity": "lights"` is the rig's limit, the most lights a rig
-has (`kMaxLights`, 32: `rig.lights` takes no more), since a sample has room for an item per light. Its `by_light` says which setting of the producing
+has (`kMaxLights`, 32: `rig.lights` takes no more, and `rig.light1` to `rig.light32` are all there are), since a sample has room for an item per light. Its `by_light` says which setting of the producing
 step tells that the lights are known, and its value: `{"setting": "search", "value": "model"}`. While the step's setting has that value, the list has an
 item for each light of the rig that **reaches the eye** (the eye is within the light's beam: `lights_reaching` in `rig.hpp`): the item numbered *n* in the columns is
-the *n*-th light of `rig.lights` (the first is 1), so an eye's first column can be light 3, and a light that doesn't reach the eye has no column;
+light `rig.light<n>` (the first is 1), so an eye's first column can be light 3, and a light that doesn't reach the eye has no column;
 the `max` setting does not apply. Otherwise the items are the ones the `max` setting says (`{"setting": "max_count", "default": 2, ...}`), numbered 1, 2, 3…
 in the order the producer gives them.
 

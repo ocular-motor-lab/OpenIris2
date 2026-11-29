@@ -869,9 +869,9 @@ TEST_CASE("rendered eyes: a camera added to the rig is drawn at the next Start; 
   CHECK(t.latest_sample()->layout().view_count() == 3);  // camera 2 is a view of the left eye
   CHECK(std::isfinite(truth_x(t, *source, 2, Eye::Left)));
   t.commands().invoke("tracking.stop");
-  std::string many;
-  for (int k = 0; k < kRenderedMaxLights + 1; ++k) many += (k ? "; " : "") + std::to_string(40 + k) + " 20 -10 180 0 37";
-  REQUIRE(t.settings().set("rig.lights", many).empty());
+  std::vector<RigLight> many;
+  for (int k = 0; k < kRenderedMaxLights + 1; ++k) many.push_back(RigLight{.x = 40.0 + k, .y = 20, .z = -10});
+  REQUIRE(t.settings().load_json(rig_lights_values(many), ChangeOrigin::Code).empty());
   try {
     t.commands().invoke("tracking.start");
     FAIL("started with more lights than the rendered eyes draw");
@@ -885,13 +885,14 @@ TEST_CASE("rendered eyes: a copied profile keeps the rig, and the copy's cameras
   namespace fs = std::filesystem;
   const fs::path dir = fs::temp_directory_path() / ("openiris2-test-copy-rig-" + std::to_string(static_cast<long long>(now() * 1e6)));
   fs::create_directories(dir);
-  Json lights, cameras;
+  Json lights, first_light, cameras;
   {
     Tracker t;
     REQUIRE(t.settings().set("profiles.folder", dir.string()).empty());
     REQUIRE(t.load_profile("Simple synthetic eyes, five cameras, 500 Hz").empty());
     t.save_profile("Copy of the bar", "");  // what Copy does: the profile in use, under a name of its own
     lights = t.settings().to_json().at("rig.lights");
+    first_light = t.settings().to_json().at("rig.light1.x");
     cameras = t.settings().to_json().at("rig.cameras");
   }
   Tracker t;
@@ -900,6 +901,7 @@ TEST_CASE("rendered eyes: a copied profile keeps the rig, and the copy's cameras
   CHECK(t.settings().to_json().at("rig.cameras") == cameras);
   CHECK(t.settings().to_json().at("rig.cameras") == 5);
   CHECK(t.settings().to_json().at("rig.lights") == lights);
+  CHECK(t.settings().to_json().at("rig.light1.x") == first_light);
   CHECK(t.settings().to_json().at("rig.camera0.sees") == "both eyes");
   still_noiseless(t);
   t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});

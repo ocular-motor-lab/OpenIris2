@@ -1,0 +1,15 @@
+# D536. Cameras and lights are declared and drawn alike
+
+- **Date:** 2026-11-29
+- **Who:** the PI (#105: "make the rig's cameras and lights use one consistent format"); the direction, per-light declared settings, chosen with the PI
+- **Spec:** [PLUGINS-SPEC 8.9.1](../spec/PLUGINS-SPEC.md#891-the-lights), [UI-SPEC 13.3](../spec/UI-SPEC.md)
+- **Follows:** [D511](511-a-light-has-a-direction-and-a-beam.md), [D515](515-the-cameras-aim-row-and-the-rigs-3d-shapes.md), [D528](528-the-glints-are-one-per-light-that-reaches-the-eye-and-their-size-is-an-area.md)
+
+**The decision.** Of the three directions (lights as declared settings like the cameras', the cameras' pose as one text like the lights', a common shape over two storages) the first. The lights were one text setting (`"x y z yaw pitch beam; …"`) drawn by hand; the cameras were declared settings with generic rows. Now both are declared settings and the interface draws both with the same rows, so locks, resets, limits, units and the forward distance shown from the cornea's tip (D527) are the declarations' for both and nothing in the interface knows which it is drawing.
+
+- **Lights:** `rig.lights` is a count (0 to `kMaxLights` = 32; live while tracking, as the lights were) and `rig.light<N>.x`, `.y`, `.z`, `.yaw`, `.pitch`, `.beam` are declared for N = 1 to 32, as `rig.cameras` and `rig.camera<N>.*` are. Numbered from 1, because the glints' columns already number the lights from 1 (D528); the cameras stay from 0. Never renumbered: one added is the last, the last is the one removed (the old list could remove any light).
+- **Two groups per placed thing** (`declare_placed`, `rig.cpp`): *Place* over x, y, z, and *Angles* over yaw, pitch (and the camera's roll). The Place group names the Angles group (`GroupDesc::aim`, also in the remote description); the interface draws an **Aim** row under an Angles row whose Place names it, and keeps a thing pointing at an eye when its place is edited. The camera's one six-part *Pose* group is gone.
+- **Rows:** `Place (x y z, mm)`, `Angles (yaw pitch roll, deg)`, `Aim`, with bare numbers in the boxes (the label has the parts and the units, for every Place and Angles group, the Varjo head at rest's too); typing the angles picks *Custom* even where they match an eye.
+- **Removed, no conversion:** the `rig.lights` text and `lights_text` / `parse_lights`; `draw_lights_control`, `draw_camera_aim_row`, `reaim_moved_camera`. Profiles (the built-in, the other eyes', the DPI rig's, the sample videos' runs), `make_profiles.py` and the tests are written in the new form; a profile with the old text is refused as an unknown value. A recording's sidecar `settings` is not promised ([D535](535-the-recordings-text-files-promise-their-keys-and-columns.md)), so the recording version stays 1.
+
+**Why:** the difference between a camera's place and a light's was nothing in the design, only how each was stored; one declaration shape means one drawing, and the next placed thing (a screen, a second head model) is a call to `declare_placed`. The cost is 192 declared settings that the interface shows only up to the count (`in_use`).

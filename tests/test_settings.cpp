@@ -470,7 +470,7 @@ TEST_CASE("settings: typed numbers, named values and groups go to JSON and back"
   CHECK_FALSE(describe(ParamDesc{}).contains("typed"));
   // A text that's a list of points says its fields.
   ParamDesc lights;
-  lights.path = "rig.lights";
+  lights.path = "rig.test_points";
   lights.type = ParamType::Text;
   lights.default_value = std::string();
   lights.units = "mm";

@@ -163,14 +163,17 @@ struct GroupDesc {
   std::string label;
   std::string help;
   /// The parts, in the order they're drawn: (its part, the setting's path). Parts by kind:
-  /// rectangle x, y, width, height; size width, height; point x, y; place azimuth, elevation,
-  /// distance (and roll); angles yaw, pitch, roll; range min, max.
+  /// rectangle x, y, width, height; size width, height; point x, y; place x, y, z; angles yaw,
+  /// pitch (and roll); range min, max.
   std::vector<std::pair<std::string, std::string>> parts;
   /// A rectangle or size on a camera's image: that camera (its sensor bounds a rectangle; a size
   /// is what's asked of it). -1: none.
   int camera = -1;
   /// A rectangle on the camera that sees this eye (0 left, 1 right), whichever it is. -1: none.
   int eye_camera = -1;
+  /// A place: the path of the angles group of what is placed (a camera, a light), which points somewhere from there. The interface keeps it
+  /// pointing at an eye when the place is edited, and gives that angles group an Aim row (the typical head's eyes, or custom). Empty: none.
+  std::string aim;
   /// Words for when every part has the value ("Automatic" when all are 0).
   std::vector<NamedValue> named;
   /// Optional check of the whole, given the parts' values in order: an error, or empty. A range's
