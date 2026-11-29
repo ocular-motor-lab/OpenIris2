@@ -237,6 +237,10 @@ struct ParamDesc {
   /// interface shows a row of number boxes per point, with Add and Remove (UI-SPEC 13.3). Empty:
   /// not a list.
   std::vector<std::string> points;
+  /// A distance the interface shows from a point this many mm in front of where its stored value is measured from (the rig's distances: stored from
+  /// the eyes' centers of rotation, shown from the cornea's tip, what can be measured when a subject is placed): it shows `stored - shown_offset`,
+  /// and a number typed is stored as `typed + shown_offset`. The range, the default and what the engine and the files hold are the stored ones.
+  double shown_offset = 0.0;
   /// The group it's a part of (Settings::declare_group), and which part; null if none.
   std::shared_ptr<const GroupDesc> group;
   std::string part;
