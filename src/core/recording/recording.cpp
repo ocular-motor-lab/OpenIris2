@@ -528,12 +528,11 @@ SampleTable::SampleTable(const SampleLayout& layout, const std::vector<std::stri
   };
   // A list with an item per light (by_light, the glints): while its producer's setting says the lights are known, the items an eye has are the rig's lights that
   // reach it (lights_reaching, from the rig's lights in the settings), numbered as the lights are; otherwise the setting that sizes it says how many, as for any list.
-  std::vector<RigLight> rig_lights;
-  if (const auto it = settings.find(kRigLights); it != settings.end() && it->is_string()) (void)parse_lights(it->get<std::string>(), rig_lights);
+  const std::vector<RigLight> lights_of_rig = rig_lights(settings);
   std::array<std::optional<std::vector<int>>, kEyeCount> reaching;
   auto lights_of_eye = [&](int eye) -> const std::vector<int>& {
     auto& r = reaching.at(static_cast<std::size_t>(eye));
-    if (!r) r = lights_reaching(rig_lights, eye);
+    if (!r) r = lights_reaching(lights_of_rig, eye);
     return *r;
   };
   // The lights an eye's list is made of, when it is by light and the lights are known (else empty: no light is known, the list is sized by its setting).

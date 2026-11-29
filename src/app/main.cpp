@@ -3679,18 +3679,111 @@ class App {
   /// The rig's cameras (PLUGINS-SPEC 8.15): the camera type (one for all of them, the profile's), and how many there are (one added is the
   /// last and takes the declared default camera; the last is the one removed; the type has its own limits). Not while tracking, nor
   /// while a file plays: its cameras are the file's.
-  void draw_rig_cameras_card() {
+  /// What changes how many cameras or lights there are (UI-SPEC 13.3), one shape for both: the limits, whether it can be done now and if not why, the tooltips,
+  /// and what adding and removing do. One is added at the end and the last is removed (the others keep their numbers).
+  struct CountControl {
+    std::string noun;  // "camera", "light"
+    int count = 0, fewest = 0, most = 0;
+    bool can_edit = false;  // the engine's state, the declaration's `live`, a file playing
+    std::string why_not, at_most_tip, at_least_tip, add_tip, remove_tip;
+    std::function<void()> add, remove;
+  };
+  CountControl camera_count_control() {
+    CountControl c;
+    c.noun = "camera";
     const auto snap = client_->settings()->snapshot();
-    int count = 0;
     if (const int i = snap->index_of(oi::kRigCameras); i >= 0) {
-      if (const auto* n = std::get_if<std::int64_t>(&snap->value(i))) count = static_cast<int>(*n);
+      if (const auto* n = std::get_if<std::int64_t>(&snap->value(i))) c.count = static_cast<int>(*n);
     }
     const auto described = client_->query("source.describe");
     const oi::Json type = described ? described->value("camera_type", oi::Json::object()) : oi::Json::object();
     const std::string title = type.value("title", std::string());
-    const int fewest = type.value("min_cameras", 1), most = type.value("max_cameras", oi::kMaxCameras);
+    c.fewest = type.value("min_cameras", 1);
+    c.most = type.value("max_cameras", oi::kMaxCameras);
     const bool playing = !stats_.playback.empty();
-    const bool can_edit = idle() && !busy_ && !playing;
+    c.can_edit = idle() && !busy_ && !playing;
+    c.why_not = playing ? "A file is playing: its cameras are the file's." : !idle() ? "Stop tracking to change the cameras." : std::string();
+    c.at_most_tip = title + " has at most " + std::to_string(c.most) + (c.most == 1 ? " camera." : " cameras.");
+    c.at_least_tip = title + " has at least " + std::to_string(c.fewest) + (c.fewest == 1 ? " camera." : " cameras.");
+    c.add_tip = "Adds camera " + std::to_string(c.count) + ", the last, as the default camera: 50 mm from its eye's center, through a mirror.";
+    c.remove_tip = "Remove this camera.";
+    const int count = c.count;
+    c.add = [this, count] { (void)run("settings.set", {{"path", oi::kRigCameras}, {"value", count + 1}}); };
+    c.remove = [this, count] { (void)run("settings.set", {{"path", oi::kRigCameras}, {"value", count - 1}}); };
+    return c;
+  }
+  CountControl light_count_control() {
+    CountControl c;
+    c.noun = "light";
+    const auto view = client_->settings();
+    const auto snap = view->snapshot();
+    const int ci = snap->index_of(oi::kRigLights);
+    if (ci < 0) return c;
+    const oi::ParamDesc& d = view->descriptors()[static_cast<std::size_t>(ci)];
+    c.count = static_cast<int>(as_number(snap->value(ci)));
+    c.fewest = 0;
+    c.most = oi::kMaxLights;
+    const bool playing = !stats_.playback.empty();
+    c.can_edit = !setting_locked(d) && !busy_ && !playing;
+    c.why_not = playing ? "A file is playing: its lights are the file's." : lock_note(d);
+    c.at_most_tip = "A rig has at most " + std::to_string(oi::kMaxLights) + " lights (the glints have room for an item per light).";
+    c.at_least_tip = "There is no light to remove.";
+    c.add_tip = "Adds light " + std::to_string(c.count + 1) + ", the last, where the last one is, pointing at the nearer eye, with the last one's beam.";
+    c.remove_tip = "Remove this light.";
+    const int count = c.count;
+    c.add = [this, snap, count] {
+      // A copy of the last one's place and beam, to change: lights usually come in pairs, mirrored. It points at the nearer of the two eyes.
+      const std::vector<oi::RigLight> now = oi::rig_shared(*snap).lights;
+      oi::RigLight added = now.empty() ? oi::RigLight{} : now.back();
+      const oi::RigLight aimed = oi::light_aimed_at_nearest_eye(added.x, added.y, added.z);
+      added.yaw = aimed.yaw;
+      added.pitch = aimed.pitch;
+      const std::string q = oi::light_rig_prefix(count + 1);
+      client_->set_together({{oi::kRigLights, std::int64_t{count + 1}}, {q + "x", added.x}, {q + "y", added.y}, {q + "z", added.z},
+                             {q + "yaw", added.yaw}, {q + "pitch", added.pitch}, {q + "beam", added.beam}},
+                            [this](const oi::Client::Reply& r) {
+                              if (!r.ok) notify(r.error, true);
+                            });
+    };
+    c.remove = [this, count] { set_setting(oi::kRigLights, oi::Value(std::int64_t{count - 1})); };
+    return c;
+  }
+  /// The row near the top of the Rig: *Add camera* and *Add light*, greyed at the limits and where the count can't change now, the tooltip saying why.
+  void draw_rig_add_row() {
+    bool first = true;
+    for (const CountControl& c : {camera_count_control(), light_count_control()}) {
+      if (!first) ImGui::SameLine();
+      first = false;
+      ImGui::PushID(c.noun.c_str());
+      if (ui::icon_button("add", Icon::Plus, ("Add " + c.noun).c_str(), Tone::Neutral, c.can_edit && c.count < c.most)) c.add();
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ui::tooltip("%s", !c.why_not.empty() ? c.why_not.c_str() : c.count >= c.most ? c.at_most_tip.c_str() : c.add_tip.c_str());
+      }
+      ImGui::PopID();
+    }
+    ImGui::Spacing();
+  }
+  /// A Close icon at the top right of the card of camera or light `n` (of `c.count`), on the card's title line, which starts at `x0` and is `width` wide: it removes
+  /// the card's, and is greyed where the last is not this one (the others keep their numbers) and as Add is.
+  void draw_remove_button(const CountControl& c, int n, float x0, float width) {
+    ImGui::SameLine(0, 0);
+    ImGui::SetCursorPosX(x0 + width - ImGui::GetFrameHeight());
+    const bool last = n == c.count;
+    ImGui::PushID("remove");
+    if (ui::icon_button("remove", Icon::Close, nullptr, Tone::Ghost, c.can_edit && last && c.count > c.fewest, ImGui::GetFrameHeight())) c.remove();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ui::tooltip("%s", !c.why_not.empty()        ? c.why_not.c_str()
+                        : !last                   ? ("Only the last " + c.noun + " can be removed: the others keep their numbers.").c_str()
+                        : c.count <= c.fewest     ? c.at_least_tip.c_str()
+                                                  : c.remove_tip.c_str());
+    }
+    ImGui::PopID();
+  }
+
+  void draw_rig_cameras_card() {
+    const auto described = client_->query("source.describe");
+    const oi::Json type = described ? described->value("camera_type", oi::Json::object()) : oi::Json::object();
+    const std::string title = type.value("title", std::string());
     ui::begin_card("rigcameras");
     ImGui::PushFont(ui::fonts().title);
     ImGui::TextUnformatted("Cameras");
@@ -3700,26 +3793,6 @@ class App {
     ImGui::TextUnformatted("Camera type");
     ImGui::SameLine(0, 10);
     ImGui::TextColored(col::vec(col::kAccent), "%s", title.empty() ? "none" : title.c_str());
-    ImGui::Text("%d %s", count, count == 1 ? "camera" : "cameras");
-    const std::string why_not = playing ? "A file is playing: its cameras are the file's."
-                                        : !idle() ? "Stop tracking to change the cameras." : std::string();
-    if (ui::icon_button("addcam", Icon::Plus, "Add camera", Tone::Neutral, can_edit && count < most)) {
-      (void)run("settings.set", {{"path", oi::kRigCameras}, {"value", count + 1}});
-    }
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-      ui::tooltip("%s", !why_not.empty() ? why_not.c_str()
-                        : count >= most  ? (title + " has at most " + std::to_string(most) + (most == 1 ? " camera." : " cameras.")).c_str()
-                                         : ("Adds camera " + std::to_string(count) + ", the last, as the default camera: 50 mm from its eye's center, through a mirror.").c_str());
-    }
-    ImGui::SameLine();
-    if (ui::icon_button("removecam", Icon::Close, "Remove camera", Tone::Neutral, can_edit && count > fewest)) {
-      (void)run("settings.set", {{"path", oi::kRigCameras}, {"value", count - 1}});
-    }
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-      ui::tooltip("%s", !why_not.empty() ? why_not.c_str()
-                        : count <= fewest ? (title + " has at least " + std::to_string(fewest) + (fewest == 1 ? " camera." : " cameras.")).c_str()
-                                          : ("Removes camera " + std::to_string(count - 1) + ", the last: the others keep their numbers.").c_str());
-    }
     ui::end_card();
     ImGui::Spacing();
   }
@@ -3792,6 +3865,8 @@ class App {
       }
       ImGui::EndTable();
     };
+    draw_rig_add_row();
+    const CountControl cameras_count = camera_count_control();
     draw_rig_cameras_card();
     draw_rig_calibration(cams);
     for (const auto& c : cams) {
@@ -3801,6 +3876,7 @@ class App {
         rig_scroll_to_ = -1;
       }
       ui::begin_card("rigcam");
+      const float card_x0 = ImGui::GetCursorPosX(), card_width = ImGui::GetContentRegionAvail().x;
       ImGui::PushFont(ui::fonts().title);
       ImGui::TextColored(col::vec(rig_selected_ == c.n ? col::kAccent : col::kText), "Camera %d", c.n);
       ImGui::PopFont();
@@ -3810,11 +3886,10 @@ class App {
       // What the calibrations start from at each eye it sees (what it would see is under the drawing).
       const std::string at_eye = rig_at_eyes(c, shared);
       if (!at_eye.empty()) ui::caption("%s", at_eye.c_str());
+      draw_remove_button(cameras_count, c.n + 1, card_x0, card_width);  // cameras are numbered from 0: the last is count - 1
       const std::string p = oi::camera_rig_prefix(c.n);
       const size_t cut = p.size();
       rows("##place", {p + "fixed_to", p + "mirror", p + "rotation", p + "x", p + "y", p + "z", p + "yaw", p + "pitch", p + "roll"}, cut);
-      const int yaw_row = snap->index_of(p + "yaw");
-      draw_camera_aim_row(c, p, yaw_row >= 0 && yaw_row < static_cast<int>(descs.size()) && setting_locked(descs[static_cast<std::size_t>(yaw_row)]));
       rows("##lens", {p + "focal_px", p + "sensor_width", p + "sensor_height"}, cut);
       if (ImGui::TreeNode("Lens center and distortion")) {
         rows("##distortion", {p + "principal_x", p + "principal_y", p + "k1", p + "k2", p + "k3", p + "p1", p + "p2"}, cut);
@@ -3829,14 +3904,7 @@ class App {
     ImGui::PushFont(ui::fonts().title);
     ImGui::TextUnformatted("Lights");
     ImGui::PopFont();
-    // The lights have the card's whole width, a block each, like the cameras' cards (not the table's value column).
-    if (const int li = snap->index_of(oi::kRigLights); li >= 0 && li < static_cast<int>(descs.size())) {
-      const auto& d = descs[static_cast<std::size_t>(li)];
-      const oi::Value reset = reset_value(d);
-      if (const auto* text = std::get_if<std::string>(&snap->value(li))) {
-        draw_lights_control(d, *text, setting_locked(d), !(snap->value(li) == reset), reset);
-      }
-    }
+    draw_rig_lights(rows);
     rows("##shared", {oi::kRigLightsFixedTo}, 4);
     ui::end_card();
     ImGui::Spacing();
@@ -4845,6 +4913,10 @@ class App {
       return std::stoi(rest.substr(i, j - i)) < n_cameras;
     };
     if (starts("rig.camera")) return camera_ok(path.substr(4));  // only the source's cameras' rig numbers
+    if (oi::is_light_rig_path(path)) {  // only the rig's lights'
+      const oi::Value* n = client_->settings()->value(oi::kRigLights);
+      return n && std::atoi(path.c_str() + 9) <= static_cast<int>(as_number(*n));
+    }
     if (starts("eyes.")) {
       // Each eye's region, set by hand: only when no step in use finds the regions every frame
       // (a face stage's "views" replace them).
@@ -5088,33 +5160,37 @@ class App {
   }
   /// Changes a group's parts as one change.
   void set_group(const oi::GroupDesc& g, const std::vector<oi::Value>& values) {
-    std::vector<oi::Value> next = values;
-    if (g.kind == oi::GroupKind::Place && g.camera >= 0) reaim_moved_camera(g, next);
+    const std::vector<oi::Value>& next = values;
+    if (g.kind == oi::GroupKind::Angles) aim_custom_.insert(g.path);  // typed angles are the person's, even where they match an eye
     std::vector<std::pair<std::string, oi::Value>> list;
     for (std::size_t k = 0; k < g.parts.size() && k < next.size(); ++k) list.emplace_back(g.parts[k].second, next[k]);
+    if (g.kind == oi::GroupKind::Place && !g.aim.empty() && aim_custom_.count(g.aim) == 0) reaim_moved_place(g, next, list);
     client_->set_together(list, [this](const oi::Client::Reply& r) {
       if (!r.ok) notify(r.error, true);
     });
   }
-  /// A camera that points at an eye (its yaw and pitch are what the Aim control gives from where it is) keeps pointing at it when its place is edited (UI-SPEC
-  /// 13.3): `next`, a Pose group's six values (x, y, z, yaw, pitch, roll) as asked for, gets its yaw and pitch aimed again when x, y or z changed and the angles
-  /// did not. A camera that points elsewhere keeps its angles. Only an edit here does it: a calibration that moves a camera is the engine's.
-  void reaim_moved_camera(const oi::GroupDesc& g, std::vector<oi::Value>& next) {
-    if (g.parts.size() != 6 || next.size() != 6) return;
+  /// What is placed that points at an eye (its yaw and pitch are what the Aim control gives from where it is: a camera, a light) keeps pointing at it when its
+  /// place is edited (UI-SPEC 13.3): `next`, a Place group's three values as asked for, adds to `list` the angles aimed again from there. A thing that points
+  /// elsewhere (or Custom was picked) keeps its angles. Only an edit here does it: a calibration that moves a camera is the engine's.
+  void reaim_moved_place(const oi::GroupDesc& g, const std::vector<oi::Value>& next, std::vector<std::pair<std::string, oi::Value>>& list) {
+    const oi::GroupDesc* angles = group_at(g.aim);
+    if (!angles || g.parts.size() != 3 || next.size() != 3 || angles->parts.size() < 2) return;
     const auto snap = client_->settings()->snapshot();
-    std::array<double, 6> was{}, now{};
-    for (std::size_t k = 0; k < 6; ++k) {
+    std::array<double, 3> was{}, now{};
+    for (std::size_t k = 0; k < 3; ++k) {
       const int i = snap->index_of(g.parts[k].second);
       if (i < 0) return;
       was[k] = as_number(snap->value(i));
       now[k] = as_number(next[k]);
     }
-    if ((now[0] == was[0] && now[1] == was[1] && now[2] == was[2]) || now[3] != was[3] || now[4] != was[4]) return;
-    const std::optional<oi::AimAt> pointed = oi::aim_target_of({was[0], was[1], was[2]}, was[3], was[4]);
+    if (now == was) return;
+    const int iy = snap->index_of(angles->parts[0].second), ip = snap->index_of(angles->parts[1].second);
+    if (iy < 0 || ip < 0) return;
+    const std::optional<oi::AimAt> pointed = oi::aim_target_of({was[0], was[1], was[2]}, as_number(snap->value(iy)), as_number(snap->value(ip)));
     if (!pointed) return;
     const oi::AimAngles a = oi::aim_angles({now[0], now[1], now[2]}, oi::aim_place(*pointed));
-    next[3] = a.yaw;
-    next[4] = a.pitch;
+    list.emplace_back(angles->parts[0].second, a.yaw);
+    list.emplace_back(angles->parts[1].second, a.pitch);
   }
   static std::string units_shown(const std::string& units) { return units == "deg" ? "\xC2\xB0" : units; }
 
@@ -5148,11 +5224,22 @@ class App {
       ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(p.x - 7, p.y + ImGui::GetFrameHeight() * 0.5f), 2.5f, col::kAccent);
     }
     ImGui::PushStyleColor(ImGuiCol_Text, locked ? col::kTextFaint : col::kTextDim);
-    ImGui::TextUnformatted((g.label.empty() ? humanize(g.path.substr(g.path.rfind('.') + 1)) : g.label).c_str());
+    std::string label = g.label.empty() ? humanize(g.path.substr(g.path.rfind('.') + 1)) : g.label;
+    if (g.kind == oi::GroupKind::Place || g.kind == oi::GroupKind::Angles) {
+      // What the boxes are, once, in the label: "Place (x y z, mm)", "Angles (yaw pitch roll, deg)" (the boxes have bare numbers).
+      std::string parts;
+      for (const auto& part : g.parts) parts += (parts.empty() ? "" : " ") + part.first;
+      label += " (" + parts + (descs[static_cast<std::size_t>(idx.front())].units.empty() ? "" : ", " + descs[static_cast<std::size_t>(idx.front())].units) + ")";
+    }
+    ImGui::TextUnformatted(label.c_str());
     ImGui::PopStyleColor();
     if (ImGui::IsItemHovered()) group_tooltip(g, lock);
     ImGui::TableNextColumn();
-    return draw_group_control(g);
+    const bool engaged = draw_group_control(g);
+    if (g.kind == oi::GroupKind::Angles) {
+      if (const oi::GroupDesc* place = place_of(g)) draw_aim_row(g, *place);
+    }
+    return engaged;
   }
 
   /// A group's control (UI-SPEC 13.3): a range is a slider with two handles and − and +; the other
@@ -5239,7 +5326,7 @@ class App {
       if (kind == oi::GroupKind::Rectangle) before[k] = k == 0 ? "x" : k == 1 ? "y" : k == 3 ? "\xC3\x97" : "";
       else if (kind == oi::GroupKind::Size) before[k] = k == 1 ? "\xC3\x97" : "";
       else if (kind == oi::GroupKind::Point) before[k] = part;
-      else before[k] = part == "distance" ? "" : part;
+      else before[k] = "";  // a place's and angles' are named in the row's label
     }
     const std::string after = flat ? units_shown(descs[static_cast<std::size_t>(idx[0])].units) : std::string();
     float texts = 0;
@@ -5273,7 +5360,7 @@ class App {
       if (words) fmt = literal(*words);
       else if (d.type == oi::ParamType::Int) fmt = "%d";
       else fmt = "%.6g";
-      if (!flat && !words && !d.units.empty()) fmt += (d.units == "deg" ? "" : " ") + literal(units_shown(d.units));
+      if (!flat && !words && !d.units.empty() && kind != oi::GroupKind::Place && kind != oi::GroupKind::Angles) fmt += (d.units == "deg" ? "" : " ") + literal(units_shown(d.units));
       bool edited = false;
       if (d.type == oi::ParamType::Int) {
         std::int64_t x = std::get<std::int64_t>(next[k]);
@@ -5298,7 +5385,8 @@ class App {
       } else {
         double x = std::get<double>(next[k]) - d.shown_offset;  // shown from where the setting says (ParamDesc::shown_offset)
         const double lo = d.min < d.max ? d.min - d.shown_offset : -1e12, hi = d.min < d.max ? d.max - d.shown_offset : 1e12;
-        const float speed = d.min < d.max ? static_cast<float>((d.max - d.min) / 1000.0) : 0.1f;
+        const float speed = kind == oi::GroupKind::Place || kind == oi::GroupKind::Angles ? 0.5f  // half a mm or degree a pixel
+                            : d.min < d.max ? static_cast<float>((d.max - d.min) / 1000.0) : 0.1f;
         edited = ImGui::DragScalar("##n", ImGuiDataType_Double, &x, speed, &lo, &hi, fmt.c_str(), ImGuiSliderFlags_AlwaysClamp);
         if (edited) next[k] = x + d.shown_offset;
       }
@@ -5488,27 +5576,22 @@ class App {
     return out;
   }
 
-  /// Where something points (UI-SPEC 13.3; a light's and a camera's): the stored yaw and pitch, with a choice over them. The combo shows the option the
-  /// angles match (the typical head's left eye, right eye or the point between the eyes, from `at`), else *Custom angle*, which has the two numbers (unless
-  /// `with_angles` is false: the caller has them in rows of their own); choosing an eye writes the angles that point at it from `at`. Nothing is kept but the
-  /// angles (and a bit of this window's state: Custom picked while the angles match an eye). `path` is the setting the angles belong to, for the drag's undo
-  /// bracket. True when they changed.
-  bool draw_aim_control(const char* id, const std::string& path, double& yaw, double& pitch, const oi::Vec3& at, float width, bool& engaged,
-                        bool with_angles = true) {
+  /// Where something points (UI-SPEC 13.3; a light's and a camera's): a choice over the angles the Angles row above has. The combo shows the option the angles
+  /// match (the typical head's left eye, right eye or the point between the eyes, from `at`), else *Custom angle*; choosing an eye writes the angles that point
+  /// at it from `at`. Nothing is kept but the angles (and a bit of this window's state: Custom picked, or the angles typed, while they match an eye: `key` is
+  /// the angles group's path). True when the angles changed.
+  bool draw_aim_control(const std::string& key, double& yaw, double& pitch, const oi::Vec3& at, float width, bool& engaged) {
     static const char* const kNames[] = {"At the left eye", "At the right eye", "At the point between the eyes", "Custom angle"};
-    ImGui::PushID(id);
-    ImGuiStorage* const store = ImGui::GetStateStorage();
-    const ImGuiID picked_custom = ImGui::GetID("custom");
     const std::optional<oi::AimAt> matched = oi::aim_target_of(at, yaw, pitch);
-    const bool custom = !matched || store->GetInt(picked_custom, 0) != 0;
+    const bool custom = !matched || aim_custom_.count(key) != 0;
     bool changed = false;
-    const float gap = ImGui::GetStyle().ItemSpacing.x;
-    const bool numbers = with_angles;
+    ImGui::PushID("aim");
     ImGui::SetNextItemWidth(width);
     if (ImGui::BeginCombo("##aim", kNames[custom ? 3 : static_cast<int>(*matched)])) {
       for (int k = 0; k < 4; ++k) {
         if (!ImGui::Selectable(kNames[k], (k == 3) == custom && (k == 3 || static_cast<int>(*matched) == k))) continue;
-        store->SetInt(picked_custom, k == 3 ? 1 : 0);
+        if (k == 3) aim_custom_.insert(key);
+        else aim_custom_.erase(key);
         if (k < 3) {
           const oi::AimAngles a = oi::aim_angles(at, oi::aim_place(static_cast<oi::AimAt>(k)));
           yaw = a.yaw;
@@ -5521,194 +5604,79 @@ class App {
     engaged = engaged || ImGui::IsItemHovered();
     if (ImGui::IsItemHovered()) {
       ui::tooltip("%s", "Fills in the yaw and pitch for the typical head's left eye, right eye or the point between the eyes (not this subject's measured eyes), "
-                        "or the angles typed below (which pick Custom): yaw + toward the subject's right, pitch + up, 180 and 0 facing the subject, as a camera's.");
-    }
-    if (numbers) {
-      // Always shown, on a row of their own in the table the control is in (the light's): a label like Place's, and bare numbers in the boxes; editing one picks Custom.
-      ImGui::TableNextRow();
-      ImGui::TableNextColumn();
-      ImGui::AlignTextToFramePadding();
-      ImGui::TextColored(col::vec(col::kTextDim), "Angles (yaw pitch, deg)");
-      ImGui::TableNextColumn();
-      const float box = (ImGui::GetContentRegionAvail().x - gap) / 2;
-      for (double* angle : {&yaw, &pitch}) {
-        if (angle == &pitch) ImGui::SameLine(0, gap);
-        ImGui::SetNextItemWidth(box);
-        ImGui::PushID(angle);
-        if (ImGui::DragScalar("##angle", ImGuiDataType_Double, angle, 0.5f, nullptr, nullptr, "%.6g")) {
-          store->SetInt(picked_custom, 1);  // typing the angles is choosing Custom
-          changed = true;
-        }
-        if (ImGui::IsItemActivated()) client_->begin_edit(path);
-        if (ImGui::IsItemDeactivated()) client_->end_edit(path);
-        if (ImGui::IsItemHovered()) ui::tooltip("%s", angle == &yaw ? "Yaw, in degrees: + toward the subject's right, 180 facing the subject." : "Pitch, in degrees: + up.");
-        engaged = engaged || ImGui::IsItemHovered() || ImGui::IsItemActive();
-        ImGui::PopID();
-      }
+                        "or leaves them to type: yaw + toward the subject's right, pitch + up, 180 and 0 facing the subject.");
     }
     ImGui::PopID();
     return changed;
   }
 
-  /// A camera's Aim, a row under its Pose (UI-SPEC 13.3): the combo over its yaw and pitch, which the Pose row has, written together when an eye is chosen.
-  void draw_camera_aim_row(const RigCamera& c, const std::string& prefix, bool locked) {
-    if (!ImGui::BeginTable("##aim", 2, ImGuiTableFlags_SizingStretchProp)) return;
-    ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.46f);
-    ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.54f);
+  /// The place group whose angles are `angles` (its `aim`), or null: what the Aim row under an Angles row looks from.
+  const oi::GroupDesc* place_of(const oi::GroupDesc& angles) {
+    for (const auto& d : client_->settings()->descriptors()) {
+      if (d.group && d.group->kind == oi::GroupKind::Place && d.group->aim == angles.path) return d.group.get();
+    }
+    return nullptr;
+  }
+  /// The group with this path, or null.
+  const oi::GroupDesc* group_at(const std::string& path) {
+    for (const auto& d : client_->settings()->descriptors()) {
+      if (d.group && d.group->path == path) return d.group.get();
+    }
+    return nullptr;
+  }
+
+  /// A row under an Angles row whose place says it points (UI-SPEC 13.3: a camera's, a light's): Aim, the combo over the angles, written together when an eye is
+  /// chosen.
+  void draw_aim_row(const oi::GroupDesc& angles, const oi::GroupDesc& place) {
+    const std::vector<int> at = group_parts(place), turn = group_parts(angles);
+    if (at.size() != 3 || turn.size() < 2) return;
+    const auto view = client_->settings();
+    const auto snap = view->snapshot();
+    bool locked = false;
+    for (int i : turn) locked = locked || setting_locked(view->descriptors()[static_cast<std::size_t>(i)]);
     ImGui::TableNextRow();
     ImGui::TableSetColumnIndex(0);
     ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("Aim");
+    ImGui::TextColored(col::vec(locked ? col::kTextFaint : col::kTextDim), "Aim");
     ImGui::TableSetColumnIndex(1);
-    double yaw = c.rig.yaw, pitch = c.rig.pitch;
+    double yaw = as_number(snap->value(turn[0])), pitch = as_number(snap->value(turn[1]));
+    const oi::Vec3 from{as_number(snap->value(at[0])), as_number(snap->value(at[1])), as_number(snap->value(at[2]))};
     bool engaged = false;
     ImGui::BeginDisabled(locked);
-    if (draw_aim_control("camera-aim", prefix + "yaw", yaw, pitch, {c.rig.x, c.rig.y, c.rig.z}, ImGui::GetContentRegionAvail().x, engaged, false)) {
-      client_->set_together({{prefix + "yaw", yaw}, {prefix + "pitch", pitch}}, [this](const oi::Client::Reply& r) {
+    if (draw_aim_control(angles.path, yaw, pitch, from, ImGui::GetContentRegionAvail().x - ui::reset_button_width(), engaged)) {
+      client_->set_together({{angles.parts[0].second, yaw}, {angles.parts[1].second, pitch}}, [this](const oi::Client::Reply& r) {
         if (!r.ok) notify(r.error, true);
       });
     }
     ImGui::EndDisabled();
-    ImGui::EndTable();
+    if (engaged) engaged_path_ = angles.parts[0].second;
   }
 
-  /// The rig's lights (UI-SPEC 13.3): per light its place (forward, left, up), its beam, with a button to remove it, and under them where it points (the
-  /// Aim control, over the stored yaw and pitch), then Add. Written back as the text it's stored as, as one change.
-  bool draw_lights_control(const oi::ParamDesc& d, const std::string& text, bool locked, bool modified, const oi::Value& reset) {
-    ImGui::PushID(d.path.c_str());
-    const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
-    const float avail = ImGui::GetContentRegionAvail().x - ui::reset_button_width();
-    std::vector<oi::RigLight> lights;
-    bool engaged = false;
-    ImGui::BeginDisabled(locked);
-    if (!oi::parse_lights(text, lights)) {
-      // Not a list it can read: the text, to fix by hand.
-      char buf[512];
-      std::snprintf(buf, sizeof buf, "%s", text.c_str());
-      ImGui::SetNextItemWidth(avail);
-      if (ImGui::InputText("##text", buf, sizeof buf, ImGuiInputTextFlags_EnterReturnsTrue)) set_setting(d.path, oi::Value(std::string(buf)));
-      ImGui::EndDisabled();
-      ui::caption("Not a list of lights: \"x y z yaw pitch beam; x y z yaw pitch beam\".");
-      ImGui::PopID();
-      return ImGui::IsItemHovered();
-    }
-    const float x0 = ImGui::GetCursorPosX();
-    const float full = ImGui::GetContentRegionAvail().x;
-    if (lights.empty()) ui::caption("None.");
-    bool changed = false;
-    int remove = -1;
-    for (std::size_t k = 0; k < lights.size(); ++k) {
-      ImGui::PushID(static_cast<int>(k));
-      oi::RigLight& l = lights[k];
-      // A thin line between one light and the next, then its title with the button to remove it at the right end.
-      if (k > 0) {
+  /// The rig's lights (UI-SPEC 13.3): a block per light, as a camera's card has it (Place, Angles, Aim; then its beam), the last with a button to remove it, and
+  /// Add. The settings are declared like a camera's: the rows are the generic ones.
+  void draw_rig_lights(const std::function<void(const char*, const std::vector<std::string>&, size_t)>& rows) {
+    const auto view = client_->settings();
+    const auto snap = view->snapshot();
+    const int ci = snap->index_of(oi::kRigLights);
+    if (ci < 0) return;
+    const CountControl lights = light_count_control();
+    const int count = lights.count;
+    if (count == 0) ui::caption("None.");
+    for (int n = 1; n <= count; ++n) {
+      ImGui::PushID(n);
+      if (n > 1) {  // a thin line between one light and the next
         const ImVec2 p = ImGui::GetCursorScreenPos();
         ImGui::GetWindowDrawList()->AddLine(ImVec2(p.x, p.y + 3), ImVec2(p.x + ImGui::GetContentRegionAvail().x, p.y + 3), col::kBorder);
         ImGui::Dummy(ImVec2(0, 8));
       }
+      const float x0 = ImGui::GetCursorPosX(), full = ImGui::GetContentRegionAvail().x;
       ImGui::AlignTextToFramePadding();
-      ImGui::TextColored(col::vec(col::kText), "Light %zu", k + 1);
-      ImGui::SameLine(0, 0);
-      ImGui::SetCursorPosX(x0 + full - ImGui::GetFrameHeight());
-      if (ui::icon_button("remove", Icon::Close, nullptr, Tone::Ghost, true, ImGui::GetFrameHeight())) remove = static_cast<int>(k);
-      if (ImGui::IsItemHovered()) ui::tooltip("Remove this light.");
-      // A light that points at an eye keeps pointing at it when it is moved; a custom angle is left as it is.
-      ImGui::PushID("aim");
-      const bool picked_custom = ImGui::GetStateStorage()->GetInt(ImGui::GetID("custom"), 0) != 0;
-      ImGui::PopID();
-      const std::optional<oi::AimAt> pointed = picked_custom ? std::nullopt : oi::aim_target_of({l.x, l.y, l.z}, l.yaw, l.pitch);
-      bool moved = false;
-      // Its rows are a camera's: the label, then the control, in the same two columns.
-      if (ImGui::BeginTable("##light", 2, ImGuiTableFlags_SizingStretchProp)) {
-        ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.46f);
-        ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.54f);
-        auto drag = [&](const char* label, const char* id, double* value, float speed, const char* format, const char* tip) {
-          ImGui::TableNextRow();
-          ImGui::TableNextColumn();
-          ImGui::AlignTextToFramePadding();
-          ImGui::TextColored(col::vec(col::kTextDim), "%s", label);
-          ImGui::TableNextColumn();
-          ImGui::SetNextItemWidth(-FLT_MIN);
-          const bool did = ImGui::DragScalar(id, ImGuiDataType_Double, value, speed, nullptr, nullptr, format);
-          if (ImGui::IsItemActivated()) client_->begin_edit(d.path);
-          if (ImGui::IsItemDeactivated()) client_->end_edit(d.path);
-          if (tip && ImGui::IsItemHovered()) ui::tooltip("%s", tip);
-          engaged = engaged || ImGui::IsItemHovered() || ImGui::IsItemActive();
-          return did;
-        };
-        // Its place is one row, three boxes: forward, left, up.
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextColored(col::vec(col::kTextDim), "Place (x y z, mm)");
-        ImGui::TableNextColumn();
-        {
-          const float gap = ImGui::GetStyle().ItemSpacing.x;
-          const float w = (ImGui::GetContentRegionAvail().x - 2 * gap) / 3;
-          // Forward from the point between the typical corneas' tips, as a camera's is (D527); kept from the centers.
-          double shown_x = l.x - oi::typical_cornea_tip_mm();
-          double* const place[3] = {&shown_x, &l.y, &l.z};
-                    const char* const tips[3] = {"Forward, in mm (the drawing's x).", "Left, in mm (the drawing's y).", "Up, in mm (the drawing's z)."};
-          for (int f = 0; f < 3; ++f) {
-            if (f > 0) ImGui::SameLine(0, gap);
-            ImGui::PushID(f);
-            ImGui::SetNextItemWidth(w);
-            moved = ImGui::DragScalar("##p", ImGuiDataType_Double, place[f], 0.5f, nullptr, nullptr, "%.6g") || moved;
-            if (ImGui::IsItemActivated()) client_->begin_edit(d.path);
-            if (ImGui::IsItemDeactivated()) client_->end_edit(d.path);
-            if (ImGui::IsItemHovered()) ui::tooltip("%s", tips[f]);
-            engaged = engaged || ImGui::IsItemHovered() || ImGui::IsItemActive();
-            ImGui::PopID();
-          }
-          l.x = shown_x + oi::typical_cornea_tip_mm();
-        }
-        changed = drag("Beam", "##beam", &l.beam, 0.25f, "%.4g deg", "The angle about its axis where its intensity is half.") || changed;
-        l.beam = std::clamp(l.beam, 1.0, 89.0);
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextColored(col::vec(col::kTextDim), "Aim");
-        ImGui::TableNextColumn();
-        changed = draw_aim_control("aim", d.path, l.yaw, l.pitch, {l.x, l.y, l.z}, ImGui::GetContentRegionAvail().x, engaged) || changed;
-        ImGui::EndTable();
-      }
-      if (moved && pointed) {
-        const oi::AimAngles a = oi::aim_angles({l.x, l.y, l.z}, oi::aim_place(*pointed));
-        l.yaw = a.yaw;
-        l.pitch = a.pitch;
-      }
-      changed = changed || moved;
+      ImGui::TextColored(col::vec(col::kText), "Light %d", n);
+      draw_remove_button(lights, n, x0, full);
+      const std::string p = oi::light_rig_prefix(n);
+      rows("##light", {p + "x", p + "yaw", p + "beam"}, p.size());
       ImGui::PopID();
     }
-    if (remove >= 0) {
-      lights.erase(lights.begin() + remove);
-      changed = true;
-    }
-    ImGui::SetCursorPosX(x0);
-    const bool at_limit = lights.size() >= static_cast<std::size_t>(oi::kMaxLights);  // the glints have room for an item per light
-    if (at_limit) ImGui::BeginDisabled();
-    if (ui::icon_button("add", Icon::Plus, "Add", Tone::Neutral)) {
-      // A copy of the last one's place and beam, to change: lights usually come in pairs, mirrored. It points at the nearer of the two eyes.
-      oi::RigLight added = lights.empty() ? oi::RigLight{} : lights.back();
-      const oi::RigLight aimed = oi::light_aimed_at_nearest_eye(added.x, added.y, added.z);
-      added.yaw = aimed.yaw;
-      added.pitch = aimed.pitch;
-      lights.push_back(added);
-      changed = true;
-    }
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-      ui::tooltip("%s", ("Adds a light where the last one is, pointing at the nearer eye (the left or the right, as it is placed), with the last one's beam. "
-                         "Greyed while tracking (a setting read when tracking starts): the setting's tooltip says so. A rig has at most " + std::to_string(oi::kMaxLights) +
-                         " lights.").c_str());
-    }
-    if (at_limit) ImGui::EndDisabled();
-    ImGui::EndDisabled();
-    if (changed) set_setting(d.path, oi::Value(oi::lights_text(lights)));
-    const std::string help = "Reset to " + (std::get<std::string>(reset).empty() ? std::string("none") : std::get<std::string>(reset));
-    if (ui::reset_button("##reset", modified && !locked, help.c_str(), ui::reset_spacing(right))) reset_setting(d.path);
-    ImGui::PopID();
-    if (engaged) engaged_path_ = d.path;
-    return engaged;
   }
 
   /// A list of points (UI-SPEC 13.3): the fields' names above, a row of number boxes per point with
@@ -5809,9 +5777,6 @@ class App {
 
   bool draw_setting_control(const oi::ParamDesc& d, const oi::Value& v, bool locked, bool modified, const oi::Value& reset) {
     if (d.group) return draw_group_control(*d.group);
-    if (d.path == oi::kRigLights && std::holds_alternative<std::string>(v)) {
-      return draw_lights_control(d, std::get<std::string>(v), locked, modified, reset);
-    }
     if (d.type == oi::ParamType::Text && !d.points.empty() && std::holds_alternative<std::string>(v)) {
       return draw_points_control(d, std::get<std::string>(v), locked, modified, reset);
     }
@@ -15891,6 +15856,7 @@ class App {
   std::string engaged_path_;  // the setting last hovered or in use in a row (a group's: the part), for previews
   std::set<ImGuiID> groups_drawn_;  // groups drawn this frame, by place (UI-SPEC 13.3)
   int groups_frame_ = -1;
+  std::set<std::string> aim_custom_;  // each Angles group whose Aim is Custom by choice (or by typing the angles), though they match an eye
   std::map<std::string, int> range_last_;  // each range's handle last used: 0 the smallest, 1 the largest
   std::string nudge_path_;   // the slider the arrow keys move ("" for none)
   bool nudging_ = false;     // an arrow-key edit is in progress (logged as one)

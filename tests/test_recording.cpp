@@ -216,7 +216,8 @@ TEST_CASE("a list with an item per light: an eye's columns are the lights that r
   // A light aimed at each eye from in front of it, and one aimed at the point between the eyes from far away: the left eye has lights 1 and 3, the right eye 2 and 3.
   const std::vector<RigLight> lights = {light_aimed_at(40, -40, 10, aim_place(AimAt::LeftEye)), light_aimed_at(40, 40, 10, aim_place(AimAt::RightEye)),
                                         light_aimed_at(300, 0, 80, aim_place(AimAt::Between))};
-  nlohmann::json known = {{"rig.lights", lights_text(lights)}, {"pipeline.glints.blob.search", "model"}, {"pipeline.glints.blob.max_count", 1}};
+  nlohmann::json known = rig_lights_values(lights);
+  known.update({{"pipeline.glints.blob.search", "model"}, {"pipeline.glints.blob.max_count", 1}});
   const SampleTable t(*layout, {"*"}, known);
   for (const char* name : {"left_glints_1_position_x", "left_glints_3_position_y", "left_glints_3_size", "right_glints_2_position_x", "right_glints_3_size"}) CHECK(has_column(t, name));
   for (const char* name : {"left_glints_2_position_x", "left_glints_4_position_x", "right_glints_1_position_x", "right_glints_1_size", "right_glints_4_size"}) CHECK_FALSE(has_column(t, name));
@@ -235,7 +236,7 @@ TEST_CASE("a list with an item per light: an eye's columns are the lights that r
   CHECK(by_nearness.columns()[column_index(by_nearness, "left_glints_2_size")].description.find("item 2") != std::string::npos);
   // The model with no light that reaches an eye knows no light for it either: its columns are max_count's too.
   known["pipeline.glints.blob.search"] = "model";
-  known["rig.lights"] = lights_text({lights[1]});  // only the right eye's light
+  known.update(rig_lights_values({lights[1]}));  // only the right eye's light
   const SampleTable one_eye(*layout, {"*"}, known);
   CHECK(has_column(one_eye, "right_glints_1_position_x"));  // the right eye's light is light 1 here
   CHECK_FALSE(has_column(one_eye, "right_glints_2_position_x"));

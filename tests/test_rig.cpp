@@ -62,18 +62,23 @@ TEST_CASE("rig: the pixel size at the eye comes from the focal length in pixels 
   s.focal_px = CameraRig::focal_px_for(0.0693, 40);
   CHECK_THAT(s.mm_per_px(40), WithinAbs(0.0693, 1e-12));
   CHECK_THAT(eye_view(default_camera_rig(0, 0.07), 0).mm_per_px, WithinAbs(0.07, 1e-12));
-  // The rig's lights read back as written: mm from the point between the eyes, where each points (yaw and pitch, as a camera's) and its beam.
-  std::vector<RigLight> lights;
-  REQUIRE(parse_lights("40 14 24 165 -20 37; 40 -46 24 -165 -20 30", lights));
-  REQUIRE(lights.size() == 2);
-  CHECK(lights[1].y == -46);
-  CHECK(lights[1].beam == 30);
-  CHECK(lights_text(lights) == "40 14 24 165 -20 37; 40 -46 24 -165 -20 30");
-  CHECK_FALSE(parse_lights("1 2", lights));
-  CHECK_FALSE(parse_lights("40 14 24", lights));            // a light has its direction and its beam too
-  CHECK_FALSE(parse_lights("40 14 24 165 -20 0", lights));  // a beam of 1 to 89 degrees
-  CHECK_FALSE(parse_lights("40 14 24 165 -20 90", lights));
-  CHECK_FALSE(parse_lights("40 14 24 165 -20 37 1", lights));
+  // The rig's lights read back as written: mm from the point between the eyes, where each points (yaw and pitch, as a camera's) and its beam; a rig has
+  // as many as rig.lights says, and the settings of the others count for nothing.
+  Settings lit;
+  declare_rig_shared(lit);
+  const std::vector<RigLight> two = {RigLight{.x = 40, .y = 14, .z = 24, .yaw = 165, .pitch = -20, .beam = 37},
+                                     RigLight{.x = 40, .y = -46, .z = 24, .yaw = -165, .pitch = -20, .beam = 30}};
+  CHECK(lit.load_json(rig_lights_values(two), ChangeOrigin::Code).empty());
+  CHECK(rig_shared(*lit.snapshot()).lights == two);
+  CHECK_FALSE(lit.set(light_rig_prefix(2) + "beam", Value{90.0}, ChangeOrigin::Code).empty());  // a beam of 1 to 89 degrees
+  CHECK_FALSE(lit.set(light_rig_prefix(2) + "beam", Value{0.0}, ChangeOrigin::Code).empty());
+  CHECK_FALSE(lit.set(kRigLights, Value{std::int64_t{kMaxLights + 1}}, ChangeOrigin::Code).empty());  // the room the glints have
+  CHECK(lit.set(kRigLights, Value{std::int64_t{1}}, ChangeOrigin::Code).empty());
+  CHECK(rig_shared(*lit.snapshot()).lights == std::vector<RigLight>{two[0]});
+  CHECK(rig_lights(rig_lights_values(two)) == two);
+  CHECK(is_light_rig_path("rig.light1.x"));
+  CHECK_FALSE(is_light_rig_path("rig.lights"));
+  CHECK_FALSE(is_camera_rig_path("rig.light1.x"));
 }
 
 TEST_CASE("rig: the screen's distance is kept from the eyes' centers and shown from the cornea's tip: 600 mm by default") {
@@ -188,18 +193,29 @@ TEST_CASE("rig: what predicts an eye's glints (the fit, the calibrations) takes 
   CHECK(eye_fit::lights_for(rig, 0, view, head, view.rig_camera).size() == 1);
 }
 
-TEST_CASE("rig: a rig has at most kMaxLights lights, the room the glints have") {
-  std::vector<RigLight> lights;
-  std::string text;
-  for (int k = 0; k <= kMaxLights; ++k) {
-    text += (k ? "; " : "") + std::string("40 14 24 165 -20 37");
-    if (k == kMaxLights - 1) {
-      REQUIRE(parse_lights(text, lights));
-      CHECK(lights.size() == static_cast<std::size_t>(kMaxLights));
-    }
-  }
-  CHECK_FALSE(parse_lights(text, lights));  // one more
-  CHECK(lights.size() == static_cast<std::size_t>(kMaxLights));  // unchanged by the refusal
+TEST_CASE("rig: a rig has at most kMaxLights lights, the room the glints have, each declared like a camera's pose") {
+  Settings s;
+  declare_rig_shared(s);
+  const auto last = light_rig_prefix(kMaxLights);
+  CHECK(s.index_of(last + "beam") >= 0);
+  CHECK(s.index_of(light_rig_prefix(kMaxLights + 1) + "x") < 0);
+  CHECK(s.index_of(light_rig_prefix(0) + "x") < 0);  // numbered from 1, as the glints' columns are
+  // The same declared parts as a camera's pose: a place of x, y, z and angles of yaw, pitch, with the place pointing at the angles (the interface's Aim row).
+  const auto descriptors = s.descriptors();
+  const ParamDesc& x = descriptors[static_cast<std::size_t>(s.index_of(light_rig_prefix(1) + "x"))];
+  REQUIRE(x.group);
+  CHECK(x.group->kind == GroupKind::Place);
+  CHECK(x.group->aim == light_rig_prefix(1) + "angles");
+  const ParamDesc& yaw = descriptors[static_cast<std::size_t>(s.index_of(light_rig_prefix(1) + "yaw"))];
+  REQUIRE(yaw.group);
+  CHECK(yaw.group->kind == GroupKind::Angles);
+  CHECK(yaw.group->path == x.group->aim);
+  declare_camera_rig(s, 0);
+  const ParamDesc& cx = s.descriptors()[static_cast<std::size_t>(s.index_of(camera_rig_prefix(0) + "x"))];
+  REQUIRE(cx.group);
+  CHECK(cx.group->kind == GroupKind::Place);
+  CHECK(cx.group->aim == camera_rig_prefix(0) + "angles");
+  CHECK(cx.shown_offset == x.shown_offset);  // both are shown from the same point
 }
 
 TEST_CASE("rig: the interface's aim options are angles: what they fill in, and which one stored angles read as") {
@@ -298,15 +314,16 @@ TEST_CASE("rig: the built-in profiles carry the geometry of their camera type") 
 }
 
 TEST_CASE("rig: what the cameras share is the profile's, and a preview shows what a camera would see") {
+  const std::vector<RigLight> two_lights = {RigLight{.x = 45, .y = 30, .z = -20}, RigLight{.x = 45, .y = -30, .z = -20}};
   {
     Tracker t;
-    t.commands().invoke("settings.set", {{"path", kRigLights}, {"value", "45 30 -20 180 0 37; 45 -30 -20 180 0 37"}});
+    CHECK(t.settings().load_json(rig_lights_values(two_lights), ChangeOrigin::Ui).empty());
     CHECK(rig_shared(*t.settings().snapshot()).lights.size() == 2);
     const auto changes = t.unsaved_changes();
     CHECK(std::find(changes.begin(), changes.end(), std::string(kRigLights)) != changes.end());
     t.commands().invoke("rig.reset");  // as the profile has it: none
     CHECK(rig_shared(*t.settings().snapshot()).lights.empty());
-    t.commands().invoke("settings.set", {{"path", kRigLights}, {"value", "45 30 -20 180 0 37; 45 -30 -20 180 0 37"}});
+    CHECK(t.settings().load_json(rig_lights_values(two_lights), ChangeOrigin::Ui).empty());
   }
   Tracker t;
   CHECK(rig_shared(*t.settings().snapshot()).lights.empty());  // nothing kept on this computer
@@ -428,7 +445,7 @@ TEST_CASE("rig: the settings' snapshot holds the rig, decoded again only when a 
   const Json outputs = t.source_contract()["outputs"];
   CHECK_FALSE(std::any_of(outputs.begin(), outputs.end(), [](const Json& o) { return o["id"] == "oi/model/camera"; }));
   // A part per camera, the lights copied into each.
-  t.settings().set(kRigLights, std::string("40 -14 -24 180 0 37; 40 46 -24 180 0 37"));
+  REQUIRE(t.settings().load_json(rig_lights_values({RigLight{.x = 40, .y = -14, .z = -24}, RigLight{.x = 40, .y = 46, .z = -24}}), ChangeOrigin::Code).empty());
   const auto first = t.settings().snapshot();
   const Rig& rig = first->rig();
   REQUIRE(rig.cameras.size() == 2);
@@ -494,7 +511,8 @@ TEST_CASE("rig: the lights change while tracking; a fit on the glints is forgott
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 10.0));
   // Live (the PI, 2026-11-25): two lights where one was, while frames come.
-  CHECK(t.settings().set("rig.lights", Value{std::string("35 40 -16 180 0 37; 35 -40 -16 180 0 37")}, ChangeOrigin::Code).empty());
+  const std::vector<RigLight> pair = {RigLight{.x = 35, .y = 40, .z = -16}, RigLight{.x = 35, .y = -40, .z = -16}};
+  CHECK(t.settings().load_json(rig_lights_values(pair), ChangeOrigin::Code).empty());
   CHECK(t.settings().snapshot()->rig().shared.lights.size() == 2);
   CHECK(t.settings().set("rig.lights_fixed_to", Value{std::string("world")}, ChangeOrigin::Code).empty());
   CHECK_FALSE(t.settings().snapshot()->rig().shared.lights_head_fixed);
@@ -506,15 +524,15 @@ TEST_CASE("rig: the lights change while tracking; a fit on the glints is forgott
   };
   // Fitted on the pupil alone: it doesn't depend on the lights.
   eye_model_with("pupil");
-  CHECK(t.settings().set("rig.lights", Value{std::string("35 40 -16 180 0 37")}, ChangeOrigin::Ui).empty());
+  CHECK(t.settings().load_json(rig_lights_values({pair[0]}), ChangeOrigin::Ui).empty());
   CHECK(t.models().get(out::ModelEye::kId));
   // Fitted on the pupil-to-glint vector, made with the other lights: forgotten, said in the events.
   eye_model_with("pupil-glint");
-  CHECK(t.settings().set("rig.lights", Value{std::string("35 40 -16 180 0 37; 35 -40 -16 180 0 37")}, ChangeOrigin::Ui).empty());
+  CHECK(t.settings().load_json(rig_lights_values(pair), ChangeOrigin::Ui).empty());
   CHECK_FALSE(t.models().get(out::ModelEye::kId));
   // A source's own change (Code) isn't a person's: nothing is forgotten.
   eye_model_with("pupil-glint");
-  CHECK(t.settings().set("rig.lights", Value{std::string("35 40 -16 180 0 37")}, ChangeOrigin::Code).empty());
+  CHECK(t.settings().load_json(rig_lights_values({pair[0]}), ChangeOrigin::Code).empty());
   CHECK(t.models().get(out::ModelEye::kId));
   t.commands().invoke("tracking.stop");
 }
