@@ -326,10 +326,10 @@ class DpiP4Stage : public Stage {
     size_ = d.require<out::PupilSize>("The pupil's extent, when there's no ellipse.");
     ellipse_ = d.can_use<out::PupilEllipse>("The pupil's shape, when a pupil stage gives one.");
     head_.declare(d, "Where the eye's globe is, for where P4 should be (PLUGINS-SPEC 8.12 part 4).");
-    p4_ = d.provide<out::dpi::P4>("Position and size of P4.");
+    p4_ = d.provide<out::dpi::P4>("Position and size (area, px²) of P4, as a glint's.");
     predicted_ = d.provide<out::dpi::P4Predicted>("Where P4 should be, from P1 and the pupil: where it's searched.");
     signal_ = d.provide<out::dpi::P4P1>("P4 minus P1.");
-    d.overlay({.kind = OverlayMark::Kind::Spot, .output = "dpi/p4", .field = "p4", .size = "size", .color = 0xFF5FD7FFu,
+    d.overlay({.kind = OverlayMark::Kind::Spot, .output = "dpi/p4", .field = "position", .size = "size", .color = 0xFF5FD7FFu,
                .label = "P4"});
     d.overlay({.kind = OverlayMark::Kind::Cross, .output = "dpi/p4_predicted", .field = "position",
                .color = 0xFF5FD799u});
@@ -391,11 +391,11 @@ class DpiP4Stage : public Stage {
       level = work_.level;
     }
     if (!spot.good()) {
-      v.set(p4_, {.p4 = {kNaN, kNaN}, .size = kNaN, .level = level}, spot.status);
+      v.set(p4_, {.position = {kNaN, kNaN}, .size = kNaN, .level = level}, spot.status);
       v.write(signal_, p1_found ? spot.status : (glints.status() == Status::Good || glints.status() == Status::NotMeasured ? Status::Failed : glints.status()));
       return;
     }
-    v.set(p4_, {.p4 = {spot.x, spot.y}, .size = spot.size, .level = level}, Status::Good);
+    v.set(p4_, {.position = {spot.x, spot.y}, .size = spot.area, .level = level}, Status::Good);  // the area, px²: as a glint's
     v.set(signal_, {.p4_p1 = {spot.x - p1_at.x, spot.y - p1_at.y}}, Status::Good);
   }
 
@@ -468,7 +468,7 @@ class DpiCenterStage : public Stage {
       const char* key = to_string(v.eye());
       if (ModelEye m; model && model->values.contains(key) && model_eye(model->values[key], m)) shape_ = m.eye.shape;
     }
-    const Point center = dpi::eye_center_from_p1_p4(p1_at, p4->p4, shape_, purkinje_of_(v.settings));
+    const Point center = dpi::eye_center_from_p1_p4(p1_at, p4->position, shape_, purkinje_of_(v.settings));
     if (!dpi::finite(center)) {  // the lens gives no P4, or P4 − P1 does not turn with the eye: no center from it
       v.write(center_, Status::NotMeasured);
       return;

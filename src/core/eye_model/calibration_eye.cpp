@@ -494,7 +494,7 @@ class EyeModelCalibration : public Calibration {
       for (std::int32_t k = 0; k < g->glints.count; ++k) {
         const auto& it = g->glints.items[static_cast<std::size_t>(k)];
         if (std::isnan(it.position.x) || std::isnan(it.position.y)) continue;
-        const double r = (std::isfinite(it.size) ? it.size / 2 : 0.0) + 2;  // the torsion step's halo
+        const double r = glint_radius(it.size) + 2;  // the torsion step's halo
         masks.push_back({.x = it.position.x, .y = it.position.y, .r2 = r * r});
       }
     }
@@ -549,7 +549,7 @@ class EyeModelCalibration : public Calibration {
       for (std::int32_t k = 0; k < g->glints.count; ++k) {
         const auto& it = g->glints.items[static_cast<std::size_t>(k)];
         if (std::isnan(it.position.x) || std::isnan(it.position.y)) continue;
-        const double r = (std::isfinite(it.size) ? it.size / 2 : 0.0) + 2;  // the torsion step's halo
+        const double r = glint_radius(it.size) + 2;  // the torsion step's halo
         masks.push_back({.x = it.position.x, .y = it.position.y, .r2 = r * r});
         mask_json.push_back({it.position.x, it.position.y, r * r});
       }
@@ -2070,7 +2070,7 @@ class EyeModelCalibration : public Calibration {
         for (std::int32_t k = 0; k < g->glints.count; ++k) {
           const auto& it = g->glints.items[static_cast<std::size_t>(k)];
           if (std::isnan(it.position.x) || std::isnan(it.position.y)) continue;
-          const double r = (std::isfinite(it.size) ? it.size / 2 : 0.0) + 2;  // the torsion step's halo
+          const double r = glint_radius(it.size) + 2;  // the torsion step's halo
           out.masks.push_back({.x = it.position.x, .y = it.position.y, .r2 = r * r});
         }
       }

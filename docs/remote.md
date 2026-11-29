@@ -308,7 +308,8 @@ The Python client asks for `delta-zstd` when it can read zstd (Python 3.14, or
 
 A named object `openiris2_samples` (`/openiris2_samples` on POSIX), version 2, self-describing: a
 64-byte header, a table of field names (64 bytes each, named like the samples file's columns), and
-a ring of records, one float64 per field. The fields are the default outputs above (the writer can
+a ring of records, one float64 per field, room for 512 in each (`max_fields` in the header, `OI2_MAX_FIELDS`: the glints of a rig's lights, up to 32 in each
+eye, are three columns each). The fields are the default outputs above (the writer can
 be given others). A status is a number: 0 not measured, 1 good, 2 no pupil, 3 blink, 4 out of ROI,
 5 failed, 6 no face, 7 cut short, 100 not tracked; NaN when not measured. The layout is in
 [openiris2_shm.h](../clients/c/openiris2_shm.h) and [shm.hpp](../src/remote/include/openiris/shm.hpp).

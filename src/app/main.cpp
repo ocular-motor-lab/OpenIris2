@@ -25,6 +25,7 @@
 #include <iterator>
 #include <limits>
 #include <map>
+#include <numbers>
 #include <set>
 #include <mutex>
 #include <optional>
@@ -5701,6 +5702,8 @@ class App {
       changed = true;
     }
     ImGui::SetCursorPosX(x0);
+    const bool at_limit = lights.size() >= static_cast<std::size_t>(oi::kMaxLights);  // the glints have room for an item per light
+    if (at_limit) ImGui::BeginDisabled();
     if (ui::icon_button("add", Icon::Plus, "Add", Tone::Neutral)) {
       // A copy of the last one's place and beam, to change: lights usually come in pairs, mirrored. It points at the nearer of the two eyes.
       oi::RigLight added = lights.empty() ? oi::RigLight{} : lights.back();
@@ -5711,9 +5714,11 @@ class App {
       changed = true;
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-      ui::tooltip("%s", "Adds a light where the last one is, pointing at the nearer eye (the left or the right, as it is placed), with the last one's beam. "
-                        "Greyed while tracking (a setting read when tracking starts): the setting's tooltip says so.");
+      ui::tooltip("%s", ("Adds a light where the last one is, pointing at the nearer eye (the left or the right, as it is placed), with the last one's beam. "
+                         "Greyed while tracking (a setting read when tracking starts): the setting's tooltip says so. A rig has at most " + std::to_string(oi::kMaxLights) +
+                         " lights.").c_str());
     }
+    if (at_limit) ImGui::EndDisabled();
     ImGui::EndDisabled();
     if (changed) set_setting(d.path, oi::Value(oi::lights_text(lights)));
     const std::string help = "Reset to " + (std::get<std::string>(reset).empty() ? std::string("none") : std::get<std::string>(reset));
@@ -14962,6 +14967,8 @@ class App {
       dl->AddText(ImVec2(at.x + 1, at.y - ts.y * 0.5f + 1), shadow, label.c_str());
       dl->AddText(ImVec2(at.x, at.y - ts.y * 0.5f), color, label.c_str());
     };
+    // A spot's size field says a diameter in px, or an area in px² (the glints'): the diameter of the disk with that area.
+    auto diameter_of = [](const oi::FieldDef* fd, double v) { return fd && fd->units == "px²" ? 2.0 * std::sqrt(v / std::numbers::pi) : v; };
     // A spot: a ring the reflection's size (at least a few px), and its label beside it.
     auto spot = [&](oi::Point p, double diameter) {
       if (std::isnan(p.x) || std::isnan(p.y)) return;
@@ -14986,7 +14993,7 @@ class App {
       std::memcpy(&count, value->data + list->offset + list->count_offset, sizeof count);
       for (int i = 0; i < std::min<int>(count, list->capacity); ++i) {
         const std::byte* item = value->data + list->offset + list->data_offset + static_cast<std::size_t>(i) * list->item_size;
-        spot(point_at(item, *f), item_size ? double_at(item, *item_size) : oi::kNaN);
+        spot(point_at(item, *f), item_size ? diameter_of(item_size, double_at(item, *item_size)) : oi::kNaN);
       }
       return;
     }
@@ -15010,7 +15017,7 @@ class App {
       return;
     }
     if (kind == "spot") {
-      spot(point_at(value->data, *f), number_of(m.value("size", "")));
+      spot(point_at(value->data, *f), diameter_of(m.contains("size") ? oi::find_field(*def, m.value("size", "")) : nullptr, number_of(m.value("size", ""))));
     } else if (kind == "cross") {
       const oi::Point p = point_at(value->data, *f);
       if (std::isnan(p.x) || std::isnan(p.y)) return;

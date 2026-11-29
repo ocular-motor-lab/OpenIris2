@@ -1,5 +1,6 @@
 #include "openiris/calibration_background.hpp"
 #include "openiris/euler.hpp"
+#include "openiris/glint_pattern.hpp"
 #include "openiris/monitor.hpp"
 #include "openiris/sample_codec.hpp"
 #include "openiris/component_catalog.hpp"
@@ -1892,7 +1893,7 @@ Json Tracker::cameras_iris() {
           for (std::int32_t k = 0; k < g->glints.count; ++k) {
             const auto& it = g->glints.items[static_cast<std::size_t>(k)];
             if (std::isnan(it.position.x) || std::isnan(it.position.y)) continue;
-            const double r = (std::isfinite(it.size) ? it.size / 2 : 0.0) + 2;  // the torsion step's halo
+            const double r = glint_radius(it.size) + 2;  // the torsion step's halo
             glints.push_back({.x = it.position.x, .y = it.position.y, .r2 = r * r});
           }
         }

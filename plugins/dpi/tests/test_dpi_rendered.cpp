@@ -187,7 +187,7 @@ TEST_CASE("dpi on rendered eyes: the tracker with its profile follows P1 and P4"
       const Point p1_at = glints_center(*glints);   // P1: the pattern's center, the mean of the lights' reflections
       const double ep = std::hypot(pupil->center.x - truth.pupil_x, pupil->center.y - truth.pupil_y);
       const double e1 = std::hypot(p1_at.x - pattern.p1.x, p1_at.y - pattern.p1.y);
-      const double e4 = nearest_p4(truth, p4->p4);
+      const double e4 = nearest_p4(truth, p4->position);
       INFO("pupil " << ep << " px, P1 " << e1 << " px, P4 " << e4 << " px from the truth");
       CHECK(ep < 1.0);
       CHECK(e1 < 0.5);
@@ -564,7 +564,7 @@ TEST_CASE("dpi on the goggles' rendered eyes, tracked: P1 and P4 found where the
       CHECK(e4p < 0.5);
       worst4_predicted = std::max(worst4_predicted, e4p);
       if (p4.good()) {
-        const double e4 = nearest_p4(truth, p4->p4);
+        const double e4 = nearest_p4(truth, p4->position);
         CHECK(e4 < 1.0);
         worst4 = std::max(worst4, e4);
         ++compared4;
@@ -694,8 +694,8 @@ class DpiRegression : public GazeRegression {
     }
     const auto p = s.get(p4_, view);
     if (!good(p, quality)) return false;
-    x.push_back(p->p4.x);
-    x.push_back(p->p4.y);
+    x.push_back(p->position.x);
+    x.push_back(p->position.y);
     return true;
   }
 

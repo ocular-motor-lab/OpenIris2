@@ -9,6 +9,7 @@
 #include <limits>
 #include <numbers>
 #include <random>
+#include <set>
 
 #include "dpi.hpp"
 #include "glint_as_p1.hpp"
@@ -20,6 +21,7 @@
 #include "openiris/pipeline.hpp"
 #include "openiris/plugin_loader.hpp"
 #include "openiris/profiles.hpp"
+#include "openiris/recording.hpp"
 #include "openiris/rig.hpp"
 #include "openiris/source.hpp"
 #include "openiris/synthetic.hpp"
@@ -657,12 +659,15 @@ TEST_CASE("the DPI stages run as a pipeline and write their outputs") {
 
   const auto p4 = sample->read<out::dpi::P4>(view);
   REQUIRE(p4.good());
-  REQUIRE(distance(p4->p4.x, p4->p4.y, s.p4_x, s.p4_y) < 0.08);
+  REQUIRE(distance(p4->position.x, p4->position.y, s.p4_x, s.p4_y) < 0.08);
   CHECK(p4->level == Approx(s.pupil_level + 20.0).margin(0.5));  // P4's level, as the Eyes tab's zoom draws it: the pupil's average plus the setting's default
+  // Its size is an area, px² of the frame, as a glint's: a spot 1 to 6 px across (the diameters the stage's own spot is checked to above) is π/4 of that squared.
+  CHECK(p4->size > std::numbers::pi / 4 * 1.0);
+  CHECK(p4->size < std::numbers::pi / 4 * 36.0);
   const auto signal = sample->read<out::dpi::P4P1>(view);
   REQUIRE(signal.good());
-  REQUIRE(signal->p4_p1.x == p4->p4.x - p1_at.x);
-  REQUIRE(signal->p4_p1.y == p4->p4.y - p1_at.y);
+  REQUIRE(signal->p4_p1.x == p4->position.x - p1_at.x);
+  REQUIRE(signal->p4_p1.y == p4->position.y - p1_at.y);
 }
 
 TEST_CASE("P4's level is given on a frame with no P4, where the zoom on it is most wanted; not without a pupil or P1") {
@@ -677,7 +682,7 @@ TEST_CASE("P4's level is given on a frame with no P4, where the zoom on it is mo
     const auto p4 = sample->read<out::dpi::P4>(view);
     CHECK(p4.status() == Status::Failed);
     CHECK(p4->level == Approx(s.pupil_level + 20.0).margin(0.5));
-    CHECK(std::isnan(p4->p4.x));
+    CHECK(std::isnan(p4->position.x));
   }
   {
     Scene s;
@@ -731,7 +736,7 @@ TEST_CASE("P4 is searched in the pupil step's ellipse") {
   CHECK(ellipse->ellipse.minor == Approx(2 * s.pupil_b).margin(1.0));
   const auto p4 = sample->read<out::dpi::P4>(view);
   REQUIRE(p4.good());
-  REQUIRE(distance(p4->p4.x, p4->p4.y, s.p4_x, s.p4_y) < 0.08);
+  REQUIRE(distance(p4->position.x, p4->position.y, s.p4_x, s.p4_y) < 0.08);
 }
 
 TEST_CASE("P4 needs the glints (P1 is the center of their pattern) and a pupil before it: the layout check says so") {
@@ -831,6 +836,40 @@ TEST_CASE("the DPI rig profile's stages fit together, with Ryan's settings") {
   CHECK(std::find(columns.begin(), columns.end(), "right_dpi_p4_p1_y") != columns.end());
 }
 
+TEST_CASE("the DPI profiles record P4 and its signal, not where P4 was expected: that one is the Recording's to tick") {
+  // dpi/p4_predicted is worked out from P1, the pupil and the eye model, all of which a recording has, and it is there to be drawn: so the profiles' record list leaves it out,
+  // and the Recording's list of outputs shows it unchecked. A list that takes everything has it too.
+  load_plugins();
+  const Pipeline1 pl(kDpiStages);
+  const auto names_of = [&](const std::vector<std::string>& list) {
+    const SampleTable table(*pl.layout, list, pl.settings.to_json());  // named: its columns are read from it
+    std::set<std::string> names;
+    for (const Column& c : table.columns()) names.insert(c.name);
+    return names;
+  };
+  for (const char* name : {"Synthetic DPI rig (basic)", "Synthetic DPI rig (realistic)", "DPI binocular rig"}) {
+    INFO(name);
+    const auto& profiles = built_in_profiles();
+    const auto it = std::find_if(profiles.begin(), profiles.end(), [&](const Json& p) { return p["name"] == name; });
+    REQUIRE(it != profiles.end());
+    REQUIRE(validate_profile(*it).empty());
+    const std::vector<std::string> list = (*it)["record"]["outputs"].get<std::vector<std::string>>();
+    CHECK_FALSE(record_list_has(list, "dpi/p4_predicted"));
+    CHECK(record_list_names(list, "dpi/p4"));
+    CHECK(record_list_names(list, "dpi/p4_p1"));
+    CHECK(record_list_has(list, "oi/glints"));  // the core's, by its prefix
+    const auto recorded = names_of(list);
+    for (const char* column : {"left_dpi_p4_position_x", "left_dpi_p4_size", "left_dpi_p4_level", "left_dpi_p4_p1_x", "left_glints_1_position_x", "right_pupil_center_x"}) {
+      CHECK(recorded.count(column) == 1);
+    }
+    CHECK(recorded.count("left_dpi_p4_predicted_position_x") == 0);
+    CHECK(recorded.count("left_dpi_p4_predicted_search") == 0);
+  }
+  // Ticked in (or a list that takes everything), it is there: nothing about the output stops it.
+  CHECK(names_of({"*"}).count("left_dpi_p4_predicted_position_x") == 1);
+  CHECK(names_of({"oi/*", "dpi/p4", "dpi/p4_predicted"}).count("left_dpi_p4_predicted_position_x") == 1);
+}
+
 TEST_CASE("synthetic eyes with P4: the DPI profile's stages follow the truth as the eyes move") {
   // The settings of the plugin's profile, so this checks them too.
   load_plugins();  // the profiles come with the dpi plugin's module
@@ -885,7 +924,7 @@ TEST_CASE("synthetic eyes with P4: the DPI profile's stages follow the truth as 
     REQUIRE(signal.good());
     max_pupil = std::max(max_pupil, distance(pupil->center.x, pupil->center.y, truth.centroid_x, truth.centroid_y));
     const double e1 = distance(p1_at.x, p1_at.y, truth.glint_x, truth.glint_y);
-    const double e4 = distance(p4->p4.x, p4->p4.y, truth.p4_x, truth.p4_y);
+    const double e4 = distance(p4->position.x, p4->position.y, truth.p4_x, truth.p4_y);
     max_p1 = std::max(max_p1, e1);
     max_p4 = std::max(max_p4, e4);
     sum_p1 += e1;

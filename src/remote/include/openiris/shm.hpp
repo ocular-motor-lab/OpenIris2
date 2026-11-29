@@ -54,7 +54,9 @@ struct ShmHeader {
 
 static_assert(sizeof(ShmHeader) == 64, "shared-memory header layout");
 inline constexpr std::size_t kShmNameSize = 64;
-inline constexpr std::uint32_t kShmMaxFields = 256;
+/// The room a record has, in fields. Wide enough for the glints of a rig with the most lights an eye can have (kMaxLights items of three columns each, in each eye)
+/// beside the other outputs; a stream with more columns is cut here (`field_count` says how many are in use).
+inline constexpr std::uint32_t kShmMaxFields = 512;
 
 /// Writes every published sample to shared memory while it exists: the outputs asked for (default:
 /// the default stream outputs), as numbers.

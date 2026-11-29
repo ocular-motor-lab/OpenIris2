@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cmath>
+#include <numbers>
 #include <span>
 
 #include "openiris/outputs.hpp"
@@ -24,7 +25,7 @@ struct PatternSpot {
 
 struct PatternMatch {
   /// Per light (the order of the predictions): the spot it is matched to (an index into the spots given), -1: none.
-  std::array<int, kMaxGlints> spot_of_light{};
+  std::array<int, kMaxLights> spot_of_light{};
   int matched = 0;           ///< How many lights have a spot.
   Point shift{0.0, 0.0};     ///< px: where the pattern is from where the model has it, as fitted (zero when it did not move).
   Point center{kNaN, kNaN};  ///< The mean of the matched spots; NaN when none.
@@ -42,8 +43,11 @@ struct PatternMatch {
 /// light alone needs a strong spot within the gate, several lights need a strong spot, and a pattern shifted by more than a quarter of the gate needs two (a shift
 /// that two lights agree on is evidence, one that a single glint and a speck agree on is clutter's). Of the ways to lay it the one with the most strong spots wins,
 /// the least shift and the closest fit among equals, and a long shift or a loose fit can outweigh a strong spot (the score). Returns no match (`matched` 0) when none
-/// rests on a strong spot. At most kMaxGlints lights.
+/// rests on a strong spot. At most kMaxLights lights.
 [[nodiscard]] PatternMatch match_pattern(std::span<const Point> predicted, std::span<const PatternSpot> spots, double gate_px, double shift_weight = 1.0);
+
+/// The radius of a glint's reflection, px, from its `size` (its area, px², oi/glints): √(area / π), a disk's. 0 when it isn't known. What a mask round the glint is made from.
+[[nodiscard]] inline double glint_radius(double area) { return std::isfinite(area) && area > 0 ? std::sqrt(area / std::numbers::pi) : 0.0; }
 
 /// The first glint of an eye, for a step that wants one: the first slot that has one. The slots aren't packed: with the lights known, slot k is light k and a light
 /// whose glint wasn't found leaves its slot NaN, so the first with a glint may be a later light's; with no light known, the slots are the bright spots by nearness

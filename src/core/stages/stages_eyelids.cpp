@@ -35,6 +35,7 @@
 #include "openiris/calibration.hpp"
 #include "openiris/euler.hpp"
 #include "openiris/eye_model.hpp"
+#include "openiris/glint_pattern.hpp"
 #include "openiris/globe.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/rig.hpp"
@@ -417,13 +418,13 @@ class EyelidsEdgesStage : public Stage {
     ero_.resize(static_cast<std::size_t>(nr));
     colmean_.resize(static_cast<std::size_t>(bh * kColumns));
     // Glints: boxes filled with the row's darkest pixel, so they aren't taken for skin.
-    std::array<Rect, 8> glints{};
+    std::array<Rect, kMaxLights> glints{};
     int n_glints = 0;
     if (const auto g = v.get(glints_); g.good()) {
-      for (int i = 0; i < g->glints.count && i < 8; ++i) {
+      for (int i = 0; i < g->glints.count && i < kMaxLights; ++i) {
         const auto& gi = g->glints.items[static_cast<std::size_t>(i)];
         if (!std::isfinite(gi.position.x)) continue;
-        const int r = static_cast<int>(std::ceil(std::isfinite(gi.size) ? gi.size : 5.0)) + 2;
+        const int r = static_cast<int>(std::ceil(std::isfinite(gi.size) ? 2 * glint_radius(gi.size) : 5.0)) + 2;
         glints[static_cast<std::size_t>(n_glints++)] = Rect{static_cast<int>(gi.position.x) - r,
                                                             static_cast<int>(gi.position.y) - r, 2 * r + 1, 2 * r + 1};
       }

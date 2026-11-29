@@ -134,6 +134,40 @@ TEST_CASE("rig: a light points as a camera does, and a light added by hand is ai
   }
 }
 
+TEST_CASE("rig: a light reaches an eye when the eye is within its beam; an eye's lights are those, in the rig's order") {
+  // One light aimed at each eye from in front of it, and one aimed at the point between the eyes from far away.
+  const std::vector<RigLight> lights = {light_aimed_at(40, -40, 10, aim_place(AimAt::LeftEye)), light_aimed_at(40, 40, 10, aim_place(AimAt::RightEye)),
+                                        light_aimed_at(300, 0, 80, aim_place(AimAt::Between))};
+  CHECK(light_angle_to(lights[0], aim_place(AimAt::LeftEye)) < 1e-6);  // aimed at it
+  CHECK(light_angle_to(lights[0], aim_place(AimAt::RightEye)) > 45.0);
+  CHECK(lights_reaching(lights, 0) == std::vector<int>{0, 2});  // the left eye: its own light and the far one; the right eye's light is outside its beam
+  CHECK(lights_reaching(lights, 1) == std::vector<int>{1, 2});
+  // The beam is the edge: the angle where the intensity is half.
+  std::vector<RigLight> edge = {lights[0]};
+  const double angle = light_angle_to(edge[0], usual_eye_places()[1]);  // the eye's center, where the rig expects it
+  edge[0].beam = angle - 0.1;
+  CHECK(lights_reaching(edge, 1).empty());
+  edge[0].beam = angle + 0.1;
+  CHECK(lights_reaching(edge, 1) == std::vector<int>{0});
+  // None, and the numbers are the lights' own, not their order among those that reach: the first light of the right eye above is light 1.
+  CHECK(lights_reaching({}, 0).empty());
+  CHECK(lights_reaching(lights, 1).front() == 1);
+}
+
+TEST_CASE("rig: a rig has at most kMaxLights lights, the room the glints have") {
+  std::vector<RigLight> lights;
+  std::string text;
+  for (int k = 0; k <= kMaxLights; ++k) {
+    text += (k ? "; " : "") + std::string("40 14 24 165 -20 37");
+    if (k == kMaxLights - 1) {
+      REQUIRE(parse_lights(text, lights));
+      CHECK(lights.size() == static_cast<std::size_t>(kMaxLights));
+    }
+  }
+  CHECK_FALSE(parse_lights(text, lights));  // one more
+  CHECK(lights.size() == static_cast<std::size_t>(kMaxLights));  // unchanged by the refusal
+}
+
 TEST_CASE("rig: the interface's aim options are angles: what they fill in, and which one stored angles read as") {
   const Vec3 at{.x = 40, .y = -46, .z = 24};
   // Each option is the yaw and pitch that point from the place at the typical head's left eye, right eye, or the point between the eyes.

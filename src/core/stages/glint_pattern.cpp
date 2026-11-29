@@ -15,7 +15,7 @@ PatternMatch settle(std::span<const Point> predicted, std::span<const PatternSpo
   // Once the pattern is shifted as a whole, a light's spot is where the model's arrangement puts it, to within how well the model knows the arrangement (a quarter
   // of the search size): far tighter than the search, or any bright spot near a light that has none would be taken for its glint.
   const double residual = 0.25 * gate;
-  const std::size_t lights = std::min<std::size_t>(predicted.size(), kMaxGlints);
+  const std::size_t lights = std::min<std::size_t>(predicted.size(), kMaxLights);
   struct Pair {
     double d2;
     std::size_t light, spot;
@@ -136,7 +136,7 @@ PatternMatch match_pattern(std::span<const Point> predicted, std::span<const Pat
   };
   consider({0.0, 0.0});
   // The shifts the pairs of a light and a spot say.
-  const std::size_t lights = std::min<std::size_t>(predicted.size(), kMaxGlints);
+  const std::size_t lights = std::min<std::size_t>(predicted.size(), kMaxLights);
   for (std::size_t k = 0; k < lights; ++k) {
     if (!known(predicted[k])) continue;
     for (const PatternSpot& s : spots) {
