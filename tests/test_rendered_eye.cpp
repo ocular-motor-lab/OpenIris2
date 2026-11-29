@@ -1547,7 +1547,7 @@ TEST_CASE("rendered eyes: a look darkens the sclera, dims and flattens the iris,
     for (int y = 0; y < h; ++y) {
       for (int x = 0; x < w; ++x) {
         const double dx = x - t.pupil_x, dy = y - t.pupil_y, r = std::hypot(dx, dy) / iris_radius;
-        if (r < r0 || r > r1 || std::abs(std::atan2(std::abs(dy), std::abs(dx))) > 25.0 * M_PI / 180.0) continue;
+        if (r < r0 || r > r1 || std::abs(std::atan2(std::abs(dy), std::abs(dx))) > 25.0 * kPi / 180.0) continue;
         v.push_back(px[static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)]);
       }
     }
