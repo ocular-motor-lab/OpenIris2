@@ -171,10 +171,13 @@ TEST_CASE("rig: what predicts an eye's glints (the fit, the calibrations) takes 
   rig.cameras.resize(1);
   rig.shared.lights = lights;
   rig.cameras[0].lights = lights;
-  const EyeView view = eye_view(rig.camera(0), 0);
+  EyeView view = eye_view(rig.camera(0), 0);
+  view.camera = 0;
+  EyeView right_view = eye_view(rig.camera(0), 1);
+  right_view.camera = 0;
   const Pose head;
-  const std::vector<Vec3> left = lights_for(rig, 0, view, head, view.rig_camera);
-  const std::vector<Vec3> right = lights_for(rig, 1, eye_view(rig.camera(0), 1), head, view.rig_camera);
+  const std::vector<Vec3> left = eye_fit::lights_for(rig, 0, view, head, view.rig_camera);
+  const std::vector<Vec3> right = eye_fit::lights_for(rig, 1, right_view, head, view.rig_camera);
   CHECK(left.size() == 2);   // lights 1 and 3
   CHECK(right.size() == 2);  // lights 2 and 3
   CHECK_THAT(left[0].y, WithinAbs(-40, 1e-9));
@@ -182,7 +185,7 @@ TEST_CASE("rig: what predicts an eye's glints (the fit, the calibrations) takes 
   // No light reaches the eye: a light at the camera, as with no lights.
   rig.cameras[0].lights = {lights[1]};
   rig.shared.lights = {lights[1]};
-  CHECK(lights_for(rig, 0, view, head, view.rig_camera).size() == 1);
+  CHECK(eye_fit::lights_for(rig, 0, view, head, view.rig_camera).size() == 1);
 }
 
 TEST_CASE("rig: a rig has at most kMaxLights lights, the room the glints have") {
