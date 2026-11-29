@@ -1465,13 +1465,12 @@ RIG
       …
   Camera 1 · sees the left eye · sensor 640 × 480  …
   Eyes and lights
-    1 light   [+ Add light] [× Remove light]
-    Light 1
+    Light 1                                              ×
       Place (x y z, mm)        40   14   24
       Angles (yaw pitch, deg)  165  −20
       Aim          [ At the left eye ▾ ]
       Beam         37 deg
-    [+ Add]
+
   Screen  …
 
 CALIBRATION
@@ -1582,7 +1581,7 @@ Settings view follows.
   change). It's stored as that text, which is what profiles, scripts and the
   remote API see. No setting declares one now: the rig's lights are a list of their own (the next item). [D374](../decisions/374-profiles-no-longer-choose-the-adjust.md)
 - **The rig's lights** are drawn as the cameras are, from the same declarations: per light a block with the rows a camera's card has, **Place (x y z, mm)**, **Angles (yaw pitch,
-  deg)** and **Aim**, then its **Beam**. How many there are is changed as the cameras' count is, by one control (`draw_count_buttons`): the count in words, then **Add light** and **Remove light** (one added is the last, the last is the one removed, the others keep their numbers), greyed at the limits (0 to 32 lights; the cameras' type's own), and where the count's setting can't change now (its declared `live`: the cameras', read when tracking starts; the lights', not while recording), the tooltip saying why. Adding a light puts it where the last one is, pointing at the nearer eye, with the last one's beam. A camera's card has the same three rows (its angles have the roll too). Place and Angles
+  deg)** and **Aim**, then its **Beam**. How many there are is changed alike for both (`CountControl`): **Add camera** and **Add light** on one row near the top of the Rig, and a Close icon at the top right of each camera's and light's card (*Remove this camera.*, *Remove this light.*) that is live only on the last (one added is the last, the last is the one removed, the others keep their numbers). Both are greyed at the limits (0 to 32 lights; the cameras' type's own) and where the count's setting can't change now (its declared `live`: the cameras', read when tracking starts; the lights', not while recording), the tooltip saying why. Adding a light puts it where the last one is, pointing at the nearer eye, with the last one's beam. A camera's card has the same three rows (its angles have the roll too). Place and Angles
   are groups (below) over the declared settings, so their limits, units, locks, resets and the forward distance shown from the typical cornea's tip are the declarations'; the
   boxes have bare numbers and the label says what they are. The Aim row is one control (`draw_aim_control`) under any Angles row whose Place names it (`GroupDesc::aim`): a choice of *At the left eye*, *At the right eye*, *At the
   point between the eyes* and *Custom angle* over the yaw and pitch of the row above, which is always visible. Choosing an eye writes the yaw and pitch that point at it from the place; typing the
@@ -1680,8 +1679,8 @@ ADD    [ Sources | Tracking | Calibration | Analysis | Sinks ]
 WHOLE FRAME ─────────────────────────────────────────────────────
 Face (MediaPipe)        The face, its landmarks and the head's…[+ Add]
 EYE IMAGE ───────────────────────────────────────────────────────
-Iris size (typed in)    Pixel size from the iris's width         [+ Add]
-‹component›                Needs ‹input› first: add ‹step›          [+ Add]  (greyed)
+Iris size (typed in)    Pixel size from the iris's width     
+‹component›                Needs ‹input› first: add ‹step›        (greyed)
 ▸ In use: add another
 ```
 

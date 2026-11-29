@@ -3705,39 +3705,111 @@ class App {
   /// The rig's cameras (PLUGINS-SPEC 8.15): the camera type (one for all of them, the profile's), and how many there are (one added is the
   /// last and takes the declared default camera; the last is the one removed; the type has its own limits). Not while tracking, nor
   /// while a file plays: its cameras are the file's.
-  /// How many cameras or lights there are, and the buttons that change it (UI-SPEC 13.3): the count in words, then *Add <noun>* and *Remove <noun>*, which add one
-  /// at the end and remove the last (the others keep their numbers). Greyed where `can_edit` is false (`why_not` says why, in the tooltip), at the limits, and
-  /// while the count's setting can't change (what the engine is doing: the declaration's `live`, which `can_edit` has already taken into account).
-  void draw_count_buttons(const char* noun, int count, int fewest, int most, bool can_edit, const std::string& why_not, const std::string& at_most_tip,
-                          const std::string& at_least_tip, const std::string& add_tip, const std::string& remove_tip, const std::function<void()>& add,
-                          const std::function<void()>& remove) {
-    const std::string name = noun, plural = name + "s";
-    ImGui::PushID(noun);
-    ImGui::Text("%d %s", count, count == 1 ? name.c_str() : plural.c_str());
-    if (ui::icon_button("add", Icon::Plus, ("Add " + name).c_str(), Tone::Neutral, can_edit && count < most)) add();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-      ui::tooltip("%s", !why_not.empty() ? why_not.c_str() : count >= most ? at_most_tip.c_str() : add_tip.c_str());
+  /// What changes how many cameras or lights there are (UI-SPEC 13.3), one shape for both: the limits, whether it can be done now and if not why, the tooltips,
+  /// and what adding and removing do. One is added at the end and the last is removed (the others keep their numbers).
+  struct CountControl {
+    std::string noun;  // "camera", "light"
+    int count = 0, fewest = 0, most = 0;
+    bool can_edit = false;  // the engine's state, the declaration's `live`, a file playing
+    std::string why_not, at_most_tip, at_least_tip, add_tip, remove_tip;
+    std::function<void()> add, remove;
+  };
+  CountControl camera_count_control() {
+    CountControl c;
+    c.noun = "camera";
+    const auto snap = client_->settings()->snapshot();
+    if (const int i = snap->index_of(oi::kRigCameras); i >= 0) {
+      if (const auto* n = std::get_if<std::int64_t>(&snap->value(i))) c.count = static_cast<int>(*n);
     }
-    ImGui::SameLine();
-    if (ui::icon_button("remove", Icon::Close, ("Remove " + name).c_str(), Tone::Neutral, can_edit && count > fewest)) remove();
+    const auto described = client_->query("source.describe");
+    const oi::Json type = described ? described->value("camera_type", oi::Json::object()) : oi::Json::object();
+    const std::string title = type.value("title", std::string());
+    c.fewest = type.value("min_cameras", 1);
+    c.most = type.value("max_cameras", oi::kMaxCameras);
+    const bool playing = !stats_.playback.empty();
+    c.can_edit = idle() && !busy_ && !playing;
+    c.why_not = playing ? "A file is playing: its cameras are the file's." : !idle() ? "Stop tracking to change the cameras." : std::string();
+    c.at_most_tip = title + " has at most " + std::to_string(c.most) + (c.most == 1 ? " camera." : " cameras.");
+    c.at_least_tip = title + " has at least " + std::to_string(c.fewest) + (c.fewest == 1 ? " camera." : " cameras.");
+    c.add_tip = "Adds camera " + std::to_string(c.count) + ", the last, as the default camera: 50 mm from its eye's center, through a mirror.";
+    c.remove_tip = "Remove this camera.";
+    const int count = c.count;
+    c.add = [this, count] { (void)run("settings.set", {{"path", oi::kRigCameras}, {"value", count + 1}}); };
+    c.remove = [this, count] { (void)run("settings.set", {{"path", oi::kRigCameras}, {"value", count - 1}}); };
+    return c;
+  }
+  CountControl light_count_control() {
+    CountControl c;
+    c.noun = "light";
+    const auto view = client_->settings();
+    const auto snap = view->snapshot();
+    const int ci = snap->index_of(oi::kRigLights);
+    if (ci < 0) return c;
+    const oi::ParamDesc& d = view->descriptors()[static_cast<std::size_t>(ci)];
+    c.count = static_cast<int>(as_number(snap->value(ci)));
+    c.fewest = 0;
+    c.most = oi::kMaxLights;
+    const bool playing = !stats_.playback.empty();
+    c.can_edit = !setting_locked(d) && !busy_ && !playing;
+    c.why_not = playing ? "A file is playing: its lights are the file's." : lock_note(d);
+    c.at_most_tip = "A rig has at most " + std::to_string(oi::kMaxLights) + " lights (the glints have room for an item per light).";
+    c.at_least_tip = "There is no light to remove.";
+    c.add_tip = "Adds light " + std::to_string(c.count + 1) + ", the last, where the last one is, pointing at the nearer eye, with the last one's beam.";
+    c.remove_tip = "Remove this light.";
+    const int count = c.count;
+    c.add = [this, snap, count] {
+      // A copy of the last one's place and beam, to change: lights usually come in pairs, mirrored. It points at the nearer of the two eyes.
+      const std::vector<oi::RigLight> now = oi::rig_shared(*snap).lights;
+      oi::RigLight added = now.empty() ? oi::RigLight{} : now.back();
+      const oi::RigLight aimed = oi::light_aimed_at_nearest_eye(added.x, added.y, added.z);
+      added.yaw = aimed.yaw;
+      added.pitch = aimed.pitch;
+      const std::string q = oi::light_rig_prefix(count + 1);
+      client_->set_together({{oi::kRigLights, std::int64_t{count + 1}}, {q + "x", added.x}, {q + "y", added.y}, {q + "z", added.z},
+                             {q + "yaw", added.yaw}, {q + "pitch", added.pitch}, {q + "beam", added.beam}},
+                            [this](const oi::Client::Reply& r) {
+                              if (!r.ok) notify(r.error, true);
+                            });
+    };
+    c.remove = [this, count] { set_setting(oi::kRigLights, oi::Value(std::int64_t{count - 1})); };
+    return c;
+  }
+  /// The row near the top of the Rig: *Add camera* and *Add light*, greyed at the limits and where the count can't change now, the tooltip saying why.
+  void draw_rig_add_row() {
+    bool first = true;
+    for (const CountControl& c : {camera_count_control(), light_count_control()}) {
+      if (!first) ImGui::SameLine();
+      first = false;
+      ImGui::PushID(c.noun.c_str());
+      if (ui::icon_button("add", Icon::Plus, ("Add " + c.noun).c_str(), Tone::Neutral, c.can_edit && c.count < c.most)) c.add();
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ui::tooltip("%s", !c.why_not.empty() ? c.why_not.c_str() : c.count >= c.most ? c.at_most_tip.c_str() : c.add_tip.c_str());
+      }
+      ImGui::PopID();
+    }
+    ImGui::Spacing();
+  }
+  /// A Close icon at the top right of the card of camera or light `n` (of `c.count`), on the card's title line, which starts at `x0` and is `width` wide: it removes
+  /// the card's, and is greyed where the last is not this one (the others keep their numbers) and as Add is.
+  void draw_remove_button(const CountControl& c, int n, float x0, float width) {
+    ImGui::SameLine(0, 0);
+    ImGui::SetCursorPosX(x0 + width - ImGui::GetFrameHeight());
+    const bool last = n == c.count;
+    ImGui::PushID("remove");
+    if (ui::icon_button("remove", Icon::Close, nullptr, Tone::Ghost, c.can_edit && last && c.count > c.fewest, ImGui::GetFrameHeight())) c.remove();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-      ui::tooltip("%s", !why_not.empty() ? why_not.c_str() : count <= fewest ? at_least_tip.c_str() : remove_tip.c_str());
+      ui::tooltip("%s", !c.why_not.empty()        ? c.why_not.c_str()
+                        : !last                   ? ("Only the last " + c.noun + " can be removed: the others keep their numbers.").c_str()
+                        : c.count <= c.fewest     ? c.at_least_tip.c_str()
+                                                  : c.remove_tip.c_str());
     }
     ImGui::PopID();
   }
 
   void draw_rig_cameras_card() {
-    const auto snap = client_->settings()->snapshot();
-    int count = 0;
-    if (const int i = snap->index_of(oi::kRigCameras); i >= 0) {
-      if (const auto* n = std::get_if<std::int64_t>(&snap->value(i))) count = static_cast<int>(*n);
-    }
     const auto described = client_->query("source.describe");
     const oi::Json type = described ? described->value("camera_type", oi::Json::object()) : oi::Json::object();
     const std::string title = type.value("title", std::string());
-    const int fewest = type.value("min_cameras", 1), most = type.value("max_cameras", oi::kMaxCameras);
-    const bool playing = !stats_.playback.empty();
-    const bool can_edit = idle() && !busy_ && !playing;
     ui::begin_card("rigcameras");
     ImGui::PushFont(ui::fonts().title);
     ImGui::TextUnformatted("Cameras");
@@ -3747,14 +3819,6 @@ class App {
     ImGui::TextUnformatted("Camera type");
     ImGui::SameLine(0, 10);
     ImGui::TextColored(col::vec(col::kAccent), "%s", title.empty() ? "none" : title.c_str());
-    const std::string why_not = playing ? "A file is playing: its cameras are the file's."
-                                        : !idle() ? "Stop tracking to change the cameras." : std::string();
-    draw_count_buttons("camera", count, fewest, most, can_edit, why_not, title + " has at most " + std::to_string(most) + (most == 1 ? " camera." : " cameras."),
-                       title + " has at least " + std::to_string(fewest) + (fewest == 1 ? " camera." : " cameras."),
-                       "Adds camera " + std::to_string(count) + ", the last, as the default camera: 50 mm from its eye's center, through a mirror.",
-                       "Removes camera " + std::to_string(count - 1) + ", the last: the others keep their numbers.",
-                       [&] { (void)run("settings.set", {{"path", oi::kRigCameras}, {"value", count + 1}}); },
-                       [&] { (void)run("settings.set", {{"path", oi::kRigCameras}, {"value", count - 1}}); });
     ui::end_card();
     ImGui::Spacing();
   }
@@ -3827,6 +3891,8 @@ class App {
       }
       ImGui::EndTable();
     };
+    draw_rig_add_row();
+    const CountControl cameras_count = camera_count_control();
     draw_rig_cameras_card();
     draw_rig_calibration(cams);
     for (const auto& c : cams) {
@@ -3836,6 +3902,7 @@ class App {
         rig_scroll_to_ = -1;
       }
       ui::begin_card("rigcam");
+      const float card_x0 = ImGui::GetCursorPosX(), card_width = ImGui::GetContentRegionAvail().x;
       ImGui::PushFont(ui::fonts().title);
       ImGui::TextColored(col::vec(rig_selected_ == c.n ? col::kAccent : col::kText), "Camera %d", c.n);
       ImGui::PopFont();
@@ -3845,6 +3912,7 @@ class App {
       // What the calibrations start from at each eye it sees (what it would see is under the drawing).
       const std::string at_eye = rig_at_eyes(c, shared);
       if (!at_eye.empty()) ui::caption("%s", at_eye.c_str());
+      draw_remove_button(cameras_count, c.n + 1, card_x0, card_width);  // cameras are numbered from 0: the last is count - 1
       const std::string p = oi::camera_rig_prefix(c.n);
       const size_t cut = p.size();
       rows("##place", {p + "fixed_to", p + "mirror", p + "rotation", p + "x", p + "y", p + "z", p + "yaw", p + "pitch", p + "roll"}, cut);
@@ -5617,29 +5685,9 @@ class App {
     const auto snap = view->snapshot();
     const int ci = snap->index_of(oi::kRigLights);
     if (ci < 0) return;
-    const bool locked = setting_locked(view->descriptors()[static_cast<std::size_t>(ci)]);
-    const int count = static_cast<int>(as_number(snap->value(ci)));
-    const bool playing = !stats_.playback.empty();
-    const std::string why_not = playing ? "A file is playing: its lights are the file's." : locked ? lock_note(view->descriptors()[static_cast<std::size_t>(ci)]) : std::string();
-    draw_count_buttons("light", count, 0, oi::kMaxLights, !locked && !busy_ && !playing, why_not,
-                       "A rig has at most " + std::to_string(oi::kMaxLights) + " lights (the glints have room for an item per light).", "There is no light to remove.",
-                       "Adds light " + std::to_string(count + 1) + ", the last, where the last one is, pointing at the nearer eye, with the last one's beam.",
-                       "Removes light " + std::to_string(count) + ", the last: the others keep their numbers.",
-                       [&] {
-                         // A copy of the last one's place and beam, to change: lights usually come in pairs, mirrored. It points at the nearer of the two eyes.
-                         const std::vector<oi::RigLight> now = oi::rig_shared(*snap).lights;
-                         oi::RigLight added = now.empty() ? oi::RigLight{} : now.back();
-                         const oi::RigLight aimed = oi::light_aimed_at_nearest_eye(added.x, added.y, added.z);
-                         added.yaw = aimed.yaw;
-                         added.pitch = aimed.pitch;
-                         const std::string q = oi::light_rig_prefix(count + 1);
-                         client_->set_together({{oi::kRigLights, std::int64_t{count + 1}}, {q + "x", added.x}, {q + "y", added.y}, {q + "z", added.z},
-                                                {q + "yaw", added.yaw}, {q + "pitch", added.pitch}, {q + "beam", added.beam}},
-                                               [this](const oi::Client::Reply& r) {
-                                                 if (!r.ok) notify(r.error, true);
-                                               });
-                       },
-                       [&] { set_setting(oi::kRigLights, oi::Value(std::int64_t{count - 1})); });
+    const CountControl lights = light_count_control();
+    const int count = lights.count;
+    if (count == 0) ui::caption("None.");
     for (int n = 1; n <= count; ++n) {
       ImGui::PushID(n);
       if (n > 1) {  // a thin line between one light and the next
@@ -5647,8 +5695,10 @@ class App {
         ImGui::GetWindowDrawList()->AddLine(ImVec2(p.x, p.y + 3), ImVec2(p.x + ImGui::GetContentRegionAvail().x, p.y + 3), col::kBorder);
         ImGui::Dummy(ImVec2(0, 8));
       }
+      const float x0 = ImGui::GetCursorPosX(), full = ImGui::GetContentRegionAvail().x;
       ImGui::AlignTextToFramePadding();
       ImGui::TextColored(col::vec(col::kText), "Light %d", n);
+      draw_remove_button(lights, n, x0, full);
       const std::string p = oi::light_rig_prefix(n);
       rows("##light", {p + "x", p + "yaw", p + "beam"}, p.size());
       ImGui::PopID();
