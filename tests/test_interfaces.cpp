@@ -211,7 +211,7 @@ TEST_CASE("interfaces: a setting's mark is its longest marked prefix, and a comp
   s.declare_bool("recording.compression_level", true, "");
   CHECK(s.mark_of("recording.raw_video") == Mark::Stable);
   CHECK(s.mark_of("recording.compression_level") == Mark::Changing);
-  CHECK(s.mark_of("engine.pool_seconds") == Mark::Changing);
+  CHECK(s.mark_of("engine.buffer_seconds") == Mark::Changing);
   s.mark("recording.", Mark::Changing);  // marking again replaces
   CHECK(s.mark_of("recording.raw_video") == Mark::Changing);
   CHECK(s.marks().size() == 2);

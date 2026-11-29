@@ -3310,7 +3310,7 @@ the same `declare()` ([3.10](#310-at-run-time-the-sample)):
   (`debug_images`), so an interface lists them with no code about the step. In `process()`,
   `v.debug(handle)` gives this frame's buffer (`DebugImage`: width × height numbers, NaN where
   nothing was seen, how tall a row is drawn against a column's width) **only while debug mode is
-  on (`debug.mode`, [SPEC 13.2](SPEC.md#132-layers)) and an interface on this computer looked at
+  on (`debug.enabled`, [SPEC 13.2](SPEC.md#132-layers)) and an interface on this computer looked at
   that image within the last second**; otherwise null, for one atomic read and no clock. The step
   fills it and marks it made; the core publishes it once the step ran (`DebugImages`,
   `debug_image.hpp`), and a buffer the interface still holds isn't written over. Asking for the

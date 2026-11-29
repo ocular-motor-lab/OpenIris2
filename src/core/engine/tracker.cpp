@@ -154,7 +154,7 @@ Tracker::Tracker() {
   load_plugins();  // the core's stages and calibrations, then the plugins (PLUGINS-SPEC 17)
   analysis_config_ = default_analysis();  // what's on runs by default (PLUGINS-SPEC 21.2)
 
-  settings_.declare_double("engine.pool_seconds", 1.0, 0.1, 10.0, "s",
+  settings_.declare_double("engine.buffer_seconds", 1.0, 0.1, 10.0, "s",
                            "Frames kept in memory, in seconds of all cameras: absorbs disk hiccups while recording.",
                            Live::Idle);
   // Debug mode (PLUGINS-SPEC 10): the steps' debug images, drawn only while it's on and someone on
@@ -162,7 +162,7 @@ Tracker::Tracker() {
   {
     ParamDesc debug;
     debug.path = std::string(kDebugMode);
-    debug.label = "Debug mode";
+    debug.label = "Show the Debug tab";
     debug.type = ParamType::Bool;
     debug.default_value = false;
     debug.help = "Shows the Debug tab: pictures the steps make of their own workings (the iris as torsion reads it), each "
@@ -3827,7 +3827,7 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
       }
     }
 
-    // Pool: enough frames for engine.pool_seconds of all cameras, within 1 GB; frames with room
+    // Pool: enough frames for engine.buffer_seconds of all cameras, within 1 GB; frames with room
     // for color only when a step uses it and a camera gives it.
     int max_w = 1;
     int max_h = 1;
@@ -3841,7 +3841,7 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
     }
     const PixelFormat format = color && cameras_give_color ? PixelFormat::Yuv420 : PixelFormat::Gray8;
     const auto snap = settings_.snapshot();
-    const double seconds = std::get<double>(snap->value(settings_.index_of("engine.pool_seconds")));
+    const double seconds = std::get<double>(snap->value(settings_.index_of("engine.buffer_seconds")));
     const std::size_t bytes = frame_bytes(max_w, max_h, format);
     std::size_t count = std::max<std::size_t>(64, static_cast<std::size_t>(rate * seconds));
     count = std::min<std::size_t>(count, std::max<std::size_t>(64, (std::size_t{1} << 30) / bytes));

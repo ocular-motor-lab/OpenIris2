@@ -1746,7 +1746,7 @@ The answers of this section are in the log: [D386](../decisions/386-the-plugins-
 
 ## 14. Debug
 
-- **Debug mode** (`debug.mode`, off) is a system setting, first in Settings · System, in its own
+- **Debug mode** (`debug.enabled`, off) is a system setting, first in Settings · System, in its own
   group, *Debug*. It's this computer's, like the folders ([SPEC 13.2](SPEC.md#132-layers)):
   profiles neither keep nor reset it, and the app remembers it for its own engine.
   [D234](../decisions/234-debug-images-and-debug-mode.md)
