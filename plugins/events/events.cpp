@@ -8,7 +8,6 @@
 #include <deque>
 
 #include "openiris/analysis.hpp"
-#include "openiris/euler.hpp"
 #include "openiris/eye_model.hpp"
 
 namespace oi {
@@ -21,8 +20,8 @@ const ViewInfo* view_of(const SampleBlock& s, int eye, int& view) {
   return view < 0 ? nullptr : &s.info.views[static_cast<std::size_t>(view)];
 }
 
-// Velocity-threshold saccade detection on the gaze of both eyes together, causal (PLUGINS-SPEC 7:
-// saccades read the binocular gaze, always, in degrees).
+// Velocity-threshold saccade detection on both eyes together in the head, causal (PLUGINS-SPEC 7:
+// saccades read the conjugate angles, always, in degrees; the head's own turn isn't a saccade).
 //
 // Speed is measured over a short window (about 3 ms) to tame noise while keeping latency low. A
 // saccade starts when the speed exceeds the threshold and lasts until it falls back below it;
@@ -35,10 +34,11 @@ class SaccadeDetector : public Analysis {
   void declare(Declarations& d) override {
     d.describe("Saccades (velocity)", "Saccades from how fast the eyes move, live",
                "Detects saccades from how fast the eyes move, live, so a stimulus program can react to them. Reads "
-               "the gaze of both eyes together, in degrees, so it finds saccades once a calibration gives gaze "
+               "both eyes together in the head, in degrees, so it finds saccades once a calibration gives gaze "
                "(one target is enough).",
-               "Causal velocity threshold on oi/gaze/conjugate_angles (deg/s, from the Fick angles h and v); the "
-               "onset is walked back to where speed rose above the recent baseline. Events are for both eyes.");
+               "Causal velocity threshold on oi/gaze/conjugate_angles (deg/s, from the Fick angles h and v, in the head: "
+               "the head's own turn is not in it); the onset is walked back to where speed rose above the recent "
+               "baseline. Events are for both eyes.");
     Settings& s = d.settings();
     threshold_ = Param<double>{s.declare_double(d.prefix() + "threshold", 30, 1, 2000, "deg/s",
                                                 "Speed above which the eyes are in a saccade.")};
@@ -46,10 +46,7 @@ class SaccadeDetector : public Analysis {
                                                    "Shorter movements above the threshold are discarded as noise.")};
     window_ = Param<double>{s.declare_double(d.prefix() + "window", 0.003, 0.0005, 0.05, "s",
                                              "Time over which speed is measured.")};
-    gaze_ = d.require<out::GazeConjugateAngles>("Both eyes together, from the gaze calibration.");
-    eyes_ = d.can_use<out::EyeOrientation>(
-        "Each eye in the head, when the calibration gives it: their half-way rotation is what it reads (the head's turn isn't a "
-        "saccade); without them, the conjugate gaze.");
+    gaze_ = d.require<out::GazeConjugateAngles>("Both eyes together in the head, from the gaze calibration.");
     // An event's moment is on two clocks (SPEC 9.5): `host_time` and `happened_time` are the engine's own (the onset, dated back from the frame's
     // arrival), and `data.onset_t` is the same moment on the camera's (the frames' hw_timestamp).
     d.emits("event/saccade_start", "Live. host_time and happened_time: the engine's clock; data.onset_t: the same moment on the camera's clock.");
@@ -75,18 +72,7 @@ class SaccadeDetector : public Analysis {
       st_.speeds.clear();
     }
     st_.last_t = t;
-    // The eyes in the head, their half-way rotation, when the calibration gives each eye's orientation; else the
-    // conjugate gaze (a network's, fitted directly).
-    double h = g->h, v = g->v;
-    const auto le = s.get(eyes_, 0), re = s.get(eyes_, 1);
-    if (le.good() && re.good()) {
-      const Quaternion& a = le->quaternion;
-      Quaternion b = re->quaternion;
-      if (a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z < 0) b = {.w = -b.w, .x = -b.x, .y = -b.y, .z = -b.z};
-      const Quaternion sum{.w = a.w + b.w, .x = a.x + b.x, .y = a.y + b.y, .z = a.z + b.z};
-      const double n = std::sqrt(sum.w * sum.w + sum.x * sum.x + sum.y * sum.y + sum.z * sum.z);
-      if (n > 0) angles_of_direction(rotate({.w = sum.w / n, .x = sum.x / n, .y = sum.y / n, .z = sum.z / n}, {.x = 1.0, .y = 0.0, .z = 0.0}), h, v);
-    }
+    const double h = g->h, v = g->v;
     st_.history.push_back({t, h, v});
     const double window = set.get(window_);
     while (st_.history.size() > 2 && st_.history.front().t < t - window - 1e-9) st_.history.pop_front();
@@ -185,7 +171,6 @@ class SaccadeDetector : public Analysis {
   Param<double> min_duration_;
   Param<double> window_;
   In<out::GazeConjugateAngles> gaze_;
-  In<out::EyeOrientation> eyes_;
 };
 
 // Blink detection from the pupil's status, per eye, causal: the pupil lost for at least a minimum

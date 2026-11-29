@@ -135,27 +135,29 @@ using Witness = std::function<std::string()>;
 std::map<std::string, Witness> witnesses() {
   std::map<std::string, Witness> w;
   auto key = [](const std::string& id, const std::string& field, const std::string& part) { return id + "|" + field + "|" + part; };
-  for (const char* id : {"oi/eye/orientation", "oi/head/orientation", "oi/head/camera_pose", "oi/head/tracker_pose"}) {
+  for (const char* id : {"oi/head/orientation", "oi/head/camera_pose", "oi/head/tracker_pose"}) {
     for (const char* part : {"z", "y", "x"}) w[key(id, "euler", part)] = [p = std::string(part)] { return euler_sign(p); };
+  }
+  for (const char* id : {"oi/eye/orientation", "oi/head/orientation", "oi/head/camera_pose", "oi/head/tracker_pose"}) {
     for (const char* part : {"x", "y", "z"}) w[key(id, "quaternion", part)] = [p = std::string(part)] { return quaternion_sign(p); };  // w says none
   }
   for (const char* id : {"oi/head/camera_pose", "oi/head/tracker_pose", "oi/head/position"}) {
     for (const char* part : {"x", "y", "z"}) w[key(id, "position", part)] = [p = std::string(part)] { return axis_sign(p); };
   }
-  for (const char* id : {"oi/eye/direction", "oi/gaze", "varjo/eye"}) {
-    for (const char* part : {"x", "y", "z"}) w[key(id, "direction", part)] = [p = std::string(part)] { return axis_sign(p); };
-  }
+  for (const char* part : {"x", "y", "z"}) w[key("varjo/eye", "direction", part)] = [p = std::string(part)] { return axis_sign(p); };
   for (const char* part : {"x", "y", "z"}) w[key("omlab/look_at", "point", part)] = [p = std::string(part)] { return axis_sign(p); };
-  for (const char* id : {"oi/eye/angles", "oi/gaze", "oi/gaze/conjugate_angles", "oi/eye/reference", "oi/target", "smoothing/gaze", "varjo/eye"}) {
+  for (const char* id : {"oi/eye/angles", "oi/gaze/conjugate_angles", "oi/eye/reference", "oi/target", "smoothing/gaze", "varjo/eye"}) {
     w[key(id, "h", "")] = horizontal_sign;
     w[key(id, "v", "")] = vertical_sign;
   }
-  w[key("oi/gaze/conjugate_angles", "t", "")] = torsion_sign;
-  w[key("oi/eye/orientation", "listing_torsion", "")] = [] {
-    return turn_of(eye_orientation(fick_direction(0, 0), 5.0)) == "+ clockwise" && listing_torsion(eye_orientation(fick_direction(0, 0), 5.0)) > 0
-               ? "+ clockwise"
-               : "+ counterclockwise";
-  };
+  for (const char* id : {"oi/eye/angles", "oi/gaze/conjugate_angles"}) {
+    w[key(id, "t", "")] = torsion_sign;
+    w[key(id, "listing_torsion", "")] = [] {
+      return turn_of(eye_orientation(fick_direction(0, 0), 5.0)) == "+ clockwise" && listing_torsion(eye_orientation(fick_direction(0, 0), 5.0)) > 0
+                 ? "+ clockwise"
+                 : "+ counterclockwise";
+    };
+  }
   // Image axes: x right, y down (SPEC 9.1), the pupil's drawn at a known place; every pixel position states the same two.
   w[key("oi/pupil_approx/center", "center", "x")] = [] { return pupil_center_sign("x"); };
   w[key("oi/pupil_approx/center", "center", "y")] = [] { return pupil_center_sign("y"); };
@@ -196,8 +198,9 @@ std::map<std::string, std::string> unwitnessed() {
   u["oi/gaze/vergence|h|"] = "converging is positive: test_calibration.cpp, \"both eyes together and the vergence\"";
   u["oi/gaze/vergence|v|"] = "the left eye higher is positive: test_calibration.cpp";
   u["oi/gaze/vergence|t|"] = "incyclovergence is positive: test_calibration.cpp";
-  u["oi/gaze/screen_point|point|x"] = "x = d·tan H from the eye's place, right: test_gaze_regression.cpp";
-  u["oi/gaze/screen_point|point|y"] = "y = d·tan V / cos H, up: test_gaze_regression.cpp";
+  u["oi/gaze/vergence|listing_torsion|"] = "the left eye's Listing torsion minus the right's, incyclovergence positive: test_calibration.cpp, \"the Listing torsion of the eyes together\"";
+  u["oi/gaze/screen_point|point|x"] = "x = d·tan H from the eye's place, right, in the display's pixels: test_gaze_regression.cpp";
+  u["oi/gaze/screen_point|point|y"] = "y = d·tan V / cos H up in mm, down in pixels like an image's: test_gaze_regression.cpp";
   u["oi/gaze/conjugate_screen_point|point|x"] = u["oi/gaze/screen_point|point|x"];
   u["oi/gaze/conjugate_screen_point|point|y"] = u["oi/gaze/screen_point|point|y"];
   u["oi/torsion/angle|angle|"] = "positive clockwise as displayed, which the pipeline's frame makes the subject's: test_rendered_eye.cpp (torsion against the truth)";

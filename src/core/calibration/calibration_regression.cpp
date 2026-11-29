@@ -138,11 +138,10 @@ void GazeRegression::declare(Declarations& d) {
       true);
   if (setup_.binocular) {
     both_angles_ = d.provide<out::GazeConjugateAngles>("Both eyes together, deg.");
-    both_screen_ = d.provide<out::GazeConjugateScreenPoint>("On the screen, mm from its center.");
+    both_screen_ = d.provide<out::GazeConjugateScreenPoint>("On the screen, in the display's pixels.");
   } else {
     angles_ = d.provide<out::EyeAngles>("Per eye, the eye in the head, deg.");
-    gaze_ = d.provide<out::Gaze>("Per eye, in the world: the head's orientation and the eye's in the head composed.");
-    screen_ = d.provide<out::GazeScreenPoint>("Per eye, on the screen, mm from its center, from its gaze in the world.");
+    screen_ = d.provide<out::GazeScreenPoint>("Per eye, on the screen, in the display's pixels, from its line of sight in the world.");
     both_eyes_.declare(d, true);
   }
   std::vector<DeclaredItem> reads;
@@ -586,7 +585,7 @@ void GazeRegression::apply(SampleBlock& s, const Models& models, const SettingsS
     }
     write(s, g, Status::Good, h, v, q, distance);
   }
-  if (!setup_.binocular) both_eyes_.write(s, eyes_now_, head_now_);
+  if (!setup_.binocular) both_eyes_.write(s, eyes_now_);
 }
 
 void GazeRegression::place_eyes(const SampleBlock& s, const Models& models, const SettingsSnapshot& settings) {
@@ -609,6 +608,7 @@ void GazeRegression::place_eyes(const SampleBlock& s, const Models& models, cons
     }
   }
   head_now_ = head_for_gaze(s, head_orientation_);
+  display_ = screen_geometry_of(on_world_rig_->shared);
   const auto position = s.get(head_position_, 0);
   const auto orientation = s.get(head_orientation_, 0);
   if (position.good() && orientation.good()) {
@@ -623,9 +623,11 @@ void GazeRegression::place_eyes(const SampleBlock& s, const Models& models, cons
 }
 
 void GazeRegression::write(SampleBlock& s, int g, Status status, double h, double v, double quality, double distance) {
-  // The line of sight in the world (PLUGINS-SPEC 8.11): the head's orientation and the eye's (h, v, in the head)
-  // composed; where it meets the screen straight ahead (gaze angles are Fick's, PLUGINS-SPEC 8.3): from the eye's place
-  // (8.12), or for both eyes together from the point between them.
+  // The angles are the eye's in the head (a regression has no torsion). Where the line of sight meets the screen (PLUGINS-SPEC
+  // 8.3): the screen is in the world, so the head's orientation and the eye's (h, v, in the head) are composed (8.11),
+  // inside, no output; gaze angles are Fick's; from the eye's place (8.12), or for both eyes together from the point
+  // between them. In mm from the screen's center, then in the display's pixels, which the rig's screen settings give (not
+  // known: no point).
   double wh = kNaN, wv = kNaN, sx = kNaN, sy = kNaN;
   if (head_now_.ok && std::isfinite(h) && std::isfinite(v)) {
     angles_of_direction(rotate(head_now_.q, fick_direction(h, v)), wh, wv);
@@ -637,22 +639,15 @@ void GazeRegression::write(SampleBlock& s, int g, Status status, double h, doubl
       (void)eye_to_screen(wh, wv, places_[static_cast<std::size_t>(g)], distance, sx, sy);
     }
   }
+  display_.to_pixels(sx, sy, sx, sy);
+  const Status on_screen = status == Status::Good && !(std::isfinite(sx) && std::isfinite(sy)) ? Status::NotMeasured : status;
   if (g == 2) {
-    if (status == Status::Good && !head_now_.ok) {
-      s.write(both_angles_, 0, Status::NotMeasured);
-    } else {
-      s.set(both_angles_, 0, {.h = wh, .v = wv, .t = kNaN}, status, quality);
-    }
-    auto& p = s.write(both_screen_, 0, status, quality);
+    s.set(both_angles_, 0, {.h = h, .v = v, .t = kNaN, .listing_torsion = kNaN}, status, quality);
+    auto& p = s.write(both_screen_, 0, on_screen, quality);
     p.point = {sx, sy};
   } else {
-    s.set(angles_, g, {.h = h, .v = v}, status, quality);
-    if (status == Status::Good) {
-      write_gaze(s, gaze_, g, head_now_, fick_direction(h, v), quality);
-    } else {
-      s.write(gaze_, g, status, quality);
-    }
-    auto& p = s.write(screen_, g, status, quality);
+    s.set(angles_, g, {.h = h, .v = v, .t = kNaN, .listing_torsion = kNaN}, status, quality);
+    auto& p = s.write(screen_, g, on_screen, quality);
     p.point = {sx, sy};
     eyes_now_[static_cast<std::size_t>(g)] = {.status = status, .h = h, .v = v, .x = sx, .y = sy, .quality = quality,
                                               .calibrated = s.layout().view_of(static_cast<Eye>(g)) >= 0};

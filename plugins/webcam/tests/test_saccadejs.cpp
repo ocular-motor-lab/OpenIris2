@@ -216,6 +216,11 @@ TEST_CASE("eyes.saccadejs turns a face photo into 128 numbers and a usability ra
 TEST_CASE("gaze.embedding learns a map from embeddings to the screen, checked on targets left out") {
   load_plugins();
   Settings settings;
+  // The display the point is on: 1920 × 1080 px, 520 mm wide (the rig's screen settings), so 0.2708 mm a pixel.
+  declare_rig_shared(settings);
+  REQUIRE(settings.set("rig.screen.width", 520.0).empty());
+  REQUIRE(settings.set("rig.screen.width_px", std::int64_t{1920}).empty());
+  REQUIRE(settings.set("rig.screen.height_px", std::int64_t{1080}).empty());
   // A stand-in for the network: it provides the embedding.
   Declarations net(settings, "pipeline.test.", "test.embedding", 0);
   const auto embedding = net.provide<out::EyesEmbedding>();
@@ -288,8 +293,13 @@ TEST_CASE("gaze.embedding learns a map from embeddings to the screen, checked on
   plugin->apply(*s, Models(&models), *snap);
   const auto g = s->read<out::GazeConjugateScreenPoint>();
   REQUIRE(g.good());
-  REQUIRE(g->point.x == Approx(40).margin(8));
-  REQUIRE(g->point.y == Approx(-25).margin(8));
+  // Where the look at (40, -25) mm is on the display, in its pixels: x right, y down, the top-left pixel's center (0, 0).
+  const ScreenGeometry display = screen_geometry_of(rig_shared(*snap));
+  REQUIRE(display.known());
+  double want_x = 0, want_y = 0;
+  display.to_pixels(40, -25, want_x, want_y);
+  REQUIRE(g->point.x == Approx(want_x).margin(8 / display.mm_per_px()));
+  REQUIRE(g->point.y == Approx(want_y).margin(8 / display.mm_per_px()));
 }
 
 TEST_CASE("gaze.embedding: one target needs a grid first (PLUGINS-SPEC 8.8)") {

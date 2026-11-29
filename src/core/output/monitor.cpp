@@ -13,28 +13,21 @@ const std::vector<PanelKind>& panel_kinds() {
        "oi/pupil/center", {{"{eye}_pupil_center_x"}}},
       {"vertical", "Vertical", "px", "Vertical pupil position, in image pixels (degrees once calibrated).", "oi/pupil/center",
        {{"{eye}_pupil_center_y"}}},
-      {"size", "Pupil size", "px", "Pupil diameter.", "oi/pupil/size", {{"{eye}_pupil_size_diameter"}}},
+      {"size", "Pupil size", "px²", "Pupil area, in image pixels.", "oi/pupil/size", {{"{eye}_pupil_size_area"}}},
       {"velocity", "Velocity", "px/s", "Eye speed, from the pupil position.", "oi/pupil/center",
        {{"{eye}_pupil_center_x"}, {"{eye}_pupil_center_y"}}},
       {"eye_h", "Eye horizontal", "deg",
-       "Where each eye points in the head, horizontally (+ to the subject's right), from the gaze calibration.",
-       "oi/eye/angles", {{"{eye}_eye_angles_h"}}},
+       "Where each eye points in the head, horizontally (+ to the subject's right), from the gaze calibration, and both "
+       "together (their half-way rotation when both are measured; the eye's when only one is calibrated).",
+       "oi/eye/angles", {{"{eye}_eye_angles_h"}, {"gaze_conjugate_angles_h", "Both eyes", "both"}}},
       {"eye_v", "Eye vertical", "deg",
-       "Where each eye points in the head, vertically (+ up), from the gaze calibration.", "oi/eye/angles",
-       {{"{eye}_eye_angles_v"}}},
-      {"gaze_h", "Gaze horizontal", "deg",
-       "Where the eyes look in the world, horizontally (+ to the subject's right): each eye's gaze (the head's turn "
-       "and the eye's in it composed), and both together (their half-way rotation when both are measured; the eye's "
-       "when only one is calibrated).",
-       "oi/gaze", {{"{eye}_gaze_h"}, {"gaze_conjugate_angles_h", "Both eyes", "both"}}},
-      {"gaze_v", "Gaze vertical", "deg",
-       "Where the eyes look in the world, vertically (+ up): each eye's gaze, and both together.", "oi/gaze",
-       {{"{eye}_gaze_v"}, {"gaze_conjugate_angles_v", "Both eyes", "both"}}},
+       "Where each eye points in the head, vertically (+ up), from the gaze calibration, and both together.",
+       "oi/eye/angles", {{"{eye}_eye_angles_v"}, {"gaze_conjugate_angles_v", "Both eyes", "both"}}},
       {"torsion", "Torsion", "deg",
        "How much each eye has turned about its line of sight (+ clockwise as the subject sees it), from the 3D eye "
        "model's orientation in the head: the third of its Fick angles, what Listing's law gives and the torsion "
        "measured together. Raw torsion is the measured one alone, in the image.",
-       "oi/eye/orientation", {{"{eye}_eye_orientation_euler_x"}}},
+       "oi/eye/angles", {{"{eye}_eye_angles_t"}}},
       {"head", "Head", "deg",
        "Head rotation, from a camera that sees the face: yaw (+ toward the subject's right), pitch (chin up), roll "
        "(right ear down).",
@@ -127,7 +120,7 @@ std::vector<std::string> panel_columns(const std::string& panel, const SampleLay
 const std::vector<std::string>& base_trace_columns() {
   static const std::vector<std::string> columns = {
       "left_pupil_center_x",  "right_pupil_center_x",  "left_pupil_center_y", "right_pupil_center_y",
-      "left_pupil_size_diameter", "right_pupil_size_diameter", "left_eye_angles_h", "right_eye_angles_h",
+      "left_pupil_size_area", "right_pupil_size_area", "left_eye_angles_h", "right_eye_angles_h",
       "left_eye_angles_v",   "right_eye_angles_v",   "head_yaw",            "head_pitch",
       "head_roll",
       // One gaze for both eyes (a webcam network's, gaze.embedding): the Calibrate tab plots it.

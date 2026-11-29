@@ -102,8 +102,25 @@ struct RigShared {
   int screen_monitor = 0;              ///< The screen the targets are on: 0 a second screen if there is one; 1, 2… one.
   double screen_distance_mm = kDefaultDisplayDistanceMm;  ///< From the eyes' centers of rotation to it (shown from the cornea's tip).
   double screen_width_mm = 0.0;        ///< Its visible width; 0: as the screen reports it.
+  int screen_width_px = 0, screen_height_px = 0;  ///< Its resolution in pixels; 0: not known (no gaze on it in pixels).
   friend bool operator==(const RigShared&, const RigShared&) = default;
 };
+
+/// The display a line of sight lands on (PLUGINS-SPEC 8.12), as the rig's screen settings say: its resolution and its visible width,
+/// the pixels square. `oi/gaze/screen_point` is in its pixels.
+struct ScreenGeometry {
+  int width_px = 0, height_px = 0;
+  double width_mm = 0.0;
+  /// Resolution and width are all there: pixels can be put on a point of it.
+  [[nodiscard]] bool known() const { return width_px > 0 && height_px > 0 && width_mm > 0.0; }
+  /// A pixel's side, mm.
+  [[nodiscard]] double mm_per_px() const { return known() ? width_mm / width_px : 0.0; }
+  /// A point of the display given in mm from its center (x right, y up) in its pixels: x right, y down, the top-left pixel's center
+  /// (0, 0) like an image (SPEC 9.1). Beyond 0 .. width_px − 1 (or height_px − 1) is off the display. NaN when it isn't known.
+  void to_pixels(double x_mm, double y_mm, double& x_px, double& y_px) const;
+};
+/// The display the rig's screen settings say.
+[[nodiscard]] ScreenGeometry screen_geometry_of(const RigShared& shared);
 
 /// How a camera's lens and pose are known (PLUGINS-SPEC 8.14 (d)): typed in (or a source's exact
 /// numbers), by the iris, with the printed dot grid (board), or not at all: then there's no cameras'
@@ -203,6 +220,8 @@ inline constexpr const char* kRigLightsFixedTo = "rig.lights_fixed_to";
 inline constexpr const char* kRigScreenMonitor = "rig.screen.monitor";
 inline constexpr const char* kRigScreenDistance = "rig.screen.distance";
 inline constexpr const char* kRigScreenWidth = "rig.screen.width";
+inline constexpr const char* kRigScreenWidthPx = "rig.screen.width_px";    ///< Its resolution (px), for the gaze on it in pixels.
+inline constexpr const char* kRigScreenHeightPx = "rig.screen.height_px";
 inline constexpr const char* kRigHeadTolerance = "rig.head_tolerance.";  // + x, y, z, yaw, pitch, roll
 /// One of what the cameras share (the lights, the screen), as a camera's own are its rig.cameraN.*.
 [[nodiscard]] bool rig_shared_path(const std::string& path);

@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -102,6 +103,49 @@ TEST_CASE("rig: the screen's distance is kept from the eyes' centers and shown f
   const nlohmann::json j = describe(d);
   CHECK_THAT(j.at("shown_offset").get<double>(), Catch::Matchers::WithinAbs(typical_cornea_tip_mm(), 1e-12));
   CHECK_THAT(param_from_json(j).shown_offset, Catch::Matchers::WithinAbs(typical_cornea_tip_mm(), 1e-12));
+}
+
+TEST_CASE("rig: the display's pixels, from the screen's resolution and width: x right, y down from the top-left pixel's center (issue #102)") {
+  // 1920 × 1080 pixels on a screen 480 mm wide: a pixel 0.25 mm a side. The point is in mm from the display's center, x right, y up.
+  const ScreenGeometry display{.width_px = 1920, .height_px = 1080, .width_mm = 480.0};
+  REQUIRE(display.known());
+  CHECK_THAT(display.mm_per_px(), WithinAbs(0.25, 1e-12));
+  double x = 0, y = 0;
+  display.to_pixels(0, 0, x, y);  // the middle is between the four middle pixels: half a pixel less than half the count
+  CHECK_THAT(x, WithinAbs(959.5, 1e-9));
+  CHECK_THAT(y, WithinAbs(539.5, 1e-9));
+  display.to_pixels(-240 + 0.125, 135 - 0.125, x, y);  // the top-left pixel's center
+  CHECK_THAT(x, WithinAbs(0.0, 1e-9));
+  CHECK_THAT(y, WithinAbs(0.0, 1e-9));
+  display.to_pixels(240 - 0.125, -135 + 0.125, x, y);  // the bottom-right's
+  CHECK_THAT(x, WithinAbs(1919.0, 1e-9));
+  CHECK_THAT(y, WithinAbs(1079.0, 1e-9));
+  display.to_pixels(24, 12, x, y);  // 24 mm to the right and 12 up: 96 px right, 48 px up, which is less in y
+  CHECK_THAT(x, WithinAbs(959.5 + 96, 1e-9));
+  CHECK_THAT(y, WithinAbs(539.5 - 48, 1e-9));
+  // Not known without the resolution or the width: no pixels.
+  for (const ScreenGeometry& unknown : {ScreenGeometry{.width_px = 0, .height_px = 1080, .width_mm = 480.0},
+                                        ScreenGeometry{.width_px = 1920, .height_px = 0, .width_mm = 480.0},
+                                        ScreenGeometry{.width_px = 1920, .height_px = 1080, .width_mm = 0.0}}) {
+    CHECK_FALSE(unknown.known());
+    unknown.to_pixels(1, 1, x, y);
+    CHECK(std::isnan(x));
+    CHECK(std::isnan(y));
+  }
+  // The rig's screen settings say it, are saved with the rig and read back; none by default.
+  Settings s;
+  declare_rig_shared(s);
+  CHECK_FALSE(screen_geometry_of(rig_shared(*s.snapshot())).known());
+  REQUIRE(s.set(kRigScreenWidth, 480.0).empty());
+  REQUIRE(s.set(kRigScreenWidthPx, std::int64_t{1920}).empty());
+  REQUIRE(s.set(kRigScreenHeightPx, std::int64_t{1080}).empty());
+  const RigShared shared = rig_shared(*s.snapshot());
+  CHECK(screen_geometry_of(shared).known());
+  CHECK(shared.screen_width_px == 1920);
+  CHECK(shared.screen_height_px == 1080);
+  RigShared back;
+  REQUIRE(from_json(to_json(shared), back));
+  CHECK(back == shared);
 }
 
 TEST_CASE("rig: a light points as a camera does, and a light added by hand is aimed at the nearer eye") {

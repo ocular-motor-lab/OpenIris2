@@ -297,7 +297,7 @@ about 0.05 ms in the first pass and 0.1 ms in the refined pupil for a 400 × 310
 |---|---|
 | **From** | the core |
 | **Reads** | eye image · approximate pupil center and size (can use: `oi/pupil_approx/center`, `oi/pupil_approx/size`; without them, the stage makes its own first pass) · the eye model (its pixel size, for the iris's radius), the head and the slip (where the globe is: the pixel size at the eye, for the smallest pupil in mm) · the rig: the pixel size before a calibration |
-| **Produces** | pupil center (`oi/pupil/center`), area and diameter (`oi/pupil/size`), ellipse (`oi/pupil/ellipse`), radial contour (`oi/pupil/contour`) |
+| **Produces** | pupil center (`oi/pupil/center`), area (`oi/pupil/size`), ellipse (`oi/pupil/ellipse`), radial contour (`oi/pupil/contour`) |
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
@@ -525,15 +525,15 @@ seek), `ViewContext::past.cut()` or `ahead.cut()` says so, and its outputs shoul
 
 ### gaze.smooth
 
-**For users:** Each eye's gaze averaged over the samples just before and just after each one: less noise, and no lag, since it looks as far ahead as back. Its outputs come that much later than the others (0.02 s by default); nothing else waits for them. A moving average turns a saccade into a ramp as long as the window: for fixations and slow movements, not for saccades' speed. Needs a gaze calibration. From the `smoothing` plugin, off at first.
+**For users:** Each eye's angles in the head (horizontal and vertical) averaged over the samples just before and just after each one: less noise, and no lag, since it looks as far ahead as back. Its outputs come that much later than the others (0.02 s by default); nothing else waits for them. A moving average turns a saccade into a ramp as long as the window: for fixations and slow movements, not for saccades' speed. Needs a gaze calibration. From the `smoothing` plugin, off at first.
 
-**For developers:** PLUGINS-SPEC 23.8, step 3: the first step that reads ahead. The mean of `oi/eye/angles` (h, v) over the samples with good gaze within ±window of the sample's time (a zero-phase moving average). Where the samples stop before the window does (a recording's start or end, a seek), both sides are cut to the shorter one, so it stays zero phase, and the status is `cut_short`. Not measured when the sample's own gaze isn't (its status then the gaze's).
+**For developers:** PLUGINS-SPEC 23.8, step 3: the first step that reads ahead. The mean of `oi/eye/angles` (h and v, the eye in the head; the torsion is not smoothed) over the samples with good angles within ±window of the sample's time (a zero-phase moving average). Where the samples stop before the window does (a recording's start or end, a seek), both sides are cut to the shorter one, so it stays zero phase, and the status is `cut_short`. Not measured when the sample's own angles aren't (its status then theirs).
 
 | | |
 |---|---|
 | **From** | the `smoothing` plugin |
-| **Reads** | `oi/eye/angles`: each eye's gaze · the window's samples, back and ahead |
-| **Produces** | `smoothing/gaze`: each eye's gaze averaged (`h`, `v`, deg), the half-window used (`window`, s) and how many samples it averaged (`samples`) |
+| **Reads** | `oi/eye/angles`: each eye's angles in the head · the window's samples, back and ahead |
+| **Produces** | `smoothing/gaze`: each eye's angles averaged (`h`, `v`, deg), the half-window used (`window`, s) and how many samples it averaged (`samples`) |
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
@@ -552,14 +552,14 @@ to them. It reads the gaze of both eyes together, in degrees, so it finds saccad
 calibration gives gaze (one target is enough); a profile without a gaze calibration can't run it.
 
 **For developers:** causal velocity threshold on `oi/gaze/conjugate_angles` (deg/s from the Fick
-angles h and v); onset walked back to where speed rose above the recent baseline. Its events are for
+angles h and v, in the head: the head's own turn is not a saccade); onset walked back to where speed rose above the recent baseline. Its events are for
 both eyes (`"eye": "both"`), with `amplitude_deg`, `speed_deg_s` and `peak_speed_deg_s`
 (PLUGINS-SPEC 7).
 
 | | |
 |---|---|
 | **From** | the [events](../plugins/events/README.md) plugin |
-| **Reads** | both eyes' gaze (`oi/gaze/conjugate_angles`), hardware timestamps |
+| **Reads** | both eyes together in the head (`oi/gaze/conjugate_angles`), hardware timestamps |
 | **Produces** | events: saccade start and end, with amplitude and peak speed |
 
 | Setting | Default | Range | What it does |
@@ -690,14 +690,14 @@ comes from elsewhere. Other calibrations (`gaze.iris`, an average eye's map) use
 in effect, else the typical one; each records the width it used (`iris_mm`).
 
 **Each eye, both together, and vergence** ([PLUGINS-SPEC 20](spec/PLUGINS-SPEC.md#20-gaze-each-eye-both-together-and-vergence)):
-a calibration that gives each eye's gaze also gives **both eyes together**
+a calibration that gives each eye's angles also gives **both eyes together**
 (`oi/gaze/conjugate_angles`, and `oi/gaze/conjugate_screen_point` when it gives each eye's point
 on the screen): the exact half-way rotation of the eyes measured this frame (their orientations'
-spherical mean, turned by the head, as h, v and t in the world), or the one eye's when only one is
+spherical mean, in the head's axes, as the Fick angles h, v and t and the Listing torsion), or the one eye's when only one is
 calibrated, and none on a frame that lost one (a blink). It also gives the **vergence**
-(`oi/gaze/vergence`): the relative rotation of the eyes, left against right, as Fick angles, h > 0
+(`oi/gaze/vergence`): the relative rotation of the eyes, left against right, in the head's axes, as Fick angles, h > 0
 converging, v > 0 the left eye higher, t > 0 incyclovergence (when torsion is measured in both
-eyes), only when both eyes are measured. A calibration on a picture of both
+eyes), and the Listing torsion the left eye's minus the right's, only when both eyes are measured. Every angle output is in the head: no output is gaze in the world. A calibration on a picture of both
 eyes (`gaze.embedding`) gives both together directly, and no vergence.
 
 ### gaze.eye_model
@@ -767,7 +767,7 @@ reference moment moves each globe by a few pixels (PLUGINS-SPEC 8.8.4). It needs
 |---|---|
 | **From** | the core |
 | **Reads** | `oi/pupil/center`: per eye · `oi/glints` (if there): with use_glints: the pupil-to-glint vector; by hand, where the cornea starts · `oi/torsion/angle` (if there): the third angle of the eye's orientation, when measured · `oi/iris/size` (if there): the iris's width in the image: the pixel size at the eye, for the eye's size · `oi/pupil/ellipse` (if there): from eye movements: the pupil's edge, where the iris starts, and how round it is (the reference moment) · the rig: each eye's camera and the lights · `oi/head/slip` (if there): following the head, how far it has moved against the cameras since calibration · `oi/head/position`, `oi/head/orientation` (if there): following the head, where it is this frame; the orientation also gives gaze in the world |
-| **Produces** | `oi/eye/angles`: fick angles of the line of sight, per eye, deg · `oi/eye/direction`: the line of sight, a unit vector in the head frame · `oi/eye/orientation`: the eye's orientation in the head frame · `oi/gaze`: each eye's line of sight in the world, with the cameras on the head and the head measured (`head.sensor`) · `oi/gaze/conjugate_angles`, `oi/gaze/vergence` (torsional when torsion is measured) · `oi/model/eye`: the eye's geometry, as the camera sees it · `oi/model/head`: where each eye is in the head, and where the head was · `oi/model/torsion_reference`: each eye's iris at zero torsion, from the procedure's frame |
+| **Produces** | `oi/eye/angles`: the Fick angles of the eye, per eye, deg, and its Listing torsion · `oi/eye/orientation`: the eye's orientation in the head frame, a quaternion · `oi/gaze/conjugate_angles`, `oi/gaze/vergence` (torsional when torsion is measured) · `oi/model/eye`: the eye's geometry, as the camera sees it · `oi/model/head`: where each eye is in the head, and where the head was · `oi/model/torsion_reference`: each eye's iris at zero torsion, from the procedure's frame |
 | **Procedures** | Calibrate, 1 target, then Drift correction (`one_point`): one look at the center target; with a model in effect (a grid's, a placement's or an earlier one target's), it records the drift and how far the head moved since the calibration; it sets the torsion reference when there's none, or with *Also set the torsion reference* checked · Start calibration (`grid`): 3 targets in a row, 5 in a cross, 9 in a 3 × 3 grid (the default) or 13 (the 9 and one in the middle of each quadrant); the subject looks at each until it moves · Calibrate by hand (`by_hand`): the eye model placed by hand on the frame shown, no targets · From eye movements (`movements`): the eye model fitted from the eyes' own movements as the frames come, by the iris, no targets |
 
 Its camera's place and the pixel size at the eye start from the rig ([*The rig*](#the-rig)); the typical iris width (11.7 mm, a constant) sets the drawn globe's and iris's size when placing by hand, typed in under each eye's numbers; on the realistic synthetic eyes a grid with the true width (11.7 mm) gives the true pupil distance (10.44 and 10.50 mm for 10.4), and one 10 % wider a pupil distance 10 % larger with the same gaze (within 0.22° and 0.11° of the truth).
@@ -807,7 +807,7 @@ when they change.
 |---|---|
 | **From** | the core |
 | **Reads** | `oi/pupil/center` (per eye) · `oi/glints` (can use: the first glint) · `oi/iris/size` (can use: the pixel size at the eye, for an average eye's map) · the rig: what each eye's camera is fixed to, and the pixel size at the eye · `oi/model/gaze_pupil` |
-| **Produces** | `oi/eye/angles` · `oi/gaze/screen_point` (mm, at `rig.screen.distance`) · `oi/gaze/conjugate_angles`, `oi/gaze/conjugate_screen_point`, `oi/gaze/vergence` |
+| **Produces** | `oi/eye/angles` · `oi/gaze/screen_point` (the display's pixels, from `rig.screen.distance`, `width`, `width_px` and `height_px`) · `oi/gaze/conjugate_angles`, `oi/gaze/conjugate_screen_point`, `oi/gaze/vergence` |
 | **Procedures** | Calibrate, 1 target, then Drift correction (`one_point`): an average eye's map before a grid, the drift after one · Start calibration (`grid`): 9 or 13 targets |
 
 The settings of the three, each under its own name (`calibration.gaze.dpi.*`,
@@ -837,7 +837,7 @@ The settings of the three, each under its own name (`calibration.gaze.dpi.*`,
 |---|---|
 | **From** | the `dpi` plugin |
 | **Reads** | `oi/pupil/center` (required: the globe) · `oi/glints` (the center of the pattern: P1), `dpi/p4` (per eye) · the head and the slip (if there) · the rig |
-| **Produces** | `oi/eye/angles`, `oi/eye/direction`, `oi/eye/orientation`, `oi/gaze` · `oi/gaze/conjugate_angles`, `oi/gaze/vergence` · `oi/model/eye` (with each eye's `signal`: zero, R, w), `oi/model/head` |
+| **Produces** | `oi/eye/angles`, `oi/eye/orientation` · `oi/gaze/conjugate_angles`, `oi/gaze/vergence` · `oi/model/eye` (with each eye's `signal`: zero, R, w), `oi/model/head` |
 | **Procedures** | Calibrate by hand (`by_hand`) · Calibrate, 1 target, then Drift correction (`one_point`): an average eye before a grid, the drift after one · Start calibration (`grid`) |
 
 ### gaze.embedding
@@ -922,7 +922,7 @@ reference tracker), on `oi/iris/center`.
 
 **For users:** The head of a head-free setup, this frame, in the world: facing straight ahead (the screen, squarely) is zero. From a headset's own tracking (Varjo; later an IMU), its heading zeroed with [Head reference](#headreference) (a gaze calibration's *Drift correction* sets it). From a camera that sees the face (a webcam), through where the rig says the camera is. On the simulated headset, the head in the world is exact (within 10⁻⁶°).
 
-**For developers:** PLUGINS-SPEC 8.11, 8.12 parts 3 and 4, decisions 16 and 17. A tracker: Rz(-heading at rest) times its pose (`oi/head/tracker_pose`), its position less the one at rest turned the same way; pitch and roll stay relative to gravity (8.11, decision 2). A camera: the face's pose (`oi/head/camera_pose`, yaw 0 facing the camera) turned and moved by the camera's place in the rig (`rig_camera_pose`). Not measured without either. Gaze in the world (`oi/gaze`) is the 3D eye model's, from this head.
+**For developers:** PLUGINS-SPEC 8.11, 8.12 parts 3 and 4, decisions 16 and 17. A tracker: Rz(-heading at rest) times its pose (`oi/head/tracker_pose`), its position less the one at rest turned the same way; pitch and roll stay relative to gravity (8.11, decision 2). A camera: the face's pose (`oi/head/camera_pose`, yaw 0 facing the camera) turned and moved by the camera's place in the rig (`rig_camera_pose`). Not measured without either.
 
 | | |
 |---|---|

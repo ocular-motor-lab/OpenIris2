@@ -218,9 +218,11 @@ on it. Settings that are one thing (a rectangle, a range) are one row
   the lens; the lens's center and distortion folded); then the eyes and the lights (the
   distance between the eyes, the lights and what they're fixed to: the rig's, not a camera's); then
   the **Screen** (the same numbers as Calibrate's *Targets are shown on*), in three cases. A display
-  of this computer: the display to choose, the distance and the width (0: as the display reports
-  it), and under them the display's resolution, its size and where the size comes from, with
-  **Identify displays**, which flashes each display's number, the targets' marked. A source that
+  of this computer: the display to choose, the distance, the width (0: as the display reports
+  it) and the resolution in pixels (`rig.screen.width_px`, `height_px`: 0 not known, and then there is no gaze on the display in pixels), and
+  under them what the display chosen is (its resolution, its size and where the size comes from), with
+  **Identify displays**, which flashes each display's number, the targets' marked, and **Use its resolution and width**, which puts the display's
+  numbers in those three settings. A source that
   draws the targets itself (a headset): no display and no resolution, still the distance and the
   width. *Not built:* a remote display (a connected client serves as the display, with an error and
   a reminder to connect one when none is; the API lists the displays and their resolutions, and
@@ -731,7 +733,7 @@ For running the experiment. The traces are large; the cameras are small.
   |---|---|---|
   | Horizontal position | pupil x, or gaze azimuth once calibrated | pupil stage |
   | Vertical position | pupil y, or gaze elevation | pupil stage |
-  | Pupil size | pupil diameter (or area) | pupil stage |
+  | Pupil size | pupil area | pupil stage |
   | Velocity | eye speed, with the saccade threshold drawn | saccade component |
   | Torsion | ocular torsion in the head; *Raw torsion*, as the iris turned in the image | the 3D eye model; the torsion stage |
   | Head | head rotation: yaw, pitch, roll (one line each) | a webcam's face stage; later an IMU or head tracker |
@@ -742,12 +744,11 @@ For running the experiment. The traces are large; the cameras are small.
 
   **As built:** the panel kinds are Horizontal and Vertical (the pupil's center in pixels,
   calibrated or not), Pupil size, Velocity (pixels per second from the pupil, no threshold drawn),
-  Eye horizontal and Eye vertical (degrees, each eye in the head, `oi/eye/angles`), Gaze horizontal
-  and Gaze vertical (degrees in the world, each eye's `oi/gaze` and *Both eyes*: their half-way
-  rotation when both are measured, a gap when one is lost, the eye's when only one is calibrated,
-  PLUGINS-SPEC 20.3), Torsion (degrees, each eye: the 3D eye model's orientation's
-  third angle, `oi/eye/orientation`, Listing's law and the torsion measured together, as the
-  subject sees it) and Head; the torsion measured, *Raw torsion* (`oi/torsion/angle`, the iris
+  Eye horizontal and Eye vertical (degrees, each eye in the head, `oi/eye/angles`, and *Both eyes*:
+  their half-way rotation when both are measured, a gap when one is lost, the eye's when only one is
+  calibrated, `oi/gaze/conjugate_angles`, PLUGINS-SPEC 20.3), Torsion (degrees, each eye: the third
+  Fick angle of the 3D eye model's orientation, `oi/eye/angles`' `t`, Listing's law and the torsion
+  measured together, as the subject sees it) and Head; there is no gaze in the world; the torsion measured, *Raw torsion* (`oi/torsion/angle`, the iris
   turned in the image against the reference), vergence and anything else are *Any measure*
   (*Add panel*, *Other outputs*: `oi/torsion/angle`, `oi/gaze/vergence`). There's no Glints or Retinal motion panel.
   [D353](../decisions/353-trace-panels-plot-the-output-they.md), [D143](../decisions/143-separate-torsion-and-raw-torsion-panels.md),
@@ -1331,9 +1332,10 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
   tracking under the subject). [D334](../decisions/334-calibration-targets-must-fit-the-target.md)
 - **Targets are shown on** the screen of the rig (Settings · Rig, *Screen*, which *Options* read and
   open), to place targets in degrees, in three cases. **A local display:** the display to choose (0:
-  a second display if there is one), the viewing distance and the display's width (0: as the display
-  reports it), and under them the display's resolution, its size and where the size comes from,
-  with **Identify displays**, which flashes each display's number on it, the targets' marked.
+  a second display if there is one), the viewing distance, the display's width (0: as the display
+  reports it) and its resolution in pixels (0: not known: then there is no gaze on it in pixels), and under them what the
+  display chosen is (its resolution, its size and where the size comes from), with **Identify displays**, which flashes each display's
+  number on it, the targets' marked, and **Use its resolution and width**, which puts the display's numbers in those settings.
   **A source that draws the targets itself** (a headset): no display and no resolution, but still
   the distance and the width. **A remote display:** to come (a connected client would serve as the
   display: an error and a reminder to connect one if none is, and an API to list the displays, their
@@ -1366,7 +1368,7 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
   set otherwise), a white disk that shrinks while the eye gets there and holds while samples are
   collected, with a black center (on a bright background, a black disk with a white center); Esc
   stops.
-- **Monitor** can show calibrated gaze (Eye horizontal and vertical in the head, Gaze horizontal and vertical in the world). Showing only
+- **Monitor** can show calibrated gaze (Eye horizontal and vertical, each eye and both together, in the head). Showing only
   calibrated data once calibrated is not done yet ([6.1](#61-trace-panels)).
   [D347](../decisions/347-with-a-calibration-monitor-shows-calibrated.md)
 

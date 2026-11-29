@@ -116,9 +116,13 @@ camera on it) adds its number after the eye: `left_2_pupil_center_x`, `left_2_vi
 | `oi/pupil/size`, `area` | `left_pupil_size_area` |
 | `oi/glints`, item 2's `position.x` | `left_glints_2_position_x` |
 | `oi/eye/angles`, `h` | `left_eye_angles_h` |
+| `oi/eye/angles`, `t` (the third Fick angle) | `left_eye_angles_t` |
+| `oi/eye/angles`, `listing_torsion` | `left_eye_angles_listing_torsion` |
 | `oi/eye/angles`, its quality | `left_eye_angles_quality` |
-| `oi/gaze/conjugate_angles`, `h` (both eyes together) | `gaze_conjugate_angles_h` |
-| `oi/gaze/vergence`, `h` (left minus right) | `gaze_vergence_h` |
+| `oi/eye/orientation`, `quaternion.w` | `left_eye_orientation_quaternion_w` |
+| `oi/gaze/conjugate_angles`, `h` (both eyes together, in the head) | `gaze_conjugate_angles_h` |
+| `oi/gaze/vergence`, `h` (left against right) | `gaze_vergence_h` |
+| `oi/gaze/vergence`, `listing_torsion` | `gaze_vergence_listing_torsion` |
 | `oi/head/orientation`, `euler.z` | `head_orientation_euler_z` |
 
 **When several steps produce an output** (two glint finders,

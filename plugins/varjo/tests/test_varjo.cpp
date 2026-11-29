@@ -82,8 +82,8 @@ struct Row {
   Vec3 position;
   bool relative = false;  // the head in the world (head.sensor)
   Euler rel;
-  std::array<bool, 2> varjo{}, gaze{}, world{};
-  std::array<double, 2> varjo_h{}, varjo_v{}, pupil{}, h{}, v{}, world_h{}, world_v{};
+  std::array<bool, 2> varjo{}, gaze{};
+  std::array<double, 2> varjo_h{}, varjo_v{}, pupil{}, h{}, v{};
 };
 
 /// Collects rows from every sample, under a lock (the listener runs on the live thread).
@@ -122,12 +122,6 @@ struct Collector {
         if (r.gaze[i]) {
           r.h[i] = g->h;
           r.v[i] = g->v;
-        }
-        const auto w = s->read<out::Gaze>(eye);
-        r.world[i] = w.good();
-        if (r.world[i]) {
-          r.world_h[i] = w->h;
-          r.world_v[i] = w->v;
         }
       }
       std::lock_guard lock(mutex);
@@ -509,35 +503,25 @@ TEST_CASE("varjo: gaze stays relative to the head while the head moves", "[realt
   REQUIRE(wait_for([&] { return c.size() >= 600; }, 15.0));  // 3 s at 200 Hz
   t.commands().invoke("tracking.stop");
   const varjo::SimulatedParams p;  // the profile's: the head turns ±30°, the eyes ±12° in it
-  double worst = 0, worst_world = 0, head_min = 1e9, head_max = -1e9;
+  double worst = 0, head_min = 1e9, head_max = -1e9;
   int compared = 0;
   for (const Row& r : c.take()) {
     const varjo::SimulatedTruth truth = varjo::simulated_truth(r.t, p);
     head_min = std::min(head_min, truth.yaw);
     head_max = std::max(head_max, truth.yaw);
-    // Gaze in the world (PLUGINS-SPEC 8.11, decision 3): the head's orientation times the eye's. No
-    // zero taken (a grid only): the world is the tracker's space.
-    const Quaternion head = quaternion_from_euler_zyx({.z = truth.yaw, .y = truth.pitch, .x = truth.roll});
     for (std::size_t e = 0; e < 2; ++e) {
       if (!r.gaze[e]) continue;
       worst = std::max({worst, std::abs(r.h[e] - truth.h[e]), std::abs(r.v[e] - truth.v[e])});
       ++compared;
-      REQUIRE(r.world[e]);
-      const Vec3 d = rotate(head, fick_direction(truth.h[e], truth.v[e]));
-      double wh = 0, wv = 0;
-      angles_of_direction(d, wh, wv);
-      worst_world = std::max({worst_world, std::abs(r.world_h[e] - wh), std::abs(r.world_v[e] - wv)});
     }
   }
   INFO("gaze within " << worst << "° of the eyes in the head, while the head turned from " << head_min << "° to "
-                      << head_max << "°; in the world within " << worst_world << "°");
+                      << head_max << "°");
   CHECK(compared >= 1000);
   CHECK(head_max - head_min > 10.0);
   CHECK(worst < 1.0);
-  CHECK(worst_world < 1.5);
   WARN("gaze from the simulated headset's eye images within " << worst << "° of the truth, the head turning "
-                                                              << head_max - head_min << "°; in the world within "
-                                                              << worst_world << "°");
+                                                              << head_max - head_min << "°");
 }
 
 TEST_CASE("varjo: a recording gives the head and Varjo's gaze back, frame by frame", "[realtime]") {

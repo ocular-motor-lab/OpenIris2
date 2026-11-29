@@ -2638,10 +2638,10 @@ Json pupil_sizes_covered(const std::vector<TaggedSample>& samples, const Setting
       const int view = s.sample->layout().view_of(static_cast<Eye>(e));
       if (view < 0) continue;
       const auto size = s.sample->read<out::PupilSize>(view);
-      if (!size.good() || !(size->diameter > 0)) continue;
+      if (!size.good() || !(size->area > 0)) continue;
       const int camera = s.sample->info.views[static_cast<std::size_t>(view)].camera;
       const double per_px = rig ? eye_view(rig->camera(camera), e).mm_per_px : kNaN;
-      if (std::isfinite(per_px) && per_px > 0) mm.push_back(size->diameter * per_px);
+      if (std::isfinite(per_px) && per_px > 0) mm.push_back(equivalent_diameter(size->area) * per_px);
     }
     if (mm.size() < 10) continue;
     std::sort(mm.begin(), mm.end());

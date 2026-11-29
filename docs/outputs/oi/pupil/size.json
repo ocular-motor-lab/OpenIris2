@@ -4,8 +4,8 @@
   "kind": "measure",
   "scope": "view",
   "status": "proposed",
-  "user": "How big the pupil is.",
-  "developer": "Area of the pupil region and the diameter of a circle with the same area (SPEC 10.2). In mm only after calibration (oi/gaze).",
+  "user": "How big the pupil is: the area it covers in the image.",
+  "developer": "Area of the pupil region (SPEC 10.2), in px² of the original image: a step that measures a resampled image gives the area in the original's pixels (numbers rescaled). Only the area: the diameter of a circle with the same area is arithmetic on it, 2·√(area/π), and no step needs it recorded. In mm² only through the rig's pixel size at the eye.",
   "fields": [
     {
       "id": "area",
@@ -13,14 +13,6 @@
       "type": "number",
       "units": "px²",
       "signs": "none"
-    },
-    {
-      "id": "diameter",
-      "name": "Pupil diameter",
-      "type": "number",
-      "units": "px",
-      "signs": "none",
-      "help": "Diameter of a circle with the same area."
     }
   ]
 }

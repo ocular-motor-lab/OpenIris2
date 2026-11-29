@@ -248,7 +248,7 @@ TEST_CASE("remote: samples stream over TCP (decimated) and UDP") {
     const Json s = Json::parse(std::string(buf.data(), n));
     REQUIRE(s["left_pupil_center_status"] == "good");
     REQUIRE(s["right_pupil_center_x"].is_number());
-    REQUIRE(s["left_pupil_size_diameter"].is_number());
+    REQUIRE(s["left_pupil_size_area"].is_number());
     REQUIRE(s.contains("left_eye_angles_h"));  // the eye model is in use: null without a model
     REQUIRE_FALSE(s.contains("left_glints_1_position_x"));  // not a default output
     REQUIRE(s["frame_number"].get<std::uint64_t>() >= last_frame);

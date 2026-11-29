@@ -41,21 +41,14 @@ HeadForGaze head_for_gaze(const SampleBlock& s, const In<out::HeadOrientation>& 
   return {.ok = true, .q = h->quaternion};
 }
 
-void write_gaze(SampleBlock& s, const Out<out::Gaze>& gaze, int eye, const HeadForGaze& head, const Vec3& direction,
-                double quality) {
-  if (!head.ok) {
-    s.write(gaze, eye, Status::NotMeasured);
-    return;
-  }
-  const Vec3 w = rotate(head.q, direction);
-  double h = 0, v = 0;
-  angles_of_direction(w, h, v);
-  s.set(gaze, eye, {.direction = w, .h = h, .v = v}, Status::Good, quality);
+HeadAngles head_angles(const Quaternion& orientation) {
+  const Euler e = euler_zyx_from_quaternion(orientation);
+  return {.h = e.z, .v = e.y, .t = e.x, .listing_torsion = listing_torsion(orientation)};
 }
 
 void BothEyesGaze::declare(Declarations& d, bool screen) {
-  angles_ = d.provide<out::GazeConjugateAngles>("Both eyes together: the half-way rotation of the eyes it gives gaze for, in the world, when all are measured.");
-  vergence_ = d.provide<out::GazeVergence>("The eyes' relative rotation, left against right, when both eyes are measured.");
+  angles_ = d.provide<out::GazeConjugateAngles>("Both eyes together: the half-way rotation of the eyes it gives angles for, in the head, when all are measured.");
+  vergence_ = d.provide<out::GazeVergence>("The eyes' relative rotation, left against right, in the head, when both eyes are measured.");
   screen_on_ = screen;
   if (screen) screen_ = d.provide<out::GazeConjugateScreenPoint>("Both eyes together, on the screen.");
 }
@@ -65,22 +58,21 @@ Quaternion BothEyesGaze::orientation_of(const EyeGaze& e) {
   return eye_orientation(fick_direction(e.h, e.v), 0.0);
 }
 
-void BothEyesGaze::write(SampleBlock& s, const std::array<EyeGaze, kEyeCount>& eyes, const HeadForGaze& head) const {
+void BothEyesGaze::write(SampleBlock& s, const std::array<EyeGaze, kEyeCount>& eyes) const {
   const EyeGaze& l = eyes[0];
   const EyeGaze& r = eyes[1];
   const bool lg = l.status == Status::Good, rg = r.status == Status::Good;
-  // Why it's missing: the first eye's reason that isn't "good" (of those it gives gaze for).
+  // Why it's missing: the first eye's reason that isn't "good" (of those it gives angles for).
   const Status missing = l.calibrated && !lg ? l.status : r.calibrated && !rg ? r.status : !lg ? l.status : r.status;
-  // Both together (PLUGINS-SPEC 20.3): the half-way rotation of the eyes the calibration gives gaze for, on a
+  // Both together (PLUGINS-SPEC 20.3): the half-way rotation of the eyes the calibration gives angles for, on a
   // frame that has them all. With two, none when one is lost: the other alone would jump by half the vergence
   // (and a saccade detector reading it would see a saccade), and anything standing in for the lost eye would be
-  // a guess. Exact: the spherical mean of the two orientations (in the head), then the head's.
+  // a guess. Exact: the spherical mean of the two orientations, in the head's axes.
   const bool all = (l.calibrated || r.calibrated) && (!l.calibrated || lg) && (!r.calibrated || rg);
-  if (all && head.ok) {
+  if (all) {
     const bool both = l.calibrated && r.calibrated;
     const EyeGaze& one = l.calibrated ? l : r;
     Quaternion q;
-    double t = kNaN;
     if (both) {
       const Quaternion ql = orientation_of(l);
       Quaternion qr = orientation_of(r);
@@ -91,21 +83,25 @@ void BothEyesGaze::write(SampleBlock& s, const std::array<EyeGaze, kEyeCount>& e
     } else {
       q = orientation_of(one);
     }
-    const Euler e = euler_zyx_from_quaternion(quaternion_product(head.q, q));
+    const HeadAngles a = head_angles(q);
     const bool torsion_measured = both ? std::isfinite(l.torsion) && std::isfinite(r.torsion) : std::isfinite(one.torsion);
-    if (torsion_measured) t = e.x;
-    s.set(angles_, 0, {.h = e.z, .v = e.y, .t = t}, Status::Good,
-          both ? std::min(l.quality, r.quality) : one.quality);
+    s.set(angles_, 0,
+          {.h = a.h, .v = a.v, .t = torsion_measured ? a.t : kNaN, .listing_torsion = torsion_measured ? a.listing_torsion : kNaN},
+          Status::Good, both ? std::min(l.quality, r.quality) : one.quality);
   } else {
-    s.write(angles_, 0, !all ? (missing == Status::Good ? Status::NotMeasured : missing) : Status::NotMeasured);
+    s.write(angles_, 0, missing == Status::Good ? Status::NotMeasured : missing);
   }
   // The eyes' relative rotation, left against right, in the head's axes: h > 0 converging, v > 0 left eye higher,
-  // t > 0 incyclovergence.
+  // t > 0 incyclovergence; its Listing torsion the left eye's minus the right's (each a deviation about its own line
+  // of sight from Listing's law).
   if (lg && rg) {
-    const Quaternion relative = quaternion_product(orientation_of(l), quaternion_inverse(orientation_of(r)));
-    const Euler e = euler_zyx_from_quaternion(relative);
-    const double t = std::isfinite(l.torsion) && std::isfinite(r.torsion) ? e.x : kNaN;
-    s.set(vergence_, 0, {.h = e.z, .v = e.y, .t = t}, Status::Good);
+    const Quaternion ql = orientation_of(l), qr = orientation_of(r);
+    const HeadAngles a = head_angles(quaternion_product(ql, quaternion_inverse(qr)));
+    const bool torsion_measured = std::isfinite(l.torsion) && std::isfinite(r.torsion);
+    s.set(vergence_, 0,
+          {.h = a.h, .v = a.v, .t = torsion_measured ? a.t : kNaN,
+           .listing_torsion = torsion_measured ? listing_torsion(ql) - listing_torsion(qr) : kNaN},
+          Status::Good);
   } else {
     s.write(vergence_, 0, missing == Status::Good ? Status::NotMeasured : missing);
   }

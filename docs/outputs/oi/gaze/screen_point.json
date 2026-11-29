@@ -4,17 +4,17 @@
   "kind": "measure",
   "scope": "eye",
   "status": "draft",
-  "user": "Where on the screen the eye is looking.",
-  "developer": "Where each eye's line of sight meets the screen, in screen coordinates (SPEC 9.2: mm from the screen's center, x right, y up). From gaze.pupil, the regression (PLUGINS-SPEC 8.6): where its line of sight in the world (oi/gaze's Fick angles) from the eye's place meets a screen square to straight ahead at rig.screen.distance (x = d\u00b7tan H, y = d\u00b7tan V / cos H from that place, PLUGINS-SPEC 8.3). The eye's place is the head model's (oi/model/head), else a typical head's (half of 63 mm to each side), moved with the head this frame when the eye's camera is on the world, and by the slip (oi/head/slip; PLUGINS-SPEC 8.12, 8.14).",
+  "user": "Where on the display the eye is looking, in the display's pixels: x to the right, y down, like any image. Not measured without the display's resolution and width (the rig's screen settings), nor when the eye's line of sight doesn't reach the display's plane.",
+  "developer": "Where each eye's line of sight meets the display, in the display's pixels (SPEC 9.1: x right, y down, the top-left pixel's center (0, 0); the display's middle is ((width_px − 1)/2, (height_px − 1)/2); a value below 0 or above width_px − 1 (height_px − 1) is off the display). From gaze.pupil, the regression (PLUGINS-SPEC 8.6): its line of sight in the world (the head's orientation and the eye's Fick angles in the head composed, worked out inside: no output is gaze in the world) from the eye's place meets a flat display square to straight ahead at rig.screen.distance (x = d·tan H, y = d·tan V / cos H from that place, mm from the display's center, x right, y up: PLUGINS-SPEC 8.3), then the pixels of the rig's screen settings (rig.screen.width_px and height_px, its visible width rig.screen.width in mm: square pixels, a pixel's side the width over width_px). The eye's place is the head model's (oi/model/head), else a typical head's (half of 63 mm to each side), moved with the head this frame when the eye's camera is on the world, and by the slip (oi/head/slip; PLUGINS-SPEC 8.12, 8.14). Not measured while the display's resolution or width isn't known (0), with the head step's head not measured this frame, or when the line of sight doesn't reach the display.",
   "fields": [
     {
       "id": "point",
       "name": "Gaze on the screen",
       "type": "point",
-      "units": "mm",
+      "units": "px",
       "signs": {
         "x": "+ right",
-        "y": "+ up"
+        "y": "+ down"
       }
     }
   ]

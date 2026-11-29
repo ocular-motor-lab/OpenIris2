@@ -128,6 +128,7 @@ class GazeRegression : public Calibration {
   Param<double> lambda_, amplitude_, settle_, collect_, invariance_;
   std::string targets_path_;  // the grid's number of targets
   EyePlaces places_{};  // this frame's eyes' places, for their points on the screen (PLUGINS-SPEC 8.12)
+  ScreenGeometry display_{};   // the screen's resolution and width (the rig's): their points in its pixels
   // What places them this frame (PLUGINS-SPEC 8.12 part 4): the head and the slip; which eyes'
   // cameras are on the world, worked out again when the cameras' model or the views change.
   ModelOut model_;     // what it fits (setup_.model)
@@ -143,8 +144,7 @@ class GazeRegression : public Calibration {
   std::string amplitude_path_, aspect_path_;
   In<out::IrisSize> iris_;
   Out<out::EyeAngles> angles_;
-  Out<out::Gaze> gaze_;
-  HeadForGaze head_now_;  // this frame's head, for gaze in the world
+  HeadForGaze head_now_;  // this frame's head: the screen is in the world
   Out<out::GazeScreenPoint> screen_;
   Out<out::GazeConjugateAngles> both_angles_;
   Out<out::GazeConjugateScreenPoint> both_screen_;

@@ -415,7 +415,7 @@ TEST_CASE("traces: the base columns, and the lines of a panel naming any output,
     return std::any_of(col->begin(), col->end(), [](float v) { return !std::isnan(v); });
   };
   CHECK(measured("left_pupil_center_x"));
-  CHECK(measured("right_pupil_size_diameter"));
+  CHECK(measured("right_pupil_size_area"));
   CHECK(measured(approx.front()));
   CHECK_FALSE(measured("head_yaw"));  // nothing tracks the head here
   CHECK(tr.column("no_such_column") == nullptr);
@@ -426,34 +426,29 @@ TEST_CASE("traces: the base columns, and the lines of a panel naming any output,
   CHECK(std::find(after.begin(), after.end(), approx.front()) == after.end());
   t.commands().invoke("tracking.stop");
 
-  // Every line is named and says whose it is (UI-SPEC 6.1): both eyes together on the gaze panels,
-  // the head's angles by name, an output's several numbers by their fields. The eye in the head and the gaze in the
-  // world are two kinds (issue #94).
+  // Every line is named and says whose it is (UI-SPEC 6.1): both eyes together on the eye panels,
+  // the head's angles by name, an output's several numbers by their fields. All the eye panels are the eye in the head
+  // (no gaze in the world: issue #102).
+  const auto eye_v = panel_lines("eye_v", nullptr, Json::object());
+  REQUIRE(eye_v.size() == 3);
+  CHECK(eye_v[0].column == "left_eye_angles_v");
+  CHECK(eye_v[2].column == "gaze_conjugate_angles_v");
   const auto eye_h = panel_lines("eye_h", nullptr, Json::object());
-  REQUIRE(eye_h.size() == 2);
+  REQUIRE(eye_h.size() == 3);
   CHECK(eye_h[0].column == "left_eye_angles_h");
   CHECK(eye_h[1].column == "right_eye_angles_h");
-  const auto eye_v = panel_lines("eye_v", nullptr, Json::object());
-  REQUIRE(eye_v.size() == 2);
-  CHECK(eye_v[0].column == "left_eye_angles_v");
-  const auto gaze_v = panel_lines("gaze_v", nullptr, Json::object());
-  REQUIRE(gaze_v.size() == 3);
-  CHECK(gaze_v[0].column == "left_gaze_v");
-  CHECK(gaze_v[2].column == "gaze_conjugate_angles_v");
-  const auto gaze = panel_lines("gaze_h", nullptr, Json::object());
-  REQUIRE(gaze.size() == 3);
-  CHECK(gaze[0].column == "left_gaze_h");
-  CHECK(gaze[1].column == "right_gaze_h");
-  CHECK(gaze[2].column == "gaze_conjugate_angles_h");
-  CHECK(gaze[2].label == "Both eyes");
-  CHECK(gaze[2].eye == "both");
+  CHECK(eye_h[2].column == "gaze_conjugate_angles_h");
+  CHECK(eye_h[2].label == "Both eyes");
+  CHECK(eye_h[2].eye == "both");
+  CHECK(find_panel_kind("gaze_h") == nullptr);  // gone with the gaze in the world
+  CHECK(find_panel_kind("gaze_v") == nullptr);
   const auto head = panel_lines("head", nullptr, Json::object());
   REQUIRE(head.size() == 3);
   CHECK(head[0].label == "Yaw");
   CHECK(head[0].eye.empty());
   t.set_monitor_panels({"oi/gaze/vergence"});
   const Json vergence = t.panel_lines_json()["oi/gaze/vergence"];
-  REQUIRE(vergence.size() == 3);
+  REQUIRE(vergence.size() == 4);  // h, v, t and the Listing torsion
   CHECK(vergence[0]["label"] == "Horizontal vergence");
   CHECK(vergence[0]["eye"] == "");
 }

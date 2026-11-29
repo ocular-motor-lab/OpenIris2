@@ -86,14 +86,14 @@ with open("session_samples.tsv", newline="") as f:
 
 print(len(rows) > 50)
 print(Counter(r["left_pupil_center_status"] for r in rows).most_common(1)[0][0])
-good = [float(r["left_pupil_size_diameter"]) for r in rows if r["left_pupil_center_status"] == "good"]
-print(f"left pupil, mean diameter {sum(good) / len(good):.0f} px")
+good = [float(r["left_pupil_size_area"]) for r in rows if r["left_pupil_center_status"] == "good"]
+print(f"left pupil, mean area {sum(good) / len(good):.0f} px²")
 ```
 
 ```text output
 True
 good
-left pupil, mean diameter … px
+left pupil, mean area … px²
 ```
 
 With pandas (`pip install pandas`) or in MATLAB it is one line:

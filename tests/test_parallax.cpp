@@ -95,6 +95,9 @@ TEST_CASE("parallax: the pupil regression on synthetic eyes, each eye's gaze and
   set(t, "calibration.gaze.pupil.settle", 0.3);
   set(t, "calibration.gaze.pupil.collect", 0.25);
   set(t, "rig.screen.distance", 600.0);
+  set(t, "rig.screen.width", 520.0);  // the display: 1920 × 1080 px, 520 mm wide
+  set(t, "rig.screen.width_px", 1920);
+  set(t, "rig.screen.height_px", 1080);
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
   run(t, "gaze.pupil", "grid");
@@ -107,6 +110,8 @@ TEST_CASE("parallax: the pupil regression on synthetic eyes, each eye's gaze and
   REQUIRE(s);
   double tx = 0, ty = 0;
   REQUIRE(fick_to_screen(at.h, at.v, 600, tx, ty));
+  const ScreenGeometry display{.width_px = 1920, .height_px = 1080, .width_mm = 520.0};
+  display.to_pixels(tx, ty, tx, ty);  // in the display's pixels
   const EyePlaces eyes = usual_eye_places();
   for (int e = 0; e < kEyeCount; ++e) {
     const Eye eye = kEyes[static_cast<std::size_t>(e)];
@@ -116,11 +121,11 @@ TEST_CASE("parallax: the pupil regression on synthetic eyes, each eye's gaze and
     REQUIRE(gaze.good());
     CHECK_THAT(gaze->h, WithinAbs(own.h, 0.3));
     CHECK_THAT(gaze->v, WithinAbs(own.v, 0.3));
-    // Its point on the screen, from its place: the target's (0.3° at 600 mm is 3.1 mm).
+    // Its point on the screen, from its place: the target's (0.3° at 600 mm is 3.1 mm, 11.5 px).
     const auto point = s->read<out::GazeScreenPoint>(eye);
     REQUIRE(point.good());
-    CHECK_THAT(point->point.x, WithinAbs(tx, 3.1));
-    CHECK_THAT(point->point.y, WithinAbs(ty, 3.1));
+    CHECK_THAT(point->point.x, WithinAbs(tx, 3.1 / display.mm_per_px()));
+    CHECK_THAT(point->point.y, WithinAbs(ty, 3.1 / display.mm_per_px()));
   }
   // The eyes converge on it: left minus right, about 6°.
   const auto vergence = s->read<out::GazeVergence>();

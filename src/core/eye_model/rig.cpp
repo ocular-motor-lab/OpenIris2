@@ -315,7 +315,12 @@ void declare_rig_shared(Settings& s) {
   }
   declare_from_the_tip(s, kRigScreenDistance, d.screen_distance_mm, 100, 5000,
                        "From the tip of the subject's cornea to the screen, as it can be measured. Kept from the eyes' centers (13.5 mm more).");
-  s.declare_double(kRigScreenWidth, d.screen_width_mm, 0, 5000, "mm", "The screen's visible width (0: as the screen reports it).", kRigLive);
+  s.declare_double(kRigScreenWidth, d.screen_width_mm, 0, 5000, "mm",
+                   "The screen's visible width (0: as the screen reports it, which only the app knows: the gaze on it in pixels needs it typed).", kRigLive);
+  s.declare_int(kRigScreenWidthPx, d.screen_width_px, 0, 100000, "px",
+                "The screen's resolution, its width in pixels (0: not known). With its width in mm, what gives the gaze on the screen in "
+                "pixels (oi/gaze/screen_point): without them there is none.", kRigLive);
+  s.declare_int(kRigScreenHeightPx, d.screen_height_px, 0, 100000, "px", "The screen's resolution, its height in pixels (0: not known).", kRigLive);
   // How far the head may be from where the rig puts it (PLUGINS-SPEC 8.5.3): the eye model's prior on each of its dimensions.
   const std::string h = kRigHeadTolerance;
   const HeadTolerance t = d.head_tolerance;
@@ -343,6 +348,8 @@ Json rig_shared_values(const RigShared& shared) {
               {kRigScreenMonitor, static_cast<std::int64_t>(shared.screen_monitor)},
               {kRigScreenDistance, shared.screen_distance_mm},
               {kRigScreenWidth, shared.screen_width_mm},
+              {kRigScreenWidthPx, static_cast<std::int64_t>(shared.screen_width_px)},
+              {kRigScreenHeightPx, static_cast<std::int64_t>(shared.screen_height_px)},
               {std::string(kRigHeadTolerance) + "x", shared.head_tolerance.x},
               {std::string(kRigHeadTolerance) + "y", shared.head_tolerance.y},
               {std::string(kRigHeadTolerance) + "z", shared.head_tolerance.z},
@@ -366,6 +373,8 @@ RigShared rig_shared(const SettingsSnapshot& s) {
   r.screen_monitor = static_cast<int>(number(s, kRigScreenMonitor, r.screen_monitor));
   r.screen_distance_mm = number(s, kRigScreenDistance, r.screen_distance_mm);
   r.screen_width_mm = number(s, kRigScreenWidth, r.screen_width_mm);
+  r.screen_width_px = static_cast<int>(number(s, kRigScreenWidthPx, r.screen_width_px));
+  r.screen_height_px = static_cast<int>(number(s, kRigScreenHeightPx, r.screen_height_px));
   const std::string h = kRigHeadTolerance;
   r.head_tolerance.x = number(s, h + "x", r.head_tolerance.x);
   r.head_tolerance.y = number(s, h + "y", r.head_tolerance.y);
@@ -583,12 +592,27 @@ bool from_json(const Json& j, CameraRig& r) {
   return true;
 }
 
+ScreenGeometry screen_geometry_of(const RigShared& shared) {
+  return {.width_px = shared.screen_width_px, .height_px = shared.screen_height_px, .width_mm = shared.screen_width_mm};
+}
+
+void ScreenGeometry::to_pixels(double x_mm, double y_mm, double& x_px, double& y_px) const {
+  if (!known()) {
+    x_px = y_px = kNaN;
+    return;
+  }
+  const double pitch = mm_per_px();
+  x_px = (width_px - 1) / 2.0 + x_mm / pitch;   // the pixels' centers are the integers: the middle of the display is half a pixel less than half
+  y_px = (height_px - 1) / 2.0 - y_mm / pitch;  // y down, as an image's
+}
+
 Json to_json(const RigShared& r) {
   Json lights = Json::array();
   for (const auto& l : r.lights) lights.push_back({l.x, l.y, l.z, l.yaw, l.pitch, l.beam});
   return {{"lights", lights},
           {"lights_fixed_to", r.lights_head_fixed ? "head" : "world"},
-          {"screen", {{"monitor", r.screen_monitor}, {"distance_mm", r.screen_distance_mm}, {"width_mm", r.screen_width_mm}}},
+          {"screen", {{"monitor", r.screen_monitor}, {"distance_mm", r.screen_distance_mm}, {"width_mm", r.screen_width_mm},
+                      {"width_px", r.screen_width_px}, {"height_px", r.screen_height_px}}},
           {"head_tolerance", {{"x", r.head_tolerance.x}, {"y", r.head_tolerance.y}, {"z", r.head_tolerance.z},
                               {"yaw", r.head_tolerance.yaw}, {"pitch", r.head_tolerance.pitch}, {"roll", r.head_tolerance.roll}}}};
 }
@@ -609,6 +633,8 @@ bool from_json(const Json& j, RigShared& r) {
     out.screen_monitor = it->value("monitor", out.screen_monitor);
     out.screen_distance_mm = it->value("distance_mm", out.screen_distance_mm);
     out.screen_width_mm = it->value("width_mm", out.screen_width_mm);
+    out.screen_width_px = it->value("width_px", out.screen_width_px);
+    out.screen_height_px = it->value("height_px", out.screen_height_px);
   }
   if (const auto it = j.find("head_tolerance"); it != j.end() && it->is_object()) {
     out.head_tolerance.x = it->value("x", out.head_tolerance.x);
