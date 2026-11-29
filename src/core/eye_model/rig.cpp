@@ -161,7 +161,24 @@ namespace {
 /// and never while recording: a recording's cameras are the ones it started with (PLUGINS-SPEC 8.7,
 /// decision 2).
 constexpr Live kRigLive = Live::Tracking;
+
+/// A distance of the rig along x, kept from the eyes' centers of rotation and shown from the typical cornea's tip (D527, `ParamDesc::shown_offset`).
+int declare_from_the_tip(Settings& s, std::string path, double def, double min, double max, std::string help) {
+  ParamDesc d;
+  d.path = std::move(path);
+  d.type = ParamType::Double;
+  d.default_value = def;
+  d.min = min;
+  d.max = max;
+  d.units = "mm";
+  d.help = std::move(help);
+  d.live = kRigLive;
+  d.shown_offset = typical_cornea_tip_mm();
+  return s.declare(std::move(d));
+}
 }  // namespace
+
+double typical_cornea_tip_mm() { return EyeShape{}.apex_mm(); }
 
 void declare_camera_rig(Settings& s, int camera) {
   const std::string p = camera_rig_prefix(camera);
@@ -184,11 +201,11 @@ void declare_camera_rig(Settings& s, int camera) {
                      "The pose and the lens below describe the image as turned. While tracking, the steps are made again for it and what was fitted is forgotten.",
                      kRigLive);
   }
-  s.declare_double(p + "x", d.x, -3000, 3000, "mm",
-                   "Where the camera is: forward (x +) of the point between the eyes, the head at rest (behind a mirror, "
-                   "as if it saw the eye directly). Where an eye is is the head model's: a typical head's (63 mm apart) "
-                   "until a calibration finds this subject's.", kRigLive);
-  s.declare_double(p + "y", d.y, -3000, 3000, "mm", "Where the camera is: to the subject's right (y +) of the point between the eyes; to its left, negative.", kRigLive);
+  declare_from_the_tip(s, p + "x", d.x, -3000, 3000,
+                       "Where the camera is: forward (x +) of the point between the tips of the typical eyes' corneas, the head at rest (behind a mirror, "
+                       "as if it saw the eye directly). Kept from the eyes' centers (13.5 mm more). Where an eye is is the head model's: a typical head's "
+                       "(63 mm apart) until a calibration finds this subject's.");
+  s.declare_double(p + "y", d.y, -3000, 3000, "mm", "Where the camera is: to the subject's right (y +) of the middle between the eyes; to its left, negative.", kRigLive);
   s.declare_double(p + "z", d.z, -3000, 3000, "mm", "Where the camera is: below (z +) the point between the eyes; above it, negative (the axes are x forward, y right, z down).", kRigLive);
   // The camera's pose in the world frame (x forward, y right, z down), its orientation as Fick angles about z, then y, then x, of the camera's
   // own axes (x its axis, y its image's right, z its image's down): one pose, so one description for the three (SPEC 9.3).
@@ -228,7 +245,7 @@ void declare_camera_rig(Settings& s, int camera) {
   place.path = p + "place";
   place.kind = GroupKind::Place;
   place.label = "Pose";
-  place.help = "Where the camera is from the point between the eyes (behind a mirror, as if it saw the eye directly), where its axis "
+  place.help = "Where the camera is from the point between the tips of the typical eyes' corneas (behind a mirror, as if it saw the eye directly), where its axis "
                "points, and its image's turn.";
   place.parts = {{"x", p + "x"},     {"y", p + "y"},         {"z", p + "z"},
                  {"yaw", p + "yaw"}, {"pitch", p + "pitch"}, {"roll", p + "roll"}};
@@ -267,7 +284,7 @@ void declare_rig_shared(Settings& s) {
     lights.type = ParamType::Text;
     lights.default_value = std::string();
     lights.units = "mm";
-    lights.help = "The lights (the LEDs whose reflections are the glints): each in mm from the point between the eyes, "
+    lights.help = "The lights (the LEDs whose reflections are the glints): each in mm from the point between the eyes' centers as kept (the Rig tab shows the forward one from the tips of the typical corneas, 13.5 mm less), "
                   "forward, to the subject's right and down, where it points (yaw and pitch, as a camera's: yaw + to the subject's right, "
                   "pitch + up, 180 and 0 facing the subject) and its beam, the angle about that axis where its intensity is half "
                   "(1 to 89 degrees): \"40 14 24 160 -20 37; 40 -46 24 -160 -20 37\". A light reaches an eye by how near the eye is to its axis. "
@@ -296,7 +313,8 @@ void declare_rig_shared(Settings& s) {
     monitor.named = {{std::int64_t{0}, "A second screen if there is one"}};
     s.declare(std::move(monitor));
   }
-  s.declare_double(kRigScreenDistance, d.screen_distance_mm, 100, 5000, "mm", "From the subject's eyes to the screen.", kRigLive);
+  declare_from_the_tip(s, kRigScreenDistance, d.screen_distance_mm, 100, 5000,
+                       "From the tip of the subject's cornea to the screen, as it can be measured. Kept from the eyes' centers (13.5 mm more).");
   s.declare_double(kRigScreenWidth, d.screen_width_mm, 0, 5000, "mm", "The screen's visible width (0: as the screen reports it).", kRigLive);
   // How far the head may be from where the rig puts it (PLUGINS-SPEC 8.5.3): the eye model's prior on each of its dimensions.
   const std::string h = kRigHeadTolerance;

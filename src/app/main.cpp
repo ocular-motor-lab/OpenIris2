@@ -2644,8 +2644,8 @@ class App {
       }
     }
     corner_help(p0, size.x, "Drag to turn it, Ctrl (Cmd) and scroll to zoom, right-drag to move it, double-click to see it all.\nHead-fixed "
-                        "parts move with the head; world-fixed ones stay (a ring marks a light fixed to the world).\n\nx forward, y left, z up, from the point between "
-                        "the eyes; L and R the typical head's eyes; the numbered boxes are the cameras (the tab is the image's up, the pyramid what it sees; dashed: "
+                        "parts move with the head; world-fixed ones stay (a ring marks a light fixed to the world).\n\nx forward, y left, z up, the axes drawn from the point between the tips "
+                        "of the typical eyes' corneas, which the distances and the cameras' and lights' numbers are shown from (kept from the point between the eyes' centers, 13.5 mm behind it); L and R the typical head's eyes; the numbered boxes are the cameras (the tab is the image's up, the pyramid what it sees; dashed: "
                         "its image in a mirror: place a camera or a light behind a mirror at its virtual position), the cones the lights (their axis, and the angle where their intensity is half).\nA camera's yaw + is toward the subject's "
                         "right, pitch + up (yaw 180 faces the subject), roll + clockwise as it sees; a light points the same way.\n\n"
                         "The rig is where each camera is, relative to where an eye usually is, its lens, and the lights: the same for every subject, part of the profile "
@@ -2711,7 +2711,7 @@ class App {
     // The screen, world-fixed, and each eye's line of sight to its center.
     for (int k = 0; k < 4; ++k) dl->AddLine(to_screen(screen[k]), to_screen(screen[(k + 1) % 4]), col::kWarn, 1.5f);
     char screen_label[64];
-    std::snprintf(screen_label, sizeof screen_label, "screen %.0f mm", sd);
+    std::snprintf(screen_label, sizeof screen_label, "screen %.0f mm", sd - oi::typical_cornea_tip_mm());  // from the cornea's tip, as the setting shows it
     label(to_screen(screen[0]), col::kWarn, screen_label);
     for (const P3 e : {left_eye, right_eye}) {
       dl->AddLine(to_screen(e), to_screen(screen_center), e.y < 0 ? col::kLeft : col::kRight, 1.5f);
@@ -2719,10 +2719,11 @@ class App {
     dl->AddCircleFilled(to_screen(screen_center), 4.0f, col::kWarn);
     // The head and the eyes.
     dl->AddCircle(to_screen({-75, 0, 0}), 85.0f * scale, col::kBorder, 48, 1.5f);
-    // The rig's frame (SPEC 9.2, PLUGINS-SPEC 8.14): from the point between the eyes, the head at
-    // rest, each axis toward its positive side; the cameras' x, y and z are in it.
+    // The rig's frame (SPEC 9.2, PLUGINS-SPEC 8.14), its axes drawn from the point between the tips of the typical eyes' corneas (the PI, 2026-11-28: the
+    // distances shown are from there, as they are measured), the head at rest, each axis toward its positive side. The cameras' and the lights' x, y and z are
+    // shown from it too (D527); what is kept is from the point between the eyes' centers, 13.5 mm behind it.
     {
-      const ImVec2 o = to_screen(middle);
+      const ImVec2 o = to_screen({oi::typical_cornea_tip_mm(), 0, 0});
       auto axis = [&](P3 tip, ImU32 color, const char* text) {
         const ImVec2 b = to_screen(tip);
         dl->AddLine(o, b, color, 2.0f);
@@ -2735,9 +2736,10 @@ class App {
         label(b, color, text);
       };
       constexpr double kLen = 30.0;  // mm
-      axis({kLen, 0, 0}, IM_COL32(229, 83, 75, 255), "x");
-      axis({0, kLen, 0}, IM_COL32(76, 175, 80, 255), "y");
-      axis({0, 0, kLen}, IM_COL32(66, 133, 244, 255), "z");
+      const double x0 = oi::typical_cornea_tip_mm();
+      axis({x0 + kLen, 0, 0}, IM_COL32(229, 83, 75, 255), "x");
+      axis({x0, kLen, 0}, IM_COL32(76, 175, 80, 255), "y");
+      axis({x0, 0, kLen}, IM_COL32(66, 133, 244, 255), "z");
       dl->AddCircleFilled(o, 3.0f, col::kText);
     }
     // Each eye's globe as large as the default eye model makes it (the typical iris).
@@ -2966,8 +2968,8 @@ class App {
       if (!both && c.sees != (e == 0 ? "left eye" : "right eye")) continue;
       const oi::EyeView v = oi::eye_view(c.rig, e);
       char buf[160];
-      std::snprintf(buf, sizeof buf, "%s%s eye: %.0f mm away, a pixel is %.4f mm", out.empty() ? "" : "; ",
-                    oi::eye_key(e), v.distance, v.mm_per_px);
+      std::snprintf(buf, sizeof buf, "%s%s eye: %.0f mm from the cornea, a pixel is %.4f mm", out.empty() ? "" : "; ",
+                    oi::eye_key(e), v.distance - oi::typical_cornea_tip_mm(), v.mm_per_px);
       out += buf;
     }
     return out;
@@ -3732,7 +3734,7 @@ class App {
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
       ui::tooltip("%s", !why_not.empty() ? why_not.c_str()
                         : count >= most  ? (title + " has at most " + std::to_string(most) + (most == 1 ? " camera." : " cameras.")).c_str()
-                                         : ("Adds camera " + std::to_string(count) + ", the last, as the default camera: 50 mm in front of its eye, through a mirror.").c_str());
+                                         : ("Adds camera " + std::to_string(count) + ", the last, as the default camera: 50 mm from its eye's center, through a mirror.").c_str());
     }
     ImGui::SameLine();
     if (ui::icon_button("removecam", Icon::Close, "Remove camera", Tone::Neutral, can_edit && count > fewest)) {
@@ -5242,7 +5244,7 @@ class App {
     }
     // The reset, at the end of the row.
     std::string help = "Reset to";
-    for (std::size_t k = 0; k < idx.size(); ++k) help += (k ? ", " : " ") + value_text(reset_value(descs[static_cast<std::size_t>(idx[k])]));
+    for (std::size_t k = 0; k < idx.size(); ++k) help += (k ? ", " : " ") + shown_text(descs[static_cast<std::size_t>(idx[k])], reset_value(descs[static_cast<std::size_t>(idx[k])]));
     if (ui::reset_button("##reset", modified && !locked, help.c_str(), ui::reset_spacing(right))) reset_setting(g.path);
     ImGui::PopID();
     return engaged;
@@ -5319,11 +5321,11 @@ class App {
           }
         }
       } else {
-        double x = std::get<double>(next[k]);
-        const double lo = d.min < d.max ? d.min : -1e12, hi = d.min < d.max ? d.max : 1e12;
+        double x = std::get<double>(next[k]) - d.shown_offset;  // shown from where the setting says (ParamDesc::shown_offset)
+        const double lo = d.min < d.max ? d.min - d.shown_offset : -1e12, hi = d.min < d.max ? d.max - d.shown_offset : 1e12;
         const float speed = d.min < d.max ? static_cast<float>((d.max - d.min) / 1000.0) : 0.1f;
         edited = ImGui::DragScalar("##n", ImGuiDataType_Double, &x, speed, &lo, &hi, fmt.c_str(), ImGuiSliderFlags_AlwaysClamp);
-        if (edited) next[k] = x;
+        if (edited) next[k] = x + d.shown_offset;
       }
       changed = changed || edited;
       if (ImGui::IsItemActivated()) client_->begin_edit(g.path);
@@ -5659,7 +5661,9 @@ class App {
         {
           const float gap = ImGui::GetStyle().ItemSpacing.x;
           const float w = (ImGui::GetContentRegionAvail().x - 2 * gap) / 3;
-          double* const place[3] = {&l.x, &l.y, &l.z};
+          // Forward from the point between the typical corneas' tips, as a camera's is (D527); kept from the centers.
+          double shown_x = l.x - oi::typical_cornea_tip_mm();
+          double* const place[3] = {&shown_x, &l.y, &l.z};
                     const char* const tips[3] = {"Forward, in mm (the drawing's x).", "Left, in mm (the drawing's y).", "Up, in mm (the drawing's z)."};
           for (int f = 0; f < 3; ++f) {
             if (f > 0) ImGui::SameLine(0, gap);
@@ -5672,6 +5676,7 @@ class App {
             engaged = engaged || ImGui::IsItemHovered() || ImGui::IsItemActive();
             ImGui::PopID();
           }
+          l.x = shown_x + oi::typical_cornea_tip_mm();
         }
         changed = drag("Beam", "##beam", &l.beam, 0.25f, "%.4g deg", "The angle about its axis where its intensity is half.") || changed;
         l.beam = std::clamp(l.beam, 1.0, 89.0);
@@ -5858,7 +5863,8 @@ class App {
     const int decimals = decimals_for(d);
     switch (d.type) {
       case oi::ParamType::Double: {
-        double x = std::get<double>(v);
+        double x = std::get<double>(v) - d.shown_offset;  // shown from where the setting says (ParamDesc::shown_offset)
+        const double lo = d.min - d.shown_offset, hi = d.max - d.shown_offset;
         const char* digits = decimals == 0 ? "%.0f" : decimals == 1 ? "%.1f" : "%.2f";
         if (words) {
           std::snprintf(fmt, sizeof fmt, "%s", literal(*words).c_str());
@@ -5866,13 +5872,13 @@ class App {
           std::snprintf(fmt, sizeof fmt, "%s%s%s", slider ? digits : "%g", d.units.empty() ? "" : " ", literal(d.units).c_str());
         }
         if (slider) {
-          changed = ImGui::SliderScalar("##v", ImGuiDataType_Double, &x, &d.min, &d.max, fmt);
+          changed = ImGui::SliderScalar("##v", ImGuiDataType_Double, &x, &lo, &hi, fmt);
           steps += nudge_steps(d, locked);
         } else {
           changed = ImGui::InputDouble("##v", &x, 0, 0, fmt);
-          if (changed && d.min < d.max && (x < d.min || x > d.max)) changed = false;  // not until it's in range
+          if (changed && d.min < d.max && (x < lo || x > hi)) changed = false;  // not until it's in range
         }
-        nv = x;
+        nv = x + d.shown_offset;
         break;
       }
       case oi::ParamType::Int: {
@@ -5963,7 +5969,7 @@ class App {
     }
     if (ImGui::BeginPopupContextItem("reset")) {
       ImGui::BeginDisabled(!modified || locked);
-      const std::string item = "Reset to " + value_text(reset);
+      const std::string item = "Reset to " + shown_text(d, reset);
       if (ImGui::MenuItem(item.c_str())) reset_setting(d.path);
       ImGui::EndDisabled();
       ImGui::EndPopup();
@@ -5981,9 +5987,9 @@ class App {
         const bool ranged = d.min < d.max;
         if (d.type == oi::ParamType::Double) {
           const double step = std::pow(10.0, -decimals);
-          double x = std::round(std::get<double>(v) / step + steps) * step;
-          if (ranged) x = std::clamp(x, d.min, d.max);
-          nv = x;
+          double x = std::round((std::get<double>(v) - d.shown_offset) / step + steps) * step;
+          if (ranged) x = std::clamp(x, d.min - d.shown_offset, d.max - d.shown_offset);
+          nv = x + d.shown_offset;
         } else {
           std::int64_t x = std::get<std::int64_t>(v) + steps;
           if (ranged) x = std::clamp<std::int64_t>(x, static_cast<std::int64_t>(d.min), static_cast<std::int64_t>(d.max));
@@ -6006,11 +6012,17 @@ class App {
       if (!chosen.empty()) set_setting(d.path, oi::Value(chosen));
     }
     // A small reset button at the end of the row, when the value differs.
-    const std::string help = "Reset to " + value_text(reset) + (d.units.empty() ? "" : " " + d.units);
+    const std::string help = "Reset to " + shown_text(d, reset) + (d.units.empty() ? "" : " " + d.units);
     if (ui::reset_button("##reset", modified && !locked, help.c_str(), ui::reset_spacing(right))) reset_setting(d.path);
     ImGui::PopID();
     if (engaged) engaged_path_ = d.path;
     return engaged;
+  }
+
+  /// A value as the interface shows it: a distance with `shown_offset` from where it is shown (value_text for the rest).
+  static std::string shown_text(const oi::ParamDesc& d, const oi::Value& v) {
+    if (const auto* x = std::get_if<double>(&v); x && d.shown_offset != 0.0) return value_text(oi::Value(*x - d.shown_offset));
+    return value_text(v);
   }
 
   static std::string value_text(const oi::Value& v) {
@@ -6028,7 +6040,12 @@ class App {
   void setting_tooltip(const oi::ParamDesc& d, bool modified, const oi::Value& reset) {
     std::string text = d.help.empty() ? humanize(d.path) : d.help;
     if (!d.units.empty()) text += "\nUnits: " + d.units;
-    if (modified) text += "\nProfile value: " + value_text(reset) + " (the arrow at the right, or right-click, resets it)";
+    if (d.shown_offset != 0.0) {
+      char note[96];
+      std::snprintf(note, sizeof note, "\nShown %g mm less than it is kept (kept from the eyes' centers).", d.shown_offset);
+      text += note;
+    }
+    if (modified) text += "\nProfile value: " + shown_text(d, reset) + " (the arrow at the right, or right-click, resets it)";
     if (const std::string lock = lock_note(d); !lock.empty()) text += "\n" + lock;
     if ((d.type == oi::ParamType::Double || d.type == oi::ParamType::Int) && d.min < d.max) {
       text += "\nDouble-click to type a value. Click it, then \xE2\x86\x90 \xE2\x86\x92 to nudge (Shift: ten steps).";

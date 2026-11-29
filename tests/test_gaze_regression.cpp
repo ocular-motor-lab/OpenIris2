@@ -79,12 +79,14 @@ TEST_CASE("gaze.pupil: synthetic eyes calibrated in the tracker, then a drift ch
     CHECK_THAT(gaze->v, WithinAbs(-4.0, 0.5));
     const auto screen = s->read<out::GazeScreenPoint>(eye);
     REQUIRE(screen.good());
-    // The Fick angles' line of sight on the screen at 600 mm (PLUGINS-SPEC 8.3), from the eye's
+    // The Fick angles' line of sight on the screen at its default distance, 600 mm from the cornea's tip (13.5 mm more from the
+    // eyes' centers, which the head's frame is built on; PLUGINS-SPEC 8.3), from the eye's
     // place, 31.5 mm to its side (8.12): the eye to the subject's left sees the screen from there.
     const double hr = gaze->h * kRadPerDeg, vr = gaze->v * kRadPerDeg;
     const double side = eye == Eye::Left ? -31.5 : 31.5;  // its x on the screen: right is +x
-    CHECK_THAT(screen->point.x, WithinAbs(side + 600 * std::tan(hr), 1e-6));
-    CHECK_THAT(screen->point.y, WithinAbs(600 * std::tan(vr) / std::cos(hr), 1e-6));
+    const double distance = 600.0 + typical_cornea_tip_mm();
+    CHECK_THAT(screen->point.x, WithinAbs(side + distance * std::tan(hr), 1e-6));
+    CHECK_THAT(screen->point.y, WithinAbs(distance * std::tan(vr) / std::cos(hr), 1e-6));
   }
 
   // A drift check: one look at the center re-zeroes the map and records how far off it was.

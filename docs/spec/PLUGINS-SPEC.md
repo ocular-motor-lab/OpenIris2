@@ -1997,11 +1997,18 @@ eyes' presets place their cameras facing the eye they see, aimed at its pupil lo
 ahead (`camera_facing()`); with nothing kept or given, a camera faces the eye it sees (a typical
 head's) at 50 mm, its frames flipped (a mirror), an 8 mm lens on 3.45 µm pixels (`default_camera_rig()`). **The
 pixel size at the eye** is a pinhole's at the pupil, `pixel_size × (distance − pupil distance) /
-focal_length` (`CameraRig::mm_per_px(depth)`), `distance` from the camera to that eye's center
+focal_length` (`CameraRig::mm_per_px(depth)`), `distance` from the camera to that eye's center (the Rig tab says it from the cornea's tip, 13.5 mm less on the typical eye, [D527](../decisions/527-the-rigs-distances-are-shown-from-the-corneas-tip.md))
 and the pupil's distance the eye's (the eye model's; the default eye's, 10.4 mm, where eyes usually
 are), the rendered eyes' exactly. The globes placed
 in 3D (8.12) use the pinhole (focal length, pixel size, principal point, sensor size); the eye model's
 own gaze is orthographic about the globe. *Not used yet:* the distortion. [D89](../decisions/089-lens-full-model-with-defaults.md)
+
+**Distances are kept from the eyes' centers and shown from the cornea's tip.** The head's frame and the math are built on the eyes' centers of
+rotation; what can be measured when a subject is placed is the cornea's tip. A distance of the rig along x (the screen's, `rig.screen.distance`, default 600 mm
+from the tip, kept as 613.5 from the centers; each camera's `x`, and a light's forward place) declares `shown_offset` (`ParamDesc`, in `settings.describe` as `shown_offset`): the interface shows the
+kept value less it and keeps what is typed plus it, and the Rig drawing's axes start there too, so the numbers on the cards read off the drawing; the camera card's readout is from the cornea too. The offset is the typical eye's, 13.5 mm
+(`typical_cornea_tip_mm()` = the default eye's `apex_mm()`), not this subject's: the rig is the same for every subject. Files, scripts and the engine
+hold the kept numbers. [D527](../decisions/527-the-rigs-distances-are-shown-from-the-corneas-tip.md)
 
 **Steps read the rig from the settings' snapshot** (`SettingsSnapshot::rig()`;
 [8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft)): the `rig.*`

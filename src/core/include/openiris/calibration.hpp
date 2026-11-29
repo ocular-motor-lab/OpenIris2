@@ -46,7 +46,7 @@ struct Model;
 bool model_eye_place(const nlohmann::json& head_model_values, int eye, Vec3& place);
 /// The eyes' places: where the head model has them (PLUGINS-SPEC 8.14), else a typical head's.
 [[nodiscard]] EyePlaces eye_places(const Model* head_model);
-/// The distance from the eyes to where the targets are: the rig's screen (rig.screen.distance), mm.
+/// The distance from the eyes' centers of rotation to where the targets are: the rig's screen (rig.screen.distance), mm.
 [[nodiscard]] double target_distance(const SettingsSnapshot& settings);
 
 /// A model (PLUGINS-SPEC 8.2): parameters that change only when something fits them.

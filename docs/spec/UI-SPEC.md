@@ -194,7 +194,7 @@ on it. Settings that are one thing (a rectangle, a range) are one row
   and a tab on its top for its image's up, and its line to the eye it sees, dashed through a mirror (the body too),
   where its image in the mirror is; each light a cone along its axis, its sides at its beam, and an arrow along the axis; the
   shapes and the signs of the angles are in the drawing's tooltip (PLUGINS-SPEC 8.14), and the text on it is only what is needed: L and R at the eyes, x, y and z
-  on the axes, a camera's number, the screen's distance; the screen straight
+  on the axes, a camera's number, the screen's distance (from the cornea's tip, as a distance of the rig is shown: D527; the axes start at the point between the typical corneas' tips); the screen straight
   ahead with each eye's line of sight to its center; head-fixed parts in the accent color,
   world-fixed in amber), turned by dragging, zoomed with Ctrl (Cmd) and the wheel, moved by
   right-dragging, double-click to see it all, with buttons over its corner for the view to look

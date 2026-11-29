@@ -153,6 +153,7 @@ nlohmann::json describe(const ParamDesc& d) {
     j["eye"] = eye_key(d.eye);
   }
   if (d.typed) j["typed"] = true;
+  if (d.shown_offset != 0.0) j["shown_offset"] = d.shown_offset;
   if (!d.points.empty()) j["points"] = d.points;
   if (!d.named.empty()) j["named"] = named_to_json(d.named);
   if (d.group) {
@@ -225,6 +226,7 @@ ParamDesc param_from_json(const nlohmann::json& j) {
     d.eye = j.value("eye", std::string("left")) == "right" ? 1 : 0;
   }
   d.typed = j.value("typed", false);
+  d.shown_offset = j.value("shown_offset", 0.0);
   if (j.contains("points") && j["points"].is_array()) d.points = j["points"].get<std::vector<std::string>>();
   if (j.contains("named")) d.named = named_from_json(j["named"], d.type);
   if (j.contains("group") && j["group"].is_object()) {

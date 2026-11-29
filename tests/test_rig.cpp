@@ -75,6 +75,35 @@ TEST_CASE("rig: the pixel size at the eye comes from the focal length in pixels 
   CHECK_FALSE(parse_lights("40 14 24 165 -20 37 1", lights));
 }
 
+TEST_CASE("rig: the screen's distance is kept from the eyes' centers and shown from the cornea's tip: 600 mm by default") {
+  // The head's frame and the math are built on the centers of rotation; what can be measured is the cornea's tip, 13.5 mm in front of the typical eye's.
+  CHECK(typical_cornea_tip_mm() == EyeShape{}.apex_mm());
+  CHECK_THAT(typical_cornea_tip_mm(), Catch::Matchers::WithinAbs(13.5, 1e-9));
+  CHECK_THAT(kDefaultDisplayDistanceMm - typical_cornea_tip_mm(), Catch::Matchers::WithinAbs(600.0, 1e-9));
+  Settings s;
+  declare_rig_shared(s);
+  for (int c = 0; c < 2; ++c) declare_camera_rig(s, c);
+  const int i = s.index_of(kRigScreenDistance);
+  REQUIRE(i >= 0);
+  const auto descriptors = s.descriptors();
+  const ParamDesc& d = descriptors[static_cast<std::size_t>(i)];
+  CHECK_THAT(d.shown_offset, Catch::Matchers::WithinAbs(typical_cornea_tip_mm(), 1e-12));
+  CHECK(std::get<double>(d.default_value) == kDefaultDisplayDistanceMm);
+  // The cameras' and the lights' x are shown from the same point, so the numbers on the cards agree with the drawing's axes.
+  for (int c = 0; c < 2; ++c) {
+    const int ix = s.index_of(camera_rig_prefix(c) + "x");
+    REQUIRE(ix >= 0);
+    CHECK_THAT(descriptors[static_cast<std::size_t>(ix)].shown_offset, Catch::Matchers::WithinAbs(typical_cornea_tip_mm(), 1e-12));
+    const int iy = s.index_of(camera_rig_prefix(c) + "y");
+    REQUIRE(iy >= 0);
+    CHECK(descriptors[static_cast<std::size_t>(iy)].shown_offset == 0.0);  // only the forward one
+  }
+  // The declaration says so to every client, and reads back the same.
+  const nlohmann::json j = describe(d);
+  CHECK_THAT(j.at("shown_offset").get<double>(), Catch::Matchers::WithinAbs(typical_cornea_tip_mm(), 1e-12));
+  CHECK_THAT(param_from_json(j).shown_offset, Catch::Matchers::WithinAbs(typical_cornea_tip_mm(), 1e-12));
+}
+
 TEST_CASE("rig: a light points as a camera does, and a light added by hand is aimed at the nearer eye") {
   // Yaw 180 and pitch 0 face the subject: toward -x; yaw + turns to the subject's right (+y), pitch + up (-z).
   RigLight l;

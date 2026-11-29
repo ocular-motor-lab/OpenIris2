@@ -75,8 +75,13 @@ struct AimAngles {
 /// A light at (x, y, z) aimed at the nearer of the eyes' usual places, with the default beam: what a light added by hand starts as.
 [[nodiscard]] RigLight light_aimed_at_nearest_eye(double x, double y, double z);
 
-/// The screen's distance from the subject's eyes until one is set (rig.screen.distance), mm.
-inline constexpr double kDefaultDisplayDistanceMm = 600.0;
+/// How far in front of an eye's center of rotation the tip of its cornea is on the typical eye (the default eye's `apex_mm()`, 13.5 mm). The rig's
+/// distances are stored from the eyes' centers of rotation, what the head's frame and the math are built on, and shown from the cornea's tip, what
+/// can be measured when a subject is placed (`ParamDesc::shown_offset`). The typical eye's, not this subject's: the rig is the same for every subject.
+[[nodiscard]] double typical_cornea_tip_mm();
+
+/// The screen's distance from the eyes' centers until one is set (rig.screen.distance), mm: 600 mm from the typical cornea's tip (a test holds it).
+inline constexpr double kDefaultDisplayDistanceMm = 613.5;
 
 /// What the cameras share, typed once: the lights (rig.lights, rig.lights_fixed_to) and the screen
 /// the targets are shown on (rig.screen.*): the setup's, with the profile (PLUGINS-SPEC 8.14).
@@ -95,7 +100,7 @@ struct RigShared {
   bool lights_head_fixed = true;  ///< The lights move with the head (goggles), or stay with the world (a desk).
   std::vector<RigLight> lights;
   int screen_monitor = 0;              ///< The screen the targets are on: 0 a second screen if there is one; 1, 2… one.
-  double screen_distance_mm = kDefaultDisplayDistanceMm;  ///< From the subject's eyes to it.
+  double screen_distance_mm = kDefaultDisplayDistanceMm;  ///< From the eyes' centers of rotation to it (shown from the cornea's tip).
   double screen_width_mm = 0.0;        ///< Its visible width; 0: as the screen reports it.
   friend bool operator==(const RigShared&, const RigShared&) = default;
 };
