@@ -534,7 +534,7 @@ Up is −z and the subject's left is −y.
 | **World/rig** | Same axes as the head at its reference position (z down is gravity's) | mm | Head position and orientation, and the display a line of sight meets (no output is gaze in the world) |
 | **Screen** | Origin at screen center, x right, y up (like gaze's h and v) | mm | Gaze on the screen (`oi/gaze/screen_point`, `oi/gaze/conjugate_screen_point`), where a line of sight (in the world, worked out inside) meets it. No degrees: the head frame's angles are the degrees ([PLUGINS-SPEC 8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head)). No pixels in an output: a screen's pixels are the stimulus program's (the app may show the pixel under the gaze from the display's resolution it knows). |
 
-Typed numbers follow the frame: `rig.camera<N>.x`, `.y`, `.z` and `rig.lights` are in it (a camera 30 mm
+Typed numbers follow the frame: `rig.camera<N>.x`, `.y`, `.z` and `rig.light<N>.x`, `.y`, `.z` are in it (a camera 30 mm
 below the eye is z = +30; to the subject's right of it, y = +); the angles people type (`yaw`, `pitch`,
 `roll`, an azimuth, an elevation) are the subject's own and are the same numbers as the Euler angles.
 

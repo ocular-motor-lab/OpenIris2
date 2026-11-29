@@ -151,6 +151,11 @@ bool is_camera_rig_path(const std::string& path) {
   constexpr std::size_t kPrefix = 10;  // "rig.camera"
   return path.rfind("rig.camera", 0) == 0 && path.size() > kPrefix && std::isdigit(static_cast<unsigned char>(path[kPrefix]));
 }
+std::string light_rig_prefix(int light) { return "rig.light" + std::to_string(light) + "."; }
+bool is_light_rig_path(const std::string& path) {
+  constexpr std::size_t kPrefix = 9;  // "rig.light"
+  return path.rfind("rig.light", 0) == 0 && path.size() > kPrefix && std::isdigit(static_cast<unsigned char>(path[kPrefix]));
+}
 std::string camera_sees_path(int camera) { return camera_rig_prefix(camera) + "sees"; }
 bool is_camera_sees_path(const std::string& path) {
   return path.rfind("rig.camera", 0) == 0 && path.size() > 5 && path.compare(path.size() - 5, 5, ".sees") == 0;
@@ -179,6 +184,29 @@ int declare_from_the_tip(Settings& s, std::string path, double def, double min, 
 }  // namespace
 
 double typical_cornea_tip_mm() { return EyeShape{}.apex_mm(); }
+
+namespace {
+/// What is placed in the rig (a camera, a light) is declared alike (UI-SPEC 13.3): a Place group over `prefix`x, y and z, an Angles group over its yaw and pitch (and
+/// roll, if `angles` has it), and the place's `aim`: the angles' group, which the interface gives an Aim row.
+void declare_placed(Settings& s, const std::string& prefix, const std::string& what, const std::string& note, const std::vector<std::string>& angles) {
+  GroupDesc place;
+  place.path = prefix + "place";
+  place.kind = GroupKind::Place;
+  place.label = "Place";
+  place.help = "Where " + what + " is, from the point between the tips of the typical eyes' corneas (" + note + "): forward, to the subject's right and down.";
+  place.parts = {{"x", prefix + "x"}, {"y", prefix + "y"}, {"z", prefix + "z"}};
+  place.aim = prefix + "angles";
+  s.declare_group(std::move(place));
+  GroupDesc turn;
+  turn.path = prefix + "angles";
+  turn.kind = GroupKind::Angles;
+  turn.label = "Angles";
+  turn.help = "Where " + what + " points, as Euler angles (Fick, SPEC 9.3): yaw about the vertical, + to the subject's right, 180 facing the subject; pitch + up"
+              + (angles.size() > 2 ? "; roll about its own axis" : "") + ".";
+  for (const auto& a : angles) turn.parts.emplace_back(a, prefix + a);
+  s.declare_group(std::move(turn));
+}
+}  // namespace
 
 void declare_camera_rig(Settings& s, int camera) {
   const std::string p = camera_rig_prefix(camera);
@@ -240,17 +268,8 @@ void declare_camera_rig(Settings& s, int camera) {
   sensor.parts = {{"width", p + "sensor_width"}, {"height", p + "sensor_height"}};
   sensor.camera = camera;
   s.declare_group(std::move(sensor));
-  // Groups (UI-SPEC 13.3): where the camera is, and the lens's center.
-  GroupDesc place;
-  place.path = p + "place";
-  place.kind = GroupKind::Place;
-  place.label = "Pose";
-  place.help = "Where the camera is from the point between the tips of the typical eyes' corneas (behind a mirror, as if it saw the eye directly), where its axis "
-               "points, and its image's turn.";
-  place.parts = {{"x", p + "x"},     {"y", p + "y"},         {"z", p + "z"},
-                 {"yaw", p + "yaw"}, {"pitch", p + "pitch"}, {"roll", p + "roll"}};
-  place.camera = camera;
-  s.declare_group(std::move(place));
+  // Groups (UI-SPEC 13.3): where the camera is, where it points (with an Aim row), and the lens's center.
+  declare_placed(s, p, "the camera", "behind a mirror, as if it saw the eye directly", {"yaw", "pitch", "roll"});
   GroupDesc center;
   center.path = p + "principal";
   center.kind = GroupKind::Point;
@@ -276,24 +295,29 @@ void declare_rig_cameras(Settings& s) {
   for (int c = 0; c < kMaxCameras; ++c) declare_camera_rig(s, c);
 }
 
-void declare_rig_shared(Settings& s) {
-  {
-    // The interface has a list of its own for the lights (UI-SPEC 13.3); the fields are what a client reads of it.
-    ParamDesc lights;
-    lights.path = kRigLights;
-    lights.type = ParamType::Text;
-    lights.default_value = std::string();
-    lights.units = "mm";
-    lights.help = "The lights (the LEDs whose reflections are the glints): each in mm from the point between the eyes' centers as kept (the Rig tab shows the forward one from the tips of the typical corneas, 13.5 mm less), "
-                  "forward, to the subject's right and down, where it points (yaw and pitch, as a camera's: yaw + to the subject's right, "
-                  "pitch + up, 180 and 0 facing the subject) and its beam, the angle about that axis where its intensity is half "
-                  "(1 to 89 degrees): \"40 14 24 160 -20 37; 40 -46 24 -160 -20 37\", at most " + std::to_string(kMaxLights) + " lights. A light reaches an eye by how near the eye is to its axis: "
-                  "the eye is within its beam, where its intensity is half (an eye has glints for the lights that reach it, and no others). "
-                  "The Rig tab fills in the angles for \"at the left eye\", \"at the right eye\" or \"at the point between the eyes\".";
-    lights.live = kRigLive;  // added, moved or removed while tracking (the PI, 2026-11-25): the steps read the lights from the rig as it is
-    lights.points = {"forward", "right", "down", "yaw", "pitch", "beam"};
-    s.declare(std::move(lights));
+void declare_rig_lights(Settings& s) {
+  s.declare_int(kRigLights, 0, 0, kMaxLights, "",
+                "How many lights the rig has, 0 to " + std::to_string(kMaxLights) + " (the LEDs whose reflections are the glints): the profile's. The lights are "
+                "numbered from 1 and never renumbered: one added is the last, and the last is the one removed. A light reaches an eye by how near the eye is to its axis: "
+                "the eye is within its beam, where its intensity is half (an eye has glints for the lights that reach it, and no others).", kRigLive);
+  const RigLight d;
+  for (int n = 1; n <= kMaxLights; ++n) {
+    const std::string p = light_rig_prefix(n);
+    declare_from_the_tip(s, p + "x", d.x, -3000, 3000,
+                         "Where the light is: forward (x +) of the point between the tips of the typical eyes' corneas, the head at rest. Kept from the eyes' centers (13.5 mm more).");
+    s.declare_double(p + "y", d.y, -3000, 3000, "mm", "Where the light is: to the subject's right (y +) of the middle between the eyes; to its left, negative.", kRigLive);
+    s.declare_double(p + "z", d.z, -3000, 3000, "mm", "Where the light is: below (z +) the point between the eyes; above it, negative.", kRigLive);
+    s.declare_double(p + "yaw", d.yaw, -180, 180, "deg",
+                     "Where the light points, as a camera's: yaw, about the vertical (z), positive to the subject's right; 180 faces the subject. With pitch.", kRigLive);
+    s.declare_double(p + "pitch", d.pitch, -90, 90, "deg",
+                     "Where the light points, as a camera's: pitch, about the subject's right (y), positive up. With yaw.", kRigLive);
+    s.declare_double(p + "beam", d.beam, 1, 89, "deg", "The angle about the light's axis where its intensity is half (1 to 89 degrees).", kRigLive);
+    declare_placed(s, p, "the light", "the head at rest", {"yaw", "pitch"});
   }
+}
+
+void declare_rig_shared(Settings& s) {
+  declare_rig_lights(s);
   s.declare_choice(kRigLightsFixedTo, "head", {"head", "world"},
                    "What the lights are fixed to: the head (goggles, a headset) or the world (a desk).", kRigLive);
   // The screen the targets are shown on (the display model, PLUGINS-SPEC 8.2): the setup's, as the
@@ -335,12 +359,27 @@ void declare_rig_shared(Settings& s) {
 }
 
 bool rig_shared_path(const std::string& path) {
-  return path == kRigLights || path == kRigLightsFixedTo || path.rfind("rig.screen.", 0) == 0 || path.rfind(kRigHeadTolerance, 0) == 0;
+  return path == kRigLights || is_light_rig_path(path) || path == kRigLightsFixedTo || path.rfind("rig.screen.", 0) == 0 || path.rfind(kRigHeadTolerance, 0) == 0;
+}
+
+Json rig_lights_values(const std::vector<RigLight>& lights) {
+  Json j = {{kRigLights, static_cast<std::int64_t>(lights.size())}};
+  // Every light's settings, the declared defaults for those the rig doesn't have: what is written replaces what was.
+  for (int n = 1; n <= kMaxLights; ++n) {
+    const RigLight l = static_cast<std::size_t>(n) <= lights.size() ? lights[static_cast<std::size_t>(n - 1)] : RigLight{};
+    const std::string p = light_rig_prefix(n);
+    j[p + "x"] = l.x;
+    j[p + "y"] = l.y;
+    j[p + "z"] = l.z;
+    j[p + "yaw"] = l.yaw;
+    j[p + "pitch"] = l.pitch;
+    j[p + "beam"] = l.beam;
+  }
+  return j;
 }
 
 Json rig_shared_values(const RigShared& shared) {
-  return Json{{kRigLights, lights_text(shared.lights)},
-              {kRigLightsFixedTo, shared.lights_head_fixed ? "head" : "world"},
+  Json j = {{kRigLightsFixedTo, shared.lights_head_fixed ? "head" : "world"},
               {kRigScreenMonitor, static_cast<std::int64_t>(shared.screen_monitor)},
               {kRigScreenDistance, shared.screen_distance_mm},
               {kRigScreenWidth, shared.screen_width_mm},
@@ -350,16 +389,48 @@ Json rig_shared_values(const RigShared& shared) {
               {std::string(kRigHeadTolerance) + "yaw", shared.head_tolerance.yaw},
               {std::string(kRigHeadTolerance) + "pitch", shared.head_tolerance.pitch},
               {std::string(kRigHeadTolerance) + "roll", shared.head_tolerance.roll}};
+  j.update(rig_lights_values(shared.lights));
+  return j;
 }
 
 std::vector<std::string> set_rig_shared(Settings& s, const RigShared& shared, ChangeOrigin origin) {
   return s.load_json(rig_shared_values(shared), origin);
 }
 
+std::vector<RigLight> rig_lights(const Json& settings) {
+  auto number = [&](const std::string& path, double def) {
+    const auto it = settings.find(path);
+    return it != settings.end() && it->is_number() ? it->get<double>() : def;
+  };
+  std::vector<RigLight> lights;
+  const int n = std::clamp(static_cast<int>(number(kRigLights, 0)), 0, kMaxLights);
+  for (int k = 1; k <= n; ++k) {
+    const std::string p = light_rig_prefix(k);
+    RigLight l;
+    l.x = number(p + "x", l.x);
+    l.y = number(p + "y", l.y);
+    l.z = number(p + "z", l.z);
+    l.yaw = number(p + "yaw", l.yaw);
+    l.pitch = number(p + "pitch", l.pitch);
+    l.beam = number(p + "beam", l.beam);
+    lights.push_back(l);
+  }
+  return lights;
+}
+
 RigShared rig_shared(const SettingsSnapshot& s) {
   RigShared r;
-  if (const int i = s.index_of(kRigLights); i >= 0) {
-    if (const auto* t = std::get_if<std::string>(&s.value(i))) (void)parse_lights(*t, r.lights);
+  const int lights = std::clamp(static_cast<int>(number(s, kRigLights, 0)), 0, kMaxLights);
+  for (int n = 1; n <= lights; ++n) {
+    const std::string p = light_rig_prefix(n);
+    RigLight l;
+    l.x = number(s, p + "x", l.x);
+    l.y = number(s, p + "y", l.y);
+    l.z = number(s, p + "z", l.z);
+    l.yaw = number(s, p + "yaw", l.yaw);
+    l.pitch = number(s, p + "pitch", l.pitch);
+    l.beam = number(s, p + "beam", l.beam);
+    r.lights.push_back(l);
   }
   if (const int i = s.index_of(kRigLightsFixedTo); i >= 0) {
     if (const auto* t = std::get_if<std::string>(&s.value(i))) r.lights_head_fixed = *t != "world";
@@ -526,36 +597,6 @@ RigLight light_aimed_at(double x, double y, double z, const Vec3& target, double
 
 RigLight light_aimed_at_nearest_eye(double x, double y, double z) {
   return light_aimed_at(x, y, z, aim_place(nearer_eye({.x = x, .y = y, .z = z})));
-}
-
-std::string lights_text(const std::vector<RigLight>& lights) {
-  std::ostringstream out;
-  for (std::size_t i = 0; i < lights.size(); ++i) {
-    const RigLight& l = lights[i];
-    out << (i ? "; " : "") << l.x << " " << l.y << " " << l.z << " " << l.yaw << " " << l.pitch << " " << l.beam;
-  }
-  return out.str();
-}
-
-bool parse_lights(const std::string& text, std::vector<RigLight>& lights) {
-  std::vector<RigLight> out;
-  std::stringstream all(text);
-  for (std::string one; std::getline(all, one, ';');) {
-    std::stringstream in(one);
-    RigLight l;
-    if (!(in >> l.x)) {
-      if (one.find_first_not_of(" \t") == std::string::npos) continue;  // an empty entry
-      return false;
-    }
-    if (!(in >> l.y >> l.z >> l.yaw >> l.pitch >> l.beam)) return false;
-    if (!(l.beam >= 1.0 && l.beam <= 89.0)) return false;
-    std::string more;
-    if (in >> more) return false;  // seven numbers: not a light
-    if (out.size() >= static_cast<std::size_t>(kMaxLights)) return false;  // the glints have room for an item per light
-    out.push_back(l);
-  }
-  lights = std::move(out);
-  return true;
 }
 
 Json to_json(const CameraRig& r) {

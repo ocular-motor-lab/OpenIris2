@@ -257,7 +257,7 @@ on it. Settings that are one thing (a rectangle, a range) are one row
     calibrating (SPEC 7.3). So does a camera's rotation: the live side's data is made again
     ([SPEC 7.3](SPEC.md#73-paths-and-threads)); a rotation or a mirror a person changes forgets the
     models and turns the eyes' regions with the image. The rig's lights (`rig.lights`,
-    `rig.lights_fixed_to`) change while tracking too, not while recording or calibrating; a fit on
+    `rig.light<N>.*`, `rig.lights_fixed_to`) change while tracking too, not while recording or calibrating; a fit on
     the glints is forgotten when a person changes them.
     [D425](../decisions/425-steps-and-a-cameras-rotation-change.md), [D428](../decisions/428-the-source-is-not-changed-in.md)
   - **Sinks** ([PLUGINS-SPEC 3.8](PLUGINS-SPEC.md#38-consumers-recording-streams-remote-clients)):
@@ -1459,13 +1459,18 @@ RIG
     Gain           − ━●━━━━━━ +  2 dB
     Place and lens
       Fixed to     [ Head ▾ ]
-      Place        azimuth 20°   elevation −10°   60 mm   roll 0°
+      Place (x y z, mm)          380   −31.5   0
+      Angles (yaw pitch roll, deg)   180   0   0
+      Aim          [ Custom angle ▾ ]
       …
   Camera 1 · sees the left eye · sensor 640 × 480  …
   Eyes and lights
-    Lights         forward  left    up
-                1  40 mm    14 mm   -24 mm   ×
-                [+ Add]
+    Light 1                                              ×
+      Place (x y z, mm)        40   14   24
+      Angles (yaw pitch, deg)  165  −20
+      Aim          [ At the left eye ▾ ]
+      Beam         37 deg
+
   Screen  …
 
 CALIBRATION
@@ -1498,7 +1503,7 @@ ANALYSIS STEPS
   for that camera (`source.<name>.camera<N>.*`, the naming every camera source uses,
   [5.2](#52-cameras-view)). Last in the block, **Place and lens:** the camera's rig numbers
   (`rig.camera<N>.*`: what it's fixed to, the mirror, its place, the lens), as in its card in Rig.
-  Then **Lights** (the lights and what they're fixed to, `rig.lights` (each with its yaw, pitch and beam), `rig.lights_fixed_to`; where
+  Then **Lights** (the lights and what they're fixed to, `rig.lights` (how many) and `rig.light<N>.*` (each with its place, yaw, pitch and beam), `rig.lights_fixed_to`; where
   the eyes are is the head model's, PLUGINS-SPEC 8.14) and the **Screen** the calibration targets
   are shown on (`rig.screen.*`). [D377](../decisions/377-a-cameras-rig-numbers-in-its-block.md), [D374](../decisions/374-profiles-no-longer-choose-the-adjust.md)
 - **Calibration:** each calibration step in use, with its short line
@@ -1575,13 +1580,14 @@ Settings view follows.
   number boxes per point, each with a button that removes it, and **Add** (a copy of the last, to
   change). It's stored as that text, which is what profiles, scripts and the
   remote API see. No setting declares one now: the rig's lights are a list of their own (the next item). [D374](../decisions/374-profiles-no-longer-choose-the-adjust.md)
-- **The rig's lights** are a list of their own: per light its place (forward, left, up, in mm) and its **beam** in degrees, a button that removes it, and under them its
-  **Aim**; then **Add**, which adds a light at the last one's place, pointing at the nearer eye, with the last one's beam, and says so in its tooltip. The Aim
-  is one control (`draw_aim_control`), shared so that a camera's orientation uses it too: a choice of *At the left eye*, *At the right eye*, *At the
-  point between the eyes* and *Custom angle* over the stored yaw and pitch. Choosing an eye writes the yaw and pitch that point at it from the light's place; *Custom* shows the two
-  numbers. The choice shown is the one the stored angles match (within a quarter of a degree), else Custom, so nothing but the angles is stored; a light that shows an eye
+- **The rig's lights** are drawn as the cameras are, from the same declarations: per light a block with the rows a camera's card has, **Place (x y z, mm)**, **Angles (yaw pitch,
+  deg)** and **Aim**, then its **Beam**. How many there are is changed alike for both (`CountControl`): **Add camera** and **Add light** on one row near the top of the Rig, and a Close icon at the top right of each camera's and light's card (*Remove this camera.*, *Remove this light.*) that is live only on the last (one added is the last, the last is the one removed, the others keep their numbers). Both are greyed at the limits (0 to 32 lights; the cameras' type's own) and where the count's setting can't change now (its declared `live`: the cameras', read when tracking starts; the lights', not while recording), the tooltip saying why. Adding a light puts it where the last one is, pointing at the nearer eye, with the last one's beam. A camera's card has the same three rows (its angles have the roll too). Place and Angles
+  are groups (below) over the declared settings, so their limits, units, locks, resets and the forward distance shown from the typical cornea's tip are the declarations'; the
+  boxes have bare numbers and the label says what they are. The Aim row is one control (`draw_aim_control`) under any Angles row whose Place names it (`GroupDesc::aim`): a choice of *At the left eye*, *At the right eye*, *At the
+  point between the eyes* and *Custom angle* over the yaw and pitch of the row above, which is always visible. Choosing an eye writes the yaw and pitch that point at it from the place; typing the
+  angles picks *Custom*. The choice shown is the one the stored angles match (within a quarter of a degree), else Custom, so nothing but the angles is stored; a thing that shows an eye
   keeps pointing at it when its place is edited, and a custom one keeps its angles. The rig's 3D view draws each light's axis, and its beam as faint lines about it, as it draws a
-  camera's axis. A camera has the same **Aim** row under its Pose, writing its yaw and pitch together ([D515](../decisions/515-the-cameras-aim-row-and-the-rigs-3d-shapes.md)). Stored as the setting's text, "40 -14 -24 160 -20 37; 40 46 -24 -160 -20 37" (PLUGINS-SPEC 8.9.1).
+  camera's axis ([D515](../decisions/515-the-cameras-aim-row-and-the-rigs-3d-shapes.md), [D539](../decisions/539-cameras-and-lights-are-declared-and-drawn-alike.md)). The settings are `rig.lights` (how many) and `rig.light<N>.x`, `.y`, `.z`, `.yaw`, `.pitch`, `.beam` (PLUGINS-SPEC 8.9.1).
 - **Labels** are the declared labels, in words. Under a camera's block, a camera's settings are
   labelled without the camera: *ROI*, not *Camera0 roi x*.
 
@@ -1592,8 +1598,8 @@ Settings view follows.
 | Rectangle | x, y, width, height | `x 120   y 80     400 × 300 px` |
 | Size | width, height | `1280 × 720 px` |
 | Point | x, y | `(320.0, 240.0) px` |
-| Place | azimuth, elevation, distance (and roll) | `azimuth 20°   elevation −10°   60 mm   roll 0°` |
-| Angles | yaw, pitch, roll | `yaw 0°   pitch 0°   roll 0°` |
+| Place | x, y, z | label `Place (x y z, mm)`, boxes `40   −14   24` |
+| Angles | yaw, pitch (and roll) | label `Angles (yaw pitch roll, deg)`, boxes `0   0   0`; with an **Aim** row under it when a Place names it |
 | Range | min, max | a slider with two handles, `4–80 px` |
 
 - **Every row's reset at its end:** a checkbox, a menu, a typed number or a group has its reset
@@ -1601,7 +1607,7 @@ Settings view follows.
   [D371](../decisions/371-rig-every-cameras-view-together.md)
 - **One row:** one label, one tooltip (the group's help, then each part's), one dot, and one reset
   for all its parts. Where a row is too narrow for the part names (a card at the side), the boxes
-  stand alone, each with its units, and the tooltip names them. Each part is a number box, dragged sideways or typed; right-click on a part
+  stand alone, each with its units, and the tooltip names them (a Place's and Angles' boxes always do: the label names the parts and the units). Each part is a number box, dragged sideways or typed; right-click on a part
   resets that part only. A range is a slider with two handles, sliders being the default.
 - **Set together:** a change to a group is one change: one settings version, one line in the log,
   checked as a whole before any part applies ([13.5](#135-what-the-core-needs)): a range's min at
@@ -1673,8 +1679,8 @@ ADD    [ Sources | Tracking | Calibration | Analysis | Sinks ]
 WHOLE FRAME ─────────────────────────────────────────────────────
 Face (MediaPipe)        The face, its landmarks and the head's…[+ Add]
 EYE IMAGE ───────────────────────────────────────────────────────
-Iris size (typed in)    Pixel size from the iris's width         [+ Add]
-‹component›                Needs ‹input› first: add ‹step›          [+ Add]  (greyed)
+Iris size (typed in)    Pixel size from the iris's width     
+‹component›                Needs ‹input› first: add ‹step›        (greyed)
 ▸ In use: add another
 ```
 
