@@ -542,6 +542,7 @@ nlohmann::json field_json(const FieldDef& f) {
     j["size_setting"] = f.size_setting;
     j["size_default"] = f.size_default;
   }
+  if (f.small) j["small"] = true;
   if (!f.by_light_setting.empty()) j["by_light"] = {{"setting", f.by_light_setting}, {"value", f.by_light_value}};
   if (f.count_offset != 0 || f.data_offset != 0) {
     j["count_offset"] = f.count_offset;
@@ -569,6 +570,7 @@ FieldDef field_from_json(const nlohmann::json& j) {
   f.capacity = j.value("capacity", 1);
   f.size_setting = j.value("size_setting", "");
   f.size_default = j.value("size_default", 0);
+  f.small = j.value("small", false);
   if (const auto it = j.find("by_light"); it != j.end()) {
     f.by_light_setting = it->value("setting", "");
     f.by_light_value = it->value("value", "");
@@ -942,6 +944,7 @@ const char* to_string(OverlayMark::Kind kind) {
     case OverlayMark::Kind::Square: return "square";
     case OverlayMark::Kind::Eye: return "eye";
     case OverlayMark::Kind::Lights: return "lights";
+    case OverlayMark::Kind::Shape: return "shape";
   }
   return "spot";
 }
@@ -953,6 +956,8 @@ nlohmann::json to_json(const OverlayMark& m) {
   if (!m.size.empty()) j["size"] = m.size;
   if (!m.label.empty()) j["label"] = m.label;
   if (!m.angle.empty()) j["angle"] = m.angle;
+  if (!m.cosines.empty()) j["cosines"] = m.cosines;
+  if (!m.sines.empty()) j["sines"] = m.sines;
   if (!m.value.empty()) j["value"] = m.value;
   if (!m.camera.empty()) j["camera"] = m.camera;
   if (!m.missing.empty()) j["missing"] = m.missing;

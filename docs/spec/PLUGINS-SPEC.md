@@ -199,10 +199,10 @@ measures, images and models, which other components can read, and events, which 
 ### 3.5 Small outputs: facets
 
 **Outputs are small and specific.** The pupil is several **facets**, each with its own ID:
-`oi/pupil/center`, `oi/pupil/size`, `oi/pupil/contour`, `oi/pupil/ellipse`.
+`oi/pupil/center`, `oi/pupil/size`, `oi/pupil/contour`, `oi/pupil/ellipse`, `oi/pupil/shape`.
 
 - **Consumers require exactly what they use; producers provide what they compute**
-  (`pupil.centroid` all four, an ML segmenter perhaps only a contour), never fields filled with NaN.
+  (`pupil.centroid` all five, an ML segmenter perhaps only a contour or the shape), never fields filled with NaN.
   Each facet has its own status and quality, and may come from a different step on the same frame.
 - **Small outputs rarely change,** so a new ID for a changed definition costs little: a center is a
   point, forever. Something new is a new facet (`oi/pupil/center_3d`).
@@ -225,7 +225,7 @@ OpenIris's data to them.
 
 | Family | Facets (field types: [3.7](#37-geometry-types)) |
 |---|---|
-| `oi/pupil` | `center` (point), `size` (area), `contour` (radial), `ellipse`; `oi/pupil_approx`: a first pass's `center`, `size` |
+| `oi/pupil` | `center` (point), `size` (area), `contour` (radial), `ellipse`, `shape` (center, radius, harmonics, gap); `oi/pupil_approx`: a first pass's `center`, `size` |
 | `oi/glints` | one output: a list of glints, each with a position and a size (the area, px²); an item for each light that reaches the eye, and slot k is light k when the lights are known |
 | `oi/eyelids` | `opening` (each lid at the pupil's column), `outline` (polygon), `landmarks` (corners, lid extremes), `profile` (no step gives it yet) |
 | `oi/iris` | `center`, `size` (diameter), `ellipse`, `contour` (radial; no step gives it yet) |
@@ -1498,19 +1498,19 @@ choice when it isn't. [D268](../decisions/268-the-calibration-record.md), [D222]
   calibration record says what its data was made with and nothing is replayed. Drift correction is
   open: it may become a per-frame output like the slip, not a change to a model. Recording a
   calibration (the targets shown, the fit after it stops) is a session of its own, open. [D250](../decisions/250-nothing-changes-while-a-recording-records.md)
-- **The steps must match:** the record says the steps it was made with, and
-  `calibration.check {file}` says how they differ from those in use (the pipeline's two lists, the
-  calibration of each model). Of the pipeline's lists, only the steps that feed what the
-  calibration read count: a step that makes one of its models' components' inputs (or one a run lists
-  as read), or feeds a step that does; a step whose component isn't here counts. A step it never read
-  from, such as the lids for a gaze calibration, makes no difference. When they differ, loading needs a choice: `"pipeline": "use"`
-  changes to its steps first (not while tracking), `"keep"` keeps the steps in use (its models do
-  nothing where their component isn't there); the app asks *Use its steps*, *Load anyway* or *Cancel*.
+- **The pipeline must be able to use it** (D540): a record loads when the calibration in use has the component that made each of its
+  models (a model's `by` starts with it; every run's too) and the steps in use give what it was fitted on, each input a run kept
+  an output some step in use makes. Which step gives it is not asked: an output's
+  definition is the contract (3.5), and how well another step measures it is the model's own error and drift checks'. `calibration.check
+  {file}` answers `problems` (what is missing: loading is refused, saying it) and, as a note, `differences`: how the steps that fed what
+  the calibration read (a step that makes one of its models' components' inputs, or one a run lists as read, or feeds a step that does)
+  differ from those in use, and an input whose definition (its hash) has changed since the run; loading says them in its answer (`note`) and the log. `"pipeline": "use"` changes to its steps first (not while
+  tracking), after which the record's own steps are what is asked; the app and the web client offer *Use its steps* when it can't be used.
   The record's format is version 5; one of another version doesn't load.
-  [D145](../decisions/145-saved-calibrations-match-the-steps-in-use.md), [D192](../decisions/192-a-calibration-files-steps-only-those.md)
+  [D145](../decisions/145-saved-calibrations-match-the-steps-in-use.md) (revised by [D540](../decisions/540-a-calibration-needs-its-component-and-the-outputs-it-was-fitted-on-not-the-same-steps.md)), [D192](../decisions/192-a-calibration-files-steps-only-those.md)
 - **A profile can name some** (`"calibration_files"`, records in order, SPEC 13.1: the eye
   models, then a 1 target that sets gaze's zero and the torsion reference), loaded after its steps, beside the profile's file (a
-  built-in profile: beside its source's videos). Missing, or made with other steps: the profile
+  built-in profile: beside its source's videos). Missing, or one the steps in use can't use: the profile
   loads, says so, and keeps its steps.
 - **Fitting again** (`calibration.refit {run, settings}`, or `{file, run, settings}` for a run in a
   record) fits a run's frames with a new instance of the component, its settings and those given

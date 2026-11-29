@@ -141,6 +141,9 @@ struct FieldDef {
   /// `size_setting` says how many items. Empty: the list is sized as any other.
   std::string by_light_setting;
   std::string by_light_value;
+  /// A vector short enough that a record list's wildcard carries it (the pupil shape's harmonics); any other vector, radial or
+  /// polygon is recorded only when the list names its output by its ID, being tens to hundreds of columns.
+  bool small = false;
   std::size_t count_offset = 0;  ///< Radial, profile, polygon, list: of the count, within the field.
   std::size_t data_offset = 0;   ///< Of the radii, heights, points or items, within the field.
   std::size_t item_size = 0;     ///< List: bytes per item.

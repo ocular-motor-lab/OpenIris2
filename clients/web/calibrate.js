@@ -147,14 +147,14 @@ async function load() {
   try {
     const c = await rpc.call("calibration.check", { file });
     let params = { file };
-    if (c.differences?.length) {   // made with other steps
-      const body = h("div", {}, h("p", { textContent: "This calibration was made with other steps:" }), h("ul", {}, c.differences.map((d) => h("li", { textContent: typeof d === "string" ? d : JSON.stringify(d) }))));
-      const buttons = [{ label: "Cancel", value: "no" }, { label: "Load anyway", value: "keep" }];
+    if (c.problems?.length) {   // the steps in use can't use it: change to its steps, or not at all
+      const body = h("div", {}, h("p", { textContent: "This calibration can't be used by the steps in use:" }), h("ul", {}, c.problems.map((d) => h("li", { textContent: typeof d === "string" ? d : JSON.stringify(d) }))));
+      const buttons = [{ label: "Cancel", value: "no" }];
       if (isIdle()) buttons.push({ label: "Use its steps", value: "use", primary: true });
-      const choice = await ask("Other steps", body, buttons); if (!choice || choice === "no") return;
+      const choice = await ask("Can't use it", body, buttons); if (!choice || choice === "no") return;
       params.pipeline = choice;
     }
-    const r = await rpc.call("calibration.load", params); fileNote.textContent = `Loaded ${(r.models || c.models || []).length} models from ${file}`; points = null; await loadList(); fetchPoints();
+    const r = await rpc.call("calibration.load", params); fileNote.textContent = `Loaded ${(r.models || c.models || []).length} models from ${file}${r.note ? ", " + r.note : ""}`; points = null; await loadList(); fetchPoints();
   } catch (e) { toast(e.message); }
 }
 

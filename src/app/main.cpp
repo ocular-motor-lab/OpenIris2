@@ -1393,27 +1393,26 @@ class App {
 
   bool can(const std::string& command) { return client_->available(command); }
 
-  /// calibration.load, with what happened as a notice; `pipeline` "use" or "keep" for a file made
-  /// with other steps.
+  /// calibration.load, with what happened as a notice; `pipeline` "use" to change to the steps the file was made with.
   void load_calibration_file(const std::string& file, const std::string& pipeline = "") {
     try {
       oi::Json params = {{"file", file}};
       if (!pipeline.empty()) params["pipeline"] = pipeline;
       const oi::Json r = client_->call("calibration.load", params);
-      notify(r.contains("warning") ? "Loaded " + fs::path(file).filename().string() + ", " + r.value("warning", "")
-                                   : "Loaded " + fs::path(file).filename().string() +
-                                         (pipeline == "use" ? ", and its steps are in use" : ""));
+      notify(r.contains("note") ? "Loaded " + fs::path(file).filename().string() + ", " + r.value("note", "")
+                                : "Loaded " + fs::path(file).filename().string() +
+                                      (pipeline == "use" ? ", and its steps are in use" : ""));
     } catch (const std::exception& e) {
       notify(e.what(), true);
     }
   }
 
-  /// A calibration record to load: as it is when it was made with the steps in use; otherwise the
-  /// person chooses, in the Other steps dialog (PLUGINS-SPEC 8.7).
+  /// A calibration record to load: as it is when the pipeline can use it; otherwise the person chooses, in the dialog that says what is
+  /// missing (PLUGINS-SPEC 8.7, D540).
   void request_calibration_load(const std::string& file) {
     try {
       const oi::Json c = client_->call("calibration.check", {{"file", file}});
-      if (c.value("differences", oi::Json::array()).empty()) {
+      if (c.value("problems", oi::Json::array()).empty()) {
         load_calibration_file(file);
         return;
       }
@@ -6568,16 +6567,16 @@ class App {
       }
       ImGui::EndPopup();
     }
-    // A file made with other steps: its steps, these, or not at all (PLUGINS-SPEC 8.7).
+    // A file the steps in use can't use: change to its steps, or not at all (PLUGINS-SPEC 8.7).
     if (open_calibration_steps_) {
-      ImGui::OpenPopup("Other steps##calibration_steps");
+      ImGui::OpenPopup("Can't use it##calibration_steps");
       open_calibration_steps_ = false;
     }
-    if (ImGui::BeginPopupModal("Other steps##calibration_steps", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+    if (ImGui::BeginPopupModal("Can't use it##calibration_steps", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
       const std::string file = calibration_check_.value("file", "");
       ImGui::PushTextWrapPos(ImGui::GetFontSize() * 32);
-      ImGui::TextUnformatted((fs::path(file).filename().string() + " was made with other steps:").c_str());
-      for (const auto& d : calibration_check_.value("differences", oi::Json::array())) ImGui::BulletText("%s", d.get<std::string>().c_str());
+      ImGui::TextUnformatted((fs::path(file).filename().string() + " can't be used by the steps in use:").c_str());
+      for (const auto& d : calibration_check_.value("problems", oi::Json::array())) ImGui::BulletText("%s", d.get<std::string>().c_str());
       ImGui::PopTextWrapPos();
       ImGui::Spacing();
       const bool can_change = can("pipeline.set");
@@ -6589,12 +6588,6 @@ class App {
         ui::tooltip(can_change ? "Change the pipeline and the calibration to the ones it was made with, then load it."
                                : "Stop tracking first: the steps change only while stopped.");
       }
-      ImGui::SameLine();
-      if (ui::icon_button("keep", Icon::None, "Load anyway", Tone::Neutral, true)) {
-        load_calibration_file(file, "keep");
-        ImGui::CloseCurrentPopup();
-      }
-      if (ImGui::IsItemHovered()) ui::tooltip("Keep the steps in use: models whose calibration isn't in use do nothing until it is.");
       ImGui::SameLine();
       if (ui::icon_button("cancel", Icon::None, "Cancel", Tone::Neutral, true)) ImGui::CloseCurrentPopup();
       ImGui::EndPopup();
@@ -15003,6 +14996,34 @@ class App {
         if (!std::isnan(radii[static_cast<std::size_t>(i)])) continue;
         dl->AddCircleFilled(map.to_screen(o.x + r * std::cos(angle(i)), o.y + r * std::sin(angle(i))), 1.2f, unseen);
       }
+    } else if (kind == "shape" && f->type == oi::FieldType::Point) {
+      // The fitted pupil shape (oi/pupil/shape): r(θ) = radius + Σ (cosines cos kθ + sines sin kθ), orders 2 up, drawn closed about its center.
+      const oi::Point o = point_at(value->data, *f);
+      const double r0 = number_of(m.value("size", ""));
+      auto terms_of = [&](const std::string& name) {
+        std::vector<float> t;
+        const oi::FieldDef* vf = name.empty() ? nullptr : oi::find_field(*def, name);
+        if (!vf || vf->type != oi::FieldType::Vector) return t;
+        std::int32_t k = 0;
+        std::memcpy(&k, value->data + vf->offset + vf->count_offset, sizeof k);
+        t.resize(static_cast<std::size_t>(std::clamp<std::int32_t>(k, 0, vf->capacity)));
+        std::memcpy(t.data(), value->data + vf->offset + vf->data_offset, sizeof(float) * t.size());
+        return t;
+      };
+      const std::vector<float> ca = terms_of(m.value("cosines", "")), sa = terms_of(m.value("sines", ""));
+      if (std::isnan(o.x) || std::isnan(o.y) || std::isnan(r0)) return;
+      constexpr int kAngles = 96;
+      std::vector<ImVec2> pts;
+      for (int i = 0; i < kAngles; ++i) {
+        const double t = oi::kTwoPi * i / kAngles;
+        double r = r0;
+        for (std::size_t k = 0; k < std::min(ca.size(), sa.size()); ++k) {
+          const double order = static_cast<double>(k + 2);
+          r += ca[k] * std::cos(order * t) + sa[k] * std::sin(order * t);
+        }
+        pts.push_back(map.to_screen(o.x + r * std::cos(t), o.y + r * std::sin(t)));
+      }
+      closed(pts);
     } else if (kind == "ellipse" && f->type == oi::FieldType::Ellipse) {
       oi::Ellipse el;
       std::memcpy(&el, value->data + f->offset, sizeof el);
@@ -15824,6 +15845,8 @@ class App {
   bool play_popup_placed_ = false;  // Play/Process: where it opens, decided when it opens
   bool play_popup_above_ = false;
   int settings_tab_request_ = -1;
+  oi::Json calibration_check_;           // a file the steps in use can't use: calibration.check's answer
+  bool open_calibration_steps_ = false;  // the dialog that says why opens next frame
   std::mutex devices_mutex_;
   std::string devices_source_;  // the source whose devices were looked for
   oi::Json devices_found_;      // its <name>.list's devices; null until looked for
@@ -15899,8 +15922,6 @@ class App {
   bool as_recorded_ = false;                // open a recording with its own steps and settings
   char recording_folder_[512] = {};
   char calibration_path_[1024] = {};
-  oi::Json calibration_check_;           // a file made with other steps: calibration.check's answer
-  bool open_calibration_steps_ = false;  // the Other steps dialog opens next frame
   Placing placing_;  // a procedure placed by hand: the frame held, and what's placed (PLUGINS-SPEC 8.8.1)
   Refining refining_;  // a procedure that refines as frames come: how it stands (PLUGINS-SPEC 8.8.4)
   MirroredModels mirrored_;  // the models in effect and the rig, for the eye mark
