@@ -663,6 +663,13 @@ distorts it, and in patients it can be irregular. So:
     circular pupil, by a step of its own ([PLUGINS-SPEC 3.5](PLUGINS-SPEC.md#35-small-outputs-facets));
     the pupil step (`pupil.centroid`) gives one too: the ellipse with its area's first
     and second moments (`oi/pupil/ellipse`).
+- **Shape: a fit, a few harmonics of the radius** (`oi/pupil/shape`, [D534](../decisions/534-the-pupil-shape-is-fitted-harmonics-of-the-radius-in-a-new-output.md)).
+  The edge as r(θ) = r0 + Σ (a_k cos kθ + b_k sin kθ) about a fitted center, orders 2 to `pipeline.pupil.harmonics` + 1 (3 by default),
+  fitted to the radii above by least squares with robust weights and a prior on orders 2 and up (a Gaussian about round, tighter the higher the order: `pipeline.pupil.harmonics_prior` and `harmonics_decay`), none on the center and the size; the center is where
+  order 1 (a shifted circle) vanishes, so order 1 is not stored. Order 0 is the size, 2 the ellipse (amplitude about half the difference of
+  its axes, long axis at atan2(b, a) / 2), 3 an egg shape, and so on. It fills where the edge was not seen: that part is the fit's, not a
+  measurement, so the output says the longest gap (deg) and its quality is the share of the edge seen. Not measured when fewer than 6 rays saw
+  the edge. The ellipse a reader needs is arithmetic on it. `oi/pupil/center` and `oi/pupil/size` stay the area's, as measured.
 - **Convex:** a pupil is convex, so a ray stopped well inside the convex hull of the others met a
   reflection over the pupil, not its edge, and that edge counts as unseen. The largest pupil is the
   iris (the subject's iris width over the pixel size).

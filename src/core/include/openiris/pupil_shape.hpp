@@ -1,0 +1,59 @@
+// The pupil's shape as a few harmonics of its radius (D534, issue #99): r(θ) = r0 + Σ (a_k cos kθ +
+// b_k sin kθ), k = 2 … terms + 1, about a fitted center. Pure arithmetic on the radii the pupil step
+// measured: no image is read.
+#pragma once
+
+#include <array>
+
+#include "openiris/measures.hpp"
+#include "openiris/output_types.hpp"
+
+namespace oi {
+
+/// Most harmonics after the center's: orders 2 to 8.
+inline constexpr int kMaxShapeTerms = 7;
+
+/// The fit. Order 1 is the center (a shifted circle), so it is not stored: the center is where order 1
+/// vanishes. Order 2 is the ellipse (amplitude ≈ (a−b)/2, long axis at atan2(b, a)/2), 3 the egg, and
+/// so on. Angles go from +x toward +y, as the radial shape's do.
+struct PupilShapeFit {
+  bool fitted = false;           ///< False when too little of the edge was seen: nothing else is set.
+  Point center{kNaN, kNaN};      ///< px: where order 1 vanishes.
+  double radius = kNaN;          ///< r0, px.
+  int terms = 0;                 ///< Harmonics stored: orders 2 to terms + 1.
+  std::array<double, kMaxShapeTerms> a{};  ///< Cosine coefficients, px: order k + 2 at index k.
+  std::array<double, kMaxShapeTerms> b{};  ///< Sine coefficients, px.
+  double gap = kNaN;             ///< deg: the longest stretch of the edge with no ray that saw it.
+  int rejected = 0;              ///< Rays the robust weights gave less than half their say.
+  bool positive = false;         ///< The curve's smallest radius is above 0.
+  bool convex = false;           ///< The curve never turns the wrong way.
+
+  /// The fitted radius at angle `theta` (rad).
+  [[nodiscard]] double radius_at(double theta) const;
+};
+
+/// The prior on the harmonics: each coefficient of order k ≥ 2 is a Gaussian about 0 (a round pupil) whose
+/// precision, in the fit's px⁻² (per 32 angles), is `order2 · (k / 2)^exponent`. An exponent of 4 is a spread
+/// that falls as 1 / k², the amplitude a convex curve allows; 2 is a spread that falls as 1 / k. Order 1, the
+/// center, and order 0, the size, have no prior.
+struct PupilShapePrior {
+  double order2 = 0.8;
+  double exponent = 4.0;
+};
+
+/// Fits the shape to the radii of a radial shape around (cx, cy): `n` angles at 2π i / n, NaN where
+/// the edge wasn't seen. Least squares with the center free and a penalty on orders 2 and up that
+/// grows with k⁴ (a round pupil where the data say nothing, never a shape they don't ask for; the
+/// amplitudes a convex curve allows fall as 1 / k²),
+/// reweighted so a few rays far from the rest (a glint's halo, a lash) don't pull it (Huber), the
+/// center moved to where order 1 vanishes and refitted about it. `terms` is clamped to
+/// 1 … kMaxShapeTerms.
+[[nodiscard]] PupilShapeFit fit_pupil_shape(double cx, double cy, const float* radii, int n, int terms, const PupilShapePrior& prior = {});
+
+/// The rays whose edge point is on a lid, not on the pupil: those whose end (cx + r cos θ, cy + r sin θ) lies outside
+/// the polygon of the eye's opening (`outline`, `count` points, closed) or within `margin` px of its boundary (the lid's
+/// margin is a bright-to-dark edge as much as the pupil's: a ray stops on it as on the pupil's edge). They are set to NaN,
+/// unseen, as a glint's are; returns how many were. Rays already unseen stay so.
+int hide_rays_at_lids(double cx, double cy, float* radii, int n, const Point* outline, int count, double margin);
+
+}  // namespace oi

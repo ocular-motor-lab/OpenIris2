@@ -221,6 +221,16 @@ TEST_CASE("overlays: each mark draws a field of an output its step gives, of a t
         CHECK(radius);
         CHECK(search);
       }
+      if (mark == "shape") {
+        // The fitted pupil shape: a center, its radius, and the two vectors of harmonics.
+        CHECK(f->type == FieldType::Point);
+        CHECK(m.contains("size"));
+        for (const char* key : {"cosines", "sines"}) {
+          const FieldDef* terms = find_field(*def, m.value(key, ""));
+          REQUIRE(terms);
+          CHECK(terms->type == FieldType::Vector);
+        }
+      }
       if (mark == "ellipse") CHECK(f->type == FieldType::Ellipse);
       if (mark == "outline") CHECK(f->type == FieldType::Polygon);
       if (mark == "square") CHECK(m.contains("size"));  // its side

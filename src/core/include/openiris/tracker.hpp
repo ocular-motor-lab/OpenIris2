@@ -424,12 +424,12 @@ class Tracker {
   /// Writes it to `file` (calibration.save), over what is there; the models and the runs it holds.
   Json save_calibration(const std::string& file) const;
   /// Puts a calibration record's models and runs back in effect. The log and a recording note it. Not
-  /// while a procedure runs. One made with other steps (calibration_pipeline_differences) needs
-  /// `pipeline`: "use" sets its pipeline and calibration first (not while tracking), "keep" loads it
-  /// with the steps in use.
+  /// while a procedure runs. It loads when the pipeline can use it (calibration_problems: the component that made its models is in the
+  /// calibration in use and the steps give what it was fitted on) and says in `note` when other steps fed it
+  /// (calibration_pipeline_differences); `pipeline` "use" sets its pipeline and calibration first (not while tracking).
   Json load_calibration(const std::string& file, const std::string& pipeline = "");
-  /// What loading one would do: its models, runs and steps, and how they differ from the steps in use
-  /// (none: it loads as it is).
+  /// What loading one would do: its models, runs and steps, why it can't be used (`problems`: none, it loads) and how the steps that
+  /// fed it differ from those in use (`differences`, a note).
   [[nodiscard]] Json check_calibration(const std::string& file) const;
   /// Fits a run's frames again with its settings and `settings` ({path: value}) changed: the run in
   /// the store (`run`), or in a record (`file`; `run` when it holds several). The models in effect

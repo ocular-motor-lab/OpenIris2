@@ -400,9 +400,10 @@ std::string joined(const std::vector<std::string>& v) {
 
 }  // namespace
 
-std::vector<std::string> calibration_pipeline_differences(const Json& record, const Json& pipeline, const Json& calibration) {
-  std::vector<std::string> out;
-  // The calibrations its models come from (each run's own, and each model's "by").
+namespace {
+
+/// The calibrations a record's models come from (each run's own, and each model's "by").
+std::vector<std::string> record_components(const Json& record) {
   std::vector<std::string> need;
   auto add = [&](const std::string& p) {
     if (!p.empty() && std::find(need.begin(), need.end(), p) == need.end()) need.push_back(p);
@@ -412,15 +413,64 @@ std::vector<std::string> calibration_pipeline_differences(const Json& record, co
     const std::string by = m.value("by", "");
     add(by.substr(0, by.find(':')));
   }
-  // What it read (PLUGINS-SPEC 8.7): those components' inputs, as they declare them, and the runs' own
-  // lists. Only the steps that make it, or feed a step that does, count: a step it never read from
-  // (the lids, for a gaze calibration) makes no difference.
-  std::map<std::string, std::pair<std::vector<std::string>, std::vector<std::string>>> declared;  // component → in, out
+  return need;
+}
+
+/// Each component's declared inputs and outputs (by output ID).
+using Declared = std::map<std::string, std::pair<std::vector<std::string>, std::vector<std::string>>>;
+Declared declared_components() {
+  Declared declared;
   for (const auto& d : describe_components()) {
     auto& [ins, outs] = declared[d.value("id", "")];
     for (const auto& i : d.value("inputs", Json::array())) ins.push_back(i.value("id", ""));
     for (const auto& o : d.value("outputs", Json::array())) outs.push_back(o.value("id", ""));
   }
+  return declared;
+}
+
+}  // namespace
+
+std::vector<std::string> calibration_problems(const Json& record, const Json& pipeline, const Json& calibration) {
+  std::vector<std::string> out;
+  const auto need = record_components(record);
+  // The component that made each model must be in the calibration in use: it is what applies the model.
+  const auto have = step_plugins(calibration);
+  std::vector<std::string> missing;
+  for (const auto& p : need) {
+    if (std::find(have.begin(), have.end(), p) == have.end()) missing.push_back(p);
+  }
+  if (!missing.empty()) {
+    out.push_back("its models are " + joined(missing) + "'s, not in the calibration in use (" + joined(have) + ")");
+  }
+  // And the pipeline must give it what it was fitted on: each input a run kept is an output some step in use makes. Which step makes
+  // it is not asked: an output's definition is the contract (PLUGINS-SPEC 3, D540).
+  const Declared declared = declared_components();
+  std::vector<std::string> given;
+  for (const char* list : {"frameset", "eye"}) {
+    for (const auto& step : step_plugins(pipeline.value(list, Json::array()))) {
+      if (const auto it = declared.find(step); it != declared.end()) given.insert(given.end(), it->second.second.begin(), it->second.second.end());
+    }
+  }
+  std::vector<std::string> absent;
+  for (const auto& r : record.value("runs", Json::array())) {
+    for (const auto& in : r.value("inputs", Json::array())) {
+      const std::string id = in.value("id", "");
+      if (!id.empty() && std::find(given.begin(), given.end(), id) == given.end() && std::find(absent.begin(), absent.end(), id) == absent.end()) {
+        absent.push_back(id);
+      }
+    }
+  }
+  if (!absent.empty()) out.push_back("no step in use gives " + joined(absent) + ", which it was fitted on");
+  return out;
+}
+
+std::vector<std::string> calibration_pipeline_differences(const Json& record, const Json& pipeline) {
+  std::vector<std::string> out;
+  const auto need = record_components(record);
+  // What it read (PLUGINS-SPEC 8.7): those components' inputs, as they declare them, and the runs' own
+  // lists. Only the steps that make it, or feed a step that does, count: a step it never read from
+  // (the lids, for a gaze calibration) makes no difference.
+  const Declared declared = declared_components();
   std::vector<std::string> read;
   for (const auto& p : need) {
     if (const auto it = declared.find(p); it != declared.end()) read.insert(read.end(), it->second.first.begin(), it->second.first.end());
@@ -454,21 +504,26 @@ std::vector<std::string> calibration_pipeline_differences(const Json& record, co
     }
     return kept;
   };
+  // An input whose definition has changed since the run (its hash: the fields and the scope) is a note: a field added to a stable output
+  // changes it too, and the model may not use what changed.
+  std::vector<std::string> changed;
+  for (const auto& r : record.value("runs", Json::array())) {
+    for (const auto& in : r.value("inputs", Json::array())) {
+      const std::string id = in.value("id", "");
+      const OutputDef* now = OutputCatalog::instance().find(id);
+      if (in.contains("hash") && now && in["hash"].get<std::uint64_t>() != now->hash && std::find(changed.begin(), changed.end(), id) == changed.end()) {
+        changed.push_back(id);
+      }
+    }
+  }
+  if (!changed.empty()) out.push_back(joined(changed) + (changed.size() > 1 ? " are" : " is") + " defined differently from when it was fitted");
   const Json their = record.value("pipeline", Json::object());
   for (const char* list : {"frameset", "eye"}) {
     const auto a = feeding(step_plugins(their.value(list, Json::array())));
     const auto b = feeding(step_plugins(pipeline.value(list, Json::array())));
     if (a != b) {
-      out.push_back(std::string("its ") + list + " steps that feed it are " + joined(a) + "; in use: " + joined(b));
+      out.push_back(std::string("its ") + list + " steps that feed it were " + joined(a) + "; in use: " + joined(b));
     }
-  }
-  const auto have = step_plugins(calibration);
-  std::vector<std::string> missing;
-  for (const auto& p : need) {
-    if (std::find(have.begin(), have.end(), p) == have.end()) missing.push_back(p);
-  }
-  if (!missing.empty()) {
-    out.push_back("its models are " + joined(missing) + "'s, not in the calibration in use (" + joined(have) + ")");
   }
   return out;
 }

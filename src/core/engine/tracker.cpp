@@ -2958,14 +2958,18 @@ Json Tracker::check_calibration(const std::string& file) const {
                     {"name", r.value("name", "")},
                     {"time", r.value("time", "")}});
   }
-  Json differences = Json::array();
-  for (auto& d : calibration_pipeline_differences(record, pipeline_config(), calibration_config())) differences.push_back(d);
+  // Why its models can't be used here (the component that made them, or an input it was fitted on); and, as a note, how the
+  // steps that fed it differ from these (PLUGINS-SPEC 8.7, D540).
+  Json problems = Json::array(), differences = Json::array();
+  for (auto& d : calibration_problems(record, pipeline_config(), calibration_config())) problems.push_back(d);
+  for (auto& d : calibration_pipeline_differences(record, pipeline_config())) differences.push_back(d);
   return {{"file", file},
           {"time", record.value("time", "")},
           {"models", ids},
           {"runs", runs},
           {"pipeline", record["pipeline"]},
           {"calibration", record["calibration"]},
+          {"problems", problems},
           {"differences", differences}};
 }
 
@@ -2974,8 +2978,8 @@ Json Tracker::load_calibration(const std::string& file, const std::string& pipel
     std::lock_guard lock(procedure_mutex_);
     if (run_.active) throw CommandError("a calibration is running: stop it first");
   }
-  if (!pipeline.empty() && pipeline != "use" && pipeline != "keep") {
-    throw CommandError("pipeline is \"use\" (its steps) or \"keep\" (the steps in use), not \"" + pipeline + "\"");
+  if (!pipeline.empty() && pipeline != "use") {
+    throw CommandError("pipeline is \"use\" (change to its steps first), or left out (the steps in use), not \"" + pipeline + "\"");
   }
   const Json record = read_calibration(file);
   StoreContents contents = contents_of_record(record);
@@ -2987,15 +2991,22 @@ Json Tracker::load_calibration(const std::string& file, const std::string& pipel
       throw CommandError("a different run called " + r->id + " is in effect: clear the calibration first");
     }
   }
-  // Made with other steps: the person chooses (PLUGINS-SPEC 8.7).
-  const auto differences = calibration_pipeline_differences(record, pipeline_config(), calibration_config());
+  // Can the pipeline use it (PLUGINS-SPEC 8.7, D540): its calibration's component is here, and what it was fitted on is given. With
+  // "use", the record's own steps are the ones asked. Other steps that give the same outputs are a note.
+  const bool use = pipeline == "use";
+  const Json their_pipeline = record.value("pipeline", Json::object());
+  const auto problems = use ? calibration_problems(record, their_pipeline, record["calibration"])
+                            : calibration_problems(record, pipeline_config(), calibration_config());
+  if (!problems.empty()) {
+    std::string why;
+    for (const auto& d : problems) why += (why.empty() ? "" : "; ") + d;
+    throw CommandError("this calibration can't be used by the steps in use: " + why +
+                       (use ? "" : ". Load it with \"pipeline\": \"use\" to change to its steps"));
+  }
+  const auto differences = use ? std::vector<std::string>{} : calibration_pipeline_differences(record, pipeline_config());
   std::string why;
   for (const auto& d : differences) why += (why.empty() ? "" : "; ") + d;
-  if (!differences.empty() && pipeline.empty()) {
-    throw CommandError("this calibration was made with other steps: " + why +
-                       ". Load it with \"pipeline\": \"use\" to change to its steps, or \"keep\" to keep these");
-  }
-  if (!differences.empty() && pipeline == "use") {
+  if (use) {
     set_steps({{"frameset", record["pipeline"].value("frameset", Json::array())},
                {"eye", record["pipeline"].value("eye", Json::array())},
                {"calibration", record["calibration"]}});
@@ -3015,11 +3026,11 @@ Json Tracker::load_calibration(const std::string& file, const std::string& pipel
   for (auto& e : events) add_event(std::move(e));
   add_event("calibration", "loaded: " + file + " (" + std::to_string(contents.models.size()) + " models, " +
                                std::to_string(contents.runs.size()) + " runs, " + record.value("time", "") + ")" +
-                               (differences.empty() ? "" : pipeline == "use" ? "; its steps now in use" : "; other steps: " + why));
+                               (use ? "; its steps now in use" : differences.empty() ? "" : "; fitted with other steps: " + why));
   changed({"calibration"});
   Json out = {{"file", file}, {"models", loaded}};
-  if (!differences.empty() && pipeline == "keep") out["warning"] = "made with other steps: " + why;
-  if (!differences.empty() && pipeline == "use") out["pipeline"] = pipeline_config();
+  if (!differences.empty()) out["note"] = "fitted with other steps: " + why;
+  if (use) out["pipeline"] = pipeline_config();
   return out;
 }
 
@@ -6203,8 +6214,7 @@ std::vector<std::string> Tracker::load_profile_content(const Json& profile, cons
         continue;
       }
       try {
-        const Json r = load_calibration(file.string(), "keep");
-        if (r.contains("warning")) problems.push_back("its calibration " + r.value("warning", ""));
+        (void)load_calibration(file.string());  // other steps that fed it are noted in the log, not a problem
       } catch (const CommandError& e) {
         problems.push_back(std::string("its calibration didn't load: ") + e.what());
       }
@@ -6816,15 +6826,16 @@ void Tracker::register_commands() {
                  "so it can be followed; another run's from its start. The last run's stays until the next starts.",
                  StateSet::all(), [this](const Json& p) { return run_signal(p.is_object() ? p : Json::object()); }});
   commands_.add({"calibration.load",
-                 "Put a calibration record's models and runs back in effect: {\"file\": path}. One made with other steps "
-                 "(calibration.check) also needs {\"pipeline\": \"use\"} to change to its steps first (not while "
-                 "tracking), or \"keep\" to keep the steps in use. Not while recording.",
+                 "Put a calibration record's models and runs back in effect: {\"file\": path}. It loads when the calibration in use "
+                 "has the component that made its models and the steps give what it was fitted on (calibration.check) "
+                 "(otherwise it says what is missing), with a note when other steps fed it; {\"pipeline\": \"use\"} changes to its steps first (not while "
+                 "tracking). Not while recording.",
                  not_recording, [this](const Json& p) {
                    return load_calibration(p.at("file").get<std::string>(), p.value("pipeline", ""));
                  }});
   commands_.add({"calibration.check",
-                 "What loading a calibration record would do: {\"file\": path}. Its models, runs and steps, and how "
-                 "they differ from the steps in use (differences).",
+                 "What loading a calibration record would do: {\"file\": path}. Its models, runs and steps; why it can't be used "
+                 "here (problems); and how the steps that fed it differ from those in use (differences, a note).",
                  StateSet::all(), [this](const Json& p) { return check_calibration(p.at("file").get<std::string>()); }});
   commands_.add({"calibration.refit",
                  "Fit a run's frames again, with settings changed: {\"run\": id, \"settings\": {path: value}}, a run "
