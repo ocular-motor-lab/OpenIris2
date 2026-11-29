@@ -2,10 +2,14 @@
 
 # The stable settings
 
-These 10 settings are **stable**: a later version keeps their name, type and units ([what is promised](../../interfaces.md)). Their *default*, *range* and *help* may change, and the release notes say when. Every other setting is `changing`: a profile that sets one may need an update after an upgrade. Set and read them with `settings.set` and `settings.get` ([Script the engine](../user/script-the-engine.md)); `settings.describe` lists every setting with its mark.
+These 14 settings are **stable**: a later version keeps their name, type and units ([what is promised](../../interfaces.md)). Their *default*, *range* and *help* may change, and the release notes say when. Every other setting is `changing`: a profile that sets one may need an update after an upgrade. Set and read them with `settings.set` and `settings.get` ([Script the engine](../user/script-the-engine.md)); `settings.describe` lists every setting with its mark.
 
 | Setting | Type | Units | Default | Can change | What it does |
 |---|---|---|---|---|---|
+| `pipeline.glints.threshold.left` | double | gray level | `230.0` | at any time | Pixels at least this bright can be glints. Range 1 to 255. |
+| `pipeline.glints.threshold.right` | double | gray level | `230.0` | at any time | Pixels at least this bright can be glints. Range 1 to 255. |
+| `pipeline.pupil.threshold.left` | double | gray level | `60.0` | at any time | Pixels darker than this are pupil. Range 0 to 255. |
+| `pipeline.pupil.threshold.right` | double | gray level | `60.0` | at any time | Pixels darker than this are pupil. Range 0 to 255. |
 | `profiles.folder` | text | – | `~/OpenIris2/profiles` | at any time | Where user profiles are saved. |
 | `recording.folder` | text | – | `~/OpenIris2` | at any time | Where sessions are saved. |
 | `recording.keep_free_mb` | int | MB | `1000` | at any time | A recording stops by itself when its disk has less free than this (or than ten seconds of recording), so its files close whole instead of being cut off by a full disk. MB is 1,048,576 bytes. Range 0 to 100000000. |

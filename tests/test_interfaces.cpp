@@ -349,14 +349,14 @@ TEST_CASE("interfaces: the engine describes all five surfaces, each item once, e
   for (const auto& [prefix, mark] : engine.tracker().settings().marks()) {
     CHECK(std::any_of(items.begin(), items.end(), [&](const InterfaceItem& i) { return i.surface == "setting" && i.name.rfind(prefix, 0) == 0; }));
   }
-  // Nothing is promised that the PI hasn't promoted (docs/interfaces.md): 28 commands, 10 settings (the recording's folder, session
-  // name, participant, keep-free space and raw video, the profiles' folder, the four remote.*), 10 outputs (the pupil's center and size, the
+  // Nothing is promised that the PI hasn't promoted (docs/interfaces.md): 28 commands, 12 settings (the recording's folder, session
+  // name, participant, keep-free space and raw video, the pupil's and the glints' thresholds, the profiles' folder, the four remote.*), 10 outputs (the pupil's center and size, the
   // glints, the iris's center, the eye's quaternion and angles, the conjugate angles, the vergence, the screen points), no component yet, and the 6
   // formats: the recording's text files (the key of their version, the sidecar's keys, the samples' timing columns, the events', frames' and log's).
   std::map<std::string, int> stable;
   for (const auto& i : items) stable[i.surface] += i.mark == Mark::Stable ? 1 : 0;
   CHECK(stable["command"] == 28);
-  CHECK(stable["setting"] == 10);
+  CHECK(stable["setting"] == 12);
   CHECK(stable["component"] == 0);
   CHECK(stable["output"] == 10);
   CHECK(stable["format"] == 6);

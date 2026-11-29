@@ -38,6 +38,7 @@ EyeParam<double> declare_glint_threshold(Settings& s) {
   t.units = "gray level";
   t.help = "Pixels at least this bright can be glints.";
   t.preview = Preview::tint_above();  // the pixels it selects
+  s.mark(t.path, Mark::Stable);  // promised (#62, docs/interfaces.md): its name, type and units only grow
   return s.declare_per_eye_param<double>(std::move(t));
 }
 

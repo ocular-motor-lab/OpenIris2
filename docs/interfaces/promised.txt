@@ -345,6 +345,14 @@ output  oi/pupil/size  field  area  number  px²
 output  oi/pupil/size  field  area  signs  none
 output  oi/pupil/size  kind  measure
 output  oi/pupil/size  scope  view
+setting  pipeline.glints.threshold
+setting  pipeline.glints.threshold  per_eye
+setting  pipeline.glints.threshold  type  double
+setting  pipeline.glints.threshold  units  gray level
+setting  pipeline.pupil.threshold
+setting  pipeline.pupil.threshold  per_eye
+setting  pipeline.pupil.threshold  type  double
+setting  pipeline.pupil.threshold  units  gray level
 setting  profiles.folder
 setting  profiles.folder  type  text
 setting  recording.folder
