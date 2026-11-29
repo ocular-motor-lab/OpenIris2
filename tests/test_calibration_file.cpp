@@ -397,7 +397,7 @@ TEST_CASE("calibration record: one format, the steps it was made with, and a pro
   }
   CHECK_THROWS_AS(t.commands().invoke("calibration.load", {{"file", (data / "other.json").string()}}), CommandError);
 
-  // Steps added, other steps giving the same outputs: a note at most, never a problem (PLUGINS-SPEC 8.7, D538). The calibration
+  // Steps added, other steps giving the same outputs: a note at most, never a problem (PLUGINS-SPEC 8.7, D540). The calibration
   // can be used when the component that made it is there and the steps give what it was fitted on.
   {
     Json eye = t.pipeline_config()["eye"];

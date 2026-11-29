@@ -70,7 +70,7 @@ nlohmann::json read_calibration_record(const std::filesystem::path& path);
 StoreContents contents_of_record(const nlohmann::json& record);
 
 /// Why a record's models can't be used by the pipeline and the calibration in use, a sentence each; none when they can (PLUGINS-SPEC 8.7,
-/// D538): the component that made each model (a model's `by` starts with it, and every run's) must be in the calibration in use, and
+/// D540): the component that made each model (a model's `by` starts with it, and every run's) must be in the calibration in use, and
 /// every input a run kept must be an output some step in use gives. Which step gives it is not asked.
 std::vector<std::string> calibration_problems(const nlohmann::json& record, const nlohmann::json& pipeline,
                                               const nlohmann::json& calibration);

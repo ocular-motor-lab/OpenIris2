@@ -2959,7 +2959,7 @@ Json Tracker::check_calibration(const std::string& file) const {
                     {"time", r.value("time", "")}});
   }
   // Why its models can't be used here (the component that made them, or an input it was fitted on); and, as a note, how the
-  // steps that fed it differ from these (PLUGINS-SPEC 8.7, D538).
+  // steps that fed it differ from these (PLUGINS-SPEC 8.7, D540).
   Json problems = Json::array(), differences = Json::array();
   for (auto& d : calibration_problems(record, pipeline_config(), calibration_config())) problems.push_back(d);
   for (auto& d : calibration_pipeline_differences(record, pipeline_config())) differences.push_back(d);
@@ -2991,7 +2991,7 @@ Json Tracker::load_calibration(const std::string& file, const std::string& pipel
       throw CommandError("a different run called " + r->id + " is in effect: clear the calibration first");
     }
   }
-  // Can the pipeline use it (PLUGINS-SPEC 8.7, D538): its calibration's component is here, and what it was fitted on is given. With
+  // Can the pipeline use it (PLUGINS-SPEC 8.7, D540): its calibration's component is here, and what it was fitted on is given. With
   // "use", the record's own steps are the ones asked. Other steps that give the same outputs are a note.
   const bool use = pipeline == "use";
   const Json their_pipeline = record.value("pipeline", Json::object());
