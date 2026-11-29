@@ -106,7 +106,7 @@ view, in image pixels. `gaze.dpi` gives the eye model's own model, `oi/model/eye
 | ID | Fields | Status |
 |---|---|---|
 | `dpi/p4` | `position` (point, px), `size` (area, px²), the format of a glint's (`oi/glints`), and `level` (gray level: P4's level for the frame, also with no P4 found, 7) | `good`; `failed` when no spot, or P1 missing; the pupil's status (`no_pupil`…) without a pupil |
-| `dpi/p4_predicted` | `position` (point, px): where P1 and the pupil put P4, where it's searched (7) | `good`; `not_measured` without P1 or a pupil |
+| `dpi/p4_predicted` | `position` (point, px): where P1 and the pupil put P4, where it's searched (7); `search` (px): the diameter of the circle it is searched in | `good`; `not_measured` without P1 or a pupil |
 | `dpi/p4_p1` | `p4_p1` (point, px): P4 minus P1 | `good` when both are; else the first one's problem |
 
 - **Position:** the centroid of the spot's brightness above its level (for P1 the glint threshold; for P4 the average brightness of the smoothed
@@ -116,6 +116,7 @@ view, in image pixels. `gaze.dpi` gives the eye model's own model, `oi/model/eye
   area), where each axis is 4 √λ of the brightness-weighted second moments. For a uniform disk this is its own area; for a Gaussian spot of width σ,
   4π σ². Measured on the frame's own pixels (the finer resampling is for the position only), so nothing is rescaled.
 - Recording columns: `left_dpi_p4_position_x`, `left_dpi_p4_size`, `left_dpi_p4_level`, `left_dpi_p4_p1_x`… (P1 is the first of the glints', in their columns)
+- **`dpi/p4_predicted` is not on the DPI profiles' record list** (`record.outputs`: `oi/*`, `dpi/p4`, `dpi/p4_p1`): it is worked out from P1, the pupil and the eye model, which a recording has, and it is there to be drawn (the cross, the search circle, the zoom's fallback), so the Recording's list of outputs shows it unchecked; ticked, or with a list that takes everything, it has columns (`left_dpi_p4_predicted_position_x`). It stays an output because the app draws only what an output carries (the app names no plugin, [PLUGINS-SPEC 21](PLUGINS-SPEC.md#21-turning-plugins-on-and-off)).
 - Ryan's spot angle and elongation are not kept (nothing used them); a later facet can add them.
 
 ## 5. Settings
