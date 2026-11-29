@@ -2,7 +2,7 @@
 
 # The commands of the scripts' API
 
-These 26 commands are **stable**: a later version only adds to them (a new parameter, a new field in a reply, a new state to run in), and a break gets a new `api` number ([what is promised](../../interfaces.md)). Every other command of `remote.commands` belongs to the app-to-engine protocol, marked `changing`: scripts should not use them. [Script the engine](../user/script-the-engine.md) says how to call these.
+These 28 commands are **stable**: a later version only adds to them (a new parameter, a new field in a reply, a new state to run in), and a break gets a new `api` number ([what is promised](../../interfaces.md)). Every other command of `remote.commands` belongs to the app-to-engine protocol, marked `changing`: scripts should not use them. [Script the engine](../user/script-the-engine.md) says how to call these.
 
 Each entry is what the engine says about the command (`remote.commands`): where it is allowed, whether it is a query (asked without parameters it changes nothing), and its help. A command refused in the wrong state answers with error `-32000` and says why.
 
@@ -42,6 +42,12 @@ Stop the procedure running, without fitting.
 
 Add a mark to the log: {"message": text}, "source": who says it (default remote). A mark keeps the frame it was made on, and is replayed there with the recording.
 
+## `log.recent`
+
+**Allowed while:** any state. **A query.**
+
+The program's log: where it's written, and its last lines ({"lines": N}, default 200).
+
 ## `profile.delete`
 
 **Allowed while:** any state. **Changes something.**
@@ -71,6 +77,12 @@ Rename a user profile: {"name": ..., "new_name": ...}.
 **Allowed while:** any state. **Changes something.**
 
 Save the current setup as a user profile: {"name": ..., "description": ...}.
+
+## `profile.status`
+
+**Allowed while:** any state. **A query.**
+
+The profile in use: {"current", "built_in", "unsaved" (what changed since it was loaded or saved), "adjust" (the subject parameters of the Adjust tab), "monitor_panels", "values" (the settings it sets: what reset goes back to)}.
 
 ## `recording.check`
 

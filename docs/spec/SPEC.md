@@ -292,7 +292,7 @@ skip.
   (a rule of the code: the type still lets a holder write). Results are separate objects. This
   allows the same frame to be processed again and again with different settings (re-processing a
   paused frame).
-- The pool holds `engine.pool_seconds` of frames from every camera (1 s by default, up to 10; at
+- The pool holds `engine.buffer_seconds` of frames from every camera (1 s by default, up to 10; at
   least 64 frames, at most 1 GB), so the recording path can absorb disk hiccups. A new pool is
   made at every Start.
 - Offline, nothing paces the cameras: each runs at most a few frames ahead of the slowest, so the
@@ -986,7 +986,7 @@ the computer's own, beside them: the rig, the folders, the plugins turned on, de
   from the declared defaults until set
   ([PLUGINS-SPEC 8.9](PLUGINS-SPEC.md#89-the-camera-calibration)). One profile works on every rig
   of the same type. So do the recordings and profiles folders, and which plugins are on.
-- **Debug mode** (`debug.mode`, off), a system setting of this computer's: while it's on, the
+- **Debug mode** (`debug.enabled`, off), a system setting of this computer's: while it's on, the
   steps' debug images can be shown, each made only while someone on this computer looks at it,
   never recorded or sent ([PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-component-can-declare),
   [UI-SPEC 14](UI-SPEC.md#14-debug)).

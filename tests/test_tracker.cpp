@@ -363,7 +363,7 @@ TEST_CASE("starting and stopping many times never hangs or leaks frames") {
   REQUIRE(st.pool_in_use <= 2);
 }
 
-TEST_CASE("the live helper hands every frame set back (no lost wakeups)") {
+TEST_CASE("the live helper hands every frame set back (no lost wakeups)", "[slow]") {
   Tracker t;
   Watchdog dog(t, 90);
   std::atomic<std::uint64_t> both{0};
@@ -477,7 +477,7 @@ TEST_CASE("a non-looping source in real time also finishes") {
   remove_folder(data);
 }
 
-TEST_CASE("random commands from several threads never crash, hang or leak") {
+TEST_CASE("random commands from several threads never crash, hang or leak", "[slow]") {
   const fs::path data = temp_folder("fuzz");
   {
     Tracker t;
@@ -606,7 +606,7 @@ TEST_CASE("choosing a camera doesn't open it; starting does, and a missing one f
   Tracker t;
   // Index 99: no such camera. Choosing it touches no device (UI-SPEC 4), so it succeeds, also on
   // macOS without asking for camera access.
-  t.commands().invoke("source.webcam", {{"index", 99}});
+  t.commands().invoke("source.webcam", {{"device", 99}});
   REQUIRE(t.source()->name() == "webcam");
   REQUIRE(t.state() == State::Idle);
 #if defined(__APPLE__)
@@ -1280,9 +1280,9 @@ TEST_CASE("five triggered cameras: a frame set for each number every camera gave
 TEST_CASE("a webcam's camera and image size are settings, set by the command or an older profile's source") {
   if (!video_files_supported()) SKIP("built without OpenCV");
   Tracker t;
-  t.commands().invoke("source.webcam", {{"index", 2}, {"width", 640}});
+  t.commands().invoke("source.webcam", {{"device", 2}, {"width", 640}});
   const auto snap = t.settings().snapshot();
-  CHECK(std::get<std::int64_t>(snap->value(t.settings().index_of("source.webcam.camera"))) == 2);
+  CHECK(std::get<std::int64_t>(snap->value(t.settings().index_of("source.webcam.device"))) == 2);
   CHECK(std::get<std::int64_t>(snap->value(t.settings().index_of("source.webcam.width"))) == 640);
   // Choosing the webcam doesn't open it: no camera is touched until tracking starts.
   CHECK(t.state() == State::Idle);
@@ -1338,10 +1338,10 @@ TEST_CASE("unsaved changes: what differs from the profile as loaded or saved") {
   // The session's name and participant change every recording: not a change to the profile.
   t.commands().invoke("settings.set", {{"path", "recording.participant"}, {"value", "S01"}});
   CHECK(t.unsaved_changes().empty());
-  t.commands().invoke("settings.set", {{"path", "source.webcam.camera"}, {"value", 1}});
+  t.commands().invoke("settings.set", {{"path", "source.webcam.device"}, {"value", 1}});
   const auto changes = t.unsaved_changes();
   REQUIRE(changes.size() == 1);
-  CHECK(changes[0] == "source.webcam.camera");
+  CHECK(changes[0] == "source.webcam.device");
   // Choosing the webcam again changes nothing.
   t.commands().invoke("source.webcam");
   INFO(Json(t.unsaved_changes()).dump());
@@ -1352,7 +1352,7 @@ TEST_CASE("unsaved changes: what differs from the profile as loaded or saved") {
   t.load_profile("Webcam (MediaPipe)");
   t.load_profile("My webcam");
   CHECK(t.unsaved_changes().empty());
-  CHECK(t.commands().invoke("settings.get", {{"path", "source.webcam.camera"}}) == 1);
+  CHECK(t.commands().invoke("settings.get", {{"path", "source.webcam.device"}}) == 1);
   t.commands().invoke("pipeline.remove", {{"step", "iris.mediapipe"}});
   // The steps that read its outputs aren't connected to it any more: changed too.
   CHECK(t.unsaved_changes() == std::vector<std::string>{"analysis", "calibration", "pipeline"});

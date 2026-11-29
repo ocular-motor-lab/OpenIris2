@@ -1498,7 +1498,7 @@ choice when it isn't. [D268](../decisions/268-the-calibration-record.md), [D222]
   calibration record says what its data was made with and nothing is replayed. Drift correction is
   open: it may become a per-frame output like the slip, not a change to a model. Recording a
   calibration (the targets shown, the fit after it stops) is a session of its own, open. [D250](../decisions/250-nothing-changes-while-a-recording-records.md)
-- **The pipeline must be able to use it** (D537): a record loads when the calibration in use has the component that made each of its
+- **The pipeline must be able to use it** (D538): a record loads when the calibration in use has the component that made each of its
   models (a model's `by` starts with it; every run's too) and the steps in use give what it was fitted on, each input a run kept
   an output some step in use makes. Which step gives it is not asked: an output's
   definition is the contract (3.5), and how well another step measures it is the model's own error and drift checks'. `calibration.check
@@ -1507,7 +1507,7 @@ choice when it isn't. [D268](../decisions/268-the-calibration-record.md), [D222]
   differ from those in use, and an input whose definition (its hash) has changed since the run; loading says them in its answer (`note`) and the log. `"pipeline": "use"` changes to its steps first (not while
   tracking), after which the record's own steps are what is asked; the app and the web client offer *Use its steps* when it can't be used.
   The record's format is version 5; one of another version doesn't load.
-  [D145](../decisions/145-saved-calibrations-match-the-steps-in-use.md) (revised by [D537](../decisions/537-a-calibration-needs-its-component-and-the-outputs-it-was-fitted-on-not-the-same-steps.md)), [D192](../decisions/192-a-calibration-files-steps-only-those.md)
+  [D145](../decisions/145-saved-calibrations-match-the-steps-in-use.md) (revised by [D538](../decisions/538-a-calibration-needs-its-component-and-the-outputs-it-was-fitted-on-not-the-same-steps.md)), [D192](../decisions/192-a-calibration-files-steps-only-those.md)
 - **A profile can name some** (`"calibration_files"`, records in order, SPEC 13.1: the eye
   models, then a 1 target that sets gaze's zero and the torsion reference), loaded after its steps, beside the profile's file (a
   built-in profile: beside its source's videos). Missing, or one the steps in use can't use: the profile
@@ -3310,7 +3310,7 @@ the same `declare()` ([3.10](#310-at-run-time-the-sample)):
   (`debug_images`), so an interface lists them with no code about the step. In `process()`,
   `v.debug(handle)` gives this frame's buffer (`DebugImage`: width × height numbers, NaN where
   nothing was seen, how tall a row is drawn against a column's width) **only while debug mode is
-  on (`debug.mode`, [SPEC 13.2](SPEC.md#132-layers)) and an interface on this computer looked at
+  on (`debug.enabled`, [SPEC 13.2](SPEC.md#132-layers)) and an interface on this computer looked at
   that image within the last second**; otherwise null, for one atomic read and no clock. The step
   fills it and marks it made; the core publishes it once the step ran (`DebugImages`,
   `debug_image.hpp`), and a buffer the interface still holds isn't written over. Asking for the

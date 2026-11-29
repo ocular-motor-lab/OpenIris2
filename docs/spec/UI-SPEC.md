@@ -1557,7 +1557,7 @@ Settings view follows.
   webcam (0, 1, 2), which monitor, a random seed. Nobody drags a slider to find port 9010, and the
   number next to one isn't "a bit more" of it. These are declared as typed (`ParamDesc::typed`) and
   shown as a box to type in, with − and + at its ends as a slider has them. So far: `remote.port`,
-  `source.webcam.camera`, `rig.screen.monitor`, the rendered eyes' `iris_seed`; a
+  `source.webcam.device`, `rig.screen.monitor`, the rendered eyes' `iris_seed`; a
   component's own are declared the same way as they come. A number without a range is a box
   already.
 - **Named values:** a setting can name a value that means something special, shown as words in
@@ -1746,7 +1746,7 @@ The answers of this section are in the log: [D386](../decisions/386-the-plugins-
 
 ## 14. Debug
 
-- **Debug mode** (`debug.mode`, off) is a system setting, first in Settings · System, in its own
+- **Debug mode** (`debug.enabled`, off) is a system setting, first in Settings · System, in its own
   group, *Debug*. It's this computer's, like the folders ([SPEC 13.2](SPEC.md#132-layers)):
   profiles neither keep nor reset it, and the app remembers it for its own engine.
   [D234](../decisions/234-debug-images-and-debug-mode.md)

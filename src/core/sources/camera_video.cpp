@@ -1061,7 +1061,9 @@ std::map<int, std::vector<RecordedFrameRow>> read_frames_tsv(const fs::path& fil
   std::map<std::string, std::size_t> col;
   const auto names = split_tabs(line);
   for (std::size_t i = 0; i < names.size(); ++i) col[names[i]] = i;
-  if (!col.count("camera") || !col.count("frame_number")) return out;
+  for (const char* name : kFrameColumns) {
+    if (!col.count(name)) throw std::runtime_error(file.string() + " has no column " + name + ": not a _frames.tsv of this format");
+  }
   while (std::getline(in, line)) {
     if (line.empty()) continue;
     const auto cells = split_tabs(line);

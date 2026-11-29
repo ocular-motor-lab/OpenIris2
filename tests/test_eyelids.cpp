@@ -60,7 +60,7 @@ EyeNumbers numbers(const std::vector<Row>& rows, int eye) {
 
 }  // namespace
 
-TEST_CASE("eyelids.edges on the sample videos: both lids found through the eye's movements and a blink") {
+TEST_CASE("eyelids.edges on the sample videos: both lids found through the eye's movements and a blink", "[slow]") {
   const auto files = find_sample_videos();
   if (!video_files_supported() || files.size() < 2) SKIP("needs OpenCV and the sample videos");
   Tracker t;
@@ -183,7 +183,7 @@ TEST_CASE("eyelids.edges: what it costs per frame and view, on the sample videos
 // The sample videos' eye models (PLUGINS-SPEC 24.10, decision 5): the Demo video profile loads
 // them, fitted by the iris from the eyes' own movements (tests/test_iris_fit.cpp, [.sample-eye-models]).
 
-TEST_CASE("eyelids.edges on the sample videos, on their eye models: the lids through the corners, in degrees") {
+TEST_CASE("eyelids.edges on the sample videos, on their eye models: the lids through the corners, in degrees", "[slow]") {
   const auto files = find_sample_videos();
   if (!video_files_supported() || files.size() < 2) SKIP("needs OpenCV and the sample videos");
   Tracker t;

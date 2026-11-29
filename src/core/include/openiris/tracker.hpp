@@ -464,7 +464,7 @@ class Tracker {
   /// so let go of it when done.
   [[nodiscard]] Display latest_display() const;
   /// The newest of step `step`'s debug image `id` on view `view` (PLUGINS-SPEC 10), and from now on
-  /// it's looked at, so the step makes it for about a second more. Only in debug mode (debug.mode):
+  /// it's looked at, so the step makes it for about a second more. Only in debug mode (debug.enabled):
   /// otherwise nullptr, and nothing is made. Local only: no command gives it.
   [[nodiscard]] std::shared_ptr<const DebugImage> debug_image(int view, const std::string& step, const std::string& id);
   [[nodiscard]] std::vector<Event> recent_events() const;

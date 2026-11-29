@@ -69,7 +69,7 @@ now. The text is one; what each does with it (the app draws it in its own window
 hand-written pages never repeat a default, a range or a help text: they link to the generated page, where it is
 always current.
 
-**What the reference lists.** Only what is promised: today the 26 commands and 9 settings the ledger marks stable. A
+**What the reference lists.** Only what is promised: today the 28 commands and 12 settings the ledger marks stable. A
 committed page changes when something is promoted, not each time anyone adds a setting, so the check does not make
 every other change wait on the docs. At 0.6 the website is built with a generate step that takes everything, `changing`
 items marked as such.
@@ -202,7 +202,7 @@ a recording of a person who has agreed to be shown, and the manifest says which.
 |---|---|
 | This proposal | written |
 | `scripts/manual.py`: generate, check, examples, media | built; three `ctest` entries ("manual: …") |
-| The reference: 26 commands, 9 settings | generated, current |
+| The reference: 28 commands, 12 settings | generated, current |
 | User pages: the recording folder, script the engine, the clients | written; their examples run (MATLAB's are shown, not run) |
 | Two media | made by recipes |
 | [interfaces.md](../interfaces.md): each surface's *User doc* column | points at these pages (and, for what they do not say, at [remote.md](../remote.md) and [file-formats.md](../file-formats.md)) |

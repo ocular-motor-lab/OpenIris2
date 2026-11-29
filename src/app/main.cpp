@@ -1408,7 +1408,7 @@ class App {
   }
 
   /// A calibration record to load: as it is when the pipeline can use it; otherwise the person chooses, in the dialog that says what is
-  /// missing (PLUGINS-SPEC 8.7, D537).
+  /// missing (PLUGINS-SPEC 8.7, D538).
   void request_calibration_load(const std::string& file) {
     try {
       const oi::Json c = client_->call("calibration.check", {{"file", file}});

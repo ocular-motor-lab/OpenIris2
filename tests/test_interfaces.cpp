@@ -95,7 +95,7 @@ TEST_CASE("interfaces: every command says whether it is stable; only the scripts
     CHECK((mark == "stable" || mark == "changing"));
     if (mark == "stable") ++stable;
   }
-  CHECK(stable == 26);  // #81's list (19) and the second batch (7); promoting one is a change of this number and of promised.txt
+  CHECK(stable == 28);  // #81's list (19) and the second batch (7) and the third (2); promoting one is a change of this number and of promised.txt
   // Playback runs only on the engine's computer: not a command of a connection.
   for (const auto& c : list) CHECK(c["name"] != "playback.open");
 }
@@ -211,7 +211,7 @@ TEST_CASE("interfaces: a setting's mark is its longest marked prefix, and a comp
   s.declare_bool("recording.compression_level", true, "");
   CHECK(s.mark_of("recording.raw_video") == Mark::Stable);
   CHECK(s.mark_of("recording.compression_level") == Mark::Changing);
-  CHECK(s.mark_of("engine.pool_seconds") == Mark::Changing);
+  CHECK(s.mark_of("engine.buffer_seconds") == Mark::Changing);
   s.mark("recording.", Mark::Changing);  // marking again replaces
   CHECK(s.mark_of("recording.raw_video") == Mark::Changing);
   CHECK(s.marks().size() == 2);
@@ -302,12 +302,11 @@ TEST_CASE("interfaces: an output's mark is its status, its facts are its fields 
         "output  oi/pupil/center  kind  measure\noutput  oi/pupil/center  scope  view\n");
 }
 
-TEST_CASE("interfaces: the recording folder's text files promise the key of their one version integer, not its number") {
+TEST_CASE("interfaces: the recording folder's text files promise the key of their one version integer, not its number, and their keys and columns (D535)") {
   const auto items = format_items();
-  REQUIRE(items.size() == 1);
-  const InterfaceItem& recording = items[0];
+  REQUIRE(items.size() == 6);
+  const InterfaceItem& recording = item_named(items, "format", "recording");
   CHECK(recording.surface == "format");
-  CHECK(recording.name == "recording");
   CHECK(recording.mark == Mark::Stable);
   CHECK(recording.source == "core");
   CHECK(recording.facts == std::vector<std::string>{"format  recording", "format  recording  version_file  _samples.json",
@@ -317,6 +316,13 @@ TEST_CASE("interfaces: the recording folder's text files promise the key of thei
   CHECK(promised_facts(items).find("format  recording  version_key  openiris2_recording\n") != std::string::npos);
   // The key is the sidecar's, where the writer puts it.
   CHECK(std::string(kRecordingVersionKey) == "openiris2_recording");
+  // The other files promise names (keys, columns by place), never a value or a text.
+  CHECK(has_fact(item_named(items, "format", "recording.sidecar"), "format  recording.sidecar  key  calibration_record"));
+  CHECK(has_fact(item_named(items, "format", "recording.samples"), "format  recording.samples  timing_column  host_time"));
+  CHECK(has_fact(item_named(items, "format", "recording.events"), "format  recording.events  column  5  type"));
+  CHECK(has_fact(item_named(items, "format", "recording.frames"), "format  recording.frames  column  1  camera"));
+  CHECK(has_fact(item_named(items, "format", "recording.log"), "format  recording.log  key  category"));
+  for (const auto& i : items) CHECK(i.mark == Mark::Stable);
 }
 
 TEST_CASE("interfaces: the engine describes all five surfaces, each item once, each with a mark") {
@@ -334,7 +340,7 @@ TEST_CASE("interfaces: the engine describes all five surfaces, each item once, e
   CHECK(count["setting"] > 200);  // the engine's, every component's and every kind of source's, not only the profile's
   CHECK(count["output"] > 40);
   CHECK(count["component"] >= 10);
-  CHECK(count["format"] == 1);
+  CHECK(count["format"] == 6);
   // Every setting the engine has is an item, a per-eye one under its base path.
   for (const auto& d : engine.tracker().settings().descriptors()) {
     CHECK(seen.count({"setting", d.base.empty() ? d.path : d.base}) == 1);
@@ -343,17 +349,17 @@ TEST_CASE("interfaces: the engine describes all five surfaces, each item once, e
   for (const auto& [prefix, mark] : engine.tracker().settings().marks()) {
     CHECK(std::any_of(items.begin(), items.end(), [&](const InterfaceItem& i) { return i.surface == "setting" && i.name.rfind(prefix, 0) == 0; }));
   }
-  // Nothing is promised that the PI hasn't promoted (docs/interfaces.md): 26 commands, 9 settings (the recording's folder, session
-  // name, participant and keep-free space, the profiles' folder, the four remote.*), 10 outputs (the pupil's center and size, the
-  // glints, the iris's center, the eye's quaternion and angles, the conjugate angles, the vergence, the screen points), no component yet, and the one
-  // format: the recording's text files (the key of their version).
+  // Nothing is promised that the PI hasn't promoted (docs/interfaces.md): 28 commands, 12 settings (the recording's folder, session
+  // name, participant, keep-free space and raw video, the pupil's and the glints' thresholds, the profiles' folder, the four remote.*), 10 outputs (the pupil's center and size, the
+  // glints, the iris's center, the eye's quaternion and angles, the conjugate angles, the vergence, the screen points), no component yet, and the 6
+  // formats: the recording's text files (the key of their version, the sidecar's keys, the samples' timing columns, the events', frames' and log's).
   std::map<std::string, int> stable;
   for (const auto& i : items) stable[i.surface] += i.mark == Mark::Stable ? 1 : 0;
-  CHECK(stable["command"] == 26);
-  CHECK(stable["setting"] == 9);
+  CHECK(stable["command"] == 28);
+  CHECK(stable["setting"] == 12);
   CHECK(stable["component"] == 0);
   CHECK(stable["output"] == 10);
-  CHECK(stable["format"] == 1);
+  CHECK(stable["format"] == 6);
   // The inventory names the stable ones and counts all five surfaces.
   const std::string text = inventory_text(items);
   for (const char* title : {"| Commands |", "| Settings |", "| Outputs |", "| Components |", "| Formats |"}) CHECK(text.find(title) != std::string::npos);

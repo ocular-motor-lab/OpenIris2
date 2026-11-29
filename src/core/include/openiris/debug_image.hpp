@@ -1,5 +1,5 @@
 // Debug images (PLUGINS-SPEC 10): pictures a step makes of its own workings, for people. Made only
-// while debug mode is on (the system setting debug.mode) and an interface on this computer is
+// while debug mode is on (the system setting debug.enabled) and an interface on this computer is
 // looking at one, so they cost nothing otherwise: when nobody looks, a step's request for its buffer
 // is one atomic read. Never in the sample, a recording, a stream or the remote API: the local
 // client hands the newest to the interface, a remote one has none.
@@ -16,7 +16,7 @@ namespace oi {
 
 /// The system setting that turns debug mode on (bool, this computer's: profiles neither keep nor
 /// reset it).
-inline constexpr const char* kDebugMode = "debug.mode";
+inline constexpr const char* kDebugMode = "debug.enabled";
 
 /// A debug image a step declares (Declarations::debug_image): data the components' catalog carries, so
 /// an interface lists it with no code of its own about the step.

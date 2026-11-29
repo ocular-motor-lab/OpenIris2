@@ -293,17 +293,37 @@ void add_new(std::vector<InterfaceItem>& items, std::vector<InterfaceItem> more)
 std::vector<InterfaceItem> format_items() {
   // The recording folder's text files carry one version integer, written once in the sidecar (#63, docs/interfaces.md). What is
   // promised is where it is and its name; the number is the engine's to raise for a break (#80), and a build still opens the older ones.
-  InterfaceItem recording;
-  recording.surface = "format";
-  recording.name = "recording";
-  recording.mark = Mark::Stable;
-  recording.area = "text files";
-  recording.source = "core";
-  recording.detail = "the version integer of the recording folder's text files (`" + std::string(kRecordingVersionKey) + "` in the sidecar)";
-  recording.facts = {fact("format", "recording"), fact("format", "recording", {"version_key", kRecordingVersionKey}),
-                     fact("format", "recording", {"version_file", "_samples.json"})};
-  std::sort(recording.facts.begin(), recording.facts.end());
-  return {recording};
+  auto item = [](const std::string& name, const std::string& detail, std::vector<std::string> facts) {
+    InterfaceItem i;
+    i.surface = "format";
+    i.name = name;
+    i.mark = Mark::Stable;
+    i.area = "text files";
+    i.source = "core";
+    i.detail = detail;
+    i.facts = std::move(facts);
+    std::sort(i.facts.begin(), i.facts.end());
+    return i;
+  };
+  InterfaceItem recording =
+      item("recording", "the version integer of the recording folder's text files (`" + std::string(kRecordingVersionKey) + "` in the sidecar)",
+           {fact("format", "recording"), fact("format", "recording", {"version_key", kRecordingVersionKey}),
+            fact("format", "recording", {"version_file", "_samples.json"})});
+  // The rest of the folder's text files promise their keys and columns, which only grow (D535): a name, not a value or a text.
+  std::vector<std::string> sidecar{fact("format", "recording.sidecar")}, samples{fact("format", "recording.samples")},
+      events{fact("format", "recording.events")}, frames{fact("format", "recording.frames")}, log{fact("format", "recording.log")};
+  for (const char* k : kSidecarStableKeys) sidecar.push_back(fact("format", "recording.sidecar", {"key", k}));
+  for (const char* k : kTimingColumns) samples.push_back(fact("format", "recording.samples", {"timing_column", k}));
+  // Columns carry their place: the file reads by name, but a later build keeps the order and adds at the end.
+  for (std::size_t i = 0; i < kEventColumns.size(); ++i) events.push_back(fact("format", "recording.events", {"column", std::to_string(i + 1), kEventColumns[i]}));
+  for (std::size_t i = 0; i < kFrameColumns.size(); ++i) frames.push_back(fact("format", "recording.frames", {"column", std::to_string(i + 1), kFrameColumns[i]}));
+  for (const char* k : kLogKeys) log.push_back(fact("format", "recording.log", {"key", k}));
+  return {item("recording.events", "`_events.tsv`: its columns, in order (the event types and the fields in `data` are not promised)", events),
+          item("recording.frames", "`_frames.tsv`: its columns, in order", frames),
+          item("recording.log", "`_log.jsonl`: its keys (the category names and the `message` texts are not promised)", log),
+          std::move(recording),
+          item("recording.samples", "`_samples.tsv`: tab-separated with a header row, `NaN` for a missing value, the timing columns, the columns of the stable outputs", samples),
+          item("recording.sidecar", "`_samples.json`: its top-level keys (what is inside `settings`, `plugins` and `analysis` is not promised)", sidecar)};
 }
 
 std::vector<InterfaceItem> describe_interfaces(Engine& engine) {

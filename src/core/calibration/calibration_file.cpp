@@ -443,7 +443,7 @@ std::vector<std::string> calibration_problems(const Json& record, const Json& pi
     out.push_back("its models are " + joined(missing) + "'s, not in the calibration in use (" + joined(have) + ")");
   }
   // And the pipeline must give it what it was fitted on: each input a run kept is an output some step in use makes. Which step makes
-  // it is not asked: an output's definition is the contract (PLUGINS-SPEC 3, D537).
+  // it is not asked: an output's definition is the contract (PLUGINS-SPEC 3, D538).
   const Declared declared = declared_components();
   std::vector<std::string> given;
   for (const char* list : {"frameset", "eye"}) {

@@ -154,7 +154,7 @@ Tracker::Tracker() {
   load_plugins();  // the core's stages and calibrations, then the plugins (PLUGINS-SPEC 17)
   analysis_config_ = default_analysis();  // what's on runs by default (PLUGINS-SPEC 21.2)
 
-  settings_.declare_double("engine.pool_seconds", 1.0, 0.1, 10.0, "s",
+  settings_.declare_double("engine.buffer_seconds", 1.0, 0.1, 10.0, "s",
                            "Frames kept in memory, in seconds of all cameras: absorbs disk hiccups while recording.",
                            Live::Idle);
   // Debug mode (PLUGINS-SPEC 10): the steps' debug images, drawn only while it's on and someone on
@@ -162,7 +162,7 @@ Tracker::Tracker() {
   {
     ParamDesc debug;
     debug.path = std::string(kDebugMode);
-    debug.label = "Debug mode";
+    debug.label = "Show the Debug tab";
     debug.type = ParamType::Bool;
     debug.default_value = false;
     debug.help = "Shows the Debug tab: pictures the steps make of their own workings (the iris as torsion reads it), each "
@@ -249,7 +249,7 @@ Tracker::Tracker() {
                         "recording), so its files close whole instead of being cut off by a full disk. MB is 1,048,576 bytes.");
   // The settings promised (#62, docs/interfaces.md): their names, types, units and choices only grow.
   for (const char* path : {"recording.folder", "recording.session_name", "recording.participant", "recording.keep_free_mb",
-                           "profiles.folder"}) {
+                           "profiles.folder", "recording.raw_video"}) {
     settings_.mark(path, Mark::Stable);
   }
 
@@ -2959,7 +2959,7 @@ Json Tracker::check_calibration(const std::string& file) const {
                     {"time", r.value("time", "")}});
   }
   // Why its models can't be used here (the component that made them, or an input it was fitted on); and, as a note, how the
-  // steps that fed it differ from these (PLUGINS-SPEC 8.7, D537).
+  // steps that fed it differ from these (PLUGINS-SPEC 8.7, D538).
   Json problems = Json::array(), differences = Json::array();
   for (auto& d : calibration_problems(record, pipeline_config(), calibration_config())) problems.push_back(d);
   for (auto& d : calibration_pipeline_differences(record, pipeline_config())) differences.push_back(d);
@@ -2991,7 +2991,7 @@ Json Tracker::load_calibration(const std::string& file, const std::string& pipel
       throw CommandError("a different run called " + r->id + " is in effect: clear the calibration first");
     }
   }
-  // Can the pipeline use it (PLUGINS-SPEC 8.7, D537): its calibration's component is here, and what it was fitted on is given. With
+  // Can the pipeline use it (PLUGINS-SPEC 8.7, D538): its calibration's component is here, and what it was fitted on is given. With
   // "use", the record's own steps are the ones asked. Other steps that give the same outputs are a note.
   const bool use = pipeline == "use";
   const Json their_pipeline = record.value("pipeline", Json::object());
@@ -3838,7 +3838,7 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
       }
     }
 
-    // Pool: enough frames for engine.pool_seconds of all cameras, within 1 GB; frames with room
+    // Pool: enough frames for engine.buffer_seconds of all cameras, within 1 GB; frames with room
     // for color only when a step uses it and a camera gives it.
     int max_w = 1;
     int max_h = 1;
@@ -3852,7 +3852,7 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
     }
     const PixelFormat format = color && cameras_give_color ? PixelFormat::Yuv420 : PixelFormat::Gray8;
     const auto snap = settings_.snapshot();
-    const double seconds = std::get<double>(snap->value(settings_.index_of("engine.pool_seconds")));
+    const double seconds = std::get<double>(snap->value(settings_.index_of("engine.buffer_seconds")));
     const std::size_t bytes = frame_bytes(max_w, max_h, format);
     std::size_t count = std::max<std::size_t>(64, static_cast<std::size_t>(rate * seconds));
     count = std::min<std::size_t>(count, std::max<std::size_t>(64, (std::size_t{1} << 30) / bytes));
@@ -5962,8 +5962,8 @@ Json Tracker::set_plugin(const std::string& name, bool on) {
 void Tracker::apply_webcam_params(const Json& p) {
   // The source.webcam command's parameters, as the webcam's settings.
   static const std::pair<const char*, const char*> kParams[] = {
-      {"index", "source.webcam.camera"}, {"width", "source.webcam.width"}, {"height", "source.webcam.height"},
-      {"fps", "source.webcam.fps"}};
+      {"device", "source.webcam.device"}, {"width", "source.webcam.width"}, {"height", "source.webcam.height"},
+      {"frame_rate", "source.webcam.frame_rate"}};
   for (const auto& [key, path] : kParams) {
     if (!p.contains(key)) continue;
     const std::string err = settings_.set_json(path, p[key], ChangeOrigin::Code);
@@ -6644,8 +6644,8 @@ void Tracker::register_commands() {
                    return out;
                  }});
   commands_.add({"source.webcam",
-                 "Use a webcam. Which camera and its size are the settings source.webcam.camera, width, height "
-                 "and fps; {\"index\", \"width\", \"height\", \"fps\"} (optional) set them too.",
+                 "Use a webcam. Which camera and its size are the settings source.webcam.device, width, height "
+                 "and frame_rate; {\"device\", \"width\", \"height\", \"frame_rate\"} (optional) set them too.",
                  idle, [this](const Json& p) {
                    const Json spec = {{"type", "webcam"}};
                    use_source(make_source(spec, 0));
@@ -7262,7 +7262,7 @@ void Tracker::register_commands() {
                          "calibration.placing", "calibration.preview", "calibration.refining", "calibration.fixations", "models.list",
                          "profile.list", "recording.outputs", "source.describe", "components.describe", "plugins.list",
                          "settings.describe", "profile.status", "monitor.panels", "outputs.describe",
-                         "outputs.produced", "recording.columns", "samples.layout"});
+                         "outputs.produced", "recording.columns", "samples.layout", "log.recent"});
   // Playback and reprocessing run only on the engine's computer (SPEC 16.6, ENGINE-SPEC 7.3).
   commands_.set_local_only({"playback.videos", "playback.open", "playback.close", "playback.pause",
                             "playback.play", "playback.seek", "playback.step", "processing.run"});
@@ -7275,7 +7275,9 @@ void Tracker::register_commands() {
                         "calibration.load",
                         // The second batch, from the inventory (#62): what a script reads or sets besides tracking.
                         "settings.describe", "settings.save", "settings.load", "settings.reset", "recording.outputs",
-                        "recording.columns", "recording.check"});
+                        "recording.columns", "recording.check",
+                        // The third batch (#62): the profile in use and the log's last lines.
+                        "profile.status", "log.recent"});
 }
 
 }  // namespace oi

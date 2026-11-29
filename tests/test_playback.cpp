@@ -423,6 +423,50 @@ TEST_CASE("replaying a recording as recorded gives its own stages and settings b
   remove_folder(data);
 }
 
+TEST_CASE("a recording's text files have the keys and columns they promise (D535)") {
+  const fs::path data = temp_folder("pb-promise");
+  std::string folder;
+  {
+    Tracker t;
+    t.settings().set("source.synthetic.frame_rate", 250.0);
+    t.settings().set("recording.folder", data.string());
+    t.commands().invoke("tracking.start");
+    folder = t.commands().invoke("recording.start", {{"name", "p"}}).at("folder").get<std::string>();
+    REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > 60; }, 5.0));
+    t.commands().invoke("tracking.stop");
+  }
+  const Json side = read_json(fs::path(folder) / "p_samples.json");
+  for (const char* key : kSidecarStableKeys) {
+    INFO(key);
+    CHECK(side.contains(key));
+  }
+  // Each column of the sidecar says its unit and sign, and the samples file has the columns the sidecar lists, the timing ones first.
+  for (const auto& c : side.at("columns")) {
+    CHECK(c.contains("name"));
+    CHECK(c.contains("units"));
+    CHECK(c.contains("signs"));
+  }
+  const Table samples = read_tsv(fs::path(folder) / "p_samples.tsv");
+  REQUIRE(samples.header.size() >= kTimingColumns.size());
+  for (std::size_t i = 0; i < kTimingColumns.size(); ++i) CHECK(samples.header[i] == kTimingColumns[i]);
+  CHECK(samples.header.size() == side.at("columns").size());
+  // The events and frames files have their columns, in order, and the log's lines have the first five keys.
+  const Table events = read_tsv(fs::path(folder) / "p_events.tsv");
+  REQUIRE(events.header.size() == kEventColumns.size());
+  for (std::size_t i = 0; i < kEventColumns.size(); ++i) CHECK(events.header[i] == kEventColumns[i]);
+  const Table frames = read_tsv(fs::path(folder) / "p_frames.tsv");
+  REQUIRE(frames.header.size() == kFrameColumns.size());
+  for (std::size_t i = 0; i < kFrameColumns.size(); ++i) CHECK(frames.header[i] == kFrameColumns[i]);
+  for (const auto& line : read_jsonl(fs::path(folder) / "p_log.jsonl")) {
+    for (std::size_t i = 0; i < 5; ++i) CHECK(line.contains(kLogKeys[i]));
+    for (const auto& [key, value] : line.items()) {
+      INFO(key);
+      CHECK(std::find_if(kLogKeys.begin(), kLogKeys.end(), [&](const char* k) { return key == k; }) != kLogKeys.end());
+    }
+  }
+  remove_folder(data);
+}
+
 TEST_CASE("a recording's text files have one version, in the sidecar, and every reader checks it first") {
   const fs::path data = temp_folder("pb-version");
   std::string folder;

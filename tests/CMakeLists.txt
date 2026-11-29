@@ -110,6 +110,7 @@ if(NOT OPENIRIS_BUILTIN_PLUGINS)
                    -DKIT=${CMAKE_BINARY_DIR} "-DGENERATOR=${CMAKE_GENERATOR}" "-DPLATFORM=${CMAKE_GENERATOR_PLATFORM}"
                    "-DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}" -DCXX=${CMAKE_CXX_COMPILER} -DCONFIG=$<CONFIG>
                    -P ${CMAKE_CURRENT_SOURCE_DIR}/kit/run.cmake)
+  set_tests_properties("plugin kit: a plugin built outside OpenIris 2 loads, with its output and profile" PROPERTIES LABELS full)
 endif()
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
@@ -134,7 +135,11 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME "manual: ${_title}"
              COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/manual.py ${_what}
                      --serve $<TARGET_FILE:openiris2-serve>)
-    set_tests_properties("manual: ${_title}" PROPERTIES RUN_SERIAL TRUE TIMEOUT 600)
+    set(_label quick)
+    if(_what STREQUAL "examples")
+      set(_label full)  # starts an engine and runs every example: 20 s
+    endif()
+    set_tests_properties("manual: ${_title}" PROPERTIES RUN_SERIAL TRUE TIMEOUT 600 LABELS ${_label})
   endforeach()
 endif()
 
@@ -143,8 +148,13 @@ include(${catch2_SOURCE_DIR}/extras/Catch.cmake)
 # rendered eyes, which ray trace on every core, and those that run in real time ([realtime]: frames
 # per second, a calibration's timing), which would measure how busy the machine is beside the
 # others rather than the code. ("[.timing]" is a hidden benchmark's tag, not these.)
-catch_discover_tests(openiris_tests TEST_SPEC "~[rendered]~[realtime]" TEST_LIST openiris_fast_tests)
-catch_discover_tests(openiris_tests TEST_SPEC "[rendered],[realtime]" TEST_LIST openiris_alone_tests PROPERTIES PROCESSORS 64)
+#
+# The quick set, the label `quick`, is what to run before every commit (`ctest -L quick -j8`): every
+# test that is neither one of those two kinds nor tagged [slow] (over about 3 s on its own). `ctest`
+# without a label runs every test; the ones that are not quick are labeled `full`.
+catch_discover_tests(openiris_tests TEST_SPEC "~[rendered]~[realtime]~[slow]" TEST_LIST openiris_quick_tests PROPERTIES LABELS quick)
+catch_discover_tests(openiris_tests TEST_SPEC "[slow]~[rendered]~[realtime]" TEST_LIST openiris_slow_tests PROPERTIES LABELS full)
+catch_discover_tests(openiris_tests TEST_SPEC "[rendered],[realtime]" TEST_LIST openiris_alone_tests PROPERTIES PROCESSORS 64 LABELS full)
 
 if(OPENIRIS_WITH_LSL)
   # A separate program: liblsl can't share one with the engine's networking.

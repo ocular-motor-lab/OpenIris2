@@ -3,6 +3,7 @@
 // _frames.tsv and plays them back as recorded, and source.describe gives each camera's report of what it applied
 // of what was asked.
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <cmath>
 #include <filesystem>
@@ -328,24 +329,29 @@ TEST_CASE("a source that can't say what its cameras used records NaN, and plays 
   remove_folder(data);
 }
 
-TEST_CASE("_frames.tsv is read by name: a blank or NaN cell is a value the camera couldn't say") {
+TEST_CASE("_frames.tsv is read by name: a blank or NaN cell is a value the camera couldn't say, and a missing column is refused") {
   const fs::path dir = temp_folder("by-name");
+  const std::string rest_header = "source_position\thw_timestamp\thost_time\troi_x\troi_y\tlines";
+  const std::string rest = "-1\t0.5\t1.5\t0\t0\t-1";
   {
     std::ofstream out(dir / "x_frames.tsv");
-    // The columns in another order, a blank exposure, and a row from before the columns existed (shorter).
-    out << "camera\tframe_number\tgain_db\texposure_ms\twidth\theight\n"
-           "0\t7\t4.5\t\t64\t48\n"
-           "0\t8\tNaN\t2.25\t64\t48\n"
-           "0\t9\n";
+    // The columns in another order, and a blank exposure: read by name.
+    out << "camera\tframe_number\tgain_db\texposure_ms\twidth\theight\t" << rest_header << "\n"
+        << "0\t7\t4.5\t\t64\t48\t" << rest << "\n"
+        << "0\t8\tNaN\t2.25\t64\t48\t" << rest << "\n";
   }
   const auto rows = read_frames_tsv(dir / "x_frames.tsv").at(0);
-  REQUIRE(rows.size() == 3);
+  REQUIRE(rows.size() == 2);
   CHECK(std::isnan(rows[0].info.exposure_ms));
   CHECK(rows[0].info.gain_db == 4.5);
   CHECK(rows[1].info.exposure_ms == 2.25);
   CHECK(std::isnan(rows[1].info.gain_db));
-  CHECK(std::isnan(rows[2].info.exposure_ms));
-  CHECK(std::isnan(rows[2].info.gain_db));
+  {
+    // A file without one of the columns is not this format's: refused, naming the column.
+    std::ofstream out(dir / "y_frames.tsv");
+    out << "camera\tframe_number\twidth\theight\n0\t9\t64\t48\n";
+  }
+  CHECK_THROWS_WITH(read_frames_tsv(dir / "y_frames.tsv"), Catch::Matchers::ContainsSubstring("has no column source_position"));
   remove_folder(dir);
 }
 

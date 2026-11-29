@@ -41,7 +41,7 @@ with OpenIris() as oi:                      # 127.0.0.1, port 9010
 tracking
 ```
 
-`oi.call(command, **parameters)` is every command there is ([the 26 stable ones](../reference/commands.md));
+`oi.call(command, **parameters)` is every command there is ([the 28 stable ones](../reference/commands.md));
 it raises `OpenIrisError` when the engine refuses. [Script the engine](script-the-engine.md) goes through them.
 
 **Samples as they are made** come by UDP: `oi.samples()` tells the engine to send them to this computer and gives

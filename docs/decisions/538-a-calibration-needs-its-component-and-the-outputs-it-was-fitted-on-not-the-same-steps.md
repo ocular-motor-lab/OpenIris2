@@ -1,4 +1,4 @@
-# D537. A calibration loads when the pipeline can use it: the component that made it is there, and the outputs it was fitted on are given; which steps give them, and a changed definition, are notes
+# D538. A calibration loads when the pipeline can use it: the component that made it is there, and the outputs it was fitted on are given; which steps give them, and a changed definition, are notes
 
 - **Date:** 2026-11-29
 - **Who:** the PI (#99, in a conversation about the pupil's lids: "Loading a calibration loads a model. The question is if it is usable by the current pipeline. So it only needs to match the calibration component that made it?"; "ok")

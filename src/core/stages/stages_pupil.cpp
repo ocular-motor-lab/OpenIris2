@@ -1080,6 +1080,7 @@ EyeParam<double> declare_pupil_threshold(Settings& s) {
   d.units = "gray level";
   d.help = "Pixels darker than this are pupil.";
   d.preview = Preview::tint_below().smoothed_by("pipeline.pupil.blur");  // the pixels it selects
+  s.mark(d.path, Mark::Stable);  // promised (#62, docs/interfaces.md): its name, type and units only grow
   return s.declare_per_eye_param<double>(std::move(d));
 }
 
