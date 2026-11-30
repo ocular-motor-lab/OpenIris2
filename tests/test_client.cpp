@@ -366,7 +366,7 @@ TEST_CASE("state commands: the profile, the panels, the outputs, the columns, th
   // new profile starts from: not the ones that play a person's files, nor the one only its tool makes.
   auto ids = [](const Json& list) {
     std::vector<std::string> out;
-    for (const auto& s : list) out.push_back(s.at("name").get<std::string>());
+    for (const auto& s : list) out.push_back(s.at("id").get<std::string>());
     return out;
   };
   const auto sources = ids(engine->at("capabilities").at("sources"));
@@ -384,7 +384,7 @@ TEST_CASE("state commands: the profile, the panels, the outputs, the columns, th
   CHECK_FALSE(in(types, "oi.cameras.latency"));
   CHECK_FALSE(engine->at("capabilities").contains("plugin_sources"));
   for (const auto& s : engine->at("capabilities").at("sources")) {
-    if (s.at("name") == "oi.cameras.rendered") {
+    if (s.at("id") == "oi.cameras.rendered") {
       CHECK(s.at("plugin") == "core");
       CHECK(s.at("title") == "Realistic synthetic eyes");
       CHECK(s.at("lists") == false);

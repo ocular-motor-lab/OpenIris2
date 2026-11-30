@@ -57,13 +57,13 @@ Engine::Engine() {
                              Json camera_types = Json::array();
                              for (const auto& s : SourceRegistry::instance().all()) {
                                const std::string title = s.title.empty() ? s.id : s.title;
-                               sources.push_back({{"name", s.id},
+                               sources.push_back({{"id", s.id},
                                                   {"title", title},
                                                   {"summary", s.summary},
                                                   {"description", s.description},
                                                   {"plugin", SourceRegistry::instance().plugin_of(s.id)},
                                                   {"lists", static_cast<bool>(s.devices)}});
-                               if (s.create && !s.files) camera_types.push_back({{"name", s.id}, {"title", title}, {"summary", s.summary}});
+                               if (s.create && !s.files) camera_types.push_back({{"id", s.id}, {"title", title}, {"summary", s.summary}});
                              }
                              return Json{{"capabilities",
                                           {{"video_files", video_files_supported()},

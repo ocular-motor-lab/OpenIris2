@@ -2283,7 +2283,7 @@ void render_simple(Frame& frame, const RenderedEyeParams& p, int camera, const s
   }
   // The Purkinje images, over the eye where the lids are open: a disc a pixel or more across, else
   // the LED's light spread by the optics' blur.
-  const double blur = std::max(p.blur, 0.5);
+  const double blur = std::max(p.optics_blur, 0.5);
   for (const Drawn& d : drawn) {
     for (const Spot& s : d.spots) {
       const bool disc = s.radius >= 1.0;
@@ -2477,11 +2477,11 @@ void render_rendered_camera(Frame& frame, const RenderedEyeParams& p, int camera
   }
 
   // The optics' blur.
-  if (p.blur > 0.05) {
-    const int radius = static_cast<int>(std::ceil(3.0 * p.blur));
+  if (p.optics_blur > 0.05) {
+    const int radius = static_cast<int>(std::ceil(3.0 * p.optics_blur));
     std::vector<float> k(static_cast<std::size_t>(2 * radius + 1));
     double sum = 0;
-    for (int i = -radius; i <= radius; ++i) sum += k[static_cast<std::size_t>(i + radius)] = static_cast<float>(std::exp(-i * i / (2.0 * p.blur * p.blur)));
+    for (int i = -radius; i <= radius; ++i) sum += k[static_cast<std::size_t>(i + radius)] = static_cast<float>(std::exp(-i * i / (2.0 * p.optics_blur * p.optics_blur)));
     for (auto& x : k) x = static_cast<float>(x / sum);
     tmp.assign(n, 0.0f);
     parallel_rows(h, threads, [&](int y0, int y1) {
@@ -2718,7 +2718,8 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
                           "How much farther apart the subject's eyes are than ipd, where the rig expects them.");
   Settings::section("Image");
   settings.declare_double(p + "noise", d.noise, 0, 30, "gray level", "Standard deviation of the sensor noise.");
-  settings.declare_double(p + "blur", d.blur, 0, 5, "px",
+  // Not named `blur`: that is the steps' smoothing before a threshold, a kernel's radius in whole px (PLUGINS-SPEC 8.15).
+  settings.declare_double(p + "optics_blur", d.optics_blur, 0, 5, "px",
                           "Blur of the camera's optics: a Gaussian of this σ, in pixels (a filter on the image, so in px, not mm).");
   settings.declare_int(p + "samples", d.samples, 1, 8, "",
                        "Rays per side of a pixel at edges (the pupil's, the lids', the reflections'): 4 gives 16.");
@@ -2840,7 +2841,7 @@ void RenderedEyeSource::refresh_params() const {
   get_d(p + "head_roll", params_.head_roll);
   get_d(p + "eyes_wider", params_.eyes_wider);
   get_d(p + "noise", params_.noise);
-  get_d(p + "blur", params_.blur);
+  get_d(p + "optics_blur", params_.optics_blur);
   get_i(p + "samples", params_.samples);
   get_i(p + "threads", params_.threads);
   get_d(p + "motion", params_.motion);

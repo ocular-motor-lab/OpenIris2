@@ -290,6 +290,10 @@ class SourceRegistry : public ComponentRegistry<SourceInfo> {
 
 /// The source of a profile that names none, and the one a tracker starts with: the basic synthetic eyes.
 inline constexpr const char* kDefaultSource = "oi.cameras.synthetic";
+/// The core's two sources that play files in place of the cameras (SPEC 16): videos, one for each camera, and a recorded
+/// session. What plays is named by its source's ID (a playback's `kind`): one of these, or a file reader's.
+inline constexpr const char* kVideoSource = "oi.cameras.video";
+inline constexpr const char* kRecordingSource = "oi.cameras.recording";
 
 /// Registers the core's sources (the synthetic and the rendered eyes, the sample videos, videos, a recording, a webcam, the
 /// latency test's), once; load_plugins() calls it first, as for the core's stages.

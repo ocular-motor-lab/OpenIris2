@@ -3223,7 +3223,7 @@ Tracker::CameraTypeNow Tracker::camera_type_now() const {
   {
     std::lock_guard lock(profile_mutex_);
     spec = source_spec_;
-    if (playback_ && playback_->kind != "videos") {  // a recording, or a file a reader reads: its cameras are the file's
+    if (playback_ && playback_->kind != kVideoSource) {  // a recording, or a file a reader reads: its cameras are the file's
       out.type = playback_->kind;
       out.title = playback_->title;
       out.min_cameras = out.max_cameras = static_cast<int>(settings_.snapshot()->rig().cameras.size());
@@ -3288,7 +3288,7 @@ void Tracker::apply_values(const Json& values) {
 }
 
 void Tracker::restore_aside(const PlaybackState& pb, bool views) {
-  if (pb.kind == "recording") {
+  if (pb.kind == kRecordingSource) {
     models_.replace(pb.aside_models);
   }
   // The eye regions as the profile had them (all of them: a recording may have set any).
@@ -3307,16 +3307,16 @@ void Tracker::restore_aside(const PlaybackState& pb, bool views) {
 }
 
 FrameSourcePtr Tracker::playback_source(const PlaybackState& pb, bool reprocess) const {
-  // Each is told the ID it is registered under (PLUGINS-SPEC 25.6): the core's two, and a file reader's own for the source
-  // it opens.
+  // What plays is named by its source's ID (pb.kind), which each is told (PLUGINS-SPEC 25.6): the core's two, and a file
+  // reader's own for the source it opens.
   const bool loop = reprocess ? false : pb.loop;
   FrameSourcePtr source;
-  if (pb.kind == "videos") {
+  if (pb.kind == kVideoSource) {
     source = make_video_source(pb.files, loop, pb.cameras);
-    SourceRegistry::instance().tell(*source, "oi.cameras.video");
-  } else if (pb.kind == "recording") {
+    SourceRegistry::instance().tell(*source, pb.kind);
+  } else if (pb.kind == kRecordingSource) {
     source = make_recording_source(pb.folder, loop, reprocess);
-    SourceRegistry::instance().tell(*source, "oi.cameras.recording");
+    SourceRegistry::instance().tell(*source, pb.kind);
   } else {
     const auto reader = FileReaderRegistry::instance().find(pb.kind);
     if (!reader) throw CommandError("the plugin that reads " + pb.title + "s is off: turn it on in Settings, Plugins");
@@ -3349,7 +3349,7 @@ void Tracker::open_videos(const std::vector<std::string>& files, bool loop) {
   }
   calibrated_on_file_ = false;
   PlaybackState pb;
-  pb.kind = "videos";
+  pb.kind = kVideoSource;
   pb.files = files;
   pb.loop = loop;
   pb.cameras = cams;
@@ -3373,7 +3373,7 @@ void Tracker::open_recording(const std::string& folder, bool as_recorded, bool l
   auto session = std::make_shared<const RecordedSession>(read_recorded_session(folder));
   calibrated_on_file_ = false;
   PlaybackState pb;
-  pb.kind = "recording";
+  pb.kind = kRecordingSource;
   pb.title = "OpenIris recording";
   pb.folder = folder;
   pb.loop = loop;
@@ -3525,7 +3525,7 @@ Json Tracker::playback() const {
             {"reprocessing", reprocessing_.load()},
             {"teaching", teaching_.load()},
             {"calibrated_on_file", calibrated_on_file_.load()}};
-  if (playback_->kind == "videos") {
+  if (playback_->kind == kVideoSource) {
     j["files"] = playback_->files;
   } else {
     j["folder"] = playback_->folder;
@@ -3556,9 +3556,9 @@ std::string Tracker::reprocess(const Json& p) {
     std::lock_guard lock(profile_mutex_);
     open = playback_;
   }
-  if (p.contains("path") && !(open && open->kind != "videos" && fs::path(open->folder) == fs::path(p["path"].get<std::string>()))) {
+  if (p.contains("path") && !(open && open->kind != kVideoSource && fs::path(open->folder) == fs::path(p["path"].get<std::string>()))) {
     open_file(p["path"].get<std::string>(), false);
-  } else if (p.contains("files") && !(open && open->kind == "videos" && open->files == p["files"].get<std::vector<std::string>>())) {
+  } else if (p.contains("files") && !(open && open->kind == kVideoSource && open->files == p["files"].get<std::vector<std::string>>())) {
     open_videos(p["files"].get<std::vector<std::string>>());
   } else if (!open && !p.contains("path") && !p.contains("files")) {
     throw CommandError("nothing to reprocess: give a recording (its path) or videos");
@@ -3574,7 +3574,7 @@ std::string Tracker::reprocess(const Json& p) {
   // No raw video (the recorder leaves it out while reprocessing), and no setting changes for it:
   // the samples carry the settings' version from before the first frame.
   reprocessing_ = true;
-  recorded_timing_ = pb.kind != "videos";  // a recording's, or a file's own frame numbers and times
+  recorded_timing_ = pb.kind != kVideoSource;  // a recording's, or a file's own frame numbers and times
   try {
     start(Pacing::AsFastAsPossible, p.value("name", std::string("reprocessed")));
   } catch (...) {
@@ -3647,11 +3647,11 @@ Json Tracker::derived_from() const {
   if (calibrated_on_file_.load()) {
     j["calibration"] = "fitted on this file while it played: the models in effect when it started, for every frame";
   }
-  if (pb->kind == "videos") {
+  if (pb->kind == kVideoSource) {
     j["files"] = pb->files;
     return j;
   }
-  if (pb->kind != "recording") {
+  if (pb->kind != kRecordingSource) {
     // A file a plugin reads (SPEC 16.8): what it was, and where.
     j["path"] = pb->folder;
     j["session"] = pb->session->name;
@@ -5496,7 +5496,7 @@ TimeZero Tracker::time_zero() const {
   // session's, not this program's. Else the time of day at set time 0 is the engine's clock there, by the fit.
   {
     std::lock_guard lock(profile_mutex_);
-    if (playback_ && playback_->kind == "recording" && playback_->session) {
+    if (playback_ && playback_->kind == kRecordingSource && playback_->session) {
       const Json& side = playback_->session->sidecar;
       if (side.contains("time_zero") && side["time_zero"].is_string()) z.wall = side["time_zero"].get<std::string>();
     }
@@ -6156,7 +6156,7 @@ std::vector<ProfileInfo> Tracker::profiles() const {
   {
     // While a recording is open, its own stages and settings are a profile too (SPEC 16.2).
     std::lock_guard lock(profile_mutex_);
-    if (playback_ && playback_->kind == "recording" && playback_->session) {
+    if (playback_ && playback_->kind == kRecordingSource && playback_->session) {
       // Listed even when it needs a plugin that's off: reprocessing as recorded says which.
       out.push_back({kAsRecordedProfile, "The steps and settings \"" + playback_->session->name + "\" was recorded with.",
                      true, {}, plugins_off_for(as_recorded_profile(*playback_->session, source_spec_))});
@@ -6196,7 +6196,7 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
   {
     std::lock_guard lock(profile_mutex_);
     playing = playback_;
-    if (name == kAsRecordedProfile && playing && playing->kind == "recording" && playing->session) {
+    if (name == kAsRecordedProfile && playing && playing->kind == kRecordingSource && playing->session) {
       profile = as_recorded_profile(*playing->session, source_spec_);
     }
   }
@@ -6238,7 +6238,7 @@ std::vector<std::string> Tracker::load_profile_content(const Json& profile, cons
     count = n.get<int>();
   }
   FrameSourcePtr source = make_source(spec, count);
-  if (playing && playing->kind == "videos" && source->cameras().size() != playing->files.size()) {
+  if (playing && playing->kind == kVideoSource && source->cameras().size() != playing->files.size()) {
     throw CommandError("close the videos first: " + std::to_string(playing->files.size()) + " videos replace the cameras, and \"" +
                        name + "\" has " + std::to_string(source->cameras().size()) + " cameras");
   }
@@ -6278,7 +6278,7 @@ std::vector<std::string> Tracker::load_profile_content(const Json& profile, cons
   }
   // Models belong to the subject and the setup: a new profile starts uncalibrated. A recording
   // keeps its own models while it plays; the profile's set aside are what's cleared.
-  if (playing && playing->kind == "recording") {
+  if (playing && playing->kind == kRecordingSource) {
     std::lock_guard lock(profile_mutex_);
     if (playback_) playback_->aside_models = {};
   } else {
@@ -6361,7 +6361,7 @@ std::vector<std::string> Tracker::load_profile_content(const Json& profile, cons
   // files in order (an eye model before a torsion reference read through it). A relative path is
   // next to the profile's file, or for a built-in profile next to its source's video files.
   // Missing or made with other steps: the profile loads, and says so.
-  if (profile.contains("calibration_files") && !(playing && playing->kind == "recording")) {
+  if (profile.contains("calibration_files") && !(playing && playing->kind == kRecordingSource)) {
     fs::path base;
     if (!profile_file.empty()) {
       base = profile_file.parent_path();

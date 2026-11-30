@@ -350,7 +350,7 @@ Per pixel, a ray from the camera's pinhole through the pixel, followed through t
    The branches back out must pass through the pupil again, or the iris stops them.
 4. **Lashes** are drawn last, in front, with exact coverage.
 
-Then the optics' blur (a Gaussian, `blur`, σ in px, on the light before the sensor), exposure and
+Then the optics' blur (a Gaussian, `optics_blur`, σ in px, on the light before the sensor), exposure and
 gain, sensor noise (gray levels, a fixed table read at a position set by the frame number and the
 pixel), and the 8-bit sensor's saturation.
 
@@ -411,7 +411,7 @@ gain, `grab_full_frame()` for centering the ROI, `subject()` for calibration (th
 | `head_roll` | 0° | The subject's head rolled, right ear down +, rigidly: one eye higher than the other, and the eyes, their lids and the skin rolled against the rig. The eyes turn in the head's frame (the truth's angles are the head's); one looking at a target turns to it in the head rolled [D180](../decisions/180-eye-model-one-chain-of-poses.md) |
 | `eyes_wider` | 0 mm | How much farther apart the subject's eyes are than `ipd` |
 | `noise` | 2 gray level | Sensor noise |
-| `blur` | 0.5 px | The optics' blur, σ |
+| `optics_blur` | 0.5 px | The optics' blur, a Gaussian's σ (not `blur`: that name is the steps' smoothing radius, a whole number of px) |
 | `samples` | 4 | Rays per side at edges (1 to 8) |
 | `threads` | 0 | 0: all cores |
 | `motion` | 1 | Scale of the eye movements (0: still) |
@@ -573,7 +573,7 @@ fills them:
 - **P1 to P4** where the Purkinje solver puts them (section 9; no search when its first guess
   fails, so one hidden behind the iris isn't drawn): a disc the size of the LED as its surface
   mirrors it (radius R, focal length R / 2), as bright as its Fresnel weight, or under a pixel,
-  its light spread by the blur (`blur`, at least 0.5 px).
+  its light spread by the blur (`optics_blur`, at least 0.5 px).
 - Then exposure, gain and the same sensor noise. Each camera on its own thread (`threads` and
   `samples` are the ray tracer's).
 

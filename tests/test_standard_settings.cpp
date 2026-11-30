@@ -161,13 +161,12 @@ TEST_CASE("the calibrations' target grid is the core's declaration, with each co
 TEST_CASE("a setting named blur is an integer in pixels, wherever it is declared", "[standard-settings]") {
   Tracker t;
   int seen = 0;
+  // Every component, the sources too: the rendered eyes' optics have a Gaussian's σ, a decimal number, which is why it is
+  // `optics_blur` and not `blur` (the PI, 2026-11-30).
+  bool optics = false;
   for (const auto& c : describe_components("")) {
-    // The steps' convention (PLUGINS-SPEC 8.15: a smoothing before a threshold, the radius of a kernel). A source is a component
-    // since #115 part 3, and the rendered eyes have a `blur` that is another thing: the simulated optics' Gaussian σ, a double
-    // in px, promised (docs/interfaces/promised.txt). Whether the convention is the steps' alone or that setting is renamed
-    // is the PI's to say; until then this covers what it covered before.
-    if (c["kind"] == "source") continue;
     for (const auto& s : c["settings"]) {
+      optics = optics || s["path"] == "source.cameras.rendered.optics_blur";
       const std::string path = s["path"];
       if (path.size() < 5 || path.compare(path.size() - 5, 5, ".blur") != 0) continue;
       ++seen;
@@ -177,4 +176,5 @@ TEST_CASE("a setting named blur is an integer in pixels, wherever it is declared
     }
   }
   CHECK(seen >= 2);
+  CHECK(optics);
 }

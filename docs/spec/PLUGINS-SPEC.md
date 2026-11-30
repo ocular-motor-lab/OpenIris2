@@ -2995,7 +2995,8 @@ it names the physical device and wins; the source writes `device` to match the c
 the others (`source.cameras.webcam.camera0.device`, `.size.width|height`, `source.cameras.webcam.frame_rate`). **The calibrations' grid is a standard
 too** (`calibration_grid.hpp`): `targets`, `amplitude`, `aspect`, `settle` and `collect`, under each calibration component's prefix, which
 gives the counts it can fit on and its defaults, and also `stable`. Stages and analysis have none: nothing there shares a meaning; a test
-holds the convention that a `blur` is an int in px.
+holds the convention that a `blur` is an int in px, for every component: the rendered eyes' optics, whose blur is a Gaussian's σ
+and a decimal number, have `optics_blur`.
 
 **What goes**
 
@@ -5071,8 +5072,10 @@ splits into streams is open there, and the names do not depend on it).
   a profile that does nothing. What else a source has are its settings (a webcam's device and size).
 - **The step ID of the source in use stays `source`** ([9.1](#91-a-sources-own-outputs)); its
   `component` is the source's ID.
-- **What plays in place of the cameras** (`playback`'s `kind`) is `videos`, `recording`, or a file
-  reader's ID (`omlab.cameras`).
+- **What plays in place of the cameras** is named by its source's ID (`playback`'s `kind`, and
+  `derived_from`'s in the sidecar of a session made from a file): `oi.cameras.video`,
+  `oi.cameras.recording`, or a file reader's (`omlab.cameras`). It is `status`'s `source` while the
+  file plays; `playback` being there says that a file stands in for the profile's cameras.
 
 ### 25.7 The check
 
