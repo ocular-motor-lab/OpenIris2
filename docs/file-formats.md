@@ -301,7 +301,13 @@ cause (`camera`, `recording_behind`, `no_free_frame`, `unpaired`, `not_recorded`
 `summary.frames_lost` adds them up. A camera that waits for a free frame falls behind the others
 while its driver holds its frames, so the others' frames go without partners: those count as the
 wait's (`recording_behind` or `no_free_frame`), and `unpaired` is a partner missing for no such
-reason (a follower that missed a trigger). A trigger the camera missed altogether (hardware triggering)
+reason (a follower that missed a trigger). Of the cameras' own losses, a `frames` entry also gives
+what their drivers say, where they can (FLIR cameras do): `camera_incomplete` (arrived with data
+missing: the USB link), `camera_no_buffer` (the driver had no free buffer, or the frame never
+arrived whole), `camera_dropped` (dropped before OpenIris read it), and `camera_thread_away_ms`,
+each camera thread's longest time away from its camera that second: a thread away longer than the
+driver's buffer lasts (200 frames, 0.4 s at 500 Hz) is OpenIris reading too slowly, not the link.
+A trigger the camera missed altogether (hardware triggering)
 makes no frame and no number: it shows as a step in `hw_timestamp` of two periods or more with no gap
 in `frame_number`.
 

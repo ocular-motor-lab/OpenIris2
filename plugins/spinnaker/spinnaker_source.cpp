@@ -136,6 +136,18 @@ class SpinnakerSource : public FrameSource {
     return reports_[static_cast<std::size_t>(camera)];
   }
 
+  /// The driver's own counts (its stream's), as the camera's thread last read them (refresh_loss_counts), with the incomplete
+  /// frames grab() threw away.
+  [[nodiscard]] std::optional<CameraLossCounts> camera_loss_counts(int camera) const override {
+    if (camera < 0 || camera >= kMaxSpinCameras) return std::nullopt;
+    const auto c = static_cast<std::size_t>(camera);
+    CameraLossCounts n;
+    n.incomplete = std::max(incomplete_[c].load(std::memory_order_relaxed), stream_incomplete_[c].load(std::memory_order_relaxed));
+    n.no_buffer = stream_lost_[c].load(std::memory_order_relaxed);
+    n.dropped = stream_dropped_[c].load(std::memory_order_relaxed);
+    return n;
+  }
+
   [[nodiscard]] Capabilities capabilities() const override {
     Capabilities c;
     c.movable_roi = true;
@@ -256,6 +268,7 @@ class SpinnakerSource : public FrameSource {
     const auto c = static_cast<std::size_t>(camera);
     Spinnaker::CameraPtr cam = cams_[c];
     apply_live_settings(camera);  // between frames, on this camera's own thread
+    refresh_loss_counts(camera);
     while (!stopping_) {
       Spinnaker::ImagePtr image;
       try {
@@ -574,6 +587,12 @@ class SpinnakerSource : public FrameSource {
     asked_[cc] = {s.exposure_ms, s.gain_db};
     read_back(c);
     have_first_[cc] = false;
+    // The stream starts afresh, and its counts with it.
+    incomplete_[cc] = 0;
+    stream_incomplete_[cc] = 0;
+    stream_lost_[cc] = 0;
+    stream_dropped_[cc] = 0;
+    loss_read_at_[cc] = 0;
   }
 
   // Several cameras: the leader drives line 2 (red wire) with its exposure; every other camera
@@ -654,6 +673,27 @@ class SpinnakerSource : public FrameSource {
     cam->OffsetX.SetValue(nx);
     cam->OffsetY.SetValue(ny);
     roi_now_[cc] = {static_cast<int>(nx), static_cast<int>(ny)};
+  }
+
+  // The driver's counts of the frames it lost, read on the camera's own thread (the camera is open there) at most four times a
+  // second: reading them is the driver's own memory, no transfer to the camera.
+  void refresh_loss_counts(int c) {
+    const auto cc = static_cast<std::size_t>(c);
+    const double t = now();
+    if (t - loss_read_at_[cc] < 0.25) return;
+    loss_read_at_[cc] = t;
+    Spinnaker::CameraPtr cam = cams_[cc];
+    auto read = [&](Spinnaker::GenApi::IInteger& node, std::atomic<std::uint64_t>& into) {
+      try {
+        if (Spinnaker::GenApi::IsReadable(node)) {
+          into.store(static_cast<std::uint64_t>(std::max<std::int64_t>(0, static_cast<std::int64_t>(node.GetValue()))), std::memory_order_relaxed);
+        }
+      } catch (const Spinnaker::Exception&) {
+      }
+    };
+    read(cam->TLStream.StreamIncompleteFrameCount, stream_incomplete_[cc]);
+    read(cam->TLStream.StreamLostFrameCount, stream_lost_[cc]);
+    read(cam->TLStream.StreamDroppedFrameCount, stream_dropped_[cc]);
   }
 
   // Window position, exposure and gain may change while tracking: applied here, on the camera's
@@ -744,6 +784,11 @@ class SpinnakerSource : public FrameSource {
   std::array<bool, kMaxSpinCameras> have_first_{};
   std::array<std::uint64_t, kMaxSpinCameras> first_id_{};
   std::array<std::atomic<std::uint64_t>, kMaxSpinCameras> incomplete_{};
+  // The driver's stream counts (refresh_loss_counts): since the stream opened.
+  std::array<std::atomic<std::uint64_t>, kMaxSpinCameras> stream_incomplete_{};
+  std::array<std::atomic<std::uint64_t>, kMaxSpinCameras> stream_lost_{};
+  std::array<std::atomic<std::uint64_t>, kMaxSpinCameras> stream_dropped_{};
+  std::array<double, kMaxSpinCameras> loss_read_at_{};
   std::array<double, kMaxSpinCameras> need_{};  // bytes per second each camera sends
   std::array<UsbLink, kMaxSpinCameras> link_{};
   std::atomic<bool> stopping_{false};

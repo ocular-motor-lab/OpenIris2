@@ -3924,6 +3924,10 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
     start_live_threads();
     const double started = now();
     for (auto& t : last_frame_at_) t.store(started, std::memory_order_relaxed);
+    {
+      std::lock_guard lock(camera_marks_mutex_);
+      camera_marks_ = {};
+    }
     for (int c = 0; c < static_cast<int>(cams.size()); ++c) {
       camera_threads_.emplace_back([this, c] { camera_loop(c); });
     }
@@ -4578,6 +4582,17 @@ Tracker::DropTotals Tracker::drop_totals() const {
     d.not_recorded = st.framesets_dropped;
     d.video_failed = st.video_failed;
   }
+  // Why the cameras' own losses happened, where their drivers can say (FrameSource::camera_loss_counts).
+  if (source_) {
+    const int n = static_cast<int>(camera_infos().size());
+    for (int c = 0; c < n; ++c) {
+      if (const auto why = source_->camera_loss_counts(c)) {
+        d.camera_incomplete += why->incomplete;
+        d.camera_no_buffer += why->no_buffer;
+        d.camera_dropped += why->dropped;
+      }
+    }
+  }
   return d;
 }
 
@@ -4589,11 +4604,24 @@ void Tracker::report_drops(bool now_anyway) {
   // A new recorder counts its own drops from zero.
   if (d.not_recorded < drop_reported_.not_recorded) drop_reported_.not_recorded = 0;
   auto since = [](std::uint64_t now_total, std::uint64_t then) { return now_total > then ? now_total - then : 0; };
-  const DropTotals delta{since(d.camera, drop_reported_.camera), since(d.no_free_frame, drop_reported_.no_free_frame),
-                         since(d.recording_behind, drop_reported_.recording_behind), since(d.unpaired, drop_reported_.unpaired),
-                         since(d.not_recorded, drop_reported_.not_recorded)};
+  DropTotals delta;
+  delta.camera = since(d.camera, drop_reported_.camera);
+  delta.no_free_frame = since(d.no_free_frame, drop_reported_.no_free_frame);
+  delta.recording_behind = since(d.recording_behind, drop_reported_.recording_behind);
+  delta.unpaired = since(d.unpaired, drop_reported_.unpaired);
+  delta.not_recorded = since(d.not_recorded, drop_reported_.not_recorded);
+  delta.camera_incomplete = since(d.camera_incomplete, drop_reported_.camera_incomplete);
+  delta.camera_no_buffer = since(d.camera_no_buffer, drop_reported_.camera_no_buffer);
+  delta.camera_dropped = since(d.camera_dropped, drop_reported_.camera_dropped);
   drop_reported_ = d;
   drop_report_time_ = t;
+  // The camera threads' longest time away from their cameras since the last report (between a grab and the next).
+  std::vector<double> held_ms;
+  double held_max_ms = 0;
+  for (int c = 0; c < static_cast<int>(camera_infos().size()) && c < kMaxCameras; ++c) {
+    held_ms.push_back(camera_held_max_s_[static_cast<std::size_t>(c)].exchange(0.0, std::memory_order_relaxed) * 1e3);
+    held_max_ms = std::max(held_max_ms, held_ms.back());
+  }
   if (delta.camera + delta.no_free_frame + delta.recording_behind + delta.unpaired + delta.not_recorded == 0) return;
 
   Event e;
@@ -4608,6 +4636,24 @@ void Tracker::report_drops(bool now_anyway) {
     text += (text.empty() ? "" : ", ") + std::to_string(n) + " " + words;
   };
   part("camera", delta.camera, "lost by the cameras");
+  if (delta.camera > 0) {
+    // What their drivers say of it, and how long the engine's camera threads were away from them: a driver with no free
+    // buffer while a thread was away long is the engine reading too slowly; incomplete frames, the link.
+    std::string why;
+    auto because = [&](const char* key, std::uint64_t n, const char* words) {
+      if (n == 0) return;
+      e.data[key] = n;
+      why += (why.empty() ? "" : ", ") + std::to_string(n) + " " + words;
+    };
+    because("camera_incomplete", delta.camera_incomplete, "arrived incomplete (the USB link)");
+    because("camera_no_buffer", delta.camera_no_buffer, "no free driver buffer or never arrived whole");
+    because("camera_dropped", delta.camera_dropped, "dropped by the driver before the engine read them");
+    e.data["camera_thread_away_ms"] = held_ms;
+    char away[96];
+    std::snprintf(away, sizeof away, "%sthe camera threads away from the cameras at most %.1f ms", why.empty() ? "" : "; ", held_max_ms);
+    why += away;
+    text += " (" + why + ")";
+  }
   part("recording_behind", delta.recording_behind, "lost because recording fell behind (no free frame)");
   part("no_free_frame", delta.no_free_frame, "lost for want of a free frame");
   part("unpaired", delta.unpaired, "without a partner");
@@ -4638,6 +4684,7 @@ void Tracker::camera_loop(int camera) {
   std::uint64_t since_wait = ~std::uint64_t{0};  // frames grabbed since the last wait
   bool waiting = false;
   bool recording_held_pool = false;
+  double grab_returned = -1;  // now() when grab() last returned a frame
   const int cameras = static_cast<int>(camera_infos().size());
   // How this camera is mounted (CameraRig::rotation, mirror): its frames are turned and flipped before anything sees them. Read for
   // every frame: it changes in a rebuild of the live side (remount_camera), and the frame says which it was corrected by.
@@ -4684,7 +4731,17 @@ void Tracker::camera_loop(int camera) {
         continue;
       }
       set_phase(camera, Phase::Grab);
-      if (!source_->grab(camera, *f.writable())) {
+      if (grab_returned >= 0) {
+        // How long this thread was away from its camera since the last frame: what it did with that frame, and any wait.
+        const double away = now() - grab_returned;
+        auto& held = camera_held_max_s_[static_cast<std::size_t>(camera)];
+        double seen = held.load(std::memory_order_relaxed);
+        while (away > seen && !held.compare_exchange_weak(seen, away, std::memory_order_relaxed)) {
+        }
+      }
+      const bool grabbed = source_->grab(camera, *f.writable());
+      grab_returned = now();
+      if (!grabbed) {
         // The source ended (a file without looping), or we're stopping. When the last camera
         // ends on its own, close the ingest queue: sync and the live path then finish
         // everything in flight and report the run finished.
@@ -4693,6 +4750,10 @@ void Tracker::camera_loop(int camera) {
       }
       f.writable()->correct(camera_rotation(camera), camera_mirror(camera), raw.width, raw.height);
       last_frame_at_[static_cast<std::size_t>(camera)].store(now(), std::memory_order_relaxed);
+      {
+        std::lock_guard lock(camera_marks_mutex_);
+        camera_marks_[static_cast<std::size_t>(camera)] = {f->info().frame_number, f->info().hw_timestamp, true};
+      }
       const auto n = f->info().frame_number;
       if (have_last && n > last_number + 1) {
         const std::uint64_t missing = n - last_number - 1;
@@ -5778,7 +5839,7 @@ TrackerStats Tracker::stats() const {
   st.lost_recording_behind = lost_recording_behind_.load();
   {
     const DropTotals d = drop_totals();
-    st.frames_lost = {d.camera, d.recording_behind, d.no_free_frame, d.unpaired};
+    st.frames_lost = {d.camera, d.recording_behind, d.no_free_frame, d.unpaired, d.camera_incomplete, d.camera_no_buffer, d.camera_dropped};
   }
   st.finished = finished_.load();
   st.pool_exhausted = pool_exhausted_.load();
@@ -5791,11 +5852,16 @@ TrackerStats Tracker::stats() const {
   // The rates: the counts now against those of about a second ago (the samples kept from earlier calls). Counts that went back
   // are a new run's: forget the old ones.
   st.camera_rate.assign(static_cast<std::size_t>(n), 0.0);
+  st.camera_arrival_rate.assign(static_cast<std::size_t>(n), 0.0);
   {
     RateSample cur;
     cur.time = t_now;
     cur.framesets = st.framesets;
     for (int c = 0; c < n; ++c) cur.grabbed[static_cast<std::size_t>(c)] = st.grabbed[static_cast<std::size_t>(c)];
+    {
+      std::lock_guard marks(camera_marks_mutex_);
+      cur.marks = camera_marks_;
+    }
     std::lock_guard lock(rate_mutex_);
     auto& q = rate_samples_;
     bool went_back = !running_.load() || (!q.empty() && cur.framesets < q.back().framesets);
@@ -5809,7 +5875,15 @@ TrackerStats Tracker::stats() const {
       st.frameset_rate = static_cast<double>(cur.framesets - q.front().framesets) / dt;
       for (int c = 0; c < n; ++c) {
         const auto i = static_cast<std::size_t>(c);
-        st.camera_rate[i] = static_cast<double>(cur.grabbed[i] - q.front().grabbed[i]) / dt;
+        st.camera_arrival_rate[i] = static_cast<double>(cur.grabbed[i] - q.front().grabbed[i]) / dt;
+        // The camera's own rate: frames it numbered over the time its own clock says passed. Gaps count (a lost frame was
+        // still taken); a restarted numbering or a clock that didn't move falls back on the arrivals.
+        const CameraClockMark& a = q.front().marks[i];
+        const CameraClockMark& b = cur.marks[i];
+        const double hw_dt = b.hw_time - a.hw_time;
+        st.camera_rate[i] = a.any && b.any && b.number > a.number && hw_dt > 0
+                                ? static_cast<double>(b.number - a.number) / hw_dt
+                                : st.camera_arrival_rate[i];
       }
     }
   }
@@ -5905,6 +5979,9 @@ TrackerStats stats_from_json(const Json& j) {
     s.frames_lost.recording_behind = it->value("recording_behind", std::uint64_t{0});
     s.frames_lost.no_free_frame = it->value("no_free_frame", std::uint64_t{0});
     s.frames_lost.unpaired = it->value("unpaired", std::uint64_t{0});
+    s.frames_lost.camera_incomplete = it->value("camera_incomplete", std::uint64_t{0});
+    s.frames_lost.camera_no_buffer = it->value("camera_no_buffer", std::uint64_t{0});
+    s.frames_lost.camera_dropped = it->value("camera_dropped", std::uint64_t{0});
   }
   s.live_processed = j.value("live_processed", std::uint64_t{0});
   s.live_skipped = j.value("live_skipped", std::uint64_t{0});
@@ -5913,6 +5990,7 @@ TrackerStats stats_from_json(const Json& j) {
   s.live_rate = j.value("live_rate_hz", 0.0);
   s.frameset_rate = j.value("frameset_rate_hz", 0.0);
   s.camera_rate = j.value("camera_rate_hz", std::vector<double>{});
+  s.camera_arrival_rate = j.value("camera_arrival_rate_hz", std::vector<double>{});
   if (const auto l = j.find("latency_ms"); l != j.end() && l->is_object()) {
     s.latency.median = num(*l, "median") / 1000;
     s.latency.p99 = num(*l, "p99") / 1000;
@@ -6004,7 +6082,10 @@ Json Tracker::stats_json() const {
        {{"camera", s.frames_lost.camera},
         {"recording_behind", s.frames_lost.recording_behind},
         {"no_free_frame", s.frames_lost.no_free_frame},
-        {"unpaired", s.frames_lost.unpaired}}},
+        {"unpaired", s.frames_lost.unpaired},
+        {"camera_incomplete", s.frames_lost.camera_incomplete},
+        {"camera_no_buffer", s.frames_lost.camera_no_buffer},
+        {"camera_dropped", s.frames_lost.camera_dropped}}},
       {"live_processed", s.live_processed},
       {"live_skipped", s.live_skipped},
       {"analysis_dropped", s.analysis_dropped},
@@ -6012,6 +6093,7 @@ Json Tracker::stats_json() const {
       {"live_rate_hz", s.live_rate},
       {"frameset_rate_hz", s.frameset_rate},
       {"camera_rate_hz", s.camera_rate},
+      {"camera_arrival_rate_hz", s.camera_arrival_rate},
       {"latency_ms",
        {{"median", s.latency.median * 1000},
         {"p99", s.latency.p99 * 1000},
