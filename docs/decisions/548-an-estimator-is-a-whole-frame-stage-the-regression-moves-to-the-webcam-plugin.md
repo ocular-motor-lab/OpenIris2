@@ -4,7 +4,7 @@
 - **Who:** the PI (#62, asked one question at a time)
 - **Spec:** [PLUGINS-SPEC 25.5](../spec/PLUGINS-SPEC.md#255-a-calibration-is-a-fit-and-an-estimator), [PLUGINS-SPEC 25.8](../spec/PLUGINS-SPEC.md#258-not-built-and-open)
 - **Follows:** [D545](545-every-id-has-three-parts-who-family-what.md), [D546](546-a-stable-component-promises-its-stable-outputs-and-no-new-need.md)
-- **Build:** built in part. Points 1, 4 and 5: [#115](https://github.com/ocular-motor-lab/OpenIris2/issues/115) (its parts 4 and 5), not built. Point 2: [#116](https://github.com/ocular-motor-lab/OpenIris2/issues/116), not built. Point 3: [#117](https://github.com/ocular-motor-lab/OpenIris2/issues/117), **built** 2026-11-30 on the branch `claude/agitated-austin-8606c9`, not merged: the every-frame part of the eye model's calibration (today's `apply()`, which becomes `oi.gaze.estimator`) gives both points; see *Settled when point 3 was built*, below.
+- **Build:** built in part. Points 1, 4 and 5: [#115](https://github.com/ocular-motor-lab/OpenIris2/issues/115) (its parts 4 and 5), not built. Point 2: [#116](https://github.com/ocular-motor-lab/OpenIris2/issues/116), not built. Point 3: [#117](https://github.com/ocular-motor-lab/OpenIris2/issues/117), **built** 2026-11-30 (`d3f75511`, merged into `main` as `65d96705`): the every-frame part of the eye model's calibration (today's `apply()`, which becomes `oi.gaze.estimator`) gives both points; see *Settled when point 3 was built*, below.
 
 ## 1. An estimator is a whole-frame stage, placed after the eyes
 
