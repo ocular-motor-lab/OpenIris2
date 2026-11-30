@@ -103,19 +103,16 @@ int main(int argc, char** argv) {
       for (const auto& f : t.latest_frames()) {
         if (f) lines += std::to_string(f->info().lines) + " ";
       }
-      std::printf("%4.1f s  grabbed %s| sets %llu (%.0f Hz live), unpaired %llu, camera gaps %s| input lines %s| latency %.2f ms\n",
+      std::printf("%4.1f s  grabbed %s| sets %llu (%.0f Hz live), unpaired %llu, camera gaps %s| input lines %s| latency %.2f ms, pipeline %.2f ms\n",
                   el, counts(st.grabbed).c_str(), static_cast<unsigned long long>(st.framesets), st.live_rate,
                   static_cast<unsigned long long>(st.unpaired), counts(st.camera_gaps).c_str(), lines.c_str(),
-                  st.latency.median * 1000);
-      std::uint64_t gaps = 0, no_frame = 0;
-      for (auto g : st.camera_gaps) gaps += g;
-      for (auto g : st.lost_no_free_frame) no_frame += g;
-      if (gaps > 0) {
-        // Where the camera gaps came from: the cameras themselves, or no free frame to put them in
-        // (and of those, while the recording's queue held the pool).
-        std::printf("        lost: by the cameras %llu, no free frame %llu (recording behind %llu)\n",
-                    static_cast<unsigned long long>(gaps - no_frame), static_cast<unsigned long long>(no_frame),
-                    static_cast<unsigned long long>(st.lost_recording_behind));
+                  st.latency.median * 1000, st.process_time_median * 1000);
+      if (const auto& l = st.frames_lost; l.total() > 0) {
+        // Where the lost frames went: the cameras themselves, no free frame to put them in (while the recording's queue held
+        // the pool, or otherwise), or a partner missing for no such reason (a trigger).
+        std::printf("        lost: by the cameras %llu, recording behind %llu, no free frame %llu, without a partner %llu\n",
+                    static_cast<unsigned long long>(l.camera), static_cast<unsigned long long>(l.recording_behind),
+                    static_cast<unsigned long long>(l.no_free_frame), static_cast<unsigned long long>(l.unpaired));
       }
       std::fflush(stdout);
       if (st.state == State::Error) {
@@ -130,7 +127,8 @@ int main(int argc, char** argv) {
     // that missed a trigger numbers its frames behind the others from then on, and every frame
     // after is unpaired.
     const auto st = t.stats();
-    bool trouble = st.unpaired > 0;
+    // Frames without partners are a trigger problem unless a camera was waiting for a free frame then (the disk behind).
+    bool trouble = st.frames_lost.unpaired > 0;
     for (std::size_t c = 0; c < st.grabbed.size(); ++c) {
       const auto got = st.grabbed[c];
       const auto gaps = c < st.camera_gaps.size() ? st.camera_gaps[c] : 0;
@@ -145,13 +143,20 @@ int main(int argc, char** argv) {
                   static_cast<unsigned long long>(got), static_cast<unsigned long long>(gaps), verdict.c_str());
     }
     if (n > 1) {
-      if (!trouble) {
+      if (!trouble && st.unpaired == 0) {
         std::printf("every frame had its partners from all %d cameras: the triggers arrive\n", n);
-      } else if (st.unpaired > 0) {
+      } else if (!trouble) {
+        std::printf("the triggers arrive: the frames without partners lost them while a camera waited for a free frame\n");
+      } else if (st.frames_lost.unpaired > 0) {
         std::printf("%llu frames without all their partners: a camera lost frames, or a follower missed a trigger "
                     "(docs/hardware.md)\n",
-                    static_cast<unsigned long long>(st.unpaired));
+                    static_cast<unsigned long long>(st.frames_lost.unpaired));
       }
+    }
+    if (const auto& l = st.frames_lost; l.recording_behind + l.no_free_frame > 0) {
+      std::printf("%llu frames lost for want of a free frame (%llu while the recording fell behind: a disk too slow)\n",
+                  static_cast<unsigned long long>(l.recording_behind + l.no_free_frame),
+                  static_cast<unsigned long long>(l.recording_behind));
     }
     std::printf("log: %s\n", log_path().string().c_str());
     return trouble ? 1 : 0;
