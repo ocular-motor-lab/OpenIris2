@@ -55,9 +55,9 @@ class ColorProbe : public Stage {
   ColorProbe(bool color, bool needs) : color_(color), needs_(needs) {}
   void declare(Declarations& d) override {
     d.describe("Color probe (tests)", "For tests", "Reads the colors of four regions.", "For tests.");
-    (void)d.require<out::Image>("The eye's image.");
-    if (color_ && needs_) (void)d.require<out::Color>("The colors of four regions.");
-    if (color_ && !needs_) (void)d.can_use<out::Color>("The colors of four regions.");
+    (void)d.require<out::ImageEye>("The eye's image.");
+    if (color_ && needs_) (void)d.require<out::ImageColor>("The colors of four regions.");
+    if (color_ && !needs_) (void)d.can_use<out::ImageColor>("The colors of four regions.");
   }
   void process(ViewContext& v) override {
     std::array<std::uint8_t, 20 * 20 * 3> px{};
@@ -123,7 +123,7 @@ TEST_CASE("a step that needs color can't run on cameras that give only gray") {
   REQUIRE(t.plugin_problems().empty());
   t.add_step("oi.test.color_needed");
   bool refused = false;
-  for (const auto& p : t.plugin_problems()) refused = refused || p.find("test.color_needed needs color") != std::string::npos;
+  for (const auto& p : t.plugin_problems()) refused = refused || p.find("test.color_needed needs oi/image/color") != std::string::npos;
   REQUIRE(refused);
   REQUIRE_THROWS(t.commands().invoke("tracking.start"));
 }

@@ -5,7 +5,7 @@
   "scope": "frame",
   "status": "draft",
   "user": "Where the head is in the world: the point between the eyes, mm from where the rig says it usually is (x forward, y right, z down), or, with a head tracker, from where it was at rest.",
-  "developer": "PLUGINS-SPEC 8.12 parts 3 and 4. The point between the eyes in the world frame of SPEC 9.2, from the point midway between where the rig says the eyes usually are. From the setup's one head step, as oi/head/orientation: oi.head.fixed (where the eye models' calibration found the head, oi/model/head's head: left and up; forward 0, the rig's distance), or oi.head.sensor (a tracker's position less its position at rest, turned by the heading's zero; a camera's view of the face through the camera's place). The slip isn't in it.",
+  "developer": "PLUGINS-SPEC 8.12 parts 3 and 4. The point between the eyes in the world frame of SPEC 9.2, from the point midway between where the rig says the eyes usually are. From the setup's one head step, as oi/head/orientation: oi.head.fixed (where the eye models' calibration found the head, oi/head/model's head: left and up; forward 0, the rig's distance), or oi.head.sensor (a tracker's position less its position at rest, turned by the heading's zero; a camera's view of the face through the camera's place). The slip isn't in it.",
   "fields": [
     {
       "id": "position",

@@ -14,7 +14,7 @@
 // numbers it compares, written once into the room the view keeps for it. In debug mode it draws the
 // iris as it reads it (debug images, PLUGINS-SPEC 10), only while someone looks.
 //
-// Its reference (oi/model/torsion_reference) is the 3D eye model's calibration's: each of its
+// Its reference (oi/torsion/reference) is the 3D eye model's calibration's: each of its
 // procedures keeps a frame (the iris, the pupil, the glints) and the pattern read on it through the
 // eye model it fits; this step reads the frame again when the eye model in effect is another.
 #include <algorithm>
@@ -57,7 +57,7 @@ class TorsionIrisStage : public Stage {
                "way from the pupil's edge, oi/pupil/ellipse's longest half-axis, to the iris's root, Daugman's sheet; "
                "each ring the mean of circles across its band) every step degrees: on the real iris's plane in the "
                "eye's own frame (mm), seen through the cornea, the eye turned as Listing's law says for its pupil's "
-               "axis (kappa a turn fixed in it), through the camera's lens as oi/model/eye has the eye in 3D (PLUGINS-SPEC 8.5.3: the pupil's axis "
+               "axis (kappa a turn fixed in it), through the camera's lens as oi/eye/model has the eye in 3D (PLUGINS-SPEC 8.5.3: the pupil's axis "
                "where the camera's ray meets its sphere; the iris as wide as the model was made with, its iris_mm, "
                "PLUGINS-SPEC 8.13; the camera where the head and the slip have moved it since the calibration, GlobeOf; "
                "the frame the camera's, the head's as it stood against the camera at the calibration: the eye's torsion "
@@ -67,7 +67,7 @@ class TorsionIrisStage : public Stage {
                "the whole iris; then each of 12 wedges' own shift near it, and a robust fit of the torsion plus a "
                "distortion once and twice around the iris (the pupil off the iris's center, the oblique view, the "
                "cornea). Quality: the whole iris's peak correlation. In the image's sense (clockwise as displayed), as "
-               "oi/torsion/angle is defined. The reference (oi/model/torsion_reference) is the 3D eye model's "
+               "oi/torsion/angle is defined. The reference (oi/torsion/reference) is the 3D eye model's "
                "calibration's: a frame (the iris, the pupil, the glints) and its pattern read through the eye model "
                "fitted with it; the pattern is used while that eye model is in effect at this step's rings and step, "
                "else the frame is read again, once, through the eye model in effect.");
@@ -83,7 +83,7 @@ class TorsionIrisStage : public Stage {
         "a camera on the world, or goggles have slipped. Wider costs more, and lets a poor frame match farther off.")};
     min_quality_ = Param<double>{s.declare_double(p + "min_quality", 0.3, 0, 1, "",
                                                   "The least correlation with the reference that counts as measured.")};
-    (void)d.require<out::Image>("The eye's image: the iris pattern.");
+    (void)d.require<out::ImageEye>("The eye's image: the iris pattern.");
     pupil_ = d.require<out::PupilCenter>("The center the iris is unwrapped around.");
     edge_ = d.can_use<out::PupilEllipse>(
         "The pupil's edge, where the iris's tissue starts: its longest axis, which the oblique view doesn't shorten; "
@@ -92,7 +92,7 @@ class TorsionIrisStage : public Stage {
     // The eye model where the globe is now (PLUGINS-SPEC 8.12 part 4).
     head_.declare(d, "The iris read on the eye, its distortion by the eye's rotation and the camera undone; without "
                      "it, no torsion.");
-    reference_model_ = d.can_use<out::ModelTorsionReference>(
+    reference_model_ = d.can_use<out::TorsionReference>(
         "The iris at zero torsion (the 3D eye model's calibration's: a frame and its pattern); without one, torsion "
         "isn't measured.");
     torsion_ = d.provide<out::TorsionAngle>("Torsion relative to the reference, clockwise as displayed.");

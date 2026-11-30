@@ -16,7 +16,7 @@ foreach(_variant good wrongcore wrongapi clash family)
     LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules)
 endforeach()
-# Two with outputs of their own (PLUGINS-SPEC 18.10): test_good defines test/score, test_clash the
+# Two with outputs of their own (PLUGINS-SPEC 18.10): test_good defines test/test/score, test_clash the
 # same ID with another field, so it must be refused. test_good brings a profile too (PLUGINS-SPEC
 # 22.4). Made as a plugin's are (cmake/OpenIris2Plugin.cmake).
 foreach(_variant good clash)

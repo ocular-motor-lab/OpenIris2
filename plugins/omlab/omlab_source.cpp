@@ -94,8 +94,8 @@ class OmlabSource : public FrameSource {
                "row: not measured.");
     reference_ = d.provide<out::EyeReference>("ARKit's angles for each eye, eye in head.");
     target_ = d.provide<out::Target>("The target the app's demo showed, from the screen's center.");
-    shapes_ = d.provide<out::omlab::BlendShapes>("ARKit's eye blend shapes (0 to 1).");
-    look_at_ = d.provide<out::omlab::LookAt>("ARKit's look-at point, mm in the head.");
+    shapes_ = d.provide<out::omlab::FaceBlendShapes>("ARKit's eye blend shapes (0 to 1).");
+    look_at_ = d.provide<out::omlab::GazeLookAt>("ARKit's look-at point, mm in the head.");
   }
 
   void write(const FrameSet& set, SampleBlock& sample) override {
@@ -282,8 +282,8 @@ class OmlabSource : public FrameSource {
 
   Out<out::EyeReference> reference_;
   Out<out::Target> target_;
-  Out<out::omlab::BlendShapes> shapes_;
-  Out<out::omlab::LookAt> look_at_;
+  Out<out::omlab::FaceBlendShapes> shapes_;
+  Out<out::omlab::GazeLookAt> look_at_;
 };
 
 }  // namespace

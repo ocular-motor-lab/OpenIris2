@@ -149,7 +149,7 @@ std::map<std::string, Witness> witnesses() {
     for (const char* part : {"x", "y", "z"}) w[key(id, "position", part)] = [p = std::string(part)] { return axis_sign(p); };
   }
   for (const char* part : {"x", "y", "z"}) w[key("varjo/eye", "direction", part)] = [p = std::string(part)] { return axis_sign(p); };
-  for (const char* part : {"x", "y", "z"}) w[key("omlab/look_at", "point", part)] = [p = std::string(part)] { return axis_sign(p); };
+  for (const char* part : {"x", "y", "z"}) w[key("omlab/gaze/look_at", "point", part)] = [p = std::string(part)] { return axis_sign(p); };
   for (const char* id : {"oi/eye/angles", "oi/eye/model_angles", "oi/gaze/conjugate_angles", "oi/eye/reference", "oi/target", "smoothing/gaze", "varjo/eye"}) {
     w[key(id, "h", "")] = horizontal_sign;
     w[key(id, "v", "")] = vertical_sign;
@@ -167,7 +167,7 @@ std::map<std::string, Witness> witnesses() {
   w[key("oi/pupil_approx/center", "center", "y")] = [] { return pupil_center_sign("y"); };
   w[key("oi/pupil/ellipse", "ellipse", "angle")] = ellipse_angle_sign;
   w[key("oi/iris/ellipse", "ellipse", "angle")] = ellipse_angle_sign;
-  w[key("face/detection", "search_angle", "")] = search_angle_sign;
+  w[key("mediapipe/face/detection", "search_angle", "")] = search_angle_sign;
   for (const char* part : {"left", "up", "roll"}) w[key("oi/head/slip", part, "")] = [p = std::string(part)] { return slip_sign(p); };
   return w;
 }
@@ -178,8 +178,8 @@ std::map<std::string, std::string> unwitnessed() {
   std::map<std::string, std::string> u;
   for (const char* f : {"oi/pupil/center|center", "oi/pupil/shape|center", "oi/glints|position", "oi/iris/center|center", "oi/eye/center|center", "oi/eye/center|steady",
                         "oi/eyelids/landmarks|inner_corner", "oi/eyelids/landmarks|outer_corner", "oi/eyelids/landmarks|upper_extreme",
-                        "oi/eyelids/landmarks|lower_extreme", "dpi/p4|position", "dpi/p4_p1|p4_p1", "dpi/p4_predicted|position", "sam/skin|center",
-                        "face/detection|search_center"}) {
+                        "oi/eyelids/landmarks|lower_extreme", "dpi/p4|position", "dpi/p4/minus_p1|minus_p1", "dpi/p4/predicted|position", "sam/head/skin|center",
+                        "mediapipe/face/detection|search_center"}) {
     u[std::string(f) + "|x"] = pixels;
     u[std::string(f) + "|y"] = pixels;
   }
@@ -188,8 +188,8 @@ std::map<std::string, std::string> unwitnessed() {
     u[std::string(f) + ".y"] = pixels;
   }
   for (const char* f : {"oi/pupil/contour|contour|origin", "oi/eyelids/outline|outline|points", "oi/torsion/angle|inner|points",
-                        "oi/torsion/angle|outer|points", "oi/torsion/angle|wedges|points", "face/detection|outline|points",
-                        "face/landmarks|points|points"}) {
+                        "oi/torsion/angle|outer|points", "oi/torsion/angle|wedges|points", "mediapipe/face/detection|outline|points",
+                        "mediapipe/face/landmarks|points|points"}) {
     u[std::string(f) + ".x"] = pixels;
     u[std::string(f) + ".y"] = pixels;
   }
@@ -210,7 +210,7 @@ std::map<std::string, std::string> unwitnessed() {
   u["oi/gaze/conjugate_screen_point|point|x"] = u["oi/gaze/screen_point|point|x"];
   u["oi/gaze/conjugate_screen_point|point|y"] = u["oi/gaze/screen_point|point|y"];
   u["oi/torsion/angle|angle|"] = "positive clockwise as displayed, which the pipeline's frame makes the subject's: test_rendered_eye.cpp (torsion against the truth)";
-  u["sam/skin|roll|"] = "how the skin around the eye turned, clockwise as displayed: a plugin's test (plugins/sam)";
+  u["sam/head/skin|roll|"] = "how the skin around the eye turned, clockwise as displayed: a plugin's test (plugins/sam)";
   return u;
 }
 
@@ -331,7 +331,7 @@ TEST_CASE("a size at the eye is in millimeters: the same setting is more pixels 
     auto stage = StageRegistry::instance().create("oi.pupil_approx.blob");
     REQUIRE(stage);
     Declarations source(settings, "source.test.", "source", 0);
-    (void)source.provide<out::Image>();
+    (void)source.provide<out::ImageEye>();
     Declarations d(settings, "pipeline.pupil_approx.blob.", "oi.pupil_approx.blob", 1);
     stage->declare(d);
     const auto layout = SampleLayout::build({source.take(), d.take()}, {Eye::Left});

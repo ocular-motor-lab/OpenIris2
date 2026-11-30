@@ -1,5 +1,5 @@
 {
-  "id": "dpi/p4_p1",
+  "id": "dpi/p4/minus_p1",
   "name": "P4 − P1",
   "kind": "measure",
   "scope": "view",
@@ -8,7 +8,7 @@
   "developer": "dpi/p4 minus P1 (the center of the glints' pattern, `oi/glints`), in image pixels, from the same frame (DPI-SPEC 1, 4). Good only when both are; otherwise the status of the one missing (P1's first). Positions are pixels of the frame the pipeline sees, turned and flipped by the camera's mounting (SPEC 9.1): x right, y down, the top-left pixel's center (0, 0).",
   "fields": [
     {
-      "id": "p4_p1",
+      "id": "minus_p1",
       "name": "P4 − P1",
       "type": "point",
       "units": "px",

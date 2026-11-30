@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "openiris/debug_image.hpp"
+#include "openiris/families.hpp"  // NameRefused
 #include "openiris/frameset.hpp"
 #include "openiris/mark.hpp"
 #include "openiris/outputs.hpp"  // generated from docs/outputs/oi
@@ -57,11 +58,18 @@ class OutputCatalog {
   [[nodiscard]] std::vector<const OutputDef*> all() const;
   /// "core", a module's name, or "remote".
   [[nodiscard]] std::string source_of(const OutputDef& def) const;
-  /// Registers the definitions a source brings, all or none. Throws OutputClash naming every
-  /// definition whose ID is already there with another hash, or that a module puts in oi/.
+  /// Registers the definitions a module brings, all or none. Throws OutputClash naming every
+  /// definition whose ID is already there with another hash, that a module puts in oi/, or whose
+  /// ID is not an output's (PLUGINS-SPEC 25.7: `<library>/<family>` or `<library>/<family>/<what>`,
+  /// the family declared, output_id_problem in families.hpp).
   void add(std::vector<OutputDef> defs, const std::string& source);
+  /// Registers definitions read back from data (a recording's, a calibration record's, a remote
+  /// engine's layout: PLUGINS-SPEC 18.10), so the data reads without the module that defined them.
+  /// As add(), but their families are not asked for: the build that made the data declared them,
+  /// in a plugin that may not be loaded here.
+  void add_carried(std::vector<OutputDef> defs, const std::string& source);
   /// One definition, as a generated type's def() gives it the first time: the one registered with
-  /// its ID (the same hash), or this one, registered. Throws OutputClash.
+  /// its ID (the same hash), or this one, registered. Throws OutputClash, as add() does.
   const OutputDef& intern(OutputDef def, const std::string& source);
 
  private:
@@ -70,14 +78,15 @@ class OutputCatalog {
     std::unique_ptr<OutputDef> def;
     std::string source;
   };
-  [[nodiscard]] std::string clash(const OutputDef& def, const std::string& source) const;  // locked
+  void add(std::vector<OutputDef> defs, const std::string& source, bool carried);
+  [[nodiscard]] std::string clash(const OutputDef& def, const std::string& source, bool carried) const;  // locked
   mutable std::mutex mutex_;
   std::vector<Item> items_;
   std::unordered_map<std::string, int> by_id_;
 };
 
-/// A definition that can't be registered: its ID means something else already.
-class OutputClash : public std::runtime_error {
+/// A definition that can't be registered: its ID means something else already, or is not an output's.
+class OutputClash : public NameRefused {
  public:
   explicit OutputClash(const std::string& what);
   ~OutputClash() override;
@@ -194,7 +203,7 @@ class ImageOut {
 
 /// An image or region a step reads (PLUGINS-SPEC 3.2): what require() or can_use() gives for an
 /// image's or a region's type, connected to the step that provides it as any input is (18.3). An
-/// eye step's `image` is its view's (ViewContext::image), a frame-set step's whole frames the frame
+/// eye step's `oi/image/eye` is its view's (ViewContext::image), a frame-set step's whole frames the frame
 /// set's: the camera's pixels, never copied.
 class ImageIn {
  public:
@@ -298,7 +307,7 @@ struct OverlayMark {
   std::string camera;
   /// Words shown on the image when the output isn't measured on a frame ("No face"); empty: none.
   std::string missing;
-  /// Eye: the model drawn ("oi/model/eye"), the setting that says whether it follows the head and
+  /// Eye: the model drawn ("oi/eye/model"), the setting that says whether it follows the head and
   /// the slip ("calibration.gaze.model_fit.follow_head"), and its grid's spacing (deg): the globe's
   /// lines every `step`, the cornea's dots every 2 `step`, so each goes on from one of the globe's.
   std::string model;

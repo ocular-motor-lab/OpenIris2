@@ -43,7 +43,7 @@ const char* to_string(FieldType type) {
 
 // ---- Catalog ----
 
-OutputClash::OutputClash(const std::string& what) : std::runtime_error(what) {}
+OutputClash::OutputClash(const std::string& what) : NameRefused(what) {}
 OutputClash::~OutputClash() = default;
 
 OutputCatalog& OutputCatalog::instance() {
@@ -52,8 +52,11 @@ OutputCatalog& OutputCatalog::instance() {
 }
 
 OutputCatalog::OutputCatalog() {
-  // The core's own first, so they keep the same indexes whatever loads after them.
+  // The core's own first, so they keep the same indexes whatever loads after them. Checked as any other is when it
+  // registers (PLUGINS-SPEC 25.7): one whose family is not declared is a mistake in the core, and whatever first asks for
+  // the catalog says so.
   for (OutputDef& d : oi_core_output_definitions()) {
+    if (std::string why = output_id_problem(d.id); !why.empty()) throw OutputClash(why);
     d.index = static_cast<int>(items_.size());
     by_id_.emplace(d.id, d.index);
     items_.push_back({std::make_unique<OutputDef>(std::move(d)), "core"});
@@ -70,7 +73,7 @@ std::string field_list(const OutputDef& d) {
 
 }  // namespace
 
-std::string OutputCatalog::clash(const OutputDef& def, const std::string& source) const {
+std::string OutputCatalog::clash(const OutputDef& def, const std::string& source, bool carried) const {
   const auto it = by_id_.find(def.id);
   if (it != by_id_.end()) {
     const Item& there = items_[static_cast<std::size_t>(it->second)];
@@ -81,18 +84,21 @@ std::string OutputCatalog::clash(const OutputDef& def, const std::string& source
   if (source != "core" && def.id.rfind("oi/", 0) == 0) {
     return def.id + ": " + source + " can't define an oi/ output (that library is the core's)";
   }
-  // No output has a component's ID, whichever registers first (PLUGINS-SPEC 25.2): a component is refused an output's.
-  if (const std::string kind = component_kind_of(def.id); !kind.empty()) {
-    return def.id + ": " + source + " can't define an output with the ID of a component (the " + kind + " " + def.id + ")";
-  }
+  // Its ID is an output's (PLUGINS-SPEC 25.7): the form, with slashes, so it is never a component's (those have dots), and
+  // a family that is declared. One read back from data has the family the build that made it declared.
+  if (std::string why = output_id_problem(def.id, !carried); !why.empty()) return source + " defines " + why;
   return {};
 }
 
-void OutputCatalog::add(std::vector<OutputDef> defs, const std::string& source) {
+void OutputCatalog::add(std::vector<OutputDef> defs, const std::string& source) { add(std::move(defs), source, false); }
+
+void OutputCatalog::add_carried(std::vector<OutputDef> defs, const std::string& source) { add(std::move(defs), source, true); }
+
+void OutputCatalog::add(std::vector<OutputDef> defs, const std::string& source, bool carried) {
   std::lock_guard lock(mutex_);
   std::vector<std::string> problems;
   for (const auto& d : defs) {
-    if (std::string why = clash(d, source); !why.empty()) problems.push_back(std::move(why));
+    if (std::string why = clash(d, source, carried); !why.empty()) problems.push_back(std::move(why));
   }
   if (!problems.empty()) {
     std::string all;
@@ -109,7 +115,7 @@ void OutputCatalog::add(std::vector<OutputDef> defs, const std::string& source) 
 
 const OutputDef& OutputCatalog::intern(OutputDef def, const std::string& source) {
   std::lock_guard lock(mutex_);
-  if (std::string why = clash(def, source); !why.empty()) throw OutputClash(why);
+  if (std::string why = clash(def, source, false); !why.empty()) throw OutputClash(why);
   if (const auto it = by_id_.find(def.id); it != by_id_.end()) return *items_[static_cast<std::size_t>(it->second)].def;
   def.index = static_cast<int>(items_.size());
   by_id_.emplace(def.id, def.index);

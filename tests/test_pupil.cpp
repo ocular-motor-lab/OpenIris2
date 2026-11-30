@@ -296,7 +296,7 @@ GlintsMeasure measure_glints(const Rendered& r, int max_count = 2) {
   Declarations first(s, "test.", "oi.test.approx", 0);
   const auto center = first.provide<out::PupilApproxCenter>();
   const auto size = first.provide<out::PupilApproxSize>();
-  (void)first.provide<out::Image>();  // and the eye's image, as the source gives it
+  (void)first.provide<out::ImageEye>();  // and the eye's image, as the source gives it
   Declarations glints(s, "pipeline.glints.blob.", "oi.glints.blob", 1);
   stage->declare(glints);
   const auto layout = SampleLayout::build({first.take(), glints.take()}, {Eye::Left});

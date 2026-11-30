@@ -643,8 +643,8 @@ SampleTable::SampleTable(const SampleLayout& layout, const std::vector<std::stri
     cells_.push_back(std::move(cell));
   }
 
-  // The views' corners, when a stage gives the views (a face stage's eye regions, PLUGINS-SPEC 4.1).
-  if (view_corners && record_list_has(record_list, "views")) {
+  // The views' corners, when a stage gives the eyes' regions (a face stage's, PLUGINS-SPEC 4.1).
+  if (view_corners && record_list_has(record_list, out::EyesRegions::kId)) {
     static constexpr const char* kCorner[] = {"top-left", "top-right", "bottom-right", "bottom-left"};
     for (int v = 0; v < layout.view_count(); ++v) {
       const int eye = index(layout.view_eye(v));
@@ -656,7 +656,7 @@ SampleTable::SampleTable(const SampleLayout& layout, const std::vector<std::stri
         columns_.push_back({name + "_view_" + part, "px",
                             std::string("Eye region corner ") + std::to_string(i / 2) + " (" + kCorner[i / 2] +
                                 " of the eye image), pixels of the frame as turned, outer pixel edges; NaN unless a stage set it.",
-                            "views", part, eye, std::string(), -1, i % 2 == 0 ? "+ right" : "+ down", 2});
+                            out::EyesRegions::kId, part, eye, std::string(), -1, i % 2 == 0 ? "+ right" : "+ down", 2});
         Cell cell;
         cell.kind = Kind::ViewCorner;
         cell.view = v;
@@ -1681,7 +1681,7 @@ class RecordingSource : public FrameSource {
         const auto it = carried.find(id);
         if (it == carried.end()) continue;
         try {
-          OutputCatalog::instance().add({output_def_from_json(it->second)}, "recording");
+          OutputCatalog::instance().add_carried({output_def_from_json(it->second)}, "recording");
         } catch (const std::exception&) {
           continue;  // its ID means something else here: not given back
         }

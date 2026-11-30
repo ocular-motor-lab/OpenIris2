@@ -556,19 +556,19 @@ class FaceMediaPipeStage : public FrameSetStage {
     fov_ = Param<double>{s.declare_double(prefix + "field_of_view", 65, 10, 170, "deg",
                                           "The camera's horizontal field of view, for the head position. From the "
                                           "camera's specifications; it changes the distances, little else.")};
-    (void)d.require<out::FrameFace>("The whole frame of the camera that sees the face.");
+    (void)d.require<out::ImageFace>("The whole frame of the camera that sees the face.");
     pose_ = d.provide<out::HeadCameraPose>(
         "The head relative to the camera: yaw, pitch, roll, the same as a quaternion, and the position of the point "
         "between the eyes from the face's size and the field of view. The head step (oi.head.sensor) gives the head in "
         "the world from it.");
-    face_ = d.provide<out::face::Detection>("Detection score, outline, and where the face was searched.");
+    face_ = d.provide<out::mediapipe::FaceDetection>("Detection score, outline, and where the face was searched.");
     // On the camera that sees it (its "camera" field): its outline with the score, and the square
     // the mesh searched in.
-    d.overlay({.kind = OverlayMark::Kind::Outline, .output = "face/detection", .field = "outline", .color = 0x34D399DCu,
+    d.overlay({.kind = OverlayMark::Kind::Outline, .output = "mediapipe/face/detection", .field = "outline", .color = 0x34D399DCu,
                .label = "Face", .value = "score", .camera = "camera", .missing = "No face"});
-    d.overlay({.kind = OverlayMark::Kind::Square, .output = "face/detection", .field = "search_center",
+    d.overlay({.kind = OverlayMark::Kind::Square, .output = "mediapipe/face/detection", .field = "search_center",
                .size = "search_size", .color = 0xFFFFFF46u, .angle = "search_angle", .camera = "camera"});
-    landmarks_ = d.provide<out::face::Landmarks>("The face mesh's 468 points, full-sensor pixels.");
+    landmarks_ = d.provide<out::mediapipe::FaceLandmarks>("The face mesh's 468 points, full-sensor pixels.");
   }
 
   void reset() override {
@@ -603,7 +603,7 @@ class FaceMediaPipeStage : public FrameSetStage {
       face.search_angle = r->angle * kDegPerRad;  // the search square is turned in degrees, as every angle in a sample
     }
     if (!found.found) {
-      // No eye regions this frame: the eye stages see no face (face/detection says so).
+      // No eye regions this frame: the eye stages see no face (mediapipe/face/detection says so).
       sample.write(pose_, 0, Status::NoFace);
       sample.write(landmarks_, 0, Status::NoFace);
       face.process_time = ms_since(t0);
@@ -633,8 +633,8 @@ class FaceMediaPipeStage : public FrameSetStage {
   std::unique_ptr<FaceEngine> engine_;
   Param<double> min_score_, fov_;
   Out<out::HeadCameraPose> pose_;
-  Out<out::face::Detection> face_;
-  Out<out::face::Landmarks> landmarks_;
+  Out<out::mediapipe::FaceDetection> face_;
+  Out<out::mediapipe::FaceLandmarks> landmarks_;
 };
 
 /// The eye regions step (frame set): each eye's view on the camera that sees the face, from the face
@@ -655,9 +655,9 @@ class EyeRegionsMediaPipeStage : public FrameSetStage {
     smooth_ = Param<bool>{d.settings().declare_bool(d.prefix() + "smoothing", true,
                                                     "Smooth where the eye regions are, so the eye images stay still. "
                                                     "Doesn't smooth the measures.")};
-    landmarks_ = d.require<out::face::Landmarks>("Where each eye's corners are.");
-    (void)d.provide<out::Views>("Each eye's region, as four corners in the camera image.");
-    (void)d.provide<out::Image>("Each eye's image, cut out of the frame along its region (by the core).");
+    landmarks_ = d.require<out::mediapipe::FaceLandmarks>("Where each eye's corners are.");
+    (void)d.provide<out::EyesRegions>("Each eye's region, as four corners in the camera image.");
+    (void)d.provide<out::ImageEye>("Each eye's image, cut out of the frame along its region (by the core).");
   }
 
   void reset() override { fresh_ = true; }
@@ -698,7 +698,7 @@ class EyeRegionsMediaPipeStage : public FrameSetStage {
 
  private:
   Param<bool> smooth_;
-  In<out::face::Landmarks> landmarks_;
+  In<out::mediapipe::FaceLandmarks> landmarks_;
   std::array<EyeSmoother, 2> eyes_;
   bool fresh_ = true;
 };
@@ -732,8 +732,8 @@ class IrisMediaPipeStage : public Stage {
     eye_pixels_ = Param<int>{s.declare_int(prefix + "eye_image_size", 128, 32, 512, "px",
                                            "Size of the eye images shown. Only for display: the iris network always "
                                            "works on 64 x 64.")};
-    (void)d.require<out::Views>("The eye's region as four corners, from Eye regions (MediaPipe).");
-    face_ = d.can_use<out::face::Detection>("Whether a face was found: without one, this stage's outputs say so.");
+    (void)d.require<out::EyesRegions>("The eye's region as four corners, from Eye regions (MediaPipe).");
+    face_ = d.can_use<out::mediapipe::FaceDetection>("Whether a face was found: without one, this stage's outputs say so.");
     center_ = d.provide<out::IrisCenter>("Iris center.");
     ellipse_ = d.provide<out::IrisEllipse>("A circle: the iris radius from its four edge points.");
     outline_ = d.provide<out::EyelidsOutline>("The eye opening's outline, width and height.");
@@ -816,7 +816,7 @@ class IrisMediaPipeStage : public Stage {
   std::unique_ptr<IrisEngine> engine_;
   Param<double> blink_;
   Param<int> eye_pixels_;
-  In<out::face::Detection> face_;
+  In<out::mediapipe::FaceDetection> face_;
   Out<out::IrisCenter> center_;
   Out<out::IrisEllipse> ellipse_;
   Out<out::EyelidsOutline> outline_;

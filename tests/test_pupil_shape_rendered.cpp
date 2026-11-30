@@ -35,7 +35,7 @@ class TruthLids : public Stage {
  public:
   void declare(Declarations& d) override {
     d.describe("True lids (test)", "The rendered eye's lids", "For tests.", "The eyelids' outline, from the renderer's truth.");
-    (void)d.require<out::Image>("The eye's image.");
+    (void)d.require<out::ImageEye>("The eye's image.");
     outline_ = d.provide<out::EyelidsOutline>("The lids.");
   }
   void process(ViewContext& v) override {

@@ -57,7 +57,7 @@ struct HeldImage {
 RunRecord make_run_record(const CalibrationRunInfo& run, const FitResult& result, const std::vector<TaggedSample>& samples,
                           const std::vector<const OutputDef*>& inputs, const std::vector<HeldImage>* images = nullptr);
 
-/// The record as the file writes it ("format": "openiris2-calibration", version 7): a key a line, the
+/// The record as the file writes it ("format": "openiris2-calibration", version 8): a key a line, the
 /// runs' frames a row a line (readable, and a diff of two records shows what changed).
 std::string calibration_record_text(const nlohmann::json& pipeline, const nlohmann::json& calibration,
                                     const StoreContents& contents);

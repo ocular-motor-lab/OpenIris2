@@ -229,10 +229,10 @@ TEST_CASE("interfaces: a setting's mark is its longest marked prefix, and a comp
 TEST_CASE("interfaces: a component's facts are its ID, kind, what it reads and what it gives; a plugin's are not promised") {
   const Json components = Json::array(
       {{{"id", "oi.pupil.centroid"}, {"kind", "eye_stage"}, {"mark", "stable"}, {"plugin", "core"},
-        {"inputs", {{{"id", "image"}, {"required", true}}, {{"id", "oi/pupil_approx/center"}, {"required", false}}}},
+        {"inputs", {{{"id", "oi/image/eye"}, {"required", true}}, {{"id", "oi/pupil_approx/center"}, {"required", false}}}},
         {"outputs", {{{"id", "oi/pupil/center"}}, {{"id", "pupil.found"}}}}, {"settings", Json::array({1, 2, 3})}},
        {{"id", "webcam.face.mediapipe"}, {"kind", "frame_set_stage"}, {"mark", "stable"}, {"plugin", "webcam"}, {"inputs", Json::array()},
-        {"outputs", {{{"id", "oi/face/detection"}}}}}});
+        {"outputs", {{{"id", "mediapipe/face/detection"}}}}}});
   const auto items = component_items(components);
   REQUIRE(items.size() == 2);
   const auto& centroid = item_named(items, "component", "oi.pupil.centroid");
@@ -241,7 +241,7 @@ TEST_CASE("interfaces: a component's facts are its ID, kind, what it reads and w
   CHECK(centroid.facts == std::vector<std::string>{"component  oi.pupil.centroid", "component  oi.pupil.centroid  kind  eye_stage",
                                                    "component  oi.pupil.centroid  provides  oi/pupil/center",
                                                    "component  oi.pupil.centroid  provides  pupil.found",
-                                                   "component  oi.pupil.centroid  reads  image",
+                                                   "component  oi.pupil.centroid  reads  oi/image/eye",
                                                    "component  oi.pupil.centroid  reads  oi/pupil_approx/center"});
   CHECK(item_named(items, "component", "webcam.face.mediapipe").source == "webcam");
   // Stable, but a plugin's: its facts are not the core's to promise.

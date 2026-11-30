@@ -422,7 +422,7 @@ Targets need a screen the subject faces. They go through a **presenter**
 
 - **Presenters say they're there.** An interface that can show targets, and a program that will,
   registers as a presenter when it connects, with its screens (size in pixels and millimeters):
-  that's what the Calibrate tab's *Targets are shown on* lists, and where `oi/model/viewing` gets
+  that's what the Calibrate tab's *Targets are shown on* lists, and where the viewing model (not built) gets
   the screen's geometry. A procedure is started with the presenter it uses; while it runs, only
   that presenter's keys (Esc) stop it. [D445](../decisions/445-presenters-register-and-report-in-engine-time.md)
 - **Timing is in engine time.** A presenter on another computer says when each target appeared on

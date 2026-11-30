@@ -1,6 +1,7 @@
 // The output store (PLUGINS-SPEC 3.10): generated types, layouts, the load check, samples.
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <cmath>
 #include <cstring>
@@ -16,8 +17,10 @@
 #include "openiris/output_store.hpp"
 #include "openiris/plugin_loader.hpp"
 #include "openiris/settings.hpp"
+#include "test_family.hpp"
 
 using namespace oi;
+using Catch::Matchers::ContainsSubstring;
 namespace fs = std::filesystem;
 
 namespace {
@@ -82,7 +85,7 @@ struct Pipeline {
     });
     profile.add("oi.gaze.pupil_fit", [&](Declarations& d) {
       center_in = d.require<out::PupilCenter>();
-      (void)d.can_use<out::ModelGazePupil>();
+      (void)d.can_use<out::GazePupilModel>();
       gaze = d.provide<out::EyeAngles>();
     });
     layout = SampleLayout::build(profile.plugins, {Eye::Left, Eye::Right});
@@ -121,7 +124,7 @@ TEST_CASE("the catalog has the core's measures first, then the plugins' when the
   REQUIRE(OutputCatalog::instance().find("oi/pupil/center") == &out::PupilCenter::def());
   REQUIRE(OutputCatalog::instance().find("oi/nothing") == nullptr);
   // The face's outputs are MediaPipe's, a library of their own compiled into the core (D508): no oi/ alias.
-  REQUIRE(OutputCatalog::instance().find("face/detection") == &out::face::Detection::def());
+  REQUIRE(OutputCatalog::instance().find("mediapipe/face/detection") == &out::mediapipe::FaceDetection::def());
   REQUIRE(OutputCatalog::instance().find("oi/face/detection") == nullptr);
 }
 
@@ -130,33 +133,34 @@ TEST_CASE("an output ID means one thing: the same definition again is the same o
   REQUIRE(mine.index == -1);
   // The same definition, from another source: the one already there.
   REQUIRE(&OutputCatalog::instance().intern(mine, "a module") == &out::PupilCenter::def());
-  // A module can't put a new output in oi/.
+  // A module can't put a new output in oi/, whatever its family.
+  declare_test_family();
   OutputDef stray = out::PupilCenter::make();
-  stray.id = "oi/test_stray";
-  REQUIRE_THROWS_AS(OutputCatalog::instance().add({stray}, "a module"), OutputClash);
-  REQUIRE(OutputCatalog::instance().find("oi/test_stray") == nullptr);
+  stray.id = "oi/test/stray";
+  REQUIRE_THROWS_WITH(OutputCatalog::instance().add({stray}, "a module"), ContainsSubstring("can't define an oi/ output"));
+  REQUIRE(OutputCatalog::instance().find("oi/test/stray") == nullptr);
   // A new library: registered once; the same ID with other fields is refused, naming both.
   OutputDef score = out::PupilCenter::make();
-  score.id = "test_catalog/score";
+  score.id = "test_catalog/test/score";
   OutputCatalog::instance().add({score}, "first");
-  const OutputDef* there = OutputCatalog::instance().find("test_catalog/score");
+  const OutputDef* there = OutputCatalog::instance().find("test_catalog/test/score");
   REQUIRE(there != nullptr);
   REQUIRE(OutputCatalog::instance().source_of(*there) == "first");
   OutputDef other = out::PupilSize::make();
-  other.id = "test_catalog/score";
+  other.id = "test_catalog/test/score";
   try {
     OutputCatalog::instance().add({other}, "second");
     FAIL("a clash was registered");
   } catch (const OutputClash& e) {
     const std::string what = e.what();
-    REQUIRE(what.find("test_catalog/score is defined differently by first") != std::string::npos);
+    REQUIRE(what.find("test_catalog/test/score is defined differently by first") != std::string::npos);
     REQUIRE(what.find("and second") != std::string::npos);
   }
   // All or none: a clash keeps the others of the same source out too.
   OutputDef fresh = out::PupilCenter::make();
-  fresh.id = "test_catalog/fresh";
+  fresh.id = "test_catalog/test/fresh";
   REQUIRE_THROWS_AS(OutputCatalog::instance().add({fresh, other}, "third"), OutputClash);
-  REQUIRE(OutputCatalog::instance().find("test_catalog/fresh") == nullptr);
+  REQUIRE(OutputCatalog::instance().find("test_catalog/test/fresh") == nullptr);
 }
 
 TEST_CASE("a definition goes to JSON and back, and the one read lays out without its C++ type") {
@@ -171,11 +175,13 @@ TEST_CASE("a definition goes to JSON and back, and the one read lays out without
   REQUIRE(back.fields[0].item_size == sizeof(out::Glints::GlintsItem));
   REQUIRE_THROWS_AS(output_def_from_json(nlohmann::json::object()), std::invalid_argument);
 
-  // Registered under a library of its own, as a recording of a module's output would bring it:
-  // its empty value is what the generated type starts as.
-  back.id = "test_json/glints";
-  OutputCatalog::instance().add({back}, "a recording");
-  const OutputDef* d = OutputCatalog::instance().find("test_json/glints");
+  // Registered under a library and a family of its own, as a recording of the output of a module that
+  // is not loaded would bring it (its family is that module's, declared where the recording was
+  // made): its empty value is what the generated type starts as.
+  back.id = "test_json/not_loaded/glints";
+  REQUIRE(FamilyRegistry::instance().declared_by("not_loaded").empty());
+  OutputCatalog::instance().add_carried({back}, "a recording");
+  const OutputDef* d = OutputCatalog::instance().find("test_json/not_loaded/glints");
   REQUIRE(d != nullptr);
   ComponentDeclaration p;
   p.step = "standin";
@@ -314,20 +320,20 @@ TEST_CASE("the load check names every problem in the profile") {
   }
   SECTION("a model: from the step that fits it, one that runs later too; one step fits each (PLUGINS-SPEC 3.3)") {
     TestProfile p;
-    p.add("oi.pupil.centroid", [](Declarations& d) { (void)d.can_use<out::ModelEye>(); });
-    p.add("oi.gaze.model_fit", [](Declarations& d) { (void)d.provide<out::ModelEye>(); });
+    p.add("oi.pupil.centroid", [](Declarations& d) { (void)d.can_use<out::EyeModel>(); });
+    p.add("oi.gaze.model_fit", [](Declarations& d) { (void)d.provide<out::EyeModel>(); });
     REQUIRE(problems_of(p).empty());
     // Not in the sample: no slot, no column.
     const auto layout = SampleLayout::build(p.plugins, {Eye::Left, Eye::Right});
     for (const auto& e : layout->entries()) CHECK(e.def->in_sample());
-    p.add("dpi.gaze.model_fit", [](Declarations& d) { (void)d.provide<out::ModelEye>(); });
+    p.add("dpi.gaze.model_fit", [](Declarations& d) { (void)d.provide<out::EyeModel>(); });
     REQUIRE(problems_of(p) ==
-            std::vector<std::string>{"oi.gaze.model_fit and dpi.gaze.model_fit both fit Eye model (oi/model/eye): one step in a profile fits a model"});
+            std::vector<std::string>{"oi.gaze.model_fit and dpi.gaze.model_fit both fit Eye model (oi/eye/model): one step in a profile fits a model"});
   }
   SECTION("a model a step needs that nothing fits") {
     TestProfile p;
-    p.add("oi.head.slip", [](Declarations& d) { (void)d.require<out::ModelEye>(); });
-    REQUIRE(problems_of(p) == std::vector<std::string>{"oi.head.slip needs oi/model/eye: no step in the profile provides it"});
+    p.add("oi.head.slip", [](Declarations& d) { (void)d.require<out::EyeModel>(); });
+    REQUIRE(problems_of(p) == std::vector<std::string>{"oi.head.slip needs oi/eye/model: no step in the profile provides it"});
   }
   SECTION("the message lists them all") {
     TestProfile p;
@@ -504,5 +510,5 @@ TEST_CASE("declarations keep what the help shows") {
   REQUIRE_FALSE(glints.inputs[0].required);
   REQUIRE(glints.inputs[0].note == "Where to search.");
   REQUIRE(glints.provides.at(0).def == &out::Glints::def());
-  REQUIRE(p.profile.plugins.at(4).inputs.at(1).def == &out::ModelGazePupil::def());
+  REQUIRE(p.profile.plugins.at(4).inputs.at(1).def == &out::GazePupilModel::def());
 }

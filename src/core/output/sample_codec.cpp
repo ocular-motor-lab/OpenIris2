@@ -90,7 +90,7 @@ SampleLayoutPtr layout_from_description(const Json& d, std::vector<std::string>*
     const std::string id = def.value("id", std::string());
     if (id.empty() || OutputCatalog::instance().find(id) != nullptr) continue;
     try {
-      OutputCatalog::instance().add({output_def_from_json(def)}, "remote");
+      OutputCatalog::instance().add_carried({output_def_from_json(def)}, "remote");
     } catch (const std::exception&) {
       // left out below, as unknown
     }

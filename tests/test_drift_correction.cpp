@@ -58,7 +58,7 @@ Head truth_head(const RenderedEyeParams& p) {
 }
 
 Head model_head(Tracker& t) {
-  const auto m = t.models().get("oi/model/head");
+  const auto m = t.models().get("oi/head/model");
   REQUIRE(m);
   REQUIRE(m->values.contains("head"));
   const Json& h = m->values["head"];
@@ -159,7 +159,7 @@ TEST_CASE("drift correction after the head moves: where it lands, and what it re
     set(t, "source.rendered.torsion", swing);
     const RenderedEyeParams calibrated = source->params();
     const Head found = model_head(t);
-    const Json at_calibration = t.models().get("oi/model/head")->values["at_calibration"];
+    const Json at_calibration = t.models().get("oi/head/model")->values["at_calibration"];
     CHECK_THAT(found.left, Catch::Matchers::WithinAbs(truth_head(calibrated).left, 0.05));
     CHECK_THAT(found.up, Catch::Matchers::WithinAbs(truth_head(calibrated).up, 0.05));
     // The head moves from where it was calibrated, each time; one target; the same again.
@@ -185,7 +185,7 @@ TEST_CASE("drift correction after the head moves: where it lands, and what it re
       const Json result = t.calibration_status()["result"];
       INFO(result.dump());
       REQUIRE(result["ok"] == true);
-      if (const auto em = t.models().get("oi/model/eye"); em && em->values.contains("drift")) {
+      if (const auto em = t.models().get("oi/eye/model"); em && em->values.contains("drift")) {
         const Json& d = em->values["drift"];
         const std::size_t n = d.size();
         for (std::size_t k = n >= 2 ? n - 2 : 0; k < n; ++k) WARN(c.setup << " drift entry: " << d[k].dump());
@@ -208,13 +208,13 @@ TEST_CASE("drift correction after the head moves: where it lands, and what it re
       WARN(c.setup << (c.glints ? ", vector" : ", pupil") << (c.slip ? ", slip" : ", no slip") << " | " << m.name << ": " << said);
       CHECK(said.find("drift corrected") == 0);
       CHECK((said.find("since the calibration") != std::string::npos || said.find("where it was calibrated") != std::string::npos));
-      CHECK(t.models().get("oi/model/head")->values["at_calibration"] == at_calibration);
+      CHECK(t.models().get("oi/head/model")->values["at_calibration"] == at_calibration);
       // The eyes' distance is the subject's: the calibration's posterior is the prior of a correction, so it moves within
       // what the calibration knew of it. A sample of the head's displacement is kept each time, with the slip step's
       // reading when there is one: it predicted the move within 0.1 mm and 0.3°.
-      const double known = t.models().get("oi/model/head")->values["at_calibration"]["priors"]["eye_distance"]["spread"].get<double>();
+      const double known = t.models().get("oi/head/model")->values["at_calibration"]["priors"]["eye_distance"]["spread"].get<double>();
       CHECK(std::abs(got.apart - found.apart) < (mx == 0.0 ? 1.0 : 3.0) * known);
-      const Json& log = t.models().get("oi/model/head")->values["corrections"];
+      const Json& log = t.models().get("oi/head/model")->values["corrections"];
       REQUIRE(log.size() == static_cast<std::size_t>(++corrections));
       const Json& last = log.back();
       if (c.slip) {

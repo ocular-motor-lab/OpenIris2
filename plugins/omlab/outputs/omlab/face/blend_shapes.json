@@ -1,5 +1,5 @@
 {
-  "id": "omlab/blend_shapes",
+  "id": "omlab/face/blend_shapes",
   "name": "ARKit's eye blend shapes",
   "kind": "measure",
   "scope": "frame",

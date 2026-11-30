@@ -54,7 +54,7 @@ TEST_CASE("dpi.gaze.model_fit: P1 and P4 on the DPI synthetic eyes", "[slow]") {
   INFO(result.dump());
   REQUIRE(result["ok"] == true);
   WARN("dpi.gaze.model_fit: " << result["message"].get<std::string>());
-  const auto model = t.models().get("oi/model/eye");
+  const auto model = t.models().get("oi/eye/model");
   REQUIRE(model);
   // The eye model with the DPI signal (DPI-SPEC 9): P4's sphere and P1's weight fitted per eye.
   for (const char* eye : {"left", "right"}) {
@@ -111,7 +111,7 @@ TEST_CASE("dpi.gaze.model_fit: the eye model's second stage is there too, with P
   const Json result = run_procedure(t, "dpi.gaze.model_fit", "grid");
   INFO(result.dump());
   REQUIRE(result["ok"] == true);
-  const auto model = t.models().get("oi/model/eye");
+  const auto model = t.models().get("oi/eye/model");
   REQUIRE(model);
   for (const char* eye : {"left", "right"}) {
     INFO(eye << ": " << model->values[eye].dump());

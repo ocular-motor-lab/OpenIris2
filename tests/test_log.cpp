@@ -91,8 +91,8 @@ TEST_CASE("an entry on the data's timeline has its frame and time, and its data;
   e.host_time = 4.5;
   e.frame_number = 17;
   e.source = "model";
-  e.message = "model fitted: oi/model/eye";
-  e.data = {{"id", "oi/model/eye"}};
+  e.message = "model fitted: oi/eye/model";
+  e.data = {{"id", "oi/eye/model"}};
   const fs::path session = dir / "session_log.jsonl";
   std::uint64_t counted = 0;
   {
@@ -116,7 +116,7 @@ TEST_CASE("an entry on the data's timeline has its frame and time, and its data;
   CHECK(s[1]["level"] == "warning");
   CHECK(s[1]["frame"] == 7);  // 17, counted from the recording's first set (10), as the samples file's frame_number is
   CHECK(s[1]["host_time"] == 4.5);
-  CHECK(s[1]["data"] == nlohmann::json{{"id", "oi/model/eye"}});
+  CHECK(s[1]["data"] == nlohmann::json{{"id", "oi/eye/model"}});
 
   // The log has all of it, the entry as the same line.
   const auto all = lines_of(log_path());

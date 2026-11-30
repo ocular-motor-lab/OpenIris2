@@ -1,5 +1,5 @@
 {
-  "openiris2_profile": 3,
+  "openiris2_profile": 4,
   "name": "Realistic synthetic eyes, three cameras per eye",
   "description": "The rendered eyes, each seen by three cameras through the goggles' mirror: the goggles' camera, one 20° temporal and one 20° nasal of it. Six cameras; each image is tracked on its own. 30 Hz.",
   "source": {

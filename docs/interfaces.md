@@ -62,8 +62,10 @@ a stable component will promise its ID, kind and family, each **stable** output 
 grows as outputs are promoted), and that it never comes to require an input it did not require: a
 `requires` fact, of which the engine may come to have fewer than the file, never more. What it
 reads optionally is not promised, and it may require only stable outputs. Its ID has the form of
-[D545](decisions/545-every-id-has-three-parts-who-family-what.md), `<who>.<family>.<method>`, which
-is built ([PLUGINS-SPEC 25](spec/PLUGINS-SPEC.md#25-names)); no component is stable yet.
+[D545](decisions/545-every-id-has-three-parts-who-family-what.md), `<who>.<family>.<method>`, and an
+output's `<library>/<family>/<what>`: both are built, with their check
+([PLUGINS-SPEC 25](spec/PLUGINS-SPEC.md#25-names)); no component is stable yet. The 10 stable
+outputs already had the form: their IDs and columns did not change with it.
 
 Only the core's items are promised here; a plugin's start as changing (a plugin's own promise is its
 own). `promised.txt` holds the facts of the stable items, and the test compares it with the engine in
@@ -141,8 +143,8 @@ text, in `promised.txt` as `format  recording.<file>`); the rest of each file st
 
 | Surface | Version | Spec | User doc | Mark | Fixture |
 |---|---|---|---|---|---|
-| Calibration record `<name>_calibration.json` | `openiris2-calibration` 7 (`calibration_file.cpp`; any other is refused; 6 named components and their settings before an ID had three parts, [D545](decisions/545-every-id-has-three-parts-who-family-what.md); 5 also had the earlier frame) | [PLUGINS-SPEC 8.7](spec/PLUGINS-SPEC.md#87-the-calibration-record) | [The recording folder](manual/user/recording-folder.md#the-calibration), [file-formats.md](file-formats.md#the-calibration-record-json) | changing (the rig keys wait for #72, #73) | #63 |
-| Profile (`openiris2_profile`): the source, the step lists, the settings by path | `openiris2_profile` 3 (required when a profile loads; a profile of another version is refused; 2 named components and their settings before an ID had three parts, [D545](decisions/545-every-id-has-three-parts-who-family-what.md); 1 also had its rig in the earlier frame) | [SPEC 13.1](spec/SPEC.md#131-profiles) | not written yet | changing (the rig keys wait for #72, #73; the step lists are candidates, #92) | #63 |
+| Calibration record `<name>_calibration.json` | `openiris2-calibration` 8 (`calibration_file.cpp`; any other is refused; 7 named outputs before an ID had its family (`oi/eye/model`: the models, the steps' inputs), [D545](decisions/545-every-id-has-three-parts-who-family-what.md); 6 also named components and their settings before an ID had three parts; 5 also had the earlier frame) | [PLUGINS-SPEC 8.7](spec/PLUGINS-SPEC.md#87-the-calibration-record) | [The recording folder](manual/user/recording-folder.md#the-calibration), [file-formats.md](file-formats.md#the-calibration-record-json) | changing (the rig keys wait for #72, #73) | #63 |
+| Profile (`openiris2_profile`): the source, the step lists, the settings by path | `openiris2_profile` 4 (required when a profile loads; a profile of another version is refused; 3 named outputs before an ID had its family, in the steps' `inputs` and the record list, [D545](decisions/545-every-id-has-three-parts-who-family-what.md); 2 also named components and their settings before an ID had three parts; 1 also had its rig in the earlier frame) | [SPEC 13.1](spec/SPEC.md#131-profiles) | not written yet | changing (the rig keys wait for #72, #73; the step lists are candidates, #92) | #63 |
 | Settings file of `settings.save` and `settings.load` | `openiris2_settings` 1 (a file of another version is refused; a bare map of values, a profile's `settings`, loads too and has none) | [SPEC 13.1](spec/SPEC.md#131-profiles) | [remote.md](remote.md#json-rpc-over-tcp) | changing | #63 |
 | Eye model database `populations/*.json`, and a plugin's | `openiris2_eye_models` 2 (version 1 is refused) | [PLUGINS-SPEC 8.5.4](spec/PLUGINS-SPEC.md) | [populations/README.md](../populations/README.md) | changing | #63 |
 

@@ -1141,7 +1141,7 @@ class PupilApproxStage : public Stage {
     blur_ = shared_eye_setting<int>(d.settings(), "pupil", "blur");
     step_ = Param<int>{d.settings().declare_int(d.prefix() + "step", 4, 1, 16, "px",
                                                 "Grid step of the quick first search.")};
-    (void)d.require<out::Image>("The eye's image.");
+    (void)d.require<out::ImageEye>("The eye's image.");
     head_.declare(d, "The pixel size at the eye (the smallest pupil is in mm).");
     center_ = d.provide<out::PupilApproxCenter>("Rough center, for the stages after it.");
     size_ = d.provide<out::PupilApproxSize>("Rough size, for the glints' search radius.");
@@ -1197,7 +1197,7 @@ class PupilCentroidStage : public Stage {
                "pixels' centroid. With pipeline.pupil.blur, the threshold and the rays read the image smoothed "
                "(for grainy images); the band and the glints read it as it is.");
     declare_pupil_settings(d, h_);
-    (void)d.require<out::Image>("The eye's image.");
+    (void)d.require<out::ImageEye>("The eye's image.");
     head_.declare(d, "The pixel size at the eye: the smallest pupil is in mm, and the eye model's, from the iris it measured, gives how wide the largest is.");
     approx_ = d.can_use<out::PupilApproxCenter>("Where to start looking; without it, the stage makes its own first pass.");
     approx_size_ = d.can_use<out::PupilApproxSize>("How far from it to look first.");

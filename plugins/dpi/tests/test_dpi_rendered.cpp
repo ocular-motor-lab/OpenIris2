@@ -178,7 +178,7 @@ TEST_CASE("dpi on rendered eyes: the tracker with its profile follows P1 and P4"
       const auto pupil = s->read<out::PupilCenter>(eye);
       const auto glints = s->read<out::Glints>(eye);
       const auto p4 = s->read<out::dpi::P4>(eye);
-      const auto signal = s->read<out::dpi::P4P1>(eye);
+      const auto signal = s->read<out::dpi::P4MinusP1>(eye);
       REQUIRE(pupil.good());
       REQUIRE(glints.good());
       REQUIRE(glints->glints.count >= 1);
@@ -233,7 +233,7 @@ TEST_CASE("dpi on rendered eyes: dpi.gaze.model_fit calibrates from P1 and P4 wi
   INFO(result.dump());
   REQUIRE(result["ok"] == true);
   WARN("dpi.gaze.model_fit on rendered eyes: " << result["message"].get<std::string>());
-  const auto model = t.models().get("oi/model/eye");
+  const auto model = t.models().get("oi/eye/model");
   REQUIRE(model);
   for (const char* eye : {"left", "right"}) {
     INFO(eye << " eye: " << model->quality.dump());
@@ -294,7 +294,7 @@ TEST_CASE("dpi on rendered eyes: before a grid, one target and an average eye (P
   const Json result = t.calibration_status()["result"];
   INFO(result.dump());
   REQUIRE(result["ok"] == true);
-  const auto model = t.models().get("oi/model/eye");
+  const auto model = t.models().get("oi/eye/model");
   REQUIRE(model);
   for (const char* eye : {"left", "right"}) {  // an average eye's: Le Grand's sphere, P1's weight 1
     INFO(eye << ": " << model->values.dump());
@@ -662,7 +662,7 @@ namespace {
 /// and P4 as two points, the shift rule, 9 targets at ±8°; kept here to compare with.
 GazeRegressionSetup dpi_regression_setup() {
   GazeRegressionSetup s;
-  s.model = &out::ModelGazePupil::def();  // the profile has no oi.gaze.pupil_fit to fit it too
+  s.model = &out::GazePupilModel::def();  // the profile has no oi.gaze.pupil_fit to fit it too
   s.inputs = {{"p1", &out::Glints::def(), false, true}, {"p4", &out::dpi::P4::def(), false, true}};
   s.amplitude = 8;
   s.invariance_mm = 3;

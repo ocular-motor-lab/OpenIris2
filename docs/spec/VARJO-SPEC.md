@@ -111,7 +111,7 @@ Head calibration with the headset is mostly setting a reference. It's the core's
 
 - **The gaze calibration's one target takes the head's zero too** (Calibrate, *Calibrate, 1
   target*): looking at the center target with the head at rest, the median heading and position
-  over that run become the zero (`oi/model/head_reference`), beside the eye model. No separate step.
+  over that run become the zero (`oi/head/reference`), beside the eye model. No separate step.
   [D95](../decisions/095-the-one-target-also-zeroes-the-head.md)
 - Then every frame, `oi/head/orientation` (with its angles, `oi/head/angles`) and `oi/head/position`: the head in the world, its turn
   from the heading at rest; its pitch and roll stay relative to gravity, as the headset's tracking

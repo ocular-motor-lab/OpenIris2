@@ -56,7 +56,7 @@ TEST_CASE("oi.gaze.pupil_fit: synthetic eyes calibrated in the tracker, then a d
   INFO(result.dump());
   REQUIRE(result["ok"] == true);
   WARN("oi.gaze.pupil_fit: " << result["message"].get<std::string>());
-  const auto model = t.models().get("oi/model/gaze_pupil");
+  const auto model = t.models().get("oi/gaze/pupil_model");
   REQUIRE(model);
   for (const char* eye : {"left", "right"}) {
     INFO(eye);
@@ -94,7 +94,7 @@ TEST_CASE("oi.gaze.pupil_fit: synthetic eyes calibrated in the tracker, then a d
   INFO(drift.dump());
   REQUIRE(drift["ok"] == true);
   WARN(drift["message"].get<std::string>());
-  const auto after = t.models().get("oi/model/gaze_pupil");
+  const auto after = t.models().get("oi/gaze/pupil_model");
   REQUIRE(after);
   REQUIRE(after->values["drift"].size() == 2);  // one per eye
   CHECK(after->values["drift"][0]["error_deg"].get<double>() < 0.5);

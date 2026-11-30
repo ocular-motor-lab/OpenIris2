@@ -12,7 +12,7 @@ namespace {
 
 GazeRegressionSetup embedding_setup() {
   GazeRegressionSetup s;
-  s.model = &out::ModelGazeEmbedding::def();
+  s.model = &out::GazeEmbeddingModel::def();
   s.inputs = {{"embedding", &out::EyesEmbedding::def(), false, false}};
   s.binocular = true;
   // SaccadeJS's published fit: linear, λ 3, no intercept, raw numbers, weights + 1e-7.

@@ -1,5 +1,5 @@
 {
-  "openiris2_profile": 3,
+  "openiris2_profile": 4,
   "name": "Basic synthetic eyes, 250 Hz, noisy",
   "description": "A lower rate with strong sensor noise and large eye movements: a harder case.",
   "source": {

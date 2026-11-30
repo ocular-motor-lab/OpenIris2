@@ -429,8 +429,8 @@ output definitions and camera views), and the log.
 **Every frame says what it is.** What each camera sees (`rig.camera<N>.sees`: left eye, right eye,
 both eyes, face, scene, retina, nothing) gives its frames' role: `eye`, `face`, `scene`, `retina`
 or `other`. Frames of any role can be recorded. They're processed only if a step of the profile
-reads them: an eye camera's views as `image`, the others' frames as `frame/face`, `frame/scene` or
-`frame/retina`. A scene camera is therefore just another camera whose frames are recorded and,
+reads them: an eye camera's views as `oi/image/eye`, the others' frames as `oi/image/face`, `oi/image/scene` or
+`oi/image/retina`. A scene camera is therefore just another camera whose frames are recorded and,
 later, maybe processed (see [22.3](#223-head-mounted-and-scene-cameras)).
 
 Views replace OpenIris's "one camera = one eye" model. They support:
@@ -476,8 +476,8 @@ the common case, stay monochrome and pay nothing for this.
 
 **As built:** frames are `gray8` or `yuv420` (`Frame::format()`), and `data()`,
 `row()` and `at()` give the luminance in either. A step says it reads color as any input
-(`can_use<out::Color>()`, or `require`): [`color`](../outputs/color.json) is one of the images
-sources give, like `image` (PLUGINS-SPEC 3.2). When a step of the profile uses it, the engine tells the source at Start
+(`can_use<out::ImageColor>()`, or `require`): [`oi/image/color`](../outputs/oi/image/color.json) is one of the images
+sources give, like `oi/image/eye` (PLUGINS-SPEC 3.2). When a step of the profile uses it, the engine tells the source at Start
 (`FrameSource::set_color`), and the cameras that give color (`CameraInfo::color`: video files and
 webcams so far) fill yuv420 frames, converted once from what OpenCV decodes, with U and V from
 each 2 × 2 block's mean color (full-range BT.601) and the luminance exactly the gray conversion's;
@@ -529,7 +529,7 @@ Up is −z and the subject's left is −y.
 
 | Frame | Axes | Units | Where it appears |
 |---|---|---|---|
-| **Camera** | OpenCV: x right, y down, z forward (out of the lens). A camera that faces forward has its x = the head's y, its y = z, its z = x: a relabeling, no signs | mm | Only in calibration files (intrinsics, extrinsics) and the eye model's camera (`oi/model/eye`) |
+| **Camera** | OpenCV: x right, y down, z forward (out of the lens). A camera that faces forward has its x = the head's y, its y = z, its z = x: a relabeling, no signs | mm | Only in calibration files (intrinsics, extrinsics) and the eye model's camera (`oi/eye/model`) |
 | **Head** | x forward, y right, z down. Origin between the eyes. | mm | All calibrated eye data: **each eye's orientation** (`oi/eye/orientation`, `oi/eye/angles`), both eyes' angles (`oi/gaze/conjugate_angles`, `oi/gaze/vergence`) |
 | **World/rig** | Same axes as the head at its reference position (z down is gravity's) | mm | Head position and orientation, and the display a line of sight meets (no output is gaze in the world) |
 | **Screen** | Origin at screen center, x right, y up (like gaze's h and v) | mm | Gaze on the screen (`oi/gaze/screen_point`, `oi/gaze/conjugate_screen_point`), where a line of sight (in the world, worked out inside) meets it. No degrees: the head frame's angles are the degrees ([PLUGINS-SPEC 8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head)). No pixels in an output: a screen's pixels are the stimulus program's (the app may show the pixel under the gaze from the display's resolution it knows). |
@@ -651,8 +651,11 @@ their own (`oi/pupil/center`), so a step reads exactly what it uses
 | `oi/eyes` | `embedding`: a network's numbers for both eyes | — |
 | `oi/target` | Where a file says the subject's target was | — |
 
-Models (`oi/model/…`: the camera, the eye, the gaze maps, the head and torsion references) are
-outputs too ([PLUGINS-SPEC 3.3](PLUGINS-SPEC.md#33-models)).
+Models are outputs too, each in the family it serves (`oi/eye/model`, `oi/head/model`,
+`oi/head/reference`, `oi/torsion/reference`, `oi/gaze/pupil_model`: the eye, the head and its
+reference, the torsion reference, the gaze maps; [PLUGINS-SPEC 3.3](PLUGINS-SPEC.md#33-models)).
+What an output is is its definition's kind, never its ID
+([PLUGINS-SPEC 25.2](PLUGINS-SPEC.md#252-the-form-of-an-id)).
 
 Each output also has a **status**, and a **quality** when its definition says what that means
 ([10.7](#107-status-and-quality)).
@@ -661,7 +664,7 @@ Each output also has a **status**, and a **quality** when its definition says wh
 `dpi/p4`, and its calibration reads it. Core outputs promise more: standard columns in every
 recording, built-in support in the interface, and changes only with a new version
 ([PLUGINS-SPEC 3.6](PLUGINS-SPEC.md#36-core-outputs)). **[open]** The review of the proposed core
-facets. The face's outputs (`face/detection`, `face/landmarks`) are not core: they are MediaPipe's,
+facets. The face's outputs (`mediapipe/face/detection`, `mediapipe/face/landmarks`) are not core: they are MediaPipe's,
 in a library of their own, compiled into the core ([D508](../decisions/508-face-outputs-are-not-core.md)).
 
 ### 10.2 Pupil
@@ -1033,7 +1036,7 @@ Each setting has one path (for example `pipeline.pupil.threshold`) used by the U
 remote API and the logs; a step's own settings are at its address, its ID without the core's `oi`
 (`pipeline.pupil.centroid.` for the step `oi.pupil.centroid`,
 [PLUGINS-SPEC 25.4](PLUGINS-SPEC.md#254-settings-addresses)). The UI builds its forms from the declarations. Profiles are saved as JSON,
-with a schema version (`"openiris2_profile": 3`). Until OpenIris 2 is in use, a renamed setting
+with a schema version (`"openiris2_profile": 4`). Until OpenIris 2 is in use, a renamed setting
 has no old name and nothing converts older profiles ([2](#2-principles), principle 12).
 
 ### 13.4 Applying and logging changes
@@ -1299,7 +1302,7 @@ targets needed to fit again [D432](../decisions/432-replays-use-the-recordings-o
   processing profile that wasn't in the recording, and makes an output that one of the recording's
   calibrations (one that fitted models) made, can't run: tracking won't start, and the
   problem names what would work ("oi.gaze.pupil_fit makes oi/eye/angles, which this recording's calibration
-  made (oi/model/eye, by oi.gaze.model_fit): use oi.gaze.model_fit, or take oi.gaze.pupil_fit out to reprocess
+  made (oi/eye/model, by oi.gaze.model_fit): use oi.gaze.model_fit, or take oi.gaze.pupil_fit out to reprocess
   without it").
 - **Other stages may change** (another pupil stage): the calibration reads the same outputs, by ID,
   and runs. The new session's sidecar notes that the models were fitted on measures from other
@@ -1749,7 +1752,7 @@ already say what they are ([8](#8-data-model)), so this needs no special case:
 - Scene video is often large and color ([8.1](#81-pixels-and-color)). Its compression is chosen separately from the eye videos
   (for example H.264/HEVC), since lossless isn't usually needed there.
 
-**As built:** a camera can say it sees the scene, and its frames are handed on as `frame/scene`
+**As built:** a camera can say it sees the scene, and its frames are handed on as `oi/image/scene`
 for a step to read; but every camera is in the synchronized group, at one rate, so a scene camera
 at another rate is refused until free cameras and the clock mapping exist
 ([7.3](#73-paths-and-threads)).
@@ -1763,7 +1766,7 @@ registering each image against a reference. The design keeps this possible:
 - **Frames have a `retina` role** ([8](#8-data-model)), recorded like any other.
 - **Retinal steps,** next to those for the front of the eye ([11](#11-pipelines)): reference
   image → registration (translation, rotation) → what reads the registration. They are steps like
-  any other, reading the retinal frames (`frame/retina`) as a face stage reads the face camera's;
+  any other, reading the retinal frames (`oi/image/retina`) as a face stage reads the face camera's;
   a new kind of image needs no fixed list of its own.
 - **Retinal measures** join the core list when the first retinal stage is written: retinal
   displacement (x, y, in px and degrees), rotation (torsion), registration quality (for example the
@@ -1776,7 +1779,7 @@ registering each image against a reference. The design keeps this possible:
   [PLUGINS-SPEC 23](PLUGINS-SPEC.md#23-time-streams-and-steps-that-read-over-time-draft), with
   the first retinal step.
 - **As built:** a camera can say it sees the retina, and its frames are handed on as
-  `frame/retina`; no retinal step exists.
+  `oi/image/retina`; no retinal step exists.
 - **Calibration** maps retinal displacement to eye rotation from the optics (degrees per pixel),
   usually without a gaze calibration.
 

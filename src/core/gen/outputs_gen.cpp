@@ -4,15 +4,17 @@
 //   openiris_outputs_gen <header.hpp> <source.cpp> <header as included> <list function> [--plugin]
 //                        <definitions folder>...
 //
-// Every definition of kind "measure" or "model" becomes a struct in namespace oi::out
-// (oi::out::<library> for libraries other than oi/): oi/pupil/center → oi::out::PupilCenter, with
-// its fields, its ID, scope and hash, and def(), its description at run time, registered with the
-// core's catalog the first time it's used (PLUGINS-SPEC 18.10). A model's (oi/model/eye →
-// oi::out::ModelEye, kModel) has no members: the core keeps it as JSON, never in the sample, and its
-// fields only describe that JSON (PLUGINS-SPEC 3.3). The list function returns every definition of the
-// files, for the core's catalog (the core's) or a module's registration when it loads (a
-// plugin's: --plugin, which may not define oi/ outputs). The files are written only when their
-// content changes, so a rebuild doesn't recompile what includes them for nothing.
+// Every definition becomes a struct in namespace oi::out (oi::out::<library> for libraries other
+// than oi/), named from its ID after the library: oi/pupil/center → oi::out::PupilCenter,
+// mediapipe/face/detection → oi::out::mediapipe::FaceDetection. It has its ID, scope, kind and hash,
+// and def(), its description at run time, registered with the core's catalog the first time it's
+// used (PLUGINS-SPEC 18.10). Only a measure has members, its fields: a model (oi/eye/model →
+// oi::out::EyeModel) is kept by the core as JSON, never in the sample, and its fields only describe
+// that JSON (PLUGINS-SPEC 3.3); an image or a region is handed on for one frame. What an output is
+// is its definition's "kind", never its ID (PLUGINS-SPEC 25.2). The list function returns every
+// definition of the files, for the core's catalog (the core's) or a module's registration when it
+// loads (a plugin's: --plugin, which may not define oi/ outputs). The files are written only when
+// their content changes, so a rebuild doesn't recompile what includes them for nothing.
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
@@ -60,6 +62,26 @@ std::string camel(const std::string& s) {
     up = false;
   }
   return out;
+}
+
+/// True if `id` has an output ID's form (PLUGINS-SPEC 25.2): two or three parts between slashes, each of lowercase
+/// letters, digits and underscores. The same rule as the core's output_id_formed (families.hpp), which this tool
+/// can't link: it is built before the core.
+bool output_id(const std::string& id) {
+  int parts = 1;
+  std::size_t length = 0;
+  for (char c : id) {
+    if (c == '/') {
+      if (length == 0) return false;
+      ++parts;
+      length = 0;
+    } else if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_') {
+      ++length;
+    } else {
+      return false;
+    }
+  }
+  return length > 0 && (parts == 2 || parts == 3);
 }
 
 bool identifier(const std::string& s) {
@@ -341,18 +363,15 @@ int main(int argc, char** argv) {
         else fail(d, "\"kind\" must be measure, model, image or region");
         const std::string id = d.json.at("id");
         if (!ids.insert(id).second) fail(d, "another file already defines " + id);
-        const auto slash = id.find('/');
-        if (!plugin && d.kind != "Measure" && d.kind != "Model" && id.rfind("oi/", 0) != 0) {
-          // What the core and the source hand on for one frame, named before outputs had libraries
-          // (image, color, frame/face, views): oi::out::Image, FrameFace…
-          d.library = "oi";
-          d.type_name = camel(id);
-        } else {
-          if (slash == std::string::npos) fail(d, "an output's id is library/family/facet, or library/family");
-          d.library = id.substr(0, slash);
-          if (plugin && d.library == "oi") fail(d, "oi/ outputs are the core's (docs/outputs/oi): a plugin defines its own library");
-          d.type_name = camel(id.substr(slash + 1));
+        // The form of an ID (PLUGINS-SPEC 25.2), whatever the output's kind. That its family is a declared one is
+        // checked when it is registered (the families are declared in code, families.hpp).
+        if (!output_id(id)) {
+          fail(d, "the id \"" + id + "\" is not <library>/<family> or <library>/<family>/<what>, each part lowercase letters, digits and underscores");
         }
+        const auto slash = id.find('/');
+        d.library = id.substr(0, slash);
+        if (plugin && d.library == "oi") fail(d, "oi/ outputs are the core's (docs/outputs/oi): a plugin defines its own library");
+        d.type_name = camel(id.substr(slash + 1));
         d.ns = d.library == "oi" ? "oi::out" : "oi::out::" + d.library;
         // Only a measure has a scope of its own, and fields: a model is one per profile (its values
         // per eye when they differ), an image or a region the core hands on.

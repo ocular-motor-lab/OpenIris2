@@ -51,7 +51,7 @@ int main(int argc, char** argv) {
       const SampleBlock& s = *ref;
       std::lock_guard lock(m);
       ++n;
-      const auto face = s.read<out::face::Detection>();
+      const auto face = s.read<out::mediapipe::FaceDetection>();
       if (face.good()) ++faces;
       const double face_ms = face ? face->process_time : kNaN;
       if (!std::isnan(face_ms)) {

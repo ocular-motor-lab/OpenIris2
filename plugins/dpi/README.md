@@ -7,7 +7,7 @@ code copied:
 
 | Stage | Gives |
 |---|---|
-| `dpi.p4.blob` | P4, the reflection from the back of the lens (`dpi/p4`), searched where P1 and the pupil put it (`dpi/p4_predicted`), and the DPI signal P4 − P1 (`dpi/p4_p1`); P1 is the core's `oi.glints.blob` (Ryan's P1 method, kept whole: the plugin reads the center of the glints' pattern, `glints_center`) |
+| `dpi.p4.blob` | P4, the reflection from the back of the lens (`dpi/p4`), searched where P1 and the pupil put it (`dpi/p4/predicted`), and the DPI signal P4 − P1 (`dpi/p4/minus_p1`); P1 is the core's `oi.glints.blob` (Ryan's P1 method, kept whole: the plugin reads the center of the glints' pattern, `glints_center`) |
 | `dpi.eye.center` | the eye's center from P1 and P4 (`oi/eye/center`), which the core's slip estimator (`oi.head.slip`) reads when it is there |
 
 The pupil comes from the core's `oi.pupil.centroid`, which took the idea of Ryan's pupil step: the
@@ -30,7 +30,7 @@ The method, its settings and what differs from Ryan's plugin are in
 | `plugin.cpp` | the registration |
 | `dpi.hpp`, `stages_dpi.cpp` | the algorithms and the stages |
 | `calibration_dpi.cpp` | `dpi.gaze.model_fit` |
-| `outputs/dpi/` | the definitions of `dpi/p4`, `dpi/p4_predicted`, `dpi/p4_p1` (generated with the plugin, registered when it loads, PLUGINS-SPEC 18.10) |
+| `outputs/dpi/` | the definitions of `dpi/p4`, `dpi/p4/predicted`, `dpi/p4/minus_p1` (generated with the plugin, registered when it loads, PLUGINS-SPEC 18.10) |
 | `profiles/` | its three profiles, one file each (PLUGINS-SPEC 22.4) |
 | `tests/test_dpi.cpp` | tests on synthetic DPI images with known positions |
 | `tests/test_dpi_gaze.cpp` | `dpi.gaze.model_fit` calibrated in the tracker on the synthetic eyes with P4 |

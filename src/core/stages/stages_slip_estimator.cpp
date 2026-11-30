@@ -65,8 +65,8 @@ class SlipEstimatorStage : public FrameSetStage {
     center_ = d.reads_from_past<out::EyeCenter>(
         "Each eye's center in its image, when a step of the profile gives it (the DPI plugin's, from P1 and P4): the "
         "slip is then worked out from these, and the pupil and the glint are left alone.");
-    eye_model_ = d.require<out::ModelEye>("Where each eye's center was while the calibration collected (center_seen_px).");
-    head_model_ = d.require<out::ModelHead>("Where the calibration found each eye (place_mm).");
+    eye_model_ = d.require<out::EyeModel>("Where each eye's center was while the calibration collected (center_seen_px).");
+    head_model_ = d.require<out::HeadModel>("Where the calibration found each eye (place_mm).");
     d.reads_rig("Each eye's camera's pose and the lights, for the eyes' places (PLUGINS-SPEC 8.14).");
     slip_ = d.provide<out::HeadSlip>("How far the head has moved against its cameras since calibration, for this frame.");
   }

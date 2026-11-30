@@ -163,7 +163,7 @@ struct Pipeline1 {
     {
       // The source: the eye's image and the cameras' model (PLUGINS-SPEC 3.2, 8.14).
       Declarations source(settings, "source.test.", "source", k++);
-      (void)source.provide<out::Image>();
+      (void)source.provide<out::ImageEye>();
       declared.push_back(source.take());
     }
     for (const auto& n : names) {
@@ -664,10 +664,10 @@ TEST_CASE("the DPI stages run as a pipeline and write their outputs") {
   // Its size is an area, px² of the frame, as a glint's: a spot 1 to 6 px across (the diameters the stage's own spot is checked to above) is π/4 of that squared.
   CHECK(p4->size > std::numbers::pi / 4 * 1.0);
   CHECK(p4->size < std::numbers::pi / 4 * 36.0);
-  const auto signal = sample->read<out::dpi::P4P1>(view);
+  const auto signal = sample->read<out::dpi::P4MinusP1>(view);
   REQUIRE(signal.good());
-  REQUIRE(signal->p4_p1.x == p4->position.x - p1_at.x);
-  REQUIRE(signal->p4_p1.y == p4->position.y - p1_at.y);
+  REQUIRE(signal->minus_p1.x == p4->position.x - p1_at.x);
+  REQUIRE(signal->minus_p1.y == p4->position.y - p1_at.y);
 }
 
 TEST_CASE("P4's level is given on a frame with no P4, where the zoom on it is most wanted; not without a pupil or P1") {
@@ -707,8 +707,8 @@ TEST_CASE("without P1 there's no P4 (Ryan's rule), and without a pupil neither")
     REQUIRE(sample->read<out::PupilCenter>(view).good());
     REQUIRE(sample->read<out::Glints>(view)->glints.count == 0);
     REQUIRE(sample->read<out::dpi::P4>(view).status() == Status::Failed);
-    REQUIRE(sample->read<out::dpi::P4P1>(view).status() == Status::Failed);
-    REQUIRE(std::isnan(sample->read<out::dpi::P4P1>(view)->p4_p1.x));
+    REQUIRE(sample->read<out::dpi::P4MinusP1>(view).status() == Status::Failed);
+    REQUIRE(std::isnan(sample->read<out::dpi::P4MinusP1>(view)->minus_p1.x));
   }
   {
     Scene s;
@@ -718,7 +718,7 @@ TEST_CASE("without P1 there's no P4 (Ryan's rule), and without a pupil neither")
     REQUIRE(sample->read<out::PupilCenter>(view).status() == Status::NoPupil);
     REQUIRE(sample->read<out::Glints>(view)->glints.count == 1);  // P1 is searched anywhere without a pupil
     REQUIRE(sample->read<out::dpi::P4>(view).status() == Status::NoPupil);
-    REQUIRE(sample->read<out::dpi::P4P1>(view).status() == Status::NoPupil);
+    REQUIRE(sample->read<out::dpi::P4MinusP1>(view).status() == Status::NoPupil);
   }
 }
 
@@ -797,7 +797,7 @@ TEST_CASE("the DPI stages are in components.describe, with their outputs and set
   CHECK_FALSE(std::any_of(all.begin(), all.end(), [](const Json& c) { return c["id"] == "glints.p1"; }));  // gone: there is one glint detector
 
   const Json p4 = find("dpi.p4.blob");
-  CHECK(ids(p4["outputs"]) == std::vector<std::string>{"dpi/p4", "dpi/p4_predicted", "dpi/p4_p1"});
+  CHECK(ids(p4["outputs"]) == std::vector<std::string>{"dpi/p4", "dpi/p4/predicted", "dpi/p4/minus_p1"});
   const auto in = ids(p4["inputs"]);
   CHECK(has(in, "oi/glints"));
   CHECK(has(in, "oi/pupil/center"));
@@ -828,16 +828,16 @@ TEST_CASE("the DPI rig profile's stages fit together, with Ryan's settings") {
   CHECK((*it)["calibration"] == Json::array({"dpi.gaze.model_fit"}));
   CHECK(t.plugin_problems().empty());
   // Its Monitor panel plots P4 − P1, x and y, for both eyes.
-  REQUIRE((*it)["monitor"]["panels"][0] == "dpi/p4_p1");
+  REQUIRE((*it)["monitor"]["panels"][0] == "dpi/p4/minus_p1");
   const Pipeline1 pl(kDpiStages);
-  const auto columns = panel_columns("dpi/p4_p1", pl.layout.get(), pl.settings.to_json());
+  const auto columns = panel_columns("dpi/p4/minus_p1", pl.layout.get(), pl.settings.to_json());
   CHECK(columns.size() == 4);
-  CHECK(std::find(columns.begin(), columns.end(), "left_dpi_p4_p1_x") != columns.end());
-  CHECK(std::find(columns.begin(), columns.end(), "right_dpi_p4_p1_y") != columns.end());
+  CHECK(std::find(columns.begin(), columns.end(), "left_dpi_p4_minus_p1_x") != columns.end());
+  CHECK(std::find(columns.begin(), columns.end(), "right_dpi_p4_minus_p1_y") != columns.end());
 }
 
 TEST_CASE("the DPI profiles record P4 and its signal, not where P4 was expected: that one is the Recording's to tick") {
-  // dpi/p4_predicted is worked out from P1, the pupil and the eye model, all of which a recording has, and it is there to be drawn: so the profiles' record list leaves it out,
+  // dpi/p4/predicted is worked out from P1, the pupil and the eye model, all of which a recording has, and it is there to be drawn: so the profiles' record list leaves it out,
   // and the Recording's list of outputs shows it unchecked. A list that takes everything has it too.
   load_plugins();
   const Pipeline1 pl(kDpiStages);
@@ -854,12 +854,12 @@ TEST_CASE("the DPI profiles record P4 and its signal, not where P4 was expected:
     REQUIRE(it != profiles.end());
     REQUIRE(validate_profile(*it).empty());
     const std::vector<std::string> list = (*it)["record"]["outputs"].get<std::vector<std::string>>();
-    CHECK_FALSE(record_list_has(list, "dpi/p4_predicted"));
+    CHECK_FALSE(record_list_has(list, "dpi/p4/predicted"));
     CHECK(record_list_names(list, "dpi/p4"));
-    CHECK(record_list_names(list, "dpi/p4_p1"));
+    CHECK(record_list_names(list, "dpi/p4/minus_p1"));
     CHECK(record_list_has(list, "oi/glints"));  // the core's, by its prefix
     const auto recorded = names_of(list);
-    for (const char* column : {"left_dpi_p4_position_x", "left_dpi_p4_size", "left_dpi_p4_level", "left_dpi_p4_p1_x", "left_glints_1_position_x", "right_pupil_center_x"}) {
+    for (const char* column : {"left_dpi_p4_position_x", "left_dpi_p4_size", "left_dpi_p4_level", "left_dpi_p4_minus_p1_x", "left_glints_1_position_x", "right_pupil_center_x"}) {
       CHECK(recorded.count(column) == 1);
     }
     CHECK(recorded.count("left_dpi_p4_predicted_position_x") == 0);
@@ -867,7 +867,7 @@ TEST_CASE("the DPI profiles record P4 and its signal, not where P4 was expected:
   }
   // Ticked in (or a list that takes everything), it is there: nothing about the output stops it.
   CHECK(names_of({"*"}).count("left_dpi_p4_predicted_position_x") == 1);
-  CHECK(names_of({"oi/*", "dpi/p4", "dpi/p4_predicted"}).count("left_dpi_p4_predicted_position_x") == 1);
+  CHECK(names_of({"oi/*", "dpi/p4", "dpi/p4/predicted"}).count("left_dpi_p4_predicted_position_x") == 1);
 }
 
 TEST_CASE("synthetic eyes with P4: the DPI profile's stages follow the truth as the eyes move") {
@@ -915,7 +915,7 @@ TEST_CASE("synthetic eyes with P4: the DPI profile's stages follow the truth as 
     const auto pupil = sample->read<out::PupilCenter>(view);
     const auto glints = sample->read<out::Glints>(view);
     const auto p4 = sample->read<out::dpi::P4>(view);
-    const auto signal = sample->read<out::dpi::P4P1>(view);
+    const auto signal = sample->read<out::dpi::P4MinusP1>(view);
     REQUIRE(pupil.good());
     REQUIRE(glints.good());
     REQUIRE(glints->glints.count >= 1);
@@ -929,8 +929,8 @@ TEST_CASE("synthetic eyes with P4: the DPI profile's stages follow the truth as 
     max_p4 = std::max(max_p4, e4);
     sum_p1 += e1;
     sum_p4 += e4;
-    min_dx = std::min(min_dx, signal->p4_p1.x);
-    max_dx = std::max(max_dx, signal->p4_p1.x);
+    min_dx = std::min(min_dx, signal->minus_p1.x);
+    max_dx = std::max(max_dx, signal->minus_p1.x);
     ++n;
     frame.reset();
   }

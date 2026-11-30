@@ -178,7 +178,7 @@ TEST_CASE("debug images: torsion's iris on the demo videos") {
     if (std::isfinite(x)) CHECK(std::abs(x) <= IrisPattern::kClip);
   }
   // The reference's is the model's pattern.
-  const auto held = t.models().get("oi/model/torsion_reference");
+  const auto held = t.models().get("oi/torsion/reference");
   REQUIRE(held);
   const Json& model = held->values[to_string(eye)];
   for (std::size_t i = 0; i < reference->pixels.size(); i += 37) {

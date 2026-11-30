@@ -1,5 +1,5 @@
 {
-  "id": "oi/model/torsion_reference",
+  "id": "oi/torsion/reference",
   "name": "Torsion reference",
   "kind": "model",
   "status": "draft",

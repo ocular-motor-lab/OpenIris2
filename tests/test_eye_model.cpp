@@ -410,7 +410,7 @@ TEST_CASE("a grid measures the cornea from the glints, on the pupil and on the v
     const auto r = bench.fit("grid", samples);
     INFO(r.message);
     REQUIRE(r.ok);
-    const auto m = bench.models.get("oi/model/eye");
+    const auto m = bench.models.get("oi/eye/model");
     for (const char* key : {"left", "right"}) {
       INFO(key << ": " << m->values[key]["priors"].dump());
       const Json& fitted = m->values[key]["fitted"];
@@ -537,7 +537,7 @@ TEST_CASE("the pupil's size term: a calibration that moves the pupil's size at e
     const auto r = bench.fit("grid", samples);
     INFO(r.message);
     REQUIRE(r.ok);
-    const auto m = bench.models.get("oi/model/eye");
+    const auto m = bench.models.get("oi/eye/model");
     REQUIRE(m);
     for (int e = 0; e < 2; ++e) {
       const char* key = eye_key(e);
@@ -562,7 +562,7 @@ TEST_CASE("the pupil's size term: a calibration that moves the pupil's size at e
     const auto [truth, samples] = grid(bench, true, false);
     const auto r = bench.fit("grid", samples);
     REQUIRE(r.ok);
-    const auto m = bench.models.get("oi/model/eye");
+    const auto m = bench.models.get("oi/eye/model");
     for (const char* key : {"left", "right"}) CHECK_FALSE(m->values[key].contains("pupil_size"));
     // At 5 mm and 3 mm the pupil's center is 0.07 mm off where it was at the size the eye looked at its targets: about half a degree of gaze.
     CHECK(std::max(worst_gaze(bench, truth, 3.0, false), worst_gaze(bench, truth, 5.0, false)) > 0.3);
@@ -573,7 +573,7 @@ TEST_CASE("the pupil's size term: a calibration that moves the pupil's size at e
     const auto [truth, samples] = grid(bench, false, true);
     const auto r = bench.fit("grid", samples);
     REQUIRE(r.ok);
-    const auto m = bench.models.get("oi/model/eye");
+    const auto m = bench.models.get("oi/eye/model");
     for (const char* key : {"left", "right"}) CHECK_FALSE(m->values[key].contains("pupil_size"));
   }
 }
@@ -644,7 +644,7 @@ TEST_CASE("the second stage on a synthetic eye: what the model leaves is removed
     INFO(fitted_on.message);
     REQUIRE(fitted_on.ok);
     REQUIRE(fitted_off.ok);
-    const auto model_on = on.models.get("oi/model/eye"), model_off = off.models.get("oi/model/eye");
+    const auto model_on = on.models.get("oi/eye/model"), model_off = off.models.get("oi/eye/model");
     for (const char* eye : {"left", "right"}) {
       INFO(eye);
       CHECK_FALSE(model_off->values[eye].contains("second_stage"));  // off: nothing in the record
@@ -689,7 +689,7 @@ TEST_CASE("the second stage on a synthetic eye: what the model leaves is removed
     // One target after a grid re-places the eye and keeps the stage with the range, as the grid's; a record read again gives the same gaze.
     const auto drift = on.fit("one_point", seen_on.look_at({{0, 0}}));
     REQUIRE(drift.ok);
-    for (const char* eye : {"left", "right"}) CHECK(on.models.get("oi/model/eye")->values[eye]["second_stage"] == model_on->values[eye]["second_stage"]);
+    for (const char* eye : {"left", "right"}) CHECK(on.models.get("oi/eye/model")->values[eye]["second_stage"] == model_on->values[eye]["second_stage"]);
     Bench again;
     Model copy = *model_on;
     copy.values = Json::parse(model_on->values.dump());
@@ -706,7 +706,7 @@ TEST_CASE("the second stage on a synthetic eye: what the model leaves is removed
     const auto r = bench.fit("grid", seen.look_at(targets));
     INFO(r.message);
     REQUIRE(r.ok);
-    const auto model = bench.models.get("oi/model/eye");
+    const auto model = bench.models.get("oi/eye/model");
     for (const char* eye : {"left", "right"}) {
       const Json& stage = model->values[eye]["second_stage"];
       REQUIRE(stage.contains("per_target"));  // fitted and scored; whether the model's own 0.01° had a smooth part a tenth better to take is its own
@@ -727,8 +727,8 @@ TEST_CASE("the second stage on a synthetic eye: what the model leaves is removed
     INFO(r.message);
     CHECK(r.message.find("the model is wrong here") != std::string::npos);
     for (const char* eye : {"left", "right"}) {
-      CHECK(bench.models.get("oi/model/eye")->values[eye]["second_stage"]["large"] == true);
-      CHECK(bench.models.get("oi/model/eye")->quality["second_stage"][eye]["large"] == true);
+      CHECK(bench.models.get("oi/eye/model")->values[eye]["second_stage"]["large"] == true);
+      CHECK(bench.models.get("oi/eye/model")->quality["second_stage"][eye]["large"] == true);
     }
   }
 
@@ -741,7 +741,7 @@ TEST_CASE("the second stage on a synthetic eye: what the model leaves is removed
     INFO(r.message);
     REQUIRE(r.ok);
     for (const char* eye : {"left", "right"}) {
-      const Json& stage = bench.models.get("oi/model/eye")->values[eye]["second_stage"];
+      const Json& stage = bench.models.get("oi/eye/model")->values[eye]["second_stage"];
       CHECK(stage["applied"] == false);
       CHECK(stage["why"].get<std::string>().find("too few targets") == 0);
     }
@@ -751,7 +751,7 @@ TEST_CASE("the second stage on a synthetic eye: what the model leaves is removed
     Bench linear;
     linear.settings.set("calibration.gaze.model_fit.second_stage", std::string("linear"));
     REQUIRE(linear.fit("grid", Seen{linear, subject, 1.0}.look_at(calibration_targets(5, 12, 1.0))).ok);
-    CHECK(linear.models.get("oi/model/eye")->values["left"]["second_stage"].contains("per_target"));
+    CHECK(linear.models.get("oi/eye/model")->values["left"]["second_stage"].contains("per_target"));
   }
 }
 
@@ -845,7 +845,7 @@ TEST_CASE("one target doesn't read the iris: the eye's depth is the rig's, whate
     h_seen[iris ? 1 : 0] = gaze[0]->h;
     CHECK(std::abs(gaze[0]->h - 15) > 4);  // the eye taken for 40% bigger than it is: one target can't tell
     // Each eye keeps the typical width, nothing measured of it (PLUGINS-SPEC 8.13).
-    const auto m = bench.models.get("oi/model/eye");
+    const auto m = bench.models.get("oi/eye/model");
     REQUIRE(m);
     for (int e = 0; e < kEyeCount; ++e) {
       Eye3D fitted;
@@ -901,7 +901,7 @@ TEST_CASE("the iris's width: the fits don't read it, the eye model keeps the typ
   // PI, 2026-11-23), by one target or a grid.
   bench.iris_px = 1.05 * iris_width_px(typical.eyes[0]);
   REQUIRE(bench.fit("one_point", typical.look_at(bench, {{0, 0}})).ok);
-  auto m = bench.models.get("oi/model/eye");
+  auto m = bench.models.get("oi/eye/model");
   REQUIRE(m);
   ModelEye left, right;
   REQUIRE(model_eye(m->values["left"], left));
@@ -913,7 +913,7 @@ TEST_CASE("the iris's width: the fits don't read it, the eye model keeps the typ
   // Other calibrations read the eye model's width (one ruler).
   CHECK(iris_width(Models(&bench.models), 0) == left.eye.iris_mm);
   REQUIRE(bench.fit("grid", typical.look_at(bench, calibration_targets(9, 10, 1.0))).ok);
-  m = bench.models.get("oi/model/eye");
+  m = bench.models.get("oi/eye/model");
   ModelEye after;
   REQUIRE(model_eye(m->values["left"], after));
   CHECK(std::isnan(after.eye.iris_px));
@@ -965,7 +965,7 @@ TEST_CASE("a grid fits the eye, the camera where the rig says, and one target re
     const auto r = bench.fit("grid", subject.look_at(bench, calibration_targets(9, 15, 1.0)));
     INFO(r.message);
     REQUIRE(r.ok);
-    const auto model = bench.models.get("oi/model/eye");
+    const auto model = bench.models.get("oi/eye/model");
     REQUIRE(model);
     for (const char* eye : {"left", "right"}) {
       INFO(eye);
@@ -1002,7 +1002,7 @@ TEST_CASE("a grid fits the eye, the camera where the rig says, and one target re
     } else {
       // One target puts the model back where the eye is, keeping what the grid fitted (its size and
       // depth as the priors split them, so seen from 1° further round, a little off).
-      const auto grid_head = bench.models.get("oi/model/head");
+      const auto grid_head = bench.models.get("oi/head/model");
       REQUIRE(grid_head);
       // The head's pose (the fit's priors beside it aside).
       auto pose = [](const Json& head) {
@@ -1021,7 +1021,7 @@ TEST_CASE("a grid fits the eye, the camera where the rig says, and one target re
       INFO(again.message);
       CHECK(again.message.find("drift corrected") == 0);
       CHECK(again.message.find("since the calibration") != std::string::npos);
-      const auto corrected = bench.models.get("oi/model/head");
+      const auto corrected = bench.models.get("oi/head/model");
       REQUIRE(corrected);
       CHECK(pose(corrected->values["at_calibration"]) == calibrated);
       CHECK(corrected->values["at_calibration"]["by"] == "oi.gaze.model_fit: Start calibration");  // the calibration's, kept
@@ -1035,14 +1035,14 @@ TEST_CASE("a grid fits the eye, the camera where the rig says, and one target re
       CHECK(corrected->values["corrections"][0]["slip"].is_null());
       CHECK(again.message.find("the slip step") == std::string::npos);
       CHECK(pose(corrected->values["head"]) != calibrated);
-      CHECK(bench.models.get("oi/model/eye")->by == "oi.gaze.model_fit: Drift correction");
+      CHECK(bench.models.get("oi/eye/model")->by == "oi.gaze.model_fit: Drift correction");
       // One target after one target: the drift is recorded each time (the first had a grid's model to compare
       // with, the second a correction's), the head moved from the calibration's, not from the correction's.
       const auto twice = bench.fit("one_point", slipped.look_at(bench, {{0, 0}}));
       REQUIRE(twice.ok);
-      CHECK(pose(bench.models.get("oi/model/head")->values["at_calibration"]) == calibrated);
-      REQUIRE(bench.models.get("oi/model/head")->values["corrections"].size() == 2);
-      CHECK(bench.models.get("oi/model/eye")->values["drift"].size() == 4);  // two corrections, two eyes
+      CHECK(pose(bench.models.get("oi/head/model")->values["at_calibration"]) == calibrated);
+      REQUIRE(bench.models.get("oi/head/model")->values["corrections"].size() == 2);
+      CHECK(bench.models.get("oi/eye/model")->values["drift"].size() == 4);  // two corrections, two eyes
       CHECK(twice.message.find("since the calibration") != std::string::npos);
     }
   }
@@ -1080,7 +1080,7 @@ TEST_CASE("the eye model on synthetic eyes: one target, then a grid", "[slow]") 
   // Typical values only: the synthetic eye isn't quite a sphere seen from the front (its
   // camera is tilted), so roughly right; the data says it's an average eye.
   look(6, -4, 0.5);
-  CHECK(t.models().get("oi/model/eye")->values["left"]["basis"] == "average");
+  CHECK(t.models().get("oi/eye/model")->values["left"]["basis"] == "average");
 
   const Json started = t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "grid"}});
   CHECK(started["targets"] == 10);  // the 9, and the center again last
@@ -1129,7 +1129,7 @@ TEST_CASE("the eye model on synthetic eyes: one target, then a grid", "[slow]") 
     CHECK(other["from"] == 0);  // another run's: from its start
   }
   // The model's own error at the targets.
-  const auto grid = t.models().get("oi/model/eye");
+  const auto grid = t.models().get("oi/eye/model");
   REQUIRE(grid);
   for (const char* eye : {"left", "right"}) {
     INFO(eye);
@@ -1153,7 +1153,7 @@ TEST_CASE("the eye model on synthetic eyes: one target, then a grid", "[slow]") 
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 10.0));
   INFO(t.calibration_status().dump());
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
-  const auto eye = t.models().get("oi/model/eye");
+  const auto eye = t.models().get("oi/eye/model");
   REQUIRE(eye);
   REQUIRE(eye->values["drift"].size() == 2);  // one per eye
   for (const auto& d : eye->values["drift"]) CHECK(d["error_deg"].get<double>() < 0.3);
@@ -1211,7 +1211,7 @@ TEST_CASE("the eye model's iris width: a run keeps it, and loading the run bring
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
   // The eye model keeps the typical width (the fit doesn't read the iris; the synthetic eyes draw the
   // typical width).
-  const auto eye = t.models().get("oi/model/eye");
+  const auto eye = t.models().get("oi/eye/model");
   REQUIRE(eye);
   INFO(t.calibration_status()["result"]["message"].get<std::string>());
   const double left = model_iris_mm(*eye, 0), right = model_iris_mm(*eye, 1);
@@ -1223,12 +1223,12 @@ TEST_CASE("the eye model's iris width: a run keeps it, and loading the run bring
   CHECK_FALSE(t.calibration_status()["result"].contains("replaced"));  // its models in effect
   // Cleared: the result says its models are no longer in effect.
   t.commands().invoke("models.reset", Json::object());
-  CHECK_FALSE(t.models().get("oi/model/eye"));
+  CHECK_FALSE(t.models().get("oi/eye/model"));
   REQUIRE(t.calibration_status()["result"].contains("replaced"));
   CHECK(t.calibration_status()["result"]["replaced"]["by"].is_null());
   // Loading the run brings its models back, the width with them: in effect again.
   t.commands().invoke("calibration.load", {{"file", run}});
-  CHECK(model_iris_mm(*t.models().get("oi/model/eye"), 0) == left);
+  CHECK(model_iris_mm(*t.models().get("oi/eye/model"), 0) == left);
   CHECK_FALSE(t.calibration_status()["result"].contains("replaced"));
   t.commands().invoke("tracking.stop");
   std::error_code ec;
@@ -1379,7 +1379,7 @@ TEST_CASE("the eye model placed by hand: exact when the globe is put where it is
   INFO(r.message);
   REQUIRE(r.ok);
   CHECK(r.message.find("left looking 8.0° right, 3.0° up on its frame") != std::string::npos);
-  const auto m = bench.models.get("oi/model/eye");
+  const auto m = bench.models.get("oi/eye/model");
   REQUIRE(m);
   CHECK(m->source == "by hand");
   CHECK(m->values["left"]["placed"] == Json::array({"center", "scale", "shape", "kappa"}));
@@ -1457,7 +1457,7 @@ TEST_CASE("the eye model placed by hand with the zero: the camera's direction fr
     const auto r = bench.place(placement_of(eyes, true), bench.sample(pupils_of(eyes, 0, 0)));
     INFO(r.message);
     REQUIRE(r.ok);
-    const auto m = bench.models.get("oi/model/eye");
+    const auto m = bench.models.get("oi/eye/model");
     CHECK(m->values["left"]["placed"].back() == "zero");
     ModelEye read;
     REQUIRE(model_eye(m->values["left"], read));
@@ -1519,7 +1519,7 @@ TEST_CASE("one target after a placement by hand moves the globe and says how far
   INFO(r.message);
   REQUIRE(r.ok);
   for (auto& m : r.models) bench.models.set(m);
-  const auto m = bench.models.get("oi/model/eye");
+  const auto m = bench.models.get("oi/eye/model");
   CHECK(m->values["left"].contains("placed"));  // what the hand set stays, and says so
   CHECK(m->values["left"]["fitted"] == Json::array({"center"}));
   ModelEye read;
@@ -1618,8 +1618,8 @@ TEST_CASE("the eye model on the image, drawn from the model and the gaze given: 
   std::array<EyeModelOnImage, kEyeCount> on_image;
   auto draw = [&](const SampleBlock& sample, int e, const Quaternion& q, EyeInImage& out) {
     return on_image[static_cast<std::size_t>(e)](sample, sample.layout().view_of(static_cast<Eye>(e)), q, rig,
-                                                  bench.models.get(out::ModelEye::kId),
-                                                  bench.models.get(out::ModelHead::kId), true, out);
+                                                  bench.models.get(out::EyeModel::kId),
+                                                  bench.models.get(out::HeadModel::kId), true, out);
   };
   // No model, no gaze: nothing to draw.
   auto s = typical.sample(bench, 0, 0);
@@ -1855,7 +1855,7 @@ TEST_CASE("the eye model placed by hand through the commands, on synthetic eyes"
   t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "by_hand"}});
   t.commands().invoke("calibration.stop");
   CHECK(t.calibration_status()["active"] == false);
-  CHECK_FALSE(t.models().get("oi/model/eye"));
+  CHECK_FALSE(t.models().get("oi/eye/model"));
   // Stopping hides the target: the subject looks at the center again for the frame placed on.
   t.source()->subject()->look_at({0, 0}, kFarAway);
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
@@ -1890,7 +1890,7 @@ TEST_CASE("the eye model placed by hand through the commands, on synthetic eyes"
   INFO(done.dump());
   REQUIRE(done["active"] == false);
   REQUIRE(done["result"]["ok"] == true);
-  const auto m = t.models().get("oi/model/eye");
+  const auto m = t.models().get("oi/eye/model");
   REQUIRE(m);
   CHECK(m->source == "by hand");
   // The run: what was placed, and the zero's images in it.
@@ -1913,7 +1913,7 @@ TEST_CASE("the eye model placed by hand through the commands, on synthetic eyes"
     CHECK_THAT(gaze->h, WithinAbs(6.0, 0.5));
     CHECK_THAT(gaze->v, WithinAbs(-4.0, 0.5));
   }
-  CHECK(t.models().get("oi/model/eye")->values["left"]["basis"] == "by_hand");
+  CHECK(t.models().get("oi/eye/model")->values["left"]["basis"] == "by_hand");
   // Fitted again from the run: the same model.
   const Json refit = t.commands().invoke("calibration.refit", {{"run", run_id}});
   INFO(refit.dump());
@@ -2004,7 +2004,7 @@ TEST_CASE("the second stage on rendered eyes: against the truth between the targ
     const Json result = t.calibration_status()["result"];
     INFO(result.dump());
     REQUIRE(result["ok"] == true);
-    const auto model = t.models().get("oi/model/eye");
+    const auto model = t.models().get("oi/eye/model");
     REQUIRE(model);
     double most = 0;
     for (const char* eye : {"left", "right"}) {
@@ -2068,7 +2068,7 @@ TEST_CASE("a grid on rendered eyes, the iris not read: the typical eye's size, t
 
   // The camera's calibration exact (the rendered eyes'), the eye where the rig puts it: the typical
   // eye's size, the truth's (Le Grand's entrance pupil, 10.4 mm), its typical iris, the truth's gaze.
-  const Json first = t.models().get("oi/model/eye")->to_json();
+  const Json first = t.models().get("oi/eye/model")->to_json();
   std::array<double, kEyeCount> pd{};
   for (int e = 0; e < kEyeCount; ++e) {
     INFO("eye " << e);
@@ -2084,7 +2084,7 @@ TEST_CASE("a grid on rendered eyes, the iris not read: the typical eye's size, t
   const Json refit = t.commands().invoke("calibration.refit", {{"run", run}});
   REQUIRE(refit["ok"] == true);
   for (const auto& m : refit["models"]) {
-    if (m["id"] != "oi/model/eye") continue;
+    if (m["id"] != "oi/eye/model") continue;
     for (int e = 0; e < kEyeCount; ++e) CHECK_THAT(pupil_distance(m, e), WithinAbs(pd[static_cast<std::size_t>(e)], 1e-6));
   }
   WARN("on rendered eyes, the grid's pupil distance " << pd[0] << ", " << pd[1] << " mm (truth 10.4); gaze within " << worst
@@ -2158,16 +2158,16 @@ TEST_CASE("one eye only (PLUGINS-SPEC 20.4): its model fitted from its targets, 
   EyesBench b;
   const auto [both, both_file] = b.run("binocular", "grid", 10);  // the 9, and the center again last
   CHECK(both_file["target_eyes"] == Json(std::vector<std::string>(10, "both")));
-  const auto eye = b.t.models().get("oi/model/eye");
-  const auto head = b.t.models().get("oi/model/head");
+  const auto eye = b.t.models().get("oi/eye/model");
+  const auto head = b.t.models().get("oi/head/model");
   REQUIRE((eye && head));
 
   // The left eye only: fitted again; the right eye's models as they were, in the same head.
   const auto [left, left_file] = b.run("left", "grid", 10);
   CHECK(left_file["target_eyes"] == Json(std::vector<std::string>(10, "left")));
   CHECK(left["message"].get<std::string>().find("right") == std::string::npos);
-  const auto eye_l = b.t.models().get("oi/model/eye");
-  const auto head_l = b.t.models().get("oi/model/head");
+  const auto eye_l = b.t.models().get("oi/eye/model");
+  const auto head_l = b.t.models().get("oi/head/model");
   REQUIRE((eye_l && head_l));
   CHECK(eye_l->fitted_at > eye->fitted_at);
   CHECK(eye_l->values.contains("left"));
@@ -2179,12 +2179,12 @@ TEST_CASE("one eye only (PLUGINS-SPEC 20.4): its model fitted from its targets, 
   // The right eye only, one target: it's placed again, with its drift; the left's as it was.
   const auto [right, right_file] = b.run("right", "one_point", 1);
   CHECK(right_file["target_eyes"] == Json::array({"right"}));
-  const auto eye_r = b.t.models().get("oi/model/eye");
+  const auto eye_r = b.t.models().get("oi/eye/model");
   REQUIRE(eye_r);
   CHECK(eye_r->values["left"] == eye_l->values["left"]);
   REQUIRE(eye_r->values["drift"].size() == 1);
   CHECK(eye_r->values["drift"][0]["group"] == "right");
-  CHECK(b.t.models().get("oi/model/head")->values["left"] == head_l->values["left"]);
+  CHECK(b.t.models().get("oi/head/model")->values["left"] == head_l->values["left"]);
   b.look(-8, 7, 0.3);
 }
 
@@ -2204,7 +2204,7 @@ TEST_CASE(
   }
   CHECK(file["targets"][18] == file["targets"][0]);
   // Both eyes fitted, each on its own 10 targets (all 20, if the other eye's counted).
-  const auto eye = b.t.models().get("oi/model/eye");
+  const auto eye = b.t.models().get("oi/eye/model");
   REQUIRE(eye);
   CHECK(eye->quality["targets"]["left"] == 10);
   CHECK(eye->quality["targets"]["right"] == 10);

@@ -106,8 +106,8 @@ from the frame's row, so they're in the reprocessed session's samples next to Op
 |---|---|---|
 | `oi/eye/reference` (the core's) | ARKit's gaze: left h, v; right h, v; both together h, v (their mean) (degrees, eye in head; h right, v up) | `LeftEyeX/Y`, `RightEyeX/Y` |
 | `oi/head/orientation`, `oi/head/position` | the head's pose | `Head00…33` (ARKit's gravity-aligned world); **not built yet** (see [As built: the import](#as-built-the-import)) |
-| `omlab/blend_shapes` | the 14 eye blend shapes (0 to 1) | `eyeBlinkLeft`… |
-| `omlab/look_at` | ARKit's look-at point (meters, face frame) | `lookAtPoint0/1/2` |
+| `omlab/face/blend_shapes` | the 14 eye blend shapes (0 to 1) | `eyeBlinkLeft`… |
+| `omlab/gaze/look_at` | ARKit's look-at point (meters, face frame) | `lookAtPoint0/1/2` |
 | `oi/target` (the core's) | where the target the subject should look at is: h, v (Fick degrees from straight ahead, h right, v up, as the calibration's targets and gaze are), or none | the demos' `trial` messages (the position, or Pursuit's formula at that time), turned from the app's own: it puts a target at d·tan(x°) across and d·tan(y°) along from the screen's center, each axis on its own, so h = x° and v = atan(tan y° · cos x°) [D525](../decisions/525-radians-point-px-target-roll.md); none between trials |
 
 - **The messages** are replayed at their frames as a recording's are (SPEC 16.2): shown as it plays,
@@ -207,8 +207,8 @@ screen (or an iPad).
   it (OpenCV on macOS takes whole milliseconds, rounded down); reading on checks each frame's time.
 - **Outputs:** `oi/eye/reference` (ARKit's gaze: its left-eye angle follows its look-out minus
   look-in blend shapes with r = -1.00, and up minus down with r = +1.00, so the signs are right,
-  and ARKit's angles are computed from its blend shapes), `oi/target`, `omlab/blend_shapes`,
-  `omlab/look_at`. **Not the head's pose yet:** ARKit's camera frame turns with the phone's
+  and ARKit's angles are computed from its blend shapes), `oi/target`, `omlab/face/blend_shapes`,
+  `omlab/gaze/look_at`. **Not the head's pose yet:** ARKit's camera frame turns with the phone's
   orientation, which the recording doesn't say (the video's rotation does); to come.
 
 ### As built: the teacher

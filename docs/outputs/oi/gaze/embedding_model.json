@@ -1,5 +1,5 @@
 {
-  "id": "oi/model/gaze_embedding",
+  "id": "oi/gaze/embedding_model",
   "name": "Gaze from the eye embedding (model)",
   "kind": "model",
   "status": "draft",

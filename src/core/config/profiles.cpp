@@ -113,13 +113,16 @@ std::vector<std::string> validate_profile(const nlohmann::json& p) {
     problems.emplace_back("missing \"openiris2_profile\" (format version)");
   } else if (p["openiris2_profile"] != kProfileVersion) {
     // What an earlier version had that this one does not read (nothing is converted, D63).
-    const bool v1 = p["openiris2_profile"] == 1, v2 = p["openiris2_profile"] == 2;
+    const bool v1 = p["openiris2_profile"] == 1, v2 = p["openiris2_profile"] == 2, v3 = p["openiris2_profile"] == 3;
     problems.emplace_back("\"openiris2_profile\" is " + p["openiris2_profile"].dump() + ": this build reads version " +
                           std::to_string(kProfileVersion) +
-                          (v1 || v2 ? ", where a component's ID is <who>.<family>.<method> and its settings follow it (PLUGINS-SPEC 25); "
-                                      "an earlier profile names its steps and their settings another way and isn't read: make it again"
+                          (v1 || v2 || v3 ? ", where an output's ID is <library>/<family>/<what> (PLUGINS-SPEC 25); an earlier profile "
+                                            "names the outputs its steps read and its recordings keep another way and isn't read: make it again"
+                                          : "") +
+                          (v1 || v2 ? ". From version 3 a component's ID is <who>.<family>.<method> and its settings follow it; "
+                                      "an earlier profile names its steps and their settings another way"
                                     : "") +
-                          (v1 ? ". Version 3 also has the rig (the cameras' places, the lights) in the frame x forward, y right, z down; "
+                          (v1 ? ". From version 2 the rig (the cameras' places, the lights) is in the frame x forward, y right, z down; "
                                 "a version 1 profile has it in the earlier frame (y left, z up): make the rig again"
                               : ""));
   }

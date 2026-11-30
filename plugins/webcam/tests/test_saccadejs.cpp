@@ -157,7 +157,7 @@ TEST_CASE("webcam.eyes.saccadejs turns a face photo into 128 numbers and a usabi
   REQUIRE(face);
   REQUIRE(eyes);
   Declarations source(settings, "source.test.", "source", 0);  // the camera that sees the face
-  (void)source.provide<out::FrameFace>();
+  (void)source.provide<out::ImageFace>();
   Declarations fd(settings, "pipeline.webcam.face.mediapipe.", "webcam.face.mediapipe", 1);
   face->declare(fd);
   Declarations ed(settings, "pipeline.webcam.eyes.saccadejs.", "webcam.eyes.saccadejs", 2);
@@ -170,8 +170,8 @@ TEST_CASE("webcam.eyes.saccadejs turns a face photo into 128 numbers and a usabi
     FrameSetContext context{.set = set, .settings = *snap, .sample = *sample};
     face->process(context);
   }
-  REQUIRE(sample->read<out::face::Landmarks>().good());
-  REQUIRE(sample->read<out::face::Landmarks>()->points.count == 468);
+  REQUIRE(sample->read<out::mediapipe::FaceLandmarks>().good());
+  REQUIRE(sample->read<out::mediapipe::FaceLandmarks>()->points.count == 468);
   {
     FrameSetContext context{.set = set, .settings = *snap, .sample = *sample};
     eyes->process(context);
@@ -277,7 +277,7 @@ TEST_CASE("webcam.gaze.model_fit learns a map from embeddings to the screen, che
   REQUIRE(r.ok);
   REQUIRE(r.models.size() == 1);
   const Model& m = r.models[0];
-  REQUIRE(m.id == "oi/model/gaze_embedding");
+  REQUIRE(m.id == "oi/gaze/embedding_model");
   REQUIRE(m.values["inputs"][0]["output"] == "oi/eyes/embedding");
   REQUIRE(m.quality["both_left_out_deg"].get<double>() < 1.0);
   models.set(m);
@@ -303,7 +303,7 @@ TEST_CASE("webcam.gaze.model_fit: one target needs a grid first (PLUGINS-SPEC 8.
       if (proc["id"] != "one_point") continue;
       seen = true;
       CHECK(proc["ready"] == false);
-      CHECK(proc["needs_model"] == "oi/model/gaze_embedding");
+      CHECK(proc["needs_model"] == "oi/gaze/embedding_model");
       CHECK(proc["needs"].get<std::string>().find("Start calibration first (13 targets)") != std::string::npos);
     }
   }

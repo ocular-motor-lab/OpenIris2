@@ -241,7 +241,7 @@ TEST_CASE("the interface works out where the model puts each light's glint, as t
       if (view < 0) continue;
       ++frames;
       GlintPlaces places;
-      if (!places_of[static_cast<std::size_t>(view)](*sample, view, *settings, settings->rig_ptr(), t.models().get("oi/model/eye"), t.models().get("oi/model/head"), places)) continue;
+      if (!places_of[static_cast<std::size_t>(view)](*sample, view, *settings, settings->rig_ptr(), t.models().get("oi/eye/model"), t.models().get("oi/head/model"), places)) continue;
       ++with_places;
       CHECK(places.mm_per_px > 0);
       const auto g = sample->read<out::Glints>(view);

@@ -37,7 +37,7 @@ TEST_CASE("the core outputs components name are defined in docs/outputs/") {
     for (const char* side : {"inputs", "outputs"}) {
       for (const auto& port : p[side]) {
         const std::string id = port["id"];
-        if (id.rfind("oi/", 0) != 0) continue;  // images, frames, events, views
+        if (id.rfind("oi/", 0) != 0) continue;  // another library's (a plugin's, MediaPipe's), or an event's type
         INFO(p["id"].get<std::string>() << " " << side << " " << id);
         REQUIRE(fs::exists(outputs / (id + ".json")));
       }
@@ -79,14 +79,14 @@ TEST_CASE("a source describes what it produces, from what each camera sees") {
   REQUIRE(c["cameras"].size() == 2);
   std::vector<std::string> ids;
   for (const auto& o : c["outputs"]) ids.push_back(o["id"]);
-  CHECK(ids == std::vector<std::string>{"image"});
+  CHECK(ids == std::vector<std::string>{"oi/image/eye"});
   // A camera set to see the face gives its whole frame; one that sees nothing gives nothing.
   t.commands().invoke("settings.set", {{"path", "rig.camera0.sees"}, {"value", "face"}});
   t.commands().invoke("settings.set", {{"path", "rig.camera1.sees"}, {"value", "nothing"}});
   c = t.source_contract();
   ids.clear();
   for (const auto& o : c["outputs"]) ids.push_back(o["id"]);
-  CHECK(ids == std::vector<std::string>{"frame/face"});
+  CHECK(ids == std::vector<std::string>{"oi/image/face"});
 }
 
 TEST_CASE("settings that are one thing are declared as groups; numbers that name something are typed (UI-SPEC 13.3)") {
@@ -155,32 +155,32 @@ TEST_CASE("models: a step fits a model as an output and reads one as an input, n
     }
     return false;
   };
-  CHECK(required("oi.pupil.centroid", "oi/model/eye") == false);  // else the settings' pixel size
-  CHECK(required("oi.head.sensor", "oi/model/head_reference") == false);  // else the tracker as it reads
-  CHECK_FALSE(required("oi.gaze.pupil_fit", "oi/model/eye").has_value());  // the head model has the places
-  CHECK(required("oi.head.fixed", "oi/model/head") == false);     // else level at the origin
-  CHECK(required("oi.head.slip", "oi/model/head") == true);       // where the calibration found the eyes
-  CHECK(required("oi.head.slip", "oi/model/eye") == true);        // where each eye's center was then
+  CHECK(required("oi.pupil.centroid", "oi/eye/model") == false);  // else the settings' pixel size
+  CHECK(required("oi.head.sensor", "oi/head/reference") == false);  // else the tracker as it reads
+  CHECK_FALSE(required("oi.gaze.pupil_fit", "oi/eye/model").has_value());  // the head model has the places
+  CHECK(required("oi.head.fixed", "oi/head/model") == false);     // else level at the origin
+  CHECK(required("oi.head.slip", "oi/head/model") == true);       // where the calibration found the eyes
+  CHECK(required("oi.head.slip", "oi/eye/model") == true);        // where each eye's center was then
   CHECK(required("oi.head.slip", "oi/pupil/center") == true);     // each eye's center from the pupil and the first glint
   CHECK(required("oi.head.slip", "oi/glints") == true);
   CHECK(required("oi.head.slip", "oi/eye/center") == false);      // unless a step gives it (the DPI plugin's)
-  CHECK(required("oi.gaze.pupil_fit", "oi/model/head") == false);     // else a typical head's places
-  CHECK(required("oi.torsion.iris", "oi/model/torsion_reference") == false);  // else not measured
+  CHECK(required("oi.gaze.pupil_fit", "oi/head/model") == false);     // else a typical head's places
+  CHECK(required("oi.torsion.iris", "oi/torsion/reference") == false);  // else not measured
   // What a step fits is its output, not an input of its own.
-  CHECK(fits("oi.gaze.pupil_fit", "oi/model/gaze_pupil"));
-  CHECK_FALSE(required("oi.gaze.pupil_fit", "oi/model/gaze_pupil").has_value());
-  CHECK(fits("oi.gaze.model_fit", "oi/model/eye"));
-  CHECK(fits("oi.head.reference_fit", "oi/model/head_reference"));
-  CHECK(fits("oi.gaze.model_fit", "oi/model/head"));
-  CHECK(fits("oi.gaze.model_fit", "oi/model/torsion_reference"));
+  CHECK(fits("oi.gaze.pupil_fit", "oi/gaze/pupil_model"));
+  CHECK_FALSE(required("oi.gaze.pupil_fit", "oi/gaze/pupil_model").has_value());
+  CHECK(fits("oi.gaze.model_fit", "oi/eye/model"));
+  CHECK(fits("oi.head.reference_fit", "oi/head/reference"));
+  CHECK(fits("oi.gaze.model_fit", "oi/head/model"));
+  CHECK(fits("oi.gaze.model_fit", "oi/torsion/reference"));
 }
 
 TEST_CASE("models: a step that reads one is connected to the step that fits it, which runs later") {
   Tracker t;
   REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
   const Json steps = t.pipeline_list()["steps"];
-  CHECK(steps["oi.pupil.centroid"]["inputs"]["oi/model/eye"]["from"] == "oi.gaze.model_fit");
-  CHECK(steps["oi.torsion.iris"]["inputs"]["oi/model/torsion_reference"]["from"] == "oi.gaze.model_fit");
+  CHECK(steps["oi.pupil.centroid"]["inputs"]["oi/eye/model"]["from"] == "oi.gaze.model_fit");
+  CHECK(steps["oi.torsion.iris"]["inputs"]["oi/torsion/reference"]["from"] == "oi.gaze.model_fit");
 }
 
 TEST_CASE("overlays: each mark draws a field of an output its step gives, of a type it can draw") {
@@ -297,10 +297,10 @@ TEST_CASE("overlays: each mark draws a field of an output its step gives, of a t
   CHECK(to_json(OverlayMark{.kind = OverlayMark::Kind::Spot, .output = "dpi/p4", .field = "position", .size = "size",
                             .color = 0xFF5FD7FFu, .label = "P4"}) ==
         Json{{"mark", "spot"}, {"output", "dpi/p4"}, {"field", "position"}, {"size", "size"}, {"color", "#FF5FD7FF"}, {"label", "P4"}});
-  CHECK(to_json(OverlayMark{.kind = OverlayMark::Kind::Outline, .output = "face/detection", .field = "outline",
+  CHECK(to_json(OverlayMark{.kind = OverlayMark::Kind::Outline, .output = "mediapipe/face/detection", .field = "outline",
                             .color = 0x34D399DCu, .label = "Face", .value = "score", .camera = "camera",
                             .missing = "No face"}) == Json{{"mark", "outline"},
-                                                           {"output", "face/detection"},
+                                                           {"output", "mediapipe/face/detection"},
                                                            {"field", "outline"},
                                                            {"color", "#34D399DC"},
                                                            {"label", "Face"},

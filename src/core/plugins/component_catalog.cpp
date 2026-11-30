@@ -151,7 +151,7 @@ Json component_kinds() {
         "in the order it lists them."},
        {"developer",
         "FrameSetStage, scope frame set (PLUGINS-SPEC 4.2): process(FrameSet&, settings, SampleBlock&) on the live "
-        "thread, before the eye stages. It may set each view's region (set.eyes: the `views` it gives) and writes "
+        "thread, before the eye stages. It may set each view's region (set.eyes: the `oi/eyes/regions` it gives) and writes "
         "its outputs, per frame or per view, through its handles. One instance per run: it may keep state across "
         "frames; reset() when tracking starts and when the samples jump (a seek)."}},
       {{"kind", "eye_stage"},
@@ -176,7 +176,7 @@ Json component_kinds() {
         "targets, look straight ahead). Once fitted, applied to every sample as it's tracked."},
        {"developer",
         "Calibration (PLUGINS-SPEC 8): its procedures show targets while the core collects tagged samples; "
-        "fit() makes models (oi/model/…), kept in the model store; apply() runs on every sample on the live "
+        "fit() makes models (outputs of kind model: oi/eye/model), kept in the model store; apply() runs on every sample on the live "
         "thread, after the eye stages, reading the models in effect and writing calibrated outputs."}},
       {{"kind", "analysis"},
        {"name", "Analysis"},
@@ -213,8 +213,7 @@ void describe_kind(const Registry& registry, const std::string& id, Json& all) {
     // The families of what it gives (PLUGINS-SPEC 25.7): for people; a component gives outputs of any family.
     Json gives = Json::array();
     for (const auto& o : d.declaration().provides) {
-      const std::string family = output_family(o.def->id);
-      if (FamilyRegistry::instance().declared_by(family).empty()) continue;  // an ID from before the families (the outputs' renames, D545)
+      const std::string family = output_family(o.def->id);  // a declared one: an output is refused otherwise (PLUGINS-SPEC 25.7)
       if (std::find(gives.begin(), gives.end(), family) == gives.end()) gives.push_back(family);
     }
     j["gives_families"] = std::move(gives);

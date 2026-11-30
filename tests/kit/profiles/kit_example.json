@@ -1,5 +1,5 @@
 {
-  "openiris2_profile": 3,
+  "openiris2_profile": 4,
   "name": "Kit example",
   "description": "Synthetic eyes and the plugin kit's example step (tests/kit, PLUGINS-SPEC 22.4).",
   "source": {"type": "synthetic"},

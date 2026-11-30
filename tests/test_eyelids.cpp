@@ -189,7 +189,7 @@ TEST_CASE("oi.eyelids.edges on the sample videos, on their eye models: the lids 
   if (!video_files_supported() || files.size() < 2) SKIP("needs OpenCV and the sample videos");
   Tracker t;
   REQUIRE(t.load_profile("Demo video").empty());  // with the eye models
-  REQUIRE(t.models().get("oi/model/eye"));
+  REQUIRE(t.models().get("oi/eye/model"));
   t.use_source(make_video_source(files, false));  // played once, every frame
   t.add_step("oi.eyelids.edges");
   REQUIRE(t.plugin_problems().empty());
@@ -288,7 +288,7 @@ TEST_CASE("oi.eyelids.edges: what it costs per frame and view on the eye model, 
   t.use_source(make_video_source(files, false));
   t.add_step("oi.test.timed_eyelids");
   REQUIRE(t.plugin_problems().empty());
-  REQUIRE(t.models().get("oi/model/eye"));  // the profile's
+  REQUIRE(t.models().get("oi/eye/model"));  // the profile's
   t.start(Pacing::AsFastAsPossible);
   REQUIRE(t.wait_until_finished(120.0));
   t.stop();

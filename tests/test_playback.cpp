@@ -117,7 +117,7 @@ std::string record_session(const fs::path& data) {
   t.commands().invoke("tracking.start");
   // Calibrated first: nothing changes a model while recording (PLUGINS-SPEC 8.7, decision 2).
   t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "one_point"}});
-  REQUIRE(wait_for([&] { return t.models().get("oi/model/eye") != nullptr && !t.calibration_status().value("active", true); }, 10.0));
+  REQUIRE(wait_for([&] { return t.models().get("oi/eye/model") != nullptr && !t.calibration_status().value("active", true); }, 10.0));
   const std::string folder = t.commands().invoke("recording.start", {{"name", "orig"}}).at("folder").get<std::string>();
   REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > 60; }, 5.0));
   t.commands().invoke("event.add", {{"message", "stimulus on"}});
@@ -247,7 +247,7 @@ TEST_CASE("playback: a recording keeps the models it started with, for every fra
   REQUIRE_FALSE(session.initial.models.empty());
   bool eye = false;
   for (const auto& m : session.initial.models) {
-    if (m.id == "oi/model/eye") {
+    if (m.id == "oi/eye/model") {
       eye = true;
       CHECK(m.by.rfind("oi.gaze.model_fit", 0) == 0);
     }
@@ -278,7 +278,7 @@ TEST_CASE("reprocessing a recording with another stage: a complete new session, 
   REQUIRE(t.playback()["kind"] == "recording");
   REQUIRE(t.source()->capabilities().seekable);
   // Its model is the recording's: the one it started with.
-  CHECK(t.models().get("oi/model/eye"));
+  CHECK(t.models().get("oi/eye/model"));
   // A different stage: no glints; and a step that gives the eyelids (a new output).
   t.remove_step("oi.glints.blob");
   (void)t.add_step("oi.eyelids.edges");
@@ -292,7 +292,7 @@ TEST_CASE("reprocessing a recording with another stage: a complete new session, 
   REQUIRE_THROWS_AS(t.commands().invoke("playback.pause"), CommandError);
   REQUIRE(t.wait_until_finished(30.0 * time_scale()));
   // The recording's model is in effect throughout, as it was.
-  REQUIRE(t.models().get("oi/model/eye"));
+  REQUIRE(t.models().get("oi/eye/model"));
   t.commands().invoke("tracking.stop");
   REQUIRE(t.state() == State::Idle);
   // Afterwards the file plays again, scrollable.
@@ -348,11 +348,11 @@ TEST_CASE("reprocessing a recording with another stage: a complete new session, 
   CHECK(from["recorded_by"] == original_side["software"]["build"]);
   CHECK(from["outputs_not_reproduced"].dump().find("oi/glints") != std::string::npos);
   CHECK(from["outputs_new"].dump().find("oi/eyelids/opening") != std::string::npos);
-  CHECK(from["models_from_recording"].dump().find("oi/model/eye") != std::string::npos);
+  CHECK(from["models_from_recording"].dump().find("oi/eye/model") != std::string::npos);
   CHECK(from.contains("note"));  // other stages than the model was fitted on
   // The models it used are its own calibration record's, as the recording's was.
   const Json record = read_calibration_record(fs::path(out) / side["calibration_record"]["file"].get<std::string>());
-  CHECK(record["models"].dump().find("oi/model/eye") != std::string::npos);
+  CHECK(record["models"].dump().find("oi/eye/model") != std::string::npos);
 
   // The events: the messages at their original frames.
   const auto orig_log = read_jsonl(fs::path(folder) / (name + "_log.jsonl"));
@@ -597,7 +597,7 @@ TEST_CASE("playback replays the recording's events at their frames, again after 
   REQUIRE(t.wait_until_finished(30.0 * time_scale()));
   t.stop();
   CHECK(seen.load() == 1);
-  CHECK(t.models().get("oi/model/eye"));
+  CHECK(t.models().get("oi/eye/model"));
   // Back before the message: the recording's models are still there, for every frame.
   t.commands().invoke("tracking.start");
   t.commands().invoke("playback.pause");
@@ -607,7 +607,7 @@ TEST_CASE("playback replays the recording's events at their frames, again after 
       auto s = t.latest_sample();
       return s && s->info.source_position == at;
     }, 5.0));
-    CHECK(t.models().get("oi/model/eye"));
+    CHECK(t.models().get("oi/eye/model"));
   }
   t.commands().invoke("tracking.stop");
   remove_folder(data);
@@ -1269,15 +1269,15 @@ TEST_CASE("one target on a recording, playing or paused, held for every frame, t
     auto s = t.latest_sample();
     return s && s->info.source_position == 5;
   }, 5.0));
-  t.commands().invoke("models.reset", {{"id", "oi/model/eye"}});
-  REQUIRE_FALSE(t.models().get("oi/model/eye"));
+  t.commands().invoke("models.reset", {{"id", "oi/eye/model"}});
+  REQUIRE_FALSE(t.models().get("oi/eye/model"));
   // Paused: the frame on screen.
   t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "one_point"}});
   REQUIRE(wait_for([&] { return !t.calibration_status().value("active", true); }, 10.0));
   INFO(t.calibration_status().dump());
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
   CHECK(t.calibration_status()["result"]["samples"] == 1);
-  const auto mine = t.models().get("oi/model/eye");
+  const auto mine = t.models().get("oi/eye/model");
   REQUIRE(mine);
   const double fitted_at = mine->fitted_at;
   // Jumps don't bring the recording's models back over it: it holds for every frame.
@@ -1287,7 +1287,7 @@ TEST_CASE("one target on a recording, playing or paused, held for every frame, t
       auto s = t.latest_sample();
       return s && s->info.source_position == at;
     }, 5.0));
-    const auto now_in_effect = t.models().get("oi/model/eye");
+    const auto now_in_effect = t.models().get("oi/eye/model");
     REQUIRE(now_in_effect);
     CHECK(now_in_effect->fitted_at == fitted_at);
   }
@@ -1376,7 +1376,7 @@ TEST_CASE("N targets on a recording's fixations: each target typed in where the 
   INFO(st.dump());
   CHECK(st["active"] == false);
   REQUIRE(st["result"]["ok"] == true);
-  const auto eye = t.models().get("oi/model/eye");
+  const auto eye = t.models().get("oi/eye/model");
   REQUIRE(eye);
   for (const char* e : {"left", "right"}) {
     INFO(e);

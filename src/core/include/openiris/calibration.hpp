@@ -6,7 +6,7 @@
 //     the target, and at the end hands them to the component's fit(), which writes models;
 //   - apply(), on every sample, on the live thread: measures plus the models in effect give
 //     calibrated data (gaze in degrees, the head relative to its reference).
-// Models are small, named and separate (oi/model/gaze_pupil, oi/model/head), each with where
+// Models are small, named and separate (oi/gaze/pupil_model, oi/head/model), each with where
 // it came from (default, fitted, loaded) and how good the fit was. A model is an output of the step
 // that fits it (one per profile) and an input of the steps that read it, connected as any input
 // (PLUGINS-SPEC 3.3); a step reads the last one fitted, so a model never makes a loop.
@@ -41,7 +41,7 @@
 namespace oi {
 
 struct Model;
-/// An eye's place from the head model's values (`oi/model/head`, each eye's `place_mm`), if it has
+/// An eye's place from the head model's values (`oi/head/model`, each eye's `place_mm`), if it has
 /// one: where its last calibration found the eye.
 bool model_eye_place(const nlohmann::json& head_model_values, int eye, Vec3& place);
 /// The eyes' places: where the head model has them (PLUGINS-SPEC 8.14), else a typical head's.
@@ -51,7 +51,7 @@ bool model_eye_place(const nlohmann::json& head_model_values, int eye, Vec3& pla
 
 /// A model (PLUGINS-SPEC 8.2): parameters that change only when something fits them.
 struct Model {
-  std::string id;               ///< "oi/model/gaze_pupil"
+  std::string id;               ///< "oi/gaze/pupil_model"
   std::string source;           ///< "fitted", "by hand", "reference" (a head tracker's rest), "loaded"
   std::string by;               ///< "oi.gaze.pupil_fit: Start calibration"
   double fitted_at = kNaN;      ///< Host time (now() clock) when it was fitted.

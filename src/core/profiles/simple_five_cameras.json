@@ -1,5 +1,5 @@
 {
-  "openiris2_profile": 3,
+  "openiris2_profile": 4,
   "name": "Simple synthetic eyes, five cameras, 500 Hz",
   "description": "The five cameras on a bar 50 cm away and 15° below the eyes, as \"Realistic synthetic eyes, five cameras\", drawn by the simple model at 500 Hz: flat shapes from the same eyes, lids, lights and truth (the pupil projected straight, no cornea), fast enough to run every camera live. Six views, each tracked on its own.",
   "source": {

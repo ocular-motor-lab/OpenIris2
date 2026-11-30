@@ -183,8 +183,8 @@ std::string column_safe(const std::string& step);
 /// its ID: a wildcard doesn't carry it.
 class SampleTable {
  public:
-  /// `view_corners`: a stage gives the views (a face stage): their corners get columns too,
-  /// when "views" is on the record list.
+  /// `view_corners`: a stage gives the eyes' regions (a face stage): their corners get columns too,
+  /// when "oi/eyes/regions" is on the record list.
   SampleTable(const SampleLayout& layout, const std::vector<std::string>& record_list, const nlohmann::json& settings,
               bool view_corners = false);
 
@@ -282,7 +282,7 @@ struct RecorderConfig {
   std::vector<std::string> outputs = {"*"};
   /// How the samples are laid out: the profile's outputs (only produced outputs have columns).
   SampleLayoutPtr layout;
-  bool view_corners = false;  ///< A stage gives the views: record their corners (with "views" listed).
+  bool view_corners = false;  ///< A stage gives the eyes' regions: record their corners (with "oi/eyes/regions" listed).
   /// Offline (as fast as possible): a full queue makes the caller wait instead of dropping, so
   /// nothing is lost when processing outruns the disk.
   bool wait_for_room = false;

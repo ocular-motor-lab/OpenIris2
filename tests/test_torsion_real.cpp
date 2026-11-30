@@ -83,7 +83,7 @@ TEST_CASE("torsion on the demo videos: the two eyes agree", "[slow]") {
   // The eye models first: the iris is read through them.
   t.commands().invoke("calibration.load",
                       {{"file", (fs::path(files[0]).parent_path() / kDemoEyeModels).string()}});
-  REQUIRE(t.models().get("oi/model/eye"));
+  REQUIRE(t.models().get("oi/eye/model"));
   set_steady_reference(t);
   struct Row {
     std::int64_t frame = 0;
@@ -116,7 +116,7 @@ TEST_CASE("torsion on the demo videos: the two eyes agree", "[slow]") {
   t.start(Pacing::AsFastAsPossible);
   REQUIRE(t.wait_until_finished(300.0));
   t.stop();
-  REQUIRE(t.models().get("oi/model/torsion_reference")->values["left"].contains("pattern"));
+  REQUIRE(t.models().get("oi/torsion/reference")->values["left"].contains("pattern"));
   std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.frame < b.frame; });
   if (const char* out = std::getenv("OI_TORSION_OUT")) {
     std::FILE* f = std::fopen(out, "w");
@@ -183,8 +183,8 @@ TEST_CASE("torsion on the demo videos: the Demo video profile loads its referenc
   const auto problems = t.load_profile("Demo video");
   INFO((problems.empty() ? std::string() : problems[0]));
   CHECK(problems.empty());
-  REQUIRE(t.models().get("oi/model/eye"));
-  const auto ref = t.models().get("oi/model/torsion_reference");
+  REQUIRE(t.models().get("oi/eye/model"));
+  const auto ref = t.models().get("oi/torsion/reference");
   REQUIRE(ref);
   CHECK(ref->source == "loaded");
   CHECK(ref->values["left"].contains("pattern"));
@@ -242,11 +242,11 @@ TEST_CASE("torsion on the demo videos: their calibration, made again", "[.demo-c
   // the new one would start from.
   t.commands().invoke("models.reset", Json::object());
   t.commands().invoke("calibration.load", {{"file", (fs::path(files[0]).parent_path() / kDemoEyeModels).string()}});
-  REQUIRE(t.models().get("oi/model/eye"));
-  REQUIRE_FALSE(t.models().get("oi/model/eye")->run.empty());  // loaded with the run that fitted it
+  REQUIRE(t.models().get("oi/eye/model"));
+  REQUIRE_FALSE(t.models().get("oi/eye/model")->run.empty());  // loaded with the run that fitted it
   t.commands().invoke("playback.videos", {{"files", files}, {"loop", false}});
   set_steady_reference(t);
-  const auto ref = t.models().get("oi/model/torsion_reference");
+  const auto ref = t.models().get("oi/torsion/reference");
   REQUIRE(ref);
   REQUIRE(ref->values["left"].contains("pattern"));
   REQUIRE(ref->values["right"].contains("pattern"));
