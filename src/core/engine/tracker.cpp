@@ -4856,8 +4856,8 @@ void Tracker::sync_loop() {
   const std::vector<CameraInfo> infos = camera_infos();
   // The set's time (SPEC 9.5): the mean of the cameras' own times, each from its zero (the source's first set). The cameras' epochs
   // cancel, so no camera's clock is more right than another's. The frames of a set must have been taken within a camera period of
-  // each other (the engine pairs them by frame number: the source has to deliver them so); it says when they weren't, and corrects
-  // nothing.
+  // each other (the engine pairs them by frame number: the source has to deliver them so); it says when they weren't, allowing for
+  // the cameras' clocks drifting apart slowly (clock_lag), and corrects nothing.
   TimeZero zero;
   bool have_zero = false;
   double period = 0;  // the longest camera period
@@ -4866,6 +4866,16 @@ void Tracker::sync_loop() {
   }
   std::uint64_t spread_sets = 0;  // sets in this second whose frames were more than a period apart, and how far at worst
   double spread_worst = 0;
+  // Each camera's clock against the first camera's: its time less the first camera's, followed over about kDriftSeconds.
+  // The cameras' clocks run at rates of their own (a few parts per million apart: 7 ppm on two Blackfly S, 9 ms in 20 minutes), so
+  // frames taken together drift apart on them steadily; a frame is out of step when it is more than a period from where its
+  // camera's clock has drifted to, not from the first camera's time. Following lags a steady drift by its rate times kDriftSeconds:
+  // a second allows drift up to a period per second (1000 ppm at 1 kHz), far beyond real clocks', and a frame a period off is still
+  // seen at once. A set that is out of step doesn't move the estimate, so a camera that stays out (a follower a trigger behind) is
+  // said every second. NaN: not seen yet.
+  constexpr double kDriftSeconds = 1.0;
+  std::array<double, kMaxCameras> clock_lag{};
+  clock_lag.fill(std::numeric_limits<double>::quiet_NaN());
   std::uint32_t face_cameras = 0;  // which cameras see the face, for face steps
   auto refresh_regions = [&] {
     const auto fresh = views();
@@ -4972,22 +4982,38 @@ void Tracker::sync_loop() {
           time_zero_ = zero;
         }
         {
-          double sum = 0, lowest = std::numeric_limits<double>::infinity(), highest = -lowest;
+          double sum = 0;
           int given = 0;
           for (int c = 0; c < n; ++c) {
             const auto k = static_cast<std::size_t>(c);
             const double t = set.frames[k]->info().hw_timestamp - zero.camera[k];
             if (!std::isfinite(t)) continue;
             sum += t;
-            lowest = std::min(lowest, t);
-            highest = std::max(highest, t);
             ++given;
           }
           set.time = given > 0 ? sum / given : std::numeric_limits<double>::quiet_NaN();
           clock_fit_.add(set.time, set.arrival_time());  // the engine's clock against the set time (the one conversion for other programs)
-          if (given > 1 && period > 0 && highest - lowest > period) {
-            ++spread_sets;
-            spread_worst = std::max(spread_worst, highest - lowest);
+          // In step: each camera's frame within a period of where its clock has drifted to against the first camera's (clock_lag).
+          const double first = n > 1 ? set.frames[0]->info().hw_timestamp - zero.camera[0] : std::numeric_limits<double>::quiet_NaN();
+          if (given > 1 && period > 0 && std::isfinite(first)) {
+            const double follow = std::min(1.0, period / kDriftSeconds);
+            double out = 0;
+            for (int c = 1; c < n; ++c) {
+              const auto k = static_cast<std::size_t>(c);
+              const double lag = set.frames[k]->info().hw_timestamp - zero.camera[k] - first;
+              if (!std::isfinite(lag)) continue;
+              if (!std::isfinite(clock_lag[k])) clock_lag[k] = lag;
+              const double off = std::abs(lag - clock_lag[k]);
+              if (off > period) {
+                out = std::max(out, off);
+              } else {
+                clock_lag[k] += follow * (lag - clock_lag[k]);
+              }
+            }
+            if (out > 0) {
+              ++spread_sets;
+              spread_worst = std::max(spread_worst, out);
+            }
           }
         }
         framesets_.fetch_add(1, std::memory_order_relaxed);
@@ -5041,10 +5067,10 @@ void Tracker::sync_loop() {
       if (const double t = now(); t >= next_drop_check) {
         next_drop_check = t + 1.0;
         if (spread_sets > 0) {
-          char text[200];
+          char text[320];
           std::snprintf(text, sizeof text,
-                        "%llu frame sets had frames taken more than a camera period (%.1f ms) apart, up to %.1f ms: the cameras are not in step "
-                        "(a set's time is the mean of its cameras', not corrected)",
+                        "%llu frame sets had a frame more than a camera period (%.1f ms) from its partners, up to %.1f ms, beyond the "
+                        "cameras' clocks' slow drift: the cameras are not in step (a set's time is the mean of its cameras', not corrected)",
                         static_cast<unsigned long long>(spread_sets), period * 1000, spread_worst * 1000);
           Event e;
           e.host_time = t;
