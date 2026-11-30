@@ -313,7 +313,7 @@ TEST_CASE("plugins: a recording made with a plugin that's now off still plays ba
   {
     Tracker t;
     t.commands().invoke("playback.open", {{"path", folder}});
-    REQUIRE(t.playback()["kind"] == "recording");
+    REQUIRE(t.playback()["kind"] == "oi.cameras.recording");
     // Its own analysis needs the events plugin: listed, marked as needing it. Loaded, its steps are
     // kept but not run, and it doesn't start until they're removed or replaced (PLUGINS-SPEC 21.4).
     const auto list = t.profiles();

@@ -112,7 +112,7 @@ struct RenderedEyeParams {
   RenderedSetup setup = RenderedSetup::Goggles;
   RenderedLights lights = RenderedLights::One;
   double noise = 2.0;   ///< Sensor noise, gray levels (standard deviation).
-  double blur = 0.5;    ///< The optics' blur, Gaussian σ in px (0: none); simple: only the small reflections'.
+  double optics_blur = 0.5;  ///< The optics' blur, Gaussian σ in px (0: none); simple: only the small reflections'.
   int samples = 4;      ///< Rays per side of a pixel at edges (ray traced).
   int threads = 0;      ///< 0: all cores (ray traced; simple draws each camera on its own thread).
   double motion = 1.0;  ///< Scale of the eye movements; 0 keeps the eyes still.

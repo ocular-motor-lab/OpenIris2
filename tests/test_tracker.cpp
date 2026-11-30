@@ -222,8 +222,8 @@ TEST_CASE("one command chooses a source by its ID, and one lists a source's devi
   CHECK(refused({{"type", "oi.cameras.video"}, {"files", {"a.mp4"}}}).find("playback.videos") != std::string::npos);
   CHECK(refused({{"type", "oi.cameras.recording"}, {"folder", "x"}}).find("playback.open") != std::string::npos);
   CHECK(refused({{"type", "oi.cameras.latency"}}).find("made by its own tool") != std::string::npos);
-  // Its source object holds its type and what the type says it reads: a key it does not read is refused, not kept in the
-  // profile to do nothing (a webcam's device is its setting).
+  // Its source object holds its type and what the type says it reads: the command refuses a key it does not read (a
+  // webcam's device is its setting). A profile that has such a key loads, and says so (test_profiles.cpp).
   const std::string stray = refused({{"type", "oi.cameras.webcam"}, {"device", 1}});
   CHECK(stray.find("takes no \"device\"") != std::string::npos);
   CHECK(stray.find("source.cameras.webcam.") != std::string::npos);

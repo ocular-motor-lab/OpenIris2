@@ -161,6 +161,24 @@ TEST_CASE("bad names and bad profiles are refused, leaving the setup unchanged")
     const auto problems = t.load_profile("Old");
     REQUIRE(problems.size() == 1);
     REQUIRE(setting(t, "pipeline.pupil.threshold.left") == 58.0);
+
+    // A key of its source object that the source's type does not hold: reported too, not fatal (docs/interfaces.md, rule 1:
+    // a profile with a key this build does not know loads with a warning). The command that chooses a source refuses it.
+    std::ofstream(dir / "stray.json") << R"({"openiris2_profile": 5, "name": "Stray",
+      "source": {"type": "oi.cameras.synthetic", "device": 1, "later": true}, "settings": {"pipeline.pupil.threshold": 57}})";
+    const auto stray = t.load_profile("Stray");
+    REQUIRE(stray.size() == 2);
+    CHECK(stray[0].find("its source: Basic synthetic eyes (oi.cameras.synthetic) takes no \"device\"") != std::string::npos);
+    CHECK(stray[0].find("holds its type alone") != std::string::npos);
+    CHECK(stray[0].find("ignored") != std::string::npos);
+    CHECK(stray[1].find("takes no \"later\"") != std::string::npos);
+    CHECK(t.source()->id() == "oi.cameras.synthetic");
+    REQUIRE(setting(t, "pipeline.pupil.threshold.left") == 57.0);  // the rest of it loaded
+    // Kept as the profile gave it: saving it again loses nothing a later build wrote.
+    t.save_profile("Stray copy");
+    const Json saved = Json::parse(std::ifstream(dir / "Stray copy.json"));
+    CHECK(saved.at("source") == Json::parse(R"({"type": "oi.cameras.synthetic", "device": 1, "later": true})"));
+    CHECK_THROWS_AS(t.commands().invoke("source.set", {{"type", "oi.cameras.synthetic"}, {"device", 1}}), CommandError);
   }
   remove_folder(dir);
 }

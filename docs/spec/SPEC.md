@@ -1411,8 +1411,8 @@ runs its own engine, so it isn't remote.
 | `processing.run {path} or {files}, name, profile, as_recorded` | Reprocesses into a new session ([16.5](#165-reprocessing)), with the profile in use or the one named; returns its folder at once, `finished` in the status says when it's done. While a file plays, stops it and reprocesses it with what's in effect ([16.9](#169-reprocessing-what-plays-from-the-playback-bar)) | Idle (or Error), Tracking a file |
 | `profile.load {"name": "As recorded"}` | The recording's own stages, components and settings | Idle, a recording open |
 
-All are local only. The status says what is open: `playback` (`kind` videos, recording or a file
-reader's ID such as `omlab.cameras`, the files or folder, the session, its `title`, `reprocessing`), with `seekable`, `paused`, `position` and
+All are local only. The status says what is open: `playback` (`kind`, the ID of the source that plays: `oi.cameras.video`,
+`oi.cameras.recording` or a file reader's such as `omlab.cameras`; the files or folder, the session, its `title`, `reprocessing`), with `seekable`, `paused`, `position` and
 `frame_count` for the playback bar.
 
 - **The sample videos** (the source `oi.cameras.samples`), played in a loop, stand in for live cameras. They're

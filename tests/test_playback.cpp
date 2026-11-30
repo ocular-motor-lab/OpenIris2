@@ -276,7 +276,7 @@ TEST_CASE("reprocessing a recording with another stage: a complete new session, 
   t.settings().set("recording.folder", data.string());
   // Open it: the recording describes the source; the current profile (default) processes it.
   t.commands().invoke("playback.open", {{"path", folder}});
-  REQUIRE(t.playback()["kind"] == "recording");
+  REQUIRE(t.playback()["kind"] == "oi.cameras.recording");
   REQUIRE(t.source()->capabilities().seekable);
   // Its model is the recording's: the one it started with.
   CHECK(t.models().get("oi/eye/model"));
@@ -343,7 +343,7 @@ TEST_CASE("reprocessing a recording with another stage: a complete new session, 
   // The sidecar says where it came from and what differs.
   const Json side = read_json(fs::path(out) / "reprocessed_samples.json");
   const Json& from = side["derived_from"];
-  CHECK(from["kind"] == "recording");
+  CHECK(from["kind"] == "oi.cameras.recording");
   CHECK(from["session"] == name);
   CHECK(from["reprocessing"] == true);
   CHECK(from["recorded_by"] == original_side["software"]["build"]);
@@ -403,7 +403,7 @@ TEST_CASE("replaying a recording as recorded gives its own stages and settings b
   CHECK(t.current_profile() == kAsRecordedProfile);
   CHECK(t.pipeline_config().value("glints", "") == "");
   CHECK(t.settings().to_json()["pipeline.pupil.centroid.angles"] == 16);
-  CHECK(t.playback()["kind"] == "recording");  // the file still plays
+  CHECK(t.playback()["kind"] == "oi.cameras.recording");  // the file still plays
   REQUIRE_THROWS_AS(t.save_profile(kAsRecordedProfile), CommandError);
 
   const std::string out = t.reprocess({{"name", "same"}});
@@ -996,7 +996,7 @@ TEST_CASE("videos replace the cameras: one per camera, and the profile stays") {
   t.settings().set("rig.camera1.sees", "nothing");  // the profile's choice, kept by the videos
   const auto unsaved_before = t.unsaved_changes();
   t.commands().invoke("playback.videos", {{"files", files}, {"loop", false}});
-  CHECK(t.playback()["kind"] == "videos");
+  CHECK(t.playback()["kind"] == "oi.cameras.video");
   CHECK(t.source()->id() == "oi.cameras.video");
   CHECK(t.settings().to_json()["rig.camera1.sees"] == "nothing");
   CHECK(t.unsaved_changes() == unsaved_before);  // the profile's source is still the cameras

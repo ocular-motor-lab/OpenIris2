@@ -116,7 +116,8 @@ struct TrackerStats {
   bool paused = false;
   std::int64_t position = 0;
   std::int64_t frame_count = 0;
-  /// What plays in place of the cameras (SPEC 16): "videos" or "recording"; empty for the cameras.
+  /// What plays in place of the cameras (SPEC 16), by its source's ID: "oi.cameras.video", "oi.cameras.recording" or a file
+  /// reader's ("omlab.cameras"); empty for the cameras.
   std::string playback;
   std::string playback_name;  ///< The recording's session, or the videos' file names.
   std::string playback_title;  ///< What kind of recording plays, for people ("OMLab Mobile recording").
@@ -231,8 +232,8 @@ class Tracker {
   void open_file(const std::string& path, bool as_recorded = false, bool loop = true);
   /// Back to the profile's cameras, with its camera views, eye regions and models.
   void close_playback();
-  /// What plays in place of the cameras: null, or {"kind": "videos", "recording" or a file reader's
-  /// ID ("omlab.cameras"), "files" or "folder", "session" and "title", "reprocessing"}.
+  /// What plays in place of the cameras: null, or {"kind": the ID of the source that plays ("oi.cameras.video",
+  /// "oi.cameras.recording" or a file reader's, "omlab.cameras"), "files" or "folder", "session" and "title", "reprocessing"}.
   [[nodiscard]] Json playback() const;
   /// Reprocesses from start to end into a new session (SPEC 16.5): {"path"} or {"files"} (or
   /// what's open), "name" (default "reprocessed"), "as_recorded", "profile" (loaded first).
@@ -551,7 +552,7 @@ class Tracker {
   void register_commands();
   // Playback (SPEC 16): what replaces the cameras, and what it set aside of the profile.
   struct PlaybackState {
-    std::string kind;  // "videos", "recording", or a file reader's ID ("omlab.cameras", SPEC 16.8)
+    std::string kind;  // the ID of the source that plays: kVideoSource, kRecordingSource, or a file reader's ("omlab.cameras", SPEC 16.8)
     std::string title;  // for people: "OpenIris recording", "OMLab Mobile recording"
     std::vector<std::string> files;
     std::string folder;

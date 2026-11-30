@@ -374,7 +374,7 @@ struct Tick {
 enum class SourceKind { Any, Video, Recording, Webcam };
 /// A source as engine.describe lists it: its ID, how it describes itself, and whether it lists its devices (source.devices).
 struct SourceEntry {
-  std::string name, title, summary;
+  std::string id, title, summary;
   bool lists = false;
 };
 enum class View { Eyes, Cameras, Monitor, Calibrate, Debug };
@@ -444,13 +444,13 @@ class App {
     video_files_ = caps.value("video_files", false);
     sources_.clear();
     for (const auto& s : caps.value("sources", oi::Json::array())) {
-      const std::string name = s.value("name", "");
-      if (name.empty()) continue;
-      sources_.push_back({name, s.value("title", name), s.value("summary", ""), s.value("lists", false)});
+      const std::string id = s.value("id", "");
+      if (id.empty()) continue;
+      sources_.push_back({id, s.value("title", id), s.value("summary", ""), s.value("lists", false)});
     }
     camera_types_.clear();
     for (const auto& t : caps.value("camera_types", oi::Json::array())) {
-      camera_types_.push_back({t.value("name", ""), t.value("title", ""), t.value("summary", ""), false});
+      camera_types_.push_back({t.value("id", ""), t.value("title", ""), t.value("summary", ""), false});
     }
     const auto samples = caps.value("sample_videos", std::vector<std::string>{});
     sample_videos_ = samples;
@@ -627,7 +627,7 @@ class App {
     // A recording opened (here, by a drop, or a script): its folder in the source's card.
     if (stats_.playback_name != last_playback_) {
       last_playback_ = stats_.playback_name;
-      if (!stats_.playback.empty() && stats_.playback != "videos") {
+      if (!stats_.playback.empty() && stats_.playback != oi::kVideoSource) {
         const auto source = client_->query("source.describe");
         if (source->contains("playback") && (*source)["playback"].is_object()) {
           const std::string folder = (*source)["playback"].value("folder", std::string());
@@ -775,8 +775,8 @@ class App {
 
   /// The source as people read it: what plays in place of the cameras, if anything (SPEC 16).
   [[nodiscard]] std::string source_line() const {
-    if (stats_.playback == "recording") return "recording " + stats_.playback_name;
-    if (stats_.playback == "videos") return "videos " + stats_.playback_name;
+    if (stats_.playback == oi::kRecordingSource) return "recording " + stats_.playback_name;
+    if (stats_.playback == oi::kVideoSource) return "videos " + stats_.playback_name;
     if (!stats_.playback.empty()) return stats_.playback_title + " " + stats_.playback_name;  // a file a plugin reads
     return source_title(stats_.source);
   }
@@ -785,8 +785,8 @@ class App {
   /// Setup and the source's card. Nothing when the cameras are in use.
   void draw_playback_status() {
     if (stats_.playback.empty()) return;
-    const bool recording = stats_.playback == "recording";
-    const bool videos = stats_.playback == "videos";
+    const bool recording = stats_.playback == oi::kRecordingSource;
+    const bool videos = stats_.playback == oi::kVideoSource;
     ImGui::PushTextWrapPos(0);
     ui::dot_text(col::kAccent, "%s in place of the cameras",
                  (recording ? "The recording " + stats_.playback_name
@@ -1601,8 +1601,8 @@ class App {
   /// What the source's card offers for a source, by its ID: files to set up (videos, a recording), a webcam's notes, or
   /// what every source has (its settings, and its devices when it lists them).
   [[nodiscard]] static SourceKind kind_of(const std::string& id) {
-    if (id == "oi.cameras.video") return SourceKind::Video;
-    if (id == "oi.cameras.recording") return SourceKind::Recording;
+    if (id == oi::kVideoSource) return SourceKind::Video;
+    if (id == oi::kRecordingSource) return SourceKind::Recording;
     if (id == "oi.cameras.webcam") return SourceKind::Webcam;
     return SourceKind::Any;
   }
@@ -1610,7 +1610,7 @@ class App {
   /// A source as the engine describes it (engine.describe's `sources`), by its ID; nullptr for one it does not list.
   [[nodiscard]] const SourceEntry* source_entry(const std::string& id) const {
     for (const auto& s : sources_) {
-      if (s.name == id) return &s;
+      if (s.id == id) return &s;
     }
     return nullptr;
   }
@@ -2271,7 +2271,7 @@ class App {
     ImGui::Spacing();
     if (ui::icon_button("create", Icon::None, "Create", Tone::Primary, ok) || (enter && ok)) {
       const std::string name = profile_name_;
-      if (run("profile.new", {{"name", name}, {"type", camera_types_[static_cast<std::size_t>(new_profile_type_)].name}})) {
+      if (run("profile.new", {{"name", name}, {"type", camera_types_[static_cast<std::size_t>(new_profile_type_)].id}})) {
         notify("Profile created: " + name);
         open_settings(static_cast<int>(Tab::Processing));
       }
@@ -4184,7 +4184,7 @@ class App {
         oi::Json found;
         {
           std::lock_guard lock(devices_mutex_);
-          if (devices_source_ == ps->name) found = devices_found_;
+          if (devices_source_ == ps->id) found = devices_found_;
         }
         if (devices_listing_) {
           ui::caption("Looking for %s…", ps->title.c_str());
@@ -4198,7 +4198,7 @@ class App {
             ui::dot_text(col::kGood, "%s%s%s", d.value("title", "").c_str(), detail.empty() ? "" : " · ", detail.c_str());
           }
         }
-        if (ui::icon_button("listdev", Icon::None, "Look for devices", Tone::Ghost, idle())) list_devices(ps->name);
+        if (ui::icon_button("listdev", Icon::None, "Look for devices", Tone::Ghost, idle())) list_devices(ps->id);
         if (ImGui::IsItemHovered()) ui::tooltip("Lists the ones connected now (only while stopped).");
         break;
       }
@@ -4350,7 +4350,7 @@ class App {
   /// the source describes itself, the core's in theirs.
   [[nodiscard]] Section section_of(const std::string& path) const {
     for (const auto& ps : sources_) {
-      const std::string prefix = oi::settings_address("source", ps.name);
+      const std::string prefix = oi::settings_address("source", ps.id);
       if (path.rfind(prefix, 0) == 0) return {prefix, ps.title, ps.summary, true, Tab::Acquiring};
     }
     for (const auto& s : core_sections()) {
@@ -4422,8 +4422,8 @@ class App {
     if (!reprocess_dialog_open_) return;
     std::string what = reprocess_what_;
     if (what.empty()) {
-      what = stats_.playback == "recording" ? "the recording " + stats_.playback_name
-             : stats_.playback == "videos"  ? "the videos " + stats_.playback_name
+      what = stats_.playback == oi::kRecordingSource ? "the recording " + stats_.playback_name
+             : stats_.playback == oi::kVideoSource  ? "the videos " + stats_.playback_name
                                             : "the " + stats_.playback_title + " " + stats_.playback_name;
     }
     ImGui::PushFont(ui::fonts().title);
@@ -4435,7 +4435,7 @@ class App {
     ImGui::PushTextWrapPos(0);
     const bool as_recorded = reprocess_params_.value("as_recorded", false);
     const bool open_file = !reprocess_params_.contains("path") && !reprocess_params_.contains("files");
-    const bool recording = open_file ? stats_.playback == "recording" : reprocess_params_.contains("path");
+    const bool recording = open_file ? stats_.playback == oi::kRecordingSource : reprocess_params_.contains("path");
     ImGui::Bullet();
     if (open_file && stats_.frame_count > 0) {
       ImGui::Text("Every frame (%lld) tracked again, from the first to the last, as fast as this computer allows.",
@@ -6300,7 +6300,7 @@ class App {
         for (const auto& proc : p["procedures"]) placed = placed || proc.value("by_hand", false);
       }
       if (placed) ui::caption("Calibrate by hand runs on it too: on the frame shown, with no targets.");
-      if (stats_.playback == "recording") ui::caption("The recording's calibration is in effect, as it was recorded.");
+      if (stats_.playback == oi::kRecordingSource) ui::caption("The recording's calibration is in effect, as it was recorded.");
       ImGui::PopTextWrapPos();
       ImGui::Spacing();
     }
@@ -6557,7 +6557,7 @@ class App {
     ui::card_title("Models in effect");
     if (list["models"].empty()) {
       ImGui::PushTextWrapPos(0);
-      if (stats_.playback == "recording") {
+      if (stats_.playback == oi::kRecordingSource) {
         ui::caption("None: the recording has no calibration, or none yet at this point of it.");
       } else {
         ui::caption("None yet. Calibrated data (gaze in degrees, the head relative to rest) appears once a procedure has fitted its model.");
@@ -11256,7 +11256,7 @@ class App {
     FlowNode cam;
     cam.id = "camera";
     // The source: synthetic eyes, webcam, a recording, videos in place of the cameras…
-    cam.name = stats_.playback == "videos" ? std::string("Videos") : humanize(source_line());
+    cam.name = stats_.playback == oi::kVideoSource ? std::string("Videos") : humanize(source_line());
     cam.kind = FlowKind::Camera;
     // The source's outputs: its contract, from its cameras and what each sees, and the cameras' model.
     const oi::Json source = source_contract();
@@ -15894,7 +15894,7 @@ class App {
   bool was_recording_ = false;
   bool was_tracking_ = false;
   SourceKind source_choice_ = SourceKind::Any;
-  std::vector<SourceEntry> camera_types_;  // from engine.describe: what a new profile can start from (name, title, summary)
+  std::vector<SourceEntry> camera_types_;  // from engine.describe: what a new profile can start from (id, title, summary)
   int new_profile_type_ = 0;               // New profile: the camera type chosen (an index of camera_types_)
   std::vector<SourceEntry> sources_;       // from engine.describe: every source, the core's and those of the plugins that are on
   View view_ = View::Eyes;
