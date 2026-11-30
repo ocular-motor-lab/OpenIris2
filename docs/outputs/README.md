@@ -45,6 +45,7 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 | [`oi/head/position`](oi/head/position.json) | Head position | position (vector) |
 | [`oi/eye/angles`](oi/eye/angles.json) | Eye angles | h, v, t (Fick, deg), listing_torsion (deg): the eye in the head *(stable)* |
 | [`oi/eye/orientation`](oi/eye/orientation.json) | Eye orientation | quaternion: the eye in the head *(stable)* |
+| [`oi/eye/model_angles`](oi/eye/model_angles.json) | Eye model's own angles | h, v (Fick, deg): the eye model's gaze before its optional second stage, D547 *(draft)* |
 | [`oi/gaze/screen_point`](oi/gaze/screen_point.json) | Gaze on the screen | point in mm from the screen's center, x right, y up *(stable)* |
 | [`oi/eyes/embedding`](oi/eyes/embedding.json) | Eye embedding | values (vector, up to 256): a network's feature vector, both eyes; quality = the frame's usability *(draft)* |
 | [`oi/gaze/conjugate_angles`](oi/gaze/conjugate_angles.json) | Conjugate angles | h, v, t (Fick, deg), listing_torsion (deg): both eyes' half-way rotation, in the head; quality: the lowest of the eyes' *(stable)* |

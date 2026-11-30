@@ -37,6 +37,7 @@ The interface parts (settings in the Eyes tab, Monitor panels, the Debug tab) co
 22. [Plugins built outside OpenIris 2](#22-plugins-built-outside-openiris-2)
 23. [Time: streams, and steps that read over time (draft)](#23-time-streams-and-steps-that-read-over-time-draft)
 24. [Infrared eyelids: the first step that reads over time](#24-infrared-eyelids-the-first-step-that-reads-over-time)
+25. [Names (decided, not built)](#25-names-decided-not-built)
 
 ---
 
@@ -195,6 +196,8 @@ measures, images and models, which other components can read, and events, which 
   catches a definition changed without one: the same ID with another hash refuses the module that
   brings it ([18.10](#1810-output-definitions-load-with-their-module)). A recording keeps each
   recorded output's definition, the step that made each column and each plugin module's version.
+- **The form of every ID** (an output's, a component's, a setting's address) is decided and not
+  built: [25](#25-names-decided-not-built). The IDs in this document are the ones in the code.
 
 ### 3.5 Small outputs: facets
 
@@ -658,7 +661,9 @@ same. [D142](../decisions/142-targets-are-fick-angles-not-symmetric.md)
 | **Apply stage** | measures, models | calibrated measures |
 
 All of it runs through commands, so the Calibrate tab, a remote stimulus program and offline
-re-fitting are equal clients. One calibration has all three roles (8.1).
+re-fitting are equal clients. One calibration has all three roles (8.1). *Not built:* the fit and
+the apply stage as two components, a fit and an estimator, linked by the model
+([25.5](#255-a-calibration-is-a-fit-and-an-estimator)).
 
 ### 8.5 The basic sets
 
@@ -712,9 +717,10 @@ Its procedures:
   camera moved). Enough for many tasks, and the only calibration some setups can do.
 - **A grid** (`grid`, 3 × 3 by default, at least 5 targets seen): the eye's center, its size, kappa
   and, with glints, the cornea, each with its prior (8.5.3; the camera's pose stays the rig's). Its
-  error at the targets is the model's own, and what the model leaves stays its error: no
-  polynomial on it. An empirical stage with a physical reason (the pupil's size, say) would be a
-  step of its own, chosen and labelled. [D236](../decisions/236-a-grids-correction-deleted.md),
+  error at the targets is the model's own, and what the model leaves stays its error: nothing hides it. After the
+  fit, optionally (`second_stage`, off by default), a visible second stage: a ridge regression on what the model
+  leaves, whose gaze is the eye's where it beats the model on targets left out, with the model's own given beside it and the record saying how it did
+  (8.5.3). [D547](../decisions/547-the-eye-models-gaze-may-have-a-visible-ridge-second-stage.md), [D236](../decisions/236-a-grids-correction-deleted.md),
   [D227](../decisions/227-a-grids-correction-only-when-chosen.md)
 - **By hand**, with no target ([8.8.1](#881-the-eye-model-placed-by-hand)).
 
@@ -947,7 +953,37 @@ intrinsic and extrinsic matrices. [D205](../decisions/205-the-eye-model-in-3d-th
   pupil's distance; 0.005 mm per mm per degree for the slope); the record's `priors` say each one's value, spread and the data's share, and `fitted` lists `pupil_size` when the
   data gave more than half of the shift. A run at one size leaves the term out of the model, and the pupil's size is not used. A drift correction keeps it. The model's error at
   the targets is the targets' (each counts once). **Not yet:** the rendered eyes do not decenter the pupil, so only the model's own forward test and a grid on its synthetic
-  eyes check it; real recordings with a varying background have not been fitted; the second stage's visible regression on what the model leaves is after it. [D284](../decisions/284-the-pupils-size-is-a-term.md)
+  eyes check it; real recordings with a varying background have not been fitted. [D284](../decisions/284-the-pupils-size-is-a-term.md)
+- **The second stage** (`second_stage`: `off` by default, `linear` or `quadratic`; the eye model's, and through the same code `gaze.dpi`'s): after a grid has
+  fitted the model, an optional ridge regression, per eye, on what the model leaves at the targets. The model stays what it is, fixed physics fitted as well as it
+  can be, and its own gaze is given; this is a separate, labelled step, never a correction nobody sees. [D547](../decisions/547-the-eye-models-gaze-may-have-a-visible-ridge-second-stage.md)
+  - **What is regressed.** The residual, the eye's own direction to each target (Fick angles in the head's axes) less the model's own h and v there, on **the model's own h
+    and v of that eye alone**: linear (h, v) or quadratic (h, v, h·v, h², v²: the crossed term is the quadratic's), each over 20°. No other input: not the pupil's size (the model has its own
+    term for it, above, so the stage never sees it), not the head's position, not the other eye. **Every term is shrunk toward no correction:** a ridge with no
+    free constant, since an offset is the zero's and drift correction's job. The penalty λ (`second_stage_lambda`; 0: chosen) is chosen by leaving each target out (the observations a run that
+    moved the pupil's size gave a target leave together), among values from none to so strong that the correction vanishes, so residuals with no signal in them
+    choose a correction near nothing. Only with more targets than terms (a quadratic's five): otherwise it is not fitted, and the record says why. The ridge is the shared one of 8.6 (`regression.hpp`).
+  - **Kept for an eye only if it beats the model on the targets left out.** The penalty alone does not keep a ridge from fitting noise on nine targets, so the stage's error on the targets left out (below)
+    must be at least a tenth below the model's own (`kKeepMargin`); otherwise that eye's gaze is the model's own, `applied` is false, and the record says why and keeps the numbers of what was fitted.
+  - **Scored on targets left out.** For each target: fitted on the others, λ chosen among them, then its residual predicted: the stage's error on a target it did not see,
+    kept beside the model's own and the stage's error on the targets it was fitted on. The model was fitted on every target, so this is the stage's error given that model,
+    not the model refitted without the target.
+  - **Applied on every frame**, live, in a recording's replay and from a calibration record alike: the map at the model's own h and v is added to the line of sight, the eye's deviation from Listing's law kept at the new line. `oi/eye/orientation` and `oi/eye/angles` are then the gaze
+    with the stage, and `oi/eye/model_angles` (h, v) is the model's own, always given (the same as the eye's without a stage, or for an eye it was not fitted or not kept for), so both are
+    in the data. The torsion is not corrected. The head's position is not an input.
+  - **Beyond the range.** The map's inputs are held at what the targets covered (the model's own h and v at them): beyond, the correction is its value at the
+    edge, so it never extrapolates and never steps; it is continuous across the edge, its slope only changing there. A frame more than 1° beyond the targets' range is outside
+    by the readers' rule (8.8), stage or no stage.
+  - **Said.** Each eye's values in the record hold `second_stage`: the order, the penalty (and whether it was typed), the terms and their coefficients, the range, per target
+    the residual before, after (fitted) and on the target left out, the correction there, the largest correction anywhere in the range and whether it is large
+    (`second_stage_large`, 1° by default: *the model is wrong here*, said only of a stage that is kept); `applied: false` with `why` and, when it was fitted and not kept, its numbers. The fit's message, the log and *Models in effect* say it. One target keeps it with
+    the range; a placement by hand or from movements makes a new eye model and drops it.
+  - **What it can and cannot do.** It removes a smooth, systematic error the model leaves across the range the grid covered. It does not find what the model is missing (the residuals
+    suggest it), it says nothing beyond that range, it does not follow the head, and nine targets tell a quadratic's six numbers only so well: the error on targets left out is the number
+    to read, not the error on the targets it was fitted on. Measured (`tests/test_eye_model.cpp`): on synthetic eyes whose pupil a smooth displacement the model has no term for moves, the model's
+    0.58° at the targets is 0.03° on targets left out, and the stage is kept; on the rendered eyes, where what the model leaves (0.1°, noise and refraction) is not a smooth map of the gaze that nine targets
+    can tell, the penalty alone fitted noise in about half the runs (0.19° to 0.34° between the targets), and with the keep rule 2 of 56 eye-fits were kept (error on targets left out 0.77 and 0.71 of the model's), one of them making
+    the gaze between the targets worse (0.095° to 0.212°). A tenth better on nine targets is passed by chance in a few percent of fits on noise; the error on targets left out is the number to read.
 - **Every frame:** the camera where the head step and the slip put it in the head's frame (what
   `GlobeOf` works out), the eye where it was: no adjustments in the image.
 - **On the image:** its overlay is the model itself, an **eye** mark ([10](#10-what-every-component-can-declare)),
@@ -1577,7 +1613,7 @@ tracker's gaze, OMLAB-SPEC 5.1), `average` (an average eye placed by one target)
 (8.8.4); the last three have been checked against no target. Two things that changed per sample are not labels:
 **outside** (extrapolating) is worked out from the angles: h or v more than 1° beyond the model's `range_deg`
 (`{"h": [min, max], "v": [min, max]}`, each eye's on its own targets, lopsided with parallax, 8.12, kept when one
-target moves it), for a fitted or taught model; an average, by-hand or by-the-iris model has no range. And
+target moves it), for a fitted or taught model; an average, by-hand or by-the-iris model has no range. The 3D eye model's second stage (8.5.3) works to the same range and holds its value at the edge beyond it. And
 **fallback** (a reduced model standing in for an optional input that is missing) is the **quality** of
 both eyes together (`oi/gaze/conjugate_angles`, the lowest of the eyes'): 1 with every input, below 1 with a
 fallback (its left-out error relative to the full model's). Each eye's own quality stays in the sample for the
@@ -3354,7 +3390,7 @@ the same `declare()` ([3.10](#310-at-run-time-the-sample)):
   ([SPEC 14](SPEC.md#14-commands-and-remote-control)), and **one optional panel** with its own draw
   function, in the Debug or Monitor tab, for what the declarations can't show (a torsion polar
   plot). Everything else in the interface is drawn from the declarations. *Not built:* all three.
-  The Monitor offers any output by its ID, a line per number field; only a source kind adds
+  The Monitor offers any output by its ID, a line per number field (a polygon, radial or vector field is a drawing: no line); only a source kind adds
   commands (`source.<name>`, and `<name>.list` for one that lists its devices).
 
 `declare()` also gives its descriptions (`describe`, 11.2), the events it emits (`emits`), its
@@ -3766,7 +3802,8 @@ components and `plugins.list` the plugins; a profile's step, a calibration recor
 calibration's result and the learned model files name a component `component`; a declaration and
 the samples file's producers name the step that made them `step`; the interfaces are `Stage`,
 `FrameSetStage`, `Calibration` and `Analysis`; the change notice for the steps in use is `steps`.
-[D232](../decisions/232-plugins-and-their-components.md)
+[D232](../decisions/232-plugins-and-their-components.md) Two more words are decided and not built,
+**family** and **method** ([25](#25-names-decided-not-built)).
 
 ### 18.2 Why steps and connections
 
@@ -3838,6 +3875,8 @@ calibration or analysis component once in its list, and one step fits each model
   `pipeline.dpi.blur`: the subject's parameters, per eye, set once in
   the Eyes tab and kept when the pupil component changes, declared through a shared declaration
   (`declare_pupil_threshold`). [D51](../decisions/051-a-plugins-settings-are-named-after.md)
+- *Not built:* a shared setting belongs to a declared family, and a step's address follows its
+  component's ID ([25.4](#254-settings-addresses)).
 
 ### 18.8 Files, names and commands
 
@@ -4065,7 +4104,8 @@ Listing's law has at oblique gaze and `listing_torsion` has not), then the scree
 | Output | Scope | Fields | What it is |
 |---|---|---|---|
 | `oi/eye/orientation` | eye | quaternion | **Each eye's** orientation in the head, as one rotation (3D eye model only). |
-| `oi/eye/angles` | eye | h, v, t, listing_torsion | **Each eye's** angles in the head. h and v from a regression or from the 3D eye model's orientation; t and the Listing torsion only when torsion is measured (a regression has none; the eye model has it with the torsion step), else NaN, the eye model's orientation then being Listing's law's, an assumption that stays in the quaternion. Quality: 1, or less when a reduced model stood in for a missing input (8.6). |
+| `oi/eye/model_angles` | eye | h, v | **Each eye's** angles from the 3D eye model alone, before its optional second stage (8.5.3); the same as `oi/eye/angles`' h and v without one. [D547](../decisions/547-the-eye-models-gaze-may-have-a-visible-ridge-second-stage.md) |
+| `oi/eye/angles` | eye | h, v, t, listing_torsion | **Each eye's** angles in the head. h and v from a regression or from the 3D eye model's orientation (moved by its second stage when one is fitted, 8.5.3); t and the Listing torsion only when torsion is measured (a regression has none; the eye model has it with the torsion step), else NaN, the eye model's orientation then being Listing's law's, an assumption that stays in the quaternion. Quality: 1, or less when a reduced model stood in for a missing input (8.6). |
 | `oi/gaze/conjugate_angles` | frame | h, v, t, listing_torsion | **Both eyes together,** in the head: where the subject looks, as well as what's measured allows. The exact half-way rotation of the eyes (the spherical mean of their orientations in the head, not the mean of their angles), as Fick angles H, V, T; its Listing torsion is that of the half-way rotation itself; t and the Listing torsion NaN unless torsion is measured in every eye used (a regression has none); its quality the lowest of the eyes'. |
 | `oi/gaze/vergence` | frame | h, v, t, listing_torsion | **How the eyes differ:** the exact relative rotation of the eyes in the head, left against right (q_left · q_right⁻¹), as Fick angles (H, V, T: SPEC 9.3), h > 0 converging; its Listing torsion is the left eye's minus the right's (each a deviation about its own line of sight from Listing's law: the cyclovergence beyond Listing's law); t and the Listing torsion NaN unless torsion is measured in both eyes. For small angles it is each eye's angles, left minus right. |
 | `oi/gaze/screen_point` | eye | point | **Each eye's** point on the screen, in mm from its center (x right, y up): where its line of sight in the world, worked out inside, meets the screen. |
@@ -4818,3 +4858,134 @@ or a reflection passing for skin), its level stands; telling a band that shows n
 that does, frame by frame, isn't robust; the lower lid hugs the cornea's bulge under the pupil,
 which one arch between far corners can't follow; how far real eyes' corners are from the typical
 ones (moved by hand); the lookahead (24.4).
+
+## 25. Names (decided, not built)
+
+**Status:** decided 2026-11-29, **not built**. The IDs in the rest of this document are the ones in
+the code; what each becomes is listed in
+[D545](../decisions/545-every-id-has-three-parts-who-family-what.md), name by name.
+
+Outputs, components and settings are named by one model, so that a name can be checked and what is
+promised ([interfaces.md](../interfaces.md)) holds together.
+
+### 25.1 Families
+
+**A family is a function of the tracker:** measuring the pupil (`pupil`), finding where it is
+(`pupil_approx`), finding the lights' reflections (`glints`), where the head is (`head`), where the
+eyes look (`gaze`), delivering the cameras' frames (`cameras`). It is what a component does, not
+what it gives: a component gives outputs of any family.
+
+- **Declared once, as data:** a record in a registry with its name, what it does in words, and the
+  settings its members share (25.4). The core declares its own; a plugin declares the ones it adds
+  (`p4`, `saccades`). A family declared twice is the same record, or the second module is refused.
+- **Every component and every output belongs to exactly one.** A family may have only outputs
+  (`image`, `target`), and members of several kinds: `head` has stages, a fit and, with sensors
+  ([9.2](#92-sensors-are-sources-draft)), sources.
+- **Not a class.** A kind is a class and a registry ([18.1](#181-the-words)); every concrete class
+  derives straight from its kind's base class.
+
+### 25.2 The form of an ID
+
+| | Form | The core's | A plugin's |
+|---|---|---|---|
+| **Output** (data) | `<library>/<family>/<what>`, with slashes | `oi/pupil/center` | `dpi/p4/predicted` |
+| **Component** (code) | `<who>.<family>.<method>`, with dots | `oi.pupil.centroid` | `dpi.p4.blob` |
+
+- **Slashes are data, dots are code and settings:** a name says which it is, and no component ID
+  is an output ID.
+- **An output's library** says who defines it ([3.4](#34-ids-and-names)): `oi`, a plugin, or a
+  library several plugins share. A family's one output in a library may stop at two parts
+  (`oi/glints`).
+- **A component registers with its family and its method, and the engine composes the ID,** putting
+  first the name of what registers it: `oi` for the core, else the plugin. Every part is lowercase
+  letters, digits and underscores. IDs are unique across kinds: a profile's steps are one
+  namespace ([18.8](#188-files-names-and-commands)). A second copy of a step is `oi.glints.blob-2`.
+- **A plugin's own component of a family may stop at two parts,** as an output may, when a method
+  would only repeat the plugin: `spinnaker.cameras`, `varjo.cameras`. A plugin has at most one
+  such in a family; another stands beside it with three parts. The core names every method.
+- **What kind of output an ID names** (a measure, a model, an image, a region, an event) is its
+  definition's `kind`, never its ID: nothing reads a kind from a prefix.
+- **A plugin's name starts everything it declares:** its components, their settings and the
+  outputs of its own library. It may not be a family's name (25.3).
+
+### 25.3 Names made from an ID
+
+A name made from an ID leaves the core's `oi` out and keeps a plugin's name: a column
+(`left_pupil_center_x`, `left_dpi_p4_predicted_position_x`,
+[18.8](#188-files-names-and-commands)) and a setting's address (25.4). So the core's names are
+the short ones, and **no plugin is named like a family**: `pipeline.glints.blob.blur` can only be
+the core's.
+
+### 25.4 Settings addresses
+
+- **A component's own settings:** `<area>.<ID>.<name>`, the area being its kind's (`pipeline` for
+  the stages, `calibration` for the fits, `analysis`, `source`): `pipeline.pupil.centroid.angles`,
+  `pipeline.dpi.p4.blob.edge_margin`, `source.cameras.webcam.camera0.exposure`. A second copy of a
+  step has its own (`pipeline.glints.blob-2.blur`).
+- **A family's shared settings:** `<area>.<family>.<name>`, declared by the family's record, one
+  value for every method: `pipeline.pupil.threshold`. They are what the subject's eye looks like to
+  this camera, set once and kept when the method changes. A component of another family may read
+  them (`oi.pupil_approx.blob` reads the pupil's).
+- **A kind's standards** ([8.15](#815-the-rig-is-settings-sources-deliver-frames-draft)) are the
+  third thing shared: one declaration, a value in each component, under its address.
+- **Nothing else:** a component declares no setting outside its own address but a family's shared
+  one, and no setting's address is the start of another's.
+
+### 25.5 A calibration is a fit and an estimator
+
+A calibration is two components, linked by the model, and each says its role in its method's
+name; the plugin's name says which calibration (`oi.gaze.*`, `dpi.gaze.*`):
+
+- **The fit** (kind calibration) has the procedures and the target grid and makes the models; it is
+  what `calibration.start` names, and its settings are under `calibration.`: `oi.gaze.model_fit`.
+- **The estimator** runs every frame, after the eyes, reads the models and gives the calibrated
+  data; its settings are under `pipeline.`: `oi.gaze.estimator`. It is a whole-frame stage, not a
+  kind of its own: a whole-frame stage runs before the eyes when eye steps read it and after them
+  when it reads eye outputs ([19.2](#192-one-rule-a-step-is-about-one-thing-and-runs-once-for-each),
+  [D548](../decisions/548-an-estimator-is-a-whole-frame-stage-the-regression-moves-to-the-webcam-plugin.md)).
+- **They come together by the model:** the estimator requires it, so the check
+  ([18.9](#189-the-check)) asks for the fit as for any missing input, and an interface may add both
+  at once. A fit may have no estimator of its own (`oi.head.reference_fit`, whose model
+  `oi.head.sensor` reads), and several steps may read one fit's model.
+
+### 25.6 Sources
+
+A source is a component with a family: what it measures. Every source of today is in `cameras`
+(`oi.cameras.webcam`, `spinnaker.cameras`); a head tracker is in `head` (`varjo.head`,
+[9.2](#92-sensors-are-sources-draft): how a device splits into streams is open there, and the
+names do not depend on it). One command chooses a source, `source.set`, given what a profile's
+`source` object holds, and `source.devices` lists a type's devices. The step ID of the source in use stays `source`
+([9.1](#91-a-sources-own-outputs)).
+
+### 25.7 The check
+
+The engine refuses at registration, and one test holds for every build, that:
+
+1. a component ID has three parts, the first what registered it, the second a declared family (a
+   plugin's may have two, one at most for each family);
+2. an output ID is `<library>/<family>` or `<library>/<family>/<what>`, the family declared;
+3. no two components share an ID, and no component ID is an output ID;
+4. every setting a component declares is under its own address or is a family's shared setting;
+5. no setting's address is the start of another's (the eye's suffix apart);
+6. no plugin, and no area's own setting, is named like a family;
+7. a family declared twice is one record.
+
+It does not check that a component's outputs are in its family: they need not be.
+`components.describe` lists the families of what each component gives.
+
+### 25.8 Not built, and open
+
+*Not built:* all of this section. *Left to its build:* sources and file readers in
+`components.describe`; where families are declared; the calibration record's version.
+*Decided with it, and not built either:* a stable component promises its ID, kind and family, each
+stable output it gives, and that it will never require an input it did not require; it may require
+only stable outputs ([interfaces.md](../interfaces.md),
+[D546](../decisions/546-a-stable-component-promises-its-stable-outputs-and-no-new-need.md)).
+*Decided for the promotions, and not built*
+([D548](../decisions/548-an-estimator-is-a-whole-frame-stage-the-regression-moves-to-the-webcam-plugin.md)):
+the core's regression (`gaze.pupil`) moves to the webcam plugin; the eye model's estimator also
+gives the point on the screen; `oi/torsion/angle` keeps its angle alone, its rings and wedges in
+`oi/torsion/rings`; the eye's image has the depth its source gives.
+**[open]** The event types, which have no definitions yet ([3.9](#39-events)) and take this form
+when they do; when `dpi.center` goes (it is `dpi.eye.center` until then); devices and streams
+([9.2](#92-sensors-are-sources-draft)), decided with the Varjo milestone.

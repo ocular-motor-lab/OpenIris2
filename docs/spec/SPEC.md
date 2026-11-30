@@ -624,7 +624,7 @@ their own (`oi/pupil/center`), so a step reads exactly what it uses
 | `oi/eyelids` | `opening`, `outline`, `profile`, `landmarks` ([10.5](#105-eyelids)) | — |
 | `oi/torsion` | `angle`: raw, in the image ([10.6](#106-torsion)) | Reference pattern |
 | `oi/head` | `orientation` (a quaternion) and `angles` (yaw, pitch, roll as `h`, `v`, `t`), `position` (the head in the world), `slip` (moved against its cameras), `tracker_pose`, `camera_pose` (as a tracker or a camera gives it) | Head model (each eye's place), head reference (a tracker's rest) |
-| `oi/eye` | Each eye's `angles` (h, v, t and the Listing torsion) and `orientation` (a quaternion) in the head; `reference` (another tracker's angles, in the head); `center`: where the eye's center of rotation is in the image | Eye model, gaze maps |
+| `oi/eye` | Each eye's `angles` (h, v, t and the Listing torsion) and `orientation` (a quaternion) in the head; `model_angles` (h, v of the eye model alone, before its optional second stage, [PLUGINS-SPEC 8.5.3](PLUGINS-SPEC.md#853-the-eye-model-in-3d-through-the-cameras-lens)); `reference` (another tracker's angles, in the head); `center`: where the eye's center of rotation is in the image | Eye model, gaze maps |
 | `oi/gaze` | Each eye's `screen_point`; both eyes' `conjugate_angles` (in the head), `conjugate_screen_point`, `vergence` | Eye model, gaze maps |
 | `oi/eyes` | `embedding`: a network's numbers for both eyes | — |
 | `oi/target` | Where a file says the subject's target was | — |

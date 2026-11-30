@@ -6075,6 +6075,118 @@ class App {
     ImGui::PopTextWrapPos();
   }
 
+  /// The eye model's second stage (PLUGINS-SPEC 8.5.3) in Models in effect, after the fit: per eye whether it is applied (or why not), and per target
+  /// where the eye was asked to look, the model's own error there, the stage's on the targets it was fitted on and on the one left out, and what it adds.
+  /// What the record holds (`second_stage` in each eye's values), read where it is, so the table is of the model in effect and stays while it is.
+  void draw_second_stage(const oi::Json& m) {
+    const oi::Json values = m.value("values", oi::Json::object());
+    auto stage_of = [&](const char* eye) -> const oi::Json* {
+      if (!values.contains(eye) || !values[eye].is_object() || !values[eye].contains("second_stage")) return nullptr;
+      return &values[eye]["second_stage"];
+    };
+    if (!stage_of("left") && !stage_of("right")) return;
+    if (!ImGui::TreeNodeEx("Second stage##secondstage", ImGuiTreeNodeFlags_DefaultOpen)) return;
+    auto degrees = [](const oi::Json& v) -> std::string {
+      if (!v.is_number()) return "\xE2\x80\x93";  // not scored: a dash
+      char b[32];
+      std::snprintf(b, sizeof b, "%.2f\xC2\xB0", v.get<double>());
+      return b;
+    };
+    for (const char* eye : {"left", "right"}) {
+      const oi::Json* stage = stage_of(eye);
+      if (!stage) continue;
+      const std::string order = stage->value("order", "");
+      const bool applied = stage->value("applied", false);
+      const oi::Json each = stage->value("per_target", oi::Json::array());
+      const std::string name = std::string(eye) == "left" ? "Left eye" : "Right eye";
+      ImGui::PushTextWrapPos(0);
+      if (!each.is_array() || each.empty()) {  // not fitted: too few targets, or nothing to fit
+        ImGui::TextColored(col::vec(col::kWarn), "%s \xC2\xB7 %s: not applied: %s", name.c_str(), order.c_str(), stage->value("why", "").c_str());
+        ImGui::PopTextWrapPos();
+        continue;
+      }
+      char head[200];
+      std::snprintf(head, sizeof head, "%s \xC2\xB7 %s, penalty %g \xC2\xB7 %s", name.c_str(), order.c_str(), stage->value("lambda", 0.0),
+                    applied ? "applied" : "not applied");
+      ImGui::TextColored(col::vec(applied ? col::kGood : col::kWarn), "%s", head);
+      if (!applied) ui::caption("%s", stage->value("why", "").c_str());
+      ui::caption("Targets as this eye sees them (parallax: the center is not 0\xC2\xB0 for each eye); the center is shown again last, a target of its own.");
+      ImGui::PopTextWrapPos();
+      const std::string table_id = std::string("##stage_") + eye;
+      if (ImGui::BeginTable(table_id.c_str(), 5, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
+        ImGui::TableSetupColumn("Target", ImGuiTableColumnFlags_WidthStretch, 1.5f);
+        ImGui::TableSetupColumn("Model's error", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+        ImGui::TableSetupColumn("Stage, fitted", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+        ImGui::TableSetupColumn("Stage, left out", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+        ImGui::TableSetupColumn("Adds (h, v)", ImGuiTableColumnFlags_WidthStretch, 1.5f);
+        ImGui::TableHeadersRow();
+        for (const auto& t : each) {
+          ImGui::TableNextRow();
+          ImGui::TableNextColumn();
+          ImGui::Text("%+.1f, %+.1f\xC2\xB0", t.value("h", 0.0), t.value("v", 0.0));
+          ImGui::TableNextColumn();
+          ImGui::TextUnformatted(degrees(t.value("model_deg", oi::Json())).c_str());
+          ImGui::TableNextColumn();
+          ImGui::TextUnformatted(degrees(t.value("fitted_deg", oi::Json())).c_str());
+          ImGui::TableNextColumn();
+          const oi::Json held = t.value("held_out_deg", oi::Json());
+          const bool worse = held.is_number() && held.get<double>() > t.value("model_deg", 0.0);  // left out, the stage did worse than the model alone
+          ImGui::TextColored(col::vec(worse ? col::kWarn : col::kText), "%s", degrees(held).c_str());
+          ImGui::TableNextColumn();
+          ImGui::Text("%+.2f, %+.2f\xC2\xB0", t.value("correction_h", 0.0), t.value("correction_v", 0.0));
+        }
+        const oi::Json rms = stage->value("rms_deg", oi::Json::object());  // the targets together, each counting once
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::TextColored(col::vec(col::kTextDim), "All, rms");
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(degrees(rms.value("model", oi::Json())).c_str());
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(degrees(rms.value("fitted", oi::Json())).c_str());
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(degrees(rms.value("held_out", oi::Json())).c_str());
+        ImGui::TableNextColumn();
+        ImGui::TextColored(col::vec(col::kTextDim), "up to %.2f\xC2\xB0", stage->value("max_correction_deg", 0.0));
+        ImGui::EndTable();
+      }
+      if (stage->value("large", false)) {
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextColored(col::vec(col::kWarn), "%s: the model is wrong here: the stage adds up to %.2f\xC2\xB0 in the range the targets covered.",
+                           name.c_str(), stage->value("max_correction_deg", 0.0));
+        ImGui::PopTextWrapPos();
+      }
+      ImGui::Spacing();
+    }
+    ImGui::TreePop();
+  }
+
+  /// The eye model's second stage (PLUGINS-SPEC 8.5.3) in a model's quality: its error on the targets left out beside the model's own
+  /// (which `error` says), and, said, when it was not fitted or adds a lot (the model is wrong there).
+  static std::string second_stage_text(const oi::Json& q) {
+    if (!q.contains("second_stage") || !q["second_stage"].is_object()) return {};
+    std::string out, trouble;
+    char buf[200];
+    for (const auto& [eye, v] : q["second_stage"].items()) {
+      if (!v.is_object()) continue;
+      const std::string order = v.value("order", "");
+      if (!v.value("applied", false)) {  // not fitted, or fitted and not kept: its reason is its own
+        trouble += " · second stage (" + order + ") not applied on the " + eye + " eye: " + v.value("why", "");
+        continue;
+      }
+      if (out.empty()) out = " · second stage " + order + ", on targets left out:";
+      if (const oi::Json held = v.value("held_out_deg", oi::Json()); held.is_number()) {
+        std::snprintf(buf, sizeof buf, " %.2f° %s,", held.get<double>(), eye.c_str());
+        out += buf;
+      }
+      if (v.value("large", false)) {
+        std::snprintf(buf, sizeof buf, " · the second stage adds up to %.2f° on the %s eye: the model is wrong here", v.value("max_correction_deg", 0.0), eye.c_str());
+        trouble += buf;
+      }
+    }
+    if (!out.empty() && out.back() == ',') out.pop_back();
+    return out + trouble;
+  }
+
   /// A short summary of a model's quality, for people.
   static std::string quality_text(const oi::Json& q) {
     // A model without a quality (the torsion reference's is null) has nothing to say; value() on
@@ -6117,6 +6229,7 @@ class App {
         out += buf;
       }
       out.pop_back();
+      out += second_stage_text(q);
       return drift.empty() ? out : out + " · " + drift;
     }
     if (!drift.empty()) return drift;
@@ -6499,6 +6612,7 @@ class App {
         if (ImGui::IsItemHovered()) ui::tooltip("%s", run.c_str());
       }
       if (id == oi::out::ModelHead::kId) draw_head_model_lines(m);
+      if (id == oi::out::ModelEye::kId) draw_second_stage(m);
       ImGui::PopID();
     }
     // The calibration in effect is one record (PLUGINS-SPEC 8.7): its models, the runs behind them with
@@ -15335,14 +15449,13 @@ class App {
     const auto& s = stats_;
     ImGui::PushFont(ui::fonts().small);
     const float y = (h - ImGui::GetTextLineHeight()) * 0.5f;
-    // Frames lost before tracking and recording (camera gaps), by cause; frames the live path
+    // Frames lost before tracking and recording, by cause (the engine's count, as the log's); frames the live path
     // skipped (recorded, trackable offline); frame sets tracked but not recorded.
-    std::uint64_t lost = 0, no_frame = 0;
-    for (auto g : s.camera_gaps) lost += g;
-    for (auto g : s.lost_no_free_frame) no_frame += g;
-    no_frame = std::min(no_frame, lost);
-    const std::uint64_t behind = std::min(s.lost_recording_behind, no_frame);
-    const std::uint64_t by_cameras = lost - no_frame;
+    const std::uint64_t lost = s.frames_lost.total();
+    const std::uint64_t behind = s.frames_lost.recording_behind;
+    const std::uint64_t by_cameras = s.frames_lost.camera;
+    const std::uint64_t other = s.frames_lost.no_free_frame;
+    const std::uint64_t unpaired = s.frames_lost.unpaired;
     const std::uint64_t not_recorded = s.recording ? s.recorder.framesets_dropped : 0;
     // Red while it's still going up, amber once it has stopped for a few seconds.
     const double t_now = ImGui::GetTime();
@@ -15392,18 +15505,18 @@ class App {
         item(col::kGood, "Lost: 0", "Frames lost before tracking and recording. Should stay 0.");
       } else {
         // Name the main cause.
-        const char* cause = behind >= by_cameras && behind >= no_frame - behind ? "recording behind"
-                            : by_cameras >= no_frame                             ? "by the cameras"
-                                                                                 : "no free frame";
+        const std::uint64_t most = std::max({behind, by_cameras, other, unpaired});
+        const char* cause = behind == most ? "recording behind" : by_cameras == most ? "by the cameras" : other == most ? "no free frame" : "unpaired";
         std::snprintf(buf, sizeof buf, "Lost: %llu (%s)", ull(lost), cause);
-        char help[400];
+        char help[500];
         std::snprintf(help, sizeof help,
                       "Frames that never reached tracking or the recording (gaps in frame_number).\n"
                       "  by the cameras (camera, cable, driver): %llu\n"
                       "  no free frame, recording behind: %llu\n"
                       "  no free frame, other: %llu\n"
+                      "  without a partner (a follower missed a trigger): %llu\n"
                       "Each second with losses is a `frames` entry in the log, and so in the recording's copy of it.",
-                      ull(by_cameras), ull(behind), ull(no_frame - behind));
+                      ull(by_cameras), ull(behind), ull(other), ull(unpaired));
         item(rising ? col::kBad : col::kWarn, buf, help);
       }
       // While recording, the disk, early: these must stay in view (the bar may not fit everything).
@@ -15624,9 +15737,7 @@ class App {
       if (ImGui::BeginTabBar("##det")) {
         if (ImGui::BeginTabItem("Engine")) {
           std::uint64_t grabbed = 0;
-          std::uint64_t gaps = 0;
           for (auto g : s.grabbed) grabbed += g;
-          for (auto g : s.camera_gaps) gaps += g;
           if (ImGui::BeginTable("eng", 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
             auto row = [](const char* name, const char* fmt, auto... args) {
               ImGui::TableNextColumn();
@@ -15640,15 +15751,11 @@ class App {
             row("Live rate", "%.0f Hz", s.live_rate);
             row("Frame sets", "%.0f Hz", s.frameset_rate);
             row("Frames grabbed", "%llu", ull(grabbed));
-            std::uint64_t no_frame = 0;
-            for (auto g : s.lost_no_free_frame) no_frame += g;
-            no_frame = std::min(no_frame, gaps);
-            const std::uint64_t behind = std::min(s.lost_recording_behind, no_frame);
-            row("Frames lost", "%llu", ull(gaps));
-            row("  by the cameras", "%llu", ull(gaps - no_frame));
-            row("  recording behind", "%llu", ull(behind));
-            row("  no free frame, other", "%llu", ull(no_frame - behind));
-            row("Unpaired frames", "%llu", ull(s.unpaired));
+            row("Frames lost", "%llu", ull(s.frames_lost.total()));
+            row("  by the cameras", "%llu", ull(s.frames_lost.camera));
+            row("  recording behind", "%llu", ull(s.frames_lost.recording_behind));
+            row("  no free frame, other", "%llu", ull(s.frames_lost.no_free_frame));
+            row("  without a partner", "%llu", ull(s.frames_lost.unpaired));
             row("Live skipped", "%llu", ull(s.live_skipped));
             row("Frame pool", "%zu / %zu in use", s.pool_in_use, s.pool_capacity);
             row("Waits for a free frame", "%llu", ull(s.pool_exhausted));

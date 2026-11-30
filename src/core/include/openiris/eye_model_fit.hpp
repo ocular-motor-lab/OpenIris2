@@ -32,6 +32,7 @@ struct Observation {
   Target at;                    // the target as shown, from the point between the eyes
   double d = kNaN;              // the pupil's apparent diameter, mm at the rig's scale at the eye; NaN: not measured
   double weight = 1.0;          // 1 over the number of observations the target gave
+  int target = 0;               // which target (the unit that is left out), as the run numbered it
   [[nodiscard]] bool glint() const { return std::isfinite(gx) && std::isfinite(gy); }
 };
 
