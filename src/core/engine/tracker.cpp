@@ -4610,6 +4610,7 @@ Tracker::DropTotals Tracker::drop_totals() const {
         d.camera_incomplete += why->incomplete;
         d.camera_no_buffer += why->no_buffer;
         d.camera_dropped += why->dropped;
+        d.camera_overflow += why->overflow;
       }
     }
   }
@@ -4620,7 +4621,14 @@ void Tracker::report_drops(bool now_anyway) {
   std::lock_guard lock(drop_report_mutex_);
   const double t = now();
   if (!now_anyway && t - drop_report_time_ < 1.0) return;
-  const DropTotals d = drop_totals();
+  // The totals and the camera count read the source: under its lock (use_source() may replace it), released before the event.
+  DropTotals d;
+  int n_cameras = 0;
+  {
+    std::shared_lock source_lock(source_mutex_);
+    d = drop_totals();
+    n_cameras = source_ ? static_cast<int>(camera_infos().size()) : 0;
+  }
   // A new recorder counts its own drops from zero.
   if (d.not_recorded < drop_reported_.not_recorded) drop_reported_.not_recorded = 0;
   auto since = [](std::uint64_t now_total, std::uint64_t then) { return now_total > then ? now_total - then : 0; };
@@ -4633,12 +4641,13 @@ void Tracker::report_drops(bool now_anyway) {
   delta.camera_incomplete = since(d.camera_incomplete, drop_reported_.camera_incomplete);
   delta.camera_no_buffer = since(d.camera_no_buffer, drop_reported_.camera_no_buffer);
   delta.camera_dropped = since(d.camera_dropped, drop_reported_.camera_dropped);
+  delta.camera_overflow = since(d.camera_overflow, drop_reported_.camera_overflow);
   drop_reported_ = d;
   drop_report_time_ = t;
   // The camera threads' longest time away from their cameras since the last report (between a grab and the next).
   std::vector<double> held_ms;
   double held_max_ms = 0;
-  for (int c = 0; c < static_cast<int>(camera_infos().size()) && c < kMaxCameras; ++c) {
+  for (int c = 0; c < n_cameras && c < kMaxCameras; ++c) {
     held_ms.push_back(camera_held_max_s_[static_cast<std::size_t>(c)].exchange(0.0, std::memory_order_relaxed) * 1e3);
     held_max_ms = std::max(held_max_ms, held_ms.back());
   }
@@ -4665,6 +4674,7 @@ void Tracker::report_drops(bool now_anyway) {
       e.data[key] = n;
       why += (why.empty() ? "" : ", ") + std::to_string(n) + " " + words;
     };
+    because("camera_overflow", delta.camera_overflow, "never sent by the cameras (their own queue overflowed: the USB link too slow)");
     because("camera_incomplete", delta.camera_incomplete, "arrived incomplete (the USB link)");
     because("camera_no_buffer", delta.camera_no_buffer, "no free driver buffer or never arrived whole");
     because("camera_dropped", delta.camera_dropped, "dropped by the driver before the engine read them");
@@ -5859,7 +5869,7 @@ TrackerStats Tracker::stats() const {
   st.lost_recording_behind = lost_recording_behind_.load();
   {
     const DropTotals d = drop_totals();
-    st.frames_lost = {d.camera, d.recording_behind, d.no_free_frame, d.unpaired, d.camera_incomplete, d.camera_no_buffer, d.camera_dropped};
+    st.frames_lost = {d.camera, d.recording_behind, d.no_free_frame, d.unpaired, d.camera_incomplete, d.camera_no_buffer, d.camera_dropped, d.camera_overflow};
   }
   st.finished = finished_.load();
   st.pool_exhausted = pool_exhausted_.load();
@@ -6002,6 +6012,7 @@ TrackerStats stats_from_json(const Json& j) {
     s.frames_lost.camera_incomplete = it->value("camera_incomplete", std::uint64_t{0});
     s.frames_lost.camera_no_buffer = it->value("camera_no_buffer", std::uint64_t{0});
     s.frames_lost.camera_dropped = it->value("camera_dropped", std::uint64_t{0});
+    s.frames_lost.camera_overflow = it->value("camera_overflow", std::uint64_t{0});
   }
   s.live_processed = j.value("live_processed", std::uint64_t{0});
   s.live_skipped = j.value("live_skipped", std::uint64_t{0});
@@ -6105,7 +6116,8 @@ Json Tracker::stats_json() const {
         {"unpaired", s.frames_lost.unpaired},
         {"camera_incomplete", s.frames_lost.camera_incomplete},
         {"camera_no_buffer", s.frames_lost.camera_no_buffer},
-        {"camera_dropped", s.frames_lost.camera_dropped}}},
+        {"camera_dropped", s.frames_lost.camera_dropped},
+        {"camera_overflow", s.frames_lost.camera_overflow}}},
       {"live_processed", s.live_processed},
       {"live_skipped", s.live_skipped},
       {"analysis_dropped", s.analysis_dropped},

@@ -143,6 +143,7 @@ class SpinnakerSource : public FrameSource {
     n.incomplete = std::max(incomplete_[c].load(std::memory_order_relaxed), stream_incomplete_[c].load(std::memory_order_relaxed));
     n.no_buffer = stream_lost_[c].load(std::memory_order_relaxed);
     n.dropped = stream_dropped_[c].load(std::memory_order_relaxed);
+    n.overflow = stream_overflow_[c].load(std::memory_order_relaxed);
     return n;
   }
 
@@ -590,7 +591,10 @@ class SpinnakerSource : public FrameSource {
     stream_incomplete_[cc] = 0;
     stream_lost_[cc] = 0;
     stream_dropped_[cc] = 0;
+    stream_overflow_[cc] = 0;
     loss_read_at_[cc] = 0;
+    overflow_read_at_[cc] = 0;
+    camera_overflow_base_[cc] = read_overflow(cam);  // the camera keeps counting across streams: from here
   }
 
   // Several cameras: the leader drives line 2 (red wire) with its exposure; every other camera
@@ -692,6 +696,24 @@ class SpinnakerSource : public FrameSource {
     read(cam->TLStream.StreamIncompleteFrameCount, stream_incomplete_[cc]);
     read(cam->TLStream.StreamLostFrameCount, stream_lost_[cc]);
     read(cam->TLStream.StreamDroppedFrameCount, stream_dropped_[cc]);
+    // The camera's own count of the frames it never sent (its transmit queue overflowed): a question over USB, so once a
+    // second, and counted from when this stream started (camera_overflow_base_).
+    if (t - overflow_read_at_[cc] >= 1.0) {
+      overflow_read_at_[cc] = t;
+      if (const std::int64_t v = read_overflow(cam); v >= 0 && camera_overflow_base_[cc] >= 0) {
+        stream_overflow_[cc].store(static_cast<std::uint64_t>(std::max<std::int64_t>(0, v - camera_overflow_base_[cc])), std::memory_order_relaxed);
+      }
+    }
+  }
+
+  // The camera's TransferQueueOverflowCount (Blackfly S and others: frames lost before being sent because its transmit queue
+  // wasn't cleared fast enough); -1 where the camera has none.
+  static std::int64_t read_overflow(const Spinnaker::CameraPtr& cam) {
+    try {
+      if (Spinnaker::GenApi::IsReadable(cam->TransferQueueOverflowCount)) return static_cast<std::int64_t>(cam->TransferQueueOverflowCount.GetValue());
+    } catch (const Spinnaker::Exception&) {
+    }
+    return -1;
   }
 
   // Window position, exposure and gain may change while tracking: applied here, on the camera's
@@ -786,7 +808,10 @@ class SpinnakerSource : public FrameSource {
   std::array<std::atomic<std::uint64_t>, kMaxSpinCameras> stream_incomplete_{};
   std::array<std::atomic<std::uint64_t>, kMaxSpinCameras> stream_lost_{};
   std::array<std::atomic<std::uint64_t>, kMaxSpinCameras> stream_dropped_{};
+  std::array<std::atomic<std::uint64_t>, kMaxSpinCameras> stream_overflow_{};  // the camera's own, since the stream started
+  std::array<std::int64_t, kMaxSpinCameras> camera_overflow_base_{};
   std::array<double, kMaxSpinCameras> loss_read_at_{};
+  std::array<double, kMaxSpinCameras> overflow_read_at_{};
   std::array<double, kMaxSpinCameras> need_{};  // bytes per second each camera sends
   std::array<UsbLink, kMaxSpinCameras> link_{};
   std::atomic<bool> stopping_{false};
