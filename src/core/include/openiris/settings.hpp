@@ -153,7 +153,7 @@ GroupKind group_kind_from_string(const std::string& name);
 /// is a rectangle of four settings. The parts stay settings of their own (profiles, scripts and logs
 /// name them as before); a group is a declaration over them (Settings::declare_group).
 struct GroupDesc {
-  /// The group's own path ("eyes.left", "source.synthetic.camera0.roi"); for a group of per-eye
+  /// The group's own path ("eyes.left", "source.cameras.synthetic.camera0.roi"); for a group of per-eye
   /// settings, its base path with the eye's suffix ("pipeline.pupil.size.left").
   std::string path;
   /// For a group of per-eye settings: the path without the eye ("pipeline.pupil.size"). Empty

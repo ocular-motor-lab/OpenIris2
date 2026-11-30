@@ -12,7 +12,6 @@
 #include "openiris/recording.hpp"
 #include "openiris/remote.hpp"
 #include "openiris/settings.hpp"
-#include "openiris/source.hpp"
 #include "openiris/version.hpp"
 
 namespace oi {
@@ -252,34 +251,6 @@ Json engine_settings(const Settings& settings) {
   return list;
 }
 
-/// The settings of every kind of source, not only the one in use: each declared by a source made for it and not opened. A kind that
-/// names files (the videos, a recording) can't be made without them and gives none. Marked as the engine's settings are, by prefix.
-Json source_settings(const Settings& engine) {
-  Json list = Json::array();
-  std::vector<SourceInfo> kinds = core_source_types();
-  for (const auto& kind : SourceRegistry::instance().all()) kinds.push_back(kind);
-  for (const auto& kind : kinds) {
-    FrameSourcePtr source;
-    try {
-      source = kind.create({{"type", kind.name}}, 0);
-    } catch (const std::exception&) {
-      continue;
-    }
-    if (!source) continue;
-    Settings scratch;
-    declare_source_settings(scratch, *source);
-    const std::string plugin = SourceRegistry::instance().plugin_of(kind.name);
-    for (const auto& d : scratch.descriptors()) {
-      Json j = describe(d);
-      // Marked by the engine's prefixes, or by the standard it is declared from (D538).
-      j["mark"] = to_string(scratch.mark_of(d.path) == Mark::Stable ? Mark::Stable : engine.mark_of(d.path));
-      j["source"] = plugin.empty() ? "core" : plugin;
-      list.push_back(std::move(j));
-    }
-  }
-  return list;
-}
-
 /// Adds the items whose names are not there yet.
 void add_new(std::vector<InterfaceItem>& items, std::vector<InterfaceItem> more) {
   std::set<std::pair<std::string, std::string>> have;
@@ -330,7 +301,8 @@ std::vector<InterfaceItem> format_items() {
 std::vector<InterfaceItem> describe_interfaces(Engine& engine) {
   const Settings& settings = engine.tracker().settings();
   std::vector<InterfaceItem> items = command_items(describe_commands(engine.tracker().commands()));
-  // A setting is one item however many places declare it: the engine's own, a component's, a kind of source's.
+  // A setting is one item however many places declare it: the engine's own and a component's (a source is a component:
+  // every source's settings are there, not only those of the one in use).
   add_new(items, setting_items(engine_settings(settings)));
   const Json components = describe_components();
   for (const auto& c : components) {
@@ -338,7 +310,6 @@ std::vector<InterfaceItem> describe_interfaces(Engine& engine) {
     for (auto& s : list) s["source"] = c.value("plugin", "core");
     add_new(items, setting_items(list));
   }
-  add_new(items, setting_items(source_settings(settings)));
   add_new(items, output_items(output_definitions()));
   add_new(items, component_items(components));
   add_new(items, format_items());
@@ -363,9 +334,9 @@ std::string inventory_text(const std::vector<InterfaceItem>& items) {
   std::ostringstream out;
   out << "# Interface inventory\n\nMade by `openiris2-serve --interfaces` from the engine of build " << build_id()
       << ". Every item has a mark: stable (it only grows, #80) or changing. The hand-written part (file formats and wire "
-         "channels) is in docs/interfaces.md. Settings are those of the engine, of every component and of every kind of source "
-         "that can be made without files (the videos and a recording name theirs, so their settings are not listed); a "
-         "per-eye setting is one item.\n\n";
+         "channels) is in docs/interfaces.md. Settings are those of the engine and of every component, the sources among them "
+         "(one that plays a person's files, the videos or a recording, can't be made without them, so its settings are not "
+         "listed); a per-eye setting is one item.\n\n";
 
   struct Count {
     int stable = 0, changing = 0;

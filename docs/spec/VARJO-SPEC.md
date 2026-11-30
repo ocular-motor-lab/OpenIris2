@@ -45,8 +45,8 @@ Varjo's axes (SDK, "unless otherwise specified"): right-handed, **x right, y up,
 
 The plugin `varjo` (in `plugins/varjo/`) registers one source (section 10):
 
-- **The source `varjo`:** two cameras, camera 0 the left eye and camera 1 the right (setting
-  `source.varjo.swap_eyes` for question 1), 8-bit images at the stream's size and rate, read when
+- **The source `varjo.cameras`:** two cameras, camera 0 the left eye and camera 1 the right (setting
+  `source.varjo.cameras.swap_eyes` for question 1), 8-bit images at the stream's size and rate, read when
   tracking starts. Both images of one Varjo frame carry Varjo's frame number, so the engine pairs
   them exactly, as cameras on a hardware trigger ([SPEC 7.3](SPEC.md#73-paths-and-threads)); their
   timestamp is the stream's (seconds on Varjo's clock). Each image is copied from Varjo's buffer
@@ -60,7 +60,7 @@ The plugin `varjo` (in `plugins/varjo/`) registers one source (section 10):
   where yaw 0 points is wherever Varjo's origin faces; the **head step** (`oi.head.sensor`) gives the
   head in the world from it, its heading at rest set by `oi.head.reference_fit` with the calibration's one
   target (section 5).
-- **Varjo's gaze, given by the source** (unless `source.varjo.gaze` is off): Varjo's own eye
+- **Varjo's gaze, given by the source** (unless `source.varjo.cameras.gaze` is off): Varjo's own eye
   tracking, beside OpenIris's, to compare:
   `varjo/eye` (each eye's line of sight in the head frame, as a unit vector and as Fick angles)
   and `varjo/pupil` (each eye's pupil diameter in mm and openness, 0 to 1). Matched to each frame by
@@ -85,12 +85,12 @@ head does.
 
 ## 4. The simulated headset
 
-`source.varjo.input` chooses **headset** (the default) or **simulated**. The simulated headset
+`source.varjo.cameras.input` chooses **headset** (the default) or **simulated**. The simulated headset
 needs no SDK and runs anywhere. It gives what the headset would, with known truth:
 
 - **Eye images:** the core's synthetic eyes, 640 × 480, 200 Hz, both eyes.
 - **A head that moves:** yaw, pitch and roll, and position, as slow sines around a rest posture
-  (settings `source.varjo.simulated.head`, how far, and `source.varjo.simulated.rest_yaw`,
+  (settings `source.varjo.cameras.simulated.head`, how far, and `source.varjo.cameras.simulated.rest_yaw`,
   `rest_pitch`, `rest_roll`). The pose goes through Varjo's matrix and axes, as the headset's does,
   and comes with each frame.
 - **Eyes that move in the head**, on their own schedule (sines at other frequencies), so the gaze
@@ -123,7 +123,7 @@ Head calibration with the headset is mostly setting a reference. It's the core's
 
 ## 6. The built-in profiles
 
-- **Varjo headset:** the source `varjo` (headset), which gives the head and Varjo's gaze; no
+- **Varjo headset:** the source `varjo.cameras` (headset), which gives the head and Varjo's gaze; no
   frame-set step `oi.head.sensor` (reading the head from the source); eye steps `oi.pupil_approx.blob`,
   `oi.glints.blob`, `oi.pupil.centroid`; calibrations `oi.gaze.model_fit` and `oi.head.reference_fit`. The glints are
   tracked but not calibrated on: `oi.gaze.model_fit`'s `oi/glints` is left
@@ -136,7 +136,7 @@ Head calibration with the headset is mostly setting a reference. It's the core's
   (6-bit data, levels 4k + 2), with shot noise of about 0.42 √level gray levels, while the pupil is
   only 12–16 levels darker than the iris beside it; with an extra lens between the headset and the
   eyes, 12–20 levels, and the lens's reflections can lie over the pupil.
-- **Varjo headset (simulated):** the same (the smoothing too), with `source.varjo.input` set to
+- **Varjo headset (simulated):** the same (the smoothing too), with `source.varjo.cameras.input` set to
   simulated: try the whole thing on any computer, calibrate (one target also zeroes the head).
 
 The eye model starts from its own defaults; the headset's camera geometry (where the cameras sit
@@ -171,7 +171,7 @@ relative to the eyes, which sets the 1-point calibration's starting point) isn't
 - the head's zero: the head held at rest turned 40°, 10° up and rolled 5°, the eye model's one
   target zeroes the heading (40°); then, as the head moves around it, the head in the world is its
   turn from there with gravity's pitch and roll, to 10⁻⁶°; gaze in the world within 0.2°;
-- Varjo's own gaze, given by the source; with `source.varjo.gaze` off, the source doesn't give it;
+- Varjo's own gaze, given by the source; with `source.varjo.cameras.gaze` off, the source doesn't give it;
 - the source is the step *Source* in `pipeline.list`, and the head pose reads the head from it;
   with synthetic eyes instead, the head pose gives no head (the cameras on the head, no tracker);
 - a recording of the simulated headset, reprocessed: the head and Varjo's gaze come back frame by
@@ -197,7 +197,7 @@ An XR-4, Varjo Base 4.16, Varjo's SDK 4.14, Windows 11, Visual Studio 2022:
   interpolated to each frame's time (`varjo_headset.cpp`). [D485](../decisions/485-varjos-head-from-its-frame-loop.md)
 - **Varjo's gaze and the frames (question 4):** a gaze sample has its frame's exact time, and comes
   2.6 ms (median; at most 4) after the frame, so a lookup when the frame arrives finds none: each
-  frame waits for its sample (at most 10 ms; not with `source.varjo.gaze` off). The latency from a
+  frame waits for its sample (at most 10 ms; not with `source.varjo.cameras.gaze` off). The latency from a
   frame's arrival is 3.1 ms median (4.4 at p99.9). [D489](../decisions/489-each-frame-waits-for-varjos-gaze-sample.md)
 - **The profile:** the headset's lens housing is black in both lower corners of each image, the
   widest dark blob, so each eye's region leaves it out; a dark iris is under the default pupil
@@ -207,7 +207,7 @@ An XR-4, Varjo Base 4.16, Varjo's SDK 4.14, Windows 11, Visual Studio 2022:
 ## 9. Open questions
 
 1. **Which channel is which eye.** The SDK names channel 0 "left"; the old C# plugin took channel 1
-   as the left eye. Default: the SDK's; `source.varjo.swap_eyes` swaps them. Check by closing one
+   as the left eye. Default: the SDK's; `source.varjo.cameras.swap_eyes` swaps them. Check by closing one
    eye.
 2. **The pose with each eye camera frame.** Is `hmdPose` filled in for the eye camera stream, and
    is it the head at that frame's exposure? (Check: shake the head; the pose should lead or lag
@@ -265,7 +265,7 @@ source ([PLUGINS-SPEC 18.4](PLUGINS-SPEC.md#184-the-order-steps-run-in)). The he
 **A source can give outputs, beside its images** (PLUGINS-SPEC 9.1):
 
 - It declares them as a step does: which outputs, with their descriptions. Its settings are
-  `source.<name>.*`. [D463](../decisions/463-source-gives-the-head-and-varjos-gaze.md)
+  under its address, `source.<its ID without oi>.` (`source.varjo.cameras.*`). [D463](../decisions/463-source-gives-the-head-and-varjos-gaze.md)
 - **It writes them into each frame's sample.** For every frame, before the whole-frame steps run,
   the source writes what came with that frame: the head's pose, and Varjo's gaze sample nearest it.
 - **In the Data pipeline the source comes first, under the name *Source*.** A step that reads the
@@ -285,11 +285,11 @@ source ([PLUGINS-SPEC 18.4](PLUGINS-SPEC.md#184-the-order-steps-run-in)). The he
 
 **The varjo plugin:**
 
-- The source `varjo` gives the head's orientation and position, from the pose that came with each
+- The source `varjo.cameras` gives the head's orientation and position, from the pose that came with each
   frame, found by the frame's number. It gives Varjo's gaze and pupil from the gaze sample
   nearest each frame, within half a frame.
 - The plugin registers only its source.
-- `source.varjo.gaze` (on by default) decides whether the source gives Varjo's gaze and pupil at
+- `source.varjo.cameras.gaze` (on by default) decides whether the source gives Varjo's gaze and pupil at
   all. Off, they're not in the samples.
 - The pose and gaze record is the source's own, not one shared by the whole program.
 - The simulated headset gives the same, with its known truth.

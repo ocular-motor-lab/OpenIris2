@@ -36,7 +36,7 @@ TEST_CASE("client: commands go through the engine's registry, and say why they'r
   Engine e;
   LocalClient c(e);
   CHECK(c.local());
-  CHECK(c.call("source.synthetic").at("source") == "synthetic");
+  CHECK(c.call("source.set", {{"type", "oi.cameras.synthetic"}}).at("source") == "oi.cameras.synthetic");
   CHECK_THROWS_AS(c.call("no.such.command"), CommandError);
   CHECK_THROWS_AS(c.call("recording.start"), CommandError);  // not while idle
   CHECK(c.available("tracking.start"));
@@ -46,7 +46,7 @@ TEST_CASE("client: commands go through the engine's registry, and say why they'r
 
 TEST_CASE("client: run() doesn't wait; its replies come from poll(), in order, on the caller's thread") {
   Engine e;
-  e.tracker().settings().set("source.synthetic.frame_rate", 500.0);
+  e.tracker().settings().set("source.cameras.synthetic.frame_rate", 500.0);
   LocalClient c(e);
   std::vector<std::string> replies;
   const auto caller = std::this_thread::get_id();
@@ -110,7 +110,7 @@ TEST_CASE("client: the status is the tracker's statistics") {
   CHECK(c.status().state == State::Idle);
   c.call("tracking.start");
   CHECK(c.status().state == State::Tracking);
-  CHECK(c.status().source == "synthetic");
+  CHECK(c.status().source == "oi.cameras.synthetic");
   c.call("tracking.stop");
 }
 
@@ -153,7 +153,7 @@ TEST_CASE("client: asking a query doesn't log it; changing something does") {
 TEST_CASE("settings commands: describe, edits, reset to the profile's value, and the interface's own") {
   Engine e;
   Tracker& t = e.tracker();
-  t.load_profile("Basic synthetic eyes, 1000 Hz");  // sets source.synthetic.frame_rate to 1000
+  t.load_profile("Basic synthetic eyes, 1000 Hz");  // sets source.cameras.synthetic.frame_rate to 1000
 
   const Json d = t.commands().invoke("settings.describe");
   CHECK(d.at("version").get<std::uint64_t>() == t.settings().snapshot()->version());
@@ -162,7 +162,7 @@ TEST_CASE("settings commands: describe, edits, reset to the profile's value, and
   const Json* rate = nullptr;
   for (const auto& s : d.at("settings")) {
     if (s["path"] == "pipeline.pupil.threshold.left") left = &s;
-    if (s["path"] == "source.synthetic.frame_rate") rate = &s;
+    if (s["path"] == "source.cameras.synthetic.frame_rate") rate = &s;
   }
   REQUIRE(left);
   CHECK((*left)["base"] == "pipeline.pupil.threshold");
@@ -174,12 +174,12 @@ TEST_CASE("settings commands: describe, edits, reset to the profile's value, and
   CHECK((*rate)["profile"] == 1000.0);
 
   // Reset: to the profile's value, or the default; a base path resets both eyes.
-  t.commands().invoke("settings.set", {{"path", "source.synthetic.frame_rate"}, {"value", 200.0}});
+  t.commands().invoke("settings.set", {{"path", "source.cameras.synthetic.frame_rate"}, {"value", 200.0}});
   t.commands().invoke("settings.set", {{"path", "pipeline.pupil.threshold"}, {"value", 77.0}});
-  CHECK(t.commands().invoke("settings.reset", {{"path", "source.synthetic.frame_rate"}})["values"]["source.synthetic.frame_rate"] == 1000.0);
+  CHECK(t.commands().invoke("settings.reset", {{"path", "source.cameras.synthetic.frame_rate"}})["values"]["source.cameras.synthetic.frame_rate"] == 1000.0);
   t.commands().invoke("settings.reset", {{"path", "pipeline.pupil.threshold"}});
   const Json values = t.settings().to_json();
-  CHECK(values["source.synthetic.frame_rate"] == 1000.0);
+  CHECK(values["source.cameras.synthetic.frame_rate"] == 1000.0);
   const Json def = (*left)["default"];
   CHECK(values["pipeline.pupil.threshold.left"] == def);
   CHECK(values["pipeline.pupil.threshold.right"] == def);
@@ -278,9 +278,9 @@ TEST_CASE("client: the profile's values are what reset goes back to") {
   LocalClient c(e);
   c.call("profile.load", {{"name", "Basic synthetic eyes, 1000 Hz"}});
   const auto v = c.settings();
-  CHECK(v->profile_value("source.synthetic.frame_rate") == 1000.0);
+  CHECK(v->profile_value("source.cameras.synthetic.frame_rate") == 1000.0);
   CHECK(v->profile_value("pipeline.pupil.threshold.left").is_null());
-  CHECK(std::get<double>(v->reset_value("source.synthetic.frame_rate")) == 1000.0);
+  CHECK(std::get<double>(v->reset_value("source.cameras.synthetic.frame_rate")) == 1000.0);
 }
 
 TEST_CASE("change notices: each change names what it changed") {
@@ -362,6 +362,34 @@ TEST_CASE("state commands: the profile, the panels, the outputs, the columns, th
   const auto engine = c.query("engine.describe");
   CHECK(engine->at("capabilities").contains("video_files"));
   CHECK(engine->at("capabilities").contains("sample_videos"));
+  // Every source, the core's and the plugins' in one list, by its ID (PLUGINS-SPEC 25.6), and among them the camera types a
+  // new profile starts from: not the ones that play a person's files, nor the one only its tool makes.
+  auto ids = [](const Json& list) {
+    std::vector<std::string> out;
+    for (const auto& s : list) out.push_back(s.at("name").get<std::string>());
+    return out;
+  };
+  const auto sources = ids(engine->at("capabilities").at("sources"));
+  const auto types = ids(engine->at("capabilities").at("camera_types"));
+  auto in = [](const std::vector<std::string>& list, const char* id) { return std::find(list.begin(), list.end(), id) != list.end(); };
+  for (const char* id : {"oi.cameras.synthetic", "oi.cameras.rendered", "oi.cameras.samples", "oi.cameras.video", "oi.cameras.recording",
+                         "oi.cameras.webcam", "oi.cameras.latency"}) {
+    INFO(id);
+    CHECK(in(sources, id));
+  }
+  CHECK(in(types, "oi.cameras.synthetic"));
+  CHECK(in(types, "oi.cameras.webcam"));
+  CHECK_FALSE(in(types, "oi.cameras.video"));
+  CHECK_FALSE(in(types, "oi.cameras.recording"));
+  CHECK_FALSE(in(types, "oi.cameras.latency"));
+  CHECK_FALSE(engine->at("capabilities").contains("plugin_sources"));
+  for (const auto& s : engine->at("capabilities").at("sources")) {
+    if (s.at("name") == "oi.cameras.rendered") {
+      CHECK(s.at("plugin") == "core");
+      CHECK(s.at("title") == "Realistic synthetic eyes");
+      CHECK(s.at("lists") == false);
+    }
+  }
   const Json views = engine->at("camera_views");
   CHECK(std::find(views.begin(), views.end(), "left eye") != views.end());
   REQUIRE(engine->at("endpoints").size() == 1);
@@ -389,7 +417,7 @@ TEST_CASE("client: replies are kept until a change notice; the status is fresh e
 TEST_CASE("traces: the base columns, and the lines of a panel naming any output, each named") {
   Engine e;
   Tracker& t = e.tracker();
-  t.settings().set("source.synthetic.frame_rate", 500.0);
+  t.settings().set("source.cameras.synthetic.frame_rate", 500.0);
   t.set_monitor_panels({"horizontal", "oi/pupil_approx/center"});
   const Json lines = t.panel_lines_json();
   CHECK(lines["horizontal"] == Json::array({{{"column", "left_pupil_center_x"}, {"label", "Left eye"}, {"eye", "left"}},
@@ -469,7 +497,7 @@ TEST_CASE("traces: the base columns, and the lines of a panel naming any output,
 TEST_CASE("history commands: traces.recent, events.recent, monitor.panels") {
   Engine e;
   LocalClient c(e);
-  e.tracker().settings().set("source.synthetic.frame_rate", 500.0);
+  e.tracker().settings().set("source.cameras.synthetic.frame_rate", 500.0);
   c.call("tracking.start");
   REQUIRE(wait_for([&] { return c.trace_last(1e300, 10).time.size() >= 10; }, 5.0));
   const double before = c.now();

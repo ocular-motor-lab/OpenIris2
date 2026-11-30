@@ -398,7 +398,7 @@ TEST_CASE("rig: a recording plays with the rig it was recorded with, and the cam
   std::string folder;
   {
     Tracker t;
-    t.settings().set("source.synthetic.frame_rate", 250.0);
+    t.settings().set("source.cameras.synthetic.frame_rate", 250.0);
     t.settings().set("recording.folder", data.string());
     t.settings().set("rig.camera0.x", 58.0);  // for this run only (not kept)
     t.commands().invoke("tracking.start");
@@ -419,7 +419,7 @@ TEST_CASE("rig: a recording plays with the rig it was recorded with, and the cam
 TEST_CASE("rig: the cameras don't change while recording, and do while tracking (PLUGINS-SPEC 8.7, decision 2)") {
   const fs::path data = temp_folder("rig-locked");
   Tracker t;
-  t.settings().set("source.synthetic.frame_rate", 250.0);
+  t.settings().set("source.cameras.synthetic.frame_rate", 250.0);
   t.settings().set("recording.folder", data.string());
   t.commands().invoke("tracking.start");
   // Tracking: the Cameras stage works, and the rig changes.
@@ -542,7 +542,7 @@ TEST_CASE("rig: the lights change while tracking; a fit on the glints is forgott
 
 TEST_CASE("settings: a simulator's world is flagged and sectioned, its camera's own controls are not (the Rig keeps them folded)") {
   Tracker t;
-  t.commands().invoke("source.rendered");
+  t.commands().invoke("source.set", {{"type", "oi.cameras.rendered"}});
   const Json described = t.commands().invoke("settings.describe");
   auto find = [&](const std::string& path) {
     for (const auto& s : (described.is_array() ? described : described.at("settings"))) {
@@ -550,23 +550,23 @@ TEST_CASE("settings: a simulator's world is flagged and sectioned, its camera's 
     }
     return Json();
   };
-  for (const char* world : {"source.rendered.noise", "source.rendered.kappa", "source.rendered.head_x", "source.rendered.ipd", "source.rendered.lashes"}) {
+  for (const char* world : {"source.cameras.rendered.noise", "source.cameras.rendered.kappa", "source.cameras.rendered.head_x", "source.cameras.rendered.ipd", "source.cameras.rendered.lashes"}) {
     INFO(world);
     const Json s = find(world);
     REQUIRE(s.is_object());
     CHECK(s.value("simulation", false));
     CHECK_FALSE(s.value("section", std::string()).empty());
   }
-  CHECK(find("source.rendered.noise")["section"] == "Image");
-  CHECK(find("source.rendered.kappa")["section"] == "Subject's eye");
-  CHECK(find("source.rendered.lashes")["section"] == "Look");
-  for (const char* device : {"source.rendered.camera0.exposure", "source.rendered.camera0.gain", "source.rendered.camera0.roi.x"}) {
+  CHECK(find("source.cameras.rendered.noise")["section"] == "Image");
+  CHECK(find("source.cameras.rendered.kappa")["section"] == "Subject's eye");
+  CHECK(find("source.cameras.rendered.lashes")["section"] == "Look");
+  for (const char* device : {"source.cameras.rendered.camera0.exposure", "source.cameras.rendered.camera0.gain", "source.cameras.rendered.camera0.roi.x"}) {
     INFO(device);
     const Json s = find(device);
     REQUIRE(s.is_object());
     CHECK_FALSE(s.value("simulation", false));
   }
   // The population is the subject's, one setting: the renderer has none of its own.
-  CHECK(find("source.rendered.population").is_null());
+  CHECK(find("source.cameras.rendered.population").is_null());
   CHECK(find("subject.population").is_object());
 }

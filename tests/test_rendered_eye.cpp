@@ -29,6 +29,7 @@
 #include "openiris/source.hpp"
 #include "openiris/tracker.hpp"
 #include "rendered_support.hpp"
+#include "test_family.hpp"
 
 using namespace oi;
 
@@ -514,12 +515,12 @@ TEST_CASE("rendered eyes: every camera setup and light preset renders an eye wit
 TEST_CASE("rendered eyes: the source gives frames, their truth, and its settings", "[rendered]") {
   Settings settings;
   RenderedEyeSource source;
-  declare_source_settings(settings, source);
-  settings.set("source.rendered.noise", 0.0);
-  settings.set("source.rendered.camera1.roi.x", std::int64_t{160});
-  settings.set("source.rendered.camera1.roi.y", std::int64_t{120});
-  settings.set("source.rendered.camera1.roi.width", std::int64_t{320});
-  settings.set("source.rendered.camera1.roi.height", std::int64_t{240});
+  declare_source_settings(settings, told("oi.cameras.rendered", source));
+  settings.set("source.cameras.rendered.noise", 0.0);
+  settings.set("source.cameras.rendered.camera1.roi.x", std::int64_t{160});
+  settings.set("source.cameras.rendered.camera1.roi.y", std::int64_t{120});
+  settings.set("source.cameras.rendered.camera1.roi.width", std::int64_t{320});
+  settings.set("source.cameras.rendered.camera1.roi.height", std::int64_t{240});
   REQUIRE(source.cameras().size() == 2);
   REQUIRE(source.cameras()[0].width == 640);
   source.start(Pacing::AsFastAsPossible);
@@ -561,10 +562,10 @@ TEST_CASE("rendered eyes: in real time a rig's cameras lose the same frames when
   constexpr int cameras = 6;
   REQUIRE(rendered_camera_count(six) == cameras);
   RenderedEyeSource source(six);
-  declare_source_settings(settings, source);
-  settings.set("source.rendered.frame_rate", 100.0);
+  declare_source_settings(settings, told("oi.cameras.rendered", source));
+  settings.set("source.cameras.rendered.frame_rate", 100.0);
   for (int c = 0; c < cameras; ++c) {  // tiny images: the time is the host's, not the renderer's
-    const std::string roi = "source.rendered.camera" + std::to_string(c) + ".roi.";
+    const std::string roi = "source.cameras.rendered.camera" + std::to_string(c) + ".roi.";
     settings.set(roi + "x", std::int64_t{300});
     settings.set(roi + "y", std::int64_t{220});
     settings.set(roi + "width", std::int64_t{32});
@@ -631,7 +632,7 @@ TEST_CASE("rendered eyes: the tracker tracks them with their profile, against th
   const double start = now();
   while (t.stats().live_processed < 30 && now() - start < 30) sleep_until(now() + 0.05);
   REQUIRE(t.stats().live_processed >= 30);
-  REQUIRE(SourceRegistry::instance().plugin_of("rendered") == "core");  // the core's
+  REQUIRE(SourceRegistry::instance().plugin_of("oi.cameras.rendered") == "core");  // the core's
   const RenderedEyeParams p;  // the profile changes only the frame rate and the ROIs
   int compared = 0;
   double worst = 0;
@@ -685,7 +686,7 @@ void track_every_rig(RenderedModel model) {
     const auto problems = t.load_profile(k.profile);
     for (const auto& problem : problems) UNSCOPED_INFO(problem);
     REQUIRE(problems.empty());
-    t.settings().set("source.rendered.model", std::string(to_string(model)));
+    t.settings().set("source.cameras.rendered.model", std::string(to_string(model)));
     RenderedEyeParams p;  // as the profile has it: the rig, and the sensor of the camera for both eyes
     p.model = model;
     p.rig = k.rig;
@@ -778,10 +779,10 @@ TEST_CASE("rendered eyes: the five cameras stand on a bar below the eyes and sha
 namespace {
 /// A still, noiseless subject on the profile's rendered eyes, so what a camera sees is its geometry alone.
 void still_noiseless(Tracker& t) {
-  for (const char* off : {"source.rendered.motion", "source.rendered.torsion", "source.rendered.noise", "source.rendered.pupil_variation"}) {
+  for (const char* off : {"source.cameras.rendered.motion", "source.cameras.rendered.torsion", "source.cameras.rendered.noise", "source.cameras.rendered.pupil_variation"}) {
     REQUIRE(t.settings().set(off, 0.0).empty());
   }
-  REQUIRE(t.settings().set("source.rendered.frame_rate", 30.0).empty());
+  REQUIRE(t.settings().set("source.cameras.rendered.frame_rate", 30.0).empty());
 }
 double truth_x(Tracker& t, RenderedEyeSource& source, int camera, Eye eye) {
   const auto sample = t.latest_sample();
@@ -1088,19 +1089,19 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
   Tracker t;
   REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
   auto& set = t.settings();
-  REQUIRE(set.set("source.rendered.motion", 0.0).empty());   // still, looking straight ahead
-  REQUIRE(set.set("source.rendered.torsion", 0.0).empty());  // and no torsion, for the reference
-  REQUIRE(set.set("source.rendered.upper_lid", c.upper_lid).empty());
-  REQUIRE(set.set("source.rendered.lower_lid", c.lower_lid).empty());
+  REQUIRE(set.set("source.cameras.rendered.motion", 0.0).empty());   // still, looking straight ahead
+  REQUIRE(set.set("source.cameras.rendered.torsion", 0.0).empty());  // and no torsion, for the reference
+  REQUIRE(set.set("source.cameras.rendered.upper_lid", c.upper_lid).empty());
+  REQUIRE(set.set("source.cameras.rendered.lower_lid", c.lower_lid).empty());
   t.commands().invoke("pipeline.set", {{"eye", {"oi.pupil_approx.blob", "oi.glints.blob", "oi.pupil.centroid", "oi.torsion.iris"}}});
   // Half the profile's frame rate: half the rendering; errors are taken 50 ms apart either way.
-  REQUIRE(set.set("source.rendered.frame_rate", 30.0).empty());
+  REQUIRE(set.set("source.cameras.rendered.frame_rate", 30.0).empty());
   if (c.slip) {
     // The eyes move in the images when the goggles slip: a window about each.
     for (const int cam : {0, 1}) {
       if (c.whole_sensor) {
         const RenderedEyeParams sensor;
-        const std::string roi = "source.rendered.camera" + std::to_string(cam) + ".roi.";
+        const std::string roi = "source.cameras.rendered.camera" + std::to_string(cam) + ".roi.";
         REQUIRE(set.set(roi + "x", std::int64_t{0}).empty());
         REQUIRE(set.set(roi + "y", std::int64_t{0}).empty());
         REQUIRE(set.set(roi + "width", static_cast<std::int64_t>(sensor.width)).empty());
@@ -1134,14 +1135,14 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
   }, 10.0));
   if (c.slip) {
     REQUIRE(oi::test::wait_frame_time(t, 1.3));  // the eye's steady center, where it was calibrated
-    REQUIRE(set.set("source.rendered.head_y", -2.0).empty());  // 2 mm left
-    REQUIRE(set.set("source.rendered.head_z", 1.5).empty());   // 1.5 mm down
-    REQUIRE(set.set("source.rendered.head_roll", c.roll).empty());
+    REQUIRE(set.set("source.cameras.rendered.head_y", -2.0).empty());  // 2 mm left
+    REQUIRE(set.set("source.cameras.rendered.head_z", 1.5).empty());   // 1.5 mm down
+    REQUIRE(set.set("source.cameras.rendered.head_roll", c.roll).empty());
     if (c.follow) REQUIRE(set.set("pipeline.head.slip.range", 5.0).empty());
     REQUIRE(oi::test::wait_frame_time(t, 1.3));  // and where it has moved
   }
-  REQUIRE(set.set("source.rendered.motion", c.motion).empty());
-  REQUIRE(set.set("source.rendered.torsion", c.amplitude).empty());
+  REQUIRE(set.set("source.cameras.rendered.motion", c.motion).empty());
+  REQUIRE(set.set("source.cameras.rendered.torsion", c.amplitude).empty());
   // Frames already rendered (or rendering) have the old eye: only the ones after these count, with
   // a margin for the frames in flight.
   std::array<std::uint64_t, kEyeCount> from{};
@@ -1361,10 +1362,10 @@ TEST_CASE("rendered eyes: camera.center_roi finds the eye on the whole sensor, p
   Tracker t;
   REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
   auto& set = t.settings();
-  set.set("source.rendered.motion", 0.0);  // a still eye
+  set.set("source.cameras.rendered.motion", 0.0);  // a still eye
   // A small ROI in the top left corner, on the lashes: the pupil is outside it.
   for (const auto& [k, v] : {std::pair{"x", 0}, {"y", 0}, {"width", 200}, {"height", 150}}) {
-    REQUIRE(set.set(std::string("source.rendered.camera0.roi.") + k, std::int64_t{v}).empty());
+    REQUIRE(set.set(std::string("source.cameras.rendered.camera0.roi.") + k, std::int64_t{v}).empty());
   }
   t.commands().invoke("tracking.start");
   REQUIRE(wait_until([&] { return static_cast<bool>(t.latest_sample()); }, 10.0));

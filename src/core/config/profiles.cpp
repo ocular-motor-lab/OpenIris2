@@ -114,10 +114,15 @@ std::vector<std::string> validate_profile(const nlohmann::json& p) {
   } else if (p["openiris2_profile"] != kProfileVersion) {
     // What an earlier version had that this one does not read (nothing is converted, D63).
     const bool v1 = p["openiris2_profile"] == 1, v2 = p["openiris2_profile"] == 2, v3 = p["openiris2_profile"] == 3;
+    const bool v4 = p["openiris2_profile"] == 4;
     problems.emplace_back("\"openiris2_profile\" is " + p["openiris2_profile"].dump() + ": this build reads version " +
                           std::to_string(kProfileVersion) +
-                          (v1 || v2 || v3 ? ", where an output's ID is <library>/<family>/<what> (PLUGINS-SPEC 25); an earlier profile "
-                                            "names the outputs its steps read and its recordings keep another way and isn't read: make it again"
+                          (v1 || v2 || v3 || v4 ? ", where a source is a component: its type is its ID (oi.cameras.webcam, spinnaker.cameras) and "
+                                                  "its settings are under source.<its ID without oi>. (PLUGINS-SPEC 25.6); an earlier profile "
+                                                  "names its source and the source's settings another way and isn't read: make it again"
+                                                : "") +
+                          (v1 || v2 || v3 ? ". From version 4 an output's ID is <library>/<family>/<what> (PLUGINS-SPEC 25); an earlier profile "
+                                            "names the outputs its steps read and its recordings keep another way"
                                           : "") +
                           (v1 || v2 ? ". From version 3 a component's ID is <who>.<family>.<method> and its settings follow it; "
                                       "an earlier profile names its steps and their settings another way"
@@ -135,10 +140,10 @@ std::vector<std::string> validate_profile(const nlohmann::json& p) {
     const auto& s = p["source"];
     if (!s.is_object() || !s.contains("type") || !s["type"].is_string() || s["type"].get<std::string>().empty()) {
       problems.emplace_back("\"source\" must be an object with a \"type\"");
-    } else if (const std::string type = s["type"]; type == "video") {
+    } else if (const std::string type = s["type"]; type == "oi.cameras.video") {
       // The core's own sources' fields.
       if (!s.contains("files") || !s["files"].is_array() || s["files"].empty()) problems.emplace_back("video source needs \"files\"");
-    } else if (type == "recording") {
+    } else if (type == "oi.cameras.recording") {
       if (!s.contains("folder") || !s["folder"].is_string()) problems.emplace_back("recording source needs \"folder\"");
     }
   }

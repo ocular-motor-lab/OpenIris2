@@ -55,7 +55,7 @@ import time
 from openiris2 import OpenIris
 
 with OpenIris() as oi:
-    oi.call("settings.set", path="source.synthetic.frame_rate", value=100)
+    oi.call("settings.set", path="source.cameras.synthetic.frame_rate", value=100)
     oi.call("tracking.start")
     time.sleep(1)                                        # tracking takes a moment to settle
     folder = oi.call("recording.start", name="first")["folder"]
@@ -132,7 +132,7 @@ from openiris2 import OpenIris
 
 with OpenIris() as oi:
     oi.call("profile.load", name="Basic synthetic eyes, 1000 Hz")
-    oi.call("settings.set", path="source.synthetic.frame_rate", value=100)
+    oi.call("settings.set", path="source.cameras.synthetic.frame_rate", value=100)
     oi.call("settings.set", path="calibration.gaze.model_fit.settle", value=0.4)   # seconds on each target
     oi.call("settings.set", path="calibration.gaze.model_fit.collect", value=0.3)
     oi.call("tracking.start")

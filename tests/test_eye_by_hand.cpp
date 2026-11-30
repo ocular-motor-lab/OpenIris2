@@ -267,8 +267,8 @@ TEST_CASE("rendered eyes: the eye model placed by hand, through the commands, ag
   REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
   auto& set = t.settings();
   REQUIRE(set.set("recording.folder", data.string()).empty());
-  REQUIRE(set.set("source.rendered.motion", 0.0).empty());  // still, looking where it's shown
-  REQUIRE(set.set("source.rendered.torsion", 0.0).empty());
+  REQUIRE(set.set("source.cameras.rendered.motion", 0.0).empty());  // still, looking where it's shown
+  REQUIRE(set.set("source.cameras.rendered.torsion", 0.0).empty());
   t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.model_fit"})}});
   INFO(Json(t.plugin_problems()).dump());
   REQUIRE(t.plugin_problems().empty());

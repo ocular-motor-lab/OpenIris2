@@ -195,7 +195,7 @@ screen (or an iPad).
 ### As built: the import
 
 - **The `omlab` plugin** (`plugins/omlab`, on at first, needs OpenCV's videoio): the file reader
-  `omlab` ([SPEC 16.8](SPEC.md#168-files-a-plugin-reads)). It recognizes a folder by its data
+  `omlab.cameras` ([SPEC 16.8](SPEC.md#168-files-a-plugin-reads)), which is also the ID of the source it opens. It recognizes a folder by its data
   file's header (`Time, RightEyeX…`); `playback.open {path}` and `processing.run {path}` open it;
   the app's *A recording* field and a dropped folder take it.
   [D469](../decisions/469-omlab-recordings-import-by-a-plugin.md)

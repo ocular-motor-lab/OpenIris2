@@ -25,16 +25,16 @@ These 32 settings are **stable**: a later version keeps their name, type and uni
 | `remote.enabled` | bool | – | `true` | only while idle (nothing running) | Accept remote control (JSON-RPC over TCP). |
 | `remote.port` | int | – | `9010` | only while idle (nothing running) | TCP port for remote control. Range 1 to 65535. |
 | `remote.shm` | bool | – | `true` | only while idle (nothing running) | Publish samples in shared memory (openiris2_samples) for programs on this computer. |
-| `source.synthetic.camera0.exposure` | double | ms | `0.8` | at any time | Exposure time: longer is brighter, and the frame rate can't exceed 1 / exposure. Range 0.02 to 20. |
-| `source.synthetic.camera0.gain` | double | dB | `0.0` | at any time | Gain: brighter, but the noise grows with it. Range 0 to 24. |
-| `source.synthetic.camera0.roi.height` | int | px | `0` | at any time | Hardware region of interest: height (0: the whole sensor). Smaller images are faster. Range 0 to 100000. |
-| `source.synthetic.camera0.roi.width` | int | px | `0` | at any time | Hardware region of interest: width (0: the whole sensor). Smaller images are faster. Range 0 to 100000. |
-| `source.synthetic.camera0.roi.x` | int | px | `0` | at any time | Hardware region of interest: left edge on the sensor. Range 0 to 100000. |
-| `source.synthetic.camera0.roi.y` | int | px | `0` | at any time | Hardware region of interest: top edge on the sensor. Range 0 to 100000. |
-| `source.synthetic.camera1.exposure` | double | ms | `0.8` | at any time | Exposure time: longer is brighter, and the frame rate can't exceed 1 / exposure. Range 0.02 to 20. |
-| `source.synthetic.camera1.gain` | double | dB | `0.0` | at any time | Gain: brighter, but the noise grows with it. Range 0 to 24. |
-| `source.synthetic.camera1.roi.height` | int | px | `0` | at any time | Hardware region of interest: height (0: the whole sensor). Smaller images are faster. Range 0 to 100000. |
-| `source.synthetic.camera1.roi.width` | int | px | `0` | at any time | Hardware region of interest: width (0: the whole sensor). Smaller images are faster. Range 0 to 100000. |
-| `source.synthetic.camera1.roi.x` | int | px | `0` | at any time | Hardware region of interest: left edge on the sensor. Range 0 to 100000. |
-| `source.synthetic.camera1.roi.y` | int | px | `0` | at any time | Hardware region of interest: top edge on the sensor. Range 0 to 100000. |
-| `source.synthetic.frame_rate` | double | Hz | `1000.0` | only while idle (nothing running) | Frames per second of the cameras (what the source gives or plays at), as the camera allows it. Range 1 to 5000. |
+| `source.cameras.synthetic.camera0.exposure` | double | ms | `0.8` | at any time | Exposure time: longer is brighter, and the frame rate can't exceed 1 / exposure. Range 0.02 to 20. |
+| `source.cameras.synthetic.camera0.gain` | double | dB | `0.0` | at any time | Gain: brighter, but the noise grows with it. Range 0 to 24. |
+| `source.cameras.synthetic.camera0.roi.height` | int | px | `0` | at any time | Hardware region of interest: height (0: the whole sensor). Smaller images are faster. Range 0 to 100000. |
+| `source.cameras.synthetic.camera0.roi.width` | int | px | `0` | at any time | Hardware region of interest: width (0: the whole sensor). Smaller images are faster. Range 0 to 100000. |
+| `source.cameras.synthetic.camera0.roi.x` | int | px | `0` | at any time | Hardware region of interest: left edge on the sensor. Range 0 to 100000. |
+| `source.cameras.synthetic.camera0.roi.y` | int | px | `0` | at any time | Hardware region of interest: top edge on the sensor. Range 0 to 100000. |
+| `source.cameras.synthetic.camera1.exposure` | double | ms | `0.8` | at any time | Exposure time: longer is brighter, and the frame rate can't exceed 1 / exposure. Range 0.02 to 20. |
+| `source.cameras.synthetic.camera1.gain` | double | dB | `0.0` | at any time | Gain: brighter, but the noise grows with it. Range 0 to 24. |
+| `source.cameras.synthetic.camera1.roi.height` | int | px | `0` | at any time | Hardware region of interest: height (0: the whole sensor). Smaller images are faster. Range 0 to 100000. |
+| `source.cameras.synthetic.camera1.roi.width` | int | px | `0` | at any time | Hardware region of interest: width (0: the whole sensor). Smaller images are faster. Range 0 to 100000. |
+| `source.cameras.synthetic.camera1.roi.x` | int | px | `0` | at any time | Hardware region of interest: left edge on the sensor. Range 0 to 100000. |
+| `source.cameras.synthetic.camera1.roi.y` | int | px | `0` | at any time | Hardware region of interest: top edge on the sensor. Range 0 to 100000. |
+| `source.cameras.synthetic.frame_rate` | double | Hz | `1000.0` | only while idle (nothing running) | Frames per second of the cameras (what the source gives or plays at), as the camera allows it. Range 1 to 5000. |

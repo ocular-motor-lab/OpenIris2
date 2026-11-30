@@ -54,7 +54,7 @@ inline bool window_about_eye(Tracker& t, const RenderedEyeParams& p, int camera)
   constexpr int kWidth = 400, kHeight = 320;
   // The window is in the sensor's axes, the truth in the picture as the pipeline sees it: a camera behind a mirror has it flipped.
   const double pupil_x = t.camera_mirror(camera) ? p.width - 1 - straight.pupil_x : straight.pupil_x;
-  const std::string roi = "source.rendered.camera" + std::to_string(camera) + ".roi.";
+  const std::string roi = "source.cameras.rendered.camera" + std::to_string(camera) + ".roi.";
   const auto x = static_cast<std::int64_t>(std::clamp(static_cast<int>(std::lround(pupil_x)) - kWidth / 2, 0, p.width - kWidth));
   const auto y = static_cast<std::int64_t>(std::clamp(static_cast<int>(std::lround(straight.pupil_y)) - kHeight / 2, 0, p.height - kHeight));
   auto& s = t.settings();

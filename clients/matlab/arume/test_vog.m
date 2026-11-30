@@ -21,7 +21,7 @@ assert(isempty(lost.GetCurrentData()));
 vog = ArumeHardware.VOG();
 assert(vog.Connect([], port) == 1, "Connect");
 vog.eyeTracker.call("settings.set", struct("path", "recording.folder", "value", work));
-vog.eyeTracker.call("settings.set", struct("path", "source.synthetic.frame_rate", "value", 500));
+vog.eyeTracker.call("settings.set", struct("path", "source.cameras.synthetic.frame_rate", "value", 500));
 vog.eyeTracker.call("tracking.start");
 
 vog.SetSessionName("arume_test");

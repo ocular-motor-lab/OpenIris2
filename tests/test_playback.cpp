@@ -31,6 +31,7 @@
 #include "openiris/simulated_subject.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/video_source.hpp"
+#include "test_family.hpp"
 
 using namespace oi;
 namespace fs = std::filesystem;
@@ -110,7 +111,7 @@ std::vector<Json> read_jsonl(const fs::path& file) {
 std::string record_session(const fs::path& data) {
   Tracker t;
   test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
-  t.settings().set("source.synthetic.frame_rate", 250.0);
+  t.settings().set("source.cameras.synthetic.frame_rate", 250.0);
   t.settings().set("recording.folder", data.string());
   t.settings().set("calibration.gaze.model_fit.settle", 0.1);
   t.settings().set("calibration.gaze.model_fit.collect", 0.2);
@@ -134,7 +135,7 @@ std::string record_session(const fs::path& data) {
 TEST_CASE("a recording says how many frames were lost, by cause: in its events and its summary", "[realtime]") {
   const fs::path data = temp_folder("lost");
   Tracker t;
-  t.settings().set("source.synthetic.frame_rate", 250.0);
+  t.settings().set("source.cameras.synthetic.frame_rate", 250.0);
   t.settings().set("recording.folder", data.string());
   t.commands().invoke("tracking.start");
   const std::string folder = t.commands().invoke("recording.start", {{"name", "lost"}}).at("folder").get<std::string>();
@@ -199,7 +200,7 @@ TEST_CASE("a recording stops by itself before the disk is full, with its files w
   std::string folder;
   {
     Tracker t;
-    t.settings().set("source.synthetic.frame_rate", 250.0);
+    t.settings().set("source.cameras.synthetic.frame_rate", 250.0);
     t.settings().set("recording.folder", data.string());
     t.commands().invoke("tracking.start");
     folder = t.commands().invoke("recording.start", {{"name", "full"}}).at("folder").get<std::string>();
@@ -229,7 +230,7 @@ TEST_CASE("a recording stops by itself before the disk is full, with its files w
 
 TEST_CASE("frames lost are none on a clean run, and the stats say so by cause", "[realtime]") {
   Tracker t;
-  t.settings().set("source.synthetic.frame_rate", 250.0);
+  t.settings().set("source.cameras.synthetic.frame_rate", 250.0);
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().framesets > 200; }, 5.0));
   const auto s = t.stats();
@@ -376,7 +377,7 @@ TEST_CASE("replaying a recording as recorded gives its own stages and settings b
   std::string folder;
   {
     Tracker t;
-    t.settings().set("source.synthetic.frame_rate", 250.0);
+    t.settings().set("source.cameras.synthetic.frame_rate", 250.0);
     t.settings().set("recording.folder", data.string());
     t.remove_step("oi.glints.blob");  // recorded without glints
     t.settings().set("pipeline.pupil.centroid.angles", std::int64_t{16});
@@ -416,7 +417,7 @@ TEST_CASE("replaying a recording as recorded gives its own stages and settings b
   // Closing gives the profile's cameras and eye region back.
   t.close_playback();
   CHECK(t.playback().is_null());
-  CHECK(t.source()->name() == "synthetic");
+  CHECK(t.source()->id() == "oi.cameras.synthetic");
   CHECK(t.settings().to_json()["eyes.left.x"] == 10);
   remove_folder(data);
 }
@@ -426,7 +427,7 @@ TEST_CASE("a recording's text files have the keys and columns they promise (D535
   std::string folder;
   {
     Tracker t;
-    t.settings().set("source.synthetic.frame_rate", 250.0);
+    t.settings().set("source.cameras.synthetic.frame_rate", 250.0);
     t.settings().set("recording.folder", data.string());
     t.commands().invoke("tracking.start");
     folder = t.commands().invoke("recording.start", {{"name", "p"}}).at("folder").get<std::string>();
@@ -470,7 +471,7 @@ TEST_CASE("a recording's text files have one version, in the sidecar, and every 
   std::string folder;
   {
     Tracker t;
-    t.settings().set("source.synthetic.frame_rate", 250.0);
+    t.settings().set("source.cameras.synthetic.frame_rate", 250.0);
     t.settings().set("recording.folder", data.string());
     t.commands().invoke("tracking.start");
     folder = t.commands().invoke("recording.start", {{"name", "v"}}).at("folder").get<std::string>();
@@ -996,11 +997,11 @@ TEST_CASE("videos replace the cameras: one per camera, and the profile stays") {
   const auto unsaved_before = t.unsaved_changes();
   t.commands().invoke("playback.videos", {{"files", files}, {"loop", false}});
   CHECK(t.playback()["kind"] == "videos");
-  CHECK(t.source()->name() == "video");
+  CHECK(t.source()->id() == "oi.cameras.video");
   CHECK(t.settings().to_json()["rig.camera1.sees"] == "nothing");
   CHECK(t.unsaved_changes() == unsaved_before);  // the profile's source is still the cameras
   t.close_playback();
-  CHECK(t.source()->name() == "synthetic");
+  CHECK(t.source()->id() == "oi.cameras.synthetic");
   CHECK(t.settings().to_json()["rig.camera1.sees"] == "nothing");
 }
 
@@ -1028,7 +1029,6 @@ namespace {
 // gives the head's pose: the head's yaw is a hundredth of a degree per frame number.
 class HeadGivingSource : public FrameSource {
  public:
-  [[nodiscard]] std::string name() const override { return "head giving"; }
   [[nodiscard]] std::vector<CameraInfo> cameras() const override {
     return {{"camera A", FrameRole::Eye, 64, 48, 200.0}, {"camera B", FrameRole::Eye, 64, 48, 200.0}};
   }
@@ -1084,7 +1084,7 @@ TEST_CASE("a source's own outputs: the step \"source\", read by a step, recorded
     t.settings().set("recording.folder", data.string());
     // Every source is a step: it gives the cameras' model (PLUGINS-SPEC 8.14), and this one more.
     CHECK(t.commands().invoke("pipeline.list")["order"][0] == "source");
-    t.use_source(std::make_unique<HeadGivingSource>());
+    t.use_source(test_source("head_giving", std::make_unique<HeadGivingSource>()));
     t.commands().invoke("pipeline.set", {{"frameset", {"oi.head.sensor"}}});
     t.set_analysis(Json::array({"events.blinks.status"}));  // no gaze calibration: no saccades (PLUGINS-SPEC 7)
     INFO(Json(t.plugin_problems()).dump());
@@ -1207,7 +1207,7 @@ TEST_CASE("a recording's rows are its own frame sets: one still being processed 
   const fs::path data = temp_folder("pb-in-flight");
   Tracker t;
   t.settings().set("recording.folder", data.string());
-  auto owned = std::make_unique<HoldingSource>();
+  auto owned = test_source("holding", std::make_unique<HoldingSource>());
   HoldingSource& source = *owned;
   t.use_source(std::move(owned));
   REQUIRE(t.plugin_problems().empty());
@@ -1317,7 +1317,7 @@ TEST_CASE("N targets on a recording's fixations: each target typed in where the 
   {
     Tracker t;
     test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
-    t.settings().set("source.synthetic.frame_rate", 250.0);
+    t.settings().set("source.cameras.synthetic.frame_rate", 250.0);
     t.settings().set("recording.folder", data.string());
     const double distance = target_distance(*t.settings().snapshot());
     t.commands().invoke("tracking.start");

@@ -42,7 +42,7 @@ TEST_CASE("rendered eyes: oi.eyelids.edges finds the lids against the truth, wit
     INFO((mascara ? "mascara" : "ordinary lashes"));
     Tracker t;
     REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
-    t.settings().set("source.rendered.mascara", mascara);
+    t.settings().set("source.cameras.rendered.mascara", mascara);
     // The profile's own window: it shows both lids wherever the eyes look (the upper between y 106
     // and 159, the lower between 336 and 357).
     t.add_step("oi.eyelids.edges");
@@ -126,7 +126,7 @@ TEST_CASE("rendered eyes: oi.eyelids.edges on the eye model: the typical corners
   REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
   auto& set = t.settings();
   for (int c = 0; c < 2; ++c) {
-    const std::string roi = "source.rendered.camera" + std::to_string(c) + ".roi.";
+    const std::string roi = "source.cameras.rendered.camera" + std::to_string(c) + ".roi.";
     for (const char* k : {"x", "y", "width", "height"}) set.set(roi + k, std::int64_t{0});  // the whole sensor
   }
   t.add_step("oi.eyelids.edges");

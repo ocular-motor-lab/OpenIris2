@@ -155,7 +155,7 @@ TEST_CASE("engine: two engines on one computer each have shared memory when each
 
 TEST_CASE("engine: counts remote clients, and shuts down while tracking with one connected") {
   Engine e;
-  e.tracker().settings().set("source.synthetic.frame_rate", 500.0);
+  e.tracker().settings().set("source.cameras.synthetic.frame_rate", 500.0);
   e.start_channels(private_channels());
   REQUIRE(e.port() != 0);
   e.tracker().commands().invoke("tracking.start");

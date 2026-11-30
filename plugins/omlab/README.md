@@ -34,7 +34,7 @@ as right as ARKit on average. From a terminal, both at once:
 
 | File | |
 |---|---|
-| `plugin.cpp` | the registration: the file reader `omlab` |
+| `plugin.cpp` | the registration: the file reader `omlab.cameras`, which is also the ID of the source it opens |
 | `omlab.hpp`, `omlab_files.cpp` | reading the folder: the data file, messages and the demos' targets, metadata, and the video's frame times and rotation from its MP4 boxes; matching frames to rows by time |
 | `omlab_source.cpp` | the seekable source, and its outputs |
 | `outputs/omlab/` | the plugin's own outputs |

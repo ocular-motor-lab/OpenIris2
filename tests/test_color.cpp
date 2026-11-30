@@ -101,7 +101,7 @@ Seen play(const std::string& file, const std::string& step, PixelFormat& pool_fo
     seen = {};
   }
   Tracker t;
-  t.use_source(make_video_source({file}, false));  // one camera, the left eye
+  t.use_source(told("oi.cameras.video", make_video_source({file}, false)));  // one camera, the left eye
   REQUIRE(t.settings().set("rig.camera0.mirror", false).empty());  // not behind a mirror: the frames are the video's
   t.add_step(step);
   REQUIRE(t.plugin_problems().empty());

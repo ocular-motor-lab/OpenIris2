@@ -1,5 +1,6 @@
 #include "openiris/standard_settings.hpp"
 
+#include <memory>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -7,6 +8,7 @@
 
 #include "openiris/calibration.hpp"
 #include "openiris/calibration_grid.hpp"
+#include "openiris/families.hpp"
 #include "openiris/frameset.hpp"
 #include "openiris/mark.hpp"
 #include "openiris/settings.hpp"
@@ -14,11 +16,11 @@
 
 namespace oi {
 
-std::string camera_setting_path(const std::string& type, int camera, const std::string& leaf) {
-  return "source." + type + ".camera" + std::to_string(camera) + "." + leaf;
+std::string camera_setting_path(const std::string& source, int camera, const std::string& leaf) {
+  return settings_address(SourceInfo::kArea, source) + "camera" + std::to_string(camera) + "." + leaf;
 }
 
-std::string frame_rate_setting_path(const std::string& type) { return "source." + type + ".frame_rate"; }
+std::string frame_rate_setting_path(const std::string& source) { return settings_address(SourceInfo::kArea, source) + "frame_rate"; }
 
 namespace {
 
@@ -154,9 +156,11 @@ std::string serial_path_of_device(const std::string& path) {
   return head + ".serial";
 }
 
-void declare_source_settings(Settings& settings, FrameSource& source) {
+namespace {
+
+void declare_source_settings_on(Settings& settings, FrameSource& source) {
   source.declare_settings(settings);
-  const std::string type = source.name();
+  const std::string& type = source.id();
   if (const auto rate = source.frame_rate_limits()) {
     ParamDesc d = number_desc(frame_rate_setting_path(type), "source.frame_rate", *rate, "Hz",
                               "Frames per second of the cameras (what the source gives or plays at), as the camera allows it.");
@@ -167,6 +171,28 @@ void declare_source_settings(Settings& settings, FrameSource& source) {
   for (int c = 0; c < kMaxCameras; ++c) {
     if (const auto controls = source.camera_controls(c)) declare_camera(settings, type, c, *controls);
   }
+}
+
+}  // namespace
+
+void check_source_settings(FrameSource& source) {
+  if (source.id().empty()) {
+    throw NameRefused("a source that was told no ID has no address for its settings: one made by hand is told the ID it is "
+                      "registered under (SourceRegistry::tell)");
+  }
+  // On settings of its own, which it keeps: what it holds of them (a pointer, its handles) stays good whether it is
+  // refused or used later. Each is under its address, or a family's shared one.
+  auto own = std::make_shared<Settings>();
+  declare_source_settings_on(*own, source);
+  source.checked_on_ = own;
+  if (const auto problems = settings_problems(source.id(), source.settings_prefix(), own->descriptors()); !problems.empty()) {
+    throw NameRefused("the source " + source.id() + ": " + problems.front());
+  }
+}
+
+void declare_source_settings(Settings& settings, FrameSource& source) {
+  check_source_settings(source);
+  declare_source_settings_on(settings, source);  // last: what the source keeps of its settings is these
 }
 
 void read_camera_values(const SettingsSnapshot& snap, const std::string& type, int camera, CameraValues& out) {

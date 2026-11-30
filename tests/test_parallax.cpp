@@ -172,17 +172,17 @@ TEST_CASE("the head in the rig: each eye's place, the head's roll and the eyes' 
   REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
   // The subject's head 2 mm to the left and 1.5 mm low of where the rig expects it, rolled 3° (right
   // ear down), the eyes 3 mm closer together than the rig says.
-  set(t, "source.rendered.head_y", -2.0);  // left is -y
-  set(t, "source.rendered.head_z", 1.5);   // low is +z
-  set(t, "source.rendered.head_roll", 3.0);
-  set(t, "source.rendered.eyes_wider", -3.0);
+  set(t, "source.cameras.rendered.head_y", -2.0);  // left is -y
+  set(t, "source.cameras.rendered.head_z", 1.5);   // low is +z
+  set(t, "source.cameras.rendered.head_roll", 3.0);
+  set(t, "source.cameras.rendered.eyes_wider", -3.0);
   RenderedEyeParams where;  // a window about each eye, where this head puts it (tests/rendered_support.hpp)
   where.head_y = -2.0;
   where.head_z = 1.5;
   where.head_roll = 3.0;
   where.eyes_wider = -3.0;
   for (const int c : {0, 1}) REQUIRE(oi::test::window_about_eye(t, where, c));
-  set(t, "source.rendered.frame_rate", 30.0);  // half the profile's: half the rendering, 9 frames a target
+  set(t, "source.cameras.rendered.frame_rate", 30.0);  // half the profile's: half the rendering, 9 frames a target
   set(t, "calibration.gaze.model_fit.settle", 0.4);
   set(t, "calibration.gaze.model_fit.collect", 0.3);
   set(t, "rig.screen.distance", 600.0);
@@ -281,17 +281,17 @@ TEST_CASE("the head in the rig from the eye models placed by hand: each globe li
   REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
   const RenderedEyeParams sensor;
   for (const int c : {0, 1}) {
-    const std::string p = "source.rendered.camera" + std::to_string(c) + ".roi.";
+    const std::string p = "source.cameras.rendered.camera" + std::to_string(c) + ".roi.";
     set(t, p + "x", 0);
     set(t, p + "y", 0);
     set(t, p + "width", sensor.width);
     set(t, p + "height", sensor.height);
   }
-  set(t, "source.rendered.motion", 0.0);  // still, looking where it's shown
-  set(t, "source.rendered.head_y", -2.0);
-  set(t, "source.rendered.head_z", 1.5);
-  set(t, "source.rendered.head_roll", 3.0);
-  set(t, "source.rendered.eyes_wider", -3.0);
+  set(t, "source.cameras.rendered.motion", 0.0);  // still, looking where it's shown
+  set(t, "source.cameras.rendered.head_y", -2.0);
+  set(t, "source.cameras.rendered.head_z", 1.5);
+  set(t, "source.cameras.rendered.head_roll", 3.0);
+  set(t, "source.cameras.rendered.eyes_wider", -3.0);
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 60.0));
   auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
@@ -347,13 +347,13 @@ TEST_CASE("where an eye's globe is and shows: the eye model, the head's pose and
     test::use_rig_of(t, RenderedEyeSource(chosen));  // the rig is the profile's: the setup's cameras and lights, by hand
     const RenderedEyeParams sensor;
     for (const int c : {0, 1}) {
-      const std::string p = "source.rendered.camera" + std::to_string(c) + ".roi.";
+      const std::string p = "source.cameras.rendered.camera" + std::to_string(c) + ".roi.";
       set(t, p + "x", 0);
       set(t, p + "y", 0);
       set(t, p + "width", sensor.width);
       set(t, p + "height", sensor.height);
     }
-    set(t, "source.rendered.motion", 0.0);
+    set(t, "source.cameras.rendered.motion", 0.0);
     t.commands().invoke("tracking.start");
     REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 60.0));
     auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
@@ -386,10 +386,10 @@ TEST_CASE("where an eye's globe is and shows: the eye model, the head's pose and
     }
 
     // The subject sitting off where the rig expects them; both globes placed by hand where they are.
-    set(t, "source.rendered.head_y", -2.0);
-    set(t, "source.rendered.head_z", 1.5);
-    set(t, "source.rendered.head_roll", 3.0);
-    set(t, "source.rendered.eyes_wider", -3.0);
+    set(t, "source.cameras.rendered.head_y", -2.0);
+    set(t, "source.cameras.rendered.head_z", 1.5);
+    set(t, "source.cameras.rendered.head_roll", 3.0);
+    set(t, "source.cameras.rendered.eyes_wider", -3.0);
     settle();
     const RenderedEyeParams placed_at = source->params();
     source->subject()->look_at({0, 0}, kFarAway);
@@ -415,9 +415,9 @@ TEST_CASE("where an eye's globe is and shows: the eye model, the head's pose and
 
     // Then the subject moves: 1.5 mm further left, 1 mm up, 2° more roll. On the desk the head moved
     // in the world; in the goggles, against them: the goggles slipped the other way.
-    set(t, "source.rendered.head_y", -3.5);
-    set(t, "source.rendered.head_z", 0.5);
-    set(t, "source.rendered.head_roll", 5.0);
+    set(t, "source.cameras.rendered.head_y", -3.5);
+    set(t, "source.cameras.rendered.head_z", 0.5);
+    set(t, "source.cameras.rendered.head_roll", 5.0);
     settle();
     const RenderedEyeParams now = source->params();
     const Pose before = head_of(placed_at), after = head_of(now);
@@ -469,7 +469,7 @@ TEST_CASE("parallax: the 3D eye model on rendered eyes, each eye against its tru
   set(t, "calibration.gaze.model_fit.settle", 0.4);
   set(t, "calibration.gaze.model_fit.collect", 0.3);
   set(t, "rig.screen.distance", 600.0);
-  set(t, "source.rendered.frame_rate", 30.0);  // half the profile's: half the rendering, 9 frames a target
+  set(t, "source.cameras.rendered.frame_rate", 30.0);  // half the profile's: half the rendering, 9 frames a target
   t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});  // in the frames' own time
   REQUIRE(wait_for([&] { return t.stats().live_processed > 30; }, 60.0));
   run(t, "oi.gaze.model_fit", "grid");

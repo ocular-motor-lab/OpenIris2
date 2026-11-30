@@ -9,7 +9,7 @@ try
 catch e
     assert(e.identifier == "OpenIris:refused", e.message);
 end
-oi.call("settings.set", struct("path", "source.synthetic.frame_rate", "value", 500));
+oi.call("settings.set", struct("path", "source.cameras.synthetic.frame_rate", "value", 500));
 oi.call("tracking.start");
 oi.startSamples();
 samples = oi.nextSamples(100, 5);

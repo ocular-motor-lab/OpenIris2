@@ -30,7 +30,7 @@ import time
 from openiris2 import OpenIris
 
 with OpenIris() as oi:                      # 127.0.0.1, port 9010
-    oi.call("settings.set", path="source.synthetic.frame_rate", value=100)
+    oi.call("settings.set", path="source.cameras.synthetic.frame_rate", value=100)
     oi.call("tracking.start")
     time.sleep(1)
     oi.event("stimulus on")                 # a mark; with a recording on, it is in its log

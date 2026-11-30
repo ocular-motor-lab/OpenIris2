@@ -16,7 +16,7 @@ endif()
 oi_add_plugin(omlab
   TITLE "OMLab Mobile recordings"
   DESCRIPTION "OMLab Mobile's recordings in place of the cameras, with ARKit's gaze and the demos' targets"
-  GIVES omlab
+  GIVES omlab.cameras
   ON_AT_FIRST
   ENTRY plugin.cpp
   SOURCES omlab_files.cpp omlab_source.cpp

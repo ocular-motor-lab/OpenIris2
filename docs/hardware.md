@@ -53,7 +53,7 @@ partner some camera lost is unpaired. With the cameras wired correctly, unpaired
 ### Wiring several cameras
 
 All cameras are wired the same way; the software picks which one leads (setting
-`source.spinnaker.leader`). The wires of the GPIO cable (line numbers as the software uses them):
+`source.spinnaker.cameras.leader`). The wires of the GPIO cable (line numbers as the software uses them):
 
 | Color | Line | Function |
 | --- | --- | --- |
@@ -113,7 +113,7 @@ with every frame (the `lines` column of `_frames.tsv`, bit 0 for line 0; see
 
 ### Settings
 
-`source.spinnaker.*`: the frame rate, which camera leads (one of
+`source.spinnaker.cameras.*`: the frame rate, which camera leads (one of
 the cameras used: Start says so otherwise), and per camera its serial number (filled in when it
 first opens, so each camera stays put), the image size read from the sensor (applies at Start), its
 position on the sensor (moves while tracking, and `camera.center_roi` centers it on the eye),
@@ -146,6 +146,6 @@ head's pose from the headset's tracking with each frame, and Varjo's own gaze
   builds one by hand).
 - **The eye camera stream** may need allowing in Varjo Base (or a license): without it, Start says
   the headset offers no eye camera stream.
-- **Settings** `source.varjo.*`: `swap_eyes` if the left and right eyes come out swapped (close one
+- **Settings** `source.varjo.cameras.*`: `swap_eyes` if the left and right eyes come out swapped (close one
   eye to check), `gaze` to leave out Varjo's gaze. The profile "Varjo headset (simulated)" runs the
   same steps on a simulated headset, on any computer.

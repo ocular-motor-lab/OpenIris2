@@ -4,15 +4,17 @@
 // again (PLUGINS-SPEC 21.3), so the lists hold only what's on. Safe to use from any thread: the lists
 // are read off the live path (choosing steps, describing components), as copies.
 //
-// A component (a stage, a calibration, an analysis) registers with its family and its method, and its
-// registry composes its ID, `<who>.<family>.<method>` (PLUGINS-SPEC 25.2, families.hpp): no component
-// says its own. The other things registered (sources, file readers, profiles) have a name.
+// A component (a source, a file reader, a stage, a calibration, an analysis) registers with its family
+// and its method, and its registry composes its ID, `<who>.<family>.<method>` (PLUGINS-SPEC 25.2,
+// families.hpp): no component says its own. The other things registered (profiles) have a name.
 #pragma once
 
+#include <functional>
 #include <map>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "openiris/families.hpp"
@@ -94,10 +96,11 @@ class Registry {
 };
 
 /// What every component is told by the registry that makes it: its ID (PLUGINS-SPEC 25.2). The base of the kinds' base
-/// classes (Stage, FrameSetStage, Calibration, Analysis); a concrete component derives from its kind's.
+/// classes (FrameSource, Stage, FrameSetStage, Calibration, Analysis); a concrete component derives from its kind's.
 class Component {
  public:
-  /// Its component's ID, "oi.pupil.centroid"; empty for one not made by its registry (a test's, made by hand).
+  /// Its component's ID, "oi.pupil.centroid"; empty for one not made by its registry (a test's, made by hand) and not
+  /// told one (ComponentRegistry::tell).
   [[nodiscard]] const std::string& id() const { return id_; }
 
  private:
@@ -113,20 +116,35 @@ class ComponentRegistry : public Registry<Info> {
  public:
   /// Adds one, its ID composed from the plugin registering now, its family and its method. Throws NameRefused when the name
   /// does not follow PLUGINS-SPEC 25.7 (register_component says what is checked): a module's registration then fails, and
-  /// the loader takes out the components it had registered.
+  /// the loader takes out the components it had registered. A component made from nothing (a stage, a calibration, an
+  /// analysis) is declared once here, on settings of its own, to check where they are; a source is made from a profile's
+  /// source object, or from a file, so its settings are checked each time they are declared (declare_source_settings).
   void add(Info info) {
     const std::string plugin = registering_plugin();
-    info.id = register_component(Info::kKind, Info::kArea, plugin, info.family, info.method, [&](Declarations& d) {
-      if (auto made = info.create ? info.create() : nullptr) made->declare(d);
-    });
+    std::function<void(Declarations&)> declare;
+    if constexpr (requires { info.create(); }) {
+      declare = [&](Declarations& d) {
+        if (auto made = info.create ? info.create() : nullptr) made->declare(d);
+      };
+    }
+    info.id = register_component(Info::kKind, Info::kArea, plugin, info.family, info.method, declare);
     this->put_back({std::move(info)}, plugin);
   }
-  /// A new one of that ID, told its ID; nullptr if there is none.
-  [[nodiscard]] auto create(const std::string& id) const {
+  /// A new one of that ID, made from `args` (none for a step; a source's are its profile's source object and the rig's
+  /// count) and told its ID; nullptr if there is none.
+  template <class... Args>
+  [[nodiscard]] auto create(const std::string& id, Args&&... args) const {
     const auto info = this->find(id);
-    auto made = info && info->create ? info->create() : nullptr;
+    auto made = info && info->create ? info->create(std::forward<Args>(args)...) : nullptr;
     if (made) made->id_ = id;
     return made;
+  }
+  /// Tells one made another way than by create() the ID it has: a source a file reader opened, or one a tool or a test
+  /// made with parameters of its own. `id`: one this registry has; throws NameRefused for any other, so nothing is told
+  /// an ID that no registration composed.
+  void tell(Component& made, const std::string& id) const {
+    if (!this->find(id)) throw NameRefused("no " + std::string(Info::kKind) + " is registered as \"" + id + "\": a component is told the ID its registry has");
+    made.id_ = id;
   }
 };
 

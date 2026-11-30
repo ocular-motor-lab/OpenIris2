@@ -24,7 +24,7 @@ from openiris2 import OpenIris
 
 with OpenIris() as oi:
     oi.call("settings.set", path="recording.participant", value="P01")
-    oi.call("settings.set", path="source.synthetic.frame_rate", value=100)
+    oi.call("settings.set", path="source.cameras.synthetic.frame_rate", value=100)
     oi.call("tracking.start")
     time.sleep(1)
     folder = oi.call("recording.start", name="session")["folder"]

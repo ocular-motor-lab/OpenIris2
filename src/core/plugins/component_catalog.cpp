@@ -9,8 +9,12 @@
 #include "openiris/families.hpp"
 #include "openiris/output_store.hpp"
 #include "openiris/pipeline.hpp"
+#include "openiris/playback.hpp"
 #include "openiris/plugin_loader.hpp"
 #include "openiris/settings.hpp"
+#include "openiris/source.hpp"
+#include "openiris/standard_settings.hpp"
+#include "openiris/tracker.hpp"
 
 namespace oi {
 
@@ -140,6 +144,20 @@ Json declaration_json(const std::string& id, const std::string& kind, const std:
 
 Json component_kinds() {
   return Json::array({
+      {{"kind", "source"},
+       {"name", "Sources"},
+       {"one", "Source"},
+       {"short", "The cameras' frames"},
+       {"user",
+        "Deliver the cameras' frames: cameras, a headset, a webcam, videos, a recording, eyes the computer draws. A "
+        "profile has one, its camera type, chosen with the profile; a file opened to be played takes its place "
+        "while it is open. Some also give what their hardware measures with each frame (a headset's head pose)."},
+       {"developer",
+        "FrameSource (PLUGINS-SPEC 9, 25.6): cameras(), grab() on a thread for each camera, open() and close() around "
+        "tracking. Its settings are under source.<its ID without oi>. (settings_prefix()): the standards of its "
+        "cameras that it offers and its own. It may declare outputs and write them before the whole-frame stages "
+        "(9.1). A file reader (FileReaderInfo, SPEC 16.8) recognizes another program's recording and opens it as "
+        "a source, which has the reader's ID. In a profile's steps it is the step `source`, whatever its ID."}},
       {{"kind", "frame_set_stage"},
        {"name", "Whole-frame stages"},
        {"one", "Whole-frame stage"},
@@ -224,15 +242,125 @@ void describe_kind(const Registry& registry, const std::string& id, Json& all) {
   }
 }
 
+/// What every source's entry has, as a step's: its ID, family and method, its words, the plugin that gives it.
+Json source_entry(const std::string& id, const std::string& family, const std::string& method, const std::string& title,
+                  const std::string& summary, const std::string& description, const std::string& plugin) {
+  return {{"id", id},
+          {"kind", SourceInfo::kKind},
+          {"family", family},
+          {"method", method},
+          {"mark", to_string(Mark::Changing)},
+          {"description", description},
+          {"name", title.empty() ? id : title},
+          {"summary", summary},
+          {"user", description},
+          {"developer", ""},
+          {"inputs", Json::array()},
+          {"outputs", Json::array()},
+          {"gives_families", Json::array()},
+          {"settings", Json::array()},
+          {"plugin", plugin}};
+}
+
+/// The sources (PLUGINS-SPEC 25.6): each as a source made for it and not opened declares itself, on settings of its own: the
+/// standards of its cameras, its own settings, and what it gives: its cameras' images as the source itself says each camera
+/// sees (in a profile the rig says, and the step `source` of pipeline.list gives those), then its own outputs. One that
+/// can't be made without a person's files (`files`), or whose files are not on this computer, or that only its tool makes,
+/// gives its name and neither settings nor outputs. Each says whether its source object names files (`files`), whether it is
+/// a file reader (`reader`), whether source.devices lists its devices (`devices`), whether a profile starts from it and
+/// source.set chooses it (`camera_type`), what its source object holds besides its type (`source_object`), and how many
+/// cameras it can have.
+void describe_sources(const std::string& id, Json& all) {
+  const auto& registry = SourceRegistry::instance();
+  for (const auto& info : registry.all()) {
+    if (!id.empty() && info.id != id) continue;
+    Json j = source_entry(info.id, info.family, info.method, info.title, info.summary, info.description, registry.plugin_of(info.id));
+    j["files"] = info.files;                           // its source object names a person's files
+    j["reader"] = false;
+    j["devices"] = static_cast<bool>(info.devices);    // source.devices lists the ones connected
+    j["camera_type"] = info.create && !info.files;     // a profile starts from it, and source.set chooses it
+    j["min_cameras"] = info.min_cameras;
+    j["max_cameras"] = info.max_cameras;
+    const std::string count = info.min_cameras == info.max_cameras ? std::to_string(info.max_cameras)
+                                                                   : std::to_string(info.min_cameras) + " to " + std::to_string(info.max_cameras);
+    j["developer"] = "A FrameSource of " + count + (info.max_cameras == 1 ? " camera" : " cameras") + ", its settings at " +
+                     settings_address(SourceInfo::kArea, info.id) +
+                     (!info.create     ? "*; made by its own tool, which tells it this ID: no profile names it."
+                      : info.files     ? "*; made from a source object that names a person's files, so not described further here."
+                                       : "*; made from a profile's source object, {\"type\": \"" + info.id + "\"}.");
+    j["source_object"] = info.object_keys;             // what its source object holds besides "type"
+    FrameSourcePtr source;
+    try {
+      if (!info.files) source = registry.create(info.id, Json{{"type", info.id}}, 0);
+    } catch (const std::exception&) {
+      // Its files are not here (the sample videos): its name alone.
+    }
+    Settings scratch;
+    if (source) {
+      // One that declares a setting outside its address (PLUGINS-SPEC 25.7) is described with why it is refused, and
+      // without settings: it does not take the rest of the catalog with it.
+      try {
+        declare_source_settings(scratch, *source);
+      } catch (const NameRefused& e) {
+        j["problem"] = e.what();
+        source.reset();
+      }
+    }
+    if (source) {
+      Declarations d(scratch, source->settings_prefix(), kSourceStep, 0);
+      source->declare(d);
+      j["settings"] = settings_json(scratch);
+      auto gives = [&](const std::string& output, const std::string& note) {
+        j["outputs"].push_back({{"id", output}, {"note", note}});
+        const std::string family = output_family(output);
+        if (std::find(j["gives_families"].begin(), j["gives_families"].end(), family) == j["gives_families"].end()) {
+          j["gives_families"].push_back(family);
+        }
+      };
+      for (const auto& image : camera_images(*source, *scratch.snapshot())) gives(image.id, image.note);
+      for (const auto& o : d.declaration().provides) gives(o.def->id, o.note);
+      // What it says of its own outputs, when it gives some (a headset's head pose), goes after what every source says.
+      if (!d.declaration().user.empty()) j["user"] = info.description + " " + d.declaration().user;
+      if (!d.declaration().developer.empty()) j["developer"] = j["developer"].get<std::string>() + " " + d.declaration().developer;
+    }
+    all.push_back(std::move(j));
+  }
+  // The file readers, beside them: each opens its own kind of file as a source, which has the reader's ID. What that source
+  // declares is known when a file is open (source.describe, pipeline.list).
+  const auto& readers = FileReaderRegistry::instance();
+  for (const auto& info : readers.all()) {
+    if (!id.empty() && info.id != id) continue;
+    Json j = source_entry(info.id, info.family, info.method, info.title, "Another program's recording, played in place of the cameras",
+                          "Reads its own kind of file (" + info.title + ") and plays it in place of the cameras: playback.open opens one.",
+                          readers.plugin_of(info.id));
+    j["developer"] = "A file reader (FileReaderInfo, SPEC 16.8): it recognizes its files, reads what to replay, and opens the "
+                     "source, which has this ID and its settings at " + settings_address(FileReaderInfo::kArea, info.id) +
+                     "*; what that source gives is known when a file is open (source.describe).";
+    j["files"] = true;
+    j["reader"] = true;
+    j["devices"] = false;
+    j["camera_type"] = false;
+    all.push_back(std::move(j));
+  }
+}
+
 }  // namespace
 
-Json describe_components(const std::string& id) {
+Json describe_steps(const std::string& id) {
   load_plugins();
   Json all = Json::array();
   describe_kind(FrameSetStageRegistry::instance(), id, all);
   describe_kind(StageRegistry::instance(), id, all);
   describe_kind(CalibrationRegistry::instance(), id, all);
   describe_kind(AnalysisRegistry::instance(), id, all);
+  return all;
+}
+
+Json describe_components(const std::string& id) {
+  load_plugins();
+  Json all = Json::array();
+  describe_sources(id, all);
+  for (auto& step : describe_steps(id)) all.push_back(std::move(step));
   return all;
 }
 

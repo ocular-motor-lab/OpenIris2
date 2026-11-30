@@ -1,9 +1,9 @@
 {
-  "openiris2_profile": 4,
+  "openiris2_profile": 5,
   "name": "Demo video",
   "description": "Real eyes: the demo videos from the OpenIris repository, one per eye, looping like live cameras (100 Hz). Torsion from the iris too, its reference loaded with the profile (from the videos' steadiest look), and the lids.",
   "source": {
-    "type": "samples"
+    "type": "oi.cameras.samples"
   },
   "pipeline": {
     "eye": [

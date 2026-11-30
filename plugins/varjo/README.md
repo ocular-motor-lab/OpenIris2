@@ -4,17 +4,17 @@ Eye tracking in a Varjo headset from its own eye cameras, with the head's moveme
 ([VARJO-SPEC](../../docs/spec/VARJO-SPEC.md)). Ported from the old OpenIris's plugin
 (`ocular-motor-lab/VarjoOpenIris`).
 
-- **The source `varjo`:** the headset's two eye cameras (camera 0 the left eye, camera 1 the
+- **The source `varjo.cameras`:** the headset's two eye cameras (camera 0 the left eye, camera 1 the
   right), 8-bit images at the stream's size and rate (640 × 480 expected), paired by Varjo's frame
-  numbers. Settings `source.varjo.*`; the headset opens when tracking starts.
+  numbers. Settings `source.varjo.cameras.*`; the headset opens when tracking starts.
 - **What the source gives with each frame** (its own outputs, the step *Source*: VARJO-SPEC 10):
   `oi/head/tracker_pose`, the headset's orientation and position in Varjo's tracking space at the
   frame's moment: the pose that comes with the frame if there is one, otherwise (an XR-4: its frames
   come with none) Varjo's head pose from its frame loop, 75 Hz, interpolated to the frame's time (the
   head step `oi.head.sensor` gives the head in the world from it); and Varjo's own gaze and pupil size per eye
   (`varjo/eye`, `varjo/pupil`, this plugin's outputs, in `outputs/`), beside OpenIris's, to
-  compare (off with `source.varjo.gaze`). A recording gives them back when it plays.
-- **A simulated headset** (`source.varjo.input` = `simulated`): synthetic eyes, a moving head and
+  compare (off with `source.varjo.cameras.gaze`). A recording gives them back when it plays.
+- **A simulated headset** (`source.varjo.cameras.input` = `simulated`): synthetic eyes, a moving head and
   Varjo's gaze, with known truth, on any computer.
 - **Profiles:** "Varjo headset" and "Varjo headset (simulated)", with the head from the headset's
   pose (`oi.head.sensor`) and its reference (`oi.head.reference_fit`): the gaze calibration's one target sets

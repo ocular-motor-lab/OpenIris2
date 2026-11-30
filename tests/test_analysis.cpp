@@ -36,7 +36,7 @@ TEST_CASE("a slow analysis never delays the live path: it runs on its own thread
   (void)added;
   Tracker t;
   t.set_analysis(Json::array({"oi.test.slow"}));
-  t.settings().set("source.synthetic.frame_rate", 500.0);
+  t.settings().set("source.cameras.synthetic.frame_rate", 500.0);
   const auto started = std::chrono::steady_clock::now();
   t.start();
   std::this_thread::sleep_for(std::chrono::seconds(3));

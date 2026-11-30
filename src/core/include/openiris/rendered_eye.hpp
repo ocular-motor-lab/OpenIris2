@@ -311,7 +311,6 @@ class RenderedEyeSource : public FrameSource {
  public:
   explicit RenderedEyeSource(RenderedEyeParams params = {}, int cameras = 0);
 
-  [[nodiscard]] std::string name() const override { return "rendered"; }
   [[nodiscard]] std::vector<CameraInfo> cameras() const override;
   [[nodiscard]] Capabilities capabilities() const override;
   /// What each simulated camera applies: its exposure and gain, the window it cut (the sensor limits it), and a

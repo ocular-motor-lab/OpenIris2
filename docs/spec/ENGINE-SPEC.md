@@ -168,9 +168,10 @@ definitions, [5.9](#59-overlays-samples-in-full)).
 - **`engine.describe`:** what this engine can do, for the interface to offer only that:
 
   ```json
-  {"capabilities": {"video_files": true, "plugin_sources": ["spinnaker"],
-                    "plugin_source_info": [{"name": "spinnaker", "title": "Teledyne cameras", "summary": "…",
-                                            "description": "…", "lists": true}],
+  {"capabilities": {"video_files": true,
+                    "sources": [{"name": "spinnaker.cameras", "title": "Teledyne cameras", "summary": "…",
+                                 "description": "…", "plugin": "spinnaker", "lists": true}, …],
+                    "camera_types": [{"name": "spinnaker.cameras", "title": "Teledyne cameras", "summary": "…"}, …],
                     "sample_videos": ["…/left.mp4", "…/right.mp4"]},
    "plugins": [{"name": "webcam", "title": "Webcam", "version": "0.1.0", "status": "loaded",
                 "on": true, "shipped": true, "provides": ["webcam.face.mediapipe", "webcam.eyes.mediapipe", "webcam.iris.mediapipe"], …}],

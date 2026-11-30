@@ -77,10 +77,15 @@ bool parse_event_line(const std::string& line, Event& e);
 /// A kind of file a component reads in place of the cameras (SPEC 16.8): another program's recording,
 /// played, scrolled and reprocessed as an OpenIris recording is. It describes the source (its
 /// cameras, what each saw, its own outputs and messages); the profile in use processes it, with
-/// the profile's calibration models.
+/// the profile's calibration models. A file reader is a component of the kind `source` (PLUGINS-SPEC 25.6): it registers
+/// with its family and its method, and the source it opens is told the reader's ID ("omlab.cameras"), under which its
+/// settings are.
 struct FileReaderInfo {
-  std::string name;   ///< "omlab": the playback's kind, in the status.
-  std::string title;  ///< "OMLab Mobile recording", for people.
+  static constexpr const char* kKind = "source";
+  static constexpr const char* kArea = "source";
+  std::string family;  ///< "cameras": what the source it opens measures.
+  std::string method;  ///< A plugin's only source of a family may have none ("omlab.cameras").
+  std::string title;   ///< "OMLab Mobile recording", for people.
   /// True if the folder or file is one of its own. Cheap: looks at names and at most a header.
   std::function<bool(const std::filesystem::path&)> recognizes;
   /// What to replay: its name (`name`), frame count and messages (`events`, at their positions in
@@ -91,10 +96,11 @@ struct FileReaderInfo {
   /// The seekable source. With `recorded_timing` (reprocessing, SPEC 16.5): from start to end once,
   /// each frame with the file's own frame number and times; otherwise numbered as delivered.
   std::function<FrameSourcePtr(const std::filesystem::path&, bool loop, bool recorded_timing)> open;
+  std::string id;  ///< Composed by the registry (PLUGINS-SPEC 25.2): "omlab.cameras"; the playback's kind, in the status.
 };
 
 /// The file readers of the plugins that are on (registry.hpp).
-class FileReaderRegistry : public Registry<FileReaderInfo> {
+class FileReaderRegistry : public ComponentRegistry<FileReaderInfo> {
  public:
   static FileReaderRegistry& instance();
   /// The first reader that recognizes the path, if any.

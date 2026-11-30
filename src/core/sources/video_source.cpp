@@ -78,7 +78,6 @@ class VideoSource : public FrameSource {
     play_ = std::make_unique<PlayTogether>(static_cast<int>(cams_.size()), rate_);
   }
 
-  [[nodiscard]] std::string name() const override { return "video"; }
   [[nodiscard]] std::vector<CameraInfo> cameras() const override {
     std::vector<CameraInfo> out;
     for (const auto& c : cams_) out.push_back({c->name, c->role, c->width, c->height, c->rate, true, CameraClock::File});
@@ -253,7 +252,6 @@ class SampleLoopSource : public FrameSource {
   // Keeps the decoded frames: they hold no hardware, and the next Start needn't decode again.
   void close() override {}
 
-  [[nodiscard]] std::string name() const override { return "samples"; }
   [[nodiscard]] std::vector<CameraInfo> cameras() const override {
     std::lock_guard lock(cams_mutex_);
     std::vector<CameraInfo> out;
@@ -274,7 +272,7 @@ class SampleLoopSource : public FrameSource {
     open();  // the engine has opened it already; anyone else starting it directly hasn't
     FrameSource::start(pacing);
     if (settings_) {
-      const double r = read_frame_rate(*settings_->snapshot(), "samples", requested_rate_);
+      const double r = read_frame_rate(*settings_->snapshot(), id(), requested_rate_);
       rate_ = r > 0 ? r : file_rate_;
     }
     stopping_ = false;
@@ -391,11 +389,11 @@ class WebcamSource : public FrameSource {
       v.device = index_;
       v.width = want_width_;
       v.height = want_height_;
-      read_camera_values(*snap, "webcam", 0, v);
+      read_camera_values(*snap, id(), 0, v);
       index_ = v.device;
       want_width_ = v.width;
       want_height_ = v.height;
-      want_fps_ = read_frame_rate(*snap, "webcam", want_fps_);
+      want_fps_ = read_frame_rate(*snap, id(), want_fps_);
     }
     const int index = index_;
     const int width = want_width_;
@@ -426,7 +424,6 @@ class WebcamSource : public FrameSource {
 
   void close() override { capture_.release(); }
 
-  [[nodiscard]] std::string name() const override { return "webcam"; }
   [[nodiscard]] std::vector<CameraInfo> cameras() const override {
     return {{"webcam " + std::to_string(index_), FrameRole::Face, width_, height_, rate_, true, CameraClock::Arrival}};
   }

@@ -515,7 +515,7 @@ The OpenCV convention, of the frame the pipeline sees:
 - **Full-sensor coordinates, never relative to an ROI:** a position is on the whole sensor's image as
   turned and flipped, whatever window the camera sent. The ROI itself is saved per frame, in the same
   coordinates (`roi_x`, `roi_y` of `_frames.tsv`: the turned frame); the hardware ROI settings of a
-  camera (`source.spinnaker.camera<N>.roi.*`) are in the sensor's own axes.
+  camera (`source.spinnaker.cameras.camera<N>.roi.*`) are in the sensor's own axes.
 - **Per camera:** raw data always names the camera it came from.
 - **Angles** in the image are measured from +x toward +y, which is clockwise as the image is shown
   on screen.
@@ -1036,7 +1036,7 @@ Each setting has one path (for example `pipeline.pupil.threshold`) used by the U
 remote API and the logs; a step's own settings are at its address, its ID without the core's `oi`
 (`pipeline.pupil.centroid.` for the step `oi.pupil.centroid`,
 [PLUGINS-SPEC 25.4](PLUGINS-SPEC.md#254-settings-addresses)). The UI builds its forms from the declarations. Profiles are saved as JSON,
-with a schema version (`"openiris2_profile": 4`). Until OpenIris 2 is in use, a renamed setting
+with a schema version (`"openiris2_profile": 5`). Until OpenIris 2 is in use, a renamed setting
 has no old name and nothing converts older profiles ([2](#2-principles), principle 12).
 
 ### 13.4 Applying and logging changes
@@ -1074,8 +1074,9 @@ command returns at once and its progress is read from the status (`calibration.s
 `finished` in `status`), not pushed.
 
 Every front end dispatches through the registry: UI buttons, keyboard shortcuts, remote clients.
-Components register their own commands (move camera, LED on); *not built:* the core makes the
-commands of a component's source (`source.<name>`, [12.4](#124-building-and-loading)). Settings are
+Components register their own commands (move camera, LED on); *not built:* no component adds a
+command, and one command chooses any source, the core's or a plugin's (`source.set`,
+[PLUGINS-SPEC 25.6](PLUGINS-SPEC.md#256-sources)). Settings are
 commands too (`settings.get`, `settings.set`). Every command is logged with a timestamp, except
 queries, which change nothing (`pipeline.list`, `status`…), so an interface can ask for them every
 frame ([ENGINE-SPEC 6.1](ENGINE-SPEC.md#61-what-the-app-sees)), and a few that log their own way or
@@ -1411,10 +1412,10 @@ runs its own engine, so it isn't remote.
 | `profile.load {"name": "As recorded"}` | The recording's own stages, components and settings | Idle, a recording open |
 
 All are local only. The status says what is open: `playback` (`kind` videos, recording or a file
-reader's name such as `omlab`, the files or folder, the session, its `title`, `reprocessing`), with `seekable`, `paused`, `position` and
+reader's ID such as `omlab.cameras`, the files or folder, the session, its `title`, `reprocessing`), with `seekable`, `paused`, `position` and
 `frame_count` for the playback bar.
 
-- **The sample videos** (`source.samples`), played in a loop, stand in for live cameras. They're
+- **The sample videos** (the source `oi.cameras.samples`), played in a loop, stand in for live cameras. They're
   a source of their own (not seekable, frames numbered like a camera's), chosen and recorded like
   cameras, not playback.
 
@@ -1423,7 +1424,8 @@ reader's name such as `omlab`, the files or folder, the session, its `title`, `r
 The first reader is the `omlab` plugin's, for OMLab Mobile's recordings ([OMLAB-SPEC](OMLAB-SPEC.md)).
 
 - **A plugin may add a kind of file that plays in place of the cameras,** as videos and recordings
-  do: a recording another program made. It registers a reader: a name (`omlab`), a title ("OMLab
+  do: a recording another program made. It registers a reader: its family and method, from which the
+  engine composes its ID (`omlab.cameras`, [PLUGINS-SPEC 25.6](PLUGINS-SPEC.md#256-sources)), a title ("OMLab
   Mobile recording"), whether a folder or file is one of its own, and a seekable source made from
   it: its frames and their times, what each camera saw, its own outputs
   ([PLUGINS-SPEC 9.1](PLUGINS-SPEC.md#91-a-sources-own-outputs)) and its messages, replayed as
@@ -1651,9 +1653,9 @@ afterwards.
 ## 20. Testing
 
 - **Synthetic eyes** with known ground truth (pupil shape, glints, torsion), for the accuracy of each
-  stage. Two kinds: flat drawings, fast enough for the headline rates (`source.synthetic`), and
+  stage. Two kinds: flat drawings, fast enough for the headline rates (the source `oi.cameras.synthetic`), and
   **rendered eyes**, a physical eye model ray traced with refraction, P1 to P4, a textured iris,
-  lids and lashes ([RENDERED-EYE-SPEC](RENDERED-EYE-SPEC.md), `source.rendered`).
+  lids and lashes ([RENDERED-EYE-SPEC](RENDERED-EYE-SPEC.md), `oi.cameras.rendered`).
 - **Regression tests** on sample videos: results must not change unexpectedly. *As built:* a
   synthetic recording reprocessed and compared with stored results (`tests/test_golden.cpp`); not
   yet on the sample videos.

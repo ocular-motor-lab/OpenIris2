@@ -157,7 +157,7 @@ TEST_CASE("dpi on rendered eyes: the tracker with its profile follows P1 and P4"
   const double start = now();
   while (t.stats().live_processed < 20 && now() - start < 60) sleep_until(now() + 0.05);
   REQUIRE(t.stats().live_processed >= 20);
-  REQUIRE(SourceRegistry::instance().plugin_of("rendered") == "core");
+  REQUIRE(SourceRegistry::instance().plugin_of("oi.cameras.rendered") == "core");
   auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
   REQUIRE(source);
   const RenderedEyeParams p = source->params();  // the rig it was handed: both lights, every camera draws them
@@ -491,7 +491,7 @@ TEST_CASE("dpi on the goggles' rendered eyes, tracked: P1 and P4 found where the
   Tracker t;
   REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
   for (int c = 0; c < 2; ++c) {
-    const std::string cam = "source.rendered.camera" + std::to_string(c) + ".roi.";
+    const std::string cam = "source.cameras.rendered.camera" + std::to_string(c) + ".roi.";
     REQUIRE(t.settings().set(cam + "x", 0).empty());
     REQUIRE(t.settings().set(cam + "y", 0).empty());
     REQUIRE(t.settings().set(cam + "width", 640).empty());
@@ -593,7 +593,7 @@ TEST_CASE("dpi on rendered eyes: P1 and P4 looked for where the eye model, the h
   (void)t.add_step("oi.head.slip");
   INFO(Json(t.plugin_problems()).dump());
   REQUIRE(t.plugin_problems().empty());
-  set(t, "source.rendered.motion", 0.0);  // still, looking where it's shown
+  set(t, "source.cameras.rendered.motion", 0.0);  // still, looking where it's shown
   set(t, "calibration.dpi.gaze.model_fit.settle", 0.4);
   set(t, "calibration.dpi.gaze.model_fit.collect", 0.3);
   t.commands().invoke("tracking.start");
@@ -602,8 +602,8 @@ TEST_CASE("dpi on rendered eyes: P1 and P4 looked for where the eye model, the h
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 60.0));
   INFO(t.calibration_status().dump());
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
-  set(t, "source.rendered.head_y", -1.5);  // 1.5 mm left
-  set(t, "source.rendered.head_z", 1.0);   // 1 mm down
+  set(t, "source.cameras.rendered.head_y", -1.5);  // 1.5 mm left
+  set(t, "source.cameras.rendered.head_z", 1.0);   // 1 mm down
   REQUIRE(look_at(t, 3, -2));
   sleep_until(now() + 2.5);  // the eye's center's steady window
   auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
@@ -733,7 +733,7 @@ TEST_CASE("dpi on rendered eyes: the eye model with P1 and P4 against the regres
     REQUIRE(t.plugin_problems().empty());
     set(t, settings_address("calibration", plugin) + "settle", 0.3);
     set(t, settings_address("calibration", plugin) + "collect", 0.3);
-    set(t, "source.rendered.frame_rate", 30.0);  // half the profile's: half the rendering, 9 frames a target
+    set(t, "source.cameras.rendered.frame_rate", 30.0);  // half the profile's: half the rendering, 9 frames a target
     if (plugin == "dpi.gaze.model_fit") {
       set(t, "calibration.dpi.gaze.model_fit.amplitude", 8.0);  // as the regression's
     }

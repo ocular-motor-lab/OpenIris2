@@ -1,4 +1,4 @@
-// The source "varjo" (VARJO-SPEC 3, 4, 10): the headset's two eye cameras, or a simulated headset
+// The source "varjo.cameras" (VARJO-SPEC 3, 4, 10): the headset's two eye cameras, or a simulated headset
 // with known truth. Either way, each frame's head pose (and Varjo's gaze) goes into the source's
 // frame record before the frame is delivered, and the source gives them as outputs of its own
 // (PLUGINS-SPEC 9.1): the head's orientation and position, and Varjo's gaze and pupil, written into
@@ -37,8 +37,6 @@ class VarjoSource : public FrameSource {
  public:
   ~VarjoSource() override { VarjoSource::close(); }
 
-  [[nodiscard]] std::string name() const override { return "varjo"; }
-
   [[nodiscard]] std::vector<CameraInfo> cameras() const override {
     const bool sim = simulated();
     StreamInfo s{kWidth, kHeight, kRate};
@@ -68,49 +66,50 @@ class VarjoSource : public FrameSource {
 
   void declare_settings(Settings& settings) override {
     settings_ = &settings;
+    const std::string p = settings_prefix();
     input_ = settings.declare_choice(
-        "source.varjo.input", "headset", {"headset", "simulated"},
+        p + "input", "headset", {"headset", "simulated"},
         "The headset's eye cameras (Windows, Varjo Base running), or a simulated headset with known truth, on any "
         "computer: synthetic eyes, a moving head, Varjo's gaze (VARJO-SPEC 4). Applies at Start.", Live::Idle);
-    swap_ = settings.declare_bool("source.varjo.swap_eyes", false,
+    swap_ = settings.declare_bool(p + "swap_eyes", false,
                                   "Headset: camera 0 shows Varjo's second channel and camera 1 its first. Off: the SDK's "
                                   "order, the first channel the left eye (VARJO-SPEC 9, question 1). Applies at Start.",
                                   Live::Idle);
-    gaze_ = settings.declare_bool("source.varjo.gaze", true,
+    gaze_ = settings.declare_bool(p + "gaze", true,
                                   "Also give Varjo's own gaze and pupil (varjo/eye, varjo/pupil), beside OpenIris's: "
                                   "read from Varjo's gaze API, unfiltered, at its highest rate, the sample of each "
                                   "frame. Varjo gives it about 3 ms after the frame, and each frame waits for it: off, "
                                   "they aren't in the samples and the frames come that much sooner. Applies at Start.", Live::Idle);
-    head_ = settings.declare_double("source.varjo.simulated.head", 30, 0, 90, "deg",
+    head_ = settings.declare_double(p + "simulated.head", 30, 0, 90, "deg",
                                     "Simulated headset: how far the head turns (yaw; pitch and roll less), as slow sines.");
-    eyes_ = settings.declare_double("source.varjo.simulated.eyes", 12, 0, 30, "deg",
+    eyes_ = settings.declare_double(p + "simulated.eyes", 12, 0, 30, "deg",
                                     "Simulated headset: how far the eyes move in the head when there's no target.");
-    noise_ = settings.declare_double("source.varjo.simulated.noise", 2, 0, 30, "gray level",
+    noise_ = settings.declare_double(p + "simulated.noise", 2, 0, 30, "gray level",
                                      "Simulated headset: sensor noise, standard deviation in gray levels.");
-    rest_[0] = settings.declare_double("source.varjo.simulated.rest_yaw", 0, -180, 180, "deg",
+    rest_[0] = settings.declare_double(p + "simulated.rest_yaw", 0, -180, 180, "deg",
                                        "Simulated headset: the head's rest posture in Varjo's tracking space, yaw (+ to "
                                        "the right): what the head reference should find.");
-    rest_[1] = settings.declare_double("source.varjo.simulated.rest_pitch", 0, -60, 60, "deg",
+    rest_[1] = settings.declare_double(p + "simulated.rest_pitch", 0, -60, 60, "deg",
                                        "Simulated headset: the head's rest posture, pitch (+ chin up).");
-    rest_[2] = settings.declare_double("source.varjo.simulated.rest_roll", 0, -60, 60, "deg",
+    rest_[2] = settings.declare_double(p + "simulated.rest_roll", 0, -60, 60, "deg",
                                        "Simulated headset: the head's rest posture, roll (+ right ear down).");
     GroupDesc rest;
-    rest.path = "source.varjo.simulated.rest";
+    rest.path = p + "simulated.rest";
     rest.kind = GroupKind::Angles;
     rest.label = "Head at rest";
     rest.help = "Simulated headset: the head's rest posture in Varjo's tracking space: what the head reference should find.";
-    rest.parts = {{"yaw", "source.varjo.simulated.rest_yaw"}, {"pitch", "source.varjo.simulated.rest_pitch"},
-                  {"roll", "source.varjo.simulated.rest_roll"}};
+    rest.parts = {{"yaw", p + "simulated.rest_yaw"}, {"pitch", p + "simulated.rest_pitch"},
+                  {"roll", p + "simulated.rest_roll"}};
     settings.declare_group(std::move(rest));
   }
 
   // What the source gives besides its images (VARJO-SPEC 10): the head's pose with each frame,
-  // and Varjo's gaze and pupil unless source.varjo.gaze is off.
+  // and Varjo's gaze and pupil unless source.varjo.cameras.gaze is off.
   void declare(Declarations& d) override {
     d.describe("Varjo headset", "The headset's head pose and its own gaze, with each frame",
                "The headset's own tracking, with every frame of its eye cameras: the head's orientation and position "
                "at the moment each frame was taken, and Varjo's own gaze and pupil size for each eye, beside "
-               "OpenIris's (source.varjo.gaze). The head's angles are in the headset's tracking space, where straight "
+               "OpenIris's (source.varjo.cameras.gaze). The head's angles are in the headset's tracking space, where straight "
                "ahead is wherever Varjo's origin faces: the head pose step takes the heading at rest with the "
                "calibration's one target, and gives the head from there.",
                "The pose that came with each frame (varjo_StreamFrame::hmdPose) if it has one; an XR-4's frames "

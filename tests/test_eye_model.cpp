@@ -1965,7 +1965,7 @@ TEST_CASE("the second stage on rendered eyes: against the truth between the targ
   set("calibration.gaze.model_fit.settle", 0.4);
   set("calibration.gaze.model_fit.collect", 0.3);
   set("rig.screen.distance", 600.0);
-  set("source.rendered.frame_rate", 30.0);
+  set("source.cameras.rendered.frame_rate", 30.0);
   auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
   REQUIRE(source);
   t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
@@ -2052,7 +2052,7 @@ TEST_CASE("a grid on rendered eyes, the iris not read: the typical eye's size, t
   set("calibration.gaze.model_fit.settle", 0.4);
   set("calibration.gaze.model_fit.collect", 0.3);
   set("rig.screen.distance", 600.0);
-  set("source.rendered.frame_rate", 30.0);  // half the profile's: half the rendering, 9 frames a target
+  set("source.cameras.rendered.frame_rate", 30.0);  // half the profile's: half the rendering, 9 frames a target
   auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
   REQUIRE(source);
   t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});  // in the frames' own time

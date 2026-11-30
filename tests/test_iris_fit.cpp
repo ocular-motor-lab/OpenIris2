@@ -867,9 +867,9 @@ RenderedRun rendered_run(double kappa, double torsion, int iris_seed, std::size_
     Tracker t;
     REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
     auto& set = t.settings();
-    REQUIRE(set.set("source.rendered.kappa", kappa).empty());
-    REQUIRE(set.set("source.rendered.torsion", torsion).empty());
-    REQUIRE(set.set("source.rendered.iris_seed", static_cast<std::int64_t>(iris_seed)).empty());
+    REQUIRE(set.set("source.cameras.rendered.kappa", kappa).empty());
+    REQUIRE(set.set("source.cameras.rendered.torsion", torsion).empty());
+    REQUIRE(set.set("source.cameras.rendered.iris_seed", static_cast<std::int64_t>(iris_seed)).empty());
     t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.model_fit"})}});
     t.commands().invoke("pipeline.set", {{"eye", {"oi.pupil_approx.blob", "oi.glints.blob", "oi.pupil.centroid", "oi.test.iris_frames"}}});
     t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
@@ -1299,7 +1299,7 @@ TEST_CASE("From eye movements on the rendered eyes, run to its end, against the 
   Tracker t;
   REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
   auto& set = t.settings();
-  REQUIRE(set.set("source.rendered.kappa", 7.5).empty());
+  REQUIRE(set.set("source.cameras.rendered.kappa", 7.5).empty());
   t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.model_fit"})}});
   t.commands().invoke("pipeline.set", {{"eye", {"oi.pupil_approx.blob", "oi.glints.blob", "oi.pupil.centroid"}}});
   t.start(Pacing::RealTime);

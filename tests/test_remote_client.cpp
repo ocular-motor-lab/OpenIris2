@@ -249,7 +249,7 @@ TEST_CASE("remote client: commands, settings both ways, edits, reset, its own se
 
 TEST_CASE("remote client: frames with their sample, traces, events and the engine's clock") {
   Engine e;
-  e.tracker().settings().set("source.synthetic.frame_rate", 300.0);
+  e.tracker().settings().set("source.cameras.synthetic.frame_rate", 300.0);
   e.start_channels(json_rpc_only());
   RemoteClient remote("127.0.0.1", e.port());
   REQUIRE(wait_for(remote, [&] { return remote.connection() == Client::Connection::Ready; }));

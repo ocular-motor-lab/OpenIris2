@@ -207,7 +207,7 @@ struct Section {
   Tab tab;
 };
 /// The core's sections. A component's settings are shown with its step (its card) or, for a source,
-/// in a section titled as the source describes itself (App::section_of): the app names no plugin.
+/// in a section titled as the source describes itself (App::section_of): the app names no source.
 const std::vector<Section>& core_sections() {
   static const std::vector<Section> list = {
       {"pipeline.", "Pipeline", "", true, Tab::Processing},
@@ -216,9 +216,6 @@ const std::vector<Section>& core_sections() {
       {"calibration.", "Calibration", "", true, Tab::Processing},
       {"eyes.", "Eye regions", "Where each eye is in its camera's image (all 0: automatic). Easiest in the Cameras tab. "
                 "Hidden when a step finds the eyes every frame (a webcam's face step).", false, Tab::Acquiring},
-      {"source.synthetic.", "Basic synthetic eyes", "The drawn eyes: fast, for speed tests.", true, Tab::Acquiring},
-      {"source.samples.", "Demo video", "Recorded eyes played as live cameras.", true, Tab::Acquiring},
-      {"source.webcam.", "Webcam", "Which camera, and what to ask it for. Read when the camera opens (Start).", true, Tab::Acquiring},
       {"source.", "Source", "", true, Tab::Acquiring},
       // First in System (the PI, 2026-11-21): debug mode, a main system setting (PLUGINS-SPEC 10).
       {"debug.", "Debug", "Pictures the steps make of their own workings, in the Debug tab. This computer's: "
@@ -373,7 +370,13 @@ struct Tick {
 
 // ---- The app ----
 
-enum class SourceKind { Synthetic, Samples, Video, Recording, Webcam, Plugin };
+/// What the source's card offers for the source in use: files to set up, a webcam's notes, or what any source has.
+enum class SourceKind { Any, Video, Recording, Webcam };
+/// A source as engine.describe lists it: its ID, how it describes itself, and whether it lists its devices (source.devices).
+struct SourceEntry {
+  std::string name, title, summary;
+  bool lists = false;
+};
 enum class View { Eyes, Cameras, Monitor, Calibrate, Debug };
 
 class App {
@@ -439,11 +442,11 @@ class App {
   void read_capabilities() {
     const oi::Json caps = client_->query("engine.describe")->at("capabilities");
     video_files_ = caps.value("video_files", false);
-    plugin_sources_.clear();
-    for (const auto& s : caps.value("plugin_source_info", oi::Json::array())) {
+    sources_.clear();
+    for (const auto& s : caps.value("sources", oi::Json::array())) {
       const std::string name = s.value("name", "");
       if (name.empty()) continue;
-      plugin_sources_.push_back({name, s.value("title", name), s.value("summary", ""), s.value("lists", false)});
+      sources_.push_back({name, s.value("title", name), s.value("summary", ""), s.value("lists", false)});
     }
     camera_types_.clear();
     for (const auto& t : caps.value("camera_types", oi::Json::array())) {
@@ -451,7 +454,6 @@ class App {
     }
     const auto samples = caps.value("sample_videos", std::vector<std::string>{});
     sample_videos_ = samples;
-    have_samples_ = samples.size() == 2 && video_files_;
     capabilities_read_ = true;
     if (!pending_profile_.empty()) load_profile_ui(std::exchange(pending_profile_, std::string()));
   }
@@ -621,7 +623,6 @@ class App {
     if (stats_.source != last_source_) {
       last_source_ = stats_.source;
       source_choice_ = kind_of(stats_.source);
-      if (source_choice_ == SourceKind::Plugin) plugin_choice_ = stats_.source;
     }
     // A recording opened (here, by a drop, or a script): its folder in the source's card.
     if (stats_.playback_name != last_playback_) {
@@ -1597,28 +1598,31 @@ class App {
     return busy_text_;
   }
 
-  [[nodiscard]] SourceKind kind_of(const std::string& name) const {
-    if (name == "samples") return SourceKind::Samples;
-    if (name == "video") return SourceKind::Video;
-    if (name == "recording") return SourceKind::Recording;
-    if (name == "webcam") return SourceKind::Webcam;
-    for (const auto& p : plugin_sources_) {
-      if (p.name == name) return SourceKind::Plugin;  // a registered source: a plugin's, or the core's rendered eyes
-    }
-    return SourceKind::Synthetic;
+  /// What the source's card offers for a source, by its ID: files to set up (videos, a recording), a webcam's notes, or
+  /// what every source has (its settings, and its devices when it lists them).
+  [[nodiscard]] static SourceKind kind_of(const std::string& id) {
+    if (id == "oi.cameras.video") return SourceKind::Video;
+    if (id == "oi.cameras.recording") return SourceKind::Recording;
+    if (id == "oi.cameras.webcam") return SourceKind::Webcam;
+    return SourceKind::Any;
   }
 
-  [[nodiscard]] std::string source_title(const std::string& name) const {
-    if (name == "synthetic") return "basic synthetic eyes";
-    if (name == "samples") return "demo video (looping)";
-    if (name == "video") return "video files";
-    if (name == "recording") return "recorded session";
-    if (name == "webcam") return "webcam";
-    for (const auto& p : plugin_sources_) {
-      if (p.name == name) return p.title;
+  /// A source as the engine describes it (engine.describe's `sources`), by its ID; nullptr for one it does not list.
+  [[nodiscard]] const SourceEntry* source_entry(const std::string& id) const {
+    for (const auto& s : sources_) {
+      if (s.name == id) return &s;
     }
-    return name;
+    return nullptr;
   }
+
+  /// A source's title, as it describes itself; its ID where the engine lists none.
+  [[nodiscard]] std::string source_title(const std::string& id) const {
+    const SourceEntry* s = source_entry(id);
+    return s != nullptr ? s->title : id;
+  }
+
+  /// Where the source in use has its settings (PLUGINS-SPEC 25.4): "source.cameras.webcam.", "source.spinnaker.cameras.".
+  [[nodiscard]] std::string source_prefix() const { return oi::settings_address("source", stats_.source); }
 
   /// Starts tracking in the background (UI-SPEC 4): opening a camera can take seconds (and macOS
   /// may ask for access the first time); the window shows "Starting…" with a spinner meanwhile.
@@ -1629,8 +1633,8 @@ class App {
 
   /// What Start is doing while the first frames don't show yet.
   std::string starting_text() const {
-    if (stats_.source == "webcam") return "Starting the camera…";
-    if (stats_.source == "samples") return "Loading the sample videos…";
+    if (stats_.source == "oi.cameras.webcam") return "Starting the camera…";
+    if (stats_.source == "oi.cameras.samples") return "Loading the sample videos…";
     return "Starting…";
   }
 
@@ -4139,30 +4143,6 @@ class App {
       ImGui::Spacing();
     }
     const SourceKind current_kind = kind_of(stats_.source);
-    struct Option {
-      SourceKind kind;
-      std::string title;
-      std::string description;
-      bool available;
-      std::string plugin;  // SourceKind::Plugin: the source's name
-    };
-    const bool videos = video_files_;
-    std::vector<Option> options = {
-        {SourceKind::Synthetic, "Basic synthetic eyes", "Drawn eyes with exact ground truth: fast, for speed tests", true},
-        {SourceKind::Samples, "Demo video", have_samples_ ? "Real eyes, looping like live cameras" : "Not found on this computer", have_samples_},
-        // Files in place of the cameras (SPEC 16): local only.
-        {SourceKind::Video, "Videos instead of the cameras",
-         !local() ? "Only on the engine's computer" : videos ? "One video per camera; pause and scroll, or reprocess" : "Needs a build with OpenCV",
-         videos && local()},
-        {SourceKind::Recording, "A recording",
-         local() ? "Play it back or reprocess it, as recorded or with other steps" : "Only on the engine's computer", local()},
-        {SourceKind::Webcam, "Webcam", videos ? "A camera on this computer" : "Needs a build with OpenCV", videos},
-    };
-    // Sources from plugins that are on (PLUGINS-SPEC 17, 21): each its own entry.
-    for (const auto& ps : plugin_sources_) options.push_back({SourceKind::Plugin, ps.title, ps.summary, true, ps.name});
-    auto in_use = [&](const Option& o) {
-      return o.kind == current_kind && (o.kind != SourceKind::Plugin || o.plugin == stats_.source);
-    };
     // The source is not changed here (the PI, 2026-11-25): it is the profile's, chosen with the profile (the start screen's list
     // has a profile for each kind), and its cameras and lights are the Rig's. This card says which it is. Files dropped on the
     // window or opened (videos, a recording) are set up here, with a way back.
@@ -4170,17 +4150,11 @@ class App {
     if (setting_up_files) {
       ImGui::TextUnformatted(source_choice_ == SourceKind::Video ? "Videos instead of the cameras" : "A recording");
       ImGui::SameLine(0, 14);
-      if (ui::icon_button("backcams", Icon::None, "Cancel", Tone::Ghost, !busy_)) {
-        source_choice_ = current_kind;
-        if (current_kind == SourceKind::Plugin) plugin_choice_ = stats_.source;
-      }
-    } else {
-      for (const auto& o : options) {
-        if (!in_use(o)) continue;
-        ImGui::TextUnformatted(o.title.c_str());
-        ui::caption("%s", o.description.c_str());
-        break;
-      }
+      if (ui::icon_button("backcams", Icon::None, "Cancel", Tone::Ghost, !busy_)) source_choice_ = current_kind;
+    } else if (const SourceEntry* s = source_entry(stats_.source)) {
+      // The source in use, as it describes itself (the core's and a plugin's alike).
+      ImGui::TextUnformatted(s->title.c_str());
+      ui::caption("%s", s->summary.c_str());
     }
     if (busy_) {
       ImGui::Spacing();
@@ -4201,16 +4175,11 @@ class App {
   void draw_source_details() {
     ImGui::BeginDisabled(busy_);
     switch (source_choice_) {
-      case SourceKind::Synthetic:
-      case SourceKind::Samples:
-      case SourceKind::Plugin: {
+      case SourceKind::Any: {
         // Its settings are with it, below. A source that lists its devices (a camera's SDK): the
         // ones connected now, looked for only while stopped and when asked (it may take the
         // devices for a moment).
-        const PluginSource* ps = nullptr;
-        for (const auto& p : plugin_sources_) {
-          if (p.name == plugin_choice_) ps = &p;
-        }
+        const SourceEntry* ps = source_entry(stats_.source);
         if (ps == nullptr || !ps->lists) break;
         oi::Json found;
         {
@@ -4310,18 +4279,17 @@ class App {
     ImGui::EndDisabled();
   }
 
-  /// Lists the devices a plugin's source finds connected (<name>.list), in the background: it may
+  /// Lists the devices a source finds connected (source.devices), in the background: it may
   /// take them for a moment.
   void list_devices(const std::string& source) {
-    bool lists = false;
-    for (const auto& p : plugin_sources_) lists = lists || (p.name == source && p.lists);
-    if (!lists || !idle() || devices_listing_) return;
+    const SourceEntry* entry = source_entry(source);
+    if (entry == nullptr || !entry->lists || !idle() || devices_listing_) return;
     if (devices_thread_.joinable()) devices_thread_.join();
     devices_listing_ = true;
     devices_thread_ = std::thread([this, source] {
       oi::Json devices = oi::Json::array();
       try {
-        devices = client_->call(source + ".list").value("devices", oi::Json::array());
+        devices = client_->call("source.devices", {{"type", source}}).value("devices", oi::Json::array());
       } catch (const std::exception&) {
       }
       std::lock_guard lock(devices_mutex_);
@@ -4378,11 +4346,11 @@ class App {
 
   // ---- Quitting with unsaved changes (UI-SPEC 7) ----
 
-  /// Where a setting appears in the full list: a plugin source's settings in a section titled as
+  /// Where a setting appears in the full list: a source's settings in a section titled as
   /// the source describes itself, the core's in theirs.
   [[nodiscard]] Section section_of(const std::string& path) const {
-    for (const auto& ps : plugin_sources_) {
-      const std::string prefix = "source." + ps.name + ".";
+    for (const auto& ps : sources_) {
+      const std::string prefix = oi::settings_address("source", ps.name);
       if (path.rfind(prefix, 0) == 0) return {prefix, ps.title, ps.summary, true, Tab::Acquiring};
     }
     for (const auto& s : core_sections()) {
@@ -4390,7 +4358,7 @@ class App {
     }
     return core_sections().back();
   }
-  /// Its place in the list: the core's sections in order, a plugin source's with the sources.
+  /// Its place in the list: the core's sections in order, a source's with the sources.
   [[nodiscard]] static int section_order(const Section& s) {
     const auto& core = core_sections();
     for (std::size_t i = 0; i < core.size(); ++i) {
@@ -4936,7 +4904,7 @@ class App {
       return true;
     }
     if (starts("source.")) {
-      const std::string own = "source." + stats_.source + ".";
+      const std::string own = source_prefix();
       if (!starts(own)) return false;
       return camera_ok(path.substr(own.size()));
     }
@@ -10557,8 +10525,8 @@ class App {
     // Rig (the PI, 2026-11-14): the source, each camera (what it sees, the eye regions, its
     // controls, its place and lens), the eyes and lights, the screen: as Settings, Rig has them.
     std::vector<AllBlock> rig;
-    const std::string src = "source." + stats_.source + ".";
-    auto camera_of = [&](const std::string& path) -> int {  // source.<name>.camera<N>.…: N
+    const std::string src = source_prefix();
+    auto camera_of = [&](const std::string& path) -> int {  // <the source's address>camera<N>.…: N
       if (!starts(path, src + "camera")) return -1;
       std::size_t k = src.size() + 6, e = k;
       while (e < path.size() && std::isdigit(static_cast<unsigned char>(path[e]))) ++e;
@@ -12127,6 +12095,7 @@ class App {
       };
       std::vector<Block> blocks = {{"Tracking", {}}, {"Calibration", {}}, {"Analysis", {}}};
       for (const auto& st : steps) {
+        if (st.list == "source") continue;  // the source's settings are in its own card and in the Rig, not among the steps'
         const oi::Json* e = catalog_entry(st.component);
         if (st.missing || !e || !e->contains("settings") || (*e)["settings"].empty()) continue;
         blocks[st.list == "calibration" ? 1 : st.list == "analysis" ? 2 : 0].steps.push_back(&st);
@@ -13926,13 +13895,15 @@ class App {
     }
   }
 
-  /// The camera a setting belongs to: "rig.camera<N>.…" or "source.<name>.camera<N>.…" give N; -1 for any other.
+  /// The camera a setting belongs to: "rig.camera<N>.…" or "<a source's address>camera<N>.…" give N; -1 for any other.
   static int camera_of_setting(const std::string& path) {
-    const std::size_t at = path.find(".camera");
-    if (at == std::string::npos) return -1;
-    std::size_t k = at + 7, e = k;
-    while (e < path.size() && std::isdigit(static_cast<unsigned char>(path[e]))) ++e;
-    return e > k && e < path.size() && path[e] == '.' ? std::stoi(path.substr(k, e - k)) : -1;
+    // The part that is "camera" and a number: a source's address has the family `cameras` before it (source.cameras.webcam.camera0.device).
+    for (std::size_t at = path.find(".camera"); at != std::string::npos; at = path.find(".camera", at + 1)) {
+      std::size_t k = at + 7, e = k;
+      while (e < path.size() && std::isdigit(static_cast<unsigned char>(path[e]))) ++e;
+      if (e > k && e < path.size() && path[e] == '.') return std::stoi(path.substr(k, e - k));
+    }
+    return -1;
   }
 
   /// Under the row of a camera's exposure or gain (the source's setting, what was requested): what the camera
@@ -13955,7 +13926,7 @@ class App {
 
   /// The current source's hardware ROI on a camera: the rectangle group it declares on it.
   std::shared_ptr<const oi::GroupDesc> roi_group(int camera) {
-    const std::string own = "source." + stats_.source + ".";
+    const std::string own = source_prefix();
     for (const auto& d : client_->settings()->descriptors()) {
       if (d.group && d.group->kind == oi::GroupKind::Rectangle && d.group->camera == camera && d.group->path.rfind(own, 0) == 0) {
         return d.group;
@@ -15922,16 +15893,10 @@ class App {
   std::string last_recording_;
   bool was_recording_ = false;
   bool was_tracking_ = false;
-  bool have_samples_ = false;
-  SourceKind source_choice_ = SourceKind::Synthetic;
-  std::string plugin_choice_;  // SourceKind::Plugin: which plugin source
-  struct PluginSource {
-    std::string name, title, summary;
-    bool lists = false;  // it lists its devices (<name>.list)
-  };
-  std::vector<PluginSource> camera_types_;  // from engine.describe: what a new profile can start from (name, title, summary)
-  int new_profile_type_ = 0;                // New profile: the camera type chosen (an index of camera_types_)
-  std::vector<PluginSource> plugin_sources_;  // from engine.describe: the sources of the plugins that are on
+  SourceKind source_choice_ = SourceKind::Any;
+  std::vector<SourceEntry> camera_types_;  // from engine.describe: what a new profile can start from (name, title, summary)
+  int new_profile_type_ = 0;               // New profile: the camera type chosen (an index of camera_types_)
+  std::vector<SourceEntry> sources_;       // from engine.describe: every source, the core's and those of the plugins that are on
   View view_ = View::Eyes;
   float rig_yaw_ = 35.0f, rig_pitch_ = 20.0f;  // Settings, Rig: how the drawing is turned
   int rig_selected_ = -1;   // Settings, Rig: the camera whose view was clicked
@@ -15996,7 +15961,7 @@ class App {
   bool open_calibration_steps_ = false;  // the dialog that says why opens next frame
   std::mutex devices_mutex_;
   std::string devices_source_;  // the source whose devices were looked for
-  oi::Json devices_found_;      // its <name>.list's devices; null until looked for
+  oi::Json devices_found_;      // its devices (source.devices); null until looked for
   std::atomic<bool> devices_listing_{false};
   std::thread devices_thread_;
   bool quit_dialog_ = false;     // open the "Save changes?" dialog next frame
@@ -16352,7 +16317,7 @@ int main(int argc, char** argv) {
         const double t = oi::now() - t_start;
         if (!started && t > 0.3 && app.ready()) {
           started = true;
-          if (videos) app.command("source.samples");
+          if (videos) app.command("source.set", {{"type", "oi.cameras.samples"}});
           for (const auto& [name, params] : runs) {
             const oi::Json p = oi::Json::parse(params, nullptr, false);
             app.command(name, p.is_object() ? p : oi::Json::object());

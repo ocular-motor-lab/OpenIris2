@@ -1,6 +1,6 @@
 # OpenIris 2: rendered eyes (a ray-traced synthetic eye)
 
-**Status:** `source.rendered`, tested, in the core beside the basic synthetic eyes (`src/core`:
+**Status:** the source `oi.cameras.rendered`, tested, in the core beside the basic synthetic eyes (`src/core`:
 `openiris/rendered_eye.hpp`, `tests/test_rendered_eye.cpp`; its profiles in `src/core/profiles`,
 PLUGINS-SPEC 21.2). Its defaults: Le Grand's eye, goggles with a hot mirror as the camera, one LED
 below and temporal as the light, a realistic iris for torsion, eyelids and eyelashes, and presets
@@ -9,7 +9,7 @@ for other cameras and lights. **The source draws the rig's cameras and lights**
 and the tests draw with, and what the built-in profiles' rig values were made from.
 [D453](../decisions/453-rendered-eyes-ray-traced-le-grands-eye.md), [D154](../decisions/154-rendered-eyes-in-the-core.md)
 
-The synthetic eyes ([SPEC 20](SPEC.md#20-testing), `source.synthetic`) are flat drawings: a pupil,
+The synthetic eyes ([SPEC 20](SPEC.md#20-testing), `oi.cameras.synthetic`) are flat drawings: a pupil,
 an iris and a sclera at fixed gray levels, and a glint placed by a formula. They are fast (1000 Hz
 and more) and right for testing the pipeline and its speed, but they have no optics: the pupil
 isn't seen through a cornea, and the glint isn't a reflection.
@@ -275,14 +275,14 @@ cameras there are and where the lights are, and the source is **handed them once
 the engine believes and never what the cameras see (a test that wants truth and belief apart sets the rig, starts, then changes it). Each
 camera is drawn from its **pose** (`rig.camera<N>.x`, `y`, `z`, `yaw`, `pitch`, `roll` and the mirror: where it is in the rig's frame, from the
 point between the eyes), its **lens** (`focal_px` on the renderer's 6 µm pixel; the principal point is the sensor's center and there is no
-distortion), its **sensor** (`sensor_width`, `sensor_height`; `source.rendered.width` and `height` for a camera that gives none), and **which
+distortion), its **sensor** (`sensor_width`, `sensor_height`; `source.cameras.rendered.width` and `height` for a camera that gives none), and **which
 eyes it draws** (`rig.camera<N>.sees`: the left eye, the right eye, both eyes, the left on the right half of its image; a camera that sees
-anything else shows the sensor's noise on black). The eyes are the subject's: `subject.population` and the `source.rendered.*` eye, look and
+anything else shows the sensor's noise on black). The eyes are the subject's: `subject.population` and the `source.cameras.rendered.*` eye, look and
 movement settings, `ipd` and the head's place, so the subject sits where its eyes are in the rig whatever the rig expected. **Every camera
 draws every light of the rig** (`rig.lights` of them, `rig.light<N>.*`, up to 8, discs of `led_radius`, the lights' power `led_power` shared among them, each light with its own axis (its yaw and pitch) and beam fixed in the rig: what it lights, and the brightness of its reflections, follow the angle to its axis, cos^n with half at the beam, 37° by default, and none behind it), where the
 presets above give each camera its own; the rig has at most 8 cameras and 8 lights, and a rig with more lights is refused at Start with
 the number. What the rig calls fixed to the head or the world is the engine's belief and doesn't move the simulation. The camera's own
-settings (`source.rendered.camera<N>.roi.*`, `exposure`, `gain`), the frame rate, the noise and the blur stay the source's. The preview
+settings (`source.cameras.rendered.camera<N>.roi.*`, `exposure`, `gain`), the frame rate, the noise and the blur stay the source's. The preview
 of the Rig tab (`rig.preview`) draws one camera of the rig the same way.
 
 The **five cameras** stand on a bar below the eyes, the way a remote tracker sits under a display:
@@ -397,12 +397,12 @@ of a frame it received: `RenderedEyeSource::truth(camera, frame_number)`.
 
 ## 10. The source and its settings
 
-`source.rendered` (command and profile source type `rendered`, the core's), class
-`RenderedEyeSource`. As many cameras as the rig has, drawn as the rig says ([6.2](#62-the-rigs-cameras-and-lights)); two, one eye each, when it
+The source `oi.cameras.rendered` (the core's: a profile's source type, chosen with `source.set`, its settings under
+`source.cameras.rendered.`), class `RenderedEyeSource`. As many cameras as the rig has, drawn as the rig says ([6.2](#62-the-rigs-cameras-and-lights)); two, one eye each, when it
 is made with no count: its views give a camera that sees both eyes a half each. Like the synthetic source: hardware timestamps, a movable ROI, exposure and
 gain, `grab_full_frame()` for centering the ROI, `subject()` for calibration (the simulated subject the targets are shown to).
 
-| Setting (`source.rendered.`) | Default | |
+| Setting (`source.cameras.rendered.`) | Default | |
 |---|---|---|
 | `frame_rate` | 60 Hz | Applies at start |
 | `width`, `height` | 640, 480 px | The sensor of a camera whose rig entry gives none. Apply at start |
@@ -555,7 +555,7 @@ The simple model draws the five cameras at 500 Hz and the rig window's previews 
 the first step to one synthetic source with a toggle (PLUGINS-SPEC 21.2).
 [D477](../decisions/477-rendered-eyes-simple-model-flat-shapes.md)
 
-`source.rendered.model`: `ray traced` (sections 2 to 9) or `simple`. The simple model draws the same
+`source.cameras.rendered.model`: `ray traced` (sections 2 to 9) or `simple`. The simple model draws the same
 scene, from the same parameters: the eyes, their movements, the rigs, cameras and lights, and the
 same ground truth (section 9). It traces no rays at the pixels; each frame it finds outlines, then
 fills them:

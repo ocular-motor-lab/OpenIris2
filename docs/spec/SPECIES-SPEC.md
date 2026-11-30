@@ -26,7 +26,7 @@ A plugin of **data and profiles**, with no renderer of its own:
   loader reads every `populations/*.json` and each plugin's
   `populations/` folder), so the species are choosable in Settings, Eye model. The file is in the **core's `populations/` folder**, not the plugin's; the entry: the globe's radius `R` (the sclera's sphere about `B` through the limbus, without the cornea), the parts as fractions of it, kappa, the eyes' distance, the
   reach ratio and **the pupil's smallest and largest size**, each with a mean and a width. The human's is the core's. [D493](../decisions/493-species-populations-stay-in-the-cores-folder.md), [D266](../decisions/266-pupil-range-in-the-eye-population.md)
-- **Profiles:** for each species, a profile of the core's `source.rendered` (RENDERED-EYE-SPEC 10) with that species'
+- **Profiles:** for each species, a profile of the core's `oi.cameras.rendered` (RENDERED-EYE-SPEC 10) with that species'
   population, so its realistic rendered eye is drawn with the species' globe, in a camera rig that suits its size.
 - **No code that draws:** the plugin's `plugin.cpp` only registers its populations (and the profiles load as every
   plugin's do, PLUGINS-SPEC 22.4). **It must not fork the renderer**: the core's ray tracer draws every species, with the geometry read from the population
@@ -100,7 +100,7 @@ ahead and hide its pupil, so the lids and the face must be in the orbit's frame.
 (drawn in rubber-sheet coordinates, so it fills whatever iris radius it is given), the lashes' curl, thickness and shape, the lids' shape (the canthi at ±55°, the margins' curves), the skin (**no fur**: a mouse's face is the human's skin), the lights' physics, the
 sensor's noise, the pupil's dynamics (**and its shape**: a slit or an oval pupil is a circle of its equivalent diameter, below), the eye's movements (±12°, ±7° at `motion` 1).
 
-**The look: six numbers, a first simple pass.** `RenderedEyeParams::look` (`EyeLook`, settings `source.rendered.sclera_albedo`, `iris_albedo`, `iris_contrast`, `upper_lashes`, `lower_lashes`, `lash_length`; the human's are 0.74, 1, 1, 140, 40, 1 and
+**The look: six numbers, a first simple pass.** `RenderedEyeParams::look` (`EyeLook`, settings `source.cameras.rendered.sclera_albedo`, `iris_albedo`, `iris_contrast`, `upper_lashes`, `lower_lashes`, `lash_length`; the human's are 0.74, 1, 1, 140, 40, 1 and
 draw exactly what the renderer always drew): the sclera's brightness, the iris's brightness and its texture's contrast about its own mean, the number of lashes on each lid and their length. They are **not in the eye population** (the core's schema, a fit's prior) but in the profiles:
 `plugins/other_eyes/looks.json` holds each species' six numbers and a sentence of basis, and `make_profiles.py` writes them into the profile and says in its description that **the look is chosen, not measured**. Every number there is a stand-in made to show the *direction* of each difference (a darker, flatter iris in the rodents and
 the ferret; none of a rodent's lashes drawn; the cat's coarse iris and its few upper lashes; a pigmented, dimmer sclera in the primates), from general descriptions recalled and not checked against a text. A researched look (infrared reflectance of each sclera and iris, lash counts and lengths) replaces them species by species. **Not done:** fur, a slit or an oval pupil's shape, the third eyelid, iris pattern per species (only its brightness and contrast change), the sclera's pigment patches.
@@ -123,7 +123,7 @@ shape; the shape and its orientation stay **noted on each page only**. [D266](..
 One profile per species, **all six**, named
 *Realistic synthetic eyes, <species>* and listed under the plugin's title, each:
 
-- `source.rendered` with the species' population **[open: the setting's name, the core's `subject.population`]**, the
+- `oi.cameras.rendered` with the species' population **[open: the setting's name, the core's `subject.population`]**, the
   rig `one per eye` (a camera on each eye), the standard infrared pipeline (`oi.pupil_approx.blob`, `oi.glints.blob`,
   `oi.pupil.centroid`, `oi.torsion.iris`, `oi.eyelids.edges`) and the `oi.gaze.model_fit` calibration, **the same steps as the
   core's human profile**, so a species' profile differs from it by its population and its rig;

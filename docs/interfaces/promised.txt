@@ -415,203 +415,203 @@ setting  remote.port
 setting  remote.port  type  int
 setting  remote.shm
 setting  remote.shm  type  bool
-setting  source.rendered.camera0.exposure
-setting  source.rendered.camera0.exposure  type  double
-setting  source.rendered.camera0.exposure  units  ms
-setting  source.rendered.camera0.gain
-setting  source.rendered.camera0.gain  type  double
-setting  source.rendered.camera0.gain  units  dB
-setting  source.rendered.camera0.roi.height
-setting  source.rendered.camera0.roi.height  type  int
-setting  source.rendered.camera0.roi.height  units  px
-setting  source.rendered.camera0.roi.width
-setting  source.rendered.camera0.roi.width  type  int
-setting  source.rendered.camera0.roi.width  units  px
-setting  source.rendered.camera0.roi.x
-setting  source.rendered.camera0.roi.x  type  int
-setting  source.rendered.camera0.roi.x  units  px
-setting  source.rendered.camera0.roi.y
-setting  source.rendered.camera0.roi.y  type  int
-setting  source.rendered.camera0.roi.y  units  px
-setting  source.rendered.camera1.exposure
-setting  source.rendered.camera1.exposure  type  double
-setting  source.rendered.camera1.exposure  units  ms
-setting  source.rendered.camera1.gain
-setting  source.rendered.camera1.gain  type  double
-setting  source.rendered.camera1.gain  units  dB
-setting  source.rendered.camera1.roi.height
-setting  source.rendered.camera1.roi.height  type  int
-setting  source.rendered.camera1.roi.height  units  px
-setting  source.rendered.camera1.roi.width
-setting  source.rendered.camera1.roi.width  type  int
-setting  source.rendered.camera1.roi.width  units  px
-setting  source.rendered.camera1.roi.x
-setting  source.rendered.camera1.roi.x  type  int
-setting  source.rendered.camera1.roi.x  units  px
-setting  source.rendered.camera1.roi.y
-setting  source.rendered.camera1.roi.y  type  int
-setting  source.rendered.camera1.roi.y  units  px
-setting  source.rendered.camera2.exposure
-setting  source.rendered.camera2.exposure  type  double
-setting  source.rendered.camera2.exposure  units  ms
-setting  source.rendered.camera2.gain
-setting  source.rendered.camera2.gain  type  double
-setting  source.rendered.camera2.gain  units  dB
-setting  source.rendered.camera2.roi.height
-setting  source.rendered.camera2.roi.height  type  int
-setting  source.rendered.camera2.roi.height  units  px
-setting  source.rendered.camera2.roi.width
-setting  source.rendered.camera2.roi.width  type  int
-setting  source.rendered.camera2.roi.width  units  px
-setting  source.rendered.camera2.roi.x
-setting  source.rendered.camera2.roi.x  type  int
-setting  source.rendered.camera2.roi.x  units  px
-setting  source.rendered.camera2.roi.y
-setting  source.rendered.camera2.roi.y  type  int
-setting  source.rendered.camera2.roi.y  units  px
-setting  source.rendered.camera3.exposure
-setting  source.rendered.camera3.exposure  type  double
-setting  source.rendered.camera3.exposure  units  ms
-setting  source.rendered.camera3.gain
-setting  source.rendered.camera3.gain  type  double
-setting  source.rendered.camera3.gain  units  dB
-setting  source.rendered.camera3.roi.height
-setting  source.rendered.camera3.roi.height  type  int
-setting  source.rendered.camera3.roi.height  units  px
-setting  source.rendered.camera3.roi.width
-setting  source.rendered.camera3.roi.width  type  int
-setting  source.rendered.camera3.roi.width  units  px
-setting  source.rendered.camera3.roi.x
-setting  source.rendered.camera3.roi.x  type  int
-setting  source.rendered.camera3.roi.x  units  px
-setting  source.rendered.camera3.roi.y
-setting  source.rendered.camera3.roi.y  type  int
-setting  source.rendered.camera3.roi.y  units  px
-setting  source.rendered.camera4.exposure
-setting  source.rendered.camera4.exposure  type  double
-setting  source.rendered.camera4.exposure  units  ms
-setting  source.rendered.camera4.gain
-setting  source.rendered.camera4.gain  type  double
-setting  source.rendered.camera4.gain  units  dB
-setting  source.rendered.camera4.roi.height
-setting  source.rendered.camera4.roi.height  type  int
-setting  source.rendered.camera4.roi.height  units  px
-setting  source.rendered.camera4.roi.width
-setting  source.rendered.camera4.roi.width  type  int
-setting  source.rendered.camera4.roi.width  units  px
-setting  source.rendered.camera4.roi.x
-setting  source.rendered.camera4.roi.x  type  int
-setting  source.rendered.camera4.roi.x  units  px
-setting  source.rendered.camera4.roi.y
-setting  source.rendered.camera4.roi.y  type  int
-setting  source.rendered.camera4.roi.y  units  px
-setting  source.rendered.camera5.exposure
-setting  source.rendered.camera5.exposure  type  double
-setting  source.rendered.camera5.exposure  units  ms
-setting  source.rendered.camera5.gain
-setting  source.rendered.camera5.gain  type  double
-setting  source.rendered.camera5.gain  units  dB
-setting  source.rendered.camera5.roi.height
-setting  source.rendered.camera5.roi.height  type  int
-setting  source.rendered.camera5.roi.height  units  px
-setting  source.rendered.camera5.roi.width
-setting  source.rendered.camera5.roi.width  type  int
-setting  source.rendered.camera5.roi.width  units  px
-setting  source.rendered.camera5.roi.x
-setting  source.rendered.camera5.roi.x  type  int
-setting  source.rendered.camera5.roi.x  units  px
-setting  source.rendered.camera5.roi.y
-setting  source.rendered.camera5.roi.y  type  int
-setting  source.rendered.camera5.roi.y  units  px
-setting  source.rendered.camera6.exposure
-setting  source.rendered.camera6.exposure  type  double
-setting  source.rendered.camera6.exposure  units  ms
-setting  source.rendered.camera6.gain
-setting  source.rendered.camera6.gain  type  double
-setting  source.rendered.camera6.gain  units  dB
-setting  source.rendered.camera6.roi.height
-setting  source.rendered.camera6.roi.height  type  int
-setting  source.rendered.camera6.roi.height  units  px
-setting  source.rendered.camera6.roi.width
-setting  source.rendered.camera6.roi.width  type  int
-setting  source.rendered.camera6.roi.width  units  px
-setting  source.rendered.camera6.roi.x
-setting  source.rendered.camera6.roi.x  type  int
-setting  source.rendered.camera6.roi.x  units  px
-setting  source.rendered.camera6.roi.y
-setting  source.rendered.camera6.roi.y  type  int
-setting  source.rendered.camera6.roi.y  units  px
-setting  source.rendered.camera7.exposure
-setting  source.rendered.camera7.exposure  type  double
-setting  source.rendered.camera7.exposure  units  ms
-setting  source.rendered.camera7.gain
-setting  source.rendered.camera7.gain  type  double
-setting  source.rendered.camera7.gain  units  dB
-setting  source.rendered.camera7.roi.height
-setting  source.rendered.camera7.roi.height  type  int
-setting  source.rendered.camera7.roi.height  units  px
-setting  source.rendered.camera7.roi.width
-setting  source.rendered.camera7.roi.width  type  int
-setting  source.rendered.camera7.roi.width  units  px
-setting  source.rendered.camera7.roi.x
-setting  source.rendered.camera7.roi.x  type  int
-setting  source.rendered.camera7.roi.x  units  px
-setting  source.rendered.camera7.roi.y
-setting  source.rendered.camera7.roi.y  type  int
-setting  source.rendered.camera7.roi.y  units  px
-setting  source.rendered.frame_rate
-setting  source.rendered.frame_rate  type  double
-setting  source.rendered.frame_rate  units  Hz
-setting  source.samples.frame_rate
-setting  source.samples.frame_rate  type  double
-setting  source.samples.frame_rate  units  Hz
-setting  source.synthetic.camera0.exposure
-setting  source.synthetic.camera0.exposure  type  double
-setting  source.synthetic.camera0.exposure  units  ms
-setting  source.synthetic.camera0.gain
-setting  source.synthetic.camera0.gain  type  double
-setting  source.synthetic.camera0.gain  units  dB
-setting  source.synthetic.camera0.roi.height
-setting  source.synthetic.camera0.roi.height  type  int
-setting  source.synthetic.camera0.roi.height  units  px
-setting  source.synthetic.camera0.roi.width
-setting  source.synthetic.camera0.roi.width  type  int
-setting  source.synthetic.camera0.roi.width  units  px
-setting  source.synthetic.camera0.roi.x
-setting  source.synthetic.camera0.roi.x  type  int
-setting  source.synthetic.camera0.roi.x  units  px
-setting  source.synthetic.camera0.roi.y
-setting  source.synthetic.camera0.roi.y  type  int
-setting  source.synthetic.camera0.roi.y  units  px
-setting  source.synthetic.camera1.exposure
-setting  source.synthetic.camera1.exposure  type  double
-setting  source.synthetic.camera1.exposure  units  ms
-setting  source.synthetic.camera1.gain
-setting  source.synthetic.camera1.gain  type  double
-setting  source.synthetic.camera1.gain  units  dB
-setting  source.synthetic.camera1.roi.height
-setting  source.synthetic.camera1.roi.height  type  int
-setting  source.synthetic.camera1.roi.height  units  px
-setting  source.synthetic.camera1.roi.width
-setting  source.synthetic.camera1.roi.width  type  int
-setting  source.synthetic.camera1.roi.width  units  px
-setting  source.synthetic.camera1.roi.x
-setting  source.synthetic.camera1.roi.x  type  int
-setting  source.synthetic.camera1.roi.x  units  px
-setting  source.synthetic.camera1.roi.y
-setting  source.synthetic.camera1.roi.y  type  int
-setting  source.synthetic.camera1.roi.y  units  px
-setting  source.synthetic.frame_rate
-setting  source.synthetic.frame_rate  type  double
-setting  source.synthetic.frame_rate  units  Hz
-setting  source.webcam.camera0.device
-setting  source.webcam.camera0.device  type  int
-setting  source.webcam.camera0.size.height
-setting  source.webcam.camera0.size.height  type  int
-setting  source.webcam.camera0.size.height  units  px
-setting  source.webcam.camera0.size.width
-setting  source.webcam.camera0.size.width  type  int
-setting  source.webcam.camera0.size.width  units  px
-setting  source.webcam.frame_rate
-setting  source.webcam.frame_rate  type  double
-setting  source.webcam.frame_rate  units  Hz
+setting  source.cameras.rendered.camera0.exposure
+setting  source.cameras.rendered.camera0.exposure  type  double
+setting  source.cameras.rendered.camera0.exposure  units  ms
+setting  source.cameras.rendered.camera0.gain
+setting  source.cameras.rendered.camera0.gain  type  double
+setting  source.cameras.rendered.camera0.gain  units  dB
+setting  source.cameras.rendered.camera0.roi.height
+setting  source.cameras.rendered.camera0.roi.height  type  int
+setting  source.cameras.rendered.camera0.roi.height  units  px
+setting  source.cameras.rendered.camera0.roi.width
+setting  source.cameras.rendered.camera0.roi.width  type  int
+setting  source.cameras.rendered.camera0.roi.width  units  px
+setting  source.cameras.rendered.camera0.roi.x
+setting  source.cameras.rendered.camera0.roi.x  type  int
+setting  source.cameras.rendered.camera0.roi.x  units  px
+setting  source.cameras.rendered.camera0.roi.y
+setting  source.cameras.rendered.camera0.roi.y  type  int
+setting  source.cameras.rendered.camera0.roi.y  units  px
+setting  source.cameras.rendered.camera1.exposure
+setting  source.cameras.rendered.camera1.exposure  type  double
+setting  source.cameras.rendered.camera1.exposure  units  ms
+setting  source.cameras.rendered.camera1.gain
+setting  source.cameras.rendered.camera1.gain  type  double
+setting  source.cameras.rendered.camera1.gain  units  dB
+setting  source.cameras.rendered.camera1.roi.height
+setting  source.cameras.rendered.camera1.roi.height  type  int
+setting  source.cameras.rendered.camera1.roi.height  units  px
+setting  source.cameras.rendered.camera1.roi.width
+setting  source.cameras.rendered.camera1.roi.width  type  int
+setting  source.cameras.rendered.camera1.roi.width  units  px
+setting  source.cameras.rendered.camera1.roi.x
+setting  source.cameras.rendered.camera1.roi.x  type  int
+setting  source.cameras.rendered.camera1.roi.x  units  px
+setting  source.cameras.rendered.camera1.roi.y
+setting  source.cameras.rendered.camera1.roi.y  type  int
+setting  source.cameras.rendered.camera1.roi.y  units  px
+setting  source.cameras.rendered.camera2.exposure
+setting  source.cameras.rendered.camera2.exposure  type  double
+setting  source.cameras.rendered.camera2.exposure  units  ms
+setting  source.cameras.rendered.camera2.gain
+setting  source.cameras.rendered.camera2.gain  type  double
+setting  source.cameras.rendered.camera2.gain  units  dB
+setting  source.cameras.rendered.camera2.roi.height
+setting  source.cameras.rendered.camera2.roi.height  type  int
+setting  source.cameras.rendered.camera2.roi.height  units  px
+setting  source.cameras.rendered.camera2.roi.width
+setting  source.cameras.rendered.camera2.roi.width  type  int
+setting  source.cameras.rendered.camera2.roi.width  units  px
+setting  source.cameras.rendered.camera2.roi.x
+setting  source.cameras.rendered.camera2.roi.x  type  int
+setting  source.cameras.rendered.camera2.roi.x  units  px
+setting  source.cameras.rendered.camera2.roi.y
+setting  source.cameras.rendered.camera2.roi.y  type  int
+setting  source.cameras.rendered.camera2.roi.y  units  px
+setting  source.cameras.rendered.camera3.exposure
+setting  source.cameras.rendered.camera3.exposure  type  double
+setting  source.cameras.rendered.camera3.exposure  units  ms
+setting  source.cameras.rendered.camera3.gain
+setting  source.cameras.rendered.camera3.gain  type  double
+setting  source.cameras.rendered.camera3.gain  units  dB
+setting  source.cameras.rendered.camera3.roi.height
+setting  source.cameras.rendered.camera3.roi.height  type  int
+setting  source.cameras.rendered.camera3.roi.height  units  px
+setting  source.cameras.rendered.camera3.roi.width
+setting  source.cameras.rendered.camera3.roi.width  type  int
+setting  source.cameras.rendered.camera3.roi.width  units  px
+setting  source.cameras.rendered.camera3.roi.x
+setting  source.cameras.rendered.camera3.roi.x  type  int
+setting  source.cameras.rendered.camera3.roi.x  units  px
+setting  source.cameras.rendered.camera3.roi.y
+setting  source.cameras.rendered.camera3.roi.y  type  int
+setting  source.cameras.rendered.camera3.roi.y  units  px
+setting  source.cameras.rendered.camera4.exposure
+setting  source.cameras.rendered.camera4.exposure  type  double
+setting  source.cameras.rendered.camera4.exposure  units  ms
+setting  source.cameras.rendered.camera4.gain
+setting  source.cameras.rendered.camera4.gain  type  double
+setting  source.cameras.rendered.camera4.gain  units  dB
+setting  source.cameras.rendered.camera4.roi.height
+setting  source.cameras.rendered.camera4.roi.height  type  int
+setting  source.cameras.rendered.camera4.roi.height  units  px
+setting  source.cameras.rendered.camera4.roi.width
+setting  source.cameras.rendered.camera4.roi.width  type  int
+setting  source.cameras.rendered.camera4.roi.width  units  px
+setting  source.cameras.rendered.camera4.roi.x
+setting  source.cameras.rendered.camera4.roi.x  type  int
+setting  source.cameras.rendered.camera4.roi.x  units  px
+setting  source.cameras.rendered.camera4.roi.y
+setting  source.cameras.rendered.camera4.roi.y  type  int
+setting  source.cameras.rendered.camera4.roi.y  units  px
+setting  source.cameras.rendered.camera5.exposure
+setting  source.cameras.rendered.camera5.exposure  type  double
+setting  source.cameras.rendered.camera5.exposure  units  ms
+setting  source.cameras.rendered.camera5.gain
+setting  source.cameras.rendered.camera5.gain  type  double
+setting  source.cameras.rendered.camera5.gain  units  dB
+setting  source.cameras.rendered.camera5.roi.height
+setting  source.cameras.rendered.camera5.roi.height  type  int
+setting  source.cameras.rendered.camera5.roi.height  units  px
+setting  source.cameras.rendered.camera5.roi.width
+setting  source.cameras.rendered.camera5.roi.width  type  int
+setting  source.cameras.rendered.camera5.roi.width  units  px
+setting  source.cameras.rendered.camera5.roi.x
+setting  source.cameras.rendered.camera5.roi.x  type  int
+setting  source.cameras.rendered.camera5.roi.x  units  px
+setting  source.cameras.rendered.camera5.roi.y
+setting  source.cameras.rendered.camera5.roi.y  type  int
+setting  source.cameras.rendered.camera5.roi.y  units  px
+setting  source.cameras.rendered.camera6.exposure
+setting  source.cameras.rendered.camera6.exposure  type  double
+setting  source.cameras.rendered.camera6.exposure  units  ms
+setting  source.cameras.rendered.camera6.gain
+setting  source.cameras.rendered.camera6.gain  type  double
+setting  source.cameras.rendered.camera6.gain  units  dB
+setting  source.cameras.rendered.camera6.roi.height
+setting  source.cameras.rendered.camera6.roi.height  type  int
+setting  source.cameras.rendered.camera6.roi.height  units  px
+setting  source.cameras.rendered.camera6.roi.width
+setting  source.cameras.rendered.camera6.roi.width  type  int
+setting  source.cameras.rendered.camera6.roi.width  units  px
+setting  source.cameras.rendered.camera6.roi.x
+setting  source.cameras.rendered.camera6.roi.x  type  int
+setting  source.cameras.rendered.camera6.roi.x  units  px
+setting  source.cameras.rendered.camera6.roi.y
+setting  source.cameras.rendered.camera6.roi.y  type  int
+setting  source.cameras.rendered.camera6.roi.y  units  px
+setting  source.cameras.rendered.camera7.exposure
+setting  source.cameras.rendered.camera7.exposure  type  double
+setting  source.cameras.rendered.camera7.exposure  units  ms
+setting  source.cameras.rendered.camera7.gain
+setting  source.cameras.rendered.camera7.gain  type  double
+setting  source.cameras.rendered.camera7.gain  units  dB
+setting  source.cameras.rendered.camera7.roi.height
+setting  source.cameras.rendered.camera7.roi.height  type  int
+setting  source.cameras.rendered.camera7.roi.height  units  px
+setting  source.cameras.rendered.camera7.roi.width
+setting  source.cameras.rendered.camera7.roi.width  type  int
+setting  source.cameras.rendered.camera7.roi.width  units  px
+setting  source.cameras.rendered.camera7.roi.x
+setting  source.cameras.rendered.camera7.roi.x  type  int
+setting  source.cameras.rendered.camera7.roi.x  units  px
+setting  source.cameras.rendered.camera7.roi.y
+setting  source.cameras.rendered.camera7.roi.y  type  int
+setting  source.cameras.rendered.camera7.roi.y  units  px
+setting  source.cameras.rendered.frame_rate
+setting  source.cameras.rendered.frame_rate  type  double
+setting  source.cameras.rendered.frame_rate  units  Hz
+setting  source.cameras.samples.frame_rate
+setting  source.cameras.samples.frame_rate  type  double
+setting  source.cameras.samples.frame_rate  units  Hz
+setting  source.cameras.synthetic.camera0.exposure
+setting  source.cameras.synthetic.camera0.exposure  type  double
+setting  source.cameras.synthetic.camera0.exposure  units  ms
+setting  source.cameras.synthetic.camera0.gain
+setting  source.cameras.synthetic.camera0.gain  type  double
+setting  source.cameras.synthetic.camera0.gain  units  dB
+setting  source.cameras.synthetic.camera0.roi.height
+setting  source.cameras.synthetic.camera0.roi.height  type  int
+setting  source.cameras.synthetic.camera0.roi.height  units  px
+setting  source.cameras.synthetic.camera0.roi.width
+setting  source.cameras.synthetic.camera0.roi.width  type  int
+setting  source.cameras.synthetic.camera0.roi.width  units  px
+setting  source.cameras.synthetic.camera0.roi.x
+setting  source.cameras.synthetic.camera0.roi.x  type  int
+setting  source.cameras.synthetic.camera0.roi.x  units  px
+setting  source.cameras.synthetic.camera0.roi.y
+setting  source.cameras.synthetic.camera0.roi.y  type  int
+setting  source.cameras.synthetic.camera0.roi.y  units  px
+setting  source.cameras.synthetic.camera1.exposure
+setting  source.cameras.synthetic.camera1.exposure  type  double
+setting  source.cameras.synthetic.camera1.exposure  units  ms
+setting  source.cameras.synthetic.camera1.gain
+setting  source.cameras.synthetic.camera1.gain  type  double
+setting  source.cameras.synthetic.camera1.gain  units  dB
+setting  source.cameras.synthetic.camera1.roi.height
+setting  source.cameras.synthetic.camera1.roi.height  type  int
+setting  source.cameras.synthetic.camera1.roi.height  units  px
+setting  source.cameras.synthetic.camera1.roi.width
+setting  source.cameras.synthetic.camera1.roi.width  type  int
+setting  source.cameras.synthetic.camera1.roi.width  units  px
+setting  source.cameras.synthetic.camera1.roi.x
+setting  source.cameras.synthetic.camera1.roi.x  type  int
+setting  source.cameras.synthetic.camera1.roi.x  units  px
+setting  source.cameras.synthetic.camera1.roi.y
+setting  source.cameras.synthetic.camera1.roi.y  type  int
+setting  source.cameras.synthetic.camera1.roi.y  units  px
+setting  source.cameras.synthetic.frame_rate
+setting  source.cameras.synthetic.frame_rate  type  double
+setting  source.cameras.synthetic.frame_rate  units  Hz
+setting  source.cameras.webcam.camera0.device
+setting  source.cameras.webcam.camera0.device  type  int
+setting  source.cameras.webcam.camera0.size.height
+setting  source.cameras.webcam.camera0.size.height  type  int
+setting  source.cameras.webcam.camera0.size.height  units  px
+setting  source.cameras.webcam.camera0.size.width
+setting  source.cameras.webcam.camera0.size.width  type  int
+setting  source.cameras.webcam.camera0.size.width  units  px
+setting  source.cameras.webcam.frame_rate
+setting  source.cameras.webcam.frame_rate  type  double
+setting  source.cameras.webcam.frame_rate  units  Hz

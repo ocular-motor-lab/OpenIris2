@@ -1,9 +1,9 @@
 {
-  "openiris2_profile": 4,
+  "openiris2_profile": 5,
   "name": "Realistic synthetic eyes, five cameras",
   "description": "The rendered eyes seen by five cameras on a bar 50 cm away and 15° below them, lit by one LED above the middle camera: the middle camera sees both eyes (about 5 px/mm), one in front of each eye zooms in on its pupil for dual Purkinje imaging (about 53 px/mm), and one 10° temporal of each eye sees the whole eye (about 19 px/mm). Six views, each tracked on its own. 20 Hz.",
   "source": {
-    "type": "rendered"
+    "type": "oi.cameras.rendered"
   },
   "pipeline": {
     "eye": [
@@ -87,20 +87,20 @@
     "rig.light1.z": 79.4,
     "rig.lights": 1,
     "rig.lights_fixed_to": "world",
-    "source.rendered.camera0.roi.height": 160,
-    "source.rendered.camera0.roi.width": 640,
-    "source.rendered.camera0.roi.x": 0,
-    "source.rendered.camera0.roi.y": 160,
-    "source.rendered.camera3.roi.height": 240,
-    "source.rendered.camera3.roi.width": 400,
-    "source.rendered.camera3.roi.x": 136,
-    "source.rendered.camera3.roi.y": 120,
-    "source.rendered.camera4.roi.height": 240,
-    "source.rendered.camera4.roi.width": 400,
-    "source.rendered.camera4.roi.x": 104,
-    "source.rendered.camera4.roi.y": 120,
-    "source.rendered.frame_rate": 20.0,
-    "source.rendered.led_radius": 5.0,
+    "source.cameras.rendered.camera0.roi.height": 160,
+    "source.cameras.rendered.camera0.roi.width": 640,
+    "source.cameras.rendered.camera0.roi.x": 0,
+    "source.cameras.rendered.camera0.roi.y": 160,
+    "source.cameras.rendered.camera3.roi.height": 240,
+    "source.cameras.rendered.camera3.roi.width": 400,
+    "source.cameras.rendered.camera3.roi.x": 136,
+    "source.cameras.rendered.camera3.roi.y": 120,
+    "source.cameras.rendered.camera4.roi.height": 240,
+    "source.cameras.rendered.camera4.roi.width": 400,
+    "source.cameras.rendered.camera4.roi.x": 104,
+    "source.cameras.rendered.camera4.roi.y": 120,
+    "source.cameras.rendered.frame_rate": 20.0,
+    "source.cameras.rendered.led_radius": 5.0,
     "subject.population": "le-grand"
   }
 }

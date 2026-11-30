@@ -45,24 +45,24 @@ inline std::string applied_note(double asked_exposure_ms, double applied_exposur
   return note;
 }
 
-/// "camera 0" … "camera 7": the choices of source.spinnaker.leader.
+/// "camera 0" … "camera 7": the choices of source.spinnaker.cameras.leader.
 inline std::vector<std::string> leader_choices() {
   std::vector<std::string> out;
   for (int c = 0; c < kMaxSpinCameras; ++c) out.push_back("camera " + std::to_string(c));
   return out;
 }
 
-/// The camera a choice of source.spinnaker.leader names, with `cameras` cameras. With one camera
+/// The camera a choice of source.spinnaker.cameras.leader names, with `cameras` cameras. With one camera
 /// there's nothing to trigger: camera 0, whatever the choice. Throws std::runtime_error, saying
 /// what to do, when the choice names a camera beyond those used.
 inline int leader_index(const std::string& choice, int cameras) {
   if (cameras <= 1) return 0;
   const auto choices = leader_choices();
   const auto it = std::find(choices.begin(), choices.end(), choice);
-  if (it == choices.end()) throw std::runtime_error("source.spinnaker.leader: no camera \"" + choice + "\"");
+  if (it == choices.end()) throw std::runtime_error("source.spinnaker.cameras.leader: no camera \"" + choice + "\"");
   const int leader = static_cast<int>(it - choices.begin());
   if (leader >= cameras) {
-    throw std::runtime_error("source.spinnaker.leader is camera " + std::to_string(leader) + ", but there are " +
+    throw std::runtime_error("source.spinnaker.cameras.leader is camera " + std::to_string(leader) + ", but there are " +
                              std::to_string(cameras) + " cameras (0 to " + std::to_string(cameras - 1) +
                              "): choose one of them to lead");
   }

@@ -44,7 +44,7 @@ with OpenIris("127.0.0.1", port) as oi:
         raise SystemExit("recording.start should be refused while idle")
     except OpenIrisError as e:
         assert e.code == -32000
-    oi.call("settings.set", path="source.synthetic.frame_rate", value=500)
+    oi.call("settings.set", path="source.cameras.synthetic.frame_rate", value=500)
     oi.call("tracking.start")
     with oi.samples() as stream:
         frames = [s["frame_number"] for s in stream.take(100, timeout=5)]
@@ -84,7 +84,7 @@ with OpenIris("127.0.0.1", port) as oi:
         (radius, bold), = size["circles"]  # the smallest pupil, 4 px at 0.0447 mm a pixel = 0.1788 mm at the eye, drawn in pixels at the rig's scale; the largest is the iris
         assert bold and abs(radius * previews.mm_per_px(right) - 4 * 0.0447) < 1e-9, size
         assert previews.shape("pipeline.pupil.min_radius", right, {})["center"] == right.center()
-        assert previews.shape("source.synthetic.noise", right) is None
+        assert previews.shape("source.cameras.synthetic.noise", right) is None
     oi.event("python client was here")
     oi.call("tracking.stop")
 print("python client OK")

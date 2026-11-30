@@ -1,8 +1,8 @@
 {
-  "openiris2_profile": 4,
+  "openiris2_profile": 5,
   "name": "Test module's profile",
   "description": "A profile the test_good module brings (PLUGINS-SPEC 22.4): the module's own source, a type the core doesn't know (22.12), and its stage.",
-  "source": {"type": "test_source"},
+  "source": {"type": "test_good.cameras"},
   "pipeline": {"eye": ["oi.pupil_approx.blob", "oi.glints.blob", "oi.pupil.centroid", "test_good.test.module_stage"]},
-  "settings": {"source.synthetic.frame_rate": 250.0}
+  "settings": {"source.test_good.cameras.frame_rate": 250.0}
 }

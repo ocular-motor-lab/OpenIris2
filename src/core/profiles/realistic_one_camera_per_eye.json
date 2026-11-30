@@ -1,9 +1,9 @@
 {
-  "openiris2_profile": 4,
+  "openiris2_profile": 5,
   "name": "Realistic synthetic eyes, one camera per eye",
   "description": "A physical eye model (Le Grand's eye, iris, lids, lashes) seen through goggles under an infrared LED, ray traced, with exact ground truth: the pupil through the cornea, P1 to P4, torsion. A camera on each eye, 60 Hz. Torsion from the iris once the 3D eye model is calibrated (Calibrate), and the lids.",
   "source": {
-    "type": "rendered"
+    "type": "oi.cameras.rendered"
   },
   "pipeline": {
     "eye": [
@@ -48,15 +48,15 @@
     "rig.light2.yaw": -160.679,
     "rig.light2.z": 16.3,
     "rig.lights": 2,
-    "source.rendered.camera0.roi.height": 300,
-    "source.rendered.camera0.roi.width": 320,
-    "source.rendered.camera0.roi.x": 140,
-    "source.rendered.camera0.roi.y": 90,
-    "source.rendered.camera1.roi.height": 300,
-    "source.rendered.camera1.roi.width": 320,
-    "source.rendered.camera1.roi.x": 180,
-    "source.rendered.camera1.roi.y": 90,
-    "source.rendered.frame_rate": 60.0,
+    "source.cameras.rendered.camera0.roi.height": 300,
+    "source.cameras.rendered.camera0.roi.width": 320,
+    "source.cameras.rendered.camera0.roi.x": 140,
+    "source.cameras.rendered.camera0.roi.y": 90,
+    "source.cameras.rendered.camera1.roi.height": 300,
+    "source.cameras.rendered.camera1.roi.width": 320,
+    "source.cameras.rendered.camera1.roi.x": 180,
+    "source.cameras.rendered.camera1.roi.y": 90,
+    "source.cameras.rendered.frame_rate": 60.0,
     "subject.population": "le-grand"
   }
 }

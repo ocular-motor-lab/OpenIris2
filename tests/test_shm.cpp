@@ -81,7 +81,7 @@ std::uint64_t samples_read(const std::string& name, std::uint64_t at_least) {
 
 TEST_CASE("shm: readers see the newest sample and sequential records") {
   Tracker t;
-  t.settings().set("source.synthetic.frame_rate", 1000.0);
+  t.settings().set("source.cameras.synthetic.frame_rate", 1000.0);
   const std::string name = unique_name("oi2test");
   ShmWriter writer(t, name, 64);
   ShmReader reader(name);
@@ -118,7 +118,7 @@ TEST_CASE("shm: readers see the newest sample and sequential records") {
 TEST_CASE("shm: a reader racing the writer never gets a torn record") {
   Tracker t;
   const double rate = 1000.0;
-  t.settings().set("source.synthetic.frame_rate", rate);
+  t.settings().set("source.cameras.synthetic.frame_rate", rate);
   const std::string name = unique_name("oi2race");
   ShmWriter writer(t, name, 8);  // tiny ring: the writer laps readers often
   ShmReader reader(name);
@@ -151,7 +151,7 @@ TEST_CASE("shm: a reader racing the writer never gets a torn record") {
 #ifdef OPENIRIS_TEST_PYTHON
 TEST_CASE("shm: the Python client reads samples from shared memory") {
   Tracker t;
-  t.settings().set("source.synthetic.frame_rate", 500.0);
+  t.settings().set("source.cameras.synthetic.frame_rate", 500.0);
   const std::string name = unique_name("oi2py");
   ShmWriter writer(t, name);
   t.start();
@@ -173,7 +173,7 @@ TEST_CASE("shm: a channel left over by a tracker that crashed is replaced") {
   // On macOS an existing object can't be resized: the writer used to fail ("can't size"), and
   // openiris2-serve with it.
   Tracker t;
-  t.settings().set("source.synthetic.frame_rate", 1000.0);
+  t.settings().set("source.cameras.synthetic.frame_rate", 1000.0);
   const std::size_t old_size = sizeof(ShmHeader) + std::size_t{kShmMaxFields} * kShmNameSize +
                                std::size_t{8} * kShmMaxFields * sizeof(double);
 
@@ -209,7 +209,7 @@ TEST_CASE("shm: a channel left over by a tracker that crashed is replaced") {
 
 TEST_CASE("shm: a second writer leaves a running tracker's channel alone") {
   Tracker t;
-  t.settings().set("source.synthetic.frame_rate", 1000.0);
+  t.settings().set("source.cameras.synthetic.frame_rate", 1000.0);
   const std::string name = unique_name("oi2twice");
   ShmWriter first(t, name, 64);
   Tracker other;

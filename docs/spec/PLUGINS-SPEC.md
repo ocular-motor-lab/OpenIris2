@@ -2964,35 +2964,35 @@ not in the live object class; the source stays the source of frames. [D288](../d
 | Fact | Owner | Kept in |
 |---|---|---|
 | Where the cameras and lights are, how each one sees: pose, lens, mirror, `fixed_to`, `rotation`, `sees`; the lights; the screen | the rig | `rig.*`, the profile's settings |
-| How many cameras there are, and their type (one type for all) | the rig | `rig.cameras`; the profile's `source.type`, shown as the camera type |
-| Which device each one is, how it runs: serial, ROI, exposure, gain, frame rate, trigger | the source | `source.<type>.*`, as now |
+| How many cameras there are, and their type (one type for all) | the rig | `rig.cameras`; the profile's `source.type`, a source's ID, shown as the camera type |
+| Which device each one is, how it runs: serial, ROI, exposure, gain, frame rate, trigger | the source | under the source's address, `source.<its ID without oi>.` ([25.4](#254-settings-addresses)): `source.cameras.webcam.*`, `source.spinnaker.cameras.*` |
 | What a camera did | the frame, and the source's report | `FrameInfo`, `CameraReport`; no source writes a setting for it |
-| A simulator's world: the subject's eye, how it moves and looks, the camera's noise and blur | the simulator | `source.<type>.*` (`ParamDesc::simulation`) |
+| A simulator's world: the subject's eye, how it moves and looks, the camera's noise and blur | the simulator | under its address too (`ParamDesc::simulation`): `source.cameras.rendered.*` |
 
-A camera has two branches on purpose: `source.<type>.camera<N>.*` is the device, `rig.camera<N>.*` is where it is and how it
+A camera has two branches on purpose: `<the source's address>camera<N>.*` is the device, `rig.camera<N>.*` is where it is and how it
 sees. Nothing is copied between them.
 
 **Standard settings** ([D538](../decisions/538-standard-settings-the-core-declares-what-components-share.md)). What every camera of
 every source has is declared by the core (`standard_settings.hpp`), not by each source: a source says which it offers and its limits
 (`FrameSource::frame_rate_limits()`, `camera_controls(camera)`; `declare_source_settings` declares them beside the source's own extras
-from `declare_settings`), and the core reads the values back (`read_camera_values`, `read_frame_rate`). A setting declared from a
+from `declare_settings`, and refuses a source that declares a setting outside its address, [25.7](#257-the-check)), and the core reads the values back (`read_camera_values`, `read_frame_rate`). A setting declared from a
 standard says which (`ParamDesc::standard`, in `settings.describe`) and is `stable`: what is common to a kind of component is what is
 promised. The name, type, units, help and named values are the core's; the range and the default are the source's.
 
 | Standard | Setting | Type, units | Named value |
 |---|---|---|---|
-| `source.frame_rate` | `source.<type>.frame_rate` | double, Hz | 0: the source's own rate |
-| `camera.device` | `source.<type>.camera<N>.device` | int | none: the device's number in the system's list, from 0 (camera N starts at N) |
+| `source.frame_rate` | `<address>frame_rate` (`source.cameras.webcam.frame_rate`) | double, Hz | 0: the source's own rate |
+| `camera.device` | `<address>camera<N>.device` (`source.spinnaker.cameras.camera0.device`) | int | none: the device's number in the system's list, from 0 (camera N starts at N) |
 | `camera.roi.x`, `.y`, `.width`, `.height` | `...camera<N>.roi.x` ... | int, px | x, y −1: centered; width, height 0: the whole sensor |
 | `camera.size.width`, `.height` | `...camera<N>.size.width` ... | int, px | none: what to ask for, the camera gives the nearest |
 | `camera.exposure` | `...camera<N>.exposure` | double, ms | 0: as long as the frame rate allows |
 | `camera.gain` | `...camera<N>.gain` | double, dB | none |
 
 A named value is offered where the source's range reaches it. A camera offers a window (Spinnaker, the simulators), a size (a webcam), both
-or neither. **A serial number is an extra** of a source whose devices have one (`source.spinnaker.camera<N>.serial`): when it is not empty
+or neither. **A serial number is an extra** of a source whose devices have one (`source.spinnaker.cameras.camera<N>.serial`): when it is not empty
 it names the physical device and wins; the source writes `device` to match the camera it found, and a person's change of `device`
 (from the app or a remote client) clears the serial, so a number never disagrees with a serial left behind. The webcam is a camera like
-the others (`source.webcam.camera0.device`, `.size.width|height`, `source.webcam.frame_rate`). **The calibrations' grid is a standard
+the others (`source.cameras.webcam.camera0.device`, `.size.width|height`, `source.cameras.webcam.frame_rate`). **The calibrations' grid is a standard
 too** (`calibration_grid.hpp`): `targets`, `amplitude`, `aspect`, `settle` and `collect`, under each calibration component's prefix, which
 gives the counts it can fit on and its defaults, and also `stable`. Stages and analysis have none: nothing there shares a meaning; a test
 holds the convention that a `blur` is an int in px.
@@ -3008,14 +3008,14 @@ holds the convention that a `blur` is an int in px.
   settings). `rig.camera<N>.sees` is the profile's value, else its declared default (the left eye for camera 0, the right for camera 1,
   nothing for the others: all eight are declared when the tracker is made); the tracker does not follow the source's idea of what a
   camera sees. `eye_mapping()` stays for the regions an object has of its own.
-- **The source's own count:** there is no `source.spinnaker.cameras` and no rendered `rig` preset's count, and the synthetic eyes' fixed
+- **The source's own count:** no source has a setting for how many cameras it has (the Spinnaker source had one), there is no rendered `rig` preset's count, and the synthetic eyes' fixed
   two is their limit, not their choice. The rig says how many (next).
 
 **What does not change:** a source's device settings and its live handling of them (Spinnaker applies ROI, exposure and gain
 between frames, and still writes the serial and the centered ROI back: `Tracker::views()` cuts regions from the requested ROI
 and depends on that); `eye_mapping()` for the regions an object has of its
-own (the latency test's half images, a recording's); `use_source(object)`; **the registry that makes the source from the
-profile** (`SourceRegistry`, and `core_source_types()` for the five core types): that is the factory, and no other is
+own (the latency test's half images, a recording's); `use_source(object)`, for an object that was told its ID; **the registry that makes the source from the
+profile** (`SourceRegistry`, the core's sources and the plugins'): that is the factory, and no other is
 added; recordings, calibration records, and the steps, which read `SettingsSnapshot::rig()`.
 
 **The rig's values** are the profile's, else the declared defaults. Nothing is copied from a source at install, load, Start or
@@ -3028,12 +3028,12 @@ or set to see nothing, never removed, so the indices of the samples, the per-vie
 records and the recordings never shift. **All eight entries are always declared** (`declare_rig_cameras`) and `rig.cameras` says how
 many count: `make_rig` counts it, and nothing depends on the order a profile's keys are read in (`rig.camera0.*` sorts before
 `rig.cameras`). Code that finds a camera's settings by the prefix `rig.camera` tests for the digit that follows (`is_camera_rig_path`):
-`rig.cameras` starts with it too. **The factory** is `SourceInfo::create(spec, cameras)`, reached by `Tracker::make_source`: it is given the
+`rig.cameras` starts with it too. **The factory** is `SourceInfo::create(spec, cameras)`, reached by `Tracker::make_source` through `SourceRegistry::create`, which tells the source its ID: it is given the
 count as a value, from the profile's `rig.cameras` (else 0: the type's own; never the live settings), and builds the source with that
 many cameras. `load_profile` makes the source first, so a bad profile leaves the setup untouched. A type's own limits are its
 `min_cameras` and `max_cameras`, checked by `make_source` before anything changes with a refusal that says them (`Settings` keeps the
 first declaration of a path, so they cannot be the range of the shared `rig.cameras`): the synthetic eyes 1 to 2 (camera 0 draws the
-left eye, camera 1 the right), a headset exactly 2, a webcam exactly 1, Spinnaker 1 to 8 (`source.spinnaker.cameras` is gone: its
+left eye, camera 1 the right), a headset exactly 2, a webcam exactly 1, Spinnaker 1 to 8 (it has no count setting of its own: its
 leader choice and `planned_cameras()` read the given count), the rendered eyes 1 to 8. Hardware refuses to start with fewer
 cameras found (*"need N cameras, M connected"*). A source whose cameras are files' (the demo videos, videos, a recording) refuses a count
 that is not the files'. **A running setup changes its count through one function,** `Tracker::set_camera_count`, which `settings.set`
@@ -3057,10 +3057,11 @@ setup without a tracker (`rendered_camera_rig()`, `rendered_rig_shared()`, `synt
 
 **New profile.** `profile.new {name, type}` makes a profile from scratch (*New* on the start screen; *Copy* is the copy of the profile in
 use): the camera type, no steps and every other setting at its default, and the declared default camera for each of the type's cameras. A type that names files (the videos, a recording) is not one to start a profile from.
-`engine.describe` lists the camera types a profile can start from (`camera_types`). The five core types (synthetic eyes, the demo videos,
-videos, recordings, webcam) are in a table, `core_source_types()`, with a title, a summary, their limits and how they make their source,
-rather than in the registry: the registry adds a command and an entry in the source list for each of its types, and the core's are
-built by name; `source_type(name)` finds a type in either. `source.describe` gives the profile's `camera_type` (its title and limits).
+`engine.describe` lists the camera types a profile can start from (`camera_types`): the sources that a profile's source object can make
+and that name no files. Every source is in one registry, the core's (the synthetic and the rendered eyes, the demo videos, videos, a
+recording, a webcam, the latency test's) as the plugins', each with its family and method, a title, a summary, its limits and how it makes
+its source ([25.6](#256-sources)); one command chooses any of them, `source.set`. The latency test's has nothing to make it from a
+profile: its tool makes it. `source.describe` gives the profile's `camera_type` (its ID as `type`, its title and limits).
 
 **What a simulator is:** something that gets an eye model from the settings, a camera pose with the
 lights, and renders images; nothing else. Its eye comes from the settings: the eye population
@@ -3081,7 +3082,7 @@ only at the next Start, like any rig change in a simulation (a mismatch shows un
 the picture the app shows later, the mirror's flip already undone (nobody looks at the raw one), so a change of Mirror does not change the preview. A source that has not been opened and is asked for a picture (an idle *Center eye*) takes the rig the first time it is asked. The count is the
 factory's, as for every source (a profile's `rig.cameras`, else 2). Each camera is drawn at its pose (the preview's posed camera,
 `rendered_rig_preview`, is the same path: it hands one camera and the rig's lights), with its focal length in pixels on the renderer's pixels,
-**its own sensor** (`rig.camera<N>.sensor_width|height`; `source.rendered.width|height` for a camera that gives none), **the eyes it draws** (its
+**its own sensor** (`rig.camera<N>.sensor_width|height`; `source.cameras.rendered.width|height` for a camera that gives none), **the eyes it draws** (its
 `sees`: one eye on the whole sensor, both eyes the left on the right half, anything else the sensor's noise on black) and **every light of the
 rig**, each with its own axis (its yaw and pitch, 8.9.1) and beam, fixed in the rig and not turned toward the eye drawn: the light's disc faces along its axis, the
 surfaces it lights are lit by its beam at the angle they make with it, and its reflections in the cornea and the lens are as bright as its beam
@@ -3096,7 +3097,7 @@ from them. [D510](../decisions/510-rendered-eyes-draw-the-rigs-cameras.md)
 
 **Lights: one list.** `rig.lights` and `rig.light<N>.*` (with `rig.lights_fixed_to`) are the only list of where the lights are and where they point: typed, a
 profile's, or calibrated. A light is a position, a direction and a beam, like a camera's pose and lens; a simulator's light also has a radius
-and a power, which are the world's (`source.rendered.led_radius`, `led_power`). The Rig tab draws a light's axis and its beam as it draws a
+and a power, which are the world's (`source.cameras.rendered.led_radius`, `led_power`). The Rig tab draws a light's axis and its beam as it draws a
 camera's axis. [D511](../decisions/511-a-light-has-a-direction-and-a-beam.md)
 
 **A camera's own pose; slip per camera.** No rig pose and no rig-fixed step. A camera already has its pose in 3D, and
@@ -3121,7 +3122,7 @@ merge commit; each step builds, passes the tests, updates the docs and this sect
    recording keeps each frame's values and plays them back; a source that can't say records NaN; a limited request reports the
    value applied.
 1. **The count (built):** `rig.cameras` as a setting (the eight entries, `make_rig`, the digit test), the factory given it, each type's
-   limits, add and remove camera in the Rig tab, *Camera type* in the Rig tab; `source.spinnaker.cameras` is gone. *New profile* from
+   limits, add and remove camera in the Rig tab, *Camera type* in the Rig tab; the Spinnaker source's own count setting is gone. *New profile* from
    scratch (`profile.new`) and *Copy* for a copy of the profile in use.
 2. **Cut the sync, and the rendered eyes draw the rig (built):** the built-in profiles carry their rig values, written once from the offers'
    code (every built-in profile); the tests that need a source's geometry give the rig by hand (`tests/rig_support.hpp`) or load a profile
@@ -3199,7 +3200,8 @@ frames, the **views** (which camera and region shows each eye, [4.1](#41-views))
 and for seekable sources pause, seek and step. A source may also **output measures directly** (a
 smart camera, an FPGA, a headset's head pose, [SPEC 22.1](SPEC.md#221-fpgas-and-smart-cameras)):
 it declares them like a step, and steps read them from the step `source` (9.1). A sensor at a rate
-of its own (an IMU, a head tracker) is to be a source of its own (9.2, draft).
+of its own (an IMU, a head tracker) is to be a source of its own (9.2, draft). A source is a
+component with a family, registered and named as the others are ([25.6](#256-sources)).
 
 ### 9.1 A source's own outputs
 
@@ -3213,7 +3215,7 @@ What a source's hardware measures with each frame (the Varjo headset's head pose
 - **Written on the live thread, first:** `FrameSource::write(const FrameSet&, SampleBlock&)`, for
   each frame set before the frame-set steps, by the frames' numbers, times or positions; called only
   for a source that declares outputs. It must not block, nor allocate after a run's first frame.
-- **The source is producer 0, step ID `source`** (`kSourceStep`), whatever its type, so connections
+- **The source is producer 0, step ID `source`** (`kSourceStep`), whatever its ID (`oi.cameras.webcam`, `varjo.cameras`; it is the step's `component`), so connections
   hold when a recording replaces it; always there, giving the cameras' images and its own outputs
   (the rig is in the settings, [8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft)). Inputs connect to
   it as to any step ([18.3](#183-connections)); one connected to it for what this source doesn't
@@ -3246,7 +3248,7 @@ Head-mounted trackers need this for the head ([8.12](#812-the-eyes-places-parall
 ([SPEC 7.3](SPEC.md#73-paths-and-threads)), one frame set per sample. The Varjo headset gives, with
 each frame set (9.1), the head's pose that came with the frame (`oi/head/tracker_pose`, which
 `oi.head.sensor` reads) and Varjo's gaze and pupil nearest the frame (`varjo/eye`, `varjo/pupil`,
-off with `source.varjo.gaze`). Nothing reads a sensor at its own rate.
+off with `source.varjo.cameras.gaze`). Nothing reads a sensor at its own rate.
 
 **Devices and sources** (proposed, question 1):
 
@@ -3392,8 +3394,8 @@ the same `declare()` ([3.10](#310-at-run-time-the-sample)):
   ([SPEC 14](SPEC.md#14-commands-and-remote-control)), and **one optional panel** with its own draw
   function, in the Debug or Monitor tab, for what the declarations can't show (a torsion polar
   plot). Everything else in the interface is drawn from the declarations. *Not built:* all three.
-  The Monitor offers any output by its ID, a line per number field (a polygon, radial or vector field is a drawing: no line); only a source kind adds
-  commands (`source.<name>`, and `<name>.list` for one that lists its devices).
+  The Monitor offers any output by its ID, a line per number field (a polygon, radial or vector field is a drawing: no line); no component adds
+  a command (one command chooses any source and one lists a source's devices, `source.set` and `source.devices`, [25.6](#256-sources)).
 
 `declare()` also gives its descriptions (`describe`, 11.2), the events it emits (`emits`), its
 procedures (`procedure`), and how far back or ahead it reads the samples (`reads_past`,
@@ -3660,9 +3662,9 @@ plugins, each in its folder of `plugins/` with a README:
 | `dpi` | `dpi.p4.blob`, `dpi.eye.center`, `dpi.gaze.model_fit` | |
 | `sam` | `sam.iris.segment`, `sam.head.skin`, `sam.gaze.model_fit` | ONNX Runtime |
 | `smoothing` | `smoothing.gaze.smooth` | |
-| `spinnaker` | the `spinnaker` source (Teledyne cameras), `openiris2-spinnaker` | Spinnaker SDK |
-| `varjo` | the `varjo` source (headsets, and a simulated one) | Varjo's SDK for a headset (Windows) |
-| `omlab` | the `omlab` file reader (OMLab Mobile's recordings) | |
+| `spinnaker` | the source `spinnaker.cameras` (Teledyne cameras), `openiris2-spinnaker` | Spinnaker SDK |
+| `varjo` | the source `varjo.cameras` (headsets, and a simulated one) | Varjo's SDK for a headset (Windows) |
+| `omlab` | the file reader `omlab.cameras` (OMLab Mobile's recordings) | |
 
 A plugin's folder also holds its tests, its profiles ([22.4](#224-profiles-from-plugins)) and its
 own output definitions (`outputs/`, [18.10](#1810-output-definitions-load-with-their-module); the
@@ -3787,7 +3789,7 @@ is **connected** to one step that produces it (`openiris/steps.hpp`).
 | **Plugin** | What's turned on or off on a computer, as a whole ([21](#21-turning-plugins-on-and-off)): a set of components, shipped with OpenIris 2 or added by a lab | `dpi`, `webcam`, `sam` |
 | **The core** | What's always there: the engine and the components every build has ([21.2](#212-what-stays-in-the-core)). Not a plugin, but listed first beside them | `oi.pupil.centroid`, `oi.gaze.model_fit` |
 | **Component** | One thing a plugin or the core gives, with an ID and a kind: what it reads, what it produces, its settings | `oi.glints.blob`, `dpi.gaze.model_fit`, the profile *DPI binocular rig* |
-| **Kind** | What sort of component: a **source** (makes frames), a **file reader** (plays a recording made elsewhere), a **stage** (every frame: one view, an eye, or the frame set, [4.2](#42-scopes)), a **calibration** (fits models), an **analysis** (works on samples), a **profile** (steps, their connections and settings); a **consumer** (records or sends data) *isn't a kind yet* | `glints.p1` is a stage |
+| **Kind** | What sort of component: a **source** (makes frames), a **file reader** (plays a recording made elsewhere; in `components.describe` it is of the kind `source`, as the source it opens, [25.6](#256-sources)), a **stage** (every frame: one view, an eye, or the frame set, [4.2](#42-scopes)), a **calibration** (fits models), an **analysis** (works on samples), a **profile** (steps, their connections and settings); a **consumer** (records or sends data) *isn't a kind yet* | `glints.p1` is a stage |
 | **Step** | A component in use in a profile (its source, stages, calibrations, analysis): one block in the Data pipeline, with its own ID | `oi.glints.blob`; a second copy is `oi.glints.blob-2` |
 | **Connection** | Which step feeds one input: always an output with the input's own ID | P4's "P1" input ← `oi.glints.blob` |
 | **Module** | The file a plugin is built as ([17](#17-loading-plugins)), unless it's built in | `openiris-dpi.dylib` |
@@ -3802,7 +3804,7 @@ plugins, components, steps and connections.
 The code and its files use the same words: `components.describe` lists the
 components and `plugins.list` the plugins; a profile's step, a calibration record (version 8), a
 calibration's result and the learned model files name a component `component`; a declaration and
-the samples file's producers name the step that made them `step`; the interfaces are `Stage`,
+the samples file's producers name the step that made them `step`; the interfaces are `FrameSource`, `Stage`,
 `FrameSetStage`, `Calibration` and `Analysis`; the change notice for the steps in use is `steps`.
 [D232](../decisions/232-plugins-and-their-components.md) A component registers with its **family**
 (a function of the tracker, declared once) and its **method**, and the engine composes its ID from
@@ -4273,7 +4275,7 @@ and blinks, where it may want its own) doesn't belong in the core, where it can'
 | The shared math: the regression ([8.6](#86-one-regression-for-gaze)), the eye model's geometry, both eyes' gaze ([20](#20-gaze-each-eye-both-together-and-vergence)) | Plugins use it (`dpi.gaze.model_fit` and `webcam.gaze.model_fit` the regression) |
 
 The rendered eyes are in the core beside the basic ones, so the two can become one source with a
-model to choose (`source.rendered.model`: `ray traced` or `simple`). *Not built:* the basic eyes'
+model to choose (`source.cameras.rendered.model`: `ray traced` or `simple`). *Not built:* the basic eyes'
 tests moved to the rendered source and the basic eyes removed; the profiles split into core and
 advanced. [D154](../decisions/154-rendered-eyes-in-the-core.md)
 
@@ -4288,8 +4290,8 @@ four). [D101](../decisions/101-infrared-and-webcam-paths-at-first.md), [D105](..
   (`AnalysisInfo::by_default`, `default_analysis()`): `events`' two, none when it's off. A profile
   that names no analysis, and a new tracker, run it; the core registers none.
 - **The app names no plugin.** Each describes itself: a step's card is titled as its plugin says,
-  a plugin source is listed under its title and line (`SourceInfo::title`, `summary`), with *Look
-  for devices* when it lists them (`SourceInfo::list`, `<name>.list`), and *Fit to the screen*
+  a source, the core's or a plugin's, is listed under its title and line (`SourceInfo::title`, `summary`), with *Look
+  for devices* when it lists them (`SourceInfo::devices`, `source.devices`), and *Fit to the screen*
   changes the setting a procedure names (`ProcedureInfo::amplitude_setting`). An off plugin leaves
   no trace, and the app works with plugins it has never heard of.
 
@@ -4315,9 +4317,8 @@ four). [D101](../decisions/101-infrared-and-webcam-paths-at-first.md), [D105](..
 - **Commands:** `plugins.set {"name", "on"}`; `plugins.list` (`on`, `shipped`, `title`,
   `provides`, `in_use`); the notice `plugins.on` ([ENGINE-SPEC 5.2](ENGINE-SPEC.md#52-change-notices));
   `profile.list`'s `needs`, each profile's plugins that are off.
-- *Not built:* a plugin that replaced a core piece (same ID; none does) leaves that ID empty when
-  turned off, until the next start. An off plugin's source command (`source.varjo`) stays,
-  refusing.
+- An off plugin's source is not chosen: `source.set` refuses its ID and names the plugin that is off, as for a step. No
+  plugin can replace a piece of the core's: an ID starts with what registers it ([25.2](#252-the-form-of-an-id)).
 
 ### 21.4 Where an off plugin goes
 
@@ -4469,7 +4470,7 @@ folder and its tests in its folder. What it builds on is the
 core's, for any plugin: the pupil and glint thresholds (`declare_pupil_threshold()`,
 `declare_glint_threshold()`), the 3D eye model `dpi.gaze.model_fit` computes gaze with
 ([8.8.2](#882-a-signal-the-eye-model-computes-gaze-from)), the synthetic eyes' P4
-(`source.synthetic.p4`) and the rendered eyes' DPI camera (the DPI plugin's rendered profile: its rig is the DPI bench's).
+(`source.cameras.synthetic.p4`) and the rendered eyes' DPI camera (the DPI plugin's rendered profile: its rig is the DPI bench's).
 [D114](../decisions/114-dpi-ships-with-openiris-2.md), [D115](../decisions/115-dpi-credit-only.md)
 
 ### 22.6 Building a plugin outside OpenIris 2
@@ -4760,7 +4761,7 @@ camera turned 90° puts them along the rows, which cost little.
 
 The sample videos (24.6) as a regression test (`test_eyelids.cpp`: how often each lid is found, its
 jitter and jumps; 24.9, 24.10); the rendered eyes' truth (`test_rendered_eyelids.cpp`, with lashes
-and with `source.rendered.mascara`, an option of the rendered eyes that gives thick, dark lashes
+and with `source.cameras.rendered.mascara`, an option of the rendered eyes that gives thick, dark lashes
 [D141](../decisions/141-mascara-an-option-of-rendered-eyes.md)); the speed (hidden `[.timing]` tests). *Not built:* rendered eyes at 1000 Hz through
 saccades and blinks, with the lid's speed; real recordings against frames marked by hand; this step
 live against reprocessed, and after a seek.
@@ -4884,8 +4885,8 @@ ones (moved by hand); the lookahead (24.4).
 ([D545](../decisions/545-every-id-has-three-parts-who-family-what.md), which lists every name),
 built in steps ([#115](https://github.com/ocular-motor-lab/OpenIris2/issues/115)). **Built:** the
 families and their registry (25.1), every output's and every component's ID (25.2), the settings'
-addresses (25.4) and the check, its eight points (25.7). **Not built:** a calibration as two
-components (25.5); sources as components (25.6); what a stable component promises (25.8). Each
+addresses (25.4), sources as components (25.6) and the check, its eight points (25.7). **Not built:**
+a calibration as two components (25.5); what a stable component promises (25.8). Each
 part below says which it is.
 
 Outputs, components and settings are named by one model, so that a name can be checked and what is
@@ -4941,8 +4942,9 @@ what it gives: a component gives outputs of any family.
   namespace ([18.8](#188-files-names-and-commands)). A second copy of a step is `oi.glints.blob-2`.
 - **A plugin's own component of a family may stop at two parts,** as an output may, when a method
   would only repeat the plugin: `spinnaker.cameras`, `varjo.cameras`. A plugin has at most one
-  such in a family; another stands beside it with three parts. The core names every method. (No
-  component of today has two parts: the first will be the plugins' sources, 25.6.)
+  such in a family; another stands beside it with three parts. The core names every method. (The
+  two-part ones of today are the plugins' sources, 25.6: `spinnaker.cameras`, `varjo.cameras`,
+  `omlab.cameras`.)
 - **What kind of output an ID names** (a measure, a model, an image, a region) is its
   definition's `kind`, never its ID: nothing reads a kind from a prefix or a spelling. The engine
   asks the definition (`OutputDef::kind`), the app the definitions the engine describes
@@ -4966,8 +4968,10 @@ core's names are the short ones, and **no plugin is named like a family**:
 - **A component's own settings:** `<area>.<ID>.<name>`, the area being its kind's (`pipeline` for
   the stages, `calibration` for the fits, `analysis`, `source`): `pipeline.pupil.centroid.angles`,
   `pipeline.dpi.p4.blob.edge_margin`, `source.cameras.webcam.camera0.exposure`. A second copy of a
-  step has its own (`pipeline.glints.blob-2.blur`). One function makes it (`settings_address`).
-  *Not built:* a source's settings are at `source.<type>.` until sources are components (25.6).
+  step has its own (`pipeline.glints.blob-2.blur`). One function makes it (`settings_address`). A
+  plugin's two-part source has its settings right under its plugin and family
+  (`source.spinnaker.cameras.camera0.serial`), which is where the address of a three-part one beside
+  it would begin (25.7 says what the check asks of that).
 - **A family's shared settings:** `<area>.<family>.<name>`, declared by the family's record, one
   value for every method: `pipeline.pupil.threshold`. They are what the subject's eye looks like to
   this camera, set once and kept when the method changes. A component of another family may read
@@ -4975,8 +4979,9 @@ core's names are the short ones, and **no plugin is named like a family**:
 - **A kind's standards** ([8.15](#815-the-rig-is-settings-sources-deliver-frames-draft)) are the
   third thing shared: one declaration, a value in each component, under its address.
 - **Nothing else:** a component declares no setting outside its own address but a family's shared
-  one, and no setting's address is the start of another's. A component is declared once, on
-  settings of its own, when it registers: one that declares anything else is refused then (25.7).
+  one, and no setting's address is the start of another's. A step is declared once, on
+  settings of its own, when it registers: one that declares anything else is refused then (25.7). A
+  source is checked each time its settings are declared, and refused then (25.6).
 
 ### 25.5 A calibration is a fit and an estimator
 
@@ -5005,16 +5010,69 @@ name; the plugin's name says which calibration (`oi.gaze.*`, `dpi.gaze.*`):
 
 ### 25.6 Sources
 
-*Not built:* a source has a name of its own (`webcam`, `spinnaker`), its settings are at
-`source.<name>.`, each kind of source has its command, and sources are not in
-`components.describe`.
+*Built* ([#115](https://github.com/ocular-motor-lab/OpenIris2/issues/115), its third step).
 
-A source is a component with a family: what it measures. Every source of today is in `cameras`
-(`oi.cameras.webcam`, `spinnaker.cameras`); a head tracker is in `head` (`varjo.head`,
-[9.2](#92-sensors-are-sources-draft): how a device splits into streams is open there, and the
-names do not depend on it). One command chooses a source, `source.set`, given what a profile's
-`source` object holds, and `source.devices` lists a type's devices. The step ID of the source in use stays `source`
-([9.1](#91-a-sources-own-outputs)).
+A source is a component with a family: what it measures. Every source of today is in `cameras`;
+a head tracker is in `head` (`varjo.head`, [9.2](#92-sensors-are-sources-draft): how a device
+splits into streams is open there, and the names do not depend on it).
+
+| | ID | Its settings |
+|---|---|---|
+| The basic synthetic eyes | `oi.cameras.synthetic` | `source.cameras.synthetic.*` |
+| The realistic synthetic eyes | `oi.cameras.rendered` | `source.cameras.rendered.*` |
+| The sample videos, as live cameras | `oi.cameras.samples` | `source.cameras.samples.frame_rate` |
+| Videos in place of the cameras | `oi.cameras.video` | none |
+| A recording | `oi.cameras.recording` | none |
+| A webcam | `oi.cameras.webcam` | `source.cameras.webcam.*` |
+| The latency test's simulated camera | `oi.cameras.latency` | none |
+| Teledyne cameras (the `spinnaker` plugin) | `spinnaker.cameras` | `source.spinnaker.cameras.*` |
+| A Varjo headset (the `varjo` plugin) | `varjo.cameras` | `source.varjo.cameras.*` |
+| An OMLab Mobile recording (the `omlab` plugin): a file reader, and the source it opens | `omlab.cameras` | none |
+
+- **Registered like any component:** with its family and its method in `SourceRegistry`, the core's
+  (`register_builtin_sources`) and a plugin's alike, the engine composing the ID
+  ([25.2](#252-the-form-of-an-id)). A file reader ([SPEC 16.8](SPEC.md#168-files-a-plugin-reads))
+  registers the same way in `FileReaderRegistry`, and the source it opens has the reader's ID.
+  Both are of the kind `source`, and an ID is taken across every kind.
+- **Told its ID:** no source says its own (`FrameSource` has no `name()`). The registry tells it to
+  each one it makes (`SourceRegistry::create`), and a source made another way is told the ID it is
+  registered under before it is used (`tell`): the one a file reader opens, the latency test's, a
+  tool's or a test's own made with its parameters. `tell` refuses an ID the registry has not, and a
+  source that was told none is refused when its settings are declared.
+- **Its settings follow its ID:** under `source.<its ID without oi>.` ([25.4](#254-settings-addresses),
+  `FrameSource::settings_prefix()`), the standards of its cameras
+  ([8.15](#815-the-rig-is-settings-sources-deliver-frames-draft)) and its own. A source writes no
+  path of its own: it makes each from its address.
+- **Checked when it is made, not when it registers:** a step is made from nothing, so its
+  registry declares it once on settings of its own. A source is made from a profile's source object
+  or from a file, which a registration has not, so it is checked as soon as the engine has it
+  (`check_source_settings`: by `make_source`, for a file opened to play, and for an object given to
+  `use_source`), before anything of the setup changes: declared on settings of its own, which it
+  keeps, and refused if it was told no ID or declares a setting that is neither under its address
+  nor a family's shared one (25.7). `declare_source_settings` checks again before it declares on the
+  engine's settings. `components.describe` gives such a source with why it is refused (`problem`)
+  and none of its settings, and describes the others.
+- **In `components.describe`,** kind `source`, with its family and method like any component, the
+  file readers beside the sources. A source that can be made without a person's files says its
+  settings and what it gives: its cameras' images as it says each camera sees, and its own outputs.
+  Each also says `files` (its source object names files), `reader`, `devices` (it lists its
+  devices), `camera_type` (a profile starts from it, and `source.set` chooses it), `source_object`
+  (what its source object holds besides its type), `min_cameras` and `max_cameras`. In the interface inventory ([interfaces.md](../interfaces.md)) each is a
+  component, `changing`.
+- **One command chooses a source,** `source.set {"type": "<ID>", …}`, given what a profile's
+  `source` object holds, and one lists a source's devices, `source.devices {"type": "<ID>"}`.
+  `source.set` refuses a source whose object names a person's files (videos, a recording:
+  `playback.videos` and `playback.open` open those, on the engine's computer only), a file reader's
+  ID, and a source that only its tool makes (the latency test's).
+- **A source object holds its type and what the type says it reads** (`SourceInfo::object_keys`:
+  the sample videos' `files` and `frame_rate`, the videos' `files` and `loop`, a recording's
+  `folder` and `loop`; the others their type alone). A key that is not one of them is refused when
+  the source is made, from a profile or by `source.set`, with the keys it holds: nothing is kept in
+  a profile that does nothing. What else a source has are its settings (a webcam's device and size).
+- **The step ID of the source in use stays `source`** ([9.1](#91-a-sources-own-outputs)); its
+  `component` is the source's ID.
+- **What plays in place of the cameras** (`playback`'s `kind`) is `videos`, `recording`, or a file
+  reader's ID (`omlab.cameras`).
 
 ### 25.7 The check
 
@@ -5034,10 +5092,11 @@ The engine refuses at registration, and one test holds for every build, that:
 It does not check that a component's outputs are in its family: they need not be.
 `components.describe` lists the families of what each component gives (`gives_families`).
 
-*Built:* the eight points (`tests/test_names.cpp`; the cameras' standards, a source's, are in
-`tests/test_standard_settings.cpp` until sources are components). When
+*Built:* the eight points (`tests/test_names.cpp`), for the sources as for the steps: a source's
+ID (points 1 and 3), its settings (4, 5, 6) and its cameras' standards (8). When
 something registers, the registry refuses a component whose name or settings do not follow them
-(`register_component`, `families.hpp`), the family registry a family declared as another record
+(`register_component`, `families.hpp`; a source's settings are checked each time they are declared,
+`declare_source_settings`, 25.6), the family registry a family declared as another record
 or named like a plugin, the output catalog an output whose ID has not the form or whose family
 nobody declared (`output_id_problem`; `OutputCatalog::add` and `intern`, and the core's own when
 the catalog is made), and the loader a plugin named like a family or like the core (`oi`, `core`).
@@ -5045,9 +5104,16 @@ The form alone is also refused when the build generates a definition's type
 (`openiris_outputs_gen`), and point 3's second half follows from the forms: an output's ID has
 slashes and no dot. A module's own outputs are checked for their form before its body and registered
 after it, where it declares its families ([18.10](#1810-output-definitions-load-with-their-module)). A module refused this way has
-the components it had registered taken out and the families it declared forgotten (its sources,
-file readers and output definitions stay, as for any module whose registration fails), and its
+the components it had registered taken out, its sources and file readers among them, and the families it declared forgotten (its
+output definitions stay, as for any module whose registration fails), and its
 reason says what is wrong and names both sides.
+
+**A two-part ID and one beside it.** A plugin's only component of a family may have two parts, and
+another of that family stands beside it with three (`register_component`: the same two parts again
+are the same ID, refused as taken). The first one's address is then where the second's begins
+(`source.spinnaker.cameras.` and `source.spinnaker.cameras.x.`). The check says of that what point
+5 says and no more: no setting's address is the start of another's, so the first has no setting
+named `x`.
 
 **A definition read back from data is checked for its form only** (a recording's, a calibration
 record's, a remote engine's layout): its family was declared by the build that made the data, in a
@@ -5057,8 +5123,8 @@ plugin that may not be loaded where it is read, and the data must read without i
 ### 25.8 Not built, and open
 
 *Not built:* a calibration as a fit and an
-estimator (25.5); sources and file readers as components, in `components.describe` (25.6).
-*With the build so far:* a profile is version 4 and a calibration record version 8; one made
+estimator (25.5).
+*With the build so far:* a profile is version 5 (4 named its source and the source's settings another way) and a calibration record version 8; one made
 before names outputs, components or settings another way and is refused, nothing is converted
 ([D63](../decisions/063-no-backward-compatibility.md)). A recording's version did not rise
 ([interfaces.md](../interfaces.md): its text files' keys and the stable outputs' columns did not

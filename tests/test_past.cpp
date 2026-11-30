@@ -176,7 +176,7 @@ PastProbe::Seen run(const std::string& step) {
   register_probes();
   PastProbe::forget();
   Tracker t;
-  t.settings().set("source.synthetic.frame_rate", 1000.0);
+  t.settings().set("source.cameras.synthetic.frame_rate", 1000.0);
   t.add_step(step);
   REQUIRE(t.plugin_problems().empty());
   t.start(Pacing::AsFastAsPossible);

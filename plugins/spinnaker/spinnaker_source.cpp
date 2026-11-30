@@ -101,8 +101,6 @@ class SpinnakerSource : public FrameSource {
   explicit SpinnakerSource(int cameras) : want_(cameras > 0 ? std::clamp(cameras, 1, kMaxSpinCameras) : 2) {}
   ~SpinnakerSource() override { close(); }
 
-  [[nodiscard]] std::string name() const override { return "spinnaker"; }
-
   [[nodiscard]] std::vector<CameraInfo> cameras() const override {
     std::lock_guard lock(mutex_);
     std::vector<CameraInfo> out;
@@ -116,9 +114,9 @@ class SpinnakerSource : public FrameSource {
     // Not opened yet (the cameras open at Start): the cameras the settings ask for, so what each
     // sees, the eye mapping and the pipeline can be set up while stopped. Their size until then is
     // the image size asked for; the sensor's own comes when they open.
-    const double rate = get<double>("source.spinnaker.frame_rate", 500);
+    const double rate = get<double>(settings_prefix() + "frame_rate", 500);
     for (int c = 0; c < planned_cameras(); ++c) {
-      const std::string p = "source.spinnaker.camera" + std::to_string(c) + ".";
+      const std::string p = settings_prefix() + "camera" + std::to_string(c) + ".";
       const std::string serial = get<std::string>(p + "serial", "");
       const int w = get<int>(p + "roi.width", 720), h = get<int>(p + "roi.height", 450);  // 0: the whole sensor, known when it opens
       out.push_back({"Teledyne camera " + std::to_string(c) + (serial.empty() ? "" : " " + serial), FrameRole::Eye,
@@ -156,12 +154,12 @@ class SpinnakerSource : public FrameSource {
   // are the standards (D538), said below.
   void declare_settings(Settings& settings) override {
     settings_ = &settings;
-    settings.declare_choice("source.spinnaker.leader", "camera 0", spinnaker::leader_choices(),
+    settings.declare_choice(settings_prefix() + "leader", "camera 0", spinnaker::leader_choices(),
                             "With several cameras: the one that runs on its own clock and triggers all the others (any "
                             "camera can, they're wired the same). One of the cameras used.",
                             Live::Idle);
     for (int c = 0; c < kMaxSpinCameras; ++c) {
-      settings.declare_text("source.spinnaker.camera" + std::to_string(c) + ".serial", "",
+      settings.declare_text(settings_prefix() + "camera" + std::to_string(c) + ".serial", "",
                             "Serial number of this camera: it wins over the device number when it is not empty (empty: the device "
                             "number says which; filled in when it opens). Changing the device number clears it.");
     }
@@ -215,7 +213,7 @@ class SpinnakerSource : public FrameSource {
         link_[static_cast<std::size_t>(c)] = link == links.end() ? UsbLink{} : link->second;
         // Where it was found, whichever way: the device number follows the camera that was found (the serial is written in configure()).
         if (settings_ && cfg_[static_cast<std::size_t>(c)].device != i) {
-          (void)settings_->set(camera_setting_path("spinnaker", c, "device"), static_cast<std::int64_t>(i), ChangeOrigin::Code);
+          (void)settings_->set(camera_setting_path(id(), c, "device"), static_cast<std::int64_t>(i), ChangeOrigin::Code);
         }
       }
       count_ = want_;
@@ -343,17 +341,17 @@ class SpinnakerSource : public FrameSource {
   [[nodiscard]] int planned_cameras() const { return want_; }
 
   void read_settings() {
-    frame_rate_ = get<double>("source.spinnaker.frame_rate", 500);
-    leader_ = spinnaker::leader_index(get<std::string>("source.spinnaker.leader", "camera 0"), want_);
+    frame_rate_ = get<double>(settings_prefix() + "frame_rate", 500);
+    leader_ = spinnaker::leader_index(get<std::string>(settings_prefix() + "leader", "camera 0"), want_);
     for (int c = 0; c < kMaxSpinCameras; ++c) {
       auto& s = cfg_[static_cast<std::size_t>(c)];
-      s.serial = get<std::string>("source.spinnaker.camera" + std::to_string(c) + ".serial", "");
+      s.serial = get<std::string>(settings_prefix() + "camera" + std::to_string(c) + ".serial", "");
       CameraValues v;
       v.device = c;
       v.roi = Rect{-1, -1, 720, 450};
       v.exposure_ms = 0;
       v.gain_db = 9;
-      if (settings_) read_camera_values(*settings_->snapshot(), "spinnaker", c, v);
+      if (settings_) read_camera_values(*settings_->snapshot(), id(), c, v);
       s.device = v.device;
       s.roi_x = v.roi.x;
       s.roi_y = v.roi.y;
@@ -446,7 +444,7 @@ class SpinnakerSource : public FrameSource {
     log_info("spinnaker", "camera " + std::to_string(c) + ": " + model + ", serial " + serial + ", firmware " + firmware +
                               (count_ > 1 ? (c == leader_ ? " (leader)" : " (follower)") : ""));
     if (settings_ && cfg_[cc].serial != serial) {
-      (void)settings_->set("source.spinnaker.camera" + std::to_string(c) + ".serial", serial, ChangeOrigin::Code);
+      (void)settings_->set(settings_prefix() + "camera" + std::to_string(c) + ".serial", serial, ChangeOrigin::Code);
     }
 
     try_node("PixelFormat Mono8", [&] { cam->PixelFormat.FromString("Mono8"); });
@@ -481,7 +479,7 @@ class SpinnakerSource : public FrameSource {
     roi_asked_[cc] = {s.roi_x, s.roi_y};
     set_offset(c, s.roi_x, s.roi_y);
     if (settings_) {
-      const std::string p = "source.spinnaker.camera" + std::to_string(c) + ".roi.";
+      const std::string p = settings_prefix() + "camera" + std::to_string(c) + ".roi.";
       (void)settings_->set(p + "x", static_cast<std::int64_t>(roi_now_[cc][0]), ChangeOrigin::Code);
       (void)settings_->set(p + "y", static_cast<std::int64_t>(roi_now_[cc][1]), ChangeOrigin::Code);
     }
@@ -664,7 +662,7 @@ class SpinnakerSource : public FrameSource {
     const std::uint64_t v = settings_->snapshot()->version();
     if (v == seen_version_[cc]) return;
     seen_version_[cc] = v;
-    const std::string p = "source.spinnaker.camera" + std::to_string(c) + ".";
+    const std::string p = settings_prefix() + "camera" + std::to_string(c) + ".";
     Spinnaker::CameraPtr cam = cams_[cc];
     const int x = get<int>(p + "roi.x", roi_now_[cc][0]);
     const int y = get<int>(p + "roi.y", roi_now_[cc][1]);

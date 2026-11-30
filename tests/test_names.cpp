@@ -18,7 +18,11 @@
 #include "openiris/output_store.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/plugin.hpp"
+#include "openiris/playback.hpp"
 #include "openiris/plugin_loader.hpp"
+#include "openiris/source.hpp"
+#include "openiris/standard_settings.hpp"
+#include "openiris/synthetic.hpp"
 #include "openiris/tracker.hpp"
 #include "test_family.hpp"
 
@@ -32,6 +36,7 @@ namespace {
 std::string area_of(const std::string& kind) {
   if (kind == CalibrationInfo::kKind) return CalibrationInfo::kArea;
   if (kind == AnalysisInfo::kKind) return AnalysisInfo::kArea;
+  if (kind == SourceInfo::kKind) return SourceInfo::kArea;  // the sources and the file readers
   return StageInfo::kArea;  // both kinds of stage
 }
 
@@ -70,6 +75,43 @@ class Declares : public Stage {
 
 StageInfo stage(std::string family, std::string method, std::function<void(Declarations&)> declare = {}) {
   return {std::move(family), std::move(method), "For the names' tests.", [declare] { return std::make_unique<Declares>(declare); }, {}};
+}
+
+/// A source that declares what `declare_` says: for the refusals. Two cameras that give nothing.
+class DeclaringSource : public FrameSource {
+ public:
+  explicit DeclaringSource(std::function<void(Settings&, const std::string& prefix)> what) : declare_(std::move(what)) {}
+  [[nodiscard]] std::vector<CameraInfo> cameras() const override { return {{"A", FrameRole::Eye, 64, 48, 100.0}, {"B", FrameRole::Eye, 64, 48, 100.0}}; }
+  [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override { return {EyeRegion{0, {}, {}}, EyeRegion{1, {}, {}}}; }
+  void declare_settings(Settings& s) override {
+    if (declare_) declare_(s, settings_prefix());
+  }
+  bool grab(int, Frame&) override { return false; }
+
+ private:
+  std::function<void(Settings&, const std::string&)> declare_;
+};
+
+SourceInfo source(std::string family, std::string method, std::function<void(Settings&, const std::string&)> declare = {}) {
+  SourceInfo s;
+  s.family = std::move(family);
+  s.method = std::move(method);
+  s.description = "For the names' tests.";
+  s.create = [declare](const Json&, int) { return std::make_unique<DeclaringSource>(declare); };
+  return s;
+}
+
+/// Point 5 as a rule on any set of settings' addresses: each address cut at each of its dots, and the starts that are
+/// addresses themselves ("<start> is the start of <address>"). Empty when none is.
+std::vector<std::string> starts_of_others(const std::set<std::string>& paths) {
+  std::vector<std::string> found;
+  for (const auto& p : paths) {
+    for (std::size_t dot = p.find('.'); dot != std::string::npos; dot = p.find('.', dot + 1)) {
+      const std::string start = p.substr(0, dot);
+      if (paths.count(start) != 0) found.push_back(start + " is the start of " + p);
+    }
+  }
+  return found;
 }
 
 }  // namespace
@@ -172,13 +214,28 @@ TEST_CASE("names 1: a component's ID is <who>.<family>.<method>, composed from w
     INFO(id);
     CHECK(describe_components(id).size() == 1);
   }
-  // And the plugins' (every shipped plugin is on in the tests; one that is not built here has none).
+  // The core's sources (PLUGINS-SPEC 25.6): each a component of the family `cameras`, of the kind `source`.
+  for (const char* id : {"oi.cameras.synthetic", "oi.cameras.rendered", "oi.cameras.samples", "oi.cameras.video", "oi.cameras.recording",
+                         "oi.cameras.webcam", "oi.cameras.latency"}) {
+    INFO(id);
+    const Json described = describe_components(id);
+    REQUIRE(described.size() == 1);
+    CHECK(described[0].at("kind") == "source");
+    CHECK(described[0].at("family") == "cameras");
+    CHECK(described[0].at("plugin") == "core");
+    CHECK(component_kind_of(id) == "source");
+  }
+  // And the plugins' (every shipped plugin is on in the tests; one that is not built here has none). A plugin's only source
+  // has two parts: `spinnaker.cameras`, `varjo.cameras`, and `omlab.cameras`, a file reader and the source it opens.
   const std::map<std::string, std::vector<std::string>> of_plugins = {
       {"dpi", {"dpi.p4.blob", "dpi.eye.center", "dpi.gaze.model_fit"}},
       {"events", {"events.saccades.velocity", "events.blinks.status"}},
       {"sam", {"sam.iris.segment", "sam.head.skin", "sam.gaze.model_fit"}},
       {"smoothing", {"smoothing.gaze.smooth"}},
-      {"webcam", {"webcam.face.mediapipe", "webcam.eyes.mediapipe", "webcam.iris.mediapipe"}}};
+      {"webcam", {"webcam.face.mediapipe", "webcam.eyes.mediapipe", "webcam.iris.mediapipe"}},
+      {"spinnaker", {"spinnaker.cameras"}},
+      {"varjo", {"varjo.cameras"}},
+      {"omlab", {"omlab.cameras"}}};
   for (const auto& m : plugin_modules()) {
     const auto it = of_plugins.find(m.name);
     if (it == of_plugins.end() || (m.status != "loaded" && m.status != "built in")) continue;
@@ -187,6 +244,115 @@ TEST_CASE("names 1: a component's ID is <who>.<family>.<method>, composed from w
       CHECK(describe_components(id).size() == 1);
     }
   }
+  // The two-part ones are the plugins' sources: each has no method, and is its plugin's only one of its family.
+  std::map<std::string, int> two_parts;
+  for (const auto& c : describe_components()) {
+    const std::string id = c.at("id"), plugin = c.at("plugin");
+    if (parts(id).size() != 2) continue;
+    INFO(id);
+    CHECK(c.at("method") == "");
+    CHECK(plugin != "core");
+    CHECK(++two_parts[plugin + "." + c.at("family").get<std::string>()] == 1);
+  }
+}
+
+TEST_CASE("names 1: a plugin has at most one component of a family with two parts, and another stands beside it with three") {
+  load_plugins();
+  // As a plugin registers (register_component is what every registry's add comes to): the core names every method.
+  const char* kind = SourceInfo::kKind;
+  const char* area = SourceInfo::kArea;
+  CHECK(register_component(kind, area, "names_plugin", "cameras", "", {}) == "names_plugin.cameras");
+  CHECK(component_kind_of("names_plugin.cameras") == "source");
+  // A second with two parts in that family would be the same ID: refused, whatever its kind.
+  CHECK_THROWS_WITH(register_component(kind, area, "names_plugin", "cameras", "", {}), ContainsSubstring("names_plugin.cameras") && ContainsSubstring("is taken"));
+  CHECK_THROWS_WITH(register_component(StageInfo::kKind, StageInfo::kArea, "names_plugin", "cameras", "", {}), ContainsSubstring("taken by the source"));
+  // Another of that family stands beside it with three parts, and one of another family has two parts of its own.
+  CHECK(register_component(kind, area, "names_plugin", "cameras", "second", {}) == "names_plugin.cameras.second");
+  CHECK(register_component(kind, area, "names_plugin", "head", "", {}) == "names_plugin.head");
+  CHECK_THROWS_WITH(register_component(kind, area, "core", "cameras", "", {}), ContainsSubstring("has a method"));
+  // Their addresses: the two-part one's is where the three-part one's begins. That is allowed (D545: another can stand
+  // beside it with three parts); what is not is a setting's address that is the start of another's (point 5), so the first
+  // can have no setting named like the second's method.
+  CHECK(settings_address(area, "names_plugin.cameras") == "source.names_plugin.cameras.");
+  CHECK(settings_address(area, "names_plugin.cameras.second") == "source.names_plugin.cameras.second.");
+  CHECK(starts_of_others({"source.names_plugin.cameras.frame_rate", "source.names_plugin.cameras.second.frame_rate"}).empty());
+  CHECK(starts_of_others({"source.names_plugin.cameras.second", "source.names_plugin.cameras.second.frame_rate"}) ==
+        std::vector<std::string>{"source.names_plugin.cameras.second is the start of source.names_plugin.cameras.second.frame_rate"});
+  FamilyRegistry::instance().forget("names_plugin");  // the IDs free again
+  CHECK(component_kind_of("names_plugin.cameras").empty());
+}
+
+TEST_CASE("names 1 and 4: a source registers as any component, is told its ID, and is refused for a setting outside its address") {
+  load_plugins();
+  declare_test_family();
+  auto& r = SourceRegistry::instance();
+  // Its name: a family nobody declared, a part that is not lowercase letters, digits and underscores, the core with no method.
+  CHECK_THROWS_WITH(r.add(source("no_such_family", "probe")), ContainsSubstring("the source oi.no_such_family.probe") && ContainsSubstring("not a declared family"));
+  CHECK_THROWS_AS(r.add(source("test", "A Source")), NameRefused);
+  CHECK_THROWS_WITH(r.add(source("test", "")), ContainsSubstring("has a method"));
+  CHECK_FALSE(r.find("oi.no_such_family.probe").has_value());
+  // One that follows the model: its ID composed, told to what the registry makes, and its address from it.
+  r.add(source("test", "names_source", [](Settings& s, const std::string& prefix) { s.declare_bool(prefix + "flag", false, "For a test."); }));
+  REQUIRE(r.find("oi.test.names_source").has_value());
+  CHECK(component_kind_of("oi.test.names_source") == "source");
+  auto made = r.create("oi.test.names_source", Json{{"type", "oi.test.names_source"}}, 0);
+  REQUIRE(made);
+  CHECK(made->id() == "oi.test.names_source");
+  CHECK(made->settings_prefix() == "source.test.names_source.");
+  Settings settings;
+  declare_source_settings(settings, *made);
+  CHECK(settings.index_of("source.test.names_source.flag") >= 0);
+  // No two components share an ID, whatever their kinds: a step can't take a source's, nor a file reader.
+  CHECK_THROWS_WITH(StageRegistry::instance().add(stage("test", "names_source")), ContainsSubstring("taken by the source"));
+  CHECK_THROWS_WITH(FileReaderRegistry::instance().add({"test", "names_source", "A file (tests)", {}, {}, {}, {}}), ContainsSubstring("is taken"));
+  // A source made by hand has no ID until it is told the one it is registered under; none is told an ID nothing registered.
+  SyntheticEyeSource by_hand;
+  CHECK(by_hand.id().empty());
+  Settings untouched;
+  CHECK_THROWS_WITH(declare_source_settings(untouched, by_hand), ContainsSubstring("told no ID"));
+  CHECK(untouched.descriptors().empty());
+  CHECK_THROWS_WITH(r.tell(by_hand, "oi.cameras.no_such"), ContainsSubstring("no source is registered as"));
+  CHECK_THROWS_WITH(r.tell(by_hand, "oi.pupil.centroid"), ContainsSubstring("no source is registered as"));  // a step's ID is no source's
+  r.tell(by_hand, "oi.cameras.synthetic");
+  declare_source_settings(untouched, by_hand);
+  CHECK(untouched.index_of("source.cameras.synthetic.noise") >= 0);
+  // Point 4 for a source, checked each time its settings are declared (a source is made from a profile's source object or
+  // a file, which a registration has not): one outside its address is refused, and nothing of it is declared.
+  r.add(source("test", "names_elsewhere", [](Settings& s, const std::string&) { s.declare_bool("source.elsewhere.flag", false, "For a test."); }));
+  auto elsewhere = r.create("oi.test.names_elsewhere", Json::object(), 0);
+  REQUIRE(elsewhere);
+  Settings clean;
+  CHECK_THROWS_WITH(declare_source_settings(clean, *elsewhere),
+                    ContainsSubstring("oi.test.names_elsewhere") && ContainsSubstring("source.elsewhere.flag") && ContainsSubstring("source.test.names_elsewhere."));
+  CHECK(clean.descriptors().empty());
+  // The check alone says the same and declares nothing anywhere else; it can be asked again.
+  CHECK_THROWS_AS(check_source_settings(*elsewhere), NameRefused);
+  CHECK_THROWS_AS(check_source_settings(*elsewhere), NameRefused);
+  CHECK_NOTHROW(check_source_settings(*made));
+  // components.describe says why such a source is refused, gives none of its settings, and describes the others.
+  const Json refused = describe_components("oi.test.names_elsewhere");
+  REQUIRE(refused.size() == 1);
+  CHECK_THAT(refused[0].value("problem", ""), ContainsSubstring("source.elsewhere.flag"));
+  CHECK(refused[0].at("settings").empty());
+  const Json fine = describe_components("oi.test.names_source");
+  REQUIRE(fine.size() == 1);
+  CHECK_FALSE(fine[0].contains("problem"));
+  CHECK(fine[0].at("settings").size() == 1);
+  CHECK(describe_components().size() > 10);
+  // In another source's address, or a step's: refused the same way. The tracker refuses to use it, and keeps its source.
+  r.add(source("test", "names_in_anothers", [](Settings& s, const std::string&) { s.declare_bool("source.cameras.synthetic.extra", false, "For a test."); }));
+  Tracker t;
+  CHECK_THROWS_AS(t.commands().invoke("source.set", {{"type", "oi.test.names_in_anothers"}}), CommandError);  // before anything changed
+  CHECK(t.source()->id() == "oi.cameras.synthetic");
+  CHECK(t.settings().index_of("source.cameras.synthetic.extra") < 0);
+  // A family's shared setting, read as its record declares it, is not outside (as for a step).
+  r.add(source("test", "names_reads_shared", [](Settings& s, const std::string& prefix) {
+    (void)shared_eye_setting<double>(s, "pupil", "threshold");
+    s.declare_bool(prefix + "flag", false, "For a test.");
+  }));
+  auto shared = r.create("oi.test.names_reads_shared", Json::object(), 0);
+  REQUIRE(shared);
+  CHECK_NOTHROW(declare_source_settings(clean, *shared));
 }
 
 TEST_CASE("names 1: a component whose name does not follow the model is refused when it registers") {
@@ -396,6 +562,16 @@ TEST_CASE("names 4: every setting a component declares is under its own address,
   }
   CHECK(own > 60);
   CHECK(shared >= 7);  // the pupil's three, read by two steps, and the glints' threshold
+  // No source of this build is refused for where its settings are (the tests' own, which another case registers to be
+  // refused, apart).
+  int sources = 0;
+  for (const auto& c : describe_components()) {
+    if (c.at("kind") != SourceInfo::kKind || c.at("family") == "test") continue;
+    INFO(c.at("id"));
+    ++sources;
+    CHECK_FALSE(c.contains("problem"));
+  }
+  CHECK(sources >= 7);  // the core's
   // The address leaves the core's `oi` out and keeps a plugin's name; a second copy of a step has its own.
   CHECK(settings_address("pipeline", "oi.pupil.centroid") == "pipeline.pupil.centroid.");
   CHECK(settings_address("pipeline", "dpi.p4.blob") == "pipeline.dpi.p4.blob.");
@@ -495,14 +671,14 @@ TEST_CASE("names 5: no setting's address is the start of another's, the eye's su
     for (const auto& s : f.settings) paths.insert(family_setting_path(f, s));
   }
   CHECK(paths.size() > 300);
+  // The sources' are among them (PLUGINS-SPEC 25.6): every source that can be made here, the plugins' with two parts too.
+  CHECK(paths.count("source.cameras.rendered.noise") == 1);
+  CHECK(paths.count("source.cameras.webcam.camera0.device") == 1);
   // Each address cut at each of its dots: no such start is an address itself.
-  for (const auto& p : paths) {
-    for (std::size_t dot = p.find('.'); dot != std::string::npos; dot = p.find('.', dot + 1)) {
-      const std::string start = p.substr(0, dot);
-      INFO(start << " is the start of " << p);
-      CHECK(paths.count(start) == 0);
-    }
-  }
+  for (const auto& found : starts_of_others(paths)) FAIL_CHECK(found);
+  // The rule itself, on addresses made up: the eye's suffix is not in them (a per-eye setting is taken once).
+  CHECK(starts_of_others({"pipeline.a.b", "pipeline.a.c", "pipeline.a.bc"}).empty());
+  CHECK(starts_of_others({"pipeline.a.b", "pipeline.a.b.c"}).size() == 1);
 }
 
 TEST_CASE("names 6: no plugin is named like a family, and no area's own setting is") {
@@ -531,13 +707,16 @@ TEST_CASE("names 6: no plugin is named like a family, and no area's own setting 
     if (!d.family.empty() || of_components.count(path) != 0) continue;
     const auto p = parts(path);
     if (p.size() < 2 || (p[0] != "pipeline" && p[0] != "calibration" && p[0] != "analysis" && p[0] != "source")) continue;
-    if (p[0] == "source") continue;  // a source's settings follow its type until sources are components (D545, #115 part 3)
     INFO(path);
     ++own;
     CHECK(families.count(p[1]) == 0);
   }
   CHECK(own >= 1);  // calibration.target_eyes, which was named like the family `eyes`
   CHECK(t.settings().index_of("calibration.target_eyes") >= 0);
+  // The source in use is a component, so its settings are a component's and not the area's own: under `source.cameras.`,
+  // the family, then its method.
+  CHECK(of_components.count("source.cameras.synthetic.noise") == 1);
+  CHECK(t.settings().index_of("source.cameras.synthetic.noise") >= 0);
   // Refused when declared: a family named like a plugin, shipped or loaded.
   CHECK_THROWS_WITH(FamilyRegistry::instance().declare({"dpi", "something (tests)", {}}), ContainsSubstring("which is a plugin's name"));
   CHECK(FamilyRegistry::instance().declared_by("dpi").empty());
@@ -622,7 +801,9 @@ TEST_CASE("names 1, 2, 6, 7: a module whose names do not follow the model is ref
   CHECK_THAT(clash.reason, ContainsSubstring("the family \"pupil\" is declared differently by core") && ContainsSubstring("test_family"));
   CHECK(FamilyRegistry::instance().find("pupil")->function == "measure the pupil");
   CHECK(StageRegistry::instance().create("test_family.test.module_stage") == nullptr);
-  CHECK(SourceRegistry::instance().plugin_of("test_source") != "test_family");
+  // Its source went with its other components (a source is a component: PLUGINS-SPEC 25.6).
+  CHECK_FALSE(SourceRegistry::instance().find("test_family.cameras").has_value());
+  CHECK(component_kind_of("test_family.cameras").empty());
   // Named like the family `gaze`: its settings would sit where the core's gaze components' are. Refused before it registers.
   const PluginModule named = load_plugin_module(dir / ("openiris-test_named" + ext));
   INFO(named.reason);
@@ -646,8 +827,40 @@ TEST_CASE("names 1, 2, 6, 7: a module whose names do not follow the model is ref
 
 TEST_CASE("names 8: a setting named like a standard of its component's kind is declared from it") {
   Tracker t;
-  // The calibrations' standards (D538): the grid of targets. A source's are the cameras' (test_standard_settings.cpp), until
-  // sources are components.
+  // The sources' standards (D538): the frame rate, and for each camera its device, window, size, exposure and gain. A
+  // source's setting at one of those places is the core's declaration, says which, and is stable.
+  const std::vector<std::string> of_camera = {"device", "roi.x", "roi.y", "roi.width", "roi.height", "size.width", "size.height", "exposure", "gain"};
+  int of_sources = 0, extras = 0;
+  for (const auto& c : describe_components()) {
+    if (c.at("kind") != SourceInfo::kKind) continue;
+    const std::string address = settings_address(SourceInfo::kArea, c.at("id").get<std::string>());
+    for (const auto& s : c.at("settings")) {
+      const std::string path = s.at("path");
+      if (path.rfind(address, 0) != 0) continue;
+      std::string leaf = path.substr(address.size()), standard;
+      if (leaf == "frame_rate") {
+        standard = "source.frame_rate";
+      } else if (leaf.rfind("camera", 0) == 0) {
+        const auto dot = leaf.find('.');
+        const std::string number = dot == std::string::npos ? std::string() : leaf.substr(6, dot - 6);
+        const std::string rest = dot == std::string::npos ? std::string() : leaf.substr(dot + 1);
+        const bool a_camera = !number.empty() && number.find_first_not_of("0123456789") == std::string::npos;
+        if (a_camera && std::find(of_camera.begin(), of_camera.end(), rest) != of_camera.end()) standard = "camera." + rest;
+      }
+      INFO(path);
+      if (standard.empty()) {
+        ++extras;  // its own: a serial number, a simulated world
+        CHECK(s.value("standard", "").empty());
+        continue;
+      }
+      ++of_sources;
+      CHECK(s.value("standard", "") == standard);
+      CHECK(s.at("mark") == "stable");  // what the core declares as common is what it promises
+    }
+  }
+  CHECK(of_sources >= 30);  // the synthetic and the rendered eyes' cameras, the sample videos' rate, the webcam
+  CHECK(extras >= 40);      // the simulators' worlds
+  // The calibrations' standards (D538): the grid of targets.
   const std::vector<std::string> grid = {"targets", "amplitude", "aspect", "settle", "collect"};
   int seen = 0;
   for (const auto& c : describe_components()) {

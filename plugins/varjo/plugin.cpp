@@ -1,4 +1,4 @@
-// The varjo plugin (docs/spec/VARJO-SPEC.md, PLUGINS-SPEC 17): Varjo headsets. The source "varjo":
+// The varjo plugin (docs/spec/VARJO-SPEC.md, PLUGINS-SPEC 17): Varjo headsets. The source "varjo.cameras":
 // the headset's eye cameras, or a simulated headset, which also gives the head's pose with each frame
 // and Varjo's own gaze and pupil, beside OpenIris's (VARJO-SPEC 10).
 #include <nlohmann/json.hpp>
@@ -9,10 +9,11 @@
 
 OI_PLUGIN(varjo, OI_CORE_VERSION, OI_PLUGIN_DESCRIPTION) {
   oi::SourceRegistry::instance().add(
-      {"varjo",
-       "Use a Varjo headset's eye cameras (Windows, Varjo Base running), giving the head's pose from the headset's "
+      {"cameras",
+       "",
+       "A Varjo headset's eye cameras (Windows, Varjo Base running), giving the head's pose from the headset's "
        "tracking with each frame, and Varjo's own gaze and pupil; or a simulated headset, on any computer "
-       "(source.varjo.input). Its settings are source.varjo.*; the headset opens when tracking starts.",
+       "(its setting `input`). The headset opens when tracking starts.",
        [](const nlohmann::json&, int) { return oi::varjo::make_source(); },
        [] { return nlohmann::json{{"headset", oi::varjo::headset_supported()}, {"simulated", true}}; },
        "Varjo headset",

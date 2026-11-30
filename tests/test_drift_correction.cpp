@@ -137,7 +137,7 @@ TEST_CASE("drift correction after the head moves: where it lands, and what it re
     where.setup = std::string(c.setup) == "desk" ? RenderedSetup::Desk : RenderedSetup::Goggles;
     test::use_rig_of(t, RenderedEyeSource(where));  // the rig is the profile's: the setup's cameras and lights, by hand
     for (const int cam : {0, 1}) REQUIRE(oi::test::window_about_eye(t, where, cam));
-    set(t, "source.rendered.frame_rate", 30.0);
+    set(t, "source.cameras.rendered.frame_rate", 30.0);
     if (c.slip) (void)t.add_step("oi.head.slip");
     if (std::string(c.setup) == "desk") (void)t.add_step("oi.head.fixed");
     REQUIRE(t.plugin_problems().empty());
@@ -152,11 +152,11 @@ TEST_CASE("drift correction after the head moves: where it lands, and what it re
 
     // The grid, the eye holding its torsion (as tests/test_slip.cpp does).
     const double swing = source->params().torsion;
-    set(t, "source.rendered.torsion", 0.0);
+    set(t, "source.cameras.rendered.torsion", 0.0);
     t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "grid"}});
     REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 120.0));
     REQUIRE(t.calibration_status()["result"]["ok"] == true);
-    set(t, "source.rendered.torsion", swing);
+    set(t, "source.cameras.rendered.torsion", swing);
     const RenderedEyeParams calibrated = source->params();
     const Head found = model_head(t);
     const Json at_calibration = t.models().get("oi/head/model")->values["at_calibration"];
@@ -169,15 +169,15 @@ TEST_CASE("drift correction after the head moves: where it lands, and what it re
     int corrections = 0;
     double previous_x = 0.0;  // the depth at the last fit: the slip step knows nothing of it
     for (const Move& m : moves) {
-      set(t, "source.rendered.head_y", m.y);
-      set(t, "source.rendered.head_z", m.z);
-      set(t, "source.rendered.head_roll", m.roll);
+      set(t, "source.cameras.rendered.head_y", m.y);
+      set(t, "source.cameras.rendered.head_z", m.z);
+      set(t, "source.cameras.rendered.head_roll", m.roll);
       // The head moves in depth on the desk only: the goggles with the vector get a depth move wrong (measured 2026-11-25: gaze
       // 3.7° before, 6.5° after; the eyes' distance moves beyond its spread), a limit this test does not cover.
       const double mx = std::string(c.setup) == "desk" ? m.x : 0.0;
       const double previous = previous_x;
       previous_x = mx;
-      set(t, "source.rendered.head_x", mx);
+      set(t, "source.cameras.rendered.head_x", mx);
       const RenderedEyeParams now_params = source->params();
       REQUIRE(oi::test::wait_frame_time(t, 1.3));  // the slip step's window sees the new head before the correction
       t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "one_point"}});
