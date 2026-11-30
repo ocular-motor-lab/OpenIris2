@@ -37,6 +37,7 @@ The interface parts (settings in the Eyes tab, Monitor panels, the Debug tab) co
 22. [Plugins built outside OpenIris 2](#22-plugins-built-outside-openiris-2)
 23. [Time: streams, and steps that read over time (draft)](#23-time-streams-and-steps-that-read-over-time-draft)
 24. [Infrared eyelids: the first step that reads over time](#24-infrared-eyelids-the-first-step-that-reads-over-time)
+25. [Names (decided, not built)](#25-names-decided-not-built)
 
 ---
 
@@ -195,6 +196,8 @@ measures, images and models, which other components can read, and events, which 
   catches a definition changed without one: the same ID with another hash refuses the module that
   brings it ([18.10](#1810-output-definitions-load-with-their-module)). A recording keeps each
   recorded output's definition, the step that made each column and each plugin module's version.
+- **The form of every ID** (an output's, a component's, a setting's address) is decided and not
+  built: [25](#25-names-decided-not-built). The IDs in this document are the ones in the code.
 
 ### 3.5 Small outputs: facets
 
@@ -658,7 +661,9 @@ same. [D142](../decisions/142-targets-are-fick-angles-not-symmetric.md)
 | **Apply stage** | measures, models | calibrated measures |
 
 All of it runs through commands, so the Calibrate tab, a remote stimulus program and offline
-re-fitting are equal clients. One calibration has all three roles (8.1).
+re-fitting are equal clients. One calibration has all three roles (8.1). *Not built:* the fit and
+the apply stage as two components, a fit and an estimator, linked by the model
+([25.5](#255-a-calibration-is-a-fit-and-an-estimator)).
 
 ### 8.5 The basic sets
 
@@ -3764,7 +3769,8 @@ components and `plugins.list` the plugins; a profile's step, a calibration recor
 calibration's result and the learned model files name a component `component`; a declaration and
 the samples file's producers name the step that made them `step`; the interfaces are `Stage`,
 `FrameSetStage`, `Calibration` and `Analysis`; the change notice for the steps in use is `steps`.
-[D232](../decisions/232-plugins-and-their-components.md)
+[D232](../decisions/232-plugins-and-their-components.md) Two more words are decided and not built,
+**family** and **method** ([25](#25-names-decided-not-built)).
 
 ### 18.2 Why steps and connections
 
@@ -3836,6 +3842,8 @@ calibration or analysis component once in its list, and one step fits each model
   `pipeline.dpi.blur`: the subject's parameters, per eye, set once in
   the Eyes tab and kept when the pupil component changes, declared through a shared declaration
   (`declare_pupil_threshold`). [D51](../decisions/051-a-plugins-settings-are-named-after.md)
+- *Not built:* a shared setting belongs to a declared family, and a step's address follows its
+  component's ID ([25.4](#254-settings-addresses)).
 
 ### 18.8 Files, names and commands
 
@@ -4816,3 +4824,124 @@ or a reflection passing for skin), its level stands; telling a band that shows n
 that does, frame by frame, isn't robust; the lower lid hugs the cornea's bulge under the pupil,
 which one arch between far corners can't follow; how far real eyes' corners are from the typical
 ones (moved by hand); the lookahead (24.4).
+
+## 25. Names (decided, not built)
+
+**Status:** decided 2026-11-29, **not built**. The IDs in the rest of this document are the ones in
+the code; what each becomes is listed in
+[D545](../decisions/545-every-id-has-three-parts-who-family-what.md), name by name.
+
+Outputs, components and settings are named by one model, so that a name can be checked and what is
+promised ([interfaces.md](../interfaces.md)) holds together.
+
+### 25.1 Families
+
+**A family is a function of the tracker:** measuring the pupil (`pupil`), finding where it is
+(`pupil_approx`), finding the lights' reflections (`glints`), where the head is (`head`), where the
+eyes look (`gaze`), delivering the cameras' frames (`cameras`). It is what a component does, not
+what it gives: a component gives outputs of any family.
+
+- **Declared once, as data:** a record in a registry with its name, what it does in words, and the
+  settings its members share (25.4). The core declares its own; a plugin declares the ones it adds
+  (`p4`, `saccades`). A family declared twice is the same record, or the second module is refused.
+- **Every component and every output belongs to exactly one.** A family may have only outputs
+  (`image`, `target`), and members of several kinds: `head` has stages, a fit and, with sensors
+  ([9.2](#92-sensors-are-sources-draft)), sources.
+- **Not a class.** A kind is a class and a registry ([18.1](#181-the-words)); every concrete class
+  derives straight from its kind's base class.
+
+### 25.2 The form of an ID
+
+| | Form | The core's | A plugin's |
+|---|---|---|---|
+| **Output** (data) | `<library>/<family>/<what>`, with slashes | `oi/pupil/center` | `dpi/p4/predicted` |
+| **Component** (code) | `<who>.<family>.<method>`, with dots | `oi.pupil.centroid` | `dpi.p4.blob` |
+
+- **Slashes are data, dots are code and settings:** a name says which it is, and no component ID
+  is an output ID.
+- **An output's library** says who defines it ([3.4](#34-ids-and-names)): `oi`, a plugin, or a
+  library several plugins share. A family's one output in a library may stop at two parts
+  (`oi/glints`).
+- **A component registers with its family and its method, and the engine composes the ID,** putting
+  first the name of what registers it: `oi` for the core, else the plugin. Every part is lowercase
+  letters, digits and underscores. IDs are unique across kinds: a profile's steps are one
+  namespace ([18.8](#188-files-names-and-commands)). A second copy of a step is `oi.glints.blob-2`.
+- **A plugin's own component of a family may stop at two parts,** as an output may, when a method
+  would only repeat the plugin: `spinnaker.cameras`, `varjo.cameras`. A plugin has at most one
+  such in a family; another stands beside it with three parts. The core names every method.
+- **What kind of output an ID names** (a measure, a model, an image, a region, an event) is its
+  definition's `kind`, never its ID: nothing reads a kind from a prefix.
+- **A plugin's name starts everything it declares:** its components, their settings and the
+  outputs of its own library. It may not be a family's name (25.3).
+
+### 25.3 Names made from an ID
+
+A name made from an ID leaves the core's `oi` out and keeps a plugin's name: a column
+(`left_pupil_center_x`, `left_dpi_p4_predicted_position_x`,
+[18.8](#188-files-names-and-commands)) and a setting's address (25.4). So the core's names are
+the short ones, and **no plugin is named like a family**: `pipeline.glints.blob.blur` can only be
+the core's.
+
+### 25.4 Settings addresses
+
+- **A component's own settings:** `<area>.<ID>.<name>`, the area being its kind's (`pipeline` for
+  the stages, `calibration` for the fits, `analysis`, `source`): `pipeline.pupil.centroid.angles`,
+  `pipeline.dpi.p4.blob.edge_margin`, `source.cameras.webcam.camera0.exposure`. A second copy of a
+  step has its own (`pipeline.glints.blob-2.blur`).
+- **A family's shared settings:** `<area>.<family>.<name>`, declared by the family's record, one
+  value for every method: `pipeline.pupil.threshold`. They are what the subject's eye looks like to
+  this camera, set once and kept when the method changes. A component of another family may read
+  them (`oi.pupil_approx.blob` reads the pupil's).
+- **A kind's standards** ([8.15](#815-the-rig-is-settings-sources-deliver-frames-draft)) are the
+  third thing shared: one declaration, a value in each component, under its address.
+- **Nothing else:** a component declares no setting outside its own address but a family's shared
+  one, and no setting's address is the start of another's.
+
+### 25.5 A calibration is a fit and an estimator
+
+A calibration is two components, linked by the model, and each says its role in its method's
+name; the plugin's name says which calibration (`oi.gaze.*`, `dpi.gaze.*`):
+
+- **The fit** (kind calibration) has the procedures and the target grid and makes the models; it is
+  what `calibration.start` names, and its settings are under `calibration.`: `oi.gaze.model_fit`.
+- **The estimator** runs every frame, after the eyes, reads the models and gives the calibrated
+  data; its settings are under `pipeline.`: `oi.gaze.estimator`.
+- **They come together by the model:** the estimator requires it, so the check
+  ([18.9](#189-the-check)) asks for the fit as for any missing input, and an interface may add both
+  at once. A fit may have no estimator of its own (`oi.head.reference_fit`, whose model
+  `oi.head.sensor` reads), and several steps may read one fit's model.
+
+### 25.6 Sources
+
+A source is a component with a family: what it measures. Every source of today is in `cameras`
+(`oi.cameras.webcam`, `spinnaker.cameras`); a head tracker is in `head` (`varjo.head`,
+[9.2](#92-sensors-are-sources-draft): how a device splits into streams is open there, and the
+names do not depend on it). One command chooses a source, `source.set`, given what a profile's
+`source` object holds, and `source.devices` lists a type's devices. The step ID of the source in use stays `source`
+([9.1](#91-a-sources-own-outputs)).
+
+### 25.7 The check
+
+The engine refuses at registration, and one test holds for every build, that:
+
+1. a component ID has three parts, the first what registered it, the second a declared family (a
+   plugin's may have two, one at most for each family);
+2. an output ID is `<library>/<family>` or `<library>/<family>/<what>`, the family declared;
+3. no two components share an ID, and no component ID is an output ID;
+4. every setting a component declares is under its own address or is a family's shared setting;
+5. no setting's address is the start of another's (the eye's suffix apart);
+6. no plugin, and no area's own setting, is named like a family;
+7. a family declared twice is one record.
+
+It does not check that a component's outputs are in its family: they need not be.
+`components.describe` lists the families of what each component gives.
+
+### 25.8 Not built, and open
+
+*Not built:* all of this section. *Left to its build:* how an estimator is hosted (a
+kind of its own, or a frame-set stage placed after the eyes,
+[19.2](#192-one-rule-a-step-is-about-one-thing-and-runs-once-for-each)) and which list of a profile
+holds it; sources and file readers in `components.describe`; where families are declared.
+**[open]** What a stable component promises (today every output it reads and gives,
+[interfaces.md](../interfaces.md)); the event types, which have no definitions yet
+([3.9](#39-events)) and take this form when they do.
