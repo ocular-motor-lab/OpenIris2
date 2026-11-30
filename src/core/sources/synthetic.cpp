@@ -327,16 +327,17 @@ void SyntheticEyeSource::declare_settings(Settings& settings) {
   // The simulated world: the interface keeps these in the Rig, folded (a camera's own controls are the device's).
   Settings::AsSimulation simulation;
   Settings::section("Simulation");
-  settings.declare_double("source.synthetic.noise", params_.noise, 0, 30, "gray level",
+  const std::string p = settings_prefix();
+  settings.declare_double(p + "noise", params_.noise, 0, 30, "gray level",
                           "Standard deviation of the simulated sensor noise.");
-  settings.declare_double("source.synthetic.pupil_radius", params_.pupil_radius, 5, 80, "px",
+  settings.declare_double(p + "pupil_radius", params_.pupil_radius, 5, 80, "px",
                           "Mean pupil radius.");
-  settings.declare_double("source.synthetic.irregularity", params_.irregularity, 0, 3, "",
+  settings.declare_double(p + "irregularity", params_.irregularity, 0, 3, "",
                           "How far the pupil is from a circle (0 = circle).");
-  settings.declare_double("source.synthetic.motion", params_.motion, 0, 3, "",
+  settings.declare_double(p + "motion", params_.motion, 0, 3, "",
                           "Scale of the simulated eye movements (0 = still).");
-  settings.declare_bool("source.synthetic.glint", params_.glint, "Draw a glint next to the pupil.");
-  settings.declare_bool("source.synthetic.p4", params_.p4,
+  settings.declare_bool(p + "glint", params_.glint, "Draw a glint next to the pupil.");
+  settings.declare_bool(p + "p4", params_.p4,
                         "Also draw P4, the dim reflection from the back of the lens, inside the pupil (for dual "
                         "Purkinje tracking). P4 − P1 follows the eye's rotation.");
 }
@@ -357,24 +358,25 @@ std::optional<CameraControls> SyntheticEyeSource::camera_controls(int camera) co
 void SyntheticEyeSource::refresh_params() const {
   if (!settings_) return;
   auto snap = settings_->snapshot();
-  auto get = [&](const char* path, double& out) {
-    int i = settings_->index_of(path);
+  const std::string p = settings_prefix();
+  auto get = [&](const char* leaf, double& out) {
+    int i = settings_->index_of(p + leaf);
     if (i >= 0) out = std::get<double>(snap->value(i));
   };
-  params_.frame_rate = read_frame_rate(*snap, "synthetic", params_.frame_rate);
-  get("source.synthetic.noise", params_.noise);
-  get("source.synthetic.pupil_radius", params_.pupil_radius);
-  get("source.synthetic.irregularity", params_.irregularity);
-  get("source.synthetic.motion", params_.motion);
-  if (int i = settings_->index_of("source.synthetic.glint"); i >= 0) params_.glint = std::get<bool>(snap->value(i));
-  if (int i = settings_->index_of("source.synthetic.p4"); i >= 0) params_.p4 = std::get<bool>(snap->value(i));
+  params_.frame_rate = read_frame_rate(*snap, id(), params_.frame_rate);
+  get("noise", params_.noise);
+  get("pupil_radius", params_.pupil_radius);
+  get("irregularity", params_.irregularity);
+  get("motion", params_.motion);
+  if (int i = settings_->index_of(p + "glint"); i >= 0) params_.glint = std::get<bool>(snap->value(i));
+  if (int i = settings_->index_of(p + "p4"); i >= 0) params_.p4 = std::get<bool>(snap->value(i));
   for (int c = 0; c < 2; ++c) {
     auto& cam = params_.cameras[static_cast<std::size_t>(c)];
     CameraValues v;
     v.roi = cam.roi;
     v.exposure_ms = cam.exposure_ms;
     v.gain_db = cam.gain_db;
-    read_camera_values(*snap, "synthetic", c, v);
+    read_camera_values(*snap, id(), c, v);
     cam.roi = v.roi;
     cam.exposure_ms = v.exposure_ms;
     cam.gain_db = v.gain_db;

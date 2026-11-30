@@ -21,8 +21,8 @@ SECONDS, RATE = 4, 10          # a few seconds, ten pictures a second: small, an
 TEAL = (76, 201, 176)
 
 with OpenIris("127.0.0.1", port) as oi:
-    oi.call("settings.set", path="source.synthetic.frame_rate", value=200)
-    oi.call("settings.set", path="source.synthetic.noise", value=0)   # sensor noise would cost a GIF 3 MB
+    oi.call("settings.set", path="source.cameras.synthetic.frame_rate", value=200)
+    oi.call("settings.set", path="source.cameras.synthetic.noise", value=0)   # sensor noise would cost a GIF 3 MB
     oi.call("tracking.start")
     time.sleep(1)
     pictures = []

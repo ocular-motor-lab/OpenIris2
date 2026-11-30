@@ -85,15 +85,15 @@ def main():
         settings = dict(base["settings"])
         look = looks[name]
         for key in ("sclera_albedo", "iris_albedo", "iris_contrast", "upper_lashes", "lower_lashes", "lash_length", "fur"):
-            settings["source.rendered." + key] = look[key]
+            settings["source.cameras.rendered." + key] = look[key]
         for key in ("upper_lid", "lower_lid"):  # the lids' margins' heights, where a picture shows them (otherwise the human's defaults)
             if key in look:
-                settings["source.rendered." + key] = look[key]
+                settings["source.cameras.rendered." + key] = look[key]
         settings.update({
             "subject.population": name,
-            "source.rendered.kappa": kappa,
-            "source.rendered.pupil_diameter": round(pupil, 3),
-            "source.rendered.led_radius": round(1.5 * s, 4),
+            "source.cameras.rendered.kappa": kappa,
+            "source.cameras.rendered.pupil_diameter": round(pupil, 3),
+            "source.cameras.rendered.led_radius": round(1.5 * s, 4),
         })
         # camera 0 sees the left eye, camera 1 the right; each faces its pupil: the temporal side's azimuth is the pupil's direction
         entrance_pupil_x = R * (math.sqrt(1.0 - e["iris_radius"]["mean"] ** 2) - e["pupil_offset"]["mean"])  # the cornea meets the globe at the limbus
@@ -120,7 +120,7 @@ def main():
             + ("MOSTLY STAND-INS: " if mostly else "Stand-ins (the human's numbers, carried over): ")
             + ", ".join(stands) + f". The lids and the face open {orbit_h:g} deg to the side (the orbit's margin plane from skull measures, minus the human's offset: docs/eye-populations/README.md, the orbit's orientation); their vertical direction (orbit_v) is a stand-in, 0. Torsion from the iris once the 3D eye model is calibrated (Calibrate)."
         )
-        profile = {"openiris2_profile": 4, "name": f"Realistic synthetic eyes, {TITLES[name]}", "description": description,
+        profile = {"openiris2_profile": 5, "name": f"Realistic synthetic eyes, {TITLES[name]}", "description": description,
                    "source": base["source"], "pipeline": base["pipeline"], "calibration": base["calibration"],
                    "settings": dict(sorted(settings.items()))}
         out = HERE / "profiles" / f"realistic_{name.replace('-', '_')}.json"

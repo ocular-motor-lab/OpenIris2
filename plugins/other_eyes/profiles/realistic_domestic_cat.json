@@ -1,9 +1,9 @@
 {
-  "openiris2_profile": 4,
+  "openiris2_profile": 5,
   "name": "Realistic synthetic eyes, domestic cat",
   "description": "A physical eye model of the domestic cat (docs/eye-populations/domestic-cat.md): its globe, cornea, limbus, pupil and kappa from populations/species.json, seen through goggles under an infrared LED at the eye's scale (9.89 mm globe, 0.80 of Le Grand's), ray traced, with exact ground truth. A camera on each eye, facing its pupil (kappa 15 deg to the side). The iris's pattern, the lids' and the lashes' shape and the light are the human's drawn at the same scale; the lens is the entry's. THE LOOK IS CHOSEN, NOT MEASURED (plugins/other_eyes/looks.json): the sclera's brightness 0.45 (the human's 0.74), the iris's 1 and its texture's contrast 1.5 (the human's 1), 40 upper and 0 lower lashes (the human's 140 and 40), 0.7 times as long: a coarse, fibrous iris of bright pigment; the sclera little shown and not white; a few upper lashes and none below. Chosen, not measured. Stand-ins (the human's numbers, carried over): center_depth, cortex_index, eye_distance, lens_back_radius, lens_front_radius, lens_index, orbit_v, pupil_min, reach_ratio. The lids and the face open 13.9 deg to the side (the orbit's margin plane from skull measures, minus the human's offset: docs/eye-populations/README.md, the orbit's orientation); their vertical direction (orbit_v) is a stand-in, 0. Torsion from the iris once the 3D eye model is calibrated (Calibrate).",
   "source": {
-    "type": "rendered"
+    "type": "oi.cameras.rendered"
   },
   "pipeline": {
     "eye": [
@@ -48,25 +48,25 @@
     "rig.light2.yaw": -151.018,
     "rig.light2.z": 13.7,
     "rig.lights": 2,
-    "source.rendered.camera0.roi.height": 300,
-    "source.rendered.camera0.roi.width": 320,
-    "source.rendered.camera0.roi.x": 140,
-    "source.rendered.camera0.roi.y": 90,
-    "source.rendered.camera1.roi.height": 300,
-    "source.rendered.camera1.roi.width": 320,
-    "source.rendered.camera1.roi.x": 180,
-    "source.rendered.camera1.roi.y": 90,
-    "source.rendered.frame_rate": 60.0,
-    "source.rendered.fur": 0.7,
-    "source.rendered.iris_albedo": 1.0,
-    "source.rendered.iris_contrast": 1.5,
-    "source.rendered.kappa": 15.0,
-    "source.rendered.lash_length": 0.7,
-    "source.rendered.led_radius": 1.2032,
-    "source.rendered.lower_lashes": 0,
-    "source.rendered.pupil_diameter": 3.029,
-    "source.rendered.sclera_albedo": 0.45,
-    "source.rendered.upper_lashes": 40,
+    "source.cameras.rendered.camera0.roi.height": 300,
+    "source.cameras.rendered.camera0.roi.width": 320,
+    "source.cameras.rendered.camera0.roi.x": 140,
+    "source.cameras.rendered.camera0.roi.y": 90,
+    "source.cameras.rendered.camera1.roi.height": 300,
+    "source.cameras.rendered.camera1.roi.width": 320,
+    "source.cameras.rendered.camera1.roi.x": 180,
+    "source.cameras.rendered.camera1.roi.y": 90,
+    "source.cameras.rendered.frame_rate": 60.0,
+    "source.cameras.rendered.fur": 0.7,
+    "source.cameras.rendered.iris_albedo": 1.0,
+    "source.cameras.rendered.iris_contrast": 1.5,
+    "source.cameras.rendered.kappa": 15.0,
+    "source.cameras.rendered.lash_length": 0.7,
+    "source.cameras.rendered.led_radius": 1.2032,
+    "source.cameras.rendered.lower_lashes": 0,
+    "source.cameras.rendered.pupil_diameter": 3.029,
+    "source.cameras.rendered.sclera_albedo": 0.45,
+    "source.cameras.rendered.upper_lashes": 40,
     "subject.population": "domestic-cat"
   }
 }

@@ -51,7 +51,7 @@ frame goes through them, then its profiles.
 | Component | Kind | Reads | Produces |
 |---|---|---|---|
 | **The core** · always on | | | |
-| [Sources](#sources): synthetic and rendered eyes, the demo video, video files, recordings, webcams | sources | cameras, files | frames |
+| [Sources](#sources): synthetic and rendered eyes, the demo video, video files, recordings, webcams (`oi.cameras.*`) | sources | cameras, files | frames |
 | [`oi.head.fixed`](#oiheadfixed) | frame-set stage | the eye model (where it found the head) | the head in the world: a head-fixed setup's (a chin rest) |
 | [`oi.head.sensor`](#oiheadsensor) | frame-set stage | a head tracker's pose, or the face's from a camera; the head's reference | the head in the world: a head-free setup's |
 | [`oi.head.slip`](#oiheadslip) | frame-set stage | each eye's center in the frames before, the eye model | how far the head moved against its cameras since calibration (the slip) |
@@ -73,7 +73,7 @@ frame goes through them, then its profiles.
 | [`events.saccades.velocity`](#eventssaccadesvelocity) | analysis | both eyes' gaze, timestamps | saccade events |
 | [`events.blinks.status`](#eventsblinksstatus) | analysis | pupil status | blink events |
 | **OMLab Mobile recordings** ([`omlab`](../plugins/omlab/README.md)) · on at first | | | |
-| [`omlab`](#sources) | file reader | an OMLab Mobile recording's folder | the phone's front camera, ARKit's gaze, the demos' targets, ARKit's blend shapes and look-at point |
+| [`omlab.cameras`](#sources) | source (a file reader) | an OMLab Mobile recording's folder | the phone's front camera, ARKit's gaze, the demos' targets, ARKit's blend shapes and look-at point |
 | **Iris in videos (SAM 2.1)** ([`sam`](../plugins/sam/README.md)) · off at first | | | |
 | [`sam.iris.segment`](#samirissegment) | eye stage | eye image (a region, or four corners from a face stage) | iris center, circle, size (and the pupil, from the iris) |
 | [`sam.head.skin`](#samheadskin) | eye stage | eye image and the frame around it | how the skin around the eye moved: shift, roll, scale (`sam/head/skin`) |
@@ -82,10 +82,10 @@ frame goes through them, then its profiles.
 | **Smoothed gaze** ([`smoothing`](../plugins/smoothing/README.md)) · off at first | | | |
 | [`smoothing.gaze.smooth`](#smoothinggazesmooth) | eye stage that reads ahead | gaze angles, 20 ms before and after | smoothed gaze (`smoothing/gaze`), 20 ms late |
 | **Teledyne cameras** ([`spinnaker`](../plugins/spinnaker/README.md)) · on at first | | | |
-| [`spinnaker`](#sources) | source | Teledyne cameras (Spinnaker SDK) | frames, from one camera or up to eight |
+| [`spinnaker.cameras`](#sources) | source | Teledyne cameras (Spinnaker SDK) | frames, from one camera or up to eight |
 | [Profiles](../plugins/spinnaker/profiles/README.md): one camera per eye, one for both eyes, one on one eye, five cameras | profiles | | |
 | **Varjo headsets** ([`varjo`](../plugins/varjo/README.md)) · off at first | | | |
-| [`varjo`](#sources) | source | a Varjo headset's eye cameras, or a simulated headset | frames, the headset's pose, Varjo's gaze and pupil |
+| [`varjo.cameras`](#sources) | source | a Varjo headset's eye cameras, or a simulated headset | frames, the headset's pose, Varjo's gaze and pupil |
 | [Profiles](../plugins/varjo/profiles/README.md): the headset, a simulated headset | profiles | | |
 | **Webcam** ([`webcam`](../plugins/webcam/README.md)) · on at first | | | |
 | [`webcam.face.mediapipe`](#webcamfacemediapipe) | frame-set stage | the whole frame | head pose, face, landmarks |
@@ -983,17 +983,22 @@ from the step **Source**, and steps connect to them as to any step's
 ([PLUGINS-SPEC 9.1](spec/PLUGINS-SPEC.md#91-a-sources-own-outputs)). A recording gives back
 what its source gave, from its samples file.
 
-| Source | Command | Produces | Capabilities |
+A source is a component of the kind `source` ([PLUGINS-SPEC 25.6](spec/PLUGINS-SPEC.md#256-sources)): its ID is what a
+profile's `source.type` names and what `source.set {"type": …}` chooses, and its settings are under
+`source.<its ID without oi>.` (`source.cameras.webcam.camera0.device`, `source.spinnaker.cameras.camera0.serial`). One that
+plays a person's files is opened with a `playback.` command instead.
+
+| Source | ID | Produces | Capabilities |
 |---|---|---|---|
-| Basic synthetic eyes | `source.synthetic` | two cameras with exact ground truth (pupil, glint, and P4 with `source.synthetic.p4`, for DPI) | movable ROI, exposure control, hardware timestamps |
-| Realistic synthetic eyes, the core's ([profiles](../src/core/profiles/README.md)) | `source.rendered` | the rig's cameras and lights, handed to it at Start (the profiles carry rigs of one per eye, one eye, one camera for both eyes, three per eye, five cameras): a physical eye model ray traced, or with `source.rendered.model` = simple drawn as flat shapes fast enough for several cameras at 500 Hz, with exact ground truth ([RENDERED-EYE-SPEC](spec/RENDERED-EYE-SPEC.md)); settings `source.rendered.*` | movable ROI, exposure control, hardware timestamps |
-| Demo video | `source.samples` | the OpenIris sample videos as two live cameras, looping | — |
-| Video files | `playback.videos` (local only) | one video per camera of the setup, in its place (SPEC 16.1) | seekable |
-| Recorded session | `playback.open` (local only) | the recording's cameras (SPEC 16.2), and, as its own outputs, what the recorded source gave besides its images, read from the samples file by frame number (a frame skipped live: not measured) | seekable, hardware timestamps |
-| OMLab Mobile recording, from the [omlab](../plugins/omlab/README.md) plugin | `playback.open` (local only) with the recording's folder | the phone's front camera, upright, each frame on ARKit's clock and numbered by its data row; as its own outputs, what the app measured with that frame: ARKit's gaze for each eye and both (`oi/eye/reference`), the target its demos showed (`oi/target`), ARKit's eye blend shapes (`omlab/face/blend_shapes`) and look-at point (`omlab/gaze/look_at`); its messages as events ([OMLAB-SPEC](spec/OMLAB-SPEC.md)) | seekable, hardware timestamps |
-| Webcam | `source.webcam` | one camera (both eyes, or a face with `webcam.face.mediapipe`) | — |
-| Teledyne cameras, from the [spinnaker](../plugins/spinnaker/README.md) plugin | `source.spinnaker` (`spinnaker.list` lists them) | one camera, or up to eight, one triggering the others; settings `source.spinnaker.*` | movable ROI, exposure control, hardware timestamps |
-| Varjo headset, from the [varjo](../plugins/varjo/README.md) plugin | `source.varjo` | the headset's two eye cameras (Windows, with Varjo's SDK), and as its own outputs the headset's pose with each frame in its tracking space (`oi/head/tracker_pose`, which [`oi.head.sensor`](#oiheadsensor) puts in the world from its rest, [`oi.head.reference_fit`](#oiheadreference_fit)) and Varjo's own gaze and pupil per eye (`varjo/eye`, `varjo/pupil`; off with `source.varjo.gaze`); or a simulated headset anywhere (`source.varjo.input`), with known truth ([VARJO-SPEC](spec/VARJO-SPEC.md)); settings `source.varjo.*` | hardware timestamps |
+| Basic synthetic eyes | `oi.cameras.synthetic` | two cameras with exact ground truth (pupil, glint, and P4 with `source.cameras.synthetic.p4`, for DPI) | movable ROI, exposure control, hardware timestamps |
+| Realistic synthetic eyes, the core's ([profiles](../src/core/profiles/README.md)) | `oi.cameras.rendered` | the rig's cameras and lights, handed to it at Start (the profiles carry rigs of one per eye, one eye, one camera for both eyes, three per eye, five cameras): a physical eye model ray traced, or with `source.cameras.rendered.model` = simple drawn as flat shapes fast enough for several cameras at 500 Hz, with exact ground truth ([RENDERED-EYE-SPEC](spec/RENDERED-EYE-SPEC.md)); settings `source.cameras.rendered.*` | movable ROI, exposure control, hardware timestamps |
+| Demo video | `oi.cameras.samples` | the OpenIris sample videos as two live cameras, looping | — |
+| Video files | `oi.cameras.video`, opened with `playback.videos` (local only) | one video per camera of the setup, in its place (SPEC 16.1) | seekable |
+| Recorded session | `oi.cameras.recording`, opened with `playback.open` (local only) | the recording's cameras (SPEC 16.2), and, as its own outputs, what the recorded source gave besides its images, read from the samples file by frame number (a frame skipped live: not measured) | seekable, hardware timestamps |
+| OMLab Mobile recording, from the [omlab](../plugins/omlab/README.md) plugin | `omlab.cameras`, a file reader and the source it opens: `playback.open` (local only) with the recording's folder | the phone's front camera, upright, each frame on ARKit's clock and numbered by its data row; as its own outputs, what the app measured with that frame: ARKit's gaze for each eye and both (`oi/eye/reference`), the target its demos showed (`oi/target`), ARKit's eye blend shapes (`omlab/face/blend_shapes`) and look-at point (`omlab/gaze/look_at`); its messages as events ([OMLAB-SPEC](spec/OMLAB-SPEC.md)) | seekable, hardware timestamps |
+| Webcam | `oi.cameras.webcam` | one camera (both eyes, or a face with `webcam.face.mediapipe`) | — |
+| Teledyne cameras, from the [spinnaker](../plugins/spinnaker/README.md) plugin | `spinnaker.cameras` (`source.devices` lists them) | one camera, or up to eight, one triggering the others; settings `source.spinnaker.cameras.*` | movable ROI, exposure control, hardware timestamps |
+| Varjo headset, from the [varjo](../plugins/varjo/README.md) plugin | `varjo.cameras` | the headset's two eye cameras (Windows, with Varjo's SDK), and as its own outputs the headset's pose with each frame in its tracking space (`oi/head/tracker_pose`, which [`oi.head.sensor`](#oiheadsensor) puts in the world from its rest, [`oi.head.reference_fit`](#oiheadreference_fit)) and Varjo's own gaze and pupil per eye (`varjo/eye`, `varjo/pupil`; off with `source.varjo.cameras.gaze`); or a simulated headset anywhere (`source.varjo.cameras.input`), with known truth ([VARJO-SPEC](spec/VARJO-SPEC.md)); settings `source.varjo.cameras.*` | hardware timestamps |
 
 ## Plugins built outside OpenIris 2
 

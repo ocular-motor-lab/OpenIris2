@@ -2,8 +2,9 @@
 // its limits (range, default); the name, type, units, help and meaning are the core's, and every setting declared from a
 // standard names it (ParamDesc::standard), so an interface or a script finds it by what it is.
 //
-// Cameras: a source's frame rate (`source.<type>.frame_rate`) and, for each camera, `source.<type>.camera<N>.` with
-// `device`, `roi.x|y|width|height`, `size.width|height`, `exposure` and `gain`. Calibration: the grid of targets
+// Cameras: a source's frame rate (`<its address>frame_rate`, its address being `source.<its ID without the core's oi>.`,
+// PLUGINS-SPEC 25.4: `source.cameras.webcam.`, `source.spinnaker.cameras.`) and, for each camera, `<its address>camera<N>.`
+// with `device`, `roi.x|y|width|height`, `size.width|height`, `exposure` and `gain`. Calibration: the grid of targets
 // (calibration_grid.hpp).
 #pragma once
 
@@ -54,18 +55,26 @@ struct CameraControls {
   std::optional<NumberLimits> gain_db;
 };
 
-/// The path of a standard of camera `camera` of source type `type`: "source.spinnaker.camera0.", then `leaf`.
-[[nodiscard]] std::string camera_setting_path(const std::string& type, int camera, const std::string& leaf);
-/// "source.<type>.frame_rate".
-[[nodiscard]] std::string frame_rate_setting_path(const std::string& type);
+/// The path of a standard of camera `camera` of the source `source` (its ID): "source.spinnaker.cameras.camera0.", then `leaf`.
+[[nodiscard]] std::string camera_setting_path(const std::string& source, int camera, const std::string& leaf);
+/// "source.spinnaker.cameras.frame_rate" for the source "spinnaker.cameras".
+[[nodiscard]] std::string frame_rate_setting_path(const std::string& source);
 
-/// For a camera's `device` path ("source.spinnaker.camera1.device"), the path of its serial setting; empty for any other path. A person
+/// For a camera's `device` path ("source.spinnaker.cameras.camera1.device"), the path of its serial setting; empty for any other path. A person
 /// who changes the device number clears the serial (the settings' `set_brings`): the serial wins when it is not empty, and "the
 /// second camera" is a number.
 [[nodiscard]] std::string serial_path_of_device(const std::string& path);
 
+/// Checks where a source's settings are (PLUGINS-SPEC 25.7, point 4), declaring it on settings of its own, which it keeps:
+/// throws NameRefused for a source that was told no ID (one made by hand: SourceRegistry::tell) and for one that declares a
+/// setting that is neither under its address nor a family's shared one. Changes nothing else, so the engine asks it of a
+/// source as soon as it has one, before anything of the setup changes. A source is checked this way and not when it
+/// registers, as a step is: it is made from a profile's source object or from a file, which a registration has not.
+void check_source_settings(FrameSource& source);
+
 /// Declares a source's settings: its own extras (FrameSource::declare_settings) and the standards it offers
 /// (frame_rate_limits, camera_controls), for each camera slot it has. The settings of a standard are stable (Settings::declare marks them).
+/// Checked first (check_source_settings): a source that is refused leaves `settings` untouched.
 void declare_source_settings(Settings& settings, FrameSource& source);
 
 /// What a camera's standard settings hold now; a field of a standard the camera does not offer keeps what the caller put in it.
@@ -78,9 +87,9 @@ struct CameraValues {
   double gain_db = 0;
 };
 
-/// Reads camera `camera`'s standard settings of source type `type` from `snapshot` into `out`.
-void read_camera_values(const SettingsSnapshot& snapshot, const std::string& type, int camera, CameraValues& out);
+/// Reads camera `camera`'s standard settings of the source `source` (its ID) from `snapshot` into `out`.
+void read_camera_values(const SettingsSnapshot& snapshot, const std::string& source, int camera, CameraValues& out);
 /// The source's frame rate setting, or `fallback` where none is declared.
-[[nodiscard]] double read_frame_rate(const SettingsSnapshot& snapshot, const std::string& type, double fallback);
+[[nodiscard]] double read_frame_rate(const SettingsSnapshot& snapshot, const std::string& source, double fallback);
 
 }  // namespace oi

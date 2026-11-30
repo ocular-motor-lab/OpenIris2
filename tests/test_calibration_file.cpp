@@ -497,7 +497,7 @@ TEST_CASE("calibration record: one format, the steps it was made with, and a pro
   fs::copy_file(file, data / "profiles" / "cal.json");
   Json profile = {{"openiris2_profile", kProfileVersion},
                   {"name", "With its calibration"},
-                  {"source", {{"type", "synthetic"}}},
+                  {"source", {{"type", "oi.cameras.synthetic"}}},
                   {"pipeline", content["pipeline"]},
                   {"calibration", Json::array({"oi.gaze.pupil_fit", "oi.gaze.model_fit"})},
                   {"calibration_files", Json::array({"cal.json"})}};

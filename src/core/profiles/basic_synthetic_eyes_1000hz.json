@@ -1,9 +1,9 @@
 {
-  "openiris2_profile": 4,
+  "openiris2_profile": 5,
   "name": "Basic synthetic eyes, 1000 Hz",
   "description": "Two synthetic cameras with exact ground truth, at the headline rate.",
   "source": {
-    "type": "synthetic"
+    "type": "oi.cameras.synthetic"
   },
   "pipeline": {
     "eye": [
@@ -28,8 +28,8 @@
     "rig.camera1.sensor_width": 320,
     "rig.camera1.y": 31.5,
     "rig.camera1.yaw": 180.0,
-    "source.synthetic.frame_rate": 1000.0,
-    "source.synthetic.noise": 2.0,
+    "source.cameras.synthetic.frame_rate": 1000.0,
+    "source.cameras.synthetic.noise": 2.0,
     "subject.population": "le-grand"
   }
 }

@@ -94,9 +94,9 @@ TEST_CASE("rendered eyes: the fitted pupil shape against the truth with the uppe
     const bool lids = mode != Lids::NotRead;  // the upper margin's height, deg, straight ahead: the default, then down over the pupil
     Tracker t;
     REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
-    REQUIRE(t.settings().set("source.rendered.motion", 0.0).empty());   // still, looking straight ahead
-    REQUIRE(t.settings().set("source.rendered.torsion", 0.0).empty());
-    REQUIRE(t.settings().set("source.rendered.upper_lid", lid).empty());
+    REQUIRE(t.settings().set("source.cameras.rendered.motion", 0.0).empty());   // still, looking straight ahead
+    REQUIRE(t.settings().set("source.cameras.rendered.torsion", 0.0).empty());
+    REQUIRE(t.settings().set("source.cameras.rendered.upper_lid", lid).empty());
     g_truth = RenderedEyeParams{};
     g_truth.motion = 0.0;
     g_truth.torsion = 0.0;

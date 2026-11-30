@@ -213,7 +213,7 @@ TEST_CASE("remote: subscribers get events, including state changes") {
 
 TEST_CASE("remote: samples stream over TCP (decimated) and UDP") {
   Tracker t;
-  t.settings().set("source.synthetic.frame_rate", 500.0);
+  t.settings().set("source.cameras.synthetic.frame_rate", 500.0);
   RemoteServer server(t, any_port());
 
   // UDP receiver on a free port.
@@ -299,12 +299,12 @@ TEST_CASE("remote: remote.udp without outputs means the default ones, whatever c
 
 TEST_CASE("remote: subscribers get each eye's image, its region and the sample of the same frame") {
   Tracker t;
-  t.settings().set("source.synthetic.frame_rate", 250.0);
+  t.settings().set("source.cameras.synthetic.frame_rate", 250.0);
   // The right eye's camera sends part of its 320 × 240 sensor: its image is there.
-  t.settings().set("source.synthetic.camera1.roi.x", std::int64_t{40});
-  t.settings().set("source.synthetic.camera1.roi.y", std::int64_t{20});
-  t.settings().set("source.synthetic.camera1.roi.width", std::int64_t{240});
-  t.settings().set("source.synthetic.camera1.roi.height", std::int64_t{200});
+  t.settings().set("source.cameras.synthetic.camera1.roi.x", std::int64_t{40});
+  t.settings().set("source.cameras.synthetic.camera1.roi.y", std::int64_t{20});
+  t.settings().set("source.cameras.synthetic.camera1.roi.width", std::int64_t{240});
+  t.settings().set("source.cameras.synthetic.camera1.roi.height", std::int64_t{200});
   RemoteServer server(t, any_port());
   Client c(server.port());
 
@@ -406,7 +406,7 @@ TEST_CASE("remote: subscribers get each eye's image, its region and the sample o
 
 TEST_CASE("remote: the server shuts down cleanly with clients connected while tracking") {
   Tracker t;
-  t.settings().set("source.synthetic.frame_rate", 1000.0);
+  t.settings().set("source.cameras.synthetic.frame_rate", 1000.0);
   std::optional<Client> c;
   {
     RemoteServer server(t, any_port());
@@ -554,7 +554,7 @@ TEST_CASE("remote: an interface says so; its setting changes are the interface's
 
 TEST_CASE("remote: change notices and the status, pushed") {
   Tracker t;
-  t.settings().set("source.synthetic.frame_rate", 200.0);
+  t.settings().set("source.cameras.synthetic.frame_rate", 200.0);
   RemoteServer server(t, any_port());
   Client c(server.port());
   const Json sub = c.call("remote.subscribe", {{"changes", true}, {"status", 10}})["result"];
@@ -585,7 +585,7 @@ TEST_CASE("remote: change notices and the status, pushed") {
 
 TEST_CASE("remote: whole frames and the sample in full come with the images") {
   Tracker t;
-  t.settings().set("source.synthetic.frame_rate", 200.0);
+  t.settings().set("source.cameras.synthetic.frame_rate", 200.0);
   RemoteServer server(t, any_port());
   Client c(server.port());
   CHECK(c.call("remote.subscribe", {{"images", {{"cameras", {"x"}}}}}).contains("error"));

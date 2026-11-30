@@ -257,10 +257,11 @@ void run_registration(PluginModule& m, OiPluginRegisterFn register_plugin) {
     m.status = context.refused ? "refused" : "failed";
     m.reason = context.error.empty() ? "its registration failed" : context.error;
     // The components it registered before it failed are taken out, their IDs free again, with the families it declared: a
-    // refusal comes in the middle of a registration, and half a plugin's steps are not offered. What has a name stays as it
-    // always did (a source or a file reader it registered, which may have replaced the core's of that name), and so do its
-    // output definitions (the catalog takes none back). The registries still say who gave each (plugin_of), for the message
+    // refusal comes in the middle of a registration, and half a plugin's components are not offered. Its output
+    // definitions stay (the catalog takes none back). The registries still say who gave each (plugin_of), for the message
     // that names the plugins that didn't load.
+    (void)SourceRegistry::instance().take_out(m.name);
+    (void)FileReaderRegistry::instance().take_out(m.name);
     (void)FrameSetStageRegistry::instance().take_out(m.name);
     (void)StageRegistry::instance().take_out(m.name);
     (void)CalibrationRegistry::instance().take_out(m.name);
@@ -466,8 +467,7 @@ void load_plugins() {
     std::lock_guard lock(loader_mutex());
     choices() = read_choices();
     if (plugins_all_on()) log_info("plugins", "every plugin is on ($OPENIRIS_PLUGINS_ALL_ON)");
-    // The core's own, first. (A plugin may replace a source of the core's, by registering the same name; a component's ID
-    // starts with what registers it, so no plugin has one of the core's.)
+    // The core's own, first. (A component's ID starts with what registers it, so no plugin has one of the core's.)
     register_builtin_sources();
     register_builtin_stages();
     register_builtin_calibrations();

@@ -400,7 +400,7 @@ TEST_CASE("lookahead: the step runs beside the live path, its outputs a lookahea
   register_probes();
   seen().forget();
   Tracker t;
-  t.settings().set("source.synthetic.frame_rate", 1000.0);
+  t.settings().set("source.cameras.synthetic.frame_rate", 1000.0);
   t.add_step("oi.test.frame");
   t.add_step("oi.test.ahead");
   t.add_step("oi.test.ahead2");
@@ -520,7 +520,7 @@ TEST_CASE("lookahead: live and reprocessed give the same numbers; at the recordi
   fs::path live;
   {
     Tracker t;
-    t.settings().set("source.synthetic.frame_rate", 250.0);
+    t.settings().set("source.cameras.synthetic.frame_rate", 250.0);
     t.settings().set("recording.folder", data.string());
     t.add_step("oi.test.frame");
     t.add_step("oi.test.ahead20");
@@ -601,7 +601,7 @@ TEST_CASE("lookahead: a longer lookahead used only when reprocessing, and the si
   fs::path live;
   {
     Tracker t;
-    t.settings().set("source.synthetic.frame_rate", 250.0);
+    t.settings().set("source.cameras.synthetic.frame_rate", 250.0);
     t.settings().set("recording.folder", data.string());
     t.add_step("oi.test.frame");
     t.add_step("oi.test.ahead_long");  // 8 ms live, 40 ms reprocessing
@@ -652,7 +652,7 @@ TEST_CASE("lookahead: across a jump (a seek, a file looping) the windows end, an
   fs::path live;
   {
     Tracker t;
-    t.settings().set("source.synthetic.frame_rate", 250.0);
+    t.settings().set("source.cameras.synthetic.frame_rate", 250.0);
     t.settings().set("recording.folder", data.string());
     t.start(Pacing::AsFastAsPossible, "live");
     REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > 150; }, 30.0));

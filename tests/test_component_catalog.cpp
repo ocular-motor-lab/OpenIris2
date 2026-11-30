@@ -22,6 +22,20 @@ TEST_CASE("every component in the build describes what it reads and produces") {
     INFO(p["id"].get<std::string>());
     REQUIRE_FALSE(p["user"].get<std::string>().empty());
     REQUIRE_FALSE(p["developer"].get<std::string>().empty());
+    if (p["kind"] == "source") {
+      // A source reads no output: it reads the cameras. What it gives, its cameras' images and its own outputs, is said
+      // by one that can be made here; one that plays a person's files, or that only its tool makes, gives its name alone.
+      CHECK(p["inputs"].empty());
+      CHECK_FALSE(p.contains("problem"));
+      if (p["camera_type"] == true) {
+        REQUIRE_FALSE(p["outputs"].empty());
+        CHECK(std::find(p["gives_families"].begin(), p["gives_families"].end(), Json("image")) != p["gives_families"].end());
+      } else {
+        CHECK(p["outputs"].empty());
+        CHECK(p["settings"].empty());
+      }
+      continue;
+    }
     REQUIRE_FALSE(p["inputs"].empty());
     // It produces something: outputs, or models its procedures fit.
     bool fits = false;
@@ -109,7 +123,7 @@ TEST_CASE("settings that are one thing are declared as groups; numbers that name
   CHECK(size->path == "pipeline.glints.blob.size.left");
   CHECK(size->kind == GroupKind::Range);
   CHECK(size->parts.front().second == "pipeline.glints.blob.min_diameter.left");
-  const GroupDesc* roi = group_of("source.synthetic.camera1.roi.x");
+  const GroupDesc* roi = group_of("source.cameras.synthetic.camera1.roi.x");
   REQUIRE(roi);
   CHECK(roi->camera == 1);
   CHECK(roi->kind == GroupKind::Rectangle);

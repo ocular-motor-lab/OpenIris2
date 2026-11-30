@@ -4,7 +4,8 @@
 #include "openiris/plugin.hpp"
 
 OI_PLUGIN(omlab, OI_CORE_VERSION, OI_PLUGIN_DESCRIPTION) {
-  oi::FileReaderRegistry::instance().add({"omlab", "OMLab Mobile recording",
+  // The plugin's only source: a file reader, and the source it opens, "omlab.cameras" (PLUGINS-SPEC 25.2).
+  oi::FileReaderRegistry::instance().add({"cameras", "", "OMLab Mobile recording",
                                           [](const std::filesystem::path& p) { return oi::omlab::is_recording(p); },
                                           [](const std::filesystem::path& p) { return oi::omlab::read_session(p); },
                                           [](const std::filesystem::path& p, bool loop, bool recorded_timing) {

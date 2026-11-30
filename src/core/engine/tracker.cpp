@@ -348,7 +348,7 @@ Tracker::Tracker() {
   make_analysis();
   make_calibrations();
   declare_plugins();
-  use_source(std::make_unique<SyntheticEyeSource>());
+  use_source(make_source({{"type", kDefaultSource}}, 0));
   register_commands();
   profile_baseline_ = profile_content();
 }
@@ -843,7 +843,7 @@ void Tracker::declare_plugins() {
   bool source_writes = false;
   auto declare_source = [&](int k) -> std::optional<ComponentDeclaration> {
     if (!source_) return std::nullopt;
-    Declarations d(settings_, "source." + source_->name() + ".", kSourceStep, k);
+    Declarations d(settings_, source_->settings_prefix(), kSourceStep, k);
     source_->declare(d);
     source_writes = !d.declaration().provides.empty();
     // The cameras' images (PLUGINS-SPEC 3.2), as each camera sees: what eye and frame-set steps read.
@@ -856,7 +856,7 @@ void Tracker::declare_plugins() {
   {
     int k = 0;
     if (auto decl = declare_source(k)) {
-      source_step_ = {kSourceStep, source_->name(), Json::object()};
+      source_step_ = {kSourceStep, source_->id(), Json::object()};
       first.push_back(std::move(*decl));
       refs.push_back({StepGroup::Source, 0});
       with_source = true;
@@ -1359,13 +1359,13 @@ std::vector<EyeRegion> Tracker::views() const {
   };
   const auto cams = source_->cameras();
   const auto from_source = source_->views();
-  // What a camera sends: its hardware ROI (source.<name>.camera<N>.roi.*, UI-SPEC 5.2), kept
+  // What a camera sends: its hardware ROI (<the source's address>camera<N>.roi.*, UI-SPEC 5.2), kept
   // within the sensor; the whole sensor without one. The ROI is the camera's, fixed for consistent
   // videos and frame rate; the eye regions are where the eye steps look within it.
   auto sends = [&](int c) {
     const auto& cam = cams[static_cast<std::size_t>(c)];
     const Rect sensor{0, 0, cam.width, cam.height};
-    const std::string p = "source." + source_->name() + ".camera" + std::to_string(c) + ".roi.";
+    const std::string p = camera_setting_path(source_->id(), c, "roi.");
     const Rect roi{num(p + "x"), num(p + "y"), num(p + "width"), num(p + "height")};
     // In the sensor's own axes; the frames come turned and flipped (CameraRig::rotation, mirror), so the rectangle does too.
     const int turn = camera_rotation(c);
@@ -1489,7 +1489,7 @@ Json Tracker::source_contract() const {
     }
   }
   std::shared_lock lock(source_mutex_);
-  Json out = {{"id", source_ ? source_->name() : std::string()}, {"outputs", Json::array()}, {"cameras", Json::array()}};
+  Json out = {{"id", source_ ? source_->id() : std::string()}, {"outputs", Json::array()}, {"cameras", Json::array()}};
   if (!source_) return out;
   const auto snap = settings_.snapshot();
   const auto cams = camera_infos();
@@ -3083,6 +3083,12 @@ void Tracker::use_source(FrameSourcePtr source) {
   const State s = states_.state();
   if (s != State::Idle && s != State::Error) throw CommandError("stop tracking before changing the source");
   if (!source) throw CommandError("no source");
+  // Its ID and where its settings are (PLUGINS-SPEC 25.7), before anything changes: one made by hand may have been told none.
+  try {
+    check_source_settings(*source);
+  } catch (const NameRefused& e) {
+    throw CommandError(e.what());
+  }
   // Choosing a source chooses the profile's cameras: a file playing in their place closes.
   std::optional<PlaybackState> pb;
   {
@@ -3148,7 +3154,7 @@ Json Tracker::rig_preview(int camera, int width) const {
     std::string pixels;
     append_base64(pixels, image.pixels.data(), image.pixels.size());
     return {{"width", image.width}, {"height", image.height}, {"pixels", std::move(pixels)},
-            {"by", info.title.empty() ? info.name : info.title}};
+            {"by", info.title.empty() ? info.id : info.title}};
   }
   throw CommandError("nothing draws previews: turn on a plugin that simulates eyes (Settings, Plugins)");
 }
@@ -3224,10 +3230,10 @@ Tracker::CameraTypeNow Tracker::camera_type_now() const {
       return out;
     }
   }
-  const auto info = source_type(spec.value("type", "synthetic"));
+  const auto info = SourceRegistry::instance().find(spec.value("type", kDefaultSource));
   if (!info) return out;
-  out.type = info->name;
-  out.title = info->title.empty() ? info->name : info->title;
+  out.type = info->id;
+  out.title = info->title.empty() ? info->id : info->title;
   out.min_cameras = info->min_cameras;
   out.max_cameras = info->max_cameras;
   std::lock_guard lock(profile_mutex_);
@@ -3301,12 +3307,24 @@ void Tracker::restore_aside(const PlaybackState& pb, bool views) {
 }
 
 FrameSourcePtr Tracker::playback_source(const PlaybackState& pb, bool reprocess) const {
+  // Each is told the ID it is registered under (PLUGINS-SPEC 25.6): the core's two, and a file reader's own for the source
+  // it opens.
   const bool loop = reprocess ? false : pb.loop;
-  if (pb.kind == "videos") return make_video_source(pb.files, loop, pb.cameras);
-  if (pb.kind == "recording") return make_recording_source(pb.folder, loop, reprocess);
-  const auto reader = FileReaderRegistry::instance().find(pb.kind);
-  if (!reader) throw CommandError("the plugin that reads " + pb.title + "s is off: turn it on in Settings, Plugins");
-  return reader->open(pb.folder, loop, reprocess);
+  FrameSourcePtr source;
+  if (pb.kind == "videos") {
+    source = make_video_source(pb.files, loop, pb.cameras);
+    SourceRegistry::instance().tell(*source, "oi.cameras.video");
+  } else if (pb.kind == "recording") {
+    source = make_recording_source(pb.folder, loop, reprocess);
+    SourceRegistry::instance().tell(*source, "oi.cameras.recording");
+  } else {
+    const auto reader = FileReaderRegistry::instance().find(pb.kind);
+    if (!reader) throw CommandError("the plugin that reads " + pb.title + "s is off: turn it on in Settings, Plugins");
+    source = reader->open(pb.folder, loop, reprocess);
+    FileReaderRegistry::instance().tell(*source, reader->id);
+  }
+  check_source_settings(*source);  // refused here, where a file that can't be read is, before the setup changes
+  return source;
 }
 
 void Tracker::open_videos(const std::vector<std::string>& files, bool loop) {
@@ -3431,14 +3449,16 @@ void Tracker::open_read_file(const FileReaderInfo& reader, const std::string& pa
   read.replays_models = false;  // the profile's models stay in effect (SPEC 16.8)
   calibrated_on_file_ = false;
   PlaybackState pb;
-  pb.kind = reader.name;
+  pb.kind = reader.id;
   pb.title = reader.title;
   pb.folder = path;
   pb.loop = loop;
   pb.session = std::make_shared<const RecordedSession>(std::move(read));
   FrameSourcePtr source;
   try {
-    source = reader.open(path, loop, false);
+    source = playback_source(pb, false);
+  } catch (const CommandError&) {
+    throw;
   } catch (const std::exception& e) {
     throw CommandError(e.what());
   }
@@ -3935,7 +3955,7 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
       watch_thread_ = std::thread([this, n = static_cast<int>(cams.size()), hint = source_->when_no_frames()] { watch_loop(n, hint); });
     }
     states_.transition(State::Tracking);
-    add_event("core", "tracking started (" + source_->name() + ")");
+    add_event("core", "tracking started (" + source_->id() + ")");
     if (!record_folder.empty()) {
       states_.transition(State::Recording);
       add_event("core", "recording started: " + record_folder);
@@ -5758,7 +5778,7 @@ TrackerStats Tracker::stats() const {
   TrackerStats st;
   st.state = states_.state();
   st.error = st.state == State::Error ? states_.last_error() : std::string();
-  st.source = source_ ? source_->name() : "";
+  st.source = source_ ? source_->id() : "";
   st.playback = std::move(playback_kind);
   st.playback_name = std::move(playback_name);
   st.playback_title = std::move(playback_title);
@@ -6028,42 +6048,44 @@ Json Tracker::stats_json() const {
 }
 
 FrameSourcePtr Tracker::make_source(const Json& spec, int cameras) const {
-  const std::string type = spec.value("type", "synthetic");
-  const auto info = source_type(type);  // the core's, or a plugin's that is on (PLUGINS-SPEC 17)
-  if (!info) throw CommandError("unknown source type \"" + type + "\"" + not_loaded_hint(type));
+  const std::string type = spec.value("type", kDefaultSource);
+  const auto info = SourceRegistry::instance().find(type);  // the core's, or a plugin's that is on (PLUGINS-SPEC 17)
+  if (!info) {
+    if (const auto reader = FileReaderRegistry::instance().find(type)) {
+      throw CommandError(reader->title + " (" + type + ") is a file a plugin reads: open one with playback.open");
+    }
+    throw CommandError("unknown source type \"" + type + "\"" + not_loaded_hint(type));
+  }
+  const std::string named = (info->title.empty() ? info->id : info->title) + " (" + type + ")";
+  if (!info->create) throw CommandError(named + " is made by its own tool, not from a profile");
+  // Its source object holds its type and what the type says it reads (SourceInfo::object_keys): nothing else is kept.
+  if (spec.is_object()) {
+    for (const auto& [key, value] : spec.items()) {
+      if (key == "type" || std::find(info->object_keys.begin(), info->object_keys.end(), key) != info->object_keys.end()) continue;
+      std::string holds;
+      for (const auto& k : info->object_keys) holds += (holds.empty() ? "" : ", ") + ("\"" + k + "\"");
+      throw CommandError(named + " takes no \"" + key + "\": its source object holds its type" +
+                         (holds.empty() ? " alone" : " and " + holds) + ", and what else it has are its settings (settings.set, under " +
+                         settings_address(SourceInfo::kArea, type) + ")");
+    }
+  }
   // The rig's count must be one the type can have (PLUGINS-SPEC 8.15), before a profile changes anything.
   if (cameras != 0 && (cameras < info->min_cameras || cameras > info->max_cameras)) {
-    const std::string title = info->title.empty() ? info->name : info->title;
+    const std::string title = info->title.empty() ? info->id : info->title;
     const std::string limit = info->min_cameras == info->max_cameras ? "exactly " + std::to_string(info->max_cameras)
                               : cameras > info->max_cameras         ? "at most " + std::to_string(info->max_cameras)
                                                                     : "at least " + std::to_string(info->min_cameras);
     throw CommandError(title + " has " + limit + (info->max_cameras == 1 ? " camera" : " cameras") + ", not " + std::to_string(cameras) +
                        ": the rig's cameras (rig.cameras) are the profile's");
   }
-  return info->create(spec, cameras);
-}
-
-void Tracker::add_source_commands() {
-  // The sources plugins add (PLUGINS-SPEC 17): source.<name> chooses one, <name>.list lists its
-  // devices (spinnaker.list). A plugin turned off leaves its commands, refusing (its source is gone).
-  const StateSet idle{State::Idle, State::Error};
-  for (const auto& info : SourceRegistry::instance().all()) {
-    const std::string type = info.name;
-    if (commands_.available("source." + type)) continue;
-    commands_.add({"source." + type, info.description, idle, [this, type](const Json&) {
-                     const Json spec = {{"type", type}};
-                     use_source(make_source(spec, 0));
-                     set_source_spec(spec);
-                     return Json{{"source", type}};
-                   }});
-    if (info.list) {
-      commands_.add({type + ".list", "The devices of the source \"" + type + "\" connected now.", StateSet::all(),
-                     [type](const Json&) {
-                       const auto i = SourceRegistry::instance().find(type);
-                       return i && i->list ? i->list() : Json::object();
-                     }});
-    }
+  FrameSourcePtr source = SourceRegistry::instance().create(type, spec, cameras);  // told its ID
+  // Where its settings are (PLUGINS-SPEC 25.7), while nothing has changed yet: a profile that names it leaves the setup as it was.
+  try {
+    check_source_settings(*source);
+  } catch (const NameRefused& e) {
+    throw CommandError(e.what());
   }
+  return source;
 }
 
 std::vector<std::string> Tracker::plugin_uses(const std::string& plugin) const {
@@ -6101,7 +6123,6 @@ Json Tracker::set_plugin(const std::string& name, bool on) {
     } catch (const std::invalid_argument& e) {
       throw CommandError(e.what());
     }
-    if (on) add_source_commands();
   }
   add_event("core", "plugin " + name + (on ? " on" : " off"));
   // A step of the profile that was waiting for it runs now, with the settings the profile gave it.
@@ -6114,18 +6135,6 @@ Json Tracker::set_plugin(const std::string& name, bool on) {
     }
   }
   return Json::object();
-}
-
-void Tracker::apply_webcam_params(const Json& p) {
-  // The source.webcam command's parameters, as the webcam's settings.
-  static const std::pair<const char*, const char*> kParams[] = {
-      {"device", "source.webcam.camera0.device"}, {"width", "source.webcam.camera0.size.width"},
-      {"height", "source.webcam.camera0.size.height"}, {"frame_rate", "source.webcam.frame_rate"}};
-  for (const auto& [key, path] : kParams) {
-    if (!p.contains(key)) continue;
-    const std::string err = settings_.set_json(path, p[key], ChangeOrigin::Code);
-    if (!err.empty()) throw CommandError(err);
-  }
 }
 
 void Tracker::set_source_spec(Json spec) {
@@ -6218,7 +6227,7 @@ std::vector<std::string> Tracker::load_profile_content(const Json& profile, cons
   if (auto problems = validate_profile(profile); !problems.empty()) throw CommandError("invalid profile: " + problems[0]);
 
   // Build what can fail first, so a bad profile leaves the current setup untouched.
-  const Json spec = profile.value("source", Json{{"type", "synthetic"}});
+  const Json spec = profile.value("source", Json{{"type", kDefaultSource}});
   // How many cameras: the profile's rig.cameras, else its type's own, never what the settings say now (PLUGINS-SPEC 8.15).
   int count = 0;
   if (const Json given = profile.value("settings", Json::object()); given.is_object() && given.contains(kRigCameras)) {
@@ -6356,7 +6365,7 @@ std::vector<std::string> Tracker::load_profile_content(const Json& profile, cons
     fs::path base;
     if (!profile_file.empty()) {
       base = profile_file.parent_path();
-    } else if (spec.value("type", "") == "samples") {
+    } else if (spec.value("type", "") == "oi.cameras.samples") {
       const auto videos = find_sample_videos();
       if (!videos.empty()) base = fs::path(videos.front()).parent_path();
     } else if (spec.contains("files") && spec["files"].is_array() && !spec["files"].empty()) {
@@ -6416,8 +6425,8 @@ std::string Tracker::new_profile(const std::string& name, const std::string& typ
     std::lock_guard lock(profile_mutex_);
     if (playback_) throw CommandError("close the file first: a new profile starts from cameras");
   }
-  const auto info = source_type(type);
-  if (!info || info->files) throw CommandError("no camera type \"" + type + "\"" + (info ? "" : not_loaded_hint(type)));
+  const auto info = SourceRegistry::instance().find(type);
+  if (!info || !info->create || info->files) throw CommandError("no camera type \"" + type + "\"" + (info ? "" : not_loaded_hint(type)));
   for (const auto& p : built_in_profiles()) {
     if (p["name"] == name) throw CommandError("\"" + name + "\" is a built-in profile: choose another name");
   }
@@ -6559,7 +6568,7 @@ Json Tracker::center_roi(int camera) {
   const auto cams = source_->cameras();  // the sensor's own axes: the ROI is the camera's
   if (camera < 0 || camera >= static_cast<int>(cams.size())) throw CommandError("no camera " + std::to_string(camera));
   if (camera_rotation(camera) != 0) throw CommandError("Center eye isn't available on a camera whose images are rotated: set its ROI by hand");
-  const std::string prefix = "source." + source_->name() + ".camera" + std::to_string(camera) + ".roi.";
+  const std::string prefix = camera_setting_path(source_->id(), camera, "roi.");
   if (settings_.index_of(prefix + "x") < 0) throw CommandError("this camera's ROI can't move");
   const auto snap = settings_.snapshot();
   auto num = [&](const std::string& path) {
@@ -6716,17 +6725,45 @@ void Tracker::register_commands() {
   // (PLUGINS-SPEC 8.7, decision 2).
   const StateSet not_recording{State::Idle, State::Starting, State::Tracking, State::Calibrating, State::Stopping, State::Error};
 
-  commands_.add({"source.synthetic", "Use synthetic eyes (known ground truth).", idle, [this](const Json&) {
-                   const Json spec = {{"type", "synthetic"}};
-                   use_source(make_source(spec, 0));
-                   set_source_spec(spec);
-                   return Json{{"source", "synthetic"}};
+  commands_.add({"source.set",
+                 "Chooses the source, the profile's cameras: {\"type\": a source's ID (\"oi.cameras.webcam\", "
+                 "\"spinnaker.cameras\"; components.describe lists them, kind \"source\"), and what else a profile's "
+                 "source object holds for that type (the sample videos: \"files\", \"frame_rate\")}. Its settings are "
+                 "under source.<its ID without oi>. and are set with settings.set. A source that plays a person's files "
+                 "is opened with playback.videos or playback.open, and one a tool makes is not chosen here.",
+                 idle, [this](const Json& p) {
+                   if (!p.is_object() || !p.contains("type") || !p["type"].is_string()) {
+                     throw CommandError("give the source: {\"type\": its ID, as components.describe lists the sources}");
+                   }
+                   const std::string type = p["type"].get<std::string>();
+                   const auto info = SourceRegistry::instance().find(type);
+                   if (info && info->files) {
+                     throw CommandError((info->title.empty() ? type : info->title) + " (" + type +
+                                        ") plays files: open them with playback.videos or playback.open");
+                   }
+                   use_source(make_source(p, 0));
+                   set_source_spec(p);
+                   return Json{{"source", type}};
+                 }});
+  commands_.add({"source.devices",
+                 "The devices of a source connected now: {\"type\": a source's ID}. {\"devices\": [{\"title\", \"detail\", "
+                 "and the type's own fields}]}, with what else the type says (whether its SDK is there). A source that "
+                 "lists none says so (components.describe: \"devices\" false).",
+                 StateSet::all(), [](const Json& p) {
+                   if (!p.is_object() || !p.contains("type") || !p["type"].is_string()) {
+                     throw CommandError("give the source: {\"type\": its ID, as components.describe lists the sources}");
+                   }
+                   const std::string type = p["type"].get<std::string>();
+                   const auto info = SourceRegistry::instance().find(type);
+                   if (!info) throw CommandError("unknown source type \"" + type + "\"" + not_loaded_hint(type));
+                   if (!info->devices) throw CommandError((info->title.empty() ? type : info->title) + " (" + type + ") lists no devices");
+                   return info->devices();
                  }});
   // Playback (SPEC 16): files in place of the cameras. Local only (set_local_only below).
   auto open_videos_command = [this](const Json& p) {
     if (!p.contains("files") || !p["files"].is_array()) throw CommandError("give the videos: {\"files\": [one per camera]}");
     open_videos(p["files"].get<std::vector<std::string>>(), p.value("loop", true));
-    return Json{{"source", "video"}, {"playback", playback()}};
+    return Json{{"source", stats().source}, {"playback", playback()}};
   };
   commands_.add({"playback.videos",
                  "Videos replace the cameras, one per camera, in camera order: {\"files\": [...]}, \"loop\" (default "
@@ -6734,7 +6771,7 @@ void Tracker::register_commands() {
                  idle, open_videos_command});
   auto open_file_command = [this](const Json& p) {
     open_file(p.at("path").get<std::string>(), p.value("as_recorded", false), p.value("loop", true));
-    return Json{{"source", "recording"}, {"playback", playback()}};
+    return Json{{"source", stats().source}, {"playback", playback()}};
   };
   commands_.add({"playback.open",
                  "A recording replaces the cameras: {\"path\": an OpenIris session's folder, or a file a plugin reads "
@@ -6747,16 +6784,6 @@ void Tracker::register_commands() {
                  [this](const Json&) {
                    close_playback();
                    return Json::object();
-                 }});
-  commands_.add({"source.samples",
-                 "Use the sample videos as live cameras, looping: {\"files\": [left, right]} (optional, found "
-                 "automatically), {\"frame_rate\": Hz} (optional, 0 = the files' rate).",
-                 idle, [this](const Json& p) {
-                   Json spec = {{"type", "samples"}, {"frame_rate", p.value("frame_rate", 0.0)}};
-                   if (p.contains("files")) spec["files"] = p.at("files");
-                   use_source(make_source(spec, 0));
-                   set_source_spec(spec);
-                   return Json{{"source", "samples"}};
                  }});
   commands_.add({"source.describe",
                  "What the source produces, from its cameras and what each sees: {\"id\", \"camera_type\" (the profile's: "
@@ -6800,17 +6827,6 @@ void Tracker::register_commands() {
                                          {"max_cameras", type.max_cameras}};
                    return out;
                  }});
-  commands_.add({"source.webcam",
-                 "Use a webcam. Which camera and its size are the settings source.webcam.camera0.device, size.width, size.height "
-                 "and frame_rate; {\"device\", \"width\", \"height\", \"frame_rate\"} (optional) set them too.",
-                 idle, [this](const Json& p) {
-                   const Json spec = {{"type", "webcam"}};
-                   use_source(make_source(spec, 0));
-                   set_source_spec(spec);
-                   apply_webcam_params(p);
-                   return Json{{"source", "webcam"}};
-                 }});
-  add_source_commands();
   commands_.add({"components.describe",
                  "Every component of the core and of the plugins that are on (PLUGINS-SPEC 18.1): its family and "
                  "its method (its ID is <who>.<family>.<method>, PLUGINS-SPEC 25.2), what it reads and produces, the "

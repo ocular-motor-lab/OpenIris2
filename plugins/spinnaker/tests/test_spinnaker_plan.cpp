@@ -159,7 +159,7 @@ TEST_CASE("spinnaker: what the cameras send, per USB link, against what a USB 3 
 TEST_CASE("spinnaker: up to eight cameras set up while stopped, without opening one") {
   load_plugins();
   Tracker t;
-  t.commands().invoke("source.spinnaker");
+  t.commands().invoke("source.set", {{"type", "spinnaker.cameras"}});
   auto set = [&](const std::string& path, const nlohmann::json& v) {
     t.commands().invoke("settings.set", {{"path", path}, {"value", v}});
   };
@@ -170,7 +170,7 @@ TEST_CASE("spinnaker: up to eight cameras set up while stopped, without opening 
   // Every camera's own settings, up to the most there can be.
   const auto all = t.settings().to_json();
   for (int c = 0; c < kMaxCameras; ++c) {
-    const std::string p = "source.spinnaker.camera" + std::to_string(c) + ".";
+    const std::string p = "source.spinnaker.cameras.camera" + std::to_string(c) + ".";
     CHECK(all.contains(p + "serial"));
     CHECK(all.contains(p + "device"));
     CHECK(all.contains(p + "roi.width"));
@@ -183,7 +183,7 @@ TEST_CASE("spinnaker: up to eight cameras set up while stopped, without opening 
   CHECK(all.at("rig.camera1.sees") == "right eye");
   CHECK(all.at("rig.camera4.sees") == "nothing");
   // A leader beyond the cameras used: Start says so before any camera is touched.
-  set("source.spinnaker.leader", "camera 4");
+  set("source.spinnaker.cameras.leader", "camera 4");
   set("rig.cameras", 3);
   try {
     t.start();
@@ -215,6 +215,6 @@ TEST_CASE("spinnaker: the five-camera profile gives the rendered bar's six views
   const auto all = t.settings().to_json();
   CHECK(all.at("pipeline.pupil.min_radius.left_2") == 0.75);  // the close-up's, mm (40 px at its 0.0188 mm a pixel)
   CHECK(all.at("pipeline.pupil.min_radius.right_3") == 0.8);  // the side camera's, mm (15 px at its 0.0531 mm a pixel)
-  CHECK(all.at("source.spinnaker.leader") == "camera 0");
+  CHECK(all.at("source.spinnaker.cameras.leader") == "camera 0");
 }
 #endif

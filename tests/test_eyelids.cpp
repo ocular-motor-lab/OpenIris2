@@ -66,7 +66,7 @@ TEST_CASE("oi.eyelids.edges on the sample videos: both lids found through the ey
   if (!video_files_supported() || files.size() < 2) SKIP("needs OpenCV and the sample videos");
   Tracker t;
   REQUIRE(t.load_profile("Demo video").empty());
-  t.use_source(make_video_source(files, false));  // played once, every frame
+  t.use_source(told("oi.cameras.video", make_video_source(files, false)));  // played once, every frame
   t.add_step("oi.eyelids.edges");
   REQUIRE(t.plugin_problems().empty());
   std::mutex m;
@@ -167,7 +167,7 @@ TEST_CASE("oi.eyelids.edges: what it costs per frame and view, on the sample vid
   TimedEyelids::clear();
   Tracker t;
   REQUIRE(t.load_profile("Demo video").empty());
-  t.use_source(make_video_source(files, false));
+  t.use_source(told("oi.cameras.video", make_video_source(files, false)));
   t.add_step("oi.test.timed_eyelids");
   REQUIRE(t.plugin_problems().empty());
   t.start(Pacing::AsFastAsPossible);
@@ -190,7 +190,7 @@ TEST_CASE("oi.eyelids.edges on the sample videos, on their eye models: the lids 
   Tracker t;
   REQUIRE(t.load_profile("Demo video").empty());  // with the eye models
   REQUIRE(t.models().get("oi/eye/model"));
-  t.use_source(make_video_source(files, false));  // played once, every frame
+  t.use_source(told("oi.cameras.video", make_video_source(files, false)));  // played once, every frame
   t.add_step("oi.eyelids.edges");
   REQUIRE(t.plugin_problems().empty());
   struct Globe : Row {
@@ -285,7 +285,7 @@ TEST_CASE("oi.eyelids.edges: what it costs per frame and view on the eye model, 
   TimedEyelids::clear();
   Tracker t;
   REQUIRE(t.load_profile("Demo video").empty());
-  t.use_source(make_video_source(files, false));
+  t.use_source(told("oi.cameras.video", make_video_source(files, false)));
   t.add_step("oi.test.timed_eyelids");
   REQUIRE(t.plugin_problems().empty());
   REQUIRE(t.models().get("oi/eye/model"));  // the profile's

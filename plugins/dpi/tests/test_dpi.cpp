@@ -815,7 +815,7 @@ TEST_CASE("the DPI rig profile's stages fit together, with Ryan's settings") {
   REQUIRE(it != profiles.end());
   REQUIRE(validate_profile(*it).empty());
   Tracker t;
-  if (SourceRegistry::instance().find("spinnaker").has_value()) {
+  if (SourceRegistry::instance().find("spinnaker.cameras").has_value()) {
     REQUIRE(t.load_profile("DPI binocular rig").empty());
     CHECK(t.settings().to_json().at("pipeline.pupil.threshold.left") == 30.0);
     CHECK(t.settings().to_json().at("pipeline.glints.threshold.right") == 245.0);
@@ -882,7 +882,7 @@ TEST_CASE("synthetic eyes with P4: the DPI profile's stages follow the truth as 
   for (const auto& [path, value] : (*it)["settings"].items()) {
     if (path.rfind("pipeline.", 0) == 0) REQUIRE(pl.settings.set_json(path, value, ChangeOrigin::Profile).empty());
   }
-  sp.p4 = (*it)["settings"].value("source.synthetic.p4", false);
+  sp.p4 = (*it)["settings"].value("source.cameras.synthetic.p4", false);
   REQUIRE(sp.p4);
   sp.noise = 2;
   // The profile's search is in mm at the eye (5.5 mm: 80 px on its source's camera, 0.0693 mm a pixel); this bare pipeline has no source, so its rig is the

@@ -136,22 +136,22 @@ TEST_CASE("plugins: turned off, a plugin's components leave every list at once; 
   // default analysis), and Varjo headsets: a source. Nothing else needs either here.
   REQUIRE(AnalysisRegistry::instance().find("events.saccades.velocity").has_value());
   REQUIRE(described("events.saccades.velocity"));
-  REQUIRE(SourceRegistry::instance().find("varjo").has_value());
+  REQUIRE(SourceRegistry::instance().find("varjo.cameras").has_value());
 
   const PluginModule off = set_plugin_on("events", false);
   set_plugin_on("varjo", false);
   REQUIRE_FALSE(off.on);
   REQUIRE_FALSE(AnalysisRegistry::instance().find("events.saccades.velocity").has_value());
   REQUIRE_FALSE(AnalysisRegistry::instance().find("events.blinks.status").has_value());
-  REQUIRE_FALSE(SourceRegistry::instance().find("varjo").has_value());
+  REQUIRE_FALSE(SourceRegistry::instance().find("varjo.cameras").has_value());
   REQUIRE_FALSE(described("events.saccades.velocity"));
   REQUIRE(default_analysis().empty());
   REQUIRE_FALSE(plugin_on("events"));
   REQUIRE_FALSE(plugin_on("varjo"));
   // Still known: which plugin gives them, and what it gives, for the Plugins tab and messages.
   REQUIRE(plugin_giving("events.saccades.velocity") == "events");
-  REQUIRE(plugin_giving("varjo") == "varjo");
-  REQUIRE(plugins_not_loaded_note("varjo").find("Varjo headsets, which is off") != std::string::npos);
+  REQUIRE(plugin_giving("varjo.cameras") == "varjo");
+  REQUIRE(plugins_not_loaded_note("varjo.cameras").find("Varjo headsets, which is off") != std::string::npos);
   const Json modules = plugin_modules_json();
   const auto m = std::find_if(modules.begin(), modules.end(), [](const Json& j) { return j["name"] == "events"; });
   REQUIRE(m != modules.end());
@@ -161,7 +161,7 @@ TEST_CASE("plugins: turned off, a plugin's components leave every list at once; 
   set_plugin_on("events", true);
   set_plugin_on("varjo", true);
   REQUIRE(AnalysisRegistry::instance().find("events.saccades.velocity").has_value());
-  REQUIRE(SourceRegistry::instance().find("varjo").has_value());
+  REQUIRE(SourceRegistry::instance().find("varjo.cameras").has_value());
   REQUIRE(described("events.saccades.velocity"));
   REQUIRE(plugin_on("events"));
 
@@ -176,19 +176,19 @@ TEST_CASE("plugins: the profile's plugins can't be turned off; an off plugin's s
     t.commands().invoke("plugins.set", {{"name", "varjo"}, {"on", false}});
     FAIL("turned off a plugin the profile uses");
   } catch (const CommandError& e) {
-    REQUIRE(std::string(e.what()).find("the profile uses it (the source (varjo))") != std::string::npos);
+    REQUIRE(std::string(e.what()).find("the profile uses it (the source (varjo.cameras))") != std::string::npos);
   }
   REQUIRE(plugin_on("varjo"));
   const Json modules = t.commands().invoke("plugins.list");
   for (const auto& m : modules) {
-    if (m["name"] == "varjo") REQUIRE(m["in_use"] == Json::array({"the source (varjo)"}));
+    if (m["name"] == "varjo") REQUIRE(m["in_use"] == Json::array({"the source (varjo.cameras)"}));
   }
 
   REQUIRE(t.load_profile("Basic synthetic eyes, 1000 Hz").empty());
   const Json off = t.commands().invoke("plugins.set", {{"name", "varjo"}, {"on", false}});
   REQUIRE_FALSE(off["on"].get<bool>());
   try {
-    t.commands().invoke("source.varjo");
+    t.commands().invoke("source.set", {{"type", "varjo.cameras"}});
     FAIL("chose the source of a plugin that's off");
   } catch (const CommandError& e) {
     INFO(e.what());
@@ -300,7 +300,7 @@ TEST_CASE("plugins: a recording made with a plugin that's now off still plays ba
   std::string folder;
   {
     Tracker t;
-    t.settings().set("source.synthetic.frame_rate", 250.0);
+    t.settings().set("source.cameras.synthetic.frame_rate", 250.0);
     t.settings().set("recording.folder", data.string());
     // Saccades and blinks, the default analysis: the events plugin's.
     REQUIRE(t.analysis_config().dump().find("events.saccades.velocity") != std::string::npos);
@@ -353,8 +353,8 @@ TEST_CASE("plugins: started with a plugins file", "[.started_with_plugins_file]"
   REQUIRE_FALSE(varjo->on);
   // Off: its module wasn't opened, so it registered nothing (built in, it's registered but taken out).
   REQUIRE(varjo->status == (plugins_built_in() ? "built in" : "not loaded"));
-  REQUIRE_FALSE(SourceRegistry::instance().find("varjo").has_value());
-  REQUIRE(plugin_giving("varjo") == "varjo");  // what it says it gives
+  REQUIRE_FALSE(SourceRegistry::instance().find("varjo.cameras").has_value());
+  REQUIRE(plugin_giving("varjo.cameras") == "varjo");  // what it says it gives
   const PluginModule* dpi = module_named(modules, "dpi");
   REQUIRE(dpi != nullptr);
   REQUIRE(dpi->on);
@@ -366,7 +366,7 @@ TEST_CASE("plugins: started with a plugins file", "[.started_with_plugins_file]"
   const PluginModule on = set_plugin_on("varjo", true);
   REQUIRE(on.on);
   REQUIRE((on.status == "loaded" || on.status == "built in"));
-  REQUIRE(SourceRegistry::instance().find("varjo").has_value());
+  REQUIRE(SourceRegistry::instance().find("varjo.cameras").has_value());
   // DPI back to as it is at first (off): its choice leaves the file.
   set_plugin_on("dpi", false);
   REQUIRE_FALSE(StageRegistry::instance().find("dpi.p4.blob").has_value());

@@ -466,8 +466,9 @@ Used for:
   with exposure × gain and saturates; gain amplifies noise; the frame period is never shorter
   than the longest exposure), so this works before real cameras exist. Every camera source names
   these settings the same way, because the core declares them (PLUGINS-SPEC 8.15, standard settings):
-  `source.<name>.camera<N>.device`, `.roi.x|y|width|height`, `.size.width|height`, `.exposure` (ms) and
-  `.gain` (dB), and `source.<name>.frame_rate`; a source offers the ones its cameras have, with its own
+  under the source's address (`source.<its ID without oi>.`, PLUGINS-SPEC 25.4: `source.cameras.webcam.`,
+  `source.spinnaker.cameras.`), `camera<N>.device`, `.roi.x|y|width|height`, `.size.width|height`, `.exposure` (ms) and
+  `.gain` (dB), and `frame_rate`; a source offers the ones its cameras have, with its own
   limits, and the app finds them by `ParamDesc::standard`, not by their paths.
   **A setting is what was requested; what the camera applied is beside it** (PLUGINS-SPEC
   [8.15](PLUGINS-SPEC.md#815-the-rig-is-settings-sources-deliver-frames-draft), step 0). The camera's report
@@ -640,7 +641,7 @@ like any measure, whether following is on or not.
   height from where it started (switched on, or the last Center eye), it pauses and says so: a
   guard against following something that isn't the pupil ([D369](../decisions/369-following-pauses-past-the-roi-size.md)).
 - **How it moves:** through the same settings as the arrows and Center eye
-  (`source.<name>.camera<N>.roi.x|y`), so every move is logged in the recording like any change
+  (`<the source's address>camera<N>.roi.x|y`), so every move is logged in the recording like any change
   ([SPEC 13.4](SPEC.md#134-applying-and-logging-changes)), besides each frame's own position. Only
   the position moves, never the size: the frame rate and the video's size stay the same.
 - **No cost per frame worth measuring:** the center is a few multiplications per sample; following
@@ -1513,7 +1514,7 @@ ANALYSIS STEPS
 - **Rig,** one group, as Settings, Rig has it: the source's own settings first, under its name;
   then a block per camera, titled with what it sees and its sensor: what it sees
   (`rig.camera<N>.sees`), the region of each eye it sees (`eyes.<eye>.*`), and the source's settings
-  for that camera (`source.<name>.camera<N>.*`, the naming every camera source uses,
+  for that camera (`<the source's address>camera<N>.*`, the naming every camera source uses,
   [5.2](#52-cameras-view)). Last in the block, **Place and lens:** the camera's rig numbers
   (`rig.camera<N>.*`: what it's fixed to, the mirror, its place, the lens), as in its card in Rig.
   Then **Lights** (the lights and what they're fixed to, `rig.lights` (how many) and `rig.light<N>.*` (each with its place, yaw, pitch and beam), `rig.lights_fixed_to`; where
@@ -1575,7 +1576,7 @@ Settings view follows.
   webcam (0, 1, 2), which monitor, a random seed. Nobody drags a slider to find port 9010, and the
   number next to one isn't "a bit more" of it. These are declared as typed (`ParamDesc::typed`) and
   shown as a box to type in, with − and + at its ends as a slider has them. So far: `remote.port`,
-  `source.webcam.camera0.device`, `rig.screen.monitor`, the rendered eyes' `iris_seed`; a
+  `source.cameras.webcam.camera0.device`, `rig.screen.monitor`, the rendered eyes' `iris_seed`; a
   component's own are declared the same way as they come. A number without a range is a box
   already.
 - **Named values:** a setting can name a value that means something special, shown as words in
@@ -1650,20 +1651,20 @@ Settings view follows.
 | Group | Parts | Kind |
 |---|---|---|
 | `eyes.<eye>` | `x`, `y`, `width`, `height` | rectangle; all 0: automatic |
-| `source.<name>.camera<N>.roi` (synthetic, rendered, Spinnaker) | `x`, `y`, `width`, `height` | rectangle in the sensor; x and y −1: centered, width and height 0: the whole sensor, where the source offers them |
-| `source.<name>.camera<N>.size` (webcam) | `width`, `height` | size; default 1280 × 720 (below) |
-| `source.rendered` | `width`, `height` (the sensor of a camera whose rig gives none) | size |
+| `<the source's address>camera<N>.roi` (synthetic, rendered, Spinnaker) | `x`, `y`, `width`, `height` | rectangle in the sensor; x and y −1: centered, width and height 0: the whole sensor, where the source offers them |
+| `<the source's address>camera<N>.size` (webcam) | `width`, `height` | size; default 1280 × 720 (below) |
+| `source.cameras.rendered` | `width`, `height` (the sensor of a camera whose rig gives none) | size |
 | `pipeline.sam.head.skin` | `opening_width`, `opening_height` | size |
 | `rig.camera<N>` | `principal_x`, `principal_y` | point |
 | `rig.camera<N>` | `x`, `y`, `z`, `yaw`, `pitch`, `roll` | place (the pose) |
-| `source.varjo.simulated` | `rest_yaw`, `rest_pitch`, `rest_roll` | angles |
+| `source.varjo.cameras.simulated` | `rest_yaw`, `rest_pitch`, `rest_roll` | angles |
 | `pipeline.glints.blob` | `min_area`, `max_area` | range |
 | the blinks step (`events.blinks.status`) | `min_duration`, `max_duration` | range |
 
 Most groups have a path of their own, which `settings.reset` and
-`settings.begin_edit` take: `source.webcam.size`, `source.rendered.sensor`, `pipeline.sam.head.skin.opening`,
+`settings.begin_edit` take: `source.cameras.webcam.size`, `source.cameras.rendered.sensor`, `pipeline.sam.head.skin.opening`,
 `rig.camera<N>.principal` and `.place`,
-`source.varjo.simulated.rest`, and the glints' and blinks' ranges under their step
+`source.varjo.cameras.simulated.rest`, and the glints' and blinks' ranges under their step
 (`…area`, `…duration`); `eyes.<eye>` and the ROIs are as in the table.
 
 **The pupil's size as two radii:** `pipeline.pupil.min_radius` (mm at the eye, as the globe in view scales it), default 0.1788 (4 px at 0.0447 mm a pixel). The pupil stages

@@ -426,7 +426,7 @@ std::vector<std::string> record_components(const Json& record) {
 using Declared = std::map<std::string, std::pair<std::vector<std::string>, std::vector<std::string>>>;
 Declared declared_components() {
   Declared declared;
-  for (const auto& d : describe_components()) {
+  for (const auto& d : describe_steps()) {  // a record's components and a pipeline's are steps: no source is asked
     auto& [ins, outs] = declared[d.value("id", "")];
     for (const auto& i : d.value("inputs", Json::array())) ins.push_back(i.value("id", ""));
     for (const auto& o : d.value("outputs", Json::array())) outs.push_back(o.value("id", ""));

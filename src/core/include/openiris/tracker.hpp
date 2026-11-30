@@ -210,8 +210,10 @@ class Tracker {
   CommandRegistry& commands() { return commands_; }
   [[nodiscard]] State state() const { return states_.state(); }
 
-  /// Replaces the frame source (only while idle). Declares its settings. A file playing in place of
-  /// the cameras (open_videos, open_file) closes: this chooses the profile's cameras.
+  /// Replaces the frame source (only while idle). Declares its settings, under the address its ID gives: a source its
+  /// registry made (SourceRegistry::create) was told its ID, and one made by hand is told the ID it is registered under
+  /// first (SourceRegistry::tell); one with no ID is refused. A file playing in place of the cameras (open_videos,
+  /// open_file) closes: this chooses the profile's cameras.
   void use_source(FrameSourcePtr source);
   [[nodiscard]] FrameSource* source() { return source_.get(); }
 
@@ -229,7 +231,7 @@ class Tracker {
   /// Back to the profile's cameras, with its camera views, eye regions and models.
   void close_playback();
   /// What plays in place of the cameras: null, or {"kind": "videos", "recording" or a file reader's
-  /// name ("omlab"), "files" or "folder", "session" and "title", "reprocessing"}.
+  /// ID ("omlab.cameras"), "files" or "folder", "session" and "title", "reprocessing"}.
   [[nodiscard]] Json playback() const;
   /// Reprocesses from start to end into a new session (SPEC 16.5): {"path"} or {"files"} (or
   /// what's open), "name" (default "reprocessed"), "as_recorded", "profile" (loaded first).
@@ -546,11 +548,9 @@ class Tracker {
 
  private:
   void register_commands();
-  /// source.<name> for each source plugins give, not added yet (at start, and when one is turned on).
-  void add_source_commands();
   // Playback (SPEC 16): what replaces the cameras, and what it set aside of the profile.
   struct PlaybackState {
-    std::string kind;  // "videos", "recording", or a file reader's name (SPEC 16.8)
+    std::string kind;  // "videos", "recording", or a file reader's ID ("omlab.cameras", SPEC 16.8)
     std::string title;  // for people: "OpenIris recording", "OMLab Mobile recording"
     std::vector<std::string> files;
     std::string folder;
@@ -609,8 +609,6 @@ class Tracker {
   /// On the live thread: the recording's models and events up to this position (SPEC 16.2).
   void replay_to(std::int64_t position, bool jumped);
   void set_source_spec(Json spec);
-  /// Sets the webcam settings from a source spec or command ("index", "width", "height", "fps").
-  void apply_webcam_params(const Json& p);
   /// The source `spec` names, with `cameras` cameras (the rig's count, PLUGINS-SPEC 8.15; 0: the type's own). Refuses a count the type
   /// can't have, with the reason; opens no device.
   [[nodiscard]] FrameSourcePtr make_source(const Json& spec, int cameras) const;
@@ -752,7 +750,7 @@ class Tracker {
   // Pools replaced by start() while some of their frames were still held (e.g. by the UI): kept
   // until every frame is back, so a FrameRef never outlives its memory.
   std::vector<std::unique_ptr<FramePool>> retired_pools_;
-  Json source_spec_ = Json{{"type", "synthetic"}};  // how the source was chosen, for profiles
+  Json source_spec_ = Json{{"type", kDefaultSource}};  // how the source was chosen, for profiles
   Json pipeline_config_ = Json{{"frameset", Json::array()}, {"eye", {"oi.pupil_approx.blob", "oi.glints.blob", "oi.pupil.centroid"}}};
   // Each list's steps, parallel to what runs them (frameset_stages_, pipelines_, calibrations_,
   // analysis_): set by make_*, put in run order by declare_plugins.

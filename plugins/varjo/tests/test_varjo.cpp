@@ -144,8 +144,8 @@ struct Collector {
 /// A tracker on the simulated headset, which gives the head and Varjo's gaze itself (no
 /// calibration, no whole-frame steps).
 void simulated_headset(Tracker& t) {
-  t.commands().invoke("source.varjo");
-  REQUIRE(t.settings().set("source.varjo.input", std::string("simulated")).empty());
+  t.commands().invoke("source.set", {{"type", "varjo.cameras"}});
+  REQUIRE(t.settings().set("source.varjo.cameras.input", std::string("simulated")).empty());
   t.commands().invoke("pipeline.set", {{"frameset", Json::array()}, {"eye", {"oi.pupil_approx.blob", "oi.pupil.centroid"}}});
 }
 
@@ -287,10 +287,10 @@ TEST_CASE("varjo: the frame record keeps each frame's pose, and forgets a run on
 
 TEST_CASE("varjo: the plugin gives the source, which gives the head and Varjo's gaze; without the SDK, Start says so") {
   Tracker t;
-  REQUIRE(SourceRegistry::instance().plugin_of("varjo") == "varjo");
+  REQUIRE(SourceRegistry::instance().plugin_of("varjo.cameras") == "varjo");
   // No steps of its own (VARJO-SPEC 10): the source gives what came with each frame.
-  for (const auto& s : FrameSetStageRegistry::instance().all()) CHECK(s.id.find("varjo") == std::string::npos);
-  t.commands().invoke("source.varjo");
+  for (const auto& s : FrameSetStageRegistry::instance().all()) CHECK(s.id.find("varjo.cameras") == std::string::npos);
+  t.commands().invoke("source.set", {{"type", "varjo.cameras"}});
   REQUIRE(t.source()->cameras().size() == 2);
   REQUIRE(t.source()->cameras()[0].width == 640);
   auto gives = [&] {
@@ -308,10 +308,10 @@ TEST_CASE("varjo: the plugin gives the source, which gives the head and Varjo's 
     const Json listing = t.commands().invoke("pipeline.list");
     REQUIRE(listing["order"][0] == "source");  // the first producer (PLUGINS-SPEC 9.1)
     CHECK(listing["steps"]["source"]["list"] == "source");
-    CHECK(listing["steps"]["source"]["component"] == "varjo");
+    CHECK(listing["steps"]["source"]["component"] == "varjo.cameras");
   }
   // Varjo's gaze off: the source doesn't give it (at the next build of the pipeline: Start).
-  REQUIRE(t.settings().set("source.varjo.gaze", false).empty());
+  REQUIRE(t.settings().set("source.varjo.cameras.gaze", false).empty());
   t.commands().invoke("pipeline.set", {{"frameset", Json::array()}});
   {
     const auto ids = gives();
@@ -319,7 +319,7 @@ TEST_CASE("varjo: the plugin gives the source, which gives the head and Varjo's 
     CHECK_FALSE(has(ids, "varjo/eye"));
     CHECK_FALSE(has(ids, "varjo/pupil"));
   }
-  REQUIRE(t.settings().set("source.varjo.gaze", true).empty());
+  REQUIRE(t.settings().set("source.varjo.cameras.gaze", true).empty());
   if (!varjo::headset_supported()) {
     // The headset (the default): choosing it opens nothing; starting says what's missing.
     try {
@@ -336,7 +336,7 @@ TEST_CASE("varjo: the plugin gives the source, which gives the head and Varjo's 
 
 TEST_CASE("varjo: a headset has two cameras, and a rig of another count is refused (PLUGINS-SPEC 8.15)") {
   Tracker t;
-  t.commands().invoke("source.varjo");
+  t.commands().invoke("source.set", {{"type", "varjo.cameras"}});
   CHECK(t.source()->cameras().size() == 2);
   CHECK_THROWS_WITH(t.commands().invoke("settings.set", {{"path", "rig.cameras"}, {"value", 3}}), Catch::Matchers::ContainsSubstring("exactly 2 cameras"));
   CHECK_THROWS_WITH(t.commands().invoke("settings.set", {{"path", "rig.cameras"}, {"value", 1}}), Catch::Matchers::ContainsSubstring("exactly 2 cameras"));
@@ -352,7 +352,7 @@ TEST_CASE("varjo: each frame's head pose is that frame's own, and Varjo's gaze i
   simulated_headset(t);
   // A head turning fast (yaw up to 40 x 2π x 0.23 = 58°/s): a frame early or late would be off by
   // up to 0.3°, far more than the 1e-9° allowed below.
-  REQUIRE(t.settings().set("source.varjo.simulated.head", 40.0).empty());
+  REQUIRE(t.settings().set("source.varjo.cameras.simulated.head", 40.0).empty());
   Collector c(t);
   t.start(Pacing::AsFastAsPossible);
   REQUIRE(wait_for([&] { return c.size() >= 600; }, 60.0));
@@ -398,7 +398,7 @@ TEST_CASE("varjo: the head step reads the head from the source; with synthetic e
   CHECK(listing["steps"]["oi.head.sensor"]["inputs"]["oi/head/tracker_pose"]["from"] == "source");
   // Synthetic eyes give no head: the head step still runs (everything it reads is optional), and
   // with no tracker, it gives no head.
-  t.commands().invoke("source.synthetic");
+  t.commands().invoke("source.set", {{"type", "oi.cameras.synthetic"}});
   INFO(Json(t.plugin_problems()).dump());
   CHECK(t.plugin_problems().empty());
 }
@@ -434,10 +434,10 @@ TEST_CASE("varjo: the calibration's one target takes the head's zero; the head i
   // Varjo's tracking space, held still while the zero is taken, then moves.
   Tracker t;
   REQUIRE(t.load_profile("Varjo headset (simulated)").empty());
-  REQUIRE(t.settings().set("source.varjo.simulated.rest_yaw", 40.0).empty());
-  REQUIRE(t.settings().set("source.varjo.simulated.rest_pitch", 10.0).empty());
-  REQUIRE(t.settings().set("source.varjo.simulated.rest_roll", 5.0).empty());
-  REQUIRE(t.settings().set("source.varjo.simulated.head", 0.0).empty());
+  REQUIRE(t.settings().set("source.varjo.cameras.simulated.rest_yaw", 40.0).empty());
+  REQUIRE(t.settings().set("source.varjo.cameras.simulated.rest_pitch", 10.0).empty());
+  REQUIRE(t.settings().set("source.varjo.cameras.simulated.rest_roll", 5.0).empty());
+  REQUIRE(t.settings().set("source.varjo.cameras.simulated.head", 0.0).empty());
   Collector c(t);
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 50; }, 10.0));
@@ -452,7 +452,7 @@ TEST_CASE("varjo: the calibration's one target takes the head's zero; the head i
   REQUIRE(t.models().get("oi/eye/model"));  // the eyes placed by the same run
 
   // Now the head moves around its rest posture: in the world, its turn from the heading at rest.
-  REQUIRE(t.settings().set("source.varjo.simulated.head", 25.0).empty());
+  REQUIRE(t.settings().set("source.varjo.cameras.simulated.head", 25.0).empty());
   (void)c.take();
   REQUIRE(wait_for([&] { return c.size() >= 300; }, 10.0));
   t.commands().invoke("tracking.stop");
@@ -559,7 +559,7 @@ TEST_CASE("varjo: a recording gives the head and Varjo's gaze back, frame by fra
     REQUIRE(t.plugin_problems().empty());
     const Json listing = t.commands().invoke("pipeline.list");
     REQUIRE(listing["order"][0] == "source");
-    CHECK(listing["steps"]["source"]["component"] == "recording");
+    CHECK(listing["steps"]["source"]["component"] == "oi.cameras.recording");
     CHECK(listing["steps"]["oi.head.sensor"]["inputs"]["oi/head/tracker_pose"]["from"] == "source");
   }
   const std::string out = t.commands().invoke("processing.run", Json::object()).at("folder").get<std::string>();

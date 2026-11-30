@@ -24,7 +24,7 @@ from openiris2 import OpenIris  # noqa: E402
 port, out = int(sys.argv[1]), sys.argv[2]
 
 with OpenIris("127.0.0.1", port) as oi:
-    oi.call("settings.set", path="source.synthetic.frame_rate", value=100)
+    oi.call("settings.set", path="source.cameras.synthetic.frame_rate", value=100)
     oi.call("tracking.start")
     time.sleep(1)
     folder = oi.call("recording.start", name="session")["folder"]

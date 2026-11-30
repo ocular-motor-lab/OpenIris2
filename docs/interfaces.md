@@ -53,7 +53,7 @@ spaces. A stable item promises these:
 |---|---|
 | Command | its name, each state it is allowed in, whether it is a query (`command  tracking.start  state  idle`) |
 | Setting | its name, type, units, each choice, and whether it is per eye (stored as `<name>.left` and `<name>.right`); not its default, range or help: a default may change, and the release notes say when |
-| Component | its ID, kind, each output it reads and each it gives (`component  oi.pupil.centroid  provides  oi/pupil/center`); its settings are settings |
+| Component | its ID, kind, each output it reads and each it gives (`component  oi.pupil.centroid  provides  oi/pupil/center`); its settings are settings. A source and a file reader are components too, of the kind `source` (`oi.cameras.webcam`, [PLUGINS-SPEC 25.6](spec/PLUGINS-SPEC.md#256-sources)), all changing |
 | Output | its ID, kind and scope, and each field's type, units, allowed values and size (`output  oi/pupil/center  field  center  point  px`); the definition's words (what it means, its signs) are promised with them, not that a build or a recording has it |
 | Format | the recording's text files: the key of their version integer and the file it is in (`format  recording  version_key  openiris2_recording`), not the number: it rises for a break (rule 2) and the key stays |
 
@@ -90,7 +90,7 @@ reply's `version`, `schema` and `editing` are the interface's and may change.
 `deg`, `deg/s`, `s`, `ms`, `Hz`, `dB`, `MB`, `gray level`, `per minute`, `×`, or none (a count, a fraction, a choice), spelled so. Every duration and window is
 in `s`, except exposure and `live_spin`, which are in `ms`. A size that describes a thing at the eye is in `mm`, as the globe in view
 scales it (the head's pose, the calibration's, the slip's); an image filter's kernel (`pipeline.pupil.blur`, `pipeline.glints.blob.blur`,
-`pipeline.dpi.p4.blob.blur`, `source.rendered.blur`) is in `px`, a pixel being what suppresses sensor noise. An angle is in `deg`. See
+`pipeline.dpi.p4.blob.blur`, `source.cameras.rendered.blur`) is in `px`, a pixel being what suppresses sensor noise. An angle is in `deg`. See
 [SPEC 9](spec/SPEC.md#9-coordinate-conventions) and
 [D523](decisions/523-settings-units-seconds-mm-at-the-eye-px-for-filters.md); an output's units and signs are per column
 ([outputs README](outputs/README.md#units-and-signs)).
@@ -144,7 +144,7 @@ text, in `promised.txt` as `format  recording.<file>`); the rest of each file st
 | Surface | Version | Spec | User doc | Mark | Fixture |
 |---|---|---|---|---|---|
 | Calibration record `<name>_calibration.json` | `openiris2-calibration` 8 (`calibration_file.cpp`; any other is refused; 7 named outputs before an ID had its family (`oi/eye/model`: the models, the steps' inputs), [D545](decisions/545-every-id-has-three-parts-who-family-what.md); 6 also named components and their settings before an ID had three parts; 5 also had the earlier frame) | [PLUGINS-SPEC 8.7](spec/PLUGINS-SPEC.md#87-the-calibration-record) | [The recording folder](manual/user/recording-folder.md#the-calibration), [file-formats.md](file-formats.md#the-calibration-record-json) | changing (the rig keys wait for #72, #73) | #63 |
-| Profile (`openiris2_profile`): the source, the step lists, the settings by path | `openiris2_profile` 4 (required when a profile loads; a profile of another version is refused; 3 named outputs before an ID had its family, in the steps' `inputs` and the record list, [D545](decisions/545-every-id-has-three-parts-who-family-what.md); 2 also named components and their settings before an ID had three parts; 1 also had its rig in the earlier frame) | [SPEC 13.1](spec/SPEC.md#131-profiles) | not written yet | changing (the rig keys wait for #72, #73; the step lists are candidates, #92) | #63 |
+| Profile (`openiris2_profile`): the source, the step lists, the settings by path | `openiris2_profile` 5 (required when a profile loads; a profile of another version is refused; 4 named its source by a name of its own, with the source's settings at `source.<that name>.`, before a source was a component, [D545](decisions/545-every-id-has-three-parts-who-family-what.md); 3 also named outputs before an ID had its family, in the steps' `inputs` and the record list; 2 also named components and their settings before an ID had three parts; 1 also had its rig in the earlier frame) | [SPEC 13.1](spec/SPEC.md#131-profiles) | not written yet | changing (the rig keys wait for #72, #73; the step lists are candidates, #92) | #63 |
 | Settings file of `settings.save` and `settings.load` | `openiris2_settings` 1 (a file of another version is refused; a bare map of values, a profile's `settings`, loads too and has none) | [SPEC 13.1](spec/SPEC.md#131-profiles) | [remote.md](remote.md#json-rpc-over-tcp) | changing | #63 |
 | Eye model database `populations/*.json`, and a plugin's | `openiris2_eye_models` 2 (version 1 is refused) | [PLUGINS-SPEC 8.5.4](spec/PLUGINS-SPEC.md) | [populations/README.md](../populations/README.md) | changing | #63 |
 

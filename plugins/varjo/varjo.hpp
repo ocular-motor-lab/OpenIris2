@@ -1,7 +1,7 @@
 // Varjo headsets (docs/spec/VARJO-SPEC.md): the headset's eye cameras as a source, which also gives
 // the head's pose that comes with each of their frames, and Varjo's own gaze beside OpenIris's.
 //
-// The source ("varjo") delivers the images, and gives the pose and Varjo's gaze as outputs of its
+// The source ("varjo.cameras") delivers the images, and gives the pose and Varjo's gaze as outputs of its
 // own (VARJO-SPEC 10, PLUGINS-SPEC 9.1): what came with each frame goes into the source's frame
 // record before the frame is delivered, and the source writes it into the frame's sample, found by
 // the frame's number.
@@ -145,8 +145,8 @@ struct Look {
 
 /// True when this build drives a real headset (Varjo's SDK was found).
 [[nodiscard]] bool headset_supported();
-/// The source "varjo": the headset's eye cameras, or the simulated headset
-/// (source.varjo.input), with the head's pose and Varjo's gaze as its own outputs. Opens nothing
+/// The source "varjo.cameras": the headset's eye cameras, or the simulated headset
+/// (source.varjo.cameras.input), with the head's pose and Varjo's gaze as its own outputs. Opens nothing
 /// until tracking starts.
 FrameSourcePtr make_source();
 

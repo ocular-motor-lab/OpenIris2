@@ -265,7 +265,7 @@ TEST_CASE("live analysis: the tracker reports saccades as events while tracking,
   Tracker t;
   test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   REQUIRE(t.analysis_config().size() == 2);
-  t.settings().set("source.synthetic.frame_rate", 500.0);
+  t.settings().set("source.cameras.synthetic.frame_rate", 500.0);
   // The synthetic eyes' rig: 150 px per unit sine of an average eye (10.4 mm): 0.0693 mm per pixel.
   t.settings().set(kThreshold, kSyntheticThreshold);
   t.start();

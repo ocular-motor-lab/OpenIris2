@@ -69,7 +69,6 @@ class LatencySimulationSource : public FrameSource {
   explicit LatencySimulationSource(LatencySimulation sim = {});
   ~LatencySimulationSource() override;
 
-  [[nodiscard]] std::string name() const override { return "latency simulation"; }
   [[nodiscard]] std::vector<CameraInfo> cameras() const override;
   [[nodiscard]] Capabilities capabilities() const override;
   [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override;

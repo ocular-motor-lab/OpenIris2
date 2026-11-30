@@ -142,7 +142,7 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
     where.setup = std::string(c.setup) == "desk" ? RenderedSetup::Desk : RenderedSetup::Goggles;
     test::use_rig_of(t, RenderedEyeSource(where));  // the rig is the profile's: the setup's cameras and lights, by hand
     for (const int cam : {0, 1}) REQUIRE(oi::test::window_about_eye(t, where, cam));
-    set(t, "source.rendered.frame_rate", 30.0);  // half the profile's: half the rendering, the same checks
+    set(t, "source.cameras.rendered.frame_rate", 30.0);  // half the profile's: half the rendering, the same checks
     (void)t.add_step("oi.head.slip");  // the slip estimator, before the eyes, from the frames before (PLUGINS-SPEC 8.12 part 4)
     // The desk is a head-fixed setup: its head step (PLUGINS-SPEC 8.12 part 4, decision 17). The
     // goggles, with no sensor, have none.
@@ -166,11 +166,11 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
     // swings again, and gaze turns kappa by the torsion measured: after the move 0.33° with the pupil,
     // 0.08° with the vector, 0.09° on the desk (with no torsion measured, 0.42, 0.29 and 0.14°).
     const double swing = source->params().torsion;
-    set(t, "source.rendered.torsion", 0.0);
+    set(t, "source.cameras.rendered.torsion", 0.0);
     t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "grid"}});
     REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 120.0));
     REQUIRE(t.calibration_status()["result"]["ok"] == true);
-    set(t, "source.rendered.torsion", swing);
+    set(t, "source.cameras.rendered.torsion", swing);
     REQUIRE(t.models().get("oi/torsion/reference"));
     const auto model = t.models().get("oi/eye/model");
     REQUIRE(model);
@@ -195,9 +195,9 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
     // Then 2 mm to the left, 1.5 mm down and rolled 2° (right ear down): a head drifting in a chin
     // rest, goggles slipping.
     const RenderedEyeParams before = source->params();
-    set(t, "source.rendered.head_y", -2.0);  // 2 mm to the left
-    set(t, "source.rendered.head_z", 1.5);   // 1.5 mm down
-    set(t, "source.rendered.head_roll", 2.0);
+    set(t, "source.cameras.rendered.head_y", -2.0);  // 2 mm to the left
+    set(t, "source.cameras.rendered.head_z", 1.5);   // 1.5 mm down
+    set(t, "source.cameras.rendered.head_roll", 2.0);
     const RenderedEyeParams after = source->params();
     set(t, "pipeline.head.slip.range", 5.0);  // within 5 mm
     REQUIRE(oi::test::wait_frame_time(t, 1.3));

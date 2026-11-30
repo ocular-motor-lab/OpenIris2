@@ -63,29 +63,30 @@ int main(int argc, char** argv) {
   }
   try {
     Tracker t;  // loads the plugins
-    if (!SourceRegistry::instance().find("spinnaker").has_value()) {
-      std::fprintf(stderr, "no Spinnaker: the spinnaker plugin isn't loaded%s\n", plugins_not_loaded_note("spinnaker").c_str());
+    const Json type = {{"type", "spinnaker.cameras"}};
+    if (!SourceRegistry::instance().find("spinnaker.cameras").has_value()) {
+      std::fprintf(stderr, "no Spinnaker: the spinnaker plugin isn't loaded%s\n", plugins_not_loaded_note("spinnaker.cameras").c_str());
       return 1;
     }
-    const Json found = t.commands().invoke("spinnaker.list").value("devices", Json::array());
+    const Json found = t.commands().invoke("source.devices", type).value("devices", Json::array());
     std::printf("%zu Spinnaker camera(s):\n", found.size());
     for (const auto& c : found) {
       std::printf("  %s, serial %s\n", c.value("model", "").c_str(), c.value("serial", "").c_str());
     }
     if (found.empty()) return 1;
-    t.commands().invoke("source.spinnaker");
+    t.commands().invoke("source.set", type);
     auto set = [&](const std::string& path, const Json& v) { t.commands().invoke("settings.set", {{"path", path}, {"value", v}}); };
     const int n = cameras > 0 ? cameras : std::min(static_cast<int>(found.size()), spinnaker::kMaxSpinCameras);
     set("rig.cameras", n);
-    if (leader >= 0) set("source.spinnaker.leader", "camera " + std::to_string(leader));
-    if (rate > 0) set("source.spinnaker.frame_rate", rate);
+    if (leader >= 0) set("source.spinnaker.cameras.leader", "camera " + std::to_string(leader));
+    if (rate > 0) set("source.spinnaker.cameras.frame_rate", rate);
     for (int c = 0; c < n; ++c) {
-      const std::string p = "source.spinnaker.camera" + std::to_string(c) + ".roi.";
+      const std::string p = "source.spinnaker.cameras.camera" + std::to_string(c) + ".roi.";
       if (width > 0) set(p + "width", width);
       if (height > 0) set(p + "height", height);
     }
     if (!record.empty()) set("recording.folder", record);
-    const std::string leader_name = t.commands().invoke("settings.get", {{"path", "source.spinnaker.leader"}}).get<std::string>();
+    const std::string leader_name = t.commands().invoke("settings.get", {{"path", "source.spinnaker.cameras.leader"}}).get<std::string>();
     const int lead = spinnaker::leader_index(leader_name, n);
     t.commands().invoke("tracking.start");
     if (!record.empty()) t.commands().invoke("recording.start", {{"name", "spinnaker_check"}});

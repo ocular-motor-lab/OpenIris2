@@ -16,6 +16,7 @@
 
 #include "openiris/clock.hpp"
 #include "openiris/tracker.hpp"
+#include "test_family.hpp"
 
 using namespace oi;
 
@@ -34,7 +35,6 @@ namespace {
 class EpochSource : public FrameSource {
  public:
   explicit EpochSource(double skew_constant, double skew_jitter) : skew_constant_(skew_constant), skew_jitter_(skew_jitter) {}
-  [[nodiscard]] std::string name() const override { return "epochs"; }
   [[nodiscard]] std::vector<CameraInfo> cameras() const override {
     return {{"camera 0", FrameRole::Eye, 64, 48, 200.0}, {"camera 1", FrameRole::Eye, 64, 48, 200.0}};
   }
@@ -84,7 +84,7 @@ struct Seen {
 
 TEST_CASE("a sample's time is the mean of its cameras' own times from the first set: epochs and a constant skew cancel", "[realtime]") {
   Tracker t;
-  auto source = std::make_unique<EpochSource>(0.0004, 0.0003);  // 0.4 ms apart, and a jitter of ±0.3 ms from frame to frame
+  auto source = test_source("epochs", std::make_unique<EpochSource>(0.0004, 0.0003));  // 0.4 ms apart, and a jitter of ±0.3 ms from frame to frame
   const EpochSource* src = source.get();
   t.use_source(std::move(source));
   std::mutex m;
@@ -115,7 +115,7 @@ TEST_CASE("the engine says when the frames of a set were taken more than a frame
   Tracker t;
   // The second camera's frames 8 ms before or after the first's, alternately: up to 16 ms (three periods) apart from set to set. (A
   // constant skew is not seen: it is zeroed away, the same for every set.)
-  auto source = std::make_unique<EpochSource>(0.0, 0.008);
+  auto source = test_source("epochs", std::make_unique<EpochSource>(0.0, 0.008));
   const EpochSource* src = source.get();
   t.use_source(std::move(source));
   std::mutex m;
@@ -145,7 +145,7 @@ TEST_CASE("the engine says when the frames of a set were taken more than a frame
 
 TEST_CASE("an event has its time in the set time and its frame set's number: a mark takes the newest sample's, and finds its row", "[realtime]") {
   Tracker t;
-  t.use_source(std::make_unique<EpochSource>(0.0004, 0.0003));
+  t.use_source(test_source("epochs", std::make_unique<EpochSource>(0.0004, 0.0003)));
   std::mutex m;
   std::map<std::uint64_t, double> time_of;  // each sample's time, by its frame set
   t.on_sample([&](const SampleRef& s) {
@@ -223,7 +223,7 @@ TEST_CASE("the engine's clock against the set time: a line through the least del
 
 TEST_CASE("the engine's clock against the set time is in status, and a set's time lands on its arrival", "[realtime]") {
   Tracker t;
-  t.use_source(std::make_unique<EpochSource>(0.0004, 0.0003));
+  t.use_source(test_source("epochs", std::make_unique<EpochSource>(0.0004, 0.0003)));
   std::mutex m;
   std::vector<std::pair<double, double>> sets;  // each sample's time and arrival
   t.on_sample([&](const SampleRef& s) {

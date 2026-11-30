@@ -155,7 +155,7 @@ module and are listed with the built-in profiles while it's on
 **"DPI binocular rig"**, for a real rig:
 
 - **Source:** Teledyne cameras (Spinnaker), 500 Hz, one camera per eye (Ryan's "Spinnaker Dual
-  Camera"). Which camera is which eye: `source.spinnaker.camera0.serial` and `camera1.serial`
+  Camera"). Which camera is which eye: `source.spinnaker.cameras.camera0.serial` and `camera1.serial`
   (empty: the order Spinnaker lists them); set them and save the profile under your own name.
 - **Pipeline:** `oi.head.fixed` before the eyes; `oi.pupil_approx.blob` → `oi.glints.blob` → `oi.pupil.centroid` →
   `dpi.p4.blob`. The slip's steps (`dpi.eye.center`, `oi.head.slip`, the slip estimator) are there to add, off by default.
@@ -166,7 +166,7 @@ module and are listed with the built-in profiles while it's on
 - **Monitor:** P4 − P1 (`dpi/p4/minus_p1`) and the pupil.
 
 **"Synthetic DPI rig (basic)"**, to try the pipeline without a rig: the synthetic eyes with P4 turned on
-(`source.synthetic.p4`), at 500 Hz. The synthetic eye's glint is P1; P4 is a dim spot near the
+(`source.cameras.synthetic.p4`), at 500 Hz. The synthetic eye's glint is P1; P4 is a dim spot near the
 pupil's center that moves almost as much as the pupil, while P1 moves half as much, so P4 − P1
 follows the eye's rotation (the synthetic eyes don't shift). The eyes are small (pupil radius 28 px, spots
 about 3 px across, 25 px apart), so the profile sets smaller values than Ryan's: search radius

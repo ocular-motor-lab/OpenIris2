@@ -310,7 +310,7 @@ of the exposure, bit i for line i (Teledyne cameras; line 0 is free for a sync s
 [hardware.md](hardware.md)), or -1 if the camera doesn't report them.
 
 `exposure_ms` and `gain_db` are what the camera **actually used** for the frame: its exposure time in
-milliseconds and its gain in dB, **not what was asked** (the profile's `source.<name>.camera<N>.exposure`
+milliseconds and its gain in dB, **not what was asked** (the profile's `source.<the source's ID without oi>.camera<N>.exposure`
 and `.gain` stay what was requested; a camera cuts a request to its range, its steps and the frame
 rate). The same as a frame's region (`roi_x`, `roi_y`, `width`, `height`) is what the camera sent,
 whatever was asked for. **`NaN` is written where the camera can't say**, as in the samples file; never

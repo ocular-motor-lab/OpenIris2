@@ -13,6 +13,7 @@
 #include "openiris/synthetic.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/video_source.hpp"
+#include "test_family.hpp"
 
 using namespace oi;
 
@@ -31,11 +32,10 @@ bool declared(const Settings& s, const std::string& path) { return s.index_of(pa
 /// A source with a serial number of its own, as Spinnaker's: the standards and one extra.
 class SerialCameras : public FrameSource {
  public:
-  [[nodiscard]] std::string name() const override { return "serialcam"; }
   [[nodiscard]] std::vector<CameraInfo> cameras() const override { return {{"A", FrameRole::Eye, 64, 48, 100.0}, {"B", FrameRole::Eye, 64, 48, 100.0}}; }
   [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override { return {EyeRegion{0, {}, {}}, EyeRegion{1, {}, {}}}; }
   void declare_settings(Settings& s) override {
-    for (int c = 0; c < 2; ++c) s.declare_text(camera_setting_path("serialcam", c, "serial"), "", "Serial number.");
+    for (int c = 0; c < 2; ++c) s.declare_text(camera_setting_path(id(), c, "serial"), "", "Serial number.");
   }
   [[nodiscard]] std::optional<CameraControls> camera_controls(int camera) const override {
     if (camera < 0 || camera >= 2) return std::nullopt;
@@ -52,9 +52,9 @@ TEST_CASE("a source declares the standards it offers, under the same names, and 
   SECTION("synthetic eyes: a window, exposure and gain for each of two cameras, and a frame rate") {
     Settings s;
     SyntheticEyeSource source;
-    declare_source_settings(s, source);
+    declare_source_settings(s, told("oi.cameras.synthetic", source));
     for (int c = 0; c < 2; ++c) {
-      const std::string p = "source.synthetic.camera" + std::to_string(c) + ".";
+      const std::string p = "source.cameras.synthetic.camera" + std::to_string(c) + ".";
       CHECK(find(s, p + "roi.x").standard == "camera.roi.x");
       CHECK(find(s, p + "roi.width").standard == "camera.roi.width");
       CHECK(find(s, p + "exposure").standard == "camera.exposure");
@@ -66,62 +66,62 @@ TEST_CASE("a source declares the standards it offers, under the same names, and 
       CHECK_FALSE(declared(s, p + "device"));  // a drawn camera has no device to name
       CHECK_FALSE(declared(s, p + "size.width"));
     }
-    CHECK_FALSE(declared(s, "source.synthetic.camera2.exposure"));
-    CHECK(find(s, "source.synthetic.frame_rate").standard == "source.frame_rate");
-    CHECK(find(s, "source.synthetic.noise").standard.empty());  // an extra
-    CHECK(s.mark_of("source.synthetic.noise") == Mark::Changing);
+    CHECK_FALSE(declared(s, "source.cameras.synthetic.camera2.exposure"));
+    CHECK(find(s, "source.cameras.synthetic.frame_rate").standard == "source.frame_rate");
+    CHECK(find(s, "source.cameras.synthetic.noise").standard.empty());  // an extra
+    CHECK(s.mark_of("source.cameras.synthetic.noise") == Mark::Changing);
   }
   SECTION("the rendered eyes: the same names, other limits") {
     Settings synthetic, rendered;
     SyntheticEyeSource a;
     RenderedEyeSource b;
-    declare_source_settings(synthetic, a);
-    declare_source_settings(rendered, b);
-    const auto x = find(synthetic, "source.synthetic.camera0.exposure");
-    const auto y = find(rendered, "source.rendered.camera0.exposure");
+    declare_source_settings(synthetic, told("oi.cameras.synthetic", a));
+    declare_source_settings(rendered, told("oi.cameras.rendered", b));
+    const auto x = find(synthetic, "source.cameras.synthetic.camera0.exposure");
+    const auto y = find(rendered, "source.cameras.rendered.camera0.exposure");
     CHECK(x.standard == y.standard);
     CHECK(x.type == y.type);
     CHECK(x.units == y.units);
-    CHECK(declared(rendered, "source.rendered.camera7.gain"));
+    CHECK(declared(rendered, "source.cameras.rendered.camera7.gain"));
   }
   SECTION("a webcam is a camera: a device and a size to ask for, no window, exposure or gain") {
     Settings s;
-    const auto info = source_type("webcam");
-    REQUIRE(info);
-    auto source = info->create({{"type", "webcam"}}, 0);
+    load_plugins();
+    auto source = SourceRegistry::instance().create("oi.cameras.webcam", Json{{"type", "oi.cameras.webcam"}}, 0);
+    REQUIRE(source);
     declare_source_settings(s, *source);
-    const auto device = find(s, "source.webcam.camera0.device");
+    const auto device = find(s, "source.cameras.webcam.camera0.device");
     CHECK(device.standard == "camera.device");
     CHECK(device.type == ParamType::Int);
     CHECK(device.typed);
-    CHECK(find(s, "source.webcam.camera0.size.width").standard == "camera.size.width");
-    CHECK(find(s, "source.webcam.frame_rate").standard == "source.frame_rate");
-    CHECK_FALSE(declared(s, "source.webcam.camera0.roi.x"));
-    CHECK_FALSE(declared(s, "source.webcam.camera0.exposure"));
-    CHECK_FALSE(declared(s, "source.webcam.camera1.device"));
+    CHECK(find(s, "source.cameras.webcam.camera0.size.width").standard == "camera.size.width");
+    CHECK(find(s, "source.cameras.webcam.frame_rate").standard == "source.frame_rate");
+    CHECK_FALSE(declared(s, "source.cameras.webcam.camera0.roi.x"));
+    CHECK_FALSE(declared(s, "source.cameras.webcam.camera0.exposure"));
+    CHECK_FALSE(declared(s, "source.cameras.webcam.camera1.device"));
   }
   SECTION("a range that reaches a standard's special value offers it, in words") {
     Settings s;
     SyntheticEyeSource synthetic;
-    declare_source_settings(s, synthetic);
-    const auto width = find(s, "source.synthetic.camera0.roi.width");
+    declare_source_settings(s, told("oi.cameras.synthetic", synthetic));
+    const auto width = find(s, "source.cameras.synthetic.camera0.roi.width");
     REQUIRE(width.named.size() == 1);
     CHECK(width.named[0].words == "whole sensor");
-    const auto x = find(s, "source.synthetic.camera0.roi.x");
+    const auto x = find(s, "source.cameras.synthetic.camera0.roi.x");
     CHECK(x.named.empty());  // it can't center the window: x does not reach -1
   }
 }
 
 TEST_CASE("changing a camera's device number clears its serial, which wins when it is not empty", "[standard-settings]") {
-  CHECK(serial_path_of_device("source.spinnaker.camera3.device") == "source.spinnaker.camera3.serial");
-  CHECK(serial_path_of_device("source.webcam.camera0.device") == "source.webcam.camera0.serial");
-  CHECK(serial_path_of_device("source.webcam.device").empty());
+  CHECK(serial_path_of_device("source.spinnaker.cameras.camera3.device") == "source.spinnaker.cameras.camera3.serial");
+  CHECK(serial_path_of_device("source.cameras.webcam.camera0.device") == "source.cameras.webcam.camera0.serial");
+  CHECK(serial_path_of_device("source.cameras.webcam.device").empty());
   CHECK(serial_path_of_device("rig.camera0.device").empty());
   CHECK(serial_path_of_device("source.x.camera0.exposure").empty());
 
   Tracker t;
-  t.use_source(std::make_unique<SerialCameras>());
-  const std::string serial = "source.serialcam.camera1.serial", device = "source.serialcam.camera1.device";
+  t.use_source(test_source("serialcam", std::make_unique<SerialCameras>()));
+  const std::string serial = "source.test.serialcam.camera1.serial", device = "source.test.serialcam.camera1.device";
   REQUIRE(t.settings().set(serial, std::string("S-123")).empty());
   // The source writes the device it found (Code): the serial stays.
   REQUIRE(t.settings().set(device, std::int64_t{0}, ChangeOrigin::Code).empty());
@@ -162,6 +162,11 @@ TEST_CASE("a setting named blur is an integer in pixels, wherever it is declared
   Tracker t;
   int seen = 0;
   for (const auto& c : describe_components("")) {
+    // The steps' convention (PLUGINS-SPEC 8.15: a smoothing before a threshold, the radius of a kernel). A source is a component
+    // since #115 part 3, and the rendered eyes have a `blur` that is another thing: the simulated optics' Gaussian σ, a double
+    // in px, promised (docs/interfaces/promised.txt). Whether the convention is the steps' alone or that setting is renamed
+    // is the PI's to say; until then this covers what it covered before.
+    if (c["kind"] == "source") continue;
     for (const auto& s : c["settings"]) {
       const std::string path = s["path"];
       if (path.size() < 5 || path.compare(path.size() - 5, 5, ".blur") != 0) continue;

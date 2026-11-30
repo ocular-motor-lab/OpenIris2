@@ -998,7 +998,7 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
       {"time_zero", nullptr},
       {"conventions", conventions()},
       {"source",
-       {{"name", source.name()},
+       {{"name", source.id()},
         {"cameras", cam_json},
         {"eyes", eyes},
         {"views", views_json},
@@ -1562,7 +1562,6 @@ class RecordingSource : public FrameSource {
     }
   }
 
-  [[nodiscard]] std::string name() const override { return "recording"; }
 
   // What the recorded source gave besides its images (PLUGINS-SPEC 9.1), given back: the same
   // outputs, read from the samples file, frame by frame.

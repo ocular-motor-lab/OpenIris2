@@ -1,5 +1,6 @@
 // The whole engine with synthetic eyes: live path, recording, playback of a recording.
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <algorithm>
 #include <array>
@@ -125,7 +126,7 @@ std::vector<std::string> split_tabs(const std::string& line) {
 TEST_CASE("the tracker starts, tracks synthetic eyes in real time, and stops") {
   Tracker t;
   Watchdog dog(t, 90);
-  t.settings().set("source.synthetic.frame_rate", 500.0);
+  t.settings().set("source.cameras.synthetic.frame_rate", 500.0);
   t.commands().invoke("tracking.start");
   REQUIRE(t.state() == State::Tracking);
   REQUIRE(wait_for([&] { return t.stats().live_processed > 200; }, 5.0));
@@ -162,7 +163,7 @@ TEST_CASE("a mark is a log entry: with the frame it was made on while tracking, 
   const fs::path dir = fs::temp_directory_path() / ("openiris-test-marks-" + std::to_string(std::random_device{}()));
   start_log(dir, "marks");
   Tracker t;
-  t.settings().set("source.synthetic.frame_rate", 250.0);
+  t.settings().set("source.cameras.synthetic.frame_rate", 250.0);
   t.commands().invoke("event.add", {{"message", "mark while idle"}});
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 5.0));
@@ -192,12 +193,67 @@ TEST_CASE("a mark is a log entry: with the frame it was made on while tracking, 
   fs::remove_all(dir, ec);
 }
 
+TEST_CASE("one command chooses a source by its ID, and one lists a source's devices (PLUGINS-SPEC 25.6)") {
+  Tracker t;
+  // A tracker starts with the basic synthetic eyes, made by the registry and told their ID.
+  CHECK(t.source()->id() == "oi.cameras.synthetic");
+  CHECK(t.stats().source == "oi.cameras.synthetic");
+  CHECK(t.source_contract().at("id") == "oi.cameras.synthetic");
+  // Chosen by ID: its settings are under the address the ID gives, and the profile's source object is what was given.
+  CHECK(t.commands().invoke("source.set", {{"type", "oi.cameras.rendered"}}).at("source") == "oi.cameras.rendered");
+  CHECK(t.source()->id() == "oi.cameras.rendered");
+  CHECK(t.source()->settings_prefix() == "source.cameras.rendered.");
+  CHECK(t.settings().index_of("source.cameras.rendered.camera0.exposure") >= 0);
+  CHECK(t.commands().invoke("source.describe").at("camera_type").at("type") == "oi.cameras.rendered");  // the profile's
+  CHECK(t.commands().invoke("pipeline.list").at("steps").at("source").at("component") == "oi.cameras.rendered");
+  // The type is needed, and is a source's ID: no earlier name is one, and a step's ID is no source's.
+  auto refused = [&](const Json& params) {
+    try {
+      t.commands().invoke("source.set", params);
+    } catch (const CommandError& e) {
+      return std::string(e.what());
+    }
+    return std::string("accepted");
+  };
+  CHECK(refused(Json::object()).find("give the source") != std::string::npos);
+  CHECK(refused({{"type", "synthetic"}}).find("unknown source type \"synthetic\"") != std::string::npos);
+  CHECK(refused({{"type", "oi.pupil.centroid"}}).find("unknown source type") != std::string::npos);
+  // A source that plays a person's files is opened with the playback commands, and one a tool makes is not chosen.
+  CHECK(refused({{"type", "oi.cameras.video"}, {"files", {"a.mp4"}}}).find("playback.videos") != std::string::npos);
+  CHECK(refused({{"type", "oi.cameras.recording"}, {"folder", "x"}}).find("playback.open") != std::string::npos);
+  CHECK(refused({{"type", "oi.cameras.latency"}}).find("made by its own tool") != std::string::npos);
+  // Its source object holds its type and what the type says it reads: a key it does not read is refused, not kept in the
+  // profile to do nothing (a webcam's device is its setting).
+  const std::string stray = refused({{"type", "oi.cameras.webcam"}, {"device", 1}});
+  CHECK(stray.find("takes no \"device\"") != std::string::npos);
+  CHECK(stray.find("source.cameras.webcam.") != std::string::npos);
+  CHECK(refused({{"type", "oi.cameras.samples"}, {"frame_rte", 500}}).find("holds its type and \"files\", \"frame_rate\"") != std::string::npos);
+  CHECK(t.source()->id() == "oi.cameras.rendered");  // nothing changed by the refusals
+  // A source made by hand that was told no ID is refused before anything changes.
+  try {
+    t.use_source(std::make_unique<SyntheticEyeSource>());
+    FAIL("used a source that was told no ID");
+  } catch (const CommandError& e) {
+    CHECK(std::string(e.what()).find("told no ID") != std::string::npos);
+  }
+  CHECK(t.source()->id() == "oi.cameras.rendered");
+  // No command of a kind of source is left.
+  for (const char* gone : {"source.synthetic", "source.samples", "source.webcam", "source.rendered"}) {
+    INFO(gone);
+    CHECK_FALSE(t.commands().available(gone));
+  }
+  // Its devices: refused for a source that lists none, and for an ID that is no source's.
+  CHECK_THROWS_WITH(t.commands().invoke("source.devices", {{"type", "oi.cameras.synthetic"}}), Catch::Matchers::ContainsSubstring("lists no devices"));
+  CHECK_THROWS_WITH(t.commands().invoke("source.devices", {{"type", "nonesuch"}}), Catch::Matchers::ContainsSubstring("unknown source type"));
+  CHECK_THROWS_AS(t.commands().invoke("source.devices"), CommandError);
+}
+
 TEST_CASE("commands refuse actions in the wrong state") {
   Tracker t;
   REQUIRE_THROWS_AS(t.commands().invoke("recording.start"), CommandError);
   REQUIRE_THROWS_AS(t.commands().invoke("playback.pause"), CommandError);
   t.commands().invoke("tracking.start");
-  REQUIRE_THROWS_AS(t.commands().invoke("source.synthetic"), CommandError);
+  REQUIRE_THROWS_AS(t.commands().invoke("source.set", {{"type", "oi.cameras.synthetic"}}), CommandError);
   REQUIRE_THROWS_AS(t.commands().invoke("playback.pause"), CommandError);  // synthetic can't seek
   t.commands().invoke("tracking.stop");
 }
@@ -209,7 +265,7 @@ TEST_CASE("a recording keeps every frame set and plays back as a seekable source
   {
     Tracker t;
     Watchdog dog(t, 60);
-    t.settings().set("source.synthetic.frame_rate", 500.0);
+    t.settings().set("source.cameras.synthetic.frame_rate", 500.0);
     t.settings().set("recording.folder", data.string());
     step("record: start tracking");
     t.commands().invoke("tracking.start");
@@ -323,7 +379,7 @@ TEST_CASE("pausing a recording keeps re-processing the same frame") {
   std::string folder;
   {
     Tracker t;
-    t.settings().set("source.synthetic.frame_rate", 200.0);
+    t.settings().set("source.cameras.synthetic.frame_rate", 200.0);
     t.settings().set("recording.folder", data.string());
     t.commands().invoke("tracking.start");
     folder = t.commands().invoke("recording.start", {{"name", "p"}}).at("folder").get<std::string>();
@@ -352,7 +408,7 @@ TEST_CASE("pausing a recording keeps re-processing the same frame") {
 TEST_CASE("starting and stopping many times never hangs or leaks frames") {
   Tracker t;
   Watchdog dog(t, 90);
-  t.settings().set("source.synthetic.frame_rate", 1000.0);
+  t.settings().set("source.cameras.synthetic.frame_rate", 1000.0);
   for (int i = 0; i < 40; ++i) {
     t.start(i % 2 == 0 ? Pacing::RealTime : Pacing::AsFastAsPossible);
     std::this_thread::sleep_for(std::chrono::milliseconds(5 + (i % 7) * 3));
@@ -419,7 +475,7 @@ TEST_CASE("processing a recording tracks every frame set into a new session and 
   std::uint64_t recorded = 0;
   {
     Tracker t;
-    t.settings().set("source.synthetic.frame_rate", 500.0);
+    t.settings().set("source.cameras.synthetic.frame_rate", 500.0);
     t.settings().set("recording.folder", data.string());
     t.commands().invoke("tracking.start");
     folder = t.commands().invoke("recording.start", {{"name", "orig"}}).at("folder").get<std::string>();
@@ -453,7 +509,7 @@ TEST_CASE("a non-looping source in real time also finishes") {
   {
     Tracker t;
   Watchdog dog(t, 90);
-    t.settings().set("source.synthetic.frame_rate", 1000.0);
+    t.settings().set("source.cameras.synthetic.frame_rate", 1000.0);
     t.settings().set("recording.folder", data.string());
     t.commands().invoke("tracking.start");
     folder = t.commands().invoke("recording.start", {{"name", "f"}}).at("folder").get<std::string>();
@@ -472,7 +528,7 @@ TEST_CASE("random commands from several threads never crash, hang or leak", "[sl
   const fs::path data = temp_folder("fuzz");
   {
     Tracker t;
-    t.settings().set("source.synthetic.frame_rate", 1000.0);
+    t.settings().set("source.cameras.synthetic.frame_rate", 1000.0);
     t.settings().set("recording.folder", data.string());
     t.settings().set("recording.raw_video", false);
     std::atomic<bool> stop{false};
@@ -486,7 +542,7 @@ TEST_CASE("random commands from several threads never crash, hang or leak", "[sl
           {"recording.stop", Json::object()},
           {"settings.set", {{"path", "pipeline.pupil.threshold"}, {"value", 55}}},
           {"settings.set", {{"path", "pipeline.pupil.threshold"}, {"value", 65}}},
-          {"settings.set", {{"path", "source.synthetic.noise"}, {"value", 4.0}}},
+          {"settings.set", {{"path", "source.cameras.synthetic.noise"}, {"value", 4.0}}},
           {"event.add", {{"message", "fuzz"}}},
           {"status", Json::object()},
           {"playback.pause", Json::object()},
@@ -523,7 +579,7 @@ TEST_CASE("a recording can be read while it's still being written") {
   const fs::path data = temp_folder("live-read");
   Tracker t;
   Watchdog dog(t, 90);
-  t.settings().set("source.synthetic.frame_rate", 500.0);
+  t.settings().set("source.cameras.synthetic.frame_rate", 500.0);
   t.settings().set("recording.folder", data.string());
   t.settings().set("recording.video_format", "oivid");  // read below with OividReader
   t.commands().invoke("tracking.start");
@@ -597,8 +653,9 @@ TEST_CASE("choosing a camera doesn't open it; starting does, and a missing one f
   Tracker t;
   // Index 99: no such camera. Choosing it touches no device (UI-SPEC 4), so it succeeds, also on
   // macOS without asking for camera access.
-  t.commands().invoke("source.webcam", {{"device", 99}});
-  REQUIRE(t.source()->name() == "webcam");
+  t.commands().invoke("source.set", {{"type", "oi.cameras.webcam"}});
+  t.commands().invoke("settings.set", {{"path", "source.cameras.webcam.camera0.device"}, {"value", 99}});
+  REQUIRE(t.source()->id() == "oi.cameras.webcam");
   REQUIRE(t.state() == State::Idle);
 #if defined(__APPLE__)
   // Starting would open the camera, and macOS would ask the user for camera access.
@@ -606,7 +663,7 @@ TEST_CASE("choosing a camera doesn't open it; starting does, and a missing one f
 #endif
   REQUIRE_THROWS_AS(t.commands().invoke("tracking.start"), CommandError);
   REQUIRE(t.state() == State::Idle);
-  t.commands().invoke("source.synthetic");  // still usable afterwards
+  t.commands().invoke("source.set", {{"type", "oi.cameras.synthetic"}});  // still usable afterwards
   t.commands().invoke("tracking.start");
   t.commands().invoke("tracking.stop");
 }
@@ -628,7 +685,7 @@ TEST_CASE("one camera seeing both eyes: halves by default, regions when set, kep
     REQUIRE(h[0].region.x == 160);
     REQUIRE(h[1].region.x == 0);
     // A source that maps both eyes itself keeps its regions.
-    t.use_source(std::make_unique<LatencySimulationSource>());
+    t.use_source(told("oi.cameras.latency", std::make_unique<LatencySimulationSource>()));
     REQUIRE(t.settings().set("rig.camera0.mirror", false).empty());  // not behind a mirror: its halves are as it draws them
     REQUIRE(t.settings().to_json()["rig.camera0.sees"] == "both eyes");
     const auto m = t.eye_mapping();
@@ -671,10 +728,10 @@ TEST_CASE("eye regions are within what the camera sends: halves of its ROI, regi
   REQUIRE(t.settings().set("rig.camera1.sees", std::string("nothing")).empty());
   // The camera sends part of its 320 × 240 sensor: 200 × 180 from (40, 30). The ROI stays the
   // camera's; the eye regions are where the eye steps look within it.
-  t.settings().set("source.synthetic.camera0.roi.x", std::int64_t{40});
-  t.settings().set("source.synthetic.camera0.roi.y", std::int64_t{30});
-  t.settings().set("source.synthetic.camera0.roi.width", std::int64_t{200});
-  t.settings().set("source.synthetic.camera0.roi.height", std::int64_t{180});
+  t.settings().set("source.cameras.synthetic.camera0.roi.x", std::int64_t{40});
+  t.settings().set("source.cameras.synthetic.camera0.roi.y", std::int64_t{30});
+  t.settings().set("source.cameras.synthetic.camera0.roi.width", std::int64_t{200});
+  t.settings().set("source.cameras.synthetic.camera0.roi.height", std::int64_t{180});
   auto is = [](const Rect& r, int x, int y, int w, int h) {
     INFO(r.x << ", " << r.y << ", " << r.width << " × " << r.height);
     return r.x == x && r.y == y && r.width == w && r.height == h;
@@ -765,10 +822,10 @@ TEST_CASE("synthetic cameras: hardware ROI, exposure and gain") {
   const double base = mean(*t.latest_frames()[0]);
 
   // A smaller ROI: smaller frames that say where they are on the sensor, still tracked.
-  REQUIRE(set.set("source.synthetic.camera0.roi.x", std::int64_t{40}).empty());
-  REQUIRE(set.set("source.synthetic.camera0.roi.y", std::int64_t{20}).empty());
-  REQUIRE(set.set("source.synthetic.camera0.roi.width", std::int64_t{240}).empty());
-  REQUIRE(set.set("source.synthetic.camera0.roi.height", std::int64_t{200}).empty());
+  REQUIRE(set.set("source.cameras.synthetic.camera0.roi.x", std::int64_t{40}).empty());
+  REQUIRE(set.set("source.cameras.synthetic.camera0.roi.y", std::int64_t{20}).empty());
+  REQUIRE(set.set("source.cameras.synthetic.camera0.roi.width", std::int64_t{240}).empty());
+  REQUIRE(set.set("source.cameras.synthetic.camera0.roi.height", std::int64_t{200}).empty());
   REQUIRE(wait_for([&] {
     const auto f = t.latest_frames();
     return !f.empty() && f[0] && f[0]->width() == 240 && f[0]->info().roi.x == 40 && f[0]->info().roi.y == 20;
@@ -780,12 +837,12 @@ TEST_CASE("synthetic cameras: hardware ROI, exposure and gain") {
   }, 5.0));
 
   // Gain makes the image brighter.
-  REQUIRE(set.set("source.synthetic.camera0.roi.width", std::int64_t{0}).empty());
-  REQUIRE(set.set("source.synthetic.camera0.gain", 3.0).empty());  // ×1.41
+  REQUIRE(set.set("source.cameras.synthetic.camera0.roi.width", std::int64_t{0}).empty());
+  REQUIRE(set.set("source.cameras.synthetic.camera0.gain", 3.0).empty());  // ×1.41
   REQUIRE(wait_for([&] { return mean(*t.latest_frames()[0]) > base * 1.2; }, 5.0));
 
   // A long exposure caps the frame rate (both cameras, triggered together).
-  REQUIRE(set.set("source.synthetic.camera1.exposure", 4.0).empty());  // 4 ms: at most 250 Hz
+  REQUIRE(set.set("source.cameras.synthetic.camera1.exposure", 4.0).empty());  // 4 ms: at most 250 Hz
   REQUIRE(wait_for([&] { return std::abs(t.source()->cameras()[0].frame_rate - 250.0) < 1.0; }, 2.0));
   t.commands().invoke("tracking.stop");
 }
@@ -811,7 +868,7 @@ TEST_CASE("synthetic cameras: changing the exposure while tracking doesn't stall
   // the next frame was due frame_number × (2 ms - 1 ms) later, seconds away.
   const double bug_jump = static_cast<double>(frame_number.load()) * (0.002 - 0.001);
   const auto before = t.stats();
-  REQUIRE(t.settings().set("source.synthetic.camera0.exposure", 2.0).empty());  // 1000 Hz → 500 Hz
+  REQUIRE(t.settings().set("source.cameras.synthetic.camera0.exposure", 2.0).empty());  // 1000 Hz → 500 Hz
   auto after_change = [&] {
     std::lock_guard lock(m);
     return std::count_if(arrivals.begin(), arrivals.end(), [&](double a) { return a >= change; });
@@ -847,10 +904,10 @@ TEST_CASE("camera.center_roi: the hardware ROI moves to put the eye in its middl
   Tracker t;
   Watchdog dog(t, 30);
   auto& set = t.settings();
-  set.set("source.synthetic.motion", 0.0);  // a still eye, near the sensor's center
+  set.set("source.cameras.synthetic.motion", 0.0);  // a still eye, near the sensor's center
   // A small ROI in the corner: the eye is outside it.
-  REQUIRE(set.set("source.synthetic.camera0.roi.width", std::int64_t{120}).empty());
-  REQUIRE(set.set("source.synthetic.camera0.roi.height", std::int64_t{100}).empty());
+  REQUIRE(set.set("source.cameras.synthetic.camera0.roi.width", std::int64_t{120}).empty());
+  REQUIRE(set.set("source.cameras.synthetic.camera0.roi.height", std::int64_t{100}).empty());
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return static_cast<bool>(t.latest_sample()); }, 5.0));
   REQUIRE_FALSE(t.latest_sample()->read<out::PupilCenter>(Eye::Left).good());
@@ -977,7 +1034,7 @@ TEST_CASE("torsion fits in a pipeline: it reads the pupil and the models, and wi
   REQUIRE(inputs.count("oi/pupil/center"));
   REQUIRE(inputs.count("oi/eye/model"));
   REQUIRE(inputs.count("oi/torsion/reference"));
-  t.settings().set("source.synthetic.frame_rate", 500.0);
+  t.settings().set("source.cameras.synthetic.frame_rate", 500.0);
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 50; }, 5.0));
   auto s = t.latest_sample();
@@ -1026,7 +1083,6 @@ namespace {
 class TwoRateSource : public FrameSource {
  public:
   TwoRateSource(double a, double b) : a_(a), b_(b) {}
-  [[nodiscard]] std::string name() const override { return "two rates"; }
   [[nodiscard]] std::vector<CameraInfo> cameras() const override {
     return {{"camera A", FrameRole::Eye, 64, 48, a_}, {"camera B", FrameRole::Eye, 64, 48, b_}};
   }
@@ -1051,7 +1107,7 @@ class TwoRateSource : public FrameSource {
 
 TEST_CASE("all cameras must run at the same frame rate: start refuses otherwise, and says why") {
   Tracker t;
-  t.use_source(std::make_unique<TwoRateSource>(500.0, 30.0));
+  t.use_source(test_source("two_rates", std::make_unique<TwoRateSource>(500.0, 30.0)));
   try {
     t.start();
     FAIL("started with cameras at 500 and 30 Hz");
@@ -1062,7 +1118,7 @@ TEST_CASE("all cameras must run at the same frame rate: start refuses otherwise,
   }
   REQUIRE(t.state() == State::Idle);
   // Rates that differ only by what drivers round (within 1%) are the same rate.
-  t.use_source(std::make_unique<TwoRateSource>(500.0, 499.9));
+  t.use_source(test_source("two_rates", std::make_unique<TwoRateSource>(500.0, 499.9)));
   t.start();
   REQUIRE((t.state() == State::Tracking));
   t.stop();
@@ -1078,7 +1134,6 @@ class LateCameraSource : public FrameSource {
  public:
   static constexpr int kCameras = 6;
   static constexpr std::uint64_t kFrames = 20;
-  [[nodiscard]] std::string name() const override { return "late camera"; }
   [[nodiscard]] std::vector<CameraInfo> cameras() const override {
     std::vector<CameraInfo> c;
     for (int i = 0; i < kCameras; ++i) c.push_back({"camera " + std::to_string(i), FrameRole::Eye, 64, 48, 1.0});
@@ -1155,7 +1210,7 @@ TEST_CASE("offline, the cameras ahead of a late one leave room in the pool: a re
   // for ever (a replay of a six-camera recording that had lost frames stalled this way).
   Tracker t;
   Watchdog dog(t, 90);
-  auto source = std::make_unique<LateCameraSource>();
+  auto source = test_source("late_camera", std::make_unique<LateCameraSource>());
   LateCameraSource* src = source.get();
   t.use_source(std::move(source));
   t.start(Pacing::AsFastAsPossible);
@@ -1183,7 +1238,6 @@ class TriggeredCamerasSource : public FrameSource {
   static constexpr int kCameras = 5;
   static constexpr std::uint64_t kFrames = 200;
   explicit TriggeredCamerasSource(std::set<std::pair<int, std::uint64_t>> lost) : lost_(std::move(lost)) {}
-  [[nodiscard]] std::string name() const override { return "triggered cameras"; }
   [[nodiscard]] std::vector<CameraInfo> cameras() const override {
     std::vector<CameraInfo> c;
     for (int i = 0; i < kCameras; ++i) c.push_back({"camera " + std::to_string(i), FrameRole::Eye, 64, 48, 500.0});
@@ -1249,7 +1303,7 @@ TEST_CASE("five triggered cameras: a frame set for each number every camera gave
 
   Tracker t;
   Watchdog dog(t, 90);
-  t.use_source(std::make_unique<TriggeredCamerasSource>(lost));
+  t.use_source(test_source("triggered_cameras", std::make_unique<TriggeredCamerasSource>(lost)));
   t.start(Pacing::AsFastAsPossible);
   const bool finished = t.wait_until_finished(20.0 * time_scale());
   const auto st = t.stats();
@@ -1268,13 +1322,15 @@ TEST_CASE("five triggered cameras: a frame set for each number every camera gave
   t.stop();
 }
 
-TEST_CASE("a webcam's camera and image size are settings, set by the command or an older profile's source") {
+TEST_CASE("a webcam's camera and image size are its settings: source.set chooses it and takes nothing else for it") {
   if (!video_files_supported()) SKIP("built without OpenCV");
   Tracker t;
-  t.commands().invoke("source.webcam", {{"device", 2}, {"width", 640}});
+  t.commands().invoke("source.set", {{"type", "oi.cameras.webcam"}});
+  t.commands().invoke("settings.set", {{"path", "source.cameras.webcam.camera0.device"}, {"value", 2}});
+  t.commands().invoke("settings.set", {{"path", "source.cameras.webcam.camera0.size.width"}, {"value", 640}});
   const auto snap = t.settings().snapshot();
-  CHECK(std::get<std::int64_t>(snap->value(t.settings().index_of("source.webcam.camera0.device"))) == 2);
-  CHECK(std::get<std::int64_t>(snap->value(t.settings().index_of("source.webcam.camera0.size.width"))) == 640);
+  CHECK(std::get<std::int64_t>(snap->value(t.settings().index_of("source.cameras.webcam.camera0.device"))) == 2);
+  CHECK(std::get<std::int64_t>(snap->value(t.settings().index_of("source.cameras.webcam.camera0.size.width"))) == 640);
   // Choosing the webcam doesn't open it: no camera is touched until tracking starts.
   CHECK(t.state() == State::Idle);
 }
@@ -1329,12 +1385,12 @@ TEST_CASE("unsaved changes: what differs from the profile as loaded or saved") {
   // The session's name and participant change every recording: not a change to the profile.
   t.commands().invoke("settings.set", {{"path", "recording.participant"}, {"value", "S01"}});
   CHECK(t.unsaved_changes().empty());
-  t.commands().invoke("settings.set", {{"path", "source.webcam.camera0.device"}, {"value", 1}});
+  t.commands().invoke("settings.set", {{"path", "source.cameras.webcam.camera0.device"}, {"value", 1}});
   const auto changes = t.unsaved_changes();
   REQUIRE(changes.size() == 1);
-  CHECK(changes[0] == "source.webcam.camera0.device");
+  CHECK(changes[0] == "source.cameras.webcam.camera0.device");
   // Choosing the webcam again changes nothing.
-  t.commands().invoke("source.webcam");
+  t.commands().invoke("source.set", {{"type", "oi.cameras.webcam"}});
   INFO(Json(t.unsaved_changes()).dump());
   CHECK(t.unsaved_changes().size() == 1);
   // Saved: nothing unsaved, and loading it again gives the camera chosen.
@@ -1343,7 +1399,7 @@ TEST_CASE("unsaved changes: what differs from the profile as loaded or saved") {
   t.load_profile("Webcam (MediaPipe)");
   t.load_profile("My webcam");
   CHECK(t.unsaved_changes().empty());
-  CHECK(t.commands().invoke("settings.get", {{"path", "source.webcam.camera0.device"}}) == 1);
+  CHECK(t.commands().invoke("settings.get", {{"path", "source.cameras.webcam.camera0.device"}}) == 1);
   t.commands().invoke("pipeline.remove", {{"step", "webcam.iris.mediapipe"}});
   // The steps that read its outputs aren't connected to it any more: changed too.
   CHECK(t.unsaved_changes() == std::vector<std::string>{"analysis", "calibration", "pipeline"});
@@ -1353,7 +1409,7 @@ TEST_CASE("unsaved changes: what differs from the profile as loaded or saved") {
 TEST_CASE("the display's frames are the ones its sample was measured on") {
   Tracker t;
   Watchdog dog(t, 30);
-  t.settings().set("source.synthetic.frame_rate", 1000.0);
+  t.settings().set("source.cameras.synthetic.frame_rate", 1000.0);
   CHECK_FALSE(t.latest_display().sample);
   CHECK(t.latest_display().frames.empty());
   t.commands().invoke("tracking.start");
@@ -1390,7 +1446,7 @@ TEST_CASE("status says the playback position, the recording's start and the engi
   {
     Tracker t;
     Watchdog dog(t, 60);
-    t.settings().set("source.synthetic.frame_rate", 200.0);
+    t.settings().set("source.cameras.synthetic.frame_rate", 200.0);
     t.settings().set("recording.folder", data.string());
     const double t0 = now();
     nlohmann::json s = t.commands().invoke("status");
@@ -1457,7 +1513,6 @@ namespace {
 class QuietSource : public FrameSource {
  public:
   std::atomic<bool> quiet{false};
-  [[nodiscard]] std::string name() const override { return "quiet"; }
   [[nodiscard]] std::vector<CameraInfo> cameras() const override {
     return {{"camera 0", FrameRole::Eye, 64, 48, 100.0}, {"camera 1", FrameRole::Eye, 64, 48, 100.0}};
   }
@@ -1504,7 +1559,7 @@ bool has_event(const Tracker& t, const std::string& words = {}) {
 TEST_CASE("live cameras that go quiet are said to, with the source's reason, and so is their coming back (SPEC 15.2)",
           "[realtime]") {
   Tracker t;
-  auto source = std::make_unique<QuietSource>();
+  auto source = test_source("quiet", std::make_unique<QuietSource>());
   QuietSource* src = source.get();
   t.use_source(std::move(source));
   t.start(Pacing::RealTime);
@@ -1539,7 +1594,7 @@ TEST_CASE("live cameras that go quiet are said to, with the source's reason, and
 TEST_CASE("a camera's mounting changes while tracking: the frames turn, the numbering goes on, the models are forgotten") {
   Tracker t;
   Watchdog dog(t, 90);
-  t.settings().set("source.synthetic.frame_rate", 200.0);
+  t.settings().set("source.cameras.synthetic.frame_rate", 200.0);
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 50; }, 5.0));
   int width = 0, height = 0;
@@ -1587,7 +1642,7 @@ TEST_CASE("a camera's mirror changes while tracking: the frames flip at once, th
   {
     Tracker t;
     Watchdog dog(t, 90);
-    t.settings().set("source.synthetic.frame_rate", 200.0);
+    t.settings().set("source.cameras.synthetic.frame_rate", 200.0);
     t.settings().set("recording.folder", data.string());
     REQUIRE(t.settings().to_json()["rig.camera0.mirror"] == true);
     t.commands().invoke("tracking.start");
@@ -1631,7 +1686,7 @@ TEST_CASE("a camera's mirror changes while tracking: the frames flip at once, th
 TEST_CASE("the steps change while tracking: a step removed is gone from the next samples, a bad change leaves the run as it was") {
   Tracker t;
   Watchdog dog(t, 90);
-  t.settings().set("source.synthetic.frame_rate", 200.0);
+  t.settings().set("source.cameras.synthetic.frame_rate", 200.0);
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 50; }, 5.0));
   const std::uint64_t n = t.stats().live_processed;
@@ -1665,7 +1720,7 @@ TEST_CASE("the steps change while tracking: a step removed is gone from the next
 TEST_CASE("what the steps run on doesn't change while recording") {
   Tracker t;
   Watchdog dog(t, 90);
-  t.settings().set("source.synthetic.frame_rate", 100.0);
+  t.settings().set("source.cameras.synthetic.frame_rate", 100.0);
   const auto dir = fs::temp_directory_path() / "openiris2-test-rebuild-recording";
   fs::remove_all(dir);
   REQUIRE(t.settings().set("recording.folder", dir.string()).empty());
@@ -1685,7 +1740,6 @@ namespace {
 // the cameras then always come faster than the live path takes frame sets.
 class SlowToTakeSource : public FrameSource {
  public:
-  [[nodiscard]] std::string name() const override { return "slow to take"; }
   [[nodiscard]] std::vector<CameraInfo> cameras() const override {
     return {{"camera A", FrameRole::Eye, 64, 48, 1000.0}, {"camera B", FrameRole::Eye, 64, 48, 1000.0}};
   }
@@ -1737,7 +1791,7 @@ TEST_CASE("the steps change again while the live side still replays the frame se
   // watchdog, or until a run of luck).
   Tracker t;
   Watchdog dog(t, 60);
-  t.use_source(std::make_unique<SlowToTakeSource>());
+  t.use_source(test_source("slow_to_take", std::make_unique<SlowToTakeSource>()));
   std::mutex mutex;
   std::vector<std::uint64_t> sequences;
   t.on_sample([&](const SampleRef& s) {

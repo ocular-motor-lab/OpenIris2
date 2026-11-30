@@ -15,6 +15,7 @@
 
 #include "openiris/clock.hpp"
 #include "openiris/tracker.hpp"
+#include "test_family.hpp"
 
 using namespace oi;
 
@@ -43,7 +44,6 @@ namespace {
 // longer bursts: the live path drops the frames that come while it works on the one before, and the test wants every row.
 class BurstySource : public FrameSource {
  public:
-  [[nodiscard]] std::string name() const override { return "bursty"; }
   [[nodiscard]] std::vector<CameraInfo> cameras() const override {
     return {{"camera 0", FrameRole::Eye, 64, 48, 200.0}, {"camera 1", FrameRole::Eye, 64, 48, 200.0}};
   }
@@ -84,7 +84,7 @@ class BurstySource : public FrameSource {
 
 TEST_CASE("traces keep each row's time, however the rows arrive, and give the last seconds of it (ENGINE-SPEC 5.10)", "[realtime]") {
   Tracker t;
-  t.use_source(std::make_unique<BurstySource>());
+  t.use_source(test_source("bursty", std::make_unique<BurstySource>()));
   std::mutex m;
   std::map<std::uint64_t, double> arrived;  // when each frame set arrived: for debugging, and to see that the test is bursty
   t.on_sample([&](const SampleRef& s) {

@@ -39,7 +39,7 @@ int main(int argc, char** argv) {
   try {
     Tracker t;
     for (const auto& p : t.load_profile("Webcam (MediaPipe)")) std::fprintf(stderr, "profile: %s\n", p.c_str());
-    if (index != 0) t.commands().invoke("source.webcam", {{"device", index}});
+    if (index != 0) t.commands().invoke("settings.set", {{"path", "source.cameras.webcam.camera0.device"}, {"value", index}});
     const auto cams = t.source()->cameras();
     std::printf("%s: %d x %d at %.1f Hz\n", cams[0].name.c_str(), cams[0].width, cams[0].height, cams[0].frame_rate);
 

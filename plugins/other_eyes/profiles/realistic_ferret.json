@@ -1,9 +1,9 @@
 {
-  "openiris2_profile": 4,
+  "openiris2_profile": 5,
   "name": "Realistic synthetic eyes, ferret",
   "description": "A physical eye model of the ferret (docs/eye-populations/ferret.md): its globe, cornea, limbus, pupil and kappa from populations/species.json, seen through goggles under an infrared LED at the eye's scale (3.39 mm globe, 0.28 of Le Grand's), ray traced, with exact ground truth. A camera on each eye, facing its pupil (kappa 49.5 deg to the side). The iris's pattern, the lids' and the lashes' shape and the light are the human's drawn at the same scale; the lens is the entry's. THE LOOK IS CHOSEN, NOT MEASURED (plugins/other_eyes/looks.json): the sclera's brightness 0.25 (the human's 0.74), the iris's 0.55 and its texture's contrast 0.6 (the human's 1), 40 upper and 0 lower lashes (the human's 140 and 40), 0.5 times as long: a dark iris, a sclera as dark, short sparse upper lashes (a sable ferret's; an albino's differs). Chosen, not measured. MOSTLY STAND-INS: center_depth, cornea_radius, cortex_index, eye_distance, iris_radius, kappa, lens_back_radius, lens_front_radius, lens_index, orbit_v, pupil_max, pupil_min, reach_ratio. The lids and the face open 44 deg to the side (the orbit's margin plane from skull measures, minus the human's offset: docs/eye-populations/README.md, the orbit's orientation); their vertical direction (orbit_v) is a stand-in, 0. Torsion from the iris once the 3D eye model is calibrated (Calibrate).",
   "source": {
-    "type": "rendered"
+    "type": "oi.cameras.rendered"
   },
   "pipeline": {
     "eye": [
@@ -48,25 +48,25 @@
     "rig.light2.yaw": -116.565,
     "rig.light2.z": 4.7,
     "rig.lights": 2,
-    "source.rendered.camera0.roi.height": 300,
-    "source.rendered.camera0.roi.width": 320,
-    "source.rendered.camera0.roi.x": 140,
-    "source.rendered.camera0.roi.y": 90,
-    "source.rendered.camera1.roi.height": 300,
-    "source.rendered.camera1.roi.width": 320,
-    "source.rendered.camera1.roi.x": 180,
-    "source.rendered.camera1.roi.y": 90,
-    "source.rendered.frame_rate": 60.0,
-    "source.rendered.fur": 0.7,
-    "source.rendered.iris_albedo": 0.55,
-    "source.rendered.iris_contrast": 0.6,
-    "source.rendered.kappa": 49.5,
-    "source.rendered.lash_length": 0.5,
-    "source.rendered.led_radius": 0.4127,
-    "source.rendered.lower_lashes": 0,
-    "source.rendered.pupil_diameter": 1.185,
-    "source.rendered.sclera_albedo": 0.25,
-    "source.rendered.upper_lashes": 40,
+    "source.cameras.rendered.camera0.roi.height": 300,
+    "source.cameras.rendered.camera0.roi.width": 320,
+    "source.cameras.rendered.camera0.roi.x": 140,
+    "source.cameras.rendered.camera0.roi.y": 90,
+    "source.cameras.rendered.camera1.roi.height": 300,
+    "source.cameras.rendered.camera1.roi.width": 320,
+    "source.cameras.rendered.camera1.roi.x": 180,
+    "source.cameras.rendered.camera1.roi.y": 90,
+    "source.cameras.rendered.frame_rate": 60.0,
+    "source.cameras.rendered.fur": 0.7,
+    "source.cameras.rendered.iris_albedo": 0.55,
+    "source.cameras.rendered.iris_contrast": 0.6,
+    "source.cameras.rendered.kappa": 49.5,
+    "source.cameras.rendered.lash_length": 0.5,
+    "source.cameras.rendered.led_radius": 0.4127,
+    "source.cameras.rendered.lower_lashes": 0,
+    "source.cameras.rendered.pupil_diameter": 1.185,
+    "source.cameras.rendered.sclera_albedo": 0.25,
+    "source.cameras.rendered.upper_lashes": 40,
     "subject.population": "ferret"
   }
 }

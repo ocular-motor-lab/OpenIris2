@@ -38,14 +38,14 @@ TEST_CASE("plugins: the plugins of this build are loaded, and say what they regi
   }
   // Every stage, source and calibration is stamped with who registered it.
   for (const auto& s : StageRegistry::instance().all()) REQUIRE_FALSE(StageRegistry::instance().plugin_of(s.id).empty());
-  for (const auto& s : SourceRegistry::instance().all()) REQUIRE_FALSE(SourceRegistry::instance().plugin_of(s.name).empty());
+  for (const auto& s : SourceRegistry::instance().all()) REQUIRE_FALSE(SourceRegistry::instance().plugin_of(s.id).empty());
   REQUIRE(StageRegistry::instance().create("oi.pupil.centroid") != nullptr);
   REQUIRE(StageRegistry::instance().plugin_of("oi.pupil.centroid") == "core");
 #if defined(OPENIRIS_TEST_HAVE_SPINNAKER)
   const PluginModule* spinnaker = find_module(modules, "spinnaker");
   REQUIRE(spinnaker != nullptr);
-  REQUIRE(SourceRegistry::instance().find("spinnaker").has_value());
-  REQUIRE(SourceRegistry::instance().plugin_of("spinnaker") == "spinnaker");
+  REQUIRE(SourceRegistry::instance().find("spinnaker.cameras").has_value());
+  REQUIRE(SourceRegistry::instance().plugin_of("spinnaker.cameras") == "spinnaker");
 #endif
 }
 
@@ -84,9 +84,12 @@ TEST_CASE("plugins: a module built for this core loads; one built for another co
   REQUIRE(good.name == "test_good");
   REQUIRE(good.version == "1.2.3");
   REQUIRE(StageRegistry::instance().create("test_good.test.module_stage") != nullptr);
-  const auto source = SourceRegistry::instance().find("test_source");
+  // Its only source has two parts: the module's name and the family (PLUGINS-SPEC 25.2).
+  const auto source = SourceRegistry::instance().find("test_good.cameras");
   REQUIRE(source.has_value());
-  REQUIRE(SourceRegistry::instance().plugin_of("test_source") == "test_good");
+  REQUIRE(source->method.empty());
+  REQUIRE(SourceRegistry::instance().plugin_of("test_good.cameras") == "test_good");
+  REQUIRE(component_kind_of("test_good.cameras") == "source");
 
   // Its own output loaded with it (PLUGINS-SPEC 18.10), and its stage provides it.
   const OutputDef* score = OutputCatalog::instance().find("test/test/score");
@@ -111,11 +114,12 @@ TEST_CASE("plugins: a module built for this core loads; one built for another co
   INFO(clash.reason);
   REQUIRE(clash.reason.find("test/test/score is defined differently by test_good") != std::string::npos);
   REQUIRE(OutputCatalog::instance().find("test/test/score") == score);
-  // Refused before its body ran: it registered nothing, and the source of that name is still the first module's.
+  // Refused before its body ran: it registered nothing, and the first module's source is still there.
   CHECK(StageRegistry::instance().create("test_clash.test.module_stage") == nullptr);
   CHECK(StageRegistry::instance().plugin_of("test_clash.test.module_stage").empty());
   CHECK(AnalysisRegistry::instance().plugin_of("test_clash.test.module_analysis").empty());
-  CHECK(SourceRegistry::instance().plugin_of("test_source") == "test_good");
+  CHECK(SourceRegistry::instance().plugin_of("test_clash.cameras").empty());
+  CHECK(SourceRegistry::instance().plugin_of("test_good.cameras") == "test_good");
 
   // A second copy of the same plugin is skipped, saying where the first came from.
   const PluginModule again = load_plugin_module(dir / ("openiris-test_good" + ext));
@@ -159,9 +163,14 @@ TEST_CASE("plugins: a module built for this core loads; one built for another co
     if (p.at("id") == "test_good.test.module_stage") stage_listed = p.at("plugin") == "test_good";
   }
   REQUIRE(stage_listed);
-  REQUIRE(t.commands().invoke("test_source.list").at("devices").size() == 1);
-  REQUIRE(t.commands().invoke("source.test_source").at("source") == "test_source");
+  // One command lists a source's devices and one chooses a source, a module's as the core's (PLUGINS-SPEC 25.6).
+  REQUIRE(t.commands().invoke("source.devices", {{"type", "test_good.cameras"}}).at("devices").size() == 1);
+  REQUIRE(t.commands().invoke("source.set", {{"type", "test_good.cameras"}}).at("source") == "test_good.cameras");
   REQUIRE(t.source() != nullptr);
+  CHECK(t.source()->id() == "test_good.cameras");
+  // Its settings are under its ID's address: the plugin's name, then the family.
+  CHECK(t.settings().index_of("source.test_good.cameras.frame_rate") >= 0);
+  CHECK(t.settings().index_of("source.test_good.cameras.camera0.exposure") >= 0);
 
   // An analysis from a module, run by the core.
   std::vector<AnalysisPtr> analysis;
@@ -204,7 +213,7 @@ TEST_CASE("plugins: a module's profiles are listed with the built-in ones, and l
   const auto all = ProfileRegistry::instance().all();
   const auto it_mine = std::find_if(all.begin(), all.end(), [&](const PluginProfile& p) { return p.name == mine; });
   REQUIRE(it_mine != all.end());
-  REQUIRE(it_mine->profile["source"]["type"] == "test_source");
+  REQUIRE(it_mine->profile["source"]["type"] == "test_good.cameras");
   REQUIRE(plugins_used(it_mine->profile) == std::vector<std::string>{"test_good"});
   // Its profile named like one of the core's is left out: the core's stays.
   REQUIRE(ProfileRegistry::instance().plugin_of("Basic synthetic eyes, 1000 Hz").empty());

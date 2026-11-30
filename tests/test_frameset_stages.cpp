@@ -93,7 +93,7 @@ TEST_CASE("frame-set stages run before the eyes, can move them, and their measur
   REQUIRE_THROWS_AS(t.set_pipeline({{"eye", {"oi.test.move_eyes"}}}), CommandError);  // not an eye stage
 
   const int resets = MoveEyesStage::resets;
-  t.settings().set("source.synthetic.frame_rate", 200.0);
+  t.settings().set("source.cameras.synthetic.frame_rate", 200.0);
   t.commands().invoke("tracking.start");
   REQUIRE(MoveEyesStage::resets > resets);
   REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 10));
@@ -146,7 +146,7 @@ TEST_CASE("a frame-set stage reads the past and the models, as an eye stage does
   FrameSetStageRegistry::instance().add({"test", "reads_past", "test", [] { return std::make_unique<ReadsPastStage>(); }});
   Tracker t;
   t.commands().invoke("pipeline.set", {{"frameset", {"oi.test.reads_past"}}});
-  t.settings().set("source.synthetic.frame_rate", 200.0);
+  t.settings().set("source.cameras.synthetic.frame_rate", 200.0);
   Model eye;  // an eye model in effect, handed over through the step's input
   eye.id = out::EyeModel::kId;
   eye.values = nlohmann::json::object();

@@ -67,7 +67,6 @@ class OmlabSource : public FrameSource {
     }
   }
 
-  [[nodiscard]] std::string name() const override { return "omlab"; }
   [[nodiscard]] std::vector<CameraInfo> cameras() const override {
     const std::string device = rec_.info.is_object() ? rec_.info.value("deviceModel", std::string()) : std::string();
     return {{"OMLab Mobile front camera" + (device.empty() ? std::string() : " (" + device + ")"), FrameRole::Face, width_,

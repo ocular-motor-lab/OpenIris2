@@ -197,9 +197,9 @@ TEST_CASE("debug images: torsion's iris on the rendered eyes", "[rendered]") {
   Tracker t;
   REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
   auto& set = t.settings();
-  REQUIRE(set.set("source.rendered.motion", 0.0).empty());   // still, looking straight ahead
-  REQUIRE(set.set("source.rendered.torsion", 0.0).empty());  // no torsion, for the reference
-  REQUIRE(set.set("source.rendered.frame_rate", 30.0).empty());
+  REQUIRE(set.set("source.cameras.rendered.motion", 0.0).empty());   // still, looking straight ahead
+  REQUIRE(set.set("source.cameras.rendered.torsion", 0.0).empty());  // no torsion, for the reference
+  REQUIRE(set.set("source.cameras.rendered.frame_rate", 30.0).empty());
   const fs::path folder = fs::temp_directory_path() / "openiris2-debug-images";
   fs::remove_all(folder);
   REQUIRE(set.set("recording.folder", folder.string()).empty());

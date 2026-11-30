@@ -369,6 +369,7 @@ LatencyResult run_latency_simulation(Tracker& tracker, const LatencySimulation& 
                                      double* truth_mean, std::vector<double>* truths) {
   auto source = std::make_unique<LatencySimulationSource>(sim);
   LatencySimulationSource* src = source.get();
+  SourceRegistry::instance().tell(*source, "oi.cameras.latency");  // made here, with the simulation: told what it is registered as
   tracker.use_source(std::move(source));
   src->attach(tracker);
 

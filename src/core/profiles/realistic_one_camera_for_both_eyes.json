@@ -1,9 +1,9 @@
 {
-  "openiris2_profile": 4,
+  "openiris2_profile": 5,
   "name": "Realistic synthetic eyes, one camera for both eyes",
   "description": "The rendered eyes seen by one camera on the midline, 55 cm away and 15° below, as a remote tracker sees them: both eyes in one image, about 0.1 mm per pixel, the left eye on the right half. Each eye is tracked in its half. 60 Hz.",
   "source": {
-    "type": "rendered"
+    "type": "oi.cameras.rendered"
   },
   "pipeline": {
     "eye": [
@@ -35,12 +35,12 @@
     "rig.light1.yaw": -173.874,
     "rig.light1.z": 189.9,
     "rig.lights": 1,
-    "source.rendered.camera0.roi.height": 240,
-    "source.rendered.camera0.roi.width": 1280,
-    "source.rendered.camera0.roi.x": 0,
-    "source.rendered.camera0.roi.y": 120,
-    "source.rendered.frame_rate": 60.0,
-    "source.rendered.led_radius": 6.0,
+    "source.cameras.rendered.camera0.roi.height": 240,
+    "source.cameras.rendered.camera0.roi.width": 1280,
+    "source.cameras.rendered.camera0.roi.x": 0,
+    "source.cameras.rendered.camera0.roi.y": 120,
+    "source.cameras.rendered.frame_rate": 60.0,
+    "source.cameras.rendered.led_radius": 6.0,
     "subject.population": "le-grand"
   }
 }

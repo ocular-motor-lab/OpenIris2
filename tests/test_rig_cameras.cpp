@@ -18,6 +18,7 @@
 #include "openiris/rig.hpp"
 #include "openiris/synthetic.hpp"
 #include "openiris/tracker.hpp"
+#include "test_family.hpp"
 
 using namespace oi;
 using Catch::Matchers::ContainsSubstring;
@@ -80,7 +81,7 @@ TEST_CASE("rig count: the source is made with the count, and a type that can't h
   CHECK_THROWS(set_cameras(t, 1));
   t.commands().invoke("tracking.stop");
   // A source an object gives (a test's, a file's): the rig's count follows it.
-  t.use_source(std::make_unique<SyntheticEyeSource>(SyntheticParams{}, 1));
+  t.use_source(told("oi.cameras.synthetic", std::make_unique<SyntheticEyeSource>(SyntheticParams{}, 1)));
   CHECK(rig_cameras(t) == 1);
 }
 
@@ -178,7 +179,7 @@ TEST_CASE("rig count: the rig's count and the source's are the same at Start; th
 TEST_CASE("rig count: the camera type and its limits are in source.describe, the file's while one plays") {
   Tracker t;
   const Json type = t.commands().invoke("source.describe").at("camera_type");
-  CHECK(type.at("type") == "synthetic");
+  CHECK(type.at("type") == "oi.cameras.synthetic");
   CHECK(type.at("title") == "Basic synthetic eyes");
   CHECK(type.at("min_cameras") == 1);
   CHECK(type.at("max_cameras") == 2);
@@ -203,7 +204,7 @@ TEST_CASE("rig count: a file plays with its own cameras, their count comes with 
   std::string folder;
   {
     Tracker t;
-    t.settings().set("source.synthetic.frame_rate", 250.0);
+    t.settings().set("source.cameras.synthetic.frame_rate", 250.0);
     t.settings().set("recording.folder", data.string());
     set_cameras(t, 1);
     t.commands().invoke("tracking.start");
@@ -236,9 +237,9 @@ TEST_CASE("profile.new: a profile from scratch, the camera type and the rig it g
   // What the profile in use has, and a new profile does not carry over.
   REQUIRE(t.load_profile("Realistic synthetic eyes, five cameras").empty());
   t.commands().invoke("settings.set", {{"path", "rig.camera0.x"}, {"value", 90.0}});
-  t.commands().invoke("settings.set", {{"path", "source.rendered.noise"}, {"value", 9.0}});
+  t.commands().invoke("settings.set", {{"path", "source.cameras.rendered.noise"}, {"value", 9.0}});
 
-  const Json made = t.commands().invoke("profile.new", {{"name", "From scratch"}, {"type", "synthetic"}});
+  const Json made = t.commands().invoke("profile.new", {{"name", "From scratch"}, {"type", "oi.cameras.synthetic"}});
   CHECK(fs::path(made.at("file").get<std::string>()).filename() == "From scratch.json");
   CHECK(t.current_profile() == "From scratch");
   CHECK(t.unsaved_changes().empty());  // saved: it is what is in use
@@ -246,13 +247,13 @@ TEST_CASE("profile.new: a profile from scratch, the camera type and the rig it g
   CHECK(rig_cameras(t) == 2);
   CHECK(number(t, "rig.camera0.x") == 50.0);  // the declared default, not the 90 of the profile that was in use
   CHECK(camera_rig(*t.settings().snapshot(), 1) == default_camera_rig(1));
-  CHECK(number(t, "source.synthetic.noise") == 2.0);  // a default
+  CHECK(number(t, "source.cameras.synthetic.noise") == 2.0);  // a default
   const Json steps = t.commands().invoke("pipeline.list");
   CHECK(steps.at("order").size() == 1);  // the source alone
   {
     std::ifstream in(dir / "From scratch.json");
     const Json saved = Json::parse(in);
-    CHECK(saved.at("source").at("type") == "synthetic");
+    CHECK(saved.at("source").at("type") == "oi.cameras.synthetic");
     CHECK(saved.at("settings").at("rig.cameras") == 2);
     CHECK(saved.at("pipeline").at("eye").empty());
   }
@@ -264,18 +265,18 @@ TEST_CASE("profile.new: a profile from scratch, the camera type and the rig it g
   CHECK(rig_cameras(t) == 2);
 
   // The rendered eyes: the same declared default, with what each camera sees from its own source.
-  t.commands().invoke("profile.new", {{"name", "Rendered from scratch"}, {"type", "rendered"}});
-  CHECK(t.source()->name() == "rendered");
+  t.commands().invoke("profile.new", {{"name", "Rendered from scratch"}, {"type", "oi.cameras.rendered"}});
+  CHECK(t.source()->id() == "oi.cameras.rendered");
   CHECK(rig_cameras(t) == 2);
   CHECK(camera_rig(*t.settings().snapshot(), 0) == default_camera_rig(t.source()->eye_seen_by(0)));
   CHECK(rig_shared(*t.settings().snapshot()).lights.empty());  // no lights until the profile gives them
 
   // Refused, with the reason, and nothing changes.
-  CHECK_THROWS_WITH(t.commands().invoke("profile.new", {{"name", "From scratch"}, {"type", "synthetic"}}), ContainsSubstring("already exists"));
-  CHECK_THROWS_WITH(t.commands().invoke("profile.new", {{"name", "Demo video"}, {"type", "synthetic"}}), ContainsSubstring("built-in"));
-  CHECK_THROWS_WITH(t.commands().invoke("profile.new", {{"name", "Videos"}, {"type", "video"}}), ContainsSubstring("no camera type \"video\""));
+  CHECK_THROWS_WITH(t.commands().invoke("profile.new", {{"name", "From scratch"}, {"type", "oi.cameras.synthetic"}}), ContainsSubstring("already exists"));
+  CHECK_THROWS_WITH(t.commands().invoke("profile.new", {{"name", "Demo video"}, {"type", "oi.cameras.synthetic"}}), ContainsSubstring("built-in"));
+  CHECK_THROWS_WITH(t.commands().invoke("profile.new", {{"name", "Videos"}, {"type", "oi.cameras.video"}}), ContainsSubstring("no camera type \"oi.cameras.video\""));
   CHECK_THROWS_WITH(t.commands().invoke("profile.new", {{"name", "Nothing"}, {"type", "nonesuch"}}), ContainsSubstring("no camera type \"nonesuch\""));
-  CHECK_THROWS_WITH(t.commands().invoke("profile.new", {{"name", "a/b"}, {"type", "synthetic"}}), ContainsSubstring("can't be empty or contain"));
+  CHECK_THROWS_WITH(t.commands().invoke("profile.new", {{"name", "a/b"}, {"type", "oi.cameras.synthetic"}}), ContainsSubstring("can't be empty or contain"));
   CHECK(t.current_profile() == "Rendered from scratch");
   std::error_code ec;
   fs::remove_all(dir, ec);

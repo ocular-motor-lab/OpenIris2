@@ -50,31 +50,25 @@ Engine::Engine() {
                              for (const auto& e : endpoints()) {
                                channels.push_back({{"name", e.name}, {"address", e.address}, {"ok", e.ok}});
                              }
-                             // The sources of the plugins that are on (PLUGINS-SPEC 17, 21).
+                             // The sources, the core's and those of the plugins that are on (PLUGINS-SPEC 17, 21, 25.6), for an
+                             // interface's source list, and among them the camera types a new profile starts from (PLUGINS-SPEC
+                             // 8.15): not the ones that name files, nor one only its tool makes.
                              Json sources = Json::array();
-                             Json source_info = Json::array();  // for the interface's source list
-                             for (const auto& s : SourceRegistry::instance().all()) {
-                               sources.push_back(s.name);
-                               source_info.push_back({{"name", s.name},
-                                                      {"title", s.title.empty() ? s.name : s.title},
-                                                      {"summary", s.summary},
-                                                      {"description", s.description},
-                                                      {"lists", static_cast<bool>(s.list)}});
-                             }
-                             // The camera types a new profile starts from (PLUGINS-SPEC 8.15): the core's and the plugins' that are on,
-                             // not the ones that name files.
                              Json camera_types = Json::array();
-                             auto add_type = [&](const SourceInfo& s) {
-                               if (s.files) return;
-                               camera_types.push_back({{"name", s.name}, {"title", s.title.empty() ? s.name : s.title}, {"summary", s.summary}});
-                             };
-                             for (const auto& s : core_source_types()) add_type(s);
-                             for (const auto& s : SourceRegistry::instance().all()) add_type(s);
+                             for (const auto& s : SourceRegistry::instance().all()) {
+                               const std::string title = s.title.empty() ? s.id : s.title;
+                               sources.push_back({{"name", s.id},
+                                                  {"title", title},
+                                                  {"summary", s.summary},
+                                                  {"description", s.description},
+                                                  {"plugin", SourceRegistry::instance().plugin_of(s.id)},
+                                                  {"lists", static_cast<bool>(s.devices)}});
+                               if (s.create && !s.files) camera_types.push_back({{"name", s.id}, {"title", title}, {"summary", s.summary}});
+                             }
                              return Json{{"capabilities",
                                           {{"video_files", video_files_supported()},
                                            {"sample_videos", find_sample_videos()},
-                                           {"plugin_sources", sources},
-                                           {"plugin_source_info", source_info},
+                                           {"sources", sources},
                                            {"camera_types", camera_types}}},
                                          {"plugins", plugin_modules_json()},
                                          {"camera_views", camera_views()},

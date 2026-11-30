@@ -32,7 +32,7 @@ endif()
 oi_add_plugin(varjo
   TITLE "Varjo headsets"
   DESCRIPTION "Varjo headsets: the eye cameras, with the head's pose and Varjo's own gaze given by the source"
-  GIVES varjo
+  GIVES varjo.cameras
   ENTRY plugin.cpp
   SOURCES ${_varjo_sources}
   LIBRARIES ${_varjo_libraries}

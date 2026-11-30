@@ -765,7 +765,7 @@ TEST_CASE("the traces carry the gaze for both eyes, for the Calibrate tab's plot
   declare_test_family();
   CalibrationRegistry::instance().add({"test", "joint_gaze", "One gaze for both eyes (tests).", [] { return std::make_unique<JointGazeForTest>(); }});
   Tracker t;
-  t.settings().set("source.synthetic.frame_rate", 500.0);
+  t.settings().set("source.cameras.synthetic.frame_rate", 500.0);
   t.set_calibration(Json::array({"oi.test.joint_gaze"}));
   REQUIRE(t.plugin_problems().empty());
   t.commands().invoke("tracking.start");

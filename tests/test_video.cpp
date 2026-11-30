@@ -37,7 +37,7 @@ TEST_CASE("video: a missing file is refused clearly") {
   if (!video_files_supported()) SKIP("built without OpenCV");
   Tracker t;
   REQUIRE_THROWS_AS(t.commands().invoke("playback.videos", {{"files", {"/no/such/video.mp4"}}}), CommandError);
-  REQUIRE(t.source()->name() == "synthetic");
+  REQUIRE(t.source()->id() == "oi.cameras.synthetic");
 }
 
 TEST_CASE("video: played start to end as fast as possible, every frame pair is tracked", "[slow]") {
@@ -167,8 +167,8 @@ TEST_CASE("sample videos: choosing them only reads their sizes; Start decodes th
     copies.push_back(to.string());
   }
   Tracker t;
-  t.commands().invoke("source.samples", {{"files", copies}});
-  REQUIRE(t.source()->name() == "samples");
+  t.commands().invoke("source.set", {{"type", "oi.cameras.samples"}, {"files", copies}});
+  REQUIRE(t.source()->id() == "oi.cameras.samples");
   // The sizes are known before Start (the Setup tab shows them).
   const auto cams = t.source()->cameras();
   REQUIRE(cams.size() == 2);
@@ -190,8 +190,8 @@ TEST_CASE("sample videos: choosing them only reads their sizes; Start decodes th
 TEST_CASE("sample videos: tracked live in real time, past the end of the loop", "[realtime]") {
   if (!have_videos()) SKIP("needs OpenCV and the sample videos");
   Tracker t;
-  t.commands().invoke("source.samples", {{"frame_rate", 1000.0}});
-  REQUIRE(t.source()->name() == "samples");
+  t.commands().invoke("source.set", {{"type", "oi.cameras.samples"}, {"frame_rate", 1000.0}});
+  REQUIRE(t.source()->id() == "oi.cameras.samples");
   std::atomic<int> tracked{0};
   std::atomic<int> samples{0};
   std::atomic<std::uint64_t> last{0};
@@ -220,5 +220,5 @@ TEST_CASE("sample videos: a built-in profile uses them") {
   if (!have_videos()) SKIP("needs OpenCV and the sample videos");
   Tracker t;
   REQUIRE(t.load_profile("Demo video").empty());
-  REQUIRE(t.source()->name() == "samples");
+  REQUIRE(t.source()->id() == "oi.cameras.samples");
 }

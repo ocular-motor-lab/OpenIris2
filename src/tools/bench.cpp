@@ -65,9 +65,12 @@ int main(int argc, char** argv) {
 
   oi::Tracker tracker;
   if (profile.empty()) {
-    tracker.use_source(std::make_unique<oi::SyntheticEyeSource>(params));
-    tracker.settings().set("source.synthetic.frame_rate", rate);
-    tracker.settings().set("source.synthetic.noise", noise);
+    // Made here, with the bench's own image size, and told the ID it is registered under (PLUGINS-SPEC 25.6).
+    auto source = std::make_unique<oi::SyntheticEyeSource>(params);
+    oi::SourceRegistry::instance().tell(*source, "oi.cameras.synthetic");
+    tracker.use_source(std::move(source));
+    tracker.settings().set("source.cameras.synthetic.frame_rate", rate);
+    tracker.settings().set("source.cameras.synthetic.noise", noise);
     // The synthetic eyes are drawn as a camera sees them directly, not through a mirror (the rig's default): unflipped, the
     // tracked pupil is where the truth says.
     for (int c = 0; c < 2; ++c) tracker.settings().set("rig.camera" + std::to_string(c) + ".mirror", false);

@@ -1,5 +1,5 @@
 // The spinnaker plugin (PLUGINS-SPEC 17): Teledyne cameras through Teledyne's Spinnaker SDK,
-// as the source "spinnaker" (the command source.spinnaker; spinnaker.list lists the cameras).
+// as the source "spinnaker.cameras", the plugin's only one (source.set chooses it; source.devices lists the cameras).
 #include <stdexcept>
 
 #include <nlohmann/json.hpp>
@@ -27,9 +27,10 @@ OI_PLUGIN(spinnaker, OI_CORE_VERSION, OI_PLUGIN_DESCRIPTION) {
   }
 #endif
   oi::SourceRegistry::instance().add(
-      {"spinnaker",
-       "Use Teledyne cameras (Spinnaker SDK): one, or several wired so one triggers all the others. Their settings "
-       "are source.spinnaker.*; the cameras open when tracking starts.",
+      {"cameras",
+       "",
+       "Teledyne cameras (Spinnaker SDK): one, or several wired so one triggers all the others. The cameras open when "
+       "tracking starts.",
        [](const json&, int cameras) { return oi::make_spinnaker_source(cameras); },
        [] {
          json devices = json::array();

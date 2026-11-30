@@ -111,7 +111,6 @@ add_library(openiris_core ${OI_CORE_LIBRARY_TYPE}
   sources/simulated_subject.cpp
   plugins/source_registry.cpp
   sources/synthetic.cpp
-  sources/core_source_types.cpp
   base/thread_util.cpp
   engine/tracker.cpp
   sources/video_source.cpp)

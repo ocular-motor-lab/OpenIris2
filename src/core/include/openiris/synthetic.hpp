@@ -107,7 +107,6 @@ class SyntheticEyeSource : public FrameSource {
   /// `cameras`: one (the left eye's) or two (one per eye), the rig's count (PLUGINS-SPEC 8.15).
   explicit SyntheticEyeSource(SyntheticParams params = {}, int cameras = 2);
 
-  [[nodiscard]] std::string name() const override { return "synthetic"; }
   [[nodiscard]] std::vector<CameraInfo> cameras() const override;
   [[nodiscard]] Capabilities capabilities() const override;
   [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override;

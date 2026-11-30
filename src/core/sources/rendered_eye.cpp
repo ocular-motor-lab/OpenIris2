@@ -2676,7 +2676,7 @@ std::array<EyeRegion, kEyeCount> RenderedEyeSource::eye_mapping() const {
 void RenderedEyeSource::declare_settings(Settings& settings) {
   settings_ = &settings;
   const RenderedEyeParams& d = params_;
-  const std::string p = "source.rendered.";
+  const std::string p = settings_prefix();
   // The simulated world (the PI, 2026-11-25): the interface keeps these in the Rig, folded, grouped by these sections; a camera's own
   // controls (region, exposure, gain) are the device's.
   Settings::AsSimulation simulation;
@@ -2815,7 +2815,7 @@ void RenderedEyeSource::refresh_params() const {
     const int i = idx(path);
     return i >= 0 ? std::get<std::string>(snap->value(i)) : std::string{};
   };
-  const std::string p = "source.rendered.";
+  const std::string p = settings_prefix();
   const std::string model = get_s(p + "model");
   for (auto m : {RenderedModel::RayTraced, RenderedModel::Simple}) {
     if (model == to_string(m)) params_.model = m;
@@ -2830,7 +2830,7 @@ void RenderedEyeSource::refresh_params() const {
       params_.geometry = EyeSurfaces::from_population(population_of(*snap));
     }
   }
-  params_.frame_rate = read_frame_rate(*snap, "rendered", params_.frame_rate);
+  params_.frame_rate = read_frame_rate(*snap, id(), params_.frame_rate);
   get_i(p + "width", params_.width);
   get_i(p + "height", params_.height);
   get_d(p + "ipd", params_.ipd);
@@ -2872,7 +2872,7 @@ void RenderedEyeSource::refresh_params() const {
     v.roi = cam.roi;
     v.exposure_ms = cam.exposure_ms;
     v.gain_db = cam.gain_db;
-    read_camera_values(*snap, "rendered", c, v);
+    read_camera_values(*snap, id(), c, v);
     cam.roi = v.roi;
     cam.exposure_ms = v.exposure_ms;
     cam.gain_db = v.gain_db;

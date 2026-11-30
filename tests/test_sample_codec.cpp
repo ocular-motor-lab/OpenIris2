@@ -16,7 +16,7 @@ using namespace oi;
 namespace {
 
 SampleRef tracked_sample(Tracker& t) {
-  t.settings().set("source.synthetic.frame_rate", 500.0);
+  t.settings().set("source.cameras.synthetic.frame_rate", 500.0);
   t.commands().invoke("tracking.start");
   const double end = now() + 5.0;
   SampleRef s;

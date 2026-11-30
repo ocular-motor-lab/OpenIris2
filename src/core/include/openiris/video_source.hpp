@@ -41,7 +41,7 @@ FrameSourcePtr make_video_source(const std::vector<std::string>& files, bool loo
 /// when tracking starts (open()) they're decoded into memory, once, and played
 /// in an endless loop at `frame_rate` (0: the files' own rate), with continuous frame numbers and
 /// timestamps, like a camera that never stops. Not seekable. Memory is capped: very long videos
-/// play only their first part. Its setting: source.samples.frame_rate.
+/// play only their first part. Its setting: source.cameras.samples.frame_rate.
 FrameSourcePtr make_sample_loop_source(const std::vector<std::string>& files, double frame_rate = 0);
 
 /// Where the sample videos are: $OPENIRIS_SAMPLE_VIDEOS, then the source tree's "sample-videos"

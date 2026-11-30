@@ -108,11 +108,16 @@ enum class Pacing : std::uint8_t {
   AsFastAsPossible,  ///< Offline: every frame is processed, as fast as the machine allows.
 };
 
-class FrameSource {
+/// A source is a component (PLUGINS-SPEC 25.6): registered with its family, `cameras` for one that delivers the cameras'
+/// frames, and its method, and told its ID by the registry that makes it (Component::id(): "oi.cameras.webcam",
+/// "spinnaker.cameras"). Its settings are under settings_prefix().
+class FrameSource : public Component {
  public:
   virtual ~FrameSource() = default;
 
-  [[nodiscard]] virtual std::string name() const = 0;
+  /// Where its own settings are (PLUGINS-SPEC 25.4): "source.<its ID without the core's oi>.", so "source.cameras.webcam." and
+  /// "source.spinnaker.cameras.". A source says no path of its own: it makes each from this.
+  [[nodiscard]] std::string settings_prefix() const { return settings_address("source", id()); }
   [[nodiscard]] virtual std::vector<CameraInfo> cameras() const = 0;
   [[nodiscard]] virtual Capabilities capabilities() const { return {}; }
   /// Which camera and region shows each eye (the first, when several cameras see one).
@@ -128,13 +133,13 @@ class FrameSource {
   /// report under another. Default: none (a camera or file that can't say).
   [[nodiscard]] virtual std::optional<CameraReport> report(int camera) const { return std::nullopt; }
 
-  /// Declares the source's own settings, the extras (under "source.<name>."). The standards it offers are the core's
+  /// Declares the source's own settings, the extras (under settings_prefix()). The standards it offers are the core's
   /// (D538, standard_settings.hpp): frame_rate_limits() and camera_controls() say which, with their limits, and
-  /// declare_source_settings() declares both.
+  /// declare_source_settings() declares both, and refuses a source that declares anything outside its address.
   virtual void declare_settings(Settings& settings) {}
-  /// The standard `source.<name>.frame_rate` (Hz) and its limits; none: the source has no rate of its own to set.
+  /// The standard `<its address>frame_rate` (Hz) and its limits; none: the source has no rate of its own to set.
   [[nodiscard]] virtual std::optional<NumberLimits> frame_rate_limits() const { return std::nullopt; }
-  /// What camera `camera` offers of the standard per-camera settings, `source.<name>.camera<N>.*`; none: the source has no such
+  /// What camera `camera` offers of the standard per-camera settings, `<its address>camera<N>.*`; none: the source has no such
   /// camera slot. Asked for each of kMaxCameras slots, whatever the rig's count.
   [[nodiscard]] virtual std::optional<CameraControls> camera_controls(int camera) const { return std::nullopt; }
 
@@ -213,6 +218,12 @@ class FrameSource {
 
  protected:
   Pacing pacing_ = Pacing::RealTime;
+
+ private:
+  friend void check_source_settings(FrameSource& source);
+  /// The settings of its own it was last checked on (check_source_settings): kept for as long as it lives, because a
+  /// source keeps what it declared on (a pointer, its handles) until it is declared on the engine's.
+  std::shared_ptr<Settings> checked_on_;
 };
 
 using FrameSourcePtr = std::unique_ptr<FrameSource>;
@@ -237,22 +248,24 @@ struct RigPreviewImage {
 /// "retina", "nothing"): from its role and its views.
 [[nodiscard]] std::string camera_view_of(const FrameSource& source, int camera);
 
-/// A kind of source added by a plugin (PLUGINS-SPEC 17), or the core's rendered eyes: a profile's
-/// source type, and the command source.<name> that chooses it. The core's other sources (synthetic,
-/// samples, video, recording, webcam) are in core_source_types(), with no command of their own to choose them.
+/// A source as it registers (PLUGINS-SPEC 17, 25.6), the core's and a plugin's alike: what a profile's source type names, and
+/// what `source.set` chooses.
 struct SourceInfo {
-  std::string name;         ///< "spinnaker": the profile's source type.
-  std::string description;  ///< The help of source.<name>.
-  /// Makes the source from the profile's source object ({"type": name, …}) with `cameras` cameras (PLUGINS-SPEC 8.15): the rig's
+  static constexpr const char* kKind = "source";
+  static constexpr const char* kArea = "source";
+  std::string family;       ///< What it measures: "cameras" for one that delivers the cameras' frames.
+  std::string method;       ///< "webcam"; a plugin's only source of a family may have none ("spinnaker.cameras").
+  std::string description;  ///< What it is, for the help.
+  /// Makes the source from the profile's source object ({"type": its ID, …}) with `cameras` cameras (PLUGINS-SPEC 8.15): the rig's
   /// count, given as a value. 0: the type's own count. Opens no device (FrameSource::open() does); throws with a clear message if it
   /// can't be made. A count outside min_cameras to max_cameras never reaches it; a source whose cameras are a file's (the
   /// videos, the samples) checks the count against the file's.
   std::function<FrameSourcePtr(const nlohmann::json& spec, int cameras)> create;
-  /// Optional: the devices connected now, for the command <name>.list: {"devices": [{"title":
+  /// Optional: the devices connected now, for the command source.devices: {"devices": [{"title":
   /// "Blackfly S BFS-U3-16S2M", "detail": "serial 12345", …}]}, each with its own fields too; an
   /// interface shows the title and the detail.
-  std::function<nlohmann::json()> list;
-  std::string title;    ///< For people, in the source list: "Realistic synthetic eyes". Empty: the name.
+  std::function<nlohmann::json()> devices;
+  std::string title;    ///< For people, in the source list: "Realistic synthetic eyes". Empty: the ID.
   std::string summary;  ///< One line under the title: what it is. Empty: none.
   /// Optional, for a source that simulates eyes: draws what a camera of a rig would see (rig.preview).
   std::function<RigPreviewImage(const RigPreviewRequest&)> preview;
@@ -260,25 +273,26 @@ struct SourceInfo {
   /// load, with the reason (the synthetic eyes two at most, a headset two, a webcam one).
   int min_cameras = 1;
   int max_cameras = kMaxCameras;
-  /// Its source object names files (the videos, a recording): not a camera type a new profile starts from, whose files are the person's.
+  /// Its source object names files (the videos, a recording): not a camera type a new profile starts from, whose files are the
+  /// person's, and not one `source.set` chooses (playback.videos and playback.open open files, on the engine's computer only).
   bool files = false;
+  /// What its source object holds besides "type" ("files", "frame_rate"): the keys `create` reads. One that is not here is
+  /// refused when the source is made (a profile's, or source.set's), so nothing is kept in a profile that does nothing.
+  std::vector<std::string> object_keys;
+  std::string id;  ///< Composed by the registry (PLUGINS-SPEC 25.2): "oi.cameras.webcam".
 };
 
-/// The core's own sources, built by name, with no command to choose them: synthetic, samples, video, recording and webcam,
-/// as the registry's entries are (their title, summary and limits).
-[[nodiscard]] const std::vector<SourceInfo>& core_source_types();
-/// The kind of source named `name`: the core's or a plugin's that is on.
-[[nodiscard]] std::optional<SourceInfo> source_type(const std::string& name);
-
-/// The sources of the plugins that are on (registry.hpp), and the core's own that draw rig
-/// previews: the rendered eyes.
-class SourceRegistry : public Registry<SourceInfo> {
+/// The sources: the core's (register_builtin_sources) and those of the plugins that are on (registry.hpp).
+class SourceRegistry : public ComponentRegistry<SourceInfo> {
  public:
   static SourceRegistry& instance();
 };
 
-/// Registers the core's sources that go through the registry (the rendered eyes,
-/// RENDERED-EYE-SPEC), once; load_plugins() calls it first, as for the core's stages.
+/// The source of a profile that names none, and the one a tracker starts with: the basic synthetic eyes.
+inline constexpr const char* kDefaultSource = "oi.cameras.synthetic";
+
+/// Registers the core's sources (the synthetic and the rendered eyes, the sample videos, videos, a recording, a webcam, the
+/// latency test's), once; load_plugins() calls it first, as for the core's stages.
 void register_builtin_sources();
 
 }  // namespace oi

@@ -24,6 +24,7 @@
 #include "openiris/source.hpp"
 #include "openiris/synthetic.hpp"
 #include "openiris/tracker.hpp"
+#include "test_family.hpp"
 
 using namespace oi;
 namespace fs = std::filesystem;
@@ -85,7 +86,6 @@ Table read_table(const fs::path& file) {
 /// Two cameras of flat gray that can't say what they used: their frames leave exposure and gain NaN.
 class PlainCameras : public FrameSource {
  public:
-  [[nodiscard]] std::string name() const override { return "plain"; }
   [[nodiscard]] std::vector<CameraInfo> cameras() const override {
     return {{"plain A", FrameRole::Eye, 64, 48, 200.0}, {"plain B", FrameRole::Eye, 64, 48, 200.0}};
   }
@@ -210,11 +210,11 @@ TEST_CASE("the simulated cameras give each frame the exposure and gain they simu
   SECTION("synthetic eyes") {
     Settings settings;
     SyntheticEyeSource source;
-    declare_source_settings(settings, source);
-    settings.set("source.synthetic.camera0.exposure", 1.5);
-    settings.set("source.synthetic.camera0.gain", 3.0);
-    settings.set("source.synthetic.camera1.exposure", 2.5);
-    settings.set("source.synthetic.camera1.gain", 6.25);
+    declare_source_settings(settings, told("oi.cameras.synthetic", source));
+    settings.set("source.cameras.synthetic.camera0.exposure", 1.5);
+    settings.set("source.cameras.synthetic.camera0.gain", 3.0);
+    settings.set("source.cameras.synthetic.camera1.exposure", 2.5);
+    settings.set("source.cameras.synthetic.camera1.gain", 6.25);
     source.start(Pacing::AsFastAsPossible);
     for (int camera = 0; camera < 2; ++camera) {
       FrameRef f = pool.acquire();
@@ -230,11 +230,11 @@ TEST_CASE("the simulated cameras give each frame the exposure and gain they simu
   SECTION("rendered eyes") {
     Settings settings;
     RenderedEyeSource source;
-    declare_source_settings(settings, source);
-    settings.set("source.rendered.camera0.exposure", 1.25);
-    settings.set("source.rendered.camera0.gain", 4.5);
-    settings.set("source.rendered.camera1.exposure", 3.0);
-    settings.set("source.rendered.camera1.gain", 1.0);
+    declare_source_settings(settings, told("oi.cameras.rendered", source));
+    settings.set("source.cameras.rendered.camera0.exposure", 1.25);
+    settings.set("source.cameras.rendered.camera0.gain", 4.5);
+    settings.set("source.cameras.rendered.camera1.exposure", 3.0);
+    settings.set("source.cameras.rendered.camera1.gain", 1.0);
     source.start(Pacing::AsFastAsPossible);
     for (int camera = 0; camera < 2; ++camera) {
       FrameRef f = pool.acquire();
@@ -250,11 +250,11 @@ TEST_CASE("a recording keeps the exposure and gain of each frame, and plays them
   std::string folder;
   {
     Tracker t;
-    t.settings().set("source.synthetic.frame_rate", 200.0);
-    t.settings().set("source.synthetic.camera0.exposure", 1.5);
-    t.settings().set("source.synthetic.camera0.gain", 3.0);
-    t.settings().set("source.synthetic.camera1.exposure", 2.5);
-    t.settings().set("source.synthetic.camera1.gain", 6.25);
+    t.settings().set("source.cameras.synthetic.frame_rate", 200.0);
+    t.settings().set("source.cameras.synthetic.camera0.exposure", 1.5);
+    t.settings().set("source.cameras.synthetic.camera0.gain", 3.0);
+    t.settings().set("source.cameras.synthetic.camera1.exposure", 2.5);
+    t.settings().set("source.cameras.synthetic.camera1.gain", 6.25);
     folder = record(t, data, "exp", 40);
   }
   // _frames.tsv: the two columns, after `lines`, with each camera's values on every row.
@@ -307,7 +307,7 @@ TEST_CASE("a source that can't say what its cameras used records NaN, and plays 
   std::string folder;
   {
     Tracker t;
-    t.use_source(std::make_unique<PlainCameras>());
+    t.use_source(test_source("plain", std::make_unique<PlainCameras>()));
     folder = record(t, data, "plain", 40);
   }
   const Table frames = read_table(fs::path(folder) / "plain_frames.tsv");
@@ -368,12 +368,12 @@ Json describe_report(Tracker& t, int camera) {
 TEST_CASE("source.describe gives a camera's report; a source that can't give one has none") {
   SECTION("a camera that says what it applied") {
     Tracker t;
-    t.use_source(std::make_unique<PlainCameras>());
+    t.use_source(test_source("plain", std::make_unique<PlainCameras>()));
     CHECK(describe_report(t, 0).is_null());
   }
   SECTION("a request the camera limits reports the value applied, and says why") {
     Tracker t;
-    auto owned = std::make_unique<LimitedCameras>();
+    auto owned = test_source("limited", std::make_unique<LimitedCameras>());
     LimitedCameras& source = *owned;
     t.use_source(std::move(owned));
     source.ask(1.0);
@@ -398,9 +398,9 @@ TEST_CASE("source.describe gives a camera's report; a source that can't give one
   }
   SECTION("the synthetic eyes report their sensor, the exposure and gain they simulate, and what they cut") {
     Tracker t;
-    t.settings().set("source.synthetic.frame_rate", 500.0);  // a period of 2 ms: the exposure fits in it
-    t.settings().set("source.synthetic.camera0.exposure", 1.5);
-    t.settings().set("source.synthetic.camera0.gain", 3.0);
+    t.settings().set("source.cameras.synthetic.frame_rate", 500.0);  // a period of 2 ms: the exposure fits in it
+    t.settings().set("source.cameras.synthetic.camera0.exposure", 1.5);
+    t.settings().set("source.cameras.synthetic.camera0.gain", 3.0);
     Json r = describe_report(t, 0);
     REQUIRE(r.is_object());
     CHECK(r["device"] == "synthetic left");
@@ -410,17 +410,17 @@ TEST_CASE("source.describe gives a camera's report; a source that can't give one
     CHECK_FALSE(r.contains("serial"));  // a simulated camera has none
     CHECK_FALSE(r.contains("note"));
     // A window smaller than the camera takes: the sensor limits it, and the report has the window it gave.
-    t.settings().set("source.synthetic.camera0.roi.width", std::int64_t{4});
-    t.settings().set("source.synthetic.camera0.roi.height", std::int64_t{4});
+    t.settings().set("source.cameras.synthetic.camera0.roi.width", std::int64_t{4});
+    t.settings().set("source.cameras.synthetic.camera0.roi.height", std::int64_t{4});
     r = describe_report(t, 0);
     CHECK(r["roi"]["width"] == 16);
     CHECK(r["roi"]["height"] == 16);
     CHECK(r["note"].get<std::string>().find("window cut to fit the sensor") != std::string::npos);
     // An exposure longer than the frame period lowers the frame rate: it says so, and the exposure is as asked.
-    t.settings().set("source.synthetic.camera0.roi.width", std::int64_t{0});
-    t.settings().set("source.synthetic.camera0.roi.height", std::int64_t{0});
-    t.settings().set("source.synthetic.frame_rate", 500.0);
-    t.settings().set("source.synthetic.camera0.exposure", 8.0);
+    t.settings().set("source.cameras.synthetic.camera0.roi.width", std::int64_t{0});
+    t.settings().set("source.cameras.synthetic.camera0.roi.height", std::int64_t{0});
+    t.settings().set("source.cameras.synthetic.frame_rate", 500.0);
+    t.settings().set("source.cameras.synthetic.camera0.exposure", 8.0);
     r = describe_report(t, 0);
     CHECK(r["exposure_ms"] == 8.0);
     CHECK(r["note"].get<std::string>().find("frame rate limited by the exposure") != std::string::npos);
@@ -429,9 +429,9 @@ TEST_CASE("source.describe gives a camera's report; a source that can't give one
   SECTION("the rendered eyes report as the synthetic ones do") {
     Settings settings;
     RenderedEyeSource source;
-    declare_source_settings(settings, source);
-    settings.set("source.rendered.camera0.exposure", 1.25);
-    settings.set("source.rendered.camera0.gain", 4.5);
+    declare_source_settings(settings, told("oi.cameras.rendered", source));
+    settings.set("source.cameras.rendered.camera0.exposure", 1.25);
+    settings.set("source.cameras.rendered.camera0.gain", 4.5);
     const auto r = source.report(0);
     REQUIRE(r);
     CHECK(r->device == "rendered left");

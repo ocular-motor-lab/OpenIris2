@@ -246,7 +246,7 @@ TEST_CASE("omlab: opened in place of the cameras and reprocessed, with the app's
   t.set_steps({{"frameset", Json::array()}, {"eye", Json::array()}, {"calibration", Json::array()}, {"analysis", Json::array()}});
   t.commands().invoke("playback.open", {{"path", kFolder.string()}});
   const Json pb = t.playback();
-  CHECK(pb["kind"] == "omlab");
+  CHECK(pb["kind"] == "omlab.cameras");
   CHECK(pb["title"] == "OMLab Mobile recording");
   CHECK(pb["session"] == "omlab_demo_2026-11-11_120000");
   CHECK(t.stats().playback_title == "OMLab Mobile recording");
@@ -257,7 +257,7 @@ TEST_CASE("omlab: opened in place of the cameras and reprocessed, with the app's
     REQUIRE(t.plugin_problems().empty());
     const Json listing = t.commands().invoke("pipeline.list");
     REQUIRE(listing["order"][0] == "source");
-    CHECK(listing["steps"]["source"]["component"] == "omlab");
+    CHECK(listing["steps"]["source"]["component"] == "omlab.cameras");
   }
   const std::string out = t.commands().invoke("processing.run", {{"name", "omlab"}}).at("folder").get<std::string>();
   REQUIRE(t.wait_until_finished(30.0));
@@ -306,7 +306,7 @@ TEST_CASE("omlab: opened in place of the cameras and reprocessed, with the app's
   // The sidecar says where it came from.
   std::ifstream side_in(fs::path(out) / "omlab_samples.json");
   const Json side = Json::parse(side_in);
-  CHECK(side["derived_from"]["kind"] == "omlab");
+  CHECK(side["derived_from"]["kind"] == "omlab.cameras");
   CHECK(side["derived_from"]["title"] == "OMLab Mobile recording");
   // The app's messages, with their times.
   std::ifstream events(fs::path(out) / "omlab_log.jsonl");
