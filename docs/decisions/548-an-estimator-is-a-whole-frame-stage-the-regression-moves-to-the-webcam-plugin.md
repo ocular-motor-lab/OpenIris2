@@ -4,7 +4,7 @@
 - **Who:** the PI (#62, asked one question at a time)
 - **Spec:** [PLUGINS-SPEC 25.5](../spec/PLUGINS-SPEC.md#255-a-calibration-is-a-fit-and-an-estimator), [PLUGINS-SPEC 25.8](../spec/PLUGINS-SPEC.md#258-not-built-and-open)
 - **Follows:** [D545](545-every-id-has-three-parts-who-family-what.md), [D546](546-a-stable-component-promises-its-stable-outputs-and-no-new-need.md)
-- **Build:** built in part. Points 1, 4 and 5: [#115](https://github.com/ocular-motor-lab/OpenIris2/issues/115) (its parts 4 and 5), not built. Point 2: [#116](https://github.com/ocular-motor-lab/OpenIris2/issues/116), not built. Point 3: [#117](https://github.com/ocular-motor-lab/OpenIris2/issues/117), **built** 2026-11-30 on the branch `claude/agitated-austin-8606c9`, not merged: the every-frame part of the eye model's calibration (today's `apply()`, which becomes `oi.gaze.estimator`) gives both points; see *Settled when point 3 was built*, below.
+- **Build:** built in part. Points 1, 4 and 5: [#115](https://github.com/ocular-motor-lab/OpenIris2/issues/115) (its parts 4 and 5), not built. Point 2: [#116](https://github.com/ocular-motor-lab/OpenIris2/issues/116), not built. Point 3: [#117](https://github.com/ocular-motor-lab/OpenIris2/issues/117), **built** 2026-11-30 (`d3f75511`, merged into `main` as `65d96705`): the every-frame part of the eye model's calibration (today's `apply()`, which becomes `oi.gaze.estimator`) gives both points; see *Settled when point 3 was built*, below.
 
 ## 1. An estimator is a whole-frame stage, placed after the eyes
 
@@ -52,7 +52,7 @@
 
 ## Settled when point 3 was built
 
-2026-11-30 ([#117](https://github.com/ocular-motor-lab/OpenIris2/issues/117)). [PLUGINS-SPEC 8.5](../spec/PLUGINS-SPEC.md#85-the-basic-sets), *The point on the screen*, states them as the design. The first three are what the two definitions and the regression's code already said, done the same; the fourth is what the issue asked for; the fifth is a choice of the build, put to the PI and not answered yet.
+2026-11-30 ([#117](https://github.com/ocular-motor-lab/OpenIris2/issues/117)). [PLUGINS-SPEC 8.5](../spec/PLUGINS-SPEC.md#85-the-basic-sets), *The point on the screen*, states them as the design. The first three are what the two definitions and the regression's code already said, done the same; the fourth is what the issue asked for; the fifth is a choice of the build that the PI accepted as built (asked the same day: the roll the calibration found, or an upright head; the PI: *"ok"*).
 
 1. **One code for every calibration that gives a point** (`GazeOnScreen`, `calibration.hpp`): the regression's placing of the eyes against the screen and its line meeting the screen, moved there and called by both. The regression's points are the same to the last digit (120 cases compared before and after).
 2. **A rig always describes a screen.** `rig.screen.distance` has a value in every profile (613.5 mm from the eyes' centers until one is typed), and the regression gives its point with every rig: so does the eye model. There is no rig without a screen to decide about.
