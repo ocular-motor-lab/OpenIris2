@@ -10,6 +10,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <future>
 #include <map>
 #include <mutex>
@@ -25,6 +26,7 @@
 #include "openiris/eye_model_fit.hpp"
 #include "openiris/eye_model_signal.hpp"
 #include "openiris/euler.hpp"
+#include "openiris/gaze_second_stage.hpp"
 #include "openiris/glint_pattern.hpp"
 #include "openiris/iris_fit.hpp"
 #include "openiris/iris_limbus.hpp"
@@ -173,6 +175,20 @@ class EyeModelCalibration : public Calibration {
     use_glints_ =Param<bool>{s.declare_bool(d.prefix() + "use_glints", false,
                                              "Use the pupil-to-glint vector instead of the pupil: follows the camera "
                                              "moving relative to the head (a headset slipping).")};
+    second_stage_ = Param<std::string>{s.declare_choice(
+        d.prefix() + "second_stage", "off", {"off", "linear", "quadratic"},
+        "After a grid: off, and gaze is the model's own, its error at the targets with it. Linear or quadratic (quadratic has the crossed term "
+        "h·v too): a ridge regression fitted on what the model leaves at the targets, which moves the model's gaze toward them; that is then "
+        "the eye's gaze, and the model's own stays in the eye model's own angles. It removes a smooth, systematic error of the model across "
+        "the range the targets covered, shrunk toward no correction, its penalty chosen by leaving each target out. It holds its edge value "
+        "beyond that range, does not find what the model is missing, and the calibration says its error on targets left out beside the model's.")};
+    second_stage_lambda_ = Param<double>{s.declare_double(
+        d.prefix() + "second_stage_lambda", 0.0, 0.0, 1e6, "",
+        "The second stage's ridge penalty, on terms over 20° and 1 mm: 0 chosen by leaving each target out, else this one. A large one "
+        "shrinks the correction toward none.")};
+    second_stage_large_ = Param<double>{s.declare_double(
+        d.prefix() + "second_stage_large", 1.0, 0.05, 20.0, "deg",
+        "A second stage that adds more than this anywhere in the range the targets covered is said to be large: the model is wrong there.")};
     const TargetGridSettings grid = declare_target_grid(s, d.prefix(), TargetGridLimits{});
     targets_path_ = grid.targets_path;
     amplitude_path_ = grid.amplitude_path;
@@ -217,7 +233,8 @@ class EyeModelCalibration : public Calibration {
     position_ = d.can_use<out::HeadPosition>(
         "Following the head: where it is this frame (head.fixed, head.sensor): with its orientation and the slip, "
         "where each eye's globe is, so its model moves with it.");
-    angles_ = d.provide<out::EyeAngles>("The eye's Fick angles in the head, per eye, deg, and its Listing torsion.");
+    angles_ = d.provide<out::EyeAngles>("The eye's Fick angles in the head, per eye, deg, and its Listing torsion: the model's gaze, moved by the second stage when one is fitted.");
+    model_angles_ = d.provide<out::EyeModelAngles>("The eye model's own gaze, per eye, deg, before the second stage: the same as the eye's angles without one.");
     orientation_ = d.provide<out::EyeOrientation>("The eye's orientation in the head frame, a quaternion.");
     head_ = d.can_use<out::HeadOrientation>(
         "The head's orientation in the world (a head step's): with its position and the slip, where each eye's globe is "
@@ -338,7 +355,15 @@ class EyeModelCalibration : public Calibration {
     for (Model& m : result.models) {
       if (m.id != eye_model_.id()) continue;
       for (int e = 0; e < kEyeCount; ++e) {
-        if (m.values.contains(eye_key(e))) m.values[eye_key(e)]["basis"] = basis_of(m.values[eye_key(e)]);
+        if (!m.values.contains(eye_key(e))) continue;
+        m.values[eye_key(e)]["basis"] = basis_of(m.values[eye_key(e)]);
+        // A second stage that adds a lot says the model is wrong, in the log too: once, here, since the fit may have run again for the head.
+        if (procedure == "grid" && m.values[eye_key(e)].contains("second_stage") && m.values[eye_key(e)]["second_stage"].value("large", false)) {
+          char said[160];
+          std::snprintf(said, sizeof said, "%s: the second stage adds up to %.2f° in the range the targets covered: the model is wrong here",
+                        eye_key(e), m.values[eye_key(e)]["second_stage"].value("max_correction_deg", 0.0));
+          log_warning("eye_model", said);
+        }
       }
     }
     return result;
@@ -882,7 +907,16 @@ class EyeModelCalibration : public Calibration {
       }
       // The torsion angles are there only when torsion is measured: without it the orientation is Listing's law's (in the quaternion), an
       // assumption and not a measure, so the third Fick angle and the Listing torsion are NaN.
-      const OrientationAngles a = orientation_angles(orientation);
+      const OrientationAngles own = orientation_angles(orientation);  // the model's own gaze
+      s.set(model_angles_, e, {.h = own.h, .v = own.v}, Status::Good);
+      if (m.staged) {
+        // The second stage (PLUGINS-SPEC 8.5.3): the model's gaze moved by what the ridge fitted on the targets, held at its edge beyond
+        // the range they covered; the eye's deviation from Listing's law stays what it was, at the new line of sight.
+        double dh = 0, dv = 0;
+        m.stage.correction(own.h, own.v, pupil_mm(s, e), dh, dv);
+        orientation = eye_orientation(fick_direction(own.h + dh, own.v + dv), own.listing_torsion);
+      }
+      const OrientationAngles a = m.staged ? orientation_angles(orientation) : own;
       const double t = measured_torsion ? a.t : kNaN, listing = measured_torsion ? a.listing_torsion : kNaN;
       s.set(angles_, e, {.h = a.h, .v = a.v, .t = t, .listing_torsion = listing}, Status::Good, 1.0);  // quality 1: this model has no reduced variants
       s.set(orientation_, e, {.quaternion = orientation}, Status::Good);
@@ -901,10 +935,13 @@ class EyeModelCalibration : public Calibration {
     double ortho_mm = 0.0;
     bool signal = false;  // gaze from the plugin's signal (PLUGINS-SPEC 8.8.2), with these values
     Json signal_values;
+    second_stage::Fit stage;  // the second stage a grid fitted (PLUGINS-SPEC 8.5.3), when it chose one and applied it
+    bool staged = false;
   };
 
   void not_measured(SampleBlock& s, int e, Status status) {
     s.write(angles_, e, status);
+    s.write(model_angles_, e, status);
     s.write(orientation_, e, status);
   }
 
@@ -996,6 +1033,7 @@ class EyeModelCalibration : public Calibration {
       if (eye && eye->values.contains(eye_key(e)) && eye_3d_from_model(eye->values[eye_key(e)], d.eye)) {
         const Json& ev = eye->values[eye_key(e)];
         d.valid = true;
+        if (ev.contains("second_stage")) d.staged = second_stage::Fit::from_json(ev["second_stage"], d.stage);
         d.glints = ev.value("input", "pupil") == "pupil-glint";
         if (d.glints) {
           const Json g = ev.value("glint_offset_px", Json::array({0.0, 0.0}));
@@ -1280,7 +1318,7 @@ class EyeModelCalibration : public Calibration {
       // again from where they find the eye.
       const Target own = where[k]->eyes[static_cast<std::size_t>(e)];
       auto observation = [&](std::span<const Frame> part, double weight) {
-        Observation o{.h = own.h, .v = own.v, .at = where[k]->at, .weight = weight};
+        Observation o{.h = own.h, .v = own.v, .at = where[k]->at, .weight = weight, .target = k};
         std::vector<double> xs, ys, gxs, gys, ds;
         for (const Frame& f : part) {
           xs.push_back(f.x);
@@ -1479,6 +1517,7 @@ class EyeModelCalibration : public Calibration {
       }
       // A grid's range stays with what it fitted, and what a hand placed with the placement.
       if (from_model && was.contains("range_deg")) m.values[eye_key(e)]["range_deg"] = was["range_deg"];
+      if (from_model && was.contains("second_stage")) m.values[eye_key(e)]["second_stage"] = was["second_stage"];  // fitted on the model's gaze at the grid's targets: kept as the range is
       if (by_hand) {
         if (was.contains("placed")) m.values[eye_key(e)]["placed"] = was["placed"];
         if (was.contains("placed_by")) m.values[eye_key(e)]["placed_by"] = was["placed_by"];  // by the iris stays so
@@ -1497,6 +1536,29 @@ class EyeModelCalibration : public Calibration {
     const std::string what = current ? "drift corrected" : "eye model placed";
     result.message = summary.empty() ? what : what + "; " + summary;
     return result;
+  }
+
+  /// What the second stage did for eye `e`, said in the fit's message, the log and the quality (Models in effect): the model's error at
+  /// the targets, the stage's on those it was fitted on and on the ones left out, and a large correction as the model being wrong.
+  static void said_second_stage(Json& quality, int e, const second_stage::Fit& stage, double large_deg, const std::function<void(const std::string&)>& note) {
+    char buf[300];
+    const char* eye = eye_key(e);
+    if (!stage.applied) {
+      quality["second_stage"][eye] = {{"order", second_stage::order_name(stage.order)}, {"applied", false}, {"why", stage.why}};
+      note(std::string(eye) + ": the second stage (" + second_stage::order_name(stage.order) + ") was not fitted: " + stage.why);
+      return;
+    }
+    quality["second_stage"][eye] = {{"order", second_stage::order_name(stage.order)}, {"applied", true}, {"model_deg", stage.model_rms},
+                                    {"fitted_deg", stage.fitted_rms}, {"held_out_deg", stage.held_out_rms},
+                                    {"max_correction_deg", stage.max_correction_deg}, {"large", stage.large}, {"lambda", stage.lambda}};
+    std::snprintf(buf, sizeof buf, "%s: second stage (%s, %s%g): the model's %.2f° is %.2f° on the targets left out (%.2f° on those it was fitted on)", eye,
+                  second_stage::order_name(stage.order), stage.lambda_given ? "penalty typed " : "penalty ", stage.lambda, stage.model_rms,
+                  stage.held_out_rms, stage.fitted_rms);
+    note(buf);
+    if (stage.large) {
+      std::snprintf(buf, sizeof buf, "%s: the second stage adds up to %.2f° (over %.2f°): the model is wrong here", eye, stage.max_correction_deg, large_deg);
+      note(buf);
+    }
   }
 
   FitResult fit_grid(const std::vector<TaggedSample>& samples, const Models& models, const SettingsSnapshot& s,
@@ -1607,21 +1669,25 @@ class EyeModelCalibration : public Calibration {
       // What the model leaves at the targets, as angles: its error, its own.
       double seen_weight = 0;  // the targets: one each, however many observations the pupil's size told them into
       double model2 = 0, model_worst = 0;
-      auto leave = [&](double target_h, double target_v, double h, double v, double weight) {
+      std::vector<second_stage::Row> stage_rows;  // the same, for the second stage: the model's gaze beside where the eye was asked to look
+      auto leave = [&](double target_h, double target_v, double h, double v, double weight, int target, double pupil_mm) {
         const double off = fick_angle_between(target_h, target_v, h, v);
         model2 += weight * off * off;
         model_worst = std::max(model_worst, off);
         seen_weight += weight;
+        stage_rows.push_back({.model_h = h, .model_v = v, .target_h = target_h, .target_v = target_v, .pupil_mm = pupil_mm,
+                              .weight = weight, .target = target});
       };
       if (signal_) {
-        for (const auto& o : signal_obs) {
+        for (std::size_t k = 0; k < signal_obs.size(); ++k) {
+          const auto& o = signal_obs[k];
           double h = 0, v = 0;
-          if (signal_->gaze(o.values, ortho, mm, signal_values, Point{0, 0}, h, v)) leave(o.h, o.v, h, v, 1.0);
+          if (signal_->gaze(o.values, ortho, mm, signal_values, Point{0, 0}, h, v)) leave(o.h, o.v, h, v, 1.0, static_cast<int>(k), kNaN);
         }
       } else {
         const auto gaze = gaze_at(end.eye, st.lights, glints, end.glint_offset, obs);
         for (std::size_t k = 0; k < obs.size(); ++k) {
-          if (std::isfinite(gaze[k].first)) leave(obs[k].h, obs[k].v, gaze[k].first, gaze[k].second, obs[k].weight);
+          if (std::isfinite(gaze[k].first)) leave(obs[k].h, obs[k].v, gaze[k].first, gaze[k].second, obs[k].weight, obs[k].target, obs[k].d);
         }
       }
       const int seen = static_cast<int>(std::lround(seen_weight));
@@ -1671,6 +1737,14 @@ class EyeModelCalibration : public Calibration {
       char buf[160];
       std::snprintf(buf, sizeof buf, "%s %.2f° (max %.2f°)", eye_key(e), model_rms, model_worst);
       summary += std::string(summary.empty() ? "" : ", ") + buf;
+      // The second stage, when chosen (PLUGINS-SPEC 8.5.3, D547): a ridge on what the model leaves, beside the model's own gaze;
+      // its record says what it fitted and how it did on the targets left out, or why it was not fitted.
+      if (const second_stage::Order order = second_stage::order_of(s.get(second_stage_)); order != second_stage::Order::Off) {
+        const double reference = st.pupil_term ? st.eye.pupil_size.reference_mm : kNaN;  // the pupil's size a term only when the run moved it
+        const second_stage::Fit stage = second_stage::fit(stage_rows, order, s.get(second_stage_lambda_), reference, s.get(second_stage_large_));
+        eye.values[eye_key(e)]["second_stage"] = stage.to_json();
+        said_second_stage(eye.quality, e, stage, s.get(second_stage_large_), note);
+      }
     }
     if (eye.values.empty()) {
       result.message = summary;
@@ -1700,6 +1774,9 @@ class EyeModelCalibration : public Calibration {
   In<out::PupilEllipse> ellipse_;
   In<out::PupilSize> size_;
   Out<out::EyeAngles> angles_;
+  Out<out::EyeModelAngles> model_angles_;
+  Param<std::string> second_stage_;
+  Param<double> second_stage_lambda_, second_stage_large_;
   Out<out::EyeOrientation> orientation_;
   In<out::HeadOrientation> head_;
   BothEyesGaze both_;

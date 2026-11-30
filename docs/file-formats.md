@@ -127,6 +127,7 @@ camera on it) adds its number after the eye: `left_2_pupil_center_x`, `left_2_vi
 | `oi/eye/angles`, `h` | `left_eye_angles_h` |
 | `oi/eye/angles`, `t` (the third Fick angle) | `left_eye_angles_t` |
 | `oi/eye/angles`, `listing_torsion` | `left_eye_angles_listing_torsion` |
+| `oi/eye/model_angles`, `h` (the eye model's own, before its second stage) | `left_eye_model_angles_h` |
 | `oi/gaze/conjugate_angles`, its quality (1, below 1 with a fallback) | `gaze_conjugate_angles_quality` |
 | `oi/eye/orientation`, `quaternion.w` | `left_eye_orientation_quaternion_w` |
 | `oi/gaze/conjugate_angles`, `h` (both eyes together, in the head) | `gaze_conjugate_angles_h` |
@@ -167,7 +168,8 @@ each column (`step`).
 - **How a gaze was made** ([PLUGINS-SPEC 8.8](spec/PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start)) is not a
   column: it is `basis` on the model in the calibration record, once (`fitted`, `taught`, `average`, `by_hand`,
   `by_the_iris`). Whether a gaze is outside its model's targets follows from h, v, the eye's
-  `range_deg` in the record and 1°.
+  `range_deg` in the record and 1°. An eye model's second stage is in the record too (`second_stage`
+  on each eye's values); what it added to a frame is `oi/eye/angles` less `oi/eye/model_angles`, no column of its own.
 - **Geometry** (a contour, an outline, a feature vector) is numbered columns of its declared length,
   only when the record list names its output by its ID (`oi/pupil/contour`): a wildcard (`*`,
   `oi/pupil/*`) gives the output's status and numbers, not its geometry. A *radial* (the pupil's
@@ -487,7 +489,7 @@ models and runs an item per line, a run's frames a row per line:
 | `build`, `model_files` | the program's build (`0.1.0+b427aaf`), and the learned models in use: `component`, `name`, `version`, `sha256` |
 | `pipeline`, `calibration` | the steps in use: the pipeline (`{"frameset": [...], "eye": [...]}`) and the calibration steps, as `pipeline.set` and `calibration.set` take them. Loading compares them with the steps in use |
 | `statuses` | the status codes' names: `{"0": "not_measured", "1": "good", …, "7": "cut_short"}` (the table's `not_tracked` is 100, in shared memory) |
-| `models` | the models in effect: `id`, `source`, `by`, `fitted_at` (host seconds, `null` if not fitted here), `time`, `values` (a gaze model's `basis`: how it was made, once; `range_deg`: how far its targets went), `quality`, and `run` (the id of the run in `runs` that fitted it) |
+| `models` | the models in effect: `id`, `source`, `by`, `fitted_at` (host seconds, `null` if not fitted here), `time`, `values` (a gaze model's `basis`: how it was made, once; `range_deg`: how far its targets went; the eye model's `second_stage` per eye, when chosen: what a ridge fitted on what the model leaves, its residuals before, after and on targets left out, PLUGINS-SPEC 8.5.3), `quality`, and `run` (the id of the run in `runs` that fitted it) |
 | `runs` | the runs behind the models (one that fitted none isn't kept), below |
 
 A run:
