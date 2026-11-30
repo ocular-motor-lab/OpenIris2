@@ -89,14 +89,19 @@ bool identifier(const std::string& s) {
   return std::all_of(s.begin(), s.end(), [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; });
 }
 
+/// True if `s` is a C++ keyword a lowercase name could be.
+bool reserved(const std::string& s) {
+  static const std::set<std::string> words = {"auto", "bool", "break", "case", "char", "class", "const", "default",
+                                              "delete", "do", "double", "else", "enum", "float", "for", "if", "int",
+                                              "long", "new", "operator", "private", "public", "return", "short",
+                                              "signed", "sizeof", "static", "struct", "switch", "template", "this",
+                                              "union", "unsigned", "using", "virtual", "void", "while"};
+  return words.count(s) != 0;
+}
+
 std::string member(const Definition& d, const std::string& id) {
-  static const std::set<std::string> reserved = {"auto", "bool", "break", "case", "char", "class", "const", "default",
-                                                 "delete", "do", "double", "else", "enum", "float", "for", "if", "int",
-                                                 "long", "new", "operator", "private", "public", "return", "short",
-                                                 "signed", "sizeof", "static", "struct", "switch", "template", "this",
-                                                 "union", "unsigned", "using", "virtual", "void", "while"};
   if (!identifier(id)) fail(d, "field id \"" + id + "\" isn't a valid name (letters, digits, _)");
-  return reserved.count(id) ? id + "_" : id;
+  return reserved(id) ? id + "_" : id;
 }
 
 std::uint64_t fnv1a(const std::string& s) {
@@ -341,6 +346,7 @@ int main(int argc, char** argv) {
   try {
     std::vector<Definition> defs;
     std::set<std::string> ids;
+    std::set<std::string> types;
     for (int a = first_folder; a < argc; ++a) {
       std::vector<fs::path> files;
       for (const auto& e : fs::recursive_directory_iterator(argv[a])) {
@@ -373,6 +379,15 @@ int main(int argc, char** argv) {
         if (plugin && d.library == "oi") fail(d, "oi/ outputs are the core's (docs/outputs/oi): a plugin defines its own library");
         d.type_name = camel(id.substr(slash + 1));
         d.ns = d.library == "oi" ? "oi::out" : "oi::out::" + d.library;
+        // The library is a C++ namespace and the rest a type's name: neither starts with a digit, the library is no
+        // keyword, and no two IDs of these files make the same type (x/a_b and x/a/b would).
+        if (!identifier(d.library) || reserved(d.library) || !identifier(d.type_name)) {
+          fail(d, "the id \"" + id + "\" gives the C++ type " + d.ns + "::" + d.type_name +
+                      ", which is not a name: a library and a family start with a letter or an underscore, and a library is not a C++ keyword");
+        }
+        if (!types.insert(d.ns + "::" + d.type_name).second) {
+          fail(d, "the id \"" + id + "\" gives the C++ type " + d.ns + "::" + d.type_name + ", which another definition of these files gives too");
+        }
         // Only a measure has a scope of its own, and fields: a model is one per profile (its values
         // per eye when they differ), an image or a region the core hands on.
         const bool fields = d.kind == "Measure";

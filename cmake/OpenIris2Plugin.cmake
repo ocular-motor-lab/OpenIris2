@@ -8,7 +8,9 @@
 #
 # <name> is the plugin's name, as in OI_PLUGIN. It makes two targets:
 #   oi_plugin_<name>   its code (SOURCES, and what its folders below make), which its tests link to
-#                      test its pieces;
+#                      test its pieces (a test that uses an output of a family the plugin declares
+#                      loads the module first, or declares the family: an output registers only
+#                      with its family declared, PLUGINS-SPEC 25.7);
 #   openiris-<name>    the module (ENTRY, with that code), in OPENIRIS2_PLUGIN_OUTPUT_DIR.
 # Two folders next to the CMakeLists.txt that calls it, if there:
 #   outputs/   its own output definitions (PLUGINS-SPEC 18.10): C++ types in <name>/outputs.hpp,

@@ -15,7 +15,9 @@ the library says who defines it (`oi`: the core), the family is a declared funct
 library may stop at two parts (`oi/glints`). A file is at its ID's path. What an output is (a measure, a
 model, an image, a region) is its `kind`, never its ID: the family `eye` has the eye's angles and its
 model, `image` the pictures steps read. An ID of another form, or of a family nobody declared, is
-refused: by the build for its form, and when the output is registered for its family.
+refused: by the build for its form, and when the output is registered for its family. A library and a
+family start with a letter (they name a C++ namespace and type), and two IDs of a library may not
+differ only by a slash for an underscore (`x/a_b`, `x/a/b`: one type name).
 
 **Where they are:** the core's library (`oi/`: the measures, the models, the pictures and the eyes'
 regions the sources and the face steps hand on) and MediaPipe's (`mediapipe/`: the face's, read by two
@@ -23,7 +25,7 @@ plugins) are here, compiled into the core. A plugin's own outputs,
 in a library of its own that no other plugin shares, go in its folder,
 `plugins/<name>/outputs/<library>/…`: the build generates their C++ types with the plugin
 (`<name>/outputs.hpp`), and the module registers them when it loads, after the families it declares. A module whose definition
-of an ID differs from one already registered is refused, and a module can't define `oi/` IDs.
+of an ID differs from one already registered is refused before it registers anything, and a module can't define `oi/` IDs.
 Recordings and calibration records carry the definitions they use, so they read without the plugin
 ([PLUGINS-SPEC 18.10](../spec/PLUGINS-SPEC.md#1810-output-definitions-load-with-their-module)).
 

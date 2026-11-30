@@ -59,7 +59,7 @@ OutputCatalog::OutputCatalog() {
     if (std::string why = output_id_problem(d.id); !why.empty()) throw OutputClash(why);
     d.index = static_cast<int>(items_.size());
     by_id_.emplace(d.id, d.index);
-    items_.push_back({std::make_unique<OutputDef>(std::move(d)), "core"});
+    items_.push_back({std::make_unique<OutputDef>(std::move(d)), "core", false});
   }
 }
 
@@ -73,53 +73,60 @@ std::string field_list(const OutputDef& d) {
 
 }  // namespace
 
-std::string OutputCatalog::clash(const OutputDef& def, const std::string& source, bool carried) const {
+std::string OutputCatalog::clash(const OutputDef& def, const std::string& source, bool family) const {
   const auto it = by_id_.find(def.id);
   if (it != by_id_.end()) {
     const Item& there = items_[static_cast<std::size_t>(it->second)];
-    if (there.def->hash == def.hash) return {};
-    return def.id + " is defined differently by " + there.source + " (" + field_list(*there.def) + ") and " + source +
-           " (" + field_list(def) + ")";
-  }
-  if (source != "core" && def.id.rfind("oi/", 0) == 0) {
+    if (there.def->hash != def.hash) {
+      return def.id + " is defined differently by " + there.source + " (" + field_list(*there.def) + ") and " + source +
+             " (" + field_list(def) + ")";
+    }
+    // The same output. One that so far was only read back from data has not been asked its family: what defines it is.
+    if (!(family && there.carried)) return {};
+  } else if (source != "core" && def.id.rfind("oi/", 0) == 0) {
     return def.id + ": " + source + " can't define an oi/ output (that library is the core's)";
   }
   // Its ID is an output's (PLUGINS-SPEC 25.7): the form, with slashes, so it is never a component's (those have dots), and
-  // a family that is declared. One read back from data has the family the build that made it declared.
-  if (std::string why = output_id_problem(def.id, !carried); !why.empty()) return source + " defines " + why;
+  // a family that is declared.
+  if (std::string why = output_id_problem(def.id, family); !why.empty()) return source + " defines " + why;
   return {};
 }
 
-void OutputCatalog::add(std::vector<OutputDef> defs, const std::string& source) { add(std::move(defs), source, false); }
-
-void OutputCatalog::add_carried(std::vector<OutputDef> defs, const std::string& source) { add(std::move(defs), source, true); }
-
-void OutputCatalog::add(std::vector<OutputDef> defs, const std::string& source, bool carried) {
-  std::lock_guard lock(mutex_);
-  std::vector<std::string> problems;
+std::string OutputCatalog::problems(const std::vector<OutputDef>& defs, const std::string& source, bool family) const {
+  std::string all;
   for (const auto& d : defs) {
-    if (std::string why = clash(d, source, carried); !why.empty()) problems.push_back(std::move(why));
+    if (const std::string why = clash(d, source, family); !why.empty()) all += (all.empty() ? "" : "; ") + why;
   }
-  if (!problems.empty()) {
-    std::string all;
-    for (const auto& p : problems) all += (all.empty() ? "" : "; ") + p;
-    throw OutputClash(all);
-  }
+  return all;
+}
+
+void OutputCatalog::check(const std::vector<OutputDef>& defs, const std::string& source) const {
+  std::lock_guard lock(mutex_);
+  if (const std::string why = problems(defs, source, false); !why.empty()) throw OutputClash(why);
+}
+
+void OutputCatalog::add(std::vector<OutputDef> defs, const std::string& source) { add(std::move(defs), source, true); }
+
+void OutputCatalog::add_carried(std::vector<OutputDef> defs, const std::string& source) { add(std::move(defs), source, false); }
+
+void OutputCatalog::add(std::vector<OutputDef> defs, const std::string& source, bool family) {
+  std::lock_guard lock(mutex_);
+  if (const std::string why = problems(defs, source, family); !why.empty()) throw OutputClash(why);
   for (OutputDef& d : defs) {
     if (by_id_.count(d.id) != 0) continue;  // the same output, already there
     d.index = static_cast<int>(items_.size());
     by_id_.emplace(d.id, d.index);
-    items_.push_back({std::make_unique<OutputDef>(std::move(d)), source});
+    items_.push_back({std::make_unique<OutputDef>(std::move(d)), source, !family});
   }
 }
 
 const OutputDef& OutputCatalog::intern(OutputDef def, const std::string& source) {
   std::lock_guard lock(mutex_);
-  if (std::string why = clash(def, source, false); !why.empty()) throw OutputClash(why);
+  if (std::string why = clash(def, source, true); !why.empty()) throw OutputClash(why);
   if (const auto it = by_id_.find(def.id); it != by_id_.end()) return *items_[static_cast<std::size_t>(it->second)].def;
   def.index = static_cast<int>(items_.size());
   by_id_.emplace(def.id, def.index);
-  items_.push_back({std::make_unique<OutputDef>(std::move(def)), source});
+  items_.push_back({std::make_unique<OutputDef>(std::move(def)), source, false});
   return *items_.back().def;
 }
 
@@ -156,6 +163,15 @@ std::string OutputCatalog::source_of(const OutputDef& def) const {
 const OutputDef& register_output(OutputDef def) {
   const std::string source = registering_plugin();  // before the catalog's lock: it takes the loader's
   return OutputCatalog::instance().intern(std::move(def), source);
+}
+
+void check_plugin_outputs(const std::vector<OutputDef>& defs, PluginContext& plugin) {
+  try {
+    OutputCatalog::instance().check(defs, plugin.name);
+  } catch (const OutputClash&) {
+    plugin.refused = true;
+    throw;
+  }
 }
 
 void register_plugin_outputs(std::vector<OutputDef> defs, PluginContext& plugin) {

@@ -66,8 +66,13 @@ class OutputCatalog {
   /// Registers definitions read back from data (a recording's, a calibration record's, a remote
   /// engine's layout: PLUGINS-SPEC 18.10), so the data reads without the module that defined them.
   /// As add(), but their families are not asked for: the build that made the data declared them,
-  /// in a plugin that may not be loaded here.
+  /// in a plugin that may not be loaded here. (One registered this way is asked its family when
+  /// a module later defines it.)
   void add_carried(std::vector<OutputDef> defs, const std::string& source);
+  /// What can be said of a module's definitions before the module has declared its families:
+  /// throws OutputClash as add() would for one that differs from a definition registered, that
+  /// the module puts in oi/, or whose ID has not the form. Registers nothing.
+  void check(const std::vector<OutputDef>& defs, const std::string& source) const;
   /// One definition, as a generated type's def() gives it the first time: the one registered with
   /// its ID (the same hash), or this one, registered. Throws OutputClash, as add() does.
   const OutputDef& intern(OutputDef def, const std::string& source);
@@ -77,9 +82,12 @@ class OutputCatalog {
   struct Item {
     std::unique_ptr<OutputDef> def;
     std::string source;
+    bool carried = false;  ///< Read back from data (add_carried): its family was not asked for.
   };
-  void add(std::vector<OutputDef> defs, const std::string& source, bool carried);
-  [[nodiscard]] std::string clash(const OutputDef& def, const std::string& source, bool carried) const;  // locked
+  // `family`: also that its family is declared. Each with the lock held.
+  void add(std::vector<OutputDef> defs, const std::string& source, bool family);
+  [[nodiscard]] std::string clash(const OutputDef& def, const std::string& source, bool family) const;
+  [[nodiscard]] std::string problems(const std::vector<OutputDef>& defs, const std::string& source, bool family) const;
   mutable std::mutex mutex_;
   std::vector<Item> items_;
   std::unordered_map<std::string, int> by_id_;

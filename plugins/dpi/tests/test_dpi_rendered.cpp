@@ -711,6 +711,7 @@ TEST_CASE("dpi on rendered eyes: the eye model with P1 and P4 against the regres
   // The same grid (9 targets at ±8°) for each, then where the eyes look between the targets and
   // beyond them: each one's error against where the rendered eyes look.
   static const bool registered = [] {
+    load_plugins();  // dpi/p4, which the regression reads, is in the family the dpi plugin declares: its module first
     declare_test_family();
     CalibrationRegistry::instance().add({"test", "dpi_regression", "For tests.", [] { return std::make_unique<DpiRegression>(); }});
     return true;

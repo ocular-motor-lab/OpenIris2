@@ -1,0 +1,18 @@
+{
+  "id": "test/no_such_family/score",
+  "name": "Score",
+  "kind": "measure",
+  "scope": "view",
+  "status": "proposed",
+  "user": "A number a test module writes (the loader's tests).",
+  "developer": "Defined by the test_nofamily module, in a family nobody declares: the module is refused when its outputs register, after its body (PLUGINS-SPEC 25.7).",
+  "fields": [
+    {
+      "id": "value",
+      "name": "Score",
+      "type": "number",
+      "units": "",
+      "signs": "none"
+    }
+  ]
+}

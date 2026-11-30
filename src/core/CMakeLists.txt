@@ -1,6 +1,8 @@
 # Output types (PLUGINS-SPEC 3.10, 11.1): the definition files in docs/outputs become C++ structs,
 # generated at build time by a small tool built first. Other libraries of definitions can be added
-# to OPENIRIS_OUTPUT_DEFINITION_DIRS.
+# to OPENIRIS_OUTPUT_DEFINITION_DIRS: compiled into the core, so each one's family must be one the
+# core declares (core_families(), families.hpp), or the catalog refuses it when the program starts
+# (PLUGINS-SPEC 25.7).
 set(OPENIRIS_OUTPUT_DEFINITION_DIRS ${PROJECT_SOURCE_DIR}/docs/outputs CACHE STRING
   "Folders of output definition files (JSON) to generate C++ types from")
 add_executable(openiris_outputs_gen gen/outputs_gen.cpp)

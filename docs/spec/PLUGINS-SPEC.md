@@ -3930,27 +3930,33 @@ A module can produce IDs the core wasn't built with: a lab adding a plugin with 
 needn't rebuild the core. [D62](../decisions/062-output-definitions-load-with-their-module.md)
 
 - **A module carries the definitions it uses** that aren't the core's (a lab's plugin reading
-  `dpi/p4/minus_p1` carries that one too). Its build (`oi_add_plugin`, or `openiris2_add_plugin` in the
+  `dpi/p4/minus_p1` carries that one too, and declares its family, `p4`, as the same record
+  ([25.1](#251-families)): an output registers only with its family declared, whichever of the two
+  modules loads first). Its build (`oi_add_plugin`, or `openiris2_add_plugin` in the
   plugin kit) makes their C++ types (`<plugin>/outputs.hpp`) from its `outputs/` folder, with the
   core's generator; the core keeps the `oi/` library ([`docs/outputs`](../outputs/README.md)).
 - **`OI_PLUGIN` registers them when the module loads,** all or none, complete
   (ID, name, fields with types and units, size and place of each field, the fields' hash,
-  [3.4](#34-ids-and-names)): after the plugin's body, which declares the families they are in
-  ([25.1](#251-families)); one that a component of the body gives or reads is registered when that
-  component is.
-- **Clashes are caught then.** The same ID with the same hash is one output (two labs' plugins can
+  [3.4](#34-ids-and-names)), in two moments: **checked before the plugin's body,** for all that
+  does not need the plugin's families, and **registered after it,** when the body has declared the
+  families they are in ([25.1](#251-families)). One that a component of the body gives or reads is
+  registered when that component is.
+- **Clashes are caught before the body.** The same ID with the same hash is one output (two labs' plugins can
   both produce `dpi/p4`); with another, the module is refused, naming both: *"dpi/p4 is defined
   differently by dpi (fields x, y, diameter) and dpi_lab (fields x, y)"*. The core's come first,
-  then the modules in the order found; the first stays. A module can't define an ID in `oi/`.
-- **So is an ID that is not an output's** ([25.7](#257-the-check), point 2): not
-  `<library>/<family>` or `<library>/<family>/<what>`, or of a family nobody declared. The module is
-  refused, what it had registered taken out (as for any refusal in the middle of a registration).
-  The build refuses the form earlier, when it generates the definition's type.
+  then the modules in the order found; the first stays. A module can't define an ID in `oi/`, and
+  an ID that has not an output's form is refused then too
+  ([25.7](#257-the-check), point 2; the build refuses the form earlier still, when it generates the
+  definition's type). The body of a module refused this way never runs: it registered nothing.
+- **An output of a family nobody declared is refused when it registers,** after the body: the
+  module is refused, the components it had registered taken out (as for any refusal in the middle of
+  a registration, [25.7](#257-the-check)).
 - **Files carry the definitions they need,** so they read without the modules: a recording's
   sidecar (`outputs`, with their layout), a calibration record (each run's inputs' `definition`, which a
   refit registers if this build lacks it). A remote client gets them in `samples.layout`. A
   definition read back this way has its form checked and its family not asked for: the build that
   made the data declared it, in a plugin that may not be loaded here (`OutputCatalog::add_carried`).
+  When a module later defines the same output, its family is asked then.
 - **Nothing per frame:** an output's index is given when it registers, plugins keep typed access
   (`oi::out::PupilCenter`), and a step's handles point where its connections chose. The core's
   fingerprint ([17.4](#174-built-for-this-core-or-refused)) doesn't cover a module's outputs.
@@ -5037,8 +5043,8 @@ nobody declared (`output_id_problem`; `OutputCatalog::add` and `intern`, and the
 the catalog is made), and the loader a plugin named like a family or like the core (`oi`, `core`).
 The form alone is also refused when the build generates a definition's type
 (`openiris_outputs_gen`), and point 3's second half follows from the forms: an output's ID has
-slashes and no dot. A module's own outputs are registered after its body, where it declares its
-families ([18.10](#1810-output-definitions-load-with-their-module)). A module refused this way has
+slashes and no dot. A module's own outputs are checked for their form before its body and registered
+after it, where it declares its families ([18.10](#1810-output-definitions-load-with-their-module)). A module refused this way has
 the components it had registered taken out and the families it declared forgotten (its sources,
 file readers and output definitions stay, as for any module whose registration fails), and its
 reason says what is wrong and names both sides.

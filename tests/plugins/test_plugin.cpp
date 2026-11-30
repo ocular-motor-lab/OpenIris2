@@ -2,7 +2,8 @@
 // should be (test_good), for another core (test_wrongcore), for another plugin API (test_wrongapi),
 // with an output whose ID test_good defines differently (test_clash), declaring the core's family
 // `pupil` as another record (test_family), named like a family (`gaze`) or like the core (`oi`),
-// and registering a component of a family nobody declared after its others (test_partial). It registers a stage, a source and an analysis component,
+// registering a component of a family nobody declared after its others (test_partial), and with
+// an output of its own in a family nobody declared (test_nofamily). It registers a stage, a source and an analysis component,
 // to check that each works from a module; test_good's stage writes its own output, test/test/score.
 // Its components are in the family `test`, which it declares (the same record as the tests' own,
 // tests/test_family.hpp): test_good.test.module_stage, test_good.test.module_analysis.
@@ -75,7 +76,8 @@ OI_PLUGIN(TEST_PLUGIN_NAME, "1.2.3", "A plugin for the loader's tests") {
       {"no_such_family", "stage", "A stage of no family (tests).", [] { return std::make_unique<ExtraStage>(); }});
 #endif
   if (plugin.name != "test_good" && plugin.name != "test_wrongcore" && plugin.name != "test_wrongapi" &&
-      plugin.name != "test_clash" && plugin.name != "test_family" && plugin.name != "test_partial") {
+      plugin.name != "test_clash" && plugin.name != "test_family" && plugin.name != "test_partial" &&
+      plugin.name != "test_nofamily") {
     plugin.error = "unexpected name " + plugin.name;
   }
 }

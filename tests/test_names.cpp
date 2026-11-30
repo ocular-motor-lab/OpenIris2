@@ -320,11 +320,23 @@ TEST_CASE("names 2: an output whose ID does not follow the model is refused when
   REQUIRE(catalog.find("names_test/test") != nullptr);
   CHECK(output_family("names_test/test/a") == "test");
   CHECK(output_family("names_test/test") == "test");
+  // Before a module's body has declared its families, its definitions are checked for the rest (check()): the form and
+  // a clash are refused then, a family not declared yet is not, and nothing is registered.
+  CHECK_THROWS_WITH(catalog.check({def("names_test/test/a.b")}, "a module"), ContainsSubstring("not an output's ID"));
+  OutputDef other = out::PupilSize::make();
+  other.id = "names_test/test/a";
+  CHECK_THROWS_WITH(catalog.check({other}, "another module"), ContainsSubstring("names_test/test/a is defined differently by a module"));
+  CHECK_NOTHROW(catalog.check({def("names_test/no_such_family/later"), def("names_test/test/a")}, "a module"));
+  CHECK(catalog.find("names_test/no_such_family/later") == nullptr);
   // A definition read back from data (a recording's, a calibration record's, a remote engine's) has the family the build
   // that made it declared: a plugin's that is not loaded here is not asked for, so the data reads without it.
   catalog.add_carried({def("names_test/no_such_family/a")}, "a recording");
   REQUIRE(catalog.find("names_test/no_such_family/a") != nullptr);
   CHECK(catalog.source_of(*catalog.find("names_test/no_such_family/a")) == "a recording");
+  CHECK_NOTHROW(catalog.add_carried({def("names_test/no_such_family/a")}, "another recording"));
+  // That it was read back first does not let a module define it without its family: what defines it is still asked.
+  CHECK_THROWS_WITH(catalog.add({def("names_test/no_such_family/a")}, "a module"), ContainsSubstring("not a declared family"));
+  CHECK_THROWS_WITH(catalog.intern(def("names_test/no_such_family/a"), "a module"), ContainsSubstring("not a declared family"));
 }
 
 TEST_CASE("names 3: no two components share an ID, whatever their kinds, and no component ID is an output's") {
@@ -568,7 +580,7 @@ TEST_CASE("names 7: a family declared twice is the same record, or the second is
 }
 
 #if defined(OPENIRIS_TEST_PLUGINS_DIR)
-TEST_CASE("names 1, 6, 7: a module whose names do not follow the model is refused, and its components are taken out") {
+TEST_CASE("names 1, 2, 6, 7: a module whose names do not follow the model is refused, and its components are taken out") {
   load_plugins();
   const fs::path dir = OPENIRIS_TEST_PLUGINS_DIR;
   const std::string ext = OPENIRIS_MODULE_SUFFIX;
@@ -584,6 +596,18 @@ TEST_CASE("names 1, 6, 7: a module whose names do not follow the model is refuse
   CHECK(component_kind_of("test_partial.test.module_analysis").empty());
   CHECK(FamilyRegistry::instance().declared_by("test") != "test_partial");
   for (const auto& c : describe_components()) CHECK(c.at("plugin") != "test_partial");
+  // An output of its own in a family nobody declared (point 2), which none of its components gives: its body runs whole,
+  // then its outputs register and it is refused. Its components are taken out, and the output is not in the catalog.
+  const PluginModule nofamily = load_plugin_module(dir / ("openiris-test_nofamily" + ext));
+  INFO(nofamily.reason);
+  CHECK(nofamily.status == "refused");
+  CHECK_THAT(nofamily.reason, ContainsSubstring("test_nofamily defines test/no_such_family/score") && ContainsSubstring("not a declared family"));
+  CHECK(OutputCatalog::instance().find("test/no_such_family/score") == nullptr);
+  CHECK(StageRegistry::instance().create("test_nofamily.test.module_stage") == nullptr);
+  CHECK(AnalysisRegistry::instance().create("test_nofamily.test.module_analysis") == nullptr);
+  CHECK(component_kind_of("test_nofamily.test.module_stage").empty());
+  CHECK(FamilyRegistry::instance().declared_by("test") != "test_nofamily");
+  for (const auto& c : describe_components()) CHECK(c.at("plugin") != "test_nofamily");
   // Named like the core: what it registered would be stamped and named as the core's. Refused before it registers.
   const PluginModule core_name = load_plugin_module(dir / ("openiris-test_core_name" + ext));
   INFO(core_name.reason);
