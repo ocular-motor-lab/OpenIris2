@@ -159,7 +159,7 @@ std::shared_ptr<const DebugImage> LocalClient::debug_image(int view, const std::
   return engine_.tracker().debug_image(view, step, id);
 }
 
-Traces LocalClient::trace_since(double since, std::size_t max_points) { return engine_.tracker().trace_since(since, max_points); }
+Traces LocalClient::trace_last(double seconds, std::size_t max_points) { return engine_.tracker().trace_last(seconds, max_points); }
 Traces LocalClient::trace_of_file(double before, double after, std::size_t max_points) {
   return engine_.tracker().trace_of_file(before, after, max_points);
 }

@@ -2222,7 +2222,7 @@ class Tracker::RunCore : public RunControl {
     // The samples' own time (a camera's clock; the host's without one), as the procedures' targets;
     // its step's gaze (several calibrations may give it, PLUGINS-SPEC 18.6).
     GazePoint p;
-    p.t = sample_time(s.info);
+    p.t = s.info.time;
     const std::string step = step_of();
     const SampleLayout& layout = s.layout();
     const int index = out::GazeConjugateAngles::def().index;
@@ -2469,7 +2469,7 @@ Json Tracker::calibration_status() const {
 void Tracker::hold_cameras_for_run(const FrameSet& set, const SampleInfo& info) {
   const double every = run_cameras_every_.load(std::memory_order_relaxed);
   if (every < 0) return;
-  const double t = sample_time(info);
+  const double t = info.time;
   if (every > 0 && std::isfinite(run_cameras_last_) && t >= run_cameras_last_ && t - run_cameras_last_ < every) return;
   std::lock_guard lock(run_cameras_mutex_);
   for (auto& h : run_cameras_) {
@@ -2528,7 +2528,7 @@ void Tracker::advance_procedure(const SampleBlock& s) {
     if (run_signal_.calibration && run_signal_.settings) {
       const std::size_t n = run_signal_.names.size() * 2;
       std::vector<double> xy;
-      run_signal_.t.push_back(now());
+      run_signal_.t.push_back(s.info.time);
       for (int e = 0; e < kEyeCount; ++e) {
         run_signal_.calibration->read_signal_points(s, e, *run_signal_.settings, xy);
         xy.resize(n, kNaN);
@@ -3868,6 +3868,10 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
       published_frames_ = {};
       published_frames_count_ = 0;
       history_.clear();
+      time_zero_ = TimeZero();
+      clock_fit_.reset();
+      newest_time_.store(kNaN, std::memory_order_relaxed);
+      last_sequence_.store(0, std::memory_order_relaxed);
       latencies_.clear();
       process_times_.clear();
     }
@@ -4256,6 +4260,7 @@ std::string Tracker::create_recorder(const std::string& name_arg) {
     }
     if (!lookaheads.empty()) extra["lookaheads"] = std::move(lookaheads);
   }
+  cfg.time_zero = [this] { return time_zero(); };
   auto recorder = std::make_shared<Recorder>(cfg, *source_, settings_.to_json(), extra);
   report_drops(true);  // losses until now aren't the recording's
   // It records outputs of steps that read ahead: it gets each sample once they're there, from
@@ -4503,7 +4508,7 @@ Json Tracker::recording_check() {
 
 std::uint64_t Tracker::timeline_frame() const {
   const State s = states_.state();
-  return s == State::Tracking || s == State::Recording ? last_frame_number_.load() : 0;
+  return s == State::Tracking || s == State::Recording ? last_sequence_.load() : 0;
 }
 
 void Tracker::add_event(const std::string& source, const std::string& message) {
@@ -4519,8 +4524,10 @@ void Tracker::add_event(const std::string& source, const std::string& message, s
 }
 
 void Tracker::add_event(Event e, LogLevel level) {
-  if (std::isnan(e.time)) e.time = now();
-  if (std::isnan(e.happened)) e.happened = e.time;
+  if (std::isnan(e.host_time)) e.host_time = now();
+  // An event with no moment of its own on the data's timeline (a command, a mark from another program, the engine's own) is at the
+  // newest sample's time: the one rule, for whoever made it.
+  if (std::isnan(e.time)) e.time = newest_time_.load(std::memory_order_relaxed);
   std::shared_ptr<Recorder> rec;
   {
     std::lock_guard lock(recorder_mutex_);
@@ -4582,7 +4589,7 @@ void Tracker::report_drops(bool now_anyway) {
   if (delta.camera + delta.no_free_frame + delta.recording_behind + delta.unpaired + delta.not_recorded == 0) return;
 
   Event e;
-  e.time = t;
+  e.host_time = t;
   e.frame_number = timeline_frame();
   e.source = "frames";
   e.data = Json::object();
@@ -4705,7 +4712,7 @@ void Tracker::watch_loop(int cameras, const std::string& hint) {
   std::array<double, kMaxCameras> since{};  // when the quiet that was said began; 0: none said
   auto event = [&](int camera, double seconds, const std::string& message, LogLevel level) {
     Event e;
-    e.time = now();
+    e.host_time = now();
     e.frame_number = timeline_frame();
     e.source = "cameras";
     e.data = {{"camera", camera}, {"seconds", seconds}};
@@ -4745,6 +4752,19 @@ void Tracker::sync_loop() {
   // settings change. Checking the version is cheap. The views themselves (which eye, which
   // camera) are the run's: their regions follow the settings, not their number.
   std::vector<EyeRegion> mapping = run_views_;
+  const std::vector<CameraInfo> infos = camera_infos();
+  // The set's time (SPEC 9.5): the mean of the cameras' own times, each from its zero (the source's first set). The cameras' epochs
+  // cancel, so no camera's clock is more right than another's. The frames of a set must have been taken within a camera period of
+  // each other (the engine pairs them by frame number: the source has to deliver them so); it says when they weren't, and corrects
+  // nothing.
+  TimeZero zero;
+  bool have_zero = false;
+  double period = 0;  // the longest camera period
+  for (const auto& c : infos) {
+    if (c.frame_rate > 0) period = std::max(period, 1.0 / c.frame_rate);
+  }
+  std::uint64_t spread_sets = 0;  // sets in this second whose frames were more than a period apart, and how far at worst
+  double spread_worst = 0;
   std::uint32_t face_cameras = 0;  // which cameras see the face, for face steps
   auto refresh_regions = [&] {
     const auto fresh = views();
@@ -4830,8 +4850,35 @@ void Tracker::sync_loop() {
           set.frames[static_cast<std::size_t>(c)] = std::move(q.front());
           q.pop_front();
         }
+        if (!have_zero) {  // the source's first set: its cameras' times are 0
+          have_zero = true;
+          for (int c = 0; c < n; ++c) {
+            const auto k = static_cast<std::size_t>(c);
+            zero.camera[k] = camera_time_zero(infos[k].clock, infos[k].clock_zero, set.frames[k]->info().hw_timestamp);
+          }
+          std::lock_guard lock(data_mutex_);
+          time_zero_ = zero;
+        }
+        {
+          double sum = 0, lowest = std::numeric_limits<double>::infinity(), highest = -lowest;
+          int given = 0;
+          for (int c = 0; c < n; ++c) {
+            const auto k = static_cast<std::size_t>(c);
+            const double t = set.frames[k]->info().hw_timestamp - zero.camera[k];
+            if (!std::isfinite(t)) continue;
+            sum += t;
+            lowest = std::min(lowest, t);
+            highest = std::max(highest, t);
+            ++given;
+          }
+          set.time = given > 0 ? sum / given : std::numeric_limits<double>::quiet_NaN();
+          clock_fit_.add(set.time, set.arrival_time());  // the engine's clock against the set time (the one conversion for other programs)
+          if (given > 1 && period > 0 && highest - lowest > period) {
+            ++spread_sets;
+            spread_worst = std::max(spread_worst, highest - lowest);
+          }
+        }
         framesets_.fetch_add(1, std::memory_order_relaxed);
-        last_frame_number_.store(set.frame_number(), std::memory_order_relaxed);
 
         // Recording path: every set.
         {
@@ -4881,6 +4928,22 @@ void Tracker::sync_loop() {
       // Losses, at most once a second; checked here because sync sees every frame.
       if (const double t = now(); t >= next_drop_check) {
         next_drop_check = t + 1.0;
+        if (spread_sets > 0) {
+          char text[200];
+          std::snprintf(text, sizeof text,
+                        "%llu frame sets had frames taken more than a camera period (%.1f ms) apart, up to %.1f ms: the cameras are not in step "
+                        "(a set's time is the mean of its cameras', not corrected)",
+                        static_cast<unsigned long long>(spread_sets), period * 1000, spread_worst * 1000);
+          Event e;
+          e.host_time = t;
+          e.frame_number = timeline_frame();
+          e.source = "cameras";
+          e.data = {{"sets", spread_sets}, {"worst_s", spread_worst}, {"period_s", period}};
+          e.message = text;
+          add_event(std::move(e), LogLevel::Warning);
+          spread_sets = 0;
+          spread_worst = 0;
+        }
         report_drops(false);
         check_disk_while_recording();  // and stops the recording before the disk is full
       }
@@ -4921,7 +4984,7 @@ void Tracker::process_eye(const FrameSet& set, Eye eye, const SettingsSnapshot& 
     ViewContext context{image, view, s, sample, info, Models(&models_)};
     if (past_.capacity() > 0) {
       context.past_samples = &past_;
-      context.now = sample_time(sample.info);
+      context.now = sample.info.time;
       context.period = past_period_;
     }
     pipelines_[static_cast<std::size_t>(view)]->process(context);
@@ -5018,13 +5081,10 @@ void Tracker::live_loop(bool replay_held) {
       b.info.times.arrival = set->arrival_time();
       b.info.times.process_start = now();
       const auto settings = settings_.snapshot();
-      b.info.settings_version = settings->version();
       b.info.sequence = set->sequence;
       b.info.frame_number = set->frame_number();
-      if (set->camera_count > 0 && set->frames[0]) {
-        b.info.hw_timestamp = set->frames[0]->info().hw_timestamp;
-        b.info.source_position = set->frames[0]->info().source_position;
-      }
+      b.info.time = set->time;
+      if (set->camera_count > 0 && set->frames[0]) b.info.source_position = set->frames[0]->info().source_position;
       // A jump (a seek, a file looping, a camera numbering its frames again; not frames the live
       // path skipped): the steps that keep state forget it (PLUGINS-SPEC 6.1), and the sample
       // says so, for the analysis steps.
@@ -5055,7 +5115,7 @@ void Tracker::live_loop(bool replay_held) {
       for (std::size_t i = 0; i < frameset_stages_.size(); ++i) {
         FrameSetContext context{.set = *set, .settings = *settings, .sample = b, .models = Models(&models_)};
         if (i < frameset_windows_.size() && frameset_windows_[i] > 0 && past_.capacity() > 0) {
-          context.past = Past(&past_, frameset_windows_[i], sample_time(b.info), past_period_);
+          context.past = Past(&past_, frameset_windows_[i], b.info.time, past_period_);
         }
         frameset_stages_[i]->process(context);
       }
@@ -5156,15 +5216,15 @@ void Tracker::analysis_loop() {
     Tracker* t;
     ~Exit() { t->set_phase(kMaxCameras + 3, Phase::Exited); }
   } exit_marker{this};
-  // A component's events, as they are: type, fields, and when they happened (PLUGINS-SPEC 3.9).
-  // Reprocessing a recording, everything is on the recording's clock (SPEC 16.5): an event was
-  // decided when the sample it was found on arrived, not now.
+  // A component's events, as they are: type, fields, and when they happened (PLUGINS-SPEC 3.9), in the set time. `decided` is the
+  // engine's clock when it was (host_time, for the log and other programs): reprocessing a recording it is the recording's, the
+  // arrival of the sample it was found on, not now.
   double decided = kNaN;
   auto emit = [&](const Analysis& a) {
     for (auto& ae : analysis_events_) {
       Event e;
-      e.time = decided;
-      e.happened = ae.time;
+      e.host_time = decided;
+      e.time = ae.time;
       e.frame_number = ae.frame_number;
       e.source = a.name();
       e.type = ae.type;
@@ -5174,8 +5234,8 @@ void Tracker::analysis_loop() {
     }
     analysis_events_.clear();
   };
-  std::uint64_t last_frame = 0;
-  double last_arrival = kNaN;
+  std::uint64_t last_frame = 0, last_sequence = 0;
+  double last_arrival = kNaN, last_time = kNaN;
   try {
     while (true) {
       set_phase(kSlot, Phase::WaitJob);
@@ -5191,7 +5251,7 @@ void Tracker::analysis_loop() {
         if (b.info.discontinuity) {
           // The samples jumped (a seek, a loop): end what was going on, and start afresh.
           decided = recorded_clock ? last_arrival : kNaN;
-          a->close_spans(recorded_clock ? last_arrival : now(), last_frame, analysis_events_);
+          a->close_spans(last_time, last_sequence, analysis_events_);
           emit(*a);
           a->reset();
         }
@@ -5200,6 +5260,8 @@ void Tracker::analysis_loop() {
         emit(*a);
       }
       last_frame = b.info.frame_number;
+      last_sequence = b.info.sequence;
+      last_time = b.info.time;
       last_arrival = b.info.times.arrival;
     }
     // Tracking stops: every start gets its end.
@@ -5207,7 +5269,7 @@ void Tracker::analysis_loop() {
     decided = recorded_clock ? last_arrival : kNaN;
     for (auto& a : analysis_) {
       analysis_events_.clear();
-      a->close_spans(recorded_clock ? last_arrival : now(), last_frame, analysis_events_);
+      a->close_spans(last_time, last_sequence, analysis_events_);
       emit(*a);
     }
     if (source_ended_ && running_ && !pausing_) {
@@ -5231,9 +5293,13 @@ void Tracker::publish(SampleRef block, const FrameSet& set) {
   }
   // Its row of the traces, from the plan (no allocation: the plan's table and scratch exist).
   TraceRow row;
-  row.t = block->info.times.arrival;
+  row.number = block->info.sequence;
+  row.time = block->info.time;  // the set's time (a file's: its own): the time a plot draws by
+  // What an event with no moment of its own is dated at and found on: the newest sample's time and frame set.
+  newest_time_.store(row.time, std::memory_order_relaxed);
+  last_sequence_.store(row.number, std::memory_order_relaxed);
   if (file_clock_.load(std::memory_order_relaxed) && block->info.source_position >= 0) {
-    row.file_t = block->info.hw_timestamp;  // the frame's time in the file
+    row.file_t = block->info.time;  // the frame's time in the file
     row.position = block->info.source_position;
   }
   row.v.fill(NAN);
@@ -5308,8 +5374,19 @@ void Tracker::publish(SampleRef block, const FrameSet& set) {
       history_.pop_front();
     }
   } else {
-    while (!history_.empty() && history_.front().t < row.t - kHistorySeconds) history_.pop_front();
+    // Live, about 10 s of the set time (none to go by: only the ring's size trims).
+    while (!history_.empty() && history_.front().time < row.time - kHistorySeconds) history_.pop_front();
   }
+}
+
+std::size_t first_row_of_last(const std::function<double(std::size_t)>& time, std::size_t count, double seconds) {
+  std::size_t lo = count;
+  while (lo > 0) {
+    const double f = time(lo - 1);
+    if (!(time(count - 1) - f <= seconds) || (lo < count && !(f <= time(lo)))) break;
+    --lo;
+  }
+  return lo;
 }
 
 std::vector<std::size_t> file_window_rows(const std::function<double(std::size_t)>& file_t, std::size_t count,
@@ -5348,7 +5425,8 @@ Traces Tracker::trace_of_file(double before, double after, std::size_t max_point
   out.stride = stride;
   for (std::size_t k = 0; k < rows.size(); k += stride) {
     const TraceRow& r = history_[rows[k]];
-    out.t.push_back(r.t);
+    out.time.push_back(r.time);
+    out.frame_number.push_back(r.number);
     out.file_t.push_back(r.file_t);
     out.position.push_back(r.position);
     for (std::size_t c = 0; c < channels; ++c) out.columns[c].push_back(r.v[c]);
@@ -5367,41 +5445,79 @@ bool Tracker::wait_until_finished(double timeout_seconds) const {
   return finished_.load();
 }
 
+TimeZero Tracker::time_zero() const {
+  TimeZero z;
+  {
+    std::lock_guard lock(data_mutex_);
+    z = time_zero_;
+  }
+  // A recording played again has its own time 0, with the time of day it had: the arrival times of its sets are the recorded
+  // session's, not this program's. Else the time of day at set time 0 is the engine's clock there, by the fit.
+  {
+    std::lock_guard lock(profile_mutex_);
+    if (playback_ && playback_->kind == "recording" && playback_->session) {
+      const Json& side = playback_->session->sidecar;
+      if (side.contains("time_zero") && side["time_zero"].is_string()) z.wall = side["time_zero"].get<std::string>();
+    }
+  }
+  if (z.wall.empty() && clock_fit_.line().known) z.wall = wall_clock_text(clock_fit_.host_of(0.0));
+  return z;
+}
+
+Json Tracker::clock_json() const {
+  const ClockFit::Line l = clock_fit_.line();
+  return l.known ? Json{{"offset", l.offset}, {"rate", l.rate}} : Json(nullptr);
+}
+
 SampleRef Tracker::latest_sample() const {
   std::lock_guard lock(data_mutex_);
   return latest_;
 }
 
-Traces Tracker::trace_since(double since, std::size_t max_points) const {
+// The rows of the history from `lo` on, evenly thinned to at most `max_points` (data_mutex_ held).
+Traces Tracker::traces_from(std::size_t lo, std::size_t max_points) const {
   Traces out;
   out.names = trace_columns();
   const std::size_t channels = std::min<std::size_t>(out.names.size(), kTraceChannels);
   out.names.resize(channels);
   out.columns.resize(channels);
-  std::lock_guard lock(data_mutex_);
-  // Find the first row after `since`, then copy evenly thinned rows: short work under the lock.
-  std::size_t lo = 0;
-  std::size_t hi = history_.size();
-  while (lo < hi) {  // first row with t > since
-    const std::size_t mid = lo + (hi - lo) / 2;
-    if (history_[mid].t <= since) lo = mid + 1;
-    else hi = mid;
-  }
   const std::size_t n = history_.size() - lo;
   const std::size_t stride = max_points > 0 ? std::max<std::size_t>(1, n / max_points) : 1;
   out.stride = stride;
-  out.t.reserve(n / stride + 1);
+  out.frame_number.reserve(n / stride + 1);
+  out.time.reserve(n / stride + 1);
   out.file_t.reserve(n / stride + 1);
   out.position.reserve(n / stride + 1);
   for (auto& c : out.columns) c.reserve(n / stride + 1);
   for (std::size_t i = lo; i < history_.size(); i += stride) {
     const TraceRow& r = history_[i];
-    out.t.push_back(r.t);
+    out.time.push_back(r.time);
+    out.frame_number.push_back(r.number);
     out.file_t.push_back(r.file_t);
     out.position.push_back(r.position);
     for (std::size_t k = 0; k < channels; ++k) out.columns[k].push_back(r.v[k]);
   }
   return out;
+}
+
+Traces Tracker::trace_last(double seconds, std::size_t max_points) const {
+  std::lock_guard lock(data_mutex_);
+  return traces_from(first_row_of_last([&](std::size_t i) { return history_[i].time; }, history_.size(), seconds), max_points);
+}
+
+Traces Tracker::trace_since(double since, std::size_t max_points) const {
+  std::lock_guard lock(data_mutex_);
+  // A `since` beyond the newest row is a run that started again (set numbers count from its start): all the rows. Else find the first
+  // row after it, then copy evenly thinned rows: short work under the lock.
+  if (!history_.empty() && since > static_cast<double>(history_.back().number)) since = -1e300;
+  std::size_t lo = 0;
+  std::size_t hi = history_.size();
+  while (lo < hi) {  // first row with number > since
+    const std::size_t mid = lo + (hi - lo) / 2;
+    if (static_cast<double>(history_[mid].number) <= since) lo = mid + 1;
+    else hi = mid;
+  }
+  return traces_from(lo, max_points);
 }
 
 std::vector<FrameRef> Tracker::latest_frames() const {
@@ -5536,13 +5652,13 @@ void Tracker::fill_late_traces(const SampleBlock& b) {
   if (!plan || !plan->table || plan->layout != b.layout_ptr() || plan->late.empty()) return;
   plan->late_scratch.resize(plan->table->columns().size());  // sized once: no allocation after
   plan->table->numbers(b, plan->late_scratch.data());
-  const double t = b.info.times.arrival;
-  // Its row, stamped with the sample's time (PLUGINS-SPEC 23.4): near the newest, a delay back.
+  const std::uint64_t n = b.info.sequence;
+  // Its row, by its frame set (PLUGINS-SPEC 23.4): near the newest, a delay back.
   std::lock_guard lock(data_mutex_);
   for (std::size_t r = history_.size(); r-- > 0;) {
     TraceRow& row = history_[r];
-    if (row.t < t) break;
-    if (row.t != t) continue;
+    if (row.number < n) break;
+    if (row.number != n) continue;
     for (const int k : plan->late) {
       const int src = plan->source[static_cast<std::size_t>(k)];
       row.v[static_cast<std::size_t>(k)] = static_cast<float>(plan->late_scratch[static_cast<std::size_t>(src)]);
@@ -5670,9 +5786,9 @@ TrackerStats Tracker::stats() const {
     pt.resize(process_times_.size());
     for (std::size_t i = 0; i < pt.size(); ++i) pt[i] = process_times_[i];
     if (!history_.empty()) {
-      const double t_end = history_.back().t;
+      const double t_end = history_.back().time;
       std::size_t k = 0;
-      while (k < history_.size() && history_[history_.size() - 1 - k].t > t_end - 1.0) ++k;
+      while (k < history_.size() && history_[history_.size() - 1 - k].time > t_end - 1.0) ++k;
       st.live_rate = static_cast<double>(k);
     }
   }
@@ -7161,7 +7277,14 @@ void Tracker::register_commands() {
                  "Long: returns the folder when started; \"finished\" in status says when it's done.",
                  StateSet{State::Idle, State::Error, State::Tracking},
                  [this](const Json& p) { return Json{{"folder", reprocess(p)}}; }});
-  commands_.add({"status", "Engine statistics.", StateSet::all(), [this](const Json&) { return stats_json(); }, true});
+  commands_.add({"status", "Engine statistics, and `clock`: the engine's clock against the set time, {\"offset\", \"rate\"} (null before the first set): "
+                 "a program that lines data up with its own clock converts the samples' and events' `time` by it: host = time + offset + rate * time (SPEC 9.5).",
+                 StateSet::all(), [this](const Json&) {
+                   Json j = stats_json();
+                   j["clock"] = clock_json();
+                   return j;
+                 },
+                 true});
   commands_.add({"version", "This build: {version, commit, dirty, build} (SPEC 5.1).", StateSet::all(),
                  [](const Json&) {
                    return Json{{"version", std::string(version())}, {"commit", std::string(git_commit())},
@@ -7224,14 +7347,18 @@ void Tracker::register_commands() {
   // History (ENGINE-SPEC 5.10): what an interface shows when it connects.
   commands_.add({"traces.recent",
                  "The traces kept (live, about 10 s; a file, 40 s of it either side of the frame shown), in the order "
-                 "they arrived: {\"since\": engine time (default: all), "
+                 "they arrived: {\"seconds\": the last seconds of the set time, from the newest row back (what a plot draws), "
+                 "or \"since\": a frame set's number, the rows of the sets after it (to ask for what is new; default: all; "
+                 "one beyond the newest is a run that started again: all), "
                  "\"max_points\": thinned evenly (default 4000), \"columns\": [names] (default: all kept)}. Returns "
-                 "{\"t\": [...], \"file_t\": [...], \"position\": [...], \"columns\": {name: [...]}}, null where nothing was "
-                 "measured; file_t and position: while a file plays, each row's time and frame in it (null and -1 live).",
+                 "{\"time\": [...], \"frame_number\": [...], \"file_t\": [...], \"position\": [...], \"columns\": {name: [...]}}, null "
+                 "where nothing was measured; time: each row's set time in seconds from the source's first set (the real time of the "
+                 "measurement, what a plot draws by); frame_number: its frame set's number (the key for since); "
+                 "file_t and position: while a file plays, each row's time and frame in it (null and -1 live).",
                  StateSet::all(), [this](const Json& p) {
-                   const double since = p.value("since", -1e300);
                    const auto max_points = static_cast<std::size_t>(std::max(1, p.value("max_points", 4000)));
-                   const Traces tr = trace_since(since, max_points);
+                   const Traces tr = p.contains("seconds") ? trace_last(p.value("seconds", 0.0), max_points)
+                                                           : trace_since(p.value("since", -1e300), max_points);
                    std::vector<std::string> wanted = p.value("columns", std::vector<std::string>{});
                    Json columns = Json::object();
                    for (std::size_t k = 0; k < tr.names.size(); ++k) {
@@ -7242,7 +7369,7 @@ void Tracker::register_commands() {
                    }
                    Json file_t = Json::array();
                    for (double f : tr.file_t) file_t.push_back(std::isnan(f) ? Json(nullptr) : Json(f));
-                   return Json{{"t", tr.t}, {"file_t", std::move(file_t)}, {"position", tr.position}, {"columns", std::move(columns)}};
+                   return Json{{"time", tr.time}, {"frame_number", tr.frame_number}, {"file_t", std::move(file_t)}, {"position", tr.position}, {"columns", std::move(columns)}};
                  }});
   commands_.add({"events.recent",
                  "The recent events (the last 500), as event notifications give them: {\"since\": engine time} for "
@@ -7251,7 +7378,7 @@ void Tracker::register_commands() {
                    const double since = p.value("since", -1e300);
                    Json out = Json::array();
                    for (const auto& e : recent_events()) {
-                     if (e.time > since) out.push_back(event_json(e));
+                     if (e.host_time > since) out.push_back(event_json(e));
                    }
                    return Json{{"events", std::move(out)}};
                  }});

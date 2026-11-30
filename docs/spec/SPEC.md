@@ -577,28 +577,50 @@ no reader libraries ([15.3](#153-data-files)).
 
 ### 9.5 Clocks
 
-Two clocks, a time of day, and the cameras' own frame numbers
-([D522](../decisions/522-clocks-two-a-wall-clock-anchor-and-each-cameras-kind.md)):
+Each camera has a clock of its own, and the data's time is one the engine defines from them: the set time
+([D544](../decisions/544-the-frame-sets-time-is-the-mean-of-its-cameras-times.md)):
 
-- **`host_time`** is the engine's own clock: seconds since the program started, not since the
-  recording began and not the time of day. Everything the engine stamps is on it, in every file and
-  stream: samples, `_frames.tsv`, events, the log, the calibration record.
-- **`hw_timestamp`** is the camera's own clock, in seconds, and what it measures differs by source;
-  each camera's `clock` in the sidecar's `source.cameras[]` says which: `hardware` (the camera's own
-  counter, free-running on its own epoch: a Teledyne camera's), `simulated` (a simulation's time from 0:
-  the rendered and synthetic eyes), `file` (a frame's place in a video file over its frame rate),
-  `arrival` (when the frame reached the program: a camera with no clock of its own, a webcam), `arkit`
-  (ARKit's: an OMLab Mobile recording), `varjo` (a headset's). A played recording has the clock of the
-  camera that was recorded.
-- **The time of day** is the sidecar's `host_time_zero`: the wall clock with its UTC offset at
-  `host_time` = 0 (`2026-11-27T14:32:07.250-08:00`), so a sample's time of day is `host_time_zero` plus its
-  `host_time`; `started` and `finished` are written the same way.
-- **The camera's frame numbers** stay recorded: `frame_number` is the camera's own count of its frames
-  (a hardware counter where it has one, counted from the first frame the session saw; a gap is frames lost),
-  and `source_position` where the frame is in the file that plays (−1 live), in `_samples.tsv` and, per
-  camera, in `_frames.tsv`.
-- **An event's moment is on both clocks:** `host_time` and `happened_time` are on the engine's,
-  `data.onset_t` on the camera's.
+- **`hw_timestamp`** is a camera's own clock, in seconds, and what it measures differs by source; each camera's `clock` in the
+  sidecar's `source.cameras[]` says which: `hardware` (the camera's own counter, free-running on its own epoch: a Teledyne camera's),
+  `simulated` (a simulation's time from 0: the rendered and synthetic eyes), `file` (a frame's place in a video file over its frame
+  rate), `arrival` (when the frame reached the program: a camera with no clock of its own, a webcam; it has no physical time, so it is
+  kept as it is, not zeroed), `arkit` (ARKit's: an OMLab Mobile recording), `varjo` (a headset's). A played recording has the clock of the
+  camera that was recorded. Every camera keeps its own raw `hw_timestamp` and the `host_time` its frame arrived at, per frame, in
+  `_frames.tsv` and in the frame headers.
+- **The set time (`time`)** is the time of a frame set: the mean over the set's cameras of each camera's `hw_timestamp` less its
+  value at the source's first set, in seconds. The engine defines it where it pairs the cameras' frames (by `frame_number`); a
+  source delivers its frames and nothing more. The cameras' epochs cancel, so no camera's clock is taken as more right than another's
+  and there is no offset between cameras to know; one camera's set time is its own zeroed time. It is the real time of the
+  measurement, and what the Monitor, the samples file (`time`), the events and every analysis count in. A set time of NaN means no
+  camera gave a time.
+- **Zero is the source's first set,** never the first set processed after a seek. A `file` or `simulated` clock starts at 0 and is
+  used as given; `hardware`, `varjo` and `arkit` clocks start at their camera's first frame of the run. The sidecar keeps each
+  camera's raw `hw_timestamp` at zero (`source.cameras[].hw_timestamp_zero`), so a recording played again, and a seek in it, give the
+  same set times as the recording's samples file.
+- **The frames of a set must have been taken within one frame interval of each other:** the source's part of the bargain. The engine
+  watches the cameras' times in each set and, when the spread passes the longest camera period, says so (a `cameras` entry in the log,
+  at most once a second, counting the sets); it corrects nothing.
+- **`host_time`** is the engine's own clock: seconds since the program started, not since the recording began and not the time of
+  day. It is when something *arrived* or was *done* by the program, never the time of a measurement: it is for debugging
+  (latency, drops), and is in `_frames.tsv`, the log and the events' `host_time`. A frame set's arrival is also `latency`'s start.
+- **The time of day** at set time 0 is the sidecar's `time_zero` (`2026-11-27T14:32:07.250-08:00`), so a sample's time of day is
+  `time_zero` plus its `time`; `host_time_zero` is the time of day at `host_time` 0, for `host_time`. `started` and `finished` are
+  written the same way.
+- **The frame numbers:** `frame_number` in `_samples.tsv` and `_events.tsv`, and `frame` in the log, are the frame set's number, from 0
+  at the recording's first set: the rows of each camera's `_frames.tsv` whose `set` is it are its frames (a row's place is not its set's
+  number: the recorder can drop a set, and a gap is left), so an event or a log line finds its sample, and a sample its frames, by it;
+  a set the live path skipped leaves a gap too. A camera's own count of its frames is
+  `frame_number` in `_frames.tsv` (a hardware counter where it has one: a gap is frames lost), and `source_position` there is where
+  the frame is in the file that plays (-1 live).
+- **An event's `time` is its moment in the set time** (a saccade's onset, dated back once the detector was sure; a message or a
+  mark from another program, the newest sample's time when it was made), and its `host_time` is when the engine logged or decided
+  it, on its own clock, for debugging.
+- **After a frame set exists, the set time is the only time anything is lined up by** ([D544](../decisions/544-the-frame-sets-time-is-the-mean-of-its-cameras-times.md)):
+  the analyses, events, the windows of past and lookahead, the Monitor and the files. Each camera's raw `hw_timestamp` and the
+  `host_time` and arrival are saved for debugging (`_frames.tsv`, the frame headers, `times.arrival`) and for `latency`, a duration,
+  and are never read to line things up. The one exception is the boundary to another program's clock: the engine's clock against the set time
+  (`clock` in `status` and in each event notification: a line fitted through the least delayed of the recent sets' arrival against their
+  time, so it follows a camera clock that drifts) is the one conversion, kept in one place in the engine, and the LSL bridge converts by it.
 
 ## 10. Measures
 
@@ -1125,8 +1147,8 @@ and `frames_again` when it's back; the status bar says it after 1 s (`no_frames_
   than it knows, naming both. As long as the format only grows (a column, a key, a file) it stays; a break raises it and later builds
   still open the older one. The binary files keep their own versions ([docs/interfaces.md](../interfaces.md)).
   [D526](../decisions/526-one-version-integer-for-the-recordings-text-files.md), [docs/file-formats.md](../file-formats.md)
-- **Timing columns,** always: `frame_number`, `source_position` (in a file that plays, else −1),
-  `hw_timestamp`, `host_time`, `latency` (arrival to published) and `settings_version`.
+- **Timing columns,** always: `frame_number` (the frame set's number, from 0: the rows of each camera's `_frames.tsv` whose `set` is it), `time` (the
+  set's time, [9.5](#95-clocks)), and `latency` (arrival to published).
 - **A column for each field of each recorded output,** named after the output's ID: the eye, the
   ID without `oi/`, the field, list items numbered from 1 (`left_pupil_center_x`,
   `left_pupil_size_area`, `left_glints_2_position_x`, `left_eye_angles_h`,
@@ -1350,8 +1372,8 @@ analysis found (saccades, blinks): the processing profile's analysis components 
   recording (default name `reprocessed`), without raw video (it's in the original). The sidecar's
   `derived_from` says what was reprocessed (the folder, the session, the build that recorded it,
   or the videos), with which profile, and what differs (outputs, stages before the calibration).
-- **A recording's timing is kept:** each sample has the recorded frame number, camera timestamp and
-  host time, so the new samples line up with the original events and with other data recorded at
+- **A recording's timing is kept:** each sample has the recorded frame number and set time (the sidecar keeps each camera's raw time at
+  zero, so a replay has the same times), so the new samples line up with the original events and with other data recorded at
   the time. Events the analysis components find again are dated on that clock too (decided when the
   sample they were found on arrived); the reprocessing's own messages (started, stopped) are on the
   engine's clock. The live path's latency isn't measured.

@@ -16,9 +16,9 @@ Standard library only. Copy this file next to your experiment script.
 
 Commands are the same as in the user interface: oi.commands() lists them.
 
-A sample is a dict keyed like the recording's samples file (frame_number, hw_timestamp,
-host_time, left_pupil_center_status, left_pupil_center_x, left_eye_angles_h…), None when not
-measured. Streams carry the pupil's center and size, the eye's angles and the head's angles
+A sample is a dict keyed like the recording's samples file (frame_number, time, latency,
+left_pupil_center_status, left_pupil_center_x, left_eye_angles_h…), None when not measured; `time`
+is the sample's time in seconds from the first frame set (the mean of the cameras' own times). Streams carry the pupil's center and size, the eye's angles and the head's angles
 unless you ask for other outputs by ID: oi.samples(outputs=["oi/pupil/*", "oi/glints"]).
 
 Eye images, a few per second, each with the sample of the same frame (docs/remote.md):
@@ -644,7 +644,7 @@ class SharedMemorySamples:
                 out[name] = None
             elif name.endswith("_status"):
                 out[name] = self._STATUS.get(int(v), "failed")
-            elif name in ("frame_number", "source_position", "settings_version") or name.endswith("_count"):
+            elif name == "frame_number" or name.endswith("_count"):
                 out[name] = int(v)
             else:
                 out[name] = v

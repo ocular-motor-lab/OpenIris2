@@ -333,7 +333,7 @@ void LatencySimulationSource::attach(Tracker& tracker) {
     const auto left = sample->read<out::PupilCenter>(Eye::Left);
     if (!left.good()) return;
     std::lock_guard lock(s->mutex);
-    s->measured.push_back({sample->info.times.published, s->t0 + sample->info.hw_timestamp, left->center.y});
+    s->measured.push_back({sample->info.times.published, s->t0 + sample->info.time, left->center.y});
     while (s->measured.size() > 5000) s->measured.pop_front();
   });
 }
@@ -378,9 +378,9 @@ LatencyResult run_latency_simulation(Tracker& tracker, const LatencySimulation& 
     const auto left = s->read<out::PupilCenter>(Eye::Left);
     const auto right = s->read<out::PupilCenter>(Eye::Right);
     if (!left.good() || !right.good()) return;
-    if (s->info.hw_timestamp < 0.5) return;  // the start isn't steady: the second pupil hasn't moved yet
+    if (s->info.time < 0.5) return;  // the start isn't steady: the second pupil hasn't moved yet
     std::lock_guard lock(m);
-    trace.t.push_back(s->info.hw_timestamp);
+    trace.t.push_back(s->info.time);
     trace.y1.push_back(left->center.y);
     trace.y2.push_back(right->center.y);
   });

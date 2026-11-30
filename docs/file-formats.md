@@ -46,7 +46,7 @@ client's `read_sidecar(folder)` check it. The binary files keep their own versio
 
 **What is promised** ([D535](decisions/535-the-recordings-text-files-promise-their-keys-and-columns.md); the ledger,
 [docs/interfaces.md](interfaces.md), marks it): from the 0.2 freeze these only grow, and a reader ignores what it does not know.
-The sidecar's keys `openiris2_recording`, `software`, `session`, `started`, `finished`, `host_time_zero`, `conventions`, `source`, `columns`,
+The sidecar's keys `openiris2_recording`, `software`, `session`, `started`, `finished`, `host_time_zero`, `time_zero`, `conventions`, `source`, `columns`,
 `record`, `outputs`, `calibration_record` and `summary` (the last two on a recording that stopped cleanly; what is inside `source`
 beyond `cameras` and inside `software` beyond its keys is not). The samples file's form and its timing columns. `_events.tsv`'s and
 `_frames.tsv`'s columns, in order. `_log.jsonl`'s keys. **Not promised:** the sidecar's other keys (`plugins`, `model_files`, `files`, `settings`, `pacing`,
@@ -59,7 +59,7 @@ event types, every `message` text, the number of decimals, and the columns of ou
 |---|---|
 | `openiris2_recording` | The version of the text files, once for all five: a whole number from 1 (above). A reader reads it first |
 | `software`, `plugins`, `model_files` | The build that made the recording, the plugin modules loaded, the learned models in use (below) |
-| `session`, `started`, `finished`, `host_time_zero` | The session's name; the times it started and stopped, and the time of day at `host_time` = 0, each with its UTC offset and milliseconds (`2026-11-27T14:32:07.250-08:00`): a sample's time of day is `host_time_zero` plus its `host_time` ([SPEC 9.5](spec/SPEC.md#95-clocks)). A recording cut short (a crash) has no `finished` |
+| `session`, `started`, `finished`, `host_time_zero`, `time_zero` | The session's name; the times it started and stopped, the time of day at `host_time` = 0 and at set time 0 (the source's first set), each with its UTC offset and milliseconds (`2026-11-27T14:32:07.250-08:00`): a sample's time of day is `time_zero` plus its `time`, a frame's arrival's is `host_time_zero` plus its `host_time` ([SPEC 9.5](spec/SPEC.md#95-clocks)). `time_zero` is null until the first set, and a recording played again keeps the recorded one. A recording cut short (a crash) has no `finished` |
 | `conventions` | Units, axes, signs and clocks ([SPEC 9](spec/SPEC.md#9-coordinate-conventions)) |
 | `source` | Its `name`, `cameras` (each one's `index`, `name`, `role`, `width`, `height`, `frame_rate`, `rotation`, `mirror` and `clock`: below), `eyes`, `views` and `capabilities` |
 | `columns`, `column_names` | The samples file's columns, with each one's `units` and `signs`, and how they're named |
@@ -73,13 +73,13 @@ event types, every `message` text, the number of decimals, and the columns of ou
 | `lookaheads` | Only when a step reads ahead ([PLUGINS-SPEC 23.3](spec/PLUGINS-SPEC.md#233-the-direction)): for each such step, its `outputs`, the window they were made with (`past_ms`, `lookahead_ms`), how late they were (`delay_ms`: its lookahead, plus those of the steps it reads that read ahead), and `window`: `live`, or `reprocessing` when it used the longer lookahead it declared for reprocessing (23.7, decision 3) |
 | `summary` | Written at the end: frame sets recorded, frames lost and why (`frames_lost`), samples, events, bytes, the recording queue's peak, and `video_errors` when there were any |
 
-Each camera of `source.cameras` says how its frames got to the pipeline and what its `hw_timestamp` is. `rotation` (0, 90, 180 or
+Each camera of `source.cameras` says how its frames got to the pipeline and what its `hw_timestamp` is, and where its time starts. `rotation` (0, 90, 180 or
 270) is how far the frames were turned clockwise and `mirror` whether they were then flipped left to right (a camera behind a hot mirror),
 before anything saw them ([SPEC 9.1](spec/SPEC.md#91-image-coordinates-raw-data)): every position in the files is in the frame as
 turned and flipped, and undoing the flip and then the turn maps it to the sensor. A session made from a recording has 0 and `false`; the
 recording's sidecar has the camera's. `clock` is what `hw_timestamp` measures: `hardware` (the camera's own counter), `simulated`
 (a simulation's time), `file` (a video file's), `arrival` (when the frame reached the program), `arkit` (ARKit's) or `varjo` (the
-headset's; [SPEC 9.5](spec/SPEC.md#95-clocks)).
+headset's; [SPEC 9.5](spec/SPEC.md#95-clocks)). `hw_timestamp_zero` is the camera's raw `hw_timestamp` at set time 0, the source's first set (0 for a `file`, `simulated` or `arrival` clock; null until the first set): the samples' `time` is the mean over the cameras of `hw_timestamp` less it, and a recording played again reads it, so its sets have the same times.
 
 The sidecar's `software` says which build made the recording (spec 5.1): `version` (for example
 `0.1.0`), `commit` (the git commit, empty for a build without git), `dirty` (true if built with
@@ -143,11 +143,11 @@ letters and digits made `_`: `left_glints_1_position_x` (glints.blob) and
 `left_glints_1_position_x__glints_blob_2`. The sidecar's `columns` say which step made
 each column (`step`).
 
-- Timing, always: `frame_number` (the camera's own count of its frames, a hardware counter where it has one; a gap
-  is frames lost), `source_position` (where the frame is in the file that plays, from 0; -1 live), `hw_timestamp`
-  (the camera's own clock, s: what it measures differs by source, `source.cameras[].clock` in the sidecar says which),
-  `host_time` (the engine's own clock when the frames arrived, s: seconds since the program started, not since the
-  recording began, not the time of day), `latency` (arrival to published, s), `settings_version`.
+- Timing, always: `frame_number` (the frame set's number, from 0 at the recording's first set: the rows of each camera's `_frames.tsv`
+  whose `set` is it are its frames, and row *i* of a camera is frame *i* of its video; a set the live path skipped, or the recorder dropped, leaves a gap), `time` (the set's time, s from the source's first set:
+  the mean over its cameras of each one's own `hw_timestamp` less its value at zero, the sidecar's `source.cameras[].hw_timestamp_zero`;
+  the real time of the measurement, [SPEC 9.5](spec/SPEC.md#95-clocks)), `latency` (arrival to published, s). The
+  cameras' own times, the frames' arrival and where a frame is in the file that plays are per frame, in `_frames.tsv`.
 - For each output and eye: `…_status` (`good`, `no_pupil`, `blink`, `no_face`…; `not_tracked` when the
   eye's camera had no frame;
   `cut_short` when a step that reads over time had less of its window than it declared, at a
@@ -227,8 +227,8 @@ object a line, no header.
 | `category` | what kind of line it is: `mark` (a message from a stimulus program or an interface), `settings` (an edit), `command`, `calibration`, `model`, `state`, `frames` (frames lost), `disk`, `cameras`, `plugins`, `remote`, `core`, `log` (the program's own)… |
 | `thread` | the thread that wrote it |
 | `message` | text, for people |
-| `frame` | only on the data's timeline (a line made while tracking): the frame it was at; the latest, for a message |
-| `host_time` | with `frame`: the engine's clock (s), the same clock as `_samples.tsv`'s `host_time` |
+| `frame` | only on the data's timeline (a line made while tracking): the frame set it was at, numbered as `_samples.tsv`'s `frame_number` (0 for a line before the recording's first set); the latest, for a message |
+| `host_time` | with `frame`: the engine's clock (s), the same clock as `_frames.tsv`'s `host_time` |
 | `data` | only when the line has fields: a model, the counts of lost frames, who made a mark (`{"from": "stimulus"}`) |
 
 Settings changes (spec 13.4) appear as `setting <path> = <value> (<origin>)`, or
@@ -264,13 +264,13 @@ Tab-separated, with a header:
 
 | Column | |
 |---|---|
-| `host_time` | when it was decided, on the engine's own clock (s); the same clock as `_samples.tsv`'s `host_time` |
-| `happened_time` | when it happened, on the same clock: earlier than `host_time` for an event found after the fact, a saccade's onset |
-| `frame_number` | the sample it was found on |
+| `host_time` | when the engine decided it, on its own clock (s); the same clock as `_frames.tsv`'s `host_time`: a debugging link to the log and to other programs, never what data is lined up by |
+| `time` | when it happened, in the set time (the samples' `time`, s): an event found after the fact is dated back on it, a saccade at its onset; `NaN` before the first sample |
+| `frame_number` | the frame set it was found on: its number as `_samples.tsv`'s `frame_number`, so an event finds its sample's row by it |
 | `source` | the component that found it, `saccades.velocity` |
 | `type` | the event's type, `saccade_start` |
 | `message` | text, for people: the type |
-| `data` | the event's fields as JSON, `{"eye": "left", "onset_t": 4.5, …}`; `onset_t` is the same moment as `happened_time` on the **camera's** clock (`hw_timestamp`), the event's two clocks |
+| `data` | the event's fields as JSON, `{"eye": "left", "speed_deg_s": 135.1}` |
 
 **Spans** (saccades, blinks) are a start and an end event. Every start gets an end: when one is cut
 short, its end says why in `ended`: `lost` (the pupil was lost), `too_long` (a blink longer than
@@ -278,9 +278,13 @@ its maximum), `interrupted` (tracking stopped, or the samples jumped: a seek).
 
 ## Frame timing: `_frames.tsv`
 
-One row per camera per recorded frame: `camera`, `frame_number`, `source_position`,
-`hw_timestamp`, `host_time`, `roi_x`, `roi_y`, `width`, `height`, `lines`, `exposure_ms`,
-`gain_db`. Row i of a camera is frame i of its video. `roi_x`, `roi_y`, `width` and `height` are the frame's window on
+One row per camera per recorded frame: `camera`, `frame_number` (the camera's own), `source_position`,
+`hw_timestamp` (the camera's own clock, raw: what a set's `time` is made from, with the sidecar's `hw_timestamp_zero`), `host_time` (when the frame arrived,
+the engine's clock: for debugging, never the time of the measurement), `roi_x`, `roi_y`, `width`, `height`, `lines`, `exposure_ms`,
+`gain_db`, `set`. Row i of a camera is frame i of its video. `set` is the frame set the frame belongs to: the samples' and events'
+`frame_number` (and the log's `frame`), counted from the recording's first set. The frames of a set are the rows whose `set` is its
+number, from every camera; a row's place is not its set's number, because the recorder can drop a set (a gap in `set`, counted in the
+sidecar's `summary.frames_lost.not_recorded`). `roi_x`, `roi_y`, `width` and `height` are the frame's window on
 the sensor's image **as turned and flipped** (the frame the pipeline sees, [SPEC 9.1](spec/SPEC.md#91-image-coordinates-raw-data));
 a Teledyne camera's hardware ROI settings are in the sensor's own axes.
 

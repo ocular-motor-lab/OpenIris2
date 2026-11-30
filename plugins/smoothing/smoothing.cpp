@@ -48,18 +48,18 @@ class GazeSmooth : public Stage {
       v.write(out_, here ? here.status() : Status::NotMeasured);
       return;
     }
-    const double now = sample_time(v.sample.info);
+    const double now = v.sample.info.time;
     const double window = v.ahead.seconds();
     // Where the samples stop before the window does, both sides are cut to the shorter one.
     double half = window;
     const bool cut = v.past.cut() || v.ahead.cut();
-    if (v.past.cut()) half = std::min(half, v.past.count() > 0 ? now - sample_time(v.past.at(v.past.count())->info) : 0.0);
-    if (v.ahead.cut()) half = std::min(half, v.ahead.count() > 0 ? sample_time(v.ahead.at(v.ahead.count())->info) - now : 0.0);
+    if (v.past.cut()) half = std::min(half, v.past.count() > 0 ? now - v.past.at(v.past.count())->info.time : 0.0);
+    if (v.ahead.cut()) half = std::min(half, v.ahead.count() > 0 ? v.ahead.at(v.ahead.count())->info.time - now : 0.0);
     const int eye = v.instance(Scope::Eye);
     double h = here->h, vv = here->v;
     int n = 1;
     auto add = [&](const SampleBlock* s) {
-      if (!s || std::abs(sample_time(s->info) - now) > half + 1e-6) return false;
+      if (!s || std::abs(s->info.time - now) > half + 1e-6) return false;
       const auto g = s->get(gaze_, eye);
       if (g.good()) {
         h += g->h;

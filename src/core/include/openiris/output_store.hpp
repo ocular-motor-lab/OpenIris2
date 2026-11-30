@@ -699,7 +699,7 @@ struct Output {
 
 
 /// What the core knows about a view on a frame (PLUGINS-SPEC 4.1): which camera, which part of
-/// it, and when that camera's frame was taken.
+/// it, and when that camera's frame was taken (its own raw `hw_timestamp`).
 struct ViewInfo {
   bool tracked = false;  ///< The view has a camera and a frame this time.
   int camera = -1;
@@ -715,9 +715,10 @@ struct SampleInfo {
   std::uint64_t sequence = 0;
   std::uint64_t frame_number = 0;
   std::int64_t source_position = -1;
-  double hw_timestamp = kNaN;
+  /// The set's time (SPEC 9.5): the real time of the sample's measurement, in seconds from the source's first set, the mean of the
+  /// set's cameras' own times (FrameSet::time). Never when it arrived (`times.arrival`, for debugging).
+  double time = kNaN;
   StageTimes times;
-  std::uint64_t settings_version = 0;
   /// The samples jumped before this one: a seek, a looping file starting again, a camera's frame
   /// numbers starting again. Plugins that keep state across frames have been reset.
   bool discontinuity = false;

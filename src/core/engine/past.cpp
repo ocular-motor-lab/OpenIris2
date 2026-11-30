@@ -5,10 +5,6 @@
 
 namespace oi {
 
-double sample_time(const SampleInfo& info) {
-  return std::isfinite(info.hw_timestamp) ? info.hw_timestamp : info.times.arrival;
-}
-
 void PastSamples::reserve(std::size_t capacity) {
   clear();
   ring_ = std::vector<SampleRef>(capacity);
@@ -57,7 +53,7 @@ Past::Past(const PastSamples* samples, double seconds, double now, double period
     cut_ = all_kept;
     return;
   }
-  if (!std::isfinite(now) || !std::isfinite(sample_time(samples->at(first).info))) {
+  if (!std::isfinite(now) || !std::isfinite(samples->at(first).info.time)) {
     // No times: as many samples as fit in the window at the nominal period.
     const int fit = period > 0 ? static_cast<int>(std::floor(seconds / period + 1e-9)) : n;
     count_ = std::min(n, fit);
@@ -70,7 +66,7 @@ Past::Past(const PastSamples* samples, double seconds, double now, double period
   int hi = n;
   while (lo < hi) {
     const int mid = (lo + hi) / 2;
-    const double t = sample_time(samples->at(first + static_cast<std::size_t>(mid)).info);
+    const double t = samples->at(first + static_cast<std::size_t>(mid)).info.time;
     if (std::isfinite(t) && t >= oldest) {
       lo = mid + 1;
     } else {
@@ -79,7 +75,7 @@ Past::Past(const PastSamples* samples, double seconds, double now, double period
   }
   count_ = lo;
   if (all_kept && count_ == n) {
-    const double reached = now - sample_time(samples->at(first + static_cast<std::size_t>(n - 1)).info);
+    const double reached = now - samples->at(first + static_cast<std::size_t>(n - 1)).info.time;
     cut_ = reached < seconds - 0.5 * period;
   }
 }
@@ -88,7 +84,7 @@ Ahead::Ahead(const PastSamples* samples, double seconds, double now, double peri
     : samples_(samples), here_(here), seconds_(seconds) {
   if (!samples || seconds <= 0 || here >= samples->size()) return;
   const int n = static_cast<int>(here);  // the samples after this one: places here - 1 down to 0
-  if (!std::isfinite(now) || (n > 0 && !std::isfinite(sample_time(samples->at(0).info)))) {
+  if (!std::isfinite(now) || (n > 0 && !std::isfinite(samples->at(0).info.time))) {
     const int fit = period > 0 ? static_cast<int>(std::floor(seconds / period + 1e-9)) : n;
     count_ = std::min(n, fit);
     cut_ = ended && count_ < fit;
@@ -100,7 +96,7 @@ Ahead::Ahead(const PastSamples* samples, double seconds, double now, double peri
   int hi = n;
   while (lo < hi) {
     const int mid = (lo + hi) / 2;
-    const double t = sample_time(samples->at(here - 1 - static_cast<std::size_t>(mid)).info);
+    const double t = samples->at(here - 1 - static_cast<std::size_t>(mid)).info.time;
     if (std::isfinite(t) && t <= furthest) {
       lo = mid + 1;
     } else {
@@ -109,7 +105,7 @@ Ahead::Ahead(const PastSamples* samples, double seconds, double now, double peri
   }
   count_ = lo;
   if (ended && count_ == n) {
-    const double reached = n > 0 ? sample_time(samples->at(0).info) - now : 0.0;
+    const double reached = n > 0 ? samples->at(0).info.time - now : 0.0;
     cut_ = reached < seconds - 0.5 * period;
   }
 }

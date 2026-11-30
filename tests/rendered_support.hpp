@@ -19,7 +19,7 @@ namespace oi::test {
 /// The latest sample's time, its frames' own (since the source started); NaN before one.
 inline double frame_time(Tracker& t) {
   const auto s = t.latest_sample();
-  return s ? s->info.hw_timestamp : kNaN;
+  return s ? s->info.time : kNaN;
 }
 
 /// Waits until the frames' time has gone `seconds` past what it is now (a step's window, a

@@ -58,6 +58,9 @@ struct CameraInfo {
   bool color = false;
   /// What its frames' `hw_timestamp` measures: said in the sidecar, so a reader knows (SPEC 9.5). Every source sets it.
   CameraClock clock = CameraClock::Hardware;
+  /// The camera's raw `hw_timestamp` that is set time 0, where the source knows it (a recording gives its recorded session's); NaN:
+  /// camera_time_zero() decides from the clock (SPEC 9.5).
+  double clock_zero = std::numeric_limits<double>::quiet_NaN();
 };
 
 /// What a camera says of itself (PLUGINS-SPEC 8.15), asked for with FrameSource::report(), not sent with

@@ -13,6 +13,8 @@ add_executable(openiris_tests
   test_axes.cpp
   test_conventions.cpp
   test_frame.cpp
+  test_trace_time.cpp
+  test_set_time.cpp
   test_frameset_stages.cpp
   test_gaze_regression.cpp
   test_calibration_file.cpp

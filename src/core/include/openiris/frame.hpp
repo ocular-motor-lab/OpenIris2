@@ -40,6 +40,11 @@ enum class CameraClock : std::uint8_t {
 };
 
 const char* to_string(CameraClock clock);  ///< "hardware", "simulated", "file", "arrival", "arkit", "varjo"
+/// The raw camera time that is time 0 for a camera (SPEC 9.5): `given` where its source knows it (a recording gives the recorded
+/// session's, so a replay has the same times), else 0 for the clocks that start at 0 or have no physical time (`simulated`, `file`:
+/// used as given; `arrival`: the engine's clock, not zeroed), else `first_raw`, the camera's time at the source's first set
+/// (`hardware`, `varjo`, `arkit`: epochs of their own).
+[[nodiscard]] double camera_time_zero(CameraClock clock, double given, double first_raw);
 /// The clock `to_string` names; throws std::invalid_argument for any other word.
 CameraClock camera_clock_named(const std::string& name);
 

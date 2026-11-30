@@ -40,8 +40,8 @@ Event event_from_json(const Json& j) {
     const auto it = j.find(k);
     return it != j.end() && it->is_number() ? it->get<double>() : kNaN;
   };
+  e.host_time = num("host_time");
   e.time = num("time");
-  e.happened = num("happened");
   e.frame_number = j.value("frame", std::uint64_t{0});
   e.source = j.value("source", std::string());
   e.type = j.value("type", std::string());
@@ -223,18 +223,18 @@ class RemoteClient::Impl {
     return display_;
   }
 
-  Traces trace_since(double since, std::size_t max_points) {
+  Traces trace_last(double seconds, std::size_t max_points) {
     std::lock_guard lock(m_);
     Traces out;
     out.names = trace_names_;
     out.columns.resize(trace_names_.size());
-    const auto first = std::upper_bound(trace_t_.begin(), trace_t_.end(), since);
-    const auto lo = static_cast<std::size_t>(first - trace_t_.begin());
-    const std::size_t n = trace_t_.size() - lo;
+    const std::size_t lo = first_row_of_last([&](std::size_t i) { return trace_time_[i]; }, trace_number_.size(), seconds);
+    const std::size_t n = trace_number_.size() - lo;
     const std::size_t stride = max_points > 0 ? std::max<std::size_t>(1, n / max_points) : 1;
     out.stride = stride;
-    for (std::size_t i = lo; i < trace_t_.size(); i += stride) {
-      out.t.push_back(trace_t_[i]);
+    for (std::size_t i = lo; i < trace_number_.size(); i += stride) {
+      out.frame_number.push_back(trace_number_[i]);
+      out.time.push_back(trace_time_[i]);
       out.file_t.push_back(trace_file_t_[i]);
       out.position.push_back(trace_position_[i]);
       for (std::size_t k = 0; k < trace_cols_.size(); ++k) out.columns[k].push_back(trace_cols_[k][i]);
@@ -247,12 +247,13 @@ class RemoteClient::Impl {
     Traces out;
     out.names = trace_names_;
     out.columns.resize(trace_names_.size());
-    const auto rows = file_window_rows([&](std::size_t i) { return trace_file_t_[i]; }, trace_t_.size(), before, after,
+    const auto rows = file_window_rows([&](std::size_t i) { return trace_file_t_[i]; }, trace_number_.size(), before, after,
                                        out.file_now);
     const std::size_t stride = max_points > 0 ? std::max<std::size_t>(1, rows.size() / max_points) : 1;
     out.stride = stride;
     for (std::size_t k = 0; k < rows.size(); k += stride) {
-      out.t.push_back(trace_t_[rows[k]]);
+      out.frame_number.push_back(trace_number_[rows[k]]);
+      out.time.push_back(trace_time_[rows[k]]);
       out.file_t.push_back(trace_file_t_[rows[k]]);
       out.position.push_back(trace_position_[rows[k]]);
       for (std::size_t c = 0; c < trace_cols_.size(); ++c) out.columns[c].push_back(trace_cols_[c][rows[k]]);
@@ -473,12 +474,13 @@ class RemoteClient::Impl {
     });
     {
       std::lock_guard lock(m_);
-      trace_t_.clear();
+      trace_number_.clear();
+      trace_time_.clear();
       trace_file_t_.clear();
       trace_position_.clear();
       trace_names_.clear();
       trace_cols_.clear();
-      trace_last_ = -1e300;
+      trace_cursor_ = -1e300;
     }
     traces_in_flight_ = true;
     send("traces.recent", {{"max_points", 20000}}, [this](const Reply& r) {
@@ -770,7 +772,7 @@ class RemoteClient::Impl {
     double since = 0;
     {
       std::lock_guard lock(m_);
-      since = trace_last_;
+      since = trace_cursor_;
     }
     traces_in_flight_ = true;
     send("traces.recent", {{"since", since}, {"max_points", 20000}}, [this](const Reply& r) {
@@ -782,22 +784,34 @@ class RemoteClient::Impl {
   /// New rows of the traces (traces.recent), after those kept: columns new to this client start
   /// with NaN, columns the engine stopped keeping go on with NaN.
   void add_traces(const Json& r) {
-    const Json& t = r.value("t", Json::array());
-    if (t.empty()) return;
+    const Json& numbers = r.value("frame_number", Json::array());
+    if (numbers.empty()) return;
     std::lock_guard lock(m_);
+    // Rows that don't come after the last kept are a run that started again (its set numbers count from its start): what is kept is
+    // another run's.
+    if (static_cast<double>(numbers[0].get<std::uint64_t>()) <= trace_cursor_) {
+      trace_number_.clear();
+      trace_time_.clear();
+      trace_file_t_.clear();
+      trace_position_.clear();
+      for (auto& c : trace_cols_) c.clear();
+      trace_cursor_ = -1e300;
+    }
     const Json& columns = r.value("columns", Json::object());
     for (const auto& [name, values] : columns.items()) {
       if (std::find(trace_names_.begin(), trace_names_.end(), name) == trace_names_.end()) {
         trace_names_.push_back(name);
-        trace_cols_.emplace_back(trace_t_.size(), NAN);
+        trace_cols_.emplace_back(trace_number_.size(), NAN);
       }
     }
+    const Json& time = r.value("time", Json::array());
     const Json& file_t = r.value("file_t", Json::array());
     const Json& position = r.value("position", Json::array());
-    for (std::size_t i = 0; i < t.size(); ++i) {
-      const double ti = t[i].get<double>();
-      if (ti <= trace_last_) continue;
-      trace_t_.push_back(ti);
+    for (std::size_t i = 0; i < numbers.size(); ++i) {
+      const auto ni = numbers[i].get<std::uint64_t>();
+      if (static_cast<double>(ni) <= trace_cursor_) continue;
+      trace_number_.push_back(ni);
+      trace_time_.push_back(i < time.size() && time[i].is_number() ? time[i].get<double>() : NAN);
       trace_file_t_.push_back(i < file_t.size() && file_t[i].is_number() ? file_t[i].get<double>() : NAN);
       trace_position_.push_back(i < position.size() && position[i].is_number_integer() ? position[i].get<std::int64_t>() : -1);
       for (std::size_t k = 0; k < trace_names_.size(); ++k) {
@@ -807,20 +821,21 @@ class RemoteClient::Impl {
         }
         trace_cols_[k].push_back(v);
       }
-      trace_last_ = ti;
+      trace_cursor_ = static_cast<double>(ni);
     }
     // As the engine keeps: live, about 10 s; a file, kTraceFileSpanSeconds of it either side of
     // the frame shown; at most 100 000 rows.
     std::size_t drop = 0;
     const double f_last = trace_file_t_.empty() ? NAN : trace_file_t_.back();
-    while (drop < trace_t_.size() &&
+    while (drop < trace_number_.size() &&
            (std::isfinite(f_last) ? !(std::abs(trace_file_t_[drop] - f_last) <= kTraceFileSpanSeconds)
-                                  : trace_t_[drop] < trace_last_ - kHistorySeconds)) {
+                                  : trace_time_[drop] < trace_time_.back() - kHistorySeconds)) {
       ++drop;
     }
-    if (trace_t_.size() - drop > 100000) drop = trace_t_.size() - 100000;
+    if (trace_number_.size() - drop > 100000) drop = trace_number_.size() - 100000;
     if (drop > 0) {
-      trace_t_.erase(trace_t_.begin(), trace_t_.begin() + static_cast<std::ptrdiff_t>(drop));
+      trace_number_.erase(trace_number_.begin(), trace_number_.begin() + static_cast<std::ptrdiff_t>(drop));
+      trace_time_.erase(trace_time_.begin(), trace_time_.begin() + static_cast<std::ptrdiff_t>(drop));
       trace_file_t_.erase(trace_file_t_.begin(), trace_file_t_.begin() + static_cast<std::ptrdiff_t>(drop));
       trace_position_.erase(trace_position_.begin(), trace_position_.begin() + static_cast<std::ptrdiff_t>(drop));
       for (auto& c : trace_cols_) c.erase(c.begin(), c.begin() + static_cast<std::ptrdiff_t>(drop));
@@ -871,12 +886,13 @@ class RemoteClient::Impl {
   std::shared_ptr<const SettingsView> view_;
   TrackerStats stats_;
   std::deque<Event> events_;
-  std::vector<double> trace_t_;
+  std::vector<std::uint64_t> trace_number_;  // each row's frame set (the key for what is new)
+  std::vector<double> trace_time_;  // each row's set time (Traces::time)
   std::vector<double> trace_file_t_;  // a file playing: each row's time in it (NaN live)
   std::vector<std::int64_t> trace_position_;  // and its frame in it (-1 live)
   std::vector<std::string> trace_names_;
   std::vector<std::vector<float>> trace_cols_;
-  double trace_last_ = -1e300;
+  double trace_cursor_ = -1e300;  // the newest row kept's number: the next ask is for what comes after
   Display display_;
   int images_cameras_ = -1;  // cameras the images subscription asks for (-1: not asked yet)
 
@@ -909,7 +925,7 @@ void RemoteClient::declare(const ParamDesc& setting) { impl_->declare(setting); 
 Display RemoteClient::display() { return impl_->display(); }
 // Debug images stay on the computer that tracks (PLUGINS-SPEC 10).
 std::shared_ptr<const DebugImage> RemoteClient::debug_image(int, const std::string&, const std::string&) { return nullptr; }
-Traces RemoteClient::trace_since(double since, std::size_t max_points) { return impl_->trace_since(since, max_points); }
+Traces RemoteClient::trace_last(double seconds, std::size_t max_points) { return impl_->trace_last(seconds, max_points); }
 Traces RemoteClient::trace_of_file(double before, double after, std::size_t max_points) {
   return impl_->trace_of_file(before, after, max_points);
 }

@@ -47,27 +47,25 @@ class SaccadeDetector : public Analysis {
     window_ = Param<double>{s.declare_double(d.prefix() + "window", 0.003, 0.0005, 0.05, "s",
                                              "Time over which speed is measured.")};
     gaze_ = d.require<out::GazeConjugateAngles>("Both eyes together in the head, from the gaze calibration.");
-    // An event's moment is on two clocks (SPEC 9.5): `host_time` and `happened_time` are the engine's own (the onset, dated back from the frame's
-    // arrival), and `data.onset_t` is the same moment on the camera's (the frames' hw_timestamp).
-    d.emits("event/saccade_start", "Live. host_time and happened_time: the engine's clock; data.onset_t: the same moment on the camera's clock.");
-    d.emits("event/saccade_end", "With amplitude and peak speed. Its times are on the engine's clock.");
+    // An event's `time` is its moment in the set time (SPEC 9.5), the samples' `time`: a saccade's onset, dated back once it was sure.
+    d.emits("event/saccade_start", "Live. time: the onset, in the set time; host_time: when it was decided, on the engine's clock.");
+    d.emits("event/saccade_end", "With amplitude and peak speed. time: in the set time.");
   }
   void reset() override { st_ = {}; }
 
   void process(const SampleBlock& s, const SettingsSnapshot& set, std::vector<AnalysisEvent>& out) override {
     const auto g = s.get(gaze_);
-    const double arrival = s.info.times.arrival;
     const double t = camera_time(s);
     if (!g.good() || std::isnan(t)) {
       // No gaze (not calibrated yet, both eyes lost): a saccade already announced ends here.
-      end_early(st_, arrival, s.info.frame_number, "lost", out);
+      end_early(st_, t, s.info.sequence, "lost", out);
       st_.history.clear();
       st_.speeds.clear();
       return;
     }
     if (!st_.history.empty() && t < st_.history.back().t) {
       // Time went back (a seek the core didn't mark): start afresh.
-      end_early(st_, arrival, s.info.frame_number, "interrupted", out);
+      end_early(st_, t, s.info.sequence, "interrupted", out);
       st_.history.clear();
       st_.speeds.clear();
     }
@@ -108,7 +106,7 @@ class SaccadeDetector : public Analysis {
         if (st_.announced) {
           // When it ended: where the speed fell, centered half a window back like its onset.
           const double window_back = std::max(0.0, window / 2.0);
-          out.push_back({arrival - window_back, s.info.frame_number, "saccade_end",
+          out.push_back({t - window_back, s.info.sequence, "saccade_end",
                          {{"eye", "both"},
                           {"duration_s", duration},
                           {"amplitude_deg", fick_angle_between(h, v, st_.start_h, st_.start_v)},
@@ -119,10 +117,8 @@ class SaccadeDetector : public Analysis {
     // Announce the start once it has lasted the minimum duration (still early in the saccade).
     if (st_.in_saccade && !st_.announced && t - st_.start_t >= set.get(min_duration_)) {
       st_.announced = true;
-      // It happened at its onset: on the host clock, this sample's arrival less how long before
-      // it the onset was on the camera's clock.
-      out.push_back({arrival - (t - st_.start_t), s.info.frame_number, "saccade_start",
-                     {{"eye", "both"}, {"onset_t", st_.start_t}, {"speed_deg_s", speed}}});
+      // It happened at its onset: in the set time, before this sample's.
+      out.push_back({st_.start_t, s.info.sequence, "saccade_start", {{"eye", "both"}, {"speed_deg_s", speed}}});
     }
   }
 
@@ -143,17 +139,11 @@ class SaccadeDetector : public Analysis {
     bool in_saccade = false;
     bool announced = false;
     double start_t = 0, start_h = 0, start_v = 0, peak = 0;
-    double last_t = kNaN;  // camera clock of the last sample seen
+    double last_t = kNaN;  // time of the last sample seen
   };
 
-  /// The camera clock of a sample: the frame set's, else its first view's that has one.
-  static double camera_time(const SampleBlock& s) {
-    if (!std::isnan(s.info.hw_timestamp)) return s.info.hw_timestamp;
-    for (const auto& v : s.info.views) {
-      if (v.tracked && !std::isnan(v.hw_timestamp)) return v.hw_timestamp;
-    }
-    return kNaN;
-  }
+  /// The time of a sample: its set's (SPEC 9.5), the real time of the measurement.
+  static double camera_time(const SampleBlock& s) { return s.info.time; }
 
   /// Ends a saccade cut short (gaze lost, a jump, tracking stopped): an announced start always gets
   /// its end (PLUGINS-SPEC 3.9), with "ended" saying why and the duration seen.
@@ -196,8 +186,8 @@ class BlinkDetector : public Analysis {
     duration.parts = {{"min", d.prefix() + "min_duration"}, {"max", d.prefix() + "max_duration"}};
     s.declare_group(std::move(duration));
     center_ = d.require<out::PupilCenter>("Its status, per eye.");
-    d.emits("event/blink_start", "host_time and happened_time: the engine's clock; data.onset_t: the same moment on the camera's clock.");
-    d.emits("event/blink_end", "Its times are on the engine's clock.");
+    d.emits("event/blink_start", "time: when the pupil was lost, in the set time; host_time: when it was decided, on the engine's clock.");
+    d.emits("event/blink_end", "time: in the set time.");
   }
   void reset() override { eyes_ = {}; }
 
@@ -207,10 +197,9 @@ class BlinkDetector : public Analysis {
       const ViewInfo* vi = view_of(s, e, view);
       if (!vi || !vi->tracked) continue;
       EyeState& st = eyes_[static_cast<std::size_t>(e)];
-      const double t = vi->hw_timestamp;
+      const double t = s.info.time;
       const char* eye = to_string(static_cast<Eye>(e));
       const bool lost = !s.get(center_, view).good();
-      const double arrival = s.info.times.arrival;
       st.last_t = t;
       if (lost && !st.lost) {
         st.lost = true;
@@ -219,17 +208,17 @@ class BlinkDetector : public Analysis {
         st.ended = false;
       } else if (lost && st.lost && !st.announced && t - st.since >= set.get(min_duration_)) {
         st.announced = true;
-        // It began when the pupil was lost: dated back on the host clock.
-        out.push_back({arrival - (t - st.since), s.info.frame_number, "blink_start", {{"eye", eye}, {"onset_t", st.since}}});
+        // It began when the pupil was lost: dated back in the set time.
+        out.push_back({st.since, s.info.sequence, "blink_start", {{"eye", eye}}});
       } else if (lost && st.announced && !st.ended && t - st.since > set.get(max_duration_)) {
         // Too long for a blink (the pupil is lost for another reason): end it now, saying so.
         st.ended = true;
-        out.push_back({arrival, s.info.frame_number, "blink_end", {{"eye", eye}, {"duration_s", t - st.since}, {"ended", "too_long"}}});
+        out.push_back({t, s.info.sequence, "blink_end", {{"eye", eye}, {"duration_s", t - st.since}, {"ended", "too_long"}}});
       } else if (!lost && st.lost) {
         st.lost = false;
         const double duration = t - st.since;
         if (st.announced && !st.ended) {
-          out.push_back({arrival, s.info.frame_number, "blink_end", {{"eye", eye}, {"duration_s", duration}}});
+          out.push_back({t, s.info.sequence, "blink_end", {{"eye", eye}, {"duration_s", duration}}});
         }
       }
     }

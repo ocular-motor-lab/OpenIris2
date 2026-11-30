@@ -27,7 +27,7 @@ double steady_now() { return std::chrono::duration<double>(std::chrono::steady_c
 // Creates the shared memory and writes records like OpenIris 2's ShmWriter (version 2), with four
 // fields.
 constexpr std::uint32_t kFields = 4;
-const char* const kFieldNames[kFields] = {"frame_number", "left_pupil_center_x", "host_time", "right_pupil_center_y"};
+const char* const kFieldNames[kFields] = {"frame_number", "left_pupil_center_x", "time", "right_pupil_center_y"};
 
 class FakeWriter {
  public:
@@ -53,7 +53,7 @@ class FakeWriter {
     h->generation = 2;
     char* names = static_cast<char*>(base_) + sizeof(oi2_header);
     for (std::uint32_t f = 0; f < kFields; ++f) std::strncpy(names + f * OI2_NAME_SIZE, kFieldNames[f], OI2_NAME_SIZE - 1);
-    origin_ = steady_now();  // "host_time 0" of this fake writer
+    origin_ = steady_now();  // the engine's clock 0 of this fake writer
     h->clock_origin = origin_;
   }
   ~FakeWriter() {
@@ -129,7 +129,7 @@ TEST_CASE("lsl bridge: shared-memory samples arrive in LSL with their values and
     REQUIRE(s[0] > last_frame);
     REQUIRE(s[1] == 100 + std::fmod(s[0], 50.0));  // left x, as written
     REQUIRE(s[3] == 201);                           // right y
-    // The timestamp is the record's host time converted to LSL's clock: just before "now".
+    // With no engine to ask for its clock at set time 0 (events_port 0) the bridge stamps a sample when it reads it: just before "now".
     const double age = lsl::local_clock() - ts;
     REQUIRE(age >= -0.001);
     REQUIRE(age < 1.0);

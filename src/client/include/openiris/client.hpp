@@ -130,9 +130,9 @@ class Client {
   /// tracks: a remote client has none (nullptr), as before the first one is made.
   [[nodiscard]] virtual std::shared_ptr<const DebugImage> debug_image(int view, const std::string& step,
                                                                       const std::string& id) = 0;
-  /// The traces after `since` (engine time), at most `max_points`: the columns the Monitor's
-  /// panels plot, and the base ones.
-  [[nodiscard]] virtual Traces trace_since(double since, std::size_t max_points) = 0;
+  /// The traces of the last `seconds` of the camera's time (from the newest row back), at most `max_points`: the columns the
+  /// Monitor's panels plot, and the base ones (Tracker::trace_last).
+  [[nodiscard]] virtual Traces trace_last(double seconds, std::size_t max_points) = 0;
   /// A file playing (SPEC 16): the traces within `before` and `after` seconds of the frame shown,
   /// by time in the file, the newest of each frame (Tracker::trace_of_file).
   [[nodiscard]] virtual Traces trace_of_file(double before, double after, std::size_t max_points) = 0;
