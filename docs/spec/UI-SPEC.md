@@ -1169,7 +1169,7 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
 - **Models in effect:** each model, where it came from, when, by which procedure, and how good
   (the error on left-out targets, the drift one target found after a grid, or "an average eye,
   placed by one target"; for the 3D eye model with a second stage, its error on left-out targets beside the model's
-  own, and a warning when it was not applied or adds more than the limit: *the model is wrong here*, PLUGINS-SPEC 8.5.3); the reset arrow forgets it (its calibrated data stops). The width of the
+  own, and a warning when it was not applied or adds more than the limit: *the model is wrong here*, PLUGINS-SPEC 8.5.3; under the eye model, **Second stage**, open, per eye whether it is applied (or why not) and a table of each target as that eye sees it, the model's error there, the stage's on the targets it was fitted on and on the one left out (amber where it did worse than the model alone), and what it adds, with the rms of each; the same in the web client); the reset arrow forgets it (its calibrated data stops). The width of the
   typical iris, the one assumed, is a constant of the typical eye, with no setting and no row
   ([PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iris-as-it-looks-found-at-calibration-set-by-hand)).
   Loading a profile starts uncalibrated, unless the profile names a calibration. The models
