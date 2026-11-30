@@ -5788,6 +5788,31 @@ TrackerStats Tracker::stats() const {
   st.live_skipped = live_skipped_.load();
   st.analysis_dropped = analysis_dropped_.load();
   st.ahead_dropped = ahead_dropped_.load();
+  // The rates: the counts now against those of about a second ago (the samples kept from earlier calls). Counts that went back
+  // are a new run's: forget the old ones.
+  st.camera_rate.assign(static_cast<std::size_t>(n), 0.0);
+  {
+    RateSample cur;
+    cur.time = t_now;
+    cur.framesets = st.framesets;
+    for (int c = 0; c < n; ++c) cur.grabbed[static_cast<std::size_t>(c)] = st.grabbed[static_cast<std::size_t>(c)];
+    std::lock_guard lock(rate_mutex_);
+    auto& q = rate_samples_;
+    bool went_back = !running_.load() || (!q.empty() && cur.framesets < q.back().framesets);
+    for (int c = 0; c < n && !q.empty(); ++c) went_back = went_back || cur.grabbed[static_cast<std::size_t>(c)] < q.back().grabbed[static_cast<std::size_t>(c)];
+    if (went_back) q.clear();
+    if (running_.load()) q.push_back(cur);
+    while (q.size() > 2 && q[1].time <= t_now - 1.0) q.pop_front();
+    while (q.size() > 4096) q.pop_front();  // called very often: a second's worth is plenty
+    if (q.size() >= 2 && t_now - q.front().time >= 0.25) {
+      const double dt = t_now - q.front().time;
+      st.frameset_rate = static_cast<double>(cur.framesets - q.front().framesets) / dt;
+      for (int c = 0; c < n; ++c) {
+        const auto i = static_cast<std::size_t>(c);
+        st.camera_rate[i] = static_cast<double>(cur.grabbed[i] - q.front().grabbed[i]) / dt;
+      }
+    }
+  }
   {
     std::lock_guard lock(pool_mutex_);
     if (pool_) {
@@ -5886,6 +5911,8 @@ TrackerStats stats_from_json(const Json& j) {
   s.analysis_dropped = j.value("analysis_dropped", std::uint64_t{0});
   s.ahead_dropped = j.value("ahead_dropped", std::uint64_t{0});
   s.live_rate = j.value("live_rate_hz", 0.0);
+  s.frameset_rate = j.value("frameset_rate_hz", 0.0);
+  s.camera_rate = j.value("camera_rate_hz", std::vector<double>{});
   if (const auto l = j.find("latency_ms"); l != j.end() && l->is_object()) {
     s.latency.median = num(*l, "median") / 1000;
     s.latency.p99 = num(*l, "p99") / 1000;
@@ -5983,6 +6010,8 @@ Json Tracker::stats_json() const {
       {"analysis_dropped", s.analysis_dropped},
       {"ahead_dropped", s.ahead_dropped},
       {"live_rate_hz", s.live_rate},
+      {"frameset_rate_hz", s.frameset_rate},
+      {"camera_rate_hz", s.camera_rate},
       {"latency_ms",
        {{"median", s.latency.median * 1000},
         {"p99", s.latency.p99 * 1000},
