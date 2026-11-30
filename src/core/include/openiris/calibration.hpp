@@ -68,7 +68,7 @@ struct Model {
 /// frames' inputs, the settings, the models in effect before) and the targets, so it can be fitted
 /// again. The frames are kept as text, in the record's form: a run can hold a whole file's.
 struct RunRecord {
-  std::string id;           ///< "20261123-101500_gaze.eye_model_one_point"; unique in the store.
+  std::string id;           ///< "20261123-101500_oi.gaze.model_fit_one_point"; unique in the store.
   nlohmann::json head;      ///< Everything about it but its frames (calibration_file.hpp).
   std::string frames;       ///< The frames table, as the record's file writes it.
   /// The run it moved on from (a drift check of a model one run fitted), or empty.

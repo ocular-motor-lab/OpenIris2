@@ -345,12 +345,13 @@ TEST_CASE("names 5: no setting's address is the start of another's, the eye's su
     for (const auto& s : f.settings) paths.insert(family_setting_path(f, s));
   }
   CHECK(paths.size() > 300);
-  // Sorted, one that starts another is followed by it or by another it starts.
-  std::string before;
+  // Each address cut at each of its dots: no such start is an address itself.
   for (const auto& p : paths) {
-    INFO(before << " is the start of " << p);
-    CHECK_FALSE((!before.empty() && p.rfind(before + ".", 0) == 0));
-    if (before.empty() || p.rfind(before + ".", 0) != 0) before = p;
+    for (std::size_t dot = p.find('.'); dot != std::string::npos; dot = p.find('.', dot + 1)) {
+      const std::string start = p.substr(0, dot);
+      INFO(start << " is the start of " << p);
+      CHECK(paths.count(start) == 0);
+    }
   }
 }
 
@@ -397,14 +398,16 @@ TEST_CASE("names 6: no plugin is named like a family, and no area's own setting 
 TEST_CASE("names 7: a family declared twice is the same record, or the second is refused, naming both") {
   load_plugins();
   auto& r = FamilyRegistry::instance();
+  // The same record again: nothing new, whoever declares it (another test of this program may have declared it before).
+  declare_test_family();
   const std::size_t before = r.all().size();
-  // The same record again: nothing new, whoever declares it.
+  const std::string by = r.declared_by("test");
+  CHECK_FALSE(by.empty());
   declare_test_family();
-  declare_test_family();
-  CHECK(r.all().size() == before + 1);
-  CHECK(r.declared_by("test") == "core");
+  CHECK(r.all().size() == before);
+  CHECK(r.declared_by("test") == by);  // the first to declare it stays the one that did
   r.declare(*r.find("pupil"));  // with its settings
-  CHECK(r.all().size() == before + 1);
+  CHECK(r.all().size() == before);
   // Another record under a name taken: refused, naming both, and the first stays.
   CHECK_THROWS_WITH(r.declare({"pupil", "something else", {}}),
                     ContainsSubstring("the family \"pupil\" is declared differently") && ContainsSubstring("measure the pupil") && ContainsSubstring("something else"));

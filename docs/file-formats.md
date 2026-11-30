@@ -503,7 +503,7 @@ A run:
 
 | Key | |
 |---|---|
-| `id` | `P01_20261124-142233_gaze.pupil_grid`: the participant (when there is one), the date-time, the component and the procedure (`/`, `\`, `:` and spaces become `-`; one already in the store gets `_2`, `_3`…) |
+| `id` | `P01_20261124-142233_oi.gaze.pupil_fit_grid`: the participant (when there is one), the date-time, the component and the procedure (`/`, `\`, `:` and spaces become `-`; one already in the store gets `_2`, `_3`…) |
 | `component`, `procedure`, `name` | `oi.gaze.pupil_fit`, `grid`, `Calibrate, 9 targets` (the calibration, [PLUGINS-SPEC 18.1](spec/PLUGINS-SPEC.md#181-the-words)) |
 | `time`, `participant` | local time it ended, `recording.participant` |
 | `ok`, `message` | whether it fitted, and its summary (the left-out errors, or why not) |

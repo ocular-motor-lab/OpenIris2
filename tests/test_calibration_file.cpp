@@ -137,7 +137,7 @@ TEST_CASE("calibration record: a run is kept with its models; saved, loaded, fit
   // Saved: the record holds the models, the run behind them and the steps.
   const fs::path file = data / "cal.json";
   const Json saved = saved_record(t, file);
-  CHECK(saved["version"] == 6);
+  CHECK(saved["version"] == 7);
   CHECK(saved["pipeline"]["eye"].size() == 3);
   REQUIRE(saved["calibration"].size() == 1);
   CHECK(saved["calibration"][0]["step"] == "oi.gaze.pupil_fit");

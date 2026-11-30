@@ -143,16 +143,18 @@ void FamilyRegistry::declare(Family family) {
   if (!id_part(family.name)) {
     throw NameRefused(by + " declares the family \"" + family.name + "\": a family's name is lowercase letters, digits and underscores");
   }
-  // A setting's address leaves the core's `oi` out, so a plugin and a family never share a name (PLUGINS-SPEC 25.3).
-  if (family.name == id_owner(by) || plugin_known(family.name)) {
-    throw NameRefused(by + " declares the family \"" + family.name + "\", which is a plugin's name: no family is named like a plugin");
-  }
+  // A new one: a setting's address leaves the core's `oi` out, so a plugin and a family never share a name (PLUGINS-SPEC
+  // 25.3). Asked before this registry's lock: it takes the loader's.
+  const bool a_plugins_name = family.name == id_owner(by) || plugin_known(family.name);
   std::lock_guard lock(names_mutex());
   if (const Declared* there = find_locked(family.name)) {
     if (family_json(there->family) == family_json(family)) return;  // the same record
     throw NameRefused("the family \"" + family.name + "\" is declared differently by " + there->by + " (\"" + there->family.function +
                       "\", " + std::to_string(there->family.settings.size()) + " shared settings) and " + by + " (\"" + family.function +
                       "\", " + std::to_string(family.settings.size()) + " shared settings)");
+  }
+  if (a_plugins_name) {
+    throw NameRefused(by + " declares the family \"" + family.name + "\", which is a plugin's name: no family is named like a plugin");
   }
   families().push_back({std::move(family), by});
 }
