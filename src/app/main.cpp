@@ -6079,8 +6079,8 @@ class App {
     for (const auto& [eye, v] : q["second_stage"].items()) {
       if (!v.is_object()) continue;
       const std::string order = v.value("order", "");
-      if (!v.value("applied", false)) {
-        trouble += " · second stage (" + order + ") not fitted on the " + eye + " eye: " + v.value("why", "");
+      if (!v.value("applied", false)) {  // not fitted, or fitted and not kept: its reason is its own
+        trouble += " · second stage (" + order + ") not applied on the " + eye + " eye: " + v.value("why", "");
         continue;
       }
       if (out.empty()) out = " · second stage " + order + ", on targets left out:";

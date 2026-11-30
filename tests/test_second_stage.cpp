@@ -71,30 +71,48 @@ TEST_CASE("the second stage: a smooth error the model leaves is removed, and the
   }
   // A linear map can't: the error is quadratic.
   const ss::Fit linear = ss::fit(rows, ss::Order::Linear, 0.0, kNaN, 1.0);
-  REQUIRE(linear.applied);
+  REQUIRE(linear.fitted);
   CHECK(linear.coef_h.size() == 2);
   CHECK(linear.held_out_rms > 2.0 * f.held_out_rms);
 }
 
-TEST_CASE("the second stage: with no error to remove it adds next to nothing, and what it fits on its own it shows as it is") {
+TEST_CASE("the second stage: where it does not beat the model on the targets left out it is not kept: the gaze is the model's, and the numbers say why") {
   // What the model leaves is noise, 0.05° a target: nothing a map of the gaze can tell.
   const auto rows = grid({kNaN}, 0.05, false);
   const ss::Fit f = ss::fit(rows, ss::Order::Quadratic, 0.0, kNaN, 1.0);
-  REQUIRE(f.applied);
-  CHECK(f.max_correction_deg < 0.1);                 // the penalty chosen by the targets left out shrinks it toward none
-  CHECK(f.held_out_rms <= 1.1 * f.model_rms);        // not worse than the model's own on a target left out
-  CHECK_FALSE(f.large);
-  // The same noise fitted with almost no penalty fits the grid and not what it was left out: the two errors say it.
+  REQUIRE(f.fitted);                                  // fitted and scored, so the numbers are there to read
+  CHECK_FALSE(f.applied);
+  CHECK(f.why.find("not kept") == 0);
+  CHECK_FALSE(f.large);                               // a stage that is not kept is not said to be large
+  CHECK(f.held_out_rms > 0.9 * f.model_rms);          // not a tenth better
+  double dh = 1, dv = 1;
+  f.correction(3, 3, kNaN, dh, dv);
+  CHECK(dh == 0.0);                                   // the gaze is the model's own
+  CHECK(dv == 0.0);
+  const nlohmann::json j = f.to_json();               // the record says so, with the numbers of what was fitted
+  CHECK(j["applied"] == false);
+  CHECK(j["why"].get<std::string>().find("not kept") == 0);
+  CHECK(j["per_target"].size() == 9);
+  CHECK(j["rms_deg"]["held_out"].get<double>() == Approx(f.held_out_rms));
+  ss::Fit back;
+  CHECK_FALSE(ss::Fit::from_json(j, back));           // and nothing applies it
+  // The same noise fitted with almost no penalty fits the grid and not what it was left out: the two errors say it, and it is not kept.
   const ss::Fit overfit = ss::fit(rows, ss::Order::Quadratic, 1e-4, kNaN, 1.0);
-  REQUIRE(overfit.applied);
+  REQUIRE(overfit.fitted);
   CHECK(overfit.lambda_given);
   CHECK(overfit.lambda == 1e-4);
   CHECK(overfit.fitted_rms < 0.7 * overfit.model_rms);
   CHECK(overfit.held_out_rms > overfit.model_rms);
-  // A heavy penalty typed: the correction is nothing, whatever the targets say.
+  CHECK_FALSE(overfit.applied);
+  // A heavy penalty typed: the correction is nothing, whatever the targets say, and so it is not better than the model's.
   const ss::Fit heavy = ss::fit(grid({kNaN}), ss::Order::Quadratic, 1e6, kNaN, 1.0);
-  REQUIRE(heavy.applied);
+  REQUIRE(heavy.fitted);
   CHECK(heavy.max_correction_deg < 1e-3);
+  CHECK_FALSE(heavy.applied);
+  // The margin: kept when the targets left out are a tenth better or more, not otherwise.
+  const ss::Fit real = ss::fit(grid({kNaN}), ss::Order::Quadratic, 0.0, kNaN, 1.0);
+  REQUIRE(real.applied);
+  CHECK(real.held_out_rms <= (1.0 - ss::kKeepMargin) * real.model_rms);
 }
 
 TEST_CASE("the second stage: too few targets for its terms, it is not fitted and says why") {
@@ -110,7 +128,7 @@ TEST_CASE("the second stage: too few targets for its terms, it is not fitted and
   quadratic.correction(3, 3, kNaN, dh, dv);
   CHECK(dh == 0.0);  // gaze is the model's own
   CHECK(dv == 0.0);
-  CHECK(ss::fit(some(5), ss::Order::Linear, 0.0, kNaN, 1.0).applied);  // two terms, five targets: enough to tell
+  CHECK(ss::fit(some(5), ss::Order::Linear, 0.0, kNaN, 1.0).fitted);  // two terms, five targets: enough to tell (and score)
   CHECK_FALSE(ss::fit(some(6), ss::Order::Off, 0.0, kNaN, 1.0).applied);
   CHECK(quadratic.to_json().value("applied", true) == false);
   CHECK(quadratic.to_json().value("why", std::string()).find("too few targets") == 0);
@@ -172,7 +190,7 @@ TEST_CASE("the second stage: the pupil's size is a term only when it is given, c
   CHECK(wide_v == edge_v);
   // The pupil's size taken out of the same rows when the run didn't move it: no term.
   const ss::Fit without = ss::fit(rows, ss::Order::Quadratic, 0.0, kNaN, 1.0);
-  REQUIRE(without.applied);
+  REQUIRE(without.fitted);
   CHECK_FALSE(without.uses_pupil);
   CHECK(without.coef_h.size() == 5);
 }

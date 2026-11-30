@@ -710,7 +710,7 @@ TEST_CASE("the second stage on a synthetic eye: what the model leaves is removed
     const auto model = bench.models.get("oi/model/eye");
     for (const char* eye : {"left", "right"}) {
       const Json& stage = model->values[eye]["second_stage"];
-      REQUIRE(stage["applied"] == true);
+      REQUIRE(stage.contains("per_target"));  // fitted and scored; whether the model's own 0.01° had a smooth part a tenth better to take is its own
       CHECK(stage["max_correction_deg"].get<double>() < 0.05);
       CHECK(stage["large"] == false);
     }
@@ -746,13 +746,13 @@ TEST_CASE("the second stage on a synthetic eye: what the model leaves is removed
       CHECK(stage["applied"] == false);
       CHECK(stage["why"].get<std::string>().find("too few targets") == 0);
     }
-    CHECK(r.message.find("was not fitted") != std::string::npos);
+    CHECK(r.message.find("was not applied") != std::string::npos);
     CHECK(gazes(bench, seen).apart < 1e-12);
-    // A linear map of two terms can be told from five targets.
+    // A linear map of two terms can be told from five targets: fitted and scored on the targets left out (kept if it beats the model's own there).
     Bench linear;
     linear.settings.set("calibration.gaze.eye_model.second_stage", std::string("linear"));
     REQUIRE(linear.fit("grid", Seen{linear, subject, 1.0}.look_at(calibration_targets(5, 12, 1.0))).ok);
-    CHECK(linear.models.get("oi/model/eye")->values["left"]["second_stage"]["applied"] == true);
+    CHECK(linear.models.get("oi/model/eye")->values["left"]["second_stage"].contains("per_target"));
   }
 }
 
@@ -2011,9 +2011,9 @@ TEST_CASE("the second stage on rendered eyes: against the truth between the targ
     for (const char* eye : {"left", "right"}) {
       const Json& stage = model->values[eye]["second_stage"];
       INFO(order << " " << eye << ": " << stage.dump());
-      REQUIRE(stage["applied"] == true);
+      REQUIRE(stage.contains("rms_deg"));  // fitted and scored
       most = std::max(most, stage["max_correction_deg"].get<double>());
-      WARN(order << ", " << eye << ": the model's " << stage["rms_deg"]["model"].get<double>() << "° at the targets, the stage's "
+      WARN(order << ", " << eye << (stage["applied"] == true ? " (kept)" : " (not kept)") << ": the model's " << stage["rms_deg"]["model"].get<double>() << "° at the targets, the stage's "
                  << stage["rms_deg"]["fitted"].get<double>() << "° where fitted and " << stage["rms_deg"]["held_out"].get<double>()
                  << "° on targets left out; adds up to " << stage["max_correction_deg"].get<double>() << "° (penalty " << stage["lambda"].get<double>() << ")");
     }
@@ -2031,9 +2031,9 @@ TEST_CASE("the second stage on rendered eyes: against the truth between the targ
                  << outside.added << "°");
     // Never more than the most it adds inside the range, however far out: held at the edge. That is all this measurement guarantees. What the model
     // leaves on these eyes (0.1°: the pupil's noise and the refraction) is not a smooth map of the gaze that nine targets can tell, and the frames differ
-    // from run to run: most runs choose the strongest penalty and add nothing, about half have a fit that chooses a small one, whose correction (up to
-    // 0.3°) fits the grid better and makes the gaze between the targets worse, which the error on targets left out in the record shows for at least one
-    // eye (D547). So no claim here that the stage does no harm: the numbers are reported, not asserted.
+    // from run to run: the penalty alone fitted noise in about half the runs; with the keep rule (a tenth better on the targets left out) 2 of 56
+    // eye-fits were kept, one of them making the gaze between the targets worse (D547). So no claim here that the stage does no harm: the numbers are
+    // reported, not asserted.
     CHECK(inside.added <= most + 1e-6);
     CHECK(outside.added <= most + 1e-6);
   }

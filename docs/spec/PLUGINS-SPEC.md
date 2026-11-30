@@ -719,7 +719,7 @@ Its procedures:
   and, with glints, the cornea, each with its prior (8.5.3; the camera's pose stays the rig's). Its
   error at the targets is the model's own, and what the model leaves stays its error: nothing hides it. After the
   fit, optionally (`second_stage`, off by default), a visible second stage: a ridge regression on what the model
-  leaves, whose gaze is the eye's, with the model's own given beside it and the record saying how it did on targets left out
+  leaves, whose gaze is the eye's where it beats the model on targets left out, with the model's own given beside it and the record saying how it did
   (8.5.3). [D547](../decisions/547-the-eye-models-gaze-may-have-a-visible-ridge-second-stage.md), [D236](../decisions/236-a-grids-correction-deleted.md),
   [D227](../decisions/227-a-grids-correction-only-when-chosen.md)
 - **By hand**, with no target ([8.8.1](#881-the-eye-model-placed-by-hand)).
@@ -963,30 +963,29 @@ intrinsic and extrinsic matrices. [D205](../decisions/205-the-eye-model-in-3d-th
     The pupil's size enters linearly, with no interaction with the gaze (the model's term has that). **Every term is shrunk toward no correction:** a ridge with no
     free constant, since an offset is the zero's and drift correction's job. The penalty λ (`second_stage_lambda`; 0: chosen) is chosen by leaving each target out (a
     target's three observations by pupil size leave together), among values from none to so strong that the correction vanishes, so residuals with no signal in them
-    choose a correction of nothing. Nothing keeps or drops the stage by how well it did: the penalty is what keeps it from fitting the grid, and the record says how well it did.
-    Only with more targets than terms (a quadratic's five, the pupil's one more): otherwise it is not fitted, and the record says why. The ridge is the shared one of 8.6 (`regression.hpp`).
+    choose a correction near nothing. Only with more targets than terms (a quadratic's five, the pupil's one more): otherwise it is not fitted, and the record says why. The ridge is the shared one of 8.6 (`regression.hpp`).
+  - **Kept for an eye only if it beats the model on the targets left out.** The penalty alone does not keep a ridge from fitting noise on nine targets, so the stage's error on the targets left out (below)
+    must be at least a tenth below the model's own (`kKeepMargin`); otherwise that eye's gaze is the model's own, `applied` is false, and the record says why and keeps the numbers of what was fitted.
   - **Scored on targets left out.** For each target: fitted on the others, λ chosen among them, then its residual predicted: the stage's error on a target it did not see,
     kept beside the model's own and the stage's error on the targets it was fitted on. The model was fitted on every target, so this is the stage's error given that model,
     not the model refitted without the target.
   - **Applied on every frame**, live, in a recording's replay and from a calibration record alike: the map at the model's own h and v (and the pupil's size; none measured, the
     median's: no term of it) is added to the line of sight, the eye's deviation from Listing's law kept at the new line. `oi/eye/orientation` and `oi/eye/angles` are then the gaze
-    with the stage, and `oi/eye/model_angles` (h, v) is the model's own, always given (the same as the eye's without a stage, or for an eye it was not fitted for), so both are
+    with the stage, and `oi/eye/model_angles` (h, v) is the model's own, always given (the same as the eye's without a stage, or for an eye it was not fitted or not kept for), so both are
     in the data. The torsion is not corrected. The head's position is not an input.
   - **Beyond the range.** The map's inputs are held at what the targets covered (the model's own h and v at them, the pupil's sizes): beyond, the correction is its value at the
     edge, so it never extrapolates and never steps; it is continuous across the edge, its slope only changing there. A frame more than 1° beyond the targets' range is outside
     by the readers' rule (8.8), stage or no stage.
   - **Said.** Each eye's values in the record hold `second_stage`: the order, the penalty (and whether it was typed), the terms and their coefficients, the range, per target
     the residual before, after (fitted) and on the target left out, the correction there, the largest correction anywhere in the range and whether it is large
-    (`second_stage_large`, 1° by default: *the model is wrong here*); or `applied: false` and `why`. The fit's message, the log and *Models in effect* say it. One target keeps it with
+    (`second_stage_large`, 1° by default: *the model is wrong here*, said only of a stage that is kept); `applied: false` with `why` and, when it was fitted and not kept, its numbers. The fit's message, the log and *Models in effect* say it. One target keeps it with
     the range; a placement by hand or from movements makes a new eye model and drops it.
   - **What it can and cannot do.** It removes a smooth, systematic error the model leaves across the range the grid covered. It does not find what the model is missing (the residuals
     suggest it), it says nothing beyond that range, it does not follow the head, and nine targets tell a quadratic's six numbers only so well: the error on targets left out is the number
     to read, not the error on the targets it was fitted on. Measured (`tests/test_eye_model.cpp`): on synthetic eyes whose pupil a smooth displacement the model has no term for moves, the model's
-    0.58° at the targets is 0.03° on targets left out; on the rendered eyes, where what the model leaves (0.1°, noise and refraction) is not a smooth map of the gaze that nine targets
-    can tell, most fits choose the strongest penalty tried (10⁵) and add about 10⁻⁶°, and the error on targets left out (0.12° to 0.19°) is not better than the model's (0.11° to 0.13°); but in about half the
-    runs a fit chooses a small penalty (0.003 to 0.03), its correction (up to 0.3°) fits the grid better (0.12° to 0.06°–0.09°) and the gaze between the targets gets worse (0.19° to 0.34°, 0.18° to 0.31°, 0.03° to 0.12°),
-    which the error on targets left out shows (not better than the model's for at least one eye in each). With nine noisy targets the penalty chosen by leaving targets out can fit noise: the error on targets left out is the
-    number to read, and nothing yet keeps the stage from being applied when it says it does not help.
+    0.58° at the targets is 0.03° on targets left out, and the stage is kept; on the rendered eyes, where what the model leaves (0.1°, noise and refraction) is not a smooth map of the gaze that nine targets
+    can tell, the penalty alone fitted noise in about half the runs (0.19° to 0.34° between the targets), and with the keep rule 2 of 56 eye-fits were kept (error on targets left out 0.77 and 0.71 of the model's), one of them making
+    the gaze between the targets worse (0.095° to 0.212°). A tenth better on nine targets is passed by chance in a few percent of fits on noise; the error on targets left out is the number to read.
 - **Every frame:** the camera where the head step and the slip put it in the head's frame (what
   `GlobeOf` works out), the eye where it was: no adjustments in the image.
 - **On the image:** its overlay is the model itself, an **eye** mark ([10](#10-what-every-component-can-declare)),

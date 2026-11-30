@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <map>
 #include <set>
 
@@ -86,10 +87,11 @@ void Fit::correction(double h, double v, double pupil_mm, double& dh, double& dv
 
 Json Fit::to_json() const {
   Json j = {{"order", order_name(order)}, {"applied", applied}};
-  if (!applied) {
+  if (!fitted) {
     j["why"] = why;
     return j;
   }
+  if (!applied) j["why"] = why;  // fitted and scored, not kept: its numbers stay, to read
   j["lambda"] = lambda;
   j["lambda_given"] = lambda_given;
   j["terms"] = terms();
@@ -217,7 +219,8 @@ Fit fit(const std::vector<Row>& all, Order order, double lambda, double pupil_re
   f.lambda = full.lambda;
   f.coef_h = full.coef_h;
   f.coef_v = full.coef_v;
-  f.applied = true;
+  f.fitted = true;
+  f.applied = true;  // for the scoring below (correction() adds nothing otherwise); the rule at the end decides
 
   // Per target: the model's own error, the stage's on the targets it was fitted on, and on the target left out: fitted on the
   // others, λ chosen among them (the choice is scored too, so a map that only fits the grid shows as it is).
@@ -227,13 +230,40 @@ Fit fit(const std::vector<Row>& all, Order order, double lambda, double pupil_re
     bool held = true;
   };
   std::map<int, Sums> per;
-  std::vector<double> work;
   for (const int id : ids) {
     std::vector<RegressionRow> others;
     for (std::size_t i = 0; i < rows.size(); ++i) {
       if (rows[i].target != id) others.push_back(regression[i]);
     }
     const RegressionFit inner = fit_regression(others, options);
+    // The stage fitted on the others, as it would be applied: held at the range the others covered.
+    Fit without;
+    without.order = order;
+    without.fitted = without.applied = inner.ok;
+    without.uses_pupil = f.uses_pupil;
+    without.pupil_reference_mm = f.pupil_reference_mm;
+    if (inner.ok) {
+      without.coef_h = inner.coef_h;
+      without.coef_v = inner.coef_v;
+      bool seen = false;
+      for (const Row& r : rows) {
+        if (r.target == id) continue;
+        if (!seen) {
+          without.h_min = without.h_max = r.model_h;
+          without.v_min = without.v_max = r.model_v;
+          without.pupil_min = without.pupil_max = f.uses_pupil ? r.pupil_mm : 0.0;
+          seen = true;
+        }
+        without.h_min = std::min(without.h_min, r.model_h);
+        without.h_max = std::max(without.h_max, r.model_h);
+        without.v_min = std::min(without.v_min, r.model_v);
+        without.v_max = std::max(without.v_max, r.model_v);
+        if (f.uses_pupil) {
+          without.pupil_min = std::min(without.pupil_min, r.pupil_mm);
+          without.pupil_max = std::max(without.pupil_max, r.pupil_mm);
+        }
+      }
+    }
     Sums& s = per[id];
     for (std::size_t i = 0; i < rows.size(); ++i) {
       const Row& r = rows[i];
@@ -256,7 +286,7 @@ Fit fit(const std::vector<Row>& all, Order order, double lambda, double pupil_re
         continue;
       }
       double ih = 0, iv = 0;
-      inner.predict(regression[i].x.data(), ih, iv, work);
+      without.correction(r.model_h, r.model_v, r.pupil_mm, ih, iv);
       const double held = fick_angle_between(r.target_h, r.target_v, r.model_h + ih, r.model_v + iv);
       s.held_out += r.weight * held * held;
     }
@@ -300,7 +330,19 @@ Fit fit(const std::vector<Row>& all, Order order, double lambda, double pupil_re
       }
     }
   }
-  f.large = f.max_correction_deg > large_deg;
+  // The rule: kept for this eye only if it beat the model's own gaze on the targets left out by the margin; else the gaze is the model's, and
+  // everything fitted stays in the record to read.
+  if (!std::isfinite(f.held_out_rms)) {
+    f.applied = false;
+    f.why = "not kept: it could not be scored on targets left out";
+  } else if (!(f.held_out_rms <= (1.0 - kKeepMargin) * f.model_rms)) {
+    char buf[200];
+    std::snprintf(buf, sizeof buf, "not kept: %.2f° on the targets left out against the model's %.2f° (it must be at least %.0f %% better)",
+                  f.held_out_rms, f.model_rms, 100.0 * kKeepMargin);
+    f.applied = false;
+    f.why = buf;
+  }
+  f.large = f.applied && f.max_correction_deg > large_deg;
   return f;
 }
 

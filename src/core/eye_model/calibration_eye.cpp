@@ -180,8 +180,9 @@ class EyeModelCalibration : public Calibration {
         "After a grid: off, and gaze is the model's own, its error at the targets with it. Linear or quadratic (quadratic has the crossed term "
         "h·v too): a ridge regression fitted on what the model leaves at the targets, which moves the model's gaze toward them; that is then "
         "the eye's gaze, and the model's own stays in the eye model's own angles. It removes a smooth, systematic error of the model across "
-        "the range the targets covered, shrunk toward no correction, its penalty chosen by leaving each target out. It holds its edge value "
-        "beyond that range, does not find what the model is missing, and the calibration says its error on targets left out beside the model's.")};
+        "the range the targets covered, shrunk toward no correction, its penalty chosen by leaving each target out. It is kept for an eye "
+        "only if its error on the targets left out is at least a tenth better than the model's; otherwise that eye's gaze is the model's, and "
+        "the calibration says why. It holds its edge value beyond the range, and does not find what the model is missing.")};
     second_stage_lambda_ = Param<double>{s.declare_double(
         d.prefix() + "second_stage_lambda", 0.0, 0.0, 1e6, "",
         "The second stage's ridge penalty, on terms over 20° and 1 mm: 0 chosen by leaving each target out, else this one. A large one "
@@ -1538,19 +1539,25 @@ class EyeModelCalibration : public Calibration {
     return result;
   }
 
-  /// What the second stage did for eye `e`, said in the fit's message, the log and the quality (Models in effect): the model's error at
-  /// the targets, the stage's on those it was fitted on and on the ones left out, and a large correction as the model being wrong.
+  /// What the second stage did for eye `e`, said in the fit's message and the quality (Models in effect): the model's error at the
+  /// targets, the stage's on those it was fitted on and on the ones left out, that it was not kept when it did not beat the model on
+  /// them, and a large correction as the model being wrong.
   static void said_second_stage(Json& quality, int e, const second_stage::Fit& stage, double large_deg, const std::function<void(const std::string&)>& note) {
     char buf[300];
     const char* eye = eye_key(e);
-    if (!stage.applied) {
+    if (!stage.fitted) {
       quality["second_stage"][eye] = {{"order", second_stage::order_name(stage.order)}, {"applied", false}, {"why", stage.why}};
-      note(std::string(eye) + ": the second stage (" + second_stage::order_name(stage.order) + ") was not fitted: " + stage.why);
+      note(std::string(eye) + ": the second stage (" + second_stage::order_name(stage.order) + ") was not applied: " + stage.why);
       return;
     }
-    quality["second_stage"][eye] = {{"order", second_stage::order_name(stage.order)}, {"applied", true}, {"model_deg", stage.model_rms},
+    quality["second_stage"][eye] = {{"order", second_stage::order_name(stage.order)}, {"applied", stage.applied}, {"model_deg", stage.model_rms},
                                     {"fitted_deg", stage.fitted_rms}, {"held_out_deg", stage.held_out_rms},
                                     {"max_correction_deg", stage.max_correction_deg}, {"large", stage.large}, {"lambda", stage.lambda}};
+    if (!stage.applied) {  // fitted and scored, not kept: the gaze is the model's own, and the numbers say why
+      quality["second_stage"][eye]["why"] = stage.why;
+      note(std::string(eye) + ": the second stage (" + second_stage::order_name(stage.order) + ") was not applied: " + stage.why);
+      return;
+    }
     std::snprintf(buf, sizeof buf, "%s: second stage (%s, %s%g): the model's %.2f° is %.2f° on the targets left out (%.2f° on those it was fitted on)", eye,
                   second_stage::order_name(stage.order), stage.lambda_given ? "penalty typed " : "penalty ", stage.lambda, stage.model_rms,
                   stage.held_out_rms, stage.fitted_rms);

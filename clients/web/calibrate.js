@@ -134,7 +134,7 @@ function secondStageText(stage) {
   for (const k of ["left", "right"]) {
     const v = stage[k]; if (!v) continue;
     order = v.order;
-    if (!v.applied) { trouble.push(`second stage (${v.order}) not fitted on the ${k} eye: ${v.why}`); continue; }
+    if (!v.applied) { trouble.push(`second stage (${v.order}) not applied on the ${k} eye: ${v.why}`); continue; }
     if (v.held_out_deg != null) held.push(`${k} ${fmt(v.held_out_deg, 2)}°`);
     if (v.large) trouble.push(`the second stage adds up to ${fmt(v.max_correction_deg, 2)}° on the ${k} eye: the model is wrong here`);
   }
