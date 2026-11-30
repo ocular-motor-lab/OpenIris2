@@ -68,7 +68,7 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 | [`oi/gaze/embedding_model`](oi/gaze/embedding_model.json) | Gaze from the eye embedding (model) | webcam.gaze.model_fit's fit for both eyes, the network it belongs to, drift checks *(draft)* |
 | [`oi/eye/reference`](oi/eye/reference.json) | Reference eye angles | h, v (deg, eye in head), per eye: another eye tracker's, given with each frame (OMLab Mobile: ARKit's), to compare and to teach a calibration that has no targets *(draft)* |
 | [`oi/target`](oi/target.json) | Target | h, v (Fick deg from the screen's center, as the calibration's targets and gaze are): the target the subject is asked to look at, from a stimulus that recorded it *(draft)* |
-| [`oi/gaze/conjugate_screen_point`](oi/gaze/conjugate_screen_point.json) | Gaze on the screen (both eyes) | point (mm from the screen's center): the mean of the two eyes' points, or fitted on both eyes directly *(stable)* |
+| [`oi/gaze/conjugate_screen_point`](oi/gaze/conjugate_screen_point.json) | Gaze on the screen (both eyes) | point (mm from the screen's center): the mean of the eyes' points, or fitted directly by a calibration with no eye model *(stable)* |
 | [`oi/gaze/vergence`](oi/gaze/vergence.json) | Vergence | h, v, t (Fick, deg), listing_torsion (deg): the eyes' relative rotation, left against right, in head axes *(stable)* |
 
 ## Face (`mediapipe/face/`)
