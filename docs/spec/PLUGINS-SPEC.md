@@ -4942,6 +4942,10 @@ It does not check that a component's outputs are in its family: they need not be
 kind of its own, or a frame-set stage placed after the eyes,
 [19.2](#192-one-rule-a-step-is-about-one-thing-and-runs-once-for-each)) and which list of a profile
 holds it; sources and file readers in `components.describe`; where families are declared.
-**[open]** What a stable component promises (today every output it reads and gives,
-[interfaces.md](../interfaces.md)); the event types, which have no definitions yet
-([3.9](#39-events)) and take this form when they do.
+*Decided with it, and not built either:* a stable component promises its ID, kind and family, each
+stable output it gives, and that it will never require an input it did not require; it may require
+only stable outputs ([interfaces.md](../interfaces.md),
+[D546](../decisions/546-a-stable-component-promises-its-stable-outputs-and-no-new-need.md)).
+**[open]** The event types, which have no definitions yet ([3.9](#39-events)) and take this form
+when they do; the core's regression and `dpi.center`, which are expected to go and have no new
+name.
