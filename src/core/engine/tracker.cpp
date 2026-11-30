@@ -4621,7 +4621,14 @@ void Tracker::report_drops(bool now_anyway) {
   std::lock_guard lock(drop_report_mutex_);
   const double t = now();
   if (!now_anyway && t - drop_report_time_ < 1.0) return;
-  const DropTotals d = drop_totals();
+  // The totals and the camera count read the source: under its lock (use_source() may replace it), released before the event.
+  DropTotals d;
+  int n_cameras = 0;
+  {
+    std::shared_lock source_lock(source_mutex_);
+    d = drop_totals();
+    n_cameras = source_ ? static_cast<int>(camera_infos().size()) : 0;
+  }
   // A new recorder counts its own drops from zero.
   if (d.not_recorded < drop_reported_.not_recorded) drop_reported_.not_recorded = 0;
   auto since = [](std::uint64_t now_total, std::uint64_t then) { return now_total > then ? now_total - then : 0; };
@@ -4640,7 +4647,7 @@ void Tracker::report_drops(bool now_anyway) {
   // The camera threads' longest time away from their cameras since the last report (between a grab and the next).
   std::vector<double> held_ms;
   double held_max_ms = 0;
-  for (int c = 0; c < static_cast<int>(camera_infos().size()) && c < kMaxCameras; ++c) {
+  for (int c = 0; c < n_cameras && c < kMaxCameras; ++c) {
     held_ms.push_back(camera_held_max_s_[static_cast<std::size_t>(c)].exchange(0.0, std::memory_order_relaxed) * 1e3);
     held_max_ms = std::max(held_max_ms, held_ms.back());
   }
