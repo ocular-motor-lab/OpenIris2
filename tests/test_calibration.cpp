@@ -18,6 +18,7 @@
 #include "openiris/calibration.hpp"
 #include "openiris/euler.hpp"
 #include "openiris/eye_model.hpp"
+#include "openiris/eye_population.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/component_catalog.hpp"
 #include "openiris/rig.hpp"
@@ -325,6 +326,147 @@ BothEyesGaze::EyeGaze eye_with_listing_torsion(double h, double v, double listin
 }
 
 }  // namespace
+
+TEST_CASE("a line of sight on the screen: from the eye's place, turned by the head, for every calibration that gives a point (GazeOnScreen)") {
+  // PLUGINS-SPEC 8.3, 8.12: what the regression and the 3D eye model both call for oi/gaze/screen_point. Against the ray and the
+  // screen's plane worked out here, apart from the code (which goes through Fick angles): from `place` (mm, the rig's frame: x
+  // forward, y right, z down) along `direction`, where x is the screen's distance; x right, y up.
+  using Catch::Matchers::WithinAbs;
+  auto on_plane = [](const Vec3& place, const Vec3& direction, double distance) {
+    const double t = (distance - place.x) / direction.x;
+    return Point{place.y + t * direction.y, -(place.z + t * direction.z)};
+  };
+  const double distance = kDefaultDisplayDistanceMm;  // no screen typed: the rig's default
+  const std::vector<std::pair<double, double>> looks = {{4, -3}, {-9, 7}, {0, 0}, {20, 12}};
+  // A head model: each eye's place as a calibration found it, and the head those gave, rolled 3° (right ear down).
+  const auto head_model = [] {
+    auto m = std::make_shared<Model>();
+    m->id = "oi/head/model";
+    m->values = {{"left", {{"place_mm", {1.5, -30.25, 2.0}}}}, {"right", {{"place_mm", {-0.5, 33.0, -1.0}}}},
+                 {"head", {{"forward_mm", 0.0}, {"left_mm", 2.0}, {"up_mm", -1.5}, {"roll_deg", 3.0}}}};
+    return std::shared_ptr<const Model>(m);
+  }();
+  const std::array<Vec3, 2> found_places{Vec3{.x = 1.5, .y = -30.25, .z = 2.0}, Vec3{.x = -0.5, .y = 33.0, .z = -1.0}};
+  const Pose found = calibrated_head(head_model->values);
+  using NoHeadStep = GazeOnScreen::NoHeadStep;
+
+  for (const bool head_step : {false, true}) {
+    for (const bool desk : {false, true}) {  // the eyes' cameras on the world (a desk), or on the head (goggles)
+      INFO((head_step ? "a head step" : "no head step") << ", the cameras on the " << (desk ? "world" : "head"));
+      Settings settings;
+      declare_rig_cameras(settings);
+      for (int c = 0; c < kEyeCount; ++c) {
+        CameraRig rig = default_camera_rig(c, 0.07);
+        rig.head_fixed = !desk;
+        set_camera_rig(settings, c, rig, ChangeOrigin::Code);
+      }
+      Declarations before(settings, "pipeline.test.", "oi.test.head", 0);
+      (void)before.provide<out::PupilCenter>();  // an eye step: the eyes have views
+      Out<out::HeadPosition> position;
+      Out<out::HeadOrientation> orientation;
+      if (head_step) {
+        position = before.provide<out::HeadPosition>();
+        orientation = before.provide<out::HeadOrientation>();
+      }
+      const auto slip = before.provide<out::HeadSlip>();
+      Declarations d(settings, "calibration.test.", "oi.test.gaze", 1);
+      const GazeOnScreen::Inputs in{d.can_use<out::HeadPosition>(), d.can_use<out::HeadOrientation>(), d.can_use<out::HeadSlip>()};
+      const auto layout = SampleLayout::build({before.take(), d.take()}, {Eye::Left, Eye::Right});
+      const auto snap = settings.snapshot();
+      auto sample = [&] {
+        auto s = SampleBlock::make(layout);
+        for (int view = 0; view < 2; ++view) s->info.views[static_cast<std::size_t>(view)].camera = view;
+        return s;
+      };
+      // Each eye's point, and the point from between the eyes, against the ray from `places` along the angles turned by `head`.
+      auto check = [&](const GazeOnScreen& g, const std::array<Vec3, 2>& places, const Quaternion& head) {
+        for (const auto& [h, v] : looks) {
+          INFO("looking at " << h << ", " << v);
+          const Vec3 direction = rotate(head, fick_direction(h, v));
+          for (int e = 0; e < kEyeCount; ++e) {
+            double x = 0, y = 0;
+            REQUIRE(g.point(e, h, v, x, y));
+            const Point want = on_plane(places[static_cast<std::size_t>(e)], direction, distance);
+            CHECK_THAT(x, WithinAbs(want.x, 1e-9));
+            CHECK_THAT(y, WithinAbs(want.y, 1e-9));
+          }
+          double x = 0, y = 0;
+          REQUIRE(g.point_between(h, v, x, y));
+          const Point want = on_plane(0.5 * (places[0] + places[1]), direction, distance);
+          CHECK_THAT(x, WithinAbs(want.x, 1e-9));
+          CHECK_THAT(y, WithinAbs(want.y, 1e-9));
+        }
+      };
+      GazeOnScreen g;
+      if (!head_step) {
+        // No head model: a typical head's eyes of the subject's kind of eye (the human's: half of its 63 mm to each side), the
+        // head level.
+        auto s = sample();
+        const EyePlaces typical = usual_eye_places(population_of(*snap).eye_distance_mm());
+        CHECK_THAT(typical[0].y, WithinAbs(-31.5, 0.01));
+        g.place(*s, nullptr, *snap, in, NoHeadStep::Level);
+        check(g, typical, kNoTurn);
+        double x = 0, y = 0;
+        REQUIRE(g.point(0, 0.0, 0.0, x, y));  // straight ahead from the left eye: that far left of the screen's center
+        CHECK_THAT(x, WithinAbs(typical[0].y, 1e-12));
+        CHECK_THAT(y, WithinAbs(0.0, 1e-12));
+        // The head model's places. Nothing says how the head is turned: level for a calibration whose angles are the rig's, as
+        // found (its roll) for one whose angles are in that head's axes.
+        g.place(*s, head_model, *snap, in, NoHeadStep::Level);
+        check(g, found_places, kNoTurn);
+        g.place(*s, head_model, *snap, in, NoHeadStep::AsFound);
+        check(g, found_places, found.rotation);
+        // The slip, with no roll: cameras on the world, the head moved and the eyes with it against the screen, so each point moves
+        // as far (1.25 mm left, 0.75 mm down); cameras on the head, they slipped and the eyes are where they were.
+        s->set(slip, 0, {.left = 1.25, .up = -0.75, .roll = 0.0, .moved = 1.5}, Status::Good);
+        g.place(*s, head_model, *snap, in, NoHeadStep::Level);
+        std::array<Vec3, 2> moved = found_places;
+        if (desk) {
+          for (Vec3& p : moved) p = p + Vec3{.x = 0, .y = -1.25, .z = 0.75};  // left is -y, up is -z
+        }
+        check(g, moved, kNoTurn);
+        // A line that points away from the screen doesn't meet it; angles that aren't numbers have no point.
+        double nx = 0, ny = 0;
+        CHECK_FALSE(g.point(0, 95.0, 0.0, nx, ny));
+        CHECK(std::isnan(nx));
+        CHECK(std::isnan(ny));
+        CHECK_FALSE(g.point(1, kNaN, 0.0, nx, ny));
+        CHECK_FALSE(g.point_between(0.0, -91.0, nx, ny));
+        continue;
+      }
+      // A head step gives the head: turned and moved from where the calibration found it. The line of sight is the angles
+      // turned by it, whatever the calibration's angles are without one; the eyes whose cameras are on the world moved with it
+      // (the head now ∘ the head found⁻¹), those whose cameras are on the head are where they were found.
+      const Pose now{.rotation = fick_quaternion(5, -2, 1.5), .translation = {.x = 4, .y = -6, .z = 2.5}};
+      auto s = sample();
+      s->set(position, 0, {.position = now.translation}, Status::Good);
+      s->set(orientation, 0, {.quaternion = now.rotation}, Status::Good);
+      std::array<Vec3, 2> places = found_places;
+      if (desk) {
+        for (Vec3& p : places) p = now(inverse(found)(p));
+      }
+      for (const NoHeadStep rule : {NoHeadStep::Level, NoHeadStep::AsFound}) {
+        g.place(*s, head_model, *snap, in, rule);
+        check(g, places, now.rotation);
+      }
+      // The head step's head not measured this frame: the line can't be put in the world, no point.
+      auto lost = sample();
+      lost->write(position, 0, Status::NotMeasured);
+      lost->write(orientation, 0, Status::NotMeasured);
+      g.place(*lost, head_model, *snap, in, NoHeadStep::AsFound);
+      double x = 0, y = 0;
+      CHECK_FALSE(g.point(0, 4.0, -3.0, x, y));
+      CHECK(std::isnan(x));
+      CHECK_FALSE(g.point_between(4.0, -3.0, x, y));
+      // The head turned away from the screen: the line doesn't reach its plane.
+      auto away = sample();
+      away->set(position, 0, {.position = Vec3{.x = 0, .y = 0, .z = 0}}, Status::Good);
+      away->set(orientation, 0, {.quaternion = fick_quaternion(120, 0, 0)}, Status::Good);
+      g.place(*away, head_model, *snap, in, NoHeadStep::AsFound);
+      CHECK_FALSE(g.point(1, 4.0, -3.0, x, y));
+    }
+  }
+}
 
 TEST_CASE("the Listing torsion of the eyes together and of the vergence, from known rotations (issue #102)") {
   // The conjugate's is that of the half-way rotation itself; the vergence's the left eye's minus the right's. Checked

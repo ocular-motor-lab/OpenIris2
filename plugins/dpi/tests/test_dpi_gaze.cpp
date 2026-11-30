@@ -4,6 +4,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <functional>
@@ -96,6 +97,33 @@ TEST_CASE("dpi.gaze.model_fit: P1 and P4 on the DPI synthetic eyes", "[slow]") {
   REQUIRE(gaze.good());
   CHECK_THAT(gaze->h, WithinAbs(4.0, 0.5));
   CHECK_THAT(gaze->v, WithinAbs(-3.0, 0.5));
+
+  // The eye model's point on the screen, by the same code as oi.gaze.model_fit (issue #117): the subject looks at a place on the
+  // rig's screen, each eye from its own place; each eye's point and both eyes' against it (0.5° at the screen's distance).
+  const double distance = target_distance(*t.settings().snapshot());
+  const Target at{-5.0, 3.0};
+  t.source()->subject()->look_at(at, distance);
+  std::this_thread::sleep_for(std::chrono::milliseconds(400));
+  const auto on = t.latest_sample();
+  REQUIRE(on);
+  double tx = 0, ty = 0;
+  REQUIRE(fick_to_screen(at.h, at.v, distance, tx, ty));
+  const double limit = distance * std::tan(0.5 * kRadPerDeg);
+  std::array<double, kEyeCount> off{};
+  for (const Eye eye : kEyes) {
+    INFO(to_string(eye) << " eye");
+    const auto point = on->read<out::GazeScreenPoint>(eye);
+    REQUIRE(point.good());
+    off[static_cast<std::size_t>(index(eye))] = std::hypot(point->point.x - tx, point->point.y - ty);
+    CHECK(off[static_cast<std::size_t>(index(eye))] < limit);
+  }
+  const auto both = on->read<out::GazeConjugateScreenPoint>();
+  REQUIRE(both.good());
+  const double both_off = std::hypot(both->point.x - tx, both->point.y - ty);
+  CHECK(both_off < limit);
+  WARN("dpi.gaze.model_fit on the DPI synthetic eyes, looking at (" << at.h << "°, " << at.v << "°) on the screen at " << distance
+       << " mm: the point on the screen is " << off[0] << " mm (left eye), " << off[1] << " mm (right eye) and " << both_off
+       << " mm (both eyes) from the place looked at");
   t.commands().invoke("tracking.stop");
 }
 

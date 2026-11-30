@@ -109,7 +109,7 @@ class GazeRegression : public Calibration {
                                                             double r_px) const;
   [[nodiscard]] nlohmann::json inputs_json(const SampleLayout& layout, const std::vector<int>& used) const;
   void decode(const std::shared_ptr<const Model>& model);
-  void write(SampleBlock& s, int group, Status status, double h, double v, double quality, double distance);
+  void write(SampleBlock& s, int group, Status status, double h, double v, double quality);
   /// One target: the drift after a grid (re-zeroes the fitted map, and records how far off it was),
   /// or an average eye's map (average_map()) before one.
   FitResult one_target(const std::vector<TaggedSample>& samples, const Models& models, const SettingsSnapshot& s);
@@ -127,23 +127,15 @@ class GazeRegression : public Calibration {
   Param<std::string> targets_, weighting_, aspect_;
   Param<double> lambda_, amplitude_, settle_, collect_, invariance_;
   std::string targets_path_;  // the grid's number of targets
-  EyePlaces places_{};  // this frame's eyes' places, for their points on the screen (PLUGINS-SPEC 8.12)
-  // What places them this frame (PLUGINS-SPEC 8.12 part 4): the head and the slip; which eyes'
-  // cameras are on the world, worked out again when the cameras' model or the views change.
   ModelOut model_;     // what it fits (setup_.model)
+  // The points on the screen (GazeOnScreen): what places the eyes against it this frame (PLUGINS-SPEC 8.12 part 4), the head
+  // model, the head and the slip.
   ModelIn head_model_;  // where the eyes are in the head
-  In<out::HeadPosition> head_position_;
-  In<out::HeadOrientation> head_orientation_;
-  In<out::HeadSlip> slip_;
-  std::shared_ptr<const Rig> on_world_rig_;
-  const void* on_world_layout_ = nullptr;
-  std::array<bool, kEyeCount> on_world_{};
-  /// Where the eyes are against the screen this frame, into places_.
-  void place_eyes(const SampleBlock& s, const Models& models, const SettingsSnapshot& settings);
+  GazeOnScreen::Inputs screen_inputs_;
+  GazeOnScreen on_screen_;
   std::string amplitude_path_, aspect_path_;
   In<out::IrisSize> iris_;
   Out<out::EyeAngles> angles_;
-  HeadForGaze head_now_;  // this frame's head: the screen is in the world
   Out<out::GazeScreenPoint> screen_;
   Out<out::GazeConjugateAngles> both_angles_;
   Out<out::GazeConjugateScreenPoint> both_screen_;

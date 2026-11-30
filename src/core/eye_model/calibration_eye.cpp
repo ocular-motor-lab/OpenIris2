@@ -167,7 +167,13 @@ class EyeModelCalibration : public Calibration {
                "(eye_in_image): the globe's outline, the exact ellipse the camera's pinhole makes of it "
                "(sphere_in_image); the grids fixed in the globe and the cornea (sphere_grid); the iris's edge as it "
                "shows, the limbus white to white (limbus_in_image, PLUGINS-SPEC 8.13), the arc the globe hides "
-               "dotted.");
+               "dotted. On the screen (PLUGINS-SPEC 8.5, GazeOnScreen): each eye's point is where the line of sight its angles give "
+               "(oi/eye/angles, a kept second stage in them) meets the rig's screen, flat and square to straight ahead at "
+               "rig.screen.distance, from the eye's place (the head model's, moved with the head when its camera is on the world, "
+               "and by the slip), turned by the head's orientation: a head step's, else the head as the calibration found it "
+               "(the fit turns the targets into that head's axes). Both eyes': the mean of the two. Not measured where the "
+               "angles aren't, where a head step doesn't measure the head this frame, or where the line doesn't reach the "
+               "screen's plane.");
     Settings& s = d.settings();
     use_glints_ =Param<bool>{s.declare_bool(d.prefix() + "use_glints", false,
                                              "Use the pupil-to-glint vector instead of the pupil: follows the camera "
@@ -206,7 +212,8 @@ class EyeModelCalibration : public Calibration {
     size_ = d.can_use<out::PupilSize>(
         "The pupil's diameter: where its size shifts the pupil's center (the pupil-size term), told from the eye's offset when a calibration "
         "moves the pupil's size at each target (the calibration's background varying).");
-    d.reads_rig("Each eye's camera, its lens and pose, and the lights: where to start from (PLUGINS-SPEC 8.14).", true);
+    d.reads_rig("Each eye's camera, its lens and pose, and the lights: where to start from (PLUGINS-SPEC 8.14). The screen's "
+                "distance, for the targets' directions and each eye's point on the screen.", true);
     eye_model_ = d.provide<out::EyeModel>("The eye's geometry, as the camera sees it.");
     head_model_ = d.provide<out::HeadModel>(
         "Where each eye is in the head, and where the head was, when a procedure finds where the eyes are "
@@ -227,16 +234,20 @@ class EyeModelCalibration : public Calibration {
         "predicted for the frame (the Slip estimator step, which needs glints and the rig's sensor sizes) "
         "move the camera against the eye. Off: the model as calibrated; the slip is still measured and warned about.")};
     slip_ = d.can_use<out::HeadSlip>(
-        "Following the head: how far it has moved against the cameras since calibration (oi.head.slip), for this frame.");
+        "Following the head: how far it has moved against the cameras since calibration (oi.head.slip), for this frame. And the "
+        "eyes moved against the screen, for their points on it.");
     position_ = d.can_use<out::HeadPosition>(
         "Following the head: where it is this frame (oi.head.fixed, oi.head.sensor): with its orientation and the slip, "
-        "where each eye's globe is, so its model moves with it.");
+        "where each eye's globe is, so its model moves with it. And where each eye is against the screen, for its point on it.");
     angles_ = d.provide<out::EyeAngles>("The eye's Fick angles in the head, per eye, deg, and its Listing torsion: the model's gaze, moved by the second stage when one is fitted.");
     model_angles_ = d.provide<out::EyeModelAngles>("The eye model's own gaze, per eye, deg, before the second stage: the same as the eye's angles without one.");
     orientation_ = d.provide<out::EyeOrientation>("The eye's orientation in the head frame, a quaternion.");
+    screen_ = d.provide<out::GazeScreenPoint>(
+        "Per eye, where its line of sight (the eye's angles, the second stage in them when one is kept) from its place meets the rig's "
+        "screen, mm from its center.");
     head_ = d.can_use<out::HeadOrientation>(
         "The head's orientation in the world (a head step's): with its position and the slip, where each eye's globe is "
-        "this frame.");
+        "this frame; and what turns each eye's line of sight toward the screen, for its point on it.");
     // On the eye, all the time (PLUGINS-SPEC 10): the model itself, in 3D (the PI: "a special new type
     // of overlay that is a 3D model with pose … It is important enough"; "it is never data"). The
     // interface draws it from the eye model and the gaze given, in one color, fine lines with no
@@ -246,7 +257,7 @@ class EyeModelCalibration : public Calibration {
     // useful").
     d.overlay({.kind = OverlayMark::Kind::Eye, .output = out::EyeOrientation::kId, .field = "quaternion",
                .color = 0x38BDF8FFu, .model = out::EyeModel::kId, .follow = d.prefix() + "follow_head", .step = 15.0});
-    both_.declare(d, false);
+    both_.declare(d, true);
     std::vector<DeclaredProcedure> procedures;
     procedures.push_back({"one_point",
                  "Drift correction",
@@ -850,6 +861,11 @@ class EyeModelCalibration : public Calibration {
     const auto rig = settings.rig_ptr();
     if (eye != decoded_eye_) decode(eye);
     place_eyes(s, settings, models, rig);
+    // For each eye's point on the screen (GazeOnScreen, PLUGINS-SPEC 8.12): where the eyes are against it this frame. The model's
+    // angles are in the axes of the head as its fit found it, so with no head step that head is the one that turns them.
+    if (eyes_[0].valid || eyes_[1].valid) {
+      on_screen_.place(s, models.get(head_model_), settings, {position_, head_, slip_}, GazeOnScreen::NoHeadStep::AsFound);
+    }
     std::array<BothEyesGaze::EyeGaze, kEyeCount> both{};
     for (int e = 0; e < kEyeCount; ++e) {
       const auto i = static_cast<std::size_t>(e);
@@ -918,9 +934,14 @@ class EyeModelCalibration : public Calibration {
       const double t = measured_torsion ? a.t : kNaN, listing = measured_torsion ? a.listing_torsion : kNaN;
       s.set(angles_, e, {.h = a.h, .v = a.v, .t = t, .listing_torsion = listing}, Status::Good, 1.0);  // quality 1: this model has no reduced variants
       s.set(orientation_, e, {.quaternion = orientation}, Status::Good);
-      b = {.status = Status::Good, .h = a.h, .v = a.v, .torsion = t, .calibrated = true};
+      // Where that line of sight meets the screen: the eye's angles as given (the second stage in them when one is kept), from the
+      // eye's place. Not measured where a head step's head isn't this frame or the line doesn't reach the screen's plane.
+      double x = kNaN, y = kNaN;
+      const bool on_screen = on_screen_.point(e, a.h, a.v, x, y);
+      s.write(screen_, e, on_screen ? Status::Good : Status::NotMeasured, 1.0).point = {x, y};
+      b = {.status = Status::Good, .h = a.h, .v = a.v, .torsion = t, .x = x, .y = y, .calibrated = true};
     }
-    both_.write(s, both);  // both eyes together, and the vergence (PLUGINS-SPEC 20)
+    both_.write(s, both);  // both eyes together, on the screen too, and the vergence (PLUGINS-SPEC 20)
   }
 
  private:
@@ -941,6 +962,7 @@ class EyeModelCalibration : public Calibration {
     s.write(angles_, e, status);
     s.write(model_angles_, e, status);
     s.write(orientation_, e, status);
+    s.write(screen_, e, status);
   }
 
   /// Each eye where its globe is this frame (PLUGINS-SPEC 8.5.3, 8.12 part 5; GlobeOf): the eye
@@ -1782,6 +1804,8 @@ class EyeModelCalibration : public Calibration {
   Out<out::EyeOrientation> orientation_;
   In<out::HeadOrientation> head_;
   BothEyesGaze both_;
+  Out<out::GazeScreenPoint> screen_;
+  GazeOnScreen on_screen_;  // each eye's point on the screen, as every calibration works it out
   std::shared_ptr<const Model> decoded_eye_;
   std::array<Decoded, kEyeCount> eyes_{};
   // Following the head (PLUGINS-SPEC 8.12, part 2b).

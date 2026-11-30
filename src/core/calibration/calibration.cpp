@@ -10,6 +10,7 @@
 
 #include "openiris/clock.hpp"
 #include "openiris/eye_model.hpp"
+#include "openiris/eye_population.hpp"
 #include "openiris/euler.hpp"
 #include "openiris/plugin_loader.hpp"
 #include "openiris/rig.hpp"
@@ -37,8 +38,83 @@ nlohmann::json GazeRange::to_json() const {
 HeadForGaze head_for_gaze(const SampleBlock& s, const In<out::HeadOrientation>& head) {
   if (!head.declared() || s.layout().input_entry(head.producer(), head.input()) == nullptr) return {};  // no head step: where it is expected
   const auto h = s.get(head, 0);
-  if (!h.good()) return {.ok = false};
-  return {.ok = true, .q = h->quaternion};
+  if (!h.good()) return {.ok = false, .given = true};
+  return {.ok = true, .q = h->quaternion, .given = true};
+}
+
+void GazeOnScreen::place(const SampleBlock& s, const std::shared_ptr<const Model>& head_model, const SettingsSnapshot& settings,
+                         const Inputs& in, NoHeadStep no_head_step) {
+  distance_ = target_distance(settings);
+  // Where the head model has the eyes (PLUGINS-SPEC 8.14), read once per model, and the head it found.
+  if (head_model != head_model_) {
+    head_model_ = head_model;
+    has_place_ = {};
+    found_ = Pose{};
+    if (head_model) {
+      for (int e = 0; e < kEyeCount; ++e) {
+        const auto i = static_cast<std::size_t>(e);
+        has_place_[i] = model_eye_place(head_model->values, e, model_places_[i]);
+      }
+      found_ = calibrated_head(head_model->values);
+    }
+  }
+  // Else a typical head's: the subject's kind of eye's.
+  if (has_place_[0] && has_place_[1]) {
+    places_ = model_places_;
+  } else {
+    places_ = usual_eye_places(population_of(settings).eye_distance_mm());
+    for (std::size_t i = 0; i < places_.size(); ++i) {
+      if (has_place_[i]) places_[i] = model_places_[i];
+    }
+  }
+  // With the head this frame: the eyes whose camera is on the world move with it.
+  auto rig = settings.rig_ptr();
+  if (rig != on_world_rig_ || s.layout_ptr().get() != on_world_layout_) {
+    on_world_rig_ = std::move(rig);
+    on_world_layout_ = s.layout_ptr().get();
+    for (int e = 0; e < kEyeCount; ++e) {
+      const int view = s.layout().view_of(static_cast<Eye>(e));
+      on_world_[static_cast<std::size_t>(e)] =
+          view >= 0 && !on_world_rig_->camera(s.info.views[static_cast<std::size_t>(view)].camera).head_fixed;
+    }
+  }
+  head_ = head_for_gaze(s, in.orientation);
+  // No head step: a calibration whose angles are in the axes of the head as it was found says so, and the head is that one.
+  if (!head_.given && no_head_step == NoHeadStep::AsFound) head_.q = found_.rotation;
+  const auto position = s.get(in.position, 0);
+  const auto orientation = s.get(in.orientation, 0);
+  if (position.good() && orientation.good()) {
+    places_ = eyes_with_head_pose(places_, found_, {.rotation = orientation->quaternion, .translation = position->position}, on_world_);
+  }
+  // Then the slip: moved with the head when the cameras are on the world; where they were, on the head (the rig says).
+  if (const auto slip = s.get(in.slip, 0); slip.good()) {
+    places_ = eyes_in_world(places_, {.left_mm = slip->left, .up_mm = slip->up, .roll_deg = slip->roll,
+                                      .cameras_on_head = cameras_on_head(on_world_)});
+  }
+}
+
+bool GazeOnScreen::point_from(const Vec3& place, double h, double v, double& x, double& y) const {
+  x = y = kNaN;
+  if (!head_.ok || !std::isfinite(h) || !std::isfinite(v)) return false;
+  // The screen is in the world: the head's orientation and the angles (in the head) composed (PLUGINS-SPEC 8.11), inside; then
+  // where that line from the eye's place meets the screen (8.3, 8.12).
+  double wh = kNaN, wv = kNaN;
+  angles_of_direction(rotate(head_.q, fick_direction(h, v)), wh, wv);
+  if (!eye_to_screen(wh, wv, place, distance_, x, y) || !std::isfinite(x) || !std::isfinite(y)) {
+    x = y = kNaN;
+    return false;
+  }
+  return true;
+}
+
+bool GazeOnScreen::point(int eye, double h, double v, double& x, double& y) const {
+  return point_from(places_[static_cast<std::size_t>(eye)], h, v, x, y);
+}
+
+bool GazeOnScreen::point_between(double h, double v, double& x, double& y) const {
+  const Vec3 between{.x = (places_[0].x + places_[1].x) / 2, .y = (places_[0].y + places_[1].y) / 2,
+                     .z = (places_[0].z + places_[1].z) / 2};
+  return point_from(between, h, v, x, y);
 }
 
 OrientationAngles orientation_angles(const Quaternion& orientation) {

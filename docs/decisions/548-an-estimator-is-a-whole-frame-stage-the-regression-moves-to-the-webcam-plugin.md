@@ -4,7 +4,7 @@
 - **Who:** the PI (#62, asked one question at a time)
 - **Spec:** [PLUGINS-SPEC 25.5](../spec/PLUGINS-SPEC.md#255-a-calibration-is-a-fit-and-an-estimator), [PLUGINS-SPEC 25.8](../spec/PLUGINS-SPEC.md#258-not-built-and-open)
 - **Follows:** [D545](545-every-id-has-three-parts-who-family-what.md), [D546](546-a-stable-component-promises-its-stable-outputs-and-no-new-need.md)
-- **Build:** not built. Points 1, 4 and 5: [#115](https://github.com/ocular-motor-lab/OpenIris2/issues/115) (its parts 4 and 5). Point 2: [#116](https://github.com/ocular-motor-lab/OpenIris2/issues/116). Point 3: [#117](https://github.com/ocular-motor-lab/OpenIris2/issues/117).
+- **Build:** built in part. Points 1, 4 and 5: [#115](https://github.com/ocular-motor-lab/OpenIris2/issues/115) (its parts 4 and 5), not built. Point 2: [#116](https://github.com/ocular-motor-lab/OpenIris2/issues/116), not built. Point 3: [#117](https://github.com/ocular-motor-lab/OpenIris2/issues/117), **built** 2026-11-30 on the branch `claude/agitated-austin-8606c9`, not merged: the every-frame part of the eye model's calibration (today's `apply()`, which becomes `oi.gaze.estimator`) gives both points; see *Settled when point 3 was built*, below.
 
 ## 1. An estimator is a whole-frame stage, placed after the eyes
 
@@ -49,6 +49,16 @@
 ## 6. Devices and streams wait for the Varjo milestone
 
 [D113](113-sensors-are-sources-of-their-own.md)'s question 1 (a device opened once and split into sources; a profile with a sensor and no cameras) is decided with 0.3, *Varjo ready*. Nothing in 0.2 depends on it, and the names stand either way (`varjo.cameras`, `varjo.head`, `varjo.gaze`).
+
+## Settled when point 3 was built
+
+2026-11-30 ([#117](https://github.com/ocular-motor-lab/OpenIris2/issues/117)). [PLUGINS-SPEC 8.5](../spec/PLUGINS-SPEC.md#85-the-basic-sets), *The point on the screen*, states them as the design. The first three are what the two definitions and the regression's code already said, done the same; the fourth is what the issue asked for; the fifth is a choice of the build, put to the PI and not answered yet.
+
+1. **One code for every calibration that gives a point** (`GazeOnScreen`, `calibration.hpp`): the regression's placing of the eyes against the screen and its line meeting the screen, moved there and called by both. The regression's points are the same to the last digit (120 cases compared before and after).
+2. **A rig always describes a screen.** `rig.screen.distance` has a value in every profile (613.5 mm from the eyes' centers until one is typed), and the regression gives its point with every rig: so does the eye model. There is no rig without a screen to decide about.
+3. **A line of sight that does not meet the screen has no point** (not measured), as the definition says and the regression does: when it does not reach the screen's plane, or a head step does not measure the head on that frame. The screen's plane has no edge: `rig.screen.width` is not read, by the regression either, so a gaze beyond the monitor's edge is a point beyond it.
+4. **The point follows the gaze the calibration gives** (`oi/eye/angles`), so a second stage that is kept ([D547](547-the-eye-models-gaze-may-have-a-visible-ridge-second-stage.md)) is in it; the model's own gaze (`oi/eye/model_angles`) has no point of its own.
+5. **With no head step in the profile, the eye model's line of sight is turned by the head its calibration found** (the head model's roll), not taken as level. Most of the eye model's profiles have no head step; its fit turns the targets into the axes of the head it finds, so its angles are in those axes. The regression, whose angles are directions in the rig, keeps a level head there. On rendered eyes with the head rolled 3°, a level head would put the point up to 5.5 mm off at 600 mm; the head found, 2.0 mm (the gaze's own 0.19°).
 
 ## What pupil, glints and torsion now need before they are marked stable
 
