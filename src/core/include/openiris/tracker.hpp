@@ -85,6 +85,10 @@ struct TrackerStats {
   /// partner for no such reason (a follower that missed a trigger). What to show people; the counters above are the raw ones.
   struct FramesLost {
     std::uint64_t camera = 0, recording_behind = 0, no_free_frame = 0, unpaired = 0;
+    /// What the cameras' drivers say (where they can): frames that arrived incomplete, that found no free driver buffer or
+    /// never arrived whole, and that the driver dropped before the engine read them. Not part of total(): they explain
+    /// `camera`, and count the same frames.
+    std::uint64_t camera_incomplete = 0, camera_no_buffer = 0, camera_dropped = 0;
     [[nodiscard]] std::uint64_t total() const { return camera + recording_behind + no_free_frame + unpaired; }
   } frames_lost;
   std::uint64_t live_processed = 0;
@@ -94,7 +98,12 @@ struct TrackerStats {
   /// outputs, nor reached the consumers waiting for them (PLUGINS-SPEC 23.3).
   std::uint64_t ahead_dropped = 0;
   double frameset_rate = 0.0;              ///< Hz, last second: frame sets, one frame from each camera.
-  std::vector<double> camera_rate;         ///< Hz, last second: each camera's frames as they arrive.
+  /// Hz, last second: each camera's own rate, from its frame numbers and its own clock (hw_timestamp), steady however the frames
+  /// arrive; where those don't tell (no clock, numbering restarted), the arrival rate.
+  std::vector<double> camera_rate;
+  /// Hz, last second: each camera's frames as they reach the engine. Below the camera's rate while the engine is held up (its
+  /// driver keeps the frames), above it while it catches up.
+  std::vector<double> camera_arrival_rate;
   double live_rate = 0.0;                  ///< Hz, last second.
   LatencyStats latency;                    ///< Arrival → published, last 10 000 samples.
   double process_time_median = kNaN;       ///< Pipeline time per FrameSet, seconds.
@@ -683,6 +692,8 @@ class Tracker {
   void report_drops(bool now_anyway);
   struct DropTotals {
     std::uint64_t camera = 0, no_free_frame = 0, recording_behind = 0, unpaired = 0, not_recorded = 0;
+    // What the cameras' drivers say of their losses (FrameSource::camera_loss_counts), summed over the cameras.
+    std::uint64_t camera_incomplete = 0, camera_no_buffer = 0, camera_dropped = 0;
     bool video_failed = false;  // the recording's camera videos can't be written
   };
   DropTotals drop_totals() const;
@@ -933,6 +944,9 @@ class Tracker {
   std::array<std::atomic<std::uint64_t>, kMaxCameras> grabbed_{};
   std::array<std::atomic<std::uint64_t>, kMaxCameras> gaps_{};
   std::array<std::atomic<double>, kMaxCameras> last_frame_at_{};  // now() at each camera's last frame
+  // Each camera thread's longest time away from its camera (from one grab() returning to the next call) since report_drops took
+  // it, in seconds: a thread away longer than the driver's buffer lasts loses frames.
+  std::array<std::atomic<double>, kMaxCameras> camera_held_max_s_{};
   std::thread watch_thread_;  // watch_loop, while tracking live cameras
   std::mutex watch_mutex_;
   std::condition_variable watch_cv_;
@@ -947,11 +961,20 @@ class Tracker {
   // whether the recording held the pool then, and the unpaired frames put down to it (of unpaired_; of those, the recording's).
   std::atomic<double> last_pool_wait_{-1e9};
   std::atomic<bool> last_pool_wait_recording_{false};
-  // The counts stats() saw over the last second or so, to give frameset_rate and camera_rate from.
+  // Each camera's latest frame: its number and its own clock, together (camera_loop writes them, stats() reads them).
+  struct CameraClockMark {
+    std::uint64_t number = 0;
+    double hw_time = 0;
+    bool any = false;
+  };
+  mutable std::mutex camera_marks_mutex_;
+  std::array<CameraClockMark, kMaxCameras> camera_marks_{};
+  // The counts stats() saw over the last second or so, to give frameset_rate, camera_rate and camera_arrival_rate from.
   struct RateSample {
     double time = 0;
     std::uint64_t framesets = 0;
     std::array<std::uint64_t, kMaxCameras> grabbed{};
+    std::array<CameraClockMark, kMaxCameras> marks{};
   };
   mutable std::mutex rate_mutex_;
   mutable std::deque<RateSample> rate_samples_;

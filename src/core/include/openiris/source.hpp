@@ -132,6 +132,15 @@ class FrameSource : public Component {
   /// being opened: it must not block, so a source whose own lock is held through open() keeps the
   /// report under another. Default: none (a camera or file that can't say).
   [[nodiscard]] virtual std::optional<CameraReport> report(int camera) const { return std::nullopt; }
+  /// Frames a camera took that never reached grab(), by what its driver knows of why, counted since the source started.
+  struct CameraLossCounts {
+    std::uint64_t incomplete = 0;  ///< arrived with data missing (the cable, the USB link): thrown away
+    std::uint64_t no_buffer = 0;   ///< the driver had no free buffer for it, or it never arrived whole
+    std::uint64_t dropped = 0;     ///< taken off the driver's queue before grab() asked for it: the engine too slow to read
+  };
+  /// Optional: camera `camera`'s losses as its driver counts them, to say why frame numbers jumped (the engine's `frames` log
+  /// entries). Called from any thread, about once a second and from status; must not block. Default: none (can't say).
+  [[nodiscard]] virtual std::optional<CameraLossCounts> camera_loss_counts(int camera) const { return std::nullopt; }
 
   /// Declares the source's own settings, the extras (under settings_prefix()). The standards it offers are the core's
   /// (D538, standard_settings.hpp): frame_rate_limits() and camera_controls() say which, with their limits, and
