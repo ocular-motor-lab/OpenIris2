@@ -5,7 +5,7 @@
 - **Spec:** [PLUGINS-SPEC 25](../spec/PLUGINS-SPEC.md#25-names-decided-not-built), [PLUGINS-SPEC 3.4](../spec/PLUGINS-SPEC.md#34-ids-and-names), [PLUGINS-SPEC 8.4](../spec/PLUGINS-SPEC.md#84-component-roles), [PLUGINS-SPEC 18.1](../spec/PLUGINS-SPEC.md#181-the-words), [PLUGINS-SPEC 18.7](../spec/PLUGINS-SPEC.md#187-settings)
 - **Follows:** [D4](004-outputs-are-named-by-what-they.md), [D113](113-sensors-are-sources-of-their-own.md), [D232](232-plugins-and-their-components.md), [D508](508-face-outputs-are-not-core.md)
 - **Revises:** [D51](051-a-plugins-settings-are-named-after.md) (where a setting lives), [D538](538-standard-settings-the-core-declares-what-components-share.md) (the paths of the sources' and the calibrations' standards)
-- **Build:** not built. No issue yet: the PI is asked before one is filed. The names below were confirmed by the PI on 2026-11-29, two excepted (marked).
+- **Build:** [#115](https://github.com/ocular-motor-lab/OpenIris2/issues/115), not built. The names below were confirmed by the PI on 2026-11-29, two excepted (marked).
 
 ## What was wrong
 
