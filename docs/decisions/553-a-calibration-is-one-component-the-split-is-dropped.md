@@ -5,7 +5,7 @@
 - **Spec:** [PLUGINS-SPEC 8.4](../spec/PLUGINS-SPEC.md#84-component-roles), [PLUGINS-SPEC 25.5](../spec/PLUGINS-SPEC.md#255-a-calibration-is-one-component), [PLUGINS-SPEC 25.8](../spec/PLUGINS-SPEC.md#258-not-built-and-open)
 - **Revises:** [D545](545-every-id-has-three-parts-who-family-what.md) (rule 8), [D548](548-an-estimator-is-a-whole-frame-stage-the-regression-moves-to-the-webcam-plugin.md) (point 1), [D546](546-a-stable-component-promises-its-stable-outputs-and-no-new-need.md) (point 5: one component, not a pair)
 - **Follows:** [D552](552-the-regression-stays-in-the-core-an-alternative-to-the-eye-model.md)
-- **Build:** nothing to build: the split (part 4 of [#115](https://github.com/ocular-motor-lab/OpenIris2/issues/115)) was never started, and the code is as this decision says. The calibrations' names are open (below).
+- **Build:** nothing to build for the decision itself: the split (part 4 of [#115](https://github.com/ocular-motor-lab/OpenIris2/issues/115)) was never started, and the code is as this decision says. The calibrations' names, chosen the same day (below), are a rename to build, not built.
 
 ## As it is
 
@@ -45,9 +45,26 @@ Nothing a user sees depends on the split, and nothing in 0.2 does. Sized by read
 - **D552:** the regression has one name to choose, not a pair's.
 - **The sizing's three questions** (what the record's load check asks after a split, which inputs a run keeps, how a fit finds its estimator's gaze) fall away.
 
-## Open
+## The calibrations' names
 
-**The calibrations' names.** The IDs on `main` are those the fits were to have: `oi.gaze.model_fit`, `oi.gaze.pupil_fit` (interim), `dpi.gaze.model_fit`, `sam.gaze.model_fit`, `webcam.gaze.model_fit`. The PI chose `model_fit` as one half of a pair; alone it says half of what the component does, and the core's two must be told apart. Proposed, not confirmed: `oi.gaze.eye_model` and `oi.gaze.regression` in the core, and `dpi.gaze`, `sam.gaze`, `webcam.gaze` in the plugins (a plugin's own component of a family may stop at two parts, D545, rule 3). `oi.head.reference_fit` is a fit and nothing else, and its name is right. The models' names (`oi/gaze/pupil_model`) follow the regression's.
+Chosen by the PI the same day, asked one at a time. The IDs on `main` were those the fits were to have (`model_fit`, chosen as one half of a pair): alone that says half of what the component does, and the core's two must be told apart. Each now says its method, as every other component does (D545, rule 3):
+
+| On `main` | Name | What it is |
+|---|---|---|
+| `oi.gaze.model_fit` | `oi.gaze.eye_model` | the eye model's calibration (the PI: *"Yes, eye_model"*) |
+| `oi.gaze.pupil_fit` | `oi.gaze.regression` | the regression on the pupil, and a glint ([D552](552-the-regression-stays-in-the-core-an-alternative-to-the-eye-model.md)) |
+| `dpi.gaze.model_fit` | `dpi.gaze.eye_model` | the eye model, with DPI's signal |
+| `sam.gaze.model_fit` | `sam.gaze.iris` | gaze from the iris's shape |
+| `webcam.gaze.model_fit` | `webcam.gaze.embedding` | SaccadeJS's regression on the network's embedding |
+| `oi.head.reference_fit` | stays | a fit and nothing else |
+
+By the rules, with nothing more to choose:
+
+- **Settings** follow the IDs: `calibration.gaze.eye_model.*`, `calibration.gaze.regression.*`, `calibration.dpi.gaze.eye_model.*`, `calibration.sam.gaze.iris.*`, `calibration.webcam.gaze.embedding.*`. The promised lines of the two core grids (`calibration.gaze.model_fit.*`, `calibration.gaze.pupil_fit.*`) are edited by hand: nothing is released.
+- **The regression's model** is `oi/gaze/regression_model` (today `oi/gaze/pupil_model`). The others keep theirs (`oi/eye/model`, `sam/gaze/iris_model`, `oi/gaze/embedding_model`).
+- **Profiles and calibration records** hold the new IDs and their versions rise; one made before is refused and nothing is converted ([D63](063-no-backward-compatibility.md)).
+
+*Not taken for the plugins:* two parts (`dpi.gaze`, `sam.gaze`, `webcam.gaze`), which do not say the method; keeping `model_fit`.
 
 ## Not taken
 

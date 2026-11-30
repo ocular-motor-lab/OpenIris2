@@ -4927,7 +4927,8 @@ ones (moved by hand); the lookahead (24.4).
 built in steps ([#115](https://github.com/ocular-motor-lab/OpenIris2/issues/115)). **Built:** the
 families and their registry (25.1), every output's and every component's ID (25.2), the settings'
 addresses (25.4), sources as components (25.6) and the check, its eight points (25.7). A calibration
-is one component, as it was (25.5). **Not built:** what a stable component promises (25.8). Each
+is one component, as it was (25.5). **Not built:** the calibrations' names (25.5); what a stable
+component promises (25.8). Each
 part below says which it is.
 
 Outputs, components and settings are named by one model, so that a name can be checked and what is
@@ -5043,9 +5044,12 @@ model is a step of its own, and several steps may read one model.
 The core has two gaze calibrations, and a profile uses one: the eye model (`oi.gaze.model_fit`)
 and the regression (`oi.gaze.pupil_fit`, [8.6](#86-one-regression-for-gaze),
 [D552](../decisions/552-the-regression-stays-in-the-core-an-alternative-to-the-eye-model.md)).
-**[open]** The calibrations' names: their IDs (`oi.gaze.model_fit`, `oi.gaze.pupil_fit`,
-`dpi.gaze.model_fit`, `sam.gaze.model_fit`, `webcam.gaze.model_fit`) say the fit alone, and are
-to be chosen again.
+*Not built:* the calibrations' names. Each is to say its method, as every other component's does:
+`oi.gaze.eye_model` and `oi.gaze.regression` in the core, `dpi.gaze.eye_model`, `sam.gaze.iris`
+and `webcam.gaze.embedding` in the plugins; their settings and the regression's model
+(`oi/gaze/regression_model`) follow. Until it is built their IDs are `oi.gaze.model_fit`,
+`oi.gaze.pupil_fit`, `dpi.gaze.model_fit`, `sam.gaze.model_fit` and `webcam.gaze.model_fit`, as
+this spec names them. `oi.head.reference_fit` is a fit and nothing else, and keeps its name.
 
 ### 25.6 Sources
 
@@ -5166,7 +5170,7 @@ plugin that may not be loaded where it is read, and the data must read without i
 
 ### 25.8 Not built, and open
 
-*Built with the sources* (25.6, and the list in
+*Not built:* the calibrations' names (25.5). *Built with the sources* (25.6, and the list in
 [D545](../decisions/545-every-id-has-three-parts-who-family-what.md), *Settled when sources were built*): what plays in
 place of the cameras is named by its source's ID; the rendered eyes' optics have `optics_blur`, so a
 setting named `blur` is a whole number of pixels in every component
@@ -5188,5 +5192,5 @@ only stable outputs ([interfaces.md](../interfaces.md),
 `oi/torsion/rings`; the eye's image has the depth its source gives. *Built:* the eye model's every-frame part also
 gives the point on the screen ([8.5](#85-the-basic-sets)).
 **[open]** The event types, which have no definitions yet ([3.9](#39-events)) and take this form
-when they do; when `dpi.eye.center` goes; the calibrations' names (25.5); devices and streams
+when they do; when `dpi.eye.center` goes; devices and streams
 ([9.2](#92-sensors-are-sources-draft)), decided with the Varjo milestone.
