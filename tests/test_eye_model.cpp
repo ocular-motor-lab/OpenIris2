@@ -53,6 +53,14 @@ bool wait_for(const std::function<bool()>& done, double seconds) {
   return done();
 }
 
+/// Where a line from `place` (mm, the rig's frame: x forward, y right, z down) along `direction` meets a screen square to x at
+/// `distance`: x right, y up, mm from its center. The ray and the plane, worked out apart from the code under test (which goes
+/// through Fick angles).
+Point on_plane(const Vec3& place, const Vec3& direction, double distance) {
+  const double t = (distance - place.x) / direction.x;
+  return Point{place.y + t * direction.y, -(place.z + t * direction.z)};
+}
+
 /// The eye model on its own: a pupil (and glints) before it, two eyes.
 struct Bench {
   Settings settings;
@@ -673,6 +681,29 @@ TEST_CASE("the second stage on a synthetic eye: what the model leaves is removed
     }
     CHECK(with.apart > 0.02);  // the two are two gazes
     CHECK(without.apart < 1e-12);  // with no stage they are one
+    // The point on the screen is where the eye's angles point, the second stage in them, not where the model's own do (issue #117).
+    {
+      const double distance = target_distance(*on.settings.snapshot());
+      const auto head_model = on.models.get("oi/head/model");
+      REQUIRE(head_model);
+      const Pose found = calibrated_head(head_model->values);
+      auto b = seen_on.sample({Target{-9, 8}, Target{-9, 8}});
+      on.plugin->apply(*b, Models(&on.models), *on.settings.snapshot());
+      for (int e = 0; e < kEyeCount; ++e) {
+        const Eye eye = kEyes[static_cast<std::size_t>(e)];
+        const auto a = b->read<out::EyeAngles>(eye);
+        const auto m = b->read<out::EyeModelAngles>(eye);
+        const auto p = b->read<out::GazeScreenPoint>(eye);
+        REQUIRE(p.good());
+        Vec3 place;
+        REQUIRE(model_eye_place(head_model->values, e, place));
+        const Point staged = on_plane(place, rotate(found.rotation, fick_direction(a->h, a->v)), distance);
+        const Point own = on_plane(place, rotate(found.rotation, fick_direction(m->h, m->v)), distance);
+        CHECK_THAT(p->point.x, WithinAbs(staged.x, 1e-9));
+        CHECK_THAT(p->point.y, WithinAbs(staged.y, 1e-9));
+        CHECK(std::hypot(p->point.x - own.x, p->point.y - own.y) > 0.2);  // mm: the stage moved it
+      }
+    }
     // Beyond the range the targets covered the stage holds what it had at the edge (exactly, in the unit test): it never adds more
     // than the most it adds inside, however far out, so it does not extrapolate.
     auto added = [&](double h) {
@@ -1045,6 +1076,131 @@ TEST_CASE("a grid fits the eye, the camera where the rig says, and one target re
       CHECK(bench.models.get("oi/eye/model")->values["drift"].size() == 4);  // two corrections, two eyes
       CHECK(twice.message.find("since the calibration") != std::string::npos);
     }
+  }
+}
+
+TEST_CASE("the eye model's point on the screen: where each eye's line of sight meets the rig's screen, and both eyes' (D548, issue #117)") {
+  // A subject who looks at known places on the screen, each eye from where it is, seen exactly as the model's geometry says: after a
+  // grid, each eye's point (oi/gaze/screen_point) and both eyes' (oi/gaze/conjugate_screen_point) against the place looked at, in mm.
+  struct Errors {
+    std::array<double, 2> eye{};  // each eye's worst, mm
+    double both = 0;              // both eyes' worst, mm
+    double level = 0;             // what each eye's worst would be with its angles taken as the rig's (the head level), mm
+    double roll_found = 0;        // the roll the calibration found, deg
+  };
+  // The subject's head at `head` in the rig (rig_from_head), the eyes typical or not: fitted on a grid, then looking at places on
+  // the screen that are not the grid's, some beyond it.
+  auto measure = [&](const Pose& head, bool typical) {
+    Bench bench;
+    const double distance = target_distance(*bench.settings.snapshot());
+    Subject subject = Subject::typical(bench);
+    if (!typical) {  // bigger eyes, each its own kappa (as the grid's test above)
+      for (Eye3D& eye : subject.eyes) {
+        eye.shape = EyeShape{}.scaled_to(11.3);
+        eye.iris_mm = kTypicalIrisMm * 11.3 / EyeShape{}.pupil_distance_mm;
+      }
+      subject.eyes[0].kappa_h = 4.1;
+      subject.eyes[0].kappa_v = 1.2;
+      subject.eyes[1].kappa_h = -5.6;
+      subject.eyes[1].kappa_v = 0.4;
+    }
+    // Each eye in its head's own frame: where a typical head's is, its camera where the rig has it, seen from that head.
+    std::array<Vec3, 2> in_rig{};
+    for (std::size_t e = 0; e < 2; ++e) {
+      in_rig[e] = head(subject.eyes[e].rest_center);
+      subject.eyes[e].camera = rig_camera(camera_rig(*bench.settings.snapshot(), static_cast<int>(e))).in(inverse(head));
+    }
+    // Looking at a place on the screen: each eye's own line to it, in its head's axes, as gaze is.
+    auto looking_at = [&](const Target& at) {
+      return std::array<Target, 2>{target_in_head(at, in_rig[0], distance, head), target_in_head(at, in_rig[1], distance, head)};
+    };
+    std::vector<TaggedSample> grid;
+    const auto targets = calibration_targets(9, 12, 1.0);
+    for (std::size_t k = 0; k < targets.size(); ++k) {
+      for (int i = 0; i < 5; ++i) {
+        grid.push_back({static_cast<int>(k), targets[k], subject.sample(bench, looking_at(targets[k]))});
+        grid.back().eyes = {eye_target(targets[k], in_rig[0], distance), eye_target(targets[k], in_rig[1], distance)};
+      }
+    }
+    const auto r = bench.fit("grid", grid);
+    INFO(r.message);
+    REQUIRE(r.ok);
+    const auto head_model = bench.models.get("oi/head/model");
+    REQUIRE(head_model);
+    Errors out;
+    out.roll_found = head_model->values["head"]["roll_deg"].get<double>();
+    for (const Target at : {Target{0, 0}, Target{7, -3}, Target{-9, 8}, Target{4, 10}, Target{-11, -6}, Target{16, 5}}) {
+      INFO("looking at " << at.h << ", " << at.v);
+      double tx = 0, ty = 0;
+      REQUIRE(fick_to_screen(at.h, at.v, distance, tx, ty));
+      auto s = subject.sample(bench, looking_at(at));
+      bench.plugin->apply(*s, Models(&bench.models), *bench.settings.snapshot());
+      double sum_x = 0, sum_y = 0;
+      for (int e = 0; e < kEyeCount; ++e) {
+        const Eye eye = kEyes[static_cast<std::size_t>(e)];
+        const auto angles = s->read<out::EyeAngles>(eye);
+        const auto point = s->read<out::GazeScreenPoint>(eye);
+        REQUIRE(angles.good());
+        REQUIRE(point.good());
+        CHECK(point.header->quality == 1.0f);  // as its angles'
+        out.eye[static_cast<std::size_t>(e)] = std::max(out.eye[static_cast<std::size_t>(e)], std::hypot(point->point.x - tx, point->point.y - ty));
+        // It is the eye's angles' line, from where the head model has the eye, turned by the head the calibration found (no head
+        // step here says how the head is turned): the ray and the screen's plane, worked out apart.
+        Vec3 place;
+        REQUIRE(model_eye_place(head_model->values, e, place));
+        const Pose found = calibrated_head(head_model->values);
+        const Point want = on_plane(place, rotate(found.rotation, fick_direction(angles->h, angles->v)), distance);
+        CHECK_THAT(point->point.x, WithinAbs(want.x, 1e-9));
+        CHECK_THAT(point->point.y, WithinAbs(want.y, 1e-9));
+        const Point level = on_plane(place, fick_direction(angles->h, angles->v), distance);  // were the head taken as level
+        out.level = std::max(out.level, std::hypot(level.x - tx, level.y - ty));
+        sum_x += point->point.x;
+        sum_y += point->point.y;
+      }
+      // Both eyes': the mean of the two eyes' points (PLUGINS-SPEC 20.3).
+      const auto both = s->read<out::GazeConjugateScreenPoint>();
+      REQUIRE(both.good());
+      CHECK_THAT(both->point.x, WithinAbs(sum_x / 2, 1e-12));
+      CHECK_THAT(both->point.y, WithinAbs(sum_y / 2, 1e-12));
+      out.both = std::max(out.both, std::hypot(both->point.x - tx, both->point.y - ty));
+    }
+    // An eye whose pupil is lost has no point, for its angles' reason, and both eyes' has none either (20.3).
+    auto lost = subject.sample(bench, looking_at({3, 2}));
+    lost->write(bench.center, lost->layout().view_of(Eye::Left), Status::NoPupil);
+    bench.plugin->apply(*lost, Models(&bench.models), *bench.settings.snapshot());
+    CHECK(lost->read<out::GazeScreenPoint>(Eye::Left).status() == lost->read<out::EyeAngles>(Eye::Left).status());
+    CHECK_FALSE(lost->read<out::GazeScreenPoint>(Eye::Left).good());
+    CHECK(lost->read<out::GazeScreenPoint>(Eye::Right).good());
+    CHECK_FALSE(lost->read<out::GazeConjugateScreenPoint>().good());
+    return out;
+  };
+
+  SECTION("the head where the rig expects it, typical eyes: the point is the place looked at") {
+    const Errors e = measure(Pose{}, true);
+    WARN("the eye model's point on the screen, typical eyes, the head where the rig expects it: within " << e.eye[0] << " mm (left), "
+                                                                                                        << e.eye[1] << " mm (right), " << e.both << " mm (both eyes)");
+    for (const double mm : e.eye) CHECK(mm < 1e-6);  // the model's own geometry: exact (1e-10 mm, 2026-11-30)
+    CHECK(e.both < 1e-6);
+  }
+  SECTION("eyes that are not typical: the point is as right as the model's gaze") {
+    const Errors e = measure(Pose{}, false);
+    WARN("the eye model's point on the screen, eyes that are not typical: within " << e.eye[0] << " mm (left), " << e.eye[1]
+                                                                                   << " mm (right), " << e.both << " mm (both eyes)");
+    // 0.29 mm at worst (2026-11-30): 0.03° at the screen's 613.5 mm, the model's own error with these eyes.
+    for (const double mm : e.eye) CHECK(mm < 0.6);
+    CHECK(e.both < 0.6);
+  }
+  SECTION("the head off and rolled, and no head step: the angles are in the head's axes as the calibration found it, and the point is turned by that head") {
+    // 2 mm to the left, 1.5 mm low, rolled 4° (right ear down).
+    const Pose head{.rotation = quaternion_about({.x = 1, .y = 0, .z = 0}, 4.0 * kRadPerDeg), .translation = {.x = 0, .y = -2.0, .z = 1.5}};
+    const Errors e = measure(head, true);
+    WARN("the eye model's point on the screen, the head 2 mm left, 1.5 mm low and rolled 4° (found: " << e.roll_found << "°): within "
+         << e.eye[0] << " mm (left), " << e.eye[1] << " mm (right), " << e.both << " mm (both eyes); with the angles taken as the rig's (the head level), "
+         << e.level << " mm");
+    CHECK_THAT(e.roll_found, WithinAbs(4.0, 0.1));
+    for (const double mm : e.eye) CHECK(mm < 0.1);  // 0.03 mm at worst (2026-11-30)
+    CHECK(e.both < 0.1);
+    CHECK(e.level > 5.0);  // 15 mm (1.4°): what the head's roll is worth on the screen, the reason the head found is the one taken
   }
 }
 

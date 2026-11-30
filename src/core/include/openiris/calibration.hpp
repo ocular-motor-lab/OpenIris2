@@ -259,9 +259,54 @@ inline constexpr const char* kByTheIris = "by_the_iris";  ///< An eye model plac
 struct HeadForGaze {
   bool ok = true;              ///< False: a head step gives the head and doesn't measure it this frame.
   Quaternion q = kNoTurn;      ///< The head's orientation in the world.
+  bool given = false;          ///< A head step in the profile gives the head.
 };
 /// The head's orientation as the sample has it, read through `head` (a calibration's optional input).
 [[nodiscard]] HeadForGaze head_for_gaze(const SampleBlock& s, const In<out::HeadOrientation>& head);
+
+/// Where a line of sight meets the rig's screen (PLUGINS-SPEC 8.3, 8.12): how every calibration that has an eye's angles in the head
+/// gives its point on the screen (oi/gaze/screen_point, oi/gaze/conjugate_screen_point), the one place it is worked out. The screen is
+/// in the world, flat and square to straight ahead at rig.screen.distance, as wide as it needs to be (its width is not read: a point
+/// beyond its edge is still a point on its plane). The line starts at the eye's place: the head model's (oi/head/model), else a typical
+/// head's of the subject's kind of eye, moved with the head this frame when the eye's camera is on the world, and by the slip. Its
+/// direction is the angles' turned by the head's orientation (HeadForGaze): no output is gaze in the world. A calibration declares the
+/// inputs as its own and hands them over each frame.
+class GazeOnScreen {
+ public:
+  /// A calibration's optional inputs: the head this frame and the slip predicted for it.
+  struct Inputs {
+    In<out::HeadPosition> position;
+    In<out::HeadOrientation> orientation;
+    In<out::HeadSlip> slip;
+  };
+  /// The frame the calibration's angles are in when the profile has no head step to say how the head is turned.
+  enum class NoHeadStep {
+    Level,    ///< The rig's: the head where it is expected, level (a regression, fitted on the targets' directions in the rig).
+    AsFound,  ///< The head's as the head model has it (its roll): the 3D eye model's, whose fit turns the targets into that head's axes.
+  };
+  /// Each frame, before point(): where the eyes are against the screen, how the head is turned and how far the screen is.
+  void place(const SampleBlock& s, const std::shared_ptr<const Model>& head_model, const SettingsSnapshot& settings, const Inputs& in,
+             NoHeadStep no_head_step);
+  /// Where the line of sight at Fick angles (h, v: deg, in the head) from eye `eye` (0 left, 1 right) meets the screen: mm from its
+  /// center, x right, y up. False, with x and y NaN: the angles are not numbers, a head step's head isn't measured this frame, or
+  /// the line doesn't reach the screen's plane (it points away from it, or the eye is at or beyond it).
+  bool point(int eye, double h, double v, double& x, double& y) const;
+  /// The same from the point between the eyes: for angles fitted on both eyes together.
+  bool point_between(double h, double v, double& x, double& y) const;
+
+ private:
+  bool point_from(const Vec3& place, double h, double v, double& x, double& y) const;
+  std::shared_ptr<const Model> head_model_;            // the head model last read
+  std::array<bool, kEyeCount> has_place_{};            // which eyes it places
+  EyePlaces model_places_{};                           // where, the rig's frame, the head as it was found
+  Pose found_;                                         // that head
+  std::shared_ptr<const Rig> on_world_rig_;            // which eyes' cameras are on the world, worked out again when
+  const void* on_world_layout_ = nullptr;              // the rig or the views change
+  std::array<bool, kEyeCount> on_world_{};
+  EyePlaces places_{};                                 // this frame: the eyes against the screen
+  HeadForGaze head_;                                   // the head's orientation
+  double distance_ = kNaN;                             // the screen's distance from the eyes' centers, mm
+};
 
 /// An orientation in the head as every angle output has it (oi/eye/angles, oi/gaze/conjugate_angles, oi/gaze/vergence): its
 /// Fick angles (SPEC 9.3, deg) and its Listing torsion, the deviation about its line of sight from Listing's law's orientation there.

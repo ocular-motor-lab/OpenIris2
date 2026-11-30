@@ -549,7 +549,7 @@ The calibrations: in the core `oi.gaze.model_fit` (the 3D eye model, which also 
 reference), `oi.gaze.pupil_fit` and `oi.head.reference_fit`; `dpi.gaze.model_fit` (the `dpi` plugin), `webcam.gaze.model_fit` (`webcam`) and `sam.gaze.model_fit`
 (`sam`, [16.6](#166-a-segmentation-network-for-videos)). *Not built:* presenters other than
 the app's window (8.3), validation ([UI-SPEC 11](UI-SPEC.md#11-open-questions)), fit steps shared
-between components (8.1), the viewing model and the screen projection (8.5). Details are still open
+between components (8.1), the viewing model (8.5). Details are still open
 ([15](#15-open-questions)).
 
 ### 8.1 Collect, fit, apply
@@ -681,7 +681,7 @@ what the subject looks at, and share the eye model. [D32](../decisions/032-two-b
 | Scale at the eye | the subject's iris width ([8.13](#813-the-iris-as-it-looks-found-at-calibration-set-by-hand)) over its width in the image when a step gives it, else the rig's | from the iris (*not built*) | as infrared |
 | Torsion | `oi.torsion.iris` (its reference from the eye model's procedures) | — (the image is too small) | `oi.torsion.iris` |
 | Gaze | the 3D eye model | the same (its profile uses `oi.gaze.pupil_fit` for now) | the same, following slippage |
-| Where gaze lands | the screen projection (*not built*) | the same | a display's or scene camera's projection, or none (*not built*) |
+| Where gaze lands | the rig's screen: each eye's point on it and both eyes', from the eye model's gaze (below) | the same | the rig's screen, in the world; a display's or scene camera's projection, or none (*not built*) |
 
 **The head** comes from the setup's one head step, before the eyes
 ([8.12](#812-the-eyes-places-parallax-and-the-head) part 4): `oi.head.fixed` (a chin
@@ -729,11 +729,42 @@ Its procedures:
 **Targets are angles,** in the head frame, from the point between the eyes; each eye's fit uses its
 own direction to them at `rig.screen.distance` (parallax, 8.12). *Not built:* targets
 placed from the viewing model (a screen and the head's pose, so a webcam's subject may move; a
-display's or scene camera's geometry; or angles directly: a laser grid), and **the screen
-projection**, an apply stage in the profile only when there is a screen: from each eye's direction,
-its globe, the head's pose and the screen's geometry, where each line of sight meets the screen
-(`oi/gaze/screen_point`, mm from the screen's center); likewise a display's or a scene camera's. Gaze in angles
-never depends on them. The regressions write their screen point themselves (8.6).
+display's or scene camera's geometry; or angles directly: a laser grid).
+
+**The point on the screen.** The eye model knows each eye's line of sight and the rig says where the
+screen is, so the eye model's every-frame part also gives where the line meets the screen: each eye's
+point (`oi/gaze/screen_point`) and both eyes' (`oi/gaze/conjugate_screen_point`, the mean of the two,
+[20.3](#203-who-gives-what)), in mm from the screen's center, x right, y up. It is worked out in one
+place for every calibration that gives a point (`GazeOnScreen`, `calibration.hpp`; the regressions
+call the same, 8.6), in today's `apply()`, so it goes with the estimator when a calibration is split
+([25.5](#255-a-calibration-is-a-fit-and-an-estimator)).
+[D548](../decisions/548-an-estimator-is-a-whole-frame-stage-the-regression-moves-to-the-webcam-plugin.md)
+
+- **The line** is the gaze the calibration gives, `oi/eye/angles`: a second stage that is kept
+  (8.5.3) is in it, so the point and the angles are one gaze, never two. The model's own gaze
+  (`oi/eye/model_angles`) has no point of its own.
+- **From the eye's place** (8.12): where the head model has the eye (`oi/head/model`), else where a
+  typical head's is; moved with the head this frame when the eye's camera is on the world, and by
+  the slip, as for every reader of the eyes against the screen (8.12 part 4).
+- **Turned by the head:** the screen is in the world, so the angles (in the head) are turned by the
+  head's orientation, inside; no output is gaze in the world (8.11). A head step's orientation when
+  the profile has one. With none, the head as the calibration found it (the head model's roll): the
+  eye model's fit turns its targets into that head's axes, so its angles are in them. (A
+  regression's angles are directions in the rig, as its targets were: with no head step its head is
+  level.) On rendered eyes with the head rolled 3°, taking the head as level would put the point up
+  to 5.5 mm off at 600 mm; with the head found, 2.0 mm, the gaze's own 0.19°
+  (`tests/test_parallax.cpp`).
+- **The screen** is flat, square to straight ahead, at `rig.screen.distance` (613.5 mm from the eyes'
+  centers until one is typed: every rig has one). Its plane has no edge here: `rig.screen.width` and
+  `.monitor` are for showing targets and are not read, so a gaze beyond the monitor's edge is still a
+  point, beyond it.
+- **Not measured** where the eye's angles are not, with their reason (no pupil, no model); where a
+  head step is in the profile and doesn't measure the head this frame; and where the line doesn't
+  reach the screen's plane (it points away from it). Both eyes' point has none on a frame that lost
+  an eye (20.3).
+- *Not built:* a display's or a scene camera's projection; a screen that is not square to straight
+  ahead or not in the world (a headset's display), 8.12's *not covered*. Gaze in angles never
+  depends on the screen.
 
 **Torsion** needs the eye model: the iris pattern turns with the eye, but its image is also
 distorted by the eye's rotation and the camera's projection, which the model undoes
@@ -1492,7 +1523,7 @@ missing (a lost glint): a **fallback model without it**, fitted with the rest; t
 **Outputs:** gaze **angles**, per eye (`oi/eye/angles`, with both eyes', 20), or for both eyes
 (`oi/gaze/conjugate_angles`) for `webcam.gaze.model_fit`; and the **screen point** in mm
 (`oi/gaze/screen_point`, `oi/gaze/conjugate_screen_point`), where the angles' line of sight (in the world: the head's orientation composed, inside) from the
-eye's place meets the screen at `rig.screen.distance` (8.3, 8.12). [D58](../decisions/058-the-regression-outputs-gaze-angles-per.md)
+eye's place meets the screen at `rig.screen.distance` (8.3, 8.12), by the code the eye model's point is worked out with (`GazeOnScreen`, 8.5). [D58](../decisions/058-the-regression-outputs-gaze-angles-per.md)
 
 **The model** (`oi/gaze/pupil_model`, `oi/gaze/embedding_model`) records each input by name and
 output ID with its definition's hash (and a network's SHA-256), the terms and λ, the errors, the
@@ -2563,7 +2594,7 @@ again when the settings, the eye model or the camera change, placed every frame)
   `oi.gaze.model_fit` moves its own eye's camera the same way, and gives a component's signal the eye
   seen orthographically where the globe is (`GlobeOf::geometry`, part 5);
 - `oi.head.slip` builds each eye's geometry about the eye where the calibration found it;
-- the eyes against the screen (the regressions' screen points, the Rig tab's solid eyes,
+- the eyes against the screen (the eye model's and the regressions' screen points, `GazeOnScreen`; the Rig tab's solid eyes,
   Calibrate's and the screen's gaze dots): where the eye model found them, moved with the head's
   pose this frame when their camera is on the world (`eyes_with_head_pose`: the head now ∘ the head
   found⁻¹), then by the slip (`eyes_in_world`). An eye whose camera is on the head stays where it
@@ -4113,7 +4144,9 @@ What a calibration gives for each eye, for both eyes together, and how far apart
 
 Every calibration that gives each eye's angles (`oi.gaze.model_fit`, `oi.gaze.pupil_fit`, `dpi.gaze.model_fit`,
 `sam.gaze.model_fit`) gives both together and the vergence too (20.3); `webcam.gaze.model_fit`, on a joint input,
-both together only. Which eye saw each target is in 20.4. Missing: both together from where the
+both together only. The point on the screen, each eye's and both eyes', comes from the 3D eye model
+(`oi.gaze.model_fit`, `dpi.gaze.model_fit`: [8.5](#85-the-basic-sets)) and from the regression (`oi.gaze.pupil_fit`);
+`webcam.gaze.model_fit` gives both eyes' alone, and `sam.gaze.model_fit` none. Which eye saw each target is in 20.4. Missing: both together from where the
 lines of sight cross, a profile's choice of angles. [D68](../decisions/068-both-together-mean-of-the-eyes.md), [D69](../decisions/069-torsional-vergence-inside-the-vergence-output.md)
 
 ### 20.2 The outputs
@@ -4130,8 +4163,8 @@ Listing's law has at oblique gaze and `listing_torsion` has not), then the scree
 | `oi/eye/angles` | eye | h, v, t, listing_torsion | **Each eye's** angles in the head. h and v from a regression or from the 3D eye model's orientation (moved by its second stage when one is fitted, 8.5.3); t and the Listing torsion only when torsion is measured (a regression has none; the eye model has it with the torsion step), else NaN, the eye model's orientation then being Listing's law's, an assumption that stays in the quaternion. Quality: 1, or less when a reduced model stood in for a missing input (8.6). |
 | `oi/gaze/conjugate_angles` | frame | h, v, t, listing_torsion | **Both eyes together,** in the head: where the subject looks, as well as what's measured allows. The exact half-way rotation of the eyes (the spherical mean of their orientations in the head, not the mean of their angles), as Fick angles H, V, T; its Listing torsion is that of the half-way rotation itself; t and the Listing torsion NaN unless torsion is measured in every eye used (a regression has none); its quality the lowest of the eyes'. |
 | `oi/gaze/vergence` | frame | h, v, t, listing_torsion | **How the eyes differ:** the exact relative rotation of the eyes in the head, left against right (q_left · q_right⁻¹), as Fick angles (H, V, T: SPEC 9.3), h > 0 converging; its Listing torsion is the left eye's minus the right's (each a deviation about its own line of sight from Listing's law: the cyclovergence beyond Listing's law); t and the Listing torsion NaN unless torsion is measured in both eyes. For small angles it is each eye's angles, left minus right. |
-| `oi/gaze/screen_point` | eye | point | **Each eye's** point on the screen, in mm from its center (x right, y up): where its line of sight in the world, worked out inside, meets the screen. |
-| `oi/gaze/conjugate_screen_point` | frame | point | **Both eyes'** point on the screen, in mm. No vergence on the screen. |
+| `oi/gaze/screen_point` | eye | point | **Each eye's** point on the screen, in mm from its center (x right, y up): where its line of sight in the world, worked out inside, meets the screen. The line is the one `oi/eye/angles` gives, from the eye's place (8.5, *The point on the screen*). |
+| `oi/gaze/conjugate_screen_point` | frame | point | **Both eyes'** point on the screen, in mm: the mean of the two eyes' points (20.3), or fitted on both eyes directly (`webcam.gaze.model_fit`). No vergence on the screen. |
 
 With h positive to the subject's right, converging makes left minus right positive without a sign flip:
 h > 0 is converging and v > 0 is the left eye higher. The Listing torsion of the two together is the half-way rotation's own,
@@ -5147,9 +5180,9 @@ only stable outputs ([interfaces.md](../interfaces.md),
 [D546](../decisions/546-a-stable-component-promises-its-stable-outputs-and-no-new-need.md)).
 *Decided for the promotions, and not built*
 ([D548](../decisions/548-an-estimator-is-a-whole-frame-stage-the-regression-moves-to-the-webcam-plugin.md)):
-the core's regression (`oi.gaze.pupil_fit`) moves to the webcam plugin; the eye model's estimator also
-gives the point on the screen; `oi/torsion/angle` keeps its angle alone, its rings and wedges in
-`oi/torsion/rings`; the eye's image has the depth its source gives.
+the core's regression (`oi.gaze.pupil_fit`) moves to the webcam plugin; `oi/torsion/angle` keeps its angle alone, its rings and wedges in
+`oi/torsion/rings`; the eye's image has the depth its source gives. *Built:* the eye model's every-frame part also
+gives the point on the screen ([8.5](#85-the-basic-sets)).
 **[open]** The event types, which have no definitions yet ([3.9](#39-events)) and take this form
 when they do; when `dpi.eye.center` goes; devices and streams
 ([9.2](#92-sensors-are-sources-draft)), decided with the Varjo milestone.

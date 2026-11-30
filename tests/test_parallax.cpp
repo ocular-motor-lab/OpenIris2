@@ -88,16 +88,23 @@ TEST_CASE("parallax: each eye's own direction to a target, and where its line of
   CHECK_THAT(left.v - right.v, WithinAbs(-0.52, 0.01));
 }
 
-TEST_CASE("parallax: the pupil regression on synthetic eyes, each eye's gaze and its point on the screen", "[slow]") {
+namespace {
+
+/// A gaze calibration (`component`: "oi.gaze.pupil_fit", "oi.gaze.model_fit") on the synthetic eyes, a grid at 600 mm, then the
+/// subject looks at a place on the screen, each eye from its own place: each eye's gaze and its point on the screen, the vergence and
+/// both eyes together, against the place looked at. One measure for every calibration that gives a point, so they can be compared:
+/// it says how far each eye's point and both eyes' are from the place, in mm.
+void gaze_and_point_on_synthetic_eyes(const std::string& component) {
+  const std::string settings = "calibration." + component.substr(component.find('.') + 1) + ".";  // "calibration.gaze.pupil_fit."
   Tracker t;
   test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
-  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.pupil_fit"})}});
-  set(t, "calibration.gaze.pupil_fit.settle", 0.3);
-  set(t, "calibration.gaze.pupil_fit.collect", 0.25);
+  t.commands().invoke("calibration.set", {{"steps", Json::array({component})}});
+  set(t, settings + "settle", 0.3);
+  set(t, settings + "collect", 0.25);
   set(t, "rig.screen.distance", 600.0);
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
-  run(t, "oi.gaze.pupil_fit", "grid");
+  run(t, component, "grid");
 
   // A target on the screen: each eye looks at it from its own place.
   const Target at{6, -4};
@@ -108,6 +115,7 @@ TEST_CASE("parallax: the pupil regression on synthetic eyes, each eye's gaze and
   double tx = 0, ty = 0;
   REQUIRE(fick_to_screen(at.h, at.v, 600, tx, ty));
   const EyePlaces eyes = usual_eye_places();
+  std::array<double, kEyeCount> off{};  // each eye's point from the place looked at, mm
   for (int e = 0; e < kEyeCount; ++e) {
     const Eye eye = kEyes[static_cast<std::size_t>(e)];
     INFO(to_string(eye) << " eye");
@@ -121,6 +129,7 @@ TEST_CASE("parallax: the pupil regression on synthetic eyes, each eye's gaze and
     REQUIRE(point.good());
     CHECK_THAT(point->point.x, WithinAbs(tx, 3.1));
     CHECK_THAT(point->point.y, WithinAbs(ty, 3.1));
+    off[static_cast<std::size_t>(e)] = std::hypot(point->point.x - tx, point->point.y - ty);
   }
   // The eyes converge on it: left minus right, about 6°.
   const auto vergence = s->read<out::GazeVergence>();
@@ -133,7 +142,26 @@ TEST_CASE("parallax: the pupil regression on synthetic eyes, each eye's gaze and
   REQUIRE(both.good());
   CHECK_THAT(both->h, WithinAbs(at.h, 0.3));
   CHECK_THAT(both->v, WithinAbs(at.v, 0.3));
+  // And on the screen: both eyes' point, the mean of the two eyes'.
+  const auto both_point = s->read<out::GazeConjugateScreenPoint>();
+  REQUIRE(both_point.good());
+  CHECK_THAT(both_point->point.x, WithinAbs(tx, 3.1));
+  CHECK_THAT(both_point->point.y, WithinAbs(ty, 3.1));
+  WARN(component << " on synthetic eyes, looking at (" << at.h << "°, " << at.v << "°) on the screen at 600 mm: the point on the screen is "
+                 << off[0] << " mm (left eye), " << off[1] << " mm (right eye) and "
+                 << std::hypot(both_point->point.x - tx, both_point->point.y - ty) << " mm (both eyes) from the place looked at");
   t.commands().invoke("tracking.stop");
+}
+
+}  // namespace
+
+TEST_CASE("parallax: the pupil regression on synthetic eyes, each eye's gaze and its point on the screen", "[slow]") {
+  gaze_and_point_on_synthetic_eyes("oi.gaze.pupil_fit");
+}
+
+TEST_CASE("parallax: the 3D eye model on synthetic eyes, each eye's gaze and its point on the screen, as the regression's is measured (issue #117)",
+          "[slow]") {
+  gaze_and_point_on_synthetic_eyes("oi.gaze.model_fit");
 }
 
 TEST_CASE("the rig's camera: where an eye shows in its image, and back to where the eye is") {
@@ -231,14 +259,21 @@ TEST_CASE("the head in the rig: each eye's place, the head's roll and the eyes' 
     for (const char* moved : {"y", "z", "roll"}) CHECK(report.contains(moved));
   }
 
-  // Gaze: each eye against its truth, and the vergence, with the eyes where they are.
-  double worst = 0, worst_vergence = 0;
+  // Gaze: each eye against its truth, and the vergence, with the eyes where they are. And each eye's point on the screen
+  // (oi/gaze/screen_point) and both eyes' against the place looked at (issue #117): the profile has no head step, the head is rolled
+  // 3°, and the eye's angles are in that head's axes, so the point is turned by the head the calibration found.
+  double worst = 0, worst_vergence = 0, worst_both_mm = 0, worst_level_mm = 0;
+  std::array<double, kEyeCount> worst_mm{};
+  const auto head_model = t.models().get(out::HeadModel::kId);
+  REQUIRE(head_model);
   for (const Target at : {Target{0, 0}, Target{6, -4}, Target{-8, 5}}) {
     source->subject()->look_at(at, 600);
     // A frame taken once the eyes were on it 0.3 s: they turn 0.15 s after it appears, in the frames'
     // time, from the source's newest frame (at most 0.1 s past the latest sample's).
     REQUIRE(oi::test::wait_frame_time(t, 0.1 + kSimulatedReactionS + 0.3));
     const auto s = t.latest_sample();
+    double tx = 0, ty = 0;
+    REQUIRE(fick_to_screen(at.h, at.v, 600, tx, ty));
     std::array<double, kEyeCount> truth_h{}, truth_v{};
     bool both = true;
     for (int e = 0; e < kEyeCount; ++e) {
@@ -256,8 +291,26 @@ TEST_CASE("the head in the rig: each eye's place, the head's roll and the eyes' 
       worst = std::max({worst, std::abs(gaze->h - state->h), std::abs(gaze->v - state->v)});
       truth_h[static_cast<std::size_t>(e)] = state->h;
       truth_v[static_cast<std::size_t>(e)] = state->v;
+      // Its point on the screen: the place looked at (0.3° each way at 600 mm is 4.4 mm).
+      const auto point = s->read<out::GazeScreenPoint>(eye);
+      REQUIRE(point.good());
+      const double off = std::hypot(point->point.x - tx, point->point.y - ty);
+      INFO(to_string(eye) << " eye looking at (" << at.h << ", " << at.v << "): its point (" << point->point.x << ", " << point->point.y
+                          << ") mm, the place (" << tx << ", " << ty << ") mm");
+      CHECK(off < 4.4);
+      worst_mm[static_cast<std::size_t>(e)] = std::max(worst_mm[static_cast<std::size_t>(e)], off);
+      // What it would be with the angles taken as the rig's (the head level): the same line of sight, not turned by the head found.
+      Vec3 place;
+      REQUIRE(model_eye_place(head_model->values, e, place));
+      double lx = 0, ly = 0;
+      REQUIRE(eye_to_screen(gaze->h, gaze->v, place, 600, lx, ly));
+      worst_level_mm = std::max(worst_level_mm, std::hypot(lx - tx, ly - ty));
     }
     if (!both) continue;
+    const auto both_point = s->read<out::GazeConjugateScreenPoint>();
+    REQUIRE(both_point.good());
+    CHECK(std::hypot(both_point->point.x - tx, both_point->point.y - ty) < 4.4);
+    worst_both_mm = std::max(worst_both_mm, std::hypot(both_point->point.x - tx, both_point->point.y - ty));
     const auto vergence = s->read<out::GazeVergence>();
     REQUIRE(vergence.good());
     // Horizontal: within 0.004° (2026-11-17). Vertical: each eye's own vertical error, the model's
@@ -270,6 +323,9 @@ TEST_CASE("the head in the rig: each eye's place, the head's roll and the eyes' 
   }
   t.commands().invoke("tracking.stop");
   WARN("the head off and rolled: each eye within " << worst << "° of the truth, the vergence within " << worst_vergence << "°");
+  WARN("the head off and rolled 3°, on the screen at 600 mm: each eye's point within " << worst_mm[0] << " mm (left), " << worst_mm[1]
+       << " mm (right) of the place looked at, both eyes' within " << worst_both_mm
+       << " mm; with the angles taken as the rig's (the head level), within " << worst_level_mm << " mm");
 }
 
 TEST_CASE("the head in the rig from the eye models placed by hand: each globe lifted to 3D (PLUGINS-SPEC 8.12 part 4)",

@@ -126,11 +126,11 @@ void GazeRegression::declare(Declarations& d) {
                                                    "Weight each frame by its inputs' quality, or count every frame the same.")};
   head_model_ = d.can_use<out::HeadModel>(
       "Where each eye is in the head (PLUGINS-SPEC 8.12, 8.14): for its point on the screen; else a typical head's.");
-  head_position_ = d.can_use<out::HeadPosition>(
+  screen_inputs_.position = d.can_use<out::HeadPosition>(
       "The head this frame (oi.head.sensor): with the eyes' cameras on the world, the eyes move with it against the "
       "screen, for their points on it (PLUGINS-SPEC 8.12 part 4).");
-  head_orientation_ = d.can_use<out::HeadOrientation>("The head's orientation this frame.");
-  slip_ = d.can_use<out::HeadSlip>("The slip predicted for this frame (oi.head.slip): the eyes moved against the screen.");
+  screen_inputs_.orientation = d.can_use<out::HeadOrientation>("The head's orientation this frame.");
+  screen_inputs_.slip = d.can_use<out::HeadSlip>("The slip predicted for this frame (oi.head.slip): the eyes moved against the screen.");
   model_ = d.provide_model(*setup_.model, "The maps, their inputs, and the drift found by one target.");
   d.reads_rig(
       "Each eye's camera: what it's fixed to (the eyes move with the head when it's on the world); and, before a "
@@ -541,8 +541,8 @@ void GazeRegression::apply(SampleBlock& s, const Models& models, const SettingsS
   const auto model = models.get(model_);
   if (model.get() != decoded_.get()) decode(model);
   if (!valid_) return;
-  const double distance = target_distance(settings);
-  place_eyes(s, models, settings);
+  // Its angles are directions in the rig, as its targets were: with no head step, the head is level.
+  on_screen_.place(s, models.get(head_model_), settings, screen_inputs_, GazeOnScreen::NoHeadStep::Level);
   eyes_now_ = {};
   for (const int g : groups()) {
     const Decoded& dg = decoded_groups_[static_cast<std::size_t>(g)];
@@ -567,7 +567,7 @@ void GazeRegression::apply(SampleBlock& s, const Models& models, const SettingsS
       }
     }
     if (!use) {
-      write(s, g, Status::NotMeasured, kNaN, kNaN, kNaN, distance);
+      write(s, g, Status::NotMeasured, kNaN, kNaN, kNaN);
       continue;
     }
     x_.clear();
@@ -584,59 +584,20 @@ void GazeRegression::apply(SampleBlock& s, const Models& models, const SettingsS
       const double full = dg.variants.front().fit.loo_error, mine = use->fit.loo_error;
       q = std::isnan(full) || std::isnan(mine) || mine <= 0 ? 0.5 : std::min(kFallbackBest, full / mine);
     }
-    write(s, g, Status::Good, h, v, q, distance);
+    write(s, g, Status::Good, h, v, q);
   }
   if (!setup_.binocular) both_eyes_.write(s, eyes_now_);
 }
 
-void GazeRegression::place_eyes(const SampleBlock& s, const Models& models, const SettingsSnapshot& settings) {
-  // Where the head model has the eyes (PLUGINS-SPEC 8.14), else a typical head's: the subject's kind of eye's.
-  places_ = usual_eye_places(population_of(settings).eye_distance_mm());
-  Pose found;
-  if (const auto head = models.get(head_model_)) {
-    for (int e = 0; e < kEyeCount; ++e) (void)model_eye_place(head->values, e, places_[static_cast<std::size_t>(e)]);
-    found = calibrated_head(head->values);
-  }
-  // With the head this frame: the eyes whose camera is on the world move with it.
-  auto rig = settings.rig_ptr();
-  if (rig != on_world_rig_ || s.layout_ptr().get() != on_world_layout_) {
-    on_world_rig_ = std::move(rig);
-    on_world_layout_ = s.layout_ptr().get();
-    for (int e = 0; e < kEyeCount; ++e) {
-      const int view = s.layout().view_of(static_cast<Eye>(e));
-      on_world_[static_cast<std::size_t>(e)] =
-          view >= 0 && !on_world_rig_->camera(s.info.views[static_cast<std::size_t>(view)].camera).head_fixed;
-    }
-  }
-  head_now_ = head_for_gaze(s, head_orientation_);
-  const auto position = s.get(head_position_, 0);
-  const auto orientation = s.get(head_orientation_, 0);
-  if (position.good() && orientation.good()) {
-    places_ = eyes_with_head_pose(places_, found, {.rotation = orientation->quaternion, .translation = position->position},
-                                  on_world_);
-  }
-  // Then the slip: moved with the head when the cameras are on the world; where they were, on the head (the rig says).
-  if (const auto slip = s.get(slip_, 0); slip.good()) {
-    places_ = eyes_in_world(places_, {.left_mm = slip->left, .up_mm = slip->up, .roll_deg = slip->roll,
-                                      .cameras_on_head = cameras_on_head(on_world_)});
-  }
-}
-
-void GazeRegression::write(SampleBlock& s, int g, Status status, double h, double v, double quality, double distance) {
-  // The angles are the eye's in the head (a regression has no torsion). Where the line of sight meets the screen (PLUGINS-SPEC
-  // 8.3): the screen is in the world, so the head's orientation and the eye's (h, v, in the head) are composed (8.11),
-  // inside, no output; gaze angles are Fick's; from the eye's place (8.12), or for both eyes together from the point
-  // between them, in mm from the screen's center (x right, y up).
-  double wh = kNaN, wv = kNaN, sx = kNaN, sy = kNaN;
-  if (head_now_.ok && std::isfinite(h) && std::isfinite(v)) {
-    angles_of_direction(rotate(head_now_.q, fick_direction(h, v)), wh, wv);
-    if (g == 2) {
-      const Vec3 between{.x = (places_[0].x + places_[1].x) / 2, .y = (places_[0].y + places_[1].y) / 2,
-                         .z = (places_[0].z + places_[1].z) / 2};
-      (void)eye_to_screen(wh, wv, between, distance, sx, sy);
-    } else {
-      (void)eye_to_screen(wh, wv, places_[static_cast<std::size_t>(g)], distance, sx, sy);
-    }
+void GazeRegression::write(SampleBlock& s, int g, Status status, double h, double v, double quality) {
+  // The angles are the eye's in the head (a regression has no torsion). Where the line of sight meets the screen (GazeOnScreen,
+  // PLUGINS-SPEC 8.3): from the eye's place (8.12), or for both eyes together from the point between them, in mm from the screen's
+  // center (x right, y up).
+  double sx = kNaN, sy = kNaN;
+  if (g == 2) {
+    (void)on_screen_.point_between(h, v, sx, sy);
+  } else {
+    (void)on_screen_.point(g, h, v, sx, sy);
   }
   // No point where the head isn't measured this frame or the line doesn't reach the screen.
   const Status on_screen = status == Status::Good && !(std::isfinite(sx) && std::isfinite(sy)) ? Status::NotMeasured : status;
