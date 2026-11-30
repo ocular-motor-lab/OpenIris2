@@ -70,5 +70,5 @@ let components = null;
 export async function loadMarks() {
   components ??= new Map((await rpc.call("components.describe")).components.map((c) => [c.id, c]));
   const p = S.pipeline;
-  S.marks = !p ? [] : (p.order || []).flatMap((id) => (components.get(p.steps?.[id]?.component)?.overlay || []).map((m) => ({ ...m, step: id })));
+  S.marks = !p ? [] : (p.order || []).flatMap((id) => (components.get(p.steps?.[id]?.component)?.overlay || []).map((m) => ({ ...m, step: id, group: m.layer ? `${id}/${m.layer}` : id })));
 }

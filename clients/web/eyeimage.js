@@ -41,7 +41,7 @@ export class EyeImage {
     const get = (output, field) => { const i = this.found?.values[output]?.[inst]; return i ? (field ? i.fields[field] : i) : undefined; };
     for (const p of previews) drawPreview(g, p, this, e, k, at, get);
     const missing = [];
-    for (const mark of S.marks || []) if (inst >= 0 && !prefs.hidden.has(mark.step)) drawMark(g, mark, get, at, k / e.step, missing, this.found.layout);
+    for (const mark of S.marks || []) if (inst >= 0 && !prefs.hidden.has(mark.group)) drawMark(g, mark, get, at, k / e.step, missing, this.found.layout);
     g.font = `${12 * dpr}px system-ui`; g.fillStyle = "#e8e8e8";
     missing.forEach((t, i) => g.fillText(t, 8 * dpr, (18 + i * 16) * dpr));
   }

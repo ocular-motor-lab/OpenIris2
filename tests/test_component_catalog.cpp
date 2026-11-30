@@ -221,6 +221,11 @@ TEST_CASE("overlays: each mark draws a field of an output its step gives, of a t
         CHECK(radius);
         CHECK(search);
       }
+      // A layer is a check of the Overlays list and a part of a name in a comma-separated list: no comma, no slash.
+      if (m.contains("layer")) {
+        CHECK_FALSE(m.value("layer", "").empty());
+        CHECK(m.value("layer", "").find_first_of(",/") == std::string::npos);
+      }
       if (mark == "shape") {
         // The fitted pupil shape: a center, its radius, and the two vectors of harmonics.
         CHECK(f->type == FieldType::Point);

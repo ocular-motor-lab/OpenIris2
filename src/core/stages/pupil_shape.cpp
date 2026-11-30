@@ -6,11 +6,14 @@
 #include <limits>
 #include <vector>
 
+#include "openiris/glint_search.hpp"
+
 namespace oi {
 
 namespace {
 
-// The prior's default (PupilShapePrior): 0.8 at order 2, from a sweep on a synthetic pupil with a lid over it
+// The prior's default (PupilShapePrior): 0.8 at order 2 (a spread of 1.1 px, 0.05 mm at the scale the defaults were made at),
+// from a sweep on a synthetic pupil with a lid over it
 // (96 % of a real ellipticity kept when the whole edge is seen, the center within 0.8, 1.5 and 2.6 px at radius
 // 34 with a lid over 15, 30 and 45 % of the diameter; with no prior, four harmonics in a lid-sized gap go wild),
 // growing as k⁴: a spread of r0 / k², the amplitude a convex curve allows, so the higher orders, which only make
@@ -114,6 +117,13 @@ double median_of(std::vector<double> v) {
 }
 
 }  // namespace
+
+PupilShapePrior pupil_shape_prior(double spread_mm, double exponent, double mm_per_px) {
+  PupilShapePrior prior;
+  prior.exponent = exponent;
+  if (const double spread = px_at_eye(spread_mm, mm_per_px); spread > 0) prior.order2 = 1.0 / (spread * spread);
+  return prior;
+}
 
 double PupilShapeFit::radius_at(double theta) const {
   double r = radius;

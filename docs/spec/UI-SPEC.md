@@ -937,8 +937,10 @@ face"), not by the interface; a step may say nothing (torsion).
 
 **Chosen, saved with the profile:** the Eyes view has an *Overlays* button, whose
 popup has a check for each step's overlay (the pupil, the glints, the 3D eye model...), to hide what
-it draws on the eye images, and one for each subject parameter's preview, to keep it drawn and not
-only while it's adjusted. Both are settings the interface declares, `ui.overlays_hidden` (step IDs) and
+it draws on the eye images, one more for each layer a step names for some of its marks (the pupil's *fitted shape*,
+apart from its outline and center: [D549](../decisions/549-an-overlay-has-layers-each-its-own-check.md)),
+and one for each subject parameter's preview, to keep it drawn and not
+only while it's adjusted. Both are settings the interface declares, `ui.overlays_hidden` (step IDs, and `<step ID>/<layer>`) and
 `ui.previews_pinned` (subject parameters), lists of names, so the profile saves them like `ui.eye_order`.
 *Scale* is the first of those checks: a bar 5 mm long at the pupil's distance, as the rig gives the pixel's size,
 subtle, at the bottom left of the eye images, the Cameras view's and the Monitor's thumbnails;

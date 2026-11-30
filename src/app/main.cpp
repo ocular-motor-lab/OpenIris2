@@ -408,7 +408,7 @@ class App {
     hidden.path = "ui.overlays_hidden";
     hidden.type = oi::ParamType::Text;
     hidden.default_value = std::string();
-    hidden.help = "Eye images: the steps whose overlay isn't drawn (step IDs, comma-separated).";
+    hidden.help = "Eye images: the overlays that aren't drawn (a step's ID, or its ID, a slash and the name of one of its layers; comma-separated).";
     hidden.internal = true;  // the Overlays button changes it
     client_->declare(hidden);
     oi::ParamDesc pinned;
@@ -1098,6 +1098,11 @@ class App {
     std::string joined;
     for (const auto& n : now) joined += (joined.empty() ? "" : "\n") + n;
     set_setting("ui.monitor_lines_hidden", joined);
+  }
+  /// What the Overlays list hides or shows for a mark of a step: the step's ID, or its ID and the mark's layer (`<ID>/<layer>`) when it has one.
+  [[nodiscard]] static std::string overlay_key(const std::string& step, const oi::Json& mark) {
+    const std::string layer = mark.value("layer", "");
+    return layer.empty() ? step : step + "/" + layer;
   }
   [[nodiscard]] bool overlay_hidden(const std::string& step) {
     const auto l = overlay_list("hidden");
@@ -10076,7 +10081,18 @@ class App {
     overlays.emplace_back("nose", "Nose side (N)");
     for (const auto& st : steps_in_use()) {
       const oi::Json* e = catalog_entry(st.component);
-      if (e && e->contains("overlay") && !(*e)["overlay"].empty()) overlays.emplace_back(st.id, e->value("name", st.component));
+      if (!e || !e->contains("overlay") || (*e)["overlay"].empty()) continue;
+      // A check for the step's own marks, and one for each layer its other marks name (the pupil's fitted shape).
+      const std::string name = e->value("name", st.component);
+      bool own = false;
+      std::vector<std::string> layers;
+      for (const auto& m : (*e)["overlay"]) {
+        const std::string layer = m.value("layer", "");
+        if (layer.empty()) own = true;
+        else if (std::find(layers.begin(), layers.end(), layer) == layers.end()) layers.push_back(layer);
+      }
+      if (own) overlays.emplace_back(st.id, name);
+      for (const auto& layer : layers) overlays.emplace_back(st.id + "/" + layer, name + ": " + layer);
     }
     const auto settings = client_->settings();
     const auto snap = settings->snapshot();
@@ -14817,20 +14833,22 @@ class App {
   void draw_step_overlays(ImDrawList* dl, ImageMap& map, const oi::SampleBlock& sample, int view) {
     const auto hidden = overlay_list("hidden");
     for (const auto& st : steps_in_use()) {
-      if (std::find(hidden.begin(), hidden.end(), st.id) != hidden.end()) continue;
       const oi::Json* e = catalog_entry(st.component);
       if (!e || !e->contains("overlay")) continue;
-      for (const auto& m : (*e)["overlay"]) draw_mark(dl, map, sample, view, -1, m);
+      for (const auto& m : (*e)["overlay"]) {
+        if (std::find(hidden.begin(), hidden.end(), overlay_key(st.id, m)) == hidden.end()) draw_mark(dl, map, sample, view, -1, m);
+      }
     }
   }
   /// The same for the whole frame's outputs on camera `camera`'s image (a face).
   void draw_frame_overlays(ImDrawList* dl, ImageMap& map, const oi::SampleBlock& sample, int camera) {
     const auto hidden = overlay_list("hidden");
     for (const auto& st : steps_in_use()) {
-      if (std::find(hidden.begin(), hidden.end(), st.id) != hidden.end()) continue;
       const oi::Json* e = catalog_entry(st.component);
       if (!e || !e->contains("overlay")) continue;
-      for (const auto& m : (*e)["overlay"]) draw_mark(dl, map, sample, -1, camera, m);
+      for (const auto& m : (*e)["overlay"]) {
+        if (std::find(hidden.begin(), hidden.end(), overlay_key(st.id, m)) == hidden.end()) draw_mark(dl, map, sample, -1, camera, m);
+      }
     }
   }
 
@@ -15023,7 +15041,9 @@ class App {
         }
         pts.push_back(map.to_screen(o.x + r * std::cos(t), o.y + r * std::sin(t)));
       }
-      closed(pts);
+      // A line of its own, thicker than an outline's: it lies on the contour's dots, which it would hide in.
+      dl->AddPolyline(pts.data(), static_cast<int>(pts.size()), IM_COL32(0, 0, 0, 140), ImDrawFlags_Closed, 5.0f);
+      dl->AddPolyline(pts.data(), static_cast<int>(pts.size()), color, ImDrawFlags_Closed, 2.5f);
     } else if (kind == "ellipse" && f->type == oi::FieldType::Ellipse) {
       oi::Ellipse el;
       std::memcpy(&el, value->data + f->offset, sizeof el);

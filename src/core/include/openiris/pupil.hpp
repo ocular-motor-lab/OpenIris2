@@ -15,7 +15,7 @@ struct PupilParams {
   int harmonics = 3;      ///< Harmonics of the fitted shape after the center's: orders 2 to harmonics + 1 (pupil_shape.hpp).
   bool use_lids = false;  ///< Read the eyelids' outline: rays that stop on a lid are unseen for the shape.
   double lid_margin = 2.0;  ///< px: a ray's end this near the lid's margin is on the lid.
-  PupilShapePrior shape_prior;  ///< Their prior: the weight at order 2 and how it grows with the order.
+  PupilShapePrior shape_prior;  ///< Their prior: the weight at order 2 (px⁻²) and how it grows with the order.
   double glint_level = 230;
   int coarse_step = 4;    ///< Grid step of the approximate search.
   /// Smoothing before the threshold: a binomial kernel's radius, px (smoothing.hpp); 0: none. The
@@ -39,11 +39,11 @@ struct PupilHandles {
   Param<int> harmonics;
   Param<bool> use_lids;
   Param<double> lid_margin;  ///< mm at the eye
-  Param<double> harmonics_prior;
+  Param<double> harmonics_spread;  ///< mm at the eye
   Param<double> harmonics_decay;
   Param<double> glint_level;
-  /// The settings as the algorithms take them: `min_radius` is in mm at the eye, in pixels by `mm_per_px` (eye_scale: NaN, no scale: 1 px, the
-  /// least it ever was).
+  /// The settings as the algorithms take them: `min_radius`, `lid_margin` and `harmonics_spread` are in mm at the eye, in pixels by `mm_per_px`
+  /// (eye_scale: NaN, no scale: 1 px, the least it ever was; 2 px; the spread's 1.1 px).
   [[nodiscard]] PupilParams read(const SettingsSnapshot& s, Eye eye, double mm_per_px) const;
 };
 
