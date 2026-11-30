@@ -4,6 +4,7 @@
 - **Who:** the PI (#62, the two questions [D545](545-every-id-has-three-parts-who-family-what.md) left open)
 - **Spec:** [interfaces.md](../interfaces.md#the-rules), [PLUGINS-SPEC 25.8](../spec/PLUGINS-SPEC.md#258-not-built-and-open)
 - **Follows:** [D545](545-every-id-has-three-parts-who-family-what.md)
+- **Revised by:** [D553](553-a-calibration-is-one-component-the-split-is-dropped.md) (point 5 and the table: the gaze calibration is one component)
 - **Build:** [#115](https://github.com/ocular-motor-lab/OpenIris2/issues/115), its fifth part; not built.
 
 ## The question
@@ -19,7 +20,7 @@ A stable component promises today its ID, its kind and every output it reads and
 2. **A stable component may require only stable outputs.** The check refuses the mark otherwise, so the IDs a profile's connections name cannot change under it.
 3. **In the facts** (`docs/interfaces/promised.txt`): `component <ID>`, its `kind`, its `family`, `provides <output>` for each stable output it gives, which only grow as every fact does, and `requires <output>` for each input it requires, which go the other way: the engine may come to have fewer than the file, never more. An optional input has no fact.
 4. **Promoted for 0.2:** `oi.pupil.centroid`, `oi.glints.blob` and `oi.torsion.iris` (the PI: *"pupil glits gaze and torsion"*). With them, the two outputs they require or would promise that are not stable yet: the eye's image (`image`, to be `oi/image/eye`) and `oi/torsion/angle`. Each output's promotion is its own review of its fields, units and signs, as the earlier batches were ([D529](529-the-eye-position-outputs-simplified-before-the-first-batch-is-promoted.md), [D533](533-the-iris-center-is-promoted-alone-the-iris-size-is-the-models.md)); for these two it is [D548](548-an-estimator-is-a-whole-frame-stage-the-regression-moves-to-the-webcam-plugin.md).
-5. **The gaze pair** (`oi.gaze.estimator`, `oi.gaze.model_fit`) is promoted when the eye model's definition (`oi/model/eye`, to be `oi/eye/model`), which the estimator requires, is ready to be promised. That is not tied to 0.2.
+5. **The gaze pair** (`oi.gaze.estimator`, `oi.gaze.model_fit`) is promoted when the eye model's definition (`oi/model/eye`, to be `oi/eye/model`), which the estimator requires, is ready to be promised. That is not tied to 0.2. *Since [D553](553-a-calibration-is-one-component-the-split-is-dropped.md) it is one component, the gaze calibration (`oi.gaze.model_fit` until it is named): it promises the stable outputs its every-frame part gives.*
 6. **Nothing is marked stable under an old name.** The families, the check and the renames of D545 are built before 0.2 is tagged, and a component is promoted with its new ID.
 7. **`dpi.center` stays for now and gets no new name.** The PI: *"dpi eye center will disappear, why does it exist? just for the slip, right?"* It does: it gives `oi/eye/center` from P1 and P4, which nothing else gives and only `head.slip` reads, optionally. Whether that output and the slip's input go with it is decided when it goes; if it is still there when the renames are built, it is named then. Later the same day the PI chose that name: `dpi.eye.center`, until it goes.
 
@@ -28,8 +29,7 @@ A stable component promises today its ID, its kind and every output it reads and
 | `oi.pupil.centroid` | `oi/pupil/center`, `oi/pupil/size` | `oi/image/eye` | the renames; `oi/image/eye` promoted |
 | `oi.glints.blob` | `oi/glints` | `oi/image/eye` | the renames; `oi/image/eye` promoted |
 | `oi.torsion.iris` | `oi/torsion/angle`, once it is promoted | `oi/image/eye`, `oi/pupil/center` | the renames; `oi/image/eye` and `oi/torsion/angle` promoted |
-| `oi.gaze.estimator` | `oi/eye/angles`, `oi/eye/orientation`, `oi/gaze/conjugate_angles`, `oi/gaze/vergence` | `oi/pupil/center`, `oi/eye/model` | the fit and the estimator built; `oi/eye/model` promoted |
-| `oi.gaze.model_fit` | none yet (it gives models) | `oi/pupil/center` | the fit and the estimator built |
+| the gaze calibration (`oi.gaze.model_fit` until it is named; one component, [D553](553-a-calibration-is-one-component-the-split-is-dropped.md)) | `oi/eye/angles`, `oi/eye/orientation`, `oi/gaze/conjugate_angles`, `oi/gaze/vergence` | `oi/pupil/center` | its name chosen; `oi/eye/model`, which it makes, promoted |
 
 The other core components stay `changing`: what they give is (`oi.head.*`, `oi.eyelids.edges`, `oi.pupil_approx.blob`, `oi.head.reference_fit`).
 

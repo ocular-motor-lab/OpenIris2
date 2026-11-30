@@ -663,9 +663,8 @@ same. [D142](../decisions/142-targets-are-fick-angles-not-symmetric.md)
 | **Apply stage** | measures, models | calibrated measures |
 
 All of it runs through commands, so the Calibrate tab, a remote stimulus program and offline
-re-fitting are equal clients. One calibration has all three roles (8.1). *Not built:* the fit and
-the apply stage as two components, a fit and an estimator, linked by the model
-([25.5](#255-a-calibration-is-a-fit-and-an-estimator)).
+re-fitting are equal clients. One calibration has all three roles (8.1), as one component
+([25.5](#255-a-calibration-is-one-component)).
 
 ### 8.5 The basic sets
 
@@ -736,8 +735,8 @@ screen is, so the eye model's every-frame part also gives where the line meets t
 point (`oi/gaze/screen_point`) and both eyes' (`oi/gaze/conjugate_screen_point`, the mean of the two,
 [20.3](#203-who-gives-what)), in mm from the screen's center, x right, y up. It is worked out in one
 place for every calibration that gives a point (`GazeOnScreen`, `calibration.hpp`; the regressions
-call the same, 8.6), in today's `apply()`, so it goes with the estimator when a calibration is split
-([25.5](#255-a-calibration-is-a-fit-and-an-estimator)).
+call the same, 8.6), in the calibration's every-frame part (`apply()`,
+[25.5](#255-a-calibration-is-one-component)).
 [D548](../decisions/548-an-estimator-is-a-whole-frame-stage-the-regression-moves-to-the-webcam-plugin.md)
 
 - **The line** is the gaze the calibration gives, `oi/eye/angles`: a second stage that is kept
@@ -4927,8 +4926,8 @@ ones (moved by hand); the lookahead (24.4).
 ([D545](../decisions/545-every-id-has-three-parts-who-family-what.md), which lists every name),
 built in steps ([#115](https://github.com/ocular-motor-lab/OpenIris2/issues/115)). **Built:** the
 families and their registry (25.1), every output's and every component's ID (25.2), the settings'
-addresses (25.4), sources as components (25.6) and the check, its eight points (25.7). **Not built:**
-a calibration as two components (25.5); what a stable component promises (25.8). Each
+addresses (25.4), sources as components (25.6) and the check, its eight points (25.7). A calibration
+is one component, as it was (25.5). **Not built:** what a stable component promises (25.8). Each
 part below says which it is.
 
 Outputs, components and settings are named by one model, so that a name can be checked and what is
@@ -5025,31 +5024,28 @@ core's names are the short ones, and **no plugin is named like a family**:
   settings of its own, when it registers: one that declares anything else is refused then (25.7). A
   source is checked each time its settings are declared, and refused then (25.6).
 
-### 25.5 A calibration is a fit and an estimator
+### 25.5 A calibration is one component
 
-*Not built.* Until it is, each calibration is one component with its fit's ID (`oi.gaze.model_fit`,
-`dpi.gaze.model_fit`, `sam.gaze.model_fit`, `webcam.gaze.model_fit`, `oi.head.reference_fit`), so
-the split only adds the estimator; what it does every frame is its own `apply()`, and the settings
-that reads (`follow_head`) are still under `calibration.`. The core's regression, its
-other gaze calibration, has the interim ID `oi.gaze.pupil_fit` until its pair is named
-([D552](../decisions/552-the-regression-stays-in-the-core-an-alternative-to-the-eye-model.md)).
+*As built.* A calibration is one component of the kind calibration, in the family of what it does
+(`gaze`, `head`). It has two parts:
 
-A calibration is two components, linked by the model, and each says its role in its method's
-name; the plugin's name says which calibration (`oi.gaze.*`, `dpi.gaze.*`). The core has two gaze
-calibrations, the eye model and the regression ([8.6](#86-one-regression-for-gaze)): the eye
-model's pair has the names below, and the regression's says which it is in its own **[open]**:
+- **Its procedures and its fit,** which show the targets and make its models. It is what
+  `calibration.start` names.
+- **Its every-frame part** (`apply()`), which reads the models and gives the calibrated data. The
+  engine runs every calibration's after the eye steps ([18.4](#184-the-order-steps-run-in)). A
+  calibration may have none: `oi.head.reference_fit` makes a model that `oi.head.sensor` reads.
 
-- **The fit** (kind calibration) has the procedures and the target grid and makes the models; it is
-  what `calibration.start` names, and its settings are under `calibration.`: `oi.gaze.model_fit`.
-- **The estimator** runs every frame, after the eyes, reads the models and gives the calibrated
-  data; its settings are under `pipeline.`: `oi.gaze.estimator`. It is a whole-frame stage, not a
-  kind of its own: a whole-frame stage runs before the eyes when eye steps read it and after them
-  when it reads eye outputs ([19.2](#192-one-rule-a-step-is-about-one-thing-and-runs-once-for-each),
-  [D548](../decisions/548-an-estimator-is-a-whole-frame-stage-the-regression-moves-to-the-webcam-plugin.md)).
-- **They come together by the model:** the estimator requires it, so the check
-  ([18.9](#189-the-check)) asks for the fit as for any missing input, and an interface may add both
-  at once. A fit may have no estimator of its own (`oi.head.reference_fit`, whose model
-  `oi.head.sensor` reads), and several steps may read one fit's model.
+Its settings are all under `calibration.`, at its ID, those its every-frame part reads included
+(`follow_head`). A model is data that any step may read, so another reader of a calibration's
+model is a step of its own, and several steps may read one model.
+[D553](../decisions/553-a-calibration-is-one-component-the-split-is-dropped.md)
+
+The core has two gaze calibrations, and a profile uses one: the eye model (`oi.gaze.model_fit`)
+and the regression (`oi.gaze.pupil_fit`, [8.6](#86-one-regression-for-gaze),
+[D552](../decisions/552-the-regression-stays-in-the-core-an-alternative-to-the-eye-model.md)).
+**[open]** The calibrations' names: their IDs (`oi.gaze.model_fit`, `oi.gaze.pupil_fit`,
+`dpi.gaze.model_fit`, `sam.gaze.model_fit`, `webcam.gaze.model_fit`) say the fit alone, and are
+to be chosen again.
 
 ### 25.6 Sources
 
@@ -5170,8 +5166,7 @@ plugin that may not be loaded where it is read, and the data must read without i
 
 ### 25.8 Not built, and open
 
-*Not built:* a calibration as a fit and an
-estimator (25.5). *Built with the sources* (25.6, and the list in
+*Built with the sources* (25.6, and the list in
 [D545](../decisions/545-every-id-has-three-parts-who-family-what.md), *Settled when sources were built*): what plays in
 place of the cameras is named by its source's ID; the rendered eyes' optics have `optics_blur`, so a
 setting named `blur` is a whole number of pixels in every component
@@ -5193,6 +5188,5 @@ only stable outputs ([interfaces.md](../interfaces.md),
 `oi/torsion/rings`; the eye's image has the depth its source gives. *Built:* the eye model's every-frame part also
 gives the point on the screen ([8.5](#85-the-basic-sets)).
 **[open]** The event types, which have no definitions yet ([3.9](#39-events)) and take this form
-when they do; when `dpi.eye.center` goes; the names of the regression's fit and estimator, which
-stays in the core ([D552](../decisions/552-the-regression-stays-in-the-core-an-alternative-to-the-eye-model.md)); devices and streams
+when they do; when `dpi.eye.center` goes; the calibrations' names (25.5); devices and streams
 ([9.2](#92-sensors-are-sources-draft)), decided with the Varjo milestone.

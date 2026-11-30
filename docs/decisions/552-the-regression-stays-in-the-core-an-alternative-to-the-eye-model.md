@@ -2,10 +2,11 @@
 
 - **Date:** 2026-11-30
 - **Who:** the PI (#62)
-- **Spec:** [PLUGINS-SPEC 8.6](../spec/PLUGINS-SPEC.md#86-one-regression-for-gaze), [PLUGINS-SPEC 25.5](../spec/PLUGINS-SPEC.md#255-a-calibration-is-a-fit-and-an-estimator), [PLUGINS-SPEC 25.8](../spec/PLUGINS-SPEC.md#258-not-built-and-open)
+- **Spec:** [PLUGINS-SPEC 8.6](../spec/PLUGINS-SPEC.md#86-one-regression-for-gaze), [PLUGINS-SPEC 25.5](../spec/PLUGINS-SPEC.md#255-a-calibration-is-one-component), [PLUGINS-SPEC 25.8](../spec/PLUGINS-SPEC.md#258-not-built-and-open)
 - **Revises:** [D548](548-an-estimator-is-a-whole-frame-stage-the-regression-moves-to-the-webcam-plugin.md), point 2
 - **Follows:** [D545](545-every-id-has-three-parts-who-family-what.md), [D106](106-the-default-calibration-is-per-path.md)
-- **Build:** nothing to build for the decision itself: the move ([#116](https://github.com/ocular-motor-lab/OpenIris2/issues/116)) was never started. Its split into a fit and an estimator is part 4 of [#115](https://github.com/ocular-motor-lab/OpenIris2/issues/115), not built. Its names are open (below).
+- **Revised by:** [D553](553-a-calibration-is-one-component-the-split-is-dropped.md) (the split is dropped: the regression is one component with one name to choose)
+- **Build:** nothing to build for the decision itself: the move ([#116](https://github.com/ocular-motor-lab/OpenIris2/issues/116)) was never started. Its name is open (below).
 
 ## As it is
 
@@ -42,13 +43,13 @@ The first two are about how much the core promises, not about what the regressio
 
 - **#116** is closed as not planned.
 - **[D545](545-every-id-has-three-parts-who-family-what.md)'s lists:** the regression is a core component again, and its five settings stay on the promised list.
-- **The split** (part 4 of #115) splits the regression in the core, with the eye model's. That answers one of the four questions its sizing left for the PI (split it in the core, or move it first).
+- **The split** (part 4 of #115) splits the regression in the core, with the eye model's. That answers one of the four questions its sizing left for the PI (split it in the core, or move it first). *The split was dropped the same day ([D553](553-a-calibration-is-one-component-the-split-is-dropped.md)).*
 - **[#125](https://github.com/ocular-motor-lab/OpenIris2/issues/125)** (the regression's one-target fit writes what `apply()` reads, without the lock) is the core's to fix.
 - **D548, point 3:** its reason (with the regression out, nothing in the core would give the point on the screen) no longer holds. What was built stands: the eye model gives the point, by the code the regression uses.
 
 ## Open
 
-- **Its names.** [D545](545-every-id-has-three-parts-who-family-what.md) names a calibration's two components by their role alone (`model_fit`, `estimator`), the plugin's name saying which calibration. With two gaze calibrations in the core, that does not tell them apart. The eye model's pair keeps its confirmed names (`oi.gaze.model_fit`, `oi.gaze.estimator`). The regression keeps the interim `oi.gaze.pupil_fit` until the PI names it; "pupil" is too narrow for it, since it takes a glint too. Proposed, not confirmed: `oi.gaze.regression_fit` and `oi.gaze.regression_estimator`, its model `oi/gaze/regression_model` (today `oi/gaze/pupil_model`), its settings under `calibration.gaze.regression_fit.` (the promised lines renamed by hand: nothing is released).
+- **Its names.** [D545](545-every-id-has-three-parts-who-family-what.md) names a calibration's two components by their role alone (`model_fit`, `estimator`), the plugin's name saying which calibration. With two gaze calibrations in the core, that does not tell them apart. The eye model's pair keeps its confirmed names (`oi.gaze.model_fit`, `oi.gaze.estimator`). The regression keeps the interim `oi.gaze.pupil_fit` until the PI names it; "pupil" is too narrow for it, since it takes a glint too. Proposed, not confirmed: `oi.gaze.regression_fit` and `oi.gaze.regression_estimator`, its model `oi/gaze/regression_model` (today `oi/gaze/pupil_model`), its settings under `calibration.gaze.regression_fit.` (the promised lines renamed by hand: nothing is released). *Since [D553](553-a-calibration-is-one-component-the-split-is-dropped.md) there is one component to name: proposed `oi.gaze.regression`, its settings under `calibration.gaze.regression.`.*
 - **The glint.** It reads one glint, the first, given raw beside the pupil: the fit learns the difference itself, and a rule in the fit says that the two moving together is not gaze ([PLUGINS-SPEC 8.6](../spec/PLUGINS-SPEC.md#86-one-regression-for-gaze)). Whether it should take the difference itself, or more glints, was not asked.
 - **Whether it is marked stable in 0.2.** Not asked. [D546](546-a-stable-component-promises-its-stable-outputs-and-no-new-need.md) promotes the eye model's pair when `oi/eye/model` is ready, and says nothing of the regression.
 
