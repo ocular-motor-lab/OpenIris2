@@ -86,9 +86,9 @@ struct TrackerStats {
   struct FramesLost {
     std::uint64_t camera = 0, recording_behind = 0, no_free_frame = 0, unpaired = 0;
     /// What the cameras' drivers say (where they can): frames that arrived incomplete, that found no free driver buffer or
-    /// never arrived whole, and that the driver dropped before the engine read them. Not part of total(): they explain
-    /// `camera`, and count the same frames.
-    std::uint64_t camera_incomplete = 0, camera_no_buffer = 0, camera_dropped = 0;
+    /// never arrived whole, and that the driver dropped before the engine read them; and what the cameras say they never sent
+    /// (their own queue overflowed: the link too slow). Not part of total(): they explain `camera`, and count the same frames.
+    std::uint64_t camera_incomplete = 0, camera_no_buffer = 0, camera_dropped = 0, camera_overflow = 0;
     [[nodiscard]] std::uint64_t total() const { return camera + recording_behind + no_free_frame + unpaired; }
   } frames_lost;
   std::uint64_t live_processed = 0;
@@ -693,7 +693,7 @@ class Tracker {
   struct DropTotals {
     std::uint64_t camera = 0, no_free_frame = 0, recording_behind = 0, unpaired = 0, not_recorded = 0;
     // What the cameras' drivers say of their losses (FrameSource::camera_loss_counts), summed over the cameras.
-    std::uint64_t camera_incomplete = 0, camera_no_buffer = 0, camera_dropped = 0;
+    std::uint64_t camera_incomplete = 0, camera_no_buffer = 0, camera_dropped = 0, camera_overflow = 0;
     bool video_failed = false;  // the recording's camera videos can't be written
   };
   DropTotals drop_totals() const;

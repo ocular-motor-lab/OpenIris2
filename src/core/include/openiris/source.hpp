@@ -137,6 +137,7 @@ class FrameSource : public Component {
     std::uint64_t incomplete = 0;  ///< arrived with data missing (the cable, the USB link): thrown away
     std::uint64_t no_buffer = 0;   ///< the driver had no free buffer for it, or it never arrived whole
     std::uint64_t dropped = 0;     ///< taken off the driver's queue before grab() asked for it: the engine too slow to read
+    std::uint64_t overflow = 0;    ///< never sent: the camera's own queue overflowed, the link not taking its frames fast enough
   };
   /// Optional: camera `camera`'s losses as its driver counts them, to say why frame numbers jumped (the engine's `frames` log
   /// entries). Called from any thread, about once a second and from status; must not block. Default: none (can't say).
