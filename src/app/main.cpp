@@ -15504,11 +15504,12 @@ class App {
         // What the cameras' drivers say of theirs, where they can.
         const auto& fl = s.frames_lost;
         char drivers[300] = "";
-        if (fl.camera_incomplete + fl.camera_no_buffer + fl.camera_dropped > 0) {
+        if (fl.camera_incomplete + fl.camera_no_buffer + fl.camera_dropped + fl.camera_overflow > 0) {
           std::snprintf(drivers, sizeof drivers,
+                        "    never sent by the cameras (the USB link too slow): %llu\n"
                         "    the drivers: %llu arrived incomplete (the USB link), %llu found no free buffer or never arrived whole, "
                         "%llu dropped before OpenIris read them\n",
-                        ull(fl.camera_incomplete), ull(fl.camera_no_buffer), ull(fl.camera_dropped));
+                        ull(fl.camera_overflow), ull(fl.camera_incomplete), ull(fl.camera_no_buffer), ull(fl.camera_dropped));
         }
         char help[900];
         std::snprintf(help, sizeof help,
@@ -15756,7 +15757,9 @@ class App {
             row("Frames grabbed", "%llu", ull(grabbed));
             row("Frames lost", "%llu", ull(s.frames_lost.total()));
             row("  by the cameras", "%llu", ull(s.frames_lost.camera));
-            if (s.frames_lost.camera_incomplete + s.frames_lost.camera_no_buffer + s.frames_lost.camera_dropped > 0) {
+            if (s.frames_lost.camera_incomplete + s.frames_lost.camera_no_buffer + s.frames_lost.camera_dropped +
+                    s.frames_lost.camera_overflow > 0) {
+              row("    never sent by the camera", "%llu", ull(s.frames_lost.camera_overflow));
               row("    arrived incomplete", "%llu", ull(s.frames_lost.camera_incomplete));
               row("    no free driver buffer", "%llu", ull(s.frames_lost.camera_no_buffer));
               row("    dropped before read", "%llu", ull(s.frames_lost.camera_dropped));
