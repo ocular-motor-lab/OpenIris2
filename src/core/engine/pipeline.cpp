@@ -25,19 +25,9 @@ StageRegistry& StageRegistry::instance() {
   return registry;
 }
 
-StagePtr StageRegistry::create(const std::string& name) const {
-  const auto s = find(name);
-  return s ? s->create() : nullptr;
-}
-
 FrameSetStageRegistry& FrameSetStageRegistry::instance() {
   static FrameSetStageRegistry registry;
   return registry;
-}
-
-FrameSetStagePtr FrameSetStageRegistry::create(const std::string& name) const {
-  const auto s = find(name);
-  return s ? s->create() : nullptr;
 }
 
 void Pipeline::add(StagePtr stage) {

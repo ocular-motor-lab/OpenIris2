@@ -134,22 +134,22 @@ TEST_CASE("plugins: turned off, a plugin's components leave every list at once; 
   REQUIRE(plugins_all_on());  // the tests never read this computer's choices
   // Saccades and blinks (events): two analysis components, which no profile names (they're the
   // default analysis), and Varjo headsets: a source. Nothing else needs either here.
-  REQUIRE(AnalysisRegistry::instance().find("saccades.velocity").has_value());
-  REQUIRE(described("saccades.velocity"));
+  REQUIRE(AnalysisRegistry::instance().find("events.saccades.velocity").has_value());
+  REQUIRE(described("events.saccades.velocity"));
   REQUIRE(SourceRegistry::instance().find("varjo").has_value());
 
   const PluginModule off = set_plugin_on("events", false);
   set_plugin_on("varjo", false);
   REQUIRE_FALSE(off.on);
-  REQUIRE_FALSE(AnalysisRegistry::instance().find("saccades.velocity").has_value());
-  REQUIRE_FALSE(AnalysisRegistry::instance().find("blinks.status").has_value());
+  REQUIRE_FALSE(AnalysisRegistry::instance().find("events.saccades.velocity").has_value());
+  REQUIRE_FALSE(AnalysisRegistry::instance().find("events.blinks.status").has_value());
   REQUIRE_FALSE(SourceRegistry::instance().find("varjo").has_value());
-  REQUIRE_FALSE(described("saccades.velocity"));
+  REQUIRE_FALSE(described("events.saccades.velocity"));
   REQUIRE(default_analysis().empty());
   REQUIRE_FALSE(plugin_on("events"));
   REQUIRE_FALSE(plugin_on("varjo"));
   // Still known: which plugin gives them, and what it gives, for the Plugins tab and messages.
-  REQUIRE(plugin_giving("saccades.velocity") == "events");
+  REQUIRE(plugin_giving("events.saccades.velocity") == "events");
   REQUIRE(plugin_giving("varjo") == "varjo");
   REQUIRE(plugins_not_loaded_note("varjo").find("Varjo headsets, which is off") != std::string::npos);
   const Json modules = plugin_modules_json();
@@ -160,9 +160,9 @@ TEST_CASE("plugins: turned off, a plugin's components leave every list at once; 
 
   set_plugin_on("events", true);
   set_plugin_on("varjo", true);
-  REQUIRE(AnalysisRegistry::instance().find("saccades.velocity").has_value());
+  REQUIRE(AnalysisRegistry::instance().find("events.saccades.velocity").has_value());
   REQUIRE(SourceRegistry::instance().find("varjo").has_value());
-  REQUIRE(described("saccades.velocity"));
+  REQUIRE(described("events.saccades.velocity"));
   REQUIRE(plugin_on("events"));
 
   REQUIRE_THROWS_AS(set_plugin_on("core", false), std::invalid_argument);
@@ -252,8 +252,8 @@ TEST_CASE("plugins: with every shipped plugin off, the core alone tracks and cal
   // theirs runs by default.
   auto none_shipped = [&](const auto& registry) {
     for (const auto& x : registry.all()) {
-      INFO(x.name);
-      const std::string from = registry.plugin_of(x.name);
+      INFO(key_of(x));
+      const std::string from = registry.plugin_of(key_of(x));
       REQUIRE(std::find(off.names.begin(), off.names.end(), from) == off.names.end());
     }
   };
@@ -262,7 +262,7 @@ TEST_CASE("plugins: with every shipped plugin off, the core alone tracks and cal
   none_shipped(CalibrationRegistry::instance());
   none_shipped(AnalysisRegistry::instance());
   none_shipped(SourceRegistry::instance());
-  REQUIRE(StageRegistry::instance().find("pupil.centroid").has_value());
+  REQUIRE(StageRegistry::instance().find("oi.pupil.centroid").has_value());
   for (const auto& a : default_analysis()) REQUIRE(AnalysisRegistry::instance().plugin_of(a) != "events");
 
   Tracker t;
@@ -280,7 +280,7 @@ TEST_CASE("plugins: with every shipped plugin off, the core alone tracks and cal
   REQUIRE(t.plugin_problems().empty());
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
-  t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "one_point"}});
+  t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "one_point"}});
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 10.0));
   INFO(t.calibration_status().dump());
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
@@ -303,7 +303,7 @@ TEST_CASE("plugins: a recording made with a plugin that's now off still plays ba
     t.settings().set("source.synthetic.frame_rate", 250.0);
     t.settings().set("recording.folder", data.string());
     // Saccades and blinks, the default analysis: the events plugin's.
-    REQUIRE(t.analysis_config().dump().find("saccades.velocity") != std::string::npos);
+    REQUIRE(t.analysis_config().dump().find("events.saccades.velocity") != std::string::npos);
     t.commands().invoke("tracking.start");
     folder = t.commands().invoke("recording.start", {{"name", "events"}}).at("folder").get<std::string>();
     REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > 60; }, 5.0));
@@ -358,9 +358,9 @@ TEST_CASE("plugins: started with a plugins file", "[.started_with_plugins_file]"
   const PluginModule* dpi = module_named(modules, "dpi");
   REQUIRE(dpi != nullptr);
   REQUIRE(dpi->on);
-  REQUIRE(StageRegistry::instance().find("dpi.p4").has_value());
+  REQUIRE(StageRegistry::instance().find("dpi.p4.blob").has_value());
   // The core alone still tracks synthetic eyes.
-  REQUIRE(StageRegistry::instance().find("pupil.centroid").has_value());
+  REQUIRE(StageRegistry::instance().find("oi.pupil.centroid").has_value());
 
   // Turned on now: loaded at once, and the choice saved.
   const PluginModule on = set_plugin_on("varjo", true);
@@ -369,7 +369,7 @@ TEST_CASE("plugins: started with a plugins file", "[.started_with_plugins_file]"
   REQUIRE(SourceRegistry::instance().find("varjo").has_value());
   // DPI back to as it is at first (off): its choice leaves the file.
   set_plugin_on("dpi", false);
-  REQUIRE_FALSE(StageRegistry::instance().find("dpi.p4").has_value());
+  REQUIRE_FALSE(StageRegistry::instance().find("dpi.p4.blob").has_value());
 }
 
 #if defined(OPENIRIS_TESTS_EXE)

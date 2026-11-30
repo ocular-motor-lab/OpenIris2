@@ -26,6 +26,7 @@
 #include "openiris/source.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/rendered_eye.hpp"
+#include "test_family.hpp"
 
 using namespace oi;
 using Catch::Matchers::WithinRel;
@@ -124,7 +125,7 @@ bool look_at(Tracker& t, double h, double v) {
   }, 60.0);
 }
 
-/// The rig the rendered source gives, as glints.blob and dpi.p4 read it: its camera with the
+/// The rig the rendered source gives, as oi.glints.blob and dpi.p4.blob read it: its camera with the
 /// sensor's size (so its pose), its LEDs from the eye, and where the eye's center of rotation shows.
 struct RigView {
   EyeView view;
@@ -160,7 +161,7 @@ TEST_CASE("dpi on rendered eyes: the tracker with its profile follows P1 and P4"
   auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
   REQUIRE(source);
   const RenderedEyeParams p = source->params();  // the rig it was handed: both lights, every camera draws them
-  const double search_mm = std::get<double>(t.settings().snapshot()->value(t.settings().index_of("pipeline.dpi.p4.search_radius.left")));
+  const double search_mm = std::get<double>(t.settings().snapshot()->value(t.settings().index_of("pipeline.dpi.p4.blob.search_radius.left")));
   int compared = 0;
   double worst_pupil = 0, worst1 = 0, worst4 = 0, worst4_predicted = 0;
   for (int k = 0; k < 12; ++k) {
@@ -215,23 +216,23 @@ TEST_CASE("dpi on rendered eyes: the tracker with its profile follows P1 and P4"
                                                                        << worst4_predicted << " mm");
 }
 
-TEST_CASE("dpi on rendered eyes: gaze.dpi calibrates from P1 and P4 with the profile", "[rendered]") {
+TEST_CASE("dpi on rendered eyes: dpi.gaze.model_fit calibrates from P1 and P4 with the profile", "[rendered]") {
   // The rendered eyes look at each target (0.15 s after it appears) and hold still on it, so the
   // fit's error on left-out targets and the gaze on a new target say how well P1 and P4 follow the
   // eye's rotation through the profile's stages.
   Tracker t;
-  REQUIRE(t.load_profile("Synthetic DPI rig (realistic)").empty());  // calibrated by gaze.dpi
+  REQUIRE(t.load_profile("Synthetic DPI rig (realistic)").empty());  // calibrated by dpi.gaze.model_fit
   REQUIRE(t.plugin_problems().empty());
-  set(t, "calibration.gaze.dpi.settle", 0.3);
-  set(t, "calibration.gaze.dpi.collect", 0.3);
+  set(t, "calibration.dpi.gaze.model_fit.settle", 0.3);
+  set(t, "calibration.dpi.gaze.model_fit.collect", 0.3);
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 60.0));
-  t.commands().invoke("calibration.start", {{"component", "gaze.dpi"}, {"procedure", "grid"}});
+  t.commands().invoke("calibration.start", {{"component", "dpi.gaze.model_fit"}, {"procedure", "grid"}});
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 120.0));
   const Json result = t.calibration_status()["result"];
   INFO(result.dump());
   REQUIRE(result["ok"] == true);
-  WARN("gaze.dpi on rendered eyes: " << result["message"].get<std::string>());
+  WARN("dpi.gaze.model_fit on rendered eyes: " << result["message"].get<std::string>());
   const auto model = t.models().get("oi/model/eye");
   REQUIRE(model);
   for (const char* eye : {"left", "right"}) {
@@ -253,7 +254,7 @@ TEST_CASE("dpi on rendered eyes: gaze.dpi calibrates from P1 and P4 with the pro
 }
 
 TEST_CASE("dpi: an average eye's P4 - P1 is what its lens makes of it, as the rendered eyes trace it (PLUGINS-SPEC 8.5.4)", "[rendered]") {
-  // gaze.dpi's map before a grid turns P4 - P1 on the sphere the eye's cornea and lens give (EyePopulation::purkinje, paraxially): the slope of
+  // dpi.gaze.model_fit's map before a grid turns P4 - P1 on the sphere the eye's cornea and lens give (EyePopulation::purkinje, paraxially): the slope of
   // P4 - P1 per degree in the rendered eye, at its pixel size, over ±6°, which is the ray tracer's.
   REQUIRE(le_grand().valid());
   const RenderedEyeParams p = dpi_setup();
@@ -283,12 +284,12 @@ TEST_CASE("dpi on rendered eyes: before a grid, one target and an average eye (P
   // Grand's eye's P4 - P1, checked against where the rendered eyes look.
   Tracker t;
   REQUIRE(t.load_profile("Synthetic DPI rig (realistic)").empty());
-  set(t, "calibration.gaze.dpi.settle", 0.3);
+  set(t, "calibration.dpi.gaze.model_fit.settle", 0.3);
   // Collected for the default 0.8 s, not 0.3 s as in the grid: one target needs 3 frames, and a
   // busy computer tracks only a few a second.
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 60.0));
-  t.commands().invoke("calibration.start", {{"component", "gaze.dpi"}, {"procedure", "one_point"}});
+  t.commands().invoke("calibration.start", {{"component", "dpi.gaze.model_fit"}, {"procedure", "one_point"}});
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 60.0));
   const Json result = t.calibration_status()["result"];
   INFO(result.dump());
@@ -365,7 +366,7 @@ TEST_CASE("dpi on the goggles' rendered eyes: P1 isn't the lit skin, P4 isn't P1
     // which lets patches of lit skin through by size.
     const RigView rig = rig_view(p, camera, eye);
     mm_per_px = rig.view.mm_per_px;
-    // The rig's default eye, its pupil at the rough center (what glints.blob's search = model predicts).
+    // The rig's default eye, its pupil at the rough center (what oi.glints.blob's search = model predicts).
     const Eye3D on_rig{.rest_center = rig.view.place, .shape = {}, .kappa_h = 0.0, .kappa_v = 0.0, .camera = rig.view.rig_camera};
     Vec3 axis;
     Point predicted;
@@ -496,12 +497,12 @@ TEST_CASE("dpi on the goggles' rendered eyes, tracked: P1 and P4 found where the
     REQUIRE(t.settings().set(cam + "width", 640).empty());
     REQUIRE(t.settings().set(cam + "height", 480).empty());
   }
-  t.set_pipeline(Json{{"eye", Json::array({"pupil.centroid.approx", "glints.blob", "pupil.centroid", "dpi.p4"})}});
+  t.set_pipeline(Json{{"eye", Json::array({"oi.pupil_approx.blob", "oi.glints.blob", "oi.pupil.centroid", "dpi.p4.blob"})}});
   REQUIRE(t.settings().set("pipeline.glints.blob.search", std::string("model")).empty());
   REQUIRE(t.settings().set("pipeline.glints.blob.min_diameter", 0.22).empty());  // mm at the eye: 5 px at the goggles' 0.0447 mm a pixel; P1 is about 10 px across here, a speck is not
   REQUIRE(t.settings().set("pipeline.glints.blob.max_count", 1).empty());
   // No torsion step: the eye model alone.
-  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.model_fit"})}});
   INFO(Json(t.plugin_problems()).dump());
   REQUIRE(t.plugin_problems().empty());
   t.commands().invoke("tracking.start");
@@ -582,22 +583,22 @@ TEST_CASE("dpi on the goggles' rendered eyes, tracked: P1 and P4 found where the
 TEST_CASE("dpi on rendered eyes: P1 and P4 looked for where the eye model, the head and the slip put them "
           "(PLUGINS-SPEC 8.12 part 4)",
           "[rendered]") {
-  // The DPI camera is on the world, a head-fixed setup (head.fixed, the profile's); with the slip's
-  // steps added (off by default): the eye's center from P1 and P4 (dpi.center) and the slip
-  // (head.slip). Calibrated with one target (gaze.dpi), then the head drifting 1.5 mm left and 1 mm
+  // The DPI camera is on the world, a head-fixed setup (oi.head.fixed, the profile's); with the slip's
+  // steps added (off by default): the eye's center from P1 and P4 (dpi.eye.center) and the slip
+  // (oi.head.slip). Calibrated with one target (dpi.gaze.model_fit), then the head drifting 1.5 mm left and 1 mm
   // down: the slip moves the globe, and with it where P1 and P4 are looked for.
   Tracker t;
   REQUIRE(t.load_profile("Synthetic DPI rig (realistic)").empty());
-  (void)t.add_step("dpi.center");
-  (void)t.add_step("head.slip");
+  (void)t.add_step("dpi.eye.center");
+  (void)t.add_step("oi.head.slip");
   INFO(Json(t.plugin_problems()).dump());
   REQUIRE(t.plugin_problems().empty());
   set(t, "source.rendered.motion", 0.0);  // still, looking where it's shown
-  set(t, "calibration.gaze.dpi.settle", 0.4);
-  set(t, "calibration.gaze.dpi.collect", 0.3);
+  set(t, "calibration.dpi.gaze.model_fit.settle", 0.4);
+  set(t, "calibration.dpi.gaze.model_fit.collect", 0.3);
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 30; }, 60.0));
-  t.commands().invoke("calibration.start", {{"component", "gaze.dpi"}, {"procedure", "one_point"}});
+  t.commands().invoke("calibration.start", {{"component", "dpi.gaze.model_fit"}, {"procedure", "one_point"}});
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 60.0));
   INFO(t.calibration_status().dump());
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
@@ -657,11 +658,11 @@ TEST_CASE("dpi on rendered eyes: P1 and P4 looked for where the eye model, the h
 
 namespace {
 
-/// The regression gaze.dpi was before DPI-SPEC 9 (PLUGINS-SPEC 8.6, 8.10): ridge regression on P1
+/// The regression dpi.gaze.model_fit was before DPI-SPEC 9 (PLUGINS-SPEC 8.6, 8.10): ridge regression on P1
 /// and P4 as two points, the shift rule, 9 targets at ±8°; kept here to compare with.
 GazeRegressionSetup dpi_regression_setup() {
   GazeRegressionSetup s;
-  s.model = &out::ModelGazePupil::def();  // the profile has no gaze.pupil to fit it too
+  s.model = &out::ModelGazePupil::def();  // the profile has no oi.gaze.pupil_fit to fit it too
   s.inputs = {{"p1", &out::Glints::def(), false, true}, {"p4", &out::dpi::P4::def(), false, true}};
   s.amplitude = 8;
   s.invariance_mm = 3;
@@ -673,11 +674,10 @@ GazeRegressionSetup dpi_regression_setup() {
 class DpiRegression : public GazeRegression {
  public:
   DpiRegression() : GazeRegression(dpi_regression_setup()) {}
-  [[nodiscard]] std::string name() const override { return "test.dpi_regression"; }
 
  protected:
   void declare_inputs(Declarations& d) override {
-    d.describe("Regression (DPI, for tests)", "For tests", "The regression gaze.dpi was.", "For tests.");
+    d.describe("Regression (DPI, for tests)", "For tests", "The regression dpi.gaze.model_fit was.", "For tests.");
     glints_ = d.require<out::Glints>("Per eye: P1 is the center of their pattern.");
     p4_ = d.require<out::dpi::P4>("Per eye.");
   }
@@ -711,8 +711,8 @@ TEST_CASE("dpi on rendered eyes: the eye model with P1 and P4 against the regres
   // The same grid (9 targets at ±8°) for each, then where the eyes look between the targets and
   // beyond them: each one's error against where the rendered eyes look.
   static const bool registered = [] {
-    CalibrationRegistry::instance().add(
-        {"test.dpi_regression", "For tests.", [] { return std::make_unique<DpiRegression>(); }});
+    declare_test_family();
+    CalibrationRegistry::instance().add({"test", "dpi_regression", "For tests.", [] { return std::make_unique<DpiRegression>(); }});
     return true;
   }();
   (void)registered;
@@ -727,14 +727,14 @@ TEST_CASE("dpi on rendered eyes: the eye model with P1 and P4 against the regres
     Errors out;
     Tracker t;
     REQUIRE(t.load_profile("Synthetic DPI rig (realistic)").empty());
-    if (plugin != "gaze.dpi") t.commands().invoke("calibration.set", {{"steps", Json::array({plugin})}});
+    if (plugin != "dpi.gaze.model_fit") t.commands().invoke("calibration.set", {{"steps", Json::array({plugin})}});
     INFO(Json(t.plugin_problems()).dump());
     REQUIRE(t.plugin_problems().empty());
-    set(t, "calibration." + plugin + ".settle", 0.3);
-    set(t, "calibration." + plugin + ".collect", 0.3);
+    set(t, settings_address("calibration", plugin) + "settle", 0.3);
+    set(t, settings_address("calibration", plugin) + "collect", 0.3);
     set(t, "source.rendered.frame_rate", 30.0);  // half the profile's: half the rendering, 9 frames a target
-    if (plugin == "gaze.dpi") {
-      set(t, "calibration.gaze.dpi.amplitude", 8.0);  // as the regression's
+    if (plugin == "dpi.gaze.model_fit") {
+      set(t, "calibration.dpi.gaze.model_fit.amplitude", 8.0);  // as the regression's
     }
     // As fast as the frames render, in their own time: the calibration's targets and the eyes count it.
     t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
@@ -766,8 +766,8 @@ TEST_CASE("dpi on rendered eyes: the eye model with P1 and P4 against the regres
     std::nth_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2), v.end());
     return v[v.size() / 2];
   };
-  const Errors model = errors_of("gaze.dpi");
-  const Errors regression = errors_of("test.dpi_regression");
+  const Errors model = errors_of("dpi.gaze.model_fit");
+  const Errors regression = errors_of("oi.test.dpi_regression");
   WARN("medians between the targets: the eye model " << middle(model.inside) << "°, the regression "
                                                       << middle(regression.inside) << "°; beyond: "
                                                       << middle(model.beyond) << "° and " << middle(regression.beyond)

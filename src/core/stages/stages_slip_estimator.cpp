@@ -1,4 +1,4 @@
-// The slip estimator, `head.slip` (PLUGINS-SPEC 8.12 parts 2b and 4, UI-SPEC 5.6): how far the head has
+// The slip estimator, `oi.head.slip` (PLUGINS-SPEC 8.12 parts 2b and 4, UI-SPEC 5.6): how far the head has
 // moved against its cameras since the 3D eye model was calibrated (a head drifting in a chin rest, goggles
 // slipping on the head), from where each eye's center is in its image. One frame-set step, before the eyes,
 // from the frames before: it works each eye's center out from the pupil and the first glint (or reads a
@@ -29,8 +29,6 @@ namespace {
 
 class SlipEstimatorStage : public FrameSetStage {
  public:
-  [[nodiscard]] std::string name() const override { return "head.slip"; }
-
   void declare(Declarations& d) override {
     d.describe("Slip estimator", "How far the head moved against its cameras since calibration",
                "How far the head has moved against its cameras since the 3D eye model was calibrated: a head "
@@ -210,7 +208,7 @@ class SlipEstimatorStage : public FrameSetStage {
 
 void register_slip_estimator_stages() {
   FrameSetStageRegistry::instance().add(
-      {"head.slip", "The slip estimator: how far the head moved against its cameras since calibration.",
+      {"head", "slip", "The slip estimator: how far the head moved against its cameras since calibration.",
        [] { return std::make_unique<SlipEstimatorStage>(); }});
 }
 

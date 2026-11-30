@@ -50,8 +50,8 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 | [`oi/eyes/embedding`](oi/eyes/embedding.json) | Eye embedding | values (vector, up to 256): a network's feature vector, both eyes; quality = the frame's usability *(draft)* |
 | [`oi/gaze/conjugate_angles`](oi/gaze/conjugate_angles.json) | Conjugate angles | h, v, t (Fick, deg), listing_torsion (deg): both eyes' half-way rotation, in the head; quality: the lowest of the eyes' *(stable)* |
 | [`oi/torsion/iris_pattern`](oi/torsion/iris_pattern.json) | Iris pattern | an image (one frame, never in the sample): the iris unwrapped around the pupil, as torsion compares it; what a torsion reference is made of *(draft)* |
-| [`oi/model/gaze_pupil`](oi/model/gaze_pupil.json) | Gaze from the pupil (model) | gaze.pupil's inputs, fits per eye (with the glint and without), drift checks *(draft)* |
-| [`oi/model/gaze_embedding`](oi/model/gaze_embedding.json) | Gaze from the eye embedding (model) | gaze.embedding's fit for both eyes, the network it belongs to, drift checks *(draft)* |
+| [`oi/model/gaze_pupil`](oi/model/gaze_pupil.json) | Gaze from the pupil (model) | oi.gaze.pupil_fit's inputs, fits per eye (with the glint and without), drift checks *(draft)* |
+| [`oi/model/gaze_embedding`](oi/model/gaze_embedding.json) | Gaze from the eye embedding (model) | webcam.gaze.model_fit's fit for both eyes, the network it belongs to, drift checks *(draft)* |
 | [`oi/eye/reference`](oi/eye/reference.json) | Reference eye angles | h, v (deg, eye in head), per eye: another eye tracker's, given with each frame (OMLab Mobile: ARKit's), to compare and to teach a calibration that has no targets *(draft)* |
 | [`oi/target`](oi/target.json) | Target | h, v (Fick deg from the screen's center, as the calibration's targets and gaze are): the target the subject is asked to look at, from a stimulus that recorded it *(draft)* |
 | [`oi/gaze/conjugate_screen_point`](oi/gaze/conjugate_screen_point.json) | Gaze on the screen (both eyes) | point (mm from the screen's center), from a map with no eye model *(stable)* |
@@ -91,7 +91,7 @@ when its module loads.
 | ID | Name | Fields |
 |---|---|---|
 | [`sam/skin`](../../plugins/sam/outputs/sam/skin.json) | Skin around the eye | center (point, px), roll (deg), scale: how the skin around the eye moved since the first frame, per view; quality = how alike it is once aligned *(draft)* |
-| [`sam/model/gaze_iris`](../../plugins/sam/outputs/sam/model/gaze_iris.json) | Eye angles from the iris (model) | gaze.iris's straight ahead, scale and the head's place at the reference, per eye *(draft)* |
+| [`sam/model/gaze_iris`](../../plugins/sam/outputs/sam/model/gaze_iris.json) | Eye angles from the iris (model) | sam.gaze.model_fit's straight ahead, scale and the head's place at the reference, per eye *(draft)* |
 
 ## What sources and the core hand on
 

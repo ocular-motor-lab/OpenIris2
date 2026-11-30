@@ -80,7 +80,7 @@ struct Row {
   Euler euler;
   Quaternion q;
   Vec3 position;
-  bool relative = false;  // the head in the world (head.sensor)
+  bool relative = false;  // the head in the world (oi.head.sensor)
   Euler rel;
   std::array<bool, 2> varjo{}, gaze{};
   std::array<double, 2> varjo_h{}, varjo_v{}, pupil{}, h{}, v{};
@@ -146,7 +146,7 @@ struct Collector {
 void simulated_headset(Tracker& t) {
   t.commands().invoke("source.varjo");
   REQUIRE(t.settings().set("source.varjo.input", std::string("simulated")).empty());
-  t.commands().invoke("pipeline.set", {{"frameset", Json::array()}, {"eye", {"pupil.centroid.approx", "pupil.centroid"}}});
+  t.commands().invoke("pipeline.set", {{"frameset", Json::array()}, {"eye", {"oi.pupil_approx.blob", "oi.pupil.centroid"}}});
 }
 
 /// A samples file's rows, keyed by its header.
@@ -289,7 +289,7 @@ TEST_CASE("varjo: the plugin gives the source, which gives the head and Varjo's 
   Tracker t;
   REQUIRE(SourceRegistry::instance().plugin_of("varjo") == "varjo");
   // No steps of its own (VARJO-SPEC 10): the source gives what came with each frame.
-  for (const auto& s : FrameSetStageRegistry::instance().all()) CHECK(s.name.find("varjo") == std::string::npos);
+  for (const auto& s : FrameSetStageRegistry::instance().all()) CHECK(s.id.find("varjo") == std::string::npos);
   t.commands().invoke("source.varjo");
   REQUIRE(t.source()->cameras().size() == 2);
   REQUIRE(t.source()->cameras()[0].width == 640);
@@ -395,7 +395,7 @@ TEST_CASE("varjo: the head step reads the head from the source; with synthetic e
   REQUIRE(t.load_profile("Varjo headset (simulated)").empty());
   REQUIRE(t.plugin_problems().empty());
   const Json listing = t.commands().invoke("pipeline.list");
-  CHECK(listing["steps"]["head.sensor"]["inputs"]["oi/head/tracker_pose"]["from"] == "source");
+  CHECK(listing["steps"]["oi.head.sensor"]["inputs"]["oi/head/tracker_pose"]["from"] == "source");
   // Synthetic eyes give no head: the head step still runs (everything it reads is optional), and
   // with no tracker, it gives no head.
   t.commands().invoke("source.synthetic");
@@ -409,8 +409,8 @@ TEST_CASE("varjo: the profiles load, the headset's and the simulated one", "[rea
     Tracker t;
     REQUIRE(t.load_profile(name).empty());
     const Json lists = t.step_lists();
-    CHECK(lists["calibration"].dump().find("head.reference") != std::string::npos);  // the head at rest
-    CHECK(lists["frameset"].dump().find("head.sensor") != std::string::npos);  // the head, from the source's pose
+    CHECK(lists["calibration"].dump().find("oi.head.reference_fit") != std::string::npos);  // the head at rest
+    CHECK(lists["frameset"].dump().find("oi.head.sensor") != std::string::npos);  // the head, from the source's pose
   }
   Tracker t;
   REQUIRE(t.load_profile("Varjo headset (simulated)").empty());
@@ -441,7 +441,7 @@ TEST_CASE("varjo: the calibration's one target takes the head's zero; the head i
   Collector c(t);
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 50; }, 10.0));
-  t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "one_point"}});
+  t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "one_point"}});
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 20.0));
   INFO(t.calibration_status().dump());
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
@@ -489,12 +489,12 @@ TEST_CASE("varjo: gaze stays relative to the head while the head moves", "[realt
   // eye images follows the eyes in the head, not the head.
   Tracker t;
   REQUIRE(t.load_profile("Varjo headset (simulated)").empty());
-  t.commands().invoke("settings.set", {{"path", "calibration.gaze.eye_model.settle"}, {"value", 0.3}});
-  t.commands().invoke("settings.set", {{"path", "calibration.gaze.eye_model.collect"}, {"value", 0.25}});
+  t.commands().invoke("settings.set", {{"path", "calibration.gaze.model_fit.settle"}, {"value", 0.3}});
+  t.commands().invoke("settings.set", {{"path", "calibration.gaze.model_fit.collect"}, {"value", 0.25}});
   Collector c(t);
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 10.0));
-  t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "grid"}});
+  t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "grid"}});
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 30.0));
   INFO(t.calibration_status().dump());
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
@@ -560,7 +560,7 @@ TEST_CASE("varjo: a recording gives the head and Varjo's gaze back, frame by fra
     const Json listing = t.commands().invoke("pipeline.list");
     REQUIRE(listing["order"][0] == "source");
     CHECK(listing["steps"]["source"]["component"] == "recording");
-    CHECK(listing["steps"]["head.sensor"]["inputs"]["oi/head/tracker_pose"]["from"] == "source");
+    CHECK(listing["steps"]["oi.head.sensor"]["inputs"]["oi/head/tracker_pose"]["from"] == "source");
   }
   const std::string out = t.commands().invoke("processing.run", Json::object()).at("folder").get<std::string>();
   REQUIRE(t.wait_until_finished(60.0 * time_scale()));

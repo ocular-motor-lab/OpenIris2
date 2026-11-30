@@ -1,4 +1,4 @@
-// Tracking the slip (PLUGINS-SPEC 8.12, UI-SPEC 5.6): the slip estimator (head.slip) works out where each
+// Tracking the slip (PLUGINS-SPEC 8.12, UI-SPEC 5.6): the slip estimator (oi.head.slip) works out where each
 // eye's center is in its image, which moves with the eye against the camera (a head drifting in front of a
 // desk's cameras, goggles slipping on the head) and not when the eye turns, and from it how far the head has
 // moved against its cameras; against the rendered eyes' truth.
@@ -47,7 +47,7 @@ void set(Tracker& t, const std::string& path, const Json& value) {
 namespace {
 
 /// Gaze against the rendered eyes' truth over `frames` frame sets after the latest one now: each
-/// frame's worst eye's error (deg, h or v), and the slip as head.slip gave it (oi/head/slip).
+/// frame's worst eye's error (deg, h or v), and the slip as oi.head.slip gave it (oi/head/slip).
 struct GazeAfter {
   std::vector<double> error;
   std::vector<double> left, up, roll, moved;
@@ -143,14 +143,14 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
     test::use_rig_of(t, RenderedEyeSource(where));  // the rig is the profile's: the setup's cameras and lights, by hand
     for (const int cam : {0, 1}) REQUIRE(oi::test::window_about_eye(t, where, cam));
     set(t, "source.rendered.frame_rate", 30.0);  // half the profile's: half the rendering, the same checks
-    (void)t.add_step("head.slip");  // the slip estimator, before the eyes, from the frames before (PLUGINS-SPEC 8.12 part 4)
+    (void)t.add_step("oi.head.slip");  // the slip estimator, before the eyes, from the frames before (PLUGINS-SPEC 8.12 part 4)
     // The desk is a head-fixed setup: its head step (PLUGINS-SPEC 8.12 part 4, decision 17). The
     // goggles, with no sensor, have none.
-    if (std::string(c.setup) == "desk") (void)t.add_step("head.fixed");
+    if (std::string(c.setup) == "desk") (void)t.add_step("oi.head.fixed");
     REQUIRE(t.plugin_problems().empty());
-    set(t, "calibration.gaze.eye_model.use_glints", c.glints);
-    set(t, "calibration.gaze.eye_model.settle", 0.4);
-    set(t, "calibration.gaze.eye_model.collect", 0.3);
+    set(t, "calibration.gaze.model_fit.use_glints", c.glints);
+    set(t, "calibration.gaze.model_fit.settle", 0.4);
+    set(t, "calibration.gaze.model_fit.collect", 0.3);
     set(t, "pipeline.head.slip.window", 1.0);  // the steady center over 1 s (2 by default): waited for below
     // As fast as the frames render, in their own time (tests/rendered_support.hpp).
     t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
@@ -167,7 +167,7 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
     // 0.08° with the vector, 0.09° on the desk (with no torsion measured, 0.42, 0.29 and 0.14°).
     const double swing = source->params().torsion;
     set(t, "source.rendered.torsion", 0.0);
-    t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "grid"}});
+    t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "grid"}});
     REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 120.0));
     REQUIRE(t.calibration_status()["result"]["ok"] == true);
     set(t, "source.rendered.torsion", swing);
@@ -207,7 +207,7 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
     const auto head_at = head_sample->read<out::HeadPosition>();
     const auto head_turned = head_sample->read<out::HeadAngles>();
     set(t, "pipeline.head.slip.range", 1.0);  // flagged beyond 1 mm
-    set(t, "calibration.gaze.eye_model.follow_head", false);
+    set(t, "calibration.gaze.model_fit.follow_head", false);
     const GazeAfter not_followed = gaze_after(t, *source, 40, 1.0);
     t.commands().invoke("tracking.stop");
 
@@ -259,7 +259,7 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
       }
       CHECK(cameras_on_head(on_world) == on_head);
     }
-    // The head (PLUGINS-SPEC 8.12 part 4): on the desk, head.fixed, where the calibration found it
+    // The head (PLUGINS-SPEC 8.12 part 4): on the desk, oi.head.fixed, where the calibration found it
     // (the move since is the slip, above); on the goggles, no head step and no sensor: no head.
     if (on_head) {
       CHECK_FALSE(head_at.good());

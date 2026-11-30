@@ -1,5 +1,5 @@
-// head.skin: how the head moved in the image, from the skin around each eye, for close-ups of the
-// eyes where no face is found (gaze.iris then takes the head's movement out of the iris's).
+// sam.head.skin: how the head moved in the image, from the skin around each eye, for close-ups of the
+// eyes where no face is found (sam.gaze.model_fit then takes the head's movement out of the iris's).
 //
 // Per view: the first frame (after tracking starts or a seek) gives the reference, the view's
 // region without the ellipse in its middle, where the eye's opening is (the eye moves there; the
@@ -19,13 +19,11 @@ namespace oi {
 
 class HeadSkinStage : public Stage {
  public:
-  [[nodiscard]] std::string name() const override { return "head.skin"; }
-
   void declare(Declarations& d) override {
     d.describe("Head, from the skin around the eye", "Head movement from the skin around each eye (close-ups)",
                "How the head moved in the image (or the camera), from the skin around each eye: for close-ups of the "
                "eyes, where there's no face to say where the head is. The eye's region without its middle, where the "
-               "eye's opening is, is followed from the first frame on; gaze from the iris (gaze.iris) then takes the "
+               "eye's opening is, is followed from the first frame on; gaze from the iris (sam.gaze.model_fit) then takes the "
                "head's movement out of the eye's. Set each eye's region around the eye, the eye in its middle, with "
                "some skin around it.",
                "Per view, the reference is the first frame after tracking starts or a seek: the view's region (a "
@@ -111,7 +109,7 @@ class HeadSkinStage : public Stage {
 };
 
 void register_skin_stage() {
-  StageRegistry::instance().add({"head.skin",
+  StageRegistry::instance().add({"head", "skin",
                                  "How the head moved in the image, from the skin around each eye: for close-ups of "
                                  "the eyes, with no face.",
                                  [] { return std::make_unique<HeadSkinStage>(); }});

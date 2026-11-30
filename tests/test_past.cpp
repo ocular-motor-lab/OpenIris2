@@ -14,6 +14,7 @@
 #include "openiris/pipeline.hpp"
 #include "openiris/settings.hpp"
 #include "openiris/tracker.hpp"
+#include "test_family.hpp"
 
 using namespace oi;
 
@@ -113,8 +114,7 @@ namespace {
 /// earlier sample's number, one less each step back, and how many there were.
 class PastProbe : public Stage {
  public:
-  explicit PastProbe(std::string name, double ms, bool from_setting) : name_(std::move(name)), ms_(ms), from_setting_(from_setting) {}
-  [[nodiscard]] std::string name() const override { return name_; }
+  PastProbe(double ms, bool from_setting) : ms_(ms), from_setting_(from_setting) {}
   void declare(Declarations& d) override {
     d.describe("Past probe (tests)", "For tests", "Reads its own earlier outputs.", "For tests.");
     out_ = d.provide<out::EyelidsOpening>("Its frame's number, in `upper`.");
@@ -152,7 +152,6 @@ class PastProbe : public Stage {
   }
 
  private:
-  std::string name_;
   double ms_;
   bool from_setting_;
   Out<out::EyelidsOpening> out_;
@@ -162,9 +161,10 @@ class PastProbe : public Stage {
 
 void register_probes() {
   static const bool done = [] {
-    StageRegistry::instance().add({"test.past_20ms", "", [] { return std::make_unique<PastProbe>("test.past_20ms", 20.0, false); }});
-    StageRegistry::instance().add({"test.past_none", "", [] { return std::make_unique<PastProbe>("test.past_none", 0.0, false); }});
-    StageRegistry::instance().add({"test.past_setting", "", [] { return std::make_unique<PastProbe>("test.past_setting", 10.0, true); }});
+    declare_test_family();
+    StageRegistry::instance().add({"test", "past_20ms", "", [] { return std::make_unique<PastProbe>(20.0, false); }});
+    StageRegistry::instance().add({"test", "past_none", "", [] { return std::make_unique<PastProbe>(0.0, false); }});
+    StageRegistry::instance().add({"test", "past_setting", "", [] { return std::make_unique<PastProbe>(10.0, true); }});
     return true;
   }();
   (void)done;
@@ -189,19 +189,19 @@ PastProbe::Seen run(const std::string& step) {
 
 TEST_CASE("past: a step reads its own outputs of the samples before, as far back as it declared") {
   // 20 ms at 1000 Hz: the 20 samples before this one, each its frame's number, one less each step.
-  const auto seen = run("test.past_20ms");
+  const auto seen = run("oi.test.past_20ms");
   CHECK(seen.wrong == 0);
   CHECK(seen.max_count == 20);
 }
 
 TEST_CASE("past: a step that declares no window sees none") {
-  const auto seen = run("test.past_none");
+  const auto seen = run("oi.test.past_none");
   CHECK(seen.wrong == 0);
   CHECK(seen.max_count == 0);
 }
 
 TEST_CASE("past: a step's window can come from one of its own settings, read at Start") {
-  const auto seen = run("test.past_setting");  // 10 ms
+  const auto seen = run("oi.test.past_setting");  // 10 ms
   CHECK(seen.wrong == 0);
   CHECK(seen.max_count == 10);
 }

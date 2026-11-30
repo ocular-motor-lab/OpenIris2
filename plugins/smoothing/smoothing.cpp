@@ -1,4 +1,4 @@
-// "gaze.smooth": each eye's angles in the head averaged over the samples within ±window of each one, a
+// "smoothing.gaze.smooth": each eye's angles in the head averaged over the samples within ±window of each one, a
 // zero-phase moving average. The first step that reads ahead (PLUGINS-SPEC 23.3): it declares how
 // far back and ahead it reads (one setting, both sides), and the core runs it that far behind the
 // live path, beside it, handing it the samples before and after (ViewContext::past, ahead).
@@ -18,8 +18,6 @@ namespace {
 
 class GazeSmooth : public Stage {
  public:
-  [[nodiscard]] std::string name() const override { return "gaze.smooth"; }
-
   void declare(Declarations& d) override {
     d.describe("Smoothed gaze", "Eye angles averaged around each sample: zero phase",
                "Each eye's angles in the head, horizontal and vertical, averaged over the samples just before and just after each one: less noise, "
@@ -89,7 +87,7 @@ class GazeSmooth : public Stage {
 
 void register_smoothing_steps() {
   StageRegistry::instance().add(
-      {"gaze.smooth", "Eye angles averaged around each sample: zero phase", [] { return std::make_unique<GazeSmooth>(); }});
+      {"gaze", "smooth", "Eye angles averaged around each sample: zero phase", [] { return std::make_unique<GazeSmooth>(); }});
 }
 
 }  // namespace oi

@@ -3,7 +3,7 @@
 
 namespace oi {
 
-/// Registers "saccades.velocity" and "blinks.status", both run by default (a profile that names no
+/// Registers "events.saccades.velocity" and "events.blinks.status", both run by default (a profile that names no
 /// analysis runs them).
 void register_event_analysis();
 

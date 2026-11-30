@@ -34,6 +34,7 @@
 #include "openiris/rig.hpp"
 #include "openiris/synthetic.hpp"
 #include "openiris/tracker.hpp"
+#include "test_family.hpp"
 
 using namespace oi;
 namespace fs = std::filesystem;
@@ -46,7 +47,7 @@ const fs::path kGolden = fs::path(OPENIRIS_SOURCE_DIR) / "tests" / "data" / "gol
 const std::vector<std::string> kVarying = {"latency"};
 
 // The analysis components' events: their messages are data. (Core events name folders and times.)
-const std::vector<std::string> kAnalysisSources = {"saccades.velocity", "blinks.status"};
+const std::vector<std::string> kAnalysisSources = {"events.saccades.velocity", "events.blinks.status"};
 
 double time_scale() {
   const char* s = std::getenv("OI_TEST_TIME_SCALE");
@@ -282,7 +283,7 @@ fs::path write_fixed_session(const fs::path& data) {
   Model model;
   model.id = "oi/model/eye";
   model.source = "loaded";
-  model.by = "gaze.eye_model";
+  model.by = "oi.gaze.model_fit";
   model.values = eye;
   // Its calibration record, named in the sidecar with its hash (PLUGINS-SPEC 8.7).
   const std::string record = calibration_record_text(Json::object(), Json::array(), StoreContents{{model}, {}});
@@ -312,7 +313,7 @@ TEST_CASE("processing a fixed recording gives the same samples and events as bef
     t.settings().set("recording.folder", data.string());
     // The synthetic eyes' smooth movement reaches about 70°/s: above the default (30°/s), below
     // their saccades.
-    t.settings().set("analysis.saccades.velocity.threshold", 100.0);
+    t.settings().set("analysis.events.saccades.velocity.threshold", 100.0);
     out = t.commands().invoke("processing.run", {{"path", session.string()}, {"name", "proc"}}).at("folder").get<std::string>();
     REQUIRE(t.wait_until_finished(60.0 * time_scale()));
     t.commands().invoke("tracking.stop");
@@ -367,7 +368,6 @@ std::atomic<int> resets{0};
 std::atomic<int> jumps_seen{0};
 class CountResets : public Analysis {
  public:
-  [[nodiscard]] std::string name() const override { return "test.count_resets"; }
   void declare(Declarations& d) override { d.describe("Count resets (tests)", "For tests", "Counts.", "Counts resets and jumps."); }
   void reset() override { ++resets; }
   void process(const SampleBlock& s, const SettingsSnapshot&, std::vector<AnalysisEvent>&) override {
@@ -378,7 +378,8 @@ class CountResets : public Analysis {
 
 TEST_CASE("a seek is a jump in the samples: the sample says so, and steps start afresh") {
   static const bool added = [] {
-    AnalysisRegistry::instance().add({"test.count_resets", "Counts resets (tests).", [] { return std::make_unique<CountResets>(); }});
+    declare_test_family();
+    AnalysisRegistry::instance().add({"test", "count_resets", "Counts resets (tests).", [] { return std::make_unique<CountResets>(); }});
     return true;
   }();
   (void)added;
@@ -387,7 +388,7 @@ TEST_CASE("a seek is a jump in the samples: the sample says so, and steps start 
   const fs::path session = write_fixed_session(data);
   {
     Tracker t;
-    t.set_analysis(Json::array({"test.count_resets"}));
+    t.set_analysis(Json::array({"oi.test.count_resets"}));
     std::atomic<std::int64_t> position{-1};
     t.on_sample([&](const SampleRef& s) { position = s->info.source_position; });
     t.commands().invoke("playback.open", {{"path", session.string()}, {"loop", false}});

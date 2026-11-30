@@ -5,7 +5,7 @@
 oi_add_plugin(smoothing
   TITLE "Smoothed gaze"
   DESCRIPTION "Gaze averaged over the samples just before and after each one: zero phase, a few ms late"
-  GIVES gaze.smooth
+  GIVES smoothing.gaze.smooth
   ENTRY plugin.cpp
   SOURCES smoothing.cpp
   INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}

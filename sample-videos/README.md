@@ -19,7 +19,7 @@ ffmpeg -i JorgeLeft.avi -vf "format=gray,tpad=start=1:start_mode=clone" -frames:
 
 `Jorge-iPhone.MOV` is 20 seconds of the whole face, filmed with an iPhone (1920×1080, 30 fps, about
 39 MB), the same file as in the [OpenIris](https://github.com/ocular-motor-lab/OpenIris) repository.
-It is the sample for the webcam plugin (`face.mediapipe` and the eye regions cut from its mesh).
+It is the sample for the webcam plugin (`webcam.face.mediapipe` and the eye regions cut from its mesh).
 
 Their cameras are calibrated by the iris ([PLUGINS-SPEC 8.14](../docs/spec/PLUGINS-SPEC.md#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft)
 (d)), once, 2026-11-22, and the demo's source gives that as their rig (the files say nothing of their

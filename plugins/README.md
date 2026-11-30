@@ -13,14 +13,14 @@ itself: `openiris2 --describe`.
 
 | Plugin | Gives | Needs |
 |---|---|---|
-| [`dpi`](dpi/README.md) | `dpi.p4` and `dpi.center` (eye stages, with the core's `glints.blob`, which is P1, and `pupil.centroid`), `gaze.dpi` (calibration, the 3D eye model with P1 and P4): dual Purkinje imaging, Ryan Ressmeyer's method, with its own outputs (`dpi/p4`, `dpi/p4_predicted`, `dpi/p4_p1`) and profiles | nothing beyond the core |
-| [`events`](events/README.md) | `saccades.velocity` and `blinks.status` (analysis): saccades and blinks, live, as events; the default analysis | nothing beyond the core |
+| [`dpi`](dpi/README.md) | `dpi.p4.blob` and `dpi.eye.center` (eye stages, with the core's `oi.glints.blob`, which is P1, and `oi.pupil.centroid`), `dpi.gaze.model_fit` (calibration, the 3D eye model with P1 and P4): dual Purkinje imaging, Ryan Ressmeyer's method, with its own outputs (`dpi/p4`, `dpi/p4_predicted`, `dpi/p4_p1`) and profiles | nothing beyond the core |
+| [`events`](events/README.md) | `events.saccades.velocity` and `events.blinks.status` (analysis): saccades and blinks, live, as events; the default analysis | nothing beyond the core |
 | [`omlab`](omlab/README.md) | the `omlab` file reader: OMLab Mobile's recordings played in place of the cameras and reprocessed, with ARKit's gaze (`oi/eye/reference`), the demos' targets (`oi/target`) and the plugin's own outputs (`omlab/blend_shapes`, `omlab/look_at`) given with each frame | OpenCV's `videoio` module |
-| [`sam`](sam/README.md) | `iris.sam` (eye stage) and `gaze.iris` (calibration): the iris in videos of eyes in visible light with SAM 2.1, and rough angles from it; slow, for files | ONNX Runtime, OpenCV, SAM 2.1's model files (made with `export_onnx.py`, not in the repository) |
-| [`smoothing`](smoothing/README.md) | `gaze.smooth` (eye step): each eye's gaze averaged over the samples just before and after each one, zero phase, a few ms late; the first step that reads ahead, with its own output (`smoothing/gaze`) | nothing beyond the core |
+| [`sam`](sam/README.md) | `sam.iris.segment` (eye stage) and `sam.gaze.model_fit` (calibration): the iris in videos of eyes in visible light with SAM 2.1, and rough angles from it; slow, for files | ONNX Runtime, OpenCV, SAM 2.1's model files (made with `export_onnx.py`, not in the repository) |
+| [`smoothing`](smoothing/README.md) | `smoothing.gaze.smooth` (eye step): each eye's gaze averaged over the samples just before and after each one, zero phase, a few ms late; the first step that reads ahead, with its own output (`smoothing/gaze`) | nothing beyond the core |
 | [`spinnaker`](spinnaker/README.md) | the `spinnaker` source (Teledyne cameras), `openiris2-spinnaker` | Teledyne's Spinnaker SDK |
 | [`varjo`](varjo/README.md) | the `varjo` source (a Varjo headset's eye cameras, or a simulated headset), which also gives the head's pose with each frame and Varjo's own gaze, with the plugin's own outputs (`varjo/eye`, `varjo/pupil`) | Varjo's Native SDK for a real headset (Windows); nothing for the simulated one |
-| [`webcam`](webcam/README.md) | everything for a camera that sees the face: MediaPipe's `face.mediapipe` and `eyes.mediapipe` (frame-set stages) and `iris.mediapipe` (eye stage); SaccadeJS's `eyes.saccadejs` (frame-set stage) and `gaze.embedding` (calibration), webcam gaze on the screen | OpenCV's `dnn` and `calib3d` modules; ONNX Runtime for SaccadeJS's part |
+| [`webcam`](webcam/README.md) | everything for a camera that sees the face: MediaPipe's `webcam.face.mediapipe` and `webcam.eyes.mediapipe` (frame-set stages) and `webcam.iris.mediapipe` (eye stage); SaccadeJS's `webcam.eyes.saccadejs` (frame-set stage) and `webcam.gaze.model_fit` (calibration), webcam gaze on the screen | OpenCV's `dnn` and `calib3d` modules; ONNX Runtime for SaccadeJS's part |
 
 The core keeps the engine, the sources that play files and test (synthetic eyes, video files,
 recordings) and webcams, and one infrared path that tracks, calibrates and measures torsion: the
@@ -42,7 +42,7 @@ A folder with a `CMakeLists.txt`, added to the list in [CMakeLists.txt](CMakeLis
 oi_add_plugin(myplugin
   TITLE "My pupil finder"           # for people, in Settings, Plugins
   DESCRIPTION "What it does, in one line"
-  GIVES pupil.mine                  # the IDs of what it registers (a test checks them)
+  GIVES myplugin.pupil.mine         # the IDs of what it registers (a test checks them)
   ON_AT_FIRST                       # on until someone turns it off; leave out: off until turned on
   ENTRY plugin.cpp                  # the file with OI_PLUGIN
   SOURCES my_stage.cpp              # its code
@@ -54,16 +54,26 @@ oi_add_plugin(myplugin
 The title, line, what it gives and whether it's on at first are known to the core without opening
 the module, so a plugin that's off is listed but never loaded; its module's file is named after
 it. Then one registration, in `plugin.cpp`, which registers its components exactly as the core does:
+each with its **family** (the function of the tracker it does: `pupil`, `glints`, `gaze`) and its
+**method**, from which the core composes its ID with the plugin's name first, `myplugin.pupil.mine`
+([PLUGINS-SPEC 25](../docs/spec/PLUGINS-SPEC.md#25-names)):
 
 ```cpp
 #include "openiris/plugin.hpp"
 #include "openiris/pipeline.hpp"
 
 OI_PLUGIN(myplugin, OI_CORE_VERSION, OI_PLUGIN_DESCRIPTION) {  // the DESCRIPTION above
-  oi::StageRegistry::instance().add({"pupil.mine", "My pupil stage.",
+  oi::StageRegistry::instance().add({"pupil", "mine", "My pupil stage.",       // myplugin.pupil.mine
                                      [] { return std::make_unique<MyPupilStage>(); }});
 }
 ```
+
+A family the core doesn't have is declared first, in the same body, with what it does in words
+(`oi::declare_family({"p4", "find the reflection from the back of the lens", {}}, plugin);`): a
+family is declared once, and a plugin may not be named like one. A plugin's only component of a
+family may have no method (`{"cameras", ""}` is `myplugin.cameras`). A component whose name does not
+follow this, or that declares a setting outside its own address, is refused when the plugin loads,
+with the reason in the log and in Settings, Plugins.
 
 A plugin can register sources (`SourceRegistry`), frame-set and eye stages (`FrameSetStageRegistry`,
 `StageRegistry`), calibrations (`CalibrationRegistry`) and analysis (`AnalysisRegistry`);
@@ -75,7 +85,9 @@ with one already registered refuses the module
 ([PLUGINS-SPEC 18.10](../docs/spec/PLUGINS-SPEC.md#1810-output-definitions-load-with-their-module)).
 A stage names no slot: a profile uses it as a step, connected by what it reads and produces
 ([PLUGINS-SPEC 18](../docs/spec/PLUGINS-SPEC.md#18-steps-and-connections)), and its own
-settings are named after the step (`d.prefix()`: `pipeline.pupil.mine.`). Its models go in
+settings are under the step's address (`d.prefix()`: `pipeline.myplugin.pupil.mine.`; the core's
+own leave `oi` out: `pipeline.pupil.centroid.`); a setting its family shares it reads from the
+family's record (`oi::shared_eye_setting<double>(d.settings(), "pupil", "threshold")`). Its models go in
 `models/<plugin>/`, found with `model_folders()`. Its log lines use its stage's or source's ID as
 their source.
 

@@ -112,11 +112,11 @@ std::string record_session(const fs::path& data) {
   test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   t.settings().set("source.synthetic.frame_rate", 250.0);
   t.settings().set("recording.folder", data.string());
-  t.settings().set("calibration.gaze.eye_model.settle", 0.1);
-  t.settings().set("calibration.gaze.eye_model.collect", 0.2);
+  t.settings().set("calibration.gaze.model_fit.settle", 0.1);
+  t.settings().set("calibration.gaze.model_fit.collect", 0.2);
   t.commands().invoke("tracking.start");
   // Calibrated first: nothing changes a model while recording (PLUGINS-SPEC 8.7, decision 2).
-  t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "one_point"}});
+  t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "one_point"}});
   REQUIRE(wait_for([&] { return t.models().get("oi/model/eye") != nullptr && !t.calibration_status().value("active", true); }, 10.0));
   const std::string folder = t.commands().invoke("recording.start", {{"name", "orig"}}).at("folder").get<std::string>();
   REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > 60; }, 5.0));
@@ -249,11 +249,11 @@ TEST_CASE("playback: a recording keeps the models it started with, for every fra
   for (const auto& m : session.initial.models) {
     if (m.id == "oi/model/eye") {
       eye = true;
-      CHECK(m.by.rfind("gaze.eye_model", 0) == 0);
+      CHECK(m.by.rfind("oi.gaze.model_fit", 0) == 0);
     }
   }
   CHECK(eye);
-  CHECK(session.model_fitters() == std::vector<std::string>{"gaze.eye_model"});
+  CHECK(session.model_fitters() == std::vector<std::string>{"oi.gaze.model_fit"});
   // The messages to replay, at their frames.
   std::set<std::string> messages;
   for (const auto& e : session.events) messages.insert(e.event.message);
@@ -280,8 +280,8 @@ TEST_CASE("reprocessing a recording with another stage: a complete new session, 
   // Its model is the recording's: the one it started with.
   CHECK(t.models().get("oi/model/eye"));
   // A different stage: no glints; and a step that gives the eyelids (a new output).
-  t.remove_step("glints.blob");
-  (void)t.add_step("eyelids.edges");
+  t.remove_step("oi.glints.blob");
+  (void)t.add_step("oi.eyelids.edges");
   REQUIRE(t.plugin_problems().empty());
 
   const std::string out = t.commands().invoke("processing.run", Json::object()).at("folder").get<std::string>();
@@ -378,8 +378,8 @@ TEST_CASE("replaying a recording as recorded gives its own stages and settings b
     Tracker t;
     t.settings().set("source.synthetic.frame_rate", 250.0);
     t.settings().set("recording.folder", data.string());
-    t.remove_step("glints.blob");  // recorded without glints
-    t.settings().set("pipeline.pupil.angles", std::int64_t{16});
+    t.remove_step("oi.glints.blob");  // recorded without glints
+    t.settings().set("pipeline.pupil.centroid.angles", std::int64_t{16});
     t.commands().invoke("tracking.start");
     folder = t.commands().invoke("recording.start", {{"name", "r"}}).at("folder").get<std::string>();
     REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > 100; }, 5.0));
@@ -401,7 +401,7 @@ TEST_CASE("replaying a recording as recorded gives its own stages and settings b
   t.load_profile(kAsRecordedProfile);
   CHECK(t.current_profile() == kAsRecordedProfile);
   CHECK(t.pipeline_config().value("glints", "") == "");
-  CHECK(t.settings().to_json()["pipeline.pupil.angles"] == 16);
+  CHECK(t.settings().to_json()["pipeline.pupil.centroid.angles"] == 16);
   CHECK(t.playback()["kind"] == "recording");  // the file still plays
   REQUIRE_THROWS_AS(t.save_profile(kAsRecordedProfile), CommandError);
 
@@ -558,22 +558,22 @@ TEST_CASE("a recording's text files have one version, in the sidecar, and every 
 
 TEST_CASE("a calibration that can't use the recording's calibration doesn't run", "[realtime]") {
   const fs::path data = temp_folder("pb-compat");
-  const std::string folder = record_session(data);  // calibrated with gaze.eye_model
+  const std::string folder = record_session(data);  // calibrated with oi.gaze.model_fit
   Tracker t;
   t.commands().invoke("playback.open", {{"path", folder}});
   REQUIRE(t.plugin_problems().empty());
-  // gaze.pupil makes the gaze angles too, but can't use the recording's eye model.
-  t.set_calibration(Json::array({"gaze.pupil"}));
+  // oi.gaze.pupil_fit makes the gaze angles too, but can't use the recording's eye model.
+  t.set_calibration(Json::array({"oi.gaze.pupil_fit"}));
   const auto problems = t.plugin_problems();
   REQUIRE(problems.size() == 1);
-  CHECK(problems[0].find("gaze.pupil makes oi/eye/angles") != std::string::npos);
-  CHECK(problems[0].find("use gaze.eye_model") != std::string::npos);
+  CHECK(problems[0].find("oi.gaze.pupil_fit makes oi/eye/angles") != std::string::npos);
+  CHECK(problems[0].find("use oi.gaze.model_fit") != std::string::npos);
   REQUIRE_THROWS(t.start(Pacing::AsFastAsPossible));
   // Without it (no calibrated gaze, so no saccades: they read it), it runs.
   t.set_calibration(Json::array());
-  t.set_analysis(Json::array({"blinks.status"}));
+  t.set_analysis(Json::array({"events.blinks.status"}));
   CHECK(t.plugin_problems().empty());
-  t.set_analysis(Json::array({"saccades.velocity", "blinks.status"}));
+  t.set_analysis(Json::array({"events.saccades.velocity", "events.blinks.status"}));
   remove_folder(data);
 }
 
@@ -1085,14 +1085,14 @@ TEST_CASE("a source's own outputs: the step \"source\", read by a step, recorded
     // Every source is a step: it gives the cameras' model (PLUGINS-SPEC 8.14), and this one more.
     CHECK(t.commands().invoke("pipeline.list")["order"][0] == "source");
     t.use_source(std::make_unique<HeadGivingSource>());
-    t.commands().invoke("pipeline.set", {{"frameset", {"head.sensor"}}});
-    t.set_analysis(Json::array({"blinks.status"}));  // no gaze calibration: no saccades (PLUGINS-SPEC 7)
+    t.commands().invoke("pipeline.set", {{"frameset", {"oi.head.sensor"}}});
+    t.set_analysis(Json::array({"events.blinks.status"}));  // no gaze calibration: no saccades (PLUGINS-SPEC 7)
     INFO(Json(t.plugin_problems()).dump());
     REQUIRE(t.plugin_problems().empty());
     const Json listing = t.commands().invoke("pipeline.list");
     REQUIRE(listing["order"][0] == "source");
     CHECK(listing["steps"]["source"]["list"] == "source");
-    CHECK(listing["steps"]["head.sensor"]["inputs"]["oi/head/tracker_pose"]["from"] == "source");
+    CHECK(listing["steps"]["oi.head.sensor"]["inputs"]["oi/head/tracker_pose"]["from"] == "source");
     bool described = false;
     const Json contract = t.commands().invoke("source.describe");
     for (const auto& o : contract["outputs"]) described = described || o["id"] == "oi/head/tracker_pose";
@@ -1119,11 +1119,11 @@ TEST_CASE("a source's own outputs: the step \"source\", read by a step, recorded
   Tracker t;
   t.settings().set("recording.folder", data.string());
   t.commands().invoke("playback.open", {{"path", folder}});
-  t.commands().invoke("pipeline.set", {{"frameset", {"head.sensor"}}});
-  t.set_analysis(Json::array({"blinks.status"}));  // no gaze calibration: no saccades (PLUGINS-SPEC 7)
+  t.commands().invoke("pipeline.set", {{"frameset", {"oi.head.sensor"}}});
+  t.set_analysis(Json::array({"events.blinks.status"}));  // no gaze calibration: no saccades (PLUGINS-SPEC 7)
   INFO(Json(t.plugin_problems()).dump());
   REQUIRE(t.plugin_problems().empty());
-  REQUIRE(t.commands().invoke("pipeline.list")["steps"]["head.sensor"]["inputs"]["oi/head/tracker_pose"]["from"] == "source");
+  REQUIRE(t.commands().invoke("pipeline.list")["steps"]["oi.head.sensor"]["inputs"]["oi/head/tracker_pose"]["from"] == "source");
   const std::string out = t.commands().invoke("processing.run", Json::object()).at("folder").get<std::string>();
   REQUIRE(t.wait_until_finished(30.0 * time_scale()));
   t.commands().invoke("tracking.stop");
@@ -1254,12 +1254,12 @@ TEST_CASE("one target on a recording, playing or paused, held for every frame, t
 
   Tracker t;
   t.settings().set("recording.folder", data.string());
-  t.settings().set("calibration.gaze.eye_model.settle", 0.1);
-  t.settings().set("calibration.gaze.eye_model.collect", 0.2);
+  t.settings().set("calibration.gaze.model_fit.settle", 0.1);
+  t.settings().set("calibration.gaze.model_fit.collect", 0.2);
   t.commands().invoke("playback.open", {{"path", folder}});
   t.commands().invoke("tracking.start");
   // One target while it plays: the next frame, no target shown.
-  t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "one_point"}});
+  t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "one_point"}});
   REQUIRE(wait_for([&] { return !t.calibration_status().value("active", true); }, 10.0));
   CHECK(t.calibration_status()["result"]["samples"] == 1);
   t.commands().invoke("playback.pause");
@@ -1272,7 +1272,7 @@ TEST_CASE("one target on a recording, playing or paused, held for every frame, t
   t.commands().invoke("models.reset", {{"id", "oi/model/eye"}});
   REQUIRE_FALSE(t.models().get("oi/model/eye"));
   // Paused: the frame on screen.
-  t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "one_point"}});
+  t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "one_point"}});
   REQUIRE(wait_for([&] { return !t.calibration_status().value("active", true); }, 10.0));
   INFO(t.calibration_status().dump());
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
@@ -1343,7 +1343,7 @@ TEST_CASE("N targets on a recording's fixations: each target typed in where the 
     return s && s->info.source_position == 0;
   }, 5.0));
   // The grid on a file: its frames from the one shown run through, and the fixations found in them.
-  const Json started = t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "grid"}});
+  const Json started = t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "grid"}});
   CHECK(started["fixations"] == true);
   REQUIRE(wait_for([&] { return t.calibration_status().value("phase", "") == "typing"; }, 60.0 * time_scale()));
   REQUIRE(t.wait_until_finished(10.0 * time_scale()));  // the window's run ends by itself
@@ -1405,7 +1405,7 @@ TEST_CASE("one target over a stretch of a recording: every frame of it, the subj
   t.settings().set("recording.folder", data.string());
   t.commands().invoke("playback.open", {{"path", folder}});
   const Json started = t.commands().invoke(
-      "calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "one_point"}, {"window", Json::array({20, 59})}});
+      "calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "one_point"}, {"window", Json::array({20, 59})}});
   CHECK(started["stretch"] == true);
   REQUIRE(wait_for([&] { return !t.calibration_status().value("active", true); }, 30.0 * time_scale()));
   const Json result = t.calibration_status()["result"];
@@ -1421,7 +1421,7 @@ TEST_CASE("one target over a stretch of a recording: every frame of it, the subj
   CHECK(frames["rows"].size() == 40);
   for (const auto& row : frames["rows"]) CHECK(row[2] == 0);  // each the one target
   // Without a window, one target still takes the next frame; a window needs both ends.
-  CHECK_THROWS_AS(t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "one_point"},
+  CHECK_THROWS_AS(t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "one_point"},
                                                            {"window", Json::array({20})}}),
                   CommandError);
   remove_folder(data);

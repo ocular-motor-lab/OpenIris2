@@ -4,8 +4,8 @@
   "kind": "measure",
   "scope": "frame",
   "status": "draft",
-  "user": "The head's pose relative to the camera that sees the face (a webcam): yaw 0 facing the camera, its position from the camera. The head step (head.sensor) turns it into the head in the world, through where the rig says the camera is.",
-  "developer": "PLUGINS-SPEC 8.5, 8.12 part 3. SPEC 9.2's axes with the camera at the origin and x from the head toward the camera: the head at x = -distance, yaw 0 facing the camera (euler.hpp). From face.mediapipe: the face's angles, and the nose's place from the face's size and the field of view.",
+  "user": "The head's pose relative to the camera that sees the face (a webcam): yaw 0 facing the camera, its position from the camera. The head step (oi.head.sensor) turns it into the head in the world, through where the rig says the camera is.",
+  "developer": "PLUGINS-SPEC 8.5, 8.12 part 3. SPEC 9.2's axes with the camera at the origin and x from the head toward the camera: the head at x = -distance, yaw 0 facing the camera (euler.hpp). From webcam.face.mediapipe: the face's angles, and the nose's place from the face's size and the field of view.",
   "fields": [
     {
       "id": "quaternion",

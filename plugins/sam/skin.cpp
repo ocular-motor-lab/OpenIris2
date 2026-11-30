@@ -1,5 +1,5 @@
 // The skin around an eye, found again frame after frame: how the head (or the camera) moved in the
-// image near the eye, without the eye's own movement, for head.skin. Lucas-Kanade alignment of a
+// image near the eye, without the eye's own movement, for sam.head.skin. Lucas-Kanade alignment of a
 // similarity on a patch with a hole for the eye's opening, inverse compositional (Baker and
 // Matthews, "Lucas-Kanade 20 years on", 2004), coarse to fine. No network here.
 #include <algorithm>

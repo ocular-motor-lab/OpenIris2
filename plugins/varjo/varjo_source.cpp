@@ -122,7 +122,7 @@ class VarjoSource : public FrameSource {
                "(VARJO-SPEC 3, 9, 10).");
     pose_ = d.provide<out::HeadTrackerPose>(
         "The headset's orientation and position (mm) in Varjo's tracking space, with each frame: the head step "
-        "(head.sensor) gives the head in the world from it.");
+        "(oi.head.sensor) gives the head in the world from it.");
     gives_gaze_ = get_bool(gaze_, true);
     if (gives_gaze_) {
       gaze_out_ = d.provide<out::varjo::Eye>("Each eye's line of sight, as Varjo measures it.");

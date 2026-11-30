@@ -29,6 +29,7 @@
 #include "openiris/pipeline.hpp"
 #include "openiris/settings.hpp"
 #include "openiris/tracker.hpp"
+#include "test_family.hpp"
 
 using namespace oi;
 namespace fs = std::filesystem;
@@ -126,7 +127,6 @@ Seen& seen() {
 /// The live path's: its frame's number (oi/iris/size's diameter), for the steps after it to read.
 class FrameProbe : public Stage {
  public:
-  [[nodiscard]] std::string name() const override { return "test.frame"; }
   void declare(Declarations& d) override {
     d.describe("Frame probe (tests)", "For tests", "Its frame's number.", "For tests.");
     out_ = d.provide<out::IrisSize>("Its frame's number, as the diameter.");
@@ -145,9 +145,8 @@ class FrameProbe : public Stage {
 /// opening_deg 1 when the lookahead was).
 class AheadProbe : public Stage {
  public:
-  AheadProbe(std::string name, double past_ms, double ahead_ms, double reprocessing_ms = 0)
-      : name_(std::move(name)), past_ms_(past_ms), ahead_ms_(ahead_ms), reprocessing_ms_(reprocessing_ms) {}
-  [[nodiscard]] std::string name() const override { return name_; }
+  AheadProbe(double past_ms, double ahead_ms, double reprocessing_ms = 0)
+      : past_ms_(past_ms), ahead_ms_(ahead_ms), reprocessing_ms_(reprocessing_ms) {}
   void declare(Declarations& d) override {
     d.describe("Ahead probe (tests)", "For tests", "Sums the frame numbers around each sample.", "For tests.");
     in_ = d.require<out::IrisSize>("The frame numbers.");
@@ -189,7 +188,6 @@ class AheadProbe : public Stage {
   }
 
  private:
-  std::string name_;
   double past_ms_, ahead_ms_, reprocessing_ms_;
   In<out::IrisSize> in_;
   Out<out::EyelidsOpening> out_;
@@ -199,7 +197,6 @@ class AheadProbe : public Stage {
 /// window that don't have test.ahead's outputs yet (none should).
 class Ahead2Probe : public Stage {
  public:
-  [[nodiscard]] std::string name() const override { return "test.ahead2"; }
   void declare(Declarations& d) override {
     d.describe("Ahead probe 2 (tests)", "For tests", "Reads another lookahead's outputs ahead.", "For tests.");
     in_ = d.require<out::EyelidsOpening>("test.ahead's sums.");
@@ -231,7 +228,6 @@ class Ahead2Probe : public Stage {
 /// A step of the live path that reads test.ahead's outputs: refused.
 class LiveReader : public Stage {
  public:
-  [[nodiscard]] std::string name() const override { return "test.live_reader"; }
   void declare(Declarations& d) override {
     d.describe("Live reader (tests)", "For tests", "Wants a delayed output.", "For tests.");
     in_ = d.require<out::EyelidsOpening>("What test.ahead gives later.");
@@ -245,7 +241,6 @@ class LiveReader : public Stage {
 /// A step that reads ahead and the image: refused (the frames are gone when it runs).
 class ImageAhead : public Stage {
  public:
-  [[nodiscard]] std::string name() const override { return "test.image_ahead"; }
   void declare(Declarations& d) override {
     d.describe("Image ahead (tests)", "For tests", "Reads ahead and the image.", "For tests.");
     (void)d.require<out::Image>("The eye's image.");
@@ -261,13 +256,14 @@ class ImageAhead : public Stage {
 void register_probes() {
   static const bool done = [] {
     auto& r = StageRegistry::instance();
-    r.add({"test.frame", "", [] { return std::make_unique<FrameProbe>(); }});
-    r.add({"test.ahead", "", [] { return std::make_unique<AheadProbe>("test.ahead", 10, 10); }});
-    r.add({"test.ahead20", "", [] { return std::make_unique<AheadProbe>("test.ahead20", 20, 20); }});
-    r.add({"test.ahead_long", "", [] { return std::make_unique<AheadProbe>("test.ahead_long", 0, 8, 40); }});
-    r.add({"test.ahead2", "", [] { return std::make_unique<Ahead2Probe>(); }});
-    r.add({"test.live_reader", "", [] { return std::make_unique<LiveReader>(); }});
-    r.add({"test.image_ahead", "", [] { return std::make_unique<ImageAhead>(); }});
+    declare_test_family();
+    r.add({"test", "frame", "", [] { return std::make_unique<FrameProbe>(); }});
+    r.add({"test", "ahead", "", [] { return std::make_unique<AheadProbe>(10, 10); }});
+    r.add({"test", "ahead20", "", [] { return std::make_unique<AheadProbe>(20, 20); }});
+    r.add({"test", "ahead_long", "", [] { return std::make_unique<AheadProbe>(0, 8, 40); }});
+    r.add({"test", "ahead2", "", [] { return std::make_unique<Ahead2Probe>(); }});
+    r.add({"test", "live_reader", "", [] { return std::make_unique<LiveReader>(); }});
+    r.add({"test", "image_ahead", "", [] { return std::make_unique<ImageAhead>(); }});
     return true;
   }();
   (void)done;
@@ -351,19 +347,19 @@ TEST_CASE("lookahead: each step runs at its delay, and each consumer gets the sa
   Settings settings;
   // A live step, test.ahead (10 ms) and test.ahead2 (5 ms more, reading test.ahead's outputs).
   FrameProbe frame;
-  AheadProbe first("test.ahead", 10, 10);
+  AheadProbe first(10, 10);
   Ahead2Probe second;
-  Declarations d0(settings, "test.", "test.frame", 0);
+  Declarations d0(settings, "test.", "oi.test.frame", 0);
   frame.declare(d0);
-  Declarations d1(settings, "test.", "test.ahead", 1);
+  Declarations d1(settings, "test.", "oi.test.ahead", 1);
   first.declare(d1);
-  Declarations d2(settings, "test.", "test.ahead2", 2);
+  Declarations d2(settings, "test.", "oi.test.ahead2", 2);
   second.declare(d2);
   const auto layout = SampleLayout::build({d0.take(), d1.take(), d2.take()}, {Eye::Left});
   REQUIRE(layout->ahead_count() == 2);
   SamplePool pool(layout, 256);
   Lookaheads ahead;
-  ahead.configure({{"test.ahead", 0, {&first}, 0.010, 0.010, 0.010}, {"test.ahead2", 1, {&second}, 0.0, 0.005, 0.015}}, 64,
+  ahead.configure({{"oi.test.ahead", 0, {&first}, 0.010, 0.010, 0.010}, {"oi.test.ahead2", 1, {&second}, 0.0, 0.005, 0.015}}, 64,
                   0.001);
   std::vector<std::uint64_t> early, late;  // frames, as each consumer got them
   std::vector<bool> early_had_second;
@@ -405,23 +401,23 @@ TEST_CASE("lookahead: the step runs beside the live path, its outputs a lookahea
   seen().forget();
   Tracker t;
   t.settings().set("source.synthetic.frame_rate", 1000.0);
-  t.add_step("test.frame");
-  t.add_step("test.ahead");
-  t.add_step("test.ahead2");
+  t.add_step("oi.test.frame");
+  t.add_step("oi.test.ahead");
+  t.add_step("oi.test.ahead2");
   REQUIRE(t.plugin_problems().empty());
   // Its windows and delays, as the Data pipeline shows them: the delay goes along connections.
   const auto windows = t.ahead_windows(*t.settings().snapshot(), false);
   REQUIRE(windows.size() == 2);
-  CHECK(windows[0].step == "test.ahead");
+  CHECK(windows[0].step == "oi.test.ahead");
   CHECK(windows[0].past_ms == 10.0);
   CHECK(windows[0].lookahead_ms == 10.0);
   CHECK(windows[0].delay_ms == 10.0);
-  CHECK(windows[1].step == "test.ahead2");
+  CHECK(windows[1].step == "oi.test.ahead2");
   CHECK(windows[1].delay_ms == 15.0);
   const Json listed = t.pipeline_list()["steps"];
-  CHECK(listed["test.ahead"]["reads_ahead"]["delay_ms"] == 10.0);
-  CHECK(listed["test.ahead2"]["reads_ahead"]["delay_ms"] == 15.0);
-  CHECK_FALSE(listed["test.frame"].contains("reads_ahead"));
+  CHECK(listed["oi.test.ahead"]["reads_ahead"]["delay_ms"] == 10.0);
+  CHECK(listed["oi.test.ahead2"]["reads_ahead"]["delay_ms"] == 15.0);
+  CHECK_FALSE(listed["oi.test.frame"].contains("reads_ahead"));
 
   // Published (the live thread): the live path's outputs are there, the lookaheads' aren't yet.
   std::atomic<int> published{0}, published_wrong{0}, live_listener{0}, live_listener_wrong{0};
@@ -497,24 +493,24 @@ TEST_CASE("lookahead: the step runs beside the live path, its outputs a lookahea
 TEST_CASE("lookahead: a step of the live path can't read a delayed output; one that reads ahead can't use the image") {
   register_probes();
   Tracker t;
-  t.add_step("test.frame");
-  t.add_step("test.ahead");
-  t.add_step("test.live_reader");
+  t.add_step("oi.test.frame");
+  t.add_step("oi.test.ahead");
+  t.add_step("oi.test.live_reader");
   auto problem = [&](const std::string& part) {
     const auto problems = t.plugin_problems();
     return std::any_of(problems.begin(), problems.end(), [&](const std::string& p) { return p.find(part) != std::string::npos; });
   };
-  CHECK(problem("test.live_reader reads oi/eyelids/opening from test.ahead, which reads ahead"));
+  CHECK(problem("oi.test.live_reader reads oi/eyelids/opening from oi.test.ahead, which reads ahead"));
   REQUIRE_THROWS(t.start(Pacing::AsFastAsPossible));
   // Connected by name: refused, the same.
-  CHECK_THROWS_WITH(t.connect_step("test.live_reader", "oi/eyelids/opening", "test.ahead"),
-                    Catch::Matchers::ContainsSubstring("test.live_reader reads oi/eyelids/opening from test.ahead, which reads ahead"));
+  CHECK_THROWS_WITH(t.connect_step("oi.test.live_reader", "oi/eyelids/opening", "oi.test.ahead"),
+                    Catch::Matchers::ContainsSubstring("oi.test.live_reader reads oi/eyelids/opening from oi.test.ahead, which reads ahead"));
   // It isn't offered as a connection to a step of the live path.
-  const Json candidates = t.pipeline_list()["steps"]["test.live_reader"]["inputs"]["oi/eyelids/opening"]["candidates"];
-  CHECK(std::find(candidates.begin(), candidates.end(), Json("test.ahead")) == candidates.end());
-  t.remove_step("test.live_reader");
+  const Json candidates = t.pipeline_list()["steps"]["oi.test.live_reader"]["inputs"]["oi/eyelids/opening"]["candidates"];
+  CHECK(std::find(candidates.begin(), candidates.end(), Json("oi.test.ahead")) == candidates.end());
+  t.remove_step("oi.test.live_reader");
   CHECK(t.plugin_problems().empty());
-  t.add_step("test.image_ahead");
+  t.add_step("oi.test.image_ahead");
   CHECK(problem("test.image_ahead reads ahead, so it runs after its frame's images are gone: it can't use the image"));
 }
 
@@ -526,8 +522,8 @@ TEST_CASE("lookahead: live and reprocessed give the same numbers; at the recordi
     Tracker t;
     t.settings().set("source.synthetic.frame_rate", 250.0);
     t.settings().set("recording.folder", data.string());
-    t.add_step("test.frame");
-    t.add_step("test.ahead20");
+    t.add_step("oi.test.frame");
+    t.add_step("oi.test.ahead20");
     REQUIRE(t.plugin_problems().empty());
     t.start(Pacing::AsFastAsPossible, "live");  // recording from the first frame
     REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > 400; }, 30.0));
@@ -537,8 +533,8 @@ TEST_CASE("lookahead: live and reprocessed give the same numbers; at the recordi
   REQUIRE_FALSE(live.empty());
   Tracker t;
   t.settings().set("recording.folder", data.string());
-  t.add_step("test.frame");
-  t.add_step("test.ahead20");
+  t.add_step("oi.test.frame");
+  t.add_step("oi.test.ahead20");
   t.commands().invoke("playback.open", {{"path", live.string()}});
   const fs::path again = t.reprocess({{"name", "again"}});
   REQUIRE(t.wait_until_finished(60.0 * time_scale()));
@@ -549,7 +545,7 @@ TEST_CASE("lookahead: live and reprocessed give the same numbers; at the recordi
     const Json side = read_json(file_ending(folder, ".json"));
     REQUIRE(side.contains("lookaheads"));
     const Json& w = side["lookaheads"][0];
-    CHECK(w["step"] == "test.ahead20");
+    CHECK(w["step"] == "oi.test.ahead20");
     CHECK(w["window"] == "live");  // it declares no other for reprocessing
     CHECK(w["lookahead_ms"] == 20.0);
     CHECK(w["past_ms"] == 20.0);
@@ -607,10 +603,10 @@ TEST_CASE("lookahead: a longer lookahead used only when reprocessing, and the si
     Tracker t;
     t.settings().set("source.synthetic.frame_rate", 250.0);
     t.settings().set("recording.folder", data.string());
-    t.add_step("test.frame");
-    t.add_step("test.ahead_long");  // 8 ms live, 40 ms reprocessing
+    t.add_step("oi.test.frame");
+    t.add_step("oi.test.ahead_long");  // 8 ms live, 40 ms reprocessing
     REQUIRE(t.plugin_problems().empty());
-    CHECK(t.pipeline_list()["steps"]["test.ahead_long"]["reads_ahead"]["reprocessing_lookahead_ms"] == 40.0);
+    CHECK(t.pipeline_list()["steps"]["oi.test.ahead_long"]["reads_ahead"]["reprocessing_lookahead_ms"] == 40.0);
     t.start(Pacing::AsFastAsPossible, "live");
     REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > 200; }, 30.0));
     t.stop();
@@ -624,8 +620,8 @@ TEST_CASE("lookahead: a longer lookahead used only when reprocessing, and the si
   seen().forget();
   Tracker t;
   t.settings().set("recording.folder", data.string());
-  t.add_step("test.frame");
-  t.add_step("test.ahead_long");
+  t.add_step("oi.test.frame");
+  t.add_step("oi.test.ahead_long");
   t.commands().invoke("playback.open", {{"path", live.string()}});
   const fs::path again = t.reprocess({{"name", "again"}});
   REQUIRE(t.wait_until_finished(60.0 * time_scale()));
@@ -665,8 +661,8 @@ TEST_CASE("lookahead: across a jump (a seek, a file looping) the windows end, an
   }
   seen().forget();
   Tracker t;
-  t.add_step("test.frame");
-  t.add_step("test.ahead20");
+  t.add_step("oi.test.frame");
+  t.add_step("oi.test.ahead20");
   t.commands().invoke("playback.open", {{"path", live.string()}, {"loop", true}});
   REQUIRE(t.plugin_problems().empty());
   std::mutex m;

@@ -1,9 +1,12 @@
 #include "openiris/component_catalog.hpp"
 
+#include <algorithm>
 #include <set>
+#include <string_view>
 
 #include "openiris/analysis.hpp"
 #include "openiris/calibration.hpp"
+#include "openiris/families.hpp"
 #include "openiris/output_store.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/plugin_loader.hpp"
@@ -35,20 +38,14 @@ Json settings_json(const Settings& s) {
               {"help", d.help},
               {"per_eye", !d.base.empty()},
               {"live", to_string(d.live)}};
+    if (!d.family.empty()) j["family"] = d.family;        // a family's shared setting (PLUGINS-SPEC 25.4); else its own
+    if (!d.standard.empty()) j["standard"] = d.standard;  // the standard of its kind it is declared from (D538)
     if (d.min < d.max) j["range"] = {d.min, d.max};
     if (!d.choices.empty()) j["choices"] = d.choices;
     if (!d.preview.empty()) j["preview"] = to_json(d.preview);  // UI-SPEC 8.2
     out.push_back(std::move(j));
   }
   return out;
-}
-
-std::string registered_by(const std::string& kind, const std::string& id) {
-  if (kind == "frame_set_stage") return FrameSetStageRegistry::instance().plugin_of(id);
-  if (kind == "eye_stage") return StageRegistry::instance().plugin_of(id);
-  if (kind == "calibration") return CalibrationRegistry::instance().plugin_of(id);
-  if (kind == "analysis") return AnalysisRegistry::instance().plugin_of(id);
-  return {};
 }
 
 Json item_json(const DeclaredItem& i, bool with_required) {
@@ -196,56 +193,58 @@ Json component_kinds() {
   });
 }
 
+namespace {
+
+/// The components of one kind, each declared on settings of its own, as the tracker gives it to a step of the component's
+/// own ID (PLUGINS-SPEC 18.7), in the order they were registered (the core's: in the order frames go through them).
+template <class Registry>
+void describe_kind(const Registry& registry, const std::string& id, Json& all) {
+  for (const auto& info : registry.all()) {
+    if (!id.empty() && info.id != id) continue;
+    auto component = registry.create(info.id);
+    if (!component) continue;
+    const bool analysis = std::string_view(info.kKind) == "analysis";
+    Settings scratch;
+    Declarations d(scratch, settings_address(info.kArea, info.id), info.id, 0, analysis);
+    component->declare(d);
+    Json j = declaration_json(info.id, info.kKind, info.description, d.declaration(), scratch);
+    j["family"] = info.family;
+    j["method"] = info.method;
+    // The families of what it gives (PLUGINS-SPEC 25.7): for people; a component gives outputs of any family.
+    Json gives = Json::array();
+    for (const auto& o : d.declaration().provides) {
+      const std::string family = output_family(o.def->id);
+      if (FamilyRegistry::instance().declared_by(family).empty()) continue;  // an ID from before the families (the outputs' renames, D545)
+      if (std::find(gives.begin(), gives.end(), family) == gives.end()) gives.push_back(family);
+    }
+    j["gives_families"] = std::move(gives);
+    if constexpr (requires { component->causal(); }) j["causal"] = component->causal();
+    // Which plugin gives it: "core", or a plugin's name (PLUGINS-SPEC 17, 18.1).
+    j["plugin"] = registry.plugin_of(info.id);
+    all.push_back(std::move(j));
+  }
+}
+
+}  // namespace
+
 Json describe_components(const std::string& id) {
   load_plugins();
   Json all = Json::array();
+  describe_kind(FrameSetStageRegistry::instance(), id, all);
+  describe_kind(StageRegistry::instance(), id, all);
+  describe_kind(CalibrationRegistry::instance(), id, all);
+  describe_kind(AnalysisRegistry::instance(), id, all);
+  return all;
+}
 
-  for (const auto& info : FrameSetStageRegistry::instance().all()) {
-    if (!id.empty() && info.name != id) continue;
-    auto stage = info.create();
-    if (!stage) continue;
-    Settings scratch;
-    Declarations d(scratch, "pipeline." + info.name + ".", info.name, 0);
-    stage->declare(d);
-    all.push_back(declaration_json(info.name, "frame_set_stage", info.description, d.declaration(), scratch));
-  }
-
-  // Eye stages, in the order they were registered (the core's: in the order frames go through them).
-  for (const auto& info : StageRegistry::instance().all()) {
-    if (!id.empty() && info.name != id) continue;
-    auto stage = info.create();
-    if (!stage) continue;
-    Settings scratch;
-    // As the tracker gives it to a step of the component's own ID (PLUGINS-SPEC 18.7).
-    Declarations d(scratch, "pipeline." + info.name + ".", info.name, 0);
-    stage->declare(d);
-    all.push_back(declaration_json(info.name, "eye_stage", info.description, d.declaration(), scratch));
-  }
-
-  for (const auto& info : CalibrationRegistry::instance().all()) {
-    if (!id.empty() && info.name != id) continue;
-    auto calibration = info.create();
-    if (!calibration) continue;
-    Settings scratch;
-    Declarations d(scratch, "calibration." + info.name + ".", info.name, 0);
-    calibration->declare(d);
-    all.push_back(declaration_json(info.name, "calibration", info.description, d.declaration(), scratch));
-  }
-
-  for (const auto& info : AnalysisRegistry::instance().all()) {
-    if (!id.empty() && info.name != id) continue;
-    auto analysis = info.create();
-    if (!analysis) continue;
-    Settings scratch;
-    Declarations d(scratch, "analysis." + info.name + ".", info.name, 0, true);
-    analysis->declare(d);
-    Json j = declaration_json(info.name, "analysis", info.description, d.declaration(), scratch);
-    j["causal"] = analysis->causal();
+Json describe_families() {
+  load_plugins();
+  Json all = Json::array();
+  for (const auto& family : FamilyRegistry::instance().all()) {
+    Json j = family_json(family);
+    j["plugin"] = FamilyRegistry::instance().declared_by(family.name);
     all.push_back(std::move(j));
   }
-
-  // Which plugin gives each: "core", or a plugin's name (PLUGINS-SPEC 17, 18.1).
-  for (auto& j : all) j["plugin"] = registered_by(j.value("kind", ""), j.value("id", ""));
   return all;
 }
 

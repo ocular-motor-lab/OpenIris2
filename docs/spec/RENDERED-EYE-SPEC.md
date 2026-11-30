@@ -164,7 +164,7 @@ margin in two or three irregular rows, denser in the middle:
 
 They are as dark as the pupil, as on a real eye, and so are the lid's crease and the shaded
 corners of the eye: a centroid of every dark pixel lands far from the pupil (70 px or more on the
-whole sensor). The pupil's first pass (`pupil.centroid.approx`), a blob detector that erodes the
+whole sensor). The pupil's first pass (`oi.pupil_approx.blob`), a blob detector that erodes the
 thin dark things away and keeps the widest blob, finds the pupil on the whole sensor
 ([11](#11-tests-and-what-they-measured)). [D457](../decisions/457-first-pupil-pass-is-a-blob-detector.md)
 
@@ -431,8 +431,8 @@ gain, `grab_full_frame()` for centering the ROI, `subject()` for calibration (th
 The cameras' places and lenses and the lights are not settings of the source: they are the rig's ([6.2](#62-the-rigs-cameras-and-lights)).
 The presets' geometry is in code (`rendered_rig()`, `rendered_camera_rig()`, `RenderedEyeSource::rig_shared()`), for the tools and the tests.
 
-**Built-in profiles**, one per rig, with the standard infrared pipeline (`pupil.centroid.approx`,
-`glints.blob`, `pupil.centroid`) and the eye-model calibration started from the camera's geometry; each carries its rig's values
+**Built-in profiles**, one per rig, with the standard infrared pipeline (`oi.pupil_approx.blob`,
+`oi.glints.blob`, `oi.pupil.centroid`) and the eye-model calibration started from the camera's geometry; each carries its rig's values
 (`rig.cameras`, `rig.camera<N>.*`, `rig.lights`, `rig.light<N>.*`), written once from the presets of the table's rig, and `led_radius` where the preset's
 discs are not 1.5 mm:
 
@@ -481,7 +481,7 @@ clock, not by frame time).
 
 - **Repeatable:** the same frame twice, and with 1 and with all threads, is the same byte for
   byte; a ROI is that part of the full frame.
-- **Pupil:** the pipeline's pupil (the first pass, then `pupil.centroid`, with the eye's region and
+- **Pupil:** the pipeline's pupil (the first pass, then `oi.pupil.centroid`, with the eye's region and
   maximum radius a user would set) on rendered frames at nine gaze positions up to 15°, against
   the true center seen through the cornea, and how far the real pupil's center would be without
   refraction.

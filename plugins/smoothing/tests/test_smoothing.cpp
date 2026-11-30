@@ -1,4 +1,4 @@
-// gaze.smooth (PLUGINS-SPEC 23.8, step 3): each eye's gaze averaged over ±window, zero phase, run by
+// smoothing.gaze.smooth (PLUGINS-SPEC 23.8, step 3): each eye's gaze averaged over ±window, zero phase, run by
 // the core's lookahead (lookahead.hpp) over samples made here: a gaze step writes known gaze, the
 // smoothing step reads it back and ahead.
 #include <catch2/catch_approx.hpp>
@@ -18,7 +18,7 @@ using Catch::Approx;
 
 namespace {
 
-/// One eye's view, a step that gives gaze (the live path's), and gaze.smooth after it, reading
+/// One eye's view, a step that gives gaze (the live path's), and smoothing.gaze.smooth after it, reading
 /// ahead: as the tracker lays them out (PLUGINS-SPEC 23.3).
 struct Run {
   Settings settings;
@@ -31,19 +31,19 @@ struct Run {
 
   explicit Run(double window_ms) {
     load_plugins();
-    smooth = StageRegistry::instance().create("gaze.smooth");
+    smooth = StageRegistry::instance().create("smoothing.gaze.smooth");
     REQUIRE(smooth);
-    Declarations g(settings, "test.", "test.gaze", 0);
+    Declarations g(settings, "test.", "oi.test.gaze", 0);
     gaze = g.provide<out::EyeAngles>();
-    Declarations s(settings, "pipeline.gaze.smooth.", "gaze.smooth", 1);
+    Declarations s(settings, "pipeline.smoothing.gaze.smooth.", "smoothing.gaze.smooth", 1);
     smooth->declare(s);
     REQUIRE(s.declaration().reads_ahead);
-    settings.set("pipeline.gaze.smooth.window", window_ms / 1000.0);  // the setting is in seconds
+    settings.set("pipeline.smoothing.gaze.smooth.window", window_ms / 1000.0);  // the setting is in seconds
     layout = SampleLayout::build({g.take(), s.take()}, {Eye::Left});
     REQUIRE(layout->ahead_count() == 1);
     pool = std::make_unique<SamplePool>(layout, 4096);
     AheadStep step;
-    step.step = "gaze.smooth";
+    step.step = "smoothing.gaze.smooth";
     step.views = {smooth.get()};
     step.past = step.lookahead = step.delay = window_ms / 1000.0;
     ahead.configure({step}, 512, 0.001);
@@ -76,7 +76,7 @@ struct Run {
 
 }  // namespace
 
-TEST_CASE("gaze.smooth: a ramp comes through unchanged, no lag; a sine loses its noise, not its phase") {
+TEST_CASE("smoothing.gaze.smooth: a ramp comes through unchanged, no lag; a sine loses its noise, not its phase") {
   Run run(20.0);
   // 1000 Hz, 1 s: a ramp of 50°/s and a 2 Hz sine of 5°, with noise of ±0.5° alternating.
   for (int i = 0; i < 1000; ++i) {
@@ -105,7 +105,7 @@ TEST_CASE("gaze.smooth: a ramp comes through unchanged, no lag; a sine loses its
   CHECK(checked == 800);
 }
 
-TEST_CASE("gaze.smooth: at the start and the end the window is cut to the shorter side, and says so") {
+TEST_CASE("smoothing.gaze.smooth: at the start and the end the window is cut to the shorter side, and says so") {
   Run run(20.0);
   for (int i = 0; i < 200; ++i) run.push(i / 1000.0, 50.0 * i / 1000.0, 0.0);
   run.end();
@@ -128,7 +128,7 @@ TEST_CASE("gaze.smooth: at the start and the end the window is cut to the shorte
   CHECK(run.smoothed(199)->samples == 1.0);
 }
 
-TEST_CASE("gaze.smooth: a blink isn't averaged in; a sample without gaze has none") {
+TEST_CASE("smoothing.gaze.smooth: a blink isn't averaged in; a sample without gaze has none") {
   Run run(10.0);
   for (int i = 0; i < 100; ++i) run.push(i / 1000.0, 1.0, 2.0, i < 40 || i > 45);
   run.end();
@@ -138,7 +138,7 @@ TEST_CASE("gaze.smooth: a blink isn't averaged in; a sample without gaze has non
   CHECK(run.smoothed(36)->h == Approx(1.0));
 }
 
-TEST_CASE("gaze.smooth: across a seek the window ends, then fills again") {
+TEST_CASE("smoothing.gaze.smooth: across a seek the window ends, then fills again") {
   Run run(10.0);
   for (int i = 0; i < 50; ++i) run.push(i / 1000.0, 0.0, 0.0);
   // A seek back to 0.5 s: the samples before it are done with what there was.

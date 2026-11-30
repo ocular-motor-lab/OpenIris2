@@ -1,7 +1,7 @@
 // Torsion (PLUGINS-SPEC 8.5, 8.5.1): the eye's rotation about its line of sight, from the iris
 // pattern.
 //
-// "torsion.iris" (per view) samples the iris on rings around the pupil, every degree of angle, on
+// "oi.torsion.iris" (per view) samples the iris on rings around the pupil, every degree of angle, on
 // the iris plane in the eye's own frame through the eye model (so the eye's rotation and the
 // camera's oblique view are undone): without an eye model there's no torsion. It masks
 // glints, lashes and lids, keeps only each ring's fine structure, in units of its own spread and
@@ -46,8 +46,6 @@ constexpr double kGlintMargin = 2;   // px around each glint masked, beyond its 
 
 class TorsionIrisStage : public Stage {
  public:
-  [[nodiscard]] std::string name() const override { return "torsion.iris"; }
-
   void declare(Declarations& d) override {
     d.describe("Torsion (iris pattern)", "Eye rotation about the line of sight, from the iris",
                "How much each eye rotates about its line of sight, beyond what Listing's law gives, from the pattern "
@@ -63,7 +61,7 @@ class TorsionIrisStage : public Stage {
                "where the camera's ray meets its sphere; the iris as wide as the model was made with, its iris_mm, "
                "PLUGINS-SPEC 8.13; the camera where the head and the slip have moved it since the calibration, GlobeOf; "
                "the frame the camera's, the head's as it stood against the camera at the calibration: the eye's torsion "
-               "about its line of sight from Listing's law there, which gaze.eye_model turns into the head's). Without "
+               "about its line of sight from Listing's law there, which oi.gaze.model_fit turns into the head's). Without "
                "the eye model, not measured. Glints, lashes and each ring's outliers (lids) masked; each ring minus its moving average over 30 degrees, in units of its spread, clipped at 1.5. "
                "The shift within max_torsion that best matches the reference by normalized cross-correlation over "
                "the whole iris; then each of 12 wedges' own shift near it, and a robust fit of the torsion plus a "
@@ -286,7 +284,7 @@ class TorsionIrisStage : public Stage {
   /// the head's as it stood against the camera at the calibration: the camera back where it was, the
   /// eye moved the other way. Where the image is sampled doesn't change, only the frame the eye's
   /// orientation is read in, so torsion is the camera's; the calibration turns it into the head's
-  /// (gaze.eye_model, PLUGINS-SPEC 8.5.1). Not usable here when the globe isn't the calibration's in
+  /// (oi.gaze.model_fit, PLUGINS-SPEC 8.5.1). Not usable here when the globe isn't the calibration's in
   /// this camera.
   void place_model(const ViewContext& v) {
     geometry_ok_ = false;
@@ -360,7 +358,7 @@ class TorsionIrisStage : public Stage {
 }  // namespace
 
 void register_torsion_stages() {
-  StageRegistry::instance().add({"torsion.iris", "Torsion from the iris pattern, against a reference looking straight ahead.",
+  StageRegistry::instance().add({"torsion", "iris", "Torsion from the iris pattern, against a reference looking straight ahead.",
                                  [] { return std::make_unique<TorsionIrisStage>(); }});
 }
 

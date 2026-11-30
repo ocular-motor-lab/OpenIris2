@@ -30,10 +30,9 @@ struct AnalysisEvent {
   nlohmann::json data;             ///< e.g. {"eye": "both", "amplitude_deg": 4.2}
 };
 
-class Analysis {
+class Analysis : public Component {
  public:
   virtual ~Analysis() = default;
-  [[nodiscard]] virtual std::string name() const = 0;
   /// True if it only needs past samples (can run live).
   [[nodiscard]] virtual bool causal() const { return true; }
   /// Describes the component, declares its settings (under d.prefix()), what it reads, and its events.
@@ -51,19 +50,22 @@ class Analysis {
 using AnalysisPtr = std::unique_ptr<Analysis>;
 
 struct AnalysisInfo {
-  std::string name;
+  static constexpr const char* kKind = "analysis";
+  static constexpr const char* kArea = "analysis";
+  std::string family;  ///< A declared family (families.hpp): "saccades".
+  std::string method;  ///< "velocity"; a plugin's only analysis of a family may have none.
   std::string description;
   std::function<AnalysisPtr()> create;
   /// Runs when a profile names no analysis (PLUGINS-SPEC 21.2): the default analysis is every one
   /// that says so, of the plugins that are on.
   bool by_default = false;
+  std::string id = {};  ///< Composed by the registry: "events.saccades.velocity".
 };
 
 /// The analysis of the plugins that are on (registry.hpp).
-class AnalysisRegistry : public Registry<AnalysisInfo> {
+class AnalysisRegistry : public ComponentRegistry<AnalysisInfo> {
  public:
   static AnalysisRegistry& instance();
-  [[nodiscard]] AnalysisPtr create(const std::string& name) const;  ///< nullptr if unknown.
 };
 
 /// The analysis a profile that names none runs: every registered one that runs by default, in
@@ -71,7 +73,8 @@ class AnalysisRegistry : public Registry<AnalysisInfo> {
 nlohmann::json default_analysis();
 
 /// Declares analysis components, in order, as producers `first_producer`, `first_producer + 1`… (they
-/// run after every component of the live path). Returns their declarations, for the layout.
+/// run after every component of the live path), each a step of its own ID (Component::id). Returns their
+/// declarations, for the layout.
 std::vector<ComponentDeclaration> declare_analysis(std::vector<AnalysisPtr>& components, Settings& settings,
                                                 int first_producer);
 

@@ -1314,19 +1314,21 @@ class App {
     }
     return out;
   }
-  static std::string list_prefix(const std::string& list) {
-    return list == "calibration" ? "calibration." : list == "analysis" ? "analysis." : "pipeline.";
+  /// The settings area of a list of steps: "pipeline", "calibration", "analysis".
+  static const char* list_area(const std::string& list) {
+    return list == "calibration" ? "calibration" : list == "analysis" ? "analysis" : "pipeline";
   }
-  /// Where a step's own settings are: pipeline.<step ID>. (calibration., analysis.).
-  static std::string step_prefix(const StepView& s) { return list_prefix(s.list) + s.id + "."; }
+  /// Where a step's own settings are (PLUGINS-SPEC 25.4): its list's area, then its ID without the core's `oi`
+  /// (pipeline.pupil.centroid. for the step oi.pupil.centroid).
+  static std::string step_prefix(const StepView& s) { return oi::settings_address(list_area(s.list), s.id); }
   /// A setting as a step has it: the catalog names a component's own settings for a step of the
-  /// component's own ID (a second copy, glints.blob-2, has its own).
+  /// component's own ID (a second copy, oi.glints.blob-2, has its own).
   static std::string step_path(const StepView& s, const std::string& path) {
-    const std::string mine = list_prefix(s.list) + s.component + ".";
+    const std::string mine = oi::settings_address(list_area(s.list), s.component);
     return path.rfind(mine, 0) == 0 ? step_prefix(s) + path.substr(mine.size()) : path;
   }
   /// The folder a step's own setting is in, below the step's prefix: "prior" for
-  /// calibration.gaze.eye_model.prior.depth; empty for one at the prefix, or not its own.
+  /// calibration.gaze.model_fit.prior.depth; empty for one at the prefix, or not its own.
   static std::string step_folder(const StepView& s, const std::string& path) {
     const std::string own = step_prefix(s);
     if (path.rfind(own, 0) != 0) return {};
@@ -5014,7 +5016,7 @@ class App {
             if (own.rfind(prefix, 0) == 0 || prefix.rfind(own, 0) == 0) whose += (whose.empty() ? "" : ", ") + st.id;
           }
         } else if (prefix.rfind("analysis.", 0) == 0 || prefix.rfind("calibration.", 0) == 0) {
-          // Named after the component: analysis.saccades.velocity., calibration.gaze.eye_model.
+          // Named after the component: analysis.events.saccades.velocity., calibration.gaze.model_fit.
           whose = prefix.substr(prefix.find('.') + 1, prefix.size() - prefix.find('.') - 2);
         } else if (prefix.rfind("source.", 0) == 0 && prefix.size() > 7) {
           whose = "source." + prefix.substr(7, prefix.size() - 8);
@@ -6523,7 +6525,7 @@ class App {
           setting_table("##targets", {{proc.value("amplitude_setting", std::string()), "Farthest target, horizontally"},
                                       {proc.value("aspect_setting", std::string()), "Aspect ratio"},
                                       {proc.value("count_setting", std::string()), "Targets"},
-                                      {"calibration.eyes", "Eyes that see the targets"},
+                                      {"calibration.target_eyes", "Eyes that see the targets"},
                                       {"calibration.first_settle", "First target, more time"},
                                       {"calibration.background", "Background luminance"},
                                       {"calibration.background_variation", "Vary the background"},
@@ -10627,7 +10629,7 @@ class App {
       }
     }
     // A step's block, then one under it for each folder of its own settings that holds two or more
-    // (calibration.gaze.eye_model.prior.*): titled after the folder, with what the step says it is.
+    // (calibration.gaze.model_fit.prior.*): titled after the folder, with what the step says it is.
     auto step_blocks = [&](const StepView& st) {
       const oi::Json* e = catalog_entry(st.component);
       std::string name = e ? e->value("name", st.component) : st.component;
@@ -11318,7 +11320,7 @@ class App {
     // Columns: one after the furthest box each reads from. Backward lines (from a step that runs
     // later) don't count; a model from a procedure does, so the procedure sits before the component
     // that uses its model and its line from the bottom lane goes up and to the right. Unless the
-    // procedure reads, through the boxes before it, what that component gives (gaze.dpi's procedures
+    // procedure reads, through the boxes before it, what that component gives (dpi.gaze.model_fit's procedures
     // read P1 and P4, whose steps read the eye model): then the model's line goes back, as one
     // from a step that runs later, and the boxes don't push each other right without end.
     const std::size_t count = nodes.size();
@@ -15550,7 +15552,7 @@ class App {
         if (const auto m = sample->read<oi::out::HeadSlip>(); m.good()) {
           // How far is too far: the slip step's range setting against the farthest eye's move (the output carries neither).
           const bool beyond = m->moved > number("pipeline.head.slip.range");
-          const oi::Value follow = value_of("calibration.gaze.eye_model.follow_head");
+          const oi::Value follow = value_of("calibration.gaze.model_fit.follow_head");
           const bool following = !std::holds_alternative<bool>(follow) || std::get<bool>(follow);
           // The rig says which moved (the eyes' cameras' fixed_to): the head in front of cameras on
           // the world, or cameras on the head slipping on it.
@@ -15567,7 +15569,7 @@ class App {
                         std::abs(m->left), m->left >= 0 ? "left" : "right", std::abs(m->up), m->up >= 0 ? "up" : "down",
                         m->roll, m->moved,
                         following ? "Gaze follows it."
-                                  : "Following is off (calibration.gaze.eye_model.follow_head): gaze doesn't follow it.",
+                                  : "Following is off (calibration.gaze.model_fit.follow_head): gaze doesn't follow it.",
                         slipped ? " The eyes didn't move against the screen." : "",
                         beyond ? " Beyond the range set (pipeline.head.slip.range): calibrating again is "
                                  "better."
@@ -16204,7 +16206,7 @@ int main(int argc, char** argv) {
       const std::string id = i + 1 < argc && argv[i + 1][0] != '-' ? argv[++i] : "";
       oi::load_plugins();
       const nlohmann::json out = {{"components", oi::describe_components(id)}, {"kinds", oi::component_kinds()},
-                                  {"modules", oi::plugin_modules_json()}};
+                                  {"families", oi::describe_families()}, {"modules", oi::plugin_modules_json()}};
       std::printf("%s\n", out.dump(2).c_str());
       return 0;
     }

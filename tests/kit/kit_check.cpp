@@ -53,7 +53,7 @@ int main() {
     loaded = m.status == "loaded" && !m.shipped;
   }
   KIT_CHECK(loaded);
-  KIT_CHECK(oi::StageRegistry::instance().plugin_of("kit.example") == "kit_example");
+  KIT_CHECK(oi::StageRegistry::instance().plugin_of("kit_example.value.constant") == "kit_example");
   const oi::OutputDef* value = oi::OutputCatalog::instance().find("kit_example/value");
   KIT_CHECK(value != nullptr);
   KIT_CHECK(oi::OutputCatalog::instance().source_of(*value) == "kit_example");

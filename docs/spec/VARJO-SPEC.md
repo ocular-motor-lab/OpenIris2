@@ -57,8 +57,8 @@ The plugin `varjo` (in `plugins/varjo/`) registers one source (section 10):
   checks its timestamp), so the head and the eyes are always the same moment, with no
   interpolation. The pose is turned into OpenIris's axes ([SPEC 9.2](SPEC.md#92-3d-frames-calibrated-data):
   x forward, y right, z down, mm): forward = −z, right = x, down = −y. The world is Varjo's tracking space:
-  where yaw 0 points is wherever Varjo's origin faces; the **head step** (`head.sensor`) gives the
-  head in the world from it, its heading at rest set by `head.reference` with the calibration's one
+  where yaw 0 points is wherever Varjo's origin faces; the **head step** (`oi.head.sensor`) gives the
+  head in the world from it, its heading at rest set by `oi.head.reference_fit` with the calibration's one
   target (section 5).
 - **Varjo's gaze, given by the source** (unless `source.varjo.gaze` is off): Varjo's own eye
   tracking, beside OpenIris's, to compare:
@@ -105,7 +105,7 @@ The truth for each frame is available to the tests (the head's pose, each eye's 
 ## 5. Head calibration: the head's zero
 
 Head calibration with the headset is mostly setting a reference. It's the core's head step,
-`head.sensor`, with the head at rest set by `head.reference`, in both Varjo profiles
+`oi.head.sensor`, with the head at rest set by `oi.head.reference_fit`, in both Varjo profiles
 ([PLUGINS-SPEC 8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head), parts 3 and 4).
 [D455](../decisions/455-headset-head-calibration-is-setting-a-reference.md)
 
@@ -124,9 +124,9 @@ Head calibration with the headset is mostly setting a reference. It's the core's
 ## 6. The built-in profiles
 
 - **Varjo headset:** the source `varjo` (headset), which gives the head and Varjo's gaze; no
-  frame-set step `head.sensor` (reading the head from the source); eye steps `pupil.centroid.approx`,
-  `glints.blob`, `pupil.centroid`; calibrations `gaze.eye_model` and `head.reference`. The glints are
-  tracked but not calibrated on: `gaze.eye_model`'s `oi/glints` is left
+  frame-set step `oi.head.sensor` (reading the head from the source); eye steps `oi.pupil_approx.blob`,
+  `oi.glints.blob`, `oi.pupil.centroid`; calibrations `oi.gaze.model_fit` and `oi.head.reference_fit`. The glints are
+  tracked but not calibrated on: `oi.gaze.model_fit`'s `oi/glints` is left
   unconnected (`"inputs": {"oi/glints": null}`, [PLUGINS-SPEC 18.3](PLUGINS-SPEC.md#183-connections)),
   as the headset's ring of LEDs isn't in the rig yet; with it connected, a grid fits the cornea from
   them (even with `use_glints` off) as if from one light at the camera.
@@ -238,8 +238,8 @@ An XR-4, Varjo Base 4.16, Varjo's SDK 4.14, Windows 11, Visual Studio 2022:
 
 ## 10. The head and Varjo's gaze from the source
 
-*The source's head is `oi/head/tracker_pose`, and the head step (`head.sensor`, section 5) reads
-it, its heading at rest from `head.reference`.*
+*The source's head is `oi/head/tracker_pose`, and the head step (`oi.head.sensor`, section 5) reads
+it, its heading at rest from `oi.head.reference_fit`.*
 
 The source contract is in [PLUGINS-SPEC 9.1](PLUGINS-SPEC.md#91-a-sources-own-outputs).
 
@@ -269,7 +269,7 @@ source ([PLUGINS-SPEC 18.4](PLUGINS-SPEC.md#184-the-order-steps-run-in)). The he
 - **It writes them into each frame's sample.** For every frame, before the whole-frame steps run,
   the source writes what came with that frame: the head's pose, and Varjo's gaze sample nearest it.
 - **In the Data pipeline the source comes first, under the name *Source*.** A step that reads the
-  head's orientation (`head.reference`) is connected to it, as it would be to a step. The name
+  head's orientation (`oi.head.reference_fit`) is connected to it, as it would be to a step. The name
   is the same whatever the source is, so the connection holds when a recording takes the
   headset's place.
 - **They're recorded in the samples file,** in their usual columns, like any output. When the
@@ -293,11 +293,11 @@ source ([PLUGINS-SPEC 18.4](PLUGINS-SPEC.md#184-the-order-steps-run-in)). The he
   all. Off, they're not in the samples.
 - The pose and gaze record is the source's own, not one shared by the whole program.
 - The simulated headset gives the same, with its known truth.
-- **Profiles:** no whole-frame steps. `head.reference` reads the head from the source.
+- **Profiles:** no whole-frame steps. `oi.head.reference_fit` reads the head from the source.
 
 **What people see:** in the Data pipeline, the source's card lists what it gives (the head,
 Varjo's gaze and pupil) and the steps that read them. If the source is changed to one that gives no
-head, `head.reference` says it needs the head's orientation.
+head, `oi.head.reference_fit` says it needs the head's orientation.
 
 ### 10.4 Other ways considered
 
@@ -313,7 +313,7 @@ The decisions of this section are in the log: [D463](../decisions/463-source-giv
 
 - The varjo tests: each frame's head pose is its own, Varjo's gaze, the head reference, gaze
   relative to the head while the head moves.
-- `head.reference` connected to the source. With another source, it says it needs the head.
+- `oi.head.reference_fit` connected to the source. With another source, it says it needs the head.
 - A simulated headset recorded, then played: the head pose and Varjo's gaze come back frame by
   frame, equal to the recorded values, after a seek too. The head reference set on the recording
   gives what it gave live.
@@ -390,7 +390,7 @@ The decisions of this section are in the log: [D487](../decisions/487-openiris-d
 OpenIris draws the targets itself, in the `varjo` plugin: nothing is added to the experiment, and
 the calibration runs in Calibrate as on a desktop. While a procedure runs, the headset shows a black
 field with the target, over whatever application is running; when it ends or stops, the application
-is back. Which eyes see each target is `calibration.eyes` (PLUGINS-SPEC 20.4): *Binocular*;
+is back. Which eyes see each target is `calibration.target_eyes` (PLUGINS-SPEC 20.4): *Binocular*;
 *Monocular, both eyes*, each target to the left eye and then to the right; *Monocular, left eye
 only*; *Monocular, right eye only*. The eye not shown a target sees the same black field without it.
 The presenter path, (a) above, stays possible.

@@ -53,7 +53,7 @@ bool model_eye_place(const nlohmann::json& head_model_values, int eye, Vec3& pla
 struct Model {
   std::string id;               ///< "oi/model/gaze_pupil"
   std::string source;           ///< "fitted", "by hand", "reference" (a head tracker's rest), "loaded"
-  std::string by;               ///< "gaze.pupil: Start calibration"
+  std::string by;               ///< "oi.gaze.pupil_fit: Start calibration"
   double fitted_at = kNaN;      ///< Host time (now() clock) when it was fitted.
   std::string wall_time;        ///< Local time of day, "10:42:03", for people.
   nlohmann::json values;        ///< The parameters (per eye when they differ).
@@ -68,7 +68,7 @@ struct Model {
 /// frames' inputs, the settings, the models in effect before) and the targets, so it can be fitted
 /// again. The frames are kept as text, in the record's form: a run can hold a whole file's.
 struct RunRecord {
-  std::string id;           ///< "20261123-101500_gaze.eye_model_one_point"; unique in the store.
+  std::string id;           ///< "20261123-101500_oi.gaze.model_fit_one_point"; unique in the store.
   nlohmann::json head;      ///< Everything about it but its frames (calibration_file.hpp).
   std::string frames;       ///< The frames table, as the record's file writes it.
   /// The run it moved on from (a drift check of a model one run fitted), or empty.
@@ -159,7 +159,7 @@ struct ProcedureInfo {
   } option;
   /// Learned from every frame of a file, not from targets: the output it learns from, which the
   /// file or the profile's steps must give (another tracker's gaze, "oi/eye/reference", OMLAB-SPEC
-  /// 5.1; or a measure, as gaze.iris's straight ahead, the median "oi/iris/center"). No targets; on
+  /// 5.1; or a measure, as sam.gaze.model_fit's straight ahead, the median "oi/iris/center"). No targets; on
   /// a file, every frame of it from start to end, as fast as possible, nothing recorded. Empty: a
   /// procedure with targets.
   std::string reference;
@@ -304,10 +304,9 @@ class BothEyesGaze {
   bool screen_on_ = false;
 };
 
-class Calibration {
+class Calibration : public Component {
  public:
   virtual ~Calibration() = default;
-  [[nodiscard]] virtual std::string name() const = 0;
   /// Describes the component, declares its settings (under d.prefix()), what apply() reads and
   /// provides, the models it fits and reads, and its procedures (for the help).
   virtual void declare(Declarations& d) = 0;
@@ -357,29 +356,33 @@ class Calibration {
 using CalibrationPtr = std::unique_ptr<Calibration>;
 
 struct CalibrationInfo {
-  std::string name;
+  static constexpr const char* kKind = "calibration";
+  static constexpr const char* kArea = "calibration";
+  std::string family;  ///< A declared family (families.hpp): "gaze".
+  std::string method;  ///< "model_fit"; a plugin's only calibration of a family may have none.
   std::string description;
   std::function<CalibrationPtr()> create;
+  std::string id = {};  ///< Composed by the registry: "oi.gaze.model_fit".
 };
 
 /// The calibrations of the plugins that are on (registry.hpp).
-class CalibrationRegistry : public Registry<CalibrationInfo> {
+class CalibrationRegistry : public ComponentRegistry<CalibrationInfo> {
  public:
   static CalibrationRegistry& instance();
-  [[nodiscard]] CalibrationPtr create(const std::string& name) const;  ///< nullptr if unknown.
 };
 
-/// Registers the core's calibrations: "gaze.eye_model" (gaze from a model of the eye),
-/// "gaze.pupil" (gaze by a regression fitted on targets) and "head.reference" (a head tracker's
+/// Registers the core's calibrations: "oi.gaze.model_fit" (gaze from a model of the eye),
+/// "oi.gaze.pupil_fit" (gaze by a regression fitted on targets) and "oi.head.reference_fit" (a head tracker's
 /// heading and position at rest, with a gaze calibration's one target).
 void register_builtin_calibrations();
-/// "head.reference": the head at rest, a tracker's reference (PLUGINS-SPEC 8.12 part 4), in
+/// "oi.head.reference_fit": the head at rest, a tracker's reference (PLUGINS-SPEC 8.12 part 4), in
 /// stages_head.cpp.
 void register_head_reference_calibration();
-/// "gaze.eye_model": gaze from a model of the eye (PLUGINS-SPEC 8.5), in calibration_eye.cpp.
+/// "oi.gaze.model_fit": gaze from a model of the eye (PLUGINS-SPEC 8.5), in calibration_eye.cpp.
 void register_eye_model_calibration();
-/// "gaze.pupil": gaze by regression (PLUGINS-SPEC 8.6), in calibration_regression.cpp; its base,
-/// which components' regressions share, is gaze_regression.hpp.
+/// "oi.gaze.pupil_fit": gaze by regression (PLUGINS-SPEC 8.6), in calibration_regression.cpp; its base,
+/// which components' regressions share, is gaze_regression.hpp. An interim ID: the regression moves to
+/// the webcam plugin and is named there (D548, #116).
 void register_regression_calibrations();
 
 /// A calibration's targets, by how many (the PI): 3 in a row, 5 in a cross, 9 in a 3 × 3 grid, 13

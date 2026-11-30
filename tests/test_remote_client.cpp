@@ -194,7 +194,7 @@ TEST_CASE("remote client: commands, settings both ways, edits, reset, its own se
   const std::string path = "pipeline.pupil.threshold.left";
 
   // A command: the engine changes, and the change notice brings it back.
-  remote.call("pipeline.remove", {{"step", "glints.blob"}});
+  remote.call("pipeline.remove", {{"step", "oi.glints.blob"}});
   CHECK(wait_for(remote, [&] { return remote.query("pipeline.list")->at("in_use") == t.pipeline_config(); }));
   CHECK_THROWS_AS(remote.call("recording.stop"), CommandError);
 

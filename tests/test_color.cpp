@@ -16,6 +16,7 @@
 #include "openiris/pipeline.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/video_source.hpp"
+#include "test_family.hpp"
 
 #if defined(OPENIRIS_TEST_HAVE_OPENCV)
 #include <opencv2/core.hpp>
@@ -52,9 +53,6 @@ Seen seen;
 class ColorProbe : public Stage {
  public:
   ColorProbe(bool color, bool needs) : color_(color), needs_(needs) {}
-  [[nodiscard]] std::string name() const override {
-    return needs_ ? "test.color_needed" : color_ ? "test.color_probe" : "test.gray_probe";
-  }
   void declare(Declarations& d) override {
     d.describe("Color probe (tests)", "For tests", "Reads the colors of four regions.", "For tests.");
     (void)d.require<out::Image>("The eye's image.");
@@ -87,9 +85,10 @@ class ColorProbe : public Stage {
 
 void register_probes() {
   static const bool registered = [] {
-    StageRegistry::instance().add({"test.color_probe", "", [] { return std::make_unique<ColorProbe>(true, false); }});
-    StageRegistry::instance().add({"test.color_needed", "", [] { return std::make_unique<ColorProbe>(true, true); }});
-    StageRegistry::instance().add({"test.gray_probe", "", [] { return std::make_unique<ColorProbe>(false, false); }});
+    declare_test_family();
+    StageRegistry::instance().add({"test", "color_probe", "", [] { return std::make_unique<ColorProbe>(true, false); }});
+    StageRegistry::instance().add({"test", "color_needed", "", [] { return std::make_unique<ColorProbe>(true, true); }});
+    StageRegistry::instance().add({"test", "gray_probe", "", [] { return std::make_unique<ColorProbe>(false, false); }});
     return true;
   }();
   (void)registered;
@@ -120,9 +119,9 @@ TEST_CASE("a step that needs color can't run on cameras that give only gray") {
   register_probes();
   Tracker t;  // synthetic eyes: gray cameras
   REQUIRE_FALSE(t.source()->cameras().at(0).color);
-  t.add_step("test.color_probe");  // can use color: runs on gray frames as well
+  t.add_step("oi.test.color_probe");  // can use color: runs on gray frames as well
   REQUIRE(t.plugin_problems().empty());
-  t.add_step("test.color_needed");
+  t.add_step("oi.test.color_needed");
   bool refused = false;
   for (const auto& p : t.plugin_problems()) refused = refused || p.find("test.color_needed needs color") != std::string::npos;
   REQUIRE(refused);
@@ -172,7 +171,7 @@ TEST_CASE("a step that uses color gets a color video's colors; without one, fram
     REQUIRE(make_video_source({file}, false)->cameras().at(0).color);
 
     PixelFormat pool = PixelFormat::Gray8;
-    const Seen color = play(file, "test.color_probe", pool);
+    const Seen color = play(file, "oi.test.color_probe", pool);
     REQUIRE(pool == PixelFormat::Yuv420);
     REQUIRE(color.frames == kFrames);
     REQUIRE(color.color == kFrames);
@@ -187,7 +186,7 @@ TEST_CASE("a step that uses color gets a color video's colors; without one, fram
     }
 
     // Without a step that uses color: gray frames in a gray pool, with the same luminance.
-    const Seen gray = play(file, "test.gray_probe", pool);
+    const Seen gray = play(file, "oi.test.gray_probe", pool);
     REQUIRE(pool == PixelFormat::Gray8);
     REQUIRE(gray.frames == kFrames);
     REQUIRE(gray.color == 0);

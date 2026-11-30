@@ -1,7 +1,7 @@
 # smoothing: gaze smoothed with zero phase
 
-One eye step, **`gaze.smooth`**: each eye's angles in the head (`oi/eye/angles`, `h` and `v`; the torsion is not smoothed) averaged over the samples within
-±`pipeline.gaze.smooth.window` ms of each one (20 ms by default), as `smoothing/gaze` (its own
+One eye step, **`smoothing.gaze.smooth`**: each eye's angles in the head (`oi/eye/angles`, `h` and `v`; the torsion is not smoothed) averaged over the samples within
+±`pipeline.smoothing.gaze.smooth.window` ms of each one (20 ms by default), as `smoothing/gaze` (its own
 output: `h`, `v`, the window it used and how many samples it averaged). Less noise, and no lag,
 since it reads as far ahead as back.
 
@@ -20,6 +20,6 @@ movements, not for saccades' speed.
 
 Off at first: turn it on in Settings, Plugins, and add the step to a profile (Settings, Data
 pipeline). It needs a gaze calibration. Settings and outputs:
-[docs/plugins.md](../../docs/plugins.md#gazesmooth). Tests: `tests/test_smoothing.cpp` (a ramp
+[docs/plugins.md](../../docs/plugins.md#smoothinggazesmooth). Tests: `tests/test_smoothing.cpp` (a ramp
 unchanged, a sine in phase, the window cut at the start, the end and a seek, a blink left out),
 and the core's `tests/test_lookahead.cpp`. Needs nothing beyond the core.

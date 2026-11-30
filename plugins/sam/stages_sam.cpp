@@ -1,4 +1,4 @@
-// iris.sam: the iris in each eye's image with SAM 2.1 (Meta's Segment Anything 2.1, small), run by
+// sam.iris.segment: the iris in each eye's image with SAM 2.1 (Meta's Segment Anything 2.1, small), run by
 // ONNX Runtime, for videos: slow (about 0.2 s per eye and frame with CoreML, 1 s on the CPU), offline.
 //
 // Per frame and eye: the eye's region (a rectangle, or a face stage's four corners) resampled to
@@ -68,8 +68,9 @@ struct Engine {
 };
 
 /// Kept for the program's life: a file's whole-file calibration and its processing run the stages
-/// twice, and CoreML compiles the encoder for about a minute each time it's loaded.
-std::shared_ptr<Engine> engine_for(const std::string& encoder_file, const std::string& decoder_file,
+/// twice, and CoreML compiles the encoder for about a minute each time it's loaded. `component`: the ID of
+/// the stage that asks, which the log and the files noted name.
+std::shared_ptr<Engine> engine_for(const std::string& component, const std::string& encoder_file, const std::string& decoder_file,
                                    const std::string& runtime, int threads) {
   Ort::Env& env = ort_env();  // made before the cache, so it outlives the sessions at exit
   static std::mutex mutex;
@@ -90,7 +91,7 @@ std::shared_ptr<Engine> engine_for(const std::string& encoder_file, const std::s
         opt.AppendExecutionProvider("CoreML", {{"ModelFormat", "MLProgram"}, {"MLComputeUnits", "ALL"}});
         used = "CoreML";
       } catch (const Ort::Exception& ex) {
-        log_warning("iris.sam", std::string("CoreML not available, using the CPU: ") + ex.what());
+        log_warning(component, std::string("CoreML not available, using the CPU: ") + ex.what());
       }
     }
 #else
@@ -109,7 +110,7 @@ std::shared_ptr<Engine> engine_for(const std::string& encoder_file, const std::s
   const std::string version = OrtGetApiBase()->GetVersionString();
   for (const auto& [file, name, used] : {std::tuple{encoder_file, "image encoder", used_encoder},
                                          std::tuple{decoder_file, "prompt and mask decoder", used_decoder}}) {
-    e->files.push_back({"iris.sam", std::string("SAM 2.1 small, ") + name, "", sha256_file(file), file,
+    e->files.push_back({component, std::string("SAM 2.1 small, ") + name, "", sha256_file(file), file,
                         "ONNX Runtime " + version + ", " + used + ", " + std::to_string(threads) + " threads"});
   }
   cache[key] = e;
@@ -138,8 +139,6 @@ struct ViewMap {
 
 class IrisSamStage : public Stage {
  public:
-  [[nodiscard]] std::string name() const override { return "iris.sam"; }
-
   void declare(Declarations& d) override {
     d.describe("Iris (SAM 2.1)", "The iris, by a large network: visible light, files only",
                "Finds the iris in each eye's image with a large segmentation network (Meta's Segment Anything 2.1): "
@@ -414,7 +413,7 @@ class IrisSamStage : public Stage {
                                ") not found: make them with plugins/sam/export_onnx.py (see plugins/sam/README.md), or "
                                "set the stage's encoder_file and decoder_file");
     }
-    engine_ = engine_for(enc, dec, settings.get(runtime_), settings.get(threads_));
+    engine_ = engine_for(id(), enc, dec, settings.get(runtime_), settings.get(threads_));
     for (const auto& f : engine_->files) note_model_file(f);  // recorded with every session (PLUGINS-SPEC 16.2)
     Ort::AllocatorWithDefaultOptions alloc;
     for (std::size_t i = 0; i < engine_->encoder->GetOutputCount(); ++i) {
@@ -597,7 +596,7 @@ class IrisSamStage : public Stage {
 };
 
 void register_sam_stage() {
-  StageRegistry::instance().add({"iris.sam",
+  StageRegistry::instance().add({"iris", "segment",
                                  "The iris in each eye's image with SAM 2.1 (a segmentation network), for videos "
                                  "of eyes in visible light: slow, for processing files.",
                                  [] { return std::make_unique<IrisSamStage>(); }});

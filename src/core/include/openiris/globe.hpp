@@ -15,8 +15,8 @@ namespace oi {
 struct Model;
 
 /// What places the globe this frame, as the step that wants it reads them: the cameras' model, the
-/// eye model, the head model (where the calibration found the eye), the head (head.fixed,
-/// head.sensor) and the slip predicted for it (head.slip), each but the cameras' when the profile
+/// eye model, the head model (where the calibration found the eye), the head (oi.head.fixed,
+/// oi.head.sensor) and the slip predicted for it (oi.head.slip), each but the cameras' when the profile
 /// has its step.
 struct GlobeInputs {
   In<out::HeadPosition> position;

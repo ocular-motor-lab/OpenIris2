@@ -163,7 +163,7 @@ tracking). (The tabs are Profile · Plugins · System, 13.1; it opens from the �
 at Profile's Data pipeline, and from the start screen's **Edit** (at the Rig) and **New** (at the Data pipeline); there's no Tools
 menu. The recording settings, in System and in the Recording box, end with **Open recordings
 folder**, then the warning when a cloud service syncs it or it's on a USB drive.) It can be moved out of the main window. Each step's card holds its
-component and its settings: its own, named after the step, and a shared one (the pupil threshold) in
+component and its settings: its own, at the step's address, and its family's shared ones (the pupil threshold) in
 the card of the last step that uses it. Steps change while idle or tracking (while tracking the live side is made again for them, SPEC 7.3), not while recording or calibrating. Only the settings of what's
 in use appear: a component that no step uses (another source, a pupil finder not chosen), or one of
 a plugin that's off, keeps its values but isn't shown; so do the *Eye regions* (each eye's region by
@@ -308,7 +308,7 @@ on it. Settings that are one thing (a rectangle, a range) are one row
     - Dropped videos fill the paths in name order, one per camera; a dropped folder fills the
       recording's. A remote window greys both options: files play only on the engine's computer.
   - **A step's card:** its name (the component's, followed by the step's ID when they
-    differ, as for a second copy: *(glints.blob-2)*) and what it does; **Component**, a menu when another component of the same
+    differ, as for a second copy: *(oi.glints.blob-2)*) and what it does; **Component**, a menu when another component of the same
     kind produces some of the same outputs: choosing one puts it in the step's place, and what read
     those outputs keeps reading them (`pipeline.replace`; component IDs only on hover); **Inputs**,
     each with the step it comes from, a menu when more than one step could feed it, and *None* for
@@ -557,9 +557,9 @@ reason; so do those that can't change while recording (the rig's).
 ### 5.6 The ROI following the eye (draft)
 
 **Status:** the following is not built. The measure it follows, the eye's center on the sensor, is
-worked out inside the slip estimator (`head.slip`, PLUGINS-SPEC 8.12, part 2), its k and scale from
+worked out inside the slip estimator (`oi.head.slip`, PLUGINS-SPEC 8.12, part 2), its k and scale from
 the rig's geometry rather than the typical 1.2. The 3D eye model follows the head with it (parts 2b
-and 4): the slip, `oi/head/slip` from `head.slip`, and the status bar's *Head moved N mm*
+and 4): the slip, `oi/head/slip` from `oi.head.slip`, and the status bar's *Head moved N mm*
 ([7](#7-always-visible)). [D172](../decisions/172-track-slip-first-then-follow-head.md)
 
 **Why:** for high frame rates the ROI is cropped tight around the eye, but the head can
@@ -581,7 +581,7 @@ says which way to move.
 - **Center eye** moves it once (5.2).
 
 **The eye's center on the sensor (`oi/eye/center`; the core works it out inside the slip
-estimator, `head.slip`, and only a plugin's step gives it as an output):** where the eye's center of
+estimator, `oi.head.slip`, and only a plugin's step gives it as an output):** where the eye's center of
 rotation is in the image, in full-sensor px. It moves when the head moves relative to the camera,
 not when the eye turns: a head estimate in camera coordinates, in every sample, recorded and sent
 like any measure, whether following is on or not.
@@ -803,7 +803,7 @@ For running the experiment. The traces are large; the cameras are small.
   Calibrate shows the same, on its right, after the procedures and the gaze.
   [D394](../decisions/394-a-key-on-each-monitor-panel.md), [D359](../decisions/359-calibrate-shows-the-eyes-small-like.md)
 - **The head, under the eye images**, when a step gives the head's pose (`oi/head/orientation` for the head drawn, `oi/head/angles` for the numbers: the setup's
-  head step, `head.sensor` from a headset or a face camera, or `head.fixed` in a chin rest). Side by side: the head in 3D turned by its pose (seen from in front, a
+  head step, `oi.head.sensor` from a headset or a face camera, or `oi.head.fixed` in a chin rest). Side by side: the head in 3D turned by its pose (seen from in front, a
   little to its right and above, its left on our right as the eye images; its eyes in their
   colors, its nose; a collar under it that doesn't turn), and its pitch and roll as a dot in a
   bullseye with rings at 10°, 20° and 30° (chin up is up; right ear down is to our left, as the
@@ -1171,7 +1171,7 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
   **Run** ([PLUGINS-SPEC 8.1.1](PLUGINS-SPEC.md#811-calibration-runs)): the 3D eye
   model's one target, *Calibrate, 1 target* while no model is in effect and *Drift correction* once
   one is (below), has **Also set the torsion reference**
-  (`calibration.gaze.eye_model.torsion_with_one_target`), checked and greyed while no torsion
+  (`calibration.gaze.model_fit.torsion_with_one_target`), checked and greyed while no torsion
   reference is in effect (its tooltip: "On: no Torsion reference is in effect, so this procedure sets
   one."), off by default once one is. Every procedure of the 3D eye model sets the torsion
   reference ([PLUGINS-SPEC 8.5.1](PLUGINS-SPEC.md#851-torsion-from-the-iris-pattern)), so there is no
@@ -1215,7 +1215,7 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
   3 in a row, 5 in a cross, 9 in a 3 × 3 grid, 13 with the quadrants' middles: the same layouts for
   every calibration, `calibration_targets`; a regression offers only 9 and 13, fewer can't fit its
   map), **Eyes that see the
-  targets** (`calibration.eyes`, the core's, for every procedure that shows targets: Binocular;
+  targets** (`calibration.target_eyes`, the core's, for every procedure that shows targets: Binocular;
   Monocular, both eyes; Monocular, left or right eye only; [PLUGINS-SPEC 20.4](PLUGINS-SPEC.md#204-which-eye-saw-the-target)), the off-the-screen
   warning and *Fit to the screen* beside them (the procedure's own line says only "Some targets are
   off the screen: see Options"), and the screen as the rig has it, with *The screen, in Settings ·
@@ -1231,7 +1231,7 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
   [D283](../decisions/283-the-luminance-behind-the-calibrations-targets.md)
 - **The head model says how far the head has moved** ([PLUGINS-SPEC 8.11](PLUGINS-SPEC.md#811-frames-and-references)):
   under the head model in *Models in effect*, when and by which procedure the head was calibrated
-  ("Calibrated 14:31:30 · gaze.eye_model: Start calibration"), then "The head is where it was calibrated" or, after a
+  ("Calibrated 14:31:30 · oi.gaze.model_fit: Start calibration"), then "The head is where it was calibrated" or, after a
   correction, "Corrected 14:32:21: the head moved 1.5 mm left, 0.3 mm down, 0.4 mm forward, roll +0.5° since the
   calibration" (always from the calibration's head, never from the correction before), and **Corrections (N)**, closed:
   each one's time, its move since the calibration and how closely the slip step had predicted it. The lines come
@@ -1252,7 +1252,7 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
   procedure that needs another first (the webcam network's one target needs a grid) greys *Run*
   and says why. [D412](../decisions/412-the-gaze-field-one-view.md)
 - **By hand** ([PLUGINS-SPEC 8.8.1](PLUGINS-SPEC.md#881-the-eye-model-placed-by-hand)):
-  *Calibrate by hand*, the third procedure of the *3D eye model* (`gaze.eye_model`,
+  *Calibrate by hand*, the third procedure of the *3D eye model* (`oi.gaze.model_fit`,
   beside *Drift correction* and *Start calibration*), an
   alternative to the 9 targets, has no target. Its *Run* holds the frame
   shown (its row says "Placing by hand on frame N") and shows each eye's image large in place of the
@@ -1653,15 +1653,15 @@ Settings view follows.
 | `source.<name>.camera<N>.roi` (synthetic, rendered, Spinnaker) | `x`, `y`, `width`, `height` | rectangle in the sensor; x and y −1: centered, width and height 0: the whole sensor, where the source offers them |
 | `source.<name>.camera<N>.size` (webcam) | `width`, `height` | size; default 1280 × 720 (below) |
 | `source.rendered` | `width`, `height` (the sensor of a camera whose rig gives none) | size |
-| `pipeline.head.skin` | `opening_width`, `opening_height` | size |
+| `pipeline.sam.head.skin` | `opening_width`, `opening_height` | size |
 | `rig.camera<N>` | `principal_x`, `principal_y` | point |
 | `rig.camera<N>` | `x`, `y`, `z`, `yaw`, `pitch`, `roll` | place (the pose) |
 | `source.varjo.simulated` | `rest_yaw`, `rest_pitch`, `rest_roll` | angles |
 | `pipeline.glints.blob` | `min_area`, `max_area` | range |
-| the blinks step (`blinks.status`) | `min_duration`, `max_duration` | range |
+| the blinks step (`events.blinks.status`) | `min_duration`, `max_duration` | range |
 
 Most groups have a path of their own, which `settings.reset` and
-`settings.begin_edit` take: `source.webcam.size`, `source.rendered.sensor`, `pipeline.head.skin.opening`,
+`settings.begin_edit` take: `source.webcam.size`, `source.rendered.sensor`, `pipeline.sam.head.skin.opening`,
 `rig.camera<N>.principal` and `.place`,
 `source.varjo.simulated.rest`, and the glints' and blinks' ranges under their step
 (`…area`, `…duration`); `eyes.<eye>` and the ROIs are as in the table.

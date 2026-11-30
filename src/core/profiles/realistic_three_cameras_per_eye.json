@@ -1,5 +1,5 @@
 {
-  "openiris2_profile": 2,
+  "openiris2_profile": 3,
   "name": "Realistic synthetic eyes, three cameras per eye",
   "description": "The rendered eyes, each seen by three cameras through the goggles' mirror: the goggles' camera, one 20° temporal and one 20° nasal of it. Six cameras; each image is tracked on its own. 30 Hz.",
   "source": {
@@ -7,13 +7,13 @@
   },
   "pipeline": {
     "eye": [
-      "pupil.centroid.approx",
-      "glints.blob",
-      "pupil.centroid"
+      "oi.pupil_approx.blob",
+      "oi.glints.blob",
+      "oi.pupil.centroid"
     ]
   },
   "calibration": [
-    "gaze.eye_model"
+    "oi.gaze.model_fit"
   ],
   "settings": {
     "pipeline.pupil.threshold": 40.0,

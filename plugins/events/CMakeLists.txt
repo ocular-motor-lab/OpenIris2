@@ -4,7 +4,7 @@
 oi_add_plugin(events
   TITLE "Saccades and blinks"
   DESCRIPTION "Saccades from the eyes' speed and blinks from the pupil being lost, live, as events"
-  GIVES saccades.velocity blinks.status
+  GIVES events.saccades.velocity events.blinks.status
   ON_AT_FIRST
   ENTRY plugin.cpp
   SOURCES events.cpp

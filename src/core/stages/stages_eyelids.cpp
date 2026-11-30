@@ -1,4 +1,4 @@
-// The eyelids for infrared cameras (PLUGINS-SPEC 24): eyelids.edges.
+// The eyelids for infrared cameras (PLUGINS-SPEC 24): oi.eyelids.edges.
 //
 // Per frame and view, for each lid, a band of columns across the iris, centered on the pupil's
 // column (the last reliable pupil when a blink loses it). Lashes run roughly up and down and the
@@ -254,8 +254,6 @@ struct FitFrame {
 
 class EyelidsEdgesStage : public Stage {
  public:
-  [[nodiscard]] std::string name() const override { return "eyelids.edges"; }
-
   void declare(Declarations& d) override {
     d.describe("Eyelids (infrared)", "The lids and the eye's opening, for infrared cameras",
                "Where the upper and lower lids are, how open the eye is, and the eye's corners, on infrared eye "
@@ -1257,7 +1255,7 @@ class EyelidsEdgesStage : public Stage {
 }  // namespace
 
 void register_eyelid_stages() {
-  StageRegistry::instance().add({"eyelids.edges",
+  StageRegistry::instance().add({"eyelids", "edges",
                                  "The lids and the eye's opening on infrared cameras: through lashes and blinks, every frame.",
                                  [] { return std::make_unique<EyelidsEdgesStage>(); }});
 }

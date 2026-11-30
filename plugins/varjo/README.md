@@ -11,17 +11,17 @@ Eye tracking in a Varjo headset from its own eye cameras, with the head's moveme
   `oi/head/tracker_pose`, the headset's orientation and position in Varjo's tracking space at the
   frame's moment: the pose that comes with the frame if there is one, otherwise (an XR-4: its frames
   come with none) Varjo's head pose from its frame loop, 75 Hz, interpolated to the frame's time (the
-  head step `head.sensor` gives the head in the world from it); and Varjo's own gaze and pupil size per eye
+  head step `oi.head.sensor` gives the head in the world from it); and Varjo's own gaze and pupil size per eye
   (`varjo/eye`, `varjo/pupil`, this plugin's outputs, in `outputs/`), beside OpenIris's, to
   compare (off with `source.varjo.gaze`). A recording gives them back when it plays.
 - **A simulated headset** (`source.varjo.input` = `simulated`): synthetic eyes, a moving head and
   Varjo's gaze, with known truth, on any computer.
 - **Profiles:** "Varjo headset" and "Varjo headset (simulated)", with the head from the headset's
-  pose (`head.sensor`) and its reference (`head.reference`): the gaze calibration's one target sets
+  pose (`oi.head.sensor`) and its reference (`oi.head.reference_fit`): the gaze calibration's one target sets
   the head at rest, then the head and gaze in the world.
 - **Calibration targets in the headset** (VARJO-SPEC 11.1): while a procedure runs, the headset
   shows a black field with the target over whatever application is running, for both eyes or the
-  one `calibration.eyes` names; Calibrate's *Start calibration* works as on a desktop.
+  one `calibration.target_eyes` names; Calibrate's *Start calibration* works as on a desktop.
 
 **Needs** Varjo's Native SDK for a real headset: Windows only, with Varjo Base running
 ([hardware](../../docs/hardware.md#varjo-headsets)). Set `OPENIRIS_VARJO_SDK_DIR` to the SDK's

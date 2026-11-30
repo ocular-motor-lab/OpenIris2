@@ -93,7 +93,7 @@ state is an error that says so (`recording.start isn't allowed while idle`).
 | List the settings | `settings.describe` | | `settings`: for each, `path`, `type`, `units`, `default`, `range` (when it has one), `value`, `help`, `mark` and more |
 | Keep and load settings | `settings.save`, `settings.load` | `file`, a path on the engine's computer | `settings.load`: `problems`, a list of texts |
 | Profiles | `profile.list`, `profile.load`, `profile.save`, `profile.rename`, `profile.delete` | `name`; `description`; `new_name` | `profile.list`: each profile's `name`, `description`, `built_in`; `profile.load`: `problems`; `profile.save`: `file` |
-| Calibrate | `calibration.start`, `calibration.stop`, `calibration.status` | `component` and `procedure`: `{"component": "gaze.eye_model", "procedure": "grid"}` | the procedure's state: `active`, `phase`, `target`, `targets`, `progress`, and `result` when it ended |
+| Calibrate | `calibration.start`, `calibration.stop`, `calibration.status` | `component` and `procedure`: `{"component": "oi.gaze.model_fit", "procedure": "grid"}` | the procedure's state: `active`, `phase`, `target`, `targets`, `progress`, and `result` when it ended |
 | Keep a calibration | `calibration.save`, `calibration.load` | `file`, a path on the engine's computer | `calibration.save`: `file`, and the `models` and `runs` it wrote; `calibration.load`: the `models` now in effect |
 | Check the disk | `recording.check` | | `level` (`ok`, `warn`, `bad`), `problems`, `free_bytes`, `bytes_per_second` |
 | What a recording will hold | `recording.columns`, `recording.outputs` | `recording.outputs`: `outputs`, a list of output IDs (`oi/pupil/*`) | `columns`: the samples file's column names; `outputs`: the list as set |
@@ -133,11 +133,11 @@ from openiris2 import OpenIris
 with OpenIris() as oi:
     oi.call("profile.load", name="Basic synthetic eyes, 1000 Hz")
     oi.call("settings.set", path="source.synthetic.frame_rate", value=100)
-    oi.call("settings.set", path="calibration.gaze.eye_model.settle", value=0.4)   # seconds on each target
-    oi.call("settings.set", path="calibration.gaze.eye_model.collect", value=0.3)
+    oi.call("settings.set", path="calibration.gaze.model_fit.settle", value=0.4)   # seconds on each target
+    oi.call("settings.set", path="calibration.gaze.model_fit.collect", value=0.3)
     oi.call("tracking.start")
     time.sleep(1)
-    oi.call("calibration.start", component="gaze.eye_model", procedure="grid")
+    oi.call("calibration.start", component="oi.gaze.model_fit", procedure="grid")
     while oi.call("calibration.status")["active"]:
         time.sleep(0.5)
     result = oi.call("calibration.status")["result"]

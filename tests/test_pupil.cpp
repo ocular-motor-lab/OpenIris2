@@ -290,14 +290,14 @@ TEST_CASE("a glint at the pupil's center doesn't hide the edge") {
 namespace {
 GlintsMeasure measure_glints(const Rendered& r, int max_count = 2) {
   Settings s;
-  auto stage = StageRegistry::instance().create("glints.blob");
+  auto stage = StageRegistry::instance().create("oi.glints.blob");
   REQUIRE(stage);
   // The first pupil pass comes before it, as in a profile.
-  Declarations first(s, "test.", "test.approx", 0);
+  Declarations first(s, "test.", "oi.test.approx", 0);
   const auto center = first.provide<out::PupilApproxCenter>();
   const auto size = first.provide<out::PupilApproxSize>();
   (void)first.provide<out::Image>();  // and the eye's image, as the source gives it
-  Declarations glints(s, "pipeline.glints.blob.", "glints.blob", 1);
+  Declarations glints(s, "pipeline.glints.blob.", "oi.glints.blob", 1);
   stage->declare(glints);
   const auto layout = SampleLayout::build({first.take(), glints.take()}, {Eye::Left});
   s.set("pipeline.glints.blob.max_count", std::int64_t{max_count});

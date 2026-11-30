@@ -753,7 +753,7 @@ class Tracker {
   // until every frame is back, so a FrameRef never outlives its memory.
   std::vector<std::unique_ptr<FramePool>> retired_pools_;
   Json source_spec_ = Json{{"type", "synthetic"}};  // how the source was chosen, for profiles
-  Json pipeline_config_ = Json{{"frameset", Json::array()}, {"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid"}}};
+  Json pipeline_config_ = Json{{"frameset", Json::array()}, {"eye", {"oi.pupil_approx.blob", "oi.glints.blob", "oi.pupil.centroid"}}};
   // Each list's steps, parallel to what runs them (frameset_stages_, pipelines_, calibrations_,
   // analysis_): set by make_*, put in run order by declare_plugins.
   std::vector<StepSpec> frameset_steps_, eye_steps_, calibration_steps_, analysis_steps_;
@@ -770,7 +770,7 @@ class Tracker {
   Json analysis_config_ = Json::array();  // default_analysis(), once the plugins are loaded
   std::vector<AnalysisPtr> analysis_;  // run on the analysis thread, never the live thread
   std::vector<AnalysisEvent> analysis_events_;  // reused: no allocation per sample
-  Json calibration_config_ = Json::array({"gaze.eye_model"});
+  Json calibration_config_ = Json::array({"oi.gaze.model_fit"});
   std::vector<std::string> record_outputs_{"*"};  // guarded by profile_mutex_
   // apply() on the live thread, fit() on the analysis thread; replaced only while idle.
   std::vector<CalibrationPtr> calibrations_;

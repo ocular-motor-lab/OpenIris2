@@ -1,6 +1,6 @@
 // The dpi plugin (docs/spec/DPI-SPEC.md): dual Purkinje imaging. The algorithms of its stages
-// ("dpi.p4", "dpi.center"), exposed for its tests, and its registration. The pupil is the core's
-// (pupil.centroid).
+// ("dpi.p4.blob", "dpi.eye.center"), exposed for its tests, and its registration. The pupil is the core's
+// (oi.pupil.centroid).
 //
 // The method is Ryan Ressmeyer's, from his OpenIrisDPI plugin for OpenIris
 // (github.com/ryan-ressmeyer/OpenIrisDPI; Ressmeyer et al., J. Neurosci. Methods 2026, 110693).
@@ -22,7 +22,7 @@
 namespace oi {
 /// Registers the DPI stages (plugin.cpp, once, when the plugin loads).
 void register_dpi_stages();
-/// Registers gaze.dpi, gaze from P4 − P1 (calibration_dpi.cpp).
+/// Registers dpi.gaze.model_fit, gaze from P4 − P1 (calibration_dpi.cpp).
 void register_dpi_calibration();
 }  // namespace oi
 
@@ -30,7 +30,7 @@ namespace oi::dpi {
 
 /// What the subject's eye makes of P1 and P4 (DPI-SPEC 9, PLUGINS-SPEC 8.5.4): the sphere P4 − P1 turns on as the eye turns (about 6.4 mm in Le Grand's
 /// eye, as the rendered eyes trace it), and how many times P1's offset P4 moves with the light, the other way (about 1.76), both from the subject's population's
-/// cornea and lens (`EyePopulation::purkinje`): gaze.dpi's map before a grid and where P4 is looked for (p4_predicted). Worked out again only when the
+/// cornea and lens (`EyePopulation::purkinje`): dpi.gaze.model_fit's map before a grid and where P4 is looked for (p4_predicted). Worked out again only when the
 /// population changes.
 class PurkinjeOf {
  public:

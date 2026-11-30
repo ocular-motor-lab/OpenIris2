@@ -2,7 +2,7 @@
 // over the pupil: the renderer knows where the whole pupil is, and how much of its edge the lids hide,
 // so the area centroid and the fit can each be held against what they are after. Three ways: the lids not
 // read (the default: a ray that stops on a lid's margin is taken for the pupil's edge), the eyelids step's
-// outline read, and the true lids read (pipeline.pupil.use_lids).
+// outline read, and the true lids read (pipeline.pupil.centroid.use_lids).
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -20,6 +20,7 @@
 #include "openiris/stats.hpp"
 #include "openiris/tracker.hpp"
 #include "rendered_support.hpp"
+#include "test_family.hpp"
 
 using namespace oi;
 
@@ -32,7 +33,6 @@ RenderedEyeParams g_truth;
 /// pupil's column, as the eyelids step draws them. What the pupil step does when the lids are right.
 class TruthLids : public Stage {
  public:
-  [[nodiscard]] std::string name() const override { return "test.truth_lids"; }
   void declare(Declarations& d) override {
     d.describe("True lids (test)", "The rendered eye's lids", "For tests.", "The eyelids' outline, from the renderer's truth.");
     (void)d.require<out::Image>("The eye's image.");
@@ -83,9 +83,10 @@ struct ViewScore {
 
 TEST_CASE("rendered eyes: the fitted pupil shape against the truth with the upper lid over the pupil", "[rendered][pupil][shape]") {
   std::vector<ViewScore> all;
-  // Each lid height twice: the lids' margin taken for the pupil's edge as it is by default, and the eyelids' outline read (pipeline.pupil.use_lids).
-  if (!StageRegistry::instance().create("test.truth_lids")) {
-    StageRegistry::instance().add({"test.truth_lids", "", [] { return std::make_unique<TruthLids>(); }});
+  // Each lid height twice: the lids' margin taken for the pupil's edge as it is by default, and the eyelids' outline read (pipeline.pupil.centroid.use_lids).
+  if (!StageRegistry::instance().create("oi.test.truth_lids")) {
+    declare_test_family();
+    StageRegistry::instance().add({"test", "truth_lids", "", [] { return std::make_unique<TruthLids>(); }});
   }
   enum class Lids { NotRead, Step, True };
   for (const Lids mode : {Lids::NotRead, Lids::Step, Lids::True})
@@ -103,10 +104,10 @@ TEST_CASE("rendered eyes: the fitted pupil shape against the truth with the uppe
     if (lids) {
       // The profile has the eyelids step: it stays for the step's own, and is replaced by the truth's for the true ones.
       if (mode == Lids::True) {
-        t.remove_step("eyelids.edges");
-        REQUIRE_FALSE(t.add_step("test.truth_lids").empty());
+        t.remove_step("oi.eyelids.edges");
+        REQUIRE_FALSE(t.add_step("oi.test.truth_lids").empty());
       }
-      REQUIRE(t.settings().set("pipeline.pupil.use_lids", true).empty());
+      REQUIRE(t.settings().set("pipeline.pupil.centroid.use_lids", true).empty());
     }
     REQUIRE(t.plugin_problems().empty());
     t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});

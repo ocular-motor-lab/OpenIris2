@@ -128,8 +128,8 @@ const char* to_string(Preview::Size size);
 /// As JSON for the component catalog, settings named by path, this setting's omitted: {"tint":
 /// "below", "blur": "pipeline.pupil.blur"}, {"tint": "band", "level": "pipeline.pupil.threshold"}, {"circle": {"size":
 /// "diameter"}, "center": "oi/pupil/center"}, {"range": {"min": {…}, "max": {…}}}, {"zoom": {"window_mm": 0.75, "fallback": "dpi/p4_predicted",
-/// "level": {"output": "dpi/p4", "field": "level"}, "keep": {"output": "oi/pupil/ellipse", "shrink": "pipeline.dpi.p4.edge_margin"}, "drop": {"center":
-/// "oi/glints", "radius": "pipeline.dpi.p4.p1_exclusion"}}, "center": "dpi/p4", "blur": "pipeline.dpi.blur"}; "color" as "#RRGGBBAA". Null when empty.
+/// "level": {"output": "dpi/p4", "field": "level"}, "keep": {"output": "oi/pupil/ellipse", "shrink": "pipeline.dpi.p4.blob.edge_margin"}, "drop": {"center":
+/// "oi/glints", "radius": "pipeline.dpi.p4.blob.p1_exclusion"}}, "center": "dpi/p4", "blur": "pipeline.dpi.p4.blob.blur"}; "color" as "#RRGGBBAA". Null when empty.
 nlohmann::json to_json(const Preview& p);
 /// The opposite, for a remote interface: a preview from that JSON (empty for null).
 Preview preview_from_json(const nlohmann::json& j);
@@ -215,6 +215,9 @@ struct ParamDesc {
   /// What the core declares as common to a kind of component is what it promises: declaring one marks the setting stable.
   /// An interface or a script finds a camera's exposure by it, whatever the source.
   std::string standard;
+  /// The family whose shared setting this is (families.hpp, PLUGINS-SPEC 25.4): "pupil" for `pipeline.pupil.threshold`, declared from the
+  /// family's record, one value for every method; empty: a component's own, or the engine's.
+  std::string family;
   /// For Choice: its values are clockwise turns in degrees ("0", "90", "180", "270"). The interface draws them as buttons side by
   /// side, each an up arrow turned by it, in place of a drop-down.
   bool turns = false;

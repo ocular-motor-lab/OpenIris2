@@ -1,5 +1,5 @@
-// Dual Purkinje imaging (docs/spec/DPI-SPEC.md): P4 and the DPI signal P4 − P1 (P1 is the core's glints.blob: the center of the glints' pattern)
-// (dpi.p4, in the pupil the core's pupil.centroid finds) and the eye's center from them (dpi.center).
+// Dual Purkinje imaging (docs/spec/DPI-SPEC.md): P4 and the DPI signal P4 − P1 (P1 is the core's oi.glints.blob: the center of the glints' pattern)
+// (dpi.p4.blob, in the pupil the core's oi.pupil.centroid finds) and the eye's center from them (dpi.eye.center).
 // The method is Ryan Ressmeyer's, from his OpenIrisDPI plugin for OpenIris
 // (github.com/ryan-ressmeyer/OpenIrisDPI; Ressmeyer et al., J. Neurosci. Methods 2026, 110693);
 // this is a new implementation written from a reading of it, with no code copied. DPI-SPEC 7 says
@@ -234,10 +234,8 @@ Spot find_p4(const EyeImage& image, const Ellipse& pupil, Point p1, const P4Para
 
 namespace {
 
-// ---- Settings the DPI stages share (the same declaration from each: the first one wins) ----
-
-Param<int> declare_blur(Settings& s) {
-  return Param<int>{s.declare_int("pipeline.dpi.blur", 2, 0, kMaxBlur, "px",
+Param<int> declare_blur(Settings& s, const std::string& prefix) {
+  return Param<int>{s.declare_int(prefix + "blur", 2, 0, kMaxBlur, "px",
                                   "Smoothing before the thresholds: the radius of a binomial kernel (about a Gaussian "
                                   "of σ = √(radius / 2) px). 0: none.")};
 }
@@ -262,8 +260,6 @@ constexpr const char* kCredit = "After Ryan Ressmeyer's OpenIrisDPI (DPI-SPEC)."
 
 class DpiP4Stage : public Stage {
  public:
-  [[nodiscard]] std::string name() const override { return "dpi.p4"; }
-
   void declare(Declarations& d) override {
     d.describe("P4 (the lens's reflection)", "P4, the reflection on the back of the lens, and P4 − P1",
                "Finds P4, the dim reflection of the light on the back of the lens, inside the pupil, and P4 − P1: the "
@@ -299,10 +295,10 @@ class DpiP4Stage : public Stage {
     // Watching P4: a magnified window around it, the pixels above its level tinted (where P4 should be when none is found).
     // The pixels left out are shaded: beyond the pupil shrunk by the edge margin, and P1's disk.
     t.preview = Preview::zoom("dpi/p4", "dpi/p4_predicted", "dpi/p4", "level", 0.75)
-                    .smoothed_by("pipeline.dpi.blur")
+                    .smoothed_by(d.prefix() + "blur")
                     .leaving_out("oi/pupil/ellipse", d.prefix() + "edge_margin", "oi/glints", d.prefix() + "p1_exclusion");
     threshold_ = s.declare_per_eye_param<double>(std::move(t));
-    blur_ = declare_blur(s);
+    blur_ = declare_blur(s, d.prefix());
     // The sizes are in mm at the eye (settings-in-mm), as the globe in view scales them: the pixels they were (0.5, 3 and 40), at the scale the
     // defaults were made at (kSizeDefaultsMmPerPx).
     min_diameter_ = declare_diameter(s, d.prefix() + "min_diameter", "Smallest P4", 0.5 * kSizeDefaultsMmPerPx, 2.5,
@@ -343,7 +339,7 @@ class DpiP4Stage : public Stage {
     p.threshold = v.settings.get(threshold_[e]);
     p.blur = v.settings.get(blur_);
 
-    // P1 is the center of the glints' pattern, from the core's glint step (glints.blob).
+    // P1 is the center of the glints' pattern, from the core's glint step (oi.glints.blob).
     const auto glints = v.get(glints_);
     const Point p1_center = glints.good() ? glints_center(*glints) : Point{kNaN, kNaN};
     const bool p1_found = dpi::finite(p1_center);
@@ -424,8 +420,6 @@ class DpiP4Stage : public Stage {
 
 class DpiCenterStage : public Stage {
  public:
-  [[nodiscard]] std::string name() const override { return "dpi.center"; }
-
   void declare(Declarations& d) override {
     d.describe("Eye's center (DPI)", "The eye's center in the image from P1 and P4: the slip",
                "Where the eye's center of rotation is in the image, every frame, from P1 and P4: it moves when the "
@@ -436,7 +430,7 @@ class DpiCenterStage : public Stage {
                "the center of rotation against P4 − P1's sphere, the eye model's shape (the default eye's before a "
                "calibration): in a typical eye P1 moves 5.7 mm × sin θ as the eye turns and P4 12.2 mm, k = 5.7 / "
                "6.5, so this mix doesn't move. The center's image up to a constant (the light's geometry), as "
-               "gaze.dpi keeps where it saw it (center_seen_px). Steady: the median over the window. Not measured "
+               "dpi.gaze.model_fit keeps where it saw it (center_seen_px). Steady: the median over the window. Not measured "
                "without P1 or P4.");
     const std::string window = d.prefix() + "window";
     (void)d.settings().declare_double(
@@ -506,9 +500,9 @@ class DpiCenterStage : public Stage {
 
 void register_dpi_stages() {
   auto& r = StageRegistry::instance();
-  r.add({"dpi.p4", "P4 and P4 − P1 for DPI tracking (Ryan Ressmeyer's method).",
+  r.add({"p4", "blob", "P4 and P4 − P1 for DPI tracking (Ryan Ressmeyer's method).",
          [] { return std::make_unique<DpiP4Stage>(); }});
-  r.add({"dpi.center", "The eye's center from P1 and P4, for the slip (DPI).",
+  r.add({"eye", "center", "The eye's center from P1 and P4, for the slip (DPI).",
          [] { return std::make_unique<DpiCenterStage>(); }});
 }
 

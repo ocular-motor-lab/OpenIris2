@@ -23,6 +23,7 @@
 #include "openiris/analysis.hpp"
 #include "openiris/app_folders.hpp"
 #include "openiris/calibration.hpp"
+#include "openiris/families.hpp"
 #include "openiris/log.hpp"
 #include "openiris/playback.hpp"
 #include "openiris/pipeline.hpp"
@@ -235,6 +236,19 @@ bool already_there(const std::string& name, std::string& where) {
 
 /// Runs a plugin's registration, stamping what it registers with its name.
 void run_registration(PluginModule& m, OiPluginRegisterFn register_plugin) {
+  // The core's own names: what a plugin registers is stamped and named with its name (PLUGINS-SPEC 25.2), so one named `oi`
+  // or `core` would pass as the core.
+  if (m.name == "oi" || m.name == "core") {
+    m.status = "refused";
+    m.reason = "\"" + m.name + "\" is the core's name: no plugin has it";
+    return;
+  }
+  // A setting's address leaves the core's `oi` out, so a plugin is never named like a family (PLUGINS-SPEC 25.3).
+  if (const std::string by = FamilyRegistry::instance().declared_by(m.name); !by.empty()) {
+    m.status = "refused";
+    m.reason = "it is named like the family \"" + m.name + "\" (declared by " + by + "): no plugin is named like a family";
+    return;
+  }
   PluginContext context{m.name, m.file, {}};
   current() = m.name;
   const int rc = register_plugin(&context);
@@ -242,6 +256,16 @@ void run_registration(PluginModule& m, OiPluginRegisterFn register_plugin) {
   if (rc != 0) {
     m.status = context.refused ? "refused" : "failed";
     m.reason = context.error.empty() ? "its registration failed" : context.error;
+    // The components it registered before it failed are taken out, their IDs free again, with the families it declared: a
+    // refusal comes in the middle of a registration, and half a plugin's steps are not offered. What has a name stays as it
+    // always did (a source or a file reader it registered, which may have replaced the core's of that name), and so do its
+    // output definitions (the catalog takes none back). The registries still say who gave each (plugin_of), for the message
+    // that names the plugins that didn't load.
+    (void)FrameSetStageRegistry::instance().take_out(m.name);
+    (void)StageRegistry::instance().take_out(m.name);
+    (void)CalibrationRegistry::instance().take_out(m.name);
+    (void)AnalysisRegistry::instance().take_out(m.name);
+    FamilyRegistry::instance().forget(m.name);
   }
 }
 
@@ -250,7 +274,7 @@ std::vector<std::string> provided_by(const std::string& plugin) {
   std::vector<std::string> out;
   if (const auto it = parked().find(plugin); it != parked().end()) {
     auto names = [&](const auto& list) {
-      for (const auto& x : list) out.push_back(x.name);
+      for (const auto& x : list) out.push_back(key_of(x));
     };
     names(it->second.sources);
     names(it->second.frame_set_stages);
@@ -262,7 +286,7 @@ std::vector<std::string> provided_by(const std::string& plugin) {
   }
   auto add = [&](const auto& registry, const auto& list) {
     for (const auto& x : list) {
-      if (registry.plugin_of(x.name) == plugin) out.push_back(x.name);
+      if (registry.plugin_of(key_of(x)) == plugin) out.push_back(key_of(x));
     }
   };
   add(SourceRegistry::instance(), SourceRegistry::instance().all());
@@ -404,6 +428,13 @@ std::string registering_plugin() {
   return current();
 }
 
+bool plugin_known(const std::string& name) {
+  if (shipped(name) != nullptr) return true;
+  std::lock_guard lock(loader_mutex());
+  if (current() == name && name != "core") return true;
+  return std::any_of(modules().begin(), modules().end(), [&](const PluginModule& m) { return m.name == name; });
+}
+
 bool plugins_built_in() {
 #if defined(OPENIRIS_BUILTIN_PLUGINS)
   return true;
@@ -435,7 +466,8 @@ void load_plugins() {
     std::lock_guard lock(loader_mutex());
     choices() = read_choices();
     if (plugins_all_on()) log_info("plugins", "every plugin is on ($OPENIRIS_PLUGINS_ALL_ON)");
-    // The core's own, first: a plugin may replace one of them, by registering the same name.
+    // The core's own, first. (A plugin may replace a source of the core's, by registering the same name; a component's ID
+    // starts with what registers it, so no plugin has one of the core's.)
     register_builtin_sources();
     register_builtin_stages();
     register_builtin_calibrations();

@@ -9,6 +9,7 @@
 
 #include "openiris/analysis.hpp"
 #include "openiris/tracker.hpp"
+#include "test_family.hpp"
 
 using namespace oi;
 
@@ -18,7 +19,6 @@ std::atomic<bool> slow_plugin_on{true};
 std::atomic<int> slow_plugin_calls{0};
 class SlowPlugin : public Analysis {
  public:
-  [[nodiscard]] std::string name() const override { return "test.slow"; }
   void declare(Declarations& d) override { d.describe("Slow (tests)", "For tests", "Sleeps.", "Sleeps 20 ms per sample."); }
   void process(const SampleBlock&, const SettingsSnapshot&, std::vector<AnalysisEvent>&) override {
     ++slow_plugin_calls;
@@ -29,12 +29,13 @@ class SlowPlugin : public Analysis {
 
 TEST_CASE("a slow analysis never delays the live path: it runs on its own thread and misses samples instead", "[slow]") {
   static const bool added = [] {
-    AnalysisRegistry::instance().add({"test.slow", "Sleeps 5 ms per sample (tests).", [] { return std::make_unique<SlowPlugin>(); }});
+    declare_test_family();
+    AnalysisRegistry::instance().add({"test", "slow", "Sleeps 5 ms per sample (tests).", [] { return std::make_unique<SlowPlugin>(); }});
     return true;
   }();
   (void)added;
   Tracker t;
-  t.set_analysis(Json::array({"test.slow"}));
+  t.set_analysis(Json::array({"oi.test.slow"}));
   t.settings().set("source.synthetic.frame_rate", 500.0);
   const auto started = std::chrono::steady_clock::now();
   t.start();

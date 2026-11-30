@@ -1,6 +1,6 @@
 # SAM 2.1 for the iris in videos
 
-The [sam plugin](../../plugins/sam/README.md)'s stage `iris.sam` runs Meta's
+The [sam plugin](../../plugins/sam/README.md)'s stage `sam.iris.segment` runs Meta's
 [Segment Anything 2.1](https://github.com/facebookresearch/sam2), small model (Hiera-S), licensed
 under the Apache License 2.0 (copy in `LICENSE-Apache-2.0.txt`), with ONNX Runtime. Its image path
 is exported to ONNX in two files:

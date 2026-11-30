@@ -7,13 +7,13 @@ code copied:
 
 | Stage | Gives |
 |---|---|
-| `dpi.p4` | P4, the reflection from the back of the lens (`dpi/p4`), searched where P1 and the pupil put it (`dpi/p4_predicted`), and the DPI signal P4 − P1 (`dpi/p4_p1`); P1 is the core's `glints.blob` (Ryan's P1 method, kept whole: the plugin reads the center of the glints' pattern, `glints_center`) |
-| `dpi.center` | the eye's center from P1 and P4 (`oi/eye/center`), which the core's slip estimator (`head.slip`) reads when it is there |
+| `dpi.p4.blob` | P4, the reflection from the back of the lens (`dpi/p4`), searched where P1 and the pupil put it (`dpi/p4_predicted`), and the DPI signal P4 − P1 (`dpi/p4_p1`); P1 is the core's `oi.glints.blob` (Ryan's P1 method, kept whole: the plugin reads the center of the glints' pattern, `glints_center`) |
+| `dpi.eye.center` | the eye's center from P1 and P4 (`oi/eye/center`), which the core's slip estimator (`oi.head.slip`) reads when it is there |
 
-The pupil comes from the core's `pupil.centroid`, which took the idea of Ryan's pupil step: the
+The pupil comes from the core's `oi.pupil.centroid`, which took the idea of Ryan's pupil step: the
 pupil is convex, so a reflection over its edge doesn't dent it.
 
-And the calibration **`gaze.dpi`**: P1 and P4 to gaze angles with the core's 3D eye model (its
+And the calibration **`dpi.gaze.model_fit`**: P1 and P4 to gaze angles with the core's 3D eye model (its
 signal, [DPI-SPEC 9](../../docs/spec/DPI-SPEC.md)), so it has placing by hand, one target, the grid,
 the globe, the head and the slip.
 
@@ -29,9 +29,9 @@ The method, its settings and what differs from Ryan's plugin are in
 |---|---|
 | `plugin.cpp` | the registration |
 | `dpi.hpp`, `stages_dpi.cpp` | the algorithms and the stages |
-| `calibration_dpi.cpp` | `gaze.dpi` |
+| `calibration_dpi.cpp` | `dpi.gaze.model_fit` |
 | `outputs/dpi/` | the definitions of `dpi/p4`, `dpi/p4_predicted`, `dpi/p4_p1` (generated with the plugin, registered when it loads, PLUGINS-SPEC 18.10) |
 | `profiles/` | its three profiles, one file each (PLUGINS-SPEC 22.4) |
 | `tests/test_dpi.cpp` | tests on synthetic DPI images with known positions |
-| `tests/test_dpi_gaze.cpp` | `gaze.dpi` calibrated in the tracker on the synthetic eyes with P4 |
+| `tests/test_dpi_gaze.cpp` | `dpi.gaze.model_fit` calibrated in the tracker on the synthetic eyes with P4 |
 | `tests/test_dpi_rendered.cpp` | tests on the rendered eyes' DPI setup, and on their goggles (the lids in view, the skin lit), against their exact truth (the core's rendered eyes) |

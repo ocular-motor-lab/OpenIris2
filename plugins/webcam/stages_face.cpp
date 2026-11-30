@@ -1,6 +1,6 @@
-// The webcam stages (face.hpp), MediaPipe's part of the webcam plugin: face.mediapipe (frame set:
-// face, landmarks, head pose), eyes.mediapipe (frame set: each eye's region as four corners, from
-// the landmarks) and iris.mediapipe (per eye: iris and eyelids in that region).
+// The webcam stages (face.hpp), MediaPipe's part of the webcam plugin: webcam.face.mediapipe (frame set:
+// face, landmarks, head pose), webcam.eyes.mediapipe (frame set: each eye's region as four corners, from
+// the landmarks) and webcam.iris.mediapipe (per eye: iris and eyelids in that region).
 // Built only with OpenCV's dnn and calib3d modules.
 #include "face.hpp"
 
@@ -529,11 +529,9 @@ FaceFinding FaceFinder::find(const std::uint8_t* image, int width, int height, i
 namespace {
 
 /// The face step (frame set): the face, its mesh and the head pose. The eyes' images are another
-/// step's (eyes.mediapipe, or a strip of both eyes: eyes.saccadejs).
+/// step's (webcam.eyes.mediapipe, or a strip of both eyes: webcam.eyes.saccadejs).
 class FaceMediaPipeStage : public FrameSetStage {
  public:
-  [[nodiscard]] std::string name() const override { return "face.mediapipe"; }
-
   void declare(Declarations& d) override {
     d.describe("Face (MediaPipe)", "The face, its landmarks and the head's turn, in a webcam",
                "Finds the face in a camera that sees it, such as a webcam: its outline, its mesh of landmarks, and how "
@@ -561,7 +559,7 @@ class FaceMediaPipeStage : public FrameSetStage {
     (void)d.require<out::FrameFace>("The whole frame of the camera that sees the face.");
     pose_ = d.provide<out::HeadCameraPose>(
         "The head relative to the camera: yaw, pitch, roll, the same as a quaternion, and the position of the point "
-        "between the eyes from the face's size and the field of view. The head step (head.sensor) gives the head in "
+        "between the eyes from the face's size and the field of view. The head step (oi.head.sensor) gives the head in "
         "the world from it.");
     face_ = d.provide<out::face::Detection>("Detection score, outline, and where the face was searched.");
     // On the camera that sees it (its "camera" field): its outline with the score, and the square
@@ -591,7 +589,7 @@ class FaceMediaPipeStage : public FrameSetStage {
     FaceEngine::Settings s;
     s.min_score = settings.get(min_score_);
     s.fov = settings.get(fov_);
-    s.smooth = false;  // the eye squares are eyes.mediapipe's, with their own smoothing
+    s.smooth = false;  // the eye squares are webcam.eyes.mediapipe's, with their own smoothing
     const FaceFinding found = engine_->track(image, set.time, f.info().frame_number, s);
 
     // Results in full-sensor coordinates: the frame's ROI offset.
@@ -611,7 +609,7 @@ class FaceMediaPipeStage : public FrameSetStage {
       face.process_time = ms_since(t0);
       return;
     }
-    // Every landmark, for stages that cut out regions by fixed points (eyes.saccadejs).
+    // Every landmark, for stages that cut out regions by fixed points (webcam.eyes.saccadejs).
     auto& lm = sample.write(landmarks_, 0, Status::Good);
     lm.points.count = static_cast<int>(std::min(found.mesh.size(), lm.points.points.size()));
     for (std::size_t i = 0; i < static_cast<std::size_t>(lm.points.count); ++i) {
@@ -643,7 +641,6 @@ class FaceMediaPipeStage : public FrameSetStage {
 /// mesh's eye corners (PLUGINS-SPEC 19.4).
 class EyeRegionsMediaPipeStage : public FrameSetStage {
  public:
-  [[nodiscard]] std::string name() const override { return "eyes.mediapipe"; }
   [[nodiscard]] ViewsGiven views_given() const override { return ViewsGiven::EachEye; }
 
   void declare(Declarations& d) override {
@@ -707,11 +704,9 @@ class EyeRegionsMediaPipeStage : public FrameSetStage {
 };
 
 /// The eye step (per eye): iris and eyelids in the eye's region. Needs a region given as corners
-/// (by face.mediapipe); does nothing without one.
+/// (by webcam.face.mediapipe); does nothing without one.
 class IrisMediaPipeStage : public Stage {
  public:
-  [[nodiscard]] std::string name() const override { return "iris.mediapipe"; }
-
   void declare(Declarations& d) override {
     d.describe("Iris and eyelids (MediaPipe)", "The iris, the eyelids and blinks, in each eye's image",
                "Finds the iris and the eyelids in each eye's region, and whether the eye is closed (a blink). In "
@@ -832,15 +827,15 @@ class IrisMediaPipeStage : public Stage {
 }  // namespace
 
 void register_face_stages() {
-  FrameSetStageRegistry::instance().add({"face.mediapipe",
+  FrameSetStageRegistry::instance().add({"face", "mediapipe",
                                          "The face, its landmarks and the head pose, from a camera that sees the face "
                                          "(MediaPipe's networks).",
                                          [] { return std::make_unique<FaceMediaPipeStage>(); }});
-  FrameSetStageRegistry::instance().add({"eyes.mediapipe",
+  FrameSetStageRegistry::instance().add({"eyes", "mediapipe",
                                          "Each eye's image on the camera that sees the face, from the face mesh's eye "
                                          "corners.",
                                          [] { return std::make_unique<EyeRegionsMediaPipeStage>(); }});
-  StageRegistry::instance().add({"iris.mediapipe",
+  StageRegistry::instance().add({"iris", "mediapipe",
                                  "Iris and eyelids in each eye's image from Eye regions (MediaPipe's iris "
                                  "network). The iris can stand in for the pupil.",
                                  [] { return std::make_unique<IrisMediaPipeStage>(); }});

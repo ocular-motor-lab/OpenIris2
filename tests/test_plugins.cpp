@@ -37,10 +37,10 @@ TEST_CASE("plugins: the plugins of this build are loaded, and say what they regi
     REQUIRE((m.status == "loaded" || m.status == "built in"));
   }
   // Every stage, source and calibration is stamped with who registered it.
-  for (const auto& s : StageRegistry::instance().all()) REQUIRE_FALSE(StageRegistry::instance().plugin_of(s.name).empty());
+  for (const auto& s : StageRegistry::instance().all()) REQUIRE_FALSE(StageRegistry::instance().plugin_of(s.id).empty());
   for (const auto& s : SourceRegistry::instance().all()) REQUIRE_FALSE(SourceRegistry::instance().plugin_of(s.name).empty());
-  REQUIRE(StageRegistry::instance().create("pupil.centroid") != nullptr);
-  REQUIRE(StageRegistry::instance().plugin_of("pupil.centroid") == "core");
+  REQUIRE(StageRegistry::instance().create("oi.pupil.centroid") != nullptr);
+  REQUIRE(StageRegistry::instance().plugin_of("oi.pupil.centroid") == "core");
 #if defined(OPENIRIS_TEST_HAVE_SPINNAKER)
   const PluginModule* spinnaker = find_module(modules, "spinnaker");
   REQUIRE(spinnaker != nullptr);
@@ -83,7 +83,7 @@ TEST_CASE("plugins: a module built for this core loads; one built for another co
   REQUIRE(good.status == "loaded");
   REQUIRE(good.name == "test_good");
   REQUIRE(good.version == "1.2.3");
-  REQUIRE(StageRegistry::instance().create("test.module_stage") != nullptr);
+  REQUIRE(StageRegistry::instance().create("test_good.test.module_stage") != nullptr);
   const auto source = SourceRegistry::instance().find("test_source");
   REQUIRE(source.has_value());
   REQUIRE(SourceRegistry::instance().plugin_of("test_source") == "test_good");
@@ -93,10 +93,10 @@ TEST_CASE("plugins: a module built for this core loads; one built for another co
   REQUIRE(score != nullptr);
   REQUIRE(OutputCatalog::instance().source_of(*score) == "test_good");
   {
-    auto stage = StageRegistry::instance().create("test.module_stage");
+    auto stage = StageRegistry::instance().create("test_good.test.module_stage");
     REQUIRE(stage);
     Settings s;
-    Declarations d(s, "pipeline.test.module_stage.", "test.module_stage", 0);
+    Declarations d(s, "pipeline.test_good.test.module_stage.", "test_good.test.module_stage", 0);
     stage->declare(d);
     const ComponentDeclaration decl = d.take();
     REQUIRE(decl.provides.size() == 1);
@@ -151,7 +151,7 @@ TEST_CASE("plugins: a module built for this core loads; one built for another co
   REQUIRE(listed);
   bool stage_listed = false;
   for (const auto& p : described.at("components")) {
-    if (p.at("id") == "test.module_stage") stage_listed = p.at("plugin") == "test_good";
+    if (p.at("id") == "test_good.test.module_stage") stage_listed = p.at("plugin") == "test_good";
   }
   REQUIRE(stage_listed);
   REQUIRE(t.commands().invoke("test_source.list").at("devices").size() == 1);
@@ -160,7 +160,7 @@ TEST_CASE("plugins: a module built for this core loads; one built for another co
 
   // An analysis from a module, run by the core.
   std::vector<AnalysisPtr> analysis;
-  analysis.push_back(AnalysisRegistry::instance().create("test.module_analysis"));
+  analysis.push_back(AnalysisRegistry::instance().create("test_good.test.module_analysis"));
   REQUIRE(analysis.back());
   Settings settings;
   const auto layout = SampleLayout::build(declare_analysis(analysis, settings, 0), {Eye::Left, Eye::Right});
@@ -217,7 +217,7 @@ TEST_CASE("plugins: a module's profiles are listed with the built-in ones, and l
     REQUIRE(it->built_in);  // read-only, as the core's
     REQUIRE_THROWS_AS(t.save_profile(mine, ""), CommandError);
     REQUIRE(t.load_profile(mine).empty());
-    REQUIRE(t.pipeline_config().dump().find("test.module_stage") != std::string::npos);
+    REQUIRE(t.pipeline_config().dump().find("test_good.test.module_stage") != std::string::npos);
     t.commands().invoke("tracking.start");
     t.commands().invoke("tracking.stop");
 
@@ -228,7 +228,7 @@ TEST_CASE("plugins: a module's profiles are listed with the built-in ones, and l
     REQUIRE_THROWS_AS(t.load_profile(mine), CommandError);
     // Nor can its step be added (PLUGINS-SPEC 21.4).
     try {
-      (void)t.add_step("test.module_stage");
+      (void)t.add_step("test_good.test.module_stage");
       FAIL("added a step of a plugin that's off");
     } catch (const CommandError& e) {
       REQUIRE(std::string(e.what()).find("test_good, which is off") != std::string::npos);

@@ -77,8 +77,8 @@ PluginModule set_plugin_on(const std::string& name, bool on);
 /// Whether a plugin is on; true for "core" and for a name not found.
 [[nodiscard]] bool plugin_on(const std::string& name);
 
-/// The plugin that gives `id` (a source, a stage, a calibration or an analysis), on or off: from
-/// the registries' stamps, else from what the shipped plugins say they give. Empty if none does.
+/// The plugin that gives `id` (a source's name, or the ID of a stage, a calibration or an analysis), on or
+/// off: from the registries' stamps, else from what the shipped plugins say they give. Empty if none does.
 [[nodiscard]] std::string plugin_giving(const std::string& id);
 
 /// A plugin's title, for messages ("DPI"); the name if it gives none.
@@ -92,6 +92,10 @@ PluginModule set_plugin_on(const std::string& name, bool on);
 /// The plugin whose registration is running ("core" outside any): what registries stamp on what
 /// they're given.
 [[nodiscard]] std::string registering_plugin();
+
+/// True if `name` is a plugin's: one shipped with OpenIris 2 (on or off), a module found, or the one registering now. No
+/// family has such a name (families.hpp).
+[[nodiscard]] bool plugin_known(const std::string& name);
 
 /// True if the plugins are built into the core (OPENIRIS_BUILTIN_PLUGINS): it then loads no modules.
 [[nodiscard]] bool plugins_built_in();

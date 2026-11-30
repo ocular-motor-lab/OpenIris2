@@ -5,7 +5,7 @@
   "scope": "view",
   "status": "proposed",
   "user": "A rough first estimate of where the pupil is, used by the stages that follow.",
-  "developer": "Coarse center from the first pupil pass (pupil.centroid.approx), image coordinates. Later stages use it to limit their search; it is not the measured pupil position. Positions are pixels of the frame the pipeline sees, turned and flipped by the camera's mounting (SPEC 9.1): x right, y down, the top-left pixel's center (0, 0).",
+  "developer": "Coarse center from the first pupil pass (oi.pupil_approx.blob), image coordinates. Later stages use it to limit their search; it is not the measured pupil position. Positions are pixels of the frame the pipeline sees, turned and flipped by the camera's mounting (SPEC 9.1): x right, y down, the top-left pixel's center (0, 0).",
   "fields": [
     {
       "id": "center",

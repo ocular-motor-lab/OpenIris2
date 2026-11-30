@@ -173,7 +173,7 @@ definitions, [5.9](#59-overlays-samples-in-full)).
                                             "description": "…", "lists": true}],
                     "sample_videos": ["…/left.mp4", "…/right.mp4"]},
    "plugins": [{"name": "webcam", "title": "Webcam", "version": "0.1.0", "status": "loaded",
-                "on": true, "shipped": true, "provides": ["face.mediapipe", "eyes.mediapipe", "iris.mediapipe"], …}],
+                "on": true, "shipped": true, "provides": ["webcam.face.mediapipe", "webcam.eyes.mediapipe", "webcam.iris.mediapipe"], …}],
    "camera_views": ["left eye", "right eye", "both eyes", "face", "scene", "retina", "nothing"],
    "endpoints": [{"name": "JSON-RPC (TCP)", "address": "127.0.0.1:9010", "ok": true}, …],
    "folders": {"recordings": "…", "profiles": "…", "log": "…"}}

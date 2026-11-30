@@ -94,7 +94,7 @@ double fast_atan2(double y, double x) {
 constexpr int kReflection = 32;  // px across: the largest reflection in the pupil counted as pupil
 
 // How far from a glint-bright pixel a crossing counts as its halo, px: `base` and the smoothing's
-// reach, over the edge tolerance (pipeline.pupil.edge_tolerance: the more, the nearer a glint an
+// reach, over the edge tolerance (pipeline.pupil.centroid.edge_tolerance: the more, the nearer a glint an
 // edge point is kept; a ring of LEDs puts glints all around the pupil's edge, the Varjo's).
 int halo_reach(double base, int blur, const PupilParams& p) {
   return std::max(1, static_cast<int>(std::lround((base + blur) / std::max(0.01, p.edge_tolerance))));
@@ -197,7 +197,7 @@ void radial_shape(const Levels& g, double cx, double cy, const PupilParams& p, i
 }
 
 // How far a ray's edge may be from its neighbors' (their median), px: real pupil edges are smooth;
-// `tolerance` scales it (pipeline.pupil.edge_tolerance, 1 as usual).
+// `tolerance` scales it (pipeline.pupil.centroid.edge_tolerance, 1 as usual).
 double neighbor_tolerance(double r, double tolerance) { return tolerance * std::max(2.5, 0.12 * r); }
 
 // Real pupil edges are smooth: a radius far from its neighbors' median was stopped by something
@@ -1069,126 +1069,64 @@ Ellipse moment_ellipse(double cx, double cy, double mu20, double mu02, double mu
   return e;
 }
 
-EyeParam<double> declare_pupil_threshold(Settings& s) {
-  ParamDesc d;
-  d.path = "pipeline.pupil.threshold";
-  d.label = "Pupil threshold";
-  d.type = ParamType::Double;
-  d.default_value = 60.0;
-  d.min = 0;
-  d.max = 255;
-  d.units = "gray level";
-  d.help = "Pixels darker than this are pupil.";
-  d.preview = Preview::tint_below().smoothed_by("pipeline.pupil.blur");  // the pixels it selects
-  s.mark(d.path, Mark::Stable);  // promised (#62, docs/interfaces.md): its name, type and units only grow
-  return s.declare_per_eye_param<double>(std::move(d));
-}
-
-EyeParam<int> declare_pupil_blur(Settings& s) {
-  ParamDesc d;
-  d.path = "pipeline.pupil.blur";
-  d.label = "Pupil smoothing";
-  d.type = ParamType::Int;
-  d.default_value = std::int64_t{0};
-  d.min = 0;
-  d.max = kMaxBlur;
-  d.units = "px";
-  d.help = "Smoothing before the pupil threshold, for grainy images: the radius of a binomial kernel (about a "
-           "Gaussian of σ = √(radius / 2) px). 0: none. Glints are still found on the image as it is.";
-  // What the threshold selects, on the image smoothed this much.
-  d.preview = Preview::tint_below("pipeline.pupil.threshold").smoothed_by("pipeline.pupil.blur");
-  return s.declare_per_eye_param<int>(std::move(d));
-}
-
-EyeParam<double> declare_pupil_edge_tolerance(Settings& s) {
-  ParamDesc d;
-  d.path = "pipeline.pupil.edge_tolerance";
-  d.label = "Pupil edge tolerance";
-  d.type = ParamType::Double;
-  d.default_value = 1.0;
-  d.min = 0.25;
-  d.max = 5.0;
-  d.units = "×";
-  d.help = "How readily a point on the pupil's edge is kept rather than discarded (a red dot) as something over "
-           "the pupil: a point inside the outline the others make or far from its neighbors (a lash, a faint "
-           "reflection), or one near a glint, taken for its halo. More keeps more: rough edges, and edges close to "
-           "glints (a headset's ring of LEDs puts them all around the pupil); the zone around a glint shrinks as it "
-           "grows (3 px plus the smoothing at 1, half that at 2). 1: as usual; less to be stricter.";
-  // Adjusted watching the edge found: the threshold's pixels, the contour and its red dots over them.
-  d.preview = Preview::tint_below("pipeline.pupil.threshold").smoothed_by("pipeline.pupil.blur");
-  return s.declare_per_eye_param<double>(std::move(d));
-}
-
 namespace {
 
-/// A per-eye subject parameter of the pupil steps (UI-SPEC 5.3): it has a preview.
-EyeParam<double> declare_pupil_subject(Settings& s, const char* path, const char* label, double def, double min, double max,
-                                       const char* units, const char* help, Preview preview) {
-  ParamDesc d;
-  d.path = path;
-  d.label = label;
-  d.type = ParamType::Double;
-  d.default_value = def;
-  d.min = min;
-  d.max = max;
-  d.units = units;
-  d.help = help;
-  d.preview = std::move(preview);
-  return s.declare_per_eye_param<double>(std::move(d));
-}
-
-/// The smallest pupil accepted: both pupil steps read it. Its preview: a circle that size around the
-/// pupil. (The largest is the iris: the subject's iris width, PLUGINS-SPEC 8.13.)
-EyeParam<double> declare_pupil_min_radius(Settings& s) {
-  // In mm at the eye (settings-in-mm): the 4 px it was, at the scale the defaults were made at (kSizeDefaultsMmPerPx).
-  return declare_pupil_subject(s, "pipeline.pupil.min_radius", "Smallest pupil radius", 4 * kSizeDefaultsMmPerPx, 0.05, 20, "mm",
-                               "Smallest pupil radius accepted, in mm at the eye, as the globe in view scales it (the head's pose, the "
-                               "calibration's and the slip's). The largest is the iris's: the subject's iris width "
-                               "(set in Calibrate) over the pixel size at the eye.",
-                               Preview::circle_of(Preview::Size::Radius, "oi/pupil/center", Preview::kBlue));
-}
-
-/// Every setting of the pupil (centroid) step. The first pass declares only those it reads (the
-/// threshold, the smallest radius, the smoothing), so a pipeline without this step doesn't show
-/// the others.
-void declare_pupil_settings(Settings& s, PupilHandles& h) {
-  // Previews (UI-SPEC 8.2): the pixels the threshold selects (on the image smoothed as the step
-  // smooths it, for the smoothing too), and the smallest pupil accepted, around the pupil.
-  h.threshold = declare_pupil_threshold(s);
-  h.min_radius = declare_pupil_min_radius(s);
-  h.blur = declare_pupil_blur(s);
-  h.edge_tolerance = declare_pupil_edge_tolerance(s);
-  h.angles = Param<int>{s.declare_int("pipeline.pupil.angles", 32, 4, kMaxRadialAngles, "",
+/// Every setting of the pupil (centroid) step: the three its family shares (the threshold, the smallest radius, the
+/// smoothing: declared from the family's record, families.hpp), which the first pass reads too, and its own, under its
+/// address, so a pipeline without this step doesn't show them.
+void declare_pupil_settings(Declarations& d, PupilHandles& h) {
+  Settings& s = d.settings();
+  h.threshold = shared_eye_setting<double>(s, "pupil", "threshold");
+  h.min_radius = shared_eye_setting<double>(s, "pupil", "min_radius");
+  h.blur = shared_eye_setting<int>(s, "pupil", "blur");
+  {
+    ParamDesc e;
+    e.path = d.prefix() + "edge_tolerance";
+    e.label = "Pupil edge tolerance";
+    e.type = ParamType::Double;
+    e.default_value = 1.0;
+    e.min = 0.25;
+    e.max = 5.0;
+    e.units = "×";
+    e.help = "How readily a point on the pupil's edge is kept rather than discarded (a red dot) as something over "
+             "the pupil: a point inside the outline the others make or far from its neighbors (a lash, a faint "
+             "reflection), or one near a glint, taken for its halo. More keeps more: rough edges, and edges close to "
+             "glints (a headset's ring of LEDs puts them all around the pupil); the zone around a glint shrinks as it "
+             "grows (3 px plus the smoothing at 1, half that at 2). 1: as usual; less to be stricter.";
+    // Adjusted watching the edge found: the threshold's pixels, the contour and its red dots over them.
+    e.preview = Preview::tint_below("pipeline.pupil.threshold").smoothed_by("pipeline.pupil.blur");
+    h.edge_tolerance = s.declare_per_eye_param<double>(std::move(e));
+  }
+  h.angles = Param<int>{s.declare_int(d.prefix() + "angles", 32, 4, kMaxRadialAngles, "",
                                       "Number of angles of the radial shape.")};
-  h.harmonics = Param<int>{s.declare_int("pipeline.pupil.harmonics", 3, 1, kMaxShapeTerms, "",
+  h.harmonics = Param<int>{s.declare_int(d.prefix() + "harmonics", 3, 1, kMaxShapeTerms, "",
                                          "Harmonics of the pupil's fitted shape after the center's: orders 2 up to this +1 "
                                          "(2: the ellipse, 3: an egg shape, 4: squarer). More follow the edge closer and "
                                          "ask more of it.")};
   // In mm at the eye (settings-in-mm): the 1.1 px it was (a precision of 0.8 px⁻²), at the scale the defaults were made at (kSizeDefaultsMmPerPx).
-  h.harmonics_spread = Param<double>{s.declare_double("pipeline.pupil.harmonics_spread", 0.05, 0.005, 5.0, "mm",
+  h.harmonics_spread = Param<double>{s.declare_double(d.prefix() + "harmonics_spread", 0.05, 0.005, 5.0, "mm",
                                                       "How far from round the fitted shape is expected to be: the spread of the ellipse's amplitude "
                                                       "(order 2), in mm at the eye, as the globe in view scales it (the head's pose, the calibration's "
                                                       "and the slip's); an edge point is taken to be good to about 1 px. Less: pulled toward round "
-                                                      "harder. Higher orders are allowed less, by pipeline.pupil.harmonics_decay. The center and the size "
+                                                      "harder. Higher orders are allowed less, by harmonics_decay. The center and the size "
                                                       "are not pulled. Large: no pull. No scale at the eye: 1.1 px.")};
-  h.harmonics_decay = Param<double>{s.declare_double("pipeline.pupil.harmonics_decay", PupilShapePrior{}.exponent, 0.0, 12.0, "",
+  h.harmonics_decay = Param<double>{s.declare_double(d.prefix() + "harmonics_decay", PupilShapePrior{}.exponent, 0.0, 12.0, "",
                                                      "How fast the spread each order is allowed falls with the order: the spread at order 2 "
                                                      "times (2 / order) to the power of half this. 4: it falls as 1 / order², the most a "
                                                      "convex curve allows; 0: every order the same.")};
-  h.use_lids = Param<bool>{s.declare_bool("pipeline.pupil.use_lids", false,
+  h.use_lids = Param<bool>{s.declare_bool(d.prefix() + "use_lids", false,
                                           "Read the eyelids' outline (the eyelids step's, from the frame before) and take the rays that stop on a "
                                           "lid for hidden: unseen for the pupil's shape, which the lid does not decide. Off: they count as the "
                                           "pupil's edge. Needs the eyelids step.")};
-  h.lid_margin = Param<double>{s.declare_double("pipeline.pupil.lid_margin", 0.1, 0.0, 2.0, "mm",
+  h.lid_margin = Param<double>{s.declare_double(d.prefix() + "lid_margin", 0.1, 0.0, 2.0, "mm",
                                                 "With the eyelids read: a ray whose end is this close to the lid's margin, in mm at the "
                                                 "eye, or beyond it, is on the lid.")};
-  h.glint_level = Param<double>{s.declare_double("pipeline.pupil.glint_level", 230, 0, 256, "gray level",
+  h.glint_level = Param<double>{s.declare_double(d.prefix() + "glint_level", 230, 0, 256, "gray level",
                                                  "Pixels this bright are glints: the pupil edge behind them is unseen.")};
 }
 
 class PupilApproxStage : public Stage {
  public:
-  [[nodiscard]] std::string name() const override { return "pupil.centroid.approx"; }
   void declare(Declarations& d) override {
     d.describe("Pupil, first pass", "A quick first look, so later steps know where to search",
                "A quick first look for the pupil, so the later steps know where to search.",
@@ -1196,10 +1134,11 @@ class PupilApproxStage : public Stage {
                "threshold, its reflections counted as dark: the blob that holds the widest dark disc, after one "
                "erosion that cuts off what's thin (eyelashes, the lid's crease), grown back. Its centroid and area. "
                "With pipeline.pupil.blur, the threshold reads the image smoothed.");
-    // Only what it reads (UI-SPEC 5.3): the threshold, the smallest pupil, the smoothing.
-    threshold_ = declare_pupil_threshold(d.settings());
-    min_radius_ = declare_pupil_min_radius(d.settings());
-    blur_ = declare_pupil_blur(d.settings());
+    // Only what it reads (UI-SPEC 5.3): the threshold, the smallest pupil, the smoothing: the pupil family's shared
+    // settings, which this step of another family reads (PLUGINS-SPEC 25.4).
+    threshold_ = shared_eye_setting<double>(d.settings(), "pupil", "threshold");
+    min_radius_ = shared_eye_setting<double>(d.settings(), "pupil", "min_radius");
+    blur_ = shared_eye_setting<int>(d.settings(), "pupil", "blur");
     step_ = Param<int>{d.settings().declare_int(d.prefix() + "step", 4, 1, 16, "px",
                                                 "Grid step of the quick first search.")};
     (void)d.require<out::Image>("The eye's image.");
@@ -1234,7 +1173,6 @@ constexpr double kLidWindowMs = 100.0;
 
 class PupilCentroidStage : public Stage {
  public:
-  [[nodiscard]] std::string name() const override { return "pupil.centroid"; }
   void declare(Declarations& d) override {
     d.describe("Pupil (centroid)", "The pupil's center, size, ellipse and outline",
                "Finds the pupil: its center, its size, its ellipse and its outline, with gaps where an eyelid or a "
@@ -1258,7 +1196,7 @@ class PupilCentroidStage : public Stage {
                "the first's centroid; the radial shape from the last. With too little of the edge seen, the dark "
                "pixels' centroid. With pipeline.pupil.blur, the threshold and the rays read the image smoothed "
                "(for grainy images); the band and the glints read it as it is.");
-    declare_pupil_settings(d.settings(), h_);
+    declare_pupil_settings(d, h_);
     (void)d.require<out::Image>("The eye's image.");
     head_.declare(d, "The pixel size at the eye: the smallest pupil is in mm, and the eye model's, from the iris it measured, gives how wide the largest is.");
     approx_ = d.can_use<out::PupilApproxCenter>("Where to start looking; without it, the stage makes its own first pass.");
@@ -1270,7 +1208,7 @@ class PupilCentroidStage : public Stage {
     // The eyelids of the frame before (the eyelids step reads this frame's pupil, so this frame's are not there yet): the margin
     // moves slowly against a frame, a blink's closing in a few px.
     d.reads_past(kLidWindowMs, "The eyelids' outline of the frame before, to tell a ray that stopped on a lid from one on the pupil's edge.");
-    lids_ = d.reads_from_past<out::EyelidsOutline>("The eyes' opening: where a lid hides the pupil's edge (pipeline.pupil.use_lids).");
+    lids_ = d.reads_from_past<out::EyelidsOutline>("The eyes' opening: where a lid hides the pupil's edge (its use_lids setting).");
     shape_ = d.provide<out::PupilShape>("A few harmonics of the radius about a fitted center: the edge as a smooth closed curve.");
     // On the eye all the time (UI-SPEC 8.2): the outline in the logo's lime, dots where unseen,
     // and the center in its red (the PI, 2026-11-17).
@@ -1297,7 +1235,7 @@ class PupilCentroidStage : public Stage {
     v.set(center_, {.center = {m.cx, m.cy}}, m.status, m.quality);
     v.set(size_, {.area = m.area}, m.status, m.quality);
     v.set(ellipse_, {.ellipse = moment_ellipse(m.cx, m.cy, m.mu20, m.mu02, m.mu11)}, m.status, m.quality);
-    // The rays that stopped on a lid, not on the pupil (when asked: pipeline.pupil.use_lids): unseen for the contour and the shape. The area,
+    // The rays that stopped on a lid, not on the pupil (when asked: its use_lids setting): unseen for the contour and the shape. The area,
     // the center and the ellipse are as measured.
     double shape_quality = m.quality;
     if (p.use_lids && m.good()) {
@@ -1378,9 +1316,9 @@ void register_builtin_stages() {
   if (done) return;
   done = true;
   auto& r = StageRegistry::instance();
-  r.add({"pupil.centroid.approx", "Quick blob detector on a coarse grid: the widest dark blob, not the lashes.",
+  r.add({"pupil_approx", "blob", "Quick blob detector on a coarse grid: the widest dark blob, not the lashes.",
          [] { return std::make_unique<PupilApproxStage>(); }});
-  r.add({"pupil.centroid", "Area centroid inside the pupil's edge, and its radial shape.",
+  r.add({"pupil", "centroid", "Area centroid inside the pupil's edge, and its radial shape.",
          [] { return std::make_unique<PupilCentroidStage>(); }});
   register_glint_stages();
   register_torsion_stages();

@@ -1,7 +1,7 @@
 // Pipelines (PLUGINS-SPEC 18): each eye's steps, any number of them, in the order their
 // connections give (steps.hpp): a stage is placed by what it reads and produces.
 //
-// Stages are registered by name and created from profiles. Each declares what it reads and
+// Stages are registered by family and method (registry.hpp) and created from profiles. Each declares what it reads and
 // provides (declare(), PLUGINS-SPEC 3.10) and works through handles on the frame's sample; the
 // layout's load check makes sure what a stage reads comes before it. One Pipeline per view: a
 // stage instance may keep state across frames, because on the live path each view's frames go
@@ -113,12 +113,11 @@ struct ViewContext {
   [[nodiscard]] DebugImage* debug(const DebugImageOut& out) const;
 };
 
-class Stage {
+class Stage : public Component {
  public:
   virtual ~Stage() = default;
-  [[nodiscard]] virtual std::string name() const = 0;
-  /// Describes the stage, declares its own settings (under d.prefix(), "pipeline.<step ID>.")
-  /// and what it provides and reads, keeping the handles.
+  /// Describes the stage, declares its own settings (under d.prefix(), its step's address:
+  /// "pipeline.pupil.centroid.") and what it provides and reads, keeping the handles.
   virtual void declare(Declarations& d) = 0;
   /// Forget what earlier frames showed (tracking starts).
   virtual void reset() {}
@@ -128,25 +127,28 @@ class Stage {
 using StagePtr = std::unique_ptr<Stage>;
 
 struct StageInfo {
-  std::string name;  ///< e.g. "pupil.centroid"
+  static constexpr const char* kKind = "eye_stage";
+  static constexpr const char* kArea = "pipeline";
+  std::string family;  ///< A declared family (families.hpp): "pupil".
+  std::string method;  ///< "centroid"; a plugin's only eye stage of a family may have none.
   std::string description;
   std::function<StagePtr()> create;
+  std::string id = {};  ///< Composed by the registry: "oi.pupil.centroid".
 };
 
 /// The eye stages of the plugins that are on (registry.hpp).
-class StageRegistry : public Registry<StageInfo> {
+class StageRegistry : public ComponentRegistry<StageInfo> {
  public:
   static StageRegistry& instance();
-  [[nodiscard]] StagePtr create(const std::string& name) const;  ///< nullptr if unknown.
 };
 
 /// Registers the built-in stages (called once by the engine).
 void register_builtin_stages();
 void register_glint_stages();
-/// Torsion: the stage "torsion.iris", from the iris pattern, against the torsion reference the 3D
+/// Torsion: the stage "oi.torsion.iris", from the iris pattern, against the torsion reference the 3D
 /// eye model's procedures set (PLUGINS-SPEC 8.5, 8.5.1).
 void register_torsion_stages();
-/// The eyelids for infrared cameras: "eyelids.edges" (PLUGINS-SPEC 24).
+/// The eyelids for infrared cameras: "oi.eyelids.edges" (PLUGINS-SPEC 24).
 void register_eyelid_stages();
 
 /// One eye's steps, in the order they run.
@@ -216,14 +218,13 @@ struct FrameSetContext {
   Past past{};
 };
 
-class FrameSetStage {
+class FrameSetStage : public Component {
  public:
   virtual ~FrameSetStage() = default;
-  [[nodiscard]] virtual std::string name() const = 0;
   /// The views it gives on each camera that sees the face, and sets the regions of every frame.
   /// Known before it's declared: the views make the samples' layout.
   [[nodiscard]] virtual ViewsGiven views_given() const { return ViewsGiven::None; }
-  /// As Stage::declare; settings under d.prefix() ("pipeline.<name>.").
+  /// As Stage::declare; settings under d.prefix() ("pipeline.head.slip.").
   virtual void declare(Declarations& d) = 0;
   /// Called when tracking starts: forget what earlier frames showed.
   virtual void reset() {}
@@ -235,23 +236,26 @@ class FrameSetStage {
 using FrameSetStagePtr = std::unique_ptr<FrameSetStage>;
 
 struct FrameSetStageInfo {
-  std::string name;  ///< e.g. "face.mediapipe"
+  static constexpr const char* kKind = "frame_set_stage";
+  static constexpr const char* kArea = "pipeline";
+  std::string family;  ///< A declared family (families.hpp): "head".
+  std::string method;  ///< "slip"; a plugin's only whole-frame stage of a family may have none.
   std::string description;
   std::function<FrameSetStagePtr()> create;
+  std::string id = {};  ///< Composed by the registry: "oi.head.slip".
 };
 
 /// The whole-frame stages of the plugins that are on (registry.hpp).
-class FrameSetStageRegistry : public Registry<FrameSetStageInfo> {
+class FrameSetStageRegistry : public ComponentRegistry<FrameSetStageInfo> {
  public:
   static FrameSetStageRegistry& instance();
-  [[nodiscard]] FrameSetStagePtr create(const std::string& name) const;  ///< nullptr if unknown.
 };
 
-/// The head's frame-set steps (PLUGINS-SPEC 8.12 part 4): "head.fixed" (a head-fixed setup's head) and
-/// "head.sensor" (a head-free setup's, from a tracker or the face); and the calibration "head.reference"
+/// The head's frame-set steps (PLUGINS-SPEC 8.12 part 4): "oi.head.fixed" (a head-fixed setup's head) and
+/// "oi.head.sensor" (a head-free setup's, from a tracker or the face); and the calibration "oi.head.reference_fit"
 /// (a tracker's rest), in stages_head.cpp.
 void register_head_stages();
-/// The slip estimator, "head.slip" (PLUGINS-SPEC 8.12 parts 2b and 4): how far the head moved against its
+/// The slip estimator, "oi.head.slip" (PLUGINS-SPEC 8.12 parts 2b and 4): how far the head moved against its
 /// cameras, from the frames before, in stages_slip_estimator.cpp.
 void register_slip_estimator_stages();
 

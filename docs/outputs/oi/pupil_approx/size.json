@@ -5,7 +5,7 @@
   "scope": "view",
   "status": "proposed",
   "user": "A rough size of the pupil, from the first quick look.",
-  "developer": "Area and equivalent diameter from the first pupil pass (pupil.centroid.approx), like oi/pupil/size but coarse. Later stages use it to size their search (the glints' search radius); it is not the measured pupil size.",
+  "developer": "Area and equivalent diameter from the first pupil pass (oi.pupil_approx.blob), like oi/pupil/size but coarse. Later stages use it to size their search (the glints' search radius); it is not the measured pupil size.",
   "fields": [
     {
       "id": "area",

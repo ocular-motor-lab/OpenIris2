@@ -1,5 +1,5 @@
 {
-  "openiris2_profile": 2,
+  "openiris2_profile": 3,
   "name": "Webcam (MediaPipe)",
   "description": "A webcam filming the face: face, eyes, irises and head pose (MediaPipe's networks). The iris stands in for the pupil. Much less precise than an infrared eye tracker.",
   "source": {
@@ -7,16 +7,16 @@
   },
   "pipeline": {
     "frameset": [
-      "face.mediapipe",
-      "head.sensor",
-      "eyes.mediapipe"
+      "webcam.face.mediapipe",
+      "oi.head.sensor",
+      "webcam.eyes.mediapipe"
     ],
     "eye": [
-      "iris.mediapipe"
+      "webcam.iris.mediapipe"
     ]
   },
   "calibration": [
-    "gaze.pupil"
+    "oi.gaze.pupil_fit"
   ],
   "settings": {
     "rig.camera0.fixed_to": "world",

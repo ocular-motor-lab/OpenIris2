@@ -3,8 +3,8 @@
 // the globe, the head and the slip), the pupil placing the globe as always.
 //
 //   class DpiSignal : public EyeModelSignal { ... };              // the plugin's
-//   CalibrationRegistry::instance().add({"gaze.dpi", "...",
-//       [] { return make_eye_model_calibration("gaze.dpi", std::make_unique<DpiSignal>()); }});
+//   CalibrationRegistry::instance().add({"gaze", "model_fit", "...",                  // dpi.gaze.model_fit
+//       [] { return make_eye_model_calibration(std::make_unique<DpiSignal>()); }});
 #pragma once
 
 #include <memory>
@@ -62,7 +62,7 @@ class EyeModelSignal {
   /// Where its numbers put the eye's center in the image, for an eye of shape `shape` (the one the
   /// fit gives), as the plugin's own eye-center step gives oi/eye/center (which the slip estimator uses when a step gives it): what a fit keeps as where
   /// it saw the center (center_seen_px), so the slip compares like with like. False: the eye model's
-  /// own (the pupil and the first glint, as head.slip works it out). `population`: the subject's kind of eye.
+  /// own (the pupil and the first glint, as oi.head.slip works it out). `population`: the subject's kind of eye.
   virtual bool center(const std::vector<double>& signal, const EyeShape& shape, const EyePopulation& population, Point& c) const {
     (void)signal;
     (void)shape;
@@ -72,8 +72,8 @@ class EyeModelSignal {
   }
 };
 
-/// The 3D eye model computing gaze from `signal`, as a calibration named `name` (its settings under
-/// calibration.<name>.), giving oi/model/eye.
-[[nodiscard]] CalibrationPtr make_eye_model_calibration(std::string name, std::unique_ptr<EyeModelSignal> signal);
+/// The 3D eye model computing gaze from `signal`, as a calibration (its ID and its settings' address are the ones its
+/// registration gives it), giving oi/model/eye.
+[[nodiscard]] CalibrationPtr make_eye_model_calibration(std::unique_ptr<EyeModelSignal> signal);
 
 }  // namespace oi
