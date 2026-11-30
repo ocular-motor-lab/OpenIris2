@@ -291,7 +291,10 @@ driver; OpenIris out of memory because the disk fell behind; a frame without its
 other camera; or a frame set the recording's queue had no room for. Which of these it was is in
 the log: a `frames` entry for each second with losses, its `data` the counts by
 cause (`camera`, `recording_behind`, `no_free_frame`, `unpaired`, `not_recorded`); the sidecar's
-`summary.frames_lost` adds them up. A trigger the camera missed altogether (hardware triggering)
+`summary.frames_lost` adds them up. A camera that waits for a free frame falls behind the others
+while its driver holds its frames, so the others' frames go without partners: those count as the
+wait's (`recording_behind` or `no_free_frame`), and `unpaired` is a partner missing for no such
+reason (a follower that missed a trigger). A trigger the camera missed altogether (hardware triggering)
 makes no frame and no number: it shows as a step in `hw_timestamp` of two periods or more with no gap
 in `frame_number`.
 

@@ -15315,14 +15315,13 @@ class App {
     const auto& s = stats_;
     ImGui::PushFont(ui::fonts().small);
     const float y = (h - ImGui::GetTextLineHeight()) * 0.5f;
-    // Frames lost before tracking and recording (camera gaps), by cause; frames the live path
+    // Frames lost before tracking and recording, by cause (the engine's count, as the log's); frames the live path
     // skipped (recorded, trackable offline); frame sets tracked but not recorded.
-    std::uint64_t lost = 0, no_frame = 0;
-    for (auto g : s.camera_gaps) lost += g;
-    for (auto g : s.lost_no_free_frame) no_frame += g;
-    no_frame = std::min(no_frame, lost);
-    const std::uint64_t behind = std::min(s.lost_recording_behind, no_frame);
-    const std::uint64_t by_cameras = lost - no_frame;
+    const std::uint64_t lost = s.frames_lost.total();
+    const std::uint64_t behind = s.frames_lost.recording_behind;
+    const std::uint64_t by_cameras = s.frames_lost.camera;
+    const std::uint64_t other = s.frames_lost.no_free_frame;
+    const std::uint64_t unpaired = s.frames_lost.unpaired;
     const std::uint64_t not_recorded = s.recording ? s.recorder.framesets_dropped : 0;
     // Red while it's still going up, amber once it has stopped for a few seconds.
     const double t_now = ImGui::GetTime();
@@ -15372,18 +15371,18 @@ class App {
         item(col::kGood, "Lost: 0", "Frames lost before tracking and recording. Should stay 0.");
       } else {
         // Name the main cause.
-        const char* cause = behind >= by_cameras && behind >= no_frame - behind ? "recording behind"
-                            : by_cameras >= no_frame                             ? "by the cameras"
-                                                                                 : "no free frame";
+        const std::uint64_t most = std::max({behind, by_cameras, other, unpaired});
+        const char* cause = behind == most ? "recording behind" : by_cameras == most ? "by the cameras" : other == most ? "no free frame" : "unpaired";
         std::snprintf(buf, sizeof buf, "Lost: %llu (%s)", ull(lost), cause);
-        char help[400];
+        char help[500];
         std::snprintf(help, sizeof help,
                       "Frames that never reached tracking or the recording (gaps in frame_number).\n"
                       "  by the cameras (camera, cable, driver): %llu\n"
                       "  no free frame, recording behind: %llu\n"
                       "  no free frame, other: %llu\n"
+                      "  without a partner (a follower missed a trigger): %llu\n"
                       "Each second with losses is a `frames` entry in the log, and so in the recording's copy of it.",
-                      ull(by_cameras), ull(behind), ull(no_frame - behind));
+                      ull(by_cameras), ull(behind), ull(other), ull(unpaired));
         item(rising ? col::kBad : col::kWarn, buf, help);
       }
       // While recording, the disk, early: these must stay in view (the bar may not fit everything).
@@ -15604,9 +15603,7 @@ class App {
       if (ImGui::BeginTabBar("##det")) {
         if (ImGui::BeginTabItem("Engine")) {
           std::uint64_t grabbed = 0;
-          std::uint64_t gaps = 0;
           for (auto g : s.grabbed) grabbed += g;
-          for (auto g : s.camera_gaps) gaps += g;
           if (ImGui::BeginTable("eng", 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
             auto row = [](const char* name, const char* fmt, auto... args) {
               ImGui::TableNextColumn();
@@ -15620,15 +15617,11 @@ class App {
             row("Live rate", "%.0f Hz", s.live_rate);
             row("Frame sets", "%.0f Hz", s.frameset_rate);
             row("Frames grabbed", "%llu", ull(grabbed));
-            std::uint64_t no_frame = 0;
-            for (auto g : s.lost_no_free_frame) no_frame += g;
-            no_frame = std::min(no_frame, gaps);
-            const std::uint64_t behind = std::min(s.lost_recording_behind, no_frame);
-            row("Frames lost", "%llu", ull(gaps));
-            row("  by the cameras", "%llu", ull(gaps - no_frame));
-            row("  recording behind", "%llu", ull(behind));
-            row("  no free frame, other", "%llu", ull(no_frame - behind));
-            row("Unpaired frames", "%llu", ull(s.unpaired));
+            row("Frames lost", "%llu", ull(s.frames_lost.total()));
+            row("  by the cameras", "%llu", ull(s.frames_lost.camera));
+            row("  recording behind", "%llu", ull(s.frames_lost.recording_behind));
+            row("  no free frame, other", "%llu", ull(s.frames_lost.no_free_frame));
+            row("  without a partner", "%llu", ull(s.frames_lost.unpaired));
             row("Live skipped", "%llu", ull(s.live_skipped));
             row("Frame pool", "%zu / %zu in use", s.pool_in_use, s.pool_capacity);
             row("Waits for a free frame", "%llu", ull(s.pool_exhausted));
