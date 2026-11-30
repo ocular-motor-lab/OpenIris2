@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <map>
+#include <optional>
 #include <set>
 
 #include "openiris/eye_model.hpp"
@@ -26,10 +27,10 @@ std::vector<double> penalties() {
   return out;
 }
 
-int term_count(Order order, bool pupil) { return (order == Order::Quadratic ? 5 : 2) + (pupil ? 1 : 0); }
+int term_count(Order order) { return order == Order::Quadratic ? 5 : 2; }
 
-/// The features of a gaze (the model's own, deg) and a pupil's size (mm; NaN: no term of it).
-void features(Order order, bool pupil, double reference_mm, double h, double v, double size_mm, std::vector<double>& out) {
+/// The features of a gaze (the model's own, deg): h and v, and for a quadratic the crossed term and the squares.
+void features(Order order, double h, double v, std::vector<double>& out) {
   const double x = h / kScaleDeg, y = v / kScaleDeg;
   out = {x, y};
   if (order == Order::Quadratic) {
@@ -37,7 +38,23 @@ void features(Order order, bool pupil, double reference_mm, double h, double v, 
     out.push_back(x * x);
     out.push_back(y * y);
   }
-  if (pupil) out.push_back(std::isfinite(size_mm) ? (size_mm - reference_mm) / kScaleMm : 0.0);
+}
+
+/// The range of the model's gaze over the observations of every target but `skip` (none: all): what the map is held to.
+void cover(Fit& f, const std::vector<Row>& rows, const std::optional<int>& skip) {
+  bool first = true;
+  for (const Row& r : rows) {
+    if (skip && r.target == *skip) continue;
+    if (first) {
+      f.h_min = f.h_max = r.model_h;
+      f.v_min = f.v_max = r.model_v;
+      first = false;
+    }
+    f.h_min = std::min(f.h_min, r.model_h);
+    f.h_max = std::max(f.h_max, r.model_h);
+    f.v_min = std::min(f.v_min, r.model_v);
+    f.v_max = std::max(f.v_max, r.model_v);
+  }
 }
 
 double number(const Json& j, const char* key) {
@@ -69,16 +86,14 @@ std::vector<std::string> Fit::terms() const {
     t.emplace_back("h²");
     t.emplace_back("v²");
   }
-  if (uses_pupil) t.emplace_back("pupil");
   return t;
 }
 
-void Fit::correction(double h, double v, double pupil_mm, double& dh, double& dv) const {
+void Fit::correction(double h, double v, double& dh, double& dv) const {
   dh = dv = 0.0;
   if (!applied) return;
   std::vector<double> f;
-  features(order, uses_pupil, pupil_reference_mm, std::clamp(h, h_min, h_max), std::clamp(v, v_min, v_max),
-           std::isfinite(pupil_mm) ? std::clamp(pupil_mm, pupil_min, pupil_max) : pupil_mm, f);
+  features(order, std::clamp(h, h_min, h_max), std::clamp(v, v_min, v_max), f);
   for (std::size_t k = 0; k < f.size() && k < coef_h.size(); ++k) {
     dh += coef_h[k] * f[k];
     dv += coef_v[k] * f[k];
@@ -96,12 +111,10 @@ Json Fit::to_json() const {
   j["lambda_given"] = lambda_given;
   j["terms"] = terms();
   j["scale_deg"] = kScaleDeg;
-  j["pupil_scale_mm"] = kScaleMm;
-  j["pupil_reference_mm"] = uses_pupil ? Json(pupil_reference_mm) : Json();
   j["coef_h"] = coef_h;
   j["coef_v"] = coef_v;
   // What the model's gaze covered at the targets: the map is held at its edge beyond.
-  j["range"] = {{"h", {h_min, h_max}}, {"v", {v_min, v_max}}, {"pupil_mm", uses_pupil ? Json::array({pupil_min, pupil_max}) : Json()}};
+  j["range"] = {{"h", {h_min, h_max}}, {"v", {v_min, v_max}}};
   j["targets"] = targets;
   j["rms_deg"] = {{"model", model_rms}, {"fitted", fitted_rms}, {"held_out", held_out_rms}};
   j["max_correction_deg"] = max_correction_deg;
@@ -124,9 +137,6 @@ bool Fit::from_json(const Json& j, Fit& out) {
   f.applied = true;
   f.lambda = number(j, "lambda");
   f.lambda_given = j.value("lambda_given", false);
-  const Json pupil_reference = j.value("pupil_reference_mm", Json());
-  f.uses_pupil = pupil_reference.is_number();
-  if (f.uses_pupil) f.pupil_reference_mm = pupil_reference.get<double>();
   if (!j.contains("range") || !j.contains("coef_h") || !j.contains("coef_v")) return false;
   const Json& r = j["range"];
   if (!r.contains("h") || !r.contains("v") || !r["h"].is_array() || !r["v"].is_array() || r["h"].size() != 2 || r["v"].size() != 2) return false;
@@ -134,14 +144,9 @@ bool Fit::from_json(const Json& j, Fit& out) {
   f.h_max = r["h"][1].get<double>();
   f.v_min = r["v"][0].get<double>();
   f.v_max = r["v"][1].get<double>();
-  if (f.uses_pupil) {
-    if (!r.contains("pupil_mm") || !r["pupil_mm"].is_array() || r["pupil_mm"].size() != 2) return false;
-    f.pupil_min = r["pupil_mm"][0].get<double>();
-    f.pupil_max = r["pupil_mm"][1].get<double>();
-  }
   f.coef_h = j["coef_h"].get<std::vector<double>>();
   f.coef_v = j["coef_v"].get<std::vector<double>>();
-  if (static_cast<int>(f.coef_h.size()) != term_count(f.order, f.uses_pupil) || f.coef_h.size() != f.coef_v.size()) return false;
+  if (static_cast<int>(f.coef_h.size()) != term_count(f.order) || f.coef_h.size() != f.coef_v.size()) return false;
   if (const auto it = j.find("rms_deg"); it != j.end() && it->is_object()) {
     f.model_rms = number(*it, "model");
     f.fitted_rms = number(*it, "fitted");
@@ -154,7 +159,7 @@ bool Fit::from_json(const Json& j, Fit& out) {
   return true;
 }
 
-Fit fit(const std::vector<Row>& all, Order order, double lambda, double pupil_reference_mm, double large_deg) {
+Fit fit(const std::vector<Row>& all, Order order, double lambda, double large_deg) {
   Fit f;
   f.order = order;
   f.lambda_given = lambda > 0;
@@ -162,21 +167,18 @@ Fit fit(const std::vector<Row>& all, Order order, double lambda, double pupil_re
     f.why = "off";
     return f;
   }
-  f.uses_pupil = std::isfinite(pupil_reference_mm);
-  f.pupil_reference_mm = f.uses_pupil ? pupil_reference_mm : 0.0;
 
-  // The observations that say something: a gaze, a target and, with the pupil's size a term, that size.
+  // The observations that say something: a gaze and a target.
   std::vector<Row> rows;
   for (const Row& r : all) {
     if (!std::isfinite(r.model_h) || !std::isfinite(r.model_v) || !std::isfinite(r.target_h) || !std::isfinite(r.target_v)) continue;
-    if (f.uses_pupil && !std::isfinite(r.pupil_mm)) continue;
     if (!(r.weight > 0)) continue;
     rows.push_back(r);
   }
   std::set<int> ids;
   for (const Row& r : rows) ids.insert(r.target);
   f.targets = static_cast<int>(ids.size());
-  const int terms = term_count(order, f.uses_pupil);
+  const int terms = term_count(order);
   if (f.targets <= terms) {
     f.why = "too few targets: " + std::to_string(f.targets) + " seen, a " + order_name(order) + " map of " + std::to_string(terms) +
             " terms needs more than that";
@@ -184,26 +186,14 @@ Fit fit(const std::vector<Row>& all, Order order, double lambda, double pupil_re
   }
 
   // What the targets covered: the map is held at its edge beyond it.
-  f.h_min = f.h_max = rows.front().model_h;
-  f.v_min = f.v_max = rows.front().model_v;
-  f.pupil_min = f.pupil_max = f.uses_pupil ? rows.front().pupil_mm : 0.0;
-  for (const Row& r : rows) {
-    f.h_min = std::min(f.h_min, r.model_h);
-    f.h_max = std::max(f.h_max, r.model_h);
-    f.v_min = std::min(f.v_min, r.model_v);
-    f.v_max = std::max(f.v_max, r.model_v);
-    if (f.uses_pupil) {
-      f.pupil_min = std::min(f.pupil_min, r.pupil_mm);
-      f.pupil_max = std::max(f.pupil_max, r.pupil_mm);
-    }
-  }
+  cover(f, rows, std::nullopt);
 
   // The ridge: the residual on the features, every term shrunk toward no correction (no free constant, no standardizing: zero
-  // is zero), λ by leaving each target out (by observation, since a target's three observations differ by the pupil's size).
+  // is zero), λ by leaving each target out (by observation: a target's observations, when it gave several, differ in the gaze the model gave).
   std::vector<RegressionRow> regression;
   std::vector<double> x;
   for (const Row& r : rows) {
-    features(order, f.uses_pupil, pupil_reference_mm, r.model_h, r.model_v, r.pupil_mm, x);
+    features(order, r.model_h, r.model_v, x);
     regression.push_back({.x = x, .w = r.weight, .h = r.target_h - r.model_h, .v = r.target_v - r.model_v, .group = r.target});
   }
   RegressionOptions options;
@@ -240,36 +230,17 @@ Fit fit(const std::vector<Row>& all, Order order, double lambda, double pupil_re
     Fit without;
     without.order = order;
     without.fitted = without.applied = inner.ok;
-    without.uses_pupil = f.uses_pupil;
-    without.pupil_reference_mm = f.pupil_reference_mm;
     if (inner.ok) {
       without.coef_h = inner.coef_h;
       without.coef_v = inner.coef_v;
-      bool seen = false;
-      for (const Row& r : rows) {
-        if (r.target == id) continue;
-        if (!seen) {
-          without.h_min = without.h_max = r.model_h;
-          without.v_min = without.v_max = r.model_v;
-          without.pupil_min = without.pupil_max = f.uses_pupil ? r.pupil_mm : 0.0;
-          seen = true;
-        }
-        without.h_min = std::min(without.h_min, r.model_h);
-        without.h_max = std::max(without.h_max, r.model_h);
-        without.v_min = std::min(without.v_min, r.model_v);
-        without.v_max = std::max(without.v_max, r.model_v);
-        if (f.uses_pupil) {
-          without.pupil_min = std::min(without.pupil_min, r.pupil_mm);
-          without.pupil_max = std::max(without.pupil_max, r.pupil_mm);
-        }
-      }
+      cover(without, rows, id);
     }
     Sums& s = per[id];
     for (std::size_t i = 0; i < rows.size(); ++i) {
       const Row& r = rows[i];
       if (r.target != id) continue;
       double dh = 0, dv = 0;
-      f.correction(r.model_h, r.model_v, r.pupil_mm, dh, dv);
+      f.correction(r.model_h, r.model_v, dh, dv);
       const double model = fick_angle_between(r.target_h, r.target_v, r.model_h, r.model_v);
       const double fitted = fick_angle_between(r.target_h, r.target_v, r.model_h + dh, r.model_v + dv);
       s.w += r.weight;
@@ -286,7 +257,7 @@ Fit fit(const std::vector<Row>& all, Order order, double lambda, double pupil_re
         continue;
       }
       double ih = 0, iv = 0;
-      without.correction(r.model_h, r.model_v, r.pupil_mm, ih, iv);
+      without.correction(r.model_h, r.model_v, ih, iv);
       const double held = fick_angle_between(r.target_h, r.target_v, r.model_h + ih, r.model_v + iv);
       s.held_out += r.weight * held * held;
     }
@@ -317,17 +288,14 @@ Fit fit(const std::vector<Row>& all, Order order, double lambda, double pupil_re
   f.fitted_rms = std::sqrt(f2 / n);
   f.held_out_rms = held_targets > 0 ? std::sqrt(o2 / held_targets) : kNaN;
 
-  // The largest the stage adds anywhere in the calibrated range (and at the pupil's smallest and largest size): how wrong the model is.
-  const std::vector<double> sizes = f.uses_pupil ? std::vector<double>{f.pupil_min, f.pupil_reference_mm, f.pupil_max} : std::vector<double>{kNaN};
-  for (const double size : sizes) {
-    for (int i = 0; i < kRangeSteps; ++i) {
-      for (int k = 0; k < kRangeSteps; ++k) {
-        const double h = f.h_min + (f.h_max - f.h_min) * i / (kRangeSteps - 1);
-        const double v = f.v_min + (f.v_max - f.v_min) * k / (kRangeSteps - 1);
-        double dh = 0, dv = 0;
-        f.correction(h, v, size, dh, dv);
-        f.max_correction_deg = std::max(f.max_correction_deg, std::hypot(dh, dv));
-      }
+  // The largest the stage adds anywhere in the calibrated range: how wrong the model is.
+  for (int i = 0; i < kRangeSteps; ++i) {
+    for (int k = 0; k < kRangeSteps; ++k) {
+      const double h = f.h_min + (f.h_max - f.h_min) * i / (kRangeSteps - 1);
+      const double v = f.v_min + (f.v_max - f.v_min) * k / (kRangeSteps - 1);
+      double dh = 0, dv = 0;
+      f.correction(h, v, dh, dv);
+      f.max_correction_deg = std::max(f.max_correction_deg, std::hypot(dh, dv));
     }
   }
   // The rule: kept for this eye only if it beat the model's own gaze on the targets left out by the margin; else the gaze is the model's, and

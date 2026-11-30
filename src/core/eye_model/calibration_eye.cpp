@@ -185,7 +185,7 @@ class EyeModelCalibration : public Calibration {
         "the calibration says why. It holds its edge value beyond the range, and does not find what the model is missing.")};
     second_stage_lambda_ = Param<double>{s.declare_double(
         d.prefix() + "second_stage_lambda", 0.0, 0.0, 1e6, "",
-        "The second stage's ridge penalty, on terms over 20° and 1 mm: 0 chosen by leaving each target out, else this one. A large one "
+        "The second stage's ridge penalty, on terms over 20°: 0 chosen by leaving each target out, else this one. A large one "
         "shrinks the correction toward none.")};
     second_stage_large_ = Param<double>{s.declare_double(
         d.prefix() + "second_stage_large", 1.0, 0.05, 20.0, "deg",
@@ -914,7 +914,7 @@ class EyeModelCalibration : public Calibration {
         // The second stage (PLUGINS-SPEC 8.5.3): the model's gaze moved by what the ridge fitted on the targets, held at its edge beyond
         // the range they covered; the eye's deviation from Listing's law stays what it was, at the new line of sight.
         double dh = 0, dv = 0;
-        m.stage.correction(own.h, own.v, pupil_mm(s, e), dh, dv);
+        m.stage.correction(own.h, own.v, dh, dv);
         orientation = eye_orientation(fick_direction(own.h + dh, own.v + dv), own.listing_torsion);
       }
       const OrientationAngles a = m.staged ? orientation_angles(orientation) : own;
@@ -1677,24 +1677,23 @@ class EyeModelCalibration : public Calibration {
       double seen_weight = 0;  // the targets: one each, however many observations the pupil's size told them into
       double model2 = 0, model_worst = 0;
       std::vector<second_stage::Row> stage_rows;  // the same, for the second stage: the model's gaze beside where the eye was asked to look
-      auto leave = [&](double target_h, double target_v, double h, double v, double weight, int target, double pupil_mm) {
+      auto leave = [&](double target_h, double target_v, double h, double v, double weight, int target) {
         const double off = fick_angle_between(target_h, target_v, h, v);
         model2 += weight * off * off;
         model_worst = std::max(model_worst, off);
         seen_weight += weight;
-        stage_rows.push_back({.model_h = h, .model_v = v, .target_h = target_h, .target_v = target_v, .pupil_mm = pupil_mm,
-                              .weight = weight, .target = target});
+        stage_rows.push_back({.model_h = h, .model_v = v, .target_h = target_h, .target_v = target_v, .weight = weight, .target = target});
       };
       if (signal_) {
         for (std::size_t k = 0; k < signal_obs.size(); ++k) {
           const auto& o = signal_obs[k];
           double h = 0, v = 0;
-          if (signal_->gaze(o.values, ortho, mm, signal_values, Point{0, 0}, h, v)) leave(o.h, o.v, h, v, 1.0, static_cast<int>(k), kNaN);
+          if (signal_->gaze(o.values, ortho, mm, signal_values, Point{0, 0}, h, v)) leave(o.h, o.v, h, v, 1.0, static_cast<int>(k));
         }
       } else {
         const auto gaze = gaze_at(end.eye, st.lights, glints, end.glint_offset, obs);
         for (std::size_t k = 0; k < obs.size(); ++k) {
-          if (std::isfinite(gaze[k].first)) leave(obs[k].h, obs[k].v, gaze[k].first, gaze[k].second, obs[k].weight, obs[k].target, obs[k].d);
+          if (std::isfinite(gaze[k].first)) leave(obs[k].h, obs[k].v, gaze[k].first, gaze[k].second, obs[k].weight, obs[k].target);
         }
       }
       const int seen = static_cast<int>(std::lround(seen_weight));
@@ -1747,8 +1746,7 @@ class EyeModelCalibration : public Calibration {
       // The second stage, when chosen (PLUGINS-SPEC 8.5.3, D547): a ridge on what the model leaves, beside the model's own gaze;
       // its record says what it fitted and how it did on the targets left out, or why it was not fitted.
       if (const second_stage::Order order = second_stage::order_of(s.get(second_stage_)); order != second_stage::Order::Off) {
-        const double reference = st.pupil_term ? st.eye.pupil_size.reference_mm : kNaN;  // the pupil's size a term only when the run moved it
-        const second_stage::Fit stage = second_stage::fit(stage_rows, order, s.get(second_stage_lambda_), reference, s.get(second_stage_large_));
+        const second_stage::Fit stage = second_stage::fit(stage_rows, order, s.get(second_stage_lambda_), s.get(second_stage_large_));
         eye.values[eye_key(e)]["second_stage"] = stage.to_json();
         said_second_stage(eye.quality, e, stage, s.get(second_stage_large_), note);
       }

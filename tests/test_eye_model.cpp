@@ -651,8 +651,7 @@ TEST_CASE("the second stage on a synthetic eye: what the model leaves is removed
       const Json& stage = model_on->values[eye]["second_stage"];
       REQUIRE(stage["applied"] == true);
       CHECK(stage["order"] == "quadratic");
-      CHECK(stage["terms"].size() == 5);  // no pupil size: the run kept it
-      CHECK(stage["pupil_reference_mm"].is_null());
+      CHECK(stage["terms"].size() == 5);  // h, v, h·v, h², v²: nothing else is an input
       CHECK(stage["per_target"].size() == 9);
       // The model's own error, the stage's on the targets it was fitted on, and on the targets left out; the model's own is what it is without the stage.
       const double model_error = model_on->quality["error_deg"][eye].get<double>();

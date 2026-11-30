@@ -953,27 +953,25 @@ intrinsic and extrinsic matrices. [D205](../decisions/205-the-eye-model-in-3d-th
   pupil's distance; 0.005 mm per mm per degree for the slope); the record's `priors` say each one's value, spread and the data's share, and `fitted` lists `pupil_size` when the
   data gave more than half of the shift. A run at one size leaves the term out of the model, and the pupil's size is not used. A drift correction keeps it. The model's error at
   the targets is the targets' (each counts once). **Not yet:** the rendered eyes do not decenter the pupil, so only the model's own forward test and a grid on its synthetic
-  eyes check it; real recordings with a varying background have not been fitted; what the term leaves goes to the second stage, below. [D284](../decisions/284-the-pupils-size-is-a-term.md)
+  eyes check it; real recordings with a varying background have not been fitted. [D284](../decisions/284-the-pupils-size-is-a-term.md)
 - **The second stage** (`second_stage`: `off` by default, `linear` or `quadratic`; the eye model's, and through the same code `gaze.dpi`'s): after a grid has
   fitted the model, an optional ridge regression, per eye, on what the model leaves at the targets. The model stays what it is, fixed physics fitted as well as it
   can be, and its own gaze is given; this is a separate, labelled step, never a correction nobody sees. [D547](../decisions/547-the-eye-models-gaze-may-have-a-visible-ridge-second-stage.md)
-  - **What is regressed.** The residual, the eye's own direction to each target (Fick angles in the head's axes) less the model's own h and v there, on the model's
-    own gaze: linear (h, v) or quadratic (h, v, h·v, h², v²: the crossed term is the quadratic's), each over 20°, and, when the run moved the pupil's size (the
-    condition of the model's own term), the pupil's apparent diameter less the calibration's median, in mm (over 1 mm): what the model's own pupil-size term leaves.
-    The pupil's size enters linearly, with no interaction with the gaze (the model's term has that). **Every term is shrunk toward no correction:** a ridge with no
-    free constant, since an offset is the zero's and drift correction's job. The penalty λ (`second_stage_lambda`; 0: chosen) is chosen by leaving each target out (a
-    target's three observations by pupil size leave together), among values from none to so strong that the correction vanishes, so residuals with no signal in them
-    choose a correction near nothing. Only with more targets than terms (a quadratic's five, the pupil's one more): otherwise it is not fitted, and the record says why. The ridge is the shared one of 8.6 (`regression.hpp`).
+  - **What is regressed.** The residual, the eye's own direction to each target (Fick angles in the head's axes) less the model's own h and v there, on **the model's own h
+    and v of that eye alone**: linear (h, v) or quadratic (h, v, h·v, h², v²: the crossed term is the quadratic's), each over 20°. No other input: not the pupil's size (the model has its own
+    term for it, above, so the stage never sees it), not the head's position, not the other eye. **Every term is shrunk toward no correction:** a ridge with no
+    free constant, since an offset is the zero's and drift correction's job. The penalty λ (`second_stage_lambda`; 0: chosen) is chosen by leaving each target out (the observations a run that
+    moved the pupil's size gave a target leave together), among values from none to so strong that the correction vanishes, so residuals with no signal in them
+    choose a correction near nothing. Only with more targets than terms (a quadratic's five): otherwise it is not fitted, and the record says why. The ridge is the shared one of 8.6 (`regression.hpp`).
   - **Kept for an eye only if it beats the model on the targets left out.** The penalty alone does not keep a ridge from fitting noise on nine targets, so the stage's error on the targets left out (below)
     must be at least a tenth below the model's own (`kKeepMargin`); otherwise that eye's gaze is the model's own, `applied` is false, and the record says why and keeps the numbers of what was fitted.
   - **Scored on targets left out.** For each target: fitted on the others, λ chosen among them, then its residual predicted: the stage's error on a target it did not see,
     kept beside the model's own and the stage's error on the targets it was fitted on. The model was fitted on every target, so this is the stage's error given that model,
     not the model refitted without the target.
-  - **Applied on every frame**, live, in a recording's replay and from a calibration record alike: the map at the model's own h and v (and the pupil's size; none measured, the
-    median's: no term of it) is added to the line of sight, the eye's deviation from Listing's law kept at the new line. `oi/eye/orientation` and `oi/eye/angles` are then the gaze
+  - **Applied on every frame**, live, in a recording's replay and from a calibration record alike: the map at the model's own h and v is added to the line of sight, the eye's deviation from Listing's law kept at the new line. `oi/eye/orientation` and `oi/eye/angles` are then the gaze
     with the stage, and `oi/eye/model_angles` (h, v) is the model's own, always given (the same as the eye's without a stage, or for an eye it was not fitted or not kept for), so both are
     in the data. The torsion is not corrected. The head's position is not an input.
-  - **Beyond the range.** The map's inputs are held at what the targets covered (the model's own h and v at them, the pupil's sizes): beyond, the correction is its value at the
+  - **Beyond the range.** The map's inputs are held at what the targets covered (the model's own h and v at them): beyond, the correction is its value at the
     edge, so it never extrapolates and never steps; it is continuous across the edge, its slope only changing there. A frame more than 1° beyond the targets' range is outside
     by the readers' rule (8.8), stage or no stage.
   - **Said.** Each eye's values in the record hold `second_stage`: the order, the penalty (and whether it was typed), the terms and their coefficients, the range, per target
