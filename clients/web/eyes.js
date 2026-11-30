@@ -66,12 +66,13 @@ function allSettings() {
   allBox.replaceChildren(...[...groups].flatMap(([g, list]) => [h("div", { class: "group", textContent: g }), h("div", { class: "cols2" }, list.map((s) => settingRow(s, { hover, showEye: true })))]));
 }
 function buildPopup() {
-  const steps = [...new Set((S.marks || []).map((m) => m.step))];
+  // A check for each step's own marks and for each layer its other marks name (the pupil's fitted shape).
+  const steps = [...new Map((S.marks || []).map((m) => [m.group, m.layer ? `${m.step}: ${m.layer}` : m.step]))];
   const check = (set, key, text, tip) => h("label", { class: "item", title: tip }, h("input", { type: "checkbox", checked: !set.has(key), onchange: (e) => { e.target.checked ? set.delete(key) : set.add(key); prefs.save(); repaint(); } }), h("span", { textContent: text }));
   const keep = (S.profile.adjust || []).map((b) => S.settings.get(`${b}.left`)).filter((s) => s?.preview);
   popup.replaceChildren(
     h("div", { class: "groupname", textContent: "Overlays" }),
-    ...(steps.length ? steps.map((st) => check(prefs.hidden, st, st, "Draw what this step found")) : [h("div", { class: "mute", textContent: "None declared." })]),
+    ...(steps.length ? steps.map(([key, text]) => check(prefs.hidden, key, text, "Draw what this step found")) : [h("div", { class: "mute", textContent: "None declared." })]),
     h("div", { class: "groupname", textContent: "Keep drawn" }),
     ...keep.map((s) => h("label", { class: "item", title: "Keep this preview drawn, not only while it is in use" }, h("input", { type: "checkbox", checked: prefs.pinned.has(s.base), onchange: (e) => { e.target.checked ? prefs.pinned.add(s.base) : prefs.pinned.delete(s.base); prefs.save(); repaint(); } }), h("span", { textContent: s.label }))));
 }

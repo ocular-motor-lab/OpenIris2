@@ -33,13 +33,19 @@ struct PupilShapeFit {
 };
 
 /// The prior on the harmonics: each coefficient of order k ≥ 2 is a Gaussian about 0 (a round pupil) whose
-/// precision, in the fit's px⁻² (per 32 angles), is `order2 · (k / 2)^exponent`. An exponent of 4 is a spread
-/// that falls as 1 / k², the amplitude a convex curve allows; 2 is a spread that falls as 1 / k. Order 1, the
-/// center, and order 0, the size, have no prior.
+/// precision, in the fit's px⁻² (per 32 angles; each ray seen counts 1, an edge good to about 1 px), is
+/// `order2 · (k / 2)^exponent`. An exponent of 4 is a spread that falls as 1 / k², the amplitude a convex curve
+/// allows; 2 is a spread that falls as 1 / k. Order 1, the center, and order 0, the size, have no prior. The
+/// default is the spread of 1.1 px at order 2 (`pupil_shape_prior` makes it from the setting, in mm).
 struct PupilShapePrior {
   double order2 = 0.8;
   double exponent = 4.0;
 };
+
+/// The prior as its setting gives it: `spread_mm`, the spread of the ellipse's amplitude (order 2) in mm at the
+/// eye, in pixels by `mm_per_px` (px_at_eye) is the precision's 1 / spread²; `exponent` as it is. No scale at the
+/// eye (`mm_per_px` NaN or 0): the default's 1.1 px, which is a guess about the size and says so only here.
+[[nodiscard]] PupilShapePrior pupil_shape_prior(double spread_mm, double exponent, double mm_per_px);
 
 /// Fits the shape to the radii of a radial shape around (cx, cy): `n` angles at 2π i / n, NaN where
 /// the edge wasn't seen. Least squares with the center free and a penalty on orders 2 and up that

@@ -3357,7 +3357,9 @@ the same `declare()` ([3.10](#310-at-run-time-the-sample)):
   (`GlintPlacesOnImage`), whether or not a glint was found; the glint stage's, as P4's predicted place and search circle
   are drawn from `dpi/p4_predicted`, the same marks in the same alphas in the stage's own color. Each has an output, a field by
   name and a color (`#RRGGBBAA`); optionally a **label** and a number field after it (`value`:
-  "Face 0.93"), the words said when the output isn't measured (`missing`: "Pupil not found"), and
+  "Face 0.93"), the words said when the output isn't measured (`missing`: "Pupil not found"),
+  a **layer** (`layer`: "fitted shape", no comma or slash) that makes the step's marks sharing it a check of their own in the interface's
+  Overlays list, apart from the step's own marks ([D549](../decisions/549-an-overlay-has-layers-each-its-own-check.md)), and
   for a frame's output the field naming its camera (`camera`). In the eye views the marks are
   clipped to the image. `components.describe` gives each component's
   `overlay`; the interface reads fields by name (`read_output_of_view`, `find_field`) and draws
