@@ -1,7 +1,7 @@
 {
-  "openiris2_profile": 2,
+  "openiris2_profile": 3,
   "name": "Basic synthetic eyes, 1000 Hz",
   "description": "The name of one of the core's profiles: left out when the module loads (PLUGINS-SPEC 22.4).",
   "source": {"type": "synthetic"},
-  "pipeline": {"eye": ["test.module_stage"]}
+  "pipeline": {"eye": ["test_good.test.module_stage"]}
 }

@@ -172,25 +172,25 @@ TEST_CASE("the webcam stages: the face stage gives each eye's region as corners,
 
   load_plugins();
   Settings settings;
-  auto face = FrameSetStageRegistry::instance().create("face.mediapipe");
-  auto regions = FrameSetStageRegistry::instance().create("eyes.mediapipe");
+  auto face = FrameSetStageRegistry::instance().create("webcam.face.mediapipe");
+  auto regions = FrameSetStageRegistry::instance().create("webcam.eyes.mediapipe");
   REQUIRE(face);
   REQUIRE(regions);
   REQUIRE(face->views_given() == ViewsGiven::None);  // the face only: the eyes are the next step's
   REQUIRE(regions->views_given() == ViewsGiven::EachEye);
   Declarations source(settings, "source.test.", "source", 0);  // the camera that sees the face
   (void)source.provide<out::FrameFace>();
-  Declarations face_declared(settings, "pipeline.face.mediapipe.", "face.mediapipe", 1);
+  Declarations face_declared(settings, "pipeline.webcam.face.mediapipe.", "webcam.face.mediapipe", 1);
   face->declare(face_declared);
-  Declarations regions_declared(settings, "pipeline.eyes.mediapipe.", "eyes.mediapipe", 2);
+  Declarations regions_declared(settings, "pipeline.webcam.eyes.mediapipe.", "webcam.eyes.mediapipe", 2);
   regions->declare(regions_declared);
-  std::array<StagePtr, 2> iris{StageRegistry::instance().create("iris.mediapipe"),
-                               StageRegistry::instance().create("iris.mediapipe")};
+  std::array<StagePtr, 2> iris{StageRegistry::instance().create("webcam.iris.mediapipe"),
+                               StageRegistry::instance().create("webcam.iris.mediapipe")};
   REQUIRE(iris[0]);
   // One instance per view, one declaration (PLUGINS-SPEC 3.10).
-  Declarations iris_declared(settings, "pipeline.iris.mediapipe.", "iris.mediapipe", 3);
+  Declarations iris_declared(settings, "pipeline.webcam.iris.mediapipe.", "webcam.iris.mediapipe", 3);
   iris[0]->declare(iris_declared);
-  Declarations other(settings, "pipeline.iris.mediapipe.", "iris.mediapipe", 3);
+  Declarations other(settings, "pipeline.webcam.iris.mediapipe.", "webcam.iris.mediapipe", 3);
   iris[1]->declare(other);
   const auto layout = SampleLayout::build({source.take(), face_declared.take(), regions_declared.take(), iris_declared.take()},
                                           {Eye::Left, Eye::Right});
@@ -290,7 +290,7 @@ TEST_CASE("the webcam profiles on a face video: MediaPipe gives each eye an imag
       REQUIRE(s->read<out::IrisCenter>(v).good());                      // measured in it
     }
   }
-  if (FrameSetStageRegistry::instance().create("eyes.saccadejs")) {
+  if (FrameSetStageRegistry::instance().create("webcam.eyes.saccadejs")) {
     Tracker t;
     REQUIRE(t.load_profile("Webcam (SaccadeJS)").empty());
     const auto views = t.views();

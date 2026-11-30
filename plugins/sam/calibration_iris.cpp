@@ -1,10 +1,10 @@
-// gaze.iris: rough eye angles from the iris alone, for videos with no targets: its width in the
+// sam.gaze.model_fit: rough eye angles from the iris alone, for videos with no targets: its width in the
 // image gives the scale at the eye (the subject's iris width, set in Calibrate), and a reference
 // gives straight ahead, either a moment of looking at the center (one target) or the median over a
 // whole file. The eye turns the iris on a sphere of the population's radius (10.4 mm), seen by the
 // camera as the rig places it (the core's eye model, PLUGINS-SPEC 8.5, with no kappa: straight
 // ahead is the reference by definition). Angles are relative to that reference. The head's place in
-// the image, when a step gives it: the skin around the eye (head.skin, for close-ups), else the eye's
+// the image, when a step gives it: the skin around the eye (sam.head.skin, for close-ups), else the eye's
 // corners on a face mesh. Each iris position is first carried into where the head was at the
 // reference (a point on it, its roll and its size), so the angles are the eye's in the head; with
 // neither, they're in the camera's frame and a head that moves moves them.
@@ -31,7 +31,7 @@ namespace {
 
 // Each eye's corners in the face mesh's numbering (face/landmarks, MediaPipe's), the one on the
 // image's left first: the left eye's inner (362) and outer (263), the right eye's outer (33) and
-// inner (133), as eyes.mediapipe cuts the eyes' regions.
+// inner (133), as webcam.eyes.mediapipe cuts the eyes' regions.
 constexpr int kCorners[kEyeCount][2] = {{362, 263}, {33, 133}};
 
 /// Where the head is next to the eye from the face mesh: the eye's corners' midpoint, the angle of
@@ -48,7 +48,7 @@ bool corners_of(const Output<out::face::Landmarks>& lm, int eye, HeadPlace& c) {
   return c.size > 1.0;
 }
 
-/// Where the head is next to the eye from the skin around it: where it moved since head.skin's
+/// Where the head is next to the eye from the skin around it: where it moved since sam.head.skin's
 /// first frame, its roll and its scale.
 bool skin_of(const Output<out::sam::Skin>& sk, HeadPlace& c) {
   if (!sk.good() || !std::isfinite(sk->center.x) || !(sk->scale > 0)) return false;
@@ -64,15 +64,13 @@ const char* head_name(HeadFrom f) { return f == HeadFrom::Skin ? "skin" : "eye c
 
 class IrisCalibration : public Calibration {
  public:
-  [[nodiscard]] std::string name() const override { return "gaze.iris"; }
-
   void declare(Declarations& d) override {
     d.describe("Eye angles from the iris (rough)", "Rough eye angles from where the iris is",
                "Where each eye points, roughly, from where its iris is: the iris's width in the image gives the "
                "scale (the subject's iris width, set in Calibrate: 11.7 mm unless measured), and a reference gives straight ahead: a moment "
                "of looking at the center, or the middle of where the eye was over a whole video. For videos with no "
                "targets (clinical, phones). The head's movement is kept out (the eye in the head) when a step says "
-               "where the head is: the skin around the eye (head.skin, for close-ups of the eyes) or the eye's "
+               "where the head is: the skin around the eye (sam.head.skin, for close-ups of the eyes) or the eye's "
                "corners on the face (a face stage); with neither, a head or a camera that moves moves these angles "
                "too. Set the rig for the camera that filmed (no mirror, how far it was).",
                "Per eye: mm per pixel = the iris's width (the typical width, or the width the models in effect were "
@@ -135,7 +133,7 @@ class IrisCalibration : public Calibration {
     Model m;
     m.id = model_.id();
     m.source = "fitted";
-    m.by = std::string("gaze.iris: ") + (procedure == "whole_file" ? "the whole file" : "straight ahead");
+    m.by = id() + ": " + (procedure == "whole_file" ? "the whole file" : "straight ahead");
     std::string message;
     const bool use_head = s.get(head_) == "head";
     const auto rig = s.rig_ptr();
@@ -374,7 +372,7 @@ class IrisCalibration : public Calibration {
 };
 
 void register_iris_calibration() {
-  CalibrationRegistry::instance().add({"gaze.iris",
+  CalibrationRegistry::instance().add({"gaze", "model_fit",
                                        "Rough eye angles from the iris: its width for the scale, a reference for "
                                        "straight ahead (videos with no targets).",
                                        [] { return std::make_unique<IrisCalibration>(); }});

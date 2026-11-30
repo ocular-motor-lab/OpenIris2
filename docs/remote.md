@@ -48,14 +48,14 @@ main ones:
 | `source.samples` | the sample videos as live cameras, looping: `files` (optional, found automatically), `frame_rate` (optional) |
 | `source.webcam` | `device`, `width`, `height`, `frame_rate` (all optional; 1280 × 720 at 30 Hz by default) |
 | `pipeline.list` | the steps ([PLUGINS-SPEC 18](spec/PLUGINS-SPEC.md#18-steps-and-connections)): `available` (each frame-set and eye stage: `name`, `description`, `scope`), `in_use` (`frameset`, `eye`), `calibration`, `analysis`, `order` (every step's ID, in the order they run), `steps` (each step's `component`, `list` and `inputs`: per input ID its `name`, `from`, `required` and `candidates`, the steps that could feed it), `missing` (the steps whose components aren't here, kept and not run: `step`, `component`, `list`, `why`; tracking doesn't start while there are any, [PLUGINS-SPEC 21.4](spec/PLUGINS-SPEC.md#214-where-an-off-plugin-goes)). A source that gives outputs of its own is the step `source`, first, with `list` `"source"` ([PLUGINS-SPEC 9.1](spec/PLUGINS-SPEC.md#91-a-sources-own-outputs)) |
-| `pipeline.set` | `frameset`, `eye` (either): lists of steps as the profile has them, each `{"step": ID, "component": ID, "inputs": {output ID: step ID or null}}` or just a component's ID (`["face.mediapipe"]` for a webcam), `[]` for none |
-| `pipeline.add` | `component`: a step of it in the list of its kind, its inputs connected to the first steps that produce them; returns its `step` ID (`glints.blob-2` for a second copy) |
+| `pipeline.set` | `frameset`, `eye` (either): lists of steps as the profile has them, each `{"step": ID, "component": ID, "inputs": {output ID: step ID or null}}` or just a component's ID (`["webcam.face.mediapipe"]` for a webcam), `[]` for none |
+| `pipeline.add` | `component`: a step of it in the list of its kind, its inputs connected to the first steps that produce them; returns its `step` ID (`oi.glints.blob-2` for a second copy) |
 | `pipeline.remove` | `step`: what it fed connects to another step that produces it, if one does |
 | `pipeline.connect` | `step`, `input` (an output ID), `from` (the step it comes from, or null for none) |
 | `pipeline.replace` | `step`, `component`: another component of the same kind in the step's place; what read outputs the new component also produces keeps reading them. Returns its `step` ID |
 | `calibration.set`, `analysis.set` | `steps`: that list's steps, as `pipeline.set` takes them; each calibration or analysis once at most |
 | `analysis.list`, `calibration.list` | the analysis components available and running; the calibrations in use (`calibrations`, each with its procedures and their targets; `in_use`, the steps) and the models |
-| `calibration.start` | `component`, `procedure` (`{"component": "gaze.eye_model", "procedure": "grid"}`): its targets are shown one after another, then the calibration fits its models. On a file, `window` (`[first, last]`, the file's frames): one target over those frames, or more on the subject's fixations in them |
+| `calibration.start` | `component`, `procedure` (`{"component": "oi.gaze.model_fit", "procedure": "grid"}`): its targets are shown one after another, then the calibration fits its models. On a file, `window` (`[first, last]`, the file's frames): one target over those frames, or more on the subject's fixations in them |
 | `calibration.stop`, `calibration.status` | stop the procedure running without fitting; the procedure running (target, phase, progress) and the last result. A target is the Fick angles of the line of sight to it, in degrees (h right, v up): a program drawing it on a flat screen straight ahead at distance d puts it at x = d·tan h, y = d·tan v / cos h ([PLUGINS-SPEC 8.3](spec/PLUGINS-SPEC.md#83-targets-and-presenters)) |
 | `calibration.save`, `calibration.load` | `file` (a path on the engine's computer): write the calibration in effect (its models, the runs behind them with their frames, and the steps) to a calibration record, over what is there; read one and put its models and runs back in effect, with `pipeline` (`use` or `keep`) when it was made with other steps. Not while recording |
 | `calibration.refit` | `run` (a run behind the models in effect), or `file` (a calibration record) and `run` when it holds several; `settings` (`{path: value}`): fit a run's frames again with settings changed; answers the fit, the models in effect don't change |
@@ -125,7 +125,7 @@ After `remote.subscribe`:
 
 ```
 ← {"jsonrpc": "2.0", "method": "event", "params": {"time": 12.3, "happened": 12.3, "frame": 4567, "source": "state", "type": "", "message": "tracking", "data": null}}
-← {"jsonrpc": "2.0", "method": "event", "params": {"time": 12.31, "happened": 12.302, "frame": 4570, "source": "saccades.velocity", "type": "saccade_start", "message": "saccade_start", "data": {"eye": "both", "onset_t": 4.5682, "speed_deg_s": 135.1}}}
+← {"jsonrpc": "2.0", "method": "event", "params": {"time": 12.31, "happened": 12.302, "frame": 4570, "source": "events.saccades.velocity", "type": "saccade_start", "message": "saccade_start", "data": {"eye": "both", "onset_t": 4.5682, "speed_deg_s": 135.1}}}
 ← {"jsonrpc": "2.0", "method": "sample", "params": { …sample… }}
 ```
 

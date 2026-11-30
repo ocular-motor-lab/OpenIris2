@@ -1,5 +1,5 @@
 {
-  "openiris2_profile": 2,
+  "openiris2_profile": 3,
   "name": "Varjo headset",
   "description": "A Varjo headset's eye cameras (Windows, Varjo Base running), with the head's pose from the headset's own tracking for every frame, and Varjo's own gaze beside OpenIris's to compare (VARJO-SPEC). Drift correction also zeroes the head: its angles then read from its heading at rest, and gaze in the world is given. Not yet checked on a headset.",
   "source": {
@@ -7,17 +7,17 @@
   },
   "pipeline": {
     "frameset": [
-      "head.sensor"
+      "oi.head.sensor"
     ],
     "eye": [
-      "pupil.centroid.approx",
-      "glints.blob",
-      "pupil.centroid"
+      "oi.pupil_approx.blob",
+      "oi.glints.blob",
+      "oi.pupil.centroid"
     ]
   },
   "calibration": [
-    {"step": "gaze.eye_model", "inputs": {"oi/glints": null}},
-    "head.reference"
+    {"step": "oi.gaze.model_fit", "inputs": {"oi/glints": null}},
+    "oi.head.reference_fit"
   ],
   "settings": {
     "calibration.background": 0.0,

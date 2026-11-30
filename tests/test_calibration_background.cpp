@@ -63,16 +63,16 @@ TEST_CASE("calibration background: off it stays where it is; a sweep goes from t
 TEST_CASE("calibration background: a run sweeps it during each target, collects a whole cycle, and keeps it with the pupil sizes covered", "[slow]") {
   Tracker t;
   test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
-  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil"})}});
-  set(t, "calibration.gaze.pupil.settle", 0.3);
-  set(t, "calibration.gaze.pupil.collect", 0.25);
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.pupil_fit"})}});
+  set(t, "calibration.gaze.pupil_fit.settle", 0.3);
+  set(t, "calibration.gaze.pupil_fit.collect", 0.25);
   set(t, "calibration.background_variation", "sweep");
   set(t, "calibration.background_min", 0.2);
   set(t, "calibration.background_max", 0.8);
   set(t, "calibration.background_period", 1.6);
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
-  t.commands().invoke("calibration.start", {{"component", "gaze.pupil"}, {"procedure", "one_point"}});
+  t.commands().invoke("calibration.start", {{"component", "oi.gaze.pupil_fit"}, {"procedure", "one_point"}});
   // The luminance the status says while the run shows its target: what the desktop's target window draws.
   double lowest = 1.0, highest = 0.0;
   const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(30);
@@ -108,12 +108,12 @@ TEST_CASE("calibration background: a run sweeps it during each target, collects 
 TEST_CASE("calibration background: off by default it is the one level, and the run still keeps it") {
   Tracker t;
   test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
-  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil"})}});
-  set(t, "calibration.gaze.pupil.settle", 0.3);
-  set(t, "calibration.gaze.pupil.collect", 0.25);
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.pupil_fit"})}});
+  set(t, "calibration.gaze.pupil_fit.settle", 0.3);
+  set(t, "calibration.gaze.pupil_fit.collect", 0.25);
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
-  t.commands().invoke("calibration.start", {{"component", "gaze.pupil"}, {"procedure", "one_point"}});
+  t.commands().invoke("calibration.start", {{"component", "oi.gaze.pupil_fit"}, {"procedure", "one_point"}});
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 30.0));
   const Json result = t.calibration_status()["result"];
   INFO(result.dump());

@@ -32,7 +32,7 @@ namespace {
 // Color to luminance (SPEC 8.1) in OpenCV's x86 fixed-point BT.601 arithmetic,
 // (9798 R + 19235 G + 3735 B + 16384) >> 15, written out so every platform gives the same gray
 // levels: OpenCV on ARM rounds differently (off by one), and a learned network trained on x86
-// gray levels (eyes.saccadejs) should see the same ones everywhere.
+// gray levels (webcam.eyes.saccadejs) should see the same ones everywhere.
 void to_gray(const cv::Mat& image, cv::Mat& gray) {
   const int ch = image.channels();
   if (ch == 1) {
@@ -431,7 +431,7 @@ class WebcamSource : public FrameSource {
     return {{"webcam " + std::to_string(index_), FrameRole::Face, width_, height_, rate_, true, CameraClock::Arrival}};
   }
   void set_color(bool color) override { color_ = color; }
-  // A webcam films the face: both eyes, found in every frame by a face stage (face.mediapipe).
+  // A webcam films the face: both eyes, found in every frame by a face stage (webcam.face.mediapipe).
   [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override { return {EyeRegion{0, {}, {}}, EyeRegion{0, {}, {}}}; }
   void start(Pacing pacing) override {
     FrameSource::start(pacing);

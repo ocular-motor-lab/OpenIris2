@@ -365,10 +365,10 @@ struct EyeCameraAxes {
 class Models;
 struct Model;
 /// The width a model was made with, for eye `eye`: `iris_mm` beside the pixel size it gave, in that
-/// eye's values (the eye model, gaze.iris) or its group's (an average eye's map). NaN when it wasn't
+/// eye's values (the eye model, sam.gaze.model_fit) or its group's (an average eye's map). NaN when it wasn't
 /// made with one (a regression's grid, an average eye scaled by the rig).
 [[nodiscard]] double model_iris_mm(const Model& m, int eye);
-/// The width a calibration other than the eye model uses for eye `eye` (gaze.iris, an average eye's
+/// The width a calibration other than the eye model uses for eye `eye` (sam.gaze.model_fit, an average eye's
 /// map): the eye model's in effect, so the models share one ruler, else the typical width.
 [[nodiscard]] double iris_width(const Models& models, int eye);
 /// The iris's radius in eye `eye`'s image from camera `camera` (px): the largest pupil that image can
@@ -462,8 +462,8 @@ bool eye_view_of(const SampleBlock& sample, const Rig& rig, int eye, EyeView& ou
 
 class ModelStore;
 // The head's pose (PLUGINS-SPEC 8.12 part 4) is rig_from_head: where the point between the eyes is
-// and how the head is turned, in the rig's frame, as the setup's head step gives them (head.fixed,
-// head.sensor: oi/head/position, oi/head/orientation). The slip of what's on the head (decision
+// and how the head is turned, in the rig's frame, as the setup's head step gives them (oi.head.fixed,
+// oi.head.sensor: oi/head/position, oi/head/orientation). The slip of what's on the head (decision
 // 15), the cameras and lights fixed to it moved as one against it, is a pose in the head's frame,
 // from where they were to where they are: turned about the point between the eyes, then moved.
 /// Where an eye's globe (its center of rotation) is and shows in one view (PLUGINS-SPEC 8.12 part

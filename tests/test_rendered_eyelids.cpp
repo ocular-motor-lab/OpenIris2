@@ -37,7 +37,7 @@ TEST_CASE("rendered eyes: the eye's corners, where the lids meet, either side of
   }
 }
 
-TEST_CASE("rendered eyes: eyelids.edges finds the lids against the truth, with lashes and with mascara", "[rendered]") {
+TEST_CASE("rendered eyes: oi.eyelids.edges finds the lids against the truth, with lashes and with mascara", "[rendered]") {
   for (const bool mascara : {false, true}) {
     INFO((mascara ? "mascara" : "ordinary lashes"));
     Tracker t;
@@ -45,7 +45,7 @@ TEST_CASE("rendered eyes: eyelids.edges finds the lids against the truth, with l
     t.settings().set("source.rendered.mascara", mascara);
     // The profile's own window: it shows both lids wherever the eyes look (the upper between y 106
     // and 159, the lower between 336 and 357).
-    t.add_step("eyelids.edges");
+    t.add_step("oi.eyelids.edges");
     REQUIRE(t.plugin_problems().empty());
     // As fast as possible, not in real time: every frame is rendered and tracked, so the step sees
     // the frames one after another however busy the computer is. In real time a busy computer
@@ -120,7 +120,7 @@ TEST_CASE("rendered eyes: eyelids.edges finds the lids against the truth, with l
   }
 }
 
-TEST_CASE("rendered eyes: eyelids.edges on the eye model: the typical corners, the lids through them, in degrees",
+TEST_CASE("rendered eyes: oi.eyelids.edges on the eye model: the typical corners, the lids through them, in degrees",
           "[rendered]") {
   Tracker t;
   REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
@@ -129,8 +129,8 @@ TEST_CASE("rendered eyes: eyelids.edges on the eye model: the typical corners, t
     const std::string roi = "source.rendered.camera" + std::to_string(c) + ".roi.";
     for (const char* k : {"x", "y", "width", "height"}) set.set(roi + k, std::int64_t{0});  // the whole sensor
   }
-  t.add_step("eyelids.edges");
-  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model"})}});
+  t.add_step("oi.eyelids.edges");
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.model_fit"})}});
   INFO(Json(t.plugin_problems()).dump());
   REQUIRE(t.plugin_problems().empty());
   // As fast as possible: every frame tracked, the frames' own times (see the test above).
@@ -207,7 +207,7 @@ TEST_CASE("rendered eyes: eyelids.edges on the eye model: the typical corners, t
   const Errors free = measure();
 
   // The eye model placed where the truth puts the globe (the rig's camera, typical kappa).
-  t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "by_hand"}});
+  t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "by_hand"}});
   REQUIRE(t.commands().invoke("calibration.placing")["images"].size() == 2);
   Json placed = Json::object();
   for (const Eye eye : kEyes) {
@@ -242,7 +242,7 @@ TEST_CASE("rendered eyes: eyelids.edges on the eye model: the typical corners, t
   const Errors globe = measure();
 
   // Then the corners moved by hand to where the truth puts them (decision 1), with the same globe.
-  t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "by_hand"}});
+  t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "by_hand"}});
   const Json offered = t.commands().invoke("calibration.placing");
   for (const Eye eye : kEyes) {
     INFO(offered.dump());

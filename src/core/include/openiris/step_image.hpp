@@ -1,5 +1,5 @@
 // Images steps give each other (PLUGINS-SPEC 3.2): an output of kind "image" that a step makes
-// every frame, such as torsion.iris's iris pattern. Never in the sample: each view keeps room for
+// every frame, such as oi.torsion.iris's iris pattern. Never in the sample: each view keeps room for
 // the images its steps give, reused frame after frame, so nothing is copied or allocated once
 // warmed up. What still holds a frame's image (a procedure that collected that frame) keeps it,
 // and the view takes another from its pool for the next frame.

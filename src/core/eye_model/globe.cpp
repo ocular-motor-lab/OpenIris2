@@ -152,9 +152,9 @@ void GlobeInputs::declare(Declarations& d, std::string eye_model_note) {
   d.reads_rig("The eye's camera and the lights, where the globe shows in it (PLUGINS-SPEC 8.14).");
   eye_model = d.can_use<out::ModelEye>(std::move(eye_model_note));
   head_model = d.can_use<out::ModelHead>("Where the eye is in the head, and where the head was (PLUGINS-SPEC 8.14).");
-  position = d.can_use<out::HeadPosition>("The head this frame (head.fixed, head.sensor): where the globe is now.");
+  position = d.can_use<out::HeadPosition>("The head this frame (oi.head.fixed, oi.head.sensor): where the globe is now.");
   orientation = d.can_use<out::HeadOrientation>("The head's orientation this frame.");
-  slip = d.can_use<out::HeadSlip>("The slip predicted for this frame (head.slip): the head moved against its cameras "
+  slip = d.can_use<out::HeadSlip>("The slip predicted for this frame (oi.head.slip): the head moved against its cameras "
                                   "since the calibration.");
 }
 

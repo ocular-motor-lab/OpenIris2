@@ -4,7 +4,7 @@
   "kind": "measure",
   "scope": "frame",
   "status": "draft",
-  "user": "The head's pose as a head tracker gives it (a headset's own tracking, later an IMU), in the tracker's own space: straight ahead is wherever the tracker's origin faces. The head step (head.sensor) turns it into the head in the world.",
+  "user": "The head's pose as a head tracker gives it (a headset's own tracking, later an IMU), in the tracker's own space: straight ahead is wherever the tracker's origin faces. The head step (oi.head.sensor) turns it into the head in the world.",
   "developer": "PLUGINS-SPEC 8.12, part 3. In SPEC 9.2's axes (x forward, y right, z down, mm), the tracker's origin and heading: Varjo's tracking space for the Varjo source (VARJO-SPEC 10). Down is taken to be gravity's (8.11, decision 2). Euler angles: the plain conversion of the quaternion (euler.hpp; yaw + to the right, pitch + up, roll + right ear down).",
   "fields": [
     {

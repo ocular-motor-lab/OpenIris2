@@ -1,13 +1,13 @@
 // The head (PLUGINS-SPEC 8.12 part 4, decisions 16 and 17): fixed or measured, never calibrated.
 // Its pose belongs to its frame, from the one head step the setup has, before the eyes:
-//   - head.fixed: a head-fixed setup (a chin rest, a bite bar): the head where the rig puts it, as
+//   - oi.head.fixed: a head-fixed setup (a chin rest, a bite bar): the head where the rig puts it, as
 //     the eye model's calibration found it (oi/model/head's head: sideways, up, roll; decision 12),
 //     the same every frame until a calibration changes it;
-//   - head.sensor: a head-free setup: a head tracker's pose (oi/head/tracker_pose: a headset's
+//   - oi.head.sensor: a head-free setup: a head tracker's pose (oi/head/tracker_pose: a headset's
 //     tracking, later an IMU), its heading and position less those at rest (the reference,
 //     oi/model/head_reference), gravity's up kept (8.11, decision 2); or a camera's view of the face
 //     (oi/head/camera_pose: a webcam), through the camera's place in the rig.
-// The reference, at most: head.reference, a calibration that only sets it (the heading and position
+// The reference, at most: oi.head.reference_fit, a calibration that only sets it (the heading and position
 // at rest, over a gaze calibration's one target), never a fit of the head.
 //
 // The world is SPEC 9.2's: the head's axes at its reference (x forward, y right, z down), the origin
@@ -66,12 +66,10 @@ struct HeadOuts {
   }
 };
 
-// ---- head.fixed ----
+// ---- oi.head.fixed ----
 
 class HeadFixedStage : public FrameSetStage {
  public:
-  [[nodiscard]] std::string name() const override { return "head.fixed"; }
-
   void declare(Declarations& d) override {
     d.describe("Head, fixed", "The head where the calibration found it (a chin rest)",
                "For a head-fixed setup (a chin rest, a bite bar): the head is where the rig puts it, as the eye "
@@ -107,12 +105,10 @@ class HeadFixedStage : public FrameSetStage {
   Vec3 p_{.x = 0, .y = 0, .z = 0};
 };
 
-// ---- head.sensor ----
+// ---- oi.head.sensor ----
 
 class HeadSensorStage : public FrameSetStage {
  public:
-  [[nodiscard]] std::string name() const override { return "head.sensor"; }
-
   void declare(Declarations& d) override {
     d.describe("Head, from a sensor", "The head in the world, from a tracker or the face",
                "For a head-free setup: where the head is and which way it's turned, this frame, in the world: facing "
@@ -122,12 +118,12 @@ class HeadSensorStage : public FrameSetStage {
                "webcam), through where the rig says the camera is.",
                "PLUGINS-SPEC 8.11, 8.12 parts 3 and 4, decisions 16 and 17. A tracker: Rz(-heading at rest) times "
                "its pose, its position less the one at rest turned the same way (oi/model/head_reference, set by "
-               "head.reference); pitch and roll stay relative to gravity. A camera: the face's pose (yaw 0 facing the "
+               "oi.head.reference_fit); pitch and roll stay relative to gravity. A camera: the face's pose (yaw 0 facing the "
                "camera) turned and moved by the camera's place in the rig (rig_camera). Not measured without "
                "either.");
     tracker_ = d.can_use<out::HeadTrackerPose>("A head tracker's pose (a headset's): its heading zeroed at rest.");
     camera_ = d.can_use<out::HeadCameraPose>("The face's pose from a camera (a webcam): through the camera's place.");
-    rest_model_ = d.can_use<out::ModelHeadReference>("A tracker's heading and position at rest (head.reference).");
+    rest_model_ = d.can_use<out::ModelHeadReference>("A tracker's heading and position at rest (oi.head.reference_fit).");
     d.reads_rig("The camera that sees the face: where it is (PLUGINS-SPEC 8.14).");
     out_.declare(d);
   }
@@ -187,21 +183,19 @@ class HeadSensorStage : public FrameSetStage {
   Vec3 rest_{.x = 0, .y = 0, .z = 0};
 };
 
-// ---- head.reference ----
+// ---- oi.head.reference_fit ----
 
 class HeadReferenceCalibration : public Calibration {
  public:
-  [[nodiscard]] std::string name() const override { return "head.reference"; }
-
   void declare(Declarations& d) override {
     d.describe("Head reference", "A head tracker's heading and position at rest",
                "Sets where a head tracker's head is at rest (its heading and position), so the head in the world is "
                "zero facing straight ahead: when the subject looks at the center target with the head at rest, with "
                "a gaze calibration's Drift correction. Nothing about the head is fitted.",
                "PLUGINS-SPEC 8.11, 8.12 part 4, decision 16. The median heading and position of the tracker's pose "
-               "over the run (joins any one_point procedure): oi/model/head, which head.sensor reads.");
+               "over the run (joins any one_point procedure): oi/model/head, which oi.head.sensor reads.");
     tracker_ = d.can_use<out::HeadTrackerPose>("A head tracker's pose (a headset's), at rest.");
-    rest_model_ = d.provide<out::ModelHeadReference>("The head at rest: a tracker's heading and position, which head.sensor reads.");
+    rest_model_ = d.provide<out::ModelHeadReference>("The head at rest: a tracker's heading and position, which oi.head.sensor reads.");
   }
 
   [[nodiscard]] std::vector<ProcedureInfo> procedures(const SettingsSnapshot&) const override { return {}; }
@@ -233,7 +227,7 @@ class HeadReferenceCalibration : public Calibration {
     Model m;
     m.id = rest_model_.id();
     m.source = "reference";
-    m.by = "head.reference";
+    m.by = id();
     m.values = {{"yaw_deg", h}, {"position_mm", {median(x), median(y), median(z)}}};
     m.quality = {{"spread_deg", spread}, {"samples", heading.size()}};
     char buf[120];
@@ -255,15 +249,15 @@ class HeadReferenceCalibration : public Calibration {
 
 void register_head_stages() {
   auto& r = FrameSetStageRegistry::instance();
-  r.add({"head.fixed", "The head where the rig and the calibration put it: a head-fixed setup (a chin rest).",
+  r.add({"head", "fixed", "The head where the rig and the calibration put it: a head-fixed setup (a chin rest).",
          [] { return std::make_unique<HeadFixedStage>(); }});
-  r.add({"head.sensor", "The head in the world from a tracker or a camera on the face: a head-free setup.",
+  r.add({"head", "sensor", "The head in the world from a tracker or a camera on the face: a head-free setup.",
          [] { return std::make_unique<HeadSensorStage>(); }});
 }
 
 void register_head_reference_calibration() {
   CalibrationRegistry::instance().add(
-      {"head.reference", "The head at rest: a tracker's heading and position, set with one target.",
+      {"head", "reference_fit", "The head at rest: a tracker's heading and position, set with one target.",
        [] { return std::make_unique<HeadReferenceCalibration>(); }});
 }
 

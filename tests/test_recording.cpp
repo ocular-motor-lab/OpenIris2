@@ -95,11 +95,11 @@ TEST_CASE("a frame file cut short by a crash still reads up to the last complete
 
 namespace {
 
-// A layout with every output type of the build, each from one step ("test.all", settings under
+// A layout with every output type of the build, each from one step ("oi.test.all", settings under
 // "test."), for two views.
 SampleLayoutPtr every_output() {
   ComponentDeclaration all;
-  all.step = "test.all";
+  all.step = "oi.test.all";
   all.prefix = "test.";
   for (const OutputDef* d : OutputCatalog::instance().all()) all.provides.push_back({d, ""});
   return SampleLayout::build({all}, {Eye::Left, Eye::Right});
@@ -210,7 +210,7 @@ TEST_CASE("every sample row has one value per column") {
 
 TEST_CASE("a list with an item per light: an eye's columns are the lights that reach it, numbered as the lights are; with no light known, max_count of them") {
   Settings settings;
-  Declarations glints(settings, "pipeline.glints.blob.", "test.glints", 0);
+  Declarations glints(settings, "pipeline.glints.blob.", "oi.test.glints", 0);
   (void)glints.provide<out::Glints>();
   const auto layout = SampleLayout::build({glints.take()}, {Eye::Left, Eye::Right});
   // A light aimed at each eye from in front of it, and one aimed at the point between the eyes from far away: the left eye has lights 1 and 3, the right eye 2 and 3.
@@ -248,10 +248,10 @@ TEST_CASE("a list with an item per light: an eye's columns are the lights that r
 TEST_CASE("the record list, list sizes, and what the status says") {
   // A pupil stage and a glints stage, as in a profile; glints sized by their setting.
   Settings settings;
-  Declarations pupil(settings, "pipeline.pupil.", "test.pupil", 0);
+  Declarations pupil(settings, "pipeline.pupil.centroid.", "oi.test.pupil", 0);
   const auto center = pupil.provide<out::PupilCenter>();
   const auto contour = pupil.provide<out::PupilContour>();
-  Declarations glints(settings, "pipeline.glints.blob.", "test.glints", 1);
+  Declarations glints(settings, "pipeline.glints.blob.", "oi.test.glints", 1);
   const auto points = glints.provide<out::Glints>();
   const auto layout = SampleLayout::build({pupil.take(), glints.take()}, {Eye::Left, Eye::Right});
 
@@ -292,7 +292,7 @@ TEST_CASE("the record list, list sizes, and what the status says") {
   CHECK(c[column_index(t, "left_pupil_center_status")] == "not_measured");  // nothing written on this frame
 
   // The contour: named by its ID, it is origin x, origin y, its count, then the radii.
-  const SampleTable named(*layout, {"oi/pupil/*", "oi/pupil/contour"}, {{"pipeline.pupil.angles", 4}});
+  const SampleTable named(*layout, {"oi/pupil/*", "oi/pupil/contour"}, {{"pipeline.pupil.centroid.angles", 4}});
   CHECK_FALSE(has_column(only_pupil, "left_pupil_contour_radii_1"));  // "oi/pupil/*": not its radii
   CHECK(has_column(named, "left_pupil_contour_radii_4"));
   CHECK_FALSE(has_column(named, "left_pupil_contour_radii_5"));  // its setting says 4 angles

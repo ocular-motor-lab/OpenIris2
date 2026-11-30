@@ -29,7 +29,7 @@ class Engine;
 /// A command, a setting, an output, a component or a file format, and what it promises.
 struct InterfaceItem {
   std::string surface;  ///< "command", "setting", "output", "component", "format".
-  std::string name;     ///< Its name: tracking.start, recording.folder, oi/pupil/center, pupil.centroid.
+  std::string name;     ///< Its name: tracking.start, recording.folder, oi/pupil/center, oi.pupil.centroid.
   Mark mark = Mark::Changing;
   std::string area;    ///< For the counts: a command's or setting's first path part, an output's library, a component's kind.
   std::string source;  ///< "core", or the plugin that brings it. Only the core's facts are promised here.

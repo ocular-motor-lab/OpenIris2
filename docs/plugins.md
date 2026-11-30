@@ -5,7 +5,8 @@ what it produces (outputs), and its settings.
 
 **The words** ([PLUGINS-SPEC 18.1](spec/PLUGINS-SPEC.md#181-the-words)): a **plugin** (`dpi`,
 `webcam`) is what's turned on or off, as a whole, in Settings · Plugins. It gives **components**,
-each with an ID and a kind: sources, file readers, stages (on the whole frame or on each eye),
+each with an ID (`<who>.<family>.<method>`: `oi` for the core or the plugin's name, the family of
+what it does, and its method, [PLUGINS-SPEC 25](spec/PLUGINS-SPEC.md#25-names)) and a kind: sources, file readers, stages (on the whole frame or on each eye),
 calibrations, analysis, and profiles. A **step** is a component in use in a profile. **The core**
 isn't a plugin: it's always there, with the engine and the components every build has.
 
@@ -31,18 +32,18 @@ The order a frame goes through:
 
 ```
 source ─► frame-set stages ─► eye stages, per eye, in run order ──► analysis (both eyes)
-          face.mediapipe      pupil.centroid.approx → glints.blob    saccades.velocity
-          → eyes.mediapipe    → pupil.centroid                       blinks.status
-          (or eyes.saccadejs) (webcam: iris.mediapipe; videos: iris.sam,
-                               close-ups also head.skin)
-                              (DPI: pupil.centroid.approx → glints.blob
-                               → pupil.centroid → dpi.p4)
+          webcam.face.mediapipe      oi.pupil_approx.blob → oi.glints.blob    events.saccades.velocity
+          → webcam.eyes.mediapipe    → oi.pupil.centroid                       events.blinks.status
+          (or webcam.eyes.saccadejs) (webcam: webcam.iris.mediapipe; videos: sam.iris.segment,
+                               close-ups also sam.head.skin)
+                              (DPI: oi.pupil_approx.blob → oi.glints.blob
+                               → oi.pupil.centroid → dpi.p4.blob)
 ```
 
 A profile lists the components it uses as **steps**; each input is connected to a step that
 produces it, and the order follows from those connections
 ([PLUGINS-SPEC 18](spec/PLUGINS-SPEC.md#18-steps-and-connections)). Several steps may
-produce the same output, and a stage can be used twice (`glints.blob-2`).
+produce the same output, and a stage can be used twice (`oi.glints.blob-2`).
 
 Each plugin's components, the core first, then the plugins by name; within each, in the order a
 frame goes through them, then its profiles.
@@ -51,35 +52,35 @@ frame goes through them, then its profiles.
 |---|---|---|---|
 | **The core** · always on | | | |
 | [Sources](#sources): synthetic and rendered eyes, the demo video, video files, recordings, webcams | sources | cameras, files | frames |
-| [`head.fixed`](#headfixed) | frame-set stage | the eye model (where it found the head) | the head in the world: a head-fixed setup's (a chin rest) |
-| [`head.sensor`](#headsensor) | frame-set stage | a head tracker's pose, or the face's from a camera; the head's reference | the head in the world: a head-free setup's |
-| [`head.slip`](#headslip) | frame-set stage | each eye's center in the frames before, the eye model | how far the head moved against its cameras since calibration (the slip) |
-| [`pupil.centroid.approx`](#pupilcentroidapprox) | eye stage | eye image | approximate pupil center |
-| [`glints.blob`](#glintsblob) | eye stage | eye image, approximate pupil | glints |
-| [`pupil.centroid`](#pupilcentroid) | eye stage | eye image, approximate pupil | pupil center, size, contour |
-| [`eyelids.edges`](#eyelidsedges) | eye stage | eye image, pupil (glints, iris and the eye model, if there) | the lids, how open the eye is, the eye's corners |
-| [`torsion.iris`](#torsioniris) | eye stage | eye image, pupil, eye model, torsion reference | torsion |
-| [`gaze.eye_model`](#gazeeye_model) | calibration | pupil (or pupil-glint), the rig (and its screen for the targets), or a frame placed on by hand | gaze angles, direction, eye orientation; the torsion reference |
-| [`gaze.pupil`](#gazepupil) | calibration | pupil (and a glint, if there), the rig (and its screen for the targets) | gaze angles, screen point |
-| [`head.reference`](#headreference) | calibration | a head tracker's pose | the head at rest (its heading and position), with a gaze calibration's one target |
+| [`oi.head.fixed`](#oiheadfixed) | frame-set stage | the eye model (where it found the head) | the head in the world: a head-fixed setup's (a chin rest) |
+| [`oi.head.sensor`](#oiheadsensor) | frame-set stage | a head tracker's pose, or the face's from a camera; the head's reference | the head in the world: a head-free setup's |
+| [`oi.head.slip`](#oiheadslip) | frame-set stage | each eye's center in the frames before, the eye model | how far the head moved against its cameras since calibration (the slip) |
+| [`oi.pupil_approx.blob`](#oipupil_approxblob) | eye stage | eye image | approximate pupil center |
+| [`oi.glints.blob`](#oiglintsblob) | eye stage | eye image, approximate pupil | glints |
+| [`oi.pupil.centroid`](#oipupilcentroid) | eye stage | eye image, approximate pupil | pupil center, size, contour |
+| [`oi.eyelids.edges`](#oieyelidsedges) | eye stage | eye image, pupil (glints, iris and the eye model, if there) | the lids, how open the eye is, the eye's corners |
+| [`oi.torsion.iris`](#oitorsioniris) | eye stage | eye image, pupil, eye model, torsion reference | torsion |
+| [`oi.gaze.model_fit`](#oigazemodel_fit) | calibration | pupil (or pupil-glint), the rig (and its screen for the targets), or a frame placed on by hand | gaze angles, direction, eye orientation; the torsion reference |
+| [`oi.gaze.pupil_fit`](#oigazepupil_fit) | calibration | pupil (and a glint, if there), the rig (and its screen for the targets) | gaze angles, screen point |
+| [`oi.head.reference_fit`](#oiheadreference_fit) | calibration | a head tracker's pose | the head at rest (its heading and position), with a gaze calibration's one target |
 | [Profiles](../src/core/profiles/README.md): basic synthetic eyes (two), realistic synthetic eyes (five rigs), the demo video | profiles | | |
 | **DPI** ([`dpi`](../plugins/dpi/README.md)) · off at first | | | |
-| [`dpi.p4`](#dual-purkinje-imaging-dpi) | eye stage | eye image, P1, pupil | P4 (`dpi/p4`), where it should be (`dpi/p4_predicted`), P4 − P1 (`dpi/p4_p1`) |
-| [`dpi.center`](#dual-purkinje-imaging-dpi) | eye stage | P1, P4 (and the eye model, if there) | the eye's center in the image from P1 and P4: the slip |
-| [`gaze.dpi`](#gazedpi) | calibration | P1 and P4, the rig (and its screen for the targets) | gaze angles, screen point |
+| [`dpi.p4.blob`](#dual-purkinje-imaging-dpi) | eye stage | eye image, P1, pupil | P4 (`dpi/p4`), where it should be (`dpi/p4_predicted`), P4 − P1 (`dpi/p4_p1`) |
+| [`dpi.eye.center`](#dual-purkinje-imaging-dpi) | eye stage | P1, P4 (and the eye model, if there) | the eye's center in the image from P1 and P4: the slip |
+| [`dpi.gaze.model_fit`](#dpigazemodel_fit) | calibration | P1 and P4, the rig (and its screen for the targets) | gaze angles, screen point |
 | [Profiles](../plugins/dpi/README.md): DPI binocular rig, synthetic DPI rig (basic, realistic) | profiles | | |
 | **Saccades and blinks** ([`events`](../plugins/events/README.md)) · on at first | | | |
-| [`saccades.velocity`](#saccadesvelocity) | analysis | both eyes' gaze, timestamps | saccade events |
-| [`blinks.status`](#blinksstatus) | analysis | pupil status | blink events |
+| [`events.saccades.velocity`](#eventssaccadesvelocity) | analysis | both eyes' gaze, timestamps | saccade events |
+| [`events.blinks.status`](#eventsblinksstatus) | analysis | pupil status | blink events |
 | **OMLab Mobile recordings** ([`omlab`](../plugins/omlab/README.md)) · on at first | | | |
 | [`omlab`](#sources) | file reader | an OMLab Mobile recording's folder | the phone's front camera, ARKit's gaze, the demos' targets, ARKit's blend shapes and look-at point |
 | **Iris in videos (SAM 2.1)** ([`sam`](../plugins/sam/README.md)) · off at first | | | |
-| [`iris.sam`](#irissam) | eye stage | eye image (a region, or four corners from a face stage) | iris center, circle, size (and the pupil, from the iris) |
-| [`head.skin`](#headskin) | eye stage | eye image and the frame around it | how the skin around the eye moved: shift, roll, scale (`sam/skin`) |
-| [`gaze.iris`](#gazeiris) | calibration | iris center and size, the rig | rough gaze angles relative to straight ahead |
+| [`sam.iris.segment`](#samirissegment) | eye stage | eye image (a region, or four corners from a face stage) | iris center, circle, size (and the pupil, from the iris) |
+| [`sam.head.skin`](#samheadskin) | eye stage | eye image and the frame around it | how the skin around the eye moved: shift, roll, scale (`sam/skin`) |
+| [`sam.gaze.model_fit`](#samgazemodel_fit) | calibration | iris center and size, the rig | rough gaze angles relative to straight ahead |
 | [Profiles](../plugins/sam/profiles/README.md): a video of an eye close up, a video of the face | profiles | | |
 | **Smoothed gaze** ([`smoothing`](../plugins/smoothing/README.md)) · off at first | | | |
-| [`gaze.smooth`](#gazesmooth) | eye stage that reads ahead | gaze angles, 20 ms before and after | smoothed gaze (`smoothing/gaze`), 20 ms late |
+| [`smoothing.gaze.smooth`](#smoothinggazesmooth) | eye stage that reads ahead | gaze angles, 20 ms before and after | smoothed gaze (`smoothing/gaze`), 20 ms late |
 | **Teledyne cameras** ([`spinnaker`](../plugins/spinnaker/README.md)) · on at first | | | |
 | [`spinnaker`](#sources) | source | Teledyne cameras (Spinnaker SDK) | frames, from one camera or up to eight |
 | [Profiles](../plugins/spinnaker/profiles/README.md): one camera per eye, one for both eyes, one on one eye, five cameras | profiles | | |
@@ -87,11 +88,11 @@ frame goes through them, then its profiles.
 | [`varjo`](#sources) | source | a Varjo headset's eye cameras, or a simulated headset | frames, the headset's pose, Varjo's gaze and pupil |
 | [Profiles](../plugins/varjo/profiles/README.md): the headset, a simulated headset | profiles | | |
 | **Webcam** ([`webcam`](../plugins/webcam/README.md)) · on at first | | | |
-| [`face.mediapipe`](#facemediapipe) | frame-set stage | the whole frame | head pose, face, landmarks |
-| [`eyes.mediapipe`](#eyesmediapipe) | frame-set stage | face landmarks | each eye's image (its region as four corners) |
-| [`eyes.saccadejs`](#eyessaccadejs) | frame-set stage | the whole frame, face landmarks | one image of both eyes (the strip), eye embedding (128 numbers), frame usability |
-| [`iris.mediapipe`](#irismediapipe) | eye stage | eye region from a face stage | iris, eyelids, blink (and the pupil, from the iris) |
-| [`gaze.embedding`](#gazeembedding) | calibration | eye embedding, the rig (and its screen for the targets) | gaze on the screen, both eyes (angles and mm) |
+| [`webcam.face.mediapipe`](#webcamfacemediapipe) | frame-set stage | the whole frame | head pose, face, landmarks |
+| [`webcam.eyes.mediapipe`](#webcameyesmediapipe) | frame-set stage | face landmarks | each eye's image (its region as four corners) |
+| [`webcam.eyes.saccadejs`](#webcameyessaccadejs) | frame-set stage | the whole frame, face landmarks | one image of both eyes (the strip), eye embedding (128 numbers), frame usability |
+| [`webcam.iris.mediapipe`](#webcamirismediapipe) | eye stage | eye region from a face stage | iris, eyelids, blink (and the pupil, from the iris) |
+| [`webcam.gaze.model_fit`](#webcamgazemodel_fit) | calibration | eye embedding, the rig (and its screen for the targets) | gaze on the screen, both eyes (angles and mm) |
 | [Profiles](../plugins/webcam/profiles/README.md): MediaPipe, SaccadeJS | profiles | | |
 
 ---
@@ -100,11 +101,11 @@ frame goes through them, then its profiles.
 
 Run once per frame, on the whole image, before the eyes are processed.
 
-### face.mediapipe
+### webcam.face.mediapipe
 
 **For users:** finds the face in a camera that sees it (a webcam): its outline, its mesh of
 landmarks, and how the head is turned. The eyes' images are the next step's:
-[`eyes.mediapipe`](#eyesmediapipe) gives each eye its image, [`eyes.saccadejs`](#eyessaccadejs)
+[`webcam.eyes.mediapipe`](#webcameyesmediapipe) gives each eye its image, [`webcam.eyes.saccadejs`](#webcameyessaccadejs)
 one image of both eyes. Needs a build with OpenCV's DNN and calib3d modules (the `webcam` plugin).
 
 **For developers:** MediaPipe's face detection and face landmark networks, run with OpenCV DNN.
@@ -116,20 +117,20 @@ camera that sees the face.
 |---|---|
 | **From** | the [webcam](../plugins/webcam/README.md) plugin |
 | **Reads** | the whole frame of the camera that sees the face |
-| **Produces** | face: detection score, outline, search region · the face mesh's 468 landmarks (`face/landmarks`) · the head relative to the camera: yaw, pitch, roll, position (`oi/head/camera_pose`; [`head.sensor`](#headsensor) puts it in the world) |
+| **Produces** | face: detection score, outline, search region · the face mesh's 468 landmarks (`face/landmarks`) · the head relative to the camera: yaw, pitch, roll, position (`oi/head/camera_pose`; [`oi.head.sensor`](#oiheadsensor) puts it in the world) |
 | **Settings** | see below |
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
-| `pipeline.face.mediapipe.min_score` | 0.5 | 0.05–0.99 | How sure the networks must be that they see a face. |
-| `pipeline.face.mediapipe.field_of_view` | 65 deg | 10–170 | The camera's horizontal field of view, for the head position. |
+| `pipeline.webcam.face.mediapipe.min_score` | 0.5 | 0.05–0.99 | How sure the networks must be that they see a face. |
+| `pipeline.webcam.face.mediapipe.field_of_view` | 65 deg | 10–170 | The camera's horizontal field of view, for the head position. |
 
-### eyes.mediapipe
+### webcam.eyes.mediapipe
 
 **For users:** *Eye regions (MediaPipe).* Gives each eye its image, cut from the camera that sees
 the face where the face mesh puts the eye: the eye steps (such as
-[`iris.mediapipe`](#irismediapipe)) then run on each eye's image, both eyes at the same time.
-Comes after [`face.mediapipe`](#facemediapipe). The profile **Webcam (MediaPipe)** has them.
+[`webcam.iris.mediapipe`](#webcamirismediapipe)) then run on each eye's image, both eyes at the same time.
+Comes after [`webcam.face.mediapipe`](#webcamfacemediapipe). The profile **Webcam (MediaPipe)** has them.
 
 **For developers:** from the face mesh's two corners of each eye, a square level with them, 2.3 eye
 widths wide, as **four corners** in the camera image
@@ -140,14 +141,14 @@ and the eye steps say so.
 
 | Setting | Default | What it does |
 |---|---|---|
-| `pipeline.eyes.mediapipe.smoothing` | on | Smooth where the eye regions are, so the eye images stay still (not the measures). |
+| `pipeline.webcam.eyes.mediapipe.smoothing` | on | Smooth where the eye regions are, so the eye images stay still (not the measures). |
 
-### eyes.saccadejs
+### webcam.eyes.saccadejs
 
 **For users:** webcam gaze with [SaccadeJS](https://saccade.jspsych.org)'s eye network (de Leeuw et
 al.): a picture of both eyes becomes 128 numbers that describe how they look, and a calibration on
-targets ([`gaze.embedding`](#gazeembedding)) turns them into where the subject looks on the screen. Comes
-after [`face.mediapipe`](#facemediapipe), whose landmarks say where to cut. The eyes aren't split:
+targets ([`webcam.gaze.model_fit`](#webcamgazemodel_fit)) turns them into where the subject looks on the screen. Comes
+after [`webcam.face.mediapipe`](#webcamfacemediapipe), whose landmarks say where to cut. The eyes aren't split:
 it gives **one image of both eyes** (the strip it cuts, shown in the Eyes tab as *Both eyes*), no
 eye steps run on it, and its gaze is both eyes together. The profile **Webcam (SaccadeJS)** has
 both steps and no eye steps. Part of the `webcam` plugin; needs ONNX Runtime (the default) as
@@ -168,9 +169,9 @@ threads on an M2 Pro (PLUGINS-SPEC 16).
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
-| `pipeline.eyes.saccadejs.threads` | 4 | 1–16 | Processor cores the network may use. |
-| `pipeline.eyes.saccadejs.runtime` | CPU | CPU, CoreML | What runs the network: the CPU gives the same numbers everywhere; CoreML (macOS) may use the GPU, in lower precision. |
-| `pipeline.eyes.saccadejs.model_file` | (the shipped file) | | Another network taking the same input. |
+| `pipeline.webcam.eyes.saccadejs.threads` | 4 | 1–16 | Processor cores the network may use. |
+| `pipeline.webcam.eyes.saccadejs.runtime` | CPU | CPU, CoreML | What runs the network: the CPU gives the same numbers everywhere; CoreML (macOS) may use the GPU, in lower precision. |
+| `pipeline.webcam.eyes.saccadejs.model_file` | (the shipped file) | | Another network taking the same input. |
 
 ## Eye stages
 
@@ -179,7 +180,7 @@ Run per eye, on the eye's image, each after the steps it reads, otherwise in the
 named after it (`pipeline.glints.blob.max_area`; a second copy's `pipeline.glints.blob-2.max_area`);
 shared ones keep the name of what they describe (`pipeline.pupil.threshold`).
 
-### pupil.centroid.approx
+### oi.pupil_approx.blob
 
 **For users:** a quick first look for the pupil, so the later steps know where to search.
 
@@ -202,12 +203,12 @@ pupil) still wins: set the eye's region or the threshold to leave it out.
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
-| `pipeline.pupil.centroid.approx.step` | 4 px | 1–16 | Grid step of the quick first search. |
+| `pipeline.pupil_approx.blob.step` | 4 px | 1–16 | Grid step of the quick first search. |
 
 It also uses the pupil threshold, its smoothing and its smallest radius
 (`pipeline.pupil.threshold`, `pipeline.pupil.blur`, `pipeline.pupil.min_radius`, below): with smoothing, each cell reads the smoothed image at its point.
 
-### glints.blob
+### oi.glints.blob
 
 **For users:** finds the bright reflections of the lights near the pupil: the corneal reflections (P1), for the pupil-to-glint vector, the slip and DPI. One detector for the core and DPI (the PI, 2026-11-25: "there is no reason for them to be different").
 
@@ -229,7 +230,7 @@ It also uses the pupil threshold, its smoothing and its smallest radius
 | `pipeline.glints.blob.search` (*Glint search*) | pupil | model, pupil, anywhere | Where a glint is looked for: around where the eye model puts the reflection of each of the rig's lights (the model's, or before a calibration the default eye's, where the head and the slip have put it), within the search radius of it; where it puts none, or finds nothing there, around the pupil. pupil: around the pupil. anywhere: in the eye's whole region. DPI's profiles say `model`. |
 | `pipeline.glints.blob.search_radius` (**per eye**: *Glint search radius*) | 3 mm | 0.5–40 | How far from there a glint is looked for, in millimeters at the eye (the globe's scale: the head's pose, the calibration's and the slip's; the rig's pixel size where nothing places it). The Eyes tab draws it as a circle round the pupil. |
 
-### pupil.centroid
+### oi.pupil.centroid
 
 **For users:** finds the pupil: its center, its size, its ellipse and its outline, with gaps where
 an eyelid or a reflection hides it. For every infrared tracker, dual Purkinje (DPI) ones included:
@@ -279,7 +280,7 @@ times farther off there (any dark pixel in its circle widens it). With a lid ove
 method finds what's seen of it: 0.1 to 0.35 radii off in the median.
 
 **Grainy images** (`pipeline.pupil.blur`): the threshold can read the image smoothed by a binomial
-kernel, the one `pipeline.dpi.blur` uses. Smoothing steadies the threshold's decisions: which
+kernel, the one `pipeline.dpi.p4.blob.blur` uses. Smoothing steadies the threshold's decisions: which
 cells of the first pass are dark, where each ray crosses the edge, so that noise no longer stops
 rays inside the pupil or speckles the iris; the rays' halfway levels read it smoothed too. The
 second pass, a weighted sum of pixels that
@@ -296,32 +297,32 @@ about 0.05 ms in the first pass and 0.1 ms in the refined pupil for a 400 × 310
 | | |
 |---|---|
 | **From** | the core |
-| **Reads** | the eyelids' outline of the frame before (`oi/eyelids/outline`, only with `pipeline.pupil.use_lids`) · eye image · approximate pupil center and size (can use: `oi/pupil_approx/center`, `oi/pupil_approx/size`; without them, the stage makes its own first pass) · the eye model (its pixel size, for the iris's radius), the head and the slip (where the globe is: the pixel size at the eye, for the smallest pupil in mm) · the rig: the pixel size before a calibration |
+| **Reads** | the eyelids' outline of the frame before (`oi/eyelids/outline`, only with `pipeline.pupil.centroid.use_lids`) · eye image · approximate pupil center and size (can use: `oi/pupil_approx/center`, `oi/pupil_approx/size`; without them, the stage makes its own first pass) · the eye model (its pixel size, for the iris's radius), the head and the slip (where the globe is: the pixel size at the eye, for the smallest pupil in mm) · the rig: the pixel size before a calibration |
 | **Produces** | pupil center (`oi/pupil/center`), area (`oi/pupil/size`), ellipse (`oi/pupil/ellipse`), radial contour (`oi/pupil/contour`), fitted shape (`oi/pupil/shape`) |
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
 | `pipeline.pupil.threshold` (**per eye**) | 60 gray level | 0–255 | Pixels darker than this are pupil. |
 | `pipeline.pupil.min_radius` (**per eye**) | 0.1788 mm | 0.05–20 | Smallest pupil radius accepted, in mm at the eye (4 px at 0.0447 mm a pixel, the scale the defaults were made at). The largest is the iris's (above). |
-| `pipeline.pupil.angles` | 32 | 4–max | Number of angles of the radial shape. |
-| `pipeline.pupil.harmonics` | 3 | 1–7 | Harmonics of the pupil's fitted shape after the center's: orders 2 up to this +1 (2: the ellipse, 3: an egg shape, 4: squarer). More follow the edge closer and ask more of it. |
-| `pipeline.pupil.harmonics_spread` | 0.05 mm | 0.005–5 | How far from round the fitted shape is expected to be: the spread of the ellipse's amplitude (order 2), in mm at the eye, as the globe in view scales it; an edge point is taken to be good to about 1 px. Less: pulled toward round harder. Higher orders are allowed less, by `harmonics_decay`. The center and the size are not pulled. Large: no pull. No scale at the eye: 1.1 px. |
-| `pipeline.pupil.harmonics_decay` | 4 | 0–12 | How fast the spread each order is allowed falls with the order: the spread at order 2 times (2 / order) to the power of half this. 4: it falls as 1 / order², the most a convex curve allows; 0: every order the same. |
-| `pipeline.pupil.use_lids` | off | on/off | Read the eyelids' outline (the eyelids step's, from the frame before) and take the rays that stop on a lid for hidden: unseen for the pupil's shape, which the lid does not decide. Off: they count as the pupil's edge. Needs the eyelids step. |
-| `pipeline.pupil.lid_margin` | 0.1 mm | 0–2 | With the eyelids read: a ray whose end is this close to the lid's margin, in mm at the eye, or beyond it, is on the lid. |
-| `pipeline.pupil.glint_level` | 230 gray level | 0–256 | Pixels this bright are glints: the pupil edge behind them is unseen. |
+| `pipeline.pupil.centroid.angles` | 32 | 4–max | Number of angles of the radial shape. |
+| `pipeline.pupil.centroid.harmonics` | 3 | 1–7 | Harmonics of the pupil's fitted shape after the center's: orders 2 up to this +1 (2: the ellipse, 3: an egg shape, 4: squarer). More follow the edge closer and ask more of it. |
+| `pipeline.pupil.centroid.harmonics_spread` | 0.05 mm | 0.005–5 | How far from round the fitted shape is expected to be: the spread of the ellipse's amplitude (order 2), in mm at the eye, as the globe in view scales it; an edge point is taken to be good to about 1 px. Less: pulled toward round harder. Higher orders are allowed less, by `harmonics_decay`. The center and the size are not pulled. Large: no pull. No scale at the eye: 1.1 px. |
+| `pipeline.pupil.centroid.harmonics_decay` | 4 | 0–12 | How fast the spread each order is allowed falls with the order: the spread at order 2 times (2 / order) to the power of half this. 4: it falls as 1 / order², the most a convex curve allows; 0: every order the same. |
+| `pipeline.pupil.centroid.use_lids` | off | on/off | Read the eyelids' outline (the eyelids step's, from the frame before) and take the rays that stop on a lid for hidden: unseen for the pupil's shape, which the lid does not decide. Off: they count as the pupil's edge. Needs the eyelids step. |
+| `pipeline.pupil.centroid.lid_margin` | 0.1 mm | 0–2 | With the eyelids read: a ray whose end is this close to the lid's margin, in mm at the eye, or beyond it, is on the lid. |
+| `pipeline.pupil.centroid.glint_level` | 230 gray level | 0–256 | Pixels this bright are glints: the pupil edge behind them is unseen. |
 | `pipeline.pupil.blur` (**per eye**) | 0 px (profile *Varjo headset*: 4) | 0–10 | Smoothing before the pupil threshold, for grainy images: the radius of a binomial kernel (about a Gaussian of σ = √(radius / 2) px). 0: none. Glints are still found on the image as it is. A subject parameter: while it changes, the eye shows what the threshold selects on the image smoothed. |
 
-> **Could use the glints:** it runs after `glints.blob` but finds glint pixels with its own
+> **Could use the glints:** it runs after `oi.glints.blob` but finds glint pixels with its own
 > brightness level instead of reading `oi/glints`.
 
 ---
 
-### iris.mediapipe
+### webcam.iris.mediapipe
 
 **For users:** finds the iris and the eyelids in each eye's region, and whether the eye is closed (a
 blink). In visible light the pupil is rarely visible, so the iris can stand in for it. Needs eye
-regions from [`eyes.mediapipe`](#eyesmediapipe); does nothing without them.
+regions from [`webcam.eyes.mediapipe`](#webcameyesmediapipe); does nothing without them.
 
 **For developers:** MediaPipe's iris landmark network, run with OpenCV DNN on the eye's region
 resampled to 64 × 64 (mirrored for the right eye: the network was trained on left eyes). Iris
@@ -335,8 +336,8 @@ radius from its four edge points; eyelid outline from the first 16 contour point
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
-| `pipeline.iris.mediapipe.blink_ratio` | 0.15 | 0–1 | Below this eye opening (fraction of the eye's width), the eye counts as closed. |
-| `pipeline.iris.mediapipe.eye_image_size` | 128 px | 32–512 | Size of the eye images shown (display only; the network works on 64 × 64). |
+| `pipeline.webcam.iris.mediapipe.blink_ratio` | 0.15 | 0–1 | Below this eye opening (fraction of the eye's width), the eye counts as closed. |
+| `pipeline.webcam.iris.mediapipe.eye_image_size` | 128 px | 32–512 | Size of the eye images shown (display only; the network works on 64 × 64). |
 
 > **The pupil from the iris:** the stage gives `oi/pupil/center` as its own output, the iris's
 > center: how a step works out what it gives is its own (the PI, 2026-11-19), and in visible light
@@ -344,7 +345,7 @@ radius from its four edge points; eyelid outline from the first 16 contour point
 > connected to one of the two
 > ([PLUGINS-SPEC 18.6](spec/PLUGINS-SPEC.md#186-several-steps-producing-the-same-output)).
 
-### iris.sam
+### sam.iris.segment
 
 **For users:** finds the iris in each eye's image with a large segmentation network (Meta's
 Segment Anything 2.1), for videos of eyes in visible light: phones, clinical videos. It works at
@@ -380,7 +381,7 @@ square: a clip's black band with white captions is such a disc). With a face sta
 iris's size is kept through the loss (they follow the eye, so it doesn't change there), and the
 fresh start must match it: an occluder held over the eye is a dark disc too, much bigger. With a
 rectangle set for the camera it's learned again (a cut can change the zoom). A face stage that
-found no face gives no eye region: no face, as `iris.mediapipe` says. Too little iris:
+found no face gives no eye region: no face, as `webcam.iris.mediapipe` says. Too little iris:
 blink. **Not yet reliable** in strong side gaze with a light iris: when
 most of the iris hides in the eye's corner, its masks catch the pupil or part of the iris, and the
 stage says so (failed) rather than measure.
@@ -393,17 +394,17 @@ stage says so (failed) rather than measure.
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
-| `pipeline.iris.sam.runtime` | CPU | CPU, CoreML | What runs the image encoder: the CPU gives the same numbers everywhere (about 1 s per eye and frame); CoreML (macOS) about 5 times faster, in lower precision. |
-| `pipeline.iris.sam.threads` | 4 | 1–16 | Processor cores the networks may use. |
-| `pipeline.iris.sam.max_rms` | 0.05 radii | 0.005–0.2 | How far the iris's edge may stray from its circle for the circle to count. |
-| `pipeline.iris.sam.encoder_file`, `decoder_file` | (models/sam2) | | Other files for the two networks. |
+| `pipeline.sam.iris.segment.runtime` | CPU | CPU, CoreML | What runs the image encoder: the CPU gives the same numbers everywhere (about 1 s per eye and frame); CoreML (macOS) about 5 times faster, in lower precision. |
+| `pipeline.sam.iris.segment.threads` | 4 | 1–16 | Processor cores the networks may use. |
+| `pipeline.sam.iris.segment.max_rms` | 0.05 radii | 0.005–0.2 | How far the iris's edge may stray from its circle for the circle to count. |
+| `pipeline.sam.iris.segment.encoder_file`, `decoder_file` | (models/sam2) | | Other files for the two networks. |
 
-### head.skin
+### sam.head.skin
 
 **For users:** how the head moved in the image (or the camera), from the skin around each eye: for
 close-ups of the eyes, where there's no face to say where the head is. Each eye's region, without
 its middle where the eye's opening is, is followed from the first frame on: the lids, the brow and
-the cheek move with the head, the eye inside them on its own. `gaze.iris` then takes the head's
+the cheek move with the head, the eye inside them on its own. `sam.gaze.model_fit` then takes the head's
 movement out of the iris's, so a head that drifts or a phone held by hand doesn't move the angles.
 Set each eye's region around the eye, the eye in its middle, with some skin around it. On a
 clinical close-up (NOVEL's acquired pendular nystagmus, 5.9 s), the 22–41 px drift both eyes
@@ -434,15 +435,15 @@ for a file, its first frame when processed from the start, as both passes of `op
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
-| `pipeline.head.skin.opening_width` | 0.8 | 0–1 | How wide the eye's opening is, left out: a fraction of the region's width. |
-| `pipeline.head.skin.opening_height` | 0.56 | 0–1 | How tall it is: a fraction of the region's height. |
-| `pipeline.head.skin.min_match` | 0.5 | 0–1 | How alike the skin must be to the first frame's, once aligned, to count as found. |
+| `pipeline.sam.head.skin.opening_width` | 0.8 | 0–1 | How wide the eye's opening is, left out: a fraction of the region's width. |
+| `pipeline.sam.head.skin.opening_height` | 0.56 | 0–1 | How tall it is: a fraction of the region's height. |
+| `pipeline.sam.head.skin.min_match` | 0.5 | 0–1 | How alike the skin must be to the first frame's, once aligned, to count as found. |
 
-### torsion.iris
+### oi.torsion.iris
 
-**For users:** How much each eye rotates about its line of sight, from the pattern of the iris read through the [3D eye model](#gazeeye_model): its procedures set the reference with the model, each from its own frame (by hand, the frame held; from eye movements, its reference moment; a grid, the center target's steadiest frame; 1 target when there's none, or with *Also set the torsion reference* checked); its run is saved, the iris's crop and pattern and all, and *Load a calibration…* puts it back. The *Demo video* profile loads its eye models and a 1 target that sets one. Without an eye model there's no torsion. The iris's distortion is undone (the eye model placed where the eye is now), and it's the eye's own torsion, its deviation from Listing's law, in the camera's frame (*Raw torsion*); the 3D eye model's calibration builds the eye's orientation from it, whose third angle (Fick) is the torsion in the head (*Torsion*), so a head rolling before the camera or goggles slipping isn't counted; both eyes' give the torsional vergence. The iris is read through the model's cornea, which bends the light from it away from the camera's axis. On the ray-traced eyes: a median error of 0.02° (eyes moving ±15°), 0.05° with the lids over the iris; on the OpenIris demo videos, through their eye models (fitted by the iris from the eyes' movements), the two eyes agree within 0.27° (robust SD), both measured on 95 % of the frames. Lids, lashes and reflections over part of the iris are tolerated: the iris is matched in wedges, and a wedge that disagrees counts less. On the eye it draws nothing: the eye model's grids turn with the torsion. In debug mode (Settings, System), the Debug tab shows the iris as it reads it, unwrapped: now in gray, now as compared, and the reference.
+**For users:** How much each eye rotates about its line of sight, from the pattern of the iris read through the [3D eye model](#oigazemodel_fit): its procedures set the reference with the model, each from its own frame (by hand, the frame held; from eye movements, its reference moment; a grid, the center target's steadiest frame; 1 target when there's none, or with *Also set the torsion reference* checked); its run is saved, the iris's crop and pattern and all, and *Load a calibration…* puts it back. The *Demo video* profile loads its eye models and a 1 target that sets one. Without an eye model there's no torsion. The iris's distortion is undone (the eye model placed where the eye is now), and it's the eye's own torsion, its deviation from Listing's law, in the camera's frame (*Raw torsion*); the 3D eye model's calibration builds the eye's orientation from it, whose third angle (Fick) is the torsion in the head (*Torsion*), so a head rolling before the camera or goggles slipping isn't counted; both eyes' give the torsional vergence. The iris is read through the model's cornea, which bends the light from it away from the camera's axis. On the ray-traced eyes: a median error of 0.02° (eyes moving ±15°), 0.05° with the lids over the iris; on the OpenIris demo videos, through their eye models (fitted by the iris from the eyes' movements), the two eyes agree within 0.27° (robust SD), both measured on 95 % of the frames. Lids, lashes and reflections over part of the iris are tolerated: the iris is matched in wedges, and a wedge that disagrees counts less. On the eye it draws nothing: the eye model's grids turn with the torsion. In debug mode (Settings, System), the Debug tab shows the iris as it reads it, unwrapped: now in gray, now as compared, and the reference.
 
-**For developers:** PLUGINS-SPEC 8.5.1; the method of Otero-Millan et al. (2015), written fresh. The iris sampled on rings (8) around the pupil every degree, on the iris's tissue, from 15 % to 70 % of the way from the pupil's edge (its ellipse's longest axis) to the iris's root (Daugman's sheet: the same tissue whatever the pupil's size): with `oi/model/eye` (fitted on the pupil), on the real iris's plane in the eye's own frame, the eye turned as Listing's law says for its pupil's axis (kappa a turn fixed in it), seen through the model's cornea (one refracting surface, index 1.3375: the pupil's axis and where each ring shows, `IrisPattern`), the iris as wide as the model was made with (its `iris_mm`, PLUGINS-SPEC 8.13); without the eye model, not measured. Each ring the mean of circles across its band. Glints (and their halos, from `oi/glints`), lashes and each ring's outliers (lids) masked; each ring minus its moving average over 30°, in units of its spread, clipped at 1.5. The shift within `max_torsion` that best matches the reference by normalized cross-correlation over the whole iris; then each of 12 wedges' own shift near it, and a robust fit (Huber, a ridge on the harmonics) of the torsion plus a distortion once and twice around the iris (what the eye model leaves; `IrisPattern::distortion()` reports it). Quality: the whole iris's peak correlation; `failed` below 0.3, with fewer than 30 % of the samples valid, or with the peak at the end of the range. Its reference (`oi/model/torsion_reference`, fitted by [`gaze.eye_model`](#gazeeye_model)) is one frame's iris: its raw crop, the pupil and the glints' masks, and the pattern read through the eye model fitted with it; while that eye model is in effect the step uses the stored pattern, otherwise it reads the crop again through the one in effect, once. Raw angle clockwise as displayed (SPEC 10.6).
+**For developers:** PLUGINS-SPEC 8.5.1; the method of Otero-Millan et al. (2015), written fresh. The iris sampled on rings (8) around the pupil every degree, on the iris's tissue, from 15 % to 70 % of the way from the pupil's edge (its ellipse's longest axis) to the iris's root (Daugman's sheet: the same tissue whatever the pupil's size): with `oi/model/eye` (fitted on the pupil), on the real iris's plane in the eye's own frame, the eye turned as Listing's law says for its pupil's axis (kappa a turn fixed in it), seen through the model's cornea (one refracting surface, index 1.3375: the pupil's axis and where each ring shows, `IrisPattern`), the iris as wide as the model was made with (its `iris_mm`, PLUGINS-SPEC 8.13); without the eye model, not measured. Each ring the mean of circles across its band. Glints (and their halos, from `oi/glints`), lashes and each ring's outliers (lids) masked; each ring minus its moving average over 30°, in units of its spread, clipped at 1.5. The shift within `max_torsion` that best matches the reference by normalized cross-correlation over the whole iris; then each of 12 wedges' own shift near it, and a robust fit (Huber, a ridge on the harmonics) of the torsion plus a distortion once and twice around the iris (what the eye model leaves; `IrisPattern::distortion()` reports it). Quality: the whole iris's peak correlation; `failed` below 0.3, with fewer than 30 % of the samples valid, or with the peak at the end of the range. Its reference (`oi/model/torsion_reference`, fitted by [`oi.gaze.model_fit`](#oigazemodel_fit)) is one frame's iris: its raw crop, the pupil and the glints' masks, and the pattern read through the eye model fitted with it; while that eye model is in effect the step uses the stored pattern, otherwise it reads the crop again through the one in effect, once. Raw angle clockwise as displayed (SPEC 10.6).
 
 | | |
 |---|---|
@@ -459,7 +460,7 @@ for a file, its first frame when processed from the start, as both passes of `op
 
 ---
 
-### eyelids.edges
+### oi.eyelids.edges
 
 **For users:** Where the upper and lower lids are, how open the eye is, and the eye's corners, on infrared eye cameras, through lashes and blinks, fast enough for every frame at 1000 Hz (0.17 ms a frame and eye). The lids must be in the picture: a window cropped tight around the pupil leaves them out. Drawn on the eye as its outline, with the corners marked. On the old OpenIris's sample videos: the upper lid found in 98 to 100 % of frames, the lower in 97 %; on the ray-traced eyes, 1 to 4 px from the truth (an iris 256 px across), 5 to 6 px with mascara.
 
@@ -482,7 +483,7 @@ No settings.
 **For users:** three stages for a DPI tracker, used by the plugin's own profiles *DPI binocular rig*,
 *Synthetic DPI rig (basic)* and *Synthetic DPI rig (realistic)* (the last two need no DPI camera;
 the realistic one uses the core's rendered eyes):
-The core's `glints.blob` finds P1 (the corneal reflection: DPI has no glint detector of its own, one detector does both), `pupil.centroid` the pupil, and `dpi.p4` finds P4 (the
+The core's `oi.glints.blob` finds P1 (the corneal reflection: DPI has no glint detector of its own, one detector does both), `oi.pupil.centroid` the pupil, and `dpi.p4.blob` finds P4 (the
 dim reflection from the back of the lens, seen through the pupil) and the DPI signal P4 − P1, which
 follows the eye's rotation and ignores small shifts. The method is **Ryan Ressmeyer's**
 (OpenIrisDPI), re-implemented. Not yet checked on real DPI images.
@@ -494,20 +495,20 @@ follows the eye's rotation and ignores small shifts. The method is **Ryan Ressme
 
 | Stage | Reads | Produces |
 |---|---|---|
-| `dpi.p4` | eye image · `oi/glints` (required: P1 is the center of the glints' pattern, `glints_center`: the mean of the glints found (the lights', with the model's arrangement; with `max_count` 1 the one glint), with one light its one reflection's center; from `glints.blob`), `oi/pupil/center`, `oi/pupil/size` (required) · `oi/pupil/ellipse` (can use) · the eye model (the globe), the head and the slip (can use) · the rig's camera | `dpi/p4` · `dpi/p4_predicted` (where P1 and the pupil put P4) · `dpi/p4_p1` |
+| `dpi.p4.blob` | eye image · `oi/glints` (required: P1 is the center of the glints' pattern, `glints_center`: the mean of the glints found (the lights', with the model's arrangement; with `max_count` 1 the one glint), with one light its one reflection's center; from `oi.glints.blob`), `oi/pupil/center`, `oi/pupil/size` (required) · `oi/pupil/ellipse` (can use) · the eye model (the globe), the head and the slip (can use) · the rig's camera | `dpi/p4` · `dpi/p4_predicted` (where P1 and the pupil put P4) · `dpi/p4_p1` |
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
-| `pipeline.pupil.threshold` (**per eye**) | 60 (DPI binocular rig: 30) | 0–255 | The pupil's threshold (`pupil.centroid`): pixels darker than this are pupil. P4 doesn't use it. |
+| `pipeline.pupil.threshold` (**per eye**) | 60 (DPI binocular rig: 30) | 0–255 | The pupil's threshold (`oi.pupil.centroid`): pixels darker than this are pupil. P4 doesn't use it. |
 | `pipeline.glints.threshold` (**per eye**) | 230 (DPI binocular rig: 245) | 1–255 | P1's threshold. |
-| `pipeline.dpi.p4.threshold` (**per eye**: *P4 threshold*) | 20 gray level | 0–255 | P4's level, in gray levels above the average brightness of the pupil pixels P4 is searched in (the smoothed pupil shrunk by the edge margin, P1's disk left out), worked out every frame: it follows the pupil's brightness when the light, the exposure or the gain change, where a fixed level would not. The pixels above it joined to the brightest are P4, weighted by their brightness above it; nothing above it, no P4. While you adjust it, the Eyes tab magnifies the window around P4 (or where it should be, when it isn't found) in a corner of the image, the pixels above the level tinted and the pixels the search leaves out (outside the pupil shrunk by the edge margin, P1's disk) veiled blue, with the level printed; `dpi/p4`'s `level` is the number it draws, and its `why` says why no P4 was found on the frame (*No pupil*, *No P1*, *No search area*, *Nothing above the level*, *Spot reaches the pupil's edge*, *Spot too wide (P3)*, *Spot too narrow*), printed above the level. **20 is for the rendered DPI eyes** (the realistic profile's pupil averages about 10 gray, so the level is about 30, what the pupil threshold was for P4 before); **real DPI images haven't been checked** (there are none yet), so the value for a real rig is still to be found. |
-| `pipeline.dpi.blur` | 2 px | 0–10 | Smoothing before the thresholds (binomial kernel). |
-| `pipeline.dpi.p4.min_diameter` | 0.02235 mm | 0–2.5 | Narrower spots aren't P4. In mm at the eye, as the globe in view scales them (0.5 px at 0.0447 mm a pixel, the scale the defaults were made at). |
-| `pipeline.dpi.p4.max_diameter` | 0 mm (none) | 0–5 | A brighter spot wider than this isn't P4 (P3 is larger): the next brightest is tried. |
-| `pipeline.dpi.p4.edge_margin` | 0.1341 mm | 0–2.5 | P4 is searched this far inside the pupil's edge (3 px at 0.0447 mm a pixel). Its spot must lie inside the pupil: one that reaches outside it at all isn't P4, and the next brightest is tried. |
-| `pipeline.dpi.p4.p1_exclusion` | 1.788 mm | 0–10 | What is this close to P1 is left out of P4's search (40 px at 0.0447 mm a pixel). |
-| `pipeline.dpi.p4.search` (*P4 search*) | model | model, pupil, anywhere | Where P4 is looked for, the same options as P1's and the glint stage's: around where P1 and the pupil put it in the eye in 3D (`model`), around the pupil, or anywhere in the pupil (what a search radius of 0 was). |
-| `pipeline.dpi.p4.search_radius` (**per eye**: *P4 search radius*) | 1.5 mm | 0.5–40 | How far from where P1 and the pupil put it (a faint cross; the circle drawn around it, in the Eyes tab too) or from the pupil P4 is looked for, in millimeters at the eye: the same setting as P1's, so a brighter spot elsewhere in the pupil isn't taken for a dim P4. |
+| `pipeline.dpi.p4.blob.threshold` (**per eye**: *P4 threshold*) | 20 gray level | 0–255 | P4's level, in gray levels above the average brightness of the pupil pixels P4 is searched in (the smoothed pupil shrunk by the edge margin, P1's disk left out), worked out every frame: it follows the pupil's brightness when the light, the exposure or the gain change, where a fixed level would not. The pixels above it joined to the brightest are P4, weighted by their brightness above it; nothing above it, no P4. While you adjust it, the Eyes tab magnifies the window around P4 (or where it should be, when it isn't found) in a corner of the image, the pixels above the level tinted and the pixels the search leaves out (outside the pupil shrunk by the edge margin, P1's disk) veiled blue, with the level printed; `dpi/p4`'s `level` is the number it draws, and its `why` says why no P4 was found on the frame (*No pupil*, *No P1*, *No search area*, *Nothing above the level*, *Spot reaches the pupil's edge*, *Spot too wide (P3)*, *Spot too narrow*), printed above the level. **20 is for the rendered DPI eyes** (the realistic profile's pupil averages about 10 gray, so the level is about 30, what the pupil threshold was for P4 before); **real DPI images haven't been checked** (there are none yet), so the value for a real rig is still to be found. |
+| `pipeline.dpi.p4.blob.blur` | 2 px | 0–10 | Smoothing before the thresholds (binomial kernel). |
+| `pipeline.dpi.p4.blob.min_diameter` | 0.02235 mm | 0–2.5 | Narrower spots aren't P4. In mm at the eye, as the globe in view scales them (0.5 px at 0.0447 mm a pixel, the scale the defaults were made at). |
+| `pipeline.dpi.p4.blob.max_diameter` | 0 mm (none) | 0–5 | A brighter spot wider than this isn't P4 (P3 is larger): the next brightest is tried. |
+| `pipeline.dpi.p4.blob.edge_margin` | 0.1341 mm | 0–2.5 | P4 is searched this far inside the pupil's edge (3 px at 0.0447 mm a pixel). Its spot must lie inside the pupil: one that reaches outside it at all isn't P4, and the next brightest is tried. |
+| `pipeline.dpi.p4.blob.p1_exclusion` | 1.788 mm | 0–10 | What is this close to P1 is left out of P4's search (40 px at 0.0447 mm a pixel). |
+| `pipeline.dpi.p4.blob.search` (*P4 search*) | model | model, pupil, anywhere | Where P4 is looked for, the same options as P1's and the glint stage's: around where P1 and the pupil put it in the eye in 3D (`model`), around the pupil, or anywhere in the pupil (what a search radius of 0 was). |
+| `pipeline.dpi.p4.blob.search_radius` (**per eye**: *P4 search radius*) | 1.5 mm | 0.5–40 | How far from where P1 and the pupil put it (a faint cross; the circle drawn around it, in the Eyes tab too) or from the pupil P4 is looked for, in millimeters at the eye: the same setting as P1's, so a brighter spot elsewhere in the pupil isn't taken for a dim P4. |
 
 ### Steps that read ahead
 
@@ -528,7 +529,7 @@ marked +ms. It may also declare a longer lookahead used only when reprocessing a
 with (`lookaheads`). Where the samples stop before its window does (a recording's start or end, a
 seek), `ViewContext::past.cut()` or `ahead.cut()` says so, and its outputs should say `cut_short`.
 
-### gaze.smooth
+### smoothing.gaze.smooth
 
 **For users:** Each eye's angles in the head (horizontal and vertical) averaged over the samples just before and just after each one: less noise, and no lag, since it looks as far ahead as back. Its outputs come that much later than the others (0.02 s by default); nothing else waits for them. A moving average turns a saccade into a ramp as long as the window: for fixations and slow movements, not for saccades' speed. Needs a gaze calibration. From the `smoothing` plugin, off at first.
 
@@ -542,7 +543,7 @@ seek), `ViewContext::past.cut()` or `ahead.cut()` says so, and its outputs shoul
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
-| `pipeline.gaze.smooth.window` | 0.02 s | 0.001–0.5 | How far back and how far ahead it averages; its outputs come this much later. Changed only while not tracking. |
+| `pipeline.smoothing.gaze.smooth.window` | 0.02 s | 0.001–0.5 | How far back and how far ahead it averages; its outputs come this much later. Changed only while not tracking. |
 
 ## Analysis
 
@@ -550,7 +551,7 @@ Run on samples (both eyes), live or offline, in the order the profile lists them
 names none runs the ones that say they run by default, of the plugins that are on: saccades and
 blinks, from the [`events`](../plugins/events/README.md) plugin (on at first).
 
-### saccades.velocity
+### events.saccades.velocity
 
 **For users:** detects saccades from how fast the eyes move, live, so a stimulus program can react
 to them. It reads the gaze of both eyes together, in degrees, so it finds saccades once a
@@ -569,11 +570,11 @@ both eyes (`"eye": "both"`), with `amplitude_deg`, `speed_deg_s` and `peak_speed
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
-| `analysis.saccades.velocity.threshold` | 30 deg/s | 1–2000 | Speed above which the eyes are in a saccade. (The synthetic eyes' smooth movement reaches about 70°/s: raise it with them.) |
-| `analysis.saccades.velocity.min_duration` | 0.006 s | 0–0.1 | Shorter movements above the threshold are discarded as noise. |
-| `analysis.saccades.velocity.window` | 0.003 s | 0.0005–0.05 | Time over which speed is measured. |
+| `analysis.events.saccades.velocity.threshold` | 30 deg/s | 1–2000 | Speed above which the eyes are in a saccade. (The synthetic eyes' smooth movement reaches about 70°/s: raise it with them.) |
+| `analysis.events.saccades.velocity.min_duration` | 0.006 s | 0–0.1 | Shorter movements above the threshold are discarded as noise. |
+| `analysis.events.saccades.velocity.window` | 0.003 s | 0.0005–0.05 | Time over which speed is measured. |
 
-### blinks.status
+### events.blinks.status
 
 **For users:** detects blinks from the pupil disappearing for a short while.
 
@@ -588,23 +589,23 @@ minimum and a maximum duration.
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
-| `analysis.blinks.status.min_duration` | 0.02 s | 0–2 | The pupil must be lost this long to count as a blink. |
-| `analysis.blinks.status.max_duration` | 1.0 s | 0.05–10 | Longer losses aren't reported as blinks. |
+| `analysis.events.blinks.status.min_duration` | 0.02 s | 0–2 | The pupil must be lost this long to count as a blink. |
+| `analysis.events.blinks.status.max_duration` | 1.0 s | 0.05–10 | Longer losses aren't reported as blinks. |
 
 ---
 
 ## Calibration
 
-**Two kinds of gaze calibration.** The **3D eye model** (`gaze.eye_model`) is a model of each
+**Two kinds of gaze calibration.** The **3D eye model** (`oi.gaze.model_fit`) is a model of each
 eye's shape: one look at a target already gives roughly right gaze, a grid of targets fits it to
 the subject, it gives the eye's 3D orientation (which torsion needs), and it holds beyond the
 targets. A **regression** learns a map from a measure to gaze from a grid of targets, with no
 model of the eye; it works on any measure, and the app names it after its input: *Regression
-(pupil)* (`gaze.pupil`), *Regression (DPI)* (`gaze.dpi`), *Regression (webcam network)*
-(`gaze.embedding`).
+(pupil)* (`oi.gaze.pupil_fit`), *Regression (DPI)* (`dpi.gaze.model_fit`), *Regression (webcam network)*
+(`webcam.gaze.model_fit`).
 
 **By hand, with no targets:** the 3D eye model can also be placed by hand on a frame of each eye
-(its *Calibrate by hand*, [`gaze.eye_model`](#gazeeye_model)), for videos with no calibration and
+(its *Calibrate by hand*, [`oi.gaze.model_fit`](#oigazemodel_fit)), for videos with no calibration and
 eyes that can't look at targets: an alternative to the grid.
 
 **On a recording of a calibration whose targets it doesn't have** (a clinic's nine positions of
@@ -614,7 +615,7 @@ their gaze, groups those fixations by target, and suggests each target from the 
 type in each one's angles, discard what isn't a target, and it fits as the grid does
 ([PLUGINS-SPEC 8.8.3](spec/PLUGINS-SPEC.md#883-n-targets-on-a-files-fixations)).
 
-**Two buttons, the same in every gaze calibration on targets** (not `gaze.iris`, which has its own; a regression a reference tracker can teach adds a third) ([PLUGINS-SPEC 8.8](spec/PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start)):
+**Two buttons, the same in every gaze calibration on targets** (not `sam.gaze.model_fit`, which has its own; a regression a reference tracker can teach adds a third) ([PLUGINS-SPEC 8.8](spec/PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start)):
 
 - *Calibrate, 1 target* (it is *Drift correction* once a model is in effect): one look at the center target. **Before a grid** it places an average
   eye: the 3D eye model's typical values, or a regression's linear map with an average eye's gain
@@ -633,7 +634,7 @@ placed by hand) or `by_the_iris`; the last three no grid has checked. The sample
 more than 1° beyond the model's `range_deg` (its targets) is extrapolating: worked out from h and v. A reduced
 model standing in for a lost glint (a fallback) shows in each eye's quality, below 1.
 
-The 3D eye model's procedures also set torsion's reference ([`gaze.eye_model`](#gazeeye_model)); a gaze calibration's *Drift correction* also sets the head at rest when a tracker gives the head ([`head.reference`](#headreference)).
+The 3D eye model's procedures also set torsion's reference ([`oi.gaze.model_fit`](#oigazemodel_fit)); a gaze calibration's *Drift correction* also sets the head at rest when a tracker gives the head ([`oi.head.reference_fit`](#oiheadreference_fit)).
 
 ### The rig
 
@@ -685,13 +686,13 @@ until each one says how it is known. The source's card opens the rig.
 
 **The iris** ([PLUGINS-SPEC 8.13](spec/PLUGINS-SPEC.md#813-the-iris-as-it-looks-found-at-calibration-set-by-hand)):
 what counts is how wide the iris looks in the image, white to white (the limbus), in pixels: each
-calibration of the [3D eye model](#gazeeye_model) looks for it on its frames, and Calibrate by hand's
+calibration of the [3D eye model](#oigazemodel_fit) looks for it on its frames, and Calibrate by hand's
 circle about the pupil sets it by eye. Each eye model keeps it (`iris_px`) and its true width
 (`iris_mm`) is what shows it through the eye. A step that measures the iris (`oi/iris/size`, SAM's)
 comes first.
 The true width expected is the subject's population's (`subject.population`: 11.8 mm for the adult human), not a setting (nobody knows their
 own): where the scale comes from when nothing else gives it, and its spread is how well it tells the eye's distance when a hand places it. A subject's true width is measured, the eye model's `iris_mm`, when the cameras' scale
-comes from elsewhere. Other calibrations (`gaze.iris`, an average eye's map) use the eye model's width
+comes from elsewhere. Other calibrations (`sam.gaze.model_fit`, an average eye's map) use the eye model's width
 in effect, else the typical one; each records the width it used (`iris_mm`).
 
 **Each eye, both together, and vergence** ([PLUGINS-SPEC 20](spec/PLUGINS-SPEC.md#20-gaze-each-eye-both-together-and-vergence)):
@@ -703,9 +704,9 @@ calibrated, and none on a frame that lost one (a blink). It also gives the **ver
 (`oi/gaze/vergence`): the relative rotation of the eyes, left against right, in the head's axes, as Fick angles, h > 0
 converging, v > 0 the left eye higher, t > 0 incyclovergence (when torsion is measured in both
 eyes), and the Listing torsion the left eye's minus the right's, only when both eyes are measured. Every angle output is in the head: no output is gaze in the world. A calibration on a picture of both
-eyes (`gaze.embedding`) gives both together directly, and no vergence.
+eyes (`webcam.gaze.model_fit`) gives both together directly, and no vergence.
 
-### gaze.eye_model
+### oi.gaze.model_fit
 
 **For users:** Where each eye looks, from a model of the eye in 3D: its center in the head, the pupil turning on a sphere around it, the cornea in front, and the angle between the pupil's axis and the line of sight, seen through the camera's lens where the rig puts the camera. Starts from a typical eye where the rig says eyes are: one look at a target places it, and a grid of targets fits it to the subject (its error there its own). Each procedure looks for the iris's edge (the limbus, white to white) on its frames and keeps how wide it looks when its frames agree; it says so when the edge didn't show clearly enough. Calibrate by hand shows it as a circle about the pupil to drag to the iris. Each of its numbers has a prior (its `prior.*` settings): the eye's depth follows the rig's typed distances unless the data clearly say otherwise. After a grid, one target places it again and says how far off it was (the drift). On the eye it draws the model where it has the eye on each frame, in blue fine lines, as its parts in 3D: the globe's sphere (faint: its outline, and a grid fixed in the eye on the white of the eye, every 15°, which bends as the eye turns and turns with its torsion), the cornea's cap in front of the iris (the same grid in dots, every 30°, each line going on from one of the globe's), and the iris's edge on its own plane behind the limbus as the cornea shows it (in faint dots where it's hidden). Where the drawn iris is off the iris, the model is off: its place, its size, or the subject's iris width.
 
@@ -736,7 +737,7 @@ The pupil-based gaze, and the pupil of the pupil-to-glint vector, then take it o
 so (its record's `fitted` list has `pupil_size` when the data gave the term). The glint of DPI's P1 and P4 does not have it.
 
 
-**Following the head:** when the head moves against the cameras after calibrating (drifting in a chin rest, goggles or a headset slipping), each eye's model moves with it, so gaze stays right: on the realistic synthetic eyes, a head moved 2 mm left, 1.5 mm down and rolled 2° was measured within 0.03 mm and 0.06°, and gaze stayed within about 0.25° of how good it was before the move (11° off without following, with the pupil). It needs the [Slip estimator](#headslip) step in the profile (and glints), and the rig's sensor sizes. The status bar says how far (*Head moved N mm*, or *Cameras slipped N mm* when the rig says the cameras are fixed to the head), amber beyond the slip step's `range`: calibrate again. Which moved matters for gaze on the screen: a head that moved in front of a desk's cameras moved against the screen too; goggles that slipped didn't move the eyes against a screen in the world.
+**Following the head:** when the head moves against the cameras after calibrating (drifting in a chin rest, goggles or a headset slipping), each eye's model moves with it, so gaze stays right: on the realistic synthetic eyes, a head moved 2 mm left, 1.5 mm down and rolled 2° was measured within 0.03 mm and 0.06°, and gaze stayed within about 0.25° of how good it was before the move (11° off without following, with the pupil). It needs the [Slip estimator](#oiheadslip) step in the profile (and glints), and the rig's sensor sizes. The status bar says how far (*Head moved N mm*, or *Cameras slipped N mm* when the rig says the cameras are fixed to the head), amber beyond the slip step's `range`: calibrate again. Which moved matters for gaze on the screen: a head that moved in front of a desk's cameras moved against the screen too; goggles that slipped didn't move the eyes against a screen in the world.
 
 **Calibrate by hand** places the model with no targets to look at: for videos with no calibration,
 and eyes that can't look at targets (infants, low vision, nystagmus, an eye that deviates,
@@ -764,7 +765,7 @@ each globe is known. While it runs, Calibrate shows each eye with the model so f
 round by round; *Use it now* ends it sooner. Like a placement by hand, nothing has checked it against
 a target: its gaze's basis in the calibration record is `by_the_iris`, its zero where the rig puts the camera, and the
 reference moment moves each globe by a few pixels (PLUGINS-SPEC 8.8.4). It needs the pupil's ellipse
-(`pupil.centroid` gives it).
+(`oi.pupil.centroid` gives it).
 
 **For developers:** PLUGINS-SPEC 8.5.3. Per eye, in the head's frame as the calibration found it: the center of rotation, the shape (`EyeShape`: the pupil's distance, the cornea's center and radius; the model's own defaults Le Grand's 10.4, 5.7 and 7.8 mm, what isn't measured in proportion to the size), kappa (a turn fixed in the eye; the eye turned as Listing's law says, and by its measured torsion), and the camera as the model has it (`Camera`: the rig's pose and lens, a by-hand zero's turn, its own lens when the rig doesn't give the camera); the lights. The pupil through the camera's pinhole, exactly (`Eye3D`, `eye_project`); back, the camera's ray meets the pupil's sphere (`eye_pupil_axis`). With `use_glints` the pupil-to-glint vector: the first glint the nearest light's reflection on the cornea (`eye_glint`), gaze solved each frame by Newton's method. Each frame the camera where the head step and the slip put it (`GlobeOf`), the eye where it was. Fits: maximum a posteriori (`fit_with_priors`) on the pupil at each target, the first glint where it counts (on the vector; in a grid, for the cornea; with an offset fitted when the rig doesn't give its lights) and the iris's width against the subject's (PLUGINS-SPEC 8.13), each parameter with a prior, a normal near its mean with Student's t's tail (`prior.depth`, `.across`, `.size`, `.cornea`, `.kappa`; `.iris` the iris width's spread); `fitted` lists what the data gave more than half of, `priors` each parameter's value, prior, spread and the data's share. One target: the eye's center, the rest the model in effect's or the default's. A grid: the center, the size, kappa and, with glints, the cornea; its error at the targets is the model's own (`error_deg`, `max_error_deg`). By hand (PLUGINS-SPEC 8.8.1): `calibration.place` gives per eye the globe's center and the pixel size at its pupil (the globe's size), the shape and kappa, and the eye's corners (PLUGINS-SPEC 24.10): the eye on the camera's ray through the center where the size and the rig's distance agree; with the zero, the camera's direction as seen from the eye turned so the pupil shows straight ahead. It replaces a grid's model. Each procedure is a calibration run (PLUGINS-SPEC 8.1.1): by hand and From eye movements the eye model's own (`ByHandRun`, `MovementsRun`), the targets the library's. From eye movements (PLUGINS-SPEC 8.8.4) refines as the frames come (`ProcedureInfo::refines`): each globe's center and pixel size by the iris (`iris_fit.hpp`: the mean peak correlation of each frame's iris against one reference frame's, both read through the eye tried; the reference from the frames alone, one moment for both eyes; a coarse look, then rounds of Nelder–Mead), then fitted as a placement by hand (`placed_by` "iris", gaze's basis *by the iris*); `calibration.refining` says how it stands, `calibration.finish` ends it with what it has. How the iris looks (`iris_px`, white to white: the limbus's ellipse's width, the eye looking straight ahead, `iris_width_px`) is a step's measure (`oi/iris/size`) when one gives it, else found on the frames each procedure keeps with their images (`find_limbus`, `iris_limbus.hpp`: rays from the pupil about horizontal, the strongest steps from dark to light, the ellipse of the shape expected most rays agree on; a calibration's median only when at least half its frames found it and two thirds of those agree within 3 %), else the eye model in effect's, or set in Calibrate by hand (PLUGINS-SPEC 8.13); every fit keeps it, weighing the iris of the width expected (the typical 11.7 mm) through the eye against it (`prior.iris`), and the eye's `iris_mm` is what shows it (`iris_mm_showing`, `keep_iris`). Each fit also writes the head model (`oi/model/head`, PLUGINS-SPEC 8.14) and the torsion reference (`oi/model/torsion_reference`, PLUGINS-SPEC 8.5.1): by hand from the frame held, From eye movements from its reference moment, a grid from the frame at the center target where both pupils are steadiest and roundest (its cameras' images kept every 0.1 s there), 1 target the same when none is in effect or `torsion_with_one_target` is on; per eye a square crop 1.3 iris radii across, the pupil, the glints' masks and the pattern (`IrisPattern`, 8 × 360) read through the eye model just fitted, `by` and `fitted_at` the eye model's. Torsion, the eyelids and DPI's predicted P1 take the eye in 3D where it is this frame (`GlobeOf::eye_now`); a plugin's signal and DPI's P4 rule see it orthographically about where it is (`orthographic_view`, `GlobeOf::geometry`). Its overlay is the model itself, an eye mark (PLUGINS-SPEC 10), nothing of it in the sample: the interface draws it where it draws the frame (`EyeModelOnImage`), from the eye model in effect placed as the head and the slip put it when following them, turned as `oi/eye/orientation` says, on the view its gaze is from (`eye_in_image`): the globe's outline (where the camera's rays graze it, `sphere_in_image`: a circle's exact ellipse through the pinhole, `circle_in_image`) and a grid fixed in it from the limbus back, the cornea's cap in dots (`sphere_grid`); the iris's edge as it shows, the limbus white to white (`limbus_in_image`, PLUGINS-SPEC 8.13), the arcs seen in a line, the rest dotted where the globe turns it away.
 
@@ -780,26 +781,26 @@ quadratic (with the crossed term), which moves the model's gaze toward them. It 
 stage, the model's own is beside it (`oi/eye/model_angles`), and the calibration says how well the stage did on targets it was not fitted on, the largest it adds
 anywhere in the range (*the model is wrong here* above 1°), and why it was not applied (too few targets, or it did not beat the model on targets left out by a tenth: then that eye's gaze is the model's). It never goes beyond what the targets covered: out there it holds
 its edge value, so gaze never jumps. It cannot find what the model is missing, only smooth over it within the grid. It is a map of that eye's own gaze (h and v) alone: not the pupil's size, which the eye model has its own
-term for, not the head, not the other eye. `gaze.dpi` has the same settings under `calibration.gaze.dpi.`.
+term for, not the head, not the other eye. `dpi.gaze.model_fit` has the same settings under `calibration.dpi.gaze.model_fit.`.
 PLUGINS-SPEC 8.5.3.
 
 Its camera's place and the pixel size at the eye start from the rig ([*The rig*](#the-rig)); the typical iris width (11.7 mm, a constant) sets the drawn globe's and iris's size when placing by hand, typed in under each eye's numbers; on the realistic synthetic eyes a grid with the true width (11.7 mm) gives the true pupil distance (10.44 and 10.50 mm for 10.4), and one 10 % wider a pupil distance 10 % larger with the same gaze (within 0.22° and 0.11° of the truth).
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
-| `calibration.gaze.eye_model.use_glints` | off |  | Use the pupil-to-glint vector instead of the pupil: follows the camera moving relative to the head (a headset slipping). |
-| `calibration.gaze.eye_model.targets` | 9 | 3, 5, 9, 13 | How many targets: 3 in a row, 5 in a cross, 9 in a 3 × 3 grid, or 13, the 9 and one in the middle of each quadrant. |
-| `calibration.gaze.eye_model.amplitude` | 10 deg | 1–40 | How far the outer targets are from the center, horizontally (vertically, that over the aspect ratio). |
-| `calibration.gaze.eye_model.aspect` | 4:3 | 1:1, 5:4, 4:3, 16:10, 16:9 | The targets' width to their height: 4:3 puts the top and bottom ones at three quarters of the sides' distance, as most screens are wider than tall. |
-| `calibration.gaze.eye_model.settle` | 0.6 s | 0.05–5 | After a target appears, time for the eye to get there before collecting. |
-| `calibration.gaze.eye_model.collect` | 0.8 s | 0.05–10 | Collected per target. |
-| `calibration.gaze.eye_model.torsion_with_one_target` | off |  | Drift correction also sets the torsion reference, from its best frame at the target; it always does when there's none. Off, a drift check keeps torsion's zero. In Calibrate: *Also set the torsion reference*, under 1 target, checked and locked while none is in effect. |
-| `calibration.gaze.eye_model.second_stage` | off | off, linear, quadratic | After a grid: off, and gaze is the model's own, its error at the targets with it. Linear or quadratic (quadratic has the crossed term h·v too): a ridge regression fitted on what the model leaves at the targets, which moves the model's gaze toward them; that is then the eye's gaze, and the model's own stays in `oi/eye/model_angles`. It removes a smooth, systematic error of the model across the range the targets covered, shrunk toward no correction, its penalty chosen by leaving each target out. It is kept for an eye only if its error on the targets left out is at least a tenth better than the model's; otherwise that eye's gaze is the model's, and the calibration says why. It holds its edge value beyond the range, and does not find what the model is missing. |
-| `calibration.gaze.eye_model.second_stage_lambda` | 0 | 0–1000000 | The second stage's ridge penalty, on terms over 20°: 0 chosen by leaving each target out, else this one. A large one shrinks the correction toward none. |
-| `calibration.gaze.eye_model.second_stage_large` | 1 deg | 0.05–20 | A second stage that adds more than this anywhere in the range the targets covered is said to be large: the model is wrong there. |
-| `calibration.gaze.eye_model.follow_head` | on |  | Follow the head: when it moves against the cameras (in a chin rest, or goggles or a headset slipping), each eye's model moves with its globe, so gaze stays right: where the head step puts the head and the slip predicted for the frame (the [Slip estimator](#headslip) step, which needs glints and the rig's sensor sizes) move the globe, and the model's center and its camera, as seen from the globe, with it. Off: the model as calibrated; the slip is still measured and warned about. |
+| `calibration.gaze.model_fit.use_glints` | off |  | Use the pupil-to-glint vector instead of the pupil: follows the camera moving relative to the head (a headset slipping). |
+| `calibration.gaze.model_fit.targets` | 9 | 3, 5, 9, 13 | How many targets: 3 in a row, 5 in a cross, 9 in a 3 × 3 grid, or 13, the 9 and one in the middle of each quadrant. |
+| `calibration.gaze.model_fit.amplitude` | 10 deg | 1–40 | How far the outer targets are from the center, horizontally (vertically, that over the aspect ratio). |
+| `calibration.gaze.model_fit.aspect` | 4:3 | 1:1, 5:4, 4:3, 16:10, 16:9 | The targets' width to their height: 4:3 puts the top and bottom ones at three quarters of the sides' distance, as most screens are wider than tall. |
+| `calibration.gaze.model_fit.settle` | 0.6 s | 0.05–5 | After a target appears, time for the eye to get there before collecting. |
+| `calibration.gaze.model_fit.collect` | 0.8 s | 0.05–10 | Collected per target. |
+| `calibration.gaze.model_fit.torsion_with_one_target` | off |  | Drift correction also sets the torsion reference, from its best frame at the target; it always does when there's none. Off, a drift check keeps torsion's zero. In Calibrate: *Also set the torsion reference*, under 1 target, checked and locked while none is in effect. |
+| `calibration.gaze.model_fit.second_stage` | off | off, linear, quadratic | After a grid: off, and gaze is the model's own, its error at the targets with it. Linear or quadratic (quadratic has the crossed term h·v too): a ridge regression fitted on what the model leaves at the targets, which moves the model's gaze toward them; that is then the eye's gaze, and the model's own stays in `oi/eye/model_angles`. It removes a smooth, systematic error of the model across the range the targets covered, shrunk toward no correction, its penalty chosen by leaving each target out. It is kept for an eye only if its error on the targets left out is at least a tenth better than the model's; otherwise that eye's gaze is the model's, and the calibration says why. It holds its edge value beyond the range, and does not find what the model is missing. |
+| `calibration.gaze.model_fit.second_stage_lambda` | 0 | 0–1000000 | The second stage's ridge penalty, on terms over 20°: 0 chosen by leaving each target out, else this one. A large one shrinks the correction toward none. |
+| `calibration.gaze.model_fit.second_stage_large` | 1 deg | 0.05–20 | A second stage that adds more than this anywhere in the range the targets covered is said to be large: the model is wrong there. |
+| `calibration.gaze.model_fit.follow_head` | on |  | Follow the head: when it moves against the cameras (in a chin rest, or goggles or a headset slipping), each eye's model moves with its globe, so gaze stays right: where the head step puts the head and the slip predicted for the frame (the [Slip estimator](#oiheadslip) step, which needs glints and the rig's sensor sizes) move the globe, and the model's center and its camera, as seen from the globe, with it. Off: the model as calibrated; the slip is still measured and warned about. |
 
-### gaze.pupil
+### oi.gaze.pupil_fit
 
 **For users:** Where the subject looks, from the pupil, after they look at targets. When the profile
 finds glints it uses the first one too, so that a slip of the camera (or goggles, or a head
@@ -810,7 +811,7 @@ an average eye's map; after one, it re-zeroes the map and records how far off it
 between blocks for example.
 
 **For developers:** PLUGINS-SPEC 8.6. One of two thin components (with
-[`gaze.embedding`](#gazeembedding)) over a shared base, `GazeRegression` (`gaze_regression.hpp`):
+[`webcam.gaze.model_fit`](#webcamgazemodel_fit)) over a shared base, `GazeRegression` (`gaze_regression.hpp`):
 each declares fixed, typed inputs and reads them; the base fits a ridge regression per eye
 (unpenalized intercept, standardized inputs), linear by default with quadratic, cubic and
 interaction terms as options (PLUGINS-SPEC 8.10), and keeps the λ that best predicts left-out
@@ -826,28 +827,28 @@ when they change.
 | **Produces** | `oi/eye/angles` · `oi/gaze/screen_point` (mm from the screen's center, at `rig.screen.distance`) · `oi/gaze/conjugate_angles`, `oi/gaze/conjugate_screen_point`, `oi/gaze/vergence` |
 | **Procedures** | Calibrate, 1 target, then Drift correction (`one_point`): an average eye's map before a grid, the drift after one · Start calibration (`grid`): 9 or 13 targets |
 
-The settings of the three, each under its own name (`calibration.gaze.dpi.*`,
-`calibration.gaze.embedding.*`), with the defaults of each:
+The settings of the three, each under its own name (`calibration.dpi.gaze.model_fit.*`,
+`calibration.webcam.gaze.model_fit.*`), with the defaults of each:
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
-| `calibration.gaze.pupil.quadratic` | off | on, off | Also each input squared. Not in `gaze.embedding` (linear). |
-| `calibration.gaze.pupil.cubic` | off | on, off | Also each input cubed (needs more than 9 targets). Not in `gaze.embedding`. |
-| `calibration.gaze.pupil.interactions` | off | on, off | Also each pair of inputs multiplied. Not in `gaze.embedding`. |
-| `calibration.gaze.pupil.lambda` | 0 (embedding: 3) | 0–10⁶ | Ridge penalty (0: chosen by left-out targets). |
-| `calibration.gaze.pupil.targets` | 9 (embedding: 13) | 9, 13 | 9 in a 3 × 3 grid, or 13, the 9 and one in the middle of each quadrant (SaccadeJS's). Fewer can't fit the map. |
-| `calibration.gaze.pupil.amplitude` | 10 deg (dpi: 8) | 1–40 | How far the outer targets are from the center, horizontally (vertically, that over the aspect ratio). |
-| `calibration.gaze.pupil.aspect` | 4:3 | 1:1, 5:4, 4:3, 16:10, 16:9 | The targets' width to their height: 4:3 puts the top and bottom ones at three quarters of the sides' distance. |
-| `calibration.gaze.pupil.settle` | 0.6 s (embedding: 1.0) | 0.05–5 | After a target appears, before collecting. |
-| `calibration.gaze.pupil.collect` | 0.8 s (embedding: 0.5) | 0.05–10 | Collected per target. |
-| `calibration.gaze.pupil.invariance` | 3 mm | 0–20 | A rule in the fit: all the eye image's points moving together by up to this isn't gaze (0: off). Needs two points: the pupil with a glint, or P1 and P4; at the pixel size at the eye, from the rig ([The rig](#the-rig)) or the iris's width. Not in `gaze.embedding`. |
-| `calibration.gaze.pupil.weighting` | quality | quality, uniform | Weight frames by their inputs' quality, or equally. |
+| `calibration.gaze.pupil_fit.quadratic` | off | on, off | Also each input squared. Not in `webcam.gaze.model_fit` (linear). |
+| `calibration.gaze.pupil_fit.cubic` | off | on, off | Also each input cubed (needs more than 9 targets). Not in `webcam.gaze.model_fit`. |
+| `calibration.gaze.pupil_fit.interactions` | off | on, off | Also each pair of inputs multiplied. Not in `webcam.gaze.model_fit`. |
+| `calibration.gaze.pupil_fit.lambda` | 0 (embedding: 3) | 0–10⁶ | Ridge penalty (0: chosen by left-out targets). |
+| `calibration.gaze.pupil_fit.targets` | 9 (embedding: 13) | 9, 13 | 9 in a 3 × 3 grid, or 13, the 9 and one in the middle of each quadrant (SaccadeJS's). Fewer can't fit the map. |
+| `calibration.gaze.pupil_fit.amplitude` | 10 deg (dpi: 8) | 1–40 | How far the outer targets are from the center, horizontally (vertically, that over the aspect ratio). |
+| `calibration.gaze.pupil_fit.aspect` | 4:3 | 1:1, 5:4, 4:3, 16:10, 16:9 | The targets' width to their height: 4:3 puts the top and bottom ones at three quarters of the sides' distance. |
+| `calibration.gaze.pupil_fit.settle` | 0.6 s (embedding: 1.0) | 0.05–5 | After a target appears, before collecting. |
+| `calibration.gaze.pupil_fit.collect` | 0.8 s (embedding: 0.5) | 0.05–10 | Collected per target. |
+| `calibration.gaze.pupil_fit.invariance` | 3 mm | 0–20 | A rule in the fit: all the eye image's points moving together by up to this isn't gaze (0: off). Needs two points: the pupil with a glint, or P1 and P4; at the pixel size at the eye, from the rig ([The rig](#the-rig)) or the iris's width. Not in `webcam.gaze.model_fit`. |
+| `calibration.gaze.pupil_fit.weighting` | quality | quality, uniform | Weight frames by their inputs' quality, or equally. |
 
-### gaze.dpi
+### dpi.gaze.model_fit
 
-**For users:** Where the subject looks, from P1 and P4 ([DPI](#dual-purkinje-imaging-dpi)), with the [3D eye model](#gazeeye_model): the calibration of the DPI plugin's profiles. Everything the eye model has (Calibrate by hand, 1 target, the grid, the globe, the head, following the slip), with its own settings (`calibration.gaze.dpi.*`): the pupil places the eye's globe, and P4 turns about it on its own sphere as the eye turns, P1 moving with the head. One target gives an average eye (Le Grand's); a grid (±8° in the DPI profiles: P4 hides behind the iris beyond about ±10°) fits P4's sphere and P1's weight to the subject. Gaze is from P1 and P4 on every frame: where P4 isn't seen, there's no gaze. On the rendered eyes, between the grid's targets as good as the regression it replaced (0.22° at worst, 0.12° median), and better beyond it.
+**For users:** Where the subject looks, from P1 and P4 ([DPI](#dual-purkinje-imaging-dpi)), with the [3D eye model](#oigazemodel_fit): the calibration of the DPI plugin's profiles. Everything the eye model has (Calibrate by hand, 1 target, the grid, the globe, the head, following the slip), with its own settings (`calibration.dpi.gaze.model_fit.*`): the pupil places the eye's globe, and P4 turns about it on its own sphere as the eye turns, P1 moving with the head. One target gives an average eye (Le Grand's); a grid (±8° in the DPI profiles: P4 hides behind the iris beyond about ±10°) fits P4's sphere and P1's weight to the subject. Gaze is from P1 and P4 on every frame: where P4 isn't seen, there's no gaze. On the rendered eyes, between the grid's targets as good as the regression it replaced (0.22° at worst, 0.12° median), and better beyond it.
 
-**For developers:** DPI-SPEC 9, PLUGINS-SPEC 8.8.2: the core's eye model with the DPI signal (`EyeModelSignal`, `plugins/dpi/calibration_dpi.cpp`). Per eye, P4 = zero + R u + w P1, u the eye's turn in the image per mm on the sphere (the pupil fit's camera, kappa and pixel size); one target and by hand fit the zero, R and w kept (6.5 mm and 1 before a grid); a grid fits zero, R and w by linear least squares, w held at 1 within ±0.02 against 0.1 px per target. Its eye's center for the slip is P1 − k (P4 − P1), k the cornea's center against P4 − P1's sphere from the eye's shape (5.7 / 6.5 typical), as [`dpi.center`](#dual-purkinje-imaging-dpi) gives it.
+**For developers:** DPI-SPEC 9, PLUGINS-SPEC 8.8.2: the core's eye model with the DPI signal (`EyeModelSignal`, `plugins/dpi/calibration_dpi.cpp`). Per eye, P4 = zero + R u + w P1, u the eye's turn in the image per mm on the sphere (the pupil fit's camera, kappa and pixel size); one target and by hand fit the zero, R and w kept (6.5 mm and 1 before a grid); a grid fits zero, R and w by linear least squares, w held at 1 within ±0.02 against 0.1 px per target. Its eye's center for the slip is P1 − k (P4 − P1), k the cornea's center against P4 − P1's sphere from the eye's shape (5.7 / 6.5 typical), as [`dpi.eye.center`](#dual-purkinje-imaging-dpi) gives it.
 
 | | |
 |---|---|
@@ -856,12 +857,12 @@ The settings of the three, each under its own name (`calibration.gaze.dpi.*`,
 | **Produces** | `oi/eye/angles`, `oi/eye/model_angles`, `oi/eye/orientation` · `oi/gaze/conjugate_angles`, `oi/gaze/vergence` · `oi/model/eye` (with each eye's `signal`: zero, R, w), `oi/model/head` |
 | **Procedures** | Calibrate by hand (`by_hand`) · Calibrate, 1 target, then Drift correction (`one_point`): an average eye before a grid, the drift after one · Start calibration (`grid`) |
 
-### gaze.embedding
+### webcam.gaze.model_fit
 
 **For users:** Where the subject looks on the screen, from a webcam network's numbers for both
-eyes ([`eyes.saccadejs`](#eyessaccadejs)), after they look at targets: SaccadeJS's method. No model
+eyes ([`webcam.eyes.saccadejs`](#webcameyessaccadejs)), after they look at targets: SaccadeJS's method. No model
 of the eye: valid for the screen and the head position of the calibration. The same procedures and
-settings as [`gaze.pupil`](#gazepupil) (`calibration.gaze.embedding.*`), without the extra terms
+settings as [`oi.gaze.pupil_fit`](#oigazepupil_fit) (`calibration.webcam.gaze.model_fit.*`), without the extra terms
 (always linear) and the shift rule (its numbers aren't points in an image). On a recording that
 gives another tracker's gaze with each frame (an OMLab Mobile recording: ARKit's), **Calibrate on
 the reference tracker** fits it with no targets: that gaze is every frame's target. Its gaze is then
@@ -878,9 +879,9 @@ network's model file changed.
 | **Reads** | `oi/eyes/embedding` (both eyes) · `oi/model/gaze_embedding` · for the reference tracker: `oi/eye/reference`, `oi/head/camera_pose` (optional: frames with the head turned away from the camera left out) |
 | **Produces** | `oi/gaze/conjugate_angles` · `oi/gaze/conjugate_screen_point` |
 | **Procedures** | Drift correction (`one_point`): after a grid only (no average eye for a network's numbers), re-zeroes it and records the drift · Start calibration (`grid`): 13 targets by default · Calibrate on the reference tracker (`reference`): on a file that gives `oi/eye/reference`, the whole file once as fast as possible, nothing recorded, then Reprocess uses it; tracking or not; the left-out error is each fifth of the file in turn, frame by frame (agreement with the reference, not accuracy); up to 12,000 frames, every n-th of a longer file |
-| **Settings, for the reference tracker** | `calibration.gaze.embedding.reference_head`: frames with the head turned more than this from facing the camera are left out (20°; 0: none) · `calibration.gaze.embedding.reference_speed`: frames where the reference's gaze moves faster than this are left out (30°/s; 0: none) |
+| **Settings, for the reference tracker** | `calibration.webcam.gaze.model_fit.reference_head`: frames with the head turned more than this from facing the camera are left out (20°; 0: none) · `calibration.webcam.gaze.model_fit.reference_speed`: frames where the reference's gaze moves faster than this are left out (30°/s; 0: none) |
 
-### gaze.iris
+### sam.gaze.model_fit
 
 **For users:** rough angles for each eye from where its iris is, for videos with no targets (phones,
 clinical videos). The iris's width in the image gives the scale (the subject's iris width,
@@ -888,7 +889,7 @@ set in Calibrate, 11.7 mm unless measured), and a reference gives straight ahead
 the center (**Straight ahead, now**: on a video, the next frame), or the middle of where the eye
 was over the whole file (**Straight ahead, the middle of the file**; `openiris2-process
 --reference`). **The eye in the head** when a step says where the head is: the skin around the eye
-(`head.skin`, for close-ups of the eyes) or the eye's corners on the face (a face stage), so the
+(`sam.head.skin`, for close-ups of the eyes) or the eye's corners on the face (a face stage), so the
 head shifting, tilting or coming closer doesn't move the angles. With neither, they're relative to
 the camera: a head or a phone that moves moves them too. Set the rig for the camera that filmed: a phone sees the eyes directly
 (`rig.camera0.mirror` off) from about 30–40 cm (`rig.camera0.distance`); otherwise the horizontal
@@ -900,7 +901,7 @@ over the median iris diameter of the samples (`oi/iris/size`, else `oi/iris/elli
 center. With `head` = head, the head's place in the image: the skin around the eye (`sam/skin`:
 where it moved, its roll and scale) if at least half the samples with the iris have it, else the
 eye's corners on the face mesh (`face/landmarks`: the left eye's 362 and 263, the right eye's 33
-and 133, MediaPipe's numbering, as `eyes.mediapipe` cuts the eyes, their midpoint, angle and
+and 133, MediaPipe's numbering, as `webcam.eyes.mediapipe` cuts the eyes, their midpoint, angle and
 spacing) if as many do. Each iris position (and diameter) is first carried into the head's median
 place, roll and size over the samples: the head's shift, roll and distance taken out (not its yaw
 or pitch, which move the iris and the head's place differently). Frame by frame the corners are
@@ -911,7 +912,7 @@ smoothing would follow. Then the core's eye model (PLUGINS-SPEC
 8.5): the center turns on a sphere of 10.4 mm (the entrance pupil's distance from the center of
 rotation; the iris plane is about as far), seen orthographically from the rig's camera direction,
 kappa zero, placed so that the reference is (0, 0). Gaze basis `average`. The whole-file procedure
-is one that learns from every frame of a file (`ProcedureInfo::reference`, as `gaze.embedding`'s
+is one that learns from every frame of a file (`ProcedureInfo::reference`, as `webcam.gaze.model_fit`'s
 reference tracker), on `oi/iris/center`.
 
 | | |
@@ -920,9 +921,9 @@ reference tracker), on `oi/iris/center`.
 | **Reads** | `oi/iris/center` · `oi/iris/size` or `oi/iris/ellipse` · `sam/skin` or `face/landmarks` (if there) · the rig: each eye's camera's direction and mirror · `sam/model/gaze_iris` |
 | **Produces** | `oi/eye/angles` per eye · `oi/gaze/conjugate_angles`, `oi/gaze/vergence` |
 | **Procedures** | Straight ahead, now (`straight_ahead`): one target at the center · Straight ahead, the middle of the file (`whole_file`): every frame of a file, as fast as possible, nothing recorded |
-| **Settings** | `calibration.gaze.iris.head`: head (default: the eye in the head when a step gives the skin or the eye's corners) or camera |
+| **Settings** | `calibration.sam.gaze.model_fit.head`: head (default: the eye in the head when a step gives the skin or the eye's corners) or camera |
 
-### head.fixed
+### oi.head.fixed
 
 **For users:** The head of a head-fixed setup (a chin rest, a bite bar): where the rig puts it, as the 3D eye model's calibration found it (sideways, up, and the roll of the line between the eyes), the same every frame until a calibration changes it. Its turn, tilt up and distance are the rig's. What the eyes see moving (the head shifting in the chin rest) is the slip, added to it. The head is never fitted.
 
@@ -934,9 +935,9 @@ reference tracker), on `oi/iris/center`.
 | **Reads** | `oi/model/head` (if there): where the calibration found the head |
 | **Produces** | `oi/head/orientation`: the head's orientation in the world (a quaternion) · `oi/head/angles`: its yaw, pitch and roll, deg · `oi/head/position`: the point between the eyes in the world, mm |
 
-### head.sensor
+### oi.head.sensor
 
-**For users:** The head of a head-free setup, this frame, in the world: facing straight ahead (the screen, squarely) is zero. From a headset's own tracking (Varjo; later an IMU), its heading zeroed with [Head reference](#headreference) (a gaze calibration's *Drift correction* sets it). From a camera that sees the face (a webcam), through where the rig says the camera is. On the simulated headset, the head in the world is exact (within 10⁻⁶°).
+**For users:** The head of a head-free setup, this frame, in the world: facing straight ahead (the screen, squarely) is zero. From a headset's own tracking (Varjo; later an IMU), its heading zeroed with [Head reference](#oiheadreference_fit) (a gaze calibration's *Drift correction* sets it). From a camera that sees the face (a webcam), through where the rig says the camera is. On the simulated headset, the head in the world is exact (within 10⁻⁶°).
 
 **For developers:** PLUGINS-SPEC 8.11, 8.12 parts 3 and 4, decisions 16 and 17. A tracker: Rz(-heading at rest) times its pose (`oi/head/tracker_pose`), its position less the one at rest turned the same way; pitch and roll stay relative to gravity (8.11, decision 2). A camera: the face's pose (`oi/head/camera_pose`, yaw 0 facing the camera) turned and moved by the camera's place in the rig (`rig_camera_pose`). Not measured without either.
 
@@ -946,9 +947,9 @@ reference tracker), on `oi/iris/center`.
 | **Reads** | `oi/head/tracker_pose` (if there): a head tracker's pose · `oi/head/camera_pose` (if there): the face's pose from a camera · `oi/model/head_reference` (if there): a tracker's heading and position at rest · the rig: where the camera that sees the face is |
 | **Produces** | `oi/head/orientation`: the head's orientation in the world (a quaternion) · `oi/head/angles`: its yaw, pitch and roll, deg · `oi/head/position`: the point between the eyes in the world, mm |
 
-### head.slip
+### oi.head.slip
 
-**For users:** The slip estimator. How far the head has moved against its cameras since the 3D eye model was calibrated: a head drifting in a chin rest, goggles or a headset slipping on the head. From where each eye's center is in its image (worked out from the pupil and the first glint) against where it was while the calibration collected. It is slow by design: the median over the last couple of seconds (`window`), worked out from the frames before and given for this one, before the eyes, so the eye model's gaze follows a drift or a slip, not a fast head movement (a head sensor gives that). On the realistic synthetic eyes, a head moved 2 mm left, 1.5 mm down and rolled 2° was measured within 0.03 mm and 0.05°. Needs an eye model calibrated with the rig's camera poses (the rig's sensor sizes), and glints; with a DPI rig, the DPI plugin's `dpi.center` gives each eye's center in its place.
+**For users:** The slip estimator. How far the head has moved against its cameras since the 3D eye model was calibrated: a head drifting in a chin rest, goggles or a headset slipping on the head. From where each eye's center is in its image (worked out from the pupil and the first glint) against where it was while the calibration collected. It is slow by design: the median over the last couple of seconds (`window`), worked out from the frames before and given for this one, before the eyes, so the eye model's gaze follows a drift or a slip, not a fast head movement (a head sensor gives that). On the realistic synthetic eyes, a head moved 2 mm left, 1.5 mm down and rolled 2° was measured within 0.03 mm and 0.05°. Needs an eye model calibrated with the rig's camera poses (the rig's sensor sizes), and glints; with a DPI rig, the DPI plugin's `dpi.eye.center` gives each eye's center in its place.
 
 **For developers:** PLUGINS-SPEC 8.12 parts 2b and 4, decisions 14 and 15. A frame-set step that reads the past (`reads_from_past`, so it needs no output of a step after it): each eye's center in its image from the earlier frames' pupil and first glint, q = (1 + k) glint - k pupil mapped about the lens's center so it moves as the center's image does when the eye moves against the camera (`slip_geometry`, `eye_center_in_image`; k from the eye's shape, the 3D eye model's, whose grid measures the cornea with this very k, else the default eye's), its steady value the median over `window` of at most 200 of them; each eye's place moved along its camera's line of sight at the head's distance, against where the model's `center_seen_px` puts it; the two eyes' moves as one (left, up, roll), one eye's alone with the roll held; none in its window, the last slip held. A step that gives `oi/eye/center` (the DPI plugin's) is read in place of q. What moved, from the rig: the head (cameras on the world) or the cameras (on the head).
 
@@ -959,11 +960,11 @@ reference tracker), on `oi/iris/center`.
 | **Produces** | `oi/head/slip`: how far the head has moved against its cameras since calibration (left, up, roll; the farthest eye) |
 | **Settings** | `pipeline.head.slip.range` (3 mm, 0.1–20): how far an eye may move before the status bar says to calibrate again (the step doesn't read it): gaze still follows · `pipeline.head.slip.window` (2 s, 0.1–30): how slow the slip is, the median of each eye's center over this long; longer is steadier while the eyes look around, and follows a slip later; read when tracking starts |
 
-### head.reference
+### oi.head.reference_fit
 
 **For users:** Sets where a head tracker's head is at rest (its heading and position), so the head in the world is zero facing straight ahead: when the subject looks at the center target with the head at rest, a gaze calibration's *Drift correction* sets it too, nothing else to run. Nothing about the head is fitted.
 
-**For developers:** PLUGINS-SPEC 8.11, 8.12 part 4, decision 16. The median heading and position of the tracker's pose over the run, `oi/model/head_reference`: it joins any `one_point` procedure (`Calibration::joins`), so one collection gives both models (8.11, decision 4). [`head.sensor`](#headsensor) reads it.
+**For developers:** PLUGINS-SPEC 8.11, 8.12 part 4, decision 16. The median heading and position of the tracker's pose over the run, `oi/model/head_reference`: it joins any `one_point` procedure (`Calibration::joins`), so one collection gives both models (8.11, decision 4). [`oi.head.sensor`](#oiheadsensor) reads it.
 
 | | |
 |---|---|
@@ -990,9 +991,9 @@ what its source gave, from its samples file.
 | Video files | `playback.videos` (local only) | one video per camera of the setup, in its place (SPEC 16.1) | seekable |
 | Recorded session | `playback.open` (local only) | the recording's cameras (SPEC 16.2), and, as its own outputs, what the recorded source gave besides its images, read from the samples file by frame number (a frame skipped live: not measured) | seekable, hardware timestamps |
 | OMLab Mobile recording, from the [omlab](../plugins/omlab/README.md) plugin | `playback.open` (local only) with the recording's folder | the phone's front camera, upright, each frame on ARKit's clock and numbered by its data row; as its own outputs, what the app measured with that frame: ARKit's gaze for each eye and both (`oi/eye/reference`), the target its demos showed (`oi/target`), ARKit's eye blend shapes (`omlab/blend_shapes`) and look-at point (`omlab/look_at`); its messages as events ([OMLAB-SPEC](spec/OMLAB-SPEC.md)) | seekable, hardware timestamps |
-| Webcam | `source.webcam` | one camera (both eyes, or a face with `face.mediapipe`) | — |
+| Webcam | `source.webcam` | one camera (both eyes, or a face with `webcam.face.mediapipe`) | — |
 | Teledyne cameras, from the [spinnaker](../plugins/spinnaker/README.md) plugin | `source.spinnaker` (`spinnaker.list` lists them) | one camera, or up to eight, one triggering the others; settings `source.spinnaker.*` | movable ROI, exposure control, hardware timestamps |
-| Varjo headset, from the [varjo](../plugins/varjo/README.md) plugin | `source.varjo` | the headset's two eye cameras (Windows, with Varjo's SDK), and as its own outputs the headset's pose with each frame in its tracking space (`oi/head/tracker_pose`, which [`head.sensor`](#headsensor) puts in the world from its rest, [`head.reference`](#headreference)) and Varjo's own gaze and pupil per eye (`varjo/eye`, `varjo/pupil`; off with `source.varjo.gaze`); or a simulated headset anywhere (`source.varjo.input`), with known truth ([VARJO-SPEC](spec/VARJO-SPEC.md)); settings `source.varjo.*` | hardware timestamps |
+| Varjo headset, from the [varjo](../plugins/varjo/README.md) plugin | `source.varjo` | the headset's two eye cameras (Windows, with Varjo's SDK), and as its own outputs the headset's pose with each frame in its tracking space (`oi/head/tracker_pose`, which [`oi.head.sensor`](#oiheadsensor) puts in the world from its rest, [`oi.head.reference_fit`](#oiheadreference_fit)) and Varjo's own gaze and pupil per eye (`varjo/eye`, `varjo/pupil`; off with `source.varjo.gaze`); or a simulated headset anywhere (`source.varjo.input`), with known truth ([VARJO-SPEC](spec/VARJO-SPEC.md)); settings `source.varjo.*` | hardware timestamps |
 
 ## Plugins built outside OpenIris 2
 

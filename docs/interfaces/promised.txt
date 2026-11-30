@@ -345,48 +345,48 @@ output  oi/pupil/size  field  area  number  px²
 output  oi/pupil/size  field  area  signs  none
 output  oi/pupil/size  kind  measure
 output  oi/pupil/size  scope  view
-setting  calibration.gaze.eye_model.amplitude
-setting  calibration.gaze.eye_model.amplitude  type  double
-setting  calibration.gaze.eye_model.amplitude  units  deg
-setting  calibration.gaze.eye_model.aspect
-setting  calibration.gaze.eye_model.aspect  choice  16:10
-setting  calibration.gaze.eye_model.aspect  choice  16:9
-setting  calibration.gaze.eye_model.aspect  choice  1:1
-setting  calibration.gaze.eye_model.aspect  choice  4:3
-setting  calibration.gaze.eye_model.aspect  choice  5:4
-setting  calibration.gaze.eye_model.aspect  type  choice
-setting  calibration.gaze.eye_model.collect
-setting  calibration.gaze.eye_model.collect  type  double
-setting  calibration.gaze.eye_model.collect  units  s
-setting  calibration.gaze.eye_model.settle
-setting  calibration.gaze.eye_model.settle  type  double
-setting  calibration.gaze.eye_model.settle  units  s
-setting  calibration.gaze.eye_model.targets
-setting  calibration.gaze.eye_model.targets  choice  13
-setting  calibration.gaze.eye_model.targets  choice  3
-setting  calibration.gaze.eye_model.targets  choice  5
-setting  calibration.gaze.eye_model.targets  choice  9
-setting  calibration.gaze.eye_model.targets  type  choice
-setting  calibration.gaze.pupil.amplitude
-setting  calibration.gaze.pupil.amplitude  type  double
-setting  calibration.gaze.pupil.amplitude  units  deg
-setting  calibration.gaze.pupil.aspect
-setting  calibration.gaze.pupil.aspect  choice  16:10
-setting  calibration.gaze.pupil.aspect  choice  16:9
-setting  calibration.gaze.pupil.aspect  choice  1:1
-setting  calibration.gaze.pupil.aspect  choice  4:3
-setting  calibration.gaze.pupil.aspect  choice  5:4
-setting  calibration.gaze.pupil.aspect  type  choice
-setting  calibration.gaze.pupil.collect
-setting  calibration.gaze.pupil.collect  type  double
-setting  calibration.gaze.pupil.collect  units  s
-setting  calibration.gaze.pupil.settle
-setting  calibration.gaze.pupil.settle  type  double
-setting  calibration.gaze.pupil.settle  units  s
-setting  calibration.gaze.pupil.targets
-setting  calibration.gaze.pupil.targets  choice  13
-setting  calibration.gaze.pupil.targets  choice  9
-setting  calibration.gaze.pupil.targets  type  choice
+setting  calibration.gaze.model_fit.amplitude
+setting  calibration.gaze.model_fit.amplitude  type  double
+setting  calibration.gaze.model_fit.amplitude  units  deg
+setting  calibration.gaze.model_fit.aspect
+setting  calibration.gaze.model_fit.aspect  choice  16:10
+setting  calibration.gaze.model_fit.aspect  choice  16:9
+setting  calibration.gaze.model_fit.aspect  choice  1:1
+setting  calibration.gaze.model_fit.aspect  choice  4:3
+setting  calibration.gaze.model_fit.aspect  choice  5:4
+setting  calibration.gaze.model_fit.aspect  type  choice
+setting  calibration.gaze.model_fit.collect
+setting  calibration.gaze.model_fit.collect  type  double
+setting  calibration.gaze.model_fit.collect  units  s
+setting  calibration.gaze.model_fit.settle
+setting  calibration.gaze.model_fit.settle  type  double
+setting  calibration.gaze.model_fit.settle  units  s
+setting  calibration.gaze.model_fit.targets
+setting  calibration.gaze.model_fit.targets  choice  13
+setting  calibration.gaze.model_fit.targets  choice  3
+setting  calibration.gaze.model_fit.targets  choice  5
+setting  calibration.gaze.model_fit.targets  choice  9
+setting  calibration.gaze.model_fit.targets  type  choice
+setting  calibration.gaze.pupil_fit.amplitude
+setting  calibration.gaze.pupil_fit.amplitude  type  double
+setting  calibration.gaze.pupil_fit.amplitude  units  deg
+setting  calibration.gaze.pupil_fit.aspect
+setting  calibration.gaze.pupil_fit.aspect  choice  16:10
+setting  calibration.gaze.pupil_fit.aspect  choice  16:9
+setting  calibration.gaze.pupil_fit.aspect  choice  1:1
+setting  calibration.gaze.pupil_fit.aspect  choice  4:3
+setting  calibration.gaze.pupil_fit.aspect  choice  5:4
+setting  calibration.gaze.pupil_fit.aspect  type  choice
+setting  calibration.gaze.pupil_fit.collect
+setting  calibration.gaze.pupil_fit.collect  type  double
+setting  calibration.gaze.pupil_fit.collect  units  s
+setting  calibration.gaze.pupil_fit.settle
+setting  calibration.gaze.pupil_fit.settle  type  double
+setting  calibration.gaze.pupil_fit.settle  units  s
+setting  calibration.gaze.pupil_fit.targets
+setting  calibration.gaze.pupil_fit.targets  choice  13
+setting  calibration.gaze.pupil_fit.targets  choice  9
+setting  calibration.gaze.pupil_fit.targets  type  choice
 setting  pipeline.glints.threshold
 setting  pipeline.glints.threshold  per_eye
 setting  pipeline.glints.threshold  type  double

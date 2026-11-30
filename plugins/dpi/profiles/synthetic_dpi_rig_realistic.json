@@ -1,5 +1,5 @@
 {
-  "openiris2_profile": 2,
+  "openiris2_profile": 3,
   "name": "Synthetic DPI rig (realistic)",
   "description": "The DPI pipeline on ray-traced eyes: the DPI camera's geometry (straight ahead, high magnification, one infrared LED), so P1 and P4 come from the cornea and the back of the lens as in a real eye, with exact ground truth. Try dual Purkinje tracking with no DPI rig. 100 Hz on a 432 x 336 region per eye.",
   "source": {
@@ -7,17 +7,17 @@
   },
   "pipeline": {
     "frameset": [
-      "head.fixed"
+      "oi.head.fixed"
     ],
     "eye": [
-      "pupil.centroid.approx",
-      "glints.blob",
-      "pupil.centroid",
-      "dpi.p4"
+      "oi.pupil_approx.blob",
+      "oi.glints.blob",
+      "oi.pupil.centroid",
+      "dpi.p4.blob"
     ]
   },
   "calibration": [
-    "gaze.dpi"
+    "dpi.gaze.model_fit"
   ],
   "record": {
     "outputs": [
@@ -27,10 +27,10 @@
     ]
   },
   "settings": {
-    "calibration.gaze.dpi.amplitude": 8.0,
-    "pipeline.dpi.blur": 1,
-    "pipeline.dpi.p4.max_diameter": 0.18,
-    "pipeline.dpi.p4.p1_exclusion": 0.51,
+    "calibration.dpi.gaze.model_fit.amplitude": 8.0,
+    "pipeline.dpi.p4.blob.blur": 1,
+    "pipeline.dpi.p4.blob.max_diameter": 0.18,
+    "pipeline.dpi.p4.blob.p1_exclusion": 0.51,
     "pipeline.glints.blob.blur": 1,
     "pipeline.glints.blob.max_count": 1,
     "pipeline.glints.blob.min_diameter": 0.051,

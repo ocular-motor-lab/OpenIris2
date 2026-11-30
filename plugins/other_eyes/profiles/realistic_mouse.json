@@ -1,5 +1,5 @@
 {
-  "openiris2_profile": 2,
+  "openiris2_profile": 3,
   "name": "Realistic synthetic eyes, mouse",
   "description": "A physical eye model of the mouse (docs/eye-populations/mouse.md): its globe, cornea, limbus, pupil and kappa from populations/species.json, seen through goggles under an infrared LED at the eye's scale (1.64 mm globe, 0.13 of Le Grand's), ray traced, with exact ground truth. A camera on each eye, facing its pupil (kappa 64 deg to the side). The iris's pattern, the lids' and the lashes' shape and the light are the human's drawn at the same scale; the lens is the entry's. THE LOOK IS CHOSEN, NOT MEASURED (plugins/other_eyes/looks.json): the sclera's brightness 0.2 (the human's 0.74), the iris's 0.45 and its texture's contrast 0.15 (the human's 1), 0 upper and 0 lower lashes (the human's 140 and 40), 1 times as long: a dark gray iris with almost no texture that fills the lid opening (a head-fixed C57BL/6 mouse in infrared, a picture the PI supplied 2026-11-24: the eye centered in the opening, no sclera shown (the sclera is drawn as dark as the iris), the lids hugging the iris with the lower lid raised over its lower edge), fur around the eye, no lashes. The lid heights (38 and -30 deg) and the iris's flatness are read off that one picture; the numbers are still chosen, not measured. Stand-ins (the human's numbers, carried over): center_depth, orbit_v, reach_ratio. The lids and the face open 59 deg to the side (the orbit's margin plane from skull measures, minus the human's offset: docs/eye-populations/README.md, the orbit's orientation); their vertical direction (orbit_v) is a stand-in, 0. Torsion from the iris once the 3D eye model is calibrated (Calibrate).",
   "source": {
@@ -7,15 +7,15 @@
   },
   "pipeline": {
     "eye": [
-      "pupil.centroid.approx",
-      "glints.blob",
-      "pupil.centroid",
-      "torsion.iris",
-      "eyelids.edges"
+      "oi.pupil_approx.blob",
+      "oi.glints.blob",
+      "oi.pupil.centroid",
+      "oi.torsion.iris",
+      "oi.eyelids.edges"
     ]
   },
   "calibration": [
-    "gaze.eye_model"
+    "oi.gaze.model_fit"
   ],
   "settings": {
     "pipeline.pupil.threshold": 40.0,

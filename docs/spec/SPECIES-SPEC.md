@@ -124,8 +124,8 @@ One profile per species, **all six**, named
 *Realistic synthetic eyes, <species>* and listed under the plugin's title, each:
 
 - `source.rendered` with the species' population **[open: the setting's name, the core's `subject.population`]**, the
-  rig `one per eye` (a camera on each eye), the standard infrared pipeline (`pupil.centroid.approx`, `glints.blob`,
-  `pupil.centroid`, `torsion.iris`, `eyelids.edges`) and the `gaze.eye_model` calibration, **the same steps as the
+  rig `one per eye` (a camera on each eye), the standard infrared pipeline (`oi.pupil_approx.blob`, `oi.glints.blob`,
+  `oi.pupil.centroid`, `oi.torsion.iris`, `oi.eyelids.edges`) and the `oi.gaze.model_fit` calibration, **the same steps as the
   core's human profile**, so a species' profile differs from it by its population and its rig;
 - **a rig that is the goggles' scaled by `s`** (the `custom` setup: the camera's distance 70 `s` mm and the LED's
   distance and disc by `s`, with the goggles' lens and pixels): the **same image** of a

@@ -1,9 +1,9 @@
 // The webcam plugin (PLUGINS-SPEC 4, 16, 17): everything for a camera that sees the whole face.
-// Three of Google's MediaPipe networks run by OpenCV's DNN module: face.mediapipe finds the face, its
-// landmarks and the head pose in the whole image; eyes.mediapipe gives each eye its image from the
-// landmarks; iris.mediapipe measures the iris and the eyelids in each eye's image. With ONNX
-// Runtime, SaccadeJS's eye network too (register_saccadejs.cpp): eyes.saccadejs turns the eyes into
-// 128 numbers, and the calibration gaze.embedding maps them to the screen.
+// Three of Google's MediaPipe networks run by OpenCV's DNN module: webcam.face.mediapipe finds the face, its
+// landmarks and the head pose in the whole image; webcam.eyes.mediapipe gives each eye its image from the
+// landmarks; webcam.iris.mediapipe measures the iris and the eyelids in each eye's image. With ONNX
+// Runtime, SaccadeJS's eye network too (register_saccadejs.cpp): webcam.eyes.saccadejs turns the eyes into
+// 128 numbers, and the calibration webcam.gaze.model_fit maps them to the screen.
 #include "face.hpp"
 #include "openiris/plugin.hpp"
 #include "saccadejs.hpp"

@@ -1,6 +1,6 @@
 // The gaze calibrations by regression (PLUGINS-SPEC 8.6): the shared base (gaze_regression.hpp),
-// and the core's thin component gaze.pupil (the pupil center; a glint when there is one). The others
-// are their plugins': gaze.dpi in plugins/dpi, gaze.embedding (a webcam network's numbers) in
+// and the core's thin component oi.gaze.pupil_fit (the pupil center; a glint when there is one). The others
+// are their plugins': dpi.gaze.model_fit in plugins/dpi, webcam.gaze.model_fit (a webcam network's numbers) in
 // plugins/webcam.
 #include "openiris/calibration_grid.hpp"
 #include "openiris/eye_population.hpp"
@@ -127,10 +127,10 @@ void GazeRegression::declare(Declarations& d) {
   head_model_ = d.can_use<out::ModelHead>(
       "Where each eye is in the head (PLUGINS-SPEC 8.12, 8.14): for its point on the screen; else a typical head's.");
   head_position_ = d.can_use<out::HeadPosition>(
-      "The head this frame (head.sensor): with the eyes' cameras on the world, the eyes move with it against the "
+      "The head this frame (oi.head.sensor): with the eyes' cameras on the world, the eyes move with it against the "
       "screen, for their points on it (PLUGINS-SPEC 8.12 part 4).");
   head_orientation_ = d.can_use<out::HeadOrientation>("The head's orientation this frame.");
-  slip_ = d.can_use<out::HeadSlip>("The slip predicted for this frame (head.slip): the eyes moved against the screen.");
+  slip_ = d.can_use<out::HeadSlip>("The slip predicted for this frame (oi.head.slip): the eyes moved against the screen.");
   model_ = d.provide_model(*setup_.model, "The maps, their inputs, and the drift found by one target.");
   d.reads_rig(
       "Each eye's camera: what it's fixed to (the eyes move with the head when it's on the world); and, before a "
@@ -383,7 +383,7 @@ FitResult GazeRegression::fit(const std::string& procedure, const std::vector<Ta
   Model m;
   m.id = setup_.model->id;
   m.source = "fitted";
-  m.by = name();
+  m.by = id();
   m.values = {{"basis", gaze_basis::kFitted},
               {"inputs", inputs_json(layout, all)},
               {"invariance",
@@ -493,7 +493,7 @@ void GazeRegression::decode(const std::shared_ptr<const Model>& model) {
     const std::string input = r.value("name", "");
     const auto it = std::find_if(setup_.inputs.begin(), setup_.inputs.end(), [&](const auto& in) { return in.name == input; });
     if (it == setup_.inputs.end() || r.value("hash", std::uint64_t{0}) != it->def->hash) {
-      log_warning(name(), "the model's input \"" + input + "\" isn't what this build reads: not applied; calibrate again");
+      log_warning(id(), "the model's input \"" + input + "\" isn't what this build reads: not applied; calibrate again");
       return;
     }
     if (r.contains("model_files") && r.contains("producer")) {
@@ -503,7 +503,7 @@ void GazeRegression::decode(const std::shared_ptr<const Model>& model) {
         bool found = false;
         for (const auto& f : model_files()) found = found || (f.component == producer && f.sha256 == sha);
         if (!found) {
-          log_warning(name(), "the network behind " + it->def->id + " changed since the calibration: not applied; calibrate again");
+          log_warning(id(), "the network behind " + it->def->id + " changed since the calibration: not applied; calibrate again");
           return;
         }
       }
@@ -721,7 +721,7 @@ FitResult GazeRegression::one_target(const std::vector<TaggedSample>& samples, c
   result.message = summary.empty() ? "nothing to check" : summary + "; re-zeroed";
   if (result.ok) {
     m.source = "fitted";
-    m.by = name() + ": Drift correction";
+    m.by = id() + ": Drift correction";
     result.models.push_back(std::move(m));
   }
   return result;
@@ -753,7 +753,7 @@ FitResult GazeRegression::average_map(const std::vector<TaggedSample>& samples, 
   Model m;
   m.id = setup_.model->id;
   m.source = "fitted";
-  m.by = name() + ": " + kOneTargetCalibrates;
+  m.by = id() + ": " + kOneTargetCalibrates;
   m.wall_time = wall_time_now();
   m.values = {{"basis", gaze_basis::kAverage},
               {"average_eye", {{"radius_mm", setup_.average_radius_mm}}},
@@ -873,7 +873,7 @@ FitResult GazeRegression::teach(const std::vector<TaggedSample>& samples, const 
   Model m;
   m.id = setup_.model->id;
   m.source = "fitted";
-  m.by = name();
+  m.by = id();
   m.values = {{"basis", gaze_basis::kTaught}, {"inputs", inputs_json(layout, all)}, {"groups", Json::object()}, {"drift", Json::array()}};
   m.quality = Json::object();
   std::string summary;
@@ -985,7 +985,7 @@ FitResult GazeRegression::teach(const std::vector<TaggedSample>& samples, const 
   return result;
 }
 
-// ---- gaze.pupil: the pupil center, and a glint when there is one ----
+// ---- oi.gaze.pupil_fit: the pupil center, and a glint when there is one ----
 
 namespace {
 
@@ -1001,7 +1001,6 @@ GazeRegressionSetup pupil_setup() {
 class GazePupil : public GazeRegression {
  public:
   GazePupil() : GazeRegression(pupil_setup()) {}
-  [[nodiscard]] std::string name() const override { return "gaze.pupil"; }
 
  protected:
   void declare_inputs(Declarations& d) override {
@@ -1047,7 +1046,8 @@ class GazePupil : public GazeRegression {
 
 void register_regression_calibrations() {
   auto& r = CalibrationRegistry::instance();
-  r.add({"gaze.pupil", "Gaze from the pupil (and a glint), by regression on targets.",
+  // An interim ID: the regression moves to the webcam plugin and is named there (D548, #116).
+  r.add({"gaze", "pupil_fit", "Gaze from the pupil (and a glint), by regression on targets.",
          [] { return std::make_unique<GazePupil>(); }});
 }
 

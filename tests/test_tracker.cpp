@@ -33,6 +33,7 @@
 #include "openiris/tracker.hpp"
 #include "openiris/version.hpp"
 #include "openiris/video_source.hpp"
+#include "test_family.hpp"
 
 using namespace oi;
 namespace fs = std::filesystem;
@@ -381,7 +382,6 @@ namespace {
 // An eye step that fails on the left eye; on the right eye it takes a while first.
 class ThrowsOnLeftStage : public Stage {
  public:
-  [[nodiscard]] std::string name() const override { return "test.throws_on_left"; }
   void declare(Declarations& d) override { d.describe("Throws on the left eye", "For tests", "For a test.", "Writes nothing."); }
   void process(ViewContext& v) override {
     if (v.eye() == Eye::Left) throw std::runtime_error("the left eye's step failed");
@@ -395,12 +395,12 @@ class ThrowsOnLeftStage : public Stage {
 TEST_CASE("an eye's step that throws: tracking goes to its error state once the other eye is done with the frame") {
   // The left eye on the live thread, the right eye on the helper, on the same frame set and sample:
   // the live thread lets go of them (and says why tracking failed) only after the helper is done.
-  StageRegistry::instance().add(
-      {"test.throws_on_left", "Throws on the left eye (tests).", [] { return std::make_unique<ThrowsOnLeftStage>(); }});
+  declare_test_family();
+  StageRegistry::instance().add({"test", "throws_on_left", "Throws on the left eye (tests).", [] { return std::make_unique<ThrowsOnLeftStage>(); }});
   ThrowsOnLeftStage::right_done = false;
   Tracker t;
   Watchdog dog(t, 90);
-  t.add_step("test.throws_on_left");
+  t.add_step("oi.test.throws_on_left");
   REQUIRE(t.plugin_problems().empty());
   t.start(Pacing::AsFastAsPossible);
   REQUIRE(wait_for([&] { return t.state() == State::Error; }, 10.0));
@@ -913,37 +913,37 @@ TEST_CASE("pipeline steps are added and removed, while idle or tracking (the liv
   Tracker t;
   const Json list = t.commands().invoke("pipeline.list");
   bool glints_available = false;
-  for (const auto& a : list["available"]) glints_available = glints_available || (a["name"] == "glints.blob" && a["scope"] == "eye");
+  for (const auto& a : list["available"]) glints_available = glints_available || (a["name"] == "oi.glints.blob" && a["scope"] == "eye");
   REQUIRE(glints_available);
-  REQUIRE(list["in_use"]["eye"][1]["step"] == "glints.blob");
-  REQUIRE(list["steps"]["glints.blob"]["inputs"]["oi/pupil_approx/center"]["from"] == "pupil.centroid.approx");
+  REQUIRE(list["in_use"]["eye"][1]["step"] == "oi.glints.blob");
+  REQUIRE(list["steps"]["oi.glints.blob"]["inputs"]["oi/pupil_approx/center"]["from"] == "oi.pupil_approx.blob");
   // The eye model reads the glints, from the step that produces them (PLUGINS-SPEC 18.3).
-  REQUIRE(list["steps"]["gaze.eye_model"]["inputs"]["oi/glints"]["from"] == "glints.blob");
-  REQUIRE(list["steps"]["gaze.eye_model"]["list"] == "calibration");
-  t.commands().invoke("pipeline.remove", {{"step", "glints.blob"}});
+  REQUIRE(list["steps"]["oi.gaze.model_fit"]["inputs"]["oi/glints"]["from"] == "oi.glints.blob");
+  REQUIRE(list["steps"]["oi.gaze.model_fit"]["list"] == "calibration");
+  t.commands().invoke("pipeline.remove", {{"step", "oi.glints.blob"}});
   REQUIRE(t.pipeline_config()["eye"].size() == 2);
-  REQUIRE_THROWS_AS(t.commands().invoke("pipeline.remove", {{"step", "glints.blob"}}), CommandError);
+  REQUIRE_THROWS_AS(t.commands().invoke("pipeline.remove", {{"step", "oi.glints.blob"}}), CommandError);
   REQUIRE_THROWS_AS(t.commands().invoke("pipeline.add", {{"component", "no.such"}}), CommandError);
   // A plugin of another kind goes in its own list.
-  REQUIRE_THROWS_AS(t.set_pipeline({{"eye", {"gaze.eye_model"}}}), CommandError);
-  REQUIRE(t.commands().invoke("pipeline.add", {{"component", "glints.blob"}})["step"] == "glints.blob");
+  REQUIRE_THROWS_AS(t.set_pipeline({{"eye", {"oi.gaze.model_fit"}}}), CommandError);
+  REQUIRE(t.commands().invoke("pipeline.add", {{"component", "oi.glints.blob"}})["step"] == "oi.glints.blob");
   // Added at the end, it runs where its connections say: after the first pass it reads. The eye
   // model reads its glints again.
   const Json again = t.commands().invoke("pipeline.list");
   REQUIRE(again["order"][0] == "source");  // first: it gives the cameras' model (PLUGINS-SPEC 8.14)
-  REQUIRE(again["order"][1] == "pupil.centroid.approx");
-  REQUIRE(again["steps"]["glints.blob"]["inputs"]["oi/pupil_approx/center"]["from"] == "pupil.centroid.approx");
-  REQUIRE(again["steps"]["gaze.eye_model"]["inputs"]["oi/glints"]["from"] == "glints.blob");
+  REQUIRE(again["order"][1] == "oi.pupil_approx.blob");
+  REQUIRE(again["steps"]["oi.glints.blob"]["inputs"]["oi/pupil_approx/center"]["from"] == "oi.pupil_approx.blob");
+  REQUIRE(again["steps"]["oi.gaze.model_fit"]["inputs"]["oi/glints"]["from"] == "oi.glints.blob");
   // A second copy of a plugin is a step of its own, with its own settings.
-  REQUIRE(t.add_step("glints.blob") == "glints.blob-2");
+  REQUIRE(t.add_step("oi.glints.blob") == "oi.glints.blob-2");
   REQUIRE(t.settings().index_of("pipeline.glints.blob-2.max_count") >= 0);
   REQUIRE(t.plugin_problems().empty());
   // The eye model still reads the first one's glints; connected to the second, it reads those.
-  REQUIRE(t.pipeline_list()["steps"]["gaze.eye_model"]["inputs"]["oi/glints"]["from"] == "glints.blob");
-  t.connect_step("gaze.eye_model", "oi/glints", "glints.blob-2");
-  REQUIRE(t.pipeline_list()["steps"]["gaze.eye_model"]["inputs"]["oi/glints"]["from"] == "glints.blob-2");
-  REQUIRE_THROWS_AS(t.connect_step("gaze.eye_model", "oi/glints", "pupil.centroid"), CommandError);  // no glints
-  REQUIRE_THROWS_AS(t.connect_step("gaze.eye_model", "oi/nothing", "glints.blob"), CommandError);
+  REQUIRE(t.pipeline_list()["steps"]["oi.gaze.model_fit"]["inputs"]["oi/glints"]["from"] == "oi.glints.blob");
+  t.connect_step("oi.gaze.model_fit", "oi/glints", "oi.glints.blob-2");
+  REQUIRE(t.pipeline_list()["steps"]["oi.gaze.model_fit"]["inputs"]["oi/glints"]["from"] == "oi.glints.blob-2");
+  REQUIRE_THROWS_AS(t.connect_step("oi.gaze.model_fit", "oi/glints", "oi.pupil.centroid"), CommandError);  // no glints
+  REQUIRE_THROWS_AS(t.connect_step("oi.gaze.model_fit", "oi/nothing", "oi.glints.blob"), CommandError);
   // The recording names each one's columns after its step (PLUGINS-SPEC 18.8), none twice.
   {
     const auto columns = t.record_columns();
@@ -952,8 +952,8 @@ TEST_CASE("pipeline steps are added and removed, while idle or tracking (the liv
     for (const auto& c : columns) {
       REQUIRE(names.insert(c.name).second);
       // The first step keeps the plain names; the second's name it.
-      first = first || (c.output == "oi/glints" && c.step == "glints.blob" && c.name.find("__") == std::string::npos);
-      second = second || (c.output == "oi/glints" && c.step == "glints.blob-2" && c.name.size() > 15 &&
+      first = first || (c.output == "oi/glints" && c.step == "oi.glints.blob" && c.name.find("__") == std::string::npos);
+      second = second || (c.output == "oi/glints" && c.step == "oi.glints.blob-2" && c.name.size() > 15 &&
                           c.name.substr(c.name.size() - 15) == "__glints_blob_2");
       if (c.output == "oi/pupil/center") REQUIRE(c.name.find("__") == std::string::npos);  // one producer: plain
     }
@@ -961,15 +961,15 @@ TEST_CASE("pipeline steps are added and removed, while idle or tracking (the liv
     REQUIRE(second);
   }
   // Removed: what it fed connects to the first again.
-  t.remove_step("glints.blob-2");
-  REQUIRE(t.pipeline_list()["steps"]["gaze.eye_model"]["inputs"]["oi/glints"]["from"] == "glints.blob");
+  t.remove_step("oi.glints.blob-2");
+  REQUIRE(t.pipeline_list()["steps"]["oi.gaze.model_fit"]["inputs"]["oi/glints"]["from"] == "oi.glints.blob");
   // While tracking they change too (the tests below); while recording they don't.
   const auto dir = fs::temp_directory_path() / "openiris2-test-pipeline-recording";
   fs::remove_all(dir);
   REQUIRE(t.settings().set("recording.folder", dir.string()).empty());
   t.commands().invoke("tracking.start");
   t.commands().invoke("recording.start");
-  REQUIRE_THROWS_AS(t.commands().invoke("pipeline.remove", {{"step", "glints.blob"}}), CommandError);
+  REQUIRE_THROWS_AS(t.commands().invoke("pipeline.remove", {{"step", "oi.glints.blob"}}), CommandError);
   t.commands().invoke("tracking.stop");
   fs::remove_all(dir);
 }
@@ -977,9 +977,9 @@ TEST_CASE("pipeline steps are added and removed, while idle or tracking (the liv
 TEST_CASE("torsion fits in a pipeline: it reads the pupil and the models, and without a reference says torsion isn't measured") {
   Tracker t;
   Watchdog dog(t, 90);
-  t.commands().invoke("pipeline.add", {{"component", "torsion.iris"}});
+  t.commands().invoke("pipeline.add", {{"component", "oi.torsion.iris"}});
   REQUIRE(t.plugin_problems().empty());
-  const auto plugin = describe_components("torsion.iris");
+  const auto plugin = describe_components("oi.torsion.iris");
   REQUIRE(plugin.size() == 1);
   std::set<std::string> inputs;
   for (const auto& in : plugin[0]["inputs"]) inputs.insert(in["id"].get<std::string>());
@@ -1002,29 +1002,29 @@ TEST_CASE("steps that don't fit together: tracking doesn't start, and says why (
   Tracker t;
   REQUIRE(t.plugin_problems().empty());
   // Two plugins that provide the gaze fit (PLUGINS-SPEC 18.6): each its own.
-  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil", "gaze.eye_model"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.pupil_fit", "oi.gaze.model_fit"})}});
   REQUIRE(t.plugin_problems().empty());
   // A step whose input nothing produces: the problem is noted, and tracking waits for the fix.
-  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil"})}});
-  t.remove_step("pupil.centroid");
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.pupil_fit"})}});
+  t.remove_step("oi.pupil.centroid");
   REQUIRE(t.plugin_problems() ==
-          std::vector<std::string>{"gaze.pupil needs oi/pupil/center: no step in the profile provides it",
-                                   "blinks.status needs oi/pupil/center: no step in the profile provides it"});
+          std::vector<std::string>{"oi.gaze.pupil_fit needs oi/pupil/center: no step in the profile provides it",
+                                   "events.blinks.status needs oi/pupil/center: no step in the profile provides it"});
   try {
     t.commands().invoke("tracking.start");
     FAIL("tracking started");
   } catch (const CommandError& e) {
-    CHECK(std::string(e.what()).find("gaze.pupil needs oi/pupil/center") != std::string::npos);
+    CHECK(std::string(e.what()).find("oi.gaze.pupil_fit needs oi/pupil/center") != std::string::npos);
   }
   REQUIRE(t.state() != State::Tracking);
-  t.add_step("pupil.centroid");
+  t.add_step("oi.pupil.centroid");
   REQUIRE(t.plugin_problems().empty());
   // What the plugins produce comes from their declarations.
   const auto produced = t.produced_outputs();
   CHECK(std::find(produced.begin(), produced.end(), "oi/pupil/contour") != produced.end());
   CHECK(std::find(produced.begin(), produced.end(), "oi/eye/angles") != produced.end());
   CHECK(std::find(produced.begin(), produced.end(), "oi/iris/center") == produced.end());
-  REQUIRE(t.declarations().size() == 7);  // the source (the cameras' model), 3 stages, gaze.pupil, saccades, blinks
+  REQUIRE(t.declarations().size() == 7);  // the source (the cameras' model), 3 stages, oi.gaze.pupil_fit, saccades, blinks
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 10; }, 5.0));
   t.commands().invoke("tracking.stop");
@@ -1353,7 +1353,7 @@ TEST_CASE("unsaved changes: what differs from the profile as loaded or saved") {
   t.load_profile("My webcam");
   CHECK(t.unsaved_changes().empty());
   CHECK(t.commands().invoke("settings.get", {{"path", "source.webcam.camera0.device"}}) == 1);
-  t.commands().invoke("pipeline.remove", {{"step", "iris.mediapipe"}});
+  t.commands().invoke("pipeline.remove", {{"step", "webcam.iris.mediapipe"}});
   // The steps that read its outputs aren't connected to it any more: changed too.
   CHECK(t.unsaved_changes() == std::vector<std::string>{"analysis", "calibration", "pipeline"});
   fs::remove_all(folder);
@@ -1645,7 +1645,7 @@ TEST_CASE("the steps change while tracking: a step removed is gone from the next
   REQUIRE(wait_for([&] { return t.stats().live_processed > 50; }, 5.0));
   const std::uint64_t n = t.stats().live_processed;
   const double before = now();
-  t.commands().invoke("pipeline.remove", {{"step", "glints.blob"}});
+  t.commands().invoke("pipeline.remove", {{"step", "oi.glints.blob"}});
   WARN("the live side was made again in " << 1000 * (now() - before) << " ms");
   REQUIRE(t.state() == State::Tracking);
   REQUIRE(wait_for([&] { return t.stats().live_processed > n + 50; }, 5.0));
@@ -1661,7 +1661,7 @@ TEST_CASE("the steps change while tracking: a step removed is gone from the next
   REQUIRE(t.state() == State::Tracking);
   REQUIRE(wait_for([&] { return t.stats().live_processed > m + 50; }, 5.0));
   // And one back.
-  t.commands().invoke("pipeline.add", {{"component", "glints.blob"}});
+  t.commands().invoke("pipeline.add", {{"component", "oi.glints.blob"}});
   const std::uint64_t k = t.stats().live_processed;
   const bool went_on = wait_for([&] { return t.stats().live_processed > k + 50; }, 5.0);
   if (!went_on) UNSCOPED_INFO("stuck: " << t.stats_json().dump());
@@ -1681,7 +1681,7 @@ TEST_CASE("what the steps run on doesn't change while recording") {
   t.commands().invoke("tracking.start");
   t.commands().invoke("recording.start");
   REQUIRE(t.state() == State::Recording);
-  CHECK_THROWS_AS(t.commands().invoke("pipeline.remove", {{"step", "glints.blob"}}), CommandError);
+  CHECK_THROWS_AS(t.commands().invoke("pipeline.remove", {{"step", "oi.glints.blob"}}), CommandError);
   CHECK_FALSE(t.settings().set("rig.camera0.rotation", std::string("180"), ChangeOrigin::Ui).empty());  // refused by its level
   CHECK(t.camera_rotation(0) == 0);
   t.commands().invoke("tracking.stop");
@@ -1762,8 +1762,8 @@ TEST_CASE("the steps change again while the live side still replays the frame se
   for (int change = 0; change < 6; ++change) {
     // Changing the steps (taking one off, putting it back) while the replay of the last change is going on.
     const double began = now();
-    t.commands().invoke("pipeline.remove", {{"step", "glints.blob"}});
-    t.commands().invoke("pipeline.add", {{"component", "glints.blob"}});
+    t.commands().invoke("pipeline.remove", {{"step", "oi.glints.blob"}});
+    t.commands().invoke("pipeline.add", {{"component", "oi.glints.blob"}});
     INFO("change " << change << " took " << now() - began << " s");
     CHECK(now() - began < 5.0 * time_scale());
     const std::size_t then = count();
@@ -1793,10 +1793,10 @@ TEST_CASE("the steps change while tracking offline: no frame set is missing from
   };
   t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
   REQUIRE(wait_for([&] { return count() >= 500; }, 10.0));
-  t.commands().invoke("pipeline.remove", {{"step", "glints.blob"}});
+  t.commands().invoke("pipeline.remove", {{"step", "oi.glints.blob"}});
   const std::size_t at = count();
   REQUIRE(wait_for([&] { return count() >= at + 500; }, 10.0));
-  t.commands().invoke("pipeline.add", {{"component", "glints.blob"}});
+  t.commands().invoke("pipeline.add", {{"component", "oi.glints.blob"}});
   const std::size_t then = count();
   REQUIRE(wait_for([&] { return count() >= then + 500; }, 10.0));
   t.commands().invoke("tracking.stop");

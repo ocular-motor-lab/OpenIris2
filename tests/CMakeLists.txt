@@ -36,6 +36,7 @@ add_executable(openiris_tests
   test_shm_c.c
   test_state_commands.cpp
   test_component_catalog.cpp
+  test_names.cpp
   test_debug_images.cpp
   test_plugins.cpp
   test_plugins_on.cpp

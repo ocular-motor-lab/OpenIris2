@@ -9,7 +9,7 @@
 //   openiris2-process VIDEO...         [--profile NAME] [--output FOLDER] [--name NAME] [--settings FILE.json]
 //   --reference: first fit the profile's calibration that learns from every frame of the file (on the
 //   reference tracker an OMLab Mobile recording gives, its ARKit gaze, OMLAB-SPEC 5.1; or on the
-//   measures themselves, as gaze.iris's straight ahead), then reprocess with that calibration.
+//   measures themselves, as sam.gaze.model_fit's straight ahead), then reprocess with that calibration.
 //                                      (one video per camera of the profile's source, in camera order)
 #include <cstdio>
 #include <filesystem>

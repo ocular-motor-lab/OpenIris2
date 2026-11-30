@@ -47,11 +47,11 @@ bool at_center(const Target& t) { return std::abs(t.h) < kCenterDeg && std::abs(
 /// How often a run that keeps the cameras' images at a center target takes them (s).
 constexpr double kCenterCamerasSeconds = 0.1;
 
-/// calibration.eyes as the run starts (PLUGINS-SPEC 20.4): binocular, monocular (both eyes, one after
+/// calibration.target_eyes as the run starts (PLUGINS-SPEC 20.4): binocular, monocular (both eyes, one after
 /// the other), left or right (that eye only).
 std::string eyes_mode(const RunControl& core) {
   const auto snap = core.settings();
-  const int i = snap ? snap->index_of("calibration.eyes") : -1;
+  const int i = snap ? snap->index_of("calibration.target_eyes") : -1;
   return i >= 0 ? std::get<std::string>(snap->value(i)) : std::string("binocular");
 }
 
@@ -188,7 +188,7 @@ class TargetsRun : public CalibrationRun {
     return {{"target", k},
             {"targets", n},
             {"at", {targets_[static_cast<std::size_t>(k)].h, targets_[static_cast<std::size_t>(k)].v}},
-            {"eyes", mode_},  // calibration.eyes as it started (PLUGINS-SPEC 20.4)
+            {"eyes", mode_},  // calibration.target_eyes as it started (PLUGINS-SPEC 20.4)
             {"seen_by", to_string(eyes_[static_cast<std::size_t>(k)])},  // the eyes that see this target
             {"phase", std::isnan(phase_start_) ? "waiting" : collecting_ ? "collecting" : "settling"},
             // The luminance behind the targets now (a fraction of the display's range): the desktop's target window draws it.
@@ -214,7 +214,7 @@ class TargetsRun : public CalibrationRun {
 
  private:
   RunControl& core_;
-  const std::string mode_;           // calibration.eyes
+  const std::string mode_;           // calibration.target_eyes
   const CalibrationBackground background_;  // the luminance behind the targets, as the settings said at the start
   double level_ = kNaN;              // what a display was last told
   double target_t0_ = kNaN;          // when the target on show appeared
@@ -278,7 +278,7 @@ class NextFrameRun : public CalibrationRun {
  private:
   RunControl& core_;
   const Target target_;
-  const std::string mode_;  // calibration.eyes
+  const std::string mode_;  // calibration.target_eyes
   const TargetEyes eyes_;   // the eyes that saw it
   const bool cameras_;
   mutable std::mutex mutex_;
@@ -455,7 +455,7 @@ class FixationsRun : public CalibrationRun {
     if (!core_.on_file()) throw CommandError("\"" + info.name + "\" on a stretch of a file runs on a video or recording");
     // The fixations are found in the calibration's own gaze, from its model in effect or its default.
     if (!core_.step_gives(out::GazeConjugateAngles::kId)) {
-      throw CommandError(calibration.name() + " gives no gaze in degrees to find the subject's fixations in");
+      throw CommandError(calibration.id() + " gives no gaze in degrees to find the subject's fixations in");
     }
     file_window(core_, window, true, kFixationSeconds, first_, last_);
     const std::int64_t total = last_ - first_ + 1;
@@ -752,7 +752,7 @@ class FixationsRun : public CalibrationRun {
     Json targets = Json::array();
     for (const auto& t : targets_) targets.push_back({t.h, t.v});
     const double seconds = n > 1 ? gaze_[f.end - 1].t - t0 : 0.0;
-    return {{"component", calibration_.name()},
+    return {{"component", calibration_.id()},
             {"procedure", procedure_},
             {"name", name_},
             {"version", f.version},

@@ -1,5 +1,6 @@
 // The plugin kit's example step (tests/kit, PLUGINS-SPEC 22.2): writes 42 as its own output,
-// kit_example/value, for every eye.
+// kit_example/value, for every eye. Registered with its family and its method, it is the component
+// kit_example.value.constant (PLUGINS-SPEC 25.2): the core puts the plugin's name first.
 #include "example.hpp"
 
 #include <memory>
@@ -12,7 +13,6 @@ namespace {
 
 class ExampleStage : public oi::Stage {
  public:
-  [[nodiscard]] std::string name() const override { return "kit.example"; }
   void declare(oi::Declarations& d) override {
     d.describe("Kit example", "Writes 42: an example", "Writes 42: the plugin kit's example.", "Writes kit_example/value.");
     value_ = d.provide<oi::out::kit_example::Value>("Always 42.");
@@ -27,7 +27,7 @@ class ExampleStage : public oi::Stage {
 
 void register_stage() {
   oi::StageRegistry::instance().add(
-      {"kit.example", "Writes 42: the plugin kit's example.", [] { return std::make_unique<ExampleStage>(); }});
+      {"value", "constant", "Writes 42: the plugin kit's example.", [] { return std::make_unique<ExampleStage>(); }});
 }
 
 }  // namespace kit_example

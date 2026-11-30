@@ -91,7 +91,7 @@ class RunControl {
 struct RunCollected {
   std::vector<TaggedSample> samples;
   std::vector<Target> targets;  ///< As the file records them (on fixations: those typed in).
-  /// How its targets were shown to the eyes (calibration.eyes, PLUGINS-SPEC 20.4), and each target's
+  /// How its targets were shown to the eyes (calibration.target_eyes, PLUGINS-SPEC 20.4), and each target's
   /// eyes beside `targets` (empty: both saw every one). Its samples say theirs (TaggedSample::seen_by).
   std::string eyes = "binocular";
   std::vector<TargetEyes> target_eyes;
@@ -127,9 +127,9 @@ class CalibrationRun {
 };
 
 /// The library's runs, as ProcedureInfo says, for Calibration::run's default: live, the targets one
-/// after another, to the eyes calibration.eyes says (PLUGINS-SPEC 20.4: monocular, both eyes, each
+/// after another, to the eyes calibration.target_eyes says (PLUGINS-SPEC 20.4: monocular, both eyes, each
 /// target twice, to the left eye then the right); on a file, the next frame for one target (seen by
-/// the eyes calibration.eyes says; monocular, both eyes, refused), a stretch of it with `options`
+/// the eyes calibration.target_eyes says; monocular, both eyes, refused), a stretch of it with `options`
 /// {"window": [first, last]}, or the subject's fixations for more targets; the reference tracker
 /// over the whole file (ProcedureInfo::reference). `cameras_at_center`: keep the cameras' images of
 /// the frames collected at a target at the center (about ten a second), for a calibration that keeps

@@ -13,6 +13,7 @@
 #include "openiris/profiles.hpp"
 #include "openiris/rotated_square.hpp"
 #include "openiris/tracker.hpp"
+#include "test_family.hpp"
 
 using namespace oi;
 using Catch::Approx;
@@ -45,7 +46,6 @@ namespace {
 // A frame-set stage for tests: says where the eyes are, measures a head and part of each eye.
 class MoveEyesStage : public FrameSetStage {
  public:
-  [[nodiscard]] std::string name() const override { return "test.move_eyes"; }
   void declare(Declarations& d) override {
     d.describe("Move eyes (tests)", "For tests", "Moves the left eye's region; measures a head and each eye's iris.", "For tests.");
     head_ = d.provide<out::HeadAngles>();
@@ -78,18 +78,19 @@ bool wait_for(const std::function<bool()>& done, double seconds) {
 }  // namespace
 
 TEST_CASE("frame-set stages run before the eyes, can move them, and their measures are kept") {
-  FrameSetStageRegistry::instance().add({"test.move_eyes", "test", [] { return std::make_unique<MoveEyesStage>(); }});
+  declare_test_family();
+  FrameSetStageRegistry::instance().add({"test", "move_eyes", "test", [] { return std::make_unique<MoveEyesStage>(); }});
   Tracker t;
   REQUIRE_THROWS_AS(t.commands().invoke("pipeline.set", {{"frameset", {"no.such"}}}), CommandError);
-  t.commands().invoke("pipeline.set", {{"frameset", {"test.move_eyes"}}});
-  REQUIRE(t.pipeline_config()["frameset"] == Json::array({{{"step", "test.move_eyes"}}}));
+  t.commands().invoke("pipeline.set", {{"frameset", {"oi.test.move_eyes"}}});
+  REQUIRE(t.pipeline_config()["frameset"] == Json::array({{{"step", "oi.test.move_eyes"}}}));
   bool listed = false;
   const Json listing = t.commands().invoke("pipeline.list");
   for (const auto& a : listing["available"]) {
-    listed = listed || (a["name"] == "test.move_eyes" && a["scope"] == "frameset");
+    listed = listed || (a["name"] == "oi.test.move_eyes" && a["scope"] == "frameset");
   }
   REQUIRE(listed);
-  REQUIRE_THROWS_AS(t.set_pipeline({{"eye", {"test.move_eyes"}}}), CommandError);  // not an eye stage
+  REQUIRE_THROWS_AS(t.set_pipeline({{"eye", {"oi.test.move_eyes"}}}), CommandError);  // not an eye stage
 
   const int resets = MoveEyesStage::resets;
   t.settings().set("source.synthetic.frame_rate", 200.0);
@@ -119,7 +120,6 @@ namespace {
 // reads the past frames' eyes before the eyes).
 class ReadsPastStage : public FrameSetStage {
  public:
-  [[nodiscard]] std::string name() const override { return "test.reads_past"; }
   void declare(Declarations& d) override {
     d.describe("Reads the past (tests)", "For tests", "Reads the sample before this one.", "For tests.");
     d.reads_past(100, "The sample before this one.");
@@ -142,9 +142,10 @@ class ReadsPastStage : public FrameSetStage {
 }  // namespace
 
 TEST_CASE("a frame-set stage reads the past and the models, as an eye stage does") {
-  FrameSetStageRegistry::instance().add({"test.reads_past", "test", [] { return std::make_unique<ReadsPastStage>(); }});
+  declare_test_family();
+  FrameSetStageRegistry::instance().add({"test", "reads_past", "test", [] { return std::make_unique<ReadsPastStage>(); }});
   Tracker t;
-  t.commands().invoke("pipeline.set", {{"frameset", {"test.reads_past"}}});
+  t.commands().invoke("pipeline.set", {{"frameset", {"oi.test.reads_past"}}});
   t.settings().set("source.synthetic.frame_rate", 200.0);
   Model eye;  // an eye model in effect, handed over through the step's input
   eye.id = out::ModelEye::kId;
@@ -163,9 +164,9 @@ TEST_CASE("a frame-set stage reads the past and the models, as an eye stage does
 }
 
 TEST_CASE("a profile's frame-set stages are a list of names") {
-  Json p = {{"openiris2_profile", 2}, {"name", "x"}, {"pipeline", {{"frameset", {"face.mediapipe"}}}}};
+  Json p = {{"openiris2_profile", 3}, {"name", "x"}, {"pipeline", {{"frameset", {"webcam.face.mediapipe"}}}}};
   REQUIRE(validate_profile(p).empty());
-  p["pipeline"]["frameset"] = "face.mediapipe";
+  p["pipeline"]["frameset"] = "webcam.face.mediapipe";
   REQUIRE_FALSE(validate_profile(p).empty());
   p["pipeline"] = {{"pupil", Json::array()}};
   REQUIRE_FALSE(validate_profile(p).empty());
@@ -177,7 +178,6 @@ TEST_CASE("a camera that sees the face gives the views its frame-set steps give"
   struct Gives : FrameSetStage {
     ViewsGiven given;
     explicit Gives(ViewsGiven g) : given(g) {}
-    [[nodiscard]] std::string name() const override { return given == ViewsGiven::EachEye ? "test.each_eye" : "test.both_eyes"; }
     [[nodiscard]] ViewsGiven views_given() const override { return given; }
     void declare(Declarations& d) override {
       d.describe("Gives views", "For tests", "For a test.", "");
@@ -188,8 +188,9 @@ TEST_CASE("a camera that sees the face gives the views its frame-set steps give"
     void process(FrameSetContext&) override {}
   };
   static const bool registered = [] {
-    FrameSetStageRegistry::instance().add({"test.each_eye", "", [] { return std::make_unique<Gives>(ViewsGiven::EachEye); }});
-    FrameSetStageRegistry::instance().add({"test.both_eyes", "", [] { return std::make_unique<Gives>(ViewsGiven::BothEyes); }});
+    declare_test_family();
+    FrameSetStageRegistry::instance().add({"test", "each_eye", "", [] { return std::make_unique<Gives>(ViewsGiven::EachEye); }});
+    FrameSetStageRegistry::instance().add({"test", "both_eyes", "", [] { return std::make_unique<Gives>(ViewsGiven::BothEyes); }});
     return true;
   }();
   (void)registered;
@@ -197,7 +198,7 @@ TEST_CASE("a camera that sees the face gives the views its frame-set steps give"
   REQUIRE(t.settings().set("rig.camera0.sees", std::string("face")).empty());
   REQUIRE(t.settings().set("rig.camera1.sees", std::string("nothing")).empty());
   REQUIRE(t.views().empty());
-  t.commands().invoke("pipeline.set", {{"frameset", {"test.each_eye"}}});
+  t.commands().invoke("pipeline.set", {{"frameset", {"oi.test.each_eye"}}});
   auto v = t.views();
   REQUIRE(v.size() == 2);
   REQUIRE((v[0].camera == 0 && v[0].eye == Eye::Left && !v[0].both));
@@ -205,7 +206,7 @@ TEST_CASE("a camera that sees the face gives the views its frame-set steps give"
   REQUIRE(v[0].region.empty());  // the step finds the eyes in every frame
   // One image of both eyes: no eye image, so no eye steps, nor what reads theirs (as the SaccadeJS
   // profile has none).
-  t.commands().invoke("pipeline.set", {{"frameset", {"test.both_eyes"}}, {"eye", nlohmann::json::array()}});
+  t.commands().invoke("pipeline.set", {{"frameset", {"oi.test.both_eyes"}}, {"eye", nlohmann::json::array()}});
   t.commands().invoke("calibration.set", {{"steps", nlohmann::json::array()}});
   t.set_analysis(nlohmann::json::array());
   v = t.views();

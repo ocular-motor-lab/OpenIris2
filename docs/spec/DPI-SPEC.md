@@ -67,17 +67,17 @@ they run:
 
 | Step | Ryan's step | Requires (can use) | Provides |
 |---|---|---|---|
-| `pupil.centroid.approx` (the core's) | 2. rough center | — | `oi/pupil_approx/center`, `oi/pupil_approx/size` |
-| **`glints.blob`** (the core's) | 4. P1 | (`oi/pupil_approx/center`) | `oi/glints` (P1, the first; `glints_center` is P1) |
-| `pupil.centroid` (the core's) | 3. pupil fit | (`oi/pupil_approx/center`, `oi/pupil_approx/size`) | `oi/pupil/center`, `oi/pupil/size`, `oi/pupil/ellipse`, `oi/pupil/contour` |
-| **`dpi.p4`** | 5. P4 | `oi/glints` (P1: `glints_center`), `oi/pupil/center`, `oi/pupil/size` (`oi/pupil/ellipse`) | **`dpi/p4`**, **`dpi/p4_predicted`**, **`dpi/p4_p1`** |
+| `oi.pupil_approx.blob` (the core's) | 2. rough center | — | `oi/pupil_approx/center`, `oi/pupil_approx/size` |
+| **`oi.glints.blob`** (the core's) | 4. P1 | (`oi/pupil_approx/center`) | `oi/glints` (P1, the first; `glints_center` is P1) |
+| `oi.pupil.centroid` (the core's) | 3. pupil fit | (`oi/pupil_approx/center`, `oi/pupil_approx/size`) | `oi/pupil/center`, `oi/pupil/size`, `oi/pupil/ellipse`, `oi/pupil/contour` |
+| **`dpi.p4.blob`** | 5. P4 | `oi/glints` (P1: `glints_center`), `oi/pupil/center`, `oi/pupil/size` (`oi/pupil/ellipse`) | **`dpi/p4`**, **`dpi/p4_predicted`**, **`dpi/p4_p1`** |
 
 - **The rough center** is the existing first-pass stage: the same idea (centroid of dark pixels on
   a coarse grid), and it shares the pupil threshold.
-- **P1 is a glint,** found by the core's `glints.blob` (Ryan's P1 method, see 7), before the refined pupil (neither reads the other, so the profile's
+- **P1 is a glint,** found by the core's `oi.glints.blob` (Ryan's P1 method, see 7), before the refined pupil (neither reads the other, so the profile's
   order decides). It searches around where the rig's light puts it, or around the rough pupil center instead of the fitted one
   (7). It is the first of `oi/glints` (all its glints are P1s), so everything that knows glints works with no change: the app draws it, and
-  a pupil-to-glint calibration can use it. `dpi.p4`, `dpi.center` and `gaze.dpi` read it as the center of the glints' pattern
+  a pupil-to-glint calibration can use it. `dpi.p4.blob`, `dpi.eye.center` and `dpi.gaze.model_fit` read it as the center of the glints' pattern
   (`glints_center`; with the one light a DPI rig has, that light's reflection). [D290](../decisions/290-one-glint-detector-p1-is-the.md)
 - **The pupil** is the core's pupil step, with Ryan's idea in it: the pupil is convex, so a ray to
   its edge that stops well inside the convex hull of the others met a reflection over the pupil,
@@ -101,7 +101,7 @@ Definitions in [plugins/dpi/outputs/dpi/](../../plugins/dpi/outputs/dpi/), gener
 plugin (`dpi/outputs.hpp`: `oi::out::dpi::P4`, `P4Predicted` and `P4P1`) and registered when its module
 loads; recordings and calibration records carry them, so they read without the plugin
 ([PLUGINS-SPEC 18.10](PLUGINS-SPEC.md#1810-output-definitions-load-with-their-module)). All per
-view, in image pixels. `gaze.dpi` gives the eye model's own model, `oi/model/eye` (9).
+view, in image pixels. `dpi.gaze.model_fit` gives the eye model's own model, `oi/model/eye` (9).
 
 | ID | Fields | Status |
 |---|---|---|
@@ -126,17 +126,17 @@ every view's scale). **Subject** settings are per eye and shown in the Eyes tab;
 
 | Setting | Ryan's | Default | Role | Used by |
 |---|---|---|---|---|
-| `pipeline.pupil.threshold` | PupilThreshold | 60 (profile: 30) | subject | approx, `pupil.centroid` (the pupil's only: P4 has its own, below) |
-| `pipeline.glints.threshold` | P1Threshold | 230 (profile: 245) | subject | `glints.blob` (P1) |
-| `pipeline.glints.blob.*` (`blur`, `min_diameter`, `max_diameter`, `max_count`, `pick`, `search`, `search_radius`) | P1MinDiameter… | as [plugins.md](../plugins.md#glintsblob) | subject: size, search radius | `glints.blob`: Ryan's P1 settings, the core's (7); DPI's profiles: `max_count` 1, `search` model; the real rig's: `blur` 2, as Ryan's (the core's is 0) |
-| `pipeline.dpi.p4.threshold` | (new) | 20 gray level | subject, per eye (zoom on P4) | `dpi.p4`: P4's level, gray levels above the average of the smoothed pupil pixels it is searched in, worked out every frame (7) |
-| `pipeline.dpi.blur` | BlurRadius | 2 px | advanced | `dpi.p4` (P1's is `pipeline.glints.blob.blur`) |
-| `pipeline.dpi.p4.min_diameter` | P4MinDiameter | 0.02235 mm | advanced | `dpi.p4` |
-| `pipeline.dpi.p4.max_diameter` | (new) | 0 (none) | advanced | `dpi.p4`: a wider spot (P3) isn't P4 (7) |
-| `pipeline.dpi.p4.edge_margin` | PupilMaskErodeRadius | 0.1341 mm | advanced | `dpi.p4` |
-| `pipeline.dpi.p4.p1_exclusion` | (P1RoiRadius) | 1.788 mm | advanced | `dpi.p4` |
-| `pipeline.dpi.p4.search` | (new) | model (synthetic profile: anywhere) | advanced | `dpi.p4`: where P4 is looked for, the core's search as P1's: around where P1 and the pupil put it (`model`), around the pupil, or anywhere in the pupil (7) |
-| `pipeline.dpi.p4.search_radius` | (new) | 1.5 mm | subject, per eye | `dpi.p4`: P4 is searched this close to where P1 and the pupil put it (or to the pupil), in mm at the eye; the same setting as P1's (7) |
+| `pipeline.pupil.threshold` | PupilThreshold | 60 (profile: 30) | subject | approx, `oi.pupil.centroid` (the pupil's only: P4 has its own, below) |
+| `pipeline.glints.threshold` | P1Threshold | 230 (profile: 245) | subject | `oi.glints.blob` (P1) |
+| `pipeline.glints.blob.*` (`blur`, `min_diameter`, `max_diameter`, `max_count`, `pick`, `search`, `search_radius`) | P1MinDiameter… | as [plugins.md](../plugins.md#oiglintsblob) | subject: size, search radius | `oi.glints.blob`: Ryan's P1 settings, the core's (7); DPI's profiles: `max_count` 1, `search` model; the real rig's: `blur` 2, as Ryan's (the core's is 0) |
+| `pipeline.dpi.p4.blob.threshold` | (new) | 20 gray level | subject, per eye (zoom on P4) | `dpi.p4.blob`: P4's level, gray levels above the average of the smoothed pupil pixels it is searched in, worked out every frame (7) |
+| `pipeline.dpi.p4.blob.blur` | BlurRadius | 2 px | advanced | `dpi.p4.blob` (P1's is `pipeline.glints.blob.blur`) |
+| `pipeline.dpi.p4.blob.min_diameter` | P4MinDiameter | 0.02235 mm | advanced | `dpi.p4.blob` |
+| `pipeline.dpi.p4.blob.max_diameter` | (new) | 0 (none) | advanced | `dpi.p4.blob`: a wider spot (P3) isn't P4 (7) |
+| `pipeline.dpi.p4.blob.edge_margin` | PupilMaskErodeRadius | 0.1341 mm | advanced | `dpi.p4.blob` |
+| `pipeline.dpi.p4.blob.p1_exclusion` | (P1RoiRadius) | 1.788 mm | advanced | `dpi.p4.blob` |
+| `pipeline.dpi.p4.blob.search` | (new) | model (synthetic profile: anywhere) | advanced | `dpi.p4.blob`: where P4 is looked for, the core's search as P1's: around where P1 and the pupil put it (`model`), around the pupil, or anywhere in the pupil (7) |
+| `pipeline.dpi.p4.blob.search_radius` | (new) | 1.5 mm | subject, per eye | `dpi.p4.blob`: P4 is searched this close to where P1 and the pupil put it (or to the pupil), in mm at the eye; the same setting as P1's (7) |
 
 The pupil threshold is the pupil's alone (in Ryan's plugin it is also P4's background level; 7 says why P4 has a level of its own). **The default of the P4
 threshold, 20, is for the rendered DPI eyes** (the realistic profile's pupil averages about 10 gray, so P4's level is about 30)
@@ -157,11 +157,11 @@ module and are listed with the built-in profiles while it's on
 - **Source:** Teledyne cameras (Spinnaker), 500 Hz, one camera per eye (Ryan's "Spinnaker Dual
   Camera"). Which camera is which eye: `source.spinnaker.camera0.serial` and `camera1.serial`
   (empty: the order Spinnaker lists them); set them and save the profile under your own name.
-- **Pipeline:** `head.fixed` before the eyes; `pupil.centroid.approx` → `glints.blob` → `pupil.centroid` →
-  `dpi.p4`. The slip's steps (`dpi.center`, `head.slip`, the slip estimator) are there to add, off by default.
+- **Pipeline:** `oi.head.fixed` before the eyes; `oi.pupil_approx.blob` → `oi.glints.blob` → `oi.pupil.centroid` →
+  `dpi.p4.blob`. The slip's steps (`dpi.eye.center`, `oi.head.slip`, the slip estimator) are there to add, off by default.
 - **Settings:** Ryan's defaults (pupil threshold 30, P1 threshold 245, the rest as in 5). P4's threshold is left at its default (20 above the pupil's average),
   not checked on real images.
-- **Calibration:** `gaze.dpi`: the 3D eye model with P1 and P4 (9), 9 targets at ±8°; no correction
+- **Calibration:** `dpi.gaze.model_fit`: the 3D eye model with P1 and P4 (9), 9 targets at ±8°; no correction
   unless chosen (PLUGINS-SPEC 8.5).
 - **Monitor:** P4 − P1 (`dpi/p4_p1`) and the pupil.
 
@@ -186,7 +186,7 @@ Search radius 110 px (P1's, without the light). P3 stays as
 bright as P4 and wanders across the pupil with the gaze, closer to P1 than P4 on some frames and
 farther on others, so no P1 exclusion separates them; it's wider than P4 (about 10 px against 5), so P4's maximum
 width (7 px) sets it aside, and the exclusion (20 px) only covers P1 and P2. Calibration:
-`gaze.dpi`, as the rig's.
+`dpi.gaze.model_fit`, as the rig's.
 
 ## 7. Differences from Ryan's plugin
 
@@ -196,8 +196,8 @@ P4 needs P1.
 Changed, on purpose:
 
 - **Split into stages** (3), each reading the others through outputs.
-- **P1 is the core's glint detector.** Its method is Ryan's P1 method, kept whole in `glints.blob` and
-  generalized to every light's glint ([plugins.md](../plugins.md#glintsblob), PLUGINS-SPEC 8.5.3); P1 has no outputs of its own ([D290](../decisions/290-one-glint-detector-p1-is-the.md)).
+- **P1 is the core's glint detector.** Its method is Ryan's P1 method, kept whole in `oi.glints.blob` and
+  generalized to every light's glint ([plugins.md](../plugins.md#oiglintsblob), PLUGINS-SPEC 8.5.3); P1 has no outputs of its own ([D290](../decisions/290-one-glint-detector-p1-is-the.md)).
   What differs from Ryan's:
   - **Searched where the rig's light puts it** (`pipeline.glints.blob.search` = `model`; DPI's profiles say so; the core's own default is `pupil`), not
     around the pupil: the eye model predicts the reflection of each of the rig's lights on the cornea (`eye_glint`, the law of reflection toward the
@@ -226,7 +226,7 @@ Changed, on purpose:
     searched part of the pupil), not a square of half-width `P4RoiRadius` (15 px) around it, so a P3 or a stray bright pixel nearby that isn't joined to it doesn't
     count; a P3 that is joined makes a spot wider than `max_diameter` and is set aside. On the rendered eyes P4 is within 0.06 px of the truth, P1 within 0.15.
     [D292](../decisions/292-no-measuring-radii-a-glint-and.md)
-- **The pupil is the core's** (`pupil.centroid`), with his idea in it: the convex
+- **The pupil is the core's** (`oi.pupil.centroid`), with his idea in it: the convex
   hull, here of the rays' ends, sets aside a ray stopped by a reflection over the pupil (more than
   1 px, or 3 % of the radius, inside the hull of the others), and the edge behind it is unseen. The
   rays start inside what's seen of the pupil and stop at its edge, so a dark patch beyond it can't
@@ -247,12 +247,12 @@ Changed, on purpose:
   its halo with it; the price is
   that a P4 within about the smoothing of the edge joins it and is left out, where the edge margin
   would cut it anyway. [D481](../decisions/481-p4-must-lie-inside-the-pupil.md)
-- **P4 has its own level, relative to the pupil's brightness** (`pipeline.dpi.p4.threshold`). Ryan's P4 reads the pupil threshold as its background level: one number for two
+- **P4 has its own level, relative to the pupil's brightness** (`pipeline.dpi.p4.blob.threshold`). Ryan's P4 reads the pupil threshold as its background level: one number for two
   jobs. The pupil threshold is tuned for the pupil's edge (between the pupil and the iris), so P4's level would move whenever the pupil's brightness moved (the room's light,
   the exposure, the gain). P4's level is the mean of the smoothed image over the pixels P4 is searched in (the pupil shrunk by the edge margin, P1's disk left
   out: the same pixels `kSearched` marks), worked out every frame, plus the setting, in gray levels above it. An offset, not a ratio, and the mean, not the median.
   The level is P4's background everywhere: nothing above it, no P4; the spot is the pixels above it joined to the brightest; the
-  centroid and second-moment weights are the brightness above it. `pipeline.pupil.threshold` is the pupil's alone, and `dpi.p4` doesn't declare it.
+  centroid and second-moment weights are the brightness above it. `pipeline.pupil.threshold` is the pupil's alone, and `dpi.p4.blob` doesn't declare it.
   **The default, 20, is for the rendered DPI eyes**, whose pupil averages about 10 gray (the realistic profile at 0.4 ms), so P4's level there is about 30; on the
   rendered goggles (pupil about 29 gray) it is about 49. **Real DPI
   images haven't been checked**: none exist yet (8). The mean includes P4's own pixels, a spot of a few pixels in a pupil of thousands, which moves it by a
@@ -263,10 +263,10 @@ Changed, on purpose:
   one of its own. Why no P4 was found is the status (`no_pupil` without a pupil, `failed` without P1 or a spot): there is no label of the reason (D520). On the realistic and the basic
   profiles P4 is found on every frame of runs of 12 to 90 s (the P3 set aside first on a few), so none of these shows there unless a setting is moved. The test with the pupil at 5 to 100 gray levels (`test_dpi.cpp`) finds the same
   P4 within 0.1 px at each. [D294](../decisions/294-p4-has-its-own-level-relative.md), [D295](../decisions/295-p4-a-resampled-centroid-three-tries.md)
-- **P4 is searched where it should be** (`pipeline.dpi.p4.search_radius`, 1.5 mm, with P1's search: `search` model, pupil or anywhere, the size in mm), not
+- **P4 is searched where it should be** (`pipeline.dpi.p4.blob.search_radius`, 1.5 mm, with P1's search: `search` model, pupil or anywhere, the size in mm), not
   anywhere in the pupil: P4 is dim, and anything brighter in the pupil would be taken for it. In a
   typical eye (Le Grand's, as the rendered eyes trace it), P4 − P1 turns on a sphere of 6.4 mm as
-  the pupil turns on its own 10.4 mm (`gaze.dpi`'s average eye, PLUGINS-SPEC 8.8), and moves 1.76
+  the pupil turns on its own 10.4 mm (`dpi.gaze.model_fit`'s average eye, PLUGINS-SPEC 8.8), and moves 1.76
   times P1's offset from where the cornea's center shows, the other way: P1 says where the light
   is, so the place (`dpi::p4_predicted`) needs from the rig only where the eye's center of rotation
   shows. The 6.4 mm and the 1.76 are worked out from the subject's eye's cornea and lens (`EyePopulation::purkinje`, PLUGINS-SPEC 8.5.4); a fit on the
@@ -280,13 +280,13 @@ Changed, on purpose:
   its eyes are drawn by their own rule, not traced). [D482](../decisions/482-p4-searched-where-it-should-be.md), [D285](../decisions/285-p4-looks-the-way-p1-and.md), [D273](../decisions/273-dpi-reads-the-populations-lens-p1.md)
 - **No pupil, no P4:** with no pupil found, P4 takes the pupil's status (`no_pupil`…). Ryan's
   searched the whole circle instead.
-- **No pupil, P1 anyway:** without a rough pupil center, P1 is searched in the whole eye region (`glints.blob`: search anywhere).
-- **P4 can have a maximum width** (`pipeline.dpi.p4.max_diameter`, 0 by default: none, as
+- **No pupil, P1 anyway:** without a rough pupil center, P1 is searched in the whole eye region (`oi.glints.blob`: search anywhere).
+- **P4 can have a maximum width** (`pipeline.dpi.p4.blob.max_diameter`, 0 by default: none, as
   Ryan's). Ryan's P4 is the brightest pixel in the pupil, and his wiki warns that anything brighter
   is taken for P4. P3, the reflection from the front of the lens, is larger than P4: with a maximum
   width, a brightest spot wider than it is set aside and the next brightest tried (up to three
   tries in all, with those reaching outside the pupil: a pupil has two or three bright patches). On the rendered eyes, where P3 is as bright as P4, this is what makes P4 reliable:
-  without the 7 px limit, P3 is the brightest spot in the search circle on some frames and is taken for P4, and with it `gaze.dpi`'s calibration from P1 and P4 on the
+  without the 7 px limit, P3 is the brightest spot in the search circle on some frames and is taken for P4, and with it `dpi.gaze.model_fit`'s calibration from P1 and P4 on the
   realistic profile is 0.12° at the targets (max 0.24°). What could replace it (the spot nearest where
   P4 should be, not the brightest; a narrower search circle) is not decided. [D295](../decisions/295-p4-a-resampled-centroid-three-tries.md)
 - **P4's position is measured on a resampled image.** Measured on the pixel grid, the centroid of a spot a few pixels across is pulled toward the pixel centers by an amount that depends on where the
@@ -351,7 +351,7 @@ image, before any calibration: the default eye model): P1 within 0.65 px, its pl
 0.25 mm; P4 within 0.1 px, its place within 0.03 mm. On the DPI camera, fixed to the world, through
 the tracker with its profile and the eyes looking around: P1's place within 0.03 mm, P4's within
 0.09 mm.
-With the eye model calibrated by one target, `head.fixed` and `head.slip` (with `dpi.center`), the head
+With the eye model calibrated by one target, `oi.head.fixed` and `oi.head.slip` (with `dpi.eye.center`), the head
 drifting 1.5 mm left and 1 mm down after it: the slip within 0.01 mm, P1's place within 0.02 mm and
 P4's within 0.07 mm (without the slip step, 0.80 and 0.31 mm off).
 Where P1, the pupil and the globe put P4, over 1,088 reflections (the goggles' four light layouts
@@ -371,7 +371,7 @@ To check on a real rig:
 4. **Failure cases:** P4 near the pupil edge (set aside when its spot reaches outside it, 7),
    P1 crossing the pupil edge, eyelashes in the search
    circle, P1 and P4 overlapping (looking along the illuminator's axis).
-5. **Calibration:** the three DPI profiles use `gaze.dpi`, this plugin's calibration: the 3D eye
+5. **Calibration:** the three DPI profiles use `dpi.gaze.model_fit`, this plugin's calibration: the 3D eye
    model with P1 and P4 (9). Real
    data will tell whether the linear correction is enough and how far P4 stays visible. Ryan's
    calibrates outside the tracker.
@@ -381,11 +381,11 @@ To check on a real rig:
 
 *Not built.*
 
-- **`gaze.dpi` is the 3D eye model with a signal of its own.** The core's eye model
-  (`gaze.eye_model`, the pupil and pupil-CR calibration) has a hook: a signal
+- **`dpi.gaze.model_fit` is the 3D eye model with a signal of its own.** The core's eye model
+  (`oi.gaze.model_fit`, the pupil and pupil-CR calibration) has a hook: a signal
   a plugin adds (its inputs, its fit, gaze from it; `EyeModelSignal`: declare, read, fit, gaze, and
   center for `center_seen_px`; PLUGINS-SPEC 8.8.2).
-  `gaze.dpi` is the eye model with the DPI signal, so it has everything the eye model has and will
+  `dpi.gaze.model_fit` is the eye model with the DPI signal, so it has everything the eye model has and will
   have: placing by hand, one target, the grid and its correction, the globe, the head and the slip.
   P1 and P4 stay the plugin's. [D483](../decisions/483-dpi-gaze-from-the-eye-model.md)
 - **The pupil stays required:** it places the globe (its place and scale) and kappa, as in every
@@ -403,10 +403,10 @@ To check on a real rig:
 - **The slip from P1 and P4,** not the glint and the pupil (whose center drifts with its size): a dpi
   step gives the eye's center (`oi/eye/center`) from 1.88 P1 − 0.88 P4 (P1 − (5.7 / 6.5)(P4 − P1): in
   a typical eye P1 moves 5.7 mm × sin θ as the eye turns, P4 12.2 mm, and that mix doesn't move).
-  `head.slip` reads it, in place of the center it works out itself from the pupil and the glint; a DPI variant
+  `oi.head.slip` reads it, in place of the center it works out itself from the pupil and the glint; a DPI variant
   of the slip estimator, one box for a DPI rig, waits for the glint work. [D293](../decisions/293-one-box-for-the-slip-the.md)
-- **The DPI profiles** get `head.fixed` (the DPI camera is on the world). The slip's steps (the dpi
-  eye-center step and `head.slip`) are there to add, off by default. [D484](../decisions/484-dpi-slip-steps-off-by-default.md)
+- **The DPI profiles** get `oi.head.fixed` (the DPI camera is on the world). The slip's steps (the dpi
+  eye-center step and `oi.head.slip`) are there to add, off by default. [D484](../decisions/484-dpi-slip-steps-off-by-default.md)
 - **Later:** a calibration of the dynamics that estimates what isn't seen on a frame.
 
 On the rendered DPI eyes:
@@ -418,7 +418,7 @@ On the rendered DPI eyes:
   correction 0.21° and 0.23°, the regression 0.23° and 0.26°: the model alone matches the
   regression inside and does best beyond, so no correction by default.
 - **The head drifting** 1.5 mm left and 1 mm down after one target, with the slip's steps added: the
-  slip (from `dpi.center`) within 0.01 mm, P1's predicted place within 0.02 mm, P4's within 0.07 mm,
+  slip (from `dpi.eye.center`) within 0.01 mm, P1's predicted place within 0.02 mm, P4's within 0.07 mm,
   gaze within 0.5° (one target, an average eye).
 - **Not built:** P1's weight's prior as a setting; a nonlinear function of P1 and P4; a
   calibration of the dynamics.
@@ -429,7 +429,7 @@ On the rendered DPI eyes:
 3. The interface: drawing P4 and its search regions (see the hand-over notes for the UI session).
    *Partly answered:* steps declare their overlays
    ([PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-component-can-declare)): the pupil step draws its
-   outline and center, `glints.blob` and `dpi.p4` their spots in every view.
+   outline and center, `oi.glints.blob` and `dpi.p4.blob` their spots in every view.
    [D11](../decisions/011-each-plugin-provides-an-overlay-as.md)
    **[open]** Drawing the search regions (P1's square, P4's area inside the pupil): they aren't
    outputs, and a step's marks come only from its outputs.

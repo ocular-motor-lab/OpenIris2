@@ -27,29 +27,12 @@
 
 namespace oi {
 
-EyeParam<double> declare_glint_threshold(Settings& s) {
-  ParamDesc t;
-  t.path = "pipeline.glints.threshold";
-  t.label = "Glint threshold";
-  t.type = ParamType::Double;
-  t.default_value = 230.0;
-  t.min = 1;
-  t.max = 255;
-  t.units = "gray level";
-  t.help = "Pixels at least this bright can be glints.";
-  t.preview = Preview::tint_above();  // the pixels it selects
-  s.mark(t.path, Mark::Stable);  // promised (#62, docs/interfaces.md): its name, type and units only grow
-  return s.declare_per_eye_param<double>(std::move(t));
-}
-
 namespace {
 
 bool known(const Point& p) { return std::isfinite(p.x) && std::isfinite(p.y); }
 
 class GlintBlobStage : public Stage {
  public:
-  [[nodiscard]] std::string name() const override { return "glints.blob"; }
-
   void declare(Declarations& d) override {
     d.describe("Glints (P1, the cornea's reflection)", "The reflections of the lights on the eye, P1 for DPI",
                "Finds the bright reflections of the lights on the eye, near the pupil: the corneal reflections (P1), for the pupil-to-glint vector, the slip, and DPI.",
@@ -65,7 +48,7 @@ class GlintBlobStage : public Stage {
                "of the most light there, the largest, or all of them (their centroid, as Ryan's plugin does). The pattern's center, for a step that wants one point, "
                "is the mean of the labeled glints, else the first (with one light, its one reflection's center).");
     Settings& s = d.settings();
-    threshold_ = declare_glint_threshold(s);
+    threshold_ = shared_eye_setting<double>(s, "glints", "threshold");  // the family's (families.hpp)
     blur_ = Param<int>{s.declare_int(d.prefix() + "blur", 0, 0, kMaxBlur, "px",
                                      "Smoothing before the threshold: the radius of a binomial kernel (about a Gaussian of σ = √(radius / 2) px). 0: none (a small glint is a few pixels; smoothing "
                                      "takes its peak below the threshold). Ryan's plugin smooths by 2, as DPI's real rig does.")};
@@ -88,7 +71,7 @@ class GlintBlobStage : public Stage {
     // Each glint a ring its size; the ones the model's arrangement fits, and the first, labeled P1 (the others are bright spots the masks read).
     d.overlay({.kind = OverlayMark::Kind::Spot, .output = "oi/glints", .field = "glints.position", .size = "glints.size",
                .color = 0xA855F7E6u, .missing = "No glint"});  // violet: yellow barely showed on a bright glint (the PI)
-    // Where the eye model puts each light's glint, and the search round it: the marks P4 draws for where it should be and its search (dpi.p4), the same alphas, from no
+    // Where the eye model puts each light's glint, and the search round it: the marks P4 draws for where it should be and its search (dpi.p4.blob), the same alphas, from no
     // output (the interface works them out, as it does the eye model's).
     d.overlay({.kind = OverlayMark::Kind::Lights, .output = "oi/glints", .field = "glints.position", .color = 0xA855F799u, .model = "oi/model/eye",
                .radius = d.prefix() + "search_radius", .mode = d.prefix() + "search"});
@@ -300,7 +283,7 @@ class GlintBlobStage : public Stage {
 }  // namespace
 
 void register_glint_stages() {
-  StageRegistry::instance().add({"glints.blob", "The glints: the bright reflections of the lights on the eye (P1), found with Ryan Ressmeyer's method.",
+  StageRegistry::instance().add({"glints", "blob", "The glints: the bright reflections of the lights on the eye (P1), found with Ryan Ressmeyer's method.",
                                  [] { return std::make_unique<GlintBlobStage>(); }});
 }
 

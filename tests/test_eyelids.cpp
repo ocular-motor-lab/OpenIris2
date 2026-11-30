@@ -1,4 +1,4 @@
-// The eyelids for infrared cameras (PLUGINS-SPEC 24): eyelids.edges on the old OpenIris's sample
+// The eyelids for infrared cameras (PLUGINS-SPEC 24): oi.eyelids.edges on the old OpenIris's sample
 // videos (both eyes, 100 Hz, one blink), the numbers its prototype reached (24.6) as the bar.
 // OPENIRIS_TEST_EYELIDS_CSV=<file> also writes every frame's lids there, to look at.
 #include <catch2/catch_test_macros.hpp>
@@ -19,6 +19,7 @@
 #include "openiris/eye_model.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/video_source.hpp"
+#include "test_family.hpp"
 
 using namespace oi;
 
@@ -60,13 +61,13 @@ EyeNumbers numbers(const std::vector<Row>& rows, int eye) {
 
 }  // namespace
 
-TEST_CASE("eyelids.edges on the sample videos: both lids found through the eye's movements and a blink", "[slow]") {
+TEST_CASE("oi.eyelids.edges on the sample videos: both lids found through the eye's movements and a blink", "[slow]") {
   const auto files = find_sample_videos();
   if (!video_files_supported() || files.size() < 2) SKIP("needs OpenCV and the sample videos");
   Tracker t;
   REQUIRE(t.load_profile("Demo video").empty());
   t.use_source(make_video_source(files, false));  // played once, every frame
-  t.add_step("eyelids.edges");
+  t.add_step("oi.eyelids.edges");
   REQUIRE(t.plugin_problems().empty());
   std::mutex m;
   std::vector<Row> rows;
@@ -115,12 +116,11 @@ TEST_CASE("eyelids.edges on the sample videos: both lids found through the eye's
 }
 
 namespace {
-/// eyelids.edges itself, its process() timed by the thread's CPU clock (not the wall's: other
+/// oi.eyelids.edges itself, its process() timed by the thread's CPU clock (not the wall's: other
 /// programs don't count).
 class TimedEyelids : public Stage {
  public:
-  TimedEyelids() : inner_(StageRegistry::instance().create("eyelids.edges")) {}
-  [[nodiscard]] std::string name() const override { return "test.timed_eyelids"; }
+  TimedEyelids() : inner_(StageRegistry::instance().create("oi.eyelids.edges")) {}
   void declare(Declarations& d) override { inner_->declare(d); }
   void reset() override { inner_->reset(); }
   void process(ViewContext& v) override {
@@ -156,18 +156,19 @@ class TimedEyelids : public Stage {
 };
 }  // namespace
 
-TEST_CASE("eyelids.edges: what it costs per frame and view, on the sample videos", "[.timing]") {
+TEST_CASE("oi.eyelids.edges: what it costs per frame and view, on the sample videos", "[.timing]") {
   // Not run by default: the step's CPU time per frame and view.
   const auto files = find_sample_videos();
   if (!video_files_supported() || files.size() < 2) SKIP("needs OpenCV and the sample videos");
-  if (!StageRegistry::instance().create("test.timed_eyelids")) {
-    StageRegistry::instance().add({"test.timed_eyelids", "", [] { return std::make_unique<TimedEyelids>(); }});
+  if (!StageRegistry::instance().create("oi.test.timed_eyelids")) {
+    declare_test_family();
+    StageRegistry::instance().add({"test", "timed_eyelids", "", [] { return std::make_unique<TimedEyelids>(); }});
   }
   TimedEyelids::clear();
   Tracker t;
   REQUIRE(t.load_profile("Demo video").empty());
   t.use_source(make_video_source(files, false));
-  t.add_step("test.timed_eyelids");
+  t.add_step("oi.test.timed_eyelids");
   REQUIRE(t.plugin_problems().empty());
   t.start(Pacing::AsFastAsPossible);
   REQUIRE(t.wait_until_finished(120.0));
@@ -175,7 +176,7 @@ TEST_CASE("eyelids.edges: what it costs per frame and view, on the sample videos
   auto us = TimedEyelids::times();
   REQUIRE(!us.empty());
   std::sort(us.begin(), us.end());
-  WARN("eyelids.edges, CPU time per frame and view: median " << us[us.size() / 2] << " us, 99th percentile "
+  WARN("oi.eyelids.edges, CPU time per frame and view: median " << us[us.size() / 2] << " us, 99th percentile "
                                                              << us[us.size() * 99 / 100] << " us, over " << us.size());
 }
 
@@ -183,14 +184,14 @@ TEST_CASE("eyelids.edges: what it costs per frame and view, on the sample videos
 // The sample videos' eye models (PLUGINS-SPEC 24.10, decision 5): the Demo video profile loads
 // them, fitted by the iris from the eyes' own movements (tests/test_iris_fit.cpp, [.sample-eye-models]).
 
-TEST_CASE("eyelids.edges on the sample videos, on their eye models: the lids through the corners, in degrees", "[slow]") {
+TEST_CASE("oi.eyelids.edges on the sample videos, on their eye models: the lids through the corners, in degrees", "[slow]") {
   const auto files = find_sample_videos();
   if (!video_files_supported() || files.size() < 2) SKIP("needs OpenCV and the sample videos");
   Tracker t;
   REQUIRE(t.load_profile("Demo video").empty());  // with the eye models
   REQUIRE(t.models().get("oi/model/eye"));
   t.use_source(make_video_source(files, false));  // played once, every frame
-  t.add_step("eyelids.edges");
+  t.add_step("oi.eyelids.edges");
   REQUIRE(t.plugin_problems().empty());
   struct Globe : Row {
     double upper_deg[2] = {kNaN, kNaN};
@@ -272,19 +273,20 @@ TEST_CASE("eyelids.edges on the sample videos, on their eye models: the lids thr
   }
 }
 
-TEST_CASE("eyelids.edges: what it costs per frame and view on the eye model, on the sample videos", "[.timing]") {
+TEST_CASE("oi.eyelids.edges: what it costs per frame and view on the eye model, on the sample videos", "[.timing]") {
   // Not run by default: as above, with the sample videos' eye models (their corners placed); each
   // lid's fullness found over the first seconds, then the lids on the model.
   const auto files = find_sample_videos();
   if (!video_files_supported() || files.size() < 2) SKIP("needs OpenCV and the sample videos");
-  if (!StageRegistry::instance().create("test.timed_eyelids")) {
-    StageRegistry::instance().add({"test.timed_eyelids", "", [] { return std::make_unique<TimedEyelids>(); }});
+  if (!StageRegistry::instance().create("oi.test.timed_eyelids")) {
+    declare_test_family();
+    StageRegistry::instance().add({"test", "timed_eyelids", "", [] { return std::make_unique<TimedEyelids>(); }});
   }
   TimedEyelids::clear();
   Tracker t;
   REQUIRE(t.load_profile("Demo video").empty());
   t.use_source(make_video_source(files, false));
-  t.add_step("test.timed_eyelids");
+  t.add_step("oi.test.timed_eyelids");
   REQUIRE(t.plugin_problems().empty());
   REQUIRE(t.models().get("oi/model/eye"));  // the profile's
   t.start(Pacing::AsFastAsPossible);
@@ -295,7 +297,7 @@ TEST_CASE("eyelids.edges: what it costs per frame and view on the eye model, on 
   const std::vector<double> first(us.begin(), us.begin() + 600);  // both eyes' first 3 s: the fullness found
   std::vector<double> rest(us.begin() + 600, us.end());
   std::sort(rest.begin(), rest.end());
-  WARN("eyelids.edges on the eye model, CPU time per frame and view: median " << rest[rest.size() / 2]
+  WARN("oi.eyelids.edges on the eye model, CPU time per frame and view: median " << rest[rest.size() / 2]
        << " us, 99th percentile " << rest[rest.size() * 99 / 100] << " us; while each lid's fullness is found, the "
        << "largest " << *std::max_element(first.begin(), first.end()) << " us");
 }

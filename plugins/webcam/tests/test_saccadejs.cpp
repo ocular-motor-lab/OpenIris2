@@ -1,4 +1,4 @@
-// The webcam plugin's SaccadeJS part: SaccadeJS's eye network, and gaze.embedding on its numbers
+// The webcam plugin's SaccadeJS part: SaccadeJS's eye network, and webcam.gaze.model_fit on its numbers
 // (PLUGINS-SPEC 16), checked against SaccadeJS's own reference data (data/: from jspsych/saccadejs,
 // MIT; made with OpenCV in Python, the training pipeline's preprocessing), and end to end on a face
 // photo and synthetic embeddings. The plugin's pieces are linked into the tests; the stage and the
@@ -39,7 +39,7 @@ const fs::path kData = fs::path(OPENIRIS_SOURCE_DIR) / "plugins" / "webcam" / "t
 // The face stage (the webcam plugin's MediaPipe part) finds the landmarks the strip is cut from.
 bool face_stage_ready() {
   load_plugins();
-  if (!FrameSetStageRegistry::instance().create("face.mediapipe")) return false;
+  if (!FrameSetStageRegistry::instance().create("webcam.face.mediapipe")) return false;
   for (const auto& folder : model_folders()) {
     std::error_code ec;
     if (fs::exists(folder / "mediapipe" / "face_landmark.onnx", ec)) return true;
@@ -127,7 +127,7 @@ TEST_CASE("the strip is prepared exactly as SaccadeJS's training pipeline (its r
   REQUIRE_FALSE(saccadejs_strip_box(flat.data(), 10, W, H, left, top, right, bottom));
 }
 
-TEST_CASE("eyes.saccadejs turns a face photo into 128 numbers and a usability rating") {
+TEST_CASE("webcam.eyes.saccadejs turns a face photo into 128 numbers and a usability rating") {
   if (!face_stage_ready()) SKIP("no face stage: the webcam plugin or MediaPipe's models are missing");
   const fs::path shot = fs::path(OPENIRIS_SOURCE_DIR).parent_path() / "OpenIris/docs/images/user-manual/webcam-tracking.jpg";
   GrayImage full = read_gray_image(std::getenv("OPENIRIS_FACE_IMAGE") ? std::getenv("OPENIRIS_FACE_IMAGE") : shot.string());
@@ -152,15 +152,15 @@ TEST_CASE("eyes.saccadejs turns a face photo into 128 numbers and a usability ra
   set.set_views(std::vector<EyeRegion>{{.camera = 0, .both = true}});
 
   Settings settings;
-  auto face = FrameSetStageRegistry::instance().create("face.mediapipe");
-  auto eyes = FrameSetStageRegistry::instance().create("eyes.saccadejs");
+  auto face = FrameSetStageRegistry::instance().create("webcam.face.mediapipe");
+  auto eyes = FrameSetStageRegistry::instance().create("webcam.eyes.saccadejs");
   REQUIRE(face);
   REQUIRE(eyes);
   Declarations source(settings, "source.test.", "source", 0);  // the camera that sees the face
   (void)source.provide<out::FrameFace>();
-  Declarations fd(settings, "pipeline.face.mediapipe.", "face.mediapipe", 1);
+  Declarations fd(settings, "pipeline.webcam.face.mediapipe.", "webcam.face.mediapipe", 1);
   face->declare(fd);
-  Declarations ed(settings, "pipeline.eyes.saccadejs.", "eyes.saccadejs", 2);
+  Declarations ed(settings, "pipeline.webcam.eyes.saccadejs.", "webcam.eyes.saccadejs", 2);
   eyes->declare(ed);
   REQUIRE(eyes->views_given() == ViewsGiven::BothEyes);
   const auto layout = SampleLayout::build({source.take(), fd.take(), ed.take()}, {});
@@ -196,7 +196,7 @@ TEST_CASE("eyes.saccadejs turns a face photo into 128 numbers and a usability ra
   // The network's file is noted, matched to its published release.
   bool noted = false;
   for (const auto& m : model_files()) {
-    if (m.component == "eyes.saccadejs") {
+    if (m.component == "webcam.eyes.saccadejs") {
       noted = true;
       REQUIRE(m.version == "1.0.0");
       REQUIRE(m.sha256.rfind("5a1a111e", 0) == 0);
@@ -213,15 +213,15 @@ TEST_CASE("eyes.saccadejs turns a face photo into 128 numbers and a usability ra
   REQUIRE_FALSE(empty->read<out::EyesEmbedding>().good());
 }
 
-TEST_CASE("gaze.embedding learns a map from embeddings to the screen, checked on targets left out") {
+TEST_CASE("webcam.gaze.model_fit learns a map from embeddings to the screen, checked on targets left out") {
   load_plugins();
   Settings settings;
   // A stand-in for the network: it provides the embedding.
-  Declarations net(settings, "pipeline.test.", "test.embedding", 0);
+  Declarations net(settings, "pipeline.test.", "oi.test.embedding", 0);
   const auto embedding = net.provide<out::EyesEmbedding>();
-  auto plugin = CalibrationRegistry::instance().create("gaze.embedding");
+  auto plugin = CalibrationRegistry::instance().create("webcam.gaze.model_fit");
   REQUIRE(plugin);
-  Declarations cd(settings, "calibration.gaze.embedding.", "gaze.embedding", 1);
+  Declarations cd(settings, "calibration.webcam.gaze.model_fit.", "webcam.gaze.model_fit", 1);
   plugin->declare(cd);
   const auto layout = SampleLayout::build({net.take(), cd.take()}, {Eye::Left, Eye::Right});
   // The Monitor plots it: a panel of the output, its point's two numbers (the webcam gaze profile
@@ -232,7 +232,7 @@ TEST_CASE("gaze.embedding learns a map from embeddings to the screen, checked on
   for (const auto& p : built_in_profiles()) {
     if (p.value("name", "") == "Webcam (SaccadeJS)") {
       shown = p["monitor"]["panels"][0] == "oi/gaze/conjugate_screen_point" &&
-              p["calibration"][0] == "gaze.embedding";
+              p["calibration"][0] == "webcam.gaze.model_fit";
     }
   }
   REQUIRE(shown);
@@ -292,10 +292,10 @@ TEST_CASE("gaze.embedding learns a map from embeddings to the screen, checked on
   REQUIRE(g->point.y == Approx(-25).margin(8));
 }
 
-TEST_CASE("gaze.embedding: one target needs a grid first (PLUGINS-SPEC 8.8)") {
+TEST_CASE("webcam.gaze.model_fit: one target needs a grid first (PLUGINS-SPEC 8.8)") {
   Tracker t;
   test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
-  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.embedding"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"webcam.gaze.model_fit"})}});
   const Json list = t.calibration_list();
   bool seen = false;
   for (const auto& p : list["calibrations"]) {

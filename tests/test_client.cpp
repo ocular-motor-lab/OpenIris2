@@ -90,14 +90,14 @@ TEST_CASE("client: queries are the commands' replies, fresh after a command and 
   CHECK_THROWS_AS(c.query("tracking.start"), std::invalid_argument);
 
   // A command through the client: the next query sees what it changed.
-  c.call("pipeline.remove", {{"step", "glints.blob"}});
+  c.call("pipeline.remove", {{"step", "oi.glints.blob"}});
   const auto after = c.query("pipeline.list");
   CHECK(after != list);
   CHECK(after->at("in_use") == e.tracker().pipeline_config());
   CHECK(after->at("in_use") != list->at("in_use"));
 
   // A change made elsewhere (a remote client, the tracker directly) shows after poll().
-  e.tracker().add_step("glints.blob");
+  e.tracker().add_step("oi.glints.blob");
   CHECK(c.query("pipeline.list") == after);
   c.poll();
   CHECK(c.query("pipeline.list")->at("in_use") == e.tracker().pipeline_config());
@@ -295,7 +295,7 @@ TEST_CASE("change notices: each change names what it changed") {
     heard.clear();
     return true;
   };
-  t.commands().invoke("pipeline.remove", {{"step", "glints.blob"}});
+  t.commands().invoke("pipeline.remove", {{"step", "oi.glints.blob"}});
   CHECK(heard_only({"steps", "profile"}));
   t.commands().invoke("settings.set", {{"path", "pipeline.pupil.threshold.left"}, {"value", 50.0}});
   CHECK(heard_only({"profile"}));
@@ -312,7 +312,7 @@ TEST_CASE("change notices: each change names what it changed") {
   t.commands().invoke("profile.load", {{"name", "Basic synthetic eyes, 1000 Hz"}});
   CHECK(heard_only({"profile", "steps", "source", "recording", "calibration"}));
   t.remove_change_listener(id);
-  t.commands().invoke("pipeline.remove", {{"step", "glints.blob"}});
+  t.commands().invoke("pipeline.remove", {{"step", "oi.glints.blob"}});
   CHECK(heard.empty());
 }
 
@@ -379,7 +379,7 @@ TEST_CASE("client: replies are kept until a change notice; the status is fresh e
   CHECK(c.query("components.describe") == components);  // no plugin turned on or off
   CHECK(c.query("pipeline.list") == list);        // nothing changed
   CHECK(c.query("status") != status);             // fetched again
-  e.tracker().remove_step("glints.blob");   // a change from elsewhere
+  e.tracker().remove_step("oi.glints.blob");   // a change from elsewhere
   CHECK(c.query("pipeline.list") == list);        // seen at the next poll
   c.poll();
   CHECK(c.query("pipeline.list") != list);
@@ -454,7 +454,7 @@ TEST_CASE("traces: the base columns, and the lines of a panel naming any output,
 
   // An output's rings, outlines and weights are drawings, not traces: torsion's panel is its angle
   // (no wedges, no 36-point rings), whatever the record list names.
-  t.commands().invoke("pipeline.add", {{"component", "torsion.iris"}});
+  t.commands().invoke("pipeline.add", {{"component", "oi.torsion.iris"}});
   t.set_monitor_panels({"oi/torsion/angle"});
   const Json torsion = t.panel_lines_json()["oi/torsion/angle"];
   REQUIRE(torsion.size() == 2);  // the angle of each eye

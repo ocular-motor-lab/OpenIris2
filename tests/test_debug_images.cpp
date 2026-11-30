@@ -1,5 +1,5 @@
 // Debug images (PLUGINS-SPEC 10): made only while debug mode is on and someone looks at one, on
-// this computer only; torsion.iris's iris as it reads it.
+// this computer only; oi.torsion.iris's iris as it reads it.
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -34,16 +34,16 @@ bool wait_for(const std::function<bool()>& done, double seconds) {
 TEST_CASE("debug images: made only while looked at, the newest handed out") {
   g_clock = 100;
   DebugImages board(&test_clock);
-  const int a = board.add(0, "torsion.iris", {.id = "gray", .title = "Gray"});
-  const int b = board.add(1, "torsion.iris", {.id = "gray", .title = "Gray"});
+  const int a = board.add(0, "oi.torsion.iris", {.id = "gray", .title = "Gray"});
+  const int b = board.add(1, "oi.torsion.iris", {.id = "gray", .title = "Gray"});
   REQUIRE(board.size() == 2);
 
   // Nobody looked: no buffer, nothing to see.
   CHECK(board.take(a) == nullptr);
   board.publish(a, 1);
-  CHECK(board.look(0, "torsion.iris", "gray") == nullptr);  // and now it's looked at
-  CHECK(board.look(0, "torsion.iris", "other") == nullptr);
-  CHECK(board.look(2, "torsion.iris", "gray") == nullptr);
+  CHECK(board.look(0, "oi.torsion.iris", "gray") == nullptr);  // and now it's looked at
+  CHECK(board.look(0, "oi.torsion.iris", "other") == nullptr);
+  CHECK(board.look(2, "oi.torsion.iris", "gray") == nullptr);
 
   // Looked at: a buffer each frame; only one the step made is shown.
   DebugImage* d = board.take(a);
@@ -52,14 +52,14 @@ TEST_CASE("debug images: made only while looked at, the newest handed out") {
   d->resize(4, 2);
   std::fill(d->pixels.begin(), d->pixels.end(), 1.0f);
   board.publish(a, 7);  // not made: not shown
-  CHECK(board.look(0, "torsion.iris", "gray") == nullptr);
+  CHECK(board.look(0, "oi.torsion.iris", "gray") == nullptr);
   d = board.take(a);
   REQUIRE(d);
   d->resize(4, 2);
   std::fill(d->pixels.begin(), d->pixels.end(), 2.0f);
   d->made = true;
   board.publish(a, 8);
-  const auto first = board.look(0, "torsion.iris", "gray");
+  const auto first = board.look(0, "oi.torsion.iris", "gray");
   REQUIRE(first);
   CHECK(first->frame_number == 8);
   CHECK(first->width == 4);
@@ -74,7 +74,7 @@ TEST_CASE("debug images: made only while looked at, the newest handed out") {
   d->made = true;
   board.publish(a, 9);
   CHECK(first->pixels[0] == 2.0f);
-  const auto second = board.look(0, "torsion.iris", "gray");
+  const auto second = board.look(0, "oi.torsion.iris", "gray");
   REQUIRE(second);
   CHECK(second->frame_number == 9);
   CHECK(second->serial > first->serial);
@@ -88,15 +88,15 @@ TEST_CASE("debug images: made only while looked at, the newest handed out") {
   CHECK(board.take(a) == nullptr);
 
   // Looked at again, then debug mode turned off: none from the next frame.
-  (void)board.look(0, "torsion.iris", "gray");
+  (void)board.look(0, "oi.torsion.iris", "gray");
   CHECK(board.take(a) != nullptr);
   board.publish(a, 11);
   board.forget();
   CHECK(board.take(a) == nullptr);
 }
 
-TEST_CASE("debug images: torsion.iris declares the iris as it reads it") {
-  const Json found = describe_components("torsion.iris");
+TEST_CASE("debug images: oi.torsion.iris declares the iris as it reads it") {
+  const Json found = describe_components("oi.torsion.iris");
   REQUIRE(found.size() == 1);
   REQUIRE(found[0].contains("debug_images"));
   const Json& images = found[0]["debug_images"];
@@ -127,7 +127,7 @@ TEST_CASE("debug images: debug mode is this computer's, not a profile's") {
   CHECK(std::get<bool>(t.settings().snapshot()->value(at)) == true);
 }
 
-// On the demo videos with their calibration (the Demo video profile): torsion.iris's images, made
+// On the demo videos with their calibration (the Demo video profile): oi.torsion.iris's images, made
 // once looked at, only in debug mode.
 TEST_CASE("debug images: torsion's iris on the demo videos") {
   const auto files = find_sample_videos();
@@ -142,18 +142,18 @@ TEST_CASE("debug images: torsion's iris on the demo videos") {
 
   // Debug mode off: nothing, however long it's asked for.
   for (int i = 0; i < 20; ++i) {
-    CHECK(t.debug_image(view, "torsion.iris", "gray") == nullptr);
+    CHECK(t.debug_image(view, "oi.torsion.iris", "gray") == nullptr);
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
   t.commands().invoke("settings.set", {{"path", kDebugMode}, {"value", true}});
   // Nothing made before anyone looked; then, looked at, it comes.
-  CHECK(t.debug_image(view, "torsion.iris", "gray") == nullptr);
+  CHECK(t.debug_image(view, "oi.torsion.iris", "gray") == nullptr);
   std::shared_ptr<const DebugImage> gray, pattern, reference;
   REQUIRE(wait_for(
       [&] {
-        gray = t.debug_image(view, "torsion.iris", "gray");
-        pattern = t.debug_image(view, "torsion.iris", "pattern");
-        reference = t.debug_image(view, "torsion.iris", "reference");
+        gray = t.debug_image(view, "oi.torsion.iris", "gray");
+        pattern = t.debug_image(view, "oi.torsion.iris", "pattern");
+        reference = t.debug_image(view, "oi.torsion.iris", "reference");
         return gray && pattern && reference;
       },
       20.0));
@@ -187,7 +187,7 @@ TEST_CASE("debug images: torsion's iris on the demo videos") {
   }
   // Debug mode off: none handed out.
   t.commands().invoke("settings.set", {{"path", kDebugMode}, {"value", false}});
-  CHECK(t.debug_image(view, "torsion.iris", "gray") == nullptr);
+  CHECK(t.debug_image(view, "oi.torsion.iris", "gray") == nullptr);
 }
 
 // On the rendered eyes (the realistic synthetic eyes' profile), calibrated as a person would: one
@@ -210,7 +210,7 @@ TEST_CASE("debug images: torsion's iris on the rendered eyes", "[rendered]") {
   REQUIRE(view >= 0);
   // No eye model: the iris isn't read, so nothing is made, however long it's looked at.
   for (int i = 0; i < 20; ++i) {
-    CHECK(t.debug_image(view, "torsion.iris", "gray") == nullptr);
+    CHECK(t.debug_image(view, "oi.torsion.iris", "gray") == nullptr);
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
   auto run = [&](const char* component, const char* procedure) {
@@ -219,13 +219,13 @@ TEST_CASE("debug images: torsion's iris on the rendered eyes", "[rendered]") {
     INFO(t.calibration_status()["result"].dump());
     REQUIRE(t.calibration_status()["result"]["ok"] == true);
   };
-  run("gaze.eye_model", "one_point");  // the eye model, and with it the torsion reference (none yet)
+  run("oi.gaze.model_fit", "one_point");  // the eye model, and with it the torsion reference (none yet)
   std::shared_ptr<const DebugImage> gray, pattern, reference;
   REQUIRE(wait_for(
       [&] {
-        gray = t.debug_image(view, "torsion.iris", "gray");
-        pattern = t.debug_image(view, "torsion.iris", "pattern");
-        reference = t.debug_image(view, "torsion.iris", "reference");
+        gray = t.debug_image(view, "oi.torsion.iris", "gray");
+        pattern = t.debug_image(view, "oi.torsion.iris", "pattern");
+        reference = t.debug_image(view, "oi.torsion.iris", "reference");
         return gray && pattern && reference;
       },
       20.0));

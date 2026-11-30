@@ -67,18 +67,18 @@ struct Bench {
 
   Bench() {
     register_builtin_calibrations();
-    plugin = CalibrationRegistry::instance().create("gaze.eye_model");
+    plugin = CalibrationRegistry::instance().create("oi.gaze.model_fit");
     REQUIRE(plugin);
     // The truth these tests build is Le Grand's schematic eye, one center of rotation: the subject's population (PLUGINS-SPEC
     // 8.5.4), as a rendered source would say.
     declare_subject(settings);
     settings.set(kSubjectPopulation, std::string("le-grand"), ChangeOrigin::Code);
-    Declarations stage(settings, "test.", "test.pupil", 0);
+    Declarations stage(settings, "test.", "oi.test.pupil", 0);
     center = stage.provide<out::PupilCenter>();
     glints = stage.provide<out::Glints>();
     iris = stage.provide<out::IrisSize>();
     size = stage.provide<out::PupilSize>();
-    Declarations eye(settings, "calibration.gaze.eye_model.", "gaze.eye_model", 1);
+    Declarations eye(settings, "calibration.gaze.model_fit.", "oi.gaze.model_fit", 1);
     plugin->declare(eye);
     layout = SampleLayout::build({stage.take(), eye.take()}, {Eye::Left, Eye::Right});
     // A camera on each eye (0 left, 1 right): the rig's defaults, at 0.07 mm per pixel, its sensor
@@ -367,7 +367,7 @@ TEST_CASE("a grid measures the cornea from the glints, on the pupil and on the v
   for (const bool vector : {false, true}) {
     INFO((vector ? "pupil-to-glint vector" : "pupil"));
     Bench bench;
-    bench.settings.set("calibration.gaze.eye_model.use_glints", vector);
+    bench.settings.set("calibration.gaze.model_fit.use_glints", vector);
     std::array<Eye3D, 2> eyes{};
     for (int e = 0; e < 2; ++e) {
       CameraRig rig = camera_rig(*bench.settings.snapshot(), e);
@@ -636,7 +636,7 @@ TEST_CASE("the second stage on a synthetic eye: what the model leaves is removed
 
   SECTION("a systematic error: the second stage brings the gaze nearer to where the eye looked, the model's own is what it was") {
     Bench on, off;
-    on.settings.set("calibration.gaze.eye_model.second_stage", std::string("quadratic"));
+    on.settings.set("calibration.gaze.model_fit.second_stage", std::string("quadratic"));
     const Subject subject = Subject::typical(on);
     const Seen seen_on{on, subject, 1.0}, seen_off{off, subject, 1.0};
     const auto fitted_on = on.fit("grid", seen_on.look_at(targets));
@@ -700,7 +700,7 @@ TEST_CASE("the second stage on a synthetic eye: what the model leaves is removed
 
   SECTION("no error to remove: the second stage adds next to nothing, and says how much") {
     Bench bench;
-    bench.settings.set("calibration.gaze.eye_model.second_stage", std::string("quadratic"));
+    bench.settings.set("calibration.gaze.model_fit.second_stage", std::string("quadratic"));
     const Subject subject = Subject::typical(bench);
     const Seen seen{bench, subject, 0.0};  // the model's own eye
     const auto r = bench.fit("grid", seen.look_at(targets));
@@ -718,8 +718,8 @@ TEST_CASE("the second stage on a synthetic eye: what the model leaves is removed
 
   SECTION("a large correction is said: the model is wrong here") {
     Bench bench;
-    bench.settings.set("calibration.gaze.eye_model.second_stage", std::string("quadratic"));
-    bench.settings.set("calibration.gaze.eye_model.second_stage_large", 0.05);  // deg
+    bench.settings.set("calibration.gaze.model_fit.second_stage", std::string("quadratic"));
+    bench.settings.set("calibration.gaze.model_fit.second_stage_large", 0.05);  // deg
     const Subject subject = Subject::typical(bench);
     const Seen seen{bench, subject, 1.0};
     const auto r = bench.fit("grid", seen.look_at(targets));
@@ -734,7 +734,7 @@ TEST_CASE("the second stage on a synthetic eye: what the model leaves is removed
 
   SECTION("too few targets for a quadratic: it is not fitted, the record says why, and the gaze is the model's own") {
     Bench bench;
-    bench.settings.set("calibration.gaze.eye_model.second_stage", std::string("quadratic"));
+    bench.settings.set("calibration.gaze.model_fit.second_stage", std::string("quadratic"));
     const Subject subject = Subject::typical(bench);
     const Seen seen{bench, subject, 1.0};
     const auto r = bench.fit("grid", seen.look_at(calibration_targets(5, 12, 1.0)));
@@ -749,7 +749,7 @@ TEST_CASE("the second stage on a synthetic eye: what the model leaves is removed
     CHECK(gazes(bench, seen).apart < 1e-12);
     // A linear map of two terms can be told from five targets: fitted and scored on the targets left out (kept if it beats the model's own there).
     Bench linear;
-    linear.settings.set("calibration.gaze.eye_model.second_stage", std::string("linear"));
+    linear.settings.set("calibration.gaze.model_fit.second_stage", std::string("linear"));
     REQUIRE(linear.fit("grid", Seen{linear, subject, 1.0}.look_at(calibration_targets(5, 12, 1.0))).ok);
     CHECK(linear.models.get("oi/model/eye")->values["left"]["second_stage"].contains("per_target"));
   }
@@ -937,7 +937,7 @@ TEST_CASE("a grid fits the eye, the camera where the rig says, and one target re
   for (const bool glints : {false, true}) {
     INFO((glints ? "pupil-to-glint vector" : "pupil"));
     Bench bench;
-    bench.settings.set("calibration.gaze.eye_model.use_glints", glints);
+    bench.settings.set("calibration.gaze.model_fit.use_glints", glints);
     // Each camera below and to the side, rolled, where the rig says: the grid takes it from there
     // (PLUGINS-SPEC 8.12).
     for (const auto& [c, az, el, roll] : {std::tuple{0, 9.0, -21.0, 4.0}, std::tuple{1, -7.0, -19.0, -3.0}}) {
@@ -1011,7 +1011,7 @@ TEST_CASE("a grid fits the eye, the camera where the rig says, and one target re
       };
       const Json calibrated = pose(grid_head->values["head"]);
       CHECK(pose(grid_head->values["at_calibration"]) == calibrated);  // a grid finds the head it is calibrated at
-      CHECK(grid_head->values["at_calibration"]["by"] == "gaze.eye_model: Start calibration");
+      CHECK(grid_head->values["at_calibration"]["by"] == "oi.gaze.model_fit: Start calibration");
       CHECK(grid_head->values["at_calibration"].contains("time"));
       CHECK_FALSE(grid_head->values.contains("corrections"));
       const auto again = bench.fit("one_point", slipped.look_at(bench, {{0, 0}}));
@@ -1024,7 +1024,7 @@ TEST_CASE("a grid fits the eye, the camera where the rig says, and one target re
       const auto corrected = bench.models.get("oi/model/head");
       REQUIRE(corrected);
       CHECK(pose(corrected->values["at_calibration"]) == calibrated);
-      CHECK(corrected->values["at_calibration"]["by"] == "gaze.eye_model: Start calibration");  // the calibration's, kept
+      CHECK(corrected->values["at_calibration"]["by"] == "oi.gaze.model_fit: Start calibration");  // the calibration's, kept
       // The eyes' distance is the subject's: the calibration's posterior is a correction's prior, so it moves within
       // what the calibration knew of it (a hair, here), not freely.
       const double spread = corrected->values["at_calibration"]["priors"]["eye_distance"]["spread"].get<double>();
@@ -1035,7 +1035,7 @@ TEST_CASE("a grid fits the eye, the camera where the rig says, and one target re
       CHECK(corrected->values["corrections"][0]["slip"].is_null());
       CHECK(again.message.find("the slip step") == std::string::npos);
       CHECK(pose(corrected->values["head"]) != calibrated);
-      CHECK(bench.models.get("oi/model/eye")->by == "gaze.eye_model: Drift correction");
+      CHECK(bench.models.get("oi/model/eye")->by == "oi.gaze.model_fit: Drift correction");
       // One target after one target: the drift is recorded each time (the first had a grid's model to compare
       // with, the second a correction's), the head moved from the calibration's, not from the correction's.
       const auto twice = bench.fit("one_point", slipped.look_at(bench, {{0, 0}}));
@@ -1051,11 +1051,11 @@ TEST_CASE("a grid fits the eye, the camera where the rig says, and one target re
 TEST_CASE("the eye model on synthetic eyes: one target, then a grid", "[slow]") {
   Tracker t;
   test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
-  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.model_fit"})}});
   // The synthetic eyes' rig gives the pixel size: 150 px per unit sine of a typical eye.
   CHECK_THAT(eye_view(camera_rig(*t.settings().snapshot(), 0), 0).mm_per_px, WithinAbs(10.4 / 150, 1e-9));
-  t.commands().invoke("settings.set", {{"path", "calibration.gaze.eye_model.settle"}, {"value", 0.3}});
-  t.commands().invoke("settings.set", {{"path", "calibration.gaze.eye_model.collect"}, {"value", 0.25}});
+  t.commands().invoke("settings.set", {{"path", "calibration.gaze.model_fit.settle"}, {"value", 0.3}});
+  t.commands().invoke("settings.set", {{"path", "calibration.gaze.model_fit.collect"}, {"value", 0.25}});
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
 
@@ -1073,7 +1073,7 @@ TEST_CASE("the eye model on synthetic eyes: one target, then a grid", "[slow]") 
     }
   };
 
-  t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "one_point"}});
+  t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "one_point"}});
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 10.0));
   INFO(t.calibration_status().dump());
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
@@ -1082,7 +1082,7 @@ TEST_CASE("the eye model on synthetic eyes: one target, then a grid", "[slow]") 
   look(6, -4, 0.5);
   CHECK(t.models().get("oi/model/eye")->values["left"]["basis"] == "average");
 
-  const Json started = t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "grid"}});
+  const Json started = t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "grid"}});
   CHECK(started["targets"] == 10);  // the 9, and the center again last
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 20.0));
   INFO(t.calibration_status().dump());
@@ -1149,7 +1149,7 @@ TEST_CASE("the eye model on synthetic eyes: one target, then a grid", "[slow]") 
 
   // One target after the grid (PLUGINS-SPEC 8.8): the drift, how far the fitted model was off at
   // the target before placing the eye again. Nothing moved, so it's small, and gaze stays right.
-  t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "one_point"}});
+  t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "one_point"}});
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 10.0));
   INFO(t.calibration_status().dump());
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
@@ -1165,7 +1165,7 @@ TEST_CASE("the eye model on synthetic eyes: one target, then a grid", "[slow]") 
 
 TEST_CASE("the eye model lists its settings, so the interface shows them; the iris's width is the core's") {
   Tracker t;
-  const auto plugin = describe_components("gaze.eye_model");
+  const auto plugin = describe_components("oi.gaze.model_fit");
   REQUIRE(plugin.size() == 1);
   std::set<std::string> paths;
   for (const auto& st : plugin[0]["settings"]) paths.insert(st.value("path", ""));
@@ -1180,8 +1180,8 @@ TEST_CASE("the eye model lists its settings, so the interface shows them; the ir
 TEST_CASE("the iris's width: no setting, the typical width assumed (PLUGINS-SPEC 8.13)") {
   Tracker t;
   t.commands().invoke("calibration.set", {{"steps", Json::array()}});
-  t.set_analysis(Json::array({"blinks.status"}));  // no gaze, so no saccades (PLUGINS-SPEC 7)
-  t.commands().invoke("pipeline.set", {{"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid", "torsion.iris"}}});
+  t.set_analysis(Json::array({"events.blinks.status"}));  // no gaze, so no saccades (PLUGINS-SPEC 7)
+  t.commands().invoke("pipeline.set", {{"eye", {"oi.pupil_approx.blob", "oi.glints.blob", "oi.pupil.centroid", "oi.torsion.iris"}}});
   INFO(Json(t.plugin_problems()).dump());
   REQUIRE(t.plugin_problems().empty());
   // Nobody knows their own (the PI: "nobody will know their iris size ever"): no width to type, the
@@ -1201,12 +1201,12 @@ TEST_CASE("the eye model's iris width: a run keeps it, and loading the run bring
   Tracker t;
   test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   t.commands().invoke("settings.set", {{"path", "recording.folder"}, {"value", data.string()}});
-  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model"})}});
-  t.commands().invoke("settings.set", {{"path", "calibration.gaze.eye_model.settle"}, {"value", 0.1}});
-  t.commands().invoke("settings.set", {{"path", "calibration.gaze.eye_model.collect"}, {"value", 0.15}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.model_fit"})}});
+  t.commands().invoke("settings.set", {{"path", "calibration.gaze.model_fit.settle"}, {"value", 0.1}});
+  t.commands().invoke("settings.set", {{"path", "calibration.gaze.model_fit.collect"}, {"value", 0.15}});
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 30; }, 5.0));
-  t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "one_point"}});
+  t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "one_point"}});
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 10.0));
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
   // The eye model keeps the typical width (the fit doesn't read the iris; the synthetic eyes draw the
@@ -1252,15 +1252,15 @@ struct HandBench {
 
   HandBench() {
     register_builtin_calibrations();
-    model = CalibrationRegistry::instance().create("gaze.eye_model");
+    model = CalibrationRegistry::instance().create("oi.gaze.model_fit");
     REQUIRE(model);
     declare_subject(settings);
     settings.set(kSubjectPopulation, std::string("le-grand"), ChangeOrigin::Code);  // the truth is Le Grand's eye
-    Declarations stage(settings, "test.", "test.pupil", 0);
+    Declarations stage(settings, "test.", "oi.test.pupil", 0);
     center = stage.provide<out::PupilCenter>();
     glints = stage.provide<out::Glints>();
     iris = stage.provide<out::IrisSize>();
-    Declarations m(settings, "calibration.gaze.eye_model.", "gaze.eye_model", 1);
+    Declarations m(settings, "calibration.gaze.model_fit.", "oi.gaze.model_fit", 1);
     model->declare(m);
     layout = SampleLayout::build({stage.take(), m.take()}, {Eye::Left, Eye::Right});
     // A camera on each eye (0 left, 1 right): the rig's defaults (straight ahead, through a
@@ -1829,14 +1829,14 @@ TEST_CASE("the eye model placed by hand through the commands, on synthetic eyes"
   Tracker t;
   test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   t.commands().invoke("settings.set", {{"path", "recording.folder"}, {"value", data.string()}});
-  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.model_fit"})}});
   // No glints: the synthetic eyes' glint isn't a cornea's reflection, so placing would start the globe
   // from where it isn't; without them it starts from typical values, as one target places them.
-  t.commands().invoke("pipeline.set", {{"eye", {"pupil.centroid.approx", "pupil.centroid"}}});
+  t.commands().invoke("pipeline.set", {{"eye", {"oi.pupil_approx.blob", "oi.pupil.centroid"}}});
   const Json list = t.calibration_list();
   bool listed = false;
   for (const auto& p : list["calibrations"]) {
-    if (p["name"] != "gaze.eye_model") continue;
+    if (p["name"] != "oi.gaze.model_fit") continue;
     for (const auto& proc : p["procedures"]) {  // the third procedure of the 3D eye model
       if (proc["id"] != "by_hand") continue;
       CHECK(proc["by_hand"] == true);
@@ -1852,7 +1852,7 @@ TEST_CASE("the eye model placed by hand through the commands, on synthetic eyes"
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
 
   // Stopped: nothing changes.
-  t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "by_hand"}});
+  t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "by_hand"}});
   t.commands().invoke("calibration.stop");
   CHECK(t.calibration_status()["active"] == false);
   CHECK_FALSE(t.models().get("oi/model/eye"));
@@ -1860,7 +1860,7 @@ TEST_CASE("the eye model placed by hand through the commands, on synthetic eyes"
   t.source()->subject()->look_at({0, 0}, kFarAway);
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
 
-  const Json st = t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "by_hand"}});
+  const Json st = t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "by_hand"}});
   CHECK(st["active"] == true);
   CHECK(st["by_hand"] == true);
   CHECK(st["phase"] == "placing");
@@ -1962,8 +1962,8 @@ TEST_CASE("the second stage on rendered eyes: against the truth between the targ
   auto set = [&](const std::string& path, const Json& value) {
     t.commands().invoke("settings.set", {{"path", path}, {"value", value}});
   };
-  set("calibration.gaze.eye_model.settle", 0.4);
-  set("calibration.gaze.eye_model.collect", 0.3);
+  set("calibration.gaze.model_fit.settle", 0.4);
+  set("calibration.gaze.model_fit.collect", 0.3);
   set("rig.screen.distance", 600.0);
   set("source.rendered.frame_rate", 30.0);
   auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
@@ -1998,8 +1998,8 @@ TEST_CASE("the second stage on rendered eyes: against the truth between the targ
   const std::vector<Target> between = {{6, -4}, {-8, 5}, {3, 7}, {-5, -6}, {9, 2}};
   const std::vector<Target> beyond = {{15, 8}, {-17, -5}, {20, 0}, {0, -16}};
   for (const char* order : {"linear", "quadratic"}) {
-    set("calibration.gaze.eye_model.second_stage", order);
-    t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "grid"}});
+    set("calibration.gaze.model_fit.second_stage", order);
+    t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "grid"}});
     REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 120.0));
     const Json result = t.calibration_status()["result"];
     INFO(result.dump());
@@ -2049,15 +2049,15 @@ TEST_CASE("a grid on rendered eyes, the iris not read: the typical eye's size, t
     t.commands().invoke("settings.set", {{"path", path}, {"value", value}});
   };
   set("recording.folder", data.string());
-  set("calibration.gaze.eye_model.settle", 0.4);
-  set("calibration.gaze.eye_model.collect", 0.3);
+  set("calibration.gaze.model_fit.settle", 0.4);
+  set("calibration.gaze.model_fit.collect", 0.3);
   set("rig.screen.distance", 600.0);
   set("source.rendered.frame_rate", 30.0);  // half the profile's: half the rendering, 9 frames a target
   auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
   REQUIRE(source);
   t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});  // in the frames' own time
   REQUIRE(wait_for([&] { return t.stats().live_processed > 30; }, 60.0));
-  t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "grid"}});
+  t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "grid"}});
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 120.0));
   const Json result = t.calibration_status()["result"];
   INFO(result.dump());
@@ -2104,9 +2104,9 @@ struct EyesBench {
   EyesBench() {
     test::use_rig_of_source(t);
     set("recording.folder", data.string());
-    t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model"})}});
-    set("calibration.gaze.eye_model.settle", 0.3);
-    set("calibration.gaze.eye_model.collect", 0.25);
+    t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.model_fit"})}});
+    set("calibration.gaze.model_fit.settle", 0.3);
+    set("calibration.gaze.model_fit.collect", 0.25);
     t.commands().invoke("tracking.start");
     REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
   }
@@ -2119,11 +2119,11 @@ struct EyesBench {
     t.commands().invoke("settings.set", {{"path", path}, {"value", value}});
   }
 
-  /// A run with calibration.eyes `eyes`: its result, and what the store kept of it.
+  /// A run with calibration.target_eyes `eyes`: its result, and what the store kept of it.
   std::pair<Json, Json> run(const std::string& eyes, const std::string& procedure, int targets) {
-    set("calibration.eyes", eyes);
+    set("calibration.target_eyes", eyes);
     const Json started =
-        t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", procedure}});
+        t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", procedure}});
     CHECK(started["eyes"] == eyes);
     CHECK(started["targets"] == targets);
     REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 30.0));

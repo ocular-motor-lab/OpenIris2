@@ -140,7 +140,7 @@ camera on it) adds its number after the eye: `left_2_pupil_center_x`, `left_2_vi
 [PLUGINS-SPEC 18.6](spec/PLUGINS-SPEC.md#186-several-steps-producing-the-same-output)), the first
 step in the order they run keeps the plain names, so the traces, streams and scripts that look for
 them still find them. The others' columns end in `__` and their step's ID, every character but
-letters and digits made `_`: `left_glints_1_position_x` (glints.blob) and
+letters and digits made `_`: `left_glints_1_position_x` (oi.glints.blob) and
 `left_glints_1_position_x__glints_blob_2`. The sidecar's `columns` say which step made
 each column (`step`).
 
@@ -179,7 +179,7 @@ each column (`step`).
   `…_1_y`, `…_2_x`… (the points), a *vector* is `…_count` and `…_1`, `…_2`… (its values), `NaN` beyond
   the count: `left_pupil_contour_radii_4`, `left_eyelids_outline_3_y`, `eyes_embedding_values_17`.
   A vector that says it is `small` (the pupil shape's harmonics, `oi/pupil/shape`: `…_cosines_1`…, `…_sines_1`…, orders 2 up) is carried by a wildcard too.
-  The length is the setting that sizes it (`pipeline.pupil.angles`, 32 by default), else the
+  The length is the setting that sizes it (`pipeline.pupil.centroid.angles`, 32 by default), else the
   definition's. What isn't named is not recorded: reprocessing the recording (its videos, settings
   and calibration) makes it again.
 - With a face stage, each eye's region as four corners: `left_view_x0`, `left_view_y0` … `left_view_x3`,
@@ -219,7 +219,7 @@ object a line, no header.
 
 ```json
 {"time": "2026-11-23 15:43:45.123", "level": "info", "category": "model", "thread": "main",
- "message": "model fitted: oi/model/eye (gaze.eye_model)", "frame": 1006, "host_time": 4.54, "data": {"id": "oi/model/eye", …}}
+ "message": "model fitted: oi/model/eye (oi.gaze.model_fit)", "frame": 1006, "host_time": 4.54, "data": {"id": "oi/model/eye", …}}
 ```
 
 | Key | |
@@ -269,7 +269,7 @@ Tab-separated, with a header:
 | `host_time` | when it was decided, on the engine's own clock (s); the same clock as `_samples.tsv`'s `host_time` |
 | `happened_time` | when it happened, on the same clock: earlier than `host_time` for an event found after the fact, a saccade's onset |
 | `frame_number` | the sample it was found on |
-| `source` | the component that found it, `saccades.velocity` |
+| `source` | the component that found it, `events.saccades.velocity` |
 | `type` | the event's type, `saccade_start` |
 | `message` | text, for people: the type |
 | `data` | the event's fields as JSON, `{"eye": "left", "onset_t": 4.5, …}`; `onset_t` is the same moment as `happened_time` on the **camera's** clock (`hw_timestamp`), the event's two clocks |
@@ -487,7 +487,7 @@ models and runs an item per line, a run's frames a row per line:
 
 | Key | |
 |---|---|
-| `format`, `version` | `"openiris2-calibration"`, 6 (x forward, y right, z down; version 5 and before are refused) |
+| `format`, `version` | `"openiris2-calibration"`, 7 (a component's ID is `<who>.<family>.<method>`; x forward, y right, z down; version 6 and before are refused) |
 | `time` | local time it was written (`2026-11-24T14:22:33`) |
 | `build`, `model_files` | the program's build (`0.1.0+b427aaf`), and the learned models in use: `component`, `name`, `version`, `sha256` |
 | `pipeline`, `calibration` | the steps in use: the pipeline (`{"frameset": [...], "eye": [...]}`) and the calibration steps, as `pipeline.set` and `calibration.set` take them. Loading compares them with the steps in use |
@@ -500,13 +500,13 @@ A run:
 | Key | |
 |---|---|
 | `id` | `P01_20261124-142233_gaze.pupil_grid`: the participant (when there is one), the date-time, the component and the procedure (`/`, `\`, `:` and spaces become `-`; one already in the store gets `_2`, `_3`…) |
-| `component`, `procedure`, `name` | `gaze.pupil`, `grid`, `Calibrate, 9 targets` (the calibration, [PLUGINS-SPEC 18.1](spec/PLUGINS-SPEC.md#181-the-words)) |
+| `component`, `procedure`, `name` | `oi.gaze.pupil_fit`, `grid`, `Calibrate, 9 targets` (the calibration, [PLUGINS-SPEC 18.1](spec/PLUGINS-SPEC.md#181-the-words)) |
 | `time`, `participant` | local time it ended, `recording.participant` |
 | `ok`, `message` | whether it fitted, and its summary (the left-out errors, or why not) |
 | `from` | the id of the run whose model it moved on from: one target on a calibration in effect (`null` otherwise); that run is in the record too |
 | `targets`, `settle`, `collect` | `[[h, v], …]` in degrees (Fick angles from the point between the eyes), and the seconds per target (`collect` at least a cycle of a varying background) |
 | `background` | The luminance behind the targets (a fraction of the display's range: 0 black, 1 white): `variation` (`off`, `sweep`, `steps`), `level`, and while it varies `min`, `max`, `period_s`, `steps`; and `pupil`: per eye (`left`, `right`) the pupil's diameter the run covered in mm at the pupil (`n`, `min_mm`, `p5_mm`, `p95_mm`, `max_mm`, `range_mm`); `warning` when it varied and the pupil covered under 1 mm |
-| `eyes`, `target_eyes` | which eyes saw the targets ([PLUGINS-SPEC 20.4](spec/PLUGINS-SPEC.md#204-which-eye-saw-the-target)): the run's `calibration.eyes` (`binocular`, `monocular`, `left`, `right`), and each target's eyes (`both`, `left`, `right`) in the order of `targets` (monocular: each place twice, left then right). A refit fits each eye on the targets it saw; a run without them: both saw every target |
+| `eyes`, `target_eyes` | which eyes saw the targets ([PLUGINS-SPEC 20.4](spec/PLUGINS-SPEC.md#204-which-eye-saw-the-target)): the run's `calibration.target_eyes` (`binocular`, `monocular`, `left`, `right`), and each target's eyes (`both`, `left`, `right`) in the order of `targets` (monocular: each place twice, left then right). A refit fits each eye on the targets it saw; a run without them: both saw every target |
 | `eye_targets` | each eye's own direction to each target, as the fit used it ([PLUGINS-SPEC 8.12](spec/PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head)): `[[left h, left v, right h, right v], …]` in degrees, in the order of `targets`, from where the eyes are (the head model's, else a typical head's: [PLUGINS-SPEC 8.14](spec/PLUGINS-SPEC.md#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft)) and the targets' distance (`rig.screen.distance`); `null` for a target no frame was collected at. A refit works them out again from its settings |
 | `placed` | placed by hand ([PLUGINS-SPEC 8.8.1](spec/PLUGINS-SPEC.md#881-the-eye-model-placed-by-hand)): what the person placed on the frame, per eye `center` ([x, y] px), `mm_per_px`, `pupil_distance_mm`, `kappa_deg` ([h, v]), and `zero` (the subject looked at zero); `null` otherwise |
 | `fixations` | on a file's fixations ([PLUGINS-SPEC 8.8.3](spec/PLUGINS-SPEC.md#883-n-targets-on-a-files-fixations)): `window` (the file's frames, first and last), `gaze_from` (`calibration`: the calibration's gaze; `pupil`: each eye's pupil through an average eye), `spread_deg`, `radius_deg` and `min_seconds` (how fixations were found and grouped), and `clusters`: each `found` (where the rough gaze was, [h, v] in degrees), `seconds` (held), and `target` (its index in `targets`, `null`: discarded). `null` otherwise |

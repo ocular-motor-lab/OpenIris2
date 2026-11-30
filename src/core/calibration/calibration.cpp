@@ -260,11 +260,6 @@ CalibrationRegistry& CalibrationRegistry::instance() {
   return r;
 }
 
-CalibrationPtr CalibrationRegistry::create(const std::string& name) const {
-  const auto p = find(name);
-  return p ? p->create() : nullptr;
-}
-
 bool model_eye_place(const nlohmann::json& values, int eye, Vec3& place) {
   const char* key = eye_key(eye);
   if (!values.is_object() || !values.contains(key) || !values[key].is_object() || !values[key].contains("place_mm")) {

@@ -22,6 +22,7 @@
 #include "openiris/playback.hpp"
 #include "openiris/plugin_loader.hpp"
 #include "openiris/tracker.hpp"
+#include "test_family.hpp"
 
 using namespace oi;
 namespace fs = std::filesystem;
@@ -63,7 +64,6 @@ int gray_of(int k) { return static_cast<int>(std::lround((20 + 16 * k - 16) * 25
 // by it is known (the identity), and it can be checked without a face in the frames.
 class EmbeddingFromReference : public FrameSetStage {
  public:
-  [[nodiscard]] std::string name() const override { return "test.embedding_from_reference"; }
   void declare(Declarations& d) override {
     d.describe("Embedding from the reference (tests)", "For tests",
                "The reference tracker's gaze as a network's numbers.", "For tests.");
@@ -322,20 +322,20 @@ TEST_CASE("omlab: calibrated on the reference tracker (ARKit), then reprocessed 
   // SaccadeJS's regression taught by ARKit's gaze in the file (OMLAB-SPEC 5.1): the whole file once,
   // as fast as possible, nothing recorded; then every frame's gaze from that map, labelled "taught".
   load_plugins();  // the saccadejs plugin's calibration
-  if (!CalibrationRegistry::instance().create("gaze.embedding")) SKIP("the saccadejs plugin isn't built here");
-  FrameSetStageRegistry::instance().add(
-      {"test.embedding_from_reference", "test", [] { return std::make_unique<EmbeddingFromReference>(); }});
+  if (!CalibrationRegistry::instance().create("webcam.gaze.model_fit")) SKIP("the saccadejs plugin isn't built here");
+  declare_test_family();
+  FrameSetStageRegistry::instance().add({"test", "embedding_from_reference", "test", [] { return std::make_unique<EmbeddingFromReference>(); }});
   const fs::path data = temp_folder("omlab-teach");
   Tracker t;
   REQUIRE(t.settings().set("recording.folder", data.string()).empty());
-  t.set_steps({{"frameset", Json::array({"test.embedding_from_reference"})},
+  t.set_steps({{"frameset", Json::array({"oi.test.embedding_from_reference"})},
                {"eye", Json::array()},
-               {"calibration", Json::array({"gaze.embedding"})},
+               {"calibration", Json::array({"webcam.gaze.model_fit"})},
                {"analysis", Json::array()}});
   // The test's reference moves a degree a frame: every frame counts, none left out for its speed.
-  REQUIRE(t.settings().set("calibration.gaze.embedding.reference_speed", 0.0).empty());
+  REQUIRE(t.settings().set("calibration.webcam.gaze.model_fit.reference_speed", 0.0).empty());
   // Not before a file that gives a reference tracker's gaze is open.
-  CHECK_THROWS_AS(t.commands().invoke("calibration.start", {{"component", "gaze.embedding"}, {"procedure", "reference"}}),
+  CHECK_THROWS_AS(t.commands().invoke("calibration.start", {{"component", "webcam.gaze.model_fit"}, {"procedure", "reference"}}),
                   CommandError);
   t.commands().invoke("playback.open", {{"path", kFolder.string()}});
   {
@@ -349,7 +349,7 @@ TEST_CASE("omlab: calibrated on the reference tracker (ARKit), then reprocessed 
     CHECK(taught["targets"].empty());
   }
   // Runs the file itself, tracking or not.
-  t.commands().invoke("calibration.start", {{"component", "gaze.embedding"}, {"procedure", "reference"}});
+  t.commands().invoke("calibration.start", {{"component", "webcam.gaze.model_fit"}, {"procedure", "reference"}});
   CHECK(t.stats().teaching);
   REQUIRE(t.wait_until_finished(30.0));
   t.commands().invoke("tracking.stop");

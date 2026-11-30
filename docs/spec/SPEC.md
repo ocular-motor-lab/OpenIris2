@@ -486,7 +486,7 @@ nothing changes: gray frames, a gray pool, no conversion. A step reads a region 
 (`Frame::rgb()`, `EyeImage::rgb()`: each pixel's luminance with its block's color); on a gray
 frame it gets the luminance in all three, so a step that can use color reads any camera the same
 way. A step that needs color (`required`) refuses, when the profile loads, a source whose cameras
-give only luminance. `iris.sam` is the first to use it. Not yet: recording color (recordings keep
+give only luminance. `sam.iris.segment` is the first to use it. Not yet: recording color (recordings keep
 the luminance), showing it in the interface, color from cameras added by plugins, from recordings
 or from the sample videos. [D19](../decisions/019-stages-declare-which-pixels-they-read.md)
 
@@ -652,7 +652,7 @@ distorts it, and in patients it can be irregular. So:
   area in the original's pixels). Only the area is recorded: the diameter of a circle with the same area is
   arithmetic on it, 2·√(area/π), in mm through the rig's pixel size at the eye.
 - **Shape: a radial function.** The radius r(θ) at **N equally spaced angles** (default **32**,
-  `pipeline.pupil.angles`, 4 to 128), in px.
+  `pipeline.pupil.centroid.angles`, 4 to 128), in px.
   - The origin is the area centroid. θ follows the image convention (from +x toward +y).
   - **NaN where the edge wasn't seen** (hidden by an eyelid or a glint, or outside the image). The
     data says what was seen and what wasn't.
@@ -661,11 +661,11 @@ distorts it, and in patients it can be irregular. So:
     the centroid (a quality check), and harmonic 2 gives ellipticity and orientation.
   - An **ellipse can be derived** from the shape, for legacy analyses or eye models that assume a
     circular pupil, by a step of its own ([PLUGINS-SPEC 3.5](PLUGINS-SPEC.md#35-small-outputs-facets));
-    the pupil step (`pupil.centroid`) gives one too: the ellipse with its area's first
+    the pupil step (`oi.pupil.centroid`) gives one too: the ellipse with its area's first
     and second moments (`oi/pupil/ellipse`).
 - **Shape: a fit, a few harmonics of the radius** (`oi/pupil/shape`, [D534](../decisions/534-the-pupil-shape-is-fitted-harmonics-of-the-radius-in-a-new-output.md)).
-  The edge as r(θ) = r0 + Σ (a_k cos kθ + b_k sin kθ) about a fitted center, orders 2 to `pipeline.pupil.harmonics` + 1 (3 by default),
-  fitted to the radii above by least squares with robust weights and a prior on orders 2 and up (a Gaussian about round, tighter the higher the order: `pipeline.pupil.harmonics_spread`, in mm at the eye, and `harmonics_decay`), none on the center and the size; the center is where
+  The edge as r(θ) = r0 + Σ (a_k cos kθ + b_k sin kθ) about a fitted center, orders 2 to `pipeline.pupil.centroid.harmonics` + 1 (3 by default),
+  fitted to the radii above by least squares with robust weights and a prior on orders 2 and up (a Gaussian about round, tighter the higher the order: `pipeline.pupil.centroid.harmonics_spread`, in mm at the eye, and `harmonics_decay`), none on the center and the size; the center is where
   order 1 (a shifted circle) vanishes, so order 1 is not stored. Order 0 is the size, 2 the ellipse (amplitude about half the difference of
   its axes, long axis at atan2(b, a) / 2), 3 an egg shape, and so on. It fills where the edge was not seen: that part is the fit's, not a
   measurement, so the output says the longest gap (deg) and its quality is the share of the edge seen. Not measured when fewer than 6 rays saw
@@ -686,7 +686,7 @@ cornea's front surface (P4 doesn't).
 - It has **no labels**: they are all the cornea's reflections of the lights (P1; P4 is `dpi/p4`'s own
   output). **Slot k is light k** when the stage knows the lights (the eye model's arrangement laid on the
   spots); a light whose glint isn't found leaves its slot NaN, and the slots are not packed. A stage that
-  doesn't know which spot is which (`glints.blob` around the pupil) gives the spots nearest the pupil first,
+  doesn't know which spot is which (`oi.glints.blob` around the pupil) gives the spots nearest the pupil first,
   carrying no light number. [D520](../decisions/520-the-columns-beside-the-values-record-only-what-needs-the-images.md)
 - **An eye has a glint for each light that reaches it, and no other:** a light reaches an eye when the eye is within its beam (the angle about its axis where its
   intensity is half). A light that doesn't is not looked for and not recorded, so an eye's columns keep the lights' own numbers and may begin with light 3.
@@ -713,7 +713,7 @@ at an angle, its image really is an ellipse, so an ellipse is the right model he
 Ellipse axes are **full lengths**, not half-axes, stated explicitly since libraries disagree.
 
 **As built:** no infrared iris step yet. The iris's ellipse comes from the webcam's iris step
-(`iris.mediapipe`) and from SAM in videos (`iris.sam`).
+(`webcam.iris.mediapipe`) and from SAM in videos (`sam.iris.segment`).
 
 ### 10.5 Eyelids
 
@@ -726,8 +726,8 @@ Ellipse axes are **full lengths**, not half-axes, stated explicitly since librar
   - **landmarks:** the eye corners (inner and outer canthus) and the highest and lowest points of
     the lids.
 
-**As built:** only the webcam's iris step (`iris.mediapipe`) gives the eyelids, the opening and
-the outline; and, for infrared cameras, `eyelids.edges`: the opening, the landmarks
+**As built:** only the webcam's iris step (`webcam.iris.mediapipe`) gives the eyelids, the opening and
+the outline; and, for infrared cameras, `oi.eyelids.edges`: the opening, the landmarks
 (the eye's corners and the lids' extremes) and the outline, through lashes and blinks, 0.17 ms a frame
 and eye, the first step to read its past through the core's window
 ([PLUGINS-SPEC 24](PLUGINS-SPEC.md#24-infrared-eyelids-the-first-step-that-reads-over-time), 24.9).
@@ -743,7 +743,7 @@ and eye, the first step to read its past through the core's window
 - **Calibrated:** part of the eye's orientation (the quaternion, `oi/eye/orientation`), as the Fick T angle and the Listing
   torsion of `oi/eye/angles` (T has the false torsion Listing's law has at oblique gaze, the Listing torsion has not), with the
   subject's-view sign (positive = clockwise for the subject). Without a torsion measurement they are NaN: the quaternion keeps Listing's law's orientation, an assumption and not a measure.
-- **As built:** `torsion.iris`, against a reference pattern every procedure of the 3D eye model takes
+- **As built:** `oi.torsion.iris`, against a reference pattern every procedure of the 3D eye model takes
   with the model (1 target when there's none, or by its switch): on the
   ray-traced eyes a median error of 0.02° to 0.07° (95 % within 0.04° to 0.22°, the eyes far off
   the camera's axis or the lids over the iris); on the OpenIris demo videos the two eyes agree
@@ -790,7 +790,7 @@ source → frame-set steps → eye steps, for each view → calibrations → ana
   from a pupil center), saved in the profile; by default the first step that produces it, in the
   same list or an earlier one.
 - **Several steps may produce the same output** (the blob finder's glints for the eye model, P1
-  for DPI), and a frame-set or eye stage can be used twice (`glints.blob-2`); a calibration or an
+  for DPI), and a frame-set or eye stage can be used twice (`oi.glints.blob-2`); a calibration or an
   analysis only once.
 - **The order follows from the connections:** in each list a step runs after the steps it reads,
   otherwise in the profile's order. Loops are refused.
@@ -888,9 +888,9 @@ Calibration targets driven by another program go through presenters
 
 - **A small core, plugins as modules.** The core keeps the engine, the basic sources (synthetic
   eyes, basic and ray traced, the sample videos, video files, webcams, recordings) and one infrared path: its steps
-  (`pupil.centroid` and its first pass, `glints.blob`, `torsion.iris`)
-  and calibrations (`gaze.eye_model`, with *Calibrate by hand* and *From eye movements*, which also
-  sets torsion's reference, `gaze.pupil`, `head.reference`), and the head's steps (`head.fixed`, `head.sensor`), so the
+  (`oi.pupil.centroid` and its first pass, `oi.glints.blob`, `oi.torsion.iris`)
+  and calibrations (`oi.gaze.model_fit`, with *Calibrate by hand* and *From eye movements*, which also
+  sets torsion's reference, `oi.gaze.pupil_fit`, `oi.head.reference_fit`), and the head's steps (`oi.head.fixed`, `oi.head.sensor`), so the
   core alone tracks and calibrates. Everything else is a plugin in its own folder of `plugins/`,
   built as a module that every program loads when it starts
   ([PLUGINS-SPEC 17](PLUGINS-SPEC.md#17-loading-plugins)). Seven ship with OpenIris 2: `dpi`,
@@ -944,7 +944,7 @@ Rules:
   UDP format, a device) is an analysis component that produces no events. None is built: LSL is a
   program of its own ([14.2](#142-protocols)).
 - OpenIris 2 ships simple examples, in the `events` plugin: velocity-threshold saccade detection
-  (`saccades.velocity`) and blink detection (`blinks.status`), both causal.
+  (`events.saccades.velocity`) and blink detection (`events.blinks.status`), both causal.
 - **Draft:** analysis components as steps that declare how much past and future they read
   ([PLUGINS-SPEC 23](PLUGINS-SPEC.md#23-time-streams-and-steps-that-read-over-time-draft)).
 
@@ -1008,9 +1008,10 @@ Each setting is declared once, with:
   one change ([PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-component-can-declare)).
 
 Each setting has one path (for example `pipeline.pupil.threshold`) used by the UI, profiles, the
-remote API and the logs; a step's own settings are named after the step
-(`pipeline.<step>.`). The UI builds its forms from the declarations. Profiles are saved as JSON,
-with a schema version (`"openiris2_profile": 2`). Until OpenIris 2 is in use, a renamed setting
+remote API and the logs; a step's own settings are at its address, its ID without the core's `oi`
+(`pipeline.pupil.centroid.` for the step `oi.pupil.centroid`,
+[PLUGINS-SPEC 25.4](PLUGINS-SPEC.md#254-settings-addresses)). The UI builds its forms from the declarations. Profiles are saved as JSON,
+with a schema version (`"openiris2_profile": 3`). Until OpenIris 2 is in use, a renamed setting
 has no old name and nothing converts older profiles ([2](#2-principles), principle 12).
 
 ### 13.4 Applying and logging changes
@@ -1275,8 +1276,8 @@ targets needed to fit again [D432](../decisions/432-replays-use-the-recordings-o
   the recording's calibration made must come from that calibration. A calibration of the
   processing profile that wasn't in the recording, and makes an output that one of the recording's
   calibrations (one that fitted models) made, can't run: tracking won't start, and the
-  problem names what would work ("gaze.pupil makes oi/eye/angles, which this recording's calibration
-  made (oi/model/eye, by gaze.eye_model): use gaze.eye_model, or take gaze.pupil out to reprocess
+  problem names what would work ("oi.gaze.pupil_fit makes oi/eye/angles, which this recording's calibration
+  made (oi/model/eye, by oi.gaze.model_fit): use oi.gaze.model_fit, or take oi.gaze.pupil_fit out to reprocess
   without it").
 - **Other stages may change** (another pupil stage): the calibration reads the same outputs, by ID,
   and runs. The new session's sidecar notes that the models were fitted on measures from other

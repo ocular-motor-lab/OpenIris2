@@ -212,7 +212,7 @@ Tracker::Tracker() {
   // Which eyes see a procedure's targets (PLUGINS-SPEC 20.4): one choice for the whole run.
   {
     ParamDesc eyes;
-    eyes.path = "calibration.eyes";
+    eyes.path = "calibration.target_eyes";
     eyes.label = "Eyes that see the targets";
     eyes.type = ParamType::Choice;
     eyes.default_value = std::string("binocular");
@@ -383,7 +383,7 @@ std::string not_loaded_hint(const std::string& id) { return plugins_not_loaded_n
 template <class List>
 bool registered(const List& list, const std::string& name) {
   for (const auto& s : list) {
-    if (s.name == name) return true;
+    if (s.id == name) return true;
   }
   return false;
 }
@@ -408,10 +408,9 @@ const char* group_noun(StepGroup g) {
   return "a component";
 }
 
-/// Where a step's settings are: "pipeline.<id>.", "calibration.<id>.", "analysis.<id>.".
+/// Where a step's settings are (PLUGINS-SPEC 25.4): its list's area, then its ID without the core's `oi`.
 std::string step_prefix(StepGroup g, const std::string& id) {
-  const char* list = g == StepGroup::Calibration ? "calibration." : g == StepGroup::Analysis ? "analysis." : "pipeline.";
-  return list + id + ".";
+  return settings_address(g == StepGroup::Calibration ? CalibrationInfo::kArea : g == StepGroup::Analysis ? AnalysisInfo::kArea : StageInfo::kArea, id);
 }
 
 /// A profile's or a command's list of steps, checked: each a component of the list's kind; a
@@ -782,7 +781,7 @@ void Tracker::make_analysis() {
   for (const auto& s : steps) {
     auto p = AnalysisRegistry::instance().create(s.component);
     if (!p) throw CommandError("unknown analysis \"" + s.component + "\"" + not_loaded_hint(s.component));
-    if (!p->causal()) throw CommandError("\"" + p->name() + "\" needs future samples: it can only run offline");
+    if (!p->causal()) throw CommandError("\"" + p->id() + "\" needs future samples: it can only run offline");
     made.push_back(std::move(p));
   }
   analysis_ = std::move(made);
@@ -864,7 +863,7 @@ void Tracker::declare_plugins() {
       ++k;
     }
     for (std::size_t i = 0; i < frameset_stages_.size(); ++i) {
-      Declarations d(settings_, "pipeline." + frameset_steps_[i].id + ".", frameset_steps_[i].id, k++);
+      Declarations d(settings_, step_prefix(StepGroup::FrameSet, frameset_steps_[i].id), frameset_steps_[i].id, k++);
       frameset_stages_[i]->declare(d);
       first.push_back(d.take());
       refs.push_back({StepGroup::FrameSet, static_cast<int>(i)});
@@ -872,20 +871,20 @@ void Tracker::declare_plugins() {
     if (!pipelines_.empty()) {
       const auto model = pipelines_[0]->stages();
       for (std::size_t i = 0; i < model.size(); ++i) {
-        Declarations d(settings_, "pipeline." + eye_steps_[i].id + ".", eye_steps_[i].id, k++);
+        Declarations d(settings_, step_prefix(StepGroup::Eye, eye_steps_[i].id), eye_steps_[i].id, k++);
         model[i]->declare(d);
         first.push_back(d.take());
         refs.push_back({StepGroup::Eye, static_cast<int>(i)});
       }
     }
     for (std::size_t i = 0; i < calibrations_.size(); ++i) {
-      Declarations d(settings_, "calibration." + calibration_steps_[i].id + ".", calibration_steps_[i].id, k++);
+      Declarations d(settings_, step_prefix(StepGroup::Calibration, calibration_steps_[i].id), calibration_steps_[i].id, k++);
       calibrations_[i]->declare(d);
       first.push_back(d.take());
       refs.push_back({StepGroup::Calibration, static_cast<int>(i)});
     }
     for (std::size_t i = 0; i < analysis_.size(); ++i) {
-      Declarations d(settings_, "analysis." + analysis_steps_[i].id + ".", analysis_steps_[i].id, k++, true);
+      Declarations d(settings_, step_prefix(StepGroup::Analysis, analysis_steps_[i].id), analysis_steps_[i].id, k++, true);
       analysis_[i]->declare(d);
       first.push_back(d.take());
       refs.push_back({StepGroup::Analysis, static_cast<int>(i)});
@@ -966,7 +965,7 @@ void Tracker::declare_plugins() {
     ++k;
   }
   for (std::size_t i = 0; i < frameset_stages_.size(); ++i) {
-    Declarations d(settings_, "pipeline." + frameset_steps_[i].id + ".", frameset_steps_[i].id, k++);
+    Declarations d(settings_, step_prefix(StepGroup::FrameSet, frameset_steps_[i].id), frameset_steps_[i].id, k++);
     frameset_stages_[i]->declare(d);
     frameset_past.emplace_back(d.declaration().past_ms, d.declaration().past_setting);
     decls.push_back(d.take());
@@ -976,7 +975,7 @@ void Tracker::declare_plugins() {
   std::vector<std::vector<DebugImageDef>> eye_debug;  // each eye step's debug images, in the order they run
   auto declare_eye_steps = [&](std::size_t from, std::size_t to) {
     for (std::size_t i = from; i < to && i < model.size(); ++i) {
-      const std::string prefix = "pipeline." + eye_steps_[i].id + ".";
+      const std::string prefix = step_prefix(StepGroup::Eye, eye_steps_[i].id);
       Declarations d(settings_, prefix, eye_steps_[i].id, k);
       model[i]->declare(d);
       eye_past.emplace_back(d.declaration().past_ms, d.declaration().past_setting);
@@ -999,7 +998,7 @@ void Tracker::declare_plugins() {
   declare_eye_steps(0, live_eye_steps_);
   calibration_reads_cameras_.assign(calibrations_.size(), false);
   for (std::size_t i = 0; i < calibrations_.size(); ++i) {
-    Declarations d(settings_, "calibration." + calibration_steps_[i].id + ".", calibration_steps_[i].id, k++);
+    Declarations d(settings_, step_prefix(StepGroup::Calibration, calibration_steps_[i].id), calibration_steps_[i].id, k++);
     calibrations_[i]->declare(d);
     decls.push_back(d.take());
     // Whether it needs the cameras to be known (PLUGINS-SPEC 8.14 (d)): then it waits for them.
@@ -1022,7 +1021,7 @@ void Tracker::declare_plugins() {
     debug_images_ = std::move(board);
   }
   for (std::size_t i = 0; i < analysis_.size(); ++i) {
-    Declarations d(settings_, "analysis." + analysis_steps_[i].id + ".", analysis_steps_[i].id, k++, true);
+    Declarations d(settings_, step_prefix(StepGroup::Analysis, analysis_steps_[i].id), analysis_steps_[i].id, k++, true);
     analysis_[i]->declare(d);
     decls.push_back(d.take());
   }
@@ -1635,10 +1634,10 @@ double window_ms(double ms, const std::string& setting, const SettingsSnapshot& 
 Json Tracker::pipeline_list() const {
   Json available = Json::array();
   for (const auto& s : FrameSetStageRegistry::instance().all()) {
-    available.push_back({{"name", s.name}, {"description", s.description}, {"scope", "frameset"}});
+    available.push_back({{"name", s.id}, {"description", s.description}, {"scope", "frameset"}});
   }
   for (const auto& s : StageRegistry::instance().all()) {
-    available.push_back({{"name", s.name}, {"description", s.description}, {"scope", "eye"}});
+    available.push_back({{"name", s.id}, {"description", s.description}, {"scope", "eye"}});
   }
   const Json lists = step_lists();
   const std::vector<ComponentDeclaration> decls = declarations();
@@ -1748,8 +1747,8 @@ Json Tracker::calibration_list() const {
   const auto produced = produced_outputs();
   const bool cameras_known = rig_known();
   Json calibrations = Json::array();
-  // Which eyes the next run's targets are for (PLUGINS-SPEC 20.4): calibration.eyes.
-  const std::string eyes = std::get<std::string>(snap->value(settings_.index_of("calibration.eyes")));
+  // Which eyes the next run's targets are for (PLUGINS-SPEC 20.4): calibration.target_eyes.
+  const std::string eyes = std::get<std::string>(snap->value(settings_.index_of("calibration.target_eyes")));
   for (std::size_t ci = 0; ci < calibrations_.size(); ++ci) {
     const auto& c = calibrations_[ci];
     // Waiting for the cameras (PLUGINS-SPEC 8.14 (d)): every procedure of one that needs them.
@@ -1801,7 +1800,7 @@ Json Tracker::calibration_list() const {
       }
       procs.push_back(std::move(proc));
     }
-    calibrations.push_back({{"name", c->name()}, {"procedures", procs}});
+    calibrations.push_back({{"name", c->id()}, {"procedures", procs}});
   }
   Json models = Json::array();
   for (const auto& m : models_.all()) models.push_back(m->to_json());
@@ -2244,7 +2243,7 @@ class Tracker::RunCore : public RunControl {
  private:
   [[nodiscard]] std::string step_of() const {
     for (std::size_t i = 0; i < t_.calibrations_.size() && i < t_.calibration_steps_.size(); ++i) {
-      if (t_.calibrations_[i] && t_.calibrations_[i]->name() == component_) return t_.calibration_steps_[i].id;
+      if (t_.calibrations_[i] && t_.calibrations_[i]->id() == component_) return t_.calibration_steps_[i].id;
     }
     return {};
   }
@@ -2258,7 +2257,7 @@ void Tracker::start_procedure(const std::string& component, const std::string& p
   const State st = states_.state();
   Calibration* found = nullptr;
   for (const auto& c : calibrations_) {
-    if (c->name() == component) found = c.get();
+    if (c->id() == component) found = c.get();
   }
   if (!found) throw CommandError("the calibration \"" + component + "\" isn't in use");
   const auto snap = settings_.snapshot();
@@ -2590,7 +2589,7 @@ void Tracker::finish_if_collected(const std::shared_ptr<LiveRun>& live) {
 Tracker::CollectedRun Tracker::take_collected_locked(RunCollected collected) {
   CollectedRun c;
   for (const auto& cal : calibrations_) {
-    if (cal->name() == run_.component) c.calibration = cal.get();
+    if (cal->id() == run_.component) c.calibration = cal.get();
   }
   c.procedure = run_.procedure;
   c.name = run_.component + " " + run_.name;
@@ -2717,7 +2716,7 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
   // The calibrations that take part in it (PLUGINS-SPEC 8.1): their fits on the same frames join the run.
   if (c.calibration && r.ok) {
     for (const auto& other : calibrations_) {
-      if (!other || other.get() == c.calibration || !other->joins(c.calibration->name(), c.procedure)) continue;
+      if (!other || other.get() == c.calibration || !other->joins(c.calibration->id(), c.procedure)) continue;
       FitResult joined = other->fit(c.procedure, c.samples, Models(&models_), *snapshot);
       own_models_only(other.get(), joined);
       if (!joined.ok) continue;
@@ -2851,7 +2850,7 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
     }
     models_.add(fitted_now);
     for (const auto& id : r.cleared) models_.clear(id);
-    last_result_ = {{"ok", r.ok}, {"component", c.calibration ? c.calibration->name() : ""}, {"procedure", c.procedure},
+    last_result_ = {{"ok", r.ok}, {"component", c.calibration ? c.calibration->id() : ""}, {"procedure", c.procedure},
                     {"message", r.message}, {"time", wall}, {"samples", count}, {"eyes", eyes},
                     {"run", kept ? Json(kept->id) : Json()}, {"models", made}};
     last_points_ = {{"time", wall}, {"targets", std::move(result_targets)}};
@@ -2903,7 +2902,7 @@ std::optional<RunRecord> Tracker::make_run(CalibrationRunInfo info, const FitRes
         for (const auto& in : d.inputs) inputs.push_back(in.def);
       }
     }
-    const std::string prefix = "calibration." + info.component + ".";
+    const std::string prefix = step_prefix(StepGroup::Calibration, info.component);
     const Json all = settings_.to_json();  // kept: items() refers to it
     for (const auto& [path, value] : all.items()) {
       // Its own, the display's, the rig it used (PLUGINS-SPEC 8.9) and the subject's iris width (8.13).
@@ -5188,7 +5187,7 @@ void Tracker::analysis_loop() {
       e.time = decided;
       e.happened = ae.time;
       e.frame_number = ae.frame_number;
-      e.source = a.name();
+      e.source = a.id();
       e.type = ae.type;
       e.message = ae.type;
       e.data = std::move(ae.data);
@@ -6119,7 +6118,7 @@ std::vector<std::string> Tracker::load_profile_content(const Json& profile, cons
                        name + "\" has " + std::to_string(source->cameras().size()) + " cameras");
   }
   // Its steps (PLUGINS-SPEC 18): the pipeline's two lists, the calibration and the analysis.
-  const Json pipeline = profile.value("pipeline", Json{{"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid"}}});
+  const Json pipeline = profile.value("pipeline", Json{{"eye", {"oi.pupil_approx.blob", "oi.glints.blob", "oi.pupil.centroid"}}});
   if (!pipeline.is_object()) throw CommandError("profile \"" + name + "\": its pipeline is {\"frameset\": [steps], \"eye\": [steps]}");
   for (const auto& [key, list] : pipeline.items()) {
     if (key != "frameset" && key != "eye") {
@@ -6697,12 +6696,16 @@ void Tracker::register_commands() {
                  }});
   add_source_commands();
   commands_.add({"components.describe",
-                 "Every component of the core and of the plugins that are on (PLUGINS-SPEC 18.1): what it reads "
-                 "and produces, its descriptions and settings, and the plugin that gives it (`plugin`: \"core\" or "
-                 "a plugin's name); {\"id\": component} for one. `kinds`: what each kind of component is. The "
-                 "plugins themselves, on or off: plugins.list.",
+                 "Every component of the core and of the plugins that are on (PLUGINS-SPEC 18.1): its family and "
+                 "its method (its ID is <who>.<family>.<method>, PLUGINS-SPEC 25.2), what it reads and produces, the "
+                 "families of what it gives (`gives_families`), its descriptions and settings, and the plugin that "
+                 "gives it (`plugin`: \"core\" or a plugin's name); {\"id\": component} for one. `kinds`: what each "
+                 "kind of component is. `families`: every family declared, what it does, what declared it and the "
+                 "settings its members share. The plugins themselves, on or off: plugins.list.",
                  StateSet::all(), [this](const Json& p) {
-                   return Json{{"components", describe_components(p.value("id", ""))}, {"kinds", component_kinds()}};
+                   return Json{{"components", describe_components(p.value("id", ""))},
+                               {"kinds", component_kinds()},
+                               {"families", describe_families()}};
                  }});
   commands_.add({"cameras.iris",
                  "Calibrating the cameras by the iris (PLUGINS-SPEC 8.14 (d)): the frame shown now, each camera's image "
@@ -6761,7 +6764,7 @@ void Tracker::register_commands() {
   commands_.add({"analysis.list", "The analysis components available, and the ones running.", StateSet::all(), [this](const Json&) {
                    Json available = Json::array();
                    for (const auto& a : AnalysisRegistry::instance().all()) {
-                     available.push_back({{"name", a.name}, {"description", a.description}});
+                     available.push_back({{"name", a.id}, {"description", a.description}});
                    }
                    return Json{{"available", available}, {"running", analysis_config()}};
                  }});
@@ -6772,7 +6775,7 @@ void Tracker::register_commands() {
   commands_.add({"calibration.list",
                  "The calibrations in use (`calibrations`, each with its procedures and their targets; `in_use`, "
                  "the steps as calibration.set takes them), the models, and eyes: how the next run's targets are shown "
-                 "to the eyes (calibration.eyes: binocular, monocular, left or right, PLUGINS-SPEC 20.4); "
+                 "to the eyes (calibration.target_eyes: binocular, monocular, left or right, PLUGINS-SPEC 20.4); "
                  "drawn_by_source: the source draws the targets (a headset), on a plane at the screen's distance.",
                  StateSet::all(), [this](const Json&) {
                    Json list = calibration_list();
@@ -6784,8 +6787,8 @@ void Tracker::register_commands() {
                    return Json{{"in_use", calibration_config()}};
                  }});
   commands_.add({"calibration.start",
-                 "Start a procedure: {\"component\": \"gaze.eye_model\", \"procedure\": \"grid\"}. Its targets are shown one "
-                 "after another (events \"calibration target k at (h, v) deg\"), to the eyes calibration.eyes says when "
+                 "Start a procedure: {\"component\": \"oi.gaze.model_fit\", \"procedure\": \"grid\"}. Its targets are shown one "
+                 "after another (events \"calibration target k at (h, v) deg\"), to the eyes calibration.target_eyes says when "
                  "it starts (PLUGINS-SPEC 20.4: binocular; monocular, each target to the left eye then the right; or "
                  "one eye only, keeping the other's model); at the end the component fits its models. One "
                  "taught by a reference tracker (\"reference\" in calibration.list) runs the file open from start to "
@@ -6841,7 +6844,7 @@ void Tracker::register_commands() {
                  "frames are from its center), {\"radius\": deg} (fixations this close are one target) find them again.",
                  StateSet::all(), [this](const Json& p) { return fixations(p.is_object() ? p : Json::object()); }});
   commands_.add({"calibration.status",
-                 "The procedure running (target, phase, progress; eyes: its mode, calibration.eyes; seen_by: the eyes "
+                 "The procedure running (target, phase, progress; eyes: its mode, calibration.target_eyes; seen_by: the eyes "
                  "that see the target shown) and the last result.",
                  StateSet::all(), [this](const Json&) { return calibration_status(); }});
   commands_.add({"calibration.points",

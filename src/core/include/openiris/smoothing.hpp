@@ -1,5 +1,5 @@
 // Smoothing an eye image before its thresholds, for grainy images: a binomial kernel, shared by the
-// steps that offer it (pipeline.pupil.blur, pipeline.dpi.blur).
+// steps that offer it (pipeline.pupil.blur, pipeline.dpi.p4.blob.blur).
 #pragma once
 
 #include <array>

@@ -1,0 +1,294 @@
+#include "openiris/families.hpp"
+
+#include <algorithm>
+#include <map>
+#include <mutex>
+
+#include "openiris/glint_search.hpp"
+#include "openiris/output_store.hpp"
+#include "openiris/plugin.hpp"
+#include "openiris/plugin_loader.hpp"
+#include "openiris/smoothing.hpp"
+
+namespace oi {
+
+NameRefused::NameRefused(const std::string& what) : std::runtime_error(what) {}
+NameRefused::~NameRefused() = default;
+
+namespace {
+
+using Json = nlohmann::json;
+
+struct Declared {
+  Family family;
+  std::string by;  // "core", or a plugin's name
+};
+
+// Process-wide, as the registries of components are.
+std::mutex& names_mutex() {
+  static std::mutex m;
+  return m;
+}
+std::vector<Declared>& families() {
+  static std::vector<Declared> list;
+  return list;
+}
+/// Every component's ID, whatever its kind: a profile's steps are one namespace (steps.hpp).
+struct Claim {
+  std::string kind;
+  std::string plugin;
+};
+std::map<std::string, Claim>& claims() {
+  static std::map<std::string, Claim> map;
+  return map;
+}
+
+const Declared* find_locked(const std::string& name) {
+  for (const auto& d : families()) {
+    if (d.family.name == name) return &d;
+  }
+  return nullptr;
+}
+
+/// A shared setting of the pupil's or the glints' family: a gray level or a size of the subject's eye, adjusted watching it.
+FamilySetting eye_setting(const char* name, const char* label, ParamType type, Value def, double min, double max, const char* units,
+                          std::string help, Preview preview, Mark mark = Mark::Changing) {
+  FamilySetting s;
+  s.area = "pipeline";
+  s.per_eye = true;
+  s.mark = mark;
+  s.desc.path = name;
+  s.desc.label = label;
+  s.desc.type = type;
+  s.desc.default_value = std::move(def);
+  s.desc.min = min;
+  s.desc.max = max;
+  s.desc.units = units;
+  s.desc.help = std::move(help);
+  s.desc.preview = std::move(preview);
+  return s;
+}
+
+}  // namespace
+
+std::vector<Family> core_families() {
+  // The pupil's: what both pupil steps read (the one that finds it and the one that measures it). The previews (UI-SPEC 8.2):
+  // the pixels the threshold selects, on the image smoothed as the steps smooth it, and the smallest pupil accepted, around
+  // the pupil. The two thresholds are promised (#62, docs/interfaces.md): their names, types and units only grow.
+  std::vector<FamilySetting> pupil = {
+      eye_setting("threshold", "Pupil threshold", ParamType::Double, 60.0, 0, 255, "gray level", "Pixels darker than this are pupil.",
+                  Preview::tint_below().smoothed_by("pipeline.pupil.blur"), Mark::Stable),
+      // In mm at the eye (settings-in-mm): the 4 px it was, at the scale the defaults were made at (kSizeDefaultsMmPerPx).
+      eye_setting("min_radius", "Smallest pupil radius", ParamType::Double, 4 * kSizeDefaultsMmPerPx, 0.05, 20, "mm",
+                  "Smallest pupil radius accepted, in mm at the eye, as the globe in view scales it (the head's pose, the "
+                  "calibration's and the slip's). The largest is the iris's: the subject's iris width "
+                  "(set in Calibrate) over the pixel size at the eye.",
+                  Preview::circle_of(Preview::Size::Radius, "oi/pupil/center", Preview::kBlue)),
+      eye_setting("blur", "Pupil smoothing", ParamType::Int, std::int64_t{0}, 0, kMaxBlur, "px",
+                  "Smoothing before the pupil threshold, for grainy images: the radius of a binomial kernel (about a "
+                  "Gaussian of σ = √(radius / 2) px). 0: none. Glints are still found on the image as it is.",
+                  Preview::tint_below("pipeline.pupil.threshold").smoothed_by("pipeline.pupil.blur")),
+  };
+  std::vector<FamilySetting> glints = {
+      eye_setting("threshold", "Glint threshold", ParamType::Double, 230.0, 1, 255, "gray level",
+                  "Pixels at least this bright can be glints.", Preview::tint_above(), Mark::Stable),
+  };
+  return {
+      {"cameras", "deliver the cameras' frames", {}},
+      {"image", "the pictures steps read", {}},
+      {"eyes", "find the eyes in a whole frame", {}},
+      {"face", "find the face", {}},
+      {"pupil_approx", "find where the pupil is", {}},
+      {"pupil", "measure the pupil", std::move(pupil)},
+      {"glints", "find the lights' reflections on the cornea", std::move(glints)},
+      {"iris", "find the iris", {}},
+      {"eyelids", "find the eyelids", {}},
+      {"torsion", "measure the eye's turn about the line of sight", {}},
+      {"eye", "where the eye is and how it is turned", {}},
+      {"head", "where the head is and how it is turned", {}},
+      {"gaze", "where the eyes look", {}},
+      {"target", "what the subject is asked to look at", {}},
+  };
+}
+
+std::string family_setting_path(const Family& family, const FamilySetting& setting) {
+  return setting.area + "." + family.name + "." + setting.desc.path;
+}
+
+Json family_json(const Family& family) {
+  Json settings = Json::array();
+  for (const auto& s : family.settings) {
+    ParamDesc d = s.desc;
+    d.path = family_setting_path(family, s);
+    d.family = family.name;
+    Json j = describe(d);
+    j["per_eye"] = s.per_eye;
+    j["mark"] = to_string(s.mark);
+    settings.push_back(std::move(j));
+  }
+  return {{"name", family.name}, {"function", family.function}, {"settings", std::move(settings)}};
+}
+
+FamilyRegistry::FamilyRegistry() {
+  for (auto& f : core_families()) families().push_back({std::move(f), "core"});
+}
+
+FamilyRegistry& FamilyRegistry::instance() {
+  static FamilyRegistry r;
+  return r;
+}
+
+void FamilyRegistry::declare(Family family) {
+  const std::string by = registering_plugin();  // before this registry's lock: it takes the loader's
+  if (!id_part(family.name)) {
+    throw NameRefused(by + " declares the family \"" + family.name + "\": a family's name is lowercase letters, digits and underscores");
+  }
+  // A setting's address leaves the core's `oi` out, so a plugin and a family never share a name (PLUGINS-SPEC 25.3).
+  if (family.name == id_owner(by) || plugin_known(family.name)) {
+    throw NameRefused(by + " declares the family \"" + family.name + "\", which is a plugin's name: no family is named like a plugin");
+  }
+  std::lock_guard lock(names_mutex());
+  if (const Declared* there = find_locked(family.name)) {
+    if (family_json(there->family) == family_json(family)) return;  // the same record
+    throw NameRefused("the family \"" + family.name + "\" is declared differently by " + there->by + " (\"" + there->family.function +
+                      "\", " + std::to_string(there->family.settings.size()) + " shared settings) and " + by + " (\"" + family.function +
+                      "\", " + std::to_string(family.settings.size()) + " shared settings)");
+  }
+  families().push_back({std::move(family), by});
+}
+
+std::optional<Family> FamilyRegistry::find(const std::string& name) const {
+  std::lock_guard lock(names_mutex());
+  const Declared* d = find_locked(name);
+  return d != nullptr ? std::optional<Family>(d->family) : std::nullopt;
+}
+
+std::vector<Family> FamilyRegistry::all() const {
+  std::lock_guard lock(names_mutex());
+  std::vector<Family> out;
+  for (const auto& d : families()) out.push_back(d.family);
+  return out;
+}
+
+std::string FamilyRegistry::declared_by(const std::string& name) const {
+  std::lock_guard lock(names_mutex());
+  const Declared* d = find_locked(name);
+  return d != nullptr ? d->by : std::string();
+}
+
+void FamilyRegistry::forget(const std::string& plugin) {
+  std::lock_guard lock(names_mutex());
+  std::erase_if(families(), [&](const Declared& d) { return d.by == plugin; });
+  std::erase_if(claims(), [&](const auto& c) { return c.second.plugin == plugin; });
+}
+
+void declare_family(Family family, PluginContext& plugin) {
+  try {
+    FamilyRegistry::instance().declare(std::move(family));
+  } catch (const NameRefused&) {
+    plugin.refused = true;
+    throw;
+  }
+}
+
+std::string id_owner(const std::string& plugin) { return plugin == "core" ? "oi" : plugin; }
+
+bool id_part(std::string_view part) {
+  return !part.empty() && std::all_of(part.begin(), part.end(), [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'; });
+}
+
+std::string component_id(const std::string& plugin, const std::string& family, const std::string& method) {
+  return id_owner(plugin) + "." + family + (method.empty() ? "" : "." + method);
+}
+
+std::string_view without_oi(std::string_view id) { return id.substr(0, 3) == "oi." ? id.substr(3) : id; }
+
+std::string settings_address(std::string_view area, std::string_view step) {
+  return std::string(area) + "." + std::string(without_oi(step)) + ".";
+}
+
+std::string output_family(std::string_view output_id) {
+  const auto first = output_id.find('/');
+  if (first == std::string_view::npos) return {};
+  const auto second = output_id.find('/', first + 1);
+  return std::string(output_id.substr(first + 1, second == std::string_view::npos ? second : second - first - 1));
+}
+
+std::vector<std::string> settings_problems(const std::string& id, const std::string& address, const std::vector<ParamDesc>& settings) {
+  std::vector<std::string> problems;
+  for (const auto& d : settings) {
+    const std::string& path = d.base.empty() ? d.path : d.base;  // a per-eye setting: without the eye's suffix
+    if (path.rfind(address, 0) == 0) continue;
+    if (d.family.empty()) {
+      problems.push_back(id + " declares the setting " + path + ", which is neither under its address (" + address +
+                         ") nor a family's shared setting, declared from the family's record (families.hpp)");
+      continue;
+    }
+    const auto family = FamilyRegistry::instance().find(d.family);
+    const bool shared = family && std::any_of(family->settings.begin(), family->settings.end(), [&](const FamilySetting& s) {
+      return family_setting_path(*family, s) == path;
+    });
+    if (!shared) problems.push_back(id + " declares the setting " + path + " as shared by the family \"" + d.family + "\", which declares no such setting");
+  }
+  return problems;
+}
+
+std::string register_component(const char* kind, const char* area, const std::string& plugin, const std::string& family,
+                               const std::string& method, const std::function<void(Declarations&)>& declare) {
+  const std::string id = component_id(plugin, family, method);
+  const std::string what = std::string("the ") + kind + " " + id + " (registered by " + plugin + ")";
+  if (!id_part(id_owner(plugin)) || !id_part(family) || !(method.empty() || id_part(method))) {
+    throw NameRefused(what + ": each part of an ID is lowercase letters, digits and underscores");
+  }
+  // The core names every method; a plugin's only component of a family may have none.
+  if (method.empty() && plugin == "core") throw NameRefused(what + ": a component of the core has a method (<who>.<family>.<method>)");
+  if (FamilyRegistry::instance().declared_by(family).empty()) {
+    throw NameRefused(what + ": \"" + family + "\" is not a declared family (the core's are in families.hpp; a plugin declares its own with declare_family)");
+  }
+  if (OutputCatalog::instance().find(id) != nullptr) throw NameRefused(what + ": an output has that ID");
+  // What it declares, on settings of its own: each under its address, or a family's shared one.
+  if (declare) {
+    Settings scratch;
+    const std::string address = settings_address(area, id);
+    Declarations d(scratch, address, id, 0);
+    declare(d);
+    if (const auto problems = settings_problems(id, address, scratch.descriptors()); !problems.empty()) {
+      throw NameRefused(what + ": " + problems.front());
+    }
+  }
+  std::lock_guard lock(names_mutex());
+  if (const auto it = claims().find(id); it != claims().end()) {
+    throw NameRefused(what + ": that ID is taken by the " + it->second.kind + " registered by " + it->second.plugin +
+                      " (no two components share an ID, whatever their kinds)");
+  }
+  claims()[id] = {kind, plugin};
+  return id;
+}
+
+std::string component_kind_of(const std::string& id) {
+  std::lock_guard lock(names_mutex());
+  const auto it = claims().find(id);
+  return it == claims().end() ? std::string() : it->second.kind;
+}
+
+std::array<int, 2> declare_family_setting(Settings& settings, const std::string& family, const std::string& name, bool per_eye) {
+  const auto record = FamilyRegistry::instance().find(family);
+  const auto setting = record ? std::find_if(record->settings.begin(), record->settings.end(), [&](const FamilySetting& s) { return s.desc.path == name; })
+                              : std::vector<FamilySetting>::const_iterator{};
+  if (!record || setting == record->settings.end()) {
+    throw NameRefused("the family \"" + family + "\" declares no shared setting \"" + name + "\"");
+  }
+  if (setting->per_eye != per_eye) {
+    throw NameRefused(family_setting_path(*record, *setting) + " is " + (setting->per_eye ? "a per-eye setting" : "one setting for both eyes") +
+                      ": it is read as its family declares it");
+  }
+  ParamDesc d = setting->desc;
+  d.path = family_setting_path(*record, *setting);
+  d.family = record->name;
+  if (setting->mark == Mark::Stable) settings.mark(d.path, Mark::Stable);
+  if (per_eye) return settings.declare_per_eye(std::move(d));
+  const int index = settings.declare(std::move(d));
+  return {index, index};
+}
+
+}  // namespace oi

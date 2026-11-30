@@ -126,7 +126,7 @@ TEST_CASE("overlays: torsion draws nothing on the eye, the eye model's grids tur
   Tracker t;
   bool found = false;
   for (const auto& p : describe_components()) {
-    if (p.value("id", "") != "torsion.iris") continue;
+    if (p.value("id", "") != "oi.torsion.iris") continue;
     found = true;
     CHECK(p.value("overlay", Json::array()).empty());
   }
@@ -155,32 +155,32 @@ TEST_CASE("models: a step fits a model as an output and reads one as an input, n
     }
     return false;
   };
-  CHECK(required("pupil.centroid", "oi/model/eye") == false);  // else the settings' pixel size
-  CHECK(required("head.sensor", "oi/model/head_reference") == false);  // else the tracker as it reads
-  CHECK_FALSE(required("gaze.pupil", "oi/model/eye").has_value());  // the head model has the places
-  CHECK(required("head.fixed", "oi/model/head") == false);     // else level at the origin
-  CHECK(required("head.slip", "oi/model/head") == true);       // where the calibration found the eyes
-  CHECK(required("head.slip", "oi/model/eye") == true);        // where each eye's center was then
-  CHECK(required("head.slip", "oi/pupil/center") == true);     // each eye's center from the pupil and the first glint
-  CHECK(required("head.slip", "oi/glints") == true);
-  CHECK(required("head.slip", "oi/eye/center") == false);      // unless a step gives it (the DPI plugin's)
-  CHECK(required("gaze.pupil", "oi/model/head") == false);     // else a typical head's places
-  CHECK(required("torsion.iris", "oi/model/torsion_reference") == false);  // else not measured
+  CHECK(required("oi.pupil.centroid", "oi/model/eye") == false);  // else the settings' pixel size
+  CHECK(required("oi.head.sensor", "oi/model/head_reference") == false);  // else the tracker as it reads
+  CHECK_FALSE(required("oi.gaze.pupil_fit", "oi/model/eye").has_value());  // the head model has the places
+  CHECK(required("oi.head.fixed", "oi/model/head") == false);     // else level at the origin
+  CHECK(required("oi.head.slip", "oi/model/head") == true);       // where the calibration found the eyes
+  CHECK(required("oi.head.slip", "oi/model/eye") == true);        // where each eye's center was then
+  CHECK(required("oi.head.slip", "oi/pupil/center") == true);     // each eye's center from the pupil and the first glint
+  CHECK(required("oi.head.slip", "oi/glints") == true);
+  CHECK(required("oi.head.slip", "oi/eye/center") == false);      // unless a step gives it (the DPI plugin's)
+  CHECK(required("oi.gaze.pupil_fit", "oi/model/head") == false);     // else a typical head's places
+  CHECK(required("oi.torsion.iris", "oi/model/torsion_reference") == false);  // else not measured
   // What a step fits is its output, not an input of its own.
-  CHECK(fits("gaze.pupil", "oi/model/gaze_pupil"));
-  CHECK_FALSE(required("gaze.pupil", "oi/model/gaze_pupil").has_value());
-  CHECK(fits("gaze.eye_model", "oi/model/eye"));
-  CHECK(fits("head.reference", "oi/model/head_reference"));
-  CHECK(fits("gaze.eye_model", "oi/model/head"));
-  CHECK(fits("gaze.eye_model", "oi/model/torsion_reference"));
+  CHECK(fits("oi.gaze.pupil_fit", "oi/model/gaze_pupil"));
+  CHECK_FALSE(required("oi.gaze.pupil_fit", "oi/model/gaze_pupil").has_value());
+  CHECK(fits("oi.gaze.model_fit", "oi/model/eye"));
+  CHECK(fits("oi.head.reference_fit", "oi/model/head_reference"));
+  CHECK(fits("oi.gaze.model_fit", "oi/model/head"));
+  CHECK(fits("oi.gaze.model_fit", "oi/model/torsion_reference"));
 }
 
 TEST_CASE("models: a step that reads one is connected to the step that fits it, which runs later") {
   Tracker t;
   REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
   const Json steps = t.pipeline_list()["steps"];
-  CHECK(steps["pupil.centroid"]["inputs"]["oi/model/eye"]["from"] == "gaze.eye_model");
-  CHECK(steps["torsion.iris"]["inputs"]["oi/model/torsion_reference"]["from"] == "gaze.eye_model");
+  CHECK(steps["oi.pupil.centroid"]["inputs"]["oi/model/eye"]["from"] == "oi.gaze.model_fit");
+  CHECK(steps["oi.torsion.iris"]["inputs"]["oi/model/torsion_reference"]["from"] == "oi.gaze.model_fit");
 }
 
 TEST_CASE("overlays: each mark draws a field of an output its step gives, of a type it can draw") {
@@ -324,7 +324,7 @@ TEST_CASE("every component has a short line, for lists (UI-SPEC 13.4)") {
 
 TEST_CASE("components list their settings, per-eye ones once") {
   Tracker t;
-  const auto pupil = describe_components("pupil.centroid");
+  const auto pupil = describe_components("oi.pupil.centroid");
   REQUIRE(pupil.size() == 1);
   REQUIRE(pupil[0]["kind"] == "eye_stage");
   int thresholds = 0;
@@ -351,7 +351,7 @@ TEST_CASE("components list their settings, per-eye ones once") {
       REQUIRE(s["preview"]["circle"]["size"] == "radius");
       REQUIRE(s["preview"]["center"] == "oi/pupil/center");
     }
-    if (s["path"] == "pipeline.pupil.angles") REQUIRE_FALSE(s.contains("preview"));
+    if (s["path"] == "pipeline.pupil.centroid.angles") REQUIRE_FALSE(s.contains("preview"));
   }
   REQUIRE(thresholds == 1);
   REQUIRE(describe_components("no.such.component").empty());
@@ -372,7 +372,7 @@ TEST_CASE("a component says what its settings in a folder of their own are") {
     }
   }
   // The eye model's priors are no settings of its own: the subject's population and the rig's head tolerance give them.
-  const auto eye = describe_components("gaze.eye_model");
+  const auto eye = describe_components("oi.gaze.model_fit");
   REQUIRE(eye.size() == 1);
   for (const auto& s : eye[0]["settings"]) REQUIRE(s["path"].get<std::string>().find(".prior.") == std::string::npos);
 }
@@ -381,7 +381,7 @@ TEST_CASE("components.describe works as a command") {
   Tracker t;
   const auto all = t.commands().invoke("components.describe");
   REQUIRE(all["components"].size() == describe_components().size());
-  const auto one = t.commands().invoke("components.describe", {{"id", "saccades.velocity"}});
+  const auto one = t.commands().invoke("components.describe", {{"id", "events.saccades.velocity"}});
   REQUIRE(one["components"].size() == 1);
   REQUIRE(one["components"][0]["causal"] == true);
 }

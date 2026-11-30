@@ -3,14 +3,14 @@
 // Google's MediaPipe (Apache License 2.0), as ONNX files run by OpenCV's DNN module
 // (models/mediapipe/README.md):
 //
-//   face.mediapipe (frame-set stage):
+//   webcam.face.mediapipe (frame-set stage):
 //   1. BlazeFace finds the face, only at the start or when the face was lost.
 //   2. The face mesh finds 468 points on the face in every frame, in a square around the face
 //      found in the previous frame. The head pose comes from six of them fitted to a generic face.
 //      Each eye's region is four corners (PLUGINS-SPEC 4.1): a square level with the eye corners
 //      and 2.3 eye widths wide.
 //
-//   iris.mediapipe (eye stage, in the iris slot):
+//   webcam.iris.mediapipe (eye stage, in the iris slot):
 //   3. The eye's region is resampled to 64 x 64, and the iris network finds the iris and the eye
 //      opening in it.
 // In visible light the
@@ -29,7 +29,7 @@
 
 namespace oi {
 
-/// Registers face.mediapipe and iris.mediapipe (the webcam plugin).
+/// Registers webcam.face.mediapipe and webcam.iris.mediapipe (the webcam plugin).
 void register_face_stages();
 
 /// The One Euro filter (Casiez, Roussel and Vogel, CHI 2012): smooths a noisy signal strongly when
@@ -70,7 +70,7 @@ bool face_tracking_supported();
 /// that has them. Empty if not found.
 std::string find_face_models();
 
-/// What face.mediapipe and iris.mediapipe find in a grayscale image, without the tracker: for tests
+/// What webcam.face.mediapipe and webcam.iris.mediapipe find in a grayscale image, without the tracker: for tests
 /// and timing.
 struct FaceFinding {
   bool found = false;
@@ -83,7 +83,7 @@ struct FaceFinding {
   double mesh_ms = 0.0;
   double iris_ms = 0.0;    ///< Both eyes.
 };
-/// Finds faces like face.mediapipe, image after image (each call continues from the face found in
+/// Finds faces like webcam.face.mediapipe, image after image (each call continues from the face found in
 /// the previous one, as frames of a video). Throws if the models are missing.
 class FaceFinder {
  public:

@@ -80,7 +80,7 @@ TEST_CASE("video: pause holds the frame and keeps re-processing it; seek jumps")
   REQUIRE(s->read<out::PupilCenter>(Eye::Left)->center.x == x_before);  // same frame, same result
   REQUIRE(t.stats().live_processed > before + 3);   // processed again and again
   // A setting change applies to the paused frame.
-  t.settings().set("pipeline.pupil.angles", std::int64_t{16});
+  t.settings().set("pipeline.pupil.centroid.angles", std::int64_t{16});
   // Limits are generous: they only bound a failure (a busy machine shouldn't look like one).
   REQUIRE(wait_for([&] { return t.latest_sample()->read<out::PupilContour>(Eye::Left)->contour.count == 16; }, 10.0));
   t.commands().invoke("playback.step", {{"frames", 5}});

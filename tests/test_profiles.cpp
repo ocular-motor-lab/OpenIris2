@@ -110,11 +110,11 @@ TEST_CASE("a saved profile loads back the same setup, and machine settings stay 
     REQUIRE(validate_profile(j).empty());
     REQUIRE_FALSE(j["settings"].contains("recording.folder"));  // machine setting, not saved
     // Its steps, each with its connections (PLUGINS-SPEC 18.8).
-    REQUIRE(j["pipeline"]["eye"][0]["step"] == "pupil.centroid.approx");
+    REQUIRE(j["pipeline"]["eye"][0]["step"] == "oi.pupil_approx.blob");
     bool pupil = false;
-    for (const auto& s : j["pipeline"]["eye"]) pupil = pupil || s["step"] == "pupil.centroid";
+    for (const auto& s : j["pipeline"]["eye"]) pupil = pupil || s["step"] == "oi.pupil.centroid";
     REQUIRE(pupil);
-    REQUIRE(j["calibration"][0]["inputs"]["oi/pupil/center"] == "pupil.centroid");
+    REQUIRE(j["calibration"][0]["inputs"]["oi/pupil/center"] == "oi.pupil.centroid");
 
     t.load_profile("Basic synthetic eyes, 1000 Hz");
     REQUIRE(setting(t, "pipeline.pupil.threshold.left") == 60.0);
@@ -139,15 +139,15 @@ TEST_CASE("bad names and bad profiles are refused, leaving the setup unchanged")
     REQUIRE_THROWS_AS(t.load_profile("does not exist"), CommandError);
 
     // A profile with a plugin in the wrong list (a step whose plugin isn't here loads: see below).
-    std::ofstream(dir / "broken.json") << R"({"openiris2_profile": 2, "name": "Broken",
-      "pipeline": {"eye": ["gaze.eye_model"]}, "settings": {"pipeline.pupil.threshold": 10}})";
+    std::ofstream(dir / "broken.json") << R"({"openiris2_profile": 3, "name": "Broken",
+      "pipeline": {"eye": ["oi.gaze.model_fit"]}, "settings": {"pipeline.pupil.threshold": 10}})";
     t.settings().set("pipeline.pupil.threshold", 61.0);
     const Json before = t.pipeline_config();
     REQUIRE_THROWS_AS(t.load_profile("Broken"), CommandError);
     REQUIRE(setting(t, "pipeline.pupil.threshold.left") == 61.0);  // untouched
     REQUIRE(t.pipeline_config() == before);
     // A pipeline with something other than its two lists: not a valid profile, saying why, and not loaded.
-    const Json other = Json::parse(R"({"openiris2_profile": 2, "name": "Other", "pipeline": {"pupil": "pupil.centroid"}})");
+    const Json other = Json::parse(R"({"openiris2_profile": 3, "name": "Other", "pipeline": {"pupil": "oi.pupil.centroid"}})");
     const auto why = validate_profile(other);
     REQUIRE(why.size() == 1);
     REQUIRE(why[0].find("isn't a list of steps") != std::string::npos);
@@ -156,7 +156,7 @@ TEST_CASE("bad names and bad profiles are refused, leaving the setup unchanged")
     REQUIRE(t.pipeline_config() == before);
 
     // Unknown settings in a profile are reported, not fatal.
-    std::ofstream(dir / "old.json") << R"({"openiris2_profile": 2, "name": "Old",
+    std::ofstream(dir / "old.json") << R"({"openiris2_profile": 3, "name": "Old",
       "settings": {"pipeline.pupil.threshold": 58, "a.removed.setting": 3}})";
     const auto problems = t.load_profile("Old");
     REQUIRE(problems.size() == 1);
@@ -180,12 +180,12 @@ TEST_CASE("the Adjust parameters are what the steps declare; profiles choose the
   auto adjust = t.adjust_parameters();
   REQUIRE(std::find(adjust.begin(), adjust.end(), "pipeline.pupil.threshold") != adjust.end());
   REQUIRE(std::find(adjust.begin(), adjust.end(), "pipeline.glints.threshold") != adjust.end());
-  REQUIRE(std::find(adjust.begin(), adjust.end(), "pipeline.pupil.angles") == adjust.end());
+  REQUIRE(std::find(adjust.begin(), adjust.end(), "pipeline.pupil.centroid.angles") == adjust.end());
   REQUIRE(t.monitor_panels() == std::vector<std::string>{"horizontal", "vertical"});
 
   {
     std::ofstream out(folder / "Bigger.json");
-    out << R"({"openiris2_profile": 2, "name": "Bigger",
+    out << R"({"openiris2_profile": 3, "name": "Bigger",
       "monitor": {"panels": ["horizontal", "vertical", "size"]},
       "settings": {"pipeline.pupil.threshold": 50, "pipeline.pupil.min_radius.right": 12}})";
   }
@@ -228,35 +228,41 @@ TEST_CASE("the Adjust parameters are what the steps declare; profiles choose the
 }
 
 TEST_CASE("a profile of a version this build does not read is refused") {
-  CHECK(validate_profile(nlohmann::json::parse(R"({"openiris2_profile":2,"name":"x"})")).empty());
-  const auto newer = validate_profile(nlohmann::json::parse(R"({"openiris2_profile":3,"name":"x"})"));
+  CHECK(validate_profile(nlohmann::json::parse(R"({"openiris2_profile":3,"name":"x"})")).empty());
+  const auto newer = validate_profile(nlohmann::json::parse(R"({"openiris2_profile":4,"name":"x"})"));
   REQUIRE(newer.size() == 1);
-  CHECK(newer[0].find("this build reads version 2") != std::string::npos);
-  // Version 1 had its rig in the earlier frame (y left, z up): refused with the reason, and not read or converted (issue #94).
+  CHECK(newer[0].find("this build reads version 3") != std::string::npos);
+  // Version 2 named components and their settings before an ID had three parts (D545): refused with the reason, and not
+  // read or converted.
+  const auto before_ids = validate_profile(nlohmann::json::parse(R"({"openiris2_profile":2,"name":"x"})"));
+  REQUIRE(before_ids.size() == 1);
+  CHECK(before_ids[0].find("this build reads version 3") != std::string::npos);
+  CHECK(before_ids[0].find("<who>.<family>.<method>") != std::string::npos);
+  // Version 1 also had its rig in the earlier frame (y left, z up): refused with the reason too (issue #94).
   const auto earlier = validate_profile(nlohmann::json::parse(R"({"openiris2_profile":1,"name":"x"})"));
   REQUIRE(earlier.size() == 1);
-  CHECK(earlier[0].find("this build reads version 2") != std::string::npos);
+  CHECK(earlier[0].find("this build reads version 3") != std::string::npos);
   CHECK(earlier[0].find("y right, z down") != std::string::npos);
   CHECK(validate_profile(nlohmann::json::parse(R"({"openiris2_profile":"one","name":"x"})")).size() == 1);
   CHECK(validate_profile(nlohmann::json::parse(R"({"name":"x"})")).size() == 1);  // missing
 }
 
 TEST_CASE("a profile with an adjust list, or a malformed monitor section, is refused") {
-  const auto problems = validate_profile(nlohmann::json::parse(R"({"openiris2_profile":2,"name":"x","adjust":{"add":["a"]}})"));
+  const auto problems = validate_profile(nlohmann::json::parse(R"({"openiris2_profile":3,"name":"x","adjust":{"add":["a"]}})"));
   REQUIRE(problems.size() == 1);
   REQUIRE(problems[0].find("\"adjust\" is gone") != std::string::npos);
-  REQUIRE_FALSE(validate_profile(nlohmann::json::parse(R"({"openiris2_profile":2,"name":"x","monitor":{"panels":[1]}})")).empty());
+  REQUIRE_FALSE(validate_profile(nlohmann::json::parse(R"({"openiris2_profile":3,"name":"x","monitor":{"panels":[1]}})")).empty());
   REQUIRE_FALSE(validate_profile(nlohmann::json::parse(
-                                     R"({"openiris2_profile":2,"name":"x","monitor":{"axes":{"vertical":{"span":-1}}}})"))
+                                     R"({"openiris2_profile":3,"name":"x","monitor":{"axes":{"vertical":{"span":-1}}}})"))
                     .empty());
   REQUIRE(validate_profile(nlohmann::json::parse(
-                               R"({"openiris2_profile":2,"name":"x","monitor":{"axes":{"vertical":{"center":0}}}})"))
+                               R"({"openiris2_profile":3,"name":"x","monitor":{"axes":{"vertical":{"center":0}}}})"))
               .empty());
 }
 
 TEST_CASE("a profile's source is checked for its shape, not its name (PLUGINS-SPEC 22.12)") {
   auto check = [](const char* source) {
-    return validate_profile(nlohmann::json::parse(std::string(R"({"openiris2_profile":2,"name":"x","source":)") + source + "}"));
+    return validate_profile(nlohmann::json::parse(std::string(R"({"openiris2_profile":3,"name":"x","source":)") + source + "}"));
   };
   // A type the core doesn't know: a plugin's, perhaps one built outside OpenIris 2.
   REQUIRE(check(R"({"type":"lab_camera"})").empty());
@@ -279,10 +285,10 @@ TEST_CASE("a profile with steps whose components aren't here loads, keeps them, 
     t.settings().set("profiles.folder", dir.string());
     // An eye step and a calibration no plugin gives (removed since, or a plugin not built here),
     // with settings, and a step reading from one of them.
-    std::ofstream(dir / "gone.json") << R"({"openiris2_profile": 2, "name": "Gone",
-      "pipeline": {"eye": ["pupil.centroid.approx", "glints.blob", "pupil.centroid",
-                           {"step": "no.such.stage", "inputs": {"oi/pupil/center": "pupil.centroid"}}]},
-      "calibration": [{"step": "gaze.eye_model", "inputs": {"oi/iris/size": "no.such.stage"}}, "no.such.calibration"],
+    std::ofstream(dir / "gone.json") << R"({"openiris2_profile": 3, "name": "Gone",
+      "pipeline": {"eye": ["oi.pupil_approx.blob", "oi.glints.blob", "oi.pupil.centroid",
+                           {"step": "no.such.stage", "inputs": {"oi/pupil/center": "oi.pupil.centroid"}}]},
+      "calibration": [{"step": "oi.gaze.model_fit", "inputs": {"oi/iris/size": "no.such.stage"}}, "no.such.calibration"],
       "settings": {"pipeline.pupil.threshold": 58, "pipeline.no.such.stage.size": 3,
                    "calibration.no.such.calibration.k": 2}})";
     // It loads (the PI, 2026-11-17: open it, to change it), its other settings applied, its
@@ -301,7 +307,7 @@ TEST_CASE("a profile with steps whose components aren't here loads, keeps them, 
     const Json lists = t.step_lists();
     REQUIRE(lists["eye"].size() == 4);
     CHECK(lists["eye"][3]["step"] == "no.such.stage");
-    CHECK(lists["eye"][3]["inputs"]["oi/pupil/center"] == "pupil.centroid");
+    CHECK(lists["eye"][3]["inputs"]["oi/pupil/center"] == "oi.pupil.centroid");
     CHECK(lists["calibration"][0]["inputs"]["oi/iris/size"] == "no.such.stage");
     CHECK(lists["calibration"][1]["step"] == "no.such.calibration");
     // Listed for the interface; tracking doesn't start, and says why.
@@ -342,8 +348,8 @@ TEST_CASE("a profile with steps whose components aren't here loads, keeps them, 
     REQUIRE(t.missing_steps().size() == 1);
     CHECK_FALSE(saved_settings().contains("pipeline.no.such.stage.size"));
     CHECK(saved_settings().contains("calibration.no.such.calibration.k"));
-    const std::string id = t.replace_step("no.such.calibration", "gaze.pupil");
-    CHECK(id == "gaze.pupil");
+    const std::string id = t.replace_step("no.such.calibration", "oi.gaze.pupil_fit");
+    CHECK(id == "oi.gaze.pupil_fit");
     REQUIRE(t.missing_steps().empty());
     CHECK_FALSE(saved_settings().contains("calibration.no.such.calibration.k"));
     INFO(Json(t.plugin_problems()).dump());
@@ -359,7 +365,7 @@ TEST_CASE("a user's profile whose source no plugin gives is listed, and loading 
   const fs::path folder = temp_folder("unknown-source");
   {
     std::ofstream out(folder / "Lab camera.json");
-    out << R"({"openiris2_profile":2,"name":"Lab camera","source":{"type":"lab_camera"}})";
+    out << R"({"openiris2_profile":3,"name":"Lab camera","source":{"type":"lab_camera"}})";
   }
   {
     Tracker t;
@@ -452,13 +458,13 @@ TEST_CASE("settings are named after their component, with no old names") {
     for (const auto& d : t.settings().descriptors()) {
       for (const char* kind : {"calibration.", "analysis."}) {
         // Not a component's: which eyes a calibration looks at, how much longer the first target settles, and the luminance behind the targets (the run's own).
-        if (d.path.rfind(kind, 0) != 0 || d.path == "calibration.eyes" || d.path == "calibration.first_settle" ||
+        if (d.path.rfind(kind, 0) != 0 || d.path == "calibration.target_eyes" || d.path == "calibration.first_settle" ||
             d.path.rfind("calibration.background", 0) == 0) {
           continue;
         }
         INFO(d.path);
-        const bool named = d.path.rfind("calibration.gaze.", 0) == 0 || d.path.rfind("calibration.head.reference.", 0) == 0 ||
-                           d.path.rfind("analysis.saccades.velocity.", 0) == 0 || d.path.rfind("analysis.blinks.status.", 0) == 0;
+        const bool named = d.path.rfind("calibration.gaze.", 0) == 0 || d.path.rfind("calibration.head.reference_fit.", 0) == 0 ||
+                           d.path.rfind("analysis.events.saccades.velocity.", 0) == 0 || d.path.rfind("analysis.events.blinks.status.", 0) == 0;
         REQUIRE(named);
       }
     }
@@ -466,14 +472,14 @@ TEST_CASE("settings are named after their component, with no old names") {
     // OpenIris 2 is being built).
     REQUIRE(t.settings().index_of("analysis.saccades.threshold") < 0);
     REQUIRE_FALSE(t.settings().set("analysis.saccades.threshold", 250.0).empty());
-    const double before = setting(t, "analysis.saccades.velocity.threshold");
-    std::ofstream(dir / "before.json") << R"({"openiris2_profile": 2, "name": "Before",
+    const double before = setting(t, "analysis.events.saccades.velocity.threshold");
+    std::ofstream(dir / "before.json") << R"({"openiris2_profile": 3, "name": "Before",
       "settings": {"analysis.saccades.threshold": 222}})";
     // A profile that uses one says so, and the setting keeps its value.
     const auto problems = t.load_profile("Before");
     REQUIRE(problems.size() == 1);
     CHECK(problems[0].find("analysis.saccades.threshold") != std::string::npos);
-    REQUIRE(setting(t, "analysis.saccades.velocity.threshold") == before);
+    REQUIRE(setting(t, "analysis.events.saccades.velocity.threshold") == before);
   }
   remove_folder(dir);
 }

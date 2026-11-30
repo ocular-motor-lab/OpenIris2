@@ -1,4 +1,4 @@
-// What the gaze calibrations by regression share (PLUGINS-SPEC 8.6): gaze.pupil and gaze.embedding
+// What the gaze calibrations by regression share (PLUGINS-SPEC 8.6): oi.gaze.pupil_fit and webcam.gaze.model_fit
 // (calibration_regression.cpp). Each is a thin subclass: its inputs are
 // fixed and typed, declared in declare_inputs() with require<…>() and can_use<…>() and read in
 // read(). This base does the rest with the regression library (regression.hpp): the targets, one

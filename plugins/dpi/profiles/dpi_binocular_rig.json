@@ -1,5 +1,5 @@
 {
-  "openiris2_profile": 2,
+  "openiris2_profile": 3,
   "name": "DPI binocular rig",
   "description": "Dual Purkinje imaging, Ryan Ressmeyer's method (OpenIrisDPI): two Teledyne cameras at 500 Hz, one per eye. Pupil, P1, P4 and the DPI signal P4 − P1. Not yet checked on real DPI images.",
   "source": {
@@ -7,17 +7,17 @@
   },
   "pipeline": {
     "frameset": [
-      "head.fixed"
+      "oi.head.fixed"
     ],
     "eye": [
-      "pupil.centroid.approx",
-      "glints.blob",
-      "pupil.centroid",
-      "dpi.p4"
+      "oi.pupil_approx.blob",
+      "oi.glints.blob",
+      "oi.pupil.centroid",
+      "dpi.p4.blob"
     ]
   },
   "calibration": [
-    "gaze.dpi"
+    "dpi.gaze.model_fit"
   ],
   "record": {
     "outputs": [
@@ -27,7 +27,7 @@
     ]
   },
   "settings": {
-    "calibration.gaze.dpi.amplitude": 8.0,
+    "calibration.dpi.gaze.model_fit.amplitude": 8.0,
     "pipeline.glints.blob.blur": 2,
     "pipeline.glints.blob.max_count": 1,
     "pipeline.glints.blob.min_diameter": 0.085,

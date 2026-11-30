@@ -9,15 +9,10 @@ AnalysisRegistry& AnalysisRegistry::instance() {
   return r;
 }
 
-AnalysisPtr AnalysisRegistry::create(const std::string& name) const {
-  const auto p = find(name);
-  return p ? p->create() : nullptr;
-}
-
 nlohmann::json default_analysis() {
   nlohmann::json out = nlohmann::json::array();
   for (const auto& a : AnalysisRegistry::instance().all()) {
-    if (a.by_default) out.push_back(a.name);
+    if (a.by_default) out.push_back(a.id);
   }
   return out;
 }
@@ -26,7 +21,7 @@ std::vector<ComponentDeclaration> declare_analysis(std::vector<AnalysisPtr>& com
                                                 int first_producer) {
   std::vector<ComponentDeclaration> out;
   for (auto& p : components) {
-    Declarations d(settings, "analysis." + p->name() + ".", p->name(), first_producer + static_cast<int>(out.size()), true);
+    Declarations d(settings, settings_address(AnalysisInfo::kArea, p->id()), p->id(), first_producer + static_cast<int>(out.size()), true);
     p->declare(d);
     out.push_back(d.take());
   }

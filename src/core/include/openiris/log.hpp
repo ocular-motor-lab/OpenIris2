@@ -6,7 +6,7 @@
 // One JSON object a line (JSON Lines), in this order:
 //
 //   {"time": "2026-11-23 15:43:45.123", "level": "info", "category": "model", "thread": "main",
-//    "message": "model fitted: oi/model/eye (gaze.eye_model)", "frame": 1006, "host_time": 4.54,
+//    "message": "model fitted: oi/model/eye (oi.gaze.model_fit)", "frame": 1006, "host_time": 4.54,
 //    "data": {…}}
 //
 // `category` says what kind of line it is (settings, command, mark, calibration, model, state,

@@ -102,8 +102,8 @@ RenderedEyeState looking(double h, double v, double torsion = 0, double pupil = 
   return s;
 }
 
-/// The pipeline's pupil, the first pass (pupil.centroid.approx) then the refined pupil
-/// (pupil.centroid), with the settings a user would choose for this eye: the largest pupil radius a
+/// The pipeline's pupil, the first pass (oi.pupil_approx.blob) then the refined pupil
+/// (oi.pupil.centroid), with the settings a user would choose for this eye: the largest pupil radius a
 /// bit above this one, and the eye's region around the iris. (Some setups see skin as dark as the
 /// pupil, and wider, far from the LED: the region leaves it out.)
 PupilMeasure measure_pupil(const Frame& f, const RenderedEyeTruth& t) {
@@ -1069,7 +1069,7 @@ struct TorsionCase {
   /// movements, which a percentile of them follows from run to run.
   int frames = 80;
   /// After the reference, the goggles slip: the head 2 mm to the left, 1.5 mm down and rolled 2°
-  /// (right ear down) against their cameras. Followed: with the slip estimator (head.slip) in the
+  /// (right ear down) against their cameras. Followed: with the slip estimator (oi.head.slip) in the
   /// pipeline, so the eye model torsion reads is placed where the globe is now.
   bool slip = false;
   bool follow = true;
@@ -1080,7 +1080,7 @@ struct TorsionCase {
   std::vector<double>* camera_errors = nullptr;
 };
 
-/// Rendered eyes tracked with torsion.iris after one target (the eye model and the torsion reference), then the eyes moving: each
+/// Rendered eyes tracked with oi.torsion.iris after one target (the eye model and the torsion reference), then the eyes moving: each
 /// frame's torsion against the truth (the image is a camera facing the eye's: as displayed is the other way from
 /// as the subject sees it), the torsion step's, or after a slip the eye orientation's. Returns the errors of
 /// the frames compared, the pupil's edge all in view.
@@ -1092,7 +1092,7 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
   REQUIRE(set.set("source.rendered.torsion", 0.0).empty());  // and no torsion, for the reference
   REQUIRE(set.set("source.rendered.upper_lid", c.upper_lid).empty());
   REQUIRE(set.set("source.rendered.lower_lid", c.lower_lid).empty());
-  t.commands().invoke("pipeline.set", {{"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid", "torsion.iris"}}});
+  t.commands().invoke("pipeline.set", {{"eye", {"oi.pupil_approx.blob", "oi.glints.blob", "oi.pupil.centroid", "oi.torsion.iris"}}});
   // Half the profile's frame rate: half the rendering; errors are taken 50 ms apart either way.
   REQUIRE(set.set("source.rendered.frame_rate", 30.0).empty());
   if (c.slip) {
@@ -1110,11 +1110,11 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
       }
     }
     if (c.follow) {
-      (void)t.add_step("head.slip");  // the slip estimator, before the eyes, from the frames before (PLUGINS-SPEC 8.12 part 4)
+      (void)t.add_step("oi.head.slip");  // the slip estimator, before the eyes, from the frames before (PLUGINS-SPEC 8.12 part 4)
       REQUIRE(set.set("pipeline.head.slip.window", 1.0).empty());  // the steady center over 1 s: waited for below
     }
   }
-  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.model_fit"})}});
   INFO(Json(t.plugin_problems()).dump());
   REQUIRE(t.plugin_problems().empty());
   // As fast as the frames render, in their own time (tests/rendered_support.hpp).
@@ -1126,7 +1126,7 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
     INFO(t.calibration_status()["result"].dump());
     REQUIRE(t.calibration_status()["result"]["ok"] == true);
   };
-  run("gaze.eye_model", "one_point");  // the eye model, and with it the torsion reference (none yet)
+  run("oi.gaze.model_fit", "one_point");  // the eye model, and with it the torsion reference (none yet)
   REQUIRE(wait_until([&] {
     const auto m = t.models().get("oi/model/torsion_reference");
     return m && m->values.contains("left") && m->values["left"].contains("pattern") && m->values.contains("right") &&
@@ -1287,7 +1287,7 @@ TEST_CASE("rendered eyes: torsion when the goggles roll far, the eyes away from 
   // orientation turned in 3D by how the camera has turned in the head since the calibration
   // (PLUGINS-SPEC 8.5.1). Measured 2026-11-20, the iris sampled through the lens (8.5.3): the
   // camera's within 0.06° of the truth in the camera's frame (median; 0.14° at the 95th percentile;
-  // without a slip 0.02° and 0.07°); the head's within 0.27° (0.49°), what head.slip makes of the roll
+  // without a slip 0.02° and 0.07°); the head's within 0.27° (0.49°), what oi.head.slip makes of the roll
   // (about 7.65° of 8°) being most of it. Orthographic until then: 0.07° (0.48°), 0.05° (0.12°) and
   // 0.33° (0.71°). Read through the cornea (2026-11-21): 0.05° (0.14°), 0.02° (0.05°) and 0.24°
   // (0.53°); on the iris's tissue (8.5.1, the same day): 0.05° (0.13°), 0.02° (0.05°) and 0.24°
@@ -1311,7 +1311,7 @@ TEST_CASE("rendered eyes: torsion when the goggles roll far, the eyes away from 
 TEST_CASE("rendered eyes: torsion when the goggles slip, the eye model placed where the globe is now", "[rendered]") {
   // After the reference, the goggles slip: the head 2 mm left, 1.5 mm down and rolled 2° against their
   // cameras (PLUGINS-SPEC 8.12 part 4), the eye's center 37 px off in the image, the camera 2° away
-  // and rolled 2° as seen from the globe. With the slip followed (head.slip), torsion's eye model is
+  // and rolled 2° as seen from the globe. With the slip followed (oi.head.slip), torsion's eye model is
   // where the globe is now, in the camera's frame: the torsion step gives the camera's, and the eye
   // model's every-frame step the head's, the eye's orientation turned by how the camera has turned
   // in the head (PLUGINS-SPEC 8.5.1). Without, the model stays where it was

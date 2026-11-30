@@ -89,10 +89,7 @@ class EyeModelCalibration : public Calibration {
  public:
   EyeModelCalibration() = default;
   /// With a signal a plugin adds (PLUGINS-SPEC 8.8.2): gaze from it, the rest the eye model's.
-  EyeModelCalibration(std::string name, std::unique_ptr<EyeModelSignal> signal)
-      : name_(std::move(name)), signal_(std::move(signal)) {}
-
-  [[nodiscard]] std::string name() const override { return name_; }
+  explicit EyeModelCalibration(std::unique_ptr<EyeModelSignal> signal) : signal_(std::move(signal)) {}
 
   [[nodiscard]] std::vector<std::string> signal_points(const SettingsSnapshot& settings) const override {
     if (signal_) {
@@ -230,9 +227,9 @@ class EyeModelCalibration : public Calibration {
         "predicted for the frame (the Slip estimator step, which needs glints and the rig's sensor sizes) "
         "move the camera against the eye. Off: the model as calibrated; the slip is still measured and warned about.")};
     slip_ = d.can_use<out::HeadSlip>(
-        "Following the head: how far it has moved against the cameras since calibration (head.slip), for this frame.");
+        "Following the head: how far it has moved against the cameras since calibration (oi.head.slip), for this frame.");
     position_ = d.can_use<out::HeadPosition>(
-        "Following the head: where it is this frame (head.fixed, head.sensor): with its orientation and the slip, "
+        "Following the head: where it is this frame (oi.head.fixed, oi.head.sensor): with its orientation and the slip, "
         "where each eye's globe is, so its model moves with it.");
     angles_ = d.provide<out::EyeAngles>("The eye's Fick angles in the head, per eye, deg, and its Listing torsion: the model's gaze, moved by the second stage when one is fitted.");
     model_angles_ = d.provide<out::EyeModelAngles>("The eye model's own gaze, per eye, deg, before the second stage: the same as the eye's angles without one.");
@@ -1056,7 +1053,7 @@ class EyeModelCalibration : public Calibration {
     }
   }
 
-  /// Where head.slip puts this eye's center over the samples (their median), for the shape the model
+  /// Where oi.head.slip puts this eye's center over the samples (their median), for the shape the model
   /// will have and the eye at `place` (the rig's frame), as the fit found it: where the head was,
   /// which gaze follows the head's moves from (PLUGINS-SPEC 8.12, part 2b). False without glints.
   bool center_seen(const std::vector<TaggedSample>& samples, int e, const Rig& rig, const EyeShape& shape, const EyePopulation& pop,
@@ -1368,7 +1365,7 @@ class EyeModelCalibration : public Calibration {
     Model m;
     m.id = eye_model_.id();
     m.source = "fitted";
-    m.by = name_ + ": " + (current ? kOneTargetCorrects : kOneTargetCalibrates);
+    m.by = id() + ": " + (current ? kOneTargetCorrects : kOneTargetCalibrates);
     m.values = Json::object();
     m.values["drift"] = current && current->values.contains("drift") ? current->values["drift"] : Json::array();
     m.quality = Json::object();
@@ -1578,7 +1575,7 @@ class EyeModelCalibration : public Calibration {
     Model eye;
     eye.id = eye_model_.id();
     eye.source = "fitted";
-    eye.by = name_ + ": Start calibration";
+    eye.by = id() + ": Start calibration";
     eye.values = Json::object();
     std::string summary;
     auto note = [&](const std::string& text) { summary += std::string(summary.empty() ? "" : "; ") + text; };
@@ -1810,7 +1807,6 @@ class EyeModelCalibration : public Calibration {
   };
   std::array<ScaleCache, kEyeCount> scale_cache_{};   // the rig's pixel size at each eye, per rig and camera
   std::array<double, kEyeCount> pupil_scale_{};       // the pupil's mm per px this frame: the rig's, the head's move since the calibration in it
-  std::string name_ = "gaze.eye_model";
   std::unique_ptr<EyeModelSignal> signal_;  // a plugin's (PLUGINS-SPEC 8.8.2), or none
   mutable std::vector<double> signal_buf_;
 
@@ -1871,7 +1867,7 @@ class EyeModelCalibration : public Calibration {
                          {"tracked", vi.tracked},
                          {"region", {vi.region.x, vi.region.y, vi.region.width, vi.region.height}}});
       }
-      return {{"component", cal_.name()}, {"procedure", procedure_}, {"frame", held.info.frame_number},
+      return {{"component", cal_.id()}, {"procedure", procedure_}, {"frame", held.info.frame_number},
               {"images", std::move(imgs)}, {"views", std::move(views)}, {"placing", std::move(what)}};
     }
     /// What the person placed: fitted dry first, refused when it doesn't fit.
@@ -2676,7 +2672,7 @@ class EyeModelCalibration : public Calibration {
     Model m;
     m.id = eye_model_.id();
     m.source = by_iris ? "by the iris" : "by hand";
-    m.by = name_ + (by_iris ? ": From eye movements" : ": Calibrate by hand");
+    m.by = id() + (by_iris ? ": From eye movements" : ": Calibrate by hand");
     m.values = {{"drift", Json::array()}};
     m.quality = {{"by_hand", !by_iris}, {"zero", zero}};
     if (by_iris) m.quality["by_iris"] = placed.value("quality", Json::object());
@@ -2793,12 +2789,12 @@ class EyeModelCalibration : public Calibration {
 
 }  // namespace
 
-CalibrationPtr make_eye_model_calibration(std::string name, std::unique_ptr<EyeModelSignal> signal) {
-  return std::make_unique<EyeModelCalibration>(std::move(name), std::move(signal));
+CalibrationPtr make_eye_model_calibration(std::unique_ptr<EyeModelSignal> signal) {
+  return std::make_unique<EyeModelCalibration>(std::move(signal));
 }
 
 void register_eye_model_calibration() {
-  CalibrationRegistry::instance().add({"gaze.eye_model",
+  CalibrationRegistry::instance().add({"gaze", "model_fit",
                                        "Gaze from a model of the eye: targets, or placed by hand.",
                                        [] { return std::make_unique<EyeModelCalibration>(); }});
 }

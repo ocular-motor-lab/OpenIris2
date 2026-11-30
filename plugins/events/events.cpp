@@ -30,7 +30,6 @@ const ViewInfo* view_of(const SampleBlock& s, int eye, int& view) {
 // calibration gives gaze, there are no saccades.
 class SaccadeDetector : public Analysis {
  public:
-  [[nodiscard]] std::string name() const override { return "saccades.velocity"; }
   void declare(Declarations& d) override {
     d.describe("Saccades (velocity)", "Saccades from how fast the eyes move, live",
                "Detects saccades from how fast the eyes move, live, so a stimulus program can react to them. Reads "
@@ -177,7 +176,6 @@ class SaccadeDetector : public Analysis {
 // time is a blink (shorter losses are noise).
 class BlinkDetector : public Analysis {
  public:
-  [[nodiscard]] std::string name() const override { return "blinks.status"; }
   void declare(Declarations& d) override {
     d.describe("Blinks (pupil lost)", "Blinks from the pupil disappearing for a moment",
                "Detects blinks from the pupil disappearing for a short while.",
@@ -264,9 +262,9 @@ class BlinkDetector : public Analysis {
 
 void register_event_analysis() {
   auto& r = AnalysisRegistry::instance();
-  r.add({"saccades.velocity", "Velocity-threshold saccade detection (start, end, amplitude, peak speed).",
+  r.add({"saccades", "velocity", "Velocity-threshold saccade detection (start, end, amplitude, peak speed).",
          [] { return std::make_unique<SaccadeDetector>(); }, true});
-  r.add({"blinks.status", "Blinks from the pupil being lost for a while.", [] { return std::make_unique<BlinkDetector>(); },
+  r.add({"blinks", "status", "Blinks from the pupil being lost for a while.", [] { return std::make_unique<BlinkDetector>(); },
          true});
 }
 

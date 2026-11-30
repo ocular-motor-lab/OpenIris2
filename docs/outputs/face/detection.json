@@ -5,7 +5,7 @@
   "scope": "frame",
   "status": "draft",
   "user": "Where the face is in the camera image, and how sure the face stage is that it's a face.",
-  "developer": "From a face stage (face.mediapipe): the detection score, the face's outline in the camera image (full-sensor coordinates), and the rotated square it searched in. Shown on the Cameras view. Not core: the face library is MediaPipe's, so these IDs are not promised with the `oi/` ones (D508). Positions are pixels of the frame the pipeline sees, turned and flipped by the camera's mounting (SPEC 9.1): x right, y down, the top-left pixel's center (0, 0).",
+  "developer": "From a face stage (webcam.face.mediapipe): the detection score, the face's outline in the camera image (full-sensor coordinates), and the rotated square it searched in. Shown on the Cameras view. Not core: the face library is MediaPipe's, so these IDs are not promised with the `oi/` ones (D508). Positions are pixels of the frame the pipeline sees, turned and flipped by the camera's mounting (SPEC 9.1): x right, y down, the top-left pixel's center (0, 0).",
   "fields": [
     {
       "id": "camera",

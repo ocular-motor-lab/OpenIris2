@@ -5,7 +5,7 @@
   "scope": "view",
   "status": "proposed",
   "user": "An ellipse fitted to the pupil, for analyses that expect one.",
-  "developer": "Ellipse in image coordinates. Axes are full lengths, not half-axes. The angle is from +x toward +y. From the pupil step (pupil.centroid): the ellipse with the pupil area's first and second moments (axes 4√λ of their covariance), as measured, never derived from another output (PLUGINS-SPEC 3.5). Positions are pixels of the frame the pipeline sees, turned and flipped by the camera's mounting (SPEC 9.1): x right, y down, the top-left pixel's center (0, 0).",
+  "developer": "Ellipse in image coordinates. Axes are full lengths, not half-axes. The angle is from +x toward +y. From the pupil step (oi.pupil.centroid): the ellipse with the pupil area's first and second moments (axes 4√λ of their covariance), as measured, never derived from another output (PLUGINS-SPEC 3.5). Positions are pixels of the frame the pipeline sees, turned and flipped by the camera's mounting (SPEC 9.1): x right, y down, the top-left pixel's center (0, 0).",
   "fields": [
     {
       "id": "ellipse",

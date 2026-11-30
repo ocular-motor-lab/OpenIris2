@@ -1,5 +1,5 @@
 {
-  "openiris2_profile": 2,
+  "openiris2_profile": 3,
   "name": "Basic synthetic eyes, 250 Hz, noisy",
   "description": "A lower rate with strong sensor noise and large eye movements: a harder case.",
   "source": {
@@ -7,13 +7,13 @@
   },
   "pipeline": {
     "eye": [
-      "pupil.centroid.approx",
-      "glints.blob",
-      "pupil.centroid"
+      "oi.pupil_approx.blob",
+      "oi.glints.blob",
+      "oi.pupil.centroid"
     ]
   },
   "calibration": [
-    "gaze.eye_model"
+    "oi.gaze.model_fit"
   ],
   "settings": {
     "source.synthetic.frame_rate": 250.0,

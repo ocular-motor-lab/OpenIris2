@@ -22,13 +22,13 @@ Writes the calibration in effect to a calibration record: {"file": path}, over w
 
 **Allowed while:** idle, starting, tracking, calibrating, stopping, error. **Changes something.**
 
-Start a procedure: {"component": "gaze.eye_model", "procedure": "grid"}. Its targets are shown one after another (events "calibration target k at (h, v) deg"), to the eyes calibration.eyes says when it starts (PLUGINS-SPEC 20.4: binocular; monocular, each target to the left eye then the right; or one eye only, keeping the other's model); at the end the component fits its models. One taught by a reference tracker ("reference" in calibration.list) runs the file open from start to end instead, tracking or not (OMLAB-SPEC 5.1). On a file, one with more targets runs on the subject's fixations (PLUGINS-SPEC 8.8.3): {"window": [first, last]} the file's frames (default: from the frame shown, a minute's worth), run through as fast as possible; then calibration.fixations and calibration.place {targets}. One target on a file takes the next frame, or with {"window": [first, last]} those frames (ten seconds at most), the subject looking at it throughout (SPEC 16.9). Not while recording.
+Start a procedure: {"component": "oi.gaze.model_fit", "procedure": "grid"}. Its targets are shown one after another (events "calibration target k at (h, v) deg"), to the eyes calibration.target_eyes says when it starts (PLUGINS-SPEC 20.4: binocular; monocular, each target to the left eye then the right; or one eye only, keeping the other's model); at the end the component fits its models. One taught by a reference tracker ("reference" in calibration.list) runs the file open from start to end instead, tracking or not (OMLAB-SPEC 5.1). On a file, one with more targets runs on the subject's fixations (PLUGINS-SPEC 8.8.3): {"window": [first, last]} the file's frames (default: from the frame shown, a minute's worth), run through as fast as possible; then calibration.fixations and calibration.place {targets}. One target on a file takes the next frame, or with {"window": [first, last]} those frames (ten seconds at most), the subject looking at it throughout (SPEC 16.9). Not while recording.
 
 ## `calibration.status`
 
 **Allowed while:** any state. **A query.**
 
-The procedure running (target, phase, progress; eyes: its mode, calibration.eyes; seen_by: the eyes that see the target shown) and the last result.
+The procedure running (target, phase, progress; eyes: its mode, calibration.target_eyes; seen_by: the eyes that see the target shown) and the last result.
 
 ## `calibration.stop`
 

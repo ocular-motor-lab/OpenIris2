@@ -5,7 +5,7 @@
   "scope": "view",
   "status": "proposed",
   "user": "The outline of the eye opening, between the lids, and how wide and high it is.",
-  "developer": "A closed outline from one corner of the eye along the lower lid to the other corner, then back along the upper lid, image coordinates. From a landmark network (iris.mediapipe: 16 points, corners at 0 and 8, the lids' middles at 4 and 12) or from the infrared lids (eyelids.edges: 32 points, each lid the parabola through the corners and its extreme, corners at 0 and 16, the lids' middles at 8 and 24). Width: corner to corner. Height: between the middles of the two lids. Whether the eye is closed (a blink) is the iris's status, not this one's. Positions are pixels of the frame the pipeline sees, turned and flipped by the camera's mounting (SPEC 9.1): x right, y down, the top-left pixel's center (0, 0).",
+  "developer": "A closed outline from one corner of the eye along the lower lid to the other corner, then back along the upper lid, image coordinates. From a landmark network (webcam.iris.mediapipe: 16 points, corners at 0 and 8, the lids' middles at 4 and 12) or from the infrared lids (oi.eyelids.edges: 32 points, each lid the parabola through the corners and its extreme, corners at 0 and 16, the lids' middles at 8 and 24). Width: corner to corner. Height: between the middles of the two lids. Whether the eye is closed (a blink) is the iris's status, not this one's. Positions are pixels of the frame the pipeline sees, turned and flipped by the camera's mounting (SPEC 9.1): x right, y down, the top-left pixel's center (0, 0).",
   "fields": [
     {
       "id": "outline",

@@ -299,7 +299,7 @@ struct OverlayMark {
   /// Words shown on the image when the output isn't measured on a frame ("No face"); empty: none.
   std::string missing;
   /// Eye: the model drawn ("oi/model/eye"), the setting that says whether it follows the head and
-  /// the slip ("calibration.gaze.eye_model.follow_head"), and its grid's spacing (deg): the globe's
+  /// the slip ("calibration.gaze.model_fit.follow_head"), and its grid's spacing (deg): the globe's
   /// lines every `step`, the cornea's dots every 2 `step`, so each goes on from one of the globe's.
   std::string model;
   std::string follow;
@@ -330,7 +330,7 @@ struct DeclaredProcedure {
 
 /// Everything one step declared: its contract (PLUGINS-SPEC 2, 3.10).
 struct ComponentDeclaration {
-  std::string step;       ///< Its step's ID, "glints.blob-2" (in the catalog, the component's own: "glints.blob")
+  std::string step;       ///< Its step's ID, "oi.glints.blob-2" (in the catalog, the component's own: "oi.glints.blob")
   std::string prefix;     ///< Where its settings are: "pipeline.pupil."
   bool analysis = false;  ///< Runs after the sample is published; its outputs complete it.
   /// What its contract promises (docs/interfaces.md): its ID, what it reads, gives and signals, and
@@ -409,7 +409,7 @@ class Declarations {
   /// gave (PLUGINS-SPEC 9.1). Written through the field table (write_number), not a typed handle.
   void provide(const OutputDef& def, std::string note = {}) { declaration_.provides.push_back({&def, std::move(note)}); }
   /// A model it fits, by its definition: for code shared by steps that fit different models (one
-  /// regression, gaze.pupil's or gaze.embedding's). Typed code calls provide<T>().
+  /// regression, oi.gaze.pupil_fit's or webcam.gaze.model_fit's). Typed code calls provide<T>().
   ModelOut provide_model(const OutputDef& def, std::string note = {}) {
     declaration_.provides.push_back({&def, std::move(note)});
     return ModelOut(&def);

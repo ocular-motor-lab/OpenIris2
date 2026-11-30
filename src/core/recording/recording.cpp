@@ -24,6 +24,7 @@
 #include <zstd.h>
 
 #include "openiris/clock.hpp"
+#include "openiris/families.hpp"
 #include "openiris/log.hpp"
 #include "openiris/play_together.hpp"
 #include "openiris/rig.hpp"
@@ -420,8 +421,9 @@ std::vector<std::string> path_parts(const std::string& path) {
 }  // namespace
 
 std::string column_safe(const std::string& step) {
+  // As every name made from an ID: without the core's `oi` (PLUGINS-SPEC 25.3).
   std::string s;
-  for (char c : step) s += std::isalnum(static_cast<unsigned char>(c)) ? c : '_';
+  for (char c : without_oi(step)) s += std::isalnum(static_cast<unsigned char>(c)) ? c : '_';
   return s;
 }
 

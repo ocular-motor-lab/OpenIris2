@@ -1,8 +1,8 @@
-// eyes.saccadejs: SaccadeJS's eye network (de Leeuw et al., https://saccade.jspsych.org) as a
+// webcam.eyes.saccadejs: SaccadeJS's eye network (de Leeuw et al., https://saccade.jspsych.org) as a
 // frame-set stage. From the face mesh's landmarks it cuts a strip spanning both eyes, prepares it
 // exactly as the network was trained (models/saccadejs/README.md), and runs the network with ONNX
 // Runtime: 128 numbers describing how the eyes look (oi/eyes/embedding) and how usable the frame
-// is (the output's quality). The numbers mean nothing by themselves: gaze.embedding, fitted on
+// is (the output's quality). The numbers mean nothing by themselves: webcam.gaze.model_fit, fitted on
 // this subject, maps them to the screen (PLUGINS-SPEC 16).
 //
 // Part of the webcam plugin (plugins/webcam), built only with ONNX Runtime.
@@ -279,7 +279,6 @@ namespace {
 
 class SaccadeJsStage : public FrameSetStage {
  public:
-  [[nodiscard]] std::string name() const override { return "eyes.saccadejs"; }
   /// One image of both eyes together: its strip (PLUGINS-SPEC 19.4).
   [[nodiscard]] ViewsGiven views_given() const override { return ViewsGiven::BothEyes; }
 
@@ -379,7 +378,7 @@ class SaccadeJsStage : public FrameSetStage {
         opt.AppendExecutionProvider("CoreML", {{"ModelFormat", "NeuralNetwork"}, {"MLComputeUnits", "ALL"}});
         runtime = "CoreML";
       } catch (const Ort::Exception& ex) {
-        log_warning("eyes.saccadejs", std::string("CoreML not available, using the CPU: ") + ex.what());
+        log_warning(id(), std::string("CoreML not available, using the CPU: ") + ex.what());
       }
     }
 #endif
@@ -414,7 +413,7 @@ class SaccadeJsStage : public FrameSetStage {
                                std::to_string(capacity) + " fit");
     }
     const std::string sha = sha256_file(path);
-    note_model_file({"eyes.saccadejs", "eye-embedding", release_of(path, sha), sha, path.string(),
+    note_model_file({id(), "eye-embedding", release_of(path, sha), sha, path.string(),
                      "ONNX Runtime " + onnxruntime_version() + ", " + runtime + ", " + std::to_string(threads) + " threads"});
   }
 
@@ -438,7 +437,7 @@ class SaccadeJsStage : public FrameSetStage {
 }  // namespace
 
 void register_saccadejs_stage() {
-  FrameSetStageRegistry::instance().add({"eyes.saccadejs", "SaccadeJS's eye network: a webcam's eyes as 128 numbers.",
+  FrameSetStageRegistry::instance().add({"eyes", "saccadejs", "SaccadeJS's eye network: a webcam's eyes as 128 numbers.",
                                          [] { return std::make_unique<SaccadeJsStage>(); }});
 }
 

@@ -69,18 +69,18 @@ struct Pipeline {
   Pipeline() {
     profile.add("head.tracker", [&](Declarations& d) { head = d.provide<out::HeadOrientation>(); });
     profile.add("pupil.approx", [&](Declarations& d) { approx = d.provide<out::PupilApproxCenter>(); });
-    profile.add("glints.blob", [&](Declarations& d) {
+    profile.add("oi.glints.blob", [&](Declarations& d) {
       d.can_use<out::PupilApproxCenter>("Where to search.");
       glints = d.provide<out::Glints>();
     });
-    profile.add("pupil.centroid", [&](Declarations& d) {
+    profile.add("oi.pupil.centroid", [&](Declarations& d) {
       approx_in = d.require<out::PupilApproxCenter>();
       glints_in = d.can_use<out::Glints>();
       ellipse_in = d.can_use<out::PupilEllipse>();
       center = d.provide<out::PupilCenter>();
       contour = d.provide<out::PupilContour>();
     });
-    profile.add("gaze.pupil", [&](Declarations& d) {
+    profile.add("oi.gaze.pupil_fit", [&](Declarations& d) {
       center_in = d.require<out::PupilCenter>();
       (void)d.can_use<out::ModelGazePupil>();
       gaze = d.provide<out::EyeAngles>();
@@ -248,7 +248,7 @@ TEST_CASE("a layout gives each output a slot per view, per eye or per frame") {
   REQUIRE(l.entry(out::HeadOrientation::def().index)->count == 1);
   REQUIRE(l.entry(out::PupilEllipse::def().index) == nullptr);
   REQUIRE(l.entry(out::PupilCenter::def().index)->producer == 3);
-  REQUIRE(l.producers().at(3) == "pupil.centroid");
+  REQUIRE(l.producers().at(3) == "oi.pupil.centroid");
   REQUIRE(l.size() % 64 == 0);
   for (const auto& e : l.entries()) {
     REQUIRE(e.offset % 16 == 0);
@@ -264,7 +264,7 @@ TEST_CASE("a layout gives each output a slot per view, per eye or per frame") {
 TEST_CASE("the load check names every problem in the profile") {
   SECTION("two producers of one output: allowed, each laid out (PLUGINS-SPEC 18.6)") {
     TestProfile p;
-    p.add("face.mediapipe", [](Declarations& d) { d.provide<out::HeadOrientation>(); });
+    p.add("webcam.face.mediapipe", [](Declarations& d) { d.provide<out::HeadOrientation>(); });
     p.add("head.tracker", [](Declarations& d) { d.provide<out::HeadOrientation>(); });
     REQUIRE(problems_of(p).empty());
   }
@@ -278,28 +278,28 @@ TEST_CASE("the load check names every problem in the profile") {
   }
   SECTION("an input nothing provides") {
     TestProfile p;
-    p.add("pupil.centroid", [](Declarations& d) {
+    p.add("oi.pupil.centroid", [](Declarations& d) {
       d.require<out::PupilApproxCenter>();
       d.can_use<out::Glints>();  // fine: only "can use"
     });
-    REQUIRE(problems_of(p) == std::vector<std::string>{"pupil.centroid needs oi/pupil_approx/center: no step in the profile provides it"});
+    REQUIRE(problems_of(p) == std::vector<std::string>{"oi.pupil.centroid needs oi/pupil_approx/center: no step in the profile provides it"});
   }
   SECTION("an input from a plugin that runs after: no loops") {
     TestProfile p;
-    p.add("pupil.centroid", [](Declarations& d) {
+    p.add("oi.pupil.centroid", [](Declarations& d) {
       d.require<out::PupilApproxCenter>();
       d.can_use<out::Glints>();
     });
     p.add("pupil.approx", [](Declarations& d) { d.provide<out::PupilApproxCenter>(); });
-    p.add("glints.blob", [](Declarations& d) { d.provide<out::Glints>(); });
+    p.add("oi.glints.blob", [](Declarations& d) { d.provide<out::Glints>(); });
     const auto problems = problems_of(p);
     REQUIRE(problems.size() == 2);
-    REQUIRE(problems[0] == "pupil.centroid needs oi/pupil_approx/center, but pupil.approx, which provides it, runs after it");
-    REQUIRE(problems[1] == "pupil.centroid can use oi/glints, but glints.blob, which provides it, runs after it");
+    REQUIRE(problems[0] == "oi.pupil.centroid needs oi/pupil_approx/center, but pupil.approx, which provides it, runs after it");
+    REQUIRE(problems[1] == "oi.pupil.centroid can use oi/glints, but oi.glints.blob, which provides it, runs after it");
   }
   SECTION("an analysis output read by a stage") {
     TestProfile p;
-    p.add("pupil.centroid", [](Declarations& d) { d.require<out::TorsionAngle>(); });
+    p.add("oi.pupil.centroid", [](Declarations& d) { d.require<out::TorsionAngle>(); });
     p.add("torsion.analysis", [](Declarations& d) { d.provide<out::TorsionAngle>(); }, true);
     REQUIRE(problems_of(p).size() == 1);
   }
@@ -314,20 +314,20 @@ TEST_CASE("the load check names every problem in the profile") {
   }
   SECTION("a model: from the step that fits it, one that runs later too; one step fits each (PLUGINS-SPEC 3.3)") {
     TestProfile p;
-    p.add("pupil.centroid", [](Declarations& d) { (void)d.can_use<out::ModelEye>(); });
-    p.add("gaze.eye_model", [](Declarations& d) { (void)d.provide<out::ModelEye>(); });
+    p.add("oi.pupil.centroid", [](Declarations& d) { (void)d.can_use<out::ModelEye>(); });
+    p.add("oi.gaze.model_fit", [](Declarations& d) { (void)d.provide<out::ModelEye>(); });
     REQUIRE(problems_of(p).empty());
     // Not in the sample: no slot, no column.
     const auto layout = SampleLayout::build(p.plugins, {Eye::Left, Eye::Right});
     for (const auto& e : layout->entries()) CHECK(e.def->in_sample());
-    p.add("gaze.dpi", [](Declarations& d) { (void)d.provide<out::ModelEye>(); });
+    p.add("dpi.gaze.model_fit", [](Declarations& d) { (void)d.provide<out::ModelEye>(); });
     REQUIRE(problems_of(p) ==
-            std::vector<std::string>{"gaze.eye_model and gaze.dpi both fit Eye model (oi/model/eye): one step in a profile fits a model"});
+            std::vector<std::string>{"oi.gaze.model_fit and dpi.gaze.model_fit both fit Eye model (oi/model/eye): one step in a profile fits a model"});
   }
   SECTION("a model a step needs that nothing fits") {
     TestProfile p;
-    p.add("head.slip", [](Declarations& d) { (void)d.require<out::ModelEye>(); });
-    REQUIRE(problems_of(p) == std::vector<std::string>{"head.slip needs oi/model/eye: no step in the profile provides it"});
+    p.add("oi.head.slip", [](Declarations& d) { (void)d.require<out::ModelEye>(); });
+    REQUIRE(problems_of(p) == std::vector<std::string>{"oi.head.slip needs oi/model/eye: no step in the profile provides it"});
   }
   SECTION("the message lists them all") {
     TestProfile p;
@@ -499,7 +499,7 @@ TEST_CASE("the field table finds every number of every output") {
 TEST_CASE("declarations keep what the help shows") {
   Pipeline p;
   const ComponentDeclaration& glints = p.profile.plugins.at(2);
-  REQUIRE(glints.step == "glints.blob");
+  REQUIRE(glints.step == "oi.glints.blob");
   REQUIRE(glints.inputs.size() == 1);
   REQUIRE_FALSE(glints.inputs[0].required);
   REQUIRE(glints.inputs[0].note == "Where to search.");

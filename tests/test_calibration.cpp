@@ -24,6 +24,7 @@
 #include "openiris/simulated_subject.hpp"
 #include "openiris/synthetic.hpp"
 #include "openiris/tracker.hpp"
+#include "test_family.hpp"
 
 using namespace oi;
 
@@ -127,7 +128,7 @@ TEST_CASE("the model store replaces and clears the fitted models, and keeps the 
 
 TEST_CASE("calibrations describe their procedures in the catalog") {
   Tracker t;  // registers the built-in plugins
-  const auto gaze = describe_components("gaze.pupil");
+  const auto gaze = describe_components("oi.gaze.pupil_fit");
   REQUIRE(gaze.size() == 1);
   CHECK(gaze[0]["kind"] == "calibration");
   REQUIRE(gaze[0].contains("procedures"));
@@ -139,21 +140,21 @@ TEST_CASE("calibrations describe their procedures in the catalog") {
 
 TEST_CASE("a procedure needs tracking, and its calibration in use") {
   Tracker t;
-  REQUIRE_THROWS_AS(t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}}), CommandError);
+  REQUIRE_THROWS_AS(t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}}), CommandError);
   t.commands().invoke("calibration.set", {{"steps", Json::array()}});
-  t.set_analysis(Json::array({"blinks.status"}));  // no gaze calibration: no saccades (PLUGINS-SPEC 7)
+  t.set_analysis(Json::array({"events.blinks.status"}));  // no gaze calibration: no saccades (PLUGINS-SPEC 7)
   t.commands().invoke("tracking.start");
-  REQUIRE_THROWS_AS(t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}}), CommandError);
+  REQUIRE_THROWS_AS(t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}}), CommandError);
   t.commands().invoke("tracking.stop");
 }
 
 TEST_CASE("a 9-point gaze calibration on synthetic eyes gives gaze in degrees", "[slow]") {
   Tracker t;
   test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
-  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.pupil_fit"})}});
   // Short phases, so the test is quick: the synthetic subject gets to a target in 0.15 s.
-  t.commands().invoke("settings.set", {{"path", "calibration.gaze.pupil.settle"}, {"value", 0.3}});
-  t.commands().invoke("settings.set", {{"path", "calibration.gaze.pupil.collect"}, {"value", 0.25}});
+  t.commands().invoke("settings.set", {{"path", "calibration.gaze.pupil_fit.settle"}, {"value", 0.3}});
+  t.commands().invoke("settings.set", {{"path", "calibration.gaze.pupil_fit.collect"}, {"value", 0.25}});
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
 
@@ -164,7 +165,7 @@ TEST_CASE("a 9-point gaze calibration on synthetic eyes gives gaze in degrees", 
     CHECK_FALSE(s->read<out::EyeAngles>(Eye::Left).good());
   }
 
-  const Json started = t.commands().invoke("calibration.start", {{"component", "gaze.pupil"}, {"procedure", "grid"}});
+  const Json started = t.commands().invoke("calibration.start", {{"component", "oi.gaze.pupil_fit"}, {"procedure", "grid"}});
   CHECK(started["active"] == true);
   CHECK(started["targets"] == 10);  // the 9, and the center again last
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 20.0));
@@ -419,7 +420,7 @@ TEST_CASE("the Listing torsion of the eyes together and of the vergence, from kn
 TEST_CASE("the eye model is the default calibration") {
   Tracker t;
   CHECK(t.calibration_config().size() == 1);
-  CHECK(t.calibration_config()[0]["step"] == "gaze.eye_model");
+  CHECK(t.calibration_config()[0]["step"] == "oi.gaze.model_fit");
 }
 
 TEST_CASE("a procedure can be stopped, and nothing is fitted") {
@@ -427,7 +428,7 @@ TEST_CASE("a procedure can be stopped, and nothing is fitted") {
   test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 50; }, 5.0));
-  t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "grid"}});
+  t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "grid"}});
   REQUIRE(wait_for([&] { return t.calibration_status().value("phase", "") != "waiting"; }, 5.0));
   const Json stopped = t.commands().invoke("calibration.stop");
   CHECK(stopped["active"] == false);
@@ -441,7 +442,7 @@ namespace {
 Quaternion head_q(double yaw, double pitch, double roll) { return quaternion_from_euler_zyx({.z = yaw, .y = pitch, .x = roll}); }
 
 /// The head's steps (PLUGINS-SPEC 8.12 part 4) declared after a test step that provides what they
-/// read: head.sensor, head.fixed, and head.reference's fit.
+/// read: oi.head.sensor, oi.head.fixed, and oi.head.reference_fit's fit.
 struct HeadBench {
   Settings settings;
   FrameSetStagePtr sensor, fixed;
@@ -455,9 +456,9 @@ struct HeadBench {
   explicit HeadBench(bool cameras_on_head) {
     register_builtin_stages();
     register_builtin_calibrations();
-    sensor = FrameSetStageRegistry::instance().create("head.sensor");
-    fixed = FrameSetStageRegistry::instance().create("head.fixed");
-    reference = CalibrationRegistry::instance().create("head.reference");
+    sensor = FrameSetStageRegistry::instance().create("oi.head.sensor");
+    fixed = FrameSetStageRegistry::instance().create("oi.head.fixed");
+    reference = CalibrationRegistry::instance().create("oi.head.reference_fit");
     REQUIRE(sensor);
     REQUIRE(fixed);
     REQUIRE(reference);
@@ -467,12 +468,12 @@ struct HeadBench {
       rig.head_fixed = cameras_on_head;
       set_camera_rig(settings, c, rig, ChangeOrigin::Code);
     }
-    Declarations given(settings, "test.", "test.given", 0);
+    Declarations given(settings, "test.", "oi.test.given", 0);
     tracker = given.provide<out::HeadTrackerPose>();
     camera = given.provide<out::HeadCameraPose>();
-    Declarations s(settings, "pipeline.head.sensor.", "head.sensor", 1);
+    Declarations s(settings, "pipeline.head.sensor.", "oi.head.sensor", 1);
     sensor->declare(s);
-    Declarations r(settings, "calibration.head.reference.", "head.reference", 2);
+    Declarations r(settings, "calibration.head.reference_fit.", "oi.head.reference_fit", 2);
     reference->declare(r);
     layout = SampleLayout::build({given.take(), s.take(), r.take()}, {Eye::Left, Eye::Right});
   }
@@ -502,9 +503,9 @@ struct HeadBench {
 TEST_CASE("the head from a tracker: its reference set by a gaze calibration's one target, gravity's up kept") {
   HeadBench bench(true);
   auto& reference = *bench.reference;
-  CHECK(reference.joins("gaze.eye_model", "one_point"));
-  CHECK(reference.joins("gaze.pupil", "one_point"));
-  CHECK_FALSE(reference.joins("gaze.eye_model", "grid"));
+  CHECK(reference.joins("oi.gaze.model_fit", "one_point"));
+  CHECK(reference.joins("oi.gaze.pupil_fit", "one_point"));
+  CHECK_FALSE(reference.joins("oi.gaze.model_fit", "grid"));
   CHECK(reference.procedures(*bench.settings.snapshot()).empty());  // no procedure of its own
   std::vector<TaggedSample> samples(20);
   // No tracker: nothing to set, and the run stays the gaze calibration's alone.
@@ -578,7 +579,7 @@ TEST_CASE("the head from a webcam's view of the face, through where the rig says
 TEST_CASE("the head fixed: where the rig puts it, as the eye model's calibration found it (a chin rest)") {
   HeadBench bench(false);
   Settings own;
-  Declarations f(own, "pipeline.head.fixed.", "head.fixed", 0);
+  Declarations f(own, "pipeline.head.fixed.", "oi.head.fixed", 0);
   bench.fixed->declare(f);
   const auto layout = SampleLayout::build({f.take()}, {Eye::Left, Eye::Right});
   auto s = SampleBlock::make(layout);
@@ -609,10 +610,10 @@ TEST_CASE("the head fixed: where the rig puts it, as the eye model's calibration
   CHECK_THAT(o->t, Catch::Matchers::WithinAbs(3, 1e-9));
 }
 
-TEST_CASE("gaze.pupil before a grid: one target places an average eye's map (PLUGINS-SPEC 8.8)", "[slow]") {
+TEST_CASE("oi.gaze.pupil_fit before a grid: one target places an average eye's map (PLUGINS-SPEC 8.8)", "[slow]") {
   Tracker t;
   test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
-  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.pupil_fit"})}});
   // The synthetic eyes' rig: 150 px per unit sine of an average eye (10.4 mm): 0.0693 mm per pixel.
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
@@ -621,7 +622,7 @@ TEST_CASE("gaze.pupil before a grid: one target places an average eye's map (PLU
   for (const auto& p : list["calibrations"]) {
     for (const auto& proc : p["procedures"]) CHECK(proc["ready"] == true);
   }
-  t.commands().invoke("calibration.start", {{"component", "gaze.pupil"}, {"procedure", "one_point"}});
+  t.commands().invoke("calibration.start", {{"component", "oi.gaze.pupil_fit"}, {"procedure", "one_point"}});
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 10.0));
   INFO(t.calibration_status().dump());
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
@@ -684,7 +685,7 @@ TEST_CASE("gaze.pupil before a grid: one target places an average eye's map (PLU
 TEST_CASE("one target is Calibrate, 1 target until a model is in effect, then Drift correction (UI-SPEC 12)", "[slow]") {
   Tracker t;
   test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
-  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.pupil"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.pupil_fit"})}});
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
   auto one_target = [&] {
@@ -698,7 +699,7 @@ TEST_CASE("one target is Calibrate, 1 target until a model is in effect, then Dr
     return Json();
   };
   auto run = [&] {
-    t.commands().invoke("calibration.start", {{"component", "gaze.pupil"}, {"procedure", "one_point"}});
+    t.commands().invoke("calibration.start", {{"component", "oi.gaze.pupil_fit"}, {"procedure", "one_point"}});
     REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 10.0));
     REQUIRE(t.calibration_status()["result"]["ok"] == true);
     return t.calibration_status()["result"];
@@ -709,7 +710,7 @@ TEST_CASE("one target is Calibrate, 1 target until a model is in effect, then Dr
   run();
   const auto placed = t.models().get("oi/model/gaze_pupil");
   REQUIRE(placed);
-  CHECK(placed->by == "gaze.pupil: Calibrate, 1 target");
+  CHECK(placed->by == "oi.gaze.pupil_fit: Calibrate, 1 target");
   CHECK(placed->values["drift"].empty());  // nothing to compare with yet
   // The average eye's map is a model in effect: the same button corrects its drift, and records it.
   CHECK(one_target()["name"] == "Drift correction");
@@ -717,7 +718,7 @@ TEST_CASE("one target is Calibrate, 1 target until a model is in effect, then Dr
   INFO(second.dump());
   const auto corrected = t.models().get("oi/model/gaze_pupil");
   REQUIRE(corrected);
-  CHECK(corrected->by == "gaze.pupil: Drift correction");
+  CHECK(corrected->by == "oi.gaze.pupil_fit: Drift correction");
   CHECK(corrected->values["drift"].size() == 2);  // one check per eye
   CHECK(corrected->values["drift"][0]["error_deg"].get<double>() < 0.5);
   // A correction names the calibration it corrects, never the correction before it (PLUGINS-SPEC 8.11): the runs
@@ -737,11 +738,10 @@ TEST_CASE("one target is Calibrate, 1 target until a model is in effect, then Dr
 }
 
 namespace {
-// A calibration that gives one gaze for both eyes, as a webcam network's does (gaze.embedding),
+// A calibration that gives one gaze for both eyes, as a webcam network's does (webcam.gaze.model_fit),
 // fixed: for the traces' test.
 class JointGazeForTest : public Calibration {
  public:
-  [[nodiscard]] std::string name() const override { return "test.both_eyes"; }
   void declare(Declarations& d) override {
     d.describe("Both eyes (test)", "For tests", "One gaze for both eyes (tests).", "Writes 3°, -2°.");
     out_ = d.provide<out::GazeConjugateAngles>();
@@ -762,10 +762,11 @@ class JointGazeForTest : public Calibration {
 }  // namespace
 
 TEST_CASE("the traces carry the gaze for both eyes, for the Calibrate tab's plot") {
-  CalibrationRegistry::instance().add({"test.both_eyes", "One gaze for both eyes (tests).", [] { return std::make_unique<JointGazeForTest>(); }});
+  declare_test_family();
+  CalibrationRegistry::instance().add({"test", "joint_gaze", "One gaze for both eyes (tests).", [] { return std::make_unique<JointGazeForTest>(); }});
   Tracker t;
   t.settings().set("source.synthetic.frame_rate", 500.0);
-  t.set_calibration(Json::array({"test.both_eyes"}));
+  t.set_calibration(Json::array({"oi.test.joint_gaze"}));
   REQUIRE(t.plugin_problems().empty());
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 50; }, 5.0));

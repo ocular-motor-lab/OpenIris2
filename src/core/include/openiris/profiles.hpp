@@ -3,12 +3,12 @@
 // plugins bring (PLUGINS-SPEC 22.4); users save their own copies, stored as JSON files:
 //
 //   {
-//     "openiris2_profile": 2,
+//     "openiris2_profile": 3,
 //     "name": "My rig",
 //     "description": "...",
 //     "source": {"type": "synthetic"},
-//     "pipeline": {"eye": ["pupil.centroid.approx", "glints.blob", "pupil.centroid"]},
-//     "calibration": ["gaze.eye_model"],
+//     "pipeline": {"eye": ["oi.pupil_approx.blob", "oi.glints.blob", "oi.pupil.centroid"]},
+//     "calibration": ["oi.gaze.model_fit"],
 //     "settings": {"pipeline.pupil.threshold": 55, ...}
 //   }
 //
@@ -27,8 +27,9 @@
 namespace oi {
 
 /// `openiris2_profile` of a profile file: the version of its format (docs/interfaces.md). A profile
-/// of another version is refused (validate_profile).
-inline constexpr int kProfileVersion = 2;
+/// of another version is refused (validate_profile). 3: a component's ID is `<who>.<family>.<method>`
+/// and its settings follow it (PLUGINS-SPEC 25, D545); 2: the rig in the frame x forward, y right, z down.
+inline constexpr int kProfileVersion = 3;
 
 struct ProfileInfo {
   std::string name;

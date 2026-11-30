@@ -28,7 +28,7 @@ namespace {
 
 SampleLayoutPtr every_output() {
   ComponentDeclaration all;
-  all.step = "test.all";
+  all.step = "oi.test.all";
   all.prefix = "test.";
   for (const OutputDef* d : OutputCatalog::instance().all()) all.provides.push_back({d, ""});
   return SampleLayout::build({all}, {Eye::Left, Eye::Right});
@@ -328,11 +328,11 @@ TEST_CASE("a size at the eye is in millimeters: the same setting is more pixels 
   auto found = [&](double focal_px, double min_radius_mm) {
     Settings settings;
     declare_rig_cameras(settings);  // the rig's cameras, as a profile has them
-    auto stage = StageRegistry::instance().create("pupil.centroid.approx");
+    auto stage = StageRegistry::instance().create("oi.pupil_approx.blob");
     REQUIRE(stage);
     Declarations source(settings, "source.test.", "source", 0);
     (void)source.provide<out::Image>();
-    Declarations d(settings, "pipeline.pupil.centroid.approx.", "pupil.centroid.approx", 1);
+    Declarations d(settings, "pipeline.pupil_approx.blob.", "oi.pupil_approx.blob", 1);
     stage->declare(d);
     const auto layout = SampleLayout::build({source.take(), d.take()}, {Eye::Left});
     // The lens of camera 0, which the view looks through: a pixel is the distance over the focal length in pixels.

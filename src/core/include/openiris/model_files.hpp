@@ -12,7 +12,7 @@
 namespace oi {
 
 struct ModelFileInfo {
-  std::string component;    ///< Who loaded it: "eyes.saccadejs", "face.mediapipe".
+  std::string component;    ///< Who loaded it: "webcam.eyes.saccadejs", "webcam.face.mediapipe".
   std::string name;      ///< What it is: "eye-embedding", "face landmarks".
   std::string version;   ///< The published release it matches ("1.0.0"), or "" if unknown.
   std::string sha256;    ///< Of the file's bytes, hex.

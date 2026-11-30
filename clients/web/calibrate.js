@@ -72,7 +72,7 @@ function procedures() {
 }
 function options() {   // where and how the targets go: the grid procedure's settings, and which eyes see them
   if (!list) return;
-  const paths = new Set(["calibration.eyes", "rig.screen.distance", "rig.screen.width"]);
+  const paths = new Set(["calibration.target_eyes", "rig.screen.distance", "rig.screen.width"]);
   for (const c of list.calibrations || []) for (const p of c.procedures) for (const k of ["amplitude_setting", "aspect_setting", "count_setting"]) if (p[k]) paths.add(p[k]);
   const rows = [...paths].map((p) => S.settings.get(p)).filter(Boolean).map((s) => settingRow(s));
   optionsBox.replaceChildren(h("summary", {}, "Options"), ...rows);

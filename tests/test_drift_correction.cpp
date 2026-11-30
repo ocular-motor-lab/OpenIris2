@@ -67,7 +67,7 @@ Head model_head(Tracker& t) {
 }
 
 /// Each frame's worst eye's gaze error (deg, h or v) against the rendered eyes' truth, over `frames` frame sets
-/// after the latest one now; and the slip as head.slip gave it, when that step is there.
+/// after the latest one now; and the slip as oi.head.slip gave it, when that step is there.
 struct After {
   std::vector<double> error, left, up, roll;
 };
@@ -113,7 +113,7 @@ struct Move {
 struct Case {
   const char* setup;
   bool glints;  // gaze from the pupil-to-glint vector
-  bool slip;    // head.slip
+  bool slip;    // oi.head.slip
 };
 
 void report(const Case& c, const char* what, Tracker& t, const RenderedEyeParams& truth_params, const After& after) {
@@ -138,12 +138,12 @@ TEST_CASE("drift correction after the head moves: where it lands, and what it re
     test::use_rig_of(t, RenderedEyeSource(where));  // the rig is the profile's: the setup's cameras and lights, by hand
     for (const int cam : {0, 1}) REQUIRE(oi::test::window_about_eye(t, where, cam));
     set(t, "source.rendered.frame_rate", 30.0);
-    if (c.slip) (void)t.add_step("head.slip");
-    if (std::string(c.setup) == "desk") (void)t.add_step("head.fixed");
+    if (c.slip) (void)t.add_step("oi.head.slip");
+    if (std::string(c.setup) == "desk") (void)t.add_step("oi.head.fixed");
     REQUIRE(t.plugin_problems().empty());
-    set(t, "calibration.gaze.eye_model.use_glints", c.glints);
-    set(t, "calibration.gaze.eye_model.settle", 0.4);
-    set(t, "calibration.gaze.eye_model.collect", 0.3);
+    set(t, "calibration.gaze.model_fit.use_glints", c.glints);
+    set(t, "calibration.gaze.model_fit.settle", 0.4);
+    set(t, "calibration.gaze.model_fit.collect", 0.3);
     if (c.slip) set(t, "pipeline.head.slip.window", 1.0);
     t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
     REQUIRE(wait_for([&] { return t.stats().live_processed > 30; }, 60.0));
@@ -153,7 +153,7 @@ TEST_CASE("drift correction after the head moves: where it lands, and what it re
     // The grid, the eye holding its torsion (as tests/test_slip.cpp does).
     const double swing = source->params().torsion;
     set(t, "source.rendered.torsion", 0.0);
-    t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "grid"}});
+    t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "grid"}});
     REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 120.0));
     REQUIRE(t.calibration_status()["result"]["ok"] == true);
     set(t, "source.rendered.torsion", swing);
@@ -180,7 +180,7 @@ TEST_CASE("drift correction after the head moves: where it lands, and what it re
       set(t, "source.rendered.head_x", mx);
       const RenderedEyeParams now_params = source->params();
       REQUIRE(oi::test::wait_frame_time(t, 1.3));  // the slip step's window sees the new head before the correction
-      t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "one_point"}});
+      t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "one_point"}});
       REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 120.0));
       const Json result = t.calibration_status()["result"];
       INFO(result.dump());

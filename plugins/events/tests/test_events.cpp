@@ -20,7 +20,7 @@ using namespace oi;
 
 namespace {
 
-constexpr const char* kThreshold = "analysis.saccades.velocity.threshold";
+constexpr const char* kThreshold = "analysis.events.saccades.velocity.threshold";
 constexpr double kSyntheticThreshold = 100.0;  // deg/s
 
 // Where the synthetic eyes look (deg) for a pupil at (x, y): they turn the pupil 150 px per unit sine
@@ -46,9 +46,9 @@ struct Run {
   explicit Run(const std::vector<std::string>& names) {
     load_plugins();
     for (const auto& n : names) plugins.push_back(AnalysisRegistry::instance().create(n));
-    Declarations pupil(settings, "test.", "test.pupil", 0);
+    Declarations pupil(settings, "test.", "oi.test.pupil", 0);
     center = pupil.provide<out::PupilCenter>();
-    Declarations calibration(settings, "test.", "test.gaze", 1);
+    Declarations calibration(settings, "test.", "oi.test.gaze", 1);
     gaze = calibration.provide<out::GazeConjugateAngles>();
     std::vector<ComponentDeclaration> declarations{pupil.take(), calibration.take()};
     for (auto& d : declare_analysis(plugins, settings, 2)) declarations.push_back(std::move(d));
@@ -102,7 +102,7 @@ struct Run {
 
 TEST_CASE("saccade detection finds the synthetic saccades, on time, without false alarms") {
   SyntheticParams p;
-  Run run({"saccades.velocity"});
+  Run run({"events.saccades.velocity"});
   run.synthetic(12.0, p);
   const auto events = run.analyze();
 
@@ -152,7 +152,7 @@ TEST_CASE("saccade detection finds the synthetic saccades, on time, without fals
 TEST_CASE("blink detection reports blinks longer than the minimum, with their duration") {
   SyntheticParams p;
   p.motion = 0;
-  Run run({"blinks.status"});
+  Run run({"events.blinks.status"});
   run.synthetic(2.0, p);
   // A 100 ms blink at 0.5 s, and a 5 ms dropout (noise) at 1.2 s.
   for (auto& s : run.samples) {
@@ -176,7 +176,7 @@ TEST_CASE("blink detection reports blinks longer than the minimum, with their du
 
 TEST_CASE("analysis events are dated when they happened, not when they were decided") {
   SyntheticParams p;
-  Run run({"saccades.velocity"});
+  Run run({"events.saccades.velocity"});
   run.synthetic(3.0, p);  // here the host clock is the camera's: arrival = hw_timestamp
   int starts = 0;
   for (const auto& e : run.analyze()) {
@@ -192,7 +192,7 @@ TEST_CASE("analysis events are dated when they happened, not when they were deci
 TEST_CASE("every saccade or blink that started ends, and says why when it was cut short") {
   SECTION("a saccade during which the gaze is lost") {
     SyntheticParams p;
-    Run run({"saccades.velocity"});
+    Run run({"events.saccades.velocity"});
     run.synthetic(1.0, p);
     // The gaze lost partway through the saccade at 0.6 s, after its start was announced.
     for (auto& s : run.samples) {
@@ -216,7 +216,7 @@ TEST_CASE("every saccade or blink that started ends, and says why when it was cu
   SECTION("a blink longer than the maximum ends as too long, once") {
     SyntheticParams p;
     p.motion = 0;
-    Run run({"blinks.status"});
+    Run run({"events.blinks.status"});
     run.synthetic(3.0, p);
     for (auto& s : run.samples) {
       const double t = s->info.hw_timestamp;
@@ -240,7 +240,7 @@ TEST_CASE("every saccade or blink that started ends, and says why when it was cu
   }
   SECTION("what's going on when tracking stops, or the samples jump") {
     SyntheticParams p;
-    Run run({"saccades.velocity", "blinks.status"});
+    Run run({"events.saccades.velocity", "events.blinks.status"});
     run.synthetic(0.62, p);  // stops in the middle of the saccade at 0.6 s
     for (auto& s : run.samples) {
       if (s->info.hw_timestamp >= 0.3) {  // and the right pupil lost since 0.3 s: a blink going on
@@ -272,7 +272,7 @@ TEST_CASE("live analysis: the tracker reports saccades as events while tracking,
   auto saccades = [&] {
     int n = 0;
     for (const auto& e : t.recent_events()) {
-      if (e.source == "saccades.velocity" && e.message.rfind("saccade_start", 0) == 0) ++n;
+      if (e.source == "events.saccades.velocity" && e.message.rfind("saccade_start", 0) == 0) ++n;
     }
     return n;
   };
@@ -281,7 +281,7 @@ TEST_CASE("live analysis: the tracker reports saccades as events while tracking,
   std::this_thread::sleep_for(std::chrono::duration<double>(1.3 * slow));
   REQUIRE(saccades() == 0);  // no gaze before a calibration: no saccades
   // One target gives gaze (the 3D eye model from an average eye, PLUGINS-SPEC 8.8).
-  t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "one_point"}});
+  t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "one_point"}});
   const auto until = std::chrono::steady_clock::now() + std::chrono::duration<double>(20.0 * slow);
   while (t.calibration_status()["active"] == true && std::chrono::steady_clock::now() < until) {
     std::this_thread::sleep_for(std::chrono::milliseconds(20));

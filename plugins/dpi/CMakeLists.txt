@@ -6,7 +6,7 @@
 oi_add_plugin(dpi
   TITLE "DPI"
   DESCRIPTION "Dual Purkinje imaging: P1, the pupil, P4 and P4 − P1 (Ryan Ressmeyer's method)"
-  GIVES dpi.p4 dpi.center gaze.dpi
+  GIVES dpi.p4.blob dpi.eye.center dpi.gaze.model_fit
   ENTRY plugin.cpp
   SOURCES stages_dpi.cpp calibration_dpi.cpp
   INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}

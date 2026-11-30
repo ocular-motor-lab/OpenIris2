@@ -1,4 +1,4 @@
-// The regression behind gaze.pupil and gaze.embedding (PLUGINS-SPEC 8.6; their base is
+// The regression behind oi.gaze.pupil_fit and webcam.gaze.model_fit (PLUGINS-SPEC 8.6; their base is
 // gaze_regression.hpp): measured numbers in, gaze angles out.
 // Ridge regression per output coordinate on standardized inputs, with an unpenalized intercept.
 // Linear by default; quadratic, cubic and interaction terms are options (PLUGINS-SPEC 8.10, decision

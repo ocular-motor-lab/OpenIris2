@@ -256,7 +256,7 @@ TEST_CASE("shm: when tracking starts with other steps, the fields change and rea
   std::vector<double> r;
   REQUIRE(reader.get(before - 1, r));
 
-  t.remove_step("glints.blob");  // no glints now
+  t.remove_step("oi.glints.blob");  // no glints now
   t.start();
   while (reader.count() < before + 10 && now() < end + 5.0 * time_scale()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
   t.stop();

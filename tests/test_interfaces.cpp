@@ -217,7 +217,7 @@ TEST_CASE("interfaces: a setting's mark is its longest marked prefix, and a comp
   CHECK(s.marks().size() == 2);
 
   // A component: its own mark and everything under its prefix, whether its settings are declared before or after.
-  Declarations d(s, "pipeline.pupil.centroid.", "pupil.centroid", 0);
+  Declarations d(s, "pipeline.pupil.centroid.", "oi.pupil.centroid", 0);
   CHECK(d.declaration().mark == Mark::Changing);
   d.mark(Mark::Stable);
   s.declare_double("pipeline.pupil.centroid.threshold", 40, 0, 255, "", "");
@@ -228,26 +228,26 @@ TEST_CASE("interfaces: a setting's mark is its longest marked prefix, and a comp
 
 TEST_CASE("interfaces: a component's facts are its ID, kind, what it reads and what it gives; a plugin's are not promised") {
   const Json components = Json::array(
-      {{{"id", "pupil.centroid"}, {"kind", "eye_stage"}, {"mark", "stable"}, {"plugin", "core"},
+      {{{"id", "oi.pupil.centroid"}, {"kind", "eye_stage"}, {"mark", "stable"}, {"plugin", "core"},
         {"inputs", {{{"id", "image"}, {"required", true}}, {{"id", "oi/pupil_approx/center"}, {"required", false}}}},
         {"outputs", {{{"id", "oi/pupil/center"}}, {{"id", "pupil.found"}}}}, {"settings", Json::array({1, 2, 3})}},
-       {{"id", "face.mediapipe"}, {"kind", "frame_set_stage"}, {"mark", "stable"}, {"plugin", "webcam"}, {"inputs", Json::array()},
+       {{"id", "webcam.face.mediapipe"}, {"kind", "frame_set_stage"}, {"mark", "stable"}, {"plugin", "webcam"}, {"inputs", Json::array()},
         {"outputs", {{{"id", "oi/face/detection"}}}}}});
   const auto items = component_items(components);
   REQUIRE(items.size() == 2);
-  const auto& centroid = item_named(items, "component", "pupil.centroid");
+  const auto& centroid = item_named(items, "component", "oi.pupil.centroid");
   CHECK(centroid.area == "eye_stage");
   CHECK(centroid.mark == Mark::Stable);
-  CHECK(centroid.facts == std::vector<std::string>{"component  pupil.centroid", "component  pupil.centroid  kind  eye_stage",
-                                                   "component  pupil.centroid  provides  oi/pupil/center",
-                                                   "component  pupil.centroid  provides  pupil.found",
-                                                   "component  pupil.centroid  reads  image",
-                                                   "component  pupil.centroid  reads  oi/pupil_approx/center"});
-  CHECK(item_named(items, "component", "face.mediapipe").source == "webcam");
+  CHECK(centroid.facts == std::vector<std::string>{"component  oi.pupil.centroid", "component  oi.pupil.centroid  kind  eye_stage",
+                                                   "component  oi.pupil.centroid  provides  oi/pupil/center",
+                                                   "component  oi.pupil.centroid  provides  pupil.found",
+                                                   "component  oi.pupil.centroid  reads  image",
+                                                   "component  oi.pupil.centroid  reads  oi/pupil_approx/center"});
+  CHECK(item_named(items, "component", "webcam.face.mediapipe").source == "webcam");
   // Stable, but a plugin's: its facts are not the core's to promise.
   const std::string promised = promised_facts(items);
-  CHECK(promised.find("pupil.centroid") != std::string::npos);
-  CHECK(promised.find("face.mediapipe") == std::string::npos);
+  CHECK(promised.find("oi.pupil.centroid") != std::string::npos);
+  CHECK(promised.find("webcam.face.mediapipe") == std::string::npos);
 }
 
 TEST_CASE("interfaces: an output's mark is its status, its facts are its fields as defined") {

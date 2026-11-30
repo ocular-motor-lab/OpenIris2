@@ -91,7 +91,7 @@ TEST_CASE("by the iris: a camera placed below the eye stays there, looking up") 
 TEST_CASE("the cameras: nothing that needs them runs until they're calibrated; by the iris calibrates them") {
   Tracker t;
   REQUIRE(t.load_profile("Basic synthetic eyes, 1000 Hz").empty());  // the synthetic eyes: their cameras exact (typed), the profile's rig
-  t.commands().invoke("calibration.set", {{"steps", Json::array({"gaze.eye_model"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.model_fit"})}});
   REQUIRE(t.calibration_list()["rig"]["known"] == true);
   const double exact = camera_rig(*t.settings().snapshot(), 0).focal_px;
   // A camera not calibrated: the cameras aren't known, and the 3D eye model's procedures wait.
@@ -111,7 +111,7 @@ TEST_CASE("the cameras: nothing that needs them runs until they're calibrated; b
   REQUIRE(status.size() == 2);
   CHECK(status[0]["calibration"] == "none");
   CHECK(status[1]["calibration"] == "typed");
-  CHECK_THROWS(t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "one_point"}}));
+  CHECK_THROWS(t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "one_point"}}));
   // By the iris, on the frame shown now: the subject looks into the cameras (the synthetic eyes face
   // them), the iris found on each; the cameras where the rig has them (50 mm to the eye's center).
   t.commands().invoke("tracking.start");

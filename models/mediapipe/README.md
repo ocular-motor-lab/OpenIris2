@@ -1,6 +1,6 @@
 # MediaPipe networks for face tracking
 
-Face tracking with a webcam (the `face.mediapipe` stage of the [webcam plugin](../../plugins/webcam/README.md)) uses three
+Face tracking with a webcam (the `webcam.face.mediapipe` stage of the [webcam plugin](../../plugins/webcam/README.md)) uses three
 neural networks from Google's [MediaPipe](https://github.com/google-ai-edge/mediapipe), licensed
 under the Apache License 2.0 (copy in `LICENSE-Apache-2.0.txt`). They run with OpenCV's DNN
 module. These are the files of OpenIris (`source/BasicPlugins/Webcam/Models`), modified from the

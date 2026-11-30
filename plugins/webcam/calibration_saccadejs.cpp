@@ -1,4 +1,4 @@
-// gaze.embedding (PLUGINS-SPEC 8.6, 16.4): gaze on the screen from the eye network's numbers for
+// webcam.gaze.model_fit (PLUGINS-SPEC 8.6, 16.4): gaze on the screen from the eye network's numbers for
 // both eyes, SaccadeJS's method. A thin calibration over the core's GazeRegression (gaze_regression.hpp),
 // which does the fit, one target and apply(). Only this plugin's numbers use it, so it's here.
 #include "openiris/calibration.hpp"
@@ -32,7 +32,6 @@ GazeRegressionSetup embedding_setup() {
 class GazeEmbedding : public GazeRegression {
  public:
   GazeEmbedding() : GazeRegression(embedding_setup()) {}
-  [[nodiscard]] std::string name() const override { return "gaze.embedding"; }
 
  protected:
   void declare_inputs(Declarations& d) override {
@@ -59,7 +58,7 @@ class GazeEmbedding : public GazeRegression {
 }  // namespace
 
 void register_saccadejs_calibration() {
-  CalibrationRegistry::instance().add({"gaze.embedding", "Gaze on the screen from the eye network's numbers (SaccadeJS).",
+  CalibrationRegistry::instance().add({"gaze", "model_fit", "Gaze on the screen from the eye network's numbers (SaccadeJS).",
                                        [] { return std::make_unique<GazeEmbedding>(); }});
 }
 
