@@ -276,8 +276,8 @@ struct SourceInfo {
   /// Its source object names files (the videos, a recording): not a camera type a new profile starts from, whose files are the
   /// person's, and not one `source.set` chooses (playback.videos and playback.open open files, on the engine's computer only).
   bool files = false;
-  /// What its source object holds besides "type" ("files", "frame_rate"): the keys `create` reads. One that is not here is
-  /// refused when the source is made (a profile's, or source.set's), so nothing is kept in a profile that does nothing.
+  /// What its source object holds besides "type" ("files", "frame_rate"): the keys `create` reads. One that is not here
+  /// is refused by source.set, and a profile that has one loads and says so (docs/interfaces.md, rule 1).
   std::vector<std::string> object_keys;
   std::string id;  ///< Composed by the registry (PLUGINS-SPEC 25.2): "oi.cameras.webcam".
 };

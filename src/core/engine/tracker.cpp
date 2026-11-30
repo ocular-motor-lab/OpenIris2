@@ -6076,6 +6076,25 @@ Json Tracker::stats_json() const {
   };
 }
 
+namespace {
+/// What a source object holds that its type does not (SourceInfo::object_keys), its `type` apart: one line for each such
+/// key, saying what the object holds. A profile that has one loads and says so (docs/interfaces.md, rule 1: a reader
+/// ignores what it does not know); source.set, where a person or a script just wrote it, refuses it.
+std::vector<std::string> unknown_source_keys(const SourceInfo& info, const Json& spec) {
+  std::vector<std::string> lines;
+  if (!spec.is_object()) return lines;
+  std::string holds;
+  for (const auto& k : info.object_keys) holds += (holds.empty() ? "" : ", ") + ("\"" + k + "\"");
+  for (const auto& [key, value] : spec.items()) {
+    if (key == "type" || std::find(info.object_keys.begin(), info.object_keys.end(), key) != info.object_keys.end()) continue;
+    lines.push_back((info.title.empty() ? info.id : info.title) + " (" + info.id + ") takes no \"" + key + "\": its source object holds its type" +
+                    (holds.empty() ? " alone" : " and " + holds) + ", and what else it has are its settings (settings.set, under " +
+                    settings_address(SourceInfo::kArea, info.id) + ")");
+  }
+  return lines;
+}
+}  // namespace
+
 FrameSourcePtr Tracker::make_source(const Json& spec, int cameras) const {
   const std::string type = spec.value("type", kDefaultSource);
   const auto info = SourceRegistry::instance().find(type);  // the core's, or a plugin's that is on (PLUGINS-SPEC 17)
@@ -6087,17 +6106,6 @@ FrameSourcePtr Tracker::make_source(const Json& spec, int cameras) const {
   }
   const std::string named = (info->title.empty() ? info->id : info->title) + " (" + type + ")";
   if (!info->create) throw CommandError(named + " is made by its own tool, not from a profile");
-  // Its source object holds its type and what the type says it reads (SourceInfo::object_keys): nothing else is kept.
-  if (spec.is_object()) {
-    for (const auto& [key, value] : spec.items()) {
-      if (key == "type" || std::find(info->object_keys.begin(), info->object_keys.end(), key) != info->object_keys.end()) continue;
-      std::string holds;
-      for (const auto& k : info->object_keys) holds += (holds.empty() ? "" : ", ") + ("\"" + k + "\"");
-      throw CommandError(named + " takes no \"" + key + "\": its source object holds its type" +
-                         (holds.empty() ? " alone" : " and " + holds) + ", and what else it has are its settings (settings.set, under " +
-                         settings_address(SourceInfo::kArea, type) + ")");
-    }
-  }
   // The rig's count must be one the type can have (PLUGINS-SPEC 8.15), before a profile changes anything.
   if (cameras != 0 && (cameras < info->min_cameras || cameras > info->max_cameras)) {
     const std::string title = info->title.empty() ? info->id : info->title;
@@ -6349,6 +6357,11 @@ std::vector<std::string> Tracker::load_profile_content(const Json& profile, cons
     else first[path] = v;
   }
   auto problems = settings_.load_json(first, ChangeOrigin::Profile);
+  // A key of its source object that the source's type does not hold: the profile loads, the key is kept as it was given
+  // and does nothing, and the profile says so (docs/interfaces.md, rule 1).
+  if (const auto info = SourceRegistry::instance().find(spec.value("type", kDefaultSource))) {
+    for (const auto& line : unknown_source_keys(*info, spec)) problems.push_back("its source: " + line + "; ignored");
+  }
   // A profile that gives no count has its type's own: what the source it made has (a file playing brings its own, set above).
   if (!playing && !values.contains(kRigCameras)) {
     (void)settings_.set(kRigCameras, static_cast<std::int64_t>(camera_infos().size()), ChangeOrigin::Code);
@@ -6769,6 +6782,11 @@ void Tracker::register_commands() {
                    if (info && info->files) {
                      throw CommandError((info->title.empty() ? type : info->title) + " (" + type +
                                         ") plays files: open them with playback.videos or playback.open");
+                   }
+                   // A key its source object does not hold is refused here, where it was just written (a profile that has
+                   // one loads, with a warning).
+                   if (info) {
+                     if (const auto unknown = unknown_source_keys(*info, p); !unknown.empty()) throw CommandError(unknown.front());
                    }
                    use_source(make_source(p, 0));
                    set_source_spec(p);

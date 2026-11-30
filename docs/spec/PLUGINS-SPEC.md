@@ -5067,9 +5067,12 @@ splits into streams is open there, and the names do not depend on it).
   ID, and a source that only its tool makes (the latency test's).
 - **A source object holds its type and what the type says it reads** (`SourceInfo::object_keys`:
   the sample videos' `files` and `frame_rate`, the videos' `files` and `loop`, a recording's
-  `folder` and `loop`; the others their type alone). A key that is not one of them is refused when
-  the source is made, from a profile or by `source.set`, with the keys it holds: nothing is kept in
-  a profile that does nothing. What else a source has are its settings (a webcam's device and size).
+  `folder` and `loop`; the others their type alone). What else a source has are its settings (a
+  webcam's device and size). **A key that is not one of them** is refused by `source.set`, where it
+  was just written, with the keys the object holds; a profile that has one loads, keeps the key as
+  it was given (so saving it loses nothing a later build wrote) and lists it among what it says
+  when it loads: rule 1 of [interfaces.md](../interfaces.md), a profile with a key this build does
+  not know loads with a warning.
 - **The step ID of the source in use stays `source`** ([9.1](#91-a-sources-own-outputs)); its
   `component` is the source's ID.
 - **What plays in place of the cameras** is named by its source's ID (`playback`'s `kind`, and
@@ -5126,7 +5129,12 @@ plugin that may not be loaded where it is read, and the data must read without i
 ### 25.8 Not built, and open
 
 *Not built:* a calibration as a fit and an
-estimator (25.5).
+estimator (25.5). *Built with the sources* (25.6, and the list in
+[D545](../decisions/545-every-id-has-three-parts-who-family-what.md), *Settled when sources were built*): what plays in
+place of the cameras is named by its source's ID; the rendered eyes' optics have `optics_blur`, so a
+setting named `blur` is a whole number of pixels in every component
+([8.15](#815-the-rig-is-settings-sources-deliver-frames-draft)); `engine.describe` lists every
+source, by `id`.
 *With the build so far:* a profile is version 5 (4 named its source and the source's settings another way) and a calibration record version 8; one made
 before names outputs, components or settings another way and is refused, nothing is converted
 ([D63](../decisions/063-no-backward-compatibility.md)). A recording's version did not rise
