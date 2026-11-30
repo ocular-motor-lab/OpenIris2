@@ -15476,9 +15476,11 @@ class App {
           }
           text += " Hz";
         }
-        std::string help = "Frames arriving from each camera, over the last second:";
+        std::string help = "Each camera's frame rate, by its own clock, over the last second (and how fast its frames reached "
+                           "OpenIris: below it while OpenIris was held up, above while it caught up):";
         for (std::size_t c = 0; c < s.camera_rate.size(); ++c) {
-          std::snprintf(buf, sizeof buf, "\n  camera %zu: %.1f Hz", c, s.camera_rate[c]);
+          const double arriving = c < s.camera_arrival_rate.size() ? s.camera_arrival_rate[c] : s.camera_rate[c];
+          std::snprintf(buf, sizeof buf, "\n  camera %zu: %.1f Hz (arriving at %.0f Hz)", c, s.camera_rate[c], arriving);
           help += buf;
         }
         std::snprintf(buf, sizeof buf, "\nFrame sets (a frame from every camera): %.1f Hz\nTracked live: %.0f Hz", s.frameset_rate,
@@ -15499,15 +15501,25 @@ class App {
         const std::uint64_t most = std::max({behind, by_cameras, other, unpaired});
         const char* cause = behind == most ? "recording behind" : by_cameras == most ? "by the cameras" : other == most ? "no free frame" : "unpaired";
         std::snprintf(buf, sizeof buf, "Lost: %llu (%s)", ull(lost), cause);
-        char help[500];
+        // What the cameras' drivers say of theirs, where they can.
+        const auto& fl = s.frames_lost;
+        char drivers[300] = "";
+        if (fl.camera_incomplete + fl.camera_no_buffer + fl.camera_dropped > 0) {
+          std::snprintf(drivers, sizeof drivers,
+                        "    the drivers: %llu arrived incomplete (the USB link), %llu found no free buffer or never arrived whole, "
+                        "%llu dropped before OpenIris read them\n",
+                        ull(fl.camera_incomplete), ull(fl.camera_no_buffer), ull(fl.camera_dropped));
+        }
+        char help[900];
         std::snprintf(help, sizeof help,
                       "Frames that never reached tracking or the recording (gaps in frame_number).\n"
                       "  by the cameras (camera, cable, driver): %llu\n"
+                      "%s"
                       "  no free frame, recording behind: %llu\n"
                       "  no free frame, other: %llu\n"
                       "  without a partner (a follower missed a trigger): %llu\n"
                       "Each second with losses is a `frames` entry in the log, and so in the recording's copy of it.",
-                      ull(by_cameras), ull(behind), ull(other), ull(unpaired));
+                      ull(by_cameras), drivers, ull(behind), ull(other), ull(unpaired));
         item(rising ? col::kBad : col::kWarn, buf, help);
       }
       // While recording, the disk, early: these must stay in view (the bar may not fit everything).
@@ -15744,6 +15756,11 @@ class App {
             row("Frames grabbed", "%llu", ull(grabbed));
             row("Frames lost", "%llu", ull(s.frames_lost.total()));
             row("  by the cameras", "%llu", ull(s.frames_lost.camera));
+            if (s.frames_lost.camera_incomplete + s.frames_lost.camera_no_buffer + s.frames_lost.camera_dropped > 0) {
+              row("    arrived incomplete", "%llu", ull(s.frames_lost.camera_incomplete));
+              row("    no free driver buffer", "%llu", ull(s.frames_lost.camera_no_buffer));
+              row("    dropped before read", "%llu", ull(s.frames_lost.camera_dropped));
+            }
             row("  recording behind", "%llu", ull(s.frames_lost.recording_behind));
             row("  no free frame, other", "%llu", ull(s.frames_lost.no_free_frame));
             row("  without a partner", "%llu", ull(s.frames_lost.unpaired));
