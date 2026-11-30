@@ -2,8 +2,8 @@
 
 OpenIris 2 offers four channels (spec 14.2). The user interface and `openiris2-serve` start all of
 them; settings `remote.*` turn them on and off and choose the address. `openiris2-serve` reads them
-after the profile it's given (`--profile`); its `--port` and `--bind` take precedence, and it always
-opens JSON-RPC.
+after the profile it's given (`--profile`); its `--port`, `--bind` and `--shm` take precedence, and it
+always opens JSON-RPC.
 
 | Channel | Use | Default |
 |---|---|---|
@@ -330,6 +330,12 @@ one. A reader still attached to the old object keeps reading it, but nothing new
 attaches again, as after any restart. While another tracker is running with the same name, the
 second one runs without shared memory and says so (`openiris2-serve` when it starts, the app in
 its list of remote channels).
+
+Two engines on one computer (a test engine beside the app, one engine for each rig) each need a name
+of their own: `openiris2-serve --port 9011 --shm rig2_samples`, and a program reading that engine
+passes the same name (`SharedMemorySamples("rig2_samples")` in Python, `oi2_shm_open(&shm, "rig2_samples")`
+in C, `openiris2-lsl --shm rig2_samples`). The app's name is `openiris2_samples`, as set by the engine's
+default; it has no flag, so the app takes the default and the engines beside it take the others.
 
 ## Lab Streaming Layer
 

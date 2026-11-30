@@ -1837,7 +1837,7 @@ Each list is the source; this is an index, as of 2026-11-15.
 - **The interface** ([UI-SPEC 11](UI-SPEC.md#11-open-questions)): several cameras in the Cameras
   view; validation, and accepting a fit after seeing it.
 - **The engine** ([ENGINE-SPEC 13](ENGINE-SPEC.md#13-open-questions)): interface choices per
-  computer rather than in profiles; a lighter app for remote use; the presenters' messages
+  computer rather than in profiles; the presenters' messages
   (targets shown by another program).
 - **DPI** ([DPI-SPEC 10](DPI-SPEC.md#10-open-questions)): a monocular DPI profile; drawing P4's
   search regions.

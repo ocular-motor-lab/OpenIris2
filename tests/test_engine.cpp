@@ -11,6 +11,7 @@
 
 #include "openiris/clock.hpp"
 #include "openiris/engine.hpp"
+#include "openiris/shm.hpp"
 
 using namespace oi;
 using asio::ip::tcp;
@@ -125,6 +126,31 @@ TEST_CASE("engine: a channel that can't open is listed as unavailable; the other
   CHECK(e.port() == 0);
   REQUIRE(find(e, "Shared memory").has_value());
   CHECK(find(e, "Shared memory")->ok);
+}
+
+TEST_CASE("engine: two engines on one computer each have shared memory when each has a name of its own (#70)") {
+  // The first takes the name; a second with the same one runs without shared memory and says so.
+  Engine first, second, third;
+  ChannelOptions a = private_channels();
+  first.start_channels(a);
+  REQUIRE(find(first, "Shared memory").has_value());
+  CHECK(find(first, "Shared memory")->ok);
+
+  second.start_channels(a);  // the same name (the port is free: 0 picks one)
+  REQUIRE(find(second, "Shared memory").has_value());
+  CHECK_FALSE(find(second, "Shared memory")->ok);
+  CHECK(find(second, "Shared memory")->address.rfind("unavailable: ", 0) == 0);
+  CHECK(second.port() != 0);  // JSON-RPC is not shared memory: it opens
+
+  // A name of its own (openiris2-serve --shm): both are there, and each is read by its own name.
+  ChannelOptions b = private_channels();
+  REQUIRE(b.shm_name != a.shm_name);
+  third.start_channels(b);
+  REQUIRE(find(third, "Shared memory").has_value());
+  CHECK(find(third, "Shared memory")->ok);
+  CHECK(find(first, "Shared memory")->ok);
+  CHECK_NOTHROW(ShmReader(a.shm_name));
+  CHECK_NOTHROW(ShmReader(b.shm_name));
 }
 
 TEST_CASE("engine: counts remote clients, and shuts down while tracking with one connected") {

@@ -599,8 +599,8 @@ The local client holds the engine and reads the tracker directly underneath:
   line. [D446](../decisions/446-the-client-is-a-library-of-its-own.md)
 - **The engine object** lives with the channels (`src/remote`, [7.1](#71-the-engine-object)).
 - The app stays one program that can do both: it contains the whole tracker, OpenCV and FFmpeg
-  included, also when it only connects to an engine elsewhere. A lighter app for that case alone is
-  **[open]** ([13](#13-open-questions)).
+  included, also when it only connects to an engine elsewhere. A computer that only connects uses the
+  web client (`clients/web`), which installs nothing of the tracker. [D551](../decisions/551-the-remote-only-interface-is-the-web-client.md)
 
 ## 7. Who owns what
 
@@ -614,14 +614,16 @@ however many engines it runs. [D447](../decisions/447-an-engine-object-owns-the-
 
 - The app creates one when it runs its own engine, and none when it connects to another.
 - `openiris2-serve` is `main()`, an `Engine` and a wait. It declares the remote settings, so its
-  channels follow the settings and the profile it loads, as the app's do; `--port` and `--bind`
-  take precedence, and JSON-RPC is always on (it's the only way in). A channel that can't open is
+  channels follow the settings and the profile it loads, as the app's do; `--port`, `--bind` and
+  `--shm` (the shared-memory name) take precedence, and JSON-RPC is always on (it's the only way in). A channel that can't open is
   reported and the others open: only JSON-RPC failing stops it.
 - The channels read their settings when the engine opens them (`start_channels`), after a profile
   given on the command line ("after restart" in the Settings window). The app opens them before
   the last profile loads, so for it they are the defaults.
 - Several engines in one process stay possible ([SPEC 7.5](SPEC.md#75-no-global-state)): each has
-  its own tracker; only one can hold the default ports and the shared memory name.
+  its own tracker; only one can hold the default port and the shared-memory name, so a second takes
+  a port and a name of its own (`openiris2-serve --port P --shm NAME`; it runs without shared memory
+  and says so if the name is taken). [D550](../decisions/550-a-second-engine-on-one-computer-takes-a-shared-memory-name-of-its-own.md)
 
 ### 7.2 The clock
 
@@ -790,12 +792,8 @@ The decisions of this section are in the log: [D352](../decisions/352-the-tracke
 1. **Interface choices in profiles, later.** For now `ui.*` settings stay in profiles. To revisit:
    should they become preferences of each computer, so two interfaces on one engine can each show
    the eyes their own way?
-2. **A lighter app for remote use only.** The app contains the whole tracker, with OpenCV (image
-   processing) and FFmpeg (video), even on a computer that only connects to an engine elsewhere:
-   a bigger program to install, and those libraries must build there. An app without them would
-   need what the interface shares with the engine (frames, samples, settings, events) moved into a
-   small library of its own. Kept open: the design doesn't depend on it, and the split can come at
-   any step.
+2. *(Settled, the number is kept: the remote-only interface is the web client,
+   [D551](../decisions/551-the-remote-only-interface-is-the-web-client.md).)*
 3. **The presenters' messages:** how a presenter registers its screens, how the engine asks it to
    show a target, how it reports the time a target appeared, and how a separate program leads
    ([5.11](#511-calibration-targets-three-places); [PLUGINS-SPEC 15](PLUGINS-SPEC.md#15-open-questions),
