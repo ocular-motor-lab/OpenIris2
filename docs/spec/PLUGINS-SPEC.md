@@ -4937,7 +4937,10 @@ name; the plugin's name says which calibration (`oi.gaze.*`, `dpi.gaze.*`):
 - **The fit** (kind calibration) has the procedures and the target grid and makes the models; it is
   what `calibration.start` names, and its settings are under `calibration.`: `oi.gaze.model_fit`.
 - **The estimator** runs every frame, after the eyes, reads the models and gives the calibrated
-  data; its settings are under `pipeline.`: `oi.gaze.estimator`.
+  data; its settings are under `pipeline.`: `oi.gaze.estimator`. It is a whole-frame stage, not a
+  kind of its own: a whole-frame stage runs before the eyes when eye steps read it and after them
+  when it reads eye outputs ([19.2](#192-one-rule-a-step-is-about-one-thing-and-runs-once-for-each),
+  [D548](../decisions/548-an-estimator-is-a-whole-frame-stage-the-regression-moves-to-the-webcam-plugin.md)).
 - **They come together by the model:** the estimator requires it, so the check
   ([18.9](#189-the-check)) asks for the fit as for any missing input, and an interface may add both
   at once. A fit may have no estimator of its own (`oi.head.reference_fit`, whose model
@@ -4970,14 +4973,17 @@ It does not check that a component's outputs are in its family: they need not be
 
 ### 25.8 Not built, and open
 
-*Not built:* all of this section. *Left to its build:* how an estimator is hosted (a
-kind of its own, or a frame-set stage placed after the eyes,
-[19.2](#192-one-rule-a-step-is-about-one-thing-and-runs-once-for-each)) and which list of a profile
-holds it; sources and file readers in `components.describe`; where families are declared.
+*Not built:* all of this section. *Left to its build:* sources and file readers in
+`components.describe`; where families are declared; the calibration record's version.
 *Decided with it, and not built either:* a stable component promises its ID, kind and family, each
 stable output it gives, and that it will never require an input it did not require; it may require
 only stable outputs ([interfaces.md](../interfaces.md),
 [D546](../decisions/546-a-stable-component-promises-its-stable-outputs-and-no-new-need.md)).
+*Decided for the promotions, and not built*
+([D548](../decisions/548-an-estimator-is-a-whole-frame-stage-the-regression-moves-to-the-webcam-plugin.md)):
+the core's regression (`gaze.pupil`) moves to the webcam plugin; the eye model's estimator also
+gives the point on the screen; `oi/torsion/angle` keeps its angle alone, its rings and wedges in an
+output of their own; the eye's image has the depth its source gives.
 **[open]** The event types, which have no definitions yet ([3.9](#39-events)) and take this form
-when they do; the core's regression and `dpi.center`, which are expected to go and have no new
-name.
+when they do; `dpi.center`, which is expected to go and has no new name; devices and streams
+([9.2](#92-sensors-are-sources-draft)), decided with the Varjo milestone.

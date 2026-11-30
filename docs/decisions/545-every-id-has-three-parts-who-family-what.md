@@ -104,7 +104,7 @@ What the engine does **not** check is that a component's outputs are in its fami
 | `head.fixed`, `head.sensor`, `head.slip` | `oi.head.fixed`, `oi.head.sensor`, `oi.head.slip` | frame-set stage | `rule` |
 | `head.reference` | `oi.head.reference_fit` | calibration (a fit; `oi.head.sensor` reads its model) | `rule` |
 | `gaze.eye_model` | `oi.gaze.estimator` and `oi.gaze.model_fit` | estimator (after the eyes); calibration | `confirmed` |
-| `gaze.pupil` (gaze by a regression fitted on targets) | not named | calibration | **`open`**: the PI expects it to go (below) |
+| `gaze.pupil` (gaze by a regression fitted on targets) | not named here | calibration | moves to the webcam plugin and is named there when it is moved ([D548](548-an-estimator-is-a-whole-frame-stage-the-regression-moves-to-the-webcam-plugin.md)) |
 | `synthetic`, `rendered`, `samples`, `video`, `recording`, `webcam` | `oi.cameras.synthetic`, `oi.cameras.rendered`, `oi.cameras.samples`, `oi.cameras.video`, `oi.cameras.recording`, `oi.cameras.webcam` | source | `rule` |
 | `latency simulation` (the latency tool's source) | `oi.cameras.latency` | source | `confirmed` |
 | `dpi.p4` | `dpi.p4.blob` | eye stage | `confirmed` (the PI: *"I think p4 is also blob"*) |
@@ -123,7 +123,7 @@ What the engine does **not** check is that a component's outputs are in its fami
 
 The step ID `source` (the source in use, whatever its type, PLUGINS-SPEC 9.1) does not change. A second copy of a step keeps its form: `oi.glints.blob-2`.
 
-**The core's regression, `gaze.pupil`.** The PI, 2026-11-29: *"I think this regression will go... its going to be replaced with the regressio stage on the residuals of a default model. For other plugins like saccadejs I think it may move to the plugin because it is quite especific. But we can decide on tht later."* So it gets no new name here. If it is still in the core when this is built, it is named then; its five promised grid settings (`calibration.gaze.pupil.*`) and its model wait for the same decision.
+**The core's regression, `gaze.pupil`.** The PI, 2026-11-29: *"I think this regression will go... its going to be replaced with the regressio stage on the residuals of a default model. For other plugins like saccadejs I think it may move to the plugin because it is quite especific. But we can decide on tht later."* So it gets no new name here. Decided the same day by [D548](548-an-estimator-is-a-whole-frame-stage-the-regression-moves-to-the-webcam-plugin.md): it moves to the webcam plugin, and its five promised grid settings (`calibration.gaze.pupil.*`) come off the list.
 
 ### Outputs
 
@@ -160,7 +160,7 @@ The event types (`event/saccade_start`, `event/saccade_end`, `event/blink_start`
 | `source.synthetic.*` (13), `source.rendered.*` (49), `source.samples.frame_rate`, `source.webcam.*` (4) | `source.cameras.synthetic.*`, `source.cameras.rendered.*`, `source.cameras.samples.frame_rate`, `source.cameras.webcam.*` | `rule` |
 | `calibration.gaze.eye_model.targets`, `.amplitude`, `.aspect`, `.settle`, `.collect` | `calibration.gaze.model_fit.*` | `rule` |
 
-**Promised and waiting:** `calibration.gaze.pupil.targets`, `.amplitude`, `.aspect`, `.settle`, `.collect` (5), with the regression.
+**Promised and coming off the list** ([D548](548-an-estimator-is-a-whole-frame-stage-the-regression-moves-to-the-webcam-plugin.md)): `calibration.gaze.pupil.targets`, `.amplitude`, `.aspect`, `.settle`, `.collect` (5), when the regression moves to the webcam plugin.
 
 **Promised and staying:** `pipeline.pupil.threshold`, `pipeline.glints.threshold` (now their families' shared settings), `recording.*`, `remote.*`, `profiles.folder`.
 
@@ -201,16 +201,16 @@ Profiles (`source.type`, the step lists), calibration records (`component`) and 
 
 ## Left to the build
 
-- **How an estimator is hosted:** a kind of its own, or a frame-set stage placed after the eyes by what it reads ([PLUGINS-SPEC 19.2](../spec/PLUGINS-SPEC.md#192-one-rule-a-step-is-about-one-thing-and-runs-once-for-each), draft); which list of the profile holds it; the calibration record's version; what [D540](540-a-calibration-needs-its-component-and-the-outputs-it-was-fitted-on-not-the-same-steps.md) checks then. Not sized.
+- **How an estimator is hosted:** decided the same day by [D548](548-an-estimator-is-a-whole-frame-stage-the-regression-moves-to-the-webcam-plugin.md): a whole-frame stage placed after the eyes by what it reads ([PLUGINS-SPEC 19.2](../spec/PLUGINS-SPEC.md#192-one-rule-a-step-is-about-one-thing-and-runs-once-for-each)), in the profile's whole-frame list. Still for the build: the calibration record's version; what [D540](540-a-calibration-needs-its-component-and-the-outputs-it-was-fitted-on-not-the-same-steps.md) checks then. Not sized.
 - **Sources in `components.describe`** with the kind `source`, and the file readers beside them.
 - **Where the families are declared** (a table in the core, a call in `OI_PLUGIN`) and what `components.describe` says of them.
 
 ## Not decided here
 
-- **The core's regression** (`gaze.pupil`) and SaccadeJS's (above): whether each stays, goes or moves into a plugin.
+- **The core's regression** (`gaze.pupil`) and SaccadeJS's (above): whether each stays, goes or moves into a plugin. D548: the core's moves to the webcam plugin.
 - **What a stable component promises.** Today its ID, its kind and every output it reads and gives (`component_items` in `src/remote/interfaces.cpp`), so no component can be promoted while one of its outputs is changing. Decided the same day by [D546](546-a-stable-component-promises-its-stable-outputs-and-no-new-need.md).
 - **Which components are promoted for 0.2,** and whether any is before this is built: D546 too.
-- **Devices and streams** ([D113](113-sensors-are-sources-of-their-own.md), question 1), and whether a sensor's stream is a kind of its own.
+- **Devices and streams** ([D113](113-sensors-are-sources-of-their-own.md), question 1), and whether a sensor's stream is a kind of its own. D548: with the Varjo milestone.
 - **How a setting says which output it affects.**
 
 ## Not taken
