@@ -309,6 +309,9 @@ struct OverlayMark {
   /// the step found a glint on the frame: `output` and `field` name the glints it gives, as every mark names one.
   std::string radius;
   std::string mode;
+  /// A name that makes the step's marks sharing it a check of their own in the interface's Overlays list ("fitted shape": the pupil's), apart from the step's
+  /// own marks (those with none). It is also the part of the hidden list's name after the step's ID (`<step ID>/<layer>`), so it has no comma or slash.
+  std::string layer;
 };
 /// "spot", "cross", "contour", "ellipse", "outline", "square", "eye", "lights", "shape".
 const char* to_string(OverlayMark::Kind kind);

@@ -3,6 +3,7 @@
 - **Date:** 2026-11-29
 - **Who:** the PI (#99: "I really want to move to the harmonic or Fourier fit. I think it is much cleaner and general", 2026-11-28; the fields agreed in conversation, 2026-11-29)
 - **Spec:** [SPEC 10.2](../spec/SPEC.md#102-pupil), [PLUGINS-SPEC 3.5](../spec/PLUGINS-SPEC.md#35-small-outputs-facets)
+- **Revised by:** [D541](541-the-shape-priors-spread-is-a-setting-in-mm-at-the-eye.md): the prior's setting is a spread in mm, `harmonics_spread`, in place of `harmonics_prior`
 - **Status:** built (#99) on `claude/pupil-shape-99`: `fit_pupil_shape` (`pupil_shape.hpp`), `oi/pupil/shape`, the `shape` overlay mark (the app and the web client), `pipeline.pupil.harmonics`, the `small` flag on a vector field. The overlay's ImGui drawing compiles but was not looked at in the running app.
 
 Nothing is fitted to the pupil's edge today: `oi/pupil/center` and `oi/pupil/size` are the area centroid and the area of the measured region (the seen radii with the unseen ones filled by interpolating the radius, the edge band weighted by gray level), `oi/pupil/contour` is the raw radii, `oi/pupil/ellipse` the moment ellipse. The pupil is not an ellipse (the cornea, the viewing angle, the person: an egg shape, an irregular pupil), and a lid-cut edge is taken as the pupil's.

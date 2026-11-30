@@ -966,6 +966,7 @@ nlohmann::json to_json(const OverlayMark& m) {
   if (m.step > 0) j["step"] = m.step;
   if (!m.radius.empty()) j["radius"] = m.radius;
   if (!m.mode.empty()) j["mode"] = m.mode;
+  if (!m.layer.empty()) j["layer"] = m.layer;
   return j;
 }
 

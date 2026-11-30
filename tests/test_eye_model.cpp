@@ -1,5 +1,6 @@
 // The eye model (PLUGINS-SPEC 8.5): its geometry, its fits on eyes made by the same geometry, and
 // end to end on synthetic eyes that look at the targets they're shown.
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
@@ -23,6 +24,7 @@
 #include "openiris/eye_population.hpp"
 #include "openiris/globe.hpp"
 #include "openiris/euler.hpp"
+#include "openiris/gaze_second_stage.hpp"
 #include "openiris/rig.hpp"
 #include "openiris/sample_codec.hpp"
 #include "openiris/pipeline.hpp"
@@ -573,6 +575,183 @@ TEST_CASE("the pupil's size term: a calibration that moves the pupil's size at e
     REQUIRE(r.ok);
     const auto m = bench.models.get("oi/model/eye");
     for (const char* key : {"left", "right"}) CHECK_FALSE(m->values[key].contains("pupil_size"));
+  }
+}
+
+TEST_CASE("the second stage on a synthetic eye: what the model leaves is removed beside the model's own gaze, and nothing is added where there is nothing to remove") {
+  // Each eye's pupil seen through something the model has no term for: a smooth displacement across the field (px), as a cornea that
+  // is not a sphere would make. The model fits what it can and leaves the rest: a systematic error across the targets' range.
+  struct Seen {
+    const Bench& bench;
+    const Subject& subject;
+    double px_per_100deg2;  // the displacement at 10° horizontal and 10° vertical
+    std::shared_ptr<SampleBlock> sample(const std::array<Target, 2>& lines) const {
+      std::array<std::array<double, 2>, 2> p{};
+      for (std::size_t e = 0; e < 2; ++e) {
+        REQUIRE(eye_project(subject.eyes[e], fick_direction(lines[e].h, lines[e].v), 0.0, p[e][0], p[e][1]));
+        p[e][0] += px_per_100deg2 * lines[e].h * lines[e].v / 100.0;
+        p[e][1] += px_per_100deg2 * (lines[e].h * lines[e].h - lines[e].v * lines[e].v) / 100.0;
+      }
+      return bench.sample(p);
+    }
+    std::vector<TaggedSample> look_at(const std::vector<Target>& targets) const {
+      std::vector<TaggedSample> out;
+      const double distance = target_distance(*bench.settings.snapshot());
+      for (std::size_t k = 0; k < targets.size(); ++k) {
+        const std::array<Target, 2> lines = {eye_target(targets[k], subject.eyes[0].rest_center, distance),
+                                             eye_target(targets[k], subject.eyes[1].rest_center, distance)};
+        for (int i = 0; i < 5; ++i) {
+          out.push_back({static_cast<int>(k), targets[k], sample(lines)});
+          out.back().eyes = lines;
+        }
+      }
+      return out;
+    }
+  };
+  // The eyes' own lines through each of these (inside the range the targets cover), what each stage gives: the eye's angles and
+  // the model's own, per eye.
+  struct Gazes {
+    std::array<double, 2> angles{}, model{};  // the worst error against the line looked along, per eye's stage and the model's own
+    double apart = 0;                         // the largest distance between the eye's angles and the model's own
+  };
+  const std::vector<std::pair<double, double>> inside = {{7, -3}, {-9, 8}, {4, 10}, {0, 0}, {-3, -9}};
+  auto gazes = [&](Bench& bench, const Seen& seen) {
+    Gazes g;
+    for (const auto& [h, v] : inside) {
+      auto b = seen.sample({Target{h, v}, Target{h, v}});
+      bench.plugin->apply(*b, Models(&bench.models), *bench.settings.snapshot());
+      for (const Eye eye : {Eye::Left, Eye::Right}) {
+        const auto a = b->read<out::EyeAngles>(eye);
+        const auto m = b->read<out::EyeModelAngles>(eye);
+        REQUIRE(a.good());
+        REQUIRE(m.good());
+        g.angles[static_cast<std::size_t>(eye)] = std::max(g.angles[static_cast<std::size_t>(eye)], std::hypot(a->h - h, a->v - v));
+        g.model[static_cast<std::size_t>(eye)] = std::max(g.model[static_cast<std::size_t>(eye)], std::hypot(m->h - h, m->v - v));
+        g.apart = std::max(g.apart, std::hypot(a->h - m->h, a->v - m->v));
+      }
+    }
+    return g;
+  };
+  const auto targets = calibration_targets(9, 12, 1.0);
+
+  SECTION("a systematic error: the second stage brings the gaze nearer to where the eye looked, the model's own is what it was") {
+    Bench on, off;
+    on.settings.set("calibration.gaze.eye_model.second_stage", std::string("quadratic"));
+    const Subject subject = Subject::typical(on);
+    const Seen seen_on{on, subject, 1.0}, seen_off{off, subject, 1.0};
+    const auto fitted_on = on.fit("grid", seen_on.look_at(targets));
+    const auto fitted_off = off.fit("grid", seen_off.look_at(targets));
+    INFO(fitted_on.message);
+    REQUIRE(fitted_on.ok);
+    REQUIRE(fitted_off.ok);
+    const auto model_on = on.models.get("oi/model/eye"), model_off = off.models.get("oi/model/eye");
+    for (const char* eye : {"left", "right"}) {
+      INFO(eye);
+      CHECK_FALSE(model_off->values[eye].contains("second_stage"));  // off: nothing in the record
+      const Json& stage = model_on->values[eye]["second_stage"];
+      REQUIRE(stage["applied"] == true);
+      CHECK(stage["order"] == "quadratic");
+      CHECK(stage["terms"].size() == 5);  // h, v, h·v, h², v²: nothing else is an input
+      CHECK(stage["per_target"].size() == 9);
+      // The model's own error, the stage's on the targets it was fitted on, and on the targets left out; the model's own is what it is without the stage.
+      const double model_error = model_on->quality["error_deg"][eye].get<double>();
+      CHECK(model_error == Catch::Approx(model_off->quality["error_deg"][eye].get<double>()));
+      CHECK(stage["rms_deg"]["model"].get<double>() == Catch::Approx(model_error));
+      CHECK(model_error > 0.05);  // the error the stage is for
+      CHECK(stage["rms_deg"]["held_out"].get<double>() < 0.6 * model_error);
+      CHECK(stage["rms_deg"]["fitted"].get<double>() <= stage["rms_deg"]["held_out"].get<double>());
+      CHECK(model_on->quality["second_stage"][eye]["applied"] == true);
+      CHECK(model_on->quality["second_stage"][eye]["held_out_deg"].get<double>() == Catch::Approx(stage["rms_deg"]["held_out"].get<double>()));
+    }
+    CHECK(fitted_on.message.find("second stage") != std::string::npos);  // said in the fit's message, not only in the record
+    CHECK(fitted_off.message.find("second stage") == std::string::npos);
+    const Gazes with = gazes(on, seen_on), without = gazes(off, seen_off);
+    for (std::size_t e = 0; e < 2; ++e) {
+      INFO("eye " << e << ": the stage's worst " << with.angles[e] << "°, the model's " << with.model[e] << "°");
+      CHECK(with.angles[e] < 0.6 * with.model[e]);                        // nearer to the truth between the targets
+      CHECK(with.model[e] == Catch::Approx(without.angles[e]).margin(1e-9));  // and the model's own gaze, the same with and without
+    }
+    CHECK(with.apart > 0.02);  // the two are two gazes
+    CHECK(without.apart < 1e-12);  // with no stage they are one
+    // Beyond the range the targets covered the stage holds what it had at the edge (exactly, in the unit test): it never adds more
+    // than the most it adds inside, however far out, so it does not extrapolate.
+    auto added = [&](double h) {
+      auto b = seen_on.sample({Target{h, 0}, Target{h, 0}});
+      on.plugin->apply(*b, Models(&on.models), *on.settings.snapshot());
+      const auto a = b->read<out::EyeAngles>(Eye::Left);
+      const auto m = b->read<out::EyeModelAngles>(Eye::Left);
+      return std::hypot(a->h - m->h, a->v - m->v);
+    };
+    const double most = model_on->values["left"]["second_stage"]["max_correction_deg"].get<double>();
+    CHECK(most > 0.3);
+    for (const double h : {15.0, 20.0, 35.0, 60.0}) CHECK(added(h) <= most + 1e-9);
+
+    // One target after a grid re-places the eye and keeps the stage with the range, as the grid's; a record read again gives the same gaze.
+    const auto drift = on.fit("one_point", seen_on.look_at({{0, 0}}));
+    REQUIRE(drift.ok);
+    for (const char* eye : {"left", "right"}) CHECK(on.models.get("oi/model/eye")->values[eye]["second_stage"] == model_on->values[eye]["second_stage"]);
+    Bench again;
+    Model copy = *model_on;
+    copy.values = Json::parse(model_on->values.dump());
+    again.models.set(copy);
+    const Gazes read = gazes(again, Seen{again, subject, 1.0});
+    for (std::size_t e = 0; e < 2; ++e) CHECK(read.angles[e] == Catch::Approx(with.angles[e]).margin(1e-9));
+  }
+
+  SECTION("no error to remove: the second stage adds next to nothing, and says how much") {
+    Bench bench;
+    bench.settings.set("calibration.gaze.eye_model.second_stage", std::string("quadratic"));
+    const Subject subject = Subject::typical(bench);
+    const Seen seen{bench, subject, 0.0};  // the model's own eye
+    const auto r = bench.fit("grid", seen.look_at(targets));
+    INFO(r.message);
+    REQUIRE(r.ok);
+    const auto model = bench.models.get("oi/model/eye");
+    for (const char* eye : {"left", "right"}) {
+      const Json& stage = model->values[eye]["second_stage"];
+      REQUIRE(stage.contains("per_target"));  // fitted and scored; whether the model's own 0.01° had a smooth part a tenth better to take is its own
+      CHECK(stage["max_correction_deg"].get<double>() < 0.05);
+      CHECK(stage["large"] == false);
+    }
+    CHECK(gazes(bench, seen).apart < 0.05);
+  }
+
+  SECTION("a large correction is said: the model is wrong here") {
+    Bench bench;
+    bench.settings.set("calibration.gaze.eye_model.second_stage", std::string("quadratic"));
+    bench.settings.set("calibration.gaze.eye_model.second_stage_large", 0.05);  // deg
+    const Subject subject = Subject::typical(bench);
+    const Seen seen{bench, subject, 1.0};
+    const auto r = bench.fit("grid", seen.look_at(targets));
+    REQUIRE(r.ok);
+    INFO(r.message);
+    CHECK(r.message.find("the model is wrong here") != std::string::npos);
+    for (const char* eye : {"left", "right"}) {
+      CHECK(bench.models.get("oi/model/eye")->values[eye]["second_stage"]["large"] == true);
+      CHECK(bench.models.get("oi/model/eye")->quality["second_stage"][eye]["large"] == true);
+    }
+  }
+
+  SECTION("too few targets for a quadratic: it is not fitted, the record says why, and the gaze is the model's own") {
+    Bench bench;
+    bench.settings.set("calibration.gaze.eye_model.second_stage", std::string("quadratic"));
+    const Subject subject = Subject::typical(bench);
+    const Seen seen{bench, subject, 1.0};
+    const auto r = bench.fit("grid", seen.look_at(calibration_targets(5, 12, 1.0)));
+    INFO(r.message);
+    REQUIRE(r.ok);
+    for (const char* eye : {"left", "right"}) {
+      const Json& stage = bench.models.get("oi/model/eye")->values[eye]["second_stage"];
+      CHECK(stage["applied"] == false);
+      CHECK(stage["why"].get<std::string>().find("too few targets") == 0);
+    }
+    CHECK(r.message.find("was not applied") != std::string::npos);
+    CHECK(gazes(bench, seen).apart < 1e-12);
+    // A linear map of two terms can be told from five targets: fitted and scored on the targets left out (kept if it beats the model's own there).
+    Bench linear;
+    linear.settings.set("calibration.gaze.eye_model.second_stage", std::string("linear"));
+    REQUIRE(linear.fit("grid", Seen{linear, subject, 1.0}.look_at(calibration_targets(5, 12, 1.0))).ok);
+    CHECK(linear.models.get("oi/model/eye")->values["left"]["second_stage"].contains("per_target"));
   }
 }
 
@@ -1775,6 +1954,90 @@ double gaze_error(Tracker& t, RenderedEyeSource& source, const Target& at) {
 }
 
 }  // namespace
+
+TEST_CASE("the second stage on rendered eyes: against the truth between the targets and beyond them, with the model's own beside it, reported (D547)",
+          "[rendered]") {
+  Tracker t;
+  REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
+  auto set = [&](const std::string& path, const Json& value) {
+    t.commands().invoke("settings.set", {{"path", path}, {"value", value}});
+  };
+  set("calibration.gaze.eye_model.settle", 0.4);
+  set("calibration.gaze.eye_model.collect", 0.3);
+  set("rig.screen.distance", 600.0);
+  set("source.rendered.frame_rate", 30.0);
+  auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
+  REQUIRE(source);
+  t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
+  REQUIRE(wait_for([&] { return t.stats().live_processed > 30; }, 60.0));
+  // How far each gaze is from the truth where the eyes look: the stage's (oi/eye/angles) and the model's own (oi/eye/model_angles),
+  // worst over both eyes, at a probe.
+  struct Errors {
+    double stage = 0, model = 0, added = 0;
+  };
+  auto probe = [&](const Target& at) {
+    source->subject()->look_at(at, 600.0);
+    REQUIRE(oi::test::wait_frame_time(t, 0.1 + kSimulatedReactionS + 0.3));
+    const auto s = t.latest_sample();
+    Errors worst;
+    for (const Eye eye : kEyes) {
+      const int view = s->layout().view_of(eye);
+      REQUIRE(view >= 0);
+      const ViewInfo& vi = s->info.views[static_cast<std::size_t>(view)];
+      const auto truth = source->truth(vi.camera, eye, vi.frame_number);
+      REQUIRE(truth);
+      const auto gaze = s->read<out::EyeAngles>(eye);
+      const auto own = s->read<out::EyeModelAngles>(eye);
+      if (!gaze.good() || !own.good()) continue;  // a blink
+      worst.stage = std::max(worst.stage, fick_angle_between(gaze->h, gaze->v, truth->h, truth->v));
+      worst.model = std::max(worst.model, fick_angle_between(own->h, own->v, truth->h, truth->v));
+      worst.added = std::max(worst.added, std::hypot(gaze->h - own->h, gaze->v - own->v));
+    }
+    return worst;
+  };
+  const std::vector<Target> between = {{6, -4}, {-8, 5}, {3, 7}, {-5, -6}, {9, 2}};
+  const std::vector<Target> beyond = {{15, 8}, {-17, -5}, {20, 0}, {0, -16}};
+  for (const char* order : {"linear", "quadratic"}) {
+    set("calibration.gaze.eye_model.second_stage", order);
+    t.commands().invoke("calibration.start", {{"component", "gaze.eye_model"}, {"procedure", "grid"}});
+    REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 120.0));
+    const Json result = t.calibration_status()["result"];
+    INFO(result.dump());
+    REQUIRE(result["ok"] == true);
+    const auto model = t.models().get("oi/model/eye");
+    REQUIRE(model);
+    double most = 0;
+    for (const char* eye : {"left", "right"}) {
+      const Json& stage = model->values[eye]["second_stage"];
+      INFO(order << " " << eye << ": " << stage.dump());
+      REQUIRE(stage.contains("rms_deg"));  // fitted and scored
+      most = std::max(most, stage["max_correction_deg"].get<double>());
+      WARN(order << ", " << eye << (stage["applied"] == true ? " (kept)" : " (not kept)") << ": the model's " << stage["rms_deg"]["model"].get<double>() << "° at the targets, the stage's "
+                 << stage["rms_deg"]["fitted"].get<double>() << "° where fitted and " << stage["rms_deg"]["held_out"].get<double>()
+                 << "° on targets left out; adds up to " << stage["max_correction_deg"].get<double>() << "° (penalty " << stage["lambda"].get<double>() << ")");
+    }
+    Errors inside, outside;
+    for (const Target& at : between) {
+      const Errors e = probe(at);
+      inside = {std::max(inside.stage, e.stage), std::max(inside.model, e.model), std::max(inside.added, e.added)};
+    }
+    for (const Target& at : beyond) {
+      const Errors e = probe(at);
+      outside = {std::max(outside.stage, e.stage), std::max(outside.model, e.model), std::max(outside.added, e.added)};
+    }
+    WARN(order << ": between the targets the stage's gaze is within " << inside.stage << "° of the truth, the model's own " << inside.model
+                 << "°; beyond them " << outside.stage << "° and " << outside.model << "°; it added at most " << inside.added << "° and "
+                 << outside.added << "°");
+    // Never more than the most it adds inside the range, however far out: held at the edge. That is all this measurement guarantees. What the model
+    // leaves on these eyes (0.1°: the pupil's noise and the refraction) is not a smooth map of the gaze that nine targets can tell, and the frames differ
+    // from run to run: the penalty alone fitted noise in about half the runs; with the keep rule (a tenth better on the targets left out) 2 of 56
+    // eye-fits were kept, one of them making the gaze between the targets worse (D547). So no claim here that the stage does no harm: the numbers are
+    // reported, not asserted.
+    CHECK(inside.added <= most + 1e-6);
+    CHECK(outside.added <= most + 1e-6);
+  }
+  t.commands().invoke("tracking.stop");
+}
 
 TEST_CASE("a grid on rendered eyes, the iris not read: the typical eye's size, the truth's gaze; a saved run fitted "
           "again gives the same model",

@@ -57,6 +57,13 @@ spaces. A stable item promises these:
 | Output | its ID, kind and scope, and each field's type, units, allowed values and size (`output  oi/pupil/center  field  center  point  px`); the definition's words (what it means, its signs) are promised with them, not that a build or a recording has it |
 | Format | the recording's text files: the key of their version integer and the file it is in (`format  recording  version_key  openiris2_recording`), not the number: it rises for a break (rule 2) and the key stays |
 
+*Decided, not built* ([D546](decisions/546-a-stable-component-promises-its-stable-outputs-and-no-new-need.md)):
+a stable component will promise its ID, kind and family, each **stable** output it gives (the list
+grows as outputs are promoted), and that it never comes to require an input it did not require: a
+`requires` fact, of which the engine may come to have fewer than the file, never more. What it
+reads optionally is not promised, and it may require only stable outputs. Its ID takes the form of
+[D545](decisions/545-every-id-has-three-parts-who-family-what.md).
+
 Only the core's items are promised here; a plugin's start as changing (a plugin's own promise is its
 own). `promised.txt` holds the facts of the stable items, and the test compares it with the engine in
 two ways:

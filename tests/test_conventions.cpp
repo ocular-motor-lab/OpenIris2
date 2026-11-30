@@ -150,7 +150,7 @@ std::map<std::string, Witness> witnesses() {
   }
   for (const char* part : {"x", "y", "z"}) w[key("varjo/eye", "direction", part)] = [p = std::string(part)] { return axis_sign(p); };
   for (const char* part : {"x", "y", "z"}) w[key("omlab/look_at", "point", part)] = [p = std::string(part)] { return axis_sign(p); };
-  for (const char* id : {"oi/eye/angles", "oi/gaze/conjugate_angles", "oi/eye/reference", "oi/target", "smoothing/gaze", "varjo/eye"}) {
+  for (const char* id : {"oi/eye/angles", "oi/eye/model_angles", "oi/gaze/conjugate_angles", "oi/eye/reference", "oi/target", "smoothing/gaze", "varjo/eye"}) {
     w[key(id, "h", "")] = horizontal_sign;
     w[key(id, "v", "")] = vertical_sign;
   }

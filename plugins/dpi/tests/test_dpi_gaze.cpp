@@ -98,3 +98,38 @@ TEST_CASE("gaze.dpi: P1 and P4 on the DPI synthetic eyes", "[slow]") {
   CHECK_THAT(gaze->v, WithinAbs(-3.0, 0.5));
   t.commands().invoke("tracking.stop");
 }
+
+TEST_CASE("gaze.dpi: the eye model's second stage is there too, with P4 as the signal (PLUGINS-SPEC 8.5.3, D547)", "[slow]") {
+  Tracker t;
+  REQUIRE(t.load_profile("Synthetic DPI rig (basic)").empty());
+  REQUIRE(t.plugin_problems().empty());
+  set(t, "calibration.gaze.dpi.settle", 0.3);
+  set(t, "calibration.gaze.dpi.collect", 0.3);
+  set(t, "calibration.gaze.dpi.second_stage", "linear");
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
+  const Json result = run_procedure(t, "gaze.dpi", "grid");
+  INFO(result.dump());
+  REQUIRE(result["ok"] == true);
+  const auto model = t.models().get("oi/model/eye");
+  REQUIRE(model);
+  for (const char* eye : {"left", "right"}) {
+    INFO(eye << ": " << model->values[eye].dump());
+    REQUIRE(model->values[eye].contains("second_stage"));  // chosen: in the record, fitted or why not
+    const Json& stage = model->values[eye]["second_stage"];
+    CHECK(stage["order"] == "linear");
+    CHECK(stage.contains("applied"));
+    if (stage["applied"] == true) CHECK(stage["terms"].size() == 2);  // P4's signal has no pupil size: no term of it
+  }
+  t.source()->subject()->look_at({4.0, -3.0}, kFarAway);
+  std::this_thread::sleep_for(std::chrono::milliseconds(400));
+  const auto s = t.latest_sample();
+  REQUIRE(s);
+  const auto gaze = s->read<out::EyeAngles>(Eye::Left);
+  const auto own = s->read<out::EyeModelAngles>(Eye::Left);
+  REQUIRE(gaze.good());
+  REQUIRE(own.good());  // both gazes are in the sample
+  CHECK_THAT(gaze->h, WithinAbs(4.0, 0.5));
+  CHECK_THAT(own->h, WithinAbs(4.0, 0.5));
+  t.commands().invoke("tracking.stop");
+}

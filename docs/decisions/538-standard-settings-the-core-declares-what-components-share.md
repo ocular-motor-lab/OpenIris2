@@ -36,3 +36,5 @@ A camera offers window, size, both or neither: Spinnaker the window, the webcam 
 **What it removes and adds** (estimate, not measured): the copies of the window, exposure and gain declarations in the three camera sources and their readers, the scope handling, the app's suffix matching and one copy of the target grid, about 300 lines, against about 250 for the core's standards, `camera_controls()` and the `standard` field.
 
 **Promoted.** `frame_rate`, `device`, window, size, exposure and gain of the core's sources (synthetic, rendered, samples, webcam), where a source offers them, and the calibration grid's five settings of the core's two calibrations (`gaze.eye_model`, `gaze.pupil`): 89 settings stable in all (12 before). A plugin's source or calibration gets the mark for the same names, though `promised.txt` lists only the core's items. Stage settings and a component's extras stay `changing`.
+
+Revised by [D545](545-every-id-has-three-parts-who-family-what.md): the standards stay, their paths follow the components' new IDs (`source.cameras.<type>.*`, and the grid under the calibration's fit); not built, so the paths above are the ones in the code.

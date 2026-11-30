@@ -367,7 +367,9 @@ code to work unchanged on a remote sample, the remote client rebuilds the same s
   and what each plots are the engine's (`monitor.hpp`; `monitor.panels` gives them, with each
   panel's lines: its trace column, its name and whose it is, for the panel's key), and a panel can
   be any output by its ID (`oi/torsion/angle`), plotting its numbers, named by the eye and, when
-  it has several, the field; the Monitor offers the outputs being produced.
+  it has several, the field (not its drawings: a polygon, radial or vector field has no line,
+  [D542](../decisions/542-a-panel-plots-the-numbers-of-an-output-not-its-drawings.md)); the Monitor
+  offers the outputs being produced.
   [D353](../decisions/353-trace-panels-plot-the-output-they.md)
   - **`traces.recent {seconds | since, max_points}`** returns that history:
     `{"time": [...], "frame_number": [...], "file_t": [...], "position": [...], "columns": {"left_eye_angles_h": [...], …}}`, thinned evenly

@@ -68,6 +68,9 @@ int main(int argc, char** argv) {
     tracker.use_source(std::make_unique<oi::SyntheticEyeSource>(params));
     tracker.settings().set("source.synthetic.frame_rate", rate);
     tracker.settings().set("source.synthetic.noise", noise);
+    // The synthetic eyes are drawn as a camera sees them directly, not through a mirror (the rig's default): unflipped, the
+    // tracked pupil is where the truth says.
+    for (int c = 0; c < 2; ++c) tracker.settings().set("rig.camera" + std::to_string(c) + ".mirror", false);
   } else {
     const auto problems = tracker.load_profile(profile);
     for (const auto& problem : problems) std::fprintf(stderr, "%s\n", problem.c_str());
@@ -124,14 +127,12 @@ int main(int argc, char** argv) {
   for (auto g : st.camera_gaps) gaps += g;
   std::printf("\nframes grabbed      %llu (all cameras)\n", static_cast<unsigned long long>(grabbed));
   std::printf("camera gaps         %llu\n", static_cast<unsigned long long>(gaps));
-  if (gaps > 0) {
-    std::uint64_t no_frame = 0;
-    for (auto g : st.lost_no_free_frame) no_frame += g;
-    no_frame = std::min(no_frame, gaps);
-    const std::uint64_t behind = std::min(st.lost_recording_behind, no_frame);
-    std::printf("  lost by cameras   %llu\n", static_cast<unsigned long long>(gaps - no_frame));
-    std::printf("  recording behind  %llu\n", static_cast<unsigned long long>(behind));
-    std::printf("  no free frame     %llu\n", static_cast<unsigned long long>(no_frame - behind));
+  if (const auto& l = st.frames_lost; l.total() > 0) {
+    std::printf("frames lost         %llu\n", static_cast<unsigned long long>(l.total()));
+    std::printf("  by the cameras    %llu\n", static_cast<unsigned long long>(l.camera));
+    std::printf("  recording behind  %llu\n", static_cast<unsigned long long>(l.recording_behind));
+    std::printf("  no free frame     %llu\n", static_cast<unsigned long long>(l.no_free_frame));
+    std::printf("  without a partner %llu\n", static_cast<unsigned long long>(l.unpaired));
   }
   std::printf("pool exhausted      %llu\n", static_cast<unsigned long long>(st.pool_exhausted));
   std::printf("frame sets          %llu  (unpaired frames %llu)\n", static_cast<unsigned long long>(st.framesets),

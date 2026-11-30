@@ -451,6 +451,19 @@ TEST_CASE("traces: the base columns, and the lines of a panel naming any output,
   REQUIRE(vergence.size() == 4);  // h, v, t and the Listing torsion
   CHECK(vergence[0]["label"] == "Horizontal vergence");
   CHECK(vergence[0]["eye"] == "");
+
+  // An output's rings, outlines and weights are drawings, not traces: torsion's panel is its angle
+  // (no wedges, no 36-point rings), whatever the record list names.
+  t.commands().invoke("pipeline.add", {{"component", "torsion.iris"}});
+  t.set_monitor_panels({"oi/torsion/angle"});
+  const Json torsion = t.panel_lines_json()["oi/torsion/angle"];
+  REQUIRE(torsion.size() == 2);  // the angle of each eye
+  for (const auto& l : torsion) {
+    const std::string column = l["column"];
+    CHECK(column.find("wedge") == std::string::npos);
+    CHECK(column.find("inner") == std::string::npos);
+    CHECK(column.find("outer") == std::string::npos);
+  }
 }
 
 TEST_CASE("history commands: traces.recent, events.recent, monitor.panels") {

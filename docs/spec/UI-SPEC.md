@@ -945,8 +945,10 @@ face"), not by the interface; a step may say nothing (torsion).
 
 **Chosen, saved with the profile:** the Eyes view has an *Overlays* button, whose
 popup has a check for each step's overlay (the pupil, the glints, the 3D eye model...), to hide what
-it draws on the eye images, and one for each subject parameter's preview, to keep it drawn and not
-only while it's adjusted. Both are settings the interface declares, `ui.overlays_hidden` (step IDs) and
+it draws on the eye images, one more for each layer a step names for some of its marks (the pupil's *fitted shape*,
+apart from its outline and center: [D549](../decisions/549-an-overlay-has-layers-each-its-own-check.md)),
+and one for each subject parameter's preview, to keep it drawn and not
+only while it's adjusted. Both are settings the interface declares, `ui.overlays_hidden` (step IDs, and `<step ID>/<layer>`) and
 `ui.previews_pinned` (subject parameters), lists of names, so the profile saves them like `ui.eye_order`.
 *Scale* is the first of those checks: a bar 5 mm long at the pupil's distance, as the rig gives the pixel's size,
 subtle, at the bottom left of the eye images, the Cameras view's and the Monitor's thumbnails;
@@ -1176,7 +1178,8 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
   procedure of its own for it. [D244](../decisions/244-the-torsion-reference-from-the-3d.md), [D209](../decisions/209-which-eye-sees-each-target.md)
 - **Models in effect:** each model, where it came from, when, by which procedure, and how good
   (the error on left-out targets, the drift one target found after a grid, or "an average eye,
-  placed by one target"); the reset arrow forgets it (its calibrated data stops). The width of the
+  placed by one target"; for the 3D eye model with a second stage, its error on left-out targets beside the model's
+  own, and a warning when it was not applied or adds more than the limit: *the model is wrong here*, PLUGINS-SPEC 8.5.3; under the eye model, **Second stage**, open, per eye whether it is applied (or why not) and a table of each target as that eye sees it, the model's error there, the stage's on the targets it was fitted on and on the one left out (amber where it did worse than the model alone), and what it adds, with the rms of each; the same in the web client); the reset arrow forgets it (its calibrated data stops). The width of the
   typical iris, the one assumed, is a constant of the typical eye, with no setting and no row
   ([PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iris-as-it-looks-found-at-calibration-set-by-hand)).
   Loading a profile starts uncalibrated, unless the profile names a calibration. The models

@@ -1164,14 +1164,17 @@ void declare_pupil_settings(Settings& s, PupilHandles& h) {
                                          "Harmonics of the pupil's fitted shape after the center's: orders 2 up to this +1 "
                                          "(2: the ellipse, 3: an egg shape, 4: squarer). More follow the edge closer and "
                                          "ask more of it.")};
-  h.harmonics_prior = Param<double>{s.declare_double("pipeline.pupil.harmonics_prior", PupilShapePrior{}.order2, 0.0, 1000.0, "",
-                                                     "How strongly the fitted shape is pulled toward round: the weight on the ellipse (order 2), "
-                                                     "against 1 for each ray that saw the edge (per 32 angles). Higher orders weigh more, by "
-                                                     "pipeline.pupil.harmonics_decay. The center and the size are not pulled. 0: no pull.")};
+  // In mm at the eye (settings-in-mm): the 1.1 px it was (a precision of 0.8 px⁻²), at the scale the defaults were made at (kSizeDefaultsMmPerPx).
+  h.harmonics_spread = Param<double>{s.declare_double("pipeline.pupil.harmonics_spread", 0.05, 0.005, 5.0, "mm",
+                                                      "How far from round the fitted shape is expected to be: the spread of the ellipse's amplitude "
+                                                      "(order 2), in mm at the eye, as the globe in view scales it (the head's pose, the calibration's "
+                                                      "and the slip's); an edge point is taken to be good to about 1 px. Less: pulled toward round "
+                                                      "harder. Higher orders are allowed less, by pipeline.pupil.harmonics_decay. The center and the size "
+                                                      "are not pulled. Large: no pull. No scale at the eye: 1.1 px.")};
   h.harmonics_decay = Param<double>{s.declare_double("pipeline.pupil.harmonics_decay", PupilShapePrior{}.exponent, 0.0, 12.0, "",
-                                                     "How fast the pull toward round grows with the order: it is the weight at order 2 times "
-                                                     "(order / 2) to this power. 4: the spread each order may have falls as 1 / order², the "
-                                                     "most a convex curve allows; 0: every order pulled alike.")};
+                                                     "How fast the spread each order is allowed falls with the order: the spread at order 2 "
+                                                     "times (2 / order) to the power of half this. 4: it falls as 1 / order², the most a "
+                                                     "convex curve allows; 0: every order the same.")};
   h.use_lids = Param<bool>{s.declare_bool("pipeline.pupil.use_lids", false,
                                           "Read the eyelids' outline (the eyelids step's, from the frame before) and take the rays that stop on a "
                                           "lid for hidden: unseen for the pupil's shape, which the lid does not decide. Off: they count as the "
@@ -1273,7 +1276,7 @@ class PupilCentroidStage : public Stage {
     // and the center in its red (the PI, 2026-11-17).
     d.overlay({.kind = OverlayMark::Kind::Contour, .output = "oi/pupil/contour", .field = "contour", .color = 0xD7DF23FFu});
     d.overlay({.kind = OverlayMark::Kind::Shape, .output = "oi/pupil/shape", .field = "center", .size = "radius", .color = 0x4FC3F7FFu,
-               .cosines = "cosines", .sines = "sines"});
+               .cosines = "cosines", .sines = "sines", .layer = "fitted shape"});
     d.overlay({.kind = OverlayMark::Kind::Cross, .output = "oi/pupil/center", .field = "center", .color = 0xE53935FFu,
                .missing = "Pupil not found"});
   }
@@ -1365,7 +1368,7 @@ PupilParams PupilHandles::read(const SettingsSnapshot& s, Eye eye, double mm_per
   p.harmonics = s.get(harmonics);
   p.use_lids = s.get(use_lids);
   if (const double m = px_at_eye(s.get(lid_margin), mm_per_px); std::isfinite(m)) p.lid_margin = m;  // no scale: 2 px
-  p.shape_prior = {.order2 = s.get(harmonics_prior), .exponent = s.get(harmonics_decay)};
+  p.shape_prior = pupil_shape_prior(s.get(harmonics_spread), s.get(harmonics_decay), mm_per_px);  // no scale: 1.1 px
   p.glint_level = s.get(glint_level);
   return p;
 }

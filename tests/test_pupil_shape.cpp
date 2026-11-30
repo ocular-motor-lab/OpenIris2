@@ -7,6 +7,7 @@
 #include <random>
 #include <vector>
 
+#include "openiris/glint_search.hpp"
 #include "openiris/pupil_shape.hpp"
 
 using namespace oi;
@@ -180,4 +181,24 @@ TEST_CASE("rays that stop on a lid are hidden, those on the pupil's edge are not
   CHECK_THAT(fit.radius, WithinAbs(30.0, 1.0));
   CHECK_THAT(fit.center.y, WithinAbs(0.0, 1.0));
   CHECK(fit.gap > 60.0);
+}
+
+TEST_CASE("the prior's spread is in mm at the eye: the same spread is tighter on a coarser camera", "[pupil][shape]") {
+  // At the scale the defaults were made at, 0.05 mm is the 1.1 px (a precision of 0.8 px⁻²) the prior always was.
+  const PupilShapePrior at_defaults = pupil_shape_prior(0.05, 4.0, kSizeDefaultsMmPerPx);
+  CHECK_THAT(at_defaults.order2, WithinAbs(0.8, 0.01));
+  CHECK(at_defaults.exponent == 4.0);
+  // Twice the mm a pixel is: the same mm are half the pixels, a spread half as wide, four times the precision.
+  CHECK_THAT(pupil_shape_prior(0.05, 4.0, 2 * kSizeDefaultsMmPerPx).order2, WithinAbs(4 * at_defaults.order2, 1e-9));
+  // No scale at the eye: the 1.1 px, and the exponent as given.
+  CHECK(pupil_shape_prior(0.05, 3.0, kNaN).order2 == PupilShapePrior{}.order2);
+  CHECK(pupil_shape_prior(0.05, 3.0, 0.0).order2 == PupilShapePrior{}.order2);
+  CHECK(pupil_shape_prior(0.05, 3.0, kNaN).exponent == 3.0);
+  // In the fit: the same ellipse, the same mm, on a camera twice as coarse leaves less of the ellipse.
+  auto radii = ellipse_radii(36, 31, 1.1, 0.0, 0.0, 0.4, 7);
+  const PupilShapeFit fine = fit_pupil_shape(0.0, 0.0, radii.data(), kRays, 3, pupil_shape_prior(0.05, 4.0, kSizeDefaultsMmPerPx));
+  const PupilShapeFit coarse = fit_pupil_shape(0.0, 0.0, radii.data(), kRays, 3, pupil_shape_prior(0.05, 4.0, 2 * kSizeDefaultsMmPerPx));
+  REQUIRE(fine.fitted);
+  REQUIRE(coarse.fitted);
+  CHECK(std::hypot(coarse.a[0], coarse.b[0]) < std::hypot(fine.a[0], fine.b[0]));
 }

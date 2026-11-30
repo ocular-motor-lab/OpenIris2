@@ -98,3 +98,6 @@ canvas.field { aspect-ratio:4/3; width:100%; }
 #rec { display:flex; align-items:center; gap:8px; } #rec input { width:110px; padding:4px 8px; }
 button.rec { border-color:var(--bad); color:var(--bad); } button.rec.on { background:var(--bad); color:#fff; }
 .chip { display:inline-flex; align-items:center; gap:6px; color:var(--mute); font-size:12px; white-space:nowrap; } .chip .dot { width:8px; height:8px; }
+.stagebox { margin-top:4px; font-size:12px; } .stagebox summary { cursor:pointer; color:var(--mute); } .stagebox .good { color:var(--good); } .stagebox .warn { color:var(--warn); }
+table.stage { border-collapse:collapse; margin:2px 0 6px; } table.stage th, table.stage td { text-align:right; padding:1px 10px 1px 0; font-weight:400; white-space:nowrap; } table.stage th:first-child, table.stage td:first-child { text-align:left; }
+table.stage tr:first-child th { color:var(--mute); font-size:11px; } table.stage tr.mute td, table.stage tr.mute th { color:var(--mute); border-top:1px solid var(--line); }

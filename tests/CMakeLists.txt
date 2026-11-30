@@ -8,6 +8,7 @@ add_executable(openiris_tests
   test_engine.cpp
   test_eye_3d.cpp
   test_eye_model.cpp
+  test_second_stage.cpp
   test_eyelids.cpp
   test_fixations.cpp
   test_axes.cpp

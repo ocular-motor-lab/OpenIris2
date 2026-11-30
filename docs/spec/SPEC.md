@@ -646,7 +646,7 @@ their own (`oi/pupil/center`), so a step reads exactly what it uses
 | `oi/eyelids` | `opening`, `outline`, `profile`, `landmarks` ([10.5](#105-eyelids)) | — |
 | `oi/torsion` | `angle`: raw, in the image ([10.6](#106-torsion)) | Reference pattern |
 | `oi/head` | `orientation` (a quaternion) and `angles` (yaw, pitch, roll as `h`, `v`, `t`), `position` (the head in the world), `slip` (moved against its cameras), `tracker_pose`, `camera_pose` (as a tracker or a camera gives it) | Head model (each eye's place), head reference (a tracker's rest) |
-| `oi/eye` | Each eye's `angles` (h, v, t and the Listing torsion) and `orientation` (a quaternion) in the head; `reference` (another tracker's angles, in the head); `center`: where the eye's center of rotation is in the image | Eye model, gaze maps |
+| `oi/eye` | Each eye's `angles` (h, v, t and the Listing torsion) and `orientation` (a quaternion) in the head; `model_angles` (h, v of the eye model alone, before its optional second stage, [PLUGINS-SPEC 8.5.3](PLUGINS-SPEC.md#853-the-eye-model-in-3d-through-the-cameras-lens)); `reference` (another tracker's angles, in the head); `center`: where the eye's center of rotation is in the image | Eye model, gaze maps |
 | `oi/gaze` | Each eye's `screen_point`; both eyes' `conjugate_angles` (in the head), `conjugate_screen_point`, `vergence` | Eye model, gaze maps |
 | `oi/eyes` | `embedding`: a network's numbers for both eyes | — |
 | `oi/target` | Where a file says the subject's target was | — |
@@ -687,7 +687,7 @@ distorts it, and in patients it can be irregular. So:
     and second moments (`oi/pupil/ellipse`).
 - **Shape: a fit, a few harmonics of the radius** (`oi/pupil/shape`, [D534](../decisions/534-the-pupil-shape-is-fitted-harmonics-of-the-radius-in-a-new-output.md)).
   The edge as r(θ) = r0 + Σ (a_k cos kθ + b_k sin kθ) about a fitted center, orders 2 to `pipeline.pupil.harmonics` + 1 (3 by default),
-  fitted to the radii above by least squares with robust weights and a prior on orders 2 and up (a Gaussian about round, tighter the higher the order: `pipeline.pupil.harmonics_prior` and `harmonics_decay`), none on the center and the size; the center is where
+  fitted to the radii above by least squares with robust weights and a prior on orders 2 and up (a Gaussian about round, tighter the higher the order: `pipeline.pupil.harmonics_spread`, in mm at the eye, and `harmonics_decay`), none on the center and the size; the center is where
   order 1 (a shifted circle) vanishes, so order 1 is not stored. Order 0 is the size, 2 the ellipse (amplitude about half the difference of
   its axes, long axis at atan2(b, a) / 2), 3 an egg shape, and so on. It fills where the edge was not seen: that part is the fit's, not a
   measurement, so the output says the longest gap (deg) and its quality is the share of the edge seen. Not measured when fewer than 6 rays saw

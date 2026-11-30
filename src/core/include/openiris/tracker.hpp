@@ -79,6 +79,14 @@ struct TrackerStats {
   std::uint64_t pool_exhausted = 0;        ///< Times a camera waited for a free frame (200 µs each), not frames.
   std::uint64_t framesets = 0;
   std::uint64_t unpaired = 0;              ///< Frames dropped for want of a partner: another camera had none of that number.
+  /// Frames that never reached tracking or the recording, by cause, as the log's `frames` entries and the recording's
+  /// summary.frames_lost count them: lost by the cameras (their own gaps); for want of a free frame while the recording held the
+  /// pool, or otherwise (a waiting camera's gaps, and the other cameras' frames left without partners meanwhile); and without a
+  /// partner for no such reason (a follower that missed a trigger). What to show people; the counters above are the raw ones.
+  struct FramesLost {
+    std::uint64_t camera = 0, recording_behind = 0, no_free_frame = 0, unpaired = 0;
+    [[nodiscard]] std::uint64_t total() const { return camera + recording_behind + no_free_frame + unpaired; }
+  } frames_lost;
   std::uint64_t live_processed = 0;
   std::uint64_t live_skipped = 0;          ///< Replaced before the live path got to them.
   std::uint64_t analysis_dropped = 0;      ///< Samples the analysis steps missed (their queue was full).
@@ -934,6 +942,13 @@ class Tracker {
   std::atomic<std::uint64_t> lost_recording_behind_{0};
   std::atomic<std::uint64_t> framesets_{0};
   std::atomic<std::uint64_t> unpaired_{0};
+  // A camera that waits for a free frame falls behind the others while its own buffer (Spinnaker's 200) holds what it takes:
+  // the others' frames then go without partners. Those are the wait's losses, not a trigger's: when the last wait was (now()),
+  // whether the recording held the pool then, and the unpaired frames put down to it (of unpaired_; of those, the recording's).
+  std::atomic<double> last_pool_wait_{-1e9};
+  std::atomic<bool> last_pool_wait_recording_{false};
+  std::atomic<std::uint64_t> unpaired_no_free_frame_{0};
+  std::atomic<std::uint64_t> unpaired_recording_behind_{0};
   std::atomic<std::uint64_t> live_processed_{0};
   std::atomic<std::uint64_t> live_skipped_{0};
   std::atomic<std::uint64_t> analysis_dropped_{0};
